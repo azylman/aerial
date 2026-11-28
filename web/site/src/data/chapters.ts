@@ -102,7 +102,7 @@ bazel test //services/... //pkg/...`,
         ],
         bullets: [
           'Live Web Dashboard: AgentsView renders real-time conversation transcripts, tool calls, and subagent trees.',
-          'Log Retention & Search: VictoriaLogs captures container output with 60-day retention and fast LogsQL querying.',
+          'Log Retention & Search: VictoriaLogs captures container output with configurable retention and fast LogsQL querying.',
           'Distributed Tracing: VictoriaTraces records OpenTelemetry spans across HTTP ingress, durable virtual objects, and tool calls.',
           'Metric Scraping: VictoriaMetrics collects CPU, memory, token usage, and latency metrics through Prometheus scrapers.',
         ],
