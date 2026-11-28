@@ -18,14 +18,14 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Push cluster deploys & in-memory secret syncing' },
     { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, 60-day logs, distributed traces & anomaly alerts' },
   ] },
-  { id: 'factory', title: 'Autonomous Software Factory', description: 'End-to-end multi-PR code generation, peer review, verification, and continuous delivery.', specs: [
-    { id: 'task-backlog', capability: 'Task Backlog', tech: 'Vikunja', detail: 'Dependency-tracked issue graph & unblocked work queue' },
-    { id: 'adversarial-review', capability: 'Adversarial Review', tech: 'Multi-Agent Panel', detail: 'Sandboxed coding, strict test gates & pre-PR spec/security audits' },
-    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Splits large features into parallel, cross-repo PRs with live steering' },
-    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + RoboRev', detail: 'Automated PR checks, code review & auto-fixes on failure' },
+  { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents for parallel coding, adversarial review, and self-healing delivery.', specs: [
+    { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared dependency graph with atomic agent claims & unblocked work queue' },
+    { id: 'adversarial-review', capability: 'Adversarial Review', tech: 'Specialist Panel', detail: 'Sandboxed coding, strict test gates & pre-PR spec/security audits' },
+    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Fans large features out to parallel worker agents & cross-repo PRs with live steering' },
+    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + RoboRev', detail: 'Automated PR checks, code review & agent auto-fixes on failure' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
-    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Threaded chat, room audio & outbound phone calls' },
+    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
     { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
     { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
     { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Headful CDP + MCP', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
@@ -69,7 +69,7 @@ export function LandingView() {
         <h1 className="hero-title">Homelab Application Platform, Software Factory & AI Agent</h1>
         <p className="hero-subtitle">
           A self-hosted platform where your AI agent manages everyday tasks, automates web and phone errands, and builds and operates stateful homelab apps.
-          Talk over Discord or voice to browse the web, schedule persistent routines, or ship multi-PR builds via push GitOps.
+          Talk over Discord or voice to browse the web, schedule persistent routines, or dispatch parallel coding agents to ship multi-PR builds via push GitOps.
         </p>
 
         {/* Quick-Install Terminal Pill */}
