@@ -13,19 +13,22 @@ export interface PillarCard { id: string; title: string; description: string; sp
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
   { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative cluster foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
-    { id: 'data-vectors', capability: 'Data & Vectors', tech: 'Postgres 19', detail: 'Managed relational + vector storage' },
-    { id: 'durable-state', capability: 'Durable State', tech: 'Restate + NATS', detail: 'Journaled execution & JetStream' },
-    { id: 'gitops-otel', capability: 'GitOps & OTel', tech: 'Flux + OTel', detail: 'Push deploy + metrics, logs, traces' },
+    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
+    { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
+    { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Push cluster deploys & in-memory secret syncing' },
+    { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, 60-day logs, distributed traces & anomaly alerts' },
   ] },
   { id: 'factory', title: 'Autonomous Software Factory', description: 'End-to-end multi-PR code generation, peer review, verification, and continuous delivery.', specs: [
-    { id: 'dag-builds', capability: 'DAG Builds', tech: 'Vikunja + Restate', detail: 'Cross-repo dependency sequencing' },
-    { id: 'code-review', capability: 'Code & Review', tech: 'Git + RoboRev', detail: 'Isolated clones & multi-agent panel' },
-    { id: 'auto-recovery', capability: 'Auto-Recovery', tech: 'GitHub Actions', detail: 'Proactive wakes on failing checks' },
+    { id: 'task-backlog', capability: 'Task Backlog', tech: 'Vikunja', detail: 'Dependency-tracked issue graph & unblocked work queue' },
+    { id: 'sandboxed-coding', capability: 'Sandboxed Coding', tech: 'Isolated Git Clones', detail: 'Read-only mounts, local test gates & pre-PR peer review' },
+    { id: 'multi-pr-rollouts', capability: 'Multi-PR Rollouts', tech: 'Restate Pipelines', detail: 'Cross-repo PR sequencing & automatic squash merges' },
+    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + RoboRev', detail: 'Automated PR checks, code review & auto-fixes on failure' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
-    { id: 'agent-harnesses', capability: 'Agent Harnesses', tech: 'Claude • GPT • Gemini', detail: 'Claude Code, Codex, Antigravity & Muse Code' },
-    { id: 'voice-chat', capability: 'Voice & Chat', tech: 'Discord + Voice', detail: 'Threads, room audio & phone calls' },
-    { id: 'tools-memory', capability: 'Tools & Memory', tech: 'CDP • Cron • ACT-R', detail: 'Browser, timers, memory & skills' },
+    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Threaded chat, room audio & outbound phone calls' },
+    { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'ACT-R + pgvector', detail: 'Cross-session fact extraction, hybrid recall & temporal decay' },
+    { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
+    { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Headful CDP + MCP', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
   ] },
 ] as const;
 
