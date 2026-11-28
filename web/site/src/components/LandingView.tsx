@@ -13,19 +13,22 @@ export interface PillarCard { id: string; title: string; description: string; sp
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
   { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative cluster foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
-    { id: 'data-vectors', capability: 'Data & Vectors', tech: 'Postgres 19', detail: 'Managed relational + vector storage' },
-    { id: 'durable-state', capability: 'Durable State', tech: 'Restate + NATS', detail: 'Journaled execution & JetStream' },
-    { id: 'gitops-otel', capability: 'GitOps & OTel', tech: 'Flux + OTel', detail: 'Push deploy + metrics, logs, traces' },
+    { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
+    { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
+    { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Push cluster deploys & in-memory secret syncing' },
+    { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & anomaly alerts with agent-queryable MCP' },
   ] },
-  { id: 'factory', title: 'Autonomous Software Factory', description: 'End-to-end multi-PR code generation, peer review, verification, and continuous delivery.', specs: [
-    { id: 'dag-builds', capability: 'DAG Builds', tech: 'Vikunja + Restate', detail: 'Cross-repo dependency sequencing' },
-    { id: 'code-review', capability: 'Code & Review', tech: 'Git + RoboRev', detail: 'Isolated clones & multi-agent panel' },
-    { id: 'auto-recovery', capability: 'Auto-Recovery', tech: 'GitHub Actions', detail: 'Proactive wakes on failing checks' },
+  { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents for parallel coding, adversarial review, and self-healing delivery.', specs: [
+    { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared dependency graph with atomic agent claims & unblocked work queue' },
+    { id: 'adversarial-review', capability: 'Multi-Stage Adversarial Review', tech: 'RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
+    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Fans large features out to parallel worker agents & cross-repo PRs with live steering' },
+    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Hermetic test checks & autonomous branch fixes when CI or review fails' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
-    { id: 'agent-harnesses', capability: 'Agent Harnesses', tech: 'Claude • GPT • Gemini', detail: 'Claude Code, Codex, Antigravity & Muse Code' },
-    { id: 'voice-chat', capability: 'Voice & Chat', tech: 'Discord + Voice', detail: 'Threads, room audio & phone calls' },
-    { id: 'tools-memory', capability: 'Tools & Memory', tech: 'CDP • Cron • ACT-R', detail: 'Browser, timers, memory & skills' },
+    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
+    { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
+    { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
+    { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Headful CDP + MCP', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
   ] },
 ] as const;
 
@@ -66,7 +69,7 @@ export function LandingView() {
         <h1 className="hero-title">Homelab Application Platform, Software Factory & AI Agent</h1>
         <p className="hero-subtitle">
           A self-hosted platform where your AI agent manages everyday tasks, automates web and phone errands, and builds and operates stateful homelab apps.
-          Talk over Discord or voice to browse the web, schedule persistent routines, or ship multi-PR builds via push GitOps.
+          Talk over Discord or voice to browse the web, schedule persistent routines, or dispatch parallel coding agents to ship multi-PR builds via push GitOps.
         </p>
 
         {/* Quick-Install Terminal Pill */}

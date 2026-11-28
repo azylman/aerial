@@ -102,7 +102,7 @@ bazel test //services/... //pkg/...`,
         ],
         bullets: [
           'Live Web Dashboard: AgentsView renders real-time conversation transcripts, tool calls, and subagent trees.',
-          'Log Retention & Search: VictoriaLogs captures container output with 60-day retention and fast LogsQL querying.',
+          'Log Retention & Search: VictoriaLogs captures container output with configurable retention and fast LogsQL querying.',
           'Distributed Tracing: VictoriaTraces records OpenTelemetry spans across HTTP ingress, durable virtual objects, and tool calls.',
           'Metric Scraping: VictoriaMetrics collects CPU, memory, token usage, and latency metrics through Prometheus scrapers.',
         ],
@@ -387,7 +387,7 @@ data:
         lead:
           'A self-contained telemetry platform stores system metrics, application logs, and distributed traces with automatic credential redaction.',
         paragraphs: [
-          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with sixty-day retention.',
+          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with configurable retention.',
           'An OpenTelemetry Collector routes distributed traces to VictoriaTraces, stripping registered secret tokens and encoded variants from spans. Fluent Bit filters container logs using exact registered values, sensitive JSON fields, and PEM private keys before writing to VictoriaLogs.',
         ],
         bullets: [
@@ -502,7 +502,7 @@ scripts/aerial-build.sh status <build-id>`,
     number: 5,
     title: 'The Multimodal AI Agent',
     summary:
-      'Stateless HTTP ingress, durable Restate sessions, multi-engine CLI execution, hybrid RRF and ACT-R memory, persistent scheduling, voice, telephony, and browser automation.',
+      'Stateless HTTP ingress, durable Restate sessions, multi-engine CLI execution, hybrid RRF memory with reinforcement and dreaming, persistent scheduling, voice, telephony, and browser automation.',
     sections: [
       {
         id: 'stateless-ingress',
@@ -554,18 +554,37 @@ channels:
         ],
       },
       {
-        id: 'coven-memory',
-        title: 'Hybrid RRF + ACT-R Memory & Skill Synthesis',
+        id: 'cognitive-memory',
+        title: 'Hybrid RRF Memory, Dreaming & Skill Synthesis',
         lead:
-          'Long-term semantic memory combines PostgreSQL full-text search and vector embeddings with human-like cognitive activation decay.',
+          'Long-term memory merges PostgreSQL full-text keyword search and pgvector similarity in one query, ranks facts at read time without deleting old data, and consolidates near-duplicates in the background.',
         paragraphs: [
-          'The cognitive memory service provides durable memory and procedural learning. Vector search combines with PostgreSQL full-text search through Reciprocal Rank Fusion. This hybrid retrieval prevents semantic drift.',
-          'Stored memories decay over time using ACT-R cognitive activation formulas. Frequently and recently accessed facts remain prominent, while transient details fade. Background processes analyze completed execution transcripts to synthesize reusable skills.',
+          'The cognitive memory layer runs durable recall in a single PostgreSQL query. It merges the top-k rankings from two signals using Reciprocal Rank Fusion (RRF, k=60): 70% dense pgvector cosine similarity for semantic meaning and 30% sparse PostgreSQL full-text search so exact names, flags, and IDs are never lost to fuzzy embeddings.',
+          'Instead of running brittle deletion crons or asking an LLM to guess arbitrary importance scores, Aerial adjusts ranking at query time using an ACT-R-inspired activation formula. Each candidate multiplies its Hybrid RRF score by a logarithmic reinforcement boost (1.0 + 0.15 * LN(1.0 + reinforce_count)) and a gentle power-law recency curve (POWER(1.0 + recency_days / 14.0, -0.35)). Older unused facts gently rank lower unless strongly cued, and valid facts stay stored indefinitely.',
+          'When retrieved facts help answer a turn, Aerial increments reinforce_count while locking the original text and embedding so meaning never drifts. In the background, clique dreaming groups tightly overlapping facts (complete-linkage vector cliques) into one clean summary so memory does not fill up with near-duplicates, while preserving combined reinforcement strength and distilling completed transcripts into reusable workflow runbooks.',
         ],
         bullets: [
-          'Hybrid RRF Search: Combines exact keyword matching with semantic embeddings for precise retrieval.',
-          'ACT-R Activation Decay: Models memory strength mathematically based on frequency and recency of use.',
-          'Skill Synthesis: Distills successful multi-step debugging workflows into permanent runbook files.',
+          'Hybrid Keyword + Vector Ranking: Merges 70% pgvector similarity and 30% PostgreSQL full-text top-k rankings (RRF k=60) so exact identifiers and semantic context both surface.',
+          'Non-Destructive Read-Time Decay: Older unused facts gently rank lower at query time without ever being deleted by cron jobs or LLM importance guesses.',
+          'Drift-Locked Reinforcement: Increments reinforce_count on helpful facts while keeping stored text and embeddings immutable.',
+          'Clique Dreaming & Skill Synthesis: Groups tightly overlapping facts into one clean summary to prevent near-duplicate bloat, and distills successful transcripts into reusable runbooks.',
+        ],
+        codeSnippets: [
+          {
+            language: 'sql',
+            caption: 'Read-time Hybrid RRF + reinforcement + power-law recency scoring',
+            code: `SELECT f.id, f.fact_text,
+  -- 1. Merge 70% vector and 30% keyword top-k rankings (RRF, k=60)
+  ((COALESCE(0.70 / (60.0 + v.rank), 0.0) + COALESCE(0.30 / (60.0 + t.rank), 0.0)) * 60.0)
+  -- 2. Boost facts that proved useful in past turns (diminishing returns via LN)
+  * (1.0 + 0.15 * LN(1.0 + COALESCE(f.reinforce_count, 1)))
+  -- 3. Gently rank older unused facts lower at read time without deleting them
+  * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(f.last_reinforced_at, f.created_at))) / 86400.0) / 14.0, -0.35) AS score
+FROM vector_hits v
+FULL OUTER JOIN text_hits t ON v.id = t.id
+JOIN facts f ON f.id = COALESCE(v.id, t.id)
+ORDER BY score DESC;`,
+          },
         ],
       },
       {

@@ -84,7 +84,7 @@ export const TOPOLOGY_NODES: readonly TopologyNode[] = [
     role: 'Unified Metrics, Logs & OTLP Tracing',
     ports: 'TSDB Metrics, LogsQL & OTLP Tracing',
     description:
-      'VictoriaMetrics provides 60-day LogsQL log retention, 30-day OTLP distributed tracing, and automated anomaly alert rules.',
+      'VictoriaMetrics, VictoriaLogs, and VictoriaTraces provide configurable LogsQL log retention, OTLP distributed tracing, automated anomaly alert rules, and agent-queryable MCP tools.',
     chapterId: 'application-platform',
     chapterTitle: 'The Self-Hosted Application Platform',
     x: 35,
@@ -159,13 +159,13 @@ export const TOPOLOGY_NODES: readonly TopologyNode[] = [
   },
   {
     id: 'coven-haro',
-    name: 'ACT-R Memory & Persistent Scheduler',
+    name: 'Cognitive Memory & Persistent Scheduler',
     displayName: 'Memory & Scheduler',
     pillar: 'agent',
     role: 'Cognitive Memory & Persistent Timers',
     ports: 'Hybrid RRF Recall & Durable Cron Watches',
     description:
-      'The memory service decays facts with ACT-R algorithms while the persistent scheduler evaluates cron jobs, heartbeats, and external event triggers.',
+      'The memory service extracts, reinforces, and consolidates facts via background dreaming while the persistent scheduler evaluates cron jobs, heartbeats, and external event triggers.',
     chapterId: 'multimodal-agent',
     chapterTitle: 'The Multimodal AI Agent',
     x: 655,
