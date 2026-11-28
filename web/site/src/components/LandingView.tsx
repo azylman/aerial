@@ -22,7 +22,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared dependency graph with atomic agent claims & unblocked work queue' },
     { id: 'adversarial-review', capability: 'Multi-Stage Adversarial Review', tech: 'RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel' },
     { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Fans large features out to parallel worker agents & cross-repo PRs with live steering' },
-    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Hermetic test checks & autonomous branch fixes when CI or review fails' },
+    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Autonomous branch fixes when CI or review fails' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
     { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
