@@ -20,9 +20,9 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
   ] },
   { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents for parallel coding, adversarial review, and self-healing delivery.', specs: [
     { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared dependency graph with atomic agent claims & unblocked work queue' },
-    { id: 'adversarial-review', capability: 'Adversarial Review', tech: 'Specialist Panel', detail: 'Sandboxed coding, strict test gates & pre-PR spec/security audits' },
+    { id: 'adversarial-review', capability: 'Multi-Stage Adversarial Review', tech: 'RoboRev', detail: 'Pre-PR subagent audits plus an independent CI code review panel that blocks merges on findings' },
     { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Fans large features out to parallel worker agents & cross-repo PRs with live steering' },
-    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + RoboRev', detail: 'Automated PR checks, code review & agent auto-fixes on failure' },
+    { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Hermetic test checks & autonomous branch fixes when CI or review fails' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
     { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
