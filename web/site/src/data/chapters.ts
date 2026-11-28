@@ -102,7 +102,7 @@ bazel test //services/... //pkg/...`,
         ],
         bullets: [
           'Live Web Dashboard: AgentsView renders real-time conversation transcripts, tool calls, and subagent trees.',
-          'Log Retention & Search: VictoriaLogs captures container output with 60-day retention and fast LogsQL querying.',
+          'Log Retention & Search: VictoriaLogs captures container output with configurable retention and fast LogsQL querying.',
           'Distributed Tracing: VictoriaTraces records OpenTelemetry spans across HTTP ingress, durable virtual objects, and tool calls.',
           'Metric Scraping: VictoriaMetrics collects CPU, memory, token usage, and latency metrics through Prometheus scrapers.',
         ],
@@ -387,7 +387,7 @@ data:
         lead:
           'A self-contained telemetry platform stores system metrics, application logs, and distributed traces with automatic credential redaction.',
         paragraphs: [
-          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with sixty-day retention.',
+          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with configurable retention.',
           'An OpenTelemetry Collector routes distributed traces to VictoriaTraces, stripping registered secret tokens and encoded variants from spans. Fluent Bit filters container logs using exact registered values, sensitive JSON fields, and PEM private keys before writing to VictoriaLogs.',
         ],
         bullets: [

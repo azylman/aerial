@@ -84,7 +84,7 @@ export const TOPOLOGY_NODES: readonly TopologyNode[] = [
     role: 'Unified Metrics, Logs & OTLP Tracing',
     ports: 'TSDB Metrics, LogsQL & OTLP Tracing',
     description:
-      'VictoriaMetrics provides 60-day LogsQL log retention, 30-day OTLP distributed tracing, and automated anomaly alert rules.',
+      'VictoriaMetrics, VictoriaLogs, and VictoriaTraces provide configurable LogsQL log retention, OTLP distributed tracing, automated anomaly alert rules, and agent-queryable MCP tools.',
     chapterId: 'application-platform',
     chapterTitle: 'The Self-Hosted Application Platform',
     x: 35,
