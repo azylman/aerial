@@ -21,7 +21,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
   { id: 'factory', title: 'Autonomous Software Factory', description: 'End-to-end multi-PR code generation, peer review, verification, and continuous delivery.', specs: [
     { id: 'task-backlog', capability: 'Task Backlog', tech: 'Vikunja', detail: 'Dependency-tracked issue graph & unblocked work queue' },
     { id: 'adversarial-review', capability: 'Adversarial Review', tech: 'Multi-Agent Panel', detail: 'Sandboxed coding, strict test gates & pre-PR spec/security audits' },
-    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Runs parallel & dependent cross-repo PRs with live steering' },
+    { id: 'dag-build-pipelines', capability: 'DAG Build Pipelines', tech: 'Restate Workflows', detail: 'Splits large features into parallel, cross-repo PRs with live steering' },
     { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + RoboRev', detail: 'Automated PR checks, code review & auto-fixes on failure' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
