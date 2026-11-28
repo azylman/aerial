@@ -502,7 +502,7 @@ scripts/aerial-build.sh status <build-id>`,
     number: 5,
     title: 'The Multimodal AI Agent',
     summary:
-      'Stateless HTTP ingress, durable Restate sessions, multi-engine CLI execution, hybrid RRF and ACT-R memory, persistent scheduling, voice, telephony, and browser automation.',
+      'Stateless HTTP ingress, durable Restate sessions, multi-engine CLI execution, hybrid RRF memory with reinforcement and dreaming, persistent scheduling, voice, telephony, and browser automation.',
     sections: [
       {
         id: 'stateless-ingress',
@@ -555,16 +555,16 @@ channels:
       },
       {
         id: 'coven-memory',
-        title: 'Hybrid RRF + ACT-R Memory & Skill Synthesis',
+        title: 'Hybrid RRF Memory, Dreaming & Skill Synthesis',
         lead:
-          'Long-term semantic memory combines PostgreSQL full-text search and vector embeddings with human-like cognitive activation decay.',
+          'Long-term semantic memory combines PostgreSQL full-text search and vector embeddings with reinforcement and background dreaming consolidation.',
         paragraphs: [
           'The cognitive memory service provides durable memory and procedural learning. Vector search combines with PostgreSQL full-text search through Reciprocal Rank Fusion. This hybrid retrieval prevents semantic drift.',
-          'Stored memories decay over time using ACT-R cognitive activation formulas. Frequently and recently accessed facts remain prominent, while transient details fade. Background processes analyze completed execution transcripts to synthesize reusable skills.',
+          'Useful memories strengthen through reinforcement as they assist later turns, while background dreaming passes merge related facts and prune redundancy. Background processes also analyze completed execution transcripts to synthesize reusable skills.',
         ],
         bullets: [
           'Hybrid RRF Search: Combines exact keyword matching with semantic embeddings for precise retrieval.',
-          'ACT-R Activation Decay: Models memory strength mathematically based on frequency and recency of use.',
+          'Reinforcement & Dreaming: Strengthens helpful facts over time and consolidates related memories in background dreaming passes.',
           'Skill Synthesis: Distills successful multi-step debugging workflows into permanent runbook files.',
         ],
       },
