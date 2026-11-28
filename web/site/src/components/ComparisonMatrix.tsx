@@ -88,10 +88,10 @@ export const COMPETITORS: readonly Competitor[] = [
     limitations: [
       'Operates in ephemeral testbeds without persistent platform state',
       'Lacks native GitOps delivery, telephony, and voice interfaces',
-      'Omits cognitive temporal memory decay and procedural skill synthesis',
+      'Omits memory reinforcement, dreaming consolidation, and procedural skill synthesis',
     ],
     aerialAdvantage:
-      'Aerial connects code authoring with cluster operations. It provides proactive CI remediation, Discord and voice interaction, and ACT-R memory.',
+      'Aerial connects code authoring with cluster operations. It provides proactive CI remediation, Discord and voice interaction, and dreaming cognitive memory.',
   },
   {
     id: 'hermes-openclaw',

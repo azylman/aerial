@@ -26,7 +26,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
     { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Threaded chat, room audio & outbound phone calls' },
-    { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'ACT-R + pgvector', detail: 'Cross-session fact extraction, hybrid recall & temporal decay' },
+    { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
     { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
     { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Headful CDP + MCP', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
   ] },
