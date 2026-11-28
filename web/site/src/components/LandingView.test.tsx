@@ -29,6 +29,7 @@ describe('LandingView Component', () => {
     const pillarGrid = screen.getByTestId('pillar-cards');
     expect(PILLAR_CARDS).toHaveLength(3);
     for (const pillar of PILLAR_CARDS) {
+      expect(pillar.specs).toHaveLength(4);
       const card = within(pillarGrid).getByTestId(`pillar-card-${pillar.id}`);
       expect(within(card).getByRole('heading', { level: 2, name: pillar.title })).toBeTruthy();
       expect(card.textContent).toContain(pillar.description);
