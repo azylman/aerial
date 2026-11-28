@@ -16,7 +16,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
     { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Push cluster deploys & in-memory secret syncing' },
-    { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces, anomaly alerts & agent-queryable MCP' },
+    { id: 'observability', capability: 'Observability', tech: 'Victoria Stack + OTel', detail: 'Metrics, logs, traces & anomaly alerts with agent-queryable MCP' },
   ] },
   { id: 'factory', title: 'Autonomous Software Factory', description: 'Coordinated worker agents for parallel coding, adversarial review, and self-healing delivery.', specs: [
     { id: 'multi-agent-task-tracker', capability: 'Multi-Agent Task Tracker', tech: 'Vikunja', detail: 'Shared dependency graph with atomic agent claims & unblocked work queue' },
