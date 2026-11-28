@@ -387,7 +387,7 @@ data:
         lead:
           'A self-contained telemetry platform stores system metrics, application logs, and distributed traces with automatic credential redaction.',
         paragraphs: [
-          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with sixty-day retention.',
+          'Observability runs natively on the cluster. VictoriaMetrics stores time-series metrics scraped through the Prometheus operator. VictoriaLogs captures node and container log streams with configurable retention.',
           'An OpenTelemetry Collector routes distributed traces to VictoriaTraces, stripping registered secret tokens and encoded variants from spans. Fluent Bit filters container logs using exact registered values, sensitive JSON fields, and PEM private keys before writing to VictoriaLogs.',
         ],
         bullets: [
