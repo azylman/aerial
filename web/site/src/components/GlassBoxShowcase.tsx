@@ -186,7 +186,7 @@ export function GlassBoxShowcase() {
                       </div>
                       <div className="turn-stat-item">
                         <span className="stat-label">Cognitive Memory</span>
-                        <span className="stat-value">4 facts retrieved (ACT-R 0.5)</span>
+                        <span className="stat-value">4 facts retrieved (Hybrid RRF)</span>
                       </div>
                       <div className="turn-stat-item">
                         <span className="stat-label">Staged Diff</span>
@@ -529,7 +529,7 @@ export function GlassBoxShowcase() {
                       <span className="log-ts">+14.480s</span>
                       <span className="log-level info">INFO</span>
                       <span className="log-app">[agent-worker]</span>
-                      <span className="log-msg">memory_hybrid_query matched 4 active ACT-R declarative chunks</span>
+                      <span className="log-msg">memory_hybrid_query matched 4 reinforced semantic facts</span>
                     </div>
                     <div className="log-line">
                       <span className="log-ts">+15.110s</span>

@@ -159,13 +159,13 @@ export const TOPOLOGY_NODES: readonly TopologyNode[] = [
   },
   {
     id: 'coven-haro',
-    name: 'ACT-R Memory & Persistent Scheduler',
+    name: 'Cognitive Memory & Persistent Scheduler',
     displayName: 'Memory & Scheduler',
     pillar: 'agent',
     role: 'Cognitive Memory & Persistent Timers',
     ports: 'Hybrid RRF Recall & Durable Cron Watches',
     description:
-      'The memory service decays facts with ACT-R algorithms while the persistent scheduler evaluates cron jobs, heartbeats, and external event triggers.',
+      'The memory service extracts, reinforces, and consolidates facts via background dreaming while the persistent scheduler evaluates cron jobs, heartbeats, and external event triggers.',
     chapterId: 'multimodal-agent',
     chapterTitle: 'The Multimodal AI Agent',
     x: 655,
