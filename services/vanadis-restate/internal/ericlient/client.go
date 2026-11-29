@@ -98,6 +98,7 @@ type StatusWidgetRequest struct {
 	Status    string              `json:"status"`
 	Banner    string              `json:"banner,omitempty"`
 	SkipSink  bool                `json:"skip_sink,omitempty"`
+	ForceSink bool                `json:"force_sink,omitempty"`
 	Chunks    []StatusWidgetChunk `json:"chunks"`
 	StartedAt time.Time           `json:"started_at,omitempty"`
 }

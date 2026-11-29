@@ -423,6 +423,40 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 	}
 }
 
+func TestExecutor_ForceSinkBuildWidget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		eri        eritest.Client
+		known      string
+		stored     string
+		wantID     string
+		wantStored string
+		wantWrites int
+	}{
+		{name: "sets force_sink preserves objective banner and updates CAS", eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "old", wantID: "new", wantStored: "new", wantWrites: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := tc.eri
+			exec := NewExecutor("", &eri, nil, "", "example-owner", nil)
+			st := &casWidgetStore{stored: tc.stored}
+			b := model.VanadisBuild{ID: "b1", Title: "Build 1", Objective: "Ship sink tool", Status: "running", ThreadID: "th-1", StatusMessageID: tc.known}
+			chunks := []model.VanadisChunk{{ID: "c1", Title: "Chunk 1", Status: "running"}}
+			got, err := exec.ForceSinkBuildWidget(context.Background(), st, b, chunks)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantID, got)
+			assert.Equal(t, tc.wantStored, st.stored)
+			assert.Equal(t, tc.wantWrites, st.writes)
+			assert.Empty(t, eri.DeletedWidgets)
+			require.NotNil(t, eri.LastWidget)
+			assert.True(t, eri.LastWidget.ForceSink)
+			assert.Equal(t, "Ship sink tool", eri.LastWidget.Banner)
+		})
+	}
+}
+
 // TestExecutor_SyncBuildWidgetConcurrentSinks races N syncs from the same stale
 // ID: the first racer sinks and stores the new card, while concurrent racers
 // have their ID forwarded to the new card and edit in place without deleting or

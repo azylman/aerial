@@ -39,7 +39,7 @@ const (
 // ServerInstructions is sent on initialize so clients that defer tool schemas
 // still learn build/chunk lifecycle rules and ID provenance.
 const ServerInstructions = `Read state first: get_build (by build_id, or by thread_id which resolves to that thread's latest running build, else its most recent build) returns status and chunk IDs; get_chunk returns full instructions by chunk_id or build_id + chunk_ref (chunk ID or 0-based index).
-update_chunk and remove_chunk only work on pending chunks; running, completed or failed chunks conflict. append_chunk adds pending chunks; update_build replaces metadata; steer_chunk steers an active or pending chunk.
+update_chunk and remove_chunk only work on pending chunks; running, completed or failed chunks conflict. append_chunk adds pending chunks; update_build replaces metadata; steer_chunk steers an active or pending chunk; sink_build_card re-posts the Discord status card at the bottom of its thread.
 An action chunk passes only by calling complete_chunk with its dispatch_id and a summary of the PASS evidence; a turn that ends without it is resumed automatically, then failed (blocking only its dependents).
 fail_chunk fails the chunk and blocks only its dependents; other chunks keep running and retry_action_chunk repairs it in place. Use it for blockers, not for fixable test, lint or CI failures; fix forward instead.`
 
@@ -75,6 +75,19 @@ type MCPCreateBuildOutput struct {
 	Tier         int    `json:"tier"`
 	ChunkCount   int    `json:"chunk_count"`
 	FirstChunkID string `json:"first_chunk_id"`
+}
+
+// MCPSinkBuildCardArgs defines arguments for sink_build_card tool.
+type MCPSinkBuildCardArgs struct {
+	BuildID  string `json:"build_id,omitempty"  jsonschema:"Vanadis build identifier (e.g. 'build-1793405777-309e5517')."`
+	ThreadID string `json:"thread_id,omitempty" jsonschema:"Discord thread identifier or snowflake whose build card to sink."`
+}
+
+// MCPSinkBuildCardOutput defines output for sink_build_card tool.
+type MCPSinkBuildCardOutput struct {
+	Status    string `json:"status"`
+	BuildID   string `json:"build_id"`
+	MessageID string `json:"message_id"`
 }
 
 // MCPCancelBuildArgs defines arguments for cancel_build tool.
@@ -281,6 +294,13 @@ type failChunkPayload = buildplan.FailChunkRequest
 
 // failChunkResponse mirrors the Restate RouteFailChunk ingress response.
 type failChunkResponse = buildplan.FailChunkResponse
+
+// sinkWidgetResponse mirrors the Restate SinkWidget ingress response.
+type sinkWidgetResponse struct {
+	BuildID   string `json:"build_id"`
+	MessageID string `json:"message_id"`
+	Sunk      bool   `json:"sunk"`
+}
 
 // ToMCPChunkBriefs projects full chunks into concise MCP listing briefs.
 func ToMCPChunkBriefs(chunks []model.VanadisChunk) []MCPChunkBrief {
@@ -832,6 +852,46 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 	}, nil
 }
 
+func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildCardArgs) (MCPSinkBuildCardOutput, error) {
+	if h == nil || h.Store == nil {
+		return MCPSinkBuildCardOutput{}, errors.New("vanadis store not configured")
+	}
+	if h.authEnabled() {
+		if _, ok := k8sauth.CallerFromContext(ctx); !ok {
+			return MCPSinkBuildCardOutput{}, errors.New("unauthorized: missing caller identity")
+		}
+	}
+	buildID := strings.TrimSpace(args.BuildID)
+	threadID := discordutil.NormalizeThreadID(args.ThreadID)
+	if buildID == "" && threadID == "" {
+		return MCPSinkBuildCardOutput{}, fmt.Errorf("%w: build_id or thread_id is required", model.ErrInvalidBuildInput)
+	}
+	targetBuildID, err := h.resolveTargetBuildID(ctx, buildID, threadID)
+	if err != nil {
+		return MCPSinkBuildCardOutput{}, err
+	}
+	buildService, err := h.authorizeBuildMutation(ctx, targetBuildID)
+	if err != nil {
+		return MCPSinkBuildCardOutput{}, err
+	}
+
+	var res sinkWidgetResponse
+	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, targetBuildID, "SinkWidget"), struct{}{}, &res); err != nil {
+		return MCPSinkBuildCardOutput{}, err
+	}
+
+	status := "sunk"
+	if !res.Sunk || res.MessageID == "" {
+		status = "not_sunk"
+	}
+
+	return MCPSinkBuildCardOutput{
+		Status:    status,
+		BuildID:   strutil.FirstNonEmpty(res.BuildID, targetBuildID),
+		MessageID: res.MessageID,
+	}, nil
+}
+
 func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildArgs) (MCPCreateBuildOutput, error) {
 	if h.Store == nil {
 		return MCPCreateBuildOutput{}, errors.New("vanadis store not configured")
@@ -1026,6 +1086,14 @@ func (h *Handler) RegisterTools(mcpServer *mcp.Server) {
 		Description: "Inject mid-turn steering instructions or corrections into an active or pending Vanadis chunk.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MCPSteerChunkArgs) (*mcp.CallToolResult, MCPSteerChunkOutput, error) {
 		out, err := h.handleMCPSteerChunk(ctx, args)
+		return nil, out, err
+	})
+
+	mcp.AddTool(mcpServer, &mcp.Tool{
+		Name:        "sink_build_card",
+		Description: "Immediately re-post a Vanadis build's Discord status card at the bottom of its thread.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MCPSinkBuildCardArgs) (*mcp.CallToolResult, MCPSinkBuildCardOutput, error) {
+		out, err := h.handleMCPSinkBuildCard(ctx, args)
 		return nil, out, err
 	})
 }

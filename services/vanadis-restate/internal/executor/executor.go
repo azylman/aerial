@@ -434,6 +434,16 @@ func (e *Executor) OverlayActiveSteps(buildID string, chunks []model.VanadisChun
 // build.StatusMessageID; when another sync already stored a different ID the
 // new message is deleted and "" is returned.
 func (e *Executor) SyncBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, notice string) (string, error) {
+	return e.syncBuildWidget(ctx, st, build, chunks, notice, false)
+}
+
+// ForceSinkBuildWidget re-posts the build's Discord tracker widget at the bottom
+// of its thread without overwriting the build's objective banner.
+func (e *Executor) ForceSinkBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk) (string, error) {
+	return e.syncBuildWidget(ctx, st, build, chunks, "", true)
+}
+
+func (e *Executor) syncBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, forceSink bool) (string, error) {
 	if e == nil || e.EriClient == nil {
 		return "", nil
 	}
@@ -456,6 +466,9 @@ func (e *Executor) SyncBuildWidget(ctx context.Context, st store.VanadisStore, b
 	widgetReq := widget.BuildSyncWidgetRequest(build, chunks, e.deployUIURL)
 	if notice != "" {
 		widgetReq.Banner = notice
+	}
+	if forceSink {
+		widgetReq.ForceSink = true
 	}
 	widgetCtx := ctx
 	casCtx := ctx
