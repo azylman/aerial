@@ -7,8 +7,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestResolveDispatchSessionKey(t *testing.T) {
@@ -350,6 +352,57 @@ func TestParseRestateEnqueueEnvelope(t *testing.T) {
 				assert.NoError(t, err)
 				assert.Equal(t, tc.want, got)
 			}
+		})
+	}
+}
+
+func TestChecklistHandoffWireRoundTrip(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, "RecordChecklist", HandlerRecordChecklist)
+	assert.Equal(t, "ClaimChecklistHandoff", HandlerClaimChecklistHandoff)
+
+	started := time.Unix(1700000000, 0).UTC()
+	type row struct {
+		name    string
+		payload any
+		wantSub string
+	}
+	tests := []row{
+		{
+			name: "record request",
+			payload: ChecklistHandoffRecordRequest{
+				TurnID:    "turn-1",
+				ChannelID: "chan-1",
+				MessageID: "msg-1",
+				Items:     []string{"Step 1", "Step 2"},
+				StartedAt: started,
+				Finished:  true,
+			},
+			wantSub: `"finished":true`,
+		},
+		{
+			name:    "claim request",
+			payload: ClaimChecklistHandoffRequest{BuildID: "build-1"},
+			wantSub: `"build_id":"build-1"`,
+		},
+		{
+			name: "claim response",
+			payload: ClaimChecklistHandoffResponse{
+				Claimed:   true,
+				ChannelID: "chan-1",
+				MessageID: "msg-1",
+				Items:     []string{"Step 1"},
+				StartedAt: started,
+			},
+			wantSub: `"claimed":true`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			data, err := json.Marshal(tc.payload)
+			require.NoError(t, err)
+			assert.Contains(t, string(data), tc.wantSub)
 		})
 	}
 }

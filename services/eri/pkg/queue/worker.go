@@ -1,9 +1,14 @@
 package queue
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -14,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -856,6 +862,62 @@ func (a checklistHandlerAdapter) AbortChecklistHandoff() bool {
 	return a.updater.AbortHandoff()
 }
 
+func (te *turnExecution) checklistSyncOption() ChecklistUpdaterOption {
+	if te == nil || te.pool == nil || te.isDispatch() {
+		return nil
+	}
+	ingressURL := te.pool.resolveRestateIngressURL()
+	threadID := strings.TrimSpace(te.threadID)
+	turnID := strings.TrimSpace(te.turnID)
+	if ingressURL == "" || threadID == "" || turnID == "" {
+		return nil
+	}
+	agentName := te.pool.cfg.AgentName
+	return WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+		syncChecklistToRestate(ingressURL, agentName, threadID, turnID, snap)
+	})
+}
+
+func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap ChecklistSyncSnapshot) {
+	if strings.TrimSpace(snap.MessageID) == "" {
+		return
+	}
+	targetURL := eriwire.RestateMethodEndpoint(ingressURL, eriwire.ThreadSessionServiceName(agentName), threadID, eriwire.HandlerRecordChecklist)
+	body, err := json.Marshal(eriwire.ChecklistHandoffRecordRequest{
+		TurnID:    turnID,
+		ChannelID: snap.ChannelID,
+		MessageID: snap.MessageID,
+		Items:     snap.Items,
+		StartedAt: snap.StartedAt,
+		Finished:  snap.Finished,
+	})
+	if err != nil {
+		log.Printf("[Checklist] Warning marshaling RecordChecklist for thread %s: %v", threadID, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+	if err != nil {
+		log.Printf("[Checklist] Warning building RecordChecklist request for thread %s: %v", threadID, err)
+		return
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := restateActiveStepHTTPClient.Do(req)
+	if err != nil {
+		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: %v", threadID, err)
+		return
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))
+		if readErr != nil {
+			respBody = []byte(fmt.Sprintf("<error reading response: %v>", readErr))
+		}
+		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: status %d: %s", threadID, resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+}
+
 // executeLeaseAttemptCtx runs one lease execution under runCtx.
 //
 //nolint:contextcheck,nolintlint // pool resolution logs on the turn context.
@@ -879,7 +941,7 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 					te.statusUpdater.Stop()
 					te.statusUpdater.DeleteStatusMessage()
 				}
-			}, WithChecklistSnapshot(te.checklistSnapshot))
+			}, WithChecklistSnapshot(te.checklistSnapshot), te.checklistSyncOption())
 			te.checklistUpdater = checklistUpdater
 			te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, checklistHandlerAdapter{updater: checklistUpdater})
 			defer te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, nil)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 // threadResolver resolves where a prompt lands: build-notice redirects and optional Discord
@@ -26,11 +28,18 @@ type ingressWakeEvaluator interface {
 	EvaluateIngressWake(ctx context.Context, threadID string, msg db.Message) (shouldEnqueue bool, completedReason string)
 }
 
+// checklistDetacher resolves an in-process ChecklistHandler by turn ID so ClaimChecklistHandoff
+// can detach a still-running turn's Discord checklist updater. *WorkerPool implements it.
+type checklistDetacher interface {
+	ChecklistHandlerByTurnID(turnID string) runner.ChecklistHandler
+}
+
 // ThreadCoordinator is the ThreadSession Virtual Object keyed by thread ID. It
 // owns the thread's turn order and its active turn; TurnRunner RunBurst executes each turn.
 type ThreadCoordinator struct {
 	store     coordinatorStore
 	resolver  threadResolver
+	detacher  checklistDetacher
 	agentName string
 	core      coordinatorCore
 }
@@ -38,14 +47,20 @@ type ThreadCoordinator struct {
 // NewThreadCoordinator constructs a ThreadCoordinator for agentName.
 func NewThreadCoordinator(store coordinatorStore, resolver threadResolver, agentName string) *ThreadCoordinator {
 	agentName = strings.TrimSpace(agentName)
+	var detacher checklistDetacher
+	if d, ok := resolver.(checklistDetacher); ok {
+		detacher = d
+	}
 	return &ThreadCoordinator{
 		store:     store,
 		resolver:  resolver,
+		detacher:  detacher,
 		agentName: agentName,
 		core: coordinatorCore{
-			selfService:   ThreadSessionServiceName(agentName),
-			runnerService: TurnRunnerServiceName(agentName),
-			records:       threadRecords{store: store},
+			selfService:           ThreadSessionServiceName(agentName),
+			runnerService:         TurnRunnerServiceName(agentName),
+			records:               threadRecords{store: store},
+			clearChecklistOnStart: true,
 		},
 	}
 }
@@ -303,4 +318,128 @@ func (t *ThreadCoordinator) ClearPending(ctx restate.ObjectContext, req ClearPen
 // Status returns the coordinator state.
 func (t *ThreadCoordinator) Status(ctx restate.ObjectSharedContext) (CoordinatorStatus, error) {
 	return t.core.status(ctx)
+}
+
+const checklistHandoffExpiry = 2 * time.Minute
+
+type threadChecklistHandoff struct {
+	TurnID           string    `json:"turn_id"`
+	ChannelID        string    `json:"channel_id,omitempty"`
+	MessageID        string    `json:"message_id"`
+	Items            []string  `json:"items,omitempty"`
+	StartedAt        time.Time `json:"started_at,omitempty"`
+	FinishedAt       time.Time `json:"finished_at,omitempty"`
+	ClaimedByBuildID string    `json:"claimed_by_build_id,omitempty"`
+}
+
+// RecordChecklist persists the thread's latest active or finalized Discord checklist snapshot
+// under StateKeyChecklistHandoff so a subsequent build or standalone PR webhook can claim it.
+func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire.ChecklistHandoffRecordRequest) error {
+	turnID := strings.TrimSpace(req.TurnID)
+	msgID := strings.TrimSpace(req.MessageID)
+	if turnID == "" || msgID == "" {
+		return restate.ToTerminalError(errors.New("turn_id and message_id are required"), restate.WithErrorCode(400))
+	}
+
+	existing, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
+	if err != nil {
+		return coordinatorError(err)
+	}
+	if existing != nil && existing.TurnID == turnID && existing.ClaimedByBuildID != "" {
+		return nil
+	}
+
+	var finishedAt time.Time
+	if req.Finished {
+		if existing != nil && existing.TurnID == turnID && !existing.FinishedAt.IsZero() {
+			finishedAt = existing.FinishedAt
+		} else {
+			now, tErr := restate.Run(ctx, func(_ restate.RunContext) (time.Time, error) {
+				return time.Now().UTC(), nil
+			}, restate.WithName("record-checklist-time"))
+			if tErr != nil {
+				return coordinatorError(tErr)
+			}
+			finishedAt = now
+		}
+	}
+
+	channelID := strings.TrimSpace(req.ChannelID)
+	if channelID == "" {
+		channelID = restate.Key(ctx)
+	}
+	restate.Set(ctx, StateKeyChecklistHandoff, threadChecklistHandoff{
+		TurnID:     turnID,
+		ChannelID:  channelID,
+		MessageID:  msgID,
+		Items:      trimNonEmptyStrings(req.Items),
+		StartedAt:  req.StartedAt,
+		FinishedAt: finishedAt,
+	})
+	return nil
+}
+
+// ClaimChecklistHandoff atomically claims the thread's recorded checklist card for req.BuildID,
+// enforcing single-claim exclusivity, 2-minute post-finish expiry, and best-effort live detach.
+func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req eriwire.ClaimChecklistHandoffRequest) (eriwire.ClaimChecklistHandoffResponse, error) {
+	buildID := strings.TrimSpace(req.BuildID)
+	if buildID == "" {
+		return eriwire.ClaimChecklistHandoffResponse{}, restate.ToTerminalError(errors.New("build_id is required"), restate.WithErrorCode(400))
+	}
+
+	handoff, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
+	if err != nil {
+		return eriwire.ClaimChecklistHandoffResponse{}, coordinatorError(err)
+	}
+	if handoff == nil || handoff.MessageID == "" {
+		return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+	}
+	if handoff.ClaimedByBuildID == buildID {
+		return handoffClaimResponse(handoff), nil
+	}
+	if handoff.ClaimedByBuildID != "" {
+		return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+	}
+
+	if !handoff.FinishedAt.IsZero() {
+		now, tErr := restate.Run(ctx, func(_ restate.RunContext) (time.Time, error) {
+			return time.Now().UTC(), nil
+		}, restate.WithName("claim-checklist-time"))
+		if tErr != nil {
+			return eriwire.ClaimChecklistHandoffResponse{}, coordinatorError(tErr)
+		}
+		if now.Sub(handoff.FinishedAt) > checklistHandoffExpiry {
+			restate.Clear(ctx, StateKeyChecklistHandoff)
+			return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+		}
+	}
+
+	claimed := *handoff
+	claimed.ClaimedByBuildID = buildID
+	restate.Set(ctx, StateKeyChecklistHandoff, claimed)
+
+	if t.detacher != nil && claimed.TurnID != "" {
+		if _, dErr := restate.Run(ctx, func(_ restate.RunContext) (bool, error) {
+			if h := t.detacher.ChecklistHandlerByTurnID(claimed.TurnID); h != nil {
+				if handoffer, ok := h.(runner.ChecklistHandoffer); ok {
+					return handoffer.DetachChecklist(), nil
+				}
+			}
+			return false, nil
+		}, restate.WithName("detach-checklist")); dErr != nil {
+			log.Printf("[ThreadSession] Best-effort checklist detach for turn %s failed: %v", claimed.TurnID, dErr)
+		}
+	}
+
+	return handoffClaimResponse(&claimed), nil
+}
+
+func handoffClaimResponse(handoff *threadChecklistHandoff) eriwire.ClaimChecklistHandoffResponse {
+	return eriwire.ClaimChecklistHandoffResponse{
+		Claimed:   true,
+		ChannelID: handoff.ChannelID,
+		MessageID: handoff.MessageID,
+		Items:     slices.Clone(handoff.Items),
+		StartedAt: handoff.StartedAt,
+	}
 }

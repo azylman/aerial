@@ -55,9 +55,10 @@ type coordinatorState struct {
 
 // coordinatorCore implements the handlers shared by both coordinators.
 type coordinatorCore struct {
-	selfService   string
-	runnerService string
-	records       coordinatorRecords
+	selfService           string
+	runnerService         string
+	records               coordinatorRecords
+	clearChecklistOnStart bool
 }
 
 func loadCoordinatorState(ctx restate.ObjectSharedContext) (coordinatorState, error) {
@@ -72,12 +73,10 @@ func loadCoordinatorState(ctx restate.ObjectSharedContext) (coordinatorState, er
 	return coordinatorState{pending: pending, active: active}, nil
 }
 
-// save writes the state back; an idle key (nothing pending, nothing active) is cleared entirely.
+// save writes the state back; an idle key clears StateKeyPending and StateKeyActive
+// individually rather than calling restate.ClearAll so orthogonal keys (such as
+// StateKeyChecklistHandoff) survive OnTurnDone.
 func (st coordinatorState) save(ctx restate.ObjectContext) {
-	if len(st.pending) == 0 && st.active == nil {
-		restate.ClearAll(ctx)
-		return
-	}
 	if len(st.pending) == 0 {
 		restate.Clear(ctx, StateKeyPending)
 	} else {
@@ -179,6 +178,9 @@ func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorSta
 	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch))
 	st.active = &ActiveTurn{TurnID: turnID, ItemIDs: slices.Clone(batch), RunnerInvocationID: inv.GetInvocationId()}
 	st.pending = slices.Clone(rest)
+	if c.clearChecklistOnStart {
+		restate.Clear(ctx, StateKeyChecklistHandoff)
+	}
 	st.save(ctx)
 }
 

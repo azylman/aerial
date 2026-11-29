@@ -63,6 +63,16 @@ type ChecklistSnapshot struct {
 // ChecklistInput describes a mutation to the turn's progress checklist.
 type ChecklistInput = runner.ChecklistInput
 
+// ChecklistSyncSnapshot captures the Discord checklist state emitted to WithChecklistOnSync
+// after a Discord send/edit or non-handed-off finalization.
+type ChecklistSyncSnapshot struct {
+	ChannelID string
+	MessageID string
+	Items     []string
+	StartedAt time.Time
+	Finished  bool
+}
+
 // ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
 type ChecklistUpdater struct {
 	mu            sync.Mutex
@@ -98,6 +108,7 @@ type ChecklistUpdater struct {
 	nowFn    func() time.Time
 	sendFunc func(channelID string, components []discordgo.MessageComponent) (string, error)
 	editFunc func(channelID, messageID string, components []discordgo.MessageComponent) error
+	onSync   func(ChecklistSyncSnapshot)
 }
 
 // ChecklistUpdaterOption configures a ChecklistUpdater instance.
@@ -133,6 +144,16 @@ func WithChecklistNowFunc(fn func() time.Time) ChecklistUpdaterOption {
 	return func(u *ChecklistUpdater) {
 		if fn != nil {
 			u.nowFn = fn
+		}
+	}
+}
+
+// WithChecklistOnSync registers a callback invoked after a Discord card send/edit
+// (when MessageID is non-empty) or on non-handed-off finalization.
+func WithChecklistOnSync(fn func(ChecklistSyncSnapshot)) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if fn != nil {
+			u.onSync = fn
 		}
 	}
 }
@@ -771,6 +792,20 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.flushLocked(force)
 }
 
+func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncSnapshot {
+	items := make([]string, 0, len(u.items))
+	for _, item := range u.items {
+		items = append(items, item.Subject)
+	}
+	return ChecklistSyncSnapshot{
+		ChannelID: u.channelID,
+		MessageID: u.messageID,
+		Items:     items,
+		StartedAt: u.startedAt,
+		Finished:  finished,
+	}
+}
+
 // flushLocked sends or edits the Discord card. Caller must hold the flush slot, taken with
 // acquireFlush, as well as u.mu; u.mu is temporarily released during network I/O and re-acquired before returning.
 func (u *ChecklistUpdater) flushLocked(force bool) {
@@ -781,6 +816,13 @@ func (u *ChecklistUpdater) flushLocked(force bool) {
 	msgID := u.messageID
 	if msgID != "" && renderKey == u.lastRendered {
 		u.dirty = false
+		if u.finalized && u.onSync != nil && !u.handedOff {
+			syncFn := u.onSync
+			syncSnap := u.buildSyncSnapshotLocked(true)
+			u.mu.Unlock()
+			syncFn(syncSnap)
+			u.mu.Lock()
+		}
 		return
 	}
 	u.dirty = false
@@ -789,20 +831,31 @@ func (u *ChecklistUpdater) flushLocked(force bool) {
 	editFn := u.editFunc
 	u.mu.Unlock()
 
+	var ioErr error
 	if msgID == "" {
 		newID, err := sendFn(channelID, components)
+		ioErr = err
 		u.mu.Lock()
 		u.recordSendResultLocked(newID, renderKey, err)
-		return
+	} else {
+		err := editFn(channelID, msgID, components)
+		if err != nil && delivery.IsMessageNotFoundError(err) {
+			newID, sendErr := sendFn(channelID, components)
+			ioErr = sendErr
+			u.mu.Lock()
+			u.recordSendResultLocked(newID, renderKey, sendErr)
+		} else {
+			ioErr = err
+			u.mu.Lock()
+			u.recordEditResultLocked(renderKey, err)
+		}
 	}
 
-	err := editFn(channelID, msgID, components)
-	if err != nil && delivery.IsMessageNotFoundError(err) {
-		newID, sendErr := sendFn(channelID, components)
+	if ioErr == nil && u.messageID != "" && u.onSync != nil && !u.handedOff {
+		syncFn := u.onSync
+		syncSnap := u.buildSyncSnapshotLocked(u.finalized)
+		u.mu.Unlock()
+		syncFn(syncSnap)
 		u.mu.Lock()
-		u.recordSendResultLocked(newID, renderKey, sendErr)
-		return
 	}
-	u.mu.Lock()
-	u.recordEditResultLocked(renderKey, err)
 }

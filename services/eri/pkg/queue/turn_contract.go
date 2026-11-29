@@ -9,6 +9,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/eriwire"
 )
 
 // Cross-chunk contract for the Restate turn queue: coordinators (ThreadSession,
@@ -31,23 +32,26 @@ const CrashLoopCap = 3
 
 // State keys of the coordinator objects.
 const (
-	StateKeyPending = "pending"
-	StateKeyActive  = "active"
+	StateKeyPending          = "pending"
+	StateKeyActive           = "active"
+	StateKeyChecklistHandoff = "checklist_handoff"
 )
 
 // Handler names.
 const (
-	HandlerEnqueue      = "Enqueue"
-	HandlerAppend       = "Append"
-	HandlerOnTurnDone   = "OnTurnDone"
-	HandlerKick         = "Kick"
-	HandlerClearPending = "ClearPending"
-	HandlerCancelTurn   = "CancelTurn"
-	HandlerCancel       = "Cancel"
-	HandlerStatus       = "Status"
-	HandlerDrainPending = "DrainPending"
-	HandlerRunBurst     = "RunBurst"
-	HandlerRunDispatch  = "RunDispatch"
+	HandlerEnqueue               = "Enqueue"
+	HandlerAppend                = "Append"
+	HandlerOnTurnDone            = "OnTurnDone"
+	HandlerKick                  = "Kick"
+	HandlerClearPending          = "ClearPending"
+	HandlerCancelTurn            = "CancelTurn"
+	HandlerCancel                = "Cancel"
+	HandlerStatus                = "Status"
+	HandlerDrainPending          = "DrainPending"
+	HandlerRunBurst              = "RunBurst"
+	HandlerRunDispatch           = "RunDispatch"
+	HandlerRecordChecklist       = eriwire.HandlerRecordChecklist
+	HandlerClaimChecklistHandoff = eriwire.HandlerClaimChecklistHandoff
 )
 
 // Step names.

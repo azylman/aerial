@@ -314,7 +314,7 @@ func TestCoordinatorHandlerKinds(t *testing.T) {
 			want: map[string]string{
 				HandlerEnqueue: "SHARED", HandlerCancelTurn: "SHARED", HandlerStatus: "SHARED",
 				HandlerAppend: "EXCLUSIVE", HandlerOnTurnDone: "EXCLUSIVE", HandlerKick: "EXCLUSIVE", HandlerClearPending: "EXCLUSIVE",
-				HandlerDrainPending: "EXCLUSIVE",
+				HandlerDrainPending: "EXCLUSIVE", HandlerRecordChecklist: "EXCLUSIVE", HandlerClaimChecklistHandoff: "EXCLUSIVE",
 			},
 		},
 		{

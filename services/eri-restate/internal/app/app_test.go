@@ -115,6 +115,7 @@ func TestEriRestateDefinitions(t *testing.T) {
 			"ThreadSession" + suffix + " VIRTUAL_OBJECT": {
 				"Enqueue": "SHARED", "Append": "EXCLUSIVE", "OnTurnDone": "EXCLUSIVE", "Kick": "EXCLUSIVE",
 				"CancelTurn": "SHARED", "ClearPending": "EXCLUSIVE", "Status": "SHARED", "DrainPending": "EXCLUSIVE",
+				"RecordChecklist": "EXCLUSIVE", "ClaimChecklistHandoff": "EXCLUSIVE",
 			},
 			"DispatchSession" + suffix + " VIRTUAL_OBJECT": {
 				"Enqueue": "SHARED", "Append": "EXCLUSIVE", "OnTurnDone": "EXCLUSIVE", "Cancel": "SHARED",
