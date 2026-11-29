@@ -418,6 +418,45 @@ func (b *BuildObject) persistBuildCreation(rc restate.RunContext, build model.Va
 	return true, nil
 }
 
+func (b *BuildObject) lookupExistingBuildThreadID(ctx restate.ObjectContext, buildID string) (string, error) {
+	if b.store == nil {
+		return "", nil
+	}
+	return RunJournaled(ctx, labelCreate, "lookup-existing-build", func(rc restate.RunContext) (string, error) {
+		existing, _, gErr := b.store.GetBuild(rc, buildID)
+		if errors.Is(gErr, store.ErrBuildNotFound) {
+			return "", nil
+		}
+		if gErr != nil {
+			return "", gErr
+		}
+		return strings.TrimSpace(existing.ThreadID), nil
+	})
+}
+
+func (b *BuildObject) resolveCreateThreadID(ctx restate.ObjectContext, buildID, agent, threadID, title string, quiet bool) (string, error) {
+	existingThreadID, err := b.lookupExistingBuildThreadID(ctx, buildID)
+	if err != nil {
+		return "", err
+	}
+	if existingThreadID != "" {
+		return existingThreadID, nil
+	}
+	if quiet || b.executor == nil {
+		return threadID, nil
+	}
+	resolved, rErr := RunJournaled(ctx, labelCreate, "resolve-build-thread", func(rc restate.RunContext) (string, error) {
+		return b.executor.ResolveBuildThread(rc, agent, threadID, title)
+	})
+	if rErr != nil {
+		return "", rErr
+	}
+	if cleanResolved := strings.TrimSpace(resolved); cleanResolved != "" {
+		return cleanResolved, nil
+	}
+	return threadID, nil
+}
+
 // Create handles initial build and DAG initialization.
 func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) (model.VanadisBuild, error) {
 	buildID := strings.TrimSpace(restate.Key(ctx))
@@ -464,17 +503,11 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	} else {
 		agent = store.NormalizeRunnerAgent(agent)
 	}
-	if !req.Quiet && b.executor != nil {
-		resolved, rErr := RunJournaled(ctx, labelCreate, "resolve-build-thread", func(rc restate.RunContext) (string, error) {
-			return b.executor.ResolveBuildThread(rc, agent, threadID, title)
-		})
-		if rErr != nil {
-			return model.VanadisBuild{}, ToTerminalErr(rErr)
-		}
-		if cleanResolved := strings.TrimSpace(resolved); cleanResolved != "" {
-			threadID = cleanResolved
-		}
+	resolvedThreadID, rErr := b.resolveCreateThreadID(ctx, buildID, agent, threadID, title, req.Quiet)
+	if rErr != nil {
+		return model.VanadisBuild{}, ToTerminalErr(rErr)
 	}
+	threadID = resolvedThreadID
 	build := model.VanadisBuild{
 		ID:            buildID,
 		Agent:         agent,

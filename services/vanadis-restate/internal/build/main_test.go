@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"slices"
 	"strconv"
@@ -556,9 +557,12 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 		name         string
 		buildID      string
 		quiet        bool
+		nilStoreDB   bool
 		resolvedID   string
+		resolveErr   error
 		wantThreadID string
 		wantCalls    []string
+		wantErr      string
 	}{
 		{
 			name:         "non-quiet build resolves and persists redirected thread ID",
@@ -575,15 +579,32 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 			resolvedID:   "th-resolved-99",
 			wantThreadID: "th-lounge",
 		},
+		{
+			name:       "thread resolution error fails Create",
+			buildID:    "b-err-1",
+			resolveErr: errors.New("resolve failed"),
+			wantErr:    "resolve failed",
+		},
+		{
+			name:       "existing build lookup error fails Create",
+			buildID:    "b-lookup-err-1",
+			nilStoreDB: true,
+			wantErr:    "database connection is nil",
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			eri := &mockEriClient{resolvedThreadID: tc.resolvedID}
+			eri := &mockEriClient{resolvedThreadID: tc.resolvedID, resolveThreadErr: tc.resolveErr}
 			bus := pubsub.NewMemoryBus()
 			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
-			st := openStoreOnly(t)
+			var st *store.Store
+			if tc.nilStoreDB {
+				st = store.New(nil, "")
+			} else {
+				st = openStoreOnly(t)
+			}
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
 			ctx := makeObjectMockContext(t, tc.buildID)
@@ -597,6 +618,10 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 					{ID: "c1", Title: "Chunk 1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
 				},
 			})
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantThreadID, bld.ThreadID)
 			assert.Equal(t, tc.wantCalls, eri.resolveThreadCalls)
@@ -606,4 +631,45 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 			require.Len(t, chunks, 1)
 		})
 	}
+}
+
+func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
+	t.Parallel()
+	callNum := 0
+	eri := &mockEriClient{
+		resolveThreadFn: func(_ context.Context, _, _, _ string) (string, error) {
+			callNum++
+			return "th-resolved-" + strconv.Itoa(callNum), nil
+		},
+	}
+	bus := pubsub.NewMemoryBus()
+	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
+	st := openStoreOnly(t)
+	bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+	req := CreateBuildRequest{
+		ID:        "b-replay-1",
+		ThreadID:  "th-lounge",
+		Title:     "Replay Build",
+		Objective: "Test idempotent replay",
+		Chunks: []store.CreateChunkInput{
+			{ID: "c1", Title: "Chunk 1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
+		},
+	}
+
+	first, err := bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
+	require.NoError(t, err)
+	assert.Equal(t, "th-resolved-1", first.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	second, err := bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
+	require.NoError(t, err)
+	assert.Equal(t, "th-resolved-1", second.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	conflictReq := req
+	conflictReq.Objective = "Different objective"
+	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), conflictReq)
+	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
+	assert.Len(t, eri.resolveThreadCalls, 1)
 }

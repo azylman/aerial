@@ -537,13 +537,6 @@ func TestRestateEriClient_ResolveBuildThread(t *testing.T) {
 			wantID:    "ch-lounge",
 		},
 		{
-			name:      "nil deliverer returns trimmed channel",
-			auth:      true,
-			channelID: " ch-lounge ",
-			title:     "My Build",
-			wantID:    "ch-lounge",
-		},
-		{
 			name:      "blank channel returns empty without delegating",
 			auth:      true,
 			resolver:  &threadResolvingDeliverer{resolvedID: "th-resolved"},

@@ -17,8 +17,15 @@ func lookupChannelMode(channels map[string]channelConfigData, keys ...string) st
 		}
 		for k, v := range channels {
 			if strings.ToLower(strings.TrimPrefix(strings.TrimSpace(k), "#")) == clean {
-				return v.Mode
+				if m := strings.TrimSpace(v.Mode); m != "" {
+					return m
+				}
 			}
+		}
+	}
+	for k, v := range channels {
+		if strings.ToLower(strings.TrimPrefix(strings.TrimSpace(k), "#")) == "default" {
+			return strings.TrimSpace(v.Mode)
 		}
 	}
 	return ""
@@ -49,7 +56,7 @@ func logBuildThreadWarn(ctx context.Context, msg string, args ...any) {
 // system_channel that is not already a thread and not configured with mode: "channel",
 // it creates a public Discord thread so all build updates and the terminal wake land together.
 func (d *DiscordWidgetDeliverer) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
-	if d == nil || strings.TrimSpace(channelID) == "" {
+	if d == nil {
 		return channelID, nil
 	}
 	now := d.now()
@@ -90,8 +97,13 @@ func (d *DiscordWidgetDeliverer) ResolveBuildThread(ctx context.Context, agentNa
 		return targetChannelID, nil
 	}
 
-	sess := d.sessionForAgent(agentName)
-	if sess == nil {
+	sender, err := d.senderForAgent(agentName)
+	if err != nil {
+		logBuildThreadWarn(ctx, "[vanadis-restate] no discord sender for build thread creation, falling back to channel", "agent", agentName, "channel_id", targetChannelID, "error", err)
+		return targetChannelID, nil
+	}
+	sess, ok := sender.(*discordgo.Session)
+	if !ok || sess == nil {
 		logBuildThreadWarn(ctx, "[vanadis-restate] no discord session for build thread creation, falling back to channel", "agent", agentName, "channel_id", targetChannelID)
 		return targetChannelID, nil
 	}

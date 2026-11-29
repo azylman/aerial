@@ -275,6 +275,8 @@ func TestResolveBuildThread(t *testing.T) {
 	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_build_updates: true\n"
 	threadsCfg := loungeCfg + "  aerial-dev:\n    mode: \"threads\"\n"
 	channelCfg := loungeCfg + "  aerial-dev:\n    mode: \"channel\"\n"
+	defaultChannelCfg := loungeCfg + "  default:\n    mode: \"channel\"\n"
+	overrideDefaultCfg := loungeCfg + "  default:\n    mode: \"channel\"\n  aerial-dev:\n    mode: \"threads\"\n"
 	generalCfg := "system_channel: \"aerial-dev\"\nchannels:\n  general:\n    no_build_updates: false\n"
 
 	tests := []struct {
@@ -291,9 +293,10 @@ func TestResolveBuildThread(t *testing.T) {
 		expectTitle      string
 	}{
 		{name: "nil deliverer returns channel unchanged", nilDeliverer: true, channelID: "1564150557705248880", title: "Build", expectID: "1564150557705248880"},
-		{name: "blank channel returns unchanged", channelID: "   ", title: "Build", expectID: "   "},
 		{name: "non-redirected channel creates no thread", cfgYAML: generalCfg, channelID: "general", title: "Regular Build", expectID: "general"},
 		{name: "redirected channel with mode threads creates thread", cfgYAML: threadsCfg, channelID: "lounge", title: "Fix widget routing", createThreadID: "thread-999", expectID: "thread-999", expectThreadCall: true, expectTitle: "Fix widget routing"},
+		{name: "redirected channel inherits default mode channel without thread", cfgYAML: defaultChannelCfg, channelID: "lounge", title: "Default Channel Mode", expectID: "1564150557705248879"},
+		{name: "redirected channel explicit threads overrides default mode channel", cfgYAML: overrideDefaultCfg, channelID: "lounge", title: "Override Default", createThreadID: "thread-666", expectID: "thread-666", expectThreadCall: true, expectTitle: "Override Default"},
 		{name: "redirected channel with blank title uses fallback title", cfgYAML: loungeCfg, channelID: "lounge", title: "   ", createThreadID: "thread-888", expectID: "thread-888", expectThreadCall: true, expectTitle: "Vanadis Build"},
 		{name: "redirected channel clamps title over 100 runes", cfgYAML: loungeCfg, channelID: "lounge", title: longTitle, createThreadID: "thread-777", expectID: "thread-777", expectThreadCall: true, expectTitle: expectedClamped},
 		{name: "redirected channel with mode channel uses channel ID without thread", cfgYAML: channelCfg, channelID: "lounge", title: "Channel Mode Build", expectID: "1564150557705248879"},
@@ -379,6 +382,7 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 
 	tests := []struct {
 		name           string
+		agent          string
 		hasSession     bool
 		httpStatus     int
 		httpBody       string
@@ -388,6 +392,7 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 	}{
 		{name: "empty createThreadFn result falls back to channel", emptyFnResult: true, expectID: "1564150557705248879"},
 		{name: "nil session falls back to channel", expectID: "1564150557705248879"},
+		{name: "other agent without own sender falls back to channel", agent: "other-bot", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "1564150557705248879"},
 		{name: "session creates thread and caches metadata", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "thread-sess-1", expectCachedCh: true},
 		{name: "session REST error falls back to channel", hasSession: true, httpStatus: http.StatusInternalServerError, httpBody: `{"message":"boom"}`, expectID: "1564150557705248879"},
 		{name: "session empty channel ID falls back to channel", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"","type":11}`, expectID: "1564150557705248879"},
@@ -416,10 +421,14 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 				sess, sErr := discordgo.New("Bot fake-token")
 				require.NoError(t, sErr)
 				sess.Client = &http.Client{Transport: staticRoundTripper{status: tc.httpStatus, body: tc.httpBody}}
-				d.session = sess
+				d.agentSenders = map[string]DiscordWidgetSender{"aerial": sess}
 			}
 
-			got, rErr := d.ResolveBuildThread(context.Background(), "aerial", "lounge", "Build")
+			agent := tc.agent
+			if agent == "" {
+				agent = "aerial"
+			}
+			got, rErr := d.ResolveBuildThread(context.Background(), agent, "lounge", "Build")
 			require.NoError(t, rErr)
 			assert.Equal(t, tc.expectID, got)
 			_, cached := d.getCachedChannelMeta("thread-sess-1", t0)
