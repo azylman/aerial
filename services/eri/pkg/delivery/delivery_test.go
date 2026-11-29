@@ -1,8 +1,8 @@
 package delivery
 
 import (
-	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -718,151 +718,137 @@ func TestStartThread(t *testing.T) {
 	}
 }
 
-type sendEmbedTestCase struct {
+type sendComponentsV2TestCase struct {
 	name       string
 	nilSession bool
+	api        *deliveryAPI
 	channelID  string
-	embed      *discordgo.MessageEmbed
+	components []discordgo.MessageComponent
 	wantID     string
 	wantErr    string
 	wantSubstr string
-	checkTrunc bool
 }
 
-func assertSendEmbedTruncation(t *testing.T, body string) {
-	t.Helper()
-	var payload struct {
-		Embeds []*discordgo.MessageEmbed `json:"embeds"`
+func secondContainerTextDisplay(components []discordgo.MessageComponent) (string, bool) {
+	if len(components) == 0 {
+		return "", false
 	}
-	if err := json.Unmarshal([]byte(body), &payload); err != nil {
-		t.Fatalf("unmarshal payload: %v", err)
+	c, ok := components[0].(*discordgo.Container)
+	if !ok || len(c.Components) <= 1 {
+		return "", false
 	}
-	if len(payload.Embeds) != 1 {
-		t.Fatalf("expected 1 embed, got %d", len(payload.Embeds))
+	td, ok := c.Components[1].(*discordgo.TextDisplay)
+	if !ok {
+		return "", false
 	}
-	got := payload.Embeds[0]
-	if len([]rune(got.Title)) != maxEmbedTitleRunes {
-		t.Errorf("Title rune len = %d, want %d", len([]rune(got.Title)), maxEmbedTitleRunes)
-	}
-	if len([]rune(got.Description)) != maxEmbedDescriptionRunes {
-		t.Errorf("Description rune len = %d, want %d", len([]rune(got.Description)), maxEmbedDescriptionRunes)
-	}
-	if got.Footer == nil || len([]rune(got.Footer.Text)) != maxEmbedFooterRunes {
-		t.Errorf("Footer.Text rune len mismatch: %+v", got.Footer)
-	}
-	if len(got.Fields) != 1 || len([]rune(got.Fields[0].Name)) != maxEmbedFieldNameRunes || len([]rune(got.Fields[0].Value)) != maxEmbedFieldValueRunes {
-		t.Errorf("Fields rune len mismatch: %+v", got.Fields)
-	}
+	return td.Content, true
 }
 
-func runSendEmbedCase(t *testing.T, tc sendEmbedTestCase) {
+func runSendComponentsV2Case(t *testing.T, tc sendComponentsV2TestCase) {
 	t.Helper()
-	var api *deliveryAPI
-	var origTitle, origFooter, origFieldName, origFieldValue string
-	if tc.embed != nil {
-		origTitle = tc.embed.Title
-		if tc.embed.Footer != nil {
-			origFooter = tc.embed.Footer.Text
-		}
-		if len(tc.embed.Fields) > 1 && tc.embed.Fields[1] != nil {
-			origFieldName = tc.embed.Fields[1].Name
-			origFieldValue = tc.embed.Fields[1].Value
-		}
-	}
-	id, err := SendEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.embed)
+	origHeader, hasOrig := secondContainerTextDisplay(tc.components)
+	id, err := SendComponentsV2(deliverySession(tc.nilSession, &tc.api), tc.channelID, tc.components)
 	if checkDeliveryErr(t, err, tc.wantErr) {
 		return
 	}
 	if id != tc.wantID {
-		t.Errorf("SendEmbed id = %q, want %q", id, tc.wantID)
+		t.Errorf("SendComponentsV2 id = %q, want %q", id, tc.wantID)
 	}
-	if tc.embed.Title != origTitle {
-		t.Errorf("caller Title mutated: got %q, want %q", tc.embed.Title, origTitle)
+	if hasOrig {
+		if gotHeader, ok := secondContainerTextDisplay(tc.components); !ok || gotHeader != origHeader {
+			t.Errorf("caller TextDisplay mutated: got %q, want %q", gotHeader, origHeader)
+		}
 	}
-	if tc.embed.Footer != nil && tc.embed.Footer.Text != origFooter {
-		t.Errorf("caller Footer.Text mutated")
-	}
-	if len(tc.embed.Fields) > 1 && tc.embed.Fields[1] != nil && (tc.embed.Fields[1].Name != origFieldName || tc.embed.Fields[1].Value != origFieldValue) {
-		t.Errorf("caller Fields[1] mutated")
-	}
-	body := api.last().Body
+	body := tc.api.last().Body
 	assertNoSecret(t, []string{body})
 	if !strings.Contains(body, tc.wantSubstr) {
 		t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
 	}
-	if strings.Contains(body, `"flags":4`) {
-		t.Errorf("SendEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
+	wantFlags := fmt.Sprintf(`"flags":%d`, discordgo.MessageFlagsIsComponentsV2|discordgo.MessageFlagsSuppressNotifications)
+	if !strings.Contains(body, wantFlags) {
+		t.Errorf("SendComponentsV2 missing %s: %s", wantFlags, body)
 	}
-	if strings.Contains(body, `"fields":[null`) || strings.Contains(body, `,null`) {
-		t.Errorf("SendEmbed must drop nil fields rather than serializing null: %s", body)
-	}
-	if tc.checkTrunc {
-		assertSendEmbedTruncation(t, body)
+	if !strings.Contains(body, `"allowed_mentions":{"parse":[]`) {
+		t.Errorf("SendComponentsV2 missing empty allowed_mentions: %s", body)
 	}
 }
 
-func TestSendEmbed(t *testing.T) {
+func TestSendComponentsV2(t *testing.T) {
 	registerDummyOutboundSecret(t)
-	longTitle := strings.Repeat("T", 300)
-	longDesc := strings.Repeat("D", 4200)
-	longFooter := strings.Repeat("F", 2100)
-	longFieldName := strings.Repeat("K", 300)
-	longFieldValue := strings.Repeat("V", 1100)
-	tests := []sendEmbedTestCase{
-		{name: "nil session", nilSession: true, channelID: "ch-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "discord session is nil"},
-		{name: "empty channel", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "channelID cannot be empty"},
-		{name: "nil embed", channelID: "ch-1", wantErr: "embed cannot be nil"},
+	color := 0x89b4fa
+	tests := []sendComponentsV2TestCase{
+		{name: "nil session", nilSession: true, channelID: "ch-1", components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}}, wantErr: "discord session is nil"},
+		{name: "empty channel", components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}}, wantErr: "channelID cannot be empty"},
+		{name: "empty components", channelID: "ch-1", wantErr: "components cannot be empty"},
+		{name: "only nil components", channelID: "ch-1", components: []discordgo.MessageComponent{nil}, wantErr: "components cannot be empty"},
 		{
-			name:      "redacts secrets and truncates without mutating caller",
+			name:       "nil message response returns error",
+			api:        &deliveryAPI{def: deliveryRoute{body: "null"}},
+			channelID:  "ch-1",
+			components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}},
+			wantErr:    "discord returned nil message",
+		},
+		{
+			name:      "redacts nested container text displays without mutating caller",
 			channelID: "ch-1",
-			embed: &discordgo.MessageEmbed{
-				Title:       "Title " + dummyOutboundSecret + " " + longTitle,
-				Description: "Desc " + dummyOutboundSecret + " " + longDesc,
-				Footer:      &discordgo.MessageEmbedFooter{Text: "Foot " + dummyOutboundSecret + " " + longFooter},
-				Fields: []*discordgo.MessageEmbedField{
-					nil,
-					{Name: "Key " + dummyOutboundSecret + " " + longFieldName, Value: "Val " + dummyOutboundSecret + " " + longFieldValue},
+			components: []discordgo.MessageComponent{
+				&discordgo.Container{
+					AccentColor: &color,
+					Components: []discordgo.MessageComponent{
+						nil,
+						&discordgo.TextDisplay{Content: "### Working... " + dummyOutboundSecret},
+						discordgo.TextDisplay{Content: "Step " + dummyOutboundSecret},
+						&discordgo.TextDisplay{Content: "-# 1 of 2 done"},
+					},
 				},
 			},
 			wantID:     "msg-1",
-			wantSubstr: "[REDACTED]",
-			checkTrunc: true,
+			wantSubstr: "### Working... [REDACTED]",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			runSendEmbedCase(t, tc)
+			runSendComponentsV2Case(t, tc)
 		})
 	}
 }
 
-func TestEditEmbed(t *testing.T) {
+func TestEditComponentsV2(t *testing.T) {
 	registerDummyOutboundSecret(t)
+	color := 0xa6e3a1
 	tests := []struct {
 		name       string
 		nilSession bool
 		channelID  string
 		messageID  string
-		embed      *discordgo.MessageEmbed
+		components []discordgo.MessageComponent
 		wantErr    string
 		wantSubstr string
 	}{
-		{name: "nil session", nilSession: true, channelID: "ch-1", messageID: "msg-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "discord session is nil"},
-		{name: "empty channel", messageID: "msg-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "channelID cannot be empty"},
-		{name: "empty message", channelID: "ch-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "messageID cannot be empty"},
-		{name: "nil embed", channelID: "ch-1", messageID: "msg-1", wantErr: "embed cannot be nil"},
+		{name: "nil session", nilSession: true, channelID: "ch-1", messageID: "msg-1", components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}}, wantErr: "discord session is nil"},
+		{name: "empty channel", messageID: "msg-1", components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}}, wantErr: "channelID cannot be empty"},
+		{name: "empty message", channelID: "ch-1", components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "ok"}}, wantErr: "messageID cannot be empty"},
+		{name: "empty components", channelID: "ch-1", messageID: "msg-1", wantErr: "components cannot be empty"},
 		{
-			name:       "redacts embed fields on edit",
-			channelID:  "ch-1",
-			messageID:  "msg-1",
-			embed:      &discordgo.MessageEmbed{Title: "Done " + dummyOutboundSecret, Footer: &discordgo.MessageEmbedFooter{Text: "1 of 1 done"}},
-			wantSubstr: "Done [REDACTED]",
+			name:      "redacts container text displays on edit with v2 flags",
+			channelID: "ch-1",
+			messageID: "msg-1",
+			components: []discordgo.MessageComponent{
+				&discordgo.Container{
+					AccentColor: &color,
+					Components: []discordgo.MessageComponent{
+						&discordgo.TextDisplay{Content: "### Done " + dummyOutboundSecret},
+						&discordgo.TextDisplay{Content: "-# 1 of 1 done"},
+					},
+				},
+			},
+			wantSubstr: "### Done [REDACTED]",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			var api *deliveryAPI
-			err := EditEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.messageID, tc.embed)
+			err := EditComponentsV2(deliverySession(tc.nilSession, &api), tc.channelID, tc.messageID, tc.components)
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
@@ -871,8 +857,12 @@ func TestEditEmbed(t *testing.T) {
 			if !strings.Contains(body, tc.wantSubstr) {
 				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
 			}
-			if strings.Contains(body, `"flags":4`) {
-				t.Errorf("EditEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
+			wantFlags := fmt.Sprintf(`"flags":%d`, discordgo.MessageFlagsIsComponentsV2)
+			if !strings.Contains(body, wantFlags) {
+				t.Errorf("EditComponentsV2 missing %s: %s", wantFlags, body)
+			}
+			if !strings.Contains(body, `"allowed_mentions":{"parse":[]`) {
+				t.Errorf("EditComponentsV2 missing empty allowed_mentions: %s", body)
 			}
 		})
 	}
