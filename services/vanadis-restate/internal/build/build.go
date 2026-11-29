@@ -982,10 +982,34 @@ func (b *BuildObject) AttachPR(ctx restate.ObjectContext, req store.AttachChunkP
 	return b.executePRAttachment(ctx, req)
 }
 
+func (b *BuildObject) shouldClaimStandaloneHandoff(ctx restate.ObjectContext, req store.AttachChunkPRRequest, targetThread string) (bool, error) {
+	if strings.TrimSpace(req.ChunkID) != "" || req.Quiet || strings.TrimSpace(req.StatusMessageID) != "" || targetThread == "" {
+		return false, nil
+	}
+	if b.store == nil {
+		return true, nil
+	}
+	matched, err := RunJournaled(ctx, labelAttachPR, "check-existing-pr", func(rc restate.RunContext) (bool, error) {
+		lookup, lErr := b.store.GetChunkByPR(rc, req.Repo, req.PRNumber)
+		if lErr != nil {
+			return false, lErr
+		}
+		return lookup != nil && lookup.Matched, nil
+	})
+	if err != nil {
+		return false, err
+	}
+	return !matched, nil
+}
+
 func (b *BuildObject) executePRAttachment(ctx restate.ObjectContext, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
 	st := b.store
 	targetThread := model.NormalizeDiscordThreadID(req.TargetID)
-	if strings.TrimSpace(req.ChunkID) == "" && !req.Quiet && strings.TrimSpace(req.StatusMessageID) == "" && targetThread != "" {
+	shouldClaim, cErr := b.shouldClaimStandaloneHandoff(ctx, req, targetThread)
+	if cErr != nil {
+		return model.AttachChunkPRResponse{}, ToTerminalErr(cErr)
+	}
+	if shouldClaim {
 		claimAgent := strings.TrimSpace(req.Agent)
 		if claimAgent == "" {
 			claimAgent = b.agentName

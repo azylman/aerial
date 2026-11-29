@@ -851,7 +851,9 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			st, pool := openStore(t)
+			before := time.Now().UTC().Truncate(time.Microsecond)
 			buildID, chunkID, threadID, err := st.AttachChunkPR(context.Background(), tc.req)
+			after := time.Now().UTC()
 			if err != nil {
 				t.Fatalf("AttachChunkPR failed: %v", err)
 			}
@@ -872,8 +874,8 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 				if !bld.CreatedAt.Equal(tc.wantExactStart) {
 					t.Fatalf("CreatedAt = %v, want %v", bld.CreatedAt, tc.wantExactStart)
 				}
-			} else if !bld.CreatedAt.Before(future) {
-				t.Fatalf("CreatedAt = %v, expected clamped before %v", bld.CreatedAt, future)
+			} else if bld.CreatedAt.Before(before) || bld.CreatedAt.After(after) {
+				t.Fatalf("CreatedAt = %v, want clamped within [%v, %v]", bld.CreatedAt, before, after)
 			}
 			_ = pool
 		})
