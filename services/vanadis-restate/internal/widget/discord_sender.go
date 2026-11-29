@@ -846,7 +846,21 @@ func trySinkStatusWidget(s DiscordWidgetSender, channelID, trimmedMsgID string, 
 	return created.ID, nil
 }
 
+func sinkWidgetWithContextCheck(s DiscordWidgetSender, channelID, trimmedMsgID string, components []discordgo.MessageComponent, opts ...discordgo.RequestOption) (string, bool, error) {
+	sunkID, sendErr := trySinkStatusWidget(s, channelID, trimmedMsgID, components, opts...)
+	if sendErr == nil && sunkID != "" {
+		return sunkID, true, nil
+	}
+	if errors.Is(sendErr, context.DeadlineExceeded) || errors.Is(sendErr, context.Canceled) {
+		return "", false, fmt.Errorf("failed to sink status widget message %s: %w", trimmedMsgID, sendErr)
+	}
+	return "", false, nil
+}
+
 func tryAdoptOrSinkWidget(s DiscordWidgetSender, req ericlient.StatusWidgetRequest, trimmedMsgID string, components []discordgo.MessageComponent, now time.Time, opts ...discordgo.RequestOption) (string, bool, error) {
+	if req.ForceSink {
+		return sinkWidgetWithContextCheck(s, req.ChannelID, trimmedMsgID, components, opts...)
+	}
 	if req.SkipSink {
 		return "", false, nil
 	}
@@ -873,13 +887,7 @@ func tryAdoptOrSinkWidget(s DiscordWidgetSender, req ericlient.StatusWidgetReque
 			"adopted_id", adoptedID, "channel_id", req.ChannelID, "error", editErr)
 	}
 	if shouldSink {
-		sunkID, sendErr := trySinkStatusWidget(s, req.ChannelID, trimmedMsgID, components, opts...)
-		if sendErr == nil && sunkID != "" {
-			return sunkID, true, nil
-		}
-		if errors.Is(sendErr, context.DeadlineExceeded) || errors.Is(sendErr, context.Canceled) {
-			return "", false, fmt.Errorf("failed to sink status widget message %s: %w", trimmedMsgID, sendErr)
-		}
+		return sinkWidgetWithContextCheck(s, req.ChannelID, trimmedMsgID, components, opts...)
 	}
 	return "", false, nil
 }

@@ -79,6 +79,10 @@ func TestMCP_AuthRBAC(t *testing.T) {
 		{"steer chunk not found", "steer_chunk", `{"build_id":"b-missing","chunk_ref":"0","prompt":"steer"}`, true, true, true, "not found"},
 		{"steer chunk forbidden", "steer_chunk", `{"build_id":"build-mcp-1","chunk_ref":"0","prompt":"steer"}`, true, false, true, "access denied"},
 		{"steer chunk allowed", "steer_chunk", `{"build_id":"build-mcp-1","chunk_ref":"0","prompt":"steer"}`, true, true, false, `"status":"steered"`},
+		{"sink build card missing caller", "sink_build_card", `{"build_id":"build-mcp-1"}`, false, true, true, "unauthorized"},
+		{"sink build card not found", "sink_build_card", `{"build_id":"b-missing"}`, true, true, true, "not found"},
+		{"sink build card forbidden", "sink_build_card", `{"build_id":"build-mcp-1"}`, true, false, true, "access denied"},
+		{"sink build card allowed", "sink_build_card", `{"build_id":"build-mcp-1"}`, true, true, false, `"status":"sunk"`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -25,6 +25,7 @@ import (
 const (
 	labelCreate                    = "Create"
 	labelUpdateBuild               = "UpdateBuild"
+	labelSinkWidget                = "SinkWidget"
 	labelCancel                    = "Cancel"
 	labelAppendChunks              = "AppendChunks"
 	labelUpdateChunk               = "UpdateChunk"
@@ -56,6 +57,7 @@ const (
 var reconcileErrorHandlerLabels = []string{
 	labelCreate,
 	labelUpdateBuild,
+	labelSinkWidget,
 	labelCancel,
 	labelAppendChunks,
 	labelUpdateChunk,
@@ -526,6 +528,40 @@ func (b *BuildObject) UpdateBuild(ctx restate.ObjectContext, req store.UpdateBui
 		rt.SetState(*st)
 	}
 	return res, nil
+}
+
+// SinkWidget force-sinks the build's Discord status card to the bottom of its thread.
+func (b *BuildObject) SinkWidget(ctx restate.ObjectContext, _ struct{}) (SinkWidgetResponse, error) {
+	buildID := restate.Key(ctx)
+	if b == nil || b.store == nil {
+		err := fmt.Errorf("%w: build %s not found", store.ErrBuildNotFound, buildID)
+		RecordReconcileError(labelSinkWidget, err)
+		return SinkWidgetResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
+	}
+	msgID, err := RunJournaled(ctx, labelSinkWidget, "sink-widget", func(rc restate.RunContext) (string, error) {
+		bld, chunks, err := b.store.GetBuild(rc, buildID)
+		if err != nil {
+			return "", err
+		}
+		if bld == nil {
+			return "", store.ErrBuildNotFound
+		}
+		if b.executor == nil {
+			return bld.StatusMessageID, nil
+		}
+		sinkCtx := context.Context(rc)
+		if strings.TrimSpace(bld.Agent) != "" {
+			sinkCtx = ericlient.WithAgent(rc, bld.Agent)
+		}
+		return b.executor.ForceSinkBuildWidget(sinkCtx, b.store, *bld, chunks)
+	})
+	if err != nil {
+		return SinkWidgetResponse{}, ToTerminalErr(err)
+	}
+	return SinkWidgetResponse{
+		BuildID:   buildID,
+		MessageID: msgID,
+	}, nil
 }
 
 // Cancel cancels the active build and clears Restate state.

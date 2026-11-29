@@ -9,11 +9,13 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/x/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/eritest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -760,6 +762,114 @@ func TestBuildObject_EvaluateBuildTerminalStatus_SkipWidgetSync(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "running", status)
 			assert.Equal(t, tc.wantCalls, int(widgetCalls.Load()))
+		})
+	}
+}
+
+func TestBuildObject_SinkWidget(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		nilStore  bool
+		nilExec   bool
+		buildID   string
+		agent     string
+		widgetErr error
+		wantMsgID string
+		wantCode  restate.Code
+		wantErr   string
+	}{
+		{
+			name:     "nil store returns terminal 404",
+			nilStore: true,
+			buildID:  "b-missing",
+			wantCode: http.StatusNotFound,
+			wantErr:  "not found",
+		},
+		{
+			name:     "missing build returns terminal 404",
+			buildID:  "b-missing",
+			wantCode: http.StatusNotFound,
+			wantErr:  "not found",
+		},
+		{
+			name:      "nil executor returns existing message id",
+			nilExec:   true,
+			buildID:   "b-sink",
+			wantMsgID: "msg-old",
+		},
+		{
+			name:      "success sinks card preserves objective banner and propagates agent",
+			buildID:   "b-sink",
+			agent:     "alpha",
+			wantMsgID: "msg-sunk",
+		},
+		{
+			name:      "widget error propagates",
+			buildID:   "b-sink",
+			widgetErr: errors.New("eri down"),
+			wantErr:   "eri down",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mc := mocks.NewMockContext(t)
+			mc.EXPECT().Key().Return(tc.buildID)
+
+			var st store.VanadisStore
+			if !tc.nilStore {
+				b := model.VanadisBuild{
+					ID:              "b-sink",
+					Agent:           tc.agent,
+					Title:           "Sink Build",
+					Objective:       "Keep objective banner",
+					Status:          statusRunning,
+					ThreadID:        "th-1",
+					StatusMessageID: "msg-old",
+				}
+				c := model.VanadisChunk{ID: "c1", BuildID: "b-sink", Mode: "pr", Repo: "aerial", Status: statusRunning}
+				st = seededStoreOnly(t, []model.VanadisBuild{b}, []model.VanadisChunk{c})
+			}
+
+			eri := &eritest.Client{WidgetID: "msg-sunk", WidgetErr: tc.widgetErr}
+			var exec *executor.Executor
+			if !tc.nilExec {
+				exec = executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			}
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			if !tc.nilStore {
+				var journalErr error
+				switch {
+				case tc.buildID == "b-missing":
+					journalErr = store.ErrBuildNotFound
+				case tc.widgetErr != nil:
+					journalErr = tc.widgetErr
+				}
+				restatetest.ObserveJournalCallback(t, mc, journalErr, tc.wantCode)
+			}
+
+			got, err := bo.SinkWidget(restate.WithMockContext(mc), struct{}{})
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				if tc.wantCode != 0 {
+					var term restate.TerminalError
+					require.ErrorAs(t, err, &term)
+					assert.Equal(t, tc.wantCode, term.Code())
+				}
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, SinkWidgetResponse{BuildID: tc.buildID, MessageID: tc.wantMsgID}, got)
+			if !tc.nilExec {
+				require.NotNil(t, eri.LastWidget)
+				assert.True(t, eri.LastWidget.ForceSink)
+				assert.Equal(t, "Keep objective banner", eri.LastWidget.Banner)
+				assert.Equal(t, tc.agent, ericlient.AgentFromContext(eri.LastWidgetCtx))
+			}
 		})
 	}
 }

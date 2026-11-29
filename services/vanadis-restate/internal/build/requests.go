@@ -49,3 +49,9 @@ type CompleteChunkRequest = buildplan.CompleteChunkRequest
 
 // CompleteChunkResponse reports whether the verdict completed the chunk.
 type CompleteChunkResponse = buildplan.CompleteChunkResponse
+
+// SinkWidgetResponse reports the newly posted Discord status card message ID.
+type SinkWidgetResponse struct {
+	BuildID   string `json:"build_id"`
+	MessageID string `json:"message_id"`
+}

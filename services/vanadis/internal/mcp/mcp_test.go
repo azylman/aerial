@@ -278,6 +278,9 @@ func mockMCPRestateHandler(action bool) http.HandlerFunc {
 		case strings.Contains(path, "UpdateBuild"):
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(model.VanadisBuild{ID: "build-mcp-1", Status: "running"})
+		case strings.Contains(path, "SinkWidget"):
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(sinkWidgetResponse{BuildID: "build-mcp-1", MessageID: "msg-sunk-1"})
 		case strings.Contains(path, "UpdateChunk"):
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(model.VanadisChunk{ID: "chunk-2", Status: "pending"})
@@ -436,6 +439,13 @@ func TestMCP_Tools(t *testing.T) {
 		{"steer_chunk", "by thread_id", `{"thread_id":"stateful_medium:discord-1234567890","chunk_ref":"chunk-1","prompt":"steer thread"}`, false, `"status":"steered"`, fxSeeded},
 		{"steer_chunk", "by chunk_id only", `{"chunk_id":"chunk-1","prompt":"steer chunk id"}`, false, `"build_id":"build-mcp-1"`, fxSeeded},
 		{"steer_chunk", "chunk not found", `{"chunk_id":"nonexistent-chunk","prompt":"steer"}`, true, "chunk not found", fxSeeded},
+
+		{"sink_build_card", "nil store", `{"build_id":"build-mcp-1"}`, true, "vanadis store not configured", fxNilStore},
+		{"sink_build_card", "missing both ids", `{}`, true, "build_id or thread_id is required", fxSeeded},
+		{"sink_build_card", "by build_id", `{"build_id":"build-mcp-1"}`, false, `"status":"sunk"`, fxSeeded},
+		{"sink_build_card", "by thread_id", `{"thread_id":"stateful_medium:discord-1234567890"}`, false, `"message_id":"msg-sunk-1"`, fxSeeded},
+		{"sink_build_card", "by thread_id not found", `{"thread_id":"5555555555"}`, true, "no build found for thread", fxSeeded},
+		{"sink_build_card", "build not found", `{"build_id":"b-missing"}`, true, "build not found", fxSeeded},
 	}
 	for _, tc := range tests {
 		t.Run(tc.tool+" "+tc.name, func(t *testing.T) {
