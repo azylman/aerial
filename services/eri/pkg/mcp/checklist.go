@@ -98,6 +98,8 @@ func (h *ChecklistMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	switch req.Method {
 	case "notifications/initialized":
 		w.WriteHeader(http.StatusAccepted)
+	case "ping":
+		writeChecklistRPCResult(w, id, map[string]any{})
 	case "initialize":
 		writeChecklistRPCResult(w, id, map[string]any{
 			"protocolVersion": checklistProtocolVersion,

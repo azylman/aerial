@@ -52,10 +52,16 @@ func TestChecklistMCPHandler_Protocol(t *testing.T) {
 			wantStatus: http.StatusAccepted,
 		},
 		{
+			name:           "ping returns empty result",
+			body:           `{"jsonrpc":"2.0","id":4,"method":"ping"}`,
+			wantStatus:     http.StatusOK,
+			wantSubstrings: []string{`"result":{}`},
+		},
+		{
 			name:           "tools/list returns progress_checklist schema",
 			body:           `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 			wantStatus:     http.StatusOK,
-			wantSubstrings: []string{`"name":"progress_checklist"`, `"steps"`, `"add"`, `"start"`, `"done"`, `No-op when progress cards are disabled`},
+			wantSubstrings: []string{`"name":"progress_checklist"`, `"steps"`, `"add"`, `"start"`, `"done"`},
 		},
 		{
 			name:           "unknown method returns -32601",

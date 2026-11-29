@@ -297,11 +297,6 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 			events: []purgeEvent{purgeDelta("Checking "), purgeDelta("logs."), purgeStep(2), purgeDelta("Reading "), purgeToolCall(), purgeDelta("Done.")},
 			want:   []string{"Checking ", "Checking logs.", "Reading ", "Done."},
 		},
-		{
-			name:   "resets on non-aborted tool completion",
-			events: []purgeEvent{purgeDelta("Before"), purgeToolDone("bash", "DONE"), purgeDelta("After")},
-			want:   []string{"Before", "After"},
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

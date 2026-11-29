@@ -168,6 +168,7 @@ func TestActiveTurnRegistry_ChecklistHandler(t *testing.T) {
 	t.Parallel()
 	t1 := ActiveTurn{DaemonID: "p1/discord-1", Target: "discord", TurnID: "turn-1"}
 	t2 := ActiveTurn{DaemonID: "p1/discord-2", Target: "discord", TurnID: "turn-2"}
+	tEmpty := ActiveTurn{DaemonID: "p1/discord-empty", Target: "discord", Agent: "eri"}
 	tests := []struct {
 		name         string
 		nilRegistry  bool
@@ -183,7 +184,7 @@ func TestActiveTurnRegistry_ChecklistHandler(t *testing.T) {
 		{name: "nil registry returns nil", nilRegistry: true, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
 		{name: "attach and lookup by daemon and turn ID", set: []ActiveTurn{t1, t2}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID, wantID: "h1"},
 		{name: "unregistered daemon ignores attach", set: []ActiveTurn{t2}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
-		{name: "empty daemon or turn ID returns nil", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: "", queryTurnID: ""},
+		{name: "empty daemon or turn ID returns nil", set: []ActiveTurn{tEmpty}, attachDaemon: tEmpty.DaemonID, attachID: "h1", queryDaemon: "", queryTurnID: ""},
 		{name: "clear removes checklist handler", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", clear: []string{t1.DaemonID}, queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
 		{name: "re-set drops previous checklist handler", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", reset: []ActiveTurn{t1}, queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
 		{name: "unknown turn ID returns nil", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t2.DaemonID, queryTurnID: "turn-missing"},
