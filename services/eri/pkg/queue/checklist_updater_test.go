@@ -16,6 +16,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -109,10 +110,10 @@ func extractChecklistCard(t *testing.T, components []discordgo.MessageComponent)
 	if container.AccentColor == nil {
 		t.Fatal("expected non-nil Container.AccentColor")
 	}
-	if len(container.Components) != 3 {
-		t.Fatalf("expected 3 TextDisplay items in Container, got %d", len(container.Components))
+	if len(container.Components) < 2 {
+		t.Fatalf("expected at least 2 TextDisplay items in Container, got %d", len(container.Components))
 	}
-	var texts [3]string
+	texts := make([]string, len(container.Components))
 	for i, c := range container.Components {
 		td, ok := c.(*discordgo.TextDisplay)
 		if !ok || td == nil {
@@ -120,17 +121,19 @@ func extractChecklistCard(t *testing.T, components []discordgo.MessageComponent)
 		}
 		texts[i] = td.Content
 	}
-	if !strings.HasPrefix(texts[0], "### ") {
-		t.Fatalf("title TextDisplay = %q, want ### prefix", texts[0])
+	header := texts[0]
+	footer := texts[len(texts)-1]
+	if !strings.HasPrefix(header, "### ") {
+		t.Fatalf("title TextDisplay = %q, want ### prefix", header)
 	}
-	if !strings.HasPrefix(texts[2], "-# ") {
-		t.Fatalf("footer TextDisplay = %q, want -# prefix", texts[2])
+	if !strings.HasPrefix(footer, "-# ") {
+		t.Fatalf("footer TextDisplay = %q, want -# prefix", footer)
 	}
 	return checklistCardFields{
-		title:  strings.TrimPrefix(texts[0], "### "),
+		title:  strings.TrimPrefix(header, "### "),
 		color:  *container.AccentColor,
-		desc:   texts[1],
-		footer: strings.TrimPrefix(texts[2], "-# "),
+		desc:   strings.Join(texts[1:len(texts)-1], "\n"),
+		footer: strings.TrimPrefix(footer, "-# "),
 	}
 }
 
@@ -1093,8 +1096,8 @@ func TestFormatChecklistDuration(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := formatChecklistDuration(tc.d); got != tc.want {
-				t.Errorf("formatChecklistDuration(%v) = %q, want %q", tc.d, got, tc.want)
+			if got := progresscard.FormatDuration(tc.d); got != tc.want {
+				t.Errorf("progresscard.FormatDuration(%v) = %q, want %q", tc.d, got, tc.want)
 			}
 		})
 	}
