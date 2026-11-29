@@ -536,76 +536,88 @@ func SendSingleMessage(s *discordgo.Session, channelID, text string) (string, er
 	return msg.ID, nil
 }
 
-const (
-	maxEmbedTitleRunes       = 256
-	maxEmbedDescriptionRunes = 4096
-	maxEmbedFooterRunes      = 2048
-	maxEmbedFieldNameRunes   = 256
-	maxEmbedFieldValueRunes  = 1024
-)
-
-func truncateRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
+func prepareOutboundComponents(components []discordgo.MessageComponent) []discordgo.MessageComponent {
+	if len(components) == 0 {
+		return nil
 	}
-	runes := []rune(s)
-	if len(runes) <= maxRunes {
-		return s
-	}
-	return string(runes[:maxRunes])
-}
-
-func prepareOutboundEmbed(embed *discordgo.MessageEmbed) *discordgo.MessageEmbed {
-	cloned := *embed
-	cloned.Title = truncateRunes(RedactOutbound(cloned.Title), maxEmbedTitleRunes)
-	cloned.Description = truncateRunes(RedactOutbound(cloned.Description), maxEmbedDescriptionRunes)
-	if embed.Footer != nil {
-		footer := *embed.Footer
-		footer.Text = truncateRunes(RedactOutbound(footer.Text), maxEmbedFooterRunes)
-		cloned.Footer = &footer
-	}
-	if len(embed.Fields) > 0 {
-		fields := make([]*discordgo.MessageEmbedField, 0, len(embed.Fields))
-		for _, f := range embed.Fields {
-			if f == nil {
-				continue
-			}
-			fc := *f
-			fc.Name = truncateRunes(RedactOutbound(fc.Name), maxEmbedFieldNameRunes)
-			fc.Value = truncateRunes(RedactOutbound(fc.Value), maxEmbedFieldValueRunes)
-			fields = append(fields, &fc)
+	out := make([]discordgo.MessageComponent, 0, len(components))
+	for _, c := range components {
+		if c == nil {
+			continue
 		}
-		if len(fields) == 0 {
-			cloned.Fields = nil
-		} else {
-			cloned.Fields = fields
+		if prepared := prepareOutboundComponent(c); prepared != nil {
+			out = append(out, prepared)
 		}
 	}
-	return &cloned
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
-// SendEmbed clones, redacts, and posts a Discord embed without suppressing embeds, returning the message ID.
-func SendEmbed(s *discordgo.Session, channelID string, embed *discordgo.MessageEmbed) (string, error) {
+func prepareOutboundComponent(c discordgo.MessageComponent) discordgo.MessageComponent {
+	switch v := c.(type) {
+	case *discordgo.TextDisplay:
+		if v == nil {
+			return nil
+		}
+		cloned := *v
+		cloned.Content = RedactOutbound(cloned.Content)
+		return &cloned
+	case discordgo.TextDisplay:
+		v.Content = RedactOutbound(v.Content)
+		return v
+	case *discordgo.Container:
+		if v == nil {
+			return nil
+		}
+		cloned := *v
+		if v.AccentColor != nil {
+			color := *v.AccentColor
+			cloned.AccentColor = &color
+		}
+		cloned.Components = prepareOutboundComponents(v.Components)
+		return &cloned
+	case discordgo.Container:
+		if v.AccentColor != nil {
+			color := *v.AccentColor
+			v.AccentColor = &color
+		}
+		v.Components = prepareOutboundComponents(v.Components)
+		return v
+	default:
+		return c
+	}
+}
+
+// SendComponentsV2 clones, redacts, and posts a Discord Components V2 message, returning the message ID.
+func SendComponentsV2(s *discordgo.Session, channelID string, components []discordgo.MessageComponent) (string, error) {
 	if s == nil {
 		return "", fmt.Errorf("discord session is nil")
 	}
 	if channelID == "" {
 		return "", fmt.Errorf("channelID cannot be empty")
 	}
-	if embed == nil {
-		return "", fmt.Errorf("embed cannot be nil")
+	prepared := prepareOutboundComponents(components)
+	if len(prepared) == 0 {
+		return "", fmt.Errorf("components cannot be empty")
 	}
 	msg, err := s.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
-		Embeds: []*discordgo.MessageEmbed{prepareOutboundEmbed(embed)},
+		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+		Components:      prepared,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	})
 	if err != nil {
 		return "", err
 	}
+	if msg == nil {
+		return "", fmt.Errorf("discord returned nil message")
+	}
 	return msg.ID, nil
 }
 
-// EditEmbed clones, redacts, and updates an existing Discord embed message without suppressing embeds.
-func EditEmbed(s *discordgo.Session, channelID, messageID string, embed *discordgo.MessageEmbed) error {
+// EditComponentsV2 clones, redacts, and updates an existing Discord Components V2 message.
+func EditComponentsV2(s *discordgo.Session, channelID, messageID string, components []discordgo.MessageComponent) error {
 	if s == nil {
 		return fmt.Errorf("discord session is nil")
 	}
@@ -615,12 +627,19 @@ func EditEmbed(s *discordgo.Session, channelID, messageID string, embed *discord
 	if messageID == "" {
 		return fmt.Errorf("messageID cannot be empty")
 	}
-	if embed == nil {
-		return fmt.Errorf("embed cannot be nil")
+	prepared := prepareOutboundComponents(components)
+	if len(prepared) == 0 {
+		return fmt.Errorf("components cannot be empty")
 	}
-	edit := discordgo.NewMessageEdit(channelID, messageID)
-	edit.SetEmbeds([]*discordgo.MessageEmbed{prepareOutboundEmbed(embed)})
-	_, err := s.ChannelMessageEditComplex(edit)
+	_, err := s.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		Channel:         channelID,
+		ID:              messageID,
+		Content:         nil,
+		Embeds:          nil,
+		Flags:           discordgo.MessageFlagsIsComponentsV2,
+		Components:      &prepared,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	})
 	return err
 }
 

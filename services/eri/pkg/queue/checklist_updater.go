@@ -2,6 +2,7 @@ package queue
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -91,15 +92,15 @@ type ChecklistUpdater struct {
 	stopOnce     sync.Once
 	wg           sync.WaitGroup
 
-	sendFunc func(channelID string, embed *discordgo.MessageEmbed) (string, error)
-	editFunc func(channelID, messageID string, embed *discordgo.MessageEmbed) error
+	sendFunc func(channelID string, components []discordgo.MessageComponent) (string, error)
+	editFunc func(channelID, messageID string, components []discordgo.MessageComponent) error
 }
 
 // ChecklistUpdaterOption configures a ChecklistUpdater instance.
 type ChecklistUpdaterOption func(*ChecklistUpdater)
 
-// WithChecklistSendFunc overrides the embed send transport for testing.
-func WithChecklistSendFunc(fn func(channelID string, embed *discordgo.MessageEmbed) (string, error)) ChecklistUpdaterOption {
+// WithChecklistSendFunc overrides the Components V2 send transport for testing.
+func WithChecklistSendFunc(fn func(channelID string, components []discordgo.MessageComponent) (string, error)) ChecklistUpdaterOption {
 	return func(u *ChecklistUpdater) {
 		if fn != nil {
 			u.sendFunc = fn
@@ -107,8 +108,8 @@ func WithChecklistSendFunc(fn func(channelID string, embed *discordgo.MessageEmb
 	}
 }
 
-// WithChecklistEditFunc overrides the embed edit transport for testing.
-func WithChecklistEditFunc(fn func(channelID, messageID string, embed *discordgo.MessageEmbed) error) ChecklistUpdaterOption {
+// WithChecklistEditFunc overrides the Components V2 edit transport for testing.
+func WithChecklistEditFunc(fn func(channelID, messageID string, components []discordgo.MessageComponent) error) ChecklistUpdaterOption {
 	return func(u *ChecklistUpdater) {
 		if fn != nil {
 			u.editFunc = fn
@@ -144,11 +145,11 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		coalesceDelay: DefaultChecklistCoalesce,
 		done:          make(chan struct{}),
 		flushNotify:   make(chan struct{}, 1),
-		sendFunc: func(chID string, embed *discordgo.MessageEmbed) (string, error) {
-			return delivery.SendEmbed(s, chID, embed)
+		sendFunc: func(chID string, components []discordgo.MessageComponent) (string, error) {
+			return delivery.SendComponentsV2(s, chID, components)
 		},
-		editFunc: func(chID, msgID string, embed *discordgo.MessageEmbed) error {
-			return delivery.EditEmbed(s, chID, msgID, embed)
+		editFunc: func(chID, msgID string, components []discordgo.MessageComponent) error {
+			return delivery.EditComponentsV2(s, chID, msgID, components)
 		},
 	}
 	for _, opt := range opts {
@@ -497,7 +498,7 @@ func checklistMarker(status ChecklistStatus) string {
 	}
 }
 
-func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
+func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent, string) {
 	lines := make([]string, 0, len(u.items)+2)
 	doneCount := 0
 	for _, item := range u.items {
@@ -538,20 +539,18 @@ func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
 
 	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
 	footerText := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
-	return &discordgo.MessageEmbed{
-		Title:       title,
-		Description: desc,
-		Color:       color,
-		Footer:      &discordgo.MessageEmbedFooter{Text: footerText},
+	components := []discordgo.MessageComponent{
+		&discordgo.Container{
+			AccentColor: &color,
+			Components: []discordgo.MessageComponent{
+				&discordgo.TextDisplay{Content: "### " + title},
+				&discordgo.TextDisplay{Content: desc},
+				&discordgo.TextDisplay{Content: "-# " + footerText},
+			},
+		},
 	}
-}
-
-func embedRenderKey(embed *discordgo.MessageEmbed) string {
-	var footerText string
-	if embed.Footer != nil {
-		footerText = embed.Footer.Text
-	}
-	return fmt.Sprintf("%s\x00%d\x00%s\x00%s", embed.Title, embed.Color, embed.Description, footerText)
+	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, footerText)
+	return components, renderKey
 }
 
 func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) {
@@ -566,9 +565,14 @@ func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) 
 	u.lastRendered = ""
 	if delivery.IsThreadArchivedOrLockedError(err) || delivery.IsPermissionError(err) {
 		u.disabled = true
-		return
+	} else {
+		u.dirty = true
 	}
-	u.dirty = true
+	slog.Warn("[Checklist] Discord send failed",
+		"channel_id", u.channelID,
+		"disabled", u.disabled,
+		"error", err,
+	)
 }
 
 func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
@@ -580,9 +584,15 @@ func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
 	}
 	if delivery.IsThreadArchivedOrLockedError(err) || delivery.IsPermissionError(err) {
 		u.disabled = true
-		return
+	} else {
+		u.dirty = true
 	}
-	u.dirty = true
+	slog.Warn("[Checklist] Discord edit failed",
+		"channel_id", u.channelID,
+		"message_id", u.messageID,
+		"disabled", u.disabled,
+		"error", err,
+	)
 }
 
 func (u *ChecklistUpdater) flushOnce(force bool) {
@@ -591,8 +601,7 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 		u.mu.Unlock()
 		return
 	}
-	embed := u.buildEmbedLocked()
-	renderKey := embedRenderKey(embed)
+	components, renderKey := u.buildComponentsLocked()
 	msgID := u.messageID
 	if msgID != "" && renderKey == u.lastRendered {
 		u.dirty = false
@@ -606,14 +615,14 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.mu.Unlock()
 
 	if msgID == "" {
-		newID, err := sendFn(channelID, embed)
+		newID, err := sendFn(channelID, components)
 		u.recordSendResult(newID, renderKey, err)
 		return
 	}
 
-	err := editFn(channelID, msgID, embed)
+	err := editFn(channelID, msgID, components)
 	if err != nil && delivery.IsMessageNotFoundError(err) {
-		newID, sendErr := sendFn(channelID, embed)
+		newID, sendErr := sendFn(channelID, components)
 		u.recordSendResult(newID, renderKey, sendErr)
 		return
 	}

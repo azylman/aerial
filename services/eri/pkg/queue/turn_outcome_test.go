@@ -304,15 +304,15 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	var mu sync.Mutex
 	cu := NewChecklistUpdater(nil, "thread-1", nil,
 		WithChecklistCoalesceDelay(0),
-		WithChecklistSendFunc(func(_ string, embed *discordgo.MessageEmbed) (string, error) {
+		WithChecklistSendFunc(func(_ string, components []discordgo.MessageComponent) (string, error) {
 			mu.Lock()
-			events = append(events, "checklist_send:"+embed.Title)
+			events = append(events, "checklist_send:"+extractChecklistCard(t, components).title)
 			mu.Unlock()
 			return "cl-msg-1", nil
 		}),
-		WithChecklistEditFunc(func(_, _ string, embed *discordgo.MessageEmbed) error {
+		WithChecklistEditFunc(func(_, _ string, components []discordgo.MessageComponent) error {
 			mu.Lock()
-			events = append(events, "checklist_edit:"+embed.Title)
+			events = append(events, "checklist_edit:"+extractChecklistCard(t, components).title)
 			mu.Unlock()
 			return nil
 		}),
@@ -379,7 +379,7 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	if ok || failReason == "" {
 		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
 	}
-	if got := spy.lastEmbed(); got == nil || got.Title != "Interrupted" {
+	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "Interrupted" {
 		t.Fatalf("expected empty-response checklist title Interrupted, got %+v", got)
 	}
 }

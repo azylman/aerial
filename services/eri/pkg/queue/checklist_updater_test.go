@@ -23,8 +23,8 @@ import (
 
 type checklistTransportSpy struct {
 	mu       sync.Mutex
-	sent     []*discordgo.MessageEmbed
-	edited   []*discordgo.MessageEmbed
+	sent     [][]discordgo.MessageComponent
+	edited   [][]discordgo.MessageComponent
 	sendErrs []error
 	editErrs []error
 	notifyCh chan struct{}
@@ -39,7 +39,7 @@ func newChecklistTransportSpy() *checklistTransportSpy {
 func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdaterOption {
 	return []ChecklistUpdaterOption{
 		WithChecklistCoalesceDelay(coalesce),
-		WithChecklistSendFunc(func(channelID string, embed *discordgo.MessageEmbed) (string, error) {
+		WithChecklistSendFunc(func(channelID string, components []discordgo.MessageComponent) (string, error) {
 			s.mu.Lock()
 			var err error
 			if len(s.sendErrs) > 0 {
@@ -47,7 +47,7 @@ func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdat
 				s.sendErrs = s.sendErrs[1:]
 			}
 			if err == nil {
-				s.sent = append(s.sent, embed)
+				s.sent = append(s.sent, components)
 			}
 			id := "msg-" + string(rune('0'+len(s.sent)))
 			s.mu.Unlock()
@@ -57,7 +57,7 @@ func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdat
 			}
 			return id, err
 		}),
-		WithChecklistEditFunc(func(channelID, messageID string, embed *discordgo.MessageEmbed) error {
+		WithChecklistEditFunc(func(channelID, messageID string, components []discordgo.MessageComponent) error {
 			s.mu.Lock()
 			var err error
 			if len(s.editErrs) > 0 {
@@ -65,7 +65,7 @@ func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdat
 				s.editErrs = s.editErrs[1:]
 			}
 			if err == nil {
-				s.edited = append(s.edited, embed)
+				s.edited = append(s.edited, components)
 			}
 			s.mu.Unlock()
 			select {
@@ -77,7 +77,7 @@ func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdat
 	}
 }
 
-func (s *checklistTransportSpy) lastEmbed() *discordgo.MessageEmbed {
+func (s *checklistTransportSpy) lastComponents() []discordgo.MessageComponent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.edited) > 0 {
@@ -87,6 +87,50 @@ func (s *checklistTransportSpy) lastEmbed() *discordgo.MessageEmbed {
 		return s.sent[len(s.sent)-1]
 	}
 	return nil
+}
+
+type checklistCardFields struct {
+	title  string
+	color  int
+	desc   string
+	footer string
+}
+
+func extractChecklistCard(t *testing.T, components []discordgo.MessageComponent) checklistCardFields {
+	t.Helper()
+	if len(components) != 1 {
+		t.Fatalf("expected 1 top-level component, got %d", len(components))
+	}
+	container, ok := components[0].(*discordgo.Container)
+	if !ok || container == nil {
+		t.Fatalf("expected *discordgo.Container, got %T", components[0])
+	}
+	if container.AccentColor == nil {
+		t.Fatal("expected non-nil Container.AccentColor")
+	}
+	if len(container.Components) != 3 {
+		t.Fatalf("expected 3 TextDisplay items in Container, got %d", len(container.Components))
+	}
+	var texts [3]string
+	for i, c := range container.Components {
+		td, ok := c.(*discordgo.TextDisplay)
+		if !ok || td == nil {
+			t.Fatalf("container.Components[%d] = %T, want *discordgo.TextDisplay", i, c)
+		}
+		texts[i] = td.Content
+	}
+	if !strings.HasPrefix(texts[0], "### ") {
+		t.Fatalf("title TextDisplay = %q, want ### prefix", texts[0])
+	}
+	if !strings.HasPrefix(texts[2], "-# ") {
+		t.Fatalf("footer TextDisplay = %q, want -# prefix", texts[2])
+	}
+	return checklistCardFields{
+		title:  strings.TrimPrefix(texts[0], "### "),
+		color:  *container.AccentColor,
+		desc:   texts[1],
+		footer: strings.TrimPrefix(texts[2], "-# "),
+	}
 }
 
 func (s *checklistTransportSpy) counts() (sentCount, editedCount int) {
@@ -216,28 +260,35 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 		u.SetStatusLine(tc.statusLine)
 	}
 
-	// Verify pre-finalization embed state directly under lock before FlushAndStop clears status line.
+	// Verify pre-finalization component state directly under lock before FlushAndStop clears status line.
 	u.mu.Lock()
-	activeEmbed := u.buildEmbedLocked()
+	activeComponents, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
+	if renderKey == "" {
+		t.Fatal("expected non-empty renderKey")
+	}
+	card := extractChecklistCard(t, activeComponents)
 
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
 	}
-	if activeEmbed.Title != "Working..." {
-		t.Errorf("active title = %q, want Working...", activeEmbed.Title)
+	if card.title != "Working..." {
+		t.Errorf("active title = %q, want Working...", card.title)
 	}
-	if activeEmbed.Footer == nil || activeEmbed.Footer.Text != tc.wantFooter {
-		t.Errorf("footer = %+v, want %q", activeEmbed.Footer, tc.wantFooter)
+	if card.color != checklistColorActive {
+		t.Errorf("active color = %#x, want %#x", card.color, checklistColorActive)
+	}
+	if card.footer != tc.wantFooter {
+		t.Errorf("footer = %q, want %q", card.footer, tc.wantFooter)
 	}
 	for _, sub := range tc.wantDesc {
-		if !strings.Contains(activeEmbed.Description, sub) {
-			t.Errorf("description missing %q:\n%s", sub, activeEmbed.Description)
+		if !strings.Contains(card.desc, sub) {
+			t.Errorf("description missing %q:\n%s", sub, card.desc)
 		}
 	}
 	for _, abs := range tc.absentDesc {
-		if strings.Contains(activeEmbed.Description, abs) {
-			t.Errorf("description should not contain %q:\n%s", abs, activeEmbed.Description)
+		if strings.Contains(card.desc, abs) {
+			t.Errorf("description should not contain %q:\n%s", abs, card.desc)
 		}
 	}
 }
@@ -334,21 +385,22 @@ func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 	if activateCount.Load() != 1 {
 		t.Errorf("activateCount = %d, want 1", activateCount.Load())
 	}
-	final := spy.lastEmbed()
-	if final == nil {
-		t.Fatal("expected final embed to be delivered on FlushAndStop")
+	finalComponents := spy.lastComponents()
+	if finalComponents == nil {
+		t.Fatal("expected final components to be delivered on FlushAndStop")
 	}
-	if final.Title != tc.wantTitle {
-		t.Errorf("final title = %q, want %q", final.Title, tc.wantTitle)
+	final := extractChecklistCard(t, finalComponents)
+	if final.title != tc.wantTitle {
+		t.Errorf("final title = %q, want %q", final.title, tc.wantTitle)
 	}
-	if final.Footer == nil || final.Footer.Text != tc.wantFooter {
-		t.Errorf("final footer = %+v, want %q", final.Footer, tc.wantFooter)
+	if final.footer != tc.wantFooter {
+		t.Errorf("final footer = %q, want %q", final.footer, tc.wantFooter)
 	}
-	if !strings.Contains(final.Description, tc.wantContain) {
-		t.Errorf("final description missing %q: %s", tc.wantContain, final.Description)
+	if !strings.Contains(final.desc, tc.wantContain) {
+		t.Errorf("final description missing %q: %s", tc.wantContain, final.desc)
 	}
-	if strings.Contains(final.Description, "mid-turn note") {
-		t.Errorf("status line should be cleared on FlushAndStop: %s", final.Description)
+	if strings.Contains(final.desc, "mid-turn note") {
+		t.Errorf("status line should be cleared on FlushAndStop: %s", final.desc)
 	}
 	if reply, err := u.Apply(ChecklistInput{Start: 1}); err != nil || !strings.Contains(reply, "finalized") {
 		t.Errorf("post-stop Apply = (%q, %v), want finalized", reply, err)
@@ -500,15 +552,19 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	u.SetStatusLine(statusCrossing300)
 
 	u.mu.Lock()
-	embed := u.buildEmbedLocked()
+	components, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
+	if renderKey == "" {
+		t.Fatal("expected non-empty renderKey")
+	}
+	card := extractChecklistCard(t, components)
 
-	if !strings.Contains(embed.Description, "[REDACTED]") {
-		t.Fatalf("expected [REDACTED] in description: %s", embed.Description)
+	if !strings.Contains(card.desc, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in description: %s", card.desc)
 	}
 	secretPrefix := testSecret[:12]
-	if strings.Contains(embed.Description, secretPrefix) {
-		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, embed.Description)
+	if strings.Contains(card.desc, secretPrefix) {
+		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, card.desc)
 	}
 }
 
@@ -548,9 +604,9 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 	if sent != 1 || edited != 1 {
 		t.Errorf("expected 1 send and 1 final edit, got sent=%d edited=%d", sent, edited)
 	}
-	final := spy.lastEmbed()
-	if final == nil || final.Title != "Finished" {
-		t.Errorf("expected final embed with title Finished, got %+v", final)
+	final := spy.lastComponents()
+	if final == nil || extractChecklistCard(t, final).title != "Finished" {
+		t.Errorf("expected final components with title Finished, got %+v", final)
 	}
 }
 
@@ -584,9 +640,9 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 			if sent != 1 || edited > 1 {
 				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
 			}
-			final := spy.lastEmbed()
-			if final == nil || final.Title != "Finished" {
-				t.Fatalf("expected final embed with title Finished, got %+v", final)
+			final := spy.lastComponents()
+			if final == nil || extractChecklistCard(t, final).title != "Finished" {
+				t.Fatalf("expected final components with title Finished, got %+v", final)
 			}
 		} else if sent != 0 || edited != 0 {
 			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
@@ -611,28 +667,28 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "Reading `a.go`") {
+	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "Reading `a.go`") {
 		t.Fatalf("expected pre-activation fallback line to be ignored, got %+v", got)
 	}
 
 	// Fallback renders when prose statusLine is empty.
 	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
-		t.Fatalf("expected fallback status line in embed, got %+v", got)
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
+		t.Fatalf("expected fallback status line in card, got %+v", got)
 	}
 
 	// Mid-turn prose takes precedence over fallback and collapses newlines inside blockquote.
 	u.SetStatusLine("Updating\n\nhandler   wiring")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> Updating handler wiring") || strings.Contains(got.Description, "Editing `app.go`") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> Updating handler wiring") || strings.Contains(extractChecklistCard(t, got).desc, "Editing `app.go`") {
 		t.Fatalf("expected collapsed prose status line to override fallback, got %+v", got)
 	}
 
 	// Clearing prose falls back to fallbackStatusLine.
 	u.SetStatusLine("")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
 		t.Fatalf("expected fallback status line after clearing prose, got %+v", got)
 	}
 
@@ -643,7 +699,7 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("Apply done error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "\n> ") {
+	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "\n> ") {
 		t.Fatalf("expected status lines cleared when all steps completed, got %+v", got)
 	}
 	u.mu.Lock()
@@ -796,7 +852,7 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
 		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
 	}
-	if got := spy1.lastEmbed(); got == nil || got.Title != "Working..." {
+	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "Working..." {
 		t.Fatalf("expected paused card title Working..., got %+v", got)
 	}
 
@@ -807,13 +863,13 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	u2 := NewChecklistUpdater(nil, "chan-1", nil,
 		WithChecklistCoalesceDelay(0),
 		WithChecklistSnapshot(snap),
-		WithChecklistSendFunc(func(_ string, _ *discordgo.MessageEmbed) (string, error) {
+		WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
 			mu.Lock()
 			sentCount++
 			mu.Unlock()
 			return "unexpected-new-msg", nil
 		}),
-		WithChecklistEditFunc(func(_, msgID string, _ *discordgo.MessageEmbed) error {
+		WithChecklistEditFunc(func(_, msgID string, _ []discordgo.MessageComponent) error {
 			mu.Lock()
 			editedIDs = append(editedIDs, msgID)
 			mu.Unlock()
@@ -838,6 +894,7 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 type recordedDiscordEdit struct {
 	method string
 	path   string
+	flags  discordgo.MessageFlags
 	titles []string
 }
 
@@ -856,19 +913,29 @@ func newRecordingDiscordSession(t *testing.T) (*discordgo.Session, *[]recordedDi
 				return nil, readErr
 			}
 			var payload struct {
-				Embeds []discordgo.MessageEmbed `json:"embeds"`
+				Flags      discordgo.MessageFlags `json:"flags"`
+				Components []struct {
+					Type       int `json:"type"`
+					Components []struct {
+						Type    int    `json:"type"`
+						Content string `json:"content"`
+					} `json:"components"`
+				} `json:"components"`
 			}
 			if err := json.Unmarshal(bodyBytes, &payload); err != nil {
 				return nil, err
 			}
-			titles := make([]string, 0, len(payload.Embeds))
-			for _, e := range payload.Embeds {
-				titles = append(titles, e.Title)
+			var titles []string
+			for _, c := range payload.Components {
+				if len(c.Components) > 0 {
+					titles = append(titles, strings.TrimPrefix(c.Components[0].Content, "### "))
+				}
 			}
 			mu.Lock()
 			reqs = append(reqs, recordedDiscordEdit{
 				method: r.Method,
 				path:   r.URL.Path,
+				flags:  payload.Flags,
 				titles: titles,
 			})
 			mu.Unlock()
@@ -894,8 +961,11 @@ func assertSingleInterruptedEdit(t *testing.T, mu *sync.Mutex, reqs *[]recordedD
 	if req.method != http.MethodPatch || !strings.HasSuffix(req.path, wantPathSuffix) {
 		t.Fatalf("unexpected request %s %s, want PATCH *%s", req.method, req.path, wantPathSuffix)
 	}
+	if req.flags&discordgo.MessageFlagsIsComponentsV2 == 0 {
+		t.Fatalf("expected MessageFlagsIsComponentsV2 on edit, got flags=%d", req.flags)
+	}
 	if len(req.titles) != 1 || req.titles[0] != "Interrupted" {
-		t.Fatalf("expected single embed title Interrupted, got %+v", req.titles)
+		t.Fatalf("expected single card title Interrupted, got %+v", req.titles)
 	}
 }
 
