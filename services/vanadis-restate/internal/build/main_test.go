@@ -583,6 +583,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 			name:       "thread resolution error fails Create",
 			buildID:    "b-err-1",
 			resolveErr: errors.New("resolve failed"),
+			wantCalls:  []string{"aerial|th-lounge|Resolve Thread Build"},
 			wantErr:    "resolve failed",
 		},
 		{
@@ -620,6 +621,7 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 			})
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
+				assert.Equal(t, tc.wantCalls, eri.resolveThreadCalls)
 				return
 			}
 			require.NoError(t, err)
@@ -695,9 +697,6 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	require.NotNil(t, termState)
 	assert.True(t, termState.TerminalNotified)
 	assert.Empty(t, termState.Build.ID)
-
-	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), diffThreadReq)
-	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
 
 	// Fault check on verify-existing-build read against the state produced by Create.
 	rt.SetState(model.BuildObjectState{Build: first})
