@@ -1,6 +1,7 @@
 package delivery
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -717,20 +718,97 @@ func TestStartThread(t *testing.T) {
 	}
 }
 
+type sendEmbedTestCase struct {
+	name       string
+	nilSession bool
+	channelID  string
+	embed      *discordgo.MessageEmbed
+	wantID     string
+	wantErr    string
+	wantSubstr string
+	checkTrunc bool
+}
+
+func assertSendEmbedTruncation(t *testing.T, body string) {
+	t.Helper()
+	var payload struct {
+		Embeds []*discordgo.MessageEmbed `json:"embeds"`
+	}
+	if err := json.Unmarshal([]byte(body), &payload); err != nil {
+		t.Fatalf("unmarshal payload: %v", err)
+	}
+	if len(payload.Embeds) != 1 {
+		t.Fatalf("expected 1 embed, got %d", len(payload.Embeds))
+	}
+	got := payload.Embeds[0]
+	if len([]rune(got.Title)) != maxEmbedTitleRunes {
+		t.Errorf("Title rune len = %d, want %d", len([]rune(got.Title)), maxEmbedTitleRunes)
+	}
+	if len([]rune(got.Description)) != maxEmbedDescriptionRunes {
+		t.Errorf("Description rune len = %d, want %d", len([]rune(got.Description)), maxEmbedDescriptionRunes)
+	}
+	if got.Footer == nil || len([]rune(got.Footer.Text)) != maxEmbedFooterRunes {
+		t.Errorf("Footer.Text rune len mismatch: %+v", got.Footer)
+	}
+	if len(got.Fields) != 1 || len([]rune(got.Fields[0].Name)) != maxEmbedFieldNameRunes || len([]rune(got.Fields[0].Value)) != maxEmbedFieldValueRunes {
+		t.Errorf("Fields rune len mismatch: %+v", got.Fields)
+	}
+}
+
+func runSendEmbedCase(t *testing.T, tc sendEmbedTestCase) {
+	t.Helper()
+	var api *deliveryAPI
+	var origTitle, origFooter, origFieldName, origFieldValue string
+	if tc.embed != nil {
+		origTitle = tc.embed.Title
+		if tc.embed.Footer != nil {
+			origFooter = tc.embed.Footer.Text
+		}
+		if len(tc.embed.Fields) > 1 && tc.embed.Fields[1] != nil {
+			origFieldName = tc.embed.Fields[1].Name
+			origFieldValue = tc.embed.Fields[1].Value
+		}
+	}
+	id, err := SendEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.embed)
+	if checkDeliveryErr(t, err, tc.wantErr) {
+		return
+	}
+	if id != tc.wantID {
+		t.Errorf("SendEmbed id = %q, want %q", id, tc.wantID)
+	}
+	if tc.embed.Title != origTitle {
+		t.Errorf("caller Title mutated: got %q, want %q", tc.embed.Title, origTitle)
+	}
+	if tc.embed.Footer != nil && tc.embed.Footer.Text != origFooter {
+		t.Errorf("caller Footer.Text mutated")
+	}
+	if len(tc.embed.Fields) > 1 && tc.embed.Fields[1] != nil && (tc.embed.Fields[1].Name != origFieldName || tc.embed.Fields[1].Value != origFieldValue) {
+		t.Errorf("caller Fields[1] mutated")
+	}
+	body := api.last().Body
+	assertNoSecret(t, []string{body})
+	if !strings.Contains(body, tc.wantSubstr) {
+		t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
+	}
+	if strings.Contains(body, `"flags":4`) {
+		t.Errorf("SendEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
+	}
+	if strings.Contains(body, `"fields":[null`) || strings.Contains(body, `,null`) {
+		t.Errorf("SendEmbed must drop nil fields rather than serializing null: %s", body)
+	}
+	if tc.checkTrunc {
+		assertSendEmbedTruncation(t, body)
+	}
+}
+
 func TestSendEmbed(t *testing.T) {
 	registerDummyOutboundSecret(t)
 	longTitle := strings.Repeat("T", 300)
 	longDesc := strings.Repeat("D", 4200)
 	longFooter := strings.Repeat("F", 2100)
-	tests := []struct {
-		name       string
-		nilSession bool
-		channelID  string
-		embed      *discordgo.MessageEmbed
-		wantID     string
-		wantErr    string
-		wantSubstr string
-	}{
+	longFieldName := strings.Repeat("K", 300)
+	longFieldValue := strings.Repeat("V", 1100)
+	tests := []sendEmbedTestCase{
 		{name: "nil session", nilSession: true, channelID: "ch-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "discord session is nil"},
 		{name: "empty channel", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "channelID cannot be empty"},
 		{name: "nil embed", channelID: "ch-1", wantErr: "embed cannot be nil"},
@@ -743,41 +821,17 @@ func TestSendEmbed(t *testing.T) {
 				Footer:      &discordgo.MessageEmbedFooter{Text: "Foot " + dummyOutboundSecret + " " + longFooter},
 				Fields: []*discordgo.MessageEmbedField{
 					nil,
-					{Name: "Key " + dummyOutboundSecret, Value: "Val " + dummyOutboundSecret},
+					{Name: "Key " + dummyOutboundSecret + " " + longFieldName, Value: "Val " + dummyOutboundSecret + " " + longFieldValue},
 				},
 			},
 			wantID:     "msg-1",
 			wantSubstr: "[REDACTED]",
+			checkTrunc: true,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			var api *deliveryAPI
-			var origTitle string
-			if tc.embed != nil {
-				origTitle = tc.embed.Title
-			}
-			id, err := SendEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.embed)
-			if checkDeliveryErr(t, err, tc.wantErr) {
-				return
-			}
-			if id != tc.wantID {
-				t.Errorf("SendEmbed id = %q, want %q", id, tc.wantID)
-			}
-			if tc.embed.Title != origTitle {
-				t.Errorf("caller embed mutated: got %q, want %q", tc.embed.Title, origTitle)
-			}
-			body := api.last().Body
-			assertNoSecret(t, []string{body})
-			if !strings.Contains(body, tc.wantSubstr) {
-				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
-			}
-			if strings.Contains(body, `"flags":4`) {
-				t.Errorf("SendEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
-			}
-			if strings.Contains(body, `"fields":[null`) || strings.Contains(body, `,null`) {
-				t.Errorf("SendEmbed must drop nil fields rather than serializing null: %s", body)
-			}
+			runSendEmbedCase(t, tc)
 		})
 	}
 }

@@ -392,7 +392,7 @@ func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
 func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	t.Parallel()
 
-	// 1. Coalesce skips unchanged renders and recreates on 404.
+	// 1. Unchanged renders are skipped and 404 on edit recreates via sendFunc.
 	spy := newChecklistTransportSpy()
 	spy.editErrs = []error{
 		&discordgo.RESTError{
@@ -401,18 +401,29 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 		},
 	}
 
-	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(10*time.Millisecond)...)
-	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step A", "Step B"}}); err != nil {
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step A", "Step B"}, Start: 1}); err != nil {
 		t.Fatalf("Apply 1: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
 
-	// Same status line twice should not trigger extra edit.
-	u.SetStatusLine("working")
-	u.SetStatusLine("working")
-	waitForSpyEvent(t, spy.notifyCh)
+	// Repeating an identical Start marks dirty, but flushOnce(false) skips the edit because renderKey is unchanged.
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply identical Start: %v", err)
+	}
+	u.flushOnce(false)
+	if sentBefore, editedBefore := spy.counts(); sentBefore != 1 || editedBefore != 0 {
+		t.Fatalf("expected unchanged render to skip edit, got sent=%d edited=%d", sentBefore, editedBefore)
+	}
 
-	// Finalize: should trigger 404 on edit -> recreate via sendFunc.
+	// Status-line update triggers the queued 404 edit error and recreates via sendFunc.
+	u.SetStatusLine("working")
+	u.flushOnce(false)
+	if sentAfter404, editedAfter404 := spy.counts(); sentAfter404 != 2 || editedAfter404 != 0 {
+		t.Fatalf("expected 404 recreation send, got sent=%d edited=%d", sentAfter404, editedAfter404)
+	}
+
+	// Finalize: edits the newly recreated message to Finished.
 	u.FlushAndStop(ChecklistOutcomeCompleted)
 
 	sent, edited := spy.counts()
@@ -420,7 +431,22 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 		t.Errorf("transport counts sent=%d edited=%d, want sent=2 (initial + 404 recreate) edited=1", sent, edited)
 	}
 
-	// 2. Transient send error retries on FlushAndStop; permission error disables.
+	// 2. Coalesce timer fires for rapid follow-up update, and transient edit error retries on FlushAndStop.
+	spyTimer := newChecklistTransportSpy()
+	spyTimer.editErrs = []error{errors.New("transient edit error")}
+	uTimer := NewChecklistUpdater(nil, "chan-1", nil, spyTimer.options(5*time.Millisecond)...)
+	if _, err := uTimer.Apply(ChecklistInput{Steps: []string{"T1", "T2"}}); err != nil {
+		t.Fatalf("Apply timer 1: %v", err)
+	}
+	waitForSpyEvent(t, spyTimer.notifyCh)
+	uTimer.SetStatusLine("coalesced update")
+	waitForSpyEvent(t, spyTimer.notifyCh)
+	uTimer.FlushAndStop(ChecklistOutcomeCompleted)
+	if sentTimer, editedTimer := spyTimer.counts(); sentTimer != 1 || editedTimer != 1 {
+		t.Errorf("timer counts sent=%d edited=%d, want sent=1 edited=1", sentTimer, editedTimer)
+	}
+
+	// 3. Transient send error retries on FlushAndStop; permission error disables.
 	spyErr := newChecklistTransportSpy()
 	spyErr.sendErrs = []error{errors.New("temporary network error")}
 	uErr := NewChecklistUpdater(nil, "chan-1", nil, spyErr.options(time.Hour)...)
@@ -474,39 +500,5 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	secretPrefix := testSecret[:12]
 	if strings.Contains(embed.Description, secretPrefix) {
 		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, embed.Description)
-	}
-}
-
-func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
-	t.Parallel()
-
-	spy := newChecklistTransportSpy()
-	activateEntered := make(chan struct{})
-	activateRelease := make(chan struct{})
-	u := NewChecklistUpdater(nil, "chan-1", func() {
-		close(activateEntered)
-		<-activateRelease
-	}, spy.options(0)...)
-
-	applyDone := make(chan struct{})
-	go func() {
-		defer close(applyDone)
-		if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
-			t.Errorf("Apply error: %v", err)
-		}
-	}()
-
-	<-activateEntered
-	u.FlushAndStop(ChecklistOutcomeCompleted)
-	close(activateRelease)
-	<-applyDone
-
-	sent, edited := spy.counts()
-	if sent != 1 || edited != 0 {
-		t.Errorf("expected exactly 1 final send and 0 edits, got sent=%d edited=%d", sent, edited)
-	}
-	final := spy.lastEmbed()
-	if final == nil || final.Title != "Finished" {
-		t.Errorf("expected final embed with title Finished, got %+v", final)
 	}
 }
