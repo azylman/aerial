@@ -38,15 +38,10 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
-func makeTestRows(stage Stage, count int, text string, withLink bool) []Row {
+func makeTestRows(stage Stage, count int, text string) []Row {
 	rows := make([]Row, 0, count)
 	for i := range count {
-		r := Row{Stage: stage, Text: fmt.Sprintf("%s %d", text, i+1)}
-		if withLink {
-			r.LinkLabel = fmt.Sprintf("PR #%d", i+1)
-			r.LinkURL = fmt.Sprintf("https://github.com/azylman/aerial/pull/%d", i+1)
-		}
-		rows = append(rows, r)
+		rows = append(rows, Row{Stage: stage, Text: fmt.Sprintf("%s %d", text, i+1)})
 	}
 	return rows
 }
@@ -147,17 +142,17 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
 		{
-			name: "all-blank prep rows and unknown stage",
+			name: "all-blank prep rows are omitted",
 			card: Card{
 				AccentColor: ColorWarning,
 				Header:      "### 🏁 Finished",
 				PrepRows:    []string{"", "   "},
-				Rows:        []Row{{Stage: Stage(99), Text: "⏳ Fallback stage"}},
+				Rows:        []Row{{Stage: StagePending, Text: "⏳ Pending row"}},
 				Footer:      "-# 0 of 1 done",
 			},
 			wantID:         0,
 			wantColor:      ColorWarning,
-			wantTexts:      []string{"### 🏁 Finished", "⏳ Fallback stage", "-# 0 of 1 done"},
+			wantTexts:      []string{"### 🏁 Finished", "⏳ Pending row", "-# 0 of 1 done"},
 			wantSectionIdx: -1,
 		},
 	}
@@ -191,10 +186,10 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 func TestRender_OverflowFolding(t *testing.T) {
 	t.Parallel()
 
-	mixedRows := make([]Row, 0, 50)
-	mixedRows = append(mixedRows, makeTestRows(StageDone, 3, "Done", false)...)
-	mixedRows = append(mixedRows, makeTestRows(StageInProgress, 45, "Run", false)...)
-	mixedRows = append(mixedRows, makeTestRows(StagePending, 5, "Pend", false)...)
+	mixedRows := make([]Row, 0, 53)
+	mixedRows = append(mixedRows, makeTestRows(StageDone, 3, "Done")...)
+	mixedRows = append(mixedRows, makeTestRows(StageInProgress, 45, "Run")...)
+	mixedRows = append(mixedRows, makeTestRows(StagePending, 5, "Pend")...)
 
 	runePriorityRows := []Row{
 		{Stage: StageDone, Text: strings.Repeat("d", 3000)},
@@ -213,12 +208,24 @@ func TestRender_OverflowFolding(t *testing.T) {
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Pending",
-				Rows:        makeTestRows(StagePending, 60, "Pend", false),
+				Rows:        makeTestRows(StagePending, 60, "Pend"),
 				Footer:      "-# footer",
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"⏳ *+24 more pending chunks*"},
+		},
+		{
+			name: "unknown stage rows normalize to pending on overflow",
+			card: Card{
+				AccentColor: ColorActive,
+				Header:      "### Unknown",
+				Rows:        makeTestRows(Stage(99), 45, "Unknown"),
+				Footer:      "-# footer",
+			},
+			wantComponents: 40,
+			maxRunes:       MaxTextRunes,
+			wantFolds:      []string{"⏳ *+9 more pending chunks*"},
 		},
 		{
 			name: "mixed stage overflow folds active done and pending",
@@ -249,7 +256,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			card: Card{
 				AccentColor: ColorError,
 				Header:      strings.Repeat("h", 4500),
-				Rows:        makeTestRows(StagePending, 1, "Pend", false),
+				Rows:        makeTestRows(StagePending, 1, "Pend"),
 				Footer:      "-# footer",
 			},
 			wantComponents: 4,
@@ -264,7 +271,6 @@ func TestRender_OverflowFolding(t *testing.T) {
 			comps := Render(tc.card)
 			gotComponents, gotRunes := countTestTree(comps)
 			assert.Equal(t, tc.wantComponents, gotComponents)
-			assert.LessOrEqual(t, gotComponents, MaxComponents)
 			assert.LessOrEqual(t, gotRunes, tc.maxRunes)
 
 			joined := strings.Join(extractTestTexts(comps), "\n")

@@ -16,7 +16,6 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -1074,33 +1073,6 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
 	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
 	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
-}
-
-func TestFormatChecklistDuration(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		d    time.Duration
-		want string
-	}{
-		{name: "negative", d: -5 * time.Second, want: "0s"},
-		{name: "zero", d: 0, want: "0s"},
-		{name: "seconds", d: 42 * time.Second, want: "42s"},
-		{name: "exact minutes", d: 3 * time.Minute, want: "3m"},
-		{name: "minutes and seconds", d: 2*time.Minute + 15*time.Second, want: "2m 15s"},
-		{name: "exact hours", d: 2 * time.Hour, want: "2h"},
-		{name: "hours and minutes", d: 1*time.Hour + 25*time.Minute + 10*time.Second, want: "1h 25m"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := progresscard.FormatDuration(tc.d); got != tc.want {
-				t.Errorf("progresscard.FormatDuration(%v) = %q, want %q", tc.d, got, tc.want)
-			}
-		})
-	}
 }
 
 func TestChecklistUpdater_CustomTitle(t *testing.T) {
