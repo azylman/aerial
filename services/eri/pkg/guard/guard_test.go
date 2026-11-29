@@ -969,7 +969,7 @@ func TestProcessWithOptions(t *testing.T) {
 		t.Parallel()
 		var out bytes.Buffer
 		opts := Options{BatchDir: t.TempDir()} // Getenv is nil
-		inputPayload := `{"toolCall": {"name": "read_file", "args": {"Path": "/tmp/a.go"}}, "conversationId": "c1"}`
+		inputPayload := `{"toolCall": {"name": "view_file", "args": {"AbsolutePath": "/tmp/a.go", "StartLine": 10, "EndLine": 12}}, "conversationId": "c1"}`
 		err := ProcessWithOptions(strings.NewReader(inputPayload), &out, "batch", opts)
 		if err != nil {
 			t.Fatalf("unexpected error with nil Getenv: %v", err)
@@ -979,7 +979,10 @@ func TestProcessWithOptions(t *testing.T) {
 			t.Fatalf("Unmarshal(Decision) error: %v", err)
 		}
 		if d.Decision != DecisionAllow {
-			t.Errorf("Decision = %q, want allow with nil Getenv fallback", d.Decision)
+			t.Errorf("Decision = %q, want allow", d.Decision)
+		}
+		if d.Overwrite["StartLine"] == nil || d.Overwrite["EndLine"] == nil {
+			t.Errorf("expected expanded StartLine/EndLine overwrite from minAnchorReadLines(noEnv), got %v", d.Overwrite)
 		}
 	})
 }
