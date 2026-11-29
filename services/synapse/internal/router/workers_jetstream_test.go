@@ -2,9 +2,12 @@ package router
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -584,6 +587,60 @@ func TestEventIdentity(t *testing.T) {
 			t.Parallel()
 			if got := eventIdentity(tc.source, tc.id); got != "" {
 				t.Errorf("eventIdentity(%q, %q) = %q, want empty", tc.source, tc.id, got)
+			}
+		})
+	}
+}
+
+func TestHandleGitHubJobDependabotVerificationFallback(t *testing.T) {
+	t.Parallel()
+	rawArgs, err := json.Marshal(GitHubWebhookArgs{
+		Event:    ghEventWorkflowRun,
+		Delivery: "d-fallback",
+		Body:     workflowRunPayload("dependabot/go/x", "failure", true),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name      string
+		delivered uint64
+		wantErr   bool
+		wantPaths []string
+	}{
+		{
+			name:      "non-final delivery retries on 503 before sending failure",
+			delivered: 1,
+			wantErr:   true,
+		},
+		{
+			name:      "final delivery skips self-registration and still delivers check failed",
+			delivered: maxDeliverGitHubWebhook,
+			wantErr:   false,
+			wantPaths: []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int64
+			gh := githubBodyServer(t, http.StatusServiceUnavailable, `{}`, &calls)
+			ingress := &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}
+			cfg := Config{
+				DefaultOwner:    true,
+				SystemChannelID: ownedSystem,
+				GitHubAPIURL:    gh.URL,
+				RestateURL:      ingress.serve(t),
+			}
+			srv := newTestRouter(cfg, gh.Client(), nil)
+			msg := &pubsubtest.Message{Payload: rawArgs, Subj: "aerial.jobs.synapse.github", Delivered: tc.delivered}
+			err := srv.HandleGitHubJob(context.Background(), msg)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("HandleGitHubJob() err = %v, wantErr %v", err, tc.wantErr)
+			}
+			paths, bodies := ingress.sends()
+			if !slices.Equal(paths, tc.wantPaths) || len(bodies) != len(tc.wantPaths) {
+				t.Errorf("sends = %v (%d bodies), want %v", paths, len(bodies), tc.wantPaths)
 			}
 		})
 	}

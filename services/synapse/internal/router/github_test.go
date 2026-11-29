@@ -814,6 +814,16 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			ghCode: http.StatusNotFound, ghBody: `{}`, wantOK: false, wantErr: false, wantCalls: 1,
 		},
 		{
+			name:   "github api 403 permission error skips registration without error",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusForbidden, ghBody: `{}`, wantOK: false, wantErr: false, wantCalls: 1,
+		},
+		{
+			name:   "github api 429 rate limit returns error for retry",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusTooManyRequests, ghBody: `{}`, wantOK: false, wantErr: true, wantCalls: 1,
+		},
+		{
 			name:   "api returns deleted fork null head repo",
 			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
 			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":null}}`,

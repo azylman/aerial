@@ -323,9 +323,11 @@ func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedG
 		// Dependabot self-registration goes ahead of the failure.
 		reg, ok, err := s.dependabotCIHealRegistration(ctx, res, prs)
 		if err != nil {
-			return err
-		}
-		if ok {
+			if !isFinalGitHubDelivery(ctx) {
+				return err
+			}
+			slog.WarnContext(ctx, "[synapse] [github] skipping dependabot ci heal self-registration on final delivery", "repo", res.Repo, "pr", res.PRNumber, "error", err)
+		} else if ok {
 			if err := s.routeSelfRegistration(ctx, res, reg); err != nil {
 				return err
 			}
@@ -680,6 +682,31 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 	return newSelfRegistration(targetID, pr.Title, meta.OwningAgent())
 }
 
+type finalGitHubDeliveryKey struct{}
+
+func withFinalGitHubDelivery(ctx context.Context) context.Context {
+	return context.WithValue(ctx, finalGitHubDeliveryKey{}, true)
+}
+
+func isFinalGitHubDelivery(ctx context.Context) bool {
+	final, ok := ctx.Value(finalGitHubDeliveryKey{}).(bool)
+	return ok && final
+}
+
+func isPermanentPRLookupStatus(err *githubapi.StatusError) bool {
+	if err == nil {
+		return false
+	}
+	switch err.StatusCode {
+	case http.StatusNotFound, http.StatusGone, http.StatusUnauthorized:
+		return true
+	case http.StatusForbidden:
+		return !err.RateLimited
+	default:
+		return false
+	}
+}
+
 func hasPayloadRepoMismatch(prNumber int, prs []GitHubCheckRunPR) bool {
 	for _, pr := range prs {
 		if pr.Number != 0 && pr.Number != prNumber {
@@ -709,8 +736,7 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 	var fetched GitHubPullRequest
 	path := fmt.Sprintf("/repos/%s/pulls/%d", qualifiedRepo, res.PRNumber)
 	if err := s.getGitHubJSON(ctx, path, 2<<20, &fetched); err != nil {
-		if statusErr, ok := errors.AsType[*githubapi.StatusError](err); ok &&
-			(statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone) {
+		if statusErr, ok := errors.AsType[*githubapi.StatusError](err); ok && isPermanentPRLookupStatus(statusErr) {
 			return prSelfRegistration{}, false, nil
 		}
 		return prSelfRegistration{}, false, fmt.Errorf("verify dependabot PR %s#%d: %w", qualifiedRepo, res.PRNumber, err)
