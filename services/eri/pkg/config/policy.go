@@ -74,15 +74,23 @@ func validateChannelPolicy(name string, p *ChannelPolicy, isDefault bool, target
 		}
 	}
 	if p.Effort != "" {
-		switch eLower := strings.ToLower(strings.TrimSpace(p.Effort)); eLower {
-		case EffortLow, EffortMedium, EffortHigh:
-			p.Effort = eLower
-		default:
-			log.Printf("[Config] Validation error: %s effort must be 'low', 'medium', or 'high', got %q in %s.", prefix, p.Effort, targetPath)
-			return fmt.Errorf("%s effort must be 'low', 'medium', or 'high', got %q", prefix, p.Effort)
+		if err := validateChannelEffort(prefix, p, targetPath); err != nil {
+			return err
 		}
 	}
+	p.NoProgressCards = p.NoProgressCards || p.LegacyNoBuildUpdates
 	return validateHooks(name, p.Hooks, targetPath)
+}
+
+func validateChannelEffort(prefix string, p *ChannelPolicy, targetPath string) error {
+	switch eLower := strings.ToLower(strings.TrimSpace(p.Effort)); eLower {
+	case EffortLow, EffortMedium, EffortHigh:
+		p.Effort = eLower
+		return nil
+	default:
+		log.Printf("[Config] Validation error: %s effort must be 'low', 'medium', or 'high', got %q in %s.", prefix, p.Effort, targetPath)
+		return fmt.Errorf("%s effort must be 'low', 'medium', or 'high', got %q", prefix, p.Effort)
+	}
 }
 
 func validateChannels(parsed *ConfigData, targetPath string) error {
@@ -210,6 +218,7 @@ func resolveDefaultChannelPolicy(channels map[string]ChannelPolicy) ChannelPolic
 	if def.Mode == "" {
 		def.Mode = channelModeThreads
 	}
+	def.NoProgressCards = def.NoProgressCards || def.LegacyNoBuildUpdates
 	return def
 }
 
@@ -250,6 +259,7 @@ func ResolveChannelPolicy(channels map[string]ChannelPolicy, channelID, channelN
 	}
 
 	res := matched
+	res.NoProgressCards = res.NoProgressCards || res.LegacyNoBuildUpdates
 	if res.Mode == "" {
 		res.Mode = def.Mode
 	}
@@ -262,8 +272,8 @@ func ResolveChannelPolicy(channels map[string]ChannelPolicy, channelID, channelN
 	if res.Effort == "" && def.Effort != "" {
 		res.Effort = def.Effort
 	}
-	if !res.NoBuildUpdates {
-		res.NoBuildUpdates = def.NoBuildUpdates
+	if !res.NoProgressCards {
+		res.NoProgressCards = def.NoProgressCards
 	}
 	if res.IgnoreBots == nil {
 		res.IgnoreBots = clonePtr(def.IgnoreBots)

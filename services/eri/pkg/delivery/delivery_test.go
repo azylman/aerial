@@ -716,3 +716,107 @@ func TestStartThread(t *testing.T) {
 		})
 	}
 }
+
+func TestSendEmbed(t *testing.T) {
+	registerDummyOutboundSecret(t)
+	longTitle := strings.Repeat("T", 300)
+	longDesc := strings.Repeat("D", 4200)
+	longFooter := strings.Repeat("F", 2100)
+	tests := []struct {
+		name       string
+		nilSession bool
+		channelID  string
+		embed      *discordgo.MessageEmbed
+		wantID     string
+		wantErr    string
+		wantSubstr string
+	}{
+		{name: "nil session", nilSession: true, channelID: "ch-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "discord session is nil"},
+		{name: "empty channel", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "channelID cannot be empty"},
+		{name: "nil embed", channelID: "ch-1", wantErr: "embed cannot be nil"},
+		{
+			name:      "redacts secrets and truncates without mutating caller",
+			channelID: "ch-1",
+			embed: &discordgo.MessageEmbed{
+				Title:       "Title " + dummyOutboundSecret + " " + longTitle,
+				Description: "Desc " + dummyOutboundSecret + " " + longDesc,
+				Footer:      &discordgo.MessageEmbedFooter{Text: "Foot " + dummyOutboundSecret + " " + longFooter},
+				Fields: []*discordgo.MessageEmbedField{
+					nil,
+					{Name: "Key " + dummyOutboundSecret, Value: "Val " + dummyOutboundSecret},
+				},
+			},
+			wantID:     "msg-1",
+			wantSubstr: "[REDACTED]",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var api *deliveryAPI
+			var origTitle string
+			if tc.embed != nil {
+				origTitle = tc.embed.Title
+			}
+			id, err := SendEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.embed)
+			if checkDeliveryErr(t, err, tc.wantErr) {
+				return
+			}
+			if id != tc.wantID {
+				t.Errorf("SendEmbed id = %q, want %q", id, tc.wantID)
+			}
+			if tc.embed.Title != origTitle {
+				t.Errorf("caller embed mutated: got %q, want %q", tc.embed.Title, origTitle)
+			}
+			body := api.last().Body
+			assertNoSecret(t, []string{body})
+			if !strings.Contains(body, tc.wantSubstr) {
+				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
+			}
+			if strings.Contains(body, `"flags":4`) {
+				t.Errorf("SendEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
+			}
+		})
+	}
+}
+
+func TestEditEmbed(t *testing.T) {
+	registerDummyOutboundSecret(t)
+	tests := []struct {
+		name       string
+		nilSession bool
+		channelID  string
+		messageID  string
+		embed      *discordgo.MessageEmbed
+		wantErr    string
+		wantSubstr string
+	}{
+		{name: "nil session", nilSession: true, channelID: "ch-1", messageID: "msg-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "discord session is nil"},
+		{name: "empty channel", messageID: "msg-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "channelID cannot be empty"},
+		{name: "empty message", channelID: "ch-1", embed: &discordgo.MessageEmbed{Title: "ok"}, wantErr: "messageID cannot be empty"},
+		{name: "nil embed", channelID: "ch-1", messageID: "msg-1", wantErr: "embed cannot be nil"},
+		{
+			name:       "redacts embed fields on edit",
+			channelID:  "ch-1",
+			messageID:  "msg-1",
+			embed:      &discordgo.MessageEmbed{Title: "Done " + dummyOutboundSecret, Footer: &discordgo.MessageEmbedFooter{Text: "1 of 1 done"}},
+			wantSubstr: "Done [REDACTED]",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var api *deliveryAPI
+			err := EditEmbed(deliverySession(tc.nilSession, &api), tc.channelID, tc.messageID, tc.embed)
+			if checkDeliveryErr(t, err, tc.wantErr) {
+				return
+			}
+			body := api.last().Body
+			assertNoSecret(t, []string{body})
+			if !strings.Contains(body, tc.wantSubstr) {
+				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
+			}
+			if strings.Contains(body, `"flags":4`) {
+				t.Errorf("EditEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
+			}
+		})
+	}
+}

@@ -533,17 +533,17 @@ func TestLoadConfig_LKGCAndColdBoot(t *testing.T) {
 }
 
 type channelPolicyResolutionCase struct {
-	channels           map[string]ChannelPolicy
-	channelID          string
-	channelName        string
-	wantMode           string
-	wantEffort         string
-	wantWake           string
-	wantIgnore         bool
-	wantBotIgn         bool
-	wantNoBuildUpdates bool
-	wantThreshold      float64
-	wantHasHook        bool
+	channels            map[string]ChannelPolicy
+	channelID           string
+	channelName         string
+	wantMode            string
+	wantEffort          string
+	wantWake            string
+	wantIgnore          bool
+	wantBotIgn          bool
+	wantNoProgressCards bool
+	wantThreshold       float64
+	wantHasHook         bool
 }
 
 func assertChannelPolicyResolutionCase(t *testing.T, tc channelPolicyResolutionCase) {
@@ -564,8 +564,8 @@ func assertChannelPolicyResolutionCase(t *testing.T, tc channelPolicyResolutionC
 	if res.IsBotIgnored() != tc.wantBotIgn {
 		t.Errorf("IsBotIgnored = %v, want %v", res.IsBotIgnored(), tc.wantBotIgn)
 	}
-	if res.NoBuildUpdates != tc.wantNoBuildUpdates {
-		t.Errorf("NoBuildUpdates = %v, want %v", res.NoBuildUpdates, tc.wantNoBuildUpdates)
+	if res.NoProgressCards != tc.wantNoProgressCards {
+		t.Errorf("NoProgressCards = %v, want %v", res.NoProgressCards, tc.wantNoProgressCards)
 	}
 	if tc.wantThreshold > 0 && res.GetAmbientWakeThreshold() != tc.wantThreshold {
 		t.Errorf("AmbientWakeThreshold = %v, want %v", res.GetAmbientWakeThreshold(), tc.wantThreshold)
@@ -741,16 +741,16 @@ func runChannelPolicyValidationTests(t *testing.T) {
 func channelPolicyResolutionCases(channels map[string]ChannelPolicy) []channelPolicyResolutionCase {
 	return []channelPolicyResolutionCase{
 		{
-			channels:           channels,
-			channelID:          "12345",
-			channelName:        "lounge",
-			wantMode:           "mention",
-			wantEffort:         "medium",
-			wantWake:           "mention",
-			wantBotIgn:         true,
-			wantNoBuildUpdates: true,
-			wantThreshold:      0.75,
-			wantHasHook:        true,
+			channels:            channels,
+			channelID:           "12345",
+			channelName:         "lounge",
+			wantMode:            "mention",
+			wantEffort:          "medium",
+			wantWake:            "mention",
+			wantBotIgn:          true,
+			wantNoProgressCards: true,
+			wantThreshold:       0.75,
+			wantHasHook:         true,
 		},
 		{
 			channels:      channels,
@@ -817,8 +817,8 @@ func runChannelPolicyResolutionTests(t *testing.T) {
 			IgnoreBots: new(false),
 		},
 		"lounge": {
-			Mode:           "mention",
-			NoBuildUpdates: true,
+			Mode:            "mention",
+			NoProgressCards: true,
 		},
 		"1543668253363150928": {
 			Mode:       "channel",
@@ -857,16 +857,16 @@ func runChannelPolicyResolutionTests(t *testing.T) {
 
 	defaultBlockedChannels := map[string]ChannelPolicy{
 		"default": {
-			Mode:           "threads",
-			NoBuildUpdates: true,
+			Mode:            "threads",
+			NoProgressCards: true,
 		},
 		"open": {
 			Mode: "channel",
 		},
 	}
 	resInherited := ResolveChannelPolicy(defaultBlockedChannels, "any-id", "open")
-	if !resInherited.NoBuildUpdates {
-		t.Errorf("expected NoBuildUpdates to be inherited from default")
+	if !resInherited.NoProgressCards {
+		t.Errorf("expected NoProgressCards to be inherited from default")
 	}
 
 	hooks := channels["default"].Hooks

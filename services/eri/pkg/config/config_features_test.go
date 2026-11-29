@@ -97,7 +97,7 @@ func channelHooksSummary(p ChannelPolicy) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s=%s,%v,%s", h.name, url, h.ep.GetTimeout(), h.ep.GetOnTimeout("drop")))
 	}
-	return fmt.Sprintf("%s no_build_updates=%v", strings.Join(parts, " "), p.NoBuildUpdates)
+	return fmt.Sprintf("%s no_progress_cards=%v", strings.Join(parts, " "), p.NoProgressCards)
 }
 
 func TestChannelHooks_Validation(t *testing.T) {
@@ -112,20 +112,25 @@ func TestChannelHooks_Validation(t *testing.T) {
 		{
 			name: "valid",
 			yaml: def + "    hooks:\n      on_wake: {url: 'http://127.0.0.1:8080/w', timeout_ms: 1000}\n      pre_turn: {url: 'https://ex.com/p', timeout_ms: 2000}\n      post_turn: {url: 'http://loc:9000/po'}",
-			want: "on_wake=http://127.0.0.1:8080/w,1s,drop pre_turn=https://ex.com/p,2s,drop post_turn=http://loc:9000/po,3s,drop no_build_updates=false",
+			want: "on_wake=http://127.0.0.1:8080/w,1s,drop pre_turn=https://ex.com/p,2s,drop post_turn=http://loc:9000/po,3s,drop no_progress_cards=false",
 		},
 		{
 			name: "timeout defaults and on_timeout normalization",
-			yaml: def + "    no_build_updates: true\n    hooks:\n      on_wake: {url: 'http://h/w', timeout_ms: 0, on_timeout: '   '}\n" +
+			yaml: def + "    no_progress_cards: true\n    hooks:\n      on_wake: {url: 'http://h/w', timeout_ms: 0, on_timeout: '   '}\n" +
 				"      pre_turn: {url: 'http://h/p', timeout_ms: 5000, on_timeout: '  RETRY  '}\n      post_turn: {url: 'http://h/po', timeout_ms: 2500, on_timeout: WaKe}",
-			want: "on_wake=http://h/w,3s,drop pre_turn=http://h/p,5s,retry post_turn=http://h/po,2.5s,wake no_build_updates=true",
+			want: "on_wake=http://h/w,3s,drop pre_turn=http://h/p,5s,retry post_turn=http://h/po,2.5s,wake no_progress_cards=true",
 		},
-		{name: "no hooks resolve to nil endpoints", yaml: def, want: "on_wake=-,3s,drop pre_turn=-,3s,drop post_turn=-,3s,drop no_build_updates=false"},
+		{
+			name: "legacy no_build_updates folds into no_progress_cards",
+			yaml: def + "    no_build_updates: true\n",
+			want: "on_wake=-,3s,drop pre_turn=-,3s,drop post_turn=-,3s,drop no_progress_cards=true",
+		},
+		{name: "no hooks resolve to nil endpoints", yaml: def, want: "on_wake=-,3s,drop pre_turn=-,3s,drop post_turn=-,3s,drop no_progress_cards=false"},
 		{
 			name:    "custom inherits missing default hooks",
 			yaml:    def + "    hooks: {on_wake: {url: 'http://def/wake'}, pre_turn: {url: 'http://def/pre'}}\n  custom:\n    mode: channel\n    hooks: {pre_turn: {url: 'http://cust/pre'}, post_turn: {url: 'http://cust/post'}}",
 			channel: "custom",
-			want:    "on_wake=http://def/wake,3s,drop pre_turn=http://cust/pre,3s,drop post_turn=http://cust/post,3s,drop no_build_updates=false",
+			want:    "on_wake=http://def/wake,3s,drop pre_turn=http://cust/pre,3s,drop post_turn=http://cust/post,3s,drop no_progress_cards=false",
 		},
 		{name: "default empty url", yaml: def + "    hooks:\n      on_wake: {url: '   '}", wantErr: `channel "default" on_wake webhook url is required`},
 		{name: "default invalid scheme", yaml: def + "    hooks:\n      pre_turn: {url: 'ftp://ex.com/h'}", wantErr: `channel "default" pre_turn webhook url must be a valid http or https URL`},
