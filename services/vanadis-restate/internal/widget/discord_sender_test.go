@@ -419,6 +419,70 @@ func TestDeliverStatusWidget(t *testing.T) {
 	}
 }
 
+func TestDeliverStatusWidget_ForceSink(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		sender       *mockWidgetSender
+		skipSink     bool
+		wantID       string
+		wantErr      string
+		wantSent     bool
+		wantDeleteID string
+	}{
+		{
+			name:         "force sink with zero messages below card posts new and deletes old",
+			sender:       &mockWidgetSender{msgs: []*discordgo.Message{{ID: "msg-1"}}, sendMsg: &discordgo.Message{ID: "msg-sunk-1"}},
+			wantID:       "msg-sunk-1",
+			wantSent:     true,
+			wantDeleteID: "msg-1",
+		},
+		{
+			name:         "force sink bypasses skip_sink on quiet builds",
+			sender:       &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-sunk-2"}},
+			skipSink:     true,
+			wantID:       "msg-sunk-2",
+			wantSent:     true,
+			wantDeleteID: "msg-1",
+		},
+		{
+			name:     "force sink context deadline exceeded fails without edit fallback",
+			sender:   &mockWidgetSender{sendErr: context.DeadlineExceeded, editMsg: &discordgo.Message{ID: "msg-1"}},
+			wantErr:  "failed to sink status widget message msg-1: context deadline exceeded",
+			wantSent: true,
+		},
+		{
+			name:     "force sink non-context send error falls back to edit in place",
+			sender:   &mockWidgetSender{sendErr: errors.New("send failed"), editMsg: &discordgo.Message{ID: "msg-1"}},
+			wantID:   "msg-1",
+			wantSent: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			req := ericlient.StatusWidgetRequest{
+				ChannelID: "chan-1",
+				MessageID: "msg-1",
+				Title:     "Build 1",
+				SkipSink:  tc.skipSink,
+				ForceSink: true,
+			}
+			id, err := DeliverStatusWidget(tc.sender, "example-owner", req, widgetSenderNow)
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantID, id)
+			assert.Equal(t, tc.wantSent, tc.sender.lastSendData != nil)
+			assert.Equal(t, tc.wantDeleteID, tc.sender.lastDeleteID)
+		})
+	}
+}
+
 func TestDelivererDeliverStatusWidget(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
