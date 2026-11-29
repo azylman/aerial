@@ -142,7 +142,7 @@ func TestBuildRetryActionConcurrent(t *testing.T) {
 			var wg sync.WaitGroup
 			for range tc.concurrent {
 				wg.Go(func() {
-					rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
+					rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
 					bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, nil)
 					got, err := bo.RetryActionChunk(nil, req)
 					results <- got

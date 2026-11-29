@@ -694,6 +694,9 @@ func TestFlow_NoPRTurnAction(t *testing.T) {
 		{"coding pr chunk launch turn resumes", pr("coding", 0), "running", "vanadis-c1-turn-0", NoPRActionResume},
 		{"legacy empty mode launch turn resumes", model.VanadisChunk{ID: "c1", Status: "running"}, "running", "vanadis-c1-turn-0", NoPRActionResume},
 		{"resume turn without pr fails", pr("running", 0), "running", "vanadis-c1-nopr-resume-1", NoPRActionFail},
+		{"retried pr launch turn resumes", model.VanadisChunk{ID: "c1", Mode: "pr", Status: "running", StallNudges: 1}, "running", "vanadis-c1-turn-1", NoPRActionResume},
+		{"retried pr resume turn fails", model.VanadisChunk{ID: "c1", Mode: "pr", Status: "running", StallNudges: 1}, "running", "vanadis-c1-turn-1-nopr-resume-1", NoPRActionFail},
+		{"retried pr stale gen-0 resume ignored", model.VanadisChunk{ID: "c1", Mode: "pr", Status: "running", StallNudges: 1}, "running", "vanadis-c1-nopr-resume-1", NoPRActionNone},
 		{"attached pr ignored", pr("running", 12), "running", "vanadis-c1-turn-0", NoPRActionNone},
 		{"pr opened status ignored", pr("pr_opened", 0), "running", "vanadis-c1-turn-0", NoPRActionNone},
 		{"failed chunk ignored", pr("failed", 0), "running", "vanadis-c1-nopr-resume-1", NoPRActionNone},
@@ -857,21 +860,24 @@ func TestFlow_ResolveOrAttachPRChunk(t *testing.T) {
 func TestFlow_ResumeNoPRChunk(t *testing.T) {
 	t.Parallel()
 	bld := &model.VanadisBuild{ID: "b1", ThreadID: "th-1", Title: "Build", Objective: "Objective", Status: "running"}
-	chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Status: "running", Repo: "aerial", Title: "Chunk 1", Instructions: "Do it"}}
 
 	tests := []struct {
 		name        string
+		stallNudges int
 		dispatchErr bool
 		widgetErr   bool
 		wantErr     bool
+		wantID      string
 	}{
-		{name: "resume dispatch succeeds", wantErr: false},
-		{name: "dispatch error propagates", dispatchErr: true, wantErr: true},
-		{name: "widget error swallowed", widgetErr: true, wantErr: false},
+		{name: "resume dispatch succeeds", wantErr: false, wantID: "vanadis-c1-nopr-resume-1"},
+		{name: "retried generation uses generation-scoped resume id", stallNudges: 1, wantErr: false, wantID: "vanadis-c1-turn-1-nopr-resume-1"},
+		{name: "dispatch error propagates", dispatchErr: true, wantErr: true, wantID: "vanadis-c1-nopr-resume-1"},
+		{name: "widget error swallowed", widgetErr: true, wantErr: false, wantID: "vanadis-c1-nopr-resume-1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Status: "running", StallNudges: tc.stallNudges, Repo: "aerial", Title: "Chunk 1", Instructions: "Do it"}}
 			spy := &checkStatusSpyStore{}
 			eri := &eritest.Client{}
 			if tc.dispatchErr {
@@ -885,7 +891,7 @@ func TestFlow_ResumeNoPRChunk(t *testing.T) {
 			err := f.ResumeNoPRChunk(context.Background(), bld, chunks, 0)
 			assert.Equal(t, tc.wantErr, err != nil)
 			require.NotNil(t, eri.LastDispatch)
-			assert.Equal(t, "vanadis-c1-nopr-resume-1", eri.LastDispatch.ID)
+			assert.Equal(t, tc.wantID, eri.LastDispatch.ID)
 			assert.False(t, eri.LastDispatch.SkipIfActive)
 		})
 	}
