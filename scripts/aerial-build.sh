@@ -50,7 +50,7 @@ vanadis_req() {
         echo "ERROR: No valid HTTP response; acceptance unknown; check build status before resubmitting" >&2
         return 2
     fi
-    [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "ERROR: Vanadis request $m $p failed with HTTP $code: $body" >&2; return 1; }
+    [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "ERROR: Vanadis request $m $p failed with HTTP $code: $body" >&2; [ "$code" -ge 500 ] && return 2 || return 1; }
     printf '%s\n' "$body"
 }
 usage() { echo "Usage: $(basename "$0") {enqueue <plan.json>|status <build_id>|cancel <build_id>}"; }

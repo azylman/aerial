@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -36,7 +37,7 @@ type recordingHandoffHandler struct {
 	detached bool
 }
 
-func (r *recordingHandoffHandler) HandoffChecklist() (runner.ChecklistHandoffSnapshot, bool) {
+func (r *recordingHandoffHandler) HandoffChecklist(_ context.Context) (runner.ChecklistHandoffSnapshot, bool) {
 	if !r.active || r.detached {
 		return runner.ChecklistHandoffSnapshot{}, false
 	}

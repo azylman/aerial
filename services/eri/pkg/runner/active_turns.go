@@ -55,7 +55,7 @@ type ChecklistHandoffSnapshot struct {
 // ChecklistHandoffer is an optional interface implemented by ChecklistHandler values that support
 // handing off their live Discord progress card to an external build workflow.
 type ChecklistHandoffer interface {
-	HandoffChecklist() (ChecklistHandoffSnapshot, bool)
+	HandoffChecklist(ctx context.Context) (ChecklistHandoffSnapshot, bool)
 	DetachChecklist() bool
 	AbortChecklistHandoff() bool
 }

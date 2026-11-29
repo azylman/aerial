@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -65,7 +66,7 @@ type ChecklistInput = runner.ChecklistInput
 // ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
 type ChecklistUpdater struct {
 	mu            sync.Mutex
-	flushMu       sync.Mutex
+	flushSem      chan struct{}
 	s             *discordgo.Session
 	channelID     string
 	onActivate    func()
@@ -157,6 +158,7 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		channelID:     strings.TrimSpace(channelID),
 		onActivate:    onActivate,
 		coalesceDelay: DefaultChecklistCoalesce,
+		flushSem:      make(chan struct{}, 1),
 		done:          make(chan struct{}),
 		flushNotify:   make(chan struct{}, 1),
 		nowFn:         time.Now,
@@ -428,15 +430,31 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 	}
 }
 
+func (u *ChecklistUpdater) acquireFlush(ctx context.Context) bool {
+	select {
+	case u.flushSem <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (u *ChecklistUpdater) releaseFlush() {
+	<-u.flushSem
+}
+
 // HandoffSnapshot returns a copy of the active checklist state for handing off the live Discord card
 // to a Vanadis build and pauses further Discord writes until Commit (Detach) or AbortHandoff.
 // If the initial Discord message has not been posted yet, it flushes synchronously first.
-func (u *ChecklistUpdater) HandoffSnapshot() *ChecklistSnapshot {
+// Respects ctx so a cancelled/timed-out request never leaves the updater paused.
+func (u *ChecklistUpdater) HandoffSnapshot(ctx context.Context) *ChecklistSnapshot {
 	if u == nil {
 		return nil
 	}
-	u.flushMu.Lock()
-	defer u.flushMu.Unlock()
+	if ctx.Err() != nil || !u.acquireFlush(ctx) {
+		return nil
+	}
+	defer u.releaseFlush()
 
 	u.mu.Lock()
 	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 {
@@ -446,7 +464,7 @@ func (u *ChecklistUpdater) HandoffSnapshot() *ChecklistSnapshot {
 	if u.messageID == "" {
 		u.flushLocked(true)
 	}
-	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 || u.messageID == "" {
+	if ctx.Err() != nil || !u.active || u.stopped || u.handedOff || len(u.items) == 0 || u.messageID == "" {
 		u.mu.Unlock()
 		return nil
 	}
@@ -746,8 +764,8 @@ func (u *ChecklistUpdater) recordEditResultLocked(renderKey string, err error) {
 }
 
 func (u *ChecklistUpdater) flushOnce(force bool) {
-	u.flushMu.Lock()
-	defer u.flushMu.Unlock()
+	u.acquireFlush(context.Background())
+	defer u.releaseFlush()
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	u.flushLocked(force)

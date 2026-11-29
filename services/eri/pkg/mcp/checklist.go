@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -277,9 +278,15 @@ func (h *ChecklistMCPHandler) handleHandoff(w http.ResponseWriter, r *http.Reque
 		httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{Active: false})
 		return
 	}
-	snap, active := handoffer.HandoffChecklist()
+	ctx, cancel := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancel()
+	snap, active := handoffer.HandoffChecklist(ctx)
 	if !active || snap.MessageID == "" {
 		httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{Active: false})
+		return
+	}
+	if r.Context().Err() != nil {
+		handoffer.AbortChecklistHandoff()
 		return
 	}
 	items := snap.Items

@@ -1182,7 +1182,7 @@ func TestChecklistUpdater_HandoffAndDetach_Inactive(t *testing.T) {
 	spy := newChecklistTransportSpy()
 	inactive := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
 	defer inactive.FlushAndStop(ChecklistOutcomeCompleted)
-	if inactive.HandoffSnapshot() != nil {
+	if inactive.HandoffSnapshot(context.Background()) != nil {
 		t.Fatal("inactive HandoffSnapshot() != nil")
 	}
 	if inactive.Detach() {
@@ -1222,7 +1222,7 @@ func TestChecklistUpdater_HandoffAndDetach_SyncFlushAndNoOps(t *testing.T) {
 		}),
 	)
 
-	snap := u.HandoffSnapshot()
+	snap := u.HandoffSnapshot(context.Background())
 	if snap == nil {
 		t.Fatal("expected non-nil HandoffSnapshot")
 	}
@@ -1246,7 +1246,7 @@ func TestChecklistUpdater_HandoffAndDetach_SyncFlushAndNoOps(t *testing.T) {
 	if u.Detach() {
 		t.Fatal("second Detach() = true, want false")
 	}
-	if u.HandoffSnapshot() != nil {
+	if u.HandoffSnapshot(context.Background()) != nil {
 		t.Fatal("HandoffSnapshot() after Detach() != nil")
 	}
 	if u.AbortHandoff() {
@@ -1277,6 +1277,7 @@ func TestChecklistUpdater_HandoffSnapshot_SerializesWithInFlightSend(t *testing.
 
 	sendEntered := make(chan struct{})
 	releaseSend := make(chan struct{})
+	secondSendStarted := make(chan struct{}, 1)
 	var sendCalls atomic.Int32
 	u := NewChecklistUpdater(nil, "chan-1", nil,
 		WithChecklistCoalesceDelay(0),
@@ -1284,6 +1285,11 @@ func TestChecklistUpdater_HandoffSnapshot_SerializesWithInFlightSend(t *testing.
 			if sendCalls.Add(1) == 1 {
 				close(sendEntered)
 				<-releaseSend
+			} else {
+				select {
+				case secondSendStarted <- struct{}{}:
+				default:
+				}
 			}
 			return "msg-inflight-1", nil
 		}),
@@ -1296,17 +1302,16 @@ func TestChecklistUpdater_HandoffSnapshot_SerializesWithInFlightSend(t *testing.
 	}
 	<-sendEntered
 
-	handoffStarted := make(chan struct{})
 	snapCh := make(chan *ChecklistSnapshot, 1)
 	go func() {
-		close(handoffStarted)
-		snapCh <- u.HandoffSnapshot()
+		snapCh <- u.HandoffSnapshot(context.Background())
 	}()
-	<-handoffStarted
 	select {
+	case <-secondSendStarted:
+		t.Fatal("HandoffSnapshot started a duplicate send while first send was in flight")
 	case unexpected := <-snapCh:
 		t.Fatalf("HandoffSnapshot returned before in-flight send completed: %+v", unexpected)
-	default:
+	case <-time.After(30 * time.Millisecond):
 	}
 	close(releaseSend)
 
@@ -1316,6 +1321,62 @@ func TestChecklistUpdater_HandoffSnapshot_SerializesWithInFlightSend(t *testing.
 	}
 	if got := sendCalls.Load(); got != 1 {
 		t.Errorf("sendCalls = %d, want 1 (serialized with in-flight send)", got)
+	}
+}
+
+func TestChecklistUpdater_HandoffSnapshot_CancelledContextDoesNotPause(t *testing.T) {
+	t.Parallel()
+
+	sendEntered := make(chan struct{})
+	releaseSend := make(chan struct{})
+	var editCalls atomic.Int32
+	var lastEditedTitle string
+	var mu sync.Mutex
+	u := NewChecklistUpdater(nil, "chan-1", nil,
+		WithChecklistCoalesceDelay(0),
+		WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
+			close(sendEntered)
+			<-releaseSend
+			return "msg-timeout-1", nil
+		}),
+		WithChecklistEditFunc(func(_, _ string, comps []discordgo.MessageComponent) error {
+			editCalls.Add(1)
+			mu.Lock()
+			lastEditedTitle = extractChecklistCard(t, comps).title
+			mu.Unlock()
+			return nil
+		}),
+	)
+
+	if _, err := u.Apply(ChecklistInput{Title: "Timed out handoff", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	<-sendEntered
+
+	ctx, cancel := context.WithCancel(context.Background())
+	snapCh := make(chan *ChecklistSnapshot, 1)
+	go func() {
+		snapCh <- u.HandoffSnapshot(ctx)
+	}()
+	cancel()
+
+	if snap := <-snapCh; snap != nil {
+		t.Fatalf("expected nil HandoffSnapshot after ctx cancel, got %+v", snap)
+	}
+	close(releaseSend)
+
+	// Because the claim timed out/cancelled, the updater must NOT be paused and must still finalize.
+	if _, err := u.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil {
+		t.Fatalf("Apply after cancelled handoff error: %v", err)
+	}
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+	if editCalls.Load() == 0 {
+		t.Fatal("expected subsequent edits/finalization after cancelled HandoffSnapshot")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if lastEditedTitle != "✅ Timed out handoff" {
+		t.Errorf("finalized title = %q, want ✅ Timed out handoff", lastEditedTitle)
 	}
 }
 
@@ -1331,7 +1392,7 @@ func TestChecklistUpdater_HandoffPauseAbortAndUnknownFinalize(t *testing.T) {
 		}
 		waitForSpyEvent(t, spy.notifyCh)
 
-		if snap := u.HandoffSnapshot(); snap == nil || snap.MessageID == "" {
+		if snap := u.HandoffSnapshot(context.Background()); snap == nil || snap.MessageID == "" {
 			t.Fatalf("expected active handoff snapshot, got %+v", snap)
 		}
 		sendsBefore, editsBefore := spy.counts()
@@ -1367,7 +1428,7 @@ func TestChecklistUpdater_HandoffPauseAbortAndUnknownFinalize(t *testing.T) {
 		}
 		waitForSpyEvent(t, spy.notifyCh)
 
-		if snap := u.HandoffSnapshot(); snap == nil || snap.MessageID == "" {
+		if snap := u.HandoffSnapshot(context.Background()); snap == nil || snap.MessageID == "" {
 			t.Fatalf("expected active handoff snapshot, got %+v", snap)
 		}
 		sendsBefore, editsBefore := spy.counts()
@@ -1387,7 +1448,7 @@ func TestChecklistHandlerAdapter_Handoff(t *testing.T) {
 	u := NewChecklistUpdater(nil, "chan-adapter", nil, spy.options(0)...)
 	adapter := checklistHandlerAdapter{updater: u}
 
-	if _, ok := adapter.HandoffChecklist(); ok {
+	if _, ok := adapter.HandoffChecklist(context.Background()); ok {
 		t.Fatal("inactive adapter.HandoffChecklist() = true, want false")
 	}
 	if _, err := adapter.HandleChecklist(ChecklistInput{Title: "Adapter", Steps: []string{"One", "Two"}, Start: 1}); err != nil {
@@ -1395,14 +1456,14 @@ func TestChecklistHandlerAdapter_Handoff(t *testing.T) {
 	}
 	waitForSpyEvent(t, spy.notifyCh)
 
-	snap, ok := adapter.HandoffChecklist()
+	snap, ok := adapter.HandoffChecklist(context.Background())
 	if !ok || snap.ChannelID != "chan-adapter" || snap.MessageID == "" || len(snap.Items) != 2 {
 		t.Fatalf("adapter.HandoffChecklist() = (%+v, %v), want active snapshot", snap, ok)
 	}
 	if !adapter.AbortChecklistHandoff() {
 		t.Fatal("adapter.AbortChecklistHandoff() = false, want true")
 	}
-	if _, ok := adapter.HandoffChecklist(); !ok {
+	if _, ok := adapter.HandoffChecklist(context.Background()); !ok {
 		t.Fatal("re-claimed adapter.HandoffChecklist() = false, want true")
 	}
 	if !adapter.DetachChecklist() {

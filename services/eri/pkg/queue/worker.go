@@ -831,8 +831,8 @@ func (a checklistHandlerAdapter) HandleChecklist(input runner.ChecklistInput) (s
 	return a.updater.Apply(input)
 }
 
-func (a checklistHandlerAdapter) HandoffChecklist() (runner.ChecklistHandoffSnapshot, bool) {
-	snap := a.updater.HandoffSnapshot()
+func (a checklistHandlerAdapter) HandoffChecklist(ctx context.Context) (runner.ChecklistHandoffSnapshot, bool) {
+	snap := a.updater.HandoffSnapshot(ctx)
 	if snap == nil || snap.MessageID == "" {
 		return runner.ChecklistHandoffSnapshot{}, false
 	}
