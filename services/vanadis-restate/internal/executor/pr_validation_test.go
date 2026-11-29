@@ -187,39 +187,47 @@ func TestValidatePRHead(t *testing.T) {
 	}
 }
 
-func TestLivePRState(t *testing.T) {
+func newMockPRServerExecutor(t *testing.T, status int, body string) *Executor {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/repos/example-owner/aerial/pulls/42", r.URL.Path)
+		w.WriteHeader(status)
+		n, writeErr := w.Write([]byte(body))
+		assert.NoError(t, writeErr)
+		assert.Positive(t, n)
+	}))
+	t.Cleanup(srv.Close)
+	exec := NewExecutor("", nil, nil, "", "example-owner", srv.Client())
+	exec.GitHubAPIURL = srv.URL
+	return exec
+}
+
+func TestLivePRHeadState(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name     string
-		status   int
-		body     string
-		wantHead string
-		wantOpen bool
-		wantErr  bool
+		name       string
+		status     int
+		body       string
+		wantHead   string
+		wantBranch string
+		wantOpen   bool
+		wantErr    bool
 	}{
-		{"open pr", 200, `{"state":"open","merged":false,"head":{"sha":" abc123 "}}`, "abc123", true, false},
-		{"open pr without merged field", 200, `{"state":"open","head":{"sha":"abc123"}}`, "abc123", true, false},
-		{"closed pr", 200, `{"state":"closed","merged":false,"head":{"sha":"abc123"}}`, "abc123", false, false},
-		{"merged pr", 200, `{"state":"closed","merged":true,"head":{"sha":"abc123"}}`, "abc123", false, false},
-		{"missing pr reads closed", 404, `{"message":"Not Found"}`, "", false, false},
-		{"server error returned", 500, `{}`, "", false, true},
+		{"open pr", 200, `{"state":"open","merged":false,"head":{"sha":" abc123 ","ref":" feat/c1 "}}`, "abc123", "feat/c1", true, false},
+		{"open pr without merged field", 200, `{"state":"open","head":{"sha":"abc123","ref":"feat/c2"}}`, "abc123", "feat/c2", true, false},
+		{"closed pr", 200, `{"state":"closed","merged":false,"head":{"sha":"abc123","ref":"feat/c3"}}`, "abc123", "feat/c3", false, false},
+		{"merged pr", 200, `{"state":"closed","merged":true,"head":{"sha":"abc123","ref":"feat/c4"}}`, "abc123", "feat/c4", false, false},
+		{"missing pr reads closed", 404, `{"message":"Not Found"}`, "", "", false, false},
+		{"server error returned", 500, `{}`, "", "", false, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/repos/example-owner/aerial/pulls/42", r.URL.Path)
-				w.WriteHeader(tc.status)
-				n, writeErr := w.Write([]byte(tc.body))
-				assert.NoError(t, writeErr)
-				assert.Positive(t, n)
-			}))
-			defer srv.Close()
-			exec := NewExecutor("", nil, nil, "", "example-owner", srv.Client())
-			exec.GitHubAPIURL = srv.URL
-			head, open, err := exec.LivePRState(context.Background(), "aerial", 42)
+			exec := newMockPRServerExecutor(t, tc.status, tc.body)
+			head, branch, open, err := exec.LivePRHeadState(context.Background(), "aerial", 42)
 			assert.Equal(t, tc.wantErr, err != nil)
 			assert.Equal(t, tc.wantHead, head)
+			assert.Equal(t, tc.wantBranch, branch)
 			assert.Equal(t, tc.wantOpen, open)
 		})
 	}
@@ -246,16 +254,7 @@ func TestMergedPRState(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				assert.Equal(t, "/repos/example-owner/aerial/pulls/42", r.URL.Path)
-				w.WriteHeader(tc.status)
-				n, writeErr := w.Write([]byte(tc.body))
-				assert.NoError(t, writeErr)
-				assert.Positive(t, n)
-			}))
-			defer srv.Close()
-			exec := NewExecutor("", nil, nil, "", "example-owner", srv.Client())
-			exec.GitHubAPIURL = srv.URL
+			exec := newMockPRServerExecutor(t, tc.status, tc.body)
 			merged, head, merge, err := exec.MergedPRState(context.Background(), "aerial", 42)
 			assert.Equal(t, tc.wantErr, err != nil)
 			assert.Equal(t, tc.wantMerged, merged)

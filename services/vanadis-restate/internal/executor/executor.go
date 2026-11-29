@@ -52,6 +52,7 @@ var (
 	FindSymbolSpan                   = prompt.FindSymbolSpan
 	ResolveSymbolSpans               = prompt.ResolveSymbolSpans
 	FormatCIFailurePrompt            = prompt.FormatCIFailurePrompt
+	FormatCIRemediationResumePrompt  = prompt.FormatCIRemediationResumePrompt
 	FormatInlineCapRemediationPrompt = prompt.FormatInlineCapRemediationPrompt
 	FormatNoPRResumePrompt           = prompt.FormatNoPRResumePrompt
 	FormatActionResumePrompt         = prompt.FormatActionResumePrompt
@@ -198,29 +199,39 @@ func CIRemediationDispatchID(chunkID, headSHA string, failCount int) string {
 	return fmt.Sprintf("vanadis-%s-cifail-%d", cleanChunk, failCount)
 }
 
-// ParseCIRemediationDispatchID inverts CIRemediationDispatchID for chunkID. It
-// reports ok=false for any other chunk or dispatch shape; the SHA-less form
-// yields an empty headSHA.
-func ParseCIRemediationDispatchID(chunkID, dispatchID string) (string, int, bool) {
+// CIRemediationResumeDispatchID returns the dispatch ID for the single
+// automatic resume of a verdictless CI remediation turn.
+func CIRemediationResumeDispatchID(chunkID, headSHA string, failCount int) string {
+	return CIRemediationDispatchID(chunkID, headSHA, failCount) + "-resume-1"
+}
+
+// ParseCIRemediationDispatchID inverts CIRemediationDispatchID and
+// CIRemediationResumeDispatchID for chunkID. It reports ok=false for any
+// other chunk or dispatch shape; the SHA-less form yields an empty headSHA.
+func ParseCIRemediationDispatchID(chunkID, dispatchID string) (headSHA string, attempt int, isResume bool, ok bool) {
 	cleanChunk := strings.TrimSpace(chunkID)
 	if cleanChunk == "" {
-		return "", 0, false
+		return "", 0, false, false
 	}
-	rest, ok := strings.CutPrefix(strings.TrimSpace(dispatchID), "vanadis-"+cleanChunk+"-cifail-")
-	if !ok {
-		return "", 0, false
+	rest, hasPrefix := strings.CutPrefix(strings.TrimSpace(dispatchID), "vanadis-"+cleanChunk+"-cifail-")
+	if !hasPrefix {
+		return "", 0, false, false
+	}
+	if base, trimmed := strings.CutSuffix(rest, "-resume-1"); trimmed {
+		rest = base
+		isResume = true
 	}
 	headSHA, countText, hasSHA := strings.CutLast(rest, "-")
 	if !hasSHA {
 		headSHA, countText = "", rest
 	} else if headSHA == "" || strings.Contains(headSHA, "-") {
-		return "", 0, false
+		return "", 0, false, false
 	}
 	attempt, err := strconv.Atoi(countText)
 	if err != nil || attempt <= 0 || strconv.Itoa(attempt) != countText {
-		return "", 0, false
+		return "", 0, false, false
 	}
-	return headSHA, attempt, true
+	return headSHA, attempt, isResume, true
 }
 
 func ConflictRemediationDispatchID(chunkID, headSHA string) string {

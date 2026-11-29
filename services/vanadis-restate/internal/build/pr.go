@@ -467,7 +467,7 @@ func (b *BuildObject) OnDispatchOutcome(ctx restate.ObjectContext, ev pubsub.Dis
 	}
 	if !applied {
 		if b.executor != nil && isVerdictlessDispatchStatus(ev.Status) {
-			if _, _, ok := executor.ParseCIRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
+			if _, _, _, ok := executor.ParseCIRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
 				return b.handleCIRemediationTurnEnded(ctx, ev)
 			}
 			return b.handleNoPRTurnOutcome(ctx, ev)

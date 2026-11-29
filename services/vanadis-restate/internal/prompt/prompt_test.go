@@ -519,6 +519,81 @@ func TestFormatDeployFailurePrompt(t *testing.T) {
 	}
 }
 
+func TestFormatCIRemediationResumePrompt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		chunk           model.VanadisChunk
+		headSHA         string
+		branch          string
+		dispatchID      string
+		wantContains    []string
+		wantNotContains []string
+	}{
+		{
+			name: "includes pr context failing summary and all three outcomes",
+			chunk: model.VanadisChunk{
+				ID:       "c1",
+				Repo:     "example-owner/aerial",
+				PRNumber: 42,
+				Banner:   `CI check "unit-tests" failed`,
+				CIChecks: map[string]string{
+					"_meta":      "failed",
+					"lint":       "failed",
+					"unit-tests": "failed",
+					"build":      "passed",
+				},
+			},
+			headSHA:    "abcdef123456",
+			branch:     "refs/heads/feat/aerial-pr-c1-123456",
+			dispatchID: "vanadis-c1-cifail-abcdef123456-2-resume-1",
+			wantContains: []string{
+				"[VANADIS CI REMEDIATION AUTOMATIC RESUME]",
+				"PR: #42 on example-owner/aerial (branch: feat/aerial-pr-c1-123456, head commit: abcdef123456)",
+				"Chunk ID: c1",
+				"Dispatch ID: vanadis-c1-cifail-abcdef123456-2-resume-1",
+				`CI check "unit-tests" failed`,
+				"Failed checks: lint, unit-tests",
+				"/share/aerial/scripts/aerial-pr.sh init aerial --branch feat/aerial-pr-c1-123456",
+				"Run verification in the foreground and wait for it to finish (never end the turn while a background command is still running).",
+				`/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"`,
+				`/share/aerial/scripts/aerial-pr.sh --repo aerial override-roborev 42 '<technical_rebuttal>'`,
+				`fail_chunk(chunk_id=c1, dispatch_id=vanadis-c1-cifail-abcdef123456-2-resume-1, reason="BLOCKED: <reason and the decision needed>")`,
+			},
+			wantNotContains: []string{"_meta", "build"},
+		},
+		{
+			name: "falls back to chunk head sha lookup instructions and default summary",
+			chunk: model.VanadisChunk{
+				ID:       " c2 ",
+				PRNumber: 7,
+				HeadSHA:  "deadbeef",
+			},
+			dispatchID: "vanadis-c2-cifail-deadbeef-1-resume-1",
+			wantContains: []string{
+				"PR: #7 on aerial (head commit: deadbeef)",
+				"Chunk ID: c2",
+				"Dispatch ID: vanadis-c2-cifail-deadbeef-1-resume-1",
+				"See failing PR checks on GitHub.",
+				"http://127.0.0.1:4028/internal/github-api/repos/<owner>/aerial/pulls/7",
+				"/share/aerial/scripts/aerial-pr.sh init aerial --branch <head_ref>",
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FormatCIRemediationResumePrompt(tc.chunk, tc.headSHA, tc.branch, tc.dispatchID)
+			for _, want := range tc.wantContains {
+				assert.Contains(t, got, want)
+			}
+			for _, forbid := range tc.wantNotContains {
+				assert.NotContains(t, got, forbid)
+			}
+		})
+	}
+}
+
 func TestFormatNoPRResumePrompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
