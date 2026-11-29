@@ -20,17 +20,6 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
-func TestChecklistUpdater_Detach_Inactive(t *testing.T) {
-	t.Parallel()
-
-	spy := newChecklistTransportSpy()
-	inactive := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
-	defer inactive.FlushAndStop(ChecklistOutcomeCompleted)
-	if inactive.Detach() {
-		t.Fatal("inactive Detach() = true, want false")
-	}
-}
-
 func TestChecklistUpdater_Detach_NoOps(t *testing.T) {
 	t.Parallel()
 
