@@ -90,7 +90,7 @@ func approvalReview(login, state, commitID string) GitHubPRReview {
 	return r
 }
 
-func approvalPRPayload(repo, headRepo, action, author, state string, merged bool, sha string) []byte {
+func approvalPRPayloadWithBody(repo, headRepo, action, author, state string, merged bool, sha, body string) []byte {
 	var headRepoJSON string
 	if headRepo != "" {
 		headRepoJSON = fmt.Sprintf(`"repo":{"full_name":%q},`, headRepo)
@@ -103,12 +103,17 @@ func approvalPRPayload(repo, headRepo, action, author, state string, merged bool
 			"state": %q,
 			"merged": %t,
 			"title": "Harden fork approval",
+			"body": %q,
 			"user": {"login": %q},
 			"head": {%s"ref": "feat/test", "sha": %q}
 		},
 		"repository": {"full_name": %q},
 		"sender": {"login": %q}
-	}`, action, state, merged, author, headRepoJSON, sha, repo, author))
+	}`, action, state, merged, body, author, headRepoJSON, sha, repo, author))
+}
+
+func approvalPRPayload(repo, headRepo, action, author, state string, merged bool, sha string) []byte {
+	return approvalPRPayloadWithBody(repo, headRepo, action, author, state, merged, sha, "")
 }
 
 func approvalReviewPayload(repo, headRepo, action, prAuthor, prSHA, reviewer, reviewState, reviewSHA string) []byte {
@@ -170,6 +175,18 @@ func assertPostedApprovalStatuses(t *testing.T, gh *approvalGitHubMock, wantRevi
 	}
 }
 
+func twentyFullReviewPages(owner, headSHA string) map[int][]GitHubPRReview {
+	pages := make(map[int][]GitHubPRReview, approvalMaxReviewPages)
+	for p := 1; p <= approvalMaxReviewPages; p++ {
+		page := hundredCommentReviews()
+		if p == 1 {
+			page[0] = approvalReview(owner, "APPROVED", headSHA)
+		}
+		pages[p] = page
+	}
+	return pages
+}
+
 type approvalPRTestCase struct {
 	name            string
 	cfg             Config
@@ -177,6 +194,7 @@ type approvalPRTestCase struct {
 	reviewsPages    map[int][]GitHubPRReview
 	reviewsErr      int
 	statusCode      int
+	wantErr         bool
 	wantReviewCalls int
 	wantStates      []string
 	wantDesc        string
@@ -201,6 +219,13 @@ func runApprovalPRCases(t *testing.T, headSHA string, tests []approvalPRTestCase
 			}, "")
 
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d-approval", tc.payload)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("ProcessGitHubEvent() error = nil, want non-nil")
+				}
+				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
+				return
+			}
 			if err != nil {
 				t.Fatalf("ProcessGitHubEvent() error = %v", err)
 			}
@@ -370,6 +395,23 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 			wantDesc:        "Approved by maintainer on current commit",
 		},
 		{
+			name:            "foreign-bot metadata PR still receives status on default-owner synapse",
+			cfg:             Config{DefaultOwner: true, GitHubOwner: owner, BotID: "aerial"},
+			payload:         approvalPRPayloadWithBody(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA, `<!-- aerial-pr: {"agent":"other-bot"} -->`),
+			wantReviewCalls: 1,
+			wantStates:      []string{"pending"},
+			wantDesc:        "Waiting for maintainer approval on current commit",
+		},
+		{
+			name:            "truncated reviews at pagination cap posts pending instead of trusting partial list",
+			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
+			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
+			reviewsPages:    twentyFullReviewPages(owner, headSHA),
+			wantReviewCalls: approvalMaxReviewPages,
+			wantStates:      []string{"pending"},
+			wantDesc:        "Too many reviews to verify maintainer approval",
+		},
+		{
 			name:            "403 from statuses API does not fail pull_request processing",
 			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
@@ -379,10 +421,11 @@ func TestSyncMaintainerApprovalStatus_ExternalReviews(t *testing.T) {
 			wantDesc:        "Waiting for maintainer approval on current commit",
 		},
 		{
-			name:            "reviews API error logs warning and skips status post without failing",
+			name:            "reviews API error returns error for retry without posting status",
 			cfg:             Config{DefaultOwner: true, GitHubOwner: owner},
 			payload:         approvalPRPayload(repo, "stranger/aerial", "opened", "stranger", "open", false, headSHA),
 			reviewsErr:      http.StatusInternalServerError,
+			wantErr:         true,
 			wantReviewCalls: 1,
 		},
 	})
@@ -401,6 +444,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 		name            string
 		payload         []byte
 		reviewsPages    map[int][]GitHubPRReview
+		statusCode      int
 		wantErr         bool
 		wantReviewCalls int
 		wantStates      []string
@@ -420,6 +464,15 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 			wantStates:      []string{"pending"},
 		},
 		{
+			name:            "500 on status POST after dismissal returns error for retry",
+			payload:         approvalReviewPayload(repo, "stranger/aerial", "dismissed", "stranger", headSHA, owner, "DISMISSED", headSHA),
+			reviewsPages:    map[int][]GitHubPRReview{1: {approvalReview(owner, "DISMISSED", headSHA)}},
+			statusCode:      http.StatusInternalServerError,
+			wantErr:         true,
+			wantReviewCalls: 1,
+			wantStates:      []string{"pending"},
+		},
+		{
 			name:            "edited review action is ignored",
 			payload:         approvalReviewPayload(repo, "stranger/aerial", "edited", "stranger", headSHA, owner, "APPROVED", headSHA),
 			wantReviewCalls: 0,
@@ -434,7 +487,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages}
+			gh := &approvalGitHubMock{reviewsPages: tc.reviewsPages, statusCode: tc.statusCode}
 			h := newOwnedHarness(t, Config{
 				DefaultOwner: true,
 				GitHubOwner:  owner,
@@ -446,6 +499,7 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 				if err == nil {
 					t.Fatal("expected error, got nil")
 				}
+				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, "", headSHA)
 				return
 			}
 			if err != nil {

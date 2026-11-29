@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -18,28 +19,51 @@ const (
 	maintainerApprovalContext = "Maintainer Approval"
 	approvalReviewsPerPage    = 100
 	approvalMaxReviewPages    = 20
+	approvalReviewsMaxBytes   = 10 << 20
 )
 
-func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, action string, pr GitHubPullRequest) {
+var errTruncatedReviews = errors.New("pull request reviews exceeded pagination cap")
+
+func isApprovalSyncAction(action string) bool {
+	switch action {
+	case ghActionOpened, ghActionReopened, ghActionSynchronize, "ready_for_review", "edited":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *RouterServer) syncPullRequestApproval(ctx context.Context, res *ResolvedGitHubEvent, pr GitHubPullRequest) error {
+	if res == nil || res.PRNumber <= 0 || !isApprovalSyncAction(res.Action) {
+		return nil
+	}
+	return s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, pr)
+}
+
+func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, action string, pr GitHubPullRequest) error {
 	cfg := s.currentConfig()
 	qualifiedRepo := githubapi.QualifyRepo(cfg.GitHubOwner, repo)
 	if !cfg.DefaultOwner || strings.TrimSpace(cfg.GitHubOwner) == "" || qualifiedRepo == "" ||
 		pr.Number <= 0 || strings.TrimSpace(pr.Head.SHA) == "" || prwire.IsZeroSHA(pr.Head.SHA) ||
 		pr.Merged || (pr.State != "" && !strings.EqualFold(pr.State, prOpen)) {
-		return
+		return nil
 	}
 
 	if isSameRepoHead(qualifiedRepo, pr.Head) && s.isTrustedSelfRegistrationAuthor(pr.User.Login) {
-		if err := s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, "success", maintainerApprovalContext, "Trusted contributor on same-repo branch"); err != nil {
-			slog.WarnContext(ctx, "[synapse] [approval] failed to post commit status", "repo", qualifiedRepo, "pr", pr.Number, "action", action, "error", err)
-		}
-		return
+		return s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, "success", maintainerApprovalContext, "Trusted contributor on same-repo branch")
 	}
 
 	reviews, err := s.fetchPRReviews(ctx, qualifiedRepo, pr.Number)
 	if err != nil {
+		if errors.Is(err, errTruncatedReviews) {
+			slog.WarnContext(ctx, "[synapse] [approval] pull request reviews truncated at pagination cap; posting pending", "repo", qualifiedRepo, "pr", pr.Number, "action", action)
+			return s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, "pending", maintainerApprovalContext, "Too many reviews to verify maintainer approval")
+		}
 		slog.WarnContext(ctx, "[synapse] [approval] failed to fetch pull request reviews", "repo", qualifiedRepo, "pr", pr.Number, "action", action, "error", err)
-		return
+		if isRetryableFetchError(err) {
+			return err
+		}
+		return nil
 	}
 
 	state := "pending"
@@ -48,9 +72,7 @@ func (s *RouterServer) syncMaintainerApprovalStatus(ctx context.Context, repo, a
 		state = "success"
 		description = "Approved by maintainer on current commit"
 	}
-	if err := s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, state, maintainerApprovalContext, description); err != nil {
-		slog.WarnContext(ctx, "[synapse] [approval] failed to post commit status", "repo", qualifiedRepo, "pr", pr.Number, "action", action, "error", err)
-	}
+	return s.postGitHubCommitStatus(ctx, qualifiedRepo, pr.Head.SHA, state, maintainerApprovalContext, description)
 }
 
 func (s *RouterServer) fetchPRReviews(ctx context.Context, qualifiedRepo string, prNumber int) ([]GitHubPRReview, error) {
@@ -58,15 +80,15 @@ func (s *RouterServer) fetchPRReviews(ctx context.Context, qualifiedRepo string,
 	for page := 1; page <= approvalMaxReviewPages; page++ {
 		var batch []GitHubPRReview
 		path := fmt.Sprintf("/repos/%s/pulls/%d/reviews?per_page=%d&page=%d", qualifiedRepo, prNumber, approvalReviewsPerPage, page)
-		if err := s.getGitHubJSON(ctx, path, 2<<20, &batch); err != nil {
+		if err := s.getGitHubJSON(ctx, path, approvalReviewsMaxBytes, &batch); err != nil {
 			return nil, err
 		}
 		all = append(all, batch...)
 		if len(batch) < approvalReviewsPerPage {
-			break
+			return all, nil
 		}
 	}
-	return all, nil
+	return nil, errTruncatedReviews
 }
 
 func isApprovedByOwnerOnHead(reviews []GitHubPRReview, owner, headSHA string) bool {
@@ -87,6 +109,17 @@ func isApprovedByOwnerOnHead(reviews []GitHubPRReview, owner, headSHA string) bo
 		}
 	}
 	return false
+}
+
+func isRetryableFetchError(err error) bool {
+	if statusErr, ok := errors.AsType[*githubapi.StatusError](err); ok {
+		return statusErr.RateLimited || statusErr.StatusCode >= 500
+	}
+	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return false
+	}
+	_, isTypeErr := errors.AsType[*json.UnmarshalTypeError](err)
+	return !isTypeErr
 }
 
 func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, state, contextName, description string) error {
@@ -125,8 +158,9 @@ func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, st
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return nil
 	}
-	if resp.StatusCode == http.StatusForbidden {
-		slog.WarnContext(ctx, "[synapse] [approval] github commit status forbidden (check statuses:write permission)", "repo", qualifiedRepo, "sha", sha, "status", resp.StatusCode)
+	slog.WarnContext(ctx, "[synapse] [approval] github commit status failed", "repo", qualifiedRepo, "sha", sha, "status", resp.StatusCode)
+	if githubapi.IsRetryable(resp) {
+		return fmt.Errorf("github commit status returned status %d", resp.StatusCode)
 	}
-	return fmt.Errorf("github commit status returned status %d", resp.StatusCode)
+	return nil
 }

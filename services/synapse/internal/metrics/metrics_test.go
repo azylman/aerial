@@ -547,6 +547,7 @@ func TestBucketGitHubIngressEvent(t *testing.T) {
 	}{
 		{name: "ping is kept", event: "ping", want: "ping"},
 		{name: "pull_request is kept", event: "pull_request", want: "pull_request"},
+		{name: "pull_request_review is kept", event: "pull_request_review", want: "pull_request_review"},
 		{name: "check_run is kept", event: "check_run", want: "check_run"},
 		{name: "workflow_run is kept", event: "workflow_run", want: "workflow_run"},
 		{name: "push is kept", event: "push", want: "push"},

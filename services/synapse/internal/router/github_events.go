@@ -96,6 +96,9 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 {
+		if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
+			return nil, err
+		}
 		return res, nil
 	}
 	// Self-registration first (the stored target wins in PRObject): it
@@ -148,18 +151,14 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		}
 	case "auto_merge_disabled":
 		return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
-	case "ready_for_review", "edited":
-		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
-		return res, nil
 	default:
-		return res, nil
+		return res, s.syncPullRequestApproval(ctx, res, p.PullRequest)
 	}
 	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
 		return nil, err
 	}
-	switch res.Action {
-	case ghActionOpened, ghActionReopened, ghActionSynchronize:
-		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
+	if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
+		return nil, err
 	}
 	return res, nil
 }
@@ -178,7 +177,9 @@ func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delive
 	slog.InfoContext(ctx, "[synapse] [restate] pull_request_review", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "delivery", delivery)
 	switch strings.ToLower(strings.TrimSpace(res.Action)) {
 	case "submitted", "dismissed":
-		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
+		if err := s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest); err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }
