@@ -272,11 +272,11 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
 	}
-	if card.title != "Working..." {
-		t.Errorf("active title = %q, want Working...", card.title)
+	if card.title != "⚡ Working..." {
+		t.Errorf("active title = %q, want ⚡ Working...", card.title)
 	}
-	if card.color != checklistColorActive {
-		t.Errorf("active color = %#x, want %#x", card.color, checklistColorActive)
+	if card.color != 0xA855F7 {
+		t.Errorf("active color = %#x, want %#x", card.color, 0xA855F7)
 	}
 	if card.footer != tc.wantFooter {
 		t.Errorf("footer = %q, want %q", card.footer, tc.wantFooter)
@@ -309,7 +309,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: "Running tests",
 			wantReply:  "ok",
 			wantFooter: "2 of 3 done",
-			wantDesc:   []string{"☑ First", "☑ Second", "☐ Third", "> Running tests"},
+			wantDesc:   []string{"✅ First", "✅ Second", "⏳ Third", "> Running tests"},
 		},
 		{
 			name: "add appends without resetting and enforces 12 item cap",
@@ -319,7 +319,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			},
 			wantReply:  "ok; ignored 1 excess add item(s) (max 12)",
 			wantFooter: "1 of 12 done",
-			wantDesc:   []string{"☑ 1", "▸ 2", "☐ 11", "☐ 12"},
+			wantDesc:   []string{"✅ 1", "⚡ 2", "⏳ 11", "⏳ 12"},
 			absentDesc: []string{"13"},
 		},
 		{
@@ -330,7 +330,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			},
 			wantReply:  "ok; ignored positions: start 5, done 0, done 7",
 			wantFooter: "0 of 2 done",
-			wantDesc:   []string{"☐ Alpha", "☐ Beta"},
+			wantDesc:   []string{"⏳ Alpha", "⏳ Beta"},
 		},
 		{
 			name: "caps step at 120 runes and status at 300 runes",
@@ -340,7 +340,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: longStatus,
 			wantReply:  "ok",
 			wantFooter: "0 of 2 done",
-			wantDesc:   []string{"▸ " + strings.Repeat("S", 120), "> " + strings.Repeat("Q", 300)},
+			wantDesc:   []string{"⚡ " + strings.Repeat("S", 120), "> " + strings.Repeat("Q", 300)},
 			absentDesc: []string{strings.Repeat("S", 121), strings.Repeat("Q", 301)},
 		},
 	}
@@ -359,6 +359,7 @@ type checklistOutcomeCase struct {
 	done        []int
 	outcome     ChecklistOutcome
 	wantTitle   string
+	wantColor   int
 	wantFooter  string
 	wantContain string
 }
@@ -393,6 +394,9 @@ func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 	if final.title != tc.wantTitle {
 		t.Errorf("final title = %q, want %q", final.title, tc.wantTitle)
 	}
+	if final.color != tc.wantColor {
+		t.Errorf("final color = %#x, want %#x", final.color, tc.wantColor)
+	}
 	if final.footer != tc.wantFooter {
 		t.Errorf("final footer = %q, want %q", final.footer, tc.wantFooter)
 	}
@@ -416,27 +420,30 @@ func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
 			steps:       []string{"One", "Two"},
 			done:        []int{1, 2},
 			outcome:     ChecklistOutcomeCompleted,
-			wantTitle:   "Done",
+			wantTitle:   "✅ Done",
+			wantColor:   0x10B981,
 			wantFooter:  "2 of 2 done",
-			wantContain: "☑ One",
+			wantContain: "✅ One",
 		},
 		{
 			name:        "completed outcome with unchecked steps becomes Finished without auto-checking",
 			steps:       []string{"One", "Two"},
 			done:        []int{1},
 			outcome:     ChecklistOutcomeCompleted,
-			wantTitle:   "Finished",
+			wantTitle:   "🏁 Finished",
+			wantColor:   0xF59E0B,
 			wantFooter:  "1 of 2 done",
-			wantContain: "☐ Two",
+			wantContain: "⏳ Two",
 		},
 		{
 			name:        "error outcome with unchecked steps becomes Interrupted",
 			steps:       []string{"One", "Two"},
 			done:        []int{1},
 			outcome:     ChecklistOutcomeError,
-			wantTitle:   "Interrupted",
+			wantTitle:   "❌ Interrupted",
+			wantColor:   0xEF4444,
 			wantFooter:  "1 of 2 done",
-			wantContain: "☐ Two",
+			wantContain: "⏳ Two",
 		},
 	}
 
@@ -605,8 +612,8 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 		t.Errorf("expected 1 send and 1 final edit, got sent=%d edited=%d", sent, edited)
 	}
 	final := spy.lastComponents()
-	if final == nil || extractChecklistCard(t, final).title != "Finished" {
-		t.Errorf("expected final components with title Finished, got %+v", final)
+	if final == nil || extractChecklistCard(t, final).title != "🏁 Finished" {
+		t.Errorf("expected final components with title 🏁 Finished, got %+v", final)
 	}
 }
 
@@ -641,8 +648,8 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
 			}
 			final := spy.lastComponents()
-			if final == nil || extractChecklistCard(t, final).title != "Finished" {
-				t.Fatalf("expected final components with title Finished, got %+v", final)
+			if final == nil || extractChecklistCard(t, final).title != "🏁 Finished" {
+				t.Fatalf("expected final components with title 🏁 Finished, got %+v", final)
 			}
 		} else if sent != 0 || edited != 0 {
 			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
@@ -852,8 +859,8 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
 		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
 	}
-	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "Working..." {
-		t.Fatalf("expected paused card title Working..., got %+v", got)
+	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "⚡ Working..." {
+		t.Fatalf("expected paused card title ⚡ Working..., got %+v", got)
 	}
 
 	// Next attempt restores snapshot and edits the same message on done without needing steps again.
@@ -964,8 +971,8 @@ func assertSingleInterruptedEdit(t *testing.T, mu *sync.Mutex, reqs *[]recordedD
 	if req.flags&discordgo.MessageFlagsIsComponentsV2 == 0 {
 		t.Fatalf("expected MessageFlagsIsComponentsV2 on edit, got flags=%d", req.flags)
 	}
-	if len(req.titles) != 1 || req.titles[0] != "Interrupted" {
-		t.Fatalf("expected single card title Interrupted, got %+v", req.titles)
+	if len(req.titles) != 1 || req.titles[0] != "❌ Interrupted" {
+		t.Fatalf("expected single card title ❌ Interrupted, got %+v", req.titles)
 	}
 }
 

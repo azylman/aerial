@@ -40,10 +40,10 @@ const (
 	DefaultChecklistCoalesce      = 2 * time.Second
 	ChecklistContainerComponentID = 900101
 
-	checklistColorActive      = 0x89b4fa
-	checklistColorDone        = 0xa6e3a1
-	checklistColorFinished    = 0xf9e2af
-	checklistColorInterrupted = 0xf38ba8
+	checklistColorActive      = 0xA855F7
+	checklistColorDone        = 0x10B981
+	checklistColorFinished    = 0xF59E0B
+	checklistColorInterrupted = 0xEF4444
 )
 
 // ChecklistItem represents a single ordered step in a turn's progress checklist.
@@ -491,11 +491,11 @@ func (u *ChecklistUpdater) runLoop() {
 func checklistMarker(status ChecklistStatus) string {
 	switch status {
 	case ChecklistStatusInProgress:
-		return "▸"
+		return "⚡"
 	case ChecklistStatusCompleted:
-		return "☑"
+		return "✅"
 	default:
-		return "☐"
+		return "⏳"
 	}
 }
 
@@ -522,18 +522,18 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 		}
 	}
 
-	title := "Working..."
+	title := "⚡ Working..."
 	color := checklistColorActive
 	if u.finalized {
 		switch {
 		case allCompleted:
-			title = "Done"
+			title = "✅ Done"
 			color = checklistColorDone
 		case u.outcome == ChecklistOutcomeError:
-			title = "Interrupted"
+			title = "❌ Interrupted"
 			color = checklistColorInterrupted
 		default:
-			title = "Finished"
+			title = "🏁 Finished"
 			color = checklistColorFinished
 		}
 	}

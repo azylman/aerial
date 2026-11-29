@@ -350,8 +350,8 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 	last := events[len(events)-1]
 	prev := events[len(events)-2]
-	if prev != "checklist_edit:Finished" && prev != "checklist_send:Finished" {
-		t.Errorf("expected checklist finalized as Finished before reply, got %v", events)
+	if prev != "checklist_edit:🏁 Finished" && prev != "checklist_send:🏁 Finished" {
+		t.Errorf("expected checklist finalized as 🏁 Finished before reply, got %v", events)
 	}
 	if last != "reply:All done!" {
 		t.Errorf("expected final reply last, got %v", events)
@@ -379,8 +379,8 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	if ok || failReason == "" {
 		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
 	}
-	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "Interrupted" {
-		t.Fatalf("expected empty-response checklist title Interrupted, got %+v", got)
+	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "❌ Interrupted" {
+		t.Fatalf("expected empty-response checklist title ❌ Interrupted, got %+v", got)
 	}
 }
 
