@@ -308,6 +308,29 @@ type agentMessageDeliverer interface {
 	DeliverDirectMessageWithAgent(ctx context.Context, agentName, channelID, content string) error
 }
 
+type buildThreadResolver interface {
+	ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error)
+}
+
+// ResolveBuildThread resolves the target Discord thread/channel for a new build,
+// delegating to widgetDeliverer when Discord auth is available.
+func (c *RestateEriClient) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
+	cleanChannelID := strings.TrimSpace(channelID)
+	if c == nil || cleanChannelID == "" {
+		return cleanChannelID, nil
+	}
+	c.widgetMu.RLock()
+	deliverer := c.widgetDeliverer
+	hasDiscordAuth := c.hasDiscordAuth
+	c.widgetMu.RUnlock()
+	if hasDiscordAuth {
+		if resolver, ok := deliverer.(buildThreadResolver); ok && resolver != nil {
+			return resolver.ResolveBuildThread(ctx, c.effectiveAgent(ctx, agentName), cleanChannelID, title)
+		}
+	}
+	return cleanChannelID, nil
+}
+
 // resolveAgent normalizes agent, falling back to the client's own agent.
 func (c *RestateEriClient) resolveAgent(name string) string {
 	if clean := agent.Normalize(name); clean != "" {

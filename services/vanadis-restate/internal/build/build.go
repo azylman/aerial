@@ -464,6 +464,17 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	} else {
 		agent = store.NormalizeRunnerAgent(agent)
 	}
+	if !req.Quiet && b.executor != nil {
+		resolved, rErr := RunJournaled(ctx, labelCreate, "resolve-build-thread", func(rc restate.RunContext) (string, error) {
+			return b.executor.ResolveBuildThread(rc, agent, threadID, title)
+		})
+		if rErr != nil {
+			return model.VanadisBuild{}, ToTerminalErr(rErr)
+		}
+		if cleanResolved := strings.TrimSpace(resolved); cleanResolved != "" {
+			threadID = cleanResolved
+		}
+	}
 	build := model.VanadisBuild{
 		ID:            buildID,
 		Agent:         agent,

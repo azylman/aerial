@@ -29,6 +29,21 @@ type mockEriClient struct {
 	promptFn   func(ctx context.Context, threadID, prompt string) error
 	widgetFn   func(ctx context.Context, req executor.StatusWidgetRequest) (string, error)
 	messageFn  func(ctx context.Context, channelID, content string) error
+
+	resolvedThreadID   string
+	resolveThreadErr   error
+	resolveThreadCalls []string
+}
+
+func (m *mockEriClient) ResolveBuildThread(_ context.Context, agentName, channelID, title string) (string, error) {
+	m.resolveThreadCalls = append(m.resolveThreadCalls, agentName+"|"+channelID+"|"+title)
+	if m.resolveThreadErr != nil {
+		return "", m.resolveThreadErr
+	}
+	if m.resolvedThreadID != "" {
+		return m.resolvedThreadID, nil
+	}
+	return channelID, nil
 }
 
 func (m *mockEriClient) DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error {

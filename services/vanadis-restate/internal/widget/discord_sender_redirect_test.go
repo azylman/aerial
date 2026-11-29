@@ -1,10 +1,14 @@
 package widget
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -259,6 +263,167 @@ func TestSessionStateChannelResolution(t *testing.T) {
 			assert.True(t, noBuild)
 			resolved := d.resolveChannelID("", tc.targetSysChan, tc.channelID)
 			assert.Equal(t, tc.expectChannel, resolved)
+		})
+	}
+}
+
+func TestResolveBuildThread(t *testing.T) {
+	t.Parallel()
+
+	longTitle := "Implement a very long build title that definitely exceeds one hundred runes when measured in UTF-8 characters 1234567890"
+	expectedClamped := string([]rune(longTitle)[:97]) + "..."
+	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_build_updates: true\n"
+	threadsCfg := loungeCfg + "  aerial-dev:\n    mode: \"threads\"\n"
+	channelCfg := loungeCfg + "  aerial-dev:\n    mode: \"channel\"\n"
+	generalCfg := "system_channel: \"aerial-dev\"\nchannels:\n  general:\n    no_build_updates: false\n"
+
+	tests := []struct {
+		name             string
+		nilDeliverer     bool
+		cfgYAML          string
+		channelID        string
+		title            string
+		targetIsThread   bool
+		createThreadID   string
+		createThreadErr  error
+		expectID         string
+		expectThreadCall bool
+		expectTitle      string
+	}{
+		{name: "nil deliverer returns channel unchanged", nilDeliverer: true, channelID: "1564150557705248880", title: "Build", expectID: "1564150557705248880"},
+		{name: "blank channel returns unchanged", channelID: "   ", title: "Build", expectID: "   "},
+		{name: "non-redirected channel creates no thread", cfgYAML: generalCfg, channelID: "general", title: "Regular Build", expectID: "general"},
+		{name: "redirected channel with mode threads creates thread", cfgYAML: threadsCfg, channelID: "lounge", title: "Fix widget routing", createThreadID: "thread-999", expectID: "thread-999", expectThreadCall: true, expectTitle: "Fix widget routing"},
+		{name: "redirected channel with blank title uses fallback title", cfgYAML: loungeCfg, channelID: "lounge", title: "   ", createThreadID: "thread-888", expectID: "thread-888", expectThreadCall: true, expectTitle: "Vanadis Build"},
+		{name: "redirected channel clamps title over 100 runes", cfgYAML: loungeCfg, channelID: "lounge", title: longTitle, createThreadID: "thread-777", expectID: "thread-777", expectThreadCall: true, expectTitle: expectedClamped},
+		{name: "redirected channel with mode channel uses channel ID without thread", cfgYAML: channelCfg, channelID: "lounge", title: "Channel Mode Build", expectID: "1564150557705248879"},
+		{name: "redirected target already a thread skips creation", cfgYAML: loungeCfg, channelID: "lounge", title: "Thread Target Build", targetIsThread: true, expectID: "1564150557705248879"},
+		{name: "thread creation error falls back to redirected channel ID", cfgYAML: loungeCfg, channelID: "lounge", title: "Fallback Build", createThreadErr: errors.New("discord 500"), expectID: "1564150557705248879", expectThreadCall: true, expectTitle: "Fallback Build"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.nilDeliverer {
+				var nilD *DiscordWidgetDeliverer
+				got, err := nilD.ResolveBuildThread(context.Background(), "aerial", tc.channelID, tc.title)
+				require.NoError(t, err)
+				assert.Equal(t, tc.expectID, got)
+				return
+			}
+
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			if tc.cfgYAML != "" {
+				require.NoError(t, os.WriteFile(cfgPath, []byte(tc.cfgYAML), 0o600))
+			}
+
+			t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+			d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, cfgPath)
+			require.NoError(t, err)
+			d.nowFn = func() time.Time { return t0 }
+			d.channelResolver = func(target string) (string, error) {
+				if target == "aerial-dev" {
+					return "1564150557705248879", nil
+				}
+				return "", errors.New("not found")
+			}
+			if tc.targetIsThread {
+				d.setCachedChannelMeta("1564150557705248879", &discordgo.Channel{
+					ID:   "1564150557705248879",
+					Type: discordgo.ChannelTypeGuildPublicThread,
+				}, t0)
+			}
+
+			var called bool
+			var gotChannelID, gotTitle string
+			d.createThreadFn = func(channelID, title string) (string, error) {
+				called = true
+				gotChannelID = channelID
+				gotTitle = title
+				return tc.createThreadID, tc.createThreadErr
+			}
+
+			got, err := d.ResolveBuildThread(context.Background(), "aerial", tc.channelID, tc.title)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectID, got)
+			assert.Equal(t, tc.expectThreadCall, called)
+			if tc.expectThreadCall {
+				assert.Equal(t, "1564150557705248879", gotChannelID)
+				assert.Equal(t, tc.expectTitle, gotTitle)
+			}
+		})
+	}
+}
+
+type staticRoundTripper struct {
+	status int
+	body   string
+}
+
+func (s staticRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	status, body := s.status, s.body
+	if !strings.HasSuffix(req.URL.Path, "/threads") {
+		status = http.StatusOK
+		body = `{"id":"1564150557705248879","type":0,"name":"aerial-dev"}`
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewBufferString(body)),
+	}, nil
+}
+
+func TestResolveBuildThread_SessionPaths(t *testing.T) {
+	t.Parallel()
+	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_build_updates: true\n"
+
+	tests := []struct {
+		name           string
+		hasSession     bool
+		httpStatus     int
+		httpBody       string
+		emptyFnResult  bool
+		expectID       string
+		expectCachedCh bool
+	}{
+		{name: "empty createThreadFn result falls back to channel", emptyFnResult: true, expectID: "1564150557705248879"},
+		{name: "nil session falls back to channel", expectID: "1564150557705248879"},
+		{name: "session creates thread and caches metadata", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "thread-sess-1", expectCachedCh: true},
+		{name: "session REST error falls back to channel", hasSession: true, httpStatus: http.StatusInternalServerError, httpBody: `{"message":"boom"}`, expectID: "1564150557705248879"},
+		{name: "session empty channel ID falls back to channel", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"","type":11}`, expectID: "1564150557705248879"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(cfgPath, []byte(loungeCfg), 0o600))
+
+			t0 := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
+			d, err := NewDiscordWidgetDeliverer("", "", "azylman", nil, cfgPath)
+			require.NoError(t, err)
+			d.nowFn = func() time.Time { return t0 }
+			d.channelResolver = func(target string) (string, error) {
+				if target == "aerial-dev" {
+					return "1564150557705248879", nil
+				}
+				return "", errors.New("not found")
+			}
+			if tc.emptyFnResult {
+				d.createThreadFn = func(_, _ string) (string, error) { return "  ", nil }
+			}
+			if tc.hasSession {
+				sess, sErr := discordgo.New("Bot fake-token")
+				require.NoError(t, sErr)
+				sess.Client = &http.Client{Transport: staticRoundTripper{status: tc.httpStatus, body: tc.httpBody}}
+				d.session = sess
+			}
+
+			got, rErr := d.ResolveBuildThread(context.Background(), "aerial", "lounge", "Build")
+			require.NoError(t, rErr)
+			assert.Equal(t, tc.expectID, got)
+			_, cached := d.getCachedChannelMeta("thread-sess-1", t0)
+			assert.Equal(t, tc.expectCachedCh, cached)
 		})
 	}
 }

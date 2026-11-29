@@ -548,3 +548,62 @@ func TestBuildObject_NilStoreFaults(t *testing.T) {
 	_, err = bo.Mutate(ctx, BuildMutationRequest{Action: "ping"})
 	assert.Error(t, err)
 }
+
+func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		buildID      string
+		quiet        bool
+		resolvedID   string
+		wantThreadID string
+		wantCalls    []string
+	}{
+		{
+			name:         "non-quiet build resolves and persists redirected thread ID",
+			buildID:      "b-resolve-1",
+			quiet:        false,
+			resolvedID:   "th-resolved-99",
+			wantThreadID: "th-resolved-99",
+			wantCalls:    []string{"aerial|th-lounge|Resolve Thread Build"},
+		},
+		{
+			name:         "quiet build skips thread resolution",
+			buildID:      "b-quiet-1",
+			quiet:        true,
+			resolvedID:   "th-resolved-99",
+			wantThreadID: "th-lounge",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := &mockEriClient{resolvedThreadID: tc.resolvedID}
+			bus := pubsub.NewMemoryBus()
+			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
+			st := openStoreOnly(t)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			ctx := makeObjectMockContext(t, tc.buildID)
+			bld, err := bo.Create(ctx, CreateBuildRequest{
+				ID:        tc.buildID,
+				ThreadID:  "th-lounge",
+				Title:     "Resolve Thread Build",
+				Objective: "Test thread resolution",
+				Quiet:     tc.quiet,
+				Chunks: []store.CreateChunkInput{
+					{ID: "c1", Title: "Chunk 1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
+				},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantThreadID, bld.ThreadID)
+			assert.Equal(t, tc.wantCalls, eri.resolveThreadCalls)
+
+			stored, chunks := loadBuild(t, st, tc.buildID)
+			assert.Equal(t, tc.wantThreadID, stored.ThreadID)
+			require.Len(t, chunks, 1)
+		})
+	}
+}
