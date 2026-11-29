@@ -153,10 +153,11 @@ func TestChecklistMCPHandler_ToolCall(t *testing.T) {
 			wantTextSub:  "ok",
 		},
 		{
-			name:        "nil registry returns ok no-op",
-			nilRegistry: true,
-			body:        `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"progress_checklist","arguments":{"start":1}}}`,
-			wantTextSub: "ok",
+			name:         "nil registry returns ok no-op",
+			nilRegistry:  true,
+			turnIDHeader: "turn-1",
+			body:         `{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"progress_checklist","arguments":{"start":1}}}`,
+			wantTextSub:  "ok",
 		},
 		{
 			name:         "empty handler reply defaults to ok",
