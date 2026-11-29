@@ -275,9 +275,17 @@ type OutboundDispatcher interface {
 	DispatchDiscordInteraction(ctx context.Context, interaction *discordgo.Interaction) error
 }
 
+type GitHubPRRepo struct {
+	ID       int64  `json:"id,omitempty"`
+	FullName string `json:"full_name,omitempty"`
+	Fork     bool   `json:"fork,omitempty"`
+	URL      string `json:"url,omitempty"`
+}
+
 type GitHubPRRef struct {
-	Ref string `json:"ref"`
-	SHA string `json:"sha"`
+	Ref  string        `json:"ref"`
+	SHA  string        `json:"sha"`
+	Repo *GitHubPRRepo `json:"repo,omitempty"`
 }
 
 type GitHubPullRequest struct {
