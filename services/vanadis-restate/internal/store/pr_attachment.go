@@ -26,6 +26,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -340,17 +341,29 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 	title := strutil.FirstNonEmpty(strings.TrimSpace(req.Title), fmt.Sprintf("PR #%d: %s", req.PRNumber, model.CleanRepoName(repo)))
 	threadID := model.NormalizeDiscordThreadID(req.TargetID)
 	now := time.Now().UTC()
+	createdAt := now
+	if !req.StartedAt.IsZero() && !req.StartedAt.After(now) {
+		createdAt = req.StartedAt.UTC()
+	}
+	statusMessageID := ""
+	if trimmedID := strings.TrimSpace(req.StatusMessageID); discordutil.IsSnowflake(trimmedID) {
+		statusMessageID = trimmedID
+	}
+	prepSteps := buildplan.SanitizePrepSteps(req.PrepSteps)
+	prepStepsJSON := buildplan.MarshalPrepSteps(prepSteps)
 	build := model.VanadisBuild{
-		ID:        buildID,
-		Agent:     NormalizeRunnerAgent(req.Agent),
-		ThreadID:  threadID,
-		Tier:      0,
-		Title:     title,
-		Objective: title,
-		Status:    statusRunning,
-		Quiet:     req.Quiet,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:              buildID,
+		Agent:           NormalizeRunnerAgent(req.Agent),
+		ThreadID:        threadID,
+		Tier:            0,
+		Title:           title,
+		Objective:       title,
+		Status:          statusRunning,
+		StatusMessageID: statusMessageID,
+		PrepSteps:       prepSteps,
+		Quiet:           req.Quiet,
+		CreatedAt:       createdAt,
+		UpdatedAt:       now,
 	}
 	chunk := model.VanadisChunk{
 		ID:           chunkID,
@@ -368,8 +381,8 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12);`
-	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, "", build.Quiet, now, now); err != nil {
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);`
+	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, prepStepsJSON, build.Quiet, createdAt, now); err != nil {
 		return "", "", "", fmt.Errorf("insert standalone build %s: %w", buildID, err)
 	}
 	if err := InsertBuildChunk(ctx, tx, buildID, chunk, InsertChunkSQL); err != nil {

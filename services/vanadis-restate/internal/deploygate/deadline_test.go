@@ -168,6 +168,10 @@ func (*fakeEriClient) DeleteWidget(context.Context, string, string, string) erro
 
 func (*fakeEriClient) Message(context.Context, string, string) error { return nil }
 
+func (*fakeEriClient) ClaimChecklistHandoff(context.Context, string, string) (eriwire.ClaimChecklistHandoffResponse, error) {
+	return eriwire.ClaimChecklistHandoffResponse{}, nil
+}
+
 var deadlineNow = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // deadlineAttempt is chunk c's attempt for PR 1.

@@ -805,3 +805,77 @@ func TestAttachPRToChunk_DonorHydrationAction(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachStandalonePR_HandoffFields(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	future := time.Now().UTC().Add(24 * time.Hour)
+
+	tests := []struct {
+		name           string
+		req            AttachChunkPRRequest
+		wantMsgID      string
+		wantPrepSteps  []string
+		wantExactStart time.Time
+	}{
+		{
+			name: "persists valid snowflake StatusMessageID, sanitized PrepSteps, and past StartedAt",
+			req: AttachChunkPRRequest{
+				PRNumber:        201,
+				Repo:            "aerial",
+				TargetID:        "discord:1576669280727077000",
+				StatusMessageID: "  1576669280727077027  ",
+				PrepSteps:       []string{"  Inspect code ", "", "  Run tests\n"},
+				StartedAt:       past,
+			},
+			wantMsgID:      "1576669280727077027",
+			wantPrepSteps:  []string{"Inspect code", "Run tests"},
+			wantExactStart: past,
+		},
+		{
+			name: "drops non-snowflake StatusMessageID and clamps future StartedAt",
+			req: AttachChunkPRRequest{
+				PRNumber:        202,
+				Repo:            "aerial",
+				TargetID:        "discord:1576669280727077000",
+				StatusMessageID: "../channels/123",
+				PrepSteps:       []string{"Step 1"},
+				StartedAt:       future,
+			},
+			wantMsgID:     "",
+			wantPrepSteps: []string{"Step 1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := openStore(t)
+			buildID, chunkID, threadID, err := st.AttachChunkPR(context.Background(), tc.req)
+			if err != nil {
+				t.Fatalf("AttachChunkPR failed: %v", err)
+			}
+			if buildID == "" || chunkID == "" || threadID != "1576669280727077000" {
+				t.Fatalf("unexpected ids: build=%q chunk=%q thread=%q", buildID, chunkID, threadID)
+			}
+			bld, _, err := st.GetBuild(context.Background(), buildID)
+			if err != nil {
+				t.Fatalf("GetBuild failed: %v", err)
+			}
+			if bld.StatusMessageID != tc.wantMsgID {
+				t.Fatalf("StatusMessageID = %q, want %q", bld.StatusMessageID, tc.wantMsgID)
+			}
+			if !reflect.DeepEqual(bld.PrepSteps, tc.wantPrepSteps) {
+				t.Fatalf("PrepSteps = %v, want %v", bld.PrepSteps, tc.wantPrepSteps)
+			}
+			if !tc.wantExactStart.IsZero() {
+				if !bld.CreatedAt.Equal(tc.wantExactStart) {
+					t.Fatalf("CreatedAt = %v, want %v", bld.CreatedAt, tc.wantExactStart)
+				}
+			} else if !bld.CreatedAt.Before(future) {
+				t.Fatalf("CreatedAt = %v, expected clamped before %v", bld.CreatedAt, future)
+			}
+			_ = pool
+		})
+	}
+}

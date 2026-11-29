@@ -124,6 +124,7 @@ type EriClient interface {
 	// that is already gone is a success.
 	DeleteWidget(ctx context.Context, agent, channelID, messageID string) error
 	Message(ctx context.Context, channelID, content string) error
+	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error)
 }
 
 func deterministicPromptMessageID(threadID, prompt string) string {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -516,6 +517,57 @@ func (b *BuildObject) resolveCreateThreadID(ctx restate.ObjectContext, agent, th
 	return threadID, nil
 }
 
+func (b *BuildObject) claimCreateChecklistHandoff(ctx restate.ObjectContext, agentName, resolvedThreadID, origThreadID, buildID string, req *CreateBuildRequest) {
+	if req == nil || req.Quiet || resolvedThreadID != origThreadID || strings.TrimSpace(req.StatusMessageID) != "" {
+		return
+	}
+	handoff := b.claimChecklistHandoff(ctx, labelCreate, agentName, resolvedThreadID, buildID)
+	applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.PrepSteps, &req.StartedAt)
+}
+
+func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLabel, agentName, threadID, buildID string) eriwire.ClaimChecklistHandoffResponse {
+	if b == nil || b.executor == nil || b.executor.EriClient == nil {
+		return eriwire.ClaimChecklistHandoffResponse{}
+	}
+	cleanThreadID := strings.TrimSpace(threadID)
+	cleanBuildID := strings.TrimSpace(buildID)
+	if cleanThreadID == "" || cleanBuildID == "" {
+		return eriwire.ClaimChecklistHandoffResponse{}
+	}
+	resp, err := RunJournaled(ctx, handlerLabel, "claim-checklist-handoff", func(rc restate.RunContext) (eriwire.ClaimChecklistHandoffResponse, error) {
+		claimCtx := ericlient.WithAgent(rc, store.NormalizeRunnerAgent(agentName))
+		claimed, cErr := b.executor.EriClient.ClaimChecklistHandoff(claimCtx, cleanThreadID, cleanBuildID)
+		if cErr != nil {
+			slog.WarnContext(rc, "[vanadis-restate] claim checklist handoff warning", "thread_id", cleanThreadID, "build_id", cleanBuildID, "error", cErr)
+			return eriwire.ClaimChecklistHandoffResponse{}, nil
+		}
+		return claimed, nil
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] claim checklist handoff journal warning", "thread_id", cleanThreadID, "build_id", cleanBuildID, "error", err)
+		return eriwire.ClaimChecklistHandoffResponse{}
+	}
+	return resp
+}
+
+func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, prepSteps *[]string, startedAt *time.Time) {
+	trimmedMsgID := strings.TrimSpace(resp.MessageID)
+	trimmedChannelID := strings.TrimSpace(resp.ChannelID)
+	if !resp.Claimed || !discordutil.IsSnowflake(trimmedMsgID) {
+		return
+	}
+	if trimmedChannelID != "" && trimmedChannelID != targetThread {
+		return
+	}
+	*statusMessageID = trimmedMsgID
+	if len(resp.Items) > 0 && len(*prepSteps) == 0 {
+		*prepSteps = resp.Items
+	}
+	if !resp.StartedAt.IsZero() && startedAt.IsZero() {
+		*startedAt = resp.StartedAt
+	}
+}
+
 // Create handles initial build and DAG initialization.
 func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) (model.VanadisBuild, error) {
 	buildID := strings.TrimSpace(restate.Key(ctx))
@@ -578,6 +630,7 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	if rErr != nil {
 		return model.VanadisBuild{}, ToTerminalErr(rErr)
 	}
+	b.claimCreateChecklistHandoff(ctx, agent, resolvedThreadID, origThreadID, buildID, &req)
 	build := buildNewVanadisBuild(buildID, agent, resolvedThreadID, origThreadID, title, objective, req, now)
 
 	if b.store != nil {
@@ -931,6 +984,15 @@ func (b *BuildObject) AttachPR(ctx restate.ObjectContext, req store.AttachChunkP
 
 func (b *BuildObject) executePRAttachment(ctx restate.ObjectContext, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
 	st := b.store
+	targetThread := model.NormalizeDiscordThreadID(req.TargetID)
+	if strings.TrimSpace(req.ChunkID) == "" && !req.Quiet && strings.TrimSpace(req.StatusMessageID) == "" && targetThread != "" {
+		claimAgent := strings.TrimSpace(req.Agent)
+		if claimAgent == "" {
+			claimAgent = b.agentName
+		}
+		handoff := b.claimChecklistHandoff(ctx, labelAttachPR, claimAgent, targetThread, restate.Key(ctx))
+		applyClaimedChecklistHandoff(handoff, targetThread, &req.StatusMessageID, &req.PrepSteps, &req.StartedAt)
+	}
 	attached, attachErr := RunJournaled(ctx, labelAttachPR, "attach-pr-postgres", func(rc restate.RunContext) (model.AttachChunkPRResponse, error) {
 		bID, cID, thID, err := st.AttachChunkPR(rc, req)
 		if err != nil {
