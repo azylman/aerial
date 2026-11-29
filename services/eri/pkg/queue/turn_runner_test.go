@@ -161,6 +161,8 @@ func (f *fakeTurnSteps) FailDispatchTurn(_ context.Context, _ string, ids []stri
 	return f.call("fail", strings.Join(ids, ",")+" "+reason)
 }
 
+func (*fakeTurnSteps) FinalizeChecklistError(string, *ChecklistSnapshot) {}
+
 func (f *fakeTurnSteps) maxAttempts() int {
 	if f.max > 0 {
 		return f.max

@@ -58,6 +58,7 @@ type turnSteps interface {
 	StopDispatchTurn(ctx context.Context, turnID string, ids []string) error
 	FailDispatchTurn(ctx context.Context, turnID string, ids []string, reason string) error
 
+	FinalizeChecklistError(threadID string, snap *ChecklistSnapshot)
 	maxAttempts() int
 }
 
@@ -122,6 +123,7 @@ type runnerSubject interface {
 	afterSteps(t turnProgress) []namedStep
 	stop(ctx context.Context, turnID string, ids []string) error
 	fail(ctx context.Context, turnID string, ids []string, reason string, hookMetadata ...map[string]string) error
+	finalizeChecklist(snap *ChecklistSnapshot)
 }
 
 // namedStep is one journaled post-outcome step.
@@ -193,6 +195,10 @@ func (b burstRunner) fail(ctx context.Context, turnID string, ids []string, reas
 	return b.steps.FailBurstTurn(ctx, turnID, ids, reason, hookMetadata...)
 }
 
+func (b burstRunner) finalizeChecklist(snap *ChecklistSnapshot) {
+	b.steps.FinalizeChecklistError(b.threadID, snap)
+}
+
 type dispatchRunner struct {
 	steps      turnSteps
 	sessionKey string
@@ -247,6 +253,8 @@ func (d dispatchRunner) stop(ctx context.Context, turnID string, ids []string) e
 func (d dispatchRunner) fail(ctx context.Context, turnID string, ids []string, reason string, _ ...map[string]string) error {
 	return d.steps.FailDispatchTurn(ctx, turnID, ids, reason)
 }
+
+func (dispatchRunner) finalizeChecklist(*ChecklistSnapshot) {}
 
 // drive runs the turn and reports its outcome to the coordinator on every path.
 func (s *TurnRunnerService) drive(ctx restate.Context, subj runnerSubject, coordinator, key, turnID string) (TurnRunResult, error) {
@@ -472,6 +480,7 @@ func endOnTerminal(ctx restate.Context, subj runnerSubject, coordinator, key, tu
 		outcome = OutcomeCancelled
 		log.Printf("[TurnRunner] Turn %s for %s/%s cancelled", turnID, coordinator, key)
 		_, stepErr = runStep(ctx, StepStopTurn, func(rc context.Context) (struct{}, error) {
+			subj.finalizeChecklist(t.last.Checklist)
 			return struct{}{}, subj.stop(rc, turnID, ids)
 		})
 	} else {
@@ -482,6 +491,7 @@ func endOnTerminal(ctx restate.Context, subj runnerSubject, coordinator, key, tu
 			meta = t.hookMetadata
 		}
 		_, stepErr = runStep(ctx, StepFailTurn, func(rc context.Context) (struct{}, error) {
+			subj.finalizeChecklist(t.last.Checklist)
 			return struct{}{}, subj.fail(rc, turnID, ids, reason, meta)
 		})
 	}

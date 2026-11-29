@@ -420,8 +420,15 @@ func isChecklistTool(toolName string) bool {
 	return lower == "progress_checklist" || strings.HasSuffix(lower, "_progress_checklist")
 }
 
+func isChecklistToolCall(toolName, commandName string) bool {
+	if isChecklistTool(toolName) {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(toolName), toolCallMCPTool) && isChecklistTool(commandName)
+}
+
 func updateChecklistOnToolCall(cu *ChecklistUpdater, toolName, commandName string) {
-	if cu == nil || !cu.IsActive() || isChecklistTool(toolName) {
+	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, commandName) {
 		return
 	}
 	if toolName == "" && commandName == "" {
@@ -518,20 +525,38 @@ func (te *turnExecution) failBurst(err error) {
 }
 
 func (te *turnExecution) pauseChecklist() *ChecklistSnapshot {
-	if te == nil || te.checklistUpdater == nil {
+	if te == nil {
 		return nil
+	}
+	if te.checklistUpdater == nil {
+		snap := te.checklistSnapshot
+		te.checklistSnapshot = nil
+		return snap
 	}
 	cu := te.checklistUpdater
 	te.checklistUpdater = nil
+	te.checklistSnapshot = nil
 	return cu.StopWithoutFinalize()
 }
 
 func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
-	if te == nil || te.checklistUpdater == nil {
+	if te == nil {
 		return
 	}
 	cu := te.checklistUpdater
 	te.checklistUpdater = nil
+	snap := te.checklistSnapshot
+	te.checklistSnapshot = nil
+	if cu == nil {
+		if snap == nil || len(snap.Items) == 0 {
+			return
+		}
+		var s *discordgo.Session
+		if te.pool != nil {
+			s = te.pool.getDiscordSession()
+		}
+		cu = NewChecklistUpdater(s, te.threadID, nil, WithChecklistSnapshot(snap))
+	}
 	cu.FlushAndStop(outcome)
 }
 

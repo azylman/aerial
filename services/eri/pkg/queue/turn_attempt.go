@@ -273,19 +273,21 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	turnCtx, turnCancel := context.WithCancel(ctx)
 	defer turnCancel()
 	te := &turnExecution{
-		pool:       p,
-		threadID:   in.ThreadID,
-		turnID:     in.TurnID,
-		execStart:  time.Now().UTC(),
-		wakeIdx:    -1,
-		stopTyping: func() {},
-		turnCtx:    turnCtx,
-		turnCancel: turnCancel,
+		pool:              p,
+		threadID:          in.ThreadID,
+		turnID:            in.TurnID,
+		execStart:         time.Now().UTC(),
+		wakeIdx:           -1,
+		stopTyping:        func() {},
+		turnCtx:           turnCtx,
+		turnCancel:        turnCancel,
+		checklistSnapshot: in.Checklist,
 	}
 
 	// (a) Begin first: it may wait out an orphaned closure of this turn that records the outcome.
 	release, ok := p.turns.Begin(ctx, in.TurnID, te)
 	if !ok {
+		te.flushChecklist(ChecklistOutcomeError)
 		if p.turns.Tombstoned(in.TurnID) {
 			return AttemptResult{Kind: AttemptKindAborted, Reason: CancelledByOperatorReason}, attemptInterruptedError(in.TurnID)
 		}
@@ -302,14 +304,17 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	// (b) Re-read the rows after Begin.
 	ids, recorded, err := subj.load(ctx, s, te)
 	if err != nil {
+		te.flushChecklist(ChecklistOutcomeError)
 		return AttemptResult{}, err
 	}
 	if len(ids) == 0 {
+		te.flushChecklist(ChecklistOutcomeError)
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.
 	if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
+		te.flushChecklist(ChecklistOutcomeError)
 		return res, err
 	}
 

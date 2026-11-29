@@ -263,8 +263,10 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	}
 	cu.mu.Unlock()
 
-	// Checklist self-call does not clobber statusLine or set fallbackStatusLine.
+	// Checklist self-calls (both prefixed and agy call_mcp_tool form) do not clobber statusLine or set fallbackStatusLine.
 	sink.OnToolCall(runner.ToolCall{Name: "mcp_checklist_progress_checklist", Command: ""})
+	sink.OnToolCall(runner.ToolCall{Name: "call_mcp_tool", Command: "progress_checklist"})
+	sink.OnToolCompleted(runner.ToolCall{Name: "progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
 	cu.mu.Lock()
 	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
 		t.Errorf("self-call mutated status: %q / %q", cu.statusLine, cu.fallbackStatusLine)

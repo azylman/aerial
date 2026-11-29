@@ -832,3 +832,67 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 		t.Errorf("expected edits on %q, got %v", snap.MessageID, editedIDs)
 	}
 }
+
+func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *testing.T) {
+	t.Parallel()
+
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-carried-1",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+			{Subject: "Step 2", Status: ChecklistStatusPending},
+		},
+	}
+
+	// Transient lease failure before updater creation: pauseChecklist preserves snapshot and stopIndicators does not finalize it.
+	teRetry := &turnExecution{
+		threadID:          "thread-1",
+		checklistSnapshot: snap,
+	}
+	carried := teRetry.pauseChecklist()
+	if carried == nil || carried.MessageID != "msg-carried-1" || len(carried.Items) != 2 {
+		t.Fatalf("pauseChecklist() = %+v, want carried snapshot", carried)
+	}
+	teRetry.stopIndicators()
+
+	// Terminal exit before updater creation: flushChecklist finalizes carried snapshot as Interrupted.
+	var editedIDs []string
+	var editedTitles []string
+	var mu sync.Mutex
+	teTerminal := &turnExecution{
+		threadID:          "thread-1",
+		checklistSnapshot: carried,
+	}
+	cu := NewChecklistUpdater(nil, "thread-1", nil,
+		WithChecklistCoalesceDelay(0),
+		WithChecklistSnapshot(teTerminal.checklistSnapshot),
+		WithChecklistEditFunc(func(_, msgID string, embed *discordgo.MessageEmbed) error {
+			mu.Lock()
+			editedIDs = append(editedIDs, msgID)
+			editedTitles = append(editedTitles, embed.Title)
+			mu.Unlock()
+			return nil
+		}),
+	)
+	teTerminal.checklistUpdater = cu
+	teTerminal.checklistSnapshot = nil
+	teTerminal.stopIndicators()
+
+	mu.Lock()
+	if len(editedIDs) != 1 || editedIDs[0] != "msg-carried-1" || editedTitles[0] != "Interrupted" {
+		t.Errorf("expected single Interrupted edit on msg-carried-1, got ids=%v titles=%v", editedIDs, editedTitles)
+	}
+	mu.Unlock()
+
+	// Exercise snapshot-only flushChecklist and FinalizeChecklistError paths when no updater was created.
+	teSnapOnly := &turnExecution{
+		pool:              NewWorkerPool(WorkerPoolConfig{}),
+		threadID:          "thread-1",
+		checklistSnapshot: carried,
+	}
+	teSnapOnly.flushChecklist(ChecklistOutcomeError)
+	if teSnapOnly.checklistSnapshot != nil {
+		t.Errorf("expected flushChecklist to clear checklistSnapshot")
+	}
+	NewWorkerPool(WorkerPoolConfig{}).FinalizeChecklistError("thread-1", carried)
+}
