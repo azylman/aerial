@@ -780,18 +780,33 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 		wantExactStart time.Time
 	}{
 		{
-			name:           "same thread preserves StatusMessageID, sanitizes PrepSteps, and uses past StartedAt",
+			name:           "same thread preserves valid snowflake StatusMessageID, sanitizes PrepSteps, and uses past StartedAt",
 			buildID:        "b-handoff-same",
 			resolvedThread: "th-lounge",
 			req: CreateBuildRequest{
 				ID: "b-handoff-same", ThreadID: "th-lounge", Title: "Handoff", Objective: "Ship",
-				StatusMessageID: "  msg-check-1  ",
+				StatusMessageID: "  1576669280727077027  ",
 				StartedAt:       past,
 				PrepSteps:       []string{"  Inspect schema ", "", "  Author plan\n"},
 				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
 			},
-			wantMsgID:      "msg-check-1",
+			wantMsgID:      "1576669280727077027",
 			wantPrepSteps:  []string{"Inspect schema", "Author plan"},
+			wantExactStart: past,
+		},
+		{
+			name:           "same thread drops non-snowflake StatusMessageID",
+			buildID:        "b-handoff-bad-msg",
+			resolvedThread: "th-lounge",
+			req: CreateBuildRequest{
+				ID: "b-handoff-bad-msg", ThreadID: "th-lounge", Title: "Handoff Bad Msg", Objective: "Ship",
+				StatusMessageID: "../channels/123",
+				StartedAt:       past,
+				PrepSteps:       []string{"Step 1"},
+				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
+			},
+			wantMsgID:      "",
+			wantPrepSteps:  []string{"Step 1"},
 			wantExactStart: past,
 		},
 		{
@@ -800,7 +815,7 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 			resolvedThread: "th-spawned-2",
 			req: CreateBuildRequest{
 				ID: "b-handoff-new", ThreadID: "th-lounge", Title: "Handoff New", Objective: "Ship",
-				StatusMessageID: "msg-check-1",
+				StatusMessageID: "1576669280727077027",
 				StartedAt:       future,
 				PrepSteps:       []string{"Step 1"},
 				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},

@@ -84,6 +84,17 @@ func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
 	return New(pool, testOwner), pool
 }
 
+// openStoreOnly opens a private cloned database and returns only the Store.
+func openStoreOnly(t *testing.T) *Store {
+	t.Helper()
+	pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 10, Ping: true})
+	if err != nil {
+		t.Fatalf("open pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return New(pool, testOwner)
+}
+
 // closedStore returns a Store whose pool is already closed, so Begin, Query,
 // QueryRow and Exec all fail.
 func closedStore(t *testing.T) *Store {

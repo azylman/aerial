@@ -488,6 +488,7 @@ func TestSanitizePrepSteps(t *testing.T) {
 		{name: "nil input", in: nil, want: nil},
 		{name: "all blank", in: []string{"", "  \t "}, want: nil},
 		{name: "trims and drops empties", in: []string{"  Inspect schema ", "", "  Author plan\n"}, want: []string{"Inspect schema", "Author plan"}},
+		{name: "collapses internal newlines and tabs", in: []string{"Inspect schema\r\nDraft\tplan"}, want: []string{"Inspect schema Draft plan"}},
 		{name: "caps each item to 120 runes", in: []string{longStep}, want: []string{strings.Repeat("x", 120)}},
 		{name: "caps slice to 12 items", in: many, want: many[:12]},
 	}

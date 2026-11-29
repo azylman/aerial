@@ -50,7 +50,7 @@ func SanitizePrepSteps(steps []string) []string {
 	}
 	out := make([]string, 0, min(len(steps), maxPrepSteps))
 	for _, s := range steps {
-		trimmed := strings.TrimSpace(s)
+		trimmed := strings.Join(strings.Fields(s), " ")
 		if trimmed == "" {
 			continue
 		}

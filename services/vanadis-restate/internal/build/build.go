@@ -14,6 +14,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -603,7 +604,9 @@ func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objecti
 	}
 	statusMessageID := ""
 	if threadID == origThreadID {
-		statusMessageID = strings.TrimSpace(req.StatusMessageID)
+		if trimmedID := strings.TrimSpace(req.StatusMessageID); discordutil.IsSnowflake(trimmedID) {
+			statusMessageID = trimmedID
+		}
 	}
 	return model.VanadisBuild{
 		ID:               buildID,

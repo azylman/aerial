@@ -332,13 +332,10 @@ func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			st, pool := openStore(t)
+			st := openStoreOnly(t)
 			chunks := []model.VanadisChunk{{ID: "c1", BuildID: tc.build.ID, Repo: "aerial", Title: "Chunk 1", Instructions: "Inst 1", DependsOn: []string{}}}
 			if err := st.CreateBuild(context.Background(), tc.build, chunks); err != nil {
 				t.Fatalf("CreateBuild: %v", err)
-			}
-			if !cgBuildExists(t, pool, tc.build.ID) {
-				t.Fatalf("build %s not stored", tc.build.ID)
 			}
 			got, gotChunks, err := st.GetBuild(context.Background(), tc.build.ID)
 			if err != nil {
