@@ -81,8 +81,8 @@ func isFileTool(cleanLower string) bool {
 	}
 }
 
-// FormatToolStatus dynamically formats an active tool status badge.
-func FormatToolStatus(toolName, commandName string, elapsed time.Duration) string {
+// FormatToolActivity dynamically formats a live tool activity label without an elapsed-seconds suffix.
+func FormatToolActivity(toolName, commandName string) string {
 	rawLower := strings.ToLower(strings.TrimSpace(toolName))
 	verb := resolveToolVerb(toolName)
 	clean := strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(toolName), "mcp_"), "call_mcp_tool_")
@@ -91,7 +91,6 @@ func FormatToolStatus(toolName, commandName string, elapsed time.Duration) strin
 		cleanLower = fallbackToolLabel
 		clean = fallbackToolLabel
 	}
-	sec := max(elapsed.Seconds(), 0.1)
 
 	cmd := strings.TrimSpace(commandName)
 	if isFileTool(cleanLower) && cmd != "" {
@@ -110,13 +109,23 @@ func FormatToolStatus(toolName, commandName string, elapsed time.Duration) strin
 		if cmd == "" {
 			cmd = "command"
 		}
-		text = fmt.Sprintf("⚡ Executing `%s`... (%.1fs)", cmd, sec)
+		text = fmt.Sprintf("⚡ Executing `%s`...", cmd)
 	case cmd != "":
-		text = fmt.Sprintf("⚡ %s `%s`... (%.1fs)", verb, cmd, sec)
+		text = fmt.Sprintf("⚡ %s `%s`...", verb, cmd)
 	default:
-		text = fmt.Sprintf("⚡ Running `%s`... (%.1fs)", clean, sec)
+		text = fmt.Sprintf("⚡ Running `%s`...", clean)
 	}
 
+	if len([]rune(text)) > MaxStatusTextLength {
+		text = string([]rune(text)[:MaxStatusTextLength])
+	}
+	return text
+}
+
+// FormatToolStatus dynamically formats an active tool status badge.
+func FormatToolStatus(toolName, commandName string, elapsed time.Duration) string {
+	sec := max(elapsed.Seconds(), 0.1)
+	text := fmt.Sprintf("%s (%.1fs)", FormatToolActivity(toolName, commandName), sec)
 	if len([]rune(text)) > MaxStatusTextLength {
 		text = string([]rune(text)[:MaxStatusTextLength])
 	}

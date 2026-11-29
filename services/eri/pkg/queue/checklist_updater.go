@@ -65,16 +65,17 @@ type ChecklistUpdater struct {
 	onActivate    func()
 	coalesceDelay time.Duration
 
-	items        []ChecklistItem
-	statusLine   string
-	active       bool
-	dirty        bool
-	stopped      bool
-	finalized    bool
-	disabled     bool
-	outcome      ChecklistOutcome
-	messageID    string
-	lastRendered string
+	items              []ChecklistItem
+	statusLine         string
+	fallbackStatusLine string
+	active             bool
+	dirty              bool
+	stopped            bool
+	finalized          bool
+	disabled           bool
+	outcome            ChecklistOutcome
+	messageID          string
+	lastRendered       string
 
 	done         chan struct{}
 	flushNotify  chan struct{}
@@ -234,9 +235,25 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 		}
 	}
 
+	if allChecklistItemsCompleted(u.items) {
+		u.statusLine = ""
+		u.fallbackStatusLine = ""
+	}
 	u.active = true
 	u.dirty = true
 	return ignoredAdd, ignoredPositions
+}
+
+func allChecklistItemsCompleted(items []ChecklistItem) bool {
+	if len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if item.Status != ChecklistStatusCompleted {
+			return false
+		}
+	}
+	return true
 }
 
 // Apply validates and applies a checklist update, lazily activating the embed and background loop.
@@ -295,6 +312,23 @@ func (u *ChecklistUpdater) SetStatusLine(text string) {
 	u.triggerFlush()
 }
 
+// SetFallbackStatusLine updates the fallback tool-activity status line shown when no mid-turn prose is active.
+func (u *ChecklistUpdater) SetFallbackStatusLine(line string) {
+	if u == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(line)
+	u.mu.Lock()
+	if u.stopped || !u.active || u.fallbackStatusLine == trimmed {
+		u.mu.Unlock()
+		return
+	}
+	u.fallbackStatusLine = trimmed
+	u.dirty = true
+	u.mu.Unlock()
+	u.triggerFlush()
+}
+
 // IsActive reports whether a checklist has been activated for this turn.
 func (u *ChecklistUpdater) IsActive() bool {
 	if u == nil {
@@ -317,6 +351,7 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 	u.finalized = true
 	u.outcome = outcome
 	u.statusLine = ""
+	u.fallbackStatusLine = ""
 	u.dirty = true
 	active := u.active
 	u.mu.Unlock()
@@ -406,8 +441,12 @@ func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
 	}
 
 	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
-	if !u.finalized && !allCompleted && u.statusLine != "" {
-		redactedStatus := delivery.RedactOutbound(u.statusLine)
+	activeStatus := u.statusLine
+	if activeStatus == "" {
+		activeStatus = u.fallbackStatusLine
+	}
+	if !u.finalized && !allCompleted && activeStatus != "" {
+		redactedStatus := delivery.RedactOutbound(activeStatus)
 		lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
 	}
 

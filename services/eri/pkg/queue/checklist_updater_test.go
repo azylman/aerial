@@ -1,6 +1,7 @@
 package queue
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -10,8 +11,12 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
+	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 type checklistTransportSpy struct {
@@ -584,5 +589,190 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 		} else if sent != 0 || edited != 0 {
 			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
 		}
+	}
+}
+
+func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
+	t.Parallel()
+
+	var nilUpdater *ChecklistUpdater
+	nilUpdater.SetFallbackStatusLine("ignored")
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	// Ignored before activation.
+	u.SetFallbackStatusLine("⚡ Reading `a.go`...")
+
+	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+
+	// Fallback renders when prose statusLine is empty.
+	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
+		t.Fatalf("expected fallback status line in embed, got %+v", got)
+	}
+
+	// Mid-turn prose takes precedence over fallback.
+	u.SetStatusLine("Updating handler wiring")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> Updating handler wiring") || strings.Contains(got.Description, "Editing `app.go`") {
+		t.Fatalf("expected prose status line to override fallback, got %+v", got)
+	}
+
+	// Clearing prose falls back to fallbackStatusLine.
+	u.SetStatusLine("")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
+		t.Fatalf("expected fallback status line after clearing prose, got %+v", got)
+	}
+
+	// Completing all steps clears both statusLine and fallbackStatusLine.
+	u.SetStatusLine("Finishing up")
+	waitForSpyEvent(t, spy.notifyCh)
+	if _, err := u.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil {
+		t.Fatalf("Apply done error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "\n> ") {
+		t.Fatalf("expected status lines cleared when all steps completed, got %+v", got)
+	}
+	u.mu.Lock()
+	if u.statusLine != "" || u.fallbackStatusLine != "" {
+		t.Fatalf("expected both statusLine and fallbackStatusLine cleared, got %q / %q", u.statusLine, u.fallbackStatusLine)
+	}
+	u.mu.Unlock()
+}
+
+type checklistWiringLease struct {
+	registry   *runner.ActiveTurnRegistry
+	daemonID   string
+	sawHandler bool
+	applyReply string
+}
+
+func (*checklistWiringLease) SessionID() string         { return "sess-1" }
+func (*checklistWiringLease) PreviousSessionID() string { return "" }
+func (*checklistWiringLease) IsCold() bool              { return false }
+func (*checklistWiringLease) IsEphemeral() bool         { return false }
+func (*checklistWiringLease) TurnCount() int            { return 1 }
+func (*checklistWiringLease) MarkDirty()                {}
+func (*checklistWiringLease) Release() error            { return nil }
+
+func (l *checklistWiringLease) Execute(_ context.Context, turn *runner.TurnContext) (*runner.TurnResult, error) {
+	h := l.registry.ChecklistHandler(l.daemonID)
+	l.sawHandler = h != nil
+	if h != nil {
+		reply, err := h.HandleChecklist(runner.ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1})
+		if err != nil {
+			return nil, err
+		}
+		l.applyReply = reply
+	}
+	if turn != nil && turn.Sink != nil {
+		turn.Sink.OnTextDelta("done")
+		turn.Sink.OnResult(&runner.TurnResult{Response: "done", ConversationID: "sess-1"})
+	}
+	return &runner.TurnResult{Response: "done", ConversationID: "sess-1"}, nil
+}
+
+func TestExecuteLeaseAttemptCtx_ChecklistWiring(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		noProgressCards bool
+		burst           []db.Message
+		dispatch        *db.Dispatch
+		wantHandler     bool
+		wantReply       string
+	}{
+		{
+			name:        "enabled discord turn wires checklist handler and stops status updater",
+			burst:       []db.Message{{ID: "m1", AuthorID: "user-1", Content: "hi"}},
+			wantHandler: true,
+			wantReply:   "ok",
+		},
+		{
+			name:            "suppressed channel skips checklist handler",
+			noProgressCards: true,
+			burst:           []db.Message{{ID: "m2", AuthorID: "user-1", Content: "hi"}},
+			wantHandler:     false,
+		},
+		{
+			name:        "http client burst skips checklist handler",
+			burst:       []db.Message{{ID: "m3", AuthorID: httpClientAuthorID, Content: "hi"}},
+			wantHandler: false,
+		},
+		{
+			name:        "dispatch turn skips checklist handler",
+			dispatch:    &db.Dispatch{ID: "disp-1"},
+			wantHandler: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			registry := runner.NewActiveTurnRegistry()
+			daemonID := "daemon-checklist-test"
+			registry.Set(runner.ActiveTurn{DaemonID: daemonID, TurnID: "turn-1"}, trace.SpanContext{})
+
+			pool := NewWorkerPool(WorkerPoolConfig{
+				ActiveTurns: registry,
+			})
+			statusUpdater := NewStatusUpdater(nil, "thread-1", true, func(u *StatusUpdater) {
+				u.sendFunc = func(_, _ string) (string, error) { return "status-msg-1", nil }
+				u.editFunc = func(_, _, _ string) error { return nil }
+				u.deleteFunc = func(_, _ string) error { return nil }
+			})
+			defer statusUpdater.Stop()
+
+			lease := &checklistWiringLease{registry: registry, daemonID: daemonID}
+			te := &turnExecution{
+				pool:             pool,
+				threadID:         "thread-1",
+				burst:            tc.burst,
+				dispatch:         tc.dispatch,
+				policy:           config.ChannelPolicy{NoProgressCards: tc.noProgressCards},
+				lease:            lease,
+				activeTurnDaemon: daemonID,
+				statusUpdater:    statusUpdater,
+			}
+
+			_, _, _, execErr := te.executeLeaseAttemptCtx(context.Background(), "test-model", "prompt")
+			if execErr != nil {
+				t.Fatalf("executeLeaseAttemptCtx error = %v", execErr)
+			}
+			defer te.stopIndicators()
+
+			if lease.sawHandler != tc.wantHandler {
+				t.Errorf("sawHandler = %v, want %v", lease.sawHandler, tc.wantHandler)
+			}
+			if lease.applyReply != tc.wantReply {
+				t.Errorf("applyReply = %q, want %q", lease.applyReply, tc.wantReply)
+			}
+			if gotAfter := registry.ChecklistHandler(daemonID); gotAfter != nil {
+				t.Errorf("expected ChecklistHandler cleared after attempt exit, got %v", gotAfter)
+			}
+			if tc.wantHandler {
+				if te.checklistUpdater == nil || !te.checklistUpdater.IsActive() {
+					t.Fatalf("expected active checklistUpdater on enabled turn")
+				}
+				statusUpdater.mu.Lock()
+				disabled := statusUpdater.disabled
+				statusUpdater.mu.Unlock()
+				if !disabled {
+					t.Errorf("expected StatusUpdater to be disabled/deleted on checklist activation")
+				}
+			} else if te.checklistUpdater != nil {
+				t.Errorf("expected nil checklistUpdater when suppressed, got %v", te.checklistUpdater)
+			}
+		})
 	}
 }

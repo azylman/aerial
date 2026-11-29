@@ -157,7 +157,7 @@ func TestWorkerPool_ProgressiveCapacityBackoff(t *testing.T) {
 
 func TestDiscordTurnSink_Callbacks(t *testing.T) {
 	t.Parallel()
-	sink := newDiscordTurnSink(nil)
+	sink := newDiscordTurnSink(nil, nil)
 	sink.OnTurnStarted()
 	sink.OnThinking()
 	sink.OnTextDelta("some text")
@@ -167,7 +167,7 @@ func TestDiscordTurnSink_Callbacks(t *testing.T) {
 		t.Fatalf("unexpected error/response: %v, %q", err, res.Response)
 	}
 
-	sinkNoDeltas := newDiscordTurnSink(nil)
+	sinkNoDeltas := newDiscordTurnSink(nil, nil)
 	expectedErr := errors.New("hard failure")
 	sinkNoDeltas.OnError(expectedErr)
 	if _, err := sinkNoDeltas.Wait(context.Background()); err == nil || !errors.Is(err, expectedErr) {
@@ -183,7 +183,7 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 	updater.deleteFunc = func(c, m string) error { return nil }
 	defer updater.Stop()
 
-	sink := newDiscordTurnSink(updater)
+	sink := newDiscordTurnSink(updater, nil)
 	assertUpdater := func(step, wantPhase, wantTool, wantCmd string) {
 		t.Helper()
 		updater.mu.Lock()
@@ -224,12 +224,129 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 50*time.Millisecond, "error")
 	assertUpdater("tool_error", "thinking", "", "")
 
-	nilSink := newDiscordTurnSink(nil)
+	nilSink := newDiscordTurnSink(nil, nil)
 	nilSink.OnThinking()
 	nilSink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "ls"})
 	nilSink.OnToolCompleted(runner.ToolCall{Name: "run_command"}, "native", time.Millisecond, "ok")
 	nilSink.OnTextDelta("delta")
 	nilSink.OnSkillActivated("skill", "source")
+}
+
+func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	cu := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer cu.FlushAndStop(ChecklistOutcomeCompleted)
+
+	sink := newDiscordTurnSink(nil, cu)
+
+	// Inactive checklist ignores step text and tool events.
+	sink.OnTextDelta("inactive prose")
+	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "app.go"})
+	cu.mu.Lock()
+	if cu.statusLine != "" || cu.fallbackStatusLine != "" {
+		t.Fatalf("expected inactive checklist to ignore sink events, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+
+	// Step text populates statusLine.
+	sink.OnTextDelta("Checking logs")
+	cu.mu.Lock()
+	if cu.statusLine != "Checking logs" {
+		t.Errorf("statusLine = %q, want %q", cu.statusLine, "Checking logs")
+	}
+	cu.mu.Unlock()
+
+	// Checklist self-call does not clobber statusLine or set fallbackStatusLine.
+	sink.OnToolCall(runner.ToolCall{Name: "mcp_checklist_progress_checklist", Command: ""})
+	cu.mu.Lock()
+	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
+		t.Errorf("self-call mutated status: %q / %q", cu.statusLine, cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	// Normal tool call clears prose statusLine and sets fallbackStatusLine.
+	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "/repo/app.go"})
+	cu.mu.Lock()
+	if cu.statusLine != "" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
+		t.Errorf("after OnToolCall: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	// Tool completion clears fallbackStatusLine.
+	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "" {
+		t.Errorf("after OnToolCompleted: fallback=%q, want empty", cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+}
+
+func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) {
+	t.Parallel()
+
+	var events []string
+	var mu sync.Mutex
+	cu := NewChecklistUpdater(nil, "thread-1", nil,
+		WithChecklistCoalesceDelay(0),
+		WithChecklistSendFunc(func(_ string, embed *discordgo.MessageEmbed) (string, error) {
+			mu.Lock()
+			events = append(events, "checklist_send:"+embed.Title)
+			mu.Unlock()
+			return "cl-msg-1", nil
+		}),
+		WithChecklistEditFunc(func(_, _ string, embed *discordgo.MessageEmbed) error {
+			mu.Lock()
+			events = append(events, "checklist_edit:"+embed.Title)
+			mu.Unlock()
+			return nil
+		}),
+	)
+	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+
+	pool := NewWorkerPool(WorkerPoolConfig{
+		DeliveryFunc: func(_ *discordgo.Session, _, msg string) error {
+			mu.Lock()
+			events = append(events, "reply:"+msg)
+			mu.Unlock()
+			return nil
+		},
+	})
+	te := &turnExecution{
+		pool:             pool,
+		threadID:         "thread-1",
+		checklistUpdater: cu,
+		execStart:        time.Now(),
+	}
+
+	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "All done!"}, runner.TokenUsage{}, "test-model", 1, 1)
+	if !ok || failReason != "" {
+		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (true, empty)", ok, failReason)
+	}
+	// Subsequent stopIndicators must not overwrite Finished with Interrupted.
+	te.stopIndicators()
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(events) < 2 {
+		t.Fatalf("expected checklist flush and reply events, got %v", events)
+	}
+	last := events[len(events)-1]
+	prev := events[len(events)-2]
+	if prev != "checklist_edit:Finished" && prev != "checklist_send:Finished" {
+		t.Errorf("expected checklist finalized as Finished before reply, got %v", events)
+	}
+	if last != "reply:All done!" {
+		t.Errorf("expected final reply last, got %v", events)
+	}
 }
 
 func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {

@@ -356,11 +356,15 @@ type TurnPromptInput struct {
 	InjectedHookContext    string
 	AmbientContext         string
 	Timezone               string
+	NoProgressCards        bool
 }
 
 // AssembleTurnPrompt deterministically composes the turn prompt in exact top-to-bottom document order.
 func AssembleTurnPrompt(input TurnPromptInput) string {
 	basePrompt := CoalesceBurstPrompt(input.Burst, input.Timezone)
+	if input.NoProgressCards {
+		basePrompt = prependPromptLayer(basePrompt, "- progress_cards: disabled")
+	}
 	if strings.TrimSpace(input.ThreadSummary) != "" {
 		basePrompt = prependPromptLayer(basePrompt, wrapPromptTag(input.ThreadSummary, "<THREAD_SUMMARY>", "</THREAD_SUMMARY>"))
 	}

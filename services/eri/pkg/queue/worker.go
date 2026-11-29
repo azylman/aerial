@@ -49,6 +49,7 @@ type turnExecution struct {
 	policy                                                                                      config.ChannelPolicy
 	wakeInfos                                                                                   []wakeInfo
 	statusUpdater                                                                               *StatusUpdater
+	checklistUpdater                                                                            *ChecklistUpdater
 	stopTyping                                                                                  func()
 	hookMetadata                                                                                map[string]any
 	turnTokenUsage                                                                              runner.TokenUsage
@@ -821,6 +822,19 @@ func attemptRunTimeout(timeoutMinutes int) time.Duration {
 	return time.Duration(timeoutMinutes+1) * time.Minute
 }
 
+type checklistHandlerAdapter struct {
+	updater *ChecklistUpdater
+}
+
+func (a checklistHandlerAdapter) HandleChecklist(input runner.ChecklistInput) (string, error) {
+	return a.updater.Apply(ChecklistInput{
+		Steps: input.Steps,
+		Add:   input.Add,
+		Start: input.Start,
+		Done:  input.Done,
+	})
+}
+
 // executeLeaseAttemptCtx runs one lease execution under runCtx.
 //
 //nolint:contextcheck,nolintlint // pool resolution logs on the turn context.
@@ -837,8 +851,20 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 		if te.statusUpdater != nil {
 			te.statusUpdater.MarkTurnStarted()
 		}
+		var checklistUpdater *ChecklistUpdater
+		if !te.policy.NoProgressCards && !isHTTPClientBurst(te.burst) && !te.isDispatch() {
+			checklistUpdater = NewChecklistUpdater(te.pool.getDiscordSession(), te.threadID, func() {
+				if te.statusUpdater != nil {
+					te.statusUpdater.Stop()
+					te.statusUpdater.DeleteStatusMessage()
+				}
+			})
+			te.checklistUpdater = checklistUpdater
+			te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, checklistHandlerAdapter{updater: checklistUpdater})
+			defer te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, nil)
+		}
 		te.sentPrompt = promptToSend
-		sink := runner.NewTracingTurnSink(runCtx, newDiscordTurnSink(te.statusUpdater))
+		sink := runner.NewTracingTurnSink(runCtx, newDiscordTurnSink(te.statusUpdater, checklistUpdater))
 		te.traceSink = sink
 		// The loopback MCP proxy claims this attempt's execute_tool spans to nest MCP calls
 		// under them; a retry attempt replaces the source.

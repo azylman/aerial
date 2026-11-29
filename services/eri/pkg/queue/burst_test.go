@@ -495,6 +495,16 @@ func TestAssembleTurnPrompt(t *testing.T) {
 				"CRITICAL: The following messages are historical Discord chatter",
 			},
 		},
+		{
+			name:         "NoProgressCards true emits disabled note",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "chat"}}, NoProgressCards: true},
+			wantContains: []string{"- progress_cards: disabled", "chat"},
+		},
+		{
+			name:         "NoProgressCards false omits disabled note",
+			input:        TurnPromptInput{Burst: []db.Message{{Content: "chat"}}, NoProgressCards: false},
+			wantExcludes: []string{"progress_cards"},
+		},
 	}
 
 	for _, tc := range tests {

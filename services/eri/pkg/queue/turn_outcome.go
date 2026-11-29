@@ -130,6 +130,7 @@ func (te *turnExecution) resolveTurnOutcome(runCtx context.Context, turnRes *run
 }
 
 func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
+	te.flushChecklist(ChecklistOutcomeCompleted)
 	te.stopIndicators()
 	baseDir := "/root/.gemini/antigravity-cli/brain"
 	if te.currentSessionID != "" {
@@ -412,7 +413,30 @@ func (te *turnExecution) handleQuotaPause(errDetail, stderr, currentModel, burst
 	return false
 }
 
-func newDiscordTurnSink(statusUpdater *StatusUpdater) *runner.BufferingTurnSink {
+func isChecklistTool(toolName string) bool {
+	lower := strings.ToLower(strings.TrimSpace(toolName))
+	return lower == "progress_checklist" || strings.HasSuffix(lower, "_progress_checklist")
+}
+
+func updateChecklistOnToolCall(cu *ChecklistUpdater, toolName, commandName string) {
+	if cu == nil || !cu.IsActive() || isChecklistTool(toolName) {
+		return
+	}
+	if toolName == "" && commandName == "" {
+		return
+	}
+	cu.SetStatusLine("")
+	cu.SetFallbackStatusLine(FormatToolActivity(toolName, commandName))
+}
+
+func updateChecklistOnToolCompleted(cu *ChecklistUpdater, toolName string) {
+	if cu == nil || !cu.IsActive() || isChecklistTool(toolName) {
+		return
+	}
+	cu.SetFallbackStatusLine("")
+}
+
+func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *ChecklistUpdater) *runner.BufferingTurnSink {
 	var respondingNotified atomic.Bool
 	return runner.NewBufferingTurnSink(runner.BufferingTurnSinkConfig{
 		OnThinking: func() {
@@ -433,6 +457,7 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater) *runner.BufferingTurnSink 
 					},
 				})
 			}
+			updateChecklistOnToolCall(checklistUpdater, toolName, commandName)
 		},
 		OnToolCompleted: func(toolName, mcpServer string, duration time.Duration, status string) {
 			metrics.RecordToolExecution(toolName, mcpServer, status, duration)
@@ -443,8 +468,14 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater) *runner.BufferingTurnSink 
 				}
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolName: toolName})
 			}
+			updateChecklistOnToolCompleted(checklistUpdater, toolName)
 		},
 		OnSkillActivated: func(skillName, source string) { metrics.RecordSkillActivation(skillName, source) },
+		OnStepText: func(text string) {
+			if checklistUpdater != nil && checklistUpdater.IsActive() {
+				checklistUpdater.SetStatusLine(text)
+			}
+		},
 		OnTextDelta: func(delta string) {
 			if statusUpdater != nil && !respondingNotified.Load() && strings.TrimSpace(delta) != "" {
 				if respondingNotified.CompareAndSwap(false, true) {
@@ -484,6 +515,15 @@ func (te *turnExecution) failBurst(err error) {
 	te.failBurstWithStatus(outcomeFailed, err.Error(), "")
 }
 
+func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
+	if te == nil || te.checklistUpdater == nil {
+		return
+	}
+	cu := te.checklistUpdater
+	te.checklistUpdater = nil
+	cu.FlushAndStop(outcome)
+}
+
 func (te *turnExecution) stopIndicators() {
 	if te.stopTyping != nil {
 		te.stopTyping()
@@ -492,6 +532,7 @@ func (te *turnExecution) stopIndicators() {
 		te.statusUpdater.Stop()
 		te.statusUpdater.DeleteStatusMessage()
 	}
+	te.flushChecklist(ChecklistOutcomeError)
 }
 
 func (te *turnExecution) failBurstWithStatus(turnStatus, errText, model string) {
