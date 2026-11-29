@@ -794,14 +794,9 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 		ghCode    int
 		ghBody    string
 		wantOK    bool
+		wantErr   bool
 		wantCalls int64
 	}{
-		{
-			name:   "fork flag in payload rejects without github call",
-			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
-			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 999, Fork: true}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
-			ghCode: http.StatusOK, ghBody: `{}`, wantOK: false, wantCalls: 0,
-		},
 		{
 			name:   "head and base repo id mismatch in payload rejects without github call",
 			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
@@ -809,9 +804,14 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			ghCode: http.StatusOK, ghBody: `{}`, wantOK: false, wantCalls: 0,
 		},
 		{
-			name:   "github api error fails closed",
+			name:   "github api 503 returns error for retry",
 			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
-			ghCode: http.StatusInternalServerError, ghBody: `{}`, wantOK: false, wantCalls: 1,
+			ghCode: http.StatusServiceUnavailable, ghBody: `{}`, wantOK: false, wantErr: true, wantCalls: 1,
+		},
+		{
+			name:   "github api 404 skips registration without error",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusNotFound, ghBody: `{}`, wantOK: false, wantErr: false, wantCalls: 1,
 		},
 		{
 			name:   "api returns deleted fork null head repo",
@@ -820,10 +820,16 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			wantOK: false, wantCalls: 1,
 		},
 		{
-			name:   "api returns fork repo",
+			name:   "api returns cross-repo head",
 			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
 			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"evil/aerial","fork":true}}}`,
 			wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "api returns same-repo head in forked repository",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/aerial","fork":true}}}`,
+			wantOK: true, wantCalls: 1,
 		},
 		{
 			name:   "api returns non-dependabot user",
@@ -851,7 +857,10 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
 			srv := newTestRouter(Config{DefaultOwner: true, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
-			reg, ok := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
+			reg, ok, err := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("dependabotCIHealRegistration() err = %v, wantErr %v", err, tc.wantErr)
+			}
 			if ok != tc.wantOK {
 				t.Fatalf("dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)
 			}

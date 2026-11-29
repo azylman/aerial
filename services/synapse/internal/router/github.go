@@ -508,7 +508,7 @@ func matchesAnyFold(target string, candidates ...string) bool {
 }
 
 func isSameRepoHead(repo string, head GitHubPRRef) bool {
-	if head.Repo == nil || head.Repo.Fork {
+	if head.Repo == nil {
 		return false
 	}
 	wantRepo := strings.TrimSpace(repo)

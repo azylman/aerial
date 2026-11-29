@@ -387,7 +387,7 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 			name: "target-only body on a default owner registers without an owner", cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it"}, wantOK: true,
 		},
-		{name: "plain PR does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "feat", body: "Plain PR", user: "octocat"},
+		{name: "plain PR does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "feat", body: "Plain PR", user: "azylman"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

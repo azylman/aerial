@@ -531,6 +531,12 @@ func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
 			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
 			wantBodies: []string{`"event":"opened"`},
 		},
+		{
+			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
+		},
 	}
 }
 
@@ -642,6 +648,7 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 		},
 		{
 			name: "fork check_run failure on dependabot branch does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			ghBody:     `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:       []byte(`{"action":"completed","check_run":{"name":"lint","head_sha":"` + ownedHead + `","status":"completed","conclusion":"failure","html_url":"https://ci/run","output":{"title":"boom"},"pull_requests":[{"number":42,"head":{"ref":"dependabot/go/x","sha":"` + ownedHead + `","repo":{"id":999,"fork":true}},"base":{"ref":"main","sha":"` + ownedBefore + `","repo":{"id":100,"fork":false}}}]},"repository":{"full_name":"azylman/other-repo"}}`),
 			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`"event":"ci_failed"`, `"auto_update":`},
@@ -652,6 +659,11 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			body:       workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
+		},
+		{
+			name: "dependabot workflow failure with transient api error fails before sending check failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem, GitHubAPIURL: "http://127.0.0.1:1"},
+			wantErr: true,
+			body:    workflowRunPayload("dependabot/go/x", "failure", true),
 		},
 		{
 			name: "sha-only workflow success rides the repo sha route", wantBusEvent: "github:ci_passed", event: ghEventWorkflowRun,

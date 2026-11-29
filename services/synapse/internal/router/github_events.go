@@ -3,8 +3,10 @@ package router
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"time"
 
@@ -319,7 +321,11 @@ func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedG
 			return nil
 		}
 		// Dependabot self-registration goes ahead of the failure.
-		if reg, ok := s.dependabotCIHealRegistration(ctx, res, prs); ok {
+		reg, ok, err := s.dependabotCIHealRegistration(ctx, res, prs)
+		if err != nil {
+			return err
+		}
+		if ok {
 			if err := s.routeSelfRegistration(ctx, res, reg); err != nil {
 				return err
 			}
@@ -674,42 +680,48 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 	return newSelfRegistration(targetID, pr.Title, meta.OwningAgent())
 }
 
+func hasPayloadRepoMismatch(prNumber int, prs []GitHubCheckRunPR) bool {
+	for _, pr := range prs {
+		if pr.Number != 0 && pr.Number != prNumber {
+			continue
+		}
+		if pr.Head.Repo != nil && pr.Base.Repo != nil && pr.Head.Repo.ID != 0 && pr.Base.Repo.ID != 0 && pr.Head.Repo.ID != pr.Base.Repo.ID {
+			return true
+		}
+	}
+	return false
+}
+
 // dependabotCIHealRegistration: a CI failure on a default-owner dependabot
 // branch registers under the system channel with
 // no title and no owner, after verifying the PR is a same-repo dependabot[bot] PR.
-func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *ResolvedGitHubEvent, prs []GitHubCheckRunPR) (prSelfRegistration, bool) {
+func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *ResolvedGitHubEvent, prs []GitHubCheckRunPR) (prSelfRegistration, bool, error) {
 	if s == nil || !s.currentConfig().DefaultOwner || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
-		return prSelfRegistration{}, false
+		return prSelfRegistration{}, false, nil
 	}
-	for _, pr := range prs {
-		if pr.Number != 0 && pr.Number != res.PRNumber {
-			continue
-		}
-		if pr.Head.Repo != nil {
-			if pr.Head.Repo.Fork {
-				return prSelfRegistration{}, false
-			}
-			if pr.Base.Repo != nil && pr.Head.Repo.ID != 0 && pr.Base.Repo.ID != 0 && pr.Head.Repo.ID != pr.Base.Repo.ID {
-				return prSelfRegistration{}, false
-			}
-		}
+	if hasPayloadRepoMismatch(res.PRNumber, prs) {
+		return prSelfRegistration{}, false, nil
 	}
 	qualifiedRepo := githubapi.QualifyRepo(s.currentConfig().GitHubOwner, res.Repo)
 	if qualifiedRepo == "" {
-		return prSelfRegistration{}, false
+		return prSelfRegistration{}, false, nil
 	}
 	var fetched GitHubPullRequest
 	path := fmt.Sprintf("/repos/%s/pulls/%d", qualifiedRepo, res.PRNumber)
 	if err := s.getGitHubJSON(ctx, path, 2<<20, &fetched); err != nil {
-		slog.WarnContext(ctx, "[synapse] [github] dependabot ci heal PR verification failed", "repo", qualifiedRepo, "pr", res.PRNumber, "error", err)
-		return prSelfRegistration{}, false
+		if statusErr, ok := errors.AsType[*githubapi.StatusError](err); ok &&
+			(statusErr.StatusCode == http.StatusNotFound || statusErr.StatusCode == http.StatusGone) {
+			return prSelfRegistration{}, false, nil
+		}
+		return prSelfRegistration{}, false, fmt.Errorf("verify dependabot PR %s#%d: %w", qualifiedRepo, res.PRNumber, err)
 	}
 	if !isSameRepoHead(qualifiedRepo, fetched.Head) ||
 		!isDependabotBranch(fetched.Head.Ref) ||
 		!strings.EqualFold(strings.TrimSpace(fetched.User.Login), "dependabot[bot]") {
-		return prSelfRegistration{}, false
+		return prSelfRegistration{}, false, nil
 	}
-	return newSelfRegistration(s.systemChannelTarget(), "", "")
+	reg, ok := newSelfRegistration(s.systemChannelTarget(), "", "")
+	return reg, ok, nil
 }
 
 // pullRequestSelfRegistration picks the registration for a pull_request
