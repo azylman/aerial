@@ -1071,7 +1071,7 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 
 	// FinalizeChecklistError marks a carried snapshot as Interrupted via DiscordSession.
 	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
-	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
+	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", "turn-1", carried)
 	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
 }
 

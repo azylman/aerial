@@ -258,6 +258,14 @@ func (p *WorkerPool) ActiveTurns() *runner.ActiveTurnRegistry {
 	return p.cfg.ActiveTurns
 }
 
+// ChecklistHandlerByTurnID returns the active progress checklist handler for turnID, if any.
+func (p *WorkerPool) ChecklistHandlerByTurnID(turnID string) runner.ChecklistHandler {
+	if p == nil || p.cfg.ActiveTurns == nil {
+		return nil
+	}
+	return p.cfg.ActiveTurns.ChecklistHandlerByTurnID(turnID)
+}
+
 // registerActiveTurn registers the current lease's daemon under the turn span. It runs again
 // when the turn swaps leases mid-flight (session corruption retry), since the replacement may be
 // a different daemon or conversation.

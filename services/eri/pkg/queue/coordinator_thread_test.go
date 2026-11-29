@@ -2,6 +2,8 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"testing"
 	"time"
 
@@ -11,6 +13,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 const (
@@ -383,7 +386,9 @@ func TestThreadCoordinator_Append(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantState, h.snapshot(t))
 			assert.Equal(t, tc.wantSends, h.sends)
-			assert.Equal(t, tc.wantCleared, h.clearAlls > 0)
+			_, hasPending := h.state[StateKeyPending]
+			_, hasActive := h.state[StateKeyActive]
+			assert.Equal(t, tc.wantCleared, !hasPending && !hasActive)
 			assertMessageRows(t, sqlStore, tc.wantRows)
 		})
 	}
@@ -455,7 +460,9 @@ func TestThreadCoordinator_OnTurnDone(t *testing.T) {
 			require.NoError(t, NewThreadCoordinator(nil, nil, "aerial").OnTurnDone(h.objectCtx(), tc.req))
 			assert.Equal(t, tc.wantState, h.snapshot(t))
 			assert.Equal(t, tc.wantSends, h.sends)
-			assert.Equal(t, tc.wantCleared, h.clearAlls > 0)
+			_, hasPending := h.state[StateKeyPending]
+			_, hasActive := h.state[StateKeyActive]
+			assert.Equal(t, tc.wantCleared, !hasPending && !hasActive)
 		})
 	}
 }
@@ -616,7 +623,9 @@ func TestThreadCoordinator_ClearPending(t *testing.T) {
 			assert.Equal(t, tc.wantState, h.snapshot(t))
 			assert.Equal(t, tc.wantSends, h.sends)
 			assert.Equal(t, tc.wantCancels, h.cancels)
-			assert.Equal(t, tc.wantCleared, h.clearAlls > 0)
+			_, hasPending := h.state[StateKeyPending]
+			_, hasActive := h.state[StateKeyActive]
+			assert.Equal(t, tc.wantCleared, !hasPending && !hasActive)
 		})
 	}
 }
@@ -638,6 +647,254 @@ func TestThreadCoordinator_Status(t *testing.T) {
 			got, err := NewThreadCoordinator(nil, nil, "aerial").Status(h.sharedCtx())
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+type fakeChecklistDetacherResolver struct {
+	fakeThreadResolver
+
+	handlers map[string]runner.ChecklistHandler
+}
+
+func (f fakeChecklistDetacherResolver) ChecklistHandlerByTurnID(turnID string) runner.ChecklistHandler {
+	return f.handlers[turnID]
+}
+
+func TestThreadCoordinator_OnTurnDonePreservesChecklistAndStartNextClearsIt(t *testing.T) {
+	t.Parallel()
+	seed := mustJSON(t, threadChecklistHandoff{
+		TurnID:    "t0",
+		ChannelID: tcKey,
+		MessageID: "msg-keep",
+		Items:     []string{"Step 1", "Step 2"},
+	})
+
+	hDone := newCoordHarness(t, tcKey, tcInv, st(nil, &ActiveTurn{TurnID: "t0", ItemIDs: []string{"a"}, RunnerInvocationID: "inv-0"}))
+	hDone.state[StateKeyChecklistHandoff] = seed
+	require.NoError(t, NewThreadCoordinator(nil, nil, "aerial").OnTurnDone(hDone.objectCtx(), TurnDoneRequest{TurnID: "t0", Outcome: OutcomeCompleted}))
+	assert.Zero(t, hDone.clearAlls)
+	assert.Contains(t, hDone.state, StateKeyChecklistHandoff)
+	assert.NotContains(t, hDone.state, StateKeyPending)
+	assert.NotContains(t, hDone.state, StateKeyActive)
+
+	hNext := newCoordHarness(t, tcKey, tcInv, st(nil, nil))
+	hNext.state[StateKeyChecklistHandoff] = seed
+	require.NoError(t, NewThreadCoordinator(nil, nil, "aerial").Append(hNext.objectCtx(), AppendRequest{IDs: []string{"m-next"}}))
+	assert.NotContains(t, hNext.state, StateKeyChecklistHandoff)
+}
+
+func TestThreadCoordinator_RecordChecklist(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Unix(1700000100, 0).UTC()
+	tests := []struct {
+		name                string
+		active              *ActiveTurn
+		existing            *threadChecklistHandoff
+		req                 eriwire.ChecklistHandoffRecordRequest
+		wantCode            int
+		wantTurnID          string
+		wantMsgID           string
+		wantChan            string
+		wantItems           []string
+		wantStartedAt       time.Time
+		wantExactFinishedAt time.Time
+		wantClaim           string
+		wantFin             bool
+	}{
+		{
+			name:     "EmptyTurnIDReturns400",
+			req:      eriwire.ChecklistHandoffRecordRequest{MessageID: "msg-1"},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:     "EmptyMessageIDReturns400",
+			req:      eriwire.ChecklistHandoffRecordRequest{TurnID: "t1"},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:          "RecordsActiveChecklistWithDefaultChannel",
+			req:           eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
+			wantTurnID:    "t1",
+			wantMsgID:     "msg-1",
+			wantChan:      tcKey,
+			wantItems:     []string{"One", "Two"},
+			wantStartedAt: startedAt,
+		},
+		{
+			name:       "RecordsFinishedChecklistSetsFinishedAt",
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", ChannelID: "chan-custom", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			wantTurnID: "t1",
+			wantMsgID:  "msg-1",
+			wantChan:   "chan-custom",
+			wantItems:  []string{"One"},
+			wantFin:    true,
+		},
+		{
+			name:                "PreservesExistingFinishedAtForSameTurn",
+			existing:            &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
+			req:                 eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			wantTurnID:          "t1",
+			wantMsgID:           "msg-1",
+			wantChan:            tcKey,
+			wantItems:           []string{"One"},
+			wantExactFinishedAt: startedAt,
+			wantFin:             true,
+		},
+		{
+			name:       "NewTurnIDReplacesPriorChecklist",
+			existing:   &threadChecklistHandoff{TurnID: "t-old", MessageID: "msg-old", ClaimedByBuildID: "build-old"},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t-new", MessageID: "msg-new"},
+			wantTurnID: "t-new",
+			wantMsgID:  "msg-new",
+			wantChan:   tcKey,
+		},
+		{
+			name:       "AlreadyClaimedTurnIsNotOverwritten",
+			existing:   &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-claimed", Items: []string{"Keep"}, ClaimedByBuildID: "build-1"},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-updated", Finished: true},
+			wantTurnID: "t1",
+			wantMsgID:  "msg-claimed",
+			wantChan:   tcKey,
+			wantItems:  []string{"Keep"},
+			wantClaim:  "build-1",
+		},
+		{
+			name:       "StaleTurnIgnoredWhileNewerTurnActive",
+			active:     &ActiveTurn{TurnID: "t2", ItemIDs: []string{"m2"}},
+			existing:   &threadChecklistHandoff{TurnID: "t2", ChannelID: tcKey, MessageID: "msg-t2", Items: []string{"Active"}},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-stale", Finished: true},
+			wantTurnID: "t2",
+			wantMsgID:  "msg-t2",
+			wantChan:   tcKey,
+			wantItems:  []string{"Active"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{active: tc.active})
+			if tc.existing != nil {
+				h.state[StateKeyChecklistHandoff] = mustJSON(t, tc.existing)
+			}
+			err := NewThreadCoordinator(nil, nil, "aerial").RecordChecklist(h.objectCtx(), tc.req)
+			if assertCoordinatorErr(t, err, tc.wantCode) {
+				return
+			}
+			var got threadChecklistHandoff
+			require.NoError(t, json.Unmarshal(h.state[StateKeyChecklistHandoff], &got))
+			assert.Equal(t, tc.wantTurnID, got.TurnID)
+			assert.Equal(t, tc.wantMsgID, got.MessageID)
+			assert.Equal(t, tc.wantChan, got.ChannelID)
+			assert.Equal(t, tc.wantItems, got.Items)
+			assert.True(t, got.StartedAt.Equal(tc.wantStartedAt), "StartedAt = %v, want %v", got.StartedAt, tc.wantStartedAt)
+			assert.Equal(t, tc.wantClaim, got.ClaimedByBuildID)
+			assert.Equal(t, tc.wantFin, !got.FinishedAt.IsZero())
+			if !tc.wantExactFinishedAt.IsZero() {
+				assert.True(t, got.FinishedAt.Equal(tc.wantExactFinishedAt), "FinishedAt = %v, want %v", got.FinishedAt, tc.wantExactFinishedAt)
+			}
+		})
+	}
+}
+
+func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	startedAt := time.Unix(1700000100, 0).UTC()
+	now := time.Now().UTC()
+	tests := []struct {
+		name         string
+		existing     *threadChecklistHandoff
+		req          eriwire.ClaimChecklistHandoffRequest
+		attachLive   bool
+		wantCode     int
+		wantResp     eriwire.ClaimChecklistHandoffResponse
+		wantDetached bool
+		wantCleared  bool
+	}{
+		{
+			name:     "EmptyBuildIDReturns400",
+			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "   "},
+			wantCode: http.StatusBadRequest,
+		},
+		{
+			name:     "NoChecklistReturnsUnclaimed",
+			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+		},
+		{
+			name:         "ActiveTurnClaimsAndDetachesLiveUpdater",
+			existing:     &threadChecklistHandoff{TurnID: "t-live", ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
+			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
+			attachLive:   true,
+			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
+			wantDetached: true,
+		},
+		{
+			name:     "PostTurnWithinWindowClaimsSuccessfully",
+			existing: &threadChecklistHandoff{TurnID: "t-done", ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, StartedAt: startedAt, FinishedAt: now.Add(-30 * time.Second)},
+			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-2"},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, StartedAt: startedAt},
+		},
+		{
+			name:        "PostTurnExpiredReturnsUnclaimedAndClears",
+			existing:    &threadChecklistHandoff{TurnID: "t-exp", ChannelID: tcKey, MessageID: "msg-exp", FinishedAt: now.Add(-3 * time.Minute)},
+			req:         eriwire.ClaimChecklistHandoffRequest{BuildID: "build-3"},
+			wantResp:    eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantCleared: true,
+		},
+		{
+			name:     "IdempotentReplaySameBuildReturnsClaimed",
+			existing: &threadChecklistHandoff{TurnID: "t-rep", ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, StartedAt: startedAt, ClaimedByBuildID: "build-4"},
+			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-4"},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, StartedAt: startedAt},
+		},
+		{
+			name:     "SecondBuildRejected",
+			existing: &threadChecklistHandoff{TurnID: "t-busy", ChannelID: tcKey, MessageID: "msg-busy", ClaimedByBuildID: "build-owner"},
+			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-other"},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{})
+			if tc.existing != nil {
+				h.state[StateKeyChecklistHandoff] = mustJSON(t, tc.existing)
+			}
+			var resolver threadResolver
+			var liveUpdater *ChecklistUpdater
+			if tc.attachLive {
+				spy := newChecklistTransportSpy()
+				liveUpdater = NewChecklistUpdater(nil, tcKey, nil, append(spy.options(0), WithChecklistSnapshot(&ChecklistSnapshot{
+					ChannelID: tcKey,
+					Title:     "Live",
+					Items:     []ChecklistItem{{Subject: "Inspect", Status: ChecklistStatusInProgress}, {Subject: "Build", Status: ChecklistStatusPending}},
+					MessageID: "msg-live",
+					StartedAt: startedAt,
+				}))...)
+				defer liveUpdater.FlushAndStop(ChecklistOutcomeCompleted)
+				resolver = fakeChecklistDetacherResolver{
+					handlers: map[string]runner.ChecklistHandler{
+						tc.existing.TurnID: checklistHandlerAdapter{updater: liveUpdater},
+					},
+				}
+			}
+
+			resp, err := NewThreadCoordinator(nil, resolver, "aerial").ClaimChecklistHandoff(h.objectCtx(), tc.req)
+			if assertCoordinatorErr(t, err, tc.wantCode) {
+				return
+			}
+			assert.Equal(t, tc.wantResp, resp)
+			if tc.wantCleared {
+				assert.NotContains(t, h.state, StateKeyChecklistHandoff)
+			}
+			if tc.wantDetached {
+				liveUpdater.mu.Lock()
+				handedOff := liveUpdater.handedOff
+				liveUpdater.mu.Unlock()
+				assert.True(t, handedOff)
+			}
 		})
 	}
 }

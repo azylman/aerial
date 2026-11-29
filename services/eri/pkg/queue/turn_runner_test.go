@@ -167,7 +167,7 @@ func (f *fakeTurnSteps) FailDispatchTurn(_ context.Context, _ string, ids []stri
 	return f.call("fail", strings.Join(ids, ",")+" "+reason)
 }
 
-func (f *fakeTurnSteps) FinalizeChecklistError(threadID string, snap *ChecklistSnapshot) {
+func (f *fakeTurnSteps) FinalizeChecklistError(threadID, _ string, snap *ChecklistSnapshot) {
 	if snap == nil {
 		return
 	}

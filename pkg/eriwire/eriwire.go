@@ -152,6 +152,37 @@ const (
 	StatusAlreadyExists = "already_exists"
 )
 
+// ThreadSession checklist handoff Restate handler names.
+const (
+	HandlerRecordChecklist       = "RecordChecklist"
+	HandlerClaimChecklistHandoff = "ClaimChecklistHandoff"
+)
+
+// ChecklistHandoffRecordRequest snapshots a turn's active or finalized Discord checklist card
+// onto its ThreadSession Virtual Object for durable handoff to Vanadis builds.
+type ChecklistHandoffRecordRequest struct {
+	TurnID    string    `json:"turn_id"`
+	ChannelID string    `json:"channel_id,omitempty"`
+	MessageID string    `json:"message_id"`
+	Items     []string  `json:"items,omitempty"`
+	StartedAt time.Time `json:"started_at,omitempty"`
+	Finished  bool      `json:"finished,omitempty"`
+}
+
+// ClaimChecklistHandoffRequest claims a thread's recorded checklist card for a Vanadis build.
+type ClaimChecklistHandoffRequest struct {
+	BuildID string `json:"build_id"`
+}
+
+// ClaimChecklistHandoffResponse returns the claimed Discord checklist card details when available.
+type ClaimChecklistHandoffResponse struct {
+	Claimed   bool      `json:"claimed"`
+	ChannelID string    `json:"channel_id,omitempty"`
+	MessageID string    `json:"message_id,omitempty"`
+	Items     []string  `json:"items,omitempty"`
+	StartedAt time.Time `json:"started_at,omitempty"`
+}
+
 // ErrDispatchActive reports that a dispatch was skipped because a session is already active.
 var ErrDispatchActive = errors.New("dispatch active; reconciliation deferred")
 

@@ -137,11 +137,13 @@ func (p *WorkerPool) flushActiveStepToVanadisAPI(ctx context.Context, vanadisURL
 }
 
 // FlushChunkActiveStepToRestate forwards the active step for a running chunk.
-// When RestateIngressURL is explicitly configured on PoolConfig and VanadisURL is empty,
-// it falls back to direct Restate ingress (<ingressURL>/<BuildServiceName>/<buildID>/UpdateActiveStep)
-// for backward compatibility and hermetic unit tests. Otherwise, it routes through the vanadis
-// HTTP API (<vanadisURL>/builds/<buildID>/active-step or <vanadisURL>/chunks/active-step) using a ServiceAccount Bearer token.
-// With neither URL configured the update is skipped (logged once); it never dials a default host.
+// When RestateIngressURL is explicitly configured on PoolConfig and no vanadis_url is configured
+// (neither PoolConfig.VanadisURL nor app config vanadis_url), it falls back to direct Restate
+// ingress (<ingressURL>/<BuildServiceName>/<buildID>/UpdateActiveStep) for backward compatibility
+// and hermetic unit tests. Otherwise, it routes through the vanadis HTTP API
+// (<vanadisURL>/builds/<buildID>/active-step or <vanadisURL>/chunks/active-step) using a
+// ServiceAccount Bearer token. With neither URL configured the update is skipped (logged once);
+// it never dials a default host.
 func (p *WorkerPool) FlushChunkActiveStepToRestate(ctx context.Context, buildID, chunkID, step string) error {
 	trimmedChunkID := strings.TrimSpace(chunkID)
 	if trimmedChunkID == "" {
@@ -149,7 +151,8 @@ func (p *WorkerPool) FlushChunkActiveStepToRestate(ctx context.Context, buildID,
 	}
 
 	trimmedBuildID := strings.TrimSpace(buildID)
-	isDirectRestate := p != nil && strings.TrimSpace(p.cfg.RestateIngressURL) != "" && strings.TrimSpace(p.cfg.VanadisURL) == ""
+	vanadisURL := p.resolveVanadisAPIURL()
+	isDirectRestate := p != nil && strings.TrimSpace(p.cfg.RestateIngressURL) != "" && vanadisURL == ""
 	if isDirectRestate && trimmedBuildID == "" {
 		err := errors.New("missing build_id for chunk active step update")
 		log.Printf("[WorkerPool] Warning flushing active step for chunk %s (build %s): %v", chunkID, buildID, err)
@@ -174,7 +177,6 @@ func (p *WorkerPool) FlushChunkActiveStepToRestate(ctx context.Context, buildID,
 		return nil
 	}
 
-	vanadisURL := p.resolveVanadisAPIURL()
 	if vanadisURL == "" {
 		if p != nil && p.vanadisURLWarned.CompareAndSwap(false, true) {
 			log.Printf("[WorkerPool] Warning: vanadis_url is not configured; skipping chunk active-step updates")

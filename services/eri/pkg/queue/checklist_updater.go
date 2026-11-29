@@ -63,6 +63,16 @@ type ChecklistSnapshot struct {
 // ChecklistInput describes a mutation to the turn's progress checklist.
 type ChecklistInput = runner.ChecklistInput
 
+// ChecklistSyncSnapshot captures the Discord checklist state emitted to WithChecklistOnSync
+// after a Discord send/edit or non-handed-off finalization.
+type ChecklistSyncSnapshot struct {
+	ChannelID string
+	MessageID string
+	Items     []string
+	StartedAt time.Time
+	Finished  bool
+}
+
 // ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
 type ChecklistUpdater struct {
 	mu            sync.Mutex
@@ -98,6 +108,7 @@ type ChecklistUpdater struct {
 	nowFn    func() time.Time
 	sendFunc func(channelID string, components []discordgo.MessageComponent) (string, error)
 	editFunc func(channelID, messageID string, components []discordgo.MessageComponent) error
+	onSync   func(ChecklistSyncSnapshot)
 }
 
 // ChecklistUpdaterOption configures a ChecklistUpdater instance.
@@ -133,6 +144,16 @@ func WithChecklistNowFunc(fn func() time.Time) ChecklistUpdaterOption {
 	return func(u *ChecklistUpdater) {
 		if fn != nil {
 			u.nowFn = fn
+		}
+	}
+}
+
+// WithChecklistOnSync registers a callback invoked after a Discord card send/edit
+// (when MessageID is non-empty) or on non-handed-off finalization.
+func WithChecklistOnSync(fn func(ChecklistSyncSnapshot)) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if fn != nil {
+			u.onSync = fn
 		}
 	}
 }
@@ -771,20 +792,32 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.flushLocked(force)
 }
 
-// flushLocked sends or edits the Discord card. Caller must hold the flush slot, taken with
-// acquireFlush, as well as u.mu; u.mu is temporarily released during network I/O and re-acquired before returning.
-func (u *ChecklistUpdater) flushLocked(force bool) {
-	if u.disabled || u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
+func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncSnapshot {
+	items := make([]string, 0, len(u.items))
+	for _, item := range u.items {
+		items = append(items, item.Subject)
+	}
+	return ChecklistSyncSnapshot{
+		ChannelID: u.channelID,
+		MessageID: u.messageID,
+		Items:     items,
+		StartedAt: u.startedAt,
+		Finished:  finished,
+	}
+}
+
+func (u *ChecklistUpdater) fireSyncLocked(finished bool) {
+	if u.onSync == nil || u.messageID == "" || u.handedOff {
 		return
 	}
-	components, renderKey := u.buildComponentsLocked()
-	msgID := u.messageID
-	if msgID != "" && renderKey == u.lastRendered {
-		u.dirty = false
-		return
-	}
-	u.dirty = false
-	channelID := u.channelID
+	syncFn := u.onSync
+	syncSnap := u.buildSyncSnapshotLocked(finished)
+	u.mu.Unlock()
+	syncFn(syncSnap)
+	u.mu.Lock()
+}
+
+func (u *ChecklistUpdater) deliverComponentsLocked(msgID, channelID, renderKey string, components []discordgo.MessageComponent) error {
 	sendFn := u.sendFunc
 	editFn := u.editFunc
 	u.mu.Unlock()
@@ -793,7 +826,7 @@ func (u *ChecklistUpdater) flushLocked(force bool) {
 		newID, err := sendFn(channelID, components)
 		u.mu.Lock()
 		u.recordSendResultLocked(newID, renderKey, err)
-		return
+		return err
 	}
 
 	err := editFn(channelID, msgID, components)
@@ -801,8 +834,37 @@ func (u *ChecklistUpdater) flushLocked(force bool) {
 		newID, sendErr := sendFn(channelID, components)
 		u.mu.Lock()
 		u.recordSendResultLocked(newID, renderKey, sendErr)
-		return
+		return sendErr
 	}
 	u.mu.Lock()
 	u.recordEditResultLocked(renderKey, err)
+	return err
+}
+
+// flushLocked sends or edits the Discord card. Caller must hold the flush slot, taken with
+// acquireFlush, as well as u.mu; u.mu is temporarily released during network I/O and re-acquired before returning.
+func (u *ChecklistUpdater) flushLocked(force bool) {
+	if u.disabled {
+		if u.finalized {
+			u.fireSyncLocked(true)
+		}
+		return
+	}
+	if u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
+		return
+	}
+	components, renderKey := u.buildComponentsLocked()
+	msgID := u.messageID
+	if msgID != "" && renderKey == u.lastRendered {
+		u.dirty = false
+		if u.finalized {
+			u.fireSyncLocked(true)
+		}
+		return
+	}
+	u.dirty = false
+	ioErr := u.deliverComponentsLocked(msgID, u.channelID, renderKey, components)
+	if ioErr == nil || u.finalized {
+		u.fireSyncLocked(u.finalized)
+	}
 }

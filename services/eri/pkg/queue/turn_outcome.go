@@ -546,7 +546,7 @@ func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
 		if te.pool != nil {
 			s = te.pool.getDiscordSession()
 		}
-		cu = NewChecklistUpdater(s, te.threadID, nil, WithChecklistSnapshot(snap))
+		cu = NewChecklistUpdater(s, te.threadID, nil, WithChecklistSnapshot(snap), te.checklistSyncOption())
 	}
 	cu.FlushAndStop(outcome)
 }

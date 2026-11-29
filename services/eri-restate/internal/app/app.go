@@ -508,6 +508,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		LLMFunc:                llmFn,
 		NATSURL:                cur.NATSURL,
 		AgentName:              cfg.AgentName,
+		RestateIngressURL:      strings.TrimSpace(os.Getenv("RESTATE_INGRESS_URL")),
 		TraceContent:           cfg.TraceContent,
 		ActiveTurns:            activeTurns,
 		ChunkStepFlushInterval: queue.DefaultChunkStepFlushInterval,

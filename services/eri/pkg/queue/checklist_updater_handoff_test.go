@@ -2,12 +2,23 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
+
+	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 func TestChecklistUpdater_HandoffAndDetach_Inactive(t *testing.T) {
@@ -358,4 +369,287 @@ func TestChecklistHandlerAdapter_Handoff(t *testing.T) {
 	if adapter.DetachChecklist() {
 		t.Fatal("second adapter.DetachChecklist() = true, want false")
 	}
+}
+
+func TestChecklistUpdater_OnSync(t *testing.T) {
+	t.Parallel()
+
+	t.Run("fires on send, edit, and FlushAndStop finalization", func(t *testing.T) {
+		t.Parallel()
+		spy := newChecklistTransportSpy()
+		var mu sync.Mutex
+		var synced []ChecklistSyncSnapshot
+		opts := append(spy.options(0), WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+			mu.Lock()
+			synced = append(synced, snap)
+			mu.Unlock()
+		}))
+		u := NewChecklistUpdater(nil, "chan-sync", nil, opts...)
+
+		_, err := u.Apply(ChecklistInput{Title: "Sync test", Steps: []string{"Step 1", "Step 2"}, Start: 1})
+		require.NoError(t, err)
+		waitForSpyEvent(t, spy.notifyCh)
+
+		_, err = u.Apply(ChecklistInput{Done: []int{1}, Start: 2})
+		require.NoError(t, err)
+		waitForSpyEvent(t, spy.notifyCh)
+
+		u.FlushAndStop(ChecklistOutcomeCompleted)
+
+		mu.Lock()
+		defer mu.Unlock()
+		require.GreaterOrEqual(t, len(synced), 2)
+		assert.False(t, synced[0].Finished)
+		assert.NotEmpty(t, synced[0].MessageID)
+		assert.Equal(t, []string{"Step 1", "Step 2"}, synced[0].Items)
+		last := synced[len(synced)-1]
+		assert.True(t, last.Finished)
+		assert.Equal(t, synced[0].MessageID, last.MessageID)
+	})
+
+	t.Run("does not fire on FlushAndStop after Detach", func(t *testing.T) {
+		t.Parallel()
+		spy := newChecklistTransportSpy()
+		var mu sync.Mutex
+		var synced []ChecklistSyncSnapshot
+		opts := append(spy.options(0), WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+			mu.Lock()
+			synced = append(synced, snap)
+			mu.Unlock()
+		}))
+		u := NewChecklistUpdater(nil, "chan-detach", nil, opts...)
+
+		_, err := u.Apply(ChecklistInput{Title: "Detach test", Steps: []string{"Step 1", "Step 2"}, Start: 1})
+		require.NoError(t, err)
+		waitForSpyEvent(t, spy.notifyCh)
+
+		require.True(t, u.Detach())
+		mu.Lock()
+		countBeforeStop := len(synced)
+		mu.Unlock()
+
+		u.FlushAndStop(ChecklistOutcomeCompleted)
+		mu.Lock()
+		defer mu.Unlock()
+		assert.Equal(t, countBeforeStop, len(synced))
+	})
+
+	t.Run("fires Finished=true on FlushAndStop even when final edit fails or updater is disabled", func(t *testing.T) {
+		t.Parallel()
+		var editErr error
+		var mu sync.Mutex
+		var synced []ChecklistSyncSnapshot
+		u := NewChecklistUpdater(nil, "chan-err-fin", nil,
+			WithChecklistCoalesceDelay(0),
+			WithChecklistSnapshot(&ChecklistSnapshot{
+				ChannelID: "chan-err-fin",
+				Title:     "Err finalize",
+				Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+				MessageID: "msg-err-1",
+			}),
+			WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
+				return "msg-err-1", nil
+			}),
+			WithChecklistEditFunc(func(_, _ string, _ []discordgo.MessageComponent) error {
+				return editErr
+			}),
+			WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+				mu.Lock()
+				synced = append(synced, snap)
+				mu.Unlock()
+			}),
+		)
+
+		editErr = errors.New("discord 500")
+		u.FlushAndStop(ChecklistOutcomeError)
+
+		mu.Lock()
+		require.Len(t, synced, 1)
+		assert.True(t, synced[0].Finished)
+		assert.Equal(t, "msg-err-1", synced[0].MessageID)
+		mu.Unlock()
+
+		// Disabled updater with existing messageID also fires Finished=true on FlushAndStop.
+		var disMu sync.Mutex
+		var disSynced []ChecklistSyncSnapshot
+		uDis := NewChecklistUpdater(nil, "chan-dis-fin", nil,
+			WithChecklistCoalesceDelay(0),
+			WithChecklistSnapshot(&ChecklistSnapshot{
+				ChannelID: "chan-dis-fin",
+				Title:     "Disabled finalize",
+				Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+				MessageID: "msg-dis-1",
+			}),
+			WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+				disMu.Lock()
+				disSynced = append(disSynced, snap)
+				disMu.Unlock()
+			}),
+		)
+		uDis.mu.Lock()
+		uDis.disabled = true
+		uDis.mu.Unlock()
+		uDis.FlushAndStop(ChecklistOutcomeError)
+
+		disMu.Lock()
+		require.Len(t, disSynced, 1)
+		assert.True(t, disSynced[0].Finished)
+		assert.Equal(t, "msg-dis-1", disSynced[0].MessageID)
+		disMu.Unlock()
+	})
+}
+
+func TestTurnExecution_ChecklistSyncToRestate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		useIngressURL bool
+		dispatch      *db.Dispatch
+		wantCalled    bool
+	}{
+		{
+			name:          "thread turn with ingress URL posts RecordChecklist",
+			useIngressURL: true,
+			wantCalled:    true,
+		},
+		{
+			name:          "empty ingress URL skips RecordChecklist",
+			useIngressURL: false,
+			wantCalled:    false,
+		},
+		{
+			name:          "dispatch turn skips RecordChecklist",
+			useIngressURL: true,
+			dispatch:      &db.Dispatch{ID: "disp-1"},
+			wantCalled:    false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var gotPath string
+			var gotReq eriwire.ChecklistHandoffRecordRequest
+			var ingressURL string
+			if tc.useIngressURL {
+				srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					gotPath = r.URL.Path
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+					mu.Unlock()
+					w.WriteHeader(http.StatusOK)
+				}))
+				defer srv.Close()
+				ingressURL = srv.URL
+			}
+
+			pool := &WorkerPool{cfg: WorkerPoolConfig{RestateIngressURL: ingressURL, AgentName: "aerial"}}
+			te := &turnExecution{
+				pool:     pool,
+				threadID: "th-sync-1",
+				turnID:   "turn-sync-1",
+				dispatch: tc.dispatch,
+			}
+			opt := te.checklistSyncOption()
+			if !tc.wantCalled {
+				assert.Nil(t, opt)
+				return
+			}
+			require.NotNil(t, opt)
+			u := NewChecklistUpdater(nil, "th-sync-1", nil, opt)
+			u.onSync(ChecklistSyncSnapshot{
+				ChannelID: "th-sync-1",
+				MessageID: "msg-sync-1",
+				Items:     []string{"Step 1", "Step 2"},
+				Finished:  true,
+			})
+
+			mu.Lock()
+			defer mu.Unlock()
+			assert.Equal(t, "/ThreadSession/th-sync-1/RecordChecklist/send", gotPath)
+			assert.Equal(t, "turn-sync-1", gotReq.TurnID)
+			assert.Equal(t, "msg-sync-1", gotReq.MessageID)
+			assert.True(t, gotReq.Finished)
+		})
+	}
+}
+
+func TestWorkerPool_FinalizeChecklistError_SyncsFinished(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var gotPath string
+	var gotReq eriwire.ChecklistHandoffRecordRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotPath = r.URL.Path
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
+	pool := NewWorkerPool(WorkerPoolConfig{
+		DiscordSession:    sessFin,
+		RestateIngressURL: srv.URL,
+		AgentName:         "aerial",
+	})
+	pool.FinalizeChecklistError("thread-fin-1", "turn-fin-1", &ChecklistSnapshot{
+		ChannelID: "thread-fin-1",
+		MessageID: "msg-fin-1",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+		},
+	})
+	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-fin-1", "msg-fin-1")
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, "/ThreadSession/thread-fin-1/RecordChecklist/send", gotPath)
+	assert.Equal(t, "turn-fin-1", gotReq.TurnID)
+	assert.Equal(t, "msg-fin-1", gotReq.MessageID)
+	assert.True(t, gotReq.Finished)
+}
+
+func TestWorkerPool_ChecklistHandlerByTurnIDAndSyncErrors(t *testing.T) {
+	t.Parallel()
+
+	var nilPool *WorkerPool
+	assert.Nil(t, nilPool.ChecklistHandlerByTurnID("t1"))
+
+	reg := runner.NewActiveTurnRegistry()
+	p := &WorkerPool{cfg: WorkerPoolConfig{ActiveTurns: reg}}
+	assert.Nil(t, p.ChecklistHandlerByTurnID("t1"))
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-reg", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+	h := checklistHandlerAdapter{updater: u}
+	reg.Set(runner.ActiveTurn{DaemonID: "d1", TurnID: "t1"}, trace.SpanContext{})
+	reg.SetChecklistHandler("d1", h)
+	assert.Equal(t, h, p.ChecklistHandlerByTurnID("t1"))
+
+	var reqCount atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reqCount.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+		_, writeErr := w.Write([]byte("boom"))
+		assert.NoError(t, writeErr)
+	}))
+	defer srv.Close()
+
+	// Empty MessageID no-ops without sending an HTTP request.
+	syncChecklistToRestate(srv.URL, "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{})
+	assert.Equal(t, int32(0), reqCount.Load())
+
+	// Non-2xx response logs a warning without panicking.
+	syncChecklistToRestate(srv.URL, "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{MessageID: "msg-1"})
+	assert.Equal(t, int32(1), reqCount.Load())
+
+	// Malformed URL fails request construction and logs a warning without panicking.
+	syncChecklistToRestate("://bad-url", "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{MessageID: "msg-1"})
+	assert.Equal(t, int32(1), reqCount.Load())
 }
