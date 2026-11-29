@@ -176,8 +176,8 @@ func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore
 	if st != nil {
 		reserveErr = st.ReserveChunkForLaunch(ctx, chunk.ID)
 	}
-	if reserveErr != nil && chunk.Mode == chunkModeAction && chunk.StallNudges > 0 {
-		return fmt.Errorf("reserve action generation: %w", reserveErr)
+	if reserveErr != nil && chunk.StallNudges > 0 {
+		return fmt.Errorf("reserve chunk generation: %w", reserveErr)
 	}
 	if reserveErr != nil && !errors.Is(reserveErr, store.ErrChunkNotFound) {
 		slog.WarnContext(ctx, "[vanadis-restate] failed reserving chunk for launch", "chunk_id", chunk.ID, "error", reserveErr)

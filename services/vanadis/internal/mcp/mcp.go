@@ -136,6 +136,7 @@ type MCPGetChunkArgs struct {
 type MCPGetChunkOutput struct {
 	BuildID     string             `json:"build_id"`
 	BuildStatus string             `json:"build_status"`
+	DispatchID  string             `json:"dispatch_id,omitempty"`
 	Chunk       model.VanadisChunk `json:"chunk"`
 }
 
@@ -451,6 +452,13 @@ func (h *Handler) handleMCPGetBuild(ctx context.Context, args MCPGetBuildArgs) (
 	}, nil
 }
 
+func chunkDispatchID(c model.VanadisChunk) string {
+	if c.StallNudges < 0 {
+		return ""
+	}
+	return fmt.Sprintf("vanadis-%s-turn-%d", c.ID, c.StallNudges)
+}
+
 func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (MCPGetChunkOutput, error) {
 	if h.Store == nil {
 		return MCPGetChunkOutput{}, errors.New("vanadis store not configured")
@@ -477,6 +485,7 @@ func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (
 		return MCPGetChunkOutput{
 			BuildID:     chunk.BuildID,
 			BuildStatus: buildStatus,
+			DispatchID:  chunkDispatchID(*chunk),
 			Chunk:       *chunk,
 		}, nil
 	}
@@ -499,6 +508,7 @@ func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (
 	return MCPGetChunkOutput{
 		BuildID:     build.ID,
 		BuildStatus: build.Status,
+		DispatchID:  chunkDispatchID(chunks[idx]),
 		Chunk:       chunks[idx],
 	}, nil
 }

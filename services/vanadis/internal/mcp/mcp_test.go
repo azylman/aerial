@@ -364,12 +364,12 @@ func TestMCP_Tools(t *testing.T) {
 		{"get_build", "get store error", `{"build_id":"build-mcp-1"}`, true, "simulated get failure", fxGetErr},
 
 		{"get_chunk", "nil store", `{"chunk_id":"chunk-1"}`, true, "vanadis store not configured", fxNilStore},
-		{"get_chunk", "by chunk_id", `{"chunk_id":"chunk-1"}`, false, `"chunk":{"acceptance_criteria":[]`, fxSeeded},
+		{"get_chunk", "by chunk_id", `{"chunk_id":"chunk-1"}`, false, `"dispatch_id":"vanadis-chunk-1-turn-0"`, fxSeeded},
 		{"get_chunk", "by chunk_id not found", `{"chunk_id":"nonexistent"}`, true, "chunk not found", fxSeeded},
 		{"get_chunk", "by chunk_id store error", `{"chunk_id":"chunk-1"}`, true, "simulated get failure", fxGetErr},
 		{"get_chunk", "missing args", `{}`, true, "chunk_id or both build_id and chunk_ref are required", fxSeeded},
 		{"get_chunk", "build_id without chunk_ref", `{"build_id":"build-mcp-1"}`, true, "chunk_id or both build_id and chunk_ref are required", fxSeeded},
-		{"get_chunk", "chunk_ref id match", `{"build_id":"build-mcp-1","chunk_ref":"chunk-2"}`, false, `"title":"Chunk 2"`, fxSeeded},
+		{"get_chunk", "chunk_ref id match", `{"build_id":"build-mcp-1","chunk_ref":"chunk-2"}`, false, `"dispatch_id":"vanadis-chunk-2-turn-0"`, fxSeeded},
 		{"get_chunk", "chunk_ref index match", `{"build_id":"build-mcp-1","chunk_ref":"0"}`, false, `"title":"Chunk 1"`, fxSeeded},
 		{"get_chunk", "chunk_ref not found", `{"build_id":"build-mcp-1","chunk_ref":"99"}`, true, "chunk ref 99 not found", fxSeeded},
 		{"get_chunk", "chunk_ref get build error", `{"build_id":"build-mcp-1","chunk_ref":"0"}`, true, "simulated get failure", fxGetErr},
@@ -677,10 +677,12 @@ func TestRetryActionMCP(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
+		mode       string
 		body, want string
 	}{
-		{"mcp", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
-		{"mcp invalid", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"","reason":"retry"}}}`, `"isError":true`},
+		{"mcp action alias", "action", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
+		{"mcp retry_chunk pr", "pr", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
+		{"mcp invalid", "action", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"","reason":"retry"}}}`, `"isError":true`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -688,7 +690,7 @@ func TestRetryActionMCP(t *testing.T) {
 			f := &retryIngressFixture{status: 200, body: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"vanadis-c1-turn-1","accepted":true}`}
 			ts := httptest.NewServer(f)
 			defer ts.Close()
-			h := &Handler{Store: &retryReadFixture{status: "failed"}, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client()), RestateEnabled: true}
+			h := &Handler{Store: &retryReadFixture{status: "failed", mode: tc.mode}, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client()), RestateEnabled: true}
 			r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(tc.body))
 			r.Header.Set("Content-Type", "application/json")
 			r.Header.Set("Accept", "application/json, text/event-stream")
@@ -704,13 +706,14 @@ func TestRetryActionMCP(t *testing.T) {
 type retryReadFixture struct {
 	store.VanadisStore
 
+	mode       string
 	status     string
 	generation int
 	prNumber   int
 }
 
 func (f *retryReadFixture) GetBuild(context.Context, string) (*model.VanadisBuild, []model.VanadisChunk, error) {
-	return &model.VanadisBuild{ID: "b1", Status: f.status}, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "action", Status: f.status, StallNudges: f.generation, PRNumber: f.prNumber, Instructions: "verify"}}, nil
+	return &model.VanadisBuild{ID: "b1", Status: f.status}, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: cmp.Or(f.mode, "action"), Status: f.status, StallNudges: f.generation, PRNumber: f.prNumber, Instructions: "verify"}}, nil
 }
 
 func TestRetryPrematureRequest(t *testing.T) {
@@ -792,7 +795,9 @@ func TestRetryEligibility(t *testing.T) {
 		{name: "store error propagates", storeErr: errors.New("db down"), wantErr: true, wantSub: "db down"},
 		{name: "nil build maps to not found", noBuild: true, wantErr: true, wantErrIs: model.ErrBuildNotFound},
 		{name: "missing chunk maps to not found", buildStatus: "failed", chunkStatus: "failed", chunkID: "c9", wantErr: true, wantErrIs: model.ErrChunkNotFound},
-		{name: "non-action mode conflicts", buildStatus: "failed", chunkStatus: "failed", mode: "pr", wantErr: true, wantErrIs: model.ErrBuildConflict},
+		{name: "unknown mode conflicts", buildStatus: "failed", chunkStatus: "failed", mode: "unknown", wantErr: true, wantErrIs: model.ErrBuildConflict},
+		{name: "pr chunk with merged upstream pr passes", buildStatus: "failed", chunkStatus: "failed", mode: "pr", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "pr", Status: "merged"}},
+		{name: "pr chunk with unready upstream pr conflicts", buildStatus: "failed", chunkStatus: "failed", mode: "pr", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "pr", Status: "running"}, wantErr: true, wantErrIs: model.ErrBuildConflict},
 		{name: "unready dependency conflicts", buildStatus: "failed", chunkStatus: "failed", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "action", Status: "pending"}, wantErr: true, wantErrIs: model.ErrBuildConflict},
 		{name: "ready dependency passes", buildStatus: "failed", chunkStatus: "failed", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "action", Status: "completed"}},
 	}

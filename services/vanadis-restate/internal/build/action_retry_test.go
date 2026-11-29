@@ -204,7 +204,7 @@ func TestRetryActionDispatchRecovery(t *testing.T) {
 			f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
 			ts := httptest.NewServer(f)
 			defer ts.Close()
-			rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+			rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
 			if tc.loseJournal {
 				rt.lostAcks = map[string]error{"retry-action-reconcile": errors.New("reconcile journal lost")}
 			}
@@ -239,4 +239,43 @@ func TestRetryActionDispatchRecovery(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestRetryPRChunkDispatch(t *testing.T) {
+	t.Parallel()
+	st, pool := seededStore(t,
+		[]model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: "failed"}},
+		[]model.VanadisChunk{
+			{ID: "c0", BuildID: "b1", Mode: "pr", Status: "merged"},
+			{ID: "c1", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", PRNumber: 77, Status: "failed", DependsOn: []string{"c0"}, Instructions: "old pr inst"},
+		})
+	defer pool.Close()
+	f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
+	ts := httptest.NewServer(f)
+	defer ts.Close()
+	rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client()), nil, "", "example-owner", nil))
+	req := store.RetryActionChunkRequest{
+		BuildID:                 "b1",
+		ChunkID:                 "c1",
+		ExpectedDispatchID:      "vanadis-c1-turn-0",
+		Reason:                  "fix pr",
+		ExpectedInstructions:    new("old pr inst"),
+		ReplacementInstructions: new("new pr inst"),
+	}
+	got, err := bo.RetryActionChunk(nil, req)
+	require.NoError(t, err)
+	require.Equal(t, store.RetryActionChunkResult{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-1", Accepted: true}, got)
+	b, chunks := loadBuild(t, st, "b1")
+	require.Equal(t, "running", b.Status)
+	require.Equal(t, "running", chunks[1].Status)
+	require.Equal(t, "aerial", chunks[1].Repo)
+	require.Equal(t, 0, chunks[1].PRNumber)
+	require.Equal(t, "new pr inst", chunks[1].Instructions)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	dispatch, ok := f.accepted["vanadis-c1-turn-1"]
+	require.True(t, ok)
+	require.Contains(t, dispatch.Prompt, "Instructions:\nnew pr inst\n")
+	require.True(t, rt.launched["dispatch:vanadis-c1-turn-1"])
 }

@@ -42,9 +42,9 @@ func actionDispatchID(chunk model.VanadisChunk) string {
 	return model.ActionDispatchID(chunk)
 }
 
-// actionLaunchKey preserves legacy acknowledgement keys outside action retries.
+// actionLaunchKey preserves legacy acknowledgement keys outside chunk retries.
 func actionLaunchKey(chunk model.VanadisChunk) string {
-	if chunk.Mode == chunkModeAction && chunk.StallNudges > 0 {
+	if chunk.StallNudges > 0 {
 		// A colon is forbidden in chunk IDs, keeping generation keys disjoint.
 		return "dispatch:" + actionDispatchID(chunk)
 	}

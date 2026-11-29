@@ -1035,9 +1035,15 @@ var actionRepairPRStatuses = map[string]bool{
 // without opening a PR even after the automatic resume.
 const NoPRFailureReason = "chunk turn ended without opening a PR (after one automatic resume)"
 
-// NoPRResumeDispatchID identifies the single automatic resume turn.
-func NoPRResumeDispatchID(chunkID string) string {
-	return fmt.Sprintf("vanadis-%s-nopr-resume-1", strings.TrimSpace(chunkID))
+// NoPRResumeDispatchID identifies the single automatic resume turn for chunk's
+// current retry generation. Generation 0 keeps the legacy ID so in-flight
+// turns continue to match.
+func NoPRResumeDispatchID(chunk model.VanadisChunk) string {
+	cleanID := strings.TrimSpace(chunk.ID)
+	if chunk.StallNudges > 0 {
+		return fmt.Sprintf("vanadis-%s-turn-%d-nopr-resume-1", cleanID, chunk.StallNudges)
+	}
+	return fmt.Sprintf("vanadis-%s-nopr-resume-1", cleanID)
 }
 
 // NoPRTurnAction decides how to react when a PR chunk's turn completes. The
@@ -1060,7 +1066,7 @@ func NoPRTurnAction(chunk model.VanadisChunk, buildStatus, dispatchID string) No
 	switch dispatchID {
 	case model.ActionDispatchID(chunk):
 		return NoPRActionResume
-	case NoPRResumeDispatchID(chunk.ID):
+	case NoPRResumeDispatchID(chunk):
 		return NoPRActionFail
 	}
 	return NoPRActionNone
@@ -1134,7 +1140,7 @@ func (f *Flow) ResumeNoPRChunk(ctx context.Context, bld *model.VanadisBuild, chu
 	}
 	chunk.Effort = store.CapChunkEffort(chunk.Effort)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would stall the chunk.
-	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, NoPRResumeDispatchID(chunk.ID), executor.FormatNoPRResumePrompt(chunk, chunkPrompt), false); err != nil {
+	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, NoPRResumeDispatchID(chunk), executor.FormatNoPRResumePrompt(chunk, chunkPrompt), false); err != nil {
 		return err
 	}
 	banner := fmt.Sprintf("Chunk %d turn ended without a PR — automatic resume dispatched", chunk.ChunkIndex+1)

@@ -222,7 +222,7 @@ func countActiveChunks(chunks []model.VanadisChunk) int {
 
 func isLaunchCandidate(chunk model.VanadisChunk, chunks []model.VanadisChunk, launchedMap map[string]bool) (candidate bool, resuming bool) {
 	s := strings.ToLower(strings.TrimSpace(chunk.Status))
-	res := s == statusRunning && chunk.Mode == chunkModeAction && chunk.StallNudges > 0
+	res := s == statusRunning && (chunk.Mode == chunkModeAction || chunk.Mode == "pr") && chunk.StallNudges > 0
 	unlaunched := s == statusRunning && !launchedMap[actionLaunchKey(chunk)] && chunk.PRNumber == 0
 	if s != statusPending && s != statusQueued && !res && !unlaunched {
 		return false, false

@@ -68,7 +68,6 @@ func TestPostgresVanadisStore_RetryActionChunk(t *testing.T) {
 		{name: "stale identity", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "failed", StallNudges: 2}, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "cancelled parent", buildStatus: "cancelled", chunk: failed, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "pr action", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", Status: "failed", PRNumber: 12}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
-		{name: "pr mode", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "failed"}, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "cancelled selected", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "cancelled"}, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "failed sibling accepted", buildStatus: "failed", chunk: failed, siblings: []model.VanadisChunk{{ID: "c2", Status: "failed"}}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
 		{name: "cancelled sibling accepted", buildStatus: "failed", chunk: failed, siblings: []model.VanadisChunk{{ID: "c2", Status: "cancelled"}}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
@@ -215,6 +214,35 @@ func TestPostgresVanadisStore_RetryActionChunkTransactions(t *testing.T) {
 
 func validRetryResult(result *RetryActionChunkResult) bool {
 	return result != nil && result.DispatchID == "vanadis-c1-turn-1" && result.Accepted
+}
+
+func TestPostgresVanadisStore_RetryPRChunkFields(t *testing.T) {
+	t.Parallel()
+	chunks := []model.VanadisChunk{
+		{ID: "c0", BuildID: "b1", Mode: "pr", Status: "merged"},
+		{ID: "c1", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", PRNumber: 42, Status: "failed", DependsOn: []string{"c0"}, Instructions: "old pr"},
+	}
+	pool := rtOpen(t, "failed", chunks, "", false)
+	st := New(pool, testOwner)
+	req := RetryActionChunkRequest{
+		BuildID:                 "b1",
+		ChunkID:                 "c1",
+		ExpectedDispatchID:      "vanadis-c1-turn-0",
+		Reason:                  "retry",
+		ExpectedInstructions:    new("old pr"),
+		ReplacementInstructions: new("new pr"),
+	}
+	got, err := st.RetryActionChunk(context.Background(), req)
+	if err != nil || !validRetryResult(got) {
+		t.Fatalf("RetryActionChunk() = %+v, err = %v", got, err)
+	}
+	c := loadChunk(t, pool, "c1")
+	if c.Status != "pending" || c.StallNudges != 1 || c.Repo != "aerial" || c.PRNumber != 0 || c.Instructions != "new pr" {
+		t.Fatalf("stored c1 = %+v, want status=pending gen=1 repo=aerial pr=0 instructions=\"new pr\"", c)
+	}
+	if b := loadBuild(t, pool, "b1"); b.Status != "running" {
+		t.Fatalf("build status = %s, want running", b.Status)
+	}
 }
 
 func retryConcurrentRequests(st *Store, req RetryActionChunkRequest, concurrent int) <-chan error {
