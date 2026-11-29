@@ -178,8 +178,8 @@ func prPayload(repo, action string, merged bool, branch, body, mergeableState st
 	if mergeableState == "dirty" {
 		mergeable = "false"
 	}
-	return fmt.Appendf(nil, `{"action":%q,"number":42,"before":%q,"pull_request":{"number":42,"title":"Fix it","state":"open","merged":%t,"merge_commit_sha":%q,"mergeable":%s,"mergeable_state":%q,"body":%q,"user":{"login":"dependabot[bot]"},"head":{"ref":%q,"sha":%q}},"repository":{"full_name":%q},"sender":{"login":"dependabot[bot]"}}`,
-		action, ownedBefore, merged, ownedMerge, mergeable, mergeableState, body, branch, ownedHead, repo)
+	return fmt.Appendf(nil, `{"action":%q,"number":42,"before":%q,"pull_request":{"number":42,"title":"Fix it","state":"open","merged":%t,"merge_commit_sha":%q,"mergeable":%s,"mergeable_state":%q,"body":%q,"user":{"login":"dependabot[bot]"},"head":{"ref":%q,"sha":%q,"repo":{"full_name":%q,"fork":false}}},"repository":{"full_name":%q},"sender":{"login":"dependabot[bot]"}}`,
+		action, ownedBefore, merged, ownedMerge, mergeable, mergeableState, body, branch, ownedHead, repo, repo)
 }
 
 func checkRunPayload(name, status, conclusion string, withPR bool) []byte {
@@ -369,7 +369,8 @@ type restateOwnedGitHubCase struct {
 }
 
 func restateOwnedGitHubCases() []restateOwnedGitHubCase {
-	return append(restateOwnedPullRequestCases(), restateOwnedCheckAndPushCases()...)
+	cases := append(restateOwnedPullRequestCases(), restateOwnedPullRequestSecurityCases()...)
+	return append(cases, restateOwnedCheckAndPushCases()...)
 }
 
 // restateOwnedPullRequestCases covers pull_request rows.
@@ -504,6 +505,41 @@ func restateOwnedPullRequestCases() []restateOwnedGitHubCase {
 	}
 }
 
+func restateOwnedPullRequestSecurityCases() []restateOwnedGitHubCase {
+	return []restateOwnedGitHubCase{
+		{
+			name: "fork pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Fork PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"evil/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"event":"opened"`},
+		},
+		{
+			name: "deleted fork pr with null head repo does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Deleted fork","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":null}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"event":"opened"`},
+		},
+		{
+			name: "untrusted author on same-repo pr with aerial metadata does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Untrusted PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"evil-user"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":false}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"evil-user"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"event":"opened"`},
+		},
+		{
+			name: "fork pr with dependabot branch does not self-register", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Bump","state":"open","user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","sha":"` + ownedHead + `","repo":{"full_name":"evil/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"dependabot[bot]"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"event":"opened"`},
+		},
+		{
+			name: "same-repo pr in forked repository with matching full_name self-registers", wantPRNumber: 42, event: ghEventPullRequest, cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"},
+			body:       []byte(`{"action":"opened","number":42,"pull_request":{"number":42,"title":"Forked repo PR","state":"open","body":` + fmt.Sprintf("%q", aerialBody("aerial", ownedThread)) + `,"user":{"login":"azylman"},"head":{"ref":"feat","sha":"` + ownedHead + `","repo":{"full_name":"azylman/aerial","fork":true}}},"repository":{"full_name":"azylman/aerial"},"sender":{"login":"azylman"}}`),
+			wantPaths:  []string{ownedPRKey + "HandleSelfRegistered/send", ownedPRKey + "HandleOpened/send"},
+			wantBodies: []string{`"target_id":"` + ownedThread + `"`, `"event":"opened"`},
+		},
+	}
+}
+
 // restateOwnedCheckAndPushCases covers check_run, workflow_run, push and
 // the generic webhook rows.
 func restateOwnedCheckAndPushCases() []restateOwnedGitHubCase {
@@ -576,7 +612,7 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 		},
 		{
 			name: "attempt-1 workflow failure with roborev-override triggers workflow rerun", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun,
-			ghBody:    `[{"body":"## roborev-override for ` + ownedHead + `"}]`,
+			ghBody:    `[{"user":{"login":"github-actions[bot]"},"body":"## roborev-override for ` + ownedHead + `"}]`,
 			body:      workflowRunPayloadAttempt("feat", "failure", 1, true),
 			wantPaths: []string{ownedOtherR + "HandleWorkflowRerun/send"},
 			wantBodies: []string{
@@ -584,22 +620,50 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			},
 		},
 		{
+			name: "attempt-1 workflow failure with spoofed roborev-override flows to check failed", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun,
+			ghBody:     `[{"user":{"login":"evil-user"},"body":"## roborev-override for ` + ownedHead + `"}]`,
+			body:       workflowRunPayloadAttempt("feat", "failure", 1, true),
+			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
+		},
+		{
 			name: "attempt-2 workflow failure with roborev-override flows to check failed", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun,
-			ghBody:     `[{"body":"## roborev-override for ` + ownedHead + `"}]`,
+			ghBody:     `[{"user":{"login":"github-actions[bot]"},"body":"## roborev-override for ` + ownedHead + `"}]`,
 			body:       workflowRunPayloadAttempt("feat", "failure", 2, true),
 			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
 		},
 		{
 			name: "dependabot failure self-registration send failure retries", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem}, sendCode: http.StatusServiceUnavailable, wantErr: true,
+			ghBody:    `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:      workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths: []string{ownedOther + "HandleSelfRegistered/send"},
 		},
 		{
 			name: "default-owned dependabot failure self-registers first", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			ghBody:     `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
 			body:       workflowRunPayload("dependabot/go/x", "failure", true),
 			wantPaths:  []string{ownedOther + "HandleSelfRegistered/send", ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
 			wantBodies: []string{`"branch":"dependabot/go/x","title":"","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":"","target_id":"` + ownedSystem + `"}`, `Workflow \"CI\" concluded with failure`},
+		},
+		{
+			name: "fork check_run failure on dependabot branch does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			ghBody:     `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
+			body:       []byte(`{"action":"completed","check_run":{"name":"lint","head_sha":"` + ownedHead + `","status":"completed","conclusion":"failure","html_url":"https://ci/run","output":{"title":"boom"},"pull_requests":[{"number":42,"head":{"ref":"dependabot/go/x","sha":"` + ownedHead + `","repo":{"id":999,"fork":true}},"base":{"ref":"main","sha":"` + ownedBefore + `","repo":{"id":100,"fork":false}}}]},"repository":{"full_name":"azylman/other-repo"}}`),
+			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"event":"ci_failed"`, `"auto_update":`},
+		},
+		{
+			name: "dependabot workflow failure with untrusted api author does not self-register", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem},
+			ghBody:     `{"number":42,"user":{"login":"evil-user"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/other-repo","fork":false}}}`,
+			body:       workflowRunPayload("dependabot/go/x", "failure", true),
+			wantPaths:  []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`Workflow \"CI\" concluded with failure`},
+		},
+		{
+			name: "dependabot workflow failure with transient api error fails before sending check failed", event: ghEventWorkflowRun, cfg: Config{DefaultOwner: true, SystemChannelID: ownedSystem, GitHubAPIURL: "http://127.0.0.1:1"},
+			wantErr: true,
+			body:    workflowRunPayload("dependabot/go/x", "failure", true),
 		},
 		{
 			name: "sha-only workflow success rides the repo sha route", wantBusEvent: "github:ci_passed", event: ghEventWorkflowRun,
