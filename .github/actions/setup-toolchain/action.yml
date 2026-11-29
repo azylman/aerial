@@ -5,14 +5,16 @@ runs:
   steps:
     - name: Set up Monorepo Toolchain
       shell: bash
+      env:
+        RUNNER_ENV: ${{ runner.environment }}
       run: |
         set -euo pipefail
 
-        if [ "${{ runner.environment }}" = "self-hosted" ]; then
+        if [ "$RUNNER_ENV" = "self-hosted" ]; then
           exit 0
         fi
 
-        echo "Hydrating toolchain from ghcr.io/azylman/aerial-github-runner:latest on ${{ runner.environment }} runner..."
+        echo "Hydrating toolchain from ghcr.io/azylman/aerial-github-runner:latest on $RUNNER_ENV runner..."
         IMAGE="ghcr.io/azylman/aerial-github-runner:latest"
         docker pull "$IMAGE"
         CID=$(docker create "$IMAGE")
