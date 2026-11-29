@@ -831,6 +831,26 @@ func (a checklistHandlerAdapter) HandleChecklist(input runner.ChecklistInput) (s
 	return a.updater.Apply(input)
 }
 
+func (a checklistHandlerAdapter) HandoffChecklist() (runner.ChecklistHandoffSnapshot, bool) {
+	snap := a.updater.HandoffSnapshot()
+	if snap == nil || snap.MessageID == "" {
+		return runner.ChecklistHandoffSnapshot{}, false
+	}
+	items := make([]string, 0, len(snap.Items))
+	for _, item := range snap.Items {
+		items = append(items, item.Subject)
+	}
+	return runner.ChecklistHandoffSnapshot{
+		MessageID: snap.MessageID,
+		Items:     items,
+		StartedAt: snap.StartedAt,
+	}, true
+}
+
+func (a checklistHandlerAdapter) DetachChecklist() bool {
+	return a.updater.Detach()
+}
+
 // executeLeaseAttemptCtx runs one lease execution under runCtx.
 //
 //nolint:contextcheck,nolintlint // pool resolution logs on the turn context.

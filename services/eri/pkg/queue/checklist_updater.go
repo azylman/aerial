@@ -77,6 +77,7 @@ type ChecklistUpdater struct {
 	dirty              bool
 	stopped            bool
 	finalized          bool
+	handedOff          bool
 	disabled           bool
 	outcome            ChecklistOutcome
 	messageID          string
@@ -330,7 +331,7 @@ func (u *ChecklistUpdater) Apply(input ChecklistInput) (string, error) {
 	}
 
 	u.mu.Lock()
-	if u.stopped {
+	if u.stopped || u.handedOff {
 		u.mu.Unlock()
 		return "checklist already finalized", nil
 	}
@@ -413,7 +414,7 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 	}
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	if !u.active || len(u.items) == 0 {
+	if !u.active || u.handedOff || len(u.items) == 0 {
 		return nil
 	}
 	return &ChecklistSnapshot{
@@ -424,6 +425,59 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 	}
 }
 
+// HandoffSnapshot returns a copy of the active checklist state for handing off the live Discord card
+// to a Vanadis build. If the initial Discord message has not been posted yet, it flushes synchronously first.
+func (u *ChecklistUpdater) HandoffSnapshot() *ChecklistSnapshot {
+	if u == nil {
+		return nil
+	}
+	u.mu.Lock()
+	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 {
+		u.mu.Unlock()
+		return nil
+	}
+	needFlush := u.messageID == ""
+	u.mu.Unlock()
+
+	if needFlush {
+		u.flushOnce(true)
+	}
+
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 || u.messageID == "" {
+		return nil
+	}
+	return &ChecklistSnapshot{
+		Title:     u.title,
+		Items:     slices.Clone(u.items),
+		MessageID: u.messageID,
+		StartedAt: u.startedAt,
+	}
+}
+
+// Detach idempotently marks the checklist as handed off and stops the background loop without
+// editing or deleting the Discord message. Returns true if this call performed the detach.
+func (u *ChecklistUpdater) Detach() bool {
+	if u == nil {
+		return false
+	}
+	u.mu.Lock()
+	if !u.active || u.stopped || u.handedOff {
+		u.mu.Unlock()
+		return false
+	}
+	u.handedOff = true
+	u.stopped = true
+	u.statusLine = ""
+	u.fallbackStatusLine = ""
+	u.mu.Unlock()
+
+	u.stopOnce.Do(func() { close(u.done) })
+	u.wg.Wait()
+	return true
+}
+
 // StopWithoutFinalize stops the background loop and flushes any pending active updates
 // without transitioning the card to a terminal title (used before retry or auto-resume).
 func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
@@ -431,6 +485,10 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 		return nil
 	}
 	u.mu.Lock()
+	if u.handedOff {
+		u.mu.Unlock()
+		return nil
+	}
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
@@ -453,6 +511,10 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 		return
 	}
 	u.mu.Lock()
+	if u.handedOff {
+		u.mu.Unlock()
+		return
+	}
 	u.stopped = true
 	u.finalized = true
 	u.outcome = outcome
@@ -671,7 +733,7 @@ func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
 
 func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.mu.Lock()
-	if u.disabled || !u.active || (!force && (u.stopped || !u.dirty)) {
+	if u.disabled || u.handedOff || !u.active || (!force && (u.stopped || !u.dirty)) {
 		u.mu.Unlock()
 		return
 	}

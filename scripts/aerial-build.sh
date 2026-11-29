@@ -73,23 +73,23 @@ case "${1:-}" in
             env_tid="$(resolve_tid)"
             [ -z "$env_tid" ] || payload="$(printf '%s' "$payload" | jq -c --arg t "$env_tid" '.thread_id = $t')"
         fi
+        eri_origin=""; claimed_handoff=false
+        if [ -n "${ERI_HOOK_ENDPOINT:-}" ] && [ -n "${ERI_DAEMON_ID:-}" ] && [ -z "$(jq -r '.status_message_id // ""' "$pf" 2>/dev/null || true)" ] && [[ "$ERI_HOOK_ENDPOINT" =~ ^(https?://[^/]+) ]]; then
+            eri_origin="${BASH_REMATCH[1]}"
+            handoff_resp="$(curl -sS --connect-timeout 2 --max-time 5 -H "X-Eri-Daemon: $ERI_DAEMON_ID" "${eri_origin}/internal/checklist/handoff" 2>/dev/null || true)"
+            if [ -n "$handoff_resp" ] && printf '%s' "$handoff_resp" | jq -e '.active == true and (.message_id // "") != ""' >/dev/null 2>&1; then
+                payload="$(printf '%s' "$payload" | jq -c --argjson h "$handoff_resp" '.status_message_id = $h.message_id | (if ($h.started_at // "") != "" then .started_at = $h.started_at else . end) | (if ($h.items | type) == "array" and ($h.items | length) > 0 then .prep_steps = $h.items else . end)')"
+                claimed_handoff=true
+            fi
+        fi
         resp="$(vanadis_req "POST" "/builds" "$payload")"
+        [ "$claimed_handoff" != true ] || curl -sS --connect-timeout 2 --max-time 5 -X POST -H "X-Eri-Daemon: $ERI_DAEMON_ID" "${eri_origin}/internal/checklist/handoff/commit" >/dev/null 2>&1 || true
         if printf '%s' "$resp" | jq empty >/dev/null 2>&1; then
             printf '%s\n' "$resp" | jq 'if .chunks then .chunks |= map({id, chunk_index, mode, repo, title, effort, status, depends_on}) else . end + {"turn_action": "end_turn"}'
         else printf '%s\n' "$resp"; fi
         ;;
-    status)
-        [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }
-        vanadis_req "GET" "/builds/$2"
-        ;;
-    cancel)
-        [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }
-        vanadis_req "POST" "/builds/$2/cancel"
-        ;;
-    -h|--help|help)
-        usage; exit 0
-        ;;
-    *)
-        usage >&2; exit 1
-        ;;
+    status) [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }; vanadis_req "GET" "/builds/$2" ;;
+    cancel) [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }; vanadis_req "POST" "/builds/$2/cancel" ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
 esac

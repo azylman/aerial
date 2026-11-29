@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/eri/pkg/env"
@@ -13,13 +14,15 @@ import (
 )
 
 const (
-	checklistToolName         = "progress_checklist"
-	checklistProtocolVersion  = "2024-11-05"
-	checklistJSONRPCVersion   = "2.0"
-	checklistTextContentType  = "text"
-	maxChecklistRequestBytes  = 1 << 20
-	jsonRPCParseErrorCode     = -32700
-	jsonRPCMethodNotFoundCode = -32601
+	checklistToolName          = "progress_checklist"
+	checklistProtocolVersion   = "2024-11-05"
+	checklistJSONRPCVersion    = "2.0"
+	checklistTextContentType   = "text"
+	checklistHandoffPath       = "/internal/checklist/handoff"
+	checklistHandoffCommitPath = "/internal/checklist/handoff/commit"
+	maxChecklistRequestBytes   = 1 << 20
+	jsonRPCParseErrorCode      = -32700
+	jsonRPCMethodNotFoundCode  = -32601
 )
 
 // ChecklistTurns resolves active turns to their progress checklist handlers.
@@ -39,9 +42,11 @@ func NewChecklistMCPHandler(turns ChecklistTurns) *ChecklistMCPHandler {
 	return &ChecklistMCPHandler{turns: turns}
 }
 
-// Register mounts POST /internal/checklist/mcp on mux behind httpkit.LoopbackOnly.
+// Register mounts POST /internal/checklist/mcp and checklist handoff endpoints on mux behind httpkit.LoopbackOnly.
 func (h *ChecklistMCPHandler) Register(mux *http.ServeMux) {
 	mux.Handle("POST "+env.ChecklistMCPPath, httpkit.LoopbackOnly(h))
+	mux.Handle("GET "+checklistHandoffPath, httpkit.LoopbackOnly(http.HandlerFunc(h.handleHandoff)))
+	mux.Handle("POST "+checklistHandoffCommitPath, httpkit.LoopbackOnly(http.HandlerFunc(h.handleHandoffCommit)))
 }
 
 type checklistRPCRequest struct {
@@ -254,6 +259,50 @@ func (h *ChecklistMCPHandler) resolveHandler(r *http.Request) runner.ChecklistHa
 		return h.turns.ChecklistHandler(daemonID)
 	}
 	return nil
+}
+
+type checklistHandoffResponse struct {
+	Active    bool     `json:"active"`
+	MessageID string   `json:"message_id,omitempty"`
+	Items     []string `json:"items,omitempty"`
+	StartedAt string   `json:"started_at,omitempty"`
+}
+
+func (h *ChecklistMCPHandler) handleHandoff(w http.ResponseWriter, r *http.Request) {
+	handoffer, ok := h.resolveHandler(r).(runner.ChecklistHandoffer)
+	if !ok {
+		httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{Active: false})
+		return
+	}
+	snap, active := handoffer.HandoffChecklist()
+	if !active || snap.MessageID == "" {
+		httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{Active: false})
+		return
+	}
+	items := snap.Items
+	if items == nil {
+		items = []string{}
+	}
+	var startedAt string
+	if !snap.StartedAt.IsZero() {
+		startedAt = snap.StartedAt.UTC().Format(time.RFC3339)
+	}
+	httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{
+		Active:    true,
+		MessageID: snap.MessageID,
+		Items:     items,
+		StartedAt: startedAt,
+	})
+}
+
+func (h *ChecklistMCPHandler) handleHandoffCommit(w http.ResponseWriter, r *http.Request) {
+	var detached bool
+	if handoffer, ok := h.resolveHandler(r).(runner.ChecklistHandoffer); ok {
+		detached = handoffer.DetachChecklist()
+	}
+	httpkit.WriteJSON(w, http.StatusOK, struct {
+		Detached bool `json:"detached"`
+	}{Detached: detached})
 }
 
 func writeChecklistRPCResult(w http.ResponseWriter, id json.RawMessage, result any) {

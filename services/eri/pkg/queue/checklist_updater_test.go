@@ -1175,3 +1175,120 @@ func TestChecklistUpdater_RejectsTitlelessReplacement(t *testing.T) {
 		t.Errorf("existing items mutated after rejected replacement: %+v", snap)
 	}
 }
+
+func TestChecklistUpdater_HandoffAndDetach_NilAndInactive(t *testing.T) {
+	t.Parallel()
+
+	var nilU *ChecklistUpdater
+	if nilU.HandoffSnapshot() != nil {
+		t.Fatal("nil HandoffSnapshot() != nil")
+	}
+	if nilU.Detach() {
+		t.Fatal("nil Detach() = true, want false")
+	}
+
+	spy := newChecklistTransportSpy()
+	inactive := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer inactive.FlushAndStop(ChecklistOutcomeCompleted)
+	if inactive.HandoffSnapshot() != nil {
+		t.Fatal("inactive HandoffSnapshot() != nil")
+	}
+	if inactive.Detach() {
+		t.Fatal("inactive Detach() = true, want false")
+	}
+}
+
+func TestChecklistUpdater_HandoffAndDetach_SyncFlushAndNoOps(t *testing.T) {
+	t.Parallel()
+
+	startedAt := time.Unix(1700000100, 0).UTC()
+	var sendCalls atomic.Int32
+	var editCalls atomic.Int32
+	u := NewChecklistUpdater(nil, "chan-1", nil,
+		WithChecklistCoalesceDelay(time.Hour),
+		WithChecklistNowFunc(func() time.Time { return startedAt }),
+		WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
+			sendCalls.Add(1)
+			return "msg-handoff-1", nil
+		}),
+		WithChecklistEditFunc(func(_, _ string, _ []discordgo.MessageComponent) error {
+			editCalls.Add(1)
+			return nil
+		}),
+	)
+
+	// Apply without waiting for runLoop; HandoffSnapshot must ensure messageID is populated.
+	if _, err := u.Apply(ChecklistInput{Title: "Prep build", Steps: []string{"Inspect code", "Write plan"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+
+	snap := u.HandoffSnapshot()
+	if snap == nil {
+		t.Fatal("expected non-nil HandoffSnapshot")
+	}
+	if snap.MessageID != "msg-handoff-1" {
+		t.Errorf("MessageID = %q, want msg-handoff-1", snap.MessageID)
+	}
+	if snap.Title != "Prep build" || len(snap.Items) != 2 {
+		t.Errorf("unexpected snapshot: %+v", snap)
+	}
+	if !snap.StartedAt.Equal(startedAt) {
+		t.Errorf("StartedAt = %v, want %v", snap.StartedAt, startedAt)
+	}
+	if sendCalls.Load() < 1 {
+		t.Errorf("expected at least 1 send call, got %d", sendCalls.Load())
+	}
+
+	// Detach is idempotent and leaves the Discord message untouched.
+	if !u.Detach() {
+		t.Fatal("first Detach() = false, want true")
+	}
+	if u.Detach() {
+		t.Fatal("second Detach() = true, want false")
+	}
+	if u.HandoffSnapshot() != nil {
+		t.Fatal("HandoffSnapshot() after Detach() != nil")
+	}
+
+	sendsBefore := sendCalls.Load()
+	editsBefore := editCalls.Load()
+
+	// Subsequent lifecycle and mutation calls must be strict no-ops.
+	if reply, err := u.Apply(ChecklistInput{Done: []int{1}}); err != nil || reply != "checklist already finalized" {
+		t.Errorf("Apply after Detach = (%q, %v), want (checklist already finalized, nil)", reply, err)
+	}
+	u.SetStatusLine("should be ignored")
+	u.SetFallbackStatusLine("should also be ignored")
+	if got := u.StopWithoutFinalize(); got != nil {
+		t.Errorf("StopWithoutFinalize after Detach = %+v, want nil", got)
+	}
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	if sendCalls.Load() != sendsBefore {
+		t.Errorf("sendCalls increased after Detach: %d -> %d", sendsBefore, sendCalls.Load())
+	}
+	if editCalls.Load() != editsBefore {
+		t.Errorf("editCalls increased after Detach: %d -> %d", editsBefore, editCalls.Load())
+	}
+}
+
+func TestChecklistUpdater_HandoffWithoutDetachFinalizes(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	if _, err := u.Apply(ChecklistInput{Title: "Failed enqueue", Steps: []string{"Inspect", "Enqueue"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+
+	snap := u.HandoffSnapshot()
+	if snap == nil || snap.MessageID == "" {
+		t.Fatalf("expected active handoff snapshot, got %+v", snap)
+	}
+	// Simulate failed POST /builds: Detach is NOT called, so FlushAndStop finalizes the card.
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+	if got := extractChecklistCard(t, spy.lastComponents()).title; got != "🏁 Failed enqueue" {
+		t.Errorf("finalized title without Detach = %q, want 🏁 Failed enqueue", got)
+	}
+}
