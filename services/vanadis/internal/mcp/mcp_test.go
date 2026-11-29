@@ -280,7 +280,12 @@ func mockMCPRestateHandler(action bool) http.HandlerFunc {
 			_ = json.NewEncoder(w).Encode(model.VanadisBuild{ID: "build-mcp-1", Status: "running"})
 		case strings.Contains(path, "SinkWidget"):
 			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(sinkWidgetResponse{BuildID: "build-mcp-1", MessageID: "msg-sunk-1"})
+			sunk := !strings.Contains(path, "build-mcp-3")
+			msgID := "msg-sunk-1"
+			if !sunk {
+				msgID = ""
+			}
+			_ = json.NewEncoder(w).Encode(sinkWidgetResponse{BuildID: "build-mcp-1", MessageID: msgID, Sunk: sunk})
 		case strings.Contains(path, "UpdateChunk"):
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(model.VanadisChunk{ID: "chunk-2", Status: "pending"})
@@ -444,6 +449,7 @@ func TestMCP_Tools(t *testing.T) {
 		{"sink_build_card", "missing both ids", `{}`, true, "build_id or thread_id is required", fxSeeded},
 		{"sink_build_card", "by build_id", `{"build_id":"build-mcp-1"}`, false, `"status":"sunk"`, fxSeeded},
 		{"sink_build_card", "by thread_id", `{"thread_id":"stateful_medium:discord-1234567890"}`, false, `"message_id":"msg-sunk-1"`, fxSeeded},
+		{"sink_build_card", "not sunk when no new card kept", `{"build_id":"build-mcp-3"}`, false, `"status":"not_sunk"`, fxSeeded},
 		{"sink_build_card", "by thread_id not found", `{"thread_id":"5555555555"}`, true, "no build found for thread", fxSeeded},
 		{"sink_build_card", "build not found", `{"build_id":"b-missing"}`, true, "build not found", fxSeeded},
 	}

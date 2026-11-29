@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -776,6 +777,7 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 		agent     string
 		widgetErr error
 		wantMsgID string
+		wantSunk  bool
 		wantCode  restate.Code
 		wantErr   string
 	}{
@@ -793,21 +795,24 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 			wantErr:  "not found",
 		},
 		{
-			name:      "nil executor returns existing message id",
+			name:      "nil executor returns existing message id with sunk false",
 			nilExec:   true,
 			buildID:   "b-sink",
 			wantMsgID: "msg-old",
+			wantSunk:  false,
 		},
 		{
 			name:      "success sinks card preserves objective banner and propagates agent",
 			buildID:   "b-sink",
 			agent:     "alpha",
 			wantMsgID: "msg-sunk",
+			wantSunk:  true,
 		},
 		{
-			name:      "widget error propagates",
+			name:      "widget error returns non-409 terminal error",
 			buildID:   "b-sink",
 			widgetErr: errors.New("eri down"),
+			wantCode:  http.StatusBadGateway,
 			wantErr:   "eri down",
 		},
 	}
@@ -846,7 +851,7 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 				case tc.buildID == "b-missing":
 					journalErr = store.ErrBuildNotFound
 				case tc.widgetErr != nil:
-					journalErr = tc.widgetErr
+					journalErr = fmt.Errorf("sync widget to eri: %w", tc.widgetErr)
 				}
 				restatetest.ObserveJournalCallback(t, mc, journalErr, tc.wantCode)
 			}
@@ -859,11 +864,12 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 					var term restate.TerminalError
 					require.ErrorAs(t, err, &term)
 					assert.Equal(t, tc.wantCode, term.Code())
+					assert.NotEqual(t, http.StatusConflict, int(term.Code()))
 				}
 				return
 			}
 			require.NoError(t, err)
-			assert.Equal(t, SinkWidgetResponse{BuildID: tc.buildID, MessageID: tc.wantMsgID}, got)
+			assert.Equal(t, SinkWidgetResponse{BuildID: tc.buildID, MessageID: tc.wantMsgID, Sunk: tc.wantSunk}, got)
 			if !tc.nilExec {
 				require.NotNil(t, eri.LastWidget)
 				assert.True(t, eri.LastWidget.ForceSink)

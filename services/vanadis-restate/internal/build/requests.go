@@ -54,4 +54,5 @@ type CompleteChunkResponse = buildplan.CompleteChunkResponse
 type SinkWidgetResponse struct {
 	BuildID   string `json:"build_id"`
 	MessageID string `json:"message_id"`
+	Sunk      bool   `json:"sunk"`
 }

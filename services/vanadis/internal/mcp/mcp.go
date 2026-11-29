@@ -299,6 +299,7 @@ type failChunkResponse = buildplan.FailChunkResponse
 type sinkWidgetResponse struct {
 	BuildID   string `json:"build_id"`
 	MessageID string `json:"message_id"`
+	Sunk      bool   `json:"sunk"`
 }
 
 // ToMCPChunkBriefs projects full chunks into concise MCP listing briefs.
@@ -879,8 +880,13 @@ func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildC
 		return MCPSinkBuildCardOutput{}, err
 	}
 
+	status := "sunk"
+	if !res.Sunk || res.MessageID == "" {
+		status = "not_sunk"
+	}
+
 	return MCPSinkBuildCardOutput{
-		Status:    "sunk",
+		Status:    status,
 		BuildID:   strutil.FirstNonEmpty(res.BuildID, targetBuildID),
 		MessageID: res.MessageID,
 	}, nil

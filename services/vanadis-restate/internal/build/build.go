@@ -538,30 +538,32 @@ func (b *BuildObject) SinkWidget(ctx restate.ObjectContext, _ struct{}) (SinkWid
 		RecordReconcileError(labelSinkWidget, err)
 		return SinkWidgetResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
 	}
-	msgID, err := RunJournaled(ctx, labelSinkWidget, "sink-widget", func(rc restate.RunContext) (string, error) {
+	res, err := RunJournaled(ctx, labelSinkWidget, "sink-widget", func(rc restate.RunContext) (SinkWidgetResponse, error) {
 		bld, chunks, err := b.store.GetBuild(rc, buildID)
 		if err != nil {
-			return "", err
+			return SinkWidgetResponse{}, err
 		}
 		if bld == nil {
-			return "", store.ErrBuildNotFound
+			return SinkWidgetResponse{}, store.ErrBuildNotFound
 		}
 		if b.executor == nil {
-			return bld.StatusMessageID, nil
+			return SinkWidgetResponse{BuildID: buildID, MessageID: bld.StatusMessageID, Sunk: false}, nil
 		}
 		sinkCtx := context.Context(rc)
 		if strings.TrimSpace(bld.Agent) != "" {
 			sinkCtx = ericlient.WithAgent(rc, bld.Agent)
 		}
-		return b.executor.ForceSinkBuildWidget(sinkCtx, b.store, *bld, chunks)
+		msgID, sErr := b.executor.ForceSinkBuildWidget(sinkCtx, b.store, *bld, chunks)
+		if sErr != nil {
+			return SinkWidgetResponse{}, restate.ToTerminalError(sErr, restate.WithErrorCode(http.StatusBadGateway))
+		}
+		sunk := msgID != "" && msgID != bld.StatusMessageID
+		return SinkWidgetResponse{BuildID: buildID, MessageID: msgID, Sunk: sunk}, nil
 	})
 	if err != nil {
 		return SinkWidgetResponse{}, ToTerminalErr(err)
 	}
-	return SinkWidgetResponse{
-		BuildID:   buildID,
-		MessageID: msgID,
-	}, nil
+	return res, nil
 }
 
 // Cancel cancels the active build and clears Restate state.
