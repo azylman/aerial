@@ -434,15 +434,7 @@ func updateChecklistOnToolCall(cu *ChecklistUpdater, toolName, commandName strin
 	if toolName == "" && commandName == "" {
 		return
 	}
-	cu.SetStatusLine("")
 	cu.SetFallbackStatusLine(FormatToolActivity(toolName, commandName))
-}
-
-func updateChecklistOnToolCompleted(cu *ChecklistUpdater, toolName string) {
-	if cu == nil || !cu.IsActive() || isChecklistTool(toolName) {
-		return
-	}
-	cu.SetFallbackStatusLine("")
 }
 
 func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *ChecklistUpdater) *runner.BufferingTurnSink {
@@ -477,7 +469,6 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 				}
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolName: toolName})
 			}
-			updateChecklistOnToolCompleted(checklistUpdater, toolName)
 		},
 		OnSkillActivated: func(skillName, source string) { metrics.RecordSkillActivation(skillName, source) },
 		OnStepText: func(text string) {
