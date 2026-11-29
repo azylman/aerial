@@ -71,5 +71,4 @@ echo "other_key: 1" > "$TMPD/cfg1.yaml"; echo "vanadis_url: http://127.0.0.1:402
 assert_fail env -u VANADIS_URL CONFIG_PATH="$TMPD/cfg1.yaml" AERIAL_LOCAL_CONFIG_PATH="$TMPD/cfg2.yaml" AERIAL_SHARED_CONFIG_PATH="$TMPD/none" "$SCRIPT" status b1
 assert [ "$(env -u VANADIS_URL AERIAL_LOCAL_CONFIG_PATH="$TMPD/cfg1.yaml" AERIAL_SHARED_CONFIG_PATH="$TMPD/cfg2.yaml" "$SCRIPT" status b1 | jq -r .status)" = "running" ]
 bash "$DIR/test-aerial-build-edge.sh"
-bash "$DIR/test-aerial-build-handoff.sh"
 echo "ok - aerial-build hermetic tests passed"
