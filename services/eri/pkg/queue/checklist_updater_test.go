@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -245,7 +246,16 @@ type checklistMutationCase struct {
 func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	t.Helper()
 	spy := newChecklistTransportSpy()
-	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	startedAt := time.Unix(1700000000, 0)
+	updatedAt := time.Unix(1700000015, 0)
+	var clockCalls atomic.Int32
+	opts := append(spy.options(0), WithChecklistNowFunc(func() time.Time {
+		if clockCalls.Add(1) == 1 {
+			return startedAt
+		}
+		return updatedAt
+	}))
+	u := NewChecklistUpdater(nil, "chan-1", nil, opts...)
 	defer u.FlushAndStop(ChecklistOutcomeCompleted)
 
 	var lastReply string
@@ -278,8 +288,9 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	if card.color != 0xA855F7 {
 		t.Errorf("active color = %#x, want %#x", card.color, 0xA855F7)
 	}
-	if card.footer != tc.wantFooter {
-		t.Errorf("footer = %q, want %q", card.footer, tc.wantFooter)
+	wantFullFooter := fmt.Sprintf("%s · Started <t:%d:R> · Updated <t:%d:R>", tc.wantFooter, startedAt.Unix(), updatedAt.Unix())
+	if card.footer != wantFullFooter {
+		t.Errorf("footer = %q, want %q", card.footer, wantFullFooter)
 	}
 	for _, sub := range tc.wantDesc {
 		if !strings.Contains(card.desc, sub) {
@@ -367,6 +378,15 @@ type checklistOutcomeCase struct {
 func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 	t.Helper()
 	spy := newChecklistTransportSpy()
+	startedAt := time.Unix(1700000000, 0)
+	finishedAt := time.Unix(1700000095, 0)
+	var clockCalls atomic.Int32
+	opts := append(spy.options(time.Hour), WithChecklistNowFunc(func() time.Time {
+		if clockCalls.Add(1) == 1 {
+			return startedAt
+		}
+		return finishedAt
+	}))
 	var activateCount atomic.Int32
 	var u *ChecklistUpdater
 	u = NewChecklistUpdater(nil, "chan-1", func() {
@@ -375,7 +395,7 @@ func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 			t.Error("expected IsActive() == true inside onActivate")
 		}
 		activateCount.Add(1)
-	}, spy.options(time.Hour)...)
+	}, opts...)
 
 	if _, err := u.Apply(ChecklistInput{Steps: tc.steps, Done: tc.done}); err != nil {
 		t.Fatalf("Apply error: %v", err)
@@ -397,8 +417,9 @@ func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 	if final.color != tc.wantColor {
 		t.Errorf("final color = %#x, want %#x", final.color, tc.wantColor)
 	}
-	if final.footer != tc.wantFooter {
-		t.Errorf("final footer = %q, want %q", final.footer, tc.wantFooter)
+	wantFullFooter := fmt.Sprintf("%s · Started <t:%d:R> · Duration 1m 35s", tc.wantFooter, startedAt.Unix())
+	if final.footer != wantFullFooter {
+		t.Errorf("final footer = %q, want %q", final.footer, wantFullFooter)
 	}
 	if !strings.Contains(final.desc, tc.wantContain) {
 		t.Errorf("final description missing %q: %s", tc.wantContain, final.desc)
@@ -849,7 +870,9 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	t.Parallel()
 
 	spy1 := newChecklistTransportSpy()
-	u1 := NewChecklistUpdater(nil, "chan-1", nil, spy1.options(0)...)
+	startedAt := time.Unix(1700000000, 0)
+	opts1 := append(spy1.options(0), WithChecklistNowFunc(func() time.Time { return startedAt }))
+	u1 := NewChecklistUpdater(nil, "chan-1", nil, opts1...)
 	if _, err := u1.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
@@ -858,6 +881,9 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	snap := u1.StopWithoutFinalize()
 	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
 		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
+	}
+	if !snap.StartedAt.Equal(startedAt) {
+		t.Fatalf("snapshot StartedAt = %v, want %v", snap.StartedAt, startedAt)
 	}
 	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "⚡ Working..." {
 		t.Fatalf("expected paused card title ⚡ Working..., got %+v", got)
@@ -870,6 +896,7 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	u2 := NewChecklistUpdater(nil, "chan-1", nil,
 		WithChecklistCoalesceDelay(0),
 		WithChecklistSnapshot(snap),
+		WithChecklistNowFunc(func() time.Time { return startedAt.Add(65 * time.Second) }),
 		WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
 			mu.Lock()
 			sentCount++
@@ -885,6 +912,9 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	)
 	if reply, err := u2.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil || reply != "ok" {
 		t.Fatalf("resumed Apply(Done) = (%q, %v), want (ok, nil)", reply, err)
+	}
+	if gotSnap := u2.Snapshot(); gotSnap == nil || !gotSnap.StartedAt.Equal(startedAt) {
+		t.Fatalf("restored Snapshot().StartedAt = %v, want %v", gotSnap, startedAt)
 	}
 	u2.FlushAndStop(ChecklistOutcomeCompleted)
 
@@ -1019,4 +1049,31 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
 	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
 	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
+}
+
+func TestFormatChecklistDuration(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		d    time.Duration
+		want string
+	}{
+		{name: "negative", d: -5 * time.Second, want: "0s"},
+		{name: "zero", d: 0, want: "0s"},
+		{name: "seconds", d: 42 * time.Second, want: "42s"},
+		{name: "exact minutes", d: 3 * time.Minute, want: "3m"},
+		{name: "minutes and seconds", d: 2*time.Minute + 15*time.Second, want: "2m 15s"},
+		{name: "exact hours", d: 2 * time.Hour, want: "2h"},
+		{name: "hours and minutes", d: 1*time.Hour + 25*time.Minute + 10*time.Second, want: "1h 25m"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := formatChecklistDuration(tc.d); got != tc.want {
+				t.Errorf("formatChecklistDuration(%v) = %q, want %q", tc.d, got, tc.want)
+			}
+		})
+	}
 }
