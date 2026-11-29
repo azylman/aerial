@@ -28,10 +28,24 @@ type ActiveTurnOwner interface {
 	ActiveTurn() ActiveTurn
 }
 
+// ChecklistInput mirrors the progress_checklist MCP tool arguments for runner handlers.
+type ChecklistInput struct {
+	Steps []string
+	Add   []string
+	Start int
+	Done  []int
+}
+
+// ChecklistHandler handles progress_checklist MCP tool calls for an active turn.
+type ChecklistHandler interface {
+	HandleChecklist(input ChecklistInput) (string, error)
+}
+
 type activeTurnEntry struct {
-	turn  ActiveTurn
-	sc    trace.SpanContext
-	tools ToolSpanSource // the executing attempt's tool spans; nil until attached
+	turn      ActiveTurn
+	sc        trace.SpanContext
+	tools     ToolSpanSource   // the executing attempt's tool spans; nil until attached
+	checklist ChecklistHandler // optional progress checklist handler; nil until attached
 }
 
 // ActiveTurnRegistry maps daemons to the span context of the turn they are executing and to
@@ -69,6 +83,45 @@ func (r *ActiveTurnRegistry) SetToolSpans(daemonID string, src ToolSpanSource) {
 		e.tools = src
 		r.entries[daemonID] = e
 	}
+}
+
+// SetChecklistHandler attaches a progress checklist handler to daemonID's executing turn.
+// It is a no-op unless Set registered daemonID.
+func (r *ActiveTurnRegistry) SetChecklistHandler(daemonID string, h ChecklistHandler) {
+	if r == nil || daemonID == "" {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e, ok := r.entries[daemonID]; ok {
+		e.checklist = h
+		r.entries[daemonID] = e
+	}
+}
+
+// ChecklistHandler returns the progress checklist handler attached to daemonID's active turn.
+func (r *ActiveTurnRegistry) ChecklistHandler(daemonID string) ChecklistHandler {
+	if r == nil || daemonID == "" {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.entries[daemonID].checklist
+}
+
+// ChecklistHandlerByTurnID returns the progress checklist handler for the active turn with turnID.
+func (r *ActiveTurnRegistry) ChecklistHandlerByTurnID(turnID string) ChecklistHandler {
+	if r == nil || turnID == "" {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for _, e := range r.entries {
+		if e.turn.TurnID == turnID {
+			return e.checklist
+		}
+	}
+	return nil
 }
 
 // ToolSpan claims the execute_tool span behind an MCP request from daemonID (see
