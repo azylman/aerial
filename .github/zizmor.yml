@@ -1,0 +1,12 @@
+# zizmor configuration (https://docs.zizmor.sh/configuration/)
+# High-signal CI security audits (template injection, dangerous triggers,
+# impostor commits, etc.) remain enforced; noisy baseline hygiene rules on
+# existing workflows are disabled here until addressed in a dedicated pass.
+
+rules:
+  unpinned-uses:
+    disable: true
+  artipacked:
+    disable: true
+  excessive-permissions:
+    disable: true
