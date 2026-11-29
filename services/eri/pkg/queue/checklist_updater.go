@@ -10,6 +10,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
@@ -37,15 +38,10 @@ const (
 	MaxChecklistItems             = 12
 	MaxChecklistStepRunes         = 120
 	MaxChecklistTitleRunes        = 80
-	MaxChecklistDescriptionRunes  = 4000
+	MaxChecklistDescriptionRunes  = progresscard.MaxTextRunes
 	MaxChecklistStatusLineRunes   = 300
 	DefaultChecklistCoalesce      = 2 * time.Second
 	ChecklistContainerComponentID = 900101
-
-	checklistColorActive      = 0xA855F7
-	checklistColorDone        = 0x10B981
-	checklistColorFinished    = 0xF59E0B
-	checklistColorInterrupted = 0xEF4444
 )
 
 // ChecklistItem represents a single ordered step in a turn's progress checklist.
@@ -539,25 +535,19 @@ func checklistMarker(status ChecklistStatus) string {
 	}
 }
 
-func formatChecklistDuration(d time.Duration) string {
-	secs := int(max(d, 0).Round(time.Second).Seconds())
-	switch {
-	case secs < 60:
-		return fmt.Sprintf("%ds", secs)
-	case secs < 3600:
-		if secs%60 == 0 {
-			return fmt.Sprintf("%dm", secs/60)
-		}
-		return fmt.Sprintf("%dm %ds", secs/60, secs%60)
+func checklistRowStage(status ChecklistStatus) progresscard.Stage {
+	switch status {
+	case ChecklistStatusCompleted:
+		return progresscard.StageDone
+	case ChecklistStatusInProgress:
+		return progresscard.StageInProgress
 	default:
-		if (secs%3600)/60 == 0 {
-			return fmt.Sprintf("%dh", secs/3600)
-		}
-		return fmt.Sprintf("%dh %dm", secs/3600, (secs%3600)/60)
+		return progresscard.StagePending
 	}
 }
 
 func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent, string) {
+	rows := make([]progresscard.Row, 0, len(u.items))
 	lines := make([]string, 0, len(u.items)+2)
 	doneCount := 0
 	for _, item := range u.items {
@@ -565,7 +555,12 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 			doneCount++
 		}
 		redactedSubject := delivery.RedactOutbound(item.Subject)
-		lines = append(lines, fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(redactedSubject, MaxChecklistStepRunes)))
+		text := fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(redactedSubject, MaxChecklistStepRunes))
+		rows = append(rows, progresscard.Row{
+			Stage: checklistRowStage(item.Status),
+			Text:  text,
+		})
+		lines = append(lines, text)
 	}
 
 	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
@@ -573,31 +568,33 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 	if activeStatus == "" {
 		activeStatus = u.fallbackStatusLine
 	}
+	var statusQuote string
 	if !u.finalized && !allCompleted && activeStatus != "" {
 		redactedStatus := strings.Join(strings.Fields(delivery.RedactOutbound(activeStatus)), " ")
 		if redactedStatus != "" {
-			lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
+			statusQuote = "> " + capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes)
+			lines = append(lines, "", statusQuote)
 		}
 	}
 
 	customTitle := capChecklistRunes(strings.Join(strings.Fields(delivery.RedactOutbound(u.title)), " "), MaxChecklistTitleRunes)
 	emoji := "⚡"
 	fallback := "Working..."
-	color := checklistColorActive
+	color := progresscard.ColorActive
 	if u.finalized {
 		switch {
 		case allCompleted:
 			emoji = "✅"
 			fallback = "Done"
-			color = checklistColorDone
+			color = progresscard.ColorDone
 		case u.outcome == ChecklistOutcomeError:
 			emoji = "❌"
 			fallback = "Interrupted"
-			color = checklistColorInterrupted
+			color = progresscard.ColorError
 		default:
 			emoji = "🏁"
 			fallback = "Finished"
-			color = checklistColorFinished
+			color = progresscard.ColorWarning
 		}
 	}
 	title := emoji + " " + fallback
@@ -614,21 +611,18 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 	}
 	var footerText string
 	if u.finalized {
-		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Duration %s", baseProgress, started.Unix(), formatChecklistDuration(now.Sub(started)))
+		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Duration %s", baseProgress, started.Unix(), progresscard.FormatDuration(now.Sub(started)))
 	} else {
 		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Updated <t:%d:R>", baseProgress, started.Unix(), now.Unix())
 	}
-	components := []discordgo.MessageComponent{
-		&discordgo.Container{
-			ID:          ChecklistContainerComponentID,
-			AccentColor: &color,
-			Components: []discordgo.MessageComponent{
-				&discordgo.TextDisplay{Content: "### " + title},
-				&discordgo.TextDisplay{Content: desc},
-				&discordgo.TextDisplay{Content: "-# " + footerText},
-			},
-		},
-	}
+	components := progresscard.Render(progresscard.Card{
+		ContainerID: ChecklistContainerComponentID,
+		AccentColor: color,
+		Header:      "### " + title,
+		Rows:        rows,
+		StatusQuote: statusQuote,
+		Footer:      "-# " + footerText,
+	})
 	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, baseProgress)
 	return components, renderKey
 }

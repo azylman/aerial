@@ -109,10 +109,10 @@ func extractChecklistCard(t *testing.T, components []discordgo.MessageComponent)
 	if container.AccentColor == nil {
 		t.Fatal("expected non-nil Container.AccentColor")
 	}
-	if len(container.Components) != 3 {
-		t.Fatalf("expected 3 TextDisplay items in Container, got %d", len(container.Components))
+	if len(container.Components) < 2 {
+		t.Fatalf("expected at least 2 TextDisplay items in Container, got %d", len(container.Components))
 	}
-	var texts [3]string
+	texts := make([]string, len(container.Components))
 	for i, c := range container.Components {
 		td, ok := c.(*discordgo.TextDisplay)
 		if !ok || td == nil {
@@ -120,17 +120,19 @@ func extractChecklistCard(t *testing.T, components []discordgo.MessageComponent)
 		}
 		texts[i] = td.Content
 	}
-	if !strings.HasPrefix(texts[0], "### ") {
-		t.Fatalf("title TextDisplay = %q, want ### prefix", texts[0])
+	header := texts[0]
+	footer := texts[len(texts)-1]
+	if !strings.HasPrefix(header, "### ") {
+		t.Fatalf("title TextDisplay = %q, want ### prefix", header)
 	}
-	if !strings.HasPrefix(texts[2], "-# ") {
-		t.Fatalf("footer TextDisplay = %q, want -# prefix", texts[2])
+	if !strings.HasPrefix(footer, "-# ") {
+		t.Fatalf("footer TextDisplay = %q, want -# prefix", footer)
 	}
 	return checklistCardFields{
-		title:  strings.TrimPrefix(texts[0], "### "),
+		title:  strings.TrimPrefix(header, "### "),
 		color:  *container.AccentColor,
-		desc:   texts[1],
-		footer: strings.TrimPrefix(texts[2], "-# "),
+		desc:   strings.Join(texts[1:len(texts)-1], "\n"),
+		footer: strings.TrimPrefix(footer, "-# "),
 	}
 }
 
@@ -1071,33 +1073,6 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
 	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
 	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
-}
-
-func TestFormatChecklistDuration(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		d    time.Duration
-		want string
-	}{
-		{name: "negative", d: -5 * time.Second, want: "0s"},
-		{name: "zero", d: 0, want: "0s"},
-		{name: "seconds", d: 42 * time.Second, want: "42s"},
-		{name: "exact minutes", d: 3 * time.Minute, want: "3m"},
-		{name: "minutes and seconds", d: 2*time.Minute + 15*time.Second, want: "2m 15s"},
-		{name: "exact hours", d: 2 * time.Hour, want: "2h"},
-		{name: "hours and minutes", d: 1*time.Hour + 25*time.Minute + 10*time.Second, want: "1h 25m"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := formatChecklistDuration(tc.d); got != tc.want {
-				t.Errorf("formatChecklistDuration(%v) = %q, want %q", tc.d, got, tc.want)
-			}
-		})
-	}
 }
 
 func TestChecklistUpdater_CustomTitle(t *testing.T) {

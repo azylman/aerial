@@ -12,13 +12,13 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
 
@@ -979,13 +979,13 @@ func AccentColor(status string) int {
 	norm := strings.ToLower(strings.TrimSpace(status))
 	switch norm {
 	case statusCompleted, statusDeployed, dispatchStatusSuccess, "green":
-		return 0x10B981 // emerald
+		return progresscard.ColorDone
 	case statusFailed, statusCIFailed, statusDeployFailed, statusConflict, statusClosed, statusError, "cancelled_error":
-		return 0xEF4444 // crimson
+		return progresscard.ColorError
 	case statusPaused, statusStalled, statusCancelled:
-		return 0xF59E0B // amber
+		return progresscard.ColorWarning
 	default:
-		return 0xA855F7 // purple
+		return progresscard.ColorActive
 	}
 }
 
@@ -1020,27 +1020,7 @@ func NormalizeRepo(owner, repo string) (fullRepo string, shortRepo string) {
 
 // FormatChunkDuration formats a chunk execution duration into a concise human-readable string.
 func FormatChunkDuration(d time.Duration) string {
-	if d < 0 {
-		d = 0
-	}
-	totalSecs := int(d.Round(time.Second).Seconds())
-	if totalSecs < 60 {
-		return fmt.Sprintf("%ds", totalSecs)
-	}
-	if totalSecs < 3600 {
-		mins := totalSecs / 60
-		secs := totalSecs % 60
-		if secs == 0 {
-			return fmt.Sprintf("%dm", mins)
-		}
-		return fmt.Sprintf("%dm %ds", mins, secs)
-	}
-	hours := totalSecs / 3600
-	mins := (totalSecs % 3600) / 60
-	if mins == 0 {
-		return fmt.Sprintf("%dh", hours)
-	}
-	return fmt.Sprintf("%dh %dm", hours, mins)
+	return progresscard.FormatDuration(d)
 }
 
 func formatChunkRuntimeSuffix(c ericlient.StatusWidgetChunk) string {
@@ -1163,7 +1143,18 @@ func isChunkTerminal(status string) bool {
 	}
 }
 
-func buildWidgetChunkComponent(owner string, c ericlient.StatusWidgetChunk) discordgo.MessageComponent {
+func widgetRowStage(status string) progresscard.Stage {
+	switch widgetChunkStage(status) {
+	case widgetStageDone:
+		return progresscard.StageDone
+	case widgetStageInProgress:
+		return progresscard.StageInProgress
+	default:
+		return progresscard.StagePending
+	}
+}
+
+func buildWidgetChunkRow(owner string, c ericlient.StatusWidgetChunk) progresscard.Row {
 	badge := statusBadge(c.Status)
 	fullRepo, shortRepo := NormalizeRepo(owner, c.Repo)
 	repoTag := shortRepo
@@ -1181,24 +1172,15 @@ func buildWidgetChunkComponent(owner string, c ericlient.StatusWidgetChunk) disc
 	}
 	rowText += formatChunkActiveStepLines(step)
 
+	row := progresscard.Row{
+		Stage: widgetRowStage(c.Status),
+		Text:  rowText,
+	}
 	if c.PRNumber > 0 && fullRepo != "" {
-		prURL := fmt.Sprintf("https://github.com/%s/pull/%d", fullRepo, c.PRNumber)
-		return &discordgo.Section{
-			Components: []discordgo.MessageComponent{
-				&discordgo.TextDisplay{
-					Content: rowText,
-				},
-			},
-			Accessory: &discordgo.Button{
-				Style: discordgo.LinkButton,
-				Label: fmt.Sprintf("PR #%d ↗", c.PRNumber),
-				URL:   prURL,
-			},
-		}
+		row.LinkLabel = fmt.Sprintf("PR #%d ↗", c.PRNumber)
+		row.LinkURL = fmt.Sprintf("https://github.com/%s/pull/%d", fullRepo, c.PRNumber)
 	}
-	return &discordgo.TextDisplay{
-		Content: rowText,
-	}
+	return row
 }
 
 func resolveWidgetStartedAt(req ericlient.StatusWidgetRequest) time.Time {
@@ -1268,205 +1250,20 @@ func formatWidgetFooterText(req ericlient.StatusWidgetRequest, now time.Time) st
 	return fmt.Sprintf("*%sUpdated <t:%d:R>*", progressPrefix, now.Unix())
 }
 
-// Discord Components V2 per-message limits: total components (nested ones
-// included) and total TextDisplay characters.
-const (
-	maxWidgetComponents = 40
-	maxWidgetTextRunes  = 4000
-)
-
-// widgetRow is one rendered chunk row tagged with its widget lifecycle stage.
-type widgetRow struct {
-	stage     int
-	component discordgo.MessageComponent
-}
-
-// widgetStagePriority lists the stages in the order rows keep their place when
-// the card overflows: in-progress (incl. failed) first, then done, then pending.
-var widgetStagePriority = [...]int{widgetStageInProgress, widgetStageDone, widgetStagePending}
-
-// widgetComponentCount counts c and every nested component, as Discord does.
-func widgetComponentCount(c discordgo.MessageComponent) int {
-	switch v := c.(type) {
-	case *discordgo.Section:
-		n := 1
-		for _, child := range v.Components {
-			n += widgetComponentCount(child)
-		}
-		if v.Accessory != nil {
-			n++
-		}
-		return n
-	default:
-		return 1
-	}
-}
-
-// widgetTextRunes totals the TextDisplay content runes in comps, including Section text.
-func widgetTextRunes(comps []discordgo.MessageComponent) int {
-	n := 0
-	for _, c := range comps {
-		switch v := c.(type) {
-		case *discordgo.TextDisplay:
-			n += utf8.RuneCountInString(v.Content)
-		case *discordgo.Section:
-			n += widgetTextRunes(v.Components)
-		}
-	}
-	return n
-}
-
-// widgetFoldText is the single line that replaces rows folded out of a stage.
-func widgetFoldText(stage, n int) string {
-	switch stage {
-	case widgetStageInProgress:
-		return fmt.Sprintf("🔨 *+%d more active chunks*", n)
-	case widgetStageDone:
-		return fmt.Sprintf("✅ *+%d more completed chunks*", n)
-	default:
-		return fmt.Sprintf("⏳ *+%d more pending chunks*", n)
-	}
-}
-
-// assembleWidgetRows renders the kept rows in order; each stage with folded rows
-// gets its fold line at the position of that stage's last row.
-func assembleWidgetRows(rows []widgetRow, keep []bool) []discordgo.MessageComponent {
-	var dropped [widgetStagePending + 1]int
-	last := map[int]int{}
-	for i, r := range rows {
-		last[r.stage] = i
-		if !keep[i] {
-			dropped[r.stage]++
-		}
-	}
-	out := make([]discordgo.MessageComponent, 0, len(rows))
-	for i, r := range rows {
-		if keep[i] {
-			out = append(out, r.component)
-		}
-		if last[r.stage] == i && dropped[r.stage] > 0 {
-			out = append(out, &discordgo.TextDisplay{Content: widgetFoldText(r.stage, dropped[r.stage])})
-		}
-	}
-	return out
-}
-
-// fitWidgetRows returns the chunk rows that fit beside fixedComponents and
-// fixedRunes within maxWidgetComponents and maxWidgetTextRunes. Rows that fit
-// already are returned unchanged. Otherwise rows are kept by stage priority in
-// plan order, and each stage's overflow folds into one summary line.
-func fitWidgetRows(rows []widgetRow, fixedComponents, fixedRunes int) []discordgo.MessageComponent {
-	all := make([]discordgo.MessageComponent, 0, len(rows))
-	total := fixedComponents
-	for _, r := range rows {
-		all = append(all, r.component)
-		total += widgetComponentCount(r.component)
-	}
-	if total <= maxWidgetComponents && fixedRunes+widgetTextRunes(all) <= maxWidgetTextRunes {
-		return all
-	}
-
-	byStage := map[int][]int{}
-	for i, r := range rows {
-		byStage[r.stage] = append(byStage[r.stage], i)
-	}
-	keep := make([]bool, len(rows))
-	remaining := maxWidgetComponents - fixedComponents
-	for p, stage := range widgetStagePriority {
-		// Every later non-empty stage can always fall back to one fold line.
-		reserve := 0
-		for _, later := range widgetStagePriority[p+1:] {
-			if len(byStage[later]) > 0 {
-				reserve++
-			}
-		}
-		idxs := byStage[stage]
-		kept := 0
-		for k, i := range idxs {
-			more := 0
-			if k < len(idxs)-1 {
-				more = 1
-			}
-			cost := widgetComponentCount(rows[i].component)
-			if remaining-cost < more+reserve {
-				break
-			}
-			keep[i] = true
-			remaining -= cost
-			kept++
-		}
-		if kept < len(idxs) {
-			remaining--
-		}
-	}
-
-	out := assembleWidgetRows(rows, keep)
-	for fixedRunes+widgetTextRunes(out) > maxWidgetTextRunes && dropLastWidgetRow(rows, keep) {
-		out = assembleWidgetRows(rows, keep)
-	}
-	return out
-}
-
-// dropLastWidgetRow unkeeps the last kept row of the lowest-priority stage that
-// still has one, reporting whether any row was dropped.
-func dropLastWidgetRow(rows []widgetRow, keep []bool) bool {
-	for p := len(widgetStagePriority) - 1; p >= 0; p-- {
-		for i := len(rows) - 1; i >= 0; i-- {
-			if keep[i] && rows[i].stage == widgetStagePriority[p] {
-				keep[i] = false
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // BuildStatusWidgetComponents constructs a Components V2 Container message
 // component; owner qualifies bare chunk repos in PR links.
 func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest, now time.Time) ([]discordgo.MessageComponent, error) {
-	color := AccentColor(req.Status)
-	var containerComponents []discordgo.MessageComponent
-
-	// Header TextDisplay
-	headerText := buildWidgetHeaderText(req)
-	containerComponents = append(containerComponents, &discordgo.TextDisplay{
-		Content: strings.TrimSpace(headerText),
-	})
-
-	// Optional Banner
-	if strings.TrimSpace(req.Banner) != "" {
-		containerComponents = append(containerComponents, &discordgo.TextDisplay{
-			Content: strings.TrimSpace(req.Banner),
-		})
-	}
-
-	// Fold older done chunks into one summary line, then fit the remaining rows
-	// within Discord's per-message component and text limits.
 	chunks, summaryText := collapseCompletedWidgetChunks(req.Chunks)
-	if summaryText != "" {
-		containerComponents = append(containerComponents, &discordgo.TextDisplay{
-			Content: summaryText,
-		})
-	}
-
-	rows := make([]widgetRow, 0, len(chunks))
+	rows := make([]progresscard.Row, 0, len(chunks))
 	for _, c := range chunks {
-		rows = append(rows, widgetRow{stage: widgetChunkStage(c.Status), component: buildWidgetChunkComponent(owner, c)})
+		rows = append(rows, buildWidgetChunkRow(owner, c))
 	}
-
-	footer := &discordgo.TextDisplay{
-		Content: formatWidgetFooterText(req, now),
-	}
-	// Container + header/banner/summary + footer.
-	fixedComponents := 1 + len(containerComponents) + 1
-	fixedRunes := widgetTextRunes(containerComponents) + utf8.RuneCountInString(footer.Content)
-	containerComponents = append(containerComponents, fitWidgetRows(rows, fixedComponents, fixedRunes)...)
-	containerComponents = append(containerComponents, footer)
-
-	container := &discordgo.Container{
-		AccentColor: &color,
-		Components:  containerComponents,
-	}
-
-	return []discordgo.MessageComponent{container}, nil
+	return progresscard.Render(progresscard.Card{
+		AccentColor: AccentColor(req.Status),
+		Header:      buildWidgetHeaderText(req),
+		Banner:      req.Banner,
+		Summary:     summaryText,
+		Rows:        rows,
+		Footer:      formatWidgetFooterText(req, now),
+	}), nil
 }
