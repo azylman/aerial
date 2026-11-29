@@ -284,3 +284,44 @@ func TestBufferingTurnSink_WaitContextCancelled(t *testing.T) {
 		t.Errorf("expected DeadlineExceeded, got %v", err)
 	}
 }
+
+func TestBufferingTurnSink_OnStepText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		events []purgeEvent
+		want   []string
+	}{
+		{
+			name:   "accumulates within step and resets on step start and tool call",
+			events: []purgeEvent{purgeDelta("Checking "), purgeDelta("logs."), purgeStep(2), purgeDelta("Reading "), purgeToolCall(), purgeDelta("Done.")},
+			want:   []string{"Checking ", "Checking logs.", "Reading ", "Done."},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var got []string
+			sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
+				OnStepText: func(accumulated string) {
+					got = append(got, accumulated)
+				},
+			})
+			for _, ev := range tc.events {
+				switch ev.kind {
+				case "delta":
+					sink.OnTextDelta(ev.text)
+				case "toolCall":
+					sink.OnToolCall(ToolCall{Name: ev.text, Command: "bash"})
+				case "toolDone":
+					sink.OnToolCompleted(ToolCall{Name: ev.text}, "native", 10*time.Millisecond, ev.status)
+				case "step":
+					sink.OnStepStarted(ev.step)
+				}
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("OnStepText calls = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}

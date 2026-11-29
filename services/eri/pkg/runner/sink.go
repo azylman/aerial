@@ -109,6 +109,7 @@ type BufferingTurnSinkConfig struct {
 	OnToolCompleted    func(toolName, mcpServer string, duration time.Duration, status string)
 	OnSkillActivated   func(skillName, source string)
 	OnTextDelta        func(delta string)
+	OnStepText         func(accumulated string)
 	OnComplete         func(res *TurnResult)
 	OnError            func(err error)
 	DisableDeltaRescue bool
@@ -176,8 +177,10 @@ func (s *BufferingTurnSink) OnSkillActivated(skillName, source string) {
 func (s *BufferingTurnSink) OnTextDelta(delta string) {
 	s.mu.Lock()
 	s.builder.WriteString(delta)
+	text := s.builder.String()
 	s.mu.Unlock()
 	runHook(s.cfg.OnTextDelta, delta)
+	runHook(s.cfg.OnStepText, text)
 }
 
 func (s *BufferingTurnSink) OnResult(res *TurnResult) {

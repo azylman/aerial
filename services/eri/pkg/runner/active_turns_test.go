@@ -155,3 +155,84 @@ func TestActiveTurnRegistry_NoOpTracer(t *testing.T) {
 		t.Errorf("DaemonByConversation(conv-noop) = %q, %q, %v; want d-noop, discord, true", daemonID, target, ok)
 	}
 }
+
+type fixedChecklistHandler struct {
+	id string
+}
+
+func (f fixedChecklistHandler) HandleChecklist(ChecklistInput) (string, error) {
+	return f.id, nil
+}
+
+func TestActiveTurnRegistry_ChecklistHandler(t *testing.T) {
+	t.Parallel()
+	t1 := ActiveTurn{DaemonID: "p1/discord-1", Target: "discord", TurnID: "turn-1"}
+	t2 := ActiveTurn{DaemonID: "p1/discord-2", Target: "discord", TurnID: "turn-2"}
+	tEmpty := ActiveTurn{DaemonID: "p1/discord-empty", Target: "discord", Agent: "eri"}
+	tests := []struct {
+		name         string
+		nilRegistry  bool
+		set          []ActiveTurn
+		attachDaemon string
+		attachID     string
+		reset        []ActiveTurn
+		clear        []string
+		queryDaemon  string
+		queryTurnID  string
+		wantID       string
+	}{
+		{name: "nil registry returns nil", nilRegistry: true, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
+		{name: "attach and lookup by daemon and turn ID", set: []ActiveTurn{t1, t2}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID, wantID: "h1"},
+		{name: "unregistered daemon ignores attach", set: []ActiveTurn{t2}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
+		{name: "empty daemon or turn ID returns nil", set: []ActiveTurn{tEmpty}, attachDaemon: tEmpty.DaemonID, attachID: "h1", queryDaemon: "", queryTurnID: ""},
+		{name: "clear removes checklist handler", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", clear: []string{t1.DaemonID}, queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
+		{name: "re-set drops previous checklist handler", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", reset: []ActiveTurn{t1}, queryDaemon: t1.DaemonID, queryTurnID: t1.TurnID},
+		{name: "unknown turn ID returns nil", set: []ActiveTurn{t1}, attachDaemon: t1.DaemonID, attachID: "h1", queryDaemon: t2.DaemonID, queryTurnID: "turn-missing"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var r *ActiveTurnRegistry
+			if !tc.nilRegistry {
+				r = NewActiveTurnRegistry()
+			}
+			for i, turn := range tc.set {
+				r.Set(turn, testTurnSpan(byte(i+1)))
+			}
+			if tc.attachID != "" {
+				r.SetChecklistHandler(tc.attachDaemon, fixedChecklistHandler{id: tc.attachID})
+			}
+			for i, turn := range tc.reset {
+				r.Set(turn, testTurnSpan(byte(len(tc.set)+i+1)))
+			}
+			for _, id := range tc.clear {
+				r.Clear(id)
+			}
+			assertChecklistHandlerCase(t, r, tc.queryDaemon, tc.queryTurnID, tc.wantID)
+		})
+	}
+}
+
+func assertChecklistHandlerCase(t *testing.T, r *ActiveTurnRegistry, queryDaemon, queryTurnID, wantID string) {
+	t.Helper()
+	gotDaemon := r.ChecklistHandler(queryDaemon)
+	gotTurn := r.ChecklistHandlerByTurnID(queryTurnID)
+	if wantID == "" {
+		if gotDaemon != nil {
+			t.Errorf("ChecklistHandler(%q) = %v, want nil", queryDaemon, gotDaemon)
+		}
+		if gotTurn != nil {
+			t.Errorf("ChecklistHandlerByTurnID(%q) = %v, want nil", queryTurnID, gotTurn)
+		}
+		return
+	}
+	if gotDaemon == nil || gotTurn == nil {
+		t.Fatalf("expected non-nil handlers: daemon=%v, turn=%v", gotDaemon, gotTurn)
+	}
+	if res, err := gotDaemon.HandleChecklist(ChecklistInput{}); err != nil || res != wantID {
+		t.Errorf("ChecklistHandler.HandleChecklist() = (%q, %v), want (%q, nil)", res, err, wantID)
+	}
+	if res, err := gotTurn.HandleChecklist(ChecklistInput{}); err != nil || res != wantID {
+		t.Errorf("ChecklistHandlerByTurnID.HandleChecklist() = (%q, %v), want (%q, nil)", res, err, wantID)
+	}
+}
