@@ -272,27 +272,27 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	}
 	cu.mu.Unlock()
 
-	// Normal tool call clears prose statusLine and sets fallbackStatusLine.
+	// Normal tool call sets fallbackStatusLine while preserving existing prose statusLine.
 	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "/repo/app.go"})
 	cu.mu.Lock()
-	if cu.statusLine != "" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
+	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
 		t.Errorf("after OnToolCall: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
 
-	// Checklist self-completion does not clear fallbackStatusLine set by another tool.
-	sink.OnToolCompleted(runner.ToolCall{Name: "progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
+	// Tool completion preserves fallbackStatusLine so it survives the coalesce window.
+	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
 	cu.mu.Lock()
-	if cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
-		t.Errorf("self-completion cleared fallback: %q", cu.fallbackStatusLine)
+	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
+		t.Errorf("after OnToolCompleted: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
 
-	// Tool completion clears fallbackStatusLine.
-	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
+	// Newer prose replaces the previous statusLine.
+	sink.OnTextDelta("Running unit tests")
 	cu.mu.Lock()
-	if cu.fallbackStatusLine != "" {
-		t.Errorf("after OnToolCompleted: fallback=%q, want empty", cu.fallbackStatusLine)
+	if cu.statusLine != "Running unit tests" {
+		t.Errorf("after newer OnTextDelta: statusLine=%q, want %q", cu.statusLine, "Running unit tests")
 	}
 	cu.mu.Unlock()
 }
