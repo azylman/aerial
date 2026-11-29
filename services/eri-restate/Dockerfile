@@ -1,11 +1,13 @@
 # syntax=docker/dockerfile:1
-# --- Go SDK and gazelle builder stage -----------------------------------
+# --- Go SDK, gazelle, and deadcode builder stage --------------------------
 FROM golang:1.27.3-bookworm AS builder
 
 # Prune Go SDK test, doc, and api directories before source copy to keep /usr/local/go layer static
 RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
 
-RUN git clone --depth 1 --branch v0.54.0 https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
+RUN mkdir -p /out/bin && \
+    GOBIN=/out/bin CGO_ENABLED=0 go install -trimpath -ldflags="-s -w" golang.org/x/tools/cmd/deadcode@v0.52.0 && \
+    git clone --depth 1 --branch v0.54.0 https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
     (cd /tmp/gazelle && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/bin/gazelle ./cmd/gazelle) && \
     rm -rf /tmp/gazelle
 
