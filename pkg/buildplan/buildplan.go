@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -30,9 +31,70 @@ type VanadisBuild struct {
 	SharedContext    string    `json:"shared_context,omitempty"`
 	Status           string    `json:"status"`
 	StatusMessageID  string    `json:"status_message_id,omitempty"`
+	PrepSteps        []string  `json:"prep_steps,omitempty"`
 	Quiet            bool      `json:"quiet"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`
+}
+
+const (
+	maxPrepSteps     = 12
+	maxPrepStepRunes = 120
+)
+
+// SanitizePrepSteps trims whitespace, drops empty entries, caps each item to
+// 120 runes, and caps the slice to 12 items.
+func SanitizePrepSteps(steps []string) []string {
+	if len(steps) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(steps), maxPrepSteps))
+	for _, s := range steps {
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" {
+			continue
+		}
+		if utf8.RuneCountInString(trimmed) > maxPrepStepRunes {
+			trimmed = strings.TrimSpace(string([]rune(trimmed)[:maxPrepStepRunes]))
+			if trimmed == "" {
+				continue
+			}
+		}
+		out = append(out, trimmed)
+		if len(out) >= maxPrepSteps {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+// UnmarshalPrepSteps decodes a JSONB prep_steps array, returning nil for empty,
+// null, or invalid payloads.
+func UnmarshalPrepSteps(raw []byte) []string {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" || trimmed == "[]" {
+		return nil
+	}
+	var steps []string
+	if err := json.Unmarshal(raw, &steps); err != nil || len(steps) == 0 {
+		return nil
+	}
+	return steps
+}
+
+// MarshalPrepSteps encodes prep steps as a JSONB array, returning [] for empty slices.
+func MarshalPrepSteps(steps []string) []byte {
+	if len(steps) == 0 {
+		return []byte("[]")
+	}
+	b, err := json.Marshal(steps)
+	if err != nil || len(b) == 0 || string(b) == "null" {
+		return []byte("[]")
+	}
+	return b
 }
 
 // VanadisChunk represents an individual ordered task chunk within a VanadisBuild.

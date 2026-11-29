@@ -2,6 +2,7 @@ package buildplan
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,6 +29,24 @@ const zeroChunkJSON = `{"id":"","build_id":"","chunk_index":0,"mode":"","title":
 	`"target_files":null,"target_symbols":null,"effort":"","acceptance_criteria":null,"status":"",` +
 	`"depends_on":null,"ci_fail_count":0,"started_at":"0001-01-01T00:00:00Z","completed_at":"0001-01-01T00:00:00Z",` +
 	`"created_at":"0001-01-01T00:00:00Z","updated_at":"0001-01-01T00:00:00Z"}`
+
+func assertJSONRoundTrip[T any](t *testing.T, val T, wantJSON string) {
+	t.Helper()
+	got, err := json.Marshal(val)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	if string(got) != wantJSON {
+		t.Fatalf("Marshal =\n%s\nwant\n%s", got, wantJSON)
+	}
+	var back T
+	if err := json.Unmarshal([]byte(wantJSON), &back); err != nil {
+		t.Fatalf("Unmarshal: %v", err)
+	}
+	if !reflect.DeepEqual(back, val) {
+		t.Fatalf("round trip = %#v, want %#v", back, val)
+	}
+}
 
 func TestVanadisChunkJSON(t *testing.T) {
 	t.Parallel()
@@ -58,20 +77,7 @@ func TestVanadisChunkJSON(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := json.Marshal(tc.chunk)
-			if err != nil {
-				t.Fatalf("Marshal: %v", err)
-			}
-			if string(got) != tc.wantJSON {
-				t.Fatalf("Marshal =\n%s\nwant\n%s", got, tc.wantJSON)
-			}
-			var back VanadisChunk
-			if err := json.Unmarshal([]byte(tc.wantJSON), &back); err != nil {
-				t.Fatalf("Unmarshal: %v", err)
-			}
-			if !reflect.DeepEqual(back, tc.chunk) {
-				t.Fatalf("round trip = %#v, want %#v", back, tc.chunk)
-			}
+			assertJSONRoundTrip(t, tc.chunk, tc.wantJSON)
 		})
 	}
 }
@@ -87,11 +93,13 @@ func TestVanadisBuildJSON(t *testing.T) {
 			name: "fully populated",
 			build: VanadisBuild{
 				ID: "build-1", Agent: "beta", ThreadID: "123", Tier: 3, Title: "T",
-				Objective: "O", SharedContext: "S", Status: "running", StatusMessageID: "456", Quiet: true,
+				Objective: "O", SharedContext: "S", Status: "running", StatusMessageID: "456",
+				PrepSteps: []string{"Inspect schema", "Draft plan"}, Quiet: true,
 				CreatedAt: jsonCreatedAt, UpdatedAt: jsonUpdatedAt,
 			},
 			wantJSON: `{"id":"build-1","agent":"beta","thread_id":"123","tier":3,"title":"T",` +
-				`"objective":"O","shared_context":"S","status":"running","status_message_id":"456","quiet":true,` +
+				`"objective":"O","shared_context":"S","status":"running","status_message_id":"456",` +
+				`"prep_steps":["Inspect schema","Draft plan"],"quiet":true,` +
 				`"created_at":"2026-11-21T10:00:00Z","updated_at":"2026-11-21T11:30:00Z"}`,
 		},
 		{
@@ -104,20 +112,7 @@ func TestVanadisBuildJSON(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got, err := json.Marshal(tc.build)
-			if err != nil {
-				t.Fatalf("Marshal: %v", err)
-			}
-			if string(got) != tc.wantJSON {
-				t.Fatalf("Marshal =\n%s\nwant\n%s", got, tc.wantJSON)
-			}
-			var back VanadisBuild
-			if err := json.Unmarshal([]byte(tc.wantJSON), &back); err != nil {
-				t.Fatalf("Unmarshal: %v", err)
-			}
-			if back != tc.build {
-				t.Fatalf("round trip = %#v, want %#v", back, tc.build)
-			}
+			assertJSONRoundTrip(t, tc.build, tc.wantJSON)
 		})
 	}
 }
@@ -473,6 +468,63 @@ func TestValidateSteerChunkInput(t *testing.T) {
 			err := ValidateSteerChunkInput(tc.buildID, tc.chunkRef, tc.prompt)
 			if gotErr := errString(err); gotErr != tc.wantErr {
 				t.Errorf("ValidateSteerChunkInput(%q, %q, %q) = %q, want %q", tc.buildID, tc.chunkRef, tc.prompt, gotErr, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestSanitizePrepSteps(t *testing.T) {
+	t.Parallel()
+	longStep := strings.Repeat("x", 130)
+	many := make([]string, 15)
+	for i := range many {
+		many[i] = fmt.Sprintf("step-%d", i+1)
+	}
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{name: "nil input", in: nil, want: nil},
+		{name: "all blank", in: []string{"", "  \t "}, want: nil},
+		{name: "trims and drops empties", in: []string{"  Inspect schema ", "", "  Author plan\n"}, want: []string{"Inspect schema", "Author plan"}},
+		{name: "caps each item to 120 runes", in: []string{longStep}, want: []string{strings.Repeat("x", 120)}},
+		{name: "caps slice to 12 items", in: many, want: many[:12]},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := SanitizePrepSteps(tc.in)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("SanitizePrepSteps = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		raw         string
+		wantSteps   []string
+		wantMarshal string
+	}{
+		{name: "empty bytes", raw: "", wantSteps: nil, wantMarshal: "[]"},
+		{name: "null json", raw: "null", wantSteps: nil, wantMarshal: "[]"},
+		{name: "empty array", raw: "[]", wantSteps: nil, wantMarshal: "[]"},
+		{name: "invalid json", raw: "{bad", wantSteps: nil, wantMarshal: "[]"},
+		{name: "populated array", raw: `["Step A","Step B"]`, wantSteps: []string{"Step A", "Step B"}, wantMarshal: `["Step A","Step B"]`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := UnmarshalPrepSteps([]byte(tc.raw))
+			if !reflect.DeepEqual(got, tc.wantSteps) {
+				t.Errorf("UnmarshalPrepSteps(%q) = %#v, want %#v", tc.raw, got, tc.wantSteps)
+			}
+			if marshaled := string(MarshalPrepSteps(got)); marshaled != tc.wantMarshal {
+				t.Errorf("MarshalPrepSteps(%#v) = %q, want %q", got, marshaled, tc.wantMarshal)
 			}
 		})
 	}

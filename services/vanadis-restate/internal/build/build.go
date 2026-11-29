@@ -577,21 +577,7 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	if rErr != nil {
 		return model.VanadisBuild{}, ToTerminalErr(rErr)
 	}
-	threadID = resolvedThreadID
-	build := model.VanadisBuild{
-		ID:               buildID,
-		Agent:            agent,
-		ThreadID:         threadID,
-		OriginalThreadID: origThreadID,
-		Tier:             req.Tier,
-		Title:            title,
-		Objective:        objective,
-		SharedContext:    req.SharedContext,
-		Status:           statusRunning,
-		Quiet:            req.Quiet,
-		CreatedAt:        now,
-		UpdatedAt:        now,
-	}
+	build := buildNewVanadisBuild(buildID, agent, resolvedThreadID, origThreadID, title, objective, req, now)
 
 	if b.store != nil {
 		_, err := RunJournaled(ctx, labelCreate, "create-build-postgres", func(rc restate.RunContext) (bool, error) {
@@ -608,6 +594,33 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 		return model.VanadisBuild{}, ToTerminalErr(tErr)
 	}
 	return build, nil
+}
+
+func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objective string, req CreateBuildRequest, now time.Time) model.VanadisBuild {
+	createdAt := now
+	if !req.StartedAt.IsZero() && !req.StartedAt.After(now) {
+		createdAt = req.StartedAt.UTC()
+	}
+	statusMessageID := ""
+	if threadID == origThreadID {
+		statusMessageID = strings.TrimSpace(req.StatusMessageID)
+	}
+	return model.VanadisBuild{
+		ID:               buildID,
+		Agent:            agent,
+		ThreadID:         threadID,
+		OriginalThreadID: origThreadID,
+		Tier:             req.Tier,
+		Title:            title,
+		Objective:        objective,
+		SharedContext:    req.SharedContext,
+		Status:           statusRunning,
+		StatusMessageID:  statusMessageID,
+		PrepSteps:        buildplan.SanitizePrepSteps(req.PrepSteps),
+		Quiet:            req.Quiet,
+		CreatedAt:        createdAt,
+		UpdatedAt:        now,
+	}
 }
 
 // UpdateBuild mutates build metadata and updates state.

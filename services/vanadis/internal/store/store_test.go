@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
@@ -118,7 +119,7 @@ func (r *mockRows) Scan(dest ...any) error {
 	}
 	if len(r.builds) > 0 {
 		b := r.builds[r.idx-1]
-		return scanValues(dest, b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.Quiet, b.CreatedAt, b.UpdatedAt)
+		return scanValues(dest, b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt)
 	}
 	if len(r.items) > 0 {
 		c := r.items[r.idx-1]
@@ -360,7 +361,7 @@ func (s dbScript) open() *PostgresVanadisStore {
 }
 
 func buildVals(b model.VanadisBuild) []any {
-	return []any{b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.Quiet, b.CreatedAt, b.UpdatedAt}
+	return []any{b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt}
 }
 
 type getBuildCase struct {
@@ -422,6 +423,20 @@ func TestGetBuild(t *testing.T) {
 				t.Errorf("GetBuild chunk maps = %+v / %+v, want nil", gotC[0].CIChecks, gotC[0].RolloutState)
 			}
 		})
+	}
+}
+
+func TestGetBuild_PrepSteps(t *testing.T) {
+	t.Parallel()
+	b := storetest.Build("b-1", "thread-1", "Build Title", "Objective", "running")
+	b.PrepSteps = []string{"Inspect schema", "Draft plan"}
+	s := dbScript{buildVals: buildVals(b), chunks: []model.VanadisChunk{storetest.Chunk("c-1", "b-1", 0, "T1", "I1", "medium", "")}}.open()
+	gotB, _, err := s.GetBuild(context.Background(), "b-1")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fmt.Sprint(gotB.PrepSteps) != fmt.Sprint(b.PrepSteps) {
+		t.Errorf("GetBuild PrepSteps = %v, want %v", gotB.PrepSteps, b.PrepSteps)
 	}
 }
 
