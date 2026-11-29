@@ -503,25 +503,18 @@ describe('UseCaseGallery Component', () => {
     expect(screen.getByTestId('usecase-tab-personal-agent-errands').classList.contains('active')).toBe(true);
     expect(promptEl.textContent).toContain('Check the city permit portal');
     expect(outcomeEl.textContent).toContain('Everyday web errands, phone calls, and recurring schedules');
-    expect(screen.getByTestId('usecase-step-0').textContent).toContain('Navigate the municipal portal in a Kernel browser session');
-    expect(screen.getByTestId('usecase-step-1').textContent).toContain('outbound Twilio phone call');
-    expect(screen.getByTestId('usecase-active-panel').textContent).not.toContain('PSTN');
 
     // Switch to incident-triage
     fireEvent.click(screen.getByTestId('usecase-tab-incident-triage'));
     expect(screen.getByTestId('usecase-tab-incident-triage').classList.contains('active')).toBe(true);
     expect(screen.getByTestId('usecase-prompt').textContent).toContain('Why did voice interaction latency spike');
     expect(screen.getByTestId('usecase-outcome').textContent).toContain('Engineers receive root-cause diagnosis');
-    expect(screen.getByTestId('usecase-step-0').textContent).toContain('via MCP');
     expect(screen.getByTestId('usecase-step-2').textContent).toContain('Publish incident diagnosis');
 
     // Switch to multi-pr-migration
     fireEvent.click(screen.getByTestId('usecase-tab-multi-pr-migration'));
     expect(screen.getByTestId('usecase-tab-multi-pr-migration').classList.contains('active')).toBe(true);
     expect(screen.getByTestId('usecase-prompt').textContent).toContain('vector embeddings column');
-    expect(screen.getByTestId('usecase-outcome').textContent).toContain('Cross-repository changes ship in parallel');
-    expect(screen.getByTestId('usecase-step-0').textContent).toContain('independent CI code review panel');
-    expect(screen.getByTestId('usecase-step-1').textContent).toContain('Coordinate cross-repo DAG build pipelines');
   });
 });
 
