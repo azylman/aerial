@@ -12,7 +12,7 @@ import {
   PILLAR_CARDS,
 } from './LandingView';
 import { QuickstartSteps } from './QuickstartSteps';
-import { UseCaseGallery } from './UseCaseGallery';
+import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
 
 describe('LandingView Component', () => {
   afterEach(() => {
@@ -491,30 +491,53 @@ describe('UseCaseGallery Component', () => {
     cleanup();
   });
 
-  it('renders default scenario and switches tabs across all 3 scenarios', () => {
+  it('renders all 5 scenario tabs and updates thread card, 5 checklist steps, tags, badges, and reply on click', () => {
     render(<UseCaseGallery />);
 
-    const promptEl = screen.getByTestId('usecase-prompt');
-    const outcomeEl = screen.getByTestId('usecase-outcome');
+    expect(USE_CASE_SCENARIOS.map((s) => s.id)).toEqual([
+      'portal-watch-phone',
+      'web-checkout',
+      'self-modify-agent',
+      'ship-homelab-app',
+      'triage-auto-fix',
+    ]);
 
-    expect(screen.queryByTestId('usecase-tab-ci-remediation')).toBeNull();
+    for (const scenario of USE_CASE_SCENARIOS) {
+      expect(screen.getByTestId(`usecase-tab-${scenario.id}`).textContent).toContain(scenario.pill);
+    }
 
-    // Default scenario: personal-agent-errands
-    expect(screen.getByTestId('usecase-tab-personal-agent-errands').classList.contains('active')).toBe(true);
-    expect(promptEl.textContent).toContain('Check the city permit portal');
-    expect(outcomeEl.textContent).toContain('Everyday web errands, phone calls, and recurring schedules');
+    expect(screen.getByTestId('usecase-tab-portal-watch-phone').classList.contains('active')).toBe(true);
+    expect(screen.getByTestId('usecase-tab-portal-watch-phone').getAttribute('aria-selected')).toBe('true');
 
-    // Switch to incident-triage
-    fireEvent.click(screen.getByTestId('usecase-tab-incident-triage'));
-    expect(screen.getByTestId('usecase-tab-incident-triage').classList.contains('active')).toBe(true);
-    expect(screen.getByTestId('usecase-prompt').textContent).toContain('Why did voice interaction latency spike');
-    expect(screen.getByTestId('usecase-outcome').textContent).toContain('Engineers receive root-cause diagnosis');
-    expect(screen.getByTestId('usecase-step-2').textContent).toContain('Publish incident diagnosis');
+    for (const scenario of USE_CASE_SCENARIOS) {
+      const tab = screen.getByTestId(`usecase-tab-${scenario.id}`);
+      fireEvent.click(tab);
 
-    // Switch to multi-pr-migration
-    fireEvent.click(screen.getByTestId('usecase-tab-multi-pr-migration'));
-    expect(screen.getByTestId('usecase-tab-multi-pr-migration').classList.contains('active')).toBe(true);
-    expect(screen.getByTestId('usecase-prompt').textContent).toContain('vector embeddings column');
+      expect(tab.classList.contains('active')).toBe(true);
+      expect(tab.getAttribute('aria-selected')).toBe('true');
+
+      const panel = screen.getByTestId('usecase-active-panel');
+      expect(panel.textContent).toContain(scenario.channel);
+      expect(panel.textContent).toContain(scenario.category);
+      expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
+
+      expect(scenario.steps).toHaveLength(5);
+      scenario.steps.forEach((step, idx) => {
+        const stepEl = screen.getByTestId(`usecase-step-${idx}`);
+        expect(stepEl.textContent).toContain(step.text);
+        if (step.tag) {
+          expect(stepEl.textContent).toContain(step.tag);
+        }
+      });
+
+      expect(panel.textContent).toContain(scenario.quote);
+      expect(panel.textContent).toContain('5 of 5 done');
+      for (const badge of scenario.stackBadges) {
+        expect(panel.textContent).toContain(badge);
+      }
+
+      expect(screen.getByTestId('usecase-outcome').textContent).toBe(scenario.reply);
+    }
   });
 });
 
