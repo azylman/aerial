@@ -50,6 +50,7 @@ type turnExecution struct {
 	wakeInfos                                                                                   []wakeInfo
 	statusUpdater                                                                               *StatusUpdater
 	checklistUpdater                                                                            *ChecklistUpdater
+	checklistSnapshot                                                                           *ChecklistSnapshot
 	stopTyping                                                                                  func()
 	hookMetadata                                                                                map[string]any
 	turnTokenUsage                                                                              runner.TokenUsage
@@ -858,7 +859,7 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 					te.statusUpdater.Stop()
 					te.statusUpdater.DeleteStatusMessage()
 				}
-			})
+			}, WithChecklistSnapshot(te.checklistSnapshot))
 			te.checklistUpdater = checklistUpdater
 			te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, checklistHandlerAdapter{updater: checklistUpdater})
 			defer te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, nil)

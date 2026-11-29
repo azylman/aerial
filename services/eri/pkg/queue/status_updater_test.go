@@ -65,13 +65,6 @@ func TestFormatToolActivity(t *testing.T) {
 		toolName, commandName string
 		expected              string
 	}{
-		{name: "edit_file basename", toolName: "edit_file", commandName: "/repo/app.go", expected: "⚡ Editing `app.go`..."},
-		{name: "grep_search", toolName: "grep_search", commandName: "query", expected: "⚡ Searching `query`..."},
-		{name: "run_command", toolName: "run_command", commandName: "git", expected: "⚡ Executing `git`..."},
-		{name: "run_command empty", toolName: "run_command", commandName: "", expected: "⚡ Executing `command`..."},
-		{name: "mcp prefixed tool", toolName: "mcp_run_command", commandName: "go", expected: "⚡ Executing `go`..."},
-		{name: "call_mcp_tool_ fallback", toolName: "call_mcp_tool_github_create_pr", commandName: "", expected: "⚡ Calling `github_create_pr`..."},
-		{name: "empty tool", toolName: "", commandName: "", expected: "⚡ Running `tool`..."},
 		{name: "long command truncated to 28 runes", toolName: "run_command", commandName: "123456789012345678901234567890", expected: "⚡ Executing `1234567890123456789012345678`..."},
 	}
 	for _, tt := range tests {

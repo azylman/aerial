@@ -2,6 +2,7 @@ package queue
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,8 +46,14 @@ const (
 
 // ChecklistItem represents a single ordered step in a turn's progress checklist.
 type ChecklistItem struct {
-	Subject string
-	Status  ChecklistStatus
+	Subject string          `json:"subject"`
+	Status  ChecklistStatus `json:"status"`
+}
+
+// ChecklistSnapshot captures the serializable state of an active checklist across attempt retries or resumes.
+type ChecklistSnapshot struct {
+	Items     []ChecklistItem `json:"items,omitempty"`
+	MessageID string          `json:"message_id,omitempty"`
 }
 
 // ChecklistInput describes a mutation to the turn's progress checklist.
@@ -116,6 +123,18 @@ func WithChecklistCoalesceDelay(d time.Duration) ChecklistUpdaterOption {
 	}
 }
 
+// WithChecklistSnapshot restores an active checklist's items and Discord message ID from a prior attempt.
+func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if snap == nil || len(snap.Items) == 0 {
+			return
+		}
+		u.items = slices.Clone(snap.Items)
+		u.messageID = snap.MessageID
+		u.active = true
+	}
+}
+
 // NewChecklistUpdater constructs a lazy per-turn Discord checklist embed updater.
 func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func(), opts ...ChecklistUpdaterOption) *ChecklistUpdater {
 	u := &ChecklistUpdater{
@@ -136,6 +155,17 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		if opt != nil {
 			opt(u)
 		}
+	}
+	if u.active {
+		u.startOnce.Do(func() {
+			u.wg.Add(1)
+			go u.runLoop()
+		})
+		u.activateOnce.Do(func() {
+			if u.onActivate != nil {
+				u.onActivate()
+			}
+		})
 	}
 	return u
 }
@@ -340,6 +370,44 @@ func (u *ChecklistUpdater) IsActive() bool {
 	return active
 }
 
+// Snapshot returns a copy of the active checklist state for carrying across attempt retries/resumes.
+func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
+	if u == nil {
+		return nil
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.active || len(u.items) == 0 {
+		return nil
+	}
+	return &ChecklistSnapshot{
+		Items:     slices.Clone(u.items),
+		MessageID: u.messageID,
+	}
+}
+
+// StopWithoutFinalize stops the background loop and flushes any pending active updates
+// without transitioning the card to a terminal title (used before retry or auto-resume).
+func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
+	if u == nil {
+		return nil
+	}
+	u.mu.Lock()
+	u.stopped = true
+	u.statusLine = ""
+	u.fallbackStatusLine = ""
+	active := u.active
+	u.mu.Unlock()
+
+	u.stopOnce.Do(func() { close(u.done) })
+	u.wg.Wait()
+
+	if active {
+		u.flushOnce(true)
+	}
+	return u.Snapshot()
+}
+
 // FlushAndStop finalizes the checklist title for the given outcome, stops the background loop,
 // and flushes the final embed synchronously if the checklist was active.
 func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
@@ -446,8 +514,10 @@ func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
 		activeStatus = u.fallbackStatusLine
 	}
 	if !u.finalized && !allCompleted && activeStatus != "" {
-		redactedStatus := delivery.RedactOutbound(activeStatus)
-		lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
+		redactedStatus := strings.Join(strings.Fields(delivery.RedactOutbound(activeStatus)), " ")
+		if redactedStatus != "" {
+			lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
+		}
 	}
 
 	title := "Working..."

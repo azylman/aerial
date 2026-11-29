@@ -345,6 +345,7 @@ func nextAttempt(in AttemptInput, res AttemptResult, maxAttempts int) (attemptAc
 	next.AutoResumes = res.AutoResumes
 	next.Usage = res.Telemetry.Usage
 	next.Prep.SessionID = res.SessionID
+	next.Checklist = res.Checklist
 	for i, id := range res.DrainedIDs {
 		if !slices.Contains(in.IDs, id) {
 			next.IDs = append(next.IDs, id)

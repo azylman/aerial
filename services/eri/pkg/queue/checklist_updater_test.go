@@ -609,6 +609,9 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "Reading `a.go`") {
+		t.Fatalf("expected pre-activation fallback line to be ignored, got %+v", got)
+	}
 
 	// Fallback renders when prose statusLine is empty.
 	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
@@ -617,11 +620,11 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("expected fallback status line in embed, got %+v", got)
 	}
 
-	// Mid-turn prose takes precedence over fallback.
-	u.SetStatusLine("Updating handler wiring")
+	// Mid-turn prose takes precedence over fallback and collapses newlines inside blockquote.
+	u.SetStatusLine("Updating\n\nhandler   wiring")
 	waitForSpyEvent(t, spy.notifyCh)
 	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> Updating handler wiring") || strings.Contains(got.Description, "Editing `app.go`") {
-		t.Fatalf("expected prose status line to override fallback, got %+v", got)
+		t.Fatalf("expected collapsed prose status line to override fallback, got %+v", got)
 	}
 
 	// Clearing prose falls back to fallbackStatusLine.
@@ -774,5 +777,58 @@ func TestExecuteLeaseAttemptCtx_ChecklistWiring(t *testing.T) {
 				t.Errorf("expected nil checklistUpdater when suppressed, got %v", te.checklistUpdater)
 			}
 		})
+	}
+}
+
+func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
+	t.Parallel()
+
+	spy1 := newChecklistTransportSpy()
+	u1 := NewChecklistUpdater(nil, "chan-1", nil, spy1.options(0)...)
+	if _, err := u1.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy1.notifyCh)
+
+	snap := u1.StopWithoutFinalize()
+	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
+		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
+	}
+	if got := spy1.lastEmbed(); got == nil || got.Title != "Working..." {
+		t.Fatalf("expected paused card title Working..., got %+v", got)
+	}
+
+	// Next attempt restores snapshot and edits the same message on done without needing steps again.
+	var editedIDs []string
+	var sentCount int
+	var mu sync.Mutex
+	u2 := NewChecklistUpdater(nil, "chan-1", nil,
+		WithChecklistCoalesceDelay(0),
+		WithChecklistSnapshot(snap),
+		WithChecklistSendFunc(func(_ string, _ *discordgo.MessageEmbed) (string, error) {
+			mu.Lock()
+			sentCount++
+			mu.Unlock()
+			return "unexpected-new-msg", nil
+		}),
+		WithChecklistEditFunc(func(_, msgID string, _ *discordgo.MessageEmbed) error {
+			mu.Lock()
+			editedIDs = append(editedIDs, msgID)
+			mu.Unlock()
+			return nil
+		}),
+	)
+	if reply, err := u2.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil || reply != "ok" {
+		t.Fatalf("resumed Apply(Done) = (%q, %v), want (ok, nil)", reply, err)
+	}
+	u2.FlushAndStop(ChecklistOutcomeCompleted)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if sentCount != 0 {
+		t.Errorf("expected 0 new sends on restored checklist, got %d", sentCount)
+	}
+	if len(editedIDs) == 0 || editedIDs[0] != snap.MessageID {
+		t.Errorf("expected edits on %q, got %v", snap.MessageID, editedIDs)
 	}
 }

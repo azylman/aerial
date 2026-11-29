@@ -349,6 +349,32 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 }
 
+func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	cu := NewChecklistUpdater(nil, "thread-1", nil, spy.options(0)...)
+	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+
+	te := &turnExecution{
+		pool:             NewWorkerPool(WorkerPoolConfig{}),
+		threadID:         "thread-1",
+		checklistUpdater: cu,
+		execStart:        time.Now(),
+	}
+
+	ok, failReason := te.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "test-model", 1, 1)
+	if ok || failReason == "" {
+		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
+	}
+	if got := spy.lastEmbed(); got == nil || got.Title != "Interrupted" {
+		t.Fatalf("expected empty-response checklist title Interrupted, got %+v", got)
+	}
+}
+
 func TestWorker_DualPool_YieldTrapFallback(t *testing.T) {
 	t.Parallel()
 	store := testStore(t)

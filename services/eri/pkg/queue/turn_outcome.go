@@ -130,8 +130,6 @@ func (te *turnExecution) resolveTurnOutcome(runCtx context.Context, turnRes *run
 }
 
 func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, accumulatedUsage runner.TokenUsage, currentModel string, attempt, maxAttempts int) (bool, string) {
-	te.flushChecklist(ChecklistOutcomeCompleted)
-	te.stopIndicators()
 	baseDir := "/root/.gemini/antigravity-cli/brain"
 	if te.currentSessionID != "" {
 		baseDir = filepath.Join(baseDir, te.currentSessionID)
@@ -149,9 +147,13 @@ func (te *turnExecution) deliverSuccessAndFinalize(resp *runner.AgyResponse, acc
 
 	isSilent := te.isDispatch()
 	if !isSilent && strings.TrimSpace(cleanText) == "" && len(attachments) == 0 {
+		te.stopIndicators()
 		te.logf("[Queue] Agent produced empty response for thread %s on attempt %d/%d; treating as failure", te.threadID, attempt, maxAttempts)
 		return false, "agent produced empty response"
 	}
+
+	te.flushChecklist(ChecklistOutcomeCompleted)
+	te.stopIndicators()
 
 	if !isSilent {
 		te.deliverDiscordSuccess(cleanText, attachments)
@@ -513,6 +515,15 @@ func (te *turnExecution) failBurst(err error) {
 	te.stopIndicators()
 	metrics.RecordTurnCompleted(outcomeFailed, te.triggerType, "system", time.Since(te.execStart))
 	te.failBurstWithStatus(outcomeFailed, err.Error(), "")
+}
+
+func (te *turnExecution) pauseChecklist() *ChecklistSnapshot {
+	if te == nil || te.checklistUpdater == nil {
+		return nil
+	}
+	cu := te.checklistUpdater
+	te.checklistUpdater = nil
+	return cu.StopWithoutFinalize()
 }
 
 func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
