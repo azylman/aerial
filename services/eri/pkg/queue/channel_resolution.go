@@ -564,7 +564,7 @@ func IsBuildCompletionPrompt(prompt string) bool {
 		(strings.Contains(pLower, "vanadis build ") && strings.Contains(pLower, " completed"))
 }
 
-func (p *WorkerPool) redirectChannelIfNoBuildUpdatesWithSession(sess *discordgo.Session, channelID string) string {
+func (p *WorkerPool) redirectChannelIfNoProgressCardsWithSession(sess *discordgo.Session, channelID string) string {
 	if p == nil || channelID == "" {
 		return channelID
 	}
@@ -591,19 +591,19 @@ func (p *WorkerPool) redirectChannelIfNoBuildUpdatesWithSession(sess *discordgo.
 	return channelID
 }
 
-// RedirectChannelIfNoBuildUpdates redirects channelID to the configured system channel snowflake
-// if the target channel or its parent channel has NoBuildUpdates enabled.
-func (p *WorkerPool) RedirectChannelIfNoBuildUpdates(channelID string) string {
-	return p.redirectChannelIfNoBuildUpdatesWithSession(nil, channelID)
+// RedirectChannelIfNoProgressCards redirects channelID to the configured system channel snowflake
+// if the target channel or its parent channel has NoProgressCards enabled.
+func (p *WorkerPool) RedirectChannelIfNoProgressCards(channelID string) string {
+	return p.redirectChannelIfNoProgressCardsWithSession(nil, channelID)
 }
 
 // RedirectBuildPrompt redirects channelID to the configured system channel if prompt is a build
-// or deployment completion notice and the channel's policy has NoBuildUpdates set.
+// or deployment completion notice and the channel's policy has NoProgressCards set.
 func (p *WorkerPool) RedirectBuildPrompt(channelID, prompt string) string {
 	if !IsBuildCompletionPrompt(prompt) {
 		return channelID
 	}
-	return p.RedirectChannelIfNoBuildUpdates(channelID)
+	return p.RedirectChannelIfNoProgressCards(channelID)
 }
 
 // ResolveTargetThread resolves a target Discord thread for a prompt, auto-creating a thread

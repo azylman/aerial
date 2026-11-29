@@ -28,13 +28,13 @@ func TestDelivererChannelRedirection(t *testing.T) {
 system_channel: "aerial-dev"
 channels:
   default:
-    no_build_updates: false
+    no_progress_cards: false
   lounge:
-    no_build_updates: true
+    no_progress_cards: true
   general:
-    no_build_updates: false
+    no_progress_cards: false
   "1564150557705248880":
-    no_build_updates: true
+    no_progress_cards: true
 `
 	require.NoError(t, os.WriteFile(configPath, []byte(configContent), 0o600))
 
@@ -42,7 +42,7 @@ channels:
 	require.NoError(t, os.WriteFile(badSyntaxPath, []byte(":: bad yaml ::"), 0o600))
 
 	noSysChanPath := filepath.Join(tmpDir, "no_sys.yaml")
-	require.NoError(t, os.WriteFile(noSysChanPath, []byte("channels:\n  lounge:\n    no_build_updates: true\n"), 0o600))
+	require.NoError(t, os.WriteFile(noSysChanPath, []byte("channels:\n  lounge:\n    no_progress_cards: true\n"), 0o600))
 
 	nonexistentPath := filepath.Join(tmpDir, "missing.yaml")
 
@@ -57,26 +57,26 @@ channels:
 		policySysChan string
 		expectTarget  string
 	}{
-		{name: "custom policy no_build_updates false", cfgPath: nonexistentPath, channelID: "chan-normal", customPolicy: true, policySysChan: "sys-123", expectTarget: "chan-normal"},
+		{name: "custom policy no_progress_cards false", cfgPath: nonexistentPath, channelID: "chan-normal", customPolicy: true, policySysChan: "sys-123", expectTarget: "chan-normal"},
 		{
-			name: "custom policy no_build_updates true with snowflake", cfgPath: nonexistentPath, channelID: "chan-quiet", customPolicy: true, policyNoBuild: true,
+			name: "custom policy no_progress_cards true with snowflake", cfgPath: nonexistentPath, channelID: "chan-quiet", customPolicy: true, policyNoBuild: true,
 			policySysChan: "1564150557705248879", expectTarget: "1564150557705248879",
 		},
 		{
-			name:         "regular channel without no_build_updates stays on target",
+			name:         "regular channel without no_progress_cards stays on target",
 			cfgPath:      configPath,
 			channelID:    "general",
 			expectTarget: "general",
 		},
 		{
-			name:          "named channel with no_build_updates redirects to resolved system channel",
+			name:          "named channel with no_progress_cards redirects to resolved system channel",
 			cfgPath:       configPath,
 			channelID:     "lounge",
 			resolverSysID: "1564150557705248879",
 			expectTarget:  "1564150557705248879",
 		},
 		{
-			name:          "snowflake channel with no_build_updates redirects to resolved system channel",
+			name:          "snowflake channel with no_progress_cards redirects to resolved system channel",
 			cfgPath:       configPath,
 			channelID:     "1564150557705248880",
 			resolverSysID: "1564150557705248879",
@@ -154,7 +154,7 @@ func TestChannelPolicyAndResolutionCaching(t *testing.T) {
 system_channel: "sys-chan-target"
 channels:
   chan-test:
-    no_build_updates: true
+    no_progress_cards: true
 `
 	require.NoError(t, os.WriteFile(cfgPath, []byte(initialYAML), 0o644))
 
@@ -172,7 +172,7 @@ channels:
 	t0 := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 
 	// First call: reads file and resolves target channel
-	res1 := d.redirectChannelIfNoBuildUpdates("", "chan-test", t0)
+	res1 := d.redirectChannelIfNoProgressCards("", "chan-test", t0)
 	assert.Equal(t, "999888777666555444", res1)
 	assert.Equal(t, 1, resolveCount)
 
@@ -181,16 +181,16 @@ channels:
 
 	// Second call at t0 + 10s (before 1m TTL): does not hit disk or resolver
 	t1 := t0.Add(10 * time.Second)
-	res2 := d.redirectChannelIfNoBuildUpdates("", "chan-test", t1)
+	res2 := d.redirectChannelIfNoProgressCards("", "chan-test", t1)
 	assert.Equal(t, "999888777666555444", res2)
 	assert.Equal(t, 1, resolveCount)
 
 	// Repeated uncached thread policy lookup is cached in channelMetaCache
-	resUnmatched1 := d.redirectChannelIfNoBuildUpdates("", "uncached-thread-999", t1)
+	resUnmatched1 := d.redirectChannelIfNoProgressCards("", "uncached-thread-999", t1)
 	assert.Equal(t, "uncached-thread-999", resUnmatched1)
 	_, metaCached := d.getCachedChannelMeta("uncached-thread-999", t1)
 	assert.True(t, metaCached)
-	resUnmatched2 := d.redirectChannelIfNoBuildUpdates("", "uncached-thread-999", t1)
+	resUnmatched2 := d.redirectChannelIfNoProgressCards("", "uncached-thread-999", t1)
 	assert.Equal(t, "uncached-thread-999", resUnmatched2)
 
 	// Direct resolveChannelID caching check
@@ -255,21 +255,12 @@ func TestSessionStateChannelResolution(t *testing.T) {
 			targetSysChan: "aerial-dev",
 			expectChannel: "c-aerial-dev",
 		},
-		{
-			name: "resolves legacy no_build_updates fallback",
-			channels: map[string]channelConfigData{
-				"lounge": {LegacyNoBuildUpdates: true},
-			},
-			channelID:     "c-lounge",
-			targetSysChan: "aerial-dev",
-			expectChannel: "c-aerial-dev",
-		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			noBuild := d.checkNoBuildUpdates("", tc.channelID, tc.channels)
+			noBuild := d.checkNoProgressCards("", tc.channelID, tc.channels)
 			assert.True(t, noBuild)
 			resolved := d.resolveChannelID("", tc.targetSysChan, tc.channelID)
 			assert.Equal(t, tc.expectChannel, resolved)
@@ -282,12 +273,12 @@ func TestResolveBuildThread(t *testing.T) {
 
 	longTitle := "Implement a very long build title that definitely exceeds one hundred runes when measured in UTF-8 characters 1234567890"
 	expectedClamped := string([]rune(longTitle)[:97]) + "..."
-	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_build_updates: true\n"
+	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_progress_cards: true\n"
 	threadsCfg := loungeCfg + "  aerial-dev:\n    mode: \"threads\"\n"
 	channelCfg := loungeCfg + "  aerial-dev:\n    mode: \"channel\"\n"
 	defaultChannelCfg := loungeCfg + "  default:\n    mode: \"channel\"\n"
 	overrideDefaultCfg := loungeCfg + "  default:\n    mode: \"channel\"\n  aerial-dev:\n    mode: \"threads\"\n"
-	generalCfg := "system_channel: \"aerial-dev\"\nchannels:\n  general:\n    no_build_updates: false\n"
+	generalCfg := "system_channel: \"aerial-dev\"\nchannels:\n  general:\n    no_progress_cards: false\n"
 
 	tests := []struct {
 		name             string
@@ -423,7 +414,7 @@ func (r *recordingThreadRoundTripper) RoundTrip(req *http.Request) (*http.Respon
 
 func TestResolveBuildThread_SessionPaths(t *testing.T) {
 	t.Parallel()
-	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_build_updates: true\n"
+	loungeCfg := "system_channel: \"aerial-dev\"\nchannels:\n  lounge:\n    no_progress_cards: true\n"
 
 	tests := []struct {
 		name           string
