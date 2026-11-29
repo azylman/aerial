@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -401,6 +403,122 @@ func TestBuildObject_ReconcileAttachedChunkState(t *testing.T) {
 				return
 			}
 			require.NoError(t, err)
+		})
+	}
+}
+
+func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name, buildKey            string
+		seedBuild                 *model.VanadisBuild
+		seedChunk                 *model.VanadisChunk
+		closed, wantErr           bool
+		req                       store.AttachChunkPRRequest
+		claimResp                 eriwire.ClaimChecklistHandoffResponse
+		claimErr                  error
+		wantClaimCalls            int
+		wantClaimAgent, wantMsgID string
+		wantPrepSteps             []string
+		wantExactStart            time.Time
+	}{
+		{
+			name: "claims handoff for standalone PR and persists on build", buildKey: "standalone-aerial-101",
+			req:            store.AttachChunkPRRequest{PRNumber: 101, Repo: "aerial", Title: "Standalone PR", TargetID: "discord:1576669280727077000", Agent: "calibarn"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077027", Items: []string{"Check diff", "Open PR"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []string{"Check diff", "Open PR"}, wantExactStart: past,
+		},
+		{
+			name: "already-tracked PR with target_id and no chunk_id skips handoff claim", buildKey: "b-existing",
+			seedBuild:      &model.VanadisBuild{ID: "b-existing", ThreadID: "1576669280727077000", Status: statusRunning, Title: "Existing"},
+			seedChunk:      &model.VanadisChunk{ID: "c-existing", BuildID: "b-existing", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 105},
+			req:            store.AttachChunkPRRequest{PRNumber: 105, Repo: "aerial", Title: "Existing PR", TargetID: "discord:1576669280727077000"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
+			wantClaimCalls: 0, wantMsgID: "msg-123",
+		},
+		{
+			name: "cancelled build with live chunk skips handoff claim", buildKey: "b-cancelled",
+			seedBuild:      &model.VanadisBuild{ID: "b-cancelled", ThreadID: "1576669280727077000", Status: statusCancelled, Title: "Cancelled"},
+			seedChunk:      &model.VanadisChunk{ID: "c-open", BuildID: "b-cancelled", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 107},
+			req:            store.AttachChunkPRRequest{PRNumber: 107, Repo: "aerial", Title: "Reattached PR", TargetID: "discord:1576669280727077000"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
+			wantClaimCalls: 0,
+		},
+		{
+			name: "cancelled chunk in live build claims handoff for new standalone build", buildKey: "standalone-aerial-108",
+			seedBuild:      &model.VanadisBuild{ID: "b-live", ThreadID: "1576669280727077000", Status: statusRunning, Title: "Live"},
+			seedChunk:      &model.VanadisChunk{ID: "c-cancelled", BuildID: "b-live", Repo: "aerial", Mode: "pr", Status: statusCancelled, PRNumber: 108},
+			req:            store.AttachChunkPRRequest{PRNumber: 108, Repo: "aerial", Title: "New Standalone PR", TargetID: "discord:1576669280727077000"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077030", Items: []string{"Fresh step"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []string{"Fresh step"}, wantExactStart: past,
+		},
+		{
+			name: "claim error logs warning and still attaches standalone PR", buildKey: "standalone-aerial-102",
+			req:            store.AttachChunkPRRequest{PRNumber: 102, Repo: "aerial", Title: "Standalone PR Err", TargetID: "discord:1576669280727077000"},
+			claimErr:       errors.New("restate timeout"),
+			wantClaimCalls: 1, wantClaimAgent: "aerial",
+		},
+		{
+			name: "quiet standalone PR skips handoff claim", buildKey: "standalone-aerial-103",
+			req: store.AttachChunkPRRequest{PRNumber: 103, Repo: "aerial", TargetID: "discord:1576669280727077000", Quiet: true},
+		},
+		{
+			name: "explicit StatusMessageID skips handoff claim", buildKey: "standalone-aerial-104",
+			req:       store.AttachChunkPRRequest{PRNumber: 104, Repo: "aerial", TargetID: "discord:1576669280727077000", StatusMessageID: "1576669280727077088"},
+			wantMsgID: "1576669280727077088",
+		},
+		{
+			name: "store error checking existing PR skips handoff claim and returns error", buildKey: "standalone-aerial-106", closed: true,
+			req:     store.AttachChunkPRRequest{PRNumber: 106, Repo: "aerial", TargetID: "discord:1576669280727077000"},
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var builds []model.VanadisBuild
+			var chunks []model.VanadisChunk
+			if tc.seedBuild != nil {
+				builds = append(builds, *tc.seedBuild)
+			}
+			if tc.seedChunk != nil {
+				chunks = append(chunks, *tc.seedChunk)
+			}
+			st := seededStoreOnly(t, builds, chunks)
+			if tc.closed {
+				st = closedStore(t)
+			}
+			eri := &mockEriClient{}
+			eri.ClaimChecklistResp = tc.claimResp
+			eri.ClaimChecklistErr = tc.claimErr
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			resp, err := bo.AttachPR(makeObjectMockContext(t, tc.buildKey), tc.req)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Equal(t, 0, eri.ClaimChecklistCalls)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "attached", resp.Status)
+			assert.Equal(t, tc.wantClaimCalls, eri.ClaimChecklistCalls)
+			if tc.wantClaimCalls > 0 {
+				assert.Equal(t, "1576669280727077000", eri.LastClaimThreadID)
+				assert.Equal(t, tc.buildKey, eri.LastClaimBuildID)
+				assert.Equal(t, tc.wantClaimAgent, eri.LastClaimAgent)
+			}
+
+			bld, chunks := loadBuild(t, st, resp.BuildID)
+			require.Len(t, chunks, 1)
+			assert.Equal(t, tc.wantMsgID, bld.StatusMessageID)
+			assert.Equal(t, tc.wantPrepSteps, bld.PrepSteps)
+			if !tc.wantExactStart.IsZero() {
+				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
+			}
 		})
 	}
 }

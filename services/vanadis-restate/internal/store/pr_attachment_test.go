@@ -805,3 +805,130 @@ func TestAttachPRToChunk_DonorHydrationAction(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachStandalonePR_HandoffFields(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	future := time.Now().UTC().Add(24 * time.Hour)
+
+	tests := []struct {
+		name           string
+		req            AttachChunkPRRequest
+		wantMsgID      string
+		wantPrepSteps  []string
+		wantExactStart time.Time
+	}{
+		{
+			name: "persists valid snowflake StatusMessageID, sanitized PrepSteps, and past StartedAt",
+			req: AttachChunkPRRequest{
+				PRNumber:        201,
+				Repo:            "aerial",
+				TargetID:        "discord:1576669280727077000",
+				StatusMessageID: "  1576669280727077027  ",
+				PrepSteps:       []string{"  Inspect code ", "", "  Run tests\n"},
+				StartedAt:       past,
+			},
+			wantMsgID:      "1576669280727077027",
+			wantPrepSteps:  []string{"Inspect code", "Run tests"},
+			wantExactStart: past,
+		},
+		{
+			name: "drops non-snowflake StatusMessageID and clamps future StartedAt",
+			req: AttachChunkPRRequest{
+				PRNumber:        202,
+				Repo:            "aerial",
+				TargetID:        "discord:1576669280727077000",
+				StatusMessageID: "../channels/123",
+				PrepSteps:       []string{"Step 1"},
+				StartedAt:       future,
+			},
+			wantMsgID:     "",
+			wantPrepSteps: []string{"Step 1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := openStore(t)
+			before := time.Now().UTC().Truncate(time.Microsecond)
+			buildID, chunkID, threadID, err := st.AttachChunkPR(context.Background(), tc.req)
+			after := time.Now().UTC()
+			if err != nil {
+				t.Fatalf("AttachChunkPR failed: %v", err)
+			}
+			if buildID == "" || chunkID == "" || threadID != "1576669280727077000" {
+				t.Fatalf("unexpected ids: build=%q chunk=%q thread=%q", buildID, chunkID, threadID)
+			}
+			bld, _, err := st.GetBuild(context.Background(), buildID)
+			if err != nil {
+				t.Fatalf("GetBuild failed: %v", err)
+			}
+			if bld.StatusMessageID != tc.wantMsgID {
+				t.Fatalf("StatusMessageID = %q, want %q", bld.StatusMessageID, tc.wantMsgID)
+			}
+			if !reflect.DeepEqual(bld.PrepSteps, tc.wantPrepSteps) {
+				t.Fatalf("PrepSteps = %v, want %v", bld.PrepSteps, tc.wantPrepSteps)
+			}
+			if !tc.wantExactStart.IsZero() {
+				if !bld.CreatedAt.Equal(tc.wantExactStart) {
+					t.Fatalf("CreatedAt = %v, want %v", bld.CreatedAt, tc.wantExactStart)
+				}
+			} else if bld.CreatedAt.Before(before) || bld.CreatedAt.After(after) {
+				t.Fatalf("CreatedAt = %v, want clamped within [%v, %v]", bld.CreatedAt, before, after)
+			}
+			_ = pool
+		})
+	}
+}
+
+func TestHasStandalonePR(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		fix      paFixture
+		repo     string
+		prNumber int
+		want     bool
+		wantErr  bool
+	}{
+		{name: "nil receiver errors", fix: paFixture{nilReceiver: true}, repo: "aerial", prNumber: 1, wantErr: true},
+		{name: "nil db errors", fix: paFixture{nilDB: true}, repo: "aerial", prNumber: 1, wantErr: true},
+		{name: "closed db errors", fix: paFixture{closed: true}, repo: "aerial", prNumber: 1, wantErr: true},
+		{name: "blank repo returns false", fix: paFixture{}, repo: " ", prNumber: 1, want: false},
+		{name: "non-positive pr returns false", fix: paFixture{}, repo: "aerial", prNumber: 0, want: false},
+		{
+			name:     "cancelled build with non-cancelled chunk returns true",
+			fix:      paFixture{builds: []model.VanadisBuild{paBuild("b1", "th-1", "cancelled")}, chunks: []model.VanadisChunk{paChunk("c1", "b1", "pr", "aerial", "pr_opened", 0, 107)}},
+			repo:     "aerial",
+			prNumber: 107,
+			want:     true,
+		},
+		{
+			name:     "cancelled chunk in live build returns false",
+			fix:      paFixture{builds: []model.VanadisBuild{paBuild("b1", "th-1", "running")}, chunks: []model.VanadisChunk{paChunk("c1", "b1", "pr", "aerial", "cancelled", 0, 108)}},
+			repo:     "aerial",
+			prNumber: 108,
+			want:     false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := tc.fix.store(t)
+			got, err := st.HasStandalonePR(context.Background(), tc.repo, tc.prNumber)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("HasStandalonePR = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

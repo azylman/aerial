@@ -130,6 +130,7 @@ type VanadisStore interface {
 	UpdateBuildStatus(ctx context.Context, buildID, status string) error
 	CompareAndSwapBuildStatusMessageID(ctx context.Context, buildID, oldID, newID string) (bool, error)
 	GetChunkByPR(ctx context.Context, repo string, prNumber int) (*VanadisChunkPRLookup, error)
+	HasStandalonePR(ctx context.Context, repo string, prNumber int) (bool, error)
 	LookupPRChunk(ctx context.Context, repo string, prNumber int) (route BuildRoute, chunkID string, err error)
 	LookupPRBuildRoutes(ctx context.Context, repo string, prNumber int) ([]BuildRoute, error)
 	LookupChunkBuildID(ctx context.Context, chunkID string) (route BuildRoute, err error)
