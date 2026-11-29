@@ -1,12 +1,20 @@
 # zizmor configuration (https://docs.zizmor.sh/configuration/)
 # High-signal CI security audits (template injection, dangerous triggers,
-# impostor commits, etc.) remain enforced; noisy baseline hygiene rules on
-# existing workflows are disabled here until addressed in a dedicated pass.
+# impostor commits, etc.) remain enforced across all workflows.
+# Existing workflows are scoped out of noisy baseline hygiene rules below
+# until addressed in a dedicated pass; new workflows (including zizmor.yml)
+# are audited by all rules.
 
 rules:
   unpinned-uses:
-    disable: true
+    ignore:
+      - docker-publish.yml
+      - pages.yml
   artipacked:
-    disable: true
+    ignore:
+      - docker-publish.yml
+      - pages.yml
   excessive-permissions:
-    disable: true
+    ignore:
+      - dependabot-auto-merge.yml
+      - docker-publish.yml
