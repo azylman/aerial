@@ -52,7 +52,7 @@ func logBuildThreadWarn(ctx context.Context, msg string, args ...any) {
 }
 
 // ResolveBuildThread resolves the target Discord thread/channel at build creation.
-// When a build is initiated in a no_build_updates channel and redirected to a
+// When a build is initiated in a no_progress_cards channel and redirected to a
 // system_channel that is not already a thread and not configured with mode: "channel",
 // it creates a public Discord thread so all build updates and the terminal wake land together.
 func (d *DiscordWidgetDeliverer) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
@@ -60,7 +60,7 @@ func (d *DiscordWidgetDeliverer) ResolveBuildThread(ctx context.Context, agentNa
 		return channelID, nil
 	}
 	now := d.now()
-	targetChannelID := d.redirectChannelIfNoBuildUpdates(agentName, channelID, now)
+	targetChannelID := d.redirectChannelIfNoProgressCards(agentName, channelID, now)
 	if targetChannelID == channelID {
 		return channelID, nil
 	}

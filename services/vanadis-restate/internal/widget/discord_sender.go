@@ -335,9 +335,8 @@ const (
 )
 
 type channelConfigData struct {
-	NoProgressCards      bool   `yaml:"no_progress_cards"`
-	LegacyNoBuildUpdates bool   `yaml:"no_build_updates"`
-	Mode                 string `yaml:"mode"`
+	NoProgressCards bool   `yaml:"no_progress_cards"`
+	Mode            string `yaml:"mode"`
 }
 
 type rawConfigFile struct {
@@ -352,7 +351,7 @@ func matchChannelPolicy(key string, channels map[string]channelConfigData) bool 
 	}
 	for k, v := range channels {
 		if strings.ToLower(strings.TrimPrefix(strings.TrimSpace(k), "#")) == clean {
-			return v.NoProgressCards || v.LegacyNoBuildUpdates
+			return v.NoProgressCards
 		}
 	}
 	return false
@@ -412,7 +411,7 @@ func (d *DiscordWidgetDeliverer) findChannel(agent, channelID string, now ...tim
 	return ch
 }
 
-func (d *DiscordWidgetDeliverer) checkNoBuildUpdates(agent, channelID string, channels map[string]channelConfigData, now ...time.Time) bool {
+func (d *DiscordWidgetDeliverer) checkNoProgressCards(agent, channelID string, channels map[string]channelConfigData, now ...time.Time) bool {
 	if matchChannelPolicy(channelID, channels) {
 		return true
 	}
@@ -564,7 +563,7 @@ func (d *DiscordWidgetDeliverer) loadConfigFile(cfgPath string, now time.Time) *
 	return &cfg
 }
 
-func (d *DiscordWidgetDeliverer) redirectChannelIfNoBuildUpdates(agent, channelID string, now ...time.Time) string {
+func (d *DiscordWidgetDeliverer) redirectChannelIfNoProgressCards(agent, channelID string, now ...time.Time) string {
 	if strings.TrimSpace(channelID) == "" {
 		return channelID
 	}
@@ -591,7 +590,7 @@ func (d *DiscordWidgetDeliverer) redirectChannelIfNoBuildUpdates(agent, channelI
 		return channelID
 	}
 
-	if !d.checkNoBuildUpdates(agent, channelID, cfg.Channels, currentTime) {
+	if !d.checkNoProgressCards(agent, channelID, cfg.Channels, currentTime) {
 		return channelID
 	}
 
@@ -679,7 +678,7 @@ func (d *DiscordWidgetDeliverer) DeliverStatusWidget(ctx context.Context, req er
 	}
 
 	now := d.now()
-	req.ChannelID = d.redirectChannelIfNoBuildUpdates(req.Agent, req.ChannelID, now)
+	req.ChannelID = d.redirectChannelIfNoProgressCards(req.Agent, req.ChannelID, now)
 
 	lockVal, _ := d.channelLocks.LoadOrStore(req.ChannelID, &sync.Mutex{})
 	if chLock, ok := lockVal.(*sync.Mutex); ok && chLock != nil {
@@ -727,7 +726,7 @@ func (d *DiscordWidgetDeliverer) DeleteStatusWidget(ctx context.Context, agent, 
 	if cleanChannelID == "" || cleanMessageID == "" {
 		return nil
 	}
-	targetChannelID := d.redirectChannelIfNoBuildUpdates(agent, cleanChannelID, d.now())
+	targetChannelID := d.redirectChannelIfNoProgressCards(agent, cleanChannelID, d.now())
 	var opts []discordgo.RequestOption
 	if ctx != nil {
 		opts = append(opts, discordgo.WithContext(ctx))
@@ -753,7 +752,7 @@ func (d *DiscordWidgetDeliverer) DeliverDirectMessageWithAgent(ctx context.Conte
 	}
 
 	now := d.now()
-	targetChannelID := d.resolveChannelID(agent, d.redirectChannelIfNoBuildUpdates(agent, cleanChannelID, now), cleanChannelID, now)
+	targetChannelID := d.resolveChannelID(agent, d.redirectChannelIfNoProgressCards(agent, cleanChannelID, now), cleanChannelID, now)
 
 	var opts []discordgo.RequestOption
 	if ctx != nil {

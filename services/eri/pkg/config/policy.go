@@ -78,7 +78,6 @@ func validateChannelPolicy(name string, p *ChannelPolicy, isDefault bool, target
 			return err
 		}
 	}
-	p.NoProgressCards = p.NoProgressCards || p.LegacyNoBuildUpdates
 	return validateHooks(name, p.Hooks, targetPath)
 }
 
@@ -218,7 +217,6 @@ func resolveDefaultChannelPolicy(channels map[string]ChannelPolicy) ChannelPolic
 	if def.Mode == "" {
 		def.Mode = channelModeThreads
 	}
-	def.NoProgressCards = def.NoProgressCards || def.LegacyNoBuildUpdates
 	return def
 }
 
@@ -259,7 +257,6 @@ func ResolveChannelPolicy(channels map[string]ChannelPolicy, channelID, channelN
 	}
 
 	res := matched
-	res.NoProgressCards = res.NoProgressCards || res.LegacyNoBuildUpdates
 	if res.Mode == "" {
 		res.Mode = def.Mode
 	}

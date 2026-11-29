@@ -120,11 +120,6 @@ func TestChannelHooks_Validation(t *testing.T) {
 				"      pre_turn: {url: 'http://h/p', timeout_ms: 5000, on_timeout: '  RETRY  '}\n      post_turn: {url: 'http://h/po', timeout_ms: 2500, on_timeout: WaKe}",
 			want: "on_wake=http://h/w,3s,drop pre_turn=http://h/p,5s,retry post_turn=http://h/po,2.5s,wake no_progress_cards=true",
 		},
-		{
-			name: "legacy no_build_updates folds into no_progress_cards",
-			yaml: def + "    no_build_updates: true\n",
-			want: "on_wake=-,3s,drop pre_turn=-,3s,drop post_turn=-,3s,drop no_progress_cards=true",
-		},
 		{name: "no hooks resolve to nil endpoints", yaml: def, want: "on_wake=-,3s,drop pre_turn=-,3s,drop post_turn=-,3s,drop no_progress_cards=false"},
 		{
 			name:    "custom inherits missing default hooks",

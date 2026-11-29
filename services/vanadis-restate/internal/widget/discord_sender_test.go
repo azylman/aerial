@@ -660,7 +660,7 @@ func TestDeliverDirectMessageWithAgent(t *testing.T) {
 		{name: "empty channel is no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), channelID: "   ", content: "alert"},
 		{name: "empty content is no-op", d: newSenderDeliverer(&mockWidgetSender{}, ""), agent: "aerial", channelID: "123456", content: "   "},
 		{
-			name: "channel policy redirect when no_build_updates", d: newSenderDeliverer(&mockWidgetSender{}, "999888"), channelID: "123456",
+			name: "channel policy redirect when no_progress_cards", d: newSenderDeliverer(&mockWidgetSender{}, "999888"), channelID: "123456",
 			content: "alert msg", wantChannel: "999888", wantContent: "alert msg",
 		},
 		{
@@ -1346,7 +1346,7 @@ func TestDiscordWidgetDeliverer_PerAgentConfigRedirection(t *testing.T) {
 	require.NoError(t, os.WriteFile(rootCfgPath, []byte("system_channel: aerial-dev\n"), 0o600))
 	agentAlphaDir := filepath.Join(dir, "services", "agent-alpha")
 	require.NoError(t, os.MkdirAll(agentAlphaDir, 0o755))
-	alphaCfg := "system_channel: agent-alpha-dev\nchannels:\n  general:\n    no_build_updates: true\n"
+	alphaCfg := "system_channel: agent-alpha-dev\nchannels:\n  general:\n    no_progress_cards: true\n"
 	require.NoError(t, os.WriteFile(filepath.Join(agentAlphaDir, "config.yaml"), []byte(alphaCfg), 0o600))
 	channelIDs := map[string]string{"agent-alpha-dev": "111111111111111111", "aerial-dev": "222222222222222222"}
 
@@ -1359,7 +1359,7 @@ func TestDiscordWidgetDeliverer_PerAgentConfigRedirection(t *testing.T) {
 		{name: "default agent uses root config without redirect", agent: "aerial", channelID: "general", wantChannelID: "general"},
 		{name: "unspecified agent uses root config without redirect", agent: "", channelID: "general", wantChannelID: "general"},
 		{
-			name: "agent-alpha redirects no_build_updates to agent-alpha-dev", agent: "agent-alpha", channelID: "general",
+			name: "agent-alpha redirects no_progress_cards to agent-alpha-dev", agent: "agent-alpha", channelID: "general",
 			wantChannelID: "111111111111111111",
 		},
 		{name: "agent-alpha does not redirect regular channel", agent: "agent-alpha", channelID: "lounge", wantChannelID: "lounge"},
@@ -1383,7 +1383,7 @@ func TestDiscordWidgetDeliverer_PerAgentConfigRedirection(t *testing.T) {
 				"agent-beta":  &mockWidgetSender{sendMsg: &discordgo.Message{ID: "msg-beta"}},
 			}
 
-			assert.Equal(t, tc.wantChannelID, d.redirectChannelIfNoBuildUpdates(tc.agent, tc.channelID))
+			assert.Equal(t, tc.wantChannelID, d.redirectChannelIfNoProgressCards(tc.agent, tc.channelID))
 			req := ericlient.StatusWidgetRequest{Agent: tc.agent, ChannelID: tc.channelID, Title: "Build"}
 			_, sErr := d.DeliverStatusWidget(context.Background(), req)
 			require.NoError(t, sErr)

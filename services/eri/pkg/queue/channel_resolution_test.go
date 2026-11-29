@@ -189,7 +189,7 @@ func TestResolveTargetThread_GuardsAndPolicyBypass(t *testing.T) {
 			expected:   "55667788",
 		},
 		{
-			name:           "continuous delivery prompt redirects to system channel when no_build_updates enabled",
+			name:           "continuous delivery prompt redirects to system channel when no_progress_cards enabled",
 			channelID:      "44332211",
 			prompt:         "Continuous Delivery deployment completed for job git-sync on azylman/aerial-config",
 			policyMode:     "channel",
@@ -198,7 +198,7 @@ func TestResolveTargetThread_GuardsAndPolicyBypass(t *testing.T) {
 			expected:       "99881122",
 		},
 		{
-			name:           "vanadis build completion prompt redirects to system channel when no_build_updates enabled",
+			name:           "vanadis build completion prompt redirects to system channel when no_progress_cards enabled",
 			channelID:      "44332211",
 			prompt:         "Vanadis build build-123 completed (Tier 2, 2 chunks merged).",
 			policyMode:     "channel",
@@ -207,7 +207,7 @@ func TestResolveTargetThread_GuardsAndPolicyBypass(t *testing.T) {
 			expected:       "99881122",
 		},
 		{
-			name:           "build prompt without no_build_updates stays on channel",
+			name:           "build prompt without no_progress_cards stays on channel",
 			channelID:      "44332211",
 			prompt:         "Continuous Delivery deployment completed for job git-sync on azylman/aerial-config",
 			policyMode:     "channel",
