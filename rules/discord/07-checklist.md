@@ -7,7 +7,7 @@ Use the `progress_checklist` tool (on the `checklist` MCP server) to show a live
    - Provide **2–12 short, plain-language steps** via `steps` describing outcomes for the user—never include internal tool names, symbol names, or file paths in step titles.
    - Provide a required **`title`** when opening a checklist with `steps` (a short 3–6 word plain-language task title free of internal tool, symbol, or file names).
    - **Skip** the checklist for conversational replies, single-action tasks, fast read-only lookups, silent turns, or turns whose prompt marks progress cards disabled.
-   - For **Vanadis build turns**, scope the checklist strictly to this turn's own preparation work (e.g., inspecting context, authoring the build plan, validating); skip the checklist if the turn only enqueues a build immediately.
+   - For **Vanadis build turns**, always start a checklist whenever the turn inspects code/context or authors a build plan, scoping steps strictly to this turn's own preparation work (so the active checklist hands off in-place to the Vanadis build card upon enqueue); skip only when immediately enqueueing an already-authored plan file with no research or authoring.
 
 2. **Updating & Expanding Mid-Turn**:
    - Use `start` (1-indexed) when beginning a step and `done` (1-indexed array) as steps complete.
