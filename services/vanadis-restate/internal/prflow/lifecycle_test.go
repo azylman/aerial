@@ -581,67 +581,91 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 		pauseFail  = "c1:" + CIRemediationNoOutcomeReason
 		pauseMsg   = "🛑 [aerial#42] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision."
 		pauseNote  = "CI fix-up turn ended without an outcome — awaiting a decision"
+		resumeNote = "Chunk 1 CI fix-up turn ended without an outcome — automatic resume dispatched"
 	)
+	initialID := executor.CIRemediationDispatchID("c1", head, 2)
+	resumeID := executor.CIRemediationResumeDispatchID("c1", head, 2)
 	ciFailed := func(checks map[string]string, banner string) model.VanadisChunk {
 		return model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusCIFailed, PRNumber: 42, CIFailCount: 2, CIChecks: checks, Banner: banner}
 	}
 	tests := []struct {
-		name            string
-		dispatchID      string
-		chunk           model.VanadisChunk
-		quiet           bool
-		prStatus        int
-		prBody          string
-		commentsBody    string
-		checkRunsStatus int
-		checkRunsBody   string
-		wantErr         bool
-		wantFailed      []string
-		wantMsg         string
-		wantCancel      string
-		wantWidget      string
+		name               string
+		dispatchID         string
+		chunk              model.VanadisChunk
+		quiet              bool
+		dispatchErr        error
+		prStatus           int
+		prBody             string
+		commentsBody       string
+		checkRunsStatus    int
+		checkRunsBody      string
+		wantErr            bool
+		wantFailed         []string
+		wantMsg            string
+		wantCancel         string
+		wantWidget         string
+		wantResumeDispatch bool
 	}{
-		{name: "head same pauses with alert and banner", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
-		{name: "quiet build pauses without alert", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), quiet: true, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantCancel: "c1", wantWidget: pauseNote},
-		{name: "head moved is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), prStatus: 200, prBody: movedPR},
-		{name: "closed pr is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), prStatus: 200, prBody: closedPR},
-		{name: "merged pr is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), prStatus: 200, prBody: mergedPR},
-		{name: "missing pr is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), prStatus: 404, prBody: `{}`},
-		{name: "github outage stays retryable", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, ""), prStatus: 500, prBody: `{}`, wantErr: true},
-		{name: "chunk already failed is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusFailed, PRNumber: 42, CIFailCount: 2}},
-		{name: "stale attempt is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 1), chunk: ciFailed(nil, "")},
-		{name: "chunk without pr is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Status: statusCIFailed, CIFailCount: 2}},
+		{name: "initial turn on same head dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "initial turn on quiet build dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(nil, ""), quiet: true, prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "initial turn roborev without override dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "resume dispatch error stays retryable without pausing", dispatchID: initialID, chunk: ciFailed(nil, ""), dispatchErr: errors.New("eri unavailable"), prStatus: 200, prBody: openPR, wantErr: true},
+		{name: "resume turn on same head pauses with alert and banner", dispatchID: resumeID, chunk: ciFailed(nil, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "quiet build resume turn pauses without alert", dispatchID: resumeID, chunk: ciFailed(nil, ""), quiet: true, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "initial turn head moved is a no-op", dispatchID: initialID, chunk: ciFailed(nil, ""), prStatus: 200, prBody: movedPR},
+		{name: "resume turn head moved is a no-op", dispatchID: resumeID, chunk: ciFailed(nil, ""), prStatus: 200, prBody: movedPR},
+		{name: "closed pr is a no-op on initial turn", dispatchID: initialID, chunk: ciFailed(nil, ""), prStatus: 200, prBody: closedPR},
+		{name: "closed pr is a no-op on resume turn", dispatchID: resumeID, chunk: ciFailed(nil, ""), prStatus: 200, prBody: closedPR},
+		{name: "merged pr is a no-op", dispatchID: resumeID, chunk: ciFailed(nil, ""), prStatus: 200, prBody: mergedPR},
+		{name: "missing pr is a no-op", dispatchID: resumeID, chunk: ciFailed(nil, ""), prStatus: 404, prBody: `{}`},
+		{name: "github outage stays retryable", dispatchID: initialID, chunk: ciFailed(nil, ""), prStatus: 500, prBody: `{}`, wantErr: true},
+		{name: "chunk already failed is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusFailed, PRNumber: 42, CIFailCount: 2}},
+		{name: "stale attempt is a no-op on initial turn", dispatchID: executor.CIRemediationDispatchID("c1", head, 1), chunk: ciFailed(nil, "")},
+		{name: "stale attempt is a no-op on resume turn", dispatchID: executor.CIRemediationResumeDispatchID("c1", head, 1), chunk: ciFailed(nil, "")},
+		{name: "chunk without pr is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Status: statusCIFailed, CIFailCount: 2}},
 		{name: "sha-less dispatch is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", "", 2), chunk: ciFailed(nil, "")},
 		{name: "other chunk dispatch is a no-op", dispatchID: executor.CIRemediationDispatchID("c2", head, 2), chunk: ciFailed(nil, "")},
-		{name: "unknown chunk is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: model.VanadisChunk{ID: "c9", BuildID: "b1"}},
-		{name: "roborev override on head is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override},
-		{name: "roborev banner override on head is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(nil, `CI check "RoboRev Code Review" failed`), prStatus: 200, prBody: openPR, commentsBody: override},
-		{name: "roborev without override pauses", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
-		{name: "passed roborev skips override lookup and pauses", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"roborev": "passed", "unit-tests": "failed"}, `CI check unquoted`), prStatus: 200, prBody: openPR, commentsBody: override, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
-		{name: "mixed roborev and lint failure pauses even with override", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
-		{name: "roborev with underscore key is handled", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"_": "pending", "roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override},
-		{name: "override lookup outage stays retryable", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, wantErr: true},
-		{name: "active queued check run is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"queued","conclusion":""}]}`},
-		{name: "active in_progress check run is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"in_progress","conclusion":""}]}`},
-		{name: "all check runs recovered is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"success"}]}`},
-		{name: "local pending check in chunk is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "pending"}, "")},
-		{name: "local running check in chunk is a no-op", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "running"}, "")},
-		{name: "check-runs outage stays retryable", dispatchID: executor.CIRemediationDispatchID("c1", head, 2), chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 502, checkRunsBody: `{}`, wantErr: true},
+		{name: "unknown chunk is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c9", BuildID: "b1"}},
+		{name: "roborev override on head is a no-op on initial turn", dispatchID: initialID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override},
+		{name: "roborev override on head is a no-op on resume turn", dispatchID: resumeID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override},
+		{name: "roborev banner override on head is a no-op", dispatchID: resumeID, chunk: ciFailed(nil, `CI check "RoboRev Code Review" failed`), prStatus: 200, prBody: openPR, commentsBody: override},
+		{name: "roborev without override pauses on resume turn", dispatchID: resumeID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "passed roborev skips override lookup and pauses on resume turn", dispatchID: resumeID, chunk: ciFailed(map[string]string{"roborev": "passed", "unit-tests": "failed"}, `CI check unquoted`), prStatus: 200, prBody: openPR, commentsBody: override, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "mixed roborev and lint failure pauses even with override on resume turn", dispatchID: resumeID, chunk: ciFailed(map[string]string{"roborev": "failed", "lint": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "roborev with underscore key is handled", dispatchID: resumeID, chunk: ciFailed(map[string]string{"_": "pending", "roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: override},
+		{name: "override lookup outage stays retryable", dispatchID: resumeID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, wantErr: true},
+		{name: "active queued check run is a no-op on initial turn", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"queued","conclusion":""}]}`},
+		{name: "active in_progress check run is a no-op on resume turn", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"in_progress","conclusion":""}]}`},
+		{name: "all check runs recovered is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 200, checkRunsBody: `{"check_runs":[{"name":"unit-tests","status":"completed","conclusion":"success"}]}`},
+		{name: "local pending check in chunk is a no-op", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "pending"}, "")},
+		{name: "local running check in chunk is a no-op", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "running"}, "")},
+		{name: "check-runs outage stays retryable", dispatchID: resumeID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, ""), prStatus: 200, prBody: openPR, checkRunsStatus: 502, checkRunsBody: `{}`, wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			api := newMockTurnEndedServer(t, tc.prStatus, tc.prBody, tc.commentsBody, tc.checkRunsStatus, tc.checkRunsBody)
 			t.Cleanup(api.Close)
-			eri := &eritest.Client{}
+			eri := &eritest.Client{DispatchErr: tc.dispatchErr}
 			exec := executor.NewExecutor(t.TempDir(), eri, nil, "token", "example-owner", api.Client())
 			exec.GitHubAPIURL = api.URL
-			spy := &checkStatusSpyStore{chunks: []model.VanadisChunk{tc.chunk}, quiet: tc.quiet}
+			spy := &checkStatusSpyStore{chunks: []model.VanadisChunk{tc.chunk}, quiet: tc.quiet, failCount: tc.chunk.CIFailCount}
 			err := NewFlow(spy, exec).HandleCIRemediationTurnEnded(context.Background(), "b1", "c1", tc.dispatchID)
 			assert.Equal(t, tc.wantErr, err != nil, err)
 			assert.Equal(t, tc.wantFailed, spy.failed)
+			assert.Empty(t, spy.failCountCalls)
+			assert.Equal(t, tc.chunk.CIFailCount, spy.chunks[0].CIFailCount)
 			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
 			assert.Equal(t, tc.wantCancel, eri.LastCancel)
+			if tc.wantResumeDispatch {
+				require.NotNil(t, eri.LastDispatch)
+				assert.Equal(t, resumeID, eri.LastDispatch.ID)
+				assert.False(t, eri.LastDispatch.SkipIfActive)
+				assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS CI REMEDIATION AUTOMATIC RESUME]")
+				assert.Contains(t, eri.LastDispatch.Prompt, resumeID)
+			} else if tc.dispatchErr == nil {
+				assert.Nil(t, eri.LastDispatch)
+			}
 			if tc.wantWidget == "" {
 				assert.Nil(t, eri.LastWidget)
 				return

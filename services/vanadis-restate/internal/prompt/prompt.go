@@ -113,6 +113,59 @@ func FormatInlineCapRemediationPrompt(ev pubsub.PRLifecycleEvent, details, chunk
 	return formatErrorDetailsBlock(header, details, meta.extraLine, directive)
 }
 
+// FormatCIRemediationResumePrompt builds a self-contained resume prompt for a
+// CI remediation turn that ended without pushing a fix, recording a RoboRev
+// override, or calling fail_chunk.
+func FormatCIRemediationResumePrompt(chunk model.VanadisChunk, headSHA, dispatchID string) string {
+	chunkID := strings.TrimSpace(chunk.ID)
+	repo := strutil.FirstNonEmpty(strings.TrimSpace(chunk.Repo), "aerial")
+	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(repo), "aerial")
+	cleanHead := strutil.FirstNonEmpty(strings.TrimSpace(headSHA), strings.TrimSpace(chunk.HeadSHA), "<head_sha>")
+	cleanDispatchID := strings.TrimSpace(dispatchID)
+
+	var failedChecks []string
+	for name, state := range chunk.CIChecks {
+		trimmedName := strings.TrimSpace(name)
+		if trimmedName == "" || strings.HasPrefix(trimmedName, "_") {
+			continue
+		}
+		if strings.EqualFold(strings.TrimSpace(state), "failed") {
+			failedChecks = append(failedChecks, trimmedName)
+		}
+	}
+	slices.Sort(failedChecks)
+
+	var summaryParts []string
+	if banner := strings.TrimSpace(chunk.Banner); banner != "" {
+		summaryParts = append(summaryParts, banner)
+	}
+	if len(failedChecks) > 0 {
+		summaryParts = append(summaryParts, "Failed checks: "+strings.Join(failedChecks, ", "))
+	}
+	summary := strutil.FirstNonEmpty(strings.Join(summaryParts, "\n"), "See failing PR checks on GitHub.")
+
+	failChunk := fmt.Sprintf("call fail_chunk(chunk_id=%s, dispatch_id=%s, reason=\"BLOCKED: <reason and the decision needed>\") and then end the turn", chunkID, cleanDispatchID)
+	checkoutAndSubmit := fmt.Sprintf("Check out the PR branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch <branch>' and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo)
+
+	return fmt.Sprintf(`[VANADIS CI REMEDIATION AUTOMATIC RESUME]
+Your previous CI fix-up turn for chunk %s ended without pushing a fix, recording a RoboRev override, or calling fail_chunk. This is the single automatic resume before pausing the chunk for human review.
+
+PR: #%d on %s (branch: <branch>, head commit: %s)
+Chunk ID: %s
+Dispatch ID: %s
+Failing check summary:
+%s
+
+Instructions:
+1. %s
+2. Run verification in the foreground and wait for it to finish (never end the turn while a background command is still running).
+3. End this turn with exactly one machine-visible outcome:
+   - (1) Push a verified fix to the PR branch via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"'.
+   - (2) When a RoboRev finding is a false positive and applicable, record a commit-SHA-bound technical rebuttal via '/share/aerial/scripts/aerial-pr.sh --repo %s override-roborev %d '<technical_rebuttal>''.
+   - (3) When genuinely blocked, %s.`,
+		chunkID, chunk.PRNumber, repo, cleanHead, chunkID, cleanDispatchID, summary, checkoutAndSubmit, shortRepo, chunk.PRNumber, failChunk)
+}
+
 // FormatNoPRResumePrompt builds a self-contained resume prompt for a PR chunk
 // whose previous turn ended without opening a PR. It re-includes the full chunk
 // prompt because sessions rotate and an aborted conversation may be damaged.
