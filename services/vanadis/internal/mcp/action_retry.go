@@ -76,10 +76,13 @@ func (h *Handler) RetryActionChunk(ctx context.Context, req RetryActionChunkRequ
 }
 
 func (h *Handler) registerRetryActionTool(server *mcp.Server) {
-	mcp.AddTool(server, &mcp.Tool{Name: "retry_action_chunk", Description: "Durably retry one failed action after reading its build and current dispatch identity. Requires build_id, chunk_id, expected_dispatch_id and reason; preserves other chunks. Optionally pair expected_instructions (exact stored text) and replacement_instructions (nonblank corrected worker instructions) to atomically correct before dispatch. Repeat the same identity to recover an uncertain response."}, func(ctx context.Context, _ *mcp.CallToolRequest, args RetryActionChunkRequest) (*mcp.CallToolResult, *RetryActionChunkResult, error) {
+	const retryDesc = "Durably retry one failed pr or action chunk in place after reading its build and current dispatch_id. Requires build_id, chunk_id, expected_dispatch_id and reason; preserves other chunks and reopens a failed build to running. Optionally pair expected_instructions (exact stored text) and replacement_instructions (nonblank corrected worker instructions) to atomically correct before dispatch. Repeat the same identity to recover an uncertain response."
+	handler := func(ctx context.Context, _ *mcp.CallToolRequest, args RetryActionChunkRequest) (*mcp.CallToolResult, *RetryActionChunkResult, error) {
 		result, err := h.RetryActionChunk(ctx, args)
 		return nil, result, err
-	})
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "retry_chunk", Description: retryDesc}, handler)
+	mcp.AddTool(server, &mcp.Tool{Name: "retry_action_chunk", Description: retryDesc + " (Backwards-compatible alias for retry_chunk.)"}, handler)
 }
 
 // ValidateRetryEligibility rejects premature requests before consuming the
@@ -107,7 +110,7 @@ func (h *Handler) ValidateRetryEligibility(ctx context.Context, req RetryActionC
 		return model.ErrChunkNotFound
 	}
 	c := *selected
-	if c.BuildID != req.BuildID || c.Mode != chunkModeAction || c.StallNudges < 0 {
+	if c.BuildID != req.BuildID || !isRetryableMode(c.Mode) || c.StallNudges < 0 {
 		return model.ErrBuildConflict
 	}
 	// Older canonical identities only recover their retained durable result. If
@@ -134,18 +137,18 @@ func validateRetrySiblings(c model.VanadisChunk, chunks []model.VanadisChunk) er
 			return model.ErrBuildConflict
 		}
 	}
-	for _, dep := range c.DependsOn {
-		ready := false
-		for _, other := range chunks {
-			if other.ID == dep && other.Status == statusCompleted {
-				ready = true
-			}
-		}
-		if !ready {
-			return model.ErrBuildConflict
-		}
+	if strings.TrimSpace(c.Mode) == "" {
+		c.Mode = "pr"
+	}
+	if err := buildplan.CheckChunkDependenciesReady(c, chunks); err != nil {
+		return model.ErrBuildConflict
 	}
 	return nil
+}
+
+func isRetryableMode(mode string) bool {
+	m := strings.ToLower(strings.TrimSpace(mode))
+	return m == "" || m == "pr" || m == chunkModeAction
 }
 
 func retryDescendants(id string, chunks []model.VanadisChunk) map[string]bool {
