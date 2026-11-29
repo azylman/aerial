@@ -286,7 +286,7 @@ func evaluateGuardMode(payload Payload, args ToolArgs, mode string, opts Options
 	case "search":
 		return CheckSearchWithSQL(payload.ToolCall.Name, args, opts.SQL)
 	case string(ModeCommit):
-		return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.Getenv, opts.EgressScanner)
+		return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.EgressScanner)
 	default:
 		return evaluateAllGuards(payload, args, opts)
 	}
@@ -300,7 +300,7 @@ func evaluateAllGuards(payload Payload, args ToolArgs, opts Options) *Decision {
 		func() *Decision { return CheckBatchWithDir(payload, args, opts.BatchDir, time.Now(), opts.Getenv) },
 		func() *Decision { return CheckSearchWithSQL(payload.ToolCall.Name, args, opts.SQL) },
 		func() *Decision {
-			return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.Getenv, opts.EgressScanner)
+			return CheckOutboundSecrets(payload.ToolCall.Name, payload.ToolCall.Args, args, opts.EgressScanner)
 		},
 	}
 	var lastDecision *Decision

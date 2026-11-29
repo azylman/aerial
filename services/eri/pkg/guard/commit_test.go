@@ -19,7 +19,6 @@ import (
 
 const (
 	testPAT     = "ghp_" + "111111111122222222223333333333444444"
-	testPrivKey = "-----BEGIN RSA PRIVATE KEY-----"
 	testDiscord = "https://discord.com/" + "api/webhooks/123456789/abcdefghijklmnopqrstuvwxyz"
 	testSlack   = "https://hooks." + "slack.com/services/T00000000/B00000000/XXXXXXXXXXXXXXXXXXXXXXXX"
 	testAPIKey  = "sk-" + "abcdefghijklmnopqrstuvwxyz123456"
@@ -93,63 +92,20 @@ func TestLoadCustomPatterns(t *testing.T) {
 	}
 }
 
-func TestScanTextForSecrets(t *testing.T) {
-	// Not t.Parallel(): rows reset the global sanitizer registry.
-	tests := []struct {
-		name         string
-		secret       string
-		patterns     string            // custom rule payload; "" scans with GetActivePatterns(env)
-		env          map[string]string // environment for GetActivePatterns
-		text         string
-		wantCount    int
-		wantCategory string // category of the first violation, also expected in the deny reason
-		wantReason   string // substring of FormatCommitDenyReason
-		notInReason  string
-	}{
-		{name: "registered secret in text", secret: "vault-secret-value-123", text: "curl -H 'Authorization: Bearer vault-secret-value-123' http://127.0.0.1:8080", wantCount: 1},
-		{name: "builtin pattern in text", text: "export GITHUB_TOKEN=" + testPAT, wantCount: 1},
-		{name: "private key in text", text: "echo '" + testPrivKey + "'", wantCount: 1},
-		{name: "discord webhook in text", text: "curl " + testDiscord, wantCount: 1},
-		{name: "slack webhook in text", text: "curl " + testSlack, wantCount: 1},
-		{name: "api key in text", text: "export KEY=" + testAPIKey, wantCount: 1},
-		{name: "jwt in text", text: "curl -H 'Authorization: Bearer " + testJWT + "'", wantCount: 1},
-		{name: "internal domain in text allowed", text: "curl http://eri.aerial:8088/health", wantCount: 0},
-		{name: "rfc1918 ip in text allowed", text: "ssh 192.168.1.50", wantCount: 0},
-		{name: "empty text", secret: "vault-secret-value-123", text: "", wantCount: 0},
-		{name: "env pattern added to builtins", env: map[string]string{"AERIAL_COMMIT_GUARD_PATTERNS": `env_pat_\d+`}, text: "id=env_pat_42", wantCount: 1},
-		{
-			name:         "custom rule category with masked reason",
-			patterns:     `[{"category": "APISecret", "pattern": "secret-[a-z0-9]+"}]`,
-			text:         `const token = "secret-12345abc"`,
-			wantCount:    1,
-			wantCategory: "APISecret",
-			wantReason:   "se***bc",
-			notInReason:  "secret-12345abc",
-		},
+func TestGetActivePatterns(t *testing.T) {
+	t.Parallel()
+	base := GetActivePatterns(mapEnv(nil))
+	if len(base) != len(BuiltinPatterns) {
+		t.Fatalf("GetActivePatterns(nil) = %d rules, want %d", len(base), len(BuiltinPatterns))
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			sanitizer.ResetSensitiveTokensForTest()
-			defer sanitizer.ResetSensitiveTokensForTest()
-			if tc.secret != "" {
-				sanitizer.RegisterSensitiveTokens(tc.secret)
-			}
-			rules := GetActivePatterns(mapEnv(tc.env))
-			if tc.patterns != "" {
-				rules = parsePatternPayload([]byte(tc.patterns))
-			}
-			v := ScanTextForSecrets(tc.text, "test-label", rules)
-			if len(v) != tc.wantCount {
-				t.Fatalf("ScanTextForSecrets(%s) got %d violations, want %d: %+v", tc.name, len(v), tc.wantCount, v)
-			}
-			if tc.wantCategory != "" && v[0].Category != tc.wantCategory {
-				t.Fatalf("violation category = %q, want %q", v[0].Category, tc.wantCategory)
-			}
-			reason := FormatCommitDenyReason(v)
-			if !strings.Contains(reason, tc.wantCategory) || !strings.Contains(reason, tc.wantReason) || (tc.notInReason != "" && strings.Contains(reason, tc.notInReason)) {
-				t.Fatalf("FormatCommitDenyReason() = %q, want %q and %q without %q", reason, tc.wantCategory, tc.wantReason, tc.notInReason)
-			}
-		})
+
+	got := GetActivePatterns(mapEnv(map[string]string{"AERIAL_COMMIT_GUARD_PATTERNS": `env_pat_\d+`}))
+	if len(got) != len(BuiltinPatterns)+1 {
+		t.Fatalf("GetActivePatterns(with env) = %d rules, want %d", len(got), len(BuiltinPatterns)+1)
+	}
+	last := got[len(got)-1]
+	if !last.Regex.MatchString("id=env_pat_42") {
+		t.Fatalf("custom pattern %q did not match expected input", last.Regex.String())
 	}
 }
 
@@ -190,10 +146,8 @@ func TestCheckOutboundSecrets(t *testing.T) {
 		wantNotReason string
 	}{
 		{name: "run_command safe allowed", tool: "run_command", cmd: "git status", scanner: scanDown},
-		{name: "run_command PAT denied with masked sample", tool: "run_command", cmd: "git commit -m 'feat: " + testPAT + "'", wantDeny: true, wantReason: "[GitHubPAT] matches", wantNotReason: testPAT},
-		{name: "run_command PAT sample masked", tool: "run_command", cmd: "export T=" + testPAT, wantDeny: true, wantReason: "sample: gh***44", wantNotReason: testPAT},
-		{name: "run_command registered secret denied", tool: "run_command", cmd: "curl -H 'X-Token: my-registered-secret-foo' http://api.com", secret: "my-registered-secret-foo", wantDeny: true, wantReason: "InfisicalSecret", wantNotReason: "my-registered-secret-foo"},
-		{name: "bash registered secret denied without scanner", tool: "Bash", cmd: "echo proj-registered-secret-1", secret: "proj-registered-secret-1", wantDeny: true, wantReason: "InfisicalSecret"},
+		{name: "run_command PAT allowed without scanner", tool: "run_command", cmd: "export T=" + testPAT, scanner: scanDown},
+		{name: "bash registered secret allowed without scanner", tool: "Bash", cmd: "echo proj-registered-secret-1", secret: "proj-registered-secret-1", scanner: scanDown},
 		{name: "unrelated tool allowed", tool: "read_file", scanner: scanDown},
 		{name: "claude infisical allowed unscanned", tool: "mcp__infisical__delete-secret", raw: `{"projectId":"needle-value"}`, scanner: scanDown},
 		{name: "claude infisical mixed case allowed", tool: "MCP__Infisical__get-secret", raw: `{"projectId":"needle-value"}`, scanner: scanDown},
@@ -247,7 +201,7 @@ func TestCheckOutboundSecrets(t *testing.T) {
 			if tc.scanner != nil {
 				scanner = *tc.scanner
 			}
-			dec := CheckOutboundSecrets(tc.tool, raw, args, mapEnv(nil), scanner)
+			dec := CheckOutboundSecrets(tc.tool, raw, args, scanner)
 			if (dec.Decision == DecisionDeny) != tc.wantDeny {
 				t.Fatalf("decision = %v (reason %q), wantDeny %v", dec.Decision, dec.Reason, tc.wantDeny)
 			}

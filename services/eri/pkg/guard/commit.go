@@ -177,54 +177,6 @@ func GetActivePatterns(getenv func(string) string) []PatternRule {
 	return result
 }
 
-// ScanTextForSecrets scans text line-by-line against registered Infisical secrets and pattern rules.
-// RFC1918_192_168 and InternalClusterDomain patterns are skipped so local cluster commands/URLs remain permitted.
-func ScanTextForSecrets(text, sourceLabel string, patterns []PatternRule) []Violation {
-	if text == "" {
-		return nil
-	}
-
-	var violations []Violation
-	lines := strings.Split(text, "\n")
-	for lineNum, line := range lines {
-		currentLineNum := lineNum + 1
-
-		matches := sanitizer.MatchSensitiveTokens(line)
-		for _, sample := range matches {
-			violations = append(violations, Violation{
-				Category: "InfisicalSecret",
-				Pattern:  "registered_secret",
-				File:     sourceLabel,
-				LineNum:  currentLineNum,
-				Sample:   sample,
-			})
-		}
-
-		for _, p := range patterns {
-			if p.Category == "RFC1918_192_168" || p.Category == categoryInternalClusterDomain {
-				continue
-			}
-			if sample := p.Regex.FindString(line); sample != "" {
-				violations = append(violations, Violation{
-					Category: p.Category,
-					Pattern:  p.Regex.String(),
-					File:     sourceLabel,
-					LineNum:  currentLineNum,
-					Sample:   sample,
-				})
-			}
-		}
-	}
-
-	return violations
-}
-
-// scanLocal scans text in-process against registered secrets and the active
-// pattern rules. Pushed content is scanned by the eri-restate GitHub proxy.
-func scanLocal(text, sourceLabel string, getenv func(string) string) []Violation {
-	return ScanTextForSecrets(text, sourceLabel, GetActivePatterns(getenv))
-}
-
 // unwrapShellScriptCommand unwraps bash/sh/zsh -c <script> commands.
 func unwrapShellScriptCommand(tokens []string) (string, bool) {
 	if len(tokens) < 3 {
@@ -240,20 +192,6 @@ func unwrapShellScriptCommand(tokens []string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-// FormatCommitDenyReason constructs a human-readable explanation of detected violations.
-// Samples are masked so a matched token is never echoed back into the transcript.
-func FormatCommitDenyReason(violations []Violation) string {
-	var sb strings.Builder
-	sb.WriteString("Commit blocked by commit-safety-guard: sensitive pattern violations detected:\n")
-	for _, v := range violations {
-		fmt.Fprintf(&sb, "- %s:%d [%s] matches '%s' (sample: %s)\n",
-			v.File, v.LineNum, v.Category, v.Pattern, maskSampleOnce(v.Sample))
-	}
-	sb.WriteString("Please remove secrets, tokens, or PII before committing. ")
-	sb.WriteString("If this is a configuration change intended for aerial-config, author changes in aerial-config where this guard is disabled.")
-	return sb.String()
 }
 
 // maskSampleOnce masks sample unless it already is a masked sample (first2***last2 or [REDACTED]).
@@ -342,19 +280,16 @@ func codexExecMCPCalls(raw json.RawMessage, args ToolArgs) []EgressScanRequest {
 	return calls
 }
 
-// CheckOutboundSecrets guards outbound tool calls. Shell commands (run_command / Bash) are
-// regex-scanned locally. MCP calls (every engine shape, including Codex exec code referencing
-// mcp__ tools) are sent to the eri-restate egress scan endpoint, which scans only blocklisted
-// destinations against registered secret values and the pattern rules. Infisical MCP calls
-// pass unscanned. A missing or failing scanner, or an MCP call whose server cannot be derived,
-// denies (fail closed). raw is the payload's tool input; getenv resolves the custom pattern
-// sources for the local shell scan.
-func CheckOutboundSecrets(toolName string, raw json.RawMessage, args ToolArgs, getenv func(string) string, scanner EgressScanner) *Decision {
+// CheckOutboundSecrets guards outbound tool calls. Shell commands (run_command / Bash) pass
+// unscanned (matching egress_scan.blocked_mcp, as git pushes, GitHub API writes, and Discord
+// replies are scanned/redacted at their boundaries). MCP calls (every engine shape, including
+// Codex exec code referencing mcp__ tools) are sent to the eri-restate egress scan endpoint,
+// which scans only blocklisted destinations against registered secret values and the pattern
+// rules. Infisical MCP calls pass unscanned. A missing or failing scanner, or an MCP call
+// whose server cannot be derived, denies (fail closed). raw is the payload's tool input.
+func CheckOutboundSecrets(toolName string, raw json.RawMessage, args ToolArgs, scanner EgressScanner) *Decision {
 	cleanName := normalizeToolName(toolName)
-	switch {
-	case cleanName == toolRunCommand || cleanName == toolBash:
-		return checkShellSecrets(args.CommandLine, cleanName, getenv)
-	case cleanName == toolExec && args.Namespace == "":
+	if cleanName == toolExec && args.Namespace == "" {
 		return checkEgress(codexExecMCPCalls(raw, args), scanner)
 	}
 	call, ok := resolveMCPCall(toolName, raw, args)
@@ -372,17 +307,6 @@ func CheckOutboundSecrets(toolName string, raw json.RawMessage, args ToolArgs, g
 		return &Decision{Decision: DecisionAllow}
 	}
 	return checkEgress([]EgressScanRequest{call}, scanner)
-}
-
-// checkShellSecrets regex-scans a shell command line in-process.
-func checkShellSecrets(commandLine, label string, getenv func(string) string) *Decision {
-	if strings.TrimSpace(commandLine) == "" {
-		return &Decision{Decision: DecisionAllow}
-	}
-	if violations := scanLocal(commandLine, label, getenv); len(violations) > 0 {
-		return &Decision{Decision: DecisionDeny, Reason: FormatCommitDenyReason(violations)}
-	}
-	return &Decision{Decision: DecisionAllow}
 }
 
 // checkEgress asks scanner about each MCP destination and denies on the first blocked result or
