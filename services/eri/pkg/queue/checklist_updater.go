@@ -90,7 +90,6 @@ type ChecklistUpdater struct {
 	dirty              bool
 	stopped            bool
 	finalized          bool
-	handoffPaused      bool
 	handedOff          bool
 	disabled           bool
 	outcome            ChecklistOutcome
@@ -464,61 +463,6 @@ func (u *ChecklistUpdater) releaseFlush() {
 	<-u.flushSem
 }
 
-// HandoffSnapshot returns a copy of the active checklist state for handing off the live Discord card
-// to a Vanadis build and pauses further Discord writes until Commit (Detach) or AbortHandoff.
-// If the initial Discord message has not been posted yet, it flushes synchronously first.
-// Respects ctx so a cancelled/timed-out request never leaves the updater paused.
-func (u *ChecklistUpdater) HandoffSnapshot(ctx context.Context) *ChecklistSnapshot {
-	if u == nil {
-		return nil
-	}
-	if ctx.Err() != nil || !u.acquireFlush(ctx) {
-		return nil
-	}
-	defer u.releaseFlush()
-
-	u.mu.Lock()
-	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 {
-		u.mu.Unlock()
-		return nil
-	}
-	if u.messageID == "" {
-		u.flushLocked(true)
-	}
-	if ctx.Err() != nil || !u.active || u.stopped || u.handedOff || len(u.items) == 0 || u.messageID == "" {
-		u.mu.Unlock()
-		return nil
-	}
-	u.handoffPaused = true
-	snap := &ChecklistSnapshot{
-		ChannelID: u.channelID,
-		Title:     u.title,
-		Items:     slices.Clone(u.items),
-		MessageID: u.messageID,
-		StartedAt: u.startedAt,
-	}
-	u.mu.Unlock()
-	return snap
-}
-
-// AbortHandoff resumes Discord writes for a paused handoff when the build enqueue was rejected
-// or mismatched, triggering a flush for any pending updates.
-func (u *ChecklistUpdater) AbortHandoff() bool {
-	if u == nil {
-		return false
-	}
-	u.mu.Lock()
-	if !u.active || u.stopped || u.handedOff || !u.handoffPaused {
-		u.mu.Unlock()
-		return false
-	}
-	u.handoffPaused = false
-	u.dirty = true
-	u.mu.Unlock()
-	u.triggerFlush()
-	return true
-}
-
 // Detach idempotently marks the checklist as handed off and stops the background loop without
 // editing or deleting the Discord message. Returns true if this call performed the detach.
 func (u *ChecklistUpdater) Detach() bool {
@@ -531,7 +475,6 @@ func (u *ChecklistUpdater) Detach() bool {
 		return false
 	}
 	u.handedOff = true
-	u.handoffPaused = false
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
@@ -547,7 +490,7 @@ func (u *ChecklistUpdater) stopAndMaybeFlush(finalize bool, outcome ChecklistOut
 		return false
 	}
 	u.mu.Lock()
-	if u.handedOff || u.handoffPaused {
+	if u.handedOff {
 		u.stopped = true
 		u.mu.Unlock()
 		u.stopOnce.Do(func() { close(u.done) })
@@ -850,7 +793,7 @@ func (u *ChecklistUpdater) flushLocked(force bool) {
 		}
 		return
 	}
-	if u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
+	if u.handedOff || !u.active || (!force && (u.stopped || !u.dirty)) {
 		return
 	}
 	components, renderKey := u.buildComponentsLocked()

@@ -837,29 +837,8 @@ func (a checklistHandlerAdapter) HandleChecklist(input runner.ChecklistInput) (s
 	return a.updater.Apply(input)
 }
 
-func (a checklistHandlerAdapter) HandoffChecklist(ctx context.Context) (runner.ChecklistHandoffSnapshot, bool) {
-	snap := a.updater.HandoffSnapshot(ctx)
-	if snap == nil || snap.MessageID == "" {
-		return runner.ChecklistHandoffSnapshot{}, false
-	}
-	items := make([]string, 0, len(snap.Items))
-	for _, item := range snap.Items {
-		items = append(items, item.Subject)
-	}
-	return runner.ChecklistHandoffSnapshot{
-		ChannelID: snap.ChannelID,
-		MessageID: snap.MessageID,
-		Items:     items,
-		StartedAt: snap.StartedAt,
-	}, true
-}
-
 func (a checklistHandlerAdapter) DetachChecklist() bool {
 	return a.updater.Detach()
-}
-
-func (a checklistHandlerAdapter) AbortChecklistHandoff() bool {
-	return a.updater.AbortHandoff()
 }
 
 func (te *turnExecution) checklistSyncOption() ChecklistUpdaterOption {
