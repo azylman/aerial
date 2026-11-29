@@ -1230,14 +1230,15 @@ func formatWidgetFooterText(req ericlient.StatusWidgetRequest, now time.Time) st
 		now = time.Now()
 	}
 	progressPrefix := ""
-	if len(req.Chunks) > 0 {
-		doneCount := 0
+	totalCount := len(req.Chunks) + len(req.PrepSteps)
+	if totalCount > 0 {
+		doneCount := len(req.PrepSteps)
 		for _, c := range req.Chunks {
 			if isWidgetChunkDone(c.Status) {
 				doneCount++
 			}
 		}
-		progressPrefix = fmt.Sprintf("%d of %d done · ", doneCount, len(req.Chunks))
+		progressPrefix = fmt.Sprintf("%d of %d done · ", doneCount, totalCount)
 	}
 	started := resolveWidgetStartedAt(req)
 	if !started.IsZero() {
@@ -1258,10 +1259,20 @@ func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest
 	for _, c := range chunks {
 		rows = append(rows, buildWidgetChunkRow(owner, c))
 	}
+	var prepRows []string
+	if len(req.PrepSteps) > 0 {
+		prepRows = make([]string, 0, len(req.PrepSteps))
+		for _, step := range req.PrepSteps {
+			if clean := strings.TrimSpace(step); clean != "" {
+				prepRows = append(prepRows, "✅ "+clean)
+			}
+		}
+	}
 	return progresscard.Render(progresscard.Card{
 		AccentColor: AccentColor(req.Status),
 		Header:      buildWidgetHeaderText(req),
 		Banner:      req.Banner,
+		PrepRows:    prepRows,
 		Summary:     summaryText,
 		Rows:        rows,
 		Footer:      formatWidgetFooterText(req, now),

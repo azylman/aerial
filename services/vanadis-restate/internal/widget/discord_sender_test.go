@@ -1014,6 +1014,15 @@ func TestFormatWidgetFooterTextTable(t *testing.T) {
 			"partial progress build shows 1 of 2 done with started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
 			"*1 of 2 done · " + updatedSuffix, "Duration",
 		},
+		{
+			"prep steps included in both done and total counts",
+			func() ericlient.StatusWidgetRequest {
+				r := timedWidgetReq(widgetReq("running", "completed", "running"), start, end)
+				r.PrepSteps = []string{"Inspect schema", "Author plan"}
+				return r
+			}(),
+			"*3 of 4 done · " + updatedSuffix, "Duration",
+		},
 	}
 
 	for _, tc := range tests {

@@ -765,3 +765,88 @@ func TestBuildObject_Create_ReplayAfterCancelEnforcesOriginalThread(t *testing.T
 	require.NoError(t, err)
 	assert.Nil(t, afterReplayState)
 }
+
+func TestBuildObject_Create_HandoffFields(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	future := time.Now().UTC().Add(24 * time.Hour)
+	tests := []struct {
+		name           string
+		buildID        string
+		resolvedThread string
+		req            CreateBuildRequest
+		wantMsgID      string
+		wantPrepSteps  []string
+		wantExactStart time.Time
+	}{
+		{
+			name:           "same thread preserves valid snowflake StatusMessageID, sanitizes PrepSteps, and uses past StartedAt",
+			buildID:        "b-handoff-same",
+			resolvedThread: "th-lounge",
+			req: CreateBuildRequest{
+				ID: "b-handoff-same", ThreadID: "th-lounge", Title: "Handoff", Objective: "Ship",
+				StatusMessageID: "  1576669280727077027  ",
+				StartedAt:       past,
+				PrepSteps:       []string{"  Inspect schema ", "", "  Author plan\n"},
+				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
+			},
+			wantMsgID:      "1576669280727077027",
+			wantPrepSteps:  []string{"Inspect schema", "Author plan"},
+			wantExactStart: past,
+		},
+		{
+			name:           "same thread drops non-snowflake StatusMessageID",
+			buildID:        "b-handoff-bad-msg",
+			resolvedThread: "th-lounge",
+			req: CreateBuildRequest{
+				ID: "b-handoff-bad-msg", ThreadID: "th-lounge", Title: "Handoff Bad Msg", Objective: "Ship",
+				StatusMessageID: "../channels/123",
+				StartedAt:       past,
+				PrepSteps:       []string{"Step 1"},
+				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
+			},
+			wantMsgID:      "",
+			wantPrepSteps:  []string{"Step 1"},
+			wantExactStart: past,
+		},
+		{
+			name:           "new thread spawned by ResolveBuildThread clears StatusMessageID and ignores future StartedAt",
+			buildID:        "b-handoff-new",
+			resolvedThread: "th-spawned-2",
+			req: CreateBuildRequest{
+				ID: "b-handoff-new", ThreadID: "th-lounge", Title: "Handoff New", Objective: "Ship",
+				StatusMessageID: "1576669280727077027",
+				StartedAt:       future,
+				PrepSteps:       []string{"Step 1"},
+				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
+			},
+			wantMsgID:     "",
+			wantPrepSteps: []string{"Step 1"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := &mockEriClient{resolvedThreadID: tc.resolvedThread}
+			bus := pubsub.NewMemoryBus()
+			exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
+			st := openStoreOnly(t)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			bld, err := bo.Create(makeObjectMockContext(t, tc.buildID), tc.req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantMsgID, bld.StatusMessageID)
+			assert.Equal(t, tc.wantPrepSteps, bld.PrepSteps)
+			if !tc.wantExactStart.IsZero() {
+				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
+			} else {
+				assert.True(t, bld.CreatedAt.Before(future))
+			}
+
+			stored, storedChunks := loadBuild(t, st, tc.buildID)
+			require.Len(t, storedChunks, 1)
+			assert.Equal(t, tc.wantPrepSteps, stored.PrepSteps)
+		})
+	}
+}

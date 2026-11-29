@@ -76,15 +76,20 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 			log.Printf("[vanadis] tx rollback error: %v", rbErr)
 		}
 	}()
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) ON CONFLICT (id) DO NOTHING;`
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING;`
 	now := time.Now().UTC()
+	createdAt := build.CreatedAt
+	if createdAt.IsZero() {
+		createdAt = now
+	}
 	bTitle := strutil.FirstNonEmpty(strings.TrimSpace(build.Title), objective)
 	agent := strings.TrimSpace(build.Agent)
 	if agent == "" {
 		agent = defaultAgent
 	}
 	origThreadID := strutil.FirstNonEmpty(strings.TrimSpace(build.OriginalThreadID), threadID)
-	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), build.Quiet, now, now)
+	prepStepsJSON := buildplan.MarshalPrepSteps(build.PrepSteps)
+	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), prepStepsJSON, build.Quiet, createdAt, now)
 	if err != nil {
 		return fmt.Errorf("failed to insert vanadis build: %w", err)
 	}
@@ -224,8 +229,15 @@ func SameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.Va
 // Compare immutable request fields only: execution may already have advanced
 // after a successful commit whose acknowledgement was lost.
 func sameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.VanadisBuild, bc []model.VanadisChunk) bool {
-	buildKey := func(v model.VanadisBuild) model.VanadisBuild {
-		return model.VanadisBuild{
+	type buildCompareKey struct {
+		ID, Agent, ThreadID string
+		Tier                int
+		Title, Objective    string
+		SharedContext       string
+		Quiet               bool
+	}
+	buildKey := func(v model.VanadisBuild) buildCompareKey {
+		return buildCompareKey{
 			ID: strings.TrimSpace(v.ID), Agent: NormalizeRunnerAgent(v.Agent), ThreadID: strings.TrimSpace(v.ThreadID), Tier: v.Tier,
 			Title:     strutil.FirstNonEmpty(strings.TrimSpace(v.Title), strings.TrimSpace(v.Objective)),
 			Objective: strings.TrimSpace(v.Objective), SharedContext: strings.TrimSpace(v.SharedContext), Quiet: v.Quiet,

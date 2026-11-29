@@ -279,6 +279,7 @@ CREATE TABLE IF NOT EXISTS vanadis_builds (
     shared_context TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'running',
     status_message_id TEXT NOT NULL DEFAULT '',
+    prep_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
     quiet BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP

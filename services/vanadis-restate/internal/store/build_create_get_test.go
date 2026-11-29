@@ -302,3 +302,58 @@ func cgChunkEqual(a, b model.VanadisChunk) bool {
 		slices.Equal(a.TargetFiles, b.TargetFiles) && slices.Equal(a.TargetSymbols, b.TargetSymbols) &&
 		slices.Equal(a.AcceptanceCriteria, b.AcceptanceCriteria) && slices.Equal(a.DependsOn, b.DependsOn)
 }
+
+func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 15, 0, 0, time.UTC)
+	tests := []struct {
+		name           string
+		build          model.VanadisBuild
+		wantPrepSteps  []string
+		wantExactStart time.Time
+	}{
+		{
+			name: "persists prep_steps and non-zero CreatedAt",
+			build: model.VanadisBuild{
+				ID: "b-handoff", ThreadID: "th1", Title: "Handoff", Objective: "Obj",
+				StatusMessageID: "msg-handoff", PrepSteps: []string{"Inspect schema", "Draft plan"},
+				CreatedAt: past,
+			},
+			wantPrepSteps:  []string{"Inspect schema", "Draft plan"},
+			wantExactStart: past,
+		},
+		{
+			name: "zero CreatedAt falls back to current time and empty prep_steps stays nil",
+			build: model.VanadisBuild{
+				ID: "b-default", ThreadID: "th1", Title: "Default", Objective: "Obj",
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := openStoreOnly(t)
+			chunks := []model.VanadisChunk{{ID: "c1", BuildID: tc.build.ID, Repo: "aerial", Title: "Chunk 1", Instructions: "Inst 1", DependsOn: []string{}}}
+			if err := st.CreateBuild(context.Background(), tc.build, chunks); err != nil {
+				t.Fatalf("CreateBuild: %v", err)
+			}
+			got, gotChunks, err := st.GetBuild(context.Background(), tc.build.ID)
+			if err != nil {
+				t.Fatalf("GetBuild: %v", err)
+			}
+			if len(gotChunks) != 1 {
+				t.Fatalf("GetBuild chunks = %d, want 1", len(gotChunks))
+			}
+			if !slices.Equal(got.PrepSteps, tc.wantPrepSteps) {
+				t.Errorf("GetBuild PrepSteps = %v, want %v", got.PrepSteps, tc.wantPrepSteps)
+			}
+			if !tc.wantExactStart.IsZero() {
+				if !got.CreatedAt.UTC().Equal(tc.wantExactStart) {
+					t.Errorf("GetBuild CreatedAt = %v, want %v", got.CreatedAt.UTC(), tc.wantExactStart)
+				}
+			} else if got.CreatedAt.IsZero() {
+				t.Error("GetBuild CreatedAt is zero, want non-zero fallback")
+			}
+		})
+	}
+}
