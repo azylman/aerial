@@ -112,15 +112,23 @@ func (e *Executor) ValidatePRHead(ctx context.Context, repo string, number int, 
 // and unmerged. A missing PR (404/410) reports closed without an error; other
 // API failures are returned for the caller to classify.
 func (e *Executor) LivePRState(ctx context.Context, repo string, number int) (string, bool, error) {
+	headSHA, _, open, err := e.LivePRHeadState(ctx, repo, number)
+	return headSHA, open, err
+}
+
+// LivePRHeadState reads GitHub's current head SHA, head branch ref, and whether
+// the PR is still open and unmerged. A missing PR (404/410) reports closed
+// without an error; other API failures are returned for the caller to classify.
+func (e *Executor) LivePRHeadState(ctx context.Context, repo string, number int) (string, string, bool, error) {
 	pr, _, _, err := e.fetchGitHubPullRequest(ctx, repo, number)
 	if errors.Is(err, store.ErrPRTransitionSkipped) {
-		return "", false, nil
+		return "", "", false, nil
 	}
 	if err != nil {
-		return "", false, err
+		return "", "", false, err
 	}
 	open := pr.State == "open" && (pr.Merged == nil || !*pr.Merged)
-	return strings.TrimSpace(pr.Head.SHA), open, nil
+	return strings.TrimSpace(pr.Head.SHA), strings.TrimSpace(pr.Head.Ref), open, nil
 }
 
 // MergedPRState reads GitHub's current merge state, head SHA, and merge commit SHA.

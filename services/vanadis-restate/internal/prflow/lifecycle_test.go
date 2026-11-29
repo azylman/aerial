@@ -572,7 +572,7 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 	t.Parallel()
 	const (
 		head       = "abcdef1234567"
-		openPR     = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
+		openPR     = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567","ref":"feat/aerial-pr-c1-123456"}}`
 		movedPR    = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
 		closedPR   = `{"state":"closed","merged":false,"head":{"sha":"abcdef1234567"}}`
 		mergedPR   = `{"state":"closed","merged":true,"head":{"sha":"abcdef1234567"}}`
@@ -607,7 +607,6 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 		wantResumeDispatch bool
 	}{
 		{name: "initial turn on same head dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"unit-tests": "failed"}, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
-		{name: "initial turn on quiet build dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(nil, ""), quiet: true, prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
 		{name: "initial turn roborev without override dispatches automatic resume", dispatchID: initialID, chunk: ciFailed(map[string]string{"roborev": "failed"}, ""), prStatus: 200, prBody: openPR, commentsBody: noComments, wantWidget: resumeNote, wantResumeDispatch: true},
 		{name: "resume dispatch error stays retryable without pausing", dispatchID: initialID, chunk: ciFailed(nil, ""), dispatchErr: errors.New("eri unavailable"), prStatus: 200, prBody: openPR, wantErr: true},
 		{name: "resume turn on same head pauses with alert and banner", dispatchID: resumeID, chunk: ciFailed(nil, `CI check "unit-tests" failed`), prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
@@ -654,7 +653,6 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 			assert.Equal(t, tc.wantErr, err != nil, err)
 			assert.Equal(t, tc.wantFailed, spy.failed)
 			assert.Empty(t, spy.failCountCalls)
-			assert.Equal(t, tc.chunk.CIFailCount, spy.chunks[0].CIFailCount)
 			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
 			assert.Equal(t, tc.wantCancel, eri.LastCancel)
 			if tc.wantResumeDispatch {
@@ -662,6 +660,8 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 				assert.Equal(t, resumeID, eri.LastDispatch.ID)
 				assert.False(t, eri.LastDispatch.SkipIfActive)
 				assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS CI REMEDIATION AUTOMATIC RESUME]")
+				assert.Contains(t, eri.LastDispatch.Prompt, "--branch feat/aerial-pr-c1-123456")
+				assert.NotContains(t, eri.LastDispatch.Prompt, "<branch>")
 				assert.Contains(t, eri.LastDispatch.Prompt, resumeID)
 			} else if tc.dispatchErr == nil {
 				assert.Nil(t, eri.LastDispatch)

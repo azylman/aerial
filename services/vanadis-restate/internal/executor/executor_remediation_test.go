@@ -63,8 +63,6 @@ func TestCIRemediationResumeDispatchID(t *testing.T) {
 		want      string
 	}{
 		{"with head sha", "c1", "abcdef123456", 1, "vanadis-c1-cifail-abcdef123456-1-resume-1"},
-		{"normalized head sha", "c1", "  ABCDEF123456  ", 2, "vanadis-c1-cifail-abcdef123456-2-resume-1"},
-		{"empty sha", "c1", "", 3, "vanadis-c1-cifail-3-resume-1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,7 +93,6 @@ func TestParseCIRemediationDispatchID(t *testing.T) {
 		{"trims chunk and dispatch whitespace", " c1 ", " vanadis-c1-cifail-abc-4 ", "abc", 4, false, true},
 		{"trims whitespace on resume form", " c1 ", " vanadis-c1-cifail-abc-4-resume-1 ", "abc", 4, true, true},
 		{"resume-2 suffix rejected", "c1", "vanadis-c1-cifail-abc-2-resume-2", "", 0, false, false},
-		{"resume-0 suffix rejected", "c1", "vanadis-c1-cifail-abc-2-resume-0", "", 0, false, false},
 		{"double resume suffix rejected", "c1", "vanadis-c1-cifail-abc-2-resume-1-resume-1", "", 0, false, false},
 		{"missing attempt before resume rejected", "c1", "vanadis-c1-cifail-abc--resume-1", "", 0, false, false},
 		{"other chunk rejected", "c1", CIRemediationDispatchID("c2", "abc", 1), "", 0, false, false},

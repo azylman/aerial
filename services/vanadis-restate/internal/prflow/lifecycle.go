@@ -327,7 +327,7 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 	if !isEligibleCIRemediationChunk(chunk, attempt) || hasActiveChunkCheck(chunk) {
 		return nil
 	}
-	liveHead, open, err := f.Exec.LivePRState(ctx, chunk.Repo, chunk.PRNumber)
+	liveHead, liveBranch, open, err := f.Exec.LivePRHeadState(ctx, chunk.Repo, chunk.PRNumber)
 	if err != nil {
 		return err
 	}
@@ -349,15 +349,15 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 		return nil
 	}
 	if !isResume {
-		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, attempt)
+		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, attempt)
 	}
 	content := fmt.Sprintf("🛑 [%s#%d] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision.", chunk.Repo, chunk.PRNumber)
 	return f.pauseChunk(ctx, chunkID, CIRemediationNoOutcomeReason, content, "CI fix-up turn ended without an outcome — awaiting a decision")
 }
 
-func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA string, attempt int) error {
+func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch string, attempt int) error {
 	resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
-	resumePrompt := executor.FormatCIRemediationResumePrompt(chunk, headSHA, resumeDispatchID)
+	resumePrompt := executor.FormatCIRemediationResumePrompt(chunk, headSHA, branch, resumeDispatchID)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would pause prematurely.
 	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, resumeDispatchID, resumePrompt, false); err != nil {
 		return err

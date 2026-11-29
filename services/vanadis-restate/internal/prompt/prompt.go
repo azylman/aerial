@@ -116,11 +116,12 @@ func FormatInlineCapRemediationPrompt(ev pubsub.PRLifecycleEvent, details, chunk
 // FormatCIRemediationResumePrompt builds a self-contained resume prompt for a
 // CI remediation turn that ended without pushing a fix, recording a RoboRev
 // override, or calling fail_chunk.
-func FormatCIRemediationResumePrompt(chunk model.VanadisChunk, headSHA, dispatchID string) string {
+func FormatCIRemediationResumePrompt(chunk model.VanadisChunk, headSHA, branch, dispatchID string) string {
 	chunkID := strings.TrimSpace(chunk.ID)
 	repo := strutil.FirstNonEmpty(strings.TrimSpace(chunk.Repo), "aerial")
 	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(repo), "aerial")
 	cleanHead := strutil.FirstNonEmpty(strings.TrimSpace(headSHA), strings.TrimSpace(chunk.HeadSHA), "<head_sha>")
+	cleanBranch := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
 	cleanDispatchID := strings.TrimSpace(dispatchID)
 
 	var failedChecks []string
@@ -145,12 +146,17 @@ func FormatCIRemediationResumePrompt(chunk model.VanadisChunk, headSHA, dispatch
 	summary := strutil.FirstNonEmpty(strings.Join(summaryParts, "\n"), "See failing PR checks on GitHub.")
 
 	failChunk := fmt.Sprintf("call fail_chunk(chunk_id=%s, dispatch_id=%s, reason=\"BLOCKED: <reason and the decision needed>\") and then end the turn", chunkID, cleanDispatchID)
-	checkoutAndSubmit := fmt.Sprintf("Check out the PR branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch <branch>' and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo)
+	prHeader := fmt.Sprintf("PR: #%d on %s (head commit: %s)", chunk.PRNumber, repo, cleanHead)
+	checkoutAndSubmit := fmt.Sprintf("Look up the PR's head branch via 'curl -fsSL http://127.0.0.1:4028/internal/github-api/repos/<owner>/%s/pulls/%d' (read head.ref), check it out via '/share/aerial/scripts/aerial-pr.sh init %s --branch <head_ref>', and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo, chunk.PRNumber, shortRepo)
+	if cleanBranch != "" {
+		prHeader = fmt.Sprintf("PR: #%d on %s (branch: %s, head commit: %s)", chunk.PRNumber, repo, cleanBranch, cleanHead)
+		checkoutAndSubmit = fmt.Sprintf("Check out the PR branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s' and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo, cleanBranch)
+	}
 
 	return fmt.Sprintf(`[VANADIS CI REMEDIATION AUTOMATIC RESUME]
 Your previous CI fix-up turn for chunk %s ended without pushing a fix, recording a RoboRev override, or calling fail_chunk. This is the single automatic resume before pausing the chunk for human review.
 
-PR: #%d on %s (branch: <branch>, head commit: %s)
+%s
 Chunk ID: %s
 Dispatch ID: %s
 Failing check summary:
@@ -163,7 +169,7 @@ Instructions:
    - (1) Push a verified fix to the PR branch via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"'.
    - (2) When a RoboRev finding is a false positive and applicable, record a commit-SHA-bound technical rebuttal via '/share/aerial/scripts/aerial-pr.sh --repo %s override-roborev %d '<technical_rebuttal>''.
    - (3) When genuinely blocked, %s.`,
-		chunkID, chunk.PRNumber, repo, cleanHead, chunkID, cleanDispatchID, summary, checkoutAndSubmit, shortRepo, chunk.PRNumber, failChunk)
+		chunkID, prHeader, chunkID, cleanDispatchID, summary, checkoutAndSubmit, shortRepo, chunk.PRNumber, failChunk)
 }
 
 // FormatNoPRResumePrompt builds a self-contained resume prompt for a PR chunk
