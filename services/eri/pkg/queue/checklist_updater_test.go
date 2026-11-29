@@ -511,6 +511,10 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 	spy := newChecklistTransportSpy()
 	activateEntered := make(chan struct{})
 	activateRelease := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseActivate := func() { releaseOnce.Do(func() { close(activateRelease) }) }
+	t.Cleanup(releaseActivate)
+
 	u := NewChecklistUpdater(nil, "chan-1", func() {
 		close(activateEntered)
 		<-activateRelease
@@ -525,13 +529,17 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 	}()
 
 	<-activateEntered
+	// Prove runLoop is already active while onActivate is blocked (startOnce runs inside mu).
+	u.SetStatusLine("while activating")
+	waitForSpyEvent(t, spy.notifyCh)
+
 	u.FlushAndStop(ChecklistOutcomeCompleted)
-	close(activateRelease)
+	releaseActivate()
 	<-applyDone
 
 	sent, edited := spy.counts()
-	if sent != 1 || edited != 0 {
-		t.Errorf("expected exactly 1 final send and 0 edits, got sent=%d edited=%d", sent, edited)
+	if sent != 1 || edited != 1 {
+		t.Errorf("expected 1 send and 1 final edit, got sent=%d edited=%d", sent, edited)
 	}
 	final := spy.lastEmbed()
 	if final == nil || final.Title != "Finished" {
@@ -566,7 +574,7 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 
 		sent, edited := spy.counts()
 		if u.IsActive() {
-			if sent < 1 || edited > 1 {
+			if sent != 1 || edited > 1 {
 				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
 			}
 			final := spy.lastEmbed()
