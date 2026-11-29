@@ -848,11 +848,27 @@ func TestConvertDiscordMessagesToHistory(t *testing.T) {
 			Flags:     discordgo.MessageFlagsSuppressNotifications,
 			Author:    &discordgo.User{ID: "bot-id", Username: "aerial", Bot: true},
 		},
+		{
+			ID:        "msg-checklist",
+			Timestamp: now,
+			Flags:     discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+			Author:    &discordgo.User{ID: "bot-id", Username: "aerial", Bot: true},
+			Components: []discordgo.MessageComponent{
+				&discordgo.Container{
+					ID: ChecklistContainerComponentID,
+					Components: []discordgo.MessageComponent{
+						&discordgo.TextDisplay{Content: "### Working..."},
+						&discordgo.TextDisplay{Content: "▸ Step 1"},
+						&discordgo.TextDisplay{Content: "-# 0 of 1 done"},
+					},
+				},
+			},
+		},
 	}
 
 	results := convertDiscordMessagesToHistory(dg, msgs)
 	if len(results) != 6 {
-		t.Fatalf("expected 6 results, got %d", len(results))
+		t.Fatalf("expected 6 results (skipping nil and checklist card), got %d", len(results))
 	}
 	wantWidget := []bool{false, false, false, false, true, false}
 	for i, r := range results {

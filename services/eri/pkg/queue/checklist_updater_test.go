@@ -264,8 +264,8 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	u.mu.Lock()
 	activeComponents, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
-	if renderKey == "" {
-		t.Fatal("expected non-empty renderKey")
+	if !strings.Contains(renderKey, tc.wantFooter) {
+		t.Errorf("renderKey %q missing footer %q", renderKey, tc.wantFooter)
 	}
 	card := extractChecklistCard(t, activeComponents)
 
@@ -554,9 +554,6 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	u.mu.Lock()
 	components, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
-	if renderKey == "" {
-		t.Fatal("expected non-empty renderKey")
-	}
 	card := extractChecklistCard(t, components)
 
 	if !strings.Contains(card.desc, "[REDACTED]") {
@@ -565,6 +562,9 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	secretPrefix := testSecret[:12]
 	if strings.Contains(card.desc, secretPrefix) {
 		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, card.desc)
+	}
+	if !strings.Contains(renderKey, "[REDACTED]") || strings.Contains(renderKey, secretPrefix) {
+		t.Fatalf("renderKey did not redact secret cleanly: %q", renderKey)
 	}
 }
 

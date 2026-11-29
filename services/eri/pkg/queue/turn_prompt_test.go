@@ -694,6 +694,64 @@ func TestBuildTurnPrompt_ColdStartHistory(t *testing.T) {
 	}
 }
 
+func TestBuildTurnPrompt_WarmThreadSkipsChecklistCardInWidgetLookback(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	threadID := "t-btp-cs-checklist-skip"
+	CacheDiscordChannel(&discordgo.Channel{ID: threadID, ParentID: "p-" + threadID, Type: discordgo.ChannelTypeGuildPublicThread})
+
+	dg := &discordgo.Session{State: &discordgo.State{User: &discordgo.User{ID: "bot-id", Username: "aerial"}}}
+	histMsgs := convertDiscordMessagesToHistory(dg, []*discordgo.Message{
+		{
+			ID:        "h-checklist",
+			Timestamp: now.Add(-2 * time.Minute),
+			Flags:     discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+			Author:    &discordgo.User{ID: "bot-id", Username: "aerial", Bot: true},
+			Components: []discordgo.MessageComponent{
+				&discordgo.Container{
+					ID: ChecklistContainerComponentID,
+					Components: []discordgo.MessageComponent{
+						&discordgo.TextDisplay{Content: "### Interrupted"},
+						&discordgo.TextDisplay{Content: "▸ Stale checklist step"},
+					},
+				},
+			},
+		},
+		{
+			ID:        "h-build-widget",
+			Timestamp: now.Add(-time.Minute),
+			Flags:     discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+			Author:    &discordgo.User{ID: "bot-id", Username: "aerial", Bot: true},
+			Components: []discordgo.MessageComponent{
+				&discordgo.Container{
+					Components: []discordgo.MessageComponent{
+						&discordgo.TextDisplay{Content: "Build #99 passed"},
+					},
+				},
+			},
+		},
+	})
+
+	tc := buildTurnPromptColdStartCase{
+		name:                "WarmThreadSkipsChecklistCardInWidgetLookback",
+		threadSnapshot:      true,
+		histMsgs:            histMsgs,
+		cached:              promptSummaryCache{summary: "<THREAD_SUMMARY>Shipping the build</THREAD_SUMMARY>", msgID: "h-2"},
+		wantSummarizeThread: true,
+	}
+	te := newColdStartTurnPromptFixture(t, tc, threadID, nil)
+	te.buildTurnPrompt(context.Background())
+
+	if !strings.Contains(te.turnPrompt, "Build #99 passed") || !strings.Contains(te.turnPrompt, "<CHANNEL_HISTORY>") {
+		t.Errorf("expected build widget in warm lookback prompt:\n%s", te.turnPrompt)
+	}
+	for _, excluded := range []string{"Stale checklist step", "### Interrupted"} {
+		if strings.Contains(te.turnPrompt, excluded) {
+			t.Errorf("expected checklist card content %q excluded from warm lookback prompt:\n%s", excluded, te.turnPrompt)
+		}
+	}
+}
+
 func TestWorker_RotatedSession_TreatsTurnOneAsColdStart(t *testing.T) {
 	t.Parallel()
 	store := testStore(t)

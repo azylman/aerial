@@ -238,6 +238,25 @@ func DefaultHistoryFetcher(dg *discordgo.Session) HistoryFetcherFunc {
 	}
 }
 
+func isChecklistCardMessage(dm *discordgo.Message) bool {
+	if dm == nil || dm.Flags&discordgo.MessageFlagsIsComponentsV2 == 0 {
+		return false
+	}
+	for _, c := range dm.Components {
+		switch v := c.(type) {
+		case *discordgo.Container:
+			if v != nil && v.ID == ChecklistContainerComponentID {
+				return true
+			}
+		case discordgo.Container:
+			if v.ID == ChecklistContainerComponentID {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func convertDiscordMessagesToHistory(dg *discordgo.Session, discordMsgs []*discordgo.Message) []HistoryMessage {
 	botUserID, botUsername := "", "aerial"
 	if dg != nil && dg.State != nil {
@@ -249,7 +268,7 @@ func convertDiscordMessagesToHistory(dg *discordgo.Session, discordMsgs []*disco
 	}
 	results := make([]HistoryMessage, 0, len(discordMsgs))
 	for _, dm := range discordMsgs {
-		if dm == nil {
+		if dm == nil || isChecklistCardMessage(dm) {
 			continue
 		}
 		dbm := convertDiscordMessageToDBMessage(dm, "", discordMsgs...)

@@ -32,12 +32,13 @@ const (
 
 // Checklist rendering and validation limits.
 const (
-	MinChecklistSteps            = 2
-	MaxChecklistItems            = 12
-	MaxChecklistStepRunes        = 120
-	MaxChecklistDescriptionRunes = 4000
-	MaxChecklistStatusLineRunes  = 300
-	DefaultChecklistCoalesce     = 2 * time.Second
+	MinChecklistSteps             = 2
+	MaxChecklistItems             = 12
+	MaxChecklistStepRunes         = 120
+	MaxChecklistDescriptionRunes  = 4000
+	MaxChecklistStatusLineRunes   = 300
+	DefaultChecklistCoalesce      = 2 * time.Second
+	ChecklistContainerComponentID = 900101
 
 	checklistColorActive      = 0x89b4fa
 	checklistColorDone        = 0xa6e3a1
@@ -541,6 +542,7 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 	footerText := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
 	components := []discordgo.MessageComponent{
 		&discordgo.Container{
+			ID:          ChecklistContainerComponentID,
 			AccentColor: &color,
 			Components: []discordgo.MessageComponent{
 				&discordgo.TextDisplay{Content: "### " + title},
