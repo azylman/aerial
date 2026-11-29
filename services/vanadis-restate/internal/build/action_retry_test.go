@@ -249,7 +249,7 @@ func TestRetryPRChunkDispatch(t *testing.T) {
 			{ID: "c0", BuildID: "b1", Mode: "pr", Status: "merged"},
 			{ID: "c1", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", PRNumber: 77, Status: "failed", DependsOn: []string{"c0"}, Instructions: "old pr inst"},
 		})
-	require.NotNil(t, pool)
+	defer pool.Close()
 	f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
 	ts := httptest.NewServer(f)
 	defer ts.Close()

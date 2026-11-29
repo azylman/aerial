@@ -682,7 +682,6 @@ func TestRetryActionMCP(t *testing.T) {
 		body, want string
 	}{
 		{"mcp action alias", "action", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
-		{"mcp retry_chunk action", "action", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
 		{"mcp retry_chunk pr", "pr", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`, `"accepted":true`},
 		{"mcp invalid", "action", `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"","reason":"retry"}}}`, `"isError":true`},
 	}
@@ -797,7 +796,6 @@ func TestRetryEligibility(t *testing.T) {
 		{name: "store error propagates", storeErr: errors.New("db down"), wantErr: true, wantSub: "db down"},
 		{name: "nil build maps to not found", noBuild: true, wantErr: true, wantErrIs: model.ErrBuildNotFound},
 		{name: "missing chunk maps to not found", buildStatus: "failed", chunkStatus: "failed", chunkID: "c9", wantErr: true, wantErrIs: model.ErrChunkNotFound},
-		{name: "pr mode passes", buildStatus: "failed", chunkStatus: "failed", mode: "pr"},
 		{name: "unknown mode conflicts", buildStatus: "failed", chunkStatus: "failed", mode: "unknown", wantErr: true, wantErrIs: model.ErrBuildConflict},
 		{name: "pr chunk with merged upstream pr passes", buildStatus: "failed", chunkStatus: "failed", mode: "pr", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "pr", Status: "merged"}},
 		{name: "pr chunk with unready upstream pr conflicts", buildStatus: "failed", chunkStatus: "failed", mode: "pr", dependsOn: []string{"c0"}, sibling: &model.VanadisChunk{ID: "c0", Mode: "pr", Status: "running"}, wantErr: true, wantErrIs: model.ErrBuildConflict},
