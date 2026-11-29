@@ -21,9 +21,9 @@ export interface UseCaseScenario {
 export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   {
     id: 'portal-watch-phone',
-    pill: 'Portal Watch + Phone',
+    pill: 'Track a City Permit',
     kind: 'errand',
-    channel: '#errands · Portal Watch + Phone Follow-Up',
+    channel: '#errands · City Permit Follow-Up',
     category: 'Everyday AI Agent',
     prompt:
       'Check the city permit portal every morning, call the office if our review status changes, and summarize the update in Discord.',
@@ -41,9 +41,9 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   },
   {
     id: 'web-checkout',
-    pill: 'Web Checkout',
+    pill: 'Reorder Espresso Beans',
     kind: 'errand',
-    channel: '#errands · Approved Web Checkout',
+    channel: '#errands · Espresso Bean Reorder',
     category: 'Everyday AI Agent',
     prompt:
       'Reorder our usual espresso beans and confirm the total with me before paying.',
@@ -61,9 +61,9 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   },
   {
     id: 'self-modify-agent',
-    pill: 'Self-Modify Agent',
+    pill: 'Quiet a Noisy Channel',
     kind: 'platform',
-    channel: '#dev · Self-Modifying Agent Behavior',
+    channel: '#dev · Quiet #ops Channel',
     category: 'Cross-Pillar · Agent + Factory',
     prompt:
       'Stop waking up in #ops unless someone mentions you or a production alert fires.',
@@ -101,9 +101,9 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   },
   {
     id: 'triage-auto-fix',
-    pill: 'Triage & Auto-Fix',
+    pill: 'Fix a Latency Spike',
     kind: 'platform',
-    channel: '#dev · Telemetry Triage → Automated Fix',
+    channel: '#dev · Voice Latency Spike',
     category: 'Cross-Pillar · Platform + Factory',
     prompt:
       'Why did voice response latency spike during the midnight database backup?',
