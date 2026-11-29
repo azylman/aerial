@@ -36,6 +36,7 @@
    - When a platform mechanism is not self-evident from its name (e.g. Kubernetes downward API, Restate Admin API, a field reference), explain it plainly in one or two sentences at first use: what it concretely is, who fills it in, and why no extra permissions or calls are needed if that is true.
    - If the concrete service, API shape, endpoint, or identity cannot be verified from code, manifests, or a live read-only probe, say exactly what is unknown and what specific check would settle it — never fill the gap with a plausible abstraction, and never write a worker prompt that assumes the unverified shape.
 
-8. **Live Verification Before Guessing (Versions & Upstream Outages)**:
-   - **Software & Dependency Versions**: Before installing, pinning, or recommending any software package, CLI tool, or dependency version, verify the current latest stable release via `search_web` or the package registry/release page rather than relying on training-data memory.
+8. **Ground Everything in Live Data (Never Rely on Training-Data Memory)**:
+   - **External Claims, Recommendations & Community Standards**: Before making any external recommendation, stating community best practices, pinning/installing software versions, or asserting factual claims, verify against current live sources via `search_web` rather than relying on training-data memory.
    - **External Service Failures**: When an external service, API, or recent update is failing and one local check does not explain it, check its status page and recent upstream reports via `search_web` before forming a second hypothesis.
+   - **Local Code, Config & Active System State**: Before citing local symbols, configurations, or cluster/service state, inspect the actual files (`read_file`, `rg`) or query live cluster/MCP state rather than assuming from memory.
