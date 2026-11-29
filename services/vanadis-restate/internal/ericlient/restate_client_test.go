@@ -462,6 +462,108 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	if got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t"); err != nil || got != "ch1" {
 		t.Errorf("expected nil client ResolveBuildThread to return trimmed channel, got %q, %v", got, err)
 	}
+	if _, err := nilClient.ClaimChecklistHandoff(ctx, "th1", "b1"); err == nil {
+		t.Error("expected error on nil client ClaimChecklistHandoff")
+	}
+}
+
+func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	claimedBody := `{"claimed":true,"channel_id":"th-1","message_id":"1576669280727077027","items":["Step 1","Step 2"],"started_at":"2026-11-20T09:00:00Z"}`
+	tests := []struct {
+		name      string
+		agentCtx  string
+		threadID  string
+		buildID   string
+		noRestate bool
+		status    int
+		body      string
+		wantResp  eriwire.ClaimChecklistHandoffResponse
+		wantErr   string
+		wantCalls []string
+		wantReq   string
+	}{
+		{
+			name:     "claims handoff for default agent",
+			threadID: "th-1",
+			buildID:  "b-1",
+			status:   http.StatusOK,
+			body:     claimedBody,
+			wantResp: eriwire.ClaimChecklistHandoffResponse{
+				Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027",
+				Items: []string{"Step 1", "Step 2"}, StartedAt: started,
+			},
+			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-1"},
+			wantReq:   `{"build_id":"b-1"}`,
+		},
+		{
+			name:      "uses agent from context",
+			agentCtx:  "calibarn",
+			threadID:  "th-2",
+			buildID:   "b-2",
+			status:    http.StatusOK,
+			body:      `{"claimed":false}`,
+			wantResp:  eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantCalls: []string{"restate /ThreadSession-calibarn/th-2/ClaimChecklistHandoff key=handoff:b-2"},
+			wantReq:   `{"build_id":"b-2"}`,
+		},
+		{
+			name:      "empty response body returns zero response",
+			threadID:  "th-1",
+			buildID:   "b-3",
+			status:    http.StatusOK,
+			body:      "",
+			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-3"},
+		},
+		{name: "blank thread id is a noop", threadID: " ", buildID: "b-1"},
+		{name: "blank build id is a noop", threadID: "th-1", buildID: " "},
+		{name: "missing restate url errors", threadID: "th-1", buildID: "b-1", noRestate: true, wantErr: "restate url not configured"},
+		{
+			name:      "restate error propagates",
+			threadID:  "th-1",
+			buildID:   "b-err",
+			status:    http.StatusBadRequest,
+			body:      `{"message":"bad build_id"}`,
+			wantErr:   "restate claim checklist handoff error (400): bad build_id",
+			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-err"},
+		},
+		{
+			name:      "invalid json errors",
+			threadID:  "th-1",
+			buildID:   "b-bad-json",
+			status:    http.StatusOK,
+			body:      "{not-json",
+			wantErr:   "decode restate claim checklist handoff response",
+			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-bad-json"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			path := "/ThreadSession/th-1/ClaimChecklistHandoff"
+			if tc.agentCtx != "" {
+				path = "/ThreadSession-" + tc.agentCtx + "/" + tc.threadID + "/ClaimChecklistHandoff"
+			}
+			ingress, eri := restateClientFake(t, path, tc.status, tc.body)
+			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil)
+			ctx := context.Background()
+			if tc.agentCtx != "" {
+				ctx = WithAgent(ctx, tc.agentCtx)
+			}
+			got, err := client.ClaimChecklistHandoff(ctx, tc.threadID, tc.buildID)
+			requireErrText(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantResp, got)
+			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
+			if tc.wantReq != "" {
+				calls := ingress.Calls()
+				require.Len(t, calls, 1)
+				assert.JSONEq(t, tc.wantReq, string(calls[0].Body))
+			}
+		})
+	}
 }
 
 type threadResolvingDeliverer struct {

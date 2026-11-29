@@ -27,6 +27,8 @@ type Client struct {
 	WidgetErr           error
 	DeleteWidgetErr     error
 	MessageErr          error
+	ClaimChecklistErr   error
+	ClaimChecklistResp  eriwire.ClaimChecklistHandoffResponse
 	WidgetID            string
 	SimulateActive      bool
 
@@ -38,9 +40,13 @@ type Client struct {
 	LastWidget    *ericlient.StatusWidgetRequest
 	LastWidgetCtx context.Context //nolint:containedctx // test double records call arguments
 	// DeletedWidgets records every DeleteWidget messageID in call order.
-	DeletedWidgets []string
-	LastMsgChan    string
-	LastMsgCont    string
+	DeletedWidgets      []string
+	LastMsgChan         string
+	LastMsgCont         string
+	LastClaimThreadID   string
+	LastClaimBuildID    string
+	LastClaimAgent      string
+	ClaimChecklistCalls int
 
 	active *eriwire.BrainDispatchRequest
 }
@@ -112,4 +118,17 @@ func (c *Client) Message(_ context.Context, channelID, content string) error {
 	c.LastMsgChan = channelID
 	c.LastMsgCont = content
 	return c.MessageErr
+}
+
+// ClaimChecklistHandoff records threadID, buildID, and context agent, then
+// returns ClaimChecklistResp or ClaimChecklistErr.
+func (c *Client) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error) {
+	c.ClaimChecklistCalls++
+	c.LastClaimThreadID = threadID
+	c.LastClaimBuildID = buildID
+	c.LastClaimAgent = ericlient.AgentFromContext(ctx)
+	if c.ClaimChecklistErr != nil {
+		return eriwire.ClaimChecklistHandoffResponse{}, c.ClaimChecklistErr
+	}
+	return c.ClaimChecklistResp, nil
 }

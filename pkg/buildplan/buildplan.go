@@ -314,14 +314,17 @@ type FailChunkResponse struct {
 
 // AttachChunkPRRequest represents the payload for POST /chunks/attach-pr.
 type AttachChunkPRRequest struct {
-	ChunkID  string `json:"chunk_id,omitempty"`
-	PRNumber int    `json:"pr_number"`
-	Repo     string `json:"repo"`
-	Branch   string `json:"branch,omitempty"`
-	Title    string `json:"title,omitempty"`
-	TargetID string `json:"target_id,omitempty"`
-	Quiet    bool   `json:"quiet,omitempty"`
-	Agent    string `json:"agent,omitempty"`
+	ChunkID         string    `json:"chunk_id,omitempty"`
+	PRNumber        int       `json:"pr_number"`
+	Repo            string    `json:"repo"`
+	Branch          string    `json:"branch,omitempty"`
+	Title           string    `json:"title,omitempty"`
+	TargetID        string    `json:"target_id,omitempty"`
+	Quiet           bool      `json:"quiet,omitempty"`
+	Agent           string    `json:"agent,omitempty"`
+	StatusMessageID string    `json:"status_message_id,omitempty"`
+	PrepSteps       []string  `json:"prep_steps,omitempty"`
+	StartedAt       time.Time `json:"started_at,omitempty"`
 }
 
 // AttachChunkPRResponse represents the result of attaching a PR to a chunk or standalone build.

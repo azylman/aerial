@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -847,6 +848,88 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 			stored, storedChunks := loadBuild(t, st, tc.buildID)
 			require.Len(t, storedChunks, 1)
 			assert.Equal(t, tc.wantPrepSteps, stored.PrepSteps)
+		})
+	}
+}
+
+func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
+	t.Parallel()
+	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name, buildID, agent, threadID, resolvedThread, reqMsgID string
+		quiet                                                    bool
+		claimResp                                                eriwire.ClaimChecklistHandoffResponse
+		claimErr                                                 error
+		wantClaimCalls                                           int
+		wantClaimAgent, wantMsgID                                string
+		wantPrepSteps                                            []string
+		wantExactStart                                           time.Time
+	}{
+		{
+			name: "claims handoff on same thread and populates build fields", buildID: "b-claim-ok", agent: "calibarn", threadID: "th-1", resolvedThread: "th-1",
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", Items: []string{"Read code", "Write tests"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []string{"Read code", "Write tests"}, wantExactStart: past,
+		},
+		{
+			name: "claims handoff when response ChannelID is empty", buildID: "b-claim-empty-ch", threadID: "th-1", resolvedThread: "th-1",
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, MessageID: "1576669280727077028", Items: []string{"Step A"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077028", wantPrepSteps: []string{"Step A"}, wantExactStart: past,
+		},
+		{
+			name: "ignores claimed handoff for different ChannelID", buildID: "b-claim-other-ch", threadID: "th-1", resolvedThread: "th-1",
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-other", MessageID: "1576669280727077029", Items: []string{"Wrong"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial",
+		},
+		{
+			name: "unclaimed handoff falls back cleanly", buildID: "b-claim-unclaimed", threadID: "th-1", resolvedThread: "th-1",
+			claimResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false}, wantClaimCalls: 1, wantClaimAgent: "aerial",
+		},
+		{
+			name: "claim error logs warning and falls back cleanly", buildID: "b-claim-err", threadID: "th-1", resolvedThread: "th-1",
+			claimErr: errors.New("restate unavailable"), wantClaimCalls: 1, wantClaimAgent: "aerial",
+		},
+		{name: "quiet build skips handoff claim", buildID: "b-claim-quiet", threadID: "th-1", resolvedThread: "th-1", quiet: true},
+		{name: "new spawned thread skips handoff claim", buildID: "b-claim-new-thread", threadID: "th-1", resolvedThread: "th-spawned"},
+		{name: "explicit StatusMessageID skips handoff claim", buildID: "b-claim-explicit", threadID: "th-1", resolvedThread: "th-1", reqMsgID: "1576669280727077099", wantMsgID: "1576669280727077099"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := &mockEriClient{
+				resolvedThreadID: tc.resolvedThread,
+			}
+			eri.ClaimChecklistResp = tc.claimResp
+			eri.ClaimChecklistErr = tc.claimErr
+			exec := executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "test-token", "example-owner", nil)
+			st := openStoreOnly(t)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			req := CreateBuildRequest{
+				ID:              tc.buildID,
+				Agent:           tc.agent,
+				ThreadID:        tc.threadID,
+				Title:           "Claim Handoff",
+				Objective:       "Ship",
+				Quiet:           tc.quiet,
+				StatusMessageID: tc.reqMsgID,
+				Chunks: []store.CreateChunkInput{
+					{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
+				},
+			}
+			bld, err := bo.Create(makeObjectMockContext(t, tc.buildID), req)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantClaimCalls, eri.ClaimChecklistCalls)
+			if tc.wantClaimCalls > 0 {
+				assert.Equal(t, tc.threadID, eri.LastClaimThreadID)
+				assert.Equal(t, tc.buildID, eri.LastClaimBuildID)
+				assert.Equal(t, tc.wantClaimAgent, eri.LastClaimAgent)
+			}
+			assert.Equal(t, tc.wantMsgID, bld.StatusMessageID)
+			assert.Equal(t, tc.wantPrepSteps, bld.PrepSteps)
+			if !tc.wantExactStart.IsZero() {
+				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
+			}
 		})
 	}
 }

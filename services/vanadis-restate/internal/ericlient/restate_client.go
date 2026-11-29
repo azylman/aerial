@@ -2,6 +2,7 @@ package ericlient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -408,4 +409,33 @@ func (c *RestateEriClient) Message(ctx context.Context, channelID, content strin
 	}
 
 	return errors.New("direct message delivery is unconfigured")
+}
+
+// ClaimChecklistHandoff claims a thread's recorded checklist card for buildID
+// via ThreadSession/ClaimChecklistHandoff.
+func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error) {
+	if c == nil {
+		return eriwire.ClaimChecklistHandoffResponse{}, errors.New("restate eri client is nil")
+	}
+	cleanThreadID, cleanBuildID := strings.TrimSpace(threadID), strings.TrimSpace(buildID)
+	if cleanThreadID == "" || cleanBuildID == "" {
+		return eriwire.ClaimChecklistHandoffResponse{}, nil
+	}
+	if c.restateURL == "" {
+		return eriwire.ClaimChecklistHandoffResponse{}, errRestateNotConfigured
+	}
+	svc := ThreadSessionServiceName(c.effectiveAgent(ctx))
+	endpoint := eriwire.RestateMethodEndpoint(c.restateURL, svc, cleanThreadID, eriwire.HandlerClaimChecklistHandoff)
+	respBytes, err := c.postRestateJSON(ctx, endpoint, "handoff:"+cleanBuildID, "claim checklist handoff", eriwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID})
+	if err != nil {
+		return eriwire.ClaimChecklistHandoffResponse{}, err
+	}
+	if len(respBytes) == 0 {
+		return eriwire.ClaimChecklistHandoffResponse{}, nil
+	}
+	var res eriwire.ClaimChecklistHandoffResponse
+	if err := json.Unmarshal(respBytes, &res); err != nil {
+		return eriwire.ClaimChecklistHandoffResponse{}, fmt.Errorf("decode restate claim checklist handoff response: %w", err)
+	}
+	return res, nil
 }

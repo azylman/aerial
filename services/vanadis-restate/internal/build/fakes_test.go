@@ -254,6 +254,10 @@ func (s *fakeStore) GetChunkByPR(_ context.Context, repo string, prNumber int) (
 	return &store.VanadisChunkPRLookup{}, s.done(nil, "GetChunkByPR", repo, pr)
 }
 
+func (*fakeStore) HasStandalonePR(context.Context, string, int) (bool, error) {
+	return false, nil
+}
+
 func (s *fakeStore) AttachChunkPR(_ context.Context, req store.AttachChunkPRRequest) (string, string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
