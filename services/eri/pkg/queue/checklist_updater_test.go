@@ -1,0 +1,588 @@
+package queue
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/azylman/aerial/pkg/sanitizer"
+)
+
+type checklistTransportSpy struct {
+	mu       sync.Mutex
+	sent     []*discordgo.MessageEmbed
+	edited   []*discordgo.MessageEmbed
+	sendErrs []error
+	editErrs []error
+	notifyCh chan struct{}
+}
+
+func newChecklistTransportSpy() *checklistTransportSpy {
+	return &checklistTransportSpy{
+		notifyCh: make(chan struct{}, 32),
+	}
+}
+
+func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdaterOption {
+	return []ChecklistUpdaterOption{
+		WithChecklistCoalesceDelay(coalesce),
+		WithChecklistSendFunc(func(channelID string, embed *discordgo.MessageEmbed) (string, error) {
+			s.mu.Lock()
+			var err error
+			if len(s.sendErrs) > 0 {
+				err = s.sendErrs[0]
+				s.sendErrs = s.sendErrs[1:]
+			}
+			if err == nil {
+				s.sent = append(s.sent, embed)
+			}
+			id := "msg-" + string(rune('0'+len(s.sent)))
+			s.mu.Unlock()
+			select {
+			case s.notifyCh <- struct{}{}:
+			default:
+			}
+			return id, err
+		}),
+		WithChecklistEditFunc(func(channelID, messageID string, embed *discordgo.MessageEmbed) error {
+			s.mu.Lock()
+			var err error
+			if len(s.editErrs) > 0 {
+				err = s.editErrs[0]
+				s.editErrs = s.editErrs[1:]
+			}
+			if err == nil {
+				s.edited = append(s.edited, embed)
+			}
+			s.mu.Unlock()
+			select {
+			case s.notifyCh <- struct{}{}:
+			default:
+			}
+			return err
+		}),
+	}
+}
+
+func (s *checklistTransportSpy) lastEmbed() *discordgo.MessageEmbed {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.edited) > 0 {
+		return s.edited[len(s.edited)-1]
+	}
+	if len(s.sent) > 0 {
+		return s.sent[len(s.sent)-1]
+	}
+	return nil
+}
+
+func (s *checklistTransportSpy) counts() (sentCount, editedCount int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.sent), len(s.edited)
+}
+
+func waitForSpyEvent(t *testing.T, ch <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for checklist transport event")
+	}
+}
+
+func TestChecklistUpdater_ValidationRejections(t *testing.T) {
+	t.Parallel()
+
+	var nilUpdater *ChecklistUpdater
+	if got, err := nilUpdater.Apply(ChecklistInput{Steps: []string{"a", "b"}}); err != nil || !strings.Contains(got, "unavailable") {
+		t.Fatalf("nil Apply = (%q, %v), want unavailable", got, err)
+	}
+	nilUpdater.SetStatusLine("ignored")
+	if nilUpdater.IsActive() {
+		t.Fatal("nil IsActive() = true, want false")
+	}
+	nilUpdater.FlushAndStop(ChecklistOutcomeCompleted)
+
+	tests := []struct {
+		name       string
+		input      ChecklistInput
+		wantSubstr string
+	}{
+		{
+			name:       "missing all fields",
+			input:      ChecklistInput{},
+			wantSubstr: "rejected: at least one",
+		},
+		{
+			name:       "steps too short",
+			input:      ChecklistInput{Steps: []string{"only one"}},
+			wantSubstr: "between 2 and 12",
+		},
+		{
+			name:       "steps too long",
+			input:      ChecklistInput{Steps: strings.Split(strings.Repeat("step,", 13), ",")[:13]},
+			wantSubstr: "between 2 and 12",
+		},
+		{
+			name:       "steps all empty",
+			input:      ChecklistInput{Steps: []string{"  ", "\t"}},
+			wantSubstr: "cannot be all empty",
+		},
+		{
+			name:       "add all empty",
+			input:      ChecklistInput{Add: []string{" ", ""}},
+			wantSubstr: "add items cannot be all empty",
+		},
+		{
+			name:       "start without items",
+			input:      ChecklistInput{Start: 1},
+			wantSubstr: "no checklist items exist",
+		},
+		{
+			name:       "done without items",
+			input:      ChecklistInput{Done: []int{1}},
+			wantSubstr: "no checklist items exist",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			spy := newChecklistTransportSpy()
+			var activated atomic.Bool
+			u := NewChecklistUpdater(nil, "chan-1", func() { activated.Store(true) }, spy.options(0)...)
+			defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+			got, err := u.Apply(tc.input)
+			if err != nil {
+				t.Fatalf("Apply returned unexpected error: %v", err)
+			}
+			if !strings.Contains(got, tc.wantSubstr) {
+				t.Errorf("Apply reply = %q, want substring %q", got, tc.wantSubstr)
+			}
+			if u.IsActive() {
+				t.Error("expected updater to remain inactive after rejected Apply")
+			}
+			if activated.Load() {
+				t.Error("expected onActivate not to fire after rejected Apply")
+			}
+			sent, edited := spy.counts()
+			if sent != 0 || edited != 0 {
+				t.Errorf("expected zero transport calls, got sent=%d edited=%d", sent, edited)
+			}
+		})
+	}
+}
+
+type checklistMutationCase struct {
+	name       string
+	calls      []ChecklistInput
+	statusLine string
+	wantReply  string
+	wantFooter string
+	wantDesc   []string
+	absentDesc []string
+}
+
+func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
+	t.Helper()
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	var lastReply string
+	for _, call := range tc.calls {
+		reply, err := u.Apply(call)
+		if err != nil {
+			t.Fatalf("Apply error: %v", err)
+		}
+		lastReply = reply
+	}
+	if tc.statusLine != "" {
+		u.SetStatusLine(tc.statusLine)
+	}
+
+	// Verify pre-finalization embed state directly under lock before FlushAndStop clears status line.
+	u.mu.Lock()
+	activeEmbed := u.buildEmbedLocked()
+	u.mu.Unlock()
+
+	if lastReply != tc.wantReply {
+		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
+	}
+	if activeEmbed.Title != "Working..." {
+		t.Errorf("active title = %q, want Working...", activeEmbed.Title)
+	}
+	if activeEmbed.Footer == nil || activeEmbed.Footer.Text != tc.wantFooter {
+		t.Errorf("footer = %+v, want %q", activeEmbed.Footer, tc.wantFooter)
+	}
+	for _, sub := range tc.wantDesc {
+		if !strings.Contains(activeEmbed.Description, sub) {
+			t.Errorf("description missing %q:\n%s", sub, activeEmbed.Description)
+		}
+	}
+	for _, abs := range tc.absentDesc {
+		if strings.Contains(activeEmbed.Description, abs) {
+			t.Errorf("description should not contain %q:\n%s", abs, activeEmbed.Description)
+		}
+	}
+}
+
+func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
+	t.Parallel()
+
+	longStep := strings.Repeat("S", 140)
+	longStatus := strings.Repeat("Q", 320)
+
+	tests := []checklistMutationCase{
+		{
+			name: "steps start done and overlap ends completed",
+			calls: []ChecklistInput{
+				{Steps: []string{"First", "Second", "Third"}},
+				{Start: 2, Done: []int{1, 2}},
+			},
+			statusLine: "Running tests",
+			wantReply:  "ok",
+			wantFooter: "2 of 3 done",
+			wantDesc:   []string{"☑ First", "☑ Second", "☐ Third", "> Running tests"},
+		},
+		{
+			name: "add appends without resetting and enforces 12 item cap",
+			calls: []ChecklistInput{
+				{Steps: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, Done: []int{1}},
+				{Add: []string{"11", "12", "13"}, Start: 2},
+			},
+			wantReply:  "ok; ignored 1 excess add item(s) (max 12)",
+			wantFooter: "1 of 12 done",
+			wantDesc:   []string{"☑ 1", "▸ 2", "☐ 11", "☐ 12"},
+			absentDesc: []string{"13"},
+		},
+		{
+			name: "out of range start and done reported",
+			calls: []ChecklistInput{
+				{Steps: []string{"Alpha", "Beta"}},
+				{Start: 5, Done: []int{0, 7}},
+			},
+			wantReply:  "ok; ignored positions: start 5, done 0, done 7",
+			wantFooter: "0 of 2 done",
+			wantDesc:   []string{"☐ Alpha", "☐ Beta"},
+		},
+		{
+			name: "caps step at 120 runes and status at 300 runes",
+			calls: []ChecklistInput{
+				{Steps: []string{longStep, "Short"}, Start: 1},
+			},
+			statusLine: longStatus,
+			wantReply:  "ok",
+			wantFooter: "0 of 2 done",
+			wantDesc:   []string{"▸ " + strings.Repeat("S", 120), "> " + strings.Repeat("Q", 300)},
+			absentDesc: []string{strings.Repeat("S", 121), strings.Repeat("Q", 301)},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runChecklistMutationCase(t, tc)
+		})
+	}
+}
+
+type checklistOutcomeCase struct {
+	name        string
+	steps       []string
+	done        []int
+	outcome     ChecklistOutcome
+	wantTitle   string
+	wantFooter  string
+	wantContain string
+}
+
+func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
+	t.Helper()
+	spy := newChecklistTransportSpy()
+	var activateCount atomic.Int32
+	var u *ChecklistUpdater
+	u = NewChecklistUpdater(nil, "chan-1", func() {
+		// Calling IsActive inside onActivate verifies onActivate runs outside mu.
+		if !u.IsActive() {
+			t.Error("expected IsActive() == true inside onActivate")
+		}
+		activateCount.Add(1)
+	}, spy.options(time.Hour)...)
+
+	if _, err := u.Apply(ChecklistInput{Steps: tc.steps, Done: tc.done}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	u.SetStatusLine("mid-turn note")
+	u.FlushAndStop(tc.outcome)
+
+	if activateCount.Load() != 1 {
+		t.Errorf("activateCount = %d, want 1", activateCount.Load())
+	}
+	final := spy.lastEmbed()
+	if final == nil {
+		t.Fatal("expected final embed to be delivered on FlushAndStop")
+	}
+	if final.Title != tc.wantTitle {
+		t.Errorf("final title = %q, want %q", final.Title, tc.wantTitle)
+	}
+	if final.Footer == nil || final.Footer.Text != tc.wantFooter {
+		t.Errorf("final footer = %+v, want %q", final.Footer, tc.wantFooter)
+	}
+	if !strings.Contains(final.Description, tc.wantContain) {
+		t.Errorf("final description missing %q: %s", tc.wantContain, final.Description)
+	}
+	if strings.Contains(final.Description, "mid-turn note") {
+		t.Errorf("status line should be cleared on FlushAndStop: %s", final.Description)
+	}
+	if reply, err := u.Apply(ChecklistInput{Start: 1}); err != nil || !strings.Contains(reply, "finalized") {
+		t.Errorf("post-stop Apply = (%q, %v), want finalized", reply, err)
+	}
+}
+
+func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
+	t.Parallel()
+
+	tests := []checklistOutcomeCase{
+		{
+			name:        "all steps completed becomes Done",
+			steps:       []string{"One", "Two"},
+			done:        []int{1, 2},
+			outcome:     ChecklistOutcomeCompleted,
+			wantTitle:   "Done",
+			wantFooter:  "2 of 2 done",
+			wantContain: "☑ One",
+		},
+		{
+			name:        "completed outcome with unchecked steps becomes Finished without auto-checking",
+			steps:       []string{"One", "Two"},
+			done:        []int{1},
+			outcome:     ChecklistOutcomeCompleted,
+			wantTitle:   "Finished",
+			wantFooter:  "1 of 2 done",
+			wantContain: "☐ Two",
+		},
+		{
+			name:        "error outcome with unchecked steps becomes Interrupted",
+			steps:       []string{"One", "Two"},
+			done:        []int{1},
+			outcome:     ChecklistOutcomeError,
+			wantTitle:   "Interrupted",
+			wantFooter:  "1 of 2 done",
+			wantContain: "☐ Two",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runChecklistOutcomeCase(t, tc)
+		})
+	}
+}
+
+func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
+	t.Parallel()
+
+	// 1. Unchanged renders are skipped and 404 on edit recreates via sendFunc.
+	spy := newChecklistTransportSpy()
+	spy.editErrs = []error{
+		&discordgo.RESTError{
+			Response: &http.Response{StatusCode: http.StatusNotFound},
+			Message:  &discordgo.APIErrorMessage{Code: 10008, Message: "Unknown Message"},
+		},
+	}
+
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+	// Consume startOnce so this block exercises flushOnce deterministically with a single flusher.
+	u.startOnce.Do(func() {})
+	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step A", "Step B"}, Start: 1}); err != nil {
+		t.Fatalf("Apply 1: %v", err)
+	}
+	u.flushOnce(false)
+
+	// Repeating an identical Start marks dirty, but flushOnce(false) skips the edit because renderKey is unchanged.
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply identical Start: %v", err)
+	}
+	u.flushOnce(false)
+	if sentBefore, editedBefore := spy.counts(); sentBefore != 1 || editedBefore != 0 {
+		t.Fatalf("expected unchanged render to skip edit, got sent=%d edited=%d", sentBefore, editedBefore)
+	}
+
+	// Status-line update triggers the queued 404 edit error and recreates via sendFunc.
+	u.SetStatusLine("working")
+	u.flushOnce(false)
+	if sentAfter404, editedAfter404 := spy.counts(); sentAfter404 != 2 || editedAfter404 != 0 {
+		t.Fatalf("expected 404 recreation send, got sent=%d edited=%d", sentAfter404, editedAfter404)
+	}
+
+	// Finalize: edits the newly recreated message to Finished.
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	sent, edited := spy.counts()
+	if sent != 2 || edited != 1 {
+		t.Errorf("transport counts sent=%d edited=%d, want sent=2 (initial + 404 recreate) edited=1", sent, edited)
+	}
+
+	// 2. Coalesce timer fires for rapid follow-up update, and transient edit error retries on FlushAndStop.
+	spyTimer := newChecklistTransportSpy()
+	spyTimer.editErrs = []error{errors.New("transient edit error")}
+	uTimer := NewChecklistUpdater(nil, "chan-1", nil, spyTimer.options(5*time.Millisecond)...)
+	if _, err := uTimer.Apply(ChecklistInput{Steps: []string{"T1", "T2"}}); err != nil {
+		t.Fatalf("Apply timer 1: %v", err)
+	}
+	waitForSpyEvent(t, spyTimer.notifyCh)
+	uTimer.SetStatusLine("coalesced update")
+	waitForSpyEvent(t, spyTimer.notifyCh)
+	uTimer.FlushAndStop(ChecklistOutcomeCompleted)
+	if sentTimer, editedTimer := spyTimer.counts(); sentTimer != 1 || editedTimer != 1 {
+		t.Errorf("timer counts sent=%d edited=%d, want sent=1 edited=1", sentTimer, editedTimer)
+	}
+
+	// 3. Transient send error retries on FlushAndStop; permission error disables.
+	spyErr := newChecklistTransportSpy()
+	spyErr.sendErrs = []error{errors.New("temporary network error")}
+	uErr := NewChecklistUpdater(nil, "chan-1", nil, spyErr.options(time.Hour)...)
+	if _, err := uErr.Apply(ChecklistInput{Steps: []string{"A", "B"}}); err != nil {
+		t.Fatalf("Apply err case: %v", err)
+	}
+	waitForSpyEvent(t, spyErr.notifyCh)
+	uErr.FlushAndStop(ChecklistOutcomeError)
+	if sentErr, editedErr := spyErr.counts(); sentErr != 1 || editedErr != 0 {
+		t.Errorf("expected retry send on FlushAndStop to succeed, got sent=%d edited=%d", sentErr, editedErr)
+	}
+
+	spyPerm := newChecklistTransportSpy()
+	spyPerm.sendErrs = []error{
+		&discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}},
+	}
+	uPerm := NewChecklistUpdater(nil, "chan-1", nil, spyPerm.options(time.Hour)...)
+	if _, err := uPerm.Apply(ChecklistInput{Steps: []string{"A", "B"}}); err != nil {
+		t.Fatalf("Apply perm case: %v", err)
+	}
+	waitForSpyEvent(t, spyPerm.notifyCh)
+	uPerm.FlushAndStop(ChecklistOutcomeError)
+	if sentPerm, editedPerm := spyPerm.counts(); sentPerm != 0 || editedPerm != 0 {
+		t.Errorf("expected permission error to disable further sends, got sent=%d edited=%d", sentPerm, editedPerm)
+	}
+}
+
+func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
+	const testSecret = "secret-token-alpha-beta-gamma-delta-1234567890"
+	sanitizer.RegisterSensitiveTokens(testSecret)
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	stepCrossing120 := strings.Repeat("A", 100) + testSecret
+	statusCrossing300 := strings.Repeat("B", 280) + testSecret
+	if _, err := u.Apply(ChecklistInput{Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	u.SetStatusLine(statusCrossing300)
+
+	u.mu.Lock()
+	embed := u.buildEmbedLocked()
+	u.mu.Unlock()
+
+	if !strings.Contains(embed.Description, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in description: %s", embed.Description)
+	}
+	secretPrefix := testSecret[:12]
+	if strings.Contains(embed.Description, secretPrefix) {
+		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, embed.Description)
+	}
+}
+
+func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	activateEntered := make(chan struct{})
+	activateRelease := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseActivate := func() { releaseOnce.Do(func() { close(activateRelease) }) }
+	t.Cleanup(releaseActivate)
+
+	u := NewChecklistUpdater(nil, "chan-1", func() {
+		close(activateEntered)
+		<-activateRelease
+	}, spy.options(0)...)
+
+	applyDone := make(chan struct{})
+	go func() {
+		defer close(applyDone)
+		if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+			t.Errorf("Apply error: %v", err)
+		}
+	}()
+
+	<-activateEntered
+	// Prove runLoop is already active while onActivate is blocked (startOnce runs inside mu).
+	u.SetStatusLine("while activating")
+	waitForSpyEvent(t, spy.notifyCh)
+
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+	releaseActivate()
+	<-applyDone
+
+	sent, edited := spy.counts()
+	if sent != 1 || edited != 1 {
+		t.Errorf("expected 1 send and 1 final edit, got sent=%d edited=%d", sent, edited)
+	}
+	final := spy.lastEmbed()
+	if final == nil || final.Title != "Finished" {
+		t.Errorf("expected final embed with title Finished, got %+v", final)
+	}
+}
+
+func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
+	t.Parallel()
+
+	for range 50 {
+		spy := newChecklistTransportSpy()
+		u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+				t.Errorf("Apply error: %v", err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			u.FlushAndStop(ChecklistOutcomeCompleted)
+		}()
+		close(start)
+		wg.Wait()
+
+		sent, edited := spy.counts()
+		if u.IsActive() {
+			if sent != 1 || edited > 1 {
+				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
+			}
+			final := spy.lastEmbed()
+			if final == nil || final.Title != "Finished" {
+				t.Fatalf("expected final embed with title Finished, got %+v", final)
+			}
+		} else if sent != 0 || edited != 0 {
+			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
+		}
+	}
+}

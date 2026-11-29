@@ -335,8 +335,9 @@ const (
 )
 
 type channelConfigData struct {
-	NoBuildUpdates bool   `yaml:"no_build_updates"`
-	Mode           string `yaml:"mode"`
+	NoProgressCards      bool   `yaml:"no_progress_cards"`
+	LegacyNoBuildUpdates bool   `yaml:"no_build_updates"`
+	Mode                 string `yaml:"mode"`
 }
 
 type rawConfigFile struct {
@@ -351,7 +352,7 @@ func matchChannelPolicy(key string, channels map[string]channelConfigData) bool 
 	}
 	for k, v := range channels {
 		if strings.ToLower(strings.TrimPrefix(strings.TrimSpace(k), "#")) == clean {
-			return v.NoBuildUpdates
+			return v.NoProgressCards || v.LegacyNoBuildUpdates
 		}
 	}
 	return false

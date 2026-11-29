@@ -573,12 +573,12 @@ func (p *WorkerPool) redirectChannelIfNoBuildUpdatesWithSession(sess *discordgo.
 	}
 	effID, effName, _, _ := ResolveChannelAndThread(sess, channelID)
 	policy := p.resolveChannelPolicy(effID, effName)
-	if !policy.NoBuildUpdates && channelID != effID && channelID != "" {
-		if targetPolicy := p.resolveChannelPolicy(channelID, ""); targetPolicy.NoBuildUpdates {
-			policy.NoBuildUpdates = true
+	if !policy.NoProgressCards && channelID != effID && channelID != "" {
+		if targetPolicy := p.resolveChannelPolicy(channelID, ""); targetPolicy.NoProgressCards {
+			policy.NoProgressCards = true
 		}
 	}
-	if !policy.NoBuildUpdates {
+	if !policy.NoProgressCards {
 		return channelID
 	}
 	sysChan := p.systemChannel()

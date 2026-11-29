@@ -536,6 +536,94 @@ func SendSingleMessage(s *discordgo.Session, channelID, text string) (string, er
 	return msg.ID, nil
 }
 
+const (
+	maxEmbedTitleRunes       = 256
+	maxEmbedDescriptionRunes = 4096
+	maxEmbedFooterRunes      = 2048
+	maxEmbedFieldNameRunes   = 256
+	maxEmbedFieldValueRunes  = 1024
+)
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
+func prepareOutboundEmbed(embed *discordgo.MessageEmbed) *discordgo.MessageEmbed {
+	cloned := *embed
+	cloned.Title = truncateRunes(RedactOutbound(cloned.Title), maxEmbedTitleRunes)
+	cloned.Description = truncateRunes(RedactOutbound(cloned.Description), maxEmbedDescriptionRunes)
+	if embed.Footer != nil {
+		footer := *embed.Footer
+		footer.Text = truncateRunes(RedactOutbound(footer.Text), maxEmbedFooterRunes)
+		cloned.Footer = &footer
+	}
+	if len(embed.Fields) > 0 {
+		fields := make([]*discordgo.MessageEmbedField, 0, len(embed.Fields))
+		for _, f := range embed.Fields {
+			if f == nil {
+				continue
+			}
+			fc := *f
+			fc.Name = truncateRunes(RedactOutbound(fc.Name), maxEmbedFieldNameRunes)
+			fc.Value = truncateRunes(RedactOutbound(fc.Value), maxEmbedFieldValueRunes)
+			fields = append(fields, &fc)
+		}
+		if len(fields) == 0 {
+			cloned.Fields = nil
+		} else {
+			cloned.Fields = fields
+		}
+	}
+	return &cloned
+}
+
+// SendEmbed clones, redacts, and posts a Discord embed without suppressing embeds, returning the message ID.
+func SendEmbed(s *discordgo.Session, channelID string, embed *discordgo.MessageEmbed) (string, error) {
+	if s == nil {
+		return "", fmt.Errorf("discord session is nil")
+	}
+	if channelID == "" {
+		return "", fmt.Errorf("channelID cannot be empty")
+	}
+	if embed == nil {
+		return "", fmt.Errorf("embed cannot be nil")
+	}
+	msg, err := s.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+		Embeds: []*discordgo.MessageEmbed{prepareOutboundEmbed(embed)},
+	})
+	if err != nil {
+		return "", err
+	}
+	return msg.ID, nil
+}
+
+// EditEmbed clones, redacts, and updates an existing Discord embed message without suppressing embeds.
+func EditEmbed(s *discordgo.Session, channelID, messageID string, embed *discordgo.MessageEmbed) error {
+	if s == nil {
+		return fmt.Errorf("discord session is nil")
+	}
+	if channelID == "" {
+		return fmt.Errorf("channelID cannot be empty")
+	}
+	if messageID == "" {
+		return fmt.Errorf("messageID cannot be empty")
+	}
+	if embed == nil {
+		return fmt.Errorf("embed cannot be nil")
+	}
+	edit := discordgo.NewMessageEdit(channelID, messageID)
+	edit.SetEmbeds([]*discordgo.MessageEmbed{prepareOutboundEmbed(embed)})
+	_, err := s.ChannelMessageEditComplex(edit)
+	return err
+}
+
 // StartMessageThread creates a thread anchored on messageID with a redacted title.
 func StartMessageThread(s *discordgo.Session, channelID, messageID, title string) (*discordgo.Channel, error) {
 	if s == nil {

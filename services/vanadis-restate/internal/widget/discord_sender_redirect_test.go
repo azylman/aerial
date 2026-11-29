@@ -240,7 +240,7 @@ func TestSessionStateChannelResolution(t *testing.T) {
 		{
 			name: "resolves thread via parent in state",
 			channels: map[string]channelConfigData{
-				"lounge": {NoBuildUpdates: true},
+				"lounge": {NoProgressCards: true},
 			},
 			channelID:     "c-thread-1",
 			targetSysChan: "aerial-dev",
@@ -249,7 +249,16 @@ func TestSessionStateChannelResolution(t *testing.T) {
 		{
 			name: "resolves channel directly in state",
 			channels: map[string]channelConfigData{
-				"lounge": {NoBuildUpdates: true},
+				"lounge": {NoProgressCards: true},
+			},
+			channelID:     "c-lounge",
+			targetSysChan: "aerial-dev",
+			expectChannel: "c-aerial-dev",
+		},
+		{
+			name: "resolves legacy no_build_updates fallback",
+			channels: map[string]channelConfigData{
+				"lounge": {LegacyNoBuildUpdates: true},
 			},
 			channelID:     "c-lounge",
 			targetSysChan: "aerial-dev",

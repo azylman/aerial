@@ -141,7 +141,7 @@ func runResolveTargetThreadGuardCase(t *testing.T, tc resolveTargetThreadGuardCa
 	if !tc.isNilPool {
 		pool = &WorkerPool{}
 		pool.cfg.ResolveChannelPolicy = func(channelID, channelName string) config.ChannelPolicy {
-			return config.ChannelPolicy{Mode: tc.policyMode, NoBuildUpdates: tc.noBuildUpdates}
+			return config.ChannelPolicy{Mode: tc.policyMode, NoProgressCards: tc.noBuildUpdates}
 		}
 		if tc.systemChannel != "" {
 			pool.appCfg = config.NewFromData(&config.ConfigData{SystemChannel: tc.systemChannel})

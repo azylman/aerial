@@ -1,0 +1,512 @@
+package queue
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+
+	"github.com/azylman/aerial/services/eri/pkg/delivery"
+)
+
+// ChecklistStatus represents the execution state of a single checklist item.
+type ChecklistStatus string
+
+const (
+	ChecklistStatusPending    ChecklistStatus = "pending"
+	ChecklistStatusInProgress ChecklistStatus = "in_progress"
+	ChecklistStatusCompleted  ChecklistStatus = "completed"
+)
+
+// ChecklistOutcome represents the terminal outcome of a turn for checklist finalization.
+type ChecklistOutcome string
+
+const (
+	ChecklistOutcomeCompleted ChecklistOutcome = "completed"
+	ChecklistOutcomeError     ChecklistOutcome = "error"
+)
+
+// Checklist rendering and validation limits.
+const (
+	MinChecklistSteps            = 2
+	MaxChecklistItems            = 12
+	MaxChecklistStepRunes        = 120
+	MaxChecklistDescriptionRunes = 4000
+	MaxChecklistStatusLineRunes  = 300
+	DefaultChecklistCoalesce     = 2 * time.Second
+
+	checklistColorActive      = 0x89b4fa
+	checklistColorDone        = 0xa6e3a1
+	checklistColorFinished    = 0xf9e2af
+	checklistColorInterrupted = 0xf38ba8
+)
+
+// ChecklistItem represents a single ordered step in a turn's progress checklist.
+type ChecklistItem struct {
+	Subject string
+	Status  ChecklistStatus
+}
+
+// ChecklistInput describes a mutation to the turn's progress checklist.
+type ChecklistInput struct {
+	Steps []string
+	Add   []string
+	Start int
+	Done  []int
+}
+
+// ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
+type ChecklistUpdater struct {
+	mu            sync.Mutex
+	s             *discordgo.Session
+	channelID     string
+	onActivate    func()
+	coalesceDelay time.Duration
+
+	items        []ChecklistItem
+	statusLine   string
+	active       bool
+	dirty        bool
+	stopped      bool
+	finalized    bool
+	disabled     bool
+	outcome      ChecklistOutcome
+	messageID    string
+	lastRendered string
+
+	done         chan struct{}
+	flushNotify  chan struct{}
+	startOnce    sync.Once
+	activateOnce sync.Once
+	stopOnce     sync.Once
+	wg           sync.WaitGroup
+
+	sendFunc func(channelID string, embed *discordgo.MessageEmbed) (string, error)
+	editFunc func(channelID, messageID string, embed *discordgo.MessageEmbed) error
+}
+
+// ChecklistUpdaterOption configures a ChecklistUpdater instance.
+type ChecklistUpdaterOption func(*ChecklistUpdater)
+
+// WithChecklistSendFunc overrides the embed send transport for testing.
+func WithChecklistSendFunc(fn func(channelID string, embed *discordgo.MessageEmbed) (string, error)) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if fn != nil {
+			u.sendFunc = fn
+		}
+	}
+}
+
+// WithChecklistEditFunc overrides the embed edit transport for testing.
+func WithChecklistEditFunc(fn func(channelID, messageID string, embed *discordgo.MessageEmbed) error) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if fn != nil {
+			u.editFunc = fn
+		}
+	}
+}
+
+// WithChecklistCoalesceDelay overrides the coalesce debounce window for testing.
+func WithChecklistCoalesceDelay(d time.Duration) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		u.coalesceDelay = d
+	}
+}
+
+// NewChecklistUpdater constructs a lazy per-turn Discord checklist embed updater.
+func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func(), opts ...ChecklistUpdaterOption) *ChecklistUpdater {
+	u := &ChecklistUpdater{
+		s:             s,
+		channelID:     strings.TrimSpace(channelID),
+		onActivate:    onActivate,
+		coalesceDelay: DefaultChecklistCoalesce,
+		done:          make(chan struct{}),
+		flushNotify:   make(chan struct{}, 1),
+		sendFunc: func(chID string, embed *discordgo.MessageEmbed) (string, error) {
+			return delivery.SendEmbed(s, chID, embed)
+		},
+		editFunc: func(chID, msgID string, embed *discordgo.MessageEmbed) error {
+			return delivery.EditEmbed(s, chID, msgID, embed)
+		},
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(u)
+		}
+	}
+	return u
+}
+
+func trimNonEmptyStrings(items []string) []string {
+	out := make([]string, 0, len(items))
+	for _, raw := range items {
+		if trimmed := strings.TrimSpace(raw); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func capChecklistRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
+func formatChecklistReply(ignoredAdd int, ignoredPositions []string) string {
+	var notes []string
+	if ignoredAdd > 0 {
+		notes = append(notes, fmt.Sprintf("ignored %d excess add item(s) (max %d)", ignoredAdd, MaxChecklistItems))
+	}
+	if len(ignoredPositions) > 0 {
+		notes = append(notes, "ignored positions: "+strings.Join(ignoredPositions, ", "))
+	}
+	if len(notes) == 0 {
+		return "ok"
+	}
+	return "ok; " + strings.Join(notes, "; ")
+}
+
+func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []string, rejectMsg string) {
+	hasStepsField := len(input.Steps) > 0
+	hasAddField := len(input.Add) > 0
+	hasStart := input.Start != 0
+	hasDone := len(input.Done) > 0
+
+	if !hasStepsField && !hasAddField && !hasStart && !hasDone {
+		return nil, nil, "rejected: at least one of steps, add, start, or done is required"
+	}
+
+	cleanedSteps = trimNonEmptyStrings(input.Steps)
+	if hasStepsField {
+		if len(cleanedSteps) == 0 {
+			return nil, nil, "rejected: steps cannot be all empty"
+		}
+		if len(cleanedSteps) < MinChecklistSteps || len(cleanedSteps) > MaxChecklistItems {
+			return nil, nil, fmt.Sprintf("rejected: steps must contain between %d and %d items (got %d)", MinChecklistSteps, MaxChecklistItems, len(cleanedSteps))
+		}
+	}
+
+	cleanedAdd = trimNonEmptyStrings(input.Add)
+	if hasAddField && len(cleanedAdd) == 0 {
+		return nil, nil, "rejected: add items cannot be all empty"
+	}
+	return cleanedSteps, cleanedAdd, ""
+}
+
+func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSteps, cleanedAdd []string) (int, []string) {
+	if len(cleanedSteps) > 0 {
+		u.items = make([]ChecklistItem, 0, len(cleanedSteps))
+		for _, s := range cleanedSteps {
+			u.items = append(u.items, ChecklistItem{Subject: s, Status: ChecklistStatusPending})
+		}
+	}
+
+	ignoredAdd := 0
+	for _, s := range cleanedAdd {
+		if len(u.items) < MaxChecklistItems {
+			u.items = append(u.items, ChecklistItem{Subject: s, Status: ChecklistStatusPending})
+		} else {
+			ignoredAdd++
+		}
+	}
+
+	var ignoredPositions []string
+	if input.Start != 0 {
+		if input.Start >= 1 && input.Start <= len(u.items) {
+			u.items[input.Start-1].Status = ChecklistStatusInProgress
+		} else {
+			ignoredPositions = append(ignoredPositions, fmt.Sprintf("start %d", input.Start))
+		}
+	}
+	for _, pos := range input.Done {
+		if pos >= 1 && pos <= len(u.items) {
+			u.items[pos-1].Status = ChecklistStatusCompleted
+		} else {
+			ignoredPositions = append(ignoredPositions, fmt.Sprintf("done %d", pos))
+		}
+	}
+
+	u.active = true
+	u.dirty = true
+	return ignoredAdd, ignoredPositions
+}
+
+// Apply validates and applies a checklist update, lazily activating the embed and background loop.
+func (u *ChecklistUpdater) Apply(input ChecklistInput) (string, error) {
+	if u == nil {
+		return "checklist updater unavailable", nil
+	}
+
+	cleanedSteps, cleanedAdd, rejectMsg := validateChecklistInput(input)
+	if rejectMsg != "" {
+		return rejectMsg, nil
+	}
+
+	u.mu.Lock()
+	if u.stopped {
+		u.mu.Unlock()
+		return "checklist already finalized", nil
+	}
+	if len(cleanedSteps) == 0 && len(cleanedAdd) == 0 && len(u.items) == 0 {
+		u.mu.Unlock()
+		return "rejected: no checklist items exist yet; provide steps or add first", nil
+	}
+	ignoredAdd, ignoredPositions := u.applyMutationsLocked(input, cleanedSteps, cleanedAdd)
+	// Start the background loop while holding mu so wg.Add(1) is atomic with the stopped check
+	// and cannot race with FlushAndStop's wg.Wait().
+	u.startOnce.Do(func() {
+		u.wg.Add(1)
+		go u.runLoop()
+	})
+	u.mu.Unlock()
+
+	u.activateOnce.Do(func() {
+		if u.onActivate != nil {
+			u.onActivate()
+		}
+	})
+	u.triggerFlush()
+
+	return formatChecklistReply(ignoredAdd, ignoredPositions), nil
+}
+
+// SetStatusLine updates the live mid-turn status blockquote shown beneath the checklist.
+func (u *ChecklistUpdater) SetStatusLine(text string) {
+	if u == nil {
+		return
+	}
+	trimmed := strings.TrimSpace(text)
+	u.mu.Lock()
+	if u.stopped || !u.active || u.statusLine == trimmed {
+		u.mu.Unlock()
+		return
+	}
+	u.statusLine = trimmed
+	u.dirty = true
+	u.mu.Unlock()
+	u.triggerFlush()
+}
+
+// IsActive reports whether a checklist has been activated for this turn.
+func (u *ChecklistUpdater) IsActive() bool {
+	if u == nil {
+		return false
+	}
+	u.mu.Lock()
+	active := u.active
+	u.mu.Unlock()
+	return active
+}
+
+// FlushAndStop finalizes the checklist title for the given outcome, stops the background loop,
+// and flushes the final embed synchronously if the checklist was active.
+func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	u.stopped = true
+	u.finalized = true
+	u.outcome = outcome
+	u.statusLine = ""
+	u.dirty = true
+	active := u.active
+	u.mu.Unlock()
+
+	u.stopOnce.Do(func() { close(u.done) })
+	u.wg.Wait()
+
+	if active {
+		u.flushOnce(true)
+	}
+}
+
+func (u *ChecklistUpdater) triggerFlush() {
+	select {
+	case u.flushNotify <- struct{}{}:
+	default:
+	}
+}
+
+func (u *ChecklistUpdater) runLoop() {
+	defer u.wg.Done()
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+	var lastFlushAt time.Time
+
+	for {
+		select {
+		case <-u.done:
+			if timer != nil {
+				timer.Stop()
+			}
+			return
+		default:
+		}
+		select {
+		case <-u.done:
+			if timer != nil {
+				timer.Stop()
+			}
+			return
+		case <-u.flushNotify:
+			elapsed := time.Since(lastFlushAt)
+			if lastFlushAt.IsZero() || u.coalesceDelay <= 0 || elapsed >= u.coalesceDelay {
+				if timer != nil {
+					timer.Stop()
+					timerCh = nil
+				}
+				u.flushOnce(false)
+				lastFlushAt = time.Now()
+			} else if timerCh == nil {
+				remaining := u.coalesceDelay - elapsed
+				if timer == nil {
+					timer = time.NewTimer(remaining)
+				} else {
+					timer.Reset(remaining)
+				}
+				timerCh = timer.C
+			}
+		case <-timerCh:
+			timerCh = nil
+			u.flushOnce(false)
+			lastFlushAt = time.Now()
+		}
+	}
+}
+
+func checklistMarker(status ChecklistStatus) string {
+	switch status {
+	case ChecklistStatusInProgress:
+		return "▸"
+	case ChecklistStatusCompleted:
+		return "☑"
+	default:
+		return "☐"
+	}
+}
+
+func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
+	lines := make([]string, 0, len(u.items)+2)
+	doneCount := 0
+	for _, item := range u.items {
+		if item.Status == ChecklistStatusCompleted {
+			doneCount++
+		}
+		redactedSubject := delivery.RedactOutbound(item.Subject)
+		lines = append(lines, fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(redactedSubject, MaxChecklistStepRunes)))
+	}
+
+	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
+	if !u.finalized && !allCompleted && u.statusLine != "" {
+		redactedStatus := delivery.RedactOutbound(u.statusLine)
+		lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
+	}
+
+	title := "Working..."
+	color := checklistColorActive
+	if u.finalized {
+		switch {
+		case allCompleted:
+			title = "Done"
+			color = checklistColorDone
+		case u.outcome == ChecklistOutcomeError:
+			title = "Interrupted"
+			color = checklistColorInterrupted
+		default:
+			title = "Finished"
+			color = checklistColorFinished
+		}
+	}
+
+	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
+	footerText := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
+	return &discordgo.MessageEmbed{
+		Title:       title,
+		Description: desc,
+		Color:       color,
+		Footer:      &discordgo.MessageEmbedFooter{Text: footerText},
+	}
+}
+
+func embedRenderKey(embed *discordgo.MessageEmbed) string {
+	var footerText string
+	if embed.Footer != nil {
+		footerText = embed.Footer.Text
+	}
+	return fmt.Sprintf("%s\x00%d\x00%s\x00%s", embed.Title, embed.Color, embed.Description, footerText)
+}
+
+func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err == nil {
+		u.messageID = newID
+		u.lastRendered = renderKey
+		return
+	}
+	u.messageID = ""
+	u.lastRendered = ""
+	if delivery.IsThreadArchivedOrLockedError(err) || delivery.IsPermissionError(err) {
+		u.disabled = true
+		return
+	}
+	u.dirty = true
+}
+
+func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if err == nil {
+		u.lastRendered = renderKey
+		return
+	}
+	if delivery.IsThreadArchivedOrLockedError(err) || delivery.IsPermissionError(err) {
+		u.disabled = true
+		return
+	}
+	u.dirty = true
+}
+
+func (u *ChecklistUpdater) flushOnce(force bool) {
+	u.mu.Lock()
+	if u.disabled || !u.active || (!force && (u.stopped || !u.dirty)) {
+		u.mu.Unlock()
+		return
+	}
+	embed := u.buildEmbedLocked()
+	renderKey := embedRenderKey(embed)
+	msgID := u.messageID
+	if msgID != "" && renderKey == u.lastRendered {
+		u.dirty = false
+		u.mu.Unlock()
+		return
+	}
+	u.dirty = false
+	channelID := u.channelID
+	sendFn := u.sendFunc
+	editFn := u.editFunc
+	u.mu.Unlock()
+
+	if msgID == "" {
+		newID, err := sendFn(channelID, embed)
+		u.recordSendResult(newID, renderKey, err)
+		return
+	}
+
+	err := editFn(channelID, msgID, embed)
+	if err != nil && delivery.IsMessageNotFoundError(err) {
+		newID, sendErr := sendFn(channelID, embed)
+		u.recordSendResult(newID, renderKey, sendErr)
+		return
+	}
+	u.recordEditResult(renderKey, err)
+}

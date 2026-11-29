@@ -102,7 +102,8 @@ type ChannelPolicy struct {
 	WakeMode             string                `yaml:"wake_mode,omitempty"              json:"wake_mode,omitempty"`
 	IgnoreBots           *bool                 `yaml:"ignore_bots,omitempty"            json:"ignore_bots,omitempty"`
 	AmbientWakeThreshold *float64              `yaml:"ambient_wake_threshold,omitempty" json:"ambient_wake_threshold,omitempty"`
-	NoBuildUpdates       bool                  `yaml:"no_build_updates,omitempty"       json:"no_build_updates,omitempty"`
+	NoProgressCards      bool                  `yaml:"no_progress_cards,omitempty"      json:"no_progress_cards,omitempty"`
+	LegacyNoBuildUpdates bool                  `yaml:"no_build_updates,omitempty"       json:"no_build_updates,omitempty"`
 	Hooks                ChannelHooksConfig    `yaml:"hooks,omitempty"                  json:"hooks,omitempty"`
 	AmbientContext       *AmbientContextConfig `yaml:"ambient_context,omitempty"        json:"ambient_context,omitempty"`
 }
