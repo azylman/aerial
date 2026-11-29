@@ -35,6 +35,11 @@ type fakeAttempt struct {
 	panics bool
 }
 
+type recordedChecklistFinalize struct {
+	threadID string
+	snap     *ChecklistSnapshot
+}
+
 // fakeTurnSteps is a declarative turnSteps: errs pops one error per call of a method, panics
 // makes a method panic, attempts scripts the run steps in order.
 type fakeTurnSteps struct {
@@ -46,11 +51,12 @@ type fakeTurnSteps struct {
 	panics   map[string]bool
 	max      int
 
-	calls             []string
-	inputs            []AttemptInput
-	prompts           []string
-	attemptN          int
-	lastStartedTurnID string
+	calls               []string
+	inputs              []AttemptInput
+	prompts             []string
+	attemptN            int
+	lastStartedTurnID   string
+	finalizedChecklists []recordedChecklistFinalize
 }
 
 func (f *fakeTurnSteps) call(method, detail string) error {
@@ -161,7 +167,17 @@ func (f *fakeTurnSteps) FailDispatchTurn(_ context.Context, _ string, ids []stri
 	return f.call("fail", strings.Join(ids, ",")+" "+reason)
 }
 
-func (*fakeTurnSteps) FinalizeChecklistError(string, *ChecklistSnapshot) {}
+func (f *fakeTurnSteps) FinalizeChecklistError(threadID string, snap *ChecklistSnapshot) {
+	if snap == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.finalizedChecklists = append(f.finalizedChecklists, recordedChecklistFinalize{
+		threadID: threadID,
+		snap:     snap,
+	})
+}
 
 func (f *fakeTurnSteps) maxAttempts() int {
 	if f.max > 0 {
@@ -748,4 +764,80 @@ func TestTurnRunner_RunAttempts_TwoDrainsFollowedByRetry(t *testing.T) {
 	assert.Equal(t, []string{"m1"}, steps.inputs[0].IDs)
 	assert.Equal(t, []string{"m1", "m2"}, steps.inputs[1].IDs)
 	assert.Equal(t, []string{"m1", "m2", "m3"}, steps.inputs[2].IDs)
+}
+
+func TestTurnRunner_CarriedChecklist_CancelDuringBackoffFinalizesCard(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-carried-backoff",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+			{Subject: "Step 2", Status: ChecklistStatusPending},
+		},
+	}
+	steps := &fakeTurnSteps{
+		started: claimed(0, "m1"),
+		prep:    runPrep(),
+		attempts: []fakeAttempt{
+			{res: AttemptResult{Kind: AttemptKindRetry, BackoffMs: 1000, Reason: "transient", Checklist: snap}},
+		},
+	}
+	j := &runnerJournal{t: t, cancelSleep: true}
+	svc := NewTurnRunnerService(steps, "")
+	res, err := svc.RunBurst(j.context(t), BurstTurnRequest{ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"}})
+	require.NoError(t, err)
+	assert.Equal(t, OutcomeCancelled, res.Outcome)
+	require.Len(t, steps.finalizedChecklists, 1)
+	assert.Equal(t, "thread-1", steps.finalizedChecklists[0].threadID)
+	assert.Equal(t, snap, steps.finalizedChecklists[0].snap)
+}
+
+func TestTurnRunner_CarriedChecklist_LaterAttemptTerminalDoesNotOverwrite(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-carried-later",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+			{Subject: "Step 2", Status: ChecklistStatusPending},
+		},
+	}
+	tests := []struct {
+		name        string
+		attempts    []fakeAttempt
+		cancelRuns  map[int]bool
+		wantOutcome TurnOutcome
+	}{
+		{
+			name: "LaterAttemptFailTurn",
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindRetry, BackoffMs: 1000, Reason: "transient", Checklist: snap}},
+				{err: errRunnerTerminal},
+			},
+			wantOutcome: OutcomeFailed,
+		},
+		{
+			name: "LaterAttemptStopTurn",
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindRetry, BackoffMs: 1000, Reason: "transient", Checklist: snap}},
+			},
+			cancelRuns:  map[int]bool{2: true},
+			wantOutcome: OutcomeCancelled,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			steps := &fakeTurnSteps{
+				started:  claimed(0, "m1"),
+				prep:     runPrep(),
+				attempts: tc.attempts,
+			}
+			j := &runnerJournal{t: t, cancelRuns: tc.cancelRuns}
+			svc := NewTurnRunnerService(steps, "")
+			res, err := svc.RunBurst(j.context(t), BurstTurnRequest{ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"}})
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantOutcome, res.Outcome)
+			assert.Empty(t, steps.finalizedChecklists)
+		})
+	}
 }

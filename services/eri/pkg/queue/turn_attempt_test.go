@@ -726,3 +726,59 @@ func TestInspectSuccess(t *testing.T) {
 		})
 	}
 }
+
+func TestRunBurstAttempt_RecordedOutcomeChecklistHandling(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-carried-1",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+			{Subject: "Step 2", Status: ChecklistStatusPending},
+		},
+	}
+	tests := []struct {
+		name        string
+		msg         db.Message
+		wantReason  TurnOutcome
+		wantEditCnt int
+	}{
+		{
+			name:        "CompletedDoesNotOverwriteCard",
+			msg:         db.Message{ID: "m1", ThreadID: "thread-1", Status: db.StatusCompleted},
+			wantReason:  OutcomeCompleted,
+			wantEditCnt: 0,
+		},
+		{
+			name:        "CancelledFinalizesCardAsInterrupted",
+			msg:         db.Message{ID: "m1", ThreadID: "thread-1", Status: db.StatusFailed, ErrorMessage: CancelledByOperatorReason},
+			wantReason:  OutcomeCancelled,
+			wantEditCnt: 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := openStepDB(t, stepFixture{msgs: []db.Message{tc.msg}}).store
+			sess, reqs, mu := newRecordingDiscordSession(t)
+			pool := NewWorkerPool(WorkerPoolConfig{Store: store, DiscordSession: sess})
+			got, err := pool.RunBurstAttempt(context.Background(), AttemptInput{
+				ThreadID:  "thread-1",
+				TurnID:    "turn-1",
+				IDs:       []string{"m1"},
+				Prep:      TurnPrep{Decision: TurnDecisionRun, Prompt: "p"},
+				Ordinal:   1,
+				Checklist: snap,
+			})
+			require.NoError(t, err)
+			assert.Equal(t, AttemptKindRecorded, got.Kind)
+			assert.Equal(t, string(tc.wantReason), got.Reason)
+			if tc.wantEditCnt == 0 {
+				mu.Lock()
+				assert.Empty(t, *reqs)
+				mu.Unlock()
+			} else {
+				assertSingleInterruptedEdit(t, mu, reqs, "thread-1", "msg-carried-1")
+			}
+		})
+	}
+}

@@ -134,14 +134,15 @@ type namedStep struct {
 
 // turnProgress is what the handler knows about the turn so far.
 type turnProgress struct {
-	turnID       string
-	ids          []string
-	attempted    bool
-	outcome      TurnOutcome
-	delayMs      int64
-	hookMetadata map[string]string
-	last         AttemptResult
-	hookRan      bool
+	turnID           string
+	ids              []string
+	attempted        bool
+	outcome          TurnOutcome
+	delayMs          int64
+	hookMetadata     map[string]string
+	last             AttemptResult
+	pendingChecklist *ChecklistSnapshot
+	hookRan          bool
 }
 
 type burstRunner struct {
@@ -412,6 +413,8 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 	}
 	for {
 		runIn := in
+		// Clear any carried snapshot once the next attempt is dispatched and takes ownership of it.
+		t.pendingChecklist = nil
 		fut := restate.RunAsync(ctx, func(rc restate.RunContext) (AttemptResult, error) {
 			stepCtx := restateingress.ContextWithTrace(rc, ctx)
 			return safeCall(func() (AttemptResult, error) { return subj.attempt(stepCtx, runIn) })
@@ -422,6 +425,7 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 		}
 		t.attempted = true
 		t.last = res
+		t.pendingChecklist = res.Checklist
 		if len(res.DrainedIDs) > 0 {
 			t.ids = normalizeStepIDs(append(t.ids, res.DrainedIDs...))
 		}
@@ -480,7 +484,7 @@ func endOnTerminal(ctx restate.Context, subj runnerSubject, coordinator, key, tu
 		outcome = OutcomeCancelled
 		log.Printf("[TurnRunner] Turn %s for %s/%s cancelled", turnID, coordinator, key)
 		_, stepErr = runStep(ctx, StepStopTurn, func(rc context.Context) (struct{}, error) {
-			subj.finalizeChecklist(t.last.Checklist)
+			subj.finalizeChecklist(t.pendingChecklist)
 			return struct{}{}, subj.stop(rc, turnID, ids)
 		})
 	} else {
@@ -491,7 +495,7 @@ func endOnTerminal(ctx restate.Context, subj runnerSubject, coordinator, key, tu
 			meta = t.hookMetadata
 		}
 		_, stepErr = runStep(ctx, StepFailTurn, func(rc context.Context) (struct{}, error) {
-			subj.finalizeChecklist(t.last.Checklist)
+			subj.finalizeChecklist(t.pendingChecklist)
 			return struct{}{}, subj.fail(rc, turnID, ids, reason, meta)
 		})
 	}

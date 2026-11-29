@@ -2,7 +2,9 @@ package queue
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -833,6 +835,70 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	}
 }
 
+type recordedDiscordEdit struct {
+	method string
+	path   string
+	titles []string
+}
+
+func newRecordingDiscordSession(t *testing.T) (*discordgo.Session, *[]recordedDiscordEdit, *sync.Mutex) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []recordedDiscordEdit
+	sess, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	sess.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			bodyBytes, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				return nil, readErr
+			}
+			var payload struct {
+				Embeds []discordgo.MessageEmbed `json:"embeds"`
+			}
+			if err := json.Unmarshal(bodyBytes, &payload); err != nil {
+				return nil, err
+			}
+			titles := make([]string, 0, len(payload.Embeds))
+			for _, e := range payload.Embeds {
+				titles = append(titles, e.Title)
+			}
+			mu.Lock()
+			reqs = append(reqs, recordedDiscordEdit{
+				method: r.Method,
+				path:   r.URL.Path,
+				titles: titles,
+			})
+			mu.Unlock()
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":"msg-carried-1"}`)),
+			}, nil
+		}),
+	}
+	return sess, &reqs, &mu
+}
+
+func assertSingleInterruptedEdit(t *testing.T, mu *sync.Mutex, reqs *[]recordedDiscordEdit, threadID, msgID string) {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*reqs) != 1 {
+		t.Fatalf("expected 1 Discord HTTP request, got %d: %+v", len(*reqs), *reqs)
+	}
+	req := (*reqs)[0]
+	wantPathSuffix := "/channels/" + threadID + "/messages/" + msgID
+	if req.method != http.MethodPatch || !strings.HasSuffix(req.path, wantPathSuffix) {
+		t.Fatalf("unexpected request %s %s, want PATCH *%s", req.method, req.path, wantPathSuffix)
+	}
+	if len(req.titles) != 1 || req.titles[0] != "Interrupted" {
+		t.Fatalf("expected single embed title Interrupted, got %+v", req.titles)
+	}
+}
+
 func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *testing.T) {
 	t.Parallel()
 
@@ -844,8 +910,10 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 		},
 	}
 
-	// Transient lease failure before updater creation: pauseChecklist preserves snapshot and stopIndicators does not finalize it.
+	// Transient lease failure before updater creation: pauseChecklist preserves snapshot and stopIndicators makes no requests.
+	sessRetry, reqsRetry, muRetry := newRecordingDiscordSession(t)
 	teRetry := &turnExecution{
+		pool:              NewWorkerPool(WorkerPoolConfig{DiscordSession: sessRetry}),
 		threadID:          "thread-1",
 		checklistSnapshot: snap,
 	}
@@ -854,45 +922,24 @@ func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *test
 		t.Fatalf("pauseChecklist() = %+v, want carried snapshot", carried)
 	}
 	teRetry.stopIndicators()
-
-	// Terminal exit before updater creation: flushChecklist finalizes carried snapshot as Interrupted.
-	var editedIDs []string
-	var editedTitles []string
-	var mu sync.Mutex
-	teTerminal := &turnExecution{
-		threadID:          "thread-1",
-		checklistSnapshot: carried,
+	muRetry.Lock()
+	if len(*reqsRetry) != 0 {
+		t.Fatalf("expected 0 Discord requests after pauseChecklist + stopIndicators, got %+v", *reqsRetry)
 	}
-	cu := NewChecklistUpdater(nil, "thread-1", nil,
-		WithChecklistCoalesceDelay(0),
-		WithChecklistSnapshot(teTerminal.checklistSnapshot),
-		WithChecklistEditFunc(func(_, msgID string, embed *discordgo.MessageEmbed) error {
-			mu.Lock()
-			editedIDs = append(editedIDs, msgID)
-			editedTitles = append(editedTitles, embed.Title)
-			mu.Unlock()
-			return nil
-		}),
-	)
-	teTerminal.checklistUpdater = cu
-	teTerminal.checklistSnapshot = nil
-	teTerminal.stopIndicators()
+	muRetry.Unlock()
 
-	mu.Lock()
-	if len(editedIDs) != 1 || editedIDs[0] != "msg-carried-1" || editedTitles[0] != "Interrupted" {
-		t.Errorf("expected single Interrupted edit on msg-carried-1, got ids=%v titles=%v", editedIDs, editedTitles)
-	}
-	mu.Unlock()
-
-	// Exercise snapshot-only flushChecklist and FinalizeChecklistError paths when no updater was created.
+	// Snapshot-only turnExecution: stopIndicators finalizes the carried card as Interrupted via DiscordSession.
+	sessStop, reqsStop, muStop := newRecordingDiscordSession(t)
 	teSnapOnly := &turnExecution{
-		pool:              NewWorkerPool(WorkerPoolConfig{}),
+		pool:              NewWorkerPool(WorkerPoolConfig{DiscordSession: sessStop}),
 		threadID:          "thread-1",
 		checklistSnapshot: carried,
 	}
-	teSnapOnly.flushChecklist(ChecklistOutcomeError)
-	if teSnapOnly.checklistSnapshot != nil {
-		t.Errorf("expected flushChecklist to clear checklistSnapshot")
-	}
-	NewWorkerPool(WorkerPoolConfig{}).FinalizeChecklistError("thread-1", carried)
+	teSnapOnly.stopIndicators()
+	assertSingleInterruptedEdit(t, muStop, reqsStop, "thread-1", "msg-carried-1")
+
+	// FinalizeChecklistError marks a carried snapshot as Interrupted via DiscordSession.
+	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
+	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
+	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
 }

@@ -308,7 +308,9 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 		return AttemptResult{}, err
 	}
 	if len(ids) == 0 {
-		te.flushChecklist(ChecklistOutcomeError)
+		if recorded != OutcomeCompleted {
+			te.flushChecklist(ChecklistOutcomeError)
+		}
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
