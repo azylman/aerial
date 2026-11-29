@@ -276,9 +276,9 @@ func TestBuildObject_TransitionErrorPropagation(t *testing.T) {
 			var err error
 			switch tc.handler {
 			case "Create":
-				_, err = bo.Create(ctx, CreateBuildRequest{ID: "b-trans", ThreadID: "th-1", Title: "Build", Objective: "Obj", Tier: 2, Chunks: []store.CreateChunkInput{
-					{ID: "c1", Title: "Chunk 1", Repo: "aerial", Instructions: "Inst 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
-					{ID: "c2", Title: "Chunk 2", Repo: "aerial", Instructions: "Inst 2", DependsOn: []string{"c1"}, TargetFiles: []string{"pkg/b.go"}},
+				_, err = bo.Create(makeObjectMockContext(t, "b-trans-create"), CreateBuildRequest{ID: "b-trans-create", ThreadID: "th-1", Title: "Build", Objective: "Obj", Tier: 2, Chunks: []store.CreateChunkInput{
+					{ID: "c1-create", Title: "Chunk 1", Repo: "aerial", Instructions: "Inst 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
+					{ID: "c2-create", Title: "Chunk 2", Repo: "aerial", Instructions: "Inst 2", DependsOn: []string{"c1-create"}, TargetFiles: []string{"pkg/b.go"}},
 				}})
 			case "AppendChunks":
 				_, err = bo.AppendChunks(ctx, AppendChunksRequest{Chunks: []store.CreateChunkInput{{Title: "C3", Repo: "aerial", Instructions: "inst", DependsOn: []string{"c2"}, TargetFiles: []string{"pkg/c.go"}}}})

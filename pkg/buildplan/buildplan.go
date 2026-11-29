@@ -20,18 +20,19 @@ import (
 
 // VanadisBuild represents a multi-chunk engineering build run.
 type VanadisBuild struct {
-	ID              string    `json:"id"`
-	Agent           string    `json:"agent,omitempty"`
-	ThreadID        string    `json:"thread_id"`
-	Tier            int       `json:"tier"`
-	Title           string    `json:"title"`
-	Objective       string    `json:"objective"`
-	SharedContext   string    `json:"shared_context,omitempty"`
-	Status          string    `json:"status"`
-	StatusMessageID string    `json:"status_message_id,omitempty"`
-	Quiet           bool      `json:"quiet"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	Agent            string    `json:"agent,omitempty"`
+	ThreadID         string    `json:"thread_id"`
+	OriginalThreadID string    `json:"original_thread_id,omitempty"`
+	Tier             int       `json:"tier"`
+	Title            string    `json:"title"`
+	Objective        string    `json:"objective"`
+	SharedContext    string    `json:"shared_context,omitempty"`
+	Status           string    `json:"status"`
+	StatusMessageID  string    `json:"status_message_id,omitempty"`
+	Quiet            bool      `json:"quiet"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // VanadisChunk represents an individual ordered task chunk within a VanadisBuild.

@@ -53,19 +53,10 @@ type fakeObjectRuntime struct {
 	// terminalJournal memoizes terminal step errors while journal is enabled.
 	terminalJournal map[string]error
 
-	now              time.Time
-	attempts         map[string]deploygate.Attempt
-	attemptsErr      error
-	scheduled        []deploygate.DeploymentDeadlineRequest
-	originalThreadID string
-}
-
-func (f *fakeObjectRuntime) GetOriginalThreadID() (string, error) {
-	return f.originalThreadID, nil
-}
-
-func (f *fakeObjectRuntime) SetOriginalThreadID(threadID string) {
-	f.originalThreadID = threadID
+	now         time.Time
+	attempts    map[string]deploygate.Attempt
+	attemptsErr error
+	scheduled   []deploygate.DeploymentDeadlineRequest
 }
 
 // sentCrossBuildDeploySuccess records one cross-build Mutate(chunk_deploy_success) send.
@@ -219,11 +210,9 @@ func makeObjectMockContext(t *testing.T, key string) restate.ObjectContext {
 	mc.EXPECT().Request().Return(&restate.Request{ID: "inv-test"}).Maybe()
 	mc.EXPECT().Get("state", mock.Anything).Return(false, nil).Maybe()
 	mc.EXPECT().Get("launched", mock.Anything).Return(false, nil).Maybe()
-	mc.EXPECT().Get("original_thread_id", mock.Anything).Return(false, nil).Maybe()
 	mc.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(restatetest.RunMockRunContext).Maybe()
 	mc.EXPECT().Set("state", mock.Anything, mock.Anything).Return().Maybe()
 	mc.EXPECT().Set("launched", mock.Anything, mock.Anything).Return().Maybe()
-	mc.EXPECT().Set("original_thread_id", mock.Anything).Return().Maybe()
 	mc.EXPECT().ClearAll().Return().Maybe()
 	mClient := mocks.NewMockClient(t)
 	mInv := mocks.NewMockInvocation(t)
@@ -691,28 +680,89 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
 	require.ErrorContains(t, err, "state read failed")
 
-	boNilStore := NewBuildObject("", nil).WithAuthority(nil, exec)
-	rtNil := newFakeObjectRuntime("b-nil-replay")
-	rtNil.SetOriginalThreadID("th-lounge")
-	rtNil.SetState(model.BuildObjectState{
-		Build: model.VanadisBuild{
-			ID: "b-nil-replay", Agent: "aerial", ThreadID: "th-resolved-2",
-			Title: "Replay Build", Objective: "Test idempotent replay",
-		},
-		Chunks: []model.VanadisChunk{{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Chunk 1", Effort: "medium", DependsOn: []string{}}},
-	})
-	boNilStore.runtimeFactory = func(restate.ObjectContext) objectRuntime { return rtNil }
-	nilReq := req
-	nilReq.ID = "b-nil-replay"
-	nilReplay, err := boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilReq)
+	// Terminal marker-only state (TerminalNotified: true, empty Build) must still
+	// allow identical replays without recreating threads or resetting the marker.
+	rt.getStateErr = nil
+	require.NoError(t, st.UpdateBuildStatus(context.Background(), "b-replay-1", statusCompleted))
+	rt.SetState(model.BuildObjectState{TerminalNotified: true})
+	termReplay, err := bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
 	require.NoError(t, err)
-	assert.Equal(t, "th-resolved-2", nilReplay.ThreadID)
-	nilConflict := nilReq
-	nilConflict.Objective = "Changed"
-	_, err = boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilConflict)
+	assert.Equal(t, statusCompleted, termReplay.Status)
+	assert.Equal(t, "th-resolved-1", termReplay.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+	termState, err := rt.GetState()
+	require.NoError(t, err)
+	require.NotNil(t, termState)
+	assert.True(t, termState.TerminalNotified)
+	assert.Empty(t, termState.Build.ID)
+
+	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), diffThreadReq)
 	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
 
-	boNilStore.store = store.New(nil, "")
-	_, err = boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilReq)
+	// Fault check on verify-existing-build read against the state produced by Create.
+	rt.SetState(model.BuildObjectState{Build: first})
+	bo.store = store.New(nil, "")
+	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
 	require.ErrorContains(t, err, "database connection is nil")
+}
+
+func TestBuildObject_Create_ReplayAfterCancelEnforcesOriginalThread(t *testing.T) {
+	t.Parallel()
+	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
+	bus := pubsub.NewMemoryBus()
+	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
+	st := openStoreOnly(t)
+	rt := newFakeObjectRuntime("b-cancel-replay")
+	bo := NewBuildObject("", nil).WithAuthority(st, exec)
+	bo.runtimeFactory = func(restate.ObjectContext) objectRuntime { return rt }
+
+	req := CreateBuildRequest{
+		ID:        "b-cancel-replay",
+		ThreadID:  "th-lounge",
+		Title:     "Cancel Replay Build",
+		Objective: "Test replay after cancel",
+		Chunks: []store.CreateChunkInput{
+			{ID: "c1", Title: "Chunk 1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}},
+		},
+	}
+
+	first, err := bo.Create(makeObjectMockContext(t, "b-cancel-replay"), req)
+	require.NoError(t, err)
+	assert.Equal(t, "th-resolved-1", first.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	_, err = bo.Cancel(makeObjectMockContext(t, "b-cancel-replay"), CancelBuildRequest{Reason: "stop"})
+	require.NoError(t, err)
+	clearedState, err := rt.GetState()
+	require.NoError(t, err)
+	assert.Nil(t, clearedState)
+
+	// A different ThreadID after Cancel must conflict and leave object state cleared.
+	diffThreadReq := req
+	diffThreadReq.ThreadID = "th-other"
+	_, err = bo.Create(makeObjectMockContext(t, "b-cancel-replay"), diffThreadReq)
+	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
+	assert.Len(t, eri.resolveThreadCalls, 1)
+	afterConflictState, err := rt.GetState()
+	require.NoError(t, err)
+	assert.Nil(t, afterConflictState)
+
+	// Identical replay with either the original or resolved thread ID succeeds without resetting the build.
+	origReplay, err := bo.Create(makeObjectMockContext(t, "b-cancel-replay"), req)
+	require.NoError(t, err)
+	assert.Equal(t, statusCancelled, origReplay.Status)
+	assert.Equal(t, "th-resolved-1", origReplay.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	resolvedReq := req
+	resolvedReq.ThreadID = "th-resolved-1"
+	resolvedReplay, err := bo.Create(makeObjectMockContext(t, "b-cancel-replay"), resolvedReq)
+	require.NoError(t, err)
+	assert.Equal(t, statusCancelled, resolvedReplay.Status)
+	assert.Equal(t, "th-resolved-1", resolvedReplay.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	afterReplayState, err := rt.GetState()
+	require.NoError(t, err)
+	assert.Nil(t, afterReplayState)
 }

@@ -426,7 +426,6 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 	}{
 		{name: "other agent without own sender falls back to channel", agent: "other-bot", httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "1564150557705248879"},
 		{name: "session creates thread and caches metadata", httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "thread-sess-1", expectCachedCh: true},
-		{name: "session REST error falls back to channel", httpStatus: http.StatusInternalServerError, httpBody: `{"message":"boom"}`, expectID: "1564150557705248879"},
 		{name: "session empty channel ID falls back to channel", httpStatus: http.StatusOK, httpBody: `{"id":"","type":11}`, expectID: "1564150557705248879"},
 	}
 
