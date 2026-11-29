@@ -132,6 +132,9 @@ func handleJetStreamJob[T any](ctx context.Context, msg pubsub.Message, maxDeliv
 func (s *RouterServer) HandleGitHubJob(ctx context.Context, msg pubsub.Message) error {
 	return handleJetStreamJob(ctx, msg, maxDeliverGitHubWebhook, "github", func(args GitHubWebhookArgs) error {
 		jobCtx := restateclient.WithEventIdentity(ctx, eventIdentity("github", args.Delivery))
+		if msg.NumDelivered() >= maxDeliverGitHubWebhook {
+			jobCtx = withFinalGitHubDelivery(jobCtx)
+		}
 		slog.InfoContext(ctx, "[synapse] [jetstream] processing github job", "event", args.Event, "delivery", args.Delivery)
 		_, err := s.ProcessGitHubEvent(jobCtx, args.Event, args.Delivery, args.Body)
 		return err

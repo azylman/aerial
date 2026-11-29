@@ -42,6 +42,9 @@ const (
 type GitHubIssueComment struct {
 	ID   int64  `json:"id"`
 	Body string `json:"body"`
+	User struct {
+		Login string `json:"login"`
+	} `json:"user"`
 }
 
 func (s *RouterServer) ghClient() *github.Client {
@@ -72,6 +75,7 @@ func (s *RouterServer) getGitHubJSON(ctx context.Context, path string, maxBytes 
 
 type (
 	GitHubPRRef       = model.GitHubPRRef
+	GitHubPRRepo      = model.GitHubPRRepo
 	GitHubPullRequest = model.GitHubPullRequest
 	AerialPRMetadata  = model.AerialPRMetadata
 )
@@ -491,12 +495,52 @@ func (s *RouterServer) autoUpdatePolicy(repo string) *prwire.AutoUpdatePolicy {
 	return policy
 }
 
+func matchesAnyFold(target string, candidates ...string) bool {
+	if target == "" {
+		return false
+	}
+	for _, c := range candidates {
+		if c = strings.TrimSpace(c); c != "" && strings.EqualFold(target, c) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSameRepoHead(repo string, head GitHubPRRef) bool {
+	if head.Repo == nil {
+		return false
+	}
+	wantRepo := strings.TrimSpace(repo)
+	headRepo := strings.TrimSpace(head.Repo.FullName)
+	return wantRepo != "" && headRepo != "" && strings.EqualFold(headRepo, wantRepo)
+}
+
+func (s *RouterServer) isTrustedSelfRegistrationAuthor(login string) bool {
+	trimmed := strings.TrimSpace(login)
+	if trimmed == "" {
+		return false
+	}
+	cfg := s.currentConfig()
+	return matchesAnyFold(trimmed, cfg.GitHubOwner, "dependabot[bot]", "aerial-synapse[bot]") ||
+		matchesAnyFold(trimmed, cfg.AutoUpdatePRAuthors...)
+}
+
+func (s *RouterServer) isTrustedRoboRevCommentAuthor(login string) bool {
+	trimmed := strings.TrimSpace(login)
+	if trimmed == "" {
+		return false
+	}
+	return matchesAnyFold(trimmed, s.currentConfig().GitHubOwner, "github-actions[bot]", "aerial-synapse[bot]")
+}
+
 func isDependabotBranch(branch string) bool {
 	return strings.HasPrefix(strings.TrimSpace(branch), "dependabot/")
 }
 
 func isDependabotPR(p GitHubPullRequestPayload) bool {
-	return isDependabotBranch(p.PullRequest.Head.Ref) &&
+	return isSameRepoHead(p.Repository.FullName, p.PullRequest.Head) &&
+		isDependabotBranch(p.PullRequest.Head.Ref) &&
 		(strings.EqualFold(strings.TrimSpace(p.PullRequest.User.Login), "dependabot[bot]") ||
 			strings.EqualFold(strings.TrimSpace(p.Sender.Login), "dependabot[bot]"))
 }
@@ -576,6 +620,9 @@ func (s *RouterServer) fetchLatestRoboRevComment(ctx context.Context, repo strin
 		shortSHA = shortSHA[:7]
 	}
 	for _, comment := range slices.Backward(comments) {
+		if !s.isTrustedRoboRevCommentAuthor(comment.User.Login) {
+			continue
+		}
 		body := strings.TrimSpace(comment.Body)
 		if !strings.Contains(body, "## roborev:") && !strings.Contains(body, "## roborev-override") {
 			continue
