@@ -191,15 +191,17 @@ test('result binds to its own running check and selects the image tag', async ()
 });
 test('fork pull requests skip publication with a step summary', async () => {
   const savedFetch=global.fetch;
-  for (const mode of ['manifest','running','result','final']) {
-    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'metadata-fork-'));
-    try {
-      fs.writeFileSync(path.join(dir,'event'),JSON.stringify({pull_request:{number:3,head:{sha:'c'.repeat(40),repo:{full_name:'contributor/repo'}}}}));
-      global.fetch=async()=>{throw new Error('read-only fork token cannot publish checks');};
-      const outcome=await m.main({GITHUB_EVENT_PATH:path.join(dir,'event'),GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:'owner/repo',GITHUB_STEP_SUMMARY:path.join(dir,'summary')},[mode]);
-      assert.deepEqual(outcome,{status:'unavailable',reason:'fork_pull_request'},mode);
-      assert.match(fs.readFileSync(path.join(dir,'summary'),'utf8'),/unavailable for fork pull requests/,mode);
-    } finally {fs.rmSync(dir,{recursive:true,force:true});}
+  for (const repo of [{full_name:'contributor/repo'},null]) {
+    for (const mode of ['manifest','running','result','final']) {
+      const dir=fs.mkdtempSync(path.join(os.tmpdir(),'metadata-fork-'));
+      try {
+        fs.writeFileSync(path.join(dir,'event'),JSON.stringify({pull_request:{number:3,head:{sha:'c'.repeat(40),repo}}}));
+        global.fetch=async()=>{throw new Error('read-only fork token cannot publish checks');};
+        const outcome=await m.main({GITHUB_EVENT_PATH:path.join(dir,'event'),GITHUB_EVENT_NAME:'pull_request',GITHUB_REPOSITORY:'owner/repo',GITHUB_STEP_SUMMARY:path.join(dir,'summary')},[mode]);
+        assert.deepEqual(outcome,{status:'unavailable',reason:'fork_pull_request'},`${mode} (${repo?.full_name ?? 'deleted'})`);
+        assert.match(fs.readFileSync(path.join(dir,'summary'),'utf8'),/unavailable for fork pull requests/,`${mode} (${repo?.full_name ?? 'deleted'})`);
+      } finally {fs.rmSync(dir,{recursive:true,force:true});}
+    }
   }
   global.fetch=savedFetch;
 });
