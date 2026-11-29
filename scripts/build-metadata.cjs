@@ -111,7 +111,7 @@ async function main(env=process.env, argv=process.argv.slice(2)) {
   // Fork PRs keep native CI validation with their read-only token. Missing
   // transport records mean unavailable metadata, never an empty selection.
   const headRepo = event.pull_request?.head?.repo?.full_name;
-  if (env.GITHUB_EVENT_NAME === 'pull_request' && headRepo && headRepo !== env.GITHUB_REPOSITORY) {
+  if (env.GITHUB_EVENT_NAME === 'pull_request' && headRepo !== env.GITHUB_REPOSITORY) {
     const message = 'Build metadata unavailable for fork pull requests: read-only token; native CI validation continues.\n';
     if (env.GITHUB_STEP_SUMMARY) fs.appendFileSync(env.GITHUB_STEP_SUMMARY,message);
     console.log(message.trim());

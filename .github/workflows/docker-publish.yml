@@ -82,6 +82,7 @@ jobs:
         run: node --test scripts/build-metadata.test.cjs
 
       - name: Publish Build Selection
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
@@ -249,6 +250,7 @@ jobs:
       - uses: ./.github/actions/setup-toolchain
 
       - name: Publish Running Image Result
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         id: metadata_running
         run: node scripts/build-metadata.cjs running
 
@@ -397,7 +399,7 @@ jobs:
             aerial.service=${{ matrix.service }}
 
       - name: Publish Final Image Result
-        if: always()
+        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
         env:
           RESULT_CHECK_ID: ${{ steps.metadata_running.outputs.check_id }}
           STEPS_JSON: ${{ toJSON(steps) }}
@@ -550,6 +552,7 @@ jobs:
           echo "All required checks and builds passed."
 
       - name: Publish Final Build Metadata
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MATRIX_JSON: ${{ needs.changes.outputs.matrix }}

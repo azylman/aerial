@@ -1,0 +1,60 @@
+name: Maintainer Approval
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ opened, reopened, synchronize, ready_for_review, edited ]
+  pull_request_review:
+    types: [ submitted, dismissed ]
+
+permissions: {}
+
+concurrency:
+  group: maintainer-approval-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  maintainer-approval:
+    name: Maintainer Approval
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.base.ref == 'main' && github.event.pull_request.state == 'open'
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Enforce Maintainer Approval Gate
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${HEAD_REPO}" ] && [ -n "${BASE_REPO}" ] && [ "${HEAD_REPO,,}" = "${BASE_REPO,,}" ]; then
+            case "${PR_AUTHOR,,}" in
+              azylman|mcarmody|brockventures|dependabot\[bot\]|aerial-synapse\[bot\])
+                echo "Trusted same-repo contributor '${PR_AUTHOR}' on '${HEAD_REPO}'; maintainer approval gate satisfied."
+                exit 0
+                ;;
+            esac
+          fi
+
+          LATEST_REVIEW=$(gh api --paginate --slurp "repos/${BASE_REPO}/pulls/${PR_NUMBER}/reviews?per_page=100" \
+            | jq -r '[.[][] | select((.user.login // "" | ascii_downcase) == "azylman" and (.state == "APPROVED" or .state == "CHANGES_REQUESTED" or .state == "DISMISSED"))] | last // empty')
+
+          if [ -z "${LATEST_REVIEW}" ]; then
+            echo "::error::An approving review from @azylman on ${HEAD_SHA} is required."
+            exit 1
+          fi
+
+          REVIEW_STATE=$(printf '%s' "${LATEST_REVIEW}" | jq -r '.state // empty')
+          REVIEW_SHA=$(printf '%s' "${LATEST_REVIEW}" | jq -r '.commit_id // empty')
+
+          if [ "${REVIEW_STATE}" = "APPROVED" ] && [ "${REVIEW_SHA}" = "${HEAD_SHA}" ]; then
+            echo "Approved by @azylman on ${HEAD_SHA}."
+            exit 0
+          fi
+
+          echo "::error::An approving review from @azylman on ${HEAD_SHA} is required (latest review state='${REVIEW_STATE}', commit='${REVIEW_SHA}')."
+          exit 1
