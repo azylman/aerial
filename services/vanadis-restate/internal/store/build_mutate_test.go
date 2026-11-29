@@ -225,7 +225,7 @@ func TestPostgresVanadisStore_UpdateBuild_Errors(t *testing.T) {
 				return
 			}
 			stored := loadBuild(t, pool, "b1")
-			if gotStored := (model.VanadisBuild{Title: stored.Title, Objective: stored.Objective, SharedContext: stored.SharedContext, Status: stored.Status}); gotStored != *tc.want {
+			if gotStored := (model.VanadisBuild{Title: stored.Title, Objective: stored.Objective, SharedContext: stored.SharedContext, Status: stored.Status}); !reflect.DeepEqual(gotStored, *tc.want) {
 				t.Errorf("stored build = %+v, want %+v", gotStored, *tc.want)
 			}
 			if err == nil && (got.ID != "b1" || got.Title != tc.want.Title || got.Status != tc.want.Status) {

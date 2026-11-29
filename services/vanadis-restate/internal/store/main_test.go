@@ -66,7 +66,7 @@ BEGIN
 	RETURN v;
 END $$;
 ALTER TABLE vanadis_builds RENAME TO vanadis_builds_base;
-CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, quiet, created_at, updated_at FROM vanadis_builds_base;`
+CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, prep_steps, quiet, created_at, updated_at FROM vanadis_builds_base;`
 
 // breakChunkScanSQL retypes a chunk array column so rows still stream but
 // scanning them into []string fails.
@@ -82,6 +82,17 @@ func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
 	}
 	t.Cleanup(pool.Close)
 	return New(pool, testOwner), pool
+}
+
+// openStoreOnly opens a private cloned database and returns only the Store.
+func openStoreOnly(t *testing.T) *Store {
+	t.Helper()
+	pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 10, Ping: true})
+	if err != nil {
+		t.Fatalf("open pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	return New(pool, testOwner)
 }
 
 // closedStore returns a Store whose pool is already closed, so Begin, Query,

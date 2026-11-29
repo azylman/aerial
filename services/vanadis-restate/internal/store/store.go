@@ -33,7 +33,7 @@ const (
 )
 
 // BuildColumns is the canonical build-row select list.
-const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, original_thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, quiet, created_at, updated_at`
+const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, original_thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, prep_steps, quiet, created_at, updated_at`
 
 // PgxQueryExecer abstracts the pgx query surface used by the store.
 type PgxQueryExecer interface {
@@ -187,9 +187,13 @@ func ScanBuild(s rowScanner) (model.VanadisBuild, error) {
 		return model.VanadisBuild{}, errors.New("row scanner is nil")
 	}
 	var b model.VanadisBuild
-	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.OriginalThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
-	if err == nil && strings.TrimSpace(b.Agent) == "" {
-		b.Agent = defaultAgent
+	var rawPrepSteps []byte
+	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.OriginalThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &rawPrepSteps, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
+	if err == nil {
+		if strings.TrimSpace(b.Agent) == "" {
+			b.Agent = defaultAgent
+		}
+		b.PrepSteps = buildplan.UnmarshalPrepSteps(rawPrepSteps)
 	}
 	return b, err
 }

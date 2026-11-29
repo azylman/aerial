@@ -100,7 +100,7 @@ func TestScanBuild(t *testing.T) {
 				t.Errorf("ScanBuild timestamps = %v/%v, want stored defaults", got.CreatedAt, got.UpdatedAt)
 			}
 			got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("ScanBuild = %+v, want %+v", got, tc.want)
 			}
 		})

@@ -57,6 +57,7 @@ func BuildSyncWidgetRequest(build model.VanadisBuild, chunks []model.VanadisChun
 		Status:    widgetStatus,
 		Banner:    build.Objective,
 		SkipSink:  build.Quiet,
+		PrepSteps: slices.Clone(build.PrepSteps),
 		Chunks:    wChunks,
 		StartedAt: build.CreatedAt,
 	}
