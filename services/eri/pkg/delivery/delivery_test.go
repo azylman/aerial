@@ -775,6 +775,9 @@ func TestSendEmbed(t *testing.T) {
 			if strings.Contains(body, `"flags":4`) {
 				t.Errorf("SendEmbed must not set MessageFlagsSuppressEmbeds: %s", body)
 			}
+			if strings.Contains(body, `"fields":[null`) || strings.Contains(body, `,null`) {
+				t.Errorf("SendEmbed must drop nil fields rather than serializing null: %s", body)
+			}
 		})
 	}
 }

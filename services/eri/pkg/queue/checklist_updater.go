@@ -83,9 +83,8 @@ type ChecklistUpdater struct {
 	stopOnce     sync.Once
 	wg           sync.WaitGroup
 
-	sendFunc   func(channelID string, embed *discordgo.MessageEmbed) (string, error)
-	editFunc   func(channelID, messageID string, embed *discordgo.MessageEmbed) error
-	deleteFunc func(channelID, messageID string) error
+	sendFunc func(channelID string, embed *discordgo.MessageEmbed) (string, error)
+	editFunc func(channelID, messageID string, embed *discordgo.MessageEmbed) error
 }
 
 // ChecklistUpdaterOption configures a ChecklistUpdater instance.
@@ -105,15 +104,6 @@ func WithChecklistEditFunc(fn func(channelID, messageID string, embed *discordgo
 	return func(u *ChecklistUpdater) {
 		if fn != nil {
 			u.editFunc = fn
-		}
-	}
-}
-
-// WithChecklistDeleteFunc overrides the message delete transport for testing.
-func WithChecklistDeleteFunc(fn func(channelID, messageID string) error) ChecklistUpdaterOption {
-	return func(u *ChecklistUpdater) {
-		if fn != nil {
-			u.deleteFunc = fn
 		}
 	}
 }
@@ -139,9 +129,6 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		},
 		editFunc: func(chID, msgID string, embed *discordgo.MessageEmbed) error {
 			return delivery.EditEmbed(s, chID, msgID, embed)
-		},
-		deleteFunc: func(chID, msgID string) error {
-			return delivery.DeleteMessage(s, chID, msgID)
 		},
 	}
 	for _, opt := range opts {
@@ -273,16 +260,18 @@ func (u *ChecklistUpdater) Apply(input ChecklistInput) (string, error) {
 		return "rejected: no checklist items exist yet; provide steps or add first", nil
 	}
 	ignoredAdd, ignoredPositions := u.applyMutationsLocked(input, cleanedSteps, cleanedAdd)
+	// Start the background loop while holding mu so wg.Add(1) is atomic with the stopped check
+	// and cannot race with FlushAndStop's wg.Wait().
+	u.startOnce.Do(func() {
+		u.wg.Add(1)
+		go u.runLoop()
+	})
 	u.mu.Unlock()
 
 	u.activateOnce.Do(func() {
 		if u.onActivate != nil {
 			u.onActivate()
 		}
-	})
-	u.startOnce.Do(func() {
-		u.wg.Add(1)
-		go u.runLoop()
 	})
 	u.triggerFlush()
 
@@ -360,6 +349,14 @@ func (u *ChecklistUpdater) runLoop() {
 				timer.Stop()
 			}
 			return
+		default:
+		}
+		select {
+		case <-u.done:
+			if timer != nil {
+				timer.Stop()
+			}
+			return
 		case <-u.flushNotify:
 			elapsed := time.Since(lastFlushAt)
 			if lastFlushAt.IsZero() || u.coalesceDelay <= 0 || elapsed >= u.coalesceDelay {
@@ -397,19 +394,21 @@ func checklistMarker(status ChecklistStatus) string {
 	}
 }
 
-func (u *ChecklistUpdater) buildEmbedLocked() (*discordgo.MessageEmbed, string) {
+func (u *ChecklistUpdater) buildEmbedLocked() *discordgo.MessageEmbed {
 	lines := make([]string, 0, len(u.items)+2)
 	doneCount := 0
 	for _, item := range u.items {
 		if item.Status == ChecklistStatusCompleted {
 			doneCount++
 		}
-		lines = append(lines, fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(item.Subject, MaxChecklistStepRunes)))
+		redactedSubject := delivery.RedactOutbound(item.Subject)
+		lines = append(lines, fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(redactedSubject, MaxChecklistStepRunes)))
 	}
 
 	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
 	if !u.finalized && !allCompleted && u.statusLine != "" {
-		lines = append(lines, "", "> "+capChecklistRunes(u.statusLine, MaxChecklistStatusLineRunes))
+		redactedStatus := delivery.RedactOutbound(u.statusLine)
+		lines = append(lines, "", "> "+capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes))
 	}
 
 	title := "Working..."
@@ -430,14 +429,20 @@ func (u *ChecklistUpdater) buildEmbedLocked() (*discordgo.MessageEmbed, string) 
 
 	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
 	footerText := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
-	embed := &discordgo.MessageEmbed{
+	return &discordgo.MessageEmbed{
 		Title:       title,
 		Description: desc,
 		Color:       color,
 		Footer:      &discordgo.MessageEmbedFooter{Text: footerText},
 	}
-	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, footerText)
-	return embed, renderKey
+}
+
+func embedRenderKey(embed *discordgo.MessageEmbed) string {
+	var footerText string
+	if embed.Footer != nil {
+		footerText = embed.Footer.Text
+	}
+	return fmt.Sprintf("%s\x00%d\x00%s\x00%s", embed.Title, embed.Color, embed.Description, footerText)
 }
 
 func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) {
@@ -473,11 +478,12 @@ func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
 
 func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.mu.Lock()
-	if u.disabled || !u.active || (!u.dirty && !force) {
+	if u.disabled || !u.active || (!force && (u.stopped || !u.dirty)) {
 		u.mu.Unlock()
 		return
 	}
-	embed, renderKey := u.buildEmbedLocked()
+	embed := u.buildEmbedLocked()
+	renderKey := embedRenderKey(embed)
 	msgID := u.messageID
 	if msgID != "" && renderKey == u.lastRendered {
 		u.dirty = false

@@ -565,17 +565,21 @@ func prepareOutboundEmbed(embed *discordgo.MessageEmbed) *discordgo.MessageEmbed
 		cloned.Footer = &footer
 	}
 	if len(embed.Fields) > 0 {
-		fields := make([]*discordgo.MessageEmbedField, len(embed.Fields))
-		for i, f := range embed.Fields {
+		fields := make([]*discordgo.MessageEmbedField, 0, len(embed.Fields))
+		for _, f := range embed.Fields {
 			if f == nil {
 				continue
 			}
 			fc := *f
 			fc.Name = truncateRunes(RedactOutbound(fc.Name), maxEmbedFieldNameRunes)
 			fc.Value = truncateRunes(RedactOutbound(fc.Value), maxEmbedFieldValueRunes)
-			fields[i] = &fc
+			fields = append(fields, &fc)
 		}
-		cloned.Fields = fields
+		if len(fields) == 0 {
+			cloned.Fields = nil
+		} else {
+			cloned.Fields = fields
+		}
 	}
 	return &cloned
 }

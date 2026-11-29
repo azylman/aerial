@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
 type checklistTransportSpy struct {
@@ -64,9 +66,6 @@ func (s *checklistTransportSpy) options(coalesce time.Duration) []ChecklistUpdat
 			default:
 			}
 			return err
-		}),
-		WithChecklistDeleteFunc(func(channelID, messageID string) error {
-			return nil
 		}),
 	}
 }
@@ -212,11 +211,8 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 
 	// Verify pre-finalization embed state directly under lock before FlushAndStop clears status line.
 	u.mu.Lock()
-	activeEmbed, renderKey := u.buildEmbedLocked()
+	activeEmbed := u.buildEmbedLocked()
 	u.mu.Unlock()
-	if renderKey == "" {
-		t.Fatal("expected non-empty renderKey")
-	}
 
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
@@ -449,5 +445,68 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	uPerm.FlushAndStop(ChecklistOutcomeError)
 	if sentPerm, editedPerm := spyPerm.counts(); sentPerm != 0 || editedPerm != 0 {
 		t.Errorf("expected permission error to disable further sends, got sent=%d edited=%d", sentPerm, editedPerm)
+	}
+}
+
+func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
+	const testSecret = "secret-token-alpha-beta-gamma-delta-1234567890"
+	sanitizer.RegisterSensitiveTokens(testSecret)
+	t.Cleanup(sanitizer.ResetSensitiveTokensForTest)
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	stepCrossing120 := strings.Repeat("A", 100) + testSecret
+	statusCrossing300 := strings.Repeat("B", 280) + testSecret
+	if _, err := u.Apply(ChecklistInput{Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	u.SetStatusLine(statusCrossing300)
+
+	u.mu.Lock()
+	embed := u.buildEmbedLocked()
+	u.mu.Unlock()
+
+	if !strings.Contains(embed.Description, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in description: %s", embed.Description)
+	}
+	secretPrefix := testSecret[:12]
+	if strings.Contains(embed.Description, secretPrefix) {
+		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, embed.Description)
+	}
+}
+
+func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	activateEntered := make(chan struct{})
+	activateRelease := make(chan struct{})
+	u := NewChecklistUpdater(nil, "chan-1", func() {
+		close(activateEntered)
+		<-activateRelease
+	}, spy.options(0)...)
+
+	applyDone := make(chan struct{})
+	go func() {
+		defer close(applyDone)
+		if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+			t.Errorf("Apply error: %v", err)
+		}
+	}()
+
+	<-activateEntered
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+	close(activateRelease)
+	<-applyDone
+
+	sent, edited := spy.counts()
+	if sent != 1 || edited != 0 {
+		t.Errorf("expected exactly 1 final send and 0 edits, got sent=%d edited=%d", sent, edited)
+	}
+	final := spy.lastEmbed()
+	if final == nil || final.Title != "Finished" {
+		t.Errorf("expected final embed with title Finished, got %+v", final)
 	}
 }
