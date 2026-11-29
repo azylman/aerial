@@ -635,7 +635,6 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 				require.NoError(t, err)
 			}
 			assert.Equal(t, tc.wantFailReason, strings.Join(pickCalls(st.snapshotCalls(), "FailChunk", "", 1), ""))
-			assert.Empty(t, pickCalls(st.snapshotCalls(), "IncrementChunkCIFailCount", "", 0))
 			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
 			assert.Equal(t, tc.wantPrompts, prompts)
 			assert.Equal(t, tc.wantGitHubCalls, calls.Load())

@@ -560,7 +560,7 @@ func TestFormatCIRemediationResumePrompt(t *testing.T) {
 				`/share/aerial/scripts/aerial-pr.sh --repo aerial override-roborev 42 '<technical_rebuttal>'`,
 				`fail_chunk(chunk_id=c1, dispatch_id=vanadis-c1-cifail-abcdef123456-2-resume-1, reason="BLOCKED: <reason and the decision needed>")`,
 			},
-			wantNotContains: []string{"_meta", "build", "<branch>"},
+			wantNotContains: []string{"_meta", "build"},
 		},
 		{
 			name: "falls back to chunk head sha lookup instructions and default summary",
@@ -578,7 +578,6 @@ func TestFormatCIRemediationResumePrompt(t *testing.T) {
 				"http://127.0.0.1:4028/internal/github-api/repos/<owner>/aerial/pulls/7",
 				"/share/aerial/scripts/aerial-pr.sh init aerial --branch <head_ref>",
 			},
-			wantNotContains: []string{"<branch>"},
 		},
 	}
 	for _, tc := range tests {

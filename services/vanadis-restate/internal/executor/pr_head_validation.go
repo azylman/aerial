@@ -108,14 +108,6 @@ func (e *Executor) ValidatePRHead(ctx context.Context, repo string, number int, 
 	return nil
 }
 
-// LivePRState reads GitHub's current head SHA and whether the PR is still open
-// and unmerged. A missing PR (404/410) reports closed without an error; other
-// API failures are returned for the caller to classify.
-func (e *Executor) LivePRState(ctx context.Context, repo string, number int) (string, bool, error) {
-	headSHA, _, open, err := e.LivePRHeadState(ctx, repo, number)
-	return headSHA, open, err
-}
-
 // LivePRHeadState reads GitHub's current head SHA, head branch ref, and whether
 // the PR is still open and unmerged. A missing PR (404/410) reports closed
 // without an error; other API failures are returned for the caller to classify.

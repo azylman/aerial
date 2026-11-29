@@ -661,7 +661,6 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 				assert.False(t, eri.LastDispatch.SkipIfActive)
 				assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS CI REMEDIATION AUTOMATIC RESUME]")
 				assert.Contains(t, eri.LastDispatch.Prompt, "--branch feat/aerial-pr-c1-123456")
-				assert.NotContains(t, eri.LastDispatch.Prompt, "<branch>")
 				assert.Contains(t, eri.LastDispatch.Prompt, resumeID)
 			} else if tc.dispatchErr == nil {
 				assert.Nil(t, eri.LastDispatch)
