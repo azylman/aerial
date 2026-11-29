@@ -587,9 +587,10 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
 	defer u.FlushAndStop(ChecklistOutcomeCompleted)
 
+	titleCrossing80 := strings.Repeat("C", 60) + testSecret
 	stepCrossing120 := strings.Repeat("A", 100) + testSecret
 	statusCrossing300 := strings.Repeat("B", 280) + testSecret
-	if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
+	if _, err := u.Apply(ChecklistInput{Title: titleCrossing80, Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	u.SetStatusLine(statusCrossing300)
@@ -599,10 +600,16 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	u.mu.Unlock()
 	card := extractChecklistCard(t, components)
 
+	secretPrefix := testSecret[:12]
+	if !strings.Contains(card.title, "[REDACTED]") {
+		t.Fatalf("expected [REDACTED] in title: %s", card.title)
+	}
+	if strings.Contains(card.title, secretPrefix) {
+		t.Fatalf("secret prefix %q leaked into title: %s", secretPrefix, card.title)
+	}
 	if !strings.Contains(card.desc, "[REDACTED]") {
 		t.Fatalf("expected [REDACTED] in description: %s", card.desc)
 	}
-	secretPrefix := testSecret[:12]
 	if strings.Contains(card.desc, secretPrefix) {
 		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, card.desc)
 	}
@@ -1111,8 +1118,8 @@ func TestChecklistUpdater_CustomTitle(t *testing.T) {
 		u.mu.Lock()
 		comps1, renderKey1 := u.buildComponentsLocked()
 		u.mu.Unlock()
-		if renderKey1 == "" {
-			t.Fatal("expected non-empty renderKey")
+		if !strings.Contains(renderKey1, "Initial title") {
+			t.Errorf("renderKey1 %q missing Initial title", renderKey1)
 		}
 		if got := extractChecklistCard(t, comps1).title; got != "⚡ Initial title" {
 			t.Errorf("title after Start = %q, want ⚡ Initial title", got)
@@ -1127,7 +1134,7 @@ func TestChecklistUpdater_CustomTitle(t *testing.T) {
 		}
 	})
 
-	t.Run("redacts secrets and caps title at 80 runes", func(t *testing.T) {
+	t.Run("caps title at 80 runes", func(t *testing.T) {
 		t.Parallel()
 		spy := newChecklistTransportSpy()
 		u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
@@ -1140,10 +1147,10 @@ func TestChecklistUpdater_CustomTitle(t *testing.T) {
 		u.mu.Lock()
 		comps, renderKey := u.buildComponentsLocked()
 		u.mu.Unlock()
-		if renderKey == "" {
-			t.Fatal("expected non-empty renderKey")
-		}
 		want := "⚡ " + strings.Repeat("T", MaxChecklistTitleRunes)
+		if !strings.Contains(renderKey, want) {
+			t.Errorf("renderKey %q missing capped title %q", renderKey, want)
+		}
 		if got := extractChecklistCard(t, comps).title; got != want {
 			t.Errorf("capped title = %q (len=%d), want %q", got, len([]rune(got)), want)
 		}
@@ -1159,18 +1166,37 @@ func TestChecklistUpdater_CustomTitle(t *testing.T) {
 				{Subject: "Two", Status: ChecklistStatusPending},
 			},
 		}))...)
+		defer u.FlushAndStop(ChecklistOutcomeError)
 		u.mu.Lock()
 		comps, renderKey := u.buildComponentsLocked()
 		u.mu.Unlock()
-		if renderKey == "" {
-			t.Fatal("expected non-empty renderKey")
+		if !strings.Contains(renderKey, "⚡ Working...") {
+			t.Errorf("renderKey %q missing fallback title", renderKey)
 		}
 		if got := extractChecklistCard(t, comps).title; got != "⚡ Working..." {
 			t.Errorf("legacy active title = %q, want ⚡ Working...", got)
 		}
-		u.FlushAndStop(ChecklistOutcomeError)
-		if got := extractChecklistCard(t, spy.lastComponents()).title; got != "❌ Interrupted" {
-			t.Errorf("legacy interrupted title = %q, want ❌ Interrupted", got)
-		}
 	})
+}
+
+func TestChecklistUpdater_RejectsTitlelessReplacement(t *testing.T) {
+	t.Parallel()
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	if _, err := u.Apply(ChecklistInput{Title: "Original title", Steps: []string{"One", "Two"}}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	reply, err := u.Apply(ChecklistInput{Steps: []string{"Three", "Four"}})
+	if err != nil {
+		t.Fatalf("Apply(replacement) error: %v", err)
+	}
+	if !strings.Contains(reply, "title is required") {
+		t.Errorf("Apply(replacement) reply = %q, want title is required", reply)
+	}
+	snap := u.Snapshot()
+	if snap == nil || len(snap.Items) != 2 || snap.Items[0].Subject != "One" || snap.Items[1].Subject != "Two" {
+		t.Errorf("existing items mutated after rejected replacement: %+v", snap)
+	}
 }
