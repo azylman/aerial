@@ -250,7 +250,7 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	}
 	cu.mu.Unlock()
 
-	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
@@ -317,7 +317,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 			return nil
 		}),
 	)
-	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 
@@ -350,8 +350,8 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 	last := events[len(events)-1]
 	prev := events[len(events)-2]
-	if prev != "checklist_edit:🏁 Finished" && prev != "checklist_send:🏁 Finished" {
-		t.Errorf("expected checklist finalized as 🏁 Finished before reply, got %v", events)
+	if prev != "checklist_edit:🏁 Run checks" && prev != "checklist_send:🏁 Run checks" {
+		t.Errorf("expected checklist finalized as 🏁 Run checks before reply, got %v", events)
 	}
 	if last != "reply:All done!" {
 		t.Errorf("expected final reply last, got %v", events)
@@ -363,7 +363,7 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 
 	spy := newChecklistTransportSpy()
 	cu := NewChecklistUpdater(nil, "thread-1", nil, spy.options(0)...)
-	if _, err := cu.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
@@ -379,8 +379,8 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	if ok || failReason == "" {
 		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
 	}
-	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "❌ Interrupted" {
-		t.Fatalf("expected empty-response checklist title ❌ Interrupted, got %+v", got)
+	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "❌ Run checks" {
+		t.Fatalf("expected empty-response checklist title ❌ Run checks, got %+v", got)
 	}
 }
 

@@ -61,7 +61,7 @@ func TestChecklistMCPHandler_Protocol(t *testing.T) {
 			name:           "tools/list returns progress_checklist schema",
 			body:           `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 			wantStatus:     http.StatusOK,
-			wantSubstrings: []string{`"name":"progress_checklist"`, `"steps"`, `"add"`, `"start"`, `"done"`},
+			wantSubstrings: []string{`"name":"progress_checklist"`, `"title"`, `"steps"`, `"add"`, `"start"`, `"done"`},
 		},
 		{
 			name:           "unknown method returns -32601",
@@ -132,9 +132,9 @@ func TestChecklistMCPHandler_ToolCall(t *testing.T) {
 			name:         "correlates by X-Aerial-Turn-Id",
 			turnIDHeader: "turn-1",
 			handlerReply: "ok",
-			body:         `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"progress_checklist","arguments":{"steps":["Check logs","Deploy fix"],"start":1}}}`,
+			body:         `{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"progress_checklist","arguments":{"title":"Deploy API fix","steps":["Check logs","Deploy fix"],"start":1}}}`,
 			wantTextSub:  "ok",
-			wantCalls:    []runner.ChecklistInput{{Steps: []string{"Check logs", "Deploy fix"}, Start: 1}},
+			wantCalls:    []runner.ChecklistInput{{Title: "Deploy API fix", Steps: []string{"Check logs", "Deploy fix"}, Start: 1}},
 		},
 		{
 			name:         "falls back to X-Eri-Daemon when X-Aerial-Turn-Id is absent",

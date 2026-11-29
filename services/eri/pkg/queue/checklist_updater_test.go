@@ -202,6 +202,21 @@ func TestChecklistUpdater_ValidationRejections(t *testing.T) {
 			input:      ChecklistInput{Done: []int{1}},
 			wantSubstr: "no checklist items exist",
 		},
+		{
+			name:       "missing title with steps",
+			input:      ChecklistInput{Steps: []string{"Step 1", "Step 2"}},
+			wantSubstr: "title is required",
+		},
+		{
+			name:       "whitespace title with steps",
+			input:      ChecklistInput{Title: "   \t ", Steps: []string{"Step 1", "Step 2"}},
+			wantSubstr: "title is required",
+		},
+		{
+			name:       "missing title with add on empty checklist",
+			input:      ChecklistInput{Add: []string{"Step 1"}},
+			wantSubstr: "title is required",
+		},
 	}
 
 	for _, tc := range tests {
@@ -282,8 +297,8 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
 	}
-	if card.title != "⚡ Working..." {
-		t.Errorf("active title = %q, want ⚡ Working...", card.title)
+	if card.title != "⚡ Run checks" {
+		t.Errorf("active title = %q, want ⚡ Run checks", card.title)
 	}
 	if card.color != 0xA855F7 {
 		t.Errorf("active color = %#x, want %#x", card.color, 0xA855F7)
@@ -314,7 +329,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 		{
 			name: "steps start done and overlap ends completed",
 			calls: []ChecklistInput{
-				{Steps: []string{"First", "Second", "Third"}},
+				{Title: "Run checks", Steps: []string{"First", "Second", "Third"}},
 				{Start: 2, Done: []int{1, 2}},
 			},
 			statusLine: "Running tests",
@@ -325,7 +340,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 		{
 			name: "add appends without resetting and enforces 12 item cap",
 			calls: []ChecklistInput{
-				{Steps: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, Done: []int{1}},
+				{Title: "Run checks", Steps: []string{"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, Done: []int{1}},
 				{Add: []string{"11", "12", "13"}, Start: 2},
 			},
 			wantReply:  "ok; ignored 1 excess add item(s) (max 12)",
@@ -336,7 +351,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 		{
 			name: "out of range start and done reported",
 			calls: []ChecklistInput{
-				{Steps: []string{"Alpha", "Beta"}},
+				{Title: "Run checks", Steps: []string{"Alpha", "Beta"}},
 				{Start: 5, Done: []int{0, 7}},
 			},
 			wantReply:  "ok; ignored positions: start 5, done 0, done 7",
@@ -346,7 +361,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 		{
 			name: "caps step at 120 runes and status at 300 runes",
 			calls: []ChecklistInput{
-				{Steps: []string{longStep, "Short"}, Start: 1},
+				{Title: "Run checks", Steps: []string{longStep, "Short"}, Start: 1},
 			},
 			statusLine: longStatus,
 			wantReply:  "ok",
@@ -397,7 +412,7 @@ func runChecklistOutcomeCase(t *testing.T, tc checklistOutcomeCase) {
 		activateCount.Add(1)
 	}, opts...)
 
-	if _, err := u.Apply(ChecklistInput{Steps: tc.steps, Done: tc.done}); err != nil {
+	if _, err := u.Apply(ChecklistInput{Title: "Deploy fix", Steps: tc.steps, Done: tc.done}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	u.SetStatusLine("mid-turn note")
@@ -441,7 +456,7 @@ func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
 			steps:       []string{"One", "Two"},
 			done:        []int{1, 2},
 			outcome:     ChecklistOutcomeCompleted,
-			wantTitle:   "✅ Done",
+			wantTitle:   "✅ Deploy fix",
 			wantColor:   0x10B981,
 			wantFooter:  "2 of 2 done",
 			wantContain: "✅ One",
@@ -451,7 +466,7 @@ func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
 			steps:       []string{"One", "Two"},
 			done:        []int{1},
 			outcome:     ChecklistOutcomeCompleted,
-			wantTitle:   "🏁 Finished",
+			wantTitle:   "🏁 Deploy fix",
 			wantColor:   0xF59E0B,
 			wantFooter:  "1 of 2 done",
 			wantContain: "⏳ Two",
@@ -461,7 +476,7 @@ func TestChecklistUpdater_LifecycleAndOutcomes(t *testing.T) {
 			steps:       []string{"One", "Two"},
 			done:        []int{1},
 			outcome:     ChecklistOutcomeError,
-			wantTitle:   "❌ Interrupted",
+			wantTitle:   "❌ Deploy fix",
 			wantColor:   0xEF4444,
 			wantFooter:  "1 of 2 done",
 			wantContain: "⏳ Two",
@@ -491,7 +506,7 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
 	// Consume startOnce so this block exercises flushOnce deterministically with a single flusher.
 	u.startOnce.Do(func() {})
-	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step A", "Step B"}, Start: 1}); err != nil {
+	if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step A", "Step B"}, Start: 1}); err != nil {
 		t.Fatalf("Apply 1: %v", err)
 	}
 	u.flushOnce(false)
@@ -524,7 +539,7 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	spyTimer := newChecklistTransportSpy()
 	spyTimer.editErrs = []error{errors.New("transient edit error")}
 	uTimer := NewChecklistUpdater(nil, "chan-1", nil, spyTimer.options(5*time.Millisecond)...)
-	if _, err := uTimer.Apply(ChecklistInput{Steps: []string{"T1", "T2"}}); err != nil {
+	if _, err := uTimer.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"T1", "T2"}}); err != nil {
 		t.Fatalf("Apply timer 1: %v", err)
 	}
 	waitForSpyEvent(t, spyTimer.notifyCh)
@@ -539,7 +554,7 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	spyErr := newChecklistTransportSpy()
 	spyErr.sendErrs = []error{errors.New("temporary network error")}
 	uErr := NewChecklistUpdater(nil, "chan-1", nil, spyErr.options(time.Hour)...)
-	if _, err := uErr.Apply(ChecklistInput{Steps: []string{"A", "B"}}); err != nil {
+	if _, err := uErr.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"A", "B"}}); err != nil {
 		t.Fatalf("Apply err case: %v", err)
 	}
 	waitForSpyEvent(t, spyErr.notifyCh)
@@ -553,7 +568,7 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 		&discordgo.RESTError{Response: &http.Response{StatusCode: http.StatusForbidden}},
 	}
 	uPerm := NewChecklistUpdater(nil, "chan-1", nil, spyPerm.options(time.Hour)...)
-	if _, err := uPerm.Apply(ChecklistInput{Steps: []string{"A", "B"}}); err != nil {
+	if _, err := uPerm.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"A", "B"}}); err != nil {
 		t.Fatalf("Apply perm case: %v", err)
 	}
 	waitForSpyEvent(t, spyPerm.notifyCh)
@@ -574,7 +589,7 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 
 	stepCrossing120 := strings.Repeat("A", 100) + testSecret
 	statusCrossing300 := strings.Repeat("B", 280) + testSecret
-	if _, err := u.Apply(ChecklistInput{Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
+	if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{stepCrossing120, "Done"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	u.SetStatusLine(statusCrossing300)
@@ -614,7 +629,7 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 	applyDone := make(chan struct{})
 	go func() {
 		defer close(applyDone)
-		if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 			t.Errorf("Apply error: %v", err)
 		}
 	}()
@@ -633,8 +648,8 @@ func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
 		t.Errorf("expected 1 send and 1 final edit, got sent=%d edited=%d", sent, edited)
 	}
 	final := spy.lastComponents()
-	if final == nil || extractChecklistCard(t, final).title != "🏁 Finished" {
-		t.Errorf("expected final components with title 🏁 Finished, got %+v", final)
+	if final == nil || extractChecklistCard(t, final).title != "🏁 Run checks" {
+		t.Errorf("expected final components with title 🏁 Run checks, got %+v", final)
 	}
 }
 
@@ -651,7 +666,7 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+			if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 				t.Errorf("Apply error: %v", err)
 			}
 		}()
@@ -669,8 +684,8 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
 			}
 			final := spy.lastComponents()
-			if final == nil || extractChecklistCard(t, final).title != "🏁 Finished" {
-				t.Fatalf("expected final components with title 🏁 Finished, got %+v", final)
+			if final == nil || extractChecklistCard(t, final).title != "🏁 Run checks" {
+				t.Fatalf("expected final components with title 🏁 Run checks, got %+v", final)
 			}
 		} else if sent != 0 || edited != 0 {
 			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
@@ -691,7 +706,7 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 	// Ignored before activation.
 	u.SetFallbackStatusLine("⚡ Reading `a.go`...")
 
-	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+	if _, err := u.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
@@ -756,7 +771,7 @@ func (l *checklistWiringLease) Execute(_ context.Context, turn *runner.TurnConte
 	h := l.registry.ChecklistHandler(l.daemonID)
 	l.sawHandler = h != nil
 	if h != nil {
-		reply, err := h.HandleChecklist(runner.ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1})
+		reply, err := h.HandleChecklist(runner.ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1})
 		if err != nil {
 			return nil, err
 		}
@@ -873,20 +888,20 @@ func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
 	startedAt := time.Unix(1700000000, 0)
 	opts1 := append(spy1.options(0), WithChecklistNowFunc(func() time.Time { return startedAt }))
 	u1 := NewChecklistUpdater(nil, "chan-1", nil, opts1...)
-	if _, err := u1.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+	if _, err := u1.Apply(ChecklistInput{Title: "Sync state", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
 	waitForSpyEvent(t, spy1.notifyCh)
 
 	snap := u1.StopWithoutFinalize()
-	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
-		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
+	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" || snap.Title != "Sync state" {
+		t.Fatalf("expected non-empty snapshot with title and message ID, got %+v", snap)
 	}
 	if !snap.StartedAt.Equal(startedAt) {
 		t.Fatalf("snapshot StartedAt = %v, want %v", snap.StartedAt, startedAt)
 	}
-	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "⚡ Working..." {
-		t.Fatalf("expected paused card title ⚡ Working..., got %+v", got)
+	if got := spy1.lastComponents(); got == nil || extractChecklistCard(t, got).title != "⚡ Sync state" {
+		t.Fatalf("expected paused card title ⚡ Sync state, got %+v", got)
 	}
 
 	// Next attempt restores snapshot and edits the same message on done without needing steps again.
@@ -1076,4 +1091,86 @@ func TestFormatChecklistDuration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChecklistUpdater_CustomTitle(t *testing.T) {
+	t.Parallel()
+
+	t.Run("preserves title across follow-up calls and allows re-titling mid-turn", func(t *testing.T) {
+		t.Parallel()
+		spy := newChecklistTransportSpy()
+		u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+		defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+		if _, err := u.Apply(ChecklistInput{Title: "Initial title", Steps: []string{"One", "Two"}}); err != nil {
+			t.Fatalf("Apply error: %v", err)
+		}
+		if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+			t.Fatalf("Apply(Start) error: %v", err)
+		}
+		u.mu.Lock()
+		comps1, renderKey1 := u.buildComponentsLocked()
+		u.mu.Unlock()
+		if renderKey1 == "" {
+			t.Fatal("expected non-empty renderKey")
+		}
+		if got := extractChecklistCard(t, comps1).title; got != "⚡ Initial title" {
+			t.Errorf("title after Start = %q, want ⚡ Initial title", got)
+		}
+
+		if _, err := u.Apply(ChecklistInput{Title: "Updated   title", Done: []int{1, 2}}); err != nil {
+			t.Fatalf("Apply(re-title) error: %v", err)
+		}
+		u.FlushAndStop(ChecklistOutcomeCompleted)
+		if got := extractChecklistCard(t, spy.lastComponents()).title; got != "✅ Updated title" {
+			t.Errorf("final title after re-title = %q, want ✅ Updated title", got)
+		}
+	})
+
+	t.Run("redacts secrets and caps title at 80 runes", func(t *testing.T) {
+		t.Parallel()
+		spy := newChecklistTransportSpy()
+		u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+		defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+		longTitle := strings.Repeat("T", 95)
+		if _, err := u.Apply(ChecklistInput{Title: longTitle, Steps: []string{"One", "Two"}}); err != nil {
+			t.Fatalf("Apply error: %v", err)
+		}
+		u.mu.Lock()
+		comps, renderKey := u.buildComponentsLocked()
+		u.mu.Unlock()
+		if renderKey == "" {
+			t.Fatal("expected non-empty renderKey")
+		}
+		want := "⚡ " + strings.Repeat("T", MaxChecklistTitleRunes)
+		if got := extractChecklistCard(t, comps).title; got != want {
+			t.Errorf("capped title = %q (len=%d), want %q", got, len([]rune(got)), want)
+		}
+	})
+
+	t.Run("legacy snapshot without title falls back to state label", func(t *testing.T) {
+		t.Parallel()
+		spy := newChecklistTransportSpy()
+		u := NewChecklistUpdater(nil, "chan-1", nil, append(spy.options(time.Hour), WithChecklistSnapshot(&ChecklistSnapshot{
+			MessageID: "msg-legacy",
+			Items: []ChecklistItem{
+				{Subject: "One", Status: ChecklistStatusInProgress},
+				{Subject: "Two", Status: ChecklistStatusPending},
+			},
+		}))...)
+		u.mu.Lock()
+		comps, renderKey := u.buildComponentsLocked()
+		u.mu.Unlock()
+		if renderKey == "" {
+			t.Fatal("expected non-empty renderKey")
+		}
+		if got := extractChecklistCard(t, comps).title; got != "⚡ Working..." {
+			t.Errorf("legacy active title = %q, want ⚡ Working...", got)
+		}
+		u.FlushAndStop(ChecklistOutcomeError)
+		if got := extractChecklistCard(t, spy.lastComponents()).title; got != "❌ Interrupted" {
+			t.Errorf("legacy interrupted title = %q, want ❌ Interrupted", got)
+		}
+	})
 }

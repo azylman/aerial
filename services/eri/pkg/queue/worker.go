@@ -828,12 +828,7 @@ type checklistHandlerAdapter struct {
 }
 
 func (a checklistHandlerAdapter) HandleChecklist(input runner.ChecklistInput) (string, error) {
-	return a.updater.Apply(ChecklistInput{
-		Steps: input.Steps,
-		Add:   input.Add,
-		Start: input.Start,
-		Done:  input.Done,
-	})
+	return a.updater.Apply(input)
 }
 
 // executeLeaseAttemptCtx runs one lease execution under runCtx.

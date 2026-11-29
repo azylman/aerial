@@ -11,6 +11,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 // ChecklistStatus represents the execution state of a single checklist item.
@@ -35,6 +36,7 @@ const (
 	MinChecklistSteps             = 2
 	MaxChecklistItems             = 12
 	MaxChecklistStepRunes         = 120
+	MaxChecklistTitleRunes        = 80
 	MaxChecklistDescriptionRunes  = 4000
 	MaxChecklistStatusLineRunes   = 300
 	DefaultChecklistCoalesce      = 2 * time.Second
@@ -54,18 +56,14 @@ type ChecklistItem struct {
 
 // ChecklistSnapshot captures the serializable state of an active checklist across attempt retries or resumes.
 type ChecklistSnapshot struct {
+	Title     string          `json:"title,omitempty"`
 	Items     []ChecklistItem `json:"items,omitempty"`
 	MessageID string          `json:"message_id,omitempty"`
 	StartedAt time.Time       `json:"started_at,omitempty"`
 }
 
 // ChecklistInput describes a mutation to the turn's progress checklist.
-type ChecklistInput struct {
-	Steps []string
-	Add   []string
-	Start int
-	Done  []int
-}
+type ChecklistInput = runner.ChecklistInput
 
 // ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
 type ChecklistUpdater struct {
@@ -75,6 +73,7 @@ type ChecklistUpdater struct {
 	onActivate    func()
 	coalesceDelay time.Duration
 
+	title              string
 	items              []ChecklistItem
 	statusLine         string
 	fallbackStatusLine string
@@ -143,6 +142,7 @@ func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 		if snap == nil || len(snap.Items) == 0 {
 			return
 		}
+		u.title = snap.Title
 		u.items = slices.Clone(snap.Items)
 		u.messageID = snap.MessageID
 		u.startedAt = snap.StartedAt
@@ -225,13 +225,14 @@ func formatChecklistReply(ignoredAdd int, ignoredPositions []string) string {
 }
 
 func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []string, rejectMsg string) {
+	hasTitle := strings.TrimSpace(input.Title) != ""
 	hasStepsField := len(input.Steps) > 0
 	hasAddField := len(input.Add) > 0
 	hasStart := input.Start != 0
 	hasDone := len(input.Done) > 0
 
-	if !hasStepsField && !hasAddField && !hasStart && !hasDone {
-		return nil, nil, "rejected: at least one of steps, add, start, or done is required"
+	if !hasTitle && !hasStepsField && !hasAddField && !hasStart && !hasDone {
+		return nil, nil, "rejected: at least one of title, steps, add, start, or done is required"
 	}
 
 	cleanedSteps = trimNonEmptyStrings(input.Steps)
@@ -243,6 +244,9 @@ func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []st
 			return nil, nil, fmt.Sprintf("rejected: steps must contain between %d and %d items (got %d)", MinChecklistSteps, MaxChecklistItems, len(cleanedSteps))
 		}
 	}
+	if len(cleanedSteps) > 0 && !hasTitle {
+		return nil, nil, "rejected: title is required when starting a checklist"
+	}
 
 	cleanedAdd = trimNonEmptyStrings(input.Add)
 	if hasAddField && len(cleanedAdd) == 0 {
@@ -252,6 +256,9 @@ func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []st
 }
 
 func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSteps, cleanedAdd []string) (int, []string) {
+	if trimmedTitle := strings.Join(strings.Fields(input.Title), " "); trimmedTitle != "" {
+		u.title = trimmedTitle
+	}
 	if len(cleanedSteps) > 0 {
 		u.items = make([]ChecklistItem, 0, len(cleanedSteps))
 		for _, s := range cleanedSteps {
@@ -335,6 +342,10 @@ func (u *ChecklistUpdater) Apply(input ChecklistInput) (string, error) {
 		u.mu.Unlock()
 		return "rejected: no checklist items exist yet; provide steps or add first", nil
 	}
+	if len(u.items) == 0 && strings.TrimSpace(input.Title) == "" {
+		u.mu.Unlock()
+		return "rejected: title is required when starting a checklist", nil
+	}
 	ignoredAdd, ignoredPositions := u.applyMutationsLocked(input, cleanedSteps, cleanedAdd)
 	// Start the background loop while holding mu so wg.Add(1) is atomic with the stopped check
 	// and cannot race with FlushAndStop's wg.Wait().
@@ -410,6 +421,7 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 		return nil
 	}
 	return &ChecklistSnapshot{
+		Title:     u.title,
 		Items:     slices.Clone(u.items),
 		MessageID: u.messageID,
 		StartedAt: u.startedAt,
@@ -568,20 +580,29 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 		}
 	}
 
-	title := "⚡ Working..."
+	customTitle := capChecklistRunes(strings.Join(strings.Fields(delivery.RedactOutbound(u.title)), " "), MaxChecklistTitleRunes)
+	emoji := "⚡"
+	fallback := "Working..."
 	color := checklistColorActive
 	if u.finalized {
 		switch {
 		case allCompleted:
-			title = "✅ Done"
+			emoji = "✅"
+			fallback = "Done"
 			color = checklistColorDone
 		case u.outcome == ChecklistOutcomeError:
-			title = "❌ Interrupted"
+			emoji = "❌"
+			fallback = "Interrupted"
 			color = checklistColorInterrupted
 		default:
-			title = "🏁 Finished"
+			emoji = "🏁"
+			fallback = "Finished"
 			color = checklistColorFinished
 		}
+	}
+	title := emoji + " " + fallback
+	if customTitle != "" {
+		title = emoji + " " + customTitle
 	}
 
 	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
