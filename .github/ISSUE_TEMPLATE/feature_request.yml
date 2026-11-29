@@ -1,0 +1,34 @@
+name: Feature Request
+description: Propose a new feature or enhancement for Aerial
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem does this feature solve, or what capability is missing?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you envision this working.
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: Affected Layer / Component
+      description: Which service(s), MCP server(s), manifests, or packages would this touch?
+      placeholder: e.g., services/eri, mcp/docket-mcp, k8s/
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any alternative approaches or workarounds you considered.
+    validations:
+      required: false
