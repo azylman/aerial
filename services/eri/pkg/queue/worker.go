@@ -841,6 +841,7 @@ func (a checklistHandlerAdapter) HandoffChecklist() (runner.ChecklistHandoffSnap
 		items = append(items, item.Subject)
 	}
 	return runner.ChecklistHandoffSnapshot{
+		ChannelID: snap.ChannelID,
 		MessageID: snap.MessageID,
 		Items:     items,
 		StartedAt: snap.StartedAt,
@@ -849,6 +850,10 @@ func (a checklistHandlerAdapter) HandoffChecklist() (runner.ChecklistHandoffSnap
 
 func (a checklistHandlerAdapter) DetachChecklist() bool {
 	return a.updater.Detach()
+}
+
+func (a checklistHandlerAdapter) AbortChecklistHandoff() bool {
+	return a.updater.AbortHandoff()
 }
 
 // executeLeaseAttemptCtx runs one lease execution under runCtx.

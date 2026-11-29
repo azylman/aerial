@@ -20,6 +20,7 @@ const (
 	checklistTextContentType   = "text"
 	checklistHandoffPath       = "/internal/checklist/handoff"
 	checklistHandoffCommitPath = "/internal/checklist/handoff/commit"
+	checklistHandoffAbortPath  = "/internal/checklist/handoff/abort"
 	maxChecklistRequestBytes   = 1 << 20
 	jsonRPCParseErrorCode      = -32700
 	jsonRPCMethodNotFoundCode  = -32601
@@ -47,6 +48,7 @@ func (h *ChecklistMCPHandler) Register(mux *http.ServeMux) {
 	mux.Handle("POST "+env.ChecklistMCPPath, httpkit.LoopbackOnly(h))
 	mux.Handle("GET "+checklistHandoffPath, httpkit.LoopbackOnly(http.HandlerFunc(h.handleHandoff)))
 	mux.Handle("POST "+checklistHandoffCommitPath, httpkit.LoopbackOnly(http.HandlerFunc(h.handleHandoffCommit)))
+	mux.Handle("POST "+checklistHandoffAbortPath, httpkit.LoopbackOnly(http.HandlerFunc(h.handleHandoffAbort)))
 }
 
 type checklistRPCRequest struct {
@@ -263,6 +265,7 @@ func (h *ChecklistMCPHandler) resolveHandler(r *http.Request) runner.ChecklistHa
 
 type checklistHandoffResponse struct {
 	Active    bool     `json:"active"`
+	ChannelID string   `json:"channel_id,omitempty"`
 	MessageID string   `json:"message_id,omitempty"`
 	Items     []string `json:"items,omitempty"`
 	StartedAt string   `json:"started_at,omitempty"`
@@ -289,6 +292,7 @@ func (h *ChecklistMCPHandler) handleHandoff(w http.ResponseWriter, r *http.Reque
 	}
 	httpkit.WriteJSON(w, http.StatusOK, checklistHandoffResponse{
 		Active:    true,
+		ChannelID: snap.ChannelID,
 		MessageID: snap.MessageID,
 		Items:     items,
 		StartedAt: startedAt,
@@ -303,6 +307,16 @@ func (h *ChecklistMCPHandler) handleHandoffCommit(w http.ResponseWriter, r *http
 	httpkit.WriteJSON(w, http.StatusOK, struct {
 		Detached bool `json:"detached"`
 	}{Detached: detached})
+}
+
+func (h *ChecklistMCPHandler) handleHandoffAbort(w http.ResponseWriter, r *http.Request) {
+	var aborted bool
+	if handoffer, ok := h.resolveHandler(r).(runner.ChecklistHandoffer); ok {
+		aborted = handoffer.AbortChecklistHandoff()
+	}
+	httpkit.WriteJSON(w, http.StatusOK, struct {
+		Aborted bool `json:"aborted"`
+	}{Aborted: aborted})
 }
 
 func writeChecklistRPCResult(w http.ResponseWriter, id json.RawMessage, result any) {

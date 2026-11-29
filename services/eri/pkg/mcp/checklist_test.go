@@ -32,6 +32,7 @@ type recordingHandoffHandler struct {
 
 	snap     runner.ChecklistHandoffSnapshot
 	active   bool
+	paused   bool
 	detached bool
 }
 
@@ -39,6 +40,7 @@ func (r *recordingHandoffHandler) HandoffChecklist() (runner.ChecklistHandoffSna
 	if !r.active || r.detached {
 		return runner.ChecklistHandoffSnapshot{}, false
 	}
+	r.paused = true
 	return r.snap, true
 }
 
@@ -46,7 +48,16 @@ func (r *recordingHandoffHandler) DetachChecklist() bool {
 	if !r.active || r.detached {
 		return false
 	}
+	r.paused = false
 	r.detached = true
+	return true
+}
+
+func (r *recordingHandoffHandler) AbortChecklistHandoff() bool {
+	if !r.active || r.detached || !r.paused {
+		return false
+	}
+	r.paused = false
 	return true
 }
 
@@ -304,6 +315,7 @@ func TestChecklistMCPHandler_HandoffEndpoints(t *testing.T) {
 		reg.SetChecklistHandler("d-1", &recordingHandoffHandler{
 			active: true,
 			snap: runner.ChecklistHandoffSnapshot{
+				ChannelID: "chan-1",
 				MessageID: "msg-123",
 				Items:     []string{"Read code", "Write plan"},
 				StartedAt: startedAt,
@@ -323,6 +335,7 @@ func TestChecklistMCPHandler_HandoffEndpoints(t *testing.T) {
 		}
 		var got1 struct {
 			Active    bool     `json:"active"`
+			ChannelID string   `json:"channel_id"`
 			MessageID string   `json:"message_id"`
 			Items     []string `json:"items"`
 			StartedAt string   `json:"started_at"`
@@ -330,8 +343,18 @@ func TestChecklistMCPHandler_HandoffEndpoints(t *testing.T) {
 		if err := json.Unmarshal(rec1.Body.Bytes(), &got1); err != nil {
 			t.Fatalf("unmarshal handoff: %v", err)
 		}
-		if !got1.Active || got1.MessageID != "msg-123" || !reflect.DeepEqual(got1.Items, []string{"Read code", "Write plan"}) || got1.StartedAt != "2026-11-29T19:30:00Z" {
+		if !got1.Active || got1.ChannelID != "chan-1" || got1.MessageID != "msg-123" || !reflect.DeepEqual(got1.Items, []string{"Read code", "Write plan"}) || got1.StartedAt != "2026-11-29T19:30:00Z" {
 			t.Fatalf("unexpected handoff payload: %+v", got1)
+		}
+
+		// Abort resumes paused handoff.
+		reqAbort := httptest.NewRequest(http.MethodPost, checklistHandoffAbortPath, http.NoBody)
+		reqAbort.RemoteAddr = "127.0.0.1:54321"
+		reqAbort.Header.Set(env.DaemonHeader, "d-1")
+		recAbort := httptest.NewRecorder()
+		mux.ServeHTTP(recAbort, reqAbort)
+		if recAbort.Code != http.StatusOK || !strings.Contains(recAbort.Body.String(), `"aborted":true`) {
+			t.Fatalf("abort response = (%d, %s), want (200, aborted:true)", recAbort.Code, recAbort.Body.String())
 		}
 
 		// Commit detaches.
@@ -387,8 +410,10 @@ func TestChecklistMCPHandler_HandoffEndpoints(t *testing.T) {
 			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"active":false`},
 			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-missing", wantStatus: http.StatusOK, wantSubstr: `"active":false`},
 			{method: http.MethodPost, path: checklistHandoffCommitPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"detached":false`},
+			{method: http.MethodPost, path: checklistHandoffAbortPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"aborted":false`},
 			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
 			{method: http.MethodPost, path: checklistHandoffCommitPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
+			{method: http.MethodPost, path: checklistHandoffAbortPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
 		} {
 			req := httptest.NewRequest(tc.method, tc.path, http.NoBody)
 			req.RemoteAddr = tc.remoteAddr

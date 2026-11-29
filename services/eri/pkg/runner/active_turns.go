@@ -46,6 +46,7 @@ type ChecklistHandler interface {
 // ChecklistHandoffSnapshot captures the active checklist state needed to hand off a Discord card
 // to a Vanadis build.
 type ChecklistHandoffSnapshot struct {
+	ChannelID string
 	MessageID string
 	Items     []string
 	StartedAt time.Time
@@ -56,6 +57,7 @@ type ChecklistHandoffSnapshot struct {
 type ChecklistHandoffer interface {
 	HandoffChecklist() (ChecklistHandoffSnapshot, bool)
 	DetachChecklist() bool
+	AbortChecklistHandoff() bool
 }
 
 type activeTurnEntry struct {

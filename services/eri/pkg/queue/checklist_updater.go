@@ -52,6 +52,7 @@ type ChecklistItem struct {
 
 // ChecklistSnapshot captures the serializable state of an active checklist across attempt retries or resumes.
 type ChecklistSnapshot struct {
+	ChannelID string          `json:"channel_id,omitempty"`
 	Title     string          `json:"title,omitempty"`
 	Items     []ChecklistItem `json:"items,omitempty"`
 	MessageID string          `json:"message_id,omitempty"`
@@ -64,6 +65,7 @@ type ChecklistInput = runner.ChecklistInput
 // ChecklistUpdater manages a live per-turn Discord checklist embed with coalesced updates.
 type ChecklistUpdater struct {
 	mu            sync.Mutex
+	flushMu       sync.Mutex
 	s             *discordgo.Session
 	channelID     string
 	onActivate    func()
@@ -77,6 +79,7 @@ type ChecklistUpdater struct {
 	dirty              bool
 	stopped            bool
 	finalized          bool
+	handoffPaused      bool
 	handedOff          bool
 	disabled           bool
 	outcome            ChecklistOutcome
@@ -426,34 +429,55 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 }
 
 // HandoffSnapshot returns a copy of the active checklist state for handing off the live Discord card
-// to a Vanadis build. If the initial Discord message has not been posted yet, it flushes synchronously first.
+// to a Vanadis build and pauses further Discord writes until Commit (Detach) or AbortHandoff.
+// If the initial Discord message has not been posted yet, it flushes synchronously first.
 func (u *ChecklistUpdater) HandoffSnapshot() *ChecklistSnapshot {
 	if u == nil {
 		return nil
 	}
+	u.flushMu.Lock()
+	defer u.flushMu.Unlock()
+
 	u.mu.Lock()
 	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 {
 		u.mu.Unlock()
 		return nil
 	}
-	needFlush := u.messageID == ""
-	u.mu.Unlock()
-
-	if needFlush {
-		u.flushOnce(true)
+	if u.messageID == "" {
+		u.flushLocked(true)
 	}
-
-	u.mu.Lock()
-	defer u.mu.Unlock()
 	if !u.active || u.stopped || u.handedOff || len(u.items) == 0 || u.messageID == "" {
+		u.mu.Unlock()
 		return nil
 	}
-	return &ChecklistSnapshot{
+	u.handoffPaused = true
+	snap := &ChecklistSnapshot{
+		ChannelID: u.channelID,
 		Title:     u.title,
 		Items:     slices.Clone(u.items),
 		MessageID: u.messageID,
 		StartedAt: u.startedAt,
 	}
+	u.mu.Unlock()
+	return snap
+}
+
+// AbortHandoff resumes Discord writes for a paused handoff when the build enqueue was rejected
+// or mismatched, triggering a flush for any pending updates.
+func (u *ChecklistUpdater) AbortHandoff() bool {
+	if u == nil {
+		return false
+	}
+	u.mu.Lock()
+	if !u.active || u.stopped || u.handedOff || !u.handoffPaused {
+		u.mu.Unlock()
+		return false
+	}
+	u.handoffPaused = false
+	u.dirty = true
+	u.mu.Unlock()
+	u.triggerFlush()
+	return true
 }
 
 // Detach idempotently marks the checklist as handed off and stops the background loop without
@@ -468,6 +492,7 @@ func (u *ChecklistUpdater) Detach() bool {
 		return false
 	}
 	u.handedOff = true
+	u.handoffPaused = false
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
@@ -478,18 +503,24 @@ func (u *ChecklistUpdater) Detach() bool {
 	return true
 }
 
-// StopWithoutFinalize stops the background loop and flushes any pending active updates
-// without transitioning the card to a terminal title (used before retry or auto-resume).
-func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
+func (u *ChecklistUpdater) stopAndMaybeFlush(finalize bool, outcome ChecklistOutcome) bool {
 	if u == nil {
-		return nil
+		return false
 	}
 	u.mu.Lock()
-	if u.handedOff {
+	if u.handedOff || u.handoffPaused {
+		u.stopped = true
 		u.mu.Unlock()
-		return nil
+		u.stopOnce.Do(func() { close(u.done) })
+		u.wg.Wait()
+		return false
 	}
 	u.stopped = true
+	if finalize {
+		u.finalized = true
+		u.outcome = outcome
+		u.dirty = true
+	}
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
 	active := u.active
@@ -500,6 +531,15 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 
 	if active {
 		u.flushOnce(true)
+	}
+	return true
+}
+
+// StopWithoutFinalize stops the background loop and flushes any pending active updates
+// without transitioning the card to a terminal title (used before retry or auto-resume).
+func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
+	if !u.stopAndMaybeFlush(false, "") {
+		return nil
 	}
 	return u.Snapshot()
 }
@@ -507,29 +547,7 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 // FlushAndStop finalizes the checklist title for the given outcome, stops the background loop,
 // and flushes the final embed synchronously if the checklist was active.
 func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
-	if u == nil {
-		return
-	}
-	u.mu.Lock()
-	if u.handedOff {
-		u.mu.Unlock()
-		return
-	}
-	u.stopped = true
-	u.finalized = true
-	u.outcome = outcome
-	u.statusLine = ""
-	u.fallbackStatusLine = ""
-	u.dirty = true
-	active := u.active
-	u.mu.Unlock()
-
-	u.stopOnce.Do(func() { close(u.done) })
-	u.wg.Wait()
-
-	if active {
-		u.flushOnce(true)
-	}
+	u.stopAndMaybeFlush(true, outcome)
 }
 
 func (u *ChecklistUpdater) triggerFlush() {
@@ -689,9 +707,7 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 	return components, renderKey
 }
 
-func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+func (u *ChecklistUpdater) recordSendResultLocked(newID, renderKey string, err error) {
 	if err == nil {
 		u.messageID = newID
 		u.lastRendered = renderKey
@@ -711,9 +727,7 @@ func (u *ChecklistUpdater) recordSendResult(newID, renderKey string, err error) 
 	)
 }
 
-func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
-	u.mu.Lock()
-	defer u.mu.Unlock()
+func (u *ChecklistUpdater) recordEditResultLocked(renderKey string, err error) {
 	if err == nil {
 		u.lastRendered = renderKey
 		return
@@ -732,16 +746,23 @@ func (u *ChecklistUpdater) recordEditResult(renderKey string, err error) {
 }
 
 func (u *ChecklistUpdater) flushOnce(force bool) {
+	u.flushMu.Lock()
+	defer u.flushMu.Unlock()
 	u.mu.Lock()
-	if u.disabled || u.handedOff || !u.active || (!force && (u.stopped || !u.dirty)) {
-		u.mu.Unlock()
+	defer u.mu.Unlock()
+	u.flushLocked(force)
+}
+
+// flushLocked sends or edits the Discord card. Caller must hold both u.flushMu and u.mu;
+// u.mu is temporarily released during network I/O and re-acquired before returning.
+func (u *ChecklistUpdater) flushLocked(force bool) {
+	if u.disabled || u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
 		return
 	}
 	components, renderKey := u.buildComponentsLocked()
 	msgID := u.messageID
 	if msgID != "" && renderKey == u.lastRendered {
 		u.dirty = false
-		u.mu.Unlock()
 		return
 	}
 	u.dirty = false
@@ -752,15 +773,18 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 
 	if msgID == "" {
 		newID, err := sendFn(channelID, components)
-		u.recordSendResult(newID, renderKey, err)
+		u.mu.Lock()
+		u.recordSendResultLocked(newID, renderKey, err)
 		return
 	}
 
 	err := editFn(channelID, msgID, components)
 	if err != nil && delivery.IsMessageNotFoundError(err) {
 		newID, sendErr := sendFn(channelID, components)
-		u.recordSendResult(newID, renderKey, sendErr)
+		u.mu.Lock()
+		u.recordSendResultLocked(newID, renderKey, sendErr)
 		return
 	}
-	u.recordEditResult(renderKey, err)
+	u.mu.Lock()
+	u.recordEditResultLocked(renderKey, err)
 }
