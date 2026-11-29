@@ -56,6 +56,7 @@ type ChecklistItem struct {
 type ChecklistSnapshot struct {
 	Items     []ChecklistItem `json:"items,omitempty"`
 	MessageID string          `json:"message_id,omitempty"`
+	StartedAt time.Time       `json:"started_at,omitempty"`
 }
 
 // ChecklistInput describes a mutation to the turn's progress checklist.
@@ -85,6 +86,7 @@ type ChecklistUpdater struct {
 	outcome            ChecklistOutcome
 	messageID          string
 	lastRendered       string
+	startedAt          time.Time
 
 	done         chan struct{}
 	flushNotify  chan struct{}
@@ -93,6 +95,7 @@ type ChecklistUpdater struct {
 	stopOnce     sync.Once
 	wg           sync.WaitGroup
 
+	nowFn    func() time.Time
 	sendFunc func(channelID string, components []discordgo.MessageComponent) (string, error)
 	editFunc func(channelID, messageID string, components []discordgo.MessageComponent) error
 }
@@ -125,6 +128,15 @@ func WithChecklistCoalesceDelay(d time.Duration) ChecklistUpdaterOption {
 	}
 }
 
+// WithChecklistNowFunc overrides the clock function for testing.
+func WithChecklistNowFunc(fn func() time.Time) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		if fn != nil {
+			u.nowFn = fn
+		}
+	}
+}
+
 // WithChecklistSnapshot restores an active checklist's items and Discord message ID from a prior attempt.
 func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 	return func(u *ChecklistUpdater) {
@@ -133,6 +145,7 @@ func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 		}
 		u.items = slices.Clone(snap.Items)
 		u.messageID = snap.MessageID
+		u.startedAt = snap.StartedAt
 		u.active = true
 	}
 }
@@ -146,6 +159,7 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		coalesceDelay: DefaultChecklistCoalesce,
 		done:          make(chan struct{}),
 		flushNotify:   make(chan struct{}, 1),
+		nowFn:         time.Now,
 		sendFunc: func(chID string, components []discordgo.MessageComponent) (string, error) {
 			return delivery.SendComponentsV2(s, chID, components)
 		},
@@ -159,6 +173,9 @@ func NewChecklistUpdater(s *discordgo.Session, channelID string, onActivate func
 		}
 	}
 	if u.active {
+		if u.startedAt.IsZero() {
+			u.startedAt = u.now()
+		}
 		u.startOnce.Do(func() {
 			u.wg.Add(1)
 			go u.runLoop()
@@ -271,9 +288,19 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 		u.statusLine = ""
 		u.fallbackStatusLine = ""
 	}
+	if u.startedAt.IsZero() {
+		u.startedAt = u.now()
+	}
 	u.active = true
 	u.dirty = true
 	return ignoredAdd, ignoredPositions
+}
+
+func (u *ChecklistUpdater) now() time.Time {
+	if u != nil && u.nowFn != nil {
+		return u.nowFn()
+	}
+	return time.Now()
 }
 
 func allChecklistItemsCompleted(items []ChecklistItem) bool {
@@ -385,6 +412,7 @@ func (u *ChecklistUpdater) Snapshot() *ChecklistSnapshot {
 	return &ChecklistSnapshot{
 		Items:     slices.Clone(u.items),
 		MessageID: u.messageID,
+		StartedAt: u.startedAt,
 	}
 }
 
@@ -499,6 +527,24 @@ func checklistMarker(status ChecklistStatus) string {
 	}
 }
 
+func formatChecklistDuration(d time.Duration) string {
+	secs := int(max(d, 0).Round(time.Second).Seconds())
+	switch {
+	case secs < 60:
+		return fmt.Sprintf("%ds", secs)
+	case secs < 3600:
+		if secs%60 == 0 {
+			return fmt.Sprintf("%dm", secs/60)
+		}
+		return fmt.Sprintf("%dm %ds", secs/60, secs%60)
+	default:
+		if (secs%3600)/60 == 0 {
+			return fmt.Sprintf("%dh", secs/3600)
+		}
+		return fmt.Sprintf("%dh %dm", secs/3600, (secs%3600)/60)
+	}
+}
+
 func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent, string) {
 	lines := make([]string, 0, len(u.items)+2)
 	doneCount := 0
@@ -539,7 +585,18 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 	}
 
 	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
-	footerText := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
+	baseProgress := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
+	now := u.now()
+	started := u.startedAt
+	if started.IsZero() {
+		started = now
+	}
+	var footerText string
+	if u.finalized {
+		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Duration %s", baseProgress, started.Unix(), formatChecklistDuration(now.Sub(started)))
+	} else {
+		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Updated <t:%d:R>", baseProgress, started.Unix(), now.Unix())
+	}
 	components := []discordgo.MessageComponent{
 		&discordgo.Container{
 			ID:          ChecklistContainerComponentID,
@@ -551,7 +608,7 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 			},
 		},
 	}
-	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, footerText)
+	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, baseProgress)
 	return components, renderKey
 }
 
