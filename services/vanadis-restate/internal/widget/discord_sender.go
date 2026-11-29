@@ -1247,15 +1247,25 @@ func formatWidgetFooterText(req ericlient.StatusWidgetRequest, now time.Time) st
 	if now.IsZero() {
 		now = time.Now()
 	}
+	progressPrefix := ""
+	if len(req.Chunks) > 0 {
+		doneCount := 0
+		for _, c := range req.Chunks {
+			if isWidgetChunkDone(c.Status) {
+				doneCount++
+			}
+		}
+		progressPrefix = fmt.Sprintf("%d of %d done · ", doneCount, len(req.Chunks))
+	}
 	started := resolveWidgetStartedAt(req)
 	if !started.IsZero() {
 		if isWidgetCompleted(req) {
 			end := resolveWidgetCompletedAt(req, now)
-			return fmt.Sprintf("*Started <t:%d:R> · Duration %s*", started.Unix(), FormatChunkDuration(end.Sub(started)))
+			return fmt.Sprintf("*%sStarted <t:%d:R> · Duration %s*", progressPrefix, started.Unix(), FormatChunkDuration(end.Sub(started)))
 		}
-		return fmt.Sprintf("*Started <t:%d:R> · Updated <t:%d:R>*", started.Unix(), now.Unix())
+		return fmt.Sprintf("*%sStarted <t:%d:R> · Updated <t:%d:R>*", progressPrefix, started.Unix(), now.Unix())
 	}
-	return fmt.Sprintf("*Updated <t:%d:R>*", now.Unix())
+	return fmt.Sprintf("*%sUpdated <t:%d:R>*", progressPrefix, now.Unix())
 }
 
 // Discord Components V2 per-message limits: total components (nested ones

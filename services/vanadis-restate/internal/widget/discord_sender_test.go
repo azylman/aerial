@@ -993,8 +993,8 @@ func TestFormatWidgetFooterTextTable(t *testing.T) {
 	start := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	end := start.Add(45 * time.Minute)
 	now := start.Add(60 * time.Minute)
-	updated := "*Started <t:1795082400:R> · Updated <t:1795086000:R>*"
-	duration := "*Started <t:1795082400:R> · Duration 45m*"
+	updatedSuffix := "Started <t:1795082400:R> · Updated <t:1795086000:R>*"
+	durationSuffix := "Started <t:1795082400:R> · Duration 45m*"
 
 	tests := []struct {
 		name   string
@@ -1002,13 +1002,17 @@ func TestFormatWidgetFooterTextTable(t *testing.T) {
 		want   string
 		reject string
 	}{
-		{"zero started at returns updated only", widgetReq("running"), "*Updated <t:1795086000:R>*", "Duration"},
-		{"running build shows started and updated", timedWidgetReq(widgetReq("running", "running"), start, end), updated, "Duration"},
-		{"completed build shows duration footer", timedWidgetReq(widgetReq("completed", "completed"), start, end), duration, "Updated"},
-		{"failed build with terminal chunks shows duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), duration, "Updated"},
+		{"zero started at with no chunks returns updated only", widgetReq("running"), "*Updated <t:1795086000:R>*", "done ·"},
+		{"running build shows 0 of 1 done with started and updated", timedWidgetReq(widgetReq("running", "running"), start, end), "*0 of 1 done · " + updatedSuffix, "Duration"},
+		{"completed build shows 1 of 1 done with duration footer", timedWidgetReq(widgetReq("completed", "completed"), start, end), "*1 of 1 done · " + durationSuffix, "Updated"},
+		{"failed build with terminal chunks shows 0 of 1 done with duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "*0 of 1 done · " + durationSuffix, "Updated"},
 		{
-			"failed build with running chunk shows started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
-			updated, "Duration",
+			"failed build with running chunk shows 0 of 2 done with started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
+			"*0 of 2 done · " + updatedSuffix, "Duration",
+		},
+		{
+			"partial progress build shows 1 of 2 done with started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
+			"*1 of 2 done · " + updatedSuffix, "Duration",
 		},
 	}
 
@@ -1016,7 +1020,7 @@ func TestFormatWidgetFooterTextTable(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := formatWidgetFooterText(tc.req, now)
-			assert.Contains(t, got, tc.want)
+			assert.Equal(t, tc.want, got)
 			assert.NotContains(t, got, tc.reject)
 		})
 	}
