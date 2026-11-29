@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 )
@@ -40,6 +41,23 @@ type ChecklistInput struct {
 // ChecklistHandler handles progress_checklist MCP tool calls for an active turn.
 type ChecklistHandler interface {
 	HandleChecklist(input ChecklistInput) (string, error)
+}
+
+// ChecklistHandoffSnapshot captures the active checklist state needed to hand off a Discord card
+// to a Vanadis build.
+type ChecklistHandoffSnapshot struct {
+	ChannelID string
+	MessageID string
+	Items     []string
+	StartedAt time.Time
+}
+
+// ChecklistHandoffer is an optional interface implemented by ChecklistHandler values that support
+// handing off their live Discord progress card to an external build workflow.
+type ChecklistHandoffer interface {
+	HandoffChecklist(ctx context.Context) (ChecklistHandoffSnapshot, bool)
+	DetachChecklist() bool
+	AbortChecklistHandoff() bool
 }
 
 type activeTurnEntry struct {

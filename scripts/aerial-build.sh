@@ -13,6 +13,7 @@ read_cfg() {
 VANADIS_URL="${VANADIS_URL:-$(read_cfg vanadis_url)}"; VANADIS_URL="${VANADIS_URL%/}"
 VANADIS_FALLBACK_URL="${VANADIS_FALLBACK_URL:-}"; VANADIS_FALLBACK_URL="${VANADIS_FALLBACK_URL%/}"
 resolve_tid() { echo "${DISCORD_THREAD_ID:-${DISCORD_CHANNEL_ID:-${AERIAL_TARGET_ID:-}}}"; }
+handoff_post() { curl -sS --connect-timeout 2 --max-time 5 -X POST -H "X-Eri-Daemon: $ERI_DAEMON_ID" "${eri_origin}/internal/checklist/handoff/$1" >/dev/null 2>&1 || true; }
 do_curl() {
     local m="$1" u="$2" b="${3:-}" sa="" auth=()
     for tok in "${AERIAL_SA_TOKEN_PATH:-/var/run/secrets/kubernetes.io/serviceaccount/token}" "${HOME:-}/.gemini/turn_env/sa-token"; do
@@ -42,14 +43,14 @@ vanadis_req() {
             35|60) diag="TLS connection failed" ;;
         esac
         echo "ERROR: ${diag}; acceptance unknown; check build status before resubmitting" >&2
-        return 1
+        [ "$st" -eq 6 ] || [ "$st" -eq 7 ] && return 1 || return 2
     fi
     code="$(printf '%s\n' "$resp" | tail -n 1)"; body="$(printf '%s\n' "$resp" | sed '$d')"
     if [[ ! "$code" =~ ^[0-9]{3}$ ]] || [ "$code" = "000" ]; then
         echo "ERROR: No valid HTTP response; acceptance unknown; check build status before resubmitting" >&2
-        return 1
+        return 2
     fi
-    [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "ERROR: Vanadis request $m $p failed with HTTP $code: $body" >&2; return 1; }
+    [ "$code" -ge 200 ] && [ "$code" -lt 300 ] || { echo "ERROR: Vanadis request $m $p failed with HTTP $code: $body" >&2; [ "$code" -ge 500 ] && return 2 || return 1; }
     printf '%s\n' "$body"
 }
 usage() { echo "Usage: $(basename "$0") {enqueue <plan.json>|status <build_id>|cancel <build_id>}"; }
@@ -68,28 +69,31 @@ case "${1:-}" in
         [ -n "$pf" ] && [ -f "$pf" ] || { echo "ERROR: Plan JSON file required" >&2; exit 1; }
         jq empty "$pf" >/dev/null 2>&1 || { echo "ERROR: Invalid JSON in $pf" >&2; exit 1; }
         jq -e '(.chunks | type == "array" and length > 0) and all(.chunks[]; (.depends_on | type) == "array")' "$pf" >/dev/null 2>&1 || { echo "ERROR: depends_on array required for every chunk" >&2; exit 1; }
-        payload="$(cat "$pf")"; tid="$(jq -r '.thread_id // ""' "$pf" 2>/dev/null || true)"
-        if [ -z "$tid" ]; then
-            env_tid="$(resolve_tid)"
-            [ -z "$env_tid" ] || payload="$(printf '%s' "$payload" | jq -c --arg t "$env_tid" '.thread_id = $t')"
+        payload="$(cat "$pf")"; tid="$(jq -r '.thread_id // ""' "$pf" 2>/dev/null || true)"; env_tid=""
+        [ -n "$tid" ] || { env_tid="$(resolve_tid)"; [ -z "$env_tid" ] || payload="$(printf '%s' "$payload" | jq -c --arg t "$env_tid" '.thread_id = $t')"; }
+        target_tid="${tid:-${env_tid:-}}"; eri_origin=""; claimed_msg_id=""
+        if [ "$(jq -r '.quiet // false' "$pf" 2>/dev/null || true)" != "true" ] && [ -n "${ERI_HOOK_ENDPOINT:-}" ] && [ -n "${ERI_DAEMON_ID:-}" ] && [ -z "$(jq -r '.status_message_id // ""' "$pf" 2>/dev/null || true)" ] && [[ "$ERI_HOOK_ENDPOINT" =~ ^(https?://[^/]+) ]]; then
+            eri_origin="${BASH_REMATCH[1]}"
+            handoff_resp="$(curl -sS --connect-timeout 2 --max-time 5 -H "X-Eri-Daemon: $ERI_DAEMON_ID" "${eri_origin}/internal/checklist/handoff" 2>/dev/null || true)"
+            if [ -n "$handoff_resp" ] && printf '%s' "$handoff_resp" | jq -e '.active == true and (.message_id // "") != ""' >/dev/null 2>&1; then
+                h_chan="$(printf '%s' "$handoff_resp" | jq -r '.channel_id // ""')"
+                if [ -n "$h_chan" ] && [ -n "$target_tid" ] && [ "$h_chan" != "$target_tid" ]; then
+                    handoff_post abort
+                else
+                    claimed_msg_id="$(printf '%s' "$handoff_resp" | jq -r '.message_id')"
+                    payload="$(printf '%s' "$payload" | jq -c --argjson h "$handoff_resp" '.status_message_id = $h.message_id | (if ($h.started_at // "") != "" then .started_at = $h.started_at else . end) | (if ($h.items | type) == "array" and ($h.items | length) > 0 then .prep_steps = $h.items else . end)')"
+                fi
+            fi
         fi
-        resp="$(vanadis_req "POST" "/builds" "$payload")"
+        enq_rc=0; resp="$(vanadis_req "POST" "/builds" "$payload")" || enq_rc=$?
+        if [ "$enq_rc" -ne 0 ]; then [ "$enq_rc" -eq 1 ] && [ -n "$claimed_msg_id" ] && handoff_post abort; exit 1; fi
+        if [ -n "$claimed_msg_id" ]; then [ "$(printf '%s' "$resp" | jq -r '.status_message_id // ""' 2>/dev/null || true)" = "$claimed_msg_id" ] && handoff_post commit || handoff_post abort; fi
         if printf '%s' "$resp" | jq empty >/dev/null 2>&1; then
             printf '%s\n' "$resp" | jq 'if .chunks then .chunks |= map({id, chunk_index, mode, repo, title, effort, status, depends_on}) else . end + {"turn_action": "end_turn"}'
         else printf '%s\n' "$resp"; fi
         ;;
-    status)
-        [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }
-        vanadis_req "GET" "/builds/$2"
-        ;;
-    cancel)
-        [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }
-        vanadis_req "POST" "/builds/$2/cancel"
-        ;;
-    -h|--help|help)
-        usage; exit 0
-        ;;
-    *)
-        usage >&2; exit 1
-        ;;
+    status) [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }; vanadis_req "GET" "/builds/$2" ;;
+    cancel) [ -n "${2:-}" ] || { echo "ERROR: build_id is required" >&2; exit 1; }; vanadis_req "POST" "/builds/$2/cancel" ;;
+    -h|--help|help) usage; exit 0 ;;
+    *) usage >&2; exit 1 ;;
 esac

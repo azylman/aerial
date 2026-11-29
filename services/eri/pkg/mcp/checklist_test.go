@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -24,6 +26,40 @@ type recordingChecklistHandler struct {
 func (r *recordingChecklistHandler) HandleChecklist(input runner.ChecklistInput) (string, error) {
 	r.calls = append(r.calls, input)
 	return r.reply, r.err
+}
+
+type recordingHandoffHandler struct {
+	recordingChecklistHandler
+
+	snap     runner.ChecklistHandoffSnapshot
+	active   bool
+	paused   bool
+	detached bool
+}
+
+func (r *recordingHandoffHandler) HandoffChecklist(_ context.Context) (runner.ChecklistHandoffSnapshot, bool) {
+	if !r.active || r.detached {
+		return runner.ChecklistHandoffSnapshot{}, false
+	}
+	r.paused = true
+	return r.snap, true
+}
+
+func (r *recordingHandoffHandler) DetachChecklist() bool {
+	if !r.active || r.detached {
+		return false
+	}
+	r.paused = false
+	r.detached = true
+	return true
+}
+
+func (r *recordingHandoffHandler) AbortChecklistHandoff() bool {
+	if !r.active || r.detached || !r.paused {
+		return false
+	}
+	r.paused = false
+	return true
 }
 
 func TestChecklistMCPHandler_Protocol(t *testing.T) {
@@ -266,4 +302,133 @@ func TestChecklistMCPHandler_ToolCall(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestChecklistMCPHandler_HandoffEndpoints(t *testing.T) {
+	t.Parallel()
+
+	startedAt := time.Date(2026, 11, 29, 19, 30, 0, 0, time.UTC)
+
+	t.Run("active handoff returns snapshot then commit detaches and second handoff returns inactive", func(t *testing.T) {
+		t.Parallel()
+		reg := runner.NewActiveTurnRegistry()
+		reg.Set(runner.ActiveTurn{DaemonID: "d-1", Target: "discord", TurnID: "turn-1"}, trace.SpanContext{})
+		reg.SetChecklistHandler("d-1", &recordingHandoffHandler{
+			active: true,
+			snap: runner.ChecklistHandoffSnapshot{
+				ChannelID: "chan-1",
+				MessageID: "msg-123",
+				Items:     []string{"Read code", "Write plan"},
+				StartedAt: startedAt,
+			},
+		})
+
+		mux := http.NewServeMux()
+		NewChecklistMCPHandler(reg).Register(mux)
+
+		req1 := httptest.NewRequest(http.MethodGet, checklistHandoffPath, http.NoBody)
+		req1.RemoteAddr = "127.0.0.1:54321"
+		req1.Header.Set(env.DaemonHeader, "d-1")
+		rec1 := httptest.NewRecorder()
+		mux.ServeHTTP(rec1, req1)
+		if rec1.Code != http.StatusOK {
+			t.Fatalf("GET handoff status = %d, want 200", rec1.Code)
+		}
+		var got1 struct {
+			Active    bool     `json:"active"`
+			ChannelID string   `json:"channel_id"`
+			MessageID string   `json:"message_id"`
+			Items     []string `json:"items"`
+			StartedAt string   `json:"started_at"`
+		}
+		if err := json.Unmarshal(rec1.Body.Bytes(), &got1); err != nil {
+			t.Fatalf("unmarshal handoff: %v", err)
+		}
+		if !got1.Active || got1.ChannelID != "chan-1" || got1.MessageID != "msg-123" || !reflect.DeepEqual(got1.Items, []string{"Read code", "Write plan"}) || got1.StartedAt != "2026-11-29T19:30:00Z" {
+			t.Fatalf("unexpected handoff payload: %+v", got1)
+		}
+
+		// Abort resumes paused handoff.
+		reqAbort := httptest.NewRequest(http.MethodPost, checklistHandoffAbortPath, http.NoBody)
+		reqAbort.RemoteAddr = "127.0.0.1:54321"
+		reqAbort.Header.Set(env.DaemonHeader, "d-1")
+		recAbort := httptest.NewRecorder()
+		mux.ServeHTTP(recAbort, reqAbort)
+		if recAbort.Code != http.StatusOK || !strings.Contains(recAbort.Body.String(), `"aborted":true`) {
+			t.Fatalf("abort response = (%d, %s), want (200, aborted:true)", recAbort.Code, recAbort.Body.String())
+		}
+
+		// Commit detaches.
+		reqCommit := httptest.NewRequest(http.MethodPost, checklistHandoffCommitPath, http.NoBody)
+		reqCommit.RemoteAddr = "127.0.0.1:54321"
+		reqCommit.Header.Set(env.DaemonHeader, "d-1")
+		recCommit := httptest.NewRecorder()
+		mux.ServeHTTP(recCommit, reqCommit)
+		if recCommit.Code != http.StatusOK {
+			t.Fatalf("POST commit status = %d, want 200", recCommit.Code)
+		}
+		if !strings.Contains(recCommit.Body.String(), `"detached":true`) {
+			t.Fatalf("commit body = %s, want detached:true", recCommit.Body.String())
+		}
+
+		// Second handoff sees active:false; second commit sees detached:false.
+		req2 := httptest.NewRequest(http.MethodGet, checklistHandoffPath, http.NoBody)
+		req2.RemoteAddr = "127.0.0.1:54321"
+		req2.Header.Set(env.DaemonHeader, "d-1")
+		rec2 := httptest.NewRecorder()
+		mux.ServeHTTP(rec2, req2)
+		if !strings.Contains(rec2.Body.String(), `"active":false`) {
+			t.Fatalf("second handoff body = %s, want active:false", rec2.Body.String())
+		}
+
+		reqCommit2 := httptest.NewRequest(http.MethodPost, checklistHandoffCommitPath, http.NoBody)
+		reqCommit2.RemoteAddr = "127.0.0.1:54321"
+		reqCommit2.Header.Set(env.DaemonHeader, "d-1")
+		recCommit2 := httptest.NewRecorder()
+		mux.ServeHTTP(recCommit2, reqCommit2)
+		if !strings.Contains(recCommit2.Body.String(), `"detached":false`) {
+			t.Fatalf("second commit body = %s, want detached:false", recCommit2.Body.String())
+		}
+	})
+
+	t.Run("unknown daemon, non-handoffer handler, and non-loopback requests", func(t *testing.T) {
+		t.Parallel()
+		reg := runner.NewActiveTurnRegistry()
+		reg.Set(runner.ActiveTurn{DaemonID: "d-plain", Target: "discord", TurnID: "turn-plain"}, trace.SpanContext{})
+		reg.SetChecklistHandler("d-plain", &recordingChecklistHandler{})
+
+		mux := http.NewServeMux()
+		NewChecklistMCPHandler(reg).Register(mux)
+
+		for _, tc := range []struct {
+			method     string
+			path       string
+			remoteAddr string
+			daemonID   string
+			wantStatus int
+			wantSubstr string
+		}{
+			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"active":false`},
+			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-missing", wantStatus: http.StatusOK, wantSubstr: `"active":false`},
+			{method: http.MethodPost, path: checklistHandoffCommitPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"detached":false`},
+			{method: http.MethodPost, path: checklistHandoffAbortPath, remoteAddr: "127.0.0.1:1234", daemonID: "d-plain", wantStatus: http.StatusOK, wantSubstr: `"aborted":false`},
+			{method: http.MethodGet, path: checklistHandoffPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
+			{method: http.MethodPost, path: checklistHandoffCommitPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
+			{method: http.MethodPost, path: checklistHandoffAbortPath, remoteAddr: "192.0.2.10:1234", daemonID: "d-plain", wantStatus: http.StatusForbidden},
+		} {
+			req := httptest.NewRequest(tc.method, tc.path, http.NoBody)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.daemonID != "" {
+				req.Header.Set(env.DaemonHeader, tc.daemonID)
+			}
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Errorf("%s %s status = %d, want %d", tc.method, tc.path, rec.Code, tc.wantStatus)
+			}
+			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
+				t.Errorf("%s %s body = %s, want %s", tc.method, tc.path, rec.Body.String(), tc.wantSubstr)
+			}
+		}
+	})
 }
