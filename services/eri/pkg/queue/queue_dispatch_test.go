@@ -27,8 +27,9 @@ func TestDispatchPromptAssembly(t *testing.T) {
 		},
 	}
 	res := AssembleDispatchPrompt(input)
-	if res != input.Dispatch.Prompt {
-		t.Fatalf("AssembleDispatchPrompt() = %q, want %q", res, input.Dispatch.Prompt)
+	want := "- progress_cards: disabled\n\n" + input.Dispatch.Prompt
+	if res != want {
+		t.Fatalf("AssembleDispatchPrompt() = %q, want %q", res, want)
 	}
 	if strings.Count(res, "<SYSTEM_DIRECTIVE>") != 1 || strings.Count(res, "</SYSTEM_DIRECTIVE>") != 1 {
 		t.Fatalf("expected exactly one SYSTEM_DIRECTIVE block in %q", res)
@@ -60,7 +61,7 @@ func TestFormatDispatchHistory(t *testing.T) {
 
 func TestBuildDispatchPrompt(t *testing.T) {
 	t.Parallel()
-	const directive = "<SYSTEM_DIRECTIVE>\nrun background task\n\nOnly formulate and output your final response once all immediate work is complete. This is a headless dispatch turn; your response will not be delivered to Discord.\n</SYSTEM_DIRECTIVE>"
+	const directive = "- progress_cards: disabled\n\n<SYSTEM_DIRECTIVE>\nrun background task\n\nOnly formulate and output your final response once all immediate work is complete. This is a headless dispatch turn; your response will not be delivered to Discord.\n</SYSTEM_DIRECTIVE>"
 	runAt := time.Date(2026, 11, 13, 9, 30, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -81,7 +82,7 @@ func TestBuildDispatchPrompt(t *testing.T) {
 			sessionID:  "sess-warm",
 			recent:     []string{"ignored on warm turns"},
 			wantPrompt: directive,
-			wantSpans:  []wantPromptSpan{{name: spanPrompt, attrs: []attribute.KeyValue{attrPromptColdStart.Bool(false), attrPromptChars.Int(224)}}},
+			wantSpans:  []wantPromptSpan{{name: spanPrompt, attrs: []attribute.KeyValue{attrPromptColdStart.Bool(false), attrPromptChars.Int(len(directive))}}},
 			wantAbsent: []string{spanPromptRecentDispatches, spanPromptPrevSessionID},
 		},
 		{

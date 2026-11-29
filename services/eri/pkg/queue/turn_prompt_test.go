@@ -1104,3 +1104,47 @@ func assertSubstrings(t *testing.T, label, got string, contains, excludes []stri
 		}
 	}
 }
+
+func TestBuildTurnPrompt_ProgressCardsGuard(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		policyDisabled bool
+		burst          []db.Message
+		wantDisabled   bool
+	}{
+		{
+			name:         "regular discord user burst allows progress cards",
+			burst:        []db.Message{{ID: "m1", AuthorID: "123456789", Content: "check status"}},
+			wantDisabled: false,
+		},
+		{
+			name:           "channel policy disables progress cards",
+			policyDisabled: true,
+			burst:          []db.Message{{ID: "m2", AuthorID: "123456789", Content: "check status"}},
+			wantDisabled:   true,
+		},
+		{
+			name:         "http-client burst disables progress cards",
+			burst:        []db.Message{{ID: "m3", AuthorID: "http-client", Content: "[VANADIS BUILD COMPLETED]"}},
+			wantDisabled: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			te := &turnExecution{
+				pool:     &WorkerPool{ctx: context.Background()},
+				threadID: "th-pc-guard",
+				policy:   config.ChannelPolicy{NoProgressCards: tc.policyDisabled},
+				burst:    tc.burst,
+			}
+			te.buildTurnPrompt(context.Background())
+			got := strings.Contains(te.turnPrompt, "- progress_cards: disabled")
+			if got != tc.wantDisabled {
+				t.Errorf("prompt contains disabled note = %t, want %t; prompt=%q", got, tc.wantDisabled, te.turnPrompt)
+			}
+		})
+	}
+}
