@@ -472,14 +472,19 @@ func TestFetchLatestRoboRevComment(t *testing.T) {
 	const head = "abcdef1234567890"
 	tests := []struct {
 		name     string
+		owner    string
 		prNumber int
 		ghCode   int
 		ghBody   string
 		want     string
 	}{
-		{name: "latest matching roborev comment wins", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"body":"## roborev: old ` + "`abcdef1" + `"},{"body":"unrelated"},{"body":"## roborev: newest ` + "`abcdef1" + `"}]`, want: "## roborev: newest `abcdef1"},
-		{name: "override comment counts", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"body":"## roborev-override for ` + head + `"}]`, want: "## roborev-override for " + head},
-		{name: "comment for another head is ignored", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"body":"## roborev: ` + "`9999999" + `"}]`},
+		{name: "latest matching roborev comment wins", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"github-actions[bot]"},"body":"## roborev: old ` + "`abcdef1" + `"},{"user":{"login":"github-actions[bot]"},"body":"unrelated"},{"user":{"login":"aerial-synapse[bot]"},"body":"## roborev: newest ` + "`abcdef1" + `"}]`, want: "## roborev: newest `abcdef1"},
+		{name: "override comment from repo owner counts", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"azylman"},"body":"## roborev-override for ` + head + `"}]`, want: "## roborev-override for " + head},
+		{name: "spoofed roborev comment from untrusted user is ignored", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"evil-user"},"body":"## roborev: spoofed ` + "`abcdef1" + `"}]`},
+		{name: "spoofed override comment from untrusted user is ignored", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"evil-user"},"body":"## roborev-override for ` + head + `"}]`},
+		{name: "comment with missing user login is ignored", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"body":"## roborev: missing user ` + "`abcdef1" + `"}]`},
+		{name: "untrusted newer comment is skipped for earlier trusted comment", owner: "azylman", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"github-actions[bot]"},"body":"## roborev: trusted ` + "`abcdef1" + `"},{"user":{"login":"evil-user"},"body":"## roborev-override for ` + head + `"}]`, want: "## roborev: trusted `abcdef1"},
+		{name: "comment for another head is ignored", prNumber: 7, ghCode: http.StatusOK, ghBody: `[{"user":{"login":"github-actions[bot]"},"body":"## roborev: ` + "`9999999" + `"}]`},
 		{name: "fetch failure yields nothing", prNumber: 7, ghCode: http.StatusInternalServerError, ghBody: `{}`},
 		{name: "pr-less lookup yields nothing", prNumber: 0, ghCode: http.StatusOK, ghBody: `[]`},
 	}
@@ -488,7 +493,7 @@ func TestFetchLatestRoboRevComment(t *testing.T) {
 			t.Parallel()
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
-			srv := newTestRouter(Config{GitHubAPIURL: gh.URL}, gh.Client(), nil)
+			srv := newTestRouter(Config{GitHubAPIURL: gh.URL, GitHubOwner: tc.owner}, gh.Client(), nil)
 			if got := srv.fetchLatestRoboRevComment(context.Background(), "example/aerial", tc.prNumber, head); strings.TrimSpace(got) != tc.want {
 				t.Errorf("fetchLatestRoboRevComment() = %q, want %q", got, tc.want)
 			}
@@ -744,6 +749,117 @@ func TestAutoUpdatePolicy(t *testing.T) {
 			srv := NewRouterServer(fixedConfig(tc.cfg), nil)
 			if got := srv.autoUpdatePolicy(tc.repo); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("autoUpdatePolicy() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestTrustedSelfRegistrationAuthor(t *testing.T) {
+	t.Parallel()
+	cfg := Config{
+		GitHubOwner:         "azylman",
+		AutoUpdatePRAuthors: []string{"mcarmody", "brockventures"},
+	}
+	tests := []struct {
+		name  string
+		login string
+		want  bool
+	}{
+		{name: "empty login rejected", login: "", want: false},
+		{name: "whitespace login rejected", login: "   ", want: false},
+		{name: "repo owner trusted", login: "Azylman", want: true},
+		{name: "configured auto-update author trusted", login: "mcarmody", want: true},
+		{name: "dependabot bot trusted", login: "dependabot[bot]", want: true},
+		{name: "aerial-synapse bot trusted", login: "aerial-synapse[bot]", want: true},
+		{name: "arbitrary external user rejected", login: "evil-user", want: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := NewRouterServer(fixedConfig(cfg), nil)
+			if got := srv.isTrustedSelfRegistrationAuthor(tc.login); got != tc.want {
+				t.Errorf("isTrustedSelfRegistrationAuthor(%q) = %v, want %v", tc.login, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDependabotCIHealRegistration(t *testing.T) {
+	t.Parallel()
+	const sysChan = "999999999999999999"
+	tests := []struct {
+		name      string
+		res       ResolvedGitHubEvent
+		prs       []GitHubCheckRunPR
+		ghCode    int
+		ghBody    string
+		wantOK    bool
+		wantCalls int64
+	}{
+		{
+			name:   "fork flag in payload rejects without github call",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 999, Fork: true}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
+			ghCode: http.StatusOK, ghBody: `{}`, wantOK: false, wantCalls: 0,
+		},
+		{
+			name:   "head and base repo id mismatch in payload rejects without github call",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 999}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
+			ghCode: http.StatusOK, ghBody: `{}`, wantOK: false, wantCalls: 0,
+		},
+		{
+			name:   "github api error fails closed",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusInternalServerError, ghBody: `{}`, wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "api returns deleted fork null head repo",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":null}}`,
+			wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "api returns fork repo",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"evil/aerial","fork":true}}}`,
+			wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "api returns non-dependabot user",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"evil-user"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "api returns non-dependabot branch",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"feat/other","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: false, wantCalls: 1,
+		},
+		{
+			name:   "valid same-repo dependabot pr registers",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "dependabot/go/x"},
+			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: true, wantCalls: 1,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int64
+			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
+			srv := newTestRouter(Config{DefaultOwner: true, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
+			reg, ok := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
+			if ok != tc.wantOK {
+				t.Fatalf("dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)
+			}
+			if ok && reg.TargetID != sysChan {
+				t.Errorf("TargetID = %q, want %q", reg.TargetID, sysChan)
+			}
+			if got := calls.Load(); got != tc.wantCalls {
+				t.Errorf("github calls = %d, want %d", got, tc.wantCalls)
 			}
 		})
 	}

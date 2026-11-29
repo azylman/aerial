@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -235,7 +236,7 @@ func (s *RouterServer) processOwnedCheckRun(ctx context.Context, delivery string
 	}
 	details = github.SanitizeDetailsForPrompt(details, 2000)
 	checkURL := strutil.FirstNonEmpty(strings.TrimSpace(p.CheckRun.HTMLURL), strings.TrimSpace(p.CheckRun.DetailsURL))
-	if err := s.sendOwnedCheckOutcome(ctx, res, p.Action, details, checkURL, prwire.RepoHandlerCheckRunBySHA); err != nil {
+	if err := s.sendOwnedCheckOutcome(ctx, res, p.Action, details, checkURL, prwire.RepoHandlerCheckRunBySHA, p.CheckRun.PullRequests); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -286,7 +287,7 @@ func (s *RouterServer) processOwnedWorkflowRun(ctx context.Context, delivery str
 		}
 	}
 	details := fmt.Sprintf("Workflow %q concluded with %s", p.WorkflowRun.Name, p.WorkflowRun.Conclusion)
-	if err := s.sendOwnedCheckOutcome(ctx, res, p.Action, details, strings.TrimSpace(p.WorkflowRun.HTMLURL), prwire.RepoHandlerWorkflowRunBySHA); err != nil {
+	if err := s.sendOwnedCheckOutcome(ctx, res, p.Action, details, strings.TrimSpace(p.WorkflowRun.HTMLURL), prwire.RepoHandlerWorkflowRunBySHA, p.WorkflowRun.PullRequests); err != nil {
 		return nil, err
 	}
 	return res, nil
@@ -299,7 +300,7 @@ func (s *RouterServer) processOwnedWorkflowRun(ctx context.Context, delivery str
 // collaborator DM for an untargeted collaborator PR). PRObject applies the
 // failure slots, stale-head guards and dedup. Gate aggregators never fail a
 // PR.
-func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedGitHubEvent, action, details, checkURL, shaHandler string) error {
+func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedGitHubEvent, action, details, checkURL, shaHandler string, prs []GitHubCheckRunPR) error {
 	if res.HeadSHA == "" || prwire.IsZeroSHA(res.HeadSHA) {
 		return nil
 	}
@@ -318,7 +319,7 @@ func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedG
 			return nil
 		}
 		// Dependabot self-registration goes ahead of the failure.
-		if reg, ok := s.dependabotCIHealRegistration(res); ok {
+		if reg, ok := s.dependabotCIHealRegistration(ctx, res, prs); ok {
 			if err := s.routeSelfRegistration(ctx, res, reg); err != nil {
 				return err
 			}
@@ -655,6 +656,9 @@ func (s *RouterServer) dependabotSelfRegistration(res *ResolvedGitHubEvent, p Gi
 // body snowflake or, for a headless session key, the system channel, with
 // its title and the PR-body owner.
 func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr GitHubPullRequest) (prSelfRegistration, bool) {
+	if !isSameRepoHead(res.Repo, pr.Head) || !s.isTrustedSelfRegistrationAuthor(pr.User.Login) {
+		return prSelfRegistration{}, false
+	}
 	meta := ResolveAerialPRMetadata(res.Repo, res.Branch, pr.Body)
 	if meta.TargetID == "" && ExtractChunkIDFromBranch(res.Repo, res.Branch) != "" && s.currentConfig().DefaultOwner {
 		meta.TargetID = s.systemChannelTarget()
@@ -672,9 +676,37 @@ func (s *RouterServer) metadataSelfRegistration(res *ResolvedGitHubEvent, pr Git
 
 // dependabotCIHealRegistration: a CI failure on a default-owner dependabot
 // branch registers under the system channel with
-// no title and no owner.
-func (s *RouterServer) dependabotCIHealRegistration(res *ResolvedGitHubEvent) (prSelfRegistration, bool) {
-	if !s.currentConfig().DefaultOwner || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
+// no title and no owner, after verifying the PR is a same-repo dependabot[bot] PR.
+func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *ResolvedGitHubEvent, prs []GitHubCheckRunPR) (prSelfRegistration, bool) {
+	if s == nil || !s.currentConfig().DefaultOwner || !isDependabotBranch(res.Branch) || res.PRNumber <= 0 {
+		return prSelfRegistration{}, false
+	}
+	for _, pr := range prs {
+		if pr.Number != 0 && pr.Number != res.PRNumber {
+			continue
+		}
+		if pr.Head.Repo != nil {
+			if pr.Head.Repo.Fork {
+				return prSelfRegistration{}, false
+			}
+			if pr.Base.Repo != nil && pr.Head.Repo.ID != 0 && pr.Base.Repo.ID != 0 && pr.Head.Repo.ID != pr.Base.Repo.ID {
+				return prSelfRegistration{}, false
+			}
+		}
+	}
+	qualifiedRepo := githubapi.QualifyRepo(s.currentConfig().GitHubOwner, res.Repo)
+	if qualifiedRepo == "" {
+		return prSelfRegistration{}, false
+	}
+	var fetched GitHubPullRequest
+	path := fmt.Sprintf("/repos/%s/pulls/%d", qualifiedRepo, res.PRNumber)
+	if err := s.getGitHubJSON(ctx, path, 2<<20, &fetched); err != nil {
+		slog.WarnContext(ctx, "[synapse] [github] dependabot ci heal PR verification failed", "repo", qualifiedRepo, "pr", res.PRNumber, "error", err)
+		return prSelfRegistration{}, false
+	}
+	if !isSameRepoHead(qualifiedRepo, fetched.Head) ||
+		!isDependabotBranch(fetched.Head.Ref) ||
+		!strings.EqualFold(strings.TrimSpace(fetched.User.Login), "dependabot[bot]") {
 		return prSelfRegistration{}, false
 	}
 	return newSelfRegistration(s.systemChannelTarget(), "", "")

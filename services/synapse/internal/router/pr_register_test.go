@@ -313,7 +313,7 @@ func selfRegPayload(t *testing.T, action string, merged bool, branch, body, user
 		"pull_request": map[string]any{
 			"number": 42, "title": "Fix it", "merged": merged, "body": body,
 			"user": map[string]any{"login": user},
-			"head": map[string]any{"ref": branch, "sha": ownedHead},
+			"head": map[string]any{"ref": branch, "sha": ownedHead, "repo": map[string]any{"full_name": "azylman/aerial", "fork": false}},
 		},
 		"repository": map[string]any{"full_name": "azylman/aerial"},
 		"sender":     map[string]any{"login": user},
@@ -333,8 +333,8 @@ func selfRegPayload(t *testing.T, action string, merged bool, branch, body, user
 // registrations without a stored target, and with one both sides keep it.
 func TestPullRequestSelfRegistration(t *testing.T) {
 	t.Parallel()
-	dependabotCfg := Config{DefaultOwner: true, SystemChannelID: selfRegSystem}
-	botsCfg := Config{SystemChannelID: selfRegSystem, Bots: map[string]BotConfig{"aerial": {}, "agent-alpha": {}}}
+	dependabotCfg := Config{DefaultOwner: true, GitHubOwner: "azylman", SystemChannelID: selfRegSystem}
+	botsCfg := Config{GitHubOwner: "azylman", SystemChannelID: selfRegSystem, Bots: map[string]BotConfig{"aerial": {}, "agent-alpha": {}}}
 	tests := []struct {
 		name         string
 		cfg          Config
@@ -363,28 +363,28 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		{name: "dependabot branch by a human does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "octocat"},
 		{name: "dependabot without a system channel does not register", cfg: Config{DefaultOwner: true}, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]"},
 		{
-			name: "bot metadata registers under the body target and owner", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("Agent-Alpha", selfRegThread), user: "octocat",
+			name: "bot metadata registers under the body target and owner", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("Agent-Alpha", selfRegThread), user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it", Agent: "agent-alpha"}, wantOK: true,
 		},
 		{
-			name: "headless metadata registers under the headless target", cfg: botsCfg, action: ghActionSynchronize, branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "octocat",
+			name: "headless metadata registers under the headless target", cfg: botsCfg, action: ghActionSynchronize, branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it", Agent: "aerial"}, wantOK: true,
 		},
 		{
-			name: "headless metadata registers on any action", cfg: botsCfg, action: "labeled", branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "octocat",
+			name: "headless metadata registers on any action", cfg: botsCfg, action: "labeled", branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it", Agent: "aerial"}, wantOK: true,
 		},
-		{name: "headless metadata without a system channel does not register", cfg: Config{Bots: map[string]BotConfig{"aerial": {}}}, action: ghActionOpened, branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "octocat"},
+		{name: "headless metadata without a system channel does not register", cfg: Config{GitHubOwner: "azylman", Bots: map[string]BotConfig{"aerial": {}}}, action: ghActionOpened, branch: "feat", body: aerialBody("aerial", "dispatch-uuid-1"), user: "azylman"},
 		{
-			name: "metadata merge registers", cfg: botsCfg, action: ghActionClosed, merged: true, branch: "feat", body: aerialBody("aerial", selfRegThread), user: "octocat",
+			name: "metadata merge registers", cfg: botsCfg, action: ghActionClosed, merged: true, branch: "feat", body: aerialBody("aerial", selfRegThread), user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it", Agent: "aerial"}, wantOK: true,
 		},
-		{name: "metadata unmerged close does not register", cfg: botsCfg, action: ghActionClosed, branch: "feat", body: aerialBody("aerial", selfRegThread), user: "octocat"},
-		{name: "foreign bot does not register", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("gundam", selfRegThread), user: "octocat"},
-		{name: "invalid body target does not register", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("aerial", "not-a-target"), user: "octocat"},
-		{name: "target-only body needs a default owner", cfg: Config{}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "octocat"},
+		{name: "metadata unmerged close does not register", cfg: botsCfg, action: ghActionClosed, branch: "feat", body: aerialBody("aerial", selfRegThread), user: "azylman"},
+		{name: "foreign bot does not register", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("gundam", selfRegThread), user: "azylman"},
+		{name: "invalid body target does not register", cfg: botsCfg, action: ghActionOpened, branch: "feat", body: aerialBody("aerial", "not-a-target"), user: "azylman"},
+		{name: "target-only body needs a default owner", cfg: Config{GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman"},
 		{
-			name: "target-only body on a default owner registers without an owner", cfg: Config{DefaultOwner: true}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "octocat",
+			name: "target-only body on a default owner registers without an owner", cfg: Config{DefaultOwner: true, GitHubOwner: "azylman"}, action: ghActionOpened, branch: "feat", body: `<!-- aerial-pr: {"target_id":"` + selfRegThread + `"} -->`, user: "azylman",
 			want: prSelfRegistration{TargetID: selfRegThread, Title: "Fix it"}, wantOK: true,
 		},
 		{name: "plain PR does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "feat", body: "Plain PR", user: "octocat"},
