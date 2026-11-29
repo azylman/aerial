@@ -309,6 +309,40 @@ func (s *Store) attachPRTransaction(ctx context.Context, chunkID string, req Att
 	return b.ID, c.ID, b.ThreadID, nil
 }
 
+const findExistingStandalonePRSQL = `SELECT c.build_id, c.id, b.thread_id FROM vanadis_chunks c JOIN vanadis_builds b ON c.build_id = b.id WHERE c.repo = ANY($1) AND c.pr_number = $2 AND c.status != 'cancelled' LIMIT 1;`
+
+func findExistingStandalonePR(ctx context.Context, q rowQueryer, candidates []string, prNumber int) (buildID, chunkID, threadID string, found bool, err error) {
+	if len(candidates) == 0 || prNumber <= 0 {
+		return "", "", "", false, nil
+	}
+	err = q.QueryRow(ctx, findExistingStandalonePRSQL, candidates, prNumber).Scan(&buildID, &chunkID, &threadID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", false, nil
+	}
+	if err != nil {
+		return "", "", "", false, err
+	}
+	return buildID, chunkID, threadID, true, nil
+}
+
+// HasStandalonePR reports whether attachStandalonePR would match an existing
+// non-cancelled chunk for repo and prNumber instead of creating a new build.
+func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) (bool, error) {
+	if s == nil || s.db == nil {
+		return false, errors.New("database connection is nil")
+	}
+	cleanRepo := buildplan.TrimRepo(repo)
+	if cleanRepo == "" || prNumber <= 0 {
+		return false, nil
+	}
+	candidates := RepoMatchCandidates(s.gitHubOwner, cleanRepo)
+	_, _, _, found, err := findExistingStandalonePR(ctx, s.db, candidates, prNumber)
+	if err != nil {
+		return false, fmt.Errorf("find existing pr attach %s#%d: %w", cleanRepo, prNumber, err)
+	}
+	return found, nil
+}
+
 func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest) (string, string, string, error) {
 	repo := buildplan.TrimRepo(req.Repo)
 	if repo == "" {
@@ -324,17 +358,15 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 		}
 	}()
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
-	const findExisting = `SELECT c.build_id, c.id, b.thread_id FROM vanadis_chunks c JOIN vanadis_builds b ON c.build_id = b.id WHERE c.repo = ANY($1) AND c.pr_number = $2 AND c.status != 'cancelled' LIMIT 1;`
-	var existingBuildID, existingChunkID, existingThreadID string
-	fErr := tx.QueryRow(ctx, findExisting, candidates, req.PRNumber).Scan(&existingBuildID, &existingChunkID, &existingThreadID)
-	if fErr == nil {
+	existingBuildID, existingChunkID, existingThreadID, found, fErr := findExistingStandalonePR(ctx, tx, candidates, req.PRNumber)
+	if fErr != nil {
+		return "", "", "", fmt.Errorf("find existing pr attach %s#%d: %w", repo, req.PRNumber, fErr)
+	}
+	if found {
 		if cErr := tx.Commit(ctx); cErr != nil {
 			return "", "", "", fmt.Errorf("commit existing pr attach: %w", cErr)
 		}
 		return existingBuildID, existingChunkID, existingThreadID, nil
-	}
-	if !errors.Is(fErr, pgx.ErrNoRows) {
-		return "", "", "", fmt.Errorf("find existing pr attach %s#%d: %w", repo, req.PRNumber, fErr)
 	}
 	buildID := buildplan.GenerateBuildID()
 	chunkID := buildID + "-chunk-1"

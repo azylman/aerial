@@ -439,6 +439,22 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			wantClaimCalls: 0, wantMsgID: "msg-123",
 		},
 		{
+			name: "cancelled build with live chunk skips handoff claim", buildKey: "b-cancelled",
+			seedBuild:      &model.VanadisBuild{ID: "b-cancelled", ThreadID: "1576669280727077000", Status: statusCancelled, Title: "Cancelled"},
+			seedChunk:      &model.VanadisChunk{ID: "c-open", BuildID: "b-cancelled", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 107},
+			req:            store.AttachChunkPRRequest{PRNumber: 107, Repo: "aerial", Title: "Reattached PR", TargetID: "discord:1576669280727077000"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
+			wantClaimCalls: 0,
+		},
+		{
+			name: "cancelled chunk in live build claims handoff for new standalone build", buildKey: "standalone-aerial-108",
+			seedBuild:      &model.VanadisBuild{ID: "b-live", ThreadID: "1576669280727077000", Status: statusRunning, Title: "Live"},
+			seedChunk:      &model.VanadisChunk{ID: "c-cancelled", BuildID: "b-live", Repo: "aerial", Mode: "pr", Status: statusCancelled, PRNumber: 108},
+			req:            store.AttachChunkPRRequest{PRNumber: 108, Repo: "aerial", Title: "New Standalone PR", TargetID: "discord:1576669280727077000"},
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077030", Items: []string{"Fresh step"}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []string{"Fresh step"}, wantExactStart: past,
+		},
+		{
 			name: "claim error logs warning and still attaches standalone PR", buildKey: "standalone-aerial-102",
 			req:            store.AttachChunkPRRequest{PRNumber: 102, Repo: "aerial", Title: "Standalone PR Err", TargetID: "discord:1576669280727077000"},
 			claimErr:       errors.New("restate timeout"),

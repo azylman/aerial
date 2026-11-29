@@ -254,6 +254,21 @@ func (s *fakeStore) GetChunkByPR(_ context.Context, repo string, prNumber int) (
 	return &store.VanadisChunkPRLookup{}, s.done(nil, "GetChunkByPR", repo, pr)
 }
 
+func (s *fakeStore) HasStandalonePR(_ context.Context, repo string, prNumber int) (bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	pr := strconv.Itoa(prNumber)
+	if err := s.fault("HasStandalonePR", ""); err != nil {
+		return false, s.done(err, "HasStandalonePR", repo, pr)
+	}
+	for _, c := range s.chunks {
+		if prNumber > 0 && c.PRNumber == prNumber && c.Status != statusCancelled && (c.Repo == "" || c.Repo == repo) {
+			return true, s.done(nil, "HasStandalonePR", repo, pr)
+		}
+	}
+	return false, s.done(nil, "HasStandalonePR", repo, pr)
+}
+
 func (s *fakeStore) AttachChunkPR(_ context.Context, req store.AttachChunkPRRequest) (string, string, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

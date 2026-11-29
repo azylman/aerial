@@ -990,11 +990,7 @@ func (b *BuildObject) shouldClaimStandaloneHandoff(ctx restate.ObjectContext, re
 		return true, nil
 	}
 	matched, err := RunJournaled(ctx, labelAttachPR, "check-existing-pr", func(rc restate.RunContext) (bool, error) {
-		lookup, lErr := b.store.GetChunkByPR(rc, req.Repo, req.PRNumber)
-		if lErr != nil {
-			return false, lErr
-		}
-		return lookup != nil && lookup.Matched, nil
+		return b.store.HasStandalonePR(rc, req.Repo, req.PRNumber)
 	})
 	if err != nil {
 		return false, err
