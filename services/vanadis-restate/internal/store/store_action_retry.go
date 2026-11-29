@@ -73,9 +73,6 @@ func (s *Store) RetryActionChunk(ctx context.Context, req RetryActionChunkReques
 }
 
 func retryActionGraphReady(c model.VanadisChunk, chunks []model.VanadisChunk) bool {
-	if strings.TrimSpace(c.Mode) == "" {
-		c.Mode = "pr"
-	}
 	if err := buildplan.CheckChunkDependenciesReady(c, chunks); err != nil {
 		return false
 	}
@@ -151,7 +148,7 @@ func ValidRetryInstructionPair(req RetryActionChunkRequest) bool {
 
 func isRetryableMode(mode string) bool {
 	m := strings.ToLower(strings.TrimSpace(mode))
-	return m == "" || m == "pr" || m == chunkModeAction
+	return m == "pr" || m == chunkModeAction
 }
 
 func retryInstructionsMatch(req RetryActionChunkRequest, c model.VanadisChunk) bool {

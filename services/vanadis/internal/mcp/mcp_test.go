@@ -420,7 +420,6 @@ func TestMCP_Tools(t *testing.T) {
 		{"complete_chunk", "idempotency key", `{"chunk_id":"chunk-1","dispatch_id":"vanadis-chunk-1-turn-0","summary":"all green"}`, false, `"completed":true`, fxSeeded},
 
 		{"retry_action_chunk", "nil store", `{"build_id":"build-mcp-1","chunk_id":"chunk-1","expected_dispatch_id":"d1","reason":"retry"}`, true, "vanadis store not configured", fxNilStore},
-		{"retry_chunk", "nil store", `{"build_id":"build-mcp-1","chunk_id":"chunk-1","expected_dispatch_id":"d1","reason":"retry"}`, true, "vanadis store not configured", fxNilStore},
 
 		{"create_build", "nil store", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"title":"c1","instructions":"i1","depends_on":[]}]}`, true, "vanadis store not configured", fxNilStore},
 		{"create_build", "invalid thread_id", `{"thread_id":"not-a-snowflake","objective":"test obj","chunks":[{"title":"c1","instructions":"i1","depends_on":[]}]}`, true, "invalid vanadis build input", fxSeeded},

@@ -142,7 +142,7 @@ func TestBuildRetryActionConcurrent(t *testing.T) {
 			var wg sync.WaitGroup
 			for range tc.concurrent {
 				wg.Go(func() {
-					rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+					rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
 					bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, nil)
 					got, err := bo.RetryActionChunk(nil, req)
 					results <- got
@@ -204,7 +204,7 @@ func TestRetryActionDispatchRecovery(t *testing.T) {
 			f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
 			ts := httptest.NewServer(f)
 			defer ts.Close()
-			rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+			rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
 			if tc.loseJournal {
 				rt.lostAcks = map[string]error{"retry-action-reconcile": errors.New("reconcile journal lost")}
 			}
@@ -253,7 +253,7 @@ func TestRetryPRChunkDispatch(t *testing.T) {
 	f := &retryDispatchFixture{accepted: map[string]eriwire.BrainDispatchRequest{}}
 	ts := httptest.NewServer(f)
 	defer ts.Close()
-	rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}}
+	rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
 	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client()), nil, "", "example-owner", nil))
 	req := store.RetryActionChunkRequest{
 		BuildID:                 "b1",
@@ -277,4 +277,5 @@ func TestRetryPRChunkDispatch(t *testing.T) {
 	dispatch, ok := f.accepted["vanadis-c1-turn-1"]
 	require.True(t, ok)
 	require.Contains(t, dispatch.Prompt, "Instructions:\nnew pr inst\n")
+	require.True(t, rt.launched["dispatch:vanadis-c1-turn-1"])
 }

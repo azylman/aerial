@@ -68,7 +68,6 @@ func TestPostgresVanadisStore_RetryActionChunk(t *testing.T) {
 		{name: "stale identity", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "failed", StallNudges: 2}, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "cancelled parent", buildStatus: "cancelled", chunk: failed, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "pr action", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", Status: "failed", PRNumber: 12}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
-		{name: "empty mode", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "", Repo: "aerial", PRNumber: 12, Status: "failed"}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
 		{name: "cancelled selected", buildStatus: "failed", chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "cancelled"}, expected: "vanadis-c1-turn-0", wantErr: true},
 		{name: "failed sibling accepted", buildStatus: "failed", chunk: failed, siblings: []model.VanadisChunk{{ID: "c2", Status: "failed"}}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
 		{name: "cancelled sibling accepted", buildStatus: "failed", chunk: failed, siblings: []model.VanadisChunk{{ID: "c2", Status: "cancelled"}}, expected: "vanadis-c1-turn-0", wantStatus: "pending", wantGeneration: 1},
