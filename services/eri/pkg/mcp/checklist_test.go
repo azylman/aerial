@@ -77,7 +77,7 @@ func TestChecklistMCPHandler_Protocol(t *testing.T) {
 		{
 			name:       "non-loopback remote addr is rejected",
 			body:       `{"jsonrpc":"2.0","id":1,"method":"initialize"}`,
-			remoteAddr: "10.0.0.5:12345",
+			remoteAddr: "192.0.2.5:12345",
 			wantStatus: http.StatusForbidden,
 		},
 	}
