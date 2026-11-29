@@ -20,11 +20,16 @@ All contributions to `azylman/aerial` must remain **100% generic and reusable** 
 
 - **Go 1.27**
 - **Bazel** (for `MODULE.bazel` builds and OCI image targets)
+- **`golangci-lint`** (required by `./scripts/verify.sh` when Go packages are modified)
+- **PostgreSQL 19 with `pgvector`** (`initdb` and `pg_ctl` for `pkg/pgtest` database-backed tests; must run as a non-root user)
 - **Git**
 
-Run the repository verification script before submitting any change:
+See `services/github-runner/Dockerfile` for the reference CI environment setup.
+
+Run the repository verification script on staged changes before committing:
 
 ```bash
+git add -A
 ./scripts/verify.sh --staged
 ```
 
@@ -38,6 +43,6 @@ Run the repository verification script before submitting any change:
 ## External & Fork Pull Request Workflow
 
 1. Fork `azylman/aerial` and create a feature branch from `main`.
-2. Make your changes, run `./scripts/verify.sh --staged` and relevant tests locally, and commit with a clear message.
+2. Make your changes, stage them with `git add`, run `./scripts/verify.sh --staged` and relevant tests locally (note that `verify.sh` may reformat and re-stage Go files), and then commit with a clear message.
 3. Open a Pull Request against `main` using the PR template.
 4. **CI & Review**: Automated CI checks on fork PRs run without repository secrets. A maintainer must approve workflow runs and review the PR before it can be merged.
