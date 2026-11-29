@@ -23,19 +23,20 @@ import (
 )
 
 const (
-	prCIFailed          = "ci_failed"
-	prClosedUnmerged    = "closed_unmerged"
-	prMerged            = "merged"
-	prOpen              = "open"
-	statusDeploying     = "deploying"
-	statusDeployed      = "deployed"
-	ghEventPullRequest  = "pull_request"
-	ghEventCheckRun     = "check_run"
-	ghEventWorkflowRun  = "workflow_run"
-	ghActionSynchronize = "synchronize"
-	ghActionOpened      = "opened"
-	ghActionClosed      = "closed"
-	ghActionReopened    = "reopened"
+	prCIFailed               = "ci_failed"
+	prClosedUnmerged         = "closed_unmerged"
+	prMerged                 = "merged"
+	prOpen                   = "open"
+	statusDeploying          = "deploying"
+	statusDeployed           = "deployed"
+	ghEventPullRequest       = "pull_request"
+	ghEventPullRequestReview = "pull_request_review"
+	ghEventCheckRun          = "check_run"
+	ghEventWorkflowRun       = "workflow_run"
+	ghActionSynchronize      = "synchronize"
+	ghActionOpened           = "opened"
+	ghActionClosed           = "closed"
+	ghActionReopened         = "reopened"
 )
 
 // GitHubIssueComment represents a comment on a GitHub issue or pull request.
@@ -250,6 +251,24 @@ type GitHubPullRequestPayload struct {
 	Sender struct {
 		Login string `json:"login"`
 	} `json:"sender"`
+}
+
+type GitHubPRReview struct {
+	ID       int64  `json:"id"`
+	State    string `json:"state"`
+	CommitID string `json:"commit_id"`
+	User     struct {
+		Login string `json:"login"`
+	} `json:"user"`
+}
+
+type GitHubPullRequestReviewPayload struct {
+	Action      string            `json:"action"`
+	Review      GitHubPRReview    `json:"review"`
+	PullRequest GitHubPullRequest `json:"pull_request"`
+	Repository  struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
 }
 
 type GitHubCheckRunPR struct {

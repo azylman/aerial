@@ -49,6 +49,8 @@ func (s *RouterServer) processRestateOwnedGitHubEvent(ctx context.Context, event
 		return s.processGitHubPingEvent(delivery, body, res)
 	case ghEventPullRequest:
 		return s.processOwnedPullRequest(ctx, delivery, body, res)
+	case ghEventPullRequestReview:
+		return s.processOwnedPullRequestReview(ctx, delivery, body, res)
 	case ghEventCheckRun:
 		return s.processOwnedCheckRun(ctx, delivery, body, res)
 	case ghEventWorkflowRun:
@@ -146,11 +148,37 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		}
 	case "auto_merge_disabled":
 		return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
+	case "ready_for_review", "edited":
+		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
+		return res, nil
 	default:
 		return res, nil
 	}
 	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
 		return nil, err
+	}
+	switch res.Action {
+	case ghActionOpened, ghActionReopened, ghActionSynchronize:
+		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
+	}
+	return res, nil
+}
+
+func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
+	var p GitHubPullRequestReviewPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, fmt.Errorf("unmarshal pull_request_review payload: %w", err)
+	}
+	res.Repo = p.Repository.FullName
+	res.Action = p.Action
+	res.PRNumber = p.PullRequest.Number
+	res.Branch = p.PullRequest.Head.Ref
+	res.HeadSHA = p.PullRequest.Head.SHA
+	res.ResolutionSource = "pull_request_review_payload"
+	slog.InfoContext(ctx, "[synapse] [restate] pull_request_review", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "delivery", delivery)
+	switch strings.ToLower(strings.TrimSpace(res.Action)) {
+	case "submitted", "dismissed":
+		s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest)
 	}
 	return res, nil
 }
