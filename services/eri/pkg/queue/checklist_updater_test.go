@@ -402,10 +402,12 @@ func TestChecklistUpdater_CoalesceAndTransportRecovery(t *testing.T) {
 	}
 
 	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(time.Hour)...)
+	// Consume startOnce so this block exercises flushOnce deterministically with a single flusher.
+	u.startOnce.Do(func() {})
 	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step A", "Step B"}, Start: 1}); err != nil {
 		t.Fatalf("Apply 1: %v", err)
 	}
-	waitForSpyEvent(t, spy.notifyCh)
+	u.flushOnce(false)
 
 	// Repeating an identical Start marks dirty, but flushOnce(false) skips the edit because renderKey is unchanged.
 	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
@@ -500,5 +502,79 @@ func TestChecklistUpdater_RedactsSecretsBeforeTruncation(t *testing.T) {
 	secretPrefix := testSecret[:12]
 	if strings.Contains(embed.Description, secretPrefix) {
 		t.Fatalf("secret prefix %q leaked into description: %s", secretPrefix, embed.Description)
+	}
+}
+
+func TestChecklistUpdater_SlowOnActivateFlushAndStopRace(t *testing.T) {
+	t.Parallel()
+
+	spy := newChecklistTransportSpy()
+	activateEntered := make(chan struct{})
+	activateRelease := make(chan struct{})
+	u := NewChecklistUpdater(nil, "chan-1", func() {
+		close(activateEntered)
+		<-activateRelease
+	}, spy.options(0)...)
+
+	applyDone := make(chan struct{})
+	go func() {
+		defer close(applyDone)
+		if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+			t.Errorf("Apply error: %v", err)
+		}
+	}()
+
+	<-activateEntered
+	u.FlushAndStop(ChecklistOutcomeCompleted)
+	close(activateRelease)
+	<-applyDone
+
+	sent, edited := spy.counts()
+	if sent != 1 || edited != 0 {
+		t.Errorf("expected exactly 1 final send and 0 edits, got sent=%d edited=%d", sent, edited)
+	}
+	final := spy.lastEmbed()
+	if final == nil || final.Title != "Finished" {
+		t.Errorf("expected final embed with title Finished, got %+v", final)
+	}
+}
+
+func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
+	t.Parallel()
+
+	for range 50 {
+		spy := newChecklistTransportSpy()
+		u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+				t.Errorf("Apply error: %v", err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			u.FlushAndStop(ChecklistOutcomeCompleted)
+		}()
+		close(start)
+		wg.Wait()
+
+		sent, edited := spy.counts()
+		if u.IsActive() {
+			if sent < 1 || edited > 1 {
+				t.Fatalf("unexpected transport counts when Apply won: sent=%d edited=%d", sent, edited)
+			}
+			final := spy.lastEmbed()
+			if final == nil || final.Title != "Finished" {
+				t.Fatalf("expected final embed with title Finished, got %+v", final)
+			}
+		} else if sent != 0 || edited != 0 {
+			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
+		}
 	}
 }
