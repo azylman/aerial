@@ -570,12 +570,15 @@ func (b *recordingChunkBus) Publish(_ context.Context, subject, _ string, data a
 func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 	t.Parallel()
 	const (
-		head      = "abcdef1234567"
-		openPR    = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
-		movedPR   = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
-		pauseMsg  = "🛑 [aerial#42] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision."
-		buildWake = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Fix CI\n\nBuild encountered failures.\nChunk 1 failed: ci_remediation_no_outcome [c1]"
+		head       = "abcdef1234567"
+		openPR     = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
+		movedPR    = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
+		pauseMsg   = "🛑 [aerial#42] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision."
+		buildWake  = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Fix CI\n\nBuild encountered failures.\nChunk 1 failed: ci_remediation_no_outcome [c1]"
+		resumeNote = "Chunk 1 CI fix-up turn ended without an outcome — automatic resume dispatched"
 	)
+	initialID := executor.CIRemediationDispatchID("c1", head, 2)
+	resumeID := executor.CIRemediationResumeDispatchID("c1", head, 2)
 	ciFailed := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "ci_failed", PRNumber: 42, CIFailCount: 2, Repo: "aerial", Title: "Chunk 1"}
 	tests := []struct {
 		name, dispatchID, status, prBody string
@@ -584,13 +587,17 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 		wantFailReason, wantMsg          string
 		wantPrompts                      []string
 		wantGitHubCalls                  int32
+		wantResumeDispatch               bool
 	}{
-		{"completed fix-up on unchanged head pauses and wakes", executor.CIRemediationDispatchID("c1", head, 2), "completed", openPR, 200, false, "ci_remediation_no_outcome", pauseMsg, []string{buildWake}, 1},
-		{"fix-up that pushed is a no-op", executor.CIRemediationDispatchID("c1", head, 2), "completed", movedPR, 200, false, "", "", nil, 1},
-		{"stale attempt is a no-op", executor.CIRemediationDispatchID("c1", head, 1), "completed", openPR, 200, false, "", "", nil, 0},
-		{"non-cifail dispatch keeps no-pr path", "vanadis-c1-turn-0", "completed", openPR, 200, false, "", "", nil, 0},
-		{"conflict dispatch keeps no-pr path", executor.ConflictRemediationDispatchID("c1", head), "completed", openPR, 200, false, "", "", nil, 0},
-		{"github client error is terminal", executor.CIRemediationDispatchID("c1", head, 2), "completed", `{"message":"Forbidden"}`, 403, true, "", "", nil, 1},
+		{"initial verdictless fix-up dispatches automatic resume", initialID, "completed", openPR, 200, false, "", "", nil, 1, true},
+		{"resume fix-up on unchanged head pauses and wakes", resumeID, "completed", openPR, 200, false, "ci_remediation_no_outcome", pauseMsg, []string{buildWake}, 1, false},
+		{"initial fix-up that pushed is a no-op", initialID, "completed", movedPR, 200, false, "", "", nil, 1, false},
+		{"resume fix-up that pushed is a no-op", resumeID, "completed", movedPR, 200, false, "", "", nil, 1, false},
+		{"stale attempt is a no-op", executor.CIRemediationDispatchID("c1", head, 1), "completed", openPR, 200, false, "", "", nil, 0, false},
+		{"stale resume attempt is a no-op", executor.CIRemediationResumeDispatchID("c1", head, 1), "completed", openPR, 200, false, "", "", nil, 0, false},
+		{"non-cifail dispatch keeps no-pr path", "vanadis-c1-turn-0", "completed", openPR, 200, false, "", "", nil, 0, false},
+		{"conflict dispatch keeps no-pr path", executor.ConflictRemediationDispatchID("c1", head), "completed", openPR, 200, false, "", "", nil, 0, false},
+		{"github client error is terminal", initialID, "completed", `{"message":"Forbidden"}`, 403, true, "", "", nil, 1, false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -607,10 +614,17 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 			pgStore := seededStoreOnly(t, []model.VanadisBuild{build}, []model.VanadisChunk{ciFailed})
 			st := &faultStore{VanadisStore: pgStore}
 			var prompts []string
-			eri := &mockEriClient{promptFn: func(_ context.Context, _, prompt string) error {
-				prompts = append(prompts, prompt)
-				return nil
-			}}
+			var widgetBanners []string
+			eri := &mockEriClient{
+				promptFn: func(_ context.Context, _, prompt string) error {
+					prompts = append(prompts, prompt)
+					return nil
+				},
+				widgetFn: func(_ context.Context, req executor.StatusWidgetRequest) (string, error) {
+					widgetBanners = append(widgetBanners, req.Banner)
+					return "w1", nil
+				},
+			}
 			exec := executor.NewExecutor("", eri, &deploymentEventRecorder{}, "token", "example-owner", api.Client())
 			exec.GitHubAPIURL = api.URL
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
@@ -624,6 +638,17 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
 			assert.Equal(t, tc.wantPrompts, prompts)
 			assert.Equal(t, tc.wantGitHubCalls, calls.Load())
+			if tc.wantResumeDispatch {
+				require.NotNil(t, eri.LastDispatch)
+				assert.Equal(t, resumeID, eri.LastDispatch.ID)
+				assert.False(t, eri.LastDispatch.SkipIfActive)
+				assert.Contains(t, widgetBanners, resumeNote)
+			} else {
+				assert.Nil(t, eri.LastDispatch)
+			}
+			_, chunks := loadBuild(t, pgStore, "b1")
+			require.Len(t, chunks, 1)
+			assert.Equal(t, 2, chunks[0].CIFailCount)
 		})
 	}
 }

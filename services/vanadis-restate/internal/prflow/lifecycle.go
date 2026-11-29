@@ -302,16 +302,16 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 // ended without pushing, overriding RoboRev, or calling fail_chunk.
 const CIRemediationNoOutcomeReason = "ci_remediation_no_outcome"
 
-// HandleCIRemediationTurnEnded pauses the chunk when the current CI fix-up turn
-// ended verdictless and nothing moved: the chunk is still ci_failed on the same
-// attempt, the PR is open on the dispatched head, and (for RoboRev failures) no
-// override is recorded on that head. Every other case is a no-op because some
-// other path already acted.
+// HandleCIRemediationTurnEnded resumes once or pauses the chunk when the
+// current CI fix-up turn ended verdictless and nothing moved: the chunk is
+// still ci_failed on the same attempt, the PR is open on the dispatched head,
+// and (for RoboRev failures) no override is recorded on that head. Every other
+// case is a no-op because some other path already acted.
 func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkID, dispatchID string) error {
 	if f == nil || f.Store == nil || f.Exec == nil {
 		return nil
 	}
-	headSHA, attempt, ok := executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
+	headSHA, attempt, isResume, ok := executor.ParseCIRemediationDispatchID(chunkID, dispatchID)
 	if !ok || headSHA == "" {
 		return nil
 	}
@@ -327,7 +327,7 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 	if !isEligibleCIRemediationChunk(chunk, attempt) || hasActiveChunkCheck(chunk) {
 		return nil
 	}
-	liveHead, open, err := f.Exec.LivePRState(ctx, chunk.Repo, chunk.PRNumber)
+	liveHead, liveBranch, open, err := f.Exec.LivePRHeadState(ctx, chunk.Repo, chunk.PRNumber)
 	if err != nil {
 		return err
 	}
@@ -348,8 +348,25 @@ func (f *Flow) HandleCIRemediationTurnEnded(ctx context.Context, buildID, chunkI
 	if active {
 		return nil
 	}
+	if !isResume {
+		return f.dispatchCIRemediationResume(ctx, bld, chunks, chunk, headSHA, liveBranch, attempt)
+	}
 	content := fmt.Sprintf("🛑 [%s#%d] CI fix-up turn ended without pushing a fix, recording an override, or calling fail_chunk. Chunk paused for a decision.", chunk.Repo, chunk.PRNumber)
 	return f.pauseChunk(ctx, chunkID, CIRemediationNoOutcomeReason, content, "CI fix-up turn ended without an outcome — awaiting a decision")
+}
+
+func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch string, attempt int) error {
+	resumeDispatchID := executor.CIRemediationResumeDispatchID(chunk.ID, headSHA, attempt)
+	resumePrompt := executor.FormatCIRemediationResumePrompt(chunk, headSHA, branch, resumeDispatchID)
+	// eri dedupes by dispatch ID, so never skip: a dropped resume would pause prematurely.
+	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, resumeDispatchID, resumePrompt, false); err != nil {
+		return err
+	}
+	banner := fmt.Sprintf("Chunk %d CI fix-up turn ended without an outcome — automatic resume dispatched", chunk.ChunkIndex+1)
+	if _, sErr := f.Exec.SyncBuildWidget(ctx, f.Store, *bld, chunks, banner); sErr != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] sync build widget warning", "error", sErr)
+	}
+	return nil
 }
 
 func isEligibleCIRemediationChunk(chunk model.VanadisChunk, attempt int) bool {
