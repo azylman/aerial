@@ -436,6 +436,7 @@ func (te *turnExecution) buildTurnPrompt(ctx context.Context) {
 		ChannelInstructions:    instructions,
 		InjectedHookContext:    te.injectedHookContext,
 		Timezone:               tz,
+		NoProgressCards:        te.policy.NoProgressCards,
 	})
 	trace.SpanFromContext(ctx).SetAttributes(attrPromptColdStart.Bool(isColdStart), attrPromptChars.Int(len(te.turnPrompt)))
 }

@@ -54,6 +54,8 @@ type AttemptInput struct {
 	LastError string `json:"last_error,omitempty"`
 	// Usage is the token usage of the turn's earlier runs, folded into the success telemetry.
 	Usage runner.TokenUsage `json:"usage"`
+	// Checklist carries an active checklist's items and message ID across retries and auto-resumes.
+	Checklist *ChecklistSnapshot `json:"checklist,omitempty"`
 }
 
 // AttemptTelemetry is one attempt's duration and token usage.
@@ -64,15 +66,16 @@ type AttemptTelemetry struct {
 
 // AttemptResult is how one attempt ended.
 type AttemptResult struct {
-	Kind           string           `json:"kind"`
-	BackoffMs      int64            `json:"backoff_ms,omitempty"`
-	Reason         string           `json:"reason,omitempty"`
-	Stderr         string           `json:"stderr,omitempty"`
-	SessionID      string           `json:"session_id,omitempty"`
-	AutoResumes    int              `json:"auto_resumes"`
-	DrainedIDs     []string         `json:"drained_ids,omitempty"`
-	DrainedPrompts []string         `json:"drained_prompts,omitempty"`
-	Telemetry      AttemptTelemetry `json:"telemetry"`
+	Kind           string             `json:"kind"`
+	BackoffMs      int64              `json:"backoff_ms,omitempty"`
+	Reason         string             `json:"reason,omitempty"`
+	Stderr         string             `json:"stderr,omitempty"`
+	SessionID      string             `json:"session_id,omitempty"`
+	AutoResumes    int                `json:"auto_resumes"`
+	DrainedIDs     []string           `json:"drained_ids,omitempty"`
+	DrainedPrompts []string           `json:"drained_prompts,omitempty"`
+	Telemetry      AttemptTelemetry   `json:"telemetry"`
+	Checklist      *ChecklistSnapshot `json:"checklist,omitempty"`
 }
 
 // failureKind is the category of a failed lease attempt in the TurnRunner attempt step.
@@ -270,19 +273,21 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	turnCtx, turnCancel := context.WithCancel(ctx)
 	defer turnCancel()
 	te := &turnExecution{
-		pool:       p,
-		threadID:   in.ThreadID,
-		turnID:     in.TurnID,
-		execStart:  time.Now().UTC(),
-		wakeIdx:    -1,
-		stopTyping: func() {},
-		turnCtx:    turnCtx,
-		turnCancel: turnCancel,
+		pool:              p,
+		threadID:          in.ThreadID,
+		turnID:            in.TurnID,
+		execStart:         time.Now().UTC(),
+		wakeIdx:           -1,
+		stopTyping:        func() {},
+		turnCtx:           turnCtx,
+		turnCancel:        turnCancel,
+		checklistSnapshot: in.Checklist,
 	}
 
 	// (a) Begin first: it may wait out an orphaned closure of this turn that records the outcome.
 	release, ok := p.turns.Begin(ctx, in.TurnID, te)
 	if !ok {
+		te.flushChecklist(ChecklistOutcomeError)
 		if p.turns.Tombstoned(in.TurnID) {
 			return AttemptResult{Kind: AttemptKindAborted, Reason: CancelledByOperatorReason}, attemptInterruptedError(in.TurnID)
 		}
@@ -299,14 +304,19 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	// (b) Re-read the rows after Begin.
 	ids, recorded, err := subj.load(ctx, s, te)
 	if err != nil {
+		te.flushChecklist(ChecklistOutcomeError)
 		return AttemptResult{}, err
 	}
 	if len(ids) == 0 {
+		if recorded != OutcomeCompleted {
+			te.flushChecklist(ChecklistOutcomeError)
+		}
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.
 	if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
+		te.flushChecklist(ChecklistOutcomeError)
 		return res, err
 	}
 
@@ -370,6 +380,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	te.injectedHookContext = in.Prep.InjectedContext
 	te.turnAttempted = true
 	te.hookMetadata = hookMetadataAny(in.Prep.HookMetadata)
+	te.checklistSnapshot = in.Checklist
 
 	_, span := startTurnSpan(ctx, p.tracer(), turnSpanSpec{
 		items:          subj.traceItems(te),
@@ -566,6 +577,7 @@ func (te *turnExecution) resumeAttempt(st attemptOutcomeState, base AttemptResul
 	base.Kind = AttemptKindResume
 	base.AutoResumes++
 	base.SessionID = te.currentSessionID
+	base.Checklist = te.pauseChecklist()
 	te.logf("[YieldTrap] Intercepted background command exit for thread %s in session %s (auto-resume %d/%d): auto-resuming turn.",
 		te.threadID, te.currentSessionID, base.AutoResumes, MaxYieldTrapAutoResumes)
 	metrics.RecordYieldTrap("resumed", "stderr_signature", model)
@@ -599,16 +611,19 @@ func (p *WorkerPool) failAttempt(ctx context.Context, s db.Store, te *turnExecut
 			te.lease.MarkDirty()
 		}
 		base.Kind, base.BackoffMs = AttemptKindRetry, retryBackoff(f.ordinal, p.cfg.BackoffBase).Milliseconds()
+		base.Checklist = te.pauseChecklist()
 		return base, nil
 	case classCapacityRetry:
 		resetDur, _ := runner.ExtractQuotaResetDuration(f.errDetail, f.stderr)
 		base.Kind, base.BackoffMs = AttemptKindRetry, capacityRetryDelay(f.ordinal, resetDur, p.cfg.RetryDelayOverride).Milliseconds()
+		base.Checklist = te.pauseChecklist()
 		return base, nil
 	case classSessionCorrupt:
 		metrics.RecordRunnerError("session_corrupt", f.model)
 		te.deliverFailureNotice(f.cfg.agyBin, f.cfg.apiKey, f.errDetail, f.stderr, "session reset due to context corruption", "session reset notice")
 		te.rotateSessionID(te.threadID, "")
 		base.Kind, base.BackoffMs, base.SessionID = AttemptKindRetry, retryBackoff(f.ordinal, p.cfg.BackoffBase).Milliseconds(), ""
+		base.Checklist = te.pauseChecklist()
 		return base, nil
 	case classQuotaPause, classCapacityExhausted:
 		// Today's quota side effects: notice, global lockout (and haro retry for quota pauses), rows FAILED.

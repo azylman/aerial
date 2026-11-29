@@ -766,6 +766,15 @@ func (p *WorkerPool) PublishDispatchOutcome(ctx context.Context, dispatchID stri
 	return p.publishDispatchOutcome(pubCtx, *d, status, errMsg, startedAt, completedAt)
 }
 
+// FinalizeChecklistError marks a carried checklist snapshot as Interrupted when a turn terminates between attempts.
+func (p *WorkerPool) FinalizeChecklistError(threadID string, snap *ChecklistSnapshot) {
+	if p == nil || snap == nil || len(snap.Items) == 0 {
+		return
+	}
+	cu := NewChecklistUpdater(p.getDiscordSession(), threadID, nil, WithChecklistSnapshot(snap))
+	cu.FlushAndStop(ChecklistOutcomeError)
+}
+
 // StopBurstTurn is the stop-turn step of a cancelled burst: it stops the turn on this pod (killing
 // its agent process) and records its still-active rows FAILED "cancelled by operator", without a
 // failure notice. A replay finds the rows terminal and writes nothing.

@@ -58,6 +58,25 @@ func TestFormatToolStatus(t *testing.T) {
 	}
 }
 
+func TestFormatToolActivity(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name                  string
+		toolName, commandName string
+		expected              string
+	}{
+		{name: "long command truncated to 28 runes", toolName: "run_command", commandName: "123456789012345678901234567890", expected: "⚡ Executing `1234567890123456789012345678`..."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := FormatToolActivity(tt.toolName, tt.commandName); got != tt.expected {
+				t.Errorf("FormatToolActivity(%q, %q) = %q, want %q", tt.toolName, tt.commandName, got, tt.expected)
+			}
+		})
+	}
+}
+
 type statusUpdaterHarness struct {
 	sends, edits, deletes atomic.Int32
 	lastText              atomic.Pointer[string]

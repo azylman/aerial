@@ -1,7 +1,10 @@
 package queue
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"sync"
@@ -10,8 +13,12 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
+	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 type checklistTransportSpy struct {
@@ -585,4 +592,354 @@ func TestChecklistUpdater_ConcurrentApplyFlushAndStopRace(t *testing.T) {
 			t.Fatalf("expected 0 transport calls when FlushAndStop won before activation, got sent=%d edited=%d", sent, edited)
 		}
 	}
+}
+
+func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
+	t.Parallel()
+
+	var nilUpdater *ChecklistUpdater
+	nilUpdater.SetFallbackStatusLine("ignored")
+
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	// Ignored before activation.
+	u.SetFallbackStatusLine("⚡ Reading `a.go`...")
+
+	if _, err := u.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "Reading `a.go`") {
+		t.Fatalf("expected pre-activation fallback line to be ignored, got %+v", got)
+	}
+
+	// Fallback renders when prose statusLine is empty.
+	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
+		t.Fatalf("expected fallback status line in embed, got %+v", got)
+	}
+
+	// Mid-turn prose takes precedence over fallback and collapses newlines inside blockquote.
+	u.SetStatusLine("Updating\n\nhandler   wiring")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> Updating handler wiring") || strings.Contains(got.Description, "Editing `app.go`") {
+		t.Fatalf("expected collapsed prose status line to override fallback, got %+v", got)
+	}
+
+	// Clearing prose falls back to fallbackStatusLine.
+	u.SetStatusLine("")
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || !strings.Contains(got.Description, "> ⚡ Editing `app.go`...") {
+		t.Fatalf("expected fallback status line after clearing prose, got %+v", got)
+	}
+
+	// Completing all steps clears both statusLine and fallbackStatusLine.
+	u.SetStatusLine("Finishing up")
+	waitForSpyEvent(t, spy.notifyCh)
+	if _, err := u.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil {
+		t.Fatalf("Apply done error: %v", err)
+	}
+	waitForSpyEvent(t, spy.notifyCh)
+	if got := spy.lastEmbed(); got == nil || strings.Contains(got.Description, "\n> ") {
+		t.Fatalf("expected status lines cleared when all steps completed, got %+v", got)
+	}
+	u.mu.Lock()
+	if u.statusLine != "" || u.fallbackStatusLine != "" {
+		t.Fatalf("expected both statusLine and fallbackStatusLine cleared, got %q / %q", u.statusLine, u.fallbackStatusLine)
+	}
+	u.mu.Unlock()
+}
+
+type checklistWiringLease struct {
+	registry   *runner.ActiveTurnRegistry
+	daemonID   string
+	sawHandler bool
+	applyReply string
+}
+
+func (*checklistWiringLease) SessionID() string         { return "sess-1" }
+func (*checklistWiringLease) PreviousSessionID() string { return "" }
+func (*checklistWiringLease) IsCold() bool              { return false }
+func (*checklistWiringLease) IsEphemeral() bool         { return false }
+func (*checklistWiringLease) TurnCount() int            { return 1 }
+func (*checklistWiringLease) MarkDirty()                {}
+func (*checklistWiringLease) Release() error            { return nil }
+
+func (l *checklistWiringLease) Execute(_ context.Context, turn *runner.TurnContext) (*runner.TurnResult, error) {
+	h := l.registry.ChecklistHandler(l.daemonID)
+	l.sawHandler = h != nil
+	if h != nil {
+		reply, err := h.HandleChecklist(runner.ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1})
+		if err != nil {
+			return nil, err
+		}
+		l.applyReply = reply
+	}
+	if turn != nil && turn.Sink != nil {
+		turn.Sink.OnTextDelta("done")
+		turn.Sink.OnResult(&runner.TurnResult{Response: "done", ConversationID: "sess-1"})
+	}
+	return &runner.TurnResult{Response: "done", ConversationID: "sess-1"}, nil
+}
+
+func TestExecuteLeaseAttemptCtx_ChecklistWiring(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name            string
+		noProgressCards bool
+		burst           []db.Message
+		dispatch        *db.Dispatch
+		wantHandler     bool
+		wantReply       string
+	}{
+		{
+			name:        "enabled discord turn wires checklist handler and stops status updater",
+			burst:       []db.Message{{ID: "m1", AuthorID: "user-1", Content: "hi"}},
+			wantHandler: true,
+			wantReply:   "ok",
+		},
+		{
+			name:            "suppressed channel skips checklist handler",
+			noProgressCards: true,
+			burst:           []db.Message{{ID: "m2", AuthorID: "user-1", Content: "hi"}},
+			wantHandler:     false,
+		},
+		{
+			name:        "http client burst skips checklist handler",
+			burst:       []db.Message{{ID: "m3", AuthorID: httpClientAuthorID, Content: "hi"}},
+			wantHandler: false,
+		},
+		{
+			name:        "dispatch turn skips checklist handler",
+			dispatch:    &db.Dispatch{ID: "disp-1"},
+			wantHandler: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			registry := runner.NewActiveTurnRegistry()
+			daemonID := "daemon-checklist-test"
+			registry.Set(runner.ActiveTurn{DaemonID: daemonID, TurnID: "turn-1"}, trace.SpanContext{})
+
+			pool := NewWorkerPool(WorkerPoolConfig{
+				ActiveTurns: registry,
+			})
+			statusUpdater := NewStatusUpdater(nil, "thread-1", true, func(u *StatusUpdater) {
+				u.sendFunc = func(_, _ string) (string, error) { return "status-msg-1", nil }
+				u.editFunc = func(_, _, _ string) error { return nil }
+				u.deleteFunc = func(_, _ string) error { return nil }
+			})
+			defer statusUpdater.Stop()
+
+			lease := &checklistWiringLease{registry: registry, daemonID: daemonID}
+			te := &turnExecution{
+				pool:             pool,
+				threadID:         "thread-1",
+				burst:            tc.burst,
+				dispatch:         tc.dispatch,
+				policy:           config.ChannelPolicy{NoProgressCards: tc.noProgressCards},
+				lease:            lease,
+				activeTurnDaemon: daemonID,
+				statusUpdater:    statusUpdater,
+			}
+
+			_, _, _, execErr := te.executeLeaseAttemptCtx(context.Background(), "test-model", "prompt")
+			if execErr != nil {
+				t.Fatalf("executeLeaseAttemptCtx error = %v", execErr)
+			}
+			defer te.stopIndicators()
+
+			if lease.sawHandler != tc.wantHandler {
+				t.Errorf("sawHandler = %v, want %v", lease.sawHandler, tc.wantHandler)
+			}
+			if lease.applyReply != tc.wantReply {
+				t.Errorf("applyReply = %q, want %q", lease.applyReply, tc.wantReply)
+			}
+			if gotAfter := registry.ChecklistHandler(daemonID); gotAfter != nil {
+				t.Errorf("expected ChecklistHandler cleared after attempt exit, got %v", gotAfter)
+			}
+			if tc.wantHandler {
+				if te.checklistUpdater == nil || !te.checklistUpdater.IsActive() {
+					t.Fatalf("expected active checklistUpdater on enabled turn")
+				}
+				statusUpdater.mu.Lock()
+				disabled := statusUpdater.disabled
+				statusUpdater.mu.Unlock()
+				if !disabled {
+					t.Errorf("expected StatusUpdater to be disabled/deleted on checklist activation")
+				}
+			} else if te.checklistUpdater != nil {
+				t.Errorf("expected nil checklistUpdater when suppressed, got %v", te.checklistUpdater)
+			}
+		})
+	}
+}
+
+func TestChecklistUpdater_PauseAndRestoreAcrossAttempts(t *testing.T) {
+	t.Parallel()
+
+	spy1 := newChecklistTransportSpy()
+	u1 := NewChecklistUpdater(nil, "chan-1", nil, spy1.options(0)...)
+	if _, err := u1.Apply(ChecklistInput{Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply error: %v", err)
+	}
+	waitForSpyEvent(t, spy1.notifyCh)
+
+	snap := u1.StopWithoutFinalize()
+	if snap == nil || len(snap.Items) != 2 || snap.MessageID == "" {
+		t.Fatalf("expected non-empty snapshot with message ID, got %+v", snap)
+	}
+	if got := spy1.lastEmbed(); got == nil || got.Title != "Working..." {
+		t.Fatalf("expected paused card title Working..., got %+v", got)
+	}
+
+	// Next attempt restores snapshot and edits the same message on done without needing steps again.
+	var editedIDs []string
+	var sentCount int
+	var mu sync.Mutex
+	u2 := NewChecklistUpdater(nil, "chan-1", nil,
+		WithChecklistCoalesceDelay(0),
+		WithChecklistSnapshot(snap),
+		WithChecklistSendFunc(func(_ string, _ *discordgo.MessageEmbed) (string, error) {
+			mu.Lock()
+			sentCount++
+			mu.Unlock()
+			return "unexpected-new-msg", nil
+		}),
+		WithChecklistEditFunc(func(_, msgID string, _ *discordgo.MessageEmbed) error {
+			mu.Lock()
+			editedIDs = append(editedIDs, msgID)
+			mu.Unlock()
+			return nil
+		}),
+	)
+	if reply, err := u2.Apply(ChecklistInput{Done: []int{1, 2}}); err != nil || reply != "ok" {
+		t.Fatalf("resumed Apply(Done) = (%q, %v), want (ok, nil)", reply, err)
+	}
+	u2.FlushAndStop(ChecklistOutcomeCompleted)
+
+	mu.Lock()
+	defer mu.Unlock()
+	if sentCount != 0 {
+		t.Errorf("expected 0 new sends on restored checklist, got %d", sentCount)
+	}
+	if len(editedIDs) == 0 || editedIDs[0] != snap.MessageID {
+		t.Errorf("expected edits on %q, got %v", snap.MessageID, editedIDs)
+	}
+}
+
+type recordedDiscordEdit struct {
+	method string
+	path   string
+	titles []string
+}
+
+func newRecordingDiscordSession(t *testing.T) (*discordgo.Session, *[]recordedDiscordEdit, *sync.Mutex) {
+	t.Helper()
+	var mu sync.Mutex
+	var reqs []recordedDiscordEdit
+	sess, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	sess.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			bodyBytes, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				return nil, readErr
+			}
+			var payload struct {
+				Embeds []discordgo.MessageEmbed `json:"embeds"`
+			}
+			if err := json.Unmarshal(bodyBytes, &payload); err != nil {
+				return nil, err
+			}
+			titles := make([]string, 0, len(payload.Embeds))
+			for _, e := range payload.Embeds {
+				titles = append(titles, e.Title)
+			}
+			mu.Lock()
+			reqs = append(reqs, recordedDiscordEdit{
+				method: r.Method,
+				path:   r.URL.Path,
+				titles: titles,
+			})
+			mu.Unlock()
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":"msg-carried-1"}`)),
+			}, nil
+		}),
+	}
+	return sess, &reqs, &mu
+}
+
+func assertSingleInterruptedEdit(t *testing.T, mu *sync.Mutex, reqs *[]recordedDiscordEdit, threadID, msgID string) {
+	t.Helper()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(*reqs) != 1 {
+		t.Fatalf("expected 1 Discord HTTP request, got %d: %+v", len(*reqs), *reqs)
+	}
+	req := (*reqs)[0]
+	wantPathSuffix := "/channels/" + threadID + "/messages/" + msgID
+	if req.method != http.MethodPatch || !strings.HasSuffix(req.path, wantPathSuffix) {
+		t.Fatalf("unexpected request %s %s, want PATCH *%s", req.method, req.path, wantPathSuffix)
+	}
+	if len(req.titles) != 1 || req.titles[0] != "Interrupted" {
+		t.Fatalf("expected single embed title Interrupted, got %+v", req.titles)
+	}
+}
+
+func TestTurnExecution_CarriedChecklistAcrossLeaseFailureAndTerminalExit(t *testing.T) {
+	t.Parallel()
+
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-carried-1",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+			{Subject: "Step 2", Status: ChecklistStatusPending},
+		},
+	}
+
+	// Transient lease failure before updater creation: pauseChecklist preserves snapshot and stopIndicators makes no requests.
+	sessRetry, reqsRetry, muRetry := newRecordingDiscordSession(t)
+	teRetry := &turnExecution{
+		pool:              NewWorkerPool(WorkerPoolConfig{DiscordSession: sessRetry}),
+		threadID:          "thread-1",
+		checklistSnapshot: snap,
+	}
+	carried := teRetry.pauseChecklist()
+	if carried == nil || carried.MessageID != "msg-carried-1" || len(carried.Items) != 2 {
+		t.Fatalf("pauseChecklist() = %+v, want carried snapshot", carried)
+	}
+	teRetry.stopIndicators()
+	muRetry.Lock()
+	if len(*reqsRetry) != 0 {
+		t.Fatalf("expected 0 Discord requests after pauseChecklist + stopIndicators, got %+v", *reqsRetry)
+	}
+	muRetry.Unlock()
+
+	// Snapshot-only turnExecution: stopIndicators finalizes the carried card as Interrupted via DiscordSession.
+	sessStop, reqsStop, muStop := newRecordingDiscordSession(t)
+	teSnapOnly := &turnExecution{
+		pool:              NewWorkerPool(WorkerPoolConfig{DiscordSession: sessStop}),
+		threadID:          "thread-1",
+		checklistSnapshot: carried,
+	}
+	teSnapOnly.stopIndicators()
+	assertSingleInterruptedEdit(t, muStop, reqsStop, "thread-1", "msg-carried-1")
+
+	// FinalizeChecklistError marks a carried snapshot as Interrupted via DiscordSession.
+	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
+	NewWorkerPool(WorkerPoolConfig{DiscordSession: sessFin}).FinalizeChecklistError("thread-1", carried)
+	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-1", "msg-carried-1")
 }
