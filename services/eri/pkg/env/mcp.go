@@ -207,6 +207,14 @@ func (p *Provisioner) LoadTargetMCPConfig(cfg *config.Config, target RuleTarget)
 	if target == TargetVoice && cfg != nil && cfg.Current() != nil {
 		applyVoiceAllowedTools(mergedServers, cfg.Current().VoiceAllowedTools())
 	}
+	if target == TargetDiscord && p != nil && p.mcpProxy != nil && p.mcpProxy.port != "" {
+		if _, exists := mergedServers["checklist"]; !exists {
+			mergedServers["checklist"] = map[string]any{
+				mcpKeyType: "http",
+				mcpKeyURL:  "http://127.0.0.1:" + p.mcpProxy.port + ChecklistMCPPath,
+			}
+		}
+	}
 	if p != nil {
 		p.mcpProxy.rewrite(target, mergedServers)
 	}
@@ -516,6 +524,7 @@ func extractTargetFromRawMCPConfig(rawConfig json.RawMessage) string {
 
 const (
 	mcpKeyType       = "type"
+	mcpKeyURL        = "url"
 	mcpKeyCommand    = "command"
 	mcpKeyHooks      = "hooks"
 	mcpKeyMCPServers = "mcpServers"

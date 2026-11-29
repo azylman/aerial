@@ -164,6 +164,8 @@ func SetupHealthMux(opts HealthMuxOptions) *http.ServeMux {
 		Stack: opts.AgentName,
 	}).Register(mux)
 
+	mcp.NewChecklistMCPHandler(opts.ActiveTurns).Register(mux)
+
 	// Agent turns in this pod push and call the GitHub API through this proxy;
 	// it is loopback-only so the PAT-injecting routes never face the pod network.
 	githubproxy.Register(mux, opts.Config)

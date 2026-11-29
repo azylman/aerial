@@ -104,6 +104,85 @@ func TestLoadTargetMCPConfig_MCPProxy(t *testing.T) {
 	}
 }
 
+func TestLoadTargetMCPConfig_DiscordChecklist(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		target        RuleTarget
+		proxyPort     string
+		discordConfig map[string]json.RawMessage
+		wantChecklist string
+		wantUpstream  string
+	}{
+		{
+			name:          "discord target with proxy injects checklist server",
+			target:        TargetDiscord,
+			proxyPort:     "4028",
+			wantChecklist: `{"type":"http","url":"http://127.0.0.1:4028/internal/mcp-proxy/discord/checklist"}`,
+			wantUpstream:  "http://127.0.0.1:4028/internal/checklist/mcp",
+		},
+		{
+			name:      "explicit checklist override is preserved",
+			target:    TargetDiscord,
+			proxyPort: "4028",
+			discordConfig: map[string]json.RawMessage{
+				"checklist": json.RawMessage(`{"type":"http","url":"http://custom.aerial/checklist"}`),
+			},
+			wantChecklist: `{"type":"http","url":"http://127.0.0.1:4028/internal/mcp-proxy/discord/checklist"}`,
+			wantUpstream:  "http://custom.aerial/checklist",
+		},
+		{
+			name:   "discord target without proxy does not inject checklist",
+			target: TargetDiscord,
+		},
+		{
+			name:      "discord target with empty proxy port does not inject checklist",
+			target:    TargetDiscord,
+			proxyPort: " ",
+		},
+		{
+			name:      "ephemeral target with proxy does not inject checklist",
+			target:    TargetEphemeral,
+			proxyPort: "4028",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := newTestConfig(func(c *config.ConfigData) {
+				c.McpServers.Discord = tc.discordConfig
+			})
+			var routes *MCPProxyRoutes
+			if tc.proxyPort != "" {
+				routes = NewMCPProxyRoutes(tc.proxyPort)
+			}
+			p := newDisabledProvisioner(t, t.TempDir(), "").WithMCPProxy(routes)
+			raw := p.LoadTargetMCPConfig(cfg, tc.target)
+
+			var parsed struct {
+				MCPServers map[string]json.RawMessage `json:"mcpServers"`
+			}
+			if err := json.Unmarshal(raw, &parsed); err != nil {
+				t.Fatalf("unmarshal config: %v", err)
+			}
+			gotChecklist, exists := parsed.MCPServers["checklist"]
+			if tc.wantChecklist == "" {
+				if exists {
+					t.Errorf("unexpected checklist server: %s", gotChecklist)
+				}
+				return
+			}
+			if !exists {
+				t.Fatalf("missing checklist server in %s", raw)
+			}
+			assertJSONEqual(t, "checklist server", gotChecklist, tc.wantChecklist)
+			if gotUp, ok := routes.Upstream(string(tc.target), "checklist"); !ok || gotUp != tc.wantUpstream {
+				t.Errorf("Upstream(%q, checklist) = %q, %v; want %q, true", tc.target, gotUp, ok, tc.wantUpstream)
+			}
+		})
+	}
+}
+
 func assertPolicyExpectations(t *testing.T, routes *MCPProxyRoutes) {
 	t.Helper()
 	var nilRoutes *MCPProxyRoutes

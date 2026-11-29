@@ -391,6 +391,24 @@ func TestSetupHealthMux(t *testing.T) {
 			wantStatus:  http.StatusForbidden,
 			wantBodySub: "forbidden",
 		},
+		{
+			name:        "loopback POST /internal/checklist/mcp serves progress_checklist",
+			method:      http.MethodPost,
+			path:        "/internal/checklist/mcp",
+			body:        `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+			remoteAddr:  "127.0.0.1:41000",
+			wantStatus:  http.StatusOK,
+			wantBodySub: `"progress_checklist"`,
+		},
+		{
+			name:        "pod-network POST /internal/checklist/mcp is forbidden",
+			method:      http.MethodPost,
+			path:        "/internal/checklist/mcp",
+			body:        `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`,
+			remoteAddr:  "192.0.2.20:41000",
+			wantStatus:  http.StatusForbidden,
+			wantBodySub: "forbidden",
+		},
 	}
 
 	for _, tc := range tests {
