@@ -688,18 +688,19 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 	t.Parallel()
 	startedAt := time.Unix(1700000100, 0).UTC()
 	tests := []struct {
-		name          string
-		active        *ActiveTurn
-		existing      *threadChecklistHandoff
-		req           eriwire.ChecklistHandoffRecordRequest
-		wantCode      int
-		wantTurnID    string
-		wantMsgID     string
-		wantChan      string
-		wantItems     []string
-		wantStartedAt time.Time
-		wantClaim     string
-		wantFin       bool
+		name                string
+		active              *ActiveTurn
+		existing            *threadChecklistHandoff
+		req                 eriwire.ChecklistHandoffRecordRequest
+		wantCode            int
+		wantTurnID          string
+		wantMsgID           string
+		wantChan            string
+		wantItems           []string
+		wantStartedAt       time.Time
+		wantExactFinishedAt time.Time
+		wantClaim           string
+		wantFin             bool
 	}{
 		{
 			name:     "EmptyTurnIDReturns400",
@@ -730,14 +731,15 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			wantFin:    true,
 		},
 		{
-			name:       "PreservesExistingFinishedAtForSameTurn",
-			existing:   &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
-			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
-			wantTurnID: "t1",
-			wantMsgID:  "msg-1",
-			wantChan:   tcKey,
-			wantItems:  []string{"One"},
-			wantFin:    true,
+			name:                "PreservesExistingFinishedAtForSameTurn",
+			existing:            &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
+			req:                 eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			wantTurnID:          "t1",
+			wantMsgID:           "msg-1",
+			wantChan:            tcKey,
+			wantItems:           []string{"One"},
+			wantExactFinishedAt: startedAt,
+			wantFin:             true,
 		},
 		{
 			name:       "NewTurnIDReplacesPriorChecklist",
@@ -788,6 +790,9 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			assert.True(t, got.StartedAt.Equal(tc.wantStartedAt), "StartedAt = %v, want %v", got.StartedAt, tc.wantStartedAt)
 			assert.Equal(t, tc.wantClaim, got.ClaimedByBuildID)
 			assert.Equal(t, tc.wantFin, !got.FinishedAt.IsZero())
+			if !tc.wantExactFinishedAt.IsZero() {
+				assert.True(t, got.FinishedAt.Equal(tc.wantExactFinishedAt), "FinishedAt = %v, want %v", got.FinishedAt, tc.wantExactFinishedAt)
+			}
 		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -623,15 +624,32 @@ func TestWorkerPool_ChecklistHandlerByTurnIDAndSyncErrors(t *testing.T) {
 	p := &WorkerPool{cfg: WorkerPoolConfig{ActiveTurns: reg}}
 	assert.Nil(t, p.ChecklistHandlerByTurnID("t1"))
 
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-reg", nil, spy.options(0)...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+	h := checklistHandlerAdapter{updater: u}
+	reg.Set(runner.ActiveTurn{DaemonID: "d1", TurnID: "t1"}, trace.SpanContext{})
+	reg.SetChecklistHandler("d1", h)
+	assert.Equal(t, h, p.ChecklistHandlerByTurnID("t1"))
+
+	var reqCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reqCount.Add(1)
 		w.WriteHeader(http.StatusInternalServerError)
 		_, writeErr := w.Write([]byte("boom"))
 		assert.NoError(t, writeErr)
 	}))
 	defer srv.Close()
 
-	// Empty MessageID no-ops; 500 and unreachable URLs log warnings without panicking.
+	// Empty MessageID no-ops without sending an HTTP request.
 	syncChecklistToRestate(srv.URL, "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{})
+	assert.Equal(t, int32(0), reqCount.Load())
+
+	// Non-2xx response logs a warning without panicking.
 	syncChecklistToRestate(srv.URL, "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{MessageID: "msg-1"})
+	assert.Equal(t, int32(1), reqCount.Load())
+
+	// Malformed URL fails request construction and logs a warning without panicking.
 	syncChecklistToRestate("://bad-url", "aerial", "th-1", "turn-1", ChecklistSyncSnapshot{MessageID: "msg-1"})
+	assert.Equal(t, int32(1), reqCount.Load())
 }
