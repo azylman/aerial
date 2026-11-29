@@ -459,6 +459,118 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	if err := nilClient.MessageAgent(ctx, "a", "ch1", "m"); err == nil {
 		t.Error("expected error on nil client MessageAgent")
 	}
+	if got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t"); err != nil || got != "ch1" {
+		t.Errorf("expected nil client ResolveBuildThread to return trimmed channel, got %q, %v", got, err)
+	}
+}
+
+type threadResolvingDeliverer struct {
+	mockDeliverer
+
+	resolvedID  string
+	resolveErr  error
+	called      bool
+	lastAgent   string
+	lastChannel string
+	lastTitle   string
+}
+
+func (d *threadResolvingDeliverer) ResolveBuildThread(_ context.Context, agentName, channelID, title string) (string, error) {
+	d.called = true
+	d.lastAgent = agentName
+	d.lastChannel = channelID
+	d.lastTitle = title
+	return d.resolvedID, d.resolveErr
+}
+
+func TestRestateEriClient_ResolveBuildThread(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		auth       bool
+		resolver   *threadResolvingDeliverer
+		plainMock  bool
+		agent      string
+		channelID  string
+		title      string
+		wantID     string
+		wantErr    string
+		wantCalled bool
+		wantAgent  string
+	}{
+		{
+			name:       "delegates when auth and resolver present",
+			auth:       true,
+			resolver:   &threadResolvingDeliverer{resolvedID: "th-resolved"},
+			agent:      "Beta",
+			channelID:  " ch-lounge ",
+			title:      "My Build",
+			wantID:     "th-resolved",
+			wantCalled: true,
+			wantAgent:  "beta",
+		},
+		{
+			name:       "propagates resolver error",
+			auth:       true,
+			resolver:   &threadResolvingDeliverer{resolveErr: errBoom},
+			channelID:  "ch-lounge",
+			title:      "My Build",
+			wantErr:    "boom",
+			wantCalled: true,
+			wantAgent:  "aerial",
+		},
+		{
+			name:      "missing auth returns trimmed channel without delegating",
+			auth:      false,
+			resolver:  &threadResolvingDeliverer{resolvedID: "th-resolved"},
+			channelID: " ch-lounge ",
+			title:     "My Build",
+			wantID:    "ch-lounge",
+		},
+		{
+			name:      "plain deliverer without resolver returns trimmed channel",
+			auth:      true,
+			plainMock: true,
+			channelID: " ch-lounge ",
+			title:     "My Build",
+			wantID:    "ch-lounge",
+		},
+		{
+			name:      "blank channel returns empty without delegating",
+			auth:      true,
+			resolver:  &threadResolvingDeliverer{resolvedID: "th-resolved"},
+			channelID: "   ",
+			title:     "My Build",
+			wantID:    "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var deliverer StatusWidgetDeliverer
+			if tc.resolver != nil {
+				deliverer = tc.resolver
+			} else if tc.plainMock {
+				deliverer = &mockDeliverer{}
+			}
+			client := NewRestateEriClient("", "", "aerial", nil, deliverer)
+			client.SetDiscordAuth(tc.auth)
+
+			got, err := client.ResolveBuildThread(context.Background(), tc.agent, tc.channelID, tc.title)
+			requireErrText(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantID, got)
+			if tc.resolver != nil {
+				assert.Equal(t, tc.wantCalled, tc.resolver.called)
+				if tc.wantCalled {
+					assert.Equal(t, tc.wantAgent, tc.resolver.lastAgent)
+					assert.Equal(t, "ch-lounge", tc.resolver.lastChannel)
+					assert.Equal(t, tc.title, tc.resolver.lastTitle)
+				}
+			}
+		})
+	}
 }
 
 func TestAgentContextAndEffectiveResolution(t *testing.T) {

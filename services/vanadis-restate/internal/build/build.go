@@ -420,6 +420,101 @@ func (b *BuildObject) persistBuildCreation(rc restate.RunContext, build model.Va
 	return true, nil
 }
 
+func matchesExistingBuildThread(origThreadID string, existing model.VanadisBuild) bool {
+	if origThreadID == strings.TrimSpace(existing.ThreadID) {
+		return true
+	}
+	if orig := strings.TrimSpace(existing.OriginalThreadID); orig != "" && origThreadID == orig {
+		return true
+	}
+	return false
+}
+
+func verifyExistingBuildReplay(existing *model.VanadisBuild, existingChunks []model.VanadisChunk, buildID, agent, origThreadID, title, objective string, req CreateBuildRequest, validatedChunks []model.VanadisChunk) error {
+	if !matchesExistingBuildThread(origThreadID, *existing) {
+		return fmt.Errorf("%w: build %q already exists with different thread_id", store.ErrBuildConflict, buildID)
+	}
+	candidate := model.VanadisBuild{
+		ID: buildID, Agent: agent, ThreadID: existing.ThreadID, Tier: req.Tier,
+		Title: title, Objective: objective, SharedContext: req.SharedContext, Quiet: req.Quiet,
+	}
+	if !store.SameBuildCreation(*existing, existingChunks, candidate, validatedChunks) {
+		return fmt.Errorf("%w: build %q already exists with different creation data", store.ErrBuildConflict, buildID)
+	}
+	return nil
+}
+
+func (b *BuildObject) checkExistingStateReplay(ctx restate.ObjectContext, rt objectRuntime, buildID, agent, origThreadID, title, objective string, req CreateBuildRequest, validatedChunks []model.VanadisChunk) (model.VanadisBuild, bool, error) {
+	st, gErr := rt.GetState()
+	if gErr != nil {
+		return model.VanadisBuild{}, false, gErr
+	}
+	if st == nil || strings.TrimSpace(st.Build.ID) == "" || b.store == nil {
+		return model.VanadisBuild{}, false, nil
+	}
+	existing, err := RunJournaled(ctx, labelCreate, "verify-existing-build", func(rc restate.RunContext) (*model.VanadisBuild, error) {
+		bld, existingChunks, gErr := b.store.GetBuild(rc, buildID)
+		if gErr != nil {
+			return nil, gErr
+		}
+		if vErr := verifyExistingBuildReplay(bld, existingChunks, buildID, agent, origThreadID, title, objective, req, validatedChunks); vErr != nil {
+			return nil, vErr
+		}
+		return bld, nil
+	})
+	if err != nil {
+		return model.VanadisBuild{}, false, err
+	}
+	if existing != nil {
+		return *existing, true, nil
+	}
+	return st.Build, true, nil
+}
+
+type existingBuildLookup struct {
+	Found bool               `json:"found"`
+	Build model.VanadisBuild `json:"build,omitempty"`
+}
+
+func (b *BuildObject) lookupExistingBuildReplay(ctx restate.ObjectContext, buildID, agent, origThreadID, title, objective string, req CreateBuildRequest, validatedChunks []model.VanadisChunk) (model.VanadisBuild, bool, error) {
+	if b.store == nil {
+		return model.VanadisBuild{}, false, nil
+	}
+	res, err := RunJournaled(ctx, labelCreate, "lookup-existing-build", func(rc restate.RunContext) (existingBuildLookup, error) {
+		existing, existingChunks, gErr := b.store.GetBuild(rc, buildID)
+		if errors.Is(gErr, store.ErrBuildNotFound) {
+			return existingBuildLookup{}, nil
+		}
+		if gErr != nil {
+			return existingBuildLookup{}, gErr
+		}
+		if vErr := verifyExistingBuildReplay(existing, existingChunks, buildID, agent, origThreadID, title, objective, req, validatedChunks); vErr != nil {
+			return existingBuildLookup{}, vErr
+		}
+		return existingBuildLookup{Found: true, Build: *existing}, nil
+	})
+	if err != nil {
+		return model.VanadisBuild{}, false, err
+	}
+	return res.Build, res.Found, nil
+}
+
+func (b *BuildObject) resolveCreateThreadID(ctx restate.ObjectContext, agent, threadID, title string, quiet bool) (string, error) {
+	if quiet || b.executor == nil {
+		return threadID, nil
+	}
+	resolved, rErr := RunJournaled(ctx, labelCreate, "resolve-build-thread", func(rc restate.RunContext) (string, error) {
+		return b.executor.ResolveBuildThread(rc, agent, threadID, title)
+	})
+	if rErr != nil {
+		return "", rErr
+	}
+	if cleanResolved := strings.TrimSpace(resolved); cleanResolved != "" {
+		return cleanResolved, nil
+	}
+	return threadID, nil
+}
+
 // Create handles initial build and DAG initialization.
 func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) (model.VanadisBuild, error) {
 	buildID := strings.TrimSpace(restate.Key(ctx))
@@ -466,18 +561,36 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 	} else {
 		agent = store.NormalizeRunnerAgent(agent)
 	}
+	origThreadID := threadID
+	rt := b.getRuntime(ctx)
+	if existing, found, err := b.checkExistingStateReplay(ctx, rt, buildID, agent, origThreadID, title, objective, req, validatedChunks); err != nil {
+		return model.VanadisBuild{}, ToTerminalErr(err)
+	} else if found {
+		return existing, nil
+	}
+	if existing, found, err := b.lookupExistingBuildReplay(ctx, buildID, agent, origThreadID, title, objective, req, validatedChunks); err != nil {
+		return model.VanadisBuild{}, ToTerminalErr(err)
+	} else if found {
+		return existing, nil
+	}
+	resolvedThreadID, rErr := b.resolveCreateThreadID(ctx, agent, threadID, title, req.Quiet)
+	if rErr != nil {
+		return model.VanadisBuild{}, ToTerminalErr(rErr)
+	}
+	threadID = resolvedThreadID
 	build := model.VanadisBuild{
-		ID:            buildID,
-		Agent:         agent,
-		ThreadID:      threadID,
-		Tier:          req.Tier,
-		Title:         title,
-		Objective:     objective,
-		SharedContext: req.SharedContext,
-		Status:        statusRunning,
-		Quiet:         req.Quiet,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ID:               buildID,
+		Agent:            agent,
+		ThreadID:         threadID,
+		OriginalThreadID: origThreadID,
+		Tier:             req.Tier,
+		Title:            title,
+		Objective:        objective,
+		SharedContext:    req.SharedContext,
+		Status:           statusRunning,
+		Quiet:            req.Quiet,
+		CreatedAt:        now,
+		UpdatedAt:        now,
 	}
 
 	if b.store != nil {
@@ -489,7 +602,6 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 		}
 	}
 
-	rt := b.getRuntime(ctx)
 	rt.SetState(model.BuildObjectState{Build: build, Chunks: validatedChunks})
 	rt.SetLaunched(make(map[string]bool))
 	if _, tErr := b.executeObjectTransition(rt, labelReconcileInitial, nil); tErr != nil {

@@ -272,6 +272,7 @@ CREATE TABLE IF NOT EXISTS vanadis_builds (
     id TEXT PRIMARY KEY,
     agent TEXT NOT NULL DEFAULT 'aerial',
     thread_id TEXT NOT NULL,
+    original_thread_id TEXT NOT NULL DEFAULT '',
     tier INTEGER NOT NULL DEFAULT 2,
     title TEXT NOT NULL DEFAULT '',
     objective TEXT NOT NULL,

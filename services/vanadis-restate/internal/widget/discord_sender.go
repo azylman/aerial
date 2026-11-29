@@ -335,7 +335,8 @@ const (
 )
 
 type channelConfigData struct {
-	NoBuildUpdates bool `yaml:"no_build_updates"`
+	NoBuildUpdates bool   `yaml:"no_build_updates"`
+	Mode           string `yaml:"mode"`
 }
 
 type rawConfigFile struct {

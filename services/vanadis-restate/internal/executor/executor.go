@@ -428,6 +428,21 @@ func (e *Executor) OverlayActiveSteps(buildID string, chunks []model.VanadisChun
 	}
 }
 
+// ResolveBuildThread resolves the target Discord thread/channel for a new build
+// when the underlying EriClient supports upfront thread resolution.
+func (e *Executor) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
+	cleanChannelID := strings.TrimSpace(channelID)
+	if e == nil || e.EriClient == nil || cleanChannelID == "" {
+		return cleanChannelID, nil
+	}
+	if resolver, ok := e.EriClient.(interface {
+		ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error)
+	}); ok && resolver != nil {
+		return resolver.ResolveBuildThread(ctx, agentName, cleanChannelID, title)
+	}
+	return cleanChannelID, nil
+}
+
 // SyncBuildWidget formats the Discord tracker widget and dispatches it directly to Eri via POST /discord/widget.
 // It explicitly DOES NOT publish to aerial.coalesced.widget_sync.>. A newly
 // posted message is stored only by compare-and-swap against
