@@ -18,17 +18,17 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     prompt:
       'Check the city permit portal every morning, call the office if our review status changes, and schedule a Friday summary.',
     engineSteps: [
-      'Navigate the municipal portal in a headful browser session and extract current application status.',
-      'Register a persistent daily heartbeat schedule in PostgreSQL and place an outbound PSTN phone call when status changes.',
-      'Store extracted reference details in hybrid semantic memory and post the weekly summary to Discord.',
+      'Navigate the municipal portal in a Kernel browser session and extract current application status.',
+      'Register a durable daily heartbeat schedule in Postgres 19 and place an outbound Twilio phone call when status changes.',
+      'Store extracted reference details in cognitive memory and post the weekly summary to Discord.',
     ],
     outcome:
-      'Everyday web errands, phone calls, and recurring schedules execute durably across restarts with full semantic memory.',
+      'Everyday web errands, phone calls, and recurring schedules execute durably across restarts with cross-session memory.',
     stackBadges: [
-      'Headful Browser (CDP)',
-      'PSTN Telephony',
-      'Persistent Scheduler',
-      'Hybrid RRF Memory',
+      'Kernel',
+      'Twilio',
+      'Durable Cron + Watches',
+      'pgvector + Dreaming',
     ],
   },
   {
@@ -38,7 +38,7 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     prompt:
       'Why did voice interaction latency spike during the database backup window at midnight?',
     engineSteps: [
-      'Execute LogsQL queries in VictoriaLogs to extract error spikes and query VictoriaMetrics for connection pool exhaustion.',
+      'Query VictoriaLogs and VictoriaMetrics via MCP to isolate error spikes and connection pool exhaustion.',
       'Trace distributed OpenTelemetry spans in VictoriaTraces to correlate database lock duration with request queue depth.',
       'Publish incident diagnosis with timeline chart and recommended connection pool patch to development channel.',
     ],
@@ -48,27 +48,27 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       'VictoriaMetrics',
       'VictoriaLogs',
       'VictoriaTraces',
-      'OpenTelemetry Collector',
+      'OpenTelemetry + MCP',
     ],
   },
   {
     id: 'multi-pr-migration',
     category: 'Software Factory',
-    title: 'Multi-PR DAG Delivery & Automated CI Verification',
+    title: 'Parallel DAG Build Pipelines & Self-Healing CI',
     prompt:
       'Add a vector embeddings column to PostgreSQL and update API gateway routes across both repositories.',
     engineSteps: [
-      'Author declarative schema updates in isolated scratch workspaces and verify with multi-agent peer review.',
-      'Sequence multi-PR build workflows in Restate and remediate failing GitHub Actions CI checks automatically.',
-      'Deploy verified pull requests with push-driven Flux CD rollout across engine and configuration repositories.',
+      'Split the schema and gateway changes across parallel worker agents and verify with pre-PR subagent audits plus an independent CI code review panel.',
+      'Coordinate cross-repo DAG build pipelines in Restate and push autonomous branch fixes if GitHub Actions CI or review fails.',
+      'Roll out verified pull requests with automatic Flux CD deployment on merge across engine and configuration repositories.',
     ],
     outcome:
-      'Multi-repository changes deploy sequentially with zero downtime and verified database schema compatibility.',
+      'Cross-repository changes ship in parallel with zero downtime and verified database schema compatibility.',
     stackBadges: [
-      'Restate',
-      'CloudNativePG Postgres 19',
+      'Restate Workflows',
+      'RoboRev',
+      'Postgres 19',
       'Flux CD',
-      'NGINX Gateway Fabric',
     ],
   },
 ];
