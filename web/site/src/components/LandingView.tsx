@@ -25,7 +25,7 @@ export const PILLAR_CARDS: readonly PillarCard[] = [
     { id: 'ci-self-healing', capability: 'CI & Self-Healing', tech: 'GitHub Actions + Auto-Fix', detail: 'Autonomous branch fixes when CI or review fails' },
   ] },
   { id: 'agent', title: 'AI Agent', description: 'Always-on chat, room voice, and phone operator with browser tools and long-term memory.', specs: [
-    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord • Voice • PSTN', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
+    { id: 'chat-voice-phone', capability: 'Chat, Voice & Phone', tech: 'Discord + Voice + Twilio', detail: 'Concurrent thread sessions, room audio & outbound phone calls' },
     { id: 'cognitive-memory', capability: 'Cognitive Memory', tech: 'pgvector + Dreaming', detail: 'Cross-session fact extraction, reinforcement & dreaming consolidation' },
     { id: 'proactive-schedules', capability: 'Proactive Schedules', tech: 'Durable Cron + Watches', detail: 'Recurring routines, silent API heartbeats & event triggers' },
     { id: 'web-errand-tools', capability: 'Web & Errand Tools', tech: 'Kernel + 1Password + Stripe', detail: 'Real browser sessions, scoped vault logins & one-time payment cards' },
