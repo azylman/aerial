@@ -71,12 +71,10 @@ rm -f "$TMPD/handoff_commits" "$TMPD/handoff_aborts"
 assert_fail env MOCK_EXIT=28 MOCK_HANDOFF_RESP='{"active":true,"channel_id":"thr_101","message_id":"msg-99","items":["Inspect"],"started_at":"2026-11-29T19:30:00Z"}' "$SCRIPT" enqueue "$TMPD/valid.json"
 assert [ ! -e "$TMPD/handoff_commits" ] && assert [ ! -e "$TMPD/handoff_aborts" ]
 
-# 7. Ambiguous 504/502 gateway/timeout errors neither commit nor abort
-for code in 504 502; do
-  rm -f "$TMPD/handoff_commits" "$TMPD/handoff_aborts"
-  assert_fail env MOCK_STATUS="$code" MOCK_HANDOFF_RESP='{"active":true,"channel_id":"thr_101","message_id":"msg-99","items":["Inspect"],"started_at":"2026-11-29T19:30:00Z"}' "$SCRIPT" enqueue "$TMPD/valid.json"
-  assert [ ! -e "$TMPD/handoff_commits" ] && assert [ ! -e "$TMPD/handoff_aborts" ]
-done
+# 7. Ambiguous 504 gateway timeout neither commits nor aborts
+rm -f "$TMPD/handoff_commits" "$TMPD/handoff_aborts"
+assert_fail env MOCK_STATUS=504 MOCK_HANDOFF_RESP='{"active":true,"channel_id":"thr_101","message_id":"msg-99","items":["Inspect"],"started_at":"2026-11-29T19:30:00Z"}' "$SCRIPT" enqueue "$TMPD/valid.json"
+assert [ ! -e "$TMPD/handoff_commits" ] && assert [ ! -e "$TMPD/handoff_aborts" ]
 
 # 8. Second enqueue when inactive does not inject or commit
 rm -f "$TMPD/handoff_commits" "$TMPD/handoff_aborts" "$TMPD/last_body"

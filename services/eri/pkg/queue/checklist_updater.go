@@ -771,8 +771,8 @@ func (u *ChecklistUpdater) flushOnce(force bool) {
 	u.flushLocked(force)
 }
 
-// flushLocked sends or edits the Discord card. Caller must hold both u.flushMu and u.mu;
-// u.mu is temporarily released during network I/O and re-acquired before returning.
+// flushLocked sends or edits the Discord card. Caller must hold the flush slot, taken with
+// acquireFlush, as well as u.mu; u.mu is temporarily released during network I/O and re-acquired before returning.
 func (u *ChecklistUpdater) flushLocked(force bool) {
 	if u.disabled || u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
 		return
