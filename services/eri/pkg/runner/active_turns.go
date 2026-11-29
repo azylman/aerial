@@ -30,6 +30,7 @@ type ActiveTurnOwner interface {
 
 // ChecklistInput mirrors the progress_checklist MCP tool arguments for runner handlers.
 type ChecklistInput struct {
+	Title string
 	Steps []string
 	Add   []string
 	Start int

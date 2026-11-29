@@ -69,6 +69,7 @@ type checklistCallParams struct {
 }
 
 type checklistToolArgs struct {
+	Title string   `json:"title"`
 	Steps []string `json:"steps"`
 	Add   []string `json:"add"`
 	Start int      `json:"start"`
@@ -168,6 +169,10 @@ func checklistToolDefinition() checklistToolDef {
 		InputSchema: checklistInputSchema{
 			Type: "object",
 			Properties: map[string]checklistSchemaProp{
+				"title": {
+					Type:        typeString,
+					Description: "Required when starting a checklist (with steps): short plain-language title for the progress card (3-6 words).",
+				},
 				"steps": {
 					Type:        typeArray,
 					Items:       &checklistSchemaItems{Type: typeString},
@@ -210,8 +215,8 @@ func (h *ChecklistMCPHandler) handleToolCall(r *http.Request, rawParams json.Raw
 	if err := json.Unmarshal(argsBytes, &args); err != nil {
 		return "invalid arguments: " + err.Error()
 	}
-	if len(args.Steps) == 0 && len(args.Add) == 0 && args.Start == 0 && len(args.Done) == 0 {
-		return "missing checklist fields: provide steps, add, start, or done"
+	if strings.TrimSpace(args.Title) == "" && len(args.Steps) == 0 && len(args.Add) == 0 && args.Start == 0 && len(args.Done) == 0 {
+		return "missing checklist fields: provide title, steps, add, start, or done"
 	}
 
 	handler := h.resolveHandler(r)
@@ -220,6 +225,7 @@ func (h *ChecklistMCPHandler) handleToolCall(r *http.Request, rawParams json.Raw
 	}
 
 	msg, err := handler.HandleChecklist(runner.ChecklistInput{
+		Title: args.Title,
 		Steps: args.Steps,
 		Add:   args.Add,
 		Start: args.Start,
