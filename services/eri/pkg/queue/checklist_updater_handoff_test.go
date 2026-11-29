@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -431,6 +432,70 @@ func TestChecklistUpdater_OnSync(t *testing.T) {
 		defer mu.Unlock()
 		assert.Equal(t, countBeforeStop, len(synced))
 	})
+
+	t.Run("fires Finished=true on FlushAndStop even when final edit fails or updater is disabled", func(t *testing.T) {
+		t.Parallel()
+		var editErr error
+		var mu sync.Mutex
+		var synced []ChecklistSyncSnapshot
+		u := NewChecklistUpdater(nil, "chan-err-fin", nil,
+			WithChecklistCoalesceDelay(0),
+			WithChecklistSnapshot(&ChecklistSnapshot{
+				ChannelID: "chan-err-fin",
+				Title:     "Err finalize",
+				Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+				MessageID: "msg-err-1",
+			}),
+			WithChecklistSendFunc(func(_ string, _ []discordgo.MessageComponent) (string, error) {
+				return "msg-err-1", nil
+			}),
+			WithChecklistEditFunc(func(_, _ string, _ []discordgo.MessageComponent) error {
+				return editErr
+			}),
+			WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+				mu.Lock()
+				synced = append(synced, snap)
+				mu.Unlock()
+			}),
+		)
+
+		editErr = errors.New("discord 500")
+		u.FlushAndStop(ChecklistOutcomeError)
+
+		mu.Lock()
+		require.Len(t, synced, 1)
+		assert.True(t, synced[0].Finished)
+		assert.Equal(t, "msg-err-1", synced[0].MessageID)
+		mu.Unlock()
+
+		// Disabled updater with existing messageID also fires Finished=true on FlushAndStop.
+		var disMu sync.Mutex
+		var disSynced []ChecklistSyncSnapshot
+		uDis := NewChecklistUpdater(nil, "chan-dis-fin", nil,
+			WithChecklistCoalesceDelay(0),
+			WithChecklistSnapshot(&ChecklistSnapshot{
+				ChannelID: "chan-dis-fin",
+				Title:     "Disabled finalize",
+				Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+				MessageID: "msg-dis-1",
+			}),
+			WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
+				disMu.Lock()
+				disSynced = append(disSynced, snap)
+				disMu.Unlock()
+			}),
+		)
+		uDis.mu.Lock()
+		uDis.disabled = true
+		uDis.mu.Unlock()
+		uDis.FlushAndStop(ChecklistOutcomeError)
+
+		disMu.Lock()
+		require.Len(t, disSynced, 1)
+		assert.True(t, disSynced[0].Finished)
+		assert.Equal(t, "msg-dis-1", disSynced[0].MessageID)
+		disMu.Unlock()
+	})
 }
 
 func TestTurnExecution_ChecklistSyncToRestate(t *testing.T) {
@@ -502,12 +567,50 @@ func TestTurnExecution_ChecklistSyncToRestate(t *testing.T) {
 
 			mu.Lock()
 			defer mu.Unlock()
-			assert.Equal(t, "/ThreadSession/th-sync-1/RecordChecklist", gotPath)
+			assert.Equal(t, "/ThreadSession/th-sync-1/RecordChecklist/send", gotPath)
 			assert.Equal(t, "turn-sync-1", gotReq.TurnID)
 			assert.Equal(t, "msg-sync-1", gotReq.MessageID)
 			assert.True(t, gotReq.Finished)
 		})
 	}
+}
+
+func TestWorkerPool_FinalizeChecklistError_SyncsFinished(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var gotPath string
+	var gotReq eriwire.ChecklistHandoffRecordRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		gotPath = r.URL.Path
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
+		mu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	sessFin, reqsFin, muFin := newRecordingDiscordSession(t)
+	pool := NewWorkerPool(WorkerPoolConfig{
+		DiscordSession:    sessFin,
+		RestateIngressURL: srv.URL,
+		AgentName:         "aerial",
+	})
+	pool.FinalizeChecklistError("thread-fin-1", "turn-fin-1", &ChecklistSnapshot{
+		ChannelID: "thread-fin-1",
+		MessageID: "msg-fin-1",
+		Items: []ChecklistItem{
+			{Subject: "Step 1", Status: ChecklistStatusInProgress},
+		},
+	})
+	assertSingleInterruptedEdit(t, muFin, reqsFin, "thread-fin-1", "msg-fin-1")
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, "/ThreadSession/thread-fin-1/RecordChecklist/send", gotPath)
+	assert.Equal(t, "turn-fin-1", gotReq.TurnID)
+	assert.Equal(t, "msg-fin-1", gotReq.MessageID)
+	assert.True(t, gotReq.Finished)
 }
 
 func TestWorkerPool_ChecklistHandlerByTurnIDAndSyncErrors(t *testing.T) {
@@ -522,7 +625,8 @@ func TestWorkerPool_ChecklistHandlerByTurnIDAndSyncErrors(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte("boom"))
+		_, writeErr := w.Write([]byte("boom"))
+		assert.NoError(t, writeErr)
 	}))
 	defer srv.Close()
 

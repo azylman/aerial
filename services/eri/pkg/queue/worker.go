@@ -866,13 +866,20 @@ func (te *turnExecution) checklistSyncOption() ChecklistUpdaterOption {
 	if te == nil || te.pool == nil || te.isDispatch() {
 		return nil
 	}
-	ingressURL := te.pool.resolveRestateIngressURL()
-	threadID := strings.TrimSpace(te.threadID)
-	turnID := strings.TrimSpace(te.turnID)
+	return te.pool.checklistSyncOption(te.threadID, te.turnID)
+}
+
+func (p *WorkerPool) checklistSyncOption(threadID, turnID string) ChecklistUpdaterOption {
+	if p == nil {
+		return nil
+	}
+	ingressURL := p.resolveRestateIngressURL()
+	threadID = strings.TrimSpace(threadID)
+	turnID = strings.TrimSpace(turnID)
 	if ingressURL == "" || threadID == "" || turnID == "" {
 		return nil
 	}
-	agentName := te.pool.cfg.AgentName
+	agentName := p.cfg.AgentName
 	return WithChecklistOnSync(func(snap ChecklistSyncSnapshot) {
 		syncChecklistToRestate(ingressURL, agentName, threadID, turnID, snap)
 	})
@@ -882,7 +889,7 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 	if strings.TrimSpace(snap.MessageID) == "" {
 		return
 	}
-	targetURL := eriwire.RestateMethodEndpoint(ingressURL, eriwire.ThreadSessionServiceName(agentName), threadID, eriwire.HandlerRecordChecklist)
+	targetURL := eriwire.RestateMethodEndpoint(ingressURL, eriwire.ThreadSessionServiceName(agentName), threadID, eriwire.HandlerRecordChecklist) + "/send"
 	body, err := json.Marshal(eriwire.ChecklistHandoffRecordRequest{
 		TurnID:    turnID,
 		ChannelID: snap.ChannelID,

@@ -341,6 +341,14 @@ func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire
 		return restate.ToTerminalError(errors.New("turn_id and message_id are required"), restate.WithErrorCode(400))
 	}
 
+	active, err := restate.Get[*ActiveTurn](ctx, StateKeyActive)
+	if err != nil {
+		return coordinatorError(err)
+	}
+	if active != nil && active.TurnID != turnID {
+		return nil
+	}
+
 	existing, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
 	if err != nil {
 		return coordinatorError(err)

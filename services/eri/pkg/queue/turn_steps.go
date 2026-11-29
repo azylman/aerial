@@ -767,11 +767,11 @@ func (p *WorkerPool) PublishDispatchOutcome(ctx context.Context, dispatchID stri
 }
 
 // FinalizeChecklistError marks a carried checklist snapshot as Interrupted when a turn terminates between attempts.
-func (p *WorkerPool) FinalizeChecklistError(threadID string, snap *ChecklistSnapshot) {
+func (p *WorkerPool) FinalizeChecklistError(threadID, turnID string, snap *ChecklistSnapshot) {
 	if p == nil || snap == nil || len(snap.Items) == 0 {
 		return
 	}
-	cu := NewChecklistUpdater(p.getDiscordSession(), threadID, nil, WithChecklistSnapshot(snap))
+	cu := NewChecklistUpdater(p.getDiscordSession(), threadID, nil, WithChecklistSnapshot(snap), p.checklistSyncOption(threadID, turnID))
 	cu.FlushAndStop(ChecklistOutcomeError)
 }
 

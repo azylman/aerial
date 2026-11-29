@@ -806,56 +806,65 @@ func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncS
 	}
 }
 
+func (u *ChecklistUpdater) fireSyncLocked(finished bool) {
+	if u.onSync == nil || u.messageID == "" || u.handedOff {
+		return
+	}
+	syncFn := u.onSync
+	syncSnap := u.buildSyncSnapshotLocked(finished)
+	u.mu.Unlock()
+	syncFn(syncSnap)
+	u.mu.Lock()
+}
+
+func (u *ChecklistUpdater) deliverComponentsLocked(msgID, channelID, renderKey string, components []discordgo.MessageComponent) error {
+	sendFn := u.sendFunc
+	editFn := u.editFunc
+	u.mu.Unlock()
+
+	if msgID == "" {
+		newID, err := sendFn(channelID, components)
+		u.mu.Lock()
+		u.recordSendResultLocked(newID, renderKey, err)
+		return err
+	}
+
+	err := editFn(channelID, msgID, components)
+	if err != nil && delivery.IsMessageNotFoundError(err) {
+		newID, sendErr := sendFn(channelID, components)
+		u.mu.Lock()
+		u.recordSendResultLocked(newID, renderKey, sendErr)
+		return sendErr
+	}
+	u.mu.Lock()
+	u.recordEditResultLocked(renderKey, err)
+	return err
+}
+
 // flushLocked sends or edits the Discord card. Caller must hold the flush slot, taken with
 // acquireFlush, as well as u.mu; u.mu is temporarily released during network I/O and re-acquired before returning.
 func (u *ChecklistUpdater) flushLocked(force bool) {
-	if u.disabled || u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
+	if u.disabled {
+		if u.finalized {
+			u.fireSyncLocked(true)
+		}
+		return
+	}
+	if u.handedOff || u.handoffPaused || !u.active || (!force && (u.stopped || !u.dirty)) {
 		return
 	}
 	components, renderKey := u.buildComponentsLocked()
 	msgID := u.messageID
 	if msgID != "" && renderKey == u.lastRendered {
 		u.dirty = false
-		if u.finalized && u.onSync != nil && !u.handedOff {
-			syncFn := u.onSync
-			syncSnap := u.buildSyncSnapshotLocked(true)
-			u.mu.Unlock()
-			syncFn(syncSnap)
-			u.mu.Lock()
+		if u.finalized {
+			u.fireSyncLocked(true)
 		}
 		return
 	}
 	u.dirty = false
-	channelID := u.channelID
-	sendFn := u.sendFunc
-	editFn := u.editFunc
-	u.mu.Unlock()
-
-	var ioErr error
-	if msgID == "" {
-		newID, err := sendFn(channelID, components)
-		ioErr = err
-		u.mu.Lock()
-		u.recordSendResultLocked(newID, renderKey, err)
-	} else {
-		err := editFn(channelID, msgID, components)
-		if err != nil && delivery.IsMessageNotFoundError(err) {
-			newID, sendErr := sendFn(channelID, components)
-			ioErr = sendErr
-			u.mu.Lock()
-			u.recordSendResultLocked(newID, renderKey, sendErr)
-		} else {
-			ioErr = err
-			u.mu.Lock()
-			u.recordEditResultLocked(renderKey, err)
-		}
-	}
-
-	if ioErr == nil && u.messageID != "" && u.onSync != nil && !u.handedOff {
-		syncFn := u.onSync
-		syncSnap := u.buildSyncSnapshotLocked(u.finalized)
-		u.mu.Unlock()
-		syncFn(syncSnap)
-		u.mu.Lock()
+	ioErr := u.deliverComponentsLocked(msgID, u.channelID, renderKey, components)
+	if ioErr == nil || u.finalized {
+		u.fireSyncLocked(u.finalized)
 	}
 }

@@ -688,14 +688,18 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 	t.Parallel()
 	startedAt := time.Unix(1700000100, 0).UTC()
 	tests := []struct {
-		name      string
-		existing  *threadChecklistHandoff
-		req       eriwire.ChecklistHandoffRecordRequest
-		wantCode  int
-		wantMsgID string
-		wantChan  string
-		wantClaim string
-		wantFin   bool
+		name          string
+		active        *ActiveTurn
+		existing      *threadChecklistHandoff
+		req           eriwire.ChecklistHandoffRecordRequest
+		wantCode      int
+		wantTurnID    string
+		wantMsgID     string
+		wantChan      string
+		wantItems     []string
+		wantStartedAt time.Time
+		wantClaim     string
+		wantFin       bool
 	}{
 		{
 			name:     "EmptyTurnIDReturns400",
@@ -708,46 +712,66 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			wantCode: http.StatusBadRequest,
 		},
 		{
-			name:      "RecordsActiveChecklistWithDefaultChannel",
-			req:       eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
-			wantMsgID: "msg-1",
-			wantChan:  tcKey,
+			name:          "RecordsActiveChecklistWithDefaultChannel",
+			req:           eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
+			wantTurnID:    "t1",
+			wantMsgID:     "msg-1",
+			wantChan:      tcKey,
+			wantItems:     []string{"One", "Two"},
+			wantStartedAt: startedAt,
 		},
 		{
-			name:      "RecordsFinishedChecklistSetsFinishedAt",
-			req:       eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", ChannelID: "chan-custom", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
-			wantMsgID: "msg-1",
-			wantChan:  "chan-custom",
-			wantFin:   true,
+			name:       "RecordsFinishedChecklistSetsFinishedAt",
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", ChannelID: "chan-custom", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			wantTurnID: "t1",
+			wantMsgID:  "msg-1",
+			wantChan:   "chan-custom",
+			wantItems:  []string{"One"},
+			wantFin:    true,
 		},
 		{
-			name:      "PreservesExistingFinishedAtForSameTurn",
-			existing:  &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
-			req:       eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
-			wantMsgID: "msg-1",
-			wantChan:  tcKey,
-			wantFin:   true,
+			name:       "PreservesExistingFinishedAtForSameTurn",
+			existing:   &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			wantTurnID: "t1",
+			wantMsgID:  "msg-1",
+			wantChan:   tcKey,
+			wantItems:  []string{"One"},
+			wantFin:    true,
 		},
 		{
-			name:      "NewTurnIDReplacesPriorChecklist",
-			existing:  &threadChecklistHandoff{TurnID: "t-old", MessageID: "msg-old", ClaimedByBuildID: "build-old"},
-			req:       eriwire.ChecklistHandoffRecordRequest{TurnID: "t-new", MessageID: "msg-new"},
-			wantMsgID: "msg-new",
-			wantChan:  tcKey,
+			name:       "NewTurnIDReplacesPriorChecklist",
+			existing:   &threadChecklistHandoff{TurnID: "t-old", MessageID: "msg-old", ClaimedByBuildID: "build-old"},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t-new", MessageID: "msg-new"},
+			wantTurnID: "t-new",
+			wantMsgID:  "msg-new",
+			wantChan:   tcKey,
 		},
 		{
-			name:      "AlreadyClaimedTurnIsNotOverwritten",
-			existing:  &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-claimed", ClaimedByBuildID: "build-1"},
-			req:       eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-updated", Finished: true},
-			wantMsgID: "msg-claimed",
-			wantChan:  tcKey,
-			wantClaim: "build-1",
+			name:       "AlreadyClaimedTurnIsNotOverwritten",
+			existing:   &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-claimed", Items: []string{"Keep"}, ClaimedByBuildID: "build-1"},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-updated", Finished: true},
+			wantTurnID: "t1",
+			wantMsgID:  "msg-claimed",
+			wantChan:   tcKey,
+			wantItems:  []string{"Keep"},
+			wantClaim:  "build-1",
+		},
+		{
+			name:       "StaleTurnIgnoredWhileNewerTurnActive",
+			active:     &ActiveTurn{TurnID: "t2", ItemIDs: []string{"m2"}},
+			existing:   &threadChecklistHandoff{TurnID: "t2", ChannelID: tcKey, MessageID: "msg-t2", Items: []string{"Active"}},
+			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-stale", Finished: true},
+			wantTurnID: "t2",
+			wantMsgID:  "msg-t2",
+			wantChan:   tcKey,
+			wantItems:  []string{"Active"},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{})
+			h := newCoordHarness(t, tcKey, tcInv, coordinatorState{active: tc.active})
 			if tc.existing != nil {
 				h.state[StateKeyChecklistHandoff] = mustJSON(t, tc.existing)
 			}
@@ -757,8 +781,11 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			}
 			var got threadChecklistHandoff
 			require.NoError(t, json.Unmarshal(h.state[StateKeyChecklistHandoff], &got))
+			assert.Equal(t, tc.wantTurnID, got.TurnID)
 			assert.Equal(t, tc.wantMsgID, got.MessageID)
 			assert.Equal(t, tc.wantChan, got.ChannelID)
+			assert.Equal(t, tc.wantItems, got.Items)
+			assert.True(t, got.StartedAt.Equal(tc.wantStartedAt), "StartedAt = %v, want %v", got.StartedAt, tc.wantStartedAt)
 			assert.Equal(t, tc.wantClaim, got.ClaimedByBuildID)
 			assert.Equal(t, tc.wantFin, !got.FinishedAt.IsZero())
 		})
