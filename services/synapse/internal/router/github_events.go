@@ -49,6 +49,8 @@ func (s *RouterServer) processRestateOwnedGitHubEvent(ctx context.Context, event
 		return s.processGitHubPingEvent(delivery, body, res)
 	case ghEventPullRequest:
 		return s.processOwnedPullRequest(ctx, delivery, body, res)
+	case ghEventPullRequestReview:
+		return s.processOwnedPullRequestReview(ctx, delivery, body, res)
 	case ghEventCheckRun:
 		return s.processOwnedCheckRun(ctx, delivery, body, res)
 	case ghEventWorkflowRun:
@@ -94,6 +96,9 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 		meta.TargetID = s.systemChannelTarget()
 	}
 	if s.isForeignBotEvent(meta) || res.PRNumber <= 0 {
+		if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
+			return nil, err
+		}
 		return res, nil
 	}
 	// Self-registration first (the stored target wins in PRObject): it
@@ -147,10 +152,34 @@ func (s *RouterServer) processOwnedPullRequest(ctx context.Context, delivery str
 	case "auto_merge_disabled":
 		return res, s.processOwnedAutoMergeDisabled(ctx, res, p.PullRequest)
 	default:
-		return res, nil
+		return res, s.syncPullRequestApproval(ctx, res, p.PullRequest)
 	}
 	if err := s.sendOwnedPR(ctx, handler, ev); err != nil {
 		return nil, err
+	}
+	if err := s.syncPullRequestApproval(ctx, res, p.PullRequest); err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+func (s *RouterServer) processOwnedPullRequestReview(ctx context.Context, delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
+	var p GitHubPullRequestReviewPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, fmt.Errorf("unmarshal pull_request_review payload: %w", err)
+	}
+	res.Repo = p.Repository.FullName
+	res.Action = p.Action
+	res.PRNumber = p.PullRequest.Number
+	res.Branch = p.PullRequest.Head.Ref
+	res.HeadSHA = p.PullRequest.Head.SHA
+	res.ResolutionSource = "pull_request_review_payload"
+	slog.InfoContext(ctx, "[synapse] [restate] pull_request_review", "repo", res.Repo, "pr", res.PRNumber, "action", res.Action, "head_sha", res.HeadSHA, "delivery", delivery)
+	switch strings.ToLower(strings.TrimSpace(res.Action)) {
+	case "submitted", "dismissed":
+		if err := s.syncMaintainerApprovalStatus(ctx, res.Repo, res.Action, p.PullRequest); err != nil {
+			return nil, err
+		}
 	}
 	return res, nil
 }

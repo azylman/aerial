@@ -309,7 +309,7 @@ const (
 // knownGitHubIngressEvents are the inbound GitHub event names synapse
 // handles. Every other raw X-GitHub-Event value buckets to unknown so an
 // attacker-controlled header can never explode the event label cardinality.
-var knownGitHubIngressEvents = []string{"ping", "pull_request", "check_run", "workflow_run", "push"}
+var knownGitHubIngressEvents = []string{"ping", "pull_request", "pull_request_review", "check_run", "workflow_run", "push"}
 
 // BucketGitHubIngressEvent maps a raw X-GitHub-Event header value to the
 // GitHubIngressTotal event label: a known GitHub event name, or unknown.
