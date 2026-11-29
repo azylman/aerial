@@ -32,15 +32,11 @@ type mockEriClient struct {
 
 	resolvedThreadID   string
 	resolveThreadErr   error
-	resolveThreadFn    func(ctx context.Context, agentName, channelID, title string) (string, error)
 	resolveThreadCalls []string
 }
 
-func (m *mockEriClient) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
+func (m *mockEriClient) ResolveBuildThread(_ context.Context, agentName, channelID, title string) (string, error) {
 	m.resolveThreadCalls = append(m.resolveThreadCalls, agentName+"|"+channelID+"|"+title)
-	if m.resolveThreadFn != nil {
-		return m.resolveThreadFn(ctx, agentName, channelID, title)
-	}
 	if m.resolveThreadErr != nil {
 		return "", m.resolveThreadErr
 	}

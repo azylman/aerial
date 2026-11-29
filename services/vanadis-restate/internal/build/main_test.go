@@ -53,10 +53,19 @@ type fakeObjectRuntime struct {
 	// terminalJournal memoizes terminal step errors while journal is enabled.
 	terminalJournal map[string]error
 
-	now         time.Time
-	attempts    map[string]deploygate.Attempt
-	attemptsErr error
-	scheduled   []deploygate.DeploymentDeadlineRequest
+	now              time.Time
+	attempts         map[string]deploygate.Attempt
+	attemptsErr      error
+	scheduled        []deploygate.DeploymentDeadlineRequest
+	originalThreadID string
+}
+
+func (f *fakeObjectRuntime) GetOriginalThreadID() (string, error) {
+	return f.originalThreadID, nil
+}
+
+func (f *fakeObjectRuntime) SetOriginalThreadID(threadID string) {
+	f.originalThreadID = threadID
 }
 
 // sentCrossBuildDeploySuccess records one cross-build Mutate(chunk_deploy_success) send.
@@ -210,9 +219,11 @@ func makeObjectMockContext(t *testing.T, key string) restate.ObjectContext {
 	mc.EXPECT().Request().Return(&restate.Request{ID: "inv-test"}).Maybe()
 	mc.EXPECT().Get("state", mock.Anything).Return(false, nil).Maybe()
 	mc.EXPECT().Get("launched", mock.Anything).Return(false, nil).Maybe()
+	mc.EXPECT().Get("original_thread_id", mock.Anything).Return(false, nil).Maybe()
 	mc.EXPECT().Run(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(restatetest.RunMockRunContext).Maybe()
 	mc.EXPECT().Set("state", mock.Anything, mock.Anything).Return().Maybe()
 	mc.EXPECT().Set("launched", mock.Anything, mock.Anything).Return().Maybe()
+	mc.EXPECT().Set("original_thread_id", mock.Anything).Return().Maybe()
 	mc.EXPECT().ClearAll().Return().Maybe()
 	mClient := mocks.NewMockClient(t)
 	mInv := mocks.NewMockInvocation(t)
@@ -635,17 +646,13 @@ func TestBuildObject_Create_ResolveBuildThread(t *testing.T) {
 
 func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	t.Parallel()
-	callNum := 0
-	eri := &mockEriClient{
-		resolveThreadFn: func(_ context.Context, _, _, _ string) (string, error) {
-			callNum++
-			return "th-resolved-" + strconv.Itoa(callNum), nil
-		},
-	}
+	eri := &mockEriClient{resolvedThreadID: "th-resolved-1"}
 	bus := pubsub.NewMemoryBus()
 	exec := executor.NewExecutor("", eri, bus, "test-token", "example-owner", nil)
 	st := openStoreOnly(t)
+	rt := newFakeObjectRuntime("b-replay-1")
 	bo := NewBuildObject("", nil).WithAuthority(st, exec)
+	bo.runtimeFactory = func(restate.ObjectContext) objectRuntime { return rt }
 
 	req := CreateBuildRequest{
 		ID:        "b-replay-1",
@@ -662,9 +669,16 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	assert.Equal(t, "th-resolved-1", first.ThreadID)
 	assert.Len(t, eri.resolveThreadCalls, 1)
 
+	eri.resolvedThreadID = "th-resolved-2"
 	second, err := bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
 	require.NoError(t, err)
 	assert.Equal(t, "th-resolved-1", second.ThreadID)
+	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	diffThreadReq := req
+	diffThreadReq.ThreadID = "th-other"
+	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), diffThreadReq)
+	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
 	assert.Len(t, eri.resolveThreadCalls, 1)
 
 	conflictReq := req
@@ -672,4 +686,33 @@ func TestBuildObject_Create_IdempotentReplayPreservesThread(t *testing.T) {
 	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), conflictReq)
 	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
 	assert.Len(t, eri.resolveThreadCalls, 1)
+
+	rt.getStateErr = errors.New("state read failed")
+	_, err = bo.Create(makeObjectMockContext(t, "b-replay-1"), req)
+	require.ErrorContains(t, err, "state read failed")
+
+	boNilStore := NewBuildObject("", nil).WithAuthority(nil, exec)
+	rtNil := newFakeObjectRuntime("b-nil-replay")
+	rtNil.SetOriginalThreadID("th-lounge")
+	rtNil.SetState(model.BuildObjectState{
+		Build: model.VanadisBuild{
+			ID: "b-nil-replay", Agent: "aerial", ThreadID: "th-resolved-2",
+			Title: "Replay Build", Objective: "Test idempotent replay",
+		},
+		Chunks: []model.VanadisChunk{{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Chunk 1", Effort: "medium", DependsOn: []string{}}},
+	})
+	boNilStore.runtimeFactory = func(restate.ObjectContext) objectRuntime { return rtNil }
+	nilReq := req
+	nilReq.ID = "b-nil-replay"
+	nilReplay, err := boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilReq)
+	require.NoError(t, err)
+	assert.Equal(t, "th-resolved-2", nilReplay.ThreadID)
+	nilConflict := nilReq
+	nilConflict.Objective = "Changed"
+	_, err = boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilConflict)
+	require.ErrorContains(t, err, store.ErrBuildConflict.Error())
+
+	boNilStore.store = store.New(nil, "")
+	_, err = boNilStore.Create(makeObjectMockContext(t, "b-nil-replay"), nilReq)
+	require.ErrorContains(t, err, "database connection is nil")
 }

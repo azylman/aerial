@@ -85,18 +85,6 @@ func (d *DiscordWidgetDeliverer) ResolveBuildThread(ctx context.Context, agentNa
 	}
 
 	threadTitle := formatBuildThreadTitle(title)
-	if d.createThreadFn != nil {
-		newThreadID, err := d.createThreadFn(targetChannelID, threadTitle)
-		if err != nil {
-			logBuildThreadWarn(ctx, "[vanadis-restate] failed to create build thread, falling back to channel", "agent", agentName, "channel_id", targetChannelID, "error", err)
-			return targetChannelID, nil
-		}
-		if cleanID := strings.TrimSpace(newThreadID); cleanID != "" {
-			return cleanID, nil
-		}
-		return targetChannelID, nil
-	}
-
 	sender, err := d.senderForAgent(agentName)
 	if err != nil {
 		logBuildThreadWarn(ctx, "[vanadis-restate] no discord sender for build thread creation, falling back to channel", "agent", agentName, "channel_id", targetChannelID, "error", err)

@@ -3,6 +3,7 @@ package widget
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -286,8 +287,8 @@ func TestResolveBuildThread(t *testing.T) {
 		channelID        string
 		title            string
 		targetIsThread   bool
+		httpStatus       int
 		createThreadID   string
-		createThreadErr  error
 		expectID         string
 		expectThreadCall bool
 		expectTitle      string
@@ -301,7 +302,7 @@ func TestResolveBuildThread(t *testing.T) {
 		{name: "redirected channel clamps title over 100 runes", cfgYAML: loungeCfg, channelID: "lounge", title: longTitle, createThreadID: "thread-777", expectID: "thread-777", expectThreadCall: true, expectTitle: expectedClamped},
 		{name: "redirected channel with mode channel uses channel ID without thread", cfgYAML: channelCfg, channelID: "lounge", title: "Channel Mode Build", expectID: "1564150557705248879"},
 		{name: "redirected target already a thread skips creation", cfgYAML: loungeCfg, channelID: "lounge", title: "Thread Target Build", targetIsThread: true, expectID: "1564150557705248879"},
-		{name: "thread creation error falls back to redirected channel ID", cfgYAML: loungeCfg, channelID: "lounge", title: "Fallback Build", createThreadErr: errors.New("discord 500"), expectID: "1564150557705248879", expectThreadCall: true, expectTitle: "Fallback Build"},
+		{name: "thread creation error falls back to redirected channel ID", cfgYAML: loungeCfg, channelID: "lounge", title: "Fallback Build", httpStatus: http.StatusInternalServerError, expectID: "1564150557705248879", expectThreadCall: true, expectTitle: "Fallback Build"},
 	}
 
 	for _, tc := range tests {
@@ -337,42 +338,77 @@ func TestResolveBuildThread(t *testing.T) {
 				}, t0)
 			}
 
-			var called bool
-			var gotChannelID, gotTitle string
-			d.createThreadFn = func(channelID, title string) (string, error) {
-				called = true
-				gotChannelID = channelID
-				gotTitle = title
-				return tc.createThreadID, tc.createThreadErr
+			status := tc.httpStatus
+			if status == 0 {
+				status = http.StatusOK
 			}
+			rt := &recordingThreadRoundTripper{
+				status: status,
+				body:   `{"id":"` + tc.createThreadID + `","type":11,"name":"` + tc.expectTitle + `"}`,
+			}
+			if status >= http.StatusBadRequest {
+				rt.body = `{"message":"discord 500"}`
+			}
+			sess, sErr := discordgo.New("Bot fake-token")
+			require.NoError(t, sErr)
+			sess.Client = &http.Client{Transport: rt}
+			d.session = sess
+			d.agentSenders = map[string]DiscordWidgetSender{"aerial": sess}
 
 			got, err := d.ResolveBuildThread(context.Background(), "aerial", tc.channelID, tc.title)
 			require.NoError(t, err)
 			assert.Equal(t, tc.expectID, got)
-			assert.Equal(t, tc.expectThreadCall, called)
+			assert.Equal(t, tc.expectThreadCall, rt.threadPostCalled)
 			if tc.expectThreadCall {
-				assert.Equal(t, "1564150557705248879", gotChannelID)
-				assert.Equal(t, tc.expectTitle, gotTitle)
+				assert.Equal(t, http.MethodPost, rt.method)
+				assert.True(t, strings.HasSuffix(rt.path, "/channels/1564150557705248879/threads"), rt.path)
+				assert.Equal(t, tc.expectTitle, rt.threadName)
+				assert.Equal(t, discordgo.ChannelTypeGuildPublicThread, rt.threadType)
 			}
 		})
 	}
 }
 
-type staticRoundTripper struct {
-	status int
-	body   string
+type recordingThreadRoundTripper struct {
+	status           int
+	body             string
+	threadPostCalled bool
+	method           string
+	path             string
+	threadName       string
+	threadType       discordgo.ChannelType
 }
 
-func (s staticRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	status, body := s.status, s.body
+func (r *recordingThreadRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !strings.HasSuffix(req.URL.Path, "/threads") {
-		status = http.StatusOK
-		body = `{"id":"1564150557705248879","type":0,"name":"aerial-dev"}`
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(bytes.NewBufferString(`{"id":"1564150557705248879","type":0,"name":"aerial-dev"}`)),
+		}, nil
+	}
+	r.threadPostCalled = true
+	r.method = req.Method
+	r.path = req.URL.Path
+	if req.Body != nil {
+		raw, err := io.ReadAll(req.Body)
+		if err != nil {
+			return nil, err
+		}
+		var payload struct {
+			Name string                `json:"name"`
+			Type discordgo.ChannelType `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &payload); err != nil {
+			return nil, err
+		}
+		r.threadName = payload.Name
+		r.threadType = payload.Type
 	}
 	return &http.Response{
-		StatusCode: status,
+		StatusCode: r.status,
 		Header:     http.Header{"Content-Type": []string{"application/json"}},
-		Body:       io.NopCloser(bytes.NewBufferString(body)),
+		Body:       io.NopCloser(bytes.NewBufferString(r.body)),
 	}, nil
 }
 
@@ -383,19 +419,15 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 	tests := []struct {
 		name           string
 		agent          string
-		hasSession     bool
 		httpStatus     int
 		httpBody       string
-		emptyFnResult  bool
 		expectID       string
 		expectCachedCh bool
 	}{
-		{name: "empty createThreadFn result falls back to channel", emptyFnResult: true, expectID: "1564150557705248879"},
-		{name: "nil session falls back to channel", expectID: "1564150557705248879"},
-		{name: "other agent without own sender falls back to channel", agent: "other-bot", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "1564150557705248879"},
-		{name: "session creates thread and caches metadata", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "thread-sess-1", expectCachedCh: true},
-		{name: "session REST error falls back to channel", hasSession: true, httpStatus: http.StatusInternalServerError, httpBody: `{"message":"boom"}`, expectID: "1564150557705248879"},
-		{name: "session empty channel ID falls back to channel", hasSession: true, httpStatus: http.StatusOK, httpBody: `{"id":"","type":11}`, expectID: "1564150557705248879"},
+		{name: "other agent without own sender falls back to channel", agent: "other-bot", httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "1564150557705248879"},
+		{name: "session creates thread and caches metadata", httpStatus: http.StatusOK, httpBody: `{"id":"thread-sess-1","type":11,"name":"Build"}`, expectID: "thread-sess-1", expectCachedCh: true},
+		{name: "session REST error falls back to channel", httpStatus: http.StatusInternalServerError, httpBody: `{"message":"boom"}`, expectID: "1564150557705248879"},
+		{name: "session empty channel ID falls back to channel", httpStatus: http.StatusOK, httpBody: `{"id":"","type":11}`, expectID: "1564150557705248879"},
 	}
 
 	for _, tc := range tests {
@@ -414,15 +446,11 @@ func TestResolveBuildThread_SessionPaths(t *testing.T) {
 				}
 				return "", errors.New("not found")
 			}
-			if tc.emptyFnResult {
-				d.createThreadFn = func(_, _ string) (string, error) { return "  ", nil }
-			}
-			if tc.hasSession {
-				sess, sErr := discordgo.New("Bot fake-token")
-				require.NoError(t, sErr)
-				sess.Client = &http.Client{Transport: staticRoundTripper{status: tc.httpStatus, body: tc.httpBody}}
-				d.agentSenders = map[string]DiscordWidgetSender{"aerial": sess}
-			}
+			sess, sErr := discordgo.New("Bot fake-token")
+			require.NoError(t, sErr)
+			sess.Client = &http.Client{Transport: &recordingThreadRoundTripper{status: tc.httpStatus, body: tc.httpBody}}
+			d.session = sess
+			d.agentSenders = map[string]DiscordWidgetSender{"aerial": sess}
 
 			agent := tc.agent
 			if agent == "" {

@@ -64,7 +64,6 @@ type DiscordWidgetDeliverer struct {
 	nowFn                 func() time.Time
 	channelPolicyResolver func(channelID string) (noBuildUpdates bool, systemChannel string)
 	channelResolver       func(nameOrID string) (string, error)
-	createThreadFn        func(channelID, title string) (string, error)
 
 	configMu      sync.RWMutex
 	cachedConfigs map[string]cachedConfigEntry

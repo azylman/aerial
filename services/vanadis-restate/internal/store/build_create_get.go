@@ -215,6 +215,11 @@ func knownCreationConflict(err error, constraints ...string) bool {
 	return slices.Contains(constraints, pgErr.ConstraintName)
 }
 
+// SameBuildCreation compares immutable build creation fields, ignoring runtime execution state.
+func SameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.VanadisBuild, bc []model.VanadisChunk) bool {
+	return sameBuildCreation(a, ac, b, bc)
+}
+
 // Compare immutable request fields only: execution may already have advanced
 // after a successful commit whose acknowledgement was lost.
 func sameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.VanadisBuild, bc []model.VanadisChunk) bool {
