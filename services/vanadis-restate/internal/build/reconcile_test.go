@@ -851,7 +851,7 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 				case tc.buildID == "b-missing":
 					journalErr = store.ErrBuildNotFound
 				case tc.widgetErr != nil:
-					journalErr = fmt.Errorf("sync widget to eri: %w", tc.widgetErr)
+					journalErr = fmt.Errorf("sink card to eri: %w", tc.widgetErr)
 				}
 				restatetest.ObserveJournalCallback(t, mc, journalErr, tc.wantCode)
 			}

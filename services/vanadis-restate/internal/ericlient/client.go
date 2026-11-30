@@ -124,6 +124,8 @@ type EriClient interface {
 	// DeleteWidget removes a status widget message posted by agent. A message
 	// that is already gone is a success.
 	DeleteWidget(ctx context.Context, agent, channelID, messageID string) error
+	UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error)
+	SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error)
 	Message(ctx context.Context, channelID, content string) error
 	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error)
 }

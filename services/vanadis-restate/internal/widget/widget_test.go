@@ -471,3 +471,33 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	assert.Contains(t, texts[4], "Chunk 1")
 	assert.Contains(t, texts[len(texts)-1], "2 of 3 done")
 }
+
+func TestBuildUpsertCardRequest(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	build := model.VanadisBuild{
+		ID:              "b-1",
+		Agent:           "aerial",
+		ThreadID:        "th-1",
+		Title:           "Normalized Cards",
+		Status:          "running",
+		StatusMessageID: "msg-legacy",
+		CreatedAt:       now.Add(-time.Minute),
+	}
+	chunks := []model.VanadisChunk{
+		{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Chunk 1", Status: "completed", PRNumber: 101, StartedAt: now.Add(-time.Minute), CompletedAt: now},
+		{ID: "c2", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "Chunk 2", Status: "running", StartedAt: now},
+		{ID: "c3", ChunkIndex: 2, Mode: "action", Title: "Chunk 3", Status: "pending"},
+		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed"},
+	}
+	req := BuildUpsertCardRequest("azylman", build, chunks, "Heads up", now)
+	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps {
+		t.Fatalf("unexpected card metadata: %+v", req)
+	}
+	if len(req.Steps) != 4 {
+		t.Fatalf("len(Steps) = %d, want 4", len(req.Steps))
+	}
+	if req.Steps[0].StepKey != "chunk:c1" || req.Steps[0].Position != 1000 || req.Steps[0].Stage != "done" || req.Steps[0].LinkLabel != "PR #101 ↗" {
+		t.Errorf("step[0] = %+v", req.Steps[0])
+	}
+}

@@ -376,6 +376,8 @@ func (g *Gate) DeliverDeadline(ctx context.Context, buildID string, a Attempt) (
 			Source:         "vanadis-restate",
 			SessionID:      "vanadis-" + c.ID,
 			VanadisChunkID: c.ID,
+			VanadisBuildID: build.ID,
+			CardKey:        executor.ResolveBuildCardKey(*build),
 			TargetID:       build.ThreadID,
 			Prompt:         executor.FormatDeployFailurePrompt(ev),
 			Agent:          agent,

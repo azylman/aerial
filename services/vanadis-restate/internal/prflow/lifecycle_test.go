@@ -351,7 +351,7 @@ func TestFlow_SyncAttachedPRWidget(t *testing.T) {
 				exec = newLifecycleExecutor(t, eri, nil, 0, "")
 			}
 			NewFlow(&checkStatusSpyStore{getBuildErr: tc.getBuildErr}, exec).SyncAttachedPRWidget(context.Background(), "b1")
-			assert.Equal(t, tc.wantWidget, eri.LastWidget != nil)
+			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard != nil)
 		})
 	}
 }
@@ -394,7 +394,7 @@ func TestFlow_SyncBuildWidget(t *testing.T) {
 				f = nil
 			}
 			f.syncBuildWidget(context.Background(), "b1", "notice")
-			assert.Equal(t, tc.wantWidget, eri.LastWidget != nil)
+			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard != nil)
 		})
 	}
 }
@@ -666,11 +666,11 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 				assert.Nil(t, eri.LastDispatch)
 			}
 			if tc.wantWidget == "" {
-				assert.Nil(t, eri.LastWidget)
+				assert.Nil(t, eri.LastUpsertCard)
 				return
 			}
-			require.NotNil(t, eri.LastWidget)
-			assert.Equal(t, tc.wantWidget, eri.LastWidget.Banner)
+			require.NotNil(t, eri.LastUpsertCard)
+			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
 		})
 	}
 }
@@ -955,11 +955,11 @@ func TestFlow_ResumeActionChunk(t *testing.T) {
 			assert.True(t, strings.HasPrefix(eri.LastDispatch.Prompt, tc.wantPrefix), eri.LastDispatch.Prompt)
 			assert.Contains(t, eri.LastDispatch.Prompt, "Verify it live")
 			if tc.wantNoWidget {
-				assert.Nil(t, eri.LastWidget)
+				assert.Nil(t, eri.LastUpsertCard)
 				return
 			}
-			require.NotNil(t, eri.LastWidget)
-			assert.Contains(t, eri.LastWidget.Banner, tc.wantBanner)
+			require.NotNil(t, eri.LastUpsertCard)
+			assert.Contains(t, eri.LastUpsertCard.Banner, tc.wantBanner)
 		})
 	}
 }

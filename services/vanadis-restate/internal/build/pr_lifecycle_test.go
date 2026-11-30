@@ -473,7 +473,7 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observed == nil || observed.Status != "failed" || len(observed.Chunks) != 2 || observed.Chunks[0].Status != "open" {
+			if observed == nil || observed.Status != "failed" || len(observed.Chunks) != 2 || observed.Chunks[0].Status != "in_progress" {
 				t.Fatalf("widget=%+v", observed)
 			}
 		})
@@ -540,7 +540,7 @@ func TestBuildObject_OnPREvent_UnattachedPRResolution(t *testing.T) {
 				assert.Equal(t, "external/aerial", attached[0][2])
 			}
 			if tc.wantWidgetSync {
-				assert.NotEmpty(t, callArgs(calls, "CompareAndSwapBuildStatusMessageID"))
+				assert.NotNil(t, eri.LastUpsertCard)
 			}
 		})
 	}

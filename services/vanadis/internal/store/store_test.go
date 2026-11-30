@@ -16,7 +16,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/pgtest"
-	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
@@ -131,7 +130,7 @@ func (r *mockRows) Scan(dest ...any) error {
 	}
 	if len(r.builds) > 0 {
 		b := r.builds[r.idx-1]
-		return scanValues(dest, b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.CardKey, b.SinkRequestedSeq, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt)
+		return scanValues(dest, b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.CardKey, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt)
 	}
 	if len(r.items) > 0 {
 		c := r.items[r.idx-1]
@@ -139,7 +138,7 @@ func (r *mockRows) Scan(dest ...any) error {
 			return scanValues(dest, c.ID, c.BuildID, c.ChunkIndex, c.Effort, true)
 		}
 		rawCIChecks, rawRolloutState := mockChunkBytes(c)
-		return scanValues(dest, c.ID, c.BuildID, c.ChunkIndex, c.Mode, c.Repo, c.Title, c.Instructions, c.TargetFiles, c.TargetSymbols, c.Effort, c.AcceptanceCriteria, c.Status, c.ActiveStep, c.PRNumber, c.StallNudges, c.DependsOn, c.CIFailCount, rawCIChecks, rawRolloutState, c.Banner, sql.NullTime{Time: c.StartedAt, Valid: !c.StartedAt.IsZero()}, sql.NullTime{Time: c.CompletedAt, Valid: !c.CompletedAt.IsZero()}, c.CreatedAt, c.UpdatedAt)
+		return scanValues(dest, c.ID, c.BuildID, c.ChunkIndex, c.Mode, c.Repo, c.Title, c.Instructions, c.TargetFiles, c.TargetSymbols, c.Effort, c.AcceptanceCriteria, c.Status, c.PRNumber, c.StallNudges, c.DependsOn, c.CIFailCount, rawCIChecks, rawRolloutState, c.Banner, sql.NullTime{Time: c.StartedAt, Valid: !c.StartedAt.IsZero()}, sql.NullTime{Time: c.CompletedAt, Valid: !c.CompletedAt.IsZero()}, c.CreatedAt, c.UpdatedAt)
 	}
 	return nil
 }
@@ -373,7 +372,7 @@ func (s dbScript) open() *PostgresVanadisStore {
 }
 
 func buildVals(b model.VanadisBuild) []any {
-	return []any{b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.CardKey, b.SinkRequestedSeq, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt}
+	return []any{b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.CardKey, buildplan.MarshalPrepSteps(b.PrepSteps), b.Quiet, b.CreatedAt, b.UpdatedAt}
 }
 
 type getBuildCase struct {
@@ -774,74 +773,5 @@ func TestNewPostgresVanadisStore(t *testing.T) {
 	s := NewPostgresVanadisStore(db)
 	if s == nil || s.db != db {
 		t.Fatalf("NewPostgresVanadisStore() = %+v, want db set", s)
-	}
-}
-
-func TestUpdateChunkActiveStep(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name       string
-		chunkID    string
-		activeStep string
-		wantErrIs  error
-		wantStep   string
-	}{
-		{name: "updates active step and trims whitespace", chunkID: " c1 ", activeStep: "  Running tests  ", wantStep: "Running tests"},
-		{name: "missing chunk returns not found", chunkID: "c-404", activeStep: "Running tests", wantErrIs: model.ErrChunkNotFound},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 5, Ping: true})
-			if err != nil {
-				t.Fatalf("open pool: %v", err)
-			}
-			defer pool.Close()
-			if _, execErr := pool.Exec(context.Background(), `INSERT INTO vanadis_builds (id, thread_id, objective) VALUES ('b1', 'th-1', 'Obj'); INSERT INTO vanadis_chunks (id, build_id, chunk_index, mode, repo, title, instructions) VALUES ('c1', 'b1', 0, 'pr', 'aerial', 'T1', 'I1');`); execErr != nil {
-				t.Fatalf("seed chunk: %v", execErr)
-			}
-			s := NewPostgresVanadisStore(pool)
-			err = s.UpdateChunkActiveStep(context.Background(), tc.chunkID, tc.activeStep)
-			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("err = %v, want %v", err, tc.wantErrIs)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			c, _, err := s.GetChunk(context.Background(), "c1")
-			if err != nil {
-				t.Fatalf("GetChunk: %v", err)
-			}
-			if c.ActiveStep != tc.wantStep {
-				t.Errorf("ActiveStep = %q, want %q", c.ActiveStep, tc.wantStep)
-			}
-		})
-	}
-}
-
-func TestUpdateChunkActiveStep_Guards(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		bare    *bareStore
-		chunkID string
-		execErr error
-	}{
-		{name: "nil receiver errors", bare: nilReceiver, chunkID: "c1"},
-		{name: "nil db errors", bare: nilDB, chunkID: "c1"},
-		{name: "empty chunk id errors", chunkID: "   "},
-		{name: "exec error propagates", chunkID: "c1", execErr: errors.New("exec down")},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := dbScript{bare: tc.bare, execErr: tc.execErr}.open()
-			if err := s.UpdateChunkActiveStep(context.Background(), tc.chunkID, "Running tests"); err == nil {
-				t.Fatal("expected error, got nil")
-			}
-		})
 	}
 }

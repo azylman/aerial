@@ -4,6 +4,7 @@ package eritest
 
 import (
 	"context"
+	"strings"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -26,19 +27,25 @@ type Client struct {
 	PromptErr           error
 	WidgetErr           error
 	DeleteWidgetErr     error
+	UpsertCardErr       error
+	SinkCardErr         error
 	MessageErr          error
 	ClaimChecklistErr   error
 	ClaimChecklistResp  eriwire.ClaimChecklistHandoffResponse
 	WidgetID            string
 	SimulateActive      bool
 
-	LastDispatch  *eriwire.BrainDispatchRequest
-	LastCancel    string
-	CancelAgent   string
-	LastThreadID  string
-	LastPrompt    string
-	LastWidget    *ericlient.StatusWidgetRequest
-	LastWidgetCtx context.Context //nolint:containedctx // test double records call arguments
+	LastDispatch    *eriwire.BrainDispatchRequest
+	LastCancel      string
+	CancelAgent     string
+	LastThreadID    string
+	LastPrompt      string
+	LastWidget      *ericlient.StatusWidgetRequest
+	LastWidgetCtx   context.Context //nolint:containedctx // test double records call arguments
+	LastCardKey     string
+	LastUpsertCard  *eriwire.UpsertCardRequest
+	LastSinkCardKey string
+	LastSinkCard    *eriwire.SinkCardRequest
 	// DeletedWidgets records every DeleteWidget messageID in call order.
 	DeletedWidgets      []string
 	LastMsgChan         string
@@ -111,6 +118,73 @@ func (c *Client) Widget(ctx context.Context, req ericlient.StatusWidgetRequest) 
 func (c *Client) DeleteWidget(_ context.Context, _, _, messageID string) error {
 	c.DeletedWidgets = append(c.DeletedWidgets, messageID)
 	return c.DeleteWidgetErr
+}
+
+// UpsertCard records cardKey and req, returning ("", UpsertCardErr) on error,
+// else WidgetID (DefaultWidgetID when empty).
+func (c *Client) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+	c.LastCardKey = cardKey
+	c.LastUpsertCard = &req
+	c.LastWidgetCtx = ctx
+	chunks := make([]ericlient.StatusWidgetChunk, 0, len(req.Steps))
+	for _, s := range req.Steps {
+		chunks = append(chunks, ericlient.StatusWidgetChunk{
+			ID:         strings.TrimPrefix(s.StepKey, "chunk:"),
+			Title:      s.Label,
+			Status:     s.Stage,
+			ActiveStep: s.ProseLine,
+		})
+	}
+	status := "running"
+	if req.CompletedAt != nil {
+		status = "completed"
+	}
+	if strings.Contains(strings.ToLower(req.Banner), "failed") {
+		status = "failed"
+	} else if strings.Contains(strings.ToLower(req.Banner), "cancelled") {
+		status = "cancelled"
+	}
+	c.LastWidget = &ericlient.StatusWidgetRequest{
+		Agent:     req.Agent,
+		ChannelID: req.ChannelID,
+		ID:        strings.TrimPrefix(cardKey, "build:"),
+		Title:     req.Header,
+		Status:    status,
+		Banner:    req.Banner,
+		Chunks:    chunks,
+	}
+	if c.UpsertCardErr != nil {
+		return "", c.UpsertCardErr
+	}
+	if c.WidgetErr != nil {
+		return "", c.WidgetErr
+	}
+	if c.WidgetID == "" {
+		return DefaultWidgetID, nil
+	}
+	return c.WidgetID, nil
+}
+
+// SinkCard records cardKey and req, returning ("", SinkCardErr) on error,
+// else WidgetID (DefaultWidgetID when empty).
+func (c *Client) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+	c.LastSinkCardKey = cardKey
+	c.LastSinkCard = &req
+	c.LastWidgetCtx = ctx
+	c.LastWidget = &ericlient.StatusWidgetRequest{
+		ID:        strings.TrimPrefix(cardKey, "build:"),
+		ForceSink: true,
+	}
+	if c.SinkCardErr != nil {
+		return "", c.SinkCardErr
+	}
+	if c.WidgetErr != nil {
+		return "", c.WidgetErr
+	}
+	if c.WidgetID == "" {
+		return DefaultWidgetID, nil
+	}
+	return c.WidgetID, nil
 }
 
 // Message records channelID and content, then returns MessageErr.

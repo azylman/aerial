@@ -3,11 +3,9 @@ package executor
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -46,61 +44,6 @@ type mockBusExecutor struct {
 
 func (m *mockBusExecutor) Publish(_ context.Context, subject, _ string, _ any) error {
 	m.lastSubj = subject
-	return nil
-}
-
-// casWidgetStore is a CAS-correct in-memory status message id store for one
-// build: stored is the current status_message_id, writes counts swaps.
-type casWidgetStore struct {
-	store.VanadisStore
-
-	mu      sync.Mutex
-	stored  string
-	casErr  error
-	writes  int
-	lastCtx context.Context
-}
-
-func (m *casWidgetStore) CompareAndSwapBuildStatusMessageID(ctx context.Context, _, oldID, newID string) (bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.lastCtx = ctx
-	if m.casErr != nil {
-		return false, m.casErr
-	}
-	if m.stored != oldID {
-		return false, nil
-	}
-	m.stored = newID
-	m.writes++
-	return true, nil
-}
-
-// mintingEriClient is a concurrency-safe fake whose Widget sinks when the
-// request carries staleID (posting a new card) and edits fresh cards in place.
-type mintingEriClient struct {
-	eritest.Client
-
-	mu      sync.Mutex
-	staleID string
-	minted  int
-	deleted []string
-}
-
-func (m *mintingEriClient) Widget(_ context.Context, req StatusWidgetRequest) (string, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if req.MessageID != "" && req.MessageID != m.staleID {
-		return req.MessageID, nil
-	}
-	m.minted++
-	return fmt.Sprintf("new-%d", m.minted), nil
-}
-
-func (m *mintingEriClient) DeleteWidget(_ context.Context, _, _, messageID string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.deleted = append(m.deleted, messageID)
 	return nil
 }
 
@@ -345,32 +288,22 @@ func TestExecutorResolveCIFailureChecked(t *testing.T) {
 
 func TestExecutor_SyncBuildWidget(t *testing.T) {
 	t.Parallel()
-	errCAS := errors.New("cas unavailable")
 	tests := []struct {
 		name        string
 		nilExec     bool
-		noStore     bool
 		eri         eritest.Client
-		known       string
-		stored      string
-		casErr      error
+		build       model.VanadisBuild
 		withTimeout time.Duration
 		wantID      string
+		wantCardKey string
 		wantErr     string
-		wantStored  string
-		wantWrites  int
-		wantDeleted []string
 	}{
-		{name: "nil executor is a no-op", nilExec: true, known: "old", stored: "old", wantStored: "old"},
-		{name: "edit in place stores nothing", eri: eritest.Client{WidgetID: "old"}, known: "old", stored: "old", wantID: "old", wantStored: "old"},
-		{name: "first post stores the new card", eri: eritest.Client{WidgetID: "new"}, wantID: "new", wantStored: "new", wantWrites: 1},
-		{name: "sink win stores the new card", eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "old", wantID: "new", wantStored: "new", wantWrites: 1},
-		{name: "sink loss deletes the new card", eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "other", wantStored: "other", wantDeleted: []string{"new"}},
-		{name: "sink loss tolerates delete failure", eri: eritest.Client{WidgetID: "new", DeleteWidgetErr: errors.New("discord down")}, known: "old", stored: "other", wantStored: "other", wantDeleted: []string{"new"}},
-		{name: "cas error keeps the new card and advances message id", eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "old", casErr: errCAS, wantID: "new", wantStored: "old"},
-		{name: "with widget timeout propagates bounded context to eri and un-timed context to cas", withTimeout: 10 * time.Second, eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "old", wantID: "new", wantStored: "new", wantWrites: 1},
-		{name: "no store returns the new card", noStore: true, eri: eritest.Client{WidgetID: "new"}, known: "old", wantID: "new"},
-		{name: "widget error writes and deletes nothing", eri: eritest.Client{WidgetErr: errors.New("eri widget failure")}, known: "old", stored: "old", wantErr: "sync widget to eri: eri widget failure", wantStored: "old"},
+		{name: "nil executor is a no-op", nilExec: true, build: model.VanadisBuild{ID: "b1"}},
+		{name: "empty card key is a no-op", build: model.VanadisBuild{}},
+		{name: "upserts build card with default build:ID key", eri: eritest.Client{WidgetID: "msg-1"}, build: model.VanadisBuild{ID: "b1", Title: "Build 1", Status: "running", ThreadID: "th-1", StatusMessageID: "old"}, wantID: "msg-1", wantCardKey: "build:b1"},
+		{name: "upserts build card with handed-off turn card_key", eri: eritest.Client{WidgetID: "msg-2"}, build: model.VanadisBuild{ID: "b1", CardKey: "turn:t-1", Title: "Build 1", Status: "running", ThreadID: "th-1"}, wantID: "msg-2", wantCardKey: "turn:t-1"},
+		{name: "with widget timeout propagates bounded context to eri", withTimeout: 10 * time.Second, eri: eritest.Client{WidgetID: "msg-3"}, build: model.VanadisBuild{ID: "b1", Title: "Build 1", Status: "running", ThreadID: "th-1"}, wantID: "msg-3", wantCardKey: "build:b1"},
+		{name: "upsert error propagates", eri: eritest.Client{UpsertCardErr: errors.New("eri card failure")}, build: model.VanadisBuild{ID: "b1", Title: "Build 1", Status: "running", ThreadID: "th-1"}, wantCardKey: "build:b1", wantErr: "sync card to eri: eri card failure"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -380,33 +313,27 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 			if tc.nilExec {
 				exec = nil
 			}
-			st := &casWidgetStore{stored: tc.stored, casErr: tc.casErr}
-			var vs store.VanadisStore = st
-			if tc.noStore {
-				vs = nil
-			}
-			b := model.VanadisBuild{ID: "b1", Title: "Build 1", Status: "running", ThreadID: "th-1", StatusMessageID: tc.known}
-			chunks := []model.VanadisChunk{{ID: "c1", Title: "Chunk 1", Status: "running"}}
+			chunks := []model.VanadisChunk{{ID: "c1", ChunkIndex: 0, Title: "Chunk 1", Status: "running"}}
 			ctx := context.Background()
 			if tc.withTimeout > 0 {
 				ctx = ericlient.WithWidgetTimeout(ctx, tc.withTimeout)
 			}
-			got, err := exec.SyncBuildWidget(ctx, vs, b, chunks, "Notice!")
+			got, err := exec.SyncBuildWidget(ctx, nil, tc.build, chunks, "Notice!")
 			if tc.wantErr == "" {
 				require.NoError(t, err)
 			} else {
 				require.EqualError(t, err, tc.wantErr)
 			}
 			assert.Equal(t, tc.wantID, got)
-			assert.Equal(t, tc.wantStored, st.stored)
-			assert.Equal(t, tc.wantWrites, st.writes)
-			assert.Equal(t, tc.wantDeleted, eri.DeletedWidgets)
-			if !tc.nilExec {
-				require.NotNil(t, eri.LastWidget)
-				assert.Equal(t, "Notice!", eri.LastWidget.Banner)
-			}
-			if tc.casErr != nil && tc.wantID != "" && tc.known != "" {
-				assert.Equal(t, tc.wantID, exec.resolveLatestMessageID(b.ID, tc.known))
+			if tc.wantCardKey != "" {
+				assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
+				require.NotNil(t, eri.LastUpsertCard)
+				assert.Equal(t, "Notice!", eri.LastUpsertCard.Banner)
+				assert.False(t, eri.LastUpsertCard.ReplaceSteps)
+				assert.Equal(t, tc.build.StatusMessageID, eri.LastUpsertCard.LegacyMessageID)
+				require.Len(t, eri.LastUpsertCard.Steps, 1)
+				assert.Equal(t, "chunk:c1", eri.LastUpsertCard.Steps[0].StepKey)
+				assert.Equal(t, 1000, eri.LastUpsertCard.Steps[0].Position)
 			}
 			if tc.withTimeout > 0 && !tc.nilExec {
 				require.NotNil(t, eri.LastWidgetCtx)
@@ -414,10 +341,6 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 				assert.True(t, ok)
 				assert.LessOrEqual(t, time.Until(deadline), tc.withTimeout)
 				assert.Positive(t, time.Until(deadline))
-				if st.lastCtx != nil {
-					_, casHasDeadline := st.lastCtx.Deadline()
-					assert.False(t, casHasDeadline, "expected un-timed context passed to CAS")
-				}
 			}
 		})
 	}
@@ -426,64 +349,40 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 func TestExecutor_ForceSinkBuildWidget(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name       string
-		eri        eritest.Client
-		known      string
-		stored     string
-		wantID     string
-		wantStored string
-		wantWrites int
+		name        string
+		nilExec     bool
+		eri         eritest.Client
+		build       model.VanadisBuild
+		wantID      string
+		wantCardKey string
+		wantErr     string
 	}{
-		{name: "sets force_sink preserves objective banner and updates CAS", eri: eritest.Client{WidgetID: "new"}, known: "old", stored: "old", wantID: "new", wantStored: "new", wantWrites: 1},
+		{name: "nil executor is a no-op", nilExec: true, build: model.VanadisBuild{ID: "b1"}},
+		{name: "routes to sink card endpoint", eri: eritest.Client{WidgetID: "new"}, build: model.VanadisBuild{ID: "b1", CardKey: "turn:t-1"}, wantID: "new", wantCardKey: "turn:t-1"},
+		{name: "sink error propagates", eri: eritest.Client{SinkCardErr: errors.New("sink down")}, build: model.VanadisBuild{ID: "b1"}, wantCardKey: "build:b1", wantErr: "sink card to eri: sink down"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			eri := tc.eri
 			exec := NewExecutor("", &eri, nil, "", "example-owner", nil)
-			st := &casWidgetStore{stored: tc.stored}
-			b := model.VanadisBuild{ID: "b1", Title: "Build 1", Objective: "Ship sink tool", Status: "running", ThreadID: "th-1", StatusMessageID: tc.known}
-			chunks := []model.VanadisChunk{{ID: "c1", Title: "Chunk 1", Status: "running"}}
-			got, err := exec.ForceSinkBuildWidget(context.Background(), st, b, chunks)
-			require.NoError(t, err)
+			if tc.nilExec {
+				exec = nil
+			}
+			got, err := exec.ForceSinkBuildWidget(context.Background(), nil, tc.build, nil)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tc.wantErr)
+			}
 			assert.Equal(t, tc.wantID, got)
-			assert.Equal(t, tc.wantStored, st.stored)
-			assert.Equal(t, tc.wantWrites, st.writes)
-			assert.Empty(t, eri.DeletedWidgets)
-			require.NotNil(t, eri.LastWidget)
-			assert.True(t, eri.LastWidget.ForceSink)
-			assert.Empty(t, eri.LastWidget.Banner)
+			if tc.wantCardKey != "" {
+				assert.Equal(t, tc.wantCardKey, eri.LastSinkCardKey)
+				require.NotNil(t, eri.LastSinkCard)
+				assert.Equal(t, "vanadis-restate", eri.LastSinkCard.Source)
+			}
 		})
 	}
-}
-
-// TestExecutor_SyncBuildWidgetConcurrentSinks races N syncs from the same stale
-// ID: the first racer sinks and stores the new card, while concurrent racers
-// have their ID forwarded to the new card and edit in place without deleting or
-// re-posting duplicate cards.
-func TestExecutor_SyncBuildWidgetConcurrentSinks(t *testing.T) {
-	t.Parallel()
-	const racers = 8
-	eri := &mintingEriClient{staleID: "stale"}
-	exec := NewExecutor("", eri, nil, "", "example-owner", nil)
-	st := &casWidgetStore{stored: "stale"}
-	b := model.VanadisBuild{ID: "b1", Title: "Build 1", Status: "running", ThreadID: "th-1", StatusMessageID: "stale"}
-	chunks := []model.VanadisChunk{{ID: "c1", Title: "Chunk 1", Status: "running"}}
-
-	var wg sync.WaitGroup
-	for range racers {
-		wg.Go(func() {
-			id, err := exec.SyncBuildWidget(context.Background(), st, b, chunks, "")
-			assert.NoError(t, err)
-			assert.Equal(t, "new-1", id)
-		})
-	}
-	wg.Wait()
-
-	assert.Equal(t, 1, st.writes)
-	assert.Equal(t, "new-1", st.stored)
-	assert.Empty(t, eri.deleted)
-	assert.Equal(t, 1, eri.minted)
 }
 
 func TestDispatchSilentWakePrompt_OccurrenceDistinguishesFailures(t *testing.T) {
@@ -582,166 +481,8 @@ func TestExecuteLaunchChunk_RetryReservation(t *testing.T) {
 			require.NotNil(t, eri.LastDispatch)
 			assert.Equal(t, "c", eri.LastDispatch.VanadisChunkID)
 			assert.Equal(t, "b", eri.LastDispatch.VanadisBuildID)
+			assert.Equal(t, "build:b", eri.LastDispatch.CardKey)
 			assert.Equal(t, tc.wantReserved, st.reserved)
-		})
-	}
-}
-
-func TestExecutor_ActiveSteps(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		nilExec       bool
-		buildID       string
-		initialSteps  map[string]string
-		setSteps      map[string]string
-		callClear     bool
-		clearBuildID  string
-		inputChunks   []model.VanadisChunk
-		expectOverlay map[string]string
-	}{
-		{
-			name:          "nil executor noop",
-			nilExec:       true,
-			buildID:       "b1",
-			setSteps:      map[string]string{"c1": "step 1"},
-			callClear:     true,
-			clearBuildID:  "b1",
-			inputChunks:   []model.VanadisChunk{{ID: "c1", ActiveStep: "original"}},
-			expectOverlay: map[string]string{"c1": "original"},
-		},
-		{
-			name:          "empty build id noop",
-			buildID:       "",
-			setSteps:      map[string]string{"c1": "step 1"},
-			inputChunks:   []model.VanadisChunk{{ID: "c1", ActiveStep: "original"}},
-			expectOverlay: map[string]string{"c1": "original"},
-		},
-		{
-			name:          "empty input chunks noop",
-			buildID:       "b1",
-			setSteps:      map[string]string{"c1": "step 1"},
-			inputChunks:   nil,
-			expectOverlay: map[string]string{},
-		},
-		{
-			name:     "all empty steps clears map",
-			buildID:  "b1",
-			setSteps: map[string]string{"c1": "   ", "c2": ""},
-			inputChunks: []model.VanadisChunk{
-				{ID: "c1", ActiveStep: ""},
-			},
-			expectOverlay: map[string]string{"c1": ""},
-		},
-		{
-			name:    "set and overlay active steps",
-			buildID: "b1",
-			setSteps: map[string]string{
-				"c1": "⚡ Compiling",
-				"c2": "⚡ Testing",
-			},
-			inputChunks: []model.VanadisChunk{
-				{ID: "c1", ActiveStep: ""},
-				{ID: "c2", ActiveStep: "existing step"},
-				{ID: "c3", ActiveStep: ""},
-			},
-			expectOverlay: map[string]string{
-				"c1": "⚡ Compiling",
-				"c2": "existing step",
-				"c3": "",
-			},
-		},
-		{
-			name:         "clear active steps removes overlay",
-			buildID:      "b1",
-			initialSteps: map[string]string{"c1": "step 1"},
-			callClear:    true,
-			clearBuildID: "b1",
-			inputChunks:  []model.VanadisChunk{{ID: "c1"}},
-			expectOverlay: map[string]string{
-				"c1": "",
-			},
-		},
-		{
-			name:         "clear active steps with empty buildID noop",
-			buildID:      "b1",
-			initialSteps: map[string]string{"c1": "step 1"},
-			callClear:    true,
-			clearBuildID: "",
-			inputChunks:  []model.VanadisChunk{{ID: "c1"}},
-			expectOverlay: map[string]string{
-				"c1": "step 1",
-			},
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-
-			var exec *Executor
-			if !tc.nilExec {
-				exec = NewExecutor("", &eritest.Client{}, nil, "", "example-owner", nil)
-				if tc.initialSteps != nil {
-					exec.SetActiveSteps(tc.buildID, tc.initialSteps)
-				}
-				if tc.setSteps != nil {
-					exec.SetActiveSteps(tc.buildID, tc.setSteps)
-				}
-				if tc.callClear {
-					exec.ClearActiveSteps(tc.clearBuildID)
-				}
-			}
-
-			chunks := make([]model.VanadisChunk, len(tc.inputChunks))
-			copy(chunks, tc.inputChunks)
-
-			exec.OverlayActiveSteps(tc.buildID, chunks)
-
-			if len(tc.inputChunks) == 0 {
-				assert.Empty(t, chunks)
-			}
-			for _, ch := range chunks {
-				assert.Equal(t, tc.expectOverlay[ch.ID], ch.ActiveStep)
-			}
-		})
-	}
-}
-
-func TestExecutor_SyncBuildWidget_ClearsTerminalBuildActiveSteps(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		status      string
-		expectClear bool
-	}{
-		{name: "running build preserves active steps", status: "running", expectClear: false},
-		{name: "completed build clears active steps", status: "completed", expectClear: true},
-		{name: "failed build clears active steps", status: "failed", expectClear: true},
-		{name: "cancelled build clears active steps", status: "cancelled", expectClear: true},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			eri := &mintingEriClient{}
-			exec := NewExecutor("", eri, nil, "tok", "owner", nil)
-			exec.SetActiveSteps("b1", map[string]string{"c1": "step 1"})
-
-			bld := model.VanadisBuild{ID: "b1", Status: tc.status}
-			chunks := []model.VanadisChunk{{ID: "c1"}}
-
-			_, err := exec.SyncBuildWidget(context.Background(), nil, bld, chunks, "")
-			assert.NoError(t, err)
-
-			val, ok := exec.activeSteps.Load("b1")
-			if tc.expectClear {
-				assert.False(t, ok)
-				assert.Nil(t, val)
-			} else {
-				assert.True(t, ok)
-				assert.NotNil(t, val)
-			}
 		})
 	}
 }

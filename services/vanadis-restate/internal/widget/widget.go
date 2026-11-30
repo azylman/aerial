@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -59,6 +60,84 @@ func BuildSyncWidgetRequest(build model.VanadisBuild, chunks []model.VanadisChun
 		PrepSteps: slices.Clone(build.PrepSteps),
 		Chunks:    wChunks,
 		StartedAt: build.CreatedAt,
+	}
+}
+
+// BuildUpsertCardRequest projects a Vanadis build and its chunks onto eri's
+// normalized PUT /internal/cards/{card_key} payload without replacing any
+// prep:* steps from a handed-off turn checklist.
+func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, now time.Time, deployUIURL ...string) eriwire.UpsertCardRequest {
+	widgetReq := BuildSyncWidgetRequest(build, chunks, deployUIURL...)
+	if strings.TrimSpace(notice) != "" {
+		widgetReq.Banner = strings.TrimSpace(notice)
+	}
+	steps := make([]eriwire.UpsertCardStep, 0, len(widgetReq.Chunks))
+	for _, c := range widgetReq.Chunks {
+		step := buildWidgetChunkStep(owner, c)
+		var startedAt, completedAt *time.Time
+		if !step.StartedAt.IsZero() {
+			t := step.StartedAt.UTC()
+			startedAt = &t
+		}
+		if !step.CompletedAt.IsZero() {
+			t := step.CompletedAt.UTC()
+			completedAt = &t
+		}
+		proseLine := ""
+		if len(step.SubLines) > 0 {
+			proseLine = step.SubLines[0]
+		}
+		steps = append(steps, eriwire.UpsertCardStep{
+			StepKey:     "chunk:" + strings.TrimSpace(c.ID),
+			Position:    1000 + c.Index,
+			Stage:       cardStepStage(c.Status),
+			Badge:       step.Badge,
+			Tag:         step.Tag,
+			Label:       step.Label,
+			ProseLine:   proseLine,
+			LinkLabel:   step.LinkLabel,
+			LinkURL:     step.LinkURL,
+			StartedAt:   startedAt,
+			CompletedAt: completedAt,
+		})
+	}
+	var startedAt, completedAt *time.Time
+	if s := resolveWidgetStartedAt(widgetReq); !s.IsZero() {
+		t := s.UTC()
+		startedAt = &t
+	}
+	if isWidgetCompleted(widgetReq) {
+		t := resolveWidgetCompletedAt(widgetReq, now).UTC()
+		completedAt = &t
+	}
+	return eriwire.UpsertCardRequest{
+		Agent:           widgetReq.Agent,
+		ChannelID:       widgetReq.ChannelID,
+		Header:          buildWidgetHeaderText(widgetReq),
+		Banner:          widgetReq.Banner,
+		AccentColor:     AccentColor(widgetReq.Status),
+		StartedAt:       startedAt,
+		CompletedAt:     completedAt,
+		LegacyMessageID: strings.TrimSpace(build.StatusMessageID),
+		Steps:           steps,
+		ReplaceSteps:    false,
+		Source:          "vanadis-restate",
+	}
+}
+
+func cardStepStage(status string) string {
+	norm := strings.ToLower(strings.TrimSpace(status))
+	switch norm {
+	case statusFailed, statusDeployFailed, statusError:
+		return eriwire.CardStageFailed
+	}
+	switch widgetChunkStage(status) {
+	case widgetStageDone:
+		return eriwire.CardStageDone
+	case widgetStageInProgress:
+		return eriwire.CardStageInProgress
+	default:
+		return eriwire.CardStagePending
 	}
 }
 

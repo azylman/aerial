@@ -166,39 +166,6 @@ func TestStorePreRecordChunkPR(t *testing.T) {
 	}
 }
 
-func TestStoreUpdateChunkActiveStep(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		chunkID  string
-		step     string
-		wantErr  error
-		wantStep string
-	}{
-		{name: "chunk missing", chunkID: "c-missing", step: "Linting", wantErr: model.ErrChunkNotFound},
-		{name: "updates matching chunk", chunkID: "c1", step: "Linting", wantStep: "Linting"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			s := seededStore(nil, nil)
-			err := s.UpdateChunkActiveStep(context.Background(), tc.chunkID, tc.step)
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("UpdateChunkActiveStep err = %v, want %v", err, tc.wantErr)
-			}
-			if tc.wantStep != "" {
-				c, _, getErr := s.GetChunk(context.Background(), tc.chunkID)
-				if getErr != nil {
-					t.Fatalf("GetChunk err = %v", getErr)
-				}
-				if c.ActiveStep != tc.wantStep {
-					t.Errorf("chunk ActiveStep = %q, want %q", c.ActiveStep, tc.wantStep)
-				}
-			}
-		})
-	}
-}
-
 func chunkIDs(chunks []model.VanadisChunk) []string {
 	if chunks == nil {
 		return nil

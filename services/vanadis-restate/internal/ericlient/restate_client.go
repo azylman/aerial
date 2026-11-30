@@ -1,11 +1,14 @@
 package ericlient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -37,6 +40,7 @@ type StatusWidgetDeliverer interface {
 // RestateEriClient implements EriClient against Restate Virtual Objects.
 type RestateEriClient struct {
 	restateURL string
+	eriURL     string
 	agentName  string
 	httpClient *http.Client
 
@@ -46,11 +50,12 @@ type RestateEriClient struct {
 }
 
 // NewRestateEriClient constructs a RestateEriClient.
-func NewRestateEriClient(restateURL, _ string, agentName string, httpClient *http.Client, widgetDeliverer ...StatusWidgetDeliverer) *RestateEriClient {
+func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient *http.Client, widgetDeliverer ...StatusWidgetDeliverer) *RestateEriClient {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
 	trimmedRestate := strings.TrimRight(strings.TrimSpace(restateURL), "/")
+	trimmedEri := strings.TrimRight(strings.TrimSpace(eriURL), "/")
 	agentName = agent.Normalize(agentName)
 	if agentName == "" {
 		agentName = agent.Default
@@ -65,6 +70,7 @@ func NewRestateEriClient(restateURL, _ string, agentName string, httpClient *htt
 
 	return &RestateEriClient{
 		restateURL:      trimmedRestate,
+		eriURL:          trimmedEri,
 		agentName:       agentName,
 		hasDiscordAuth:  hasDiscord,
 		httpClient:      httpClient,
@@ -438,4 +444,55 @@ func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, 
 		return eriwire.ClaimChecklistHandoffResponse{}, fmt.Errorf("decode restate claim checklist handoff response: %w", err)
 	}
 	return res, nil
+}
+
+func (c *RestateEriClient) doCardJSON(ctx context.Context, method, path string, payload any) (string, error) {
+	if c == nil {
+		return "", errors.New("restate eri client is nil")
+	}
+	if c.eriURL == "" {
+		return "", errors.New("eri url not configured")
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("cards client: marshal request: %w", err)
+	}
+	targetURL := c.eriURL + path
+	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
+	if err != nil {
+		return "", fmt.Errorf("cards client: build request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("cards client: %s %s: %w", method, targetURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		errBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if readErr != nil {
+			return "", fmt.Errorf("cards client: %s %s returned status %d", method, targetURL, resp.StatusCode)
+		}
+		return "", fmt.Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(errBody)))
+	}
+	var out struct {
+		MessageID string `json:"message_id,omitempty"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil && !errors.Is(err, io.EOF) {
+		return "", fmt.Errorf("cards client: decode response: %w", err)
+	}
+	return strings.TrimSpace(out.MessageID), nil
+}
+
+// UpsertCard calls PUT /internal/cards/{card_key} on eri.
+func (c *RestateEriClient) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+	if c != nil && strings.TrimSpace(req.Agent) == "" {
+		req.Agent = c.effectiveAgent(ctx)
+	}
+	return c.doCardJSON(ctx, http.MethodPut, "/internal/cards/"+url.PathEscape(strings.TrimSpace(cardKey)), req)
+}
+
+// SinkCard calls POST /internal/cards/{card_key}/sink on eri.
+func (c *RestateEriClient) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+	return c.doCardJSON(ctx, http.MethodPost, "/internal/cards/"+url.PathEscape(strings.TrimSpace(cardKey))+"/sink", req)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -810,5 +811,49 @@ func TestWidgetTimeoutContext(t *testing.T) {
 				t.Error("expected baseCtx to have no deadline")
 			}
 		})
+	}
+}
+
+func TestRestateEriClient_Cards(t *testing.T) {
+	t.Parallel()
+	var gotMethod, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		if strings.Contains(r.URL.Path, "fail") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":"unavailable"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok","message_id":"msg-42"}`))
+	}))
+	defer srv.Close()
+
+	c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client())
+	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", eriwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
+	if err != nil {
+		t.Fatalf("UpsertCard err = %v", err)
+	}
+	if msgID != "msg-42" || gotMethod != http.MethodPut || gotPath != "/internal/cards/turn:t-1" {
+		t.Fatalf("UpsertCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
+	}
+
+	msgID, err = c.SinkCard(context.Background(), "turn:t-1", eriwire.SinkCardRequest{Source: "vanadis-restate"})
+	if err != nil {
+		t.Fatalf("SinkCard err = %v", err)
+	}
+	if msgID != "msg-42" || gotMethod != http.MethodPost || gotPath != "/internal/cards/turn:t-1/sink" {
+		t.Fatalf("SinkCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
+	}
+
+	if _, err := c.UpsertCard(context.Background(), "build:fail", eriwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
+		t.Fatal("expected error for 503 UpsertCard")
+	}
+	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", eriwire.UpsertCardRequest{}); err == nil {
+		t.Fatal("expected error when eriURL is empty")
+	}
+	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).SinkCard(context.Background(), "build:b1", eriwire.SinkCardRequest{}); err == nil {
+		t.Fatal("expected error when eriURL is empty")
 	}
 }
