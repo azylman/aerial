@@ -97,29 +97,20 @@ func UnmarshalPrepSteps(raw []byte) []progresscard.Step {
 		return nil
 	}
 	var steps []progresscard.Step
-	if err := json.Unmarshal(raw, &steps); err == nil {
-		if len(steps) == 0 {
-			return nil
-		}
-		return steps
-	}
-	var legacy []string
-	if err := json.Unmarshal(raw, &legacy); err != nil || len(legacy) == 0 {
+	if err := json.Unmarshal(raw, &steps); err != nil || len(steps) == 0 {
 		return nil
 	}
-	converted := make([]progresscard.Step, 0, len(legacy))
-	for _, s := range legacy {
-		if label := strings.TrimSpace(s); label != "" {
-			converted = append(converted, progresscard.Step{
-				Stage: progresscard.StageDone,
-				Label: label,
-			})
+	out := make([]progresscard.Step, 0, len(steps))
+	for _, s := range steps {
+		if label := strings.TrimSpace(s.Label); label != "" {
+			s.Label = label
+			out = append(out, s)
 		}
 	}
-	if len(converted) == 0 {
+	if len(out) == 0 {
 		return nil
 	}
-	return converted
+	return out
 }
 
 // MarshalPrepSteps encodes prep steps as a JSONB array, returning [] for empty slices.

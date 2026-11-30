@@ -291,8 +291,8 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	u.mu.Lock()
 	activeComponents, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
-	if renderKey == "" {
-		t.Fatal("expected non-empty renderKey")
+	if !strings.Contains(renderKey, "Run checks") {
+		t.Errorf("renderKey %q missing title", renderKey)
 	}
 	card := extractChecklistCard(t, activeComponents)
 	if !strings.Contains(card.footer, tc.wantFooter) {
@@ -1195,27 +1195,26 @@ func TestChecklistUpdater_RestartClearsCompletedTimestamp(t *testing.T) {
 	t1 := t0.Add(30 * time.Second)
 	t2 := t1.Add(45 * time.Second)
 	t3 := t2.Add(15 * time.Second)
-	var tick atomic.Int32
-	times := []time.Time{t0, t1, t2, t3}
+	var nowUnix atomic.Int64
+	nowUnix.Store(t0.Unix())
 	spy := newChecklistTransportSpy()
 	u := NewChecklistUpdater(nil, "chan-1", nil, append(spy.options(time.Hour), WithChecklistNowFunc(func() time.Time {
-		idx := int(tick.Add(1) - 1)
-		if idx >= len(times) {
-			return times[len(times)-1]
-		}
-		return times[idx]
+		return time.Unix(nowUnix.Load(), 0)
 	}))...)
 	defer u.FlushAndStop(ChecklistOutcomeCompleted)
 
 	if _, err := u.Apply(ChecklistInput{Title: "Restart test", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply 1: %v", err)
 	}
+	nowUnix.Store(t1.Unix())
 	if _, err := u.Apply(ChecklistInput{Done: []int{1}}); err != nil {
 		t.Fatalf("Apply done: %v", err)
 	}
+	nowUnix.Store(t2.Unix())
 	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
 		t.Fatalf("Apply restart: %v", err)
 	}
+	nowUnix.Store(t3.Unix())
 	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
 		t.Fatalf("Apply repeated start: %v", err)
 	}

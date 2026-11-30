@@ -122,6 +122,51 @@ func TestStageJSON(t *testing.T) {
 	}
 }
 
+func TestStepUnmarshalJSON(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		raw      string
+		wantStep Step
+		wantErr  bool
+	}{
+		{
+			name:     "legacy string decodes as StageDone",
+			raw:      `"Inspect schema"`,
+			wantStep: Step{Stage: StageDone, Label: "Inspect schema"},
+		},
+		{
+			name:     "structured object decodes all fields",
+			raw:      `{"stage":"in_progress","tag":"aerial","label":"Run tests"}`,
+			wantStep: Step{Stage: StageInProgress, Tag: "aerial", Label: "Run tests"},
+		},
+		{
+			name:     "null leaves zero value",
+			raw:      `null`,
+			wantStep: Step{},
+		},
+		{
+			name:    "invalid type fails",
+			raw:     `123`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var got Step
+			err := json.Unmarshal([]byte(tc.raw), &got)
+			if tc.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStep, got)
+		})
+	}
+}
+
 func TestRender_AssemblyAndSections(t *testing.T) {
 	t.Parallel()
 

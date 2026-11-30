@@ -87,6 +87,28 @@ type Step struct {
 	LinkURL     string    `json:"link_url,omitempty"`
 }
 
+// UnmarshalJSON decodes Step from either a structured object or a legacy string.
+func (s *Step) UnmarshalJSON(data []byte) error {
+	if strings.TrimSpace(string(data)) == "null" {
+		return nil
+	}
+	var legacy string
+	if err := json.Unmarshal(data, &legacy); err == nil {
+		*s = Step{
+			Stage: StageDone,
+			Label: legacy,
+		}
+		return nil
+	}
+	type stepAlias Step
+	var alias stepAlias
+	if err := json.Unmarshal(data, &alias); err != nil {
+		return err
+	}
+	*s = Step(alias)
+	return nil
+}
+
 // Card defines the layout and content of a Components V2 progress card.
 type Card struct {
 	ContainerID        int

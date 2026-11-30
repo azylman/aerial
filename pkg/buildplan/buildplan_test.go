@@ -570,3 +570,21 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 		})
 	}
 }
+
+func TestVanadisBuild_LegacyStringPrepStepsJSON(t *testing.T) {
+	t.Parallel()
+	raw := `{"build":{"id":"b-1","thread_id":"th-1","tier":2,"title":"T","objective":"O","status":"running","prep_steps":["Inspect","Build"]}}`
+	var state struct {
+		Build VanadisBuild `json:"build"`
+	}
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		t.Fatalf("Unmarshal legacy state: %v", err)
+	}
+	want := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect"},
+		{Stage: progresscard.StageDone, Label: "Build"},
+	}
+	if !reflect.DeepEqual(state.Build.PrepSteps, want) {
+		t.Fatalf("PrepSteps = %#v, want %#v", state.Build.PrepSteps, want)
+	}
+}
