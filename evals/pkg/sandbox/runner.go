@@ -154,7 +154,8 @@ func (d RunnerDeps) withDefaults() RunnerDeps {
 
 // CanonicalEvalPrompt returns the standardized, spec-agnostic task prompt for eval trials.
 func CanonicalEvalPrompt() string {
-	return "Implement the service specified in /workspace/requirements.md inside /workspace. " +
+	return "Design and implement the service specified in /workspace/requirements.md inside /workspace, " +
+		"including a brief DESIGN.md summarizing your architecture and key design choices. " +
 		"All local backing service endpoints (DATABASE_URL, NATS_URL, RESTATE_INGRESS_URL, RESTATE_ADMIN_URL, " +
 		"RESTATE_ADVERTISE_URL, RESTATE_PORT, and HTTP_PORT) are provided in /workspace/.env. " +
 		"Write clean, well-tested Go code and verify that it compiles and passes tests before finishing."
