@@ -220,7 +220,10 @@ func TestResolveCIRecovery(t *testing.T) {
 		nilState        bool
 		terminal        TerminalState
 		failedSHA       string
+		checks          []string
+		roborev         bool
 		querySHA        string
+		checkName       string
 		want            bool
 		wantDisposition EventDisposition
 		wantErr         bool
@@ -228,6 +231,11 @@ func TestResolveCIRecovery(t *testing.T) {
 		{name: "failed sha recovers", failedSHA: "aaa111", querySHA: "aaa111", want: true, wantDisposition: DispositionApply},
 		{name: "sha mismatch does not recover", failedSHA: "aaa111", querySHA: "bbb222", wantDisposition: DispositionApply},
 		{name: "clean state does not recover", querySHA: "aaa111", wantDisposition: DispositionApply},
+		{name: "unrelated check pass does not recover roborev failure", failedSHA: "aaa111", roborev: true, querySHA: "aaa111", checkName: "Console UI E2E Suite", wantDisposition: DispositionApply},
+		{name: "roborev pass recovers roborev-only failure", failedSHA: "aaa111", roborev: true, querySHA: "aaa111", checkName: "roborev", want: true, wantDisposition: DispositionApply},
+		{name: "partial check pass does not recover while another check fails", failedSHA: "aaa111", checks: []string{"lint", "test"}, querySHA: "aaa111", checkName: "lint", wantDisposition: DispositionApply},
+		{name: "roborev pass does not recover while non-roborev check fails", failedSHA: "aaa111", checks: []string{"lint"}, roborev: true, querySHA: "aaa111", checkName: "roborev", wantDisposition: DispositionApply},
+		{name: "last failing check pass recovers", failedSHA: "aaa111", checks: []string{"lint"}, querySHA: "aaa111", checkName: "lint", want: true, wantDisposition: DispositionApply},
 		{name: "merged terminal absorbs recorded failure", terminal: TerminalMerged, failedSHA: "aaa111", querySHA: "aaa111", wantDisposition: DispositionAbsorbTerminal},
 		{name: "closed terminal absorbs recorded failure", terminal: TerminalClosed, failedSHA: "aaa111", querySHA: "aaa111", wantDisposition: DispositionAbsorbTerminal},
 		{name: "nil state errors", nilState: true, querySHA: "aaa111", wantErr: true},
@@ -237,12 +245,16 @@ func TestResolveCIRecovery(t *testing.T) {
 			t.Parallel()
 			var s *PRState
 			if !tc.nilState {
-				s = recoveryState(7, tc.failedSHA, "", nil, false)
+				checksHead := ""
+				if len(tc.checks) > 0 || tc.roborev {
+					checksHead = tc.failedSHA
+				}
+				s = recoveryState(7, tc.failedSHA, checksHead, tc.checks, tc.roborev)
 				if tc.terminal != TerminalNone {
 					s.MarkTerminal(tc.terminal)
 				}
 			}
-			ev := PREvent{Event: "check_success", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.querySHA}
+			ev := PREvent{Event: "check_success", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.querySHA, CheckName: tc.checkName}
 			got, err := ResolveCIRecovery(s, ev)
 			if tc.wantErr && err == nil {
 				t.Fatal("ResolveCIRecovery err = nil, want error")

@@ -440,8 +440,16 @@ func TestPRObjectServiceHandleCIRecovered(t *testing.T) {
 			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantDispatched: true,
 		},
 		{
-			name: "another failing check keeps the failed sha", state: ciFailedPR("lint", "test"), ev: ev("lint"), want: recovered,
-			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantFailedSHA: "h1", wantDispatched: true,
+			name: "another failing check does not recover or publish", state: ciFailedPR("lint", "test"), ev: ev("lint"),
+			want: CIRecoveryDecision{Disposition: DispositionApply},
+		},
+		{
+			name: "unrelated check pass does not recover roborev failure", state: ciFailedPR("roborev"), ev: ev("e2e"),
+			want: CIRecoveryDecision{Disposition: DispositionApply},
+		},
+		{
+			name: "roborev pass recovers roborev failure and publishes", state: ciFailedPR("roborev"), ev: ev("roborev"), want: recovered,
+			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantDispatched: true,
 		},
 		{name: "healthy pr records nothing", state: effectPR(), ev: ev("lint"), want: CIRecoveryDecision{Disposition: DispositionApply}},
 		{name: "malformed event is ignored", state: ciFailedPR(), ev: PREvent{PRNumber: 101}},

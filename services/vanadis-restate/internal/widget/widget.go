@@ -288,8 +288,14 @@ func formatOpenCIChecks(checks map[string]string) string {
 			}
 		}
 	}
-	if failed > 0 || total == 0 {
+	if total == 0 {
 		return ""
+	}
+	if failed > 0 {
+		if pos, qTotal, ok := parseMergeQueuePosition(checks[mergeQueueCheckKey]); ok {
+			return fmt.Sprintf("Waiting on CI (%d/%d passed · %d failed · #%d of %d in merge queue)", passed, total, failed, pos, qTotal)
+		}
+		return fmt.Sprintf("Waiting on CI (%d/%d passed · %d failed)", passed, total, failed)
 	}
 	if pos, qTotal, ok := parseMergeQueuePosition(checks[mergeQueueCheckKey]); ok {
 		switch {

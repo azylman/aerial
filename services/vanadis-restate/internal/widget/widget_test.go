@@ -26,7 +26,7 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		wantContains []string
 	}{
 		{"open with passing and pending checks", model.VanadisChunk{ID: "c1", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "pending"}}, "", []string{"1/2 passed"}},
-		{"open with failed check is empty", model.VanadisChunk{ID: "c1-fail", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "failed"}}, "", nil},
+		{"open with failed check shows passed and failed counts", model.VanadisChunk{ID: "c1-fail", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "failed"}}, "", []string{"Waiting on CI (1/2 passed · 1 failed)"}},
 		{"deploying without rollout state", model.VanadisChunk{ID: "c2", Status: "deploying"}, "", []string{"Deploying to cluster"}},
 		{"pending is empty", model.VanadisChunk{ID: "c3", Status: "pending"}, "", nil},
 		{"open without checks is empty", model.VanadisChunk{ID: "c-open", Status: "open"}, "", nil},
@@ -46,7 +46,7 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		{"open with merge queue pos 2 and all passed", model.VanadisChunk{ID: "c-mq2", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "passed", "_merge_queue": "2/3"}}, "", []string{"Waiting in merge queue (#2 of 3)"}},
 		{"open with merge queue and pending checks", model.VanadisChunk{ID: "c-mq-pend", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "pending", "_merge_queue": "2/4"}}, "", []string{"Waiting on CI (1/2 passed · #2 of 4 in merge queue)"}},
 		{"open with unqueued merge queue 1/1", model.VanadisChunk{ID: "c-mq-unqueued", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "pending", "_merge_queue": "1/1"}}, "", []string{"Waiting on CI (1/2 passed)"}},
-		{"open with failed check and merge queue is empty", model.VanadisChunk{ID: "c-mq-fail", Status: "open", CIChecks: map[string]string{"lint": "failed", "_merge_queue": "1/2"}}, "", nil},
+		{"open with failed check and merge queue shows counts", model.VanadisChunk{ID: "c-mq-fail", Status: "open", CIChecks: map[string]string{"lint": "failed", "_merge_queue": "1/2"}}, "", []string{"Waiting on CI (0/1 passed · 1 failed · #1 of 2 in merge queue)"}},
 		{"open with only underscore metadata is empty", model.VanadisChunk{ID: "c-mq-only", Status: "open", CIChecks: map[string]string{"_merge_queue": "1/2", "_head_sha": "abc"}}, "", nil},
 		{"merged with underscore keys not counted in image builds", model.VanadisChunk{ID: "c-mq-img", Status: statusMerged, CIChecks: map[string]string{"_merge_queue": "1/2", "build-check-1": "passed"}}, "", []string{"Building container images (1/1 completed)"}},
 		{"ci_failed without active step uses banner", model.VanadisChunk{ID: "c-cifail", Status: "ci_failed", Banner: "Lint failed"}, "", []string{"Lint failed — remediation in progress"}},

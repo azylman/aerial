@@ -309,6 +309,30 @@ func (s *PRState) HasActiveCheckRun(headSHA, checkName string) bool {
 	return s.Checks.ActiveFailed[prwire.CanonicalFailedCheckKey(checkName)]
 }
 
+// WouldRecoverCIFromCheck reports whether passing checkName on headSHA clears
+// all remaining active failures for headSHA so the PR transitions from
+// CI-failed to recovered. It is a pure read and mutates nothing.
+func (s *PRState) WouldRecoverCIFromCheck(headSHA, checkName string) bool {
+	if !s.IsCIFailedForSHA(headSHA) {
+		return false
+	}
+	normHead := strings.TrimSpace(headSHA)
+	if !s.HasActiveFailedCheckRuns(normHead) {
+		return true
+	}
+	normCheck := prwire.CanonicalFailedCheckKey(checkName)
+	if normCheck == "" {
+		return false
+	}
+	if prwire.IsRoboRevCheck(checkName) {
+		return s.Checks.RoboRevActiveFailed && len(s.Checks.ActiveFailed) == 0
+	}
+	if s.Checks.RoboRevActiveFailed {
+		return false
+	}
+	return len(s.Checks.ActiveFailed) == 1 && s.Checks.ActiveFailed[normCheck]
+}
+
 // HasEverFailedCheckRun reports whether checkName ever failed on headSHA.
 func (s *PRState) HasEverFailedCheckRun(headSHA, checkName string) bool {
 	normHeadSHA := strings.TrimSpace(headSHA)
