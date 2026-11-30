@@ -152,5 +152,9 @@ func OpenTracedPgxDB(dsn string) (*sql.DB, error) {
 		return sql.Open("pgx", dsn)
 	}
 	connCfg.Tracer = NewQueryTracer()
-	return stdlib.OpenDB(*connCfg), nil
+	db := stdlib.OpenDB(*connCfg)
+	if hasTLSConfig(connCfg) {
+		db.SetConnMaxLifetime(defaultTLSMaxConnLifetime)
+	}
+	return db, nil
 }
