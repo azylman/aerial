@@ -117,7 +117,7 @@ func (s *Server) registerTools(srv *mcp.Server) {
 	}, s.toolBrowserNavigate)
 	mcpkit.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_evaluate",
-		Description: "Evaluate a JavaScript expression in the active page and return the result as JSON. Card-like 13-16 digit numbers in the output are redacted.",
+		Description: "Evaluate a JavaScript expression in an isolated world on the active page (shares the DOM, not page JS globals; window state may not persist between calls; falls back to the main world if isolated world creation fails) and return the result as JSON. Card-like 13-16 digit numbers in the output are redacted.",
 		InputSchema: mcpkit.InputSchema[EvaluateArgs](),
 	}, s.toolBrowserEvaluate)
 	mcpkit.AddTextTool(srv, &mcp.Tool{
