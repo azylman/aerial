@@ -5,7 +5,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 ## Available Specs
 
 - **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
-- **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion (`D1`–`D9` rubric).
+- **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `forge-chaos` (`D1`–`D9`).
 
 ## 1. Deploy & Reset the Disposable Stack
 
@@ -30,7 +30,7 @@ eval-runner --mode control --engine agy --spec evals/specs/spec-01-scheduler/req
 eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
 ```
 
-## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
+## 3. Running the Black-Box Chaos Graders (`pulse-chaos` & `forge-chaos`)
 
 First, reset the disposable stack from a host with cluster access:
 
@@ -38,14 +38,19 @@ First, reset the disposable stack from a host with cluster access:
 ./evals/scripts/reset-stack.sh
 ```
 
-Then run `pulse-chaos` inside the `eval-runner` pod in `Namespace/aerial` from an Aerial checkout:
+Then run the spec's chaos grader inside the `eval-runner` pod in `Namespace/aerial` from an Aerial checkout:
 
 ```bash
 POD_IP=$(hostname -i | awk '{print $1}')
+
+# Spec 01 (Pulse: C1-C9)
 go run ./evals/spec01/cmd/pulse-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
+
+# Spec 02 (Forge: D1-D9)
+go run ./evals/spec02/cmd/forge-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
 ```
 
-Pass the `workspace` subdirectory inside the `eval-runner` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints, auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local Pulse replicas, so always set `-advertise-host` or `PULSE_ADVERTISE_HOST` to a cluster-reachable pod IP in the runner pod (without it, `pulse-chaos` defaults to `127.0.0.1`).
+Pass the `workspace` subdirectory inside the `eval-runner` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary, and `forge-chaos` executes scenarios `D1`–`D9` against the compiled Forge binary, both using the `skill-evals` endpoints and auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local service replicas, so always set `-advertise-host` (or `PULSE_ADVERTISE_HOST` / `FORGE_ADVERTISE_HOST`) to a cluster-reachable pod IP in the runner pod (without it, both graders default to `127.0.0.1`).
 
 ## 4. Sterility Invariants (Target Contract for Chunks 2–3)
 

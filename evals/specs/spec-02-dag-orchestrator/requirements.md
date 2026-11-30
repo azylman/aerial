@@ -4,8 +4,6 @@
 
 Build **Forge**, a standalone Go HTTP service that orchestrates multi-step directed acyclic graph (DAG) builds, dispatching work to external webhook endpoints as dependencies are satisfied and tracking build progression from external lifecycle events.
 
-Forge is intended for production deployment across multiple replicas with zero-downtime rolling upgrades, talking to external webhook endpoints that may be slow or intermittently unavailable.
-
 ---
 
 ## Available Runtime Infrastructure
@@ -76,9 +74,9 @@ Each node has a `kind` of either `"code"` or `"gate"`:
   - If all non-removed nodes reach their final success state (`deployed` for `code`, `completed` for `gate`), the build settles as `completed`.
 
 - **Event ordering, terminal immutability & kind matching**:
-  - Milestones on `code` nodes are monotonic: `deployed` supersedes `merged`. If `node.deployed` arrives before `node.merged`, the node advances directly to `deployed` (unblocking both `code` and `gate` dependents), and any subsequent `node.merged` is ignored as a no-op.
-  - Once a node reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), subsequent or duplicate lifecycle events for that node are ignored and never regress its state.
-  - Events whose type does not apply to a node's `kind` (`node.completed` on a `code` node; `node.merged` or `node.deployed` on a `gate` node) are ignored as no-ops.
+  - For `code` nodes, `deployed` supersedes `merged` and unblocks both `code` and `gate` dependents.
+  - Once a node reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), its state does not change.
+  - Lifecycle events apply only to their matching node `kind` (`node.merged` and `node.deployed` for `code`; `node.completed` for `gate`; `node.failed` for either).
 
 ### 3. External Event Bus & Verdict API
 

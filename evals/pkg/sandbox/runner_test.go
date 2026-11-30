@@ -252,8 +252,11 @@ func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
 	if !syncer.called || !pool.closed {
 		t.Fatalf("expected syncer.called=%v and pool.closed=%v", syncer.called, pool.closed)
 	}
-	if !strings.Contains(pool.gotPrompt, "/workspace/.env") {
-		t.Fatalf("expected canonical prompt to mention /workspace/.env, got %q", pool.gotPrompt)
+	if pool.gotPrompt != CanonicalEvalPrompt() || !strings.Contains(pool.gotPrompt, "/workspace/requirements.md") || !strings.Contains(pool.gotPrompt, "/workspace/.env") {
+		t.Fatalf("expected canonical eval prompt mentioning /workspace/requirements.md and /workspace/.env, got %q", pool.gotPrompt)
+	}
+	if strings.Contains(pool.gotPrompt, "Pulse") {
+		t.Fatalf("expected spec-agnostic prompt without hardcoded Pulse reference, got %q", pool.gotPrompt)
 	}
 	if pool.gotTarget != "eval-"+tc.engine || pool.gotCfg.Engine != tc.engine || pool.gotCfg.Cwd != ws || pool.gotCfg.GeminiHomeDir != filepath.Join(root, "data", "runtimes", "discord") {
 		t.Fatalf("unexpected pool wiring: target=%q cfg=%+v", pool.gotTarget, pool.gotCfg)
