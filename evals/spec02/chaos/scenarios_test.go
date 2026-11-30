@@ -887,10 +887,6 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 				_, _ = w.Write([]byte(`{"id":"still-running","status":"running"}`))
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/nodes"):
 				w.WriteHeader(http.StatusInternalServerError)
-			case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/nodes/C"):
-				w.WriteHeader(http.StatusInternalServerError)
-			case r.Method == http.MethodDelete && strings.HasSuffix(r.URL.Path, "/nodes/A"):
-				w.WriteHeader(http.StatusOK)
 			default:
 				w.WriteHeader(http.StatusOK)
 			}
@@ -914,8 +910,7 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 
 		shortCtx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
 		defer cancel()
-		_, waitErr := sr.waitBuildStatus(shortCtx, badJSONSrv.URL, "still-running", statusCompleted)
-		require.Error(t, waitErr)
+		require.Error(t, sr.waitBuildStatus(shortCtx, badJSONSrv.URL, "still-running", statusCompleted))
 
 		_, isoErr := sr.checkBuildIsolation(shortCtx, badJSONSrv.URL, "still-running", "/iso/timeout")
 		require.Error(t, isoErr)

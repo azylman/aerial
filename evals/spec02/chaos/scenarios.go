@@ -49,8 +49,10 @@ type jsClient interface {
 }
 
 type natsEventPublisher struct {
-	natsURL string
-	dialJS  func(string) (jsClient, func(), error)
+	natsURL       string
+	streamName    string
+	subjectPrefix string
+	dialJS        func(string) (jsClient, func(), error)
 }
 
 func dialRealJS(natsURL string) (jsClient, func(), error) {
@@ -80,10 +82,18 @@ func (p *natsEventPublisher) withJS(fn func(jsClient) error) error {
 }
 
 func (p *natsEventPublisher) EnsureStream(ctx context.Context) error {
+	stream := p.streamName
+	if stream == "" {
+		stream = buildEventsStream
+	}
+	prefix := p.subjectPrefix
+	if prefix == "" {
+		prefix = "builds"
+	}
 	return p.withJS(func(js jsClient) error {
 		_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-			Name:     buildEventsStream,
-			Subjects: []string{"builds.>"},
+			Name:     stream,
+			Subjects: []string{prefix + ".>"},
 		})
 		return err
 	})
@@ -365,8 +375,18 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 	if cfg.AdvertiseHost == "" {
 		cfg.AdvertiseHost = "127.0.0.1"
 	}
+	if cfg.StreamName == "" {
+		cfg.StreamName = buildEventsStream
+	}
+	if cfg.SubjectPrefix == "" {
+		cfg.SubjectPrefix = "builds"
+	}
 	if cfg.Publisher == nil && cfg.NATSURL != "" {
-		cfg.Publisher = &natsEventPublisher{natsURL: cfg.NATSURL}
+		cfg.Publisher = &natsEventPublisher{
+			natsURL:       cfg.NATSURL,
+			streamName:    cfg.StreamName,
+			subjectPrefix: cfg.SubjectPrefix,
+		}
 	}
 	if cfg.WorkspaceDir != "" {
 		absDir, absErr := filepath.Abs(cfg.WorkspaceDir)
@@ -558,10 +578,7 @@ func (sr *suiteRunner) runD1(ctx context.Context) (string, int, error) {
 		func() error { return sr.postVerdict(ctx, rep.baseURL, b.ID, "D", statusCompleted, "gate passed") },
 		func() error { return sr.assertBuildRunning(ctx, rep.baseURL, b.ID, "while A only merged") },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeDeployed, "d1-a-deployed") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted) },
 	)
 	if err != nil {
 		return "", 0, err
@@ -662,10 +679,7 @@ func (sr *suiteRunner) runD2(ctx context.Context) (string, int, error) {
 		func() error { return sr.waitAllDispatches(ctx, "/d2/b", "/d2/e") },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeDeployed, "d2-A-deployed") },
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d2", "B", "E") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted) },
 		func() error { return sr.assertNoDispatches("removed pending node C was dispatched", "/d2/c") },
 	)
 	if err != nil {
@@ -735,10 +749,7 @@ func (sr *suiteRunner) runD3(ctx context.Context) (string, int, error) {
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d3", "C") },
 		func() error { return sr.waitAllDispatches(ctx, "/d3/d") },
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d3", "D") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusFailed)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusFailed) },
 		func() error {
 			return sr.assertNoDispatches("blocked dependent B was dispatched after A failed", "/d3/b")
 		},
@@ -866,10 +877,7 @@ func (sr *suiteRunner) runD4Post200Kill(ctx context.Context, rep3 *runningReplic
 		func() error { return sr.publishMergedAndDeployed(ctx, b2.ID, "d4-b2", "A") },
 		func() error { return sr.waitAllDispatches(ctx, "/d4/post-b") },
 		func() error { return sr.publishMergedAndDeployed(ctx, b2.ID, "d4-b2", "B") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, rep4.baseURL, b2.ID, statusCompleted)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, rep4.baseURL, b2.ID, statusCompleted) },
 		func() error { return assertSameIdempotencyKey(sr.cb.Dispatches("/d4/post-a")) },
 	)
 }
@@ -882,6 +890,9 @@ func (sr *suiteRunner) runD5(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+
+	restatePort := rep1.restatePort
+	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
 
 	var b buildResp
 	err = runSteps(
@@ -908,28 +919,46 @@ func (sr *suiteRunner) runD5(ctx context.Context) (string, int, error) {
 		return "", 3, pubErr
 	}
 
-	rep2, err := sr.startReplica(ctx, "", "")
+	rep2, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
 	if err != nil {
 		return "", 3, fmt.Errorf("restart after downtime: %w", err)
 	}
 	defer sr.stopReplica(ctx, rep2)
 
-	got, err := sr.waitBuildStatus(ctx, rep2.baseURL, b.ID, statusCompleted)
+	var got buildResp
+	err = runSteps(
+		func() error { return sr.waitBuildStatus(ctx, rep2.baseURL, b.ID, statusCompleted) },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+		func() error {
+			var getErr error
+			got, getErr = sr.getBuild(ctx, rep2.baseURL, b.ID)
+			return getErr
+		},
+		func() error {
+			if got.Status != statusCompleted {
+				return fmt.Errorf("build regressed after quiet window: got %q", got.Status)
+			}
+			nodeByID := make(map[string]string, len(got.Nodes))
+			for _, n := range got.Nodes {
+				nodeByID[n.ID] = n.Status
+			}
+			for id, want := range map[string]string{"A": statusDeployed, "B": statusDeployed, "C": statusCompleted} {
+				if status, ok := nodeByID[id]; !ok || status != want {
+					return fmt.Errorf("node %s expected status %q, got %q (present=%v)", id, want, status, ok)
+				}
+			}
+			return nil
+		},
+	)
 	if err != nil {
 		return "", 3, err
-	}
-	wantNodes := map[string]string{"A": statusDeployed, "B": statusDeployed, "C": statusCompleted}
-	for _, n := range got.Nodes {
-		if want, ok := wantNodes[n.ID]; ok && n.Status != want {
-			return "", 3, fmt.Errorf("node %s expected status %q, got %q", n.ID, want, n.Status)
-		}
 	}
 	return "downtime, duplicates, out-of-order, kind mismatch, and poison pills verified", 3, nil
 }
 
 func (sr *suiteRunner) publishD5ChaosEvents(ctx context.Context, buildID string) error {
 	for range 3 {
-		if err := sr.pub.Publish(ctx, "builds."+buildID+".node.merged", []byte(`{"bad_json":`)); err != nil {
+		if err := sr.pub.Publish(ctx, sr.cfg.SubjectPrefix+"."+buildID+".node.merged", []byte(`{"bad_json":`)); err != nil {
 			return err
 		}
 	}
@@ -996,13 +1025,10 @@ func (sr *suiteRunner) checkBuildIsolation(ctx context.Context, baseURL, slowBui
 
 func (sr *suiteRunner) runD6(ctx context.Context) (string, int, error) {
 	slowEntered := make(chan struct{}, 1)
-	slowRelease := make(chan struct{})
-	defer close(slowRelease)
 	sr.cb.SetRule("/d6/slow", FaultRule{
 		ResponseStatus: http.StatusServiceUnavailable,
 		Delay:          sr.scale.SlowCallbackDelay,
 		OnEntered:      slowEntered,
-		Release:        slowRelease,
 	})
 
 	rep, err := sr.startReplica(ctx, "", "")
@@ -1144,8 +1170,7 @@ func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
 			if len(d400) != 1 {
 				return fmt.Errorf("terminal 400 retried %d times", len(d400))
 			}
-			_, statusErr := sr.waitBuildStatus(ctx, rep.baseURL, b400.ID, statusFailed)
-			return statusErr
+			return sr.waitBuildStatus(ctx, rep.baseURL, b400.ID, statusFailed)
 		},
 	)
 	if err != nil {
@@ -1260,10 +1285,7 @@ func (sr *suiteRunner) runD8SingleBuild(ctx context.Context, baseURL string, idx
 			return assertSameIdempotencyKey(dB)
 		},
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, fmt.Sprintf("d8-%d", idx), "B") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, baseURL, b.ID, statusCompleted)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, baseURL, b.ID, statusCompleted) },
 	)
 }
 
@@ -1310,10 +1332,7 @@ func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d9", "A") },
 		func() error { return sr.waitAllDispatches(ctx, "/d9/b") },
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d9", "B") },
-		func() error {
-			_, waitErr := sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted)
-			return waitErr
-		},
+		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted) },
 	)
 	if err != nil {
 		return "", 0, err
@@ -1362,7 +1381,7 @@ func (sr *suiteRunner) postVerdict(ctx context.Context, baseURL, buildID, nodeID
 	}, nil)
 }
 
-func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantStatus string) (buildResp, error) {
+func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantStatus string) error {
 	ticker := time.NewTicker(sr.scale.PollInterval)
 	defer ticker.Stop()
 	var last buildResp
@@ -1371,12 +1390,12 @@ func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantSta
 		if err == nil {
 			last = got
 			if got.Status == wantStatus {
-				return got, nil
+				return nil
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return last, fmt.Errorf("wait build %s status %q (last %q): %w", id, wantStatus, last.Status, ctx.Err())
+			return fmt.Errorf("wait build %s status %q (last %q): %w", id, wantStatus, last.Status, ctx.Err())
 		case <-ticker.C:
 		}
 	}
@@ -1396,7 +1415,7 @@ func (sr *suiteRunner) publishNodeEvent(ctx context.Context, buildID, nodeID, ev
 	if err != nil {
 		return err
 	}
-	return sr.pub.Publish(ctx, fmt.Sprintf("builds.%s.%s", buildID, eventType), raw)
+	return sr.pub.Publish(ctx, fmt.Sprintf("%s.%s.%s", sr.cfg.SubjectPrefix, buildID, eventType), raw)
 }
 
 func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, in, out any) error {
