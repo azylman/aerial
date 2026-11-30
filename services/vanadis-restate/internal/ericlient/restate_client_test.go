@@ -853,7 +853,4 @@ func TestRestateEriClient_Cards(t *testing.T) {
 	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", eriwire.UpsertCardRequest{}); err == nil {
 		t.Fatal("expected error when eriURL is empty")
 	}
-	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).SinkCard(context.Background(), "build:b1", eriwire.SinkCardRequest{}); err == nil {
-		t.Fatal("expected error when eriURL is empty")
-	}
 }

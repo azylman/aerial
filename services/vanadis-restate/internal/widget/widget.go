@@ -87,6 +87,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 		if len(step.SubLines) > 0 {
 			proseLine = step.SubLines[0]
 		}
+		clearLines := proseLine == "" && (c.Status == statusOpen || c.Status == statusPROpened || c.Status == statusPending)
 		steps = append(steps, eriwire.UpsertCardStep{
 			StepKey:     "chunk:" + strings.TrimSpace(c.ID),
 			Position:    1000 + c.Index,
@@ -95,6 +96,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 			Tag:         step.Tag,
 			Label:       step.Label,
 			ProseLine:   proseLine,
+			ClearLines:  clearLines,
 			LinkLabel:   step.LinkLabel,
 			LinkURL:     step.LinkURL,
 			StartedAt:   startedAt,

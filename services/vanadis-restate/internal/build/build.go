@@ -777,8 +777,7 @@ func (b *BuildObject) SinkWidget(ctx restate.ObjectContext, _ struct{}) (SinkWid
 		if sErr != nil {
 			return SinkWidgetResponse{}, restate.ToTerminalError(sErr, restate.WithErrorCode(http.StatusBadGateway))
 		}
-		sunk := msgID != "" && msgID != bld.StatusMessageID
-		return SinkWidgetResponse{BuildID: buildID, MessageID: msgID, Sunk: sunk}, nil
+		return SinkWidgetResponse{BuildID: buildID, MessageID: msgID, Sunk: true}, nil
 	})
 	if err != nil {
 		return SinkWidgetResponse{}, ToTerminalErr(err)
@@ -1047,8 +1046,16 @@ func (b *BuildObject) executePRAttachment(ctx restate.ObjectContext, req store.A
 		if claimAgent == "" {
 			claimAgent = b.agentName
 		}
-		handoff := b.claimChecklistHandoff(ctx, labelAttachPR, claimAgent, targetThread, restate.Key(ctx))
-		applyClaimedChecklistHandoff(handoff, targetThread, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
+		resolvedThreadID, rErr := b.resolveCreateThreadID(ctx, claimAgent, targetThread, req.Title, req.Quiet)
+		if rErr != nil {
+			return model.AttachChunkPRResponse{}, ToTerminalErr(rErr)
+		}
+		if resolvedThreadID != targetThread {
+			req.TargetID = resolvedThreadID
+		} else {
+			handoff := b.claimChecklistHandoff(ctx, labelAttachPR, claimAgent, targetThread, restate.Key(ctx))
+			applyClaimedChecklistHandoff(handoff, targetThread, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
+		}
 	}
 	attached, attachErr := RunJournaled(ctx, labelAttachPR, "attach-pr-postgres", func(rc restate.RunContext) (model.AttachChunkPRResponse, error) {
 		bID, cID, thID, err := st.AttachChunkPR(rc, req)

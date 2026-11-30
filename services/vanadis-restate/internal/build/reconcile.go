@@ -319,9 +319,6 @@ func widgetStateEqual(prior *model.BuildObjectState, build model.VanadisBuild, c
 	if prior == nil {
 		return false
 	}
-	if strings.TrimSpace(build.StatusMessageID) == "" {
-		return false
-	}
 	if prior.Build.StatusMessageID != build.StatusMessageID {
 		return false
 	}

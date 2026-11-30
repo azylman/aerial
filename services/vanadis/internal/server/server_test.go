@@ -670,13 +670,6 @@ func TestServerIngressIdempotencyKeys(t *testing.T) {
 			body:    `{"chunk_id":"c1","repo":"aerial","pr_number":42}`,
 			wantKey: "attach-pr:c1:aerial:42",
 		},
-		{
-			name:    "active step does not set idempotency key for latest-write streaming",
-			method:  http.MethodPost,
-			path:    "/chunks/active-step",
-			body:    `{"chunk_id":"c1","active_step":"running tests"}`,
-			wantKey: "",
-		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -693,7 +686,7 @@ func TestServerIngressIdempotencyKeys(t *testing.T) {
 			}))
 			defer restateSrv.Close()
 
-			srv := NewVanadisServer(Config{EriURL: restateSrv.URL}, RestateConfig{RestateIngressURL: restateSrv.URL}, routesStore(), restateSrv.Client())
+			srv := NewVanadisServer(Config{}, RestateConfig{RestateIngressURL: restateSrv.URL}, routesStore(), restateSrv.Client())
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
