@@ -906,11 +906,11 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			if tc.wantCleared {
 				assert.NotContains(t, h.state, StateKeyChecklistHandoff)
 			}
-			if tc.wantDetached {
+			if tc.attachLive {
 				liveUpdater.mu.Lock()
 				handedOff := liveUpdater.handedOff
 				liveUpdater.mu.Unlock()
-				assert.True(t, handedOff)
+				assert.Equal(t, tc.wantDetached, handedOff)
 			}
 		})
 	}

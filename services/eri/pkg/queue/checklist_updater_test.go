@@ -278,6 +278,7 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 
 	stop := dispatchSubject{pool: pool}.startIndicators(te)
 	require.NotNil(t, te.statusUpdater)
+	te.statusUpdater.Stop()
 	te.statusUpdater.SetStatusLine("Running tests")
 	te.statusUpdater.HandleStep(&runner.StepUpdateEvent{
 		Event:      eventStepUpdate,
@@ -321,6 +322,7 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	}
 	stopLegacy := dispatchSubject{pool: pool}.startIndicators(teLegacy)
 	require.NotNil(t, teLegacy.statusUpdater)
+	teLegacy.statusUpdater.Stop()
 	teLegacy.statusUpdater.SetStatusLine("Legacy step")
 	teLegacy.statusUpdater.flush()
 	stopLegacy()
