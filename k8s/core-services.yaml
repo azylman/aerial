@@ -1106,11 +1106,8 @@ spec:
                   name: nats-aerial-client
             - name: NATS_URL
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
+            - name: POSTGRES_URL
+              value: postgres://coven@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
           envFrom:
             - secretRef:
                 name: coven-secret
@@ -1134,6 +1131,9 @@ spec:
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
@@ -1206,6 +1206,22 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-coven-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
@@ -1295,13 +1311,8 @@ spec:
                   name: nats-aerial-client
             - name: NATS_URL
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
-            - name: POSTGRES_USER
-              value: "aerial"
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
+            - name: POSTGRES_URL
+              value: postgres://transcripts@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
           image: ghcr.io/azylman/aerial-transcripts:${TAG_AERIAL_TRANSCRIPTS:=latest}
           imagePullPolicy: Always
           name: transcripts
@@ -1325,6 +1336,9 @@ spec:
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /share
               name: share
@@ -1399,6 +1413,22 @@ spec:
                       path: namespace
         - emptyDir: {}
           name: share
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-transcripts-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
@@ -1694,11 +1724,8 @@ spec:
                   name: nats-aerial-client
             - name: NATS_URL
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
+            - name: POSTGRES_URL
+              value: postgres://haro@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
           image: ghcr.io/azylman/aerial-haro:${TAG_AERIAL_HARO:=latest}
           imagePullPolicy: Always
           name: haro
@@ -1719,6 +1746,9 @@ spec:
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /share
               name: share
@@ -1799,6 +1829,22 @@ spec:
         - name: shared-secrets
           secret:
             secretName: shared-secrets
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-haro-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
@@ -3360,11 +3406,8 @@ spec:
                   key: FLUX_RECEIVER_URL
                   name: synapse-secret
                   optional: true
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
+            - name: POSTGRES_URL
+              value: postgres://vanadis_restate@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
           image: ghcr.io/azylman/aerial-vanadis-restate:${TAG_AERIAL_VANADIS_RESTATE:=latest}
           imagePullPolicy: Always
           name: vanadis-restate
@@ -3391,6 +3434,9 @@ spec:
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /share
               name: share
@@ -3508,6 +3554,22 @@ spec:
                       path: namespace
         - emptyDir: {}
           name: share
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-vanadis-restate-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
