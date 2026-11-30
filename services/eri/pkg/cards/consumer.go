@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -314,10 +313,6 @@ func handleDeliveryError(msg pubsub.Message, cardKey string, err error) error {
 	if errors.As(err, &restErr) && restErr.Response != nil {
 		code := restErr.Response.StatusCode
 		switch {
-		case code == http.StatusTooManyRequests:
-			delay := parseRetryAfter(restErr, pubsub.NakBackoff(msg.NumDelivered(), maxRetryDelay))
-			log.Printf("[cards] rate-limited (429) for %s; naking for %s", cardKey, delay)
-			return msg.NakWithDelay(delay)
 		case code >= http.StatusInternalServerError:
 			delay := pubsub.NakBackoff(msg.NumDelivered(), maxRetryDelay)
 			log.Printf("[cards] retryable Discord %d for %s; naking for %s: %v", code, cardKey, delay, err)
@@ -346,16 +341,4 @@ func isDiscordUnknownMessage(err error) bool {
 		return true
 	}
 	return restErr.Response != nil && restErr.Response.StatusCode == http.StatusNotFound
-}
-
-func parseRetryAfter(restErr *discordgo.RESTError, fallback time.Duration) time.Duration {
-	if restErr != nil && restErr.Response != nil && restErr.Response.Header != nil {
-		if raw := strings.TrimSpace(restErr.Response.Header.Get("Retry-After")); raw != "" {
-			if secs, err := strconv.ParseFloat(raw, 64); err == nil && secs > 0 {
-				d := time.Duration(secs * float64(time.Second))
-				return min(max(d, minRateLimitDelay), maxRetryDelay)
-			}
-		}
-	}
-	return min(max(fallback, minRateLimitDelay), maxRetryDelay)
 }

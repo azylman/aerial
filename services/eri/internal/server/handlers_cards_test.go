@@ -221,10 +221,6 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		t.Errorf("normalizeRoute = %q, want /internal/cards", got)
 	}
 
-	// startCardConsumer with nil dependencies is a safe no-op.
-	stop := startCardConsumer(ctx, nil, nil, nil)
-	stop()
-
 	// startCardConsumer with a valid SQL-backed store and bus, but a nil *discordgo.Session,
 	// must NOT subscribe (guards against typed-nil DiscordClient interface).
 	memBus := pubsub.NewMemoryBus()

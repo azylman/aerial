@@ -318,27 +318,12 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
 
-	// 1. Discord 429 with Retry-After: 2.5 -> NakWithDelay(2.5s).
-	hdr := make(http.Header)
-	hdr.Set("Retry-After", "2.5")
-	disc.editErrs = []error{
-		&discordgo.RESTError{
-			Response: &http.Response{StatusCode: http.StatusTooManyRequests, Header: hdr},
-		},
-	}
 	raw, err := json.Marshal(pubsub.CardSyncPoke{CardKey: "turn:errtest"})
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
-	msg429 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:errtest")}
-	if handleErr := consumer.handleMessage(ctx, msg429); handleErr != nil {
-		t.Fatalf("handleMessage 429 failed: %v", handleErr)
-	}
-	if !msg429.nacked || msg429.nakDelay != 2500*time.Millisecond {
-		t.Fatalf("429 outcome = (nacked=%v, delay=%v), want (true, 2.5s)", msg429.nacked, msg429.nakDelay)
-	}
 
-	// 2. Discord 404 Unknown Message -> clear message_id and re-create once.
+	// 1. Discord 404 Unknown Message -> clear message_id and re-create once.
 	disc.editErrs = []error{
 		&discordgo.RESTError{
 			Response: &http.Response{StatusCode: http.StatusNotFound},
@@ -818,9 +803,6 @@ func TestRenderBundle_StagesAndFallbackLinkLabel(t *testing.T) {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("rendered bundle missing stage marker %q; got:\n%s", want, rendered)
 		}
-	}
-	if d := parseRetryAfter(&discordgo.RESTError{Response: &http.Response{}}, 3*time.Second); d != 3*time.Second {
-		t.Fatalf("parseRetryAfter fallback = %v, want 3s", d)
 	}
 }
 
