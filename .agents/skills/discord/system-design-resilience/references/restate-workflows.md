@@ -2,6 +2,16 @@
 
 This runbook establishes authoritative engineering guidelines, concurrency models, replay determinism rules, and error-handling patterns for authoring and maintaining Restate services, Virtual Objects, and durable workflows (`github.com/restatedev/sdk-go` v1.x) across `aerial` (such as `services/vanadis-restate` and `services/eri-restate`).
 
+## Contents
+- [1. Service Type Decision Framework & Keying Strategy](#1-service-type-decision-framework--keying-strategy)
+- [2. Journal Replay Determinism & `restate.Run` Context Isolation](#2-journal-replay-determinism--restaterun-context-isolation)
+- [3. Terminal vs. Retriable Error Classification](#3-terminal-vs-retriable-error-classification)
+- [4. Exclusive Lock Hygiene, Deadlock Prevention & Shared vs. Exclusive Split](#4-exclusive-lock-hygiene-deadlock-prevention--shared-vs-exclusive-split)
+- [5. Two-Phase Side Effects, Idempotency Keys & Generation Fencing](#5-two-phase-side-effects-idempotency-keys--generation-fencing)
+- [6. K/V State Lifecycle & Vanadis Non-Terminal `failed` Invariant](#6-kv-state-lifecycle--vanadis-non-terminal-failed-invariant)
+- [7. Multi-Agent Service Naming, Timeout Reconciliation, Versioning & Testing](#7-multi-agent-service-naming-timeout-reconciliation-versioning--testing)
+- [8. Anti-Patterns: What Not to Build When Restate Is Available](#8-anti-patterns-what-not-to-build-when-restate-is-available)
+
 ---
 
 ## 1. Service Type Decision Framework & Keying Strategy
@@ -140,8 +150,8 @@ out, err := restate.Run(ctx, func(rc restate.RunContext) (MyData, error) {
 
 ### 3.4 Postgres Errors Inside `restate.Run`
 Classify store errors explicitly; never let every DB error retry forever or fail at once.
-- **Terminal at once (deterministic)**: SQLSTATE classes `22` (data exception / invalid input), `23` (integrity: unique, FK, check, not-null), `42` (syntax, undefined object, permission), `0A`, `2B`, `2D`, `25`.
-- **Retryable (everything else)**: `08` connection, `40` serialization failure / deadlock (`40001`, `40P01`), `53` resources, `57` (query cancelled, admin shutdown), pool and context timeouts.
+- **Terminal at once (deterministic)**: SQLSTATE classes `22` (data exception / invalid input), `23` (integrity: unique, FK, check, not-null), `0A`, `2B`, `2D`, `25`, and non-migration class `42` syntax/permission errors (`42601`, `42501`, etc.).
+- **Retryable (everything else)**: `08` connection, `40` serialization failure / deadlock (`40001`, `40P01`), `53` resources, `57` (query cancelled, admin shutdown), pool and context timeouts, **and rolling-migration schema races `42703` (`undefined_column`) and `42P01` (`undefined_table`)** so a worker rolling out ahead of an in-flight schema migration retries across the window instead of sealing a permanent `500` under the caller's `Idempotency-Key`.
 - Bound each store call with a short deadline (eri: `turnStepStoreTimeout = 5s`) so a hang becomes a retryable error instead of a stuck step.
 - Reference: `classifyStoreError` in `services/eri/pkg/queue/turn_contract.go` (unexported; copy the pattern, there is no shared package). To map a specific owned unique constraint (`23505`) to a domain conflict, match the constraint name as vanadis-restate's `knownCreationConflict` does (`internal/store/build_create_get.go`).
 - An idempotent insert uses `INSERT ... ON CONFLICT DO NOTHING` rather than surfacing `23505`.
@@ -347,7 +357,7 @@ Modifying the sequence, count, or type of `restate.Run`, `restate.Get`, `restate
 ### 7.4 Hermetic Testing Patterns
 - **Unit Testing Handlers with Mock Runtimes**: Factor state access behind an interface (e.g. `objectRuntime`) so state transitions, validation logic, and error mapping can be tested hermetically with table-driven tests without requiring a live Restate daemon.
 - **Restate SDK Mock Context**: Use `restate.WithMockContext` for testing handler logic with simulated journal state.
-- **Disabling Invoker Inactivity Timeouts in Tests**: When running tests against an embedded or local Restate testcontainer, pass `RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m` to prevent spurious timeouts during test debugging.
+- **Mandatory Always-Replay Verification on Handler Logic Changes**: Any change to handler business logic (new `restate.Run` steps, reordered steps, new branches) must be covered by an integration test against a Restate server with `RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`. This forces every journaled step to replay on every invocation so non-determinism (`RT0016`) fails in tests rather than in production.
 
 ---
 
@@ -389,3 +399,6 @@ Each was hand-rolled in this repo and replaced; do not reintroduce them.
 - **Pre-ingress Postgres tracking rows before calling Restate ingress**.
   - Why: writing "pending" or provisional tracking rows in an HTTP webhook or handler before posting to Restate ingress causes dual-write synchronization drift, database connection contention, and redundant coordination queries.
   - Instead: forward incoming payloads directly to Restate ingress with deterministic `Idempotency-Key` headers and track active/in-flight items directly in a Virtual Object's Restate K/V state.
+- **Mutating Postgres rows to `PROCESSING` outside the journaled workflow**.
+  - Why: if a mid-turn drain or out-of-band handler flips rows from `PENDING` to `PROCESSING` in Postgres while the owning Restate invocation is uncommitted, a process crash strands Postgres and Restate out of sync and forces complex crash-replay reconciliation.
+  - Instead: keep drained rows `PENDING` in Postgres while the Restate coordinator's active set owns exclusivity, and pass `HandledIDs` on completion so any unhandled drained rows automatically requeue after a crash (PR #2820).
