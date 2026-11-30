@@ -128,12 +128,8 @@ spec:
                   key: DISCORD_BOT_TOKEN
                   name: eri-secret
                   optional: true
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
-                  optional: true
+            - name: POSTGRES_URL
+              value: postgres://eri@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
             - name: GEMINI_HARNESS_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -180,6 +176,9 @@ spec:
               name: share
             - mountPath: /secrets
               name: shared-secrets
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
@@ -302,6 +301,22 @@ spec:
             defaultMode: 256
             optional: true
             secretName: shared-secrets
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-eri-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
@@ -424,12 +439,8 @@ spec:
                   key: DISCORD_BOT_TOKEN
                   name: eri-secret
                   optional: true
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
-                  optional: true
+            - name: POSTGRES_URL
+              value: postgres://eri_restate@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
             - name: GEMINI_HARNESS_API_KEY
               valueFrom:
                 secretKeyRef:
@@ -499,6 +510,9 @@ spec:
               subPath: muse-auth.json
             - mountPath: /secrets
               name: shared-secrets
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
@@ -723,6 +737,22 @@ spec:
             medium: Memory
             sizeLimit: 1Mi
           name: ssh-state
+        - name: pg-tls
+          projected:
+            defaultMode: 256
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-eri-restate-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
