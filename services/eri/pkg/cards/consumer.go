@@ -311,18 +311,23 @@ func (c *Consumer) shouldAutoSink(_ context.Context, card CardRecord, reqOpts ..
 	}
 	now := nowFn()
 
-	c.mu.Lock()
 	if c.sinkCheckInterval > 0 {
+		c.mu.Lock()
 		if last, ok := c.lastSinkCheck[card.CardKey]; ok && now.Sub(last) < c.sinkCheckInterval {
 			c.mu.Unlock()
 			return false
 		}
+		if c.lastSinkCheck == nil {
+			c.lastSinkCheck = make(map[string]time.Time)
+		}
+		for k, ts := range c.lastSinkCheck {
+			if now.Sub(ts) >= c.sinkCheckInterval {
+				delete(c.lastSinkCheck, k)
+			}
+		}
+		c.lastSinkCheck[card.CardKey] = now
+		c.mu.Unlock()
 	}
-	if c.lastSinkCheck == nil {
-		c.lastSinkCheck = make(map[string]time.Time)
-	}
-	c.lastSinkCheck[card.CardKey] = now
-	c.mu.Unlock()
 
 	msgs, err := c.discord.ChannelMessages(card.ChannelID, cardSinkQueryLimit, "", card.MessageID, "", reqOpts...)
 	if err != nil {
@@ -332,6 +337,12 @@ func (c *Consumer) shouldAutoSink(_ context.Context, card CardRecord, reqOpts ..
 }
 
 func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+	active := isCardActive(card)
+	if !active {
+		c.mu.Lock()
+		delete(c.lastSinkCheck, card.CardKey)
+		c.mu.Unlock()
+	}
 	if card.MessageID == "" {
 		return c.sendAndRecord(ctx, card, components)
 	}
@@ -340,7 +351,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		discordgo.WithContext(ctx),
 	}
 	needRepost := card.SinkRequestedSeq > card.SinkAppliedSeq ||
-		(isCardActive(card) && c.shouldAutoSink(ctx, card, reqOpts...))
+		(active && c.shouldAutoSink(ctx, card, reqOpts...))
 	if needRepost {
 		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID, reqOpts...); err != nil && !isDiscordNotFound(err) {
 			return err

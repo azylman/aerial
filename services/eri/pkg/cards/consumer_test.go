@@ -35,20 +35,29 @@ func newTestCardStore(t *testing.T) *SQLStore {
 	return NewSQLStore(database)
 }
 
+type channelMessagesQuery struct {
+	channelID string
+	limit     int
+	beforeID  string
+	afterID   string
+	aroundID  string
+}
+
 type fakeDiscord struct {
-	mu            sync.Mutex
-	nextID        int
-	sends         []*discordgo.MessageSend
-	edits         []*discordgo.MessageEdit
-	deletes       []string
-	messages      []*discordgo.Message
-	sendErr       error
-	editErrs      []error
-	deleteErr     error
-	messagesErr   error
-	messagesCalls int
-	renderedText  []string
-	onSend        chan struct{}
+	mu              sync.Mutex
+	nextID          int
+	sends           []*discordgo.MessageSend
+	edits           []*discordgo.MessageEdit
+	deletes         []string
+	messages        []*discordgo.Message
+	sendErr         error
+	editErrs        []error
+	deleteErr       error
+	messagesErr     error
+	messagesCalls   int
+	messagesQueries []channelMessagesQuery
+	renderedText    []string
+	onSend          chan struct{}
 }
 
 func extractContainerText(comps []discordgo.MessageComponent) string {
@@ -109,10 +118,17 @@ func (f *fakeDiscord) ChannelMessageDelete(_, messageID string, _ ...discordgo.R
 	return f.deleteErr
 }
 
-func (f *fakeDiscord) ChannelMessages(_ string, _ int, _, _, _ string, _ ...discordgo.RequestOption) ([]*discordgo.Message, error) {
+func (f *fakeDiscord) ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, _ ...discordgo.RequestOption) ([]*discordgo.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.messagesCalls++
+	f.messagesQueries = append(f.messagesQueries, channelMessagesQuery{
+		channelID: channelID,
+		limit:     limit,
+		beforeID:  beforeID,
+		afterID:   afterID,
+		aroundID:  aroundID,
+	})
 	if f.messagesErr != nil {
 		return nil, f.messagesErr
 	}

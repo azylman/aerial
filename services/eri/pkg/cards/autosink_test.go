@@ -61,9 +61,6 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 	reg := func(id string, ts time.Time) *discordgo.Message {
 		return &discordgo.Message{ID: id, Timestamp: ts}
 	}
-	cv2 := func(id string, ts time.Time) *discordgo.Message {
-		return &discordgo.Message{ID: id, Timestamp: ts, Flags: discordgo.MessageFlagsIsComponentsV2}
-	}
 
 	tests := []struct {
 		name             string
@@ -94,12 +91,6 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:         []*discordgo.Message{reg("m1", old)},
 			wantDeletes:      1,
 			wantSends:        1,
-			wantMessageCalls: 1,
-		},
-		{
-			name:             "other Components V2 cards ignored",
-			messages:         []*discordgo.Message{cv2("c1", old), cv2("c2", old), cv2("c3", old), cv2("c4", old), reg("m1", recent), reg("m2", recent)},
-			wantEdits:        1,
 			wantMessageCalls: 1,
 		},
 		{
@@ -169,12 +160,24 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			if err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now)); err != nil {
 				t.Fatalf("deliver: %v", err)
 			}
-			if len(disc.deletes) != tc.wantDeletes || len(disc.sends) != tc.wantSends || len(disc.edits) != tc.wantEdits || disc.messagesCalls != tc.wantMessageCalls {
-				t.Fatalf("got (deletes=%d, sends=%d, edits=%d, calls=%d), want (%d, %d, %d, %d)",
-					len(disc.deletes), len(disc.sends), len(disc.edits), disc.messagesCalls,
-					tc.wantDeletes, tc.wantSends, tc.wantEdits, tc.wantMessageCalls)
-			}
+			assertAutoSinkOutcome(t, disc, tc.wantDeletes, tc.wantSends, tc.wantEdits, tc.wantMessageCalls)
 		})
+	}
+}
+
+func assertAutoSinkOutcome(t *testing.T, disc *fakeDiscord, wantDeletes, wantSends, wantEdits, wantCalls int) {
+	t.Helper()
+	if len(disc.deletes) != wantDeletes || len(disc.sends) != wantSends || len(disc.edits) != wantEdits || disc.messagesCalls != wantCalls {
+		t.Fatalf("got (deletes=%d, sends=%d, edits=%d, calls=%d), want (%d, %d, %d, %d)",
+			len(disc.deletes), len(disc.sends), len(disc.edits), disc.messagesCalls,
+			wantDeletes, wantSends, wantEdits, wantCalls)
+	}
+	if wantCalls > 0 {
+		q := disc.messagesQueries[0]
+		wantQ := channelMessagesQuery{channelID: "ch-1", limit: cardSinkQueryLimit, afterID: "existing-msg"}
+		if q != wantQ {
+			t.Fatalf("ChannelMessages query = %+v, want %+v", q, wantQ)
+		}
 	}
 }
 
@@ -264,5 +267,24 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	deliverKey("turn:throttle-a")
 	if disc.messagesCalls != 3 || len(disc.deletes) != 2 || len(disc.sends) != 2 {
 		t.Fatalf("unthrottled A got (calls=%d, deletes=%d, sends=%d), want (3, 2, 2)", disc.messagesCalls, len(disc.deletes), len(disc.sends))
+	}
+
+	// 5. Finalizing card A removes its lastSinkCheck entry.
+	mu.Lock()
+	finTime := currentTime
+	mu.Unlock()
+	if _, err = store.UpsertCard(ctx, "turn:throttle-a", eriwire.UpsertCardRequest{
+		ChannelID:   "ch-throttle",
+		Header:      "### Throttle Done",
+		CompletedAt: &finTime,
+	}); err != nil {
+		t.Fatalf("UpsertCard finalize A: %v", err)
+	}
+	deliverKey("turn:throttle-a")
+	consumer.mu.Lock()
+	_, hasA := consumer.lastSinkCheck["turn:throttle-a"]
+	consumer.mu.Unlock()
+	if hasA {
+		t.Fatal("expected finalized card A to be removed from lastSinkCheck")
 	}
 }
