@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
@@ -148,123 +146,5 @@ func TestServer_MissingCallerInContext(t *testing.T) {
 				t.Fatalf("body %q missing %q", rec.Body.String(), tc.wantSubstr)
 			}
 		})
-	}
-}
-
-func TestProcessActiveStepUpdate_ForwardsToEriCards(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name          string
-		build         VanadisBuild
-		req           UpdateActiveStepRequest
-		eriStatus     int
-		omitEriURL    bool
-		wantCode      int
-		wantPath      string
-		wantProseLine string
-		wantToolLine  string
-	}{
-		{
-			name:          "dual-line update uses build card_key",
-			build:         VanadisBuild{ID: "b1", Agent: "aerial", CardKey: "turn:t-1"},
-			req:           UpdateActiveStepRequest{ChunkID: "c1", ProseLine: "Updating handlers", ToolLine: "go test ./..."},
-			eriStatus:     http.StatusOK,
-			wantCode:      http.StatusOK,
-			wantPath:      "/internal/cards/turn:t-1/steps/chunk:c1",
-			wantProseLine: "Updating handlers",
-			wantToolLine:  "go test ./...",
-		},
-		{
-			name:          "legacy active_step falls back to build:ID card key",
-			build:         VanadisBuild{ID: "b1", Agent: "aerial"},
-			req:           UpdateActiveStepRequest{ChunkID: "c1", ActiveStep: "Running verify"},
-			eriStatus:     http.StatusOK,
-			wantCode:      http.StatusOK,
-			wantPath:      "/internal/cards/build:b1/steps/chunk:c1",
-			wantProseLine: "Running verify",
-			wantToolLine:  "",
-		},
-		{
-			name:          "legacy step field fallback",
-			build:         VanadisBuild{ID: "b1", Agent: "aerial"},
-			req:           UpdateActiveStepRequest{ChunkID: "c1", Step: "Legacy step"},
-			eriStatus:     http.StatusOK,
-			wantCode:      http.StatusOK,
-			wantPath:      "/internal/cards/build:b1/steps/chunk:c1",
-			wantProseLine: "Legacy step",
-		},
-		{
-			name:          "eri error returns 503",
-			build:         VanadisBuild{ID: "b1", Agent: "aerial"},
-			req:           UpdateActiveStepRequest{ChunkID: "c1", ActiveStep: "boom"},
-			eriStatus:     http.StatusServiceUnavailable,
-			wantCode:      http.StatusServiceUnavailable,
-			wantPath:      "/internal/cards/build:b1/steps/chunk:c1",
-			wantProseLine: "boom",
-		},
-		{
-			name:       "missing eri url returns 503",
-			build:      VanadisBuild{ID: "b1", Agent: "aerial"},
-			req:        UpdateActiveStepRequest{ChunkID: "c1", ActiveStep: "boom"},
-			omitEriURL: true,
-			wantCode:   http.StatusServiceUnavailable,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var gotMethod, gotPath string
-			var gotPatch eriwire.PatchCardStepRequest
-			mockEri := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				gotMethod = r.Method
-				gotPath = r.URL.Path
-				if err := json.NewDecoder(r.Body).Decode(&gotPatch); err != nil {
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				w.WriteHeader(tc.eriStatus)
-				_, _ = w.Write([]byte(`{"status":"ok"}`))
-			}))
-			defer mockEri.Close()
-
-			cfg := Config{EriURL: mockEri.URL}
-			if tc.omitEriURL {
-				cfg.EriURL = ""
-			}
-			srv := NewVanadisServer(cfg, RestateConfig{}, nil, mockEri.Client())
-
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequest(http.MethodPost, "/builds/b1/active-step", http.NoBody)
-			srv.processActiveStepUpdate(rec, req, &tc.build, tc.req)
-
-			if rec.Code != tc.wantCode {
-				t.Fatalf("code = %d, want %d (body: %s)", rec.Code, tc.wantCode, rec.Body.String())
-			}
-			if tc.omitEriURL {
-				return
-			}
-			assertActiveStepPatch(t, gotMethod, gotPath, gotPatch, tc.wantPath, tc.wantProseLine, tc.wantToolLine)
-		})
-	}
-}
-
-func assertActiveStepPatch(t *testing.T, gotMethod, gotPath string, gotPatch eriwire.PatchCardStepRequest, wantPath, wantProse, wantTool string) {
-	t.Helper()
-	if gotMethod != http.MethodPatch {
-		t.Errorf("method = %q, want PATCH", gotMethod)
-	}
-	if gotPath != wantPath {
-		t.Errorf("path = %q, want %q", gotPath, wantPath)
-	}
-	if gotPatch.ProseLine == nil || *gotPatch.ProseLine != wantProse {
-		t.Errorf("prose_line = %v, want %q", gotPatch.ProseLine, wantProse)
-	}
-	if gotPatch.ToolLine == nil || *gotPatch.ToolLine != wantTool {
-		t.Errorf("tool_line = %v, want %q", gotPatch.ToolLine, wantTool)
-	}
-	if gotPatch.Source != "vanadis" {
-		t.Errorf("source = %q, want vanadis", gotPatch.Source)
 	}
 }

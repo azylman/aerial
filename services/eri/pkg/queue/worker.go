@@ -864,6 +864,10 @@ func (p *WorkerPool) checklistSyncOption(threadID, turnID string) ChecklistUpdat
 	})
 }
 
+var restateChecklistSyncHTTPClient = &http.Client{
+	Timeout: 10 * time.Second,
+}
+
 func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap ChecklistSyncSnapshot) {
 	if strings.TrimSpace(snap.CardKey) == "" && strings.TrimSpace(snap.MessageID) == "" {
 		return
@@ -891,7 +895,7 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := restateActiveStepHTTPClient.Do(req)
+	resp, err := restateChecklistSyncHTTPClient.Do(req)
 	if err != nil {
 		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: %v", threadID, err)
 		return

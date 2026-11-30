@@ -138,9 +138,6 @@ type CreateBuildRequest struct {
 	Chunks          []CreateChunkInput  `json:"chunks"`
 }
 
-// UpdateActiveStepRequest carries the target chunk and active step description.
-type UpdateActiveStepRequest = buildplan.UpdateActiveStepRequest
-
 // ParseCreateBuildChunks validates raw chunk inputs and normalizes the build DAG.
 func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChunkInput) ([]VanadisChunk, error) {
 	chunks := make([]VanadisChunk, len(rawChunks))

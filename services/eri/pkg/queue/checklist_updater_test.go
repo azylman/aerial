@@ -247,24 +247,7 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	t.Parallel()
 
 	client := newFakeCardClient()
-	var legacyMu sync.Mutex
-	var legacyPaths []string
-	var legacyBodies []string
-	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]any
-		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-		legacyMu.Lock()
-		legacyPaths = append(legacyPaths, r.URL.Path)
-		if chunkID, _ := body["chunk_id"].(string); chunkID != "" {
-			step, _ := body["active_step"].(string)
-			legacyBodies = append(legacyBodies, chunkID+":"+step)
-		}
-		legacyMu.Unlock()
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer restateSrv.Close()
-
-	pool := NewWorkerPool(WorkerPoolConfig{CardClient: client, RestateIngressURL: restateSrv.URL})
+	pool := NewWorkerPool(WorkerPoolConfig{CardClient: client})
 	te := &turnExecution{
 		pool:    pool,
 		turnCtx: context.Background(),
@@ -309,29 +292,20 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	assert.Empty(t, *clearPatch.req.ProseLine)
 	assert.Empty(t, *clearPatch.req.ToolLine)
 
-	// Without CardKey, startIndicators falls back to legacy Restate active-step endpoint.
-	teLegacy := &turnExecution{
+	// Without CardKey, startIndicators is a no-op.
+	teNoCard := &turnExecution{
 		pool:    pool,
 		turnCtx: context.Background(),
 		dispatch: &db.Dispatch{
-			ID:             "disp-legacy",
+			ID:             "disp-no-card",
 			Source:         "vanadis",
-			TargetID:       "build-legacy-1",
-			VanadisChunkID: "chunk-legacy",
+			TargetID:       "build-no-card-1",
+			VanadisChunkID: "chunk-no-card",
 		},
 	}
-	stopLegacy := dispatchSubject{pool: pool}.startIndicators(teLegacy)
-	require.NotNil(t, teLegacy.statusUpdater)
-	teLegacy.statusUpdater.Stop()
-	teLegacy.statusUpdater.SetStatusLine("Legacy step")
-	teLegacy.statusUpdater.flush()
-	stopLegacy()
-
-	legacyMu.Lock()
-	defer legacyMu.Unlock()
-	require.NotEmpty(t, legacyPaths)
-	assert.Contains(t, legacyPaths[0], "/Build/build-legacy-1/")
-	assert.Contains(t, legacyBodies, "chunk-legacy:Legacy step")
+	stopNoCard := dispatchSubject{pool: pool}.startIndicators(teNoCard)
+	assert.Nil(t, teNoCard.statusUpdater)
+	stopNoCard()
 }
 
 func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
