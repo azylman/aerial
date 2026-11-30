@@ -56,6 +56,7 @@ type fakeCDPOptions struct {
 	screenshotData string
 	staleContextID int
 	idleTimeout    time.Duration
+	gateMethod     string
 }
 
 // fakeCDPFailOn fails requests matching key with a -32000 "<key> failed" error.
@@ -92,6 +93,8 @@ type fakeCDPServer struct {
 	attachedTarget    string
 	detachedCh        chan string
 	closedCh          chan struct{}
+	gatedCh           chan struct{}
+	releaseCh         chan struct{}
 	nextContextID     int
 	lastEvalContextID int
 }
@@ -266,6 +269,13 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 			s.write(ws, map[string]any{"method": "Target.detachedFromTarget", "params": map[string]any{"sessionId": "test-session-1"}})
 			return
 		}
+		if s.opts.gateMethod != "" && req.Method == s.opts.gateMethod {
+			select {
+			case s.gatedCh <- struct{}{}:
+			default:
+			}
+			<-s.releaseCh
+		}
 		if msg := s.reply(req); msg != nil {
 			s.write(ws, msg)
 		}
@@ -274,7 +284,13 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 
 func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *config.Config) {
 	t.Helper()
-	fakeSrv := &fakeCDPServer{opts: opts, detachedCh: make(chan string, 1), closedCh: make(chan struct{}, 2)}
+	fakeSrv := &fakeCDPServer{
+		opts:       opts,
+		detachedCh: make(chan string, 1),
+		closedCh:   make(chan struct{}, 2),
+		gatedCh:    make(chan struct{}, 1),
+		releaseCh:  make(chan struct{}),
+	}
 	fakeSrv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/json/list":
@@ -597,6 +613,59 @@ func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
 				t.Fatalf("reconnect SendCDP failed: %v", err)
 			}
 		})
+	}
+}
+
+func TestCDPClient_IdleTimeoutWaitsForInFlightCommand(t *testing.T) {
+	server, client, ctx := startCDPClient(t, fakeCDPOptions{
+		idleTimeout: 20 * time.Millisecond,
+		gateMethod:  "Page.enable",
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := client.SendCDP(ctx, "Page.enable", nil)
+		errCh <- err
+	}()
+
+	select {
+	case <-server.gatedCh:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for gated Page.enable request")
+	}
+
+	// Calling detachIdle while a command is in flight must be a no-op.
+	client.stateMu.Lock()
+	inFlightConn := client.activeConn
+	client.stateMu.Unlock()
+	client.detachIdle(ctx, inFlightConn)
+
+	// Wait well past idleTimeout while the command is in flight; no detach may occur.
+	select {
+	case sess := <-server.detachedCh:
+		t.Fatalf("unexpected idle detach (%q) while command was in flight", sess)
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	close(server.releaseCh)
+	if err := <-errCh; err != nil {
+		t.Fatalf("in-flight SendCDP failed: %v", err)
+	}
+
+	// Once the command finishes, idle detach fires and closes the socket.
+	select {
+	case got := <-server.detachedCh:
+		if got != "test-session-1" {
+			t.Fatalf("detached session = %q, want %q", got, "test-session-1")
+		}
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-command idle Target.detachFromTarget")
+	}
+
+	select {
+	case <-server.closedCh:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-command server-side WebSocket close")
 	}
 }
 

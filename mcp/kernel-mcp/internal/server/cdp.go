@@ -62,6 +62,7 @@ type CDPClient struct {
 	activeSessionID   string
 	lastNavHost       string
 	isolatedContextID int
+	inFlight          int
 	idleTimer         *time.Timer
 	pending           map[int64]pendingReq
 	msgID             atomic.Int64
@@ -194,7 +195,7 @@ func (c *CDPClient) stopIdleTimerLocked() {
 // resetIdleTimerLocked arms or resets the idle timer for the active connection.
 // Caller must hold stateMu.
 func (c *CDPClient) resetIdleTimerLocked(ctx context.Context) {
-	if c.cfg == nil || c.cfg.IdleTimeout <= 0 || c.activeConn == nil {
+	if c.cfg == nil || c.cfg.IdleTimeout <= 0 || c.activeConn == nil || c.inFlight > 0 {
 		return
 	}
 	if c.idleTimer != nil {
@@ -210,7 +211,7 @@ func (c *CDPClient) resetIdleTimerLocked(ctx context.Context) {
 // detachIdle cleanly detaches and closes an idle CDP connection.
 func (c *CDPClient) detachIdle(ctx context.Context, conn *websocket.Conn) {
 	c.stateMu.Lock()
-	if c.activeConn != conn {
+	if c.activeConn != conn || c.inFlight > 0 {
 		c.stateMu.Unlock()
 		return
 	}
@@ -380,28 +381,42 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 	}
 }
 
+// acquireConn ensures a live CDP connection, marks an operation in flight,
+// and stops the idle timer atomically under stateMu so the connection cannot
+// be detached while the command is running.
+func (c *CDPClient) acquireConn(ctx context.Context) (*websocket.Conn, string, error) {
+	for {
+		if err := c.EnsureConnection(ctx); err != nil {
+			return nil, "", err
+		}
+		c.stateMu.Lock()
+		conn, sessID := c.activeConn, c.activeSessionID
+		if conn != nil {
+			c.inFlight++
+			c.stopIdleTimerLocked()
+			c.stateMu.Unlock()
+			return conn, sessID, nil
+		}
+		c.stateMu.Unlock()
+	}
+}
+
 // SendCDP executes a CDP command on the active connection.
 func (c *CDPClient) SendCDP(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	if err := c.EnsureConnection(ctx); err != nil {
+	conn, sessID, err := c.acquireConn(ctx)
+	if err != nil {
 		return nil, err
 	}
+	defer func() {
+		c.stateMu.Lock()
+		c.inFlight--
+		if c.activeConn == conn && c.inFlight == 0 {
+			c.resetIdleTimerLocked(ctx)
+		}
+		c.stateMu.Unlock()
+	}()
 
-	c.stateMu.Lock()
-	conn := c.activeConn
-	sessID := c.activeSessionID
-	c.stateMu.Unlock()
-
-	if conn == nil {
-		return nil, errors.New("no active cdp connection")
-	}
-
-	res, err := c.sendCDPDirect(ctx, conn, method, params, sessID)
-	c.stateMu.Lock()
-	if c.activeConn == conn {
-		c.resetIdleTimerLocked(ctx)
-	}
-	c.stateMu.Unlock()
-	return res, err
+	return c.sendCDPDirect(ctx, conn, method, params, sessID)
 }
 
 // DispatchTrustedClick performs a realistic 3-step mouse click sequence via CDP.
