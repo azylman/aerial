@@ -20,7 +20,6 @@ describe('parseRouteHash', () => {
   it('parses landing section hashes correctly', () => {
     const landingSections = [
       'use-cases',
-      'architecture',
       'software-factory',
       'observability',
       'comparison',
@@ -287,12 +286,9 @@ describe('App component', () => {
 
       const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
 
-      // Check all 6 section links exist in navbar
+      // Check all 5 section links exist in navbar and target real landing sections
       const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
       expect(useCasesLink.getAttribute('href')).toBe('#use-cases');
-
-      const archLink = within(nav).getByTestId('nav-link-architecture');
-      expect(archLink.getAttribute('href')).toBe('#architecture');
 
       const factoryLink = within(nav).getByTestId('nav-link-factory');
       expect(factoryLink.getAttribute('href')).toBe('#software-factory');
@@ -305,6 +301,14 @@ describe('App component', () => {
 
       const faqLink = within(nav).getByTestId('nav-link-faq');
       expect(faqLink.getAttribute('href')).toBe('#faq');
+
+      const sectionLinks = nav.querySelectorAll<HTMLAnchorElement>('.nav-section-link');
+      expect(sectionLinks).toHaveLength(5);
+      for (const link of sectionLinks) {
+        const targetId = link.getAttribute('href')?.replace(/^#/, '');
+        expect(targetId).toBeTruthy();
+        expect(document.getElementById(targetId!)).toBeTruthy();
+      }
 
       // Navigate to #use-cases
       act(() => {
