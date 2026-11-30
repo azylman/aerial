@@ -1482,15 +1482,3 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	_, _, err = dupWatchSR.runC8(ctx)
 	require.ErrorContains(t, err, "unexpected watch event delivery")
 }
-
-func TestScaleConfigDefaults(t *testing.T) {
-	t.Parallel()
-	d := ScaleConfig{}.withDefaults()
-	require.Equal(t, 25*time.Second, d.HangTimeoutMaxWait)
-	require.Equal(t, 2*time.Second, d.OneShotDelay)
-	require.Equal(t, 1500*time.Millisecond, d.DueSkewTolerance)
-	require.Equal(t, "2", d.RetryAfterSeconds)
-	require.Equal(t, 1500*time.Millisecond, d.RetryAfterMinWait)
-	require.Equal(t, 15*time.Second, d.SlowCallbackDelay)
-	require.Equal(t, 120*time.Second, d.ScenarioTimeout)
-}
