@@ -284,24 +284,29 @@ func (m *mockPulseState) recordAttempt(id string, gen int, typ string, attempt, 
 		m.recordSuccess(id, gen, typ, attempt, code)
 		return true
 	}
-	if code >= 400 && code < 500 && code != http.StatusTooManyRequests {
-		m.mu.Lock()
-		if cur, ok := m.schedules[id]; ok && m.forceStatus != "" {
+	if code < 400 || code >= 500 || code == http.StatusTooManyRequests {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cur, ok := m.schedules[id]; ok {
+		if typ == scheduleRecur {
+			cur.RunAt = cur.RunAt.Add(time.Minute)
+		}
+		if m.forceStatus != "" {
 			cur.Status = m.forceStatus
 		}
-		if !m.forceNoRuns {
-			m.runs[id] = append(m.runs[id], runRecord{
-				RunID:      uuid.NewString(),
-				ScheduleID: id,
-				Status:     statusFailed,
-				HTTPStatus: code,
-				Attempts:   attempt,
-			})
-		}
-		m.mu.Unlock()
-		return true
 	}
-	return false
+	if !m.forceNoRuns {
+		m.runs[id] = append(m.runs[id], runRecord{
+			RunID:      uuid.NewString(),
+			ScheduleID: id,
+			Status:     statusFailed,
+			HTTPStatus: code,
+			Attempts:   attempt,
+		})
+	}
+	return true
 }
 
 func (m *mockPulseState) recordSuccess(id string, gen int, typ string, attempt, code int) {
@@ -648,6 +653,7 @@ func fastScale() ScaleConfig {
 		BurstDelay:        2 * time.Millisecond,
 		C8ScheduleCount:   4,
 		C8WatchCount:      2,
+		QuietWindow:       20 * time.Millisecond,
 		ScenarioTimeout:   5 * time.Second,
 	}
 }

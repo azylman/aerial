@@ -203,6 +203,19 @@ func (cs *CallbackServer) WaitForDeliveries(ctx context.Context, path string, co
 	}
 }
 
+// WaitForDeliveriesQuiet waits for at least count deliveries on path, then waits a quiet period
+// and returns all recorded deliveries for path.
+func (cs *CallbackServer) WaitForDeliveriesQuiet(ctx context.Context, path string, count int, quiet time.Duration) ([]Delivery, error) {
+	dels, err := cs.WaitForDeliveries(ctx, path, count)
+	if err != nil {
+		return dels, err
+	}
+	if !waitContext(ctx, quiet) {
+		return cs.Deliveries(path), ctx.Err()
+	}
+	return cs.Deliveries(path), nil
+}
+
 func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -332,9 +345,6 @@ func signalNonBlocking(b *RouteBarrier, entered bool) {
 }
 
 func waitContext(ctx context.Context, d time.Duration) bool {
-	if d <= 0 {
-		return true
-	}
 	timer := time.NewTimer(d)
 	defer timer.Stop()
 	select {

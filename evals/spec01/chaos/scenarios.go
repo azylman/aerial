@@ -114,6 +114,7 @@ type ScaleConfig struct {
 	BurstDelay        time.Duration
 	C8ScheduleCount   int
 	C8WatchCount      int
+	QuietWindow       time.Duration
 	ScenarioTimeout   time.Duration
 }
 
@@ -166,6 +167,9 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	}
 	if d.C8WatchCount == 0 {
 		d.C8WatchCount = 10
+	}
+	if d.QuietWindow == 0 {
+		d.QuietWindow = 500 * time.Millisecond
 	}
 	if d.ScenarioTimeout == 0 {
 		d.ScenarioTimeout = 90 * time.Second
@@ -668,9 +672,15 @@ func (sr *suiteRunner) runC2(ctx context.Context) (string, int, error) {
 		return "", len(gotD), fmt.Errorf("deleted schedule D fired %d times", len(gotD))
 	}
 
-	dels, err := sr.cb.WaitForDeliveries(ctx, "/c2/update", 1)
+	dels, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c2/update", 1, sr.scale.QuietWindow)
 	if err != nil {
-		return "", 0, fmt.Errorf("wait updated schedule U: %w", err)
+		return "", len(dels), fmt.Errorf("wait updated schedule U: %w", err)
+	}
+	if len(dels) != 1 {
+		return "", len(dels), fmt.Errorf("expected 1 updated schedule U delivery, got %d", len(dels))
+	}
+	if skew := dels[0].ReceivedAt.Sub(newDue); skew < -sr.scale.DueSkewTolerance || skew > sr.scale.DueSkewTolerance {
+		return "", len(dels), fmt.Errorf("updated schedule U due skew %s exceeds tolerance %s", skew, sr.scale.DueSkewTolerance)
 	}
 	var p struct {
 		V int `json:"v"`
@@ -849,9 +859,12 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 		return "", len(d503) + len(d429), fmt.Errorf("wait hang recovery: %w", err)
 	}
 
-	d400, err := sr.cb.WaitForDeliveries(ctx, "/c5/400", 1)
+	d400, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c5/400", 1, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("wait 400 terminal: %w", err)
+	}
+	if retryErr := assertNoOccurrenceRetries(d400); retryErr != nil {
+		return "", len(d400), retryErr
 	}
 	got400, err := sr.getSchedule(ctx, rep.baseURL, sched400.ID)
 	if err != nil {
@@ -859,6 +872,9 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 	}
 	if got400.Status != statusActive {
 		return "", len(d400), fmt.Errorf("recurring 400 schedule should stay active, got %+v", got400)
+	}
+	if !got400.NextRunAt.After(sched400.NextRunAt) {
+		return "", len(d400), fmt.Errorf("recurring 400 schedule next_run_at did not advance: %s <= %s", got400.NextRunAt, sched400.NextRunAt)
 	}
 	if _, runErr := sr.assertRunsPresent(ctx, rep.baseURL, sched400.ID, statusFailed); runErr != nil {
 		return "", len(d400), runErr
@@ -920,12 +936,13 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, fmt.Errorf("wait persistent deliveries: %w", err)
 	}
-	dOne, err := sr.cb.WaitForDeliveries(ctx, "/c6/oneshot", 1)
+	dOne, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c6/oneshot", 1, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(dPers), fmt.Errorf("wait one_shot delivery: %w", err)
 	}
-	if uniq := uniqueOccurrences(dPers); uniq != sr.scale.C6ValidCount {
-		return "", len(dPers) + len(dOne), fmt.Errorf("expected %d unique persistent deliveries, got %d", sr.scale.C6ValidCount, uniq)
+	dPers = sr.cb.Deliveries("/c6/persistent")
+	if uniq := uniqueOccurrences(dPers); uniq != sr.scale.C6ValidCount || len(dPers) != sr.scale.C6ValidCount {
+		return "", len(dPers) + len(dOne), fmt.Errorf("expected %d unique persistent deliveries (total %d), got unique=%d total=%d", sr.scale.C6ValidCount, sr.scale.C6ValidCount, uniq, len(dPers))
 	}
 	if len(dOne) != 1 {
 		return "", len(dPers) + len(dOne), fmt.Errorf("expected 1 one_shot delivery, got %d", len(dOne))
@@ -958,13 +975,13 @@ func (sr *suiteRunner) runC7(ctx context.Context) (string, int, error) {
 		return "", 0, pubErr
 	}
 
-	dels, err := sr.cb.WaitForDeliveries(ctx, "/c7/burst", sr.scale.BurstCount)
+	dels, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c7/burst", sr.scale.BurstCount, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(dels), fmt.Errorf("wait burst deliveries: %w", err)
 	}
 	uniq := uniqueOccurrences(dels)
-	if uniq != sr.scale.BurstCount {
-		return "", len(dels), fmt.Errorf("expected %d unique burst events, got %d", sr.scale.BurstCount, uniq)
+	if uniq != sr.scale.BurstCount || len(dels) != sr.scale.BurstCount {
+		return "", len(dels), fmt.Errorf("expected %d unique burst events (total %d), got unique=%d total=%d", sr.scale.BurstCount, sr.scale.BurstCount, uniq, len(dels))
 	}
 	return fmt.Sprintf("delivered=%d unique=%d", len(dels), uniq), len(dels), nil
 }
@@ -1004,19 +1021,22 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 	defer sr.stopReplica(ctx, rep2)
 
 	due := time.Now().UTC().Add(sr.scale.OneShotDelay).Format(time.RFC3339Nano)
+	schedIDs := make(map[string]struct{}, sr.scale.C8ScheduleCount)
 	for i := range sr.scale.C8ScheduleCount {
 		targetURL := rep1.baseURL
 		if i%2 == 1 {
 			targetURL = rep2.baseURL
 		}
-		if _, createErr := sr.createSchedule(ctx, targetURL, scheduleReq{
+		sc, createErr := sr.createSchedule(ctx, targetURL, scheduleReq{
 			Type:        scheduleOneShot,
 			RunAt:       due,
 			CallbackURL: sr.cb.URL() + "/c8/sched",
 			Payload:     map[string]any{"idx": i},
-		}); createErr != nil {
+		})
+		if createErr != nil {
 			return "", 0, createErr
 		}
+		schedIDs[sc.ID] = struct{}{}
 	}
 
 	for i := range sr.scale.C8WatchCount {
@@ -1037,16 +1057,17 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 		}
 	}
 
-	dSched, err := sr.cb.WaitForUniqueDeliveries(ctx, "/c8/sched", sr.scale.C8ScheduleCount, 50*time.Millisecond)
+	dSched, err := sr.cb.WaitForUniqueDeliveries(ctx, "/c8/sched", sr.scale.C8ScheduleCount, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(dSched), fmt.Errorf("wait c8 schedules: %w", err)
 	}
-	dWatch, err := sr.cb.WaitForDeliveries(ctx, "/c8/watch", sr.scale.C8WatchCount)
+	dWatch, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c8/watch", sr.scale.C8WatchCount, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(dSched) + len(dWatch), fmt.Errorf("wait c8 watches: %w", err)
 	}
-	if uniqS := uniqueByIdempotencyKey(dSched); uniqS != sr.scale.C8ScheduleCount {
-		return "", len(dSched) + len(dWatch), fmt.Errorf("expected %d unique schedule keys, got %d", sr.scale.C8ScheduleCount, uniqS)
+	dSched = sr.cb.Deliveries("/c8/sched")
+	if schedErr := verifyC8Schedules(schedIDs, dSched); schedErr != nil {
+		return "", len(dSched) + len(dWatch), schedErr
 	}
 	if len(dWatch) != sr.scale.C8WatchCount {
 		return "", len(dSched) + len(dWatch), fmt.Errorf("expected %d watch deliveries, got %d", sr.scale.C8WatchCount, len(dWatch))
@@ -1260,12 +1281,37 @@ func uniqueOccurrences(dels []Delivery) int {
 	return len(seen)
 }
 
-func uniqueByIdempotencyKey(dels []Delivery) int {
-	seen := make(map[string]struct{}, len(dels))
+func assertNoOccurrenceRetries(dels []Delivery) error {
+	seen := make(map[string]int, len(dels))
 	for _, d := range dels {
-		if d.IdempotencyKey != "" {
-			seen[d.IdempotencyKey] = struct{}{}
+		occ := d.OccurrenceID
+		if occ == "" {
+			occ = d.IdempotencyKey
+		}
+		seen[occ]++
+		if seen[occ] > 1 {
+			return fmt.Errorf("terminal 400 occurrence %q retried %d times", occ, seen[occ])
 		}
 	}
-	return len(seen)
+	return nil
+}
+
+func verifyC8Schedules(expected map[string]struct{}, dels []Delivery) error {
+	keyBySched := make(map[string]string, len(expected))
+	for _, d := range dels {
+		if _, ok := expected[d.TriggerID]; !ok {
+			return fmt.Errorf("unexpected schedule delivery %q", d.TriggerID)
+		}
+		if d.IdempotencyKey == "" {
+			return fmt.Errorf("empty Idempotency-Key for schedule %q", d.TriggerID)
+		}
+		if prev, seen := keyBySched[d.TriggerID]; seen && prev != d.IdempotencyKey {
+			return fmt.Errorf("schedule %q fired under multiple unique schedule keys (%q vs %q)", d.TriggerID, prev, d.IdempotencyKey)
+		}
+		keyBySched[d.TriggerID] = d.IdempotencyKey
+	}
+	if len(keyBySched) != len(expected) {
+		return fmt.Errorf("expected %d created schedules delivered, got %d", len(expected), len(keyBySched))
+	}
+	return nil
 }

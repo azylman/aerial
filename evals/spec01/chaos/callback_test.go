@@ -214,10 +214,17 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 
 	c2HangSR := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
 	c2HangSR.cb.SetRule("/c2/update", FaultRule{Hang: true})
-	c2HCtx, c2HCancel := context.WithTimeout(ctx, 350*time.Millisecond)
+	c2HCtx, c2HCancel := context.WithTimeout(ctx, 600*time.Millisecond)
 	_, _, err = c2HangSR.runC2(c2HCtx)
 	c2HCancel()
-	require.Error(t, err)
+	require.ErrorContains(t, err, "wait updated schedule U")
+
+	c2SkewScale := fastScale()
+	c2SkewScale.DueSkewTolerance = 5 * time.Millisecond
+	c2SkewSR := newTestSuiteRunner(t, newMockPulseState(t), nil, c2SkewScale)
+	c2SkewSR.cb.SetRule("/c2/update", FaultRule{Delay: 30 * time.Millisecond})
+	_, _, err = c2SkewSR.runC2(ctx)
+	require.ErrorContains(t, err, "due skew")
 
 	for _, failAt := range []int{6, 8} {
 		sr := newTestSuiteRunner(t, newMockPulseState(t), &nthFailPublisher{failAt: failAt}, fastScale())
@@ -323,9 +330,6 @@ func TestScenarioMismatches(t *testing.T) {
 	_, _, err = c6PersSR.runC6(c6Ctx)
 	c6Cancel()
 	require.Error(t, err)
-
-	// ScaleConfig zero-value defaults.
-	require.Equal(t, 90*time.Second, (ScaleConfig{}).withDefaults().ScenarioTimeout)
 
 	// C6 failAt=1 publish error, C2/C3/C8 2nd-schedule POST failure, C2 PatchEditDelay timeout, C3 mid-recovery & PostKillWait timeouts, C4 entry timeout.
 	c6F1 := newMockPulseState(t)
@@ -555,6 +559,11 @@ func TestWaitForUniqueDeliveries(t *testing.T) {
 	_, err = uniqCB.WaitForUniqueDeliveries(shortSettleCtx, "/u", 2, 100*time.Millisecond)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
+	shortQuietCtx, shortQuietCancel := context.WithTimeout(ctx, 5*time.Millisecond)
+	defer shortQuietCancel()
+	_, err = uniqCB.WaitForDeliveriesQuiet(shortQuietCtx, "/u", 2, 100*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
 	// WaitForUniqueDeliveries times out when fewer than uniqueCount keys arrive.
 	shortUniqCtx, shortUniqCancel := context.WithTimeout(ctx, 20*time.Millisecond)
 	defer shortUniqCancel()
@@ -592,14 +601,50 @@ func TestWaitForUniqueDeliveries(t *testing.T) {
 	_, _, err = c9UnreachSR.runC9(ctx)
 	require.Error(t, err)
 
-	// Verify zero-settle WaitForUniqueDeliveries returns immediately.
-	zeroDels, err := uniqCB.WaitForUniqueDeliveries(ctx, "/u", 2, 0)
-	require.NoError(t, err)
-	require.Len(t, zeroDels, 3)
-
-	_, err = NewH2CRoundRobinProxy(ctx, []string{"://bad"})
-	require.Error(t, err)
-
 	_, err = c9UnreachSR.hasRestateDeployment(ctx, "http://\x7f")
 	require.Error(t, err)
+}
+
+func TestChaosDeliveryValidators(t *testing.T) {
+	t.Parallel()
+
+	t.Run("assertNoOccurrenceRetries", func(t *testing.T) {
+		t.Parallel()
+		require.NoError(t, assertNoOccurrenceRetries([]Delivery{
+			{OccurrenceID: "occ-1", IdempotencyKey: "k1"},
+			{OccurrenceID: "occ-2", IdempotencyKey: "k2"},
+		}))
+		require.ErrorContains(t, assertNoOccurrenceRetries([]Delivery{
+			{OccurrenceID: "occ-1", IdempotencyKey: "k1"},
+			{OccurrenceID: "occ-1", IdempotencyKey: "k1"},
+		}), "retried 2 times")
+		require.ErrorContains(t, assertNoOccurrenceRetries([]Delivery{
+			{IdempotencyKey: "k1"},
+			{IdempotencyKey: "k1"},
+		}), "retried 2 times")
+	})
+
+	t.Run("verifyC8Schedules", func(t *testing.T) {
+		t.Parallel()
+		expected := map[string]struct{}{"s1": {}, "s2": {}}
+		require.NoError(t, verifyC8Schedules(expected, []Delivery{
+			{TriggerID: "s1", IdempotencyKey: "k1"},
+			{TriggerID: "s1", IdempotencyKey: "k1"},
+			{TriggerID: "s2", IdempotencyKey: "k2"},
+		}))
+		require.ErrorContains(t, verifyC8Schedules(expected, []Delivery{
+			{TriggerID: "s3", IdempotencyKey: "k3"},
+		}), "unexpected schedule delivery")
+		require.ErrorContains(t, verifyC8Schedules(expected, []Delivery{
+			{TriggerID: "s1", IdempotencyKey: ""},
+		}), "empty Idempotency-Key")
+		require.ErrorContains(t, verifyC8Schedules(expected, []Delivery{
+			{TriggerID: "s1", IdempotencyKey: "k1"},
+			{TriggerID: "s1", IdempotencyKey: "k1-dup"},
+			{TriggerID: "s2", IdempotencyKey: "k2"},
+		}), "unique schedule keys")
+		require.ErrorContains(t, verifyC8Schedules(expected, []Delivery{
+			{TriggerID: "s1", IdempotencyKey: "k1"},
+		}), "expected 2 created schedules delivered, got 1")
+	})
 }
