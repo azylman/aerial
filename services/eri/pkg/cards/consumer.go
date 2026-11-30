@@ -268,10 +268,11 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 	}
 
 	edit := &discordgo.MessageEdit{
-		Channel:    card.ChannelID,
-		ID:         card.MessageID,
-		Flags:      discordgo.MessageFlagsIsComponentsV2,
-		Components: &components,
+		Channel:         card.ChannelID,
+		ID:              card.MessageID,
+		Flags:           discordgo.MessageFlagsIsComponentsV2,
+		Components:      &components,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}
 	if _, err := c.discord.ChannelMessageEditComplex(edit, reqOpts...); err != nil {
 		if isDiscordUnknownMessage(err) {
@@ -287,8 +288,9 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 
 func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
 	msg, err := c.discord.ChannelMessageSendComplex(card.ChannelID, &discordgo.MessageSend{
-		Flags:      discordgo.MessageFlagsIsComponentsV2,
-		Components: components,
+		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+		Components:      components,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}, discordgo.WithRetryOnRatelimit(false), discordgo.WithContext(ctx))
 	if err != nil {
 		return err

@@ -325,8 +325,9 @@ const checklistHandoffExpiry = 2 * time.Minute
 
 type threadChecklistHandoff struct {
 	TurnID           string              `json:"turn_id"`
+	CardKey          string              `json:"card_key,omitempty"`
 	ChannelID        string              `json:"channel_id,omitempty"`
-	MessageID        string              `json:"message_id"`
+	MessageID        string              `json:"message_id,omitempty"`
 	Items            []string            `json:"items,omitempty"`
 	Steps            []progresscard.Step `json:"steps,omitempty"`
 	StartedAt        time.Time           `json:"started_at,omitempty"`
@@ -338,9 +339,10 @@ type threadChecklistHandoff struct {
 // under StateKeyChecklistHandoff so a subsequent build or standalone PR webhook can claim it.
 func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire.ChecklistHandoffRecordRequest) error {
 	turnID := strings.TrimSpace(req.TurnID)
+	cardKey := strings.TrimSpace(req.CardKey)
 	msgID := strings.TrimSpace(req.MessageID)
-	if turnID == "" || msgID == "" {
-		return restate.ToTerminalError(errors.New("turn_id and message_id are required"), restate.WithErrorCode(400))
+	if turnID == "" || (cardKey == "" && msgID == "") {
+		return restate.ToTerminalError(errors.New("turn_id and card_key or message_id are required"), restate.WithErrorCode(400))
 	}
 
 	active, err := restate.Get[*ActiveTurn](ctx, StateKeyActive)
@@ -382,6 +384,7 @@ func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire
 	steps := normalizeHandoffSteps(req.Steps, items)
 	restate.Set(ctx, StateKeyChecklistHandoff, threadChecklistHandoff{
 		TurnID:     turnID,
+		CardKey:    cardKey,
 		ChannelID:  channelID,
 		MessageID:  msgID,
 		Items:      items,
@@ -486,6 +489,7 @@ func handoffClaimResponse(handoff *threadChecklistHandoff) eriwire.ClaimChecklis
 	steps := normalizeHandoffSteps(handoff.Steps, items)
 	return eriwire.ClaimChecklistHandoffResponse{
 		Claimed:   true,
+		CardKey:   handoff.CardKey,
 		ChannelID: handoff.ChannelID,
 		MessageID: handoff.MessageID,
 		Items:     items,

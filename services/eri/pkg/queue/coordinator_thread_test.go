@@ -827,6 +827,14 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
 		},
 		{
+			name:         "CardKeyWithoutMessageIDReturnsUnclaimedWithoutDetaching",
+			existing:     &threadChecklistHandoff{TurnID: "t-pending-delivery", CardKey: "turn:t-pending-delivery", ChannelID: tcKey, Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
+			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-pending"},
+			attachLive:   true,
+			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantDetached: false,
+		},
+		{
 			name:         "ActiveTurnClaimsAndDetachesLiveUpdater",
 			existing:     &threadChecklistHandoff{TurnID: "t-live", ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
 			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
@@ -870,14 +878,18 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			var resolver threadResolver
 			var liveUpdater *ChecklistUpdater
 			if tc.attachLive {
-				spy := newChecklistTransportSpy()
-				liveUpdater = NewChecklistUpdater(nil, tcKey, nil, append(spy.options(0), WithChecklistSnapshot(&ChecklistSnapshot{
-					ChannelID: tcKey,
-					Title:     "Live",
-					Items:     []ChecklistItem{{Subject: "Inspect", Status: ChecklistStatusInProgress}, {Subject: "Build", Status: ChecklistStatusPending}},
-					MessageID: "msg-live",
-					StartedAt: startedAt,
-				}))...)
+				client := newFakeCardClient()
+				liveUpdater = NewChecklistUpdater(tcKey, nil,
+					WithChecklistCardClient(client),
+					WithChecklistCardKey("turn:"+tc.existing.TurnID),
+					WithChecklistSnapshot(&ChecklistSnapshot{
+						ChannelID: tcKey,
+						Title:     "Live",
+						Items:     []ChecklistItem{{Subject: "Inspect", Status: ChecklistStatusInProgress}, {Subject: "Build", Status: ChecklistStatusPending}},
+						MessageID: "msg-live",
+						StartedAt: startedAt,
+					}),
+				)
 				defer liveUpdater.FlushAndStop(ChecklistOutcomeCompleted)
 				resolver = fakeChecklistDetacherResolver{
 					handlers: map[string]runner.ChecklistHandler{
@@ -894,11 +906,11 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			if tc.wantCleared {
 				assert.NotContains(t, h.state, StateKeyChecklistHandoff)
 			}
-			if tc.wantDetached {
+			if tc.attachLive {
 				liveUpdater.mu.Lock()
 				handedOff := liveUpdater.handedOff
 				liveUpdater.mu.Unlock()
-				assert.True(t, handedOff)
+				assert.Equal(t, tc.wantDetached, handedOff)
 			}
 		})
 	}

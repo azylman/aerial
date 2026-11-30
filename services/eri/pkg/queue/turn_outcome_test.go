@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
@@ -240,8 +241,8 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	t.Parallel()
 
-	spy := newChecklistTransportSpy()
-	cu := NewChecklistUpdater(nil, "chan-1", nil, spy.options(0)...)
+	client := newFakeCardClient()
+	cu := NewChecklistUpdater("chan-1", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-sink"))
 	defer cu.FlushAndStop(ChecklistOutcomeCompleted)
 
 	sink := newDiscordTurnSink(nil, cu)
@@ -258,7 +259,6 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
-	waitForSpyEvent(t, spy.notifyCh)
 
 	// Step text populates statusLine.
 	sink.OnTextDelta("Checking logs")
@@ -285,10 +285,10 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	}
 	cu.mu.Unlock()
 
-	// Tool completion preserves fallbackStatusLine so it survives the coalesce window.
+	// Tool completion clears fallbackStatusLine so it never looks stale while preserving prose statusLine.
 	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
 	cu.mu.Lock()
-	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
+	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
 		t.Errorf("after OnToolCompleted: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
@@ -307,21 +307,14 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 
 	var events []string
 	var mu sync.Mutex
-	cu := NewChecklistUpdater(nil, "thread-1", nil,
-		WithChecklistCoalesceDelay(0),
-		WithChecklistSendFunc(func(_ string, components []discordgo.MessageComponent) (string, error) {
+	client := &fakeCardClient{
+		onUpsert: func(_ string, req eriwire.UpsertCardRequest) {
 			mu.Lock()
-			events = append(events, "checklist_send:"+extractChecklistCard(t, components).title)
+			events = append(events, "checklist_upsert:"+strings.TrimPrefix(req.Header, "### "))
 			mu.Unlock()
-			return "cl-msg-1", nil
-		}),
-		WithChecklistEditFunc(func(_, _ string, components []discordgo.MessageComponent) error {
-			mu.Lock()
-			events = append(events, "checklist_edit:"+extractChecklistCard(t, components).title)
-			mu.Unlock()
-			return nil
-		}),
-	)
+		},
+	}
+	cu := NewChecklistUpdater("thread-1", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-fin"))
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
@@ -355,7 +348,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 	last := events[len(events)-1]
 	prev := events[len(events)-2]
-	if prev != "checklist_edit:🏁 Run checks" && prev != "checklist_send:🏁 Run checks" {
+	if prev != "checklist_upsert:🏁 Run checks" {
 		t.Errorf("expected checklist finalized as 🏁 Run checks before reply, got %v", events)
 	}
 	if last != "reply:All done!" {
@@ -366,12 +359,11 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *testing.T) {
 	t.Parallel()
 
-	spy := newChecklistTransportSpy()
-	cu := NewChecklistUpdater(nil, "thread-1", nil, spy.options(0)...)
+	client := newFakeCardClient()
+	cu := NewChecklistUpdater("thread-1", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-empty"))
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
 	}
-	waitForSpyEvent(t, spy.notifyCh)
 
 	te := &turnExecution{
 		pool:             NewWorkerPool(WorkerPoolConfig{}),
@@ -384,8 +376,9 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 	if ok || failReason == "" {
 		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
 	}
-	if got := spy.lastComponents(); got == nil || extractChecklistCard(t, got).title != "❌ Run checks" {
-		t.Fatalf("expected empty-response checklist title ❌ Run checks, got %+v", got)
+	last, ok := client.lastUpsert()
+	if !ok || last.Header != "### ❌ Run checks" {
+		t.Fatalf("expected empty-response checklist header ### ❌ Run checks, got %+v", last)
 	}
 }
 

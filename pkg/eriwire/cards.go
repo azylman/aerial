@@ -42,6 +42,7 @@ type UpsertCardStep struct {
 	Label       string     `json:"label"`
 	ProseLine   string     `json:"prose_line,omitempty"`
 	ToolLine    string     `json:"tool_line,omitempty"`
+	ClearLines  bool       `json:"clear_lines,omitempty"`
 	LinkLabel   string     `json:"link_label,omitempty"`
 	LinkURL     string     `json:"link_url,omitempty"`
 	StartedAt   *time.Time `json:"started_at,omitempty"`

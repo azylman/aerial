@@ -759,8 +759,8 @@ func TestRunBurstAttempt_RecordedOutcomeChecklistHandling(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			store := openStepDB(t, stepFixture{msgs: []db.Message{tc.msg}}).store
-			sess, reqs, mu := newRecordingDiscordSession(t)
-			pool := NewWorkerPool(WorkerPoolConfig{Store: store, DiscordSession: sess})
+			cardClient := newFakeCardClient()
+			pool := NewWorkerPool(WorkerPoolConfig{Store: store, CardClient: cardClient})
 			got, err := pool.RunBurstAttempt(context.Background(), AttemptInput{
 				ThreadID:  "thread-1",
 				TurnID:    "turn-1",
@@ -773,12 +773,56 @@ func TestRunBurstAttempt_RecordedOutcomeChecklistHandling(t *testing.T) {
 			assert.Equal(t, AttemptKindRecorded, got.Kind)
 			assert.Equal(t, string(tc.wantReason), got.Reason)
 			if tc.wantEditCnt == 0 {
-				mu.Lock()
-				assert.Empty(t, *reqs)
-				mu.Unlock()
+				assert.Empty(t, cardClient.upserts)
 			} else {
-				assertSingleInterruptedEdit(t, mu, reqs, "thread-1", "msg-carried-1")
+				require.Len(t, cardClient.upserts, 1)
+				assert.Equal(t, "turn:turn-1", cardClient.upserts[0].cardKey)
+				assert.Equal(t, "### ❌ Interrupted", cardClient.upserts[0].req.Header)
+				assert.Equal(t, "msg-carried-1", cardClient.upserts[0].req.LegacyMessageID)
 			}
 		})
 	}
+}
+
+func TestReconcileTerminalDispatches(t *testing.T) {
+	t.Parallel()
+	f := openStepDB(t, stepFixture{})
+	for _, d := range []db.Dispatch{
+		{ID: "d-ok", Source: "vanadis", Status: db.StatusPending, Prompt: "p"},
+		{ID: "d-fail", Source: "vanadis", Status: db.StatusPending, Prompt: "p"},
+		{ID: "d-done", Source: "vanadis", Status: db.StatusCompleted, Prompt: "p"},
+	} {
+		_, err := f.store.InsertDispatch(context.Background(), d)
+		require.NoError(t, err)
+	}
+	row := &db.Dispatch{ID: "d-main", ResponseText: "ok", ConversationID: "conv-1"}
+	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-ok", "d-done", "d-missing"}, OutcomeCompleted, nil))
+	gotOK, err := f.store.GetDispatch(context.Background(), "d-ok")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusCompleted, gotOK.Status)
+	gotDone, err := f.store.GetDispatch(context.Background(), "d-done")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusCompleted, gotDone.Status)
+	assert.Empty(t, gotDone.ResponseText)
+
+	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-fail"}, OutcomeFailed, []string{"boom"}))
+	gotFail, err := f.store.GetDispatch(context.Background(), "d-fail")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusFailed, gotFail.Status)
+	assert.Equal(t, "boom", gotFail.ErrorMessage)
+
+	_, err = f.store.InsertDispatch(context.Background(), db.Dispatch{ID: "d-fail-default", Source: "vanadis", Status: db.StatusPending, Prompt: "p"})
+	require.NoError(t, err)
+	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-fail-default"}, OutcomeFailed, nil))
+	gotFailDefault, err := f.store.GetDispatch(context.Background(), "d-fail-default")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusFailed, gotFailDefault.Status)
+	assert.Equal(t, "failed", gotFailDefault.ErrorMessage)
+
+	_, err = f.store.InsertDispatch(context.Background(), db.Dispatch{ID: "d-resched", Source: "vanadis", Status: db.StatusPending, Prompt: "p"})
+	require.NoError(t, err)
+	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-resched"}, OutcomeReschedule, nil))
+	gotResched, err := f.store.GetDispatch(context.Background(), "d-resched")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusPending, gotResched.Status)
 }

@@ -1064,3 +1064,58 @@ func TestSQLStore_TriggerFailures(t *testing.T) {
 		t.Error("expected PatchStep trigger error")
 	}
 }
+
+func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+
+	_, err := store.UpsertCard(ctx, "turn:mentions-1", eriwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-mentions",
+		Header:    "### Mentions <@123>",
+		Steps: []eriwire.UpsertCardStep{
+			{StepKey: "prep:0", Position: 0, Stage: eriwire.CardStageInProgress, Label: "Ping @everyone"},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard: %v", err)
+	}
+
+	disc := &fakeDiscord{}
+	c := &Consumer{store: store, discord: disc}
+	cardWithSteps, err := store.GetCardWithSteps(ctx, "turn:mentions-1")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps: %v", err)
+	}
+	comps := []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "Ping @everyone"}}
+	if err = c.deliver(ctx, cardWithSteps.Card, comps); err != nil {
+		t.Fatalf("deliver send: %v", err)
+	}
+	if len(disc.sends) != 1 {
+		t.Fatalf("expected 1 send, got %d", len(disc.sends))
+	}
+	send := disc.sends[0]
+	if send.AllowedMentions == nil || send.AllowedMentions.Parse == nil || len(send.AllowedMentions.Parse) != 0 {
+		t.Fatalf("send AllowedMentions = %+v, want non-nil empty Parse", send.AllowedMentions)
+	}
+	if send.Flags&discordgo.MessageFlagsSuppressNotifications == 0 {
+		t.Fatalf("send Flags = %d, want MessageFlagsSuppressNotifications set", send.Flags)
+	}
+
+	// Second deliver edits the created message and preserves empty AllowedMentions.
+	cardWithSteps, err = store.GetCardWithSteps(ctx, "turn:mentions-1")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps after send: %v", err)
+	}
+	if err = c.deliver(ctx, cardWithSteps.Card, comps); err != nil {
+		t.Fatalf("deliver edit: %v", err)
+	}
+	if len(disc.edits) != 1 {
+		t.Fatalf("expected 1 edit, got %d", len(disc.edits))
+	}
+	edit := disc.edits[0]
+	if edit.AllowedMentions == nil || edit.AllowedMentions.Parse == nil || len(edit.AllowedMentions.Parse) != 0 {
+		t.Fatalf("edit AllowedMentions = %+v, want non-nil empty Parse", edit.AllowedMentions)
+	}
+}

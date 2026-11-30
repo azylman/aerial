@@ -135,6 +135,12 @@ func normalizedStageOrPending(raw string) string {
 
 func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eriwire.UpsertCardStep) error {
 	stage := normalizedStageOrPending(step.Stage)
+	proseLine := step.ProseLine
+	toolLine := step.ToolLine
+	if stage == eriwire.CardStageDone || stage == eriwire.CardStageFailed || step.ClearLines {
+		proseLine = ""
+		toolLine = ""
+	}
 	_, err := qe.ExecContext(ctx, `
 		INSERT INTO discord_card_steps (
 			card_key, step_key, position, stage, badge, tag, label,
@@ -146,8 +152,16 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eri
 			badge = EXCLUDED.badge,
 			tag = EXCLUDED.tag,
 			label = EXCLUDED.label,
-			prose_line = EXCLUDED.prose_line,
-			tool_line = EXCLUDED.tool_line,
+			prose_line = CASE
+				WHEN EXCLUDED.stage IN ('done', 'failed') OR $14 THEN ''
+				WHEN EXCLUDED.stage = 'in_progress' AND EXCLUDED.prose_line = '' THEN discord_card_steps.prose_line
+				ELSE EXCLUDED.prose_line
+			END,
+			tool_line = CASE
+				WHEN EXCLUDED.stage IN ('done', 'failed') OR $14 THEN ''
+				WHEN EXCLUDED.stage = 'in_progress' AND EXCLUDED.tool_line = '' THEN discord_card_steps.tool_line
+				ELSE EXCLUDED.tool_line
+			END,
 			link_label = EXCLUDED.link_label,
 			link_url = EXCLUDED.link_url,
 			started_at = COALESCE(EXCLUDED.started_at, discord_card_steps.started_at),
@@ -160,12 +174,13 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eri
 		step.Badge,
 		step.Tag,
 		step.Label,
-		step.ProseLine,
-		step.ToolLine,
+		proseLine,
+		toolLine,
 		step.LinkLabel,
 		step.LinkURL,
 		nullableTime(step.StartedAt),
 		nullableTime(step.CompletedAt),
+		step.ClearLines,
 	)
 	return err
 }
@@ -311,19 +326,25 @@ func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (
 		addSet("stage", normalizedStageOrPending(*req.Stage))
 	}
 	for _, field := range []struct {
-		col string
-		val *string
+		col           string
+		val           *string
+		guardTerminal bool
 	}{
-		{"badge", req.Badge},
-		{"tag", req.Tag},
-		{"label", req.Label},
-		{"prose_line", req.ProseLine},
-		{"tool_line", req.ToolLine},
-		{"link_label", req.LinkLabel},
-		{"link_url", req.LinkURL},
+		{"badge", req.Badge, false},
+		{"tag", req.Tag, false},
+		{"label", req.Label, false},
+		{"prose_line", req.ProseLine, true},
+		{"tool_line", req.ToolLine, true},
+		{"link_label", req.LinkLabel, false},
+		{"link_url", req.LinkURL, false},
 	} {
 		if field.val != nil {
-			addSet(field.col, *field.val)
+			if field.guardTerminal {
+				args = append(args, *field.val)
+				setClauses = append(setClauses, fmt.Sprintf("%s = CASE WHEN stage IN ('done', 'failed') THEN %s ELSE $%d END", field.col, field.col, len(args)))
+			} else {
+				addSet(field.col, *field.val)
+			}
 		}
 	}
 	if req.StartedAt != nil {

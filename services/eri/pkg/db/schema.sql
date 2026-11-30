@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS dispatches (
     conversation_id TEXT NOT NULL DEFAULT '',
     target_id TEXT NOT NULL DEFAULT '',
     vanadis_chunk_id TEXT NOT NULL DEFAULT '',
+    card_key TEXT NOT NULL DEFAULT '',
     prompt TEXT NOT NULL DEFAULT '',
     summary TEXT NOT NULL DEFAULT '',
     effort TEXT NOT NULL DEFAULT '',

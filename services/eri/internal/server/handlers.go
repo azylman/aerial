@@ -184,6 +184,7 @@ type DispatchRequest struct {
 	SessionID      string `json:"session_id,omitempty"`
 	TargetID       string `json:"target_id,omitempty"`
 	VanadisChunkID string `json:"vanadis_chunk_id,omitempty"`
+	CardKey        string `json:"card_key,omitempty"`
 	Prompt         string `json:"prompt"`
 	Effort         string `json:"effort,omitempty"`
 	Model          string `json:"model,omitempty"`

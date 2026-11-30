@@ -865,12 +865,13 @@ func (p *WorkerPool) checklistSyncOption(threadID, turnID string) ChecklistUpdat
 }
 
 func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap ChecklistSyncSnapshot) {
-	if strings.TrimSpace(snap.MessageID) == "" {
+	if strings.TrimSpace(snap.CardKey) == "" && strings.TrimSpace(snap.MessageID) == "" {
 		return
 	}
 	targetURL := eriwire.RestateMethodEndpoint(ingressURL, eriwire.ThreadSessionServiceName(agentName), threadID, eriwire.HandlerRecordChecklist) + "/send"
 	body, err := json.Marshal(eriwire.ChecklistHandoffRecordRequest{
 		TurnID:    turnID,
+		CardKey:   snap.CardKey,
 		ChannelID: snap.ChannelID,
 		MessageID: snap.MessageID,
 		Items:     snap.Items,
@@ -917,39 +918,49 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 		}
 	}
 
-	if te.lease != nil {
-		if te.statusUpdater != nil {
-			te.statusUpdater.MarkTurnStarted()
-		}
-		var checklistUpdater *ChecklistUpdater
-		if !te.policy.NoProgressCards && !isHTTPClientBurst(te.burst) && !te.isDispatch() {
-			checklistUpdater = NewChecklistUpdater(te.pool.getDiscordSession(), te.threadID, func() {
-				if te.statusUpdater != nil {
-					te.statusUpdater.Stop()
-					te.statusUpdater.DeleteStatusMessage()
-				}
-			}, WithChecklistSnapshot(te.checklistSnapshot), te.checklistSyncOption())
-			te.checklistUpdater = checklistUpdater
-			te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, checklistHandlerAdapter{updater: checklistUpdater})
-			defer te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, nil)
-		}
-		te.sentPrompt = promptToSend
-		sink := runner.NewTracingTurnSink(runCtx, newDiscordTurnSink(te.statusUpdater, checklistUpdater))
-		te.traceSink = sink
-		// The loopback MCP proxy claims this attempt's execute_tool spans to nest MCP calls
-		// under them; a retry attempt replaces the source.
-		te.pool.ActiveTurns().SetToolSpans(te.activeTurnDaemon, sink)
-		turnCtx := te.buildLeaseTurnContext(runCtx, currentModel, promptToSend, sink)
-		// Setup ends at hand-off: from here the daemon's chat span (and any respawn) takes over.
-		te.endSetupSpan()
-		turnRes, execErr := te.lease.Execute(runCtx, turnCtx)
-		outcome, stderr := te.resolveTurnOutcome(runCtx, turnRes, execErr)
-		return outcome, turnRes, stderr, execErr
+	if te.lease == nil {
+		err := fmt.Errorf("queue: no agent execution pool available for thread %s", te.threadID)
+		outcome, stderr := te.resolveTurnOutcome(runCtx, nil, err)
+		return outcome, nil, stderr, err
 	}
 
-	err := fmt.Errorf("queue: no agent execution pool available for thread %s", te.threadID)
-	outcome, stderr := te.resolveTurnOutcome(runCtx, nil, err)
-	return outcome, nil, stderr, err
+	if te.statusUpdater != nil {
+		te.statusUpdater.MarkTurnStarted()
+	}
+	var checklistUpdater *ChecklistUpdater
+	if !te.policy.NoProgressCards && !isHTTPClientBurst(te.burst) && !te.isDispatch() {
+		cardKey := ""
+		if strings.TrimSpace(te.turnID) != "" {
+			cardKey = "turn:" + strings.TrimSpace(te.turnID)
+		}
+		checklistUpdater = NewChecklistUpdater(te.threadID, func() {
+			if te.statusUpdater != nil {
+				te.statusUpdater.Stop()
+				te.statusUpdater.DeleteStatusMessage()
+			}
+		},
+			WithChecklistCardKey(cardKey),
+			WithChecklistAgent(te.pool.cfg.AgentName),
+			WithChecklistCardClient(te.pool.cardClient()),
+			WithChecklistSnapshot(te.checklistSnapshot),
+			te.checklistSyncOption(),
+		)
+		te.checklistUpdater = checklistUpdater
+		te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, checklistHandlerAdapter{updater: checklistUpdater})
+		defer te.pool.ActiveTurns().SetChecklistHandler(te.activeTurnDaemon, nil)
+	}
+	te.sentPrompt = promptToSend
+	sink := runner.NewTracingTurnSink(runCtx, newDiscordTurnSink(te.statusUpdater, checklistUpdater))
+	te.traceSink = sink
+	// The loopback MCP proxy claims this attempt's execute_tool spans to nest MCP calls
+	// under them; a retry attempt replaces the source.
+	te.pool.ActiveTurns().SetToolSpans(te.activeTurnDaemon, sink)
+	turnCtx := te.buildLeaseTurnContext(runCtx, currentModel, promptToSend, sink)
+	// Setup ends at hand-off: from here the daemon's chat span (and any respawn) takes over.
+	te.endSetupSpan()
+	turnRes, execErr := te.lease.Execute(runCtx, turnCtx)
+	outcome, stderr := te.resolveTurnOutcome(runCtx, turnRes, execErr)
+	return outcome, turnRes, stderr, execErr
 }
 
 func (te *turnExecution) enrichFailureFromTranscript(outcome runner.TurnOutcome, stdout, stderr string, isSessionCorruption bool) (string, string) {
