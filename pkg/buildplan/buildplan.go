@@ -353,6 +353,7 @@ type AttachChunkPRRequest struct {
 	Quiet           bool                `json:"quiet,omitempty"`
 	Agent           string              `json:"agent,omitempty"`
 	StatusMessageID string              `json:"status_message_id,omitempty"`
+	CardKey         string              `json:"card_key,omitempty"`
 	PrepSteps       []progresscard.Step `json:"prep_steps,omitempty"`
 	StartedAt       time.Time           `json:"started_at,omitempty"`
 }
@@ -388,6 +389,8 @@ type UpdateActiveStepRequest struct {
 	ChunkID     string            `json:"chunk_id,omitempty"`
 	ActiveStep  string            `json:"active_step,omitempty"`
 	Step        string            `json:"step,omitempty"`
+	ProseLine   string            `json:"prose_line,omitempty"`
+	ToolLine    string            `json:"tool_line,omitempty"`
 	ClearAll    bool              `json:"clear_all,omitempty"`
 	ActiveSteps map[string]string `json:"active_steps,omitempty"`
 }

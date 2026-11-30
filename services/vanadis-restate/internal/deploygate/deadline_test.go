@@ -166,6 +166,14 @@ func (*fakeEriClient) Widget(context.Context, executor.StatusWidgetRequest) (str
 
 func (*fakeEriClient) DeleteWidget(context.Context, string, string, string) error { return nil }
 
+func (*fakeEriClient) UpsertCard(context.Context, string, eriwire.UpsertCardRequest) (string, error) {
+	return "", nil
+}
+
+func (*fakeEriClient) SinkCard(context.Context, string, eriwire.SinkCardRequest) (string, error) {
+	return "", nil
+}
+
 func (*fakeEriClient) Message(context.Context, string, string) error { return nil }
 
 func (*fakeEriClient) ClaimChecklistHandoff(context.Context, string, string) (eriwire.ClaimChecklistHandoffResponse, error) {

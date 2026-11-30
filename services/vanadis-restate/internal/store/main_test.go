@@ -209,7 +209,7 @@ func nullTime(ts time.Time) *time.Time {
 // loadChunk reads one stored chunk through the production scanner.
 func loadChunk(t *testing.T, pool *pgxpool.Pool, id string) model.VanadisChunk {
 	t.Helper()
-	c, err := scanChunkRow(pool.QueryRow(context.Background(), `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, active_step, COALESCE(pr_number, 0), stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1`, id))
+	c, err := scanChunkRow(pool.QueryRow(context.Background(), `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, COALESCE(pr_number, 0), stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1`, id))
 	if err != nil {
 		t.Fatalf("load chunk %s: %v", id, err)
 	}

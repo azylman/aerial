@@ -152,7 +152,9 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 
 	// 9e. notifyBuildTerminal nil executor returns nil
 	boNilExec := NewBuildObject("", nil).WithAuthority(storeCancelErr, nil)
-	assert.NoError(t, boNilExec.notifyBuildTerminal(context.Background(), &bD, []model.VanadisChunk{cD}, statusCompleted, "", "H", "M"))
+	syncedNil, errNil := boNilExec.notifyBuildTerminal(context.Background(), &bD, []model.VanadisChunk{cD}, statusCompleted, "", "H", "M")
+	assert.True(t, syncedNil)
+	assert.NoError(t, errNil)
 
 	// 9f. executeAuthoritativeTransition fails when notifyBuildTerminal fails during continuation
 	storeCompCont := lifecycleStore(t, model.VanadisBuild{ID: "b-cont", Status: statusCompleted, ThreadID: "th-1"}, "", model.VanadisChunk{ID: "c1", Mode: "action", Status: "completed"})

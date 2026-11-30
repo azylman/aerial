@@ -437,7 +437,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			seedChunk:      &model.VanadisChunk{ID: "c-existing", BuildID: "b-existing", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 105},
 			req:            store.AttachChunkPRRequest{PRNumber: 105, Repo: "aerial", Title: "Existing PR", TargetID: "discord:1576669280727077000"},
 			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
-			wantClaimCalls: 0, wantMsgID: "msg-123",
+			wantClaimCalls: 0,
 		},
 		{
 			name: "cancelled build with live chunk skips handoff claim", buildKey: "b-cancelled",

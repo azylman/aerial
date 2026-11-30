@@ -133,6 +133,12 @@ func (f *Flow) DispatchChunkRemediationForChunk(ctx context.Context, bld *model.
 	} else if fromCtx := ericlient.AgentFromContext(ctx); fromCtx != "" {
 		agent = fromCtx
 	}
+	cardKey := ""
+	buildID := ""
+	if bld != nil {
+		buildID = strings.TrimSpace(bld.ID)
+		cardKey = executor.ResolveBuildCardKey(*bld)
+	}
 	return f.Exec.DispatchChunkRemediation(ctx, eriwire.BrainDispatchRequest{
 		ID:             dispatchID,
 		Agent:          agent,
@@ -140,6 +146,8 @@ func (f *Flow) DispatchChunkRemediationForChunk(ctx context.Context, bld *model.
 		SessionID:      "vanadis-" + strings.TrimSpace(chunk.ID),
 		TargetID:       strings.TrimSpace(bld.ThreadID),
 		VanadisChunkID: strings.TrimSpace(chunk.ID),
+		VanadisBuildID: buildID,
+		CardKey:        cardKey,
 		Prompt:         prompt,
 		Effort:         store.CapChunkEffort(chunk.Effort),
 		SkipIfActive:   skip,

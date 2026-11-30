@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
@@ -46,7 +47,9 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 	boErr := NewBuildObject("", nil).WithAuthority(st, execErr)
 
 	// notifyBuildTerminal error branches
-	assert.Error(t, boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG"))
+	synced, termErr := boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG")
+	assert.False(t, synced)
+	assert.Error(t, termErr)
 
 	// notifyChunkFailure swallows cancel and widget errors; reconcile owns the wake
 	ctx := makeObjectMockContext(t, "b-err")
@@ -456,11 +459,7 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			t.Parallel()
 			st := seededStoreOnly(t, []model.VanadisBuild{{ID: "b1", Status: tc.parent, ThreadID: "th-1"}},
 				[]model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "owner/repo", Status: "pr_opened", PRNumber: 12, HeadSHA: "old"}, {ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Status: "failed"}})
-			var observed *executor.StatusWidgetRequest
-			eri := &mockEriClient{widgetFn: func(_ context.Context, req executor.StatusWidgetRequest) (string, error) {
-				observed = &req
-				return "widget", nil
-			}}
+			eri := &mockEriClient{}
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				_, _ = w.Write([]byte(`{"state":"open","merged":false,"head":{"sha":"new"}}`))
 			}))
@@ -473,8 +472,8 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if observed == nil || observed.Status != "failed" || len(observed.Chunks) != 2 || observed.Chunks[0].Status != "open" {
-				t.Fatalf("widget=%+v", observed)
+			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != eriwire.CardStageInProgress {
+				t.Fatalf("card=%+v", eri.LastUpsertCard)
 			}
 		})
 	}
@@ -540,7 +539,7 @@ func TestBuildObject_OnPREvent_UnattachedPRResolution(t *testing.T) {
 				assert.Equal(t, "external/aerial", attached[0][2])
 			}
 			if tc.wantWidgetSync {
-				assert.NotEmpty(t, callArgs(calls, "CompareAndSwapBuildStatusMessageID"))
+				assert.NotNil(t, eri.LastUpsertCard)
 			}
 		})
 	}

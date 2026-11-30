@@ -40,6 +40,7 @@ type CreateBuildRequest struct {
 	Objective       string                   `json:"objective"`
 	SharedContext   string                   `json:"shared_context,omitempty"`
 	StatusMessageID string                   `json:"status_message_id,omitempty"`
+	CardKey         string                   `json:"card_key,omitempty"`
 	StartedAt       time.Time                `json:"started_at,omitempty"`
 	PrepSteps       []progresscard.Step      `json:"prep_steps,omitempty"`
 	Quiet           bool                     `json:"quiet"`

@@ -103,20 +103,6 @@ func (s *Store) PreRecordChunkPR(_ context.Context, chunkID, repo string, prNumb
 	return nil
 }
 
-// UpdateChunkActiveStep updates the active_step for a chunk.
-func (s *Store) UpdateChunkActiveStep(_ context.Context, chunkID, activeStep string) error {
-	for buildID, chunks := range s.Chunks {
-		for i, c := range chunks {
-			if c.ID == chunkID {
-				c.ActiveStep = activeStep
-				s.Chunks[buildID][i] = c
-				return nil
-			}
-		}
-	}
-	return model.ErrChunkNotFound
-}
-
 // Build returns a tier-2 build.
 func Build(id, threadID, title, objective, status string) model.VanadisBuild {
 	return model.VanadisBuild{ID: id, ThreadID: threadID, Title: title, Objective: objective, Status: status, Tier: 2}

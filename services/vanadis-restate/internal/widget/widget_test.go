@@ -471,3 +471,49 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	assert.Contains(t, texts[4], "Chunk 1")
 	assert.Contains(t, texts[len(texts)-1], "2 of 3 done")
 }
+
+func TestBuildUpsertCardRequest(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	build := model.VanadisBuild{
+		ID:              "b-1",
+		Agent:           "aerial",
+		ThreadID:        "th-1",
+		Title:           "Normalized Cards",
+		Status:          "running",
+		StatusMessageID: "msg-legacy",
+		CreatedAt:       now.Add(-time.Minute),
+	}
+	chunks := []model.VanadisChunk{
+		{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Chunk 1", Status: "completed", PRNumber: 101, StartedAt: now.Add(-time.Minute), CompletedAt: now},
+		{ID: "c2", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "Chunk 2", Status: "running", StartedAt: now},
+		{ID: "c3", ChunkIndex: 2, Mode: "action", Title: "Chunk 3", Status: "pending"},
+		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed"},
+	}
+	req := BuildUpsertCardRequest("azylman", build, chunks, "Heads up", now)
+	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps {
+		t.Fatalf("unexpected card metadata: %+v", req)
+	}
+	wantSteps := []struct {
+		key   string
+		pos   int
+		stage string
+	}{
+		{key: "chunk:c1", pos: 1000, stage: "done"},
+		{key: "chunk:c2", pos: 1001, stage: "in_progress"},
+		{key: "chunk:c4", pos: 1003, stage: "failed"},
+		{key: "chunk:c3", pos: 1002, stage: "pending"},
+	}
+	if len(req.Steps) != len(wantSteps) {
+		t.Fatalf("len(Steps) = %d, want %d", len(req.Steps), len(wantSteps))
+	}
+	for i, want := range wantSteps {
+		got := req.Steps[i]
+		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage {
+			t.Errorf("step[%d] = (%q, %d, %q), want (%q, %d, %q)", i, got.StepKey, got.Position, got.Stage, want.key, want.pos, want.stage)
+		}
+	}
+	if req.Steps[0].LinkLabel != "PR #101 ↗" {
+		t.Errorf("step[0].LinkLabel = %q, want PR #101 ↗", req.Steps[0].LinkLabel)
+	}
+}

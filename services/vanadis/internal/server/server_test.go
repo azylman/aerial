@@ -560,7 +560,7 @@ var routeCases = []routeCase{
 	{name: "chunks active step forbidden", method: http.MethodPost, path: "/chunks/active-step", body: routesStep, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
 	{name: "chunks active step success", method: http.MethodPost, path: "/chunks/active-step", body: routesStep, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"ok"`},
 	{name: "chunks active step empty agent fallback", method: http.MethodPost, path: "/chunks/active-step", body: `{"chunk_id":"c-empty"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK},
-	{name: "chunks active step restate error", method: http.MethodPost, path: "/chunks/active-step", body: `{"chunk_id":"c-fail"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusInternalServerError},
+	{name: "chunks active step restate error", method: http.MethodPost, path: "/chunks/active-step", body: `{"chunk_id":"c-fail"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusServiceUnavailable},
 
 	// Active routesStep via /builds/{id}/active-routesStep.
 	{name: "builds active step method not allowed", method: http.MethodGet, path: "/builds/b1/active-step", store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusMethodNotAllowed},
@@ -570,7 +570,7 @@ var routeCases = []routeCase{
 	{name: "builds active step forbidden", method: http.MethodPost, path: "/builds/b1/active-step", body: routesStep, store: routesSeeded, auth: routesDeny, token: routesToken, wantStatus: http.StatusForbidden},
 	{name: "builds active step success", method: http.MethodPost, path: "/builds/b1/active-step", body: routesStep, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK, wantSubstr: `"status":"ok"`},
 	{name: "builds active step empty agent fallback", method: http.MethodPost, path: "/builds/b-empty/active-step", body: `{"chunk_id":"c-empty"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusOK},
-	{name: "builds active step restate error", method: http.MethodPost, path: "/builds/b-fail/active-step", body: `{"chunk_id":"c-fail"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusInternalServerError},
+	{name: "builds active step restate error", method: http.MethodPost, path: "/builds/b-fail/active-step", body: `{"chunk_id":"c-fail"}`, store: routesSeeded, auth: routesAllow, token: routesToken, wantStatus: http.StatusServiceUnavailable},
 	{name: "builds active step routes to runner build", method: http.MethodPost, path: "/builds/b-runner-alpha/active-step", body: `{"chunk_id":"c-alpha-1"}`, store: routesSeeded, wantStatus: http.StatusOK},
 
 	// Steer chunk via /builds/{id}/chunks/{chunk_ref}/steer.
@@ -605,6 +605,15 @@ var routeCases = []routeCase{
 func TestRoutes(t *testing.T) {
 	restateSrv := newMockRestateServer()
 	t.Cleanup(restateSrv.Close)
+	eriSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "b-fail") {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	}))
+	t.Cleanup(eriSrv.Close)
 	origMeta, origCounters := httpkit.WriteMetaDirFn, httpkit.WriteCountersDirFn
 	t.Cleanup(func() { httpkit.WriteMetaDirFn, httpkit.WriteCountersDirFn = origMeta, origCounters })
 	httpkit.WriteMetaDirFn, httpkit.WriteCountersDirFn = func(string) error { return nil }, func(string) error { return nil }
@@ -617,7 +626,7 @@ func TestRoutes(t *testing.T) {
 				if tc.auth != nil {
 					auth = append(auth, k8sauthtest.Authenticator(t, tc.auth))
 				}
-				srv = NewVanadisServer(Config{}, RestateConfig{RestateIngressURL: restateSrv.URL}, tc.store, restateSrv.Client(), auth...)
+				srv = NewVanadisServer(Config{EriURL: eriSrv.URL}, RestateConfig{RestateIngressURL: restateSrv.URL}, tc.store, restateSrv.Client(), auth...)
 			}
 			var body io.Reader = http.NoBody
 			switch {
@@ -660,13 +669,6 @@ func TestServerIngressIdempotencyKeys(t *testing.T) {
 			path:    "/chunks/attach-pr",
 			body:    `{"chunk_id":"c1","repo":"aerial","pr_number":42}`,
 			wantKey: "attach-pr:c1:aerial:42",
-		},
-		{
-			name:    "active step does not set idempotency key for latest-write streaming",
-			method:  http.MethodPost,
-			path:    "/chunks/active-step",
-			body:    `{"chunk_id":"c1","active_step":"running tests"}`,
-			wantKey: "",
 		},
 	}
 	for _, tc := range tests {

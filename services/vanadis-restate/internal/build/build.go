@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
@@ -280,11 +279,10 @@ func (r restateObjectRuntime) SendCrossBuildDeploySuccess(service, buildID, chun
 
 // BuildObject implements the Restate-authoritative Virtual Object for multi-chunk builds.
 type BuildObject struct {
-	store           store.VanadisStore
-	executor        *executor.Executor
-	runtimeFactory  func(restate.ObjectContext) objectRuntime
-	agentName       string
-	activeStepSyncs sync.Map
+	store          store.VanadisStore
+	executor       *executor.Executor
+	runtimeFactory func(restate.ObjectContext) objectRuntime
+	agentName      string
 }
 
 // NewBuildObject creates a new BuildObject.
@@ -524,7 +522,7 @@ func (b *BuildObject) claimCreateChecklistHandoff(ctx restate.ObjectContext, age
 		return
 	}
 	handoff := b.claimChecklistHandoff(ctx, labelCreate, agentName, resolvedThreadID, buildID)
-	applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.PrepSteps, &req.StartedAt)
+	applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
 }
 
 func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLabel, agentName, threadID, buildID string) eriwire.ClaimChecklistHandoffResponse {
@@ -578,7 +576,7 @@ func claimedPrepSteps(resp eriwire.ClaimChecklistHandoffResponse) []progresscard
 	return converted
 }
 
-func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
+func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, cardKey *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
 	trimmedMsgID := strings.TrimSpace(resp.MessageID)
 	trimmedChannelID := strings.TrimSpace(resp.ChannelID)
 	if !resp.Claimed || !discordutil.IsSnowflake(trimmedMsgID) {
@@ -588,6 +586,11 @@ func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, ta
 		return
 	}
 	*statusMessageID = trimmedMsgID
+	if cardKey != nil && strings.TrimSpace(*cardKey) == "" {
+		if key := strings.TrimSpace(resp.CardKey); key != "" {
+			*cardKey = key
+		}
+	}
 	if len(*prepSteps) == 0 {
 		if steps := claimedPrepSteps(resp); len(steps) > 0 {
 			*prepSteps = steps
@@ -686,10 +689,15 @@ func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objecti
 		createdAt = req.StartedAt.UTC()
 	}
 	statusMessageID := ""
+	cardKey := ""
 	if threadID == origThreadID {
 		if trimmedID := strings.TrimSpace(req.StatusMessageID); discordutil.IsSnowflake(trimmedID) {
 			statusMessageID = trimmedID
 		}
+		cardKey = strings.TrimSpace(req.CardKey)
+	}
+	if cardKey == "" {
+		cardKey = "build:" + buildID
 	}
 	return model.VanadisBuild{
 		ID:               buildID,
@@ -702,11 +710,17 @@ func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objecti
 		SharedContext:    req.SharedContext,
 		Status:           statusRunning,
 		StatusMessageID:  statusMessageID,
+		CardKey:          cardKey,
 		PrepSteps:        buildplan.SanitizePrepSteps(req.PrepSteps),
 		Quiet:            req.Quiet,
 		CreatedAt:        createdAt,
 		UpdatedAt:        now,
 	}
+}
+
+type updateBuildOutput struct {
+	Build        model.VanadisBuild `json:"build"`
+	WidgetSynced bool               `json:"widget_synced"`
 }
 
 // UpdateBuild mutates build metadata and updates state.
@@ -715,30 +729,33 @@ func (b *BuildObject) UpdateBuild(ctx restate.ObjectContext, req store.UpdateBui
 	if b.store == nil {
 		return model.VanadisBuild{ID: buildID, Title: req.Title, Objective: req.Objective}, nil
 	}
-	res, err := RunJournaled(ctx, labelUpdateBuild, "update-build-postgres", func(rc restate.RunContext) (model.VanadisBuild, error) {
+	res, err := RunJournaled(ctx, labelUpdateBuild, "update-build-postgres", func(rc restate.RunContext) (updateBuildOutput, error) {
 		updated, err := b.store.UpdateBuild(rc, buildID, req)
 		if err != nil {
-			return model.VanadisBuild{}, err
+			return updateBuildOutput{}, err
 		}
+		widgetSynced := true
 		if b.executor != nil {
 			_, chunks, gErr := b.store.GetBuild(rc, buildID)
-			if gErr == nil {
-				if _, sErr := b.executor.SyncBuildWidget(rc, b.store, *updated, chunks, "Build updated: "+updated.Title); sErr != nil {
-					slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
-				}
+			if gErr != nil {
+				widgetSynced = false
+			} else if _, sErr := b.executor.SyncBuildWidget(rc, b.store, *updated, chunks, "Build updated: "+updated.Title); sErr != nil {
+				slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
+				widgetSynced = false
 			}
 		}
-		return *updated, nil
+		return updateBuildOutput{Build: *updated, WidgetSynced: widgetSynced}, nil
 	})
 	if err != nil {
 		return model.VanadisBuild{}, ToTerminalErr(err)
 	}
 	rt := b.getRuntime(ctx)
 	if st, gErr := rt.GetState(); gErr == nil && st != nil {
-		st.Build = res
+		st.Build = res.Build
+		st.WidgetSynced = res.WidgetSynced
 		rt.SetState(*st)
 	}
-	return res, nil
+	return res.Build, nil
 }
 
 // SinkWidget force-sinks the build's Discord status card to the bottom of its thread.
@@ -768,8 +785,7 @@ func (b *BuildObject) SinkWidget(ctx restate.ObjectContext, _ struct{}) (SinkWid
 		if sErr != nil {
 			return SinkWidgetResponse{}, restate.ToTerminalError(sErr, restate.WithErrorCode(http.StatusBadGateway))
 		}
-		sunk := msgID != "" && msgID != bld.StatusMessageID
-		return SinkWidgetResponse{BuildID: buildID, MessageID: msgID, Sunk: sunk}, nil
+		return SinkWidgetResponse{BuildID: buildID, MessageID: msgID, Sunk: true}, nil
 	})
 	if err != nil {
 		return SinkWidgetResponse{}, ToTerminalErr(err)
@@ -812,8 +828,6 @@ func (b *BuildObject) Cancel(ctx restate.ObjectContext, req CancelBuildRequest) 
 			if _, sErr := b.executor.SyncBuildWidget(cancelCtx, b.store, *bld, chunks, "Build cancelled"); sErr != nil {
 				slog.WarnContext(cancelCtx, "[vanadis-restate] sync widget warning", "error", sErr)
 			}
-			b.executor.ClearActiveSteps(buildID)
-			b.activeStepSyncs.Delete(buildID)
 			if pErr := b.executor.PublishExternalEvent(cancelCtx, "vanadis_build", "cancelled", []string{buildID}, req.Reason); pErr != nil {
 				slog.WarnContext(cancelCtx, "[vanadis-restate] publish event warning", "error", pErr)
 			}
@@ -1040,8 +1054,16 @@ func (b *BuildObject) executePRAttachment(ctx restate.ObjectContext, req store.A
 		if claimAgent == "" {
 			claimAgent = b.agentName
 		}
-		handoff := b.claimChecklistHandoff(ctx, labelAttachPR, claimAgent, targetThread, restate.Key(ctx))
-		applyClaimedChecklistHandoff(handoff, targetThread, &req.StatusMessageID, &req.PrepSteps, &req.StartedAt)
+		resolvedThreadID, rErr := b.resolveCreateThreadID(ctx, claimAgent, targetThread, req.Title, req.Quiet)
+		if rErr != nil {
+			return model.AttachChunkPRResponse{}, ToTerminalErr(rErr)
+		}
+		if resolvedThreadID != targetThread {
+			req.TargetID = resolvedThreadID
+		} else {
+			handoff := b.claimChecklistHandoff(ctx, labelAttachPR, claimAgent, targetThread, restate.Key(ctx))
+			applyClaimedChecklistHandoff(handoff, targetThread, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
+		}
 	}
 	attached, attachErr := RunJournaled(ctx, labelAttachPR, "attach-pr-postgres", func(rc restate.RunContext) (model.AttachChunkPRResponse, error) {
 		bID, cID, thID, err := st.AttachChunkPR(rc, req)

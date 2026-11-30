@@ -413,8 +413,12 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13);`
-	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, prepStepsJSON, build.Quiet, createdAt, now); err != nil {
+	cardKey := strings.TrimSpace(req.CardKey)
+	if cardKey == "" {
+		cardKey = "build:" + buildID
+	}
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);`
+	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, cardKey, prepStepsJSON, build.Quiet, createdAt, now); err != nil {
 		return "", "", "", fmt.Errorf("insert standalone build %s: %w", buildID, err)
 	}
 	if err := InsertBuildChunk(ctx, tx, buildID, chunk, InsertChunkSQL); err != nil {

@@ -6,6 +6,7 @@ package build
 
 import (
 	"context"
+	"strings"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -78,6 +79,25 @@ func (m *mockEriClient) Widget(ctx context.Context, req executor.StatusWidgetReq
 	id, err := m.Client.Widget(ctx, req)
 	if m.widgetFn != nil {
 		return m.widgetFn(ctx, req)
+	}
+	return id, err
+}
+
+func (m *mockEriClient) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+	id, err := m.Client.UpsertCard(ctx, cardKey, req)
+	if m.widgetFn != nil && m.LastWidget != nil {
+		return m.widgetFn(ctx, *m.LastWidget)
+	}
+	return id, err
+}
+
+func (m *mockEriClient) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+	id, err := m.Client.SinkCard(ctx, cardKey, req)
+	if m.widgetFn != nil {
+		return m.widgetFn(ctx, executor.StatusWidgetRequest{
+			ID:        strings.TrimPrefix(cardKey, "build:"),
+			ForceSink: true,
+		})
 	}
 	return id, err
 }

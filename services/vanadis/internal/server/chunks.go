@@ -1,18 +1,19 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"net/http"
+	"net/url"
 	"strings"
-	"time"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -75,161 +76,38 @@ func (s *VanadisServer) mutateBuildObject(ctx context.Context, build *VanadisBui
 	return s.callRestateIngress(ctx, s.restateObjectPath("", build.ID, handler), req, out)
 }
 
-const maxTrackedActiveStepBuilds = 256
-
-func (s *VanadisServer) forwardActiveStep(ctx context.Context, build *VanadisBuild, req UpdateActiveStepRequest) error {
-	path := s.restateObjectPath("", build.ID, "UpdateActiveStep")
-	return s.callRestateIngress(ctx, path, req, nil)
-}
-
-func (s *VanadisServer) clearBuildStepMapLocked(buildID, chunkID string) {
-	m := s.stepsByBuild[buildID]
-	if m == nil {
-		return
+func (s *VanadisServer) patchCardStepToEri(ctx context.Context, cardKey, stepKey string, patch eriwire.PatchCardStepRequest) error {
+	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(s.cfg.EriURL, s.cfg.BrainURL)), "/")
+	if eriURL == "" {
+		return fmt.Errorf("eri url not configured")
 	}
-	delete(m, chunkID)
-	if len(m) > 0 {
-		return
+	payload, err := json.Marshal(patch)
+	if err != nil {
+		return fmt.Errorf("marshal card step patch: %w", err)
 	}
-	delete(s.stepsByBuild, buildID)
-	if tm := s.trailingTimer[buildID]; tm != nil {
-		tm.Stop()
-		delete(s.trailingTimer, buildID)
+	targetURL := fmt.Sprintf("%s/internal/cards/%s/steps/%s", eriURL, url.PathEscape(cardKey), url.PathEscape(stepKey))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPatch, targetURL, bytes.NewReader(payload))
+	if err != nil {
+		return fmt.Errorf("build card step patch request: %w", err)
 	}
-	if !s.inFlightBuilds[buildID] {
-		delete(s.lastForwardedAt, buildID)
-		delete(s.dirtyBuilds, buildID)
+	httpReq.Header.Set("Content-Type", "application/json")
+	client := s.httpClient
+	if client == nil {
+		client = http.DefaultClient
 	}
-}
-
-func (s *VanadisServer) updateBuildStepMapLocked(buildID, chunkID, stepText string) {
-	if stepText == "" {
-		s.clearBuildStepMapLocked(buildID, chunkID)
-		return
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("patch card step to eri: %w", err)
 	}
-	m := s.stepsByBuild[buildID]
-	if m == nil {
-		m = make(map[string]string)
-		s.stepsByBuild[buildID] = m
-	}
-	m[chunkID] = stepText
-}
-
-func (s *VanadisServer) pruneStaleBuildsLocked(now time.Time) {
-	if len(s.lastForwardedAt) <= maxTrackedActiveStepBuilds {
-		return
-	}
-	for bID, ts := range s.lastForwardedAt {
-		if s.inFlightBuilds[bID] || (now.Sub(ts) <= time.Hour && len(s.lastForwardedAt) <= maxTrackedActiveStepBuilds) {
-			continue
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		if readErr != nil {
+			return fmt.Errorf("eri card step patch returned status %d", resp.StatusCode)
 		}
-		delete(s.lastForwardedAt, bID)
-		delete(s.stepsByBuild, bID)
-		delete(s.dirtyBuilds, bID)
-		if tm := s.trailingTimer[bID]; tm != nil {
-			tm.Stop()
-			delete(s.trailingTimer, bID)
-		}
+		return fmt.Errorf("eri card step patch returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-}
-
-func (s *VanadisServer) scheduleTrailingFlushLocked(ctx context.Context, build *VanadisBuild, remaining time.Duration) {
-	if remaining < 10*time.Millisecond {
-		remaining = 10 * time.Millisecond
-	}
-	if s.trailingTimer == nil {
-		s.trailingTimer = make(map[string]*time.Timer)
-	}
-	if s.trailingTimer[build.ID] == nil {
-		b := build
-		trailingCtx := context.WithoutCancel(ctx)
-		s.trailingTimer[build.ID] = time.AfterFunc(remaining, func() {
-			s.flushTrailingActiveStep(trailingCtx, b)
-		})
-	}
-}
-
-func (s *VanadisServer) forwardActiveStepLoop(ctx context.Context, build *VanadisBuild) error {
-	for {
-		s.activeStepMu.Lock()
-		now := time.Now()
-		if s.nowFn != nil {
-			now = s.nowFn()
-		}
-		s.lastForwardedAt[build.ID] = now
-		delete(s.dirtyBuilds, build.ID)
-		activeSteps := s.stepsByBuild[build.ID]
-		isClearAll := len(activeSteps) == 0
-		req := UpdateActiveStepRequest{
-			ActiveSteps: maps.Clone(activeSteps),
-			ClearAll:    isClearAll,
-		}
-		s.activeStepMu.Unlock()
-
-		if err := s.forwardActiveStep(ctx, build, req); err != nil {
-			s.activeStepMu.Lock()
-			delete(s.inFlightBuilds, build.ID)
-			delete(s.dirtyBuilds, build.ID)
-			s.activeStepMu.Unlock()
-			return err
-		}
-
-		s.activeStepMu.Lock()
-		if !s.dirtyBuilds[build.ID] {
-			delete(s.inFlightBuilds, build.ID)
-			if len(s.stepsByBuild[build.ID]) == 0 {
-				delete(s.stepsByBuild, build.ID)
-				delete(s.lastForwardedAt, build.ID)
-				delete(s.dirtyBuilds, build.ID)
-			}
-			s.activeStepMu.Unlock()
-			return nil
-		}
-		s.activeStepMu.Unlock()
-	}
-}
-
-func (s *VanadisServer) flushTrailingActiveStep(ctx context.Context, build *VanadisBuild) {
-	s.activeStepMu.Lock()
-	delete(s.trailingTimer, build.ID)
-	if s.inFlightBuilds[build.ID] {
-		s.dirtyBuilds[build.ID] = true
-		s.activeStepMu.Unlock()
-		return
-	}
-	if len(s.stepsByBuild[build.ID]) == 0 {
-		s.activeStepMu.Unlock()
-		return
-	}
-	s.inFlightBuilds[build.ID] = true
-	s.activeStepMu.Unlock()
-
-	defer func() {
-		s.activeStepMu.Lock()
-		delete(s.inFlightBuilds, build.ID)
-		s.activeStepMu.Unlock()
-	}()
-
-	if err := s.forwardActiveStepLoop(ctx, build); err != nil {
-		slog.WarnContext(ctx, "[vanadis] trailing active step forward warning", "build_id", build.ID, "error", err)
-	}
-}
-
-func (s *VanadisServer) shouldDebounceActiveStepLocked(ctx context.Context, build *VanadisBuild, isClear bool, now time.Time, minInterval time.Duration) bool {
-	buildID := build.ID
-	if s.inFlightBuilds[buildID] {
-		s.dirtyBuilds[buildID] = true
-		return true
-	}
-	if isClear {
-		return false
-	}
-	last := s.lastForwardedAt[buildID]
-	if !last.IsZero() && now.Sub(last) < minInterval {
-		s.scheduleTrailingFlushLocked(ctx, build, minInterval-now.Sub(last))
-		return true
-	}
-	return false
+	return nil
 }
 
 func (s *VanadisServer) processActiveStepUpdate(w http.ResponseWriter, r *http.Request, build *VanadisBuild, req UpdateActiveStepRequest) {
@@ -239,63 +117,18 @@ func (s *VanadisServer) processActiveStepUpdate(w http.ResponseWriter, r *http.R
 	}
 
 	chunkID := strings.TrimSpace(req.ChunkID)
-	stepText := strutil.FirstNonEmpty(strings.TrimSpace(req.ActiveStep), strings.TrimSpace(req.Step))
+	proseLine := strutil.FirstNonEmpty(strings.TrimSpace(req.ProseLine), strings.TrimSpace(req.ActiveStep), strings.TrimSpace(req.Step))
+	toolLine := strings.TrimSpace(req.ToolLine)
+	cardKey := strutil.FirstNonEmpty(strings.TrimSpace(build.CardKey), "build:"+strings.TrimSpace(build.ID))
 
-	now := time.Now()
-	if s.nowFn != nil {
-		now = s.nowFn()
+	patch := eriwire.PatchCardStepRequest{
+		ProseLine: &proseLine,
+		ToolLine:  &toolLine,
+		Source:    "vanadis",
 	}
-	minInterval := s.minActiveStepInterval
-	if minInterval <= 0 {
-		minInterval = 2 * time.Second
-	}
-
-	s.activeStepMu.Lock()
-	if s.stepsByBuild == nil {
-		s.stepsByBuild = make(map[string]map[string]string)
-	}
-	if s.inFlightBuilds == nil {
-		s.inFlightBuilds = make(map[string]bool)
-	}
-	if s.lastForwardedAt == nil {
-		s.lastForwardedAt = make(map[string]time.Time)
-	}
-	if s.dirtyBuilds == nil {
-		s.dirtyBuilds = make(map[string]bool)
-	}
-
-	s.pruneStaleBuildsLocked(now)
-
-	if stepText != "" && s.stepsByBuild[build.ID] != nil && s.stepsByBuild[build.ID][chunkID] == stepText {
-		s.activeStepMu.Unlock()
-		httpkit.WriteJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
-		return
-	}
-
-	s.updateBuildStepMapLocked(build.ID, chunkID, stepText)
-
-	if s.shouldDebounceActiveStepLocked(r.Context(), build, stepText == "", now, minInterval) {
-		s.activeStepMu.Unlock()
-		httpkit.WriteJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
-		return
-	}
-
-	if tm := s.trailingTimer[build.ID]; tm != nil {
-		tm.Stop()
-		delete(s.trailingTimer, build.ID)
-	}
-
-	s.inFlightBuilds[build.ID] = true
-	s.activeStepMu.Unlock()
-
-	defer func() {
-		s.activeStepMu.Lock()
-		delete(s.inFlightBuilds, build.ID)
-		s.activeStepMu.Unlock()
-	}()
-
-	if err := s.forwardActiveStepLoop(r.Context(), build); err != nil {
-		writeStoreErr(r.Context(), w, err)
+	if err := s.patchCardStepToEri(r.Context(), cardKey, "chunk:"+chunkID, patch); err != nil {
+		slog.WarnContext(r.Context(), "[vanadis] forward active step to eri failed", "build_id", build.ID, "chunk_id", chunkID, "card_key", cardKey, "error", err)
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 

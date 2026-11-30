@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -30,8 +29,9 @@ const (
 
 	// Local vocabulary retained after the frozen-helper extraction; the
 	// canonical pure repo/branch helpers live in internal/model.
-	chunkModeAction = "action"
-	effortMedium    = "medium"
+	chunkModeAction      = "action"
+	effortMedium         = "medium"
+	sourceVanadisRestate = "vanadis-restate"
 )
 
 // Type aliases preserving the executor public surface.
@@ -74,10 +74,19 @@ type Executor struct {
 	HTTPClient   *http.Client
 	deployUIURL  string
 	gitHubOwner  string
+}
 
-	buildLocks      sync.Map
-	buildMessageIDs sync.Map
-	activeSteps     sync.Map
+// ResolveBuildCardKey returns the normalized discord_cards key for a build,
+// preferring build.CardKey (from a handed-off turn checklist) and falling back
+// to "build:" + build.ID.
+func ResolveBuildCardKey(build model.VanadisBuild) string {
+	if key := strings.TrimSpace(build.CardKey); key != "" {
+		return key
+	}
+	if id := strings.TrimSpace(build.ID); id != "" {
+		return "build:" + id
+	}
+	return ""
 }
 
 // NewExecutor creates a new Executor instance. gitHubOwner qualifies bare
@@ -157,11 +166,12 @@ func (e *Executor) ExecuteLaunchChunk(ctx context.Context, st store.VanadisStore
 	req := eriwire.BrainDispatchRequest{
 		ID:             model.ActionDispatchID(chunk),
 		Agent:          agent,
-		Source:         "vanadis-restate",
+		Source:         sourceVanadisRestate,
 		SessionID:      "vanadis-" + strings.TrimSpace(chunk.ID),
 		TargetID:       strings.TrimSpace(build.ThreadID),
 		VanadisChunkID: strings.TrimSpace(chunk.ID),
 		VanadisBuildID: strings.TrimSpace(build.ID),
+		CardKey:        ResolveBuildCardKey(build),
 		Prompt:         notice + chunkPrompt,
 		Effort:         store.CapChunkEffort(chunk.Effort),
 		SkipIfActive:   false,
@@ -282,6 +292,7 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 		TargetID:       strings.TrimSpace(build.ThreadID),
 		VanadisChunkID: cleanChunkID,
 		VanadisBuildID: cleanBuildID,
+		CardKey:        ResolveBuildCardKey(build),
 		Prompt:         formattedPrompt,
 		Effort:         store.CapChunkEffort(chunk.Effort),
 		SkipIfActive:   false,
@@ -296,6 +307,9 @@ func (e *Executor) DispatchChunkSteer(ctx context.Context, build model.VanadisBu
 func (e *Executor) DispatchChunkRemediation(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if e == nil || e.EriClient == nil {
 		return errors.New("executor or eri client is nil")
+	}
+	if strings.TrimSpace(req.CardKey) == "" && strings.TrimSpace(req.VanadisBuildID) != "" {
+		req.CardKey = "build:" + strings.TrimSpace(req.VanadisBuildID)
 	}
 	return e.EriClient.Dispatch(ctx, req)
 }
@@ -330,7 +344,7 @@ func (e *Executor) DispatchSilentWakePrompt(ctx context.Context, threadID, chunk
 	return e.EriClient.Dispatch(ctx, eriwire.BrainDispatchRequest{
 		ID:             "vanadis-deploy-fail-" + cleanChunk + "-" + hex.EncodeToString(sum[:8]),
 		Agent:          ericlient.AgentFromContext(ctx),
-		Source:         "vanadis-restate",
+		Source:         sourceVanadisRestate,
 		SessionID:      "vanadis-" + cleanChunk,
 		TargetID:       strings.TrimSpace(threadID),
 		VanadisChunkID: cleanChunk,
@@ -348,97 +362,6 @@ func (e *Executor) DispatchDirectMessage(ctx context.Context, channelID, content
 	return e.EriClient.Message(ctx, channelID, content)
 }
 
-func (e *Executor) recordMessageIDAdvance(buildID, prevID, latestID string) {
-	if e == nil || buildID == "" || latestID == "" || prevID == latestID {
-		return
-	}
-	val, _ := e.buildMessageIDs.LoadOrStore(buildID, &sync.Map{})
-	if m, ok := val.(*sync.Map); ok {
-		m.Store(prevID, latestID)
-	}
-}
-
-func (e *Executor) resolveLatestMessageID(buildID, msgID string) string {
-	if e == nil || buildID == "" {
-		return msgID
-	}
-	val, ok := e.buildMessageIDs.Load(buildID)
-	if !ok || val == nil {
-		return msgID
-	}
-	m, ok := val.(*sync.Map)
-	if !ok {
-		return msgID
-	}
-	curr := msgID
-	visited := make(map[string]bool)
-	for {
-		nextVal, exists := m.Load(curr)
-		if !exists {
-			break
-		}
-		next, ok := nextVal.(string)
-		if !ok || next == "" || next == curr || visited[next] {
-			break
-		}
-		visited[curr] = true
-		curr = next
-	}
-	return curr
-}
-
-// SetActiveSteps updates the in-memory active steps map for a build.
-func (e *Executor) SetActiveSteps(buildID string, steps map[string]string) {
-	if e == nil || strings.TrimSpace(buildID) == "" {
-		return
-	}
-	allEmpty := true
-	clean := make(map[string]string, len(steps))
-	for k, v := range steps {
-		kClean := strings.TrimSpace(k)
-		vClean := strings.TrimSpace(v)
-		if kClean != "" && vClean != "" {
-			clean[kClean] = vClean
-			allEmpty = false
-		}
-	}
-	if allEmpty {
-		e.activeSteps.Delete(buildID)
-		return
-	}
-	e.activeSteps.Store(buildID, clean)
-}
-
-// ClearActiveSteps removes any stored active steps for a build.
-func (e *Executor) ClearActiveSteps(buildID string) {
-	if e == nil || strings.TrimSpace(buildID) == "" {
-		return
-	}
-	e.activeSteps.Delete(buildID)
-}
-
-// OverlayActiveSteps overlays running chunks with live in-memory active steps if not already populated.
-func (e *Executor) OverlayActiveSteps(buildID string, chunks []model.VanadisChunk) {
-	if e == nil || strings.TrimSpace(buildID) == "" || len(chunks) == 0 {
-		return
-	}
-	val, ok := e.activeSteps.Load(buildID)
-	if !ok || val == nil {
-		return
-	}
-	steps, ok := val.(map[string]string)
-	if !ok || len(steps) == 0 {
-		return
-	}
-	for i := range chunks {
-		if chunks[i].ActiveStep == "" {
-			if s, exists := steps[chunks[i].ID]; exists && s != "" {
-				chunks[i].ActiveStep = s
-			}
-		}
-	}
-}
-
 // ResolveBuildThread resolves the target Discord thread/channel for a new build
 // when the underlying EriClient supports upfront thread resolution.
 func (e *Executor) ResolveBuildThread(ctx context.Context, agentName, channelID, title string) (string, error) {
@@ -454,80 +377,50 @@ func (e *Executor) ResolveBuildThread(ctx context.Context, agentName, channelID,
 	return cleanChannelID, nil
 }
 
-// SyncBuildWidget formats the Discord tracker widget and dispatches it directly to Eri via POST /discord/widget.
-// It explicitly DOES NOT publish to aerial.coalesced.widget_sync.>. A newly
-// posted message is stored only by compare-and-swap against
-// build.StatusMessageID; when another sync already stored a different ID the
-// new message is deleted and "" is returned.
-func (e *Executor) SyncBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, notice string) (string, error) {
-	return e.syncBuildWidget(ctx, st, build, chunks, notice, false)
+func withOptionalWidgetTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
+	if baseCtx, timeout := ericlient.WidgetTimeoutFromContext(ctx); timeout > 0 {
+		return context.WithTimeout(ericlient.WithWidgetTimeout(baseCtx, timeout), timeout)
+	}
+	return ctx, func() {}
 }
 
-// ForceSinkBuildWidget re-posts the build's Discord tracker widget at the bottom
-// of its thread without overwriting the build's objective banner.
-func (e *Executor) ForceSinkBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk) (string, error) {
-	return e.syncBuildWidget(ctx, st, build, chunks, "", true)
-}
-
-func (e *Executor) syncBuildWidget(ctx context.Context, st store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, forceSink bool) (string, error) {
+// SyncBuildWidget projects the build and its chunk steps onto eri's normalized
+// card API (PUT /internal/cards/{card_key}).
+func (e *Executor) SyncBuildWidget(ctx context.Context, _ store.VanadisStore, build model.VanadisBuild, chunks []model.VanadisChunk, notice string) (string, error) {
 	if e == nil || e.EriClient == nil {
 		return "", nil
 	}
-	if build.ID != "" {
-		lockVal, _ := e.buildLocks.LoadOrStore(build.ID, &sync.Mutex{})
-		if mu, ok := lockVal.(*sync.Mutex); ok && mu != nil {
-			mu.Lock()
-			defer mu.Unlock()
-		}
-
-		if latest := e.resolveLatestMessageID(build.ID, build.StatusMessageID); latest != "" && latest != build.StatusMessageID {
-			build.StatusMessageID = latest
-		}
+	cardKey := ResolveBuildCardKey(build)
+	if cardKey == "" {
+		return "", nil
 	}
-	if model.IsTerminalBuildStatus(build.Status) {
-		e.ClearActiveSteps(build.ID)
-	} else {
-		e.OverlayActiveSteps(build.ID, chunks)
-	}
-	widgetReq := widget.BuildSyncWidgetRequest(build, chunks, e.deployUIURL)
-	if notice != "" {
-		widgetReq.Banner = notice
-	}
-	if forceSink {
-		widgetReq.ForceSink = true
-	}
-	widgetCtx := ctx
-	casCtx := ctx
-	if baseCtx, timeout := ericlient.WidgetTimeoutFromContext(ctx); timeout > 0 {
-		var cancel context.CancelFunc
-		widgetCtx, cancel = context.WithTimeout(ericlient.WithWidgetTimeout(baseCtx, timeout), timeout)
-		defer cancel()
-		casCtx = baseCtx
-	}
-	msgID, err := e.EriClient.Widget(widgetCtx, widgetReq)
+	req := widget.BuildUpsertCardRequest(e.gitHubOwner, build, chunks, notice, time.Now().UTC(), e.deployUIURL)
+	widgetCtx, cancel := withOptionalWidgetTimeout(ctx)
+	defer cancel()
+	msgID, err := e.EriClient.UpsertCard(widgetCtx, cardKey, req)
 	if err != nil {
-		return "", fmt.Errorf("sync widget to eri: %w", err)
+		return "", fmt.Errorf("sync card to eri: %w", err)
 	}
-	if msgID == "" || msgID == build.StatusMessageID || st == nil {
-		return msgID, nil
+	return msgID, nil
+}
+
+// ForceSinkBuildWidget requests eri to re-post the build's Discord tracker card
+// at the bottom of its thread via POST /internal/cards/{card_key}/sink.
+func (e *Executor) ForceSinkBuildWidget(ctx context.Context, _ store.VanadisStore, build model.VanadisBuild, _ []model.VanadisChunk) (string, error) {
+	if e == nil || e.EriClient == nil {
+		return "", nil
 	}
-	// Concurrent syncs of one build can each re-post the card from the same
-	// stale StatusMessageID; only the first to swap keeps its message.
-	swapped, cErr := st.CompareAndSwapBuildStatusMessageID(casCtx, build.ID, build.StatusMessageID, msgID)
-	if cErr != nil {
-		slog.WarnContext(casCtx, "[vanadis-restate] update status message id failed", "build_id", build.ID, "error", cErr)
-		e.recordMessageIDAdvance(build.ID, build.StatusMessageID, msgID)
-		return msgID, nil
+	cardKey := ResolveBuildCardKey(build)
+	if cardKey == "" {
+		return "", nil
 	}
-	if swapped {
-		e.recordMessageIDAdvance(build.ID, build.StatusMessageID, msgID)
-		return msgID, nil
+	widgetCtx, cancel := withOptionalWidgetTimeout(ctx)
+	defer cancel()
+	msgID, err := e.EriClient.SinkCard(widgetCtx, cardKey, eriwire.SinkCardRequest{Source: sourceVanadisRestate})
+	if err != nil {
+		return "", fmt.Errorf("sink card to eri: %w", err)
 	}
-	slog.InfoContext(casCtx, "[vanadis-restate] status widget lost the message id race; deleting duplicate card", "build_id", build.ID, "message_id", msgID)
-	if dErr := e.EriClient.DeleteWidget(casCtx, widgetReq.Agent, widgetReq.ChannelID, msgID); dErr != nil {
-		slog.WarnContext(casCtx, "[vanadis-restate] delete duplicate status widget failed", "build_id", build.ID, "message_id", msgID, "error", dErr)
-	}
-	return "", nil
+	return msgID, nil
 }
 
 // PublishExternalEvent publishes external events strictly for haro / audit consumers.
