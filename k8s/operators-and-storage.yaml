@@ -433,7 +433,7 @@ spec:
           apiVersion: generators.external-secrets.io/v1alpha1
           kind: Password
           name: postgres-aerial-password-generator
-  refreshInterval: "0"
+  refreshInterval: "1m"
   refreshPolicy: CreatedOnce
   target:
     creationPolicy: CreateOrMerge
@@ -753,14 +753,14 @@ spec:
           remoteKey: POSTGRES_PASSWORD
         secretKey: password
   deletionPolicy: None
-  refreshInterval: 1h
+  refreshInterval: 1m
   secretStoreRefs:
     - kind: SecretStore
       name: infisical
   selector:
     secret:
       name: postgres-aerial-role
-  updatePolicy: IfNotExists
+  updatePolicy: Replace
 ---
 apiVersion: external-secrets.io/v1alpha1
 kind: PushSecret
