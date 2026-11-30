@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -130,6 +131,15 @@ func TestLoadConfig(t *testing.T) {
 			checkLoadedConfig(t, got, tc, configPath)
 		})
 	}
+
+	t.Run("postgres host without password fails fast even with yaml fallback", func(t *testing.T) {
+		clearConfigEnv(t)
+		t.Setenv("POSTGRES_HOST", "postgres")
+		configPath := setupConfigPaths(t, fileYAML, "", "missing.yaml")
+		if _, err := LoadConfig(configPath); err == nil || !strings.Contains(err.Error(), "POSTGRES_PASSWORD") {
+			t.Fatalf("LoadConfig() err = %v, want POSTGRES_PASSWORD error", err)
+		}
+	})
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {

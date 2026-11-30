@@ -391,6 +391,17 @@ func TestLoadConfig(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+
+	t.Run("postgres host without password fails fast", func(t *testing.T) {
+		t.Parallel()
+		_, err := LoadConfig(func(k string) string {
+			if k == "POSTGRES_HOST" {
+				return "postgres"
+			}
+			return ""
+		})
+		require.ErrorContains(t, err, "POSTGRES_PASSWORD")
+	})
 }
 
 // TestNewPRStateServices pins that the default-agent prstate wiring needs
