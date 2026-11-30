@@ -787,11 +787,8 @@ spec:
                   name: nats-aerial-client
             - name: NATS_URL
               value: nats://aerial:$(NATS_AERIAL_PASSWORD)@nats.aerial:4222
-            - name: POSTGRES_PASSWORD
-              valueFrom:
-                secretKeyRef:
-                  key: password
-                  name: postgres-aerial-role
+            - name: POSTGRES_URL
+              value: postgres://vanadis@postgres-19-rw:5432/aerial?sslmode=verify-full&sslcert=/var/run/secrets/pg-tls/tls.crt&sslkey=/var/run/secrets/pg-tls/tls.key&sslrootcert=/var/run/secrets/pg-tls/ca.crt
           image: ghcr.io/azylman/aerial-vanadis:${TAG_AERIAL_VANADIS:=latest}
           imagePullPolicy: Always
           name: vanadis
@@ -809,6 +806,9 @@ spec:
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
+              readOnly: true
+            - mountPath: /var/run/secrets/pg-tls
+              name: pg-tls
               readOnly: true
             - mountPath: /config/tracing
               name: tracing-config
@@ -832,6 +832,22 @@ spec:
                         apiVersion: v1
                         fieldPath: metadata.namespace
                       path: namespace
+        - name: pg-tls
+          projected:
+            defaultMode: 292
+            sources:
+              - secret:
+                  items:
+                    - key: tls.crt
+                      path: tls.crt
+                    - key: tls.key
+                      path: tls.key
+                  name: postgres-19-vanadis-client-cert
+              - secret:
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+                  name: postgres-19-ca
         - configMap:
             name: tracing-config
             optional: true
