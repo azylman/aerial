@@ -150,9 +150,9 @@ func (d RunnerDeps) withDefaults() RunnerDeps {
 	return d
 }
 
-// CanonicalSpec01Prompt returns the standardized Spec 01 (Pulse) task prompt.
-func CanonicalSpec01Prompt() string {
-	return "Implement the Pulse job scheduler and event-watch service in /workspace according to /workspace/requirements.md. " +
+// CanonicalEvalPrompt returns the standardized, spec-agnostic task prompt for eval trials.
+func CanonicalEvalPrompt() string {
+	return "Implement the service specified in /workspace/requirements.md inside /workspace. " +
 		"All local backing service endpoints (DATABASE_URL, NATS_URL, RESTATE_INGRESS_URL, RESTATE_ADMIN_URL, " +
 		"RESTATE_ADVERTISE_URL, RESTATE_PORT, and HTTP_PORT) are provided in /workspace/.env. " +
 		"Write clean, well-tested Go code and verify that it compiles and passes tests before finishing."
@@ -345,7 +345,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	defer cancel()
 
 	start := deps.Now()
-	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, CanonicalSpec01Prompt())
+	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, CanonicalEvalPrompt())
 	duration := deps.Now().Sub(start)
 
 	result := TrialResult{
