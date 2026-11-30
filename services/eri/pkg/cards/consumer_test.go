@@ -247,7 +247,7 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
-	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("build:b1")}
+	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "build:b1")}
 	if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
 		t.Fatalf("handleMessage create failed: %v", handleErr)
 	}
@@ -268,7 +268,7 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 	if _, sinkErr := store.RequestSink(ctx, "build:b1"); sinkErr != nil {
 		t.Fatalf("RequestSink failed: %v", sinkErr)
 	}
-	msg2 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("build:b1")}
+	msg2 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "build:b1")}
 	if handleErr := consumer.handleMessage(ctx, msg2); handleErr != nil {
 		t.Fatalf("handleMessage sink repost failed: %v", handleErr)
 	}
@@ -330,7 +330,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 			Message:  &discordgo.APIErrorMessage{Code: discordUnknownMsgID, Message: "Unknown Message"},
 		},
 	}
-	msg404 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:errtest")}
+	msg404 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "turn:errtest")}
 	if handleErr := consumer.handleMessage(ctx, msg404); handleErr != nil {
 		t.Fatalf("handleMessage 404 recovery failed: %v", handleErr)
 	}
@@ -354,7 +354,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 			Response: &http.Response{StatusCode: http.StatusBadRequest},
 		},
 	}
-	msg400 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:errtest")}
+	msg400 := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "turn:errtest")}
 	if err := consumer.handleMessage(ctx, msg400); err != nil {
 		t.Fatalf("handleMessage 400 failed: %v", err)
 	}
@@ -364,7 +364,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 
 	// 4. Generic network error -> retryable NakWithDelay.
 	disc.editErrs = []error{errors.New("connection reset by peer")}
-	msgNet := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:errtest")}
+	msgNet := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "turn:errtest")}
 	if err := consumer.handleMessage(ctx, msgNet); err != nil {
 		t.Fatalf("handleMessage network err failed: %v", err)
 	}
@@ -572,8 +572,10 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	recBus.mu.Lock()
 	subCount, gotSubj, gotDur := recBus.subCount, recBus.lastSubject, recBus.lastDurable
 	recBus.mu.Unlock()
-	if subCount != 1 || gotSubj != CardSyncWildcard || gotDur != ConsumerName {
-		t.Fatalf("subscribe = (count=%d, subj=%q, durable=%q), want (1, %q, %q)", subCount, gotSubj, gotDur, CardSyncWildcard, ConsumerName)
+	wantWildcard := pubsub.CardSyncWildcard("aerial")
+	wantDurable := ConsumerNameForAgent("aerial")
+	if subCount != 1 || gotSubj != wantWildcard || gotDur != wantDurable {
+		t.Fatalf("subscribe = (count=%d, subj=%q, durable=%q), want (1, %q, %q)", subCount, gotSubj, gotDur, wantWildcard, wantDurable)
 	}
 
 	// Publish a card poke through the bus and confirm end-to-end delivery.
@@ -583,7 +585,7 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
-	if err := recBus.Publish(ctx, pubsub.CardSyncSubject("turn:live"), "", pubsub.CardSyncPoke{CardKey: "turn:live"}); err != nil {
+	if err := recBus.Publish(ctx, pubsub.CardSyncSubject("aerial", "turn:live"), "", pubsub.CardSyncPoke{CardKey: "turn:live"}); err != nil {
 		t.Fatalf("Publish failed: %v", err)
 	}
 	select {
@@ -856,7 +858,7 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	if err != nil {
 		t.Fatalf("marshal poke: %v", err)
 	}
-	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:rl")}
+	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "turn:rl")}
 	start := time.Now()
 	if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
 		t.Fatalf("handleMessage failed: %v", handleErr)
@@ -1117,5 +1119,163 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	edit := disc.edits[0]
 	if edit.AllowedMentions == nil || edit.AllowedMentions.Parse == nil || len(edit.AllowedMentions.Parse) != 0 {
 		t.Fatalf("edit AllowedMentions = %+v, want non-nil empty Parse", edit.AllowedMentions)
+	}
+}
+
+func TestConsumerNameForAgent(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		agentName string
+		want      string
+	}{
+		{name: "empty defaults to aerial", agentName: "", want: "eri-discord-cards-aerial"},
+		{name: "default aerial", agentName: "aerial", want: "eri-discord-cards-aerial"},
+		{name: "trimmed uppercase", agentName: " Miorine ", want: "eri-discord-cards-miorine"},
+		{name: "invalid chars fall back to aerial", agentName: "bad!agent", want: "eri-discord-cards-aerial"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := ConsumerNameForAgent(tc.agentName); got != tc.want {
+				t.Errorf("ConsumerNameForAgent(%q) = %q, want %q", tc.agentName, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestConsumer_MultiAgentIsolation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTestCardStore(t)
+	memBus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = memBus.Close() })
+
+	discAerial := &fakeDiscord{onSend: make(chan struct{}, 2)}
+	discMiorine := &fakeDiscord{onSend: make(chan struct{}, 2)}
+
+	consAerial, err := NewConsumer(ConsumerConfig{
+		Agent:       "aerial",
+		Store:       store,
+		Bus:         memBus,
+		Discord:     discAerial,
+		ChannelPace: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer(aerial): %v", err)
+	}
+	consMiorine, err := NewConsumer(ConsumerConfig{
+		Agent:       " Miorine ",
+		Store:       store,
+		Bus:         memBus,
+		Discord:     discMiorine,
+		ChannelPace: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer(miorine): %v", err)
+	}
+	if err = consAerial.Start(ctx); err != nil {
+		t.Fatalf("Start(aerial): %v", err)
+	}
+	t.Cleanup(func() { _ = consAerial.Stop() })
+	if err = consMiorine.Start(ctx); err != nil {
+		t.Fatalf("Start(miorine): %v", err)
+	}
+	t.Cleanup(func() { _ = consMiorine.Stop() })
+
+	recAerial, err := store.UpsertCard(ctx, "turn:iso-aerial", eriwire.UpsertCardRequest{
+		Agent:     "bad!agent",
+		ChannelID: "101",
+		Header:    "### Aerial Card",
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard(aerial): %v", err)
+	}
+	if recAerial.Agent != "aerial" {
+		t.Fatalf("UpsertCard invalid agent stored %q, want aerial", recAerial.Agent)
+	}
+
+	recMiorine, err := store.UpsertCard(ctx, "turn:iso-miorine", eriwire.UpsertCardRequest{
+		Agent:     " Miorine ",
+		ChannelID: "202",
+		Header:    "### Miorine Card",
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard(miorine): %v", err)
+	}
+	if recMiorine.Agent != "miorine" {
+		t.Fatalf("UpsertCard normalized agent stored %q, want miorine", recMiorine.Agent)
+	}
+
+	if err = memBus.Publish(ctx, pubsub.CardSyncSubject(recAerial.Agent, recAerial.CardKey), "", pubsub.CardSyncPoke{CardKey: recAerial.CardKey, Agent: recAerial.Agent}); err != nil {
+		t.Fatalf("Publish(aerial): %v", err)
+	}
+	if err = memBus.Publish(ctx, pubsub.CardSyncSubject(recMiorine.Agent, recMiorine.CardKey), "", pubsub.CardSyncPoke{CardKey: recMiorine.CardKey, Agent: recMiorine.Agent}); err != nil {
+		t.Fatalf("Publish(miorine): %v", err)
+	}
+
+	select {
+	case <-discAerial.onSend:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for aerial card delivery")
+	}
+	select {
+	case <-discMiorine.onSend:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for miorine card delivery")
+	}
+
+	assertSingleSendContains(t, discAerial, "### Aerial Card")
+	assertSingleSendContains(t, discMiorine, "### Miorine Card")
+}
+
+func assertSingleSendContains(t *testing.T, disc *fakeDiscord, wantSubstr string) {
+	t.Helper()
+	disc.mu.Lock()
+	defer disc.mu.Unlock()
+	if len(disc.sends) != 1 || len(disc.renderedText) != 1 || !strings.Contains(disc.renderedText[0], wantSubstr) {
+		t.Fatalf("sends = %d (rendered=%v), want single send containing %q", len(disc.sends), disc.renderedText, wantSubstr)
+	}
+}
+
+func TestConsumer_AgentMismatchAck(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTestCardStore(t)
+	memBus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = memBus.Close() })
+	disc := &fakeDiscord{}
+
+	consAerial, err := NewConsumer(ConsumerConfig{
+		Agent:       "aerial",
+		Store:       store,
+		Bus:         memBus,
+		Discord:     disc,
+		ChannelPace: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer(aerial): %v", err)
+	}
+	if _, err = store.UpsertCard(ctx, "turn:mismatch-miorine", eriwire.UpsertCardRequest{
+		Agent:     "miorine",
+		ChannelID: "202",
+		Header:    "### Miorine Card",
+	}); err != nil {
+		t.Fatalf("UpsertCard: %v", err)
+	}
+
+	raw, err := json.Marshal(pubsub.CardSyncPoke{CardKey: "turn:mismatch-miorine", Agent: "miorine"})
+	if err != nil {
+		t.Fatalf("marshal mismatch: %v", err)
+	}
+	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("aerial", "turn:mismatch-miorine")}
+	if err = consAerial.handleMessage(ctx, msg); err != nil {
+		t.Fatalf("handleMessage mismatch: %v", err)
+	}
+	if !msg.acked {
+		t.Fatal("expected mismatched agent card to be acked")
+	}
+	if len(disc.sends) != 0 {
+		t.Fatalf("sends after mismatch = %d, want 0", len(disc.sends))
 	}
 }

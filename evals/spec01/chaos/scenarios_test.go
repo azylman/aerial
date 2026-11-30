@@ -1202,6 +1202,40 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestRunC3ReusesRestatePortAndAdvertiseURL(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	st := newMockPulseState(t)
+	ctrl := &mockProcessController{state: st}
+	sr, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath:    "/mock/pulse",
+		AdvertiseHost: "127.0.0.1",
+		Controller:    ctrl,
+		HTTPClient:    newLoopbackTestClient(t, time.Second),
+		Publisher:     st,
+		Scale:         fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(sr.cb) })
+
+	_, _, err = sr.runC3(ctx)
+	require.NoError(t, err)
+
+	ctrl.mu.Lock()
+	cfgs := append([]ReplicaConfig(nil), ctrl.startedCfgs...)
+	ctrl.mu.Unlock()
+
+	require.Len(t, cfgs, 3)
+	require.Positive(t, cfgs[0].RestatePort)
+	require.NotEmpty(t, cfgs[0].RestateAdvertiseURL)
+	for i := 1; i < len(cfgs); i++ {
+		require.Equal(t, cfgs[0].RestatePort, cfgs[i].RestatePort, "replica %d RestatePort mismatch", i+1)
+		require.Equal(t, cfgs[0].RestateAdvertiseURL, cfgs[i].RestateAdvertiseURL, "replica %d RestateAdvertiseURL mismatch", i+1)
+	}
+}
+
 func TestRunSuiteReplicaStartFailures(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -1378,6 +1412,13 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	require.ErrorContains(t, err, "no main package")
 
 	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/a\nmain example.com/b\n"}, "/ws")
+	require.ErrorContains(t, err, "multiple main packages")
+
+	pkg, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
+	require.NoError(t, err)
+	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
+
+	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse/cmd/a\nmain example.com/pulse/cmd/b\n"}, "/ws")
 	require.ErrorContains(t, err, "multiple main packages")
 
 	_, err = resolveMainPackage(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
