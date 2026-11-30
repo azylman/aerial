@@ -133,7 +133,7 @@ type sterileInputs struct {
 	seedDir        string
 }
 
-func preloadSterileInputs(cfg TrialConfig) (sterileInputs, error) {
+func preloadSterileInputs(cfg TrialConfig, outDir string) (sterileInputs, error) {
 	in := sterileInputs{
 		specPath:       strings.TrimSpace(cfg.SpecPath),
 		promptFilePath: strings.TrimSpace(cfg.PromptFilePath),
@@ -164,8 +164,57 @@ func preloadSterileInputs(cfg TrialConfig) (sterileInputs, error) {
 		if !fi.IsDir() {
 			return sterileInputs{}, fmt.Errorf("seed dir %s is not a directory", in.seedDir)
 		}
+		if pathsOverlap(in.seedDir, outDir) {
+			return sterileInputs{}, fmt.Errorf("seed dir %s overlaps output dir %s", in.seedDir, outDir)
+		}
 	}
 	return in, nil
+}
+
+func pathsOverlap(seedDir, outDir string) bool {
+	resolvedSeed := resolvePathWithSymlinks(seedDir)
+	resolvedOut := resolvePathWithSymlinks(outDir)
+	return isSameOrSubpath(resolvedSeed, resolvedOut) || isSameOrSubpath(resolvedOut, resolvedSeed)
+}
+
+func resolvePathWithSymlinks(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return filepath.Clean(p)
+	}
+	var tail []string
+	cur := abs
+	for {
+		if resolved, evalErr := filepath.EvalSymlinks(cur); evalErr == nil {
+			for _, seg := range slices.Backward(tail) {
+				resolved = filepath.Join(resolved, seg)
+			}
+			return filepath.Clean(resolved)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return filepath.Clean(abs)
+		}
+		tail = append(tail, filepath.Base(cur))
+		cur = parent
+	}
+}
+
+func isSameOrSubpath(base, target string) bool {
+	rel, err := filepath.Rel(base, target)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func cleanSeededReservedFiles(workspaceDir string) error {
+	for _, name := range []string{trialResultFilename, innerTranscriptFilename, ".env"} {
+		if err := os.RemoveAll(filepath.Join(workspaceDir, name)); err != nil {
+			return fmt.Errorf("remove reserved seeded file %s: %w", name, err)
+		}
+	}
+	return nil
 }
 
 func prepareSterileOutputDirs(outDir, shareDir, workspaceDir string) error {
@@ -223,7 +272,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	shareDir := filepath.Join(outDir, "sterile-share")
 	workspaceDir := filepath.Join(outDir, "workspace")
 
-	inputs, err := preloadSterileInputs(cfg)
+	inputs, err := preloadSterileInputs(cfg, outDir)
 	if err != nil {
 		return SterilePaths{}, err
 	}
@@ -248,6 +297,9 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 		if err := copyDirRecursive(inputs.seedDir, workspaceDir); err != nil {
 			return SterilePaths{}, fmt.Errorf("seed workspace from %s: %w", inputs.seedDir, err)
 		}
+		if err := cleanSeededReservedFiles(workspaceDir); err != nil {
+			return SterilePaths{}, err
+		}
 	}
 	if inputs.specPath != "" {
 		if err := os.WriteFile(filepath.Join(workspaceDir, "requirements.md"), inputs.specData, 0o644); err != nil {
@@ -256,7 +308,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	}
 
 	var envPath string
-	if cfg.StackEndpoints.HasAny() {
+	if cfg.StackEndpoints.HasAny() || inputs.promptFilePath == "" {
 		envPath = filepath.Join(workspaceDir, ".env")
 		if err := writeWorkspaceEnv(envPath, cfg.StackEndpoints); err != nil {
 			return SterilePaths{}, err
@@ -309,6 +361,10 @@ func copyAllowlistedRules(sourceAerial, shareDir, engine string) error {
 }
 
 func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, string, error) {
+	if excludedDiscordSkills[skillName] {
+		return nil, "", fmt.Errorf("target skill %q is excluded from sterile evals", skillName)
+	}
+
 	srcSkillsDir := filepath.Join(sourceAerial, ".agents", "skills", "discord")
 	dstSkillsDir := filepath.Join(shareDir, "aerial", ".agents", "skills", "discord")
 
@@ -319,18 +375,22 @@ func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, st
 
 	var included []string
 	var skillSHA string
+	foundTarget := false
 	for _, entry := range entries {
 		name := entry.Name()
 		if excludedDiscordSkills[name] {
-			continue
-		}
-		if mode == ModeControl && name == skillName {
 			continue
 		}
 		srcPath := filepath.Join(srcSkillsDir, name)
 		fi, statErr := os.Stat(srcPath)
 		if statErr != nil || !fi.IsDir() {
 			continue
+		}
+		if name == skillName {
+			foundTarget = true
+			if mode == ModeControl {
+				continue
+			}
 		}
 		dstPath := filepath.Join(dstSkillsDir, name)
 		if err := copyDirRecursive(srcPath, dstPath); err != nil {
@@ -344,6 +404,9 @@ func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, st
 			}
 			skillSHA = sha
 		}
+	}
+	if !foundTarget {
+		return nil, "", fmt.Errorf("target skill %q not found in %s", skillName, srcSkillsDir)
 	}
 
 	slices.Sort(included)

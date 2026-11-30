@@ -684,6 +684,15 @@ func TestStackEndpointsHasAny(t *testing.T) {
 	}
 }
 
+func assertNoReservedSeededFiles(t *testing.T, workspaceDir string) {
+	t.Helper()
+	for _, reserved := range []string{trialResultFilename, innerTranscriptFilename, ".env"} {
+		if _, statErr := os.Stat(filepath.Join(workspaceDir, reserved)); !os.IsNotExist(statErr) {
+			t.Fatalf("expected reserved seeded file %s to be stripped", reserved)
+		}
+	}
+}
+
 func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 	t.Parallel()
 
@@ -705,6 +714,11 @@ func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 	}
 	if err := os.WriteFile(filepath.Join(seedDir, "pkg", "kata.go"), []byte("package pkg\n"), 0o644); err != nil {
 		t.Fatalf("write seed kata.go: %v", err)
+	}
+	for _, reserved := range []string{trialResultFilename, innerTranscriptFilename, ".env"} {
+		if err := os.WriteFile(filepath.Join(seedDir, reserved), []byte("stale"), 0o644); err != nil {
+			t.Fatalf("write reserved seed %s: %v", reserved, err)
+		}
 	}
 
 	t.Run("custom skill control omits alpha and no env when endpoints empty", func(t *testing.T) {
@@ -744,6 +758,7 @@ func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 		if _, statErr := os.Stat(filepath.Join(paths.WorkspaceDir, "pkg", "kata.go")); statErr != nil {
 			t.Fatalf("expected seeded pkg/kata.go: %v", statErr)
 		}
+		assertNoReservedSeededFiles(t, paths.WorkspaceDir)
 	})
 
 	t.Run("custom skill treatment hashes alpha SKILL.md", func(t *testing.T) {
@@ -783,8 +798,9 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 	}
 
 	errCases := []struct {
-		name string
-		cfg  TrialConfig
+		name               string
+		cfg                TrialConfig
+		wantOutDirUncreate bool
 	}{
 		{
 			name: "missing prompt file",
@@ -795,6 +811,7 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "missing-prompt"),
 				SourceAerialDir: srcAerial,
 			},
+			wantOutDirUncreate: true,
 		},
 		{
 			name: "empty prompt file",
@@ -805,6 +822,7 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "empty-prompt"),
 				SourceAerialDir: srcAerial,
 			},
+			wantOutDirUncreate: true,
 		},
 		{
 			name: "missing seed dir",
@@ -816,6 +834,7 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "missing-seed"),
 				SourceAerialDir: srcAerial,
 			},
+			wantOutDirUncreate: true,
 		},
 		{
 			name: "seed dir is a regular file",
@@ -827,6 +846,40 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "file-seed"),
 				SourceAerialDir: srcAerial,
 			},
+			wantOutDirUncreate: true,
+		},
+		{
+			name: "unknown skill in treatment mode",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeTreatment,
+				SkillName:       "nonexistent-skill",
+				PromptFilePath:  promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "unknown-treat"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+		{
+			name: "unknown skill in control mode",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeControl,
+				SkillName:       "nonexistent-skill",
+				PromptFilePath:  promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "unknown-ctrl"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+		{
+			name: "excluded skill rejected",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeTreatment,
+				SkillName:       "incident-triage",
+				PromptFilePath:  promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "excluded-skill"),
+				SourceAerialDir: srcAerial,
+			},
 		},
 	}
 	for _, tc := range errCases {
@@ -835,6 +888,83 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 			if _, err := PrepareSterileTree(tc.cfg); err == nil {
 				t.Fatalf("expected error for %s", tc.name)
 			}
+			if tc.wantOutDirUncreate {
+				if _, statErr := os.Stat(tc.cfg.OutputDir); !os.IsNotExist(statErr) {
+					t.Fatalf("expected OutputDir %s to remain uncreated on early validation error, stat err=%v", tc.cfg.OutputDir, statErr)
+				}
+			}
 		})
+	}
+}
+
+func TestPrepareSterileTreeOverlappingSeedDir(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("Solve the Go kata\n"), 0o644); err != nil {
+		t.Fatalf("write prompt: %v", err)
+	}
+
+	parentDir := t.TempDir()
+	nestedOut := filepath.Join(parentDir, "out")
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		PromptFilePath:  promptFile,
+		SeedDir:         parentDir,
+		OutputDir:       nestedOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when OutputDir is inside SeedDir")
+	}
+	if _, statErr := os.Stat(nestedOut); !os.IsNotExist(statErr) {
+		t.Fatalf("expected nested OutputDir %s to remain uncreated", nestedOut)
+	}
+
+	// SeedDir inside OutputDir (e.g. prior workspace) must also be rejected before cleanup.
+	reusedOut := t.TempDir()
+	priorWS := filepath.Join(reusedOut, "workspace")
+	if mkErr := os.MkdirAll(priorWS, 0o755); mkErr != nil {
+		t.Fatalf("mkdir priorWS: %v", mkErr)
+	}
+	if wErr := os.WriteFile(filepath.Join(reusedOut, sterileOwnerMarker), []byte("eval-runner\n"), 0o644); wErr != nil {
+		t.Fatalf("write marker: %v", wErr)
+	}
+	keepFile := filepath.Join(priorWS, "keep.go")
+	if wErr := os.WriteFile(keepFile, []byte("package keep\n"), 0o644); wErr != nil {
+		t.Fatalf("write keep.go: %v", wErr)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		PromptFilePath:  promptFile,
+		SeedDir:         priorWS,
+		OutputDir:       reusedOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when SeedDir is inside OutputDir")
+	}
+	if _, statErr := os.Stat(keepFile); statErr != nil {
+		t.Fatalf("expected %s to survive rejected overlapping seed: %v", keepFile, statErr)
+	}
+
+	// Broken symlink inside seedDir fails during workspace seeding.
+	brokenSeed := t.TempDir()
+	if symErr := os.Symlink("/nonexistent/seed-target", filepath.Join(brokenSeed, "broken.go")); symErr != nil {
+		t.Fatalf("symlink broken.go: %v", symErr)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		PromptFilePath:  promptFile,
+		SeedDir:         brokenSeed,
+		OutputDir:       filepath.Join(t.TempDir(), "broken-seed-out"),
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error for broken symlink inside SeedDir")
+	}
+	if isSameOrSubpath("/abs", "rel") {
+		t.Fatal("expected false when comparing absolute and relative paths")
 	}
 }
