@@ -1,0 +1,123 @@
+---
+name: system-design-resilience
+description: >-
+  Use when designing, implementing, refactoring, or reviewing stateful services,
+  durable workflows, event bridges, message queues, schedulers, webhook handlers,
+  Restate services/Virtual Objects, NATS JetStream consumers, retry/backoff loops,
+  idempotency keys, error classification, or crash-recovery paths — even when the
+  user does not explicitly mention Restate or NATS.
+---
+
+# Resilient System Design (Restate, NATS JetStream & Crash Recovery)
+
+Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
+
+## On-Demand Reference Runbooks
+
+Load only the reference matching the subsystem you are designing or modifying:
+
+- **NATS JetStream & Core NATS** (streams, pull consumers, settlement, recovery, dedup): read [`references/nats-jetstream.md`](references/nats-jetstream.md)
+- **Restate Go SDK & Virtual Objects** (replay determinism, `restate.Run`, lock hygiene, 409/412 codes, timeouts, versioning): read [`../self-improvement/references/restate-workflows.md`](../self-improvement/references/restate-workflows.md)
+
+---
+
+## 1. Primitive Selection Matrix
+
+Choose the right primitive from the start. Every primitive owns a distinct boundary; mixing responsibilities creates dual-write drift.
+
+| Need | Primitive | Why |
+| :--- | :--- | :--- |
+| **Per-entity state machine, serialization, or turn/job queue** | **Restate Virtual Object** | Exclusive handler per key provides single-writer locking and durable K/V state without advisory locks or DB claim loops. |
+| **Exactly-once linear orchestration with start and end** | **Restate Workflow** | `Run` executes once per workflow ID; shared interaction handlers query status or resolve durable promises. |
+| **Stateless durable RPC, fan-out, or API router** | **Restate Service** | Concurrent invocations with journaled steps, retries, and idempotent ingress; no keyed lock contention. |
+| **Durable async event fan-out or competing-consumer work queue** | **NATS JetStream** (pull consumer) | Decouples producers from consumers with at-least-once delivery, backpressure, and publish-side dedup (`Nats-Msg-Id`). |
+| **Ephemeral, low-latency, best-effort streams** (audio chunks, live cursors) | **Core NATS** | Zero disk overhead; stale frames have no value after a crash. |
+| **Historical records, cross-entity queries, search, and read models** | **PostgreSQL** | Rich indexing and SQL queries, updated *only* inside journaled steps — never as the live workflow coordinator. |
+
+### What NOT to Hand-Roll (Retired Anti-Patterns)
+
+Each pattern below failed in production and was replaced by Restate or JetStream:
+
+- **DB `status='processing'` claim queues** — a crash mid-claim strands rows indefinitely. Use a keyed Restate Virtual Object.
+- **Postgres advisory locks or in-process mutexes for per-key serialization** — busy locks cause Nak storms and mutexes break across replicas. Use an exclusive Virtual Object handler.
+- **Polling tickers and sweep loops** — add latency floors, waste DB queries, and race across pods. Use Restate delayed self-sends (`ObjectSend` + `WithDelay`).
+- **Delete-before-send / advance-before-send** — crashing between the DB write and the outbound send silently drops work. Send in a journaled step with a deterministic `Idempotency-Key`, then mark complete or advance in a subsequent step.
+- **In-memory maps for in-flight state** — lost on restart and diverge across replicas. Store in Virtual Object K/V state.
+- **Replying "busy" with caller-side deferral leases** — creates backoff loops and 24h memoized `skipped_active` traps. Enqueue onto the Virtual Object.
+- **Pre-ingress DB "pending" tracking rows before calling Restate** — creates dual-write drift before the workflow even starts. Forward directly to Restate ingress with an `Idempotency-Key`.
+
+---
+
+## 2. Mandatory Pre-Code Failure-Mode Table
+
+Before writing happy-path code for any handler, bridge, or consumer that performs external I/O, DB writes, or message publishing, write this three-outcome table for every external boundary:
+
+```markdown
+| Operation | Succeeded | Failed (Retriable vs Terminal) | Unknown / Crash Mid-Step |
+| :--- | :--- | :--- | :--- |
+| e.g. Dispatch turn to worker | Record active turn ID in K/V | 400/404/412 -> Terminal; 5xx/timeout -> Retriable | Replay re-sends with same `Idempotency-Key`; worker deduplicates |
+```
+
+If the **Unknown / Crash Mid-Step** cell cannot guarantee safe convergence without manual intervention, fix the design before writing code.
+
+---
+
+## 3. Single Source of Truth & Out-of-Journal Drift
+
+When combining Restate with PostgreSQL:
+
+1. **Restate K/V + journal owns in-flight state.** PostgreSQL stores archival records and read models written inside journaled `restate.Run` steps.
+2. **Never mutate PostgreSQL rows to an intermediate `PROCESSING` state outside the journaled workflow.** If an out-of-band handler (such as a mid-turn drain or webhook) flips a DB row to `PROCESSING` while the owning Restate invocation is uncommitted, a process crash leaves Postgres (`PROCESSING`) and Restate out of sync — forcing thousands of lines of crash-reconciliation code.
+3. **Keep rows `PENDING` in Postgres while Restate holds exclusivity**, and report `HandledIDs` on completion so the coordinator automatically requeues any unhandled items still in `PENDING` after a crash.
+
+---
+
+## 4. Error Classification & Retry Discipline
+
+Classify every error explicitly at the boundary where it occurs:
+
+- **Retriable (transient)**: Network blips, 502/503/504, 429 rate limits (honor `Retry-After` / reset headers), pool/context timeouts, Postgres connection/serialization/resource errors (`08`, `40`, `53`, `57`), **and rolling-migration schema races (`42703` `undefined_column`, `42P01` `undefined_table`)** so a service rolling out ahead of a migration retries across the window instead of sealing a permanent 500 under an `Idempotency-Key`.
+- **Terminal (non-retriable)**: Validation/400, not found/404, stale-generation/conflict/412, deterministic Postgres errors (`22` data exception, `23` integrity/constraint, `0A`, `2B`, `2D`, `25`, and non-migration class `42` syntax/permission errors like `42601`/`42501`).
+- **409 vs 412 in Restate**: Terminal `409` is reserved for Restate's own invocation cancellation. Never emit `409` for domain conflicts — use `412`. Killed `RunAsync` closures whose handler already moved past the await must also return terminal `412` (never a retriable error, which triggers replay storms).
+- **No per-step Restate retry caps**: Rely on the cluster's default retry-then-pause policy (~1h exponential backoff, then pause preserving the journal). Capping step retries converts transient outages into permanent `TerminalError` failures.
+- **Bound every external call with a short deadline** (e.g., 5s for DB queries) so a hung connection surfaces as a retriable timeout instead of wedging a handler.
+- **Post-commit finalization**: Wrap post-commit verification or cleanup queries in `context.WithoutCancel(ctx)` with a bounded timeout so an ingress stream timeout right after commit does not fail finalization and trigger a duplicate replay storm.
+
+---
+
+## 5. Idempotency & Fencing Invariants
+
+Every ingress HTTP call, NATS publish, and external side effect needs a deterministic identity matched 1:1 to the logical operation:
+
+- **Never omit or randomize `Idempotency-Key` / `Nats-Msg-Id` per attempt.** Transport retries must produce the exact same key.
+- **Avoid under-specificity (`SkipIfActive` memoization)**: Restate caches handler responses under `Idempotency-Key` for 24h — including no-op `skipped_active` returns. Include the logical occurrence boundary: `(scheduleType, scheduleID, dueAtUTC)` for scheduled ticks, or `(entityID, stateVersion, attemptOrdinal)` for ordinal retries.
+- **Avoid over-specificity**: Strip wall-clock publish timestamps (`OccurredAt: time.Now()`), random per-call UUIDs, and fan-out sub-event noise from keys; scope multi-tenant/multi-agent dedup IDs by agent/tenant.
+- **Fence async callbacks with monotonic tokens**: Tag dispatches with `(Revision, Generation)` or `ExpectedDispatchID`. Discard stale callbacks cleanly without mutating state.
+- **Pair ingress keys with atomic storage guards**: Use `INSERT ... ON CONFLICT DO NOTHING` in Postgres as defense-in-depth beyond key retention windows.
+
+---
+
+## 6. Rationalizations & Red Flags
+
+| Rationalization | Reality |
+| :--- | :--- |
+| "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
+| "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
+| "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
+| "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
+| "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |
+| "Unit tests with mocks are enough; always-replay tests are overkill." | Non-determinism (`map` iteration, `time.Now()`, unjournaled steps) only surfaces on replay. Always-replay catches `RT0016` before production. |
+
+---
+
+## 7. Pre-Finish Verification Checklist
+
+Before declaring any resilient service design or implementation complete, verify every applicable item:
+
+- [ ] Three-outcome failure table completed for every external call, DB mutation, and NATS publish.
+- [ ] Single source of truth enforced: zero pre-ingress DB tracking writes, zero out-of-journal `PROCESSING` mutations.
+- [ ] All Restate side effects, DB calls, and clocks wrapped in named `restate.Run` steps using inner `rc` only; no goroutines, channels, `select`, or unsorted map iteration in replayable code.
+- [ ] Errors explicitly classified: `42703`/`42P01` retryable, conflicts use `412` (never `409`), zero per-step Restate retry caps.
+- [ ] Exclusive Virtual Object handlers never hold locks across sleeps/backoffs and form zero synchronous call cycles.
+- [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
+- [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
