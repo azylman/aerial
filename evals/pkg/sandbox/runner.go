@@ -53,6 +53,7 @@ type InnerConfig struct {
 	Engine          string
 	Mode            string
 	Model           string
+	SkillName       string
 	WorkspaceDir    string
 	OutputDir       string
 	ShareDir        string
@@ -225,6 +226,9 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	if m := strings.TrimSpace(cfg.Model); m != "" {
 		innerArgs = append(innerArgs, "--model", m)
 	}
+	if s := strings.TrimSpace(cfg.SkillName); s != "" {
+		innerArgs = append(innerArgs, "--skill", s)
+	}
 	if a := strings.TrimSpace(cfg.AuthFilePath); a != "" {
 		innerArgs = append(innerArgs, "--auth-file", a)
 	}
@@ -361,7 +365,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	defer cancel()
 
 	start := deps.Now()
-	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, CanonicalEvalPrompt())
+	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, resolveEvalPrompt(cfg.ShareDir))
 	duration := deps.Now().Sub(start)
 
 	if closeErr := pool.Close(); closeErr != nil {
@@ -389,7 +393,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		}
 	}
 
-	attachInnerTranscript(engine, dataDir, runtimeHome, outDir, &result)
+	attachInnerTranscript(engine, dataDir, runtimeHome, outDir, resolveSkillName(cfg.SkillName), &result)
 
 	if writeErr := writeTrialResult(filepath.Join(outDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
@@ -400,9 +404,9 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	return result, nil
 }
 
-func attachInnerTranscript(engine, dataDir, runtimeHome, outDir string, result *TrialResult) {
+func attachInnerTranscript(engine, dataDir, runtimeHome, outDir, skillName string, result *TrialResult) {
 	innerTranscriptPath := filepath.Join(outDir, innerTranscriptFilename)
-	captured, skillLoaded, capErr := captureEngineTranscript(engine, dataDir, runtimeHome, innerTranscriptPath)
+	captured, skillLoaded, capErr := captureEngineTranscript(engine, dataDir, runtimeHome, innerTranscriptPath, skillName)
 	if capErr != nil {
 		fmt.Fprintf(os.Stderr, "eval-runner: capture transcript: %v\n", capErr)
 		return
@@ -411,6 +415,21 @@ func attachInnerTranscript(engine, dataDir, runtimeHome, outDir string, result *
 		result.TranscriptPath = innerTranscriptPath
 		result.SkillLoaded = skillLoaded
 	}
+}
+
+func resolveEvalPrompt(shareDir string) string {
+	base := strings.TrimSpace(shareDir)
+	if base == "" {
+		base = sterileShareMount
+	}
+	data, err := os.ReadFile(filepath.Join(base, evalPromptFilename))
+	if err != nil {
+		return CanonicalEvalPrompt()
+	}
+	if trimmed := strings.TrimSpace(string(data)); trimmed != "" {
+		return trimmed
+	}
+	return CanonicalEvalPrompt()
 }
 
 func resolveTrialTimeout(d time.Duration) (trialTimeout, poolTimeout time.Duration) {

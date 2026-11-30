@@ -57,9 +57,10 @@ func engineTranscriptRoots(engine, dataDir, runtimeHome string) []string {
 // captureEngineTranscript locates all non-empty .jsonl session transcripts for
 // engine under dataDir/runtimeHome, combines them in chronological order
 // (preferring transcript.jsonl files for agy), writes the combined transcript to
-// destPath without following symlinks, and reports whether targetSkillName was
+// destPath without following symlinks, and reports whether skillName was
 // loaded in any session transcript from the trial.
-func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (bool, bool, error) {
+func captureEngineTranscript(engine, dataDir, runtimeHome, destPath, skillName string) (bool, bool, error) {
+	skillName = resolveSkillName(skillName)
 	roots := engineTranscriptRoots(engine, dataDir, runtimeHome)
 	if len(roots) == 0 {
 		return false, false, nil
@@ -98,10 +99,10 @@ func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (boo
 		return false, false, err
 	}
 
-	skillLoaded := detectSkillLoaded(combined.Bytes(), targetSkillName)
+	skillLoaded := detectSkillLoaded(combined.Bytes(), skillName)
 	if !skillLoaded && len(toWrite) < len(candidates) {
 		for _, cand := range candidates {
-			if extra, rErr := os.ReadFile(cand.path); rErr == nil && detectSkillLoaded(extra, targetSkillName) {
+			if extra, rErr := os.ReadFile(cand.path); rErr == nil && detectSkillLoaded(extra, skillName) {
 				skillLoaded = true
 				break
 			}

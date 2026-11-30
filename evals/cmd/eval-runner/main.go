@@ -36,7 +36,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	engine := fs.String("engine", "agy", "Agent engine (agy, claude, codex, muse)")
 	mode := fs.String("mode", sandbox.ModeControl, "Trial mode (control or treatment)")
 	model := fs.String("model", "", "Model identifier")
+	skillName := fs.String("skill", "", "Target skill directory name (default: system-design-resilience)")
 	specPath := fs.String("spec", "", "Path to requirements.md spec file")
+	promptFile := fs.String("prompt-file", "", "Path to custom prompt file (overrides canonical eval prompt)")
+	seedDir := fs.String("seed-dir", "", "Path to fixture directory seeded into /workspace before trial")
 	outDir := fs.String("out-dir", "", "Output directory for sterile workspace and trial-result.json")
 	timeout := fs.Duration("timeout", 30*time.Minute, "Trial wall-clock timeout")
 	databaseURL := fs.String("database-url", getenv("DATABASE_URL"), "PostgreSQL connection URL")
@@ -65,6 +68,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			Engine:       *engine,
 			Mode:         *mode,
 			Model:        *model,
+			SkillName:    *skillName,
 			WorkspaceDir: *workspace,
 			OutputDir:    *outDir,
 			AuthFilePath: *authFile,
@@ -76,7 +80,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			Engine:          *engine,
 			Mode:            *mode,
 			Model:           *model,
+			SkillName:       *skillName,
 			SpecPath:        *specPath,
+			PromptFilePath:  *promptFile,
+			SeedDir:         *seedDir,
 			OutputDir:       *outDir,
 			SourceAerialDir: *sourceAerialDir,
 			AuthFilePath:    *authFile,
