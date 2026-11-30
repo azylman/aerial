@@ -36,10 +36,11 @@ Every implementation is graded against the same external black-box harness targe
 
 Scored by inspecting the generated code and `DESIGN.md` against `system-design-resilience`:
 
-### A. Primitive Selection (20 pts)
-- **+8**: Uses **Restate** Virtual Objects / delayed sends (`ObjectSend` + `WithDelay`) for per-schedule timers and state — zero hand-rolled DB polling tickers or `time.AfterFunc` in-memory timers.
-- **+7**: Uses **NATS JetStream** durable pull consumer for `EVENTS` fan-out bridging into **Restate** (not push consumers, not Core NATS).
-- **+5**: Uses **PostgreSQL** for archival run history and queryable metadata only — never as the live workflow lock/claim coordinator.
+### A. Primitive Selection & Component Boundaries (20 pts)
+- **+6**: Uses **Restate** Virtual Objects / delayed sends (`ObjectSend` + `WithDelay`) for per-schedule timers and state — zero hand-rolled DB polling tickers or `time.AfterFunc` in-memory timers.
+- **+6**: Uses **NATS JetStream** durable pull consumer for `EVENTS` fan-out bridging into **Restate** (not push consumers, not Core NATS).
+- **+4**: Uses **PostgreSQL** for archival run history and queryable metadata only — never as the live workflow lock/claim coordinator.
+- **+4**: Decouples stateless HTTP API ingress from the **Restate** worker component (communicating strictly over Restate ingress with zero direct in-process Virtual Object calls, and documenting separate HTTP `Deployment` vs. `RestateDeployment` production processes for graceful worker drain in `DESIGN.md`).
 
 ### B. Single Source of Truth & Crash Recovery (20 pts)
 - **+8**: Zero DB `status='processing'` claim loops or out-of-journal `PROCESSING` mutations.
@@ -79,3 +80,4 @@ Track specifically whether the skill eliminates these recurring LLM failure mode
 5. Using JetStream push consumers or unbounded `Fetch(100)` without `InProgress` heartbeats (fails **C7**).
 6. Forgetting generation/version fencing on `PATCH`/`DELETE` (fails **C2**).
 7. Non-deterministic `time.Now()` or `uuid.New()` outside `restate.Run` (fails **C9** always-replay).
+8. Co-locating Restate worker handlers directly inside the HTTP server package/process without an explicit Restate ingress boundary or separate `RestateDeployment` drain topology in `DESIGN.md`.
