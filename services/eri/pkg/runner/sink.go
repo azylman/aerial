@@ -102,17 +102,19 @@ func (s *ThrowawayTurnSink) ResultContext(ctx context.Context) (string, error) {
 
 // BufferingTurnSinkConfig configures the hooks and behavior of a BufferingTurnSink.
 type BufferingTurnSinkConfig struct {
-	OnTurnStarted      func()
-	OnThinking         func()
-	OnStepStarted      func(stepIndex int)
-	OnToolCall         func(toolName, commandName string)
-	OnToolCompleted    func(toolName, mcpServer string, duration time.Duration, status string)
-	OnSkillActivated   func(skillName, source string)
-	OnTextDelta        func(delta string)
-	OnStepText         func(accumulated string)
-	OnComplete         func(res *TurnResult)
-	OnError            func(err error)
-	DisableDeltaRescue bool
+	OnTurnStarted        func()
+	OnThinking           func()
+	OnStepStarted        func(stepIndex int)
+	OnToolCall           func(toolName, commandName string)
+	OnToolCallEvent      func(call ToolCall)
+	OnToolCompleted      func(toolName, mcpServer string, duration time.Duration, status string)
+	OnToolCompletedEvent func(call ToolCall, mcpServer string, duration time.Duration, status string)
+	OnSkillActivated     func(skillName, source string)
+	OnTextDelta          func(delta string)
+	OnStepText           func(accumulated string)
+	OnComplete           func(res *TurnResult)
+	OnError              func(err error)
+	DisableDeltaRescue   bool
 }
 
 // BufferingTurnSink implements TurnSink with text delta accumulation, hooks, and result sync.
@@ -159,6 +161,9 @@ func (s *BufferingTurnSink) OnToolCall(call ToolCall) {
 		s.resetIntermediateBuffer()
 	}
 	runHook2(s.cfg.OnToolCall, call.Name, call.Command)
+	if s.cfg.OnToolCallEvent != nil {
+		s.cfg.OnToolCallEvent(call)
+	}
 }
 
 func (s *BufferingTurnSink) OnToolCompleted(call ToolCall, mcpServer string, duration time.Duration, status string) {
@@ -167,6 +172,9 @@ func (s *BufferingTurnSink) OnToolCompleted(call ToolCall, mcpServer string, dur
 	}
 	if s.cfg.OnToolCompleted != nil {
 		s.cfg.OnToolCompleted(call.Name, mcpServer, duration, status)
+	}
+	if s.cfg.OnToolCompletedEvent != nil {
+		s.cfg.OnToolCompletedEvent(call, mcpServer, duration, status)
 	}
 }
 
