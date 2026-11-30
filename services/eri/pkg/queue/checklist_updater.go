@@ -759,16 +759,8 @@ func (u *ChecklistUpdater) SetFallbackStatusLine(line string) {
 // FinishToolActivity latches the current tool status line for toolLatchDuration before
 // transitioning to the thinking indicator.
 func (u *ChecklistUpdater) FinishToolActivity() {
-	if u == nil {
-		return
-	}
 	u.mu.Lock()
 	if u.stopped || u.finalized || u.handedOff || !u.active {
-		u.mu.Unlock()
-		return
-	}
-	if u.fallbackStatusLine == thinkingStatusLine {
-		u.toolLatchUntil = time.Time{}
 		u.mu.Unlock()
 		return
 	}
@@ -786,9 +778,6 @@ func (u *ChecklistUpdater) FinishToolActivity() {
 
 // SetThinkingIfIdle sets the thinking indicator when no tool activity is active or latched.
 func (u *ChecklistUpdater) SetThinkingIfIdle() {
-	if u == nil {
-		return
-	}
 	u.mu.Lock()
 	if u.stopped || u.finalized || u.handedOff || !u.active || u.fallbackStatusLine != "" || !u.toolLatchUntil.IsZero() {
 		u.mu.Unlock()

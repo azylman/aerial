@@ -348,4 +348,37 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, want)
 		}
 	})
+
+	t.Run("preserves pending prose across OnStepStarted until parent OnToolCall", func(t *testing.T) {
+		t.Parallel()
+		var stepTexts []string
+		sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
+			OnStepText: func(accumulated string) {
+				stepTexts = append(stepTexts, accumulated)
+			},
+		})
+		sink.OnTextDelta("Checking ")
+		sink.OnTextDelta("cluster logs")
+		sink.OnStepStarted(2)
+		sink.OnToolCall(ToolCall{Name: "read_file", ParentID: "sub-1"})
+		if len(stepTexts) != 0 {
+			t.Fatalf("subagent tool call after step boundary must not fire OnStepText, got %#v", stepTexts)
+		}
+		sink.OnToolCall(ToolCall{Name: "run_command", Command: "kubectl logs"})
+		sink.OnToolCompleted(ToolCall{Name: "run_command"}, "native", 10*time.Millisecond, "ok")
+		sink.OnTextDelta("Final answer")
+		sink.OnResult(&TurnResult{Response: "Final answer"})
+
+		res, err := sink.Wait(context.Background())
+		if err != nil {
+			t.Fatalf("Wait error: %v", err)
+		}
+		if res.Response != "Final answer" {
+			t.Errorf("final response = %q, want %q", res.Response, "Final answer")
+		}
+		want := []string{"Checking cluster logs"}
+		if !reflect.DeepEqual(stepTexts, want) {
+			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, want)
+		}
+	})
 }

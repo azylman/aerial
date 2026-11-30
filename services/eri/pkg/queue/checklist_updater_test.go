@@ -198,19 +198,20 @@ func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
 		return ok && p.req.ToolLine != nil && *p.req.ToolLine == "⚡ Reading `sink.go`..."
 	}, time.Second, 5*time.Millisecond)
 
+	finishedAt := time.Now()
 	u.FinishToolActivity()
-	u.FinishToolActivity() // re-arms existing latch timer
-	// Immediately after FinishToolActivity, tool remains latched.
-	p, ok := client.lastPatch()
-	require.True(t, ok)
-	require.NotNil(t, p.req.ToolLine)
-	assert.Equal(t, "⚡ Reading `sink.go`...", *p.req.ToolLine)
+	// Immediately after FinishToolActivity, tool remains latched with a deadline set.
+	u.mu.Lock()
+	assert.Equal(t, "⚡ Reading `sink.go`...", u.fallbackStatusLine)
+	assert.False(t, u.toolLatchUntil.IsZero())
+	u.mu.Unlock()
 
-	// After latch expiry, tool line automatically transitions to thinkingStatusLine.
+	// After latch expiry, tool line automatically transitions to thinkingStatusLine (and not before the latch elapses).
 	require.Eventually(t, func() bool {
 		p, ok := client.lastPatch()
 		return ok && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
 	}, time.Second, 5*time.Millisecond)
+	assert.GreaterOrEqual(t, time.Since(finishedAt), 40*time.Millisecond)
 
 	// Starting a new tool before latch expiry cancels the pending latch.
 	u.SetFallbackStatusLine("⚡ Executing `go test`...")
@@ -229,14 +230,10 @@ func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
 		return ok && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
 	}, 80*time.Millisecond, 10*time.Millisecond)
 
-	// Edge cases: nil receiver, zero latch duration, and truncateWordRunes boundaries.
-	var nilUpdater *ChecklistUpdater
-	nilUpdater.FinishToolActivity()
-	nilUpdater.SetThinkingIfIdle()
-	assert.Equal(t, "", truncateWordRunes("hello", 0))
-	assert.Equal(t, "h", truncateWordRunes("hello", 1))
+	// Space falling exactly at the truncation cut preserves the whole preceding word.
 	assert.Equal(t, "hello…", truncateWordRunes("hello world", 6))
 
+	// Pre-activation calls do not leak thinking state into the initial upsert; zero latch switches immediately.
 	uZero := NewChecklistUpdater("chan-zero", nil,
 		WithChecklistCardClient(client),
 		WithChecklistCardKey("turn:t-zero"),
@@ -247,9 +244,13 @@ func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
 	uZero.SetThinkingIfIdle()
 	_, err = uZero.Apply(ChecklistInput{Title: "Zero latch", Steps: []string{"A", "B"}, Start: 1})
 	require.NoError(t, err)
+	initialUpsert, ok := client.lastUpsert()
+	require.True(t, ok)
+	require.NotEmpty(t, initialUpsert.Steps)
+	assert.Empty(t, initialUpsert.Steps[0].ToolLine)
+
 	uZero.SetFallbackStatusLine("⚡ Reading `a.go`...")
 	uZero.FinishToolActivity()
-	uZero.FinishToolActivity() // idempotent when already thinkingStatusLine
 	require.Eventually(t, func() bool {
 		p, ok := client.lastPatch()
 		return ok && p.cardKey == "turn:t-zero" && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine

@@ -97,15 +97,9 @@ func truncateRunes(s string, maxRunes int) string {
 }
 
 func truncateWordRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
 	runes := []rune(s)
 	if len(runes) <= maxRunes {
 		return s
-	}
-	if maxRunes <= 1 {
-		return string(runes[:maxRunes])
 	}
 	limit := maxRunes - 1
 	if runes[limit] == ' ' {

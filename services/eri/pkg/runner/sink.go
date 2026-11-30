@@ -122,6 +122,7 @@ type BufferingTurnSink struct {
 	cfg                BufferingTurnSinkConfig
 	mu                 sync.Mutex
 	builder            strings.Builder
+	pendingStepText    string
 	emittedAny         bool
 	purgedIntermediate bool
 	resCh              chan *TurnResult
@@ -144,6 +145,20 @@ func (s *BufferingTurnSink) resetIntermediateBuffer() {
 		s.purgedIntermediate = true
 	}
 	s.builder.Reset()
+	s.pendingStepText = ""
+	s.emittedAny = false
+	s.mu.Unlock()
+}
+
+func (s *BufferingTurnSink) stashStepTextAndReset() {
+	s.mu.Lock()
+	if trimmed := strings.TrimSpace(s.builder.String()); trimmed != "" {
+		s.pendingStepText = trimmed
+		s.purgedIntermediate = true
+	} else if s.emittedAny {
+		s.purgedIntermediate = true
+	}
+	s.builder.Reset()
 	s.emittedAny = false
 	s.mu.Unlock()
 }
@@ -151,10 +166,14 @@ func (s *BufferingTurnSink) resetIntermediateBuffer() {
 func (s *BufferingTurnSink) takeStepTextAndReset() string {
 	s.mu.Lock()
 	trimmed := strings.TrimSpace(s.builder.String())
+	if trimmed == "" {
+		trimmed = s.pendingStepText
+	}
 	if trimmed != "" || s.emittedAny {
 		s.purgedIntermediate = true
 	}
 	s.builder.Reset()
+	s.pendingStepText = ""
 	s.emittedAny = false
 	s.mu.Unlock()
 	return trimmed
@@ -164,7 +183,7 @@ func (s *BufferingTurnSink) OnTurnStarted() { runHook0(s.cfg.OnTurnStarted) }
 func (s *BufferingTurnSink) OnThinking()    { runHook0(s.cfg.OnThinking) }
 
 func (s *BufferingTurnSink) OnStepStarted(stepIndex int) {
-	s.resetIntermediateBuffer()
+	s.stashStepTextAndReset()
 	runHook(s.cfg.OnStepStarted, stepIndex)
 }
 
