@@ -3,6 +3,8 @@ package sandbox
 import (
 	"errors"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -10,7 +12,9 @@ const (
 	defaultBwrapPath  = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
 	bwrapHomeDir      = "/tmp/eval-home"
 	bwrapGoPath       = "/tmp/go"
+	bwrapGoModCache   = "/tmp/go/pkg/mod"
 	bwrapGoCache      = "/tmp/gocache"
+	bwrapHostModCache = "/run/host-gomodcache"
 	bwrapTmpfsFlag    = "--tmpfs"
 	sterileShareMount = "/share"
 	bwrapSelfBinPath  = "/run/eval-runner"
@@ -26,9 +30,14 @@ var maskedPrefixes = []string{
 	"/var/run/secrets",
 }
 
-func isUnderMaskedPrefix(p string) bool {
+func isMaskedRoot(p string) bool {
+	return slices.Contains(maskedPrefixes, filepath.Clean(p))
+}
+
+func isUnderMaskedSubpath(p string) bool {
+	clean := filepath.Clean(p)
 	for _, prefix := range maskedPrefixes {
-		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+		if strings.HasPrefix(clean, prefix+"/") {
 			return true
 		}
 	}
@@ -43,7 +52,6 @@ var engineAuthEnvAllowlist = map[string][]string{
 }
 
 var toolchainEnvAllowlist = []string{
-	"GOMODCACHE",
 	"GOTOOLCHAIN",
 	"SSL_CERT_FILE",
 	"SSL_CERT_DIR",
@@ -98,14 +106,24 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		"--setenv", "PATH", pathVal,
 		"--setenv", "HOME", bwrapHomeDir,
 		"--setenv", "GOPATH", bwrapGoPath,
+		"--setenv", "GOMODCACHE", bwrapGoModCache,
 		"--setenv", "GOCACHE", bwrapGoCache,
 		"--setenv", "TERM", "xterm-256color",
 	)
 
+	if hostModCache := strings.TrimSpace(os.Getenv("GOMODCACHE")); hostModCache != "" && !isMaskedRoot(hostModCache) {
+		cleanMod := filepath.Clean(hostModCache)
+		args = append(args,
+			"--ro-bind", cleanMod, bwrapHostModCache,
+			"--setenv", "GOPROXY", "file://"+bwrapHostModCache+"/cache/download,https://proxy.golang.org,direct",
+		)
+	}
+
 	for _, key := range toolchainEnvAllowlist {
 		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
-			if key != "GOTOOLCHAIN" && isUnderMaskedPrefix(val) {
-				args = append(args, "--ro-bind", val, val)
+			if key != "GOTOOLCHAIN" && isUnderMaskedSubpath(val) {
+				cleanVal := filepath.Clean(val)
+				args = append(args, "--ro-bind", cleanVal, cleanVal)
 			}
 			args = append(args, "--setenv", key, val)
 		}

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -53,8 +54,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 		return 2
 	}
 
+	var (
+		res   sandbox.TrialResult
+		err   error
+		label = "eval-runner"
+	)
 	if *inner {
-		res, err := fns.runInner(ctx, sandbox.InnerConfig{
+		label = "eval-runner inner"
+		res, err = fns.runInner(ctx, sandbox.InnerConfig{
 			Engine:       *engine,
 			Mode:         *mode,
 			Model:        *model,
@@ -64,41 +71,30 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			Timeout:      *timeout,
 			SkillSHA:     *skillSHA,
 		}, sandbox.DefaultRunnerDeps())
-		if err != nil {
-			if _, wErr := fmt.Fprintf(stderr, "eval-runner inner failed: %v\n", err); wErr != nil {
-				return 1
-			}
-			return 1
+	} else {
+		cfg := sandbox.TrialConfig{
+			Engine:          *engine,
+			Mode:            *mode,
+			Model:           *model,
+			SpecPath:        *specPath,
+			OutputDir:       *outDir,
+			SourceAerialDir: *sourceAerialDir,
+			AuthFilePath:    *authFile,
+			Timeout:         *timeout,
+			StackEndpoints: sandbox.StackEndpoints{
+				DatabaseURL:         *databaseURL,
+				NATSURL:             *natsURL,
+				RestateIngressURL:   *restateIngressURL,
+				RestateAdminURL:     *restateAdminURL,
+				RestateAdvertiseURL: *restateAdvertiseURL,
+			},
 		}
-		if _, wErr := fmt.Fprintf(stdout, "trial completed: engine=%s mode=%s duration_ms=%d exit_code=%d\n",
-			res.Engine, res.Mode, res.DurationMS, res.ExitCode); wErr != nil {
-			return 1
-		}
-		return res.ExitCode
+		res, err = fns.runTrial(ctx, cfg, sandbox.DefaultRunnerDeps())
 	}
 
-	cfg := sandbox.TrialConfig{
-		Engine:          *engine,
-		Mode:            *mode,
-		Model:           *model,
-		SpecPath:        *specPath,
-		OutputDir:       *outDir,
-		SourceAerialDir: *sourceAerialDir,
-		AuthFilePath:    *authFile,
-		Timeout:         *timeout,
-		StackEndpoints: sandbox.StackEndpoints{
-			DatabaseURL:         *databaseURL,
-			NATSURL:             *natsURL,
-			RestateIngressURL:   *restateIngressURL,
-			RestateAdminURL:     *restateAdminURL,
-			RestateAdvertiseURL: *restateAdvertiseURL,
-		},
-	}
-
-	res, err := fns.runTrial(ctx, cfg, sandbox.DefaultRunnerDeps())
 	if err != nil {
-		if _, wErr := fmt.Fprintf(stderr, "eval-runner failed: %v\n", err); wErr != nil {
-			return 1
+		if _, wErr := fmt.Fprintf(stderr, "%s failed: %v\n", label, err); wErr != nil {
+			log.Printf("%s: write stderr: %v", label, wErr)
 		}
 		return 1
 	}

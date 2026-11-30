@@ -142,16 +142,13 @@ func TestRunCLIDefaultsAndSignals(t *testing.T) {
 		t.Fatalf("runWithSignals() code = %d, want 2", code)
 	}
 
-	// Exercise stdout/stderr write failures returning exit code 1.
+	// Exercise stdout write failures returning exit code 1.
 	writeFailCases := []struct {
 		name string
 		args []string
-		err  error
 	}{
 		{name: "outer stdout fail", args: []string{"--engine", "agy", "--mode", "control", "--spec", "/tmp/req.md", "--out-dir", "/tmp/out"}},
-		{name: "outer stderr fail", args: []string{"--engine", "agy", "--mode", "control", "--spec", "/tmp/req.md", "--out-dir", "/tmp/out"}, err: errors.New("boom")},
 		{name: "inner stdout fail", args: []string{"--inner", "--engine", "agy", "--mode", "control"}},
-		{name: "inner stderr fail", args: []string{"--inner", "--engine", "agy", "--mode", "control"}, err: errors.New("boom")},
 	}
 	for _, tc := range writeFailCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -160,14 +157,14 @@ func TestRunCLIDefaultsAndSignals(t *testing.T) {
 				context.Background(),
 				tc.args,
 				failingWriter{},
-				failingWriter{},
+				io.Discard,
 				nil,
 				runnerFuncs{
 					runTrial: func(_ context.Context, cfg sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
-						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, tc.err
+						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, nil
 					},
 					runInner: func(_ context.Context, cfg sandbox.InnerConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
-						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, tc.err
+						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, nil
 					},
 				},
 			)

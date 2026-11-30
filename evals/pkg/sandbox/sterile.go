@@ -118,6 +118,9 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	if err := os.RemoveAll(shareDir); err != nil {
 		return SterilePaths{}, fmt.Errorf("clean sterile share directory %s: %w", shareDir, err)
 	}
+	if err := os.RemoveAll(workspaceDir); err != nil {
+		return SterilePaths{}, fmt.Errorf("clean sterile workspace directory %s: %w", workspaceDir, err)
+	}
 
 	for _, dir := range []string{
 		shareDir,

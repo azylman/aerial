@@ -411,20 +411,9 @@ func testPrepareSterileTreeSymlinkAndFiles(t *testing.T, srcAerial, specFile str
 		t.Fatalf("unexpected result with file in skills dir: paths=%+v err=%v", paths2, err)
 	}
 
-	// Existing directory at workspace/.env causes writeWorkspaceEnv to fail.
-	envDirOut := filepath.Join(t.TempDir(), "trial-envdir")
-	if mkErr := os.MkdirAll(filepath.Join(envDirOut, "workspace", ".env"), 0o755); mkErr != nil {
-		t.Fatalf("mkdir .env dir: %v", mkErr)
-	}
-	_, err = PrepareSterileTree(TrialConfig{
-		Engine:          "agy",
-		Mode:            ModeControl,
-		SpecPath:        specFile,
-		OutputDir:       envDirOut,
-		SourceAerialDir: srcAerial,
-	})
-	if err == nil {
-		t.Fatal("expected error when workspace/.env is a directory")
+	// Passing a directory path to writeWorkspaceEnv fails.
+	if wErr := writeWorkspaceEnv(t.TempDir(), StackEndpoints{}); wErr == nil {
+		t.Fatal("expected error when .env target is a directory")
 	}
 }
 
@@ -514,5 +503,27 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 	copiedExtra, rErr := os.ReadFile(filepath.Join(filePaths.ShareDir, "aerial", ".agents", "skills", "discord", "alpha", "extra.md"))
 	if rErr != nil || string(copiedExtra) != "extra" {
 		t.Fatalf("copied extra.md = %q, err = %v", string(copiedExtra), rErr)
+	}
+
+	// OutputDir that is an existing file fails cleaning sterile-share.
+	fileOut := filepath.Join(t.TempDir(), "not-a-dir")
+	if wErr := os.WriteFile(fileOut, []byte("x"), 0o644); wErr != nil {
+		t.Fatalf("write fileOut: %v", wErr)
+	}
+	if _, oErr := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       fileOut,
+		SourceAerialDir: fileLinkSkill,
+	}); oErr == nil {
+		t.Fatal("expected error when OutputDir is a regular file")
+	}
+
+	if cErr := copyFile(specFile, "/dev/null/sub/file", 0o644); cErr == nil {
+		t.Fatal("expected copyFile error for impossible destination")
+	}
+	if dErr := copyDirRecursive(filepath.Join(t.TempDir(), "missing"), t.TempDir()); dErr == nil {
+		t.Fatal("expected copyDirRecursive error for missing source")
 	}
 }

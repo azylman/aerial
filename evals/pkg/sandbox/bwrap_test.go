@@ -127,7 +127,8 @@ func TestBuildBwrapArgs(t *testing.T) {
 func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Setenv("GOMODCACHE", "/tmp/gomodcache")
-	t.Setenv("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
+	t.Setenv("SSL_CERT_FILE", "/tmp/ssl/cert.pem")
+	t.Setenv("SSL_CERT_DIR", "/etc/ssl/certs")
 	t.Setenv("GEMINI_API_KEY", "fake-gemini-key")
 
 	args, err := BuildBwrapArgs(
@@ -142,10 +143,12 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
 		"--ro-bind /tmp/eval-runner /run/eval-runner",
-		"--ro-bind /tmp/gomodcache /tmp/gomodcache",
+		"--ro-bind /tmp/gomodcache /run/host-gomodcache",
+		"--ro-bind /tmp/ssl/cert.pem /tmp/ssl/cert.pem",
 		"--setenv PATH " + defaultBwrapPath,
-		"--setenv GOMODCACHE /tmp/gomodcache",
-		"--setenv SSL_CERT_FILE /etc/ssl/certs/ca-certificates.crt",
+		"--setenv GOMODCACHE " + bwrapGoModCache,
+		"--setenv GOPROXY file:///run/host-gomodcache/cache/download,https://proxy.golang.org,direct",
+		"--setenv SSL_CERT_FILE /tmp/ssl/cert.pem",
 		"--setenv GEMINI_API_KEY fake-gemini-key",
 		"-- /run/eval-runner --inner",
 	} {
@@ -153,7 +156,21 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 			t.Fatalf("expected %q in %s", want, joined)
 		}
 	}
-	if strings.Contains(joined, "--ro-bind /etc/ssl/certs/ca-certificates.crt") {
-		t.Fatalf("did not expect --ro-bind for unmasked SSL_CERT_FILE in %s", joined)
+	if strings.Contains(joined, "--ro-bind /etc/ssl/certs") {
+		t.Fatalf("did not expect --ro-bind for unmasked SSL_CERT_DIR in %s", joined)
+	}
+	// Exact masked root GOMODCACHE=/data must not be rebound.
+	t.Setenv("GOMODCACHE", "/data")
+	rootArgs, rootErr := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "agy"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	if rootErr != nil {
+		t.Fatalf("BuildBwrapArgs() root GOMODCACHE error = %v", rootErr)
+	}
+	if strings.Contains(strings.Join(rootArgs, " "), "--ro-bind /data") {
+		t.Fatalf("did not expect --ro-bind for exact masked root /data in %v", rootArgs)
 	}
 }

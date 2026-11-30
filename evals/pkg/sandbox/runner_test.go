@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,16 +17,12 @@ import (
 )
 
 type fakeSyncer struct {
-	err        error
-	called     bool
-	seenConfig *config.ConfigData
+	err    error
+	called bool
 }
 
-func (f *fakeSyncer) Sync(_ context.Context, cfg *config.Config) error {
+func (f *fakeSyncer) Sync(_ context.Context, _ *config.Config) error {
 	f.called = true
-	if cfg != nil {
-		f.seenConfig = cfg.Current()
-	}
 	return f.err
 }
 
@@ -258,7 +255,14 @@ func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
 	if !strings.Contains(pool.gotPrompt, "/workspace/.env") {
 		t.Fatalf("expected canonical prompt to mention /workspace/.env, got %q", pool.gotPrompt)
 	}
+	if pool.gotTarget != "eval-"+tc.engine || pool.gotCfg.Engine != tc.engine || pool.gotCfg.Cwd != ws || pool.gotCfg.GeminiHomeDir != filepath.Join(root, "data", "runtimes", "discord") {
+		t.Fatalf("unexpected pool wiring: target=%q cfg=%+v", pool.gotTarget, pool.gotCfg)
+	}
+	assertDiskTrialResult(t, ws, tc)
+}
 
+func assertDiskTrialResult(t *testing.T, ws string, tc runInnerCase) {
+	t.Helper()
 	raw, readErr := os.ReadFile(filepath.Join(ws, trialResultFilename))
 	if readErr != nil {
 		t.Fatalf("read trial-result.json: %v", readErr)
@@ -270,11 +274,16 @@ func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
 	if disk.DurationMS != 250 {
 		t.Fatalf("DurationMS = %d, want 250", disk.DurationMS)
 	}
+	if disk.SkillSHA != "abc123" || !slices.Equal(disk.SymlinkedSkills, []string{"alpha"}) {
+		t.Fatalf("unexpected skills metadata in disk result: sha=%q skills=%v", disk.SkillSHA, disk.SymlinkedSkills)
+	}
 	if tc.turnErr != nil {
 		if disk.Usage.InputTokens != 42 || disk.Error == "" {
 			t.Fatalf("expected error usage=42 and non-empty error in %+v", disk)
 		}
-	} else if disk.FinalResponseSummary != tc.response || disk.Usage.TotalTokens != 150 {
+		return
+	}
+	if disk.FinalResponseSummary != tc.response || disk.Usage.TotalTokens != 150 {
 		t.Fatalf("unexpected success disk result: %+v", disk)
 	}
 }
@@ -559,6 +568,56 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 	}
 }
 
+func TestRunTrialReuseClearsWorkspace(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "req.md")
+	if wErr := os.WriteFile(specFile, []byte("# Spec"), 0o644); wErr != nil {
+		t.Fatalf("write spec: %v", wErr)
+	}
+	// Reusing outDir for a failing control run after a treatment run must not leak solution files or old results.
+	reuseOut := filepath.Join(t.TempDir(), "reuse-out")
+	if _, tErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		OutputDir:       reuseOut,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			if wErr := os.WriteFile(filepath.Join(reuseOut, "workspace", "main.go"), []byte("package main"), 0o644); wErr != nil {
+				return 1, wErr
+			}
+			return 0, writeTrialResult(filepath.Join(reuseOut, "workspace", trialResultFilename), TrialResult{
+				Engine:               "agy",
+				Mode:                 ModeTreatment,
+				Usage:                runner.AgyUsage{TotalTokens: 999},
+				FinalResponseSummary: "treatment solution",
+			})
+		},
+	}); tErr != nil {
+		t.Fatalf("treatment RunTrial failed: %v", tErr)
+	}
+	ctrlRes, ctrlErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       reuseOut,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin:   func() (string, error) { return "/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) { return 2, errors.New("failed before write") },
+	})
+	if ctrlErr == nil || ctrlRes.Mode != ModeControl || ctrlRes.FinalResponseSummary != "" || ctrlRes.Usage.TotalTokens != 0 {
+		t.Fatalf("expected clean fallback result on reused outDir, got %+v err=%v", ctrlRes, ctrlErr)
+	}
+	if _, statErr := os.Stat(filepath.Join(reuseOut, "workspace", "main.go")); !os.IsNotExist(statErr) {
+		t.Fatalf("expected previous treatment main.go to be removed from reused workspace")
+	}
+}
+
 type errClosePoolRunner struct {
 	res *runner.TurnResult
 }
@@ -605,9 +664,17 @@ func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
 		}
 	}()
 
-	if _, err := adapter.RunTurn(context.Background(), "eval-agy", "hello"); err == nil {
+	_, err := adapter.RunTurn(context.Background(), "eval-agy", "hello")
+	if err == nil {
 		t.Fatal("expected error when fake daemon closes stdout before result")
 	}
+	if strings.Contains(err.Error(), "acquire lease") {
+		t.Fatalf("expected post-lease execution error, got %v", err)
+	}
+}
+
+func TestRunInnerAndArtifactErrors(t *testing.T) {
+	t.Parallel()
 
 	// RunInner with unwritable OutputDir and non-empty directory at hooks.json.
 	if _, rErr := RunInner(context.Background(), InnerConfig{
@@ -700,6 +767,18 @@ func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
 		SelfBin: func() (string, error) { return "", nil },
 	}); rErr == nil {
 		t.Fatal("expected error when SelfBin returns empty string")
+	}
+
+	// RunInner with empty WorkspaceDir defaults to /workspace before provisioner check.
+	if _, wErr := RunInner(context.Background(), InnerConfig{
+		Engine: "agy",
+		Mode:   ModeControl,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return nil, errors.New("prov fail")
+		},
+	}); wErr == nil {
+		t.Fatal("expected provisioner error for empty WorkspaceDir")
 	}
 
 	// RunTrial when OutputDir/trial-result.json is a directory fails writeTrialResult.
