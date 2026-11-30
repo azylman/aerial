@@ -3,6 +3,7 @@ package pgutil
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,6 +21,9 @@ func NewPool(ctx context.Context, dsn string, opts PoolOptions) (*pgxpool.Pool, 
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse postgres url: %w", err)
+	}
+	if hasTLSConfig(cfg.ConnConfig) && !strings.Contains(dsn, "pool_max_conn_lifetime") {
+		cfg.MaxConnLifetime = defaultTLSMaxConnLifetime
 	}
 	cfg.ConnConfig.Tracer = NewQueryTracer()
 	cfg.MaxConns, cfg.MinConns = opts.MaxConns, opts.MinConns
