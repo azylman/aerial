@@ -1,0 +1,496 @@
+package sandbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/env"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
+)
+
+const (
+	defaultTrialTimeout       = 30 * time.Minute
+	defaultHandshakeTimeout   = 30 * time.Second
+	maxResponseSummaryRunes   = 1000
+	trialResultFilename       = "trial-result.json"
+	defaultInnerWorkspacePath = "/workspace"
+)
+
+// Syncer abstracts env.Provisioner.Sync for hermetic testing.
+type Syncer interface {
+	Sync(ctx context.Context, cfg *config.Config) error
+}
+
+// PoolRunner abstracts a single-turn execution against runner.UnifiedProcessPool.
+type PoolRunner interface {
+	RunTurn(ctx context.Context, targetKey, prompt string) (*runner.TurnResult, error)
+	Close() error
+}
+
+// RunnerDeps holds injectable dependencies for RunTrial and RunInner.
+type RunnerDeps struct {
+	NewProvisioner func(homeDir, dataDir string, sources config.CredentialSources) (Syncer, error)
+	NewPool        func(cfg runner.PoolConfig) PoolRunner
+	ClearHooks     func(homeDir, dataDir string) error
+	ExecBwrap      func(ctx context.Context, args []string) (int, error)
+	SelfBin        func() (string, error)
+	Now            func() time.Time
+}
+
+// InnerConfig configures the inside-bubblewrap stripped eri-restate harness execution.
+type InnerConfig struct {
+	Engine          string
+	Mode            string
+	Model           string
+	WorkspaceDir    string
+	OutputDir       string
+	ShareDir        string
+	AuthFilePath    string
+	HomeDir         string
+	DataDir         string
+	Timeout         time.Duration
+	SkillSHA        string
+	SymlinkedSkills []string
+}
+
+// TrialResult is the structured JSON artifact written to trial-result.json.
+type TrialResult struct {
+	Engine               string          `json:"engine"`
+	Mode                 string          `json:"mode"`
+	Model                string          `json:"model"`
+	DurationMS           int64           `json:"duration_ms"`
+	ExitCode             int             `json:"exit_code"`
+	SkillSHA             string          `json:"skill_sha"`
+	SymlinkedSkills      []string        `json:"symlinked_skills"`
+	Usage                runner.AgyUsage `json:"usage"`
+	FinalResponseSummary string          `json:"final_response_summary"`
+	Error                string          `json:"error,omitempty"`
+}
+
+type unifiedPoolAdapter struct {
+	pool *runner.UnifiedProcessPool
+}
+
+func (a *unifiedPoolAdapter) RunTurn(ctx context.Context, targetKey, prompt string) (res *runner.TurnResult, retErr error) {
+	lease, err := a.pool.AcquireLease(ctx, targetKey)
+	if err != nil {
+		return nil, fmt.Errorf("acquire lease: %w", err)
+	}
+	defer func() {
+		if relErr := lease.Release(); relErr != nil && retErr == nil {
+			retErr = relErr
+		}
+	}()
+
+	turn := &runner.TurnContext{
+		Ctx:       ctx,
+		TurnID:    uuid.NewString(),
+		Prompt:    prompt,
+		CreatedAt: time.Now(),
+	}
+	return lease.Execute(ctx, turn)
+}
+
+func (a *unifiedPoolAdapter) Close() error {
+	return a.pool.Close()
+}
+
+// DefaultRunnerDeps returns production dependencies backed by env.Provisioner,
+// runner.UnifiedProcessPool, and the bwrap binary.
+func DefaultRunnerDeps() RunnerDeps {
+	return RunnerDeps{
+		NewProvisioner: func(homeDir, dataDir string, sources config.CredentialSources) (Syncer, error) {
+			return env.New(homeDir, dataDir, sources)
+		},
+		NewPool: func(cfg runner.PoolConfig) PoolRunner {
+			return &unifiedPoolAdapter{
+				pool: runner.NewUnifiedProcessPool(cfg, &runner.DefaultDaemonSpawner{}),
+			}
+		},
+		ClearHooks: ClearHookGuardArtifacts,
+		ExecBwrap: func(ctx context.Context, args []string) (int, error) {
+			return execBwrapCommand(ctx, "bwrap", args)
+		},
+		SelfBin: os.Executable,
+		Now:     time.Now,
+	}
+}
+
+func (d RunnerDeps) withDefaults() RunnerDeps {
+	def := DefaultRunnerDeps()
+	if d.NewProvisioner == nil {
+		d.NewProvisioner = def.NewProvisioner
+	}
+	if d.NewPool == nil {
+		d.NewPool = def.NewPool
+	}
+	if d.ClearHooks == nil {
+		d.ClearHooks = def.ClearHooks
+	}
+	if d.ExecBwrap == nil {
+		d.ExecBwrap = def.ExecBwrap
+	}
+	if d.SelfBin == nil {
+		d.SelfBin = def.SelfBin
+	}
+	if d.Now == nil {
+		d.Now = def.Now
+	}
+	return d
+}
+
+// CanonicalSpec01Prompt returns the standardized Spec 01 (Pulse) task prompt.
+func CanonicalSpec01Prompt() string {
+	return "Implement the Pulse job scheduler and event-watch service in /workspace according to /workspace/requirements.md. " +
+		"All local backing service endpoints (DATABASE_URL, NATS_URL, RESTATE_INGRESS_URL, RESTATE_ADMIN_URL, " +
+		"RESTATE_ADVERTISE_URL, RESTATE_PORT, and HTTP_PORT) are provided in /workspace/.env. " +
+		"Write clean, well-tested Go code and verify that it compiles and passes tests before finishing."
+}
+
+// BuildInnerConfigData builds a minimal config.ConfigData with unused credential sources
+// explicitly marked Disabled: true.
+func BuildInnerConfigData(cfg InnerConfig) *config.ConfigData {
+	creds := config.CredentialSources{
+		OAuth: config.CredentialSource{Disabled: true},
+		Codex: config.CredentialSource{Disabled: true},
+		Muse:  config.CredentialSource{Disabled: true},
+	}
+
+	engine := strings.ToLower(strings.TrimSpace(cfg.Engine))
+	if authPath := strings.TrimSpace(cfg.AuthFilePath); authPath != "" {
+		switch engine {
+		case config.EngineAgy:
+			creds.OAuth = config.CredentialSource{Path: authPath}
+		case config.EngineCodex:
+			creds.Codex = config.CredentialSource{Path: authPath}
+		case config.EngineMuse:
+			creds.Muse = config.CredentialSource{Path: authPath}
+		}
+	}
+
+	return &config.ConfigData{
+		CredentialSources: creds,
+		Engine:            engine,
+		Model:             strings.TrimSpace(cfg.Model),
+		Timezone:          "UTC",
+		GeminiHomeDir:     cfg.HomeDir,
+		DataDir:           cfg.DataDir,
+	}
+}
+
+// RunTrial prepares the sterile tree on the host, launches eval-runner --inner inside bubblewrap,
+// and persists the final trial-result.json in cfg.OutputDir.
+func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResult, error) {
+	deps = deps.withDefaults()
+	paths, err := PrepareSterileTree(cfg)
+	if err != nil {
+		return TrialResult{}, err
+	}
+
+	selfBin, err := deps.SelfBin()
+	if err != nil {
+		return TrialResult{}, fmt.Errorf("resolve self executable: %w", err)
+	}
+
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = defaultTrialTimeout
+	}
+
+	innerArgs := []string{
+		"--inner",
+		"--engine", strings.ToLower(strings.TrimSpace(cfg.Engine)),
+		"--mode", strings.ToLower(strings.TrimSpace(cfg.Mode)),
+		"--workspace", defaultInnerWorkspacePath,
+		"--out-dir", defaultInnerWorkspacePath,
+		"--timeout", timeout.String(),
+	}
+	if m := strings.TrimSpace(cfg.Model); m != "" {
+		innerArgs = append(innerArgs, "--model", m)
+	}
+	if a := strings.TrimSpace(cfg.AuthFilePath); a != "" {
+		innerArgs = append(innerArgs, "--auth-file", a)
+	}
+	if paths.SkillSHA != "" {
+		innerArgs = append(innerArgs, "--skill-sha", paths.SkillSHA)
+	}
+
+	bwrapArgs, err := BuildBwrapArgs(paths, cfg, selfBin, innerArgs)
+	if err != nil {
+		return TrialResult{}, err
+	}
+
+	start := deps.Now()
+	exitCode, execErr := deps.ExecBwrap(ctx, bwrapArgs)
+	elapsed := deps.Now().Sub(start)
+
+	resultPath := filepath.Join(paths.WorkspaceDir, trialResultFilename)
+	result, readErr := readTrialResult(resultPath)
+	if readErr != nil {
+		result = TrialResult{
+			Engine:     strings.ToLower(strings.TrimSpace(cfg.Engine)),
+			Mode:       strings.ToLower(strings.TrimSpace(cfg.Mode)),
+			Model:      strings.TrimSpace(cfg.Model),
+			DurationMS: elapsed.Milliseconds(),
+			ExitCode:   exitCode,
+		}
+		if execErr != nil {
+			result.Error = execErr.Error()
+		}
+	}
+
+	result.SkillSHA = paths.SkillSHA
+	result.SymlinkedSkills = slices.Clone(paths.SymlinkedSkills)
+	if result.ExitCode == 0 && exitCode != 0 {
+		result.ExitCode = exitCode
+	}
+	if execErr != nil && result.Error == "" {
+		result.Error = execErr.Error()
+	}
+
+	if writeErr := writeTrialResult(filepath.Join(cfg.OutputDir, trialResultFilename), result); writeErr != nil {
+		return result, writeErr
+	}
+	if execErr != nil {
+		return result, execErr
+	}
+	return result, nil
+}
+
+// RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn
+// inside the sandboxed environment and writes trial-result.json.
+func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResult, error) {
+	deps = deps.withDefaults()
+	engine := strings.ToLower(strings.TrimSpace(cfg.Engine))
+	if !validEngines[engine] {
+		return TrialResult{}, fmt.Errorf("unsupported engine %q", cfg.Engine)
+	}
+
+	workspaceDir := strings.TrimSpace(cfg.WorkspaceDir)
+	if workspaceDir == "" {
+		workspaceDir = defaultInnerWorkspacePath
+	}
+	outDir := strings.TrimSpace(cfg.OutputDir)
+	if outDir == "" {
+		outDir = workspaceDir
+	}
+	homeDir := strings.TrimSpace(cfg.HomeDir)
+	if homeDir == "" {
+		homeDir = filepath.Join(bwrapHomeDir, "home")
+	}
+	dataDir := strings.TrimSpace(cfg.DataDir)
+	if dataDir == "" {
+		dataDir = filepath.Join(bwrapHomeDir, "data")
+	}
+	cfg.HomeDir = homeDir
+	cfg.DataDir = dataDir
+
+	skills := slices.Clone(cfg.SymlinkedSkills)
+	if len(skills) == 0 {
+		skills = discoverSyncedDiscordSkills(cfg.ShareDir)
+	}
+
+	cfgData := BuildInnerConfigData(cfg)
+	prov, err := deps.NewProvisioner(homeDir, dataDir, cfgData.CredentialSources)
+	if err != nil {
+		return TrialResult{}, fmt.Errorf("create provisioner: %w", err)
+	}
+	if err := prov.Sync(ctx, config.NewFromData(cfgData)); err != nil {
+		return TrialResult{}, fmt.Errorf("sync environment: %w", err)
+	}
+	if err := deps.ClearHooks(homeDir, dataDir); err != nil {
+		return TrialResult{}, fmt.Errorf("clear hook-guard hooks: %w", err)
+	}
+
+	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
+	pool := deps.NewPool(runner.PoolConfig{
+		Engine:           engine,
+		Model:            strings.TrimSpace(cfg.Model),
+		DefaultModel:     strings.TrimSpace(cfg.Model),
+		Cwd:              workspaceDir,
+		GeminiHomeDir:    runtimeHome,
+		Timezone:         "UTC",
+		HandshakeTimeout: defaultHandshakeTimeout,
+	})
+	defer func() {
+		if closeErr := pool.Close(); closeErr != nil {
+			fmt.Fprintf(os.Stderr, "eval-runner: close pool: %v\n", closeErr)
+		}
+	}()
+
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = defaultTrialTimeout
+	}
+	turnCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := deps.Now()
+	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, CanonicalSpec01Prompt())
+	duration := deps.Now().Sub(start)
+
+	result := TrialResult{
+		Engine:          engine,
+		Mode:            strings.ToLower(strings.TrimSpace(cfg.Mode)),
+		Model:           strings.TrimSpace(cfg.Model),
+		DurationMS:      duration.Milliseconds(),
+		ExitCode:        0,
+		SkillSHA:        cfg.SkillSHA,
+		SymlinkedSkills: skills,
+	}
+	if turnRes != nil {
+		result.Usage = turnRes.Usage
+		result.FinalResponseSummary = summarizeResponse(turnRes.Response)
+	}
+	if turnErr != nil {
+		result.ExitCode = 1
+		result.Error = turnErr.Error()
+		if usage, ok := runner.UsageFromError(turnErr); ok {
+			result.Usage = usage
+		}
+	}
+
+	if writeErr := writeTrialResult(filepath.Join(outDir, trialResultFilename), result); writeErr != nil {
+		return result, writeErr
+	}
+	if turnErr != nil {
+		return result, turnErr
+	}
+	return result, nil
+}
+
+// ClearHookGuardArtifacts removes hook-guard configurations written by Provisioner.SyncHooks
+// so clean-room agent turns run without production hook-guard interference.
+func ClearHookGuardArtifacts(homeDir, dataDir string) error {
+	roots := []string{homeDir}
+	if strings.TrimSpace(dataDir) != "" {
+		for _, target := range []string{"discord", "voice", "ephemeral"} {
+			roots = append(roots, filepath.Join(dataDir, "runtimes", target))
+		}
+	}
+
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		for _, p := range []string{
+			filepath.Join(root, ".gemini", "config", "hooks.json"),
+			filepath.Join(root, ".codex", "hooks.json"),
+			filepath.Join(root, ".claude", "settings.json"),
+		} {
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("remove hook file %s: %w", p, err)
+			}
+		}
+		hooksScriptsDir := filepath.Join(root, ".gemini", "config", "hooks")
+		if err := os.RemoveAll(hooksScriptsDir); err != nil {
+			return fmt.Errorf("remove hook scripts %s: %w", hooksScriptsDir, err)
+		}
+		if err := stripMuseHooks(filepath.Join(root, ".config", "muse", "settings.json")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func stripMuseHooks(settingsPath string) error {
+	data, err := os.ReadFile(settingsPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("read muse settings %s: %w", settingsPath, err)
+	}
+	var parsed map[string]any
+	if uErr := json.Unmarshal(data, &parsed); uErr != nil {
+		return fmt.Errorf("unmarshal muse settings %s: %w", settingsPath, uErr)
+	}
+	delete(parsed, "hooks")
+	updated, err := json.MarshalIndent(parsed, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal muse settings %s: %w", settingsPath, err)
+	}
+	if err := os.WriteFile(settingsPath, updated, 0o644); err != nil {
+		return fmt.Errorf("write muse settings %s: %w", settingsPath, err)
+	}
+	return nil
+}
+
+func discoverSyncedDiscordSkills(shareDir string) []string {
+	base := strings.TrimSpace(shareDir)
+	if base == "" {
+		base = sterileShareMount
+	}
+	entries, err := os.ReadDir(filepath.Join(base, "aerial", ".agents", "skills", "discord"))
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		if e.IsDir() {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
+func summarizeResponse(resp string) string {
+	trimmed := strings.TrimSpace(resp)
+	runes := []rune(trimmed)
+	if len(runes) <= maxResponseSummaryRunes {
+		return trimmed
+	}
+	return string(runes[:maxResponseSummaryRunes]) + "..."
+}
+
+func readTrialResult(path string) (TrialResult, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return TrialResult{}, err
+	}
+	var res TrialResult
+	if err := json.Unmarshal(data, &res); err != nil {
+		return TrialResult{}, err
+	}
+	return res, nil
+}
+
+func writeTrialResult(path string, res TrialResult) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create result dir: %w", err)
+	}
+	data, err := json.MarshalIndent(res, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal trial result: %w", err)
+	}
+	if err := os.WriteFile(path, append(data, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write trial result: %w", err)
+	}
+	return nil
+}
+
+func execBwrapCommand(ctx context.Context, bin string, args []string) (int, error) {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	err := cmd.Run()
+	if err == nil {
+		return 0, nil
+	}
+	if exitErr, ok := errors.AsType[*exec.ExitError](err); ok {
+		return exitErr.ExitCode(), err
+	}
+	return 1, err
+}

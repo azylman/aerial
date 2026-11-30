@@ -1,0 +1,758 @@
+package sandbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/azylman/aerial/services/eri/pkg/config"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
+)
+
+type fakeSyncer struct {
+	err        error
+	called     bool
+	seenConfig *config.ConfigData
+}
+
+func (f *fakeSyncer) Sync(_ context.Context, cfg *config.Config) error {
+	f.called = true
+	if cfg != nil {
+		f.seenConfig = cfg.Current()
+	}
+	return f.err
+}
+
+type fakePoolRunner struct {
+	res       *runner.TurnResult
+	err       error
+	closed    bool
+	gotTarget string
+	gotPrompt string
+	gotCfg    runner.PoolConfig
+}
+
+func (f *fakePoolRunner) RunTurn(_ context.Context, targetKey, prompt string) (*runner.TurnResult, error) {
+	f.gotTarget = targetKey
+	f.gotPrompt = prompt
+	return f.res, f.err
+}
+
+func (f *fakePoolRunner) Close() error {
+	f.closed = true
+	return nil
+}
+
+func TestBuildInnerConfigData(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name              string
+		cfg               InnerConfig
+		wantOAuthDisabled bool
+		wantOAuthPath     string
+		wantCodexDisabled bool
+		wantCodexPath     string
+		wantMuseDisabled  bool
+		wantMusePath      string
+	}{
+		{
+			name:              "agy with auth file",
+			cfg:               InnerConfig{Engine: "agy", AuthFilePath: "/secrets/oauth"},
+			wantOAuthDisabled: false,
+			wantOAuthPath:     "/secrets/oauth",
+			wantCodexDisabled: true,
+			wantMuseDisabled:  true,
+		},
+		{
+			name:              "codex with auth file",
+			cfg:               InnerConfig{Engine: "codex", AuthFilePath: "/secrets/codex.json"},
+			wantOAuthDisabled: true,
+			wantCodexDisabled: false,
+			wantCodexPath:     "/secrets/codex.json",
+			wantMuseDisabled:  true,
+		},
+		{
+			name:              "muse with auth file",
+			cfg:               InnerConfig{Engine: "muse", AuthFilePath: "/secrets/muse.json"},
+			wantOAuthDisabled: true,
+			wantCodexDisabled: true,
+			wantMuseDisabled:  false,
+			wantMusePath:      "/secrets/muse.json",
+		},
+		{
+			name:              "claude disables all file sources",
+			cfg:               InnerConfig{Engine: "claude", AuthFilePath: "/secrets/ignored"},
+			wantOAuthDisabled: true,
+			wantCodexDisabled: true,
+			wantMuseDisabled:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := BuildInnerConfigData(tc.cfg)
+			if got.CredentialSources.OAuth.Disabled != tc.wantOAuthDisabled || got.CredentialSources.OAuth.Path != tc.wantOAuthPath {
+				t.Fatalf("OAuth = %+v, want disabled=%v path=%q", got.CredentialSources.OAuth, tc.wantOAuthDisabled, tc.wantOAuthPath)
+			}
+			if got.CredentialSources.Codex.Disabled != tc.wantCodexDisabled || got.CredentialSources.Codex.Path != tc.wantCodexPath {
+				t.Fatalf("Codex = %+v, want disabled=%v path=%q", got.CredentialSources.Codex, tc.wantCodexDisabled, tc.wantCodexPath)
+			}
+			if got.CredentialSources.Muse.Disabled != tc.wantMuseDisabled || got.CredentialSources.Muse.Path != tc.wantMusePath {
+				t.Fatalf("Muse = %+v, want disabled=%v path=%q", got.CredentialSources.Muse, tc.wantMuseDisabled, tc.wantMusePath)
+			}
+		})
+	}
+}
+
+func TestClearHookGuardArtifacts(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	homeDir := filepath.Join(root, "home")
+	dataDir := filepath.Join(root, "data")
+	runtimeDiscord := filepath.Join(dataDir, "runtimes", "discord")
+
+	for _, base := range []string{homeDir, runtimeDiscord} {
+		for _, rel := range []string{
+			".gemini/config/hooks.json",
+			".gemini/config/hooks/pre.sh",
+			".codex/hooks.json",
+			".claude/settings.json",
+		} {
+			p := filepath.Join(base, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatalf("mkdir %s: %v", p, err)
+			}
+			if err := os.WriteFile(p, []byte("hook"), 0o644); err != nil {
+				t.Fatalf("write %s: %v", p, err)
+			}
+		}
+		musePath := filepath.Join(base, ".config", "muse", "settings.json")
+		if err := os.MkdirAll(filepath.Dir(musePath), 0o755); err != nil {
+			t.Fatalf("mkdir muse: %v", err)
+		}
+		if err := os.WriteFile(musePath, []byte(`{"mcpServers":{"k":{}},"hooks":{"PreToolUse":[]}}`), 0o644); err != nil {
+			t.Fatalf("write muse: %v", err)
+		}
+	}
+
+	if err := ClearHookGuardArtifacts(homeDir, dataDir); err != nil {
+		t.Fatalf("ClearHookGuardArtifacts() error = %v", err)
+	}
+
+	for _, base := range []string{homeDir, runtimeDiscord} {
+		for _, rel := range []string{
+			".gemini/config/hooks.json",
+			".gemini/config/hooks",
+			".codex/hooks.json",
+			".claude/settings.json",
+		} {
+			p := filepath.Join(base, filepath.FromSlash(rel))
+			if _, err := os.Stat(p); !os.IsNotExist(err) {
+				t.Fatalf("expected %s to be removed", p)
+			}
+		}
+		museBytes, err := os.ReadFile(filepath.Join(base, ".config", "muse", "settings.json"))
+		if err != nil {
+			t.Fatalf("read muse settings: %v", err)
+		}
+		if strings.Contains(string(museBytes), `"hooks"`) {
+			t.Fatalf("expected hooks stripped from muse settings: %s", string(museBytes))
+		}
+		if !strings.Contains(string(museBytes), `"mcpServers"`) {
+			t.Fatalf("expected mcpServers preserved in muse settings: %s", string(museBytes))
+		}
+	}
+}
+
+type runInnerCase struct {
+	name         string
+	engine       string
+	mode         string
+	response     string
+	turnErr      error
+	syncErr      error
+	provErr      error
+	clearErr     error
+	wantExitCode int
+	wantErr      bool
+}
+
+func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
+	t.Helper()
+	root := t.TempDir()
+	ws := filepath.Join(root, "workspace")
+	share := filepath.Join(root, "share")
+	skillDir := filepath.Join(share, "aerial", ".agents", "skills", "discord", "alpha")
+	if err := os.MkdirAll(skillDir, 0o755); err != nil {
+		t.Fatalf("mkdir skill: %v", err)
+	}
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatalf("mkdir ws: %v", err)
+	}
+
+	syncer := &fakeSyncer{err: tc.syncErr}
+	pool := &fakePoolRunner{
+		res: &runner.TurnResult{
+			Response: tc.response,
+			Usage:    runner.AgyUsage{InputTokens: 100, OutputTokens: 50, TotalTokens: 150},
+		},
+		err: tc.turnErr,
+	}
+
+	ticks := 0
+	baseTime := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	deps := RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			if tc.provErr != nil {
+				return nil, tc.provErr
+			}
+			return syncer, nil
+		},
+		NewPool: func(cfg runner.PoolConfig) PoolRunner {
+			pool.gotCfg = cfg
+			return pool
+		},
+		ClearHooks: func(_, _ string) error {
+			return tc.clearErr
+		},
+		Now: func() time.Time {
+			ticks++
+			return baseTime.Add(time.Duration(ticks) * 250 * time.Millisecond)
+		},
+	}
+
+	res, err := RunInner(context.Background(), InnerConfig{
+		Engine:       tc.engine,
+		Mode:         tc.mode,
+		Model:        "test-model",
+		WorkspaceDir: ws,
+		OutputDir:    ws,
+		ShareDir:     share,
+		HomeDir:      filepath.Join(root, "home"),
+		DataDir:      filepath.Join(root, "data"),
+		Timeout:      5 * time.Minute,
+		SkillSHA:     "abc123",
+	}, deps)
+
+	if (err != nil) != tc.wantErr {
+		t.Fatalf("RunInner() error = %v, wantErr = %v", err, tc.wantErr)
+	}
+	if tc.wantErr && tc.turnErr == nil {
+		return
+	}
+	if res.ExitCode != tc.wantExitCode {
+		t.Fatalf("ExitCode = %d, want %d", res.ExitCode, tc.wantExitCode)
+	}
+	if !syncer.called || !pool.closed {
+		t.Fatalf("expected syncer.called=%v and pool.closed=%v", syncer.called, pool.closed)
+	}
+	if !strings.Contains(pool.gotPrompt, "/workspace/.env") {
+		t.Fatalf("expected canonical prompt to mention /workspace/.env, got %q", pool.gotPrompt)
+	}
+
+	raw, readErr := os.ReadFile(filepath.Join(ws, trialResultFilename))
+	if readErr != nil {
+		t.Fatalf("read trial-result.json: %v", readErr)
+	}
+	var disk TrialResult
+	if uErr := json.Unmarshal(raw, &disk); uErr != nil {
+		t.Fatalf("unmarshal trial-result.json: %v", uErr)
+	}
+	if disk.DurationMS != 250 {
+		t.Fatalf("DurationMS = %d, want 250", disk.DurationMS)
+	}
+}
+
+func TestRunInner(t *testing.T) {
+	t.Parallel()
+
+	cases := []runInnerCase{
+		{
+			name:         "successful treatment turn",
+			engine:       "agy",
+			mode:         ModeTreatment,
+			response:     "Implemented Pulse in /workspace",
+			wantExitCode: 0,
+		},
+		{
+			name:         "turn error with usage",
+			engine:       "claude",
+			mode:         ModeControl,
+			turnErr:      &runner.TurnError{Err: errors.New("timeout"), Usage: runner.AgyUsage{InputTokens: 42, OutputTokens: 10}},
+			wantExitCode: 1,
+			wantErr:      true,
+		},
+		{
+			name:    "unsupported engine",
+			engine:  "bogus",
+			mode:    ModeControl,
+			wantErr: true,
+		},
+		{
+			name:    "provisioner creation failure",
+			engine:  "agy",
+			mode:    ModeControl,
+			provErr: errors.New("bad creds"),
+			wantErr: true,
+		},
+		{
+			name:    "sync failure",
+			engine:  "agy",
+			mode:    ModeControl,
+			syncErr: errors.New("sync failed"),
+			wantErr: true,
+		},
+		{
+			name:     "clear hooks failure",
+			engine:   "agy",
+			mode:     ModeControl,
+			clearErr: errors.New("clear failed"),
+			wantErr:  true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			verifyRunInnerCase(t, tc)
+		})
+	}
+}
+
+func TestRunTrial(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "requirements.md")
+	if err := os.WriteFile(specFile, []byte("# Spec 01"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+
+	outDir := filepath.Join(t.TempDir(), "trial-out")
+	var capturedBwrap []string
+	deps := RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, args []string) (int, error) {
+			capturedBwrap = args
+			wsResult := filepath.Join(outDir, "workspace", trialResultFilename)
+			return 0, writeTrialResult(wsResult, TrialResult{
+				Engine:               "agy",
+				Mode:                 ModeTreatment,
+				Model:                "gemini-test",
+				DurationMS:           1234,
+				ExitCode:             0,
+				Usage:                runner.AgyUsage{TotalTokens: 300},
+				FinalResponseSummary: "done",
+			})
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	}
+
+	res, err := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeTreatment,
+		Model:           "gemini-test",
+		SpecPath:        specFile,
+		OutputDir:       outDir,
+		SourceAerialDir: srcAerial,
+		Timeout:         10 * time.Minute,
+	}, deps)
+	if err != nil {
+		t.Fatalf("RunTrial() error = %v", err)
+	}
+	if res.ExitCode != 0 || res.SkillSHA == "" || len(res.SymlinkedSkills) != 2 {
+		t.Fatalf("unexpected TrialResult: %+v", res)
+	}
+	if !strings.Contains(strings.Join(capturedBwrap, " "), "--inner") {
+		t.Fatalf("expected --inner in bwrap args: %v", capturedBwrap)
+	}
+
+	// Verify fallback TrialResult when ExecBwrap fails without writing workspace result.
+	failOut := filepath.Join(t.TempDir(), "trial-fail")
+	failDeps := RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			return 2, errors.New("bwrap exited 2")
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	}
+	failRes, failErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       failOut,
+		SourceAerialDir: srcAerial,
+	}, failDeps)
+	if failErr == nil || failRes.ExitCode != 2 {
+		t.Fatalf("expected error with exit code 2, got res=%+v err=%v", failRes, failErr)
+	}
+}
+
+func TestSummarizeResponse(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("a", maxResponseSummaryRunes+25)
+	got := summarizeResponse("  " + long + "  ")
+	if len([]rune(got)) != maxResponseSummaryRunes+3 || !strings.HasSuffix(got, "...") {
+		t.Fatalf("unexpected summarized length %d", len([]rune(got)))
+	}
+}
+
+func TestDefaultRunnerDeps(t *testing.T) {
+	t.Parallel()
+
+	deps := DefaultRunnerDeps()
+	prov, err := deps.NewProvisioner(t.TempDir(), t.TempDir(), config.CredentialSources{
+		OAuth: config.CredentialSource{Disabled: true},
+		Codex: config.CredentialSource{Disabled: true},
+		Muse:  config.CredentialSource{Disabled: true},
+	})
+	if err != nil || prov == nil {
+		t.Fatalf("NewProvisioner() = (%v, %v), want non-nil", prov, err)
+	}
+
+	pool := deps.NewPool(runner.PoolConfig{Engine: "agy", Cwd: t.TempDir()})
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, turnErr := pool.RunTurn(cancelledCtx, "eval-agy", "hi"); turnErr == nil {
+		t.Fatal("expected error from RunTurn with cancelled context")
+	}
+	if closeErr := pool.Close(); closeErr != nil {
+		t.Fatalf("pool.Close() error = %v", closeErr)
+	}
+
+	if code, bErr := execBwrapCommand(context.Background(), "true", nil); bErr != nil || code != 0 {
+		t.Fatalf("execBwrapCommand(true) = (%d, %v), want (0, nil)", code, bErr)
+	}
+	if code, bErr := execBwrapCommand(context.Background(), "false", nil); bErr == nil || code != 1 {
+		t.Fatalf("execBwrapCommand(false) = (%d, %v), want (1, err)", code, bErr)
+	}
+	if code, bErr := execBwrapCommand(context.Background(), "/nonexistent-binary-xyz", nil); bErr == nil || code != 1 {
+		t.Fatalf("execBwrapCommand(missing) = (%d, %v), want (1, err)", code, bErr)
+	}
+
+	// Corrupted muse settings.json returns error from ClearHookGuardArtifacts.
+	badRoot := t.TempDir()
+	musePath := filepath.Join(badRoot, ".config", "muse", "settings.json")
+	if mkErr := os.MkdirAll(filepath.Dir(musePath), 0o755); mkErr != nil {
+		t.Fatalf("mkdir muse: %v", mkErr)
+	}
+	if wErr := os.WriteFile(musePath, []byte("{bad-json"), 0o644); wErr != nil {
+		t.Fatalf("write bad muse: %v", wErr)
+	}
+	if cErr := ClearHookGuardArtifacts(badRoot, ""); cErr == nil {
+		t.Fatal("expected error for corrupted muse settings.json")
+	}
+	if cErr := ClearHookGuardArtifacts("", ""); cErr != nil {
+		t.Fatalf("ClearHookGuardArtifacts empty failed: %v", cErr)
+	}
+}
+
+func TestRunTrialErrorsAndDefaults(t *testing.T) {
+	t.Parallel()
+
+	// RunTrial validation, SelfBin error, and optional flags (Model, AuthFilePath, Timeout=0).
+	if _, rErr := RunTrial(context.Background(), TrialConfig{}, RunnerDeps{}); rErr == nil {
+		t.Fatal("expected error for invalid TrialConfig")
+	}
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "req.md")
+	if wErr := os.WriteFile(specFile, []byte("# Spec"), 0o644); wErr != nil {
+		t.Fatalf("write spec: %v", wErr)
+	}
+	if _, rErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       filepath.Join(t.TempDir(), "out"),
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "", errors.New("no self bin") },
+	}); rErr == nil {
+		t.Fatal("expected error when SelfBin fails")
+	}
+
+	optOut := filepath.Join(t.TempDir(), "out-opts")
+	optRes, optErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeControl,
+		Model:           "claude-sonnet",
+		AuthFilePath:    "/secrets/claude",
+		SpecPath:        specFile,
+		OutputDir:       optOut,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			return 0, nil
+		},
+	})
+	if optErr != nil || optRes.ExitCode != 0 {
+		t.Fatalf("RunTrial with optional flags failed: res=%+v err=%v", optRes, optErr)
+	}
+
+	// RunInner with Timeout=0, ShareDir="", and failing pool.Close().
+	ws := filepath.Join(t.TempDir(), "ws")
+	if mkErr := os.MkdirAll(ws, 0o755); mkErr != nil {
+		t.Fatalf("mkdir ws: %v", mkErr)
+	}
+	innerRes, innerErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		OutputDir:    ws,
+		HomeDir:      filepath.Join(ws, "home"),
+		DataDir:      filepath.Join(ws, "data"),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if innerErr != nil || innerRes.ExitCode != 0 {
+		t.Fatalf("RunInner defaults failed: res=%+v err=%v", innerRes, innerErr)
+	}
+
+	// readTrialResult invalid JSON and writeTrialResult unwritable path.
+	badJSON := filepath.Join(t.TempDir(), "bad.json")
+	if wErr := os.WriteFile(badJSON, []byte("{"), 0o644); wErr != nil {
+		t.Fatalf("write bad json: %v", wErr)
+	}
+	if _, rErr := readTrialResult(badJSON); rErr == nil {
+		t.Fatal("expected error reading invalid JSON")
+	}
+	if wErr := writeTrialResult("/dev/null/impossible/trial-result.json", TrialResult{}); wErr == nil {
+		t.Fatal("expected error writing to impossible path")
+	}
+
+	// RunInner with empty HomeDir/DataDir (mocked provisioner/hooks) and failing pool.Close().
+	ws2 := filepath.Join(t.TempDir(), "ws2")
+	if mkErr := os.MkdirAll(ws2, 0o755); mkErr != nil {
+		t.Fatalf("mkdir ws2: %v", mkErr)
+	}
+	res2, err2 := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: ws2,
+		OutputDir:    ws2,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			return &errClosePoolRunner{res: &runner.TurnResult{Response: "ok"}}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if err2 != nil || res2.ExitCode != 0 {
+		t.Fatalf("RunInner empty home/data failed: res=%+v err=%v", res2, err2)
+	}
+
+	// RunTrial when ExecBwrap returns non-zero after inner wrote exit_code=0.
+	outOverride := filepath.Join(t.TempDir(), "out-override")
+	resOverride, errOverride := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       outOverride,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			if wErr := writeTrialResult(filepath.Join(outOverride, "workspace", trialResultFilename), TrialResult{ExitCode: 0}); wErr != nil {
+				return 1, wErr
+			}
+			return 3, errors.New("exit 3")
+		},
+	})
+	if errOverride == nil || resOverride.ExitCode != 3 {
+		t.Fatalf("expected ExitCode 3, got res=%+v err=%v", resOverride, errOverride)
+	}
+}
+
+type errClosePoolRunner struct {
+	res *runner.TurnResult
+}
+
+func (e *errClosePoolRunner) RunTurn(_ context.Context, _, _ string) (*runner.TurnResult, error) {
+	return e.res, nil
+}
+
+func (*errClosePoolRunner) Close() error {
+	return errors.New("close failed")
+}
+
+type nopWriteCloser struct {
+	io.Writer
+}
+
+func (nopWriteCloser) Close() error { return nil }
+
+type fakeProcHandle struct{}
+
+func (fakeProcHandle) Kill() error { return nil }
+func (fakeProcHandle) Wait() error { return nil }
+
+type fakeDaemonSpawner struct{}
+
+func (fakeDaemonSpawner) Spawn(_ context.Context, _ runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
+	stdout := io.NopCloser(strings.NewReader(`{"event":"init","conversation_id":"00000000-0000-0000-0000-000000000001"}` + "\n"))
+	stderr := io.NopCloser(strings.NewReader(""))
+	return nopWriteCloser{io.Discard}, stdout, stderr, fakeProcHandle{}, nil
+}
+
+func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
+	t.Parallel()
+
+	adapter := &unifiedPoolAdapter{
+		pool: runner.NewUnifiedProcessPool(runner.PoolConfig{
+			Engine: "agy",
+			Cwd:    t.TempDir(),
+		}, fakeDaemonSpawner{}),
+	}
+	defer func() {
+		if err := adapter.Close(); err != nil {
+			t.Fatalf("Close() error = %v", err)
+		}
+	}()
+
+	_, err := adapter.RunTurn(context.Background(), "eval-agy", "hello")
+	if err == nil {
+		t.Log("RunTurn completed")
+	}
+
+	// RunInner with unwritable OutputDir and non-empty directory at hooks.json.
+	if _, rErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: t.TempDir(),
+		OutputDir:    "/dev/null/impossible-out",
+		HomeDir:      t.TempDir(),
+		DataDir:      t.TempDir(),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	}); rErr == nil {
+		t.Fatal("expected error for unwritable OutputDir in RunInner")
+	}
+
+	hookDirRoot := t.TempDir()
+	nonEmptyHookDir := filepath.Join(hookDirRoot, ".gemini", "config", "hooks.json", "nested")
+	if mkErr := os.MkdirAll(nonEmptyHookDir, 0o755); mkErr != nil {
+		t.Fatalf("mkdir nested hook: %v", mkErr)
+	}
+	if cErr := ClearHookGuardArtifacts(hookDirRoot, ""); cErr == nil {
+		t.Fatal("expected error when hooks.json is a non-empty directory")
+	}
+
+	if got := discoverSyncedDiscordSkills(""); len(got) > 0 {
+		t.Logf("discovered %d skills in /share", len(got))
+	}
+	fileSkillRoot := t.TempDir()
+	discDir := filepath.Join(fileSkillRoot, "aerial", ".agents", "skills", "discord")
+	if mkErr := os.MkdirAll(discDir, 0o755); mkErr != nil {
+		t.Fatalf("mkdir discDir: %v", mkErr)
+	}
+	if wErr := os.WriteFile(filepath.Join(discDir, "not-a-dir"), []byte("x"), 0o644); wErr != nil {
+		t.Fatalf("write file: %v", wErr)
+	}
+	if got := discoverSyncedDiscordSkills(fileSkillRoot); len(got) != 0 {
+		t.Fatalf("expected 0 dir skills, got %v", got)
+	}
+
+	// muse settings.json as directory triggers read error in stripMuseHooks.
+	museDirRoot := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(museDirRoot, ".config", "muse", "settings.json"), 0o755); mkErr != nil {
+		t.Fatalf("mkdir muse settings dir: %v", mkErr)
+	}
+	if cErr := ClearHookGuardArtifacts(museDirRoot, ""); cErr == nil {
+		t.Fatal("expected error when muse settings.json is a directory")
+	}
+
+	// DefaultRunnerDeps.ExecBwrap with cancelled context.
+	cancelledCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, bErr := DefaultRunnerDeps().ExecBwrap(cancelledCtx, []string{"--version"}); bErr == nil {
+		t.Fatal("expected error from ExecBwrap with cancelled context")
+	}
+
+	// discoverSyncedDiscordSkills with nonexistent dir.
+	if got := discoverSyncedDiscordSkills(filepath.Join(t.TempDir(), "nonexistent")); got != nil {
+		t.Fatalf("expected nil skills for nonexistent dir, got %v", got)
+	}
+
+	// writeTrialResult when target path is a directory.
+	dirTarget := t.TempDir()
+	if wErr := writeTrialResult(dirTarget, TrialResult{}); wErr == nil {
+		t.Fatal("expected error writing trial result to directory")
+	}
+
+	// RunInner with OutputDir == "" defaults to WorkspaceDir.
+	wsOut := t.TempDir()
+	if _, iErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: wsOut,
+		HomeDir:      t.TempDir(),
+		DataDir:      t.TempDir(),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) { return &fakeSyncer{}, nil },
+		NewPool:        func(_ runner.PoolConfig) PoolRunner { return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}} },
+		ClearHooks:     func(_, _ string) error { return nil },
+	}); iErr != nil {
+		t.Fatalf("RunInner empty OutputDir failed: %v", iErr)
+	}
+
+	// RunTrial with empty SelfBin triggers BuildBwrapArgs error.
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "req.md")
+	if wErr := os.WriteFile(specFile, []byte("# Spec"), 0o644); wErr != nil {
+		t.Fatalf("write spec: %v", wErr)
+	}
+	if _, rErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       t.TempDir(),
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "", nil },
+	}); rErr == nil {
+		t.Fatal("expected error when SelfBin returns empty string")
+	}
+
+	// RunTrial when OutputDir/trial-result.json is a directory fails writeTrialResult.
+	outWithDir := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(outWithDir, trialResultFilename), 0o755); mkErr != nil {
+		t.Fatalf("mkdir trial-result.json dir: %v", mkErr)
+	}
+	if _, rErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       outWithDir,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin:   func() (string, error) { return "/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) { return 0, nil },
+	}); rErr == nil {
+		t.Fatal("expected error when trial-result.json path is a directory")
+	}
+}

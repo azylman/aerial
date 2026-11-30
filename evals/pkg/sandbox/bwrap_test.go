@@ -1,0 +1,140 @@
+package sandbox
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestBuildBwrapArgs(t *testing.T) {
+	t.Parallel()
+
+	paths := SterilePaths{
+		ShareDir:     "/tmp/trial/sterile-share",
+		WorkspaceDir: "/tmp/trial/workspace",
+	}
+
+	cases := []struct {
+		name        string
+		paths       SterilePaths
+		cfg         TrialConfig
+		selfBin     string
+		innerArgs   []string
+		wantContain []string
+		wantErr     bool
+	}{
+		{
+			name:      "agy with auth file",
+			paths:     paths,
+			cfg:       TrialConfig{Engine: "agy", AuthFilePath: "/secrets/oauth-token"},
+			selfBin:   "/usr/local/bin/eval-runner",
+			innerArgs: []string{"--inner", "--engine", "agy"},
+			wantContain: []string{
+				"--ro-bind / /",
+				"--dev /dev",
+				"--proc /proc",
+				"--tmpfs /app",
+				"--tmpfs /share",
+				"--tmpfs /secrets",
+				"--tmpfs /local",
+				"--tmpfs /tmp",
+				"--tmpfs /data",
+				"--tmpfs /var/run/secrets",
+				"--bind /tmp/trial/sterile-share /share",
+				"--bind /tmp/trial/workspace /workspace",
+				"--chdir /workspace",
+				"--ro-bind /secrets/oauth-token /secrets/oauth-token",
+				"--clearenv",
+				"-- /usr/local/bin/eval-runner --inner --engine agy",
+			},
+		},
+		{
+			name:      "claude without auth file",
+			paths:     paths,
+			cfg:       TrialConfig{Engine: "claude"},
+			selfBin:   "/usr/local/bin/eval-runner",
+			innerArgs: []string{"--inner"},
+			wantContain: []string{
+				"--clearenv",
+				"--setenv HOME /tmp/eval-home",
+				"-- /usr/local/bin/eval-runner --inner",
+			},
+		},
+		{
+			name:    "missing share dir",
+			paths:   SterilePaths{WorkspaceDir: "/tmp/ws"},
+			cfg:     TrialConfig{Engine: "agy"},
+			selfBin: "/bin/eval-runner",
+			wantErr: true,
+		},
+		{
+			name:    "missing workspace dir",
+			paths:   SterilePaths{ShareDir: "/tmp/share"},
+			cfg:     TrialConfig{Engine: "agy"},
+			selfBin: "/bin/eval-runner",
+			wantErr: true,
+		},
+		{
+			name:    "missing self bin",
+			paths:   paths,
+			cfg:     TrialConfig{Engine: "agy"},
+			selfBin: "",
+			wantErr: true,
+		},
+		{
+			name:    "invalid engine",
+			paths:   paths,
+			cfg:     TrialConfig{Engine: "invalid"},
+			selfBin: "/bin/eval-runner",
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			args, err := BuildBwrapArgs(tc.paths, tc.cfg, tc.selfBin, tc.innerArgs)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("BuildBwrapArgs() error = %v, wantErr = %v", err, tc.wantErr)
+			}
+			if tc.wantErr {
+				return
+			}
+			joined := strings.Join(args, " ")
+			for _, want := range tc.wantContain {
+				if !strings.Contains(joined, want) {
+					t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
+				}
+			}
+			if tc.cfg.AuthFilePath == "" && slices.Contains(args, "/secrets/oauth-token") {
+				t.Fatalf("unexpected auth file bind in %v", args)
+			}
+		})
+	}
+}
+
+func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
+	t.Setenv("PATH", "")
+	t.Setenv("GOMODCACHE", "/tmp/gomodcache")
+	t.Setenv("GEMINI_API_KEY", "fake-gemini-key")
+
+	args, err := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "agy"},
+		"/usr/local/bin/eval-runner",
+		[]string{"--inner"},
+	)
+	if err != nil {
+		t.Fatalf("BuildBwrapArgs() error = %v", err)
+	}
+	joined := strings.Join(args, " ")
+	for _, want := range []string{
+		"--setenv PATH " + defaultBwrapPath,
+		"--setenv GOMODCACHE /tmp/gomodcache",
+		"--setenv GEMINI_API_KEY fake-gemini-key",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("expected %q in %s", want, joined)
+		}
+	}
+}
