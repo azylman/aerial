@@ -7,7 +7,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -35,6 +39,21 @@ func mustMarshalJSON(t *testing.T, v any) []byte {
 	return b
 }
 
+func doCardRequest(t *testing.T, mux *http.ServeMux, method, path string, body []byte, wantStatus int) {
+	t.Helper()
+	var req *http.Request
+	if body == nil {
+		req = httptest.NewRequest(method, path, http.NoBody)
+	} else {
+		req = httptest.NewRequest(method, path, bytes.NewReader(body))
+	}
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	if rec.Code != wantStatus {
+		t.Fatalf("%s %s status = %d, want %d; body=%s", method, path, rec.Code, wantStatus, rec.Body.String())
+	}
+}
+
 func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	t.Parallel()
 	database, err := db.Open(pgtest.NewDSN(t))
@@ -51,74 +70,90 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	mux := http.NewServeMux()
 	registerCardRoutes(mux, cardStore, func() pubsub.Bus { return activeBus })
 
+	type receivedPoke struct {
+		subject string
+		poke    pubsub.CardSyncPoke
+	}
+	pokeCh := make(chan receivedPoke, 8)
+	sub, err := memBus.Subscribe(context.Background(), cards.CardSyncWildcard, "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
+		var poke pubsub.CardSyncPoke
+		if unmarshalErr := json.Unmarshal(msg.Data(), &poke); unmarshalErr != nil {
+			return unmarshalErr
+		}
+		pokeCh <- receivedPoke{subject: msg.Subject(), poke: poke}
+		return msg.Ack()
+	})
+	if err != nil {
+		t.Fatalf("subscribe memBus: %v", err)
+	}
+	t.Cleanup(func() { _ = sub.Unsubscribe() })
+
+	wantSubject := pubsub.CardSyncSubject("turn:abc")
+	expectPoke := func(label, wantSource string) {
+		t.Helper()
+		select {
+		case got := <-pokeCh:
+			if got.subject != wantSubject {
+				t.Fatalf("%s poke subject = %q, want %q", label, got.subject, wantSubject)
+			}
+			if got.poke.CardKey != "turn:abc" || got.poke.ChannelID != "123456" || got.poke.Source != wantSource {
+				t.Fatalf("%s poke = %+v, want (card_key=turn:abc, channel_id=123456, source=%q)", label, got.poke, wantSource)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s timed out waiting for CardSyncPoke", label)
+		}
+	}
+
 	// 1. PUT /internal/cards/{card_key}
-	body := mustMarshalJSON(t, eriwire.UpsertCardRequest{
+	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc", mustMarshalJSON(t, eriwire.UpsertCardRequest{
 		ChannelID: "123456",
 		Header:    "### Turn Card",
 		Steps: []eriwire.UpsertCardStep{
 			{StepKey: "prep:0", Position: 0, Stage: "in_progress", Label: "Research"},
 		},
 		Source: "eri",
-	})
-	req := httptest.NewRequest(http.MethodPut, "/internal/cards/turn:abc", bytes.NewReader(body))
-	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT card status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	}), http.StatusOK)
+	expectPoke("PUT card", "eri")
 
 	// 2. PUT /internal/cards/{card_key}/steps/{step_key}
-	stepBody := mustMarshalJSON(t, eriwire.UpsertCardStepRequest{
+	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, eriwire.UpsertCardStepRequest{
 		Position: 1000,
 		Stage:    "pending",
 		Label:    "Chunk 1",
 		Source:   "vanadis",
-	})
-	req = httptest.NewRequest(http.MethodPut, "/internal/cards/turn:abc/steps/chunk:c1", bytes.NewReader(stepBody))
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT step status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	}), http.StatusOK)
+	expectPoke("PUT step", "vanadis")
 
 	// 3. PATCH /internal/cards/{card_key}/steps/{step_key}
 	prose := "Running tests"
-	patchBody := mustMarshalJSON(t, eriwire.PatchCardStepRequest{
+	doCardRequest(t, mux, http.MethodPatch, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, eriwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		Source:    "vanadis",
-	})
-	req = httptest.NewRequest(http.MethodPatch, "/internal/cards/turn:abc/steps/chunk:c1", bytes.NewReader(patchBody))
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PATCH step status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-	}
+	}), http.StatusOK)
+	expectPoke("PATCH step", "vanadis")
 
 	// 4. POST /internal/cards/{card_key}/sink
-	req = httptest.NewRequest(http.MethodPost, "/internal/cards/turn:abc/sink", http.NoBody)
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("POST sink status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusOK)
+	expectPoke("POST sink", "")
+
+	bundle, err := cardStore.GetCardWithSteps(context.Background(), "turn:abc")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps: %v", err)
+	}
+	if bundle.Card.Header != "### Turn Card" || bundle.Card.ChannelID != "123456" || bundle.Card.SinkRequestedSeq != 1 {
+		t.Fatalf("stored card = %+v, want header=### Turn Card channel=123456 sink_seq=1", bundle.Card)
+	}
+	if len(bundle.Steps) != 2 || bundle.Steps[0].StepKey != "prep:0" || bundle.Steps[1].StepKey != "chunk:c1" || bundle.Steps[1].ProseLine != "Running tests" {
+		t.Fatalf("stored steps = %+v, want prep:0 and chunk:c1 with prose_line=Running tests", bundle.Steps)
 	}
 
 	// 5. Publish failure must return 503 Service Unavailable (zero fire-and-forget).
 	activeBus = &failingPublishBus{Bus: memBus, err: errors.New("nats down")}
-	req = httptest.NewRequest(http.MethodPost, "/internal/cards/turn:abc/sink", http.NoBody)
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("POST sink with failing bus status = %d, want 503; body=%s", rec.Code, rec.Body.String())
-	}
+	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:abc/sink", nil, http.StatusServiceUnavailable)
 
 	// 6. Unknown card returns 404.
 	activeBus = memBus
-	req = httptest.NewRequest(http.MethodPost, "/internal/cards/turn:missing/sink", http.NoBody)
-	rec = httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("POST sink missing card status = %d, want 404; body=%s", rec.Code, rec.Body.String())
-	}
+	doCardRequest(t, mux, http.MethodPost, "/internal/cards/turn:missing/sink", nil, http.StatusNotFound)
 }
 
 func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
@@ -189,4 +224,67 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	// startCardConsumer with nil dependencies is a safe no-op.
 	stop := startCardConsumer(ctx, nil, nil, nil)
 	stop()
+
+	// startCardConsumer with a valid SQL-backed store and bus, but a nil *discordgo.Session,
+	// must NOT subscribe (guards against typed-nil DiscordClient interface).
+	memBus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = memBus.Close() })
+	recBus := &recordingSubscribeBus{Bus: memBus}
+	dbStore := db.NewSQLStore(database)
+	stopNilSession := startCardConsumer(ctx, dbStore, recBus, nil)
+	stopNilSession()
+	recBus.mu.Lock()
+	subsAfterNil := recBus.subCount
+	recBus.mu.Unlock()
+	if subsAfterNil != 0 {
+		t.Fatalf("subCount with nil discord session = %d, want 0", subsAfterNil)
+	}
+
+	// With a non-nil session, startCardConsumer subscribes once and stop() unsubscribes once.
+	stopLive := startCardConsumer(ctx, dbStore, recBus, &discordgo.Session{})
+	recBus.mu.Lock()
+	subsAfterLive := recBus.subCount
+	recBus.mu.Unlock()
+	if subsAfterLive != 1 {
+		t.Fatalf("subCount with live session = %d, want 1", subsAfterLive)
+	}
+	stopLive()
+	recBus.mu.Lock()
+	unsubsAfterStop := recBus.unsubCount
+	recBus.mu.Unlock()
+	if unsubsAfterStop != 1 {
+		t.Fatalf("unsubCount after stop() = %d, want 1", unsubsAfterStop)
+	}
+}
+
+type recordingSubscribeSub struct {
+	inner      pubsub.Subscription
+	mu         *sync.Mutex
+	unsubCount *int
+}
+
+func (s *recordingSubscribeSub) Unsubscribe() error {
+	s.mu.Lock()
+	*s.unsubCount++
+	s.mu.Unlock()
+	return s.inner.Unsubscribe()
+}
+
+type recordingSubscribeBus struct {
+	pubsub.Bus
+
+	mu         sync.Mutex
+	subCount   int
+	unsubCount int
+}
+
+func (b *recordingSubscribeBus) Subscribe(ctx context.Context, subject, durable string, handler pubsub.Handler) (pubsub.Subscription, error) {
+	sub, err := b.Bus.Subscribe(ctx, subject, durable, handler)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.subCount++
+	b.mu.Unlock()
+	return &recordingSubscribeSub{inner: sub, mu: &b.mu, unsubCount: &b.unsubCount}, nil
 }

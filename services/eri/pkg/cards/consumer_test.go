@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"strings"
@@ -437,7 +438,7 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	}
 
 	// UpsertStep adds d without touching c.
-	if _, err := store.UpsertStep(ctx, "turn:replace", "d", eriwire.UpsertCardStepRequest{
+	if _, upsertErr := store.UpsertStep(ctx, "turn:replace", "d", eriwire.UpsertCardStepRequest{
 		Position:  10,
 		Stage:     "done",
 		Badge:     "🚀",
@@ -445,9 +446,10 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 		Label:     "Step D",
 		LinkLabel: "PR #1",
 		LinkURL:   "https://github.com/azylman/aerial/pull/1",
-	}); err != nil {
-		t.Fatalf("UpsertStep failed: %v", err)
+	}); upsertErr != nil {
+		t.Fatalf("UpsertStep failed: %v", upsertErr)
 	}
+	assertStepFields(t, store, "turn:replace", "d", 10, "done", "🚀", "c1", "Step D", "PR #1", "https://github.com/azylman/aerial/pull/1", false)
 
 	// PatchStep updates all optional fields on d.
 	pos := 11
@@ -457,7 +459,7 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	label := "Step D2"
 	linkLabel := "PR #2"
 	linkURL := "https://github.com/azylman/aerial/pull/2"
-	if _, err := store.PatchStep(ctx, "turn:replace", "d", eriwire.PatchCardStepRequest{
+	if _, patchErr := store.PatchStep(ctx, "turn:replace", "d", eriwire.PatchCardStepRequest{
 		Position:    &pos,
 		Stage:       &stage,
 		Badge:       &badge,
@@ -467,9 +469,10 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 		LinkURL:     &linkURL,
 		StartedAt:   &now,
 		CompletedAt: &now,
-	}); err != nil {
-		t.Fatalf("PatchStep failed: %v", err)
+	}); patchErr != nil {
+		t.Fatalf("PatchStep failed: %v", patchErr)
 	}
+	assertStepFields(t, store, "turn:replace", "d", 11, "failed", "🔥", "c2", "Step D2", "PR #2", "https://github.com/azylman/aerial/pull/2", true)
 
 	// Missing card/step errors.
 	if _, err := store.UpsertStep(ctx, "missing", "s", eriwire.UpsertCardStepRequest{}); !errors.Is(err, ErrCardNotFound) {
@@ -487,6 +490,27 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	if _, err := store.GetCardWithSteps(ctx, "missing"); !errors.Is(err, ErrCardNotFound) {
 		t.Fatalf("GetCardWithSteps missing err = %v, want ErrCardNotFound", err)
 	}
+}
+
+func assertStepFields(t *testing.T, store *SQLStore, cardKey, stepKey string, pos int, stage, badge, tag, label, linkLabel, linkURL string, wantTimestamps bool) {
+	t.Helper()
+	bundle, err := store.GetCardWithSteps(context.Background(), cardKey)
+	if err != nil {
+		t.Fatalf("GetCardWithSteps(%s): %v", cardKey, err)
+	}
+	for _, st := range bundle.Steps {
+		if st.StepKey != stepKey {
+			continue
+		}
+		if st.Position != pos || st.Stage != stage || st.Badge != badge || st.Tag != tag || st.Label != label || st.LinkLabel != linkLabel || st.LinkURL != linkURL {
+			t.Fatalf("step %s persisted = %+v", stepKey, st)
+		}
+		if wantTimestamps && (st.StartedAt == nil || st.CompletedAt == nil) {
+			t.Fatalf("step %s missing timestamps: %+v", stepKey, st)
+		}
+		return
+	}
+	t.Fatalf("step %s not found in %+v", stepKey, bundle.Steps)
 }
 
 type recordingSub struct {
@@ -665,6 +689,19 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 	if handleErr := consumer.handleMessage(ctx, m1); handleErr != nil || !m1.acked {
 		t.Fatalf("edit happy path = (err=%v, acked=%v)", handleErr, m1.acked)
 	}
+	if len(disc.sends) != 0 {
+		t.Fatalf("sends after edit happy path = %d, want 0", len(disc.sends))
+	}
+	if len(disc.edits) != 1 {
+		t.Fatalf("edits after edit happy path = %d, want 1", len(disc.edits))
+	}
+	gotEdit := disc.edits[0]
+	if gotEdit.ID != "existing-1" || gotEdit.Channel != "555" || gotEdit.Flags != discordgo.MessageFlagsIsComponentsV2 {
+		t.Fatalf("edit = (ID=%q, Channel=%q, Flags=%d), want (existing-1, 555, %d)", gotEdit.ID, gotEdit.Channel, gotEdit.Flags, discordgo.MessageFlagsIsComponentsV2)
+	}
+	if gotEdit.Components == nil || !strings.Contains(extractContainerText(*gotEdit.Components), "### Edit") {
+		t.Fatalf("edit components missing card header: %+v", gotEdit.Components)
+	}
 
 	// 500 Internal Server Error -> NakWithDelay.
 	disc.editErrs = []error{
@@ -776,8 +813,78 @@ func TestRenderBundle_StagesAndFallbackLinkLabel(t *testing.T) {
 	if !foundFallback {
 		t.Fatal("expected link step with blank LinkLabel to render button with fallback label \"Open\"")
 	}
+	rendered := extractContainerText(comps)
+	for _, want := range []string{"✅ A", "⚡ B", "❌ C", "⏳ D"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered bundle missing stage marker %q; got:\n%s", want, rendered)
+		}
+	}
 	if d := parseRetryAfter(&discordgo.RESTError{Response: &http.Response{}}, 3*time.Second); d != 3*time.Second {
 		t.Fatalf("parseRetryAfter fallback = %v, want 3s", d)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTestCardStore(t)
+	bus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = bus.Close() })
+
+	dg, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	// Shared session leaves ShouldRetryOnRateLimit at its default (true);
+	// Consumer must override it per-request with WithRetryOnRatelimit(false).
+	dg.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hdr := make(http.Header)
+			hdr.Set("Content-Type", "application/json")
+			hdr.Set("Retry-After", "2.5")
+			return &http.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Header:     hdr,
+				Body:       io.NopCloser(strings.NewReader(`{"message":"You are being rate limited.","retry_after":2.5,"global":false}`)),
+				Request:    r,
+			}, nil
+		}),
+	}
+
+	consumer, err := NewConsumer(ConsumerConfig{
+		Store:       store,
+		Bus:         bus,
+		Discord:     dg,
+		ChannelPace: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer failed: %v", err)
+	}
+	if _, upsertErr := store.UpsertCard(ctx, "turn:rl", eriwire.UpsertCardRequest{
+		ChannelID: "429000",
+		Header:    "### Rate Limit",
+	}); upsertErr != nil {
+		t.Fatalf("UpsertCard failed: %v", upsertErr)
+	}
+	raw, err := json.Marshal(pubsub.CardSyncPoke{CardKey: "turn:rl"})
+	if err != nil {
+		t.Fatalf("marshal poke: %v", err)
+	}
+	msg := &fakeMsg{data: raw, subject: pubsub.CardSyncSubject("turn:rl")}
+	start := time.Now()
+	if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
+		t.Fatalf("handleMessage failed: %v", handleErr)
+	}
+	elapsed := time.Since(start)
+	if elapsed >= 1*time.Second {
+		t.Fatalf("handleMessage blocked for %v on 429; expected prompt return without internal retry sleep", elapsed)
+	}
+	if !msg.nacked || msg.nakDelay != 2500*time.Millisecond {
+		t.Fatalf("real session 429 outcome = (nacked=%v, delay=%v), want (true, 2.5s)", msg.nacked, msg.nakDelay)
 	}
 }
 

@@ -253,9 +253,13 @@ func parseProgressStage(raw string) progresscard.Stage {
 }
 
 func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+	reqOpts := []discordgo.RequestOption{
+		discordgo.WithRetryOnRatelimit(false),
+		discordgo.WithContext(ctx),
+	}
 	needRepost := card.MessageID != "" && card.SinkRequestedSeq > card.SinkAppliedSeq
 	if needRepost {
-		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID); err != nil && !isDiscordNotFound(err) {
+		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID, reqOpts...); err != nil && !isDiscordNotFound(err) {
 			return err
 		}
 		return c.sendAndRecord(ctx, card, components)
@@ -270,7 +274,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		Flags:      discordgo.MessageFlagsIsComponentsV2,
 		Components: &components,
 	}
-	if _, err := c.discord.ChannelMessageEditComplex(edit); err != nil {
+	if _, err := c.discord.ChannelMessageEditComplex(edit, reqOpts...); err != nil {
 		if isDiscordUnknownMessage(err) {
 			if clearErr := c.store.ClearMessageID(ctx, card.CardKey); clearErr != nil {
 				return clearErr
@@ -286,7 +290,7 @@ func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, component
 	msg, err := c.discord.ChannelMessageSendComplex(card.ChannelID, &discordgo.MessageSend{
 		Flags:      discordgo.MessageFlagsIsComponentsV2,
 		Components: components,
-	})
+	}, discordgo.WithRetryOnRatelimit(false), discordgo.WithContext(ctx))
 	if err != nil {
 		return err
 	}
@@ -297,6 +301,15 @@ func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, component
 }
 
 func handleDeliveryError(msg pubsub.Message, cardKey string, err error) error {
+	if rlErr, ok := errors.AsType[*discordgo.RateLimitError](err); ok {
+		delay := pubsub.NakBackoff(msg.NumDelivered(), maxRetryDelay)
+		if rlErr.RateLimit != nil && rlErr.TooManyRequests != nil && rlErr.RetryAfter > 0 {
+			delay = rlErr.RetryAfter
+		}
+		delay = min(max(delay, minRateLimitDelay), maxRetryDelay)
+		log.Printf("[cards] rate-limited (429) for %s; naking for %s", cardKey, delay)
+		return msg.NakWithDelay(delay)
+	}
 	var restErr *discordgo.RESTError
 	if errors.As(err, &restErr) && restErr.Response != nil {
 		code := restErr.Response.StatusCode
