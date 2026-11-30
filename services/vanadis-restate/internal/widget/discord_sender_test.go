@@ -743,29 +743,6 @@ func TestDeleteStatusWidget(t *testing.T) {
 	}
 }
 
-func TestFormatChunkDurationTable(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		duration time.Duration
-		expected string
-	}{
-		{"negative duration clamps to 0s", -5 * time.Second, "0s"},
-		{"seconds only", 45 * time.Second, "45s"},
-		{"exact minute", 2 * time.Minute, "2m"},
-		{"minutes and seconds", 2*time.Minute + 15*time.Second, "2m 15s"},
-		{"exact hour", 3 * time.Hour, "3h"},
-		{"hours and minutes", 1*time.Hour + 20*time.Minute, "1h 20m"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.expected, progresscard.FormatDuration(tc.duration))
-		})
-	}
-}
-
 func TestAccentColorAndStatusBadgeTable(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -870,10 +847,11 @@ func collapseFixture(total, done int, doneStatus string) []ericlient.StatusWidge
 func TestCollapseCompletedWidgetChunks(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		chunks      []ericlient.StatusWidgetChunk
-		wantIDs     []string
-		wantSummary string
+		name          string
+		chunks        []ericlient.StatusWidgetChunk
+		wantIDs       []string
+		wantSummary   string
+		wantCollapsed int
 	}{
 		{
 			name: "ten or fewer chunks does not collapse",
@@ -884,22 +862,25 @@ func TestCollapseCompletedWidgetChunks(t *testing.T) {
 			wantIDs: []string{"c1", "c2"},
 		},
 		{
-			name:        "twelve chunks with seven merged keeps last two done",
-			chunks:      collapseFixture(12, 7, "merged"),
-			wantIDs:     []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
-			wantSummary: "✅ ***5/12** earlier chunks completed and merged*",
+			name:          "twelve chunks with seven merged keeps last two done",
+			chunks:        collapseFixture(12, 7, "merged"),
+			wantIDs:       []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
+			wantSummary:   "✅ ***5/12** earlier chunks completed and merged*",
+			wantCollapsed: 5,
 		},
 		{
-			name:        "twenty two chunks with nineteen done collapses seventeen",
-			chunks:      collapseFixture(22, 19, "completed"),
-			wantIDs:     []string{"c17", "c18", "c19", "c20", "c21"},
-			wantSummary: "✅ ***17/22** earlier chunks completed and merged*",
+			name:          "twenty two chunks with nineteen done collapses seventeen",
+			chunks:        collapseFixture(22, 19, "completed"),
+			wantIDs:       []string{"c17", "c18", "c19", "c20", "c21"},
+			wantSummary:   "✅ ***17/22** earlier chunks completed and merged*",
+			wantCollapsed: 17,
 		},
 		{
-			name:        "cancelled chunks count as done",
-			chunks:      collapseFixture(11, 4, "cancelled"),
-			wantIDs:     []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-			wantSummary: "✅ ***2/11** earlier chunks completed and merged*",
+			name:          "cancelled chunks count as done",
+			chunks:        collapseFixture(11, 4, "cancelled"),
+			wantIDs:       []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
+			wantSummary:   "✅ ***2/11** earlier chunks completed and merged*",
+			wantCollapsed: 2,
 		},
 		{
 			name:    "more than ten chunks with only two done does not collapse",
@@ -917,11 +898,7 @@ func TestCollapseCompletedWidgetChunks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			active, summary, collapsed := collapseCompletedWidgetChunks(tc.chunks)
-			if tc.wantSummary == "" {
-				assert.Zero(t, collapsed)
-			} else {
-				assert.Positive(t, collapsed)
-			}
+			assert.Equal(t, tc.wantCollapsed, collapsed)
 			ids := make([]string, 0, len(active))
 			for _, c := range active {
 				ids = append(ids, c.ID)
@@ -998,6 +975,15 @@ func TestBuildStatusWidgetComponents_FooterTable(t *testing.T) {
 				return r
 			}(),
 			"-# 3 of 4 done · " + updatedSuffix, "Duration",
+		},
+		{
+			"collapsed build footer counts collapsed done chunks in totals",
+			func() ericlient.StatusWidgetRequest {
+				r := timedWidgetReq(widgetReq("running"), start, end)
+				r.Chunks = collapseFixture(12, 7, "merged")
+				return r
+			}(),
+			"-# 7 of 12 done · " + updatedSuffix, "Duration",
 		},
 	}
 

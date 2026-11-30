@@ -554,7 +554,14 @@ func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLa
 
 func claimedPrepSteps(resp eriwire.ClaimChecklistHandoffResponse) []progresscard.Step {
 	if len(resp.Steps) > 0 {
-		return slices.Clone(resp.Steps)
+		steps := slices.Clone(resp.Steps)
+		for i := range steps {
+			// Handed-off prep steps are frozen once the build card takes over, so any
+			// still-running or pending turn steps become done while preserving
+			// timestamps on steps that already completed during the turn.
+			steps[i].Stage = progresscard.StageDone
+		}
+		return steps
 	}
 	if len(resp.Items) == 0 {
 		return nil

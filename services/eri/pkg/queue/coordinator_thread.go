@@ -418,15 +418,10 @@ func normalizeHandoffSteps(steps []progresscard.Step, fallbackItems []string) []
 	}
 	out := make([]progresscard.Step, 0, len(fallbackItems))
 	for _, item := range fallbackItems {
-		if label := strings.TrimSpace(item); label != "" {
-			out = append(out, progresscard.Step{
-				Stage: progresscard.StageDone,
-				Label: label,
-			})
-		}
-	}
-	if len(out) == 0 {
-		return nil
+		out = append(out, progresscard.Step{
+			Stage: progresscard.StageDone,
+			Label: item,
+		})
 	}
 	return out
 }

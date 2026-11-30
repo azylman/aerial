@@ -281,6 +281,23 @@ func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []st
 	return cleanedSteps, cleanedAdd, ""
 }
 
+func markChecklistItemStarted(item *ChecklistItem, now time.Time) {
+	if item.Status == ChecklistStatusCompleted {
+		item.CompletedAt = time.Time{}
+		item.StartedAt = now
+	} else if item.StartedAt.IsZero() {
+		item.StartedAt = now
+	}
+	item.Status = ChecklistStatusInProgress
+}
+
+func markChecklistItemDone(item *ChecklistItem, now time.Time) {
+	if item.Status != ChecklistStatusCompleted || item.CompletedAt.IsZero() {
+		item.CompletedAt = now
+	}
+	item.Status = ChecklistStatusCompleted
+}
+
 func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSteps, cleanedAdd []string) (int, []string) {
 	if trimmedTitle := strings.Join(strings.Fields(input.Title), " "); trimmedTitle != "" {
 		u.title = trimmedTitle
@@ -305,20 +322,14 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 	var ignoredPositions []string
 	if input.Start != 0 {
 		if input.Start >= 1 && input.Start <= len(u.items) {
-			u.items[input.Start-1].Status = ChecklistStatusInProgress
-			if u.items[input.Start-1].StartedAt.IsZero() {
-				u.items[input.Start-1].StartedAt = now
-			}
+			markChecklistItemStarted(&u.items[input.Start-1], now)
 		} else {
 			ignoredPositions = append(ignoredPositions, fmt.Sprintf("start %d", input.Start))
 		}
 	}
 	for _, pos := range input.Done {
 		if pos >= 1 && pos <= len(u.items) {
-			u.items[pos-1].Status = ChecklistStatusCompleted
-			if u.items[pos-1].CompletedAt.IsZero() {
-				u.items[pos-1].CompletedAt = now
-			}
+			markChecklistItemDone(&u.items[pos-1], now)
 		} else {
 			ignoredPositions = append(ignoredPositions, fmt.Sprintf("done %d", pos))
 		}

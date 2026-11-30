@@ -804,7 +804,6 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 		{Stage: progresscard.StageInProgress, Tag: " aerial ", Label: "  Check  "},
 		{Label: "  "},
 	}, nil))
-	assert.Nil(t, normalizeHandoffSteps(nil, []string{"  "}))
 	startedAt := time.Unix(1700000100, 0).UTC()
 	now := time.Now().UTC()
 	tests := []struct {

@@ -1188,3 +1188,48 @@ func TestChecklistUpdater_RejectsTitlelessReplacement(t *testing.T) {
 		t.Errorf("existing items mutated after rejected replacement: %+v", snap)
 	}
 }
+
+func TestChecklistUpdater_RestartClearsCompletedTimestamp(t *testing.T) {
+	t.Parallel()
+	t0 := time.Unix(1700000000, 0)
+	t1 := t0.Add(30 * time.Second)
+	t2 := t1.Add(45 * time.Second)
+	t3 := t2.Add(15 * time.Second)
+	var tick atomic.Int32
+	times := []time.Time{t0, t1, t2, t3}
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, append(spy.options(time.Hour), WithChecklistNowFunc(func() time.Time {
+		idx := int(tick.Add(1) - 1)
+		if idx >= len(times) {
+			return times[len(times)-1]
+		}
+		return times[idx]
+	}))...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	if _, err := u.Apply(ChecklistInput{Title: "Restart test", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply 1: %v", err)
+	}
+	if _, err := u.Apply(ChecklistInput{Done: []int{1}}); err != nil {
+		t.Fatalf("Apply done: %v", err)
+	}
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply restart: %v", err)
+	}
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply repeated start: %v", err)
+	}
+
+	u.mu.Lock()
+	item := u.items[0]
+	u.mu.Unlock()
+	if item.Status != ChecklistStatusInProgress {
+		t.Fatalf("status = %q, want in_progress", item.Status)
+	}
+	if !item.CompletedAt.IsZero() {
+		t.Fatalf("expected CompletedAt cleared on restart, got %v", item.CompletedAt)
+	}
+	if !item.StartedAt.Equal(t2) {
+		t.Fatalf("StartedAt = %v, want %v", item.StartedAt, t2)
+	}
+}
