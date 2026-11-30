@@ -187,6 +187,9 @@ func TestGraderCatchesD7D8D9EdgeErrors(t *testing.T) {
 	})
 	require.NoError(t, err7Create)
 	defer closeQuietly(sr7Create.cb)
+	for range 2 {
+		sendTestDispatch(ctx, sr7Create.client, sr7Create.cb.URL()+"/d7/503", "k-503")
+	}
 	_, _, errD7Create := sr7Create.runD7(ctx)
 	require.ErrorContains(t, errD7Create, "4th fail")
 
@@ -210,7 +213,7 @@ func TestGraderCatchesD7D8D9EdgeErrors(t *testing.T) {
 	})
 	require.NoError(t, err7Hang)
 	defer closeQuietly(sr7Hang.cb)
-	for range 4 {
+	for range 7 {
 		sendTestDispatch(ctx, sr7Hang.client, sr7Hang.cb.URL()+"/d7/503", "k-503")
 	}
 	sendTestDispatch(ctx, sr7Hang.client, sr7Hang.cb.URL()+"/d7/429", "k-429")
@@ -232,6 +235,97 @@ func TestGraderCatchesD7D8D9EdgeErrors(t *testing.T) {
 	defer closeQuietly(srD1Gate.cb)
 	_, _, errGate := srD1Gate.runD1(ctx)
 	require.ErrorContains(t, errGate, "gate D dispatched before B and C deployed")
+}
+
+func newTestClusterRunner(t *testing.T, cluster *fakeForgeCluster) *suiteRunner {
+	t.Helper()
+	sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/tmp/fake-forge",
+		Publisher:  cluster,
+		Scale:      fastScale(),
+		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(sr.cb) })
+	return sr
+}
+
+func TestGraderCatchesD10D11Bugs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("d10_catches_missing_dispatch_id_fencing", func(t *testing.T) {
+		t.Parallel()
+		cluster := newFakeForgeCluster()
+		cluster.skipFencing = true
+		sr := newTestClusterRunner(t, cluster)
+
+		_, _, runErr := sr.runD10(t.Context())
+		require.ErrorContains(t, runErr, "stale failed event regressed node A")
+	})
+
+	t.Run("d11_catches_cancel_resurrection", func(t *testing.T) {
+		t.Parallel()
+		cluster := newFakeForgeCluster()
+		cluster.allowResurrect = true
+		sr := newTestClusterRunner(t, cluster)
+
+		_, _, runErr := sr.runD11(t.Context())
+		require.ErrorContains(t, runErr, "cancelled build resurrected downstream node B")
+	})
+
+	t.Run("wait_node_status_timeout", func(t *testing.T) {
+		t.Parallel()
+		sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+			BinaryPath: "/tmp/fake-forge",
+			Scale:      fastScale(),
+		})
+		require.NoError(t, err)
+		defer closeQuietly(sr.cb)
+
+		shortCtx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+		defer cancel()
+		err = sr.waitNodeStatus(shortCtx, "http://127.0.0.1:1", "b1", "B", statusDeployed)
+		require.ErrorContains(t, err, "wait node b1/B status")
+
+		conflictSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "build terminal", http.StatusConflict)
+		}))
+		defer conflictSrv.Close()
+		err = sr.appendNode(t.Context(), conflictSrv.URL, "b1", nodeSpec{ID: "F", Kind: nodeKindCode})
+		require.ErrorContains(t, err, "append node F failed (status=409)")
+
+		err = sr.verifyPartiallyFailedAppend(shortCtx, "http://127.0.0.1:1")
+		require.ErrorContains(t, err, "create partially-failed build")
+	})
+}
+
+func TestAssertSameIdempotencyKey(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		recs    []DispatchRecord
+		wantErr bool
+	}{
+		{name: "empty", recs: nil, wantErr: true},
+		{name: "empty_key", recs: []DispatchRecord{{IdempotencyKey: ""}}, wantErr: true},
+		{name: "mismatch", recs: []DispatchRecord{{IdempotencyKey: "k1"}, {IdempotencyKey: "k2"}}, wantErr: true},
+		{name: "matching", recs: []DispatchRecord{{IdempotencyKey: "k1"}, {IdempotencyKey: "k1"}}, wantErr: false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			err := assertSameIdempotencyKey(tc.recs)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }
 
 type fakeJSClient struct {

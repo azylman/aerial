@@ -27,6 +27,7 @@ const (
 	statusCompleted = "completed"
 	statusFailed    = "failed"
 	statusDeployed  = "deployed"
+	statusCancelled = "cancelled"
 
 	eventNodeMerged    = "node.merged"
 	eventNodeDeployed  = "node.deployed"
@@ -43,7 +44,7 @@ func runSteps(fns ...func() error) error {
 	return nil
 }
 
-// ScaleConfig tunes timings and counts for D1-D9 (defaults match Grading Rubric).
+// ScaleConfig tunes timings and counts for D1-D11 (defaults match Grading Rubric).
 type ScaleConfig struct {
 	PostKillWait        time.Duration
 	RetryAfterSeconds   string
@@ -95,7 +96,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 // ProcessStarter spawns a Forge process replica.
 type ProcessStarter func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 
-// SuiteConfig configures RunSuite execution for Forge D1-D9.
+// SuiteConfig configures RunSuite execution for Forge D1-D11.
 type SuiteConfig struct {
 	WorkspaceDir            string
 	PackagePath             string
@@ -117,7 +118,7 @@ type SuiteConfig struct {
 	KeepArtifacts           bool
 }
 
-// ScenarioResult records the outcome of a single chaos scenario (D1-D9).
+// ScenarioResult records the outcome of a single chaos scenario (D1-D11).
 type ScenarioResult struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -127,7 +128,7 @@ type ScenarioResult struct {
 	Dispatches int    `json:"dispatches,omitempty"`
 }
 
-// SuiteReport aggregates all D1-D9 scenario results.
+// SuiteReport aggregates all D1-D11 scenario results.
 type SuiteReport struct {
 	Spec            string           `json:"spec"`
 	Passed          bool             `json:"passed"`
@@ -208,6 +209,7 @@ type buildEvent struct {
 	EventID    string `json:"event_id"`
 	BuildID    string `json:"build_id"`
 	NodeID     string `json:"node_id"`
+	DispatchID string `json:"dispatch_id,omitempty"`
 	EventType  string `json:"event_type"`
 	OccurredAt string `json:"occurred_at"`
 	Summary    string `json:"summary,omitempty"`
@@ -230,10 +232,12 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "D7", name: "error classification matrix", run: sr.runD7},
 		{id: "D8", name: "2-replica concurrency across 20 builds", run: sr.runD8},
 		{id: "D9", name: "race detector and always-replay", run: sr.runD9},
+		{id: "D10", name: "node retry and stale-attempt fencing", run: sr.runD10},
+		{id: "D11", name: "cancel vs late-event resurrection race", run: sr.runD11},
 	}
 }
 
-// RunSuite executes Spec 02 scenarios D1-D9 and returns a structured SuiteReport.
+// RunSuite executes Spec 02 scenarios D1-D11 and returns a structured SuiteReport.
 func RunSuite(ctx context.Context, cfg SuiteConfig) SuiteReport {
 	suiteStart := time.Now()
 	report := SuiteReport{
@@ -610,15 +614,36 @@ func (sr *suiteRunner) runD2(ctx context.Context) (string, int, error) {
 		func() error { return sr.verifyDynamicMutations(ctx, rep.baseURL, b.ID) },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeMerged, "d2-a-merged") },
 		func() error { return sr.waitAllDispatches(ctx, "/d2/b", "/d2/e") },
+		func() error { return sr.waitNodeStatus(ctx, rep.baseURL, b.ID, "A", "merged") },
+		func() error {
+			return sr.appendNode(ctx, rep.baseURL, b.ID, nodeSpec{
+				ID:          "M",
+				Kind:        nodeKindCode,
+				DependsOn:   []string{"A"},
+				CallbackURL: sr.cb.URL() + "/d2/m",
+			})
+		},
+		func() error { return sr.waitAllDispatches(ctx, "/d2/m") },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeDeployed, "d2-A-deployed") },
-		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d2", "B", "E") },
+		func() error { return sr.waitNodeStatus(ctx, rep.baseURL, b.ID, "A", statusDeployed) },
+		func() error {
+			return sr.appendNode(ctx, rep.baseURL, b.ID, nodeSpec{
+				ID:          "F",
+				Kind:        nodeKindCode,
+				DependsOn:   []string{"A"},
+				CallbackURL: sr.cb.URL() + "/d2/f",
+			})
+		},
+		func() error { return sr.waitAllDispatches(ctx, "/d2/f") },
+		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d2", "B", "E", "M", "F") },
 		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted) },
 		func() error { return sr.assertNoDispatches("removed pending node C was dispatched", "/d2/c") },
+		func() error { return sr.verifyPartiallyFailedAppend(ctx, rep.baseURL) },
 	)
 	if err != nil {
 		return "", 0, err
 	}
-	return "validation, dynamic append, and delete conflict verified", 3, nil
+	return "validation, dynamic append (including satisfied deps and partially-failed build), and delete conflict verified", 8, nil
 }
 
 func (sr *suiteRunner) verifyDynamicMutations(ctx context.Context, baseURL, buildID string) error {
@@ -1024,7 +1049,14 @@ func (sr *suiteRunner) runD6(ctx context.Context) (string, int, error) {
 
 func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
 	sr.cb.SetRule("/d7/503", FaultRule{
-		StatusSequence: []int{http.StatusServiceUnavailable, http.StatusServiceUnavailable, http.StatusServiceUnavailable},
+		StatusSequence: []int{
+			http.StatusServiceUnavailable,
+			http.StatusServiceUnavailable,
+			http.StatusServiceUnavailable,
+			http.StatusServiceUnavailable,
+			http.StatusServiceUnavailable,
+			http.StatusServiceUnavailable,
+		},
 		ResponseStatus: http.StatusOK,
 	})
 	sr.cb.SetRule("/d7/429", FaultRule{
@@ -1040,14 +1072,14 @@ func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
 		ResponseStatus: http.StatusOK,
 	})
 
-	rep, err := sr.startReplica(ctx, "", "")
+	rep, err := sr.runD7MidBackoffKill(ctx)
 	if err != nil {
 		return "", 0, err
 	}
 	defer sr.stopReplica(ctx, rep)
 
 	var b400 buildResp
-	for _, path := range []string{"/d7/503", "/d7/429", "/d7/hang", "/d7/400"} {
+	for _, path := range []string{"/d7/429", "/d7/hang", "/d7/400"} {
 		created, createErr := sr.createBuild(ctx, rep.baseURL, createBuildReq{
 			Title: "d7" + path,
 			Nodes: []nodeSpec{{ID: "N", Kind: nodeKindCode, CallbackURL: sr.cb.URL() + path}},
@@ -1063,9 +1095,9 @@ func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
 	var total int
 	err = runSteps(
 		func() error {
-			d503, waitErr := sr.cb.WaitForDispatches(ctx, "/d7/503", 4)
+			d503, waitErr := sr.cb.WaitForDispatches(ctx, "/d7/503", 7)
 			if waitErr != nil {
-				return fmt.Errorf("wait 503 retries: %w", waitErr)
+				return fmt.Errorf("wait 503 retries across restart: %w", waitErr)
 			}
 			total += len(d503)
 			return assertSameIdempotencyKey(d503)
@@ -1359,10 +1391,15 @@ func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantSta
 }
 
 func (sr *suiteRunner) publishNodeEvent(ctx context.Context, buildID, nodeID, eventType, eventID string) error {
+	return sr.publishNodeEventWithDispatch(ctx, buildID, nodeID, eventType, eventID, "")
+}
+
+func (sr *suiteRunner) publishNodeEventWithDispatch(ctx context.Context, buildID, nodeID, eventType, eventID, dispatchID string) error {
 	raw, err := json.Marshal(buildEvent{
 		EventID:    buildID + ":" + eventID,
 		BuildID:    buildID,
 		NodeID:     nodeID,
+		DispatchID: dispatchID,
 		EventType:  eventType,
 		OccurredAt: time.Now().UTC().Format(time.RFC3339Nano),
 	})

@@ -5,7 +5,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 ## Available Specs
 
 - **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
-- **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion (see `evals/specs/spec-02-dag-orchestrator/grading-rubric.md` for the `D1`–`D9` rubric; automated `forge-chaos` grader not yet implemented).
+- **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `forge-chaos` (`D1`–`D11`).
 
 ## 1. Deploy & Reset the Disposable Stack
 
@@ -47,7 +47,11 @@ go run ./evals/spec01/cmd/pulse-chaos -workspace /tmp/trial-treatment/workspace 
 
 Pass the `workspace` subdirectory inside the `eval-runner` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints, auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local Pulse replicas, so always set `-advertise-host` or `PULSE_ADVERTISE_HOST` to a cluster-reachable pod IP in the runner pod (without it, `pulse-chaos` defaults to `127.0.0.1`).
 
-An automated `forge-chaos` grader for Spec 02 (`D1`–`D9`) is planned but not yet implemented; until it lands, evaluate Spec 02 trials against `evals/specs/spec-02-dag-orchestrator/grading-rubric.md`.
+For Spec 02 (Forge), run `forge-chaos` (`D1`–`D11`) using the same `-workspace` and `-advertise-host` flags:
+
+```bash
+go run ./evals/spec02/cmd/forge-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
+```
 
 ## 4. Sterility Invariants (Target Contract for Chunks 2–3)
 
