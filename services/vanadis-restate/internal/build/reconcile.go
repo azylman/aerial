@@ -268,9 +268,9 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 	return launchedChunks, errors.Join(launchErrors...)
 }
 
-func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, status, reason, promptHeader, promptMsg string) error {
+func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, status, reason, promptHeader, promptMsg string) (bool, error) {
 	if b.executor == nil {
-		return nil
+		return true, nil
 	}
 	if build != nil && strings.TrimSpace(build.Agent) != "" {
 		ctx = ericlient.WithAgent(ctx, build.Agent)
@@ -286,10 +286,12 @@ func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.Vana
 			wakeErr = err
 		}
 	}
+	synced := true
 	if _, err := b.executor.SyncBuildWidget(ctx, b.store, *build, chunks, "Build "+status); err != nil {
 		slog.WarnContext(ctx, "[vanadis-restate] sync widget warning", "error", err)
+		synced = false
 	}
-	return wakeErr
+	return synced, wakeErr
 }
 
 func rolloutStateJobsEqual(a, b *pubsub.PRRolloutState) bool {
@@ -316,7 +318,7 @@ func rolloutStateJobsEqual(a, b *pubsub.PRRolloutState) bool {
 }
 
 func widgetStateEqual(prior *model.BuildObjectState, build model.VanadisBuild, chunks []model.VanadisChunk) bool {
-	if prior == nil || (!prior.WidgetSynced && strings.TrimSpace(build.StatusMessageID) == "") {
+	if prior == nil || !prior.WidgetSynced {
 		return false
 	}
 	if prior.Build.StatusMessageID != build.StatusMessageID {
@@ -486,19 +488,20 @@ func (b *BuildObject) evaluateBuildTerminalStatus(ctx context.Context, build *mo
 
 	switch {
 	case hasFailed && buildQuiesced(chunks):
-		st, err := b.settleFailedBuild(ctx, build, chunks, failures, notified)
-		recordSync(err == nil)
+		st, synced, err := b.settleFailedBuild(ctx, build, chunks, failures, notified, skipWidgetSync)
+		recordSync(synced)
 		return st, err
 	case allDone && len(chunks) > 0:
 		build.Status = statusCompleted
-		if err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully."); err != nil {
+		synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.")
+		if err != nil {
 			return "", err
 		}
 		if err := b.store.UpdateBuildStatus(ctx, build.ID, statusCompleted); err != nil {
 			slog.ErrorContext(ctx, "[vanadis-restate] update build status completed", "error", err)
 			return "", err
 		}
-		recordSync(true)
+		recordSync(synced)
 		return statusCompleted, nil
 	default:
 		st, synced, err := b.settleRunningBuild(ctx, build, chunks, failures, notified, skipWidgetSync)
@@ -507,7 +510,7 @@ func (b *BuildObject) evaluateBuildTerminalStatus(ctx context.Context, build *mo
 	}
 }
 
-func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *model.VanadisBuild, chunks, failures []model.VanadisChunk, notified map[string]bool) error {
+func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *model.VanadisBuild, chunks, failures []model.VanadisChunk, notified map[string]bool) (bool, error) {
 	var wakeFailures []model.VanadisChunk
 	for _, c := range failures {
 		if !isCapReachedChunkFailure(c) {
@@ -526,8 +529,9 @@ func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *mode
 		}
 		promptMsg = strings.Join(lines, "\n")
 	}
-	if err := b.notifyBuildTerminal(ctx, build, chunks, statusFailed, "chunk failed", promptHeader, promptMsg); err != nil {
-		return err
+	synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusFailed, "chunk failed", promptHeader, promptMsg)
+	if err != nil {
+		return false, err
 	}
 	for _, c := range failures {
 		if b.executor != nil {
@@ -535,29 +539,44 @@ func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *mode
 		}
 		notified[failureNotifyKey(c)] = true
 	}
-	return nil
+	return synced, nil
+}
+
+func (b *BuildObject) syncWidgetIfNeeded(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, skipWidgetSync bool) bool {
+	if skipWidgetSync || b.executor == nil {
+		return skipWidgetSync
+	}
+	if _, err := b.executor.SyncBuildWidget(ctx, b.store, build, chunks, ""); err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] sync widget warning", "error", err)
+		return false
+	}
+	return true
 }
 
 // settleFailedBuild fails a quiesced build. Only the running->failed edge
 // sends the combined build-failed wake, before the status write, so a step
 // retry may duplicate a wake but never loses one.
-func (b *BuildObject) settleFailedBuild(ctx context.Context, build *model.VanadisBuild, chunks, failures []model.VanadisChunk, notified map[string]bool) (string, error) {
+func (b *BuildObject) settleFailedBuild(ctx context.Context, build *model.VanadisBuild, chunks, failures []model.VanadisChunk, notified map[string]bool, skipWidgetSync bool) (string, bool, error) {
 	wasFailed := strings.ToLower(strings.TrimSpace(build.Status)) == statusFailed
 	build.Status = statusFailed
+	var synced bool
 	if wasFailed {
 		if err := b.notifyChunkFailures(ctx, build, failures, notified); err != nil {
-			return "", err
+			return "", false, err
 		}
+		synced = b.syncWidgetIfNeeded(ctx, *build, chunks, skipWidgetSync)
 	} else {
-		if err := b.notifyInitialBuildFailure(ctx, build, chunks, failures, notified); err != nil {
-			return "", err
+		var err error
+		synced, err = b.notifyInitialBuildFailure(ctx, build, chunks, failures, notified)
+		if err != nil {
+			return "", false, err
 		}
 	}
 	if err := b.store.UpdateBuildStatus(ctx, build.ID, statusFailed); err != nil {
 		slog.ErrorContext(ctx, "[vanadis-restate] update build status failed", "error", err)
-		return "", err
+		return "", false, err
 	}
-	return statusFailed, nil
+	return statusFailed, synced, nil
 }
 
 // settleRunningBuild keeps (or puts) a build running while chunks are in
@@ -574,15 +593,7 @@ func (b *BuildObject) settleRunningBuild(ctx context.Context, build *model.Vanad
 		}
 		skipWidgetSync = false
 	}
-	synced := skipWidgetSync
-	if !skipWidgetSync && b.executor != nil {
-		if _, err := b.executor.SyncBuildWidget(ctx, b.store, *build, chunks, ""); err != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] sync widget warning", "error", err)
-		} else {
-			synced = true
-		}
-	}
-	return statusRunning, synced, nil
+	return statusRunning, b.syncWidgetIfNeeded(ctx, *build, chunks, skipWidgetSync), nil
 }
 
 // transitionHalted reports whether a transition must not launch anything.
@@ -632,7 +643,7 @@ func (b *BuildObject) replayTerminalMutationEffects(ctx context.Context, build *
 		return true, nil
 	}
 	if build.Status == statusCompleted && isActionCompletionMutation(mutation, chunks) {
-		if nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully."); nErr != nil {
+		if _, nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully."); nErr != nil {
 			return false, nErr
 		}
 		return true, nil

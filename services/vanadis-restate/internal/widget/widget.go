@@ -64,14 +64,40 @@ func BuildSyncWidgetRequest(build model.VanadisBuild, chunks []model.VanadisChun
 }
 
 // BuildUpsertCardRequest projects a Vanadis build and its chunks onto eri's
-// normalized PUT /internal/cards/{card_key} payload without replacing any
-// prep:* steps from a handed-off turn checklist.
+// normalized PUT /internal/cards/{card_key} payload, marking any prep:* steps
+// as done while keeping chunk:* steps ordered after them.
 func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, now time.Time, deployUIURL ...string) eriwire.UpsertCardRequest {
 	widgetReq := BuildSyncWidgetRequest(build, chunks, deployUIURL...)
 	if strings.TrimSpace(notice) != "" {
 		widgetReq.Banner = strings.TrimSpace(notice)
 	}
-	steps := make([]eriwire.UpsertCardStep, 0, len(widgetReq.Chunks))
+	steps := make([]eriwire.UpsertCardStep, 0, len(widgetReq.PrepSteps)+len(widgetReq.Chunks))
+	for i, prep := range widgetReq.PrepSteps {
+		label := strings.TrimSpace(prep.Label)
+		if label == "" {
+			continue
+		}
+		var startedAt, completedAt *time.Time
+		if !prep.StartedAt.IsZero() {
+			t := prep.StartedAt.UTC()
+			startedAt = &t
+		}
+		if !prep.CompletedAt.IsZero() {
+			t := prep.CompletedAt.UTC()
+			completedAt = &t
+		}
+		steps = append(steps, eriwire.UpsertCardStep{
+			StepKey:     fmt.Sprintf("prep:%d", i),
+			Position:    i,
+			Stage:       eriwire.CardStageDone,
+			Badge:       prep.Badge,
+			Tag:         prep.Tag,
+			Label:       label,
+			ClearLines:  true,
+			StartedAt:   startedAt,
+			CompletedAt: completedAt,
+		})
+	}
 	for _, c := range widgetReq.Chunks {
 		step := buildWidgetChunkStep(owner, c)
 		var startedAt, completedAt *time.Time

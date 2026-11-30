@@ -210,7 +210,9 @@ func TestExecuteObjectTransition(t *testing.T) {
 	running, pending := ck("c1", "running", "pr", 0), ck("c1", "pending", "pr", 0)
 	action := ck("c1", "running", "action", 0)
 	syncedPrior := func(s string) *model.BuildObjectState {
-		return launchedState(cks(ciChunk(s, "passed", 0, rollout)), "c1")
+		st := launchedState(cks(ciChunk(s, "passed", 0, rollout)), "c1")
+		st.WidgetSynced = true
+		return st
 	}
 
 	tests := []struct {
@@ -236,6 +238,7 @@ func TestExecuteObjectTransition(t *testing.T) {
 		{name: "cancel mutation clears state", build: bld(statusCancelled), chunks: cks(running), mutation: &BuildMutationRequest{Action: "cancelled", Reason: "user requested"}, prior: objState(bld(statusCancelled), running), wantStatus: statusCancelled, wantCleared: true},
 		{name: "completed build reports completed", build: bld(statusCompleted), chunks: cks(ck("c1", statusCompleted, "pr", 0)), wantStatus: statusCompleted, wantCleared: true},
 		{name: "unchanged widget state skips sync", build: bld("running"), chunks: cks(ciChunk("running", "passed", 0, rollout)), prior: syncedPrior("running"), wantStatus: "running", wantStored: map[string]string{"c1": "running"}},
+		{name: "unsynced prior with message id retries widget sync", build: bld("running"), chunks: cks(ciChunk("running", "passed", 0, rollout)), prior: launchedState(cks(ciChunk("running", "passed", 0, rollout)), "c1"), wantStatus: "running", wantWidget: "running", wantStored: map[string]string{"c1": "running"}},
 		{name: "ci check change syncs widget", build: bld("running"), chunks: cks(ciChunk("pr_opened", "pending", 0, nil)), prior: syncedPrior("pr_opened"), wantStatus: "running", wantWidget: "running"},
 		{name: "chunk status change syncs widget", build: bld("running"), chunks: cks(running), prior: syncedPrior("pending"), wantStatus: "running", wantWidget: "running"},
 		{name: "pr number change syncs widget", build: bld("running"), chunks: cks(ck("c1", "pr_opened", "pr", 101)), prior: syncedPrior("pr_opened"), wantStatus: "running", wantWidget: "running"},
@@ -703,7 +706,12 @@ func TestWidgetStateEqual(t *testing.T) {
 	}
 	rolloutA := rollout("job-a")
 	b, c := wb("msg-123", "running", "T", 2, "th-1"), wc(0, "aerial", "")
-	base := objState(b, c)
+	syncedState := func(bld model.VanadisBuild, chunks ...model.VanadisChunk) *model.BuildObjectState {
+		st := objState(bld, chunks...)
+		st.WidgetSynced = true
+		return st
+	}
+	base := syncedState(b, c)
 
 	tests := []struct {
 		name  string
@@ -712,26 +720,27 @@ func TestWidgetStateEqual(t *testing.T) {
 		want  bool
 	}{
 		{"nil prior", nil, base, false},
-		{"empty status message id", base, objState(wb("", "running", "T", 2, "th-1"), c), false},
-		{"status message id mismatch", base, objState(wb("other-msg", "running", "T", 2, "th-1"), c), false},
-		{"status mismatch", base, objState(wb("msg-123", "failed", "T", 2, "th-1"), c), false},
-		{"title mismatch", base, objState(wb("msg-123", "running", "Other", 2, "th-1"), c), false},
-		{"tier mismatch", base, objState(wb("msg-123", "running", "T", 1, "th-1"), c), false},
-		{"thread id mismatch", base, objState(wb("msg-123", "running", "T", 2, "th-2"), c), false},
-		{"identical state", base, objState(b, c), true},
-		{"chunk count mismatch", base, objState(b, c, c), false},
-		{"chunk id mismatch", objState(b, ck("c-old", "running", "pr", 10)), base, false},
-		{"chunk index mismatch", objState(b, wc(1, "aerial", "")), base, false},
-		{"chunk mode mismatch", objState(b, ck("c1", "running", "action", 10)), base, false},
-		{"chunk repo mismatch", objState(b, wc(0, "other", "")), base, false},
-		{"chunk title mismatch", objState(b, wc(0, "aerial", "Other")), base, false},
-		{"chunk status mismatch", objState(b, ck("c1", "pending", "pr", 10)), base, false},
-		{"chunk pr number mismatch", objState(b, ck("c1", "running", "pr", 20)), base, false},
-		{"chunk active step mismatch", objState(b, ciChunk("pr_opened", "passed", 10, nil)), objState(b, ciChunk("pr_opened", "pending", 10, nil)), false},
-		{"chunk rollout mismatch", objState(b, withRollout(c, rolloutA)), objState(b, withRollout(c, rollout("job-b"))), false},
-		{"chunk rollout dropped", objState(b, withRollout(c, rolloutA)), base, false},
-		{"same rollout pointer", objState(b, withRollout(c, rolloutA)), objState(b, withRollout(c, rolloutA)), true},
-		{"equal rollout values", objState(b, withRollout(c, rolloutA)), objState(b, withRollout(c, rollout("job-a"))), true},
+		{"unsynced prior with status message id", objState(b, c), base, false},
+		{"empty status message id", base, syncedState(wb("", "running", "T", 2, "th-1"), c), false},
+		{"status message id mismatch", base, syncedState(wb("other-msg", "running", "T", 2, "th-1"), c), false},
+		{"status mismatch", base, syncedState(wb("msg-123", "failed", "T", 2, "th-1"), c), false},
+		{"title mismatch", base, syncedState(wb("msg-123", "running", "Other", 2, "th-1"), c), false},
+		{"tier mismatch", base, syncedState(wb("msg-123", "running", "T", 1, "th-1"), c), false},
+		{"thread id mismatch", base, syncedState(wb("msg-123", "running", "T", 2, "th-2"), c), false},
+		{"identical state", base, syncedState(b, c), true},
+		{"chunk count mismatch", base, syncedState(b, c, c), false},
+		{"chunk id mismatch", syncedState(b, ck("c-old", "running", "pr", 10)), base, false},
+		{"chunk index mismatch", syncedState(b, wc(1, "aerial", "")), base, false},
+		{"chunk mode mismatch", syncedState(b, ck("c1", "running", "action", 10)), base, false},
+		{"chunk repo mismatch", syncedState(b, wc(0, "other", "")), base, false},
+		{"chunk title mismatch", syncedState(b, wc(0, "aerial", "Other")), base, false},
+		{"chunk status mismatch", syncedState(b, ck("c1", "pending", "pr", 10)), base, false},
+		{"chunk pr number mismatch", syncedState(b, ck("c1", "running", "pr", 20)), base, false},
+		{"chunk active step mismatch", syncedState(b, ciChunk("pr_opened", "passed", 10, nil)), syncedState(b, ciChunk("pr_opened", "pending", 10, nil)), false},
+		{"chunk rollout mismatch", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rollout("job-b"))), false},
+		{"chunk rollout dropped", syncedState(b, withRollout(c, rolloutA)), base, false},
+		{"same rollout pointer", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rolloutA)), true},
+		{"equal rollout values", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rollout("job-a"))), true},
 	}
 
 	for _, tc := range tests {

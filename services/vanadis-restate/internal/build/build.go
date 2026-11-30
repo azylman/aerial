@@ -718,36 +718,44 @@ func buildNewVanadisBuild(buildID, agent, threadID, origThreadID, title, objecti
 	}
 }
 
+type updateBuildOutput struct {
+	Build        model.VanadisBuild `json:"build"`
+	WidgetSynced bool               `json:"widget_synced"`
+}
+
 // UpdateBuild mutates build metadata and updates state.
 func (b *BuildObject) UpdateBuild(ctx restate.ObjectContext, req store.UpdateBuildRequest) (model.VanadisBuild, error) {
 	buildID := restate.Key(ctx)
 	if b.store == nil {
 		return model.VanadisBuild{ID: buildID, Title: req.Title, Objective: req.Objective}, nil
 	}
-	res, err := RunJournaled(ctx, labelUpdateBuild, "update-build-postgres", func(rc restate.RunContext) (model.VanadisBuild, error) {
+	res, err := RunJournaled(ctx, labelUpdateBuild, "update-build-postgres", func(rc restate.RunContext) (updateBuildOutput, error) {
 		updated, err := b.store.UpdateBuild(rc, buildID, req)
 		if err != nil {
-			return model.VanadisBuild{}, err
+			return updateBuildOutput{}, err
 		}
+		widgetSynced := true
 		if b.executor != nil {
 			_, chunks, gErr := b.store.GetBuild(rc, buildID)
-			if gErr == nil {
-				if _, sErr := b.executor.SyncBuildWidget(rc, b.store, *updated, chunks, "Build updated: "+updated.Title); sErr != nil {
-					slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
-				}
+			if gErr != nil {
+				widgetSynced = false
+			} else if _, sErr := b.executor.SyncBuildWidget(rc, b.store, *updated, chunks, "Build updated: "+updated.Title); sErr != nil {
+				slog.WarnContext(rc, "[vanadis-restate] sync widget warning", "error", sErr)
+				widgetSynced = false
 			}
 		}
-		return *updated, nil
+		return updateBuildOutput{Build: *updated, WidgetSynced: widgetSynced}, nil
 	})
 	if err != nil {
 		return model.VanadisBuild{}, ToTerminalErr(err)
 	}
 	rt := b.getRuntime(ctx)
 	if st, gErr := rt.GetState(); gErr == nil && st != nil {
-		st.Build = res
+		st.Build = res.Build
+		st.WidgetSynced = res.WidgetSynced
 		rt.SetState(*st)
 	}
-	return res, nil
+	return res.Build, nil
 }
 
 // SinkWidget force-sinks the build's Discord status card to the bottom of its thread.

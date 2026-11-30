@@ -772,6 +772,8 @@ spec:
               value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE),k8s.node.name=$(NODE_NAME),service.version=${TAG_AERIAL_VANADIS:=latest}
             - name: PORT
               value: "4025"
+            - name: ERI_URL
+              value: http://eri.aerial
             - name: RESTATE_INGRESS_URL
               value: http://restate.aerial:8080
             - name: AGENT_NAME

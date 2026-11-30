@@ -501,6 +501,7 @@ spec:
                   - eri
                   - eri-restate
                   - transcripts
+                  - vanadis
     - from:
         - podSelector:
             matchLabels:
