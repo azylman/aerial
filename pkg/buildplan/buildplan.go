@@ -32,6 +32,8 @@ type VanadisBuild struct {
 	SharedContext    string              `json:"shared_context,omitempty"`
 	Status           string              `json:"status"`
 	StatusMessageID  string              `json:"status_message_id,omitempty"`
+	CardKey          string              `json:"card_key,omitempty"`
+	SinkRequestedSeq int64               `json:"sink_requested_seq,omitempty"`
 	PrepSteps        []progresscard.Step `json:"prep_steps,omitempty"`
 	Quiet            bool                `json:"quiet"`
 	CreatedAt        time.Time           `json:"created_at"`

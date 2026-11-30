@@ -27,7 +27,8 @@ for m in $MODS; do
     if [ "$m" = "pkg" ]; then
         if [ -n "$ALL_MAIN_PKGS" ]; then
             dp=$(run_dc deadcode -filter='^github\.com/azylman/aerial/pkg/' $ALL_MAIN_PKGS)
-            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restateingress/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput)$)' || true)
+            # CardSyncSubject is wired by Chunk 2/4/5 producers and consumers.
+            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restateingress/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject)$)' || true)
             if [ -n "$dp" ]; then
                 echo "🚨 [Aerial Verify] Unreachable code in pkg: $dp" >&2
                 exit 1

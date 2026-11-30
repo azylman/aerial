@@ -40,10 +40,10 @@ const (
 )
 
 // InsertChunkSQL inserts one chunk row.
-const InsertChunkSQL = `INSERT INTO vanadis_chunks (id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, pr_number, stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`
+const InsertChunkSQL = `INSERT INTO vanadis_chunks (id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, active_step, pr_number, stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);`
 
 // SelectChunksForUpdateSQL locks a build's chunks in index order.
-const SelectChunksForUpdateSQL = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC FOR UPDATE;`
+const SelectChunksForUpdateSQL = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, active_step, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC FOR UPDATE;`
 
 var (
 	ErrBuildNotFound = errors.New("vanadis build not found")
@@ -76,7 +76,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 			log.Printf("[vanadis] tx rollback error: %v", rbErr)
 		}
 	}()
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) ON CONFLICT (id) DO NOTHING;`
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, sink_requested_seq, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (id) DO NOTHING;`
 	now := time.Now().UTC()
 	createdAt := build.CreatedAt
 	if createdAt.IsZero() {
@@ -89,7 +89,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 	}
 	origThreadID := strutil.FirstNonEmpty(strings.TrimSpace(build.OriginalThreadID), threadID)
 	prepStepsJSON := buildplan.MarshalPrepSteps(build.PrepSteps)
-	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), prepStepsJSON, build.Quiet, createdAt, now)
+	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), strings.TrimSpace(build.CardKey), build.SinkRequestedSeq, prepStepsJSON, build.Quiet, createdAt, now)
 	if err != nil {
 		return fmt.Errorf("failed to insert vanadis build: %w", err)
 	}
@@ -140,7 +140,7 @@ func (s *Store) GetBuild(ctx context.Context, buildID string) (*model.VanadisBui
 		}
 		return nil, nil, fmt.Errorf("query build %s: %w", buildID, err)
 	}
-	cQ := `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
+	cQ := `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, active_step, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
 	rows, err := s.db.Query(ctx, cQ, buildID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query chunks for build %s: %w", buildID, err)
@@ -199,7 +199,7 @@ func InsertBuildChunk(ctx context.Context, tx pgx.Tx, buildID string, c model.Va
 		strings.TrimSpace(c.ID), buildID, c.ChunkIndex, cMode, cRepo,
 		strings.TrimSpace(c.Title), strings.TrimSpace(c.Instructions),
 		buildplan.NonNilSlice(c.TargetFiles), buildplan.NonNilSlice(c.TargetSymbols), cEffort,
-		buildplan.NonNilSlice(c.AcceptanceCriteria), cStatus, prNum, c.StallNudges,
+		buildplan.NonNilSlice(c.AcceptanceCriteria), cStatus, strings.TrimSpace(c.ActiveStep), prNum, c.StallNudges,
 		buildplan.NonNilSlice(c.DependsOn), c.CIFailCount, ciChecksJSON, rolloutStateJSON,
 		strings.TrimSpace(c.Banner), startedAt, completedAt,
 	); err != nil {

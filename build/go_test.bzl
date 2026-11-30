@@ -54,7 +54,7 @@ def go_test(name, data = [], **kwargs):
         pkg.startswith("services/haro") or
         pkg.startswith("services/prospera") or
         pkg.startswith("services/transcripts") or
-        pkg.startswith("services/vanadis-restate") or
+        pkg.startswith("services/vanadis") or
         pkg == "pkg/pgtest" or
         pkg == "pkg/hermetictest" or
         pkg == "pkg/pgutil"
