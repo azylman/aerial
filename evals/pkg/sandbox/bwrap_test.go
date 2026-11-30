@@ -222,7 +222,7 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	if customPathErr != nil {
 		t.Fatalf("BuildBwrapArgs() custom PATH error = %v", customPathErr)
 	}
-	if !strings.Contains(strings.Join(customPathArgs, " "), "--setenv PATH /usr/bin:/bin:"+npmGlobalBinDir) {
+	if findArgPair(customPathArgs, "PATH", "/usr/bin:/bin:"+npmGlobalBinDir) < 0 {
 		t.Fatalf("expected appended %s in %v", npmGlobalBinDir, customPathArgs)
 	}
 
@@ -237,7 +237,7 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	if existingPathErr != nil {
 		t.Fatalf("BuildBwrapArgs() existing PATH error = %v", existingPathErr)
 	}
-	if !strings.Contains(strings.Join(existingPathArgs, " "), "--setenv PATH /usr/bin:"+npmGlobalBinDir+":/bin") {
+	if findArgPair(existingPathArgs, "PATH", "/usr/bin:"+npmGlobalBinDir+":/bin") < 0 {
 		t.Fatalf("expected unchanged PATH in %v", existingPathArgs)
 	}
 }
