@@ -11,15 +11,13 @@ import (
 	"os/signal"
 	"syscall"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/server"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
 var (
-	sqlOpenFn   = sql.Open
+	sqlOpenFn   func(string, string) (*sql.DB, error)
 	runServerFn = runServer
 	exitFn      = log.Fatalf
 )

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/google/jsonschema-go/jsonschema"
-	_ "github.com/jackc/pgx/v5/stdlib" // register pgx database/sql driver for RunServer
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
@@ -25,6 +24,7 @@ import (
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/mcpkit"
 	"github.com/azylman/aerial/pkg/ollama"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -1171,13 +1171,16 @@ func NewHTTPMux(srv *Server) *http.ServeMux {
 
 // RunServer starts the HTTP server listening on cfg.Port.
 func RunServer(ctx context.Context, cfg *config.Config, sqlOpen func(string, string) (*sql.DB, error)) error {
-	if sqlOpen == nil {
-		sqlOpen = sql.Open
-	}
 	if cfg == nil || strings.TrimSpace(cfg.DatabaseURL) == "" {
 		return errors.New("database URL is not configured")
 	}
-	db, err := sqlOpen("pgx", cfg.DatabaseURL)
+	var db *sql.DB
+	var err error
+	if sqlOpen == nil {
+		db, err = pgutil.OpenTracedPgxDB(cfg.DatabaseURL)
+	} else {
+		db, err = sqlOpen("pgx", cfg.DatabaseURL)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to open database: %w", err)
 	}
