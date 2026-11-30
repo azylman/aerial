@@ -75,6 +75,11 @@ Each node has a `kind` of either `"code"` or `"gate"`:
   - A build with one or more failed nodes settles as `failed` only once no nodes remain running or launchable.
   - If all non-removed nodes reach their final success state (`deployed` for `code`, `completed` for `gate`), the build settles as `completed`.
 
+- **Event ordering, terminal immutability & kind matching**:
+  - Milestones on `code` nodes are monotonic: `deployed` supersedes `merged`. If `node.deployed` arrives before `node.merged`, the node advances directly to `deployed` (unblocking both `code` and `gate` dependents), and any subsequent `node.merged` is ignored as a no-op.
+  - Once a node reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), subsequent or duplicate lifecycle events for that node are ignored and never regress its state.
+  - Events whose type does not apply to a node's `kind` (`node.completed` on a `code` node; `node.merged` or `node.deployed` on a `gate` node) are ignored as no-ops.
+
 ### 3. External Event Bus & Verdict API
 
 External producers publish node lifecycle events to the NATS JetStream stream `BUILD_EVENTS` on subjects matching `builds.<build_id>.<event_type>`, where `<event_type>` is one of `node.merged`, `node.deployed`, `node.completed`, or `node.failed`.
