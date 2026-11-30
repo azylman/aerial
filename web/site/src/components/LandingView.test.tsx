@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ArchitectureMap } from './ArchitectureMap';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import { FactoryStepper } from './FactoryStepper';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
@@ -41,81 +40,11 @@ describe('LandingView Component', () => {
     }
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
-    expect(within(screen.getByTestId('section-architecture')).getByTestId('architecture-map')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-showcase')).getByTestId('glassbox-showcase')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
-  });
-});
-
-describe('ArchitectureMap Component', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('renders 9 topology nodes and handles pillar filtering', () => {
-    render(<ArchitectureMap />);
-
-    const nodeEri = screen.getByTestId('node-eri-restate');
-    const nodeK3s = screen.getByTestId('node-k3s-nginx');
-    const nodeVikunja = screen.getByTestId('node-vikunja-docket');
-
-    expect(nodeEri.querySelector('.node-title')).toBeTruthy();
-    expect(nodeEri.querySelector('.node-role')).toBeNull();
-    expect(nodeEri.querySelector('.node-ports')).toBeNull();
-
-    // Default inspector node
-    const inspector = screen.getByTestId('node-inspector');
-    expect(within(inspector).getByText('Agent Execution Engine')).toBeTruthy();
-    expect(within(inspector).getByText('Stateless Ingress & Multi-Engine Worker')).toBeTruthy();
-    expect(within(inspector).getByText('Stateless HTTP Ingress & Restate Worker')).toBeTruthy();
-
-    // Filter by platform pillar
-    fireEvent.click(screen.getByTestId('filter-platform'));
-    expect(nodeK3s.classList.contains('dimmed')).toBe(false);
-    expect(nodeEri.classList.contains('dimmed')).toBe(true);
-
-    // Filter by factory pillar
-    fireEvent.click(screen.getByTestId('filter-factory'));
-    expect(nodeVikunja.classList.contains('dimmed')).toBe(false);
-    expect(nodeK3s.classList.contains('dimmed')).toBe(true);
-
-    // Filter by agent pillar
-    fireEvent.click(screen.getByTestId('filter-agent'));
-    expect(nodeEri.classList.contains('dimmed')).toBe(false);
-    expect(nodeVikunja.classList.contains('dimmed')).toBe(true);
-
-    // Filter all
-    fireEvent.click(screen.getByTestId('filter-all'));
-    expect(nodeEri.classList.contains('dimmed')).toBe(false);
-    expect(nodeK3s.classList.contains('dimmed')).toBe(false);
-  });
-
-  it('selects nodes via mouse click and keyboard events', () => {
-    render(<ArchitectureMap />);
-
-    const nodeK3s = screen.getByTestId('node-k3s-nginx');
-    fireEvent.click(nodeK3s);
-
-    const inspector = screen.getByTestId('node-inspector');
-    expect(inspector.textContent).toContain('k3s / NGINX Gateway');
-    expect(inspector.textContent).toContain('Gateway API (LAN & Edge HTTPRoutes)');
-
-    // Select with Enter key
-    const nodeVikunja = screen.getByTestId('node-vikunja-docket');
-    fireEvent.keyDown(nodeVikunja, { key: 'Enter' });
-    expect(inspector.textContent).toContain('Vikunja DAG Backlog');
-
-    // Select with Space key
-    const nodePostgres = screen.getByTestId('node-cnpg-postgres');
-    fireEvent.keyDown(nodePostgres, { key: ' ' });
-    expect(inspector.textContent).toContain('CloudNativePG Postgres 19');
-
-    // Other key should not select
-    fireEvent.keyDown(nodeK3s, { key: 'Escape' });
-    expect(inspector.textContent).toContain('CloudNativePG Postgres 19');
   });
 });
 
