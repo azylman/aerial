@@ -598,6 +598,9 @@ func (sr *suiteRunner) runC1(ctx context.Context) (string, int, error) {
 	if recurErr != nil {
 		return "", 0, fmt.Errorf("create recurring: %w", recurErr)
 	}
+	if recur.NextRunAt.IsZero() {
+		return "", 0, errors.New("recurring schedule create response missing next_run_at")
+	}
 
 	dels, err := sr.cb.WaitForDeliveries(ctx, "/c1/oneshot", 1)
 	if err != nil {
@@ -612,10 +615,8 @@ func (sr *suiteRunner) runC1(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", len(dels), fmt.Errorf("wait recurring callback: %w", err)
 	}
-	if !recur.NextRunAt.IsZero() {
-		if rSkew := dRecur[0].ReceivedAt.Sub(recur.NextRunAt); rSkew < -sr.scale.DueSkewTolerance || rSkew > sr.scale.DueSkewTolerance {
-			return "", len(dels) + len(dRecur), fmt.Errorf("recurring due skew %s exceeds tolerance %s", rSkew, sr.scale.DueSkewTolerance)
-		}
+	if rSkew := dRecur[0].ReceivedAt.Sub(recur.NextRunAt); rSkew < -sr.scale.DueSkewTolerance || rSkew > sr.scale.DueSkewTolerance {
+		return "", len(dels) + len(dRecur), fmt.Errorf("recurring due skew %s exceeds tolerance %s", rSkew, sr.scale.DueSkewTolerance)
 	}
 	if _, rRunErr := sr.assertRunsPresent(ctx, rep.baseURL, recur.ID, statusSucceeded); rRunErr != nil {
 		return "", len(dels) + len(dRecur), rRunErr
@@ -785,6 +786,31 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	return fmt.Sprintf("mid=%d post=%d", len(delsMid), len(delsPost)), len(delsMid) + len(delsPost), nil
 }
 
+func (sr *suiteRunner) checkNonBlockingAndIsolated(ctx context.Context, baseURL, slowID, fastPath string) (int, error) {
+	dueB := time.Now().UTC().Add(sr.scale.OneShotDelay)
+	if _, createErr := sr.createOneShot(ctx, baseURL, dueB, fastPath, nil); createErr != nil {
+		return 0, createErr
+	}
+	opStart := time.Now()
+	if _, getErr := sr.getSchedule(ctx, baseURL, slowID); getErr != nil {
+		return 0, fmt.Errorf("GET A: %w", getErr)
+	}
+	if delErr := sr.deleteSchedule(ctx, baseURL, slowID); delErr != nil {
+		return 0, fmt.Errorf("DELETE A: %w", delErr)
+	}
+	if elapsed := time.Since(opStart); elapsed > 2*time.Second {
+		return 0, fmt.Errorf("GET+DELETE A took %s (>2s)", elapsed)
+	}
+	delsB, err := sr.cb.WaitForDeliveries(ctx, fastPath, 1)
+	if err != nil {
+		return 0, fmt.Errorf("wait schedule B: %w", err)
+	}
+	if skew := delsB[0].ReceivedAt.Sub(dueB); skew > sr.scale.DueSkewTolerance {
+		return len(delsB), fmt.Errorf("schedule B skew %s > %s", skew, sr.scale.DueSkewTolerance)
+	}
+	return len(delsB), nil
+}
+
 func (sr *suiteRunner) runC4(ctx context.Context) (string, int, error) {
 	barrierA := NewRouteBarrier()
 	barrierA.Release = make(chan struct{})
@@ -802,6 +828,7 @@ func (sr *suiteRunner) runC4(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep)
 
+	// Phase 1: held slow callback.
 	schedA, err := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c4/slow", nil)
 	if err != nil {
 		return "", 0, err
@@ -809,31 +836,30 @@ func (sr *suiteRunner) runC4(ctx context.Context) (string, int, error) {
 	if waitErr := waitBarrier(ctx, barrierA.OnEntered, "slow schedule A entry"); waitErr != nil {
 		return "", 0, waitErr
 	}
-
-	dueB := time.Now().UTC().Add(sr.scale.OneShotDelay)
-	if _, createErr := sr.createOneShot(ctx, rep.baseURL, dueB, "/c4/fast", nil); createErr != nil {
-		return "", 0, createErr
-	}
-
-	opStart := time.Now()
-	if _, getErr := sr.getSchedule(ctx, rep.baseURL, schedA.ID); getErr != nil {
-		return "", 0, fmt.Errorf("GET A during backoff: %w", getErr)
-	}
-	if delErr := sr.deleteSchedule(ctx, rep.baseURL, schedA.ID); delErr != nil {
-		return "", 0, fmt.Errorf("DELETE A during backoff: %w", delErr)
-	}
-	if elapsed := time.Since(opStart); elapsed > 2*time.Second {
-		return "", 0, fmt.Errorf("GET+DELETE A took %s (>2s)", elapsed)
-	}
-
-	delsB, err := sr.cb.WaitForDeliveries(ctx, "/c4/fast", 1)
+	n1, err := sr.checkNonBlockingAndIsolated(ctx, rep.baseURL, schedA.ID, "/c4/fast")
 	if err != nil {
-		return "", 0, fmt.Errorf("wait schedule B: %w", err)
+		return "", n1, err
 	}
-	if skew := delsB[0].ReceivedAt.Sub(dueB); skew > sr.scale.DueSkewTolerance {
-		return "", len(delsB), fmt.Errorf("schedule B skew %s > %s", skew, sr.scale.DueSkewTolerance)
+
+	// Phase 2: 503 backoff isolation.
+	backoffBarrier := NewRouteBarrier()
+	sr.cb.SetRule("/c4/backoff", FaultRule{
+		FailCount:  100,
+		FailStatus: http.StatusServiceUnavailable,
+		Barrier:    backoffBarrier,
+	})
+	schedBackoff, err := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c4/backoff", nil)
+	if err != nil {
+		return "", n1, err
 	}
-	return "non-blocking GET/DELETE and isolated schedule B", len(delsB), nil
+	if waitErr := waitBarrier(ctx, backoffBarrier.OnResponded, "503 backoff response"); waitErr != nil {
+		return "", n1, waitErr
+	}
+	n2, err := sr.checkNonBlockingAndIsolated(ctx, rep.baseURL, schedBackoff.ID, "/c4/fast-backoff")
+	if err != nil {
+		return "", n1 + n2, err
+	}
+	return "non-blocking GET/DELETE and isolated schedule B during slow call and 503 backoff", n1 + n2, nil
 }
 
 func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
@@ -971,7 +997,7 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 	if persErr := verifyExpectedDeliveries(expectedEvts, dPers, deliveryOccurrenceID, "persistent event"); persErr != nil {
 		return "", len(dPers) + len(dOne), persErr
 	}
-	if oneErr := assertSameIdempotencyKey(dOne); oneErr != nil {
+	if oneErr := assertSingleExpectedOccurrence(expectedEvts, dOne); oneErr != nil {
 		return "", len(dPers) + len(dOne), fmt.Errorf("one_shot watch delivery: %w", oneErr)
 	}
 	return fmt.Sprintf("persistent=%d oneshot=%d", len(dPers), len(dOne)), len(dPers) + len(dOne), nil
@@ -1026,22 +1052,29 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	proxy, err := NewH2CRoundRobinProxy(ctx, []string{
+	targets := []string{
 		"http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(p1)),
 		"http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(p2)),
-	})
+	}
+	var proxy *H2CRoundRobinProxy
+	if sr.cfg.AdvertiseHost != "127.0.0.1" && sr.cfg.AdvertiseHost != "localhost" {
+		proxy, err = NewH2CRoundRobinProxyOnAddr(ctx, ":0", targets)
+	} else {
+		proxy, err = NewH2CRoundRobinProxy(ctx, targets)
+	}
 	if err != nil {
 		return "", 0, err
 	}
 	defer closeQuietly(proxy)
 
-	rep1, err := sr.startReplicaWithRestatePort(ctx, p1, proxy.URL())
+	proxyAdvURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(proxy.Port()))
+	rep1, err := sr.startReplicaWithRestatePort(ctx, p1, proxyAdvURL)
 	if err != nil {
 		return "", 0, err
 	}
 	defer sr.stopReplica(ctx, rep1)
 
-	rep2, err := sr.startReplicaWithRestatePort(ctx, p2, proxy.URL())
+	rep2, err := sr.startReplicaWithRestatePort(ctx, p2, proxyAdvURL)
 	if err != nil {
 		return "", 0, err
 	}
@@ -1285,6 +1318,22 @@ func (sr *suiteRunner) waitScheduleCompleted(ctx context.Context, baseURL, id st
 		case <-ticker.C:
 		}
 	}
+}
+
+func assertSingleExpectedOccurrence(expected map[string]struct{}, dels []Delivery) error {
+	if err := assertSameIdempotencyKey(dels); err != nil {
+		return err
+	}
+	occ := dels[0].OccurrenceID
+	if _, ok := expected[occ]; !ok {
+		return fmt.Errorf("unexpected occurrence_id %q", occ)
+	}
+	for i := 1; i < len(dels); i++ {
+		if dels[i].OccurrenceID != occ {
+			return fmt.Errorf("occurrence_id mismatch: %q vs %q", occ, dels[i].OccurrenceID)
+		}
+	}
+	return nil
 }
 
 func assertSameIdempotencyKey(dels []Delivery) error {

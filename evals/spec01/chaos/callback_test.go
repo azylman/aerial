@@ -226,10 +226,10 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 	_, _, err = c2SkewSR.runC2(ctx)
 	require.ErrorContains(t, err, "due skew")
 
-	c1SkewScale := fastScale()
-	c1SkewScale.DueSkewTolerance = 5 * time.Millisecond
-	c1SkewSR := newTestSuiteRunner(t, newMockPulseState(t), nil, c1SkewScale)
-	c1SkewSR.cb.SetRule("/c1/recurring", FaultRule{Delay: 30 * time.Millisecond})
+	c1SkewSt := newMockPulseState(t)
+	c1SkewSt.client = newLoopbackTestClient(t, 500*time.Millisecond)
+	c1SkewSR := newTestSuiteRunner(t, c1SkewSt, nil, fastScale())
+	c1SkewSR.cb.SetRule("/c1/recurring", FaultRule{Delay: 200 * time.Millisecond})
 	_, _, err = c1SkewSR.runC1(ctx)
 	require.ErrorContains(t, err, "recurring due skew")
 
@@ -244,6 +244,38 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 	c1DoneSt.forceStatus = statusCompleted
 	_, _, err = newTestSuiteRunner(t, c1DoneSt, nil, fastScale()).runC1(ctx)
 	require.ErrorContains(t, err, "recurring schedule did not stay active")
+
+	c4BackoffSt := newMockPulseState(t)
+	c4BackoffSt.skipPath = "/c4/backoff"
+	c4BackoffHangSR := newTestSuiteRunner(t, c4BackoffSt, nil, fastScale())
+	c4BCtx, c4BCancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	_, _, err = c4BackoffHangSR.runC4(c4BCtx)
+	c4BCancel()
+	require.ErrorContains(t, err, "503 backoff response")
+
+	c4Fast2St := newMockPulseState(t)
+	c4Fast2St.skipPath = "/c4/fast-backoff"
+	c4Fast2SR := newTestSuiteRunner(t, c4Fast2St, nil, fastScale())
+	c4F2Ctx, c4F2Cancel := context.WithTimeout(ctx, 350*time.Millisecond)
+	_, _, err = c4Fast2SR.runC4(c4F2Ctx)
+	c4F2Cancel()
+	require.ErrorContains(t, err, "wait schedule B")
+
+	_, err = NewH2CRoundRobinProxyOnAddr(ctx, "127.0.0.1:999999", []string{"http://127.0.0.1:8080"})
+	require.Error(t, err)
+
+	c8RemoteSt := newMockPulseState(t)
+	c8RemoteSR, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath:    "/mock/pulse",
+		AdvertiseHost: "127.0.0.2",
+		Controller:    &mockProcessController{state: c8RemoteSt},
+		Publisher:     c8RemoteSt,
+		Scale:         fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(c8RemoteSR.cb) })
+	_, _, err = c8RemoteSR.runC8(ctx)
+	require.NoError(t, err)
 
 	for _, failAt := range []int{6, 8} {
 		sr := newTestSuiteRunner(t, newMockPulseState(t), &nthFailPublisher{failAt: failAt}, fastScale())
@@ -665,5 +697,22 @@ func TestChaosDeliveryValidators(t *testing.T) {
 		require.ErrorContains(t, verifyC8Schedules(expected, []Delivery{
 			{TriggerID: "s1", IdempotencyKey: "k1"},
 		}), "expected 2 created schedules delivered, got 1")
+	})
+
+	t.Run("assertSingleExpectedOccurrence", func(t *testing.T) {
+		t.Parallel()
+		expected := map[string]struct{}{"e1": {}, "e2": {}}
+		require.Error(t, assertSingleExpectedOccurrence(expected, nil))
+		require.NoError(t, assertSingleExpectedOccurrence(expected, []Delivery{
+			{OccurrenceID: "e1", IdempotencyKey: "k1"},
+			{OccurrenceID: "e1", IdempotencyKey: "k1"},
+		}))
+		require.ErrorContains(t, assertSingleExpectedOccurrence(expected, []Delivery{
+			{OccurrenceID: "e9", IdempotencyKey: "k1"},
+		}), "unexpected occurrence_id")
+		require.ErrorContains(t, assertSingleExpectedOccurrence(expected, []Delivery{
+			{OccurrenceID: "e1", IdempotencyKey: "k1"},
+			{OccurrenceID: "e2", IdempotencyKey: "k1"},
+		}), "occurrence_id mismatch")
 	})
 }

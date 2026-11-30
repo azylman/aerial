@@ -22,8 +22,13 @@ type H2CRoundRobinProxy struct {
 	counter  atomic.Uint64
 }
 
-// NewH2CRoundRobinProxy creates and starts an h2c-capable round-robin reverse proxy.
+// NewH2CRoundRobinProxy creates and starts an h2c-capable round-robin reverse proxy on loopback.
 func NewH2CRoundRobinProxy(ctx context.Context, rawTargets []string) (*H2CRoundRobinProxy, error) {
+	return NewH2CRoundRobinProxyOnAddr(ctx, "127.0.0.1:0", rawTargets)
+}
+
+// NewH2CRoundRobinProxyOnAddr creates and starts an h2c-capable round-robin reverse proxy on listenAddr.
+func NewH2CRoundRobinProxyOnAddr(ctx context.Context, listenAddr string, rawTargets []string) (*H2CRoundRobinProxy, error) {
 	if len(rawTargets) == 0 {
 		return nil, errNoTargets
 	}
@@ -36,7 +41,7 @@ func NewH2CRoundRobinProxy(ctx context.Context, rawTargets []string) (*H2CRoundR
 		targets = append(targets, u)
 	}
 
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
+	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", listenAddr)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +88,14 @@ func NewH2CRoundRobinProxy(ctx context.Context, rawTargets []string) (*H2CRoundR
 // URL returns the base HTTP URL of the proxy.
 func (p *H2CRoundRobinProxy) URL() string {
 	return "http://" + p.listener.Addr().String()
+}
+
+// Port returns the TCP port the proxy is listening on.
+func (p *H2CRoundRobinProxy) Port() int {
+	if tcpAddr, ok := p.listener.Addr().(*net.TCPAddr); ok {
+		return tcpAddr.Port
+	}
+	return 0
 }
 
 // Counts returns the number of requests forwarded to each target in order.
