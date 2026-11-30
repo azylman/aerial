@@ -115,6 +115,10 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	shareDir := filepath.Join(outDir, "sterile-share")
 	workspaceDir := filepath.Join(outDir, "workspace")
 
+	if err := os.RemoveAll(shareDir); err != nil {
+		return SterilePaths{}, fmt.Errorf("clean sterile share directory %s: %w", shareDir, err)
+	}
+
 	for _, dir := range []string{
 		shareDir,
 		workspaceDir,

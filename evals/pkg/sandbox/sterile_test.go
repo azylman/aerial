@@ -430,16 +430,6 @@ func testPrepareSterileTreeSymlinkAndFiles(t *testing.T, srcAerial, specFile str
 
 func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) {
 	t.Helper()
-	// Default SourceAerialDir when empty.
-	if _, defaultSrcErr := PrepareSterileTree(TrialConfig{
-		Engine:    "agy",
-		Mode:      ModeControl,
-		SpecPath:  specFile,
-		OutputDir: filepath.Join(t.TempDir(), "trial-default-src"),
-	}); defaultSrcErr != nil {
-		t.Logf("PrepareSterileTree default source returned: %v", defaultSrcErr)
-	}
-
 	// Missing allowlisted rule returns error.
 	missingRule := createFakeAerialSource(t)
 	if rmErr := os.Remove(filepath.Join(missingRule, "rules", "common", "01-identity.md")); rmErr != nil {
@@ -511,13 +501,18 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 	if symErr := os.Symlink(targetFile, filepath.Join(fileLinkSkill, ".agents", "skills", "discord", "alpha", "extra.md")); symErr != nil {
 		t.Fatalf("symlink extra: %v", symErr)
 	}
-	if _, fErr := PrepareSterileTree(TrialConfig{
+	filePaths, fErr := PrepareSterileTree(TrialConfig{
 		Engine:          "agy",
 		Mode:            ModeControl,
 		SpecPath:        specFile,
 		OutputDir:       filepath.Join(t.TempDir(), "trial-filelink"),
 		SourceAerialDir: fileLinkSkill,
-	}); fErr != nil {
+	})
+	if fErr != nil {
 		t.Fatalf("PrepareSterileTree with file symlink failed: %v", fErr)
+	}
+	copiedExtra, rErr := os.ReadFile(filepath.Join(filePaths.ShareDir, "aerial", ".agents", "skills", "discord", "alpha", "extra.md"))
+	if rErr != nil || string(copiedExtra) != "extra" {
+		t.Fatalf("copied extra.md = %q, err = %v", string(copiedExtra), rErr)
 	}
 }

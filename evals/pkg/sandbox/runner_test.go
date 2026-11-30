@@ -270,6 +270,13 @@ func verifyRunInnerCase(t *testing.T, tc runInnerCase) {
 	if disk.DurationMS != 250 {
 		t.Fatalf("DurationMS = %d, want 250", disk.DurationMS)
 	}
+	if tc.turnErr != nil {
+		if disk.Usage.InputTokens != 42 || disk.Error == "" {
+			t.Fatalf("expected error usage=42 and non-empty error in %+v", disk)
+		}
+	} else if disk.FinalResponseSummary != tc.response || disk.Usage.TotalTokens != 150 {
+		t.Fatalf("unexpected success disk result: %+v", disk)
+	}
 }
 
 func TestRunInner(t *testing.T) {
@@ -482,6 +489,7 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 	}
 
 	optOut := filepath.Join(t.TempDir(), "out-opts")
+	var optBwrapArgs []string
 	optRes, optErr := RunTrial(context.Background(), TrialConfig{
 		Engine:          "claude",
 		Mode:            ModeControl,
@@ -492,52 +500,22 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		SourceAerialDir: srcAerial,
 	}, RunnerDeps{
 		SelfBin: func() (string, error) { return "/bin/eval-runner", nil },
-		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+		ExecBwrap: func(_ context.Context, args []string) (int, error) {
+			optBwrapArgs = args
 			return 0, nil
 		},
 	})
 	if optErr != nil || optRes.ExitCode != 0 {
 		t.Fatalf("RunTrial with optional flags failed: res=%+v err=%v", optRes, optErr)
 	}
-
-	// RunInner with Timeout=0, ShareDir="", and failing pool.Close().
-	ws := filepath.Join(t.TempDir(), "ws")
-	if mkErr := os.MkdirAll(ws, 0o755); mkErr != nil {
-		t.Fatalf("mkdir ws: %v", mkErr)
-	}
-	innerRes, innerErr := RunInner(context.Background(), InnerConfig{
-		Engine:       "agy",
-		Mode:         ModeControl,
-		WorkspaceDir: ws,
-		OutputDir:    ws,
-		HomeDir:      filepath.Join(ws, "home"),
-		DataDir:      filepath.Join(ws, "data"),
-	}, RunnerDeps{
-		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
-			return &fakeSyncer{}, nil
-		},
-		NewPool: func(_ runner.PoolConfig) PoolRunner {
-			return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}}
-		},
-		ClearHooks: func(_, _ string) error { return nil },
-	})
-	if innerErr != nil || innerRes.ExitCode != 0 {
-		t.Fatalf("RunInner defaults failed: res=%+v err=%v", innerRes, innerErr)
+	joinedOpt := strings.Join(optBwrapArgs, " ")
+	for _, want := range []string{"--model claude-sonnet", "--auth-file /secrets/claude", "--ro-bind /bin/eval-runner /run/eval-runner"} {
+		if !strings.Contains(joinedOpt, want) {
+			t.Fatalf("expected %q in bwrap args: %s", want, joinedOpt)
+		}
 	}
 
-	// readTrialResult invalid JSON and writeTrialResult unwritable path.
-	badJSON := filepath.Join(t.TempDir(), "bad.json")
-	if wErr := os.WriteFile(badJSON, []byte("{"), 0o644); wErr != nil {
-		t.Fatalf("write bad json: %v", wErr)
-	}
-	if _, rErr := readTrialResult(badJSON); rErr == nil {
-		t.Fatal("expected error reading invalid JSON")
-	}
-	if wErr := writeTrialResult("/dev/null/impossible/trial-result.json", TrialResult{}); wErr == nil {
-		t.Fatal("expected error writing to impossible path")
-	}
-
-	// RunInner with empty HomeDir/DataDir (mocked provisioner/hooks) and failing pool.Close().
+	// RunInner with empty HomeDir/DataDir/OutputDir (mocked provisioner/hooks) and failing pool.Close().
 	ws2 := filepath.Join(t.TempDir(), "ws2")
 	if mkErr := os.MkdirAll(ws2, 0o755); mkErr != nil {
 		t.Fatalf("mkdir ws2: %v", mkErr)
@@ -546,7 +524,6 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		Engine:       "agy",
 		Mode:         ModeControl,
 		WorkspaceDir: ws2,
-		OutputDir:    ws2,
 	}, RunnerDeps{
 		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
 			return &fakeSyncer{}, nil
@@ -628,9 +605,8 @@ func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
 		}
 	}()
 
-	_, err := adapter.RunTurn(context.Background(), "eval-agy", "hello")
-	if err == nil {
-		t.Log("RunTurn completed")
+	if _, err := adapter.RunTurn(context.Background(), "eval-agy", "hello"); err == nil {
+		t.Fatal("expected error when fake daemon closes stdout before result")
 	}
 
 	// RunInner with unwritable OutputDir and non-empty directory at hooks.json.
@@ -662,9 +638,6 @@ func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
 		t.Fatal("expected error when hooks.json is a non-empty directory")
 	}
 
-	if got := discoverSyncedDiscordSkills(""); len(got) > 0 {
-		t.Logf("discovered %d skills in /share", len(got))
-	}
 	fileSkillRoot := t.TempDir()
 	discDir := filepath.Join(fileSkillRoot, "aerial", ".agents", "skills", "discord")
 	if mkErr := os.MkdirAll(discDir, 0o755); mkErr != nil {
@@ -698,26 +671,17 @@ func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
 		t.Fatalf("expected nil skills for nonexistent dir, got %v", got)
 	}
 
-	// writeTrialResult when target path is a directory.
+	// writeTrialResult when target path is a directory, and readTrialResult invalid JSON.
 	dirTarget := t.TempDir()
 	if wErr := writeTrialResult(dirTarget, TrialResult{}); wErr == nil {
 		t.Fatal("expected error writing trial result to directory")
 	}
-
-	// RunInner with OutputDir == "" defaults to WorkspaceDir.
-	wsOut := t.TempDir()
-	if _, iErr := RunInner(context.Background(), InnerConfig{
-		Engine:       "agy",
-		Mode:         ModeControl,
-		WorkspaceDir: wsOut,
-		HomeDir:      t.TempDir(),
-		DataDir:      t.TempDir(),
-	}, RunnerDeps{
-		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) { return &fakeSyncer{}, nil },
-		NewPool:        func(_ runner.PoolConfig) PoolRunner { return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}} },
-		ClearHooks:     func(_, _ string) error { return nil },
-	}); iErr != nil {
-		t.Fatalf("RunInner empty OutputDir failed: %v", iErr)
+	badJSON := filepath.Join(t.TempDir(), "bad.json")
+	if wErr := os.WriteFile(badJSON, []byte("{"), 0o644); wErr != nil {
+		t.Fatalf("write bad json: %v", wErr)
+	}
+	if _, rErr := readTrialResult(badJSON); rErr == nil {
+		t.Fatal("expected error reading invalid JSON")
 	}
 
 	// RunTrial with empty SelfBin triggers BuildBwrapArgs error.

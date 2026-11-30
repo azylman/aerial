@@ -13,7 +13,27 @@ const (
 	bwrapGoCache      = "/tmp/gocache"
 	bwrapTmpfsFlag    = "--tmpfs"
 	sterileShareMount = "/share"
+	bwrapSelfBinPath  = "/run/eval-runner"
 )
+
+var maskedPrefixes = []string{
+	"/app",
+	"/share",
+	"/secrets",
+	"/local",
+	"/tmp",
+	"/data",
+	"/var/run/secrets",
+}
+
+func isUnderMaskedPrefix(p string) bool {
+	for _, prefix := range maskedPrefixes {
+		if p == prefix || strings.HasPrefix(p, prefix+"/") {
+			return true
+		}
+	}
+	return false
+}
 
 var engineAuthEnvAllowlist = map[string][]string{
 	"agy":    {"GEMINI_API_KEY", "ANTIGRAVITY_API_KEY", "GOOGLE_GENAI_API_KEY"},
@@ -66,6 +86,7 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 	if authPath := strings.TrimSpace(cfg.AuthFilePath); authPath != "" {
 		args = append(args, "--ro-bind", authPath, authPath)
 	}
+	args = append(args, "--ro-bind", selfBin, bwrapSelfBinPath)
 
 	pathVal := strings.TrimSpace(os.Getenv("PATH"))
 	if pathVal == "" {
@@ -83,6 +104,9 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 
 	for _, key := range toolchainEnvAllowlist {
 		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+			if key != "GOTOOLCHAIN" && isUnderMaskedPrefix(val) {
+				args = append(args, "--ro-bind", val, val)
+			}
 			args = append(args, "--setenv", key, val)
 		}
 	}
@@ -92,7 +116,7 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		}
 	}
 
-	args = append(args, "--", selfBin)
+	args = append(args, "--", bwrapSelfBinPath)
 	args = append(args, innerArgs...)
 	return args, nil
 }

@@ -18,12 +18,6 @@ type runnerFuncs struct {
 	runInner func(ctx context.Context, cfg sandbox.InnerConfig, deps sandbox.RunnerDeps) (sandbox.TrialResult, error)
 }
 
-func writeLinef(w io.Writer, format string, args ...any) {
-	if _, err := fmt.Fprintf(w, format, args...); err != nil {
-		return
-	}
-}
-
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, fns runnerFuncs) int {
 	if fns.runTrial == nil {
 		fns.runTrial = sandbox.RunTrial
@@ -71,11 +65,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			SkillSHA:     *skillSHA,
 		}, sandbox.DefaultRunnerDeps())
 		if err != nil {
-			writeLinef(stderr, "eval-runner inner failed: %v\n", err)
+			if _, wErr := fmt.Fprintf(stderr, "eval-runner inner failed: %v\n", err); wErr != nil {
+				return 1
+			}
 			return 1
 		}
-		writeLinef(stdout, "trial completed: engine=%s mode=%s duration_ms=%d exit_code=%d\n",
-			res.Engine, res.Mode, res.DurationMS, res.ExitCode)
+		if _, wErr := fmt.Fprintf(stdout, "trial completed: engine=%s mode=%s duration_ms=%d exit_code=%d\n",
+			res.Engine, res.Mode, res.DurationMS, res.ExitCode); wErr != nil {
+			return 1
+		}
 		return res.ExitCode
 	}
 
@@ -99,11 +97,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 
 	res, err := fns.runTrial(ctx, cfg, sandbox.DefaultRunnerDeps())
 	if err != nil {
-		writeLinef(stderr, "eval-runner failed: %v\n", err)
+		if _, wErr := fmt.Fprintf(stderr, "eval-runner failed: %v\n", err); wErr != nil {
+			return 1
+		}
 		return 1
 	}
-	writeLinef(stdout, "trial completed: engine=%s mode=%s duration_ms=%d exit_code=%d\n",
-		res.Engine, res.Mode, res.DurationMS, res.ExitCode)
+	if _, wErr := fmt.Fprintf(stdout, "trial completed: engine=%s mode=%s duration_ms=%d exit_code=%d\n",
+		res.Engine, res.Mode, res.DurationMS, res.ExitCode); wErr != nil {
+		return 1
+	}
 	return res.ExitCode
 }
 

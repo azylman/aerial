@@ -1,10 +1,19 @@
 package sandbox
 
 import (
-	"slices"
 	"strings"
 	"testing"
 )
+
+func countFlag(args []string, flag string) int {
+	n := 0
+	for _, a := range args {
+		if a == flag {
+			n++
+		}
+	}
+	return n
+}
 
 func TestBuildBwrapArgs(t *testing.T) {
 	t.Parallel()
@@ -44,8 +53,9 @@ func TestBuildBwrapArgs(t *testing.T) {
 				"--bind /tmp/trial/workspace /workspace",
 				"--chdir /workspace",
 				"--ro-bind /secrets/oauth-token /secrets/oauth-token",
+				"--ro-bind /usr/local/bin/eval-runner /run/eval-runner",
 				"--clearenv",
-				"-- /usr/local/bin/eval-runner --inner --engine agy",
+				"-- /run/eval-runner --inner --engine agy",
 			},
 		},
 		{
@@ -55,9 +65,10 @@ func TestBuildBwrapArgs(t *testing.T) {
 			selfBin:   "/usr/local/bin/eval-runner",
 			innerArgs: []string{"--inner"},
 			wantContain: []string{
+				"--ro-bind /usr/local/bin/eval-runner /run/eval-runner",
 				"--clearenv",
 				"--setenv HOME /tmp/eval-home",
-				"-- /usr/local/bin/eval-runner --inner",
+				"-- /run/eval-runner --inner",
 			},
 		},
 		{
@@ -106,8 +117,8 @@ func TestBuildBwrapArgs(t *testing.T) {
 					t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
 				}
 			}
-			if tc.cfg.AuthFilePath == "" && slices.Contains(args, "/secrets/oauth-token") {
-				t.Fatalf("unexpected auth file bind in %v", args)
+			if tc.cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 2 {
+				t.Fatalf("expected only root and selfBin --ro-bind when AuthFilePath is empty, got %v", args)
 			}
 		})
 	}
@@ -116,12 +127,13 @@ func TestBuildBwrapArgs(t *testing.T) {
 func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	t.Setenv("PATH", "")
 	t.Setenv("GOMODCACHE", "/tmp/gomodcache")
+	t.Setenv("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
 	t.Setenv("GEMINI_API_KEY", "fake-gemini-key")
 
 	args, err := BuildBwrapArgs(
 		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
 		TrialConfig{Engine: "agy"},
-		"/usr/local/bin/eval-runner",
+		"/tmp/eval-runner",
 		[]string{"--inner"},
 	)
 	if err != nil {
@@ -129,12 +141,19 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	}
 	joined := strings.Join(args, " ")
 	for _, want := range []string{
+		"--ro-bind /tmp/eval-runner /run/eval-runner",
+		"--ro-bind /tmp/gomodcache /tmp/gomodcache",
 		"--setenv PATH " + defaultBwrapPath,
 		"--setenv GOMODCACHE /tmp/gomodcache",
+		"--setenv SSL_CERT_FILE /etc/ssl/certs/ca-certificates.crt",
 		"--setenv GEMINI_API_KEY fake-gemini-key",
+		"-- /run/eval-runner --inner",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("expected %q in %s", want, joined)
 		}
+	}
+	if strings.Contains(joined, "--ro-bind /etc/ssl/certs/ca-certificates.crt") {
+		t.Fatalf("did not expect --ro-bind for unmasked SSL_CERT_FILE in %s", joined)
 	}
 }

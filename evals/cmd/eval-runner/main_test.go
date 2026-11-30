@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -136,12 +137,43 @@ func (failingWriter) Write([]byte) (int, error) {
 func TestRunCLIDefaultsAndSignals(t *testing.T) {
 	t.Parallel()
 
-	// Exercise default runnerFuncs / getenv and failingWriter path.
-	code := runWithSignals([]string{"--unknown-flag"}, failingWriter{}, failingWriter{}, nil, runnerFuncs{})
-	if code != 2 {
+	// Exercise default runnerFuncs / getenv via runWithSignals.
+	if code := runWithSignals([]string{"--unknown-flag"}, io.Discard, io.Discard, nil, runnerFuncs{}); code != 2 {
 		t.Fatalf("runWithSignals() code = %d, want 2", code)
 	}
 
-	// Exercise writeLinef error branch directly.
-	writeLinef(failingWriter{}, "hello %s\n", "world")
+	// Exercise stdout/stderr write failures returning exit code 1.
+	writeFailCases := []struct {
+		name string
+		args []string
+		err  error
+	}{
+		{name: "outer stdout fail", args: []string{"--engine", "agy", "--mode", "control", "--spec", "/tmp/req.md", "--out-dir", "/tmp/out"}},
+		{name: "outer stderr fail", args: []string{"--engine", "agy", "--mode", "control", "--spec", "/tmp/req.md", "--out-dir", "/tmp/out"}, err: errors.New("boom")},
+		{name: "inner stdout fail", args: []string{"--inner", "--engine", "agy", "--mode", "control"}},
+		{name: "inner stderr fail", args: []string{"--inner", "--engine", "agy", "--mode", "control"}, err: errors.New("boom")},
+	}
+	for _, tc := range writeFailCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			code := run(
+				context.Background(),
+				tc.args,
+				failingWriter{},
+				failingWriter{},
+				nil,
+				runnerFuncs{
+					runTrial: func(_ context.Context, cfg sandbox.TrialConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
+						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, tc.err
+					},
+					runInner: func(_ context.Context, cfg sandbox.InnerConfig, _ sandbox.RunnerDeps) (sandbox.TrialResult, error) {
+						return sandbox.TrialResult{Engine: cfg.Engine, Mode: cfg.Mode, ExitCode: 0}, tc.err
+					},
+				},
+			)
+			if code != 1 {
+				t.Fatalf("run() with failing writer code = %d, want 1", code)
+			}
+		})
+	}
 }
