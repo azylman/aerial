@@ -413,21 +413,44 @@ CREATE TABLE IF NOT EXISTS voice_messages (
 CREATE INDEX IF NOT EXISTS idx_voice_messages_created
     ON voice_messages (created_at DESC);
 
--- Unified Discord Cards Table (owned exclusively by services/eri)
+-- Unified Discord Cards Tables (owned exclusively by services/eri)
 CREATE TABLE IF NOT EXISTS discord_cards (
     card_key TEXT PRIMARY KEY,
     agent TEXT NOT NULL DEFAULT 'aerial',
     channel_id TEXT NOT NULL,
     message_id TEXT NOT NULL DEFAULT '',
-    build_id TEXT NOT NULL DEFAULT '',
-    checklist_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    header TEXT NOT NULL DEFAULT '',
+    banner TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    accent_color INTEGER NOT NULL DEFAULT 0,
     sink_requested_seq BIGINT NOT NULL DEFAULT 0,
     sink_applied_seq BIGINT NOT NULL DEFAULT 0,
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
 CREATE INDEX IF NOT EXISTS idx_discord_cards_agent_channel ON discord_cards (agent, channel_id);
-CREATE INDEX IF NOT EXISTS idx_discord_cards_build_id ON discord_cards (build_id) WHERE build_id <> '';
+
+CREATE TABLE IF NOT EXISTS discord_card_steps (
+    card_key TEXT NOT NULL REFERENCES discord_cards(card_key) ON DELETE CASCADE,
+    step_key TEXT NOT NULL,
+    position INTEGER NOT NULL DEFAULT 0,
+    stage TEXT NOT NULL DEFAULT 'pending',
+    badge TEXT NOT NULL DEFAULT '',
+    tag TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
+    prose_line TEXT NOT NULL DEFAULT '',
+    tool_line TEXT NOT NULL DEFAULT '',
+    link_label TEXT NOT NULL DEFAULT '',
+    link_url TEXT NOT NULL DEFAULT '',
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (card_key, step_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_card_steps_card_pos ON discord_card_steps (card_key, position, step_key);
 
 

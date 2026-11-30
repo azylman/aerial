@@ -23,6 +23,7 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -868,6 +869,8 @@ func normalizeRoute(path string) string {
 		return "/transcripts"
 	case path == "/tasks" || strings.HasPrefix(path, "/tasks/"):
 		return "/tasks"
+	case strings.HasPrefix(path, "/internal/cards/"):
+		return "/internal/cards"
 	default:
 		return "unmatched"
 	}
@@ -902,6 +905,12 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool) *http.ServeMux {
 	mux.HandleFunc("/discord/message", handleDirectMessage(pool))
 	mux.HandleFunc("/internal/discord/message", handleInternalDiscordMessage(pool))
 	mux.HandleFunc("/internal/discord/interaction", handleInternalDiscordInteraction(store, pool))
+	registerCardRoutes(mux, resolveCardStore(store), func() pubsub.Bus {
+		if pool == nil {
+			return nil
+		}
+		return pool.EventBus()
+	})
 
 	var cfg *config.Config
 	if pool != nil && pool.AppConfig() != nil {
