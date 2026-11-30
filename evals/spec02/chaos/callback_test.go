@@ -41,29 +41,45 @@ func runMultiHelper(name string) {
 	case "forge-bin-api":
 		runHelperServer(false)
 	case "forge-bin-worker":
-		fmt.Fprintf(os.Stdout, "worker-started HTTP_PORT=%s RESTATE_PORT=%s\n", os.Getenv("HTTP_PORT"), os.Getenv("RESTATE_PORT"))
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		fmt.Fprintf(os.Stdout, "worker-started HTTP_PORT=%s RESTATE_PORT=%s\n", os.Getenv("HTTP_PORT"), os.Getenv("RESTATE_PORT"))
+		signalReadyFile()
 		<-sigCh
 		fmt.Fprintln(os.Stdout, "worker-stopping")
 	case "forge-bin-stubborn":
-		signal.Ignore(syscall.SIGTERM)
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM)
 		fmt.Fprintln(os.Stdout, "stubborn-started")
-		select {}
+		signalReadyFile()
+		for range sigCh {
+		}
 	case "forge-bin-crasher":
 		fmt.Fprintln(os.Stderr, "crasher-boom")
 		os.Exit(1)
 	case "forge-bin-sleeper":
-		fmt.Fprintln(os.Stdout, "sleeper-alive")
 		sigCh := make(chan os.Signal, 1)
 		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		fmt.Fprintln(os.Stdout, "sleeper-alive")
 		<-sigCh
 	}
 }
 
+func signalReadyFile() {
+	if p := os.Getenv("FORGE_CHAOS_READY_FILE"); p != "" {
+		if err := os.WriteFile(p, []byte("ready\n"), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(4)
+		}
+	}
+}
+
 func runHelperServer(ignoreTerm bool) {
+	sigCh := make(chan os.Signal, 1)
 	if ignoreTerm {
 		signal.Ignore(syscall.SIGTERM)
+	} else {
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	}
 	port := os.Getenv("HTTP_PORT")
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
@@ -98,8 +114,6 @@ func runHelperServer(ignoreTerm bool) {
 	if ignoreTerm {
 		select {}
 	}
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	<-sigCh
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()

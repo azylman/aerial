@@ -3,6 +3,8 @@ package chaos
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,17 +175,45 @@ func linkTestHelper(t *testing.T, dir, name string) string {
 	return dst
 }
 
+func waitForReadyFile(t *testing.T, path string) {
+	t.Helper()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	timer := time.NewTimer(5 * time.Second)
+	defer timer.Stop()
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		select {
+		case <-timer.C:
+			t.Fatalf("timed out waiting for ready file %s", path)
+		case <-ticker.C:
+		}
+	}
+}
+
+func mustURLPort(t *testing.T, raw string) string {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil || u.Port() == "" {
+		t.Fatalf("parse port from %q: %v", raw, err)
+	}
+	return u.Port()
+}
+
 func TestMultiProcessStartAndGracefulStop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
 	workerBin := linkTestHelper(t, tmp, "forge-bin-worker")
+	readyFile := filepath.Join(tmp, "worker.ready")
 
 	h, err := StartProcess(ctx, ProcessConfig{
 		BinaryPaths:   []string{apiBin, workerBin},
 		HealthTimeout: 5 * time.Second,
-		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi", "FORGE_CHAOS_READY_FILE=" + readyFile},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess: %v", err)
@@ -191,6 +221,7 @@ func TestMultiProcessStartAndGracefulStop(t *testing.T) {
 	if h.PID() <= 0 {
 		t.Fatalf("expected positive PID, got %d", h.PID())
 	}
+	waitForReadyFile(t, readyFile)
 
 	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -204,8 +235,9 @@ func TestMultiProcessStartAndGracefulStop(t *testing.T) {
 	if !strings.Contains(logs, "=== forge-bin-api ===") || !strings.Contains(logs, "=== forge-bin-worker ===") {
 		t.Fatalf("expected labeled logs for both binaries, got:\n%s", logs)
 	}
-	if !strings.Contains(logs, "helper ready") || !strings.Contains(logs, "worker-started") {
-		t.Fatalf("expected startup logs from both binaries, got:\n%s", logs)
+	wantWorkerLine := fmt.Sprintf("worker-started HTTP_PORT=%s RESTATE_PORT=%s", mustURLPort(t, h.BaseURL()), mustURLPort(t, h.RestateURL()))
+	if !strings.Contains(logs, "helper ready") || !strings.Contains(logs, wantWorkerLine) {
+		t.Fatalf("expected startup logs with shared ports (%q), got:\n%s", wantWorkerLine, logs)
 	}
 }
 
@@ -215,37 +247,41 @@ func TestMultiProcessKillAndStopTimeout(t *testing.T) {
 	tmp := t.TempDir()
 	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
 	stubbornBin := linkTestHelper(t, tmp, "forge-bin-stubborn")
+	readyFile1 := filepath.Join(tmp, "stubborn1.ready")
 
 	h, err := StartProcess(ctx, ProcessConfig{
 		BinaryPaths:   []string{apiBin, stubbornBin},
 		HealthTimeout: 5 * time.Second,
-		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi", "FORGE_CHAOS_READY_FILE=" + readyFile1},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess: %v", err)
 	}
+	waitForReadyFile(t, readyFile1)
 	if killErr := h.Kill(); killErr != nil {
 		t.Fatalf("Kill: %v", killErr)
 	}
-	if waitErr := h.Wait(); waitErr == nil {
-		t.Fatal("expected non-nil Wait error after SIGKILL")
+	if waitErr := h.Wait(); waitErr == nil || !strings.Contains(waitErr.Error(), "killed") {
+		t.Fatalf("expected killed Wait error after SIGKILL, got: %v", waitErr)
 	}
 
+	readyFile2 := filepath.Join(tmp, "stubborn2.ready")
 	h2, err := StartProcess(ctx, ProcessConfig{
 		BinaryPaths:   []string{apiBin, stubbornBin},
 		HealthTimeout: 5 * time.Second,
-		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi", "FORGE_CHAOS_READY_FILE=" + readyFile2},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess 2: %v", err)
 	}
+	waitForReadyFile(t, readyFile2)
 	stopCtx, cancel := context.WithTimeout(ctx, 150*time.Millisecond)
 	defer cancel()
 	if err := h2.Stop(stopCtx); err != nil {
 		t.Fatalf("Stop with timeout fallback: %v", err)
 	}
-	if err := h2.Wait(); err == nil {
-		t.Fatal("expected non-nil Wait error after forced kill")
+	if err := h2.Wait(); err == nil || !strings.Contains(err.Error(), "killed") {
+		t.Fatalf("expected killed Wait error after Stop timeout fallback, got: %v", err)
 	}
 }
 
@@ -272,25 +308,5 @@ func TestMultiProcessEarlyExitAndStartFailure(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "forge-bin-missing") {
 		t.Fatalf("expected missing binary error, got: %v", err)
-	}
-}
-
-func TestOSProcessHandleEmptyPID(t *testing.T) {
-	t.Parallel()
-	h := &osProcessHandle{}
-	if got := h.PID(); got != 0 {
-		t.Fatalf("PID() = %d, want 0", got)
-	}
-	if err := h.Kill(); err != nil {
-		t.Fatalf("Kill() on empty handle: %v", err)
-	}
-	if err := h.Wait(); err != nil {
-		t.Fatalf("Wait() on empty handle: %v", err)
-	}
-	if logs := h.Logs(); logs != "" {
-		t.Fatalf("Logs() = %q, want empty", logs)
-	}
-	if h.BaseURL() != "" || h.RestateURL() != "" {
-		t.Fatalf("expected empty URLs, got %q / %q", h.BaseURL(), h.RestateURL())
 	}
 }

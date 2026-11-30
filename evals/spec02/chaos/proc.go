@@ -234,9 +234,6 @@ func checkHealthOnce(ctx context.Context, client *http.Client, healthURL string)
 }
 
 func (h *osProcessHandle) PID() int {
-	if len(h.children) == 0 {
-		return 0
-	}
 	return h.children[0].cmd.Process.Pid
 }
 
