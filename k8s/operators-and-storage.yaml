@@ -911,6 +911,7 @@ spec:
                         "aerial.dispatch.>",
                         "aerial.coalesced.widget_sync.>",
                         "aerial.coalesced.card.>",
+                        "aerial.coalesced.cards.>",
                         "voice.stream.>",
                         "_INBOX.>",
                         "$JS.API.INFO",
@@ -922,7 +923,12 @@ spec:
                         "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards",
                         "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards.>",
                         "$JS.API.CONSUMER.MSG.NEXT.AERIAL_COALESCED.eri-discord-cards",
-                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards.>"
+                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards.>",
+                        "$JS.API.CONSUMER.INFO.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards-aerial.>",
+                        "$JS.API.CONSUMER.MSG.NEXT.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards-aerial.>"
                       ]
                     },
                     subscribe: {
