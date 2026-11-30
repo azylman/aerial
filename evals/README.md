@@ -25,18 +25,22 @@ eval-runner --mode control --engine agy --spec evals/specs/spec-01-scheduler/req
 eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
 ```
 
-## 3. Running the Black-Box Chaos Grader (`pulse-chaos`) — Planned (Chunk 3)
+## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
 
-> **Note:** `pulse-chaos` is not yet implemented in this branch (added in Chunk 3).
-
-Reset the stack before grading each trial workspace, then run `pulse-chaos`:
+First, reset the disposable stack from a host with cluster access:
 
 ```bash
 ./evals/scripts/reset-stack.sh
-pulse-chaos -workspace /tmp/trial-treatment
 ```
 
-`pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints.
+Then run `pulse-chaos` inside the runner pod in `Namespace/skill-evals` from an Aerial checkout:
+
+```bash
+POD_IP=$(hostname -i | awk '{print $1}')
+go run ./evals/spec01/cmd/pulse-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
+```
+
+Pass the `workspace` subdirectory inside the `eval-runner` `--out-dir` (`<out-dir>/workspace`) to `-workspace`. `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints, auto-discovering the workspace's `main` package (use `-package` if a workspace contains multiple `main` packages). In-cluster `restate` and `restate-replay` pods must be able to reach the local Pulse replicas, so always set `-advertise-host` or `PULSE_ADVERTISE_HOST` to a cluster-reachable pod IP in the runner pod (without it, `pulse-chaos` defaults to `127.0.0.1`).
 
 ## 4. Sterility Invariants (Target Contract for Chunks 2–3)
 
