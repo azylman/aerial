@@ -35,6 +35,15 @@ Choose the right primitive from the start. Every primitive owns a distinct bound
 | **Ephemeral, low-latency, best-effort streams** (audio chunks, live cursors) | **Core NATS** | Zero disk overhead; stale frames have no value after a crash. |
 | **Historical records, cross-entity queries, search, and read models** | **PostgreSQL** | Rich indexing and SQL queries, updated *only* inside journaled steps — never as the live workflow coordinator. |
 
+### Component & Deployment Boundaries (Process Separation)
+
+Separate components by deployment and drain lifecycle — **never co-locate a Restate worker in the same process/deployment as a public HTTP API, UI, or MCP server in production**:
+
+- **Stateless HTTP / API / MCP Front Door** (standard Kubernetes `Deployment`): Handles edge validation, routing, and read queries; forwards mutations to Restate ingress (`RESTATE_INGRESS_URL`) with deterministic `Idempotency-Key` headers. Rolls immediately on deploy with zero long-lived state.
+- **Dedicated `*-restate` Worker** (`RestateDeployment` CRD): Hosts Restate Virtual Objects, Workflows, and Services. On rolling deploys, the Restate operator keeps old worker revisions online to gracefully drain pinned in-flight invocations (minutes to hours). Co-locating the HTTP API with the Restate worker either stalls stateless HTTP rollouts, serves mixed API versions during drains, or forces killing in-flight work.
+- **JetStream Event Bridge** (separate worker or dedicated consumer boundary): Pulls from NATS JetStream and forwards to Restate ingress with deterministic `Idempotency-Key` headers.
+- **Strict In-Process Boundary**: Even when a packaging constraint requires a single binary, keep HTTP ingress, Restate workers, and JetStream bridges in decoupled packages communicating exclusively over Restate ingress (never direct Go method calls into Virtual Object handlers) and document the separate production deployments in `DESIGN.md`.
+
 ### What NOT to Hand-Roll (Retired Anti-Patterns)
 
 Each pattern below failed in production and was replaced by Restate or JetStream:
@@ -108,6 +117,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | Rationalization | Reality |
 | :--- | :--- |
 | "Restate is overkill here; Postgres `FOR UPDATE SKIP LOCKED` + a short polling loop covers durability." | Hand-rolled DB pollers couple lease/lock duration to worker pools, block sibling work on slow callbacks, drop work on `advance-before-send` crashes, and invite hardcoded retry caps. When Restate is available in the environment, use Virtual Objects + delayed sends + stateless `Service` offload instead of a DB poller. |
+| "Running the Restate worker inside the same process/deployment as the HTTP API server is simpler." | On deploys, `RestateDeployment` keeps old worker revisions alive to gracefully drain pinned in-flight invocations. Co-locating HTTP ingress with the Restate worker stalls stateless rollouts, serves mixed HTTP versions during drains, or kills draining work. Split them into separate processes/deployments communicating over Restate ingress. |
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
 | "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
 | "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
@@ -125,6 +135,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 Before declaring any resilient service design or implementation complete, verify every applicable item:
 
 - [ ] Three-outcome failure table completed for every external call, DB mutation, and NATS publish.
+- [ ] Component & deployment boundaries enforced: stateless HTTP/API ingress is decoupled from `*-restate` workers (talking only over Restate ingress, designed for separate `Deployment` vs. `RestateDeployment` lifecycles so worker drains never block HTTP rollouts).
 - [ ] Single source of truth enforced: zero pre-ingress DB tracking writes, zero out-of-journal `PROCESSING` mutations.
 - [ ] All Restate side effects, DB calls, NATS publishes, and clocks wrapped in named `restate.Run` steps using inner `rc` only; no goroutines, channels, `select`, unsorted map iteration, or unbounded coalescing loops in replayable code.
 - [ ] Errors explicitly classified: `42703`/`42P01` retryable, conflicts use `412` (never `409`), zero per-step Restate retry caps.
