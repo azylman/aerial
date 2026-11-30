@@ -255,6 +255,9 @@ func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption
 	dgSession, cleanupFunnel := setupDiscordFunnel(ctx, cfg, store, pool, cur.DiscordToken)
 	defer cleanupFunnel()
 
+	stopCards := startCardConsumer(ctx, store, pool.EventBus(), dgSession)
+	defer stopCards()
+
 	reloadConfig := bootstrap.CreateReloadConfigFunc(cfg,
 		bootstrap.WithDiscordSession(dgSession),
 		bootstrap.WithDirtyPools(pool),

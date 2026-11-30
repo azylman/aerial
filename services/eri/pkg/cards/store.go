@@ -1,0 +1,535 @@
+package cards
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/strutil"
+)
+
+const defaultAgent = "aerial"
+
+var (
+	// ErrCardNotFound is returned when a card_key does not exist in discord_cards.
+	ErrCardNotFound = errors.New("cards: card not found")
+	// ErrStepNotFound is returned when a (card_key, step_key) row does not exist in discord_card_steps.
+	ErrStepNotFound = errors.New("cards: step not found")
+	// ErrNilDB is returned when a SQLStore is initialized without a database handle.
+	ErrNilDB = errors.New("cards: database is nil")
+)
+
+// CardRecord represents one row in discord_cards.
+type CardRecord struct {
+	CardKey          string
+	Agent            string
+	ChannelID        string
+	MessageID        string
+	Header           string
+	Banner           string
+	Summary          string
+	AccentColor      int
+	SinkRequestedSeq int64
+	SinkAppliedSeq   int64
+	StartedAt        *time.Time
+	CompletedAt      *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// StepRecord represents one row in discord_card_steps.
+type StepRecord struct {
+	CardKey     string
+	StepKey     string
+	Position    int
+	Stage       string
+	Badge       string
+	Tag         string
+	Label       string
+	ProseLine   string
+	ToolLine    string
+	LinkLabel   string
+	LinkURL     string
+	StartedAt   *time.Time
+	CompletedAt *time.Time
+	UpdatedAt   time.Time
+}
+
+// CardWithSteps bundles a card record with its ordered normalized steps.
+type CardWithSteps struct {
+	Card  CardRecord
+	Steps []StepRecord
+}
+
+// Store defines the persistence contract for normalized Discord cards.
+type Store interface {
+	UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error)
+	UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error)
+	PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error)
+	RequestSink(ctx context.Context, cardKey string) (CardRecord, error)
+	GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error)
+	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error
+	ClearMessageID(ctx context.Context, cardKey string) error
+}
+
+// SQLStore implements Store backed by PostgreSQL.
+type SQLStore struct {
+	db *sql.DB
+}
+
+// NewSQLStore constructs a PostgreSQL-backed card Store.
+func NewSQLStore(db *sql.DB) *SQLStore {
+	if db == nil {
+		return nil
+	}
+	return &SQLStore{db: db}
+}
+
+func (s *SQLStore) checkDB() error {
+	if s == nil || s.db == nil {
+		return ErrNilDB
+	}
+	return nil
+}
+
+const cardColumns = `card_key, agent, channel_id, message_id, header, banner, summary, accent_color,
+	sink_requested_seq, sink_applied_seq, started_at, completed_at, created_at, updated_at`
+
+func scanCardRow(scanner interface{ Scan(dest ...any) error }) (CardRecord, error) {
+	var rec CardRecord
+	var startedAt, completedAt sql.NullTime
+	err := scanner.Scan(
+		&rec.CardKey,
+		&rec.Agent,
+		&rec.ChannelID,
+		&rec.MessageID,
+		&rec.Header,
+		&rec.Banner,
+		&rec.Summary,
+		&rec.AccentColor,
+		&rec.SinkRequestedSeq,
+		&rec.SinkAppliedSeq,
+		&startedAt,
+		&completedAt,
+		&rec.CreatedAt,
+		&rec.UpdatedAt,
+	)
+	if err != nil {
+		return CardRecord{}, err
+	}
+	if startedAt.Valid {
+		t := startedAt.Time
+		rec.StartedAt = &t
+	}
+	if completedAt.Valid {
+		t := completedAt.Time
+		rec.CompletedAt = &t
+	}
+	return rec, nil
+}
+
+type queryExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func normalizedStageOrPending(raw string) string {
+	stage := strings.ToLower(strings.TrimSpace(raw))
+	if stage == "" {
+		return eriwire.CardStagePending
+	}
+	return stage
+}
+
+func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eriwire.UpsertCardStep) error {
+	stage := normalizedStageOrPending(step.Stage)
+	_, err := qe.ExecContext(ctx, `
+		INSERT INTO discord_card_steps (
+			card_key, step_key, position, stage, badge, tag, label,
+			prose_line, tool_line, link_label, link_url, started_at, completed_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, CURRENT_TIMESTAMP)
+		ON CONFLICT (card_key, step_key) DO UPDATE SET
+			position = EXCLUDED.position,
+			stage = EXCLUDED.stage,
+			badge = EXCLUDED.badge,
+			tag = EXCLUDED.tag,
+			label = EXCLUDED.label,
+			prose_line = EXCLUDED.prose_line,
+			tool_line = EXCLUDED.tool_line,
+			link_label = EXCLUDED.link_label,
+			link_url = EXCLUDED.link_url,
+			started_at = COALESCE(EXCLUDED.started_at, discord_card_steps.started_at),
+			completed_at = COALESCE(EXCLUDED.completed_at, discord_card_steps.completed_at),
+			updated_at = CURRENT_TIMESTAMP`,
+		cardKey,
+		strings.TrimSpace(step.StepKey),
+		step.Position,
+		stage,
+		step.Badge,
+		step.Tag,
+		step.Label,
+		step.ProseLine,
+		step.ToolLine,
+		step.LinkLabel,
+		step.LinkURL,
+		nullableTime(step.StartedAt),
+		nullableTime(step.CompletedAt),
+	)
+	return err
+}
+
+func (s *SQLStore) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("cards: begin tx: %w", err)
+	}
+	if err := fn(tx); err != nil {
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
+			return errors.Join(err, rbErr)
+		}
+		return err
+	}
+	return tx.Commit()
+}
+
+func nullableTime(t *time.Time) sql.NullTime {
+	if t == nil || t.IsZero() {
+		return sql.NullTime{}
+	}
+	return sql.NullTime{Time: t.UTC(), Valid: true}
+}
+
+// UpsertCard inserts or updates a discord_cards row and optionally replaces or upserts steps.
+func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error) {
+	if err := s.checkDB(); err != nil {
+		return CardRecord{}, err
+	}
+	cardKey = strings.TrimSpace(cardKey)
+	if cardKey == "" {
+		return CardRecord{}, errors.New("cards: card_key is required")
+	}
+	if err := req.Validate(); err != nil {
+		return CardRecord{}, err
+	}
+
+	agent := strutil.FirstNonEmpty(strings.TrimSpace(req.Agent), defaultAgent)
+	var rec CardRecord
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var txErr error
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `
+		INSERT INTO discord_cards (
+			card_key, agent, channel_id, message_id, header, banner, summary,
+			accent_color, started_at, completed_at, updated_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, CURRENT_TIMESTAMP)
+		ON CONFLICT (card_key) DO UPDATE SET
+			agent = EXCLUDED.agent,
+			channel_id = EXCLUDED.channel_id,
+			message_id = CASE
+				WHEN discord_cards.message_id = '' AND EXCLUDED.message_id <> '' THEN EXCLUDED.message_id
+				ELSE discord_cards.message_id
+			END,
+			header = EXCLUDED.header,
+			banner = EXCLUDED.banner,
+			summary = EXCLUDED.summary,
+			accent_color = EXCLUDED.accent_color,
+			started_at = COALESCE(EXCLUDED.started_at, discord_cards.started_at),
+			completed_at = COALESCE(EXCLUDED.completed_at, discord_cards.completed_at),
+			updated_at = CURRENT_TIMESTAMP
+		RETURNING `+cardColumns,
+			cardKey,
+			agent,
+			strings.TrimSpace(req.ChannelID),
+			strings.TrimSpace(req.LegacyMessageID),
+			req.Header,
+			req.Banner,
+			req.Summary,
+			req.AccentColor,
+			nullableTime(req.StartedAt),
+			nullableTime(req.CompletedAt),
+		))
+		if txErr != nil {
+			return fmt.Errorf("cards: upsert card %s: %w", cardKey, txErr)
+		}
+		if req.ReplaceSteps {
+			if _, txErr = tx.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); txErr != nil {
+				return fmt.Errorf("cards: clear steps for %s: %w", cardKey, txErr)
+			}
+		}
+		for _, step := range req.Steps {
+			if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
+				return fmt.Errorf("cards: upsert step %s/%s: %w", cardKey, step.StepKey, txErr)
+			}
+		}
+		return nil
+	})
+	return rec, err
+}
+
+// UpsertStep inserts or updates one normalized step row without touching sibling steps.
+func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error) {
+	if err := s.checkDB(); err != nil {
+		return CardRecord{}, err
+	}
+	cardKey = strings.TrimSpace(cardKey)
+	stepKey = strings.TrimSpace(stepKey)
+	if cardKey == "" || stepKey == "" {
+		return CardRecord{}, errors.New("cards: card_key and step_key are required")
+	}
+	if err := req.Validate(); err != nil {
+		return CardRecord{}, err
+	}
+
+	var rec CardRecord
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var txErr error
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		if errors.Is(txErr, sql.ErrNoRows) {
+			return ErrCardNotFound
+		}
+		if txErr != nil {
+			return fmt.Errorf("cards: lookup card %s: %w", cardKey, txErr)
+		}
+		step := eriwire.UpsertCardStep{
+			StepKey:     stepKey,
+			Position:    req.Position,
+			Stage:       req.Stage,
+			Badge:       req.Badge,
+			Tag:         req.Tag,
+			Label:       req.Label,
+			ProseLine:   req.ProseLine,
+			ToolLine:    req.ToolLine,
+			LinkLabel:   req.LinkLabel,
+			LinkURL:     req.LinkURL,
+			StartedAt:   req.StartedAt,
+			CompletedAt: req.CompletedAt,
+		}
+		if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
+			return fmt.Errorf("cards: upsert step %s/%s: %w", cardKey, stepKey, txErr)
+		}
+		return nil
+	})
+	return rec, err
+}
+
+func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (string, []any) {
+	setClauses := make([]string, 0, 12)
+	args := []any{cardKey, stepKey}
+	addSet := func(col string, val any) {
+		args = append(args, val)
+		setClauses = append(setClauses, fmt.Sprintf("%s = $%d", col, len(args)))
+	}
+	if req.Position != nil {
+		addSet("position", *req.Position)
+	}
+	if req.Stage != nil {
+		stage := strings.ToLower(strings.TrimSpace(*req.Stage))
+		if stage == "" {
+			stage = eriwire.CardStagePending
+		}
+		addSet("stage", stage)
+	}
+	for _, field := range []struct {
+		col string
+		val *string
+	}{
+		{"badge", req.Badge},
+		{"tag", req.Tag},
+		{"label", req.Label},
+		{"prose_line", req.ProseLine},
+		{"tool_line", req.ToolLine},
+		{"link_label", req.LinkLabel},
+		{"link_url", req.LinkURL},
+	} {
+		if field.val != nil {
+			addSet(field.col, *field.val)
+		}
+	}
+	if req.StartedAt != nil {
+		addSet("started_at", nullableTime(req.StartedAt))
+	}
+	if req.CompletedAt != nil {
+		addSet("completed_at", nullableTime(req.CompletedAt))
+	}
+	setClauses = append(setClauses, "updated_at = CURRENT_TIMESTAMP")
+	query := fmt.Sprintf(`UPDATE discord_card_steps SET %s WHERE card_key = $1 AND step_key = $2`, strings.Join(setClauses, ", "))
+	return query, args
+}
+
+// PatchStep partially updates only non-nil pointer fields on a single step row.
+func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error) {
+	if err := s.checkDB(); err != nil {
+		return CardRecord{}, err
+	}
+	cardKey = strings.TrimSpace(cardKey)
+	stepKey = strings.TrimSpace(stepKey)
+	if cardKey == "" || stepKey == "" {
+		return CardRecord{}, errors.New("cards: card_key and step_key are required")
+	}
+	if err := req.Validate(); err != nil {
+		return CardRecord{}, err
+	}
+	query, args := buildStepPatch(cardKey, stepKey, req)
+	var rec CardRecord
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var txErr error
+		rec, txErr = scanCardRow(tx.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+		if errors.Is(txErr, sql.ErrNoRows) {
+			return ErrCardNotFound
+		}
+		if txErr != nil {
+			return fmt.Errorf("cards: lookup card %s: %w", cardKey, txErr)
+		}
+		res, txErr := tx.ExecContext(ctx, query, args...)
+		if txErr != nil {
+			return fmt.Errorf("cards: patch step %s/%s: %w", cardKey, stepKey, txErr)
+		}
+		rows, txErr := res.RowsAffected()
+		if txErr != nil {
+			return fmt.Errorf("cards: patch step rows affected %s/%s: %w", cardKey, stepKey, txErr)
+		}
+		if rows == 0 {
+			return ErrStepNotFound
+		}
+		return nil
+	})
+	return rec, err
+}
+
+// RequestSink atomically increments sink_requested_seq for cardKey.
+func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord, error) {
+	if err := s.checkDB(); err != nil {
+		return CardRecord{}, err
+	}
+	cardKey = strings.TrimSpace(cardKey)
+	if cardKey == "" {
+		return CardRecord{}, errors.New("cards: card_key is required")
+	}
+	rec, err := scanCardRow(s.db.QueryRowContext(ctx, `
+		UPDATE discord_cards
+		SET sink_requested_seq = sink_requested_seq + 1,
+			updated_at = CURRENT_TIMESTAMP
+		WHERE card_key = $1
+		RETURNING `+cardColumns,
+		cardKey,
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CardRecord{}, ErrCardNotFound
+	}
+	if err != nil {
+		return CardRecord{}, fmt.Errorf("cards: request sink %s: %w", cardKey, err)
+	}
+	return rec, nil
+}
+
+// GetCardWithSteps loads a card and all its steps ordered by (position ASC, step_key ASC).
+func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error) {
+	if err := s.checkDB(); err != nil {
+		return nil, err
+	}
+	cardKey = strings.TrimSpace(cardKey)
+	if cardKey == "" {
+		return nil, ErrCardNotFound
+	}
+
+	rec, err := scanCardRow(s.db.QueryRowContext(ctx, `SELECT `+cardColumns+` FROM discord_cards WHERE card_key = $1`, cardKey))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrCardNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cards: get card %s: %w", cardKey, err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT card_key, step_key, position, stage, badge, tag, label,
+			prose_line, tool_line, link_label, link_url, started_at, completed_at, updated_at
+		FROM discord_card_steps
+		WHERE card_key = $1
+		ORDER BY position ASC, step_key ASC`,
+		cardKey,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("cards: list steps %s: %w", cardKey, err)
+	}
+	defer rows.Close()
+
+	var steps []StepRecord
+	for rows.Next() {
+		var st StepRecord
+		var startedAt, completedAt sql.NullTime
+		if err := rows.Scan(
+			&st.CardKey,
+			&st.StepKey,
+			&st.Position,
+			&st.Stage,
+			&st.Badge,
+			&st.Tag,
+			&st.Label,
+			&st.ProseLine,
+			&st.ToolLine,
+			&st.LinkLabel,
+			&st.LinkURL,
+			&startedAt,
+			&completedAt,
+			&st.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("cards: scan step %s: %w", cardKey, err)
+		}
+		if startedAt.Valid {
+			t := startedAt.Time
+			st.StartedAt = &t
+		}
+		if completedAt.Valid {
+			t := completedAt.Time
+			st.CompletedAt = &t
+		}
+		steps = append(steps, st)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("cards: iterate steps %s: %w", cardKey, err)
+	}
+
+	return &CardWithSteps{Card: rec, Steps: steps}, nil
+}
+
+// RecordDelivery persists the delivered Discord message_id and advances sink_applied_seq.
+func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE discord_cards
+		SET message_id = $2,
+			sink_applied_seq = GREATEST(sink_applied_seq, $3),
+			updated_at = CURRENT_TIMESTAMP
+		WHERE card_key = $1`,
+		strings.TrimSpace(cardKey),
+		strings.TrimSpace(messageID),
+		appliedSinkSeq,
+	)
+	if err != nil {
+		return fmt.Errorf("cards: record delivery %s: %w", cardKey, err)
+	}
+	return nil
+}
+
+// ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message).
+func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey string) error {
+	if err := s.checkDB(); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `
+		UPDATE discord_cards
+		SET message_id = '',
+			updated_at = CURRENT_TIMESTAMP
+		WHERE card_key = $1`,
+		strings.TrimSpace(cardKey),
+	)
+	if err != nil {
+		return fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
+	}
+	return nil
+}

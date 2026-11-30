@@ -111,3 +111,14 @@ func NewSQLStore(database *sql.DB) *SQLStore {
 	}
 	return &SQLStore{db: database}
 }
+
+// SQLDB returns the underlying *sql.DB when SQLStore is backed by a concrete pool.
+func (s *SQLStore) SQLDB() *sql.DB {
+	if s == nil {
+		return nil
+	}
+	if pool, ok := s.db.(*sql.DB); ok {
+		return pool
+	}
+	return nil
+}
