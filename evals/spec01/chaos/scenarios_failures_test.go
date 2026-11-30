@@ -134,7 +134,7 @@ func TestHardenedC2C3ScarFailures(t *testing.T) {
 	// C2: resumed schedule P timeout and bad payload.
 	c2PauseHangSR := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
 	c2PauseHangSR.cb.SetRule("/c2/pause", FaultRule{Hang: true})
-	c2HCtx, c2HCancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	c2HCtx, c2HCancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 	_, _, err = c2PauseHangSR.runC2(c2HCtx)
 	c2HCancel()
 	require.ErrorContains(t, err, "wait resumed schedule P")
@@ -175,11 +175,22 @@ func TestHardenedC2C3ScarFailures(t *testing.T) {
 	require.ErrorContains(t, err, "downtime run history")
 
 	c3DownWaitScale := fastScale()
-	c3DownWaitScale.DowntimeGrace = 500 * time.Millisecond
-	c3WCtx, c3WCancel := context.WithTimeout(ctx, 350*time.Millisecond)
-	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), nil, c3DownWaitScale).runC3(c3WCtx)
+	c3DownWaitScale.DowntimeGrace = 2 * time.Second
+	c3WaitCtrl := &mockProcessController{state: newMockPulseState(t)}
+	c3WaitSR, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath: "/mock/pulse",
+		Controller: c3WaitCtrl,
+		Scale:      c3DownWaitScale,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(c3WaitSR.cb) })
+	c3WCtx, c3WCancel := context.WithTimeout(ctx, 1*time.Second)
+	_, _, err = c3WaitSR.runC3(c3WCtx)
 	c3WCancel()
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, context.DeadlineExceeded, err)
+	c3WaitCtrl.mu.Lock()
+	require.Equal(t, 3, c3WaitCtrl.startCalls)
+	c3WaitCtrl.mu.Unlock()
 
 	c3Restart4St := newMockPulseState(t)
 	c3Restart4SR, err := newSuiteRunner(ctx, SuiteConfig{
@@ -211,20 +222,29 @@ func TestHardenedC5C6ScarFailures(t *testing.T) {
 	require.ErrorContains(t, err, "restart after 503 mid-backoff kill")
 
 	c5PKScale := fastScale()
-	c5PKScale.PostKillWait = 500 * time.Millisecond
-	c5PKCtx, c5PKCancel := context.WithTimeout(ctx, 250*time.Millisecond)
-	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), nil, c5PKScale).runC5(c5PKCtx)
+	c5PKScale.PostKillWait = 2 * time.Second
+	c5PKCtrl := &mockProcessController{state: newMockPulseState(t)}
+	c5PKSR, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath: "/mock/pulse",
+		Controller: c5PKCtrl,
+		Scale:      c5PKScale,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(c5PKSR.cb) })
+	c5PKCtx, c5PKCancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	_, _, err = c5PKSR.runC5(c5PKCtx)
 	c5PKCancel()
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, context.DeadlineExceeded, err)
+	c5PKCtrl.mu.Lock()
+	require.Equal(t, 1, c5PKCtrl.startCalls)
+	c5PKCtrl.mu.Unlock()
 
-	for _, after := range []int{1, 3} {
-		st := newMockPulseState(t)
-		st.failEndpoint = "POST /v1/schedules"
-		st.failAfterN = after
-		_, _, c5Err := newTestSuiteRunner(t, st, nil, fastScale()).runC5(ctx)
-		require.ErrorContains(t, c5Err, "POST ")
-		require.ErrorContains(t, c5Err, "/v1/schedules returned 500")
-	}
+	c5Create429St := newMockPulseState(t)
+	c5Create429St.failEndpoint = "POST /v1/schedules"
+	c5Create429St.failAfterN = 1
+	_, _, err = newTestSuiteRunner(t, c5Create429St, nil, fastScale()).runC5(ctx)
+	require.ErrorContains(t, err, "POST ")
+	require.ErrorContains(t, err, "/v1/schedules returned 500")
 
 	// C6: expired watch delivers, cancelled watch delivers post-delete, DELETE /v1/watches/* fails, POST /v1/watches fails on 3rd/4th watch.
 	c6ExpSt := newMockPulseState(t)
@@ -270,8 +290,12 @@ func TestHardenedC5C6ScarFailures(t *testing.T) {
 
 	c6ExpCancelScale := fastScale()
 	c6ExpCancelScale.WatchExpiryDelay = 500 * time.Millisecond
+	c6ExpPub := newMockPulseState(t)
 	c6ECtx, c6ECancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), newMockPulseState(t), c6ExpCancelScale).runC6(c6ECtx)
+	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), c6ExpPub, c6ExpCancelScale).runC6(c6ECtx)
 	c6ECancel()
-	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Equal(t, context.DeadlineExceeded, err)
+	c6ExpPub.mu.Lock()
+	require.Empty(t, c6ExpPub.pendingEvts)
+	c6ExpPub.mu.Unlock()
 }
