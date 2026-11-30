@@ -226,6 +226,25 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 	_, _, err = c2SkewSR.runC2(ctx)
 	require.ErrorContains(t, err, "due skew")
 
+	c1SkewScale := fastScale()
+	c1SkewScale.DueSkewTolerance = 5 * time.Millisecond
+	c1SkewSR := newTestSuiteRunner(t, newMockPulseState(t), nil, c1SkewScale)
+	c1SkewSR.cb.SetRule("/c1/recurring", FaultRule{Delay: 30 * time.Millisecond})
+	_, _, err = c1SkewSR.runC1(ctx)
+	require.ErrorContains(t, err, "recurring due skew")
+
+	c1HangSR := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
+	c1HangSR.cb.SetRule("/c1/recurring", FaultRule{Hang: true})
+	c1HCtx, c1HCancel := context.WithTimeout(ctx, 80*time.Millisecond)
+	_, _, err = c1HangSR.runC1(c1HCtx)
+	c1HCancel()
+	require.ErrorContains(t, err, "wait recurring callback")
+
+	c1DoneSt := newMockPulseState(t)
+	c1DoneSt.forceStatus = statusCompleted
+	_, _, err = newTestSuiteRunner(t, c1DoneSt, nil, fastScale()).runC1(ctx)
+	require.ErrorContains(t, err, "recurring schedule did not stay active")
+
 	for _, failAt := range []int{6, 8} {
 		sr := newTestSuiteRunner(t, newMockPulseState(t), &nthFailPublisher{failAt: failAt}, fastScale())
 		_, _, c6Err := sr.runC6(ctx)

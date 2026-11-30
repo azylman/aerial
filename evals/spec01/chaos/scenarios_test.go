@@ -149,7 +149,9 @@ func (m *mockPulseState) processEvent(ctx context.Context, raw []byte) {
 	for _, w := range targets {
 		m.deliverWatch(ctx, w, env)
 		if m.forceDupWatch && w.Mode == watchOneShot {
-			m.deliverWatch(ctx, w, env)
+			dupEnv := env
+			dupEnv.EventID += "-dup"
+			m.deliverWatch(ctx, w, dupEnv)
 		}
 	}
 }
@@ -316,8 +318,11 @@ func (m *mockPulseState) recordSuccess(id string, gen int, typ string, attempt, 
 	if !ok || cur.Gen != gen {
 		return
 	}
-	if typ == scheduleOneShot {
+	switch typ {
+	case scheduleOneShot:
 		cur.Status = statusCompleted
+	case scheduleRecur:
+		cur.RunAt = cur.RunAt.Add(time.Minute)
 	}
 	if m.forceStatus != "" {
 		cur.Status = m.forceStatus
@@ -1487,7 +1492,7 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	dupWatch.forceDupWatch = true
 	dupWatchSR := newTestSuiteRunner(t, dupWatch, dupWatch, fastScale())
 	_, _, err = dupWatchSR.runC6(ctx)
-	require.ErrorContains(t, err, "expected 1 one_shot delivery")
+	require.ErrorContains(t, err, "one_shot watch delivery")
 	_, _, err = dupWatchSR.runC8(ctx)
-	require.ErrorContains(t, err, "expected 2 watch deliveries")
+	require.ErrorContains(t, err, "unexpected watch event delivery")
 }

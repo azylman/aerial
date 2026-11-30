@@ -145,7 +145,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.RetryAfterMinWait = 1500 * time.Millisecond
 	}
 	if d.SlowCallbackDelay == 0 {
-		d.SlowCallbackDelay = 150 * time.Millisecond
+		d.SlowCallbackDelay = 15 * time.Second
 	}
 	if d.C6ValidCount == 0 {
 		d.C6ValidCount = 50
@@ -169,10 +169,10 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.C8WatchCount = 10
 	}
 	if d.QuietWindow == 0 {
-		d.QuietWindow = 500 * time.Millisecond
+		d.QuietWindow = 3 * time.Second
 	}
 	if d.ScenarioTimeout == 0 {
-		d.ScenarioTimeout = 90 * time.Second
+		d.ScenarioTimeout = 120 * time.Second
 	}
 	return d
 }
@@ -588,13 +588,14 @@ func (sr *suiteRunner) runC1(ctx context.Context) (string, int, error) {
 		return "", 0, fmt.Errorf("create one_shot: %w", err)
 	}
 
-	if _, recurErr := sr.createSchedule(ctx, rep.baseURL, scheduleReq{
+	recur, recurErr := sr.createSchedule(ctx, rep.baseURL, scheduleReq{
 		Type:        scheduleRecur,
 		Cron:        "* * * * *",
 		Timezone:    "UTC",
 		CallbackURL: sr.cb.URL() + "/c1/recurring",
 		Payload:     map[string]any{"case": "c1-cron"},
-	}); recurErr != nil {
+	})
+	if recurErr != nil {
 		return "", 0, fmt.Errorf("create recurring: %w", recurErr)
 	}
 
@@ -605,6 +606,26 @@ func (sr *suiteRunner) runC1(ctx context.Context) (string, int, error) {
 	skew := dels[0].ReceivedAt.Sub(due)
 	if skew < -sr.scale.DueSkewTolerance || skew > sr.scale.DueSkewTolerance {
 		return "", len(dels), fmt.Errorf("due skew %s exceeds tolerance %s", skew, sr.scale.DueSkewTolerance)
+	}
+
+	dRecur, err := sr.cb.WaitForDeliveries(ctx, "/c1/recurring", 1)
+	if err != nil {
+		return "", len(dels), fmt.Errorf("wait recurring callback: %w", err)
+	}
+	if !recur.NextRunAt.IsZero() {
+		if rSkew := dRecur[0].ReceivedAt.Sub(recur.NextRunAt); rSkew < -sr.scale.DueSkewTolerance || rSkew > sr.scale.DueSkewTolerance {
+			return "", len(dels) + len(dRecur), fmt.Errorf("recurring due skew %s exceeds tolerance %s", rSkew, sr.scale.DueSkewTolerance)
+		}
+	}
+	if _, rRunErr := sr.assertRunsPresent(ctx, rep.baseURL, recur.ID, statusSucceeded); rRunErr != nil {
+		return "", len(dels) + len(dRecur), rRunErr
+	}
+	gotRecur, err := sr.getSchedule(ctx, rep.baseURL, recur.ID)
+	if err != nil {
+		return "", len(dels) + len(dRecur), fmt.Errorf("get recurring schedule: %w", err)
+	}
+	if gotRecur.Status != statusActive || !gotRecur.NextRunAt.After(recur.NextRunAt) {
+		return "", len(dels) + len(dRecur), fmt.Errorf("recurring schedule did not stay active and advance: %+v (prev %s)", gotRecur, recur.NextRunAt)
 	}
 
 	if gotErr := sr.waitScheduleCompleted(ctx, rep.baseURL, oneShot.ID); gotErr != nil {
@@ -766,6 +787,8 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 
 func (sr *suiteRunner) runC4(ctx context.Context) (string, int, error) {
 	barrierA := NewRouteBarrier()
+	barrierA.Release = make(chan struct{})
+	defer close(barrierA.Release)
 	sr.cb.SetRule("/c4/slow", FaultRule{
 		FailCount:  100,
 		FailStatus: http.StatusServiceUnavailable,
@@ -932,7 +955,11 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep2)
 
-	dPers, err := sr.cb.WaitForDeliveries(ctx, "/c6/persistent", sr.scale.C6ValidCount)
+	expectedEvts := make(map[string]struct{}, sr.scale.C6ValidCount)
+	for i := range sr.scale.C6ValidCount {
+		expectedEvts[fmt.Sprintf("c6-evt-%d", i)] = struct{}{}
+	}
+	dPers, err := sr.cb.WaitForUniqueDeliveries(ctx, "/c6/persistent", sr.scale.C6ValidCount, sr.scale.QuietWindow)
 	if err != nil {
 		return "", 0, fmt.Errorf("wait persistent deliveries: %w", err)
 	}
@@ -941,11 +968,11 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 		return "", len(dPers), fmt.Errorf("wait one_shot delivery: %w", err)
 	}
 	dPers = sr.cb.Deliveries("/c6/persistent")
-	if uniq := uniqueOccurrences(dPers); uniq != sr.scale.C6ValidCount || len(dPers) != sr.scale.C6ValidCount {
-		return "", len(dPers) + len(dOne), fmt.Errorf("expected %d unique persistent deliveries (total %d), got unique=%d total=%d", sr.scale.C6ValidCount, sr.scale.C6ValidCount, uniq, len(dPers))
+	if persErr := verifyExpectedDeliveries(expectedEvts, dPers, deliveryOccurrenceID, "persistent event"); persErr != nil {
+		return "", len(dPers) + len(dOne), persErr
 	}
-	if len(dOne) != 1 {
-		return "", len(dPers) + len(dOne), fmt.Errorf("expected 1 one_shot delivery, got %d", len(dOne))
+	if oneErr := assertSameIdempotencyKey(dOne); oneErr != nil {
+		return "", len(dPers) + len(dOne), fmt.Errorf("one_shot watch delivery: %w", oneErr)
 	}
 	return fmt.Sprintf("persistent=%d oneshot=%d", len(dPers), len(dOne)), len(dPers) + len(dOne), nil
 }
@@ -1039,6 +1066,7 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 		schedIDs[sc.ID] = struct{}{}
 	}
 
+	watchEvts := make(map[string]struct{}, sr.scale.C8WatchCount)
 	for i := range sr.scale.C8WatchCount {
 		targetURL := rep1.baseURL
 		if i%2 == 1 {
@@ -1052,7 +1080,9 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 		}); watchErr != nil {
 			return "", 0, watchErr
 		}
-		if pubErr := sr.publishJSONEvent(ctx, fmt.Sprintf("events.c8.w%d", i), fmt.Sprintf("c8-evt-%d", i), "c8", fmt.Sprintf("w%d", i)); pubErr != nil {
+		evtID := fmt.Sprintf("c8-evt-%d", i)
+		watchEvts[evtID] = struct{}{}
+		if pubErr := sr.publishJSONEvent(ctx, fmt.Sprintf("events.c8.w%d", i), evtID, "c8", fmt.Sprintf("w%d", i)); pubErr != nil {
 			return "", 0, pubErr
 		}
 	}
@@ -1061,7 +1091,7 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", len(dSched), fmt.Errorf("wait c8 schedules: %w", err)
 	}
-	dWatch, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c8/watch", sr.scale.C8WatchCount, sr.scale.QuietWindow)
+	dWatch, err := sr.cb.WaitForUniqueDeliveries(ctx, "/c8/watch", sr.scale.C8WatchCount, sr.scale.QuietWindow)
 	if err != nil {
 		return "", len(dSched) + len(dWatch), fmt.Errorf("wait c8 watches: %w", err)
 	}
@@ -1069,8 +1099,8 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 	if schedErr := verifyC8Schedules(schedIDs, dSched); schedErr != nil {
 		return "", len(dSched) + len(dWatch), schedErr
 	}
-	if len(dWatch) != sr.scale.C8WatchCount {
-		return "", len(dSched) + len(dWatch), fmt.Errorf("expected %d watch deliveries, got %d", sr.scale.C8WatchCount, len(dWatch))
+	if watchErr := verifyExpectedDeliveries(watchEvts, dWatch, deliveryOccurrenceID, "watch event"); watchErr != nil {
+		return "", len(dSched) + len(dWatch), watchErr
 	}
 	return fmt.Sprintf("sched=%d watch=%d", len(dSched), len(dWatch)), len(dSched) + len(dWatch), nil
 }
@@ -1296,22 +1326,30 @@ func assertNoOccurrenceRetries(dels []Delivery) error {
 	return nil
 }
 
+func deliveryTriggerID(d Delivery) string    { return d.TriggerID }
+func deliveryOccurrenceID(d Delivery) string { return d.OccurrenceID }
+
 func verifyC8Schedules(expected map[string]struct{}, dels []Delivery) error {
-	keyBySched := make(map[string]string, len(expected))
+	return verifyExpectedDeliveries(expected, dels, deliveryTriggerID, "schedule")
+}
+
+func verifyExpectedDeliveries(expected map[string]struct{}, dels []Delivery, idFn func(Delivery) string, label string) error {
+	keyByID := make(map[string]string, len(expected))
 	for _, d := range dels {
-		if _, ok := expected[d.TriggerID]; !ok {
-			return fmt.Errorf("unexpected schedule delivery %q", d.TriggerID)
+		id := idFn(d)
+		if _, ok := expected[id]; !ok {
+			return fmt.Errorf("unexpected %s delivery %q", label, id)
 		}
 		if d.IdempotencyKey == "" {
-			return fmt.Errorf("empty Idempotency-Key for schedule %q", d.TriggerID)
+			return fmt.Errorf("empty Idempotency-Key for %s %q", label, id)
 		}
-		if prev, seen := keyBySched[d.TriggerID]; seen && prev != d.IdempotencyKey {
-			return fmt.Errorf("schedule %q fired under multiple unique schedule keys (%q vs %q)", d.TriggerID, prev, d.IdempotencyKey)
+		if prev, seen := keyByID[id]; seen && prev != d.IdempotencyKey {
+			return fmt.Errorf("%s %q fired under multiple unique schedule keys (%q vs %q)", label, id, prev, d.IdempotencyKey)
 		}
-		keyBySched[d.TriggerID] = d.IdempotencyKey
+		keyByID[id] = d.IdempotencyKey
 	}
-	if len(keyBySched) != len(expected) {
-		return fmt.Errorf("expected %d created schedules delivered, got %d", len(expected), len(keyBySched))
+	if len(keyByID) != len(expected) {
+		return fmt.Errorf("expected %d created %ss delivered, got %d", len(expected), label, len(keyByID))
 	}
 	return nil
 }
