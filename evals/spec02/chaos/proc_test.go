@@ -297,7 +297,7 @@ func TestMultiProcessEarlyExitAndStartFailure(t *testing.T) {
 		HealthTimeout: 5 * time.Second,
 		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "crasher-boom") {
+	if err == nil || !strings.Contains(err.Error(), "process exited before becoming healthy") || !strings.Contains(err.Error(), "crasher-boom") {
 		t.Fatalf("expected early-exit error with combined logs, got: %v", err)
 	}
 
