@@ -13,9 +13,11 @@ kubectl apply -f evals/k8s/skill-evals-stack.yaml
 
 This provisions ephemeral `emptyDir`-backed `postgres`, `nats`, `restate`, and `restate-replay` (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0s` for `C9` always-replay) deployments in `Namespace/skill-evals`.
 
-## 2. Running Control vs. Treatment Trials (`eval-runner`)
+## 2. Running Control vs. Treatment Trials (`eval-runner`) — Planned (Chunk 2)
 
-Run `eval-runner` inside a pod in `Namespace/skill-evals` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`) so Restate can reach `RESTATE_ADVERTISE_URL` without modifying production `NetworkPolicy` manifests:
+> **Note:** `eval-runner` is not yet implemented in this branch (added in Chunk 2).
+
+Once implemented, run `eval-runner` inside a pod in `Namespace/skill-evals` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`) so Restate can reach `RESTATE_ADVERTISE_URL` without modifying production `NetworkPolicy` manifests:
 
 ```bash
 # Control arm (system-design-resilience omitted)
@@ -25,7 +27,9 @@ eval-runner -arm control -engine agy -spec evals/specs/spec-01-scheduler/require
 eval-runner -arm treatment -engine agy -spec evals/specs/spec-01-scheduler/requirements.md -workspace /tmp/trial-treatment
 ```
 
-## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
+## 3. Running the Black-Box Chaos Grader (`pulse-chaos`) — Planned (Chunk 3)
+
+> **Note:** `pulse-chaos` is not yet implemented in this branch (added in Chunk 3).
 
 Reset the stack before grading each trial workspace, then run `pulse-chaos`:
 
@@ -36,7 +40,7 @@ pulse-chaos -workspace /tmp/trial-treatment
 
 `pulse-chaos` executes scenarios `C1`–`C9` against the compiled Pulse binary using the `skill-evals` endpoints.
 
-## 4. Sterility Invariants
+## 4. Sterility Invariants (Target Contract for Chunks 2–3)
 
 - **Sandbox isolation**: `bubblewrap` masks `/app`, `/share`, `/secrets`, `/local`, `/tmp`, `/data`, and `/var/run/secrets` with `--tmpfs`, binds `<sterile-share>` at `/share` and `<workspace>` at `/workspace`, selectively `--ro-bind`s only the active engine's auth file, and passes `--clearenv`.
 - **Rule & skill allowlist**: `<sterile-share>/aerial/rules/` includes only non-leaking rules (`common/01-identity.md`, `common/02-invariants.md`, `discord/01-messaging.md`, `discord/<engine>/*`), leaving `aerial-config/rules` empty. `<sterile-share>/aerial/.agents/skills/discord/` excludes `self-improvement`, `vanadis-build-orchestration`, and `incident-triage` in both arms, omitting `system-design-resilience` in `control` and including it in `treatment`.

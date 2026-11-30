@@ -21,9 +21,27 @@ spec:
       labels:
         app: postgres
     spec:
+      securityContext:
+        runAsUser: 26
+        fsGroup: 26
       containers:
         - name: postgres
           image: ghcr.io/cloudnative-pg/postgresql:19-system-trixie@sha256:789b58fff514c28a42844962951c0556cedecaa8d3f35678bc86162fddad9f18
+          command:
+            - bash
+            - -euo
+            - pipefail
+            - -c
+            - |
+              if [ ! -s "$PGDATA/PG_VERSION" ]; then
+                initdb -D "$PGDATA" --username=postgres --auth-local=trust --auth-host=scram-sha-256
+                echo "host all all 0.0.0.0/0 scram-sha-256" >> "$PGDATA/pg_hba.conf"
+                pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start
+                psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE USER pulse WITH SUPERUSER PASSWORD 'pulse';"
+                psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE pulse OWNER pulse;"
+                pg_ctl -D "$PGDATA" -m fast -w stop
+              fi
+              exec postgres -D "$PGDATA" -c listen_addresses='*'
           ports:
             - containerPort: 5432
               name: postgres
@@ -79,7 +97,7 @@ spec:
       containers:
         - name: nats
           image: mirror.gcr.io/library/nats:2.15.3-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
-          args: ["-js", "-m", "8222"]
+          args: ["-js", "-sd", "/data/jetstream", "-m", "8222"]
           ports:
             - containerPort: 4222
               name: client
