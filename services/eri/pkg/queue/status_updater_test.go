@@ -441,6 +441,23 @@ func TestStatusUpdater_DeleteWarningAndEmptyTool(t *testing.T) {
 	}
 }
 
+func assertDualStatusLines(t *testing.T, text, wantLine1, wantLine2Sub string) {
+	t.Helper()
+	lines := strings.Split(text, "\n")
+	if len(lines) != 2 {
+		t.Fatalf("status text = %q, want 2 lines", text)
+	}
+	if lines[0] != wantLine1 {
+		t.Errorf("line 1 = %q, want %q", lines[0], wantLine1)
+	}
+	if len([]rune(lines[0])) > MaxStatusTextLength {
+		t.Errorf("line 1 rune length = %d, want <= %d", len([]rune(lines[0])), MaxStatusTextLength)
+	}
+	if !strings.HasPrefix(lines[1], "-# ↳ ") || !strings.Contains(lines[1], wantLine2Sub) {
+		t.Errorf("line 2 = %q, want prefix %q and substring %q", lines[1], "-# ↳ ", wantLine2Sub)
+	}
+}
+
 func TestStatusUpdater_SetStatusLine(t *testing.T) {
 	t.Parallel()
 	longProse := strings.Repeat("a", MaxStatusTextLength+25)
@@ -487,20 +504,16 @@ func TestStatusUpdater_SetStatusLine(t *testing.T) {
 				t.Fatalf("expected 1 send, got %d", h.sends.Load())
 			}
 			last := h.lastText.Load()
-			if last == nil || !strings.Contains(*last, tc.wantFlushed) {
-				t.Errorf("flushed = %v, want substring %q", last, tc.wantFlushed)
+			if last == nil {
+				t.Fatalf("expected flushed text, got nil")
 			}
-			if len([]rune(*last)) > MaxStatusTextLength {
-				t.Errorf("flushed rune length = %d, want <= %d", len([]rune(*last)), MaxStatusTextLength)
-			}
-			// Responding phase overrides prose with Generating response...
+			assertDualStatusLines(t, *last, tc.wantFlushed, "Searching `statusLine`...")
+			// Responding phase retains prose on line 1 and shows Generating response on line 2.
 			u.HandleStep(&runner.StepUpdateEvent{StepType: "agent_response"})
 			u.mu.Lock()
 			respText := u.currentStatusText()
 			u.mu.Unlock()
-			if !strings.Contains(respText, "Generating response") {
-				t.Errorf("responding phase = %q, want Generating response", respText)
-			}
+			assertDualStatusLines(t, respText, tc.wantFlushed, "Generating response")
 			u.DeleteStatusMessage()
 		})
 	}
@@ -523,11 +536,13 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 	if hResp.sends.Load() != 1 {
 		t.Fatalf("expected 1 send after tool step, got %d", hResp.sends.Load())
 	}
-	if last := hResp.lastText.Load(); last == nil || *last != "Quick reply answer" {
-		t.Errorf("flushed = %v, want %q", last, "Quick reply answer")
+	last := hResp.lastText.Load()
+	if last == nil {
+		t.Fatalf("expected flushed text after tool step, got nil")
 	}
+	assertDualStatusLines(t, *last, "Quick reply answer", "⚡ Reading `main.go`...")
 
-	// Clearing statusLine falls back to default status text.
+	// Clearing statusLine falls back to single-line default status text.
 	hClear := newStatusUpdaterHarness()
 	uClear := NewStatusUpdater(nil, "thread-prose-clear", true, hClear.options(WithStatusDebounce(0), WithStatusInterval(time.Hour))...)
 	uClear.Stop()
@@ -538,8 +553,9 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 	if hClear.edits.Load() != 1 {
 		t.Fatalf("expected 1 edit after clearing statusLine, got %d", hClear.edits.Load())
 	}
-	if last := hClear.lastText.Load(); last == nil || !strings.Contains(*last, "Aerial is cooking") {
-		t.Errorf("edit after clear = %v, want substring %q", last, "Aerial is cooking")
+	cleared := hClear.lastText.Load()
+	if cleared == nil || strings.Contains(*cleared, "\n") || !strings.Contains(*cleared, "Aerial is cooking") {
+		t.Errorf("edit after clear = %v, want single-line substring %q", cleared, "Aerial is cooking")
 	}
 }
 
