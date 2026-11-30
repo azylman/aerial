@@ -20,9 +20,11 @@ func TestMain_Execution(t *testing.T) {
 	tests := []struct {
 		name        string
 		tracingCfg  tracing.Config
+		loadErr     error
 		runErr      error
 		wantExited  bool
 		wantContent bool
+		wantFlushes int
 	}{
 		{
 			name:        "success case does not exit without content capture",
@@ -30,6 +32,7 @@ func TestMain_Execution(t *testing.T) {
 			runErr:      nil,
 			wantExited:  false,
 			wantContent: false,
+			wantFlushes: 1,
 		},
 		{
 			name:        "success case enables trace content when capture content configured",
@@ -37,6 +40,13 @@ func TestMain_Execution(t *testing.T) {
 			runErr:      nil,
 			wantExited:  false,
 			wantContent: true,
+			wantFlushes: 1,
+		},
+		{
+			name:        "config load error calls exit",
+			loadErr:     errors.New("POSTGRES_PASSWORD is required when POSTGRES_HOST is set"),
+			wantExited:  true,
+			wantFlushes: 0,
 		},
 		{
 			name:        "error case calls exit",
@@ -44,6 +54,7 @@ func TestMain_Execution(t *testing.T) {
 			runErr:      errors.New("startup failed"),
 			wantExited:  true,
 			wantContent: false,
+			wantFlushes: 1,
 		},
 	}
 
@@ -56,8 +67,11 @@ func TestMain_Execution(t *testing.T) {
 				tracedService = service
 				return tc.tracingCfg, func() { flushes++ }
 			}
-			loadConfigFn = func() app.Config {
-				return app.Config{HealthPort: "4028", RestatePort: "9080", AgentName: "aerial"}
+			loadConfigFn = func() (app.Config, error) {
+				if tc.loadErr != nil {
+					return app.Config{}, tc.loadErr
+				}
+				return app.Config{HealthPort: "4028", RestatePort: "9080", AgentName: "aerial"}, nil
 			}
 			runAppFn = func(ctx context.Context, cfg app.Config, opts ...app.AppOption) error {
 				receivedCfg = cfg
@@ -71,9 +85,11 @@ func TestMain_Execution(t *testing.T) {
 			main()
 
 			assert.Equal(t, tc.wantExited, exited)
-			assert.Equal(t, "eri-restate", tracedService)
-			assert.Equal(t, 1, flushes)
-			assert.Equal(t, tc.wantContent, receivedCfg.TraceContent)
+			assert.Equal(t, tc.wantFlushes, flushes)
+			if tc.loadErr == nil {
+				assert.Equal(t, "eri-restate", tracedService)
+				assert.Equal(t, tc.wantContent, receivedCfg.TraceContent)
+			}
 		})
 	}
 }

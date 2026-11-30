@@ -26,8 +26,8 @@ func TestMain_Execution(t *testing.T) {
 		return tracing.Config{}, func() { flushes++ }
 	}
 
-	loadConfigFn = func(func(string) string) app.Config {
-		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025", GitHubAppID: "9991", GitHubAppInstallationID: "9992"}
+	loadConfigFn = func(func(string) string) (app.Config, error) {
+		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025", GitHubAppID: "9991", GitHubAppInstallationID: "9992"}, nil
 	}
 
 	// 1. Success case: the owner and App IDs read at startup reach RunApp
@@ -66,4 +66,28 @@ func TestMain_Execution(t *testing.T) {
 	main()
 	assert.True(t, exited)
 	assert.False(t, ran)
+
+	// 4. Config load error exits before RunApp (with valid service settings YAML so ReadServiceSettings would succeed)
+	exited = false
+	ran = false
+	var exitArgs []any
+	exitFn = func(format string, v ...any) {
+		exited = true
+		exitArgs = v
+	}
+	readFileFn = func(string) ([]byte, error) {
+		return []byte("vanadis_restate:\n  github_owner: acme\n  github_app_id: \"1111\"\n"), nil
+	}
+	loadErr := errors.New("POSTGRES_PASSWORD is required when POSTGRES_HOST is set")
+	loadConfigFn = func(func(string) string) (app.Config, error) {
+		return app.Config{}, loadErr
+	}
+	main()
+	assert.True(t, exited)
+	assert.False(t, ran)
+	if assert.Len(t, exitArgs, 1) {
+		gotErr, ok := exitArgs[0].(error)
+		assert.True(t, ok)
+		assert.ErrorIs(t, gotErr, loadErr)
+	}
 }

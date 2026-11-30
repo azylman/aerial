@@ -262,7 +262,10 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	publicWebhookBaseURL := strings.TrimRight(strings.TrimSpace(ycfg.PublicWebhookBaseURL), "/")
 
-	dbURL := httpkit.BuildPostgresDSN(getenv, "aerial")
+	dbURL, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if dbURL == "" {
 		return nil, fmt.Errorf("config: DATABASE_URL is required")
 	}

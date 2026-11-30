@@ -161,7 +161,11 @@ func resolvePositiveInt(env string, yamlVal int) int {
 
 // LoadConfig loads configuration from path using the database DSN built from getenv.
 func LoadConfig(path string, getenv func(string) string) (*Config, error) {
-	return LoadConfigFile(path, httpkit.BuildPostgresDSN(getenv, "aerial"), getenv)
+	dbURL, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return LoadConfigFile(path, dbURL, getenv)
 }
 
 // LoadConfigFile loads and strictly validates configuration from a YAML file and secrets.
@@ -203,7 +207,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		ExtractMaxSteps     int            `yaml:"extract_max_steps"`
 		Auth                k8sauth.Config `yaml:"auth"`
 	}
-	if err := yaml.Unmarshal(data, &ycfg); err != nil {
+	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
 	}
 
@@ -227,7 +231,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	configRepoOwner := strings.TrimSpace(ycfg.ConfigRepoOwner)
 	configRepoName := strings.TrimSpace(ycfg.ConfigRepoName)
 
-	if err := validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath); err != nil {
+	if err = validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRepoOwner, configRepoName, cleanPath); err != nil {
 		return nil, err
 	}
 	ollamaBaseURL := strings.TrimSpace(ycfg.Ollama.BaseURL)
@@ -242,7 +246,11 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		return nil, fmt.Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
 	}
 
-	databaseURL := strutil.FirstNonEmpty(dbURL, httpkit.BuildPostgresDSN(getenv, "aerial"), ycfg.DatabaseURL)
+	envDB, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	databaseURL := strutil.FirstNonEmpty(dbURL, envDB, ycfg.DatabaseURL)
 	if databaseURL == "" {
 		return nil, fmt.Errorf("config: database connection string is required")
 	}
