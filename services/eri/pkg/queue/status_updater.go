@@ -382,7 +382,7 @@ func (u *StatusUpdater) prepareFlushPayloadLocked() (string, string, bool) {
 		return "", "", false
 	}
 	hasToolActivity := u.hasToolActivityLocked()
-	hasActiveProse := u.statusLine != ""
+	hasActiveProse := u.statusLine != "" && u.phase != phaseResponding
 	hasActivePhase := hasToolActivity || hasActiveProse || u.phase == phaseThinking || u.phase == phaseResponding
 	if !u.dirty && (u.statusMessageID == "" || !hasActivePhase) {
 		return "", "", false

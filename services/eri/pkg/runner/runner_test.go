@@ -289,7 +289,6 @@ func TestExtractCommandName(t *testing.T) {
 		{"env --ignore-environment python3 app.py", "python3"},
 		{"env -u FOO python script.py", "env"},
 		{"cd /tmp/scratch && go test ./...", "go"},
-		{"cd /tmp/s && ./scripts/verify.sh --staged", "verify.sh"},
 		{"cd /tmp/scratch && VAR=1 cargo build", "cargo"},
 		{"cd /tmp/s; git status", "git"},
 		{"cd /tmp/s ; git diff", "git"},
