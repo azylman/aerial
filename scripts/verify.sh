@@ -50,9 +50,9 @@ else
     MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
     if [ ${#b_pkgs[@]} -gt 0 ]; then
         RDEPS=$(bazel query "rdeps(//..., set($(printf '%s ' "${b_pkgs[@]}")))" 2>/dev/null || true)
-        r_pkgs=$(bazel query "kind('go_library|go_binary|go_test', set($RDEPS))" 2>/dev/null | grep -E '^//(pkg|services|mcp|scripts)/' | sed -E 's#^//([^:]+):.*#\1#' | sort -u || true)
+        r_pkgs=$(bazel query "kind('go_library|go_binary|go_test', set($RDEPS))" 2>/dev/null | grep -E '^//(pkg|services|mcp|scripts|evals)/' | sed -E 's#^//([^:]+):.*#\1#' | sort -u || true)
         LINT_ARGS=$(for p in $r_pkgs; do printf './%s ' "$p"; done)
-        MODS=$(for p in $r_pkgs; do case "$p" in pkg|pkg/*) echo pkg;; services/*|mcp/*|scripts/*) echo "$p" | cut -d/ -f1,2;; esac; done | sort -u)
+        MODS=$(for p in $r_pkgs; do case "$p" in pkg|pkg/*) echo pkg;; services/*|mcp/*|scripts/*|evals/*) echo "$p" | cut -d/ -f1,2;; esac; done | sort -u)
         SH_TESTS=$(bazel query "kind('sh_test rule', set($RDEPS))" 2>/dev/null || true)
         TEST_TARGETS=$(bazel query "kind('go_test rule', set($RDEPS))" 2>/dev/null || true)
     fi
@@ -67,7 +67,7 @@ fi
 if [ -n "$TEST_TARGETS" ]; then
     rm -rf bazel-testlogs && cov_status=0
     # shellcheck disable=SC2086
-    bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images)[/:]" $TEST_TARGETS || cov_status=1
+    bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" $TEST_TARGETS || cov_status=1
     cov_files=$(find bazel-testlogs/ -name "coverage.dat")
     [ -n "$cov_files" ] || { echo "🚨 [Aerial Verify] No coverage files produced." >&2; exit 1; }
     # shellcheck disable=SC2086

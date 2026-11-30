@@ -11,7 +11,7 @@ hermetic_go() {
 }
 
 discover_go_services() {
-    bazel query "kind('go_library|go_binary|go_test', //...)" 2>/dev/null | sed -E 's#^//([^:]+):.*#\1#' | awk -F/ '$1=="pkg"{print "pkg"} ($1=="services"||$1=="mcp"||$1=="scripts")&&NF>=2{print $1"/"$2}' | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//'
+    bazel query "kind('go_library|go_binary|go_test', //...)" 2>/dev/null | sed -E 's#^//([^:]+):.*#\1#' | awk -F/ '$1=="pkg"{print "pkg"} ($1=="services"||$1=="mcp"||$1=="scripts"||$1=="evals")&&NF>=2{print $1"/"$2}' | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//'
 }
 
 ensure_bazel_build_files() {
