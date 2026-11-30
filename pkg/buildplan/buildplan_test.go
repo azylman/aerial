@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
@@ -94,12 +95,15 @@ func TestVanadisBuildJSON(t *testing.T) {
 			build: VanadisBuild{
 				ID: "build-1", Agent: "beta", ThreadID: "123", Tier: 3, Title: "T",
 				Objective: "O", SharedContext: "S", Status: "running", StatusMessageID: "456",
-				PrepSteps: []string{"Inspect schema", "Draft plan"}, Quiet: true,
+				PrepSteps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect schema"},
+					{Stage: progresscard.StageDone, Label: "Draft plan"},
+				}, Quiet: true,
 				CreatedAt: jsonCreatedAt, UpdatedAt: jsonUpdatedAt,
 			},
 			wantJSON: `{"id":"build-1","agent":"beta","thread_id":"123","tier":3,"title":"T",` +
 				`"objective":"O","shared_context":"S","status":"running","status_message_id":"456",` +
-				`"prep_steps":["Inspect schema","Draft plan"],"quiet":true,` +
+				`"prep_steps":[{"stage":"done","label":"Inspect schema"},{"stage":"done","label":"Draft plan"}],"quiet":true,` +
 				`"created_at":"2026-11-21T10:00:00Z","updated_at":"2026-11-21T11:30:00Z"}`,
 		},
 		{
@@ -475,21 +479,40 @@ func TestValidateSteerChunkInput(t *testing.T) {
 
 func TestSanitizePrepSteps(t *testing.T) {
 	t.Parallel()
-	longStep := strings.Repeat("x", 130)
-	many := make([]string, 15)
+	longStep := progresscard.Step{Stage: progresscard.StageDone, Label: strings.Repeat("x", 130)}
+	many := make([]progresscard.Step, 15)
 	for i := range many {
-		many[i] = fmt.Sprintf("step-%d", i+1)
+		many[i] = progresscard.Step{Stage: progresscard.StageDone, Label: fmt.Sprintf("step-%d", i+1)}
 	}
 	tests := []struct {
 		name string
-		in   []string
-		want []string
+		in   []progresscard.Step
+		want []progresscard.Step
 	}{
 		{name: "nil input", in: nil, want: nil},
-		{name: "all blank", in: []string{"", "  \t "}, want: nil},
-		{name: "trims and drops empties", in: []string{"  Inspect schema ", "", "  Author plan\n"}, want: []string{"Inspect schema", "Author plan"}},
-		{name: "collapses internal newlines and tabs", in: []string{"Inspect schema\r\nDraft\tplan"}, want: []string{"Inspect schema Draft plan"}},
-		{name: "caps each item to 120 runes", in: []string{longStep}, want: []string{strings.Repeat("x", 120)}},
+		{name: "all blank", in: []progresscard.Step{{Label: ""}, {Label: "  \t "}}, want: nil},
+		{
+			name: "trims label and tag, drops empties, clears sublines and links",
+			in: []progresscard.Step{
+				{Stage: progresscard.StageDone, Tag: "  aerial ", Label: "  Inspect schema ", SubLines: []string{"extra"}, LinkLabel: "PR", LinkURL: "https://example.com"},
+				{Label: ""},
+				{Stage: progresscard.Stage(99), Label: "  Author plan\n"},
+			},
+			want: []progresscard.Step{
+				{Stage: progresscard.StageDone, Tag: "aerial", Label: "Inspect schema"},
+				{Stage: progresscard.StageDone, Label: "Author plan"},
+			},
+		},
+		{
+			name: "collapses internal newlines and tabs",
+			in:   []progresscard.Step{{Stage: progresscard.StageInProgress, Label: "Inspect schema\r\nDraft\tplan"}},
+			want: []progresscard.Step{{Stage: progresscard.StageInProgress, Label: "Inspect schema Draft plan"}},
+		},
+		{
+			name: "caps each item to 120 runes",
+			in:   []progresscard.Step{longStep},
+			want: []progresscard.Step{{Stage: progresscard.StageDone, Label: strings.Repeat("x", 120)}},
+		},
 		{name: "caps slice to 12 items", in: many, want: many[:12]},
 	}
 	for _, tc := range tests {
@@ -508,14 +531,31 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 	tests := []struct {
 		name        string
 		raw         string
-		wantSteps   []string
+		wantSteps   []progresscard.Step
 		wantMarshal string
 	}{
 		{name: "empty bytes", raw: "", wantSteps: nil, wantMarshal: "[]"},
 		{name: "null json", raw: "null", wantSteps: nil, wantMarshal: "[]"},
 		{name: "empty array", raw: "[]", wantSteps: nil, wantMarshal: "[]"},
 		{name: "invalid json", raw: "{bad", wantSteps: nil, wantMarshal: "[]"},
-		{name: "populated array", raw: `["Step A","Step B"]`, wantSteps: []string{"Step A", "Step B"}, wantMarshal: `["Step A","Step B"]`},
+		{
+			name: "legacy string array converts to StageDone steps",
+			raw:  `["Step A","Step B"]`,
+			wantSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Step A"},
+				{Stage: progresscard.StageDone, Label: "Step B"},
+			},
+			wantMarshal: `[{"stage":"done","label":"Step A"},{"stage":"done","label":"Step B"}]`,
+		},
+		{
+			name: "structured step array round-trips",
+			raw:  `[{"stage":"done","label":"Step A"},{"stage":"in_progress","tag":"aerial","label":"Step B"}]`,
+			wantSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Step A"},
+				{Stage: progresscard.StageInProgress, Tag: "aerial", Label: "Step B"},
+			},
+			wantMarshal: `[{"stage":"done","label":"Step A"},{"stage":"in_progress","tag":"aerial","label":"Step B"}]`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -528,5 +568,23 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 				t.Errorf("MarshalPrepSteps(%#v) = %q, want %q", got, marshaled, tc.wantMarshal)
 			}
 		})
+	}
+}
+
+func TestVanadisBuild_LegacyStringPrepStepsJSON(t *testing.T) {
+	t.Parallel()
+	raw := `{"build":{"id":"b-1","thread_id":"th-1","tier":2,"title":"T","objective":"O","status":"running","prep_steps":["Inspect","Build"]}}`
+	var state struct {
+		Build VanadisBuild `json:"build"`
+	}
+	if err := json.Unmarshal([]byte(raw), &state); err != nil {
+		t.Fatalf("Unmarshal legacy state: %v", err)
+	}
+	want := []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect"},
+		{Stage: progresscard.StageDone, Label: "Build"},
+	}
+	if !reflect.DeepEqual(state.Build.PrepSteps, want) {
+		t.Fatalf("PrepSteps = %#v, want %#v", state.Build.PrepSteps, want)
 	}
 }

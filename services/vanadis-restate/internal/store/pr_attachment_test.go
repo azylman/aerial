@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -815,7 +816,7 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 		name           string
 		req            AttachChunkPRRequest
 		wantMsgID      string
-		wantPrepSteps  []string
+		wantPrepSteps  []progresscard.Step
 		wantExactStart time.Time
 	}{
 		{
@@ -825,11 +826,18 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 				Repo:            "aerial",
 				TargetID:        "discord:1576669280727077000",
 				StatusMessageID: "  1576669280727077027  ",
-				PrepSteps:       []string{"  Inspect code ", "", "  Run tests\n"},
-				StartedAt:       past,
+				PrepSteps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "  Inspect code "},
+					{Label: ""},
+					{Stage: progresscard.StageDone, Label: "  Run tests\n"},
+				},
+				StartedAt: past,
 			},
-			wantMsgID:      "1576669280727077027",
-			wantPrepSteps:  []string{"Inspect code", "Run tests"},
+			wantMsgID: "1576669280727077027",
+			wantPrepSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Inspect code"},
+				{Stage: progresscard.StageDone, Label: "Run tests"},
+			},
 			wantExactStart: past,
 		},
 		{
@@ -839,11 +847,11 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 				Repo:            "aerial",
 				TargetID:        "discord:1576669280727077000",
 				StatusMessageID: "../channels/123",
-				PrepSteps:       []string{"Step 1"},
+				PrepSteps:       []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 				StartedAt:       future,
 			},
 			wantMsgID:     "",
-			wantPrepSteps: []string{"Step 1"},
+			wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 		},
 	}
 

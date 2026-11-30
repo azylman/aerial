@@ -873,7 +873,7 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 			if !tc.nilExec {
 				require.NotNil(t, eri.LastWidget)
 				assert.True(t, eri.LastWidget.ForceSink)
-				assert.Equal(t, "Keep objective banner", eri.LastWidget.Banner)
+				assert.Empty(t, eri.LastWidget.Banner)
 				assert.Equal(t, tc.agent, ericlient.AgentFromContext(eri.LastWidgetCtx))
 			}
 		})

@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
 
@@ -742,29 +743,6 @@ func TestDeleteStatusWidget(t *testing.T) {
 	}
 }
 
-func TestFormatChunkDurationTable(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		duration time.Duration
-		expected string
-	}{
-		{"negative duration clamps to 0s", -5 * time.Second, "0s"},
-		{"seconds only", 45 * time.Second, "45s"},
-		{"exact minute", 2 * time.Minute, "2m"},
-		{"minutes and seconds", 2*time.Minute + 15*time.Second, "2m 15s"},
-		{"exact hour", 3 * time.Hour, "3h"},
-		{"hours and minutes", 1*time.Hour + 20*time.Minute, "1h 20m"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.expected, FormatChunkDuration(tc.duration))
-		})
-	}
-}
-
 func TestAccentColorAndStatusBadgeTable(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -800,66 +778,55 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 	completed := started.Add(45 * time.Minute)
 
 	tests := []struct {
-		name     string
-		chunk    ericlient.StatusWidgetChunk
-		expected string
+		name           string
+		chunk          ericlient.StatusWidgetChunk
+		wantStage      progresscard.Stage
+		wantTag        string
+		wantTextSubstr string
 	}{
 		{
-			name:     "started at zero returns empty",
-			chunk:    ericlient.StatusWidgetChunk{},
-			expected: "",
+			name:           "action chunk without repo omits tag",
+			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Title: "Verify live", Status: "pending"},
+			wantStage:      progresscard.StagePending,
+			wantTag:        "",
+			wantTextSubstr: "⏳ Verify live",
 		},
 		{
-			name:     "running chunk returns relative started format",
-			chunk:    ericlient.StatusWidgetChunk{Status: "running", StartedAt: started},
-			expected: " *(started <t:1795082400:R>)*",
+			name:           "action chunk with attached repair PR keeps repo tag",
+			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Repo: "aerial-config", PRNumber: 7, Title: "Verify live", Status: "running", StartedAt: started},
+			wantStage:      progresscard.StageInProgress,
+			wantTag:        "aerial-config",
+			wantTextSubstr: "**`aerial-config`**: Verify live *(started <t:1795082400:R>)*",
 		},
 		{
-			name:     "completed chunk with completed_at returns duration",
-			chunk:    ericlient.StatusWidgetChunk{Status: "completed", StartedAt: started, CompletedAt: completed},
-			expected: " *(45m)*",
+			name:           "pr chunk without repo defaults to aerial tag",
+			chunk:          ericlient.StatusWidgetChunk{Mode: "pr", Title: "Ship PR", Status: "completed", StartedAt: started, CompletedAt: completed},
+			wantStage:      progresscard.StageDone,
+			wantTag:        "aerial",
+			wantTextSubstr: "✅ **`aerial`**: Ship PR *(45m)*",
 		},
 		{
-			name:     "failed chunk with updated_at returns duration",
-			chunk:    ericlient.StatusWidgetChunk{Status: "failed", StartedAt: started, UpdatedAt: completed},
-			expected: " *(45m)*",
-		},
-		{
-			name:     "completed chunk without end time returns empty",
-			chunk:    ericlient.StatusWidgetChunk{Status: "completed", StartedAt: started},
-			expected: "",
-		},
-		{
-			name:     "completed chunk with updated_at returns duration",
-			chunk:    ericlient.StatusWidgetChunk{Status: "completed", StartedAt: started, UpdatedAt: completed},
-			expected: " *(45m)*",
-		},
-		{
-			name:     "merged chunk with completed_at returns duration",
-			chunk:    ericlient.StatusWidgetChunk{Status: "merged", StartedAt: started, CompletedAt: completed},
-			expected: " *(45m)*",
-		},
-		{
-			name:     "synced chunk with completed_at returns duration",
-			chunk:    ericlient.StatusWidgetChunk{Status: "synced", StartedAt: started, CompletedAt: completed},
-			expected: " *(45m)*",
-		},
-		{
-			name:     "unknown chunk status returns empty",
-			chunk:    ericlient.StatusWidgetChunk{Status: "unknown_xyz", StartedAt: started},
-			expected: "",
-		},
-		{
-			name:     "pending chunk returns empty",
-			chunk:    ericlient.StatusWidgetChunk{Status: "pending", StartedAt: started},
-			expected: "",
+			name:           "failed chunk with updated_at maps to StageFailed with duration",
+			chunk:          ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Broken", Status: "failed", StartedAt: started, UpdatedAt: completed},
+			wantStage:      progresscard.StageFailed,
+			wantTag:        "aerial",
+			wantTextSubstr: "❌ **`aerial`**: Broken *(45m)*",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.expected, formatChunkRuntimeSuffix(tc.chunk))
+			step := buildWidgetChunkStep("example-owner", tc.chunk)
+			assert.Equal(t, tc.wantStage, step.Stage)
+			assert.Equal(t, tc.wantTag, step.Tag)
+			comps := progresscard.Render(progresscard.Card{
+				AccentColor: progresscard.ColorActive,
+				Header:      "### Test",
+				Steps:       []progresscard.Step{step},
+				Now:         completed,
+			})
+			assert.Contains(t, extractTestComponentsText(comps), tc.wantTextSubstr)
 		})
 	}
 }
@@ -880,10 +847,11 @@ func collapseFixture(total, done int, doneStatus string) []ericlient.StatusWidge
 func TestCollapseCompletedWidgetChunks(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		chunks      []ericlient.StatusWidgetChunk
-		wantIDs     []string
-		wantSummary string
+		name          string
+		chunks        []ericlient.StatusWidgetChunk
+		wantIDs       []string
+		wantSummary   string
+		wantCollapsed int
 	}{
 		{
 			name: "ten or fewer chunks does not collapse",
@@ -894,22 +862,25 @@ func TestCollapseCompletedWidgetChunks(t *testing.T) {
 			wantIDs: []string{"c1", "c2"},
 		},
 		{
-			name:        "twelve chunks with seven merged keeps last two done",
-			chunks:      collapseFixture(12, 7, "merged"),
-			wantIDs:     []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
-			wantSummary: "✅ ***5/12** earlier chunks completed and merged*",
+			name:          "twelve chunks with seven merged keeps last two done",
+			chunks:        collapseFixture(12, 7, "merged"),
+			wantIDs:       []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
+			wantSummary:   "✅ ***5/12** earlier chunks completed and merged*",
+			wantCollapsed: 5,
 		},
 		{
-			name:        "twenty two chunks with nineteen done collapses seventeen",
-			chunks:      collapseFixture(22, 19, "completed"),
-			wantIDs:     []string{"c17", "c18", "c19", "c20", "c21"},
-			wantSummary: "✅ ***17/22** earlier chunks completed and merged*",
+			name:          "twenty two chunks with nineteen done collapses seventeen",
+			chunks:        collapseFixture(22, 19, "completed"),
+			wantIDs:       []string{"c17", "c18", "c19", "c20", "c21"},
+			wantSummary:   "✅ ***17/22** earlier chunks completed and merged*",
+			wantCollapsed: 17,
 		},
 		{
-			name:        "cancelled chunks count as done",
-			chunks:      collapseFixture(11, 4, "cancelled"),
-			wantIDs:     []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-			wantSummary: "✅ ***2/11** earlier chunks completed and merged*",
+			name:          "cancelled chunks count as done",
+			chunks:        collapseFixture(11, 4, "cancelled"),
+			wantIDs:       []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
+			wantSummary:   "✅ ***2/11** earlier chunks completed and merged*",
+			wantCollapsed: 2,
 		},
 		{
 			name:    "more than ten chunks with only two done does not collapse",
@@ -926,35 +897,14 @@ func TestCollapseCompletedWidgetChunks(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			active, summary := collapseCompletedWidgetChunks(tc.chunks)
+			active, summary, collapsed := collapseCompletedWidgetChunks(tc.chunks)
+			assert.Equal(t, tc.wantCollapsed, collapsed)
 			ids := make([]string, 0, len(active))
 			for _, c := range active {
 				ids = append(ids, c.ID)
 			}
 			assert.Equal(t, tc.wantIDs, ids)
 			assert.Equal(t, tc.wantSummary, summary)
-		})
-	}
-}
-
-func TestFormatChunkActiveStepLines(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		input    string
-		expected string
-	}{
-		{"empty string returns empty", "", ""},
-		{"single line without prefix", "Running tests", "\n-# ↳ Running tests"},
-		{"line with existing arrow prefix", "↳ Running tests", "\n-# ↳ Running tests"},
-		{"line with existing subtext prefix", "-# ↳ Running tests", "\n-# ↳ Running tests"},
-		{"multiline input", "Line 1\nLine 2", "\n-# ↳ Line 1\n-# ↳ Line 2"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.expected, formatChunkActiveStepLines(tc.input))
 		})
 	}
 }
@@ -988,13 +938,13 @@ func TestIsWidgetCompletedTable(t *testing.T) {
 	}
 }
 
-func TestFormatWidgetFooterTextTable(t *testing.T) {
+func TestBuildStatusWidgetComponents_FooterTable(t *testing.T) {
 	t.Parallel()
 	start := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	end := start.Add(45 * time.Minute)
 	now := start.Add(60 * time.Minute)
-	updatedSuffix := "Started <t:1795082400:R> · Updated <t:1795086000:R>*"
-	durationSuffix := "Started <t:1795082400:R> · Duration 45m*"
+	updatedSuffix := "Started <t:1795082400:R> · Updated <t:1795086000:R>"
+	durationSuffix := "Started <t:1795082400:R> · Duration 45m"
 
 	tests := []struct {
 		name   string
@@ -1002,35 +952,49 @@ func TestFormatWidgetFooterTextTable(t *testing.T) {
 		want   string
 		reject string
 	}{
-		{"zero started at with no chunks returns updated only", widgetReq("running"), "*Updated <t:1795086000:R>*", "done ·"},
-		{"running build shows 0 of 1 done with started and updated", timedWidgetReq(widgetReq("running", "running"), start, end), "*0 of 1 done · " + updatedSuffix, "Duration"},
-		{"completed build shows 1 of 1 done with duration footer", timedWidgetReq(widgetReq("completed", "completed"), start, end), "*1 of 1 done · " + durationSuffix, "Updated"},
-		{"failed build with terminal chunks shows 0 of 1 done with duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "*0 of 1 done · " + durationSuffix, "Updated"},
+		{"zero started at with no chunks returns updated only", widgetReq("running"), "-# Updated <t:1795086000:R>", "done ·"},
+		{"running build shows 0 of 1 done with started and updated", timedWidgetReq(widgetReq("running", "running"), start, end), "-# 0 of 1 done · " + updatedSuffix, "Duration"},
+		{"completed build shows 1 of 1 done with duration footer", timedWidgetReq(widgetReq("completed", "completed"), start, end), "-# 1 of 1 done · " + durationSuffix, "Updated"},
+		{"failed build with terminal chunks shows 0 of 1 done with duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "-# 0 of 1 done · " + durationSuffix, "Updated"},
 		{
 			"failed build with running chunk shows 0 of 2 done with started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
-			"*0 of 2 done · " + updatedSuffix, "Duration",
+			"-# 0 of 2 done · " + updatedSuffix, "Duration",
 		},
 		{
 			"partial progress build shows 1 of 2 done with started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
-			"*1 of 2 done · " + updatedSuffix, "Duration",
+			"-# 1 of 2 done · " + updatedSuffix, "Duration",
 		},
 		{
 			"prep steps included in both done and total counts",
 			func() ericlient.StatusWidgetRequest {
 				r := timedWidgetReq(widgetReq("running", "completed", "running"), start, end)
-				r.PrepSteps = []string{"Inspect schema", "Author plan"}
+				r.PrepSteps = []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect schema"},
+					{Stage: progresscard.StageDone, Label: "Author plan"},
+				}
 				return r
 			}(),
-			"*3 of 4 done · " + updatedSuffix, "Duration",
+			"-# 3 of 4 done · " + updatedSuffix, "Duration",
+		},
+		{
+			"collapsed build footer counts collapsed done chunks in totals",
+			func() ericlient.StatusWidgetRequest {
+				r := timedWidgetReq(widgetReq("running"), start, end)
+				r.Chunks = collapseFixture(12, 7, "merged")
+				return r
+			}(),
+			"-# 7 of 12 done · " + updatedSuffix, "Duration",
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := formatWidgetFooterText(tc.req, now)
-			assert.Equal(t, tc.want, got)
-			assert.NotContains(t, got, tc.reject)
+			comps, err := BuildStatusWidgetComponents("example-owner", tc.req, now)
+			require.NoError(t, err)
+			text := extractTestComponentsText(comps)
+			assert.Contains(t, text, tc.want)
+			assert.NotContains(t, text, tc.reject)
 		})
 	}
 }

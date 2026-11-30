@@ -291,10 +291,13 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	u.mu.Lock()
 	activeComponents, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
-	if !strings.Contains(renderKey, tc.wantFooter) {
-		t.Errorf("renderKey %q missing footer %q", renderKey, tc.wantFooter)
+	if !strings.Contains(renderKey, "Run checks") {
+		t.Errorf("renderKey %q missing title", renderKey)
 	}
 	card := extractChecklistCard(t, activeComponents)
+	if !strings.Contains(card.footer, tc.wantFooter) {
+		t.Errorf("footer %q missing %q", card.footer, tc.wantFooter)
+	}
 
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
@@ -337,7 +340,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: "Running tests",
 			wantReply:  "ok",
 			wantFooter: "2 of 3 done",
-			wantDesc:   []string{"✅ First", "✅ Second", "⏳ Third", "> Running tests"},
+			wantDesc:   []string{"✅ First", "✅ Second *(0s)*", "⏳ Third\n-# ↳ Running tests"},
 		},
 		{
 			name: "add appends without resetting and enforces 12 item cap",
@@ -361,6 +364,16 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			wantDesc:   []string{"⏳ Alpha", "⏳ Beta"},
 		},
 		{
+			name: "status line attaches to first pending step when none is in progress",
+			calls: []ChecklistInput{
+				{Title: "Run checks", Steps: []string{"Alpha", "Beta"}, Done: []int{1}},
+			},
+			statusLine: "Queued next",
+			wantReply:  "ok",
+			wantFooter: "1 of 2 done",
+			wantDesc:   []string{"✅ Alpha", "⏳ Beta\n-# ↳ Queued next"},
+		},
+		{
 			name: "caps step at 120 runes and status at 300 runes",
 			calls: []ChecklistInput{
 				{Title: "Run checks", Steps: []string{longStep, "Short"}, Start: 1},
@@ -368,7 +381,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: longStatus,
 			wantReply:  "ok",
 			wantFooter: "0 of 2 done",
-			wantDesc:   []string{"⚡ " + strings.Repeat("S", 120), "> " + strings.Repeat("Q", 300)},
+			wantDesc:   []string{"⚡ " + strings.Repeat("S", 120), "-# ↳ " + strings.Repeat("Q", 300)},
 			absentDesc: []string{strings.Repeat("S", 121), strings.Repeat("Q", 301)},
 		},
 	}
@@ -726,21 +739,21 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 	// Fallback renders when prose statusLine is empty.
 	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ⚡ Editing `app.go`...") {
 		t.Fatalf("expected fallback status line in card, got %+v", got)
 	}
 
-	// Mid-turn prose takes precedence over fallback and collapses newlines inside blockquote.
+	// Mid-turn prose takes precedence over fallback and collapses newlines inside sub-line.
 	u.SetStatusLine("Updating\n\nhandler   wiring")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> Updating handler wiring") || strings.Contains(extractChecklistCard(t, got).desc, "Editing `app.go`") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ Updating handler wiring") || strings.Contains(extractChecklistCard(t, got).desc, "Editing `app.go`") {
 		t.Fatalf("expected collapsed prose status line to override fallback, got %+v", got)
 	}
 
 	// Clearing prose falls back to fallbackStatusLine.
 	u.SetStatusLine("")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ⚡ Editing `app.go`...") {
 		t.Fatalf("expected fallback status line after clearing prose, got %+v", got)
 	}
 
@@ -751,7 +764,7 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("Apply done error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "\n> ") {
+	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ") {
 		t.Fatalf("expected status lines cleared when all steps completed, got %+v", got)
 	}
 	u.mu.Lock()
@@ -1173,5 +1186,49 @@ func TestChecklistUpdater_RejectsTitlelessReplacement(t *testing.T) {
 	snap := u.Snapshot()
 	if snap == nil || len(snap.Items) != 2 || snap.Items[0].Subject != "One" || snap.Items[1].Subject != "Two" {
 		t.Errorf("existing items mutated after rejected replacement: %+v", snap)
+	}
+}
+
+func TestChecklistUpdater_RestartClearsCompletedTimestamp(t *testing.T) {
+	t.Parallel()
+	t0 := time.Unix(1700000000, 0)
+	t1 := t0.Add(30 * time.Second)
+	t2 := t1.Add(45 * time.Second)
+	t3 := t2.Add(15 * time.Second)
+	var nowUnix atomic.Int64
+	nowUnix.Store(t0.Unix())
+	spy := newChecklistTransportSpy()
+	u := NewChecklistUpdater(nil, "chan-1", nil, append(spy.options(time.Hour), WithChecklistNowFunc(func() time.Time {
+		return time.Unix(nowUnix.Load(), 0)
+	}))...)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	if _, err := u.Apply(ChecklistInput{Title: "Restart test", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
+		t.Fatalf("Apply 1: %v", err)
+	}
+	nowUnix.Store(t1.Unix())
+	if _, err := u.Apply(ChecklistInput{Done: []int{1}}); err != nil {
+		t.Fatalf("Apply done: %v", err)
+	}
+	nowUnix.Store(t2.Unix())
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply restart: %v", err)
+	}
+	nowUnix.Store(t3.Unix())
+	if _, err := u.Apply(ChecklistInput{Start: 1}); err != nil {
+		t.Fatalf("Apply repeated start: %v", err)
+	}
+
+	u.mu.Lock()
+	item := u.items[0]
+	u.mu.Unlock()
+	if item.Status != ChecklistStatusInProgress {
+		t.Fatalf("status = %q, want in_progress", item.Status)
+	}
+	if !item.CompletedAt.IsZero() {
+		t.Fatalf("expected CompletedAt cleared on restart, got %v", item.CompletedAt)
+	}
+	if !item.StartedAt.Equal(t2) {
+		t.Fatalf("StartedAt = %v, want %v", item.StartedAt, t2)
 	}
 }

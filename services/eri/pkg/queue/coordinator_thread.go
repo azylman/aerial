@@ -12,6 +12,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -323,13 +324,14 @@ func (t *ThreadCoordinator) Status(ctx restate.ObjectSharedContext) (Coordinator
 const checklistHandoffExpiry = 2 * time.Minute
 
 type threadChecklistHandoff struct {
-	TurnID           string    `json:"turn_id"`
-	ChannelID        string    `json:"channel_id,omitempty"`
-	MessageID        string    `json:"message_id"`
-	Items            []string  `json:"items,omitempty"`
-	StartedAt        time.Time `json:"started_at,omitempty"`
-	FinishedAt       time.Time `json:"finished_at,omitempty"`
-	ClaimedByBuildID string    `json:"claimed_by_build_id,omitempty"`
+	TurnID           string              `json:"turn_id"`
+	ChannelID        string              `json:"channel_id,omitempty"`
+	MessageID        string              `json:"message_id"`
+	Items            []string            `json:"items,omitempty"`
+	Steps            []progresscard.Step `json:"steps,omitempty"`
+	StartedAt        time.Time           `json:"started_at,omitempty"`
+	FinishedAt       time.Time           `json:"finished_at,omitempty"`
+	ClaimedByBuildID string              `json:"claimed_by_build_id,omitempty"`
 }
 
 // RecordChecklist persists the thread's latest active or finalized Discord checklist snapshot
@@ -376,15 +378,52 @@ func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire
 	if channelID == "" {
 		channelID = restate.Key(ctx)
 	}
+	items := trimNonEmptyStrings(req.Items)
+	steps := normalizeHandoffSteps(req.Steps, items)
 	restate.Set(ctx, StateKeyChecklistHandoff, threadChecklistHandoff{
 		TurnID:     turnID,
 		ChannelID:  channelID,
 		MessageID:  msgID,
-		Items:      trimNonEmptyStrings(req.Items),
+		Items:      items,
+		Steps:      steps,
 		StartedAt:  req.StartedAt,
 		FinishedAt: finishedAt,
 	})
 	return nil
+}
+
+func normalizeHandoffSteps(steps []progresscard.Step, fallbackItems []string) []progresscard.Step {
+	if len(steps) > 0 {
+		out := make([]progresscard.Step, 0, len(steps))
+		for _, s := range steps {
+			label := strings.TrimSpace(s.Label)
+			if label == "" {
+				continue
+			}
+			out = append(out, progresscard.Step{
+				Stage:       s.Stage,
+				Badge:       strings.TrimSpace(s.Badge),
+				Tag:         strings.TrimSpace(s.Tag),
+				Label:       label,
+				StartedAt:   s.StartedAt,
+				CompletedAt: s.CompletedAt,
+			})
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if len(fallbackItems) == 0 {
+		return nil
+	}
+	out := make([]progresscard.Step, 0, len(fallbackItems))
+	for _, item := range fallbackItems {
+		out = append(out, progresscard.Step{
+			Stage: progresscard.StageDone,
+			Label: item,
+		})
+	}
+	return out
 }
 
 // ClaimChecklistHandoff atomically claims the thread's recorded checklist card for req.BuildID,
@@ -443,11 +482,14 @@ func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req
 }
 
 func handoffClaimResponse(handoff *threadChecklistHandoff) eriwire.ClaimChecklistHandoffResponse {
+	items := slices.Clone(handoff.Items)
+	steps := normalizeHandoffSteps(handoff.Steps, items)
 	return eriwire.ClaimChecklistHandoffResponse{
 		Claimed:   true,
 		ChannelID: handoff.ChannelID,
 		MessageID: handoff.MessageID,
-		Items:     slices.Clone(handoff.Items),
+		Items:     items,
+		Steps:     steps,
 		StartedAt: handoff.StartedAt,
 	}
 }

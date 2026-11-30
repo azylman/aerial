@@ -1018,34 +1018,6 @@ func NormalizeRepo(owner, repo string) (fullRepo string, shortRepo string) {
 	return fullRepo, fullRepo[strings.LastIndex(fullRepo, "/")+1:]
 }
 
-// FormatChunkDuration formats a chunk execution duration into a concise human-readable string.
-func FormatChunkDuration(d time.Duration) string {
-	return progresscard.FormatDuration(d)
-}
-
-func formatChunkRuntimeSuffix(c ericlient.StatusWidgetChunk) string {
-	if c.StartedAt.IsZero() {
-		return ""
-	}
-	if isChunkTerminal(c.Status) {
-		end := c.CompletedAt
-		if end.IsZero() {
-			end = c.UpdatedAt
-		}
-		if end.IsZero() {
-			return ""
-		}
-		return fmt.Sprintf(" *(%s)*", FormatChunkDuration(end.Sub(c.StartedAt)))
-	}
-	norm := strings.ToLower(strings.TrimSpace(c.Status))
-	switch norm {
-	case statusRunning, statusCoding, statusPROpened, statusOpen, statusDeploying, statusCIFailed, statusConflict:
-		return fmt.Sprintf(" *(started <t:%d:R>)*", c.StartedAt.Unix())
-	default:
-		return ""
-	}
-}
-
 func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 	isBuild := strings.HasPrefix(req.ID, "build-") || len(req.Chunks) > 1 || req.Tier > 0
 	if isBuild {
@@ -1073,10 +1045,10 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 
 // collapseCompletedWidgetChunks folds all but the 2 most recently completed done
 // chunks into a summary line. Input must already be ordered by orderWidgetChunks.
-func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]ericlient.StatusWidgetChunk, string) {
+func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]ericlient.StatusWidgetChunk, string, int) {
 	const visibleDone = 2
 	if len(chunks) <= 10 {
-		return chunks, ""
+		return chunks, "", 0
 	}
 
 	doneTotal := 0
@@ -1087,7 +1059,7 @@ func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]eric
 	}
 	collapseCount := doneTotal - visibleDone
 	if collapseCount <= 0 {
-		return chunks, ""
+		return chunks, "", 0
 	}
 
 	activeChunks := make([]ericlient.StatusWidgetChunk, 0, len(chunks)-collapseCount)
@@ -1101,36 +1073,7 @@ func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]eric
 	}
 
 	summaryText := fmt.Sprintf("✅ ***%d/%d** earlier chunks completed and merged*", collapsed, len(chunks))
-	return activeChunks, summaryText
-}
-
-func formatChunkActiveStepLines(activeStep string) string {
-	trimmed := strings.TrimSpace(activeStep)
-	if trimmed == "" {
-		return ""
-	}
-	lines := strings.Split(trimmed, "\n")
-	var b strings.Builder
-	for _, rawLine := range lines {
-		line := strings.TrimSpace(rawLine)
-		for {
-			if after, ok := strings.CutPrefix(line, "-#"); ok {
-				line = strings.TrimSpace(after)
-				continue
-			}
-			if after, ok := strings.CutPrefix(line, "↳"); ok {
-				line = strings.TrimSpace(after)
-				continue
-			}
-			break
-		}
-		if line == "" {
-			continue
-		}
-		b.WriteString("\n-# ↳ ")
-		b.WriteString(line)
-	}
-	return b.String()
+	return activeChunks, summaryText, collapsed
 }
 
 func isChunkTerminal(status string) bool {
@@ -1144,6 +1087,11 @@ func isChunkTerminal(status string) bool {
 }
 
 func widgetRowStage(status string) progresscard.Stage {
+	norm := strings.ToLower(strings.TrimSpace(status))
+	switch norm {
+	case statusFailed, statusDeployFailed, statusError:
+		return progresscard.StageFailed
+	}
 	switch widgetChunkStage(status) {
 	case widgetStageDone:
 		return progresscard.StageDone
@@ -1154,33 +1102,57 @@ func widgetRowStage(status string) progresscard.Stage {
 	}
 }
 
-func buildWidgetChunkRow(owner string, c ericlient.StatusWidgetChunk) progresscard.Row {
+func isChunkActiveForRuntime(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case statusRunning, statusCoding, statusPROpened, statusOpen, statusDeploying, statusCIFailed, statusConflict:
+		return true
+	default:
+		return false
+	}
+}
+
+func buildWidgetChunkStep(owner string, c ericlient.StatusWidgetChunk) progresscard.Step {
 	badge := statusBadge(c.Status)
 	fullRepo, shortRepo := NormalizeRepo(owner, c.Repo)
-	repoTag := shortRepo
-	switch {
-	case c.Mode == chunkModeAction:
-		repoTag = chunkModeAction
-	case repoTag == "":
-		repoTag = "aerial"
+	tag := shortRepo
+	if c.Mode == chunkModeAction && c.PRNumber == 0 && strings.TrimSpace(c.Repo) == "" {
+		tag = ""
+	} else if tag == "" {
+		tag = "aerial"
 	}
 
-	rowText := fmt.Sprintf("%s **`%s`**: %s%s", badge, repoTag, strings.TrimSpace(c.Title), formatChunkRuntimeSuffix(c))
-	step := c.ActiveStep
-	if isChunkTerminal(c.Status) {
-		step = ""
+	var startedAt, completedAt time.Time
+	if !c.StartedAt.IsZero() {
+		if isChunkTerminal(c.Status) {
+			startedAt = c.StartedAt
+			completedAt = c.CompletedAt
+			if completedAt.IsZero() {
+				completedAt = c.UpdatedAt
+			}
+		} else if isChunkActiveForRuntime(c.Status) {
+			startedAt = c.StartedAt
+		}
 	}
-	rowText += formatChunkActiveStepLines(step)
 
-	row := progresscard.Row{
-		Stage: widgetRowStage(c.Status),
-		Text:  rowText,
+	var subLines []string
+	if !isChunkTerminal(c.Status) && strings.TrimSpace(c.ActiveStep) != "" {
+		subLines = []string{c.ActiveStep}
+	}
+
+	step := progresscard.Step{
+		Stage:       widgetRowStage(c.Status),
+		Badge:       badge,
+		Tag:         tag,
+		Label:       strings.TrimSpace(c.Title),
+		StartedAt:   startedAt,
+		CompletedAt: completedAt,
+		SubLines:    subLines,
 	}
 	if c.PRNumber > 0 && fullRepo != "" {
-		row.LinkLabel = fmt.Sprintf("PR #%d ↗", c.PRNumber)
-		row.LinkURL = fmt.Sprintf("https://github.com/%s/pull/%d", fullRepo, c.PRNumber)
+		step.LinkLabel = fmt.Sprintf("PR #%d ↗", c.PRNumber)
+		step.LinkURL = fmt.Sprintf("https://github.com/%s/pull/%d", fullRepo, c.PRNumber)
 	}
-	return row
+	return step
 }
 
 func resolveWidgetStartedAt(req ericlient.StatusWidgetRequest) time.Time {
@@ -1225,56 +1197,35 @@ func resolveWidgetCompletedAt(req ericlient.StatusWidgetRequest, now time.Time) 
 	return now
 }
 
-func formatWidgetFooterText(req ericlient.StatusWidgetRequest, now time.Time) string {
-	if now.IsZero() {
-		now = time.Now()
-	}
-	progressPrefix := ""
-	totalCount := len(req.Chunks) + len(req.PrepSteps)
-	if totalCount > 0 {
-		doneCount := len(req.PrepSteps)
-		for _, c := range req.Chunks {
-			if isWidgetChunkDone(c.Status) {
-				doneCount++
-			}
-		}
-		progressPrefix = fmt.Sprintf("%d of %d done · ", doneCount, totalCount)
-	}
-	started := resolveWidgetStartedAt(req)
-	if !started.IsZero() {
-		if isWidgetCompleted(req) {
-			end := resolveWidgetCompletedAt(req, now)
-			return fmt.Sprintf("*%sStarted <t:%d:R> · Duration %s*", progressPrefix, started.Unix(), FormatChunkDuration(end.Sub(started)))
-		}
-		return fmt.Sprintf("*%sStarted <t:%d:R> · Updated <t:%d:R>*", progressPrefix, started.Unix(), now.Unix())
-	}
-	return fmt.Sprintf("*%sUpdated <t:%d:R>*", progressPrefix, now.Unix())
-}
-
 // BuildStatusWidgetComponents constructs a Components V2 Container message
 // component; owner qualifies bare chunk repos in PR links.
 func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest, now time.Time) ([]discordgo.MessageComponent, error) {
-	chunks, summaryText := collapseCompletedWidgetChunks(req.Chunks)
-	rows := make([]progresscard.Row, 0, len(chunks))
-	for _, c := range chunks {
-		rows = append(rows, buildWidgetChunkRow(owner, c))
-	}
-	var prepRows []string
-	if len(req.PrepSteps) > 0 {
-		prepRows = make([]string, 0, len(req.PrepSteps))
-		for _, step := range req.PrepSteps {
-			if clean := strings.TrimSpace(step); clean != "" {
-				prepRows = append(prepRows, "✅ "+clean)
-			}
+	chunks, summaryText, collapsed := collapseCompletedWidgetChunks(req.Chunks)
+	steps := make([]progresscard.Step, 0, len(req.PrepSteps)+len(chunks))
+	for _, ps := range req.PrepSteps {
+		if label := strings.TrimSpace(ps.Label); label != "" {
+			ps.Label = label
+			steps = append(steps, ps)
 		}
 	}
+	for _, c := range chunks {
+		steps = append(steps, buildWidgetChunkStep(owner, c))
+	}
+	finalized := isWidgetCompleted(req)
+	var completedAt time.Time
+	if finalized {
+		completedAt = resolveWidgetCompletedAt(req, now)
+	}
 	return progresscard.Render(progresscard.Card{
-		AccentColor: AccentColor(req.Status),
-		Header:      buildWidgetHeaderText(req),
-		Banner:      req.Banner,
-		PrepRows:    prepRows,
-		Summary:     summaryText,
-		Rows:        rows,
-		Footer:      formatWidgetFooterText(req, now),
+		AccentColor:        AccentColor(req.Status),
+		Header:             buildWidgetHeaderText(req),
+		Banner:             req.Banner,
+		Summary:            summaryText,
+		Steps:              steps,
+		CollapsedDoneCount: collapsed,
+		StartedAt:          resolveWidgetStartedAt(req),
+		CompletedAt:        completedAt,
+		Now:                now,
+		Finalized:          finalized,
 	}), nil
 }

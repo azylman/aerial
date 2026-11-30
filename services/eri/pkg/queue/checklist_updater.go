@@ -47,8 +47,10 @@ const (
 
 // ChecklistItem represents a single ordered step in a turn's progress checklist.
 type ChecklistItem struct {
-	Subject string          `json:"subject"`
-	Status  ChecklistStatus `json:"status"`
+	Subject     string          `json:"subject"`
+	Status      ChecklistStatus `json:"status"`
+	StartedAt   time.Time       `json:"started_at,omitempty"`
+	CompletedAt time.Time       `json:"completed_at,omitempty"`
 }
 
 // ChecklistSnapshot captures the serializable state of an active checklist across attempt retries or resumes.
@@ -69,6 +71,7 @@ type ChecklistSyncSnapshot struct {
 	ChannelID string
 	MessageID string
 	Items     []string
+	Steps     []progresscard.Step
 	StartedAt time.Time
 	Finished  bool
 }
@@ -96,6 +99,7 @@ type ChecklistUpdater struct {
 	messageID          string
 	lastRendered       string
 	startedAt          time.Time
+	completedAt        time.Time
 
 	done         chan struct{}
 	flushNotify  chan struct{}
@@ -277,6 +281,23 @@ func validateChecklistInput(input ChecklistInput) (cleanedSteps, cleanedAdd []st
 	return cleanedSteps, cleanedAdd, ""
 }
 
+func markChecklistItemStarted(item *ChecklistItem, now time.Time) {
+	if item.Status == ChecklistStatusCompleted {
+		item.CompletedAt = time.Time{}
+		item.StartedAt = now
+	} else if item.StartedAt.IsZero() {
+		item.StartedAt = now
+	}
+	item.Status = ChecklistStatusInProgress
+}
+
+func markChecklistItemDone(item *ChecklistItem, now time.Time) {
+	if item.Status != ChecklistStatusCompleted || item.CompletedAt.IsZero() {
+		item.CompletedAt = now
+	}
+	item.Status = ChecklistStatusCompleted
+}
+
 func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSteps, cleanedAdd []string) (int, []string) {
 	if trimmedTitle := strings.Join(strings.Fields(input.Title), " "); trimmedTitle != "" {
 		u.title = trimmedTitle
@@ -297,17 +318,18 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 		}
 	}
 
+	now := u.now()
 	var ignoredPositions []string
 	if input.Start != 0 {
 		if input.Start >= 1 && input.Start <= len(u.items) {
-			u.items[input.Start-1].Status = ChecklistStatusInProgress
+			markChecklistItemStarted(&u.items[input.Start-1], now)
 		} else {
 			ignoredPositions = append(ignoredPositions, fmt.Sprintf("start %d", input.Start))
 		}
 	}
 	for _, pos := range input.Done {
 		if pos >= 1 && pos <= len(u.items) {
-			u.items[pos-1].Status = ChecklistStatusCompleted
+			markChecklistItemDone(&u.items[pos-1], now)
 		} else {
 			ignoredPositions = append(ignoredPositions, fmt.Sprintf("done %d", pos))
 		}
@@ -318,7 +340,7 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 		u.fallbackStatusLine = ""
 	}
 	if u.startedAt.IsZero() {
-		u.startedAt = u.now()
+		u.startedAt = now
 	}
 	u.active = true
 	u.dirty = true
@@ -501,6 +523,9 @@ func (u *ChecklistUpdater) stopAndMaybeFlush(finalize bool, outcome ChecklistOut
 	if finalize {
 		u.finalized = true
 		u.outcome = outcome
+		if u.completedAt.IsZero() {
+			u.completedAt = u.now()
+		}
 		u.dirty = true
 	}
 	u.statusLine = ""
@@ -586,17 +611,6 @@ func (u *ChecklistUpdater) runLoop() {
 	}
 }
 
-func checklistMarker(status ChecklistStatus) string {
-	switch status {
-	case ChecklistStatusInProgress:
-		return "⚡"
-	case ChecklistStatusCompleted:
-		return "✅"
-	default:
-		return "⏳"
-	}
-}
-
 func checklistRowStage(status ChecklistStatus) progresscard.Stage {
 	switch status {
 	case ChecklistStatusCompleted:
@@ -608,36 +622,70 @@ func checklistRowStage(status ChecklistStatus) progresscard.Stage {
 	}
 }
 
-func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent, string) {
-	rows := make([]progresscard.Row, 0, len(u.items))
-	lines := make([]string, 0, len(u.items)+2)
-	doneCount := 0
-	for _, item := range u.items {
-		if item.Status == ChecklistStatusCompleted {
-			doneCount++
-		}
-		redactedSubject := delivery.RedactOutbound(item.Subject)
-		text := fmt.Sprintf("%s %s", checklistMarker(item.Status), capChecklistRunes(redactedSubject, MaxChecklistStepRunes))
-		rows = append(rows, progresscard.Row{
-			Stage: checklistRowStage(item.Status),
-			Text:  text,
-		})
-		lines = append(lines, text)
+func checklistItemsToProgressSteps(items []ChecklistItem) []progresscard.Step {
+	if len(items) == 0 {
+		return nil
 	}
+	steps := make([]progresscard.Step, 0, len(items))
+	for _, item := range items {
+		steps = append(steps, progresscard.Step{
+			Stage:       checklistRowStage(item.Status),
+			Label:       capChecklistRunes(delivery.RedactOutbound(item.Subject), MaxChecklistStepRunes),
+			StartedAt:   item.StartedAt,
+			CompletedAt: item.CompletedAt,
+		})
+	}
+	return steps
+}
 
-	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
+func (u *ChecklistUpdater) activeStatusSubLineLocked(allCompleted bool) string {
+	if u.finalized || allCompleted {
+		return ""
+	}
 	activeStatus := u.statusLine
 	if activeStatus == "" {
 		activeStatus = u.fallbackStatusLine
 	}
-	var statusQuote string
-	if !u.finalized && !allCompleted && activeStatus != "" {
-		redactedStatus := strings.Join(strings.Fields(delivery.RedactOutbound(activeStatus)), " ")
-		if redactedStatus != "" {
-			statusQuote = "> " + capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes)
-			lines = append(lines, "", statusQuote)
+	if activeStatus == "" {
+		return ""
+	}
+	redactedStatus := strings.Join(strings.Fields(delivery.RedactOutbound(activeStatus)), " ")
+	return capChecklistRunes(redactedStatus, MaxChecklistStatusLineRunes)
+}
+
+func attachChecklistSubLine(items []ChecklistItem, steps []progresscard.Step, subLine string) {
+	if subLine == "" {
+		return
+	}
+	targetIdx := -1
+	for i, item := range items {
+		if item.Status == ChecklistStatusInProgress {
+			targetIdx = i
+			break
+		}
+		if targetIdx == -1 && item.Status == ChecklistStatusPending {
+			targetIdx = i
 		}
 	}
+	if targetIdx >= 0 {
+		steps[targetIdx].SubLines = []string{subLine}
+	}
+}
+
+func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent, string) {
+	steps := checklistItemsToProgressSteps(u.items)
+	doneCount := 0
+	var keyBuilder strings.Builder
+	for i, item := range u.items {
+		if item.Status == ChecklistStatusCompleted {
+			doneCount++
+		}
+		fmt.Fprintf(&keyBuilder, "%s|%s|%d|%d\n", item.Status, steps[i].Label, item.StartedAt.Unix(), item.CompletedAt.Unix())
+	}
+
+	allCompleted := len(u.items) > 0 && doneCount == len(u.items)
+	statusSubLine := u.activeStatusSubLineLocked(allCompleted)
+	attachChecklistSubLine(u.items, steps, statusSubLine)
 
 	customTitle := capChecklistRunes(strings.Join(strings.Fields(delivery.RedactOutbound(u.title)), " "), MaxChecklistTitleRunes)
 	emoji := "⚡"
@@ -664,28 +712,26 @@ func (u *ChecklistUpdater) buildComponentsLocked() ([]discordgo.MessageComponent
 		title = emoji + " " + customTitle
 	}
 
-	desc := capChecklistRunes(strings.Join(lines, "\n"), MaxChecklistDescriptionRunes)
-	baseProgress := fmt.Sprintf("%d of %d done", doneCount, len(u.items))
 	now := u.now()
 	started := u.startedAt
 	if started.IsZero() {
 		started = now
 	}
-	var footerText string
-	if u.finalized {
-		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Duration %s", baseProgress, started.Unix(), progresscard.FormatDuration(now.Sub(started)))
-	} else {
-		footerText = fmt.Sprintf("%s · Started <t:%d:R> · Updated <t:%d:R>", baseProgress, started.Unix(), now.Unix())
+	completedAt := u.completedAt
+	if u.finalized && completedAt.IsZero() {
+		completedAt = now
 	}
 	components := progresscard.Render(progresscard.Card{
 		ContainerID: ChecklistContainerComponentID,
 		AccentColor: color,
 		Header:      "### " + title,
-		Rows:        rows,
-		StatusQuote: statusQuote,
-		Footer:      "-# " + footerText,
+		Steps:       steps,
+		StartedAt:   started,
+		CompletedAt: completedAt,
+		Now:         now,
+		Finalized:   u.finalized,
 	})
-	renderKey := fmt.Sprintf("%s\x00%d\x00%s\x00%s", title, color, desc, baseProgress)
+	renderKey := fmt.Sprintf("%s\x00%d\x00%t\x00%s\x00%s", title, color, u.finalized, keyBuilder.String(), statusSubLine)
 	return components, renderKey
 }
 
@@ -744,6 +790,7 @@ func (u *ChecklistUpdater) buildSyncSnapshotLocked(finished bool) ChecklistSyncS
 		ChannelID: u.channelID,
 		MessageID: u.messageID,
 		Items:     items,
+		Steps:     checklistItemsToProgressSteps(u.items),
 		StartedAt: u.startedAt,
 		Finished:  finished,
 	}

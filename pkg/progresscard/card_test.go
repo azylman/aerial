@@ -1,6 +1,7 @@
 package progresscard
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -38,12 +39,12 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
-func makeTestRows(stage Stage, count int, text string) []Row {
-	rows := make([]Row, 0, count)
+func makeTestSteps(stage Stage, count int, text string) []Step {
+	steps := make([]Step, 0, count)
 	for i := range count {
-		rows = append(rows, Row{Stage: stage, Text: fmt.Sprintf("%s %d", text, i+1)})
+		steps = append(steps, Step{Stage: stage, Label: fmt.Sprintf("%s %d", text, i+1)})
 	}
-	return rows
+	return steps
 }
 
 func extractTestTexts(comps []discordgo.MessageComponent) []string {
@@ -84,8 +85,97 @@ func countTestTree(comps []discordgo.MessageComponent) (int, int) {
 	return count, runes
 }
 
+func TestStageJSON(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		stage     Stage
+		wantJSON  string
+		rawInput  string
+		wantErr   bool
+		wantStage Stage
+	}{
+		{name: "done", stage: StageDone, wantJSON: `"done"`, rawInput: `"done"`, wantStage: StageDone},
+		{name: "in_progress", stage: StageInProgress, wantJSON: `"in_progress"`, rawInput: `"in_progress"`, wantStage: StageInProgress},
+		{name: "pending", stage: StagePending, wantJSON: `"pending"`, rawInput: `"pending"`, wantStage: StagePending},
+		{name: "failed", stage: StageFailed, wantJSON: `"failed"`, rawInput: `"failed"`, wantStage: StageFailed},
+		{name: "invalid", stage: StagePending, wantJSON: `"pending"`, rawInput: `"bogus"`, wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			b, err := json.Marshal(tc.stage)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantJSON, string(b))
+
+			var got Stage
+			uErr := json.Unmarshal([]byte(tc.rawInput), &got)
+			if tc.wantErr {
+				assert.Error(t, uErr)
+				return
+			}
+			require.NoError(t, uErr)
+			assert.Equal(t, tc.wantStage, got)
+		})
+	}
+}
+
+func TestStepUnmarshalJSON(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		initial  Step
+		raw      string
+		wantStep Step
+		wantErr  bool
+	}{
+		{
+			name:     "legacy string decodes as StageDone",
+			raw:      `"Inspect schema"`,
+			wantStep: Step{Stage: StageDone, Label: "Inspect schema"},
+		},
+		{
+			name:     "structured object decodes all fields",
+			raw:      `{"stage":"in_progress","tag":"aerial","label":"Run tests"}`,
+			wantStep: Step{Stage: StageInProgress, Tag: "aerial", Label: "Run tests"},
+		},
+		{
+			name:     "null leaves existing value unchanged",
+			initial:  Step{Stage: StagePending, Label: "Existing"},
+			raw:      `null`,
+			wantStep: Step{Stage: StagePending, Label: "Existing"},
+		},
+		{
+			name:    "invalid type fails",
+			raw:     `123`,
+			wantErr: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := tc.initial
+			err := json.Unmarshal([]byte(tc.raw), &got)
+			if tc.wantErr {
+				assert.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantStep, got)
+		})
+	}
+}
+
 func TestRender_AssemblyAndSections(t *testing.T) {
 	t.Parallel()
+
+	started := time.Unix(1795082400, 0).UTC()
+	now := started.Add(10 * time.Minute)
+	stepDoneStart := started.Add(1 * time.Minute)
+	stepDoneEnd := started.Add(3*time.Minute + 15*time.Second)
 
 	tests := []struct {
 		name           string
@@ -98,61 +188,76 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		wantLinkURL    string
 	}{
 		{
-			name: "minimal card with header and footer",
+			name: "minimal card with header and unified footer",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### ⚡ Working",
-				Footer:      "-# 0 of 1 done",
+				Now:         now,
 			},
 			wantID:         0,
 			wantColor:      ColorActive,
-			wantTexts:      []string{"### ⚡ Working", "-# 0 of 1 done"},
+			wantTexts:      []string{"### ⚡ Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
 			wantSectionIdx: -1,
 		},
 		{
-			name: "full card with container ID banner prep rows summary status quote and link row",
+			name: "full card with tags, sublines, runtime suffixes, collapsed count, and link row",
 			card: Card{
-				ContainerID: 900101,
-				AccentColor: ColorDone,
-				Header:      "### 🛠️ Full Card",
-				Banner:      "  Objective banner  ",
-				PrepRows:    []string{"✅ Inspect context", "  ", "✅ Author plan"},
-				Summary:     "✅ 2 earlier chunks completed",
-				Rows: []Row{
-					{Stage: StageDone, Text: "✅ First row"},
-					{Stage: StageInProgress, Text: "👀 Second row", LinkLabel: "PR #42 ↗", LinkURL: "https://github.com/azylman/aerial/pull/42"},
+				ContainerID:        900101,
+				AccentColor:        ColorDone,
+				Header:             "### 🛠️ Full Card",
+				Banner:             "  Transient alert  ",
+				Summary:            "✅ 2 earlier chunks completed",
+				CollapsedDoneCount: 2,
+				Steps: []Step{
+					{Stage: StageDone, Label: "Inspect context", StartedAt: stepDoneStart, CompletedAt: stepDoneEnd},
+					{
+						Stage:     StageInProgress,
+						Badge:     "👀",
+						Tag:       "aerial",
+						Label:     "Second step",
+						StartedAt: started.Add(4 * time.Minute),
+						SubLines:  []string{"-# ↳ Running tests\n↳ Checking lint"},
+						LinkLabel: "PR #42 ↗",
+						LinkURL:   "https://github.com/azylman/aerial/pull/42",
+					},
 				},
-				StatusQuote: "> Running tests",
-				Footer:      "-# 1 of 2 done",
+				StartedAt: started,
+				Now:       now,
 			},
 			wantID:    900101,
 			wantColor: ColorDone,
 			wantTexts: []string{
 				"### 🛠️ Full Card",
-				"Objective banner",
-				"✅ Inspect context\n✅ Author plan",
+				"Transient alert",
 				"✅ 2 earlier chunks completed",
-				"✅ First row",
-				"👀 Second row",
-				"> Running tests",
-				"-# 1 of 2 done",
+				"✅ Inspect context *(2m 15s)*",
+				fmt.Sprintf("👀 **`aerial`**: Second step *(started <t:%d:R>)*\n-# ↳ Running tests\n-# ↳ Checking lint", started.Add(4*time.Minute).Unix()),
+				fmt.Sprintf("-# 3 of 4 done · Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 5,
+			wantSectionIdx: 4,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
 		{
-			name: "all-blank prep rows are omitted",
+			name: "finalized card renders duration footer and failed badge",
 			card: Card{
-				AccentColor: ColorWarning,
-				Header:      "### 🏁 Finished",
-				PrepRows:    []string{"", "   "},
-				Rows:        []Row{{Stage: StagePending, Text: "⏳ Pending row"}},
-				Footer:      "-# 0 of 1 done",
+				AccentColor: ColorError,
+				Header:      "### ❌ Interrupted",
+				Steps: []Step{
+					{Stage: StageFailed, Label: "Deploy failed", StartedAt: started, CompletedAt: started.Add(90 * time.Second)},
+				},
+				StartedAt:   started,
+				CompletedAt: now,
+				Now:         now.Add(5 * time.Minute),
+				Finalized:   true,
 			},
-			wantID:         0,
-			wantColor:      ColorWarning,
-			wantTexts:      []string{"### 🏁 Finished", "⏳ Pending row", "-# 0 of 1 done"},
+			wantID:    0,
+			wantColor: ColorError,
+			wantTexts: []string{
+				"### ❌ Interrupted",
+				"❌ Deploy failed *(1m 30s)*",
+				fmt.Sprintf("-# 0 of 1 done · Started <t:%d:R> · Duration 10m", started.Unix()),
+			},
 			wantSectionIdx: -1,
 		},
 	}
@@ -186,14 +291,16 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 func TestRender_OverflowFolding(t *testing.T) {
 	t.Parallel()
 
-	mixedRows := make([]Row, 0, 53)
-	mixedRows = append(mixedRows, makeTestRows(StageDone, 3, "Done")...)
-	mixedRows = append(mixedRows, makeTestRows(StageInProgress, 45, "Run")...)
-	mixedRows = append(mixedRows, makeTestRows(StagePending, 5, "Pend")...)
+	now := time.Unix(1795082400, 0).UTC()
+	mixedSteps := make([]Step, 0, 56)
+	mixedSteps = append(mixedSteps, makeTestSteps(StageDone, 3, "Done")...)
+	mixedSteps = append(mixedSteps, makeTestSteps(StageInProgress, 45, "Run")...)
+	mixedSteps = append(mixedSteps, makeTestSteps(StageFailed, 3, "Fail")...)
+	mixedSteps = append(mixedSteps, makeTestSteps(StagePending, 5, "Pend")...)
 
-	runePriorityRows := []Row{
-		{Stage: StageDone, Text: strings.Repeat("d", 3000)},
-		{Stage: StageInProgress, Text: strings.Repeat("r", 3000)},
+	runePrioritySteps := []Step{
+		{Stage: StageDone, Label: strings.Repeat("d", 3000)},
+		{Stage: StageFailed, Label: strings.Repeat("f", 3000)},
 	}
 
 	tests := []struct {
@@ -204,60 +311,60 @@ func TestRender_OverflowFolding(t *testing.T) {
 		wantFolds      []string
 	}{
 		{
-			name: "60 pending rows fold to 40 components",
+			name: "60 pending steps fold to 40 components",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Pending",
-				Rows:        makeTestRows(StagePending, 60, "Pend"),
-				Footer:      "-# footer",
+				Steps:       makeTestSteps(StagePending, 60, "Pend"),
+				Now:         now,
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"⏳ *+24 more pending chunks*"},
 		},
 		{
-			name: "unknown stage rows normalize to pending on overflow",
+			name: "unknown stage steps normalize to pending on overflow",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Unknown",
-				Rows:        makeTestRows(Stage(99), 45, "Unknown"),
-				Footer:      "-# footer",
+				Steps:       makeTestSteps(Stage(99), 45, "Unknown"),
+				Now:         now,
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"⏳ *+9 more pending chunks*"},
 		},
 		{
-			name: "mixed stage overflow folds active done and pending",
+			name: "mixed stage overflow folds active failed done and pending",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Mixed",
-				Rows:        mixedRows,
-				Footer:      "-# footer",
+				Steps:       mixedSteps,
+				Now:         now,
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"🔨 *+11 more active chunks*", "✅ *+3 more completed chunks*", "⏳ *+5 more pending chunks*"},
+			wantFolds:      []string{"🔨 *+12 more active chunks*", "❌ *+3 more failed chunks*", "✅ *+3 more completed chunks*", "⏳ *+5 more pending chunks*"},
 		},
 		{
-			name: "rune overflow drops done before in-progress",
+			name: "rune overflow drops done before failed",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### Runes",
-				Rows:        runePriorityRows,
-				Footer:      "-# footer",
+				Steps:       runePrioritySteps,
+				Now:         now,
 			},
 			wantComponents: 5,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"✅ *+1 more completed chunks*"},
 		},
 		{
-			name: "oversized header folds every row and stops safely",
+			name: "oversized header folds every step and stops safely",
 			card: Card{
 				AccentColor: ColorError,
 				Header:      strings.Repeat("h", 4500),
-				Rows:        makeTestRows(StagePending, 1, "Pend"),
-				Footer:      "-# footer",
+				Steps:       makeTestSteps(StagePending, 1, "Pend"),
+				Now:         now,
 			},
 			wantComponents: 4,
 			maxRunes:       4600,

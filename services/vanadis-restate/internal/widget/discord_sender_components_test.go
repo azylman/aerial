@@ -89,7 +89,7 @@ var buildStatusWidgetCases = []struct {
 			},
 		},
 		expectBanner:  false,
-		expectTextSub: "`action`",
+		expectTextSub: "✅ Action chunk *(15m)*",
 	},
 	{
 		name: "collapsing build with more than ten chunks",
@@ -153,7 +153,7 @@ var buildStatusWidgetCases = []struct {
 		name:           "long pending titles fold to fit 4000 runes",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long", Title: "Long Titles", Status: "running", Chunks: stageFixture("pend", 30, "pending", 0, strings.Repeat("x", 200))},
 		wantComponents: 22,
-		wantRunes:      3974,
+		wantRunes:      3975,
 		wantFolds:      []string{"⏳ *+12 more pending chunks*"},
 	},
 	{
@@ -175,7 +175,7 @@ var buildStatusWidgetCases = []struct {
 		name:           "oversized header folds every row and stops",
 		req:            ericlient.StatusWidgetRequest{ID: "build-huge", Title: strings.Repeat("h", 5000), Status: "running", Chunks: stageFixture("pend", 1, "pending", 0, "Pending")},
 		wantComponents: 4,
-		wantRunes:      5073,
+		wantRunes:      5074,
 		wantFolds:      []string{"⏳ *+1 more pending chunks*"},
 	},
 }

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 )
 
 const statusOK = "ok"
@@ -99,7 +100,7 @@ type StatusWidgetRequest struct {
 	Banner    string              `json:"banner,omitempty"`
 	SkipSink  bool                `json:"skip_sink,omitempty"`
 	ForceSink bool                `json:"force_sink,omitempty"`
-	PrepSteps []string            `json:"prep_steps,omitempty"`
+	PrepSteps []progresscard.Step `json:"prep_steps,omitempty"`
 	Chunks    []StatusWidgetChunk `json:"chunks"`
 	StartedAt time.Time           `json:"started_at,omitempty"`
 }

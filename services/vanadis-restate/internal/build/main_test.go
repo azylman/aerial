@@ -6,9 +6,11 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
 	"github.com/stretchr/testify/assert"
@@ -16,12 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/restatetest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
+	"github.com/azylman/aerial/services/vanadis-restate/internal/widget"
 )
 
 // fakeObjectRuntime is the one in-memory objectRuntime and deploygate.Runtime
@@ -777,7 +781,7 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 		resolvedThread string
 		req            CreateBuildRequest
 		wantMsgID      string
-		wantPrepSteps  []string
+		wantPrepSteps  []progresscard.Step
 		wantExactStart time.Time
 	}{
 		{
@@ -788,11 +792,18 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 				ID: "b-handoff-same", ThreadID: "th-lounge", Title: "Handoff", Objective: "Ship",
 				StatusMessageID: "  1576669280727077027  ",
 				StartedAt:       past,
-				PrepSteps:       []string{"  Inspect schema ", "", "  Author plan\n"},
-				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
+				PrepSteps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "  Inspect schema "},
+					{Label: ""},
+					{Stage: progresscard.StageDone, Label: "  Author plan\n"},
+				},
+				Chunks: []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
 			},
-			wantMsgID:      "1576669280727077027",
-			wantPrepSteps:  []string{"Inspect schema", "Author plan"},
+			wantMsgID: "1576669280727077027",
+			wantPrepSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Inspect schema"},
+				{Stage: progresscard.StageDone, Label: "Author plan"},
+			},
 			wantExactStart: past,
 		},
 		{
@@ -803,11 +814,11 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 				ID: "b-handoff-bad-msg", ThreadID: "th-lounge", Title: "Handoff Bad Msg", Objective: "Ship",
 				StatusMessageID: "../channels/123",
 				StartedAt:       past,
-				PrepSteps:       []string{"Step 1"},
+				PrepSteps:       []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
 			},
 			wantMsgID:      "",
-			wantPrepSteps:  []string{"Step 1"},
+			wantPrepSteps:  []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 			wantExactStart: past,
 		},
 		{
@@ -818,11 +829,11 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 				ID: "b-handoff-new", ThreadID: "th-lounge", Title: "Handoff New", Objective: "Ship",
 				StatusMessageID: "1576669280727077027",
 				StartedAt:       future,
-				PrepSteps:       []string{"Step 1"},
+				PrepSteps:       []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 				Chunks:          []store.CreateChunkInput{{ID: "c1", Title: "C1", Repo: "aerial", Instructions: "Do 1", DependsOn: []string{}, TargetFiles: []string{"pkg/a.go"}}},
 			},
 			wantMsgID:     "",
-			wantPrepSteps: []string{"Step 1"},
+			wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}},
 		},
 	}
 
@@ -852,6 +863,31 @@ func TestBuildObject_Create_HandoffFields(t *testing.T) {
 	}
 }
 
+func renderCompletedBuildCardText(t *testing.T, bld model.VanadisBuild, past time.Time) string {
+	t.Helper()
+	bld.Status = statusCompleted
+	completedChunks := []model.VanadisChunk{{
+		ID: "c1", Title: "C1", Mode: "pr", Repo: "aerial", Status: statusCompleted,
+		StartedAt: past.Add(1 * time.Minute), CompletedAt: past.Add(2 * time.Minute),
+	}}
+	wReq := widget.BuildSyncWidgetRequest(bld, completedChunks)
+	comps, err := widget.BuildStatusWidgetComponents("example-owner", wReq, past.Add(2*time.Minute))
+	require.NoError(t, err)
+	var rendered []string
+	for _, c := range comps {
+		cont, ok := c.(*discordgo.Container)
+		if !ok {
+			continue
+		}
+		for _, child := range cont.Components {
+			if td, ok := child.(*discordgo.TextDisplay); ok {
+				rendered = append(rendered, td.Content)
+			}
+		}
+	}
+	return strings.Join(rendered, "\n")
+}
+
 func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 	t.Parallel()
 	past := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
@@ -862,18 +898,51 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 		claimErr                                                 error
 		wantClaimCalls                                           int
 		wantClaimAgent, wantMsgID                                string
-		wantPrepSteps                                            []string
+		wantPrepSteps                                            []progresscard.Step
 		wantExactStart                                           time.Time
 	}{
 		{
 			name: "claims handoff on same thread and populates build fields", buildID: "b-claim-ok", agent: "calibarn", threadID: "th-1", resolvedThread: "th-1",
 			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", Items: []string{"Read code", "Write tests"}, StartedAt: past},
-			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []string{"Read code", "Write tests"}, wantExactStart: past,
+			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Read code"}, {Stage: progresscard.StageDone, Label: "Write tests"}}, wantExactStart: past,
+		},
+		{
+			name: "claims handoff with structured Steps on same thread", buildID: "b-claim-steps", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077030", Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Structured step"}}, StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Structured step"}}, wantExactStart: past,
+		},
+		{
+			name: "claims live checklist with in-progress and pending items and normalizes them to done", buildID: "b-claim-live-stages", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
+			claimResp: eriwire.ClaimChecklistHandoffResponse{
+				Claimed:   true,
+				ChannelID: "th-1",
+				MessageID: "1576669280727077032",
+				Steps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect", StartedAt: past, CompletedAt: past.Add(30 * time.Second)},
+					{Stage: progresscard.StageInProgress, Label: "Author plan", StartedAt: past.Add(30 * time.Second)},
+					{Stage: progresscard.StagePending, Label: "Enqueue"},
+				},
+				StartedAt: past,
+			},
+			wantClaimCalls: 1,
+			wantClaimAgent: "aerial",
+			wantMsgID:      "1576669280727077032",
+			wantPrepSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Inspect", StartedAt: past, CompletedAt: past.Add(30 * time.Second)},
+				{Stage: progresscard.StageDone, Label: "Author plan", StartedAt: past.Add(30 * time.Second)},
+				{Stage: progresscard.StageDone, Label: "Enqueue"},
+			},
+			wantExactStart: past,
+		},
+		{
+			name: "claims handoff with empty Items and Steps leaves PrepSteps nil", buildID: "b-claim-empty-items", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
+			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077031", StartedAt: past},
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077031", wantExactStart: past,
 		},
 		{
 			name: "claims handoff when response ChannelID is empty", buildID: "b-claim-empty-ch", threadID: "th-1", resolvedThread: "th-1",
 			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, MessageID: "1576669280727077028", Items: []string{"Step A"}, StartedAt: past},
-			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077028", wantPrepSteps: []string{"Step A"}, wantExactStart: past,
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077028", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step A"}}, wantExactStart: past,
 		},
 		{
 			name: "ignores claimed handoff for different ChannelID", buildID: "b-claim-other-ch", threadID: "th-1", resolvedThread: "th-1",
@@ -929,6 +998,13 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 			assert.Equal(t, tc.wantPrepSteps, bld.PrepSteps)
 			if !tc.wantExactStart.IsZero() {
 				assert.True(t, bld.CreatedAt.Equal(tc.wantExactStart))
+			}
+			if tc.buildID == "b-claim-live-stages" {
+				joined := renderCompletedBuildCardText(t, bld, past)
+				assert.Contains(t, joined, "✅ Inspect *(30s)*")
+				assert.Contains(t, joined, "✅ Author plan")
+				assert.Contains(t, joined, "✅ Enqueue")
+				assert.Contains(t, joined, "4 of 4 done")
 			}
 		})
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -309,17 +310,23 @@ func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
 	tests := []struct {
 		name           string
 		build          model.VanadisBuild
-		wantPrepSteps  []string
+		wantPrepSteps  []progresscard.Step
 		wantExactStart time.Time
 	}{
 		{
 			name: "persists prep_steps and non-zero CreatedAt",
 			build: model.VanadisBuild{
 				ID: "b-handoff", ThreadID: "th1", Title: "Handoff", Objective: "Obj",
-				StatusMessageID: "msg-handoff", PrepSteps: []string{"Inspect schema", "Draft plan"},
+				StatusMessageID: "msg-handoff", PrepSteps: []progresscard.Step{
+					{Stage: progresscard.StageDone, Label: "Inspect schema"},
+					{Stage: progresscard.StageDone, Label: "Draft plan"},
+				},
 				CreatedAt: past,
 			},
-			wantPrepSteps:  []string{"Inspect schema", "Draft plan"},
+			wantPrepSteps: []progresscard.Step{
+				{Stage: progresscard.StageDone, Label: "Inspect schema"},
+				{Stage: progresscard.StageDone, Label: "Draft plan"},
+			},
 			wantExactStart: past,
 		},
 		{
@@ -344,7 +351,9 @@ func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
 			if len(gotChunks) != 1 {
 				t.Fatalf("GetBuild chunks = %d, want 1", len(gotChunks))
 			}
-			if !slices.Equal(got.PrepSteps, tc.wantPrepSteps) {
+			if !slices.EqualFunc(got.PrepSteps, tc.wantPrepSteps, func(a, b progresscard.Step) bool {
+				return a.Stage == b.Stage && a.Label == b.Label && a.Tag == b.Tag
+			}) {
 				t.Errorf("GetBuild PrepSteps = %v, want %v", got.PrepSteps, tc.wantPrepSteps)
 			}
 			if !tc.wantExactStart.IsZero() {

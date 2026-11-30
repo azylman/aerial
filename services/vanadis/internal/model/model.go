@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -123,18 +124,18 @@ type CreateChunkInput = buildplan.CreateChunkInput
 
 // CreateBuildRequest defines the JSON request body for POST /builds.
 type CreateBuildRequest struct {
-	ID              string             `json:"id"`
-	Agent           string             `json:"agent,omitempty"`
-	ThreadID        string             `json:"thread_id"`
-	Tier            int                `json:"tier"`
-	Title           string             `json:"title"`
-	Objective       string             `json:"objective"`
-	SharedContext   string             `json:"shared_context,omitempty"`
-	StatusMessageID string             `json:"status_message_id,omitempty"`
-	StartedAt       time.Time          `json:"started_at,omitempty"`
-	PrepSteps       []string           `json:"prep_steps,omitempty"`
-	Quiet           bool               `json:"quiet"`
-	Chunks          []CreateChunkInput `json:"chunks"`
+	ID              string              `json:"id"`
+	Agent           string              `json:"agent,omitempty"`
+	ThreadID        string              `json:"thread_id"`
+	Tier            int                 `json:"tier"`
+	Title           string              `json:"title"`
+	Objective       string              `json:"objective"`
+	SharedContext   string              `json:"shared_context,omitempty"`
+	StatusMessageID string              `json:"status_message_id,omitempty"`
+	StartedAt       time.Time           `json:"started_at,omitempty"`
+	PrepSteps       []progresscard.Step `json:"prep_steps,omitempty"`
+	Quiet           bool                `json:"quiet"`
+	Chunks          []CreateChunkInput  `json:"chunks"`
 }
 
 // UpdateActiveStepRequest carries the target chunk and active step description.

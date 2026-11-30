@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
@@ -429,7 +430,10 @@ func TestGetBuild(t *testing.T) {
 func TestGetBuild_PrepSteps(t *testing.T) {
 	t.Parallel()
 	b := storetest.Build("b-1", "thread-1", "Build Title", "Objective", "running")
-	b.PrepSteps = []string{"Inspect schema", "Draft plan"}
+	b.PrepSteps = []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect schema"},
+		{Stage: progresscard.StageDone, Label: "Draft plan"},
+	}
 	s := dbScript{buildVals: buildVals(b), chunks: []model.VanadisChunk{storetest.Chunk("c-1", "b-1", 0, "T1", "I1", "medium", "")}}.open()
 	gotB, _, err := s.GetBuild(context.Background(), "b-1")
 	if err != nil {

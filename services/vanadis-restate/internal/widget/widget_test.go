@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -165,7 +166,10 @@ func TestBuildSyncWidgetRequest(t *testing.T) {
 	build := model.VanadisBuild{
 		ID: "b1", Title: "Build 1", Objective: "Ship it", Status: "coding",
 		ThreadID: "th-1", StatusMessageID: "msg-1", Tier: 2, Quiet: true,
-		PrepSteps: []string{"Inspect schema", "Draft plan"},
+		PrepSteps: []progresscard.Step{
+			{Stage: progresscard.StageDone, Label: "Inspect schema"},
+			{Stage: progresscard.StageDone, Label: "Draft plan"},
+		},
 	}
 	chunks := []model.VanadisChunk{
 		{ID: "c1", ChunkIndex: 1, Mode: "pr", Repo: "", Title: "Chunk 1", Status: "pending"},
@@ -178,8 +182,11 @@ func TestBuildSyncWidgetRequest(t *testing.T) {
 	assert.Equal(t, 2, req.Tier)
 	assert.Equal(t, "Build 1", req.Title)
 	assert.Equal(t, "running", req.Status)
-	assert.Equal(t, "Ship it", req.Banner)
-	assert.Equal(t, []string{"Inspect schema", "Draft plan"}, req.PrepSteps)
+	assert.Empty(t, req.Banner)
+	assert.Equal(t, []progresscard.Step{
+		{Stage: progresscard.StageDone, Label: "Inspect schema"},
+		{Stage: progresscard.StageDone, Label: "Draft plan"},
+	}, req.PrepSteps)
 	assert.True(t, req.SkipSink)
 	if len(req.Chunks) != 2 {
 		t.Fatalf("expected 2 chunks, got %d", len(req.Chunks))
@@ -425,12 +432,15 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 	req := ericlient.StatusWidgetRequest{
-		ID:        "b-prep",
-		Tier:      2,
-		Title:     "Handoff Build",
-		Status:    "running",
-		Banner:    "Unify cards",
-		PrepSteps: []string{"Inspect schema", "Author plan"},
+		ID:     "b-prep",
+		Tier:   2,
+		Title:  "Handoff Build",
+		Status: "running",
+		Banner: "Unify cards",
+		PrepSteps: []progresscard.Step{
+			{Stage: progresscard.StageDone, Label: "Inspect schema"},
+			{Stage: progresscard.StageDone, Label: "Author plan"},
+		},
 		Chunks: []ericlient.StatusWidgetChunk{
 			{ID: "c1", Index: 0, Title: "Chunk 1", Status: "running"},
 		},
@@ -442,15 +452,16 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	container, ok := comps[0].(*discordgo.Container)
 	require.True(t, ok)
 
-	// Header, Banner, PrepRows (single TextDisplay), Chunk 1, Footer.
+	// Header, Banner, PrepStep 1, PrepStep 2, Chunk 1, Footer.
 	var texts []string
 	for _, c := range container.Components {
 		if td, ok := c.(*discordgo.TextDisplay); ok {
 			texts = append(texts, td.Content)
 		}
 	}
-	require.GreaterOrEqual(t, len(texts), 5)
-	assert.Equal(t, "✅ Inspect schema\n✅ Author plan", texts[2])
-	assert.Contains(t, texts[3], "Chunk 1")
+	require.GreaterOrEqual(t, len(texts), 6)
+	assert.Equal(t, "✅ Inspect schema", texts[2])
+	assert.Equal(t, "✅ Author plan", texts[3])
+	assert.Contains(t, texts[4], "Chunk 1")
 	assert.Contains(t, texts[len(texts)-1], "2 of 3 done")
 }
