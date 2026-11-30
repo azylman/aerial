@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/strutil"
 )
@@ -216,7 +217,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 		return CardRecord{}, err
 	}
 
-	agent := strutil.FirstNonEmpty(strings.TrimSpace(req.Agent), defaultAgent)
+	agentName := strutil.FirstNonEmpty(agent.Normalize(req.Agent), defaultAgent)
 	var rec CardRecord
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var txErr error
@@ -241,7 +242,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 			updated_at = CURRENT_TIMESTAMP
 		RETURNING `+cardColumns,
 			cardKey,
-			agent,
+			agentName,
 			strings.TrimSpace(req.ChannelID),
 			strings.TrimSpace(req.LegacyMessageID),
 			req.Header,

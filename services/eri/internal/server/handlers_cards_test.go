@@ -75,7 +75,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 		poke    pubsub.CardSyncPoke
 	}
 	pokeCh := make(chan receivedPoke, 8)
-	sub, err := memBus.Subscribe(context.Background(), cards.CardSyncWildcard, "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
+	sub, err := memBus.Subscribe(context.Background(), pubsub.CardSyncWildcard("aerial"), "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
 		var poke pubsub.CardSyncPoke
 		if unmarshalErr := json.Unmarshal(msg.Data(), &poke); unmarshalErr != nil {
 			return unmarshalErr
@@ -88,7 +88,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
 
-	wantSubject := pubsub.CardSyncSubject("turn:abc")
+	wantSubject := pubsub.CardSyncSubject("aerial", "turn:abc")
 	expectPoke := func(label, wantSource string) {
 		t.Helper()
 		select {
@@ -227,7 +227,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	t.Cleanup(func() { _ = memBus.Close() })
 	recBus := &recordingSubscribeBus{Bus: memBus}
 	dbStore := db.NewSQLStore(database)
-	stopNilSession := startCardConsumer(ctx, dbStore, recBus, nil)
+	stopNilSession := startCardConsumer(ctx, dbStore, recBus, nil, "aerial")
 	stopNilSession()
 	recBus.mu.Lock()
 	subsAfterNil := recBus.subCount
@@ -236,13 +236,18 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		t.Fatalf("subCount with nil discord session = %d, want 0", subsAfterNil)
 	}
 
-	// With a non-nil session, startCardConsumer subscribes once and stop() unsubscribes once.
-	stopLive := startCardConsumer(ctx, dbStore, recBus, &discordgo.Session{})
+	// With a non-nil session, startCardConsumer subscribes once with agent-scoped wildcard/durable and stop() unsubscribes once.
+	stopLive := startCardConsumer(ctx, dbStore, recBus, &discordgo.Session{}, "miorine")
 	recBus.mu.Lock()
 	subsAfterLive := recBus.subCount
+	lastSubj := recBus.lastSubject
+	lastDur := recBus.lastDurable
 	recBus.mu.Unlock()
 	if subsAfterLive != 1 {
 		t.Fatalf("subCount with live session = %d, want 1", subsAfterLive)
+	}
+	if lastSubj != pubsub.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
+		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, pubsub.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
 	}
 	stopLive()
 	recBus.mu.Lock()
@@ -269,9 +274,11 @@ func (s *recordingSubscribeSub) Unsubscribe() error {
 type recordingSubscribeBus struct {
 	pubsub.Bus
 
-	mu         sync.Mutex
-	subCount   int
-	unsubCount int
+	mu          sync.Mutex
+	subCount    int
+	unsubCount  int
+	lastSubject string
+	lastDurable string
 }
 
 func (b *recordingSubscribeBus) Subscribe(ctx context.Context, subject, durable string, handler pubsub.Handler) (pubsub.Subscription, error) {
@@ -281,6 +288,8 @@ func (b *recordingSubscribeBus) Subscribe(ctx context.Context, subject, durable 
 	}
 	b.mu.Lock()
 	b.subCount++
+	b.lastSubject = subject
+	b.lastDurable = durable
 	b.mu.Unlock()
 	return &recordingSubscribeSub{inner: sub, mu: &b.mu, unsubCount: &b.unsubCount}, nil
 }
