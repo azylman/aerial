@@ -82,6 +82,7 @@ type fakeForgeCluster struct {
 	client          *http.Client
 	dispatchTimeout time.Duration
 	retryBackoff    time.Duration
+	gateOnMerged    bool
 }
 
 func newFakeForgeCluster() *fakeForgeCluster {
@@ -412,27 +413,27 @@ func (c *fakeForgeCluster) collectReadyLocked(b *fakeForgeBuild) []*fakeForgeNod
 	return ready
 }
 
-func (*fakeForgeCluster) depsMetLocked(b *fakeForgeBuild, n *fakeForgeNode) bool {
+func (c *fakeForgeCluster) depsMetLocked(b *fakeForgeBuild, n *fakeForgeNode) bool {
 	for _, depID := range n.dependsOn {
 		dep := b.nodes[depID]
 		if dep == nil || dep.removed {
 			continue
 		}
-		if !depSatisfied(dep, n.kind) {
+		if !depSatisfied(dep, n.kind, c.gateOnMerged) {
 			return false
 		}
 	}
 	return true
 }
 
-func depSatisfied(dep *fakeForgeNode, targetKind string) bool {
+func depSatisfied(dep *fakeForgeNode, targetKind string, gateOnMerged bool) bool {
 	if dep.status == statusFailed {
 		return false
 	}
 	if dep.kind == nodeKindGate {
 		return dep.status == statusCompleted
 	}
-	if targetKind == nodeKindGate {
+	if targetKind == nodeKindGate && !gateOnMerged {
 		return dep.status == statusDeployed
 	}
 	return dep.status == "merged" || dep.status == statusDeployed
@@ -834,7 +835,7 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 			},
 		})
 		require.False(t, report.Passed)
-		require.Equal(t, 8, report.FailedCount) // D1-D8 fail, D9 passes (no workspace/replay)
+		require.Equal(t, 9, report.FailedCount) // D1-D8 fail on start, D9 fails because neither workspace nor replay is configured
 	})
 
 	t.Run("ensure_stream_error_and_race_error", func(t *testing.T) {
@@ -863,9 +864,11 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 
 		cluster := newFakeForgeCluster()
 		sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+			WorkspaceDir:            t.TempDir(),
 			BinaryPath:              "/tmp/fake-forge",
 			RestateReplayIngressURL: emptyAdmin.URL,
 			RestateReplayAdminURL:   emptyAdmin.URL,
+			CmdRunner:               &fakeCmdRunner{},
 			Publisher:               cluster,
 			Scale:                   fastScale(),
 			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
@@ -877,7 +880,12 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 
 		detail, _, runErr := sr.runD9(t.Context())
 		require.NoError(t, runErr)
-		require.Contains(t, detail, "no Restate deployment")
+		require.Contains(t, detail, "replay skipped: no Restate deployment registered")
+
+		// Without WorkspaceDir and with no Restate deployments, D9 must fail rather than falsely pass.
+		sr.cfg.WorkspaceDir = ""
+		_, _, skipErr := sr.runD9(t.Context())
+		require.ErrorContains(t, skipErr, "D9 skipped")
 
 		// Now test RT0016 detection.
 		cluster.logs = "ERROR RT0016 non-determinism detected"
@@ -925,7 +933,7 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 			},
 		})
 		require.False(t, report.Passed)
-		require.Equal(t, 8, report.FailedCount)
+		require.Equal(t, 9, report.FailedCount)
 	})
 
 	t.Run("publish_errors_and_timeouts", func(t *testing.T) {
@@ -937,6 +945,10 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 			case r.URL.Path == "/v1/builds/still-running":
 				w.Header().Set(headerContentType, mimeJSON)
 				_, _ = w.Write([]byte(`{"id":"still-running","status":"running"}`))
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/builds":
+				w.Header().Set(headerContentType, mimeJSON)
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{"id":"fast-nodispatch","status":"running"}`))
 			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/nodes"):
 				w.WriteHeader(http.StatusInternalServerError)
 			default:
@@ -964,8 +976,15 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 		defer cancel()
 		require.Error(t, sr.waitBuildStatus(shortCtx, badJSONSrv.URL, "still-running", statusCompleted))
 
-		_, isoErr := sr.checkBuildIsolation(shortCtx, badJSONSrv.URL, "still-running", "/iso/timeout")
-		require.Error(t, isoErr)
+		// Explicit GET-error path on checkBuildIsolation.
+		_, isoGetErr := sr.checkBuildIsolation(t.Context(), "http://127.0.0.1:1", "still-running", "/iso/get-fail")
+		require.ErrorContains(t, isoGetErr, "GET slow build")
+
+		// Fresh live context where GET, cancel, and create succeed, but no fast-build dispatch arrives.
+		isoCtx, isoCancel := context.WithTimeout(t.Context(), 35*time.Millisecond)
+		defer isoCancel()
+		_, isoWaitErr := sr.checkBuildIsolation(isoCtx, badJSONSrv.URL, "still-running", "/iso/timeout")
+		require.ErrorContains(t, isoWaitErr, "wait fast build dispatch")
 	})
 
 	t.Run("silent_server_triggers_wait_timeouts", func(t *testing.T) {
@@ -1103,13 +1122,26 @@ func TestGraderCatchesBuggyImplementations(t *testing.T) {
 		})
 		require.NoError(t, err)
 		defer closeQuietly(srD1.cb)
-		premD1 := newStubBuildServer(t.Context(), srD1.cb.URL(), srD1.client, "b-prem-d1", []string{"/d1/a", "/d1/b"}, `{"id":"b-prem","status":"failed"}`)
+		var verdictPosted atomic.Bool
+		realD1 := clusterD1.start()
+		defer realD1.Close()
+		premD1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodGet && verdictPosted.Load() {
+				w.Header().Set(headerContentType, mimeJSON)
+				_, _ = w.Write([]byte(`{"id":"b-prem-d1","status":"completed"}`))
+				return
+			}
+			if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/verdict") {
+				verdictPosted.Store(true)
+			}
+			clusterD1.handleHTTP(w, r)
+		}))
 		defer premD1.Close()
 		srD1.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
 			return &fakeHandle{srv: premD1, cluster: clusterD1, restate: cfg.RestateAdvertiseURL}, nil
 		}
 		_, _, errD1 := srD1.runD1(t.Context())
-		require.ErrorContains(t, errD1, "downstream nodes dispatched")
+		require.ErrorContains(t, errD1, "while A only merged")
 
 		clusterD3 := newFakeForgeCluster()
 		srD3, err := newSuiteRunner(t.Context(), SuiteConfig{

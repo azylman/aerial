@@ -218,6 +218,20 @@ func TestGraderCatchesD7D8D9EdgeErrors(t *testing.T) {
 	sendTestDispatch(ctx, sr7Hang.client, sr7Hang.cb.URL()+"/d7/hang", "single-attempt")
 	_, _, errD7Hang := sr7Hang.runD7(ctx)
 	require.ErrorContains(t, errD7Hang, "expected hung attempt plus retry")
+
+	// runD1: fake Forge that unblocks gate D on merged instead of deployed must fail D1.
+	badGateCluster := newFakeForgeCluster()
+	badGateCluster.gateOnMerged = true
+	srD1Gate, errD1Gate := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath: "/tmp/fake-forge", Publisher: badGateCluster, Scale: fastScale(),
+		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: badGateCluster.start(), cluster: badGateCluster, restate: cfg.RestateAdvertiseURL}, nil
+		},
+	})
+	require.NoError(t, errD1Gate)
+	defer closeQuietly(srD1Gate.cb)
+	_, _, errGate := srD1Gate.runD1(ctx)
+	require.ErrorContains(t, errGate, "gate D dispatched before B and C deployed")
 }
 
 type fakeJSClient struct {

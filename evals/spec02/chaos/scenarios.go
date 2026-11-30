@@ -15,9 +15,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/nats-io/nats.go"
-	"github.com/nats-io/nats.go/jetstream"
 )
 
 const (
@@ -36,75 +33,6 @@ const (
 	eventNodeCompleted = "node.completed"
 	eventNodeFailed    = "node.failed"
 )
-
-// EventPublisher publishes raw event payloads to the BUILD_EVENTS JetStream stream.
-type EventPublisher interface {
-	EnsureStream(ctx context.Context) error
-	Publish(ctx context.Context, subject string, payload []byte) error
-}
-
-type jsClient interface {
-	CreateOrUpdateStream(ctx context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error)
-	Publish(ctx context.Context, subject string, payload []byte, opts ...jetstream.PublishOpt) (*jetstream.PubAck, error)
-}
-
-type natsEventPublisher struct {
-	natsURL       string
-	streamName    string
-	subjectPrefix string
-	dialJS        func(string) (jsClient, func(), error)
-}
-
-func dialRealJS(natsURL string) (jsClient, func(), error) {
-	nc, err := nats.Connect(natsURL)
-	if err != nil {
-		return nil, nil, fmt.Errorf("nats connect: %w", err)
-	}
-	js, err := jetstream.New(nc)
-	if err != nil {
-		nc.Close()
-		return nil, nil, fmt.Errorf("jetstream init: %w", err)
-	}
-	return js, nc.Close, nil
-}
-
-func (p *natsEventPublisher) withJS(fn func(jsClient) error) error {
-	dial := p.dialJS
-	if dial == nil {
-		dial = dialRealJS
-	}
-	js, closeConn, err := dial(p.natsURL)
-	if err != nil {
-		return err
-	}
-	defer closeConn()
-	return fn(js)
-}
-
-func (p *natsEventPublisher) EnsureStream(ctx context.Context) error {
-	stream := p.streamName
-	if stream == "" {
-		stream = buildEventsStream
-	}
-	prefix := p.subjectPrefix
-	if prefix == "" {
-		prefix = "builds"
-	}
-	return p.withJS(func(js jsClient) error {
-		_, err := js.CreateOrUpdateStream(ctx, jetstream.StreamConfig{
-			Name:     stream,
-			Subjects: []string{prefix + ".>"},
-		})
-		return err
-	})
-}
-
-func (p *natsEventPublisher) Publish(ctx context.Context, subject string, payload []byte) error {
-	return p.withJS(func(js jsClient) error {
-		_, err := js.Publish(ctx, subject, payload)
-		return err
-	})
-}
 
 func runSteps(fns ...func() error) error {
 	for _, fn := range fns {
@@ -565,13 +493,20 @@ func (sr *suiteRunner) runD1(ctx context.Context) (string, int, error) {
 
 	err = runSteps(
 		func() error { return sr.waitAllDispatches(ctx, "/d1/a") },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
 		func() error {
 			return sr.assertNoDispatches("downstream nodes dispatched before A merged", "/d1/b", "/d1/c", "/d1/d")
 		},
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeMerged, "d1-a-merged") },
 		func() error { return sr.waitAllDispatches(ctx, "/d1/b", "/d1/c") },
+		func() error { return sr.publishNodeEvent(ctx, b.ID, "B", eventNodeMerged, "d1-b-merged") },
+		func() error { return sr.publishNodeEvent(ctx, b.ID, "C", eventNodeMerged, "d1-c-merged") },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
 		func() error { return sr.assertNoDispatches("gate D dispatched before B and C deployed", "/d1/d") },
-		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d1", "B", "C") },
+		func() error { return sr.publishNodeEvent(ctx, b.ID, "B", eventNodeDeployed, "d1-b-deployed") },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+		func() error { return sr.assertNoDispatches("gate D dispatched before C deployed", "/d1/d") },
+		func() error { return sr.publishNodeEvent(ctx, b.ID, "C", eventNodeDeployed, "d1-c-deployed") },
 		func() error { return sr.waitAllDispatches(ctx, "/d1/d") },
 		func() error { return sr.postVerdict(ctx, rep.baseURL, b.ID, "D", statusCompleted, "gate passed") },
 		func() error { return sr.assertBuildRunning(ctx, rep.baseURL, b.ID, "while A only merged") },
@@ -1301,14 +1236,19 @@ func (sr *suiteRunner) runD8SingleBuild(ctx context.Context, baseURL string, idx
 }
 
 func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
+	raceRan := false
 	if sr.cfg.WorkspaceDir != "" {
 		if out, err := sr.cmdRunner.Run(ctx, sr.cfg.WorkspaceDir, "go", "test", "-race", "./..."); err != nil {
 			return "", 0, fmt.Errorf("go test -race failed: %w (%s)", err, strings.TrimSpace(out))
 		}
+		raceRan = true
 	}
 
 	if sr.cfg.RestateReplayAdminURL == "" || sr.cfg.RestateReplayIngressURL == "" {
-		return "go test -race passed (replay endpoint not configured)", 0, nil
+		if !raceRan {
+			return "", 0, errors.New("D9 skipped: neither WorkspaceDir nor Restate replay endpoint is configured")
+		}
+		return "go test -race passed (replay skipped: endpoint not configured)", 0, nil
 	}
 
 	rep, err := sr.startReplica(ctx, sr.cfg.RestateReplayIngressURL, sr.cfg.RestateReplayAdminURL)
@@ -1322,7 +1262,10 @@ func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	if depCount == 0 {
-		return "go test -race passed (no Restate deployment registered)", 0, nil
+		if !raceRan {
+			return "", 0, errors.New("D9 skipped: WorkspaceDir not configured and no Restate deployment registered")
+		}
+		return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
 	}
 
 	if busErr := sr.ensureEventBus(ctx, "D9"); busErr != nil {
@@ -1350,6 +1293,9 @@ func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
 	}
 	if strings.Contains(rep.handle.Logs(), "RT0016") {
 		return "", 2, errors.New("detected RT0016 non-determinism error during always-replay")
+	}
+	if !raceRan {
+		return "always-replay passed (go test -race skipped: WorkspaceDir not configured)", 2, nil
 	}
 	return "go test -race and always-replay passed", 2, nil
 }
