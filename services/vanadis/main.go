@@ -26,7 +26,11 @@ var (
 )
 
 func run() int {
-	cfg := loadConfigFn()
+	cfg, err := loadConfigFn()
+	if err != nil {
+		log.Printf("[vanadis] Error: %v", err)
+		return 1
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	_, flushTracing := initTracingFn(ctx, "vanadis", tracing.DefaultConfigPath)

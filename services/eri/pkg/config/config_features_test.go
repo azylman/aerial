@@ -190,7 +190,9 @@ func loadDaemonClassifierData(t *testing.T, tc daemonClassifierCase, lookup func
 	t.Helper()
 	if tc.yaml == "" {
 		data := DefaultConfigData()
-		applyEnvironmentOverrides(data, lookup)
+		if err := applyEnvironmentOverrides(data, lookup); err != nil {
+			t.Fatalf("applyEnvironmentOverrides() unexpected error: %v", err)
+		}
 		return data
 	}
 	cfg, err := LoadConfigFromLookup(lookup, writeTempYAML(t, tc.yaml))

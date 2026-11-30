@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -123,9 +124,22 @@ func TestLoadConfig(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			configPath := setupConfigPaths(t, tc.fallbackYAML, tc.configYAML, tc.configPath)
-			checkLoadedConfig(t, LoadConfig(configPath), tc, configPath)
+			got, err := LoadConfig(configPath)
+			if err != nil {
+				t.Fatalf("LoadConfig() unexpected error: %v", err)
+			}
+			checkLoadedConfig(t, got, tc, configPath)
 		})
 	}
+
+	t.Run("postgres host without password fails fast even with yaml fallback", func(t *testing.T) {
+		clearConfigEnv(t)
+		t.Setenv("POSTGRES_HOST", "postgres")
+		configPath := setupConfigPaths(t, fileYAML, "", "missing.yaml")
+		if _, err := LoadConfig(configPath); err == nil || !strings.Contains(err.Error(), "POSTGRES_PASSWORD") {
+			t.Fatalf("LoadConfig() err = %v, want POSTGRES_PASSWORD error", err)
+		}
+	})
 }
 
 func TestLoadConfigFromEnv(t *testing.T) {
@@ -156,7 +170,10 @@ func TestLoadConfigFromEnv(t *testing.T) {
 			if tc.configYAML != "" {
 				t.Setenv("CONFIG_PATH", writeTempYAML(t, tc.configYAML))
 			}
-			got := LoadConfigFromEnv()
+			got, err := LoadConfigFromEnv()
+			if err != nil {
+				t.Fatalf("LoadConfigFromEnv() unexpected error: %v", err)
+			}
 			if got.Port != tc.wantPort || got.PostgresURL != tc.wantPostgres {
 				t.Errorf("port/postgres = %q/%q, want %q/%q", got.Port, got.PostgresURL, tc.wantPort, tc.wantPostgres)
 			}
