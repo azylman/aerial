@@ -158,7 +158,7 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":11,"name":"test","status":"in_progress","conclusion":null}]}`},
 				},
 			},
-			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`}, wantWidget: `CI check "lint" failed — waiting for remaining CI jobs to finish`,
+			wantChecks: []string{"c1:abcdef1234:lint:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint" failed — waiting for remaining CI jobs to finish`}, wantWidget: `CI check "lint" failed — waiting for remaining CI jobs to finish`,
 		},
 		{
 			name:      "completed run with multiple failed jobs coalesces into single wake",

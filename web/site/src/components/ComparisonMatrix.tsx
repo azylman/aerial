@@ -94,6 +94,60 @@ export const COMPETITORS: readonly Competitor[] = [
       'Aerial connects code authoring with cluster operations. It provides proactive CI remediation, Discord and voice interaction, and dreaming cognitive memory.',
   },
   {
+    id: 'loopforge-soduwork',
+    name: 'LoopForge / SoduWork',
+    category: 'factory',
+    categoryLabel: 'Software Factory',
+    strengths: [
+      'Multi-harness coding CLI orchestration (Claude Code, Codex, OpenCode, Pi)',
+      'Docker sandboxes and structured delivery workflows with acceptance criteria',
+      'Independent execution and review harnesses with human sign-off gates',
+    ],
+    limitations: [
+      'Stops at the pull request with no production Kubernetes deployment target',
+      'Lacks declarative GitOps rollouts and unified cluster observability',
+      'Contains no persistent voice, telephony, or personal assistant surfaces',
+    ],
+    aerialAdvantage:
+      'Aerial extends multi-harness DAG pipelines into a self-hosted k3s cluster with push-driven Flux CD deployments, automated CI remediation, and always-on Discord, voice, and phone control.',
+  },
+  {
+    id: 'paperclip-multica',
+    name: 'Paperclip / Multica',
+    category: 'factory',
+    categoryLabel: 'Software Factory',
+    strengths: [
+      'Shared agent task boards, org charts, and multi-CLI runtime coordination',
+      'Heartbeat scheduling, token cost tracking, and budget guardrails',
+      'Reusable team skill playbooks and run-history transcripts',
+    ],
+    limitations: [
+      'Focuses on team ticket management rather than operating a self-hosted application platform',
+      'Lacks built-in Kubernetes compute, PostgreSQL/NATS primitives, and Flux GitOps delivery',
+      'Omits real-time voice, PSTN telephony, and browser errand automation',
+    ],
+    aerialAdvantage:
+      'Aerial pairs a Vikunja DAG backlog and durable schedules with a full Kubernetes application platform, Restate state machines, and multimodal homelab and everyday operations.',
+  },
+  {
+    id: 'opensre',
+    name: 'OpenSRE',
+    category: 'factory',
+    categoryLabel: 'Software Factory',
+    strengths: [
+      'Automated CI/CD failure root-cause analysis and PR fix generation',
+      'Connects across logs, metrics, and deploy history to test incident hypotheses',
+      'Separates infrastructure flakes from code regressions',
+    ],
+    limitations: [
+      'Point-solution triage agent bolted onto external infrastructure rather than a full delivery platform',
+      'Does not author features, manage multi-PR dependency graphs, or run GitOps deployments',
+      'Lacks persistent conversational memory and everyday assistant workflows',
+    ],
+    aerialAdvantage:
+      'Aerial builds CI and production triage directly into its own VictoriaMetrics, VictoriaLogs, and VictoriaTraces stack alongside autonomous feature delivery and self-healing Flux rollouts.',
+  },
+  {
     id: 'hermes-openclaw',
     name: 'Hermes Agent / OpenClaw',
     category: 'agent',
@@ -117,35 +171,35 @@ export const DIMENSIONS: readonly DimensionComparison[] = [
   {
     dimension: 'Primary Architecture',
     homelab: 'Declarative GitOps or container app dashboards',
-    factory: 'Terminal loops or standalone runner sandboxes',
+    factory: 'Multi-CLI sandboxes, agent task boards, or standalone CI triage runners',
     agent: 'Chat daemon or long-polling desktop service',
     aerial: 'Unified k3s GitOps platform + Restate durable execution + multimodal agent',
   },
   {
     dimension: 'Stateful Orchestration',
     homelab: 'Kubernetes controllers or Docker Swarm',
-    factory: 'In-process memory or workspace file state',
+    factory: 'In-process runners, Docker sandboxes, or app-level ticket/heartbeat stores',
     agent: 'Local SQLite or filesystem session files',
     aerial: 'Restate RocksDB-backed virtual objects + NATS JetStream durable event streaming',
   },
   {
     dimension: 'Delivery & Backlog',
     homelab: 'Manual human commits and pull request reviews',
-    factory: 'Issue graphs or terminal prompt queues',
+    factory: 'Issue graphs, shared agent boards, or SOP workflow graphs',
     agent: 'Conversational chat reminders or simple tasks',
     aerial: 'Integrated Vikunja + PostgreSQL 19 hybrid text and vector search queue',
   },
   {
     dimension: 'Multi-PR Workflows',
     homelab: 'Manual multi-repository coordination',
-    factory: 'Single-repository focus or manual sequence',
+    factory: 'Single-PR delivery loops or manual multi-repo rollout coordination',
     agent: 'Subagents without cross-repository coordination',
     aerial: 'Restate state machines coordinating multi-PR DAG rollouts',
   },
   {
     dimension: 'Deployment & Self-Healing',
     homelab: 'GitOps sync alerts with manual triage',
-    factory: 'Sandbox testbeds without live cluster GitOps',
+    factory: 'Stops at the PR or point-tool CI triage without live cluster GitOps',
     agent: 'No built-in Kubernetes delivery',
     aerial: 'Push GitOps via Flux CD with automated CI failure remediation',
   },
