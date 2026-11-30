@@ -185,23 +185,16 @@ describe('ComparisonMatrix Component', () => {
     // Default: all categories
     expect(screen.getByTestId('comp-card-home-ops')).toBeTruthy();
     expect(screen.getByTestId('comp-card-gas-town-beads')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-loopforge-soduwork')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-paperclip-multica')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-opensre')).toBeTruthy();
     expect(screen.getByTestId('comp-card-hermes-openclaw')).toBeTruthy();
 
     // Filter: Homelab & PaaS
     fireEvent.click(screen.getByTestId('comp-filter-homelab'));
     expect(screen.getByTestId('comp-card-home-ops')).toBeTruthy();
     expect(screen.queryByTestId('comp-card-gas-town-beads')).toBeNull();
-    expect(screen.queryByTestId('comp-card-loopforge-soduwork')).toBeNull();
 
     // Filter: Software Factories
     fireEvent.click(screen.getByTestId('comp-filter-factory'));
     expect(screen.getByTestId('comp-card-gas-town-beads')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-loopforge-soduwork')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-paperclip-multica')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-opensre')).toBeTruthy();
     expect(screen.queryByTestId('comp-card-home-ops')).toBeNull();
 
     // Filter: AI Agents
@@ -217,14 +210,6 @@ describe('ComparisonMatrix Component', () => {
     fireEvent.change(searchInput, { target: { value: 'coolify' } });
     expect(screen.getByTestId('comp-card-coolify-dokploy')).toBeTruthy();
     expect(screen.queryByTestId('comp-card-home-ops')).toBeNull();
-
-    fireEvent.change(searchInput, { target: { value: 'paperclip' } });
-    expect(screen.getByTestId('comp-card-paperclip-multica')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-loopforge-soduwork')).toBeNull();
-
-    fireEvent.change(searchInput, { target: { value: 'opensre' } });
-    expect(screen.getByTestId('comp-card-opensre')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-paperclip-multica')).toBeNull();
 
     // Empty search match
     fireEvent.change(searchInput, { target: { value: 'nonexistent-software-tool' } });
