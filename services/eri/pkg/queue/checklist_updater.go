@@ -101,6 +101,12 @@ type ChecklistUpdater struct {
 
 	activateOnce sync.Once
 
+	patchNotify    chan struct{}
+	patchCancel    context.CancelFunc
+	patchStartOnce sync.Once
+	patchStopOnce  sync.Once
+	patchWg        sync.WaitGroup
+
 	onSync func(ChecklistSyncSnapshot)
 }
 
@@ -164,8 +170,9 @@ func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 // NewChecklistUpdater constructs a per-turn checklist updater backed by eri's normalized card API.
 func NewChecklistUpdater(channelID string, onActivate func(), opts ...ChecklistUpdaterOption) *ChecklistUpdater {
 	u := &ChecklistUpdater{
-		channelID:  strings.TrimSpace(channelID),
-		onActivate: onActivate,
+		channelID:   strings.TrimSpace(channelID),
+		onActivate:  onActivate,
+		patchNotify: make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -199,9 +206,6 @@ func trimNonEmptyStrings(items []string) []string {
 }
 
 func capChecklistRunes(s string, maxRunes int) string {
-	if maxRunes <= 0 {
-		return ""
-	}
 	runes := []rune(s)
 	if len(runes) <= maxRunes {
 		return s
@@ -512,7 +516,45 @@ func (u *ChecklistUpdater) syncCardUpsert(req eriwire.UpsertCardRequest, finishe
 	return nil
 }
 
-func (u *ChecklistUpdater) syncActiveStepLines() {
+func (u *ChecklistUpdater) triggerPatchLoopLocked() {
+	if u.stopped || u.handedOff || !u.active || u.finalized || u.client == nil || u.cardKey == "" {
+		return
+	}
+	u.patchStartOnce.Do(func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		u.patchCancel = cancel
+		u.patchWg.Go(func() { u.runPatchLoop(ctx) })
+	})
+	select {
+	case u.patchNotify <- struct{}{}:
+	default:
+	}
+}
+
+func (u *ChecklistUpdater) stopPatchLoop() {
+	u.patchStopOnce.Do(func() {
+		u.mu.Lock()
+		cancel := u.patchCancel
+		u.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+	})
+	u.patchWg.Wait()
+}
+
+func (u *ChecklistUpdater) runPatchLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-u.patchNotify:
+			u.syncActiveStepLines(ctx)
+		}
+	}
+}
+
+func (u *ChecklistUpdater) syncActiveStepLines(parentCtx context.Context) {
 	u.mu.Lock()
 	if u.stopped || u.handedOff || !u.active || u.finalized || u.client == nil || u.cardKey == "" {
 		u.mu.Unlock()
@@ -530,14 +572,26 @@ func (u *ChecklistUpdater) syncActiveStepLines() {
 	stepKey := fmt.Sprintf("prep:%d", activeIdx)
 	u.mu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), checklistCardSyncTimeout)
+	ctx, cancel := context.WithTimeout(parentCtx, checklistCardSyncTimeout)
 	defer cancel()
-	if _, err := client.PatchCardStep(ctx, cardKey, stepKey, eriwire.PatchCardStepRequest{
+	resp, err := client.PatchCardStep(ctx, cardKey, stepKey, eriwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		ToolLine:  &tool,
 		Source:    "checklist",
-	}); err != nil {
-		slog.Warn("[Checklist] Card API step patch failed", "card_key", cardKey, "step_key", stepKey, "error", err)
+	})
+	if err != nil {
+		if parentCtx.Err() == nil {
+			slog.Warn("[Checklist] Card API step patch failed", "card_key", cardKey, "step_key", stepKey, "error", err)
+		}
+		return
+	}
+	if msgID := strings.TrimSpace(resp.MessageID); msgID != "" {
+		u.mu.Lock()
+		if u.messageID == "" {
+			u.messageID = msgID
+			u.fireSyncLocked(false)
+		}
+		u.mu.Unlock()
 	}
 }
 
@@ -593,8 +647,8 @@ func (u *ChecklistUpdater) SetStatusLine(text string) {
 		return
 	}
 	u.statusLine = trimmed
+	u.triggerPatchLoopLocked()
 	u.mu.Unlock()
-	u.syncActiveStepLines()
 }
 
 // SetFallbackStatusLine updates the live tool-activity status line on the active checklist step.
@@ -609,8 +663,8 @@ func (u *ChecklistUpdater) SetFallbackStatusLine(line string) {
 		return
 	}
 	u.fallbackStatusLine = trimmed
+	u.triggerPatchLoopLocked()
 	u.mu.Unlock()
-	u.syncActiveStepLines()
 }
 
 // IsActive reports whether a checklist has been activated for this turn.
@@ -670,6 +724,7 @@ func (u *ChecklistUpdater) Detach() bool {
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
 	u.mu.Unlock()
+	u.stopPatchLoop()
 	return true
 }
 
@@ -683,12 +738,14 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 	if u.handedOff {
 		u.stopped = true
 		u.mu.Unlock()
+		u.stopPatchLoop()
 		return nil
 	}
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
 	u.mu.Unlock()
+	u.stopPatchLoop()
 	return u.Snapshot()
 }
 
@@ -702,6 +759,7 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 	if u.handedOff {
 		u.stopped = true
 		u.mu.Unlock()
+		u.stopPatchLoop()
 		return
 	}
 	u.stopped = true
@@ -719,6 +777,7 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 	}
 	u.mu.Unlock()
 
+	u.stopPatchLoop()
 	if active {
 		if err := u.syncCardUpsert(req, true); err != nil {
 			slog.Warn("[Checklist] Final card sync failed", "card_key", u.cardKey, "error", err)

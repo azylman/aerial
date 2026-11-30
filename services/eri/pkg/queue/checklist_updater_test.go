@@ -6,9 +6,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -122,17 +125,18 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	assert.Equal(t, "prep:1", req.Steps[1].StepKey)
 	assert.Equal(t, eriwire.CardStagePending, req.Steps[1].Stage)
 
-	// Set both prose and tool lines; PATCH sends both simultaneously.
+	// Set both prose and tool lines; async coalesced PATCH sends both simultaneously.
 	u.SetStatusLine("Reading handler code")
 	u.SetFallbackStatusLine("⚡ Reading `handlers.go`...")
+	require.Eventually(t, func() bool {
+		p, hasPatch := client.lastPatch()
+		return hasPatch && p.req.ProseLine != nil && *p.req.ProseLine == "Reading handler code" &&
+			p.req.ToolLine != nil && *p.req.ToolLine == "⚡ Reading `handlers.go`..."
+	}, time.Second, 5*time.Millisecond)
 	patch, ok := client.lastPatch()
 	require.True(t, ok)
 	assert.Equal(t, "turn:t-1", patch.cardKey)
 	assert.Equal(t, "prep:0", patch.stepKey)
-	require.NotNil(t, patch.req.ProseLine)
-	require.NotNil(t, patch.req.ToolLine)
-	assert.Equal(t, "Reading handler code", *patch.req.ProseLine)
-	assert.Equal(t, "⚡ Reading `handlers.go`...", *patch.req.ToolLine)
 
 	// Finalizing clears prose/tool lines and marks header Done when all completed.
 	_, err = u.Apply(ChecklistInput{Done: []int{1, 2}})
@@ -255,6 +259,21 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	require.NotNil(t, patch.req.ToolLine)
 	assert.Empty(t, *patch.req.ProseLine)
 	assert.Empty(t, *patch.req.ToolLine)
+
+	// Without CardKey, startIndicators falls back to legacy chunk step updater.
+	teLegacy := &turnExecution{
+		pool:    pool,
+		turnCtx: context.Background(),
+		dispatch: &db.Dispatch{
+			ID:             "disp-legacy",
+			Source:         "vanadis",
+			VanadisChunkID: "chunk-legacy",
+		},
+	}
+	stopLegacy := dispatchSubject{pool: pool}.startIndicators(teLegacy)
+	require.NotNil(t, teLegacy.statusUpdater)
+	assert.Nil(t, teLegacy.statusUpdater.dualFlushFunc)
+	stopLegacy()
 }
 
 func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
@@ -287,12 +306,24 @@ func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
 	_, err = client.UpsertCard(context.Background(), "turn:fail", eriwire.UpsertCardRequest{ChannelID: "ch-1"})
 	require.Error(t, err)
 
-	// Nil/empty PatchCardStepLines and default eriHTTPClient paths.
+	// Default eriHTTPClient sends ServiceAccount Bearer token from SATokenPath.
+	tokenPath := filepath.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenPath, []byte("sa-secret-token"), 0o600))
+	var gotAuth string
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
+		w.Header().Set("Content-Type", "application/json")
+		_, wErr := w.Write([]byte(`{"status":"ok","card_key":"turn:auth"}`))
+		assert.NoError(t, wErr)
+	}))
+	defer authSrv.Close()
+
 	var nilPool *WorkerPool
 	assert.NoError(t, nilPool.PatchCardStepLines(context.Background(), "turn:ok", "chunk:1", "p", "t"))
-	emptyPool := NewWorkerPool(WorkerPoolConfig{EriURL: srv.URL})
-	assert.NotNil(t, emptyPool.eriHTTPClient())
-	assert.NoError(t, emptyPool.PatchCardStepLines(context.Background(), "", "chunk:1", "p", "t"))
+	authPool := NewWorkerPool(WorkerPoolConfig{EriURL: authSrv.URL, SATokenPath: tokenPath})
+	require.NoError(t, authPool.PatchCardStepLines(context.Background(), "turn:auth", "chunk:1", "p", "t"))
+	assert.Equal(t, "Bearer sa-secret-token", gotAuth)
+	assert.NoError(t, authPool.PatchCardStepLines(context.Background(), "", "chunk:1", "p", "t"))
 }
 
 func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
@@ -316,7 +347,6 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	u := NewChecklistUpdater("chan-edge", nil, WithChecklistCardClient(client))
 	_, err = u.Apply(ChecklistInput{Title: "Edge", Steps: []string{"A", "B"}, Start: 1, Done: []int{1}})
 	require.NoError(t, err)
-	// Restart completed item, add excess items, and pass out-of-range start/done.
 	reply, err = u.Apply(ChecklistInput{
 		Add:   []string{"C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"},
 		Start: 1,
@@ -324,27 +354,54 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Contains(t, reply, "ignored")
+
+	// Failed patches are attempted without breaking the updater; repeated lines do not trigger extra patches.
 	u.SetStatusLine("prose")
-	u.SetStatusLine("prose") // unchanged no-op
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		return len(client.patches) >= 1
+	}, time.Second, 5*time.Millisecond)
+	client.mu.Lock()
+	patchesAfterProse := len(client.patches)
+	client.mu.Unlock()
+	u.SetStatusLine("prose")
 	u.SetFallbackStatusLine("tool")
-	u.SetFallbackStatusLine("tool") // unchanged no-op
+	require.Eventually(t, func() bool {
+		client.mu.Lock()
+		defer client.mu.Unlock()
+		return len(client.patches) > patchesAfterProse
+	}, time.Second, 5*time.Millisecond)
+	client.mu.Lock()
+	patchesAfterTool := len(client.patches)
+	client.mu.Unlock()
+	u.SetFallbackStatusLine("tool")
 
 	snap := u.StopWithoutFinalize()
 	require.NotNil(t, snap)
+	client.mu.Lock()
+	assert.Equal(t, patchesAfterTool, len(client.patches))
+	client.mu.Unlock()
 	reply, err = u.Apply(ChecklistInput{Done: []int{2}})
 	require.NoError(t, err)
 	assert.Contains(t, reply, "already finalized")
 
-	// StopWithoutFinalize after Detach returns nil.
+	// Long title is capped at MaxChecklistTitleRunes; blank steps/add are rejected.
 	u2 := NewChecklistUpdater("chan-edge-2", nil, WithChecklistCardClient(client))
 	_, err = u2.Apply(ChecklistInput{Title: "A very long title that exceeds eighty runes so capChecklistRunes truncates it cleanly here", Steps: []string{"One", "Two"}})
 	require.NoError(t, err)
+	lastUpsert, ok := client.lastUpsert()
+	require.True(t, ok)
+	assert.Len(t, []rune(lastUpsert.Header), len([]rune("### ⚡ "))+MaxChecklistTitleRunes)
+
+	rSteps, err := u2.Apply(ChecklistInput{Steps: []string{"   "}})
+	require.NoError(t, err)
+	assert.Equal(t, "rejected: steps cannot be all empty", rSteps)
+	rAdd, err := u2.Apply(ChecklistInput{Add: []string{"   "}})
+	require.NoError(t, err)
+	assert.Equal(t, "rejected: add items cannot be all empty", rAdd)
 	assert.True(t, u2.Detach())
 	assert.Nil(t, u2.StopWithoutFinalize())
-	_, err = u2.Apply(ChecklistInput{Steps: []string{"   "}})
-	require.NoError(t, err)
-	_, err = u2.Apply(ChecklistInput{Add: []string{"   "}})
-	require.NoError(t, err)
 }
 
 func TestWorkerPool_FinalizeChecklistError(t *testing.T) {
@@ -377,31 +434,136 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "### 🏁 Partial", last.Header)
 
-	// syncActiveStepLines no-op when all steps completed.
+	// Setting lines on an all-completed checklist does not send any patch.
 	uDone := NewChecklistUpdater("chan-done", nil, WithChecklistCardClient(client))
 	_, err = uDone.Apply(ChecklistInput{Title: "AllDone", Steps: []string{"A", "B"}, Done: []int{1, 2}})
 	require.NoError(t, err)
+	client.mu.Lock()
+	patchesBefore := len(client.patches)
+	client.mu.Unlock()
 	uDone.SetStatusLine("ignored when all done")
 	uDone.SetFallbackStatusLine("ignored when all done")
+	uDone.FlushAndStop(ChecklistOutcomeCompleted)
+	client.mu.Lock()
+	assert.Equal(t, patchesBefore, len(client.patches))
+	client.mu.Unlock()
 
-	// Nil pool / dispatch turn checklistSyncOption returns nil.
+	// Nil pool / dispatch turn checklistSyncOption returns nil; nil-snapshot finalize records zero upserts.
 	var nilPool *WorkerPool
 	assert.Nil(t, nilPool.checklistSyncOption("th-1", "t-1"))
 	var nilTE *turnExecution
 	assert.Nil(t, nilTE.checklistSyncOption())
-	dispTE := &turnExecution{pool: NewWorkerPool(WorkerPoolConfig{RestateIngressURL: "http://restate"}), dispatch: &db.Dispatch{ID: "d-1"}}
+	nilSnapClient := newFakeCardClient()
+	dispTE := &turnExecution{pool: NewWorkerPool(WorkerPoolConfig{RestateIngressURL: "http://restate", CardClient: nilSnapClient}), dispatch: &db.Dispatch{ID: "d-1"}}
 	assert.Nil(t, dispTE.checklistSyncOption())
-
-	// FinalizeChecklistError with nil snapshot is a no-op; FlushAndStop with card API error logs cleanly.
 	dispTE.pool.FinalizeChecklistError("th-1", "t-1", nil)
+	assert.Empty(t, nilSnapClient.upserts)
+
+	// Failed final flush attempts one terminal upsert and does not fire onSync as a successful sync.
 	errClient := newFakeCardClient()
-	uErrFin := NewChecklistUpdater("chan-err-fin", nil, WithChecklistCardClient(errClient))
+	var syncCount atomic.Int32
+	uErrFin := NewChecklistUpdater("chan-err-fin", nil,
+		WithChecklistCardClient(errClient),
+		WithChecklistOnSync(func(ChecklistSyncSnapshot) { syncCount.Add(1) }),
+	)
 	_, err = uErrFin.Apply(ChecklistInput{Title: "ErrFin", Steps: []string{"A", "B"}})
 	require.NoError(t, err)
+	assert.Equal(t, int32(1), syncCount.Load())
 	errClient.upsertErr = errors.New("503")
 	uErrFin.FlushAndStop(ChecklistOutcomeError)
-	assert.Empty(t, capChecklistRunes("abc", 0))
-	assert.Nil(t, checklistItemsToProgressSteps(nil))
-	assert.False(t, allChecklistItemsCompleted(nil))
-	assert.Equal(t, progresscard.StagePending, checklistRowStage(ChecklistStatusPending))
+	assert.Len(t, errClient.upserts, 2)
+	assert.Equal(t, "### ❌ ErrFin", errClient.upserts[1].req.Header)
+	assert.Equal(t, int32(1), syncCount.Load())
+
+	// When initial UpsertCard returns empty MessageID, a subsequent PatchCardStep discovering MessageID fires onSync.
+	lateClient := &fakeCardClient{messageID: ""}
+	var syncedMsg atomic.Pointer[string]
+	uLate := NewChecklistUpdater("chan-late", nil,
+		WithChecklistCardClient(lateClient),
+		WithChecklistCardKey("turn:t-late"),
+		WithChecklistOnSync(func(s ChecklistSyncSnapshot) {
+			if s.MessageID != "" {
+				m := s.MessageID
+				syncedMsg.Store(&m)
+			}
+		}),
+	)
+	_, err = uLate.Apply(ChecklistInput{Title: "LateMsg", Steps: []string{"A", "B"}, Start: 1})
+	require.NoError(t, err)
+	lateClient.mu.Lock()
+	lateClient.messageID = "msg-discovered-1"
+	lateClient.mu.Unlock()
+	uLate.SetStatusLine("discovering message id")
+	require.Eventually(t, func() bool {
+		p := syncedMsg.Load()
+		return p != nil && *p == "msg-discovered-1"
+	}, time.Second, 5*time.Millisecond)
+	uLate.FlushAndStop(ChecklistOutcomeCompleted)
+
+	// Verify onSync reports pending step stage for unstarted steps.
+	var lastSync ChecklistSyncSnapshot
+	uSync := NewChecklistUpdater("chan-sync-stage", nil,
+		WithChecklistCardClient(newFakeCardClient()),
+		WithChecklistCardKey("turn:t-sync-stage"),
+		WithChecklistOnSync(func(s ChecklistSyncSnapshot) { lastSync = s }),
+	)
+	_, err = uSync.Apply(ChecklistInput{Title: "Stages", Steps: []string{"Active", "Waiting"}, Start: 1})
+	require.NoError(t, err)
+	require.Len(t, lastSync.Steps, 2)
+	assert.Equal(t, progresscard.StageInProgress, lastSync.Steps[0].Stage)
+	assert.Equal(t, progresscard.StagePending, lastSync.Steps[1].Stage)
+	uSync.FlushAndStop(ChecklistOutcomeCompleted)
+
+	// Restoring a snapshot with CardKey activates immediately and preserves CardKey.
+	var snapActivated atomic.Bool
+	uSnap := NewChecklistUpdater("chan-snap", func() { snapActivated.Store(true) },
+		WithChecklistCardClient(newFakeCardClient()),
+		WithChecklistSnapshot(&ChecklistSnapshot{
+			CardKey: "turn:restored-1",
+			Items:   []ChecklistItem{{Subject: "Resume", Status: ChecklistStatusInProgress}},
+		}),
+	)
+	assert.True(t, snapActivated.Load())
+	assert.Equal(t, "turn:restored-1", uSnap.CardKey())
+	uSnap.FlushAndStop(ChecklistOutcomeCompleted)
+
+	// Adding items before any checklist exists requires a title.
+	uNoTitle := NewChecklistUpdater("chan-notitle", nil, WithChecklistCardClient(newFakeCardClient()))
+	noTitleReply, err := uNoTitle.Apply(ChecklistInput{Add: []string{"Orphan"}})
+	require.NoError(t, err)
+	assert.Equal(t, "rejected: title is required when starting a checklist", noTitleReply)
+
+	// Stalled card client does not block SetStatusLine, and FlushAndStop cancels the in-flight patch.
+	stalled := make(chan struct{})
+	stallClient := &stallingCardClient{entered: stalled}
+	uStall := NewChecklistUpdater("chan-stall", nil, WithChecklistCardClient(stallClient), WithChecklistCardKey("turn:t-stall"))
+	_, err = uStall.Apply(ChecklistInput{Title: "Stall", Steps: []string{"A", "B"}, Start: 1})
+	require.NoError(t, err)
+	uStall.SetStatusLine("non-blocking line")
+	select {
+	case <-stalled:
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for stalled patch to start")
+	}
+	uStall.FlushAndStop(ChecklistOutcomeCompleted)
+	assert.True(t, stallClient.cancelled.Load())
+}
+
+type stallingCardClient struct {
+	entered   chan struct{}
+	cancelled atomic.Bool
+}
+
+func (*stallingCardClient) UpsertCard(_ context.Context, cardKey string, _ eriwire.UpsertCardRequest) (CardAPIResponse, error) {
+	return CardAPIResponse{Status: "ok", CardKey: cardKey}, nil
+}
+
+func (s *stallingCardClient) PatchCardStep(ctx context.Context, cardKey, _ string, _ eriwire.PatchCardStepRequest) (CardAPIResponse, error) {
+	select {
+	case s.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	s.cancelled.Store(true)
+	return CardAPIResponse{}, ctx.Err()
 }
