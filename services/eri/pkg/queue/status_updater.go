@@ -136,6 +136,7 @@ func FormatToolStatus(toolName, commandName string, elapsed time.Duration) strin
 }
 
 type inFlightTool struct {
+	id      string
 	name    string
 	command string
 	started time.Time
@@ -278,14 +279,28 @@ func (u *StatusUpdater) HandleStep(ev *runner.StepUpdateEvent) {
 	}
 }
 
-func matchInFlightToolIndex(tools []inFlightTool, toolName string) int {
-	for i, tool := range slices.Backward(tools) {
-		if tool.name == toolName {
-			return i
+func matchInFlightToolIndex(tools []inFlightTool, callID, toolName string) int {
+	if callID != "" {
+		for i, tool := range slices.Backward(tools) {
+			if tool.id == callID {
+				return i
+			}
+		}
+	}
+	if toolName != "" {
+		for i, tool := range slices.Backward(tools) {
+			if tool.name == toolName {
+				return i
+			}
+		}
+		for i, tool := range slices.Backward(tools) {
+			if tool.command == toolName {
+				return i
+			}
 		}
 	}
 	for i, tool := range slices.Backward(tools) {
-		if toolName == "" || tool.command == toolName || tool.name == toolCallMCPTool || toolName == toolCallMCPTool {
+		if toolName == "" || tool.name == toolCallMCPTool || toolName == toolCallMCPTool {
 			return i
 		}
 	}
@@ -297,12 +312,12 @@ func (u *StatusUpdater) handleToolStepLocked(ev *runner.StepUpdateEvent) bool {
 	if ev.State != "DONE" && ev.State != "ERROR" {
 		now := time.Now()
 		detail := ev.ResolvedToolDetail()
-		u.inFlightTools = append(u.inFlightTools, inFlightTool{name: toolName, command: detail, started: now})
+		u.inFlightTools = append(u.inFlightTools, inFlightTool{id: ev.ToolCallID, name: toolName, command: detail, started: now})
 		u.activeTool, u.activeCommand, u.toolStart, u.lastCompletedTool, u.lastCompletedCommand, u.phase, u.dirty = toolName, detail, now, "", "", phaseTool, true
 		return true
 	}
 	if len(u.inFlightTools) > 0 {
-		idx := matchInFlightToolIndex(u.inFlightTools, toolName)
+		idx := matchInFlightToolIndex(u.inFlightTools, ev.ToolCallID, toolName)
 		if idx < 0 {
 			return false
 		}

@@ -429,8 +429,10 @@ func isChecklistToolCall(toolName, commandName string) bool {
 }
 
 type activeChecklistTool struct {
-	name  string
-	label string
+	id      string
+	name    string
+	command string
+	label   string
 }
 
 type checklistToolTracker struct {
@@ -438,23 +440,28 @@ type checklistToolTracker struct {
 	tools []activeChecklistTool
 }
 
-func (t *checklistToolTracker) onStart(cu *ChecklistUpdater, toolName, commandName string) {
-	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, commandName) || (toolName == "" && commandName == "") {
+func (t *checklistToolTracker) onStart(cu *ChecklistUpdater, call runner.ToolCall) {
+	if cu == nil || !cu.IsActive() || isChecklistToolCall(call.Name, call.Command) || (call.Name == "" && call.Command == "") {
 		return
 	}
-	label := FormatToolActivity(toolName, commandName)
+	label := FormatToolActivity(call.Name, call.Command)
 	t.mu.Lock()
-	t.tools = append(t.tools, activeChecklistTool{name: toolName, label: label})
+	t.tools = append(t.tools, activeChecklistTool{id: call.ID, name: call.Name, command: call.Command, label: label})
 	t.mu.Unlock()
 	cu.SetFallbackStatusLine(label)
 }
 
-func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, toolName string) {
-	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, "") {
+func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, call runner.ToolCall) {
+	if cu == nil || !cu.IsActive() || isChecklistToolCall(call.Name, call.Command) {
 		return
 	}
 	t.mu.Lock()
-	t.tools = removeActiveChecklistTool(t.tools, toolName)
+	updated, matched := removeActiveChecklistTool(t.tools, call)
+	if !matched {
+		t.mu.Unlock()
+		return
+	}
+	t.tools = updated
 	var nextLabel string
 	if len(t.tools) > 0 {
 		nextLabel = t.tools[len(t.tools)-1].label
@@ -463,16 +470,30 @@ func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, toolName string)
 	cu.SetFallbackStatusLine(nextLabel)
 }
 
-func removeActiveChecklistTool(tools []activeChecklistTool, toolName string) []activeChecklistTool {
+func removeActiveChecklistTool(tools []activeChecklistTool, call runner.ToolCall) ([]activeChecklistTool, bool) {
 	if len(tools) == 0 {
-		return tools
+		return tools, false
 	}
-	for i, tool := range slices.Backward(tools) {
-		if tool.name == toolName {
-			return append(tools[:i], tools[i+1:]...)
+	if call.ID != "" {
+		for i, tool := range slices.Backward(tools) {
+			if tool.id == call.ID {
+				return append(tools[:i], tools[i+1:]...), true
+			}
 		}
 	}
-	return tools[:len(tools)-1]
+	if call.Name != "" {
+		for i, tool := range slices.Backward(tools) {
+			if tool.name == call.Name {
+				return append(tools[:i], tools[i+1:]...), true
+			}
+		}
+		for i, tool := range slices.Backward(tools) {
+			if strings.EqualFold(tool.name, toolCallMCPTool) && tool.command == call.Name {
+				return append(tools[:i], tools[i+1:]...), true
+			}
+		}
+	}
+	return tools, false
 }
 
 func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *ChecklistUpdater) *runner.BufferingTurnSink {
@@ -485,30 +506,30 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, StepType: stepTypeThinking})
 			}
 		},
-		OnToolCall: func(toolName, commandName string) {
+		OnToolCallEvent: func(call runner.ToolCall) {
 			respondingNotified.Store(false)
-			if statusUpdater != nil && (toolName != "" || commandName != "") {
+			if statusUpdater != nil && (call.Name != "" || call.Command != "") {
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{
-					Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: toolName,
-					ToolDetail: commandName,
+					Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolCallID: call.ID, ToolName: call.Name,
+					ToolDetail: call.Command,
 					ToolInfo: &runner.StepToolInfo{
-						Detail:     commandName,
-						Parameters: runner.StepToolParameters{CommandLine: commandName},
+						Detail:     call.Command,
+						Parameters: runner.StepToolParameters{CommandLine: call.Command},
 					},
 				})
 			}
-			toolTracker.onStart(checklistUpdater, toolName, commandName)
+			toolTracker.onStart(checklistUpdater, call)
 		},
-		OnToolCompleted: func(toolName, mcpServer string, duration time.Duration, status string) {
-			metrics.RecordToolExecution(toolName, mcpServer, status, duration)
-			if statusUpdater != nil && toolName != "" {
+		OnToolCompletedEvent: func(call runner.ToolCall, mcpServer string, duration time.Duration, status string) {
+			metrics.RecordToolExecution(call.Name, mcpServer, status, duration)
+			if statusUpdater != nil && (call.Name != "" || call.ID != "") {
 				state := "DONE"
 				if status != "ok" {
 					state = "ERROR"
 				}
-				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolName: toolName})
+				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolCallID: call.ID, ToolName: call.Name})
 			}
-			toolTracker.onComplete(checklistUpdater, toolName)
+			toolTracker.onComplete(checklistUpdater, call)
 		},
 		OnSkillActivated: func(skillName, source string) { metrics.RecordSkillActivation(skillName, source) },
 		OnStepText: func(text string) {
