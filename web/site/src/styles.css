@@ -2199,7 +2199,7 @@ a:hover {
 
 .stage-grid-sections {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
   gap: 1.5rem;
   border-top: 1px solid var(--ae-border);
   padding-top: 1.5rem;

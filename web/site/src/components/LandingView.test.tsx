@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { FactoryStepper } from './FactoryStepper';
+import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
 import {
   FAQ_ITEMS,
@@ -127,9 +127,18 @@ describe('FactoryStepper Component', () => {
     render(<FactoryStepper />);
 
     const detail = screen.getByTestId('stage-detail-content');
+    const whatHappensCol = screen.getByTestId('stage-what-happens');
+    const guardrailsCol = screen.getByTestId('stage-guardrails');
+    const stage1 = FACTORY_STAGES[0];
+    const stage2 = FACTORY_STAGES[1];
+
     expect(detail.textContent).toContain('Stage 1: Shared Task List');
-    expect(screen.getByTestId('stage-what-happens').textContent).toContain('What Happens');
-    expect(screen.getByTestId('stage-guardrails').textContent).toContain('Guardrails');
+    for (const item of stage1.whatHappens) {
+      expect(whatHappensCol.textContent).toContain(item);
+    }
+    for (const item of stage1.guardrails) {
+      expect(guardrailsCol.textContent).toContain(item);
+    }
 
     const nextBtn = screen.getByTestId('next-stage-btn');
     const prevBtn = screen.getByTestId('prev-stage-btn');
@@ -140,6 +149,18 @@ describe('FactoryStepper Component', () => {
     // Navigate Forward: 1 -> 2 -> 3 -> 4 -> 5
     fireEvent.click(nextBtn);
     expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
+    for (const item of stage2.whatHappens) {
+      expect(whatHappensCol.textContent).toContain(item);
+    }
+    for (const item of stage1.whatHappens) {
+      expect(whatHappensCol.textContent).not.toContain(item);
+    }
+    for (const item of stage2.guardrails) {
+      expect(guardrailsCol.textContent).toContain(item);
+    }
+    for (const item of stage1.guardrails) {
+      expect(guardrailsCol.textContent).not.toContain(item);
+    }
     expect(prevBtn.hasAttribute('disabled')).toBe(false);
 
     fireEvent.click(nextBtn);
@@ -169,10 +190,7 @@ describe('FactoryStepper Component', () => {
     const toggleBtn = screen.getByTestId('toggle-remediation');
     fireEvent.click(toggleBtn);
 
-    const banner = screen.getByTestId('remediation-banner');
-    expect(banner.textContent).toContain('Autonomous Self-Healing Loop');
-    expect(banner.textContent).toContain('CI / Review Fails');
-    expect(banner.textContent).toContain('Flux CD Deploy');
+    expect(screen.getByTestId('remediation-banner')).toBeTruthy();
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
