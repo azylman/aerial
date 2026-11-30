@@ -15,8 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
 	"github.com/azylman/aerial/services/coverage-ingest/internal/store"
 )
@@ -218,7 +217,7 @@ func Run(ctx context.Context, args []string, stderr io.Writer) int {
 		errLog.Print(err)
 		return 1
 	}
-	pool, err := pgxpool.New(ctx, "")
+	pool, err := pgutil.NewPool(ctx, "", pgutil.PoolOptions{MaxConns: 4})
 	if err != nil {
 		errLog.Printf("postgres config: %v", err)
 		return 1

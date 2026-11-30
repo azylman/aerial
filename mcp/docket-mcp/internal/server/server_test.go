@@ -1032,6 +1032,7 @@ func TestRunServer_Execution(t *testing.T) {
 	}{
 		{name: "clean shutdown on context cancel", port: "0", databaseURL: "postgres://mock", cancelInit: true},
 		{name: "clean shutdown with default pgx sqlOpen", port: "0", databaseURL: "postgres://mock:5432/mock", cancelInit: true, useDefaultSQLOpen: true},
+		{name: "clean shutdown with default pgx sqlOpen and TLS", port: "0", databaseURL: "postgres://docket_mcp@postgres-19-rw:5432/docket?sslmode=require", cancelInit: true, useDefaultSQLOpen: true},
 		{name: "unconfigured database URL returns error", port: "0", wantErr: "database URL is not configured"},
 		{name: "database open error returned", port: "0", databaseURL: "postgres://mock", dbErr: errors.New("db open error"), wantErr: "db open error"},
 		{name: "invalid port returns listen error", port: "-1", databaseURL: "postgres://mock", wantErr: "listen tcp: address -1: invalid port"},
