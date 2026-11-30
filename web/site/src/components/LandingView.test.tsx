@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { FactoryStepper } from './FactoryStepper';
+import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
 import {
   FAQ_ITEMS,
@@ -127,7 +127,20 @@ describe('FactoryStepper Component', () => {
     render(<FactoryStepper />);
 
     const detail = screen.getByTestId('stage-detail-content');
-    expect(detail.textContent).toContain('Stage 1: Vikunja DAG Ready Queue');
+    const whatHappensCol = screen.getByTestId('stage-what-happens');
+    const guardrailsCol = screen.getByTestId('stage-guardrails');
+    const [stage1, stage2] = FACTORY_STAGES;
+    if (!stage1 || !stage2) {
+      throw new Error('Expected at least 2 factory stages');
+    }
+
+    expect(detail.textContent).toContain('Stage 1: Shared Task List');
+    for (const item of stage1.whatHappens) {
+      expect(whatHappensCol.textContent).toContain(item);
+    }
+    for (const item of stage1.guardrails) {
+      expect(guardrailsCol.textContent).toContain(item);
+    }
 
     const nextBtn = screen.getByTestId('next-stage-btn');
     const prevBtn = screen.getByTestId('prev-stage-btn');
@@ -137,26 +150,38 @@ describe('FactoryStepper Component', () => {
 
     // Navigate Forward: 1 -> 2 -> 3 -> 4 -> 5
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 2: Ephemeral Scratch & Multi-Agent Review');
+    expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
+    for (const item of stage2.whatHappens) {
+      expect(whatHappensCol.textContent).toContain(item);
+    }
+    for (const item of stage1.whatHappens) {
+      expect(whatHappensCol.textContent).not.toContain(item);
+    }
+    for (const item of stage2.guardrails) {
+      expect(guardrailsCol.textContent).toContain(item);
+    }
+    for (const item of stage1.guardrails) {
+      expect(guardrailsCol.textContent).not.toContain(item);
+    }
     expect(prevBtn.hasAttribute('disabled')).toBe(false);
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 3: Restate + NATS Multi-PR Build Pipeline');
+    expect(detail.textContent).toContain('Stage 3: Parallel Multi-PR Pipeline');
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 4: GitHub Actions CI & Automated Code Review');
+    expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 5: Self-Healing Remediation & Flux Push GitOps');
+    expect(detail.textContent).toContain('Stage 5: Self-Healing & Push GitOps');
     expect(nextBtn.hasAttribute('disabled')).toBe(true);
 
     // Navigate Backward: 5 -> 4
     fireEvent.click(prevBtn);
-    expect(detail.textContent).toContain('Stage 4: GitHub Actions CI & Automated Code Review');
+    expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     // Jump directly to Stage 2
     fireEvent.click(screen.getByTestId('stage-btn-2'));
-    expect(detail.textContent).toContain('Stage 2: Ephemeral Scratch & Multi-Agent Review');
+    expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
   });
 
   it('toggles self-healing remediation flow callout banner', () => {

@@ -9,7 +9,8 @@ import (
 )
 
 const (
-	defaultBwrapPath   = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
+	npmGlobalBinDir    = "/opt/npm-global/bin"
+	defaultBwrapPath   = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:" + npmGlobalBinDir
 	bwrapHomeDir       = "/tmp/eval-home"
 	bwrapGoPath        = "/tmp/go"
 	bwrapGoModCache    = "/tmp/go/pkg/mod"
@@ -122,6 +123,8 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 	pathVal := strings.TrimSpace(os.Getenv("PATH"))
 	if pathVal == "" {
 		pathVal = defaultBwrapPath
+	} else if !slices.Contains(filepath.SplitList(pathVal), npmGlobalBinDir) {
+		pathVal += string(os.PathListSeparator) + npmGlobalBinDir
 	}
 
 	args = append(args,
