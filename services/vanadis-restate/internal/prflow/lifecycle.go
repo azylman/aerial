@@ -568,6 +568,17 @@ func (f *Flow) applyCoalescedCIFailureState(ctx context.Context, chunkID, cleanH
 	return nil
 }
 
+func (f *Flow) handlePendingCIFailure(ctx context.Context, buildID, chunkID, banner string) error {
+	pendingBanner := banner + " — waiting for remaining CI jobs to finish"
+	if f.Store != nil {
+		if err := f.Store.UpdateChunkBannerAndStatus(ctx, chunkID, statusCIFailed, pendingBanner); err != nil {
+			return err
+		}
+	}
+	f.syncBuildWidget(ctx, buildID, pendingBanner)
+	return nil
+}
+
 // HandleCIFailureEvent records a CI failure and orchestrates remediation,
 // tripping the remediation cap only for failures beyond the attempt budget.
 // A trailing failure on the same SHA that is already under remediation is
@@ -608,8 +619,7 @@ func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event
 		return err
 	}
 	if res.Pending {
-		f.syncBuildWidget(ctx, buildID, banner+" — waiting for remaining CI jobs to finish")
-		return nil
+		return f.handlePendingCIFailure(ctx, buildID, chunkID, banner)
 	}
 
 	if aErr := f.applyCoalescedCIFailureState(ctx, chunkID, cleanHead, &ev, &res, &banner); aErr != nil {
