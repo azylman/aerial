@@ -525,28 +525,6 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		}
 	}
 
-	// RunInner with empty HomeDir/DataDir/OutputDir (mocked provisioner/hooks) and failing pool.Close().
-	ws2 := filepath.Join(t.TempDir(), "ws2")
-	if mkErr := os.MkdirAll(ws2, 0o755); mkErr != nil {
-		t.Fatalf("mkdir ws2: %v", mkErr)
-	}
-	res2, err2 := RunInner(context.Background(), InnerConfig{
-		Engine:       "agy",
-		Mode:         ModeControl,
-		WorkspaceDir: ws2,
-	}, RunnerDeps{
-		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
-			return &fakeSyncer{}, nil
-		},
-		NewPool: func(_ runner.PoolConfig) PoolRunner {
-			return &errClosePoolRunner{res: &runner.TurnResult{Response: "ok"}}
-		},
-		ClearHooks: func(_, _ string) error { return nil },
-	})
-	if err2 != nil || res2.ExitCode != 0 {
-		t.Fatalf("RunInner empty home/data failed: res=%+v err=%v", res2, err2)
-	}
-
 	// RunTrial when ExecBwrap returns non-zero after inner wrote exit_code=0.
 	outOverride := filepath.Join(t.TempDir(), "out-override")
 	resOverride, errOverride := RunTrial(context.Background(), TrialConfig{
@@ -566,6 +544,84 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 	})
 	if errOverride == nil || resOverride.ExitCode != 3 {
 		t.Fatalf("expected ExitCode 3, got res=%+v err=%v", resOverride, errOverride)
+	}
+}
+
+func TestRunInnerDefaultPaths(t *testing.T) {
+	t.Parallel()
+
+	// Empty HomeDir, DataDir, and OutputDir default to bwrapHomeDir subdirs and WorkspaceDir;
+	// a pool.Close() error must not fail the run.
+	ws := filepath.Join(t.TempDir(), "ws")
+	if mkErr := os.MkdirAll(ws, 0o755); mkErr != nil {
+		t.Fatalf("mkdir ws: %v", mkErr)
+	}
+	var gotProvHome, gotProvData, gotHooksHome, gotHooksData string
+	var gotPoolCfg runner.PoolConfig
+	res, err := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		ShareDir:     t.TempDir(),
+	}, RunnerDeps{
+		NewProvisioner: func(homeDir, dataDir string, _ config.CredentialSources) (Syncer, error) {
+			gotProvHome = homeDir
+			gotProvData = dataDir
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(pc runner.PoolConfig) PoolRunner {
+			gotPoolCfg = pc
+			return &errClosePoolRunner{res: &runner.TurnResult{Response: "ok"}}
+		},
+		ClearHooks: func(homeDir, dataDir string) error {
+			gotHooksHome = homeDir
+			gotHooksData = dataDir
+			return nil
+		},
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("RunInner empty home/data/output failed: res=%+v err=%v", res, err)
+	}
+	if gotProvHome != "/tmp/eval-home/home" || gotProvData != "/tmp/eval-home/data" {
+		t.Fatalf("NewProvisioner paths = (%q, %q), want (/tmp/eval-home/home, /tmp/eval-home/data)", gotProvHome, gotProvData)
+	}
+	if gotHooksHome != "/tmp/eval-home/home" || gotHooksData != "/tmp/eval-home/data" {
+		t.Fatalf("ClearHooks paths = (%q, %q), want (/tmp/eval-home/home, /tmp/eval-home/data)", gotHooksHome, gotHooksData)
+	}
+	if gotPoolCfg.GeminiHomeDir != "/tmp/eval-home/data/runtimes/discord" {
+		t.Fatalf("NewPool GeminiHomeDir = %q, want /tmp/eval-home/data/runtimes/discord", gotPoolCfg.GeminiHomeDir)
+	}
+	diskRes, readErr := readTrialResult(filepath.Join(ws, "trial-result.json"))
+	if readErr != nil {
+		t.Fatalf("expected trial-result.json in defaulted OutputDir %s: %v", ws, readErr)
+	}
+	if diskRes.Engine != "agy" || diskRes.Mode != ModeControl || diskRes.ExitCode != 0 || diskRes.FinalResponseSummary != "ok" {
+		t.Fatalf("unexpected persisted trial-result.json: %+v", diskRes)
+	}
+
+	// Empty WorkspaceDir defaults Cwd to /workspace without touching host /workspace or /share.
+	defaultWSOut := t.TempDir()
+	var gotDefaultWSPoolCfg runner.PoolConfig
+	defaultWSRes, wErr := RunInner(context.Background(), InnerConfig{
+		Engine:    "agy",
+		Mode:      ModeControl,
+		OutputDir: defaultWSOut,
+		ShareDir:  t.TempDir(),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+		NewPool: func(pc runner.PoolConfig) PoolRunner {
+			gotDefaultWSPoolCfg = pc
+			return &fakePoolRunner{res: &runner.TurnResult{Response: "default ws ok"}}
+		},
+	})
+	if wErr != nil || defaultWSRes.ExitCode != 0 {
+		t.Fatalf("RunInner empty WorkspaceDir failed: res=%+v err=%v", defaultWSRes, wErr)
+	}
+	if gotDefaultWSPoolCfg.Cwd != "/workspace" {
+		t.Fatalf("NewPool Cwd = %q, want /workspace", gotDefaultWSPoolCfg.Cwd)
 	}
 }
 
@@ -790,18 +846,6 @@ func TestRunInnerAndArtifactErrors(t *testing.T) {
 		SelfBin: func() (string, error) { return "", nil },
 	}); rErr == nil {
 		t.Fatal("expected error when SelfBin returns empty string")
-	}
-
-	// RunInner with empty WorkspaceDir defaults to /workspace before provisioner check.
-	if _, wErr := RunInner(context.Background(), InnerConfig{
-		Engine: "agy",
-		Mode:   ModeControl,
-	}, RunnerDeps{
-		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
-			return nil, errors.New("prov fail")
-		},
-	}); wErr == nil {
-		t.Fatal("expected provisioner error for empty WorkspaceDir")
 	}
 
 	// RunTrial when OutputDir/trial-result.json is a directory fails writeTrialResult.
