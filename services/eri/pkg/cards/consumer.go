@@ -209,13 +209,18 @@ func RenderBundle(bundle *CardWithSteps, now time.Time) []discordgo.MessageCompo
 	}
 
 	for _, st := range bundle.Steps {
+		linkURL := strings.TrimSpace(st.LinkURL)
+		linkLabel := strings.TrimSpace(st.LinkLabel)
+		if linkURL != "" && linkLabel == "" {
+			linkLabel = "Open"
+		}
 		step := progresscard.Step{
 			Stage:     parseProgressStage(st.Stage),
 			Badge:     st.Badge,
 			Tag:       st.Tag,
 			Label:     st.Label,
-			LinkLabel: st.LinkLabel,
-			LinkURL:   st.LinkURL,
+			LinkLabel: linkLabel,
+			LinkURL:   linkURL,
 		}
 		if st.StartedAt != nil {
 			step.StartedAt = *st.StartedAt

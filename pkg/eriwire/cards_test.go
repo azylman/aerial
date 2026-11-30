@@ -93,11 +93,4 @@ func TestCardRequestValidation(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
-
-	t.Run("SinkCardRequest", func(t *testing.T) {
-		t.Parallel()
-		if err := (SinkCardRequest{Source: "vanadis"}).Validate(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-	})
 }

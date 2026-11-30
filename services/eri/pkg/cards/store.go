@@ -19,8 +19,6 @@ var (
 	ErrCardNotFound = errors.New("cards: card not found")
 	// ErrStepNotFound is returned when a (card_key, step_key) row does not exist in discord_card_steps.
 	ErrStepNotFound = errors.New("cards: step not found")
-	// ErrNilDB is returned when a SQLStore is initialized without a database handle.
-	ErrNilDB = errors.New("cards: database is nil")
 )
 
 // CardRecord represents one row in discord_cards.
@@ -83,17 +81,7 @@ type SQLStore struct {
 
 // NewSQLStore constructs a PostgreSQL-backed card Store.
 func NewSQLStore(db *sql.DB) *SQLStore {
-	if db == nil {
-		return nil
-	}
 	return &SQLStore{db: db}
-}
-
-func (s *SQLStore) checkDB() error {
-	if s == nil || s.db == nil {
-		return ErrNilDB
-	}
-	return nil
 }
 
 const cardColumns = `card_key, agent, channel_id, message_id, header, banner, summary, accent_color,
@@ -205,9 +193,6 @@ func nullableTime(t *time.Time) sql.NullTime {
 
 // UpsertCard inserts or updates a discord_cards row and optionally replaces or upserts steps.
 func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error) {
-	if err := s.checkDB(); err != nil {
-		return CardRecord{}, err
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return CardRecord{}, errors.New("cards: card_key is required")
@@ -237,7 +222,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 			summary = EXCLUDED.summary,
 			accent_color = EXCLUDED.accent_color,
 			started_at = COALESCE(EXCLUDED.started_at, discord_cards.started_at),
-			completed_at = COALESCE(EXCLUDED.completed_at, discord_cards.completed_at),
+			completed_at = EXCLUDED.completed_at,
 			updated_at = CURRENT_TIMESTAMP
 		RETURNING `+cardColumns,
 			cardKey,
@@ -271,9 +256,6 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 
 // UpsertStep inserts or updates one normalized step row without touching sibling steps.
 func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error) {
-	if err := s.checkDB(); err != nil {
-		return CardRecord{}, err
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {
@@ -326,11 +308,7 @@ func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (
 		addSet("position", *req.Position)
 	}
 	if req.Stage != nil {
-		stage := strings.ToLower(strings.TrimSpace(*req.Stage))
-		if stage == "" {
-			stage = eriwire.CardStagePending
-		}
-		addSet("stage", stage)
+		addSet("stage", normalizedStageOrPending(*req.Stage))
 	}
 	for _, field := range []struct {
 		col string
@@ -361,9 +339,6 @@ func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (
 
 // PatchStep partially updates only non-nil pointer fields on a single step row.
 func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error) {
-	if err := s.checkDB(); err != nil {
-		return CardRecord{}, err
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {
@@ -401,9 +376,6 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req e
 
 // RequestSink atomically increments sink_requested_seq for cardKey.
 func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord, error) {
-	if err := s.checkDB(); err != nil {
-		return CardRecord{}, err
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return CardRecord{}, errors.New("cards: card_key is required")
@@ -427,9 +399,6 @@ func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord,
 
 // GetCardWithSteps loads a card and all its steps ordered by (position ASC, step_key ASC).
 func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error) {
-	if err := s.checkDB(); err != nil {
-		return nil, err
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return nil, ErrCardNotFound
@@ -497,9 +466,6 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 
 // RecordDelivery persists the delivered Discord message_id and advances sink_applied_seq.
 func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE discord_cards
 		SET message_id = $2,
@@ -518,9 +484,6 @@ func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string
 
 // ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message).
 func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey string) error {
-	if err := s.checkDB(); err != nil {
-		return err
-	}
 	_, err := s.db.ExecContext(ctx, `
 		UPDATE discord_cards
 		SET message_id = '',

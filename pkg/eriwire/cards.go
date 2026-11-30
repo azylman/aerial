@@ -156,8 +156,3 @@ func (r PatchCardStepRequest) Validate() error {
 type SinkCardRequest struct {
 	Source string `json:"source,omitempty"`
 }
-
-// Validate checks SinkCardRequest (all fields are optional).
-func (SinkCardRequest) Validate() error {
-	return nil
-}

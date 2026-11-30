@@ -44,6 +44,7 @@ type fakeDiscord struct {
 	editErrs     []error
 	deleteErr    error
 	renderedText []string
+	onSend       chan struct{}
 }
 
 func extractContainerText(comps []discordgo.MessageComponent) string {
@@ -71,6 +72,12 @@ func (f *fakeDiscord) ChannelMessageSendComplex(_ string, data *discordgo.Messag
 	id := "msg-" + string(rune('0'+f.nextID))
 	f.sends = append(f.sends, data)
 	f.renderedText = append(f.renderedText, extractContainerText(data.Components))
+	if f.onSend != nil {
+		select {
+		case f.onSend <- struct{}{}:
+		default:
+		}
+	}
 	return &discordgo.Message{ID: id}, nil
 }
 
@@ -384,29 +391,6 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	var nilStore *SQLStore
-	if _, err := nilStore.UpsertCard(ctx, "k", eriwire.UpsertCardRequest{ChannelID: "1"}); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore UpsertCard err = %v, want ErrNilDB", err)
-	}
-	if _, err := nilStore.UpsertStep(ctx, "k", "s", eriwire.UpsertCardStepRequest{}); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore UpsertStep err = %v, want ErrNilDB", err)
-	}
-	if _, err := nilStore.PatchStep(ctx, "k", "s", eriwire.PatchCardStepRequest{}); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore PatchStep err = %v, want ErrNilDB", err)
-	}
-	if _, err := nilStore.RequestSink(ctx, "k"); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore RequestSink err = %v, want ErrNilDB", err)
-	}
-	if _, err := nilStore.GetCardWithSteps(ctx, "k"); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore GetCardWithSteps err = %v, want ErrNilDB", err)
-	}
-	if err := nilStore.RecordDelivery(ctx, "k", "m", 1); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore RecordDelivery err = %v, want ErrNilDB", err)
-	}
-	if err := nilStore.ClearMessageID(ctx, "k"); !errors.Is(err, ErrNilDB) {
-		t.Fatalf("nilStore ClearMessageID err = %v, want ErrNilDB", err)
-	}
-
 	store := newTestCardStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	_, err := store.UpsertCard(ctx, "turn:replace", eriwire.UpsertCardRequest{
@@ -423,13 +407,13 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
 
-	// ReplaceSteps removes old steps a and b, leaving only c.
+	// ReplaceSteps removes old steps a and b, leaving only c, and omitting CompletedAt reopens the card.
 	_, err = store.UpsertCard(ctx, "turn:replace", eriwire.UpsertCardRequest{
 		ChannelID:    "777",
 		Header:       "### Replace 2",
 		ReplaceSteps: true,
 		Steps: []eriwire.UpsertCardStep{
-			{StepKey: "c", Position: 0, Stage: "pending", Label: "Only C"},
+			{StepKey: "c", Position: 0, Label: "Only C"},
 		},
 	})
 	if err != nil {
@@ -441,6 +425,15 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	}
 	if len(bundle.Steps) != 1 || bundle.Steps[0].StepKey != "c" {
 		t.Fatalf("steps after replace = %+v, want only c", bundle.Steps)
+	}
+	if bundle.Card.CompletedAt != nil {
+		t.Fatalf("CompletedAt after reopening PUT = %v, want nil", bundle.Card.CompletedAt)
+	}
+	if bundle.Card.StartedAt == nil {
+		t.Fatal("StartedAt should be preserved across reopening PUT")
+	}
+	if rendered := extractContainerText(RenderBundle(bundle, now)); strings.Contains(rendered, "Duration ") {
+		t.Fatalf("reopened card should not render finalized Duration footer, got:\n%s", rendered)
 	}
 
 	// UpsertStep adds d without touching c.
@@ -496,13 +489,50 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	}
 }
 
+type recordingSub struct {
+	inner       pubsub.Subscription
+	unsubCounts *int
+	mu          *sync.Mutex
+}
+
+func (s *recordingSub) Unsubscribe() error {
+	s.mu.Lock()
+	*s.unsubCounts++
+	s.mu.Unlock()
+	return s.inner.Unsubscribe()
+}
+
+type recordingBus struct {
+	pubsub.Bus
+
+	mu          sync.Mutex
+	subCount    int
+	unsubCount  int
+	lastSubject string
+	lastDurable string
+}
+
+func (b *recordingBus) Subscribe(ctx context.Context, subject, durable string, handler pubsub.Handler) (pubsub.Subscription, error) {
+	sub, err := b.Bus.Subscribe(ctx, subject, durable, handler)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.subCount++
+	b.lastSubject = subject
+	b.lastDurable = durable
+	b.mu.Unlock()
+	return &recordingSub{inner: sub, unsubCounts: &b.unsubCount, mu: &b.mu}, nil
+}
+
 func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTestCardStore(t)
-	bus := pubsub.NewMemoryBus()
-	t.Cleanup(func() { _ = bus.Close() })
-	disc := &fakeDiscord{}
+	memBus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = memBus.Close() })
+	recBus := &recordingBus{Bus: memBus}
+	disc := &fakeDiscord{onSend: make(chan struct{}, 1)}
 
 	if _, err := NewConsumer(ConsumerConfig{}); err == nil {
 		t.Fatal("expected error for missing store")
@@ -510,13 +540,13 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	if _, err := NewConsumer(ConsumerConfig{Store: store}); err == nil {
 		t.Fatal("expected error for missing bus")
 	}
-	if _, err := NewConsumer(ConsumerConfig{Store: store, Bus: bus}); err == nil {
+	if _, err := NewConsumer(ConsumerConfig{Store: store, Bus: recBus}); err == nil {
 		t.Fatal("expected error for missing discord")
 	}
 
 	consumer, err := NewConsumer(ConsumerConfig{
 		Store:       store,
-		Bus:         bus,
+		Bus:         recBus,
 		Discord:     disc,
 		ChannelPace: time.Millisecond,
 	})
@@ -526,15 +556,56 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	if err := consumer.Start(ctx); err != nil {
 		t.Fatalf("Start failed: %v", err)
 	}
-	// Idempotent Start + Stop.
+	// Idempotent second Start must not create a second subscription.
 	if err := consumer.Start(ctx); err != nil {
 		t.Fatalf("second Start failed: %v", err)
 	}
+	recBus.mu.Lock()
+	subCount, gotSubj, gotDur := recBus.subCount, recBus.lastSubject, recBus.lastDurable
+	recBus.mu.Unlock()
+	if subCount != 1 || gotSubj != CardSyncWildcard || gotDur != ConsumerName {
+		t.Fatalf("subscribe = (count=%d, subj=%q, durable=%q), want (1, %q, %q)", subCount, gotSubj, gotDur, CardSyncWildcard, ConsumerName)
+	}
+
+	// Publish a card poke through the bus and confirm end-to-end delivery.
+	if _, err := store.UpsertCard(ctx, "turn:live", eriwire.UpsertCardRequest{
+		ChannelID: "321",
+		Header:    "### Live Poke",
+	}); err != nil {
+		t.Fatalf("UpsertCard failed: %v", err)
+	}
+	if err := recBus.Publish(ctx, pubsub.CardSyncSubject("turn:live"), "", pubsub.CardSyncPoke{CardKey: "turn:live"}); err != nil {
+		t.Fatalf("Publish failed: %v", err)
+	}
+	select {
+	case <-disc.onSend:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for consumer delivery via MemoryBus")
+	}
+
 	if err := consumer.Stop(); err != nil {
 		t.Fatalf("Stop failed: %v", err)
 	}
 	if err := consumer.Stop(); err != nil {
 		t.Fatalf("second Stop failed: %v", err)
+	}
+	recBus.mu.Lock()
+	unsubCount := recBus.unsubCount
+	recBus.mu.Unlock()
+	if unsubCount != 1 {
+		t.Fatalf("unsubCount = %d, want 1", unsubCount)
+	}
+}
+
+func TestConsumer_TerminalPokeInputs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTestCardStore(t)
+	bus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = bus.Close() })
+	consumer, err := NewConsumer(ConsumerConfig{Store: store, Bus: bus, Discord: &fakeDiscord{}, ChannelPace: -1})
+	if err != nil {
+		t.Fatalf("NewConsumer failed: %v", err)
 	}
 
 	// Invalid JSON -> Ack.
@@ -667,14 +738,8 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	}
 }
 
-func TestConsumer_RepostDelete404AndRenderStages(t *testing.T) {
+func TestRenderBundle_StagesAndFallbackLinkLabel(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-
-	if NewSQLStore(nil) != nil {
-		t.Fatal("NewSQLStore(nil) should return nil")
-	}
-
 	now := time.Now().UTC().Truncate(time.Second)
 	bundle := &CardWithSteps{
 		Card: CardRecord{
@@ -685,19 +750,40 @@ func TestConsumer_RepostDelete404AndRenderStages(t *testing.T) {
 			CompletedAt: &now,
 		},
 		Steps: []StepRecord{
-			{StepKey: "1", Stage: "done", Label: "A", StartedAt: &now, CompletedAt: &now},
+			{StepKey: "1", Stage: "done", Label: "A", StartedAt: &now, CompletedAt: &now, LinkURL: "https://example.com/pr/1"},
 			{StepKey: "2", Stage: "in_progress", Label: "B", StartedAt: &now},
 			{StepKey: "3", Stage: "failed", Label: "C"},
 			{StepKey: "4", Stage: "pending", Label: "D"},
 		},
 	}
-	if comps := RenderBundle(bundle, now); len(comps) != 1 {
+	comps := RenderBundle(bundle, now)
+	if len(comps) != 1 {
 		t.Fatalf("RenderBundle len = %d, want 1", len(comps))
 	}
-
+	// Step 1 has LinkURL with blank LinkLabel -> fallback button label "Open".
+	container, ok := comps[0].(*discordgo.Container)
+	if !ok {
+		t.Fatalf("expected *discordgo.Container, got %T", comps[0])
+	}
+	var foundFallback bool
+	for _, c := range container.Components {
+		if sec, ok := c.(*discordgo.Section); ok {
+			if btn, ok := sec.Accessory.(*discordgo.Button); ok && btn.URL == "https://example.com/pr/1" && btn.Label == "Open" {
+				foundFallback = true
+			}
+		}
+	}
+	if !foundFallback {
+		t.Fatal("expected link step with blank LinkLabel to render button with fallback label \"Open\"")
+	}
 	if d := parseRetryAfter(&discordgo.RESTError{Response: &http.Response{}}, 3*time.Second); d != 3*time.Second {
 		t.Fatalf("parseRetryAfter fallback = %v, want 3s", d)
 	}
+}
+
+func TestConsumer_RepostDelete404AndSendError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
 
 	store := newTestCardStore(t)
 	if _, err := store.UpsertCard(ctx, "k", eriwire.UpsertCardRequest{}); err == nil {
