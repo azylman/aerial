@@ -23,6 +23,7 @@ const (
 	defaultHTTPPort        = "8080"
 	defaultRestatePort     = "9080"
 	treatmentSkillName     = "system-design-resilience"
+	sterileOwnerMarker     = ".eval-runner-sterile"
 )
 
 var validEngines = map[string]bool{
@@ -115,11 +116,28 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	shareDir := filepath.Join(outDir, "sterile-share")
 	workspaceDir := filepath.Join(outDir, "workspace")
 
-	if err := os.RemoveAll(shareDir); err != nil {
-		return SterilePaths{}, fmt.Errorf("clean sterile share directory %s: %w", shareDir, err)
+	specData, readErr := os.ReadFile(cfg.SpecPath)
+	if readErr != nil {
+		return SterilePaths{}, fmt.Errorf("read spec %s: %w", cfg.SpecPath, readErr)
 	}
-	if err := os.RemoveAll(workspaceDir); err != nil {
-		return SterilePaths{}, fmt.Errorf("clean sterile workspace directory %s: %w", workspaceDir, err)
+
+	owned, ownerErr := isRunnerOwnedOutputDir(outDir)
+	if ownerErr != nil {
+		return SterilePaths{}, ownerErr
+	}
+	if owned {
+		if rmErr := os.RemoveAll(shareDir); rmErr != nil {
+			return SterilePaths{}, fmt.Errorf("clean sterile share directory %s: %w", shareDir, rmErr)
+		}
+		if rmErr := os.RemoveAll(workspaceDir); rmErr != nil {
+			return SterilePaths{}, fmt.Errorf("clean sterile workspace directory %s: %w", workspaceDir, rmErr)
+		}
+	} else {
+		for _, dir := range []string{shareDir, workspaceDir} {
+			if dirErr := ensureEmptyOrAbsentDir(dir); dirErr != nil {
+				return SterilePaths{}, dirErr
+			}
+		}
 	}
 
 	for _, dir := range []string{
@@ -135,6 +153,10 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 		}
 	}
 
+	if err := os.WriteFile(filepath.Join(outDir, sterileOwnerMarker), []byte("eval-runner\n"), 0o644); err != nil {
+		return SterilePaths{}, fmt.Errorf("write sterile output marker: %w", err)
+	}
+
 	if err := copyAllowlistedRules(sourceAerial, shareDir, engine); err != nil {
 		return SterilePaths{}, err
 	}
@@ -144,8 +166,8 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 		return SterilePaths{}, err
 	}
 
-	if err := copyFile(cfg.SpecPath, filepath.Join(workspaceDir, "requirements.md"), 0o644); err != nil {
-		return SterilePaths{}, fmt.Errorf("copy spec to workspace: %w", err)
+	if err := os.WriteFile(filepath.Join(workspaceDir, "requirements.md"), specData, 0o644); err != nil {
+		return SterilePaths{}, fmt.Errorf("write spec to workspace: %w", err)
 	}
 
 	envPath := filepath.Join(workspaceDir, ".env")
@@ -338,4 +360,33 @@ func fileSHA256(path string) (string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+func isRunnerOwnedOutputDir(outDir string) (bool, error) {
+	markerPath := filepath.Join(outDir, sterileOwnerMarker)
+	info, err := os.Stat(markerPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return false, nil
+		}
+		return false, fmt.Errorf("check sterile output marker %s: %w", markerPath, err)
+	}
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("sterile output marker %s is not a regular file", markerPath)
+	}
+	return true, nil
+}
+
+func ensureEmptyOrAbsentDir(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("refusing to overwrite %s without %s marker: %w", dir, sterileOwnerMarker, err)
+	}
+	if len(entries) > 0 {
+		return fmt.Errorf("refusing to overwrite non-empty directory %s without %s marker", dir, sterileOwnerMarker)
+	}
+	return nil
 }

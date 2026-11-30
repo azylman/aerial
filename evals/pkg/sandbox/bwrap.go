@@ -76,6 +76,9 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 	}
 
 	args := []string{
+		"--unshare-pid",
+		"--die-with-parent",
+		"--new-session",
 		"--ro-bind", "/", "/",
 		"--dev", "/dev",
 		"--proc", "/proc",

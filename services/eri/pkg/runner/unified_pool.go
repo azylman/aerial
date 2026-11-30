@@ -29,7 +29,7 @@ type PoolConfig struct {
 	Stack                                                         string
 	Logger                                                        *slog.Logger
 	TargetModels                                                  map[string]string // Deprecated: pools are now model-bound. Ignored.
-	Env, PrewarmedTargets                                         []string
+	Env, ExtraEnv, PrewarmedTargets                               []string
 	MaxIdle, TargetLockTimeout, HandshakeTimeout                  time.Duration
 	TranscriptRescuer                                             func(ctx context.Context, convID string, since time.Time) string
 	TerminalTurnRescuer                                           func(ctx context.Context, convID string, since time.Time) string
@@ -479,6 +479,9 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 		// env carries the spawn context here.
 		daemonEnv = appendTraceEnv(filterTraceEnv(daemonEnv), traceEnv)
 	}
+	if len(cfg.ExtraEnv) > 0 {
+		daemonEnv = append(daemonEnv, cfg.ExtraEnv...)
+	}
 	var turnEnvFile string
 	if home := strings.TrimSpace(cfg.GeminiHomeDir); home != "" {
 		geminiDir := filepath.Join(home, ".gemini")
@@ -506,6 +509,7 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 			DaemonID:     p.daemonID(targetKey),
 			MCPProxyPort: cfg.MCPProxyPort,
 			TraceEnv:     traceEnv,
+			ExtraEnv:     cfg.ExtraEnv,
 		})
 	}
 

@@ -39,6 +39,9 @@ func TestBuildBwrapArgs(t *testing.T) {
 			selfBin:   "/usr/local/bin/eval-runner",
 			innerArgs: []string{"--inner", "--engine", "agy"},
 			wantContain: []string{
+				"--unshare-pid",
+				"--die-with-parent",
+				"--new-session",
 				"--ro-bind / /",
 				"--dev /dev",
 				"--proc /proc",
@@ -116,6 +119,9 @@ func TestBuildBwrapArgs(t *testing.T) {
 				if !strings.Contains(joined, want) {
 					t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
 				}
+			}
+			if strings.Contains(joined, "--unshare-net") {
+				t.Fatalf("bwrap args must not unshare network:\n%s", joined)
 			}
 			if tc.cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 2 {
 				t.Fatalf("expected only root and selfBin --ro-bind when AuthFilePath is empty, got %v", args)

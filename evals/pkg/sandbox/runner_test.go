@@ -630,11 +630,23 @@ func (*errClosePoolRunner) Close() error {
 	return errors.New("close failed")
 }
 
-type nopWriteCloser struct {
-	io.Writer
+type pipeCloseWriter struct {
+	onWriteOrClose func()
 }
 
-func (nopWriteCloser) Close() error { return nil }
+func (p *pipeCloseWriter) Write(b []byte) (int, error) {
+	if p.onWriteOrClose != nil {
+		p.onWriteOrClose()
+	}
+	return len(b), nil
+}
+
+func (p *pipeCloseWriter) Close() error {
+	if p.onWriteOrClose != nil {
+		p.onWriteOrClose()
+	}
+	return nil
+}
 
 type fakeProcHandle struct{}
 
@@ -644,9 +656,19 @@ func (fakeProcHandle) Wait() error { return nil }
 type fakeDaemonSpawner struct{}
 
 func (fakeDaemonSpawner) Spawn(_ context.Context, _ runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
-	stdout := io.NopCloser(strings.NewReader(`{"event":"init","conversation_id":"00000000-0000-0000-0000-000000000001"}` + "\n"))
+	pr, pw := io.Pipe()
+	go func() {
+		if _, err := io.WriteString(pw, `{"event":"init","conversation_id":"00000000-0000-0000-0000-000000000001"}`+"\n"); err != nil {
+			return
+		}
+	}()
+	stdin := &pipeCloseWriter{onWriteOrClose: func() {
+		if err := pw.Close(); err != nil {
+			return
+		}
+	}}
 	stderr := io.NopCloser(strings.NewReader(""))
-	return nopWriteCloser{io.Discard}, stdout, stderr, fakeProcHandle{}, nil
+	return stdin, pr, stderr, fakeProcHandle{}, nil
 }
 
 func TestUnifiedPoolAdapterRunTurn(t *testing.T) {
@@ -738,10 +760,13 @@ func TestRunInnerAndArtifactErrors(t *testing.T) {
 		t.Fatalf("expected nil skills for nonexistent dir, got %v", got)
 	}
 
-	// writeTrialResult when target path is a directory, and readTrialResult invalid JSON.
+	// writeTrialResult when target path is a directory, impossible parent dir, and readTrialResult invalid JSON.
 	dirTarget := t.TempDir()
 	if wErr := writeTrialResult(dirTarget, TrialResult{}); wErr == nil {
 		t.Fatal("expected error writing trial result to directory")
+	}
+	if wErr := writeTrialResult("/dev/null/impossible/trial-result.json", TrialResult{}); wErr == nil {
+		t.Fatal("expected error writing trial result under impossible directory")
 	}
 	badJSON := filepath.Join(t.TempDir(), "bad.json")
 	if wErr := os.WriteFile(badJSON, []byte("{"), 0o644); wErr != nil {
@@ -797,5 +822,143 @@ func TestRunInnerAndArtifactErrors(t *testing.T) {
 		ExecBwrap: func(_ context.Context, _ []string) (int, error) { return 0, nil },
 	}); rErr == nil {
 		t.Fatal("expected error when trial-result.json path is a directory")
+	}
+}
+
+type captureDaemonSpawner struct {
+	gotCfg runner.DaemonConfig
+}
+
+func (s *captureDaemonSpawner) Spawn(_ context.Context, cfg runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
+	s.gotCfg = cfg
+	return nil, nil, nil, nil, errors.New("fake spawn stop")
+}
+
+func TestRunInnerDaemonEnvAndClaudeAuth(t *testing.T) {
+	t.Setenv("PATH", "/custom/go/bin:/usr/bin")
+	t.Setenv("GOPROXY", "file:///run/host-gomodcache/cache/download,https://proxy.golang.org,direct")
+	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test-key")
+	t.Setenv("GEMINI_API_KEY", "gem-test-key")
+	t.Setenv("DATABASE_URL", "postgres://secret-should-not-leak")
+	t.Setenv("RESTATE_PORT", "9080")
+
+	root := t.TempDir()
+	claudeCredSrc := filepath.Join(root, "claude-creds.json")
+	if err := os.WriteFile(claudeCredSrc, []byte(`{"oauth":"tok"}`), 0o600); err != nil {
+		t.Fatalf("write claude creds: %v", err)
+	}
+
+	dataDir := filepath.Join(root, "data")
+	ws := filepath.Join(root, "workspace")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatalf("mkdir workspace: %v", err)
+	}
+
+	spawner := &captureDaemonSpawner{}
+	_, err := RunInner(context.Background(), InnerConfig{
+		Engine:       "claude",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		HomeDir:      filepath.Join(root, "home"),
+		DataDir:      dataDir,
+		AuthFilePath: claudeCredSrc,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(cfg runner.PoolConfig) PoolRunner {
+			return &unifiedPoolAdapter{pool: runner.NewUnifiedProcessPool(cfg, spawner)}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if err == nil {
+		t.Fatal("expected error from fake spawn stop")
+	}
+
+	gotEnv := strings.Join(spawner.gotCfg.Env, "\n")
+	for _, want := range []string{
+		"PATH=/custom/go/bin:/usr/bin",
+		"GOPROXY=file:///run/host-gomodcache/cache/download,https://proxy.golang.org,direct",
+		"ANTHROPIC_API_KEY=sk-ant-test-key",
+	} {
+		if !strings.Contains(gotEnv, want) {
+			t.Fatalf("DaemonConfig.Env missing %q in:\n%s", want, gotEnv)
+		}
+	}
+	for _, forbid := range []string{"GEMINI_API_KEY=", "DATABASE_URL=", "RESTATE_PORT="} {
+		if strings.Contains(gotEnv, forbid) {
+			t.Fatalf("DaemonConfig.Env unexpectedly contained %q in:\n%s", forbid, gotEnv)
+		}
+	}
+
+	seededCreds, readErr := os.ReadFile(filepath.Join(dataDir, "runtimes", "discord", ".claude", ".credentials.json"))
+	if readErr != nil || string(seededCreds) != `{"oauth":"tok"}` {
+		t.Fatalf("seeded claude credentials = %q, err = %v", string(seededCreds), readErr)
+	}
+
+	// Verify missing claude auth file returns an error before spawning.
+	if _, authErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "claude",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		HomeDir:      filepath.Join(root, "home"),
+		DataDir:      dataDir,
+		AuthFilePath: filepath.Join(root, "missing-creds.json"),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	}); authErr == nil {
+		t.Fatal("expected error when claude AuthFilePath does not exist")
+	}
+
+	// Verify agy engine receives GEMINI_API_KEY and omits ANTHROPIC_API_KEY.
+	agySpawner := &captureDaemonSpawner{}
+	if _, agyErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		HomeDir:      filepath.Join(root, "home"),
+		DataDir:      dataDir,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(cfg runner.PoolConfig) PoolRunner {
+			return &unifiedPoolAdapter{pool: runner.NewUnifiedProcessPool(cfg, agySpawner)}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	}); agyErr == nil {
+		t.Fatal("expected error from fake spawn stop")
+	}
+	agyEnv := strings.Join(agySpawner.gotCfg.Env, "\n")
+	if !strings.Contains(agyEnv, "GEMINI_API_KEY=gem-test-key") {
+		t.Fatalf("expected GEMINI_API_KEY in agy DaemonConfig.Env:\n%s", agyEnv)
+	}
+	if strings.Contains(agyEnv, "ANTHROPIC_API_KEY=") {
+		t.Fatalf("did not expect ANTHROPIC_API_KEY in agy DaemonConfig.Env:\n%s", agyEnv)
+	}
+
+	// Verify buildInnerPoolEnv ignores malformed entries without '='.
+	baseEnv, extraEnv := buildInnerPoolEnv("agy", []string{"MALFORMED_ENTRY", "PATH=/bin", "GEMINI_API_KEY=k1"})
+	if !slices.Contains(baseEnv, "PATH=/bin") || !slices.Contains(extraEnv, "GEMINI_API_KEY=k1") {
+		t.Fatalf("unexpected buildInnerPoolEnv result: base=%v extra=%v", baseEnv, extraEnv)
+	}
+}
+
+func TestClearHookGuardArtifactsInvalidMuseJSON(t *testing.T) {
+	t.Parallel()
+
+	museBadJSONRoot := t.TempDir()
+	museBadJSONPath := filepath.Join(museBadJSONRoot, ".config", "muse", "settings.json")
+	if mkErr := os.MkdirAll(filepath.Dir(museBadJSONPath), 0o755); mkErr != nil {
+		t.Fatalf("mkdir muse bad json dir: %v", mkErr)
+	}
+	if wErr := os.WriteFile(museBadJSONPath, []byte("{"), 0o644); wErr != nil {
+		t.Fatalf("write muse bad json: %v", wErr)
+	}
+	if cErr := ClearHookGuardArtifacts(museBadJSONRoot, ""); cErr == nil {
+		t.Fatal("expected error when muse settings.json is invalid JSON")
 	}
 }

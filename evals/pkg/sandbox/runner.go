@@ -314,12 +314,22 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	}
 
 	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
+	if engine == config.EngineClaude && strings.TrimSpace(cfg.AuthFilePath) != "" {
+		credDest := filepath.Join(runtimeHome, ".claude", ".credentials.json")
+		if err := copyFile(strings.TrimSpace(cfg.AuthFilePath), credDest, 0o600); err != nil {
+			return TrialResult{}, fmt.Errorf("seed claude credentials: %w", err)
+		}
+	}
+
+	baseEnv, extraEnv := buildInnerPoolEnv(engine, os.Environ())
 	pool := deps.NewPool(runner.PoolConfig{
 		Engine:           engine,
 		Model:            strings.TrimSpace(cfg.Model),
 		DefaultModel:     strings.TrimSpace(cfg.Model),
 		Cwd:              workspaceDir,
 		GeminiHomeDir:    runtimeHome,
+		Env:              baseEnv,
+		ExtraEnv:         extraEnv,
 		Timezone:         "UTC",
 		HandshakeTimeout: defaultHandshakeTimeout,
 	})
@@ -493,4 +503,62 @@ func execBwrapCommand(ctx context.Context, bin string, args []string) (int, erro
 		return exitErr.ExitCode(), err
 	}
 	return 1, err
+}
+
+var stackEndpointEnvKeys = map[string]struct{}{
+	"DATABASE_URL":          {},
+	"NATS_URL":              {},
+	"RESTATE_INGRESS_URL":   {},
+	"RESTATE_ADMIN_URL":     {},
+	"RESTATE_ADVERTISE_URL": {},
+	"RESTATE_PORT":          {},
+	"HTTP_PORT":             {},
+}
+
+func buildInnerPoolEnv(engine string, environ []string) ([]string, []string) {
+	allAuthKeys := make(map[string]struct{})
+	for _, keys := range engineAuthEnvAllowlist {
+		for _, k := range keys {
+			allAuthKeys[k] = struct{}{}
+		}
+	}
+
+	activeVals := make(map[string]string)
+	activeSet := make(map[string]struct{})
+	for _, k := range engineAuthEnvAllowlist[engine] {
+		activeSet[k] = struct{}{}
+	}
+	for _, e := range environ {
+		k, v, ok := strings.Cut(e, "=")
+		if !ok {
+			continue
+		}
+		upper := strings.ToUpper(strings.TrimSpace(k))
+		if _, want := activeSet[upper]; want {
+			activeVals[upper] = strings.TrimSpace(v)
+		}
+	}
+
+	filtered := runner.FilterAgyBaseEnv(environ)
+	baseEnv := make([]string, 0, len(filtered))
+	for _, e := range filtered {
+		if k, _, ok := strings.Cut(e, "="); ok {
+			upper := strings.ToUpper(strings.TrimSpace(k))
+			if _, skip := stackEndpointEnvKeys[upper]; skip {
+				continue
+			}
+			if _, skip := allAuthKeys[upper]; skip {
+				continue
+			}
+		}
+		baseEnv = append(baseEnv, e)
+	}
+
+	var extraEnv []string
+	for _, k := range engineAuthEnvAllowlist[engine] {
+		if v := activeVals[k]; v != "" {
+			extraEnv = append(extraEnv, k+"="+v)
+		}
+	}
+	return baseEnv, extraEnv
 }

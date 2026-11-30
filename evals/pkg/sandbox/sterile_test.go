@@ -3,6 +3,7 @@ package sandbox
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -505,25 +506,137 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 		t.Fatalf("copied extra.md = %q, err = %v", string(copiedExtra), rErr)
 	}
 
-	// OutputDir that is an existing file fails cleaning sterile-share.
-	fileOut := filepath.Join(t.TempDir(), "not-a-dir")
-	if wErr := os.WriteFile(fileOut, []byte("x"), 0o644); wErr != nil {
-		t.Fatalf("write fileOut: %v", wErr)
-	}
-	if _, oErr := PrepareSterileTree(TrialConfig{
-		Engine:          "agy",
-		Mode:            ModeControl,
-		SpecPath:        specFile,
-		OutputDir:       fileOut,
-		SourceAerialDir: fileLinkSkill,
-	}); oErr == nil {
-		t.Fatal("expected error when OutputDir is a regular file")
-	}
-
 	if cErr := copyFile(specFile, "/dev/null/sub/file", 0o644); cErr == nil {
 		t.Fatal("expected copyFile error for impossible destination")
 	}
+	if cErr := copyFile(t.TempDir(), filepath.Join(t.TempDir(), "out"), 0o644); cErr == nil {
+		t.Fatal("expected copyFile error when source is a directory")
+	}
 	if dErr := copyDirRecursive(filepath.Join(t.TempDir(), "missing"), t.TempDir()); dErr == nil {
 		t.Fatal("expected copyDirRecursive error for missing source")
+	}
+}
+
+func TestPrepareSterileTreeOwnershipAndSpecPreload(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "req.md")
+	if err := os.WriteFile(specFile, []byte("# Spec"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+
+	// Unmarked non-empty workspace directory must not be deleted.
+	unownedOut := filepath.Join(t.TempDir(), "unowned")
+	existingFile := filepath.Join(unownedOut, "workspace", "keep.txt")
+	if err := os.MkdirAll(filepath.Dir(existingFile), 0o755); err != nil {
+		t.Fatalf("mkdir unowned workspace: %v", err)
+	}
+	if err := os.WriteFile(existingFile, []byte("precious"), 0o644); err != nil {
+		t.Fatalf("write existing file: %v", err)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       unownedOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when OutputDir has non-empty workspace without ownership marker")
+	}
+	if got, err := os.ReadFile(existingFile); err != nil || string(got) != "precious" {
+		t.Fatalf("existing file was modified or deleted: got=%q err=%v", string(got), err)
+	}
+
+	// Unmarked file at workspace path (not a directory) must also be rejected.
+	fileAtWSOut := filepath.Join(t.TempDir(), "file-at-ws")
+	if err := os.MkdirAll(fileAtWSOut, 0o755); err != nil {
+		t.Fatalf("mkdir file-at-ws: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(fileAtWSOut, "workspace"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("write file at workspace: %v", err)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       fileAtWSOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when workspace path is a regular file without ownership marker")
+	}
+
+	// Directory at ownership marker path must be rejected.
+	dirMarkerOut := filepath.Join(t.TempDir(), "dir-marker")
+	if err := os.MkdirAll(filepath.Join(dirMarkerOut, sterileOwnerMarker), 0o755); err != nil {
+		t.Fatalf("mkdir dir marker: %v", err)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       dirMarkerOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when ownership marker is a directory")
+	}
+
+	// Unmarked non-empty sterile-share directory must not be deleted.
+	unownedShareOut := filepath.Join(t.TempDir(), "unowned-share")
+	existingShareFile := filepath.Join(unownedShareOut, "sterile-share", "keep.txt")
+	if err := os.MkdirAll(filepath.Dir(existingShareFile), 0o755); err != nil {
+		t.Fatalf("mkdir unowned share: %v", err)
+	}
+	if err := os.WriteFile(existingShareFile, []byte("keep"), 0o644); err != nil {
+		t.Fatalf("write existing share file: %v", err)
+	}
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       unownedShareOut,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected error when sterile-share is non-empty without ownership marker")
+	}
+
+	// Runner-owned OutputDir is cleaned on reuse, and a spec inside workspace/ is preloaded before cleanup.
+	testPrepareSterileTreeReuseAndSpecPreload(t, srcAerial, specFile)
+}
+
+func testPrepareSterileTreeReuseAndSpecPreload(t *testing.T, srcAerial, specFile string) {
+	t.Helper()
+	ownedOut := filepath.Join(t.TempDir(), "owned")
+	paths1, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       ownedOut,
+		SourceAerialDir: srcAerial,
+	})
+	if err != nil {
+		t.Fatalf("first PrepareSterileTree failed: %v", err)
+	}
+	staleFile := filepath.Join(paths1.WorkspaceDir, "stale.go")
+	if wErr := os.WriteFile(staleFile, []byte("package main"), 0o644); wErr != nil {
+		t.Fatalf("write stale file: %v", wErr)
+	}
+	prevSpec := filepath.Join(paths1.WorkspaceDir, "requirements.md")
+	paths2, err := PrepareSterileTree(TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        prevSpec,
+		OutputDir:       ownedOut,
+		SourceAerialDir: srcAerial,
+	})
+	if err != nil {
+		t.Fatalf("reuse PrepareSterileTree with spec inside workspace failed: %v", err)
+	}
+	if _, statErr := os.Stat(staleFile); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected stale file to be removed on reuse, stat err=%v", statErr)
+	}
+	gotSpec, err := os.ReadFile(filepath.Join(paths2.WorkspaceDir, "requirements.md"))
+	if err != nil || string(gotSpec) != "# Spec" {
+		t.Fatalf("reused requirements.md = %q, err = %v", string(gotSpec), err)
 	}
 }
