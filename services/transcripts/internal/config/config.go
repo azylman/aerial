@@ -87,7 +87,11 @@ func ResolveConfigPath(fallbackPath string) string {
 
 // LoadConfig loads configuration from path using DATABASE_URL from the environment.
 func LoadConfig(path string) (*Config, error) {
-	return LoadConfigFile(path, httpkit.BuildPostgresDSN(os.Getenv, "aerial"))
+	dbURL, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return LoadConfigFile(path, dbURL)
 }
 
 // LoadConfigFile loads and strictly validates configuration from a YAML file and secrets.
@@ -118,7 +122,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		} `yaml:"embedder"`
 		Summarizer SummarizerConfig `yaml:"summarizer"`
 	}
-	if err := yaml.Unmarshal(data, &ycfg); err != nil {
+	if err = yaml.Unmarshal(data, &ycfg); err != nil {
 		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
 	}
 	port := strings.TrimSpace(ycfg.Port)
@@ -130,10 +134,14 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		stack = DefaultStack
 	}
 	auth := ycfg.Auth
-	if err := k8sauth.ApplyEnvOverride(&auth, os.Getenv); err != nil {
+	if err = k8sauth.ApplyEnvOverride(&auth, os.Getenv); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	databaseURL := strutil.FirstNonEmpty(dbURL, httpkit.BuildPostgresDSN(os.Getenv, "aerial"), ycfg.DatabaseURL)
+	envDB, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	databaseURL := strutil.FirstNonEmpty(dbURL, envDB, ycfg.DatabaseURL)
 	if databaseURL == "" {
 		return nil, fmt.Errorf("config: database connection string is required")
 	}

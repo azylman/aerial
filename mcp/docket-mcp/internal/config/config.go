@@ -104,7 +104,9 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 		return nil, err
 	}
 
-	applyEnvOverrides(cfg, getenv)
+	if err := applyEnvOverrides(cfg, getenv); err != nil {
+		return nil, err
+	}
 	return cfg, nil
 }
 
@@ -142,7 +144,7 @@ func loadConfigFile(resolved string, cfg *Config) error {
 	return nil
 }
 
-func applyEnvOverrides(cfg *Config, getenv func(string) string) {
+func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 	if p := strings.TrimSpace(getenv("PORT")); p != "" {
 		cfg.Port = p
 	}
@@ -160,7 +162,11 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) {
 			cfg.DefaultProjectID = pid
 		}
 	}
-	if dsn := httpkit.BuildPostgresDSN(getenv, "docket"); dsn != "" {
+	dsn, err := httpkit.BuildPostgresDSN(getenv, "docket")
+	if err != nil {
+		return err
+	}
+	if dsn != "" {
 		cfg.DatabaseURL = dsn
 	}
 	if ob := strings.TrimSpace(getenv("OLLAMA_BASE_URL")); ob != "" {
@@ -169,6 +175,7 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) {
 	if om := strings.TrimSpace(getenv("OLLAMA_MODEL")); om != "" {
 		cfg.Ollama.Model = om
 	}
+	return nil
 }
 
 // TaskNode represents a task graph node with relations.

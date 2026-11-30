@@ -55,7 +55,11 @@ type Config struct {
 
 // LoadConfig loads configuration from path using DATABASE_URL from the environment.
 func LoadConfig(path string) (*Config, error) {
-	return LoadConfigFile(path, httpkit.BuildPostgresDSN(os.Getenv, "aerial"))
+	dbURL, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return LoadConfigFile(path, dbURL)
 }
 
 // LoadConfigFile loads and validates the YAML config from path.
@@ -101,7 +105,11 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 
 	cleanDB := strings.TrimSpace(dbURL)
 	if cleanDB == "" {
-		cleanDB = httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+		var dsnErr error
+		cleanDB, dsnErr = httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+		if dsnErr != nil {
+			return nil, fmt.Errorf("config: %w", dsnErr)
+		}
 	}
 	if cleanDB == "" {
 		return nil, fmt.Errorf("config: database connection string is required")

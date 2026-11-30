@@ -23,7 +23,11 @@ var (
 )
 
 func main() {
-	cfg := loadConfigFn(os.Getenv)
+	cfg, err := loadConfigFn(os.Getenv)
+	if err != nil {
+		exitFn("[vanadis-restate] Error: %v", err)
+		return
+	}
 	cfg.Environ = os.Environ()
 	settings, err := app.ReadServiceSettings(cfg.ServiceConfigPath, readFileFn)
 	if err != nil {

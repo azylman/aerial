@@ -1154,7 +1154,7 @@ func WithSharedSecretsLookup(primary func(string) string, secretsPath string) fu
 	}
 }
 
-func buildPostgresDSN(lookup func(string) string) string {
+func buildPostgresDSN(lookup func(string) string) (string, error) {
 	return httpkit.BuildPostgresDSN(lookup, "aerial")
 }
 
@@ -1177,9 +1177,9 @@ func overrideEnvDuration(dst *time.Duration, lookup func(string) string, key str
 	}
 }
 
-func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) {
+func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) error {
 	if data == nil {
-		return
+		return nil
 	}
 	if lookup == nil {
 		lookup = func(string) string { return "" }
@@ -1195,7 +1195,11 @@ func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) {
 	overrideEnvStr(&data.SystemPrompt, lookup, "SYSTEM_PROMPT")
 	overrideEnvStr(&data.DiscordToken, lookup, "DISCORD_TOKEN", "DISCORD_BOT_TOKEN")
 	overrideEnvStr(&data.GitHubPAT, lookup, "GITHUB_PAT")
-	if dsn := buildPostgresDSN(lookup); dsn != "" {
+	dsn, err := buildPostgresDSN(lookup)
+	if err != nil {
+		return err
+	}
+	if dsn != "" {
 		data.DatabaseURL = dsn
 	}
 	overrideEnvStr(&data.Model, lookup, "AGY_MODEL")
@@ -1225,6 +1229,7 @@ func applyEnvironmentOverrides(data *ConfigData, lookup func(string) string) {
 	overrideEnvStr(&data.RestateAdminURL, lookup, "RESTATE_ADMIN_URL")
 	overrideEnvDuration(&data.DaemonIdleTimeout, lookup, "DAEMON_IDLE_TIMEOUT", false)
 	overrideEnvDuration(&data.MaxBackgroundTaskDuration, lookup, "MAX_BACKGROUND_TASK_DURATION", false)
+	return nil
 }
 
 var activeGlobalConfig = NewFromData(DefaultConfigData())
@@ -1332,7 +1337,9 @@ func LoadConfigFromLookup(lookup func(string) string, paths ...string) (*Config,
 		return nil, fmt.Errorf("no configuration file found in search paths: %v", paths)
 	}
 
-	applyEnvironmentOverrides(data, lookup)
+	if err := applyEnvironmentOverrides(data, lookup); err != nil {
+		return nil, err
+	}
 	log.Printf("[Config] Successfully loaded configuration from %s (model=%s, timezone=%s, channel=%s)",
 		loadedPath, data.Model, data.Timezone, data.SystemChannel)
 	return NewFromData(data), nil

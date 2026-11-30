@@ -959,7 +959,9 @@ func assertEnvOverrideExtended(t *testing.T, data *ConfigData, tc envOverrideCas
 func assertEnvOverrideCase(t *testing.T, tc envOverrideCase) {
 	t.Helper()
 	data := DefaultConfigData()
-	applyEnvironmentOverrides(data, mapLookup(tc.envMap))
+	if err := applyEnvironmentOverrides(data, mapLookup(tc.envMap)); err != nil {
+		t.Fatalf("applyEnvironmentOverrides() unexpected error: %v", err)
+	}
 	assertEnvOverrideBasic(t, data, tc)
 	assertEnvOverrideExtended(t, data, tc)
 }
@@ -993,12 +995,13 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 		name     string
 		envMap   map[string]string
 		expected string
+		wantErr  string
 	}{
 		{name: "unset host returns empty", envMap: map[string]string{}, expected: ""},
 		{
-			name:     "host only uses defaults",
-			envMap:   map[string]string{"POSTGRES_HOST": "db.internal"},
-			expected: "postgres://aerial:aerial_secure_pass@db.internal:5432/aerial?sslmode=disable",
+			name:    "host only fails fast without password",
+			envMap:  map[string]string{"POSTGRES_HOST": "db.internal"},
+			wantErr: "POSTGRES_PASSWORD is required when POSTGRES_HOST is set",
 		},
 		{
 			name: "full custom postgres overrides",
@@ -1022,7 +1025,19 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 	}
 	for _, tc := range dsnTests {
 		t.Run("dsn_"+tc.name, func(t *testing.T) {
-			got := buildPostgresDSN(mapLookup(tc.envMap))
+			got, err := buildPostgresDSN(mapLookup(tc.envMap))
+			if tc.wantErr != "" {
+				if err == nil || err.Error() != tc.wantErr {
+					t.Fatalf("buildPostgresDSN() err = %v, want %q", err, tc.wantErr)
+				}
+				if got != "" {
+					t.Errorf("buildPostgresDSN() = %q, want empty on error", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("buildPostgresDSN() unexpected error: %v", err)
+			}
 			if got != tc.expected {
 				t.Errorf("buildPostgresDSN() = %q, want %q", got, tc.expected)
 			}
@@ -1082,8 +1097,12 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 		})
 	}
 
-	applyEnvironmentOverrides(nil, mapLookup(nil))
-	applyEnvironmentOverrides(DefaultConfigData(), nil)
+	if err := applyEnvironmentOverrides(nil, mapLookup(nil)); err != nil {
+		t.Fatalf("applyEnvironmentOverrides(nil, ...) unexpected error: %v", err)
+	}
+	if err := applyEnvironmentOverrides(DefaultConfigData(), nil); err != nil {
+		t.Fatalf("applyEnvironmentOverrides(..., nil) unexpected error: %v", err)
+	}
 }
 
 func assertConfigBasics(t *testing.T, nilCfg *Config) {

@@ -50,7 +50,7 @@ type RestateConfig struct {
 }
 
 // LoadConfig loads configuration from an optional YAML file (CONFIG_PATH) with environment variable overrides.
-func LoadConfig(configPath string) Config {
+func LoadConfig(configPath string) (Config, error) {
 	var fileCfg VanadisYAMLConfig
 	target := strings.TrimSpace(configPath)
 	if fi, err := os.Stat(target); err != nil || fi.Size() == 0 {
@@ -66,7 +66,11 @@ func LoadConfig(configPath string) Config {
 			}
 		}
 	}
-	pgURL := strutil.FirstNonEmpty(httpkit.BuildPostgresDSN(os.Getenv, "aerial"), strings.TrimSpace(fileCfg.PostgresURL))
+	envDSN, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	if err != nil {
+		return Config{}, err
+	}
+	pgURL := strutil.FirstNonEmpty(envDSN, strings.TrimSpace(fileCfg.PostgresURL))
 	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("ERI_URL"), fileCfg.EriURL)), "/")
 	authEnabled := fileCfg.Auth.Enabled || strings.EqualFold(os.Getenv("K8S_AUTH_ENABLED"), "true") || strings.EqualFold(os.Getenv("AUTH_ENABLED"), "true")
 	authCfg := fileCfg.Auth
@@ -82,11 +86,11 @@ func LoadConfig(configPath string) Config {
 		ConfigPath:   strings.TrimSpace(configPath),
 		DeployUIURL:  strings.TrimRight(strings.TrimSpace(fileCfg.DeployUIURL), "/"),
 		Auth:         authCfg,
-	}
+	}, nil
 }
 
 // LoadConfigFromEnv initializes configuration from environment variables with optional CONFIG_PATH fallback.
-func LoadConfigFromEnv() Config { return LoadConfig(os.Getenv("CONFIG_PATH")) }
+func LoadConfigFromEnv() (Config, error) { return LoadConfig(os.Getenv("CONFIG_PATH")) }
 
 // LoadRestateConfig loads Restate configuration from an optional YAML file with environment variable overrides.
 func LoadRestateConfig(configPath string) RestateConfig {
