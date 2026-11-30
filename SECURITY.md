@@ -29,8 +29,20 @@ Security reports are in scope for all components in `azylman/aerial`, including:
 - **Kubernetes Manifests**: RBAC permissions, network policies, pod security contexts, and External Secrets Operator integrations in `k8s/`.
 - **GitHub Actions Workflows**: Workflow permissions, token scoping, and pull request target handling in `.github/workflows/`.
 
+## Trust Model & Out of Scope
+
+Aerial is designed as a **self-hosted, single-operator (or trusted-household) system** where configured administrators (`admin_users`) are trusted principals with intentional access to infrastructure, agent tools, and cluster operations.
+
+The following are generally **out of scope** unless they demonstrate a concrete privilege-escalation or boundary bypass:
+
+- **Expected Admin Capabilities**: Actions performed by an authenticated admin user (such as executing shell commands, editing repositories, or invoking privileged MCP tools).
+- **Operator Misconfiguration**: Exposing internal-only LAN services (such as log/trace stores, Restate admin, or unauthenticated internal endpoints) directly to the public internet, or disabling default authentication, TLS, or RBAC controls.
+- **Third-Party Upstream Issues**: Vulnerabilities solely in upstream LLM providers, Kubernetes, or third-party dependencies without an Aerial-specific exploit path.
+- **Low-Signal / Automated Reports**: Unverified scanner dumps, theoretical findings without a working proof of concept, or denial-of-service/rate-limit reports against self-hosted deployments.
+
 ## Triage & Disclosure Expectations
 
 - **Acknowledgement**: Reports are reviewed on a best-effort basis, typically within a few days.
 - **Coordination**: We will work with you through the private GitHub Security Advisory thread to validate the issue, develop a fix, and coordinate disclosure once a patch is merged to `main`.
 - **Credit**: Reporters will be credited in the advisory unless they prefer to remain anonymous.
+- **No Bug Bounty**: `azylman/aerial` is a community open-source project and does not currently offer paid bug bounties or monetary rewards.
