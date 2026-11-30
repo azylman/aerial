@@ -126,6 +126,7 @@ func TestStepUnmarshalJSON(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
+		initial  Step
 		raw      string
 		wantStep Step
 		wantErr  bool
@@ -141,9 +142,10 @@ func TestStepUnmarshalJSON(t *testing.T) {
 			wantStep: Step{Stage: StageInProgress, Tag: "aerial", Label: "Run tests"},
 		},
 		{
-			name:     "null leaves zero value",
+			name:     "null leaves existing value unchanged",
+			initial:  Step{Stage: StagePending, Label: "Existing"},
 			raw:      `null`,
-			wantStep: Step{},
+			wantStep: Step{Stage: StagePending, Label: "Existing"},
 		},
 		{
 			name:    "invalid type fails",
@@ -155,7 +157,7 @@ func TestStepUnmarshalJSON(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var got Step
+			got := tc.initial
 			err := json.Unmarshal([]byte(tc.raw), &got)
 			if tc.wantErr {
 				assert.Error(t, err)
