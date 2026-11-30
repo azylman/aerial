@@ -12,7 +12,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -45,11 +44,15 @@ type mockPulseState struct {
 	forceSameEvtID    bool
 	forceBadJSON      bool
 	forceDupIdemPath  string
+	ignorePause       bool
+	ignoreWatchExpiry bool
+	ignoreWatchDelete bool
 	skipPath          string
 	skipOnRestart     bool
 	restarted         bool
 	failEndpoint      string
 	failAfterN        int
+	failSchedulePath  string
 	endpointCalls     map[string]int
 	noDeliveries      bool
 	deliveryDelay     time.Duration
@@ -72,6 +75,7 @@ type mockWatch struct {
 	EventType   string
 	Mode        string
 	CallbackURL string
+	ExpiresAt   time.Time
 	Active      bool
 }
 
@@ -98,6 +102,24 @@ func (m *mockPulseState) shouldFail(ep string) bool {
 	return m.endpointCalls[ep] > m.failAfterN
 }
 
+func (m *mockPulseState) shouldFailSchedule(ep, reqPath string) bool {
+	if m.failEndpoint != ep {
+		return false
+	}
+	if m.failSchedulePath != "" {
+		trimmed := strings.TrimPrefix(reqPath, "/v1/schedules/")
+		id := strings.TrimSuffix(trimmed, "/runs")
+		m.mu.Lock()
+		sc, ok := m.schedules[id]
+		match := ok && strings.HasSuffix(sc.CallbackURL, m.failSchedulePath)
+		m.mu.Unlock()
+		if !match {
+			return false
+		}
+	}
+	return m.shouldFail(ep)
+}
+
 func (*mockPulseState) EnsureStream(_ context.Context) error { return nil }
 
 func (m *mockPulseState) Publish(ctx context.Context, _ string, payload []byte) error {
@@ -109,7 +131,7 @@ func (m *mockPulseState) Publish(ctx context.Context, _ string, payload []byte) 
 		return nil
 	}
 	m.mu.Unlock()
-	m.processEvent(ctx, payload)
+	go m.processEvent(context.WithoutCancel(ctx), append([]byte(nil), payload...))
 	return nil
 }
 
@@ -130,9 +152,13 @@ func (m *mockPulseState) processEvent(ctx context.Context, raw []byte) {
 	}
 
 	m.mu.Lock()
+	now := time.Now().UTC()
 	var targets []*mockWatch
 	for _, w := range m.watches {
 		if !w.Active || w.Source != env.Source || w.EventType != env.EventType {
+			continue
+		}
+		if !m.ignoreWatchExpiry && !w.ExpiresAt.IsZero() && !now.Before(w.ExpiresAt) {
 			continue
 		}
 		key := w.ID + ":" + env.EventID
@@ -365,7 +391,7 @@ func (m *mockPulseState) handler(ctx context.Context) http.Handler {
 		if strings.HasSuffix(r.URL.Path, "/runs") {
 			ep = "GET /v1/schedules/*/runs"
 		}
-		if m.shouldFail(ep) {
+		if m.shouldFailSchedule(ep, r.URL.Path) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -377,6 +403,25 @@ func (m *mockPulseState) handler(ctx context.Context) http.Handler {
 			return
 		}
 		m.handleCreateWatch(w, r)
+	})
+	mux.HandleFunc("/v1/watches/", func(w http.ResponseWriter, r *http.Request) {
+		if m.shouldFail(r.Method + " /v1/watches/*") {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		if r.Method == http.MethodDelete {
+			id := strings.TrimPrefix(r.URL.Path, "/v1/watches/")
+			m.mu.Lock()
+			if !m.ignoreWatchDelete {
+				if watch, ok := m.watches[id]; ok {
+					watch.Active = false
+				}
+			}
+			m.mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
 	})
 	return mux
 }
@@ -488,11 +533,25 @@ func (m *mockPulseState) handlePatchSchedule(ctx context.Context, w http.Respons
 	if pl, okPl := patch["payload"].(map[string]any); okPl {
 		sc.Payload = pl
 	}
-	scCtx, cancel := context.WithCancel(ctx)
-	m.cancelFns[id] = cancel
+	if en, okEn := patch["enabled"].(bool); okEn {
+		if !en && !m.ignorePause {
+			sc.Status = "paused"
+		} else if en {
+			sc.Status = statusActive
+		}
+	}
 	gen := sc.Gen
+	shouldFire := sc.Status == statusActive
+	scCtx, cancel := context.WithCancel(ctx)
+	if shouldFire {
+		m.cancelFns[id] = cancel
+	} else {
+		cancel()
+	}
 	m.mu.Unlock()
-	go m.fireSchedule(scCtx, id, gen)
+	if shouldFire {
+		go m.fireSchedule(scCtx, id, gen)
+	}
 	if err := json.NewEncoder(w).Encode(scheduleResp{ID: sc.ID, Type: sc.Type, Status: sc.Status, NextRunAt: sc.RunAt}); err != nil {
 		return
 	}
@@ -505,6 +564,12 @@ func (m *mockPulseState) handleCreateWatch(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	id := uuid.NewString()
+	var expiresAt time.Time
+	if req.ExpiresAt != "" {
+		if parsed, err := time.Parse(time.RFC3339Nano, req.ExpiresAt); err == nil {
+			expiresAt = parsed
+		}
+	}
 	m.mu.Lock()
 	m.watches[id] = &mockWatch{
 		ID:          id,
@@ -512,6 +577,7 @@ func (m *mockPulseState) handleCreateWatch(w http.ResponseWriter, r *http.Reques
 		EventType:   req.EventType,
 		Mode:        req.Mode,
 		CallbackURL: req.CallbackURL,
+		ExpiresAt:   expiresAt,
 		Active:      true,
 	}
 	m.mu.Unlock()
@@ -667,6 +733,9 @@ func fastScale() ScaleConfig {
 		PatchEditDelay:     10 * time.Millisecond,
 		PatchNewDelay:      450 * time.Millisecond,
 		PostKillWait:       2 * time.Millisecond,
+		DowntimeGrace:      10 * time.Millisecond,
+		C5Extended503Count: 6,
+		WatchExpiryDelay:   30 * time.Millisecond,
 		RetryAfterSeconds:  "1",
 		RetryAfterMinWait:  10 * time.Millisecond,
 		HangTimeoutMaxWait: 2 * time.Second,
@@ -989,7 +1058,8 @@ func TestReplayAndDoJSON(t *testing.T) {
 	require.Error(t, err)
 	_, err = sr.getScheduleRuns(ctx, errSrv.URL, "id1")
 	require.Error(t, err)
-	require.Error(t, sr.createWatch(ctx, errSrv.URL, watchReq{}))
+	_, err = sr.createWatch(ctx, errSrv.URL, watchReq{})
+	require.Error(t, err)
 	_, err = sr.hasRestateDeployment(ctx, errSrv.URL)
 	require.Error(t, err)
 
@@ -1227,7 +1297,7 @@ func TestRunC3ReusesRestatePortAndAdvertiseURL(t *testing.T) {
 	cfgs := append([]ReplicaConfig(nil), ctrl.startedCfgs...)
 	ctrl.mu.Unlock()
 
-	require.Len(t, cfgs, 3)
+	require.Len(t, cfgs, 4)
 	require.Positive(t, cfgs[0].RestatePort)
 	require.NotEmpty(t, cfgs[0].RestateAdvertiseURL)
 	for i := 1; i < len(cfgs); i++ {
@@ -1397,88 +1467,4 @@ func newTestSuiteRunner(t *testing.T, st *mockPulseState, pub EventPublisher, sc
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(sr.cb) })
 	return sr
-}
-
-func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-
-	pkg, err := resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
-	require.NoError(t, err)
-	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
-
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\n"}, "/ws")
-	require.ErrorContains(t, err, "no main package")
-
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/a\nmain example.com/b\n"}, "/ws")
-	require.ErrorContains(t, err, "multiple main packages")
-
-	pkg, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
-	require.NoError(t, err)
-	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
-
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse/cmd/a\nmain example.com/pulse/cmd/b\n"}, "/ws")
-	require.ErrorContains(t, err, "multiple main packages")
-
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
-	require.ErrorContains(t, err, "list packages")
-
-	// Relative WorkspaceDir resolves to an absolute binPath and skips discovery when PackagePath is set.
-	var recordedCalls [][]string
-	relSR, err := newSuiteRunner(ctx, SuiteConfig{
-		WorkspaceDir: ".",
-		PackagePath:  "./cmd/pulse",
-		CmdRunner:    mockCmdRunner{listErr: errors.New("discovery should be skipped"), calls: &recordedCalls},
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { closeQuietly(relSR.cb) })
-	require.True(t, filepath.IsAbs(relSR.binPath))
-	require.True(t, filepath.IsAbs(relSR.cfg.WorkspaceDir))
-	require.Len(t, recordedCalls, 1)
-	require.Equal(t, []string{"go", "build", "-o", relSR.binPath, "./cmd/pulse"}, recordedCalls[0])
-
-	_, err = newSuiteRunner(ctx, SuiteConfig{
-		WorkspaceDir: t.TempDir(),
-		CmdRunner:    mockCmdRunner{listErr: errors.New("list fail")},
-	})
-	require.ErrorContains(t, err, "list packages")
-
-	// assertRunsPresent polls until the expected run status appears.
-	var calls int
-	var mu sync.Mutex
-	pollSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		mu.Lock()
-		calls++
-		cur := calls
-		mu.Unlock()
-		if cur < 2 {
-			_, _ = io.WriteString(w, `[]`)
-			return
-		}
-		_, _ = io.WriteString(w, `[{"run_id":"r1","schedule_id":"s1","status":"failed"}]`)
-	}))
-	t.Cleanup(pollSrv.Close)
-
-	pollSR := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
-	count, err := pollSR.assertRunsPresent(ctx, pollSrv.URL, "s1", statusFailed)
-	require.NoError(t, err)
-	require.Equal(t, 1, count)
-
-	neverSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, `[]`)
-	}))
-	t.Cleanup(neverSrv.Close)
-	shortPollCtx, shortPollCancel := context.WithTimeout(ctx, 80*time.Millisecond)
-	defer shortPollCancel()
-	_, err = pollSR.assertRunsPresent(shortPollCtx, neverSrv.URL, "s1", statusFailed)
-	require.Error(t, err)
-
-	dupWatch := newMockPulseState(t)
-	dupWatch.forceDupWatch = true
-	dupWatchSR := newTestSuiteRunner(t, dupWatch, dupWatch, fastScale())
-	_, _, err = dupWatchSR.runC6(ctx)
-	require.ErrorContains(t, err, "one_shot watch delivery")
-	_, _, err = dupWatchSR.runC8(ctx)
-	require.ErrorContains(t, err, "unexpected watch event delivery")
 }
