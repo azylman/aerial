@@ -9,15 +9,16 @@ import (
 )
 
 const (
-	defaultBwrapPath  = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
-	bwrapHomeDir      = "/tmp/eval-home"
-	bwrapGoPath       = "/tmp/go"
-	bwrapGoModCache   = "/tmp/go/pkg/mod"
-	bwrapGoCache      = "/tmp/gocache"
-	bwrapHostModCache = "/run/host-gomodcache"
-	bwrapTmpfsFlag    = "--tmpfs"
-	sterileShareMount = "/share"
-	bwrapSelfBinPath  = "/run/eval-runner"
+	defaultBwrapPath   = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
+	bwrapHomeDir       = "/tmp/eval-home"
+	bwrapGoPath        = "/tmp/go"
+	bwrapGoModCache    = "/tmp/go/pkg/mod"
+	bwrapGoCache       = "/tmp/gocache"
+	bwrapHostModCache  = "/run/host-gomodcache"
+	bwrapTmpfsFlag     = "--tmpfs"
+	bwrapROBindTryFlag = "--ro-bind-try"
+	sterileShareMount  = "/share"
+	bwrapSelfBinPath   = "/run/eval-runner"
 )
 
 var maskedPrefixes = []string{
@@ -79,9 +80,20 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		"--unshare-pid",
 		"--die-with-parent",
 		"--new-session",
-		"--ro-bind", "/", "/",
+		bwrapTmpfsFlag, "/",
+		bwrapROBindTryFlag, "/usr", "/usr",
+		bwrapROBindTryFlag, "/bin", "/bin",
+		bwrapROBindTryFlag, "/sbin", "/sbin",
+		bwrapROBindTryFlag, "/lib", "/lib",
+		bwrapROBindTryFlag, "/lib64", "/lib64",
+		bwrapROBindTryFlag, "/etc", "/etc",
+		bwrapROBindTryFlag, "/opt", "/opt",
+		bwrapROBindTryFlag, "/nix", "/nix",
+		bwrapROBindTryFlag, "/var/lib", "/var/lib",
 		"--dev", "/dev",
 		"--proc", "/proc",
+		bwrapTmpfsFlag, "/run",
+		bwrapROBindTryFlag, "/run/systemd/resolve", "/run/systemd/resolve",
 		bwrapTmpfsFlag, "/app",
 		bwrapTmpfsFlag, sterileShareMount,
 		bwrapTmpfsFlag, "/secrets",

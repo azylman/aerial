@@ -42,9 +42,13 @@ func TestBuildBwrapArgs(t *testing.T) {
 				"--unshare-pid",
 				"--die-with-parent",
 				"--new-session",
-				"--ro-bind / /",
+				"--tmpfs /",
+				"--ro-bind-try /usr /usr",
+				"--ro-bind-try /etc /etc",
 				"--dev /dev",
 				"--proc /proc",
+				"--tmpfs /run",
+				"--ro-bind-try /run/systemd/resolve /run/systemd/resolve",
 				"--tmpfs /app",
 				"--tmpfs /share",
 				"--tmpfs /secrets",
@@ -123,8 +127,8 @@ func TestBuildBwrapArgs(t *testing.T) {
 			if strings.Contains(joined, "--unshare-net") {
 				t.Fatalf("bwrap args must not unshare network:\n%s", joined)
 			}
-			if tc.cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 2 {
-				t.Fatalf("expected only root and selfBin --ro-bind when AuthFilePath is empty, got %v", args)
+			if tc.cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 1 {
+				t.Fatalf("expected only selfBin --ro-bind when AuthFilePath is empty, got %v", args)
 			}
 		})
 	}

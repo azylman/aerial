@@ -21,7 +21,7 @@ import (
 
 const (
 	defaultTrialTimeout       = 30 * time.Minute
-	defaultHandshakeTimeout   = 30 * time.Second
+	defaultAgyPrintTimeout    = 60 * time.Minute
 	maxResponseSummaryRunes   = 1000
 	trialResultFilename       = "trial-result.json"
 	defaultInnerWorkspacePath = "/workspace"
@@ -321,6 +321,8 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		}
 	}
 
+	timeout, poolTimeout := resolveTrialTimeout(cfg.Timeout)
+
 	baseEnv, extraEnv := buildInnerPoolEnv(engine, os.Environ())
 	pool := deps.NewPool(runner.PoolConfig{
 		Engine:           engine,
@@ -331,7 +333,7 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		Env:              baseEnv,
 		ExtraEnv:         extraEnv,
 		Timezone:         "UTC",
-		HandshakeTimeout: defaultHandshakeTimeout,
+		HandshakeTimeout: poolTimeout,
 	})
 	defer func() {
 		if closeErr := pool.Close(); closeErr != nil {
@@ -339,10 +341,6 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		}
 	}()
 
-	timeout := cfg.Timeout
-	if timeout <= 0 {
-		timeout = defaultTrialTimeout
-	}
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -378,6 +376,16 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		return result, turnErr
 	}
 	return result, nil
+}
+
+func resolveTrialTimeout(d time.Duration) (trialTimeout, poolTimeout time.Duration) {
+	if d <= 0 {
+		d = defaultTrialTimeout
+	}
+	if d > defaultAgyPrintTimeout {
+		return d, d
+	}
+	return d, 0
 }
 
 // ClearHookGuardArtifacts removes hook-guard configurations written by Provisioner.SyncHooks

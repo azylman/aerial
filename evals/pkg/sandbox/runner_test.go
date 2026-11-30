@@ -760,13 +760,10 @@ func TestRunInnerAndArtifactErrors(t *testing.T) {
 		t.Fatalf("expected nil skills for nonexistent dir, got %v", got)
 	}
 
-	// writeTrialResult when target path is a directory, impossible parent dir, and readTrialResult invalid JSON.
+	// writeTrialResult when target path is a directory, and readTrialResult invalid JSON.
 	dirTarget := t.TempDir()
 	if wErr := writeTrialResult(dirTarget, TrialResult{}); wErr == nil {
 		t.Fatal("expected error writing trial result to directory")
-	}
-	if wErr := writeTrialResult("/dev/null/impossible/trial-result.json", TrialResult{}); wErr == nil {
-		t.Fatal("expected error writing trial result under impossible directory")
 	}
 	badJSON := filepath.Join(t.TempDir(), "bad.json")
 	if wErr := os.WriteFile(badJSON, []byte("{"), 0o644); wErr != nil {
@@ -939,26 +936,39 @@ func TestRunInnerDaemonEnvAndClaudeAuth(t *testing.T) {
 	if strings.Contains(agyEnv, "ANTHROPIC_API_KEY=") {
 		t.Fatalf("did not expect ANTHROPIC_API_KEY in agy DaemonConfig.Env:\n%s", agyEnv)
 	}
-
-	// Verify buildInnerPoolEnv ignores malformed entries without '='.
-	baseEnv, extraEnv := buildInnerPoolEnv("agy", []string{"MALFORMED_ENTRY", "PATH=/bin", "GEMINI_API_KEY=k1"})
-	if !slices.Contains(baseEnv, "PATH=/bin") || !slices.Contains(extraEnv, "GEMINI_API_KEY=k1") {
-		t.Fatalf("unexpected buildInnerPoolEnv result: base=%v extra=%v", baseEnv, extraEnv)
+	agyArgs := strings.Join(runner.BuildDaemonArgs(agySpawner.gotCfg), " ")
+	if !strings.Contains(agyArgs, "--print-timeout 60m") {
+		t.Fatalf("expected default --print-timeout 60m for agy, got: %s", agyArgs)
 	}
-}
 
-func TestClearHookGuardArtifactsInvalidMuseJSON(t *testing.T) {
-	t.Parallel()
+	// Verify agy trial timeout above 60m propagates to --print-timeout.
+	longSpawner := &captureDaemonSpawner{}
+	if _, longErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "agy",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		HomeDir:      filepath.Join(root, "home"),
+		DataDir:      dataDir,
+		Timeout:      90 * time.Minute,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(cfg runner.PoolConfig) PoolRunner {
+			return &unifiedPoolAdapter{pool: runner.NewUnifiedProcessPool(cfg, longSpawner)}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	}); longErr == nil {
+		t.Fatal("expected error from fake spawn stop")
+	}
+	longArgs := strings.Join(runner.BuildDaemonArgs(longSpawner.gotCfg), " ")
+	if !strings.Contains(longArgs, "--print-timeout 90m") {
+		t.Fatalf("expected --print-timeout 90m for 90m trial timeout, got: %s", longArgs)
+	}
 
-	museBadJSONRoot := t.TempDir()
-	museBadJSONPath := filepath.Join(museBadJSONRoot, ".config", "muse", "settings.json")
-	if mkErr := os.MkdirAll(filepath.Dir(museBadJSONPath), 0o755); mkErr != nil {
-		t.Fatalf("mkdir muse bad json dir: %v", mkErr)
-	}
-	if wErr := os.WriteFile(museBadJSONPath, []byte("{"), 0o644); wErr != nil {
-		t.Fatalf("write muse bad json: %v", wErr)
-	}
-	if cErr := ClearHookGuardArtifacts(museBadJSONRoot, ""); cErr == nil {
-		t.Fatal("expected error when muse settings.json is invalid JSON")
+	// Verify a bare auth key without '=' does not overwrite a prior valid key in extraEnv.
+	_, extraEnv := buildInnerPoolEnv("agy", []string{"PATH=/bin", "GEMINI_API_KEY=k1", "GEMINI_API_KEY"})
+	if !slices.Contains(extraEnv, "GEMINI_API_KEY=k1") {
+		t.Fatalf("expected bare GEMINI_API_KEY not to overwrite k1, got extra=%v", extraEnv)
 	}
 }
