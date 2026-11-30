@@ -1,11 +1,8 @@
 # Disposable Kubernetes stack for skill evaluations.
-# Deliberately NOT included in k8s/kustomization.yaml; apply manually:
+# Deliberately NOT included in k8s/kustomization.yaml; Namespace/skill-evals and
+# scoped RBAC are provisioned via k8s/namespaces-and-coredns.yaml and k8s/agent-rbac.yaml.
+# Apply on demand:
 #   kubectl apply -f evals/k8s/skill-evals-stack.yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: skill-evals
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -247,14 +244,17 @@ spec:
     - name: admin
       port: 9070
       targetPort: 9070
-# Manual eval-runner / pulse-chaos pod template (uses existing aerial-eri-restate image
-# so Restate in skill-evals can reach RESTATE_ADVERTISE_URL without NetworkPolicy changes):
+# Manual operator-managed eval-runner / pulse-chaos pod template.
+# Runs in Namespace/aerial (NOT skill-evals) because Namespace/skill-evals enforces
+# Pod Security baseline so eri-aerial and kubernetes-mcp-sa cannot create or exec into
+# privileged pods; Namespace/aerial is outside their write/exec RBAC and has unrestricted
+# pod-to-pod reachability to/from skill-evals services (including RESTATE_ADVERTISE_URL).
 #
 # apiVersion: v1
 # kind: Pod
 # metadata:
 #   name: eval-runner
-#   namespace: skill-evals
+#   namespace: aerial
 # spec:
 #   restartPolicy: Never
 #   containers:
@@ -262,7 +262,7 @@ spec:
 #       image: ghcr.io/azylman/aerial-eri-restate:latest
 #       command: ["sleep", "infinity"]
 #       securityContext:
-#         privileged: true # required for bubblewrap (--tmpfs / --ro-bind / --clearenv)
+#         privileged: true # required for bubblewrap (--unshare-pid / --proc /proc / --tmpfs / --ro-bind / --clearenv)
 #       env:
 #         - name: DATABASE_URL
 #           value: postgres://pulse:pulse@postgres.skill-evals.svc.cluster.local:5432/pulse?sslmode=disable
