@@ -144,16 +144,10 @@ func checkHealthOnce(ctx context.Context, client *http.Client, healthURL string)
 }
 
 func (h *osProcessHandle) PID() int {
-	if h.cmd.Process == nil {
-		return 0
-	}
 	return h.cmd.Process.Pid
 }
 
 func (h *osProcessHandle) Kill() error {
-	if h.cmd.Process == nil {
-		return nil
-	}
 	if err := h.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return err
 	}
@@ -162,9 +156,6 @@ func (h *osProcessHandle) Kill() error {
 }
 
 func (h *osProcessHandle) Stop(ctx context.Context) error {
-	if h.cmd.Process == nil {
-		return nil
-	}
 	if err := h.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
 		return h.Kill()
 	}

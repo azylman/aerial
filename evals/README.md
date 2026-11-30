@@ -29,10 +29,15 @@ eval-runner -arm treatment -engine agy -spec evals/specs/spec-01-scheduler/requi
 
 ## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
 
-Reset the stack before grading each trial workspace, then run `pulse-chaos` inside the runner pod in `Namespace/skill-evals`:
+First, reset the disposable stack from a host with cluster access:
 
 ```bash
 ./evals/scripts/reset-stack.sh
+```
+
+Then run `pulse-chaos` inside the runner pod in `Namespace/skill-evals` from an Aerial checkout:
+
+```bash
 POD_IP=$(hostname -i | awk '{print $1}')
 go run ./evals/spec01/cmd/pulse-chaos -workspace /tmp/trial-treatment -advertise-host "$POD_IP"
 ```

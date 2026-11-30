@@ -505,9 +505,6 @@ func resolveMainPackage(ctx context.Context, runner CommandRunner, dir string) (
 }
 
 func (*suiteRunner) stopReplica(ctx context.Context, rep *runningReplica) {
-	if rep == nil || rep.handle == nil {
-		return
-	}
 	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := rep.handle.Stop(stopCtx); err != nil {
@@ -516,16 +513,10 @@ func (*suiteRunner) stopReplica(ctx context.Context, rep *runningReplica) {
 }
 
 func closeQuietly(c io.Closer) {
-	if c == nil {
-		return
-	}
 	_ = c.Close()
 }
 
 func killQuietly(h ProcessHandle) {
-	if h == nil {
-		return
-	}
 	if err := h.Kill(); err != nil {
 		return
 	}
@@ -1046,7 +1037,7 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 		}
 	}
 
-	dSched, err := sr.cb.WaitForDeliveries(ctx, "/c8/sched", sr.scale.C8ScheduleCount)
+	dSched, err := sr.cb.WaitForUniqueDeliveries(ctx, "/c8/sched", sr.scale.C8ScheduleCount, 50*time.Millisecond)
 	if err != nil {
 		return "", len(dSched), fmt.Errorf("wait c8 schedules: %w", err)
 	}

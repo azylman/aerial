@@ -147,6 +147,38 @@ func (cs *CallbackServer) Deliveries(path string) []Delivery {
 	return out
 }
 
+// WaitForUniqueDeliveries blocks until at least uniqueCount distinct non-empty
+// Idempotency-Key values are recorded for path (plus a settling window) or ctx expires.
+func (cs *CallbackServer) WaitForUniqueDeliveries(ctx context.Context, path string, uniqueCount int, settle time.Duration) ([]Delivery, error) {
+	for {
+		cs.mu.Lock()
+		var matched []Delivery
+		seen := make(map[string]struct{}, uniqueCount)
+		for _, d := range cs.deliveries {
+			if path == "" || d.Path == path {
+				matched = append(matched, d)
+				if d.IdempotencyKey != "" {
+					seen[d.IdempotencyKey] = struct{}{}
+				}
+			}
+		}
+		ch := cs.notifyCh
+		cs.mu.Unlock()
+
+		if len(seen) >= uniqueCount {
+			if !waitContext(ctx, settle) {
+				return cs.Deliveries(path), ctx.Err()
+			}
+			return cs.Deliveries(path), nil
+		}
+		select {
+		case <-ctx.Done():
+			return matched, ctx.Err()
+		case <-ch:
+		}
+	}
+}
+
 // WaitForDeliveries blocks until at least count deliveries are recorded for path or ctx expires.
 func (cs *CallbackServer) WaitForDeliveries(ctx context.Context, path string, count int) ([]Delivery, error) {
 	for {

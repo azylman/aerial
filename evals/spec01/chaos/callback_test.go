@@ -528,3 +528,78 @@ func (f failingPublisher) EnsureStream(_ context.Context) error { return f.ensur
 func (f failingPublisher) Publish(_ context.Context, _ string, _ []byte) error {
 	return f.publishErr
 }
+
+func TestWaitForUniqueDeliveries(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	uniqCB, err := NewCallbackServer(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(uniqCB) })
+	client := newLoopbackTestClient(t, time.Second)
+	for _, key := range []string{"k1", "k1", "k2"} {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, uniqCB.URL()+"/u", bytes.NewBufferString(`{}`))
+		require.NoError(t, reqErr)
+		req.Header.Set("Idempotency-Key", key)
+		resp, doErr := client.Do(req)
+		require.NoError(t, doErr)
+		require.NoError(t, resp.Body.Close())
+	}
+	uDels, err := uniqCB.WaitForUniqueDeliveries(ctx, "/u", 2, 10*time.Millisecond)
+	require.NoError(t, err)
+	require.Len(t, uDels, 3)
+
+	shortSettleCtx, shortSettleCancel := context.WithTimeout(ctx, 5*time.Millisecond)
+	defer shortSettleCancel()
+	_, err = uniqCB.WaitForUniqueDeliveries(shortSettleCtx, "/u", 2, 100*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// WaitForUniqueDeliveries times out when fewer than uniqueCount keys arrive.
+	shortUniqCtx, shortUniqCancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer shortUniqCancel()
+	partial, err := uniqCB.WaitForUniqueDeliveries(shortUniqCtx, "/u", 5, 10*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Len(t, partial, 3)
+
+	c7FailSR := newTestSuiteRunner(t, newMockPulseState(t), &nthFailPublisher{failAt: 1}, fastScale())
+	_, _, err = c7FailSR.runC7(ctx)
+	require.ErrorContains(t, err, "nth publish failed")
+
+	// C8 extra logical delivery (different key for same schedule) is rejected.
+	c8ExtraSt := newMockPulseState(t)
+	c8ExtraSt.forceDupIdem = true
+	c8ExtraSR := newTestSuiteRunner(t, c8ExtraSt, c8ExtraSt, fastScale())
+	c8ExtraSR.cb.SetRule("/c8/sched", FaultRule{FailCount: 1, FailStatus: http.StatusServiceUnavailable})
+	_, _, err = c8ExtraSR.runC8(ctx)
+	require.ErrorContains(t, err, "unique schedule keys")
+
+	// C8 publish failure and C9 unreachable replay admin URL.
+	c8PubFailSR := newTestSuiteRunner(t, newMockPulseState(t), &nthFailPublisher{failAt: 1}, fastScale())
+	_, _, err = c8PubFailSR.runC8(ctx)
+	require.ErrorContains(t, err, "nth publish failed")
+
+	c9UnreachSR, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath:              "/mock/pulse",
+		RestateReplayAdminURL:   "http://127.0.0.1:1",
+		RestateReplayIngressURL: "http://127.0.0.1:1",
+		Controller:              &mockProcessController{state: newMockPulseState(t)},
+		CmdRunner:               mockCmdRunner{},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(c9UnreachSR.cb) })
+	_, _, err = c9UnreachSR.runC9(ctx)
+	require.Error(t, err)
+
+	// Verify zero-settle WaitForUniqueDeliveries returns immediately.
+	zeroDels, err := uniqCB.WaitForUniqueDeliveries(ctx, "/u", 2, 0)
+	require.NoError(t, err)
+	require.Len(t, zeroDels, 3)
+
+	_, err = NewH2CRoundRobinProxy(ctx, []string{"://bad"})
+	require.Error(t, err)
+
+	_, err = c9UnreachSR.hasRestateDeployment(ctx, "http://\x7f")
+	require.Error(t, err)
+}

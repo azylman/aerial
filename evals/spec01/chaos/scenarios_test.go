@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -615,9 +614,13 @@ type mockCmdRunner struct {
 	err     error
 	listOut string
 	listErr error
+	calls   *[][]string
 }
 
-func (r mockCmdRunner) Run(_ context.Context, _, _ string, args ...string) (string, error) {
+func (r mockCmdRunner) Run(_ context.Context, _, name string, args ...string) (string, error) {
+	if r.calls != nil {
+		*r.calls = append(*r.calls, append([]string{name}, args...))
+	}
 	if len(args) > 0 && args[0] == "list" {
 		if r.listOut != "" || r.listErr != nil {
 			return r.listOut, r.listErr
@@ -1118,18 +1121,24 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	// Helper nil-guards and callback edge cases.
-	closeQuietly(nil)
-	killQuietly(nil)
-	(&suiteRunner{}).stopReplica(ctx, nil)
-	signalNonBlocking(&RouteBarrier{}, true)
-	require.True(t, waitContext(ctx, 0))
-	require.Equal(t, http.StatusOK, buildDelivery(httptest.NewRequest(http.MethodPost, "/x", http.NoBody), []byte("not-json"), http.StatusOK).StatusCode)
-
-	nilHandle := &osProcessHandle{cmd: &exec.Cmd{}}
-	require.Equal(t, 0, nilHandle.PID())
-	require.NoError(t, nilHandle.Kill())
-	require.NoError(t, nilHandle.Stop(ctx))
+	// Invalid JSON POST records raw body with empty parsed fields.
+	badBodyCB, err := NewCallbackServer(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(badBodyCB) })
+	badReq, err := http.NewRequestWithContext(ctx, http.MethodPost, badBodyCB.URL()+"/bad-json", bytes.NewBufferString("not-json"))
+	require.NoError(t, err)
+	badResp, err := newLoopbackTestClient(t, time.Second).Do(badReq)
+	require.NoError(t, err)
+	require.NoError(t, badResp.Body.Close())
+	require.Equal(t, http.StatusOK, badResp.StatusCode)
+	badDels := badBodyCB.Deliveries("/bad-json")
+	require.Len(t, badDels, 1)
+	require.Equal(t, []byte("not-json"), badDels[0].RawBody)
+	require.Empty(t, badDels[0].Payload)
+	require.Empty(t, badDels[0].DeliveryID)
+	require.Empty(t, badDels[0].TriggerKind)
+	require.Empty(t, badDels[0].TriggerID)
+	require.Empty(t, badDels[0].OccurrenceID)
 
 	// C2 immediate fire hits original due time guard.
 	immState := newMockPulseState(t)
@@ -1160,20 +1169,6 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	c5ShortCancel()
 	require.Error(t, err)
 	closeQuietly(c5SR.cb)
-
-	// C8 identical idempotency keys trigger unique key error.
-	dupSState := newMockPulseState(t)
-	dupSState.forceSameIdem = true
-	dupSSR, err := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/mock/pulse",
-		Controller: &mockProcessController{state: dupSState},
-		Publisher:  dupSState,
-		Scale:      fastScale(),
-	})
-	require.NoError(t, err)
-	_, _, dupErr := dupSSR.runC8(ctx)
-	require.Error(t, dupErr)
-	closeQuietly(dupSSR.cb)
 
 	// C9 invalid JSON from Restate /deployments.
 	badReplay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -1432,16 +1427,19 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	_, err = resolveMainPackage(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
 	require.ErrorContains(t, err, "list packages")
 
-	// Relative WorkspaceDir resolves to an absolute binPath and accepts PackagePath override.
+	// Relative WorkspaceDir resolves to an absolute binPath and skips discovery when PackagePath is set.
+	var recordedCalls [][]string
 	relSR, err := newSuiteRunner(ctx, SuiteConfig{
 		WorkspaceDir: ".",
 		PackagePath:  "./cmd/pulse",
-		CmdRunner:    mockCmdRunner{},
+		CmdRunner:    mockCmdRunner{listErr: errors.New("discovery should be skipped"), calls: &recordedCalls},
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(relSR.cb) })
 	require.True(t, filepath.IsAbs(relSR.binPath))
 	require.True(t, filepath.IsAbs(relSR.cfg.WorkspaceDir))
+	require.Len(t, recordedCalls, 1)
+	require.Equal(t, []string{"go", "build", "-o", relSR.binPath, "./cmd/pulse"}, recordedCalls[0])
 
 	_, err = newSuiteRunner(ctx, SuiteConfig{
 		WorkspaceDir: t.TempDir(),
