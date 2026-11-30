@@ -75,7 +75,7 @@ func TestExecutorEriDelegation(t *testing.T) {
 	t.Parallel()
 	silent := &eriwire.BrainDispatchRequest{
 		ID: "vanadis-deploy-fail-c1-94f73a41fd9c6e67", Source: "vanadis-restate", SessionID: "vanadis-c1", TargetID: "th1",
-		VanadisChunkID: "c1", Prompt: "silent wake", Effort: "medium", SkipIfActive: true,
+		VanadisChunkID: "c1", VanadisBuildID: "b1", CardKey: "turn:t-1", Prompt: "silent wake", Effort: "medium", SkipIfActive: true,
 	}
 	recorded := eritest.Client{LastCancel: "c1", LastThreadID: "th1", LastPrompt: "wake", LastDispatch: silent, LastMsgChan: "ch1", LastMsgCont: "msg"}
 	failing := eritest.Client{CancelErr: errDelegation, PromptErr: errDelegation, DispatchErr: errDelegation, MessageErr: errDelegation}
@@ -112,7 +112,7 @@ func TestExecutorEriDelegation(t *testing.T) {
 				remediationErr,
 				exec.CancelChunkDispatch(ctx, "c1"),
 				exec.DispatchWakePrompt(ctx, "th1", "wake"),
-				exec.DispatchSilentWakePrompt(ctx, "th1", "c1", "silent wake", ""),
+				exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1", CardKey: "turn:t-1"}, "c1", "silent wake", ""),
 				exec.DispatchDirectMessage(ctx, "ch1", "msg"),
 			}
 			got := make([]string, len(errs))
@@ -392,7 +392,7 @@ func TestDispatchSilentWakePrompt_OccurrenceDistinguishesFailures(t *testing.T) 
 	ctx := context.Background()
 	dispatch := func(occurrence string) string {
 		t.Helper()
-		if err := exec.DispatchSilentWakePrompt(ctx, "th1", "c1", "Deployment failed", occurrence); err != nil {
+		if err := exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1"}, "c1", "Deployment failed", occurrence); err != nil {
 			t.Fatal(err)
 		}
 		return eri.LastDispatch.ID

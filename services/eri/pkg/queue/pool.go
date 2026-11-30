@@ -121,8 +121,6 @@ type WorkerPoolConfig struct {
 	TranscriptsIndexerURL            string
 	TranscriptRecheckDelay           time.Duration
 	ChunkStepFlushInterval           time.Duration
-	VanadisURL                       string
-	VanadisHTTPClient                *http.Client
 	EriURL                           string
 	EriHTTPClient                    *http.Client
 	CardClient                       CardClient

@@ -335,19 +335,22 @@ func (e *Executor) DispatchWakePrompt(ctx context.Context, threadID, wakePrompt 
 // The occurrence discriminator (e.g. the source event's OccurredAt) keeps
 // distinct failure occurrences on separate dispatch IDs while redeliveries
 // of the same occurrence reuse the ID and stay already_exists-as-success.
-func (e *Executor) DispatchSilentWakePrompt(ctx context.Context, threadID, chunkID, wakePrompt, occurrence string) error {
+func (e *Executor) DispatchSilentWakePrompt(ctx context.Context, build model.VanadisBuild, chunkID, wakePrompt, occurrence string) error {
 	if e == nil || e.EriClient == nil {
 		return nil
 	}
+	cleanThreadID := strings.TrimSpace(build.ThreadID)
 	cleanChunk := strings.TrimSpace(chunkID)
-	sum := sha256.Sum256([]byte(strings.TrimSpace(threadID) + "\x00" + cleanChunk + "\x00" + strings.TrimSpace(wakePrompt) + "\x00" + strings.TrimSpace(occurrence)))
+	sum := sha256.Sum256([]byte(cleanThreadID + "\x00" + cleanChunk + "\x00" + strings.TrimSpace(wakePrompt) + "\x00" + strings.TrimSpace(occurrence)))
 	return e.EriClient.Dispatch(ctx, eriwire.BrainDispatchRequest{
 		ID:             "vanadis-deploy-fail-" + cleanChunk + "-" + hex.EncodeToString(sum[:8]),
 		Agent:          ericlient.AgentFromContext(ctx),
 		Source:         sourceVanadisRestate,
 		SessionID:      "vanadis-" + cleanChunk,
-		TargetID:       strings.TrimSpace(threadID),
+		TargetID:       cleanThreadID,
 		VanadisChunkID: cleanChunk,
+		VanadisBuildID: strings.TrimSpace(build.ID),
+		CardKey:        ResolveBuildCardKey(build),
 		Prompt:         wakePrompt,
 		Effort:         effortMedium,
 		SkipIfActive:   true,

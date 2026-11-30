@@ -386,7 +386,7 @@ func TestRestateObjectPath(t *testing.T) {
 
 // routesStore seeds every build the TestRoutes rows address. Chunk IDs are
 // unique across builds so GetChunk resolves deterministically; the Restate
-// mock fails Build paths containing "fail" and conflicts on "b-done".
+// mock conflicts on "b-done".
 func routesStore() *memoryVanadisStore {
 	s := newMemoryVanadisStore()
 	seed := func(id, buildAgent, status string, chunks ...VanadisChunk) {
@@ -396,7 +396,6 @@ func routesStore() *memoryVanadisStore {
 	}
 	seed("b1", "aerial", "running", storetest.Chunk("c1", "b1", 0, "Chunk 1", "Inst 1", "", "running"), storetest.Chunk("c2", "b1", 1, "Chunk 2", "Inst 2", "", "pending"))
 	seed("b-empty", "", "running", storetest.Chunk("c-empty", "b-empty", 0, "Chunk", "Inst", "", "running"))
-	seed("b-fail", "aerial", "running", storetest.Chunk("c-fail", "b-fail", 0, "Chunk", "Inst", "", "running"))
 	seed("b-done", "aerial", "completed")
 	seed("b-runner-alpha", "agent-alpha", "running",
 		storetest.Chunk("c-alpha-1", "b-runner-alpha", 0, "Chunk", "Inst", "", "running"), storetest.Chunk("c-alpha-2", "b-runner-alpha", 1, "Chunk", "Inst", "", "pending"))

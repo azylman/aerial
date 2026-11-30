@@ -50,6 +50,7 @@ type checkStatusSpyStore struct {
 	failBanner      string
 	quiet           bool
 	agent           string
+	cardKey         string
 }
 
 func (s *checkStatusSpyStore) chunk(chunkID string) *model.VanadisChunk {
@@ -87,7 +88,7 @@ func (s *checkStatusSpyStore) GetBuild(_ context.Context, buildID string) (*mode
 	if len(chunks) == 0 {
 		chunks = []model.VanadisChunk{{ID: "c1", BuildID: buildID, Effort: effortMedium, CIFailCount: s.failCount}}
 	}
-	return &model.VanadisBuild{ID: buildID, Status: statusRunning, ThreadID: "th-1", Agent: s.agent}, chunks, nil
+	return &model.VanadisBuild{ID: buildID, Status: statusRunning, ThreadID: "th-1", Agent: s.agent, CardKey: s.cardKey}, chunks, nil
 }
 
 func (s *checkStatusSpyStore) RecordPRCheckStatus(_ context.Context, chunkID, headSHA, checkName, checkState string) error {
@@ -486,6 +487,7 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 	tests := []struct {
 		name           string
 		details        string
+		cardKey        string
 		execNil        bool
 		storeNil       bool
 		getBuildErr    error
@@ -495,22 +497,24 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 		wantNotFound   bool
 		wantDispatch   bool
 		wantDispatchID string
+		wantCardKey    string
 	}{
-		{name: "success dispatches silent wake", wantDispatch: true},
+		{name: "success dispatches silent wake with build fallback card key", wantDispatch: true, wantCardKey: "build:b1"},
+		{name: "success dispatches silent wake with explicit build card key", cardKey: "turn:t-wake", wantDispatch: true, wantCardKey: "turn:t-wake"},
 		{name: "nil executor skips silent wake", execNil: true},
 		{name: "nil store skips banner and silent wake", storeNil: true},
 		{name: "read error propagates", getBuildErr: errLifecycleDB, wantErr: "db error"},
 		{name: "missing build reports not found", nilBuild: true, wantErr: "not found", wantNotFound: true},
-		{name: "silent wake error propagates", dispatchErr: errLifecycleDB, wantErr: "db error", wantDispatch: true},
-		{name: "active dispatch treated as handled", dispatchErr: eriwire.ErrDispatchActive, wantDispatch: true},
+		{name: "silent wake error propagates", dispatchErr: errLifecycleDB, wantErr: "db error", wantDispatch: true, wantCardKey: "build:b1"},
+		{name: "active dispatch treated as handled", dispatchErr: eriwire.ErrDispatchActive, wantDispatch: true, wantCardKey: "build:b1"},
 		// Redeliveries of one occurrence reuse the ID; a distinct failure gets its own.
-		{name: "first occurrence dispatch id is stable across redelivery", details: "crashloop-1", wantDispatch: true, wantDispatchID: "vanadis-deploy-fail-c1-6036eca51e3809fa"},
-		{name: "distinct occurrence gets a distinct dispatch id", details: "crashloop-2", wantDispatch: true, wantDispatchID: "vanadis-deploy-fail-c1-86465ab6c9979e95"},
+		{name: "first occurrence dispatch id is stable across redelivery", details: "crashloop-1", wantDispatch: true, wantDispatchID: "vanadis-deploy-fail-c1-6036eca51e3809fa", wantCardKey: "build:b1"},
+		{name: "distinct occurrence gets a distinct dispatch id", details: "crashloop-2", wantDispatch: true, wantDispatchID: "vanadis-deploy-fail-c1-86465ab6c9979e95", wantCardKey: "build:b1"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			spy := &checkStatusSpyStore{getBuildErr: tc.getBuildErr, nilBuild: tc.nilBuild}
+			spy := &checkStatusSpyStore{getBuildErr: tc.getBuildErr, nilBuild: tc.nilBuild, cardKey: tc.cardKey}
 			eri := &eritest.Client{DispatchErr: tc.dispatchErr}
 			var st store.VanadisStore = spy
 			if tc.storeNil {
@@ -532,6 +536,7 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 			}
 			require.NotNil(t, eri.LastDispatch)
 			assert.Contains(t, eri.LastDispatch.Prompt, "Deployment failed")
+			assert.Equal(t, tc.wantCardKey, eri.LastDispatch.CardKey)
 			if tc.wantDispatchID != "" {
 				assert.Equal(t, tc.wantDispatchID, eri.LastDispatch.ID)
 			}
