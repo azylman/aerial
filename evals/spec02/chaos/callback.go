@@ -110,11 +110,15 @@ func (cs *CallbackServer) URL() string {
 	return "http://" + cs.listener.Addr().String()
 }
 
-// Close shuts down the callback server.
+// Close shuts down the callback server, force-closing any held or hung connections
+// if graceful shutdown does not complete within the timeout.
 func (cs *CallbackServer) Close() error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	return cs.server.Shutdown(ctx)
+	if err := cs.server.Shutdown(ctx); err != nil {
+		return cs.server.Close()
+	}
+	return nil
 }
 
 // SetRule configures a FaultRule for the given URL path (e.g. "/cb/node-a").

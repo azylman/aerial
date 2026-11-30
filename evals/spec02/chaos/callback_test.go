@@ -306,7 +306,7 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 
 	// Missing binary path fails.
 	_, err = StartProcess(ctx, ProcessConfig{})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "binary path is required")
 
 	// Non-existent binary fails.
 	_, err = StartProcess(ctx, ProcessConfig{BinaryPath: "/nonexistent/forge-bin"})
@@ -352,13 +352,21 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 	require.NoError(t, h2.Kill())
 }
 
+type recordedCmd struct {
+	dir  string
+	name string
+	args []string
+}
+
 type mockCmdRunner struct {
 	listOut  string
 	listErr  error
 	buildErr error
+	calls    []recordedCmd
 }
 
-func (m mockCmdRunner) Run(_ context.Context, _, _ string, args ...string) (string, error) {
+func (m *mockCmdRunner) Run(_ context.Context, dir, name string, args ...string) (string, error) {
+	m.calls = append(m.calls, recordedCmd{dir: dir, name: name, args: append([]string(nil), args...)})
 	if len(args) > 0 && args[0] == "list" {
 		return m.listOut, m.listErr
 	}
@@ -411,7 +419,7 @@ func TestResolveMainPackageAndBuild(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pkg, err := resolveMainPackage(ctx, mockCmdRunner{listOut: tc.listOut, listErr: tc.listErr}, "/ws")
+			pkg, err := resolveMainPackage(ctx, &mockCmdRunner{listOut: tc.listOut, listErr: tc.listErr}, "/ws")
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
 				return
@@ -435,15 +443,63 @@ func TestResolveMainPackageAndBuild(t *testing.T) {
 	require.Equal(t, "/prebuilt/forge", bin)
 
 	_, err = ResolveAndBuildBinary(ctx, nil, "", "", "")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "either binaryPath or workspaceDir is required")
 
 	ws := t.TempDir()
 	_, err = ResolveAndBuildBinary(ctx, nil, ws, "", "")
-	require.Error(t, err)
-	bin, err = ResolveAndBuildBinary(ctx, mockCmdRunner{listOut: "main example.com/forge/cmd/forge\n"}, ws, "", "")
+	require.ErrorContains(t, err, "command runner is required")
+	recRunner := &mockCmdRunner{listOut: "main example.com/forge/cmd/forge\n"}
+	bin, err = ResolveAndBuildBinary(ctx, recRunner, ws, "", "")
 	require.NoError(t, err)
-	require.Equal(t, filepath.Join(ws, "forge-bin"), bin)
+	wantBin := filepath.Join(ws, "forge-bin")
+	require.Equal(t, wantBin, bin)
+	require.Len(t, recRunner.calls, 2)
+	require.Equal(t, ws, recRunner.calls[1].dir)
+	require.Equal(t, "go", recRunner.calls[1].name)
+	require.Equal(t, []string{"build", "-o", wantBin, "example.com/forge/cmd/forge"}, recRunner.calls[1].args)
 
-	_, err = ResolveAndBuildBinary(ctx, mockCmdRunner{buildErr: errors.New("compile failed")}, ws, "./cmd/forge", "")
+	_, err = ResolveAndBuildBinary(ctx, &mockCmdRunner{listErr: errors.New("list failed")}, ws, "", "")
+	require.ErrorContains(t, err, "list packages")
+
+	_, err = ResolveAndBuildBinary(ctx, &mockCmdRunner{buildErr: errors.New("compile failed")}, ws, "./cmd/forge", "")
 	require.ErrorContains(t, err, "build forge binary")
+
+	relRunner := &mockCmdRunner{listOut: "main example.com/forge/cmd/forge\n"}
+	relBin, err := ResolveAndBuildBinary(ctx, relRunner, ".", "", "")
+	require.NoError(t, err)
+	require.True(t, filepath.IsAbs(relBin))
+	require.Equal(t, filepath.Dir(relBin), relRunner.calls[1].dir)
+}
+
+func TestCallbackServerCloseForceClosesHungRequest(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	cs, err := NewCallbackServer(ctx)
+	require.NoError(t, err)
+
+	entered := make(chan struct{}, 1)
+	cs.SetRule("/cb/hung-close", FaultRule{Hang: true, OnEntered: entered})
+
+	client := newLoopbackTestClient(t, 10*time.Second)
+	reqErrCh := make(chan error, 1)
+	go func() {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/hung-close", bytes.NewBufferString(`{}`))
+		if reqErr != nil {
+			reqErrCh <- reqErr
+			return
+		}
+		resp, doErr := client.Do(req)
+		if resp != nil {
+			if closeErr := resp.Body.Close(); closeErr != nil && doErr == nil {
+				doErr = closeErr
+			}
+		}
+		reqErrCh <- doErr
+	}()
+
+	<-entered
+	require.NoError(t, cs.Close())
+	require.Error(t, <-reqErrCh)
 }

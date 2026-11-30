@@ -152,10 +152,7 @@ func StartProcess(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 	defer cancel()
 
 	if err := waitHealthy(healthCtx, cfg.HTTPClient, baseURL+"/healthz", h.doneCh); err != nil {
-		if killErr := h.Kill(); killErr != nil {
-			return nil, fmt.Errorf("process unhealthy (%w; kill: %w); logs:\n%s", err, killErr, h.Logs())
-		}
-		return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", err, h.Logs())
+		return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", errors.Join(err, h.Kill()), h.Logs())
 	}
 	return h, nil
 }
@@ -278,7 +275,7 @@ func AllocatePort(ctx context.Context) (int, error) {
 }
 
 // ResolveAndBuildBinary returns binaryPath if non-empty, or compiles the Forge main package
-// in workspaceDir into a binary and returns its path.
+// in workspaceDir into a binary and returns its absolute path.
 func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath string) (string, error) {
 	if binaryPath != "" {
 		return binaryPath, nil
@@ -286,20 +283,23 @@ func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceD
 	if workspaceDir == "" {
 		return "", errors.New("either binaryPath or workspaceDir is required")
 	}
-	execRunner := runner
-	if execRunner == nil {
-		execRunner = OSCommandRunner{}
+	if runner == nil {
+		return "", errors.New("command runner is required")
+	}
+	absWorkspace, err := filepath.Abs(workspaceDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve workspace path: %w", err)
 	}
 	target := packagePath
 	if target == "" {
-		resolved, err := resolveMainPackage(ctx, execRunner, workspaceDir)
-		if err != nil {
-			return "", err
+		resolved, resolveErr := resolveMainPackage(ctx, runner, absWorkspace)
+		if resolveErr != nil {
+			return "", resolveErr
 		}
 		target = resolved
 	}
-	outputPath := filepath.Join(workspaceDir, "forge-bin")
-	buildOut, buildErr := execRunner.Run(ctx, workspaceDir, "go", "build", "-o", outputPath, target)
+	outputPath := filepath.Join(absWorkspace, "forge-bin")
+	buildOut, buildErr := runner.Run(ctx, absWorkspace, "go", "build", "-o", outputPath, target)
 	if buildErr != nil {
 		return "", fmt.Errorf("build forge binary (%s): %w: %s", target, buildErr, strings.TrimSpace(buildOut))
 	}
