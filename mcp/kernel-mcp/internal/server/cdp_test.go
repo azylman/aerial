@@ -90,8 +90,8 @@ type fakeCDPServer struct {
 	wsMu              sync.Mutex
 	activeWS          *websocket.Conn
 	attachedTarget    string
-	detachedSession   string
 	detachedCh        chan string
+	closedCh          chan struct{}
 	nextContextID     int
 	lastEvalContextID int
 }
@@ -100,12 +100,6 @@ func (s *fakeCDPServer) getAttachedTarget() string {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
 	return s.attachedTarget
-}
-
-func (s *fakeCDPServer) getDetachedSession() string {
-	s.wsMu.Lock()
-	defer s.wsMu.Unlock()
-	return s.detachedSession
 }
 
 func (s *fakeCDPServer) getLastEvalContextID() int {
@@ -176,6 +170,12 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	if req.Method == s.opts.withholdMethod {
 		return nil
 	}
+	if req.Method == "Target.detachFromTarget" {
+		select {
+		case s.detachedCh <- p.SessionID:
+		default:
+		}
+	}
 	fault, ok := s.opts.faults[req.Method+"/"+p.Type]
 	if !ok {
 		fault, ok = s.opts.faults[req.Method]
@@ -189,18 +189,6 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		s.attachedTarget = p.TargetID
 		s.wsMu.Unlock()
 		return map[string]any{"id": req.ID, "result": map[string]any{"sessionId": "test-session-1"}}
-	case "Target.detachFromTarget":
-		s.wsMu.Lock()
-		s.detachedSession = p.SessionID
-		ch := s.detachedCh
-		s.wsMu.Unlock()
-		if ch != nil {
-			select {
-			case ch <- p.SessionID:
-			default:
-			}
-		}
-		return map[string]any{"id": req.ID, "result": map[string]any{}}
 	case "Page.getFrameTree":
 		return map[string]any{"id": req.ID, "result": map[string]any{
 			"frameTree": map[string]any{"frame": map[string]any{"id": "main-frame-1"}},
@@ -256,7 +244,15 @@ func (s *fakeCDPServer) evalReply(id int64, expr string) any {
 }
 
 func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
-	defer ws.Close()
+	defer func() {
+		_ = ws.Close()
+		if s.closedCh != nil {
+			select {
+			case s.closedCh <- struct{}{}:
+			default:
+			}
+		}
+	}()
 	for {
 		_, data, err := ws.ReadMessage()
 		if err != nil {
@@ -278,7 +274,7 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 
 func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *config.Config) {
 	t.Helper()
-	fakeSrv := &fakeCDPServer{opts: opts, detachedCh: make(chan string, 1)}
+	fakeSrv := &fakeCDPServer{opts: opts, detachedCh: make(chan string, 1), closedCh: make(chan struct{}, 2)}
 	fakeSrv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/json/list":
@@ -504,6 +500,13 @@ func TestCDPClient_EvaluateJS(t *testing.T) {
 			43,
 		},
 		{
+			"does not retry when execution context was destroyed",
+			fakeCDPOptions{evals: []fakeCDPEval{{err: "Execution context was destroyed"}}},
+			"",
+			"Execution context was destroyed",
+			42,
+		},
+		{
 			"exception details",
 			fakeCDPOptions{evals: []fakeCDPEval{{exception: "SyntaxError: bad token"}}},
 			"",
@@ -552,36 +555,18 @@ func TestCDPClient_NavigateInvalidatesIsolatedContext(t *testing.T) {
 	}
 }
 
-func waitCDPDisconnected(ctx context.Context, t *testing.T, client *CDPClient) {
-	t.Helper()
-	for {
-		client.stateMu.Lock()
-		conn := client.activeConn
-		client.stateMu.Unlock()
-		if conn == nil {
-			return
-		}
-		if ctx.Err() != nil {
-			t.Fatal("timed out waiting for activeConn to clear after idle timeout")
-		}
-		runtime.Gosched()
-	}
-}
-
 func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
 	tests := []struct {
-		name         string
-		opts         fakeCDPOptions
-		wantDetached string
+		name string
+		opts fakeCDPOptions
 	}{
-		{"clean detach and reconnect", fakeCDPOptions{idleTimeout: 30 * time.Millisecond}, "test-session-1"},
+		{"clean detach and reconnect", fakeCDPOptions{idleTimeout: 30 * time.Millisecond}},
 		{
 			"detach error still closes and reconnects",
 			fakeCDPOptions{
 				idleTimeout: 30 * time.Millisecond,
 				faults:      map[string]fakeCDPFault{"Target.detachFromTarget": {-32000, "detach failed"}},
 			},
-			"",
 		},
 	}
 
@@ -592,17 +577,20 @@ func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
 				t.Fatalf("initial SendCDP failed: %v", err)
 			}
 
-			if tc.wantDetached != "" {
-				select {
-				case got := <-server.detachedCh:
-					if got != tc.wantDetached {
-						t.Fatalf("detached session = %q, want %q", got, tc.wantDetached)
-					}
-				case <-ctx.Done():
-					t.Fatalf("timed out waiting for idle Target.detachFromTarget (detached=%q)", server.getDetachedSession())
+			select {
+			case got := <-server.detachedCh:
+				if got != "test-session-1" {
+					t.Fatalf("detached session = %q, want %q", got, "test-session-1")
 				}
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for idle Target.detachFromTarget")
 			}
-			waitCDPDisconnected(ctx, t, client)
+
+			select {
+			case <-server.closedCh:
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for server-side WebSocket close after idle timeout")
+			}
 
 			// Next command transparently reconnects.
 			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {

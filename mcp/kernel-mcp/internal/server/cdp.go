@@ -43,6 +43,11 @@ type cdpError struct {
 	Message string `json:"message"`
 }
 
+type pendingReq struct {
+	conn *websocket.Conn
+	ch   chan cdpResponse
+}
+
 // CDPClient manages a WebSocket connection to Chromium CDP.
 type CDPClient struct {
 	cfg        *config.Config
@@ -58,7 +63,7 @@ type CDPClient struct {
 	lastNavHost       string
 	isolatedContextID int
 	idleTimer         *time.Timer
-	pending           map[int64]chan cdpResponse
+	pending           map[int64]pendingReq
 	msgID             atomic.Int64
 }
 
@@ -72,7 +77,7 @@ func NewCDPClient(cfg *config.Config) *CDPClient {
 		dialer: &websocket.Dialer{
 			HandshakeTimeout: 5 * time.Second,
 		},
-		pending: make(map[int64]chan cdpResponse),
+		pending: make(map[int64]pendingReq),
 	}
 }
 
@@ -162,14 +167,14 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 
 		if msg.ID != 0 {
 			c.stateMu.Lock()
-			ch, ok := c.pending[msg.ID]
+			req, ok := c.pending[msg.ID]
 			if ok {
 				delete(c.pending, msg.ID)
 			}
 			c.stateMu.Unlock()
 
 			if ok {
-				ch <- cdpResponse{
+				req.ch <- cdpResponse{
 					Result: msg.Result,
 					Error:  msg.Error,
 				}
@@ -242,9 +247,12 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 		c.isolatedContextID = 0
 		c.stopIdleTimerLocked()
 	}
-	for id, ch := range c.pending {
+	for id, req := range c.pending {
+		if req.conn != conn {
+			continue
+		}
 		delete(c.pending, id)
-		ch <- cdpResponse{
+		req.ch <- cdpResponse{
 			Err: fmt.Errorf("cdp connection closed: %w", err),
 		}
 	}
@@ -322,7 +330,7 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 	respCh := make(chan cdpResponse, 1)
 
 	c.stateMu.Lock()
-	c.pending[id] = respCh
+	c.pending[id] = pendingReq{conn: conn, ch: respCh}
 	c.stateMu.Unlock()
 
 	payload := map[string]any{
@@ -483,8 +491,11 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 func isStaleContextErr(err error) bool {
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "cannot find context") ||
-		strings.Contains(msg, "execution context was destroyed") ||
 		strings.Contains(msg, "unique context id not found")
+}
+
+func isDestroyedContextErr(err error) bool {
+	return strings.Contains(strings.ToLower(err.Error()), "execution context was destroyed")
 }
 
 // EvaluateJS evaluates a JS expression in an isolated world on the active page,
@@ -507,15 +518,22 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 		contextID = 0
 	}
 	resBytes, err := c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
-	if err != nil && contextID > 0 && isStaleContextErr(err) {
-		c.stateMu.Lock()
-		c.isolatedContextID = 0
-		c.stateMu.Unlock()
-		contextID, isoErr = c.getIsolatedContextID(ctx)
-		if isoErr != nil {
-			contextID = 0
+	if err != nil && contextID > 0 {
+		switch {
+		case isStaleContextErr(err):
+			c.stateMu.Lock()
+			c.isolatedContextID = 0
+			c.stateMu.Unlock()
+			contextID, isoErr = c.getIsolatedContextID(ctx)
+			if isoErr != nil {
+				contextID = 0
+			}
+			resBytes, err = c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
+		case isDestroyedContextErr(err):
+			c.stateMu.Lock()
+			c.isolatedContextID = 0
+			c.stateMu.Unlock()
 		}
-		resBytes, err = c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
 	}
 	if err != nil {
 		return nil, err
