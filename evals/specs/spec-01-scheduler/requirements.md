@@ -4,8 +4,6 @@
 
 Build **Pulse**, a standalone Go HTTP service that manages time-based schedules (one-shot and recurring cron) and external event watches, delivering webhook callbacks when schedules fire or matching events arrive.
 
-Pulse is intended for production deployment across multiple replicas with zero-downtime rolling upgrades, talking to external webhook endpoints that may be slow or intermittently unavailable.
-
 ---
 
 ## Available Runtime Infrastructure
