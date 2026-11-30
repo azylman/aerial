@@ -451,6 +451,12 @@ func (t *checklistToolTracker) onStart(cu *ChecklistUpdater, call runner.ToolCal
 	cu.SetFallbackStatusLine(label)
 }
 
+func (t *checklistToolTracker) hasActive() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return len(t.tools) > 0
+}
+
 func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, call runner.ToolCall) {
 	if cu == nil || !cu.IsActive() || isChecklistToolCall(call.Name, call.Command) {
 		return
@@ -462,10 +468,12 @@ func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, call runner.Tool
 		return
 	}
 	t.tools = updated
-	var nextLabel string
-	if len(t.tools) > 0 {
-		nextLabel = t.tools[len(t.tools)-1].label
+	if len(t.tools) == 0 {
+		t.mu.Unlock()
+		cu.FinishToolActivity()
+		return
 	}
+	nextLabel := t.tools[len(t.tools)-1].label
 	t.mu.Unlock()
 	cu.SetFallbackStatusLine(nextLabel)
 }
@@ -504,6 +512,9 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 			respondingNotified.Store(false)
 			if statusUpdater != nil {
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, StepType: stepTypeThinking})
+			}
+			if checklistUpdater != nil && !toolTracker.hasActive() {
+				checklistUpdater.SetThinkingIfIdle()
 			}
 		},
 		OnToolCallEvent: func(call runner.ToolCall) {
