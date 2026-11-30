@@ -234,6 +234,7 @@ spec:
   values:
     reloader:
       watchGlobally: true
+      reloadOnCreate: true
 ---
 apiVersion: source.toolkit.fluxcd.io/v1
 kind: HelmRepository
