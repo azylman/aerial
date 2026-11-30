@@ -163,6 +163,7 @@ type suiteRunner struct {
 	cmdRunner CommandRunner
 	pub       EventPublisher
 	binPath   string
+	binPaths  []string
 }
 
 type runningReplica struct {
@@ -328,7 +329,7 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 		cfg.WorkspaceDir = absDir
 	}
 
-	binPath, err := ResolveAndBuildBinary(ctx, cfg.CmdRunner, cfg.WorkspaceDir, cfg.PackagePath, cfg.BinaryPath)
+	binPaths, err := ResolveAndBuildBinaries(ctx, cfg.CmdRunner, cfg.WorkspaceDir, cfg.PackagePath, cfg.BinaryPath)
 	if err != nil {
 		return nil, err
 	}
@@ -346,7 +347,8 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 		starter:   cfg.StartProcess,
 		cmdRunner: cfg.CmdRunner,
 		pub:       cfg.Publisher,
-		binPath:   binPath,
+		binPath:   binPaths[0],
+		binPaths:  binPaths,
 	}, nil
 }
 
@@ -372,6 +374,7 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 	}
 	handle, err := sr.starter(ctx, ProcessConfig{
 		BinaryPath:          sr.binPath,
+		BinaryPaths:         sr.binPaths,
 		WorkDir:             sr.cfg.WorkspaceDir,
 		RestatePort:         restatePort,
 		RestateAdvertiseURL: advertiseURL,

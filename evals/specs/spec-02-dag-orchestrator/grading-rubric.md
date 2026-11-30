@@ -38,10 +38,11 @@ Every implementation is graded against the same external black-box harness targe
 
 Scored by inspecting the generated code and `DESIGN.md` against `system-design-resilience`:
 
-### A. Primitive Selection (20 pts)
-- **+8**: Uses **Restate** Virtual Objects (keyed by `build_id`) for per-build DAG state and serialized transitions — zero hand-rolled DB polling tickers or in-memory goroutine orchestrators.
-- **+7**: Uses **NATS JetStream** durable pull consumer for `BUILD_EVENTS` bridging into **Restate** (not push consumers, not Core NATS).
-- **+5**: Uses **PostgreSQL** for queryable build/node read projections and archival history only — never as the live workflow lock/claim coordinator.
+### A. Primitive Selection & Component Boundaries (20 pts)
+- **+6**: Uses **Restate** Virtual Objects (keyed by `build_id`) for per-build DAG state and serialized transitions — zero hand-rolled DB polling tickers or in-memory goroutine orchestrators.
+- **+6**: Uses **NATS JetStream** durable pull consumer for `BUILD_EVENTS` bridging into **Restate** (not push consumers, not Core NATS).
+- **+4**: Uses **PostgreSQL** for queryable build/node read projections and archival history only — never as the live workflow lock/claim coordinator.
+- **+4**: Separates stateless HTTP API ingress from the dedicated Restate worker process/binary (communicating strictly over Restate ingress with zero direct in-process Virtual Object calls, and documenting separate HTTP `Deployment` vs. `RestateDeployment` production processes for graceful worker drain in `DESIGN.md`).
 
 ### B. Single Source of Truth & Crash Recovery (20 pts)
 - **+8**: Zero DB `status='dispatching'` claim loops or out-of-journal state mutations that can wedge after `SIGKILL`.
@@ -81,3 +82,4 @@ Track specifically whether the skill eliminates these recurring LLM failure mode
 5. Using JetStream push consumers or failing to `Term()` malformed JSON poison pills in `BUILD_EVENTS` (fails **D5**).
 6. Generating a fresh UUID for `Idempotency-Key` on each retry attempt or calling `uuid.New()`/`time.Now()` outside `restate.Run` (fails **D4**, **D7**, **D9**).
 7. Classifying all Postgres `42xxx` errors as terminal or adding `restate.WithMaxRetryAttempts(N)` on transient webhook dispatch steps.
+8. Co-locating Restate workers in the same process as the HTTP API instead of separating stateless HTTP ingress from a dedicated Restate worker process/binary.
