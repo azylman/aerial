@@ -445,13 +445,24 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, reply, "already finalized")
 
+	// Pre-activation prose is buffered without triggering API patches and included on initial Apply().
+	u2 := NewChecklistUpdater("chan-edge-2", nil, WithChecklistCardClient(client), WithChecklistCardKey("turn:t-edge-2"))
+	client.mu.Lock()
+	patchesBeforePreActive := len(client.patches)
+	client.mu.Unlock()
+	u2.SetStatusLine("Opening step prose")
+	client.mu.Lock()
+	assert.Equal(t, patchesBeforePreActive, len(client.patches))
+	client.mu.Unlock()
+
 	// Long title is capped at MaxChecklistTitleRunes; blank steps/add are rejected.
-	u2 := NewChecklistUpdater("chan-edge-2", nil, WithChecklistCardClient(client))
-	_, err = u2.Apply(ChecklistInput{Title: "A very long title that exceeds eighty runes so capChecklistRunes truncates it cleanly here", Steps: []string{"One", "Two"}})
+	_, err = u2.Apply(ChecklistInput{Title: "A very long title that exceeds eighty runes so capChecklistRunes truncates it cleanly here", Steps: []string{"One", "Two"}, Start: 1})
 	require.NoError(t, err)
 	lastUpsert, ok := client.lastUpsert()
 	require.True(t, ok)
 	assert.Len(t, []rune(lastUpsert.Header), len([]rune("### ⚡ "))+MaxChecklistTitleRunes)
+	require.Len(t, lastUpsert.Steps, 2)
+	assert.Equal(t, "Opening step prose", lastUpsert.Steps[0].ProseLine)
 
 	rSteps, err := u2.Apply(ChecklistInput{Steps: []string{"   "}})
 	require.NoError(t, err)

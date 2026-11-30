@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -427,18 +428,56 @@ func isChecklistToolCall(toolName, commandName string) bool {
 	return strings.EqualFold(strings.TrimSpace(toolName), toolCallMCPTool) && isChecklistTool(commandName)
 }
 
-func updateChecklistOnToolCall(cu *ChecklistUpdater, toolName, commandName string) {
-	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, commandName) {
+type activeChecklistTool struct {
+	name  string
+	label string
+}
+
+type checklistToolTracker struct {
+	mu    sync.Mutex
+	tools []activeChecklistTool
+}
+
+func (t *checklistToolTracker) onStart(cu *ChecklistUpdater, toolName, commandName string) {
+	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, commandName) || (toolName == "" && commandName == "") {
 		return
 	}
-	if toolName == "" && commandName == "" {
+	label := FormatToolActivity(toolName, commandName)
+	t.mu.Lock()
+	t.tools = append(t.tools, activeChecklistTool{name: toolName, label: label})
+	t.mu.Unlock()
+	cu.SetFallbackStatusLine(label)
+}
+
+func (t *checklistToolTracker) onComplete(cu *ChecklistUpdater, toolName string) {
+	if cu == nil || !cu.IsActive() || isChecklistToolCall(toolName, "") {
 		return
 	}
-	cu.SetFallbackStatusLine(FormatToolActivity(toolName, commandName))
+	t.mu.Lock()
+	t.tools = removeActiveChecklistTool(t.tools, toolName)
+	var nextLabel string
+	if len(t.tools) > 0 {
+		nextLabel = t.tools[len(t.tools)-1].label
+	}
+	t.mu.Unlock()
+	cu.SetFallbackStatusLine(nextLabel)
+}
+
+func removeActiveChecklistTool(tools []activeChecklistTool, toolName string) []activeChecklistTool {
+	if len(tools) == 0 {
+		return tools
+	}
+	for i, tool := range slices.Backward(tools) {
+		if tool.name == toolName {
+			return append(tools[:i], tools[i+1:]...)
+		}
+	}
+	return tools[:len(tools)-1]
 }
 
 func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *ChecklistUpdater) *runner.BufferingTurnSink {
 	var respondingNotified atomic.Bool
+	var toolTracker checklistToolTracker
 	return runner.NewBufferingTurnSink(runner.BufferingTurnSinkConfig{
 		OnThinking: func() {
 			respondingNotified.Store(false)
@@ -458,7 +497,7 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 					},
 				})
 			}
-			updateChecklistOnToolCall(checklistUpdater, toolName, commandName)
+			toolTracker.onStart(checklistUpdater, toolName, commandName)
 		},
 		OnToolCompleted: func(toolName, mcpServer string, duration time.Duration, status string) {
 			metrics.RecordToolExecution(toolName, mcpServer, status, duration)
@@ -469,13 +508,11 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 				}
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolName: toolName})
 			}
-			if checklistUpdater != nil && checklistUpdater.IsActive() {
-				checklistUpdater.SetFallbackStatusLine("")
-			}
+			toolTracker.onComplete(checklistUpdater, toolName)
 		},
 		OnSkillActivated: func(skillName, source string) { metrics.RecordSkillActivation(skillName, source) },
 		OnStepText: func(text string) {
-			if checklistUpdater != nil && checklistUpdater.IsActive() {
+			if checklistUpdater != nil {
 				checklistUpdater.SetStatusLine(text)
 			}
 			if statusUpdater != nil {

@@ -604,3 +604,39 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 		t.Fatal("expected dirty=true after dual flush error")
 	}
 }
+
+func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
+	t.Parallel()
+
+	u := NewDualLineChunkStepStatusUpdater("chunk-parallel", func(_, _ string) error {
+		return nil
+	}, WithStatusInterval(time.Hour))
+	u.Stop()
+
+	u.SetStatusLine("Checking parallel tools")
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, StepType: "agent_response"})
+	u.mu.Lock()
+	gotProse, gotTool := u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "" {
+		t.Fatalf("after agent_response: got prose=%q tool=%q", gotProse, gotTool)
+	}
+
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "read_file", ToolDetail: "main.go"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "run_command", ToolDetail: "go test"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "read_file"})
+	u.mu.Lock()
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "⚡ Executing `go test`..." {
+		t.Fatalf("after first parallel tool done: got prose=%q tool=%q", gotProse, gotTool)
+	}
+
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "run_command"})
+	u.mu.Lock()
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "" {
+		t.Fatalf("after all parallel tools done: got prose=%q tool=%q", gotProse, gotTool)
+	}
+}

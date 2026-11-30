@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -134,6 +135,12 @@ func FormatToolStatus(toolName, commandName string, elapsed time.Duration) strin
 	return truncateRunes(fmt.Sprintf("%s (%.1fs)", FormatToolActivity(toolName, commandName), sec), MaxStatusTextLength)
 }
 
+type inFlightTool struct {
+	name    string
+	command string
+	started time.Time
+}
+
 // StatusUpdater manages real-time intermediate progress updates in Discord thread mode.
 type StatusUpdater struct {
 	mu                   sync.Mutex
@@ -143,6 +150,7 @@ type StatusUpdater struct {
 	statusLine           string
 	activeTool           string
 	activeCommand        string
+	inFlightTools        []inFlightTool
 	lastCompletedTool    string
 	lastCompletedCommand string
 	lastCompletedAt      time.Time
@@ -270,11 +278,46 @@ func (u *StatusUpdater) HandleStep(ev *runner.StepUpdateEvent) {
 	}
 }
 
+func matchInFlightToolIndex(tools []inFlightTool, toolName string) int {
+	for i, tool := range slices.Backward(tools) {
+		if tool.name == toolName {
+			return i
+		}
+	}
+	for i, tool := range slices.Backward(tools) {
+		if toolName == "" || tool.command == toolName || tool.name == toolCallMCPTool || toolName == toolCallMCPTool {
+			return i
+		}
+	}
+	return -1
+}
+
 func (u *StatusUpdater) handleToolStepLocked(ev *runner.StepUpdateEvent) bool {
 	toolName := ev.ResolvedToolName()
 	if ev.State != "DONE" && ev.State != "ERROR" {
-		u.activeTool, u.activeCommand, u.toolStart, u.lastCompletedTool, u.lastCompletedCommand, u.phase, u.dirty = toolName, ev.ResolvedToolDetail(), time.Now(), "", "", phaseTool, true
+		now := time.Now()
+		detail := ev.ResolvedToolDetail()
+		u.inFlightTools = append(u.inFlightTools, inFlightTool{name: toolName, command: detail, started: now})
+		u.activeTool, u.activeCommand, u.toolStart, u.lastCompletedTool, u.lastCompletedCommand, u.phase, u.dirty = toolName, detail, now, "", "", phaseTool, true
 		return true
+	}
+	if len(u.inFlightTools) > 0 {
+		idx := matchInFlightToolIndex(u.inFlightTools, toolName)
+		if idx < 0 {
+			return false
+		}
+		completed := u.inFlightTools[idx]
+		u.inFlightTools = append(u.inFlightTools[:idx], u.inFlightTools[idx+1:]...)
+		if completed.name != "" {
+			u.lastCompletedTool, u.lastCompletedCommand, u.lastCompletedAt, u.lastCompletedElapsed = completed.name, completed.command, time.Now(), time.Since(completed.started)
+		}
+		if len(u.inFlightTools) > 0 {
+			latest := u.inFlightTools[len(u.inFlightTools)-1]
+			u.activeTool, u.activeCommand, u.toolStart, u.phase, u.dirty = latest.name, latest.command, latest.started, phaseTool, true
+			return u.dualFlushFunc != nil
+		}
+		u.activeTool, u.activeCommand, u.phase, u.dirty = "", "", phaseThinking, true
+		return u.dualFlushFunc != nil
 	}
 	if u.activeTool != toolName && toolName != "" && u.activeCommand != toolName && u.activeTool != toolCallMCPTool && toolName != toolCallMCPTool {
 		return false
@@ -441,7 +484,7 @@ func (u *StatusUpdater) editExistingStatusMessage(msgID, text string) {
 
 func (u *StatusUpdater) currentDualLinesLocked() (string, string) {
 	var proseLine, toolLine string
-	if u.statusLine != "" && u.phase != phaseResponding {
+	if u.statusLine != "" {
 		proseLine = u.statusLine
 	}
 	if u.activeTool != "" {
@@ -536,6 +579,7 @@ func (u *StatusUpdater) resetState(deleteRemote, disable bool, warnSuffix string
 	u.mu.Lock()
 	msgID := u.statusMessageID
 	u.statusMessageID, u.activeTool, u.activeCommand, u.lastCompletedTool, u.lastCompletedCommand, u.statusLine = "", "", "", "", "", ""
+	u.inFlightTools = nil
 	if disable {
 		u.disabled = true
 	} else {

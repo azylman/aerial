@@ -247,17 +247,24 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 
 	sink := newDiscordTurnSink(nil, cu)
 
-	// Inactive checklist ignores step text and tool events.
-	sink.OnTextDelta("inactive prose")
+	// Pre-activation prose is buffered without triggering API patches; pre-activation tool calls remain ignored.
+	sink.OnTextDelta("Opening step prose")
 	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "app.go"})
 	cu.mu.Lock()
-	if cu.statusLine != "" || cu.fallbackStatusLine != "" {
-		t.Fatalf("expected inactive checklist to ignore sink events, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
+	if cu.statusLine != "Opening step prose" || cu.fallbackStatusLine != "" {
+		t.Fatalf("expected pre-activation prose buffered and tool ignored, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
+	if _, hasPatch := client.lastPatch(); hasPatch {
+		t.Fatal("expected no card API patch before Apply()")
+	}
 
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
+	}
+	initialUpsert, ok := client.lastUpsert()
+	if !ok || len(initialUpsert.Steps) == 0 || initialUpsert.Steps[0].ProseLine != "Opening step prose" {
+		t.Fatalf("expected initial Apply() upsert to include buffered prose, got %+v", initialUpsert.Steps)
 	}
 
 	// Step text populates statusLine.
@@ -290,6 +297,23 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	cu.mu.Lock()
 	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
 		t.Errorf("after OnToolCompleted: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	// Parallel tool calls keep fallbackStatusLine populated until all active tools finish.
+	sink.OnToolCall(runner.ToolCall{Name: "read_file", Command: "/repo/a.go"})
+	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "/repo/b.go"})
+	sink.OnToolCompleted(runner.ToolCall{Name: "mcp_checklist_progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
+	sink.OnToolCompleted(runner.ToolCall{Name: "read_file"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "⚡ Editing `b.go`..." {
+		t.Errorf("after first parallel tool completed: fallback=%q, want %q", cu.fallbackStatusLine, "⚡ Editing `b.go`...")
+	}
+	cu.mu.Unlock()
+	sink.OnToolCompleted(runner.ToolCall{Name: "unmatched_tool"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "" {
+		t.Errorf("after final parallel tool completed: fallback=%q, want empty", cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
 
