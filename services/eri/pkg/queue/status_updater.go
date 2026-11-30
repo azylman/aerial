@@ -425,10 +425,7 @@ func (u *StatusUpdater) Start() {
 	})
 }
 
-func (u *StatusUpdater) currentStatusText() string {
-	if u.statusLine != "" && u.phase != phaseResponding {
-		return u.statusLine
-	}
+func (u *StatusUpdater) currentActivityText() string {
 	switch u.phase {
 	case phaseTool:
 		if u.activeTool != "" {
@@ -451,6 +448,14 @@ func (u *StatusUpdater) currentStatusText() string {
 		sec := max(time.Since(u.turnStart).Seconds(), 0.1)
 		return fmt.Sprintf("⚡ Aerial is cooking... (%.1fs)", sec)
 	}
+}
+
+func (u *StatusUpdater) currentStatusText() string {
+	activity := u.currentActivityText()
+	if u.statusLine != "" {
+		return u.statusLine + "\n-# ↳ " + activity
+	}
+	return activity
 }
 
 func (u *StatusUpdater) hasToolActivityLocked() bool {
