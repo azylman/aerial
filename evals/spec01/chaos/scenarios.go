@@ -98,24 +98,25 @@ func (p *natsEventPublisher) Publish(ctx context.Context, subject string, payloa
 
 // ScaleConfig tunes timings and counts for C1-C9 (defaults match Grading Rubric).
 type ScaleConfig struct {
-	OneShotDelay      time.Duration
-	DueSkewTolerance  time.Duration
-	PatchOrigDelay    time.Duration
-	PatchEditDelay    time.Duration
-	PatchNewDelay     time.Duration
-	PostKillWait      time.Duration
-	RetryAfterSeconds string
-	RetryAfterMinWait time.Duration
-	SlowCallbackDelay time.Duration
-	C6ValidCount      int
-	C6DupCount        int
-	C6MalformedCount  int
-	BurstCount        int
-	BurstDelay        time.Duration
-	C8ScheduleCount   int
-	C8WatchCount      int
-	QuietWindow       time.Duration
-	ScenarioTimeout   time.Duration
+	OneShotDelay       time.Duration
+	DueSkewTolerance   time.Duration
+	PatchOrigDelay     time.Duration
+	PatchEditDelay     time.Duration
+	PatchNewDelay      time.Duration
+	PostKillWait       time.Duration
+	RetryAfterSeconds  string
+	RetryAfterMinWait  time.Duration
+	HangTimeoutMinWait time.Duration
+	SlowCallbackDelay  time.Duration
+	C6ValidCount       int
+	C6DupCount         int
+	C6MalformedCount   int
+	BurstCount         int
+	BurstDelay         time.Duration
+	C8ScheduleCount    int
+	C8WatchCount       int
+	QuietWindow        time.Duration
+	ScenarioTimeout    time.Duration
 }
 
 func (s ScaleConfig) withDefaults() ScaleConfig {
@@ -143,6 +144,9 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	}
 	if d.RetryAfterMinWait == 0 {
 		d.RetryAfterMinWait = 1500 * time.Millisecond
+	}
+	if d.HangTimeoutMinWait == 0 {
+		d.HangTimeoutMinWait = 4 * time.Second
 	}
 	if d.SlowCallbackDelay == 0 {
 		d.SlowCallbackDelay = 15 * time.Second
@@ -729,7 +733,8 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 
-	if _, schedErr := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c3/mid", nil); schedErr != nil {
+	schedMid, schedErr := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c3/mid", nil)
+	if schedErr != nil {
 		sr.stopReplica(ctx, rep)
 		return "", 0, schedErr
 	}
@@ -749,6 +754,23 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	if err != nil {
 		sr.stopReplica(ctx, rep2)
 		return "", 0, fmt.Errorf("wait mid-kill recovery: %w", err)
+	}
+	attemptsMid := sr.cb.Attempts("/c3/mid")
+	if len(attemptsMid) < 2 {
+		sr.stopReplica(ctx, rep2)
+		return "", len(delsMid), fmt.Errorf("expected pre-kill and post-kill mid attempts, got %d", len(attemptsMid))
+	}
+	if keyErr := assertSameIdempotencyKey(attemptsMid); keyErr != nil {
+		sr.stopReplica(ctx, rep2)
+		return "", len(delsMid), fmt.Errorf("mid-kill idempotency key: %w", keyErr)
+	}
+	if compErr := sr.waitScheduleCompleted(ctx, rep2.baseURL, schedMid.ID); compErr != nil {
+		sr.stopReplica(ctx, rep2)
+		return "", len(delsMid), fmt.Errorf("mid-kill schedule completion: %w", compErr)
+	}
+	if _, runErr := sr.assertRunsPresent(ctx, rep2.baseURL, schedMid.ID, statusSucceeded); runErr != nil {
+		sr.stopReplica(ctx, rep2)
+		return "", len(delsMid), fmt.Errorf("mid-kill run history: %w", runErr)
 	}
 
 	postBarrier := NewRouteBarrier()
@@ -906,6 +928,16 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 	dHang, err := sr.cb.WaitForDeliveries(ctx, "/c5/hang", 1)
 	if err != nil {
 		return "", len(d503) + len(d429), fmt.Errorf("wait hang recovery: %w", err)
+	}
+	attemptsHang := sr.cb.Attempts("/c5/hang")
+	if len(attemptsHang) < 2 {
+		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("expected hung attempt plus retry, got %d attempts", len(attemptsHang))
+	}
+	if keyErr := assertSameIdempotencyKey(attemptsHang); keyErr != nil {
+		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry idempotency key: %w", keyErr)
+	}
+	if gap := attemptsHang[1].ReceivedAt.Sub(attemptsHang[0].ReceivedAt); gap < sr.scale.HangTimeoutMinWait {
+		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry gap %s < %s", gap, sr.scale.HangTimeoutMinWait)
 	}
 
 	d400, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c5/400", 1, sr.scale.QuietWindow)

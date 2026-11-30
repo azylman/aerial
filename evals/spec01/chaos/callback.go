@@ -81,6 +81,7 @@ type CallbackServer struct {
 	listener   net.Listener
 	mu         sync.Mutex
 	routes     map[string]*routeState
+	attempts   []Delivery
 	deliveries []Delivery
 	notifyCh   chan struct{}
 }
@@ -132,6 +133,20 @@ func (cs *CallbackServer) ClearRule(path string) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
 	delete(cs.routes, path)
+}
+
+// Attempts returns a copy of all callback attempts received for the given path
+// (including held, hung, or canceled attempts), or all paths if empty.
+func (cs *CallbackServer) Attempts(path string) []Delivery {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	out := make([]Delivery, 0, len(cs.attempts))
+	for _, d := range cs.attempts {
+		if path == "" || d.Path == path {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // Deliveries returns a copy of all recorded deliveries for the given path, or all paths if empty.
@@ -221,13 +236,15 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	arrivedAt := time.Now().UTC()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 	if err != nil {
 		http.Error(w, "read body failed", http.StatusBadRequest)
 		return
 	}
 
-	rule, attempt := cs.nextAttempt(r.URL.Path)
+	del := buildDelivery(r, body, 0, arrivedAt)
+	rule, attempt := cs.nextAttempt(r.URL.Path, del)
 	signalNonBlocking(rule.Barrier, true)
 
 	if rule.Barrier != nil && rule.Barrier.Release != nil {
@@ -250,7 +267,7 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status, retryAfter := resolveOutcome(rule, attempt)
-	del := buildDelivery(r, body, status)
+	del.StatusCode = status
 
 	if retryAfter != "" {
 		w.Header().Set(headerRetryAfter, retryAfter)
@@ -267,9 +284,10 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	signalNonBlocking(rule.Barrier, false)
 }
 
-func (cs *CallbackServer) nextAttempt(path string) (FaultRule, int) {
+func (cs *CallbackServer) nextAttempt(path string, attemptDel Delivery) (FaultRule, int) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	cs.attempts = append(cs.attempts, attemptDel)
 	st, ok := cs.routes[path]
 	if !ok {
 		return FaultRule{ResponseStatus: http.StatusOK}, 1
@@ -307,7 +325,7 @@ func resolveOutcome(rule FaultRule, attempt int) (int, string) {
 	return http.StatusOK, ""
 }
 
-func buildDelivery(r *http.Request, body []byte, status int) Delivery {
+func buildDelivery(r *http.Request, body []byte, status int, receivedAt time.Time) Delivery {
 	var parsed callbackPayload
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		parsed = callbackPayload{}
@@ -323,7 +341,7 @@ func buildDelivery(r *http.Request, body []byte, status int) Delivery {
 		Event:          parsed.Event,
 		RawBody:        body,
 		StatusCode:     status,
-		ReceivedAt:     time.Now().UTC(),
+		ReceivedAt:     receivedAt,
 	}
 }
 

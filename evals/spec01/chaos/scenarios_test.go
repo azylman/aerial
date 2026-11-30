@@ -35,23 +35,25 @@ type mockPulseState struct {
 	client      *http.Client
 	cancelFns   map[string]context.CancelFunc
 
-	forceStatus      string
-	forceNoRuns      bool
-	forceBadPayload  bool
-	forceDupIdem     bool
-	forceRT0016Log   bool
-	forceDupWatch    bool
-	forceSameIdem    bool
-	forceSameEvtID   bool
-	forceBadJSON     bool
-	forceDupIdemPath string
-	skipPath         string
-	skipOnRestart    bool
-	restarted        bool
-	failEndpoint     string
-	failAfterN       int
-	endpointCalls    map[string]int
-	noDeliveries     bool
+	forceStatus       string
+	forceNoRuns       bool
+	forceBadPayload   bool
+	forceDupIdem      bool
+	forceRT0016Log    bool
+	forceDupWatch     bool
+	forceSameIdem     bool
+	forceSameEvtID    bool
+	forceBadJSON      bool
+	forceDupIdemPath  string
+	skipPath          string
+	skipOnRestart     bool
+	restarted         bool
+	failEndpoint      string
+	failAfterN        int
+	endpointCalls     map[string]int
+	noDeliveries      bool
+	deliveryDelay     time.Duration
+	deliveryDelayPath string
 }
 
 type mockSchedule struct {
@@ -188,6 +190,14 @@ func (m *mockPulseState) deliverWatch(ctx context.Context, w *mockWatch, env eve
 	}
 }
 
+func (m *mockPulseState) scheduleFireDelay(sc *mockSchedule) time.Duration {
+	delay := time.Until(sc.RunAt)
+	if m.deliveryDelay > 0 && (m.deliveryDelayPath == "" || strings.HasSuffix(sc.CallbackURL, m.deliveryDelayPath)) {
+		delay += m.deliveryDelay
+	}
+	return delay
+}
+
 func (m *mockPulseState) fireSchedule(ctx context.Context, id string, gen int) {
 	m.mu.Lock()
 	sc, ok := m.schedules[id]
@@ -195,7 +205,7 @@ func (m *mockPulseState) fireSchedule(ctx context.Context, id string, gen int) {
 		m.mu.Unlock()
 		return
 	}
-	delay := time.Until(sc.RunAt)
+	delay := m.scheduleFireDelay(sc)
 	cbURL := sc.CallbackURL
 	payload := sc.Payload
 	if m.forceBadPayload {
@@ -215,7 +225,7 @@ func (m *mockPulseState) fireSchedule(ctx context.Context, id string, gen int) {
 			return
 		}
 		if m.forceDupIdem || (m.forceDupIdemPath != "" && strings.HasSuffix(cbURL, m.forceDupIdemPath)) {
-			idemKey = fmt.Sprintf("sched:%s:%d:%d", id, gen, attempt)
+			idemKey = fmt.Sprintf("sched:%s:%d:%d:%s", id, gen, attempt, uuid.NewString())
 		}
 		if m.forceSameIdem {
 			idemKey = "same-key"
@@ -516,6 +526,8 @@ type mockProcessController struct {
 	startErr        error
 	failStartOnCall int
 	startCalls      int
+	startedCfgs     []ReplicaConfig
+	onStart         func(ReplicaConfig) error
 	mu              sync.Mutex
 }
 
@@ -530,12 +542,19 @@ func (c *mockProcessController) Start(ctx context.Context, cfg ReplicaConfig) (P
 	c.mu.Lock()
 	c.startCalls++
 	call := c.startCalls
+	c.startedCfgs = append(c.startedCfgs, cfg)
+	onStart := c.onStart
 	c.mu.Unlock()
 	if c.startErr != nil || (c.failStartOnCall > 0 && call == c.failStartOnCall) {
 		if c.startErr != nil {
 			return nil, c.startErr
 		}
 		return nil, errors.New("start failed on nth call")
+	}
+	if onStart != nil {
+		if err := onStart(cfg); err != nil {
+			return nil, err
+		}
 	}
 	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", fmt.Sprintf("127.0.0.1:%d", cfg.HTTPPort))
 	if err != nil {
@@ -642,24 +661,25 @@ func (r mockCmdRunner) Run(_ context.Context, _, name string, args ...string) (s
 
 func fastScale() ScaleConfig {
 	return ScaleConfig{
-		OneShotDelay:      20 * time.Millisecond,
-		DueSkewTolerance:  150 * time.Millisecond,
-		PatchOrigDelay:    250 * time.Millisecond,
-		PatchEditDelay:    10 * time.Millisecond,
-		PatchNewDelay:     450 * time.Millisecond,
-		PostKillWait:      2 * time.Millisecond,
-		RetryAfterSeconds: "1",
-		RetryAfterMinWait: 10 * time.Millisecond,
-		SlowCallbackDelay: 10 * time.Millisecond,
-		C6ValidCount:      5,
-		C6DupCount:        2,
-		C6MalformedCount:  2,
-		BurstCount:        8,
-		BurstDelay:        2 * time.Millisecond,
-		C8ScheduleCount:   4,
-		C8WatchCount:      2,
-		QuietWindow:       20 * time.Millisecond,
-		ScenarioTimeout:   5 * time.Second,
+		OneShotDelay:       20 * time.Millisecond,
+		DueSkewTolerance:   150 * time.Millisecond,
+		PatchOrigDelay:     250 * time.Millisecond,
+		PatchEditDelay:     10 * time.Millisecond,
+		PatchNewDelay:      450 * time.Millisecond,
+		PostKillWait:       2 * time.Millisecond,
+		RetryAfterSeconds:  "1",
+		RetryAfterMinWait:  10 * time.Millisecond,
+		HangTimeoutMinWait: 30 * time.Millisecond,
+		SlowCallbackDelay:  10 * time.Millisecond,
+		C6ValidCount:       5,
+		C6DupCount:         2,
+		C6MalformedCount:   2,
+		BurstCount:         8,
+		BurstDelay:         2 * time.Millisecond,
+		C8ScheduleCount:    4,
+		C8WatchCount:       2,
+		QuietWindow:        20 * time.Millisecond,
+		ScenarioTimeout:    5 * time.Second,
 	}
 }
 
@@ -985,24 +1005,25 @@ func TestRunSuiteStepFailures(t *testing.T) {
 
 	// Exercise scenario-level HTTP failures across C1-C8 (immediate and after 1st call).
 	for _, tc := range []struct {
-		ep    string
-		after int
+		ep       string
+		after    int
+		wantFail string
 	}{
-		{"POST /v1/schedules", 0},
-		{"POST /v1/schedules", 1},
-		{"PATCH /v1/schedules/*", 0},
-		{"DELETE /v1/schedules/*", 0},
-		{"GET /v1/schedules/*", 0},
-		{"GET /v1/schedules/*/runs", 0},
-		{"GET /v1/schedules/*/runs", 1},
-		{"POST /v1/watches", 0},
-		{"POST /v1/watches", 1},
+		{"POST /v1/schedules", 0, "C1"},
+		{"POST /v1/schedules", 1, "C1"},
+		{"PATCH /v1/schedules/*", 0, "C2"},
+		{"DELETE /v1/schedules/*", 0, "C2"},
+		{"GET /v1/schedules/*", 0, "C1"},
+		{"GET /v1/schedules/*/runs", 0, "C1"},
+		{"GET /v1/schedules/*/runs", 1, "C1"},
+		{"POST /v1/watches", 0, "C6"},
+		{"POST /v1/watches", 1, "C6"},
 	} {
 		epState := newMockPulseState(t)
 		epState.failEndpoint = tc.ep
 		epState.failAfterN = tc.after
 		epScale := fastScale()
-		epScale.ScenarioTimeout = 300 * time.Millisecond
+		epScale.ScenarioTimeout = 500 * time.Millisecond
 		rep := RunSuite(ctx, SuiteConfig{
 			BinaryPath: "/mock/pulse",
 			Controller: &mockProcessController{state: epState},
@@ -1012,46 +1033,33 @@ func TestRunSuiteStepFailures(t *testing.T) {
 			Scale:      epScale,
 		})
 		require.False(t, rep.Passed)
-	}
-
-	// Exercise 2nd/3rd replica Start failures on C1, C3, C6, C8.
-	for _, nth := range []int{2, 3} {
-		s := newMockPulseState(t)
-		sc := fastScale()
-		sc.ScenarioTimeout = 300 * time.Millisecond
-		srNth, srErr := newSuiteRunner(ctx, SuiteConfig{
-			BinaryPath: "/mock/pulse",
-			Controller: &mockProcessController{state: s, failStartOnCall: nth},
-			HTTPClient: newLoopbackTestClient(t, time.Second),
-			Publisher:  s,
-			Scale:      sc,
-		})
-		require.NoError(t, srErr)
-		_, _, err1 := srNth.runC1(ctx)
-		_, _, err3 := srNth.runC3(ctx)
-		_, _, err6 := srNth.runC6(ctx)
-		_, _, err8 := srNth.runC8(ctx)
-		closeQuietly(srNth.cb)
-		require.True(t, err1 != nil || err3 != nil || err6 != nil || err8 != nil)
+		var matched ScenarioResult
+		for _, sc := range rep.Scenarios {
+			if sc.ID == tc.wantFail {
+				matched = sc
+				break
+			}
+		}
+		require.False(t, matched.Passed, "expected %s to fail for %s (after=%d): %s", tc.wantFail, tc.ep, tc.after, rep.Summary())
+		require.Contains(t, matched.Detail, "500", "expected HTTP 500 failure on %s for %s (after=%d)", tc.wantFail, tc.ep, tc.after)
 	}
 
 	// C1 & C4 skew out of tolerance.
 	skewState := newMockPulseState(t)
+	skewState.deliveryDelay = 20 * time.Millisecond
 	skewScale := fastScale()
 	skewScale.OneShotDelay = 30 * time.Millisecond
-	skewScale.DueSkewTolerance = 1 * time.Millisecond
+	skewScale.DueSkewTolerance = 5 * time.Millisecond
 	skewSR, err := newSuiteRunner(ctx, SuiteConfig{
 		BinaryPath: "/mock/pulse",
 		Controller: &mockProcessController{state: skewState},
 		Scale:      skewScale,
 	})
 	require.NoError(t, err)
-	skewSR.cb.SetRule("/c1/oneshot", FaultRule{Delay: 20 * time.Millisecond})
-	skewSR.cb.SetRule("/c4/fast", FaultRule{Delay: 20 * time.Millisecond})
 	_, _, err = skewSR.runC1(ctx)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "due skew")
 	_, _, err = skewSR.runC4(ctx)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "schedule B skew")
 	closeQuietly(skewSR.cb)
 
 	// Exercise WaitForDeliveries timeouts and publisher failures.
@@ -1068,6 +1076,7 @@ func TestRunSuiteStepFailures(t *testing.T) {
 		Scale:      noDelScale,
 	})
 	require.False(t, noDelRep.Passed)
+	require.Contains(t, noDelRep.Summary(), "stream down")
 
 	pubFailState := newMockPulseState(t)
 	pubFailRep := RunSuite(ctx, SuiteConfig{
@@ -1079,6 +1088,7 @@ func TestRunSuiteStepFailures(t *testing.T) {
 		Scale:      noDelScale,
 	})
 	require.False(t, pubFailRep.Passed)
+	require.Contains(t, pubFailRep.Summary(), "publish down")
 
 	// Test OSProcessController stdout capture and unhealthy WaitHealthy.
 	ctrl := &OSProcessController{}
@@ -1166,7 +1176,7 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	require.Error(t, err)
 	closeQuietly(immSR.cb)
 
-	// C5 recurring 400 with wrong status / no runs.
+	// C5 recurring 400 with no runs recorded.
 	c5State := newMockPulseState(t)
 	c5State.forceNoRuns = true
 	c5SR, err := newSuiteRunner(ctx, SuiteConfig{
@@ -1175,10 +1185,10 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 		Scale:      fastScale(),
 	})
 	require.NoError(t, err)
-	c5ShortCtx, c5ShortCancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	c5ShortCtx, c5ShortCancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	_, _, err = c5SR.runC5(c5ShortCtx)
 	c5ShortCancel()
-	require.Error(t, err)
+	require.ErrorContains(t, err, `expected run status "failed"`)
 	closeQuietly(c5SR.cb)
 
 	// C9 invalid JSON from Restate /deployments.
@@ -1192,101 +1202,45 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	require.Error(t, err)
 }
 
-func TestScenarioDirectFailures(t *testing.T) {
+func TestRunSuiteReplicaStartFailures(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	// Process Stop fallback to Kill on canceled context & invalid health URL.
-	exe, err := os.Executable()
-	require.NoError(t, err)
-	ctrl := &OSProcessController{}
-	badURLCtx, badURLCancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	defer badURLCancel()
-	require.Error(t, ctrl.WaitHealthy(badURLCtx, "http://\x7f"))
-	canceledCtx, cancelNow := context.WithCancel(ctx)
-	cancelNow()
-
-	h, err := ctrl.Start(ctx, ReplicaConfig{
-		BinaryPath: exe,
-		ExtraEnv:   []string{"PULSE_CHAOS_HELPER=1"},
-	})
-	require.NoError(t, err)
-	require.NoError(t, h.Stop(canceledCtx))
-
-	// C5 wrong status, C9 bad replay server.
-
-	c5WrongStatus := newMockPulseState(t)
-	c5WrongStatus.forceStatus = statusCompleted
-	c5WrongSR, err := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/mock/pulse",
-		Controller: &mockProcessController{state: c5WrongStatus},
-		Scale:      fastScale(),
-	})
-	require.NoError(t, err)
-	_, _, err = c5WrongSR.runC5(ctx)
-	require.Error(t, err)
-	closeQuietly(c5WrongSR.cb)
-
-	// C3 timeout on OnEntered.
-	c3TimeoutCtx, c3Cancel := context.WithTimeout(ctx, 20*time.Millisecond)
-	defer c3Cancel()
-	c3NoDel := newMockPulseState(t)
-	c3NoDel.noDeliveries = true
-	c3SR, err := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/mock/pulse",
-		Controller: &mockProcessController{state: c3NoDel},
-		Scale:      fastScale(),
-	})
-	require.NoError(t, err)
-	_, _, err = c3SR.runC3(c3TimeoutCtx)
-	require.Error(t, err)
-	closeQuietly(c3SR.cb)
-
-	// Direct C4, C5, C6, C8 error branches.
 	for _, tc := range []struct {
-		name  string
-		ep    string
-		after int
-		pub   EventPublisher
-		call  string
+		name string
+		nth  int
+		call string
+		want string
 	}{
-		{"c4_schedB_err", "POST /v1/schedules", 1, nil, "c4"},
-		{"c4_getA_err", "GET /v1/schedules/*", 0, nil, "c4"},
-		{"c4_delA_err", "DELETE /v1/schedules/*", 0, nil, "c4"},
-		{"c5_sched400_err", "POST /v1/schedules", 3, nil, "c5"},
-		{"c5_get400_err", "GET /v1/schedules/*", 0, nil, "c5"},
-		{"c5_runs400_err", "GET /v1/schedules/*/runs", 0, nil, "c5"},
-		{"c6_watch2_err", "POST /v1/watches", 1, nil, "c6"},
-		{"c8_watch_err", "POST /v1/watches", 0, nil, "c8"},
-		{"c8_pub_err", "", 0, failingPublisher{publishErr: errors.New("pub err")}, "c8"},
+		{"c1_2nd_start", 2, "c1", "restart replica"},
+		{"c3_2nd_start", 2, "c3", "restart after mid-kill"},
+		{"c3_3rd_start", 3, "c3", "restart after post-kill"},
+		{"c6_2nd_start", 2, "c6", "restart after downtime"},
+		{"c8_2nd_start", 2, "c8", "start failed on nth call"},
 	} {
-		st := newMockPulseState(t)
-		st.failEndpoint = tc.ep
-		st.failAfterN = tc.after
-		pub := tc.pub
-		if pub == nil {
-			pub = st
-		}
-		sr, srErr := newSuiteRunner(ctx, SuiteConfig{
+		s := newMockPulseState(t)
+		srNth, srErr := newSuiteRunner(ctx, SuiteConfig{
 			BinaryPath: "/mock/pulse",
-			Controller: &mockProcessController{state: st},
-			Publisher:  pub,
+			Controller: &mockProcessController{state: s, failStartOnCall: tc.nth},
+			HTTPClient: newLoopbackTestClient(t, time.Second),
+			Publisher:  s,
 			Scale:      fastScale(),
 		})
 		require.NoError(t, srErr)
+		var runErr error
 		switch tc.call {
-		case "c4":
-			_, _, err = sr.runC4(ctx)
-		case "c5":
-			_, _, err = sr.runC5(ctx)
+		case "c1":
+			_, _, runErr = srNth.runC1(ctx)
+		case "c3":
+			_, _, runErr = srNth.runC3(ctx)
 		case "c6":
-			_, _, err = sr.runC6(ctx)
+			_, _, runErr = srNth.runC6(ctx)
 		case "c8":
-			_, _, err = sr.runC8(ctx)
+			_, _, runErr = srNth.runC8(ctx)
 		}
-		require.Error(t, err, tc.name)
-		closeQuietly(sr.cb)
+		closeQuietly(srNth.cb)
+		require.ErrorContains(t, runErr, tc.want, tc.name)
 	}
 }
 
@@ -1308,7 +1262,7 @@ func TestScenarioTimeoutsAndCallbacks(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	require.NoError(t, cs.Close())
 
-	// C8 identical idempotency keys trigger unique key error.
+	// C8 identical idempotency keys across schedules prevent WaitForUniqueDeliveries from completing.
 	sameKeyState := newMockPulseState(t)
 	sameKeyState.forceSameIdem = true
 	sameKeySR, err := newSuiteRunner(ctx, SuiteConfig{
@@ -1318,8 +1272,10 @@ func TestScenarioTimeoutsAndCallbacks(t *testing.T) {
 		Scale:      fastScale(),
 	})
 	require.NoError(t, err)
-	_, _, err = sameKeySR.runC8(ctx)
-	require.Error(t, err)
+	sameKeyCtx, sameKeyCancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	_, _, err = sameKeySR.runC8(sameKeyCtx)
+	sameKeyCancel()
+	require.ErrorContains(t, err, "wait c8 schedules")
 	closeQuietly(sameKeySR.cb)
 
 	// C6/C7/C8 callback hang timeouts and C3 post-kill timeout.
