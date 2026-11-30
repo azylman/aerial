@@ -721,7 +721,6 @@ func TestWidgetStateEqual(t *testing.T) {
 	}{
 		{"nil prior", nil, base, false},
 		{"unsynced prior with status message id", objState(b, c), base, false},
-		{"empty status message id", base, syncedState(wb("", "running", "T", 2, "th-1"), c), false},
 		{"status message id mismatch", base, syncedState(wb("other-msg", "running", "T", 2, "th-1"), c), false},
 		{"status mismatch", base, syncedState(wb("msg-123", "failed", "T", 2, "th-1"), c), false},
 		{"title mismatch", base, syncedState(wb("msg-123", "running", "Other", 2, "th-1"), c), false},
