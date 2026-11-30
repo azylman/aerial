@@ -289,10 +289,11 @@ func TestHardenedC5C6ScarFailures(t *testing.T) {
 	require.ErrorContains(t, err, "cancelled watch entry")
 
 	c6ExpCancelScale := fastScale()
-	c6ExpCancelScale.WatchExpiryDelay = 500 * time.Millisecond
+	c6ExpCancelScale.WatchExpiryDelay = 3 * time.Second
 	c6ExpPub := newMockPulseState(t)
-	c6ECtx, c6ECancel := context.WithTimeout(ctx, 50*time.Millisecond)
-	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), c6ExpPub, c6ExpCancelScale).runC6(c6ECtx)
+	c6ExpR := newTestSuiteRunner(t, newMockPulseState(t), c6ExpPub, c6ExpCancelScale)
+	c6ECtx, c6ECancel := context.WithTimeout(ctx, 1*time.Second)
+	_, _, err = c6ExpR.runC6(c6ECtx)
 	c6ECancel()
 	require.Equal(t, context.DeadlineExceeded, err)
 	c6ExpPub.mu.Lock()
