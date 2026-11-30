@@ -565,10 +565,6 @@ func (*fakeForgeCluster) toBuildRespLocked(b *fakeForgeBuild) buildResp {
 func (c *fakeForgeCluster) dispatchNode(buildID string, n *fakeForgeNode) {
 	c.mu.Lock()
 	idemKey := n.dispatchID
-	if idemKey == "" {
-		idemKey = fmt.Sprintf("forge:%s:%s:1", buildID, n.id)
-		n.dispatchID = idemKey
-	}
 	c.mu.Unlock()
 	payload, marshalErr := json.Marshal(DispatchPayload{
 		DispatchID: idemKey,

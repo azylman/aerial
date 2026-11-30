@@ -4,9 +4,47 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"time"
 )
+
+func (sr *suiteRunner) runD7MidBackoffKill(ctx context.Context) (*runningReplica, error) {
+	rep1, err := sr.startReplica(ctx, "", "")
+	if err != nil {
+		return nil, err
+	}
+	restatePort := rep1.restatePort
+	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
+
+	err = runSteps(
+		func() error {
+			_, createErr := sr.createBuild(ctx, rep1.baseURL, createBuildReq{
+				Title: "d7/d7/503",
+				Nodes: []nodeSpec{{ID: "N", Kind: nodeKindCode, CallbackURL: sr.cb.URL() + "/d7/503"}},
+			})
+			return createErr
+		},
+		func() error {
+			if _, waitErr := sr.cb.WaitForDispatches(ctx, "/d7/503", 2); waitErr != nil {
+				return fmt.Errorf("wait 2nd 503 attempt before SIGKILL: %w", waitErr)
+			}
+			return nil
+		},
+	)
+	if err != nil {
+		sr.stopReplica(ctx, rep1)
+		return nil, err
+	}
+	killQuietly(rep1.handle)
+
+	rep, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
+	if err != nil {
+		return nil, fmt.Errorf("restart after mid-backoff SIGKILL: %w", err)
+	}
+	return rep, nil
+}
 
 func (sr *suiteRunner) appendNode(ctx context.Context, baseURL, buildID string, ns nodeSpec) error {
 	status, _, err := sr.doJSONStatus(ctx, http.MethodPost, baseURL+"/v1/builds/"+buildID+"/nodes", ns)

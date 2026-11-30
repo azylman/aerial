@@ -288,8 +288,14 @@ func TestGraderCatchesD10D11Bugs(t *testing.T) {
 		defer cancel()
 		err = sr.waitNodeStatus(shortCtx, "http://127.0.0.1:1", "b1", "B", statusDeployed)
 		require.ErrorContains(t, err, "wait node b1/B status")
-		err = sr.appendNode(shortCtx, "http://127.0.0.1:1", "b1", nodeSpec{ID: "F", Kind: nodeKindCode})
-		require.ErrorContains(t, err, "append node F failed")
+
+		conflictSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			http.Error(w, "build terminal", http.StatusConflict)
+		}))
+		defer conflictSrv.Close()
+		err = sr.appendNode(t.Context(), conflictSrv.URL, "b1", nodeSpec{ID: "F", Kind: nodeKindCode})
+		require.ErrorContains(t, err, "append node F failed (status=409)")
+
 		err = sr.verifyPartiallyFailedAppend(shortCtx, "http://127.0.0.1:1")
 		require.ErrorContains(t, err, "create partially-failed build")
 	})

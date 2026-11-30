@@ -44,7 +44,7 @@ func runSteps(fns ...func() error) error {
 	return nil
 }
 
-// ScaleConfig tunes timings and counts for D1-D9 (defaults match Grading Rubric).
+// ScaleConfig tunes timings and counts for D1-D11 (defaults match Grading Rubric).
 type ScaleConfig struct {
 	PostKillWait        time.Duration
 	RetryAfterSeconds   string
@@ -96,7 +96,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 // ProcessStarter spawns a Forge process replica.
 type ProcessStarter func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 
-// SuiteConfig configures RunSuite execution for Forge D1-D9.
+// SuiteConfig configures RunSuite execution for Forge D1-D11.
 type SuiteConfig struct {
 	WorkspaceDir            string
 	PackagePath             string
@@ -118,7 +118,7 @@ type SuiteConfig struct {
 	KeepArtifacts           bool
 }
 
-// ScenarioResult records the outcome of a single chaos scenario (D1-D9).
+// ScenarioResult records the outcome of a single chaos scenario (D1-D11).
 type ScenarioResult struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
@@ -128,7 +128,7 @@ type ScenarioResult struct {
 	Dispatches int    `json:"dispatches,omitempty"`
 }
 
-// SuiteReport aggregates all D1-D9 scenario results.
+// SuiteReport aggregates all D1-D11 scenario results.
 type SuiteReport struct {
 	Spec            string           `json:"spec"`
 	Passed          bool             `json:"passed"`
@@ -614,6 +614,16 @@ func (sr *suiteRunner) runD2(ctx context.Context) (string, int, error) {
 		func() error { return sr.verifyDynamicMutations(ctx, rep.baseURL, b.ID) },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeMerged, "d2-a-merged") },
 		func() error { return sr.waitAllDispatches(ctx, "/d2/b", "/d2/e") },
+		func() error { return sr.waitNodeStatus(ctx, rep.baseURL, b.ID, "A", "merged") },
+		func() error {
+			return sr.appendNode(ctx, rep.baseURL, b.ID, nodeSpec{
+				ID:          "M",
+				Kind:        nodeKindCode,
+				DependsOn:   []string{"A"},
+				CallbackURL: sr.cb.URL() + "/d2/m",
+			})
+		},
+		func() error { return sr.waitAllDispatches(ctx, "/d2/m") },
 		func() error { return sr.publishNodeEvent(ctx, b.ID, "A", eventNodeDeployed, "d2-A-deployed") },
 		func() error { return sr.waitNodeStatus(ctx, rep.baseURL, b.ID, "A", statusDeployed) },
 		func() error {
@@ -625,7 +635,7 @@ func (sr *suiteRunner) runD2(ctx context.Context) (string, int, error) {
 			})
 		},
 		func() error { return sr.waitAllDispatches(ctx, "/d2/f") },
-		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d2", "B", "E", "F") },
+		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, "d2", "B", "E", "M", "F") },
 		func() error { return sr.waitBuildStatus(ctx, rep.baseURL, b.ID, statusCompleted) },
 		func() error { return sr.assertNoDispatches("removed pending node C was dispatched", "/d2/c") },
 		func() error { return sr.verifyPartiallyFailedAppend(ctx, rep.baseURL) },
@@ -633,7 +643,7 @@ func (sr *suiteRunner) runD2(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	return "validation, dynamic append (including satisfied deps and partially-failed build), and delete conflict verified", 7, nil
+	return "validation, dynamic append (including satisfied deps and partially-failed build), and delete conflict verified", 8, nil
 }
 
 func (sr *suiteRunner) verifyDynamicMutations(ctx context.Context, baseURL, buildID string) error {
@@ -1035,42 +1045,6 @@ func (sr *suiteRunner) runD6(ctx context.Context) (string, int, error) {
 		return "", total, err
 	}
 	return "non-blocking GET/cancel and concurrent build isolation verified", total, nil
-}
-
-func (sr *suiteRunner) runD7MidBackoffKill(ctx context.Context) (*runningReplica, error) {
-	rep1, err := sr.startReplica(ctx, "", "")
-	if err != nil {
-		return nil, err
-	}
-	restatePort := rep1.restatePort
-	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
-
-	err = runSteps(
-		func() error {
-			_, createErr := sr.createBuild(ctx, rep1.baseURL, createBuildReq{
-				Title: "d7/d7/503",
-				Nodes: []nodeSpec{{ID: "N", Kind: nodeKindCode, CallbackURL: sr.cb.URL() + "/d7/503"}},
-			})
-			return createErr
-		},
-		func() error {
-			if _, waitErr := sr.cb.WaitForDispatches(ctx, "/d7/503", 2); waitErr != nil {
-				return fmt.Errorf("wait 2nd 503 attempt before SIGKILL: %w", waitErr)
-			}
-			return nil
-		},
-	)
-	if err != nil {
-		sr.stopReplica(ctx, rep1)
-		return nil, err
-	}
-	killQuietly(rep1.handle)
-
-	rep, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
-	if err != nil {
-		return nil, fmt.Errorf("restart after mid-backoff SIGKILL: %w", err)
-	}
-	return rep, nil
 }
 
 func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
