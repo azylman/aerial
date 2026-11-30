@@ -453,7 +453,11 @@ func formatRecoverableFailureStep(cleanStatus, banner, activeStep string) (strin
 	}
 	base := "Remediation in progress"
 	if trimmed := strings.TrimSpace(banner); trimmed != "" {
-		base = trimmed + " — remediation in progress"
+		if strings.Contains(strings.ToLower(trimmed), "waiting for remaining ci jobs") {
+			base = trimmed
+		} else {
+			base = trimmed + " — remediation in progress"
+		}
 	}
 	if trimmedStep := strings.TrimSpace(activeStep); trimmedStep != "" {
 		return base + "\n" + trimmedStep, true
