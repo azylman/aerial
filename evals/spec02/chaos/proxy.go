@@ -31,6 +31,18 @@ func StartReverseProxy(ctx context.Context, rawTargets []string) (*ReverseProxy,
 	return StartReverseProxyOnAddr(ctx, "127.0.0.1:0", rawTargets)
 }
 
+type protoRoundTripper struct {
+	h1  *http.Transport
+	h2c *http.Transport
+}
+
+func (rt *protoRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.ProtoMajor == 2 {
+		return rt.h2c.RoundTrip(req)
+	}
+	return rt.h1.RoundTrip(req)
+}
+
 // StartReverseProxyOnAddr creates and starts a round-robin reverse proxy on listenAddr.
 func StartReverseProxyOnAddr(ctx context.Context, listenAddr string, rawTargets []string) (*ReverseProxy, error) {
 	if len(rawTargets) == 0 {
@@ -54,9 +66,11 @@ func StartReverseProxyOnAddr(ctx context.Context, listenAddr string, rawTargets 
 	serverProtos.SetHTTP1(true)
 	serverProtos.SetUnencryptedHTTP2(true)
 
-	transportProtos := new(http.Protocols)
-	transportProtos.SetHTTP1(true)
-	transportProtos.SetUnencryptedHTTP2(true)
+	h1Protos := new(http.Protocols)
+	h1Protos.SetHTTP1(true)
+
+	h2cProtos := new(http.Protocols)
+	h2cProtos.SetUnencryptedHTTP2(true)
 
 	p := &ReverseProxy{
 		ln:       ln,
@@ -70,9 +84,9 @@ func StartReverseProxyOnAddr(ctx context.Context, listenAddr string, rawTargets 
 			pr.SetURL(p.backends[idx].target)
 			pr.SetXForwarded()
 		},
-		Transport: &http.Transport{
-			Protocols:         transportProtos,
-			ForceAttemptHTTP2: false,
+		Transport: &protoRoundTripper{
+			h1:  &http.Transport{Protocols: h1Protos, ForceAttemptHTTP2: false},
+			h2c: &http.Transport{Protocols: h2cProtos, ForceAttemptHTTP2: false},
 		},
 	}
 

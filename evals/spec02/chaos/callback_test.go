@@ -34,6 +34,9 @@ func TestMain(m *testing.M) {
 }
 
 func runHelperServer(ignoreTerm bool) {
+	if ignoreTerm {
+		signal.Ignore(syscall.SIGTERM)
+	}
 	port := os.Getenv("HTTP_PORT")
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
 	if err != nil {
@@ -50,9 +53,21 @@ func runHelperServer(ignoreTerm bool) {
 			fmt.Fprintln(os.Stderr, serveErr)
 		}
 	}()
-	fmt.Fprintln(os.Stdout, "helper ready")
+	wd, wdErr := os.Getwd()
+	if wdErr != nil {
+		fmt.Fprintln(os.Stderr, wdErr)
+		os.Exit(3)
+	}
+	fmt.Fprintf(os.Stdout, "WD=%s\nHTTP_PORT=%s\nRESTATE_ADVERTISE_URL=%s\nDATABASE_URL=%s\nNATS_URL=%s\nRESTATE_INGRESS_URL=%s\nRESTATE_ADMIN_URL=%s\nhelper ready\n",
+		wd,
+		os.Getenv("HTTP_PORT"),
+		os.Getenv("RESTATE_ADVERTISE_URL"),
+		os.Getenv("DATABASE_URL"),
+		os.Getenv("NATS_URL"),
+		os.Getenv("RESTATE_INGRESS_URL"),
+		os.Getenv("RESTATE_ADMIN_URL"),
+	)
 	if ignoreTerm {
-		signal.Ignore(syscall.SIGTERM)
 		select {}
 	}
 	sigCh := make(chan os.Signal, 1)
@@ -267,7 +282,7 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 
 	// Release and Delay context cancellation branches record attempts but no completed dispatches.
 	cs.SetRule("/cb/rel-cancel", FaultRule{Release: make(chan struct{})})
-	cs.SetRule("/cb/delay-cancel", FaultRule{Delay: 250 * time.Millisecond})
+	cs.SetRule("/cb/delay-cancel", FaultRule{Delay: 80 * time.Millisecond})
 	for _, p := range []string{"/cb/rel-cancel", "/cb/delay-cancel"} {
 		r, rErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+p, bytes.NewBufferString(`{}`))
 		require.NoError(t, rErr)
@@ -277,10 +292,14 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 		}
 		require.Error(t, dErr)
 		require.Len(t, cs.Attempts(p), 1)
-		require.Empty(t, cs.Dispatches(p))
 	}
-
-	// Non-POST returns 405 Method Not Allowed.
+	// Wait past the 80ms delay window to prove the cancelled handler exited without recording a dispatch.
+	waitDelayCtx, waitDelayCancel := context.WithTimeout(ctx, 110*time.Millisecond)
+	defer waitDelayCancel()
+	_, err = cs.WaitForDispatches(waitDelayCtx, "/cb/delay-cancel", 1)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Empty(t, cs.Dispatches("/cb/rel-cancel"))
+	require.Empty(t, cs.Dispatches("/cb/delay-cancel"))
 	getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, cs.URL()+"/cb/any", http.NoBody)
 	require.NoError(t, err)
 	getResp, err := client.Do(getReq)
@@ -358,9 +377,10 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 	require.ErrorContains(t, err, "exited before becoming healthy")
 
 	// Healthy process starts, exposes BaseURL/RestateURL/PID/Logs, and stops cleanly.
+	workDir := t.TempDir()
 	h, err := StartProcess(ctx, ProcessConfig{
 		BinaryPath:        exe,
-		WorkDir:           t.TempDir(),
+		WorkDir:           workDir,
 		DatabaseURL:       "postgres://localhost/forge",
 		NATSURL:           "nats://127.0.0.1:4222",
 		RestateIngressURL: "http://127.0.0.1:8080",
@@ -370,11 +390,19 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.Positive(t, h.PID())
-	require.Contains(t, h.BaseURL(), "http://127.0.0.1:")
-	require.Contains(t, h.RestateURL(), "http://127.0.0.1:")
 	require.NoError(t, h.Stop(ctx))
 	require.NoError(t, h.Wait())
-	require.Contains(t, h.Logs(), "helper ready")
+	logs := h.Logs()
+	require.Contains(t, logs, "helper ready")
+	require.Contains(t, logs, "WD="+workDir)
+	require.Contains(t, logs, "DATABASE_URL=postgres://localhost/forge")
+	require.Contains(t, logs, "NATS_URL=nats://127.0.0.1:4222")
+	require.Contains(t, logs, "RESTATE_INGRESS_URL=http://127.0.0.1:8080")
+	require.Contains(t, logs, "RESTATE_ADMIN_URL=http://127.0.0.1:9070")
+	require.Contains(t, logs, "RESTATE_ADVERTISE_URL="+h.RestateURL())
+	_, httpPort, err := net.SplitHostPort(h.BaseURL()[len("http://"):])
+	require.NoError(t, err)
+	require.Contains(t, logs, "HTTP_PORT="+httpPort)
 
 	// Stop escalates to SIGKILL when context is cancelled on a replica that ignores SIGTERM.
 	h2, err := StartProcess(ctx, ProcessConfig{
@@ -385,7 +413,10 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	canceledCtx, cancelNow := context.WithCancel(ctx)
 	cancelNow()
+	stopStart := time.Now()
 	require.NoError(t, h2.Stop(canceledCtx))
+	require.Less(t, time.Since(stopStart), 2*time.Second)
+	require.NoError(t, ctx.Err())
 	require.ErrorContains(t, h2.Wait(), "killed")
 	require.NoError(t, h2.Kill())
 }

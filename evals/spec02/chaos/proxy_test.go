@@ -18,8 +18,10 @@ func TestStartReverseProxyRoundRobin(t *testing.T) {
 	defer cancel()
 
 	var hits1, hits2 atomic.Int64
-	s1 := newH2CTestServer(t, func(w http.ResponseWriter, _ *http.Request) {
+	var lastProto1 atomic.Int32
+	s1 := newH2CTestServer(t, func(w http.ResponseWriter, r *http.Request) {
 		hits1.Add(1)
+		lastProto1.Store(int32(r.ProtoMajor))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("r1"))
 	})
@@ -70,6 +72,7 @@ func TestStartReverseProxyRoundRobin(t *testing.T) {
 	require.NoError(t, h2cResp.Body.Close())
 	require.Equal(t, http.StatusOK, h2cResp.StatusCode)
 	require.Equal(t, 2, h2cResp.ProtoMajor)
+	require.Equal(t, int32(2), lastProto1.Load())
 	require.Equal(t, []uint64{4, 3}, proxy.Counts())
 }
 
