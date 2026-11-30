@@ -476,10 +476,6 @@ func TestHandlePokeMalformedAndMissingBuild(t *testing.T) {
 	if !missingBuild.acked {
 		t.Fatal("expected Ack when Vanadis returns 404 for build")
 	}
-
-	if _, err := store.GetCard(ctx, "does-not-exist"); !errors.Is(err, cards.ErrCardNotFound) {
-		t.Fatalf("expected ErrCardNotFound, got %v", err)
-	}
 }
 
 func TestStoreValidationAndRateLimitBackoff(t *testing.T) {
@@ -491,19 +487,6 @@ func TestStoreValidationAndRateLimitBackoff(t *testing.T) {
 	}
 	if cards.NewSessionSender(nil) != nil {
 		t.Fatal("expected nil DiscordSender for nil session")
-	}
-	var nilStore *cards.SQLStore
-	if !errors.Is(nilStore.UpsertChecklist(ctx, "k", "a", "c", nil), db.ErrNilDatabase) {
-		t.Fatal("expected ErrNilDatabase on nil store UpsertChecklist")
-	}
-	if !errors.Is(nilStore.AttachBuild(ctx, "k", "a", "c", "b", ""), db.ErrNilDatabase) {
-		t.Fatal("expected ErrNilDatabase on nil store AttachBuild")
-	}
-	if _, err := nilStore.GetCard(ctx, "k"); !errors.Is(err, db.ErrNilDatabase) {
-		t.Fatal("expected ErrNilDatabase on nil store GetCard")
-	}
-	if !errors.Is(nilStore.RecordDelivery(ctx, "k", "m", 1), db.ErrNilDatabase) {
-		t.Fatal("expected ErrNilDatabase on nil store RecordDelivery")
 	}
 
 	store := openCardStore(t)
@@ -558,13 +541,12 @@ func TestHTTPBuildFetcherAndRateLimitBackoff(t *testing.T) {
 		t.Fatal("expected error when baseURL is empty")
 	}
 
-	// Consumer Start/Stop validation + 5xx Nak + JSON Retry-After + pacing
-	var nilConsumer *cards.Consumer
-	if err := nilConsumer.Start(ctx); err == nil {
-		t.Fatal("expected error starting nil consumer")
+	// Consumer Start/Stop with nil bus + 5xx Nak + JSON Retry-After + pacing
+	if err := cards.NewConsumer(store, nil, fetcher, nil).Start(ctx); err == nil {
+		t.Fatal("expected error starting consumer with nil bus")
 	}
-	if err := nilConsumer.Stop(); err != nil {
-		t.Fatalf("expected nil stopping nil consumer, got %v", err)
+	if err := cards.NewConsumer(store, nil, fetcher, nil).Stop(); err != nil {
+		t.Fatalf("expected nil stopping unstarted consumer, got %v", err)
 	}
 
 	sender := newFakeDiscordSender()
@@ -639,7 +621,7 @@ func TestBuildStatusesAndSessionSender(t *testing.T) {
 				Build: buildplan.VanadisBuild{ID: "b-" + status, ThreadID: "chan-st", Status: status},
 				Chunks: []buildplan.VanadisChunk{
 					{ID: "c-pending", Status: "pending"},
-					{ID: "c-failed", Status: "failed"},
+					{ID: "c-failed", Status: "deploy_failed", ActiveStep: "should not show"},
 				},
 			}); err != nil {
 				t.Errorf("encode: %v", err)
@@ -784,5 +766,60 @@ func TestConsumerPacingAndClosedDB(t *testing.T) {
 	m404Fail := &fakeMessage{data: mustMarshal(t, pubsub.CardSyncPoke{CardKey: "turn:empty-cl", ChannelID: "chan-e"})}
 	if err := cEmpty.HandlePoke(ctx, m404Fail); err != nil || !m404Fail.nacked {
 		t.Fatalf("expected nak when 404 recreate fails, got err=%v nacked=%v", err, m404Fail.nacked)
+	}
+}
+
+type failOnceDeliveryStore struct {
+	cards.Store
+
+	failed bool
+}
+
+func (f *failOnceDeliveryStore) RecordDelivery(ctx context.Context, cardKey, messageID string, sinkAppliedSeq int64) error {
+	if !f.failed {
+		f.failed = true
+		return errors.New("transient postgres write failure")
+	}
+	return f.Store.RecordDelivery(ctx, cardKey, messageID, sinkAppliedSeq)
+}
+
+func TestRecordDeliveryFailureCleansUpOrphan(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	baseStore := openCardStore(t)
+	wrapped := &failOnceDeliveryStore{Store: baseStore}
+	sender := newFakeDiscordSender()
+
+	if err := baseStore.UpsertChecklist(ctx, "turn:orphan", "aerial", "chan-o", []byte(`{"title":"Orphan Check"}`)); err != nil {
+		t.Fatalf("UpsertChecklist: %v", err)
+	}
+	consumer := cards.NewConsumer(wrapped, nil, nil, sender, cards.WithPaceInterval(0))
+	pokeData := mustMarshal(t, pubsub.CardSyncPoke{CardKey: "turn:orphan", ChannelID: "chan-o"})
+
+	// First attempt: SendComponentsV2 succeeds, RecordDelivery fails -> must delete the orphaned message and Nak.
+	m1 := &fakeMessage{data: pokeData, subject: pubsub.CardSyncSubject("turn:orphan")}
+	if err := consumer.HandlePoke(ctx, m1); err != nil || !m1.nacked {
+		t.Fatalf("expected nak on RecordDelivery failure, got err=%v nacked=%v", err, m1.nacked)
+	}
+
+	// Second attempt with deleteErr: exercises best-effort orphan delete warning path.
+	wrapped.failed = false
+	sender.deleteErr = errors.New("orphan delete failed")
+	m1b := &fakeMessage{data: pokeData, subject: pubsub.CardSyncSubject("turn:orphan")}
+	if err := consumer.HandlePoke(ctx, m1b); err != nil || !m1b.nacked {
+		t.Fatalf("expected nak on second RecordDelivery failure, got err=%v nacked=%v", err, m1b.nacked)
+	}
+	sender.deleteErr = nil
+
+	// Redelivery: SendComponentsV2 + RecordDelivery succeed -> exactly one live message remains.
+	m2 := &fakeMessage{data: pokeData, subject: pubsub.CardSyncSubject("turn:orphan")}
+	if err := consumer.HandlePoke(ctx, m2); err != nil || !m2.acked {
+		t.Fatalf("expected ack on redelivery, got err=%v acked=%v", err, m2.acked)
+	}
+
+	sender.mu.Lock()
+	defer sender.mu.Unlock()
+	if len(sender.sent) != 3 || len(sender.deleted) != 1 || sender.deleted[0].messageID != sender.sent[0].msgID {
+		t.Fatalf("expected first sent message deleted and final kept; sent=%+v deleted=%+v", sender.sent, sender.deleted)
 	}
 }

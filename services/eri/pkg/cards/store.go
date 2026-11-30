@@ -59,9 +59,6 @@ func normalizeAgent(agent string) string {
 
 // UpsertChecklist inserts or updates a checklist card's state in discord_cards.
 func (s *SQLStore) UpsertChecklist(ctx context.Context, cardKey, agent, channelID string, checklistJSON json.RawMessage) error {
-	if s == nil || s.db == nil {
-		return db.ErrNilDatabase
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	channelID = strings.TrimSpace(channelID)
 	if cardKey == "" {
@@ -89,9 +86,6 @@ ON CONFLICT (card_key) DO UPDATE SET
 // AttachBuild attaches a Vanadis build to an existing card_key or seeds a new row
 // with legacyMessageID for in-flight build continuity.
 func (s *SQLStore) AttachBuild(ctx context.Context, cardKey, agent, channelID, buildID, legacyMessageID string) error {
-	if s == nil || s.db == nil {
-		return db.ErrNilDatabase
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	buildID = strings.TrimSpace(buildID)
 	channelID = strings.TrimSpace(channelID)
@@ -117,9 +111,6 @@ ON CONFLICT (card_key) DO UPDATE SET
 
 // GetCard fetches a single discord_cards row by card_key.
 func (s *SQLStore) GetCard(ctx context.Context, cardKey string) (*CardRecord, error) {
-	if s == nil || s.db == nil {
-		return nil, db.ErrNilDatabase
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return nil, ErrCardNotFound
@@ -155,9 +146,6 @@ WHERE card_key = $1`
 
 // RecordDelivery updates the persisted Discord message_id and sink_applied_seq for a card.
 func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string, sinkAppliedSeq int64) error {
-	if s == nil || s.db == nil {
-		return db.ErrNilDatabase
-	}
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return fmt.Errorf("cards: card_key is required")

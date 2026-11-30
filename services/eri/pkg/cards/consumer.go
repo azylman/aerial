@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log/slog"
 	"net/http"
@@ -187,8 +188,7 @@ type Consumer struct {
 	subMu sync.Mutex
 	sub   pubsub.Subscription
 
-	locksMu   sync.Mutex
-	cardLocks map[string]*sync.Mutex
+	cardLocks [64]sync.Mutex
 
 	paceMu      sync.Mutex
 	channelPace map[string]*channelPacer
@@ -208,7 +208,6 @@ func NewConsumer(store Store, bus pubsub.Bus, fetcher BuildFetcher, sender Disco
 		sender:       sender,
 		paceInterval: DefaultChannelPaceInterval,
 		nowFn:        time.Now,
-		cardLocks:    make(map[string]*sync.Mutex),
 		channelPace:  make(map[string]*channelPacer),
 	}
 	for _, opt := range opts {
@@ -221,7 +220,7 @@ func NewConsumer(store Store, bus pubsub.Bus, fetcher BuildFetcher, sender Disco
 
 // Start subscribes the named durable pull consumer to aerial.coalesced.card.>.
 func (c *Consumer) Start(ctx context.Context) error {
-	if c == nil || c.bus == nil {
+	if c.bus == nil {
 		return fmt.Errorf("cards: consumer bus is nil")
 	}
 	if c.store == nil {
@@ -239,9 +238,6 @@ func (c *Consumer) Start(ctx context.Context) error {
 
 // Stop unsubscribes the consumer cleanly.
 func (c *Consumer) Stop() error {
-	if c == nil {
-		return nil
-	}
 	c.subMu.Lock()
 	sub := c.sub
 	c.sub = nil
@@ -253,13 +249,9 @@ func (c *Consumer) Stop() error {
 }
 
 func (c *Consumer) lockCard(cardKey string) func() {
-	c.locksMu.Lock()
-	mu, ok := c.cardLocks[cardKey]
-	if !ok {
-		mu = &sync.Mutex{}
-		c.cardLocks[cardKey] = mu
-	}
-	c.locksMu.Unlock()
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(cardKey))
+	mu := &c.cardLocks[h.Sum32()%uint32(len(c.cardLocks))]
 	mu.Lock()
 	return mu.Unlock
 }
@@ -401,25 +393,35 @@ func (c *Consumer) renderCard(ctx context.Context, card *CardRecord, poke pubsub
 	return renderChecklistComponents(state, c.nowFn()), channelID, card.SinkRequestedSeq, nil
 }
 
+func (c *Consumer) sendAndRecord(ctx context.Context, cardKey, channelID string, targetSinkSeq int64, components []discordgo.MessageComponent) error {
+	newMsgID, err := c.sender.SendComponentsV2(channelID, components)
+	if err != nil {
+		return err
+	}
+	if err := c.store.RecordDelivery(ctx, cardKey, newMsgID, targetSinkSeq); err != nil {
+		if delErr := c.sender.DeleteMessage(channelID, newMsgID); delErr != nil && !delivery.IsMessageNotFoundError(delErr) {
+			slog.Warn("[Cards] Best-effort delete of orphaned card failed", "card_key", cardKey, "message_id", newMsgID, "error", delErr)
+		}
+		return err
+	}
+	return nil
+}
+
 func (c *Consumer) deliverCard(ctx context.Context, card *CardRecord, channelID string, targetSinkSeq int64, components []discordgo.MessageComponent) error {
 	// Re-post (sink) when a newer sink sequence is requested on an existing message.
+	// Persist the new message_id before deleting the old message so a DB failure never orphans both.
 	if card.MessageID != "" && targetSinkSeq > card.SinkAppliedSeq {
-		newMsgID, err := c.sender.SendComponentsV2(channelID, components)
-		if err != nil {
+		if err := c.sendAndRecord(ctx, card.CardKey, channelID, targetSinkSeq, components); err != nil {
 			return err
 		}
 		if delErr := c.sender.DeleteMessage(channelID, card.MessageID); delErr != nil && !delivery.IsMessageNotFoundError(delErr) {
 			slog.Warn("[Cards] Best-effort delete of superseded card failed", "card_key", card.CardKey, "old_message_id", card.MessageID, "error", delErr)
 		}
-		return c.store.RecordDelivery(ctx, card.CardKey, newMsgID, targetSinkSeq)
+		return nil
 	}
 
 	if card.MessageID == "" {
-		newMsgID, err := c.sender.SendComponentsV2(channelID, components)
-		if err != nil {
-			return err
-		}
-		return c.store.RecordDelivery(ctx, card.CardKey, newMsgID, targetSinkSeq)
+		return c.sendAndRecord(ctx, card.CardKey, channelID, targetSinkSeq, components)
 	}
 
 	err := c.sender.EditComponentsV2(channelID, card.MessageID, components)
@@ -431,11 +433,7 @@ func (c *Consumer) deliverCard(ctx context.Context, card *CardRecord, channelID 
 		if clearErr := c.store.RecordDelivery(ctx, card.CardKey, "", card.SinkAppliedSeq); clearErr != nil {
 			slog.Warn("[Cards] Failed to clear stale message_id before recreate", "card_key", card.CardKey, "error", clearErr)
 		}
-		newMsgID, sendErr := c.sender.SendComponentsV2(channelID, components)
-		if sendErr != nil {
-			return sendErr
-		}
-		return c.store.RecordDelivery(ctx, card.CardKey, newMsgID, targetSinkSeq)
+		return c.sendAndRecord(ctx, card.CardKey, channelID, targetSinkSeq, components)
 	}
 	return err
 }
@@ -564,7 +562,7 @@ func chunkStage(status string) progresscard.Stage {
 	switch strings.ToLower(strings.TrimSpace(status)) {
 	case "merged", "synced", "deployed", "completed", "success", "cancelled", "closed":
 		return progresscard.StageDone
-	case "failed", "crashed", "timeout":
+	case "failed", "deploy_failed", "error", "crashed", "timeout":
 		return progresscard.StageFailed
 	case "", "pending":
 		return progresscard.StagePending
