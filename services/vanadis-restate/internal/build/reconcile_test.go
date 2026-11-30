@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -135,12 +136,21 @@ func ciChunk(status, lint string, pr int, rollout *pubsub.PRRolloutState) model.
 	return c
 }
 
-// widgetStatus is the build status of the last widget sync, "" when none ran.
+// widgetStatus maps the last card upsert's AccentColor back to build status, "" when none ran.
 func widgetStatus(c *eritest.Client) string {
-	if c.LastWidget == nil {
+	if c.LastUpsertCard == nil {
 		return ""
 	}
-	return c.LastWidget.Status
+	switch c.LastUpsertCard.AccentColor {
+	case progresscard.ColorDone:
+		return statusCompleted
+	case progresscard.ColorError:
+		return statusFailed
+	case progresscard.ColorWarning:
+		return statusCancelled
+	default:
+		return statusRunning
+	}
 }
 
 func cks(cs ...model.VanadisChunk) []model.VanadisChunk { return cs }
@@ -871,9 +881,8 @@ func TestBuildObject_SinkWidget(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, SinkWidgetResponse{BuildID: tc.buildID, MessageID: tc.wantMsgID, Sunk: tc.wantSunk}, got)
 			if !tc.nilExec {
-				require.NotNil(t, eri.LastWidget)
-				assert.True(t, eri.LastWidget.ForceSink)
-				assert.Empty(t, eri.LastWidget.Banner)
+				assert.Equal(t, "build:b-sink", eri.LastSinkCardKey)
+				assert.Nil(t, eri.LastUpsertCard)
 				assert.Equal(t, tc.agent, ericlient.AgentFromContext(eri.LastWidgetCtx))
 			}
 		})

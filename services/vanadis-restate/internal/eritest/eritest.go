@@ -135,21 +135,11 @@ func (c *Client) UpsertCard(ctx context.Context, cardKey string, req eriwire.Ups
 			ActiveStep: s.ProseLine,
 		})
 	}
-	status := "running"
-	if req.CompletedAt != nil {
-		status = "completed"
-	}
-	if strings.Contains(strings.ToLower(req.Banner), "failed") {
-		status = "failed"
-	} else if strings.Contains(strings.ToLower(req.Banner), "cancelled") {
-		status = "cancelled"
-	}
 	c.LastWidget = &ericlient.StatusWidgetRequest{
 		Agent:     req.Agent,
 		ChannelID: req.ChannelID,
 		ID:        strings.TrimPrefix(cardKey, "build:"),
 		Title:     req.Header,
-		Status:    status,
 		Banner:    req.Banner,
 		Chunks:    chunks,
 	}
@@ -171,10 +161,6 @@ func (c *Client) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkC
 	c.LastSinkCardKey = cardKey
 	c.LastSinkCard = &req
 	c.LastWidgetCtx = ctx
-	c.LastWidget = &ericlient.StatusWidgetRequest{
-		ID:        strings.TrimPrefix(cardKey, "build:"),
-		ForceSink: true,
-	}
 	if c.SinkCardErr != nil {
 		return "", c.SinkCardErr
 	}

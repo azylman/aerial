@@ -494,10 +494,26 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps {
 		t.Fatalf("unexpected card metadata: %+v", req)
 	}
-	if len(req.Steps) != 4 {
-		t.Fatalf("len(Steps) = %d, want 4", len(req.Steps))
+	wantSteps := []struct {
+		key   string
+		pos   int
+		stage string
+	}{
+		{key: "chunk:c1", pos: 1000, stage: "done"},
+		{key: "chunk:c2", pos: 1001, stage: "in_progress"},
+		{key: "chunk:c4", pos: 1003, stage: "failed"},
+		{key: "chunk:c3", pos: 1002, stage: "pending"},
 	}
-	if req.Steps[0].StepKey != "chunk:c1" || req.Steps[0].Position != 1000 || req.Steps[0].Stage != "done" || req.Steps[0].LinkLabel != "PR #101 ↗" {
-		t.Errorf("step[0] = %+v", req.Steps[0])
+	if len(req.Steps) != len(wantSteps) {
+		t.Fatalf("len(Steps) = %d, want %d", len(req.Steps), len(wantSteps))
+	}
+	for i, want := range wantSteps {
+		got := req.Steps[i]
+		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage {
+			t.Errorf("step[%d] = (%q, %d, %q), want (%q, %d, %q)", i, got.StepKey, got.Position, got.Stage, want.key, want.pos, want.stage)
+		}
+	}
+	if req.Steps[0].LinkLabel != "PR #101 ↗" {
+		t.Errorf("step[0].LinkLabel = %q, want PR #101 ↗", req.Steps[0].LinkLabel)
 	}
 }

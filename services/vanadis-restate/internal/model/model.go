@@ -30,6 +30,9 @@ type BuildObjectState struct {
 	// failed chunk blocks only its dependents. Failed builds without it are
 	// legacy pauses that resume only through an explicit retry.
 	FailureIsolation bool `json:"failure_isolation,omitempty"`
+	// WidgetSynced records that the last card upsert for this state succeeded,
+	// so unchanged reconciles skip redundant upserts while failed syncs retry.
+	WidgetSynced bool `json:"widget_synced,omitempty"`
 }
 
 // FailChunkRequest carries the chunk and reason for failing a chunk.

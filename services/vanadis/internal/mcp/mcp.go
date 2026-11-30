@@ -891,7 +891,7 @@ func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildC
 	}
 
 	status := "sunk"
-	if !res.Sunk || res.MessageID == "" {
+	if !res.Sunk {
 		status = "not_sunk"
 	}
 
