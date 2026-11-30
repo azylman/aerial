@@ -1,11 +1,8 @@
 # Disposable Kubernetes stack for skill evaluations.
-# Deliberately NOT included in k8s/kustomization.yaml; apply manually:
+# Deliberately NOT included in k8s/kustomization.yaml; Namespace/skill-evals and
+# scoped RBAC are provisioned via k8s/namespaces-and-coredns.yaml and k8s/agent-rbac.yaml.
+# Apply on demand:
 #   kubectl apply -f evals/k8s/skill-evals-stack.yaml
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: skill-evals
----
 apiVersion: apps/v1
 kind: Deployment
 metadata:
