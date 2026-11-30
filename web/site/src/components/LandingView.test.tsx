@@ -129,8 +129,10 @@ describe('FactoryStepper Component', () => {
     const detail = screen.getByTestId('stage-detail-content');
     const whatHappensCol = screen.getByTestId('stage-what-happens');
     const guardrailsCol = screen.getByTestId('stage-guardrails');
-    const stage1 = FACTORY_STAGES[0];
-    const stage2 = FACTORY_STAGES[1];
+    const [stage1, stage2] = FACTORY_STAGES;
+    if (!stage1 || !stage2) {
+      throw new Error('Expected at least 2 factory stages');
+    }
 
     expect(detail.textContent).toContain('Stage 1: Shared Task List');
     for (const item of stage1.whatHappens) {
