@@ -13,22 +13,28 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/strutil"
 )
 
 const (
-	// ConsumerName is the durable pull consumer name on AERIAL_COALESCED.
-	ConsumerName = "eri-discord-cards"
-	// CardSyncWildcard matches all per-card coalesced sync pokes.
-	CardSyncWildcard = pubsub.SubjectAerialCoalescedCardPrefix + ">"
-
 	defaultChannelPace  = 1 * time.Second
 	maxRetryDelay       = 60 * time.Second
 	minRateLimitDelay   = 500 * time.Millisecond
 	discordUnknownMsgID = 10008
 )
+
+func normalizeAgent(agentName string) string {
+	return strutil.FirstNonEmpty(agent.Normalize(agentName), defaultAgent)
+}
+
+// ConsumerNameForAgent returns the per-agent durable pull consumer name on AERIAL_COALESCED.
+func ConsumerNameForAgent(agentName string) string {
+	return "eri-discord-cards-" + normalizeAgent(agentName)
+}
 
 // DiscordClient abstracts the discordgo.Session methods used by Consumer.
 type DiscordClient interface {
@@ -39,6 +45,7 @@ type DiscordClient interface {
 
 // ConsumerConfig configures the domain-agnostic Discord card consumer.
 type ConsumerConfig struct {
+	Agent       string
 	Store       Store
 	Bus         pubsub.Bus
 	Discord     DiscordClient
@@ -46,9 +53,10 @@ type ConsumerConfig struct {
 	Now         func() time.Time
 }
 
-// Consumer subscribes to aerial.coalesced.card.> on AERIAL_COALESCED and renders
+// Consumer subscribes to aerial.coalesced.cards.<agent>.> on AERIAL_COALESCED and renders
 // normalized discord_cards + discord_card_steps rows directly to Discord.
 type Consumer struct {
+	agent   string
 	store   Store
 	bus     pubsub.Bus
 	discord DiscordClient
@@ -80,6 +88,7 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 		nowFn = time.Now
 	}
 	return &Consumer{
+		agent:    normalizeAgent(cfg.Agent),
 		store:    cfg.Store,
 		bus:      cfg.Bus,
 		discord:  cfg.Discord,
@@ -96,9 +105,10 @@ func (c *Consumer) Start(ctx context.Context) error {
 	if c.sub != nil {
 		return nil
 	}
-	sub, err := c.bus.Subscribe(ctx, CardSyncWildcard, ConsumerName, c.handleMessage)
+	wildcard := pubsub.CardSyncWildcard(c.agent)
+	sub, err := c.bus.Subscribe(ctx, wildcard, ConsumerNameForAgent(c.agent), c.handleMessage)
 	if err != nil {
-		return fmt.Errorf("cards: subscribe %s: %w", CardSyncWildcard, err)
+		return fmt.Errorf("cards: subscribe %s: %w", wildcard, err)
 	}
 	c.sub = sub
 	return nil
@@ -167,6 +177,10 @@ func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error 
 	if err != nil {
 		log.Printf("[cards] retryable: load card %s: %v", cardKey, err)
 		return msg.NakWithDelay(pubsub.NakBackoff(msg.NumDelivered(), maxRetryDelay))
+	}
+	if cardAgent := normalizeAgent(bundle.Card.Agent); cardAgent != c.agent {
+		log.Printf("[cards] warning: ignoring card %s for agent %q on %q consumer; acking", cardKey, cardAgent, c.agent)
+		return msg.Ack()
 	}
 	if strings.TrimSpace(bundle.Card.ChannelID) == "" {
 		log.Printf("[cards] terminal: card %s has empty channel_id; acking", cardKey)

@@ -19,12 +19,13 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
-func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSession *discordgo.Session) func() {
+func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSession *discordgo.Session, agentName string) func() {
 	cardStore := resolveCardStore(store)
 	if cardStore == nil || bus == nil || dgSession == nil {
 		return func() {}
 	}
 	cardConsumer, err := cards.NewConsumer(cards.ConsumerConfig{
+		Agent:   agentName,
 		Store:   cardStore,
 		Bus:     bus,
 		Discord: dgSession,
@@ -80,7 +81,7 @@ func publishCardPoke(w http.ResponseWriter, r *http.Request, busFn func() pubsub
 		ChannelID: rec.ChannelID,
 		Source:    strings.TrimSpace(source),
 	}
-	if err := bus.Publish(r.Context(), pubsub.CardSyncSubject(rec.CardKey), "", poke); err != nil {
+	if err := bus.Publish(r.Context(), pubsub.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
 		log.Printf("[cards] publish sync poke for %s failed: %v", rec.CardKey, err)
 		writeErr(w, http.StatusServiceUnavailable, "Failed to publish card sync event")
 		return false
