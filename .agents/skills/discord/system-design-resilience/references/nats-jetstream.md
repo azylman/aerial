@@ -72,16 +72,21 @@ iter, err := cons.Messages(
     jetstream.PullMaxMessages(1),
     jetstream.PullHeartbeat(5 * time.Second),
 )
+if err != nil {
+    return err
+}
 // Single goroutine: fetch one -> heartbeat InProgress while handling -> settle -> next.
 for {
     msg, err := iter.Next()
     if err != nil {
         iter.Stop()
         if stopped() || nc.IsClosed() {
-            return
+            return nil
         }
-        if !recoverConsumer(ctx, err) { // probes durable; WorkQueue uses DeliverAll, Limits uses OptStartSeq
-            return
+        var ok bool
+        iter, ok = recoverConsumer(ctx, err) // probes durable & opens new iter; WorkQueue uses DeliverAll, Limits uses OptStartSeq
+        if !ok {
+            return nil
         }
         continue
     }
