@@ -33,7 +33,7 @@ const (
 )
 
 // BuildColumns is the canonical build-row select list.
-const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, original_thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, prep_steps, quiet, created_at, updated_at`
+const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, original_thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, card_key, sink_requested_seq, prep_steps, quiet, created_at, updated_at`
 
 // PgxQueryExecer abstracts the pgx query surface used by the store.
 type PgxQueryExecer interface {
@@ -150,6 +150,7 @@ type VanadisStore interface {
 	SweepEarlierDeploymentsAcrossBuilds(ctx context.Context, deploying model.VanadisChunk) ([]SweptChunk, error)
 	UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error
+	IncrementBuildSinkSeq(ctx context.Context, buildID string) (int64, error)
 }
 
 // CapChunkEffort clamps an effort value to a valid effort.
@@ -189,7 +190,7 @@ func ScanBuild(s rowScanner) (model.VanadisBuild, error) {
 	}
 	var b model.VanadisBuild
 	var rawPrepSteps []byte
-	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.OriginalThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &rawPrepSteps, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
+	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.OriginalThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &b.CardKey, &b.SinkRequestedSeq, &rawPrepSteps, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
 	if err == nil {
 		if strings.TrimSpace(b.Agent) == "" {
 			b.Agent = defaultAgent
@@ -240,10 +241,10 @@ func scanChunkRow(row rowScanner, extra ...any) (model.VanadisChunk, error) {
 	var c model.VanadisChunk
 	var startedAt, completedAt sql.NullTime
 	var rawCIChecks, rawRolloutState []byte
-	dest := make([]any, 0, 23+len(extra))
+	dest := make([]any, 0, 24+len(extra))
 	dest = append(dest,
 		&c.ID, &c.BuildID, &c.ChunkIndex, &c.Mode, &c.Repo, &c.Title, &c.Instructions,
-		&c.TargetFiles, &c.TargetSymbols, &c.Effort, &c.AcceptanceCriteria, &c.Status,
+		&c.TargetFiles, &c.TargetSymbols, &c.Effort, &c.AcceptanceCriteria, &c.Status, &c.ActiveStep,
 		&c.PRNumber, &c.StallNudges, &c.DependsOn, &c.CIFailCount, &rawCIChecks,
 		&rawRolloutState, &c.Banner,
 		&startedAt, &completedAt, &c.CreatedAt, &c.UpdatedAt,

@@ -519,6 +519,10 @@ func (s *fakeStore) SteerChunk(context.Context, string, string, store.SteerChunk
 	return nil, s.unimplemented("SteerChunk")
 }
 
+func (s *fakeStore) IncrementBuildSinkSeq(context.Context, string) (int64, error) {
+	return 0, s.unimplemented("IncrementBuildSinkSeq")
+}
+
 // faultStore wraps the real pgtest-backed store. errs[method] fails the call
 // without reaching Postgres; lostAcks[method] lets the call commit and then
 // reports that error once, the way a connection dropped after COMMIT does.

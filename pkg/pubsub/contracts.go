@@ -28,18 +28,19 @@ const (
 
 // Subject prefixes and well-known subjects.
 const (
-	SubjectAerialDispatchPrefix    = "aerial.dispatch."
-	SubjectAerialTurnPrefix        = "aerial.turn."
-	SubjectAerialPRPrefix          = "aerial.pr."
-	SubjectAerialCoalescedPrefix   = "aerial.coalesced."
-	SubjectAerialTranscriptsPrefix = "aerial.transcripts."
-	SubjectTranscriptsStepsPrefix  = "aerial.transcripts.steps."
-	SubjectVoiceStreamPrefix       = "voice.stream."
-	SubjectAerialTurnCompleted     = "aerial.turn.completed"
-	SubjectProsperaReportJob       = "aerial.jobs.prospera.report"
-	SubjectProsperaVoicemailJob    = "aerial.jobs.prospera.voicemail"
-	SubjectProsperaSMSJob          = "aerial.jobs.prospera.sms"
-	SubjectHaroOneShotJob          = "aerial.jobs.haro.oneshot"
+	SubjectAerialDispatchPrefix      = "aerial.dispatch."
+	SubjectAerialTurnPrefix          = "aerial.turn."
+	SubjectAerialPRPrefix            = "aerial.pr."
+	SubjectAerialCoalescedPrefix     = "aerial.coalesced."
+	SubjectAerialCoalescedCardPrefix = "aerial.coalesced.card."
+	SubjectAerialTranscriptsPrefix   = "aerial.transcripts."
+	SubjectTranscriptsStepsPrefix    = "aerial.transcripts.steps."
+	SubjectVoiceStreamPrefix         = "voice.stream."
+	SubjectAerialTurnCompleted       = "aerial.turn.completed"
+	SubjectProsperaReportJob         = "aerial.jobs.prospera.report"
+	SubjectProsperaVoicemailJob      = "aerial.jobs.prospera.voicemail"
+	SubjectProsperaSMSJob            = "aerial.jobs.prospera.sms"
+	SubjectHaroOneShotJob            = "aerial.jobs.haro.oneshot"
 )
 
 // Well-known headers.
@@ -332,6 +333,24 @@ func SubjectCovenExtractCoalescedForAgent(agent, threadID string) string {
 		t = sanitizeToken(t)
 	}
 	return fmt.Sprintf("aerial.coalesced.coven_extract.%s.%s", a, t)
+}
+
+// CardSyncPoke is a lightweight wakeup signal on aerial.coalesced.card.<card_key>
+// instructing eri's unified card consumer to resolve and sync the card's current
+// state from Postgres or Vanadis.
+type CardSyncPoke struct {
+	CardKey         string `json:"card_key"`
+	Agent           string `json:"agent,omitempty"`
+	ChannelID       string `json:"channel_id,omitempty"`
+	BuildID         string `json:"build_id,omitempty"`
+	LegacyMessageID string `json:"legacy_message_id,omitempty"`
+	Source          string `json:"source,omitempty"`
+}
+
+// CardSyncSubject returns the coalesced NATS subject for a card key,
+// sanitizing the key into a single safe NATS subject token.
+func CardSyncSubject(cardKey string) string {
+	return SubjectAerialCoalescedCardPrefix + SanitizeSubjectToken(cardKey)
 }
 
 // PRRolloutState tracks Kubernetes / GitOps rollout progress across jobs and Kustomizations.

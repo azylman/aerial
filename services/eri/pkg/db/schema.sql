@@ -279,6 +279,8 @@ CREATE TABLE IF NOT EXISTS vanadis_builds (
     shared_context TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'running',
     status_message_id TEXT NOT NULL DEFAULT '',
+    card_key TEXT NOT NULL DEFAULT '',
+    sink_requested_seq BIGINT NOT NULL DEFAULT 0,
     prep_steps JSONB NOT NULL DEFAULT '[]'::jsonb,
     quiet BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -303,6 +305,7 @@ CREATE TABLE IF NOT EXISTS vanadis_chunks (
     effort TEXT NOT NULL DEFAULT 'low',
     acceptance_criteria TEXT[] NOT NULL DEFAULT '{}',
     status TEXT NOT NULL DEFAULT 'pending',
+    active_step TEXT NOT NULL DEFAULT '',
     pr_number INTEGER,
     stall_nudges INTEGER NOT NULL DEFAULT 0,
     depends_on TEXT[] NOT NULL DEFAULT '{}',
@@ -409,4 +412,22 @@ CREATE TABLE IF NOT EXISTS voice_messages (
 
 CREATE INDEX IF NOT EXISTS idx_voice_messages_created
     ON voice_messages (created_at DESC);
+
+-- Unified Discord Cards Table (owned exclusively by services/eri)
+CREATE TABLE IF NOT EXISTS discord_cards (
+    card_key TEXT PRIMARY KEY,
+    agent TEXT NOT NULL DEFAULT 'aerial',
+    channel_id TEXT NOT NULL,
+    message_id TEXT NOT NULL DEFAULT '',
+    build_id TEXT NOT NULL DEFAULT '',
+    checklist_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+    sink_requested_seq BIGINT NOT NULL DEFAULT 0,
+    sink_applied_seq BIGINT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_discord_cards_agent_channel ON discord_cards (agent, channel_id);
+CREATE INDEX IF NOT EXISTS idx_discord_cards_build_id ON discord_cards (build_id) WHERE build_id <> '';
+
 

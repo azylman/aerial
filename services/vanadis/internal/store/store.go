@@ -26,6 +26,7 @@ type VanadisStore interface {
 	ListBuilds(ctx context.Context, limit int) ([]model.VanadisBuildEntry, error)
 	GetChunk(ctx context.Context, chunkID string) (*model.VanadisChunk, *model.VanadisBuild, error)
 	PreRecordChunkPR(ctx context.Context, chunkID, repo string, prNumber int) error
+	UpdateChunkActiveStep(ctx context.Context, chunkID, activeStep string) error
 }
 
 // QueryExecer abstracts the pgx query surface consumed by PostgresVanadisStore.
@@ -53,13 +54,13 @@ type RowScanner interface {
 
 // BuildColumns is the vanadis_builds SELECT list ScanBuild consumes, in its destination order.
 // Every query whose rows go through ScanBuild must select exactly these columns.
-const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, prep_steps, quiet, created_at, updated_at`
+const BuildColumns = `id, COALESCE(NULLIF(agent, ''), 'aerial'), thread_id, tier, COALESCE(NULLIF(title, ''), objective), objective, COALESCE(shared_context, ''), status, status_message_id, card_key, sink_requested_seq, prep_steps, quiet, created_at, updated_at`
 
 // ScanBuild scans one row selected with BuildColumns.
 func ScanBuild(s RowScanner) (model.VanadisBuild, error) {
 	var b model.VanadisBuild
 	var rawPrepSteps []byte
-	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &rawPrepSteps, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
+	err := s.Scan(&b.ID, &b.Agent, &b.ThreadID, &b.Tier, &b.Title, &b.Objective, &b.SharedContext, &b.Status, &b.StatusMessageID, &b.CardKey, &b.SinkRequestedSeq, &rawPrepSteps, &b.Quiet, &b.CreatedAt, &b.UpdatedAt)
 	if err == nil {
 		if strings.TrimSpace(b.Agent) == "" {
 			b.Agent = "aerial"
@@ -78,7 +79,7 @@ func ScanChunks(rows pgx.Rows) ([]model.VanadisChunk, error) {
 		var rawCIChecks, rawRolloutState []byte
 		if err := rows.Scan(
 			&c.ID, &c.BuildID, &c.ChunkIndex, &c.Mode, &c.Repo, &c.Title, &c.Instructions,
-			&c.TargetFiles, &c.TargetSymbols, &c.Effort, &c.AcceptanceCriteria, &c.Status,
+			&c.TargetFiles, &c.TargetSymbols, &c.Effort, &c.AcceptanceCriteria, &c.Status, &c.ActiveStep,
 			&c.PRNumber, &c.StallNudges, &c.DependsOn, &c.CIFailCount, &rawCIChecks,
 			&rawRolloutState, &c.Banner,
 			&startedAt, &completedAt, &c.CreatedAt, &c.UpdatedAt,
@@ -131,7 +132,7 @@ func (s *PostgresVanadisStore) GetBuild(ctx context.Context, buildID string) (*m
 		}
 		return nil, nil, fmt.Errorf("query build %s: %w", buildID, err)
 	}
-	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
+	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, active_step, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
 	rows, err := s.db.Query(ctx, chunksQuery, buildID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query chunks for build %s: %w", buildID, err)
@@ -174,7 +175,7 @@ func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]mod
 	if len(builds) == 0 {
 		return []model.VanadisBuildEntry{}, nil
 	}
-	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = ANY($1) ORDER BY build_id, chunk_index ASC;`
+	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, active_step, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = ANY($1) ORDER BY build_id, chunk_index ASC;`
 	cRows, err := s.db.Query(ctx, chunksQuery, buildIDs)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query vanadis chunks: %w", err)
@@ -204,7 +205,7 @@ func (s *PostgresVanadisStore) GetChunk(ctx context.Context, chunkID string) (*m
 	if chunkID == "" {
 		return nil, nil, errors.New("chunk id cannot be empty")
 	}
-	const chunkQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1;`
+	const chunkQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, active_step, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1;`
 	rows, err := s.db.Query(ctx, chunkQuery, chunkID)
 	if err != nil {
 		return nil, nil, fmt.Errorf("query chunk %s: %w", chunkID, err)
@@ -243,6 +244,26 @@ func (s *PostgresVanadisStore) PreRecordChunkPR(ctx context.Context, chunkID, re
 	const updateQuery = `UPDATE vanadis_chunks AS c SET pr_number = $1, status = 'pr_opened', updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $2 AND b.id = c.build_id AND c.mode = 'pr' AND COALESCE(c.pr_number, 0) = 0 AND c.status IN ('running', 'coding') AND b.status IN ('running', 'failed') AND ($3 = '' OR c.repo = $3 OR c.repo LIKE '%/' || $3 OR $3 LIKE '%/' || c.repo);`
 	if _, err := s.db.Exec(ctx, updateQuery, prNumber, chunkID, repo); err != nil {
 		return fmt.Errorf("prerecord chunk pr %s (#%d): %w", chunkID, prNumber, err)
+	}
+	return nil
+}
+
+// UpdateChunkActiveStep persists the current active_step text for a chunk.
+func (s *PostgresVanadisStore) UpdateChunkActiveStep(ctx context.Context, chunkID, activeStep string) error {
+	if s == nil || s.db == nil {
+		return errors.New("database connection is nil")
+	}
+	chunkID = strings.TrimSpace(chunkID)
+	if chunkID == "" {
+		return errors.New("chunk id cannot be empty")
+	}
+	const q = `UPDATE vanadis_chunks SET active_step = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2;`
+	tag, err := s.db.Exec(ctx, q, strings.TrimSpace(activeStep), chunkID)
+	if err != nil {
+		return fmt.Errorf("update chunk active step %s: %w", chunkID, err)
+	}
+	if tag.RowsAffected() == 0 {
+		return model.ErrChunkNotFound
 	}
 	return nil
 }
