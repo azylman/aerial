@@ -42,6 +42,7 @@ const (
 	MaxChecklistStatusLineRunes   = 300
 	ChecklistContainerComponentID = 900101
 	checklistCardSyncTimeout      = 10 * time.Second
+	checklistCardSource           = "checklist"
 )
 
 // ChecklistItem represents a single ordered step in a turn's progress checklist.
@@ -429,9 +430,11 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 			StartedAt:   startedAt,
 			CompletedAt: completedAt,
 		}
-		if i == activeIdx {
+		if i == activeIdx && (proseLine != "" || toolLine != "") {
 			step.ProseLine = proseLine
 			step.ToolLine = toolLine
+		} else {
+			step.ClearLines = true
 		}
 		steps = append(steps, step)
 	}
@@ -485,7 +488,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 		LegacyMessageID: u.messageID,
 		Steps:           steps,
 		ReplaceSteps:    replaceSteps,
-		Source:          "checklist",
+		Source:          checklistCardSource,
 	}
 }
 
@@ -577,7 +580,7 @@ func (u *ChecklistUpdater) syncActiveStepLines(parentCtx context.Context) {
 	resp, err := client.PatchCardStep(ctx, cardKey, stepKey, eriwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		ToolLine:  &tool,
-		Source:    "checklist",
+		Source:    checklistCardSource,
 	})
 	if err != nil {
 		if parentCtx.Err() == nil {
@@ -741,11 +744,27 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 		u.stopPatchLoop()
 		return nil
 	}
+	hadLiveLines := u.active && (u.statusLine != "" || u.fallbackStatusLine != "")
+	activeIdx := activeChecklistStepIndex(u.items)
+	client := u.client
+	cardKey := u.cardKey
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
 	u.mu.Unlock()
 	u.stopPatchLoop()
+	if hadLiveLines && activeIdx >= 0 && client != nil && cardKey != "" {
+		empty := ""
+		ctx, cancel := context.WithTimeout(context.Background(), checklistCardSyncTimeout)
+		defer cancel()
+		if _, err := client.PatchCardStep(ctx, cardKey, fmt.Sprintf("prep:%d", activeIdx), eriwire.PatchCardStepRequest{
+			ProseLine: &empty,
+			ToolLine:  &empty,
+			Source:    checklistCardSource,
+		}); err != nil {
+			slog.Warn("[Checklist] Pause step clear failed", "card_key", cardKey, "error", err)
+		}
+	}
 	return u.Snapshot()
 }
 

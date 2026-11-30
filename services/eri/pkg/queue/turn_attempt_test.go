@@ -800,6 +800,10 @@ func TestReconcileTerminalDispatches(t *testing.T) {
 	gotOK, err := f.store.GetDispatch(context.Background(), "d-ok")
 	require.NoError(t, err)
 	assert.Equal(t, db.StatusCompleted, gotOK.Status)
+	gotDone, err := f.store.GetDispatch(context.Background(), "d-done")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusCompleted, gotDone.Status)
+	assert.Empty(t, gotDone.ResponseText)
 
 	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-fail"}, OutcomeFailed, []string{"boom"}))
 	gotFail, err := f.store.GetDispatch(context.Background(), "d-fail")
@@ -810,5 +814,15 @@ func TestReconcileTerminalDispatches(t *testing.T) {
 	_, err = f.store.InsertDispatch(context.Background(), db.Dispatch{ID: "d-fail-default", Source: "vanadis", Status: db.StatusPending, Prompt: "p"})
 	require.NoError(t, err)
 	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-fail-default"}, OutcomeFailed, nil))
-	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-fail-default"}, OutcomeReschedule, nil))
+	gotFailDefault, err := f.store.GetDispatch(context.Background(), "d-fail-default")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusFailed, gotFailDefault.Status)
+	assert.Equal(t, "failed", gotFailDefault.ErrorMessage)
+
+	_, err = f.store.InsertDispatch(context.Background(), db.Dispatch{ID: "d-resched", Source: "vanadis", Status: db.StatusPending, Prompt: "p"})
+	require.NoError(t, err)
+	require.NoError(t, reconcileTerminalDispatches(context.Background(), f.store, row, []string{"d-resched"}, OutcomeReschedule, nil))
+	gotResched, err := f.store.GetDispatch(context.Background(), "d-resched")
+	require.NoError(t, err)
+	assert.Equal(t, db.StatusPending, gotResched.Status)
 }

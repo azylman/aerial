@@ -90,3 +90,55 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 		t.Fatalf("expected late patch ignored on terminal step, got prose=%q tool=%q", got.Steps[0].ProseLine, got.Steps[0].ToolLine)
 	}
 }
+
+func TestSQLStore_UpsertCardClearLinesOnInterruptedStep(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+
+	_, err := store.UpsertCard(ctx, "turn:interrupt-1", eriwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### ⚡ Working",
+		Steps: []eriwire.UpsertCardStep{
+			{
+				StepKey:   "prep:0",
+				Position:  0,
+				Stage:     eriwire.CardStageInProgress,
+				Label:     "Step 1",
+				ProseLine: "Investigating",
+				ToolLine:  "⚡ Reading logs...",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard active: %v", err)
+	}
+	_, err = store.UpsertCard(ctx, "turn:interrupt-1", eriwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### ❌ Interrupted",
+		Steps: []eriwire.UpsertCardStep{
+			{
+				StepKey:    "prep:0",
+				Position:   0,
+				Stage:      eriwire.CardStageInProgress,
+				Label:      "Step 1",
+				ClearLines: true,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard interrupted: %v", err)
+	}
+	gotInterrupted, err := store.GetCardWithSteps(ctx, "turn:interrupt-1")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps interrupted: %v", err)
+	}
+	if len(gotInterrupted.Steps) != 1 {
+		t.Fatalf("expected 1 step, got %d", len(gotInterrupted.Steps))
+	}
+	if gotInterrupted.Steps[0].ProseLine != "" || gotInterrupted.Steps[0].ToolLine != "" {
+		t.Fatalf("expected cleared lines on interrupted in_progress step, got prose=%q tool=%q", gotInterrupted.Steps[0].ProseLine, gotInterrupted.Steps[0].ToolLine)
+	}
+}

@@ -33,13 +33,15 @@ type fakeCardPatch struct {
 }
 
 type fakeCardClient struct {
-	mu        sync.Mutex
-	upserts   []fakeCardUpsert
-	patches   []fakeCardPatch
-	upsertErr error
-	patchErr  error
-	messageID string
-	onUpsert  func(cardKey string, req eriwire.UpsertCardRequest)
+	mu           sync.Mutex
+	upserts      []fakeCardUpsert
+	patches      []fakeCardPatch
+	upsertErr    error
+	patchErr     error
+	messageID    string
+	onUpsert     func(cardKey string, req eriwire.UpsertCardRequest)
+	patchEnter   chan struct{}
+	patchRelease chan struct{}
 }
 
 func newFakeCardClient() *fakeCardClient {
@@ -63,6 +65,16 @@ func (f *fakeCardClient) UpsertCard(_ context.Context, cardKey string, req eriwi
 }
 
 func (f *fakeCardClient) PatchCardStep(_ context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardAPIResponse, error) {
+	f.mu.Lock()
+	enter := f.patchEnter
+	release := f.patchRelease
+	f.mu.Unlock()
+	if enter != nil {
+		enter <- struct{}{}
+	}
+	if release != nil {
+		<-release
+	}
 	f.mu.Lock()
 	f.patches = append(f.patches, fakeCardPatch{cardKey: cardKey, stepKey: stepKey, req: req})
 	err := f.patchErr
@@ -310,7 +322,9 @@ func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
 	tokenPath := filepath.Join(t.TempDir(), "token")
 	require.NoError(t, os.WriteFile(tokenPath, []byte("sa-secret-token"), 0o600))
 	var gotAuth string
+	var authCalls atomic.Int32
 	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authCalls.Add(1)
 		gotAuth = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		_, wErr := w.Write([]byte(`{"status":"ok","card_key":"turn:auth"}`))
@@ -323,7 +337,9 @@ func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
 	authPool := NewWorkerPool(WorkerPoolConfig{EriURL: authSrv.URL, SATokenPath: tokenPath})
 	require.NoError(t, authPool.PatchCardStepLines(context.Background(), "turn:auth", "chunk:1", "p", "t"))
 	assert.Equal(t, "Bearer sa-secret-token", gotAuth)
+	assert.Equal(t, int32(1), authCalls.Load())
 	assert.NoError(t, authPool.PatchCardStepLines(context.Background(), "", "chunk:1", "p", "t"))
+	assert.Equal(t, int32(1), authCalls.Load())
 }
 
 func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
@@ -356,7 +372,18 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	assert.Contains(t, reply, "ignored")
 
 	// Failed patches are attempted without breaking the updater; repeated lines queue no extra notification.
+	// Hold the patch loop inside PatchCardStep so an un-deduplicated repeat would stay buffered in patchNotify.
+	client.mu.Lock()
+	client.patchEnter = make(chan struct{}, 1)
+	client.patchRelease = make(chan struct{})
+	client.mu.Unlock()
+
 	u.SetStatusLine("prose")
+	<-client.patchEnter
+	u.SetStatusLine("prose")
+	assert.Empty(t, u.patchNotify)
+	client.patchRelease <- struct{}{}
+
 	require.Eventually(t, func() bool {
 		client.mu.Lock()
 		defer client.mu.Unlock()
@@ -365,9 +392,13 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	client.mu.Lock()
 	patchesAfterProse := len(client.patches)
 	client.mu.Unlock()
-	u.SetStatusLine("prose")
-	assert.Empty(t, u.patchNotify)
+
 	u.SetFallbackStatusLine("tool")
+	<-client.patchEnter
+	u.SetFallbackStatusLine("tool")
+	assert.Empty(t, u.patchNotify)
+	client.patchRelease <- struct{}{}
+
 	require.Eventually(t, func() bool {
 		client.mu.Lock()
 		defer client.mu.Unlock()
@@ -375,15 +406,21 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	}, time.Second, 5*time.Millisecond)
 	client.mu.Lock()
 	patchesAfterTool := len(client.patches)
+	client.patchEnter = nil
+	client.patchRelease = nil
 	client.mu.Unlock()
-	u.SetFallbackStatusLine("tool")
-	assert.Empty(t, u.patchNotify)
 
 	snap := u.StopWithoutFinalize()
 	require.NotNil(t, snap)
 	client.mu.Lock()
-	assert.Equal(t, patchesAfterTool, len(client.patches))
+	// StopWithoutFinalize sends one explicit clearing patch when live lines were active.
+	assert.Equal(t, patchesAfterTool+1, len(client.patches))
+	lastClear := client.patches[len(client.patches)-1]
 	client.mu.Unlock()
+	require.NotNil(t, lastClear.req.ProseLine)
+	require.NotNil(t, lastClear.req.ToolLine)
+	assert.Empty(t, *lastClear.req.ProseLine)
+	assert.Empty(t, *lastClear.req.ToolLine)
 	reply, err = u.Apply(ChecklistInput{Done: []int{2}})
 	require.NoError(t, err)
 	assert.Contains(t, reply, "already finalized")

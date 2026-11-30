@@ -137,7 +137,7 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eri
 	stage := normalizedStageOrPending(step.Stage)
 	proseLine := step.ProseLine
 	toolLine := step.ToolLine
-	if stage == eriwire.CardStageDone || stage == eriwire.CardStageFailed {
+	if stage == eriwire.CardStageDone || stage == eriwire.CardStageFailed || step.ClearLines {
 		proseLine = ""
 		toolLine = ""
 	}
@@ -153,12 +153,12 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eri
 			tag = EXCLUDED.tag,
 			label = EXCLUDED.label,
 			prose_line = CASE
-				WHEN EXCLUDED.stage IN ('done', 'failed') THEN ''
+				WHEN EXCLUDED.stage IN ('done', 'failed') OR $14 THEN ''
 				WHEN EXCLUDED.stage = 'in_progress' AND EXCLUDED.prose_line = '' THEN discord_card_steps.prose_line
 				ELSE EXCLUDED.prose_line
 			END,
 			tool_line = CASE
-				WHEN EXCLUDED.stage IN ('done', 'failed') THEN ''
+				WHEN EXCLUDED.stage IN ('done', 'failed') OR $14 THEN ''
 				WHEN EXCLUDED.stage = 'in_progress' AND EXCLUDED.tool_line = '' THEN discord_card_steps.tool_line
 				ELSE EXCLUDED.tool_line
 			END,
@@ -180,6 +180,7 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eri
 		step.LinkURL,
 		nullableTime(step.StartedAt),
 		nullableTime(step.CompletedAt),
+		step.ClearLines,
 	)
 	return err
 }
