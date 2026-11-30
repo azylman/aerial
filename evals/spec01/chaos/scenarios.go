@@ -146,7 +146,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.RetryAfterMinWait = 1500 * time.Millisecond
 	}
 	if d.HangTimeoutMaxWait == 0 {
-		d.HangTimeoutMaxWait = 9 * time.Second
+		d.HangTimeoutMaxWait = 25 * time.Second
 	}
 	if d.SlowCallbackDelay == 0 {
 		d.SlowCallbackDelay = 15 * time.Second
