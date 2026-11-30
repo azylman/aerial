@@ -33,13 +33,6 @@ spec:
       - connectionLimit: -1
         ensure: present
         inherit: true
-        login: true
-        name: eri
-        passwordSecret:
-          name: postgres-eri-role
-      - connectionLimit: -1
-        ensure: present
-        inherit: true
         login: false
         name: memory_writer
       - connectionLimit: -1
@@ -91,6 +84,15 @@ spec:
       wal_sender_timeout: 5s
     pg_hba:
       - hostssl aerial vanadis all cert
+      - hostssl aerial haro all cert
+      - hostssl aerial coven all cert
+      - hostssl aerial transcripts all cert
+      - hostssl aerial prospera all cert
+      - hostssl docket docket_mcp all cert
+      - hostssl aerial vanadis_restate all cert
+      - hostssl aerial coverage_ingest all cert
+      - hostssl aerial eri all cert
+      - hostssl aerial eri_restate all cert
     syncReplicaElectionConstraint:
       enabled: false
   primaryUpdateMethod: restart
@@ -235,6 +237,177 @@ spec:
   inherit: true
   login: true
   name: vanadis
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-haro
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: haro
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-coven
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: coven
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-transcripts
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: transcripts
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-prospera
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: prospera
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-docket-mcp
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: docket_mcp
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-vanadis-restate
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: vanadis_restate
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-coverage-ingest
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: coverage_ingest
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-eri
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: eri
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-eri-restate
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: eri_restate
 ---
 # Live Restate cluster; clients reach it via the restate.aerial CoreDNS alias.
 apiVersion: restate.dev/v1
@@ -464,45 +637,6 @@ spec:
     template:
       data:
         username: aerial
-      mergePolicy: Merge
-      type: kubernetes.io/basic-auth
----
-apiVersion: generators.external-secrets.io/v1alpha1
-kind: Password
-metadata:
-  name: postgres-eri-password-generator
-  namespace: default
-spec:
-  allowRepeat: true
-  digits: 16
-  length: 32
-  noUpper: true
-  secretKeys:
-    - password
-  symbols: 0
----
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: postgres-eri-role
-  namespace: default
-spec:
-  dataFrom:
-    - sourceRef:
-        generatorRef:
-          apiVersion: generators.external-secrets.io/v1alpha1
-          kind: Password
-          name: postgres-eri-password-generator
-  refreshInterval: "0"
-  refreshPolicy: CreatedOnce
-  target:
-    creationPolicy: CreateOrMerge
-    deletionPolicy: Retain
-    immutable: true
-    name: postgres-eri-role
-    template:
-      data:
-        username: eri
       mergePolicy: Merge
       type: kubernetes.io/basic-auth
 ---
@@ -782,27 +916,6 @@ spec:
     secret:
       name: postgres-aerial-role
   updatePolicy: Replace
----
-apiVersion: external-secrets.io/v1alpha1
-kind: PushSecret
-metadata:
-  name: postgres-eri-role-push
-  namespace: default
-spec:
-  data:
-    - match:
-        remoteRef:
-          remoteKey: POSTGRES_ERI_PASSWORD
-        secretKey: password
-  deletionPolicy: None
-  refreshInterval: 1h
-  secretStoreRefs:
-    - kind: SecretStore
-      name: infisical
-  selector:
-    secret:
-      name: postgres-eri-role
-  updatePolicy: IfNotExists
 ---
 apiVersion: external-secrets.io/v1alpha1
 kind: PushSecret
