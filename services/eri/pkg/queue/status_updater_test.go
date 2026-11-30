@@ -604,3 +604,51 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 		t.Fatal("expected dirty=true after dual flush error")
 	}
 }
+
+func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
+	t.Parallel()
+
+	u := NewDualLineChunkStepStatusUpdater("chunk-parallel", func(_, _ string) error {
+		return nil
+	}, WithStatusInterval(time.Hour))
+	u.Stop()
+
+	u.SetStatusLine("Checking parallel tools")
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, StepType: "agent_response"})
+	u.mu.Lock()
+	gotProse, gotTool := u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "" {
+		t.Fatalf("after agent_response: got prose=%q tool=%q", gotProse, gotTool)
+	}
+
+	// Same-name parallel calls match by ToolCallID so completing the first keeps the second active.
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolCallID: "c1", ToolName: "read_file", ToolDetail: "a.go"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolCallID: "c2", ToolName: "read_file", ToolDetail: "b.go"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolCallID: "c1", ToolName: "read_file"})
+	u.mu.Lock()
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "⚡ Reading `b.go`..." {
+		t.Fatalf("after first same-name tool done: got prose=%q tool=%q", gotProse, gotTool)
+	}
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolCallID: "c2", ToolName: "read_file"})
+
+	// Parallel MCP calls completing out of order match exact command before generic call_mcp_tool fallback.
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "call_mcp_tool", ToolDetail: "get_me"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "call_mcp_tool", ToolDetail: "list_issues"})
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "get_me"})
+	u.mu.Lock()
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "⚡ Calling `list_issues`..." {
+		t.Fatalf("after out-of-order MCP tool done: got prose=%q tool=%q", gotProse, gotTool)
+	}
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "list_issues"})
+	u.mu.Lock()
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != "" {
+		t.Fatalf("after all parallel tools done: got prose=%q tool=%q", gotProse, gotTool)
+	}
+}
