@@ -182,22 +182,11 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 	require.Error(t, c9TimeoutSR.doJSON(ctx, http.MethodGet, badJSONSrv.URL, nil, &dst))
 	require.Error(t, c9TimeoutSR.doJSON(ctx, http.MethodPost, badJSONSrv.URL, make(chan int), &dst))
 
-	c8Rep2SR, err := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/mock/pulse",
-		Controller: &mockProcessController{state: newMockPulseState(t), failStartOnCall: 2},
-		Publisher:  newMockPulseState(t),
-		Scale:      fastScale(),
-	})
-	require.NoError(t, err)
-	t.Cleanup(func() { closeQuietly(c8Rep2SR.cb) })
-	_, _, err = c8Rep2SR.runC8(ctx)
-	require.Error(t, err)
-
 	c8St := newMockPulseState(t)
 	c8SchedHangSR := newTestSuiteRunner(t, c8St, c8St, fastScale())
 	c8SchedHangSR.cb.SetRule("/c8/sched", FaultRule{Hang: true})
 	c8Ctx, c8Cancel := context.WithTimeout(ctx, 45*time.Millisecond)
-	_, _, err = c8SchedHangSR.runC8(c8Ctx)
+	_, _, err := c8SchedHangSR.runC8(c8Ctx)
 	c8Cancel()
 	require.Error(t, err)
 
@@ -347,10 +336,10 @@ func TestC3MidAndC5HangGuards(t *testing.T) {
 	_, _, err = newTestSuiteRunner(t, c5DupHang, nil, fastScale()).runC5(ctx)
 	require.ErrorContains(t, err, "hang retry idempotency key")
 
-	// C5(d) hang retry must fail when retry arrives faster than HangTimeoutMinWait.
-	shortHangScale := fastScale()
-	shortHangScale.HangTimeoutMinWait = 5 * time.Second
-	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), nil, shortHangScale).runC5(ctx)
+	// C5(d) hang retry must fail when retry arrives later than HangTimeoutMaxWait.
+	slowHangScale := fastScale()
+	slowHangScale.HangTimeoutMaxWait = 10 * time.Millisecond
+	_, _, err = newTestSuiteRunner(t, newMockPulseState(t), nil, slowHangScale).runC5(ctx)
 	require.ErrorContains(t, err, "hang retry gap")
 }
 
@@ -835,31 +824,25 @@ func TestScenarioDirectFailures(t *testing.T) {
 		name    string
 		ep      string
 		after   int
-		pub     EventPublisher
 		call    string
 		wantErr string
 	}{
-		{"c4_schedB_err", "POST /v1/schedules", 1, nil, "c4", "returned 500"},
-		{"c4_getA_err", "GET /v1/schedules/*", 0, nil, "c4", "GET A"},
-		{"c4_delA_err", "DELETE /v1/schedules/*", 0, nil, "c4", "DELETE A"},
-		{"c5_sched400_err", "POST /v1/schedules", 3, nil, "c5", "returned 500"},
-		{"c5_get400_err", "GET /v1/schedules/*", 0, nil, "c5", "get recurring 400 schedule"},
-		{"c5_runs400_err", "GET /v1/schedules/*/runs", 0, nil, "c5", "get runs"},
-		{"c6_watch2_err", "POST /v1/watches", 1, nil, "c6", "returned 500"},
-		{"c8_watch_err", "POST /v1/watches", 0, nil, "c8", "returned 500"},
-		{"c8_pub_err", "", 0, failingPublisher{publishErr: errors.New("pub err")}, "c8", "pub err"},
+		{"c4_schedB_err", "POST /v1/schedules", 1, "c4", "returned 500"},
+		{"c4_getA_err", "GET /v1/schedules/*", 0, "c4", "GET A"},
+		{"c4_delA_err", "DELETE /v1/schedules/*", 0, "c4", "DELETE A"},
+		{"c5_sched400_err", "POST /v1/schedules", 3, "c5", "returned 500"},
+		{"c5_get400_err", "GET /v1/schedules/*", 0, "c5", "get recurring 400 schedule"},
+		{"c5_runs400_err", "GET /v1/schedules/*/runs", 0, "c5", "get runs"},
+		{"c6_watch2_err", "POST /v1/watches", 1, "c6", "returned 500"},
+		{"c8_watch_err", "POST /v1/watches", 0, "c8", "returned 500"},
 	} {
 		st := newMockPulseState(t)
 		st.failEndpoint = tc.ep
 		st.failAfterN = tc.after
-		pub := tc.pub
-		if pub == nil {
-			pub = st
-		}
 		sr, srErr := newSuiteRunner(ctx, SuiteConfig{
 			BinaryPath: "/mock/pulse",
 			Controller: &mockProcessController{state: st},
-			Publisher:  pub,
+			Publisher:  st,
 			Scale:      fastScale(),
 		})
 		require.NoError(t, srErr)

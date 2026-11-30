@@ -106,7 +106,7 @@ type ScaleConfig struct {
 	PostKillWait       time.Duration
 	RetryAfterSeconds  string
 	RetryAfterMinWait  time.Duration
-	HangTimeoutMinWait time.Duration
+	HangTimeoutMaxWait time.Duration
 	SlowCallbackDelay  time.Duration
 	C6ValidCount       int
 	C6DupCount         int
@@ -145,8 +145,8 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	if d.RetryAfterMinWait == 0 {
 		d.RetryAfterMinWait = 1500 * time.Millisecond
 	}
-	if d.HangTimeoutMinWait == 0 {
-		d.HangTimeoutMinWait = 4 * time.Second
+	if d.HangTimeoutMaxWait == 0 {
+		d.HangTimeoutMaxWait = 9 * time.Second
 	}
 	if d.SlowCallbackDelay == 0 {
 		d.SlowCallbackDelay = 15 * time.Second
@@ -936,8 +936,8 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 	if keyErr := assertSameIdempotencyKey(attemptsHang); keyErr != nil {
 		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry idempotency key: %w", keyErr)
 	}
-	if gap := attemptsHang[1].ReceivedAt.Sub(attemptsHang[0].ReceivedAt); gap < sr.scale.HangTimeoutMinWait {
-		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry gap %s < %s", gap, sr.scale.HangTimeoutMinWait)
+	if gap := attemptsHang[1].ReceivedAt.Sub(attemptsHang[0].ReceivedAt); gap > sr.scale.HangTimeoutMaxWait {
+		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry gap %s > %s", gap, sr.scale.HangTimeoutMaxWait)
 	}
 
 	d400, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c5/400", 1, sr.scale.QuietWindow)

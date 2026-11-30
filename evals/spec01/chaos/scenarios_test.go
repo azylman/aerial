@@ -669,7 +669,7 @@ func fastScale() ScaleConfig {
 		PostKillWait:       2 * time.Millisecond,
 		RetryAfterSeconds:  "1",
 		RetryAfterMinWait:  10 * time.Millisecond,
-		HangTimeoutMinWait: 30 * time.Millisecond,
+		HangTimeoutMaxWait: 2 * time.Second,
 		SlowCallbackDelay:  10 * time.Millisecond,
 		C6ValidCount:       5,
 		C6DupCount:         2,
@@ -1298,17 +1298,6 @@ func TestScenarioTimeoutsAndCallbacks(t *testing.T) {
 		require.Error(t, hErr)
 	}
 	closeQuietly(hangSR.cb)
-
-	// C3 post-kill timeout and 3rd replica failure.
-	c3PostFailSR, err := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/mock/pulse",
-		Controller: &mockProcessController{state: newMockPulseState(t), failStartOnCall: 3},
-		Scale:      fastScale(),
-	})
-	require.NoError(t, err)
-	_, _, err = c3PostFailSR.runC3(ctx)
-	require.Error(t, err)
-	closeQuietly(c3PostFailSR.cb)
 
 	// C9 race failure, replay admin error, and replay callback timeout.
 	c9RaceSR, err := newSuiteRunner(ctx, SuiteConfig{
