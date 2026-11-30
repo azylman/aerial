@@ -214,7 +214,7 @@ func (f *Flow) dispatchSilentThreadWakePrompt(ctx context.Context, buildID, chun
 	if strings.TrimSpace(bld.Agent) != "" {
 		ctx = ericlient.WithAgent(ctx, bld.Agent)
 	}
-	if dErr := f.Exec.DispatchSilentWakePrompt(ctx, bld.ThreadID, chunkID, prompt, occurrence); dErr != nil {
+	if dErr := f.Exec.DispatchSilentWakePrompt(ctx, *bld, chunkID, prompt, occurrence); dErr != nil {
 		if errors.Is(dErr, eriwire.ErrDispatchActive) {
 			return nil
 		}

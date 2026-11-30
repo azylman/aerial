@@ -53,7 +53,7 @@ BEGIN
 	RETURN b;
 END $$;
 ALTER TABLE vanadis_chunks RENAME TO vanadis_chunks_base;
-CREATE VIEW vanadis_chunks AS SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, active_step, pr_number, stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, pgtest_boom(banner) AS banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks_base;`
+CREATE VIEW vanadis_chunks AS SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, pr_number, stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, pgtest_boom(banner) AS banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks_base;`
 
 // vanishChunkOnBuildReadSQL swaps vanadis_builds for a view whose id column
 // deletes chunk c1 as a side effect. The statement that locks the parent
@@ -66,7 +66,7 @@ BEGIN
 	RETURN v;
 END $$;
 ALTER TABLE vanadis_builds RENAME TO vanadis_builds_base;
-CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, sink_requested_seq, prep_steps, quiet, created_at, updated_at FROM vanadis_builds_base;`
+CREATE VIEW vanadis_builds AS SELECT pgtest_vanish(id) AS id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at FROM vanadis_builds_base;`
 
 // breakChunkScanSQL retypes a chunk array column so rows still stream but
 // scanning them into []string fails.

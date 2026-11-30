@@ -926,27 +926,22 @@ func (d dispatchSubject) startIndicators(te *turnExecution) func() {
 	if row == nil {
 		return func() {}
 	}
-	chunkID, buildID := extractVanadisDispatchInfo(row)
+	chunkID, _ := extractVanadisDispatchInfo(row)
 	if chunkID == "" {
 		return func() {}
 	}
-	widgetCtx := context.WithoutCancel(te.turnCtxValue())
-	if cardKey := strings.TrimSpace(row.CardKey); cardKey != "" {
-		stepKey := "chunk:" + chunkID
-		te.statusUpdater = NewDualLineChunkStepStatusUpdater(chunkID, func(proseLine, toolLine string) error {
-			return d.pool.PatchCardStepLines(widgetCtx, cardKey, stepKey, proseLine, toolLine)
-		})
-		return func() {
-			te.statusUpdater.Stop()
-			logInterruptWarning("clear chunk card lines", d.pool.PatchCardStepLines(widgetCtx, cardKey, stepKey, "", ""))
-		}
+	cardKey := strings.TrimSpace(row.CardKey)
+	if cardKey == "" {
+		return func() {}
 	}
-	te.statusUpdater = NewChunkStepStatusUpdater(chunkID, func(step string) error {
-		return d.pool.FlushChunkActiveStepToRestate(widgetCtx, buildID, chunkID, step)
+	widgetCtx := context.WithoutCancel(te.turnCtxValue())
+	stepKey := "chunk:" + chunkID
+	te.statusUpdater = NewDualLineChunkStepStatusUpdater(chunkID, func(proseLine, toolLine string) error {
+		return d.pool.PatchCardStepLines(widgetCtx, cardKey, stepKey, proseLine, toolLine)
 	})
 	return func() {
 		te.statusUpdater.Stop()
-		logInterruptWarning("clear chunk active step", d.pool.FlushChunkActiveStepToRestate(widgetCtx, buildID, chunkID, ""))
+		logInterruptWarning("clear chunk card lines", d.pool.PatchCardStepLines(widgetCtx, cardKey, stepKey, "", ""))
 	}
 }
 

@@ -121,8 +121,6 @@ type WorkerPoolConfig struct {
 	TranscriptsIndexerURL            string
 	TranscriptRecheckDelay           time.Duration
 	ChunkStepFlushInterval           time.Duration
-	VanadisURL                       string
-	VanadisHTTPClient                *http.Client
 	EriURL                           string
 	EriHTTPClient                    *http.Client
 	CardClient                       CardClient
@@ -143,7 +141,6 @@ type WorkerPool struct {
 	cancel            context.CancelFunc
 	stopped           bool
 	quotaLockedUntil  atomic.Int64
-	vanadisURLWarned  atomic.Bool // set once the unconfigured-vanadis_url skip has been logged
 	scopeLocks        sync.Map
 	webhookDispatcher WebhookDispatcher
 	summaryGroup      singleflight.Group

@@ -172,70 +172,10 @@ func testStatusUpdaterDebounceAndSync(t *testing.T) {
 	}
 }
 
-func testChunkStepStatusUpdater(t *testing.T) {
-	t.Helper()
-	chunkFlushed := make(chan string, 4)
-	chunkDeleted := make(chan struct{}, 1)
-	flushFn := func(step string) error {
-		if step == "" {
-			select {
-			case chunkDeleted <- struct{}{}:
-			default:
-			}
-		} else {
-			select {
-			case chunkFlushed <- step:
-			default:
-			}
-		}
-		return nil
-	}
-	uChunk := NewChunkStepStatusUpdater("chunk-test-1", flushFn, WithStatusDebounce(0), WithStatusInterval(2*time.Millisecond))
-	uChunk.HandleStep(&runner.StepUpdateEvent{
-		StepType: "tool", ToolName: "run_command", State: "ACTIVE",
-		ToolInfo: &runner.StepToolInfo{Parameters: runner.StepToolParameters{CommandLine: "go test ./..."}},
-	})
-	select {
-	case step := <-chunkFlushed:
-		if !strings.Contains(step, "Executing `go`") {
-			t.Fatalf("expected active step to contain 'Executing `go`', got %q", step)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for chunk step flush")
-	}
-	uChunk.Stop()
-	uChunk.DeleteStatusMessage()
-	select {
-	case <-chunkDeleted:
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for chunk step delete")
-	}
-
-	uNil := NewChunkStepStatusUpdater("chunk-nil-fn", nil, WithStatusDebounce(0), WithStatusInterval(time.Hour))
-	uNil.HandleStep(&runner.StepUpdateEvent{
-		StepType: "tool", ToolName: "read_file", State: "ACTIVE",
-		ToolInfo: &runner.StepToolInfo{Parameters: runner.StepToolParameters{CommandLine: "read"}},
-	})
-	uNil.flush()
-	uNil.Stop()
-	uNil.DeleteStatusMessage()
-
-	errFlush := errors.New("flush failed")
-	uErr := NewChunkStepStatusUpdater("chunk-err-fn", func(string) error { return errFlush }, WithStatusDebounce(0), WithStatusInterval(time.Hour))
-	uErr.HandleStep(&runner.StepUpdateEvent{
-		StepType: "tool", ToolName: "read_file", State: "ACTIVE",
-		ToolInfo: &runner.StepToolInfo{Parameters: runner.StepToolParameters{CommandLine: "read"}},
-	})
-	uErr.flush()
-	uErr.Stop()
-	uErr.DeleteStatusMessage()
-}
-
 func TestStatusUpdater_DebounceAndFastTurn(t *testing.T) {
 	t.Parallel()
 	testStatusUpdaterBasicFlow(t)
 	testStatusUpdaterDebounceAndSync(t)
-	testChunkStepStatusUpdater(t)
 }
 
 type statusUpdaterLifecycleCase struct {

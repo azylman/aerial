@@ -71,8 +71,6 @@ type (
 	CreateChunkInput = model.CreateChunkInput
 	// CreateBuildRequest defines the JSON request body for POST /builds.
 	CreateBuildRequest = model.CreateBuildRequest
-	// UpdateActiveStepRequest carries the target chunk and active step description.
-	UpdateActiveStepRequest = model.UpdateActiveStepRequest
 )
 
 var (
@@ -217,11 +215,10 @@ func SetupMux(server *VanadisServer) http.Handler {
 		"GET /builds": server.handleListBuilds, "GET /runs": server.handleListBuilds,
 		"POST /builds": server.handleCreateBuild, "POST /runs": server.handleCreateBuild,
 		"/builds/": server.handleBuildByID, "/runs/": server.handleBuildByID,
-		"POST /chunks/active-step": server.handleChunksActiveStep,
-		"POST /chunks/steer":       server.handleSteerChunk,
-		"/chunks/attach-pr":        server.handleAttachChunkPR,
-		"/chunks/":                 server.handleChunkByID,
-		"/mcp":                     mcpHandler, "/sse": mcpHandler,
+		"POST /chunks/steer": server.handleSteerChunk,
+		"/chunks/attach-pr":  server.handleAttachChunkPR,
+		"/chunks/":           server.handleChunkByID,
+		"/mcp":               mcpHandler, "/sse": mcpHandler,
 		"POST /debug/coverage/flush": coverageFlush, "GET /debug/coverage/flush": coverageFlush,
 	} {
 		mux.HandleFunc(p, h)
@@ -393,8 +390,6 @@ func (s *VanadisServer) handleBuildByID(w http.ResponseWriter, r *http.Request) 
 		switch parts[1] {
 		case "cancel":
 			s.handleBuildCancel(w, r, id)
-		case "active-step":
-			s.handleBuildActiveStep(w, r, id)
 		default:
 			writeErr(w, http.StatusNotFound, "not found")
 		}

@@ -186,37 +186,6 @@ func WithSyncDelete() StatusUpdaterOption {
 	}
 }
 
-// NewChunkStepStatusUpdater creates a StatusUpdater multiplexed onto a Vanadis build chunk active step.
-func NewChunkStepStatusUpdater(chunkID string, flushFn func(step string) error, opts ...StatusUpdaterOption) *StatusUpdater {
-	trimmedID := strings.TrimSpace(chunkID)
-	enabled := trimmedID != "" && flushFn != nil
-	allOpts := make([]StatusUpdaterOption, 0, len(opts)+3)
-	allOpts = append(allOpts, WithSyncDelete(), func(u *StatusUpdater) {
-		u.tickerInterval = DefaultChunkStepTickerInterval
-		u.minEditInterval = DefaultChunkStepMinEditInterval
-		u.sendFunc = func(channelID, text string) (string, error) {
-			if flushFn == nil {
-				return trimmedID, nil
-			}
-			return trimmedID, flushFn(text)
-		}
-		u.editFunc = func(channelID, messageID, text string) error {
-			if flushFn == nil {
-				return nil
-			}
-			return flushFn(text)
-		}
-		u.deleteFunc = func(channelID, messageID string) error {
-			if flushFn == nil {
-				return nil
-			}
-			return flushFn("")
-		}
-	})
-	allOpts = append(allOpts, opts...)
-	return NewStatusUpdater(nil, trimmedID, enabled, allOpts...)
-}
-
 // NewDualLineChunkStepStatusUpdater creates a StatusUpdater that flushes distinct prose and tool lines
 // directly to eri's normalized card step endpoint.
 func NewDualLineChunkStepStatusUpdater(chunkID string, flushFn func(proseLine, toolLine string) error, opts ...StatusUpdaterOption) *StatusUpdater {

@@ -384,17 +384,6 @@ type RetryActionChunkResult struct {
 	Accepted   bool   `json:"accepted"`
 }
 
-// UpdateActiveStepRequest carries the target chunk and active step description.
-type UpdateActiveStepRequest struct {
-	ChunkID     string            `json:"chunk_id,omitempty"`
-	ActiveStep  string            `json:"active_step,omitempty"`
-	Step        string            `json:"step,omitempty"`
-	ProseLine   string            `json:"prose_line,omitempty"`
-	ToolLine    string            `json:"tool_line,omitempty"`
-	ClearAll    bool              `json:"clear_all,omitempty"`
-	ActiveSteps map[string]string `json:"active_steps,omitempty"`
-}
-
 // ApplyRawChunkCIChecks folds raw CI check JSON into derived chunk fields.
 func ApplyRawChunkCIChecks(c *VanadisChunk, rawCIChecks []byte) {
 	if len(rawCIChecks) == 0 || string(rawCIChecks) == jsonNull || string(rawCIChecks) == "{}" {

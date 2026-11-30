@@ -1,19 +1,16 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -74,119 +71,6 @@ func (s *VanadisServer) authorizeBuildMutation(w http.ResponseWriter, r *http.Re
 // mutateBuildObject calls a handler on the Build object.
 func (s *VanadisServer) mutateBuildObject(ctx context.Context, build *VanadisBuild, handler string, req, out any) error {
 	return s.callRestateIngress(ctx, s.restateObjectPath("", build.ID, handler), req, out)
-}
-
-func (s *VanadisServer) patchCardStepToEri(ctx context.Context, cardKey, stepKey string, patch eriwire.PatchCardStepRequest) error {
-	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(s.cfg.EriURL, s.cfg.BrainURL)), "/")
-	if eriURL == "" {
-		return fmt.Errorf("eri url not configured")
-	}
-	payload, err := json.Marshal(patch)
-	if err != nil {
-		return fmt.Errorf("marshal card step patch: %w", err)
-	}
-	targetURL := fmt.Sprintf("%s/internal/cards/%s/steps/%s", eriURL, url.PathEscape(cardKey), url.PathEscape(stepKey))
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPatch, targetURL, bytes.NewReader(payload))
-	if err != nil {
-		return fmt.Errorf("build card step patch request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	client := s.httpClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("patch card step to eri: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		if readErr != nil {
-			return fmt.Errorf("eri card step patch returned status %d", resp.StatusCode)
-		}
-		return fmt.Errorf("eri card step patch returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	return nil
-}
-
-func (s *VanadisServer) processActiveStepUpdate(w http.ResponseWriter, r *http.Request, build *VanadisBuild, req UpdateActiveStepRequest) {
-	if err := s.authorizeBuildUpdate(r.Context(), build.Agent); err != nil {
-		k8sauth.WriteError(w, err)
-		return
-	}
-
-	chunkID := strings.TrimSpace(req.ChunkID)
-	proseLine := strutil.FirstNonEmpty(strings.TrimSpace(req.ProseLine), strings.TrimSpace(req.ActiveStep), strings.TrimSpace(req.Step))
-	toolLine := strings.TrimSpace(req.ToolLine)
-	cardKey := strutil.FirstNonEmpty(strings.TrimSpace(build.CardKey), "build:"+strings.TrimSpace(build.ID))
-
-	patch := eriwire.PatchCardStepRequest{
-		ProseLine: &proseLine,
-		ToolLine:  &toolLine,
-		Source:    "vanadis",
-	}
-	if err := s.patchCardStepToEri(r.Context(), cardKey, "chunk:"+chunkID, patch); err != nil {
-		slog.WarnContext(r.Context(), "[vanadis] forward active step to eri failed", "build_id", build.ID, "chunk_id", chunkID, "card_key", cardKey, "error", err)
-		writeErr(w, http.StatusServiceUnavailable, err.Error())
-		return
-	}
-
-	httpkit.WriteJSON(w, http.StatusOK, map[string]string{fieldStatus: "ok"})
-}
-
-func (s *VanadisServer) handleChunksActiveStep(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if s.store == nil {
-		writeErr(w, http.StatusInternalServerError, "vanadis store not configured")
-		return
-	}
-	var req UpdateActiveStepRequest
-	if !s.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if strings.TrimSpace(req.ChunkID) == "" {
-		writeErr(w, http.StatusBadRequest, "chunk_id is required")
-		return
-	}
-	_, build, err := s.store.GetChunk(r.Context(), req.ChunkID)
-	if err != nil {
-		writeStoreErr(r.Context(), w, err)
-		return
-	}
-	if build == nil {
-		writeStoreErr(r.Context(), w, ErrBuildNotFound)
-		return
-	}
-	s.processActiveStepUpdate(w, r, build, req)
-}
-
-func (s *VanadisServer) handleBuildActiveStep(w http.ResponseWriter, r *http.Request, id string) {
-	if r.Method != http.MethodPost {
-		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
-		return
-	}
-	if s.store == nil {
-		writeErr(w, http.StatusInternalServerError, "vanadis store not configured")
-		return
-	}
-	var req UpdateActiveStepRequest
-	if !s.decodeJSONBody(w, r, &req) {
-		return
-	}
-	if strings.TrimSpace(req.ChunkID) == "" {
-		writeErr(w, http.StatusBadRequest, "chunk_id is required")
-		return
-	}
-	build, _, err := s.store.GetBuild(r.Context(), id)
-	if err != nil {
-		writeStoreErr(r.Context(), w, err)
-		return
-	}
-	s.processActiveStepUpdate(w, r, build, req)
 }
 
 func (s *VanadisServer) handleChunkByID(w http.ResponseWriter, r *http.Request) {
