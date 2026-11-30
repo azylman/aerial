@@ -1981,7 +1981,16 @@ a:hover {
 }
 
 .remediation-banner .banner-icon {
-  font-size: 2rem;
+  width: 38px;
+  height: 38px;
+  border-radius: 0.5rem;
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.35);
+  background-color: rgb(var(--ae-accent-rgb) / 0.14);
+  color: var(--ae-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .banner-title {
@@ -2064,7 +2073,7 @@ a:hover {
   background-color: var(--ae-surface);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s ease;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .stage-step-btn:hover {
@@ -2110,6 +2119,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+  min-width: 0;
 }
 
 .step-number {
@@ -2151,7 +2161,16 @@ a:hover {
 }
 
 .stage-big-icon {
-  font-size: 2.5rem;
+  width: 44px;
+  height: 44px;
+  border-radius: 0.625rem;
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.35);
+  background-color: rgb(var(--ae-accent-rgb) / 0.12);
+  color: var(--ae-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .stage-component-tag {
@@ -2180,7 +2199,7 @@ a:hover {
 
 .stage-grid-sections {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 1.5rem;
   border-top: 1px solid var(--ae-border);
   padding-top: 1.5rem;
@@ -2190,6 +2209,7 @@ a:hover {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+  min-width: 0;
 }
 
 .stage-grid-col.highlight-col {

@@ -127,7 +127,9 @@ describe('FactoryStepper Component', () => {
     render(<FactoryStepper />);
 
     const detail = screen.getByTestId('stage-detail-content');
-    expect(detail.textContent).toContain('Stage 1: Vikunja DAG Ready Queue');
+    expect(detail.textContent).toContain('Stage 1: Shared Task List');
+    expect(screen.getByTestId('stage-what-happens').textContent).toContain('What Happens');
+    expect(screen.getByTestId('stage-guardrails').textContent).toContain('Guardrails');
 
     const nextBtn = screen.getByTestId('next-stage-btn');
     const prevBtn = screen.getByTestId('prev-stage-btn');
@@ -137,26 +139,26 @@ describe('FactoryStepper Component', () => {
 
     // Navigate Forward: 1 -> 2 -> 3 -> 4 -> 5
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 2: Ephemeral Scratch & Multi-Agent Review');
+    expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
     expect(prevBtn.hasAttribute('disabled')).toBe(false);
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 3: Restate + NATS Multi-PR Build Pipeline');
+    expect(detail.textContent).toContain('Stage 3: Parallel Multi-PR Pipeline');
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 4: GitHub Actions CI & Automated Code Review');
+    expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     fireEvent.click(nextBtn);
-    expect(detail.textContent).toContain('Stage 5: Self-Healing Remediation & Flux Push GitOps');
+    expect(detail.textContent).toContain('Stage 5: Self-Healing & Push GitOps');
     expect(nextBtn.hasAttribute('disabled')).toBe(true);
 
     // Navigate Backward: 5 -> 4
     fireEvent.click(prevBtn);
-    expect(detail.textContent).toContain('Stage 4: GitHub Actions CI & Automated Code Review');
+    expect(detail.textContent).toContain('Stage 4: CI & Adversarial Review');
 
     // Jump directly to Stage 2
     fireEvent.click(screen.getByTestId('stage-btn-2'));
-    expect(detail.textContent).toContain('Stage 2: Ephemeral Scratch & Multi-Agent Review');
+    expect(detail.textContent).toContain('Stage 2: Isolated Branch & Pre-PR Review');
   });
 
   it('toggles self-healing remediation flow callout banner', () => {
@@ -167,7 +169,10 @@ describe('FactoryStepper Component', () => {
     const toggleBtn = screen.getByTestId('toggle-remediation');
     fireEvent.click(toggleBtn);
 
-    expect(screen.getByTestId('remediation-banner')).toBeTruthy();
+    const banner = screen.getByTestId('remediation-banner');
+    expect(banner.textContent).toContain('Autonomous Self-Healing Loop');
+    expect(banner.textContent).toContain('CI / Review Fails');
+    expect(banner.textContent).toContain('Flux CD Deploy');
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
