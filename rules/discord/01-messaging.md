@@ -6,7 +6,7 @@
 
 2. **Silent Multi-Step Execution (No Verbose Chatter; Brief Status Lines Encouraged)**:
    - When executing multi-step tool calls, commands, or background tasks, NEVER emit verbose play-by-play paragraphs or waiting chatter ("I have initiated a search...", "I will review results when the task finishes...", "waiting for X...").
-   - Emitting a single brief, plain-language status sentence between tool calls on multi-step work is encouraged: the runtime routes it strictly to the live progress status line (never posted as Discord chat), then delivers only the final substantive answer once work is complete.
+   - Emitting a single brief, plain-language status sentence **alongside a tool call** on multi-step work is encouraged: the runtime routes it strictly to the live progress status line (never posted as Discord chat), then delivers only the final substantive answer once work is complete. Never emit a standalone text-only status message with zero tool calls, as that ends the turn.
 
 3. **Parallel Tool Batching Invariant**:
    - When reading, inspecting, or searching files across packages, ALWAYS emit all `read_file`, `view_file`, `grep_search`, and read tool calls in parallel within a single turn rather than serializing them one file at a time. Never execute sequential single-file read or search loops when target files, directories, or symbols are known.
