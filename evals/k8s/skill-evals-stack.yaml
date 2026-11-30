@@ -245,7 +245,8 @@ spec:
       port: 9070
       targetPort: 9070
 # Manual eval-runner / pulse-chaos pod template (uses existing aerial-eri-restate image
-# so Restate in skill-evals can reach RESTATE_ADVERTISE_URL without NetworkPolicy changes):
+# so Restate in skill-evals can reach RESTATE_ADVERTISE_URL without NetworkPolicy changes;
+# Namespace/skill-evals enforces Pod Security baseline, so privileged containers are blocked):
 #
 # apiVersion: v1
 # kind: Pod
@@ -258,8 +259,6 @@ spec:
 #     - name: runner
 #       image: ghcr.io/azylman/aerial-eri-restate:latest
 #       command: ["sleep", "infinity"]
-#       securityContext:
-#         privileged: true # required for bubblewrap (--tmpfs / --ro-bind / --clearenv)
 #       env:
 #         - name: DATABASE_URL
 #           value: postgres://pulse:pulse@postgres.skill-evals.svc.cluster.local:5432/pulse?sslmode=disable
