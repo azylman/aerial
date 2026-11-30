@@ -508,6 +508,15 @@ func resolveMainPackage(ctx context.Context, runner CommandRunner, dir string) (
 	case 1:
 		return mains[0], nil
 	default:
+		var cmdMains []string
+		for _, pkg := range mains {
+			if strings.Contains(pkg, "/cmd/") {
+				cmdMains = append(cmdMains, pkg)
+			}
+		}
+		if len(cmdMains) == 1 {
+			return cmdMains[0], nil
+		}
 		return "", fmt.Errorf("multiple main packages found in workspace (%s); specify -package or -binary", strings.Join(mains, ", "))
 	}
 }
@@ -732,6 +741,7 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(rep.restatePort))
 
 	schedMid, schedErr := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c3/mid", nil)
 	if schedErr != nil {
@@ -746,7 +756,7 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	killQuietly(rep.handle)
 	sr.cb.ClearRule("/c3/mid")
 
-	rep2, err := sr.startReplica(ctx, "", "")
+	rep2, err := sr.startReplicaWithRestatePort(ctx, rep.restatePort, advertiseURL)
 	if err != nil {
 		return "", 0, fmt.Errorf("restart after mid-kill: %w", err)
 	}
@@ -792,7 +802,7 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	killQuietly(rep2.handle)
 	sr.cb.ClearRule("/c3/post")
 
-	rep3, err := sr.startReplica(ctx, "", "")
+	rep3, err := sr.startReplicaWithRestatePort(ctx, rep.restatePort, advertiseURL)
 	if err != nil {
 		return "", len(delsMid), fmt.Errorf("restart after post-kill: %w", err)
 	}

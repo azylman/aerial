@@ -210,4 +210,34 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	if strings.Contains(strings.Join(rootArgs, " "), "--ro-bind /data") {
 		t.Fatalf("did not expect --ro-bind for exact masked root /data in %v", rootArgs)
 	}
+
+	// Non-empty PATH missing /opt/npm-global/bin must append it.
+	t.Setenv("PATH", "/usr/bin:/bin")
+	customPathArgs, customPathErr := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "claude"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	if customPathErr != nil {
+		t.Fatalf("BuildBwrapArgs() custom PATH error = %v", customPathErr)
+	}
+	if !strings.Contains(strings.Join(customPathArgs, " "), "--setenv PATH /usr/bin:/bin:"+npmGlobalBinDir) {
+		t.Fatalf("expected appended %s in %v", npmGlobalBinDir, customPathArgs)
+	}
+
+	// Non-empty PATH already containing /opt/npm-global/bin must not duplicate it.
+	t.Setenv("PATH", "/usr/bin:"+npmGlobalBinDir+":/bin")
+	existingPathArgs, existingPathErr := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "codex"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	if existingPathErr != nil {
+		t.Fatalf("BuildBwrapArgs() existing PATH error = %v", existingPathErr)
+	}
+	if !strings.Contains(strings.Join(existingPathArgs, " "), "--setenv PATH /usr/bin:"+npmGlobalBinDir+":/bin") {
+		t.Fatalf("expected unchanged PATH in %v", existingPathArgs)
+	}
 }
