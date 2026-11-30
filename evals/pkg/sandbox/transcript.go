@@ -54,10 +54,11 @@ func engineTranscriptRoots(engine, dataDir, runtimeHome string) []string {
 	}
 }
 
-// captureEngineTranscript locates the most recently modified non-empty .jsonl session
-// transcript for engine under dataDir/runtimeHome, copies it to destPath without
-// following symlinks, and reports whether targetSkillName was loaded in any session
-// transcript from the trial.
+// captureEngineTranscript locates all non-empty .jsonl session transcripts for
+// engine under dataDir/runtimeHome, combines them in chronological order
+// (preferring transcript.jsonl files for agy), writes the combined transcript to
+// destPath without following symlinks, and reports whether targetSkillName was
+// loaded in any session transcript from the trial.
 func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (bool, bool, error) {
 	roots := engineTranscriptRoots(engine, dataDir, runtimeHome)
 	if len(roots) == 0 {
@@ -70,22 +71,17 @@ func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (boo
 		return false, false, nil
 	}
 
-	toWrite := []transcriptCandidate{best}
+	var toWrite []transcriptCandidate
 	if preferTranscriptName && best.preferred {
-		var preferred []transcriptCandidate
 		for _, c := range candidates {
 			if c.preferred {
-				preferred = append(preferred, c)
+				toWrite = append(toWrite, c)
 			}
 		}
-		slices.SortFunc(preferred, func(a, b transcriptCandidate) int {
-			if cmp := a.modTime.Compare(b.modTime); cmp != 0 {
-				return cmp
-			}
-			return strings.Compare(a.path, b.path)
-		})
-		toWrite = preferred
+	} else {
+		toWrite = append(toWrite, candidates...)
 	}
+	slices.SortFunc(toWrite, compareTranscriptCandidates)
 
 	var combined bytes.Buffer
 	for i, c := range toWrite {
@@ -103,7 +99,7 @@ func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (boo
 	}
 
 	skillLoaded := detectSkillLoaded(combined.Bytes(), targetSkillName)
-	if !skillLoaded {
+	if !skillLoaded && len(toWrite) < len(candidates) {
 		for _, cand := range candidates {
 			if extra, rErr := os.ReadFile(cand.path); rErr == nil && detectSkillLoaded(extra, targetSkillName) {
 				skillLoaded = true
@@ -113,6 +109,13 @@ func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (boo
 	}
 
 	return true, skillLoaded, nil
+}
+
+func compareTranscriptCandidates(a, b transcriptCandidate) int {
+	if cmp := a.modTime.Compare(b.modTime); cmp != 0 {
+		return cmp
+	}
+	return strings.Compare(a.path, b.path)
 }
 
 func writeFileNoFollow(destPath string, data []byte, mode fs.FileMode) error {
@@ -222,6 +225,11 @@ func isBetterCandidate(a, b transcriptCandidate) bool {
 	return a.path < b.path
 }
 
+type extractedToolCall struct {
+	name string
+	args string
+}
+
 // detectSkillLoaded reports whether any tool-call or skill-invocation JSONL record in
 // content reads skillName/SKILL.md or natively invokes skillName (case-insensitive).
 func detectSkillLoaded(content []byte, skillName string) bool {
@@ -234,46 +242,126 @@ func detectSkillLoaded(content []byte, skillName string) bool {
 		if trimmed == "" || trimmed[0] != '{' {
 			continue
 		}
-		var obj map[string]any
-		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
-			continue
-		}
-		if !isToolCallRecord(obj) {
-			continue
-		}
-		lowerLine := strings.ToLower(trimmed)
-		if strings.Contains(lowerLine, skillPath) {
-			return true
-		}
-		if strings.Contains(lowerLine, `"skill"`) && strings.Contains(lowerLine, quotedSkill) {
-			return true
+		for _, call := range extractToolCalls([]byte(trimmed)) {
+			lowerArgs := strings.ToLower(call.args)
+			if strings.Contains(lowerArgs, skillPath) {
+				return true
+			}
+			if strings.EqualFold(strings.TrimSpace(call.name), "skill") && strings.Contains(lowerArgs, quotedSkill) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-func isToolCallRecord(obj map[string]any) bool {
-	for _, key := range []string{"tool", "tool_calls", "tool_use", "function_call", "tool_name"} {
-		if _, ok := obj[key]; ok {
-			return true
+func decodeRawArgs(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return ""
+	}
+	var s string
+	if trimmed[0] == '"' && json.Unmarshal(trimmed, &s) == nil {
+		return s
+	}
+	return string(trimmed)
+}
+
+func extractToolCalls(line []byte) []extractedToolCall {
+	var rec struct {
+		Type      string `json:"type"`
+		ToolCalls []struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+			Args      json.RawMessage `json:"args"`
+			Input     json.RawMessage `json:"input"`
+		} `json:"tool_calls"`
+		Message struct {
+			Content []struct {
+				Type  string          `json:"type"`
+				Name  string          `json:"name"`
+				Input json.RawMessage `json:"input"`
+			} `json:"content"`
+		} `json:"message"`
+		PayloadType string `json:"payload_type"`
+		Payload     struct {
+			Type      string          `json:"type"`
+			Kind      string          `json:"kind"`
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments"`
+			Input     json.RawMessage `json:"input"`
+			Command   json.RawMessage `json:"command"`
+			Cmd       json.RawMessage `json:"cmd"`
+			Event     struct {
+				Kind      string `json:"kind"`
+				ToolCalls []struct {
+					Name      string          `json:"name"`
+					Args      json.RawMessage `json:"args"`
+					Arguments json.RawMessage `json:"arguments"`
+				} `json:"tool_calls"`
+			} `json:"event"`
+		} `json:"payload"`
+	}
+	if err := json.Unmarshal(line, &rec); err != nil {
+		return nil
+	}
+
+	var calls []extractedToolCall
+
+	// Agy PLANNER_RESPONSE tool_calls.
+	for _, tc := range rec.ToolCalls {
+		args := firstNonEmptyRaw(tc.Arguments, tc.Args, tc.Input)
+		calls = append(calls, extractedToolCall{name: tc.Name, args: decodeRawArgs(args)})
+	}
+
+	// Claude assistant message.content[] tool_use blocks.
+	for _, b := range rec.Message.Content {
+		if b.Type == "tool_use" {
+			calls = append(calls, extractedToolCall{name: b.Name, args: decodeRawArgs(b.Input)})
 		}
 	}
-	if typ, ok := obj["type"].(string); ok {
-		lowerType := strings.ToLower(typ)
-		if strings.Contains(lowerType, "tool") || strings.Contains(lowerType, "function") || strings.Contains(lowerType, "skill") {
-			return true
+
+	// Codex response_item payload tool calls.
+	if rec.Type == "response_item" {
+		switch rec.Payload.Type {
+		case "function_call":
+			calls = append(calls, extractedToolCall{
+				name: rec.Payload.Name,
+				args: decodeRawArgs(firstNonEmptyRaw(rec.Payload.Arguments, rec.Payload.Input)),
+			})
+		case "custom_tool_call":
+			calls = append(calls, extractedToolCall{
+				name: rec.Payload.Name,
+				args: decodeRawArgs(firstNonEmptyRaw(rec.Payload.Input, rec.Payload.Arguments)),
+			})
+		case "local_shell_call":
+			calls = append(calls, extractedToolCall{
+				name: "local_shell_call",
+				args: decodeRawArgs(firstNonEmptyRaw(rec.Payload.Command, rec.Payload.Cmd, rec.Payload.Arguments, rec.Payload.Input)),
+			})
 		}
 	}
-	if blocks, ok := obj["content"].([]any); ok {
-		for _, block := range blocks {
-			if m, ok := block.(map[string]any); ok {
-				if isToolCallRecord(m) {
-					return true
-				}
-			}
+
+	// Muse runtime.session run assistant_tool_calls_committed events.
+	if rec.PayloadType == "runtime.session" && rec.Payload.Kind == "run" && rec.Payload.Event.Kind == "assistant_tool_calls_committed" {
+		for _, tc := range rec.Payload.Event.ToolCalls {
+			calls = append(calls, extractedToolCall{
+				name: tc.Name,
+				args: decodeRawArgs(firstNonEmptyRaw(tc.Args, tc.Arguments)),
+			})
 		}
 	}
-	return false
+
+	return calls
+}
+
+func firstNonEmptyRaw(vals ...json.RawMessage) json.RawMessage {
+	for _, v := range vals {
+		if len(bytes.TrimSpace(v)) > 0 {
+			return v
+		}
+	}
+	return nil
 }
 
 // moveTranscriptArtifact moves a regular file from srcPath to dstPath, rejecting

@@ -22,38 +22,74 @@ func TestDetectSkillLoaded(t *testing.T) {
 		want      bool
 	}{
 		{
-			name:      "path match with exact casing in tool call",
-			content:   `{"tool":"read_file","path":"/share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}`,
+			name:      "agy planner response tool_calls reads target SKILL.md",
+			content:   `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"/share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}}]}`,
 			skillName: targetSkillName,
 			want:      true,
 		},
 		{
-			name:      "case-insensitive skill path in nested tool_use block",
-			content:   `{"type":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/skills/SYSTEM-DESIGN-RESILIENCE/skill.md"}}]}`,
+			name:      "claude nested assistant message tool_use reads SKILL.md case-insensitively",
+			content:   `{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"plan"},{"type":"tool_use","name":"Read","input":{"file_path":"/skills/SYSTEM-DESIGN-RESILIENCE/skill.md"}}]}}`,
 			skillName: targetSkillName,
 			want:      true,
 		},
 		{
-			name:      "native skill invocation in tool_use record",
-			content:   `{"type":"tool_use","name":"Skill","input":{"skill":"system-design-resilience"}}`,
+			name:      "claude nested assistant message native Skill invocation",
+			content:   `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Skill","input":{"skill":"system-design-resilience"}}]}}`,
 			skillName: targetSkillName,
 			want:      true,
 		},
 		{
-			name:      "target skill name alongside another skill SKILL.md",
-			content:   `{"tool":"read_file","note":"system-design-resilience","path":"/skills/other-skill/SKILL.md"}`,
+			name:      "codex response_item function_call reads target SKILL.md",
+			content:   `{"type":"response_item","payload":{"type":"function_call","name":"shell","arguments":"{\"cmd\":\"cat /skills/system-design-resilience/SKILL.md\"}"}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "codex response_item custom_tool_call reads target SKILL.md",
+			content:   `{"type":"response_item","payload":{"type":"custom_tool_call","name":"read_file","input":"/skills/system-design-resilience/SKILL.md"}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "codex response_item local_shell_call reads target SKILL.md",
+			content:   `{"type":"response_item","payload":{"type":"local_shell_call","command":"cat /skills/system-design-resilience/SKILL.md"}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "muse assistant_tool_calls_committed reads target SKILL.md",
+			content:   `{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_tool_calls_committed","tool_calls":[{"name":"read_file","args":{"path":"/skills/system-design-resilience/SKILL.md"}}]}}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "agy planner response with unrelated tool call and sibling text mentioning SKILL.md",
+			content:   `{"type":"PLANNER_RESPONSE","thinking":"maybe read system-design-resilience/SKILL.md","content":"skipping system-design-resilience/SKILL.md","tool_calls":[{"name":"read_file","arguments":{"Path":"/workspace/main.go"}}]}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
 		{
-			name:      "catalog or listing containing target path outside tool call",
-			content:   `{"type":"system","text":"Available skills: /share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}`,
+			name:      "claude tool_result mentioning target SKILL.md is not a tool call",
+			content:   `{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu-1","content":"/skills/system-design-resilience/SKILL.md"}]}}`,
+			skillName: targetSkillName,
+			want:      false,
+		},
+		{
+			name:      "codex function_call_output mentioning target SKILL.md is not a tool call",
+			content:   `{"type":"response_item","payload":{"type":"function_call_output","output":"/skills/system-design-resilience/SKILL.md"}}`,
+			skillName: targetSkillName,
+			want:      false,
+		},
+		{
+			name:      "catalog record with skill type mentioning target SKILL.md",
+			content:   `{"type":"skill_catalog","text":"Available skills: /share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
 		{
 			name:      "SKILL.md without target skill",
-			content:   "\nnot-json\n{bad-json\n" + `{"tool":"read_file","path":"/skills/other-skill/SKILL.md"}`,
+			content:   "\nnot-json\n{bad-json\n" + `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"path":"/skills/other-skill/SKILL.md"}}]}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
@@ -115,16 +151,16 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
-					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+					content: `{"type":"PLANNER_RESPONSE","content":"done"}`,
 					age:     2 * time.Minute,
 				},
 				{
 					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/aux.jsonl",
-					content: `{"aux":true}`,
+					content: `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"system-design-resilience/SKILL.md"}}]}`,
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+			wantContent:     `{"type":"PLANNER_RESPONSE","content":"done"}`,
 			wantSkillLoaded: true,
 		},
 		{
@@ -140,12 +176,12 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			wantSkillLoaded: false,
 		},
 		{
-			name:   "claude selects newest non-empty project jsonl",
+			name:   "claude combines parent and child project jsonl in chronological order and skips empty",
 			engine: "claude",
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.claude/projects/ws/old.jsonl",
-					content: `{"type":"tool_use","name":"Read","input":{"file_path":"system-design-resilience/SKILL.md"}}`,
+					content: `{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"system-design-resilience/SKILL.md"}}]}}`,
 					age:     5 * time.Minute,
 				},
 				{
@@ -158,7 +194,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     `{"event":"final"}`,
+			wantContent:     "{\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"tool_use\",\"name\":\"Read\",\"input\":{\"file_path\":\"system-design-resilience/SKILL.md\"}}]}}\n{\"event\":\"final\"}",
 			wantSkillLoaded: true,
 		},
 		{
@@ -184,7 +220,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/parent/.system_generated/logs/transcript.jsonl",
-					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+					content: `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"system-design-resilience/SKILL.md"}}]}`,
 					age:     5 * time.Minute,
 				},
 				{
@@ -193,7 +229,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     "{\"tool\":\"read_file\",\"path\":\"system-design-resilience/SKILL.md\"}\n{\"child\":\"no skill\"}",
+			wantContent:     "{\"type\":\"PLANNER_RESPONSE\",\"tool_calls\":[{\"name\":\"read_file\",\"arguments\":{\"Path\":\"system-design-resilience/SKILL.md\"}}]}\n{\"child\":\"no skill\"}",
 			wantSkillLoaded: true,
 		},
 		{
@@ -202,10 +238,10 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.local/share/muse/sessions/sess-1.jsonl",
-					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+					content: `{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_tool_calls_committed","tool_calls":[{"name":"read_file","args":{"path":"system-design-resilience/SKILL.md"}}]}}}`,
 				},
 			},
-			wantContent:     `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+			wantContent:     `{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_tool_calls_committed","tool_calls":[{"name":"read_file","args":{"path":"system-design-resilience/SKILL.md"}}]}}}`,
 			wantSkillLoaded: true,
 		},
 	}
@@ -250,7 +286,26 @@ func TestCaptureEngineTranscriptNoOp(t *testing.T) {
 		t.Fatalf("unknown engine = (%v, %v, %v), want (false, false, nil)", captured, skillLoaded, err)
 	}
 
-	// Symlink to a regular .jsonl file, broken symlink, and equal-modTime tie-break.
+	// Unwritable destination returns error; attachInnerTranscript treats it as best-effort.
+	errRoot := t.TempDir()
+	writeTimedFile(t, filepath.Join(errRoot, "codex", "sessions", "sess.jsonl"), `{"ok":true}`, time.Now())
+	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, "/dev/null/impossible/out.jsonl"); capErr == nil {
+		t.Fatal("expected error for unwritable transcript destination")
+	}
+	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, errRoot); capErr == nil {
+		t.Fatal("expected error when transcript destination is a directory")
+	}
+	var res TrialResult
+	attachInnerTranscript("codex", errRoot, errRoot, "/dev/null/impossible", &res)
+	if res.TranscriptPath != "" {
+		t.Fatalf("expected empty TranscriptPath on capture error, got %q", res.TranscriptPath)
+	}
+}
+
+func TestCaptureEngineTranscriptSymlinkAndTieBreak(t *testing.T) {
+	t.Parallel()
+
+	// Symlink to a regular .jsonl file as the sole valid candidate, alongside a broken symlink.
 	symRoot := t.TempDir()
 	realFile := filepath.Join(symRoot, "real.jsonl")
 	sameTime := time.Now().Truncate(time.Second)
@@ -265,24 +320,30 @@ func TestCaptureEngineTranscriptNoOp(t *testing.T) {
 	if sErr := os.Symlink(filepath.Join(symRoot, "missing.jsonl"), filepath.Join(sessionsDir, "broken.jsonl")); sErr != nil {
 		t.Fatalf("symlink broken: %v", sErr)
 	}
-	writeTimedFile(t, filepath.Join(sessionsDir, "z-tie.jsonl"), `{"tie":true}`, sameTime)
 
-	captured, _, err = captureEngineTranscript("codex", symRoot, symRoot, filepath.Join(symRoot, "out.jsonl"))
+	symOut := filepath.Join(symRoot, "out.jsonl")
+	captured, _, err := captureEngineTranscript("codex", symRoot, symRoot, symOut)
 	if err != nil || !captured {
-		t.Fatalf("symlink/tie capture = (%v, %v), want (true, nil)", captured, err)
+		t.Fatalf("symlink capture = (%v, %v), want (true, nil)", captured, err)
+	}
+	symBytes, symReadErr := os.ReadFile(symOut)
+	if symReadErr != nil || string(symBytes) != `{"via":"symlink"}` {
+		t.Fatalf("symlink captured content = (%q, %v), want (%q, nil)", string(symBytes), symReadErr, `{"via":"symlink"}`)
 	}
 
-	// Unwritable destination returns error; attachInnerTranscript treats it as best-effort.
-	if _, _, capErr := captureEngineTranscript("codex", symRoot, symRoot, "/dev/null/impossible/out.jsonl"); capErr == nil {
-		t.Fatal("expected error for unwritable transcript destination")
+	// Equal-modTime tie-break orders lexicographically smaller path first.
+	tieRoot := t.TempDir()
+	tieSessions := filepath.Join(tieRoot, "codex", "sessions")
+	writeTimedFile(t, filepath.Join(tieSessions, "b-second.jsonl"), `{"order":2}`, sameTime)
+	writeTimedFile(t, filepath.Join(tieSessions, "a-first.jsonl"), `{"order":1}`, sameTime)
+	tieOut := filepath.Join(tieRoot, "tie-out.jsonl")
+	captured, _, err = captureEngineTranscript("codex", tieRoot, tieRoot, tieOut)
+	if err != nil || !captured {
+		t.Fatalf("tie capture = (%v, %v), want (true, nil)", captured, err)
 	}
-	if _, _, capErr := captureEngineTranscript("codex", symRoot, symRoot, symRoot); capErr == nil {
-		t.Fatal("expected error when transcript destination is a directory")
-	}
-	var res TrialResult
-	attachInnerTranscript("codex", symRoot, symRoot, "/dev/null/impossible", &res)
-	if res.TranscriptPath != "" {
-		t.Fatalf("expected empty TranscriptPath on capture error, got %q", res.TranscriptPath)
+	tieBytes, tieReadErr := os.ReadFile(tieOut)
+	if tieReadErr != nil || string(tieBytes) != "{\"order\":1}\n{\"order\":2}" {
+		t.Fatalf("tie captured content = (%q, %v), want (%q, nil)", string(tieBytes), tieReadErr, "{\"order\":1}\n{\"order\":2}")
 	}
 }
 
@@ -427,7 +488,7 @@ func TestRunInnerCapturesTranscript(t *testing.T) {
 	}{
 		{
 			name:            "successful turn captures transcript and detects skill",
-			transcriptBody:  `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
+			transcriptBody:  `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"system-design-resilience/SKILL.md"}}]}`,
 			wantSkillLoaded: true,
 		},
 		{
