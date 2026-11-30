@@ -441,7 +441,7 @@ func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req
 	if err != nil {
 		return eriwire.ClaimChecklistHandoffResponse{}, coordinatorError(err)
 	}
-	if handoff == nil || (handoff.CardKey == "" && handoff.MessageID == "") {
+	if handoff == nil || handoff.MessageID == "" {
 		return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
 	}
 	if handoff.ClaimedByBuildID == buildID {

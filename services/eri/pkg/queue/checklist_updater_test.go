@@ -19,6 +19,7 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 type fakeCardUpsert struct {
@@ -246,7 +247,24 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	t.Parallel()
 
 	client := newFakeCardClient()
-	pool := NewWorkerPool(WorkerPoolConfig{CardClient: client})
+	var legacyMu sync.Mutex
+	var legacyPaths []string
+	var legacyBodies []string
+	restateSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+		legacyMu.Lock()
+		legacyPaths = append(legacyPaths, r.URL.Path)
+		if chunkID, _ := body["chunk_id"].(string); chunkID != "" {
+			step, _ := body["active_step"].(string)
+			legacyBodies = append(legacyBodies, chunkID+":"+step)
+		}
+		legacyMu.Unlock()
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer restateSrv.Close()
+
+	pool := NewWorkerPool(WorkerPoolConfig{CardClient: client, RestateIngressURL: restateSrv.URL})
 	te := &turnExecution{
 		pool:    pool,
 		turnCtx: context.Background(),
@@ -260,32 +278,58 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 
 	stop := dispatchSubject{pool: pool}.startIndicators(te)
 	require.NotNil(t, te.statusUpdater)
-	assert.NotNil(t, te.statusUpdater.dualFlushFunc)
+	te.statusUpdater.SetStatusLine("Running tests")
+	te.statusUpdater.HandleStep(&runner.StepUpdateEvent{
+		Event:      eventStepUpdate,
+		State:      "RUNNING",
+		Type:       stepTypeToolCall,
+		ToolName:   "run_command",
+		ToolDetail: "go test",
+	})
+	te.statusUpdater.flush()
+
+	livePatch, ok := client.lastPatch()
+	require.True(t, ok)
+	assert.Equal(t, "turn:t-handoff", livePatch.cardKey)
+	assert.Equal(t, "chunk:chunk-alpha", livePatch.stepKey)
+	require.NotNil(t, livePatch.req.ProseLine)
+	require.NotNil(t, livePatch.req.ToolLine)
+	assert.Equal(t, "Running tests", *livePatch.req.ProseLine)
+	assert.Equal(t, "⚡ Executing `go test`...", *livePatch.req.ToolLine)
+
 	stop()
 
-	patch, ok := client.lastPatch()
+	clearPatch, ok := client.lastPatch()
 	require.True(t, ok)
-	assert.Equal(t, "turn:t-handoff", patch.cardKey)
-	assert.Equal(t, "chunk:chunk-alpha", patch.stepKey)
-	require.NotNil(t, patch.req.ProseLine)
-	require.NotNil(t, patch.req.ToolLine)
-	assert.Empty(t, *patch.req.ProseLine)
-	assert.Empty(t, *patch.req.ToolLine)
+	assert.Equal(t, "turn:t-handoff", clearPatch.cardKey)
+	assert.Equal(t, "chunk:chunk-alpha", clearPatch.stepKey)
+	require.NotNil(t, clearPatch.req.ProseLine)
+	require.NotNil(t, clearPatch.req.ToolLine)
+	assert.Empty(t, *clearPatch.req.ProseLine)
+	assert.Empty(t, *clearPatch.req.ToolLine)
 
-	// Without CardKey, startIndicators falls back to legacy chunk step updater.
+	// Without CardKey, startIndicators falls back to legacy Restate active-step endpoint.
 	teLegacy := &turnExecution{
 		pool:    pool,
 		turnCtx: context.Background(),
 		dispatch: &db.Dispatch{
 			ID:             "disp-legacy",
 			Source:         "vanadis",
+			TargetID:       "build-legacy-1",
 			VanadisChunkID: "chunk-legacy",
 		},
 	}
 	stopLegacy := dispatchSubject{pool: pool}.startIndicators(teLegacy)
 	require.NotNil(t, teLegacy.statusUpdater)
-	assert.Nil(t, teLegacy.statusUpdater.dualFlushFunc)
+	teLegacy.statusUpdater.SetStatusLine("Legacy step")
+	teLegacy.statusUpdater.flush()
 	stopLegacy()
+
+	legacyMu.Lock()
+	defer legacyMu.Unlock()
+	require.NotEmpty(t, legacyPaths)
+	assert.Contains(t, legacyPaths[0], "/Build/build-legacy-1/")
+	assert.Contains(t, legacyBodies, "chunk-legacy:Legacy step")
 }
 
 func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
@@ -574,7 +618,7 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	assert.Equal(t, "rejected: title is required when starting a checklist", noTitleReply)
 
 	// Stalled card client does not block SetStatusLine, and FlushAndStop cancels the in-flight patch.
-	stalled := make(chan struct{})
+	stalled := make(chan struct{}, 1)
 	stallClient := &stallingCardClient{entered: stalled}
 	uStall := NewChecklistUpdater("chan-stall", nil, WithChecklistCardClient(stallClient), WithChecklistCardKey("turn:t-stall"))
 	_, err = uStall.Apply(ChecklistInput{Title: "Stall", Steps: []string{"A", "B"}, Start: 1})

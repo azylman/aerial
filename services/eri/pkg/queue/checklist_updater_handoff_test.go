@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -86,8 +87,19 @@ func TestChecklistHandlerAdapter_DetachAndSnapshotFlush(t *testing.T) {
 	assert.True(t, adapter.DetachChecklist())
 	assert.False(t, adapter.DetachChecklist())
 
-	// syncChecklistToRestate with empty identifiers is a no-op; invalid URL, unreachable host, and non-2xx log cleanly.
-	syncChecklistToRestate("http://127.0.0.1:1", "aerial", "th-1", "t-1", ChecklistSyncSnapshot{})
+	// syncChecklistToRestate skips empty identifiers and sends a single request for CardKey-only snapshots.
+	var syncCalls atomic.Int32
+	syncSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		syncCalls.Add(1)
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer syncSrv.Close()
+	syncChecklistToRestate(syncSrv.URL, "aerial", "th-1", "t-1", ChecklistSyncSnapshot{})
+	assert.Equal(t, int32(0), syncCalls.Load())
+	syncChecklistToRestate(syncSrv.URL, "aerial", "th-1", "t-1", ChecklistSyncSnapshot{CardKey: "turn:t-1"})
+	assert.Equal(t, int32(1), syncCalls.Load())
+
+	// Invalid URL, unreachable host, and non-2xx responses do not panic.
 	syncChecklistToRestate("://bad-url", "aerial", "th-1", "t-1", ChecklistSyncSnapshot{CardKey: "turn:t-1"})
 	syncChecklistToRestate("http://127.0.0.1:1", "aerial", "th-1", "t-1", ChecklistSyncSnapshot{CardKey: "turn:t-1"})
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

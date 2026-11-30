@@ -827,6 +827,14 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
 		},
 		{
+			name:         "CardKeyWithoutMessageIDReturnsUnclaimedWithoutDetaching",
+			existing:     &threadChecklistHandoff{TurnID: "t-pending-delivery", CardKey: "turn:t-pending-delivery", ChannelID: tcKey, Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
+			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-pending"},
+			attachLive:   true,
+			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantDetached: false,
+		},
+		{
 			name:         "ActiveTurnClaimsAndDetachesLiveUpdater",
 			existing:     &threadChecklistHandoff{TurnID: "t-live", ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
 			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
