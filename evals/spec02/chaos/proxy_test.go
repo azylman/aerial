@@ -54,6 +54,23 @@ func TestStartReverseProxyRoundRobin(t *testing.T) {
 	require.Equal(t, int64(3), hits2.Load())
 	require.Equal(t, []uint64{3, 3}, proxy.Counts())
 	require.Equal(t, []string{"r1", "r2", "r1", "r2", "r1", "r2"}, bodies)
+
+	// Verify h2c (unencrypted HTTP/2) forwarding works end-to-end.
+	h2cClient := s2.Client()
+	h2cClient.Timeout = 2 * time.Second
+	if tr, ok := h2cClient.Transport.(*http.Transport); ok {
+		h2cProtos := new(http.Protocols)
+		h2cProtos.SetUnencryptedHTTP2(true)
+		tr.Protocols = h2cProtos
+	}
+	h2cReq, err := http.NewRequestWithContext(ctx, http.MethodGet, proxy.URL()+"/v1/builds", http.NoBody)
+	require.NoError(t, err)
+	h2cResp, err := h2cClient.Do(h2cReq)
+	require.NoError(t, err)
+	require.NoError(t, h2cResp.Body.Close())
+	require.Equal(t, http.StatusOK, h2cResp.StatusCode)
+	require.Equal(t, 2, h2cResp.ProtoMajor)
+	require.Equal(t, []uint64{4, 3}, proxy.Counts())
 }
 
 func TestStartReverseProxyValidation(t *testing.T) {

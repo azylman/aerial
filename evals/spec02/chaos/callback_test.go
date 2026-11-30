@@ -21,7 +21,10 @@ import (
 func TestMain(m *testing.M) {
 	switch os.Getenv("FORGE_CHAOS_HELPER") {
 	case "healthy":
-		runHelperServer()
+		runHelperServer(false)
+		os.Exit(0)
+	case "ignore-term":
+		runHelperServer(true)
 		os.Exit(0)
 	case "exit":
 		fmt.Fprintln(os.Stderr, "helper exiting immediately")
@@ -30,7 +33,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func runHelperServer() {
+func runHelperServer(ignoreTerm bool) {
 	port := os.Getenv("HTTP_PORT")
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
 	if err != nil {
@@ -48,6 +51,10 @@ func runHelperServer() {
 		}
 	}()
 	fmt.Fprintln(os.Stdout, "helper ready")
+	if ignoreTerm {
+		signal.Ignore(syscall.SIGTERM)
+		select {}
+	}
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 	<-sigCh
@@ -217,7 +224,7 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 	require.NoError(t, resp.Body.Close())
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	// Hang rule holds until client context expires.
+	// Hang rule holds only the first HangCount attempts until client context expires.
 	cs.SetRule("/cb/hang", FaultRule{HangCount: 1})
 	hangCtx, hangCancel := context.WithTimeout(ctx, 25*time.Millisecond)
 	defer hangCancel()
@@ -228,11 +235,39 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 		require.NoError(t, hangResp.Body.Close())
 	}
 	require.Error(t, err)
+	require.Len(t, cs.Attempts("/cb/hang"), 1)
+	require.Empty(t, cs.Dispatches("/cb/hang"))
 
-	// Release and Delay context cancellation branches.
+	// Second request to /cb/hang succeeds because HangCount is 1.
+	hangReq2, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/hang", bytes.NewBufferString(`{}`))
+	require.NoError(t, err)
+	hangResp2, err := client.Do(hangReq2)
+	require.NoError(t, err)
+	require.NoError(t, hangResp2.Body.Close())
+	require.Equal(t, http.StatusOK, hangResp2.StatusCode)
+	require.Len(t, cs.Attempts("/cb/hang"), 2)
+	require.Len(t, cs.Dispatches("/cb/hang"), 1)
+
+	// Per-attempt Delays override: first attempt delays 150ms (times out on 25ms client), second succeeds immediately.
+	cs.SetRule("/cb/per-delay", FaultRule{Delays: []time.Duration{150 * time.Millisecond}})
+	shortClient := newLoopbackTestClient(t, 25*time.Millisecond)
+	pdReq1, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/per-delay", bytes.NewBufferString(`{}`))
+	require.NoError(t, err)
+	pdResp1, err := shortClient.Do(pdReq1)
+	if pdResp1 != nil {
+		require.NoError(t, pdResp1.Body.Close())
+	}
+	require.Error(t, err)
+	pdReq2, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/per-delay", bytes.NewBufferString(`{}`))
+	require.NoError(t, err)
+	pdResp2, err := client.Do(pdReq2)
+	require.NoError(t, err)
+	require.NoError(t, pdResp2.Body.Close())
+	require.Equal(t, http.StatusOK, pdResp2.StatusCode)
+
+	// Release and Delay context cancellation branches record attempts but no completed dispatches.
 	cs.SetRule("/cb/rel-cancel", FaultRule{Release: make(chan struct{})})
 	cs.SetRule("/cb/delay-cancel", FaultRule{Delay: 250 * time.Millisecond})
-	shortClient := newLoopbackTestClient(t, 20*time.Millisecond)
 	for _, p := range []string{"/cb/rel-cancel", "/cb/delay-cancel"} {
 		r, rErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+p, bytes.NewBufferString(`{}`))
 		require.NoError(t, rErr)
@@ -241,6 +276,8 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 			require.NoError(t, res.Body.Close())
 		}
 		require.Error(t, dErr)
+		require.Len(t, cs.Attempts(p), 1)
+		require.Empty(t, cs.Dispatches(p))
 	}
 
 	// Non-POST returns 405 Method Not Allowed.
@@ -287,7 +324,7 @@ func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
 
 	tCtx3, tCancel3 := context.WithTimeout(ctx, 15*time.Millisecond)
 	defer tCancel3()
-	_, err = cs.WaitForUniqueDispatches(tCtx3, "/cb/uniq", 5, 10*time.Millisecond)
+	_, err = cs.WaitForUniqueDispatches(tCtx3, "/cb/uniq", 3, 10*time.Millisecond)
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	tCtx4, tCancel4 := context.WithTimeout(ctx, 15*time.Millisecond)
@@ -339,16 +376,17 @@ func TestStartProcessAndLifecycle(t *testing.T) {
 	require.NoError(t, h.Wait())
 	require.Contains(t, h.Logs(), "helper ready")
 
-	// Kill and Stop with already-cancelled context.
+	// Stop escalates to SIGKILL when context is cancelled on a replica that ignores SIGTERM.
 	h2, err := StartProcess(ctx, ProcessConfig{
 		BinaryPath:    exe,
-		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=healthy"},
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=ignore-term"},
 		HealthTimeout: 3 * time.Second,
 	})
 	require.NoError(t, err)
 	canceledCtx, cancelNow := context.WithCancel(ctx)
 	cancelNow()
 	require.NoError(t, h2.Stop(canceledCtx))
+	require.ErrorContains(t, h2.Wait(), "killed")
 	require.NoError(t, h2.Kill())
 }
 
