@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,10 +15,16 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/pgtest"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
+
+func TestMain(m *testing.M) {
+	os.Exit(pgtest.Main(m))
+}
 
 type scriptRow struct {
 	vals []any
@@ -770,72 +777,71 @@ func TestNewPostgresVanadisStore(t *testing.T) {
 	}
 }
 
-func assertActiveStepResult(t *testing.T, err, wantErrIs error, wantErr bool, calls []execCall, wantExecs int, chunkID, activeStep string) {
-	t.Helper()
-	switch {
-	case wantErrIs != nil:
-		if !errors.Is(err, wantErrIs) {
-			t.Fatalf("err = %v, want %v", err, wantErrIs)
-		}
-	case wantErr:
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-	case err != nil:
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(calls) != wantExecs {
-		t.Fatalf("exec calls = %d, want %d", len(calls), wantExecs)
-	}
-	if wantExecs > 0 && (len(calls[0].args) != 2 || calls[0].args[0] != strings.TrimSpace(activeStep) || calls[0].args[1] != strings.TrimSpace(chunkID)) {
-		t.Errorf("exec args = %v, want [%q %q]", calls[0].args, strings.TrimSpace(activeStep), strings.TrimSpace(chunkID))
-	}
-}
-
-func newActiveStepStore(bare *bareStore, rowsAffected int64, execErr error, calls *[]execCall) *PostgresVanadisStore {
-	s := dbScript{bare: bare, execErr: execErr, recordedExec: calls}.open()
-	if s == nil {
-		return nil
-	}
-	if db, ok := s.db.(*mockDB); ok {
-		db.execFn = func(_ context.Context, query string, args ...any) (pgconn.CommandTag, error) {
-			*calls = append(*calls, execCall{query: query, args: args})
-			if execErr != nil {
-				return pgconn.CommandTag{}, execErr
-			}
-			return pgconn.NewCommandTag(fmt.Sprintf("UPDATE %d", rowsAffected)), nil
-		}
-	}
-	return s
-}
-
 func TestUpdateChunkActiveStep(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		bare         *bareStore
-		chunkID      string
-		activeStep   string
-		rowsAffected int64
-		execErr      error
-		wantErr      bool
-		wantErrIs    error
-		wantExecs    int
+		name       string
+		chunkID    string
+		activeStep string
+		wantErrIs  error
+		wantStep   string
 	}{
-		{name: "nil receiver errors", bare: nilReceiver, chunkID: "c1", activeStep: "Running tests", wantErr: true},
-		{name: "nil db errors", bare: nilDB, chunkID: "c1", activeStep: "Running tests", wantErr: true},
-		{name: "empty chunk id errors", chunkID: "   ", activeStep: "Running tests", wantErr: true},
-		{name: "missing chunk returns not found", chunkID: "c-404", activeStep: "Running tests", rowsAffected: 0, wantErr: true, wantErrIs: model.ErrChunkNotFound, wantExecs: 1},
-		{name: "exec error propagates", chunkID: "c1", activeStep: "Running tests", execErr: errors.New("exec down"), wantErr: true, wantExecs: 1},
-		{name: "success updates active step", chunkID: " c1 ", activeStep: "  Running tests  ", rowsAffected: 1, wantExecs: 1},
+		{name: "updates active step and trims whitespace", chunkID: " c1 ", activeStep: "  Running tests  ", wantStep: "Running tests"},
+		{name: "missing chunk returns not found", chunkID: "c-404", activeStep: "Running tests", wantErrIs: model.ErrChunkNotFound},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []execCall
-			s := newActiveStepStore(tc.bare, tc.rowsAffected, tc.execErr, &calls)
-			err := s.UpdateChunkActiveStep(context.Background(), tc.chunkID, tc.activeStep)
-			assertActiveStepResult(t, err, tc.wantErrIs, tc.wantErr, calls, tc.wantExecs, tc.chunkID, tc.activeStep)
+			pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 5, Ping: true})
+			if err != nil {
+				t.Fatalf("open pool: %v", err)
+			}
+			defer pool.Close()
+			if _, execErr := pool.Exec(context.Background(), `INSERT INTO vanadis_builds (id, thread_id, objective) VALUES ('b1', 'th-1', 'Obj'); INSERT INTO vanadis_chunks (id, build_id, chunk_index, mode, repo, title, instructions) VALUES ('c1', 'b1', 0, 'pr', 'aerial', 'T1', 'I1');`); execErr != nil {
+				t.Fatalf("seed chunk: %v", execErr)
+			}
+			s := NewPostgresVanadisStore(pool)
+			err = s.UpdateChunkActiveStep(context.Background(), tc.chunkID, tc.activeStep)
+			if tc.wantErrIs != nil {
+				if !errors.Is(err, tc.wantErrIs) {
+					t.Fatalf("err = %v, want %v", err, tc.wantErrIs)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			c, _, err := s.GetChunk(context.Background(), "c1")
+			if err != nil {
+				t.Fatalf("GetChunk: %v", err)
+			}
+			if c.ActiveStep != tc.wantStep {
+				t.Errorf("ActiveStep = %q, want %q", c.ActiveStep, tc.wantStep)
+			}
+		})
+	}
+}
+
+func TestUpdateChunkActiveStep_Guards(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		bare    *bareStore
+		chunkID string
+		execErr error
+	}{
+		{name: "nil receiver errors", bare: nilReceiver, chunkID: "c1"},
+		{name: "nil db errors", bare: nilDB, chunkID: "c1"},
+		{name: "empty chunk id errors", chunkID: "   "},
+		{name: "exec error propagates", chunkID: "c1", execErr: errors.New("exec down")},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := dbScript{bare: tc.bare, execErr: tc.execErr}.open()
+			if err := s.UpdateChunkActiveStep(context.Background(), tc.chunkID, "Running tests"); err == nil {
+				t.Fatal("expected error, got nil")
+			}
 		})
 	}
 }

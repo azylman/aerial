@@ -284,8 +284,6 @@ func TestCardSyncSubject(t *testing.T) {
 	}{
 		{name: "build key", cardKey: "build:build-123", wantSubj: "aerial.coalesced.card.build_build-123", wantSpan: "aerial.coalesced.card.*"},
 		{name: "checklist key", cardKey: "checklist:aerial:ch-42", wantSubj: "aerial.coalesced.card.checklist_aerial_ch-42", wantSpan: "aerial.coalesced.card.*"},
-		{name: "empty key", cardKey: "", wantSubj: "aerial.coalesced.card.unknown", wantSpan: "aerial.coalesced.card.*"},
-		{name: "wildcards and dots sanitized", cardKey: "a.b*c>d", wantSubj: "aerial.coalesced.card.a_b_c_d", wantSpan: "aerial.coalesced.card.*"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

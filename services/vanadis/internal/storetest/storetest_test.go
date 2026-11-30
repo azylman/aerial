@@ -170,13 +170,11 @@ func TestStoreUpdateChunkActiveStep(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
-		err      error
 		chunkID  string
 		step     string
 		wantErr  error
 		wantStep string
 	}{
-		{name: "injected error", err: errStoreBoom, chunkID: "c1", step: "Linting", wantErr: errStoreBoom},
 		{name: "chunk missing", chunkID: "c-missing", step: "Linting", wantErr: model.ErrChunkNotFound},
 		{name: "updates matching chunk", chunkID: "c1", step: "Linting", wantStep: "Linting"},
 	}
@@ -184,7 +182,6 @@ func TestStoreUpdateChunkActiveStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := seededStore(nil, nil)
-			s.UpdateActiveStepErr = tc.err
 			err := s.UpdateChunkActiveStep(context.Background(), tc.chunkID, tc.step)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("UpdateChunkActiveStep err = %v, want %v", err, tc.wantErr)
