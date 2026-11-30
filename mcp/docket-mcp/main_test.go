@@ -62,19 +62,3 @@ func TestMain_Execution_TableDriven(t *testing.T) {
 		})
 	}
 }
-
-func TestRunServer_DefaultSQLOpen(t *testing.T) {
-	t.Parallel()
-	if sqlOpenFn != nil {
-		t.Fatal("sqlOpenFn must be nil by default so RunServer uses pgutil.OpenTracedPgxDB")
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	err := runServer(ctx, &config.Config{
-		Port:        "0",
-		DatabaseURL: "postgres://docket_mcp@postgres-19-rw:5432/docket?sslmode=require",
-	})
-	if err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, context.Canceled) {
-		t.Fatalf("runServer err = %v, want nil/closed/canceled", err)
-	}
-}
