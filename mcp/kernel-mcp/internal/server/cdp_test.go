@@ -54,6 +54,8 @@ type fakeCDPOptions struct {
 	// evals are checked before fakeCDPPageEvals.
 	evals          []fakeCDPEval
 	screenshotData string
+	staleContextID int
+	idleTimeout    time.Duration
 }
 
 // fakeCDPFailOn fails requests matching key with a -32000 "<key> failed" error.
@@ -84,16 +86,32 @@ var fakeCDPPageEvals = []fakeCDPEval{
 type fakeCDPServer struct {
 	*httptest.Server
 
-	opts           fakeCDPOptions
-	wsMu           sync.Mutex
-	activeWS       *websocket.Conn
-	attachedTarget string
+	opts              fakeCDPOptions
+	wsMu              sync.Mutex
+	activeWS          *websocket.Conn
+	attachedTarget    string
+	detachedSession   string
+	detachedCh        chan string
+	nextContextID     int
+	lastEvalContextID int
 }
 
 func (s *fakeCDPServer) getAttachedTarget() string {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
 	return s.attachedTarget
+}
+
+func (s *fakeCDPServer) getDetachedSession() string {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return s.detachedSession
+}
+
+func (s *fakeCDPServer) getLastEvalContextID() int {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return s.lastEvalContextID
 }
 
 func (s *fakeCDPServer) handleList(w http.ResponseWriter, r *http.Request) {
@@ -129,9 +147,11 @@ type fakeCDPReq struct {
 // fakeCDPParams is the union of the request params the fake keys on.
 type fakeCDPParams struct {
 	TargetID   string `json:"targetId"`
+	SessionID  string `json:"sessionId"`
 	Type       string `json:"type"`
 	Expression string `json:"expression"`
 	Format     string `json:"format"`
+	ContextID  int    `json:"contextId"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -169,7 +189,39 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		s.attachedTarget = p.TargetID
 		s.wsMu.Unlock()
 		return map[string]any{"id": req.ID, "result": map[string]any{"sessionId": "test-session-1"}}
+	case "Target.detachFromTarget":
+		s.wsMu.Lock()
+		s.detachedSession = p.SessionID
+		ch := s.detachedCh
+		s.wsMu.Unlock()
+		if ch != nil {
+			select {
+			case ch <- p.SessionID:
+			default:
+			}
+		}
+		return map[string]any{"id": req.ID, "result": map[string]any{}}
+	case "Page.getFrameTree":
+		return map[string]any{"id": req.ID, "result": map[string]any{
+			"frameTree": map[string]any{"frame": map[string]any{"id": "main-frame-1"}},
+		}}
+	case "Page.createIsolatedWorld":
+		s.wsMu.Lock()
+		if s.nextContextID == 0 {
+			s.nextContextID = 42
+		} else {
+			s.nextContextID++
+		}
+		ctxID := s.nextContextID
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{"executionContextId": ctxID}}
 	case "Runtime.evaluate":
+		s.wsMu.Lock()
+		s.lastEvalContextID = p.ContextID
+		s.wsMu.Unlock()
+		if s.opts.staleContextID > 0 && p.ContextID == s.opts.staleContextID {
+			return map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Cannot find context with specified id"}}
+		}
 		return s.evalReply(req.ID, p.Expression)
 	case "Page.captureScreenshot":
 		if p.Format == "fail-unmarshal" {
@@ -226,7 +278,7 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 
 func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *config.Config) {
 	t.Helper()
-	fakeSrv := &fakeCDPServer{opts: opts}
+	fakeSrv := &fakeCDPServer{opts: opts, detachedCh: make(chan string, 1)}
 	fakeSrv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/json/list":
@@ -257,7 +309,13 @@ func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *con
 	if err != nil {
 		t.Fatalf("parse fake cdp url: %v", err)
 	}
-	cfg := &config.Config{Port: "4018", CDPHost: u.Hostname(), CDPPort: u.Port(), SettleDelay: time.Millisecond}
+	cfg := &config.Config{
+		Port:        "4018",
+		CDPHost:     u.Hostname(),
+		CDPPort:     u.Port(),
+		SettleDelay: time.Millisecond,
+		IdleTimeout: opts.idleTimeout,
+	}
 	if opts.emptyHost {
 		cfg.CDPHost = ""
 	}
@@ -417,27 +475,138 @@ func TestCDPClient_CaptureScreenshot(t *testing.T) {
 
 func TestCDPClient_EvaluateJS(t *testing.T) {
 	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		want    string
-		wantErr string
+		name          string
+		opts          fakeCDPOptions
+		want          string
+		wantErr       string
+		wantContextID int
 	}{
-		{"returns value", fakeCDPOptions{}, `"eval-success"`, ""},
+		{"returns value in isolated world", fakeCDPOptions{}, `"eval-success"`, "", 42},
+		{
+			"falls back to main world when getFrameTree fails",
+			fakeCDPFailOn("Page.getFrameTree"),
+			`"eval-success"`,
+			"",
+			0,
+		},
+		{
+			"falls back to main world when createIsolatedWorld fails",
+			fakeCDPFailOn("Page.createIsolatedWorld"),
+			`"eval-success"`,
+			"",
+			0,
+		},
+		{
+			"retries once with fresh isolated world on stale context",
+			fakeCDPOptions{staleContextID: 42},
+			`"eval-success"`,
+			"",
+			43,
+		},
 		{
 			"exception details",
 			fakeCDPOptions{evals: []fakeCDPEval{{exception: "SyntaxError: bad token"}}},
 			"",
 			"javascript evaluation error: SyntaxError: bad token",
+			42,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, tc.opts)
+			server, client, ctx := startCDPClient(t, tc.opts)
 			got, err := client.EvaluateJS(ctx, "window.location.href", true, true)
 			checkCDPErr(t, "EvaluateJS", err, tc.wantErr)
 			if string(got) != tc.want {
 				t.Fatalf("EvaluateJS = %s, want %s", got, tc.want)
+			}
+			if gotCtx := server.getLastEvalContextID(); gotCtx != tc.wantContextID {
+				t.Fatalf("Runtime.evaluate contextId = %d, want %d", gotCtx, tc.wantContextID)
+			}
+		})
+	}
+}
+
+func TestCDPClient_NavigateInvalidatesIsolatedContext(t *testing.T) {
+	server, client, ctx := startCDPClient(t, fakeCDPOptions{})
+	if _, err := client.EvaluateJS(ctx, "1+1", true, true); err != nil {
+		t.Fatalf("first EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 42 {
+		t.Fatalf("first contextId = %d, want 42", got)
+	}
+	if _, err := client.EvaluateJS(ctx, "1+2", true, true); err != nil {
+		t.Fatalf("cached EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 42 {
+		t.Fatalf("cached contextId = %d, want 42", got)
+	}
+	if err := client.Navigate(ctx, "https://www.example.com/next"); err != nil {
+		t.Fatalf("Navigate failed: %v", err)
+	}
+	if _, err := client.EvaluateJS(ctx, "2+2", true, true); err != nil {
+		t.Fatalf("second EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 43 {
+		t.Fatalf("post-navigate contextId = %d, want 43", got)
+	}
+}
+
+func waitCDPDisconnected(ctx context.Context, t *testing.T, client *CDPClient) {
+	t.Helper()
+	for {
+		client.stateMu.Lock()
+		conn := client.activeConn
+		client.stateMu.Unlock()
+		if conn == nil {
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatal("timed out waiting for activeConn to clear after idle timeout")
+		}
+		runtime.Gosched()
+	}
+}
+
+func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
+	tests := []struct {
+		name         string
+		opts         fakeCDPOptions
+		wantDetached string
+	}{
+		{"clean detach and reconnect", fakeCDPOptions{idleTimeout: 30 * time.Millisecond}, "test-session-1"},
+		{
+			"detach error still closes and reconnects",
+			fakeCDPOptions{
+				idleTimeout: 30 * time.Millisecond,
+				faults:      map[string]fakeCDPFault{"Target.detachFromTarget": {-32000, "detach failed"}},
+			},
+			"",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server, client, ctx := startCDPClient(t, tc.opts)
+			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
+				t.Fatalf("initial SendCDP failed: %v", err)
+			}
+
+			if tc.wantDetached != "" {
+				select {
+				case got := <-server.detachedCh:
+					if got != tc.wantDetached {
+						t.Fatalf("detached session = %q, want %q", got, tc.wantDetached)
+					}
+				case <-ctx.Done():
+					t.Fatalf("timed out waiting for idle Target.detachFromTarget (detached=%q)", server.getDetachedSession())
+				}
+			}
+			waitCDPDisconnected(ctx, t, client)
+
+			// Next command transparently reconnects.
+			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
+				t.Fatalf("reconnect SendCDP failed: %v", err)
 			}
 		})
 	}

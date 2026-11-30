@@ -53,11 +53,13 @@ type CDPClient struct {
 	writeMu sync.Mutex
 	stateMu sync.Mutex
 
-	activeConn      *websocket.Conn
-	activeSessionID string
-	lastNavHost     string
-	pending         map[int64]chan cdpResponse
-	msgID           atomic.Int64
+	activeConn        *websocket.Conn
+	activeSessionID   string
+	lastNavHost       string
+	isolatedContextID int
+	idleTimer         *time.Timer
+	pending           map[int64]chan cdpResponse
+	msgID             atomic.Int64
 }
 
 // NewCDPClient creates a new CDP client.
@@ -176,6 +178,60 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 	}
 }
 
+// stopIdleTimerLocked stops and clears the idle timer. Caller must hold stateMu.
+func (c *CDPClient) stopIdleTimerLocked() {
+	if c.idleTimer != nil {
+		c.idleTimer.Stop()
+		c.idleTimer = nil
+	}
+}
+
+// resetIdleTimerLocked arms or resets the idle timer for the active connection.
+// Caller must hold stateMu.
+func (c *CDPClient) resetIdleTimerLocked(ctx context.Context) {
+	if c.cfg == nil || c.cfg.IdleTimeout <= 0 || c.activeConn == nil {
+		return
+	}
+	if c.idleTimer != nil {
+		c.idleTimer.Stop()
+	}
+	conn := c.activeConn
+	detachBase := context.WithoutCancel(ctx)
+	c.idleTimer = time.AfterFunc(c.cfg.IdleTimeout, func() {
+		c.detachIdle(detachBase, conn)
+	})
+}
+
+// detachIdle cleanly detaches and closes an idle CDP connection.
+func (c *CDPClient) detachIdle(ctx context.Context, conn *websocket.Conn) {
+	c.stateMu.Lock()
+	if c.activeConn != conn {
+		c.stateMu.Unlock()
+		return
+	}
+	sessID := c.activeSessionID
+	c.activeConn = nil
+	c.activeSessionID = ""
+	c.lastNavHost = ""
+	c.isolatedContextID = 0
+	c.stopIdleTimerLocked()
+	c.stateMu.Unlock()
+
+	if sessID != "" {
+		detachCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		if _, err := c.sendCDPDirect(detachCtx, conn, "Target.detachFromTarget", map[string]any{
+			"sessionId": sessID,
+		}, ""); err != nil {
+			// Best-effort detach before closing the idle WebSocket.
+			_ = err
+		}
+		cancel()
+	}
+	if cErr := conn.Close(); cErr != nil {
+		return
+	}
+}
+
 // handleDisconnect resets active connection state and fails fast all in-flight requests.
 func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	c.stateMu.Lock()
@@ -183,6 +239,8 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 		c.activeConn = nil
 		c.activeSessionID = ""
 		c.lastNavHost = ""
+		c.isolatedContextID = 0
+		c.stopIdleTimerLocked()
 	}
 	for id, ch := range c.pending {
 		delete(c.pending, id)
@@ -246,6 +304,10 @@ func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 			c.stateMu.Unlock()
 		}
 	}
+
+	c.stateMu.Lock()
+	c.resetIdleTimerLocked(ctx)
+	c.stateMu.Unlock()
 
 	return nil
 }
@@ -325,7 +387,13 @@ func (c *CDPClient) SendCDP(ctx context.Context, method string, params any) (jso
 		return nil, errors.New("no active cdp connection")
 	}
 
-	return c.sendCDPDirect(ctx, conn, method, params, sessID)
+	res, err := c.sendCDPDirect(ctx, conn, method, params, sessID)
+	c.stateMu.Lock()
+	if c.activeConn == conn {
+		c.resetIdleTimerLocked(ctx)
+	}
+	c.stateMu.Unlock()
+	return res, err
 }
 
 // DispatchTrustedClick performs a realistic 3-step mouse click sequence via CDP.
@@ -366,13 +434,89 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
 	return nil
 }
 
-// EvaluateJS evaluates a JS expression in the active page context.
-func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, returnByValue bool) (json.RawMessage, error) {
-	resBytes, err := c.SendCDP(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    expr,
-		"awaitPromise":  awaitPromise,
-		"returnByValue": returnByValue,
+// getIsolatedContextID returns a cached isolated execution context ID or creates one
+// on the main frame so page scripts cannot observe CDP evaluations in the main world.
+func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
+	c.stateMu.Lock()
+	ctxID := c.isolatedContextID
+	c.stateMu.Unlock()
+	if ctxID > 0 {
+		return ctxID, nil
+	}
+
+	treeBytes, err := c.SendCDP(ctx, "Page.getFrameTree", nil)
+	if err != nil {
+		return 0, fmt.Errorf("Page.getFrameTree: %w", err)
+	}
+	var tree struct {
+		FrameTree struct {
+			Frame struct {
+				ID string `json:"id"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if unmarshalErr := json.Unmarshal(treeBytes, &tree); unmarshalErr != nil || tree.FrameTree.Frame.ID == "" {
+		return 0, fmt.Errorf("resolve main frame id: %w", unmarshalErr)
+	}
+
+	worldBytes, err := c.SendCDP(ctx, "Page.createIsolatedWorld", map[string]any{
+		"frameId":             tree.FrameTree.Frame.ID,
+		"worldName":           "",
+		"grantUniveralAccess": false,
 	})
+	if err != nil {
+		return 0, fmt.Errorf("Page.createIsolatedWorld: %w", err)
+	}
+	var world struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if unmarshalErr := json.Unmarshal(worldBytes, &world); unmarshalErr != nil || world.ExecutionContextID <= 0 {
+		return 0, fmt.Errorf("resolve isolated world context id: %w", unmarshalErr)
+	}
+
+	c.stateMu.Lock()
+	c.isolatedContextID = world.ExecutionContextID
+	c.stateMu.Unlock()
+	return world.ExecutionContextID, nil
+}
+
+func isStaleContextErr(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "cannot find context") ||
+		strings.Contains(msg, "execution context was destroyed") ||
+		strings.Contains(msg, "unique context id not found")
+}
+
+// EvaluateJS evaluates a JS expression in an isolated world on the active page,
+// falling back to the main world if isolated world creation fails.
+func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, returnByValue bool) (json.RawMessage, error) {
+	buildParams := func(contextID int) map[string]any {
+		params := map[string]any{
+			"expression":    expr,
+			"awaitPromise":  awaitPromise,
+			"returnByValue": returnByValue,
+		}
+		if contextID > 0 {
+			params["contextId"] = contextID
+		}
+		return params
+	}
+
+	contextID, isoErr := c.getIsolatedContextID(ctx)
+	if isoErr != nil {
+		contextID = 0
+	}
+	resBytes, err := c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
+	if err != nil && contextID > 0 && isStaleContextErr(err) {
+		c.stateMu.Lock()
+		c.isolatedContextID = 0
+		c.stateMu.Unlock()
+		contextID, isoErr = c.getIsolatedContextID(ctx)
+		if isoErr != nil {
+			contextID = 0
+		}
+		resBytes, err = c.SendCDP(ctx, "Runtime.evaluate", buildParams(contextID))
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -423,6 +567,7 @@ func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 
 	c.stateMu.Lock()
 	c.lastNavHost = host
+	c.isolatedContextID = 0
 	c.stateMu.Unlock()
 
 	return c.WaitSettle(ctx)
@@ -484,6 +629,8 @@ func (c *CDPClient) Close() error {
 	c.activeConn = nil
 	c.activeSessionID = ""
 	c.lastNavHost = ""
+	c.isolatedContextID = 0
+	c.stopIdleTimerLocked()
 	c.stateMu.Unlock()
 
 	if conn != nil {

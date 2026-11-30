@@ -337,6 +337,7 @@ type Config struct {
 	CDPHost     string        `yaml:"cdp_host"`
 	CDPPort     string        `yaml:"cdp_port"`
 	SettleDelay time.Duration `yaml:"settle_delay"`
+	IdleTimeout time.Duration `yaml:"idle_timeout"`
 }
 
 // ConfigYAML is the file format for YAML configs.
@@ -345,6 +346,7 @@ type ConfigYAML struct {
 	CDPHost     string `yaml:"cdp_host"`
 	CDPPort     string `yaml:"cdp_port"`
 	SettleDelay string `yaml:"settle_delay"`
+	IdleTimeout string `yaml:"idle_timeout"`
 }
 
 // ParseURLHostPort extracts host and port from a URL string if valid.
@@ -373,6 +375,7 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 		CDPHost:     "",
 		CDPPort:     "9222",
 		SettleDelay: 500 * time.Millisecond,
+		IdleTimeout: 15 * time.Second,
 	}
 
 	if err := applyYAMLFile(cfg, strings.TrimSpace(path)); err != nil {
@@ -417,6 +420,11 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 	if v := strings.TrimSpace(ycfg.SettleDelay); v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			cfg.SettleDelay = d
+		}
+	}
+	if v := strings.TrimSpace(ycfg.IdleTimeout); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.IdleTimeout = d
 		}
 	}
 	return nil
