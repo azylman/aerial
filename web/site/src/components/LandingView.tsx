@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { ArchitectureMap } from './ArchitectureMap';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
 import { FactoryStepper } from './FactoryStepper';
 import { ComparisonMatrix } from './ComparisonMatrix';
@@ -39,7 +38,6 @@ const PILLAR_ICONS: Readonly<Record<string, ReactNode>> = {
 };
 
 export {
-  ArchitectureMap,
   GlassBoxShowcase,
   FactoryStepper,
   ComparisonMatrix,
@@ -139,11 +137,6 @@ export function LandingView() {
       {/* Interactive Use-Case Gallery */}
       <section className="landing-section" id="use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
-      </section>
-
-      {/* Interactive Architecture Map */}
-      <section className="landing-section" id="architecture" data-testid="section-architecture">
-        <ArchitectureMap />
       </section>
 
       {/* Interactive Factory Stepper */}

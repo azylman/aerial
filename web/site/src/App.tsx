@@ -25,7 +25,6 @@ export const CHAPTERS: readonly ChapterInfo[] = HANDBOOK_CHAPTERS;
 
 export const LANDING_SECTIONS = [
   'use-cases',
-  'architecture',
   'software-factory',
   'observability',
   'comparison',
@@ -158,13 +157,6 @@ export function App() {
               data-testid="nav-link-use-cases"
             >
               Use Cases
-            </a>
-            <a
-              href="#architecture"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'architecture' ? 'active' : ''}`}
-              data-testid="nav-link-architecture"
-            >
-              Architecture
             </a>
             <a
               href="#software-factory"
