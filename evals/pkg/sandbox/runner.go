@@ -75,6 +75,8 @@ type TrialResult struct {
 	SymlinkedSkills      []string        `json:"symlinked_skills"`
 	Usage                runner.AgyUsage `json:"usage"`
 	FinalResponseSummary string          `json:"final_response_summary"`
+	TranscriptPath       string          `json:"transcript_path,omitempty"`
+	SkillLoaded          bool            `json:"skill_loaded,omitempty"`
 	Error                string          `json:"error,omitempty"`
 }
 
@@ -259,6 +261,14 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		result.Error = execErr.Error()
 	}
 
+	srcTranscript := filepath.Join(paths.WorkspaceDir, innerTranscriptFilename)
+	dstTranscript := filepath.Join(cfg.OutputDir, hostTranscriptFilename)
+	if moved, moveErr := moveTranscriptArtifact(srcTranscript, dstTranscript); moveErr != nil {
+		fmt.Fprintf(os.Stderr, "eval-runner: move transcript: %v\n", moveErr)
+	} else if moved {
+		result.TranscriptPath = dstTranscript
+	}
+
 	if writeErr := writeTrialResult(filepath.Join(cfg.OutputDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
 	}
@@ -335,18 +345,16 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		Timezone:         "UTC",
 		HandshakeTimeout: poolTimeout,
 	})
-	defer func() {
-		if closeErr := pool.Close(); closeErr != nil {
-			fmt.Fprintf(os.Stderr, "eval-runner: close pool: %v\n", closeErr)
-		}
-	}()
-
 	turnCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	start := deps.Now()
 	turnRes, turnErr := pool.RunTurn(turnCtx, "eval-"+engine, CanonicalEvalPrompt())
 	duration := deps.Now().Sub(start)
+
+	if closeErr := pool.Close(); closeErr != nil {
+		fmt.Fprintf(os.Stderr, "eval-runner: close pool: %v\n", closeErr)
+	}
 
 	result := TrialResult{
 		Engine:          engine,
@@ -369,6 +377,8 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		}
 	}
 
+	attachInnerTranscript(engine, dataDir, runtimeHome, outDir, &result)
+
 	if writeErr := writeTrialResult(filepath.Join(outDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
 	}
@@ -376,6 +386,19 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 		return result, turnErr
 	}
 	return result, nil
+}
+
+func attachInnerTranscript(engine, dataDir, runtimeHome, outDir string, result *TrialResult) {
+	innerTranscriptPath := filepath.Join(outDir, innerTranscriptFilename)
+	captured, skillLoaded, capErr := captureEngineTranscript(engine, dataDir, runtimeHome, innerTranscriptPath)
+	if capErr != nil {
+		fmt.Fprintf(os.Stderr, "eval-runner: capture transcript: %v\n", capErr)
+		return
+	}
+	if captured {
+		result.TranscriptPath = innerTranscriptPath
+		result.SkillLoaded = skillLoaded
+	}
 }
 
 func resolveTrialTimeout(d time.Duration) (trialTimeout, poolTimeout time.Duration) {
