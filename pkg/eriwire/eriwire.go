@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -161,12 +162,13 @@ const (
 // ChecklistHandoffRecordRequest snapshots a turn's active or finalized Discord checklist card
 // onto its ThreadSession Virtual Object for durable handoff to Vanadis builds.
 type ChecklistHandoffRecordRequest struct {
-	TurnID    string    `json:"turn_id"`
-	ChannelID string    `json:"channel_id,omitempty"`
-	MessageID string    `json:"message_id"`
-	Items     []string  `json:"items,omitempty"`
-	StartedAt time.Time `json:"started_at,omitempty"`
-	Finished  bool      `json:"finished,omitempty"`
+	TurnID    string              `json:"turn_id"`
+	ChannelID string              `json:"channel_id,omitempty"`
+	MessageID string              `json:"message_id"`
+	Items     []string            `json:"items,omitempty"`
+	Steps     []progresscard.Step `json:"steps,omitempty"`
+	StartedAt time.Time           `json:"started_at,omitempty"`
+	Finished  bool                `json:"finished,omitempty"`
 }
 
 // ClaimChecklistHandoffRequest claims a thread's recorded checklist card for a Vanadis build.
@@ -176,11 +178,12 @@ type ClaimChecklistHandoffRequest struct {
 
 // ClaimChecklistHandoffResponse returns the claimed Discord checklist card details when available.
 type ClaimChecklistHandoffResponse struct {
-	Claimed   bool      `json:"claimed"`
-	ChannelID string    `json:"channel_id,omitempty"`
-	MessageID string    `json:"message_id,omitempty"`
-	Items     []string  `json:"items,omitempty"`
-	StartedAt time.Time `json:"started_at,omitempty"`
+	Claimed   bool                `json:"claimed"`
+	ChannelID string              `json:"channel_id,omitempty"`
+	MessageID string              `json:"message_id,omitempty"`
+	Items     []string            `json:"items,omitempty"`
+	Steps     []progresscard.Step `json:"steps,omitempty"`
+	StartedAt time.Time           `json:"started_at,omitempty"`
 }
 
 // ErrDispatchActive reports that a dispatch was skipped because a session is already active.

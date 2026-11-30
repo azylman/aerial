@@ -291,10 +291,13 @@ func runChecklistMutationCase(t *testing.T, tc checklistMutationCase) {
 	u.mu.Lock()
 	activeComponents, renderKey := u.buildComponentsLocked()
 	u.mu.Unlock()
-	if !strings.Contains(renderKey, tc.wantFooter) {
-		t.Errorf("renderKey %q missing footer %q", renderKey, tc.wantFooter)
+	if renderKey == "" {
+		t.Fatal("expected non-empty renderKey")
 	}
 	card := extractChecklistCard(t, activeComponents)
+	if !strings.Contains(card.footer, tc.wantFooter) {
+		t.Errorf("footer %q missing %q", card.footer, tc.wantFooter)
+	}
 
 	if lastReply != tc.wantReply {
 		t.Errorf("last reply = %q, want %q", lastReply, tc.wantReply)
@@ -337,7 +340,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: "Running tests",
 			wantReply:  "ok",
 			wantFooter: "2 of 3 done",
-			wantDesc:   []string{"✅ First", "✅ Second", "⏳ Third", "> Running tests"},
+			wantDesc:   []string{"✅ First", "✅ Second *(0s)*", "⏳ Third\n-# ↳ Running tests"},
 		},
 		{
 			name: "add appends without resetting and enforces 12 item cap",
@@ -361,6 +364,16 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			wantDesc:   []string{"⏳ Alpha", "⏳ Beta"},
 		},
 		{
+			name: "status line attaches to first pending step when none is in progress",
+			calls: []ChecklistInput{
+				{Title: "Run checks", Steps: []string{"Alpha", "Beta"}, Done: []int{1}},
+			},
+			statusLine: "Queued next",
+			wantReply:  "ok",
+			wantFooter: "1 of 2 done",
+			wantDesc:   []string{"✅ Alpha", "⏳ Beta\n-# ↳ Queued next"},
+		},
+		{
 			name: "caps step at 120 runes and status at 300 runes",
 			calls: []ChecklistInput{
 				{Title: "Run checks", Steps: []string{longStep, "Short"}, Start: 1},
@@ -368,7 +381,7 @@ func TestChecklistUpdater_MutationsAndRendering(t *testing.T) {
 			statusLine: longStatus,
 			wantReply:  "ok",
 			wantFooter: "0 of 2 done",
-			wantDesc:   []string{"⚡ " + strings.Repeat("S", 120), "> " + strings.Repeat("Q", 300)},
+			wantDesc:   []string{"⚡ " + strings.Repeat("S", 120), "-# ↳ " + strings.Repeat("Q", 300)},
 			absentDesc: []string{strings.Repeat("S", 121), strings.Repeat("Q", 301)},
 		},
 	}
@@ -726,21 +739,21 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 	// Fallback renders when prose statusLine is empty.
 	u.SetFallbackStatusLine("⚡ Editing `app.go`...")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ⚡ Editing `app.go`...") {
 		t.Fatalf("expected fallback status line in card, got %+v", got)
 	}
 
-	// Mid-turn prose takes precedence over fallback and collapses newlines inside blockquote.
+	// Mid-turn prose takes precedence over fallback and collapses newlines inside sub-line.
 	u.SetStatusLine("Updating\n\nhandler   wiring")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> Updating handler wiring") || strings.Contains(extractChecklistCard(t, got).desc, "Editing `app.go`") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ Updating handler wiring") || strings.Contains(extractChecklistCard(t, got).desc, "Editing `app.go`") {
 		t.Fatalf("expected collapsed prose status line to override fallback, got %+v", got)
 	}
 
 	// Clearing prose falls back to fallbackStatusLine.
 	u.SetStatusLine("")
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "> ⚡ Editing `app.go`...") {
+	if got := spy.lastComponents(); got == nil || !strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ⚡ Editing `app.go`...") {
 		t.Fatalf("expected fallback status line after clearing prose, got %+v", got)
 	}
 
@@ -751,7 +764,7 @@ func TestChecklistUpdater_FallbackStatusLine(t *testing.T) {
 		t.Fatalf("Apply done error: %v", err)
 	}
 	waitForSpyEvent(t, spy.notifyCh)
-	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "\n> ") {
+	if got := spy.lastComponents(); got == nil || strings.Contains(extractChecklistCard(t, got).desc, "-# ↳ ") {
 		t.Fatalf("expected status lines cleared when all steps completed, got %+v", got)
 	}
 	u.mu.Lock()

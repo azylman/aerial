@@ -874,6 +874,7 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 		ChannelID: snap.ChannelID,
 		MessageID: snap.MessageID,
 		Items:     snap.Items,
+		Steps:     snap.Steps,
 		StartedAt: snap.StartedAt,
 		Finished:  snap.Finished,
 	})

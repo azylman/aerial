@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
 
@@ -40,7 +41,7 @@ type CreateBuildRequest struct {
 	SharedContext   string                   `json:"shared_context,omitempty"`
 	StatusMessageID string                   `json:"status_message_id,omitempty"`
 	StartedAt       time.Time                `json:"started_at,omitempty"`
-	PrepSteps       []string                 `json:"prep_steps,omitempty"`
+	PrepSteps       []progresscard.Step      `json:"prep_steps,omitempty"`
 	Quiet           bool                     `json:"quiet"`
 	Chunks          []store.CreateChunkInput `json:"chunks"`
 }

@@ -452,7 +452,7 @@ func TestExecutor_ForceSinkBuildWidget(t *testing.T) {
 			assert.Empty(t, eri.DeletedWidgets)
 			require.NotNil(t, eri.LastWidget)
 			assert.True(t, eri.LastWidget.ForceSink)
-			assert.Equal(t, "Ship sink tool", eri.LastWidget.Banner)
+			assert.Empty(t, eri.LastWidget.Banner)
 		})
 	}
 }

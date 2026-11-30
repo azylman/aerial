@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
@@ -799,6 +800,11 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 
 func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 	t.Parallel()
+	assert.Equal(t, []progresscard.Step{{Stage: progresscard.StageInProgress, Tag: "aerial", Label: "Check"}}, normalizeHandoffSteps([]progresscard.Step{
+		{Stage: progresscard.StageInProgress, Tag: " aerial ", Label: "  Check  "},
+		{Label: "  "},
+	}, nil))
+	assert.Nil(t, normalizeHandoffSteps(nil, []string{"  "}))
 	startedAt := time.Unix(1700000100, 0).UTC()
 	now := time.Now().UTC()
 	tests := []struct {
@@ -826,14 +832,14 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			existing:     &threadChecklistHandoff{TurnID: "t-live", ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
 			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
 			attachLive:   true,
-			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
+			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Inspect"}, {Stage: progresscard.StageDone, Label: "Build"}}, StartedAt: startedAt},
 			wantDetached: true,
 		},
 		{
 			name:     "PostTurnWithinWindowClaimsSuccessfully",
 			existing: &threadChecklistHandoff{TurnID: "t-done", ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, StartedAt: startedAt, FinishedAt: now.Add(-30 * time.Second)},
 			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-2"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, StartedAt: startedAt},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}}, StartedAt: startedAt},
 		},
 		{
 			name:        "PostTurnExpiredReturnsUnclaimedAndClears",
@@ -846,7 +852,7 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			name:     "IdempotentReplaySameBuildReturnsClaimed",
 			existing: &threadChecklistHandoff{TurnID: "t-rep", ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, StartedAt: startedAt, ClaimedByBuildID: "build-4"},
 			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-4"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, StartedAt: startedAt},
+			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "One"}}, StartedAt: startedAt},
 		},
 		{
 			name:     "SecondBuildRejected",

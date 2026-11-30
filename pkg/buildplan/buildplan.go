@@ -16,25 +16,26 @@ import (
 	"unicode/utf8"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // VanadisBuild represents a multi-chunk engineering build run.
 type VanadisBuild struct {
-	ID               string    `json:"id"`
-	Agent            string    `json:"agent,omitempty"`
-	ThreadID         string    `json:"thread_id"`
-	OriginalThreadID string    `json:"original_thread_id,omitempty"`
-	Tier             int       `json:"tier"`
-	Title            string    `json:"title"`
-	Objective        string    `json:"objective"`
-	SharedContext    string    `json:"shared_context,omitempty"`
-	Status           string    `json:"status"`
-	StatusMessageID  string    `json:"status_message_id,omitempty"`
-	PrepSteps        []string  `json:"prep_steps,omitempty"`
-	Quiet            bool      `json:"quiet"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID               string              `json:"id"`
+	Agent            string              `json:"agent,omitempty"`
+	ThreadID         string              `json:"thread_id"`
+	OriginalThreadID string              `json:"original_thread_id,omitempty"`
+	Tier             int                 `json:"tier"`
+	Title            string              `json:"title"`
+	Objective        string              `json:"objective"`
+	SharedContext    string              `json:"shared_context,omitempty"`
+	Status           string              `json:"status"`
+	StatusMessageID  string              `json:"status_message_id,omitempty"`
+	PrepSteps        []progresscard.Step `json:"prep_steps,omitempty"`
+	Quiet            bool                `json:"quiet"`
+	CreatedAt        time.Time           `json:"created_at"`
+	UpdatedAt        time.Time           `json:"updated_at"`
 }
 
 const (
@@ -42,25 +43,42 @@ const (
 	maxPrepStepRunes = 120
 )
 
-// SanitizePrepSteps trims whitespace, drops empty entries, caps each item to
-// 120 runes, and caps the slice to 12 items.
-func SanitizePrepSteps(steps []string) []string {
+func sanitizePrepStage(s progresscard.Stage) progresscard.Stage {
+	switch s {
+	case progresscard.StageDone, progresscard.StageInProgress, progresscard.StagePending, progresscard.StageFailed:
+		return s
+	default:
+		return progresscard.StageDone
+	}
+}
+
+// SanitizePrepSteps trims label and tag whitespace, drops empty labels, caps each
+// label to 120 runes, caps the slice to 12 items, defaults invalid stages to
+// StageDone, and clears sub-lines and links.
+func SanitizePrepSteps(steps []progresscard.Step) []progresscard.Step {
 	if len(steps) == 0 {
 		return nil
 	}
-	out := make([]string, 0, min(len(steps), maxPrepSteps))
+	out := make([]progresscard.Step, 0, min(len(steps), maxPrepSteps))
 	for _, s := range steps {
-		trimmed := strings.Join(strings.Fields(s), " ")
-		if trimmed == "" {
+		label := strings.Join(strings.Fields(s.Label), " ")
+		if label == "" {
 			continue
 		}
-		if utf8.RuneCountInString(trimmed) > maxPrepStepRunes {
-			trimmed = strings.TrimSpace(string([]rune(trimmed)[:maxPrepStepRunes]))
-			if trimmed == "" {
+		if utf8.RuneCountInString(label) > maxPrepStepRunes {
+			label = strings.TrimSpace(string([]rune(label)[:maxPrepStepRunes]))
+			if label == "" {
 				continue
 			}
 		}
-		out = append(out, trimmed)
+		out = append(out, progresscard.Step{
+			Stage:       sanitizePrepStage(s.Stage),
+			Badge:       strings.TrimSpace(s.Badge),
+			Tag:         strings.Join(strings.Fields(s.Tag), " "),
+			Label:       label,
+			StartedAt:   s.StartedAt,
+			CompletedAt: s.CompletedAt,
+		})
 		if len(out) >= maxPrepSteps {
 			break
 		}
@@ -71,22 +89,41 @@ func SanitizePrepSteps(steps []string) []string {
 	return out
 }
 
-// UnmarshalPrepSteps decodes a JSONB prep_steps array, returning nil for empty,
-// null, or invalid payloads.
-func UnmarshalPrepSteps(raw []byte) []string {
+// UnmarshalPrepSteps decodes a JSONB prep_steps array of either []progresscard.Step
+// or legacy []string, returning nil for empty, null, or invalid payloads.
+func UnmarshalPrepSteps(raw []byte) []progresscard.Step {
 	trimmed := strings.TrimSpace(string(raw))
 	if trimmed == "" || trimmed == "null" || trimmed == "[]" {
 		return nil
 	}
-	var steps []string
-	if err := json.Unmarshal(raw, &steps); err != nil || len(steps) == 0 {
+	var steps []progresscard.Step
+	if err := json.Unmarshal(raw, &steps); err == nil {
+		if len(steps) == 0 {
+			return nil
+		}
+		return steps
+	}
+	var legacy []string
+	if err := json.Unmarshal(raw, &legacy); err != nil || len(legacy) == 0 {
 		return nil
 	}
-	return steps
+	converted := make([]progresscard.Step, 0, len(legacy))
+	for _, s := range legacy {
+		if label := strings.TrimSpace(s); label != "" {
+			converted = append(converted, progresscard.Step{
+				Stage: progresscard.StageDone,
+				Label: label,
+			})
+		}
+	}
+	if len(converted) == 0 {
+		return nil
+	}
+	return converted
 }
 
 // MarshalPrepSteps encodes prep steps as a JSONB array, returning [] for empty slices.
-func MarshalPrepSteps(steps []string) []byte {
+func MarshalPrepSteps(steps []progresscard.Step) []byte {
 	if len(steps) == 0 {
 		return []byte("[]")
 	}
@@ -314,17 +351,17 @@ type FailChunkResponse struct {
 
 // AttachChunkPRRequest represents the payload for POST /chunks/attach-pr.
 type AttachChunkPRRequest struct {
-	ChunkID         string    `json:"chunk_id,omitempty"`
-	PRNumber        int       `json:"pr_number"`
-	Repo            string    `json:"repo"`
-	Branch          string    `json:"branch,omitempty"`
-	Title           string    `json:"title,omitempty"`
-	TargetID        string    `json:"target_id,omitempty"`
-	Quiet           bool      `json:"quiet,omitempty"`
-	Agent           string    `json:"agent,omitempty"`
-	StatusMessageID string    `json:"status_message_id,omitempty"`
-	PrepSteps       []string  `json:"prep_steps,omitempty"`
-	StartedAt       time.Time `json:"started_at,omitempty"`
+	ChunkID         string              `json:"chunk_id,omitempty"`
+	PRNumber        int                 `json:"pr_number"`
+	Repo            string              `json:"repo"`
+	Branch          string              `json:"branch,omitempty"`
+	Title           string              `json:"title,omitempty"`
+	TargetID        string              `json:"target_id,omitempty"`
+	Quiet           bool                `json:"quiet,omitempty"`
+	Agent           string              `json:"agent,omitempty"`
+	StatusMessageID string              `json:"status_message_id,omitempty"`
+	PrepSteps       []progresscard.Step `json:"prep_steps,omitempty"`
+	StartedAt       time.Time           `json:"started_at,omitempty"`
 }
 
 // AttachChunkPRResponse represents the result of attaching a PR to a chunk or standalone build.

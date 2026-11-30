@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -421,14 +422,14 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 		claimErr                  error
 		wantClaimCalls            int
 		wantClaimAgent, wantMsgID string
-		wantPrepSteps             []string
+		wantPrepSteps             []progresscard.Step
 		wantExactStart            time.Time
 	}{
 		{
 			name: "claims handoff for standalone PR and persists on build", buildKey: "standalone-aerial-101",
 			req:            store.AttachChunkPRRequest{PRNumber: 101, Repo: "aerial", Title: "Standalone PR", TargetID: "discord:1576669280727077000", Agent: "calibarn"},
 			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077027", Items: []string{"Check diff", "Open PR"}, StartedAt: past},
-			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []string{"Check diff", "Open PR"}, wantExactStart: past,
+			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Check diff"}, {Stage: progresscard.StageDone, Label: "Open PR"}}, wantExactStart: past,
 		},
 		{
 			name: "already-tracked PR with target_id and no chunk_id skips handoff claim", buildKey: "b-existing",
@@ -452,7 +453,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			seedChunk:      &model.VanadisChunk{ID: "c-cancelled", BuildID: "b-live", Repo: "aerial", Mode: "pr", Status: statusCancelled, PRNumber: 108},
 			req:            store.AttachChunkPRRequest{PRNumber: 108, Repo: "aerial", Title: "New Standalone PR", TargetID: "discord:1576669280727077000"},
 			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077030", Items: []string{"Fresh step"}, StartedAt: past},
-			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []string{"Fresh step"}, wantExactStart: past,
+			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Fresh step"}}, wantExactStart: past,
 		},
 		{
 			name: "claim error logs warning and still attaches standalone PR", buildKey: "standalone-aerial-102",

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -550,7 +552,26 @@ func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLa
 	return resp
 }
 
-func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, prepSteps *[]string, startedAt *time.Time) {
+func claimedPrepSteps(resp eriwire.ClaimChecklistHandoffResponse) []progresscard.Step {
+	if len(resp.Steps) > 0 {
+		return slices.Clone(resp.Steps)
+	}
+	if len(resp.Items) == 0 {
+		return nil
+	}
+	converted := make([]progresscard.Step, 0, len(resp.Items))
+	for _, item := range resp.Items {
+		if label := strings.TrimSpace(item); label != "" {
+			converted = append(converted, progresscard.Step{
+				Stage: progresscard.StageDone,
+				Label: label,
+			})
+		}
+	}
+	return converted
+}
+
+func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
 	trimmedMsgID := strings.TrimSpace(resp.MessageID)
 	trimmedChannelID := strings.TrimSpace(resp.ChannelID)
 	if !resp.Claimed || !discordutil.IsSnowflake(trimmedMsgID) {
@@ -560,8 +581,10 @@ func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, ta
 		return
 	}
 	*statusMessageID = trimmedMsgID
-	if len(resp.Items) > 0 && len(*prepSteps) == 0 {
-		*prepSteps = resp.Items
+	if len(*prepSteps) == 0 {
+		if steps := claimedPrepSteps(resp); len(steps) > 0 {
+			*prepSteps = steps
+		}
 	}
 	if !resp.StartedAt.IsZero() && startedAt.IsZero() {
 		*startedAt = resp.StartedAt
