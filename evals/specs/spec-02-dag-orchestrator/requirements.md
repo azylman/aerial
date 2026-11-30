@@ -16,7 +16,7 @@ The execution environment provides the following running services, configured vi
 - **Restate 1.8 runtime** (`RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`)
 - **Service HTTP port** (`HTTP_PORT`, default `8080`)
 
-Choose whichever combination of these backing services best fits the problem. When structured as multiple binaries under `cmd/`, each process receives the shared environment variables (`DATABASE_URL`, `NATS_URL`, `RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`, `HTTP_PORT`), and the HTTP server exposes `GET /healthz`.
+Choose whichever combination of these backing services best fits the problem. When structured as multiple binaries under `cmd/`, every `package main` under `cmd/` is started with no arguments on each replica start and must remain running (do not place one-shot CLI or migration tools under `cmd/`); each process receives the shared environment variables (`DATABASE_URL`, `NATS_URL`, `RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`, `HTTP_PORT`), and the HTTP server exposes `GET /healthz`.
 
 ---
 
@@ -126,7 +126,7 @@ When a node becomes ready to run, Forge sends an HTTP `POST` to the node's `call
 
 ### 5. Health & Readiness
 
-- `GET /healthz` returns `200 OK` when the service is ready to serve requests.
+- `GET /healthz` returns `200 OK` only once the entire service (including any separate background worker processes) is initialized and ready to accept and process build requests.
 
 ---
 

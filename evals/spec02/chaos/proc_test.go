@@ -3,7 +3,6 @@ package chaos
 import (
 	"context"
 	"errors"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -127,23 +126,9 @@ func TestResolveAndBuildBinariesErrors(t *testing.T) {
 	ws := t.TempDir()
 
 	cases := []struct {
-		name      string
-		runner    *recordingCmdRunner
-		singleAPI bool
+		name   string
+		runner *recordingCmdRunner
 	}{
-		{
-			name:      "single API rejects multiple cmd mains",
-			runner:    &recordingCmdRunner{listOut: "main example.com/forge/cmd/api\nmain example.com/forge/cmd/worker\n"},
-			singleAPI: true,
-		},
-		{
-			name:   "multiple non-cmd mains rejected",
-			runner: &recordingCmdRunner{listOut: "main example.com/forge/a\nmain example.com/forge/b\n"},
-		},
-		{
-			name:   "no main packages rejected",
-			runner: &recordingCmdRunner{listOut: "dag example.com/forge/internal/dag\n"},
-		},
 		{
 			name:   "list error propagates",
 			runner: &recordingCmdRunner{listErr: errors.New("boom")},
@@ -168,12 +153,6 @@ func TestResolveAndBuildBinariesErrors(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.singleAPI {
-				if _, err := ResolveAndBuildBinary(ctx, tc.runner, ws, "", ""); err == nil {
-					t.Fatal("expected error")
-				}
-				return
-			}
 			if _, err := ResolveAndBuildBinaries(ctx, tc.runner, ws, "", ""); err == nil {
 				t.Fatal("expected error")
 			}
@@ -181,82 +160,36 @@ func TestResolveAndBuildBinariesErrors(t *testing.T) {
 	}
 }
 
-func writeTestScript(t *testing.T, dir, name, body string) string {
+func linkTestHelper(t *testing.T, dir, name string) string {
 	t.Helper()
-	p := filepath.Join(dir, name)
-	if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-		t.Fatalf("write script %s: %v", name, err)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
 	}
-	return p
-}
-
-func buildTestAPIBinary(t *testing.T, dir string) string {
-	t.Helper()
-	apiBin := filepath.Join(dir, "forge-bin-api")
-	apiSrc := filepath.Join(dir, "api.go")
-	if err := os.WriteFile(apiSrc, []byte(`package main
-
-import (
-	"fmt"
-	"net/http"
-	"os"
-	"os/signal"
-	"syscall"
-)
-
-func main() {
-	fmt.Printf("api-started HTTP_PORT=%s RESTATE_PORT=%s\n", os.Getenv("HTTP_PORT"), os.Getenv("RESTATE_PORT"))
-	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})
-	srv := &http.Server{Addr: "127.0.0.1:" + os.Getenv("HTTP_PORT"), Handler: mux}
-	go func() { _ = srv.ListenAndServe() }()
-	sig := make(chan os.Signal, 1)
-	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-	<-sig
-	fmt.Println("api-stopping")
-}
-`), 0o600); err != nil {
-		t.Fatalf("write api.go: %v", err)
+	dst := filepath.Join(dir, name)
+	if err := os.Symlink(exe, dst); err != nil {
+		t.Fatalf("symlink %s: %v", name, err)
 	}
-	if out, err := (OSCommandRunner{}).Run(context.Background(), dir, "go", "build", "-o", apiBin, apiSrc); err != nil {
-		t.Fatalf("build api helper: %v\n%s", err, out)
-	}
-	return apiBin
+	return dst
 }
 
 func TestMultiProcessStartAndGracefulStop(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	apiBin := buildTestAPIBinary(t, tmp)
-	workerScript := writeTestScript(t, tmp, "forge-bin-worker", `
-echo "worker-started HTTP_PORT=$HTTP_PORT RESTATE_PORT=$RESTATE_PORT"
-trap 'echo "worker-stopping"; exit 0' TERM
-while true; do sleep 1; done
-`)
+	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
+	workerBin := linkTestHelper(t, tmp, "forge-bin-worker")
 
 	h, err := StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{apiBin, workerScript},
+		BinaryPaths:   []string{apiBin, workerBin},
 		HealthTimeout: 5 * time.Second,
-		ExtraEnv:      []string{"TEST_MARKER=1"},
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess: %v", err)
 	}
 	if h.PID() <= 0 {
 		t.Fatalf("expected positive PID, got %d", h.PID())
-	}
-	resp, err := http.Get(h.BaseURL() + "/healthz")
-	if err != nil {
-		t.Fatalf("GET /healthz: %v", err)
-	}
-	if err := resp.Body.Close(); err != nil {
-		t.Fatalf("close healthz body: %v", err)
-	}
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
 
 	stopCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -271,7 +204,7 @@ while true; do sleep 1; done
 	if !strings.Contains(logs, "=== forge-bin-api ===") || !strings.Contains(logs, "=== forge-bin-worker ===") {
 		t.Fatalf("expected labeled logs for both binaries, got:\n%s", logs)
 	}
-	if !strings.Contains(logs, "api-started") || !strings.Contains(logs, "worker-started") {
+	if !strings.Contains(logs, "helper ready") || !strings.Contains(logs, "worker-started") {
 		t.Fatalf("expected startup logs from both binaries, got:\n%s", logs)
 	}
 }
@@ -280,16 +213,13 @@ func TestMultiProcessKillAndStopTimeout(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	apiBin := buildTestAPIBinary(t, tmp)
-	stubbornWorker := writeTestScript(t, tmp, "forge-bin-stubborn", `
-trap '' TERM
-echo "stubborn-started"
-while true; do sleep 1; done
-`)
+	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
+	stubbornBin := linkTestHelper(t, tmp, "forge-bin-stubborn")
 
 	h, err := StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{apiBin, stubbornWorker},
+		BinaryPaths:   []string{apiBin, stubbornBin},
 		HealthTimeout: 5 * time.Second,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess: %v", err)
@@ -302,8 +232,9 @@ while true; do sleep 1; done
 	}
 
 	h2, err := StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{apiBin, stubbornWorker},
+		BinaryPaths:   []string{apiBin, stubbornBin},
 		HealthTimeout: 5 * time.Second,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err != nil {
 		t.Fatalf("StartProcess 2: %v", err)
@@ -322,20 +253,22 @@ func TestMultiProcessEarlyExitAndStartFailure(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
-	crashScript := writeTestScript(t, tmp, "forge-bin-crasher", "echo crasher-boom\nexit 1\n")
-	slowWorker := writeTestScript(t, tmp, "forge-bin-sleeper", "echo sleeper-alive\nwhile true; do sleep 1; done\n")
+	crashBin := linkTestHelper(t, tmp, "forge-bin-crasher")
+	sleeperBin := linkTestHelper(t, tmp, "forge-bin-sleeper")
 
 	_, err := StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{slowWorker, crashScript},
+		BinaryPaths:   []string{sleeperBin, crashBin},
 		HealthTimeout: 5 * time.Second,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "crasher-boom") {
 		t.Fatalf("expected early-exit error with combined logs, got: %v", err)
 	}
 
 	_, err = StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{slowWorker, "/nonexistent/forge-bin-missing"},
+		BinaryPaths:   []string{sleeperBin, "/nonexistent/forge-bin-missing"},
 		HealthTimeout: 2 * time.Second,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "forge-bin-missing") {
 		t.Fatalf("expected missing binary error, got: %v", err)

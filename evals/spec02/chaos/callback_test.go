@@ -29,8 +29,36 @@ func TestMain(m *testing.M) {
 	case "exit":
 		fmt.Fprintln(os.Stderr, "helper exiting immediately")
 		os.Exit(1)
+	case "multi":
+		runMultiHelper(filepath.Base(os.Args[0]))
+		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+func runMultiHelper(name string) {
+	switch name {
+	case "forge-bin-api":
+		runHelperServer(false)
+	case "forge-bin-worker":
+		fmt.Fprintf(os.Stdout, "worker-started HTTP_PORT=%s RESTATE_PORT=%s\n", os.Getenv("HTTP_PORT"), os.Getenv("RESTATE_PORT"))
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		<-sigCh
+		fmt.Fprintln(os.Stdout, "worker-stopping")
+	case "forge-bin-stubborn":
+		signal.Ignore(syscall.SIGTERM)
+		fmt.Fprintln(os.Stdout, "stubborn-started")
+		select {}
+	case "forge-bin-crasher":
+		fmt.Fprintln(os.Stderr, "crasher-boom")
+		os.Exit(1)
+	case "forge-bin-sleeper":
+		fmt.Fprintln(os.Stdout, "sleeper-alive")
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		<-sigCh
+	}
 }
 
 func runHelperServer(ignoreTerm bool) {
