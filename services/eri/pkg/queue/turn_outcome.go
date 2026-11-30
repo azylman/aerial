@@ -475,6 +475,9 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 			if checklistUpdater != nil && checklistUpdater.IsActive() {
 				checklistUpdater.SetStatusLine(text)
 			}
+			if statusUpdater != nil {
+				statusUpdater.SetStatusLine(text)
+			}
 		},
 		OnTextDelta: func(delta string) {
 			if statusUpdater != nil && !respondingNotified.Load() && strings.TrimSpace(delta) != "" {

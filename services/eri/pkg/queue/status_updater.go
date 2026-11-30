@@ -81,6 +81,17 @@ func isFileTool(cleanLower string) bool {
 	}
 }
 
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	return string(runes[:maxRunes])
+}
+
 // FormatToolActivity dynamically formats a live tool activity label without an elapsed-seconds suffix.
 func FormatToolActivity(toolName, commandName string) string {
 	rawLower := strings.ToLower(strings.TrimSpace(toolName))
@@ -99,9 +110,7 @@ func FormatToolActivity(toolName, commandName string) string {
 	if strings.HasPrefix(rawLower, "call_mcp_tool_") && cmd == "" && cleanLower != toolCallMCPTool {
 		cmd = clean
 	}
-	if len([]rune(cmd)) > 28 {
-		cmd = string([]rune(cmd)[:28])
-	}
+	cmd = truncateRunes(cmd, 28)
 
 	var text string
 	switch {
@@ -116,20 +125,13 @@ func FormatToolActivity(toolName, commandName string) string {
 		text = fmt.Sprintf("⚡ Running `%s`...", clean)
 	}
 
-	if len([]rune(text)) > MaxStatusTextLength {
-		text = string([]rune(text)[:MaxStatusTextLength])
-	}
-	return text
+	return truncateRunes(text, MaxStatusTextLength)
 }
 
 // FormatToolStatus dynamically formats an active tool status badge.
 func FormatToolStatus(toolName, commandName string, elapsed time.Duration) string {
 	sec := max(elapsed.Seconds(), 0.1)
-	text := fmt.Sprintf("%s (%.1fs)", FormatToolActivity(toolName, commandName), sec)
-	if len([]rune(text)) > MaxStatusTextLength {
-		text = string([]rune(text)[:MaxStatusTextLength])
-	}
-	return text
+	return truncateRunes(fmt.Sprintf("%s (%.1fs)", FormatToolActivity(toolName, commandName), sec), MaxStatusTextLength)
 }
 
 // StatusUpdater manages real-time intermediate progress updates in Discord thread mode.
@@ -138,6 +140,7 @@ type StatusUpdater struct {
 	s                    *discordgo.Session
 	threadID             string
 	statusMessageID      string
+	statusLine           string
 	activeTool           string
 	activeCommand        string
 	lastCompletedTool    string
@@ -287,6 +290,23 @@ func (u *StatusUpdater) HandleStep(ev *runner.StepUpdateEvent) {
 	}
 }
 
+// SetStatusLine updates the mid-turn prose status line preferred over raw tool-activity labels.
+func (u *StatusUpdater) SetStatusLine(text string) {
+	if u == nil || !u.enabled {
+		return
+	}
+	cleaned := truncateRunes(strings.Join(strings.Fields(delivery.RedactOutbound(text)), " "), MaxStatusTextLength)
+	u.mu.Lock()
+	if u.disabled || u.statusLine == cleaned {
+		u.mu.Unlock()
+		return
+	}
+	u.statusLine = cleaned
+	u.dirty = true
+	u.mu.Unlock()
+	u.triggerFlush()
+}
+
 // MarkTurnStarted sets the turn start timestamp to when the runner actually begins execution.
 func (u *StatusUpdater) MarkTurnStarted() {
 	if u == nil {
@@ -326,6 +346,9 @@ func (u *StatusUpdater) Start() {
 }
 
 func (u *StatusUpdater) currentStatusText() string {
+	if u.statusLine != "" && u.phase != phaseResponding {
+		return u.statusLine
+	}
 	switch u.phase {
 	case phaseTool:
 		if u.activeTool != "" {
@@ -359,11 +382,12 @@ func (u *StatusUpdater) prepareFlushPayloadLocked() (string, string, bool) {
 		return "", "", false
 	}
 	hasToolActivity := u.hasToolActivityLocked()
-	hasActivePhase := hasToolActivity || u.phase == phaseThinking || u.phase == phaseResponding
+	hasActiveProse := u.statusLine != ""
+	hasActivePhase := hasToolActivity || hasActiveProse || u.phase == phaseThinking || u.phase == phaseResponding
 	if !u.dirty && (u.statusMessageID == "" || !hasActivePhase) {
 		return "", "", false
 	}
-	if u.statusMessageID == "" && !hasToolActivity && time.Since(u.turnStart) < u.debounceDelay {
+	if u.statusMessageID == "" && !hasToolActivity && !hasActiveProse && time.Since(u.turnStart) < u.debounceDelay {
 		return "", "", false
 	}
 	text := u.currentStatusText()
@@ -463,7 +487,7 @@ func (u *StatusUpdater) resetState(deleteRemote, disable bool, warnSuffix string
 	}
 	u.mu.Lock()
 	msgID := u.statusMessageID
-	u.statusMessageID, u.activeTool, u.activeCommand, u.lastCompletedTool, u.lastCompletedCommand = "", "", "", "", ""
+	u.statusMessageID, u.activeTool, u.activeCommand, u.lastCompletedTool, u.lastCompletedCommand, u.statusLine = "", "", "", "", "", ""
 	if disable {
 		u.disabled = true
 	} else {

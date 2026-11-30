@@ -500,3 +500,86 @@ func TestStatusUpdater_DeleteWarningAndEmptyTool(t *testing.T) {
 		t.Errorf("expected generating response, got %s", uTool.currentStatusText())
 	}
 }
+
+func TestStatusUpdater_SetStatusLine(t *testing.T) {
+	t.Parallel()
+	longProse := strings.Repeat("a", MaxStatusTextLength+25)
+	tests := []struct {
+		name           string
+		prose          string
+		steps          []*runner.StepUpdateEvent
+		wantFlushed    string
+		wantAfterReset string
+	}{
+		{
+			name:           "ProseTakesPrecedenceOverToolAndThinking",
+			prose:          "Checking cluster pod logs",
+			steps:          []*runner.StepUpdateEvent{{StepType: "tool", ToolName: "run_command", State: "ACTIVE", ToolDetail: "kubectl"}, {StepType: "thinking"}},
+			wantFlushed:    "Checking cluster pod logs",
+			wantAfterReset: "Aerial is cooking",
+		},
+		{
+			name:           "WhitespaceCollapsedAndTruncatedToMaxLength",
+			prose:          "  line1\n\t  line2   " + longProse,
+			steps:          []*runner.StepUpdateEvent{{StepType: "tool", ToolName: "read_file", State: "ACTIVE", ToolDetail: "main.go"}},
+			wantFlushed:    "line1 line2 " + strings.Repeat("a", MaxStatusTextLength-len("line1 line2 ")),
+			wantAfterReset: "Aerial is cooking",
+		},
+		{
+			name:           "UnsetProseFallsBackToToolStatus",
+			prose:          "",
+			steps:          []*runner.StepUpdateEvent{{StepType: "tool", ToolName: "run_command", State: "ACTIVE", ToolDetail: "go"}},
+			wantFlushed:    "Executing `go`",
+			wantAfterReset: "Aerial is cooking",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			h := newStatusUpdaterHarness()
+			u := NewStatusUpdater(nil, "thread-prose-"+tc.name, true, h.options(WithStatusDebounce(time.Hour), WithStatusInterval(time.Hour))...)
+			u.Stop()
+			for _, step := range tc.steps {
+				u.HandleStep(step)
+			}
+			if tc.prose != "" {
+				u.SetStatusLine(tc.prose)
+				// Subsequent tool/thinking transitions preserve prose statusLine.
+				u.HandleStep(&runner.StepUpdateEvent{StepType: "tool", ToolName: "grep_search", State: "ACTIVE", ToolDetail: "statusLine"})
+			}
+			u.flush()
+			if h.sends.Load() != 1 {
+				t.Fatalf("expected 1 send, got %d", h.sends.Load())
+			}
+			last := h.lastText.Load()
+			if last == nil || !strings.Contains(*last, tc.wantFlushed) {
+				t.Errorf("flushed = %v, want substring %q", last, tc.wantFlushed)
+			}
+			if tc.prose != "" && len([]rune(*last)) > MaxStatusTextLength {
+				t.Errorf("flushed rune length = %d, want <= %d", len([]rune(*last)), MaxStatusTextLength)
+			}
+			// Responding phase overrides prose with Generating response...
+			u.HandleStep(&runner.StepUpdateEvent{StepType: "agent_response"})
+			u.mu.Lock()
+			respText := u.currentStatusText()
+			u.mu.Unlock()
+			if !strings.Contains(respText, "Generating response") {
+				t.Errorf("responding phase = %q, want Generating response", respText)
+			}
+			// DeleteStatusMessage clears statusLine and resets state.
+			u.DeleteStatusMessage()
+			u.mu.Lock()
+			clearedLine := u.statusLine
+			u.phase = ""
+			resetText := u.currentStatusText()
+			u.mu.Unlock()
+			if clearedLine != "" {
+				t.Errorf("statusLine after DeleteStatusMessage = %q, want empty", clearedLine)
+			}
+			if !strings.Contains(resetText, tc.wantAfterReset) {
+				t.Errorf("after reset = %q, want %q", resetText, tc.wantAfterReset)
+			}
+		})
+	}
+}
