@@ -639,18 +639,22 @@ func (u *ChecklistUpdater) Apply(input ChecklistInput) (string, error) {
 }
 
 // SetStatusLine updates the live mid-turn prose status line on the active checklist step.
+// Prose arriving before Apply() is buffered without triggering card API patches so the
+// initial UpsertCard request includes the opening step's status line.
 func (u *ChecklistUpdater) SetStatusLine(text string) {
 	if u == nil {
 		return
 	}
 	trimmed := strings.TrimSpace(text)
 	u.mu.Lock()
-	if u.stopped || !u.active || u.statusLine == trimmed {
+	if u.stopped || u.finalized || u.statusLine == trimmed {
 		u.mu.Unlock()
 		return
 	}
 	u.statusLine = trimmed
-	u.triggerPatchLoopLocked()
+	if u.active {
+		u.triggerPatchLoopLocked()
+	}
 	u.mu.Unlock()
 }
 

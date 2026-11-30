@@ -131,6 +131,7 @@ type StepUpdateEvent struct {
 	Type           string        `json:"type,omitempty"`
 	StepType       string        `json:"step_type,omitempty"`
 	Name           string        `json:"name,omitempty"`
+	ToolCallID     string        `json:"tool_call_id,omitempty"`
 	ToolName       string        `json:"tool_name,omitempty"`
 	State          string        `json:"state,omitempty"`
 	Status         string        `json:"status,omitempty"`
