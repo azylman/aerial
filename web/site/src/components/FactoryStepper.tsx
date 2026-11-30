@@ -1,148 +1,142 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 
 export interface FactoryStage {
   id: number;
   title: string;
   subtitle: string;
-  icon: string;
   component: string;
-  inputs: readonly string[];
-  actions: readonly string[];
-  outputs: readonly string[];
+  whatHappens: readonly string[];
   guardrails: readonly string[];
 }
 
 export const FACTORY_STAGES: readonly FactoryStage[] = [
   {
     id: 1,
-    title: 'Vikunja DAG Ready Queue',
-    subtitle: 'Dependency-aware backlog discovery',
-    icon: '📋',
-    component: 'Vikunja + Issue Tracker MCP + PostgreSQL 19',
-    inputs: [
-      'Feature specifications & architectural epics',
-      'Bug reports & mid-flight out-of-scope discoveries',
-      'Dependency relationships (blocks / blocked_by)',
-    ],
-    actions: [
-      'Calculates unblocked topological ready queue',
-      'Executes hybrid RRF text & vector search (pgvector + FTS)',
-      'Parks blocked work without token exhaustion across sessions',
-    ],
-    outputs: [
-      'Next ready task metadata & acceptance criteria',
-      'Unblocked execution target for agent dispatch',
+    title: 'Shared Task List',
+    subtitle: 'Dependency-aware backlog and atomic agent claims',
+    component: 'Vikunja + PostgreSQL 19',
+    whatHappens: [
+      'Worker agents claim ready tasks atomically from a shared dependency graph.',
+      'Hybrid text and vector search (pgvector) matches related epics, bugs, and prior context.',
+      'Out-of-scope findings park back into the task list without losing lineage across sessions.',
     ],
     guardrails: [
-      'Atomic DAG state persisted in PostgreSQL 19',
-      'Zero loss of backlog lineage across daemon rotations',
+      'Atomic claims in PostgreSQL 19 prevent two workers from editing the same task.',
+      'Backlog state and dependency links survive daemon restarts and session rotations.',
     ],
   },
   {
     id: 2,
-    title: 'Ephemeral Scratch & Multi-Agent Review',
-    subtitle: 'Isolated worktrees & multi-agent audits',
-    icon: '🧪',
-    component: 'scripts/aerial-pr.sh init + Subagent Review Panel',
-    inputs: [
-      'Target repository (aerial, aerial-config, mirrormere)',
-      'Ready task directive & acceptance criteria',
-    ],
-    actions: [
-      'Clones isolated ephemeral worktree in /data/scratch/',
-      'Authors code, tests, and declarative schema.sql migrations',
-      'Dispatches parallel multi-agent review panel (architecture, security, test coverage)',
-      'Runs local hermetic verification (./scripts/verify.sh --staged)',
-    ],
-    outputs: [
-      'Passing test suite & AST-compliant diffs',
-      'Structured PR description with Inverted Pyramid format',
+    title: 'Isolated Branch & Pre-PR Review',
+    subtitle: 'Disposable worktrees and parallel pre-PR audits',
+    component: 'Ephemeral Worktrees + Subagent Panel',
+    whatHappens: [
+      'Each worker codes, writes tests, and updates declarative SQL schemas in a disposable clone.',
+      'A parallel subagent panel audits architecture, security, and test coverage before any push.',
+      'Local lint, build, and test checks must pass before the worker opens a pull request.',
     ],
     guardrails: [
-      'Live repositories mounted strictly read-only (:ro)',
-      'Child-process secret scrubbing before engine spawn',
-      'Zero-bypass local pre-commit verification',
+      'Live cluster repositories stay mounted strictly read-only.',
+      'Secrets are scrubbed from child-process environments before any agent spawns.',
     ],
   },
   {
     id: 3,
-    title: 'Restate + NATS Multi-PR Build Pipeline',
-    subtitle: 'Durable cross-repo DAG orchestration',
-    icon: '🏗️',
-    component: 'Restate Virtual Objects + NATS JetStream',
-    inputs: [
-      'Multi-chunk build plan (e.g. upstream engine PR before downstream config PR)',
-      'Ordered chunk DAG dependencies and repository targets',
-    ],
-    actions: [
-      'Restate Build and BuildRouter virtual objects coordinate chunk sequence',
-      'Publishes pull request event facts to NATS JetStream durable stream',
-      'Coordinates GitHub auto-squash upon CI check approval',
-    ],
-    outputs: [
-      'Sequenced PR progression across multiple repositories',
-      'Automated squash merges without manual operator handoffs',
+    title: 'Parallel Multi-PR Pipeline',
+    subtitle: 'Durable cross-repo orchestration with live steering',
+    component: 'Restate + NATS JetStream',
+    whatHappens: [
+      'Large features fan out into dependency-ordered pull requests across multiple repositories.',
+      'Restate virtual objects coordinate parallel worker agents and allow live steering mid-build.',
+      'NATS JetStream routes pull request events so downstream chunks start as soon as upstream PRs merge.',
     ],
     guardrails: [
-      'RocksDB-backed durable virtual objects prevent duplicate chunk runs',
-      'Replay-safe state machines survive pod rescheduling',
+      'Durable RocksDB state machines prevent duplicate chunk runs across pod restarts.',
+      'Replay-safe execution resumes in-flight builds without manual operator handoffs.',
     ],
   },
   {
     id: 4,
-    title: 'GitHub Actions CI & Automated Code Review',
-    subtitle: 'Automated tests & RoboRev checks',
-    icon: '⚙️',
-    component: 'GitHub Actions CI + RoboRev',
-    inputs: [
-      'Pull requests submitted to azylman/aerial or user forks',
-      'GitHub webhook notifications (check_run, workflow_run, pull_request)',
-    ],
-    actions: [
-      'Executes CI test suites and coverage verification on GitHub Actions across pull requests',
-      'Runs Bazel remote cache, Go test suites, and Atlas schema linting',
-      'Executes RoboRev automated LLM review passes with change requests',
-    ],
-    outputs: [
-      'Signed green commit statuses and check_run approvals',
-      'Actionable review findings or automatic merge authorization',
+    title: 'CI & Adversarial Review',
+    subtitle: 'Automated test suites and an independent code review panel',
+    component: 'GitHub Actions + RoboRev',
+    whatHappens: [
+      'GitHub Actions runs unit tests, coverage gates, and declarative schema linting on every pull request.',
+      'An independent CI code review panel inspects the diff for bugs, regressions, and policy gaps.',
+      'Green status checks and review approval authorize automatic squash-merge.',
     ],
     guardrails: [
-      'Branch protection rulesets and required status checks',
-      'Image publish and secret-dependent steps strictly restricted to same-repo PRs and main',
+      'Branch protection rulesets enforce required status checks on every repository.',
+      'Image publishing and secret-bearing jobs stay restricted to same-repo branches and main.',
     ],
   },
   {
     id: 5,
-    title: 'Self-Healing Remediation & Flux Push GitOps',
-    subtitle: 'Zero-touch deploy or automatic branch repair',
-    icon: '🔄',
-    component: 'Webhook Router + Flux CD + Restate',
-    inputs: [
-      'GitHub push events or failed CI/RoboRev check runs',
-      'edge-gateway webhook forwarder',
-    ],
-    actions: [
-      'Success path: Build orchestrator updates image tags and triggers instant Flux GitOps reconcile',
-      'Failure path: On CI failure, build orchestrator wakes agent execution engine with failure logs',
-      'Agent inspects failure in scratch, writes targeted fix, and re-verifies automatically',
-    ],
-    outputs: [
-      'Zero-downtime cluster rollout via Flux kustomize-controller',
-      'Self-healing branch fix commit pushed without human intervention',
+    title: 'Self-Healing & Push GitOps',
+    subtitle: 'Automatic deployment on merge or autonomous branch repair',
+    component: 'Webhooks + Flux CD + Restate',
+    whatHappens: [
+      'Merged pull requests update image tags and trigger an immediate Flux CD cluster rollout.',
+      'When CI or review fails, webhooks wake a worker with the failure logs and file coordinates.',
+      'The worker patches the branch in an isolated worktree and pushes a verified fix automatically.',
     ],
     guardrails: [
-      'Zero plaintext token invariant enforced by sanitizers',
-      'Last Known Good Configuration (LKGC) fallback in memory',
+      'Zero plaintext tokens are written to disk or exposed in deployment logs.',
+      'Last Known Good Configuration stays active in memory if a bad config ever lands.',
     ],
   },
 ];
+
+const STAGE_ICONS: Readonly<Record<number, ReactNode>> = {
+  1: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <line x1="8" y1="9" x2="16" y2="9" />
+      <line x1="8" y1="13" x2="16" y2="13" />
+      <line x1="8" y1="17" x2="12" y2="17" />
+    </svg>
+  ),
+  2: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="6" cy="6" r="3" />
+      <circle cx="18" cy="18" r="3" />
+      <path d="M6 9v6a3 3 0 0 0 3 3h6" />
+      <path d="M18 15V9a3 3 0 0 0-3-3h-3" />
+    </svg>
+  ),
+  3: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+    </svg>
+  ),
+  4: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+      <polyline points="9 12 11 14 15 10" />
+    </svg>
+  ),
+  5: (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <polyline points="23 4 23 10 17 10" />
+      <polyline points="1 20 1 14 7 14" />
+      <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+    </svg>
+  ),
+};
+
+const LOOP_ICON: ReactNode = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <polyline points="23 4 23 10 17 10" />
+    <polyline points="1 20 1 14 7 14" />
+    <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+  </svg>
+);
 
 export function FactoryStepper() {
   const [activeStageId, setActiveStageId] = useState<number>(1);
   const [remediationMode, setRemediationMode] = useState<boolean>(false);
 
-  const currentStage = FACTORY_STAGES.find((s) => s.id === activeStageId) || FACTORY_STAGES[0]!;
+  const currentStage = FACTORY_STAGES.find((s) => s.id === activeStageId) ?? FACTORY_STAGES[0]!;
 
   const handleNext = () => {
     setActiveStageId((prev) => Math.min(prev + 1, FACTORY_STAGES.length));
@@ -155,11 +149,12 @@ export function FactoryStepper() {
   return (
     <div className="factory-stepper-container" data-testid="factory-stepper">
       <div className="factory-stepper-header">
-        <div className="section-eyebrow">Spec-to-Production Loop</div>
+        <div className="section-eyebrow">Under the Hood · Software Factory</div>
         <h2 className="section-title">The Autonomous Software Factory</h2>
         <p className="section-subtitle">
-          From unblocked issue graphs to durable multi-PR rollouts and push GitOps delivery. Follow the 5-stage
-          pipeline or simulate our reactive self-healing remediation loop.
+          Every code change, homelab app, or bug fix from the workflows above moves through the same five-stage
+          pipeline — from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review
+          fails.
         </p>
 
         <div className="stepper-mode-controls">
@@ -170,43 +165,38 @@ export function FactoryStepper() {
             data-testid="toggle-remediation"
             aria-pressed={remediationMode}
           >
-            <span role="img" aria-label="healing">
-              {remediationMode ? '⚡' : '🩹'}
-            </span>
-            <span>
-              {remediationMode ? 'Hide Self-Healing Flow' : 'Simulate Failure Remediation Loop'}
-            </span>
+            {LOOP_ICON}
+            <span>{remediationMode ? 'Hide Self-Healing Loop' : 'Show Self-Healing Loop'}</span>
           </button>
         </div>
       </div>
 
       {/* Remediation Flow Callout Banner */}
-      {remediationMode && (
+      {remediationMode ? (
         <div className="remediation-banner" data-testid="remediation-banner">
-          <div className="banner-icon">🔄</div>
+          <div className="banner-icon" aria-hidden="true">
+            {STAGE_ICONS[5]}
+          </div>
           <div className="banner-content">
-            <h4 className="banner-title">Autonomous Self-Healing Loop Active</h4>
+            <h4 className="banner-title">Autonomous Self-Healing Loop</h4>
             <p className="banner-text">
-              When <strong>Stage 4 (GitHub Actions CI or RoboRev)</strong> detects a test failure or code change request,
-              the pipeline does <strong>not</strong> break or wait for human triage. The <strong>webhook router</strong> captures
-              the <code>check_run.completed</code> webhook, the <strong>build orchestrator</strong> extracts failure logs, and Restate
-              wakes the <strong>agent execution engine</strong> with exact line coordinates. The agent automatically initializes a
-              scratch fix in <strong>Stage 2</strong>, pushes a remediation commit, and restarts Stage 4 verification.
+              When CI or the code review panel flags an issue, a webhook wakes a worker with the failure logs to patch
+              the branch, re-run checks, and deploy via Flux CD automatically.
             </p>
             <div className="remediation-diagram-pills">
-              <span className="diagram-pill pill-fail">Stage 4: CI / RoboRev Fails</span>
-              <span className="diagram-arrow">➔</span>
-              <span className="diagram-pill pill-wake">Router / Restate Wake</span>
-              <span className="diagram-arrow">➔</span>
-              <span className="diagram-pill pill-scratch">Stage 2: Scratch Fix</span>
-              <span className="diagram-arrow">➔</span>
-              <span className="diagram-pill pill-retry">Stage 4: Auto Re-Verify</span>
-              <span className="diagram-arrow">➔</span>
-              <span className="diagram-pill pill-success">Stage 5: Flux Deploy</span>
+              <span className="diagram-pill pill-fail">CI / Review Fails</span>
+              <span className="diagram-arrow" aria-hidden="true">➔</span>
+              <span className="diagram-pill pill-wake">Webhook Wake</span>
+              <span className="diagram-arrow" aria-hidden="true">➔</span>
+              <span className="diagram-pill pill-scratch">Isolated Fix</span>
+              <span className="diagram-arrow" aria-hidden="true">➔</span>
+              <span className="diagram-pill pill-retry">Auto Re-Verify</span>
+              <span className="diagram-arrow" aria-hidden="true">➔</span>
+              <span className="diagram-pill pill-success">Flux CD Deploy</span>
             </div>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Stepper Progress Bar */}
       <div className="stepper-progress-bar" role="tablist" aria-label="Software Factory Stages">
@@ -220,6 +210,7 @@ export function FactoryStepper() {
               type="button"
               role="tab"
               aria-selected={isActive}
+              aria-controls="stage-detail-content"
               className={`stage-step-btn ${isActive ? 'active' : ''} ${isDone ? 'completed' : ''}`}
               onClick={() => setActiveStageId(stage.id)}
               data-testid={`stage-btn-${stage.id}`}
@@ -237,11 +228,16 @@ export function FactoryStepper() {
       </div>
 
       {/* Stage Inspection Details Card */}
-      <div className="stage-detail-card" data-testid="stage-detail-content">
+      <div
+        className="stage-detail-card"
+        id="stage-detail-content"
+        role="tabpanel"
+        data-testid="stage-detail-content"
+      >
         <div className="stage-detail-header">
           <div className="stage-header-title-group">
             <span className="stage-big-icon" aria-hidden="true">
-              {currentStage.icon}
+              {STAGE_ICONS[currentStage.id]}
             </span>
             <div>
               <span className="stage-component-tag">{currentStage.component}</span>
@@ -277,38 +273,20 @@ export function FactoryStepper() {
         </div>
 
         <div className="stage-grid-sections">
-          <div className="stage-grid-col">
-            <h4 className="col-heading">Inputs & Triggers</h4>
+          <div className="stage-grid-col" data-testid="stage-what-happens">
+            <h4 className="col-heading">What Happens</h4>
             <ul className="stage-item-list">
-              {currentStage.inputs.map((item, i) => (
-                <li key={i}>{item}</li>
+              {currentStage.whatHappens.map((item) => (
+                <li key={item}>{item}</li>
               ))}
             </ul>
           </div>
 
-          <div className="stage-grid-col">
-            <h4 className="col-heading">Core Pipeline Actions</h4>
+          <div className="stage-grid-col highlight-col" data-testid="stage-guardrails">
+            <h4 className="col-heading">Guardrails</h4>
             <ul className="stage-item-list">
-              {currentStage.actions.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="stage-grid-col">
-            <h4 className="col-heading">Outputs & Artifacts</h4>
-            <ul className="stage-item-list">
-              {currentStage.outputs.map((item, i) => (
-                <li key={i}>{item}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="stage-grid-col highlight-col">
-            <h4 className="col-heading">Guardrails & Safety</h4>
-            <ul className="stage-item-list">
-              {currentStage.guardrails.map((item, i) => (
-                <li key={i}>{item}</li>
+              {currentStage.guardrails.map((item) => (
+                <li key={item}>{item}</li>
               ))}
             </ul>
           </div>
