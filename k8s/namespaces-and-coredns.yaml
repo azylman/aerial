@@ -9,6 +9,19 @@ metadata:
   name: restate-green
 ---
 apiVersion: v1
+kind: Namespace
+metadata:
+  name: skill-evals
+  labels:
+    # Enforce Pod Security baseline so namespace-scoped write RBAC
+    # (Role/aerial-skill-evals-admin) cannot escalate to node root via
+    # privileged pods, hostPath mounts, or host namespaces.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/enforce-version: latest
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/warn-version: latest
+---
+apiVersion: v1
 data:
   aerial.override: |
     rewrite stop {

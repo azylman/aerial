@@ -1800,8 +1800,13 @@ metadata:
 # and Flux. Scoped write operations are limited to deleting pods/jobs (so their
 # controller or Flux recreates them cleanly from git) and updating aerial-image-tags
 # + triggering Flux reconciliation in flux-system (via Role/aerial-kubernetes-mcp-flux).
-# pods/exec and batch/jobs creation/patching are granted only in the default namespace
+# pods/exec and batch/jobs creation/patching are granted in the default namespace
 # (via Role/aerial-kubernetes-mcp-exec) for live in-pod diagnostics and CronJob reruns.
+# Exception for the disposable skill-evals namespace: Role/aerial-skill-evals-admin
+# in k8s/agent-rbac.yaml grants namespace-scoped CRUD on pods, services, configmaps,
+# events, deployments, replicasets, statefulsets, and jobs plus pods/exec and
+# pods/portforward; Namespace/skill-evals enforces Pod Security baseline to prevent
+# privileged/hostPath node escape.
 # Secrets, serviceaccounts/token, nodes/proxy and all RBAC resources are excluded on
 # purpose to prevent credential reads and privilege escalation.
 rules:
