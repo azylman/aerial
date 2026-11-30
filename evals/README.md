@@ -15,7 +15,7 @@ This provisions ephemeral `emptyDir`-backed `postgres`, `nats`, `restate`, and `
 
 ## 2. Running Control vs. Treatment Trials (`eval-runner`)
 
-Run `eval-runner` inside a pod in `Namespace/skill-evals` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`) so Restate can reach `RESTATE_ADVERTISE_URL` without modifying production `NetworkPolicy` manifests:
+Run `eval-runner` inside an operator-managed pod in `Namespace/aerial` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`). `Namespace/skill-evals` enforces Pod Security `baseline` so agent service accounts (`eri-aerial`, `kubernetes-mcp-sa`) cannot create or exec into privileged pods; running `eval-runner` in `Namespace/aerial` keeps it outside agent write/exec RBAC while preserving direct pod-to-pod reachability between `eval-runner` and the `skill-evals` services (including `RESTATE_ADVERTISE_URL`):
 
 ```bash
 # Control arm (system-design-resilience omitted)
@@ -33,7 +33,7 @@ First, reset the disposable stack from a host with cluster access:
 ./evals/scripts/reset-stack.sh
 ```
 
-Then run `pulse-chaos` inside the runner pod in `Namespace/skill-evals` from an Aerial checkout:
+Then run `pulse-chaos` inside the `eval-runner` pod in `Namespace/aerial` from an Aerial checkout:
 
 ```bash
 POD_IP=$(hostname -i | awk '{print $1}')
