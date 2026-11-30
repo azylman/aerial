@@ -23,10 +23,12 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
+	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
@@ -858,7 +860,8 @@ func (rec *statusRecorder) Flush() {
 func normalizeRoute(path string) string {
 	switch {
 	case path == "/prompt", path == "/dispatch", path == "/dispatch/cancel", path == "/metrics", path == "/internal/llm",
-		path == "/internal/discord/message", path == "/internal/discord/interaction":
+		path == "/internal/discord/message", path == "/internal/discord/interaction",
+		path == "/internal/cards/checklist", path == "/internal/cards/handoff":
 		return path
 	case path == "/health" || path == "/healthz":
 		return "/health"
@@ -902,6 +905,15 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool) *http.ServeMux {
 	mux.HandleFunc("/discord/message", handleDirectMessage(pool))
 	mux.HandleFunc("/internal/discord/message", handleInternalDiscordMessage(pool))
 	mux.HandleFunc("/internal/discord/interaction", handleInternalDiscordInteraction(store, pool))
+	cardStore := resolveCardStore(store)
+	busFn := func() pubsub.Bus {
+		if pool == nil {
+			return nil
+		}
+		return pool.EventBus()
+	}
+	mux.HandleFunc("/internal/cards/checklist", handleInternalCardsChecklist(cardStore, busFn))
+	mux.HandleFunc("/internal/cards/handoff", handleInternalCardsHandoff(cardStore, busFn))
 
 	var cfg *config.Config
 	if pool != nil && pool.AppConfig() != nil {
@@ -935,4 +947,124 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool) *http.ServeMux {
 	mux.HandleFunc("/health", healthHandler)
 	mux.HandleFunc("/healthz", healthHandler)
 	return mux
+}
+
+type dbtxProvider interface {
+	DB() db.DBTX
+}
+
+func resolveCardStore(store db.Store) cards.Store {
+	if p, ok := store.(dbtxProvider); ok && p != nil {
+		if d := p.DB(); d != nil {
+			return cards.NewSQLStore(d)
+		}
+	}
+	return nil
+}
+
+// CardChecklistRequest is the JSON payload for PUT /internal/cards/checklist.
+type CardChecklistRequest struct {
+	CardKey   string          `json:"card_key"`
+	Agent     string          `json:"agent,omitempty"`
+	ChannelID string          `json:"channel_id"`
+	Checklist json.RawMessage `json:"checklist"`
+}
+
+// CardHandoffRequest is the JSON payload for POST /internal/cards/handoff.
+type CardHandoffRequest struct {
+	CardKey         string `json:"card_key"`
+	Agent           string `json:"agent,omitempty"`
+	ChannelID       string `json:"channel_id,omitempty"`
+	BuildID         string `json:"build_id"`
+	LegacyMessageID string `json:"legacy_message_id,omitempty"`
+}
+
+func publishCardSyncPoke(w http.ResponseWriter, r *http.Request, busFn func() pubsub.Bus, poke pubsub.CardSyncPoke, resp map[string]string) {
+	bus := busFn()
+	if bus == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Event bus unavailable")
+		return
+	}
+	if err := bus.Publish(r.Context(), pubsub.CardSyncSubject(poke.CardKey), "", poke); err != nil {
+		log.Printf("[Cards] Failed to publish %s poke for %s: %v", poke.Source, poke.CardKey, err)
+		writeErr(w, http.StatusServiceUnavailable, "Failed to publish card sync poke")
+		return
+	}
+	httpkit.WriteJSON(w, http.StatusOK, resp)
+}
+
+func handleInternalCardsChecklist(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
+			return
+		}
+		if cardStore == nil {
+			writeErr(w, http.StatusServiceUnavailable, "Card store unavailable")
+			return
+		}
+		var req CardChecklistRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "Invalid JSON payload")
+			return
+		}
+		req.CardKey = strings.TrimSpace(req.CardKey)
+		req.ChannelID = strings.TrimSpace(req.ChannelID)
+		if req.CardKey == "" || req.ChannelID == "" {
+			writeErr(w, http.StatusBadRequest, "card_key and channel_id are required")
+			return
+		}
+		if len(req.Checklist) == 0 || !json.Valid(req.Checklist) {
+			writeErr(w, http.StatusBadRequest, "checklist must be valid JSON")
+			return
+		}
+		if err := cardStore.UpsertChecklist(r.Context(), req.CardKey, req.Agent, req.ChannelID, req.Checklist); err != nil {
+			log.Printf("[Cards] Failed to persist checklist for %s: %v", req.CardKey, err)
+			writeErr(w, http.StatusInternalServerError, "Failed to persist checklist")
+			return
+		}
+		publishCardSyncPoke(w, r, busFn, pubsub.CardSyncPoke{
+			CardKey:   req.CardKey,
+			Agent:     req.Agent,
+			ChannelID: req.ChannelID,
+			Source:    "eri.checklist",
+		}, map[string]string{jsonKeyStatus: "ok", "card_key": req.CardKey})
+	}
+}
+
+func handleInternalCardsHandoff(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed")
+			return
+		}
+		if cardStore == nil {
+			writeErr(w, http.StatusServiceUnavailable, "Card store unavailable")
+			return
+		}
+		var req CardHandoffRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+			writeErr(w, http.StatusBadRequest, "Invalid JSON payload")
+			return
+		}
+		req.CardKey = strings.TrimSpace(req.CardKey)
+		req.BuildID = strings.TrimSpace(req.BuildID)
+		if req.CardKey == "" || req.BuildID == "" {
+			writeErr(w, http.StatusBadRequest, "card_key and build_id are required")
+			return
+		}
+		if err := cardStore.AttachBuild(r.Context(), req.CardKey, req.Agent, req.ChannelID, req.BuildID, req.LegacyMessageID); err != nil {
+			log.Printf("[Cards] Failed to attach build %s to %s: %v", req.BuildID, req.CardKey, err)
+			writeErr(w, http.StatusInternalServerError, "Failed to attach build")
+			return
+		}
+		publishCardSyncPoke(w, r, busFn, pubsub.CardSyncPoke{
+			CardKey:         req.CardKey,
+			Agent:           req.Agent,
+			ChannelID:       req.ChannelID,
+			BuildID:         req.BuildID,
+			LegacyMessageID: req.LegacyMessageID,
+			Source:          "eri.handoff",
+		}, map[string]string{jsonKeyStatus: "ok", "card_key": req.CardKey, "build_id": req.BuildID})
+	}
 }

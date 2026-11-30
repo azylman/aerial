@@ -20,6 +20,7 @@ import (
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
 	"github.com/azylman/aerial/services/eri/pkg/ambient"
 	"github.com/azylman/aerial/services/eri/pkg/bootstrap"
+	"github.com/azylman/aerial/services/eri/pkg/cards"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -254,6 +255,26 @@ func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption
 
 	dgSession, cleanupFunnel := setupDiscordFunnel(ctx, cfg, store, pool, cur.DiscordToken)
 	defer cleanupFunnel()
+
+	if cardStore := resolveCardStore(store); cardStore != nil && pool.EventBus() != nil {
+		cardConsumer := cards.NewConsumer(
+			cardStore,
+			pool.EventBus(),
+			cards.NewHTTPBuildFetcher(cur.VanadisURL, nil),
+			cards.NewSessionSender(dgSession),
+			cards.WithPaceInterval(cards.DefaultChannelPaceInterval),
+			cards.WithNowFunc(time.Now),
+		)
+		if err := cardConsumer.Start(ctx); err != nil {
+			log.Printf("[Cards] Warning: failed to start unified card consumer: %v", err)
+		} else {
+			defer func() {
+				if stopErr := cardConsumer.Stop(); stopErr != nil {
+					log.Printf("[Cards] Warning: failed to stop unified card consumer: %v", stopErr)
+				}
+			}()
+		}
+	}
 
 	reloadConfig := bootstrap.CreateReloadConfigFunc(cfg,
 		bootstrap.WithDiscordSession(dgSession),

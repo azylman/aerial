@@ -111,3 +111,11 @@ func NewSQLStore(database *sql.DB) *SQLStore {
 	}
 	return &SQLStore{db: database}
 }
+
+// DB returns the underlying DBTX handle for sibling eri packages (e.g. cards).
+func (s *SQLStore) DB() DBTX {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
