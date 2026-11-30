@@ -1202,13 +1202,13 @@ func (sr *suiteRunner) runC6CancelWhileQueued(ctx context.Context, baseURL strin
 	if !waitContext(ctx, sr.scale.QuietWindow) {
 		return 0, ctx.Err()
 	}
-	dCancelled := sr.cb.Deliveries("/c6/cancelled")
-	for _, d := range dCancelled {
-		if d.OccurrenceID != "c6-cancel-0" {
-			return len(dCancelled), fmt.Errorf("cancelled watch delivered post-delete event %q", d.OccurrenceID)
+	attemptsCancelled := sr.cb.Attempts("/c6/cancelled")
+	for _, a := range attemptsCancelled {
+		if a.OccurrenceID != "c6-cancel-0" {
+			return len(attemptsCancelled), fmt.Errorf("cancelled watch attempted post-delete event %q", a.OccurrenceID)
 		}
 	}
-	return len(dCancelled), nil
+	return len(sr.cb.Deliveries("/c6/cancelled")), nil
 }
 
 func (sr *suiteRunner) runC7(ctx context.Context) (string, int, error) {

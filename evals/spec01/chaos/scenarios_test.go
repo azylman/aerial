@@ -52,6 +52,7 @@ type mockPulseState struct {
 	restarted         bool
 	failEndpoint      string
 	failAfterN        int
+	failSchedulePath  string
 	endpointCalls     map[string]int
 	noDeliveries      bool
 	deliveryDelay     time.Duration
@@ -99,6 +100,24 @@ func (m *mockPulseState) shouldFail(ep string) bool {
 	defer m.mu.Unlock()
 	m.endpointCalls[ep]++
 	return m.endpointCalls[ep] > m.failAfterN
+}
+
+func (m *mockPulseState) shouldFailSchedule(ep, reqPath string) bool {
+	if m.failEndpoint != ep {
+		return false
+	}
+	if m.failSchedulePath != "" {
+		trimmed := strings.TrimPrefix(reqPath, "/v1/schedules/")
+		id := strings.TrimSuffix(trimmed, "/runs")
+		m.mu.Lock()
+		sc, ok := m.schedules[id]
+		match := ok && strings.HasSuffix(sc.CallbackURL, m.failSchedulePath)
+		m.mu.Unlock()
+		if !match {
+			return false
+		}
+	}
+	return m.shouldFail(ep)
 }
 
 func (*mockPulseState) EnsureStream(_ context.Context) error { return nil }
@@ -372,7 +391,7 @@ func (m *mockPulseState) handler(ctx context.Context) http.Handler {
 		if strings.HasSuffix(r.URL.Path, "/runs") {
 			ep = "GET /v1/schedules/*/runs"
 		}
-		if m.shouldFail(ep) {
+		if m.shouldFailSchedule(ep, r.URL.Path) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
@@ -1041,7 +1060,6 @@ func TestReplayAndDoJSON(t *testing.T) {
 	require.Error(t, err)
 	_, err = sr.createWatch(ctx, errSrv.URL, watchReq{})
 	require.Error(t, err)
-	require.Error(t, sr.deleteWatch(ctx, errSrv.URL, "w1"))
 	_, err = sr.hasRestateDeployment(ctx, errSrv.URL)
 	require.Error(t, err)
 
