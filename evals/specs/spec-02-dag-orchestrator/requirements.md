@@ -60,6 +60,10 @@ All JSON timestamps use RFC 3339 UTC unless stated otherwise.
   - Cancels an active build so no further `pending` nodes are dispatched and the build transitions to `cancelled`.
   - Returns `200 OK` with the updated build state, or `404 Not Found` if it does not exist.
 
+- `POST /v1/builds/{id}/nodes/{node_id}/retry`
+  - Retries a `failed` or `running` node in an active (`running`) build, dispatching it again with a fresh `dispatch_id`.
+  - Returns `200 OK` with the updated node or build state, `404 Not Found` if the build or node does not exist, or a `4xx` conflict error (`409 Conflict` or `412 Precondition Failed`) if the build is in a terminal state (`completed`, `failed`, or `cancelled`) or the node is `pending`, `deployed`, or `completed`.
+
 ### 2. Two-Milestone Dependency Progression & Failure Isolation
 
 Each node has a `kind` of either `"code"` or `"gate"`:
@@ -75,7 +79,7 @@ Each node has a `kind` of either `"code"` or `"gate"`:
 
 - **Event ordering, terminal immutability & kind matching**:
   - For `code` nodes, `deployed` supersedes `merged` and unblocks both `code` and `gate` dependents.
-  - Once a node reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), its state does not change.
+  - Once a node reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), lifecycle events do not change its state (a `failed` node in an active build may only be restarted via the retry endpoint).
   - Lifecycle events apply only to their matching node `kind` (`node.merged` and `node.deployed` for `code`; `node.completed` for `gate`; `node.failed` for either).
 
 ### 3. External Event Bus & Verdict API
@@ -88,11 +92,14 @@ Event JSON schema:
   "event_id": "evt-98765",
   "build_id": "bld-101",
   "node_id": "api-schema",
+  "dispatch_id": "disp-1",
   "event_type": "node.merged",
   "occurred_at": "2026-11-30T18:00:00Z",
   "summary": "Merged PR #42"
 }
 ```
+
+The `dispatch_id` field is optional. When `dispatch_id` is present on an event and does not match the node's current active `dispatch_id`, the event does not apply to the node.
 
 - `POST /v1/builds/{id}/nodes/{node_id}/verdict`
   - Records an explicit terminal verdict for a node (such as a `gate` node):

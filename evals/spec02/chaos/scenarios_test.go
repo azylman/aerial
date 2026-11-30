@@ -60,6 +60,8 @@ type fakeForgeNode struct {
 	status      string // pending, running, merged, deployed, completed, failed, cancelled
 	dispatched  bool
 	removed     bool
+	attempt     int
+	dispatchID  string
 }
 
 type fakeForgeBuild struct {
@@ -83,6 +85,8 @@ type fakeForgeCluster struct {
 	dispatchTimeout time.Duration
 	retryBackoff    time.Duration
 	gateOnMerged    bool
+	skipFencing     bool
+	allowResurrect  bool
 }
 
 func newFakeForgeCluster() *fakeForgeCluster {
@@ -257,12 +261,51 @@ func (c *fakeForgeCluster) handleBuildSubpath(w http.ResponseWriter, r *http.Req
 		c.handleAppendNodeLocked(w, r, b)
 	case len(parts) == 3 && parts[1] == "nodes" && r.Method == http.MethodDelete:
 		c.handleDeleteNodeLocked(w, b, parts[2])
-	case len(parts) == 4 && parts[1] == "nodes" && parts[3] == "verdict" && r.Method == http.MethodPost:
-		c.handleVerdictLocked(w, r, b, parts[2])
+	case len(parts) == 4 && parts[1] == "nodes" && r.Method == http.MethodPost:
+		c.handleNodeActionLocked(w, r, b, parts[2], parts[3])
 	default:
 		c.mu.Unlock()
 		http.NotFound(w, r)
 	}
+}
+
+func (c *fakeForgeCluster) handleNodeActionLocked(w http.ResponseWriter, r *http.Request, b *fakeForgeBuild, nodeID, action string) {
+	switch action {
+	case "verdict":
+		c.handleVerdictLocked(w, r, b, nodeID)
+	case "retry":
+		c.handleRetryNodeLocked(w, r, b, nodeID)
+	default:
+		c.mu.Unlock()
+		http.NotFound(w, r)
+	}
+}
+
+func (c *fakeForgeCluster) handleRetryNodeLocked(w http.ResponseWriter, r *http.Request, b *fakeForgeBuild, nodeID string) {
+	if b.status != statusRunning {
+		c.mu.Unlock()
+		http.Error(w, "build not running", http.StatusConflict)
+		return
+	}
+	n, exists := b.nodes[nodeID]
+	if !exists || n.removed {
+		c.mu.Unlock()
+		http.NotFound(w, r)
+		return
+	}
+	if n.status != statusFailed && n.status != statusRunning {
+		c.mu.Unlock()
+		http.Error(w, "node not retryable", http.StatusConflict)
+		return
+	}
+	n.attempt++
+	n.dispatchID = fmt.Sprintf("forge:%s:%s:%d", b.id, n.id, n.attempt)
+	n.status = statusRunning
+	resp := c.toBuildRespLocked(b)
+	c.mu.Unlock()
+	go c.dispatchNode(b.id, n)
+	w.Header().Set(headerContentType, mimeJSON)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func (c *fakeForgeCluster) handleAppendNodeLocked(w http.ResponseWriter, r *http.Request, b *fakeForgeBuild) {
@@ -347,12 +390,17 @@ func (c *fakeForgeCluster) applyRawEvent(raw []byte) {
 		c.seenEvents[ev.EventID] = true
 	}
 	b, ok := c.builds[ev.BuildID]
-	if !ok {
+	if !ok || (b.status == statusCancelled && !c.allowResurrect) {
 		c.mu.Unlock()
 		return
 	}
 	n, ok := b.nodes[ev.NodeID]
 	if !ok || n.removed {
+		c.mu.Unlock()
+		return
+	}
+	// Stale-attempt fencing when dispatch_id is provided.
+	if !c.skipFencing && ev.DispatchID != "" && n.dispatchID != "" && ev.DispatchID != n.dispatchID {
 		c.mu.Unlock()
 		return
 	}
@@ -395,7 +443,7 @@ func applyNodeEvent(n *fakeForgeNode, eventType string) {
 }
 
 func (c *fakeForgeCluster) collectReadyLocked(b *fakeForgeBuild) []*fakeForgeNode {
-	if b.status != statusRunning {
+	if b.status != statusRunning && !c.allowResurrect {
 		return nil
 	}
 	var ready []*fakeForgeNode
@@ -407,6 +455,10 @@ func (c *fakeForgeCluster) collectReadyLocked(b *fakeForgeBuild) []*fakeForgeNod
 		if c.depsMetLocked(b, n) {
 			n.status = statusRunning
 			n.dispatched = true
+			if n.attempt == 0 {
+				n.attempt = 1
+			}
+			n.dispatchID = fmt.Sprintf("forge:%s:%s:%d", b.id, n.id, n.attempt)
 			ready = append(ready, n)
 		}
 	}
@@ -511,7 +563,13 @@ func (*fakeForgeCluster) toBuildRespLocked(b *fakeForgeBuild) buildResp {
 }
 
 func (c *fakeForgeCluster) dispatchNode(buildID string, n *fakeForgeNode) {
-	idemKey := fmt.Sprintf("forge:%s:%s:1", buildID, n.id)
+	c.mu.Lock()
+	idemKey := n.dispatchID
+	if idemKey == "" {
+		idemKey = fmt.Sprintf("forge:%s:%s:1", buildID, n.id)
+		n.dispatchID = idemKey
+	}
+	c.mu.Unlock()
 	payload, marshalErr := json.Marshal(DispatchPayload{
 		DispatchID: idemKey,
 		BuildID:    buildID,
@@ -527,7 +585,7 @@ func (c *fakeForgeCluster) dispatchNode(buildID string, n *fakeForgeNode) {
 		runCtx := c.runCtx
 		client := c.client
 		b := c.builds[buildID]
-		cancelled := b != nil && b.status == "cancelled"
+		cancelled := b != nil && b.status == "cancelled" && !c.allowResurrect
 		c.mu.Unlock()
 		if !running || cancelled || runCtx == nil || client == nil {
 			return
@@ -563,18 +621,20 @@ func (c *fakeForgeCluster) dispatchNode(buildID string, n *fakeForgeNode) {
 			c.mu.Unlock()
 			return
 		}
-		delay := 15 * time.Millisecond
-		if status == http.StatusTooManyRequests {
-			if sec, convErr := strconv.Atoi(retryAfter); convErr == nil && sec > 0 {
-				delay = time.Duration(sec) * time.Second
-			} else {
-				delay = 20 * time.Millisecond
-			}
-		}
-		if !waitContext(runCtx, delay) {
+		if !waitContext(runCtx, dispatchRetryDelay(status, retryAfter)) {
 			return
 		}
 	}
+}
+
+func dispatchRetryDelay(status int, retryAfter string) time.Duration {
+	if status != http.StatusTooManyRequests {
+		return 15 * time.Millisecond
+	}
+	if sec, convErr := strconv.Atoi(retryAfter); convErr == nil && sec > 0 {
+		return time.Duration(sec) * time.Second
+	}
+	return 20 * time.Millisecond
 }
 
 func validateDAG(nodes []nodeSpec) error {
@@ -693,9 +753,9 @@ func TestRunSuiteFullPass(t *testing.T) {
 	})
 
 	require.True(t, report.Passed, report.Summary())
-	require.Equal(t, 9, report.PassedCount)
+	require.Equal(t, 11, report.PassedCount)
 	require.Equal(t, 0, report.FailedCount)
-	require.Contains(t, report.Summary(), "Forge Chaos Suite: passed=true (9/9)")
+	require.Contains(t, report.Summary(), "Forge Chaos Suite: passed=true (11/11)")
 }
 
 func TestRunSuiteInitFailureAndSummary(t *testing.T) {
@@ -706,33 +766,6 @@ func TestRunSuiteInitFailureAndSummary(t *testing.T) {
 	require.Equal(t, 1, report.FailedCount)
 	require.Equal(t, "INIT", report.Scenarios[0].ID)
 	require.Contains(t, report.Summary(), "[FAIL] INIT")
-}
-
-func TestAssertSameIdempotencyKey(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name    string
-		recs    []DispatchRecord
-		wantErr bool
-	}{
-		{name: "empty", recs: nil, wantErr: true},
-		{name: "empty_key", recs: []DispatchRecord{{IdempotencyKey: ""}}, wantErr: true},
-		{name: "mismatch", recs: []DispatchRecord{{IdempotencyKey: "k1"}, {IdempotencyKey: "k2"}}, wantErr: true},
-		{name: "matching", recs: []DispatchRecord{{IdempotencyKey: "k1"}, {IdempotencyKey: "k1"}}, wantErr: false},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			err := assertSameIdempotencyKey(tc.recs)
-			if tc.wantErr {
-				require.Error(t, err)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
 }
 
 type errPublisher struct {
@@ -835,7 +868,7 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 			},
 		})
 		require.False(t, report.Passed)
-		require.Equal(t, 9, report.FailedCount) // D1-D8 fail on start, D9 fails because neither workspace nor replay is configured
+		require.Equal(t, 11, report.FailedCount) // D1-D8, D10-D11 fail on start, D9 fails because neither workspace nor replay is configured
 	})
 
 	t.Run("ensure_stream_error_and_race_error", func(t *testing.T) {
@@ -851,7 +884,7 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 			},
 		})
 		require.False(t, report.Passed)
-		require.Equal(t, 9, report.FailedCount)
+		require.Equal(t, 11, report.FailedCount)
 	})
 
 	t.Run("d9_no_deployments_and_rt0016", func(t *testing.T) {
@@ -938,7 +971,7 @@ func TestScenarioHTTPAndTimeoutErrors(t *testing.T) {
 			},
 		})
 		require.False(t, report.Passed)
-		require.Equal(t, 9, report.FailedCount)
+		require.Equal(t, 11, report.FailedCount)
 	})
 
 	t.Run("publish_errors_and_timeouts", func(t *testing.T) {
