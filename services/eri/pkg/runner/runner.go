@@ -209,6 +209,41 @@ func isValidCommandCandidate(candidate string) bool {
 	return candidate != "." && candidate != ".." && candidate != "" && len(candidate) <= 24 && safeCmdRegex.MatchString(candidate)
 }
 
+func isCdFlagToken(tok string) bool {
+	return tok == "-L" || tok == "-P" || tok == "-e"
+}
+
+func consumeLeadingCd(tokens []string, i int) (nextIdx int, consumed bool) {
+	j := i + 1
+	for j < len(tokens) {
+		if tokens[j] == "--" {
+			j++
+			break
+		}
+		if !isCdFlagToken(tokens[j]) {
+			break
+		}
+		j++
+	}
+	if j < len(tokens) && !isShellOperatorToken(tokens[j]) {
+		hasTrailingSemi := strings.HasSuffix(tokens[j], ";")
+		j++
+		if hasTrailingSemi {
+			if j < len(tokens) {
+				return j, true
+			}
+			return i, false
+		}
+	}
+	if j < len(tokens) && (tokens[j] == "&&" || tokens[j] == ";") {
+		j++
+		if j < len(tokens) {
+			return j, true
+		}
+	}
+	return i, false
+}
+
 func ExtractCommandName(cmdLine string) string {
 	tokens, ok := tokenizeCommandLine(strings.TrimSpace(cmdLine))
 	if !ok || len(tokens) == 0 {
@@ -232,6 +267,13 @@ func ExtractCommandName(cmdLine string) string {
 				return "env"
 			}
 			continue
+		}
+		if tok == "cd" {
+			var consumed bool
+			i, consumed = consumeLeadingCd(tokens, i)
+			if consumed {
+				continue
+			}
 		}
 		break
 	}

@@ -217,6 +217,11 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 	assertUpdater("text_delta", "responding", "", "")
 	sink.OnThinking()
 	assertUpdater("thinking", "thinking", "", "")
+	updater.mu.Lock()
+	if got := updater.statusLine; got != "Streaming response token" {
+		t.Errorf("[step_text] statusLine = %q, want %q", got, "Streaming response token")
+	}
+	updater.mu.Unlock()
 	sink.OnTextDelta("   \n\t  ")
 	assertUpdater("whitespace_delta", "thinking", "", "")
 	sink.OnToolCall(runner.ToolCall{Name: "get_me", Command: ""})
