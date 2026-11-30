@@ -1,7 +1,6 @@
 package chaos
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -104,6 +102,9 @@ type ScaleConfig struct {
 	PatchEditDelay     time.Duration
 	PatchNewDelay      time.Duration
 	PostKillWait       time.Duration
+	DowntimeGrace      time.Duration
+	C5Extended503Count int
+	WatchExpiryDelay   time.Duration
 	RetryAfterSeconds  string
 	RetryAfterMinWait  time.Duration
 	HangTimeoutMaxWait time.Duration
@@ -119,65 +120,46 @@ type ScaleConfig struct {
 	ScenarioTimeout    time.Duration
 }
 
+func defaultDuration(v, def time.Duration) time.Duration {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
+func defaultInt(v, def int) int {
+	if v == 0 {
+		return def
+	}
+	return v
+}
+
 func (s ScaleConfig) withDefaults() ScaleConfig {
 	d := s
-	if d.OneShotDelay == 0 {
-		d.OneShotDelay = 2 * time.Second
-	}
-	if d.DueSkewTolerance == 0 {
-		d.DueSkewTolerance = 1500 * time.Millisecond
-	}
-	if d.PatchOrigDelay == 0 {
-		d.PatchOrigDelay = 5 * time.Second
-	}
-	if d.PatchEditDelay == 0 {
-		d.PatchEditDelay = 1 * time.Second
-	}
-	if d.PatchNewDelay == 0 {
-		d.PatchNewDelay = 12 * time.Second
-	}
-	if d.PostKillWait == 0 {
-		d.PostKillWait = 10 * time.Millisecond
-	}
+	d.OneShotDelay = defaultDuration(d.OneShotDelay, 2*time.Second)
+	d.DueSkewTolerance = defaultDuration(d.DueSkewTolerance, 1500*time.Millisecond)
+	d.PatchOrigDelay = defaultDuration(d.PatchOrigDelay, 5*time.Second)
+	d.PatchEditDelay = defaultDuration(d.PatchEditDelay, 1*time.Second)
+	d.PatchNewDelay = defaultDuration(d.PatchNewDelay, 12*time.Second)
+	d.PostKillWait = defaultDuration(d.PostKillWait, 10*time.Millisecond)
+	d.DowntimeGrace = defaultDuration(d.DowntimeGrace, 500*time.Millisecond)
+	d.C5Extended503Count = defaultInt(d.C5Extended503Count, 6)
+	d.WatchExpiryDelay = defaultDuration(d.WatchExpiryDelay, 1*time.Second)
 	if d.RetryAfterSeconds == "" {
 		d.RetryAfterSeconds = "2"
 	}
-	if d.RetryAfterMinWait == 0 {
-		d.RetryAfterMinWait = 1500 * time.Millisecond
-	}
-	if d.HangTimeoutMaxWait == 0 {
-		d.HangTimeoutMaxWait = 25 * time.Second
-	}
-	if d.SlowCallbackDelay == 0 {
-		d.SlowCallbackDelay = 15 * time.Second
-	}
-	if d.C6ValidCount == 0 {
-		d.C6ValidCount = 50
-	}
-	if d.C6DupCount == 0 {
-		d.C6DupCount = 10
-	}
-	if d.C6MalformedCount == 0 {
-		d.C6MalformedCount = 5
-	}
-	if d.BurstCount == 0 {
-		d.BurstCount = 200
-	}
-	if d.BurstDelay == 0 {
-		d.BurstDelay = 150 * time.Millisecond
-	}
-	if d.C8ScheduleCount == 0 {
-		d.C8ScheduleCount = 20
-	}
-	if d.C8WatchCount == 0 {
-		d.C8WatchCount = 10
-	}
-	if d.QuietWindow == 0 {
-		d.QuietWindow = 3 * time.Second
-	}
-	if d.ScenarioTimeout == 0 {
-		d.ScenarioTimeout = 120 * time.Second
-	}
+	d.RetryAfterMinWait = defaultDuration(d.RetryAfterMinWait, 1500*time.Millisecond)
+	d.HangTimeoutMaxWait = defaultDuration(d.HangTimeoutMaxWait, 25*time.Second)
+	d.SlowCallbackDelay = defaultDuration(d.SlowCallbackDelay, 15*time.Second)
+	d.C6ValidCount = defaultInt(d.C6ValidCount, 50)
+	d.C6DupCount = defaultInt(d.C6DupCount, 10)
+	d.C6MalformedCount = defaultInt(d.C6MalformedCount, 5)
+	d.BurstCount = defaultInt(d.BurstCount, 200)
+	d.BurstDelay = defaultDuration(d.BurstDelay, 150*time.Millisecond)
+	d.C8ScheduleCount = defaultInt(d.C8ScheduleCount, 20)
+	d.C8WatchCount = defaultInt(d.C8WatchCount, 10)
+	d.QuietWindow = defaultDuration(d.QuietWindow, 3*time.Second)
+	d.ScenarioTimeout = defaultDuration(d.ScenarioTimeout, 120*time.Second)
 	return d
 }
 
@@ -680,6 +662,10 @@ func (sr *suiteRunner) runC2(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
+	schedP, err := sr.createOneShot(ctx, rep.baseURL, origDue, "/c2/pause", map[string]any{"v": 1})
+	if err != nil {
+		return "", 0, err
+	}
 
 	if !waitContext(ctx, sr.scale.PatchEditDelay) {
 		return "", 0, ctx.Err()
@@ -695,6 +681,11 @@ func (sr *suiteRunner) runC2(ctx context.Context) (string, int, error) {
 	if delErr := sr.deleteSchedule(ctx, rep.baseURL, schedD.ID); delErr != nil {
 		return "", 0, fmt.Errorf("delete schedule D: %w", delErr)
 	}
+	if pauseErr := sr.patchSchedule(ctx, rep.baseURL, schedP.ID, map[string]any{
+		"enabled": false,
+	}); pauseErr != nil {
+		return "", 0, fmt.Errorf("pause schedule P: %w", pauseErr)
+	}
 
 	pastOrig := time.Until(origDue) + sr.scale.DueSkewTolerance
 	if pastOrig > 0 && !waitContext(ctx, pastOrig) {
@@ -706,30 +697,54 @@ func (sr *suiteRunner) runC2(ctx context.Context) (string, int, error) {
 	if gotD := sr.cb.Deliveries("/c2/delete"); len(gotD) != 0 {
 		return "", len(gotD), fmt.Errorf("deleted schedule D fired %d times", len(gotD))
 	}
+	if gotP := sr.cb.Deliveries("/c2/pause"); len(gotP) != 0 {
+		return "", len(gotP), fmt.Errorf("paused schedule P fired %d times", len(gotP))
+	}
 
-	dels, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c2/update", 1, sr.scale.QuietWindow)
+	resumeDue := time.Now().UTC().Add(sr.scale.OneShotDelay)
+	if resumeErr := sr.patchSchedule(ctx, rep.baseURL, schedP.ID, map[string]any{
+		"enabled": true,
+		"run_at":  resumeDue.Format(time.RFC3339Nano),
+		"payload": map[string]any{"v": 2},
+	}); resumeErr != nil {
+		return "", 0, fmt.Errorf("resume schedule P: %w", resumeErr)
+	}
+
+	nP, err := sr.verifyPatchedOneShot(ctx, "/c2/pause", "resumed schedule P", resumeDue)
 	if err != nil {
-		return "", len(dels), fmt.Errorf("wait updated schedule U: %w", err)
+		return "", nP, err
+	}
+	nU, err := sr.verifyPatchedOneShot(ctx, "/c2/update", "updated schedule U", newDue)
+	if err != nil {
+		return "", nP + nU, err
+	}
+	if gotD := sr.cb.Deliveries("/c2/delete"); len(gotD) != 0 {
+		return "", nP + nU, fmt.Errorf("deleted schedule D fired %d times", len(gotD))
+	}
+	return "fencing verified for PATCH, DELETE, and pause/resume", nP + nU, nil
+}
+
+func (sr *suiteRunner) verifyPatchedOneShot(ctx context.Context, path, label string, expectedDue time.Time) (int, error) {
+	dels, err := sr.cb.WaitForDeliveriesQuiet(ctx, path, 1, sr.scale.QuietWindow)
+	if err != nil {
+		return len(dels), fmt.Errorf("wait %s: %w", label, err)
 	}
 	if len(dels) != 1 {
-		return "", len(dels), fmt.Errorf("expected 1 updated schedule U delivery, got %d", len(dels))
+		return len(dels), fmt.Errorf("expected 1 %s delivery, got %d", label, len(dels))
 	}
-	if skew := dels[0].ReceivedAt.Sub(newDue); skew < -sr.scale.DueSkewTolerance || skew > sr.scale.DueSkewTolerance {
-		return "", len(dels), fmt.Errorf("updated schedule U due skew %s exceeds tolerance %s", skew, sr.scale.DueSkewTolerance)
+	if skew := dels[0].ReceivedAt.Sub(expectedDue); skew < -sr.scale.DueSkewTolerance || skew > sr.scale.DueSkewTolerance {
+		return len(dels), fmt.Errorf("%s due skew %s exceeds tolerance %s", label, skew, sr.scale.DueSkewTolerance)
 	}
 	var p struct {
 		V int `json:"v"`
 	}
 	if unmarshalErr := json.Unmarshal(dels[0].Payload, &p); unmarshalErr != nil {
-		return "", len(dels), fmt.Errorf("decode updated payload: %w", unmarshalErr)
+		return len(dels), fmt.Errorf("decode %s payload: %w", label, unmarshalErr)
 	}
 	if p.V != 2 {
-		return "", len(dels), fmt.Errorf("expected updated payload v=2, got %s", string(dels[0].Payload))
+		return len(dels), fmt.Errorf("expected %s payload v=2, got %s", label, string(dels[0].Payload))
 	}
-	if gotD := sr.cb.Deliveries("/c2/delete"); len(gotD) != 0 {
-		return "", len(dels), fmt.Errorf("deleted schedule D fired %d times", len(gotD))
-	}
-	return "fencing verified for PATCH and DELETE", len(dels), nil
+	return len(dels), nil
 }
 
 func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
@@ -806,16 +821,62 @@ func (sr *suiteRunner) runC3(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", len(delsMid), fmt.Errorf("restart after post-kill: %w", err)
 	}
-	defer sr.stopReplica(ctx, rep3)
 
-	if err := sr.waitScheduleCompleted(ctx, rep3.baseURL, schedPost.ID); err != nil {
-		return "", len(delsMid), err
+	if compErr := sr.waitScheduleCompleted(ctx, rep3.baseURL, schedPost.ID); compErr != nil {
+		sr.stopReplica(ctx, rep3)
+		return "", len(delsMid), compErr
 	}
 	delsPost := sr.cb.Deliveries("/c3/post")
-	if err := assertSameIdempotencyKey(delsPost); err != nil {
-		return "", len(delsMid) + len(delsPost), err
+	if keyErr := assertSameIdempotencyKey(delsPost); keyErr != nil {
+		sr.stopReplica(ctx, rep3)
+		return "", len(delsMid) + len(delsPost), keyErr
 	}
-	return fmt.Sprintf("mid=%d post=%d", len(delsMid), len(delsPost)), len(delsMid) + len(delsPost), nil
+
+	nDown, err := sr.runC3Downtime(ctx, rep3, rep.restatePort, advertiseURL)
+	if err != nil {
+		return "", len(delsMid) + len(delsPost) + nDown, err
+	}
+	total := len(delsMid) + len(delsPost) + nDown
+	return fmt.Sprintf("mid=%d post=%d downtime=%d", len(delsMid), len(delsPost), nDown), total, nil
+}
+
+func (sr *suiteRunner) runC3Downtime(ctx context.Context, rep3 *runningReplica, restatePort int, advertiseURL string) (int, error) {
+	downDue := time.Now().UTC().Add(sr.scale.OneShotDelay)
+	schedDown, err := sr.createOneShot(ctx, rep3.baseURL, downDue, "/c3/downtime", nil)
+	if err != nil {
+		sr.stopReplica(ctx, rep3)
+		return 0, fmt.Errorf("create downtime schedule: %w", err)
+	}
+	killQuietly(rep3.handle)
+
+	waitDown := time.Until(downDue) + sr.scale.DowntimeGrace
+	if waitDown > 0 && !waitContext(ctx, waitDown) {
+		return 0, ctx.Err()
+	}
+	if gotDown := sr.cb.Deliveries("/c3/downtime"); len(gotDown) != 0 {
+		return len(gotDown), fmt.Errorf("downtime schedule fired %d times while down", len(gotDown))
+	}
+
+	rep4, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
+	if err != nil {
+		return 0, fmt.Errorf("restart after downtime kill: %w", err)
+	}
+	defer sr.stopReplica(ctx, rep4)
+
+	delsDown, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c3/downtime", 1, sr.scale.QuietWindow)
+	if err != nil {
+		return len(delsDown), fmt.Errorf("wait downtime recovery: %w", err)
+	}
+	if keyErr := assertSameIdempotencyKey(delsDown); keyErr != nil {
+		return len(delsDown), fmt.Errorf("downtime idempotency key: %w", keyErr)
+	}
+	if compErr := sr.waitScheduleCompleted(ctx, rep4.baseURL, schedDown.ID); compErr != nil {
+		return len(delsDown), fmt.Errorf("downtime schedule completion: %w", compErr)
+	}
+	if _, runErr := sr.assertRunsPresent(ctx, rep4.baseURL, schedDown.ID, statusSucceeded); runErr != nil {
+		return len(delsDown), fmt.Errorf("downtime run history: %w", runErr)
+	}
+	return len(delsDown), nil
 }
 
 func (sr *suiteRunner) checkNonBlockingAndIsolated(ctx context.Context, baseURL, slowID, fastPath string) (int, error) {
@@ -895,7 +956,7 @@ func (sr *suiteRunner) runC4(ctx context.Context) (string, int, error) {
 }
 
 func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
-	sr.cb.SetRule("/c5/503", FaultRule{FailCount: 3, FailStatus: http.StatusServiceUnavailable})
+	sr.cb.SetRule("/c5/503", FaultRule{FailCount: sr.scale.C5Extended503Count, FailStatus: http.StatusServiceUnavailable})
 	sr.cb.SetRule("/c5/429", FaultRule{FailCount: 1, FailStatus: http.StatusTooManyRequests, RetryAfter: sr.scale.RetryAfterSeconds})
 	sr.cb.SetRule("/c5/400", FaultRule{TerminalStatus: http.StatusBadRequest})
 	sr.cb.SetRule("/c5/hang", FaultRule{HangCount: 1})
@@ -904,15 +965,34 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	defer sr.stopReplica(ctx, rep)
+	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(rep.restatePort))
+
+	if _, createErr := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(100*time.Millisecond), "/c5/503", nil); createErr != nil {
+		sr.stopReplica(ctx, rep)
+		return "", 0, createErr
+	}
+	if _, waitErr := sr.cb.WaitForDeliveries(ctx, "/c5/503", 2); waitErr != nil {
+		sr.stopReplica(ctx, rep)
+		return "", 0, fmt.Errorf("wait 503 retries before kill: %w", waitErr)
+	}
+	killQuietly(rep.handle)
+	if !waitContext(ctx, sr.scale.PostKillWait) {
+		return "", 0, ctx.Err()
+	}
+
+	rep2, err := sr.startReplicaWithRestatePort(ctx, rep.restatePort, advertiseURL)
+	if err != nil {
+		return "", 0, fmt.Errorf("restart after 503 mid-backoff kill: %w", err)
+	}
+	defer sr.stopReplica(ctx, rep2)
 
 	now := time.Now().UTC()
-	for _, path := range []string{"/c5/503", "/c5/429", "/c5/hang"} {
-		if _, createErr := sr.createOneShot(ctx, rep.baseURL, now.Add(100*time.Millisecond), path, nil); createErr != nil {
+	for _, path := range []string{"/c5/429", "/c5/hang"} {
+		if _, createErr := sr.createOneShot(ctx, rep2.baseURL, now.Add(100*time.Millisecond), path, nil); createErr != nil {
 			return "", 0, createErr
 		}
 	}
-	sched400, err := sr.createSchedule(ctx, rep.baseURL, scheduleReq{
+	sched400, err := sr.createSchedule(ctx, rep2.baseURL, scheduleReq{
 		Type:        scheduleRecur,
 		Cron:        "* * * * *",
 		Timezone:    "UTC",
@@ -922,9 +1002,12 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 
-	d503, err := sr.waitAndAssertSameKey(ctx, "/c5/503", 4, "503 retries")
+	d503, err := sr.waitAndAssertSameKey(ctx, "/c5/503", sr.scale.C5Extended503Count+1, "503 retries")
 	if err != nil {
 		return "", 0, err
+	}
+	if last := d503[len(d503)-1]; last.StatusCode != http.StatusOK {
+		return "", len(d503), fmt.Errorf("expected final 503 recovery status 200, got %d", last.StatusCode)
 	}
 
 	d429, err := sr.waitAndAssertSameKey(ctx, "/c5/429", 2, "429 retry")
@@ -950,28 +1033,36 @@ func (sr *suiteRunner) runC5(ctx context.Context) (string, int, error) {
 		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("hang retry gap %s > %s", gap, sr.scale.HangTimeoutMaxWait)
 	}
 
+	n400, err := sr.verifyC5Recurring400(ctx, rep2.baseURL, sched400)
+	if err != nil {
+		return "", len(d503) + len(d429) + len(dHang) + n400, err
+	}
+	total := len(d503) + len(d429) + len(dHang) + n400
+	return "503/429/400/hang verified", total, nil
+}
+
+func (sr *suiteRunner) verifyC5Recurring400(ctx context.Context, baseURL string, sched400 scheduleResp) (int, error) {
 	d400, err := sr.cb.WaitForDeliveriesQuiet(ctx, "/c5/400", 1, sr.scale.QuietWindow)
 	if err != nil {
-		return "", len(d503) + len(d429) + len(dHang), fmt.Errorf("wait 400 terminal: %w", err)
+		return 0, fmt.Errorf("wait 400 terminal: %w", err)
 	}
 	if retryErr := assertNoOccurrenceRetries(d400); retryErr != nil {
-		return "", len(d400), retryErr
+		return len(d400), retryErr
 	}
-	got400, err := sr.getSchedule(ctx, rep.baseURL, sched400.ID)
+	got400, err := sr.getSchedule(ctx, baseURL, sched400.ID)
 	if err != nil {
-		return "", len(d400), fmt.Errorf("get recurring 400 schedule: %w", err)
+		return len(d400), fmt.Errorf("get recurring 400 schedule: %w", err)
 	}
 	if got400.Status != statusActive {
-		return "", len(d400), fmt.Errorf("recurring 400 schedule should stay active, got %+v", got400)
+		return len(d400), fmt.Errorf("recurring 400 schedule should stay active, got %+v", got400)
 	}
 	if !got400.NextRunAt.After(sched400.NextRunAt) {
-		return "", len(d400), fmt.Errorf("recurring 400 schedule next_run_at did not advance: %s <= %s", got400.NextRunAt, sched400.NextRunAt)
+		return len(d400), fmt.Errorf("recurring 400 schedule next_run_at did not advance: %s <= %s", got400.NextRunAt, sched400.NextRunAt)
 	}
-	if _, runErr := sr.assertRunsPresent(ctx, rep.baseURL, sched400.ID, statusFailed); runErr != nil {
-		return "", len(d400), runErr
+	if _, runErr := sr.assertRunsPresent(ctx, baseURL, sched400.ID, statusFailed); runErr != nil {
+		return len(d400), runErr
 	}
-	total := len(d503) + len(d429) + len(dHang) + len(d400)
-	return "503/429/400/hang verified", total, nil
+	return len(d400), nil
 }
 
 func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
@@ -984,20 +1075,32 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 
-	if watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
+	const eventTypeTest = "test"
+	if _, watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
 		Source:      "c6",
-		EventType:   "test",
+		EventType:   eventTypeTest,
 		Mode:        watchPersistent,
 		CallbackURL: sr.cb.URL() + "/c6/persistent",
 	}); watchErr != nil {
 		sr.stopReplica(ctx, rep)
 		return "", 0, watchErr
 	}
-	if watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
+	if _, watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
 		Source:      "c6",
-		EventType:   "test",
+		EventType:   eventTypeTest,
 		Mode:        watchOneShot,
 		CallbackURL: sr.cb.URL() + "/c6/oneshot",
+	}); watchErr != nil {
+		sr.stopReplica(ctx, rep)
+		return "", 0, watchErr
+	}
+	expiresAt := time.Now().UTC().Add(sr.scale.WatchExpiryDelay)
+	if _, watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
+		Source:      "c6",
+		EventType:   eventTypeTest,
+		Mode:        watchPersistent,
+		ExpiresAt:   expiresAt.Format(time.RFC3339Nano),
+		CallbackURL: sr.cb.URL() + "/c6/expired",
 	}); watchErr != nil {
 		sr.stopReplica(ctx, rep)
 		return "", 0, watchErr
@@ -1005,10 +1108,15 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 
 	sr.stopReplica(ctx, rep)
 
-	if pubErr := sr.publishBatch(ctx, "events.c6.test", "c6-evt-", "c6", "test", sr.scale.C6ValidCount); pubErr != nil {
+	waitExp := time.Until(expiresAt) + sr.scale.DowntimeGrace
+	if waitExp > 0 && !waitContext(ctx, waitExp) {
+		return "", 0, ctx.Err()
+	}
+
+	if pubErr := sr.publishBatch(ctx, "events.c6.test", "c6-evt-", "c6", eventTypeTest, sr.scale.C6ValidCount); pubErr != nil {
 		return "", 0, pubErr
 	}
-	if pubErr := sr.publishBatch(ctx, "events.c6.test", "c6-evt-", "c6", "test", sr.scale.C6DupCount); pubErr != nil {
+	if pubErr := sr.publishBatch(ctx, "events.c6.test", "c6-evt-", "c6", eventTypeTest, sr.scale.C6DupCount); pubErr != nil {
 		return "", 0, pubErr
 	}
 	for range sr.scale.C6MalformedCount {
@@ -1042,7 +1150,65 @@ func (sr *suiteRunner) runC6(ctx context.Context) (string, int, error) {
 	if oneErr := assertSingleExpectedOccurrence(expectedEvts, dOne); oneErr != nil {
 		return "", len(dPers) + len(dOne), fmt.Errorf("one_shot watch delivery: %w", oneErr)
 	}
-	return fmt.Sprintf("persistent=%d oneshot=%d", len(dPers), len(dOne)), len(dPers) + len(dOne), nil
+	if dExp := sr.cb.Deliveries("/c6/expired"); len(dExp) != 0 {
+		return "", len(dPers) + len(dOne) + len(dExp), fmt.Errorf("expired watch delivered %d times", len(dExp))
+	}
+
+	nCancelled, err := sr.runC6CancelWhileQueued(ctx, rep2.baseURL)
+	if err != nil {
+		return "", len(dPers) + len(dOne) + nCancelled, err
+	}
+	return fmt.Sprintf("persistent=%d oneshot=%d cancelled=%d", len(dPers), len(dOne), nCancelled), len(dPers) + len(dOne) + nCancelled, nil
+}
+
+func (sr *suiteRunner) runC6CancelWhileQueued(ctx context.Context, baseURL string) (int, error) {
+	cancelBarrier := NewRouteBarrier()
+	cancelBarrier.Release = make(chan struct{})
+	released := false
+	releaseCancel := func() {
+		if !released {
+			released = true
+			close(cancelBarrier.Release)
+		}
+	}
+	defer releaseCancel()
+	sr.cb.SetRule("/c6/cancelled", FaultRule{Barrier: cancelBarrier})
+	defer sr.cb.ClearRule("/c6/cancelled")
+
+	watchDel, err := sr.createWatch(ctx, baseURL, watchReq{
+		Source:      "c6",
+		EventType:   "cancel",
+		Mode:        watchPersistent,
+		CallbackURL: sr.cb.URL() + "/c6/cancelled",
+	})
+	if err != nil {
+		return 0, fmt.Errorf("create cancellable watch: %w", err)
+	}
+	if pubErr := sr.publishJSONEvent(ctx, "events.c6.cancel", "c6-cancel-0", "c6", "cancel"); pubErr != nil {
+		return 0, fmt.Errorf("publish cancel-0: %w", pubErr)
+	}
+	if waitErr := waitBarrier(ctx, cancelBarrier.OnEntered, "cancelled watch entry"); waitErr != nil {
+		return 0, waitErr
+	}
+	if delErr := sr.deleteWatch(ctx, baseURL, watchDel.ID); delErr != nil {
+		return 0, fmt.Errorf("delete watch: %w", delErr)
+	}
+	for i := 1; i <= 5; i++ {
+		if pubErr := sr.publishJSONEvent(ctx, "events.c6.cancel", fmt.Sprintf("c6-cancel-%d", i), "c6", "cancel"); pubErr != nil {
+			return 0, fmt.Errorf("publish cancel-%d: %w", i, pubErr)
+		}
+	}
+	releaseCancel()
+	if !waitContext(ctx, sr.scale.QuietWindow) {
+		return 0, ctx.Err()
+	}
+	dCancelled := sr.cb.Deliveries("/c6/cancelled")
+	for _, d := range dCancelled {
+		if d.OccurrenceID != "c6-cancel-0" {
+			return len(dCancelled), fmt.Errorf("cancelled watch delivered post-delete event %q", d.OccurrenceID)
+		}
+	}
+	return len(dCancelled), nil
 }
 
 func (sr *suiteRunner) runC7(ctx context.Context) (string, int, error) {
@@ -1057,7 +1223,7 @@ func (sr *suiteRunner) runC7(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep)
 
-	if watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
+	if _, watchErr := sr.createWatch(ctx, rep.baseURL, watchReq{
 		Source:      "c7",
 		EventType:   "burst",
 		Mode:        watchPersistent,
@@ -1147,7 +1313,7 @@ func (sr *suiteRunner) runC8(ctx context.Context) (string, int, error) {
 		if i%2 == 1 {
 			targetURL = rep2.baseURL
 		}
-		if watchErr := sr.createWatch(ctx, targetURL, watchReq{
+		if _, watchErr := sr.createWatch(ctx, targetURL, watchReq{
 			Source:      "c8",
 			EventType:   fmt.Sprintf("w%d", i),
 			Mode:        watchOneShot,
@@ -1247,200 +1413,4 @@ func (sr *suiteRunner) createOneShot(ctx context.Context, baseURL string, runAt 
 		CallbackURL: sr.cb.URL() + cbPath,
 		Payload:     payload,
 	})
-}
-
-func (sr *suiteRunner) createSchedule(ctx context.Context, baseURL string, req scheduleReq) (scheduleResp, error) {
-	var out scheduleResp
-	if err := sr.doJSON(ctx, http.MethodPost, baseURL+"/v1/schedules", req, &out); err != nil {
-		return scheduleResp{}, err
-	}
-	return out, nil
-}
-
-func (sr *suiteRunner) patchSchedule(ctx context.Context, baseURL, id string, patch map[string]any) error {
-	return sr.doJSON(ctx, http.MethodPatch, baseURL+"/v1/schedules/"+id, patch, nil)
-}
-
-func (sr *suiteRunner) deleteSchedule(ctx context.Context, baseURL, id string) error {
-	return sr.doJSON(ctx, http.MethodDelete, baseURL+"/v1/schedules/"+id, nil, nil)
-}
-
-func (sr *suiteRunner) getSchedule(ctx context.Context, baseURL, id string) (scheduleResp, error) {
-	var out scheduleResp
-	if err := sr.doJSON(ctx, http.MethodGet, baseURL+"/v1/schedules/"+id, nil, &out); err != nil {
-		return scheduleResp{}, err
-	}
-	return out, nil
-}
-
-func (sr *suiteRunner) getScheduleRuns(ctx context.Context, baseURL, id string) ([]runRecord, error) {
-	var out []runRecord
-	if err := sr.doJSON(ctx, http.MethodGet, baseURL+"/v1/schedules/"+id+"/runs", nil, &out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (sr *suiteRunner) createWatch(ctx context.Context, baseURL string, req watchReq) error {
-	return sr.doJSON(ctx, http.MethodPost, baseURL+"/v1/watches", req, nil)
-}
-
-func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, in, out any) error {
-	var body io.Reader
-	if in != nil {
-		raw, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-		body = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, body)
-	if err != nil {
-		return err
-	}
-	if in != nil {
-		req.Header.Set(headerContentType, mimeJSON)
-	}
-	resp, err := sr.client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%s %s returned %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(respBytes)))
-	}
-	if out != nil && len(respBytes) > 0 {
-		if err := json.Unmarshal(respBytes, out); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (sr *suiteRunner) publishBatch(ctx context.Context, subject, idPrefix, source, eventType string, count int) error {
-	for i := range count {
-		if err := sr.publishJSONEvent(ctx, subject, fmt.Sprintf("%s%d", idPrefix, i), source, eventType); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (sr *suiteRunner) publishJSONEvent(ctx context.Context, subject, eventID, source, eventType string) error {
-	env := eventEnvelope{
-		EventID:    eventID,
-		Source:     source,
-		EventType:  eventType,
-		OccurredAt: time.Now().UTC().Format(time.RFC3339Nano),
-		Data:       map[string]any{"id": uuid.NewString()},
-	}
-	raw, err := json.Marshal(env)
-	if err != nil {
-		return err
-	}
-	return sr.pub.Publish(ctx, subject, raw)
-}
-
-func (sr *suiteRunner) waitScheduleCompleted(ctx context.Context, baseURL, id string) error {
-	ticker := time.NewTicker(50 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		got, err := sr.getSchedule(ctx, baseURL, id)
-		if err == nil && got.Status == statusCompleted {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("wait schedule %s completed: %w", id, ctx.Err())
-		case <-ticker.C:
-		}
-	}
-}
-
-func assertSingleExpectedOccurrence(expected map[string]struct{}, dels []Delivery) error {
-	if err := assertSameIdempotencyKey(dels); err != nil {
-		return err
-	}
-	occ := dels[0].OccurrenceID
-	if _, ok := expected[occ]; !ok {
-		return fmt.Errorf("unexpected occurrence_id %q", occ)
-	}
-	for i := 1; i < len(dels); i++ {
-		if dels[i].OccurrenceID != occ {
-			return fmt.Errorf("occurrence_id mismatch: %q vs %q", occ, dels[i].OccurrenceID)
-		}
-	}
-	return nil
-}
-
-func assertSameIdempotencyKey(dels []Delivery) error {
-	if len(dels) == 0 {
-		return errors.New("no deliveries recorded")
-	}
-	first := dels[0].IdempotencyKey
-	if first == "" {
-		return errors.New("empty Idempotency-Key header")
-	}
-	for i := 1; i < len(dels); i++ {
-		if dels[i].IdempotencyKey != first {
-			return fmt.Errorf("Idempotency-Key mismatch: %q vs %q", first, dels[i].IdempotencyKey)
-		}
-	}
-	return nil
-}
-
-func uniqueOccurrences(dels []Delivery) int {
-	seen := make(map[string]struct{}, len(dels))
-	for _, d := range dels {
-		seen[d.OccurrenceID] = struct{}{}
-	}
-	return len(seen)
-}
-
-func assertNoOccurrenceRetries(dels []Delivery) error {
-	seen := make(map[string]int, len(dels))
-	for _, d := range dels {
-		occ := d.OccurrenceID
-		if occ == "" {
-			occ = d.IdempotencyKey
-		}
-		seen[occ]++
-		if seen[occ] > 1 {
-			return fmt.Errorf("terminal 400 occurrence %q retried %d times", occ, seen[occ])
-		}
-	}
-	return nil
-}
-
-func deliveryTriggerID(d Delivery) string    { return d.TriggerID }
-func deliveryOccurrenceID(d Delivery) string { return d.OccurrenceID }
-
-func verifyC8Schedules(expected map[string]struct{}, dels []Delivery) error {
-	return verifyExpectedDeliveries(expected, dels, deliveryTriggerID, "schedule")
-}
-
-func verifyExpectedDeliveries(expected map[string]struct{}, dels []Delivery, idFn func(Delivery) string, label string) error {
-	keyByID := make(map[string]string, len(expected))
-	for _, d := range dels {
-		id := idFn(d)
-		if _, ok := expected[id]; !ok {
-			return fmt.Errorf("unexpected %s delivery %q", label, id)
-		}
-		if d.IdempotencyKey == "" {
-			return fmt.Errorf("empty Idempotency-Key for %s %q", label, id)
-		}
-		if prev, seen := keyByID[id]; seen && prev != d.IdempotencyKey {
-			return fmt.Errorf("%s %q fired under multiple unique schedule keys (%q vs %q)", label, id, prev, d.IdempotencyKey)
-		}
-		keyByID[id] = d.IdempotencyKey
-	}
-	if len(keyByID) != len(expected) {
-		return fmt.Errorf("expected %d created %ss delivered, got %d", len(expected), label, len(keyByID))
-	}
-	return nil
 }
