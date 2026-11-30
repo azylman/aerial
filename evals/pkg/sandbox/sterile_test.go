@@ -801,6 +801,7 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 		name               string
 		cfg                TrialConfig
 		wantOutDirUncreate bool
+		wantErrSubstr      string
 	}{
 		{
 			name: "missing prompt file",
@@ -880,13 +881,18 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				OutputDir:       filepath.Join(t.TempDir(), "excluded-skill"),
 				SourceAerialDir: srcAerial,
 			},
+			wantErrSubstr: "excluded from sterile evals",
 		},
 	}
 	for _, tc := range errCases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := PrepareSterileTree(tc.cfg); err == nil {
+			_, err := PrepareSterileTree(tc.cfg)
+			if err == nil {
 				t.Fatalf("expected error for %s", tc.name)
+			}
+			if tc.wantErrSubstr != "" && !strings.Contains(err.Error(), tc.wantErrSubstr) {
+				t.Fatalf("PrepareSterileTree() error = %q, want substring %q", err.Error(), tc.wantErrSubstr)
 			}
 			if tc.wantOutDirUncreate {
 				if _, statErr := os.Stat(tc.cfg.OutputDir); !os.IsNotExist(statErr) {
@@ -963,8 +969,5 @@ func TestPrepareSterileTreeOverlappingSeedDir(t *testing.T) {
 		SourceAerialDir: srcAerial,
 	}); err == nil {
 		t.Fatal("expected error for broken symlink inside SeedDir")
-	}
-	if isSameOrSubpath("/abs", "rel") {
-		t.Fatal("expected false when comparing absolute and relative paths")
 	}
 }

@@ -202,10 +202,7 @@ func resolvePathWithSymlinks(p string) string {
 
 func isSameOrSubpath(base, target string) bool {
 	rel, err := filepath.Rel(base, target)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	return err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
 }
 
 func cleanSeededReservedFiles(workspaceDir string) error {
