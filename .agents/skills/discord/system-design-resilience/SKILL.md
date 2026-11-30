@@ -31,6 +31,7 @@ Choose the right primitive from the start. Every primitive owns a distinct bound
 | **Exactly-once linear orchestration with start and end** | **Restate Workflow** | `Run` executes once per workflow ID; shared interaction handlers query status or resolve durable promises. |
 | **Stateless durable RPC, fan-out, or API router** | **Restate Service** | Concurrent invocations with journaled steps, retries, and idempotent ingress; no keyed lock contention. |
 | **Durable async event fan-out or competing-consumer work queue** | **NATS JetStream** (pull consumer) | Decouples producers from consumers with at-least-once delivery, backpressure, and publish-side dedup (`Nats-Msg-Id`). |
+| **Coalesced state projections & rate-limited external syncs** (live UI cards, status widgets, debounced API edits) | **PostgreSQL + Coalesced JetStream** (`MaxMsgsPerSubject: 1`, `DiscardOld`) | Durable state holds truth; signal-only NATS pokes decouple callers from slow/rate-limited APIs without Restate journal bloat or payload clobbering. |
 | **Ephemeral, low-latency, best-effort streams** (audio chunks, live cursors) | **Core NATS** | Zero disk overhead; stale frames have no value after a crash. |
 | **Historical records, cross-entity queries, search, and read models** | **PostgreSQL** | Rich indexing and SQL queries, updated *only* inside journaled steps — never as the live workflow coordinator. |
 
@@ -45,6 +46,9 @@ Each pattern below failed in production and was replaced by Restate or JetStream
 - **In-memory maps for in-flight state** — lost on restart and diverge across replicas. Store in Virtual Object K/V state.
 - **Replying "busy" with caller-side deferral leases** — creates backoff loops and 24h memoized `skipped_active` traps. Enqueue onto the Virtual Object.
 - **Pre-ingress DB "pending" tracking rows before calling Restate** — creates dual-write drift before the workflow even starts. Forward directly to Restate ingress with an `Idempotency-Key`.
+- **Fire-and-forget NATS JetStream publishes** — detaching a goroutine or ignoring `PubAck` silently drops notifications and defeats NATS as a protective buffer against external APIs. 100% of JetStream publishes MUST synchronously await `PubAck` and surface broker errors as retriable.
+- **Mutable payloads or one-shot flags in `DiscardOld` coalesced streams** — overwriting a pending message clobbers earlier deltas/flags (e.g. `ForceSink: true`). Keep coalesced subjects signal-only and persist monotonic sequence watermarks (`requested_seq > applied_seq`) in durable state.
+- **Unbounded coalescing loops inside `restate.Run` or routing high-frequency UI ticks through Restate** — traps invocations past caller timeouts and bloats RocksDB journals. Persist view state in Postgres and synchronously publish a signal-only NATS poke; when a Restate workflow itself emits a notification, still journal that NATS publish inside `restate.Run` (never emit unjournaled side effects) so NATS serves as the durable protective layer against external APIs.
 
 ---
 
@@ -107,6 +111,8 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
 | "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |
 | "Unit tests with mocks are enough; always-replay tests are overkill." | Non-determinism (`map` iteration, `time.Now()`, unjournaled steps) only surfaces on replay. Always-replay catches `RT0016` before production. |
+| "This NATS notification is best-effort, so I'll fire-and-forget in a goroutine." | NATS exists to shield callers from external APIs. 100% of JetStream publishes must synchronously await `PubAck` and return a retriable error on failure. |
+| "I'll put the delta payload or a boolean flag in a `MaxMsgsPerSubject: 1` stream." | `DiscardOld` overwrites pending messages and clobbers earlier deltas/flags. Use signal-only pokes backed by durable state and monotonic sequence watermarks (`requested_seq > applied_seq`). |
 
 ---
 
@@ -116,8 +122,9 @@ Before declaring any resilient service design or implementation complete, verify
 
 - [ ] Three-outcome failure table completed for every external call, DB mutation, and NATS publish.
 - [ ] Single source of truth enforced: zero pre-ingress DB tracking writes, zero out-of-journal `PROCESSING` mutations.
-- [ ] All Restate side effects, DB calls, and clocks wrapped in named `restate.Run` steps using inner `rc` only; no goroutines, channels, `select`, or unsorted map iteration in replayable code.
+- [ ] All Restate side effects, DB calls, NATS publishes, and clocks wrapped in named `restate.Run` steps using inner `rc` only; no goroutines, channels, `select`, unsorted map iteration, or unbounded coalescing loops in replayable code.
 - [ ] Errors explicitly classified: `42703`/`42P01` retryable, conflicts use `412` (never `409`), zero per-step Restate retry caps.
 - [ ] Exclusive Virtual Object handlers never hold locks across sleeps/backoffs and form zero synchronous call cycles.
+- [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).

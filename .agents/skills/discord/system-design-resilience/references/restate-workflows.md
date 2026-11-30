@@ -185,7 +185,7 @@ A handler taking `restate.ObjectContext` holds an **exclusive lock** on that obj
 
 **CRITICAL RULE: NEVER hold an exclusive lock across sleeps or backoff loops.**
 - Never call `time.Sleep(...)` inside a handler.
-- Never call `restate.Sleep(ctx, ...)` while holding an exclusive lock if other handlers (such as `Cancel`, `AttachPR`, `UpdateActiveStep`, or metadata amendments) need to access the object.
+- Never call `restate.Sleep(ctx, ...)` while holding an exclusive lock if other handlers (such as `Cancel`, `AttachPR`, or metadata amendments) need to access the object.
 - Sleeping inside an exclusive handler blocks all concurrent operations against that entity, causing request timeouts, deadlocks, and hung status widgets.
 
 ### 4.2 Non-Blocking Reconcile via Delayed Self-Sends (`ObjectSend` + `WithDelay`)
@@ -211,9 +211,9 @@ When an operation does not mutate core state machine transitions or only needs r
 - Multiple shared handlers can execute concurrently on the same key without queueing behind each other.
 - Shared handlers do NOT block exclusive handlers from starting once current shared executions finish.
 - Canonical use cases:
-  - `UpdateActiveStep`: Live widget step updates without blocking build reconciliation.
   - `Enqueue` / `CancelTurn`: Inspecting active turns and issuing cancellation signals.
   - Query handlers returning status snapshots.
+- Do not route high-frequency UI/view-projection ticks through Virtual Objects (even shared handlers) — persist latest view state in Postgres and synchronously publish a signal-only coalesced JetStream poke instead.
 
 ### 4.5 Canceling In-Flight Invocations (`restate.CancelInvocation`)
 A shared handler can cancel an active, hung, or superseded exclusive invocation:
@@ -243,8 +243,8 @@ When modifying external systems (e.g. creating GitHub PRs, dispatching agent pro
 
 ### 5.2 Read-Only Verdict + Idempotent Publish-Ack
 - First compute the next state transition as a pure function of current state and event inputs.
-- Inside a journaled step, write the new state and emit the external notification.
-- Never emit side effects before state changes are durably persisted.
+- Inside a journaled `restate.Run` step, write the new state and emit the external notification (synchronously awaiting JetStream `PubAck` when publishing to NATS).
+- Never emit unjournaled side effects, and never emit side effects before state changes are durably persisted. Use NATS JetStream (`PubAck`) as the fast, durable protective layer between Restate workflows and slow or rate-limited external APIs.
 
 ### 5.3 Monotonic Generation & Dispatch ID Fencing
 To prevent zombie workers or out-of-order delayed timer events from acting on obsolete state:
@@ -383,8 +383,10 @@ Each was hand-rolled in this repo and replaced; do not reintroduce them.
   - Example: `HaroSchedule.Fire` (`dispatch-turn` -> `finalize-schedule`), `HaroEventWatch.Fire` (`dispatch-event` -> `consume-trigger`) (PR #2515).
 - **In-memory state assuming one pod**.
   - Why: lost on restart, diverges across replicas.
-  - Instead: object K/V state.
-  - Example: Vanadis package-global `chunkActiveSteps` map -> per-chunk state on the `Build` object (PR #2535).
+  - Instead: store workflow state in Virtual Object K/V state, or durable Postgres for high-frequency UI projections backed by a coalesced JetStream poke.
+- **Unbounded coalescing/debounce `for` loops inside `restate.Run` or journaling high-frequency UI ticks in Restate**.
+  - Why: holding a `restate.Run` step open in a coalescing loop against a rate-limited external API traps invocations past caller HTTP timeouts and bloats RocksDB journals for ephemeral view updates.
+  - Instead: persist latest view state in Postgres (with monotonic sequence watermarks for one-shot side effects) and synchronously await a signal-only JetStream `PubAck` on a `MaxMsgsPerSubject: 1` (`DiscardOld`) stream so a single paced consumer handles external API rate limits out of band. When a Restate workflow itself triggers a notification, still journal that NATS publish inside `restate.Run` — never perform unjournaled side effects.
 - **Cross-object row writes**.
   - Why: one object's step mutating another's rows bypasses its lock and contends on row locks.
   - Instead: `ObjectSend` to each owning object.
