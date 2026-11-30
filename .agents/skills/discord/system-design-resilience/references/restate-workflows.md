@@ -110,7 +110,7 @@ By default, any standard Go `error` returned by a handler or inside a `restate.R
 - Transient errors include PostgreSQL connection pool exhaustions, network blips, 502/503/504 HTTP responses, and external rate limits.
 - Preserve these errors as standard Go errors. Every service retries under the server's `default-retry-policy` (500ms initial, factor 2.0, 1m max interval, 70 attempts including the first): roughly an hour of retries, after which the invocation is **paused**, not failed. A paused invocation keeps its journal and needs a manual resume (admin API / `restate` CLI). The cluster sets no override; only test harnesses shorten it via `RESTATE_DEFAULT_RETRY_POLICY__*` env (`services/eri/pkg/restatetest/harness.go`).
 - **No retry overrides**: never add `WithMaxRetryAttempts`, `WithMaxRetryDuration` or `WithInitialRetryInterval` on `restate.Run` steps, per-service or per-handler retry policies, deadline-to-terminal shortcuts, or custom idempotency retention. A capped step turns exhaustion into a `TerminalError`, converting a transient outage into a permanent failure. If retry-then-pause causes harm, change the cluster-wide default instead.
-- **429 `Retry-After` handling**: when an outbound HTTP endpoint returns `429` with a `Retry-After` header (delta seconds or HTTP-date), do not rely on Restate's fast default step retry backoff (500ms initial) or sleep while holding an exclusive lock. Parse `Retry-After` and schedule a delayed async send (`restate.ServiceSend` / `restate.ObjectSend` with `restate.WithDelay(retryAfter)`) carrying the identical deterministic `Idempotency-Key` so retries respect the server's requested delay without blocking mutations.
+- **429 `Retry-After` handling**: when an outbound HTTP endpoint returns `429` with a `Retry-After` header (delta seconds or HTTP-date), do not rely on Restate's fast default step retry backoff (500ms initial) or sleep while holding an exclusive lock. Have `restate.Run` return the `429` and parsed `Retry-After` delay as a **successful result**, then schedule a delayed `restate.ServiceSend` (`restate.WithDelay(retryAfter)`) **outside `restate.Run`** on a stateless `Service` (never `ObjectSend` to an exclusive handler for slow HTTP I/O). Keep the **outbound HTTP `Idempotency-Key` header** identical across retries for receiver deduplication, and give each delayed Restate `ServiceSend` a new deterministic key with a monotonic attempt ordinal such as `(entityID, stateVersion, attemptOrdinal)` so Restate does not deduplicate the retry against the original invocation.
 
 ### 3.2 Terminal (Non-Retriable) Errors
 Failures that will never succeed on retry must be wrapped in `restate.ToTerminalError`:
@@ -193,7 +193,8 @@ A handler taking `restate.ObjectContext` holds an **exclusive lock** on that obj
 ### 4.2 Non-Blocking Reconcile, Offloaded I/O & 429 `Retry-After` (`WithDelay`)
 To implement polling, outbound HTTP delivery, or backoff loops without holding the lock:
 1. Perform the current state check and state transition on the Virtual Object.
-2. **Offload slow/unreliable outbound HTTP I/O** to a stateless `Service` via `restate.ServiceSend` carrying a monotonic generation/version fencing token and deterministic `Idempotency-Key`, or **schedule a delayed async self-send** using `restate.ObjectSend(..., restate.WithDelay(...))`:
+2. **Offload slow or unreliable outbound HTTP I/O (including 429 retries)** to a stateless `Service` via `restate.ServiceSend` carrying a monotonic generation/version fencing token and outbound HTTP `Idempotency-Key`. Never execute slow or retrying HTTP calls inside an exclusive `ObjectContext` handler.
+3. **For polling or state reconciliation**, schedule a delayed async self-send using `restate.ObjectSend(..., restate.WithDelay(...))`—use delayed `ObjectSend` only for state reconciliation or to wake the object so it checks its fencing token and dispatches I/O to the stateless `Service`:
    ```go
    // Reconcile self-send releases the exclusive lock immediately.
    _ = restate.ObjectSend(ctx, serviceName, key, "Reconcile").Send(
@@ -202,8 +203,8 @@ To implement polling, outbound HTTP delivery, or backoff loops without holding t
    )
    return result, nil
    ```
-3. **For 429 `Retry-After` responses** (delta seconds or HTTP-date), parse `Retry-After` instead of sleeping or relying on Restate's 500ms initial step retry, and schedule a delayed async send (`restate.ServiceSend` or `restate.ObjectSend` with `restate.WithDelay(retryAfter)`) carrying the identical deterministic `Idempotency-Key` so the retry honors the server's requested delay without blocking concurrent mutations.
-4. Return promptly from the handler. The lock is immediately released; when the delay elapses, Restate delivers the message for the next iteration while other handlers execute freely in the interim.
+4. **For 429 `Retry-After` responses** (delta seconds or HTTP-date) inside the stateless `Service`, have `restate.Run` return the `429` and parsed `Retry-After` delay as a **successful result** (never a retryable error, which would keep the step in Restate's 500ms initial backoff). Outside `restate.Run`, schedule a delayed `restate.ServiceSend` with `restate.WithDelay(retryAfter)` using a new deterministic Restate key with a monotonic attempt ordinal `(entityID, stateVersion, attemptOrdinal)` while preserving the identical **outbound HTTP `Idempotency-Key` header** so the receiver deduplicates without Restate deduplicating the retry.
+5. Return promptly from the handler. The lock is immediately released; when the delay elapses, Restate delivers the message for the next iteration while other handlers execute freely in the interim.
 
 ### 4.3 Capturing Transient Timer Delivery Errors
 When dispatching delayed self-sends or event messages, capture or ignore delivery errors cleanly if the transition itself has already succeeded, preventing transient messaging failures from trapping the object in an indefinite backoff loop.
