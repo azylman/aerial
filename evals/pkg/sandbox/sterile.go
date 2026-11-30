@@ -19,11 +19,12 @@ const (
 	// ModeTreatment includes system-design-resilience in the sterile skills tree.
 	ModeTreatment = "treatment"
 
-	defaultSourceAerialDir = "/share/aerial"
-	defaultHTTPPort        = "8080"
-	defaultRestatePort     = "9080"
-	treatmentSkillName     = "system-design-resilience"
-	sterileOwnerMarker     = ".eval-runner-sterile"
+	defaultSourceAerialDir    = "/share/aerial"
+	defaultHTTPPort           = "8080"
+	defaultRestatePort        = "9080"
+	defaultTreatmentSkillName = "system-design-resilience"
+	evalPromptFilename        = "eval-prompt.txt"
+	sterileOwnerMarker        = ".eval-runner-sterile"
 )
 
 var validEngines = map[string]bool{
@@ -56,12 +57,26 @@ type StackEndpoints struct {
 	HTTPPort            string
 }
 
+// HasAny reports whether any stack endpoint field is non-empty after trimming whitespace.
+func (e StackEndpoints) HasAny() bool {
+	return strings.TrimSpace(e.DatabaseURL) != "" ||
+		strings.TrimSpace(e.NATSURL) != "" ||
+		strings.TrimSpace(e.RestateIngressURL) != "" ||
+		strings.TrimSpace(e.RestateAdminURL) != "" ||
+		strings.TrimSpace(e.RestateAdvertiseURL) != "" ||
+		strings.TrimSpace(e.RestatePort) != "" ||
+		strings.TrimSpace(e.HTTPPort) != ""
+}
+
 // TrialConfig configures a single clean-room skill evaluation trial.
 type TrialConfig struct {
 	Engine          string
 	Mode            string
 	Model           string
+	SkillName       string
 	SpecPath        string
+	PromptFilePath  string
+	SeedDir         string
 	OutputDir       string
 	SourceAerialDir string
 	AuthFilePath    string
@@ -79,7 +94,14 @@ type SterilePaths struct {
 	SkillSHA        string
 }
 
-// Validate checks that TrialConfig has a supported engine, mode, spec path, and output directory.
+func resolveSkillName(skillName string) string {
+	if s := strings.TrimSpace(skillName); s != "" {
+		return s
+	}
+	return defaultTreatmentSkillName
+}
+
+// Validate checks that TrialConfig has a supported engine, mode, skill name, spec or prompt path, and output directory.
 func (c TrialConfig) Validate() error {
 	engine := strings.ToLower(strings.TrimSpace(c.Engine))
 	if !validEngines[engine] {
@@ -89,11 +111,96 @@ func (c TrialConfig) Validate() error {
 	if mode != ModeControl && mode != ModeTreatment {
 		return fmt.Errorf("unsupported mode %q (want control or treatment)", c.Mode)
 	}
+	if s := strings.TrimSpace(c.SkillName); s != "" {
+		if strings.ContainsAny(s, `/\`) || strings.Contains(s, "..") || s == "." {
+			return fmt.Errorf("invalid skill name %q: must be a plain directory name", c.SkillName)
+		}
+	}
 	if strings.TrimSpace(c.OutputDir) == "" {
 		return errors.New("output directory is required")
 	}
-	if strings.TrimSpace(c.SpecPath) == "" {
-		return errors.New("spec path is required")
+	if strings.TrimSpace(c.SpecPath) == "" && strings.TrimSpace(c.PromptFilePath) == "" {
+		return errors.New("spec path or prompt file path is required")
+	}
+	return nil
+}
+
+type sterileInputs struct {
+	specPath       string
+	specData       []byte
+	promptFilePath string
+	promptData     []byte
+	seedDir        string
+}
+
+func preloadSterileInputs(cfg TrialConfig) (sterileInputs, error) {
+	in := sterileInputs{
+		specPath:       strings.TrimSpace(cfg.SpecPath),
+		promptFilePath: strings.TrimSpace(cfg.PromptFilePath),
+		seedDir:        strings.TrimSpace(cfg.SeedDir),
+	}
+	if in.specPath != "" {
+		data, err := os.ReadFile(in.specPath)
+		if err != nil {
+			return sterileInputs{}, fmt.Errorf("read spec %s: %w", in.specPath, err)
+		}
+		in.specData = data
+	}
+	if in.promptFilePath != "" {
+		data, err := os.ReadFile(in.promptFilePath)
+		if err != nil {
+			return sterileInputs{}, fmt.Errorf("read prompt file %s: %w", in.promptFilePath, err)
+		}
+		if strings.TrimSpace(string(data)) == "" {
+			return sterileInputs{}, fmt.Errorf("prompt file %s is empty", in.promptFilePath)
+		}
+		in.promptData = data
+	}
+	if in.seedDir != "" {
+		fi, err := os.Stat(in.seedDir)
+		if err != nil {
+			return sterileInputs{}, fmt.Errorf("stat seed dir %s: %w", in.seedDir, err)
+		}
+		if !fi.IsDir() {
+			return sterileInputs{}, fmt.Errorf("seed dir %s is not a directory", in.seedDir)
+		}
+	}
+	return in, nil
+}
+
+func prepareSterileOutputDirs(outDir, shareDir, workspaceDir string) error {
+	owned, err := isRunnerOwnedOutputDir(outDir)
+	if err != nil {
+		return err
+	}
+	if owned {
+		if rmErr := os.RemoveAll(shareDir); rmErr != nil {
+			return fmt.Errorf("clean sterile share directory %s: %w", shareDir, rmErr)
+		}
+		if rmErr := os.RemoveAll(workspaceDir); rmErr != nil {
+			return fmt.Errorf("clean sterile workspace directory %s: %w", workspaceDir, rmErr)
+		}
+	} else {
+		for _, dir := range []string{shareDir, workspaceDir} {
+			if dirErr := ensureEmptyOrAbsentDir(dir); dirErr != nil {
+				return dirErr
+			}
+		}
+	}
+	for _, dir := range []string{
+		shareDir,
+		workspaceDir,
+		filepath.Join(shareDir, "aerial", "rules"),
+		filepath.Join(shareDir, "aerial", ".agents", "skills", "discord"),
+		filepath.Join(shareDir, "aerial-config", "rules"),
+		filepath.Join(shareDir, "aerial-config", "custom-skills"),
+	} {
+		if mkErr := os.MkdirAll(dir, 0o755); mkErr != nil {
+			return fmt.Errorf("create sterile directory %s: %w", dir, mkErr)
+		}
+	}
+	if wErr := os.WriteFile(filepath.Join(outDir, sterileOwnerMarker), []byte("eval-runner\n"), 0o644); wErr != nil {
+		return fmt.Errorf("write sterile output marker: %w", wErr)
 	}
 	return nil
 }
@@ -116,63 +223,44 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	shareDir := filepath.Join(outDir, "sterile-share")
 	workspaceDir := filepath.Join(outDir, "workspace")
 
-	specData, readErr := os.ReadFile(cfg.SpecPath)
-	if readErr != nil {
-		return SterilePaths{}, fmt.Errorf("read spec %s: %w", cfg.SpecPath, readErr)
-	}
-
-	owned, ownerErr := isRunnerOwnedOutputDir(outDir)
-	if ownerErr != nil {
-		return SterilePaths{}, ownerErr
-	}
-	if owned {
-		if rmErr := os.RemoveAll(shareDir); rmErr != nil {
-			return SterilePaths{}, fmt.Errorf("clean sterile share directory %s: %w", shareDir, rmErr)
-		}
-		if rmErr := os.RemoveAll(workspaceDir); rmErr != nil {
-			return SterilePaths{}, fmt.Errorf("clean sterile workspace directory %s: %w", workspaceDir, rmErr)
-		}
-	} else {
-		for _, dir := range []string{shareDir, workspaceDir} {
-			if dirErr := ensureEmptyOrAbsentDir(dir); dirErr != nil {
-				return SterilePaths{}, dirErr
-			}
-		}
-	}
-
-	for _, dir := range []string{
-		shareDir,
-		workspaceDir,
-		filepath.Join(shareDir, "aerial", "rules"),
-		filepath.Join(shareDir, "aerial", ".agents", "skills", "discord"),
-		filepath.Join(shareDir, "aerial-config", "rules"),
-		filepath.Join(shareDir, "aerial-config", "custom-skills"),
-	} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return SterilePaths{}, fmt.Errorf("create sterile directory %s: %w", dir, err)
-		}
-	}
-
-	if err := os.WriteFile(filepath.Join(outDir, sterileOwnerMarker), []byte("eval-runner\n"), 0o644); err != nil {
-		return SterilePaths{}, fmt.Errorf("write sterile output marker: %w", err)
-	}
-
-	if err := copyAllowlistedRules(sourceAerial, shareDir, engine); err != nil {
+	inputs, err := preloadSterileInputs(cfg)
+	if err != nil {
 		return SterilePaths{}, err
 	}
+	if dirErr := prepareSterileOutputDirs(outDir, shareDir, workspaceDir); dirErr != nil {
+		return SterilePaths{}, dirErr
+	}
+	if ruleErr := copyAllowlistedRules(sourceAerial, shareDir, engine); ruleErr != nil {
+		return SterilePaths{}, ruleErr
+	}
 
-	skills, skillSHA, err := copyArmSkills(sourceAerial, shareDir, mode)
+	skills, skillSHA, err := copyArmSkills(sourceAerial, shareDir, mode, resolveSkillName(cfg.SkillName))
 	if err != nil {
 		return SterilePaths{}, err
 	}
 
-	if err := os.WriteFile(filepath.Join(workspaceDir, "requirements.md"), specData, 0o644); err != nil {
-		return SterilePaths{}, fmt.Errorf("write spec to workspace: %w", err)
+	if inputs.promptFilePath != "" {
+		if err := os.WriteFile(filepath.Join(shareDir, evalPromptFilename), inputs.promptData, 0o644); err != nil {
+			return SterilePaths{}, fmt.Errorf("write eval prompt to share: %w", err)
+		}
+	}
+	if inputs.seedDir != "" {
+		if err := copyDirRecursive(inputs.seedDir, workspaceDir); err != nil {
+			return SterilePaths{}, fmt.Errorf("seed workspace from %s: %w", inputs.seedDir, err)
+		}
+	}
+	if inputs.specPath != "" {
+		if err := os.WriteFile(filepath.Join(workspaceDir, "requirements.md"), inputs.specData, 0o644); err != nil {
+			return SterilePaths{}, fmt.Errorf("write spec to workspace: %w", err)
+		}
 	}
 
-	envPath := filepath.Join(workspaceDir, ".env")
-	if err := writeWorkspaceEnv(envPath, cfg.StackEndpoints); err != nil {
-		return SterilePaths{}, err
+	var envPath string
+	if cfg.StackEndpoints.HasAny() {
+		envPath = filepath.Join(workspaceDir, ".env")
+		if err := writeWorkspaceEnv(envPath, cfg.StackEndpoints); err != nil {
+			return SterilePaths{}, err
+		}
 	}
 
 	return SterilePaths{
@@ -220,7 +308,7 @@ func copyAllowlistedRules(sourceAerial, shareDir, engine string) error {
 	return nil
 }
 
-func copyArmSkills(sourceAerial, shareDir, mode string) ([]string, string, error) {
+func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, string, error) {
 	srcSkillsDir := filepath.Join(sourceAerial, ".agents", "skills", "discord")
 	dstSkillsDir := filepath.Join(shareDir, "aerial", ".agents", "skills", "discord")
 
@@ -236,7 +324,7 @@ func copyArmSkills(sourceAerial, shareDir, mode string) ([]string, string, error
 		if excludedDiscordSkills[name] {
 			continue
 		}
-		if mode == ModeControl && name == treatmentSkillName {
+		if mode == ModeControl && name == skillName {
 			continue
 		}
 		srcPath := filepath.Join(srcSkillsDir, name)
@@ -249,7 +337,7 @@ func copyArmSkills(sourceAerial, shareDir, mode string) ([]string, string, error
 			return nil, "", fmt.Errorf("copy skill %s: %w", name, err)
 		}
 		included = append(included, name)
-		if name == treatmentSkillName {
+		if name == skillName {
 			sha, shaErr := fileSHA256(filepath.Join(dstPath, "SKILL.md"))
 			if shaErr != nil {
 				return nil, "", fmt.Errorf("hash %s SKILL.md: %w", name, shaErr)

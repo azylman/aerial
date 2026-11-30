@@ -67,11 +67,15 @@ func runCLICase(t *testing.T, tc cliTestCase) {
 		t.Fatalf("stderr = %q, want substring %q", stderr.String(), tc.wantStderr)
 	}
 	if tc.name == "outer trial success" {
-		if gotTrialCfg.Timeout != 5*time.Minute || gotTrialCfg.StackEndpoints.DatabaseURL != "postgres://env" {
+		if gotTrialCfg.Timeout != 5*time.Minute ||
+			gotTrialCfg.StackEndpoints.DatabaseURL != "postgres://env" ||
+			gotTrialCfg.SkillName != "custom-skill" ||
+			gotTrialCfg.PromptFilePath != "/tmp/prompt.txt" ||
+			gotTrialCfg.SeedDir != "/tmp/seed" {
 			t.Fatalf("unexpected TrialConfig: %+v", gotTrialCfg)
 		}
 	}
-	if tc.name == "inner trial success" && gotInnerCfg.WorkspaceDir != "/workspace" {
+	if tc.name == "inner trial success" && (gotInnerCfg.WorkspaceDir != "/workspace" || gotInnerCfg.SkillName != "custom-skill") {
 		t.Fatalf("unexpected InnerConfig: %+v", gotInnerCfg)
 	}
 }
@@ -86,7 +90,10 @@ func TestRunCLI(t *testing.T) {
 				"--engine", "claude",
 				"--mode", "treatment",
 				"--model", "claude-sonnet",
+				"--skill", "custom-skill",
 				"--spec", "/tmp/req.md",
+				"--prompt-file", "/tmp/prompt.txt",
+				"--seed-dir", "/tmp/seed",
 				"--out-dir", "/tmp/out",
 				"--timeout", "5m",
 			},
@@ -102,7 +109,7 @@ func TestRunCLI(t *testing.T) {
 		},
 		{
 			name:       "inner trial success",
-			args:       []string{"--inner", "--engine", "codex", "--mode", "control", "--workspace", "/workspace", "--out-dir", "/workspace"},
+			args:       []string{"--inner", "--engine", "codex", "--mode", "control", "--skill", "custom-skill", "--workspace", "/workspace", "--out-dir", "/workspace"},
 			wantCode:   0,
 			wantStdout: "trial completed: engine=codex mode=control",
 		},

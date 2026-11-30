@@ -79,8 +79,38 @@ func TestTrialConfigValidate(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "missing spec path",
+			name:    "missing spec and prompt path",
 			cfg:     TrialConfig{Engine: "muse", Mode: "control", OutputDir: "/tmp/out"},
+			wantErr: true,
+		},
+		{
+			name:    "valid prompt file without spec",
+			cfg:     TrialConfig{Engine: "muse", Mode: "control", OutputDir: "/tmp/out", PromptFilePath: "/tmp/prompt.txt"},
+			wantErr: false,
+		},
+		{
+			name:    "valid custom skill name",
+			cfg:     TrialConfig{Engine: "agy", Mode: "treatment", OutputDir: "/tmp/out", SpecPath: "/tmp/req.md", SkillName: "alpha"},
+			wantErr: false,
+		},
+		{
+			name:    "skill name with slash rejected",
+			cfg:     TrialConfig{Engine: "agy", Mode: "treatment", OutputDir: "/tmp/out", SpecPath: "/tmp/req.md", SkillName: "a/b"},
+			wantErr: true,
+		},
+		{
+			name:    "skill name with backslash rejected",
+			cfg:     TrialConfig{Engine: "agy", Mode: "treatment", OutputDir: "/tmp/out", SpecPath: "/tmp/req.md", SkillName: `a\b`},
+			wantErr: true,
+		},
+		{
+			name:    "skill name with dotdot rejected",
+			cfg:     TrialConfig{Engine: "agy", Mode: "treatment", OutputDir: "/tmp/out", SpecPath: "/tmp/req.md", SkillName: ".."},
+			wantErr: true,
+		},
+		{
+			name:    "skill name dot rejected",
+			cfg:     TrialConfig{Engine: "agy", Mode: "treatment", OutputDir: "/tmp/out", SpecPath: "/tmp/req.md", SkillName: "."},
 			wantErr: true,
 		},
 	}
@@ -626,5 +656,185 @@ func testPrepareSterileTreeReuseAndSpecPreload(t *testing.T, srcAerial, specFile
 	gotSpec, err := os.ReadFile(filepath.Join(paths2.WorkspaceDir, "requirements.md"))
 	if err != nil || string(gotSpec) != "# Spec" {
 		t.Fatalf("reused requirements.md = %q, err = %v", string(gotSpec), err)
+	}
+}
+
+func TestStackEndpointsHasAny(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		ep   StackEndpoints
+		want bool
+	}{
+		{name: "zero value", ep: StackEndpoints{}, want: false},
+		{name: "whitespace only", ep: StackEndpoints{DatabaseURL: "   ", HTTPPort: "\t"}, want: false},
+		{name: "database url set", ep: StackEndpoints{DatabaseURL: "postgres://db"}, want: true},
+		{name: "http port set", ep: StackEndpoints{HTTPPort: "9000"}, want: true},
+		{name: "restate port set", ep: StackEndpoints{RestatePort: "9081"}, want: true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.ep.HasAny(); got != tc.want {
+				t.Fatalf("HasAny() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	alphaSum := sha256.Sum256([]byte("# alpha"))
+	wantAlphaSHA := hex.EncodeToString(alphaSum[:])
+
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("  Solve the Go kata in /workspace  \n"), 0o644); err != nil {
+		t.Fatalf("write prompt: %v", err)
+	}
+
+	seedDir := filepath.Join(t.TempDir(), "seed")
+	if err := os.MkdirAll(filepath.Join(seedDir, "pkg"), 0o755); err != nil {
+		t.Fatalf("mkdir seed: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(seedDir, "go.mod"), []byte("module example.com/kata\n"), 0o644); err != nil {
+		t.Fatalf("write seed go.mod: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(seedDir, "pkg", "kata.go"), []byte("package pkg\n"), 0o644); err != nil {
+		t.Fatalf("write seed kata.go: %v", err)
+	}
+
+	t.Run("custom skill control omits alpha and no env when endpoints empty", func(t *testing.T) {
+		t.Parallel()
+		outDir := filepath.Join(t.TempDir(), "ctrl")
+		paths, err := PrepareSterileTree(TrialConfig{
+			Engine:          "agy",
+			Mode:            ModeControl,
+			SkillName:       "alpha",
+			PromptFilePath:  promptFile,
+			SeedDir:         seedDir,
+			OutputDir:       outDir,
+			SourceAerialDir: srcAerial,
+		})
+		if err != nil {
+			t.Fatalf("PrepareSterileTree() error = %v", err)
+		}
+		if paths.SkillSHA != "" {
+			t.Fatalf("SkillSHA = %q, want empty", paths.SkillSHA)
+		}
+		if !slices.Equal(paths.SymlinkedSkills, []string{"system-design-resilience"}) {
+			t.Fatalf("SymlinkedSkills = %v, want [system-design-resilience]", paths.SymlinkedSkills)
+		}
+		if paths.EnvFilePath != "" {
+			t.Fatalf("EnvFilePath = %q, want empty", paths.EnvFilePath)
+		}
+		if _, statErr := os.Stat(filepath.Join(paths.WorkspaceDir, ".env")); !os.IsNotExist(statErr) {
+			t.Fatalf("expected .env to be absent when StackEndpoints is empty")
+		}
+		if _, statErr := os.Stat(filepath.Join(paths.WorkspaceDir, "requirements.md")); !os.IsNotExist(statErr) {
+			t.Fatalf("expected requirements.md to be absent when SpecPath is empty")
+		}
+		gotPrompt, rErr := os.ReadFile(filepath.Join(paths.ShareDir, evalPromptFilename))
+		if rErr != nil || strings.TrimSpace(string(gotPrompt)) != "Solve the Go kata in /workspace" {
+			t.Fatalf("eval-prompt.txt = (%q, %v)", string(gotPrompt), rErr)
+		}
+		if _, statErr := os.Stat(filepath.Join(paths.WorkspaceDir, "pkg", "kata.go")); statErr != nil {
+			t.Fatalf("expected seeded pkg/kata.go: %v", statErr)
+		}
+	})
+
+	t.Run("custom skill treatment hashes alpha SKILL.md", func(t *testing.T) {
+		t.Parallel()
+		outDir := filepath.Join(t.TempDir(), "treat")
+		paths, err := PrepareSterileTree(TrialConfig{
+			Engine:          "agy",
+			Mode:            ModeTreatment,
+			SkillName:       "alpha",
+			PromptFilePath:  promptFile,
+			OutputDir:       outDir,
+			SourceAerialDir: srcAerial,
+		})
+		if err != nil {
+			t.Fatalf("PrepareSterileTree() error = %v", err)
+		}
+		if paths.SkillSHA != wantAlphaSHA {
+			t.Fatalf("SkillSHA = %q, want %q", paths.SkillSHA, wantAlphaSHA)
+		}
+		if !slices.Equal(paths.SymlinkedSkills, []string{"alpha", "system-design-resilience"}) {
+			t.Fatalf("SymlinkedSkills = %v, want [alpha system-design-resilience]", paths.SymlinkedSkills)
+		}
+	})
+}
+
+func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("Solve the Go kata\n"), 0o644); err != nil {
+		t.Fatalf("write prompt: %v", err)
+	}
+	emptyPromptFile := filepath.Join(t.TempDir(), "empty-prompt.txt")
+	if err := os.WriteFile(emptyPromptFile, []byte("   \n\t "), 0o644); err != nil {
+		t.Fatalf("write empty prompt: %v", err)
+	}
+
+	errCases := []struct {
+		name string
+		cfg  TrialConfig
+	}{
+		{
+			name: "missing prompt file",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeControl,
+				PromptFilePath:  "/nonexistent/prompt.txt",
+				OutputDir:       filepath.Join(t.TempDir(), "missing-prompt"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+		{
+			name: "empty prompt file",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeControl,
+				PromptFilePath:  emptyPromptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "empty-prompt"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+		{
+			name: "missing seed dir",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeControl,
+				PromptFilePath:  promptFile,
+				SeedDir:         "/nonexistent/seed-dir",
+				OutputDir:       filepath.Join(t.TempDir(), "missing-seed"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+		{
+			name: "seed dir is a regular file",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeControl,
+				PromptFilePath:  promptFile,
+				SeedDir:         promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "file-seed"),
+				SourceAerialDir: srcAerial,
+			},
+		},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := PrepareSterileTree(tc.cfg); err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+		})
 	}
 }

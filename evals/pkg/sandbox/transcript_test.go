@@ -255,7 +255,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			destPath := filepath.Join(root, "out", innerTranscriptFilename)
 			setupTranscriptFixtures(t, dataDir, tc.files, tc.symlinks)
 
-			captured, skillLoaded, err := captureEngineTranscript(tc.engine, dataDir, runtimeHome, destPath)
+			captured, skillLoaded, err := captureEngineTranscript(tc.engine, dataDir, runtimeHome, destPath, "")
 			if err != nil {
 				t.Fatalf("captureEngineTranscript() error = %v", err)
 			}
@@ -276,12 +276,12 @@ func TestCaptureEngineTranscriptNoOp(t *testing.T) {
 	root := t.TempDir()
 	dest := filepath.Join(root, "out", innerTranscriptFilename)
 
-	captured, skillLoaded, err := captureEngineTranscript("agy", root, root, dest)
+	captured, skillLoaded, err := captureEngineTranscript("agy", root, root, dest, "")
 	if err != nil || captured || skillLoaded {
 		t.Fatalf("missing transcript = (%v, %v, %v), want (false, false, nil)", captured, skillLoaded, err)
 	}
 
-	captured, skillLoaded, err = captureEngineTranscript("unknown", root, root, dest)
+	captured, skillLoaded, err = captureEngineTranscript("unknown", root, root, dest, "")
 	if err != nil || captured || skillLoaded {
 		t.Fatalf("unknown engine = (%v, %v, %v), want (false, false, nil)", captured, skillLoaded, err)
 	}
@@ -289,14 +289,14 @@ func TestCaptureEngineTranscriptNoOp(t *testing.T) {
 	// Unwritable destination returns error; attachInnerTranscript treats it as best-effort.
 	errRoot := t.TempDir()
 	writeTimedFile(t, filepath.Join(errRoot, "codex", "sessions", "sess.jsonl"), `{"ok":true}`, time.Now())
-	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, "/dev/null/impossible/out.jsonl"); capErr == nil {
+	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, "/dev/null/impossible/out.jsonl", ""); capErr == nil {
 		t.Fatal("expected error for unwritable transcript destination")
 	}
-	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, errRoot); capErr == nil {
+	if _, _, capErr := captureEngineTranscript("codex", errRoot, errRoot, errRoot, ""); capErr == nil {
 		t.Fatal("expected error when transcript destination is a directory")
 	}
 	var res TrialResult
-	attachInnerTranscript("codex", errRoot, errRoot, "/dev/null/impossible", &res)
+	attachInnerTranscript("codex", errRoot, errRoot, "/dev/null/impossible", defaultTreatmentSkillName, &res)
 	if res.TranscriptPath != "" {
 		t.Fatalf("expected empty TranscriptPath on capture error, got %q", res.TranscriptPath)
 	}
@@ -322,7 +322,7 @@ func TestCaptureEngineTranscriptSymlinkAndTieBreak(t *testing.T) {
 	}
 
 	symOut := filepath.Join(symRoot, "out.jsonl")
-	captured, _, err := captureEngineTranscript("codex", symRoot, symRoot, symOut)
+	captured, _, err := captureEngineTranscript("codex", symRoot, symRoot, symOut, "")
 	if err != nil || !captured {
 		t.Fatalf("symlink capture = (%v, %v), want (true, nil)", captured, err)
 	}
@@ -337,7 +337,7 @@ func TestCaptureEngineTranscriptSymlinkAndTieBreak(t *testing.T) {
 	writeTimedFile(t, filepath.Join(tieSessions, "b-second.jsonl"), `{"order":2}`, sameTime)
 	writeTimedFile(t, filepath.Join(tieSessions, "a-first.jsonl"), `{"order":1}`, sameTime)
 	tieOut := filepath.Join(tieRoot, "tie-out.jsonl")
-	captured, _, err = captureEngineTranscript("codex", tieRoot, tieRoot, tieOut)
+	captured, _, err = captureEngineTranscript("codex", tieRoot, tieRoot, tieOut, "")
 	if err != nil || !captured {
 		t.Fatalf("tie capture = (%v, %v), want (true, nil)", captured, err)
 	}
@@ -482,14 +482,27 @@ func TestRunInnerCapturesTranscript(t *testing.T) {
 
 	cases := []struct {
 		name            string
+		skillName       string
 		turnErr         error
 		transcriptBody  string
 		wantSkillLoaded bool
 	}{
 		{
-			name:            "successful turn captures transcript and detects skill",
+			name:            "successful turn captures transcript and detects default skill",
 			transcriptBody:  `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"system-design-resilience/SKILL.md"}}]}`,
 			wantSkillLoaded: true,
+		},
+		{
+			name:            "successful turn detects custom skill",
+			skillName:       "alpha",
+			transcriptBody:  `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"/skills/alpha/SKILL.md"}}]}`,
+			wantSkillLoaded: true,
+		},
+		{
+			name:            "custom skill ignores default skill",
+			skillName:       "alpha",
+			transcriptBody:  `{"type":"PLANNER_RESPONSE","tool_calls":[{"name":"read_file","arguments":{"Path":"system-design-resilience/SKILL.md"}}]}`,
+			wantSkillLoaded: false,
 		},
 		{
 			name:            "failed turn still captures transcript",
@@ -516,6 +529,7 @@ func TestRunInnerCapturesTranscript(t *testing.T) {
 			res, err := RunInner(context.Background(), InnerConfig{
 				Engine:       "agy",
 				Mode:         ModeTreatment,
+				SkillName:    tc.skillName,
 				WorkspaceDir: ws,
 				OutputDir:    ws,
 				ShareDir:     t.TempDir(),

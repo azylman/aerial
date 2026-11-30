@@ -574,6 +574,7 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		Engine:          "claude",
 		Mode:            ModeControl,
 		Model:           "claude-sonnet",
+		SkillName:       "alpha",
 		AuthFilePath:    "/secrets/claude",
 		SpecPath:        specFile,
 		OutputDir:       optOut,
@@ -589,7 +590,7 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		t.Fatalf("RunTrial with optional flags failed: res=%+v err=%v", optRes, optErr)
 	}
 	joinedOpt := strings.Join(optBwrapArgs, " ")
-	for _, want := range []string{"--model claude-sonnet", "--auth-file /secrets/claude", "--timeout 30m0s", "--ro-bind /bin/eval-runner /run/eval-runner"} {
+	for _, want := range []string{"--model claude-sonnet", "--skill alpha", "--auth-file /secrets/claude", "--timeout 30m0s", "--ro-bind /bin/eval-runner /run/eval-runner"} {
 		if !strings.Contains(joinedOpt, want) {
 			t.Fatalf("expected %q in bwrap args: %s", want, joinedOpt)
 		}
@@ -692,6 +693,30 @@ func TestRunInnerDefaultPaths(t *testing.T) {
 	}
 	if gotDefaultWSPoolCfg.Cwd != "/workspace" {
 		t.Fatalf("NewPool Cwd = %q, want /workspace", gotDefaultWSPoolCfg.Cwd)
+	}
+}
+
+func TestResolveEvalPrompt(t *testing.T) {
+	t.Parallel()
+
+	customShare := t.TempDir()
+	if err := os.WriteFile(filepath.Join(customShare, evalPromptFilename), []byte("  Custom eval prompt  \n"), 0o644); err != nil {
+		t.Fatalf("write custom prompt: %v", err)
+	}
+	if got := resolveEvalPrompt(customShare); got != "Custom eval prompt" {
+		t.Fatalf("resolveEvalPrompt(custom) = %q, want %q", got, "Custom eval prompt")
+	}
+
+	blankShare := t.TempDir()
+	if err := os.WriteFile(filepath.Join(blankShare, evalPromptFilename), []byte("  \n\t "), 0o644); err != nil {
+		t.Fatalf("write blank prompt: %v", err)
+	}
+	if got := resolveEvalPrompt(blankShare); got != CanonicalEvalPrompt() {
+		t.Fatalf("resolveEvalPrompt(blank) = %q, want canonical prompt", got)
+	}
+
+	if got := resolveEvalPrompt(t.TempDir()); got != CanonicalEvalPrompt() {
+		t.Fatalf("resolveEvalPrompt(missing) = %q, want canonical prompt", got)
 	}
 }
 
