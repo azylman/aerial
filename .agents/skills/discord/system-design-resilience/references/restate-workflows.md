@@ -2,6 +2,16 @@
 
 This runbook establishes authoritative engineering guidelines, concurrency models, replay determinism rules, and error-handling patterns for authoring and maintaining Restate services, Virtual Objects, and durable workflows (`github.com/restatedev/sdk-go` v1.x) across `aerial` (such as `services/vanadis-restate` and `services/eri-restate`).
 
+## Contents
+- [1. Service Type Decision Framework & Keying Strategy](#1-service-type-decision-framework--keying-strategy)
+- [2. Journal Replay Determinism & `restate.Run` Context Isolation](#2-journal-replay-determinism--restaterun-context-isolation)
+- [3. Terminal vs. Retriable Error Classification](#3-terminal-vs-retriable-error-classification)
+- [4. Exclusive Lock Hygiene, Deadlock Prevention & Shared vs. Exclusive Split](#4-exclusive-lock-hygiene-deadlock-prevention--shared-vs-exclusive-split)
+- [5. Two-Phase Side Effects, Idempotency Keys & Generation Fencing](#5-two-phase-side-effects-idempotency-keys--generation-fencing)
+- [6. K/V State Lifecycle & Vanadis Non-Terminal `failed` Invariant](#6-kv-state-lifecycle--vanadis-non-terminal-failed-invariant)
+- [7. Multi-Agent Service Naming, Timeout Reconciliation, Versioning & Testing](#7-multi-agent-service-naming-timeout-reconciliation-versioning--testing)
+- [8. Anti-Patterns: What Not to Build When Restate Is Available](#8-anti-patterns-what-not-to-build-when-restate-is-available)
+
 ---
 
 ## 1. Service Type Decision Framework & Keying Strategy

@@ -17,7 +17,7 @@ Design distributed services so crashes, network partitions, duplicate deliveries
 Load only the reference matching the subsystem you are designing or modifying:
 
 - **NATS JetStream & Core NATS** (streams, pull consumers, settlement, recovery, dedup): read [`references/nats-jetstream.md`](references/nats-jetstream.md)
-- **Restate Go SDK & Virtual Objects** (replay determinism, `restate.Run`, lock hygiene, 409/412 codes, timeouts, versioning): read [`../self-improvement/references/restate-workflows.md`](../self-improvement/references/restate-workflows.md)
+- **Restate Go SDK & Virtual Objects** (replay determinism, `restate.Run`, lock hygiene, 409/412 codes, timeouts, versioning): read [`references/restate-workflows.md`](references/restate-workflows.md)
 
 ---
 
