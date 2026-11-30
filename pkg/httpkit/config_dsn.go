@@ -1,6 +1,7 @@
 package httpkit
 
 import (
+	"fmt"
 	"net"
 	"net/url"
 	"os"
@@ -37,10 +38,11 @@ func ResolveConfigPathWithLocal(envKey, localPath string, fallbackPaths ...strin
 }
 
 // BuildPostgresDSN constructs a PostgreSQL connection DSN from environment lookup and optional defaultDB.
-// If lookup is nil or both POSTGRES_HOST and POSTGRES_PASSWORD (and URL overrides) are empty, it returns "".
-func BuildPostgresDSN(lookup func(string) string, defaultDB string) string {
+// If lookup is nil or both POSTGRES_HOST and POSTGRES_PASSWORD (and URL overrides) are empty, it returns "", nil.
+// If POSTGRES_HOST is set without POSTGRES_PASSWORD (and no URL override is set), it returns an error.
+func BuildPostgresDSN(lookup func(string) string, defaultDB string) (string, error) {
 	if lookup == nil {
-		return ""
+		return "", nil
 	}
 	rawURL := strings.TrimSpace(lookup("POSTGRES_URL"))
 	if rawURL == "" {
@@ -50,10 +52,10 @@ func BuildPostgresDSN(lookup func(string) string, defaultDB string) string {
 		if explicitDB := strings.TrimSpace(lookup("POSTGRES_DB")); explicitDB != "" {
 			if u, err := url.Parse(rawURL); err == nil && u.Scheme != "" {
 				u.Path = "/" + strings.TrimPrefix(explicitDB, "/")
-				return u.String()
+				return u.String(), nil
 			}
 		}
-		return rawURL
+		return rawURL, nil
 	}
 
 	dbHost := strings.TrimSpace(lookup("POSTGRES_HOST"))
@@ -62,7 +64,10 @@ func BuildPostgresDSN(lookup func(string) string, defaultDB string) string {
 		dbHost = "postgres"
 	}
 	if dbHost == "" && passVal == "" {
-		return ""
+		return "", nil
+	}
+	if passVal == "" {
+		return "", fmt.Errorf("POSTGRES_PASSWORD is required when POSTGRES_HOST is set")
 	}
 
 	dbPort := strings.TrimSpace(lookup("POSTGRES_PORT"))
@@ -76,10 +81,6 @@ func BuildPostgresDSN(lookup func(string) string, defaultDB string) string {
 	if dbUser == "" {
 		dbUser = "aerial"
 	}
-	dbPass := passVal
-	if dbPass == "" {
-		dbPass = "aerial_secure_pass"
-	}
 	dbName := strings.TrimSpace(lookup("POSTGRES_DB"))
 	if dbName == "" {
 		dbName = strings.TrimSpace(defaultDB)
@@ -91,10 +92,10 @@ func BuildPostgresDSN(lookup func(string) string, defaultDB string) string {
 
 	u := &url.URL{
 		Scheme:   "postgres",
-		User:     url.UserPassword(dbUser, dbPass),
+		User:     url.UserPassword(dbUser, passVal),
 		Host:     net.JoinHostPort(dbHost, dbPort),
 		Path:     "/" + dbName,
 		RawQuery: "sslmode=disable",
 	}
-	return u.String()
+	return u.String(), nil
 }

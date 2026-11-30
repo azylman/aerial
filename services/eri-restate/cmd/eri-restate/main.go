@@ -22,7 +22,11 @@ var (
 )
 
 func main() {
-	cfg := loadConfigFn()
+	cfg, err := loadConfigFn()
+	if err != nil {
+		exitFn("[eri-restate] Error: %v", err)
+		return
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 

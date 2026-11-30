@@ -224,7 +224,8 @@ func runConfigEnvCase(t *testing.T, tc configEnvCase) {
 	for k, v := range tc.env {
 		t.Setenv(k, v)
 	}
-	cfg := LoadConfigFromEnv()
+	cfg, err := LoadConfigFromEnv()
+	require.NoError(t, err)
 	assert.Equal(t, tc.wantRestatePort, cfg.RestatePort)
 	assert.Equal(t, tc.wantHealthPort, cfg.HealthPort)
 	assert.Equal(t, tc.wantPostgresSocketPath, cfg.PostgresSocketPath)

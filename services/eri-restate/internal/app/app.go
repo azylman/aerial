@@ -51,7 +51,7 @@ type Config struct {
 }
 
 // LoadConfigFromEnv loads configuration from environment variables with defaults.
-func LoadConfigFromEnv() Config {
+func LoadConfigFromEnv() (Config, error) {
 	restatePort := strings.TrimSpace(os.Getenv("RESTATE_PORT"))
 	if restatePort == "" {
 		restatePort = strings.TrimSpace(os.Getenv("PORT"))
@@ -65,7 +65,11 @@ func LoadConfigFromEnv() Config {
 		healthPort = "4028"
 	}
 
-	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), httpkit.BuildPostgresDSN(os.Getenv, "aerial")))
+	dsn, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), dsn))
 	pgSocketPath := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("POSTGRES_SOCKET_PATH"), pgproxy.DefaultSocketPath))
 	agentName := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("AGENT_NAME"), "aerial"))
 
@@ -75,7 +79,7 @@ func LoadConfigFromEnv() Config {
 		PostgresURL:        pgURL,
 		PostgresSocketPath: pgSocketPath,
 		AgentName:          agentName,
-	}
+	}, nil
 }
 
 // eriRestateDefinitions returns the fixed service set every eri-restate revision binds: the

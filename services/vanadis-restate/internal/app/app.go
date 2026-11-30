@@ -86,7 +86,7 @@ type Config struct {
 
 // LoadConfig loads configuration through getenv (getenv in main) with defaults. Environ is
 // left for main to fill from os.Environ.
-func LoadConfig(getenv func(string) string) Config {
+func LoadConfig(getenv func(string) string) (Config, error) {
 	restatePort := strings.TrimSpace(getenv("RESTATE_PORT"))
 	if restatePort == "" {
 		restatePort = strings.TrimSpace(getenv("PORT"))
@@ -105,7 +105,11 @@ func LoadConfig(getenv func(string) string) Config {
 		vanadisURL = "http://vanadis.aerial:4025"
 	}
 
-	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(getenv("DATABASE_URL"), getenv("POSTGRES_URL"), httpkit.BuildPostgresDSN(getenv, "aerial")))
+	dsn, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	if err != nil {
+		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(getenv("DATABASE_URL"), getenv("POSTGRES_URL"), dsn))
 	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(getenv("ERI_URL"), "http://eri.aerial")), "/")
 	restateIngressURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(getenv("RESTATE_INGRESS_URL"), "http://restate.aerial:8080")), "/")
 	natsURL := strings.TrimSpace(strutil.FirstNonEmpty(getenv("NATS_URL"), "nats://nats.aerial:4222"))
@@ -132,7 +136,7 @@ func LoadConfig(getenv func(string) string) Config {
 		ConfigPath:          configPath,
 		KubeAPIServer:       prstate.InClusterAPIServer(getenv("KUBERNETES_SERVICE_HOST"), getenv("KUBERNETES_SERVICE_PORT")),
 		FluxReceiverURL:     strings.TrimSpace(getenv("FLUX_RECEIVER_URL")),
-	}
+	}, nil
 }
 
 // bindRestateServices assembles the Restate worker server with Build and

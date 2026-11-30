@@ -26,8 +26,8 @@ func TestMain_Execution(t *testing.T) {
 		return tracing.Config{}, func() { flushes++ }
 	}
 
-	loadConfigFn = func(func(string) string) app.Config {
-		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025", GitHubAppID: "9991", GitHubAppInstallationID: "9992"}
+	loadConfigFn = func(func(string) string) (app.Config, error) {
+		return app.Config{HealthPort: "4026", RestatePort: "9080", VanadisURL: "http://vanadis.aerial:4025", GitHubAppID: "9991", GitHubAppInstallationID: "9992"}, nil
 	}
 
 	// 1. Success case: the owner and App IDs read at startup reach RunApp
@@ -63,6 +63,16 @@ func TestMain_Execution(t *testing.T) {
 		return nil
 	}
 	readFileFn = func(string) ([]byte, error) { return []byte("vanadis_restate: {}\n"), nil }
+	main()
+	assert.True(t, exited)
+	assert.False(t, ran)
+
+	// 4. Config load error exits before RunApp
+	exited = false
+	ran = false
+	loadConfigFn = func(func(string) string) (app.Config, error) {
+		return app.Config{}, errors.New("POSTGRES_PASSWORD is required when POSTGRES_HOST is set")
+	}
 	main()
 	assert.True(t, exited)
 	assert.False(t, ran)

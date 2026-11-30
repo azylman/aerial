@@ -386,7 +386,8 @@ func TestLoadConfig(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := LoadConfig(func(k string) string { return tc.env[k] })
+			got, err := LoadConfig(func(k string) string { return tc.env[k] })
+			require.NoError(t, err)
 			assert.Equal(t, tc.want, got)
 		})
 	}
