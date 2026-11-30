@@ -1,0 +1,449 @@
+package chaos
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestMain(m *testing.M) {
+	switch os.Getenv("FORGE_CHAOS_HELPER") {
+	case "healthy":
+		runHelperServer()
+		os.Exit(0)
+	case "exit":
+		fmt.Fprintln(os.Stderr, "helper exiting immediately")
+		os.Exit(1)
+	}
+	os.Exit(m.Run())
+}
+
+func runHelperServer() {
+	port := os.Getenv("HTTP_PORT")
+	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:"+port)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 2 * time.Second}
+	go func() {
+		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			fmt.Fprintln(os.Stderr, serveErr)
+		}
+	}()
+	fmt.Fprintln(os.Stdout, "helper ready")
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	<-sigCh
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if shutErr := srv.Shutdown(ctx); shutErr != nil {
+		fmt.Fprintln(os.Stderr, shutErr)
+	}
+}
+
+func newLoopbackTestClient(t *testing.T, timeout time.Duration) *http.Client {
+	t.Helper()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	c := srv.Client()
+	c.Timeout = timeout
+	return c
+}
+
+func TestCallbackServerFaultSequences(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		path           string
+		rule           FaultRule
+		requests       int
+		wantStatuses   []int
+		wantRetryAfter string
+	}{
+		{
+			name:         "503_twice_then_200",
+			path:         "/cb/503",
+			rule:         FaultRule{StatusSequence: []int{503, 503, 200}},
+			requests:     4,
+			wantStatuses: []int{503, 503, 200, 200},
+		},
+		{
+			name:           "429_with_retry_after_then_200",
+			path:           "/cb/429",
+			rule:           FaultRule{StatusSequence: []int{429}, RetryAfter: "2"},
+			requests:       2,
+			wantStatuses:   []int{429, 200},
+			wantRetryAfter: "2",
+		},
+		{
+			name:         "400_terminal_always_fails",
+			path:         "/cb/400",
+			rule:         FaultRule{TerminalStatus: http.StatusBadRequest},
+			requests:     2,
+			wantStatuses: []int{400, 400},
+		},
+		{
+			name:         "delay_and_custom_response_status",
+			path:         "/cb/delay",
+			rule:         FaultRule{Delay: 5 * time.Millisecond, ResponseStatus: http.StatusAccepted},
+			requests:     1,
+			wantStatuses: []int{202},
+		},
+		{
+			name:         "per_attempt_delays_and_zero_seq_entry",
+			path:         "/cb/per-attempt",
+			rule:         FaultRule{StatusSequence: []int{0}, Delays: []time.Duration{5 * time.Millisecond}},
+			requests:     1,
+			wantStatuses: []int{200},
+		},
+		{
+			name:           "default_error_response_status_with_retry_after",
+			path:           "/cb/err-default",
+			rule:           FaultRule{ResponseStatus: http.StatusServiceUnavailable, RetryAfter: "3"},
+			requests:       1,
+			wantStatuses:   []int{503},
+			wantRetryAfter: "3",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			cs, err := NewCallbackServer(ctx)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, cs.Close()) })
+
+			cs.SetRule(tc.path, tc.rule)
+			client := newLoopbackTestClient(t, 2*time.Second)
+
+			body := `{"dispatch_id":"disp-1","build_id":"bld-1","node_id":"node-a","kind":"code","attempt_context":{"attempt":1},"payload":{"repo":"aerial"}}`
+			gotStatuses := make([]int, 0, tc.requests)
+			for i := range tc.requests {
+				req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+tc.path, bytes.NewBufferString(body))
+				require.NoError(t, reqErr)
+				req.Header.Set("Idempotency-Key", "idem-1")
+				req.Header.Set("X-Trace", "trace-1")
+				resp, doErr := client.Do(req)
+				require.NoError(t, doErr)
+				require.NoError(t, resp.Body.Close())
+				gotStatuses = append(gotStatuses, resp.StatusCode)
+				if i == 0 && tc.wantRetryAfter != "" {
+					require.Equal(t, tc.wantRetryAfter, resp.Header.Get("Retry-After"))
+				}
+			}
+			require.Equal(t, tc.wantStatuses, gotStatuses)
+
+			recs, err := cs.WaitForDispatches(ctx, tc.path, tc.requests)
+			require.NoError(t, err)
+			require.Len(t, recs, tc.requests)
+			require.Equal(t, "idem-1", recs[0].IdempotencyKey)
+			require.Equal(t, "disp-1", recs[0].Payload.DispatchID)
+			require.Equal(t, "bld-1", recs[0].Payload.BuildID)
+			require.Equal(t, "node-a", recs[0].Payload.NodeID)
+			require.Equal(t, "code", recs[0].Payload.Kind)
+			require.Equal(t, "trace-1", recs[0].Headers.Get("X-Trace"))
+			require.Equal(t, tc.wantStatuses[0], recs[0].ResponseStatus)
+			require.Len(t, cs.Attempts(tc.path), tc.requests)
+		})
+	}
+}
+
+func TestCallbackServerBarriersHangAndWaiters(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	cs, err := NewCallbackServer(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cs.Close()) })
+
+	onEntered := make(chan struct{}, 1)
+	onResponded := make(chan struct{}, 1)
+	release := make(chan struct{})
+	cs.SetRule("/cb/barrier", FaultRule{
+		OnEntered:   onEntered,
+		Release:     release,
+		OnResponded: onResponded,
+	})
+
+	client := newLoopbackTestClient(t, 2*time.Second)
+	errCh := make(chan error, 1)
+	go func() {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/barrier", bytes.NewBufferString(`{"node_id":"n1"}`))
+		if reqErr != nil {
+			errCh <- reqErr
+			return
+		}
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			errCh <- doErr
+			return
+		}
+		errCh <- resp.Body.Close()
+	}()
+
+	<-onEntered
+	close(release)
+	<-onResponded
+	require.NoError(t, <-errCh)
+
+	// ClearRule falls back to default 200 OK.
+	cs.ClearRule("/cb/barrier")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/barrier", bytes.NewBufferString(`not-json`))
+	require.NoError(t, err)
+	resp, err := client.Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	// Hang rule holds until client context expires.
+	cs.SetRule("/cb/hang", FaultRule{HangCount: 1})
+	hangCtx, hangCancel := context.WithTimeout(ctx, 25*time.Millisecond)
+	defer hangCancel()
+	hangReq, err := http.NewRequestWithContext(hangCtx, http.MethodPost, cs.URL()+"/cb/hang", bytes.NewBufferString(`{}`))
+	require.NoError(t, err)
+	hangResp, err := client.Do(hangReq)
+	if hangResp != nil {
+		require.NoError(t, hangResp.Body.Close())
+	}
+	require.Error(t, err)
+
+	// Release and Delay context cancellation branches.
+	cs.SetRule("/cb/rel-cancel", FaultRule{Release: make(chan struct{})})
+	cs.SetRule("/cb/delay-cancel", FaultRule{Delay: 250 * time.Millisecond})
+	shortClient := newLoopbackTestClient(t, 20*time.Millisecond)
+	for _, p := range []string{"/cb/rel-cancel", "/cb/delay-cancel"} {
+		r, rErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+p, bytes.NewBufferString(`{}`))
+		require.NoError(t, rErr)
+		res, dErr := shortClient.Do(r)
+		if res != nil {
+			require.NoError(t, res.Body.Close())
+		}
+		require.Error(t, dErr)
+	}
+
+	// Non-POST returns 405 Method Not Allowed.
+	getReq, err := http.NewRequestWithContext(ctx, http.MethodGet, cs.URL()+"/cb/any", http.NoBody)
+	require.NoError(t, err)
+	getResp, err := client.Do(getReq)
+	require.NoError(t, err)
+	require.NoError(t, getResp.Body.Close())
+	require.Equal(t, http.StatusMethodNotAllowed, getResp.StatusCode)
+
+	// WaitForUniqueDispatches and WaitForDispatchesQuiet.
+	for _, key := range []string{"k1", "k1", "k2"} {
+		uReq, uErr := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/cb/uniq", bytes.NewBufferString(`{}`))
+		require.NoError(t, uErr)
+		uReq.Header.Set("Idempotency-Key", key)
+		uResp, dErr := client.Do(uReq)
+		require.NoError(t, dErr)
+		require.NoError(t, uResp.Body.Close())
+	}
+
+	uniqRecs, err := cs.WaitForUniqueDispatches(ctx, "/cb/uniq", 2, 10*time.Millisecond)
+	require.NoError(t, err)
+	require.Len(t, uniqRecs, 3)
+
+	quietRecs, err := cs.WaitForDispatchesQuiet(ctx, "/cb/uniq", 3, 10*time.Millisecond)
+	require.NoError(t, err)
+	require.Len(t, quietRecs, 3)
+
+	// Timeout branches for waiters.
+	tCtx, tCancel := context.WithTimeout(ctx, 15*time.Millisecond)
+	defer tCancel()
+	_, err = cs.WaitForDispatches(tCtx, "/cb/uniq", 99)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	tCtx2, tCancel2 := context.WithTimeout(ctx, 15*time.Millisecond)
+	defer tCancel2()
+	_, err = cs.WaitForDispatchesQuiet(tCtx2, "/cb/uniq", 3, 100*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	tCtx2b, tCancel2b := context.WithTimeout(ctx, 15*time.Millisecond)
+	defer tCancel2b()
+	_, err = cs.WaitForDispatchesQuiet(tCtx2b, "/cb/uniq", 99, 10*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	tCtx3, tCancel3 := context.WithTimeout(ctx, 15*time.Millisecond)
+	defer tCancel3()
+	_, err = cs.WaitForUniqueDispatches(tCtx3, "/cb/uniq", 5, 10*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	tCtx4, tCancel4 := context.WithTimeout(ctx, 15*time.Millisecond)
+	defer tCancel4()
+	_, err = cs.WaitForUniqueDispatches(tCtx4, "/cb/uniq", 2, 100*time.Millisecond)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestStartProcessAndLifecycle(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	exe, err := os.Executable()
+	require.NoError(t, err)
+
+	// Missing binary path fails.
+	_, err = StartProcess(ctx, ProcessConfig{})
+	require.Error(t, err)
+
+	// Non-existent binary fails.
+	_, err = StartProcess(ctx, ProcessConfig{BinaryPath: "/nonexistent/forge-bin"})
+	require.Error(t, err)
+
+	// Process exiting before becoming healthy fails fast with logs.
+	_, err = StartProcess(ctx, ProcessConfig{
+		BinaryPath:    exe,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=exit"},
+		HealthTimeout: 2 * time.Second,
+	})
+	require.ErrorContains(t, err, "exited before becoming healthy")
+
+	// Healthy process starts, exposes BaseURL/RestateURL/PID/Logs, and stops cleanly.
+	h, err := StartProcess(ctx, ProcessConfig{
+		BinaryPath:        exe,
+		WorkDir:           t.TempDir(),
+		DatabaseURL:       "postgres://localhost/forge",
+		NATSURL:           "nats://127.0.0.1:4222",
+		RestateIngressURL: "http://127.0.0.1:8080",
+		RestateAdminURL:   "http://127.0.0.1:9070",
+		ExtraEnv:          []string{"FORGE_CHAOS_HELPER=healthy"},
+		HealthTimeout:     3 * time.Second,
+	})
+	require.NoError(t, err)
+	require.Positive(t, h.PID())
+	require.Contains(t, h.BaseURL(), "http://127.0.0.1:")
+	require.Contains(t, h.RestateURL(), "http://127.0.0.1:")
+	require.NoError(t, h.Stop(ctx))
+	require.NoError(t, h.Wait())
+	require.Contains(t, h.Logs(), "helper ready")
+
+	// Kill and Stop with already-cancelled context.
+	h2, err := StartProcess(ctx, ProcessConfig{
+		BinaryPath:    exe,
+		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=healthy"},
+		HealthTimeout: 3 * time.Second,
+	})
+	require.NoError(t, err)
+	canceledCtx, cancelNow := context.WithCancel(ctx)
+	cancelNow()
+	require.NoError(t, h2.Stop(canceledCtx))
+	require.NoError(t, h2.Kill())
+}
+
+type mockCmdRunner struct {
+	listOut  string
+	listErr  error
+	buildErr error
+}
+
+func (m mockCmdRunner) Run(_ context.Context, _, _ string, args ...string) (string, error) {
+	if len(args) > 0 && args[0] == "list" {
+		return m.listOut, m.listErr
+	}
+	return "", m.buildErr
+}
+
+func TestResolveMainPackageAndBuild(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+
+	cases := []struct {
+		name    string
+		listOut string
+		listErr error
+		wantPkg string
+		wantErr string
+	}{
+		{
+			name:    "single_main",
+			listOut: "store example.com/forge/store\nmain example.com/forge/cmd/forge\n",
+			wantPkg: "example.com/forge/cmd/forge",
+		},
+		{
+			name:    "prefers_cmd_main",
+			listOut: "main example.com/forge\nmain example.com/forge/cmd/forge\n",
+			wantPkg: "example.com/forge/cmd/forge",
+		},
+		{
+			name:    "no_main",
+			listOut: "store example.com/forge/store\n",
+			wantErr: "no main package",
+		},
+		{
+			name:    "multiple_non_cmd_mains",
+			listOut: "main example.com/a\nmain example.com/b\n",
+			wantErr: "multiple main packages",
+		},
+		{
+			name:    "multiple_cmd_mains",
+			listOut: "main example.com/forge/cmd/a\nmain example.com/forge/cmd/b\n",
+			wantErr: "multiple main packages",
+		},
+		{
+			name:    "list_error",
+			listErr: errors.New("go list failed"),
+			wantErr: "list packages",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			pkg, err := resolveMainPackage(ctx, mockCmdRunner{listOut: tc.listOut, listErr: tc.listErr}, "/ws")
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantPkg, pkg)
+		})
+	}
+
+	// ResolveAndBuildBinary paths and OSCommandRunner.
+	out, err := (OSCommandRunner{}).Run(ctx, t.TempDir(), "echo", "ok")
+	require.NoError(t, err)
+	require.Contains(t, out, "ok")
+
+	badURLCtx, badURLCancel := context.WithTimeout(ctx, 20*time.Millisecond)
+	t.Cleanup(badURLCancel)
+	require.Error(t, waitHealthy(badURLCtx, nil, "http://\x7f", make(chan struct{})))
+
+	bin, err := ResolveAndBuildBinary(ctx, nil, "", "", "/prebuilt/forge")
+	require.NoError(t, err)
+	require.Equal(t, "/prebuilt/forge", bin)
+
+	_, err = ResolveAndBuildBinary(ctx, nil, "", "", "")
+	require.Error(t, err)
+
+	ws := t.TempDir()
+	_, err = ResolveAndBuildBinary(ctx, nil, ws, "", "")
+	require.Error(t, err)
+	bin, err = ResolveAndBuildBinary(ctx, mockCmdRunner{listOut: "main example.com/forge/cmd/forge\n"}, ws, "", "")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join(ws, "forge-bin"), bin)
+
+	_, err = ResolveAndBuildBinary(ctx, mockCmdRunner{buildErr: errors.New("compile failed")}, ws, "./cmd/forge", "")
+	require.ErrorContains(t, err, "build forge binary")
+}
