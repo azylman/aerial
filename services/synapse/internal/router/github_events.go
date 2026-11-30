@@ -382,16 +382,16 @@ func (s *RouterServer) sendOwnedCheckOutcome(ctx context.Context, res *ResolvedG
 // sendOwnedCheckPassed sends one passing check: the CI recovery verdict
 // with the recovery synchronize fact on a completed PR check, then the pass.
 // Legacy re-runs the open-PR auto-update cascade on a gate or RoboRev
-// success and on a recovered check_run success. Gate and RoboRev triggers
-// are stateless and go straight to RepoObject; only PRObject knows a check
-// recovered, so the recovery carries the policy and PRObject forwards the
-// trigger when it applies.
+// success and on a recovered check_run or workflow_run success. Gate and
+// RoboRev triggers are stateless and go straight to RepoObject; only PRObject
+// knows a check or workflow recovered, so the recovery carries the policy and
+// PRObject forwards the trigger when it applies.
 func (s *RouterServer) sendOwnedCheckPassed(ctx context.Context, res *ResolvedGitHubEvent, action, shaHandler string, base prwire.PREvent) error {
 	gateTrigger := ownedGateSuccessTrigger(res, action)
 	if action == ghStatusCompleted && res.PRNumber > 0 {
 		recovered := base
 		recovered.Facts = facts(ownedFact(res, ghActionSynchronize, prOpen))
-		if res.Event == ghEventCheckRun && !gateTrigger {
+		if (res.Event == ghEventCheckRun || res.Event == ghEventWorkflowRun) && !gateTrigger {
 			recovered.AutoUpdate = s.autoUpdatePolicy(strings.TrimSpace(res.Repo))
 		}
 		if err := s.sendOwnedPR(ctx, prwire.PRHandlerCIRecovered, recovered); err != nil {

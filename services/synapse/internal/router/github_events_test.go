@@ -572,10 +572,10 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			wantBodies: []string{`"facts":[{"event":"synchronize"`, `"check_name":"CI Gate"`, `"pr_number":42,"head_sha":"` + ownedHead + `","check_name":"CI Gate"`},
 		},
 		{
-			name: "pr workflow success never triggers the auto-update cascade", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventWorkflowRun,
+			name: "pr workflow success carries the auto-update policy for PRObject without direct cascade", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventWorkflowRun, cfg: Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
 			body:       workflowRunPayload("feat", "success", true),
 			wantPaths:  []string{ownedOther + "HandleCIRecovered/send", ownedOther + "HandleCheckPassed/send"},
-			wantBodies: []string{`"event":"synchronize"`, `"check_name":"CI"`},
+			wantBodies: []string{`"auto_update":{"authors":["dependabot[bot]"]}`, `"check_name":"CI"`},
 		},
 		{
 			name: "pending check records only its status", wantPRNumber: 42, event: ghEventCheckRun,
