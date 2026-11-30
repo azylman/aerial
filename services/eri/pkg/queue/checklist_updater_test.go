@@ -166,6 +166,96 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	}
 }
 
+func TestChecklistUpdater_ToolLatchAndThinkingFallback(t *testing.T) {
+	t.Parallel()
+
+	client := newFakeCardClient()
+	u := NewChecklistUpdater("chan-latch", nil,
+		WithChecklistCardClient(client),
+		WithChecklistCardKey("turn:t-latch"),
+		WithChecklistToolLatchDuration(50*time.Millisecond),
+	)
+	defer u.FlushAndStop(ChecklistOutcomeCompleted)
+
+	_, err := u.Apply(ChecklistInput{
+		Title: "Latch test",
+		Steps: []string{"Step 1", "Step 2"},
+		Start: 1,
+	})
+	require.NoError(t, err)
+
+	// SetThinkingIfIdle sets thinking indicator when no tool is active or latched.
+	u.SetThinkingIfIdle()
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
+	}, time.Second, 5*time.Millisecond)
+
+	// Starting a tool replaces thinking, and FinishToolActivity latches it before expiring to thinkingStatusLine.
+	u.SetFallbackStatusLine("⚡ Reading `sink.go`...")
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == "⚡ Reading `sink.go`..."
+	}, time.Second, 5*time.Millisecond)
+
+	u.FinishToolActivity()
+	u.FinishToolActivity() // re-arms existing latch timer
+	// Immediately after FinishToolActivity, tool remains latched.
+	p, ok := client.lastPatch()
+	require.True(t, ok)
+	require.NotNil(t, p.req.ToolLine)
+	assert.Equal(t, "⚡ Reading `sink.go`...", *p.req.ToolLine)
+
+	// After latch expiry, tool line automatically transitions to thinkingStatusLine.
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
+	}, time.Second, 5*time.Millisecond)
+
+	// Starting a new tool before latch expiry cancels the pending latch.
+	u.SetFallbackStatusLine("⚡ Executing `go test`...")
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == "⚡ Executing `go test`..."
+	}, time.Second, 5*time.Millisecond)
+	u.FinishToolActivity()
+	u.SetFallbackStatusLine("⚡ Editing `status_updater.go`...")
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == "⚡ Editing `status_updater.go`..."
+	}, time.Second, 5*time.Millisecond)
+	assert.Never(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
+	}, 80*time.Millisecond, 10*time.Millisecond)
+
+	// Edge cases: nil receiver, zero latch duration, and truncateWordRunes boundaries.
+	var nilUpdater *ChecklistUpdater
+	nilUpdater.FinishToolActivity()
+	nilUpdater.SetThinkingIfIdle()
+	assert.Equal(t, "", truncateWordRunes("hello", 0))
+	assert.Equal(t, "h", truncateWordRunes("hello", 1))
+	assert.Equal(t, "hello…", truncateWordRunes("hello world", 6))
+
+	uZero := NewChecklistUpdater("chan-zero", nil,
+		WithChecklistCardClient(client),
+		WithChecklistCardKey("turn:t-zero"),
+		WithChecklistToolLatchDuration(0),
+	)
+	defer uZero.FlushAndStop(ChecklistOutcomeCompleted)
+	uZero.FinishToolActivity()
+	uZero.SetThinkingIfIdle()
+	_, err = uZero.Apply(ChecklistInput{Title: "Zero latch", Steps: []string{"A", "B"}, Start: 1})
+	require.NoError(t, err)
+	uZero.SetFallbackStatusLine("⚡ Reading `a.go`...")
+	uZero.FinishToolActivity()
+	uZero.FinishToolActivity() // idempotent when already thinkingStatusLine
+	require.Eventually(t, func() bool {
+		p, ok := client.lastPatch()
+		return ok && p.cardKey == "turn:t-zero" && p.req.ToolLine != nil && *p.req.ToolLine == thinkingStatusLine
+	}, time.Second, 5*time.Millisecond)
+}
+
 func TestChecklistUpdater_SurfacesCardAPIErrors(t *testing.T) {
 	t.Parallel()
 

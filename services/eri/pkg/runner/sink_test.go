@@ -287,41 +287,65 @@ func TestBufferingTurnSink_WaitContextCancelled(t *testing.T) {
 
 func TestBufferingTurnSink_OnStepText(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name   string
-		events []purgeEvent
-		want   []string
-	}{
-		{
-			name:   "accumulates within step and resets on step start and tool call",
-			events: []purgeEvent{purgeDelta("Checking "), purgeDelta("logs."), purgeStep(2), purgeDelta("Reading "), purgeToolCall(), purgeDelta("Done.")},
-			want:   []string{"Checking ", "Checking logs.", "Reading ", "Done."},
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var got []string
-			sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
-				OnStepText: func(accumulated string) {
-					got = append(got, accumulated)
-				},
-			})
-			for _, ev := range tc.events {
-				switch ev.kind {
-				case "delta":
-					sink.OnTextDelta(ev.text)
-				case "toolCall":
-					sink.OnToolCall(ToolCall{Name: ev.text, Command: "bash"})
-				case "toolDone":
-					sink.OnToolCompleted(ToolCall{Name: ev.text}, "native", 10*time.Millisecond, ev.status)
-				case "step":
-					sink.OnStepStarted(ev.step)
-				}
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("OnStepText calls = %#v, want %#v", got, tc.want)
-			}
+
+	t.Run("commits trimmed accumulated text once on parent tool call before tool callbacks", func(t *testing.T) {
+		t.Parallel()
+		var order []string
+		var stepTexts []string
+		sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
+			OnStepText: func(accumulated string) {
+				stepTexts = append(stepTexts, accumulated)
+				order = append(order, "step:"+accumulated)
+			},
+			OnToolCall: func(name, _ string) {
+				order = append(order, "tool:"+name)
+			},
+			OnToolCallEvent: func(call ToolCall) {
+				order = append(order, "event:"+call.Name)
+			},
 		})
-	}
+		sink.OnTextDelta("  Checking ")
+		sink.OnTextDelta("logs.  ")
+		if len(stepTexts) != 0 {
+			t.Fatalf("streamed deltas must not fire OnStepText, got %#v", stepTexts)
+		}
+		sink.OnToolCall(ToolCall{Name: "read_file", Command: "app.log"})
+		// Empty/whitespace-only buffer on subsequent tool call must not fire OnStepText.
+		sink.OnTextDelta("   \n\t ")
+		sink.OnToolCall(ToolCall{Name: "grep_search", Command: "error"})
+		// Final response ending in OnResult must never fire OnStepText.
+		sink.OnTextDelta("All good!")
+		sink.OnResult(&TurnResult{Response: "All good!"})
+
+		wantStep := []string{"Checking logs."}
+		if !reflect.DeepEqual(stepTexts, wantStep) {
+			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, wantStep)
+		}
+		wantOrder := []string{"step:Checking logs.", "tool:read_file", "event:read_file", "tool:grep_search", "event:grep_search"}
+		if !reflect.DeepEqual(order, wantOrder) {
+			t.Errorf("callback order = %#v, want %#v", order, wantOrder)
+		}
+	})
+
+	t.Run("subagent tool calls do not flush or reset parent text", func(t *testing.T) {
+		t.Parallel()
+		var stepTexts []string
+		sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
+			OnStepText: func(accumulated string) {
+				stepTexts = append(stepTexts, accumulated)
+			},
+		})
+		sink.OnTextDelta("Investigating ")
+		sink.OnToolCall(ToolCall{Name: "read_file", ParentID: "subagent-1"})
+		if len(stepTexts) != 0 {
+			t.Fatalf("subagent tool call must not fire OnStepText, got %#v", stepTexts)
+		}
+		sink.OnTextDelta("cluster state.")
+		sink.OnToolCall(ToolCall{Name: "run_command", Command: "kubectl get pods"})
+
+		want := []string{"Investigating cluster state."}
+		if !reflect.DeepEqual(stepTexts, want) {
+			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, want)
+		}
+	})
 }

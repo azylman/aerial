@@ -91,6 +91,8 @@ type ChecklistUpdater struct {
 	items              []ChecklistItem
 	statusLine         string
 	fallbackStatusLine string
+	toolLatchDuration  time.Duration
+	toolLatchUntil     time.Time
 	active             bool
 	stopped            bool
 	finalized          bool
@@ -168,12 +170,21 @@ func WithChecklistSnapshot(snap *ChecklistSnapshot) ChecklistUpdaterOption {
 	}
 }
 
+// WithChecklistToolLatchDuration configures how long a completed tool label stays visible
+// before transitioning to the thinking indicator.
+func WithChecklistToolLatchDuration(d time.Duration) ChecklistUpdaterOption {
+	return func(u *ChecklistUpdater) {
+		u.toolLatchDuration = d
+	}
+}
+
 // NewChecklistUpdater constructs a per-turn checklist updater backed by eri's normalized card API.
 func NewChecklistUpdater(channelID string, onActivate func(), opts ...ChecklistUpdaterOption) *ChecklistUpdater {
 	u := &ChecklistUpdater{
-		channelID:   strings.TrimSpace(channelID),
-		onActivate:  onActivate,
-		patchNotify: make(chan struct{}, 1),
+		channelID:         strings.TrimSpace(channelID),
+		onActivate:        onActivate,
+		toolLatchDuration: DefaultStatusToolLatchDuration,
+		patchNotify:       make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -219,7 +230,7 @@ func sanitizeChecklistLine(raw string) string {
 		return ""
 	}
 	redacted := strings.Join(strings.Fields(delivery.RedactOutbound(raw)), " ")
-	return capChecklistRunes(redacted, MaxChecklistStatusLineRunes)
+	return truncateWordRunes(redacted, MaxChecklistStatusLineRunes)
 }
 
 func formatChecklistReply(ignoredAdd int, ignoredPositions []string) string {
@@ -324,6 +335,7 @@ func (u *ChecklistUpdater) applyMutationsLocked(input ChecklistInput, cleanedSte
 	if allChecklistItemsCompleted(u.items) {
 		u.statusLine = ""
 		u.fallbackStatusLine = ""
+		u.toolLatchUntil = time.Time{}
 	}
 	if u.startedAt.IsZero() {
 		u.startedAt = now
@@ -547,14 +559,76 @@ func (u *ChecklistUpdater) stopPatchLoop() {
 }
 
 func (u *ChecklistUpdater) runPatchLoop(ctx context.Context) {
+	var latchTimer *time.Timer
+	var latchCh <-chan time.Time
+	stopTimer := func() {
+		if latchTimer != nil {
+			latchTimer.Stop()
+			latchTimer = nil
+			latchCh = nil
+		}
+	}
+	defer stopTimer()
+
+	armLatch := func() {
+		u.mu.Lock()
+		until := u.toolLatchUntil
+		u.mu.Unlock()
+		if until.IsZero() {
+			stopTimer()
+			return
+		}
+		delay := time.Until(until)
+		if delay <= 0 {
+			stopTimer()
+			if u.expireToolLatch() {
+				u.syncActiveStepLines(ctx)
+			}
+			return
+		}
+		if latchTimer == nil {
+			latchTimer = time.NewTimer(delay)
+		} else {
+			if !latchTimer.Stop() {
+				select {
+				case <-latchTimer.C:
+				default:
+				}
+			}
+			latchTimer.Reset(delay)
+		}
+		latchCh = latchTimer.C
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-u.patchNotify:
 			u.syncActiveStepLines(ctx)
+			armLatch()
+		case <-latchCh:
+			latchTimer = nil
+			latchCh = nil
+			if u.expireToolLatch() {
+				u.syncActiveStepLines(ctx)
+			}
 		}
 	}
+}
+
+func (u *ChecklistUpdater) expireToolLatch() bool {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.stopped || u.finalized || u.handedOff || !u.active || u.toolLatchUntil.IsZero() {
+		return false
+	}
+	if time.Now().Before(u.toolLatchUntil) {
+		return false
+	}
+	u.toolLatchUntil = time.Time{}
+	u.fallbackStatusLine = thinkingStatusLine
+	return true
 }
 
 func (u *ChecklistUpdater) syncActiveStepLines(parentCtx context.Context) {
@@ -665,11 +739,62 @@ func (u *ChecklistUpdater) SetFallbackStatusLine(line string) {
 	}
 	trimmed := strings.TrimSpace(line)
 	u.mu.Lock()
-	if u.stopped || !u.active || u.fallbackStatusLine == trimmed {
+	if u.stopped || u.finalized || u.handedOff || !u.active {
+		u.mu.Unlock()
+		return
+	}
+	latchCleared := trimmed != "" && !u.toolLatchUntil.IsZero()
+	if latchCleared {
+		u.toolLatchUntil = time.Time{}
+	}
+	if u.fallbackStatusLine == trimmed && !latchCleared {
 		u.mu.Unlock()
 		return
 	}
 	u.fallbackStatusLine = trimmed
+	u.triggerPatchLoopLocked()
+	u.mu.Unlock()
+}
+
+// FinishToolActivity latches the current tool status line for toolLatchDuration before
+// transitioning to the thinking indicator.
+func (u *ChecklistUpdater) FinishToolActivity() {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	if u.stopped || u.finalized || u.handedOff || !u.active {
+		u.mu.Unlock()
+		return
+	}
+	if u.fallbackStatusLine == thinkingStatusLine {
+		u.toolLatchUntil = time.Time{}
+		u.mu.Unlock()
+		return
+	}
+	if u.toolLatchDuration <= 0 || u.fallbackStatusLine == "" {
+		u.toolLatchUntil = time.Time{}
+		u.fallbackStatusLine = thinkingStatusLine
+		u.triggerPatchLoopLocked()
+		u.mu.Unlock()
+		return
+	}
+	u.toolLatchUntil = time.Now().Add(u.toolLatchDuration)
+	u.triggerPatchLoopLocked()
+	u.mu.Unlock()
+}
+
+// SetThinkingIfIdle sets the thinking indicator when no tool activity is active or latched.
+func (u *ChecklistUpdater) SetThinkingIfIdle() {
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	if u.stopped || u.finalized || u.handedOff || !u.active || u.fallbackStatusLine != "" || !u.toolLatchUntil.IsZero() {
+		u.mu.Unlock()
+		return
+	}
+	u.fallbackStatusLine = thinkingStatusLine
 	u.triggerPatchLoopLocked()
 	u.mu.Unlock()
 }
@@ -730,6 +855,7 @@ func (u *ChecklistUpdater) Detach() bool {
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
+	u.toolLatchUntil = time.Time{}
 	u.mu.Unlock()
 	u.stopPatchLoop()
 	return true
@@ -755,6 +881,7 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 	u.stopped = true
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
+	u.toolLatchUntil = time.Time{}
 	u.mu.Unlock()
 	u.stopPatchLoop()
 	if hadLiveLines && activeIdx >= 0 && client != nil && cardKey != "" {
@@ -793,6 +920,7 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 	}
 	u.statusLine = ""
 	u.fallbackStatusLine = ""
+	u.toolLatchUntil = time.Time{}
 	active := u.active
 	var req eriwire.UpsertCardRequest
 	if active {

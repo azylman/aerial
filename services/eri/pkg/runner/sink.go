@@ -148,6 +148,18 @@ func (s *BufferingTurnSink) resetIntermediateBuffer() {
 	s.mu.Unlock()
 }
 
+func (s *BufferingTurnSink) takeStepTextAndReset() string {
+	s.mu.Lock()
+	trimmed := strings.TrimSpace(s.builder.String())
+	if trimmed != "" || s.emittedAny {
+		s.purgedIntermediate = true
+	}
+	s.builder.Reset()
+	s.emittedAny = false
+	s.mu.Unlock()
+	return trimmed
+}
+
 func (s *BufferingTurnSink) OnTurnStarted() { runHook0(s.cfg.OnTurnStarted) }
 func (s *BufferingTurnSink) OnThinking()    { runHook0(s.cfg.OnThinking) }
 
@@ -158,7 +170,9 @@ func (s *BufferingTurnSink) OnStepStarted(stepIndex int) {
 
 func (s *BufferingTurnSink) OnToolCall(call ToolCall) {
 	if call.ParentID == "" {
-		s.resetIntermediateBuffer()
+		if stepText := s.takeStepTextAndReset(); stepText != "" {
+			runHook(s.cfg.OnStepText, stepText)
+		}
 	}
 	runHook2(s.cfg.OnToolCall, call.Name, call.Command)
 	if s.cfg.OnToolCallEvent != nil {
@@ -185,10 +199,8 @@ func (s *BufferingTurnSink) OnSkillActivated(skillName, source string) {
 func (s *BufferingTurnSink) OnTextDelta(delta string) {
 	s.mu.Lock()
 	s.builder.WriteString(delta)
-	text := s.builder.String()
 	s.mu.Unlock()
 	runHook(s.cfg.OnTextDelta, delta)
-	runHook(s.cfg.OnStepText, text)
 }
 
 func (s *BufferingTurnSink) OnResult(res *TurnResult) {

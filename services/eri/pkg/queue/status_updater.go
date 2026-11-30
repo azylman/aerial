@@ -37,6 +37,9 @@ const verbExecuting = "Executing"
 // fallbackToolLabel names a tool whose name is empty after prefix stripping.
 const fallbackToolLabel = "tool"
 
+// thinkingStatusLine is shown on dual-line cards during thinking/responding gaps once any latched tool expires.
+const thinkingStatusLine = "💭 Thinking..."
+
 const (
 	DefaultStatusTickerInterval     = 1500 * time.Millisecond
 	DefaultStatusDebounceDelay      = 1500 * time.Millisecond
@@ -91,6 +94,35 @@ func truncateRunes(s string, maxRunes int) string {
 		return s
 	}
 	return string(runes[:maxRunes])
+}
+
+func truncateWordRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return string(runes[:maxRunes])
+	}
+	limit := maxRunes - 1
+	if runes[limit] == ' ' {
+		if trimmed := strings.TrimRight(string(runes[:limit]), " "); trimmed != "" {
+			return trimmed + "…"
+		}
+	}
+	clipped := runes[:limit]
+	for i, r := range slices.Backward(clipped) {
+		if r == ' ' {
+			if trimmed := strings.TrimRight(string(clipped[:i]), " "); trimmed != "" {
+				return trimmed + "…"
+			}
+			break
+		}
+	}
+	return string(clipped) + "…"
 }
 
 // FormatToolActivity dynamically formats a live tool activity label without an elapsed-seconds suffix.
@@ -349,7 +381,7 @@ func (u *StatusUpdater) SetStatusLine(text string) {
 	if u == nil || !u.enabled {
 		return
 	}
-	cleaned := truncateRunes(strings.Join(strings.Fields(delivery.RedactOutbound(text)), " "), MaxStatusTextLength)
+	cleaned := truncateWordRunes(strings.Join(strings.Fields(delivery.RedactOutbound(text)), " "), MaxStatusTextLength)
 	u.mu.Lock()
 	if u.disabled || u.statusLine == cleaned {
 		u.mu.Unlock()
@@ -502,8 +534,13 @@ func (u *StatusUpdater) currentDualLinesLocked() (string, string) {
 	if u.statusLine != "" {
 		proseLine = u.statusLine
 	}
-	if u.activeTool != "" {
+	switch {
+	case u.activeTool != "":
 		toolLine = FormatToolActivity(u.activeTool, u.activeCommand)
+	case u.lastCompletedTool != "" && time.Since(u.lastCompletedAt) < u.toolLatchDuration:
+		toolLine = FormatToolActivity(u.lastCompletedTool, u.lastCompletedCommand)
+	case u.phase == phaseThinking || u.phase == phaseResponding || u.lastCompletedTool != "":
+		toolLine = thinkingStatusLine
 	}
 	return proseLine, toolLine
 }

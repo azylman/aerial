@@ -219,14 +219,19 @@ func TestDiscordTurnSink_StatusUpdaterLifecycle(t *testing.T) {
 	sink.OnThinking()
 	assertUpdater("thinking", "thinking", "", "")
 	updater.mu.Lock()
-	if got := updater.statusLine; got != "Streaming response token" {
-		t.Errorf("[step_text] statusLine = %q, want %q", got, "Streaming response token")
+	if got := updater.statusLine; got != "" {
+		t.Errorf("[step_text before tool call] statusLine = %q, want empty", got)
 	}
 	updater.mu.Unlock()
 	sink.OnTextDelta("   \n\t  ")
 	assertUpdater("whitespace_delta", "thinking", "", "")
 	sink.OnToolCall(runner.ToolCall{Name: "get_me", Command: ""})
 	assertUpdater("tool_call", "tool", "get_me", "")
+	updater.mu.Lock()
+	if got := updater.statusLine; got != "Streaming response token" {
+		t.Errorf("[step_text committed on tool call] statusLine = %q, want %q", got, "Streaming response token")
+	}
+	updater.mu.Unlock()
 	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 50*time.Millisecond, "error")
 	assertUpdater("tool_error", "thinking", "", "")
 
@@ -246,15 +251,21 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	defer cu.FlushAndStop(ChecklistOutcomeCompleted)
 
 	sink := newDiscordTurnSink(nil, cu)
+	assertState := func(label, wantStatus, wantFallback string, wantLatched bool) {
+		t.Helper()
+		cu.mu.Lock()
+		gotStatus, gotFallback, gotLatched := cu.statusLine, cu.fallbackStatusLine, !cu.toolLatchUntil.IsZero()
+		cu.mu.Unlock()
+		if gotStatus != wantStatus || gotFallback != wantFallback || gotLatched != wantLatched {
+			t.Errorf("%s: statusLine=%q fallback=%q latched=%v, want %q / %q / %v",
+				label, gotStatus, gotFallback, gotLatched, wantStatus, wantFallback, wantLatched)
+		}
+	}
 
 	// Pre-activation prose is buffered; pre-activation tool calls remain ignored.
 	sink.OnTextDelta("Opening step prose")
 	sink.OnToolCall(runner.ToolCall{ID: "pre-1", Name: "edit_file", Command: "app.go"})
-	cu.mu.Lock()
-	if cu.statusLine != "Opening step prose" || cu.fallbackStatusLine != "" {
-		t.Fatalf("expected pre-activation prose buffered and tool ignored, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("pre-activation", "Opening step prose", "", false)
 
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
@@ -264,55 +275,33 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 		t.Fatalf("expected initial Apply() upsert to include buffered prose, got %+v", initialUpsert.Steps)
 	}
 
-	// Step text populates statusLine.
+	// Step text is buffered until the next parent tool call commits it.
 	sink.OnTextDelta("Checking logs")
-	cu.mu.Lock()
-	if cu.statusLine != "Checking logs" {
-		t.Errorf("statusLine = %q, want %q", cu.statusLine, "Checking logs")
-	}
-	cu.mu.Unlock()
+	assertState("before tool call", "Opening step prose", "", false)
 
-	// Checklist self-calls (both prefixed and agy call_mcp_tool form) do not clobber statusLine or set fallbackStatusLine.
+	// Checklist self-calls commit buffered prose without setting fallbackStatusLine.
 	sink.OnToolCall(runner.ToolCall{Name: "mcp_checklist_progress_checklist", Command: ""})
 	sink.OnToolCall(runner.ToolCall{Name: "call_mcp_tool", Command: "progress_checklist"})
-	cu.mu.Lock()
-	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
-		t.Errorf("self-call mutated status: %q / %q", cu.statusLine, cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("self-call", "Checking logs", "", false)
+	sink.OnThinking()
+	assertState("idle thinking", "Checking logs", thinkingStatusLine, false)
 
 	// Normal tool call sets fallbackStatusLine while preserving existing prose statusLine.
 	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "/repo/app.go"})
-	cu.mu.Lock()
-	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "⚡ Editing `app.go`..." {
-		t.Errorf("after OnToolCall: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("after OnToolCall", "Checking logs", "⚡ Editing `app.go`...", false)
 
-	// Tool completion clears fallbackStatusLine so it never looks stale while preserving prose statusLine.
+	// Tool completion latches fallbackStatusLine with a non-zero latch deadline while preserving prose statusLine.
 	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
-	cu.mu.Lock()
-	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
-		t.Errorf("after OnToolCompleted: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("after OnToolCompleted", "Checking logs", "⚡ Editing `app.go`...", true)
 
 	// Parallel same-name calls match by call ID so completing the first keeps the second active.
 	sink.OnToolCall(runner.ToolCall{ID: "r1", Name: "read_file", Command: "/repo/a.go"})
 	sink.OnToolCall(runner.ToolCall{ID: "r2", Name: "read_file", Command: "/repo/b.go"})
 	sink.OnToolCompleted(runner.ToolCall{Name: "mcp_checklist_progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
 	sink.OnToolCompleted(runner.ToolCall{ID: "r1", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
-	cu.mu.Lock()
-	if cu.fallbackStatusLine != "⚡ Reading `b.go`..." {
-		t.Errorf("after first same-name parallel tool completed: fallback=%q, want %q", cu.fallbackStatusLine, "⚡ Reading `b.go`...")
-	}
-	cu.mu.Unlock()
+	assertState("after first same-name parallel tool", "Checking logs", "⚡ Reading `b.go`...", false)
 	sink.OnToolCompleted(runner.ToolCall{ID: "r2", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
-	cu.mu.Lock()
-	if cu.fallbackStatusLine != "" {
-		t.Errorf("after final same-name parallel tool completed: fallback=%q, want empty", cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("after final same-name parallel tool", "Checking logs", "⚡ Reading `b.go`...", true)
 
 	// MCP call completing under its canonical name does not evict a later native tool,
 	// and a completion for a pre-activation tool does not evict unrelated active tools.
@@ -320,25 +309,14 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	sink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "go test"})
 	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 10*time.Millisecond, "ok")
 	sink.OnToolCompleted(runner.ToolCall{ID: "pre-1", Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
-	cu.mu.Lock()
-	if cu.fallbackStatusLine != "⚡ Executing `go test`..." {
-		t.Errorf("after MCP + pre-activation completion: fallback=%q, want %q", cu.fallbackStatusLine, "⚡ Executing `go test`...")
-	}
-	cu.mu.Unlock()
+	assertState("after MCP + pre-activation completion", "Checking logs", "⚡ Executing `go test`...", false)
 	sink.OnToolCompleted(runner.ToolCall{Name: "run_command"}, "native", 10*time.Millisecond, "ok")
-	cu.mu.Lock()
-	if cu.fallbackStatusLine != "" {
-		t.Errorf("after run_command completed: fallback=%q, want empty", cu.fallbackStatusLine)
-	}
-	cu.mu.Unlock()
+	assertState("after run_command completed", "Checking logs", "⚡ Executing `go test`...", true)
 
-	// Newer prose replaces the previous statusLine.
+	// Newer prose replaces the previous statusLine once committed by a tool call.
 	sink.OnTextDelta("Running unit tests")
-	cu.mu.Lock()
-	if cu.statusLine != "Running unit tests" {
-		t.Errorf("after newer OnTextDelta: statusLine=%q, want %q", cu.statusLine, "Running unit tests")
-	}
-	cu.mu.Unlock()
+	sink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "go test ./..."})
+	assertState("after newer prose + tool call", "Running unit tests", "⚡ Executing `go test ./...`...", false)
 }
 
 func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) {
