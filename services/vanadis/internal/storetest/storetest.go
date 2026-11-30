@@ -16,6 +16,7 @@ type Store struct {
 	Builds                        map[string]model.VanadisBuild
 	Chunks                        map[string][]model.VanadisChunk
 	GetErr, ListErr, PreRecordErr error
+	UpdateActiveStepErr           error
 }
 
 // New returns an empty Store with initialized maps.
@@ -101,6 +102,23 @@ func (s *Store) PreRecordChunkPR(_ context.Context, chunkID, repo string, prNumb
 		}
 	}
 	return nil
+}
+
+// UpdateChunkActiveStep updates the active_step for a chunk.
+func (s *Store) UpdateChunkActiveStep(_ context.Context, chunkID, activeStep string) error {
+	if s.UpdateActiveStepErr != nil {
+		return s.UpdateActiveStepErr
+	}
+	for buildID, chunks := range s.Chunks {
+		for i, c := range chunks {
+			if c.ID == chunkID {
+				c.ActiveStep = activeStep
+				s.Chunks[buildID][i] = c
+				return nil
+			}
+		}
+	}
+	return model.ErrChunkNotFound
 }
 
 // Build returns a tier-2 build.

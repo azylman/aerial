@@ -686,3 +686,80 @@ func TestPostgresVanadisStore_SteerChunk(t *testing.T) {
 		})
 	}
 }
+
+func TestIncrementBuildSinkSeq(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		buildID   string
+		db        bmFixture
+		wantSeq   int64
+		wantErr   string
+		wantErrIs error
+	}{
+		{name: "nil db", buildID: "b1", db: bmFixture{nilDB: true}, wantErr: "database connection is nil"},
+		{name: "empty build id", buildID: "   ", wantErr: "build id cannot be empty"},
+		{name: "build not found", buildID: "b-missing", wantErrIs: ErrBuildNotFound},
+		{name: "query error", buildID: "b1", db: bmFixture{closed: true}, wantErr: "increment build sink seq"},
+		{name: "increments from zero to one", buildID: "b1", db: bmFixture{builds: bmBuilds("running")}, wantSeq: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := bmOpen(t, tc.db)
+			seq, err := st.IncrementBuildSinkSeq(context.Background(), tc.buildID)
+			assertMutateErr(t, err, tc.wantErrIs, tc.wantErr)
+			if tc.wantErrIs == nil && tc.wantErr == "" {
+				if seq != tc.wantSeq {
+					t.Errorf("IncrementBuildSinkSeq = %d, want %d", seq, tc.wantSeq)
+				}
+				seq2, err2 := st.IncrementBuildSinkSeq(context.Background(), tc.buildID)
+				if err2 != nil || seq2 != tc.wantSeq+1 {
+					t.Errorf("second IncrementBuildSinkSeq = (%d, %v), want (%d, nil)", seq2, err2, tc.wantSeq+1)
+				}
+				if got := loadBuild(t, pool, tc.buildID).SinkRequestedSeq; got != tc.wantSeq+1 {
+					t.Errorf("persisted SinkRequestedSeq = %d, want %d", got, tc.wantSeq+1)
+				}
+			}
+		})
+	}
+}
+
+func TestCreateGetBuild_CardFields(t *testing.T) {
+	t.Parallel()
+	st := openStoreOnly(t)
+	build := model.VanadisBuild{
+		ID:               "b-card-1",
+		ThreadID:         "th-1",
+		Title:            "Card Build",
+		Objective:        "Verify card fields",
+		CardKey:          "build:b-card-1",
+		SinkRequestedSeq: 3,
+	}
+	chunks := []model.VanadisChunk{
+		{
+			ID:           "c-card-1",
+			BuildID:      "b-card-1",
+			ChunkIndex:   0,
+			Mode:         "pr",
+			Repo:         "aerial",
+			Title:        "Chunk 1",
+			Instructions: "Do work",
+			DependsOn:    []string{},
+			ActiveStep:   "Running unit tests",
+		},
+	}
+	if err := st.CreateBuild(context.Background(), build, chunks); err != nil {
+		t.Fatalf("CreateBuild: %v", err)
+	}
+	gotB, gotC, err := st.GetBuild(context.Background(), "b-card-1")
+	if err != nil {
+		t.Fatalf("GetBuild: %v", err)
+	}
+	if gotB.CardKey != "build:b-card-1" || gotB.SinkRequestedSeq != 3 {
+		t.Errorf("GetBuild card fields = (%q, %d), want (%q, %d)", gotB.CardKey, gotB.SinkRequestedSeq, "build:b-card-1", 3)
+	}
+	if len(gotC) != 1 || gotC[0].ActiveStep != "Running unit tests" {
+		t.Errorf("GetBuild chunk active_step = %+v, want %q", gotC, "Running unit tests")
+	}
+}

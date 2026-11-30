@@ -252,6 +252,13 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 			payload:  HaroOneShotJobArgs{ThreadID: "t1", Prompt: "p1", RunAt: fixedTime},
 			wantJSON: `{"thread_id":"t1","prompt":"p1","run_at":"2026-11-14T16:00:00Z"}`,
 		},
+		{
+			name: "CardSyncPoke",
+			payload: CardSyncPoke{
+				CardKey: "build:b-1", Agent: "aerial", ChannelID: "ch-1", BuildID: "b-1", LegacyMessageID: "m-1", Source: "vanadis",
+			},
+			wantJSON: `{"card_key":"build:b-1","agent":"aerial","channel_id":"ch-1","build_id":"b-1","legacy_message_id":"m-1","source":"vanadis"}`,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -262,6 +269,33 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 			}
 			if string(b) != tc.wantJSON {
 				t.Errorf("%s wire JSON mismatch:\ngot:  %s\nwant: %s", tc.name, string(b), tc.wantJSON)
+			}
+		})
+	}
+}
+
+func TestCardSyncSubject(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		cardKey  string
+		wantSubj string
+		wantSpan string
+	}{
+		{name: "build key", cardKey: "build:build-123", wantSubj: "aerial.coalesced.card.build_build-123", wantSpan: "aerial.coalesced.card.*"},
+		{name: "checklist key", cardKey: "checklist:aerial:ch-42", wantSubj: "aerial.coalesced.card.checklist_aerial_ch-42", wantSpan: "aerial.coalesced.card.*"},
+		{name: "empty key", cardKey: "", wantSubj: "aerial.coalesced.card.unknown", wantSpan: "aerial.coalesced.card.*"},
+		{name: "wildcards and dots sanitized", cardKey: "a.b*c>d", wantSubj: "aerial.coalesced.card.a_b_c_d", wantSpan: "aerial.coalesced.card.*"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := CardSyncSubject(tc.cardKey)
+			if got != tc.wantSubj {
+				t.Errorf("CardSyncSubject(%q) = %q, want %q", tc.cardKey, got, tc.wantSubj)
+			}
+			if gotSpan := SpanSubject(got); gotSpan != tc.wantSpan {
+				t.Errorf("SpanSubject(%q) = %q, want %q", got, gotSpan, tc.wantSpan)
 			}
 		})
 	}

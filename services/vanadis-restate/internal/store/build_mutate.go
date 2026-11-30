@@ -503,3 +503,25 @@ func reindexRemainingChunks(ctx context.Context, tx pgx.Tx, buildID string, chun
 	}
 	return nil
 }
+
+// IncrementBuildSinkSeq atomically increments sink_requested_seq for a build and
+// returns the new sequence number.
+func (s *Store) IncrementBuildSinkSeq(ctx context.Context, buildID string) (int64, error) {
+	if s == nil || s.db == nil {
+		return 0, errors.New("database connection is nil")
+	}
+	buildID = strings.TrimSpace(buildID)
+	if buildID == "" {
+		return 0, errors.New("build id cannot be empty")
+	}
+	const q = `UPDATE vanadis_builds SET sink_requested_seq = sink_requested_seq + 1, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING sink_requested_seq;`
+	var seq int64
+	err := s.db.QueryRow(ctx, q, buildID).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrBuildNotFound
+	}
+	if err != nil {
+		return 0, fmt.Errorf("increment build sink seq %s: %w", buildID, err)
+	}
+	return seq, nil
+}
