@@ -1295,7 +1295,7 @@ func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
 		return "", 2, errors.New("detected RT0016 non-determinism error during always-replay")
 	}
 	if !raceRan {
-		return "always-replay passed (go test -race skipped: WorkspaceDir not configured)", 2, nil
+		return "", 2, errors.New("always-replay passed, but go test -race was skipped: WorkspaceDir not configured")
 	}
 	return "go test -race and always-replay passed", 2, nil
 }

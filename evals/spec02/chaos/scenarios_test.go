@@ -900,6 +900,11 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 		_, _, runErr = sr.runD9(t.Context())
 		require.Error(t, runErr)
 		require.Contains(t, runErr.Error(), "RT0016")
+
+		// Even when always-replay succeeds with clean logs, D9 must fail if WorkspaceDir is unset (race test skipped).
+		cluster.logs = ""
+		_, _, noWorkspaceErr := sr.runD9(t.Context())
+		require.ErrorContains(t, noWorkspaceErr, "go test -race was skipped")
 	})
 
 	t.Run("ensure_event_bus_nil_publisher", func(t *testing.T) {
