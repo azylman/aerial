@@ -5,6 +5,15 @@ import (
 	"testing"
 )
 
+func findArgPair(args []string, a, b string) int {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == a && args[i+1] == b {
+			return i
+		}
+	}
+	return -1
+}
+
 func countFlag(args []string, flag string) int {
 	n := 0
 	for _, a := range args {
@@ -42,7 +51,6 @@ func TestBuildBwrapArgs(t *testing.T) {
 				"--unshare-pid",
 				"--die-with-parent",
 				"--new-session",
-				"--tmpfs /",
 				"--ro-bind-try /usr /usr",
 				"--ro-bind-try /etc /etc",
 				"--dev /dev",
@@ -124,6 +132,11 @@ func TestBuildBwrapArgs(t *testing.T) {
 					t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
 				}
 			}
+			rootIdx := findArgPair(args, "--tmpfs", "/")
+			usrIdx := findArgPair(args, "--ro-bind-try", "/usr")
+			if rootIdx < 0 || usrIdx < 0 || rootIdx >= usrIdx {
+				t.Fatalf("expected --tmpfs / before --ro-bind-try /usr in %v", args)
+			}
 			if strings.Contains(joined, "--unshare-net") {
 				t.Fatalf("bwrap args must not unshare network:\n%s", joined)
 			}
@@ -168,6 +181,20 @@ func TestBuildBwrapArgsEnvAllowlist(t *testing.T) {
 	}
 	if strings.Contains(joined, "--ro-bind /etc/ssl/certs") {
 		t.Fatalf("did not expect --ro-bind for unmasked SSL_CERT_DIR in %s", joined)
+	}
+	// SSL_CERT_FILE outside both bound system dirs and masked prefixes must still be rebound.
+	t.Setenv("SSL_CERT_FILE", "/certs/ca.pem")
+	customCertArgs, customCertErr := BuildBwrapArgs(
+		SterilePaths{ShareDir: "/tmp/share", WorkspaceDir: "/tmp/ws"},
+		TrialConfig{Engine: "agy"},
+		"/tmp/eval-runner",
+		[]string{"--inner"},
+	)
+	if customCertErr != nil {
+		t.Fatalf("BuildBwrapArgs() custom SSL_CERT_FILE error = %v", customCertErr)
+	}
+	if !strings.Contains(strings.Join(customCertArgs, " "), "--ro-bind /certs/ca.pem /certs/ca.pem") {
+		t.Fatalf("expected --ro-bind for custom SSL_CERT_FILE in %v", customCertArgs)
 	}
 	// Exact masked root GOMODCACHE=/data must not be rebound.
 	t.Setenv("GOMODCACHE", "/data")

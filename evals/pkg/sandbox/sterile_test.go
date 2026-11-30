@@ -265,21 +265,9 @@ func TestPrepareSterileTreeErrors(t *testing.T) {
 		t.Fatal("expected error for empty TrialConfig")
 	}
 
-	outDir := filepath.Join(t.TempDir(), "trial")
-	_, err := PrepareSterileTree(TrialConfig{
-		Engine:          "agy",
-		Mode:            ModeControl,
-		SpecPath:        "/nonexistent/spec.md",
-		OutputDir:       outDir,
-		SourceAerialDir: "/nonexistent/aerial",
-	})
-	if err == nil {
-		t.Fatal("expected error for missing source aerial directory")
-	}
-
-	// Missing spec file after rules/skills copy succeeds.
+	// Missing spec file fails before copying.
 	srcAerial := createFakeAerialSource(t)
-	_, err = PrepareSterileTree(TrialConfig{
+	_, err := PrepareSterileTree(TrialConfig{
 		Engine:          "agy",
 		Mode:            ModeControl,
 		SpecPath:        "/nonexistent/spec.md",

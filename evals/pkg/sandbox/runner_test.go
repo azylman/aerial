@@ -388,8 +388,9 @@ func TestRunTrial(t *testing.T) {
 	if res.ExitCode != 0 || res.SkillSHA == "" || len(res.SymlinkedSkills) != 2 {
 		t.Fatalf("unexpected TrialResult: %+v", res)
 	}
-	if !strings.Contains(strings.Join(capturedBwrap, " "), "--inner") {
-		t.Fatalf("expected --inner in bwrap args: %v", capturedBwrap)
+	joinedBwrap := strings.Join(capturedBwrap, " ")
+	if !strings.Contains(joinedBwrap, "--inner") || !strings.Contains(joinedBwrap, "--skill-sha "+res.SkillSHA) {
+		t.Fatalf("expected --inner and --skill-sha %s in bwrap args: %v", res.SkillSHA, capturedBwrap)
 	}
 
 	// Verify fallback TrialResult when ExecBwrap fails without writing workspace result.
@@ -518,7 +519,7 @@ func TestRunTrialErrorsAndDefaults(t *testing.T) {
 		t.Fatalf("RunTrial with optional flags failed: res=%+v err=%v", optRes, optErr)
 	}
 	joinedOpt := strings.Join(optBwrapArgs, " ")
-	for _, want := range []string{"--model claude-sonnet", "--auth-file /secrets/claude", "--ro-bind /bin/eval-runner /run/eval-runner"} {
+	for _, want := range []string{"--model claude-sonnet", "--auth-file /secrets/claude", "--timeout 30m0s", "--ro-bind /bin/eval-runner /run/eval-runner"} {
 		if !strings.Contains(joinedOpt, want) {
 			t.Fatalf("expected %q in bwrap args: %s", want, joinedOpt)
 		}
@@ -894,7 +895,8 @@ func TestRunInnerDaemonEnvAndClaudeAuth(t *testing.T) {
 	}
 
 	// Verify missing claude auth file returns an error before spawning.
-	if _, authErr := RunInner(context.Background(), InnerConfig{
+	missingPoolCalled := false
+	_, authErr := RunInner(context.Background(), InnerConfig{
 		Engine:       "claude",
 		Mode:         ModeControl,
 		WorkspaceDir: ws,
@@ -905,9 +907,17 @@ func TestRunInnerDaemonEnvAndClaudeAuth(t *testing.T) {
 		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
 			return &fakeSyncer{}, nil
 		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			missingPoolCalled = true
+			return &fakePoolRunner{}
+		},
 		ClearHooks: func(_, _ string) error { return nil },
-	}); authErr == nil {
-		t.Fatal("expected error when claude AuthFilePath does not exist")
+	})
+	if authErr == nil || !strings.Contains(authErr.Error(), "seed claude credentials") {
+		t.Fatalf("expected seed claude credentials error, got %v", authErr)
+	}
+	if missingPoolCalled {
+		t.Fatal("expected NewPool not to be called when claude AuthFilePath does not exist")
 	}
 
 	// Verify agy engine receives GEMINI_API_KEY and omits ANTHROPIC_API_KEY.

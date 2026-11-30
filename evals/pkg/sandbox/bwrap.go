@@ -31,14 +31,26 @@ var maskedPrefixes = []string{
 	"/var/run/secrets",
 }
 
+var systemROBindPrefixes = []string{
+	"/usr",
+	"/bin",
+	"/sbin",
+	"/lib",
+	"/lib64",
+	"/etc",
+	"/opt",
+	"/nix",
+	"/var/lib",
+}
+
 func isMaskedRoot(p string) bool {
 	return slices.Contains(maskedPrefixes, filepath.Clean(p))
 }
 
-func isUnderMaskedSubpath(p string) bool {
+func isCoveredBySystemBind(p string) bool {
 	clean := filepath.Clean(p)
-	for _, prefix := range maskedPrefixes {
-		if strings.HasPrefix(clean, prefix+"/") {
+	for _, prefix := range systemROBindPrefixes {
+		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
 			return true
 		}
 	}
@@ -81,15 +93,11 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		"--die-with-parent",
 		"--new-session",
 		bwrapTmpfsFlag, "/",
-		bwrapROBindTryFlag, "/usr", "/usr",
-		bwrapROBindTryFlag, "/bin", "/bin",
-		bwrapROBindTryFlag, "/sbin", "/sbin",
-		bwrapROBindTryFlag, "/lib", "/lib",
-		bwrapROBindTryFlag, "/lib64", "/lib64",
-		bwrapROBindTryFlag, "/etc", "/etc",
-		bwrapROBindTryFlag, "/opt", "/opt",
-		bwrapROBindTryFlag, "/nix", "/nix",
-		bwrapROBindTryFlag, "/var/lib", "/var/lib",
+	}
+	for _, dir := range systemROBindPrefixes {
+		args = append(args, bwrapROBindTryFlag, dir, dir)
+	}
+	args = append(args,
 		"--dev", "/dev",
 		"--proc", "/proc",
 		bwrapTmpfsFlag, "/run",
@@ -104,7 +112,7 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 		"--bind", paths.ShareDir, sterileShareMount,
 		"--bind", paths.WorkspaceDir, "/workspace",
 		"--chdir", "/workspace",
-	}
+	)
 
 	if authPath := strings.TrimSpace(cfg.AuthFilePath); authPath != "" {
 		args = append(args, "--ro-bind", authPath, authPath)
@@ -136,9 +144,11 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 
 	for _, key := range toolchainEnvAllowlist {
 		if val := strings.TrimSpace(os.Getenv(key)); val != "" {
-			if key != "GOTOOLCHAIN" && isUnderMaskedSubpath(val) {
+			if key != "GOTOOLCHAIN" {
 				cleanVal := filepath.Clean(val)
-				args = append(args, "--ro-bind", cleanVal, cleanVal)
+				if cleanVal != "/" && !isMaskedRoot(cleanVal) && !isCoveredBySystemBind(cleanVal) {
+					args = append(args, "--ro-bind", cleanVal, cleanVal)
+				}
 			}
 			args = append(args, "--setenv", key, val)
 		}
