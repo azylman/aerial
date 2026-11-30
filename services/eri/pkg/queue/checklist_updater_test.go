@@ -355,7 +355,7 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, reply, "ignored")
 
-	// Failed patches are attempted without breaking the updater; repeated lines do not trigger extra patches.
+	// Failed patches are attempted without breaking the updater; repeated lines queue no extra notification.
 	u.SetStatusLine("prose")
 	require.Eventually(t, func() bool {
 		client.mu.Lock()
@@ -366,6 +366,7 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	patchesAfterProse := len(client.patches)
 	client.mu.Unlock()
 	u.SetStatusLine("prose")
+	assert.Empty(t, u.patchNotify)
 	u.SetFallbackStatusLine("tool")
 	require.Eventually(t, func() bool {
 		client.mu.Lock()
@@ -376,6 +377,7 @@ func TestChecklistUpdater_LifecycleAndBounds(t *testing.T) {
 	patchesAfterTool := len(client.patches)
 	client.mu.Unlock()
 	u.SetFallbackStatusLine("tool")
+	assert.Empty(t, u.patchNotify)
 
 	snap := u.StopWithoutFinalize()
 	require.NotNil(t, snap)
@@ -443,10 +445,11 @@ func TestChecklistUpdater_OutcomesAndPoolSyncOptions(t *testing.T) {
 	client.mu.Unlock()
 	uDone.SetStatusLine("ignored when all done")
 	uDone.SetFallbackStatusLine("ignored when all done")
-	uDone.FlushAndStop(ChecklistOutcomeCompleted)
+	uDone.syncActiveStepLines(context.Background())
 	client.mu.Lock()
 	assert.Equal(t, patchesBefore, len(client.patches))
 	client.mu.Unlock()
+	uDone.FlushAndStop(ChecklistOutcomeCompleted)
 
 	// Nil pool / dispatch turn checklistSyncOption returns nil; nil-snapshot finalize records zero upserts.
 	var nilPool *WorkerPool

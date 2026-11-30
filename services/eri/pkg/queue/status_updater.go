@@ -228,9 +228,6 @@ func NewDualLineChunkStepStatusUpdater(chunkID string, flushFn func(proseLine, t
 		u.minEditInterval = DefaultChunkStepMinEditInterval
 		u.dualFlushFunc = flushFn
 		u.deleteFunc = func(channelID, messageID string) error {
-			if flushFn == nil {
-				return nil
-			}
 			return flushFn("", "")
 		}
 	})

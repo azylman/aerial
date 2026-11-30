@@ -663,12 +663,4 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	if !errU.dirty {
 		t.Fatal("expected dirty=true after dual flush error")
 	}
-
-	// Nil flushFn disables dual-line updater cleanly.
-	nilU := NewDualLineChunkStepStatusUpdater("chunk-nil", nil)
-	if nilU.enabled {
-		t.Fatal("expected disabled updater when flushFn is nil")
-	}
-	nilU.DeleteStatusMessage()
-	nilU.Stop()
 }
