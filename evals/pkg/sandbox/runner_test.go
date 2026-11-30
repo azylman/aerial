@@ -409,9 +409,10 @@ func TestRunTrial(t *testing.T) {
 				return 1, wErr
 			}
 			return 0, writeTrialResult(filepath.Join(txOut, "workspace", trialResultFilename), TrialResult{
-				Engine:      "agy",
-				Mode:        ModeTreatment,
-				SkillLoaded: true,
+				Engine:         "agy",
+				Mode:           ModeTreatment,
+				TranscriptPath: filepath.Join(defaultInnerWorkspacePath, innerTranscriptFilename),
+				SkillLoaded:    true,
 			})
 		},
 		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
@@ -428,6 +429,34 @@ func TestRunTrial(t *testing.T) {
 	}
 	if _, statErr := os.Stat(wantHostTx); statErr != nil {
 		t.Fatalf("expected host transcript at %s: %v", wantHostTx, statErr)
+	}
+
+	// Reusing txOut when the new trial captures no transcript must clear stale transcript.jsonl
+	// and ignore any unverified file planted in workspace/trial-transcript.jsonl.
+	rerunRes, rerunErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "agy",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       txOut,
+		SourceAerialDir: srcAerial,
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			if wErr := os.WriteFile(filepath.Join(txOut, "workspace", innerTranscriptFilename), []byte(`{"planted":true}`), 0o644); wErr != nil {
+				return 1, wErr
+			}
+			return 0, writeTrialResult(filepath.Join(txOut, "workspace", trialResultFilename), TrialResult{
+				Engine: "agy",
+				Mode:   ModeControl,
+			})
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	})
+	if rerunErr != nil || rerunRes.TranscriptPath != "" {
+		t.Fatalf("expected empty TranscriptPath on rerun without inner capture, got res=%+v err=%v", rerunRes, rerunErr)
+	}
+	if _, statErr := os.Stat(wantHostTx); !os.IsNotExist(statErr) {
+		t.Fatalf("expected stale %s to be removed on rerun", wantHostTx)
 	}
 
 	// Verify fallback TrialResult when ExecBwrap fails without writing workspace result.

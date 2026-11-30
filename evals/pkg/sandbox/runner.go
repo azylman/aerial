@@ -199,6 +199,9 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	if err != nil {
 		return TrialResult{}, err
 	}
+	if rmErr := os.Remove(filepath.Join(cfg.OutputDir, hostTranscriptFilename)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+		return TrialResult{}, fmt.Errorf("clear stale transcript: %w", rmErr)
+	}
 
 	selfBin, err := deps.SelfBin()
 	if err != nil {
@@ -261,13 +264,7 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		result.Error = execErr.Error()
 	}
 
-	srcTranscript := filepath.Join(paths.WorkspaceDir, innerTranscriptFilename)
-	dstTranscript := filepath.Join(cfg.OutputDir, hostTranscriptFilename)
-	if moved, moveErr := moveTranscriptArtifact(srcTranscript, dstTranscript); moveErr != nil {
-		fmt.Fprintf(os.Stderr, "eval-runner: move transcript: %v\n", moveErr)
-	} else if moved {
-		result.TranscriptPath = dstTranscript
-	}
+	promoteTrialTranscript(paths.WorkspaceDir, cfg.OutputDir, readErr == nil && result.TranscriptPath != "", &result)
 
 	if writeErr := writeTrialResult(filepath.Join(cfg.OutputDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
@@ -276,6 +273,20 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		return result, execErr
 	}
 	return result, nil
+}
+
+func promoteTrialTranscript(workspaceDir, outputDir string, innerCaptured bool, result *TrialResult) {
+	result.TranscriptPath = ""
+	if !innerCaptured {
+		return
+	}
+	srcTranscript := filepath.Join(workspaceDir, innerTranscriptFilename)
+	dstTranscript := filepath.Join(outputDir, hostTranscriptFilename)
+	if moved, moveErr := moveTranscriptArtifact(srcTranscript, dstTranscript); moveErr != nil {
+		fmt.Fprintf(os.Stderr, "eval-runner: move transcript: %v\n", moveErr)
+	} else if moved {
+		result.TranscriptPath = dstTranscript
+	}
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn

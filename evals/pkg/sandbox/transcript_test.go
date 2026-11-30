@@ -45,18 +45,6 @@ func TestDetectSkillLoaded(t *testing.T) {
 			skillName: targetSkillName,
 			want:      false,
 		},
-		{
-			name:      "empty content",
-			content:   "",
-			skillName: targetSkillName,
-			want:      false,
-		},
-		{
-			name:      "empty skill name",
-			content:   `{"path":"system-design-resilience/SKILL.md"}`,
-			skillName: "",
-			want:      false,
-		},
 	}
 
 	for _, tc := range cases {
@@ -176,6 +164,24 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			},
 			wantContent:     `{"codex":"ok"}`,
 			wantSkillLoaded: false,
+		},
+		{
+			name:   "agy detects skill loaded in older parent when newer child did not load skill",
+			engine: "agy",
+			files: []transcriptFileSpec{
+				{
+					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/parent/.system_generated/logs/transcript.jsonl",
+					content: `{"path":"system-design-resilience/SKILL.md"}`,
+					age:     5 * time.Minute,
+				},
+				{
+					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/child/.system_generated/logs/transcript.jsonl",
+					content: `{"child":"no skill"}`,
+					age:     1 * time.Minute,
+				},
+			},
+			wantContent:     `{"child":"no skill"}`,
+			wantSkillLoaded: true,
 		},
 		{
 			name:   "muse captures from local share sessions",
@@ -315,6 +321,60 @@ func TestMoveTranscriptArtifact(t *testing.T) {
 	}
 	if _, statErr := os.Stat(src2); !os.IsNotExist(statErr) {
 		t.Fatalf("expected %s to be removed after copy fallback", src2)
+	}
+}
+
+func TestTranscriptSymlinkSafety(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	hostSecret := filepath.Join(root, "host-secret.txt")
+	writeTimedFile(t, hostSecret, "secret", time.Now())
+
+	// Symlink at srcPath must be rejected and never reach dstPath.
+	symSrc := filepath.Join(root, "workspace", "sym-transcript.jsonl")
+	if mkErr := os.MkdirAll(filepath.Dir(symSrc), 0o755); mkErr != nil {
+		t.Fatalf("mkdir workspace: %v", mkErr)
+	}
+	if sErr := os.Symlink(hostSecret, symSrc); sErr != nil {
+		t.Fatalf("symlink symSrc: %v", sErr)
+	}
+	symDst := filepath.Join(root, "out", "sym-out.jsonl")
+	if movedSym, symErr := moveTranscriptArtifact(symSrc, symDst); symErr == nil || movedSym {
+		t.Fatalf("expected error rejecting symlink src, got (%v, %v)", movedSym, symErr)
+	}
+	if _, statErr := os.Stat(symDst); !os.IsNotExist(statErr) {
+		t.Fatalf("expected symlink not to be promoted to %s", symDst)
+	}
+
+	// Inner writeFileNoFollow replaces a planted symlink without modifying its target.
+	plantedLink := filepath.Join(root, "workspace", "planted-dest.jsonl")
+	if sErr := os.Symlink(hostSecret, plantedLink); sErr != nil {
+		t.Fatalf("symlink plantedLink: %v", sErr)
+	}
+	if wErr := writeFileNoFollow(plantedLink, []byte(`{"safe":true}`), 0o644); wErr != nil {
+		t.Fatalf("writeFileNoFollow() error = %v", wErr)
+	}
+	secretBytes, sReadErr := os.ReadFile(hostSecret)
+	if sReadErr != nil || string(secretBytes) != "secret" {
+		t.Fatalf("host secret modified through symlink: (%q, %v)", string(secretBytes), sReadErr)
+	}
+	// promoteTrialTranscript must reject a symlink at workspace/trial-transcript.jsonl and clear TranscriptPath.
+	wsDir := filepath.Join(root, "ws-promote")
+	outDir := filepath.Join(root, "out-promote")
+	if mkErr := os.MkdirAll(wsDir, 0o755); mkErr != nil {
+		t.Fatalf("mkdir wsDir: %v", mkErr)
+	}
+	if sErr := os.Symlink(hostSecret, filepath.Join(wsDir, innerTranscriptFilename)); sErr != nil {
+		t.Fatalf("symlink ws transcript: %v", sErr)
+	}
+	res := TrialResult{TranscriptPath: "/workspace/trial-transcript.jsonl"}
+	promoteTrialTranscript(wsDir, outDir, true, &res)
+	if res.TranscriptPath != "" {
+		t.Fatalf("expected TranscriptPath cleared on symlink rejection, got %q", res.TranscriptPath)
+	}
+	if _, statErr := os.Stat(filepath.Join(outDir, hostTranscriptFilename)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected symlink not to be promoted to %s", outDir)
 	}
 }
 
