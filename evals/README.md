@@ -1,6 +1,11 @@
 # Skill Evaluation Harness (`evals/`)
 
-Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `eri-restate` environment inside `bubblewrap` against a disposable `skill-evals` Kubernetes stack, paired with a deterministic black-box Go chaos grader (`C1`–`C9`) for Spec 01 (`Pulse`).
+Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `eri-restate` environment inside `bubblewrap` against a disposable `skill-evals` Kubernetes stack.
+
+## Available Specs
+
+- **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
+- **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion (`D1`–`D9` rubric).
 
 ## 1. Deploy & Reset the Disposable Stack
 
