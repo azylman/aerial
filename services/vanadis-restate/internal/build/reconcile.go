@@ -509,16 +509,9 @@ func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *mode
 			wakeFailures = append(wakeFailures, c)
 		}
 	}
-	allFailedAreCap := true
-	for _, c := range chunks {
-		if strings.ToLower(strings.TrimSpace(c.Status)) == statusFailed && !isCapReachedChunkFailure(c) {
-			allFailedAreCap = false
-			break
-		}
-	}
 	promptHeader := "VANADIS BUILD FAILED"
 	promptMsg := ""
-	if len(wakeFailures) == 0 && allFailedAreCap {
+	if len(wakeFailures) == 0 {
 		promptHeader = ""
 	} else {
 		lines := make([]string, 1, 1+len(wakeFailures))
