@@ -36,16 +36,19 @@ func newTestCardStore(t *testing.T) *SQLStore {
 }
 
 type fakeDiscord struct {
-	mu           sync.Mutex
-	nextID       int
-	sends        []*discordgo.MessageSend
-	edits        []*discordgo.MessageEdit
-	deletes      []string
-	sendErr      error
-	editErrs     []error
-	deleteErr    error
-	renderedText []string
-	onSend       chan struct{}
+	mu            sync.Mutex
+	nextID        int
+	sends         []*discordgo.MessageSend
+	edits         []*discordgo.MessageEdit
+	deletes       []string
+	messages      []*discordgo.Message
+	sendErr       error
+	editErrs      []error
+	deleteErr     error
+	messagesErr   error
+	messagesCalls int
+	renderedText  []string
+	onSend        chan struct{}
 }
 
 func extractContainerText(comps []discordgo.MessageComponent) string {
@@ -104,6 +107,16 @@ func (f *fakeDiscord) ChannelMessageDelete(_, messageID string, _ ...discordgo.R
 	defer f.mu.Unlock()
 	f.deletes = append(f.deletes, messageID)
 	return f.deleteErr
+}
+
+func (f *fakeDiscord) ChannelMessages(_ string, _ int, _, _, _ string, _ ...discordgo.RequestOption) ([]*discordgo.Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messagesCalls++
+	if f.messagesErr != nil {
+		return nil, f.messagesErr
+	}
+	return f.messages, nil
 }
 
 type fakeMsg struct {

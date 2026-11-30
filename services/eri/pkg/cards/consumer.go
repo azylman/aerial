@@ -21,10 +21,14 @@ import (
 )
 
 const (
-	defaultChannelPace  = 1 * time.Second
-	maxRetryDelay       = 60 * time.Second
-	minRateLimitDelay   = 500 * time.Millisecond
-	discordUnknownMsgID = 10008
+	defaultChannelPace       = 1 * time.Second
+	defaultSinkCheckInterval = 15 * time.Second
+	cardSinkMessageThreshold = 4
+	cardSinkQueryLimit       = 20
+	cardSinkIdleThreshold    = 15 * time.Minute
+	maxRetryDelay            = 60 * time.Second
+	minRateLimitDelay        = 500 * time.Millisecond
+	discordUnknownMsgID      = 10008
 )
 
 func normalizeAgent(agentName string) string {
@@ -41,31 +45,35 @@ type DiscordClient interface {
 	ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error)
 	ChannelMessageEditComplex(m *discordgo.MessageEdit, options ...discordgo.RequestOption) (*discordgo.Message, error)
 	ChannelMessageDelete(channelID, messageID string, options ...discordgo.RequestOption) error
+	ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
 }
 
 // ConsumerConfig configures the domain-agnostic Discord card consumer.
 type ConsumerConfig struct {
-	Agent       string
-	Store       Store
-	Bus         pubsub.Bus
-	Discord     DiscordClient
-	ChannelPace time.Duration
-	Now         func() time.Time
+	Agent             string
+	Store             Store
+	Bus               pubsub.Bus
+	Discord           DiscordClient
+	ChannelPace       time.Duration
+	SinkCheckInterval time.Duration
+	Now               func() time.Time
 }
 
 // Consumer subscribes to aerial.coalesced.cards.<agent>.> on AERIAL_COALESCED and renders
 // normalized discord_cards + discord_card_steps rows directly to Discord.
 type Consumer struct {
-	agent   string
-	store   Store
-	bus     pubsub.Bus
-	discord DiscordClient
-	pace    time.Duration
-	now     func() time.Time
+	agent             string
+	store             Store
+	bus               pubsub.Bus
+	discord           DiscordClient
+	pace              time.Duration
+	sinkCheckInterval time.Duration
+	now               func() time.Time
 
-	mu       sync.Mutex
-	sub      pubsub.Subscription
-	lastSent map[string]time.Time
+	mu            sync.Mutex
+	sub           pubsub.Subscription
+	lastSent      map[string]time.Time
+	lastSinkCheck map[string]time.Time
 }
 
 // NewConsumer constructs a Consumer from cfg.
@@ -83,18 +91,24 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 	if pace == 0 {
 		pace = defaultChannelPace
 	}
+	sinkCheckInterval := cfg.SinkCheckInterval
+	if sinkCheckInterval == 0 {
+		sinkCheckInterval = defaultSinkCheckInterval
+	}
 	nowFn := cfg.Now
 	if nowFn == nil {
 		nowFn = time.Now
 	}
 	return &Consumer{
-		agent:    normalizeAgent(cfg.Agent),
-		store:    cfg.Store,
-		bus:      cfg.Bus,
-		discord:  cfg.Discord,
-		pace:     pace,
-		now:      nowFn,
-		lastSent: make(map[string]time.Time),
+		agent:             normalizeAgent(cfg.Agent),
+		store:             cfg.Store,
+		bus:               cfg.Bus,
+		discord:           cfg.Discord,
+		pace:              pace,
+		sinkCheckInterval: sinkCheckInterval,
+		now:               nowFn,
+		lastSent:          make(map[string]time.Time),
+		lastSinkCheck:     make(map[string]time.Time),
 	}, nil
 }
 
@@ -265,19 +279,72 @@ func parseProgressStage(raw string) progresscard.Stage {
 	}
 }
 
+func isCardActive(card CardRecord) bool {
+	return card.CompletedAt == nil || card.CompletedAt.IsZero()
+}
+
+func shouldSinkCardMessages(msgs []*discordgo.Message, cardMessageID string, now time.Time) bool {
+	nonCardCount := 0
+	var newest time.Time
+	for _, m := range msgs {
+		if m == nil || m.ID == cardMessageID || m.Flags&discordgo.MessageFlagsIsComponentsV2 != 0 {
+			continue
+		}
+		nonCardCount++
+		if nonCardCount >= cardSinkMessageThreshold {
+			return true
+		}
+		if m.Timestamp.After(newest) {
+			newest = m.Timestamp
+		}
+	}
+	return nonCardCount > 0 && !newest.IsZero() && now.Sub(newest) >= cardSinkIdleThreshold
+}
+
+func (c *Consumer) shouldAutoSink(_ context.Context, card CardRecord, reqOpts ...discordgo.RequestOption) bool {
+	if strings.TrimSpace(card.ChannelID) == "" || strings.TrimSpace(card.MessageID) == "" {
+		return false
+	}
+	nowFn := c.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	now := nowFn()
+
+	c.mu.Lock()
+	if c.sinkCheckInterval > 0 {
+		if last, ok := c.lastSinkCheck[card.CardKey]; ok && now.Sub(last) < c.sinkCheckInterval {
+			c.mu.Unlock()
+			return false
+		}
+	}
+	if c.lastSinkCheck == nil {
+		c.lastSinkCheck = make(map[string]time.Time)
+	}
+	c.lastSinkCheck[card.CardKey] = now
+	c.mu.Unlock()
+
+	msgs, err := c.discord.ChannelMessages(card.ChannelID, cardSinkQueryLimit, "", card.MessageID, "", reqOpts...)
+	if err != nil {
+		return false
+	}
+	return shouldSinkCardMessages(msgs, card.MessageID, now)
+}
+
 func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+	if card.MessageID == "" {
+		return c.sendAndRecord(ctx, card, components)
+	}
 	reqOpts := []discordgo.RequestOption{
 		discordgo.WithRetryOnRatelimit(false),
 		discordgo.WithContext(ctx),
 	}
-	needRepost := card.MessageID != "" && card.SinkRequestedSeq > card.SinkAppliedSeq
+	needRepost := card.SinkRequestedSeq > card.SinkAppliedSeq ||
+		(isCardActive(card) && c.shouldAutoSink(ctx, card, reqOpts...))
 	if needRepost {
 		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID, reqOpts...); err != nil && !isDiscordNotFound(err) {
 			return err
 		}
-		return c.sendAndRecord(ctx, card, components)
-	}
-	if card.MessageID == "" {
 		return c.sendAndRecord(ctx, card, components)
 	}
 
