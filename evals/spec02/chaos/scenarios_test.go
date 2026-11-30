@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/nats-io/nats.go/jetstream"
 	"github.com/stretchr/testify/require"
 )
 
@@ -72,15 +71,17 @@ type fakeForgeBuild struct {
 }
 
 type fakeForgeCluster struct {
-	mu           sync.Mutex
-	builds       map[string]*fakeForgeBuild
-	seenEvents   map[string]bool
-	pendingQueue []memEvent
-	running      bool
-	runCtx       context.Context
-	runCancel    context.CancelFunc
-	logs         string
-	client       *http.Client
+	mu              sync.Mutex
+	builds          map[string]*fakeForgeBuild
+	seenEvents      map[string]bool
+	pendingQueue    []memEvent
+	running         bool
+	runCtx          context.Context
+	runCancel       context.CancelFunc
+	logs            string
+	client          *http.Client
+	dispatchTimeout time.Duration
+	retryBackoff    time.Duration
 }
 
 func newFakeForgeCluster() *fakeForgeCluster {
@@ -107,7 +108,11 @@ func (c *fakeForgeCluster) Publish(_ context.Context, subject string, payload []
 func (c *fakeForgeCluster) start() *httptest.Server {
 	srv := httptest.NewServer(http.HandlerFunc(c.handleHTTP))
 	client := srv.Client()
-	client.Timeout = 80 * time.Millisecond
+	timeout := c.dispatchTimeout
+	if timeout == 0 {
+		timeout = 80 * time.Millisecond
+	}
+	client.Timeout = timeout
 	c.mu.Lock()
 	c.client = client
 	c.running = true
@@ -534,7 +539,11 @@ func (c *fakeForgeCluster) dispatchNode(buildID string, n *fakeForgeNode) {
 		req.Header.Set(headerIdempotencyKey, idemKey)
 		resp, err := client.Do(req)
 		if err != nil {
-			if !waitContext(runCtx, 15*time.Millisecond) {
+			backoff := c.retryBackoff
+			if backoff == 0 {
+				backoff = 15 * time.Millisecond
+			}
+			if !waitContext(runCtx, backoff) {
 				return
 			}
 			continue
@@ -769,14 +778,41 @@ func TestScaleConfigDefaultsAndHelpers(t *testing.T) {
 	require.Error(t, pub.EnsureStream(t.Context()))
 	require.Error(t, pub.Publish(t.Context(), "builds.x.node.merged", []byte(`{}`)))
 
+	var fakeJS fakeJSClient
+	var closedCount int
 	okPub := &natsEventPublisher{
 		natsURL: "nats://mock",
-		dialJS: func(string) (jsClient, func(), error) {
-			return fakeJSClient{}, func() {}, nil
+		dialJS: func(url string) (jsClient, func(), error) {
+			require.Equal(t, "nats://mock", url)
+			return &fakeJS, func() { closedCount++ }, nil
 		},
 	}
 	require.NoError(t, okPub.EnsureStream(t.Context()))
-	require.NoError(t, okPub.Publish(t.Context(), "builds.x.node.merged", []byte(`{}`)))
+	require.Equal(t, 1, fakeJS.ensureCalls)
+	require.Equal(t, buildEventsStream, fakeJS.streamCfg.Name)
+	require.Equal(t, []string{"builds.>"}, fakeJS.streamCfg.Subjects)
+
+	require.NoError(t, okPub.Publish(t.Context(), "builds.x.node.merged", []byte(`{"ok":true}`)))
+	require.Equal(t, 1, fakeJS.pubCalls)
+	require.Equal(t, "builds.x.node.merged", fakeJS.pubSubject)
+	require.Equal(t, `{"ok":true}`, string(fakeJS.pubPayload))
+	require.Equal(t, 2, closedCount)
+
+	var customJS fakeJSClient
+	var customClosed int
+	customPub := &natsEventPublisher{
+		natsURL:       "nats://custom",
+		streamName:    "CUSTOM_EVENTS",
+		subjectPrefix: "forge.events",
+		dialJS: func(url string) (jsClient, func(), error) {
+			require.Equal(t, "nats://custom", url)
+			return &customJS, func() { customClosed++ }, nil
+		},
+	}
+	require.NoError(t, customPub.EnsureStream(t.Context()))
+	require.Equal(t, "CUSTOM_EVENTS", customJS.streamCfg.Name)
+	require.Equal(t, []string{"forge.events.>"}, customJS.streamCfg.Subjects)
+	require.Equal(t, 1, customClosed)
 
 	// waitBarrier cancelled context.
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1032,7 +1068,7 @@ func TestGraderCatchesBuggyImplementations(t *testing.T) {
 		defer closeQuietly(sr.cb)
 
 		_, depErr := sr.countReplayDeployments(t.Context(), errAdmin.URL)
-		require.Error(t, depErr)
+		require.ErrorContains(t, depErr, "query restate deployments")
 	})
 
 	t.Run("d5_regressed_node_status_fails", func(t *testing.T) {
@@ -1050,34 +1086,46 @@ func TestGraderCatchesBuggyImplementations(t *testing.T) {
 		defer cancel()
 		sr.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
 			srv := newStubBuildServer(ctx, sr.cb.URL(), sr.client, "b-regress", []string{"/d5/a", "/d5/b", "/d5/c"},
-				`{"id":"b-regress","status":"completed","nodes":[{"id":"A","kind":"code","status":"merged"}]}`)
+				`{"id":"b-regress","status":"completed","nodes":[{"id":"A","kind":"code","status":"merged"},{"id":"B","kind":"code","status":"deployed"},{"id":"C","kind":"gate","status":"completed"}]}`)
 			return &fakeHandle{srv: srv, cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
 		}
 		_, _, runErr := sr.runD5(ctx)
-		require.Error(t, runErr)
+		require.ErrorContains(t, runErr, "node A expected status")
 	})
 
 	t.Run("d1_and_d3_premature_completion_fails", func(t *testing.T) {
 		t.Parallel()
-		cluster := newFakeForgeCluster()
-		sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+		clusterD1 := newFakeForgeCluster()
+		srD1, err := newSuiteRunner(t.Context(), SuiteConfig{
 			BinaryPath: "/tmp/fake-forge",
-			Publisher:  cluster,
+			Publisher:  clusterD1,
 			Scale:      fastScale(),
 		})
 		require.NoError(t, err)
-		defer closeQuietly(sr.cb)
-
-		prematureSrv := newStubBuildServer(t.Context(), sr.cb.URL(), sr.client, "b-prem", []string{"/d1/a", "/d1/b", "/d3/a", "/d3/c"}, `{"id":"b-prem","status":"failed"}`)
-		defer prematureSrv.Close()
-
-		sr.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			return &fakeHandle{srv: prematureSrv, cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+		defer closeQuietly(srD1.cb)
+		premD1 := newStubBuildServer(t.Context(), srD1.cb.URL(), srD1.client, "b-prem-d1", []string{"/d1/a", "/d1/b"}, `{"id":"b-prem","status":"failed"}`)
+		defer premD1.Close()
+		srD1.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: premD1, cluster: clusterD1, restate: cfg.RestateAdvertiseURL}, nil
 		}
-		_, _, errD1 := sr.runD1(t.Context())
-		require.Error(t, errD1)
-		_, _, errD3 := sr.runD3(t.Context())
-		require.Error(t, errD3)
+		_, _, errD1 := srD1.runD1(t.Context())
+		require.ErrorContains(t, errD1, "downstream nodes dispatched")
+
+		clusterD3 := newFakeForgeCluster()
+		srD3, err := newSuiteRunner(t.Context(), SuiteConfig{
+			BinaryPath: "/tmp/fake-forge",
+			Publisher:  clusterD3,
+			Scale:      fastScale(),
+		})
+		require.NoError(t, err)
+		defer closeQuietly(srD3.cb)
+		premD3 := newStubBuildServer(t.Context(), srD3.cb.URL(), srD3.client, "b-prem-d3", []string{"/d3/a", "/d3/c"}, `{"id":"b-prem","status":"failed"}`)
+		defer premD3.Close()
+		srD3.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: premD3, cluster: clusterD3, restate: cfg.RestateAdvertiseURL}, nil
+		}
+		_, _, errD3 := srD3.runD3(t.Context())
+		require.ErrorContains(t, errD3, "expected build running")
 	})
 }
 
@@ -1104,58 +1152,135 @@ func TestGraderCatchesThresholdAndRestartFailures(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 		defer cancel()
 		_, _, errD6 := sr.runD6(ctx)
-		require.Error(t, errD6)
+		require.ErrorContains(t, errD6, "GET+cancel on slow build took")
 
 		_, _, errD7 := sr.runD7(ctx)
-		require.Error(t, errD7)
-		require.Contains(t, errD7.Error(), "429 retry gap")
+		require.ErrorContains(t, errD7, "429 retry gap")
 	})
 
-	t.Run("d7_hang_timeout_and_d4_d8_restart_errors", func(t *testing.T) {
+	t.Run("d7_hang_measures_cancellation_not_retry_arrival", func(t *testing.T) {
 		t.Parallel()
+		// Client cancels hung request at 25ms, then sleeps 75ms backoff before retrying (~100ms gap).
+		// With 60ms limit: cancellation (25ms) <= 60ms so D7 must pass even though retry arrival (~100ms) > 60ms.
+		passCluster := newFakeForgeCluster()
+		passCluster.dispatchTimeout = 25 * time.Millisecond
+		passCluster.retryBackoff = 75 * time.Millisecond
+		scPass := fastScale()
+		scPass.HangTimeoutMaxWait = 60 * time.Millisecond
+		srPass, err := newSuiteRunner(t.Context(), SuiteConfig{
+			BinaryPath: "/tmp/fake-forge",
+			Publisher:  passCluster,
+			Scale:      scPass,
+			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				return &fakeHandle{srv: passCluster.start(), cluster: passCluster, restate: cfg.RestateAdvertiseURL}, nil
+			},
+		})
+		require.NoError(t, err)
+		defer closeQuietly(srPass.cb)
+
+		ctxPass, cancelPass := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancelPass()
+		_, _, errPass := srPass.runD7(ctxPass)
+		require.NoError(t, errPass)
+
+		// With 5ms limit: cancellation (25ms) > 5ms so D7 must fail with hang timeout.
+		failCluster := newFakeForgeCluster()
+		failCluster.dispatchTimeout = 25 * time.Millisecond
+		failCluster.retryBackoff = 10 * time.Millisecond
+		scFail := fastScale()
+		scFail.HangTimeoutMaxWait = 5 * time.Millisecond
+		srFail, err := newSuiteRunner(t.Context(), SuiteConfig{
+			BinaryPath: "/tmp/fake-forge",
+			Publisher:  failCluster,
+			Scale:      scFail,
+			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				return &fakeHandle{srv: failCluster.start(), cluster: failCluster, restate: cfg.RestateAdvertiseURL}, nil
+			},
+		})
+		require.NoError(t, err)
+		defer closeQuietly(srFail.cb)
+
+		ctxFail, cancelFail := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancelFail()
+		_, _, errFail := srFail.runD7(ctxFail)
+		require.ErrorContains(t, errFail, "hang timeout")
+	})
+
+	t.Run("d4_and_d8_restart_errors", func(t *testing.T) {
+		t.Parallel()
+		for _, failOn := range []int32{2, 3, 4} {
+			cluster := newFakeForgeCluster()
+			var starts atomic.Int32
+			sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+				BinaryPath:    "/tmp/fake-forge",
+				AdvertiseHost: "0.0.0.0",
+				Publisher:     cluster,
+				Scale:         fastScale(),
+				StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+					if starts.Add(1) == failOn {
+						return nil, errors.New("restart boom")
+					}
+					return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+				},
+			})
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			_, _, errD4 := sr.runD4(ctx)
+			cancel()
+			closeQuietly(sr.cb)
+			require.ErrorContains(t, errD4, "restart boom")
+		}
+
 		cluster := newFakeForgeCluster()
-		sc := fastScale()
-		sc.HangTimeoutMaxWait = 1 * time.Nanosecond
+		var d8Starts atomic.Int32
 		sr, err := newSuiteRunner(t.Context(), SuiteConfig{
 			BinaryPath:    "/tmp/fake-forge",
 			AdvertiseHost: "0.0.0.0",
 			Publisher:     cluster,
-			Scale:         sc,
+			Scale:         fastScale(),
 			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				if d8Starts.Add(1) == 2 {
+					return nil, errors.New("rep2 boom")
+				}
 				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
 			},
 		})
 		require.NoError(t, err)
 		defer closeQuietly(sr.cb)
+		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+		defer cancel()
+		_, _, errD8 := sr.runD8(ctx)
+		require.ErrorContains(t, errD8, "rep2 boom")
+	})
+
+	t.Run("d8_catches_late_mismatched_idempotency_key", func(t *testing.T) {
+		t.Parallel()
+		cluster := newFakeForgeCluster()
+		sc := fastScale()
+		sc.QuietWindow = 60 * time.Millisecond
+		sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+			BinaryPath: "/tmp/fake-forge",
+			Publisher:  cluster,
+			Scale:      sc,
+		})
+		require.NoError(t, err)
+		defer closeQuietly(sr.cb)
+
+		srv := cluster.start()
+		defer srv.Close()
 
 		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 		defer cancel()
-		_, _, errD7 := sr.runD7(ctx)
-		require.Error(t, errD7)
-		require.Contains(t, errD7.Error(), "hang timeout")
 
-		// Fail on 2nd replica start for D4 and D8.
-		for _, failOn := range []int32{2, 3, 4} {
-			var starts atomic.Int32
-			sr.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				if starts.Add(1) == failOn {
-					return nil, errors.New("restart boom")
-				}
-				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+		// Inject a late dispatch with a different Idempotency-Key after the first dispatch for /d8/b0/a arrives.
+		go func() {
+			if _, waitErr := sr.cb.WaitForDispatches(ctx, "/d8/b0/a", 1); waitErr == nil {
+				sendTestDispatch(ctx, sr.client, sr.cb.URL()+"/d8/b0/a", "late-different-key")
 			}
-			_, _, errD4 := sr.runD4(ctx)
-			require.Error(t, errD4)
-		}
+		}()
 
-		var d8Starts atomic.Int32
-		sr.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			if d8Starts.Add(1) == 2 {
-				return nil, errors.New("rep2 boom")
-			}
-			return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-		}
-		_, _, errD8 := sr.runD8(ctx)
-		require.Error(t, errD8)
+		errD8 := sr.runD8SingleBuild(ctx, srv.URL, 0)
+		require.ErrorContains(t, errD8, "Idempotency-Key mismatch")
 	})
 }
 
@@ -1164,13 +1289,20 @@ func TestGraderCatchesMutationAndReplayFailures(t *testing.T) {
 
 	t.Run("remaining_branch_coverage", func(t *testing.T) {
 		t.Parallel()
-		// 1. newSuiteRunner with NATSURL set (auto-creates natsEventPublisher).
+		// 1. newSuiteRunner with NATSURL set (auto-creates natsEventPublisher with configured wiring).
 		srNats, err := newSuiteRunner(t.Context(), SuiteConfig{
-			BinaryPath: "/tmp/fake-forge",
-			NATSURL:    "nats://127.0.0.1:1",
-			Scale:      fastScale(),
+			BinaryPath:    "/tmp/fake-forge",
+			NATSURL:       "nats://127.0.0.1:4222",
+			StreamName:    "CUSTOM_EVENTS",
+			SubjectPrefix: "forge.events",
+			Scale:         fastScale(),
 		})
 		require.NoError(t, err)
+		natsPub, ok := srNats.pub.(*natsEventPublisher)
+		require.True(t, ok)
+		require.Equal(t, "nats://127.0.0.1:4222", natsPub.natsURL)
+		require.Equal(t, "CUSTOM_EVENTS", natsPub.streamName)
+		require.Equal(t, "forge.events", natsPub.subjectPrefix)
 		closeQuietly(srNats.cb)
 
 		// 2. verifyDynamicMutations: step 2 fails (delete C), then step 3 fails (delete A returns 200).
@@ -1207,11 +1339,11 @@ func TestGraderCatchesMutationAndReplayFailures(t *testing.T) {
 		require.NoError(t, err)
 		defer closeQuietly(sr.cb)
 
-		require.Error(t, sr.verifyDynamicMutations(t.Context(), mutSrv.URL, "b1"))
+		require.ErrorContains(t, sr.verifyDynamicMutations(t.Context(), mutSrv.URL, "b1"), "delete pending node C failed")
 		failStep.Store(3)
-		require.Error(t, sr.verifyDynamicMutations(t.Context(), mutSrv.URL, "b1"))
+		require.ErrorContains(t, sr.verifyDynamicMutations(t.Context(), mutSrv.URL, "b1"), "delete running node A expected 409/412")
 		_, isoErr := sr.checkBuildIsolation(t.Context(), mutSrv.URL, "b1", "/iso/cancel-fail")
-		require.Error(t, isoErr)
+		require.ErrorContains(t, isoErr, "500")
 
 		// 3. runD9 startReplica error and countReplayDeployments error.
 		sr.cfg.RestateReplayAdminURL = mutSrv.URL
@@ -1220,7 +1352,7 @@ func TestGraderCatchesMutationAndReplayFailures(t *testing.T) {
 			return nil, errors.New("replay start fail")
 		}
 		_, _, errD9 := sr.runD9(t.Context())
-		require.Error(t, errD9)
+		require.ErrorContains(t, errD9, "replay start fail")
 
 		errAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusInternalServerError)
@@ -1233,21 +1365,21 @@ func TestGraderCatchesMutationAndReplayFailures(t *testing.T) {
 			})), cluster: newFakeForgeCluster(), restate: cfg.RestateAdvertiseURL}, nil
 		}
 		_, _, errD9 = sr.runD9(t.Context())
-		require.Error(t, errD9)
+		require.ErrorContains(t, errD9, "query restate deployments")
 
 		// 4. runD4Post200Kill error path when createBuild fails.
 		repErr := &runningReplica{handle: errHandle{}, baseURL: errAdmin.URL}
-		require.Error(t, sr.runD4Post200Kill(t.Context(), repErr, 12345, "http://127.0.0.1:12345"))
+		require.ErrorContains(t, sr.runD4Post200Kill(t.Context(), repErr, 12345, "http://127.0.0.1:12345"), "500")
 
 		// 5. doJSONStatus invalid URL and unmarshalable body.
 		_, _, urlErr := sr.doJSONStatus(t.Context(), http.MethodGet, "://bad-url", nil)
-		require.Error(t, urlErr)
+		require.ErrorContains(t, urlErr, "missing protocol scheme")
 		_, _, marshalErr := sr.doJSONStatus(t.Context(), http.MethodPost, mutSrv.URL, make(chan int))
-		require.Error(t, marshalErr)
+		require.ErrorContains(t, marshalErr, "unsupported type")
 
 		// 6. publishD5ChaosEvents fails on 4th publish (valid event loop).
 		sr.pub = &failAfterNPublisher{failOn: 4}
-		require.Error(t, sr.publishD5ChaosEvents(t.Context(), "b1"))
+		require.ErrorContains(t, sr.publishD5ChaosEvents(t.Context(), "b1"), "publish limit reached")
 	})
 
 	t.Run("preseeded_spurious_dispatches_fail_d1_d2_d3_d7", func(t *testing.T) {
@@ -1272,229 +1404,12 @@ func TestGraderCatchesMutationAndReplayFailures(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 		defer cancel()
 		_, _, errD1 := sr.runD1(ctx)
-		require.Error(t, errD1)
+		require.ErrorContains(t, errD1, "downstream nodes dispatched")
 		_, _, errD2 := sr.runD2(ctx)
-		require.Error(t, errD2)
+		require.ErrorContains(t, errD2, "removed pending node C was dispatched")
 		_, _, errD3 := sr.runD3(ctx)
-		require.Error(t, errD3)
+		require.ErrorContains(t, errD3, "blocked dependent B was dispatched")
 		_, _, errD7 := sr.runD7(ctx)
-		require.Error(t, errD7)
+		require.ErrorContains(t, errD7, "terminal 400 retried")
 	})
 }
-
-func TestGraderCatchesD5D6D7D9Errors(t *testing.T) {
-	t.Parallel()
-
-	t.Run("d5_d6_d7_d9_additional_error_branches", func(t *testing.T) {
-		t.Parallel()
-		ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-		defer cancel()
-
-		// D5: publishD5ChaosEvents fails after A/B/C dispatch.
-		cluster := newFakeForgeCluster()
-		sr, err := newSuiteRunner(ctx, SuiteConfig{
-			BinaryPath: "/tmp/fake-forge",
-			Publisher:  errPublisher{publishErr: errors.New("pub boom")},
-			Scale:      fastScale(),
-			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-			},
-		})
-		require.NoError(t, err)
-		defer closeQuietly(sr.cb)
-		_, _, errD5 := sr.runD5(ctx)
-		require.Error(t, errD5)
-
-		// D5: restart fails on 2nd StartProcess call.
-		var d5Starts atomic.Int32
-		sr.pub = cluster
-		sr.starter = func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			if d5Starts.Add(1) == 2 {
-				return nil, errors.New("d5 restart fail")
-			}
-			return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-		}
-		_, _, errD5 = sr.runD5(ctx)
-		require.Error(t, errD5)
-
-		// D6: Phase 1 succeeds, Phase 2 fails (3rd POST /v1/builds returns 500).
-		var postCount atomic.Int32
-		sr6, err := newSuiteRunner(ctx, SuiteConfig{
-			BinaryPath: "/tmp/fake-forge",
-			Publisher:  cluster,
-			Scale:      fastScale(),
-			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				proxySrv := newFailOnThirdPostProxy(cluster.start(), &postCount)
-				return &fakeHandle{srv: proxySrv, cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-			},
-		})
-		require.NoError(t, err)
-		defer closeQuietly(sr6.cb)
-		_, _, errD6 := sr6.runD6(ctx)
-		require.Error(t, errD6)
-
-		// D9: ensureEventBus fails when replay deployment is registered.
-		depAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set(headerContentType, mimeJSON)
-			_, _ = w.Write([]byte(`{"deployments":[{"id":"d1"}]}`))
-		}))
-		defer depAdmin.Close()
-		sr9, err := newSuiteRunner(ctx, SuiteConfig{
-			BinaryPath:              "/tmp/fake-forge",
-			RestateReplayAdminURL:   depAdmin.URL,
-			RestateReplayIngressURL: depAdmin.URL,
-			Publisher:               errPublisher{ensureErr: errors.New("nats down")},
-			Scale:                   fastScale(),
-			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-			},
-		})
-		require.NoError(t, err)
-		defer closeQuietly(sr9.cb)
-		_, _, errD9 := sr9.runD9(ctx)
-		require.Error(t, errD9)
-	})
-}
-
-func TestGraderCatchesD7D8D9EdgeErrors(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
-	defer cancel()
-	cluster := newFakeForgeCluster()
-	depAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set(headerContentType, mimeJSON)
-		_, _ = w.Write([]byte(`{"deployments":[{"id":"d1"}]}`))
-	}))
-	defer depAdmin.Close()
-
-	// D7: mismatched idempotency key on /d7/429 and /d7/hang.
-	for _, badPath := range []string{"/d7/429", "/d7/hang"} {
-		sr7, err7 := newSuiteRunner(ctx, SuiteConfig{
-			BinaryPath: "/tmp/fake-forge", Publisher: cluster, Scale: fastScale(),
-			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-			},
-		})
-		require.NoError(t, err7)
-		sendTestDispatch(ctx, sr7.client, sr7.cb.URL()+badPath, "wrong-key")
-		_, _, runErr7 := sr7.runD7(ctx)
-		require.Error(t, runErr7)
-		closeQuietly(sr7.cb)
-	}
-
-	// checkBuildIsolation: GET+cancel pass, fast build dispatch exceeds IsolationMaxLatency.
-	srIso, errIso := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/tmp/fake-forge",
-		Publisher:  cluster,
-		Scale:      fastScale(),
-	})
-	require.NoError(t, errIso)
-	defer closeQuietly(srIso.cb)
-	srIso.cb.SetRule("/iso/slow-fast", FaultRule{Delay: 25 * time.Millisecond})
-	srIso.scale.IsolationMaxLatency = 15 * time.Millisecond
-	fastSrv := cluster.start()
-	defer fastSrv.Close()
-	bIso, createIsoErr := srIso.createBuild(ctx, fastSrv.URL, createBuildReq{
-		Title: "iso-b",
-		Nodes: []nodeSpec{{ID: "A", Kind: nodeKindCode, CallbackURL: srIso.cb.URL() + "/iso/a"}},
-	})
-	require.NoError(t, createIsoErr)
-	_, isoLatencyErr := srIso.checkBuildIsolation(ctx, fastSrv.URL, bIso.ID, "/iso/slow-fast")
-	require.Error(t, isoLatencyErr)
-
-	// verifyInvalidBuilds and assertBuildRunning request failures against unreachable URL.
-	require.Error(t, srIso.verifyInvalidBuilds(ctx, "http://127.0.0.1:1"))
-	require.Error(t, srIso.assertBuildRunning(ctx, "http://127.0.0.1:1", "b1", "unreachable"))
-
-	// runD9 createBuild failure when replay deployment is registered.
-	sr9Bad, err9Bad := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/tmp/fake-forge", RestateReplayAdminURL: depAdmin.URL, RestateReplayIngressURL: depAdmin.URL,
-		Publisher: cluster, Scale: fastScale(),
-		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				http.Error(w, "d9 create fail", http.StatusInternalServerError)
-			}))
-			return &fakeHandle{srv: errSrv, cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-		},
-	})
-	require.NoError(t, err9Bad)
-	defer closeQuietly(sr9Bad.cb)
-	_, _, errD9Create := sr9Bad.runD9(ctx)
-	require.Error(t, errD9Create)
-
-	// runD8SingleBuild wait B timeout.
-	shortCtx, shortCancel := context.WithTimeout(ctx, 25*time.Millisecond)
-	defer shortCancel()
-	noBSrv := newStubBuildServer(ctx, srIso.cb.URL(), srIso.client, "b-nob", []string{"/d8/b99/a"}, `{}`)
-	defer noBSrv.Close()
-	require.Error(t, srIso.runD8SingleBuild(shortCtx, noBSrv.URL, 99))
-	require.Error(t, srIso.runD8SingleBuild(shortCtx, "http://127.0.0.1:1", 100))
-
-	// runD7: 4th build (b400) create fails.
-	var d7Posts atomic.Int32
-	sr7Create, err7Create := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/tmp/fake-forge", Publisher: cluster, Scale: fastScale(),
-		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost && r.URL.Path == "/v1/builds" && d7Posts.Add(1) == 4 {
-					http.Error(w, "4th fail", http.StatusInternalServerError)
-					return
-				}
-				w.Header().Set(headerContentType, mimeJSON)
-				w.WriteHeader(http.StatusCreated)
-				_, _ = w.Write([]byte(`{"id":"d7-x","status":"running"}`))
-			}))
-			return &fakeHandle{srv: srv, cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-		},
-	})
-	require.NoError(t, err7Create)
-	defer closeQuietly(sr7Create.cb)
-	_, _, errD7Create := sr7Create.runD7(ctx)
-	require.Error(t, errD7Create)
-
-	// runD7: hang has only 1 attempt (pre-seeded 200 before rule).
-	sr7Hang, err7Hang := newSuiteRunner(ctx, SuiteConfig{
-		BinaryPath: "/tmp/fake-forge", Publisher: cluster, Scale: fastScale(),
-		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
-		},
-	})
-	require.NoError(t, err7Hang)
-	defer closeQuietly(sr7Hang.cb)
-	sendTestDispatch(ctx, sr7Hang.client, sr7Hang.cb.URL()+"/d7/hang", "single-attempt")
-	_, _, errD7Hang := sr7Hang.runD7(ctx)
-	require.Error(t, errD7Hang)
-}
-
-type fakeJSClient struct{}
-
-func (fakeJSClient) CreateOrUpdateStream(_ context.Context, _ jetstream.StreamConfig) (jetstream.Stream, error) {
-	return nil, nil
-}
-
-func (fakeJSClient) Publish(_ context.Context, _ string, _ []byte, _ ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
-	return nil, nil
-}
-
-type failAfterNPublisher struct {
-	count  atomic.Int32
-	failOn int32
-}
-
-func (*failAfterNPublisher) EnsureStream(_ context.Context) error { return nil }
-func (f *failAfterNPublisher) Publish(_ context.Context, _ string, _ []byte) error {
-	if f.count.Add(1) >= f.failOn {
-		return errors.New("publish limit reached")
-	}
-	return nil
-}
-
-type errHandle struct{}
-
-func (errHandle) PID() int                     { return 1 }
-func (errHandle) Kill() error                  { return errors.New("kill err") }
-func (errHandle) Stop(_ context.Context) error { return errors.New("stop err") }
-func (errHandle) Wait() error                  { return nil }
-func (errHandle) Logs() string                 { return "" }
-func (errHandle) BaseURL() string              { return "" }
-func (errHandle) RestateURL() string           { return "" }

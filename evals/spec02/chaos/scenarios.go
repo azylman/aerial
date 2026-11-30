@@ -826,9 +826,17 @@ func (sr *suiteRunner) runD4(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 1, fmt.Errorf("restart after post-event kill: %w", err)
 	}
-	if _, waitErr := sr.cb.WaitForDispatches(ctx, "/d4/mid-b", 1); waitErr != nil {
+	err = runSteps(
+		func() error { return sr.waitAllDispatches(ctx, "/d4/mid-b") },
+		func() error { return sr.publishNodeEvent(ctx, b1.ID, "A", eventNodeDeployed, "d4-a-deployed") },
+		func() error { return sr.publishMergedAndDeployed(ctx, b1.ID, "d4-b1", "B") },
+		func() error { return sr.waitBuildStatus(ctx, rep3.baseURL, b1.ID, statusCompleted) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Attempts("/d4/mid-a")) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Attempts("/d4/mid-b")) },
+	)
+	if err != nil {
 		sr.stopReplica(ctx, rep3)
-		return "", 1, fmt.Errorf("wait B dispatch after post-event kill: %w", waitErr)
+		return "", 1, fmt.Errorf("converge build 1 after post-event kill: %w", err)
 	}
 
 	if err := sr.runD4Post200Kill(ctx, rep3, restatePort, advertiseURL); err != nil {
@@ -1406,7 +1414,7 @@ func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantSta
 
 func (sr *suiteRunner) publishNodeEvent(ctx context.Context, buildID, nodeID, eventType, eventID string) error {
 	raw, err := json.Marshal(buildEvent{
-		EventID:    eventID,
+		EventID:    buildID + ":" + eventID,
 		BuildID:    buildID,
 		NodeID:     nodeID,
 		EventType:  eventType,
