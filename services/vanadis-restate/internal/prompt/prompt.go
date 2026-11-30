@@ -465,12 +465,14 @@ func FormatChunkPromptWithShareRoot(build model.VanadisBuild, chunks []model.Van
 		sb.WriteString(actionVerdictContract(active.ID, model.ActionDispatchID(active), store.MaxActionResumes))
 		fmt.Fprintf(&sb, "\n=== Mandatory Execution Contract ===\n"+
 			"1. Execute chunk instructions directly in this turn.\n"+
-			"2. Finish only with complete_chunk(chunk_id=%q, dispatch_id=%q, summary=\"<PASS evidence>\").\n", active.ID, model.ActionDispatchID(active))
+			"2. Emit a single short plain-language status sentence before major phases (e.g., inspecting state, verifying deployment, running checks) so the live Vanadis progress card reflects intent.\n"+
+			"3. Finish only with complete_chunk(chunk_id=%q, dispatch_id=%q, summary=\"<PASS evidence>\").\n", active.ID, model.ActionDispatchID(active))
 		return sb.String(), nil
 	}
 	fmt.Fprintf(&sb, "=== Mandatory Execution Contract ===\n"+
 		"1. Execute chunk instructions directly in this turn.\n"+
-		"2. Submit via `/share/aerial/scripts/aerial-pr.sh submit \"$SCRATCH_DIR\" \"<commit_msg>\" --vanadis-chunk %s`.\n", active.ID)
+		"2. Emit a single short plain-language status sentence before major phases (e.g., inspecting code, implementing changes, running tests, verifying) so the live Vanadis progress card reflects intent.\n"+
+		"3. Submit via `/share/aerial/scripts/aerial-pr.sh submit \"$SCRATCH_DIR\" \"<commit_msg>\" --vanadis-chunk %s`.\n", active.ID)
 
 	return sb.String(), nil
 }

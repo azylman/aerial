@@ -55,8 +55,9 @@ func TestFormatChunkPromptWithShareRoot(t *testing.T) {
 		{name: "action chunk states turn budget", chunks: chunks, activeIdx: 1, wantPart: "Turns stop at about 1h. Wait at most 45 min per turn"},
 		{name: "action chunk states repair pr step", chunks: chunks, activeIdx: 1, wantPart: "is a step, not the verdict: after it deploys, re-verify live and then call complete_chunk."},
 		{name: "action chunk states resumable failure", chunks: chunks, activeIdx: 1, wantPart: `call fail_chunk(chunk_id="c-2", dispatch_id="vanadis-c-2-turn-0", reason="RESUMABLE: <blocker>")`},
-		{name: "action chunk contract finishes with verdict", chunks: chunks, activeIdx: 1, wantPart: "=== Mandatory Execution Contract ===\n1. Execute chunk instructions directly in this turn.\n2. Finish only with complete_chunk(chunk_id=\"c-2\", dispatch_id=\"vanadis-c-2-turn-0\", summary=\"<PASS evidence>\").\n"},
-		{name: "pr chunk contract submits pr", chunks: chunks, activeIdx: 0, wantPart: "2. Submit via `/share/aerial/scripts/aerial-pr.sh submit \"$SCRATCH_DIR\" \"<commit_msg>\" --vanadis-chunk c-1`.\n"},
+		{name: "action chunk contract finishes with verdict", chunks: chunks, activeIdx: 1, wantPart: "=== Mandatory Execution Contract ===\n1. Execute chunk instructions directly in this turn.\n2. Emit a single short plain-language status sentence before major phases (e.g., inspecting state, verifying deployment, running checks) so the live Vanadis progress card reflects intent.\n3. Finish only with complete_chunk(chunk_id=\"c-2\", dispatch_id=\"vanadis-c-2-turn-0\", summary=\"<PASS evidence>\").\n"},
+		{name: "pr chunk contract includes status line guidance", chunks: chunks, activeIdx: 0, wantPart: "2. Emit a single short plain-language status sentence before major phases (e.g., inspecting code, implementing changes, running tests, verifying) so the live Vanadis progress card reflects intent.\n"},
+		{name: "pr chunk contract submits pr", chunks: chunks, activeIdx: 0, wantPart: "3. Submit via `/share/aerial/scripts/aerial-pr.sh submit \"$SCRATCH_DIR\" \"<commit_msg>\" --vanadis-chunk c-1`.\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

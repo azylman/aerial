@@ -15,5 +15,5 @@ Use the `progress_checklist` tool (on the `checklist` MCP server) to show a live
    - If a step fails or cannot be completed, leave it unchecked and explain the failure concisely in the final response.
 
 3. **Live Mid-Turn Status Line**:
-   - While a checklist is active, you may emit a **single short plain-language sentence** between tool calls summarizing what you are doing right now (overriding Rule #2 of `01-messaging.md` strictly for the checklist's live status quote; it is never posted as Discord chat).
-   - Keep status lines brief, plain text, and free of tool/file/secret details. Do not emit intermediate status lines when no checklist is active.
+   - Emit a **single short plain-language sentence** before starting a step or shifting phases so the live status line reflects current intent (it is routed strictly to the live status quote and never posted as Discord chat).
+   - Keep status lines brief, plain text, and free of internal tool names, file paths, or secrets.

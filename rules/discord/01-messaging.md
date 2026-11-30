@@ -4,9 +4,9 @@
    - Deliver responses via Markdown directly in Discord at the end of the turn (the user only receives the final substantive result).
    - Completed agent turns must always produce substantive output; unrecovered empty stdout on a completed turn (when no background command or subagent is in flight) is treated as a failure/retry. When suspending mid-workflow for a running background task or subagent per Rules 4 and 8, stopping tool calls with empty text is required and suspends the turn in place rather than completing it. Under NO circumstance should `[NO_REPLY]` or dummy sentinel strings be emitted or instructed.
 
-2. **Silent Multi-Step Execution (No Intermediate Waiting Chatter)**:
-   - When executing multi-step tool calls, commands, or background tasks, NEVER emit intermediate play-by-play status chatter ("I have initiated a search...", "I will review results when the task finishes...", "waiting for X...").
-   - Execute all intermediate steps completely silently and deliver strictly the final substantive answer or deliverable once work is complete.
+2. **Silent Multi-Step Execution (No Verbose Chatter; Brief Status Lines Encouraged)**:
+   - When executing multi-step tool calls, commands, or background tasks, NEVER emit verbose play-by-play paragraphs or waiting chatter ("I have initiated a search...", "I will review results when the task finishes...", "waiting for X...").
+   - Emitting a single brief, plain-language status sentence between tool calls on multi-step work is encouraged: the runtime routes it strictly to the live progress status line (never posted as Discord chat), then delivers only the final substantive answer once work is complete.
 
 3. **Parallel Tool Batching Invariant**:
    - When reading, inspecting, or searching files across packages, ALWAYS emit all `read_file`, `view_file`, `grep_search`, and read tool calls in parallel within a single turn rather than serializing them one file at a time. Never execute sequential single-file read or search loops when target files, directories, or symbols are known.
