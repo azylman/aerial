@@ -626,9 +626,9 @@ func (s *PRObjectService) HandleCIRecovered(ctx restate.ObjectContext, ev PREven
 
 // forwardRecoveredAutoUpdate re-triggers the open-PR auto-update cascade for
 // an applied CI recovery that carries an auto-update policy (restate-owned
-// check_run recoveries only). Only PRObject knows the PR was CI-failed, so
-// it owns the recovered-check trigger; RepoObject keys the effect on the PR
-// head and check.
+// check_run or workflow_run recoveries). Only PRObject knows the PR was
+// CI-failed, so it owns the recovered-check trigger; RepoObject keys the
+// effect on the PR head and check.
 func forwardRecoveredAutoUpdate(ctx restate.ObjectContext, st *PRState, ev PREvent) {
 	if ev.AutoUpdate == nil {
 		return

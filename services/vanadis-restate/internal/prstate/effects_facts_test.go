@@ -432,7 +432,6 @@ func TestPRObjectServiceHandleCIRecovered(t *testing.T) {
 		wantErr        bool
 		wantCalls      []factCall
 		wantSet        bool
-		wantFailedSHA  string
 		wantDispatched bool
 	}{
 		{
@@ -440,8 +439,12 @@ func TestPRObjectServiceHandleCIRecovered(t *testing.T) {
 			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantDispatched: true,
 		},
 		{
-			name: "another failing check keeps the failed sha", state: ciFailedPR("lint", "test"), ev: ev("lint"), want: recovered,
-			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantFailedSHA: "h1", wantDispatched: true,
+			name: "another failing check does not recover or publish", state: ciFailedPR("lint", "test"), ev: ev("lint"),
+			want: CIRecoveryDecision{Disposition: DispositionApply},
+		},
+		{
+			name: "roborev pass recovers roborev failure and publishes", state: ciFailedPR("roborev"), ev: ev("roborev"), want: recovered,
+			wantCalls: []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, wantSet: true, wantDispatched: true,
 		},
 		{name: "healthy pr records nothing", state: effectPR(), ev: ev("lint"), want: CIRecoveryDecision{Disposition: DispositionApply}},
 		{name: "malformed event is ignored", state: ciFailedPR(), ev: PREvent{PRNumber: 101}},
@@ -461,11 +464,68 @@ func TestPRObjectServiceHandleCIRecovered(t *testing.T) {
 			require.Equal(t, tc.wantSet, rec.setCalled)
 			if tc.wantSet {
 				require.Equal(t, RegistryStatusOpen, rec.saved.Status)
-				require.Equal(t, tc.wantFailedSHA, rec.saved.FailedCISHA)
+				require.Empty(t, rec.saved.FailedCISHA)
 				require.Equal(t, tc.wantDispatched, rec.saved.WasEffectDispatched(factKey("pr_fact_synchronize", "h1", "")))
 			}
 		})
 	}
+}
+
+// TestPRObjectServiceHandleCIRecoveredSequenceForwardsAutoUpdateOnLastSlot
+// pins the multi-slot recovery sequence: when both a check_run ("test") and a
+// workflow_run ("CI") fail, passing "test" first publishes no fact and sends no
+// auto-update; clearing "test" and then passing "CI" publishes exactly one
+// recovery fact and forwards one auto-update trigger.
+func TestPRObjectServiceHandleCIRecoveredSequenceForwardsAutoUpdateOnLastSlot(t *testing.T) {
+	t.Parallel()
+	policy := &prwire.AutoUpdatePolicy{Authors: []string{"dependabot[bot]"}}
+	pub := &fakeFactPublisher{}
+	svc := NewPRObjectService().WithFactPublisher(pub)
+	state := ciFailedPR("test", "CI")
+
+	// 1. "test" check_run passes while "CI" is still failing: no recovery, no auto-update.
+	mc1, rec1 := prKV(t, state, false, false)
+	stubRun(mc1, false)
+	dec1, err := svc.HandleCIRecovered(restate.WithMockContext(mc1), PREvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "test",
+		Facts: []pubsub.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
+	})
+	require.NoError(t, err)
+	require.Equal(t, CIRecoveryDecision{Disposition: DispositionApply}, dec1)
+	require.False(t, rec1.setCalled)
+	require.Empty(t, pub.Calls())
+	require.Empty(t, rec1.sends.snapshot())
+
+	// 2. HandleCheckPassed clears the "test" failure slot; "CI" remains active.
+	mc2, rec2 := prKV(t, state, false, false)
+	stubRun(mc2, false)
+	require.NoError(t, svc.HandleCheckPassed(restate.WithMockContext(mc2), PREvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "test",
+	}))
+	require.True(t, rec2.setCalled)
+	require.True(t, rec2.saved.HasActiveFailedCheckRuns("h1"))
+
+	// 3. "CI" workflow_run passes, clearing the last slot: publishes once and forwards auto-update once.
+	mc3, rec3 := prKV(t, rec2.saved, false, false)
+	stubRun(mc3, false)
+	dec3, err := svc.HandleCIRecovered(restate.WithMockContext(mc3), PREvent{
+		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "CI",
+		Facts: []pubsub.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
+	})
+	require.NoError(t, err)
+	require.Equal(t, CIRecoveryDecision{Disposition: DispositionApply, CIFailed: true}, dec3)
+	require.True(t, rec3.setCalled)
+	require.Equal(t, RegistryStatusOpen, rec3.saved.Status)
+	require.Empty(t, rec3.saved.FailedCISHA)
+	require.Equal(t, []factCall{{msgID: testSyncIdem, fact: targeted(pinned(syncFact()))}}, pub.Calls())
+	require.Equal(t, []sentCall{{
+		service: prwire.RepoObjectServiceName,
+		key:     prwire.RepoObjectKey("azylman/aerial"),
+		method:  prwire.RepoHandlerAutoUpdate,
+		input: RepoEvent{
+			Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "CI", AutoUpdate: policy,
+		},
+	}}, rec3.sends.snapshot())
 }
 
 // TestPRObjectServiceRetryFactEffect pins the delayed re-publish: it fires
