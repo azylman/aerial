@@ -163,8 +163,9 @@ const (
 // onto its ThreadSession Virtual Object for durable handoff to Vanadis builds.
 type ChecklistHandoffRecordRequest struct {
 	TurnID    string              `json:"turn_id"`
+	CardKey   string              `json:"card_key,omitempty"`
 	ChannelID string              `json:"channel_id,omitempty"`
-	MessageID string              `json:"message_id"`
+	MessageID string              `json:"message_id,omitempty"`
 	Items     []string            `json:"items,omitempty"`
 	Steps     []progresscard.Step `json:"steps,omitempty"`
 	StartedAt time.Time           `json:"started_at,omitempty"`
@@ -179,6 +180,7 @@ type ClaimChecklistHandoffRequest struct {
 // ClaimChecklistHandoffResponse returns the claimed Discord checklist card details when available.
 type ClaimChecklistHandoffResponse struct {
 	Claimed   bool                `json:"claimed"`
+	CardKey   string              `json:"card_key,omitempty"`
 	ChannelID string              `json:"channel_id,omitempty"`
 	MessageID string              `json:"message_id,omitempty"`
 	Items     []string            `json:"items,omitempty"`
@@ -198,6 +200,7 @@ type BrainDispatchRequest struct {
 	TargetID       string `json:"target_id,omitempty"`
 	VanadisChunkID string `json:"vanadis_chunk_id,omitempty"`
 	VanadisBuildID string `json:"vanadis_build_id,omitempty"`
+	CardKey        string `json:"card_key,omitempty"`
 	Prompt         string `json:"prompt"`
 	Effort         string `json:"effort,omitempty"`
 	Model          string `json:"model,omitempty"`

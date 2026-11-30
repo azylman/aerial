@@ -40,6 +40,7 @@ func handleDispatchViaRestate(ctx context.Context, client *restateclient.Restate
 		SessionID:      sessionKey,
 		TargetID:       req.TargetID,
 		VanadisChunkID: strings.TrimSpace(req.VanadisChunkID),
+		CardKey:        strings.TrimSpace(req.CardKey),
 		Prompt:         req.Prompt,
 		Effort:         strings.ToLower(strings.TrimSpace(req.Effort)),
 		Model:          strings.TrimSpace(req.Model),

@@ -469,6 +469,9 @@ func newDiscordTurnSink(statusUpdater *StatusUpdater, checklistUpdater *Checklis
 				}
 				statusUpdater.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: state, Type: stepTypeToolCall, ToolName: toolName})
 			}
+			if checklistUpdater != nil && checklistUpdater.IsActive() {
+				checklistUpdater.SetFallbackStatusLine("")
+			}
 		},
 		OnSkillActivated: func(skillName, source string) { metrics.RecordSkillActivation(skillName, source) },
 		OnStepText: func(text string) {
@@ -545,11 +548,23 @@ func (te *turnExecution) flushChecklist(outcome ChecklistOutcome) {
 		if snap == nil || len(snap.Items) == 0 {
 			return
 		}
-		var s *discordgo.Session
-		if te.pool != nil {
-			s = te.pool.getDiscordSession()
+		cardKey := snap.CardKey
+		if cardKey == "" && strings.TrimSpace(te.turnID) != "" {
+			cardKey = "turn:" + strings.TrimSpace(te.turnID)
 		}
-		cu = NewChecklistUpdater(s, te.threadID, nil, WithChecklistSnapshot(snap), te.checklistSyncOption())
+		var agentName string
+		var client CardClient
+		if te.pool != nil {
+			agentName = te.pool.cfg.AgentName
+			client = te.pool.cardClient()
+		}
+		cu = NewChecklistUpdater(te.threadID, nil,
+			WithChecklistCardKey(cardKey),
+			WithChecklistAgent(agentName),
+			WithChecklistCardClient(client),
+			WithChecklistSnapshot(snap),
+			te.checklistSyncOption(),
+		)
 	}
 	cu.FlushAndStop(outcome)
 }

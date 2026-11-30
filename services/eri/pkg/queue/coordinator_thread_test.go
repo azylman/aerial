@@ -870,14 +870,18 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 			var resolver threadResolver
 			var liveUpdater *ChecklistUpdater
 			if tc.attachLive {
-				spy := newChecklistTransportSpy()
-				liveUpdater = NewChecklistUpdater(nil, tcKey, nil, append(spy.options(0), WithChecklistSnapshot(&ChecklistSnapshot{
-					ChannelID: tcKey,
-					Title:     "Live",
-					Items:     []ChecklistItem{{Subject: "Inspect", Status: ChecklistStatusInProgress}, {Subject: "Build", Status: ChecklistStatusPending}},
-					MessageID: "msg-live",
-					StartedAt: startedAt,
-				}))...)
+				client := newFakeCardClient()
+				liveUpdater = NewChecklistUpdater(tcKey, nil,
+					WithChecklistCardClient(client),
+					WithChecklistCardKey("turn:"+tc.existing.TurnID),
+					WithChecklistSnapshot(&ChecklistSnapshot{
+						ChannelID: tcKey,
+						Title:     "Live",
+						Items:     []ChecklistItem{{Subject: "Inspect", Status: ChecklistStatusInProgress}, {Subject: "Build", Status: ChecklistStatusPending}},
+						MessageID: "msg-live",
+						StartedAt: startedAt,
+					}),
+				)
 				defer liveUpdater.FlushAndStop(ChecklistOutcomeCompleted)
 				resolver = fakeChecklistDetacherResolver{
 					handlers: map[string]runner.ChecklistHandler{

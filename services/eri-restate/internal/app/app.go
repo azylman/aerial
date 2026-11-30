@@ -512,6 +512,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		LLMFunc:                llmFn,
 		NATSURL:                cur.NATSURL,
 		AgentName:              cfg.AgentName,
+		EriURL:                 strings.TrimSpace(os.Getenv("ERI_URL")),
 		RestateIngressURL:      strings.TrimSpace(os.Getenv("RESTATE_INGRESS_URL")),
 		TraceContent:           cfg.TraceContent,
 		ActiveTurns:            activeTurns,

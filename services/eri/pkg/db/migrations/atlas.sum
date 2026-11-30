@@ -1,4 +1,4 @@
-h1:Y2ouP6Evd7hDM9SM1JFel0nJX/p+ED2X6kmzKqSwAW0=
+h1:WTTQPgksvdZpzPJ3SUaYLJwUxzS9y/niNxL48V3onGI=
 20261001221347_baseline.sql h1:uwrTrII8CWvC/4E6FLZx5vGvYuO48AxqjCh+Wi/43kg=
 20261002155428_add_pr_registry.sql h1:tfYt/SDhTn/o/uTIcpHMD+XnpPELqiYySBkrwS+imJQ=
 20261002164500_add_river_queue.sql h1:TOtzV6uJrR9mibPzmVN8RRQ7fVAS95WmFLTvMQ9vETk=
@@ -52,3 +52,4 @@ h1:Y2ouP6Evd7hDM9SM1JFel0nJX/p+ED2X6kmzKqSwAW0=
 20261129191528_add_vanadis_prep_steps.sql h1:wF93w5Lvw1b+OiRiLDQq81Jtg5q8IeBnZNXZGWoIuqs=
 20261130054919_add_unified_discord_cards.sql h1:hck6eXR32huLgi1PN14ntUapCGt8fp2ATdaka7KDZqM=
 20261130071421_normalize_discord_cards.sql h1:KBszpoPDaxnWpteKD6qb7pfZCwP6zeMkipl5VJC5xAs=
+20261130090759_add_dispatch_card_key.sql h1:khnmtWCNsoY/YaBksFPw7Wr6DCLzhaOY+sW1+jo2D+A=

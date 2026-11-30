@@ -228,7 +228,7 @@ func TestApplyWorkerPoolTimingDefaults(t *testing.T) {
 		wantBackoff time.Duration
 		wantFlush   time.Duration
 	}{
-		{name: "zero values get defaults", wantMax: 3, wantBackoff: 3 * time.Second, wantFlush: 5 * time.Second},
+		{name: "zero values get defaults", wantMax: 3, wantBackoff: 3 * time.Second, wantFlush: time.Second},
 		{name: "explicit values kept", in: WorkerPoolConfig{MaxAttempts: 5, BackoffBase: time.Second, ChunkStepFlushInterval: time.Minute}, wantMax: 5, wantBackoff: time.Second, wantFlush: time.Minute},
 		{name: "negative flush interval disables flushing", in: WorkerPoolConfig{ChunkStepFlushInterval: -time.Second}, wantMax: 3, wantBackoff: 3 * time.Second},
 	}

@@ -40,6 +40,7 @@ func validateDispatchRequest(req *DispatchRequest) error {
 	}
 	req.TargetID = runner.NormalizeEnvTargetID(req.TargetID)
 	req.VanadisChunkID = strings.TrimSpace(req.VanadisChunkID)
+	req.CardKey = strings.TrimSpace(req.CardKey)
 	return nil
 }
 

@@ -596,3 +596,71 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 		t.Errorf("edit after clear = %v, want substring %q", last, "Aerial is cooking")
 	}
 }
+
+func TestDualLineChunkStepStatusUpdater(t *testing.T) {
+	t.Parallel()
+
+	type dualTick struct{ prose, tool string }
+	ch := make(chan dualTick, 8)
+	u := NewDualLineChunkStepStatusUpdater("chunk-dual", func(proseLine, toolLine string) error {
+		ch <- dualTick{prose: proseLine, tool: toolLine}
+		return nil
+	}, WithStatusInterval(20*time.Millisecond), func(u *StatusUpdater) {
+		u.minEditInterval = 0
+	})
+	defer u.Stop()
+
+	u.SetStatusLine("Running verification")
+	select {
+	case got := <-ch:
+		if got.prose != "Running verification" || got.tool != "" {
+			t.Fatalf("after prose: got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for prose tick")
+	}
+
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "run_command", ToolDetail: "go test"})
+	select {
+	case got := <-ch:
+		if got.prose != "Running verification" || got.tool != "⚡ Executing `go test`..." {
+			t.Fatalf("after tool start: got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tool tick")
+	}
+
+	// Tool completion clears tool_line while preserving prose_line.
+	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "run_command"})
+	select {
+	case got := <-ch:
+		if got.prose != "Running verification" || got.tool != "" {
+			t.Fatalf("after tool done: got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for tool clear tick")
+	}
+
+	// Duplicate flush is deduplicated; DeleteStatusMessage clears both lines.
+	u.flushDualLine()
+	u.DeleteStatusMessage()
+	select {
+	case got := <-ch:
+		if got.prose != "" || got.tool != "" {
+			t.Fatalf("after delete: got %+v", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for delete tick")
+	}
+
+	// Flush error marks dirty for retry.
+	errU := NewDualLineChunkStepStatusUpdater("chunk-err", func(_, _ string) error {
+		return errors.New("503")
+	}, WithStatusInterval(time.Hour))
+	errU.Stop()
+	errU.SetStatusLine("retry me")
+	errU.flushDualLine()
+	if !errU.dirty {
+		t.Fatal("expected dirty=true after dual flush error")
+	}
+}

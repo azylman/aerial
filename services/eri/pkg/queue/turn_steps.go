@@ -771,7 +771,17 @@ func (p *WorkerPool) FinalizeChecklistError(threadID, turnID string, snap *Check
 	if p == nil || snap == nil || len(snap.Items) == 0 {
 		return
 	}
-	cu := NewChecklistUpdater(p.getDiscordSession(), threadID, nil, WithChecklistSnapshot(snap), p.checklistSyncOption(threadID, turnID))
+	cardKey := snap.CardKey
+	if cardKey == "" && strings.TrimSpace(turnID) != "" {
+		cardKey = "turn:" + strings.TrimSpace(turnID)
+	}
+	cu := NewChecklistUpdater(threadID, nil,
+		WithChecklistCardKey(cardKey),
+		WithChecklistAgent(p.cfg.AgentName),
+		WithChecklistCardClient(p.cardClient()),
+		WithChecklistSnapshot(snap),
+		p.checklistSyncOption(threadID, turnID),
+	)
 	cu.FlushAndStop(ChecklistOutcomeError)
 }
 

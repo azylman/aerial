@@ -41,9 +41,9 @@ const (
 	DefaultStatusDebounceDelay      = 1500 * time.Millisecond
 	DefaultStatusToolLatchDuration  = 2000 * time.Millisecond
 	DefaultStatusMinEditInterval    = 1000 * time.Millisecond
-	DefaultChunkStepTickerInterval  = 10000 * time.Millisecond
-	DefaultChunkStepMinEditInterval = 5000 * time.Millisecond
-	DefaultChunkStepFlushInterval   = 5000 * time.Millisecond
+	DefaultChunkStepTickerInterval  = 1000 * time.Millisecond
+	DefaultChunkStepMinEditInterval = 1000 * time.Millisecond
+	DefaultChunkStepFlushInterval   = 1000 * time.Millisecond
 	MaxStatusTextLength             = 100
 )
 
@@ -161,6 +161,8 @@ type StatusUpdater struct {
 	toolLatchDuration    time.Duration
 	minEditInterval      time.Duration
 	lastDelivered        string
+	lastDeliveredProse   string
+	lastDeliveredTool    string
 
 	done        chan struct{}
 	flushNotify chan struct{}
@@ -168,9 +170,10 @@ type StatusUpdater struct {
 	stopOnce    sync.Once
 	wg          sync.WaitGroup
 
-	sendFunc   func(channelID, text string) (string, error)
-	editFunc   func(channelID, messageID, text string) error
-	deleteFunc func(channelID, messageID string) error
+	sendFunc      func(channelID, text string) (string, error)
+	editFunc      func(channelID, messageID, text string) error
+	deleteFunc    func(channelID, messageID string) error
+	dualFlushFunc func(proseLine, toolLine string) error
 }
 
 // StatusUpdaterOption configures a StatusUpdater instance.
@@ -208,6 +211,27 @@ func NewChunkStepStatusUpdater(chunkID string, flushFn func(step string) error, 
 				return nil
 			}
 			return flushFn("")
+		}
+	})
+	allOpts = append(allOpts, opts...)
+	return NewStatusUpdater(nil, trimmedID, enabled, allOpts...)
+}
+
+// NewDualLineChunkStepStatusUpdater creates a StatusUpdater that flushes distinct prose and tool lines
+// directly to eri's normalized card step endpoint.
+func NewDualLineChunkStepStatusUpdater(chunkID string, flushFn func(proseLine, toolLine string) error, opts ...StatusUpdaterOption) *StatusUpdater {
+	trimmedID := strings.TrimSpace(chunkID)
+	enabled := trimmedID != "" && flushFn != nil
+	allOpts := make([]StatusUpdaterOption, 0, len(opts)+2)
+	allOpts = append(allOpts, WithSyncDelete(), func(u *StatusUpdater) {
+		u.tickerInterval = DefaultChunkStepTickerInterval
+		u.minEditInterval = DefaultChunkStepMinEditInterval
+		u.dualFlushFunc = flushFn
+		u.deleteFunc = func(channelID, messageID string) error {
+			if flushFn == nil {
+				return nil
+			}
+			return flushFn("", "")
 		}
 	})
 	allOpts = append(allOpts, opts...)
@@ -267,17 +291,7 @@ func (u *StatusUpdater) HandleStep(ev *runner.StepUpdateEvent) {
 	case stepTypeThinking:
 		u.phase, u.activeCommand, u.dirty = phaseThinking, "", true
 	case stepTypeToolCall, stepTypeTool:
-		toolName := ev.ResolvedToolName()
-		if ev.State == "DONE" || ev.State == "ERROR" {
-			if u.activeTool == toolName || toolName == "" || u.activeCommand == toolName || u.activeTool == toolCallMCPTool || toolName == toolCallMCPTool {
-				if u.activeTool != "" {
-					u.lastCompletedTool, u.lastCompletedCommand, u.lastCompletedAt, u.lastCompletedElapsed = u.activeTool, u.activeCommand, time.Now(), time.Since(u.toolStart)
-				}
-				u.activeTool, u.activeCommand, u.phase, u.dirty = "", "", phaseThinking, true
-			}
-		} else {
-			u.activeTool, u.activeCommand, u.toolStart, u.lastCompletedTool, u.lastCompletedCommand, u.phase, u.dirty, shouldTriggerFlush = toolName, ev.ResolvedToolDetail(), time.Now(), "", "", phaseTool, true, true
-		}
+		shouldTriggerFlush = u.handleToolStepLocked(ev)
 	case "agent_response", "text_delta":
 		u.activeCommand = ""
 		if u.phase != phaseResponding {
@@ -288,6 +302,22 @@ func (u *StatusUpdater) HandleStep(ev *runner.StepUpdateEvent) {
 	if shouldTriggerFlush {
 		u.triggerFlush()
 	}
+}
+
+func (u *StatusUpdater) handleToolStepLocked(ev *runner.StepUpdateEvent) bool {
+	toolName := ev.ResolvedToolName()
+	if ev.State != "DONE" && ev.State != "ERROR" {
+		u.activeTool, u.activeCommand, u.toolStart, u.lastCompletedTool, u.lastCompletedCommand, u.phase, u.dirty = toolName, ev.ResolvedToolDetail(), time.Now(), "", "", phaseTool, true
+		return true
+	}
+	if u.activeTool != toolName && toolName != "" && u.activeCommand != toolName && u.activeTool != toolCallMCPTool && toolName != toolCallMCPTool {
+		return false
+	}
+	if u.activeTool != "" {
+		u.lastCompletedTool, u.lastCompletedCommand, u.lastCompletedAt, u.lastCompletedElapsed = u.activeTool, u.activeCommand, time.Now(), time.Since(u.toolStart)
+	}
+	u.activeTool, u.activeCommand, u.phase, u.dirty = "", "", phaseThinking, true
+	return u.dualFlushFunc != nil
 }
 
 // SetStatusLine updates the mid-turn prose status line preferred over raw tool-activity labels.
@@ -443,7 +473,59 @@ func (u *StatusUpdater) editExistingStatusMessage(msgID, text string) {
 	u.mu.Unlock()
 }
 
+func (u *StatusUpdater) currentDualLinesLocked() (string, string) {
+	var proseLine, toolLine string
+	if u.statusLine != "" && u.phase != phaseResponding {
+		proseLine = u.statusLine
+	}
+	if u.activeTool != "" {
+		toolLine = FormatToolActivity(u.activeTool, u.activeCommand)
+	}
+	return proseLine, toolLine
+}
+
+func (u *StatusUpdater) flushDualLine() {
+	u.mu.Lock()
+	if u.disabled || u.inFlightREST {
+		u.mu.Unlock()
+		return
+	}
+	proseLine, toolLine := u.currentDualLinesLocked()
+	if !u.dirty && u.statusMessageID == "" {
+		u.mu.Unlock()
+		return
+	}
+	if u.statusMessageID != "" && proseLine == u.lastDeliveredProse && toolLine == u.lastDeliveredTool {
+		u.dirty = false
+		u.mu.Unlock()
+		return
+	}
+	if u.statusMessageID == "" && proseLine == "" && toolLine == "" {
+		u.dirty = false
+		u.mu.Unlock()
+		return
+	}
+	u.inFlightREST, u.dirty = true, false
+	flushFn := u.dualFlushFunc
+	u.mu.Unlock()
+
+	err := flushFn(proseLine, toolLine)
+	u.mu.Lock()
+	u.inFlightREST = false
+	if err != nil {
+		u.dirty = true
+	} else {
+		u.statusMessageID = u.threadID
+		u.lastDeliveredProse, u.lastDeliveredTool, u.lastEditAt = proseLine, toolLine, time.Now()
+	}
+	u.mu.Unlock()
+}
+
 func (u *StatusUpdater) flush() {
+	if u.dualFlushFunc != nil {
+		u.flushDualLine()
+		return
+	}
 	u.mu.Lock()
 	msgID, text, ok := u.prepareFlushPayloadLocked()
 	u.mu.Unlock()

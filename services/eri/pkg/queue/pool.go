@@ -123,6 +123,9 @@ type WorkerPoolConfig struct {
 	ChunkStepFlushInterval           time.Duration
 	VanadisURL                       string
 	VanadisHTTPClient                *http.Client
+	EriURL                           string
+	EriHTTPClient                    *http.Client
+	CardClient                       CardClient
 	SATokenPath                      string
 	DrainHTTPClient                  *http.Client
 }
