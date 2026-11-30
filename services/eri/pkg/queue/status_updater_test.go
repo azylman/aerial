@@ -457,10 +457,16 @@ func TestStatusUpdater_SetStatusLine(t *testing.T) {
 			wantFlushed: "Checking cluster pod logs",
 		},
 		{
-			name:        "WhitespaceCollapsedAndTruncatedToMaxLength",
+			name:        "WhitespaceCollapsedAndWordTruncatedWithEllipsis",
 			prose:       "  line1\n\t  line2   " + longProse,
 			steps:       []*runner.StepUpdateEvent{{StepType: "tool", ToolName: "read_file", State: "ACTIVE", ToolDetail: "main.go"}},
-			wantFlushed: "line1 line2 " + strings.Repeat("a", MaxStatusTextLength-len("line1 line2 ")),
+			wantFlushed: "line1 line2…",
+		},
+		{
+			name:        "SingleOverlongTokenFallsBackToRuneClipWithEllipsis",
+			prose:       longProse,
+			steps:       []*runner.StepUpdateEvent{{StepType: "tool", ToolName: "read_file", State: "ACTIVE", ToolDetail: "main.go"}},
+			wantFlushed: strings.Repeat("a", MaxStatusTextLength-1) + "…",
 		},
 	}
 
@@ -547,6 +553,7 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 		return nil
 	}, WithStatusInterval(20*time.Millisecond), func(u *StatusUpdater) {
 		u.minEditInterval = 0
+		u.toolLatchDuration = 40 * time.Millisecond
 	})
 	defer u.Stop()
 
@@ -570,15 +577,21 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 		t.Fatal("timed out waiting for tool tick")
 	}
 
-	// Tool completion clears tool_line while preserving prose_line.
+	// Tool completion latches the completed tool label, then transitions to thinkingStatusLine after latch expiry.
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "run_command"})
+	u.mu.Lock()
+	latchedProse, latchedTool := u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if latchedProse != "Running verification" || latchedTool != "⚡ Executing `go test`..." {
+		t.Fatalf("immediately after tool done: got prose=%q tool=%q", latchedProse, latchedTool)
+	}
 	select {
 	case got := <-ch:
-		if got.prose != "Running verification" || got.tool != "" {
-			t.Fatalf("after tool done: got %+v", got)
+		if got.prose != "Running verification" || got.tool != thinkingStatusLine {
+			t.Fatalf("after latch expiry: got %+v", got)
 		}
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for tool clear tick")
+		t.Fatal("timed out waiting for thinking tick after latch expiry")
 	}
 
 	// Duplicate flush is deduplicated; DeleteStatusMessage clears both lines.
@@ -618,7 +631,7 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool := u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "" {
+	if gotProse != "Checking parallel tools" || gotTool != thinkingStatusLine {
 		t.Fatalf("after agent_response: got prose=%q tool=%q", gotProse, gotTool)
 	}
 
@@ -648,7 +661,14 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "" {
-		t.Fatalf("after all parallel tools done: got prose=%q tool=%q", gotProse, gotTool)
+	if gotProse != "Checking parallel tools" || gotTool != "⚡ Calling `list_issues`..." {
+		t.Fatalf("immediately after all parallel tools done (latched): got prose=%q tool=%q", gotProse, gotTool)
+	}
+	u.mu.Lock()
+	u.lastCompletedAt = time.Now().Add(-u.toolLatchDuration - time.Millisecond)
+	gotProse, gotTool = u.currentDualLinesLocked()
+	u.mu.Unlock()
+	if gotProse != "Checking parallel tools" || gotTool != thinkingStatusLine {
+		t.Fatalf("after latch expiry: got prose=%q tool=%q", gotProse, gotTool)
 	}
 }
