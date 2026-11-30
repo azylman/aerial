@@ -176,6 +176,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 // SuiteConfig configures RunSuite execution.
 type SuiteConfig struct {
 	WorkspaceDir            string
+	PackagePath             string
 	BinaryPath              string
 	DatabaseURL             string
 	NATSURL                 string
@@ -378,15 +379,17 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 		cfg.Publisher = &natsEventPublisher{natsURL: cfg.NATSURL}
 	}
 
-	binPath := cfg.BinaryPath
-	if binPath == "" {
-		if cfg.WorkspaceDir == "" {
-			return nil, errors.New("either BinaryPath or WorkspaceDir is required")
+	if cfg.WorkspaceDir != "" {
+		absDir, absErr := filepath.Abs(cfg.WorkspaceDir)
+		if absErr != nil {
+			return nil, fmt.Errorf("resolve workspace %q: %w", cfg.WorkspaceDir, absErr)
 		}
-		binPath = filepath.Join(cfg.WorkspaceDir, "pulse-bin")
-		if out, err := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, "."); err != nil {
-			return nil, fmt.Errorf("build pulse binary: %w (%s)", err, strings.TrimSpace(out))
-		}
+		cfg.WorkspaceDir = absDir
+	}
+
+	binPath, err := resolveAndBuildBinary(ctx, cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	cb, err := NewCallbackServer(ctx)
@@ -457,6 +460,50 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 	}, nil
 }
 
+func resolveAndBuildBinary(ctx context.Context, cfg SuiteConfig) (string, error) {
+	if cfg.BinaryPath != "" {
+		return cfg.BinaryPath, nil
+	}
+	if cfg.WorkspaceDir == "" {
+		return "", errors.New("either BinaryPath or WorkspaceDir is required")
+	}
+	pkgTarget := cfg.PackagePath
+	if pkgTarget == "" {
+		var err error
+		pkgTarget, err = resolveMainPackage(ctx, cfg.CmdRunner, cfg.WorkspaceDir)
+		if err != nil {
+			return "", err
+		}
+	}
+	binPath := filepath.Join(cfg.WorkspaceDir, "pulse-bin")
+	if out, err := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, pkgTarget); err != nil {
+		return "", fmt.Errorf("build pulse binary: %w (%s)", err, strings.TrimSpace(out))
+	}
+	return binPath, nil
+}
+
+func resolveMainPackage(ctx context.Context, runner CommandRunner, dir string) (string, error) {
+	out, err := runner.Run(ctx, dir, "go", "list", "-f", "{{.Name}} {{.ImportPath}}", "./...")
+	if err != nil {
+		return "", fmt.Errorf("list packages: %w (%s)", err, strings.TrimSpace(out))
+	}
+	var mains []string
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "main" {
+			mains = append(mains, fields[1])
+		}
+	}
+	switch len(mains) {
+	case 0:
+		return "", errors.New("no main package found in workspace")
+	case 1:
+		return mains[0], nil
+	default:
+		return "", fmt.Errorf("multiple main packages found in workspace (%s); specify -package or -binary", strings.Join(mains, ", "))
+	}
+}
+
 func (*suiteRunner) stopReplica(ctx context.Context, rep *runningReplica) {
 	if rep == nil || rep.handle == nil {
 		return
@@ -472,9 +519,7 @@ func closeQuietly(c io.Closer) {
 	if c == nil {
 		return
 	}
-	if err := c.Close(); err != nil {
-		return
-	}
+	_ = c.Close()
 }
 
 func killQuietly(h ProcessHandle) {
@@ -514,14 +559,25 @@ func (sr *suiteRunner) waitAndAssertSameKey(ctx context.Context, path string, co
 }
 
 func (sr *suiteRunner) assertRunsPresent(ctx context.Context, baseURL, id, wantStatus string) (int, error) {
-	runs, err := sr.getScheduleRuns(ctx, baseURL, id)
-	if err != nil {
-		return 0, fmt.Errorf("get runs: %w", err)
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	var lastErr error
+	for {
+		runs, err := sr.getScheduleRuns(ctx, baseURL, id)
+		switch {
+		case err != nil:
+			lastErr = fmt.Errorf("get runs: %w", err)
+		case len(runs) > 0 && runs[0].Status == wantStatus:
+			return len(runs), nil
+		default:
+			lastErr = fmt.Errorf("expected run status %q, got %+v", wantStatus, runs)
+		}
+		select {
+		case <-ctx.Done():
+			return 0, fmt.Errorf("%w: %w", lastErr, ctx.Err())
+		case <-ticker.C:
+		}
 	}
-	if len(runs) == 0 || runs[0].Status != wantStatus {
-		return 0, fmt.Errorf("expected run status %q, got %+v", wantStatus, runs)
-	}
-	return len(runs), nil
 }
 
 func (sr *suiteRunner) runC1(ctx context.Context) (string, int, error) {

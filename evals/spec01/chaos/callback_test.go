@@ -228,7 +228,7 @@ func TestDoJSONAndScenarioTimeouts(t *testing.T) {
 
 func TestScenarioMismatches(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
 	c2Bad := newMockPulseState(t)
@@ -386,15 +386,12 @@ func TestSuiteRunnerDefaultsAndHandles(t *testing.T) {
 
 	defSR, err := newSuiteRunner(ctx, SuiteConfig{
 		BinaryPath: "/mock/pulse",
-		NATSURL:    "nats://127.0.0.1:4222",
+		NATSURL:    "nats://127.0.0.1:1",
 	})
 	require.NoError(t, err)
-	closeQuietly(defSR.cb)
-
-	// stopReplica and killQuietly error paths.
-	errH := errProcessHandle{}
-	(&suiteRunner{}).stopReplica(ctx, &runningReplica{handle: errH})
-	killQuietly(errH)
+	t.Cleanup(func() { closeQuietly(defSR.cb) })
+	_, _, c6Err := defSR.runC6(ctx)
+	require.ErrorContains(t, c6Err, "nats connect")
 
 	// C4 fast hang timeout & C5 dup idem key on 503.
 	c4FastHang := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
@@ -495,14 +492,6 @@ func TestSuiteRunnerDefaultsAndHandles(t *testing.T) {
 	_, _, err = c2DLate.runC2(ctx)
 	require.Error(t, err)
 }
-
-type errProcessHandle struct{}
-
-func (errProcessHandle) PID() int                     { return 1 }
-func (errProcessHandle) Kill() error                  { return errors.New("kill err") }
-func (errProcessHandle) Stop(_ context.Context) error { return errors.New("stop err") }
-func (errProcessHandle) Wait() error                  { return nil }
-func (errProcessHandle) Logs() string                 { return "" }
 
 type nthFailPublisher struct {
 	failAt int

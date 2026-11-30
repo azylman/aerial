@@ -47,6 +47,7 @@ func run(
 	var outPath string
 
 	fs.StringVar(&cfg.WorkspaceDir, "workspace", "", "Path to Pulse workspace directory")
+	fs.StringVar(&cfg.PackagePath, "package", "", "Optional Go package path to build when workspace has multiple main packages")
 	fs.StringVar(&cfg.BinaryPath, "binary", "", "Optional prebuilt Pulse binary path")
 	fs.StringVar(&cfg.DatabaseURL, "database-url", getenv("DATABASE_URL"), "PostgreSQL connection URL")
 	fs.StringVar(&cfg.NATSURL, "nats-url", getenv("NATS_URL"), "NATS JetStream URL")

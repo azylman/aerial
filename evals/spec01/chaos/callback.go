@@ -206,7 +206,6 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 
 	status, retryAfter := resolveOutcome(rule, attempt)
 	del := buildDelivery(r, body, status)
-	cs.record(del)
 
 	if retryAfter != "" {
 		w.Header().Set(headerRetryAfter, retryAfter)
@@ -219,6 +218,7 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
+	cs.record(del)
 	signalNonBlocking(rule.Barrier, false)
 }
 

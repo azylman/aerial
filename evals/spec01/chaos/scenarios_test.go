@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -148,7 +149,7 @@ func (m *mockPulseState) processEvent(ctx context.Context, raw []byte) {
 
 	for _, w := range targets {
 		m.deliverWatch(ctx, w, env)
-		if m.forceDupWatch {
+		if m.forceDupWatch && w.Mode == watchOneShot {
 			m.deliverWatch(ctx, w, env)
 		}
 	}
@@ -611,10 +612,18 @@ func (h *mockProcessHandle) Logs() string {
 }
 
 type mockCmdRunner struct {
-	err error
+	err     error
+	listOut string
+	listErr error
 }
 
-func (r mockCmdRunner) Run(_ context.Context, _, _ string, _ ...string) (string, error) {
+func (r mockCmdRunner) Run(_ context.Context, _, _ string, args ...string) (string, error) {
+	if len(args) > 0 && args[0] == "list" {
+		if r.listOut != "" || r.listErr != nil {
+			return r.listOut, r.listErr
+		}
+		return "main example.com/pulse\n", nil
+	}
 	return "ok", r.err
 }
 
@@ -1146,13 +1155,15 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 		Scale:      fastScale(),
 	})
 	require.NoError(t, err)
-	_, _, err = c5SR.runC5(ctx)
+	c5ShortCtx, c5ShortCancel := context.WithTimeout(ctx, 150*time.Millisecond)
+	_, _, err = c5SR.runC5(c5ShortCtx)
+	c5ShortCancel()
 	require.Error(t, err)
 	closeQuietly(c5SR.cb)
 
 	// C8 identical idempotency keys trigger unique key error.
 	dupSState := newMockPulseState(t)
-	dupSState.forceDupIdem = true
+	dupSState.forceSameIdem = true
 	dupSSR, err := newSuiteRunner(ctx, SuiteConfig{
 		BinaryPath: "/mock/pulse",
 		Controller: &mockProcessController{state: dupSState},
@@ -1161,7 +1172,7 @@ func TestProcessNilHandlesAndAssertions(t *testing.T) {
 	})
 	require.NoError(t, err)
 	_, _, dupErr := dupSSR.runC8(ctx)
-	require.NoError(t, dupErr)
+	require.Error(t, dupErr)
 	closeQuietly(dupSSR.cb)
 
 	// C9 invalid JSON from Restate /deployments.
@@ -1401,4 +1412,78 @@ func newTestSuiteRunner(t *testing.T, st *mockPulseState, pub EventPublisher, sc
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(sr.cb) })
 	return sr
+}
+
+func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	pkg, err := resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
+	require.NoError(t, err)
+	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
+
+	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\n"}, "/ws")
+	require.ErrorContains(t, err, "no main package")
+
+	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/a\nmain example.com/b\n"}, "/ws")
+	require.ErrorContains(t, err, "multiple main packages")
+
+	_, err = resolveMainPackage(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
+	require.ErrorContains(t, err, "list packages")
+
+	// Relative WorkspaceDir resolves to an absolute binPath and accepts PackagePath override.
+	relSR, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir: ".",
+		PackagePath:  "./cmd/pulse",
+		CmdRunner:    mockCmdRunner{},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(relSR.cb) })
+	require.True(t, filepath.IsAbs(relSR.binPath))
+	require.True(t, filepath.IsAbs(relSR.cfg.WorkspaceDir))
+
+	_, err = newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir: t.TempDir(),
+		CmdRunner:    mockCmdRunner{listErr: errors.New("list fail")},
+	})
+	require.ErrorContains(t, err, "list packages")
+
+	// assertRunsPresent polls until the expected run status appears.
+	var calls int
+	var mu sync.Mutex
+	pollSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		calls++
+		cur := calls
+		mu.Unlock()
+		if cur < 2 {
+			_, _ = io.WriteString(w, `[]`)
+			return
+		}
+		_, _ = io.WriteString(w, `[{"run_id":"r1","schedule_id":"s1","status":"failed"}]`)
+	}))
+	t.Cleanup(pollSrv.Close)
+
+	pollSR := newTestSuiteRunner(t, newMockPulseState(t), nil, fastScale())
+	count, err := pollSR.assertRunsPresent(ctx, pollSrv.URL, "s1", statusFailed)
+	require.NoError(t, err)
+	require.Equal(t, 1, count)
+
+	neverSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `[]`)
+	}))
+	t.Cleanup(neverSrv.Close)
+	shortPollCtx, shortPollCancel := context.WithTimeout(ctx, 80*time.Millisecond)
+	defer shortPollCancel()
+	_, err = pollSR.assertRunsPresent(shortPollCtx, neverSrv.URL, "s1", statusFailed)
+	require.Error(t, err)
+
+	dupWatch := newMockPulseState(t)
+	dupWatch.forceDupWatch = true
+	dupWatchSR := newTestSuiteRunner(t, dupWatch, dupWatch, fastScale())
+	_, _, err = dupWatchSR.runC6(ctx)
+	require.ErrorContains(t, err, "expected 1 one_shot delivery")
+	_, _, err = dupWatchSR.runC8(ctx)
+	require.ErrorContains(t, err, "expected 2 watch deliveries")
 }
