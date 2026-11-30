@@ -54,6 +54,9 @@ type fakeCDPOptions struct {
 	// evals are checked before fakeCDPPageEvals.
 	evals          []fakeCDPEval
 	screenshotData string
+	staleContextID int
+	idleTimeout    time.Duration
+	gateMethod     string
 }
 
 // fakeCDPFailOn fails requests matching key with a -32000 "<key> failed" error.
@@ -84,16 +87,28 @@ var fakeCDPPageEvals = []fakeCDPEval{
 type fakeCDPServer struct {
 	*httptest.Server
 
-	opts           fakeCDPOptions
-	wsMu           sync.Mutex
-	activeWS       *websocket.Conn
-	attachedTarget string
+	opts              fakeCDPOptions
+	wsMu              sync.Mutex
+	activeWS          *websocket.Conn
+	attachedTarget    string
+	detachedCh        chan string
+	closedCh          chan struct{}
+	gatedCh           chan struct{}
+	releaseCh         chan struct{}
+	nextContextID     int
+	lastEvalContextID int
 }
 
 func (s *fakeCDPServer) getAttachedTarget() string {
 	s.wsMu.Lock()
 	defer s.wsMu.Unlock()
 	return s.attachedTarget
+}
+
+func (s *fakeCDPServer) getLastEvalContextID() int {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return s.lastEvalContextID
 }
 
 func (s *fakeCDPServer) handleList(w http.ResponseWriter, r *http.Request) {
@@ -129,9 +144,11 @@ type fakeCDPReq struct {
 // fakeCDPParams is the union of the request params the fake keys on.
 type fakeCDPParams struct {
 	TargetID   string `json:"targetId"`
+	SessionID  string `json:"sessionId"`
 	Type       string `json:"type"`
 	Expression string `json:"expression"`
 	Format     string `json:"format"`
+	ContextID  int    `json:"contextId"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -156,6 +173,12 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 	if req.Method == s.opts.withholdMethod {
 		return nil
 	}
+	if req.Method == "Target.detachFromTarget" {
+		select {
+		case s.detachedCh <- p.SessionID:
+		default:
+		}
+	}
 	fault, ok := s.opts.faults[req.Method+"/"+p.Type]
 	if !ok {
 		fault, ok = s.opts.faults[req.Method]
@@ -169,7 +192,27 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		s.attachedTarget = p.TargetID
 		s.wsMu.Unlock()
 		return map[string]any{"id": req.ID, "result": map[string]any{"sessionId": "test-session-1"}}
+	case "Page.getFrameTree":
+		return map[string]any{"id": req.ID, "result": map[string]any{
+			"frameTree": map[string]any{"frame": map[string]any{"id": "main-frame-1"}},
+		}}
+	case "Page.createIsolatedWorld":
+		s.wsMu.Lock()
+		if s.nextContextID == 0 {
+			s.nextContextID = 42
+		} else {
+			s.nextContextID++
+		}
+		ctxID := s.nextContextID
+		s.wsMu.Unlock()
+		return map[string]any{"id": req.ID, "result": map[string]any{"executionContextId": ctxID}}
 	case "Runtime.evaluate":
+		s.wsMu.Lock()
+		s.lastEvalContextID = p.ContextID
+		s.wsMu.Unlock()
+		if s.opts.staleContextID > 0 && p.ContextID == s.opts.staleContextID {
+			return map[string]any{"id": req.ID, "error": map[string]any{"code": -32000, "message": "Cannot find context with specified id"}}
+		}
 		return s.evalReply(req.ID, p.Expression)
 	case "Page.captureScreenshot":
 		if p.Format == "fail-unmarshal" {
@@ -204,7 +247,15 @@ func (s *fakeCDPServer) evalReply(id int64, expr string) any {
 }
 
 func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
-	defer ws.Close()
+	defer func() {
+		_ = ws.Close()
+		if s.closedCh != nil {
+			select {
+			case s.closedCh <- struct{}{}:
+			default:
+			}
+		}
+	}()
 	for {
 		_, data, err := ws.ReadMessage()
 		if err != nil {
@@ -218,6 +269,13 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 			s.write(ws, map[string]any{"method": "Target.detachedFromTarget", "params": map[string]any{"sessionId": "test-session-1"}})
 			return
 		}
+		if s.opts.gateMethod != "" && req.Method == s.opts.gateMethod {
+			select {
+			case s.gatedCh <- struct{}{}:
+			default:
+			}
+			<-s.releaseCh
+		}
 		if msg := s.reply(req); msg != nil {
 			s.write(ws, msg)
 		}
@@ -226,7 +284,13 @@ func (s *fakeCDPServer) serveWS(ws *websocket.Conn) {
 
 func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *config.Config) {
 	t.Helper()
-	fakeSrv := &fakeCDPServer{opts: opts}
+	fakeSrv := &fakeCDPServer{
+		opts:       opts,
+		detachedCh: make(chan string, 1),
+		closedCh:   make(chan struct{}, 2),
+		gatedCh:    make(chan struct{}, 1),
+		releaseCh:  make(chan struct{}),
+	}
 	fakeSrv.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/json/list":
@@ -257,7 +321,13 @@ func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *con
 	if err != nil {
 		t.Fatalf("parse fake cdp url: %v", err)
 	}
-	cfg := &config.Config{Port: "4018", CDPHost: u.Hostname(), CDPPort: u.Port(), SettleDelay: time.Millisecond}
+	cfg := &config.Config{
+		Port:        "4018",
+		CDPHost:     u.Hostname(),
+		CDPPort:     u.Port(),
+		SettleDelay: time.Millisecond,
+		IdleTimeout: opts.idleTimeout,
+	}
 	if opts.emptyHost {
 		cfg.CDPHost = ""
 	}
@@ -417,29 +487,178 @@ func TestCDPClient_CaptureScreenshot(t *testing.T) {
 
 func TestCDPClient_EvaluateJS(t *testing.T) {
 	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		want    string
-		wantErr string
+		name          string
+		opts          fakeCDPOptions
+		want          string
+		wantErr       string
+		wantContextID int
 	}{
-		{"returns value", fakeCDPOptions{}, `"eval-success"`, ""},
+		{"returns value in isolated world", fakeCDPOptions{}, `"eval-success"`, "", 42},
+		{
+			"falls back to main world when getFrameTree fails",
+			fakeCDPFailOn("Page.getFrameTree"),
+			`"eval-success"`,
+			"",
+			0,
+		},
+		{
+			"falls back to main world when createIsolatedWorld fails",
+			fakeCDPFailOn("Page.createIsolatedWorld"),
+			`"eval-success"`,
+			"",
+			0,
+		},
+		{
+			"retries once with fresh isolated world on stale context",
+			fakeCDPOptions{staleContextID: 42},
+			`"eval-success"`,
+			"",
+			43,
+		},
+		{
+			"does not retry when execution context was destroyed",
+			fakeCDPOptions{evals: []fakeCDPEval{{err: "Execution context was destroyed"}}},
+			"",
+			"Execution context was destroyed",
+			42,
+		},
 		{
 			"exception details",
 			fakeCDPOptions{evals: []fakeCDPEval{{exception: "SyntaxError: bad token"}}},
 			"",
 			"javascript evaluation error: SyntaxError: bad token",
+			42,
 		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, client, ctx := startCDPClient(t, tc.opts)
+			server, client, ctx := startCDPClient(t, tc.opts)
 			got, err := client.EvaluateJS(ctx, "window.location.href", true, true)
 			checkCDPErr(t, "EvaluateJS", err, tc.wantErr)
 			if string(got) != tc.want {
 				t.Fatalf("EvaluateJS = %s, want %s", got, tc.want)
 			}
+			if gotCtx := server.getLastEvalContextID(); gotCtx != tc.wantContextID {
+				t.Fatalf("Runtime.evaluate contextId = %d, want %d", gotCtx, tc.wantContextID)
+			}
 		})
+	}
+}
+
+func TestCDPClient_NavigateInvalidatesIsolatedContext(t *testing.T) {
+	server, client, ctx := startCDPClient(t, fakeCDPOptions{})
+	if _, err := client.EvaluateJS(ctx, "1+1", true, true); err != nil {
+		t.Fatalf("first EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 42 {
+		t.Fatalf("first contextId = %d, want 42", got)
+	}
+	if _, err := client.EvaluateJS(ctx, "1+2", true, true); err != nil {
+		t.Fatalf("cached EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 42 {
+		t.Fatalf("cached contextId = %d, want 42", got)
+	}
+	if err := client.Navigate(ctx, "https://www.example.com/next"); err != nil {
+		t.Fatalf("Navigate failed: %v", err)
+	}
+	if _, err := client.EvaluateJS(ctx, "2+2", true, true); err != nil {
+		t.Fatalf("second EvaluateJS failed: %v", err)
+	}
+	if got := server.getLastEvalContextID(); got != 43 {
+		t.Fatalf("post-navigate contextId = %d, want 43", got)
+	}
+}
+
+func TestCDPClient_IdleTimeoutDetachesAndReconnects(t *testing.T) {
+	tests := []struct {
+		name string
+		opts fakeCDPOptions
+	}{
+		{"clean detach and reconnect", fakeCDPOptions{idleTimeout: 30 * time.Millisecond}},
+		{
+			"detach error still closes and reconnects",
+			fakeCDPOptions{
+				idleTimeout: 30 * time.Millisecond,
+				faults:      map[string]fakeCDPFault{"Target.detachFromTarget": {-32000, "detach failed"}},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			server, client, ctx := startCDPClient(t, tc.opts)
+			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
+				t.Fatalf("initial SendCDP failed: %v", err)
+			}
+
+			select {
+			case got := <-server.detachedCh:
+				if got != "test-session-1" {
+					t.Fatalf("detached session = %q, want %q", got, "test-session-1")
+				}
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for idle Target.detachFromTarget")
+			}
+
+			select {
+			case <-server.closedCh:
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for server-side WebSocket close after idle timeout")
+			}
+
+			// Next command transparently reconnects.
+			if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
+				t.Fatalf("reconnect SendCDP failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestCDPClient_IdleTimeoutWaitsForInFlightCommand(t *testing.T) {
+	server, client, ctx := startCDPClient(t, fakeCDPOptions{
+		idleTimeout: 20 * time.Millisecond,
+		gateMethod:  "Page.enable",
+	})
+
+	errCh := make(chan error, 1)
+	go func() {
+		_, err := client.SendCDP(ctx, "Page.enable", nil)
+		errCh <- err
+	}()
+
+	select {
+	case <-server.gatedCh:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for gated Page.enable request")
+	}
+
+	// Calling detachIdle while a command is in flight must be a no-op.
+	client.stateMu.Lock()
+	inFlightConn := client.activeConn
+	client.stateMu.Unlock()
+	client.detachIdle(ctx, inFlightConn)
+
+	close(server.releaseCh)
+	if err := <-errCh; err != nil {
+		t.Fatalf("in-flight SendCDP failed: %v", err)
+	}
+
+	// Once the command finishes, idle detach fires and closes the socket.
+	select {
+	case got := <-server.detachedCh:
+		if got != "test-session-1" {
+			t.Fatalf("detached session = %q, want %q", got, "test-session-1")
+		}
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-command idle Target.detachFromTarget")
+	}
+
+	select {
+	case <-server.closedCh:
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for post-command server-side WebSocket close")
 	}
 }
 
