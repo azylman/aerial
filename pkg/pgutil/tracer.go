@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"unicode"
 
@@ -152,14 +151,10 @@ func OpenTracedPgxDB(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return sql.Open("pgx", dsn)
 	}
-	attached, err := attachClientCertReloader(dsn, connCfg)
-	if err != nil {
-		return nil, fmt.Errorf("attach client cert reloader: %w", err)
-	}
 	connCfg.Tracer = NewQueryTracer()
 	db := stdlib.OpenDB(*connCfg)
-	if attached {
-		db.SetConnMaxLifetime(defaultClientCertMaxConnLifetime)
+	if hasTLSConfig(connCfg) {
+		db.SetConnMaxLifetime(defaultTLSMaxConnLifetime)
 	}
 	return db, nil
 }
