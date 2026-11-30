@@ -247,17 +247,21 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 
 	sink := newDiscordTurnSink(nil, cu)
 
-	// Inactive checklist ignores step text and tool events.
-	sink.OnTextDelta("inactive prose")
-	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "app.go"})
+	// Pre-activation prose is buffered; pre-activation tool calls remain ignored.
+	sink.OnTextDelta("Opening step prose")
+	sink.OnToolCall(runner.ToolCall{ID: "pre-1", Name: "edit_file", Command: "app.go"})
 	cu.mu.Lock()
-	if cu.statusLine != "" || cu.fallbackStatusLine != "" {
-		t.Fatalf("expected inactive checklist to ignore sink events, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
+	if cu.statusLine != "Opening step prose" || cu.fallbackStatusLine != "" {
+		t.Fatalf("expected pre-activation prose buffered and tool ignored, got %q / %q", cu.statusLine, cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
 
 	if _, err := cu.Apply(ChecklistInput{Title: "Run checks", Steps: []string{"Step 1", "Step 2"}, Start: 1}); err != nil {
 		t.Fatalf("Apply error: %v", err)
+	}
+	initialUpsert, ok := client.lastUpsert()
+	if !ok || len(initialUpsert.Steps) == 0 || initialUpsert.Steps[0].ProseLine != "Opening step prose" {
+		t.Fatalf("expected initial Apply() upsert to include buffered prose, got %+v", initialUpsert.Steps)
 	}
 
 	// Step text populates statusLine.
@@ -290,6 +294,41 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	cu.mu.Lock()
 	if cu.statusLine != "Checking logs" || cu.fallbackStatusLine != "" {
 		t.Errorf("after OnToolCompleted: statusLine=%q fallback=%q", cu.statusLine, cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	// Parallel same-name calls match by call ID so completing the first keeps the second active.
+	sink.OnToolCall(runner.ToolCall{ID: "r1", Name: "read_file", Command: "/repo/a.go"})
+	sink.OnToolCall(runner.ToolCall{ID: "r2", Name: "read_file", Command: "/repo/b.go"})
+	sink.OnToolCompleted(runner.ToolCall{Name: "mcp_checklist_progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
+	sink.OnToolCompleted(runner.ToolCall{ID: "r1", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "⚡ Reading `b.go`..." {
+		t.Errorf("after first same-name parallel tool completed: fallback=%q, want %q", cu.fallbackStatusLine, "⚡ Reading `b.go`...")
+	}
+	cu.mu.Unlock()
+	sink.OnToolCompleted(runner.ToolCall{ID: "r2", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "" {
+		t.Errorf("after final same-name parallel tool completed: fallback=%q, want empty", cu.fallbackStatusLine)
+	}
+	cu.mu.Unlock()
+
+	// MCP call completing under its canonical name does not evict a later native tool,
+	// and a completion for a pre-activation tool does not evict unrelated active tools.
+	sink.OnToolCall(runner.ToolCall{Name: "call_mcp_tool", Command: "get_me"})
+	sink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "go test"})
+	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 10*time.Millisecond, "ok")
+	sink.OnToolCompleted(runner.ToolCall{ID: "pre-1", Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "⚡ Executing `go test`..." {
+		t.Errorf("after MCP + pre-activation completion: fallback=%q, want %q", cu.fallbackStatusLine, "⚡ Executing `go test`...")
+	}
+	cu.mu.Unlock()
+	sink.OnToolCompleted(runner.ToolCall{Name: "run_command"}, "native", 10*time.Millisecond, "ok")
+	cu.mu.Lock()
+	if cu.fallbackStatusLine != "" {
+		t.Errorf("after run_command completed: fallback=%q, want empty", cu.fallbackStatusLine)
 	}
 	cu.mu.Unlock()
 
