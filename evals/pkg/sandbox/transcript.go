@@ -1,11 +1,14 @@
 package sandbox
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,20 +70,41 @@ func captureEngineTranscript(engine, dataDir, runtimeHome, destPath string) (boo
 		return false, false, nil
 	}
 
-	data, err := os.ReadFile(best.path)
-	if err != nil {
-		return false, false, fmt.Errorf("read transcript %s: %w", best.path, err)
+	toWrite := []transcriptCandidate{best}
+	if preferTranscriptName && best.preferred {
+		var preferred []transcriptCandidate
+		for _, c := range candidates {
+			if c.preferred {
+				preferred = append(preferred, c)
+			}
+		}
+		slices.SortFunc(preferred, func(a, b transcriptCandidate) int {
+			if cmp := a.modTime.Compare(b.modTime); cmp != 0 {
+				return cmp
+			}
+			return strings.Compare(a.path, b.path)
+		})
+		toWrite = preferred
 	}
-	if err := writeFileNoFollow(destPath, data, 0o644); err != nil {
+
+	var combined bytes.Buffer
+	for i, c := range toWrite {
+		chunk, rErr := os.ReadFile(c.path)
+		if rErr != nil {
+			return false, false, fmt.Errorf("read transcript %s: %w", c.path, rErr)
+		}
+		if i > 0 && combined.Len() > 0 && !bytes.HasSuffix(combined.Bytes(), []byte("\n")) {
+			combined.WriteByte('\n')
+		}
+		combined.Write(chunk)
+	}
+	if err := writeFileNoFollow(destPath, combined.Bytes(), 0o644); err != nil {
 		return false, false, err
 	}
 
-	skillLoaded := detectSkillLoaded(data, targetSkillName)
+	skillLoaded := detectSkillLoaded(combined.Bytes(), targetSkillName)
 	if !skillLoaded {
 		for _, cand := range candidates {
-			if cand.path == best.path {
-				continue
-			}
 			if extra, rErr := os.ReadFile(cand.path); rErr == nil && detectSkillLoaded(extra, targetSkillName) {
 				skillLoaded = true
 				break
@@ -198,11 +222,58 @@ func isBetterCandidate(a, b transcriptCandidate) bool {
 	return a.path < b.path
 }
 
-// detectSkillLoaded reports whether content references both skillName and SKILL.md
-// (case-insensitive), indicating the agent loaded or read the target skill.
+// detectSkillLoaded reports whether any tool-call or skill-invocation JSONL record in
+// content reads skillName/SKILL.md or natively invokes skillName (case-insensitive).
 func detectSkillLoaded(content []byte, skillName string) bool {
-	lower := strings.ToLower(string(content))
-	return strings.Contains(lower, strings.ToLower(skillName)) && strings.Contains(lower, "skill.md")
+	lowerSkill := strings.ToLower(skillName)
+	skillPath := lowerSkill + "/skill.md"
+	quotedSkill := `"` + lowerSkill + `"`
+
+	for line := range strings.SplitSeq(string(content), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || trimmed[0] != '{' {
+			continue
+		}
+		var obj map[string]any
+		if err := json.Unmarshal([]byte(trimmed), &obj); err != nil {
+			continue
+		}
+		if !isToolCallRecord(obj) {
+			continue
+		}
+		lowerLine := strings.ToLower(trimmed)
+		if strings.Contains(lowerLine, skillPath) {
+			return true
+		}
+		if strings.Contains(lowerLine, `"skill"`) && strings.Contains(lowerLine, quotedSkill) {
+			return true
+		}
+	}
+	return false
+}
+
+func isToolCallRecord(obj map[string]any) bool {
+	for _, key := range []string{"tool", "tool_calls", "tool_use", "function_call", "tool_name"} {
+		if _, ok := obj[key]; ok {
+			return true
+		}
+	}
+	if typ, ok := obj["type"].(string); ok {
+		lowerType := strings.ToLower(typ)
+		if strings.Contains(lowerType, "tool") || strings.Contains(lowerType, "function") || strings.Contains(lowerType, "skill") {
+			return true
+		}
+	}
+	if blocks, ok := obj["content"].([]any); ok {
+		for _, block := range blocks {
+			if m, ok := block.(map[string]any); ok {
+				if isToolCallRecord(m) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // moveTranscriptArtifact moves a regular file from srcPath to dstPath, rejecting

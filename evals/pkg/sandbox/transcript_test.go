@@ -22,26 +22,38 @@ func TestDetectSkillLoaded(t *testing.T) {
 		want      bool
 	}{
 		{
-			name:      "path match with exact casing",
+			name:      "path match with exact casing in tool call",
 			content:   `{"tool":"read_file","path":"/share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}`,
 			skillName: targetSkillName,
 			want:      true,
 		},
 		{
-			name:      "case-insensitive skill and filename match",
-			content:   `{"text":"Loaded SYSTEM-DESIGN-RESILIENCE from skill.md"}`,
+			name:      "case-insensitive skill path in nested tool_use block",
+			content:   `{"type":"assistant","content":[{"type":"tool_use","name":"Read","input":{"file_path":"/skills/SYSTEM-DESIGN-RESILIENCE/skill.md"}}]}`,
 			skillName: targetSkillName,
 			want:      true,
 		},
 		{
-			name:      "skill name without SKILL.md",
-			content:   `{"text":"system-design-resilience mentioned in available skills list"}`,
+			name:      "native skill invocation in tool_use record",
+			content:   `{"type":"tool_use","name":"Skill","input":{"skill":"system-design-resilience"}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "target skill name alongside another skill SKILL.md",
+			content:   `{"tool":"read_file","note":"system-design-resilience","path":"/skills/other-skill/SKILL.md"}`,
+			skillName: targetSkillName,
+			want:      false,
+		},
+		{
+			name:      "catalog or listing containing target path outside tool call",
+			content:   `{"type":"system","text":"Available skills: /share/aerial/.agents/skills/discord/system-design-resilience/SKILL.md"}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
 		{
 			name:      "SKILL.md without target skill",
-			content:   `{"path":"/skills/other-skill/SKILL.md"}`,
+			content:   "\nnot-json\n{bad-json\n" + `{"tool":"read_file","path":"/skills/other-skill/SKILL.md"}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
@@ -103,7 +115,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/conv-1/.system_generated/logs/transcript.jsonl",
-					content: `{"path":"system-design-resilience/SKILL.md"}`,
+					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
 					age:     2 * time.Minute,
 				},
 				{
@@ -112,7 +124,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     `{"path":"system-design-resilience/SKILL.md"}`,
+			wantContent:     `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
 			wantSkillLoaded: true,
 		},
 		{
@@ -133,7 +145,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.claude/projects/ws/old.jsonl",
-					content: `{"old":true}`,
+					content: `{"type":"tool_use","name":"Read","input":{"file_path":"system-design-resilience/SKILL.md"}}`,
 					age:     5 * time.Minute,
 				},
 				{
@@ -142,11 +154,11 @@ func TestCaptureEngineTranscript(t *testing.T) {
 				},
 				{
 					rel:     "runtimes/discord/.claude/projects/ws/new.jsonl",
-					content: `{"read":"system-design-resilience/SKILL.md"}`,
+					content: `{"event":"final"}`,
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     `{"read":"system-design-resilience/SKILL.md"}`,
+			wantContent:     `{"event":"final"}`,
 			wantSkillLoaded: true,
 		},
 		{
@@ -154,24 +166,25 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			engine: "codex",
 			files: []transcriptFileSpec{
 				{
-					rel:     "codex/sessions/2026/11/rollout-1.jsonl",
+					rel:     "external-codex/rollout-1.jsonl",
 					content: `{"codex":"ok"}`,
 				},
 			},
 			symlinks: []transcriptSymlinkSpec{
+				{linkRel: "codex/sessions/linked", targetRel: "external-codex"},
 				{linkRel: "runtimes/discord/.codex/sessions", targetRel: "codex/sessions"},
-				{linkRel: "codex/sessions/2026/11/loop", targetRel: "codex/sessions"},
+				{linkRel: "codex/sessions/loop", targetRel: "codex/sessions"},
 			},
 			wantContent:     `{"codex":"ok"}`,
 			wantSkillLoaded: false,
 		},
 		{
-			name:   "agy detects skill loaded in older parent when newer child did not load skill",
+			name:   "agy preserves parent and child transcripts and detects skill loaded in parent",
 			engine: "agy",
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.gemini/antigravity-cli/brain/parent/.system_generated/logs/transcript.jsonl",
-					content: `{"path":"system-design-resilience/SKILL.md"}`,
+					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
 					age:     5 * time.Minute,
 				},
 				{
@@ -180,7 +193,7 @@ func TestCaptureEngineTranscript(t *testing.T) {
 					age:     1 * time.Minute,
 				},
 			},
-			wantContent:     `{"child":"no skill"}`,
+			wantContent:     "{\"tool\":\"read_file\",\"path\":\"system-design-resilience/SKILL.md\"}\n{\"child\":\"no skill\"}",
 			wantSkillLoaded: true,
 		},
 		{
@@ -189,10 +202,10 @@ func TestCaptureEngineTranscript(t *testing.T) {
 			files: []transcriptFileSpec{
 				{
 					rel:     "runtimes/discord/.local/share/muse/sessions/sess-1.jsonl",
-					content: `{"muse":"system-design-resilience/SKILL.md"}`,
+					content: `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
 				},
 			},
-			wantContent:     `{"muse":"system-design-resilience/SKILL.md"}`,
+			wantContent:     `{"tool":"read_file","path":"system-design-resilience/SKILL.md"}`,
 			wantSkillLoaded: true,
 		},
 	}
@@ -314,13 +327,17 @@ func TestMoveTranscriptArtifact(t *testing.T) {
 		t.Fatal("expected error when destination is an existing directory")
 	}
 
-	// Copy-and-remove fallback succeeds cleanly across filesystems.
+	// Test the copy-and-remove fallback helper directly.
 	dst3 := filepath.Join(root, "out", "copied-transcript.jsonl")
 	if copied, cErr := copyAndRemoveTranscript(src2, dst3); cErr != nil || !copied {
 		t.Fatalf("copyAndRemoveTranscript() = (%v, %v), want (true, nil)", copied, cErr)
 	}
 	if _, statErr := os.Stat(src2); !os.IsNotExist(statErr) {
 		t.Fatalf("expected %s to be removed after copy fallback", src2)
+	}
+	copiedBytes, cReadErr := os.ReadFile(dst3)
+	if cReadErr != nil || string(copiedBytes) != `{"ok":2}` {
+		t.Fatalf("copied destination content = (%q, %v), want (%q, nil)", string(copiedBytes), cReadErr, `{"ok":2}`)
 	}
 }
 
@@ -354,6 +371,14 @@ func TestTranscriptSymlinkSafety(t *testing.T) {
 	}
 	if wErr := writeFileNoFollow(plantedLink, []byte(`{"safe":true}`), 0o644); wErr != nil {
 		t.Fatalf("writeFileNoFollow() error = %v", wErr)
+	}
+	linkInfo, lstatErr := os.Lstat(plantedLink)
+	if lstatErr != nil || !linkInfo.Mode().IsRegular() {
+		t.Fatalf("expected plantedLink to be replaced by regular file, got info=%v err=%v", linkInfo, lstatErr)
+	}
+	plantedBytes, pReadErr := os.ReadFile(plantedLink)
+	if pReadErr != nil || string(plantedBytes) != `{"safe":true}` {
+		t.Fatalf("plantedLink content = (%q, %v), want (%q, nil)", string(plantedBytes), pReadErr, `{"safe":true}`)
 	}
 	secretBytes, sReadErr := os.ReadFile(hostSecret)
 	if sReadErr != nil || string(secretBytes) != "secret" {
