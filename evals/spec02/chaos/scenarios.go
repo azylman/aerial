@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"path/filepath"
@@ -15,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 )
@@ -463,19 +463,17 @@ func (*suiteRunner) stopReplica(ctx context.Context, rep *runningReplica) {
 	stopCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := rep.handle.Stop(stopCtx); err != nil {
-		return
+		slog.Debug("stop replica failed", "error", err)
 	}
 }
 
 func closeQuietly(c io.Closer) {
-	if err := c.Close(); err != nil {
-		return
-	}
+	_ = c.Close()
 }
 
 func killQuietly(h ProcessHandle) {
 	if err := h.Kill(); err != nil {
-		return
+		slog.Debug("kill replica failed", "error", err)
 	}
 }
 
@@ -1156,8 +1154,12 @@ func (sr *suiteRunner) runD7(ctx context.Context) (string, int, error) {
 			if keyErr := assertSameIdempotencyKey(attemptsHang); keyErr != nil {
 				return keyErr
 			}
-			if gap := attemptsHang[1].ReceivedAt.Sub(attemptsHang[0].ReceivedAt); gap > sr.scale.HangTimeoutMaxWait {
-				return fmt.Errorf("hang retry gap %s > %s", gap, sr.scale.HangTimeoutMaxWait)
+			hangEnd := attemptsHang[0].CancelledAt
+			if hangEnd.IsZero() {
+				hangEnd = attemptsHang[1].ReceivedAt
+			}
+			if dur := hangEnd.Sub(attemptsHang[0].ReceivedAt); dur > sr.scale.HangTimeoutMaxWait {
+				return fmt.Errorf("hang timeout %s > %s", dur, sr.scale.HangTimeoutMaxWait)
 			}
 			return nil
 		},
@@ -1270,22 +1272,23 @@ func (sr *suiteRunner) runD8SingleBuild(ctx context.Context, baseURL string, idx
 	}
 	return runSteps(
 		func() error {
-			dA, waitErr := sr.cb.WaitForDispatches(ctx, pathA, 1)
-			if waitErr != nil {
+			if _, waitErr := sr.cb.WaitForDispatches(ctx, pathA, 1); waitErr != nil {
 				return fmt.Errorf("build %d wait A: %w", idx, waitErr)
 			}
-			return assertSameIdempotencyKey(dA)
+			return nil
 		},
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, fmt.Sprintf("d8-%d", idx), "A") },
 		func() error {
-			dB, waitErr := sr.cb.WaitForDispatches(ctx, pathB, 1)
-			if waitErr != nil {
+			if _, waitErr := sr.cb.WaitForDispatches(ctx, pathB, 1); waitErr != nil {
 				return fmt.Errorf("build %d wait B: %w", idx, waitErr)
 			}
-			return assertSameIdempotencyKey(dB)
+			return nil
 		},
 		func() error { return sr.publishMergedAndDeployed(ctx, b.ID, fmt.Sprintf("d8-%d", idx), "B") },
 		func() error { return sr.waitBuildStatus(ctx, baseURL, b.ID, statusCompleted) },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Attempts(pathA)) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Attempts(pathB)) },
 	)
 }
 
@@ -1402,9 +1405,6 @@ func (sr *suiteRunner) waitBuildStatus(ctx context.Context, baseURL, id, wantSta
 }
 
 func (sr *suiteRunner) publishNodeEvent(ctx context.Context, buildID, nodeID, eventType, eventID string) error {
-	if eventID == "" {
-		eventID = uuid.NewString()
-	}
 	raw, err := json.Marshal(buildEvent{
 		EventID:    eventID,
 		BuildID:    buildID,

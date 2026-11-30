@@ -31,6 +31,7 @@ type DispatchPayload struct {
 // DispatchRecord records a single HTTP POST dispatch received by CallbackServer.
 type DispatchRecord struct {
 	ReceivedAt     time.Time       `json:"received_at"`
+	CancelledAt    time.Time       `json:"cancelled_at,omitempty"`
 	Path           string          `json:"path"`
 	Headers        http.Header     `json:"headers,omitempty"`
 	IdempotencyKey string          `json:"idempotency_key"`
@@ -239,19 +240,21 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rec := buildDispatchRecord(r, body, 0, arrivedAt)
-	rule, attempt := cs.nextAttempt(r.URL.Path, rec)
+	rule, attempt, attemptIdx := cs.nextAttempt(r.URL.Path, rec)
 	signalNonBlocking(rule.OnEntered)
 
 	if rule.Release != nil {
 		select {
 		case <-rule.Release:
 		case <-r.Context().Done():
+			cs.markAttemptCancelled(attemptIdx, time.Now().UTC())
 			return
 		}
 	}
 
 	if shouldHang(rule, attempt) {
 		<-r.Context().Done()
+		cs.markAttemptCancelled(attemptIdx, time.Now().UTC())
 		return
 	}
 
@@ -279,16 +282,25 @@ func (cs *CallbackServer) handle(w http.ResponseWriter, r *http.Request) {
 	signalNonBlocking(rule.OnResponded)
 }
 
-func (cs *CallbackServer) nextAttempt(path string, attemptRec DispatchRecord) (FaultRule, int) {
+func (cs *CallbackServer) nextAttempt(path string, attemptRec DispatchRecord) (FaultRule, int, int) {
 	cs.mu.Lock()
 	defer cs.mu.Unlock()
+	idx := len(cs.attempts)
 	cs.attempts = append(cs.attempts, attemptRec)
 	st, ok := cs.routes[path]
 	if !ok {
-		return FaultRule{ResponseStatus: http.StatusOK}, 1
+		return FaultRule{ResponseStatus: http.StatusOK}, 1, idx
 	}
 	st.attempts++
-	return st.rule, st.attempts
+	return st.rule, st.attempts, idx
+}
+
+func (cs *CallbackServer) markAttemptCancelled(idx int, at time.Time) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if idx >= 0 && idx < len(cs.attempts) {
+		cs.attempts[idx].CancelledAt = at
+	}
 }
 
 func (cs *CallbackServer) record(rec DispatchRecord) {

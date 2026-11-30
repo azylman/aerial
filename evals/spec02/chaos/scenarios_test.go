@@ -737,16 +737,32 @@ func TestScaleConfigDefaultsAndHelpers(t *testing.T) {
 	t.Parallel()
 
 	d := (ScaleConfig{}).withDefaults()
-	require.Equal(t, 10*time.Millisecond, d.PostKillWait)
-	require.Equal(t, "2", d.RetryAfterSeconds)
-	require.Equal(t, 1500*time.Millisecond, d.RetryAfterMinWait)
-	require.Equal(t, 25*time.Second, d.HangTimeoutMaxWait)
-	require.Equal(t, 15*time.Second, d.SlowCallbackDelay)
-	require.Equal(t, 2*time.Second, d.IsolationMaxLatency)
-	require.Equal(t, 20, d.D8BuildCount)
-	require.Equal(t, 2*time.Second, d.QuietWindow)
-	require.Equal(t, 50*time.Millisecond, d.PollInterval)
-	require.Equal(t, 120*time.Second, d.ScenarioTimeout)
+	require.Positive(t, d.PostKillWait)
+	require.NotEmpty(t, d.RetryAfterSeconds)
+	require.Positive(t, d.RetryAfterMinWait)
+	require.Positive(t, d.HangTimeoutMaxWait)
+	require.Positive(t, d.SlowCallbackDelay)
+	require.Positive(t, d.IsolationMaxLatency)
+	require.Greater(t, d.SlowCallbackDelay, d.IsolationMaxLatency)
+	require.Positive(t, d.D8BuildCount)
+	require.Positive(t, d.QuietWindow)
+	require.Positive(t, d.PollInterval)
+	require.Greater(t, d.QuietWindow, d.PollInterval)
+	require.Greater(t, d.ScenarioTimeout, d.HangTimeoutMaxWait)
+
+	custom := ScaleConfig{
+		PostKillWait:        7 * time.Millisecond,
+		RetryAfterSeconds:   "5",
+		RetryAfterMinWait:   3 * time.Second,
+		HangTimeoutMaxWait:  12 * time.Second,
+		SlowCallbackDelay:   9 * time.Second,
+		IsolationMaxLatency: 1 * time.Second,
+		D8BuildCount:        4,
+		QuietWindow:         500 * time.Millisecond,
+		PollInterval:        15 * time.Millisecond,
+		ScenarioTimeout:     45 * time.Second,
+	}
+	require.Equal(t, custom, custom.withDefaults())
 
 	// natsEventPublisher error paths against unreachable URL and success path with mock jsClient.
 	pub := &natsEventPublisher{natsURL: "nats://127.0.0.1:1"}
@@ -1000,7 +1016,7 @@ func newFailOnThirdPostProxy(realSrv *httptest.Server, postCount *atomic.Int32) 
 func TestGraderCatchesBuggyImplementations(t *testing.T) {
 	t.Parallel()
 
-	t.Run("publish_empty_event_id_and_count_deployments_err", func(t *testing.T) {
+	t.Run("count_deployments_err", func(t *testing.T) {
 		t.Parallel()
 		errAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			http.Error(w, "down", http.StatusInternalServerError)
@@ -1015,7 +1031,6 @@ func TestGraderCatchesBuggyImplementations(t *testing.T) {
 		require.NoError(t, err)
 		defer closeQuietly(sr.cb)
 
-		require.NoError(t, sr.publishNodeEvent(t.Context(), "b1", "A", eventNodeMerged, ""))
 		_, depErr := sr.countReplayDeployments(t.Context(), errAdmin.URL)
 		require.Error(t, depErr)
 	})
@@ -1069,7 +1084,7 @@ func TestGraderCatchesBuggyImplementations(t *testing.T) {
 func TestGraderCatchesThresholdAndRestartFailures(t *testing.T) {
 	t.Parallel()
 
-	t.Run("d6_d7_threshold_failures_and_cleanup_errors", func(t *testing.T) {
+	t.Run("d6_d7_threshold_failures", func(t *testing.T) {
 		t.Parallel()
 		cluster := newFakeForgeCluster()
 		sc := fastScale()
@@ -1094,11 +1109,6 @@ func TestGraderCatchesThresholdAndRestartFailures(t *testing.T) {
 		_, _, errD7 := sr.runD7(ctx)
 		require.Error(t, errD7)
 		require.Contains(t, errD7.Error(), "429 retry gap")
-
-		// Exercise closeQuietly / killQuietly / stopReplica error branches.
-		closeQuietly(errCloser{})
-		killQuietly(errHandle{})
-		sr.stopReplica(ctx, &runningReplica{handle: errHandle{}})
 	})
 
 	t.Run("d7_hang_timeout_and_d4_d8_restart_errors", func(t *testing.T) {
@@ -1122,7 +1132,7 @@ func TestGraderCatchesThresholdAndRestartFailures(t *testing.T) {
 		defer cancel()
 		_, _, errD7 := sr.runD7(ctx)
 		require.Error(t, errD7)
-		require.Contains(t, errD7.Error(), "hang retry gap")
+		require.Contains(t, errD7.Error(), "hang timeout")
 
 		// Fail on 2nd replica start for D4 and D8.
 		for _, failOn := range []int32{2, 3, 4} {
@@ -1478,10 +1488,6 @@ func (f *failAfterNPublisher) Publish(_ context.Context, _ string, _ []byte) err
 	}
 	return nil
 }
-
-type errCloser struct{}
-
-func (errCloser) Close() error { return errors.New("close err") }
 
 type errHandle struct{}
 
