@@ -89,6 +89,8 @@ spec:
       wal_log_hints: "on"
       wal_receiver_timeout: 5s
       wal_sender_timeout: 5s
+    pg_hba:
+      - hostssl aerial vanadis all cert
     syncReplicaElectionConstraint:
       enabled: false
   primaryUpdateMethod: restart
@@ -214,6 +216,25 @@ spec:
       name: vector
   name: docket
   owner: aerial
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: DatabaseRole
+metadata:
+  name: postgres-19-vanadis
+  namespace: default
+spec:
+  clientCertificate:
+    enabled: true
+  cluster:
+    name: postgres-19
+  databaseRoleReclaimPolicy: retain
+  disablePassword: true
+  ensure: present
+  inRoles:
+    - aerial
+  inherit: true
+  login: true
+  name: vanadis
 ---
 # Live Restate cluster; clients reach it via the restate.aerial CoreDNS alias.
 apiVersion: restate.dev/v1
@@ -890,6 +911,7 @@ spec:
                         "aerial.dispatch.>",
                         "aerial.coalesced.widget_sync.>",
                         "aerial.coalesced.card.>",
+                        "aerial.coalesced.cards.>",
                         "voice.stream.>",
                         "_INBOX.>",
                         "$JS.API.INFO",
@@ -901,7 +923,12 @@ spec:
                         "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards",
                         "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards.>",
                         "$JS.API.CONSUMER.MSG.NEXT.AERIAL_COALESCED.eri-discord-cards",
-                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards.>"
+                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards.>",
+                        "$JS.API.CONSUMER.INFO.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.API.CONSUMER.CREATE.AERIAL_COALESCED.eri-discord-cards-aerial.>",
+                        "$JS.API.CONSUMER.MSG.NEXT.AERIAL_COALESCED.eri-discord-cards-aerial",
+                        "$JS.ACK.AERIAL_COALESCED.eri-discord-cards-aerial.>"
                       ]
                     },
                     subscribe: {
