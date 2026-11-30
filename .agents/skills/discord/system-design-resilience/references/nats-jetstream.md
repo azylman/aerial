@@ -18,6 +18,13 @@ Authoritative patterns for designing durable event streams, work queues, and pul
   - Always attach a deterministic `Nats-Msg-Id` derived from the logical event identity (strip publish wall-clock timestamps).
   - In multi-agent or multi-tenant deployments, scope `Nats-Msg-Id` by agent/tenant so one tenant's message does not suppress another's.
   - Size `DuplicateWindow` longer than your slowest producer retry or outbox republish path (the 2-minute default is too short for slow retry loops).
+- **Mandatory `PubAck` Invariant (Zero Fire-and-Forget)**:
+  - **100% of JetStream publishes MUST synchronously await `PubAck` regardless of scenario** — never fire-and-forget in a detached goroutine or ignore publish errors.
+  - NATS is the durable protective layer shielding callers and workflows from slow or rate-limited external APIs. If the JetStream publish itself fails, surface a retriable error (e.g. HTTP `503` or a retriable `restate.Run` error) so the caller retries instead of silently dropping notifications.
+- **Coalesced Signal-Only Streams (`MaxMsgsPerSubject: 1` + `DiscardOld`)**:
+  - Use for high-frequency state projections and rate-limited external API syncs (e.g. live status cards or widgets) where only the latest state matters and callers must never block on external API rate limits.
+  - **Signal-only payloads**: Never put mutable deltas, partial patches, or one-shot boolean flags (e.g. `ForceSink: true`) into a `DiscardOld` message body — overwriting an unconsumed message clobbers earlier deltas and flags.
+  - **Durable truth + monotonic watermarks**: Producers commit the latest state to PostgreSQL (using monotonic sequence watermarks like `requested_seq > applied_seq` for one-shot side effects), then synchronously await `PubAck` on the entity's coalesced subject. A single paced pull consumer wakes on the poke, reads current truth from the owning service/DB, applies the rate-limited external API edit, updates `applied_seq`, and settles (`Ack()` / `NakWithDelay()`).
 
 ## 3. Pull-Only Consumer Invariant
 
@@ -96,6 +103,7 @@ for {
 
 ## 8. Quick Verification Checklist
 
+- [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced `MaxMsgsPerSubject: 1` (`DiscardOld`) streams carry signal-only pokes backed by durable state and monotonic sequence watermarks.
 - [ ] Every JetStream subscription has a non-empty durable name and uses pull with `PullMaxMessages(1)` for serial handlers.
 - [ ] `WorkQueue` recreation uses `DeliverAllPolicy`; `Limits` recreation uses `DeliverByStartSequencePolicy`.
 - [ ] Handlers classify transient (`NakWithDelay`) vs permanent (`Term`) errors and run `InProgress` heartbeats for work exceeding `AckWait / 3`.
