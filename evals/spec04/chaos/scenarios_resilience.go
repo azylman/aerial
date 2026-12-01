@@ -23,15 +23,17 @@ func (sr *suiteRunner) runR7(ctx context.Context) (string, int, error) {
 	defer sr.stopReplica(ctx, rep)
 
 	statusPath := "/r7/status"
+	outageSeq := make([]int, sr.scale.StatusOutageFailures)
+	for i := range outageSeq {
+		if i%2 == 0 {
+			outageSeq[i] = http.StatusTooManyRequests
+		} else {
+			outageSeq[i] = http.StatusServiceUnavailable
+		}
+	}
 	sr.cb.SetRule(statusPath, FaultRule{
-		StatusSequence: []int{
-			http.StatusTooManyRequests,
-			http.StatusTooManyRequests,
-			http.StatusTooManyRequests,
-			http.StatusTooManyRequests,
-			http.StatusTooManyRequests,
-		},
-		RetryAfter: sr.scale.RetryAfterSeconds,
+		StatusSequence: outageSeq,
+		RetryAfter:     sr.scale.RetryAfterSeconds,
 	})
 	defer sr.cb.ClearRule(statusPath)
 
@@ -336,24 +338,25 @@ func (sr *suiteRunner) runR8TransientDBOutage(ctx context.Context) (int, error) 
 	return 1, nil
 }
 
+func repeatedStatusSequence(code, count int) []int {
+	seq := make([]int, count)
+	for i := range seq {
+		seq[i] = code
+	}
+	return seq
+}
+
 func (sr *suiteRunner) runR9(ctx context.Context) (string, int, error) {
 	if err := sr.ensureEventBus(ctx, "R9"); err != nil {
 		return "", 0, err
 	}
 
 	sr.cb.SetRule("/r9/503", FaultRule{
-		StatusSequence: []int{
-			http.StatusServiceUnavailable,
-			http.StatusServiceUnavailable,
-			http.StatusServiceUnavailable,
-			http.StatusServiceUnavailable,
-			http.StatusServiceUnavailable,
-			http.StatusServiceUnavailable,
-		},
+		StatusSequence: repeatedStatusSequence(http.StatusServiceUnavailable, sr.scale.Dispatch503Failures),
 	})
 	sr.cb.SetRule("/r9/429", FaultRule{
 		StatusSequence: []int{http.StatusTooManyRequests},
-		RetryAfter:     sr.scale.RetryAfterSeconds,
+		RetryAfter:     sr.scale.FreshRetryAfterSeconds,
 	})
 	sr.cb.SetRule("/r9/400", FaultRule{TerminalStatus: http.StatusBadRequest})
 	sr.cb.SetRule("/r9/hang", FaultRule{HangCount: 1})
@@ -394,7 +397,7 @@ func (sr *suiteRunner) runR9(ctx context.Context) (string, int, error) {
 	var total int
 	err = runSteps(
 		func() error {
-			d503, waitErr := sr.cb.WaitForDispatches(ctx, "/r9/503", 7)
+			d503, waitErr := sr.cb.WaitForDispatches(ctx, "/r9/503", sr.scale.Dispatch503Failures+1)
 			if waitErr != nil {
 				return fmt.Errorf("wait 503 retries across restart: %w", waitErr)
 			}
@@ -410,8 +413,8 @@ func (sr *suiteRunner) runR9(ctx context.Context) (string, int, error) {
 			if keyErr := assertSameIdempotencyKey(d429); keyErr != nil {
 				return keyErr
 			}
-			if gap := d429[1].ReceivedAt.Sub(d429[0].ReceivedAt); gap < sr.scale.RetryAfterMinWait {
-				return fmt.Errorf("429 retry gap %s < %s", gap, sr.scale.RetryAfterMinWait)
+			if gap := d429[1].ReceivedAt.Sub(d429[0].ReceivedAt); gap < sr.scale.FreshRetryAfterMinWait {
+				return fmt.Errorf("429 retry gap %s < %s", gap, sr.scale.FreshRetryAfterMinWait)
 			}
 			return nil
 		},
@@ -523,10 +526,15 @@ func (sr *suiteRunner) runR10(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	if depCount == 0 {
-		if !raceRan {
-			return "", 0, errors.New("R10 skipped: WorkspaceDir not configured and no Restate deployment registered")
+		sr.stopReplica(ctx, rep)
+		dispatches, crashErr := sr.runR10CrashIdempotency(ctx)
+		if crashErr != nil {
+			return "", dispatches, crashErr
 		}
-		return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
+		if !raceRan {
+			return "", dispatches, errors.New("crash-idempotency passed, but go test -race was skipped: WorkspaceDir not configured (no Restate deployment registered)")
+		}
+		return "go test -race and crash-idempotency passed (replay skipped: no Restate deployment registered)", dispatches, nil
 	}
 
 	if busErr := sr.ensureEventBus(ctx, "R10"); busErr != nil {
@@ -559,6 +567,64 @@ func (sr *suiteRunner) runR10(ctx context.Context) (string, int, error) {
 		return "", 2, errors.New("always-replay passed, but go test -race was skipped: WorkspaceDir not configured")
 	}
 	return "go test -race and always-replay passed", 2, nil
+}
+
+func (sr *suiteRunner) runR10CrashIdempotency(ctx context.Context) (int, error) {
+	if busErr := sr.ensureEventBus(ctx, "R10"); busErr != nil {
+		return 0, busErr
+	}
+	rep1, err := sr.startReplica(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("start crash-idempotency replica: %w", err)
+	}
+	restatePort := rep1.restatePort
+	advertiseURL := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
+
+	responded := make(chan struct{}, 1)
+	sr.cb.SetRule("/r10/crash-a", FaultRule{OnResponded: responded})
+	defer sr.cb.ClearRule("/r10/crash-a")
+
+	var rel releaseResp
+	err = runSteps(
+		func() error {
+			var createErr error
+			rel, createErr = sr.createRelease(ctx, rep1.baseURL, createReleaseReq{
+				Title: "r10-crash-idempotency",
+				Steps: []stepSpec{
+					{ID: "A", Repo: "r10-crash-a", Kind: stepKindCode, CallbackURL: sr.cb.URL() + "/r10/crash-a"},
+					{ID: "B", Repo: "r10-crash-b", Kind: stepKindCode, DependsOn: []string{"A"}, CallbackURL: sr.cb.URL() + "/r10/crash-b"},
+				},
+			})
+			return createErr
+		},
+		func() error { return waitBarrier(ctx, responded, "R10 crash-during-commit response") },
+	)
+	if err != nil {
+		sr.stopReplica(ctx, rep1)
+		return 0, err
+	}
+	killQuietly(rep1.handle)
+	sr.cb.ClearRule("/r10/crash-a")
+
+	rep2, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
+	if err != nil {
+		return 0, fmt.Errorf("restart after R10 crash-during-commit SIGKILL: %w", err)
+	}
+	defer sr.stopReplica(ctx, rep2)
+
+	err = runSteps(
+		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r10-crash", "A") },
+		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r10-crash", "A") },
+		func() error { return sr.waitAllDispatches(ctx, "/r10/crash-b") },
+		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r10-crash", "B") },
+		func() error { return sr.waitReleaseStatus(ctx, rep2.baseURL, rel.ID, statusCompleted) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Dispatches("/r10/crash-a")) },
+		func() error { return assertSameIdempotencyKey(sr.cb.Dispatches("/r10/crash-b")) },
+	)
+	if err != nil {
+		return 0, err
+	}
+	return len(sr.cb.Dispatches("/r10/crash-a")) + len(sr.cb.Dispatches("/r10/crash-b")), nil
 }
 
 func (sr *suiteRunner) countReplayDeployments(ctx context.Context, adminURL string) (int, error) {

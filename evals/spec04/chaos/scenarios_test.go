@@ -21,16 +21,23 @@ import (
 
 func fastScale() ScaleConfig {
 	return ScaleConfig{
-		PostKillWait:         5 * time.Millisecond,
-		CrashRecoveryMaxWait: 2 * time.Second,
-		RetryAfterSeconds:    "0",
-		RetryAfterMinWait:    10 * time.Millisecond,
-		HangTimeoutMaxWait:   500 * time.Millisecond,
-		SlowCallbackDelay:    80 * time.Millisecond,
-		IsolationMaxLatency:  1 * time.Second,
-		QuietWindow:          30 * time.Millisecond,
-		PollInterval:         10 * time.Millisecond,
-		ScenarioTimeout:      10 * time.Second,
+		PostKillWait:             5 * time.Millisecond,
+		CrashRecoveryMaxWait:     2 * time.Second,
+		RetryAfterSeconds:        "0",
+		RetryAfterMinWait:        10 * time.Millisecond,
+		StatusOutageFailures:     10,
+		Dispatch503Failures:      10,
+		FreshRetryAfterSeconds:   "0",
+		FreshRetryAfterMinWait:   10 * time.Millisecond,
+		ScaleReleaseCount:        4,
+		ScaleIsolationMaxLatency: 1 * time.Second,
+		StepTimeoutSeconds:       1,
+		HangTimeoutMaxWait:       500 * time.Millisecond,
+		SlowCallbackDelay:        80 * time.Millisecond,
+		IsolationMaxLatency:      1 * time.Second,
+		QuietWindow:              30 * time.Millisecond,
+		PollInterval:             10 * time.Millisecond,
+		ScenarioTimeout:          10 * time.Second,
 	}
 }
 
@@ -41,16 +48,17 @@ func (*fakeCmdRunner) Run(_ context.Context, _, _ string, _ ...string) (string, 
 }
 
 type fakeCrucibleStep struct {
-	id          string
-	repo        string
-	kind        string
-	dependsOn   []string
-	callbackURL string
-	status      string // pending, running, merged, deployed, completed, failed, cancelled
-	dispatched  bool
-	removed     bool
-	attempt     int
-	dispatchID  string
+	id            string
+	repo          string
+	kind          string
+	dependsOn     []string
+	callbackURL   string
+	status        string // pending, running, merged, deployed, completed, failed, cancelled
+	dispatched    bool
+	removed       bool
+	attempt       int
+	dispatchTries int
+	dispatchID    string
 }
 
 type fakeCrucibleRelease struct {
@@ -79,6 +87,9 @@ type fakeCrucibleCluster struct {
 	failMutations       bool
 	failDelete          bool
 	failPublish         bool
+	maxDispatchAttempts int
+	maxStatusAttempts   int
+	ignoreRetryAfter    bool
 	redispatchDelay     time.Duration
 }
 
@@ -701,12 +712,17 @@ func (c *fakeCrucibleCluster) redispatchRunningSteps(rel *fakeCrucibleRelease) {
 }
 
 func (c *fakeCrucibleCluster) sendDispatch(rel *fakeCrucibleRelease, st *fakeCrucibleStep) {
-	for range 10 {
+	for range 20 {
 		c.mu.Lock()
 		if c.activeReplicas == 0 || rel.status != statusRunning || st.status != statusRunning {
 			c.mu.Unlock()
 			return
 		}
+		if c.maxDispatchAttempts > 0 && st.dispatchTries >= c.maxDispatchAttempts {
+			c.mu.Unlock()
+			return
+		}
+		st.dispatchTries++
 		key := st.dispatchID
 		if c.driftIdempotencyKey {
 			key = uuid.NewString()
@@ -754,7 +770,7 @@ func (c *fakeCrucibleCluster) sendDispatch(rel *fakeCrucibleRelease, st *fakeCru
 			c.scheduleAllLocked()
 			return
 		case statusCode == http.StatusTooManyRequests:
-			if !waitContext(c.reqCtx, 25*time.Millisecond) {
+			if !waitContext(c.reqCtx, c.retryAfterDelay(resp)) {
 				return
 			}
 		default:
@@ -763,6 +779,20 @@ func (c *fakeCrucibleCluster) sendDispatch(rel *fakeCrucibleRelease, st *fakeCru
 			}
 		}
 	}
+}
+
+func (c *fakeCrucibleCluster) retryAfterDelay(resp *http.Response) time.Duration {
+	c.mu.Lock()
+	ignoreRA := c.ignoreRetryAfter
+	c.mu.Unlock()
+	if !ignoreRA {
+		if ra := resp.Header.Get("Retry-After"); ra != "" {
+			if secs, parseErr := time.ParseDuration(ra + "s"); parseErr == nil && secs > 0 {
+				return secs
+			}
+		}
+	}
+	return 25 * time.Millisecond
 }
 
 func (c *fakeCrucibleCluster) emitStatusCard(rel *fakeCrucibleRelease) {
@@ -794,23 +824,37 @@ func (c *fakeCrucibleCluster) emitStatusCard(rel *fakeCrucibleRelease) {
 	}
 	targetURL := rel.statusURL
 	client := c.client
+	maxAttempts := c.maxStatusAttempts
 	c.mu.Unlock()
+	if maxAttempts <= 0 {
+		maxAttempts = 16
+	}
 
 	raw, err := json.Marshal(card)
 	if err != nil {
 		return
 	}
-	req, err := http.NewRequestWithContext(c.reqCtx, http.MethodPost, targetURL, bytes.NewReader(raw))
-	if err != nil {
-		return
-	}
-	req.Header.Set(headerContentType, mimeJSON)
-	resp, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		return
+	for range maxAttempts {
+		req, err := http.NewRequestWithContext(c.reqCtx, http.MethodPost, targetURL, bytes.NewReader(raw))
+		if err != nil {
+			return
+		}
+		req.Header.Set(headerContentType, mimeJSON)
+		resp, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		statusCode := resp.StatusCode
+		_ = resp.Body.Close()
+		if statusCode >= 200 && statusCode < 300 {
+			return
+		}
+		if statusCode != http.StatusTooManyRequests && statusCode != http.StatusServiceUnavailable {
+			return
+		}
+		if !waitContext(c.reqCtx, 5*time.Millisecond) {
+			return
+		}
 	}
 }
 
@@ -966,6 +1010,13 @@ func TestNewSuiteRunner_DefaultsAndOverrides(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(srDefault.cb)
 	require.Greater(t, srDefault.scale.CrashRecoveryMaxWait, time.Duration(0))
+	require.Equal(t, 10, srDefault.scale.StatusOutageFailures)
+	require.Equal(t, 10, srDefault.scale.Dispatch503Failures)
+	require.Equal(t, "4", srDefault.scale.FreshRetryAfterSeconds)
+	require.Equal(t, 3500*time.Millisecond, srDefault.scale.FreshRetryAfterMinWait)
+	require.Equal(t, 32, srDefault.scale.ScaleReleaseCount)
+	require.Equal(t, 2*time.Second, srDefault.scale.ScaleIsolationMaxLatency)
+	require.Equal(t, 3, srDefault.scale.StepTimeoutSeconds)
 	require.Equal(t, releaseEventsStream, srDefault.cfg.ReleaseEventsStream)
 	require.Equal(t, releaseEventsSubjectPrefix, srDefault.cfg.ReleaseSubjectPrefix)
 }
