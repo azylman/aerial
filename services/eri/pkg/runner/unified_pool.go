@@ -44,6 +44,10 @@ type PoolConfig struct {
 	// MCPProxyPort is eri's HTTP port when MCP tracing is enabled ("" when disabled); daemons
 	// then get ERI_DAEMON_ID and ERI_HOOK_ENDPOINT so the loopback MCP proxy can find their turn.
 	MCPProxyPort string
+	// DisableIdleEviction keeps pre-warmed daemons alive indefinitely instead of
+	// reaping them after MaxIdle. Use for fixed-size pools (e.g. ephemeral workers)
+	// where the target set is bounded; leave false for per-thread pools.
+	DisableIdleEviction bool
 }
 
 // poolSeq numbers pools so daemon IDs stay unique across pools sharing a runtime home and key.
@@ -153,6 +157,9 @@ func NewUnifiedProcessPool(cfg PoolConfig, spawner DaemonSpawner) *UnifiedProces
 }
 
 func (p *UnifiedProcessPool) startWatchdogLoop() {
+	if p.cfg.DisableIdleEviction {
+		return
+	}
 	p.watchdogOnce.Do(func() {
 		p.watchdogWg.Go(func() {
 			ticker := time.NewTicker(p.cfg.WatchdogInterval)
@@ -172,6 +179,9 @@ func (p *UnifiedProcessPool) startWatchdogLoop() {
 // reapIdlePrewarmedDaemons evicts and terminates unleased daemons whose idle duration exceeds MaxIdle.
 // Active leased daemons (holding a target lock or running turns) are kept untouched.
 func (p *UnifiedProcessPool) reapIdlePrewarmedDaemons() {
+	if p.cfg.DisableIdleEviction {
+		return
+	}
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
