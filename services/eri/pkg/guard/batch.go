@@ -932,7 +932,7 @@ func isTerminalSubmitSingle(seg string) bool {
 	switch filepath.Base(fields[0]) {
 	case "aerial-pr.sh":
 		for _, arg := range fields[1:] {
-			if arg == "submit" || arg == "override-roborev" || arg == "dispute-roborev" {
+			if arg == "submit" || arg == "override-roborev" {
 				return true
 			}
 		}
