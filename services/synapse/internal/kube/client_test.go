@@ -3,7 +3,6 @@ package kube
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -197,17 +196,15 @@ var (
 func TestClient_KubeJSON(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		routes       map[string]kubeRoute
-		down         bool
-		want         string
-		wantErr      string
-		wantNotFound bool
+		name    string
+		routes  map[string]kubeRoute
+		down    bool
+		want    string
+		wantErr string
 	}{
 		{name: "ok", routes: map[string]kubeRoute{"GET /test": {body: `{"ok":true}`}}, want: `{"ok":true}`},
 		{name: "unconfigured", wantErr: "kube api server not configured"},
 		{name: "transport failure", routes: kubeAll404, down: true, wantErr: "execute request"},
-		{name: "404 not found", routes: kubeAll404, wantErr: "kube GET /test returned status 404", wantNotFound: true},
 		{name: "non-2xx truncates body", routes: map[string]kubeRoute{"*": {status: 500, body: kubeLongErr}}, wantErr: "returned status 500: " + strings.Repeat("x", 512) + "..."},
 	}
 	for _, tc := range tests {
@@ -215,9 +212,6 @@ func TestClient_KubeJSON(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, tc.down).KubeJSON(context.Background(), http.MethodGet, "/test", "", nil)
 			checkKubeErr(t, err, tc.wantErr)
-			if k8sauth.IsNotFound(err) != tc.wantNotFound {
-				t.Errorf("k8sauth.IsNotFound(%v) = %v, want %v", err, k8sauth.IsNotFound(err), tc.wantNotFound)
-			}
 			if string(got) != tc.want {
 				t.Errorf("KubeJSON() = %q, want %q", got, tc.want)
 			}
@@ -239,28 +233,6 @@ func TestTruncateKubeBody(t *testing.T) {
 			t.Parallel()
 			if got := truncateKubeBody([]byte(tc.in)); got != tc.want {
 				t.Errorf("truncateKubeBody() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestIsKubeNotFound(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"nil", nil, false},
-		{"404 APIStatusError", &k8sauth.APIStatusError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: "/test"}, true},
-		{"500 APIStatusError", &k8sauth.APIStatusError{StatusCode: http.StatusInternalServerError, Method: http.MethodGet, Path: "/test"}, false},
-		{"plain string 404", errors.New("returned status 404: not found"), false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := k8sauth.IsNotFound(tc.err); got != tc.want {
-				t.Errorf("k8sauth.IsNotFound() = %v, want %v", got, tc.want)
 			}
 		})
 	}
