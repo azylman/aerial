@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "pubsubtest",
+    srcs = ["pubsubtest.go"],
+    importpath = "github.com/azylman/aerial/pkg/pubsubtest",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/pubsub",
+        "@com_github_nats_io_nats_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "pubsubtest_test",
+    srcs = ["pubsubtest_test.go"],
+    deps = [
+        ":pubsubtest",
+        "//pkg/pubsub",
+        "@com_github_nats_io_nats_go//:go_default_library",
+    ],
+)

@@ -1,0 +1,43 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "httpkit",
+    srcs = [
+        "config_dsn.go",
+        "coverage.go",
+        "httpkit.go",
+        "mcp.go",
+        "metrics.go",
+        "reload.go",
+        "service.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/httpkit",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/tracing",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "httpkit_test",
+    srcs = [
+        "config_dsn_test.go",
+        "coverage_test.go",
+        "goleak_test.go",
+        "httpkit_test.go",
+        "mcp_test.go",
+        "metrics_test.go",
+        "reload_test.go",
+        "service_test.go",
+    ],
+    embed = [":httpkit"],
+    deps = [
+        "//pkg/hermetictest",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+    ],
+)

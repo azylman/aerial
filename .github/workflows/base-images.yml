@@ -1,0 +1,267 @@
+name: Base Images
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'images/base/**'
+      - '.github/workflows/base-images.yml'
+  pull_request:
+    branches: [ main ]
+    paths:
+      - 'images/base/**'
+      - '.github/workflows/base-images.yml'
+  schedule:
+    - cron: '0 4 * * 0'
+  workflow_dispatch:
+    inputs:
+      service:
+        description: 'Base image to rebuild'
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - eri-restate
+          - github-runner
+          - discord-mcp
+          - infisical-mcp
+
+permissions: {}
+
+concurrency:
+  group: base-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  changes:
+    name: Detect Changed Base Images
+    permissions:
+      contents: read
+    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      has_builds: ${{ steps.detect.outputs.has_builds }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select Changed Base Images
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_SERVICE: ${{ inputs.service }}
+        run: |
+          set -euo pipefail
+          ALL_SERVICES=("eri-restate" "github-runner" "discord-mcp" "infisical-mcp")
+          SELECTED=()
+
+          if [ "$EVENT_NAME" = "schedule" ] || [ "$EVENT_NAME" = "push" ]; then
+            # Main pushes only trigger on images/base/** or this workflow; rebuilding all 4
+            # prevents a superseded pending main run from dropping a service update while
+            # BuildKit cache keeps unchanged Dockerfiles fast.
+            SELECTED=("${ALL_SERVICES[@]}")
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ "${INPUT_SERVICE:-all}" = "all" ]; then
+              SELECTED=("${ALL_SERVICES[@]}")
+            else
+              SELECTED=("$INPUT_SERVICE")
+            fi
+          else
+            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
+            CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+
+            if printf '%s\n' "$CHANGED" | grep -qx '.github/workflows/base-images.yml'; then
+              SELECTED=("${ALL_SERVICES[@]}")
+            else
+              for svc in "${ALL_SERVICES[@]}"; do
+                if printf '%s\n' "$CHANGED" | grep -Eq "^images/base/${svc}\.Dockerfile(\.dockerignore)?$"; then
+                  SELECTED+=("$svc")
+                fi
+              done
+            fi
+          fi
+
+          if [ "${#SELECTED[@]}" -eq 0 ]; then
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "has_builds=false" >> "$GITHUB_OUTPUT"
+          else
+            MATRIX=$(printf '%s\n' "${SELECTED[@]}" | jq -R . | jq -sc .)
+            echo "matrix=${MATRIX}" >> "$GITHUB_OUTPUT"
+            echo "has_builds=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: Build Base Image (${{ matrix.service }})
+    needs: changes
+    if: needs.changes.outputs.has_builds == 'true'
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.matrix) }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Persistent Local Buildx Builder
+        if: runner.environment == 'self-hosted'
+        uses: $/.github/actions/setup-buildx-builder
+
+      - name: Set up Docker Buildx (Hosted Runner)
+        if: runner.environment != 'self-hosted'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and Push Base Image
+        env:
+          SERVICE: ${{ matrix.service }}
+          OWNER: ${{ github.repository_owner }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="${OWNER,,}"
+          IMAGE="ghcr.io/${OWNER_LC}/aerial-${SERVICE}-base"
+          ARGS=(
+            buildx build
+            --platform linux/amd64
+            --file "images/base/${SERVICE}.Dockerfile"
+            --tag "${IMAGE}:latest"
+            --tag "${IMAGE}:${SHA}"
+          )
+          if [ "$EVENT_NAME" = "schedule" ]; then
+            ARGS+=(--pull --no-cache)
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ] && [ "$REF" = "refs/heads/main" ]; then
+            ARGS+=(--push)
+          fi
+          docker "${ARGS[@]}" images/base
+
+  bump-module-bazel:
+    name: Bump MODULE.bazel Base Image Digests
+    needs: [changes, build]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    permissions:
+      contents: write
+      pull-requests: write
+      packages: read
+    runs-on: [self-hosted, deploy]
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_ACTOR: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Update MODULE.bazel Digests and Open PR
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
+          SHA: ${{ github.sha }}
+          AERIAL_BOT_TOKEN: ${{ secrets.AERIAL_BOT_TOKEN }}
+        run: |
+          set -euo pipefail
+          OWNER_LC="${OWNER,,}"
+          ALL_SERVICES=("eri-restate" "github-runner" "discord-mcp" "infisical-mcp")
+          BUILT_SERVICES=$(printf '%s' "$MATRIX_JSON" | jq -r '.[]')
+
+          UPDATED_LIST=""
+          for svc in "${ALL_SERVICES[@]}"; do
+            IMAGE="ghcr.io/${OWNER_LC}/aerial-${svc}-base"
+            if ! grep -q "image = \"${IMAGE}\"" MODULE.bazel; then
+              echo "Skipping ${svc}: MODULE.bazel does not reference ${IMAGE} yet."
+              continue
+            fi
+            if printf '%s\n' "$BUILT_SERVICES" | grep -qx "$svc"; then
+              DIGEST=$(crane digest "${IMAGE}:${SHA}")
+            else
+              DIGEST=$(crane digest "${IMAGE}:latest")
+            fi
+            python3 - "$IMAGE" "$DIGEST" <<'PY'
+          import re, sys
+          image, digest = sys.argv[1], sys.argv[2]
+          with open("MODULE.bazel", "r", encoding="utf-8") as f:
+              content = f.read()
+          pattern = re.compile(
+              r'(oci\.pull\([^)]*?digest\s*=\s*")sha256:[0-9a-f]+("[^)]*?image\s*=\s*"' + re.escape(image) + r'"[^)]*\))',
+              re.DOTALL,
+          )
+          new_content, count = pattern.subn(r'\g<1>' + digest + r'\g<2>', content)
+          if count == 0:
+              sys.exit(f"Could not find oci.pull block for {image}")
+          with open("MODULE.bazel", "w", encoding="utf-8") as f:
+              f.write(new_content)
+          PY
+            UPDATED_LIST="${UPDATED_LIST}${svc}: ${DIGEST}\n"
+          done
+
+          if git diff --quiet MODULE.bazel; then
+            echo "No MODULE.bazel digest updates required."
+            exit 0
+          fi
+
+          # Use a dedicated Actions secret (deploy runners deliberately strip GITHUB_PAT)
+          # so the created/updated PR triggers required CI workflows and auto-merge.
+          if [ -z "${AERIAL_BOT_TOKEN:-}" ]; then
+            echo "::error::AERIAL_BOT_TOKEN secret is required to open an auto-merging MODULE.bazel digest bump PR."
+            exit 1
+          fi
+          TOKEN="$AERIAL_BOT_TOKEN"
+          export GH_TOKEN="$TOKEN"
+          AUTH_B64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          BRANCH="chore/bump-oci-base-digests"
+
+          git config user.name "aerial-bot"
+          git config user.email "aerial-bot@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add MODULE.bazel
+          git commit -m "chore(oci): bump base image digests in MODULE.bazel"
+
+          REMOTE_SHA=$(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+            ls-remote --heads origin "$BRANCH" | awk '{print $1}')
+          if [ -n "$REMOTE_SHA" ]; then
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push "--force-with-lease=refs/heads/${BRANCH}:${REMOTE_SHA}" origin "HEAD:${BRANCH}"
+          else
+            git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH_B64}" \
+              push origin "HEAD:${BRANCH}"
+          fi
+
+          BODY=$(printf "Automated base image digest bump for:\n\n%b" "$UPDATED_LIST")
+          EXISTING_PR=$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --repo "$REPO" --body "$BODY"
+            PR_NUM="$EXISTING_PR"
+          else
+            PR_URL=$(gh pr create --repo "$REPO" --base main --head "$BRANCH" \
+              --title "chore(oci): bump base image digests in MODULE.bazel" \
+              --body "$BODY")
+            PR_NUM="${PR_URL##*/}"
+          fi
+          gh pr merge "$PR_NUM" --repo "$REPO" --auto --squash

@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "mediastream",
+    srcs = [
+        "manager.go",
+        "session.go",
+        "tools.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/mediastream",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//services/prospera/internal/audio",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/gemini",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/twilio",
+        "@com_github_gorilla_websocket//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "mediastream_test",
+    srcs = [
+        "main_test.go",
+        "manager_test.go",
+        "session_test.go",
+        "testhooks_test.go",
+        "tools_bridge_test.go",
+    ],
+    embed = [":mediastream"],
+    deps = [
+        "//pkg/pgtest",
+        "//services/prospera/internal/audio",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/fakes",
+        "//services/prospera/internal/gemini",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/testutil",
+        "//services/prospera/internal/twilio",
+        "@com_github_gorilla_websocket//:go_default_library",
+    ],
+)

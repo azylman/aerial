@@ -1,0 +1,57 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "embedder.go",
+        "ingest.go",
+        "llmclient.go",
+        "metrics.go",
+        "server.go",
+        "summarizer.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/transcripts/internal/server",
+    visibility = ["//services/transcripts:__subpackages__"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/ollama",
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//pkg/transcriptwire",
+        "//services/transcripts/internal/config",
+        "//services/transcripts/internal/store",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "ingest_test.go",
+        "server_test.go",
+        "summarizer_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/pgtest",
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/transcriptwire",
+        "//services/transcripts/internal/config",
+        "//services/transcripts/internal/store",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)

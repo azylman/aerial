@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "k8sauthtest",
+    srcs = ["k8sauthtest.go"],
+    importpath = "github.com/azylman/aerial/pkg/k8sauthtest",
+    visibility = ["//visibility:public"],
+    deps = ["//pkg/k8sauth"],
+)
+
+go_test(
+    name = "k8sauthtest_test",
+    srcs = ["k8sauthtest_test.go"],
+    deps = [
+        ":k8sauthtest",
+        "//pkg/hermetictest",
+    ],
+)

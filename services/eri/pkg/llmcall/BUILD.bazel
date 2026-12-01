@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "llmcall",
+    srcs = ["llmcall.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/llmcall",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/restatekit",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/delivery",
+        "//services/eri/pkg/runner",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "llmcall_test",
+    srcs = ["llmcall_test.go"],
+    embed = [":llmcall"],
+    deps = [
+        "//services/eri/pkg/delivery",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

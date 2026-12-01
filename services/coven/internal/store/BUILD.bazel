@@ -1,0 +1,41 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = [
+        "db.go",
+        "db_extraction.go",
+        "indexer_client.go",
+        "ollama.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/coven/internal/store",
+    visibility = ["//services/coven:__subpackages__"],
+    deps = [
+        "//pkg/k8sauth",
+        "//pkg/ollama",
+        "//pkg/pgutil",
+        "//pkg/tracing",
+        "//services/coven/internal/config",
+        "@com_github_jackc_pgx_v5//stdlib:go_default_library",
+        "@com_github_pgvector_pgvector_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = [
+        "goleak_test.go",
+        "indexer_client_test.go",
+        "sqlstore_test.go",
+        "store_extraction_test.go",
+    ],
+    embed = [":store"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/pgtest",
+        "//services/coven/internal/config",
+        "@com_github_pgvector_pgvector_go//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)
