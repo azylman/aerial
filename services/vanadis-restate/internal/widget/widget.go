@@ -331,9 +331,18 @@ func NormalizeWidgetStatus(status string) string {
 
 var buildJobRegex = regexp.MustCompile(`(?i)Build\s*(?:&|and)\s*(?:Push|Publish)(?:\s+(?:Sidecar\s+)?(?:Container\s+)?Images?(?:\s+to\s+GHCR)?)?\s*\(([^)]+)\)`)
 
-func buildJobService(checkName string) (string, bool) {
-	svc := strings.TrimSpace(append(buildJobRegex.FindStringSubmatch(checkName), "", "")[1])
-	return svc, svc != "" && !strings.Contains(svc, "${{")
+func buildJobServices(checkName string) []string {
+	raw := strings.TrimSpace(append(buildJobRegex.FindStringSubmatch(checkName), "", "")[1])
+	if raw == "" || strings.Contains(raw, "${{") {
+		return nil
+	}
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		if svc := strings.TrimSpace(part); svc != "" && !strings.Contains(svc, "${{") {
+			out = append(out, svc)
+		}
+	}
+	return out
 }
 
 func dedupeTrimmedStrings(items []string) []string {
@@ -440,7 +449,7 @@ func analyzeChunkBuildChecks(checks map[string]string) (checkJobs []string, pass
 			}
 		}
 
-		if svc, ok := buildJobService(checkName); ok {
+		for _, svc := range buildJobServices(checkName) {
 			matchedServices[svc] = struct{}{}
 			if s == statusPassed || s == dispatchStatusSuccess {
 				passedBuildJobs[strings.ToLower(svc)] = true
