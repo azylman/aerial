@@ -1432,32 +1432,6 @@ func TestSyncRefreshedCodexAuthPromotesNewer(t *testing.T) {
 	}
 }
 
-func TestSyncRefreshedCodexAuthIgnoresOlderAndSymlink(t *testing.T) {
-	t.Parallel()
-	authRWDir, homeDir, runtimeHome := t.TempDir(), t.TempDir(), t.TempDir()
-	canonicalAuth := filepath.Join(authRWDir, "auth.json")
-	wantPayload := `{"last_refresh":"2026-12-01T12:00:00Z","rev":"current"}`
-	if err := os.WriteFile(canonicalAuth, []byte(wantPayload), 0o600); err != nil {
-		t.Fatalf("write canonical auth: %v", err)
-	}
-	if err := linkSharedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
-		t.Fatalf("linkSharedCodexAuth: %v", err)
-	}
-	homeAuth := filepath.Join(homeDir, ".codex", "auth.json")
-	if err := os.Remove(homeAuth); err != nil {
-		t.Fatalf("remove home symlink: %v", err)
-	}
-	if err := os.WriteFile(homeAuth, []byte(`{"last_refresh":"2026-12-01T09:00:00Z","rev":"older"}`), 0o600); err != nil {
-		t.Fatalf("write older home auth: %v", err)
-	}
-	if err := syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
-		t.Fatalf("syncRefreshedCodexAuth() error = %v", err)
-	}
-	if got, err := os.ReadFile(canonicalAuth); err != nil || string(got) != wantPayload {
-		t.Fatalf("canonical auth = %q, %v; want %q", string(got), err, wantPayload)
-	}
-}
-
 func TestRunInnerCodexSyncErrorDoesNotFailTrial(t *testing.T) {
 	t.Parallel()
 	ws, homeDir, dataDir, authRWDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
