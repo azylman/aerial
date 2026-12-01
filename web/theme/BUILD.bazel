@@ -1,3 +1,4 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("//build:node_test.bzl", "node_test")
 
 exports_files(
@@ -10,6 +11,15 @@ exports_files(
 
 filegroup(
     name = "theme",
+    srcs = [
+        "aerial-theme.js",
+        "aerial-tokens.css",
+    ],
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "theme_js",
     srcs = [
         "aerial-theme.js",
         "aerial-tokens.css",

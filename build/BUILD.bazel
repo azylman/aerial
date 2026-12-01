@@ -3,7 +3,6 @@ exports_files(
         "go_test.bzl",
         "node_test.bzl",
         "oci.bzl",
-        "tests/console_ui_test.sh",
     ],
     visibility = ["//visibility:public"],
 )

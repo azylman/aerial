@@ -5,10 +5,26 @@ bazel_dep(name = "rules_pkg", version = "1.3.0")
 bazel_dep(name = "rules_shell", version = "0.6.1")
 bazel_dep(name = "rules_multirun", version = "0.14.0")
 bazel_dep(name = "rules_nodejs", version = "6.7.7")
+bazel_dep(name = "bazel_lib", version = "3.7.0")
+bazel_dep(name = "aspect_rules_js", version = "3.6.1")
 
 node = use_extension("@rules_nodejs//nodejs:extensions.bzl", "node")
 node.toolchain(node_version = "26.14.0")
 use_repo(node, "nodejs_linux_amd64", "nodejs_toolchains")
+
+npm = use_extension("@aspect_rules_js//npm:extensions.bzl", "npm")
+npm.npm_translate_lock(
+    name = "console_ui_npm",
+    data = [
+        "//services/console/ui:package.json",
+        "//services/console/ui:pnpm-workspace.yaml",
+    ],
+    pnpm_lock = "//services/console/ui:pnpm-lock.yaml",
+    public_hoist_packages = {
+        "scheduler": ["services/console/ui"],
+    },
+)
+use_repo(npm, "console_ui_npm")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.from_file(go_mod = "//:go.mod")

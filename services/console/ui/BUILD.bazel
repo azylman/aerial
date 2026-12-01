@@ -1,4 +1,9 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("@console_ui_npm//:defs.bzl", "npm_link_all_packages")
+load("@console_ui_npm//services/console/ui:typescript/package_json.bzl", tsc_bin = "bin")
+load("@console_ui_npm//services/console/ui:vite/package_json.bzl", vite_bin = "bin")
+load("@console_ui_npm//services/console/ui:vitest/package_json.bzl", vitest_bin = "bin")
+
+npm_link_all_packages(name = "node_modules")
 
 filegroup(
     name = "ui_srcs",
@@ -13,19 +18,55 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-sh_test(
-    name = "ui_test",
-    srcs = ["//build:tests/console_ui_test.sh"],
+tsc_bin.tsc_test(
+    name = "typecheck_test",
+    args = ["--noEmit"],
+    chdir = package_name(),
     data = [
+        ":node_modules",
         ":ui_srcs",
-        "//web/theme",
-        "@nodejs_linux_amd64//:node_bin",
-        "@nodejs_linux_amd64//:node_files",
-        "@nodejs_linux_amd64//:npm_files",
+        "//web/theme:theme_js",
     ],
-    env = {"NODE_BIN": "$(rootpath @nodejs_linux_amd64//:node_bin)"},
-    tags = [
-        "no-sandbox",
-        "requires-network",
+)
+
+tsc_bin.tsc_test(
+    name = "typecheck_e2e_test",
+    args = [
+        "--noEmit",
+        "-p",
+        "e2e",
     ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_srcs",
+        "//web/theme:theme_js",
+    ],
+)
+
+vitest_bin.vitest_test(
+    name = "ui_test",
+    args = [
+        "run",
+        "--coverage",
+    ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":ui_srcs",
+        "//web/theme:theme_js",
+    ],
+)
+
+vite_bin.vite(
+    name = "dist",
+    srcs = [
+        ":node_modules",
+        ":ui_srcs",
+        "//web/theme:theme_js",
+    ],
+    args = ["build"],
+    chdir = package_name(),
+    out_dirs = ["dist"],
+    visibility = ["//visibility:public"],
 )

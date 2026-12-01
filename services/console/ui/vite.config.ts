@@ -15,6 +15,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: { '@aerial-theme': THEME_DIR },
+    preserveSymlinks: Boolean(process.env.BAZEL_BINDIR || process.env.TEST_SRCDIR),
   },
   server: {
     fs: { allow: [searchForWorkspaceRoot(process.cwd()), THEME_DIR] },
