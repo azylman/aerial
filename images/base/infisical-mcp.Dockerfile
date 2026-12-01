@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# Pure OS + toolchain base image for aerial-infisical-mcp (no standby.js or entrypoint.sh).
+
 FROM golang:1.25-alpine AS mcp-proxy
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -19,9 +21,6 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY --from=mcp-proxy /go/bin/mcp-proxy /usr/local/bin/mcp-proxy
 
 WORKDIR /app
-COPY standby.js /usr/local/bin/standby.js
-COPY entrypoint.sh /usr/local/bin/entrypoint.sh
-RUN chmod +x /usr/local/bin/entrypoint.sh
 
 ENV PORT=4007
 EXPOSE 4007

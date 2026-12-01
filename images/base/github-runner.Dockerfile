@@ -1,7 +1,11 @@
 # syntax=docker/dockerfile:1
+# Pure OS + toolchain base image for aerial-github-runner (no local scripts or config files).
+
 FROM golang:1.27.4-bookworm AS roborev-builder
 
-RUN mkdir -p /out/bin && \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    mkdir -p /out/bin && \
     GOBIN=/out/bin CGO_ENABLED=0 go install golang.org/x/tools/cmd/deadcode@v0.52.0 && \
     GOBIN=/out/bin CGO_ENABLED=0 go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.4.1 && \
     git clone --depth 1 --branch v0.54.0 https://github.com/bazelbuild/bazel-gazelle.git /tmp/gazelle && \
@@ -18,10 +22,12 @@ RUN rm -rf /usr/local/go/test /usr/local/go/doc /usr/local/go/api
 
 FROM ubuntu:24.04 AS rust-builder
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+    curl
 
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
@@ -38,47 +44,54 @@ FROM node:22-bookworm-slim AS npm-tools
 
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 
-RUN npm install -g @anthropic-ai/claude-code && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm \
+    npm install -g @anthropic-ai/claude-code
 
 FROM ubuntu:24.04 AS cli-tools
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
-    curl \
-    && rm -rf /var/lib/apt/lists/*
+    curl && \
+    mkdir -p /out/usr/local/bin /out/actions-runner
+
+ARG KUBECTL_VERSION=v1.32.2
+ARG KUBECTL_SHA256=4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea
+RUN curl -fsSL https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl -o /out/usr/local/bin/kubectl && \
+    echo "${KUBECTL_SHA256}  /out/usr/local/bin/kubectl" | sha256sum -c - && \
+    chmod 0755 /out/usr/local/bin/kubectl
 
 ARG MUSE_VERSION=1.4.23-R8977.1
 ARG MUSE_SHA256=7ca9e16659f759eab3ae6c4b61c6f1e70f5f3fea1ca961ebd49044a1146956f4
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out/usr/local/bin/muse && \
+    echo "${MUSE_SHA256}  /out/usr/local/bin/muse" | sha256sum -c - && \
+    chmod 0755 /out/usr/local/bin/muse
+
 ARG RUNNER_VERSION=2.338.2
 ARG RUNNER_SHA256=baebf204307bac6193480852732f0aba2ae97b6c5597c244f4d5558390147c40
-ARG BAZELISK_VERSION=v1.30.0
-ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8
-ARG BUILDIFIER_VERSION=v10.2.0
-ARG BUILDIFIER_SHA256=470844069d710d0b7740e55007071c63e4d00be89a833dce5d1a91790e84dc28
-ARG CRANE_VERSION=v0.22.1
-ARG CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
-ARG KUBECTL_VERSION=v1.32.2
-ARG KUBECTL_SHA256=4f6a959dcc5b702135f8354cc7109b542a2933c46b808b248a214c1f69f817ea
-
-RUN mkdir -p /out/usr/local/bin /out/actions-runner && \
-    curl -fsSL https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/amd64/kubectl -o /out/usr/local/bin/kubectl && \
-    echo "${KUBECTL_SHA256}  /out/usr/local/bin/kubectl" | sha256sum -c - && \
-    chmod 0755 /out/usr/local/bin/kubectl && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=${MUSE_VERSION}&file=muse-x86-linux" -o /out/usr/local/bin/muse && \
-    echo "${MUSE_SHA256}  /out/usr/local/bin/muse" | sha256sum -c - && \
-    chmod 0755 /out/usr/local/bin/muse && \
-    curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz" -o /tmp/runner.tar.gz && \
+RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-x64-${RUNNER_VERSION}.tar.gz" -o /tmp/runner.tar.gz && \
     echo "${RUNNER_SHA256}  /tmp/runner.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/runner.tar.gz -C /out/actions-runner && \
-    rm -f /tmp/runner.tar.gz && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" -o /out/usr/local/bin/bazelisk && \
+    rm -f /tmp/runner.tar.gz
+
+ARG BAZELISK_VERSION=v1.30.0
+ARG BAZELISK_SHA256=a248ae2b2b62b5baebb748f6fba7203bff1a27e5d01b55399a8406744cb539e8
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/bazelisk/releases/download/${BAZELISK_VERSION}/bazelisk-linux-amd64" -o /out/usr/local/bin/bazelisk && \
     echo "${BAZELISK_SHA256}  /out/usr/local/bin/bazelisk" | sha256sum -c - && \
     chmod 0755 /out/usr/local/bin/bazelisk && \
-    ln -s bazelisk /out/usr/local/bin/bazel && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/buildtools/releases/download/${BUILDIFIER_VERSION}/buildifier-linux-amd64" -o /out/usr/local/bin/buildifier && \
+    ln -s bazelisk /out/usr/local/bin/bazel
+
+ARG BUILDIFIER_VERSION=v10.2.0
+ARG BUILDIFIER_SHA256=470844069d710d0b7740e55007071c63e4d00be89a833dce5d1a91790e84dc28
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/bazelbuild/buildtools/releases/download/${BUILDIFIER_VERSION}/buildifier-linux-amd64" -o /out/usr/local/bin/buildifier && \
     echo "${BUILDIFIER_SHA256}  /out/usr/local/bin/buildifier" | sha256sum -c - && \
-    chmod 0755 /out/usr/local/bin/buildifier && \
-    curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" -o /tmp/crane.tar.gz && \
+    chmod 0755 /out/usr/local/bin/buildifier
+
+ARG CRANE_VERSION=v0.22.1
+ARG CRANE_SHA256=0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 5 "https://github.com/google/go-containerregistry/releases/download/${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz" -o /tmp/crane.tar.gz && \
     echo "${CRANE_SHA256}  /tmp/crane.tar.gz" | sha256sum -c - && \
     tar -xzf /tmp/crane.tar.gz -C /out/usr/local/bin crane && \
     chmod 0755 /out/usr/local/bin/crane && \
@@ -89,7 +102,10 @@ FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive \
     GIT_TERMINAL_PROMPT=0
 
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean && \
+    apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     wget \
@@ -114,21 +130,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 \
     python3-venv \
     python3-pip \
-    postgresql-client \
-    && rm -rf /var/lib/apt/lists/*
+    postgresql-client
 
 # Install GitHub CLI (gh)
-RUN mkdir -p -m 755 /etc/apt/keyrings && \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    mkdir -p -m 755 /etc/apt/keyrings && \
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
     chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg && \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
-    apt-get update && apt-get install -y --no-install-recommends gh && \
-    rm -rf /var/lib/apt/lists/*
+    apt-get update && apt-get install -y --no-install-recommends gh
 
 # Postgres 19 server + pgvector for hermetic Go store tests (pkg/pgtest finds /usr/lib/postgresql/19/bin).
 # createcluster.d stops the Debian postinst from creating a main cluster, so the image ships no data dir or service.
 # The hold keeps the existing postgresql-client metapackage on the distro client instead of PGDG's newest major.
-RUN apt-mark hold postgresql-client && \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    apt-mark hold postgresql-client && \
     mkdir -p -m 755 /etc/apt/keyrings /etc/postgresql-common/createcluster.d && \
     echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.d/00-no-main-cluster.conf && \
     curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc -o /etc/apt/keyrings/pgdg.asc && \
@@ -136,25 +154,23 @@ RUN apt-mark hold postgresql-client && \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main" > /etc/apt/sources.list.d/pgdg.list && \
     apt-get update && apt-get install -y --no-install-recommends postgresql-19 postgresql-19-pgvector && \
     apt-mark unhold postgresql-client && \
-    rm -rf /var/lib/apt/lists/* /var/lib/postgresql/19 /etc/postgresql/19 && \
+    rm -rf /var/lib/postgresql/19 /etc/postgresql/19 && \
     /usr/lib/postgresql/19/bin/initdb --version && \
     psql --version
 
 # Install Google Chrome Stable
-RUN mkdir -p -m 755 /etc/apt/keyrings && \
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    mkdir -p -m 755 /etc/apt/keyrings && \
     curl -fsSL https://dl.google.com/linux/linux_signing_key.pub -o /etc/apt/keyrings/google-chrome.asc && \
     chmod go+r /etc/apt/keyrings/google-chrome.asc && \
     echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main" > /etc/apt/sources.list.d/google-chrome.list && \
     apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
-    rm -rf /var/lib/apt/lists/* && \
     google-chrome --version
 
 # Pre-baked toolchain: Go 1.27.3, Rust stable, deadcode, oapi-codegen, roborev, golangci-lint, Node 22, Docker CLI + plugins
 COPY --link --from=go-builder /usr/local/go /usr/local/go
 COPY --link --from=roborev-builder /out/bin/* /usr/local/bin/
-COPY --link --chmod=0755 services/github-runner/roborev-wrapper.sh /usr/local/bin/roborev
-COPY --link --chmod=0644 services/github-runner/roborev-config.toml /etc/roborev/config.toml
-COPY --link --chmod=0644 services/github-runner/claude-settings.json /etc/claude-settings.json
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
@@ -200,9 +216,6 @@ RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
     ln -sfn /root/.config/muse /root/.local/share/muse && \
     ln -sfn /root/.config/muse /home/ubuntu/.local/share/muse && \
     chown -R 1000:1000 /data
-
-COPY services/github-runner/entrypoint.sh /entrypoint.sh
-RUN chmod 0755 /entrypoint.sh
 
 WORKDIR /actions-runner
 

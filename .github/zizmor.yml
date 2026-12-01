@@ -30,8 +30,8 @@ rules:
   bot-conditions:
     ignore:
       - dependabot-auto-merge.yml:19
-      - docker-publish.yml:282
-      - docker-publish.yml:300
+      - docker-publish.yml:260
+      - docker-publish.yml:278
   unsound-ternary:
     ignore:
       - docker-publish.yml:60
@@ -42,7 +42,6 @@ rules:
       - docker-publish.yml:62
       - docker-publish.yml:104
       - docker-publish.yml:137
-      - docker-publish.yml:162
-      - docker-publish.yml:219
-      - docker-publish.yml:238
-      - docker-publish.yml:448
+      - docker-publish.yml:160
+      - docker-publish.yml:215
+      - docker-publish.yml:428
