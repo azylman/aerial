@@ -2355,9 +2355,14 @@ spec:
     spec:
       containers:
         - command:
-            - /bin/sh
-            - /local/core-homepage/entrypoint.sh
+            - node
+            - /local/core-homepage/prepare-config.js
+            - --exec
           env:
+            - name: NODE_PATH
+              value: /app/node_modules
+            - name: HOMEPAGE_ALLOWED_HOSTS
+              value: "*"
             - name: PORT
               value: "3001"
             - name: CONFIG_PATH
