@@ -62,6 +62,45 @@ func runMultiHelper(name string) {
 		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
 		fmt.Fprintln(os.Stdout, "sleeper-alive")
 		<-sigCh
+	case "forge-bin-pid-sleeper":
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		if p := os.Getenv("FORGE_CHAOS_PID_FILE"); p != "" {
+			tmp := p + ".tmp"
+			if err := os.WriteFile(tmp, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(4)
+			}
+			if err := os.Rename(tmp, p); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(4)
+			}
+		}
+		<-sigCh
+	case "forge-bin-marker":
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		if p := os.Getenv("FORGE_CHAOS_MARKER_FILE"); p != "" {
+			if err := os.WriteFile(p, []byte("started\n"), 0o600); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(4)
+			}
+		}
+		<-sigCh
+	case "forge-bin-flaky":
+		sentinel := os.Getenv("FORGE_CHAOS_SENTINEL_FILE")
+		if _, err := os.Stat(sentinel); errors.Is(err, os.ErrNotExist) {
+			if writeErr := os.WriteFile(sentinel, []byte("boot1\n"), 0o600); writeErr != nil {
+				fmt.Fprintln(os.Stderr, writeErr)
+				os.Exit(4)
+			}
+			fmt.Fprintln(os.Stderr, "transient-ddl-race")
+			os.Exit(1)
+		}
+		sigCh := make(chan os.Signal, 1)
+		signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+		fmt.Fprintln(os.Stdout, "sibling-recovered")
+		<-sigCh
 	}
 }
 

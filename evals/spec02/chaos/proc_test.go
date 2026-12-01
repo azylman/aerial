@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -304,9 +305,79 @@ func TestMultiProcessEarlyExitAndStartFailure(t *testing.T) {
 	_, err = StartProcess(ctx, ProcessConfig{
 		BinaryPaths:   []string{sleeperBin, "/nonexistent/forge-bin-missing"},
 		HealthTimeout: 2 * time.Second,
+		StartStagger:  -1,
 		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "forge-bin-missing") {
 		t.Fatalf("expected missing binary error, got: %v", err)
+	}
+}
+
+func TestMultiProcessStartStaggerTimeoutCleanup(t *testing.T) {
+	t.Parallel()
+	tmp := t.TempDir()
+	pidFile := filepath.Join(tmp, "first.pid")
+	secondMarker := filepath.Join(tmp, "second.started")
+	firstBin := linkTestHelper(t, tmp, "forge-bin-pid-sleeper")
+	secondBin := linkTestHelper(t, tmp, "forge-bin-marker")
+
+	_, err := StartProcess(context.Background(), ProcessConfig{
+		BinaryPaths:   []string{firstBin, secondBin},
+		HealthTimeout: 300 * time.Millisecond,
+		StartStagger:  5 * time.Second,
+		ExtraEnv: []string{
+			"FORGE_CHAOS_HELPER=multi",
+			"FORGE_CHAOS_PID_FILE=" + pidFile,
+			"FORGE_CHAOS_MARKER_FILE=" + secondMarker,
+		},
+	})
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context.DeadlineExceeded during stagger, got: %v", err)
+	}
+	wantPrefix := "stagger before " + secondBin
+	if !strings.Contains(err.Error(), wantPrefix) {
+		t.Fatalf("expected error containing %q, got: %v", wantPrefix, err)
+	}
+	if _, statErr := os.Stat(secondMarker); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected second binary not to launch during stagger, stat err: %v", statErr)
+	}
+
+	rawPID, readErr := os.ReadFile(pidFile)
+	if readErr != nil {
+		t.Fatalf("read pid file: %v", readErr)
+	}
+	pid, parseErr := strconv.Atoi(strings.TrimSpace(string(rawPID)))
+	if parseErr != nil {
+		t.Fatalf("parse pid %q: %v", string(rawPID), parseErr)
+	}
+	if _, statErr := os.Stat(fmt.Sprintf("/proc/%d", pid)); !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatalf("expected first child pid %d to be dead, got stat err: %v", pid, statErr)
+	}
+}
+
+func TestMultiProcessRetryOnFirstBootEarlyExit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	tmp := t.TempDir()
+	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
+	flakyBin := linkTestHelper(t, tmp, "forge-bin-flaky")
+	sentinel := filepath.Join(tmp, "first-boot.done")
+
+	h, err := StartProcess(ctx, ProcessConfig{
+		BinaryPaths:   []string{apiBin, flakyBin},
+		HealthTimeout: 5 * time.Second,
+		StartStagger:  100 * time.Millisecond,
+		ExtraEnv: []string{
+			"FORGE_CHAOS_HELPER=multi",
+			"FORGE_CHAOS_SENTINEL_FILE=" + sentinel,
+		},
+	})
+	if err != nil {
+		t.Fatalf("expected single-retry recovery, got error: %v", err)
+	}
+	defer func() { _ = h.Kill() }()
+
+	if logs := h.Logs(); !strings.Contains(logs, "sibling-recovered") {
+		t.Fatalf("expected recovered sibling log, got:\n%s", logs)
 	}
 }
