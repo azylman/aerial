@@ -66,6 +66,12 @@ s_beh=$("$SCRIPT" init --repo aerial --branch "$br" | jq -r .scratch_dir)
 git -C "$TMPD/repo" fetch origin "$br" -q && git -C "$TMPD/repo" checkout -b "$br" FETCH_HEAD -q && echo "rem" > "$TMPD/repo/r.txt" && git -C "$TMPD/repo" add r.txt && git -C "$TMPD/repo" commit -m "rem" -q && git -C "$TMPD/repo" push origin "$br" -q && rem_sha=$(git -C "$TMPD/repo" rev-parse HEAD)
 echo "loc" > "$s_beh/l.txt" && assert echo "$("$SCRIPT" submit "$s_beh" "feat: stacked")" | jq -e '.status == "submitted"' && assert git -C "$TMPD/origin.git" merge-base --is-ancestor "$rem_sha" "$br"
 
+real_git=$(command -v git); printf '#!/usr/bin/env bash\n[ -f "$TMPD/log_git" ] && echo "$*" >> "$TMPD/git_calls.log"\nexec %s "$@"\n' "$real_git" > "$TMPD/bin/git"; chmod +x "$TMPD/bin/git"
+sgit=$("$SCRIPT" init --repo aerial | jq -r .scratch_dir); echo "g" > "$sgit/g.txt"; rm -f "$TMPD/git_calls.log"; touch "$TMPD/log_git"
+assert echo "$("$SCRIPT" submit "$sgit" "feat: gitlog" -b "gdesc")" | jq -e '.status == "submitted"'; rm -f "$TMPD/log_git"
+f_line=$(grep -n "fetch origin +refs/heads/main:refs/remotes/origin/main" "$TMPD/git_calls.log" | tail -1 | cut -d: -f1); c_line=$(grep -nE "(^| )commit " "$TMPD/git_calls.log" | tail -1 | cut -d: -f1); p_line=$(grep -nE "(^| )push " "$TMPD/git_calls.log" | tail -1 | cut -d: -f1)
+assert [ -n "$f_line" ] && assert [ -n "$c_line" ] && assert [ -n "$p_line" ] && assert [ "$f_line" -gt "$c_line" ] && assert [ "$f_line" -lt "$p_line" ]
+
 s422=$("$SCRIPT" init --repo aerial --vanadis-chunk chunk-422 | jq -r .scratch_dir)
 echo "w" > "$s422/w.txt"; echo "d" > "$s422/PR_DESCRIPTION.md"
 assert echo "$("$SCRIPT" submit "$s422" "feat: 422")" | jq -e '.status == "submitted" and .pr_number == 101'
