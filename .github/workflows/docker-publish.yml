@@ -203,7 +203,7 @@ jobs:
       contents: read
       packages: write
       checks: write
-    name: Build & Push Images to GHCR
+    name: Build & Push Images to GHCR (${{ join(fromJSON(needs.changes.outputs.matrix).*.service, ', ') }})
     needs: changes
     if: needs.changes.outputs.has_builds == 'true'
     runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}

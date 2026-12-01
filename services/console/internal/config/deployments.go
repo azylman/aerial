@@ -180,14 +180,18 @@ func builtImages(jobs []GitHubJob) []string {
 			continue
 		}
 		inner, _, _ := strings.Cut(rest, ")")
-		svc, _, _ := strings.Cut(inner, ",")
-		svc = strings.TrimSpace(svc)
-		if svc == "" {
-			continue
+		if strings.Contains(inner, "/") || strings.Contains(inner, "aerial-") {
+			inner, _, _ = strings.Cut(inner, ",")
 		}
-		img := "aerial-" + svc
-		if !slices.Contains(out, img) {
-			out = append(out, img)
+		for part := range strings.SplitSeq(inner, ",") {
+			svc := strings.TrimSpace(part)
+			if svc == "" {
+				continue
+			}
+			img := "aerial-" + svc
+			if !slices.Contains(out, img) {
+				out = append(out, img)
+			}
 		}
 	}
 	sort.Strings(out)
