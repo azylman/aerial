@@ -8,15 +8,20 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/azylman/aerial/pkg/githubauth"
 )
 
 // DefaultAPIURL is the public GitHub REST API base URL.
 const DefaultAPIURL = "https://api.github.com"
 
+// APIVersion is the GitHub REST API version header sent on every request.
+const APIVersion = "2022-11-28"
+
 // NewRequest builds a GitHub REST API request for path relative to apiURL.
 // An empty apiURL uses DefaultAPIURL and trailing slashes are dropped. The
-// request accepts application/vnd.github+json and carries a Bearer token when
-// token is non-empty.
+// request accepts application/vnd.github+json, sets X-Github-Api-Version, and
+// carries a Bearer token when token is non-empty.
 func NewRequest(ctx context.Context, apiURL, token, method, path string, body io.Reader) (*http.Request, error) {
 	base := strings.TrimSpace(apiURL)
 	if base == "" {
@@ -27,6 +32,7 @@ func NewRequest(ctx context.Context, apiURL, token, method, path string, body io
 		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("X-Github-Api-Version", APIVersion)
 	if t := strings.TrimSpace(token); t != "" {
 		req.Header.Set("Authorization", "Bearer "+t)
 	}
@@ -39,11 +45,5 @@ func IsRetryable(resp *http.Response) bool {
 	if resp == nil {
 		return false
 	}
-	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-		return true
-	}
-	if resp.StatusCode == http.StatusForbidden {
-		return resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-Ratelimit-Remaining") == "0"
-	}
-	return false
+	return githubauth.IsRateLimited(resp) || resp.StatusCode >= http.StatusInternalServerError
 }

@@ -48,6 +48,9 @@ func TestNewRequest(t *testing.T) {
 			if got := req.Header.Get("Accept"); got != "application/vnd.github+json" {
 				t.Errorf("Accept = %q, want application/vnd.github+json", got)
 			}
+			if got := req.Header.Get("X-Github-Api-Version"); got != APIVersion {
+				t.Errorf("X-Github-Api-Version = %q, want %q", got, APIVersion)
+			}
 			if got := req.Header.Get("Authorization"); got != tc.wantAuth {
 				t.Errorf("Authorization = %q, want %q", got, tc.wantAuth)
 			}

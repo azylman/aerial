@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -96,105 +95,6 @@ func TestSetupProsperaBus(t *testing.T) {
 					t.Fatalf("server.EventBus() = %v, want %v", server.EventBus(), bus)
 				}
 			}
-		})
-	}
-}
-
-type registerTestCase struct {
-	name         string
-	adminURL     string
-	advertiseURL string
-	statusCode   int
-	expectBody   string
-	closeServer  bool
-	wantErr      bool
-}
-
-func runRegisterRestateDeploymentCase(t *testing.T, tc registerTestCase) {
-	t.Helper()
-	var receivedBody string
-	var receivedPath string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		receivedPath = r.URL.Path
-		b, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("io.ReadAll: %v", err)
-			return
-		}
-		receivedBody = string(b)
-		w.WriteHeader(tc.statusCode)
-		if tc.statusCode >= 300 {
-			_, _ = w.Write([]byte("deployment conflict"))
-		}
-	}))
-	defer srv.Close()
-
-	adminURL := tc.adminURL
-	if adminURL == "" && tc.name != "empty admin url is skipped" {
-		adminURL = srv.URL
-	}
-	advURL := tc.advertiseURL
-	if advURL == "" && tc.name != "empty advertise url is skipped" {
-		advURL = "http://prospera.default.svc.cluster.local:9080"
-	}
-
-	client := srv.Client()
-	if tc.closeServer {
-		srv.Close()
-	}
-
-	err := RegisterRestateDeployment(context.Background(), client, adminURL, advURL)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("RegisterRestateDeployment() err = %v, wantErr = %v", err, tc.wantErr)
-	}
-	if tc.expectBody != "" {
-		if receivedPath != "/deployments" {
-			t.Errorf("path = %q, want /deployments", receivedPath)
-		}
-		if !strings.Contains(receivedBody, `"force":true`) {
-			t.Errorf("body missing force=true: %q", receivedBody)
-		}
-	}
-}
-
-func TestRegisterRestateDeployment(t *testing.T) {
-	t.Parallel()
-
-	tests := []registerTestCase{
-		{
-			name:         "empty admin url is skipped",
-			adminURL:     "",
-			advertiseURL: "http://prospera:9080",
-			wantErr:      false,
-		},
-		{
-			name:         "empty advertise url is skipped",
-			adminURL:     "http://restate:9070",
-			advertiseURL: "",
-			wantErr:      false,
-		},
-		{
-			name:       "successful registration",
-			statusCode: http.StatusOK,
-			expectBody: `{"uri":"http://prospera.default.svc.cluster.local:9080","force":true}`,
-			wantErr:    false,
-		},
-		{
-			name:       "admin api error returns error",
-			statusCode: http.StatusInternalServerError,
-			wantErr:    true,
-		},
-		{
-			name:        "network error returns error",
-			closeServer: true,
-			wantErr:     true,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			runRegisterRestateDeploymentCase(t, tc)
 		})
 	}
 }

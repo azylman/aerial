@@ -71,6 +71,70 @@ func NewHTTPTwilioClient(accountSID, authToken string, opts ...TwilioOption) *HT
 	return c
 }
 
+func (c *HTTPTwilioClient) accountURL(relPath string) string {
+	return fmt.Sprintf("%s/2010-04-01/Accounts/%s/%s", c.baseURL, c.accountSID, relPath)
+}
+
+func (c *HTTPTwilioClient) doAccountRequest(ctx context.Context, method, relPath string, form url.Values, opLabel string) (*http.Response, error) {
+	var body io.Reader = http.NoBody
+	if form != nil {
+		body = strings.NewReader(form.Encode())
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.accountURL(relPath), body)
+	if err != nil {
+		return nil, err
+	}
+	if form != nil {
+		httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
+	httpReq.SetBasicAuth(c.accountSID, c.authToken)
+
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("twilio: %s: %w", opLabel, err)
+	}
+	return resp, nil
+}
+
+func (c *HTTPTwilioClient) doAccountJSON(ctx context.Context, method, relPath string, form url.Values, opLabel, decodeLabel string, dst any) error {
+	resp, err := c.doAccountRequest(ctx, method, relPath, form, opLabel)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+		return fmt.Errorf("twilio: %s: %w", decodeLabel, err)
+	}
+	return nil
+}
+
+func (c *HTTPTwilioClient) getJSON(ctx context.Context, relPath, opLabel, decodeLabel string, dst any) error {
+	return c.doAccountJSON(ctx, http.MethodGet, relPath, nil, opLabel, decodeLabel, dst)
+}
+
+func (c *HTTPTwilioClient) postFormJSON(ctx context.Context, relPath, opLabel, decodeLabel string, data url.Values, dst any) error {
+	return c.doAccountJSON(ctx, http.MethodPost, relPath, data, opLabel, decodeLabel, dst)
+}
+
+func (c *HTTPTwilioClient) postFormNoContent(ctx context.Context, relPath, opLabel string, data url.Values) error {
+	resp, err := c.doAccountRequest(ctx, http.MethodPost, relPath, data, opLabel)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
+	}
+	return nil
+}
+
 // CreateCall initiates an outbound call with Async AMD enabled.
 func (c *HTTPTwilioClient) CreateCall(ctx context.Context, req CreateCallRequest) (string, error) {
 	if req.To == "" || req.From == "" || req.TwiMLURL == "" {
@@ -102,54 +166,16 @@ func (c *HTTPTwilioClient) CreateCall(ctx context.Context, req CreateCallRequest
 		vals.Set("AsyncAmdStatusCallback", req.AsyncAmdStatusCallback)
 	}
 
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Calls.json", c.baseURL, c.accountSID)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(vals.Encode()))
-	if err != nil {
-		return "", err
-	}
-	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	httpReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return "", fmt.Errorf("twilio: create call: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("twilio: create call status %d: %s", resp.StatusCode, readBodySnippet(resp.Body))
-	}
-
 	var result struct {
 		SID string `json:"sid"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("twilio: decode call response: %w", err)
+	if err := c.postFormJSON(ctx, "Calls.json", "create call", "decode call response", vals, &result); err != nil {
+		return "", err
 	}
 	if result.SID == "" {
 		return "", fmt.Errorf("twilio: missing call sid in response")
 	}
 	return result.SID, nil
-}
-
-func (c *HTTPTwilioClient) postFormNoContent(ctx context.Context, endpointURL, opLabel string, data url.Values) error {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, strings.NewReader(data.Encode()))
-	if err != nil {
-		return err
-	}
-	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	httpReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return fmt.Errorf("twilio: %s: %w", opLabel, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
-	}
-	return nil
 }
 
 // HangupCall completes or cancels an active call.
@@ -161,8 +187,7 @@ func (c *HTTPTwilioClient) HangupCall(ctx context.Context, providerCallSID strin
 	vals := url.Values{}
 	vals.Set("Status", "completed")
 
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Calls/%s.json", c.baseURL, c.accountSID, providerCallSID)
-	return c.postFormNoContent(ctx, endpoint, "hangup call", vals)
+	return c.postFormNoContent(ctx, fmt.Sprintf("Calls/%s.json", providerCallSID), "hangup call", vals)
 }
 
 // IsCallActive checks if the remote Twilio call is queued, ringing, or in-progress.
@@ -171,16 +196,9 @@ func (c *HTTPTwilioClient) IsCallActive(ctx context.Context, providerCallSID str
 		return false, fmt.Errorf("twilio: call sid is required")
 	}
 
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Calls/%s.json", c.baseURL, c.accountSID, providerCallSID)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
+	resp, err := c.doAccountRequest(ctx, http.MethodGet, fmt.Sprintf("Calls/%s.json", providerCallSID), nil, "is call active")
 	if err != nil {
 		return false, err
-	}
-	httpReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return false, fmt.Errorf("twilio: is call active: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -217,29 +235,11 @@ func (c *HTTPTwilioClient) SendSMS(ctx context.Context, to, from, body string) (
 	vals.Set("From", from)
 	vals.Set("Body", body)
 
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/Messages.json", c.baseURL, c.accountSID)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(vals.Encode()))
-	if err != nil {
-		return "", err
-	}
-	httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	httpReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return "", fmt.Errorf("twilio: send sms: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("twilio: send sms status %d: %s", resp.StatusCode, readBodySnippet(resp.Body))
-	}
-
 	var result struct {
 		SID string `json:"sid"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("twilio: decode sms response: %w", err)
+	if err := c.postFormJSON(ctx, "Messages.json", "send sms", "decode sms response", vals, &result); err != nil {
+		return "", err
 	}
 	return result.SID, nil
 }
@@ -284,28 +284,11 @@ type incomingNumberRecord struct {
 }
 
 func (c *HTTPTwilioClient) listIncomingPhoneNumbers(ctx context.Context) ([]incomingNumberRecord, error) {
-	endpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/IncomingPhoneNumbers.json", c.baseURL, c.accountSID)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
-	if err != nil {
-		return nil, err
-	}
-	httpReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		return nil, fmt.Errorf("twilio: list incoming numbers: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("twilio: list incoming numbers status %d: %s", resp.StatusCode, readBodySnippet(resp.Body))
-	}
-
 	var listRes struct {
 		IncomingPhoneNumbers []incomingNumberRecord `json:"incoming_phone_numbers"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&listRes); err != nil {
-		return nil, fmt.Errorf("twilio: decode incoming numbers: %w", err)
+	if err := c.getJSON(ctx, "IncomingPhoneNumbers.json", "list incoming numbers", "decode incoming numbers", &listRes); err != nil {
+		return nil, err
 	}
 	return listRes.IncomingPhoneNumbers, nil
 }
@@ -316,29 +299,12 @@ func (c *HTTPTwilioClient) updatePhoneNumberWebhooks(ctx context.Context, sid, v
 	vals.Set("StatusCallback", statusURL)
 	vals.Set("SmsUrl", smsURL)
 
-	updateEndpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/IncomingPhoneNumbers/%s.json", c.baseURL, c.accountSID, sid)
-	return c.postFormNoContent(ctx, updateEndpoint, "update incoming number", vals)
+	return c.postFormNoContent(ctx, fmt.Sprintf("IncomingPhoneNumbers/%s.json", sid), "update incoming number", vals)
 }
 
 func (c *HTTPTwilioClient) searchAndPurchasePhoneNumber(ctx context.Context, areaCode, voiceURL, statusURL, smsURL string) (string, error) {
 	if areaCode == "" {
 		areaCode = "510"
-	}
-	searchEndpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/AvailablePhoneNumbers/US/Local.json?AreaCode=%s", c.baseURL, c.accountSID, areaCode)
-	sReq, err := http.NewRequestWithContext(ctx, http.MethodGet, searchEndpoint, http.NoBody)
-	if err != nil {
-		return "", err
-	}
-	sReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	sResp, err := c.httpClient.Do(sReq)
-	if err != nil {
-		return "", fmt.Errorf("twilio: search available numbers: %w", err)
-	}
-	defer sResp.Body.Close()
-
-	if sResp.StatusCode < 200 || sResp.StatusCode >= 300 {
-		return "", fmt.Errorf("twilio: search available numbers status %d: %s", sResp.StatusCode, readBodySnippet(sResp.Body))
 	}
 
 	var searchRes struct {
@@ -346,8 +312,9 @@ func (c *HTTPTwilioClient) searchAndPurchasePhoneNumber(ctx context.Context, are
 			PhoneNumber string `json:"phone_number"`
 		} `json:"available_phone_numbers"`
 	}
-	if err = json.NewDecoder(sResp.Body).Decode(&searchRes); err != nil {
-		return "", fmt.Errorf("twilio: decode available numbers: %w", err)
+	searchPath := "AvailablePhoneNumbers/US/Local.json?AreaCode=" + url.QueryEscape(areaCode)
+	if err := c.getJSON(ctx, searchPath, "search available numbers", "decode available numbers", &searchRes); err != nil {
+		return "", err
 	}
 	if len(searchRes.AvailablePhoneNumbers) == 0 {
 		return "", fmt.Errorf("twilio: no available phone numbers found in area code %s", areaCode)
@@ -361,29 +328,11 @@ func (c *HTTPTwilioClient) searchAndPurchasePhoneNumber(ctx context.Context, are
 	buyVals.Set("StatusCallback", statusURL)
 	buyVals.Set("SmsUrl", smsURL)
 
-	buyEndpoint := fmt.Sprintf("%s/2010-04-01/Accounts/%s/IncomingPhoneNumbers.json", c.baseURL, c.accountSID)
-	bReq, err := http.NewRequestWithContext(ctx, http.MethodPost, buyEndpoint, strings.NewReader(buyVals.Encode()))
-	if err != nil {
-		return "", err
-	}
-	bReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	bReq.SetBasicAuth(c.accountSID, c.authToken)
-
-	bResp, err := c.httpClient.Do(bReq)
-	if err != nil {
-		return "", fmt.Errorf("twilio: purchase phone number: %w", err)
-	}
-	defer bResp.Body.Close()
-
-	if bResp.StatusCode < 200 || bResp.StatusCode >= 300 {
-		return "", fmt.Errorf("twilio: purchase phone number status %d: %s", bResp.StatusCode, readBodySnippet(bResp.Body))
-	}
-
 	var buyRes struct {
 		PhoneNumber string `json:"phone_number"`
 	}
-	if err := json.NewDecoder(bResp.Body).Decode(&buyRes); err != nil {
-		return "", fmt.Errorf("twilio: decode purchased phone number: %w", err)
+	if err := c.postFormJSON(ctx, "IncomingPhoneNumbers.json", "purchase phone number", "decode purchased phone number", buyVals, &buyRes); err != nil {
+		return "", err
 	}
 	return buyRes.PhoneNumber, nil
 }
