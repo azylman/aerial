@@ -60,6 +60,18 @@ func TestBuildEvalJob_MetadataAndPodSecurity(t *testing.T) {
 	if podSpec.AutomountServiceAccountToken == nil || *podSpec.AutomountServiceAccountToken {
 		t.Fatalf("AutomountServiceAccountToken = %v, want false", podSpec.AutomountServiceAccountToken)
 	}
+	if podSpec.SecurityContext == nil {
+		t.Fatalf("PodSecurityContext = nil, want non-nil")
+	}
+	if podSpec.SecurityContext.RunAsUser == nil || *podSpec.SecurityContext.RunAsUser != 1000 {
+		t.Fatalf("RunAsUser = %v, want 1000", podSpec.SecurityContext.RunAsUser)
+	}
+	if podSpec.SecurityContext.RunAsGroup == nil || *podSpec.SecurityContext.RunAsGroup != 1000 {
+		t.Fatalf("RunAsGroup = %v, want 1000", podSpec.SecurityContext.RunAsGroup)
+	}
+	if podSpec.SecurityContext.FSGroup == nil || *podSpec.SecurityContext.FSGroup != 1000 {
+		t.Fatalf("FSGroup = %v, want 1000", podSpec.SecurityContext.FSGroup)
+	}
 	if podSpec.NodeSelector["kubernetes.io/hostname"] != "control-plane-gpu" {
 		t.Fatalf("NodeSelector = %v, want control-plane-gpu", podSpec.NodeSelector)
 	}

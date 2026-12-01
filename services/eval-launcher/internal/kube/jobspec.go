@@ -149,7 +149,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	deadline := int64(req.TimeoutSeconds) + jobDeadlineHeadroomSeconds
 	automount := false
 	privileged := true
-	fsGroup := int64(65533)
+	runnerUID := int64(1000)
 
 	job := &batchv1.Job{
 		Spec: batchv1.JobSpec{
@@ -165,7 +165,9 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					ServiceAccountName:           runnerServiceAccount,
 					AutomountServiceAccountToken: &automount,
 					SecurityContext: &corev1.PodSecurityContext{
-						FSGroup: &fsGroup,
+						RunAsUser:  &runnerUID,
+						RunAsGroup: &runnerUID,
+						FSGroup:    &runnerUID,
 					},
 					ImagePullSecrets: []corev1.LocalObjectReference{
 						{Name: ghcrPullSecretName},
