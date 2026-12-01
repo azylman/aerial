@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/k8sclient"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -24,7 +25,7 @@ var (
 func buildK8sHTTPClient() *http.Client {
 	// The Kubernetes API server is not an Aerial service: client spans only, no trace headers.
 	return tracing.ExternalClient(
-		k8sauth.NewAPIServerClient("https://kubernetes.default.svc", &http.Client{Timeout: 3 * time.Second}, kubeCAPath),
+		k8sclient.NewAPIServerClient("https://kubernetes.default.svc", &http.Client{Timeout: 3 * time.Second}, kubeCAPath),
 	)
 }
 
@@ -303,9 +304,9 @@ func ParseK8sClusterState(deploymentsData, podsData []byte, now time.Time) ([]Se
 }
 
 func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]byte, error) {
-	data, err := k8sauth.DoJSON(ctx, k8sHTTPClient, http.MethodGet, targetURL, "", bearerToken, nil, 16<<20)
+	data, err := k8sclient.DoJSON(ctx, k8sHTTPClient, http.MethodGet, targetURL, "", bearerToken, nil, 16<<20)
 	if err != nil {
-		if st, ok := errors.AsType[*k8sauth.APIStatusError](err); ok {
+		if st, ok := errors.AsType[*k8sclient.APIStatusError](err); ok {
 			return nil, fmt.Errorf("%s returned HTTP %d", desc, st.StatusCode)
 		}
 		return nil, err
