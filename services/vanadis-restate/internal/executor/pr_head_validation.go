@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -305,58 +304,11 @@ func (e *Executor) enrichPRContext(ctx context.Context, build model.VanadisBuild
 }
 
 func (e *Executor) enablePRAutoMerge(ctx context.Context, nodeID string) error {
-	if e == nil || e.HTTPClient == nil || nodeID == "" {
+	if e == nil {
 		return nil
 	}
-	mutationPayload, mErr := json.Marshal(map[string]any{
-		"query": `mutation($input: EnablePullRequestAutoMergeInput!) {
-			enablePullRequestAutoMerge(input: $input) {
-				pullRequest {
-					autoMergeRequest {
-						enabledAt
-						mergeMethod
-					}
-				}
-			}
-		}`,
-		"variables": map[string]any{
-			"input": map[string]string{
-				"pullRequestId": nodeID,
-				"mergeMethod":   "SQUASH",
-			},
-		},
-	})
-	if mErr != nil {
-		return mErr
-	}
-	gReq, gErr := githubapi.NewRequest(ctx, e.GitHubAPIURL, e.gitHubToken, http.MethodPost, "/graphql", bytes.NewReader(mutationPayload))
-	if gErr != nil {
-		return gErr
-	}
-	gReq.Header.Set("Content-Type", "application/json")
-	gResp, gDoErr := e.HTTPClient.Do(gReq)
-	if gDoErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge failed", "error", gDoErr)
-		return gDoErr
-	}
-	defer func() {
-		if cErr := gResp.Body.Close(); cErr != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] close response body failed", "error", cErr)
-		}
-	}()
-	if gResp.StatusCode >= 400 {
-		err := fmt.Errorf("enable auto-merge returned HTTP status %d", gResp.StatusCode)
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge HTTP error", "status", gResp.StatusCode)
-		return err
-	}
-	var res struct {
-		Errors []struct {
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if err := json.NewDecoder(io.LimitReader(gResp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
-		err := fmt.Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
-		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge GraphQL error", "error", res.Errors[0].Message)
+	if err := githubapi.EnablePRAutoMerge(ctx, e.HTTPClient, e.GitHubAPIURL, e.gitHubToken, nodeID); err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] enable pull request auto-merge failed", "error", err)
 		return err
 	}
 	return nil
