@@ -9,6 +9,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/bwmarrin/discordgo"
 
@@ -28,7 +29,7 @@ func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSe
 		Agent:   agentName,
 		Store:   cardStore,
 		Bus:     bus,
-		Discord: dgSession,
+		Discord: cards.NewSessionClient(dgSession),
 	})
 	if err != nil {
 		log.Printf("[cards] Warning: failed to initialize card consumer: %v", err)
@@ -38,11 +39,22 @@ func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSe
 		log.Printf("[cards] Warning: failed to start card consumer: %v", err)
 		return func() {}
 	}
-	return func() {
-		if err := cardConsumer.Stop(); err != nil {
-			log.Printf("[cards] Warning: failed to stop card consumer: %v", err)
-		}
+	var stopOnce sync.Once
+	stopDone := make(chan struct{})
+	stop := func() {
+		stopOnce.Do(func() {
+			defer close(stopDone)
+			if err := cardConsumer.Stop(); err != nil {
+				log.Printf("[cards] Warning: failed to stop card consumer: %v", err)
+			}
+		})
+		<-stopDone
 	}
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	return stop
 }
 
 type sqlDBProvider interface {
