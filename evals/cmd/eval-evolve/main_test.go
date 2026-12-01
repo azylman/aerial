@@ -18,26 +18,27 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		args     []string
-		wantCode int
+		name       string
+		args       []string
+		wantCode   int
+		wantStderr string
 	}{
-		{name: "no_args", args: nil, wantCode: 2},
-		{name: "unknown_subcommand", args: []string{"bogus"}, wantCode: 2},
-		{name: "summarize_missing_dir", args: []string{"summarize"}, wantCode: 2},
-		{name: "summarize_bad_flag", args: []string{"summarize", "-nope"}, wantCode: 2},
-		{name: "check_diff_missing_skill", args: []string{"check-diff"}, wantCode: 2},
-		{name: "check_diff_bad_flag", args: []string{"check-diff", "-nope"}, wantCode: 2},
-		{name: "frontier_missing_ledger", args: []string{"frontier"}, wantCode: 2},
-		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2},
-		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2},
-		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2},
-		{name: "run_round_bad_flag", args: []string{"run-round", "-nope"}, wantCode: 2},
-		{name: "run_round_missing_launcher", args: []string{"run-round"}, wantCode: 2},
-		{name: "run_round_missing_ledger", args: []string{"run-round", "-launcher-url", "http://x"}, wantCode: 2},
-		{name: "run_round_missing_spec", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l"}, wantCode: 2},
-		{name: "run_round_missing_skill", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s"}, wantCode: 2},
-		{name: "run_round_missing_proposer", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s", "-skill", "k"}, wantCode: 2},
+		{name: "no_args", args: nil, wantCode: 2, wantStderr: "usage:"},
+		{name: "unknown_subcommand", args: []string{"bogus"}, wantCode: 2, wantStderr: "unknown subcommand"},
+		{name: "summarize_missing_dir", args: []string{"summarize"}, wantCode: 2, wantStderr: "-dir is required"},
+		{name: "summarize_bad_flag", args: []string{"summarize", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "check_diff_missing_skill", args: []string{"check-diff"}, wantCode: 2, wantStderr: "-skill is required"},
+		{name: "check_diff_bad_flag", args: []string{"check-diff", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "frontier_missing_ledger", args: []string{"frontier"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "run_round_bad_flag", args: []string{"run-round", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "run_round_missing_launcher", args: []string{"run-round"}, wantCode: 2, wantStderr: "-launcher-url is required"},
+		{name: "run_round_missing_ledger", args: []string{"run-round", "-launcher-url", "http://x"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "run_round_missing_spec", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l"}, wantCode: 2, wantStderr: "-spec is required"},
+		{name: "run_round_missing_skill", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s"}, wantCode: 2, wantStderr: "-skill is required"},
+		{name: "run_round_missing_proposer", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s", "-skill", "k"}, wantCode: 2, wantStderr: "-proposer-cmd is required"},
 	}
 
 	for _, tc := range tests {
@@ -47,6 +48,9 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
 			if code != tc.wantCode {
 				t.Fatalf("code=%d, want %d (stderr=%q)", code, tc.wantCode, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tc.wantStderr) {
+				t.Fatalf("stderr=%q, want substring %q", stderr.String(), tc.wantStderr)
 			}
 		})
 	}

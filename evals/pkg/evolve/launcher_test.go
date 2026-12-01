@@ -3,6 +3,8 @@ package evolve
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -99,6 +101,30 @@ func TestLauncherClient_CreateGetDelete(t *testing.T) {
 	}
 }
 
+func TestLauncherClient_ValidationGuards(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	emptyClient := NewLauncherClient("", nil)
+	if _, err := emptyClient.CreateRun(ctx, LauncherRunRequest{}); err == nil || !strings.Contains(err.Error(), "base URL is required") {
+		t.Fatalf("expected base URL required error on CreateRun, got %v", err)
+	}
+	if _, err := emptyClient.GetRun(ctx, "run-1"); err == nil || !strings.Contains(err.Error(), "base URL is required") {
+		t.Fatalf("expected base URL required error on GetRun, got %v", err)
+	}
+	if err := emptyClient.DeleteRun(ctx, "run-1"); err == nil || !strings.Contains(err.Error(), "base URL is required") {
+		t.Fatalf("expected base URL required error on DeleteRun, got %v", err)
+	}
+
+	client := NewLauncherClient("http://127.0.0.1:1", nil)
+	if _, err := client.GetRun(ctx, ""); err == nil || !strings.Contains(err.Error(), "run_id is required") {
+		t.Fatalf("expected run_id required error on GetRun, got %v", err)
+	}
+	if err := client.DeleteRun(ctx, ""); err == nil || !strings.Contains(err.Error(), "run_id is required") {
+		t.Fatalf("expected run_id required error on DeleteRun, got %v", err)
+	}
+}
+
 func TestLauncherClient_Errors(t *testing.T) {
 	t.Parallel()
 
@@ -116,24 +142,7 @@ func TestLauncherClient_Errors(t *testing.T) {
 	defer srv.Close()
 
 	ctx := context.Background()
-	emptyClient := NewLauncherClient("", nil)
-	if _, err := emptyClient.CreateRun(ctx, LauncherRunRequest{}); err == nil {
-		t.Fatal("expected error for empty base URL on CreateRun")
-	}
-	if _, err := emptyClient.GetRun(ctx, "run-1"); err == nil {
-		t.Fatal("expected error for empty base URL on GetRun")
-	}
-	if err := emptyClient.DeleteRun(ctx, "run-1"); err == nil {
-		t.Fatal("expected error for empty base URL on DeleteRun")
-	}
-
 	client := NewLauncherClient(srv.URL, srv.Client())
-	if _, err := client.GetRun(ctx, ""); err == nil {
-		t.Fatal("expected error for empty runID on GetRun")
-	}
-	if err := client.DeleteRun(ctx, ""); err == nil {
-		t.Fatal("expected error for empty runID on DeleteRun")
-	}
 	if _, err := client.CreateRun(ctx, LauncherRunRequest{ID: "x"}); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Fatalf("expected 400 error on CreateRun, got %v", err)
 	}
@@ -204,8 +213,112 @@ func TestLauncherClient_WaitRunBackoffAndCancel(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := client.WaitRun(ctx, "run-never"); err == nil {
-		t.Fatal("expected error on cancelled context")
+	if _, err := client.WaitRun(ctx, "run-never"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled on cancelled context, got %v", err)
+	}
+}
+
+func TestLauncherClient_WaitRunRetriesClientTimeout(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu       sync.Mutex
+		attempts int
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		attempts++
+		n := attempts
+		mu.Unlock()
+		if n == 1 {
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+			ID:    strings.TrimPrefix(r.URL.Path, "/runs/"),
+			Phase: "Succeeded",
+		})
+	}))
+	defer srv.Close()
+
+	httpClient := srv.Client()
+	httpClient.Timeout = 20 * time.Millisecond
+	client := NewLauncherClient(srv.URL, httpClient)
+	client.pollMin = time.Millisecond
+	client.pollMax = 2 * time.Millisecond
+
+	st, err := client.WaitRun(context.Background(), "run-timeout")
+	if err != nil {
+		t.Fatalf("expected WaitRun to retry per-request client timeout, got %v", err)
+	}
+	if st.Phase != "Succeeded" {
+		t.Fatalf("expected Succeeded, got %+v", st)
+	}
+	mu.Lock()
+	gotAttempts := attempts
+	mu.Unlock()
+	if gotAttempts < 2 {
+		t.Fatalf("expected at least 2 poll attempts, got %d", gotAttempts)
+	}
+}
+
+func TestRunMatrix_ModelSerialization(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu     sync.Mutex
+		bodies []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			raw, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			bodies = append(bodies, string(raw))
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Succeeded"})
+		case http.MethodGet:
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Succeeded"})
+		}
+	}))
+	defer srv.Close()
+
+	client := NewLauncherClient(srv.URL, srv.Client())
+	client.pollMin = time.Microsecond
+	client.pollMax = 2 * time.Microsecond
+
+	if _, err := RunMatrix(context.Background(), client, MatrixConfig{
+		Spec:    "evals/specs/demo.md",
+		Engines: []string{"agy"},
+		Model:   "gemini-3-pro",
+	}); err != nil {
+		t.Fatalf("RunMatrix with model: %v", err)
+	}
+	if _, err := RunMatrix(context.Background(), client, MatrixConfig{
+		Spec:    "evals/specs/demo.md",
+		Engines: []string{"agy"},
+	}); err != nil {
+		t.Fatalf("RunMatrix without model: %v", err)
+	}
+
+	mu.Lock()
+	got := append([]string(nil), bodies...)
+	mu.Unlock()
+	if len(got) != 2 {
+		t.Fatalf("expected 2 POST bodies, got %d", len(got))
+	}
+	if !strings.Contains(got[0], `"model":"gemini-3-pro"`) {
+		t.Fatalf("expected model in POST body, got %s", got[0])
+	}
+	if strings.Contains(got[1], `"model"`) {
+		t.Fatalf("expected empty model omitted from POST body, got %s", got[1])
 	}
 }
 
@@ -364,11 +477,11 @@ func TestRunMatrix_ValidationAndBuildRunID(t *testing.T) {
 	t.Parallel()
 
 	client := NewLauncherClient("http://127.0.0.1:1", nil)
-	if _, err := RunMatrix(context.Background(), nil, MatrixConfig{Spec: "evals/specs/demo.md"}); err == nil {
-		t.Fatal("expected error for nil client")
+	if _, err := RunMatrix(context.Background(), nil, MatrixConfig{Spec: "evals/specs/demo.md"}); err == nil || !strings.Contains(err.Error(), "launcher client is required") {
+		t.Fatalf("expected launcher client required error, got %v", err)
 	}
-	if _, err := RunMatrix(context.Background(), client, MatrixConfig{}); err == nil {
-		t.Fatal("expected error for empty spec")
+	if _, err := RunMatrix(context.Background(), client, MatrixConfig{}); err == nil || !strings.Contains(err.Error(), "spec is required") {
+		t.Fatalf("expected spec required error, got %v", err)
 	}
 
 	tests := []struct {
@@ -379,8 +492,10 @@ func TestRunMatrix_ValidationAndBuildRunID(t *testing.T) {
 	}{
 		{name: "normal", prefix: "cand-1", engine: "agy", want: "cand-1-agy"},
 		{name: "sanitize", prefix: "Cand_1/foo", engine: "claude", want: "cand-1-foo-claude"},
-		{name: "truncate", prefix: strings.Repeat("a", 50), engine: "muse", want: strings.Repeat("a", 41)},
-		{name: "empty_symbols", prefix: "___", engine: "___", want: "evolve-___"},
+		{name: "truncate_preserves_engine", prefix: strings.Repeat("a", 50), engine: "muse", want: strings.Repeat("a", 36) + "-muse"},
+		{name: "empty_symbols", prefix: "___", engine: "___", want: "evolve"},
+		{name: "long_prefix_empty_engine", prefix: strings.Repeat("b", 50), engine: "", want: strings.Repeat("b", 41)},
+		{name: "long_engine_only", prefix: "cand", engine: strings.Repeat("c", 50), want: strings.Repeat("c", 41)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

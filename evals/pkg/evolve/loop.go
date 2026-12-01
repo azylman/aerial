@@ -245,14 +245,9 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		return RoundResult{}, fmt.Errorf("run evaluation matrix: %w", err)
 	}
 
-	artifactsDir := resolveArtifactsDir(cfg.ArtifactsDir, matrixRes.ArtifactDirs)
-	engineScores := map[string]EngineScore{}
-	if artifactsDir != "" {
-		runGroup, err := LoadRunGroup(artifactsDir, cfg.MaxTranscriptBytes)
-		if err != nil {
-			return RoundResult{}, fmt.Errorf("load candidate artifacts: %w", err)
-		}
-		engineScores = runGroup.EngineScores
+	engineScores, err := loadCandidateEngineScores(cfg.ArtifactsDir, engines, matrixRes.ArtifactDirs, cfg.MaxTranscriptBytes)
+	if err != nil {
+		return RoundResult{}, fmt.Errorf("load candidate artifacts: %w", err)
 	}
 
 	missingEngines := findMissingGradedEngines(engines, engineScores)
@@ -327,16 +322,40 @@ func findMissingGradedEngines(engines []string, scores map[string]EngineScore) [
 	return missing
 }
 
-func resolveArtifactsDir(configured string, perEngine map[string]string) string {
-	if trimmed := strings.TrimSpace(configured); trimmed != "" {
-		return trimmed
+func loadCandidateEngineScores(configuredDir string, engines []string, perEngine map[string]string, maxTranscriptBytes int) (map[string]EngineScore, error) {
+	if trimmed := strings.TrimSpace(configuredDir); trimmed != "" {
+		runGroup, err := LoadRunGroup(trimmed, maxTranscriptBytes)
+		if err != nil {
+			return nil, err
+		}
+		return runGroup.EngineScores, nil
 	}
-	for _, dir := range perEngine {
-		if trimmed := strings.TrimSpace(dir); trimmed != "" {
-			return filepath.Dir(trimmed)
+
+	scores := make(map[string]EngineScore, len(engines))
+	for _, eng := range engines {
+		dir := strings.TrimSpace(perEngine[eng])
+		if dir == "" {
+			continue
+		}
+		runGroup, err := LoadRunGroup(dir, maxTranscriptBytes)
+		if err != nil {
+			return nil, err
+		}
+		if sc, ok := runGroup.EngineScores[eng]; ok {
+			scores[eng] = sc
+			continue
+		}
+		if len(runGroup.Trials) == 0 {
+			parentGroup, err := LoadRunGroup(filepath.Dir(dir), maxTranscriptBytes)
+			if err != nil {
+				return nil, err
+			}
+			if sc, ok := parentGroup.EngineScores[eng]; ok {
+				scores[eng] = sc
+			}
 		}
 	}
-	return ""
+	return scores, nil
 }
 
 func formatDiffViolations(violations []DiffViolation) string {

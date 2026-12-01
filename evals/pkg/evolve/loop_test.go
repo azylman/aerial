@@ -382,40 +382,65 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		proposer Proposer
 		launcher *LauncherClient
 		cfg      RoundConfig
+		wantErr  string
 	}{
-		{name: "nil_proposer", cfg: RoundConfig{LedgerPath: "l", Spec: "s", SkillName: "k"}},
-		{name: "missing_ledger", proposer: prop, cfg: RoundConfig{Spec: "s", SkillName: "k"}},
-		{name: "missing_spec", proposer: prop, cfg: RoundConfig{LedgerPath: "l", SkillName: "k"}},
-		{name: "missing_skill", proposer: prop, cfg: RoundConfig{LedgerPath: "l", Spec: "s"}},
-		{name: "missing_baseline_dir", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l.jsonl"), Spec: "s", SkillName: "k", BaselineDir: filepath.Join(tmp, "nope")}},
-		{name: "nil_launcher_after_clean_diff", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l2.jsonl"), Spec: "s", SkillName: "k"}},
+		{name: "nil_proposer", cfg: RoundConfig{LedgerPath: "l", Spec: "s", SkillName: "k"}, wantErr: "proposer is required"},
+		{name: "missing_ledger", proposer: prop, cfg: RoundConfig{Spec: "s", SkillName: "k"}, wantErr: "ledger path is required"},
+		{name: "missing_spec", proposer: prop, cfg: RoundConfig{LedgerPath: "l", SkillName: "k"}, wantErr: "spec is required"},
+		{name: "missing_skill", proposer: prop, cfg: RoundConfig{LedgerPath: "l", Spec: "s"}, wantErr: "skill name is required"},
+		{name: "missing_baseline_dir", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l.jsonl"), Spec: "s", SkillName: "k", BaselineDir: filepath.Join(tmp, "nope")}, wantErr: "load baseline artifacts"},
+		{name: "nil_launcher_after_clean_diff", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l2.jsonl"), Spec: "s", SkillName: "k"}, wantErr: "launcher client is required"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			runner := NewRoundRunner(tc.launcher, tc.proposer)
-			if _, err := runner.RunRound(context.Background(), tc.cfg); err == nil {
-				t.Fatalf("expected error for %s", tc.name)
+			if _, err := runner.RunRound(context.Background(), tc.cfg); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q for %s, got %v", tc.wantErr, tc.name, err)
 			}
 		})
 	}
 
-	// Proposer error and resolveArtifactsDir fallback paths.
+	// Proposer error and per-engine artifact loading paths.
 	errProp := &fakeProposer{err: errors.New("proposer failed")}
 	if _, err := NewRoundRunner(nil, errProp).RunRound(context.Background(), RoundConfig{
 		LedgerPath: filepath.Join(tmp, "l3.jsonl"),
 		Spec:       "evals/specs/demo.md",
 		SkillName:  "demo",
-	}); err == nil {
-		t.Fatal("expected error on proposer failure")
+	}); err == nil || !strings.Contains(err.Error(), "proposer failed") {
+		t.Fatalf("expected proposer failed error, got %v", err)
 	}
 
-	if got := resolveArtifactsDir("", map[string]string{"agy": "/tmp/group/agy-treatment"}); got != "/tmp/group" {
-		t.Fatalf("resolveArtifactsDir fallback = %q, want /tmp/group", got)
+	agyDir := filepath.Join(tmp, "run-agy")
+	claudeDir := filepath.Join(tmp, "run-claude")
+	writeTrialArtifactFixture(t, agyDir, "agy", 5, 0, true)
+	writeTrialArtifactFixture(t, claudeDir, "claude", 4, 1, false)
+	scores, err := loadCandidateEngineScores("", []string{"agy", "claude"}, map[string]string{
+		"agy":    agyDir,
+		"claude": claudeDir,
+	}, 0)
+	if err != nil {
+		t.Fatalf("loadCandidateEngineScores per-engine: %v", err)
 	}
-	if got := resolveArtifactsDir("", nil); got != "" {
-		t.Fatalf("resolveArtifactsDir empty = %q, want empty", got)
+	if scores["agy"].PassedCount != 5 || scores["claude"].PassedCount != 4 {
+		t.Fatalf("unexpected per-engine scores: %+v", scores)
+	}
+	// Leaf <engine>-<mode> directory fallback extracts only that engine.
+	leafScores, err := loadCandidateEngineScores("", []string{"agy"}, map[string]string{
+		"agy": filepath.Join(agyDir, "agy-treatment"),
+	}, 0)
+	if err != nil || leafScores["agy"].PassedCount != 5 {
+		t.Fatalf("expected leaf fallback score 5, got %+v, err=%v", leafScores, err)
+	}
+	if _, missingErr := loadCandidateEngineScores("", []string{"agy"}, map[string]string{
+		"agy": filepath.Join(tmp, "nonexistent-engine-dir"),
+	}, 0); missingErr == nil {
+		t.Fatal("expected error for missing per-engine artifacts dir")
+	}
+	emptyScores, err := loadCandidateEngineScores("", []string{"agy"}, nil, 0)
+	if err != nil || len(emptyScores) != 0 {
+		t.Fatalf("expected empty scores with nil perEngine, got %+v, err=%v", emptyScores, err)
 	}
 
 	// Malformed ledger error in RunRound.

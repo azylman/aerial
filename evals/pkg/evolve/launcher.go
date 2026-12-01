@@ -37,8 +37,8 @@ func (e *launcherHTTPError) Error() string {
 	return fmt.Sprintf("%s returned %d: %s", e.op, e.statusCode, e.msg)
 }
 
-func isTransientPollError(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+func isTransientPollError(ctx context.Context, err error) bool {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 		return false
 	}
 	if httpErr, ok := errors.AsType[*launcherHTTPError](err); ok {
@@ -55,6 +55,7 @@ type LauncherRunRequest struct {
 	ID         string `json:"run_id"`
 	Engine     string `json:"engine"`
 	Mode       string `json:"mode"`
+	Model      string `json:"model,omitempty"`
 	Spec       string `json:"spec"`
 	Skill      string `json:"skill,omitempty"`
 	GitRef     string `json:"git_ref,omitempty"`
@@ -186,8 +187,11 @@ func (c *LauncherClient) WaitRun(ctx context.Context, runID string) (LauncherRun
 	for {
 		status, err := c.GetRun(ctx, runID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return LauncherRunStatus{}, ctx.Err()
+			}
 			consecutiveErrs++
-			if !isTransientPollError(err) || consecutiveErrs >= maxConsecutivePollErrors {
+			if !isTransientPollError(ctx, err) || consecutiveErrs >= maxConsecutivePollErrors {
 				return LauncherRunStatus{}, err
 			}
 		} else {
@@ -289,6 +293,7 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 				ID:         runID,
 				Engine:     engine,
 				Mode:       mode,
+				Model:      cfg.Model,
 				Spec:       cfg.Spec,
 				Skill:      cfg.Skill,
 				GitRef:     cfg.GitRef,
@@ -349,23 +354,44 @@ func cleanupMatrixRun(ctx context.Context, client *LauncherClient, runID, engine
 	}
 }
 
-func buildMatrixRunID(prefix, engine string) string {
-	raw := strings.ToLower(prefix + "-" + engine)
+func sanitizeRunIDSegment(raw string) string {
+	lower := strings.ToLower(raw)
 	var b strings.Builder
-	for i := range len(raw) {
-		ch := raw[i]
+	for i := range len(lower) {
+		ch := lower[i]
 		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' {
 			b.WriteByte(ch)
 		} else {
 			b.WriteByte('-')
 		}
 	}
-	cleaned := strings.Trim(b.String(), "-")
-	if len(cleaned) > maxRunIDLen {
-		cleaned = strings.TrimRight(cleaned[:maxRunIDLen], "-")
+	return strings.Trim(b.String(), "-")
+}
+
+func buildMatrixRunID(prefix, engine string) string {
+	cleanPrefix := sanitizeRunIDSegment(prefix)
+	cleanEngine := sanitizeRunIDSegment(engine)
+	if cleanPrefix == "" {
+		cleanPrefix = "evolve"
 	}
-	if cleaned == "" {
-		return "evolve-" + engine
+	if cleanEngine == "" {
+		if len(cleanPrefix) > maxRunIDLen {
+			return strings.TrimRight(cleanPrefix[:maxRunIDLen], "-")
+		}
+		return cleanPrefix
 	}
-	return cleaned
+	maxPrefixLen := maxRunIDLen - len(cleanEngine) - 1
+	if maxPrefixLen <= 0 {
+		if len(cleanEngine) > maxRunIDLen {
+			return strings.TrimRight(cleanEngine[:maxRunIDLen], "-")
+		}
+		return cleanEngine
+	}
+	if len(cleanPrefix) > maxPrefixLen {
+		cleanPrefix = strings.TrimRight(cleanPrefix[:maxPrefixLen], "-")
+	}
+	if cleanPrefix == "" {
+		return cleanEngine
+	}
+	return cleanPrefix + "-" + cleanEngine
 }
