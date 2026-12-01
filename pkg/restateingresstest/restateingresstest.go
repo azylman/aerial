@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -28,7 +29,8 @@ type Call struct {
 }
 
 // Server is a fake Restate ingress. Set Routes (keyed by URL path) before
-// the first URL call; unknown paths reply 200 with an empty body. The
+// the first URL call; unknown paths reply 200 with an empty body (or a
+// default send-ack JSON body on 2xx empty-body /send routes). The
 // httptest server starts on the first URL call and closes via t.Cleanup.
 type Server struct {
 	Routes map[string]Response
@@ -78,6 +80,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	resp := s.Routes[r.URL.Path]
 	if resp.Status == 0 {
 		resp.Status = http.StatusOK
+	}
+	if resp.Status >= 200 && resp.Status < 300 && resp.Body == "" && strings.HasSuffix(r.URL.Path, "/send") {
+		resp.Body = `{"invocationId":"test-inv","status":"Accepted"}`
+		w.Header().Set("Content-Type", "application/json")
 	}
 	w.WriteHeader(resp.Status)
 	_, writeErr := io.WriteString(w, resp.Body)
