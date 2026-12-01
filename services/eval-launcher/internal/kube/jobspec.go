@@ -149,7 +149,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	deadline := int64(req.TimeoutSeconds) + jobDeadlineHeadroomSeconds
 	automount := false
 	privileged := true
-	fsGroup := int64(65533)
+	runnerUID := int64(1000)
 
 	job := &batchv1.Job{
 		Spec: batchv1.JobSpec{
@@ -165,13 +165,16 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					ServiceAccountName:           runnerServiceAccount,
 					AutomountServiceAccountToken: &automount,
 					SecurityContext: &corev1.PodSecurityContext{
-						FSGroup: &fsGroup,
+						RunAsUser:  &runnerUID,
+						RunAsGroup: &runnerUID,
+						FSGroup:    &runnerUID,
 					},
 					ImagePullSecrets: []corev1.LocalObjectReference{
 						{Name: ghcrPullSecretName},
 					},
 					NodeSelector: nodeSelector,
 					InitContainers: []corev1.Container{
+						buildArtifactsInitContainer(cfg),
 						buildGitSyncInitContainer(cfg),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
@@ -262,6 +265,22 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 		Name: envName,
 		ValueFrom: &corev1.EnvVarSource{
 			SecretKeyRef: ref,
+		},
+	}
+}
+
+func buildArtifactsInitContainer(cfg JobTemplateConfig) corev1.Container {
+	rootUID := int64(0)
+	return corev1.Container{
+		Name:    "init-artifacts-dir",
+		Image:   cfg.RunnerImage,
+		Command: []string{"/bin/sh", "-eu", "-c", "mkdir -p /artifacts && chown 1000:1000 /artifacts"},
+		SecurityContext: &corev1.SecurityContext{
+			RunAsUser:  &rootUID,
+			RunAsGroup: &rootUID,
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: "artifacts", MountPath: "/artifacts"},
 		},
 	}
 }
