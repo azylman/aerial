@@ -1,0 +1,41 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "tools",
+    srcs = [
+        "events.go",
+        "tools.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/haro/internal/tools",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/discordutil",
+        "//pkg/tracing",
+        "//services/haro/internal/config",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)
+
+go_test(
+    name = "tools_test",
+    srcs = [
+        "events_test.go",
+        "tools_test.go",
+    ],
+    embed = [":tools"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pgtest",
+        "//services/haro/internal/config",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "//services/haro/internal/testutil",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

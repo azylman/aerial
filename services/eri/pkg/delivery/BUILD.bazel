@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "delivery",
+    srcs = [
+        "delivery.go",
+        "latex.go",
+        "media.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/delivery",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/discordutil",
+        "//pkg/sanitizer",
+        "//services/eri/pkg/metrics",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "delivery_test",
+    srcs = [
+        "delivery_test.go",
+        "goleak_test.go",
+        "latex_test.go",
+        "media_test.go",
+    ],
+    embed = [":delivery"],
+    deps = [
+        "//pkg/sanitizer",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

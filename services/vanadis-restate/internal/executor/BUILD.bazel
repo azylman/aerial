@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "executor",
+    srcs = [
+        "executor.go",
+        "pr_head_validation.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/executor",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/githubapi",
+        "//pkg/githubauth",
+        "//pkg/pubsub",
+        "//services/vanadis-restate/internal/cilog",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/prompt",
+        "//services/vanadis-restate/internal/store",
+        "//services/vanadis-restate/internal/widget",
+    ],
+)
+
+go_test(
+    name = "executor_test",
+    srcs = [
+        "executor_remediation_test.go",
+        "executor_test.go",
+        "pr_validation_test.go",
+    ],
+    embed = [":executor"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/githubapitest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/eritest",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

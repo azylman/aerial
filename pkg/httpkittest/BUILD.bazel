@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "httpkittest",
+    srcs = ["httpkittest.go"],
+    importpath = "github.com/azylman/aerial/pkg/httpkittest",
+    visibility = ["//visibility:public"],
+    deps = ["//pkg/httpkit"],
+)
+
+go_test(
+    name = "httpkittest_test",
+    srcs = ["httpkittest_test.go"],
+    deps = [
+        ":httpkittest",
+        "//pkg/hermetictest",
+        "//pkg/httpkit",
+    ],
+)

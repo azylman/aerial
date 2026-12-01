@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "gemini",
+    srcs = [
+        "consult.go",
+        "gemini.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/gemini",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//pkg/mcpkit",
+        "//pkg/tracing",
+        "@com_github_gorilla_websocket//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "gemini_test",
+    srcs = ["gemini_test.go"],
+    embed = [":gemini"],
+    deps = [
+        "//services/prospera/internal/fakes",
+        "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

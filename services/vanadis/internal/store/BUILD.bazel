@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = ["store.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/store",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/pubsub",
+        "//services/vanadis/internal/model",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = ["store_test.go"],
+    embed = [":store"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/pgtest",
+        "//pkg/progresscard",
+        "//services/vanadis/internal/model",
+        "//services/vanadis/internal/storetest",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+    ],
+)
