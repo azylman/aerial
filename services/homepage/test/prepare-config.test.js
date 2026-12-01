@@ -315,3 +315,45 @@ test('prepare-config: copyFallback copies raw configs and writes composed custom
     });
   }
 });
+
+test('prepare-config: run copies extra user yaml/yml/js files to appConfigDir without clobbering merged or composed configs', () => {
+  const { base: tmpBase, user: userDir, core: coreDir, target: targetDir, 'app-config': appConfigDir } = makeTree(
+    'aerial-prepare-user-extras-',
+    ['user', 'core', 'target', 'app-config']
+  );
+
+  try {
+    fs.writeFileSync(path.join(coreDir, 'settings.yaml'), '{"theme":"dark"}\n', 'utf8');
+    fs.writeFileSync(path.join(coreDir, 'custom.css'), 'html.dark{}\n', 'utf8');
+    fs.writeFileSync(path.join(coreDir, 'custom.js'), 'core();\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'settings.yaml'), '{"showStats":true}\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'custom.css'), 'body{}\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'custom.js'), 'user();\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'aerial-tokens.css'), ':root{}\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'aerial-helper.js'), 'ignored();\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'extra.yaml'), 'key: val\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'overrides.yml'), 'flag: true\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'helper.js'), 'window.helper = 1;\n', 'utf8');
+    fs.writeFileSync(path.join(userDir, 'README.md'), '# ignore\n', 'utf8');
+    fs.mkdirSync(path.join(userDir, 'nested.yaml'));
+
+    run({ coreDir, userDir, targetDir, appConfigDir, yaml: stubJsonYaml, candidatePaths: [] });
+
+    assert.equal(fs.readFileSync(path.join(appConfigDir, 'extra.yaml'), 'utf8'), 'key: val\n');
+    assert.equal(fs.readFileSync(path.join(appConfigDir, 'overrides.yml'), 'utf8'), 'flag: true\n');
+    assert.equal(fs.readFileSync(path.join(appConfigDir, 'helper.js'), 'utf8'), 'window.helper = 1;\n');
+    assert.equal(fs.existsSync(path.join(appConfigDir, 'README.md')), false);
+    assert.equal(fs.existsSync(path.join(appConfigDir, 'nested.yaml')), false);
+    assert.equal(fs.existsSync(path.join(appConfigDir, 'aerial-tokens.css')), false);
+    assert.equal(fs.existsSync(path.join(appConfigDir, 'aerial-helper.js')), false);
+    assert.equal(fs.existsSync(path.join(targetDir, 'extra.yaml')), false);
+
+    const mergedSettings = JSON.parse(fs.readFileSync(path.join(appConfigDir, 'settings.yaml'), 'utf8'));
+    assert.equal(mergedSettings.theme, 'dark');
+    assert.equal(mergedSettings.showStats, true);
+    assert.equal(fs.readFileSync(path.join(appConfigDir, 'custom.css'), 'utf8'), 'html.dark{}\nbody{}\n');
+    assert.equal(fs.readFileSync(path.join(appConfigDir, 'custom.js'), 'utf8'), 'core();\n;\nuser();\n');
+  } finally {
+    fs.rmSync(tmpBase, { recursive: true, force: true });
+  }
+});
