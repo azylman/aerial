@@ -311,6 +311,9 @@ func TestHandleExternalEvent(t *testing.T) {
 				called++
 				lastRequest = r.URL.Path + " key=" + r.Header.Get("Idempotency-Key")
 				w.WriteHeader(tc.statusCode)
+				if tc.statusCode >= 200 && tc.statusCode < 300 {
+					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+				}
 			}))
 			defer srv.Close()
 

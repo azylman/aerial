@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -61,12 +60,8 @@ func (h *Handler) RetryActionChunk(ctx context.Context, req RetryActionChunkRequ
 	if err = h.ValidateRetryEligibility(ctx, req); err != nil {
 		return nil, err
 	}
-	body, err := json.Marshal(req)
+	result, err := h.Restate.CallRetryAction(ctx, buildService, req.BuildID, req, retryActionIdempotencyKey(req))
 	if err != nil {
-		return nil, err
-	}
-	var result RetryActionChunkResult
-	if err := h.Restate.CallRetryAction(ctx, buildService, req.BuildID, body, retryActionIdempotencyKey(req), &result); err != nil {
 		return nil, err
 	}
 	if !result.Accepted || result.BuildID != req.BuildID || result.ChunkID != req.ChunkID || result.DispatchID == "" {
