@@ -14,9 +14,12 @@ import (
 	"sync"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/tracing"
 )
 
 // ThreadSessionServiceName returns the Restate service name for ThreadSession Virtual Objects.
@@ -39,10 +42,11 @@ type StatusWidgetDeliverer interface {
 
 // RestateEriClient implements EriClient against Restate Virtual Objects.
 type RestateEriClient struct {
-	restateURL string
-	eriURL     string
-	agentName  string
-	httpClient *http.Client
+	restateURL    string
+	eriURL        string
+	agentName     string
+	httpClient    *http.Client
+	ingressClient *ingress.Client
 
 	widgetMu        sync.RWMutex
 	hasDiscordAuth  bool
@@ -61,6 +65,11 @@ func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient
 		agentName = agent.Default
 	}
 
+	var ingressClient *ingress.Client
+	if trimmedRestate != "" {
+		ingressClient = ingress.NewClient(trimmedRestate, ingress.WithHttpClient(tracing.Client(httpClient)))
+	}
+
 	var wd StatusWidgetDeliverer
 	if len(widgetDeliverer) > 0 && widgetDeliverer[0] != nil {
 		wd = widgetDeliverer[0]
@@ -74,6 +83,7 @@ func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient
 		agentName:       agentName,
 		hasDiscordAuth:  hasDiscord,
 		httpClient:      httpClient,
+		ingressClient:   ingressClient,
 		widgetDeliverer: wd,
 	}
 }
@@ -87,24 +97,24 @@ func (c *RestateEriClient) SetDiscordAuth(available bool) {
 	}
 }
 
-// postRestateJSON posts req to a Restate ingress endpoint, keeping
-// ericlient's "restate <op> ..." error text.
-func (c *RestateEriClient) postRestateJSON(ctx context.Context, endpoint, idempotencyKey, opLabel string, req any) ([]byte, error) {
-	if c == nil {
-		return nil, errors.New("restate eri client is nil")
+func restateRequestOpts(idempotencyKey string) []ingress.RequestOption {
+	if key := strings.TrimSpace(idempotencyKey); key != "" {
+		return []ingress.RequestOption{restate.WithIdempotencyKey(key)}
 	}
-	respBody, err := restateingress.Post(ctx, c.httpClient, endpoint, idempotencyKey, req, 64<<10)
-	var httpErr *restateingress.HTTPError
-	switch {
-	case errors.As(err, &httpErr):
-		if httpErr.Message != "" {
-			return nil, fmt.Errorf("restate %s error (%d): %s", opLabel, httpErr.Status, httpErr.Message)
+	return nil
+}
+
+func mapRestateIngressError(opLabel string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		if msg := strings.TrimSpace(ie.Message()); msg != "" {
+			return fmt.Errorf("restate %s error (%d): %s", opLabel, int(ie.Code()), msg)
 		}
-		return nil, fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, httpErr.Status, httpErr.Body)
-	case err != nil:
-		return nil, fmt.Errorf("%s failed: %w", opLabel, err)
+		return fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, int(ie.Code()), ie.Error())
 	}
-	return respBody, nil
+	return fmt.Errorf("%s failed: %w", opLabel, err)
 }
 
 // effectiveAgent resolves the first non-empty explicit value, else AgentFromContext(ctx), else c.agentName, else defaultAgentName.
@@ -130,7 +140,7 @@ func (c *RestateEriClient) executeRestateDispatch(ctx context.Context, req eriwi
 	if c == nil {
 		return eriwire.RestateEnqueueEnvelope{}, errors.New("restate eri client is nil")
 	}
-	if c.restateURL == "" {
+	if c.ingressClient == nil {
 		return eriwire.RestateEnqueueEnvelope{}, errors.New("restate url not configured")
 	}
 	dispatchAgent := c.effectiveAgent(ctx, req.Agent)
@@ -138,15 +148,15 @@ func (c *RestateEriClient) executeRestateDispatch(ctx context.Context, req eriwi
 	dispatchID := strings.TrimSpace(req.ID)
 	sessionKey := eriwire.ResolveDispatchSessionKey(req)
 	svc := DispatchSessionServiceName(dispatchAgent)
-	endpoint := eriwire.RestateMethodEndpoint(c.restateURL, svc, sessionKey, "Enqueue")
 
-	respBytes, err := c.postRestateJSON(ctx, endpoint, dispatchID, "dispatch", req)
+	res, err := ingress.Object[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		c.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(sessionKey),
+		"Enqueue",
+	).Request(ctx, req, restateRequestOpts(dispatchID)...)
 	if err != nil {
-		return eriwire.RestateEnqueueEnvelope{}, err
-	}
-	res, err := eriwire.ParseRestateEnqueueEnvelope(respBytes)
-	if err != nil {
-		return eriwire.RestateEnqueueEnvelope{}, fmt.Errorf("decode restate dispatch response: %w", err)
+		return eriwire.RestateEnqueueEnvelope{}, mapRestateIngressError("dispatch", err)
 	}
 	return res, nil
 }
@@ -206,14 +216,18 @@ func (c *RestateEriClient) CancelDispatch(ctx context.Context, chunkID string) e
 	if targetChunk == "" {
 		return nil
 	}
-	if c.restateURL == "" {
+	if c.ingressClient == nil {
 		return errors.New("restate url not configured")
 	}
 	key := "vanadis-" + targetChunk
 	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
-	actionURL := eriwire.RestateMethodEndpoint(c.restateURL, svc, key, "Cancel")
-	_, err := c.postRestateJSON(ctx, actionURL, "", "cancel dispatch", map[string]string{"chunk_id": targetChunk})
-	return err
+	_, err := ingress.Object[map[string]string, struct{}](
+		c.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(key),
+		"Cancel",
+	).Request(ctx, map[string]string{"chunk_id": targetChunk})
+	return mapRestateIngressError("cancel dispatch", err)
 }
 
 func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) error {
@@ -236,18 +250,23 @@ func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) 
 // Virtual Object keyed by the thread.
 func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, msgID, idempotencyKey string) error {
 	svc := ThreadSessionServiceName(agentName)
-	endpoint := eriwire.RestateMethodEndpoint(c.restateURL, svc, threadID, "Enqueue")
-	reqBody := struct {
+	type promptRequest struct {
 		ChannelID string `json:"channel_id"`
 		Prompt    string `json:"prompt"`
 		MessageID string `json:"message_id"`
-	}{
+	}
+	reqBody := promptRequest{
 		ChannelID: threadID,
 		Prompt:    prompt,
 		MessageID: msgID,
 	}
-	_, err := c.postRestateJSON(ctx, endpoint, idempotencyKey, "prompt", reqBody)
-	return err
+	_, err := ingress.Object[promptRequest, struct{}](
+		c.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(threadID),
+		"Enqueue",
+	).Request(ctx, reqBody, restateRequestOpts(idempotencyKey)...)
+	return mapRestateIngressError("prompt", err)
 }
 
 // errRestateNotConfigured rejects the agent-scoped Restate-only paths when
@@ -427,21 +446,18 @@ func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, 
 	if cleanThreadID == "" || cleanBuildID == "" {
 		return eriwire.ClaimChecklistHandoffResponse{}, nil
 	}
-	if c.restateURL == "" {
+	if c.ingressClient == nil {
 		return eriwire.ClaimChecklistHandoffResponse{}, errRestateNotConfigured
 	}
 	svc := ThreadSessionServiceName(c.effectiveAgent(ctx))
-	endpoint := eriwire.RestateMethodEndpoint(c.restateURL, svc, cleanThreadID, eriwire.HandlerClaimChecklistHandoff)
-	respBytes, err := c.postRestateJSON(ctx, endpoint, "handoff:"+cleanBuildID, "claim checklist handoff", eriwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID})
+	res, err := ingress.Object[eriwire.ClaimChecklistHandoffRequest, eriwire.ClaimChecklistHandoffResponse](
+		c.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(cleanThreadID),
+		eriwire.HandlerClaimChecklistHandoff,
+	).Request(ctx, eriwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID}, restateRequestOpts("handoff:"+cleanBuildID)...)
 	if err != nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, err
-	}
-	if len(respBytes) == 0 {
-		return eriwire.ClaimChecklistHandoffResponse{}, nil
-	}
-	var res eriwire.ClaimChecklistHandoffResponse
-	if err := json.Unmarshal(respBytes, &res); err != nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, fmt.Errorf("decode restate claim checklist handoff response: %w", err)
+		return eriwire.ClaimChecklistHandoffResponse{}, mapRestateIngressError("claim checklist handoff", err)
 	}
 	return res, nil
 }
