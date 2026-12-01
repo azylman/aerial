@@ -34,6 +34,7 @@ jobs:
       pkg: ${{ steps.affected.outputs.pkg }}
       eri: ${{ steps.affected.outputs.eri }}
       eri-restate: ${{ steps.affected.outputs.eri-restate }}
+      eval-runner: ${{ steps.affected.outputs.eval-runner }}
       haro: ${{ steps.affected.outputs.haro }}
       coven: ${{ steps.affected.outputs.coven }}
       discord-mcp: ${{ steps.affected.outputs.discord-mcp }}
