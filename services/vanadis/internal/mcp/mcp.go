@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	restatesdk "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -566,12 +567,12 @@ func (h *Handler) handleMCPUpdateBuild(ctx context.Context, args MCPUpdateBuildA
 		return MCPUpdateBuildOutput{}, err
 	}
 
-	var updated model.VanadisBuild
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, buildID, "UpdateBuild"), updateBuildPayload{
+	updated, err := restate.CallObject[updateBuildPayload, model.VanadisBuild](ctx, h.Restate, buildService, buildID, "UpdateBuild", updateBuildPayload{
 		Title:         args.Title,
 		Objective:     args.Objective,
 		SharedContext: args.SharedContext,
-	}, &updated); err != nil {
+	})
+	if err != nil {
 		return MCPUpdateBuildOutput{}, err
 	}
 
@@ -621,8 +622,8 @@ func (h *Handler) handleMCPUpdateChunk(ctx context.Context, args MCPUpdateChunkA
 		DependsOn:     args.DependsOn,
 	}
 
-	var updated model.VanadisChunk
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, buildID, "UpdateChunk"), req, &updated); err != nil {
+	updated, err := restate.CallObject[updateChunkPayload, model.VanadisChunk](ctx, h.Restate, buildService, buildID, "UpdateChunk", req)
+	if err != nil {
 		return MCPUpdateChunkOutput{}, err
 	}
 
@@ -661,8 +662,8 @@ func (h *Handler) handleMCPAppendChunk(ctx context.Context, args MCPAppendChunkA
 		}
 	}
 
-	var appended []model.VanadisChunk
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, buildID, "AppendChunks"), appendChunksPayload{Chunks: inputs}, &appended); err != nil {
+	appended, err := restate.CallObject[appendChunksPayload, []model.VanadisChunk](ctx, h.Restate, buildService, buildID, "AppendChunks", appendChunksPayload{Chunks: inputs})
+	if err != nil {
 		return MCPAppendChunkOutput{}, err
 	}
 
@@ -691,7 +692,7 @@ func (h *Handler) handleMCPRemoveChunk(ctx context.Context, args MCPRemoveChunkA
 	}
 
 	req := removeChunkPayload{ChunkRef: chunkRef}
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, buildID, "RemoveChunk"), req, nil); err != nil {
+	if _, err := restate.CallObject[removeChunkPayload, restatesdk.Void](ctx, h.Restate, buildService, buildID, "RemoveChunk", req); err != nil {
 		return MCPRemoveChunkOutput{}, err
 	}
 
@@ -742,8 +743,8 @@ func (h *Handler) handleMCPFailChunk(ctx context.Context, args MCPFailChunkArgs)
 		ChunkID:    chunkID,
 		Reason:     reason,
 	}
-	var resp failChunkResponse
-	if err := h.Restate.CallIngress(ctx, h.Restate.RouterPath("RouteFailChunk"), req, &resp); err != nil {
+	resp, err := restate.CallRouter[failChunkPayload, failChunkResponse](ctx, h.Restate, "RouteFailChunk", req)
+	if err != nil {
 		return MCPFailChunkOutput{}, err
 	}
 
@@ -784,14 +785,13 @@ func (h *Handler) handleMCPCompleteChunk(ctx context.Context, args MCPCompleteCh
 		if targetBuild.Agent != "" {
 			agent = targetBuild.Agent
 		}
-		if err := h.Auth.Authorize(ctx, caller, "builds", "update", agent); err != nil {
-			return MCPCompleteChunkOutput{}, err
+		if authErr := h.Auth.Authorize(ctx, caller, "builds", "update", agent); authErr != nil {
+			return MCPCompleteChunkOutput{}, authErr
 		}
 	}
 	req := completeChunkPayload{BuildID: targetBuild.ID, ChunkID: chunkID, DispatchID: dispatchID, Summary: summary}
-	path := h.Restate.ObjectPath(buildplan.BuildServiceName(""), targetBuild.ID, "CompleteChunk")
-	var resp completeChunkResponse
-	if err := h.Restate.CallIngressKeyed(ctx, path, "complete:"+dispatchID, req, &resp); err != nil {
+	resp, err := restate.CallObjectKeyed[completeChunkPayload, completeChunkResponse](ctx, h.Restate, buildplan.BuildServiceName(""), targetBuild.ID, "CompleteChunk", "complete:"+dispatchID, req)
+	if err != nil {
 		return MCPCompleteChunkOutput{}, err
 	}
 	return MCPCompleteChunkOutput(resp), nil
@@ -846,9 +846,8 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 		ChunkRef: chunkRef,
 		Prompt:   strings.TrimSpace(args.Prompt),
 	}
-	var res model.SteerChunkResult
-	path := h.Restate.ObjectPath(buildplan.BuildServiceName(targetBuild.Agent), targetBuild.ID, "SteerChunk")
-	if err := h.Restate.CallIngress(ctx, path, req, &res); err != nil {
+	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](ctx, h.Restate, buildplan.BuildServiceName(targetBuild.Agent), targetBuild.ID, "SteerChunk", req)
+	if err != nil {
 		return MCPSteerChunkOutput{}, err
 	}
 
@@ -885,8 +884,8 @@ func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildC
 		return MCPSinkBuildCardOutput{}, err
 	}
 
-	var res sinkWidgetResponse
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, targetBuildID, "SinkWidget"), struct{}{}, &res); err != nil {
+	res, err := restate.CallObject[struct{}, sinkWidgetResponse](ctx, h.Restate, buildService, targetBuildID, "SinkWidget", struct{}{})
+	if err != nil {
 		return MCPSinkBuildCardOutput{}, err
 	}
 
@@ -966,9 +965,8 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		Chunks:        inputs,
 	}
 
-	var created model.VanadisBuild
-	path := h.Restate.ObjectPath(buildplan.BuildServiceName(""), buildID, "Create")
-	if err := h.Restate.CallIngress(ctx, path, req, &created); err != nil {
+	created, err := restate.CallObject[model.CreateBuildRequest, model.VanadisBuild](ctx, h.Restate, buildplan.BuildServiceName(""), buildID, "Create", req)
+	if err != nil {
 		return MCPCreateBuildOutput{}, err
 	}
 
@@ -997,8 +995,7 @@ func (h *Handler) handleMCPCancelBuild(ctx context.Context, args MCPCancelBuildA
 		return MCPCancelBuildOutput{}, err
 	}
 
-	var cancelled model.VanadisBuild
-	if err := h.Restate.CallIngress(ctx, h.Restate.ObjectPath(buildService, buildID, "Cancel"), struct{}{}, &cancelled); err != nil {
+	if _, err := restate.CallObject[struct{}, model.VanadisBuild](ctx, h.Restate, buildService, buildID, "Cancel", struct{}{}); err != nil {
 		return MCPCancelBuildOutput{}, err
 	}
 

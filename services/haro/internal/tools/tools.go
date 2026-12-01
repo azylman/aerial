@@ -23,8 +23,10 @@ import (
 	_ "time/tzdata"
 
 	"github.com/google/uuid"
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
 	"github.com/azylman/aerial/services/haro/internal/store"
@@ -147,8 +149,16 @@ func (h *ToolHandler) ArmScheduleTick(ctx context.Context, scheduleType, id stri
 	if ingressURL == "" || id == "" {
 		return nil
 	}
-	endpoint := fmt.Sprintf("%s/HaroSchedule/%s/Arm/send", ingressURL, url.PathEscape(id))
-	_, err := restateingress.Post(ctx, h.httpClient, endpoint, model.ArmIdempotencyKey(scheduleType, id, dueAt), map[string]any{model.FieldScheduleType: scheduleType}, 0)
+	hc := h.httpClient
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	ic := ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(hc)))
+	var opts []ingress.SendOption
+	if key := strings.TrimSpace(model.ArmIdempotencyKey(scheduleType, id, dueAt)); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	_, err := ingress.ObjectSend[map[string]any](ic, "HaroSchedule", url.PathEscape(id), "Arm").Send(ctx, map[string]any{model.FieldScheduleType: scheduleType}, opts...)
 	return err
 }
 
@@ -160,8 +170,16 @@ func (h *ToolHandler) cancelSchedule(ctx context.Context, id string, dueAt time.
 	if ingressURL == "" || id == "" {
 		return
 	}
-	endpoint := fmt.Sprintf("%s/HaroSchedule/%s/Cancel/send", ingressURL, url.PathEscape(id))
-	if _, postErr := restateingress.Post(ctx, h.httpClient, endpoint, model.CancelIdempotencyKey(id, dueAt), struct{}{}, 0); postErr != nil {
+	hc := h.httpClient
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	ic := ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(hc)))
+	var opts []ingress.SendOption
+	if key := strings.TrimSpace(model.CancelIdempotencyKey(id, dueAt)); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	if _, postErr := ingress.ObjectSend[struct{}](ic, "HaroSchedule", url.PathEscape(id), "Cancel").Send(ctx, struct{}{}, opts...); postErr != nil {
 		log.Printf("[Haro Tools] warning: restate cancel schedule %s failed: %v", id, postErr)
 	}
 }

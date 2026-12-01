@@ -10,13 +10,13 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -57,10 +57,11 @@ type PromptDispatcher interface {
 }
 
 type HTTPPromptDispatcher struct {
-	brainURL   string
-	restateURL string
-	agentName  string
-	httpClient *http.Client
+	brainURL      string
+	restateURL    string
+	agentName     string
+	httpClient    *http.Client
+	ingressClient *ingress.Client
 }
 
 func NewHTTPPromptDispatcher(brainURL string, restateOpts ...string) *HTTPPromptDispatcher {
@@ -78,14 +79,16 @@ func NewHTTPPromptDispatcher(brainURL string, restateOpts ...string) *HTTPPrompt
 	if agentName == "" {
 		agentName = agent.Default
 	}
+	// Traced so each eri turn joins the trace of the schedule or trigger that fired it.
+	httpClient := tracing.Client(&http.Client{
+		Timeout: 15 * time.Second,
+	})
 	return &HTTPPromptDispatcher{
-		brainURL:   trimmed,
-		restateURL: restateURL,
-		agentName:  agentName,
-		// Traced so each eri turn joins the trace of the schedule or trigger that fired it.
-		httpClient: tracing.Client(&http.Client{
-			Timeout: 15 * time.Second,
-		}),
+		brainURL:      trimmed,
+		restateURL:    restateURL,
+		agentName:     agentName,
+		httpClient:    httpClient,
+		ingressClient: ingress.NewClient(restateURL, ingress.WithHttpClient(httpClient)),
 	}
 }
 
@@ -133,11 +136,12 @@ func classifyHTTPStatus(status int, err error) error {
 // restateRequestError keeps haro's historical error text for failed Restate ingress posts
 // and marks permanent 4xx rejections terminal (see classifyHTTPStatus).
 func restateRequestError(opLabel string, err error) error {
-	if httpErr, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-		if httpErr.Message != "" {
-			return classifyHTTPStatus(httpErr.Status, fmt.Errorf("restate %s error (%d): %s", opLabel, httpErr.Status, httpErr.Message))
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		status := int(ie.Code())
+		if msg := ie.Message(); msg != "" {
+			return classifyHTTPStatus(status, fmt.Errorf("restate %s error (%d): %s", opLabel, status, msg))
 		}
-		return classifyHTTPStatus(httpErr.Status, fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, httpErr.Status, httpErr.Body))
+		return classifyHTTPStatus(status, fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, status, ie.Error()))
 	}
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		if urlErr.Op == "parse" {
@@ -167,7 +171,6 @@ func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req Pr
 		agentName = agent.Default
 	}
 	svc := ThreadSessionServiceName(agentName)
-	endpoint := eriwire.RestateMethodEndpoint(d.restateURL, svc, channelID, "Enqueue")
 	idempotencyKey := "prompt:" + channelID + ":" + msgID
 
 	payload := req
@@ -177,14 +180,18 @@ func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req Pr
 		payload.Traceparent = tracing.TraceparentFromContext(ctx)
 	}
 
-	respBytes, err := restateingress.Post(ctx, d.httpClient, endpoint, idempotencyKey, payload, 0)
+	var opts []ingress.RequestOption
+	if key := strings.TrimSpace(idempotencyKey); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	env, err := ingress.Object[PromptDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		d.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(channelID),
+		"Enqueue",
+	).Request(ctx, payload, opts...)
 	if err != nil {
 		return PromptDispatchResponse{}, restateRequestError("prompt dispatch", err)
-	}
-
-	env, err := eriwire.ParseRestateEnqueueEnvelope(respBytes)
-	if err != nil {
-		return PromptDispatchResponse{}, fmt.Errorf("failed to parse prompt dispatch restate response: %w", err)
 	}
 
 	out := PromptDispatchResponse{
@@ -226,7 +233,6 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 		agentName = agent.Default
 	}
 	svc := DispatchSessionServiceName(agentName)
-	endpoint := eriwire.RestateMethodEndpoint(d.restateURL, svc, sessionKey, "Enqueue")
 
 	payload := req
 	payload.ID = dispatchID
@@ -235,14 +241,18 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 		payload.Traceparent = tracing.TraceparentFromContext(ctx)
 	}
 
-	respBytes, err := restateingress.Post(ctx, d.httpClient, endpoint, dispatchID, payload, 0)
+	var opts []ingress.RequestOption
+	if key := strings.TrimSpace(dispatchID); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	env, err := ingress.Object[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
+		d.ingressClient,
+		url.PathEscape(svc),
+		url.PathEscape(sessionKey),
+		"Enqueue",
+	).Request(ctx, payload, opts...)
 	if err != nil {
 		return eriwire.DispatchEnqueueResponse{}, restateRequestError("dispatch", err)
-	}
-
-	env, err := eriwire.ParseRestateEnqueueEnvelope(respBytes)
-	if err != nil {
-		return eriwire.DispatchEnqueueResponse{}, fmt.Errorf("failed to parse dispatch restate response: %w", err)
 	}
 
 	res := eriwire.DispatchEnqueueResponse{
