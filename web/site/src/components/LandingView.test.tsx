@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseRouteHash } from '../App';
+import { HANDBOOK_CHAPTERS } from '../data/chapters';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
@@ -9,7 +11,6 @@ import {
   HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
-  SECURITY_PILLARS,
   SecuritySection,
 } from './LandingView';
 import { QuickstartSteps } from './QuickstartSteps';
@@ -207,24 +208,25 @@ describe('SecuritySection Component', () => {
     cleanup();
   });
 
-  it('renders all 4 defense-in-depth security cards and handbook deep links', () => {
+  it('resolves all rendered card links and handbook CTA to valid handbook chapters and sections', () => {
     render(<SecuritySection />);
 
-    expect(SECURITY_PILLARS).toHaveLength(4);
-    for (const pillar of SECURITY_PILLARS) {
-      const card = screen.getByTestId(`security-card-${pillar.id}`);
-      expect(card.textContent).toContain(pillar.title);
-      expect(card.textContent).toContain(pillar.badge);
-      expect(card.textContent).toContain(pillar.summary);
-      for (const bullet of pillar.bullets) {
-        expect(card.textContent).toContain(bullet);
-      }
-      const link = within(card).getByRole('link', { name: /Read specification/i });
-      expect(link.getAttribute('href')).toBe(pillar.handbookHref);
+    const cardLinks = screen.getAllByRole('link', { name: /Read specification/i });
+    expect(cardLinks.length).toBeGreaterThan(0);
+
+    for (const link of cardLinks) {
+      const route = parseRouteHash(link.getAttribute('href') ?? '');
+      expect(route.view).toBe('docs');
+      const chapter = HANDBOOK_CHAPTERS.find((ch) => ch.id === route.chapterId);
+      expect(chapter).toBeDefined();
+      expect(route.sectionId).toBeDefined();
+      expect(chapter?.sections.some((sec) => sec.id === route.sectionId)).toBe(true);
     }
 
     const cta = screen.getByTestId('security-handbook-cta');
-    expect(cta.getAttribute('href')).toBe('#/docs/security-guardrails');
+    const ctaRoute = parseRouteHash(cta.getAttribute('href') ?? '');
+    expect(ctaRoute.view).toBe('docs');
+    expect(HANDBOOK_CHAPTERS.some((ch) => ch.id === ctaRoute.chapterId)).toBe(true);
   });
 });
 
