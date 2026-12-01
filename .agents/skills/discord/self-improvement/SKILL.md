@@ -12,7 +12,7 @@ Universal coding, testing, scratch workspace (`scripts/aerial-pr.sh init/submit`
   - **Go (`.go`, `go.mod`, Bazel `go_test`, `pgtest`, Restate SDK)**: Read [`references/go-invariants.md`](references/go-invariants.md) plus community Go skills (`golang-code-style`, `golang-safety`, `golang-concurrency`, `golang-context`, `golang-error-handling`, `golang-testing`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`).
   - **Rust (`.rs`, `Cargo.toml`, Tokio/Axum, ONNX `ort`, FFI/CUDA)**: Read community Rust skills (`rust-best-practices`, `rust-review`, `rust-port`).
   - **Kotlin, Android & Wear OS (`.kt`, `.kts`, Jetpack Compose, Wear Compose M3, Glance Wear widgets, Android security)**: Read community Android/Kotlin skills (`wear-compose-m3`, `wear-widgets`, `jetpack-compose-performance`, `android-intent-security`, `android-permissions-security`, `anr-audit-and-fix`, `testing-setup`, `state-and-background-footguns`, `compose-screens-footguns`, `remote-api-footguns`, `footgun-scan`, `kotlin-tooling-kotlin-toolchain`, `kotlin-tooling-agp9-migration`).
-- **Vanadis Build Plans (`scripts/aerial-build.sh enqueue`)**: Read [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md) before authoring a single-chunk or multi-chunk build JSON.
+- **Vanadis Build Plans (`vanadis` MCP `create_build`)**: Read [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md) before authoring a single-chunk or multi-chunk build DAG.
 - **Declarative Database Schema Migrations (`schema.sql` / Ariga Atlas)**: Read [`references/atlas-migrations.md`](references/atlas-migrations.md) whenever modifying database schemas.
 - **Resilient System Design (Restate, NATS JetStream & Crash Recovery)**: Read [`../system-design-resilience/SKILL.md`](../system-design-resilience/SKILL.md) (with [`../system-design-resilience/references/restate-workflows.md`](../system-design-resilience/references/restate-workflows.md) for Restate and [`../system-design-resilience/references/nats-jetstream.md`](../system-design-resilience/references/nats-jetstream.md) for NATS) before designing stateful services, queues, event bridges, retries, idempotency, or crash-recovery flows.
 
@@ -28,12 +28,12 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 
 - **Tier 1 (< 50 LOC, targeted bugfixes & test additions)**:
   - **Review Overhead**: None (plan and diff review subagents bypassed).
-  - **Execution**: Routed through Vanadis single-chunk builds (`scripts/aerial-build.sh enqueue <plan.json>`) by default to keep the primary channel daemon and root transcript featherweight. Verify via targeted package unit tests and `./scripts/verify.sh --staged`.
+  - **Execution**: Routed through Vanadis single-chunk builds (`vanadis` MCP `create_build`) by default to keep the primary channel daemon and root transcript featherweight. Verify via targeted package unit tests and `./scripts/verify.sh --staged`.
 
 - **Tier 2 (50–200 LOC, multi-PR/cross-repo rollouts, standard features & multi-package refactors)**:
   - **Plan Review**: The multi-agent review panel audits the plan in a single isolated subagent across 4 disciplines (~45s).
   - **Execution**:
-    - **Multi-PR / Cross-Repo Plans (≥ 2 PRs)**: Enqueue as a single multi-chunk Vanadis build via `scripts/aerial-build.sh enqueue <plan.json>` (see [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md)).
+    - **Multi-PR / Cross-Repo Plans (≥ 2 PRs)**: Enqueue as a single multi-chunk Vanadis build via `vanadis` MCP `create_build` (see [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md)).
     - **Single-PR Plans (1 PR in 1 repo)**: Continuous autonomous execution inline or via scoped implementation subagents, followed by Consolidated Devil's Advocate diff review (~30s) before `scripts/aerial-pr.sh submit`.
 
 - **Tier 3 (> 200 LOC, core architecture, core queue/runner logic, database migrations, breaking changes)**:
@@ -45,7 +45,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
     - Cross-cutting architectural overhauls or breaking API changes.
   - **Plan Review**: The multi-agent review panel audits the plan in an isolated subagent across 4 disciplines (~45s).
   - **Human Checkpoint**: **MANDATORY HUMAN REVIEW CHECKPOINT (STOP)**—synthesize panel findings and wait for explicit user approval before touching code or enqueueing a Vanadis build.
-  - **Execution**: Once approved, enqueue multi-PR/multi-chunk plans via `scripts/aerial-build.sh enqueue <plan.json>` (default), or execute single-PR changes with a full 4-discipline multi-agent review panel diff audit before `scripts/aerial-pr.sh submit`.
+  - **Execution**: Once approved, enqueue multi-PR/multi-chunk plans via `vanadis` MCP `create_build` (default), or execute single-PR changes with a full 4-discipline multi-agent review panel diff audit before `scripts/aerial-pr.sh submit`.
 
 ### Review Panel Composition & Subagent Execution Invariants
 - **The Multi-Agent Review Panel (4 Disciplines)**: 3 domain specialists dynamically tailored to the change (e.g., Systems/Concurrency, Architecture, Security, Data Integrity, or PWA/Frontend when user-facing UI is touched) + 1 mandatory Adversarial Devil's Advocate. For plans or diffs touching Restate services, Virtual Objects, or durable workflows (`github.com/restatedev/sdk-go`), the Systems/Concurrency and Devil's Advocate reviewers must audit against [`../system-design-resilience/references/restate-workflows.md`](../system-design-resilience/references/restate-workflows.md) (enforcing dedicated `*-restate` `RestateDeployment` worker service separation vs in-process `:9080` Restate servers, zero pre-ingress Postgres state tracking, RunContext isolation, replay determinism, non-blocking exclusive lock hygiene, and recoverable pause state invariants).
@@ -66,7 +66,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 
 ### Stage 1: Specification & Execution Routing (Vanadis Build vs. Single-PR)
 1. **Vanadis vs. Docket Workflow Boundaries**:
-   - **Vanadis (`aerial-build.sh`)**: Concurrent multi-build orchestrator strictly reserved for active, near-term PR and chunk execution across repositories (`plan.json` with explicit depends_on DAG fan-out). Multiple builds run in parallel immediately upon enqueue without waiting for active builds to finish (use `append_chunk` for sequential additions to a running build).
+   - **Vanadis (`vanadis` MCP: `create_build`, `get_build`, `cancel_build`)**: Concurrent multi-build orchestrator strictly reserved for active, near-term PR and chunk execution across repositories (explicit `depends_on` DAG fan-out). Multiple builds run in parallel immediately upon enqueue without waiting for active builds to finish (use `append_chunk` for sequential additions to a running build).
    - **Docket (`docket-mcp`)**: Long-term issue and task graph tracking strictly for deferred backlog items, multi-stage epics, token-exhaustion parking, and mid-flight out-of-scope discoveries via DAG tools (`ready`, `list`, `search`, `show`, `create`, `update`, `comment`, `link`, `close`).
 2. **Multi-PR / Cross-Repo / Sequential Plans (≥ 2 PRs — Default to Vanadis)**:
    - Whenever a rollout requires ≥ 2 PRs (across `aerial`, `aerial-config`, `mirrormere`, or `aerial-sidecars`, including Two-Step Feature Rule changes, or multiple sequential chunks in one repo), load [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md), batch-read the target files once up front, and design a single multi-chunk Vanadis build plan (`plan.json` with per-chunk `"mode"` and `"repo"` fields). Never propose or execute manual turn-by-turn *"Step 1 PR now, then wait for deploy to run Step 2"* loops. Build-level `"repo"` is removed; chunks support `"mode": "pr"` (default, requires non-empty chunk `"repo"`) and `"mode": "action"` (operational chunks with empty `"repo"` and harness-driven completion).
@@ -82,7 +82,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 
 ### Stage 4: Enqueue Vanadis Build (≥ 2 PRs) or Autonomous Implementation (Single PR)
 - Apply the Stage 2–3 user-visible plan contract and delivery branch before enqueue or implementation; preserve all applicable approval gates.
-- **If ≥ 2 PRs / Multi-Chunk**: Enqueue the build directly via `/share/aerial/scripts/aerial-build.sh enqueue <plan.json>` and terminate the turn immediately (`"turn_action": "end_turn"`).
+- **If ≥ 2 PRs / Multi-Chunk**: Enqueue the build directly via the `vanadis` MCP `create_build` tool and terminate the turn immediately (`"turn_action": "end_turn"`).
 - **If Single PR**: Follow strict TDD (write failing test -> confirm RED -> write minimal code -> verify GREEN with targeted Bazel tests `bazel test //<pkg>:all` or `go test -race` -> refactor), dispatching scoped subagents per ~15-minute task if needed.
 
 ### Stage 5: Dynamic Scope Reconciliation & Post-Implementation Re-Tiering Gate
