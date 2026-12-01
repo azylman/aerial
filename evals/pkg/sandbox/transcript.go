@@ -232,10 +232,13 @@ type extractedToolCall struct {
 }
 
 // detectSkillLoaded reports whether any tool-call or skill-invocation JSONL record in
-// content reads skillName/SKILL.md or natively invokes skillName (case-insensitive).
+// content reads skillName/SKILL.md (including shell loops over /SKILL.md) or natively
+// invokes skillName via skill/read_skill (case-insensitive).
 func detectSkillLoaded(content []byte, skillName string) bool {
-	lowerSkill := strings.ToLower(skillName)
-	skillPath := lowerSkill + "/skill.md"
+	lowerSkill := strings.ToLower(strings.TrimSpace(skillName))
+	if lowerSkill == "" {
+		return false
+	}
 	quotedSkill := `"` + lowerSkill + `"`
 
 	for line := range strings.SplitSeq(string(content), "\n") {
@@ -245,10 +248,11 @@ func detectSkillLoaded(content []byte, skillName string) bool {
 		}
 		for _, call := range extractToolCalls([]byte(trimmed)) {
 			lowerArgs := strings.ToLower(call.args)
-			if strings.Contains(lowerArgs, skillPath) {
+			if strings.Contains(lowerArgs, lowerSkill) && strings.Contains(lowerArgs, "/skill.md") {
 				return true
 			}
-			if strings.EqualFold(strings.TrimSpace(call.name), "skill") && strings.Contains(lowerArgs, quotedSkill) {
+			toolName := strings.TrimSpace(call.name)
+			if (strings.EqualFold(toolName, "skill") || strings.EqualFold(toolName, "read_skill")) && strings.Contains(lowerArgs, quotedSkill) {
 				return true
 			}
 		}
