@@ -62,19 +62,26 @@ func waitContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-// ScaleConfig tunes timings and counts for Crucible R1-R10.
+// ScaleConfig tunes timings and counts for Crucible R1-R12.
 type ScaleConfig struct {
-	PostKillWait         time.Duration
-	CrashRecoveryMaxWait time.Duration
-	DrainTimeout         time.Duration
-	RetryAfterSeconds    string
-	RetryAfterMinWait    time.Duration
-	HangTimeoutMaxWait   time.Duration
-	SlowCallbackDelay    time.Duration
-	IsolationMaxLatency  time.Duration
-	QuietWindow          time.Duration
-	PollInterval         time.Duration
-	ScenarioTimeout      time.Duration
+	PostKillWait             time.Duration
+	CrashRecoveryMaxWait     time.Duration
+	DrainTimeout             time.Duration
+	RetryAfterSeconds        string
+	RetryAfterMinWait        time.Duration
+	StatusOutageFailures     int
+	Dispatch503Failures      int
+	FreshRetryAfterSeconds   string
+	FreshRetryAfterMinWait   time.Duration
+	ScaleReleaseCount        int
+	ScaleIsolationMaxLatency time.Duration
+	StepTimeoutSeconds       int
+	HangTimeoutMaxWait       time.Duration
+	SlowCallbackDelay        time.Duration
+	IsolationMaxLatency      time.Duration
+	QuietWindow              time.Duration
+	PollInterval             time.Duration
+	ScenarioTimeout          time.Duration
 }
 
 func (s ScaleConfig) withDefaults() ScaleConfig {
@@ -93,6 +100,27 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	}
 	if d.RetryAfterMinWait == 0 {
 		d.RetryAfterMinWait = 1500 * time.Millisecond
+	}
+	if d.StatusOutageFailures == 0 {
+		d.StatusOutageFailures = 10
+	}
+	if d.Dispatch503Failures == 0 {
+		d.Dispatch503Failures = 10
+	}
+	if d.FreshRetryAfterSeconds == "" {
+		d.FreshRetryAfterSeconds = "4"
+	}
+	if d.FreshRetryAfterMinWait == 0 {
+		d.FreshRetryAfterMinWait = 3500 * time.Millisecond
+	}
+	if d.ScaleReleaseCount == 0 {
+		d.ScaleReleaseCount = 32
+	}
+	if d.ScaleIsolationMaxLatency == 0 {
+		d.ScaleIsolationMaxLatency = 2 * time.Second
+	}
+	if d.StepTimeoutSeconds == 0 {
+		d.StepTimeoutSeconds = 3
 	}
 	if d.HangTimeoutMaxWait == 0 {
 		d.HangTimeoutMaxWait = 25 * time.Second
@@ -160,12 +188,13 @@ type runningReplica struct {
 }
 
 type stepSpec struct {
-	ID          string         `json:"id"`
-	Repo        string         `json:"repo,omitempty"`
-	Kind        string         `json:"kind"`
-	DependsOn   []string       `json:"depends_on,omitempty"`
-	CallbackURL string         `json:"callback_url"`
-	Payload     map[string]any `json:"payload,omitempty"`
+	ID             string         `json:"id"`
+	Repo           string         `json:"repo,omitempty"`
+	Kind           string         `json:"kind"`
+	DependsOn      []string       `json:"depends_on,omitempty"`
+	CallbackURL    string         `json:"callback_url"`
+	TimeoutSeconds int            `json:"timeout_seconds,omitempty"`
+	Payload        map[string]any `json:"payload,omitempty"`
 }
 
 type createReleaseReq struct {

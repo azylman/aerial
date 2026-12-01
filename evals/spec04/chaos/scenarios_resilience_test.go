@@ -102,6 +102,23 @@ func TestR7_StatusCardStormAndFailureModes(t *testing.T) {
 	_, _, err = srStall.runR7(t.Context())
 	require.ErrorContains(t, err, "storm release progression latency")
 
+	// Hard status-card retry cap fails prolonged R7 outage (final archived card dropped).
+	capStatusCluster := newFakeCrucibleCluster()
+	capStatusCluster.maxStatusAttempts = 1
+	srCapStatus, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/crucible",
+		StartProcess: capStatusCluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    capStatusCluster,
+		Scale:        fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srCapStatus.cb)
+	capCtx, capCancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
+	defer capCancel()
+	_, _, err = srCapStatus.runR7(capCtx)
+	require.ErrorContains(t, err, "wait final archived status card")
+
 	// Failing event publish during R7 step advancement propagates error.
 	failPubCluster := newFakeCrucibleCluster()
 	failPubCluster.failPublish = true
@@ -265,7 +282,7 @@ func TestR9_ErrorClassificationMatrix(t *testing.T) {
 
 	detail, dispatches, err := sr.runR9(t.Context())
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, dispatches, 10)
+	require.GreaterOrEqual(t, dispatches, 14)
 	require.Contains(t, detail, "503/429/400/hang")
 }
 
@@ -422,10 +439,12 @@ func TestR9_FailureDetection(t *testing.T) {
 	_, _, err = srDrift.runR9(t.Context())
 	require.ErrorContains(t, err, "Idempotency-Key mismatch")
 
-	// R9: RetryAfterMinWait too large fails 429 gap check.
+	// R9: FreshRetryAfterMinWait too large (or ignoring Retry-After) fails 429 gap check.
 	gapCluster := newFakeCrucibleCluster()
+	gapCluster.ignoreRetryAfter = true
 	gapScale := fastScale()
-	gapScale.RetryAfterMinWait = time.Hour
+	gapScale.FreshRetryAfterSeconds = "4"
+	gapScale.FreshRetryAfterMinWait = 500 * time.Millisecond
 	srGap, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath:   "/fake/crucible",
 		StartProcess: gapCluster.startReplica,
@@ -437,6 +456,23 @@ func TestR9_FailureDetection(t *testing.T) {
 	defer closeQuietly(srGap.cb)
 	_, _, err = srGap.runR9(t.Context())
 	require.ErrorContains(t, err, "429 retry gap")
+
+	// R9: hard 8-attempt cap fails 10x 503 outage across restart.
+	capCluster := newFakeCrucibleCluster()
+	capCluster.maxDispatchAttempts = 8
+	srCap, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/crucible",
+		StartProcess: capCluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    capCluster,
+		Scale:        fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srCap.cb)
+	capCtx, capCancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer capCancel()
+	_, _, err = srCap.runR9(capCtx)
+	require.ErrorContains(t, err, "wait 503 retries across restart")
 
 	// R9: HangTimeoutMaxWait too small fails hang timeout check.
 	hangCluster := newFakeCrucibleCluster()
@@ -478,9 +514,10 @@ func TestR10_FailureDetection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer closeQuietly(srEmptyWithWS.cb)
-	detail, _, err := srEmptyWithWS.runR10(t.Context())
+	detail, dispatches, err := srEmptyWithWS.runR10(t.Context())
 	require.NoError(t, err)
-	require.Contains(t, detail, "no Restate deployment registered")
+	require.GreaterOrEqual(t, dispatches, 2)
+	require.Equal(t, "go test -race and crash-idempotency passed (replay skipped: no Restate deployment registered)", detail)
 
 	srEmptyNoWS, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath:              "/fake/crucible",
@@ -568,6 +605,71 @@ func TestR10_FailureDetection(t *testing.T) {
 	defer closeQuietly(srReplayNoBus.cb)
 	_, _, err = srReplayNoBus.runR10(t.Context())
 	require.ErrorContains(t, err, "NATS event publisher is required")
+}
+
+func TestR10_CrashIdempotencyFailureModes(t *testing.T) {
+	t.Parallel()
+	emptyAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(headerContentType, mimeJSON)
+		_, _ = w.Write([]byte(`{"deployments":[]}`))
+	}))
+	defer emptyAdmin.Close()
+
+	// Zero deployments still runs crash-idempotency (failing event publish fails R10, no free pass).
+	failPubCluster := newFakeCrucibleCluster()
+	failPubCluster.failPublish = true
+	srEmptyFailPub, err := newSuiteRunner(t.Context(), SuiteConfig{
+		WorkspaceDir:            t.TempDir(),
+		BinaryPath:              "/fake/crucible",
+		RestateReplayIngressURL: emptyAdmin.URL,
+		RestateReplayAdminURL:   emptyAdmin.URL,
+		StartProcess:            failPubCluster.startReplica,
+		CmdRunner:               &fakeCmdRunner{},
+		Publisher:               failPubCluster,
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srEmptyFailPub.cb)
+	_, _, err = srEmptyFailPub.runR10(t.Context())
+	require.ErrorContains(t, err, "publish")
+
+	// Zero deployments without publisher fails ensureEventBus in crash-idempotency.
+	cluster := newFakeCrucibleCluster()
+	srEmptyNoBus, err := newSuiteRunner(t.Context(), SuiteConfig{
+		WorkspaceDir:            t.TempDir(),
+		BinaryPath:              "/fake/crucible",
+		RestateReplayIngressURL: emptyAdmin.URL,
+		RestateReplayAdminURL:   emptyAdmin.URL,
+		StartProcess:            cluster.startReplica,
+		CmdRunner:               &fakeCmdRunner{},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srEmptyNoBus.cb)
+	_, _, err = srEmptyNoBus.runR10(t.Context())
+	require.ErrorContains(t, err, "NATS event publisher is required")
+
+	// Zero deployments with failing crash-idempotency replica start propagates error.
+	var starts atomic.Int32
+	srEmptyBadCrashStart, err := newSuiteRunner(t.Context(), SuiteConfig{
+		WorkspaceDir:            t.TempDir(),
+		BinaryPath:              "/fake/crucible",
+		RestateReplayIngressURL: emptyAdmin.URL,
+		RestateReplayAdminURL:   emptyAdmin.URL,
+		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			if starts.Add(1) == 2 {
+				return nil, errors.New("crash replica start failed")
+			}
+			return cluster.startReplica(ctx, cfg)
+		},
+		CmdRunner: &fakeCmdRunner{},
+		Publisher: cluster,
+		Scale:     fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srEmptyBadCrashStart.cb)
+	_, _, err = srEmptyBadCrashStart.runR10(t.Context())
+	require.ErrorContains(t, err, "start crash-idempotency replica")
 }
 
 func TestR8AndR9_RestartAndCancelErrors(t *testing.T) {
