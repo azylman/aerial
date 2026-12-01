@@ -200,6 +200,12 @@ func defaultK8sHTTPClient(apiServerURL, tokenPath string) *http.Client {
 	if !strings.HasPrefix(apiServerURL, "https://") {
 		return &http.Client{Timeout: timeout}
 	}
+	return &http.Client{Timeout: timeout, Transport: NewCAPoolTransport(caPath)}
+}
+
+// NewCAPoolTransport builds an http.Transport with standard API server timeouts
+// and a TLS config trusting the CA bundle at caPath when it loads.
+func NewCAPoolTransport(caPath string) *http.Transport {
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
@@ -211,7 +217,7 @@ func defaultK8sHTTPClient(apiServerURL, tokenPath string) *http.Client {
 	if rootCAs := LoadCAPool(caPath); rootCAs != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
 	}
-	return &http.Client{Timeout: timeout, Transport: transport}
+	return transport
 }
 
 type tokenReviewRequest struct {
@@ -338,11 +344,7 @@ func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, r
 		req.Header.Set("Authorization", "Bearer "+hostToken)
 	}
 
-	client := a.cfg.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
+	resp, err := a.cfg.HTTPClient.Do(req)
 	if err != nil {
 		return fmt.Errorf("execute request: %w", err)
 	}

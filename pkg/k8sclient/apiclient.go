@@ -3,7 +3,6 @@ package k8sclient
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -122,16 +121,5 @@ func NewAPIServerClient(apiServer string, base *http.Client, caPath string) *htt
 		}
 		return &http.Client{Timeout: timeout}
 	}
-	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   5 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		IdleConnTimeout: 90 * time.Second,
-	}
-	if rootCAs := k8sauth.LoadCAPool(caPath); rootCAs != nil {
-		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
-	}
-	return &http.Client{Timeout: timeout, Transport: transport}
+	return &http.Client{Timeout: timeout, Transport: k8sauth.NewCAPoolTransport(caPath)}
 }

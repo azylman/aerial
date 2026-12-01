@@ -11,6 +11,10 @@ go_library(
 
 go_test(
     name = "k8sclient_test",
-    srcs = ["apiclient_test.go"],
+    srcs = [
+        "apiclient_test.go",
+        "goleak_test.go",
+    ],
     embed = [":k8sclient"],
+    deps = ["//pkg/hermetictest"],
 )
