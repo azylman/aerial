@@ -1402,3 +1402,79 @@ func TestPruneAgyLogDirs(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveCodexAuthDir(t *testing.T) {
+	t.Parallel()
+	homeDir, dataDir := t.TempDir(), t.TempDir()
+	if got, want := newDisabledProvisioner(t, homeDir, "").resolveCodexAuthDir(), filepath.Join(homeDir, ".codex"); got != want {
+		t.Fatalf("resolveCodexAuthDir() without dataDir = %q, want %q", got, want)
+	}
+	p := newDisabledProvisioner(t, homeDir, dataDir)
+	if got, want := p.resolveCodexAuthDir(), filepath.Join(dataDir, "codex"); got != want {
+		t.Fatalf("resolveCodexAuthDir() fallback = %q, want %q", got, want)
+	}
+	sharedDir := filepath.Join(dataDir, "codex-auth")
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		t.Fatalf("mkdir codex-auth: %v", err)
+	}
+	if got := p.resolveCodexAuthDir(); got != sharedDir {
+		t.Fatalf("resolveCodexAuthDir() with codex-auth = %q, want %q", got, sharedDir)
+	}
+}
+
+func TestProvisionCodexAuthStatePromotesNewerRegularFile(t *testing.T) {
+	t.Parallel()
+	homeDir, dataDir := t.TempDir(), t.TempDir()
+	sharedDir := filepath.Join(dataDir, "codex-auth")
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		t.Fatalf("mkdir codex-auth: %v", err)
+	}
+	seedPayload := `{"last_refresh":"2026-12-01T10:00:00Z","rev":"seed"}`
+	refreshedPayload := `{"last_refresh":"2026-12-01T11:00:00Z","rev":"refreshed"}`
+	olderPayload := `{"last_refresh":"2026-12-01T09:00:00Z","rev":"older"}`
+
+	p := newDisabledProvisioner(t, homeDir, dataDir)
+	p.SetCodexAuthSourcePath(writeTestFile(t, filepath.Join(homeDir, "source-codex-auth.json"), seedPayload))
+	if err := p.provisionCodexAuthState(); err != nil {
+		t.Fatalf("initial provisionCodexAuthState() error = %v", err)
+	}
+
+	// Simulate codex replacing runtime symlink with a newer regular file and primary with an older file.
+	discordAuth := filepath.Join(p.runtimeHomeDir("discord"), ".codex", "auth.json")
+	primaryAuth := filepath.Join(homeDir, ".codex", "auth.json")
+	_ = os.Remove(discordAuth)
+	_ = os.Remove(primaryAuth)
+	writeTestFile(t, discordAuth, refreshedPayload)
+	writeTestFile(t, primaryAuth, olderPayload)
+
+	if err := p.provisionCodexAuthState(); err != nil {
+		t.Fatalf("re-provisionCodexAuthState() error = %v", err)
+	}
+	if got, err := os.ReadFile(filepath.Join(sharedDir, "auth.json")); err != nil || string(got) != refreshedPayload {
+		t.Fatalf("canonical auth.json = %q, %v; want %q", string(got), err, refreshedPayload)
+	}
+	if fi, err := os.Lstat(discordAuth); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("expected discord auth.json to be re-symlinked, err = %v", err)
+	}
+}
+
+func TestPromoteNewerCodexAuthIgnoresOlderAndSymlinks(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	canonicalAuth := filepath.Join(dir, "canonical", "auth.json")
+	canonicalPayload := `{"last_refresh":"2026-12-01T12:00:00Z","rev":"canonical"}`
+	writeTestFile(t, canonicalAuth, canonicalPayload)
+
+	olderPath := writeTestFile(t, filepath.Join(dir, "older.json"), `{"last_refresh":"2026-12-01T11:00:00Z","rev":"older"}`)
+	newerTarget := writeTestFile(t, filepath.Join(dir, "newer-target.json"), `{"last_refresh":"2026-12-01T13:00:00Z","rev":"symlink-target"}`)
+	symlinkPath := filepath.Join(dir, "symlink.json")
+	if err := os.Symlink(newerTarget, symlinkPath); err != nil {
+		t.Fatalf("symlink candidate: %v", err)
+	}
+	if err := promoteNewerCodexAuth(canonicalAuth, olderPath, symlinkPath); err != nil {
+		t.Fatalf("promoteNewerCodexAuth() error = %v", err)
+	}
+	if got, err := os.ReadFile(canonicalAuth); err != nil || string(got) != canonicalPayload {
+		t.Fatalf("canonical auth.json = %q, %v; want %q", string(got), err, canonicalPayload)
+	}
+}
