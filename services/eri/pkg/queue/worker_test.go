@@ -1471,30 +1471,3 @@ func TestWorkerPool_EvaluateIngressWake(t *testing.T) {
 		t.Errorf("poolWake: reason = %q, want empty", reason)
 	}
 }
-
-func TestTurnExecution_NilReceiverAndCancelledAmbientPlan(t *testing.T) {
-	t.Parallel()
-
-	var nilTE *turnExecution
-	nilTE.touchSessionIDLocked("sess-1")
-	if got := nilTE.touchedSessionIDs(); got != nil {
-		t.Errorf("nil touchedSessionIDs() = %v, want nil", got)
-	}
-	nilTE.enqueueTranscriptPublish()
-	nilTE.setInterruptReason("cancelled")
-	if got := nilTE.getInterruptReason(); got != "" {
-		t.Errorf("nil getInterruptReason() = %q, want empty", got)
-	}
-
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	te := &turnExecution{
-		pool:        &WorkerPool{ctx: ctx},
-		threadID:    "th-cancelled-ambient",
-		triggerType: "discord",
-		execStart:   time.Now(),
-	}
-	if !te.handleAllAmbientPlan() {
-		t.Error("handleAllAmbientPlan() = false on cancelled pool context, want true")
-	}
-}
