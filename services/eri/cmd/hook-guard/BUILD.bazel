@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "hook-guard_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/eri/cmd/hook-guard",
+    visibility = ["//visibility:private"],
+    deps = ["//services/eri/pkg/guard"],
+)
+
+go_binary(
+    name = "hook-guard",
+    embed = [":hook-guard_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "hook-guard_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+        "trace_test.go",
+    ],
+    embed = [":hook-guard_lib"],
+    deps = [
+        "//services/eri/pkg/guard",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

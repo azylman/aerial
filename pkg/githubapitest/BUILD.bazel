@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "githubapitest",
+    srcs = ["githubapitest.go"],
+    importpath = "github.com/azylman/aerial/pkg/githubapitest",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "githubapitest_test",
+    srcs = ["githubapitest_test.go"],
+    deps = [":githubapitest"],
+)

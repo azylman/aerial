@@ -2,13 +2,10 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"os"
 	"sort"
 	"strings"
 	"time"
@@ -18,30 +15,17 @@ import (
 )
 
 var (
-	kubeTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	kubeCAPath    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-	k8sHTTPClient = buildK8sHTTPClient()
+	kubeTokenPath  = k8sauth.DefaultTokenPath
+	kubeCAPath     = k8sauth.DefaultCAPath
+	k8sTokenSource = k8sauth.NewTokenSource(kubeTokenPath, nil)
+	k8sHTTPClient  = buildK8sHTTPClient()
 )
 
 func buildK8sHTTPClient() *http.Client {
-	transport := &http.Transport{
-		Proxy: http.ProxyFromEnvironment,
-		DialContext: (&net.Dialer{
-			Timeout:   2 * time.Second,
-			KeepAlive: 30 * time.Second,
-		}).DialContext,
-		IdleConnTimeout: 90 * time.Second,
-	}
-	if rootCAs := k8sauth.LoadCAPool(kubeCAPath); rootCAs != nil {
-		transport.TLSClientConfig = &tls.Config{
-			RootCAs: rootCAs,
-		}
-	}
 	// The Kubernetes API server is not an Aerial service: client spans only, no trace headers.
-	return tracing.ExternalClient(&http.Client{
-		Timeout:   3 * time.Second,
-		Transport: transport,
-	})
+	return tracing.ExternalClient(
+		k8sauth.NewAPIServerClient("https://kubernetes.default.svc", &http.Client{Timeout: 3 * time.Second}, kubeCAPath),
+	)
 }
 
 type k8sDeploymentList struct {
@@ -319,27 +303,14 @@ func ParseK8sClusterState(deploymentsData, podsData []byte, now time.Time) ([]Se
 }
 
 func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]byte, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
+	data, err := k8sauth.DoJSON(ctx, k8sHTTPClient, http.MethodGet, targetURL, "", bearerToken, nil, 16<<20)
 	if err != nil {
+		if st, ok := errors.AsType[*k8sauth.APIStatusError](err); ok {
+			return nil, fmt.Errorf("%s returned HTTP %d", desc, st.StatusCode)
+		}
 		return nil, err
 	}
-	req.Header.Set("Accept", "application/json")
-	if bearerToken != "" {
-		req.Header.Set("Authorization", "Bearer "+bearerToken)
-	}
-
-	resp, err := k8sHTTPClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	defer drainAndClose(resp.Body, desc)
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned HTTP %d", desc, resp.StatusCode)
-	}
-
-	return io.ReadAll(resp.Body)
+	return data, nil
 }
 
 func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceStatus, error) {
@@ -352,8 +323,10 @@ func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceS
 	defer cancel()
 
 	var bearerToken string
-	if data, err := os.ReadFile(kubeTokenPath); err == nil {
-		bearerToken = strings.TrimSpace(string(data))
+	if k8sTokenSource != nil {
+		if tok, err := k8sTokenSource.Token(); err == nil {
+			bearerToken = tok
+		}
 	}
 
 	depsData, err := fetchK8sJSON(reqCtx, cleanServer+"/apis/apps/v1/namespaces/default/deployments", bearerToken, "k8s deployments")

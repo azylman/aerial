@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "githubauth",
+    srcs = [
+        "githubauth.go",
+        "selector.go",
+        "transport.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/githubauth",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "githubauth_test",
+    srcs = [
+        "githubauth_test.go",
+        "goleak_test.go",
+        "selector_test.go",
+        "transport_test.go",
+    ],
+    embed = [":githubauth"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/tracing",
+    ],
+)

@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
 type parseK8sClusterStateTestCase struct {
@@ -217,10 +219,12 @@ type fetchK8sClusterStateTestCase struct {
 
 func TestFetchK8sClusterState(t *testing.T) {
 	origClient := k8sHTTPClient
+	origTokenSource := k8sTokenSource
 	origTokenPath := kubeTokenPath
 	origCAPath := kubeCAPath
 	t.Cleanup(func() {
 		k8sHTTPClient = origClient
+		k8sTokenSource = origTokenSource
 		kubeTokenPath = origTokenPath
 		kubeCAPath = origCAPath
 		if k8sHTTPClient != nil {
@@ -372,6 +376,7 @@ func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, 
 	} else {
 		kubeTokenPath = filepath.Join(tempDir, "nonexistent")
 	}
+	k8sTokenSource = k8sauth.NewTokenSource(kubeTokenPath, nil)
 
 	if tc.caPath != "" {
 		kubeCAPath = tc.caPath
@@ -379,6 +384,7 @@ func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, 
 		kubeCAPath = filepath.Join(tempDir, "nonexistent-ca")
 	}
 	k8sHTTPClient = buildK8sHTTPClient()
+	t.Cleanup(k8sHTTPClient.CloseIdleConnections)
 
 	addr := tc.overrideAddr
 	if addr == "" {

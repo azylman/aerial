@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "ollama",
+    srcs = ["ollama.go"],
+    importpath = "github.com/azylman/aerial/pkg/ollama",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "ollama_test",
+    srcs = [
+        "goleak_test.go",
+        "ollama_test.go",
+    ],
+    embed = [":ollama"],
+    deps = ["//pkg/hermetictest"],
+)

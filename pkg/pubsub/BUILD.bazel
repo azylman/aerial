@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "pubsub",
+    srcs = [
+        "contracts.go",
+        "jetstream_consumer.go",
+        "memory.go",
+        "pubsub.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/pubsub",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_nats_io_nats_go//jetstream:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//attribute:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "pubsub_test",
+    srcs = [
+        "contracts_test.go",
+        "jetstream_consumer_test.go",
+        "jetstream_message_test.go",
+        "pubsub_test.go",
+    ],
+    embed = [":pubsub"],
+    deps = [
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_nats_io_nats_go//jetstream:go_default_library",
+        "@com_github_nats_io_nats_server_v2//server:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)

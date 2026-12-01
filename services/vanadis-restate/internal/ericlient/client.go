@@ -120,6 +120,7 @@ type EriClient interface {
 	DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error
 	CancelDispatch(ctx context.Context, chunkID string) error
 	Prompt(ctx context.Context, threadID, prompt string) error
+	PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error
 	Widget(ctx context.Context, req StatusWidgetRequest) (string, error)
 	// DeleteWidget removes a status widget message posted by agent. A message
 	// that is already gone is a success.

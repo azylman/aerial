@@ -22,6 +22,7 @@ const (
 	defaultHealthTimeout = 15 * time.Second
 	defaultStartStagger  = 250 * time.Millisecond
 	defaultMultiSettle   = 150 * time.Millisecond
+	defaultBinaryPrefix  = "forge"
 )
 
 var errProcessExitedEarly = errors.New("process exited before becoming healthy")
@@ -439,6 +440,12 @@ func AllocatePort(ctx context.Context) (int, error) {
 // ResolveAndBuildBinary returns binaryPath if non-empty, or compiles the Forge main package
 // in workspaceDir into a binary and returns its absolute path.
 func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath string) (string, error) {
+	return ResolveAndBuildBinaryWithName(ctx, runner, workspaceDir, packagePath, binaryPath, defaultBinaryPrefix)
+}
+
+// ResolveAndBuildBinaryWithName returns binaryPath if non-empty, or compiles the main package
+// in workspaceDir into a binary named "<namePrefix>-bin" and returns its absolute path.
+func ResolveAndBuildBinaryWithName(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath, namePrefix string) (string, error) {
 	if binaryPath != "" {
 		return binaryPath, nil
 	}
@@ -460,10 +467,10 @@ func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceD
 		}
 		target = resolved
 	}
-	outputPath := filepath.Join(absWorkspace, "forge-bin")
+	outputPath := filepath.Join(absWorkspace, namePrefix+"-bin")
 	buildOut, buildErr := runner.Run(ctx, absWorkspace, "go", "build", "-o", outputPath, target)
 	if buildErr != nil {
-		return "", fmt.Errorf("build forge binary (%s): %w: %s", target, buildErr, strings.TrimSpace(buildOut))
+		return "", fmt.Errorf("build %s binary (%s): %w: %s", namePrefix, target, buildErr, strings.TrimSpace(buildOut))
 	}
 	return outputPath, nil
 }
@@ -474,6 +481,19 @@ func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceD
 func ResolveAndBuildBinaries(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath string) ([]string, error) {
 	if binaryPath != "" || packagePath != "" {
 		bin, err := ResolveAndBuildBinary(ctx, runner, workspaceDir, packagePath, binaryPath)
+		if err != nil {
+			return nil, err
+		}
+		return []string{bin}, nil
+	}
+	return ResolveAndBuildBinariesWithName(ctx, runner, workspaceDir, packagePath, binaryPath, defaultBinaryPrefix)
+}
+
+// ResolveAndBuildBinariesWithName is like ResolveAndBuildBinaries with a configurable binary
+// filename prefix and error label.
+func ResolveAndBuildBinariesWithName(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath, namePrefix string) ([]string, error) {
+	if binaryPath != "" || packagePath != "" {
+		bin, err := ResolveAndBuildBinaryWithName(ctx, runner, workspaceDir, packagePath, binaryPath, namePrefix)
 		if err != nil {
 			return nil, err
 		}
@@ -494,7 +514,7 @@ func ResolveAndBuildBinaries(ctx context.Context, runner CommandRunner, workspac
 		return nil, resolveErr
 	}
 	if len(targets) == 1 {
-		bin, buildErr := ResolveAndBuildBinary(ctx, runner, absWorkspace, targets[0], "")
+		bin, buildErr := ResolveAndBuildBinaryWithName(ctx, runner, absWorkspace, targets[0], "", namePrefix)
 		if buildErr != nil {
 			return nil, buildErr
 		}
@@ -506,14 +526,14 @@ func ResolveAndBuildBinaries(ctx context.Context, runner CommandRunner, workspac
 	for _, target := range targets {
 		base := filepath.Base(target)
 		seenNames[base]++
-		binName := "forge-bin-" + base
+		binName := namePrefix + "-bin-" + base
 		if seenNames[base] > 1 {
-			binName = fmt.Sprintf("forge-bin-%s-%d", base, seenNames[base])
+			binName = fmt.Sprintf("%s-bin-%s-%d", namePrefix, base, seenNames[base])
 		}
 		outputPath := filepath.Join(absWorkspace, binName)
 		buildOut, buildErr := runner.Run(ctx, absWorkspace, "go", "build", "-o", outputPath, target)
 		if buildErr != nil {
-			return nil, fmt.Errorf("build forge binary (%s): %w: %s", target, buildErr, strings.TrimSpace(buildOut))
+			return nil, fmt.Errorf("build %s binary (%s): %w: %s", namePrefix, target, buildErr, strings.TrimSpace(buildOut))
 		}
 		outPaths = append(outPaths, outputPath)
 	}
