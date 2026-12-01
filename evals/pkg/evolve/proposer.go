@@ -26,9 +26,9 @@ const (
 	maxPromptExcerptLen = 4000
 )
 
-// GitRunner executes git commands in a working directory.
+// GitRunner executes git commands in a working directory with optional extra environment variables.
 type GitRunner interface {
-	Run(ctx context.Context, dir string, args ...string) ([]byte, error)
+	Run(ctx context.Context, dir string, env []string, args ...string) ([]byte, error)
 }
 
 // AgentRunner executes a coding agent CLI with a prompt on stdin.
@@ -105,7 +105,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		return ProposalOutput{}, err
 	}
 
-	candID := fmt.Sprintf("cand-%d", p.now().Unix())
+	candID := fmt.Sprintf("cand-%d", p.now().UnixNano())
 	branch := "eval/" + candID
 
 	scratchDir, err := p.tempDir()
@@ -118,12 +118,11 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		}
 	}()
 
-	authArgs := githubAuthArgs(cfg.GitHubPAT)
-	cloneArgs := append(append([]string{}, authArgs...), "clone", "--depth", "1", "--branch", cfg.BaseRef, cfg.RepoURL, scratchDir)
-	if _, err = p.git.Run(ctx, "", cloneArgs...); err != nil {
+	authEnv := githubAuthEnv(cfg.GitHubPAT)
+	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", cfg.BaseRef, cfg.RepoURL, scratchDir); err != nil {
 		return ProposalOutput{}, fmt.Errorf("clone repository: %w", err)
 	}
-	if _, err = p.git.Run(ctx, scratchDir, "checkout", "-b", branch); err != nil {
+	if _, err = p.git.Run(ctx, scratchDir, nil, "checkout", "-b", branch); err != nil {
 		return ProposalOutput{}, fmt.Errorf("create candidate branch %s: %w", branch, err)
 	}
 
@@ -138,7 +137,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	}
 
 	allowedPrefix := ".agents/skills/discord/" + input.SkillName + "/"
-	statusOut, err := p.git.Run(ctx, scratchDir, "status", "--porcelain")
+	statusOut, err := p.git.Run(ctx, scratchDir, nil, "status", "--porcelain")
 	if err != nil {
 		return ProposalOutput{}, fmt.Errorf("check git status: %w", err)
 	}
@@ -146,10 +145,10 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		return ProposalOutput{}, err
 	}
 
-	if _, err = p.git.Run(ctx, scratchDir, "add", "--", allowedPrefix); err != nil {
+	if _, err = p.git.Run(ctx, scratchDir, nil, "add", "--", allowedPrefix); err != nil {
 		return ProposalOutput{}, fmt.Errorf("stage skill changes: %w", err)
 	}
-	diffBytes, err := p.git.Run(ctx, scratchDir, "diff", "--cached", "--", allowedPrefix)
+	diffBytes, err := p.git.Run(ctx, scratchDir, nil, "diff", "--cached", "--", allowedPrefix)
 	if err != nil {
 		return ProposalOutput{}, fmt.Errorf("capture staged diff: %w", err)
 	}
@@ -168,7 +167,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	}
 
 	commitSubject := fmt.Sprintf("eval(%s): %s", input.SkillName, singleLine(meta.Hypothesis))
-	if _, err = p.git.Run(ctx, scratchDir,
+	if _, err = p.git.Run(ctx, scratchDir, nil,
 		"-c", "user.name="+cfg.AuthorName,
 		"-c", "user.email="+cfg.AuthorEmail,
 		"commit", "-m", commitSubject,
@@ -176,8 +175,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		return ProposalOutput{}, fmt.Errorf("commit candidate changes: %w", err)
 	}
 
-	pushArgs := append(append([]string{}, authArgs...), "push", "origin", branch)
-	if _, err = p.git.Run(ctx, scratchDir, pushArgs...); err != nil {
+	if _, err = p.git.Run(ctx, scratchDir, authEnv, "push", "origin", branch); err != nil {
 		return ProposalOutput{}, fmt.Errorf("push candidate branch %s: %w", branch, err)
 	}
 
@@ -236,13 +234,31 @@ func buildAgentCommand(engine, model string) (string, []string, error) {
 	}
 }
 
-func githubAuthArgs(token string) []string {
+func githubAuthEnv(token string) []string {
 	trimmed := strings.TrimSpace(token)
 	if trimmed == "" {
 		return nil
 	}
 	encoded := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + trimmed))
-	return []string{"-c", "http.https://github.com/.extraheader=AUTHORIZATION: basic " + encoded}
+	return []string{
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader",
+		"GIT_CONFIG_VALUE_0=AUTHORIZATION: basic " + encoded,
+	}
+}
+
+func scrubGitHubEnv(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		key, _, _ := strings.Cut(kv, "=")
+		switch key {
+		case "GITHUB_PAT", "GH_TOKEN", "GITHUB_TOKEN":
+			continue
+		default:
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 func readAndRemoveProposalMeta(metaPath string) (proposalMeta, error) {
@@ -374,21 +390,25 @@ func singleLine(s string) string {
 
 type execGitRunner struct{}
 
-func (execGitRunner) Run(ctx context.Context, dir string, args ...string) ([]byte, error) {
-	return runCommandWithStdin(ctx, dir, "git", args, nil)
+func (execGitRunner) Run(ctx context.Context, dir string, extraEnv []string, args ...string) ([]byte, error) {
+	env := os.Environ()
+	if len(extraEnv) > 0 {
+		env = append(env, extraEnv...)
+	}
+	return runCommandWithStdin(ctx, dir, env, "git", args, nil)
 }
 
 type execAgentRunner struct{}
 
 func (execAgentRunner) Run(ctx context.Context, dir, bin string, args []string, stdin []byte) ([]byte, error) {
-	return runCommandWithStdin(ctx, dir, bin, args, stdin)
+	return runCommandWithStdin(ctx, dir, scrubGitHubEnv(os.Environ()), bin, args, stdin)
 }
 
-func runCommandWithStdin(ctx context.Context, dir, bin string, args []string, stdin []byte) ([]byte, error) {
+func runCommandWithStdin(ctx context.Context, dir string, env []string, bin string, args []string, stdin []byte) ([]byte, error) {
+	//nolint:gosec // bin is fixed to "git" or allowlisted by buildAgentCommand ("claude" / "agy").
 	cmd := exec.CommandContext(ctx, bin, args...)
-	if dir != "" {
-		cmd.Dir = dir
-	}
+	cmd.Dir = dir
+	cmd.Env = env
 	if len(stdin) > 0 {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -396,10 +416,14 @@ func runCommandWithStdin(ctx context.Context, dir, bin string, args []string, st
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		if errText := strings.TrimSpace(stderr.String()); errText != "" {
-			return nil, fmt.Errorf("%w: %s", err, errText)
-		}
-		return nil, err
+		return nil, formatExecError(err, stderr.String())
 	}
 	return stdout.Bytes(), nil
+}
+
+func formatExecError(err error, stderr string) error {
+	if errText := strings.TrimSpace(stderr); errText != "" {
+		return fmt.Errorf("%w: %s", err, errText)
+	}
+	return err
 }

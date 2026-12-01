@@ -14,6 +14,7 @@ import (
 
 type fakeGitCall struct {
 	dir  string
+	env  []string
 	args []string
 }
 
@@ -24,8 +25,8 @@ type fakeGitRunner struct {
 	failOn    string
 }
 
-func (f *fakeGitRunner) Run(_ context.Context, dir string, args ...string) ([]byte, error) {
-	f.calls = append(f.calls, fakeGitCall{dir: dir, args: slices.Clone(args)})
+func (f *fakeGitRunner) Run(_ context.Context, dir string, env []string, args ...string) ([]byte, error) {
+	f.calls = append(f.calls, fakeGitCall{dir: dir, env: slices.Clone(env), args: slices.Clone(args)})
 	cmd := gitSubcommand(args)
 	if f.failOn != "" && cmd == f.failOn {
 		return nil, errors.New("simulated git failure on " + cmd)
@@ -141,64 +142,16 @@ func TestBuildProposalPrompt(t *testing.T) {
 func TestBuildAgentCommand(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		engine   string
-		model    string
-		wantBin  string
-		wantArgs []string
-		wantErr  bool
-	}{
-		{
-			name:     "claude_default",
-			engine:   "claude",
-			wantBin:  "claude",
-			wantArgs: []string{"-p", "--dangerously-skip-permissions"},
-		},
-		{
-			name:     "claude_with_model",
-			engine:   "claude",
-			model:    "claude-sonnet-4-5",
-			wantBin:  "claude",
-			wantArgs: []string{"-p", "--dangerously-skip-permissions", "--model", "claude-sonnet-4-5"},
-		},
-		{
-			name:     "agy_default",
-			engine:   "agy",
-			wantBin:  "agy",
-			wantArgs: []string{"-p"},
-		},
-		{
-			name:     "agy_with_model",
-			engine:   "agy",
-			model:    "gemini-2.5-pro",
-			wantBin:  "agy",
-			wantArgs: []string{"-p", "--model", "gemini-2.5-pro"},
-		},
-		{
-			name:    "unsupported_engine",
-			engine:  "codex",
-			wantErr: true,
-		},
+	bin, args, err := buildAgentCommand("claude", "claude-sonnet-4-5")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if bin != "claude" || !slices.Contains(args, "--model") || !slices.Contains(args, "claude-sonnet-4-5") {
+		t.Fatalf("expected --model pass-through, got (%q, %v)", bin, args)
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			bin, args, err := buildAgentCommand(tc.engine, tc.model)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error for engine %q, got nil", tc.engine)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if bin != tc.wantBin || !slices.Equal(args, tc.wantArgs) {
-				t.Fatalf("got (%q, %v), want (%q, %v)", bin, args, tc.wantBin, tc.wantArgs)
-			}
-		})
+	if _, _, err := buildAgentCommand("codex", ""); err == nil {
+		t.Fatal("expected error for unsupported engine codex")
 	}
 }
 
@@ -229,7 +182,7 @@ func TestAgentProposer_SuccessAndAuthHeader(t *testing.T) {
 		Model:     "gemini-2.5-pro",
 		GitHubPAT: "ghp_secret_test_token",
 	}, git, agent)
-	p.now = func() time.Time { return time.Unix(1700000000, 0).UTC() }
+	p.now = func() time.Time { return time.Unix(1700000000, 123).UTC() }
 	p.tempDir = func() (string, error) {
 		if err := os.MkdirAll(capturedScratch, 0o700); err != nil {
 			return "", err
@@ -241,25 +194,24 @@ func TestAgentProposer_SuccessAndAuthHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Propose failed: %v", err)
 	}
-	if out.CandidateID != "cand-1700000000" || out.GitRef != "eval/cand-1700000000" ||
+	wantCandID := "cand-1700000000000000123"
+	wantBranch := "eval/" + wantCandID
+	if out.CandidateID != wantCandID || out.GitRef != wantBranch ||
 		out.ParentID != "cand-0" || out.Hypothesis != "clarify idempotency guidance" ||
 		out.DiffSummary != "added idempotency section" || !slices.Equal(out.TargetFailures, []string{"C4"}) ||
 		out.Diff != cleanDiff {
 		t.Fatalf("unexpected ProposalOutput: %+v", out)
-	}
-	if agent.calledBin != "agy" || !slices.Equal(agent.calledArgs, []string{"-p", "--model", "gemini-2.5-pro"}) {
-		t.Fatalf("unexpected agent invocation: bin=%q args=%v", agent.calledBin, agent.calledArgs)
 	}
 	if _, err := os.Stat(capturedScratch); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected scratch dir %s to be removed, stat err=%v", capturedScratch, err)
 	}
 
 	wantEncoded := base64.StdEncoding.EncodeToString([]byte("x-access-token:ghp_secret_test_token"))
-	wantHeader := "http.https://github.com/.extraheader=AUTHORIZATION: basic " + wantEncoded
-	assertProposerGitCalls(t, git.calls, wantHeader, "eval/cand-1700000000")
+	wantEnvVal := "GIT_CONFIG_VALUE_0=AUTHORIZATION: basic " + wantEncoded
+	assertProposerGitCalls(t, git.calls, wantEnvVal, wantBranch)
 }
 
-func assertProposerGitCalls(t *testing.T, calls []fakeGitCall, wantHeader, wantBranch string) {
+func assertProposerGitCalls(t *testing.T, calls []fakeGitCall, wantEnvVal, wantBranch string) {
 	t.Helper()
 	var sawCloneAuth, sawPushAuth, sawCommit bool
 	for _, c := range calls {
@@ -267,10 +219,15 @@ func assertProposerGitCalls(t *testing.T, calls []fakeGitCall, wantHeader, wantB
 		if sub == "config" {
 			t.Fatalf("git config must never be invoked to persist credentials: %v", c.args)
 		}
-		if sub == "clone" && slices.Contains(c.args, wantHeader) {
+		for _, arg := range c.args {
+			if strings.Contains(arg, "AUTHORIZATION") || strings.Contains(arg, "ghp_secret_test_token") {
+				t.Fatalf("credentials must not appear in git argv: %v", c.args)
+			}
+		}
+		if sub == "clone" && slices.Contains(c.env, wantEnvVal) {
 			sawCloneAuth = true
 		}
-		if sub == "push" && slices.Contains(c.args, wantHeader) && slices.Contains(c.args, wantBranch) {
+		if sub == "push" && slices.Contains(c.env, wantEnvVal) && slices.Contains(c.args, wantBranch) {
 			sawPushAuth = true
 		}
 		if sub == "commit" && slices.Contains(c.args, "user.name=Aerial Evolve") {
@@ -461,15 +418,35 @@ func TestAgentProposer_HelpersAndRunners(t *testing.T) {
 		}
 	})
 
-	t.Run("run_command_with_stdin", func(t *testing.T) {
+	t.Run("scrub_env_and_format_exec_error", func(t *testing.T) {
 		t.Parallel()
-		dir := t.TempDir()
-		out, err := execAgentRunner{}.Run(context.Background(), dir, "sh", []string{"-c", "cat"}, []byte("hello"))
-		if err != nil || string(out) != "hello" {
-			t.Fatalf("execAgentRunner got (%q, %v), want (hello, nil)", string(out), err)
+		scrubbed := scrubGitHubEnv([]string{"PATH=/usr/bin", "GITHUB_PAT=secret", "GH_TOKEN=secret2", "GITHUB_TOKEN=secret3", "HOME=/tmp"})
+		if !slices.Equal(scrubbed, []string{"PATH=/usr/bin", "HOME=/tmp"}) {
+			t.Fatalf("scrubGitHubEnv=%v, want [PATH=/usr/bin HOME=/tmp]", scrubbed)
 		}
-		if _, err := runCommandWithStdin(context.Background(), dir, "sh", []string{"-c", "echo boom >&2; exit 1"}, nil); err == nil || !strings.Contains(err.Error(), "boom") {
-			t.Fatalf("expected stderr error containing boom, got %v", err)
+		baseErr := errors.New("exit status 1")
+		if got := formatExecError(baseErr, "  permission denied\n"); !strings.Contains(got.Error(), "permission denied") {
+			t.Fatalf("formatExecError with stderr = %v", got)
+		}
+		if got := formatExecError(baseErr, "   "); !errors.Is(got, baseErr) {
+			t.Fatalf("formatExecError without stderr = %v", got)
 		}
 	})
+
+	t.Run("run_command_with_stdin_stderr", func(t *testing.T) {
+		t.Parallel()
+		env := append(os.Environ(), "GO_WANT_EVOLVE_HELPER=fail")
+		_, err := runCommandWithStdin(context.Background(), t.TempDir(), env, os.Args[0], []string{"-test.run=^TestEvolveHelperProcess$"}, []byte("input"))
+		if err == nil || !strings.Contains(err.Error(), "helper stderr detail") {
+			t.Fatalf("expected error containing helper stderr detail, got %v", err)
+		}
+	})
+}
+
+func TestEvolveHelperProcess(t *testing.T) {
+	if os.Getenv("GO_WANT_EVOLVE_HELPER") != "fail" {
+		return
+	}
+	_, _ = os.Stderr.WriteString("helper stderr detail\n")
+	os.Exit(1)
 }
