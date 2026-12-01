@@ -4,8 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -121,6 +125,87 @@ func assertTraceHeader(t *testing.T, calls []restateingresstest.Call, wantTraceI
 	tp := calls[0].Header.Get("Traceparent")
 	if !strings.Contains(tp, wantTraceID) {
 		t.Errorf("Traceparent = %q, want trace ID %q", tp, wantTraceID)
+	}
+}
+
+func TestRegisterDeploymentWithRetry(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name           string
+		failuresBefore int // -1 means always fail and cancel ctx on first error callback
+		initialBackoff time.Duration
+		maxBackoff     time.Duration
+		wantErr        error
+		wantAttempts   int32
+		wantBackoffs   []time.Duration
+	}{
+		{
+			name:           "immediate success with default options",
+			failuresBefore: 0,
+			wantAttempts:   1,
+		},
+		{
+			name:           "transient failures retry with capped doubling backoff",
+			failuresBefore: 3,
+			initialBackoff: time.Millisecond,
+			maxBackoff:     2 * time.Millisecond,
+			wantAttempts:   4,
+			wantBackoffs:   []time.Duration{time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond},
+		},
+		{
+			name:           "context cancelled during backoff",
+			failuresBefore: -1,
+			initialBackoff: 50 * time.Millisecond,
+			maxBackoff:     100 * time.Millisecond,
+			wantErr:        context.Canceled,
+			wantAttempts:   1,
+			wantBackoffs:   []time.Duration{50 * time.Millisecond},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			var attempts atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				n := attempts.Add(1)
+				if tc.failuresBefore >= 0 && int(n) > tc.failuresBefore {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"id":"dep-1"}`))
+					return
+				}
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"message":"unavailable"}`))
+			}))
+			defer srv.Close()
+
+			var gotBackoffs []time.Duration
+			err := RegisterDeploymentWithRetry(ctx, srv.Client(), srv.URL, "http://svc:9080", RegisterRetryOptions{
+				InitialBackoff: tc.initialBackoff,
+				MaxBackoff:     tc.maxBackoff,
+				OnError: func(cbErr error, nextBackoff time.Duration) {
+					if cbErr == nil || !strings.Contains(cbErr.Error(), "unavailable") {
+						t.Errorf("OnError err = %v, want unavailable", cbErr)
+					}
+					gotBackoffs = append(gotBackoffs, nextBackoff)
+					if tc.failuresBefore < 0 {
+						cancel()
+					}
+				},
+			})
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("RegisterDeploymentWithRetry() err = %v, want %v", err, tc.wantErr)
+			}
+			if got := attempts.Load(); got != tc.wantAttempts {
+				t.Errorf("attempts = %d, want %d", got, tc.wantAttempts)
+			}
+			if !slices.Equal(gotBackoffs, tc.wantBackoffs) {
+				t.Errorf("backoffs = %v, want %v", gotBackoffs, tc.wantBackoffs)
+			}
+		})
 	}
 }
 

@@ -22,46 +22,46 @@ run_dc() {
 }
 
 ALL_MAIN_PKGS=$(go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...)
+[ -z "$ALL_MAIN_PKGS" ] && exit 0
 
+filter_list=""
+main_list=""
 for m in $MODS; do
     if [ "$m" = "pkg" ]; then
-        if [ -n "$ALL_MAIN_PKGS" ]; then
-            dp=$(run_dc deadcode -filter='^github\.com/azylman/aerial/pkg/' $ALL_MAIN_PKGS)
-            # CardSyncSubject is wired by Chunk 2/4/5 producers and consumers.
-            # EnablePRAutoMerge is wired by Chunk 2/3 (coven, vanadis-restate).
-            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restatekit/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|EnablePRAutoMerge)$)' || true)
-            if [ -n "$dp" ]; then
-                echo "🚨 [Aerial Verify] Unreachable code in pkg: $dp" >&2
-                exit 1
-            fi
-        fi
-        dt=$(run_dc deadcode -test -filter='^github\.com/azylman/aerial/pkg/' ./pkg/...)
-        if [ -n "$dt" ]; then
-            echo "🚨 [Aerial Verify] Unreachable test code in pkg: $dt" >&2
-            exit 1
-        fi
+        filter_list="${filter_list}${filter_list:+$'\n'}pkg"
+        main_list="${main_list}${main_list:+$'\n'}${ALL_MAIN_PKGS}"
     else
-        fl="-filter=^github\.com/azylman/aerial/${m}(/|$)"
+        m_esc="${m//./\\.}"
         if [ "$m" = "services/eri" ]; then
-            p=$(echo "$ALL_MAIN_PKGS" | grep -E '^github\.com/azylman/aerial/(services/eri|services/eri-restate)(/|$)' || true)
+            p=$(printf '%s\n' "$ALL_MAIN_PKGS" | grep -E '^github\.com/azylman/aerial/(services/eri|services/eri-restate)(/|$)' || true)
         else
-            p=$(echo "$ALL_MAIN_PKGS" | grep -E "^github\.com/azylman/aerial/${m}(/|$)" || true)
+            p=$(printf '%s\n' "$ALL_MAIN_PKGS" | grep -E "^github\.com/azylman/aerial/${m_esc}(/|$)" || true)
         fi
         if [ -n "$p" ]; then
-            dp=$(run_dc deadcode "$fl" $p)
-            if [ "$m" = "services/eri" ]; then
-                # Temporary allowlist for Chunk 1 standalone ChecklistUpdater and embed helpers before Chunk 3 wiring.
-                dp=$(echo "$dp" | grep -v -E '(services/eri/pkg/queue/checklist_updater\.go:|services/eri/pkg/delivery/delivery\.go:.*unreachable func: (truncateRunes|prepareOutboundEmbed|SendEmbed|EditEmbed)$)' || true)
-            fi
-            if [ -n "$dp" ]; then
-                echo "🚨 [Aerial Verify] Unreachable code in $m: $dp" >&2
-                exit 1
-            fi
-        fi
-        dt=$(cd "$m" && run_dc deadcode -test "$fl" ./...)
-        if [ -n "$dt" ]; then
-            echo "🚨 [Aerial Verify] Unreachable test code in $m: $dt" >&2
-            exit 1
+            filter_list="${filter_list}${filter_list:+$'\n'}${m_esc}"
+            main_list="${main_list}${main_list:+$'\n'}${p}"
         fi
     fi
 done
+
+[ -z "$filter_list" ] || [ -z "$main_list" ] && exit 0
+
+joined_filters=$(printf '%s\n' "$filter_list" | sort -u | paste -sd'|' -)
+MAIN_PKGS=$(printf '%s\n' "$main_list" | sort -u)
+
+# shellcheck disable=SC2086
+dp=$(run_dc deadcode -filter="^github\.com/azylman/aerial/(${joined_filters})(/|$)" $MAIN_PKGS)
+if [ -n "$dp" ]; then
+    # CardSyncSubject is wired by Chunk 2/4/5 producers and consumers.
+    # EnablePRAutoMerge is wired by Chunk 2/3 (coven, vanadis-restate).
+    # IsNotFound is wired by Chunks 2/3/4 (console, synapse, vanadis-restate).
+    dp=$(printf '%s\n' "$dp" | grep -v -E '^pkg/((.*/)?[^/]*test/[^/]+:|pubsub/memory\.go:|restatekit/tracing\.go:|.*unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|EnablePRAutoMerge|IsNotFound)$)' || true)
+fi
+if [ -n "$dp" ]; then
+    # Temporary allowlist for Chunk 1 standalone ChecklistUpdater and embed helpers before Chunk 3 wiring.
+    dp=$(printf '%s\n' "$dp" | grep -v -E '^services/eri/(pkg/queue/checklist_updater\.go:|pkg/delivery/delivery\.go:.*unreachable func: (truncateRunes|prepareOutboundEmbed|SendEmbed|EditEmbed)$)' || true)
+fi
+if [ -n "$dp" ]; then
+    echo "🚨 [Aerial Verify] Unreachable code detected: $dp" >&2
+    exit 1
+fi

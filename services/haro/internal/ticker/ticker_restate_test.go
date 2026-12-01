@@ -3,7 +3,6 @@ package ticker
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -939,66 +938,6 @@ func assertSuccessOutcome(ctx context.Context, t *testing.T, tc fireSuccessCase,
 		if len(fireKeys(h.Client)) == 0 {
 			t.Error("expected next Fire to be armed, got none")
 		}
-	}
-}
-
-func TestRegisterDeployment(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name       string
-		statusCode int
-		emptyAdmin bool
-		badURL     bool
-		wantErr    bool
-	}{
-		{name: "empty admin url is no-op", emptyAdmin: true, wantErr: false},
-		{name: "successful registration 200", statusCode: http.StatusOK, wantErr: false},
-		{name: "successful registration 201", statusCode: http.StatusCreated, wantErr: false},
-		{name: "failed registration 500", statusCode: http.StatusInternalServerError, wantErr: true},
-		{name: "invalid url returns error", badURL: true, wantErr: true},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/deployments" {
-					http.NotFound(w, r)
-					return
-				}
-				if ct := r.Header.Get("Content-Type"); ct != "application/json" {
-					t.Errorf("Content-Type = %q, want application/json", ct)
-				}
-				var req struct {
-					URI   string `json:"uri"`
-					Force bool   `json:"force"`
-				}
-				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-					t.Errorf("decode request body err = %v", err)
-				}
-				if req.URI != "http://haro:9080" || !req.Force {
-					t.Errorf("payload = %+v, want uri=http://haro:9080, force=true", req)
-				}
-				w.WriteHeader(tc.statusCode)
-			}))
-			defer srv.Close()
-
-			adminURL := srv.URL
-			if tc.badURL {
-				adminURL = "://bad-url"
-			} else if tc.emptyAdmin {
-				adminURL = ""
-			}
-
-			err := RegisterDeployment(context.Background(), adminURL, "http://haro:9080", srv.Client())
-			if tc.wantErr && err == nil {
-				t.Fatal("expected error, got nil")
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-		})
 	}
 }
 

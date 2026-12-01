@@ -92,4 +92,8 @@ mkdir -p "$SANDBOX/testdata" && echo "{}" > "$SANDBOX/testdata/f.json" && git -C
 ! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null 2>&1 \
     && pass "verify.sh trigger path enforces full coverage floor" || fail "trigger path must enforce full coverage floor"
 
+# 3-4. check-deadcode.sh, parallel lint, and scoped buildifier tests
+# shellcheck source=scripts/lib/test-verify-lint.sh
+. "$REPO_ROOT/scripts/lib/test-verify-lint.sh"
+
 echo "✅ All test-verify.sh checks passed."
