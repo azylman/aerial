@@ -341,6 +341,7 @@ func TestResolver_Resolve_ScopedMCPServers(t *testing.T) {
 	})
 
 	r := NewResolver(cfg)
+	t.Cleanup(func() { _ = r.Close() })
 	ambCfg := &config.AmbientContextConfig{
 		Template:  "Voice Status: {{.voice.status}}",
 		CacheTTL:  "10s",
@@ -596,6 +597,7 @@ func TestResolver_CreateProvider_DoChan_TimeoutAndSharedPriming(t *testing.T) {
 	})
 
 	r := NewResolver(cfg)
+	t.Cleanup(func() { _ = r.Close() })
 	ambCfg := &config.AmbientContextConfig{
 		Template:  "Status: {{.tool.status}}",
 		CacheTTL:  "5s",
