@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+SCRIPT="$REPO_ROOT/scripts/ci-push-images.sh"
+TMP_ROOT=$(mktemp -d); trap 'rm -rf "$TMP_ROOT"' EXIT
+SHA="1111111111111111111111111111111111111111"; TREE_SHA="2222222222222222222222222222222222222222"
+
+setup_case() {
+  local d="$TMP_ROOT/$1"
+  mkdir -p "$d/bin" "$d/work"
+  cat > "$d/bin/bazel" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "bazel $*" >> "$MOCK_LOG"
+if [ -n "${MOCK_BAZEL_FAIL_ON:-}" ] && [[ "$*" == *"$MOCK_BAZEL_FAIL_ON"* ]]; then exit 1; fi
+if [ "${1:-}" = "build" ]; then
+  for a in "$@"; do
+    if [[ "$a" == //images:* ]]; then
+      s="${a#//images:}"; mkdir -p "bazel-bin/images/$s"
+      printf '{"manifests":[{"digest":"sha256:fb-%s"}]}\n' "$s" > "bazel-bin/images/$s/index.json"
+    fi
+  done
+fi
+EOF
+  cat > "$d/bin/crane" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "crane $*" >> "$MOCK_LOG"
+if [ "${1:-}" = "digest" ]; then
+  if [ "${MOCK_CRANE_HIT:-false}" = "true" ]; then echo "sha256:cached-digest"; exit 0; fi
+  if [ -n "${MOCK_CRANE_PUSHED_DIGEST:-}" ]; then echo "$MOCK_CRANE_PUSHED_DIGEST"; exit 0; fi
+  exit 1
+fi
+EOF
+  cat > "$d/bin/docker" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "docker $*" >> "$MOCK_LOG"; mf=""
+while [ $# -gt 0 ]; do if [ "$1" = "--metadata-file" ]; then mf="$2"; shift 2; else shift; fi; done
+if [ -n "$mf" ]; then printf '{"containerimage.digest":"sha256:docker-digest"}\n' > "$mf"; fi
+EOF
+  cat > "$d/bin/node" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+ej='{}'; svc=$(printf '%s' "${SERVICE_JSON:-$ej}" | jq -r '.service // ""')
+echo "node ${2:-} service=${svc} status=${JOB_STATUS:-} digest=${IMAGE_DIGEST:-} check_id=${RESULT_CHECK_ID:-}" >> "$MOCK_LOG"
+if [ "${2:-}" = "running" ]; then echo "check_id=$(( $(wc -l < "$MOCK_LOG") + 100 ))" >> "$GITHUB_OUTPUT"; fi
+EOF
+  chmod +x "$d/bin/"*; echo "$d"
+}
+
+assert_has() { grep -Fq -- "$1" "$2" || { echo "FAIL: missing '$1' in $2" >&2; cat "$2" >&2; exit 1; }; }
+assert_no()  { ! grep -Fq -- "$1" "$2" || { echo "FAIL: unexpected '$1' in $2" >&2; cat "$2" >&2; exit 1; }; }
+run_script() {
+  local dir="$1"; shift
+  (cd "$dir/work" && PATH="$dir/bin:$PATH" MOCK_LOG="$dir/calls.log" HAS_BUILDS=true OWNER=azylman SHA="$SHA" TREE_SHA="$TREE_SHA" FORCE_ALL=false GITHUB_REPOSITORY=azylman/aerial "$@" bash "$SCRIPT")
+}
+
+# 1. Multi-service bazel batch
+c1=$(setup_case multi-bazel)
+run_script "$c1" env MOCK_CRANE_PUSHED_DIGEST=sha256:pushed-123 EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true \
+  MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"},{"service":"haro","image_name":"aerial-haro","type":"bazel"}]'
+[ "$(grep -c '^bazel build ' "$c1/calls.log")" -eq 1 ] || { echo "FAIL: expected 1 bazel build" >&2; exit 1; }
+assert_has "bazel build --remote_download_toplevel //images:eri //images:haro" "$c1/calls.log"
+assert_has "bazel run //images:push_eri -- --repository ghcr.io/azylman/aerial-eri --tag tree-${TREE_SHA}" "$c1/calls.log"
+assert_has "bazel run //images:push_haro -- --repository ghcr.io/azylman/aerial-haro --tag tree-${TREE_SHA}" "$c1/calls.log"
+assert_has "node running service=eri" "$c1/calls.log"; assert_has "node result service=eri status=success digest=sha256:pushed-123" "$c1/calls.log"
+assert_has "node running service=haro" "$c1/calls.log"; assert_has "node result service=haro status=success digest=sha256:pushed-123" "$c1/calls.log"
+# 2. Main push with tree-cache hit
+c2=$(setup_case main-cache-hit)
+run_script "$c2" env MOCK_CRANE_HIT=true EVENT_NAME=push REF=refs/heads/main PUSH_ALLOWED=true METADATA_ALLOWED=true \
+  MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"}]'
+assert_no "bazel build" "$c2/calls.log"; assert_no "docker buildx build" "$c2/calls.log"
+assert_has "crane tag ghcr.io/azylman/aerial-eri:tree-${TREE_SHA} ${SHA}" "$c2/calls.log"
+assert_has "node result service=eri status=success digest=sha256:cached-digest" "$c2/calls.log"
+# 3. Docker buildx image
+c3=$(setup_case docker-buildx)
+run_script "$c3" env EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true \
+  MATRIX_JSON='[{"service":"console","image_name":"aerial-console","type":"docker","context":"services/console","file":"services/console/Dockerfile"}]'
+assert_has "docker buildx build --file services/console/Dockerfile --metadata-file" "$c3/calls.log"
+assert_has "--push services/console" "$c3/calls.log"
+assert_has "node result service=console status=success digest=sha256:docker-digest" "$c3/calls.log"
+# 4. Single-service push failure still publishes failure result and exits non-zero
+c4=$(setup_case single-failure)
+set +e
+run_script "$c4" env MOCK_BAZEL_FAIL_ON=push_haro MOCK_CRANE_PUSHED_DIGEST=sha256:pushed-ok EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true \
+  MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"},{"service":"haro","image_name":"aerial-haro","type":"bazel"}]'
+rc=$?; set -e
+[ "$rc" -ne 0 ] || { echo "FAIL: expected non-zero exit on push failure" >&2; exit 1; }
+assert_has "node result service=eri status=success" "$c4/calls.log"
+assert_has "node result service=haro status=failure" "$c4/calls.log"
+# 5. Fork PR builds without pushing or invoking build-metadata.cjs
+c5=$(setup_case fork-pr)
+run_script "$c5" env EVENT_NAME=pull_request REF=refs/pull/99/merge PUSH_ALLOWED=false METADATA_ALLOWED=false \
+  MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"}]'
+assert_has "bazel build --remote_download_toplevel //images:eri" "$c5/calls.log"
+assert_no "bazel run" "$c5/calls.log"; assert_no "node " "$c5/calls.log"
+echo "✅ All test-ci-push-images.sh checks passed."
