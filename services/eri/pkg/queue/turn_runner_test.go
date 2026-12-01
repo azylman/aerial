@@ -841,3 +841,157 @@ func TestTurnRunner_CarriedChecklist_LaterAttemptTerminalDoesNotOverwrite(t *tes
 		})
 	}
 }
+
+func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
+	t.Parallel()
+
+	t.Run("DispatchEmitsRescheduleWithContinuation", func(t *testing.T) {
+		t.Parallel()
+		drainingSteps := &fakeTurnSteps{
+			started: claimed(0, "d1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining", LeaseDrained: true}},
+			},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(drainingSteps, "").RunDispatch(j.context(t), DispatchTurnRequest{
+			SessionKey: "sess-1", TurnID: "turn-1", DispatchID: "d1",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res.Outcome)
+		assert.Contains(t, j.log(), `send DispatchSession/sess-1/OnTurnDone {"turn_id":"turn-1","outcome":"reschedule","reschedule_delay_ms":1000,"handled_ids":["d1"],"continuation":{"ordinal":1,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"lease_drained":true}}`)
+		assert.NotContains(t, drainingSteps.calls, "publish d1 reschedule")
+	})
+
+	t.Run("BurstPreservesResumeChecklistAndSkipsPostTurnHook", func(t *testing.T) {
+		t.Parallel()
+		snap := &ChecklistSnapshot{
+			MessageID: "msg-drain-checklist",
+			Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+		}
+		steps := &fakeTurnSteps{
+			started: claimed(0, "m1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindResume, AutoResumes: 1, Checklist: snap}},
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining", AutoResumes: 1, Checklist: snap, LeaseDrained: true}},
+			},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(steps, "").RunBurst(j.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res.Outcome)
+		assert.NotContains(t, steps.calls, "hook reschedule")
+		assert.NotContains(t, j.log(), "run "+StepPostTurnHook)
+
+		// Decode the actual continuation emitted in OnTurnDone by the first run.
+		const donePrefix = "send ThreadSession/thread-1/OnTurnDone "
+		var doneReq TurnDoneRequest
+		foundDone := false
+		for _, entry := range j.log() {
+			if payload, ok := strings.CutPrefix(entry, donePrefix); ok {
+				require.NoError(t, json.Unmarshal([]byte(payload), &doneReq))
+				foundDone = true
+				break
+			}
+		}
+		require.True(t, foundDone, "expected OnTurnDone send in journal: %v", j.log())
+		require.NotNil(t, doneReq.Continuation)
+		assert.Equal(t, 1, doneReq.Continuation.Ordinal)
+		assert.Equal(t, 1, doneReq.Continuation.AutoResumes)
+		assert.True(t, doneReq.Continuation.Resume)
+		assert.True(t, doneReq.Continuation.LeaseDrained)
+		assert.Equal(t, snap, doneReq.Continuation.Checklist)
+
+		// A fresh invocation receiving that continuation resumes at ordinal 1 in resume mode
+		// with the carried auto-resume allowance, checklist snapshot, and SkipBeginAttempt.
+		resumedSteps := &fakeTurnSteps{
+			started:  claimed(1, "m1"),
+			prep:     runPrep(),
+			attempts: []fakeAttempt{{res: AttemptResult{Kind: AttemptKindSuccess}}},
+		}
+		j2 := &runnerJournal{t: t}
+		res2, err := NewTurnRunnerService(resumedSteps, "").RunBurst(j2.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-2", MessageIDs: []string{"m1"},
+			Continuation: doneReq.Continuation,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res2.Outcome)
+		require.Len(t, resumedSteps.inputs, 1)
+		assert.Equal(t, 1, resumedSteps.inputs[0].Ordinal)
+		assert.Equal(t, 1, resumedSteps.inputs[0].AutoResumes)
+		assert.True(t, resumedSteps.inputs[0].Resume)
+		assert.True(t, resumedSteps.inputs[0].SkipBeginAttempt)
+		assert.Equal(t, snap, resumedSteps.inputs[0].Checklist)
+	})
+
+	t.Run("PrepReschedulePreservesContinuationAndPrepFinishedFinalizesChecklist", func(t *testing.T) {
+		t.Parallel()
+		snap := &ChecklistSnapshot{
+			MessageID: "msg-prep-checklist",
+			Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+		}
+		cont := &TurnContinuation{
+			ItemIDs:      []string{"m1"},
+			Ordinal:      2,
+			AutoResumes:  1,
+			Resume:       true,
+			Checklist:    snap,
+			LeaseDrained: true,
+		}
+
+		reschedSteps := &fakeTurnSteps{
+			started: claimed(2, "m1"),
+			prep:    TurnPrep{Decision: TurnDecisionReschedule, DelayMs: 2000},
+		}
+		j1 := &runnerJournal{t: t}
+		res1, err := NewTurnRunnerService(reschedSteps, "").RunBurst(j1.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res1.Outcome)
+		assert.Empty(t, reschedSteps.finalizedChecklists)
+		assert.NotContains(t, j1.log(), "run "+StepFinalizeChecklist)
+		assert.Contains(t, strings.Join(j1.log(), "\n"), `"continuation":{"item_ids":["m1"],"ordinal":2,"auto_resumes":1,"resume":true`)
+
+		finishedSteps := &fakeTurnSteps{
+			started: claimed(2, "m1"),
+			prep:    TurnPrep{Decision: TurnDecisionFinished, Reason: "ignored"},
+		}
+		j2 := &runnerJournal{t: t}
+		res2, err := NewTurnRunnerService(finishedSteps, "").RunBurst(j2.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-2", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res2.Outcome)
+		require.Len(t, finishedSteps.finalizedChecklists, 1)
+		assert.Equal(t, snap, finishedSteps.finalizedChecklists[0].snap)
+		assert.Contains(t, j2.log(), "run "+StepFinalizeChecklist)
+		assert.NotContains(t, strings.Join(j2.log(), "\n"), `"continuation":`)
+
+		emptySteps := &fakeTurnSteps{started: StartedTurn{}}
+		j3 := &runnerJournal{t: t}
+		res3, err := NewTurnRunnerService(emptySteps, "").RunBurst(j3.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-3", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeEmpty, res3.Outcome)
+		require.Len(t, emptySteps.finalizedChecklists, 1)
+		assert.Equal(t, snap, emptySteps.finalizedChecklists[0].snap)
+		assert.Contains(t, j3.log(), "run "+StepFinalizeChecklist)
+	})
+
+	t.Run("SplitContinuationBatchIsolatesOriginalIDsFromNewPending", func(t *testing.T) {
+		t.Parallel()
+		batch, rest := splitContinuationBatch([]string{"m1", "m2", "m3"}, []string{"m1", "m2"})
+		assert.Equal(t, []string{"m1", "m2"}, batch)
+		assert.Equal(t, []string{"m3"}, rest)
+
+		emptyBatch, allRest := splitContinuationBatch([]string{"m3", "m4"}, []string{"m1", "m2"})
+		assert.Empty(t, emptyBatch)
+		assert.Equal(t, []string{"m3", "m4"}, allRest)
+	})
+}
