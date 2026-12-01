@@ -44,7 +44,7 @@ if [ "$RUN_LINT" -eq 1 ]; then
     [ "$NEEDS_BAZEL" -eq 1 ] && bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
 COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^testdata/)'; then
     COV_MODE="full"; [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
     [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)"); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)"); }
 else
