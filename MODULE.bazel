@@ -44,7 +44,7 @@ oci.pull(
 )
 oci.pull(
     name = "eri_restate_base",
-    digest = "sha256:2206dba1ed76851ba73737b38095ab838cadfb5c1b2eafdc015466df902704d9",
+    digest = "sha256:fe8bc30cb250804627099cc7579e5619e3ef69ddcc5348a7a543f3ce86211c3c",
     image = "ghcr.io/azylman/aerial-eri-restate-base",
     platforms = ["linux/amd64"],
 )
