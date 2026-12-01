@@ -3,6 +3,7 @@ package kube_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -201,6 +202,119 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 		}
 		if (got.CompletedAt == nil) != (tc.wantCompletedAt == nil) || (got.CompletedAt != nil && !got.CompletedAt.Equal(*tc.wantCompletedAt)) {
 			t.Fatalf("GetRun(%s).CompletedAt = %v, want %v", tc.runID, got.CompletedAt, tc.wantCompletedAt)
+		}
+	}
+}
+
+func TestK8sClient_PodPhasesAndInitLogs(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cs := fake.NewClientset()
+	client := kube.NewK8sClient(cs, testTemplateConfig(), nil)
+
+	tests := []struct {
+		name          string
+		runID         string
+		pod           corev1.Pod
+		tailLines     int
+		wantPhase     string
+		wantMessage   string
+		wantLogTarget string
+	}{
+		{
+			name:      "running with running pod",
+			runID:     "phase-run-pod",
+			pod:       corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning}},
+			wantPhase: "Running",
+		},
+		{
+			name:      "pending pod masks active job",
+			runID:     "phase-pending-pod",
+			pod:       corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{{Name: "git-sync", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}}}}},
+			wantPhase: "Pending",
+		},
+		{
+			name:  "main container image pull backoff truncates long message",
+			runID: "phase-main-imgpull",
+			pod: corev1.Pod{
+				Status: corev1.PodStatus{
+					Phase: corev1.PodPending,
+					ContainerStatuses: []corev1.ContainerStatus{
+						{
+							Name: "runner",
+							State: corev1.ContainerState{
+								Waiting: &corev1.ContainerStateWaiting{
+									Reason:  "ImagePullBackOff",
+									Message: strings.Repeat("x", 300),
+								},
+							},
+						},
+					},
+				},
+			},
+			wantPhase:   "Failed",
+			wantMessage: "runner: ImagePullBackOff: " + strings.Repeat("x", 227) + "...",
+		},
+		{
+			name:  "init container crashloop fails and tails init logs",
+			runID: "phase-init-crash",
+			pod: corev1.Pod{
+				Status: corev1.PodStatus{
+					Phase: corev1.PodPending,
+					InitContainerStatuses: []corev1.ContainerStatus{
+						{
+							Name:         "postgres",
+							RestartCount: 3,
+							State: corev1.ContainerState{
+								Waiting: &corev1.ContainerStateWaiting{
+									Reason:  "CrashLoopBackOff",
+									Message: "back-off 40s restarting failed container=postgres",
+								},
+							},
+						},
+					},
+				},
+			},
+			tailLines:     50,
+			wantPhase:     "Failed",
+			wantMessage:   "postgres: CrashLoopBackOff: back-off 40s restarting failed container=postgres",
+			wantLogTarget: "postgres",
+		},
+	}
+
+	for _, tc := range tests {
+		job := &batchv1.Job{Status: batchv1.JobStatus{Active: 1}}
+		job.Name = kube.JobName(tc.runID)
+		job.Namespace = "aerial"
+		job.Labels = map[string]string{
+			"aerial.dev/eval-run-id": tc.runID,
+			"aerial.dev/eval-engine": "claude",
+			"aerial.dev/eval-mode":   "control",
+		}
+		if _, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{}); err != nil {
+			t.Fatalf("seed job %s: %v", tc.runID, err)
+		}
+		pod := tc.pod.DeepCopy()
+		pod.Name = job.Name + "-pod"
+		pod.Namespace = "aerial"
+		pod.Labels = map[string]string{"job-name": job.Name}
+		if _, err := cs.CoreV1().Pods("aerial").Create(ctx, pod, metav1.CreateOptions{}); err != nil {
+			t.Fatalf("seed pod %s: %v", tc.runID, err)
+		}
+		cs.ClearActions()
+		got, err := client.GetRun(ctx, tc.runID, tc.tailLines)
+		if err != nil {
+			t.Fatalf("GetRun(%s) error: %v", tc.runID, err)
+		}
+		if got.Phase != tc.wantPhase || got.Message != tc.wantMessage {
+			t.Fatalf("GetRun(%s) = (phase=%q, msg=%q), want (%q, %q)", tc.runID, got.Phase, got.Message, tc.wantPhase, tc.wantMessage)
+		}
+		if tc.wantLogTarget != "" {
+			if got.LogTail != "fake logs" {
+				t.Fatalf("GetRun(%s).LogTail = %q, want %q", tc.runID, got.LogTail, "fake logs")
+			}
+			assertPodLogAction(t, cs.Actions(), tc.wantLogTarget, int64(tc.tailLines))
 		}
 	}
 }
