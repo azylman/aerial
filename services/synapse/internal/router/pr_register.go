@@ -8,10 +8,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
@@ -115,8 +116,8 @@ func validateOwnedPRRegisterRequest(req *PRRegisterRequest, rawTargetID string) 
 // status for its cause: owner mismatch
 // 409, a bad or unresolvable target 400, anything else 500.
 func registerFailureResponse(err error) (int, string) {
-	if serr, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-		switch serr.Status {
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		switch int(ie.Code()) {
 		case http.StatusConflict:
 			return http.StatusConflict, "pr is owned by another agent"
 		case http.StatusBadRequest:
@@ -328,7 +329,7 @@ func (s *RouterServer) retryReadinessRestate(ctx context.Context, w http.Respons
 	if err != nil {
 		metrics.RecordRestateSend("RetryReadiness", "error")
 		status := 503
-		if serr, ok := errors.AsType[*restateingress.HTTPError](err); ok && serr.Status == http.StatusConflict {
+		if ie, ok := errors.AsType[ingress.Error](err); ok && int(ie.Code()) == http.StatusConflict {
 			status = http.StatusConflict
 		}
 		slog.WarnContext(ctx, "[synapse] [restate] readiness retry failed", "repo", repo, "pr", prNumber, "status", status, "error", err)

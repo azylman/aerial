@@ -16,12 +16,14 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	ingress "github.com/restatedev/sdk-go/ingress"
 	restateserver "github.com/restatedev/sdk-go/server"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
@@ -44,17 +46,18 @@ func dispatchCovenExtract(ctx context.Context, worker *Worker, targetAgent, thre
 		return nil
 	}
 
+	cleanIngress := strings.TrimRight(strings.TrimSpace(worker.RestateIngressURL()), "/")
+	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(worker.HTTPClient())))
 	scopedKey := config.ScopedThreadKey(targetAgent, threadID)
-	endpoint := fmt.Sprintf("%s/CovenThread/%s/Extract/send", worker.RestateIngressURL(), url.PathEscape(scopedKey))
 	req := ExtractJobRequest{
 		ThreadID: threadID,
 		Agent:    targetAgent,
 	}
-	var idempotencyKey string
+	var opts []ingress.SendOption
 	if len(msgKey) > 0 && strings.TrimSpace(msgKey[0]) != "" {
-		idempotencyKey = fmt.Sprintf("coven:extract:%s:%s", scopedKey, strings.TrimSpace(msgKey[0]))
+		opts = append(opts, restate.WithIdempotencyKey(fmt.Sprintf("coven:extract:%s:%s", scopedKey, strings.TrimSpace(msgKey[0]))))
 	}
-	_, err := restateingress.Post(ctx, worker.HTTPClient(), endpoint, idempotencyKey, req, 0)
+	_, err := ingress.ObjectSend[ExtractJobRequest](ic, "CovenThread", url.PathEscape(scopedKey), "Extract").Send(ctx, req, opts...)
 	return err
 }
 
@@ -282,23 +285,10 @@ const (
 	restateRegisterAttemptTimeout = 10 * time.Second
 )
 
-type restateDeploymentRequest struct {
-	URI   string `json:"uri"`
-	Force bool   `json:"force"`
-}
-
 // RegisterRestateDeployment registers coven's advertised Restate endpoint (CovenThread, CovenDreamer)
 // with the Restate admin API. force=true matches haro and prospera so a redeploy replaces the old revision.
 func RegisterRestateDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
-	cleanAdmin := strings.TrimRight(strings.TrimSpace(adminURL), "/")
-	cleanAdv := strings.TrimSpace(advertiseURL)
-	if cleanAdmin == "" || cleanAdv == "" {
-		return nil
-	}
-	if _, err := restateingress.Post(ctx, client, cleanAdmin+"/deployments", "", restateDeploymentRequest{URI: cleanAdv, Force: true}, 1024); err != nil {
-		return fmt.Errorf("register restate deployment at %s/deployments: %w", cleanAdmin, err)
-	}
-	return nil
+	return restateingress.RegisterDeployment(ctx, client, adminURL, advertiseURL)
 }
 
 // registerRestateUntilSuccess retries RegisterRestateDeployment with doubling backoff (capped at
@@ -378,16 +368,21 @@ func newExtractFn(cfg *config.Config, worker *Worker) func(context.Context, stri
 			cleanThread = strings.TrimSpace(threadID)
 		}
 		scopedKey := config.ScopedThreadKey(targetAgent, cleanThread)
-		endpoint := fmt.Sprintf("%s/CovenThread/%s/Extract/send", strings.TrimRight(cfg.RestateIngressURL, "/"), url.PathEscape(scopedKey))
-		req := ExtractJobRequest{
-			ThreadID: cleanThread,
-			Agent:    targetAgent,
-		}
+		cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
 		var client *http.Client
 		if worker != nil {
 			client = worker.HTTPClient()
 		}
-		_, postErr := restateingress.Post(extractCtx, client, endpoint, adminExtractIdempotencyKey(targetAgent, requestID), req, 0)
+		ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
+		req := ExtractJobRequest{
+			ThreadID: cleanThread,
+			Agent:    targetAgent,
+		}
+		var opts []ingress.SendOption
+		if key := adminExtractIdempotencyKey(targetAgent, requestID); key != "" {
+			opts = append(opts, restate.WithIdempotencyKey(key))
+		}
+		_, postErr := ingress.ObjectSend[ExtractJobRequest](ic, "CovenThread", url.PathEscape(scopedKey), "Extract").Send(extractCtx, req, opts...)
 		return postErr
 	}
 }

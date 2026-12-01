@@ -677,6 +677,9 @@ func TestToolHandler_ArmScheduleTick(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got = append(got, r.URL.Path+" key="+r.Header.Get("Idempotency-Key"))
 				w.WriteHeader(tc.status)
+				if tc.status >= 200 && tc.status < 300 {
+					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+				}
 			}))
 			t.Cleanup(srv.Close)
 			cfg := &config.Config{RestateIngressURL: srv.URL}

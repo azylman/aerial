@@ -370,6 +370,9 @@ func TestRestateSend(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.status)
+				if tc.status >= 200 && tc.status < 300 {
+					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+				}
 			}))
 			t.Cleanup(srv.Close)
 			cfg := Config{RestateURL: srv.URL}

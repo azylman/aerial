@@ -247,6 +247,9 @@ func TestHandleOneShotJob_ArmsSchedule(t *testing.T) {
 			ingress := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests = append(requests, r.URL.Path+" key="+r.Header.Get("Idempotency-Key"))
 				w.WriteHeader(tc.ingress)
+				if tc.ingress >= 200 && tc.ingress < 300 {
+					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+				}
 			}))
 			t.Cleanup(ingress.Close)
 			srv := NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:", RestateIngressURL: ingress.URL}, db))

@@ -223,7 +223,13 @@ func runSweepUnfinishedReportsTest(t *testing.T, tc sweepTestCase) {
 		receivedPaths = append(receivedPaths, r.URL.Path)
 		receivedKeys = append(receivedKeys, r.Header.Get("Idempotency-Key"))
 		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(tc.postStatus)
+		if tc.postStatus >= 200 && tc.postStatus < 300 {
+			_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+		} else {
+			_, _ = w.Write([]byte(`{"message":"restate error","code":500}`))
+		}
 	}))
 	defer srv.Close()
 
