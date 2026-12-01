@@ -1,0 +1,44 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restatekit",
+    srcs = [
+        "restatekit.go",
+        "tracing.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/restatekit",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/tracing",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "restatekit_test",
+    srcs = [
+        "restatekit_test.go",
+        "tracing_test.go",
+    ],
+    embed = [":restatekit"],
+    deps = [
+        "//pkg/restateingresstest",
+        "//pkg/restatetest",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)

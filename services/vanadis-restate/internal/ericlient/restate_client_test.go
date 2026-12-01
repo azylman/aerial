@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -266,6 +267,53 @@ func TestRestateEriClient_CancelDispatch(t *testing.T) {
 	}
 }
 
+func TestRestateEriClient_PromptKeyed(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		noRestate bool
+		thread    string
+		prompt    string
+		key       string
+		path      string
+		wantErr   string
+		wantCalls []string
+	}{
+		{
+			name: "restate enqueues on the thread session with occurrence key", thread: "th-1", prompt: "hello world", key: "occ-1", path: "/ThreadSession/th-1/Enqueue",
+			wantCalls: []string{"restate /ThreadSession/th-1/Enqueue key=prompt:th-1:" + deterministicPromptMessageID("th-1", "occ-1")},
+		},
+		{name: "blank thread is a noop", thread: " ", prompt: "hello", key: "occ-1"},
+		{name: "blank prompt is a noop", thread: "th-1", prompt: " ", key: "occ-1"},
+		{name: "blank key errors", thread: "th-1", prompt: "hello", key: " ", wantErr: "prompt idempotency key is required"},
+		{name: "no restate url errors", noRestate: true, thread: "th-1", prompt: "hello", key: "occ-1", wantErr: "restate url not configured"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"accepted"}`)
+			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
+			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil).PromptKeyed(context.Background(), tc.thread, tc.prompt, tc.key), tc.wantErr)
+			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
+		})
+	}
+
+	t.Run("distinct keys produce distinct headers and message ids while same key replays identically", func(t *testing.T) {
+		t.Parallel()
+		ingress, eri := restateClientFake(t, "/ThreadSession/th-1/Enqueue", 0, `{"status":"accepted"}`)
+		client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil)
+		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-1"))
+		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-1"))
+		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-2"))
+		calls := ingress.Calls()
+		require.Len(t, calls, 3)
+		assert.Equal(t, calls[0].IdempotencyKey, calls[1].IdempotencyKey)
+		assert.Equal(t, string(calls[0].Body), string(calls[1].Body))
+		assert.NotEqual(t, calls[0].IdempotencyKey, calls[2].IdempotencyKey)
+		assert.NotEqual(t, string(calls[0].Body), string(calls[2].Body))
+	})
+}
+
 func TestRestateEriClient_Prompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -446,6 +494,9 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	if err := nilClient.Prompt(ctx, "th1", "p"); err == nil {
 		t.Error("expected error on nil client Prompt")
 	}
+	if err := nilClient.PromptKeyed(ctx, "th1", "p", "k"); err == nil {
+		t.Error("expected error on nil client PromptKeyed")
+	}
 	if _, err := nilClient.Widget(ctx, StatusWidgetRequest{}); err == nil {
 		t.Error("expected error on nil client Widget")
 	}
@@ -484,7 +535,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 		noRestate bool
 		status    int
 		body      string
-		wantResp  eriwire.ClaimChecklistHandoffResponse
+		wantResp  cardwire.ClaimChecklistHandoffResponse
 		wantErr   string
 		wantCalls []string
 		wantReq   string
@@ -495,7 +546,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			buildID:  "b-1",
 			status:   http.StatusOK,
 			body:     claimedBody,
-			wantResp: eriwire.ClaimChecklistHandoffResponse{
+			wantResp: cardwire.ClaimChecklistHandoffResponse{
 				Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027",
 				Items: []string{"Step 1", "Step 2"}, StartedAt: started,
 			},
@@ -509,7 +560,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			buildID:   "b-2",
 			status:    http.StatusOK,
 			body:      `{"claimed":false}`,
-			wantResp:  eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantResp:  cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 			wantCalls: []string{"restate /ThreadSession-calibarn/th-2/ClaimChecklistHandoff key=handoff:b-2"},
 			wantReq:   `{"build_id":"b-2"}`,
 		},
@@ -835,7 +886,7 @@ func TestRestateEriClient_Cards(t *testing.T) {
 	defer srv.Close()
 
 	c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client())
-	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", eriwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
+	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", cardwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
 	if err != nil {
 		t.Fatalf("UpsertCard err = %v", err)
 	}
@@ -843,7 +894,7 @@ func TestRestateEriClient_Cards(t *testing.T) {
 		t.Fatalf("UpsertCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
 	}
 
-	msgID, err = c.SinkCard(context.Background(), "turn:t-1", eriwire.SinkCardRequest{Source: "vanadis-restate"})
+	msgID, err = c.SinkCard(context.Background(), "turn:t-1", cardwire.SinkCardRequest{Source: "vanadis-restate"})
 	if err != nil {
 		t.Fatalf("SinkCard err = %v", err)
 	}
@@ -851,10 +902,10 @@ func TestRestateEriClient_Cards(t *testing.T) {
 		t.Fatalf("SinkCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
 	}
 
-	if _, err := c.UpsertCard(context.Background(), "build:fail", eriwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
+	if _, err := c.UpsertCard(context.Background(), "build:fail", cardwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
 		t.Fatal("expected error for 503 UpsertCard")
 	}
-	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", eriwire.UpsertCardRequest{}); err == nil {
+	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", cardwire.UpsertCardRequest{}); err == nil {
 		t.Fatal("expected error when eriURL is empty")
 	}
 }

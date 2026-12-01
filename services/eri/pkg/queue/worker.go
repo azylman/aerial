@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -80,9 +81,6 @@ type turnExecution struct {
 }
 
 func (te *turnExecution) touchSessionIDLocked(id string) {
-	if te == nil {
-		return
-	}
 	s := strings.TrimSpace(id)
 	if s == "" {
 		return
@@ -93,16 +91,13 @@ func (te *turnExecution) touchSessionIDLocked(id string) {
 }
 
 func (te *turnExecution) touchedSessionIDs() []string {
-	if te == nil {
-		return nil
-	}
 	te.activeSessionMu.Lock()
 	defer te.activeSessionMu.Unlock()
 	return slices.Clone(te.touchedSessions)
 }
 
 func (te *turnExecution) enqueueTranscriptPublish() {
-	if te == nil || te.pool == nil {
+	if te.pool == nil {
 		return
 	}
 	for _, sid := range te.touchedSessionIDs() {
@@ -147,18 +142,12 @@ func (te *turnExecution) isInterrupted() bool {
 }
 
 func (te *turnExecution) setInterruptReason(reason string) {
-	if te == nil {
-		return
-	}
 	te.activeSessionMu.Lock()
 	te.interruptReason = reason
 	te.activeSessionMu.Unlock()
 }
 
 func (te *turnExecution) getInterruptReason() string {
-	if te == nil {
-		return ""
-	}
 	te.activeSessionMu.Lock()
 	defer te.activeSessionMu.Unlock()
 	return te.interruptReason
@@ -878,12 +867,12 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := ingress.ObjectSend[eriwire.ChecklistHandoffRecordRequest](
+	_, err := ingress.ObjectSend[cardwire.ChecklistHandoffRecordRequest](
 		client,
 		url.PathEscape(eriwire.ThreadSessionServiceName(agentName)),
 		url.PathEscape(threadID),
-		eriwire.HandlerRecordChecklist,
-	).Send(ctx, eriwire.ChecklistHandoffRecordRequest{
+		cardwire.HandlerRecordChecklist,
+	).Send(ctx, cardwire.ChecklistHandoffRecordRequest{
 		TurnID:    turnID,
 		CardKey:   snap.CardKey,
 		ChannelID: snap.ChannelID,

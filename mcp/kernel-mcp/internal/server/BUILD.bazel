@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "cdp.go",
+        "server.go",
+    ],
+    importpath = "github.com/azylman/aerial/mcp/kernel-mcp/internal/server",
+    visibility = ["//mcp/kernel-mcp:__subpackages__"],
+    deps = [
+        "//mcp/kernel-mcp/internal/config",
+        "//pkg/httpkit",
+        "//pkg/mcpkit/server",
+        "//pkg/tracing",
+        "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "cdp_test.go",
+        "server_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//mcp/kernel-mcp/internal/config",
+        "//pkg/httpkittest",
+        "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

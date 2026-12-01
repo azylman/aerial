@@ -1,0 +1,50 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "pgutil",
+    srcs = [
+        "dsn.go",
+        "pgutil.go",
+        "pool.go",
+        "sqlopen.go",
+        "tls_reload.go",
+        "tracer.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/pgutil",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_jackc_pgx_v5//stdlib:go_default_library",
+        "@io_opentelemetry_go_otel//attribute:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "pgutil_test",
+    srcs = [
+        "dsn_test.go",
+        "goleak_test.go",
+        "pgutil_test.go",
+        "pool_test.go",
+        "sqlopen_test.go",
+        "tls_reload_test.go",
+        "tracer_test.go",
+    ],
+    embed = [":pgutil"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/pgtest",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)

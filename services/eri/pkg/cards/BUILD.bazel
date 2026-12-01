@@ -1,0 +1,39 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "cards",
+    srcs = [
+        "consumer.go",
+        "store.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/cards",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/cardwire",
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "cards_test",
+    srcs = [
+        "autosink_test.go",
+        "consumer_test.go",
+        "dedup_test.go",
+        "store_test.go",
+    ],
+    embed = [":cards"],
+    deps = [
+        "//pkg/cardwire",
+        "//pkg/pgtest",
+        "//pkg/pubsub",
+        "//services/eri/pkg/db",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_nats_io_nats_go//:go_default_library",
+    ],
+)

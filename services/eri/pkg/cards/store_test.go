@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 )
 
 func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
@@ -13,15 +13,15 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	store := newTestCardStore(t)
 	ctx := context.Background()
 
-	_, err := store.UpsertCard(ctx, "build:guard-1", eriwire.UpsertCardRequest{
+	_, err := store.UpsertCard(ctx, "build:guard-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-1",
 		Header:    "### Build",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:   "chunk:c1",
 				Position:  1000,
-				Stage:     eriwire.CardStageInProgress,
+				Stage:     cardwire.CardStageInProgress,
 				Label:     "Chunk 1",
 				ProseLine: "Running tests",
 				ToolLine:  "⚡ Executing `go test`...",
@@ -33,9 +33,9 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	}
 
 	// 1. Mid-chunk PUT with empty prose_line/tool_line preserves existing live lines.
-	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", eriwire.UpsertCardStepRequest{
+	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", cardwire.UpsertCardStepRequest{
 		Position:  1000,
-		Stage:     eriwire.CardStageInProgress,
+		Stage:     cardwire.CardStageInProgress,
 		Label:     "Chunk 1 (updated)",
 		ProseLine: "",
 		ToolLine:  "",
@@ -55,9 +55,9 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	}
 
 	// 2. PUT transitioning to terminal done clears prose_line/tool_line.
-	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", eriwire.UpsertCardStepRequest{
+	_, err = store.UpsertStep(ctx, "build:guard-1", "chunk:c1", cardwire.UpsertCardStepRequest{
 		Position:  1000,
-		Stage:     eriwire.CardStageDone,
+		Stage:     cardwire.CardStageDone,
 		Label:     "Chunk 1",
 		ProseLine: "should be cleared",
 		ToolLine:  "should be cleared",
@@ -76,7 +76,7 @@ func TestSQLStore_StepWriteConflictGuards(t *testing.T) {
 	// 3. Late PATCH after terminal done ignores prose_line/tool_line updates.
 	lateProse := "Late prose update"
 	lateTool := "⚡ Late tool..."
-	_, err = store.PatchStep(ctx, "build:guard-1", "chunk:c1", eriwire.PatchCardStepRequest{
+	_, err = store.PatchStep(ctx, "build:guard-1", "chunk:c1", cardwire.PatchCardStepRequest{
 		ProseLine: &lateProse,
 		ToolLine:  &lateTool,
 	})
@@ -97,15 +97,15 @@ func TestSQLStore_UpsertCardClearLinesOnInterruptedStep(t *testing.T) {
 	store := newTestCardStore(t)
 	ctx := context.Background()
 
-	_, err := store.UpsertCard(ctx, "turn:interrupt-1", eriwire.UpsertCardRequest{
+	_, err := store.UpsertCard(ctx, "turn:interrupt-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-1",
 		Header:    "### ⚡ Working",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:   "prep:0",
 				Position:  0,
-				Stage:     eriwire.CardStageInProgress,
+				Stage:     cardwire.CardStageInProgress,
 				Label:     "Step 1",
 				ProseLine: "Investigating",
 				ToolLine:  "⚡ Reading logs...",
@@ -115,15 +115,15 @@ func TestSQLStore_UpsertCardClearLinesOnInterruptedStep(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UpsertCard active: %v", err)
 	}
-	_, err = store.UpsertCard(ctx, "turn:interrupt-1", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:interrupt-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-1",
 		Header:    "### ❌ Interrupted",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:    "prep:0",
 				Position:   0,
-				Stage:      eriwire.CardStageInProgress,
+				Stage:      cardwire.CardStageInProgress,
 				Label:      "Step 1",
 				ClearLines: true,
 			},
@@ -150,21 +150,21 @@ func TestSQLStore_UpsertCardPruneMissingSteps(t *testing.T) {
 	ctx := context.Background()
 	startedAt := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
 
-	_, err := store.UpsertCard(ctx, "build:prune-1", eriwire.UpsertCardRequest{
+	_, err := store.UpsertCard(ctx, "build:prune-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-1",
 		Header:    "### Build",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:  "prep:0",
 				Position: 0,
-				Stage:    eriwire.CardStageDone,
+				Stage:    cardwire.CardStageDone,
 				Label:    "Author plan",
 			},
 			{
 				StepKey:   "chunk:c1",
 				Position:  1000,
-				Stage:     eriwire.CardStageInProgress,
+				Stage:     cardwire.CardStageInProgress,
 				Label:     "Chunk 1",
 				ProseLine: "Running tests",
 				ToolLine:  "⚡ Executing `bazel test`...",
@@ -173,7 +173,7 @@ func TestSQLStore_UpsertCardPruneMissingSteps(t *testing.T) {
 			{
 				StepKey:  "chunk:c2",
 				Position: 1001,
-				Stage:    eriwire.CardStagePending,
+				Stage:    cardwire.CardStagePending,
 				Label:    "Chunk 2 (removed)",
 			},
 		},
@@ -183,22 +183,22 @@ func TestSQLStore_UpsertCardPruneMissingSteps(t *testing.T) {
 	}
 
 	// PruneMissingSteps removes chunk:c2 while keeping prep:0 and chunk:c1's live fields.
-	_, err = store.UpsertCard(ctx, "build:prune-1", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "build:prune-1", cardwire.UpsertCardRequest{
 		Agent:             "aerial",
 		ChannelID:         "ch-1",
 		Header:            "### Build",
 		PruneMissingSteps: true,
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:  "prep:0",
 				Position: 0,
-				Stage:    eriwire.CardStageDone,
+				Stage:    cardwire.CardStageDone,
 				Label:    "Author plan",
 			},
 			{
 				StepKey:  "chunk:c1",
 				Position: 1000,
-				Stage:    eriwire.CardStageInProgress,
+				Stage:    cardwire.CardStageInProgress,
 				Label:    "Chunk 1",
 			},
 		},
@@ -229,7 +229,7 @@ func TestSQLStore_UpsertCardPruneMissingSteps(t *testing.T) {
 	}
 
 	// PruneMissingSteps with empty Steps clears all remaining steps.
-	_, err = store.UpsertCard(ctx, "build:prune-1", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "build:prune-1", cardwire.UpsertCardRequest{
 		Agent:             "aerial",
 		ChannelID:         "ch-1",
 		Header:            "### Build",

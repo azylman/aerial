@@ -1,0 +1,64 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "mcp",
+    srcs = [
+        "checklist.go",
+        "dispatcher.go",
+        "otellogs.go",
+        "shaping.go",
+        "traceproxy.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/mcp",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/mcpkit/client",
+        "//pkg/tracing",
+        "//services/eri/pkg/env",
+        "//services/eri/pkg/guard",
+        "//services/eri/pkg/metrics",
+        "//services/eri/pkg/runner",
+        "@com_github_itchyny_gojq//:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//attribute:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+        "@org_golang_x_sync//errgroup:go_default_library",
+    ],
+)
+
+go_test(
+    name = "mcp_test",
+    srcs = [
+        "checklist_test.go",
+        "dispatcher_test.go",
+        "goleak_test.go",
+        "otellogs_internal_test.go",
+        "otellogs_test.go",
+        "shaping_internal_test.go",
+        "shaping_test.go",
+        "traceproxy_internal_test.go",
+        "traceproxy_test.go",
+    ],
+    embed = [":mcp"],
+    deps = [
+        "//pkg/mcpkit/server",
+        "//services/eri/pkg/env",
+        "//services/eri/pkg/guard",
+        "//services/eri/pkg/runner",
+        "@com_github_itchyny_gojq//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

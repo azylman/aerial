@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -692,7 +693,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		name                string
 		active              *ActiveTurn
 		existing            *threadChecklistHandoff
-		req                 eriwire.ChecklistHandoffRecordRequest
+		req                 cardwire.ChecklistHandoffRecordRequest
 		wantCode            int
 		wantTurnID          string
 		wantMsgID           string
@@ -705,17 +706,17 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 	}{
 		{
 			name:     "EmptyTurnIDReturns400",
-			req:      eriwire.ChecklistHandoffRecordRequest{MessageID: "msg-1"},
+			req:      cardwire.ChecklistHandoffRecordRequest{MessageID: "msg-1"},
 			wantCode: http.StatusBadRequest,
 		},
 		{
 			name:     "EmptyMessageIDReturns400",
-			req:      eriwire.ChecklistHandoffRecordRequest{TurnID: "t1"},
+			req:      cardwire.ChecklistHandoffRecordRequest{TurnID: "t1"},
 			wantCode: http.StatusBadRequest,
 		},
 		{
 			name:          "RecordsActiveChecklistWithDefaultChannel",
-			req:           eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
+			req:           cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{" One ", "", "Two"}, StartedAt: startedAt},
 			wantTurnID:    "t1",
 			wantMsgID:     "msg-1",
 			wantChan:      tcKey,
@@ -724,7 +725,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		},
 		{
 			name:       "RecordsFinishedChecklistSetsFinishedAt",
-			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", ChannelID: "chan-custom", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			req:        cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", ChannelID: "chan-custom", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
 			wantTurnID: "t1",
 			wantMsgID:  "msg-1",
 			wantChan:   "chan-custom",
@@ -734,7 +735,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		{
 			name:                "PreservesExistingFinishedAtForSameTurn",
 			existing:            &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-1", FinishedAt: startedAt},
-			req:                 eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
+			req:                 cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-1", Items: []string{"One"}, Finished: true},
 			wantTurnID:          "t1",
 			wantMsgID:           "msg-1",
 			wantChan:            tcKey,
@@ -745,7 +746,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		{
 			name:       "NewTurnIDReplacesPriorChecklist",
 			existing:   &threadChecklistHandoff{TurnID: "t-old", MessageID: "msg-old", ClaimedByBuildID: "build-old"},
-			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t-new", MessageID: "msg-new"},
+			req:        cardwire.ChecklistHandoffRecordRequest{TurnID: "t-new", MessageID: "msg-new"},
 			wantTurnID: "t-new",
 			wantMsgID:  "msg-new",
 			wantChan:   tcKey,
@@ -753,7 +754,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 		{
 			name:       "AlreadyClaimedTurnIsNotOverwritten",
 			existing:   &threadChecklistHandoff{TurnID: "t1", ChannelID: tcKey, MessageID: "msg-claimed", Items: []string{"Keep"}, ClaimedByBuildID: "build-1"},
-			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-updated", Finished: true},
+			req:        cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-updated", Finished: true},
 			wantTurnID: "t1",
 			wantMsgID:  "msg-claimed",
 			wantChan:   tcKey,
@@ -764,7 +765,7 @@ func TestThreadCoordinator_RecordChecklist(t *testing.T) {
 			name:       "StaleTurnIgnoredWhileNewerTurnActive",
 			active:     &ActiveTurn{TurnID: "t2", ItemIDs: []string{"m2"}},
 			existing:   &threadChecklistHandoff{TurnID: "t2", ChannelID: tcKey, MessageID: "msg-t2", Items: []string{"Active"}},
-			req:        eriwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-stale", Finished: true},
+			req:        cardwire.ChecklistHandoffRecordRequest{TurnID: "t1", MessageID: "msg-stale", Finished: true},
 			wantTurnID: "t2",
 			wantMsgID:  "msg-t2",
 			wantChan:   tcKey,
@@ -809,63 +810,63 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 	tests := []struct {
 		name         string
 		existing     *threadChecklistHandoff
-		req          eriwire.ClaimChecklistHandoffRequest
+		req          cardwire.ClaimChecklistHandoffRequest
 		attachLive   bool
 		wantCode     int
-		wantResp     eriwire.ClaimChecklistHandoffResponse
+		wantResp     cardwire.ClaimChecklistHandoffResponse
 		wantDetached bool
 		wantCleared  bool
 	}{
 		{
 			name:     "EmptyBuildIDReturns400",
-			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "   "},
+			req:      cardwire.ClaimChecklistHandoffRequest{BuildID: "   "},
 			wantCode: http.StatusBadRequest,
 		},
 		{
 			name:     "NoChecklistReturnsUnclaimed",
-			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			req:      cardwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
+			wantResp: cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 		},
 		{
 			name:         "CardKeyWithoutMessageIDReturnsUnclaimedWithoutDetaching",
 			existing:     &threadChecklistHandoff{TurnID: "t-pending-delivery", CardKey: "turn:t-pending-delivery", ChannelID: tcKey, Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
-			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-pending"},
+			req:          cardwire.ClaimChecklistHandoffRequest{BuildID: "build-pending"},
 			attachLive:   true,
-			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantResp:     cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 			wantDetached: false,
 		},
 		{
 			name:         "ActiveTurnClaimsAndDetachesLiveUpdater",
 			existing:     &threadChecklistHandoff{TurnID: "t-live", ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, StartedAt: startedAt},
-			req:          eriwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
+			req:          cardwire.ClaimChecklistHandoffRequest{BuildID: "build-1"},
 			attachLive:   true,
-			wantResp:     eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Inspect"}, {Stage: progresscard.StageDone, Label: "Build"}}, StartedAt: startedAt},
+			wantResp:     cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-live", Items: []string{"Inspect", "Build"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Inspect"}, {Stage: progresscard.StageDone, Label: "Build"}}, StartedAt: startedAt},
 			wantDetached: true,
 		},
 		{
 			name:     "PostTurnWithinWindowClaimsSuccessfully",
 			existing: &threadChecklistHandoff{TurnID: "t-done", ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, StartedAt: startedAt, FinishedAt: now.Add(-30 * time.Second)},
-			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-2"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}}, StartedAt: startedAt},
+			req:      cardwire.ClaimChecklistHandoffRequest{BuildID: "build-2"},
+			wantResp: cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-done", Items: []string{"Step 1"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step 1"}}, StartedAt: startedAt},
 		},
 		{
 			name:        "PostTurnExpiredReturnsUnclaimedAndClears",
 			existing:    &threadChecklistHandoff{TurnID: "t-exp", ChannelID: tcKey, MessageID: "msg-exp", FinishedAt: now.Add(-3 * time.Minute)},
-			req:         eriwire.ClaimChecklistHandoffRequest{BuildID: "build-3"},
-			wantResp:    eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			req:         cardwire.ClaimChecklistHandoffRequest{BuildID: "build-3"},
+			wantResp:    cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 			wantCleared: true,
 		},
 		{
 			name:     "IdempotentReplaySameBuildReturnsClaimed",
 			existing: &threadChecklistHandoff{TurnID: "t-rep", ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, StartedAt: startedAt, ClaimedByBuildID: "build-4"},
-			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-4"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "One"}}, StartedAt: startedAt},
+			req:      cardwire.ClaimChecklistHandoffRequest{BuildID: "build-4"},
+			wantResp: cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: tcKey, MessageID: "msg-rep", Items: []string{"One"}, Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "One"}}, StartedAt: startedAt},
 		},
 		{
 			name:     "SecondBuildRejected",
 			existing: &threadChecklistHandoff{TurnID: "t-busy", ChannelID: tcKey, MessageID: "msg-busy", ClaimedByBuildID: "build-owner"},
-			req:      eriwire.ClaimChecklistHandoffRequest{BuildID: "build-other"},
-			wantResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			req:      cardwire.ClaimChecklistHandoffRequest{BuildID: "build-other"},
+			wantResp: cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 		},
 	}
 	for _, tc := range tests {

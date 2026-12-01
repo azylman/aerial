@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "egressscan",
+    srcs = ["handler.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/egressscan",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/sanitizer",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/guard",
+    ],
+)
+
+go_test(
+    name = "egressscan_test",
+    srcs = ["handler_test.go"],
+    embed = [":egressscan"],
+    deps = [
+        "//pkg/sanitizer",
+        "//services/eri/pkg/config",
+    ],
+)

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 )
@@ -120,14 +121,15 @@ type EriClient interface {
 	DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error
 	CancelDispatch(ctx context.Context, chunkID string) error
 	Prompt(ctx context.Context, threadID, prompt string) error
+	PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error
 	Widget(ctx context.Context, req StatusWidgetRequest) (string, error)
 	// DeleteWidget removes a status widget message posted by agent. A message
 	// that is already gone is a success.
 	DeleteWidget(ctx context.Context, agent, channelID, messageID string) error
-	UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error)
-	SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error)
+	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error)
+	SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error)
 	Message(ctx context.Context, channelID, content string) error
-	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error)
+	ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error)
 }
 
 func deterministicPromptMessageID(threadID, prompt string) string {

@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "kernel-mcp_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/mcp/kernel-mcp",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//mcp/kernel-mcp/internal/config",
+        "//mcp/kernel-mcp/internal/server",
+        "//pkg/httpkit",
+        "//pkg/tracing",
+    ],
+)
+
+go_binary(
+    name = "kernel-mcp",
+    embed = [":kernel-mcp_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "kernel-mcp_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":kernel-mcp_lib"],
+    deps = [
+        "//mcp/kernel-mcp/internal/config",
+        "//pkg/hermetictest",
+    ],
+)

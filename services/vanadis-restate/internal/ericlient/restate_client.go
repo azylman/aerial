@@ -18,6 +18,7 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/agent"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -246,6 +247,28 @@ func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) 
 	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
 }
 
+// PromptKeyed enqueues a prompt turn on the effective agent's ThreadSession
+// keyed by a caller-supplied occurrence idempotency key so distinct occurrences
+// with identical prompt text are never deduplicated against an earlier wake.
+func (c *RestateEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
+	if c == nil {
+		return errors.New("restate eri client is nil")
+	}
+	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
+	if cleanThreadID == "" || cleanPrompt == "" {
+		return nil
+	}
+	if c.restateURL == "" {
+		return errors.New("restate url not configured")
+	}
+	if cleanKey == "" {
+		return errors.New("prompt idempotency key is required")
+	}
+
+	msgID := deterministicPromptMessageID(cleanThreadID, cleanKey)
+	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
+}
+
 // enqueueThreadPrompt enqueues one prompt turn on agent's ThreadSession
 // Virtual Object keyed by the thread.
 func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, msgID, idempotencyKey string) error {
@@ -438,26 +461,26 @@ func (c *RestateEriClient) Message(ctx context.Context, channelID, content strin
 
 // ClaimChecklistHandoff claims a thread's recorded checklist card for buildID
 // via ThreadSession/ClaimChecklistHandoff.
-func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error) {
+func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error) {
 	if c == nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, errors.New("restate eri client is nil")
+		return cardwire.ClaimChecklistHandoffResponse{}, errors.New("restate eri client is nil")
 	}
 	cleanThreadID, cleanBuildID := strings.TrimSpace(threadID), strings.TrimSpace(buildID)
 	if cleanThreadID == "" || cleanBuildID == "" {
-		return eriwire.ClaimChecklistHandoffResponse{}, nil
+		return cardwire.ClaimChecklistHandoffResponse{}, nil
 	}
 	if c.ingressClient == nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, errRestateNotConfigured
+		return cardwire.ClaimChecklistHandoffResponse{}, errRestateNotConfigured
 	}
 	svc := ThreadSessionServiceName(c.effectiveAgent(ctx))
-	res, err := ingress.Object[eriwire.ClaimChecklistHandoffRequest, eriwire.ClaimChecklistHandoffResponse](
+	res, err := ingress.Object[cardwire.ClaimChecklistHandoffRequest, cardwire.ClaimChecklistHandoffResponse](
 		c.ingressClient,
 		url.PathEscape(svc),
 		url.PathEscape(cleanThreadID),
-		eriwire.HandlerClaimChecklistHandoff,
-	).Request(ctx, eriwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID}, restateRequestOpts("handoff:"+cleanBuildID)...)
+		cardwire.HandlerClaimChecklistHandoff,
+	).Request(ctx, cardwire.ClaimChecklistHandoffRequest{BuildID: cleanBuildID}, restateRequestOpts("handoff:"+cleanBuildID)...)
 	if err != nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, mapRestateIngressError("claim checklist handoff", err)
+		return cardwire.ClaimChecklistHandoffResponse{}, mapRestateIngressError("claim checklist handoff", err)
 	}
 	return res, nil
 }
@@ -501,7 +524,7 @@ func (c *RestateEriClient) doCardJSON(ctx context.Context, method, path string, 
 }
 
 // UpsertCard calls PUT /internal/cards/{card_key} on eri.
-func (c *RestateEriClient) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+func (c *RestateEriClient) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error) {
 	if c != nil && strings.TrimSpace(req.Agent) == "" {
 		req.Agent = c.effectiveAgent(ctx)
 	}
@@ -509,6 +532,6 @@ func (c *RestateEriClient) UpsertCard(ctx context.Context, cardKey string, req e
 }
 
 // SinkCard calls POST /internal/cards/{card_key}/sink on eri.
-func (c *RestateEriClient) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+func (c *RestateEriClient) SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error) {
 	return c.doCardJSON(ctx, http.MethodPost, "/internal/cards/"+url.PathEscape(strings.TrimSpace(cardKey))+"/sink", req)
 }
