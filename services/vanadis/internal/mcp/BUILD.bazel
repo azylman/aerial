@@ -1,0 +1,42 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "mcp",
+    srcs = [
+        "action_retry.go",
+        "mcp.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/mcp",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/discordutil",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/strutil",
+        "//services/vanadis/internal/model",
+        "//services/vanadis/internal/restate",
+        "//services/vanadis/internal/store",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "mcp_test",
+    srcs = [
+        "auth_test.go",
+        "mcp_test.go",
+    ],
+    embed = [":mcp"],
+    deps = [
+        "//pkg/k8sauth",
+        "//pkg/k8sauthtest",
+        "//services/vanadis/internal/config",
+        "//services/vanadis/internal/model",
+        "//services/vanadis/internal/restate",
+        "//services/vanadis/internal/store",
+        "//services/vanadis/internal/storetest",
+    ],
+)

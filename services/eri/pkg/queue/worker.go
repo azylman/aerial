@@ -81,9 +81,6 @@ type turnExecution struct {
 }
 
 func (te *turnExecution) touchSessionIDLocked(id string) {
-	if te == nil {
-		return
-	}
 	s := strings.TrimSpace(id)
 	if s == "" {
 		return
@@ -94,16 +91,13 @@ func (te *turnExecution) touchSessionIDLocked(id string) {
 }
 
 func (te *turnExecution) touchedSessionIDs() []string {
-	if te == nil {
-		return nil
-	}
 	te.activeSessionMu.Lock()
 	defer te.activeSessionMu.Unlock()
 	return slices.Clone(te.touchedSessions)
 }
 
 func (te *turnExecution) enqueueTranscriptPublish() {
-	if te == nil || te.pool == nil {
+	if te.pool == nil {
 		return
 	}
 	for _, sid := range te.touchedSessionIDs() {
@@ -148,18 +142,12 @@ func (te *turnExecution) isInterrupted() bool {
 }
 
 func (te *turnExecution) setInterruptReason(reason string) {
-	if te == nil {
-		return
-	}
 	te.activeSessionMu.Lock()
 	te.interruptReason = reason
 	te.activeSessionMu.Unlock()
 }
 
 func (te *turnExecution) getInterruptReason() string {
-	if te == nil {
-		return ""
-	}
 	te.activeSessionMu.Lock()
 	defer te.activeSessionMu.Unlock()
 	return te.interruptReason

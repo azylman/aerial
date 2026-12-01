@@ -331,6 +331,15 @@ func (e *Executor) DispatchWakePrompt(ctx context.Context, threadID, wakePrompt 
 	return e.EriClient.Prompt(ctx, threadID, wakePrompt)
 }
 
+// DispatchWakePromptKeyed dispatches a prompt to a Discord thread with an
+// explicit occurrence-scoped idempotency key.
+func (e *Executor) DispatchWakePromptKeyed(ctx context.Context, threadID, wakePrompt, idempotencyKey string) error {
+	if e == nil || e.EriClient == nil {
+		return nil
+	}
+	return e.EriClient.PromptKeyed(ctx, threadID, wakePrompt, idempotencyKey)
+}
+
 // DispatchSilentWakePrompt wakes a thread via Eri /dispatch so the turn runs
 // as a background dispatch whose final text is not delivered to Discord.
 // The occurrence discriminator (e.g. the source event's OccurredAt) keeps

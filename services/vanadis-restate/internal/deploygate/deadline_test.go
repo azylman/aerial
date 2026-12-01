@@ -161,6 +161,8 @@ func (*fakeEriClient) CancelDispatch(context.Context, string) error { return nil
 
 func (*fakeEriClient) Prompt(context.Context, string, string) error { return nil }
 
+func (*fakeEriClient) PromptKeyed(context.Context, string, string, string) error { return nil }
+
 func (*fakeEriClient) Widget(context.Context, executor.StatusWidgetRequest) (string, error) {
 	return "", nil
 }

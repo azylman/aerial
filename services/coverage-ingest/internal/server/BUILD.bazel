@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "ingest.go",
+        "server.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/coverage-ingest/internal/server",
+    visibility = ["//services/coverage-ingest:__subpackages__"],
+    deps = [
+        "//pkg/pgutil",
+        "//services/coverage-ingest/internal/config",
+        "//services/coverage-ingest/internal/store",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = ["server_test.go"],
+    embed = [":server"],
+    deps = [
+        "//services/coverage-ingest/internal/config",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

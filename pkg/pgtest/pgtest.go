@@ -35,7 +35,7 @@ const (
 	// templateDB holds the loaded schema every test database is cloned from.
 	templateDB = "pgtest_template"
 	// runnerHint names where the CI image installs the server.
-	runnerHint = "install postgresql-19 and postgresql-19-pgvector as in services/github-runner/Dockerfile"
+	runnerHint = "install postgresql-19 and postgresql-19-pgvector as in images/base/github-runner.Dockerfile"
 )
 
 // active is the server Main started for this test binary.

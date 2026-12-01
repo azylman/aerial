@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "prwire",
+    srcs = [
+        "checks.go",
+        "imagetag.go",
+        "keys.go",
+        "prwire.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/prwire",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/pubsub",
+        "//pkg/strutil",
+    ],
+)
+
+go_test(
+    name = "prwire_test",
+    srcs = [
+        "checks_test.go",
+        "imagetag_test.go",
+        "keys_test.go",
+        "prwire_test.go",
+    ],
+    embed = [":prwire"],
+    deps = ["//pkg/pubsub"],
+)

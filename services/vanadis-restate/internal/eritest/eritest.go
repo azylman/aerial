@@ -41,6 +41,8 @@ type Client struct {
 	CancelAgent     string
 	LastThreadID    string
 	LastPrompt      string
+	LastPromptKey   string
+	PromptKeys      []string
 	LastWidget      *ericlient.StatusWidgetRequest
 	LastWidgetCtx   context.Context //nolint:containedctx // test double records call arguments
 	LastCardKey     string
@@ -98,6 +100,15 @@ func (c *Client) CancelDispatch(ctx context.Context, chunkID string) error {
 func (c *Client) Prompt(_ context.Context, threadID, prompt string) error {
 	c.LastThreadID = threadID
 	c.LastPrompt = prompt
+	return c.PromptErr
+}
+
+// PromptKeyed records threadID, prompt, and idempotencyKey, then returns PromptErr.
+func (c *Client) PromptKeyed(_ context.Context, threadID, prompt, idempotencyKey string) error {
+	c.LastThreadID = threadID
+	c.LastPrompt = prompt
+	c.LastPromptKey = idempotencyKey
+	c.PromptKeys = append(c.PromptKeys, idempotencyKey)
 	return c.PromptErr
 }
 

@@ -76,6 +76,14 @@ func (m *mockEriClient) Prompt(ctx context.Context, threadID, prompt string) err
 	return err
 }
 
+func (m *mockEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
+	err := m.Client.PromptKeyed(ctx, threadID, prompt, idempotencyKey)
+	if m.promptFn != nil {
+		return m.promptFn(ctx, threadID, prompt)
+	}
+	return err
+}
+
 func (m *mockEriClient) Widget(ctx context.Context, req executor.StatusWidgetRequest) (string, error) {
 	id, err := m.Client.Widget(ctx, req)
 	if m.widgetFn != nil {

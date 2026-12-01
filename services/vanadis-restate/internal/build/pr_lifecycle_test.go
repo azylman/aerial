@@ -48,7 +48,7 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 	boErr := NewBuildObject("", nil).WithAuthority(st, execErr)
 
 	// notifyBuildTerminal error branches
-	synced, termErr := boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG")
+	synced, termErr := boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG", "")
 	assert.False(t, synced)
 	assert.Error(t, termErr)
 
