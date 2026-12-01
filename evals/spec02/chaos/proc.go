@@ -18,7 +18,13 @@ import (
 	"time"
 )
 
-const defaultHealthTimeout = 15 * time.Second
+const (
+	defaultHealthTimeout = 15 * time.Second
+	defaultStartStagger  = 250 * time.Millisecond
+	defaultMultiSettle   = 150 * time.Millisecond
+)
+
+var errProcessExitedEarly = errors.New("process exited before becoming healthy")
 
 // ProcessConfig configures a single Forge process replica (one or more co-launched binaries).
 type ProcessConfig struct {
@@ -34,6 +40,7 @@ type ProcessConfig struct {
 	RestateAdminURL     string
 	ExtraEnv            []string
 	HealthTimeout       time.Duration
+	StartStagger        time.Duration
 	HTTPClient          *http.Client
 }
 
@@ -141,6 +148,56 @@ func StartProcess(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 
 	env := buildProcessEnv(cfg)
 	baseURL := "http://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(cfg.HTTPPort))
+
+	timeout := cfg.HealthTimeout
+	if timeout <= 0 {
+		timeout = defaultHealthTimeout
+	}
+	healthCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	stagger := resolveStartStagger(len(paths), cfg.StartStagger)
+	maxAttempts := 1
+	if len(paths) > 1 {
+		maxAttempts = 2
+	}
+
+	var lastErr error
+	for range maxAttempts {
+		h, err := startProcessAttempt(ctx, healthCtx, cfg, paths, env, baseURL, stagger)
+		if err == nil {
+			return h, nil
+		}
+		if lastErr != nil {
+			err = errors.Join(lastErr, err)
+		}
+		lastErr = err
+		if !errors.Is(err, errProcessExitedEarly) || healthCtx.Err() != nil {
+			return nil, err
+		}
+	}
+	return nil, lastErr
+}
+
+func resolveStartStagger(numPaths int, configured time.Duration) time.Duration {
+	if numPaths <= 1 || configured < 0 {
+		return 0
+	}
+	if configured == 0 {
+		return defaultStartStagger
+	}
+	return configured
+}
+
+func startProcessAttempt(
+	ctx context.Context,
+	healthCtx context.Context,
+	cfg ProcessConfig,
+	paths []string,
+	env []string,
+	baseURL string,
+	stagger time.Duration,
+) (*osProcessHandle, error) {
 	h := &osProcessHandle{
 		children:   make([]*childProcess, 0, len(paths)),
 		baseURL:    baseURL,
@@ -150,7 +207,17 @@ func StartProcess(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 	anyDoneCh := make(chan struct{})
 	var closeAnyDone sync.Once
 
-	for _, binPath := range paths {
+	for i, binPath := range paths {
+		if i > 0 && stagger > 0 {
+			timer := time.NewTimer(stagger)
+			select {
+			case <-healthCtx.Done():
+				timer.Stop()
+				return nil, fmt.Errorf("stagger before %s: %w", binPath, errors.Join(healthCtx.Err(), h.Kill()))
+			case <-timer.C:
+			}
+		}
+
 		cmd := exec.CommandContext(ctx, binPath)
 		if cfg.WorkDir != "" {
 			cmd.Dir = cfg.WorkDir
@@ -184,17 +251,33 @@ func StartProcess(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error)
 		}(child)
 	}
 
-	timeout := cfg.HealthTimeout
-	if timeout <= 0 {
-		timeout = defaultHealthTimeout
-	}
-	healthCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
 	if err := waitHealthy(healthCtx, cfg.HTTPClient, baseURL+"/healthz", anyDoneCh); err != nil {
 		return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", errors.Join(err, h.Kill()), h.Logs())
 	}
+	if len(paths) > 1 {
+		if err := waitSettle(ctx, anyDoneCh, defaultMultiSettle); err != nil {
+			return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", errors.Join(err, h.Kill()), h.Logs())
+		}
+	}
 	return h, nil
+}
+
+func waitSettle(ctx context.Context, doneCh <-chan struct{}, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-doneCh:
+		return errProcessExitedEarly
+	case <-ctx.Done():
+		return fmt.Errorf("health check settle timed out: %w", ctx.Err())
+	case <-timer.C:
+		select {
+		case <-doneCh:
+			return errProcessExitedEarly
+		default:
+			return nil
+		}
+	}
 }
 
 func waitHealthy(ctx context.Context, client *http.Client, healthURL string, doneCh <-chan struct{}) error {
@@ -205,12 +288,22 @@ func waitHealthy(ctx context.Context, client *http.Client, healthURL string, don
 	defer ticker.Stop()
 
 	for {
+		select {
+		case <-doneCh:
+			return errProcessExitedEarly
+		default:
+		}
 		if checkHealthOnce(ctx, client, healthURL) {
-			return nil
+			select {
+			case <-doneCh:
+				return errProcessExitedEarly
+			default:
+				return nil
+			}
 		}
 		select {
 		case <-doneCh:
-			return errors.New("process exited before becoming healthy")
+			return errProcessExitedEarly
 		case <-ctx.Done():
 			return fmt.Errorf("health check %s timed out: %w", healthURL, ctx.Err())
 		case <-ticker.C:
