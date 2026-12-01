@@ -17,7 +17,6 @@ import (
 type cliDeps struct {
 	getenv   func(string) string
 	runSuite func(context.Context, chaos.SuiteConfig) chaos.SuiteReport
-	encode   func(chaos.SuiteReport) ([]byte, error)
 	stdout   io.Writer
 	stderr   io.Writer
 }
@@ -37,7 +36,6 @@ func runMain(
 	deps := cliDeps{
 		getenv:   getenv,
 		runSuite: runSuite,
-		encode:   func(r chaos.SuiteReport) ([]byte, error) { return json.MarshalIndent(r, "", "  ") },
 		stdout:   stdout,
 		stderr:   stderr,
 	}
@@ -112,7 +110,7 @@ func (d cliDeps) execute(ctx context.Context, args []string) int {
 }
 
 func (d cliDeps) emitReport(report chaos.SuiteReport, outPath string) error {
-	encoded, err := d.encode(report)
+	encoded, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return fmt.Errorf("crucible-chaos: encode report: %w", err)
 	}

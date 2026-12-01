@@ -308,15 +308,7 @@ func normalizeSuiteConfig(cfg SuiteConfig) (SuiteConfig, error) {
 		cfg.ReleaseSubjectPrefix = releaseEventsSubjectPrefix
 	}
 	if cfg.Publisher == nil && cfg.NATSURL != "" {
-		if cfg.ReleaseEventsStream == releaseEventsStream && cfg.ReleaseSubjectPrefix == releaseEventsSubjectPrefix {
-			cfg.Publisher = NewNATSEventPublisher(cfg.NATSURL)
-		} else {
-			cfg.Publisher = &natsEventPublisher{
-				natsURL:       cfg.NATSURL,
-				streamName:    cfg.ReleaseEventsStream,
-				subjectPrefix: cfg.ReleaseSubjectPrefix,
-			}
-		}
+		cfg.Publisher = NewNATSEventPublisher(cfg.NATSURL, cfg.ReleaseEventsStream, cfg.ReleaseSubjectPrefix)
 	}
 	if cfg.WorkspaceDir != "" {
 		absDir, err := filepath.Abs(cfg.WorkspaceDir)

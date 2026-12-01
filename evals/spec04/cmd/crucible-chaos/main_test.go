@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -109,7 +108,6 @@ func TestRunCLI(t *testing.T) {
 			deps := cliDeps{
 				getenv:   env,
 				runSuite: stub,
-				encode:   func(r chaos.SuiteReport) ([]byte, error) { return json.MarshalIndent(r, "", "  ") },
 				stdout:   &stdout,
 				stderr:   &stderr,
 			}
@@ -150,7 +148,6 @@ func TestRunCLIOutFile(t *testing.T) {
 	deps := cliDeps{
 		getenv:   env,
 		runSuite: stub,
-		encode:   func(r chaos.SuiteReport) ([]byte, error) { return json.MarshalIndent(r, "", "  ") },
 		stdout:   &stdout,
 		stderr:   &stderr,
 	}
@@ -168,13 +165,12 @@ func TestRunCLIOutFile(t *testing.T) {
 	require.Equal(t, 1, code)
 	require.Contains(t, stderr.String(), "write report")
 
-	deps.encode = func(chaos.SuiteReport) ([]byte, error) {
-		return nil, errors.New("encode boom")
-	}
-	code = deps.execute(t.Context(), []string{"-workspace", "/tmp/ws"})
-	require.Equal(t, 1, code)
-	require.Contains(t, stderr.String(), "encode boom")
-
 	code = runMain([]string{"-workspace", "/tmp/ws"}, env, stub, &stdout, &stderr)
 	require.Equal(t, 0, code)
+
+	writeMsg(errWriter{}, "ignored")
 }
+
+type errWriter struct{}
+
+func (errWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }

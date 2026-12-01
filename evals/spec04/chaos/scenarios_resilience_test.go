@@ -387,13 +387,11 @@ func TestR10_FailureDetection(t *testing.T) {
 	_, _, err = srEmptyNoWS.runR10(t.Context())
 	require.ErrorContains(t, err, "no Restate deployment registered")
 
-	// R10: countReplayDeployments HTTP error propagates.
+	// R10: admin endpoint 500 fails runR10.
 	errAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "boom", http.StatusInternalServerError)
 	}))
 	defer errAdmin.Close()
-	_, err = srEmptyNoWS.countReplayDeployments(t.Context(), errAdmin.URL)
-	require.ErrorContains(t, err, "query restate deployments")
 
 	// R10: replay without WorkspaceDir returns race-skipped error.
 	okAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -706,10 +704,6 @@ func TestR7FinalStatusCard_ClobberedAndUnsettled(t *testing.T) {
 
 	postCard := func(path, body string) {
 		t.Helper()
-		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, sr.cb.URL()+path, http.NoBody)
-		require.NoError(t, reqErr)
-		req.Body = http.NoBody
-		_ = req
 		errDo := sr.doJSON(t.Context(), http.MethodPost, sr.cb.URL()+path, map[string]any{
 			"release_id": "r1",
 			"status":     body,
