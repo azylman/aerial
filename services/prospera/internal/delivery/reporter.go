@@ -18,6 +18,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
+	ingress "github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -279,8 +280,9 @@ func (r *Reporter) TriggerReport(ctx context.Context, callID string) error {
 	if cfg == nil || strings.TrimSpace(cfg.RestateIngressURL) == "" {
 		return fmt.Errorf("reporter: restate ingress url is not configured")
 	}
-	endpoint := fmt.Sprintf("%s/ProsperaReport/%s/DeliverReport/send", strings.TrimRight(cfg.RestateIngressURL, "/"), url.PathEscape(cleanID))
-	if _, err := restateingress.Post(ctx, r.internalClient, endpoint, reportIdempotencyKey(cleanID), DeliverReportRequest{CallID: cleanID}, 1024); err != nil {
+	cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
+	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(r.internalClient)))
+	if _, err := ingress.ObjectSend[DeliverReportRequest](ic, "ProsperaReport", url.PathEscape(cleanID), "DeliverReport").Send(ctx, DeliverReportRequest{CallID: cleanID}, restate.WithIdempotencyKey(reportIdempotencyKey(cleanID))); err != nil {
 		return fmt.Errorf("reporter: enqueue report for %s: %w", cleanID, err)
 	}
 	return nil

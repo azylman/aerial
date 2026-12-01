@@ -29,8 +29,6 @@ var (
 	MapRestateError = restate.MapRestateError
 	// ErrRestateTimeout reports an upstream timeout whose acceptance is unknown.
 	ErrRestateTimeout = restate.ErrRestateTimeout
-	// CallIngress proxies a synchronous command to Restate ingress.
-	CallIngress = (*Client).CallIngress
 	// CallRetryAction posts a durable action-retry request for a build.
 	CallRetryAction = (*Client).CallRetryAction
 )
@@ -68,25 +66,6 @@ func (s *VanadisServer) restateClient() *Client {
 		return NewClient(RestateConfig{}, nil)
 	}
 	return NewClient(s.restateCfg, s.httpClient)
-}
-
-// restateObjectPath targets the canonical Build object.
-func (s *VanadisServer) restateObjectPath(runnerAgent, buildID, handler string) string {
-	return s.restateClient().ObjectPath(buildplan.BuildServiceName(runnerAgent), buildID, handler)
-}
-
-func (s *VanadisServer) restateRouterPath(handler string) string {
-	return s.restateClient().RouterPath(handler)
-}
-
-// callRestateIngress proxies a synchronous command to Restate ingress.
-func (s *VanadisServer) callRestateIngress(ctx context.Context, path string, payload any, out any) error {
-	return s.restateClient().CallIngress(ctx, path, payload, out)
-}
-
-// callRestateIngressKeyed proxies a synchronous command with an Idempotency-Key to Restate ingress.
-func (s *VanadisServer) callRestateIngressKeyed(ctx context.Context, path, idempotencyKey string, payload any, out any) error {
-	return s.restateClient().CallIngressKeyed(ctx, path, idempotencyKey, payload, out)
 }
 
 func (s *VanadisServer) collectBuildMetrics(ctx context.Context) {
