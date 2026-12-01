@@ -3,6 +3,7 @@ package ambient
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -22,6 +23,24 @@ type Resolver struct {
 	providers   sync.Map
 	dispatchers sync.Map
 	sf          singleflight.Group
+}
+
+// Close closes all MCP dispatchers created by this Resolver.
+func (r *Resolver) Close() error {
+	if r == nil {
+		return nil
+	}
+	var errs []error
+	r.dispatchers.Range(func(key, val any) bool {
+		if d, ok := val.(*mcp.DefaultDispatcher); ok && d != nil {
+			if err := d.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		r.dispatchers.Delete(key)
+		return true
+	})
+	return errors.Join(errs...)
 }
 
 // NewResolver constructs a new ambient context Resolver.

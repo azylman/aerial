@@ -2,11 +2,13 @@ package mcpkit
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -88,8 +90,7 @@ func TestClientCallTool(t *testing.T) {
 		wantSessions int
 	}{
 		{name: "text result", tool: "echo", args: map[string]any{"parts": []string{"ok"}}, wantText: "ok", wantInits: 1, wantSessions: 1},
-		{name: "multi-part text joins with newline", tool: "echo", args: map[string]any{"parts": []string{"Line 1", "Line 2"}}, wantText: "Line 1\nLine 2", wantInits: 1, wantSessions: 1},
-		{name: "multi-part text skips empty blocks", tool: "echo", args: map[string]any{"parts": []string{"Line 1", "", "Line 2"}}, wantText: "Line 1\nLine 2", wantInits: 1, wantSessions: 1},
+		{name: "multi-part text joins with newline and skips empty blocks", tool: "echo", args: map[string]any{"parts": []string{"Line 1", "", "Line 2"}}, wantText: "Line 1\nLine 2", wantInits: 1, wantSessions: 1},
 		{name: "isError result becomes an error carrying its text", tool: "echo", args: map[string]any{"parts": []string{"quota exceeded"}, "fail": true}, wantErr: "tool returned error: quota exceeded", wantInits: 1, wantSessions: 1},
 		{name: "unknown tool jsonrpc error keeps the session", tool: "missing", wantErr: "failed to call tool missing", wantInits: 1, wantSessions: 1},
 		{name: "closed endpoint fails session init", closed: true, tool: "echo", wantErr: "session init failed", wantInits: 0, wantSessions: 0},
@@ -241,64 +242,149 @@ func TestClientListTools(t *testing.T) {
 
 func TestClientWithHeaders(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name           string
-		headers        map[string]string
-		wantAuthHeader string
-		wantCustom     string
-	}{
-		{
-			name:           "injects configured headers without overwriting per-request headers",
-			headers:        map[string]string{"Authorization": "Bearer secret", "X-Custom": "val", "Content-Type": "text/plain"},
-			wantAuthHeader: "Bearer secret",
-			wantCustom:     "val",
-		},
-		{
-			name:    "empty headers map is a no-op",
-			headers: map[string]string{},
-		},
+	srv := mcp.NewServer(&mcp.Implementation{Name: "hdr-mcp", Version: "1.0"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "ping", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, _ partsArgs) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pong"}}}, nil, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+
+	var gotAuth, gotCustom, gotContentType atomic.Value
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth.Store(r.Header.Get("Authorization"))
+		gotCustom.Store(r.Header.Get("X-Custom"))
+		gotContentType.Store(r.Header.Get("Content-Type"))
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	baseClient := ts.Client()
+	origTransport := baseClient.Transport
+
+	headers := map[string]string{"Authorization": "Bearer secret", "X-Custom": "val", "Content-Type": "text/plain"}
+	c := NewClient(ts.URL, "test-client", baseClient, WithHeaders(headers))
+	t.Cleanup(func() { _ = c.Close() })
+
+	if baseClient.Transport != origTransport {
+		t.Fatalf("caller http.Client.Transport was mutated")
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv := mcp.NewServer(&mcp.Implementation{Name: "hdr-mcp", Version: "1.0"}, nil)
-			mcp.AddTool(srv, &mcp.Tool{Name: "ping", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, _ partsArgs) (*mcp.CallToolResult, any, error) {
-				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pong"}}}, nil, nil
-			})
-			handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
 
-			var gotAuth, gotCustom, gotContentType atomic.Value
-			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				gotAuth.Store(r.Header.Get("Authorization"))
-				gotCustom.Store(r.Header.Get("X-Custom"))
-				gotContentType.Store(r.Header.Get("Content-Type"))
-				handler.ServeHTTP(w, r)
-			}))
-			t.Cleanup(ts.Close)
+	got, err := c.CallTool(context.Background(), "ping", map[string]any{"parts": []string{"x"}})
+	if err != nil || got != "pong" {
+		t.Fatalf("CallTool() = (%q, %v), want pong", got, err)
+	}
+	if v, _ := gotAuth.Load().(string); v != "Bearer secret" {
+		t.Errorf("Authorization = %q, want %q", v, "Bearer secret")
+	}
+	if v, _ := gotCustom.Load().(string); v != "val" {
+		t.Errorf("X-Custom = %q, want %q", v, "val")
+	}
+	if ct, _ := gotContentType.Load().(string); ct == "text/plain" {
+		t.Errorf("Content-Type was overwritten to %q", ct)
+	}
+}
 
-			baseClient := ts.Client()
-			origTransport := baseClient.Transport
+func TestClientWithHeaders_CrossHostRedirectStripsHeaders(t *testing.T) {
+	t.Parallel()
 
-			c := NewClient(ts.URL, "test-client", baseClient, WithHeaders(tc.headers))
-			t.Cleanup(func() { _ = c.Close() })
+	var targetAuth, targetCustom atomic.Value
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		targetAuth.Store(r.Header.Get("Authorization"))
+		targetCustom.Store(r.Header.Get("X-Custom"))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(target.Close)
 
-			if baseClient.Transport != origTransport {
-				t.Fatalf("caller http.Client.Transport was mutated")
-			}
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(origin.Close)
 
-			got, err := c.CallTool(context.Background(), "ping", map[string]any{"parts": []string{"x"}})
-			if err != nil || got != "pong" {
-				t.Fatalf("CallTool() = (%q, %v), want pong", got, err)
+	c := NewClient(origin.URL, "test-client", origin.Client(), WithHeaders(map[string]string{
+		"Authorization": "Bearer top-secret",
+		"X-Custom":      "only-origin",
+	}))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, origin.URL, http.NoBody)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		t.Fatalf("Do() err = %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if got, _ := targetAuth.Load().(string); got != "" {
+		t.Errorf("redirect target received Authorization = %q, want empty", got)
+	}
+	if got, _ := targetCustom.Load().(string); got != "" {
+		t.Errorf("redirect target received X-Custom = %q, want empty", got)
+	}
+}
+
+func TestClientCallTool_DeadlineKeepsSessionAndReturnsPromptly(t *testing.T) {
+	t.Parallel()
+
+	unblock := make(chan struct{})
+	srv := mcp.NewServer(&mcp.Implementation{Name: "slow-mcp", Version: "1.0"}, nil)
+	var inits atomic.Int32
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "initialize" {
+				inits.Add(1)
 			}
-			if v, _ := gotAuth.Load().(string); v != tc.wantAuthHeader {
-				t.Errorf("Authorization = %q, want %q", v, tc.wantAuthHeader)
+			return next(ctx, method, req)
+		}
+	})
+	mcp.AddTool(srv, &mcp.Tool{Name: "stall", InputSchema: InputSchema[partsArgs]()}, func(ctx context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
+		if len(args.Parts) > 0 && args.Parts[0] == "slow" {
+			select {
+			case <-unblock:
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
 			}
-			if v, _ := gotCustom.Load().(string); v != tc.wantCustom {
-				t.Errorf("X-Custom = %q, want %q", v, tc.wantCustom)
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "fast-ok"}}}, nil, nil
+	})
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			select {
+			case <-unblock:
+			case <-r.Context().Done():
+				return
 			}
-			if ct, _ := gotContentType.Load().(string); ct == "text/plain" {
-				t.Errorf("Content-Type was overwritten to %q", ct)
-			}
-		})
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(ts.Close)
+
+	c := NewClient(ts.URL, "test-client", ts.Client())
+	t.Cleanup(func() { _ = c.Close() })
+	t.Cleanup(func() { close(unblock) })
+
+	// Prime the session with a fast call.
+	if got, err := c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}}); err != nil || got != "fast-ok" {
+		t.Fatalf("prime CallTool() = (%q, %v), want fast-ok", got, err)
+	}
+
+	// Slow call with a short deadline must return promptly without waiting on DELETE.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := c.CallTool(ctx, "stall", map[string]any{"parts": []string{"slow"}})
+	elapsed := time.Since(start)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("slow CallTool() err = %v, want DeadlineExceeded", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("slow CallTool() took %v, expected prompt return near 50ms deadline", elapsed)
+	}
+
+	// Session must still be cached and reusable without re-initializing.
+	if got, err := c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}}); err != nil || got != "fast-ok" {
+		t.Fatalf("follow-up CallTool() = (%q, %v), want fast-ok", got, err)
+	}
+	if n := inits.Load(); n != 1 {
+		t.Errorf("initialize count = %d, want 1 (session kept after caller timeout)", n)
 	}
 }

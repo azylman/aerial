@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -18,12 +19,10 @@ import (
 type ClientOption func(*Client)
 
 // WithHeaders configures static HTTP headers sent on every outbound MCP request
-// without overwriting per-request headers or mutating the caller's *http.Client.
+// to the configured endpoint origin without overwriting per-request headers or
+// mutating the caller's *http.Client.
 func WithHeaders(headers map[string]string) ClientOption {
 	return func(c *Client) {
-		if len(headers) == 0 {
-			return
-		}
 		if c.headers == nil {
 			c.headers = make(map[string]string, len(headers))
 		}
@@ -32,11 +31,16 @@ func WithHeaders(headers map[string]string) ClientOption {
 }
 
 type headerRoundTripper struct {
-	base    http.RoundTripper
-	headers map[string]string
+	base         http.RoundTripper
+	headers      map[string]string
+	originScheme string
+	originHost   string
 }
 
 func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL == nil || !strings.EqualFold(req.URL.Scheme, h.originScheme) || !strings.EqualFold(req.URL.Host, h.originHost) {
+		return h.base.RoundTrip(req)
+	}
 	clone := req.Clone(req.Context())
 	for k, v := range h.headers {
 		if clone.Header.Get(k) == "" {
@@ -75,7 +79,17 @@ func NewClient(endpoint, clientName string, httpClient *http.Client, opts ...Cli
 		if base == nil {
 			base = http.DefaultTransport
 		}
-		cloned.Transport = &headerRoundTripper{base: base, headers: c.headers}
+		var originScheme, originHost string
+		if u, err := url.Parse(endpoint); err == nil {
+			originScheme = u.Scheme
+			originHost = u.Host
+		}
+		cloned.Transport = &headerRoundTripper{
+			base:         base,
+			headers:      c.headers,
+			originScheme: originScheme,
+			originHost:   originHost,
+		}
 		c.httpClient = &cloned
 	}
 	return c
@@ -139,6 +153,9 @@ func (c *Client) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 	for tool, iterErr := range session.Tools(ctx, nil) {
 		if iterErr != nil {
 			listErr := fmt.Errorf("failed to list tools: %w", iterErr)
+			if isCallerCancel(ctx, iterErr) {
+				return nil, listErr
+			}
 			if _, isWire := errors.AsType[*jsonrpc.Error](iterErr); isWire {
 				return nil, listErr
 			}
@@ -147,6 +164,10 @@ func (c *Client) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 		tools = append(tools, tool)
 	}
 	return tools, nil
+}
+
+func isCallerCancel(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // CallTool runs a tool and returns its newline-joined text content. A session
@@ -168,6 +189,9 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		callErr := fmt.Errorf("failed to call tool %s: %w", tool, err)
+		if isCallerCancel(ctx, err) {
+			return "", callErr
+		}
 		if _, isWire := errors.AsType[*jsonrpc.Error](err); isWire {
 			return "", callErr
 		}

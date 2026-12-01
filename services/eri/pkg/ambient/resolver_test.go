@@ -17,21 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
-	"github.com/azylman/aerial/services/eri/pkg/mcp"
 )
-
-func closeResolverDispatchers(t *testing.T, r *Resolver) {
-	t.Helper()
-	t.Cleanup(func() {
-		r.dispatchers.Range(func(key, val any) bool {
-			if d, ok := val.(*mcp.DefaultDispatcher); ok && d != nil {
-				_ = d.Close()
-			}
-			r.dispatchers.Delete(key)
-			return true
-		})
-	})
-}
 
 func TestResolver_Resolve(t *testing.T) {
 	t.Parallel()
@@ -355,7 +341,7 @@ func TestResolver_Resolve_ScopedMCPServers(t *testing.T) {
 	})
 
 	r := NewResolver(cfg)
-	closeResolverDispatchers(t, r)
+	t.Cleanup(func() { _ = r.Close() })
 	ambCfg := &config.AmbientContextConfig{
 		Template:  "Voice Status: {{.voice.status}}",
 		CacheTTL:  "10s",
@@ -385,6 +371,7 @@ func TestResolver_PrimeConfigured(t *testing.T) {
 	// 1. Nil resolver and nil config are safe no-ops
 	var nilResolver *Resolver
 	nilResolver.PrimeConfigured(context.Background())
+	require.NoError(t, nilResolver.Close())
 
 	rNilCfg := NewResolver(nil)
 	rNilCfg.PrimeConfigured(context.Background())
@@ -611,7 +598,7 @@ func TestResolver_CreateProvider_DoChan_TimeoutAndSharedPriming(t *testing.T) {
 	})
 
 	r := NewResolver(cfg)
-	closeResolverDispatchers(t, r)
+	t.Cleanup(func() { _ = r.Close() })
 	ambCfg := &config.AmbientContextConfig{
 		Template:  "Status: {{.tool.status}}",
 		CacheTTL:  "5s",
