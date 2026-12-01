@@ -186,7 +186,6 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 	}
 	url := req.URL.String()
 
-	req.Header.Set("X-Github-Api-Version", "2022-11-28")
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -408,28 +407,7 @@ func (p *GitHubSkillPublisher) finalizePublishedSkillPR(ctx context.Context, prN
 }
 
 func (p *GitHubSkillPublisher) enableAutoMerge(ctx context.Context, nodeID string) error {
-	graphqlEndpoint := p.baseURL + "/graphql"
-	payload := map[string]any{
-		"query": `mutation($input: EnablePullRequestAutoMergeInput!) {
-			enablePullRequestAutoMerge(input: $input) {
-				pullRequest {
-					autoMergeRequest {
-						enabledAt
-						mergeMethod
-					}
-				}
-			}
-		}`,
-		"variables": map[string]any{
-			"input": map[string]string{
-				"pullRequestId": nodeID,
-				"mergeMethod":   "SQUASH",
-			},
-		},
-	}
-
-	_, err := p.doRequest(ctx, http.MethodPost, graphqlEndpoint, payload)
-	return err
+	return githubapi.EnablePRAutoMerge(ctx, p.httpClient, p.baseURL, p.token, nodeID)
 }
 
 func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operationName string, payload any) error {
