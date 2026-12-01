@@ -170,16 +170,20 @@ func TestRestateEriClient_Dispatch(t *testing.T) {
 			wantErr: "restate dispatch error (500): actor busy", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
 		},
 		{
-			name: "http 400 carries the error field", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", status: 400, body: `{"error":"invalid payload"}`,
+			name: "http 500 empty message falls back to status text", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", status: 500, body: `{}`,
+			wantErr: "restate dispatch returned HTTP 500:", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
+		},
+		{
+			name: "http 400 carries the message field", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", status: 400, body: `{"message":"invalid payload"}`,
 			wantErr: "restate dispatch error (400): invalid payload", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
 		},
 		{
-			name: "http 502 non json carries the raw body", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", status: 502, body: "raw text gateway error",
-			wantErr: "restate dispatch returned HTTP 502: raw text gateway error", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
+			name: "http 502 non json surfaces as transport/decode failure", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", status: 502, body: "raw text gateway error",
+			wantErr: "dispatch failed: ", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
 		},
 		{
 			name: "malformed json reply errors", req: d1, path: "/DispatchSession/dispatch-d1/Enqueue", body: "{invalid-json",
-			wantErr: "decode restate dispatch response: invalid character 'i'", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
+			wantErr: "dispatch failed: ", wantCalls: []string{"restate /DispatchSession/dispatch-d1/Enqueue key=d1"},
 		},
 		{name: "bad restate url fails building the request", restateURL: "http://127.0.0.1:0\nbad", req: d1, wantErr: "dispatch failed: "},
 		{name: "unreachable restate fails", restateURL: closedURL, req: d1, wantErr: "dispatch failed: "},
@@ -221,7 +225,7 @@ func TestRestateEriClient_DispatchAccepted(t *testing.T) {
 			name: "mismatched identity errors", req: d1, path: path, body: `{"status":"accepted","dispatch_id":"other"}`,
 			wantErr: `restate did not accept dispatch "d1" (status "accepted", identity "other")`, wantCalls: []string{"restate " + path + " key=d1"},
 		},
-		{name: "empty reply errors", req: d1, path: path, wantErr: `restate did not accept dispatch "d1" (status "", identity "")`, wantCalls: []string{"restate " + path + " key=d1"}},
+		{name: "empty object reply errors", req: d1, path: path, body: `{}`, wantErr: `restate did not accept dispatch "d1" (status "", identity "")`, wantCalls: []string{"restate " + path + " key=d1"}},
 		{name: "no restate url errors", noRestate: true, req: d1, wantErr: "restate url not configured"},
 	}
 	for _, tc := range tests {
@@ -510,11 +514,11 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			wantReq:   `{"build_id":"b-2"}`,
 		},
 		{
-			name:      "empty response body returns zero response",
+			name:      "empty object response returns zero response",
 			threadID:  "th-1",
 			buildID:   "b-3",
 			status:    http.StatusOK,
-			body:      "",
+			body:      `{}`,
 			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-3"},
 		},
 		{name: "blank thread id is a noop", threadID: " ", buildID: "b-1"},
@@ -535,7 +539,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			buildID:   "b-bad-json",
 			status:    http.StatusOK,
 			body:      "{not-json",
-			wantErr:   "decode restate claim checklist handoff response",
+			wantErr:   "claim checklist handoff failed:",
 			wantCalls: []string{"restate /ThreadSession/th-1/ClaimChecklistHandoff key=handoff:b-bad-json"},
 		},
 	}

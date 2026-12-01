@@ -94,6 +94,7 @@ type ingressCase struct {
 	header    nats.Header
 	delivered uint64
 	status    int
+	respBody  string
 	url       string
 	termErr   error
 	wantErr   string
@@ -108,7 +109,7 @@ type ingressHandler func(*NATSBridge, context.Context, pubsub.Message) error
 func runIngressCase(t *testing.T, handle ingressHandler, tc ingressCase) {
 	t.Helper()
 	ingress := restateingresstest.New(t)
-	ingress.Routes = map[string]restateingresstest.Response{tc.wantPath: {Status: tc.status}}
+	ingress.Routes = map[string]restateingresstest.Response{tc.wantPath: {Status: tc.status, Body: tc.respBody}}
 	url := tc.url
 	if url == "" {
 		url = ingress.URL()
@@ -194,6 +195,12 @@ func TestHandlePRLifecycleEvent(t *testing.T) {
 			name: "500 naks with backoff",
 			data: opened, delivered: 2, status: http.StatusInternalServerError,
 			wantErr: "restate ingress error (status 500)", wantCalls: []string{"nak 2s"}, wantPath: path, wantKey: key,
+			wantBody: prBody("opened", 10),
+		},
+		{
+			name: "502 non-json proxy error naks with backoff",
+			data: opened, delivered: 2, status: http.StatusBadGateway, respBody: "<html>502 Bad Gateway</html>",
+			wantErr: "post to restate ingress ", wantCalls: []string{"nak 2s"}, wantPath: path, wantKey: key,
 			wantBody: prBody("opened", 10),
 		},
 		{
