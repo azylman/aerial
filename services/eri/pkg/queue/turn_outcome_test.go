@@ -18,7 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
@@ -325,7 +325,7 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	var events []string
 	var mu sync.Mutex
 	client := &fakeCardClient{
-		onUpsert: func(_ string, req eriwire.UpsertCardRequest) {
+		onUpsert: func(_ string, req cardwire.UpsertCardRequest) {
 			mu.Lock()
 			events = append(events, "checklist_upsert:"+strings.TrimPrefix(req.Header, "### "))
 			mu.Unlock()

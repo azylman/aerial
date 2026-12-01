@@ -12,6 +12,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -166,18 +167,18 @@ func (*fakeEriClient) Widget(context.Context, executor.StatusWidgetRequest) (str
 
 func (*fakeEriClient) DeleteWidget(context.Context, string, string, string) error { return nil }
 
-func (*fakeEriClient) UpsertCard(context.Context, string, eriwire.UpsertCardRequest) (string, error) {
+func (*fakeEriClient) UpsertCard(context.Context, string, cardwire.UpsertCardRequest) (string, error) {
 	return "", nil
 }
 
-func (*fakeEriClient) SinkCard(context.Context, string, eriwire.SinkCardRequest) (string, error) {
+func (*fakeEriClient) SinkCard(context.Context, string, cardwire.SinkCardRequest) (string, error) {
 	return "", nil
 }
 
 func (*fakeEriClient) Message(context.Context, string, string) error { return nil }
 
-func (*fakeEriClient) ClaimChecklistHandoff(context.Context, string, string) (eriwire.ClaimChecklistHandoffResponse, error) {
-	return eriwire.ClaimChecklistHandoffResponse{}, nil
+func (*fakeEriClient) ClaimChecklistHandoff(context.Context, string, string) (cardwire.ClaimChecklistHandoffResponse, error) {
+	return cardwire.ClaimChecklistHandoffResponse{}, nil
 }
 
 var deadlineNow = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

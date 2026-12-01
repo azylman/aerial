@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -484,7 +485,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 		noRestate bool
 		status    int
 		body      string
-		wantResp  eriwire.ClaimChecklistHandoffResponse
+		wantResp  cardwire.ClaimChecklistHandoffResponse
 		wantErr   string
 		wantCalls []string
 		wantReq   string
@@ -495,7 +496,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			buildID:  "b-1",
 			status:   http.StatusOK,
 			body:     claimedBody,
-			wantResp: eriwire.ClaimChecklistHandoffResponse{
+			wantResp: cardwire.ClaimChecklistHandoffResponse{
 				Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027",
 				Items: []string{"Step 1", "Step 2"}, StartedAt: started,
 			},
@@ -509,7 +510,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			buildID:   "b-2",
 			status:    http.StatusOK,
 			body:      `{"claimed":false}`,
-			wantResp:  eriwire.ClaimChecklistHandoffResponse{Claimed: false},
+			wantResp:  cardwire.ClaimChecklistHandoffResponse{Claimed: false},
 			wantCalls: []string{"restate /ThreadSession-calibarn/th-2/ClaimChecklistHandoff key=handoff:b-2"},
 			wantReq:   `{"build_id":"b-2"}`,
 		},
@@ -835,7 +836,7 @@ func TestRestateEriClient_Cards(t *testing.T) {
 	defer srv.Close()
 
 	c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client())
-	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", eriwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
+	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", cardwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
 	if err != nil {
 		t.Fatalf("UpsertCard err = %v", err)
 	}
@@ -843,7 +844,7 @@ func TestRestateEriClient_Cards(t *testing.T) {
 		t.Fatalf("UpsertCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
 	}
 
-	msgID, err = c.SinkCard(context.Background(), "turn:t-1", eriwire.SinkCardRequest{Source: "vanadis-restate"})
+	msgID, err = c.SinkCard(context.Background(), "turn:t-1", cardwire.SinkCardRequest{Source: "vanadis-restate"})
 	if err != nil {
 		t.Fatalf("SinkCard err = %v", err)
 	}
@@ -851,10 +852,10 @@ func TestRestateEriClient_Cards(t *testing.T) {
 		t.Fatalf("SinkCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
 	}
 
-	if _, err := c.UpsertCard(context.Background(), "build:fail", eriwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
+	if _, err := c.UpsertCard(context.Background(), "build:fail", cardwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
 		t.Fatal("expected error for 503 UpsertCard")
 	}
-	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", eriwire.UpsertCardRequest{}); err == nil {
+	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", cardwire.UpsertCardRequest{}); err == nil {
 		t.Fatal("expected error when eriURL is empty")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/eritest"
@@ -83,7 +84,7 @@ func (m *mockEriClient) Widget(ctx context.Context, req executor.StatusWidgetReq
 	return id, err
 }
 
-func (m *mockEriClient) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+func (m *mockEriClient) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error) {
 	id, err := m.Client.UpsertCard(ctx, cardKey, req)
 	if m.widgetFn != nil && m.LastWidget != nil {
 		return m.widgetFn(ctx, *m.LastWidget)
@@ -91,7 +92,7 @@ func (m *mockEriClient) UpsertCard(ctx context.Context, cardKey string, req eriw
 	return id, err
 }
 
-func (m *mockEriClient) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+func (m *mockEriClient) SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error) {
 	id, err := m.Client.SinkCard(ctx, cardKey, req)
 	if m.widgetFn != nil {
 		return m.widgetFn(ctx, executor.StatusWidgetRequest{

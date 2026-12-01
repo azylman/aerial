@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
@@ -31,7 +32,7 @@ type Client struct {
 	SinkCardErr         error
 	MessageErr          error
 	ClaimChecklistErr   error
-	ClaimChecklistResp  eriwire.ClaimChecklistHandoffResponse
+	ClaimChecklistResp  cardwire.ClaimChecklistHandoffResponse
 	WidgetID            string
 	SimulateActive      bool
 
@@ -43,9 +44,9 @@ type Client struct {
 	LastWidget      *ericlient.StatusWidgetRequest
 	LastWidgetCtx   context.Context //nolint:containedctx // test double records call arguments
 	LastCardKey     string
-	LastUpsertCard  *eriwire.UpsertCardRequest
+	LastUpsertCard  *cardwire.UpsertCardRequest
 	LastSinkCardKey string
-	LastSinkCard    *eriwire.SinkCardRequest
+	LastSinkCard    *cardwire.SinkCardRequest
 	// DeletedWidgets records every DeleteWidget messageID in call order.
 	DeletedWidgets      []string
 	LastMsgChan         string
@@ -122,7 +123,7 @@ func (c *Client) DeleteWidget(_ context.Context, _, _, messageID string) error {
 
 // UpsertCard records cardKey and req, returning ("", UpsertCardErr) on error,
 // else WidgetID (DefaultWidgetID when empty).
-func (c *Client) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (string, error) {
+func (c *Client) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error) {
 	c.LastCardKey = cardKey
 	c.LastUpsertCard = &req
 	c.LastWidgetCtx = ctx
@@ -157,7 +158,7 @@ func (c *Client) UpsertCard(ctx context.Context, cardKey string, req eriwire.Ups
 
 // SinkCard records cardKey and req, returning ("", SinkCardErr) on error,
 // else WidgetID (DefaultWidgetID when empty).
-func (c *Client) SinkCard(ctx context.Context, cardKey string, req eriwire.SinkCardRequest) (string, error) {
+func (c *Client) SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error) {
 	c.LastSinkCardKey = cardKey
 	c.LastSinkCard = &req
 	c.LastWidgetCtx = ctx
@@ -182,13 +183,13 @@ func (c *Client) Message(_ context.Context, channelID, content string) error {
 
 // ClaimChecklistHandoff records threadID, buildID, and context agent, then
 // returns ClaimChecklistResp or ClaimChecklistErr.
-func (c *Client) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (eriwire.ClaimChecklistHandoffResponse, error) {
+func (c *Client) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error) {
 	c.ClaimChecklistCalls++
 	c.LastClaimThreadID = threadID
 	c.LastClaimBuildID = buildID
 	c.LastClaimAgent = ericlient.AgentFromContext(ctx)
 	if c.ClaimChecklistErr != nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, c.ClaimChecklistErr
+		return cardwire.ClaimChecklistHandoffResponse{}, c.ClaimChecklistErr
 	}
 	return c.ClaimChecklistResp, nil
 }

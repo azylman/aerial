@@ -11,6 +11,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/restatekit"
@@ -337,7 +338,7 @@ type threadChecklistHandoff struct {
 
 // RecordChecklist persists the thread's latest active or finalized Discord checklist snapshot
 // under StateKeyChecklistHandoff so a subsequent build or standalone PR webhook can claim it.
-func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req eriwire.ChecklistHandoffRecordRequest) error {
+func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req cardwire.ChecklistHandoffRecordRequest) error {
 	turnID := strings.TrimSpace(req.TurnID)
 	cardKey := strings.TrimSpace(req.CardKey)
 	msgID := strings.TrimSpace(req.MessageID)
@@ -431,24 +432,24 @@ func normalizeHandoffSteps(steps []progresscard.Step, fallbackItems []string) []
 
 // ClaimChecklistHandoff atomically claims the thread's recorded checklist card for req.BuildID,
 // enforcing single-claim exclusivity, 2-minute post-finish expiry, and best-effort live detach.
-func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req eriwire.ClaimChecklistHandoffRequest) (eriwire.ClaimChecklistHandoffResponse, error) {
+func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req cardwire.ClaimChecklistHandoffRequest) (cardwire.ClaimChecklistHandoffResponse, error) {
 	buildID := strings.TrimSpace(req.BuildID)
 	if buildID == "" {
-		return eriwire.ClaimChecklistHandoffResponse{}, restate.ToTerminalError(errors.New("build_id is required"), restate.WithErrorCode(400))
+		return cardwire.ClaimChecklistHandoffResponse{}, restate.ToTerminalError(errors.New("build_id is required"), restate.WithErrorCode(400))
 	}
 
 	handoff, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)
 	if err != nil {
-		return eriwire.ClaimChecklistHandoffResponse{}, coordinatorError(err)
+		return cardwire.ClaimChecklistHandoffResponse{}, coordinatorError(err)
 	}
 	if handoff == nil || handoff.MessageID == "" {
-		return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+		return cardwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
 	}
 	if handoff.ClaimedByBuildID == buildID {
 		return handoffClaimResponse(handoff), nil
 	}
 	if handoff.ClaimedByBuildID != "" {
-		return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+		return cardwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
 	}
 
 	if !handoff.FinishedAt.IsZero() {
@@ -456,11 +457,11 @@ func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req
 			return time.Now().UTC(), nil
 		}, restate.WithName("claim-checklist-time"))
 		if tErr != nil {
-			return eriwire.ClaimChecklistHandoffResponse{}, coordinatorError(tErr)
+			return cardwire.ClaimChecklistHandoffResponse{}, coordinatorError(tErr)
 		}
 		if now.Sub(handoff.FinishedAt) > checklistHandoffExpiry {
 			restate.Clear(ctx, StateKeyChecklistHandoff)
-			return eriwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
+			return cardwire.ClaimChecklistHandoffResponse{Claimed: false}, nil
 		}
 	}
 
@@ -484,10 +485,10 @@ func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req
 	return handoffClaimResponse(&claimed), nil
 }
 
-func handoffClaimResponse(handoff *threadChecklistHandoff) eriwire.ClaimChecklistHandoffResponse {
+func handoffClaimResponse(handoff *threadChecklistHandoff) cardwire.ClaimChecklistHandoffResponse {
 	items := slices.Clone(handoff.Items)
 	steps := normalizeHandoffSteps(handoff.Steps, items)
-	return eriwire.ClaimChecklistHandoffResponse{
+	return cardwire.ClaimChecklistHandoffResponse{
 		Claimed:   true,
 		CardKey:   handoff.CardKey,
 		ChannelID: handoff.ChannelID,

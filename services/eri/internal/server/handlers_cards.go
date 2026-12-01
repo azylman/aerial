@@ -12,7 +12,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
@@ -110,7 +110,7 @@ func handleUpsertCard(cardStore cards.Store, busFn func() pubsub.Bus) http.Handl
 			writeErr(w, http.StatusBadRequest, "card_key is required")
 			return
 		}
-		var req eriwire.UpsertCardRequest
+		var req cardwire.UpsertCardRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeErr(w, http.StatusBadRequest, "Invalid payload: "+err.Error())
 			return
@@ -158,7 +158,7 @@ func decodeCardStepReq[T interface{ Validate() error }](w http.ResponseWriter, r
 
 func handleUpsertCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cardKey, stepKey, req, ok := decodeCardStepReq[eriwire.UpsertCardStepRequest](w, r, cardStore)
+		cardKey, stepKey, req, ok := decodeCardStepReq[cardwire.UpsertCardStepRequest](w, r, cardStore)
 		if !ok {
 			return
 		}
@@ -181,7 +181,7 @@ func handleUpsertCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.H
 
 func handlePatchCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		cardKey, stepKey, req, ok := decodeCardStepReq[eriwire.PatchCardStepRequest](w, r, cardStore)
+		cardKey, stepKey, req, ok := decodeCardStepReq[cardwire.PatchCardStepRequest](w, r, cardStore)
 		if !ok {
 			return
 		}
@@ -216,7 +216,7 @@ func handleSinkCard(cardStore cards.Store, busFn func() pubsub.Bus) http.Handler
 			writeErr(w, http.StatusBadRequest, "card_key is required")
 			return
 		}
-		var req eriwire.SinkCardRequest
+		var req cardwire.SinkCardRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "Invalid payload: "+err.Error())
 			return

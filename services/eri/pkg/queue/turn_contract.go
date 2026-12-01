@@ -9,7 +9,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/agent"
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 )
 
 // Cross-chunk contract for the Restate turn queue: coordinators (ThreadSession,
@@ -50,8 +50,8 @@ const (
 	HandlerDrainPending          = "DrainPending"
 	HandlerRunBurst              = "RunBurst"
 	HandlerRunDispatch           = "RunDispatch"
-	HandlerRecordChecklist       = eriwire.HandlerRecordChecklist
-	HandlerClaimChecklistHandoff = eriwire.HandlerClaimChecklistHandoff
+	HandlerRecordChecklist       = cardwire.HandlerRecordChecklist
+	HandlerClaimChecklistHandoff = cardwire.HandlerClaimChecklistHandoff
 )
 
 // Step names.

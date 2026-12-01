@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/agent"
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -66,9 +66,9 @@ type CardWithSteps struct {
 
 // Store defines the persistence contract for normalized Discord cards.
 type Store interface {
-	UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error)
-	UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error)
-	PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error)
+	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardRecord, error)
+	UpsertStep(ctx context.Context, cardKey, stepKey string, req cardwire.UpsertCardStepRequest) (CardRecord, error)
+	PatchStep(ctx context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardRecord, error)
 	RequestSink(ctx context.Context, cardKey string) (CardRecord, error)
 	GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error)
 	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error
@@ -129,16 +129,16 @@ type queryExecer interface {
 func normalizedStageOrPending(raw string) string {
 	stage := strings.ToLower(strings.TrimSpace(raw))
 	if stage == "" {
-		return eriwire.CardStagePending
+		return cardwire.CardStagePending
 	}
 	return stage
 }
 
-func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step eriwire.UpsertCardStep) error {
+func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step cardwire.UpsertCardStep) error {
 	stage := normalizedStageOrPending(step.Stage)
 	proseLine := step.ProseLine
 	toolLine := step.ToolLine
-	if stage == eriwire.CardStageDone || stage == eriwire.CardStageFailed || step.ClearLines {
+	if stage == cardwire.CardStageDone || stage == cardwire.CardStageFailed || step.ClearLines {
 		proseLine = ""
 		toolLine = ""
 	}
@@ -207,7 +207,7 @@ func nullableTime(t *time.Time) sql.NullTime {
 	return sql.NullTime{Time: t.UTC(), Valid: true}
 }
 
-func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req eriwire.UpsertCardRequest) error {
+func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req cardwire.UpsertCardRequest) error {
 	if req.ReplaceSteps {
 		if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); err != nil {
 			return fmt.Errorf("cards: clear steps for %s: %w", cardKey, err)
@@ -234,7 +234,7 @@ func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req
 }
 
 // UpsertCard inserts or updates a discord_cards row and optionally replaces or upserts steps.
-func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error) {
+func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return CardRecord{}, errors.New("cards: card_key is required")
@@ -295,7 +295,7 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 }
 
 // UpsertStep inserts or updates one normalized step row without touching sibling steps.
-func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error) {
+func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req cardwire.UpsertCardStepRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {
@@ -315,7 +315,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 		if txErr != nil {
 			return fmt.Errorf("cards: lookup card %s: %w", cardKey, txErr)
 		}
-		step := eriwire.UpsertCardStep{
+		step := cardwire.UpsertCardStep{
 			StepKey:     stepKey,
 			Position:    req.Position,
 			Stage:       req.Stage,
@@ -337,7 +337,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 	return rec, err
 }
 
-func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (string, []any) {
+func buildStepPatch(cardKey, stepKey string, req cardwire.PatchCardStepRequest) (string, []any) {
 	setClauses := make([]string, 0, 12)
 	args := []any{cardKey, stepKey}
 	addSet := func(col string, val any) {
@@ -384,7 +384,7 @@ func buildStepPatch(cardKey, stepKey string, req eriwire.PatchCardStepRequest) (
 }
 
 // PatchStep partially updates only non-nil pointer fields on a single step row.
-func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error) {
+func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {

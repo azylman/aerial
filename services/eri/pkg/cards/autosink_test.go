@@ -10,7 +10,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
@@ -136,7 +136,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			}
 
 			cardKey := "turn:autosink-" + strings.ReplaceAll(tc.name, " ", "-")
-			req := eriwire.UpsertCardRequest{
+			req := cardwire.UpsertCardRequest{
 				ChannelID:       "ch-1",
 				Header:          "### AutoSink",
 				LegacyMessageID: "existing-msg",
@@ -210,7 +210,7 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	}
 
 	for _, key := range []string{"turn:throttle-a", "turn:throttle-b"} {
-		if _, err = store.UpsertCard(ctx, key, eriwire.UpsertCardRequest{
+		if _, err = store.UpsertCard(ctx, key, cardwire.UpsertCardRequest{
 			ChannelID:       "ch-throttle",
 			Header:          "### Throttle",
 			LegacyMessageID: "msg-" + key,
@@ -273,7 +273,7 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	mu.Lock()
 	finTime := currentTime
 	mu.Unlock()
-	if _, err = store.UpsertCard(ctx, "turn:throttle-a", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:throttle-a", cardwire.UpsertCardRequest{
 		ChannelID:   "ch-throttle",
 		Header:      "### Throttle Done",
 		CompletedAt: &finTime,

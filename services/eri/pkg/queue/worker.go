@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -878,12 +879,12 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := ingress.ObjectSend[eriwire.ChecklistHandoffRecordRequest](
+	_, err := ingress.ObjectSend[cardwire.ChecklistHandoffRecordRequest](
 		client,
 		url.PathEscape(eriwire.ThreadSessionServiceName(agentName)),
 		url.PathEscape(threadID),
-		eriwire.HandlerRecordChecklist,
-	).Send(ctx, eriwire.ChecklistHandoffRecordRequest{
+		cardwire.HandlerRecordChecklist,
+	).Send(ctx, cardwire.ChecklistHandoffRecordRequest{
 		TurnID:    turnID,
 		CardKey:   snap.CardKey,
 		ChannelID: snap.ChannelID,
