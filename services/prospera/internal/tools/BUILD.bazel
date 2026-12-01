@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "tools",
+    srcs = ["tools.go"],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/tools",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/delivery",
+        "//services/prospera/internal/gemini",
+        "//services/prospera/internal/mediastream",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/twilio",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "tools_test",
+    srcs = ["tools_test.go"],
+    embed = [":tools"],
+    deps = [
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/delivery",
+        "//services/prospera/internal/fakes",
+        "//services/prospera/internal/mediastream",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/twilio",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

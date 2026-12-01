@@ -1,0 +1,18 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restateingresstest",
+    srcs = ["restateingresstest.go"],
+    importpath = "github.com/azylman/aerial/pkg/restateingresstest",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "restateingresstest_test",
+    srcs = ["restateingresstest_test.go"],
+    deps = [
+        ":restateingresstest",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)

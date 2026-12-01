@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = ["store.go"],
+    importpath = "github.com/azylman/aerial/services/coverage-ingest/internal/store",
+    visibility = ["//services/coverage-ingest:__subpackages__"],
+    deps = [
+        "//services/coverage-ingest/internal/config",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = ["store_test.go"],
+    embed = [":store"],
+    deps = [
+        "//services/coverage-ingest/internal/config",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+    ],
+)

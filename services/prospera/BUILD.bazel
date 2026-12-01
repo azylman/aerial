@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "prospera_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/prospera",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/server",
+    ],
+)
+
+go_binary(
+    name = "prospera",
+    embed = [":prospera_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "prospera_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":prospera_lib"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/httpkit",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/fakes",
+    ],
+)

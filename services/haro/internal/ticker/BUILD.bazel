@@ -1,0 +1,55 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "ticker",
+    srcs = [
+        "eventwatch.go",
+        "storestep.go",
+        "ticker.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/haro/internal/ticker",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/pubsub",
+        "//pkg/restatekit",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/haro/internal/dispatch",
+        "//services/haro/internal/metrics",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+        "@com_github_restatedev_sdk_go//server:go_default_library",
+    ],
+)
+
+go_test(
+    name = "ticker_test",
+    srcs = [
+        "eventwatch_test.go",
+        "storestep_test.go",
+        "ticker_restate_test.go",
+        "ticker_test.go",
+    ],
+    embed = [":ticker"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/pgtest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//pkg/restatetest",
+        "//services/haro/internal/dispatch",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "//services/haro/internal/testutil",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+    ],
+)

@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "notifier",
+    srcs = ["notifier.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/notifier",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "notifier_test",
+    srcs = [
+        "goleak_test.go",
+        "notifier_test.go",
+    ],
+    embed = [":notifier"],
+    deps = ["@org_uber_go_goleak//:go_default_library"],
+)
