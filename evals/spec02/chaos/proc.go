@@ -255,7 +255,7 @@ func startProcessAttempt(
 		return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", errors.Join(err, h.Kill()), h.Logs())
 	}
 	if len(paths) > 1 {
-		if err := waitSettle(healthCtx, anyDoneCh, defaultMultiSettle); err != nil {
+		if err := waitSettle(ctx, anyDoneCh, defaultMultiSettle); err != nil {
 			return nil, fmt.Errorf("process unhealthy (%w); logs:\n%s", errors.Join(err, h.Kill()), h.Logs())
 		}
 	}
