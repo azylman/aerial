@@ -23,22 +23,13 @@ filegroup(
 
 filegroup(
     name = "runtime_scripts",
-    srcs = glob(
-        ["scripts/**"],
-        exclude = ["scripts/code-health/**"],
-    ),
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "runtime_rules",
-    srcs = glob(["rules/**"]),
-    visibility = ["//visibility:public"],
-)
-
-filegroup(
-    name = "runtime_agents",
-    srcs = glob([".agents/**"]),
+    srcs = [
+        "scripts/aerial-build.sh",
+        "scripts/aerial-pr.sh",
+        "scripts/atlas-diff.sh",
+        "scripts/coverage-query.sh",
+        "scripts/lib/hermetic-go-env.sh",
+    ],
     visibility = ["//visibility:public"],
 )
 

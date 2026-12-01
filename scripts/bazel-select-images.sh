@@ -34,7 +34,7 @@ if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
             images/BUILD.bazel|build/BUILD.bazel|build/oci.bzl|MODULE.bazel*|go.mod|go.sum) chk_all="true" ;;
             BUILD.bazel) b_pkgs+=("//:all-targets") ;;
             images/base/*) ;;
-            scripts/*|rules/*|.agents/*) b_pkgs+=("//:all") ;;
+            scripts/aerial-build.sh|scripts/aerial-pr.sh|scripts/atlas-diff.sh|scripts/coverage-query.sh|scripts/lib/hermetic-go-env.sh) b_pkgs+=("//:all") ;;
             services/docs-service/*) [ -f "$REPO_ROOT/services/docs-service/BUILD.bazel" ] && b_pkgs+=("//services/docs-service:all") ;;
             services/eri/pkg/db/migrations/*)
                 [ -f "$REPO_ROOT/services/eri/pkg/db/migrations/BUILD.bazel" ] && b_pkgs+=("//services/eri/pkg/db/migrations:all")

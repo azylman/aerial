@@ -62,8 +62,24 @@ run_case "docker-publish.yml alone produces no builds" \
   ".github/workflows/docker-publish.yml" "" \
   "has_builds=false" "matrix=[]"
 
-run_case "scripts/bazel-select-images.sh queries //:all and selects only eri-restate" \
+run_case "rules/common/01-identity.md produces no builds" \
+  "rules/common/01-identity.md" "" \
+  "has_builds=false" "matrix=[]"
+
+run_case ".agents skill file produces no builds" \
+  ".agents/skills/discord/system-design-resilience/SKILL.md" "" \
+  "has_builds=false" "matrix=[]"
+
+run_case "CI-only scripts/bazel-select-images.sh produces no builds" \
   "scripts/bazel-select-images.sh" "" \
+  "has_builds=false" "matrix=[]"
+
+run_case "CI-only scripts/verify.sh produces no builds" \
+  "scripts/verify.sh" "" \
+  "has_builds=false" "matrix=[]"
+
+run_case "runtime script scripts/aerial-pr.sh queries //:all and selects only eri-restate" \
+  "scripts/aerial-pr.sh" "" \
   "has_builds=true" "eri-restate=true" "eri=false" "haro=false" "github-runner=false" \
   'matrix=[{"service":"eri-restate","image_name":"aerial-eri-restate","type":"bazel"}]'
 

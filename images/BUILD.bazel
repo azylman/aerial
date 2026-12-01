@@ -298,20 +298,6 @@ pkg_tar(
 )
 
 pkg_tar(
-    name = "eri_restate_rules_layer",
-    srcs = ["//:runtime_rules"],
-    package_dir = "/app/rules",
-    strip_prefix = "/rules",
-)
-
-pkg_tar(
-    name = "eri_restate_agents_layer",
-    srcs = ["//:runtime_agents"],
-    package_dir = "/app/.agents",
-    strip_prefix = "/.agents",
-)
-
-pkg_tar(
     name = "eri_restate_community_skills_layer",
     deps = [
         "@android_skills//:skills_tar",
@@ -335,8 +321,6 @@ aerial_go_image(
     extra_tars = [
         ":eri_restate_aux_bins_layer",
         ":eri_restate_scripts_layer",
-        ":eri_restate_rules_layer",
-        ":eri_restate_agents_layer",
         ":eri_restate_community_skills_layer",
     ],
     user = "0:0",
