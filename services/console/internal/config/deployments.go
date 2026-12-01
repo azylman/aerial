@@ -197,15 +197,7 @@ func extractBuildPushServices(jobName string) []string {
 // docker-publish.yml matrix jobs ("Build & Push Images to GHCR (<service>)").
 func builtImages(run GitHubRun, jobs []GitHubJob) []string {
 	if run.HasBuildMetadata {
-		var out []string
-		for _, img := range run.BuiltImages {
-			trimmed := strings.TrimSpace(img)
-			if trimmed != "" && !slices.Contains(out, trimmed) {
-				out = append(out, trimmed)
-			}
-		}
-		sort.Strings(out)
-		return out
+		return slices.Clone(run.BuiltImages)
 	}
 	var out []string
 	for _, j := range jobs {

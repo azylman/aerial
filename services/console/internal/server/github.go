@@ -39,12 +39,12 @@ type GitHubPoller struct {
 	cachedJobs       map[int64][]GitHubJob
 	// mergedBranchBySHA caches commit -> merged PR head branch lookups.
 	// Commits are immutable, so negative ("") results are cached too.
-	mergedBranchBySHA  map[string]string
-	buildMetaByRunID   map[int64]cachedBuildMetadata
-	checkRunsETagBySHA map[string]string
-	lastPollTime       time.Time
-	lastError          error
-	stopCh             chan struct{}
+	mergedBranchBySHA    map[string]string
+	buildMetaByRunID     map[int64]cachedBuildMetadata
+	checkRunsETagByRunID map[int64]string
+	lastPollTime         time.Time
+	lastError            error
+	stopCh               chan struct{}
 }
 
 var globalGHPoller *GitHubPoller
@@ -65,16 +65,16 @@ func NewMultiGitHubPoller(repos []string, token string) *GitHubPoller {
 	}
 
 	return &GitHubPoller{
-		repo:               primary,
-		repos:              cleaned,
-		token:              token,
-		runsETagMap:        make(map[string]string),
-		jobsETagMap:        make(map[int64]string),
-		cachedRunsByRepo:   make(map[string][]GitHubRun),
-		cachedJobs:         make(map[int64][]GitHubJob),
-		mergedBranchBySHA:  make(map[string]string),
-		buildMetaByRunID:   make(map[int64]cachedBuildMetadata),
-		checkRunsETagBySHA: make(map[string]string),
+		repo:                 primary,
+		repos:                cleaned,
+		token:                token,
+		runsETagMap:          make(map[string]string),
+		jobsETagMap:          make(map[int64]string),
+		cachedRunsByRepo:     make(map[string][]GitHubRun),
+		cachedJobs:           make(map[int64][]GitHubJob),
+		mergedBranchBySHA:    make(map[string]string),
+		buildMetaByRunID:     make(map[int64]cachedBuildMetadata),
+		checkRunsETagByRunID: make(map[int64]string),
 		client: &http.Client{
 			Timeout: 4 * time.Second,
 			Transport: &http.Transport{
@@ -216,6 +216,11 @@ func (p *GitHubPoller) pruneInactiveCachesLocked(allActiveRunIDs map[int64]bool,
 			delete(p.buildMetaByRunID, id)
 		}
 	}
+	for id := range p.checkRunsETagByRunID {
+		if !allActiveRunIDs[id] {
+			delete(p.checkRunsETagByRunID, id)
+		}
+	}
 	liveSHAs := make(map[string]bool, len(allRuns))
 	for _, r := range allRuns {
 		liveSHAs[normalizeSHA(r.HeadSHA)] = true
@@ -223,11 +228,6 @@ func (p *GitHubPoller) pruneInactiveCachesLocked(allActiveRunIDs map[int64]bool,
 	for sha := range p.mergedBranchBySHA {
 		if !liveSHAs[sha] {
 			delete(p.mergedBranchBySHA, sha)
-		}
-	}
-	for sha := range p.checkRunsETagBySHA {
-		if !liveSHAs[sha] {
-			delete(p.checkRunsETagBySHA, sha)
 		}
 	}
 }
@@ -466,7 +466,7 @@ func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo str
 	}
 
 	p.mu.RLock()
-	etag := p.checkRunsETagBySHA[sha]
+	etag := p.checkRunsETagByRunID[run.ID]
 	p.mu.RUnlock()
 	if etag != "" {
 		req.Header.Set("If-None-Match", etag)
@@ -493,10 +493,10 @@ func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo str
 	}
 	if newETag != "" {
 		p.mu.Lock()
-		if p.checkRunsETagBySHA == nil {
-			p.checkRunsETagBySHA = make(map[string]string)
+		if p.checkRunsETagByRunID == nil {
+			p.checkRunsETagByRunID = make(map[int64]string)
 		}
-		p.checkRunsETagBySHA[sha] = newETag
+		p.checkRunsETagByRunID[run.ID] = newETag
 		p.mu.Unlock()
 	}
 

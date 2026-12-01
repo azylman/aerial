@@ -41,6 +41,7 @@ func (f *pollerFakeGitHub) start(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ep := pollerEndpoint{status: http.StatusNotFound, body: `{"message":"Not Found"}`}
+		f.mu.Lock()
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/jobs"):
 			ep = f.jobs
@@ -51,6 +52,7 @@ func (f *pollerFakeGitHub) start(t *testing.T) string {
 		case strings.HasSuffix(r.URL.Path, "/check-runs"):
 			ep = f.checkRuns
 		}
+		f.mu.Unlock()
 		status := ep.status
 		switch {
 		case ep.etag != "" && r.Header.Get("If-None-Match") == ep.etag:
@@ -814,13 +816,6 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 		return string(raw)
 	}
 
-	manifestBody := marshalCheckRuns(makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:manifest", prwire.BuildMetadata{
-		Version:    1,
-		Kind:       prwire.BuildMetadataManifest,
-		Repository: "acme/aerial",
-		RunID:      9200,
-		Selected:   []prwire.BuildSelection{{Service: "synapse", ImageName: "aerial-synapse"}},
-	}))
 	finalBody := marshalCheckRuns(makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:final", prwire.BuildMetadata{
 		Version:    1,
 		Kind:       prwire.BuildMetadataFinal,
@@ -839,9 +834,13 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 		}
 		p := newPollerForFake(t, gh, []string{"acme/aerial"}, false)
 		p.buildMetaByRunID[9999] = cachedBuildMetadata{images: []string{"stale"}, isFinal: true}
-		p.checkRunsETagBySHA["0000000000000000000000000000000000000000"] = "stale-etag"
+		p.checkRunsETagByRunID[9999] = "stale-etag"
 
 		p.pollOnce(t.Context())
+		p.pollOnce(t.Context())
+		p.mu.Lock()
+		delete(p.runsETagMap, "acme/aerial")
+		p.mu.Unlock()
 		p.pollOnce(t.Context())
 
 		runs, jobs := p.GetSnapshot()
@@ -857,7 +856,7 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 
 		p.mu.RLock()
 		_, staleMeta := p.buildMetaByRunID[9999]
-		_, staleETag := p.checkRunsETagBySHA["0000000000000000000000000000000000000000"]
+		_, staleETag := p.checkRunsETagByRunID[9999]
 		p.mu.RUnlock()
 		if staleMeta || staleETag {
 			t.Errorf("stale build-metadata caches were not pruned: staleMeta=%v staleETag=%v", staleMeta, staleETag)
@@ -869,11 +868,125 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 			checkRunsURI + " 200",
 			jobsURI + " 200",
 			runsURI + " 304",
+			runsURI + " 200",
+			jobsURI + " 200",
 		}
 		if got := gh.recorded(); !slices.Equal(got, wantCalls) {
 			t.Errorf("calls = %q, want %q", got, wantCalls)
 		}
 	})
+}
+
+func TestGitHubPoller_BuildMetadataSameSHAAndRecovery(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	const sha = "de22ef4a238e56b6f9fb67cb7eb676f39d6596c3"
+	runBody := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":9200,"run_attempt":1,"name":"Continuous Delivery","head_branch":"main","head_sha":%q,`+
+		`"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q}]}`,
+		sha, now.Add(-3*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339))
+	rawFinal, err := json.Marshal(githubCheckRunsResponse{CheckRuns: []githubCheckRun{
+		makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:final", prwire.BuildMetadata{
+			Version:    1,
+			Kind:       prwire.BuildMetadataFinal,
+			Repository: "acme/aerial",
+			RunID:      9200,
+			Results:    []prwire.BuildResult{{Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true}},
+		}),
+	}})
+	if err != nil {
+		t.Fatalf("marshal check runs: %v", err)
+	}
+	finalBody := string(rawFinal)
+
+	t.Run("second run on same SHA still resolves metadata when first run has none", func(t *testing.T) {
+		t.Parallel()
+		twoRunsBody := fmt.Sprintf(`{"total_count":2,"workflow_runs":[`+
+			`{"id":9199,"run_attempt":1,"name":"Zizmor","head_branch":"main","head_sha":%q,"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q},`+
+			`{"id":9200,"run_attempt":1,"name":"Continuous Delivery","head_branch":"main","head_sha":%q,"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q}`+
+			`]}`,
+			sha, now.Add(-2*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339),
+			sha, now.Add(-3*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339),
+		)
+		gh := &pollerFakeGitHub{
+			runs:      pollerEndpoint{body: twoRunsBody},
+			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
+			pulls:     pollerEndpoint{body: `[]`},
+			checkRuns: pollerEndpoint{body: finalBody, etag: "cr-e1"},
+		}
+		p := newPollerForFake(t, gh, []string{"acme/aerial"}, false)
+
+		p.pollOnce(t.Context())
+
+		runs, jobs := p.GetSnapshot()
+		if len(runs) != 2 || len(jobs) != 2 {
+			t.Fatalf("expected 2 runs and 2 job entries, got runs=%d jobs=%d", len(runs), len(jobs))
+		}
+		var cdRun GitHubRun
+		for _, r := range runs {
+			if r.ID == 9200 {
+				cdRun = r
+			}
+		}
+		if !cdRun.HasBuildMetadata || !slices.Equal(cdRun.BuiltImages, []string{"aerial-eri"}) {
+			t.Fatalf("Continuous Delivery run = %+v, want HasBuildMetadata=true BuiltImages=[aerial-eri]", cdRun)
+		}
+	})
+
+	t.Run("transient runs failure prunes ETag with metadata so recovery re-fetches", func(t *testing.T) {
+		t.Parallel()
+		gh := &pollerFakeGitHub{
+			runs:      pollerEndpoint{body: runBody},
+			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
+			pulls:     pollerEndpoint{body: `[]`},
+			checkRuns: pollerEndpoint{body: finalBody, etag: "cr-e1"},
+		}
+		p := newPollerForFake(t, gh, []string{"acme/aerial"}, false)
+
+		p.pollOnce(t.Context())
+
+		gh.mu.Lock()
+		gh.runs = pollerEndpoint{status: http.StatusInternalServerError, body: `{"message":"boom"}`}
+		gh.mu.Unlock()
+		p.pollOnce(t.Context())
+
+		gh.mu.Lock()
+		gh.runs = pollerEndpoint{body: runBody}
+		gh.mu.Unlock()
+		p.pollOnce(t.Context())
+
+		runs, jobs := p.GetSnapshot()
+		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-eri"}) || len(jobs) != 1 {
+			t.Fatalf("recovered snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-eri] and 1 job entry", runs, jobs)
+		}
+	})
+}
+
+func TestGitHubPoller_BuildMetadataManifestRetry(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	const (
+		sha          = "de22ef4a238e56b6f9fb67cb7eb676f39d6596c3"
+		runsURI      = "/repos/acme/aerial/actions/runs?per_page=10"
+		pullsURI     = "/repos/acme/aerial/commits/" + sha + "/pulls"
+		checkRunsURI = "/repos/acme/aerial/commits/" + sha + "/check-runs?check_name=build-metadata&filter=all&per_page=100"
+		jobsURI      = "/repos/acme/aerial/actions/runs/9200/jobs"
+	)
+	runBody := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":9200,"run_attempt":1,"name":"Continuous Delivery","head_branch":"main","head_sha":%q,`+
+		`"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q}]}`,
+		sha, now.Add(-3*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339))
+	rawManifest, err := json.Marshal(githubCheckRunsResponse{CheckRuns: []githubCheckRun{
+		makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:manifest", prwire.BuildMetadata{
+			Version:    1,
+			Kind:       prwire.BuildMetadataManifest,
+			Repository: "acme/aerial",
+			RunID:      9200,
+			Selected:   []prwire.BuildSelection{{Service: "synapse", ImageName: "aerial-synapse"}},
+		}),
+	}})
+	if err != nil {
+		t.Fatalf("marshal check runs: %v", err)
+	}
+	manifestBody := string(rawManifest)
 
 	t.Run("manifest retries on runs 304 and reuses check-runs ETag", func(t *testing.T) {
 		t.Parallel()
