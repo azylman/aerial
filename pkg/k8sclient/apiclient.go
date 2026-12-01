@@ -1,4 +1,4 @@
-package k8sauth
+package k8sclient
 
 import (
 	"bytes"
@@ -11,10 +11,9 @@ import (
 	"net/http"
 	"strings"
 	"time"
-)
 
-// DefaultCAPath is the standard mounted path for the Kubernetes ServiceAccount CA bundle.
-const DefaultCAPath = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	"github.com/azylman/aerial/pkg/k8sauth"
+)
 
 const (
 	defaultAPIServerTimeout       = 15 * time.Second
@@ -131,7 +130,7 @@ func NewAPIServerClient(apiServer string, base *http.Client, caPath string) *htt
 		}).DialContext,
 		IdleConnTimeout: 90 * time.Second,
 	}
-	if rootCAs := LoadCAPool(caPath); rootCAs != nil {
+	if rootCAs := k8sauth.LoadCAPool(caPath); rootCAs != nil {
 		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
 	}
 	return &http.Client{Timeout: timeout, Transport: transport}
