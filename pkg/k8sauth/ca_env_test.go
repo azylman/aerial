@@ -157,7 +157,7 @@ func TestDefaultK8sHTTPClient(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			client := defaultK8sHTTPClient(tc.tokenPath)
+			client := defaultK8sHTTPClient("https://kubernetes.default.svc", tc.tokenPath)
 			if client.Timeout != 10*time.Second {
 				t.Errorf("Timeout = %v, want 10s", client.Timeout)
 			}
