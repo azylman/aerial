@@ -32,17 +32,21 @@ type JobClient interface {
 
 // K8sClient implements JobClient against a Kubernetes API server.
 type K8sClient struct {
-	cs  kubernetes.Interface
-	cfg JobTemplateConfig
+	cs     kubernetes.Interface
+	cfg    JobTemplateConfig
+	logger *slog.Logger
 }
 
-// NewK8sClient constructs a K8sClient with an explicit kubernetes.Interface.
-func NewK8sClient(cs kubernetes.Interface, cfg JobTemplateConfig) *K8sClient {
-	return &K8sClient{cs: cs, cfg: cfg}
+// NewK8sClient constructs a K8sClient with an explicit kubernetes.Interface and logger.
+func NewK8sClient(cs kubernetes.Interface, cfg JobTemplateConfig, logger *slog.Logger) *K8sClient {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &K8sClient{cs: cs, cfg: cfg, logger: logger}
 }
 
 // NewInClusterClient constructs a K8sClient using in-cluster ServiceAccount credentials.
-func NewInClusterClient(cfg JobTemplateConfig) (*K8sClient, error) {
+func NewInClusterClient(cfg JobTemplateConfig, logger *slog.Logger) (*K8sClient, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
@@ -54,7 +58,7 @@ func NewInClusterClient(cfg JobTemplateConfig) (*K8sClient, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build kubernetes clientset: %w", err)
 	}
-	return NewK8sClient(cs, cfg), nil
+	return NewK8sClient(cs, cfg, logger), nil
 }
 
 // CreateRun builds and submits a new eval Job.
@@ -92,7 +96,7 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 		LabelSelector: "job-name=" + jobName,
 	})
 	if err != nil {
-		slog.WarnContext(ctx, "eval-launcher: list pods for job failed", "job", jobName, "err", err)
+		c.logger.WarnContext(ctx, "eval-launcher: list pods for job failed", "job", jobName, "err", err)
 	} else if len(pods.Items) > 0 {
 		podName = pods.Items[0].Name
 	}
@@ -108,7 +112,7 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 			TailLines: &tail,
 		}).DoRaw(ctx)
 		if logErr != nil {
-			slog.WarnContext(ctx, "eval-launcher: fetch pod logs failed", "job", jobName, "pod", podName, "err", logErr)
+			c.logger.WarnContext(ctx, "eval-launcher: fetch pod logs failed", "job", jobName, "pod", podName, "err", logErr)
 		} else {
 			logTail = string(raw)
 		}

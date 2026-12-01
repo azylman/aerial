@@ -18,14 +18,14 @@ import (
 	"github.com/azylman/aerial/services/eval-launcher/internal/server"
 )
 
-type clientFactory func(kube.JobTemplateConfig) (kube.JobClient, error)
+type clientFactory func(kube.JobTemplateConfig, *slog.Logger) (kube.JobClient, error)
 
 func main() {
 	os.Exit(runCLI(os.Args[1:], defaultClientFactory, slog.New(slog.NewJSONHandler(os.Stdout, nil))))
 }
 
-func defaultClientFactory(cfg kube.JobTemplateConfig) (kube.JobClient, error) {
-	return kube.NewInClusterClient(cfg)
+func defaultClientFactory(cfg kube.JobTemplateConfig, logger *slog.Logger) (kube.JobClient, error) {
+	return kube.NewInClusterClient(cfg, logger)
 }
 
 func runCLI(args []string, factory clientFactory, logger *slog.Logger) int {
@@ -72,7 +72,7 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 		return fmt.Errorf("invalid config: %w", err)
 	}
 
-	client, err := factory(cfg)
+	client, err := factory(cfg, logger)
 	if err != nil {
 		return fmt.Errorf("init job client: %w", err)
 	}

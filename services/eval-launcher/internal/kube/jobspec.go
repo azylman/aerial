@@ -34,7 +34,7 @@ const (
 
 	databaseURL             = "postgres://pulse:pulse@127.0.0.1:5432/pulse?sslmode=disable"
 	natsURL                 = "nats://127.0.0.1:4222"
-	restateIngressURL       = "http://127.0.0.1:8080"
+	restateIngressURL       = "http://127.0.0.1:8081"
 	restateAdminURL         = "http://127.0.0.1:9070"
 	restateReplayIngressURL = "http://127.0.0.1:18080"
 	restateReplayAdminURL   = "http://127.0.0.1:19070"
@@ -232,7 +232,7 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 	}
 
 	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
-	script := `out_dir="$1"; grader="$2"; shift 2; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 > "$out_dir/grade.json"`
+	script := `out_dir="$1"; grader="$2"; shift 2; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
 	args := make([]string, 0, len(evalArgs)+2)
 	args = append(args, outDir, req.Grader)
 	args = append(args, evalArgs...)
@@ -368,6 +368,7 @@ func buildRestateSidecar() corev1.Container {
 		Env: []corev1.EnvVar{
 			{Name: "RESTATE_CLUSTER_NAME", Value: "skill-evals"},
 			{Name: "RESTATE_BASE_DIR", Value: restateDataDir},
+			{Name: "RESTATE_INGRESS__BIND_ADDRESS", Value: "0.0.0.0:8081"},
 		},
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "restate-data", MountPath: restateDataDir},
@@ -388,8 +389,8 @@ func buildRestateReplaySidecar() corev1.Container {
 			{Name: "RESTATE_BASE_DIR", Value: restateDataDir},
 			{Name: "RESTATE_BIND_ADDRESS", Value: "127.0.0.1:15122"},
 			{Name: "RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT", Value: "0s"},
-			{Name: "RESTATE_INGRESS__BIND_ADDRESS", Value: "127.0.0.1:18080"},
-			{Name: "RESTATE_ADMIN__BIND_ADDRESS", Value: "127.0.0.1:19070"},
+			{Name: "RESTATE_INGRESS__BIND_ADDRESS", Value: "0.0.0.0:18080"},
+			{Name: "RESTATE_ADMIN__BIND_ADDRESS", Value: "0.0.0.0:19070"},
 		},
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "restate-replay-data", MountPath: restateDataDir},

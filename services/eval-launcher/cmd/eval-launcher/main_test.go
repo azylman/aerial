@@ -23,8 +23,8 @@ func TestRun_HealthzAndGracefulShutdown(t *testing.T) {
 	errCh := make(chan error, 1)
 	logger := slog.New(slog.DiscardHandler)
 
-	factory := func(cfg kube.JobTemplateConfig) (kube.JobClient, error) {
-		return kube.NewK8sClient(fake.NewClientset(), cfg), nil
+	factory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
 	}
 
 	go func() {
@@ -53,10 +53,10 @@ func TestRun_ErrorPaths(t *testing.T) {
 	t.Parallel()
 
 	logger := slog.New(slog.DiscardHandler)
-	okFactory := func(cfg kube.JobTemplateConfig) (kube.JobClient, error) {
-		return kube.NewK8sClient(fake.NewClientset(), cfg), nil
+	okFactory := func(cfg kube.JobTemplateConfig, l *slog.Logger) (kube.JobClient, error) {
+		return kube.NewK8sClient(fake.NewClientset(), cfg, l), nil
 	}
-	failFactory := func(kube.JobTemplateConfig) (kube.JobClient, error) {
+	failFactory := func(kube.JobTemplateConfig, *slog.Logger) (kube.JobClient, error) {
 		return nil, errors.New("factory boom")
 	}
 
@@ -75,7 +75,7 @@ func TestRun_ErrorPaths(t *testing.T) {
 	if code := runCLI([]string{"--unknown-flag"}, okFactory, logger); code != 1 {
 		t.Fatalf("runCLI invalid flag code = %d, want 1", code)
 	}
-	if _, err := defaultClientFactory(kube.JobTemplateConfig{}); err == nil {
+	if _, err := defaultClientFactory(kube.JobTemplateConfig{}, logger); err == nil {
 		t.Fatalf("defaultClientFactory invalid config = nil, want error")
 	}
 	ctx, cancel := context.WithCancel(context.Background())

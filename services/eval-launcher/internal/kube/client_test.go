@@ -22,7 +22,7 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 
 	ctx := context.Background()
 	cs := fake.NewClientset()
-	client := kube.NewK8sClient(cs, testTemplateConfig())
+	client := kube.NewK8sClient(cs, testTemplateConfig(), nil)
 
 	req := model.RunRequest{
 		RunID:          "lifecycle-01",
@@ -112,7 +112,7 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 
 	ctx := context.Background()
 	cs := fake.NewClientset()
-	client := kube.NewK8sClient(cs, testTemplateConfig())
+	client := kube.NewK8sClient(cs, testTemplateConfig(), nil)
 
 	if _, err := client.CreateRun(ctx, model.RunRequest{RunID: "INVALID"}); err == nil {
 		t.Fatalf("CreateRun invalid req = nil, want error")
@@ -123,10 +123,10 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 	if err := client.DeleteRun(ctx, "INVALID"); err == nil {
 		t.Fatalf("DeleteRun invalid id = nil, want error")
 	}
-	if _, err := kube.NewInClusterClient(kube.JobTemplateConfig{}); err == nil {
+	if _, err := kube.NewInClusterClient(kube.JobTemplateConfig{}, nil); err == nil {
 		t.Fatalf("NewInClusterClient invalid config = nil, want error")
 	}
-	if _, err := kube.NewInClusterClient(testTemplateConfig()); err == nil {
+	if _, err := kube.NewInClusterClient(testTemplateConfig(), nil); err == nil {
 		t.Fatalf("NewInClusterClient outside cluster = nil, want error")
 	}
 
@@ -213,7 +213,7 @@ func TestK8sClient_APIErrors(t *testing.T) {
 	cs.PrependReactor("*", "jobs", func(_ k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("apiserver down")
 	})
-	client := kube.NewK8sClient(cs, testTemplateConfig())
+	client := kube.NewK8sClient(cs, testTemplateConfig(), nil)
 
 	req := model.RunRequest{
 		RunID:          "err-01",
