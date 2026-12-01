@@ -1,0 +1,47 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "widget",
+    srcs = [
+        "build_thread.go",
+        "discord_sender.go",
+        "widget.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/widget",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/discordutil",
+        "//pkg/eriwire",
+        "//pkg/githubapi",
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "widget_test",
+    srcs = [
+        "discord_sender_components_test.go",
+        "discord_sender_recovery_test.go",
+        "discord_sender_redirect_test.go",
+        "discord_sender_test.go",
+        "widget_batched_test.go",
+        "widget_test.go",
+    ],
+    embed = [":widget"],
+    deps = [
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

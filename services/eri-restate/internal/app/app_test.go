@@ -70,6 +70,12 @@ func WithDiscordSessionHydrator(fn func(context.Context, *discordgo.Session, dis
 	}
 }
 
+func WithBazelDownloaderConfigPath(path string) AppOption {
+	return func(o *appOptions) {
+		o.bazelDownloaderCfgPath = &path
+	}
+}
+
 func TestNewEriRestateServer(t *testing.T) {
 	t.Parallel()
 
@@ -499,6 +505,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfg),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 		WithLLMFunc(func(ctx context.Context, model, prompt string) (string, error) {
 			return "test", nil
 		}),
@@ -523,6 +530,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfgWithTokens),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 		WithDiscordSessionHydrator(func(context.Context, *discordgo.Session, discord.HydrateOptions) func() {
 			return func() {}
 		}),
@@ -545,6 +553,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfgBadSync),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 
@@ -561,6 +570,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(config.NewFromData(nil)),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 
@@ -582,6 +592,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfg),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 	assert.Contains(t, logBuf.String(), "Warning starting postgres socket proxy")
@@ -798,7 +809,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		HealthPort:  "14028",
 		AgentName:   "aerial-test",
 	}
-	err := RunApp(ctx, cfgInvalidRestate, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+	err := RunApp(ctx, cfgInvalidRestate, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "listen on restate port")
 
@@ -808,7 +819,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		HealthPort:  "-1",
 		AgentName:   "aerial-test",
 	}
-	err = RunApp(ctx, cfgInvalidHealth, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+	err = RunApp(ctx, cfgInvalidHealth, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "listen on health port")
 }
@@ -828,7 +839,7 @@ func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
 			AgentName:   "aerial-test",
 		}
 
-		err := RunApp(t.Context(), cfg, WithAppConfig(appCfg))
+		err := RunApp(t.Context(), cfg, WithAppConfig(appCfg), WithBazelDownloaderConfigPath(""))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to initialize database")
 	})
@@ -880,7 +891,7 @@ func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
 			cancel()
 		}()
 
-		err := RunApp(ctx, cfg, WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+		err := RunApp(ctx, cfg, WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 		require.NoError(t, err)
 	})
 }

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
 import { FactoryStepper } from './FactoryStepper';
+import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import { QuickstartSteps } from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
@@ -40,6 +41,8 @@ const PILLAR_ICONS: Readonly<Record<string, ReactNode>> = {
 export {
   GlassBoxShowcase,
   FactoryStepper,
+  SecuritySection,
+  SECURITY_PILLARS,
   ComparisonMatrix,
   QuickstartSteps,
   UseCaseGallery,
@@ -142,6 +145,11 @@ export function LandingView() {
       {/* Interactive Factory Stepper */}
       <section className="landing-section" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
+      </section>
+
+      {/* Security & Defense-in-Depth */}
+      <section className="landing-section" id="security" data-testid="section-security">
+        <SecuritySection />
       </section>
 
       {/* Interactive Glass-Box Showcase */}

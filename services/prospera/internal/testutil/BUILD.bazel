@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "testutil",
+    srcs = ["testutil.go"],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/testutil",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//pkg/pgtest",
+        "//services/prospera/internal/store",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
+
+go_test(
+    name = "testutil_test",
+    srcs = ["testutil_test.go"],
+    embed = [":testutil"],
+    deps = [
+        "//pkg/pgtest",
+        "//services/prospera/internal/model",
+    ],
+)

@@ -1,0 +1,43 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "interactions",
+    srcs = [
+        "commands.go",
+        "deps.go",
+        "handlers.go",
+        "options.go",
+        "router.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/interactions",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/k8sauth",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/delivery",
+        "//services/eri/pkg/metrics",
+        "//services/eri/pkg/queue",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "interactions_test",
+    srcs = [
+        "goleak_test.go",
+        "interactions_test.go",
+        "store_fixture_test.go",
+    ],
+    embed = [":interactions"],
+    deps = [
+        "//pkg/pgtest",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/metrics",
+        "//services/eri/pkg/queue",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

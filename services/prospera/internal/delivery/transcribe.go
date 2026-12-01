@@ -3,13 +3,13 @@ package delivery
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"mime/multipart"
 	"net/http"
 	"strings"
+
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
 )
@@ -21,73 +21,37 @@ func resolveRESTModel(cfg *config.Config) string {
 	return "gemini-2.5-flash"
 }
 
-func (r *Reporter) generateGeminiSummary(ctx context.Context, cfg *config.Config, prompt string) (string, error) {
+func (r *Reporter) newGeminiClient(ctx context.Context, cfg *config.Config) (*genai.Client, error) {
 	if cfg == nil || strings.TrimSpace(cfg.GeminiAPIKey) == "" {
-		return "", fmt.Errorf("reporter: gemini api key not configured")
+		return nil, fmt.Errorf("reporter: gemini api key not configured")
 	}
-
-	restModel := resolveRESTModel(cfg)
-
-	reqBody := map[string]any{
-		"contents": []map[string]any{
-			{
-				"parts": []map[string]any{
-					{"text": prompt},
-				},
-			},
+	return genai.NewClient(ctx, &genai.ClientConfig{
+		APIKey:     cfg.GeminiAPIKey,
+		Backend:    genai.BackendGeminiAPI,
+		HTTPClient: r.externalClient,
+		HTTPOptions: genai.HTTPOptions{
+			BaseURL:    r.geminiBaseURL,
+			APIVersion: "v1beta",
 		},
-		"tools": []any{},
-	}
+	})
+}
 
-	data, err := json.Marshal(reqBody)
+func (r *Reporter) generateGeminiSummary(ctx context.Context, cfg *config.Config, prompt string) (string, error) {
+	client, err := r.newGeminiClient(ctx, cfg)
 	if err != nil {
-		return "", fmt.Errorf("reporter: marshal gemini request: %w", err)
+		return "", err
 	}
 
-	baseURL := "https://generativelanguage.googleapis.com"
-	if r.geminiBaseURL != "" {
-		baseURL = r.geminiBaseURL
-	}
-	url := fmt.Sprintf("%s/v1beta/models/%s:generateContent?key=%s", strings.TrimRight(baseURL, "/"), restModel, cfg.GeminiAPIKey)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+	resp, err := client.Models.GenerateContent(ctx, resolveRESTModel(cfg), genai.Text(prompt), &genai.GenerateContentConfig{})
 	if err != nil {
-		return "", fmt.Errorf("reporter: new gemini request: %w", err)
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := r.externalClient.Do(httpReq)
-	if err != nil {
-		return "", fmt.Errorf("reporter: do gemini request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if readErr != nil {
-			return "", fmt.Errorf("reporter: gemini returned %d", resp.StatusCode)
-		}
-		return "", fmt.Errorf("reporter: gemini returned %d: %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("reporter: generate gemini summary: %w", err)
 	}
 
-	var res struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
+	text := resp.Text()
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("reporter: no text in gemini candidate")
 	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return "", fmt.Errorf("reporter: decode gemini response: %w", err)
-	}
-
-	if len(res.Candidates) > 0 && len(res.Candidates[0].Content.Parts) > 0 {
-		return res.Candidates[0].Content.Parts[0].Text, nil
-	}
-
-	return "", fmt.Errorf("reporter: no text in gemini candidate")
+	return text, nil
 }
 
 func (r *Reporter) transcribeAudio(ctx context.Context, cfg *config.Config, audioBytes []byte, contentType string) (string, error) {
@@ -155,71 +119,24 @@ func (r *Reporter) transcribeViaWhisper(ctx context.Context, cfg *config.Config,
 }
 
 func (r *Reporter) transcribeViaGeminiFlash(ctx context.Context, cfg *config.Config, audioBytes []byte, contentType string) (string, error) {
-	restModel := resolveRESTModel(cfg)
-
-	b64Data := base64.StdEncoding.EncodeToString(audioBytes)
-	reqBody := map[string]any{
-		"contents": []map[string]any{
-			{
-				"parts": []map[string]any{
-					{
-						"inlineData": map[string]string{
-							"mimeType": contentType,
-							"data":     b64Data,
-						},
-					},
-					{
-						"text": "Please transcribe this voicemail audio recording verbatim. Output only the transcript.",
-					},
-				},
-			},
-		},
-		"tools": []any{},
-	}
-
-	data, err := json.Marshal(reqBody)
+	client, err := r.newGeminiClient(ctx, cfg)
 	if err != nil {
 		return "", err
 	}
 
-	baseURL := "https://generativelanguage.googleapis.com"
-	if r.geminiBaseURL != "" {
-		baseURL = r.geminiBaseURL
-	}
-	url := fmt.Sprintf("%s/v1beta/models/%s:generateContent?key=%s", strings.TrimRight(baseURL, "/"), restModel, cfg.GeminiAPIKey)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(data))
+	content := genai.NewContentFromParts([]*genai.Part{
+		genai.NewPartFromBytes(audioBytes, contentType),
+		genai.NewPartFromText("Please transcribe this voicemail audio recording verbatim. Output only the transcript."),
+	}, genai.RoleUser)
+
+	resp, err := client.Models.GenerateContent(ctx, resolveRESTModel(cfg), []*genai.Content{content}, &genai.GenerateContentConfig{})
 	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := r.externalClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("gemini flash audio returned %d", resp.StatusCode)
+		return "", fmt.Errorf("reporter: transcribe via gemini flash: %w", err)
 	}
 
-	var res struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
+	text := resp.Text()
+	if strings.TrimSpace(text) == "" {
+		return "", fmt.Errorf("gemini returned no transcription text")
 	}
-
-	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return "", err
-	}
-
-	if len(res.Candidates) > 0 && len(res.Candidates[0].Content.Parts) > 0 {
-		return res.Candidates[0].Content.Parts[0].Text, nil
-	}
-
-	return "", fmt.Errorf("gemini returned no transcription text")
+	return text, nil
 }

@@ -97,17 +97,21 @@ func TestClientNotifications(t *testing.T) {
 		want     Client
 		wantErrs []error
 	}{
-		{"records calls", Client{}, Client{LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th1", LastPrompt: "wake", LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{nil, nil, nil, nil}},
-		{"returns configured errors", Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom}, Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom, LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th1", LastPrompt: "wake", LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{errBoom, errBoom, errBoom, errBoom}},
+		{"records calls", Client{}, Client{LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{nil, nil, nil, nil, nil}},
+		{"returns configured errors", Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom}, Client{CancelErr: errBoom, PromptErr: errBoom, MessageErr: errBoom, DeleteWidgetErr: errBoom, LastCancel: "c1", CancelAgent: "alpha", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastMsgChan: "ch1", LastMsgCont: "hi", DeletedWidgets: []string{"m1"}}, []error{errBoom, errBoom, errBoom, errBoom, errBoom}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := tc.client
 			ctx := context.Background()
+			promptErr := c.Prompt(ctx, "th1", "wake")
+			assert.Equal(t, "th1", c.LastThreadID)
+			assert.Equal(t, "wake", c.LastPrompt)
 			errs := []error{
 				c.CancelDispatch(ericlient.WithAgent(ctx, "alpha"), "c1"),
-				c.Prompt(ctx, "th1", "wake"),
+				promptErr,
+				c.PromptKeyed(ctx, "th2", "wake-keyed", "k1"),
 				c.Message(ctx, "ch1", "hi"),
 				c.DeleteWidget(ctx, "alpha", "ch1", "m1"),
 			}

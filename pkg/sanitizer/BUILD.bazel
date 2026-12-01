@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "sanitizer",
+    srcs = ["sanitizer.go"],
+    importpath = "github.com/azylman/aerial/pkg/sanitizer",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "sanitizer_test",
+    srcs = [
+        "goleak_test.go",
+        "sanitizer_test.go",
+    ],
+    embed = [":sanitizer"],
+    deps = ["//pkg/hermetictest"],
+)

@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "vanadis-restate_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/cmd/vanadis-restate",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/tracing",
+        "//services/vanadis-restate/internal/app",
+    ],
+)
+
+go_binary(
+    name = "vanadis-restate",
+    embed = [":vanadis-restate_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "vanadis-restate_test",
+    srcs = ["main_test.go"],
+    embed = [":vanadis-restate_lib"],
+    deps = [
+        "//pkg/tracing",
+        "//services/vanadis-restate/internal/app",
+        "@com_github_stretchr_testify//assert:go_default_library",
+    ],
+)

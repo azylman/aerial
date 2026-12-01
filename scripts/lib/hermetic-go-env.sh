@@ -22,9 +22,17 @@ ensure_bazel_build_files() {
     [ ! -f "$root/MODULE.bazel" ] && return 0
 
     if [ ! -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" ] && curl -fsS --connect-timeout 1 -m 2 http://127.0.0.1:4028/healthz >/dev/null 2>&1; then
-        echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /tmp/aerial-bazel-downloader.cfg
         mkdir -p "$HOME"
-        grep -qF 'aerial-bazel-downloader.cfg' "$HOME/.bazelrc" 2>/dev/null || echo 'common --downloader_config=/tmp/aerial-bazel-downloader.cfg' >> "$HOME/.bazelrc"
+        if grep -qF -- '--downloader_config=' "$HOME/.bazelrc" 2>/dev/null; then
+            if grep -qF '/tmp/aerial-bazel-downloader.cfg' "$HOME/.bazelrc" 2>/dev/null; then
+                echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /tmp/aerial-bazel-downloader.cfg
+            fi
+        elif [ -f /etc/bazel-downloader.cfg ]; then
+            echo 'common --downloader_config=/etc/bazel-downloader.cfg' >> "$HOME/.bazelrc"
+        else
+            echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /tmp/aerial-bazel-downloader.cfg
+            echo 'common --downloader_config=/tmp/aerial-bazel-downloader.cfg' >> "$HOME/.bazelrc"
+        fi
     fi
     local tidy=0; [ ! -f "$root/MODULE.bazel.lock" ] && tidy=1
     if [ "$tidy" = "0" ]; then

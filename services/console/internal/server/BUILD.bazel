@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "assets.go",
+        "github.go",
+        "handlers.go",
+        "k8s.go",
+        "server.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/console/internal/server",
+    visibility = ["//services/console:__subpackages__"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/tracing",
+        "//services/console/internal/config",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "assets_test.go",
+        "github_test.go",
+        "goleak_test.go",
+        "handlers_test.go",
+        "k8s_test.go",
+        "server_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/httpkittest",
+        "//pkg/k8sauth",
+        "//pkg/tracing",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
