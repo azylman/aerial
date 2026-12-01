@@ -207,3 +207,38 @@ func assertDiffViolationRules(t *testing.T, got []DiffViolation, wantRules []str
 		}
 	}
 }
+
+func TestValidateSkillDiff_CrucibleTokensAndScenarioIDs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		diff      string
+		wantRules []string
+	}{
+		{
+			name:      "crucible_scenario_ids_rejected",
+			diff:      "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+Guard R1 transitions.\n+Guard R10 replay.\n",
+			wantRules: []string{"scenario_id_leak", "scenario_id_leak"},
+		},
+		{
+			name: "crucible_and_spec_forbidden_tokens",
+			diff: "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+spec-01-scheduler spec-02-dag-orchestrator spec-04-release-train RELEASE_EVENTS ReleaseTrain\n",
+			wantRules: []string{
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+			},
+		},
+	}
+
+	cfg := DiffGuardConfig{SkillName: "system-design-resilience"}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertDiffViolationRules(t, ValidateSkillDiff(tc.diff, cfg), tc.wantRules)
+		})
+	}
+}

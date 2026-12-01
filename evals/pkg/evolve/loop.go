@@ -106,6 +106,7 @@ func execProposerCommand(ctx context.Context, command string, args []string, std
 type RoundConfig struct {
 	RunPrefix          string
 	BaselineDir        string
+	BaselinePrefix     string
 	ArtifactsDir       string
 	LedgerPath         string
 	Spec               string
@@ -165,7 +166,11 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 	var baseline RunGroupSummary
 	if strings.TrimSpace(cfg.BaselineDir) != "" {
 		var err error
-		baseline, err = LoadRunGroup(cfg.BaselineDir, cfg.MaxTranscriptBytes)
+		if strings.TrimSpace(cfg.BaselinePrefix) != "" {
+			baseline, err = LoadRunGroupByPrefix(cfg.BaselineDir, cfg.BaselinePrefix, cfg.MaxTranscriptBytes)
+		} else {
+			baseline, err = LoadRunGroup(cfg.BaselineDir, cfg.MaxTranscriptBytes)
+		}
 		if err != nil {
 			return RoundResult{}, fmt.Errorf("load baseline artifacts: %w", err)
 		}
