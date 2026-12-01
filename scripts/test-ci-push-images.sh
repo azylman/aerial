@@ -34,13 +34,6 @@ if [ "${1:-}" = "digest" ]; then
   exit 1
 fi
 EOF
-  cat > "$d/bin/docker" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-echo "docker $*" >> "$MOCK_LOG"; mf=""
-while [ $# -gt 0 ]; do if [ "$1" = "--metadata-file" ]; then mf="$2"; shift 2; else shift; fi; done
-[ -n "$mf" ] && printf '{"containerimage.digest":"sha256:docker-digest"}\n' > "$mf"
-EOF
   cat > "$d/bin/node" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -71,11 +64,12 @@ c2=$(setup_case main-cache-hit)
 run_script "$c2" env MOCK_CRANE_HIT=true EVENT_NAME=push REF=refs/heads/main PUSH_ALLOWED=true METADATA_ALLOWED=true MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"}]'
 assert_no "bazel build" "$c2/calls.log"; assert_no "docker buildx build" "$c2/calls.log"
 assert_has "crane tag ghcr.io/azylman/aerial-eri:tree-${TREE_SHA} ${SHA}" "$c2/calls.log"; assert_has "node result service=eri status=success digest=sha256:cached-digest" "$c2/calls.log"
-# 3. Docker buildx image
-c3=$(setup_case docker-buildx)
-run_script "$c3" env EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true MATRIX_JSON='[{"service":"console","image_name":"aerial-console","type":"docker","context":"services/console","file":"services/console/Dockerfile"}]'
-assert_has "docker buildx build --file services/console/Dockerfile --metadata-file" "$c3/calls.log"; assert_has "--push services/console" "$c3/calls.log"
-assert_has "node result service=console status=success digest=sha256:docker-digest check_id=101 push=true tree=${TREE_SHA} steps={\"image_push\":{\"outcome\":\"success\"}}" "$c3/calls.log"
+# 3. Unknown image build type (including legacy type=docker) fails cleanly
+c3=$(setup_case unknown-type)
+set +e; run_script "$c3" env EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true MATRIX_JSON='[{"service":"console","image_name":"aerial-console","type":"docker"}]'; rc=$?; set -e
+[ "$rc" -ne 0 ] || { echo "FAIL: expected non-zero exit on unknown build type" >&2; exit 1; }
+assert_no "bazel build" "$c3/calls.log"
+assert_has "node result service=console status=failure digest= check_id=101 push=true tree=${TREE_SHA} steps={}" "$c3/calls.log"
 # 4. Partial batch build failure: healthy eri still pushes with crane digest priority, broken haro fails
 c4=$(setup_case partial-build-fail)
 set +e; run_script "$c4" env MOCK_BAZEL_FAIL_ON=haro MOCK_CRANE_PUSHED_DIGEST=sha256:pushed-ok EVENT_NAME=pull_request REF=refs/pull/42/merge PUSH_ALLOWED=true METADATA_ALLOWED=true MATRIX_JSON='[{"service":"eri","image_name":"aerial-eri","type":"bazel"},{"service":"haro","image_name":"aerial-haro","type":"bazel"}]'; rc=$?; set -e
