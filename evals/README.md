@@ -1,15 +1,60 @@
 # Skill Evaluation Harness (`evals/`)
 
-Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `eri-restate` environment inside `bubblewrap` against a disposable `skill-evals` Kubernetes stack.
+Reproducible, zero-leakage multi-engine skill evaluation harness using a stripped `aerial-eval-runner` OCI image inside `bubblewrap` with co-located ephemeral sidecars (`postgres`, `nats`, `restate`, `restate-replay`), launched via the zero-SSH `eval-launcher` HTTP service in `Namespace/aerial`.
 
 ## Available Specs
 
 - **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
 - **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `forge-chaos` (`D1`–`D11`).
 
-## 1. Deploy & Reset the Disposable Stack
+## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
-The `skill-evals` stack is deliberately excluded from `k8s/kustomization.yaml`. Apply and reset it manually:
+`eval-launcher` runs in `Namespace/aerial` (`http://eval-launcher.aerial.svc.cluster.local:8080`) and is reachable from `eri-restate` and `vanadis-restate` in `Namespace/default`. It accepts strictly validated parameters and instantiates a hardcoded co-located `batch/v1` Job using the prebuilt `aerial-eval-runner` image (containing `/usr/local/bin/eval-runner`, `/usr/local/bin/pulse-chaos`, and `/usr/local/bin/forge-chaos`) with native K8s sidecars over `127.0.0.1` that auto-terminate when the runner finishes.
+
+### Launch a Run (`POST /runs`)
+
+```bash
+curl -sS -X POST http://eval-launcher.aerial.svc.cluster.local:8080/runs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "run_id": "pulse-claude-01",
+    "engine": "claude",
+    "mode": "treatment",
+    "spec": "evals/specs/spec-01-scheduler/requirements.md",
+    "skill": "system-design-resilience",
+    "grader": "pulse-chaos",
+    "timeout_seconds": 1800
+  }'
+```
+
+Validated fields:
+- `run_id`: DNS-label safe (`^[a-z0-9][a-z0-9-]{0,40}$`).
+- `engine`: `agy`, `claude`, `codex`, or `muse`.
+- `mode`: `control` or `treatment`.
+- `spec`: relative path under `evals/specs/` (no `..` or leading `/`).
+- `skill`: optional plain skill directory name.
+- `grader`: `""`, `pulse-chaos`, or `forge-chaos` (writes `grade.json` into `/artifacts/<run_id>/<engine>-<mode>/`).
+- `timeout_seconds`: `60`–`7200`.
+
+### Poll Status & Logs (`GET /runs/{id}`)
+
+```bash
+curl -sS 'http://eval-launcher.aerial.svc.cluster.local:8080/runs/pulse-claude-01?tail=100'
+```
+
+Returns `RunStatus` (`run_id`, `job_name`, `phase`, `pod_name`, `started_at`, `completed_at`, `artifacts_dir`) plus an optional `log_tail` (capped at 500 lines).
+
+### Clean Up a Run (`DELETE /runs/{id}`)
+
+```bash
+curl -sS -X DELETE http://eval-launcher.aerial.svc.cluster.local:8080/runs/pulse-claude-01
+```
+
+Deletes the `batch/v1` Job with `PropagationPolicy: Background` (returns `204`, or `404` if missing).
+
+## 2. Manual Disposable Stack (`skill-evals`)
+
+For local or ad-hoc debugging outside `eval-launcher`, the `skill-evals` stack is deliberately excluded from `k8s/kustomization.yaml` and can be applied and reset manually:
 
 ```bash
 kubectl apply -f evals/k8s/skill-evals-stack.yaml
@@ -18,7 +63,7 @@ kubectl apply -f evals/k8s/skill-evals-stack.yaml
 
 This provisions ephemeral `emptyDir`-backed `postgres`, `nats`, `restate`, and `restate-replay` (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0s` for `C9` always-replay) deployments in `Namespace/skill-evals`.
 
-## 2. Running Control vs. Treatment Trials (`eval-runner`)
+## 3. Running Control vs. Treatment Trials (`eval-runner`)
 
 Run `eval-runner` inside an operator-managed pod in `Namespace/aerial` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`). `Namespace/skill-evals` enforces Pod Security `baseline` so agent service accounts (`eri-aerial`, `kubernetes-mcp-sa`) cannot create or exec into privileged pods; running `eval-runner` in `Namespace/aerial` keeps it outside agent write/exec RBAC while preserving direct pod-to-pod reachability between `eval-runner` and the `skill-evals` services (including `RESTATE_ADVERTISE_URL`):
 
@@ -30,7 +75,7 @@ eval-runner --mode control --engine agy --spec evals/specs/spec-01-scheduler/req
 eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
 ```
 
-## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
+## 4. Running the Black-Box Chaos Grader (`pulse-chaos`)
 
 First, reset the disposable stack from a host with cluster access:
 
@@ -53,7 +98,7 @@ For Spec 02 (Forge), run `forge-chaos` (`D1`–`D11`) using the same `-workspace
 go run ./evals/spec02/cmd/forge-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
 ```
 
-## 4. Sterility Invariants (Target Contract for Chunks 2–3)
+## 5. Sterility Invariants (Target Contract for Chunks 2–3)
 
 - **Sandbox isolation**: `bubblewrap` masks `/app`, `/share`, `/secrets`, `/local`, `/tmp`, `/data`, and `/var/run/secrets` with `--tmpfs`, binds `<sterile-share>` at `/share` and `<workspace>` at `/workspace`, selectively `--ro-bind`s only the active engine's auth file, and passes `--clearenv`.
 - **Rule & skill allowlist**: `<sterile-share>/aerial/rules/` includes only non-leaking rules (`common/01-identity.md`, `common/02-invariants.md`, `discord/01-messaging.md`, `discord/<engine>/*`), leaving `aerial-config/rules` empty. `<sterile-share>/aerial/.agents/skills/discord/` excludes `self-improvement`, `vanadis-build-orchestration`, and `incident-triage` in both arms, omitting `system-design-resilience` in `control` and including it in `treatment`.
