@@ -308,6 +308,7 @@ func TestParseMatrixJobChips_TableDriven(t *testing.T) {
 		{name: "in_progress job computes active status and duration from refTime", jobs: []GitHubJob{mkJob(1, 10, "brain-build", "in_progress", "", -45*time.Second, 0)}, now: testRefTime, wantChips: []MatrixJobChip{{Name: "brain", Status: "active", Duration: "45s"}}},
 		{name: "completed success and failure with deduplication", jobs: []GitHubJob{mkJob(1, 10, "console-test", "completed", "success", -120*time.Second, -60*time.Second), mkJob(2, 10, "console-duplicate", "completed", "failure", 0, 0), mkJob(3, 10, "haro", "completed", "failure", 0, 0), mkJob(4, 10, "discord-mcp", "completed", "cancelled", 0, 0)}, now: testRefTime, wantChips: []MatrixJobChip{{Name: "console", Status: "completed", Duration: "60s"}, {Name: "haro", Status: "failed"}, {Name: "discord-mcp", Status: "pending"}}},
 		{name: "zero reference time defaults to now", jobs: []GitHubJob{mkJob(1, 10, "brain-build", "in_progress", "", -10*time.Second, 0)}, now: time.Time{}, wantChips: []MatrixJobChip{{Name: "brain", Status: "active"}}},
+		{name: "batched failed build job emits chip per listed service", jobs: []GitHubJob{mkJob(1, 10, "Build & Push Images to GHCR (eri, console)", "completed", "failure", -90*time.Second, -30*time.Second)}, now: testRefTime, wantChips: []MatrixJobChip{{Name: "eri", Status: "failed", Duration: "60s"}, {Name: "console", Status: "failed", Duration: "60s"}}},
 	}
 
 	for _, tt := range tests {
