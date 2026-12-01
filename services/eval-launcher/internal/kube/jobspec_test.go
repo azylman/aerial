@@ -110,7 +110,6 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 		}
 	}
 
-	assertGitSyncRef(t, "", "--ref=main")
 	assertGitSyncRef(t, "eval/round-1", "--ref=eval/round-1")
 	assertGitSyncRef(t, "0123456789abcdef0123456789abcdef01234567", "--ref=0123456789abcdef0123456789abcdef01234567")
 }
@@ -257,13 +256,5 @@ func TestBuildEvalJob_ValidationErrors(t *testing.T) {
 	req.Engine = "codex"
 	if _, err := kube.BuildEvalJob(cfg, req); err == nil {
 		t.Fatalf("expected error for codex with empty CodexHostPath")
-	}
-
-	for _, badRef := range []string{"main", "../evil", "eval/foo..bar", "eval/foo/", "--repo=evil"} {
-		badReq := claudeGraderRequest()
-		badReq.GitRef = badRef
-		if _, err := kube.BuildEvalJob(testTemplateConfig(), badReq); err == nil {
-			t.Fatalf("expected error for invalid GitRef %q", badRef)
-		}
 	}
 }

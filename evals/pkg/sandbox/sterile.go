@@ -279,6 +279,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	if sourceAerial == "" {
 		sourceAerial = defaultSourceAerialDir
 	}
+	resolvedSourceAerial := resolvePathWithSymlinks(sourceAerial)
 
 	outDir := filepath.Clean(cfg.OutputDir)
 	shareDir := filepath.Join(outDir, "sterile-share")
@@ -291,11 +292,11 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	if dirErr := prepareSterileOutputDirs(outDir, shareDir, workspaceDir); dirErr != nil {
 		return SterilePaths{}, dirErr
 	}
-	if ruleErr := copyAllowlistedRules(sourceAerial, shareDir, engine); ruleErr != nil {
+	if ruleErr := copyAllowlistedRules(sourceAerial, resolvedSourceAerial, shareDir, engine); ruleErr != nil {
 		return SterilePaths{}, ruleErr
 	}
 
-	skills, skillSHA, err := copyArmSkills(sourceAerial, shareDir, mode, resolveSkillName(cfg.SkillName))
+	skills, skillSHA, err := copyArmSkills(sourceAerial, resolvedSourceAerial, shareDir, mode, resolveSkillName(cfg.SkillName))
 	if err != nil {
 		return SterilePaths{}, err
 	}
@@ -306,7 +307,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 		}
 	}
 	if inputs.seedDir != "" {
-		if err := copyDirRecursive(inputs.seedDir, workspaceDir); err != nil {
+		if err := copyDirRecursive(inputs.seedDir, workspaceDir, ""); err != nil {
 			return SterilePaths{}, fmt.Errorf("seed workspace from %s: %w", inputs.seedDir, err)
 		}
 		if err := cleanSeededReservedFiles(workspaceDir); err != nil {
@@ -337,14 +338,29 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	}, nil
 }
 
-func copyAllowlistedRules(sourceAerial, shareDir, engine string) error {
+func ensureContainedPath(resolvedRoot, targetPath string) (string, error) {
+	resolved, err := filepath.EvalSymlinks(targetPath)
+	if err != nil {
+		return "", err
+	}
+	if !isSameOrSubpath(resolvedRoot, resolved) {
+		return "", fmt.Errorf("path %s resolves outside source root %s", targetPath, resolvedRoot)
+	}
+	return resolved, nil
+}
+
+func copyAllowlistedRules(sourceAerial, resolvedSourceAerial, shareDir, engine string) error {
 	srcRulesRoot := filepath.Join(sourceAerial, "rules")
 	dstRulesRoot := filepath.Join(shareDir, "aerial", "rules")
 
 	for _, rel := range allowlistedRuleFiles {
 		src := filepath.Join(srcRulesRoot, filepath.FromSlash(rel))
+		resolvedSrc, err := ensureContainedPath(resolvedSourceAerial, src)
+		if err != nil {
+			return fmt.Errorf("copy allowlisted rule %s: %w", rel, err)
+		}
 		dst := filepath.Join(dstRulesRoot, filepath.FromSlash(rel))
-		if err := copyFile(src, dst, 0o644); err != nil {
+		if err := copyFile(resolvedSrc, dst, 0o644); err != nil {
 			return fmt.Errorf("copy allowlisted rule %s: %w", rel, err)
 		}
 	}
@@ -364,15 +380,19 @@ func copyAllowlistedRules(sourceAerial, shareDir, engine string) error {
 			continue
 		}
 		src := filepath.Join(engineDir, entry.Name())
+		resolvedSrc, err := ensureContainedPath(resolvedSourceAerial, src)
+		if err != nil {
+			return fmt.Errorf("copy engine rule %s: %w", entry.Name(), err)
+		}
 		dst := filepath.Join(dstEngineDir, entry.Name())
-		if err := copyFile(src, dst, 0o644); err != nil {
+		if err := copyFile(resolvedSrc, dst, 0o644); err != nil {
 			return fmt.Errorf("copy engine rule %s: %w", entry.Name(), err)
 		}
 	}
 	return nil
 }
 
-func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, string, error) {
+func copyArmSkills(sourceAerial, resolvedSourceAerial, shareDir, mode, skillName string) ([]string, string, error) {
 	if excludedDiscordSkills[skillName] {
 		return nil, "", fmt.Errorf("target skill %q is excluded from sterile evals", skillName)
 	}
@@ -404,8 +424,12 @@ func copyArmSkills(sourceAerial, shareDir, mode, skillName string) ([]string, st
 				continue
 			}
 		}
+		resolvedSrc, err := ensureContainedPath(resolvedSourceAerial, srcPath)
+		if err != nil {
+			return nil, "", fmt.Errorf("copy skill %s: %w", name, err)
+		}
 		dstPath := filepath.Join(dstSkillsDir, name)
-		if err := copyDirRecursive(srcPath, dstPath); err != nil {
+		if err := copyDirRecursive(resolvedSrc, dstPath, resolvedSourceAerial); err != nil {
 			return nil, "", fmt.Errorf("copy skill %s: %w", name, err)
 		}
 		included = append(included, name)
@@ -451,7 +475,25 @@ func writeWorkspaceEnv(envPath string, ep StackEndpoints) error {
 	return nil
 }
 
-func copyDirRecursive(src, dst string) error {
+func resolveWalkSymlink(path, allowedRoot string) (string, bool, error) {
+	var resolvedPath string
+	var err error
+	if allowedRoot != "" {
+		resolvedPath, err = ensureContainedPath(allowedRoot, path)
+	} else {
+		resolvedPath, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return "", false, err
+	}
+	resolved, err := os.Stat(resolvedPath)
+	if err != nil {
+		return "", false, err
+	}
+	return resolvedPath, resolved.IsDir(), nil
+}
+
+func copyDirRecursive(src, dst, allowedRoot string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -464,18 +506,16 @@ func copyDirRecursive(src, dst string) error {
 		if d.IsDir() {
 			return os.MkdirAll(target, 0o755)
 		}
+		srcFile := path
 		if d.Type()&os.ModeSymlink != 0 {
-			resolvedPath, symErr := filepath.EvalSymlinks(path)
+			resolvedPath, isDir, symErr := resolveWalkSymlink(path, allowedRoot)
 			if symErr != nil {
 				return symErr
 			}
-			resolved, statErr := os.Stat(resolvedPath)
-			if statErr != nil {
-				return statErr
+			if isDir {
+				return copyDirRecursive(resolvedPath, target, allowedRoot)
 			}
-			if resolved.IsDir() {
-				return copyDirRecursive(resolvedPath, target)
-			}
+			srcFile = resolvedPath
 		}
 		info, err := d.Info()
 		if err != nil {
@@ -485,7 +525,7 @@ func copyDirRecursive(src, dst string) error {
 		if mode == 0 {
 			mode = 0o644
 		}
-		return copyFile(path, target, mode)
+		return copyFile(srcFile, target, mode)
 	})
 }
 
