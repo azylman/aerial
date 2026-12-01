@@ -41,10 +41,17 @@ type coordinatorStore interface {
 // TurnRunner handler runs a turn, how many items a turn takes, and which table holds the rows.
 type coordinatorRecords interface {
 	runnerHandler() string
-	runnerRequest(key, turnID string, ids []string) any
+	runnerRequest(key, turnID string, ids []string, continuation *TurnContinuation) any
 	turnCap() int
 	failIfPending(ctx context.Context, ids []string, reason string) ([]string, error)
+	failIfActive(ctx context.Context, ids []string, reason string) ([]string, error)
 	markSkipped(ctx context.Context, id string) error
+}
+
+// checklistFinalizer closes a carried Discord checklist card when a waiting continuation is
+// cancelled or dropped before another TurnRunner invocation takes ownership of it.
+type checklistFinalizer interface {
+	FinalizeChecklistError(threadID, turnID string, snap *ChecklistSnapshot)
 }
 
 // coordinatorState is the decoded state of one coordinator key.
@@ -58,6 +65,7 @@ type coordinatorCore struct {
 	selfService           string
 	runnerService         string
 	records               coordinatorRecords
+	checklistFinalizer    checklistFinalizer
 	clearChecklistOnStart bool
 }
 
@@ -147,7 +155,7 @@ func clearPendingCancelsActive(active *ActiveTurn, req ClearPendingRequest) bool
 		return false
 	}
 	for _, id := range active.ItemIDs {
-		if !slices.Contains(req.IDs, id) {
+		if !slices.Contains(req.IDs, id) && !slices.Contains(req.ActiveItemIDs, id) {
 			return false
 		}
 	}
@@ -166,19 +174,67 @@ func coordinatorError(err error) error {
 	return err
 }
 
+// splitContinuationBatch extracts only the pending IDs that belong to contIDs (preserving
+// pending order), leaving any newer messages in rest for the next turn.
+func splitContinuationBatch(pending, contIDs []string) (batch, rest []string) {
+	for _, id := range pending {
+		if slices.Contains(contIDs, id) {
+			batch = append(batch, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	return batch, rest
+}
+
+func (c *coordinatorCore) finalizeChecklistStep(ctx restate.ObjectContext, key, turnID string, snap *ChecklistSnapshot) error {
+	if c.checklistFinalizer == nil || snap == nil {
+		return nil
+	}
+	_, err := restate.Run(ctx, func(_ restate.RunContext) (restate.Void, error) {
+		c.checklistFinalizer.FinalizeChecklistError(key, turnID, snap)
+		return restate.Void{}, nil
+	}, restate.WithName(StepFinalizeChecklist))
+	return err
+}
+
+func (c *coordinatorCore) finalizeDroppedContinuation(ctx restate.ObjectContext, key string, cont *TurnContinuation) {
+	if cont == nil || cont.Checklist == nil {
+		return
+	}
+	if fErr := c.finalizeChecklistStep(ctx, key, "", cont.Checklist); fErr != nil {
+		log.Printf("[%s] Failed finalizing dropped continuation checklist on %s: %v", c.selfService, key, fErr)
+	}
+}
+
 // startNext starts the next turn when the key is idle and saves the state.
-func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState) {
+func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
+	var cont *TurnContinuation
+	if len(continuation) > 0 {
+		cont = continuation[0]
+	}
+	key := restate.Key(ctx)
 	if st.active != nil || len(st.pending) == 0 {
+		c.finalizeDroppedContinuation(ctx, key, cont)
 		st.save(ctx)
 		return
 	}
-	key := restate.Key(ctx)
-	batch, rest := splitTurnBatch(st.pending, c.records.turnCap())
+	var batch, rest []string
+	if cont != nil && len(cont.ItemIDs) > 0 {
+		batch, rest = splitContinuationBatch(st.pending, cont.ItemIDs)
+		if len(batch) == 0 {
+			c.finalizeDroppedContinuation(ctx, key, cont)
+			cont = nil
+			batch, rest = splitTurnBatch(st.pending, c.records.turnCap())
+		}
+	} else {
+		batch, rest = splitTurnBatch(st.pending, c.records.turnCap())
+	}
 	turnID := deriveTurnID(key, ctx.Request().ID)
-	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch))
+	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch, cont))
 	st.active = &ActiveTurn{TurnID: turnID, ItemIDs: slices.Clone(batch), RunnerInvocationID: inv.GetInvocationId()}
 	st.pending = slices.Clone(rest)
-	if c.clearChecklistOnStart {
+	if c.clearChecklistOnStart && (cont == nil || cont.Checklist == nil) {
 		restate.Clear(ctx, StateKeyChecklistHandoff)
 	}
 	st.save(ctx)
@@ -244,6 +300,30 @@ func (c *coordinatorCore) onTurnDone(ctx restate.ObjectContext, req TurnDoneRequ
 	return nil
 }
 
+func (c *coordinatorCore) failCancelledRows(sc context.Context, st coordinatorState, ids []string, reason string) ([]string, error) {
+	if st.active == nil || !st.active.Waiting || st.active.Continuation == nil {
+		return c.records.failIfPending(sc, ids, reason)
+	}
+	waitingIDs := normalizeStepIDs(st.active.ItemIDs)
+	otherIDs := removeIDs(ids, waitingIDs)
+	var allFailed []string
+	if len(waitingIDs) > 0 {
+		f, fErr := c.records.failIfActive(sc, waitingIDs, reason)
+		if fErr != nil {
+			return nil, fErr
+		}
+		allFailed = append(allFailed, f...)
+	}
+	if len(otherIDs) > 0 {
+		f, fErr := c.records.failIfPending(sc, otherIDs, reason)
+		if fErr != nil {
+			return nil, fErr
+		}
+		allFailed = append(allFailed, f...)
+	}
+	return normalizeStepIDs(allFailed), nil
+}
+
 // cancel is the shared CancelTurn / Cancel body: it fails the snapshot's still-PENDING rows and
 // hands the runner cancel to ClearPending, which acts on the state at that moment.
 func (c *coordinatorCore) cancel(ctx restate.ObjectSharedContext, reason string) (coordinatorState, []string, error) {
@@ -261,29 +341,58 @@ func (c *coordinatorCore) cancel(ctx restate.ObjectSharedContext, reason string)
 	}
 	failed, rErr := restate.Run(ctx, func(rc restate.RunContext) ([]string, error) {
 		return storeCall(rc, func(sc context.Context) ([]string, error) {
-			return c.records.failIfPending(sc, ids, reason)
+			return c.failCancelledRows(sc, st, ids, reason)
 		})
 	}, restate.WithName(StepRecordCancelled))
 	if rErr != nil {
 		return coordinatorState{}, nil, coordinatorError(rErr)
 	}
-	clearReq := ClearPendingRequest{IDs: normalizeStepIDs(st.pending), CancelActive: true}
+	clearReq := ClearPendingRequest{
+		IDs:          normalizeStepIDs(st.pending),
+		CancelActive: true,
+		Reason:       reason,
+	}
 	if st.active != nil {
 		clearReq.TurnID = st.active.TurnID
+		clearReq.ActiveItemIDs = normalizeStepIDs(st.active.ItemIDs)
 	}
 	restate.ObjectSend(ctx, c.selfService, restate.Key(ctx), HandlerClearPending).Send(clearReq)
 	return st, failed, nil
 }
 
-// clearPending is the exclusive ClearPending body. It does no DB work.
+func (c *coordinatorCore) cancelWaitingContinuation(ctx restate.ObjectContext, active *ActiveTurn, reason string) error {
+	if len(active.ItemIDs) > 0 {
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = cancelledByOperatorReason
+		}
+		if _, err := restate.Run(ctx, func(rc restate.RunContext) ([]string, error) {
+			return storeCall(rc, func(sc context.Context) ([]string, error) {
+				return c.records.failIfActive(sc, active.ItemIDs, reason)
+			})
+		}, restate.WithName(StepRecordCancelled)); err != nil {
+			return err
+		}
+	}
+	return c.finalizeChecklistStep(ctx, restate.Key(ctx), active.TurnID, active.Continuation.Checklist)
+}
+
+// clearPending is the exclusive ClearPending body.
 func (c *coordinatorCore) clearPending(ctx restate.ObjectContext, req ClearPendingRequest) error {
 	st, err := loadCoordinatorState(ctx)
 	if err != nil {
 		return coordinatorError(err)
 	}
 	st.pending = removeIDs(st.pending, req.IDs)
+	if len(req.ActiveItemIDs) > 0 {
+		st.pending = removeIDs(st.pending, req.ActiveItemIDs)
+	}
 	if clearPendingCancelsActive(st.active, req) {
-		if !st.active.Waiting && st.active.RunnerInvocationID != "" {
+		if st.active.Waiting && st.active.Continuation != nil {
+			if cErr := c.cancelWaitingContinuation(ctx, st.active, req.Reason); cErr != nil {
+				return coordinatorError(cErr)
+			}
+		} else if !st.active.Waiting && st.active.RunnerInvocationID != "" {
 			restate.CancelInvocation(ctx, st.active.RunnerInvocationID)
 		}
 		st.active = nil
