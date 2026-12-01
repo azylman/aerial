@@ -62,7 +62,7 @@ func dispatchCovenExtract(ctx context.Context, worker *Worker, targetAgent, thre
 }
 
 func handleCovenExtractJob(ctx context.Context, msg pubsub.Message, worker *Worker) error {
-	var args pubsub.CovenExtractJobArgs
+	var args CovenExtractJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
 		slog.ErrorContext(ctx, "[Coven] error unmarshaling coven extract job", "error", err)
 		if termErr := msg.Term(); termErr != nil {
@@ -136,7 +136,7 @@ func covenExtractSubjectFilter(stack string, role ...string) string {
 	if s == config.DefaultStack {
 		return "aerial.coalesced.coven_extract.>"
 	}
-	return pubsub.SubjectCovenExtractCoalescedForAgent(s, ">")
+	return SubjectCovenExtractCoalescedForAgent(s, ">")
 }
 
 func subscribeCovenTranscriptsIndexed(ctx context.Context, b pubsub.Bus, stack string, role ...string) error {

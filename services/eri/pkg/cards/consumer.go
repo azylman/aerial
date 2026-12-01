@@ -172,7 +172,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 	if c.sub != nil {
 		return nil
 	}
-	wildcard := pubsub.CardSyncWildcard(c.agent)
+	wildcard := CardSyncWildcard(c.agent)
 	sub, err := c.bus.Subscribe(ctx, wildcard, ConsumerNameForAgent(c.agent), c.handleMessage)
 	if err != nil {
 		return fmt.Errorf("cards: subscribe %s: %w", wildcard, err)
@@ -225,7 +225,7 @@ func (c *Consumer) waitChannelPace(ctx context.Context, channelID string) error 
 }
 
 func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error {
-	var poke pubsub.CardSyncPoke
+	var poke CardSyncPoke
 	if err := json.Unmarshal(msg.Data(), &poke); err != nil {
 		log.Printf("[cards] terminal: invalid CardSyncPoke JSON: %v", err)
 		return msg.Ack()

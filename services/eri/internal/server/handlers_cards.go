@@ -87,13 +87,13 @@ func publishCardPoke(w http.ResponseWriter, r *http.Request, busFn func() pubsub
 		writeErr(w, http.StatusServiceUnavailable, "Event bus unavailable")
 		return false
 	}
-	poke := pubsub.CardSyncPoke{
+	poke := cards.CardSyncPoke{
 		CardKey:   rec.CardKey,
 		Agent:     rec.Agent,
 		ChannelID: rec.ChannelID,
 		Source:    strings.TrimSpace(source),
 	}
-	if err := bus.Publish(r.Context(), pubsub.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
+	if err := bus.Publish(r.Context(), cards.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
 		log.Printf("[cards] publish sync poke for %s failed: %v", rec.CardKey, err)
 		writeErr(w, http.StatusServiceUnavailable, "Failed to publish card sync event")
 		return false

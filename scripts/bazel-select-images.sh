@@ -31,7 +31,8 @@ if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
     for f in "${CHANGED_FILES[@]}"; do
         is_test_file "$f" && continue
         case "$f" in
-            images/BUILD.bazel|build/BUILD.bazel|build/oci.bzl|MODULE.bazel*|BUILD.bazel|go.mod|go.sum|scripts/bazel-select-images.sh|.github/workflows/docker-publish.yml) chk_all="true" ;;
+            images/BUILD.bazel|build/BUILD.bazel|build/oci.bzl|MODULE.bazel*|go.mod|go.sum) chk_all="true" ;;
+            BUILD.bazel) b_pkgs+=("//:all-targets") ;;
             images/base/*) ;;
             scripts/*|rules/*|.agents/*) b_pkgs+=("//:all") ;;
             services/docs-service/*) [ -f "$REPO_ROOT/services/docs-service/BUILD.bazel" ] && b_pkgs+=("//services/docs-service:all") ;;
