@@ -15,6 +15,7 @@ import (
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
+	"github.com/azylman/aerial/services/vanadis/internal/restate"
 )
 
 const (
@@ -66,11 +67,6 @@ func (s *VanadisServer) authorizeBuildMutation(w http.ResponseWriter, r *http.Re
 		return nil, false
 	}
 	return build, true
-}
-
-// mutateBuildObject calls a handler on the Build object.
-func (s *VanadisServer) mutateBuildObject(ctx context.Context, build *VanadisBuild, handler string, req, out any) error {
-	return s.callRestateIngress(ctx, s.restateObjectPath("", build.ID, handler), req, out)
 }
 
 func (s *VanadisServer) handleChunkByID(w http.ResponseWriter, r *http.Request) {
@@ -142,13 +138,13 @@ func (s *VanadisServer) handleAttachChunkPR(w http.ResponseWriter, r *http.Reque
 	}
 	req.Agent = attachAgent
 	if req.ChunkID != "" && req.PRNumber > 0 && s.store != nil {
-		if err := s.store.PreRecordChunkPR(r.Context(), req.ChunkID, req.Repo, req.PRNumber); err != nil {
-			slog.WarnContext(r.Context(), "[vanadis] prerecord chunk pr failed", "chunk_id", req.ChunkID, "repo", req.Repo, "pr_number", req.PRNumber, "error", err)
+		if preErr := s.store.PreRecordChunkPR(r.Context(), req.ChunkID, req.Repo, req.PRNumber); preErr != nil {
+			slog.WarnContext(r.Context(), "[vanadis] prerecord chunk pr failed", "chunk_id", req.ChunkID, "repo", req.Repo, "pr_number", req.PRNumber, "error", preErr)
 		}
 	}
-	var resp AttachChunkPRResponse
 	idempotencyKey := fmt.Sprintf("attach-pr:%s:%s:%d", req.ChunkID, req.Repo, req.PRNumber)
-	if err := s.callRestateIngressKeyed(r.Context(), s.restateRouterPath("RouteAttachPR"), idempotencyKey, req, &resp); err != nil {
+	resp, err := restate.CallRouterKeyed[AttachChunkPRRequest, AttachChunkPRResponse](r.Context(), s.restateClient(), "RouteAttachPR", idempotencyKey, req)
+	if err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
 	}
@@ -218,9 +214,8 @@ func (s *VanadisServer) steerChunk(w http.ResponseWriter, r *http.Request, build
 		ChunkRef: cleanChunkRef,
 		Prompt:   cleanPrompt,
 	}
-	var res model.SteerChunkResult
-	path := s.restateObjectPath(build.Agent, build.ID, "SteerChunk")
-	if err := s.callRestateIngress(r.Context(), path, steerReq, &res); err != nil {
+	res, err := restate.CallObject[model.SteerChunkRequest, model.SteerChunkResult](r.Context(), s.restateClient(), buildplan.BuildServiceName(build.Agent), build.ID, "SteerChunk", steerReq)
+	if err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
 	}
