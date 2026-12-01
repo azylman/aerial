@@ -298,6 +298,10 @@ func (c *resumeCursor) start() uint64 {
 	return start
 }
 
+// defaultUnsubscribeDrainTimeout bounds how long Unsubscribe waits for an
+// in-flight handler to finish and settle its message.
+const defaultUnsubscribeDrainTimeout = 10 * time.Second
+
 // jsSubscription is one durable pull subscription. A single goroutine (run)
 // asks for one message, dispatches it, and only then asks for the next, so no
 // message ever waits client-side with its AckWait running while the handler
@@ -316,16 +320,18 @@ type jsSubscription struct {
 	handler Handler
 	cursor  *resumeCursor // owned by run
 
-	mu       sync.Mutex
-	iter     jetstream.MessagesContext
-	stop     chan struct{}
-	stopOnce sync.Once
-	done     chan struct{}
+	mu           sync.Mutex
+	iter         jetstream.MessagesContext
+	stop         chan struct{}
+	stopOnce     sync.Once
+	done         chan struct{}
+	drainTimeout time.Duration
 }
 
 // Unsubscribe stops fetching and stops the recovery loop. No new message is
-// fetched after it returns; a handler already running still finishes and
-// settles its message. The durable consumer is never deleted.
+// fetched after it returns; any in-flight handler is drained up to drainTimeout
+// (defaulting to 10s) so it can finish and settle its message. The durable
+// consumer is never deleted.
 func (s *jsSubscription) Unsubscribe() error {
 	if s.stop == nil {
 		return nil
@@ -338,6 +344,19 @@ func (s *jsSubscription) Unsubscribe() error {
 		}
 		s.mu.Unlock()
 	})
+	if s.done == nil {
+		return nil
+	}
+	timeout := s.drainTimeout
+	if timeout <= 0 {
+		timeout = defaultUnsubscribeDrainTimeout
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-s.done:
+	case <-timer.C:
+	}
 	return nil
 }
 
