@@ -96,7 +96,7 @@ func TestTarLayers(t *testing.T) {
 			name:       "infisical mcp entrypoint layer",
 			tarRelPath: "images/infisical_mcp_entrypoint_layer.tar",
 			requiredEntries: []string{
-				"usr/local/bin/entrypoint.sh",
+				"usr/local/bin/entrypoint.js",
 			},
 		},
 		{

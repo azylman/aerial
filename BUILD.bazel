@@ -38,8 +38,6 @@ exports_files([
     "services/github-runner/roborev-config.toml",
     "services/github-runner/claude-settings.json",
     "services/github-runner/entrypoint.sh",
-    "mcp/infisical-mcp/standby.js",
-    "mcp/infisical-mcp/entrypoint.sh",
 ])
 
 sh_test(
