@@ -159,11 +159,6 @@ func setupProsperaBus(ctx context.Context, server *Server, rawNATSURL string) pu
 	return bus
 }
 
-// RegisterRestateDeployment registers the service deployment with the Restate Admin API.
-func RegisterRestateDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
-	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
-}
-
 // SweepUnfinishedReports finds calls in pending or processing status and enqueues them into Restate ingress.
 func SweepUnfinishedReports(ctx context.Context, client *http.Client, st store.Store, ingressURL string) error {
 	cleanIngress := strings.TrimRight(strings.TrimSpace(ingressURL), "/")
@@ -272,7 +267,7 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	go func() {
 		regCtx, regCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		defer regCancel()
-		if regErr := RegisterRestateDeployment(regCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL); regErr != nil {
+		if regErr := restatekit.RegisterDeployment(regCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL); regErr != nil {
 			log.Printf("prospera: register restate deployment notice: %v", regErr)
 		}
 		if sweepErr := SweepUnfinishedReports(regCtx, nil, st, cfg.RestateIngressURL); sweepErr != nil {
