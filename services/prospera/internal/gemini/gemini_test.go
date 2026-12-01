@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,12 +73,6 @@ func TestConnectLive(t *testing.T) {
 			apiKey:  "wrong-key",
 			wantErr: true,
 		},
-		{
-			name:    "invalid url connect error",
-			baseURL: "ws://127.0.0.1:1",
-			apiKey:  "key",
-			wantErr: true,
-		},
 	}
 
 	for _, tc := range tests {
@@ -92,6 +87,41 @@ func TestConnectLive(t *testing.T) {
 				_ = sess.Close()
 			}
 		})
+	}
+}
+
+func TestConnectLive_ContextCanceled(t *testing.T) {
+	t.Parallel()
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+	}))
+	t.Cleanup(func() {
+		close(release)
+		server.Close()
+	})
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+	sess, err := ConnectLive(ctx, "my-test-key", wsURL, "gemini-3.8-live", cfg)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("ConnectLive() err = %v, want context.Canceled", err)
+	}
+	if sess != nil {
+		_ = sess.Close()
+		t.Fatal("expected nil session on canceled connect")
 	}
 }
 

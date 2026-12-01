@@ -3,6 +3,7 @@ package gemini
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"google.golang.org/genai"
@@ -176,7 +177,12 @@ func BuildToolResponse(callID, name string, output map[string]any) genai.LiveToo
 }
 
 // ConnectLive connects to the Gemini Live WebSocket endpoint via the official GenAI SDK.
+// Because genai.Live.Connect uses websocket.DefaultDialer.Dial without ctx propagation,
+// ConnectLive enforces ctx cancellation and deadlines around the connect handshake.
 func ConnectLive(ctx context.Context, apiKey, baseURL, model string, cfg *genai.LiveConnectConfig) (LiveSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("gemini live connect: %w", err)
+	}
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey:  apiKey,
 		Backend: genai.BackendGeminiAPI,
@@ -188,9 +194,31 @@ func ConnectLive(ctx context.Context, apiKey, baseURL, model string, cfg *genai.
 	if err != nil {
 		return nil, fmt.Errorf("gemini live client: %w", err)
 	}
-	sess, err := client.Live.Connect(ctx, model, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("gemini live connect: %w", err)
+
+	type connectResult struct {
+		sess *genai.Session
+		err  error
 	}
-	return sess, nil
+	resCh := make(chan connectResult, 1)
+	go func() {
+		sess, connErr := client.Live.Connect(ctx, model, cfg)
+		resCh <- connectResult{sess: sess, err: connErr}
+	}()
+
+	select {
+	case <-ctx.Done():
+		go func() {
+			if res := <-resCh; res.sess != nil {
+				if closeErr := res.sess.Close(); closeErr != nil {
+					slog.Warn("prospera: close canceled gemini live session err", "error", closeErr)
+				}
+			}
+		}()
+		return nil, fmt.Errorf("gemini live connect: %w", ctx.Err())
+	case res := <-resCh:
+		if res.err != nil {
+			return nil, fmt.Errorf("gemini live connect: %w", res.err)
+		}
+		return res.sess, nil
+	}
 }

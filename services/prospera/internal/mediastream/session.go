@@ -156,7 +156,9 @@ func (s *MediaStreamSession) Run(parentCtx context.Context) {
 	}
 
 	liveCfg := gemini.BuildLiveConnectConfig(modelName, s.systemPrompt, s.voiceName(), s.language)
-	gemSess, err := s.dialGemini(ctx, modelName, liveCfg)
+	dialCtx, dialCancel := context.WithTimeout(ctx, 10*time.Second)
+	gemSess, err := s.dialGemini(dialCtx, modelName, liveCfg)
+	dialCancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "prospera: gemini live dial error", "call_id", s.callID, "error", err)
 		return

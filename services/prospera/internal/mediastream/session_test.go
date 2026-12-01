@@ -34,7 +34,6 @@ type fakeLiveSession struct {
 	onClientContent func(s *fakeLiveSession, input genai.LiveClientContentInput)
 	audioInputs     []genai.LiveRealtimeInput
 	clientContents  []genai.LiveClientContentInput
-	toolResponses   []genai.LiveToolResponseInput
 }
 
 func newFakeLiveSession(onClientContent func(s *fakeLiveSession, input genai.LiveClientContentInput)) *fakeLiveSession {
@@ -86,13 +85,12 @@ func (f *fakeLiveSession) SendClientContent(input genai.LiveClientContentInput) 
 	return nil
 }
 
-func (f *fakeLiveSession) SendToolResponse(input genai.LiveToolResponseInput) error {
+func (f *fakeLiveSession) SendToolResponse(_ genai.LiveToolResponseInput) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.closed {
 		return io.EOF
 	}
-	f.toolResponses = append(f.toolResponses, input)
 	return nil
 }
 

@@ -151,8 +151,8 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, sess := range []*MediaStreamSession{sessNoDialer, sessNoDialerCfg} {
-		if _, err := sess.dialGemini(canceledCtx, "model", nil); err == nil {
-			t.Fatal("dialGemini() err = nil, want error on canceled context")
+		if _, err := sess.dialGemini(canceledCtx, "model", nil); !errors.Is(err, context.Canceled) {
+			t.Fatalf("dialGemini() err = %v, want context canceled", err)
 		}
 	}
 

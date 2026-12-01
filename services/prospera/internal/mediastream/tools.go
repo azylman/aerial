@@ -127,6 +127,13 @@ func (s *MediaStreamSession) reconnectGemini(ctx context.Context) bool {
 	}
 
 	s.mu.Lock()
+	if s.closed || ctx.Err() != nil {
+		s.mu.Unlock()
+		if closeErr := newSess.Close(); closeErr != nil {
+			slog.WarnContext(ctx, "prospera: close stale reconnect gemini session err", "error", closeErr)
+		}
+		return false
+	}
 	if s.geminiSession != nil {
 		if closeErr := s.geminiSession.Close(); closeErr != nil {
 			slog.WarnContext(ctx, "prospera: close prev gemini session err", "error", closeErr)
