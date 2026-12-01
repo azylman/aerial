@@ -167,6 +167,28 @@ const (
 	buildPushGHCRJobPrefix = "Build & Push Images to GHCR ("
 )
 
+// extractBuildPushServices extracts deduplicated service names from a
+// docker-publish.yml job name ("Build & Push Images to GHCR (<svc1>, <svc2>)"),
+// supporting both single-service, comma-separated batched, and legacy tuple names.
+func extractBuildPushServices(jobName string) []string {
+	rest, ok := strings.CutPrefix(jobName, buildPushGHCRJobPrefix)
+	if !ok {
+		return nil
+	}
+	inner, _, _ := strings.Cut(rest, ")")
+	if strings.Contains(inner, "/") || strings.Contains(inner, "aerial-") {
+		inner, _, _ = strings.Cut(inner, ",")
+	}
+	var out []string
+	for part := range strings.SplitSeq(inner, ",") {
+		svc := strings.TrimSpace(part)
+		if svc != "" && !slices.Contains(out, svc) {
+			out = append(out, svc)
+		}
+	}
+	return out
+}
+
 // builtImages maps successful docker-publish.yml matrix jobs
 // ("Build & Push Images to GHCR (<service>)") to their image names ("aerial-<service>").
 func builtImages(jobs []GitHubJob) []string {
@@ -175,19 +197,11 @@ func builtImages(jobs []GitHubJob) []string {
 		if j.Conclusion != conclusionSuccess {
 			continue
 		}
-		rest, ok := strings.CutPrefix(j.Name, buildPushGHCRJobPrefix)
-		if !ok {
-			continue
-		}
-		inner, _, _ := strings.Cut(rest, ")")
-		svc, _, _ := strings.Cut(inner, ",")
-		svc = strings.TrimSpace(svc)
-		if svc == "" {
-			continue
-		}
-		img := "aerial-" + svc
-		if !slices.Contains(out, img) {
-			out = append(out, img)
+		for _, svc := range extractBuildPushServices(j.Name) {
+			img := "aerial-" + svc
+			if !slices.Contains(out, img) {
+				out = append(out, img)
+			}
 		}
 	}
 	sort.Strings(out)
@@ -286,10 +300,11 @@ func evaluateImageRollout(runSHA string, newerSHAs []string, matching []DockerCo
 }
 
 // isImageRolloutDecided reports whether a run's card stage is decided by
-// Kubernetes image tags: a successful aerial main run whose jobs are known.
+// Kubernetes image tags: a successful aerial main run whose per-service built
+// images are known from job names.
 func isImageRolloutDecided(run GitHubRun, runJobs []GitHubJob, containers []DockerContainerJSON) bool {
 	return run.Status == statusCompleted && run.Conclusion == conclusionSuccess && !isPRRun(run) &&
-		isAerialRepo(run.Repository) && len(runJobs) > 0 && hasImageTaggedContainers(containers)
+		isAerialRepo(run.Repository) && len(builtImages(runJobs)) > 0 && hasImageTaggedContainers(containers)
 }
 
 func isPRRun(run GitHubRun) bool {
