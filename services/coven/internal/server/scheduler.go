@@ -13,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
+	ingress "github.com/restatedev/sdk-go/ingress"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -125,7 +126,7 @@ func (w *Worker) HTTPClient() *http.Client {
 }
 
 func (w *Worker) armDreamer(ctx context.Context) error {
-	endpoint := fmt.Sprintf("%s/CovenDreamer/%s/Arm", w.restateIngressURL, url.PathEscape(w.Stack()))
+	ic := ingress.NewClient(w.restateIngressURL, ingress.WithHttpClient(w.httpClient))
 	idempotencyKey := "coven:dreamer:arm:" + w.Stack()
 	backoff := w.armRetryInterval
 	if backoff <= 0 {
@@ -151,7 +152,7 @@ func (w *Worker) armDreamer(ctx context.Context) error {
 				continue
 			}
 		}
-		if _, err := restateingress.Post(ctx, w.httpClient, endpoint, idempotencyKey, struct{}{}, 0); err != nil {
+		if _, err := ingress.Object[struct{}, restate.Void](ic, "CovenDreamer", url.PathEscape(w.Stack()), "Arm").Request(ctx, struct{}{}, restate.WithIdempotencyKey(idempotencyKey)); err != nil {
 			log.Printf("[coven-dreamer] warning arming dreamer: %v; will retry in %s", err, backoff)
 			timer := time.NewTimer(backoff)
 			select {

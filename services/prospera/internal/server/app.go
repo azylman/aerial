@@ -7,15 +7,19 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	ingress "github.com/restatedev/sdk-go/ingress"
 	restateServer "github.com/restatedev/sdk-go/server"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/delivery"
 	"github.com/azylman/aerial/services/prospera/internal/gemini"
@@ -24,8 +28,8 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
 
-var newProsperaBusFn = func(ctx context.Context, url string) (pubsub.Bus, error) {
-	return pubsub.NewJetStreamBus(ctx, url)
+var newProsperaBusFn = func(ctx context.Context, busURL string) (pubsub.Bus, error) {
+	return pubsub.NewJetStreamBus(ctx, busURL)
 }
 
 var transcriptBatchInterval = 5 * time.Second
@@ -170,14 +174,11 @@ func SweepUnfinishedReports(ctx context.Context, client *http.Client, st store.S
 	if err != nil {
 		return fmt.Errorf("list unfinished report calls: %w", err)
 	}
-	if client == nil {
-		client = http.DefaultClient
-	}
+	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
 	var errs []error
 	for _, c := range calls {
-		endpoint := fmt.Sprintf("%s/ProsperaReport/%s/DeliverReport/send", cleanIngress, c.CallID)
 		idempotencyKey := "prospera:report:" + c.CallID
-		if _, postErr := restateingress.Post(ctx, client, endpoint, idempotencyKey, delivery.DeliverReportRequest{CallID: c.CallID}, 1024); postErr != nil {
+		if _, postErr := ingress.ObjectSend[delivery.DeliverReportRequest](ic, "ProsperaReport", url.PathEscape(c.CallID), "DeliverReport").Send(ctx, delivery.DeliverReportRequest{CallID: c.CallID}, restate.WithIdempotencyKey(idempotencyKey)); postErr != nil {
 			slog.WarnContext(ctx, "sweep: post unfinished report to restate ingress failed", "call_id", c.CallID, "error", postErr)
 			errs = append(errs, postErr)
 		}
