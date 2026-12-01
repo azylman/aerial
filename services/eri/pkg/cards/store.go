@@ -207,6 +207,32 @@ func nullableTime(t *time.Time) sql.NullTime {
 	return sql.NullTime{Time: t.UTC(), Valid: true}
 }
 
+func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req eriwire.UpsertCardRequest) error {
+	if req.ReplaceSteps {
+		if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); err != nil {
+			return fmt.Errorf("cards: clear steps for %s: %w", cardKey, err)
+		}
+		return nil
+	}
+	if !req.PruneMissingSteps {
+		return nil
+	}
+	if len(req.Steps) == 0 {
+		if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); err != nil {
+			return fmt.Errorf("cards: prune all steps for %s: %w", cardKey, err)
+		}
+		return nil
+	}
+	keepKeys := make([]string, 0, len(req.Steps))
+	for _, step := range req.Steps {
+		keepKeys = append(keepKeys, strings.TrimSpace(step.StepKey))
+	}
+	if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1 AND NOT (step_key = ANY($2))`, cardKey, keepKeys); err != nil {
+		return fmt.Errorf("cards: prune missing steps for %s: %w", cardKey, err)
+	}
+	return nil
+}
+
 // UpsertCard inserts or updates a discord_cards row and optionally replaces or upserts steps.
 func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
@@ -255,10 +281,8 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req eriwire.U
 		if txErr != nil {
 			return fmt.Errorf("cards: upsert card %s: %w", cardKey, txErr)
 		}
-		if req.ReplaceSteps {
-			if _, txErr = tx.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); txErr != nil {
-				return fmt.Errorf("cards: clear steps for %s: %w", cardKey, txErr)
-			}
+		if txErr = reconcileCardSteps(ctx, tx, cardKey, req); txErr != nil {
+			return txErr
 		}
 		for _, step := range req.Steps {
 			if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {

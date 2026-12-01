@@ -433,6 +433,45 @@ func TestFlow_HandleCIRemediationCapReached(t *testing.T) {
 	}
 }
 
+func TestFlow_HandleCIRemediationCapReached_SyncsAllChunks(t *testing.T) {
+	t.Parallel()
+	ev := ciFailEv("unit-tests", "abcdef1234")
+	threeChunks := []model.VanadisChunk{
+		{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: statusFailed},
+		{ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusCompleted, PRNumber: 102},
+		{ID: "c3", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusRunning},
+	}
+	tests := []struct {
+		name        string
+		getBuildErr error
+		wantKeys    []string
+	}{
+		{name: "reloads full chunk list before syncing widget", wantKeys: []string{"chunk:c1", "chunk:c2", "chunk:c3"}},
+		{name: "get build error skips widget sync instead of pruning siblings", getBuildErr: errLifecycleRead},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := &eritest.Client{}
+			exec := newLifecycleExecutor(t, eri, nil, 0, "")
+			spy := &checkStatusSpyStore{chunks: threeChunks, getBuildErr: tc.getBuildErr}
+			err := NewFlow(spy, exec).HandleCIRemediationCapReached(context.Background(), "c1", 5, ev)
+			assert.NoError(t, err)
+			if len(tc.wantKeys) == 0 {
+				assert.Nil(t, eri.LastUpsertCard)
+				return
+			}
+			require.NotNil(t, eri.LastUpsertCard)
+			assert.True(t, eri.LastUpsertCard.PruneMissingSteps)
+			gotKeys := make([]string, 0, len(eri.LastUpsertCard.Steps))
+			for _, st := range eri.LastUpsertCard.Steps {
+				gotKeys = append(gotKeys, st.StepKey)
+			}
+			assert.ElementsMatch(t, tc.wantKeys, gotKeys)
+		})
+	}
+}
+
 func TestFlow_HandleClosedPREvent(t *testing.T) {
 	t.Parallel()
 	unmerged := pubsub.PRLifecycleEvent{Event: "closed_unmerged"}
@@ -676,6 +715,44 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 			}
 			require.NotNil(t, eri.LastUpsertCard)
 			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
+		})
+	}
+}
+
+func TestFlow_PauseChunk_SyncsAllChunks(t *testing.T) {
+	t.Parallel()
+	threeChunks := []model.VanadisChunk{
+		{ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Status: statusFailed},
+		{ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Status: statusCompleted, PRNumber: 102},
+		{ID: "c3", BuildID: "b1", ChunkIndex: 2, Mode: "pr", Repo: "aerial", Status: statusRunning},
+	}
+	tests := []struct {
+		name        string
+		getBuildErr error
+		wantKeys    []string
+	}{
+		{name: "reloads full chunk list before syncing widget", wantKeys: []string{"chunk:c1", "chunk:c2", "chunk:c3"}},
+		{name: "get build error skips widget sync instead of pruning siblings", getBuildErr: errLifecycleRead},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			eri := &eritest.Client{}
+			exec := newLifecycleExecutor(t, eri, nil, 0, "")
+			spy := &checkStatusSpyStore{chunks: threeChunks, getBuildErr: tc.getBuildErr}
+			err := NewFlow(spy, exec).pauseChunk(context.Background(), "c1", CIRemediationNoOutcomeReason, "alert", "banner")
+			assert.NoError(t, err)
+			if len(tc.wantKeys) == 0 {
+				assert.Nil(t, eri.LastUpsertCard)
+				return
+			}
+			require.NotNil(t, eri.LastUpsertCard)
+			assert.True(t, eri.LastUpsertCard.PruneMissingSteps)
+			gotKeys := make([]string, 0, len(eri.LastUpsertCard.Steps))
+			for _, st := range eri.LastUpsertCard.Steps {
+				gotKeys = append(gotKeys, st.StepKey)
+			}
+			assert.ElementsMatch(t, tc.wantKeys, gotKeys)
 		})
 	}
 }
