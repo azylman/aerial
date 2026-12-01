@@ -297,9 +297,116 @@ jobs:
           fi
           echo "All required checks and builds passed."
 
+  detect-images:
+    name: Detect Changed Images
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: read
+      checks: write
+    outputs:
+      matrix: ${{ steps.detect.outputs.matrix }}
+      has_builds: ${{ steps.detect.outputs.has_builds }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Lowercase Repository Owner
+        id: repo_owner
+        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Detect Changed Images & Publish Manifest
+        id: detect
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OWNER: ${{ steps.repo_owner.outputs.owner }}
+          SHA: ${{ github.sha }}
+          FORCE_ALL: ${{ inputs.force_all }}
+        run: |
+          set -euo pipefail
+          CHANGED_SVCS=()
+          SEL_MAT=()
+          REUSED_MANIFEST=0
+
+          # On re-runs (attempt > 1), reuse the attempt-1 manifest selection so partial
+          # :latest promotions never shrink the selection and trip Conflicting manifest.
+          if [ "${GITHUB_RUN_ATTEMPT:-1}" -gt 1 ]; then
+            EXT_ID="build-metadata:v1:${GITHUB_REPOSITORY}:${GITHUB_RUN_ID}:1:manifest"
+            PREV_RAW=$(curl -fsSL \
+              -H "Authorization: Bearer ${GITHUB_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "${GITHUB_API_URL:-https://api.github.com}/repos/${GITHUB_REPOSITORY}/commits/${SHA}/check-runs?check_name=build-metadata&filter=all&per_page=100" \
+              | jq -r --arg eid "$EXT_ID" '[.check_runs[] | select(.external_id == $eid) | (.output.text // .output.summary)] | last // empty' 2>/dev/null || true)
+            if [ -n "$PREV_RAW" ]; then
+              mapfile -t CHANGED_SVCS < <(printf '%s' "$PREV_RAW" | jq -r '.selected[].service')
+              for svc in "${CHANGED_SVCS[@]}"; do
+                SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
+              done
+              REUSED_MANIFEST=1
+              echo "Reusing attempt-1 manifest selection (${#CHANGED_SVCS[@]} image(s))."
+            fi
+          fi
+
+          if [ "$REUSED_MANIFEST" -eq 0 ]; then
+            command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
+            bazel build --remote_download_toplevel //images:all
+            mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+            for svc in "${OCI_SVCS[@]}"; do
+              ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json" 2>/dev/null || true)
+              [ -n "$ldig" ] || { echo "::error::Missing local digest for ${svc}" >&2; exit 1; }
+              if [ "${FORCE_ALL:-false}" = "true" ]; then
+                CHANGED_SVCS+=("$svc")
+                SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
+                continue
+              fi
+              rdig=""
+              if rdig_out=$(crane digest "ghcr.io/${OWNER}/aerial-${svc}:latest" 2>&1); then
+                rdig="$rdig_out"
+              elif echo "$rdig_out" | grep -q -i -E '(404|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN|UNAUTHORIZED|DENIED)'; then
+                rdig=""
+              else
+                echo "::error::crane error for ${svc}: ${rdig_out}" >&2
+                exit 1
+              fi
+              if [ -z "$rdig" ] || [ "$ldig" != "$rdig" ]; then
+                echo "Image ${svc} changed: local=${ldig} remote=${rdig}"
+                CHANGED_SVCS+=("$svc")
+                SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
+              fi
+            done
+          fi
+
+          if [ "${#CHANGED_SVCS[@]}" -eq 0 ]; then
+            echo "No container images changed; emitting empty build-metadata."
+            HAS_BUILDS=false MATRIX_JSON='[]' node scripts/build-metadata.cjs manifest
+            HAS_BUILDS=false MATRIX_JSON='[]' NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
+            echo "matrix=[]" >> "$GITHUB_OUTPUT"
+            echo "has_builds=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          MATRIX_JSON="[$(IFS=,; echo "${SEL_MAT[*]}")]"
+          HAS_BUILDS=true MATRIX_JSON="$MATRIX_JSON" node scripts/build-metadata.cjs manifest
+          echo "matrix=${MATRIX_JSON}" >> "$GITHUB_OUTPUT"
+          echo "has_builds=true" >> "$GITHUB_OUTPUT"
+
   publish-images:
-    name: Publish Images to GHCR
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    name: Build & Push Images to GHCR (${{ join(fromJSON(needs.detect-images.outputs.matrix).*.service, ', ') }})
+    needs: detect-images
+    if: needs.detect-images.outputs.has_builds == 'true'
     runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
@@ -324,53 +431,18 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build, Diff, and Push Changed Images
+      - name: Push & Promote Changed Images
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           SHA: ${{ github.sha }}
-          FORCE_ALL: ${{ inputs.force_all }}
+          MATRIX_JSON: ${{ needs.detect-images.outputs.matrix }}
+          HAS_BUILDS: ${{ needs.detect-images.outputs.has_builds }}
         run: |
           set -euo pipefail
           command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
+          mapfile -t CHANGED_SVCS < <(printf '%s' "$MATRIX_JSON" | jq -r '.[].service')
           bazel build --remote_download_toplevel //images:all
-          mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
-          CHANGED_SVCS=()
-          SEL_MAT=()
-          for svc in "${OCI_SVCS[@]}"; do
-            ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json" 2>/dev/null || true)
-            [ -n "$ldig" ] || { echo "::error::Missing local digest for ${svc}" >&2; exit 1; }
-            if [ "${FORCE_ALL:-false}" = "true" ]; then
-              CHANGED_SVCS+=("$svc")
-              SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
-              continue
-            fi
-            rdig=""
-            if rdig_out=$(crane digest "ghcr.io/${OWNER}/aerial-${svc}:latest" 2>&1); then
-              rdig="$rdig_out"
-            elif echo "$rdig_out" | grep -q -i -E '(404|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN|UNAUTHORIZED|DENIED)'; then
-              rdig=""
-            else
-              echo "::error::crane error for ${svc}: ${rdig_out}" >&2
-              exit 1
-            fi
-            if [ -z "$rdig" ] || [ "$ldig" != "$rdig" ]; then
-              echo "Image ${svc} changed: local=${ldig} remote=${rdig}"
-              CHANGED_SVCS+=("$svc")
-              SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
-            fi
-          done
-
-          if [ "${#CHANGED_SVCS[@]}" -eq 0 ]; then
-            echo "No container images changed; emitting empty build-metadata."
-            HAS_BUILDS=false MATRIX_JSON='[]' node scripts/build-metadata.cjs manifest
-            HAS_BUILDS=false MATRIX_JSON='[]' NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
-            exit 0
-          fi
-
-          MATRIX_JSON="[$(IFS=,; echo "${SEL_MAT[*]}")]"
-          export HAS_BUILDS=true MATRIX_JSON
-          node scripts/build-metadata.cjs manifest
 
           TMP_DIR=$(mktemp -d)
           declare -A CHECK_IDS=()
