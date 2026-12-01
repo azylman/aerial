@@ -565,6 +565,7 @@ func TestBuiltImages(t *testing.T) {
 		{name: "legacy tuple job name uses first field", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (brain, ., ./brain/Dockerfile, aerial-brain)", "completed", "success", 0, 0)}, want: []string{"aerial-brain"}},
 		{name: "duplicate service deduped", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0)}, want: []string{"aerial-eri"}},
 		{name: "non build jobs and sidecar builds ignored", jobs: []GitHubJob{mkJob(1, 1, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Sidecar Images to GHCR (aura)", "completed", "success", 0, 0), mkJob(3, 1, "Build & Push Images to GHCR ()", "completed", "success", 0, 0)}, want: nil},
+		{name: "deploy main step lists built services", jobs: []GitHubJob{{ID: 1, RunID: 1, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (synapse, eri)", Status: "completed", Conclusion: "success"}}}}, want: []string{"aerial-eri", "aerial-synapse"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -595,6 +596,9 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 	restateJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Build & Push Images to GHCR (eri-restate)", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
 	docsJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "skipped", 0, 0)}}
 	batchedJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}}
+	deployMainEriSyn := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Select Images via Bazel", Status: "completed", Conclusion: "success"}, {Name: "Build and Push Selected Images (eri, synapse)", Status: "completed", Conclusion: "success"}}}}}
+	deployMainUndeployed := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images (migrator)", Status: "completed", Conclusion: "success"}}}}}
+	deployMainNoBuilds := map[int64][]GitHubJob{2001: {{ID: 1, RunID: 2001, Name: "Deploy Main", Status: "completed", Conclusion: "success", Steps: []GitHubJobStep{{Name: "Build and Push Selected Images ()", Status: "completed", Conclusion: "skipped"}}}}}
 	bothJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, buildSyn, "completed", "success", 0, 0)}, 2002: {mkJob(2, 2002, buildSyn, "completed", "success", 0, 0)}}
 	console := mkK8sCont("console", "ghcr.io/azylman/aerial-console:"+shaOld, "healthy", 7200)
 	grafana := mkK8sCont("grafana", "grafana/grafana:11.3.0", "unhealthy", 7200)
@@ -636,6 +640,15 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 
 		// 78. Single batched build job with one service rolled and one on old SHA is swapping
 		{name: "K8sRollout_BatchedBuildJobPartialRollout_Swapping", runs: mkRuns(run), jobs: batchedJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "swapping"}}},
+
+		// 79. Deploy Main with two built images and only one rolled stays swapping
+		{name: "K8sRollout_DeployMainPartialRollout_Swapping", runs: mkRuns(run), jobs: deployMainEriSyn, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "swapping"}}},
+
+		// 80. Deploy Main built image not deployed in cluster is live
+		{name: "K8sRollout_DeployMainUndeployedImage_Live", runs: mkRuns(run), jobs: deployMainUndeployed, containers: []DockerContainerJSON{mkK8sCont("synapse", synOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "live", Progress: 100}}},
+
+		// 81. Deploy Main no-build run is live immediately
+		{name: "K8sRollout_DeployMainNoBuilds_Live", runs: mkRuns(run), jobs: deployMainNoBuilds, containers: []DockerContainerJSON{mkK8sCont("synapse", synOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "live", Progress: 100}}},
 	}
 }
 
