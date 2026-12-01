@@ -286,10 +286,11 @@ func evaluateImageRollout(runSHA string, newerSHAs []string, matching []DockerCo
 }
 
 // isImageRolloutDecided reports whether a run's card stage is decided by
-// Kubernetes image tags: a successful aerial main run whose jobs are known.
+// Kubernetes image tags: a successful aerial main run whose per-service built
+// images are known from job names.
 func isImageRolloutDecided(run GitHubRun, runJobs []GitHubJob, containers []DockerContainerJSON) bool {
 	return run.Status == statusCompleted && run.Conclusion == conclusionSuccess && !isPRRun(run) &&
-		isAerialRepo(run.Repository) && len(runJobs) > 0 && hasImageTaggedContainers(containers)
+		isAerialRepo(run.Repository) && len(builtImages(runJobs)) > 0 && hasImageTaggedContainers(containers)
 }
 
 func isPRRun(run GitHubRun) bool {
