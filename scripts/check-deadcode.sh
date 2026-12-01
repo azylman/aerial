@@ -53,7 +53,8 @@ MAIN_PKGS=$(printf '%s\n' "$main_list" | sort -u)
 dp=$(run_dc deadcode -filter="^github\.com/azylman/aerial/(${joined_filters})(/|$)" $MAIN_PKGS)
 if [ -n "$dp" ]; then
     # CardSyncSubject is wired by Chunk 2/4/5 producers and consumers.
-    dp=$(printf '%s\n' "$dp" | grep -v -E '^pkg/((.*/)?[^/]*test/[^/]+:|pubsub/memory\.go:|restatekit/tracing\.go:|.*unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject)$)' || true)
+    # EnablePRAutoMerge is wired by Chunk 2/3 (coven, vanadis-restate).
+    dp=$(printf '%s\n' "$dp" | grep -v -E '^pkg/((.*/)?[^/]*test/[^/]+:|pubsub/memory\.go:|restatekit/tracing\.go:|.*unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|EnablePRAutoMerge)$)' || true)
 fi
 if [ -n "$dp" ]; then
     # Temporary allowlist for Chunk 1 standalone ChecklistUpdater and embed helpers before Chunk 3 wiring.
