@@ -81,9 +81,22 @@ jobs:
             [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "::error::$f exceeds 23040 bytes" >&2; exit 1; }
           done
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
-          GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency 4 --allow-parallel-runners --config .golangci.yml ./...
-          dc=$(deadcode -test -filter="^github\.com/azylman/aerial/" ./...)
-          [ -z "$dc" ] || { echo "::error::Unreachable code detected: $dc" >&2; exit 1; }
+          GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency 4 --allow-parallel-runners --config .golangci.yml ./... &
+          lint_pid=$!
+          dc_file=$(mktemp)
+          trap 'rm -f "$dc_file"' EXIT
+          deadcode -filter="^github\.com/azylman/aerial/" ./... >"$dc_file" &
+          dc_pid=$!
+          lint_rc=0
+          wait "$lint_pid" || lint_rc=$?
+          dc_rc=0
+          wait "$dc_pid" || dc_rc=$?
+          if [ -s "$dc_file" ]; then
+            dc=$(cat "$dc_file")
+            echo "::error::Unreachable code detected: $dc" >&2
+            dc_rc=1
+          fi
+          [ "$lint_rc" -eq 0 ] && [ "$dc_rc" -eq 0 ]
 
   build-images:
     name: Build Container Images
@@ -271,7 +284,7 @@ jobs:
     name: CI Gate
     needs: [test, lint, build-images, console-e2e, roborev]
     if: always() && github.event_name == 'pull_request'
-    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     env:
       NEEDS_JSON: ${{ toJSON(needs) }}
       ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
