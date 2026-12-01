@@ -313,17 +313,14 @@ jobs:
           fi
           echo "All required checks and builds passed."
 
-  detect-images:
-    name: Detect Changed Images
+  deploy-main:
+    name: Deploy Main
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
-      packages: read
+      packages: write
       checks: write
-    outputs:
-      matrix: ${{ steps.detect.outputs.matrix }}
-      has_builds: ${{ steps.detect.outputs.has_builds }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
@@ -411,6 +408,7 @@ jobs:
             HAS_BUILDS=false MATRIX_JSON='[]' NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
             echo "matrix=[]" >> "$GITHUB_OUTPUT"
             echo "has_builds=false" >> "$GITHUB_OUTPUT"
+            echo "reused_manifest=${REUSED_MANIFEST}" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -418,47 +416,24 @@ jobs:
           HAS_BUILDS=true MATRIX_JSON="$MATRIX_JSON" node scripts/build-metadata.cjs manifest
           echo "matrix=${MATRIX_JSON}" >> "$GITHUB_OUTPUT"
           echo "has_builds=true" >> "$GITHUB_OUTPUT"
-
-  publish-images:
-    name: Build & Push Images to GHCR (${{ join(fromJSON(needs.detect-images.outputs.matrix).*.service, ', ') }})
-    needs: detect-images
-    if: needs.detect-images.outputs.has_builds == 'true'
-    runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
-    permissions:
-      contents: read
-      packages: write
-      checks: write
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-
-      - uses: ./.github/actions/setup-toolchain
-
-      - name: Lowercase Repository Owner
-        id: repo_owner
-        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
-        env:
-          OWNER: ${{ github.repository_owner }}
-
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          echo "reused_manifest=${REUSED_MANIFEST}" >> "$GITHUB_OUTPUT"
 
       - name: Push & Promote Changed Images
+        if: steps.detect.outputs.has_builds == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           SHA: ${{ github.sha }}
-          MATRIX_JSON: ${{ needs.detect-images.outputs.matrix }}
-          HAS_BUILDS: ${{ needs.detect-images.outputs.has_builds }}
+          MATRIX_JSON: ${{ steps.detect.outputs.matrix }}
+          HAS_BUILDS: ${{ steps.detect.outputs.has_builds }}
+          REUSED_MANIFEST: ${{ steps.detect.outputs.reused_manifest }}
         run: |
           set -euo pipefail
           command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
           mapfile -t CHANGED_SVCS < <(printf '%s' "$MATRIX_JSON" | jq -r '.[].service')
-          bazel build --remote_download_toplevel //images:all
+          if [ "${REUSED_MANIFEST:-0}" -eq 1 ]; then
+            bazel build --remote_download_toplevel //images:all
+          fi
 
           TMP_DIR=$(mktemp -d)
           declare -A CHECK_IDS=()
