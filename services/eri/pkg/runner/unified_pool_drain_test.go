@@ -68,6 +68,7 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 	pinnedSessID := uuid.New().String()
 	var rotated atomic.Bool
 	pool := NewUnifiedProcessPool(PoolConfig{
+		MaxSessionTurns: 5,
 		GetSessionRecord: func(ctx context.Context, targetKey string) (SessionRecord, error) {
 			return SessionRecord{ActiveSessionID: pinnedSessID, TurnCount: 5}, nil
 		},
