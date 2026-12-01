@@ -63,7 +63,7 @@ kubectl apply -f evals/k8s/skill-evals-stack.yaml
 
 This provisions ephemeral `emptyDir`-backed `postgres`, `nats`, `restate`, and `restate-replay` (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0s` for `C9` always-replay) deployments in `Namespace/skill-evals`.
 
-## 2. Running Control vs. Treatment Trials (`eval-runner`)
+## 3. Running Control vs. Treatment Trials (`eval-runner`)
 
 Run `eval-runner` inside an operator-managed pod in `Namespace/aerial` (see the pod snippet in `evals/k8s/skill-evals-stack.yaml`). `Namespace/skill-evals` enforces Pod Security `baseline` so agent service accounts (`eri-aerial`, `kubernetes-mcp-sa`) cannot create or exec into privileged pods; running `eval-runner` in `Namespace/aerial` keeps it outside agent write/exec RBAC while preserving direct pod-to-pod reachability between `eval-runner` and the `skill-evals` services (including `RESTATE_ADVERTISE_URL`):
 
@@ -75,7 +75,7 @@ eval-runner --mode control --engine agy --spec evals/specs/spec-01-scheduler/req
 eval-runner --mode treatment --engine agy --spec evals/specs/spec-01-scheduler/requirements.md --out-dir /tmp/trial-treatment
 ```
 
-## 3. Running the Black-Box Chaos Grader (`pulse-chaos`)
+## 4. Running the Black-Box Chaos Grader (`pulse-chaos`)
 
 First, reset the disposable stack from a host with cluster access:
 
@@ -98,7 +98,7 @@ For Spec 02 (Forge), run `forge-chaos` (`D1`–`D11`) using the same `-workspace
 go run ./evals/spec02/cmd/forge-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
 ```
 
-## 4. Sterility Invariants (Target Contract for Chunks 2–3)
+## 5. Sterility Invariants (Target Contract for Chunks 2–3)
 
 - **Sandbox isolation**: `bubblewrap` masks `/app`, `/share`, `/secrets`, `/local`, `/tmp`, `/data`, and `/var/run/secrets` with `--tmpfs`, binds `<sterile-share>` at `/share` and `<workspace>` at `/workspace`, selectively `--ro-bind`s only the active engine's auth file, and passes `--clearenv`.
 - **Rule & skill allowlist**: `<sterile-share>/aerial/rules/` includes only non-leaking rules (`common/01-identity.md`, `common/02-invariants.md`, `discord/01-messaging.md`, `discord/<engine>/*`), leaving `aerial-config/rules` empty. `<sterile-share>/aerial/.agents/skills/discord/` excludes `self-improvement`, `vanadis-build-orchestration`, and `incident-triage` in both arms, omitting `system-design-resilience` in `control` and including it in `treatment`.

@@ -174,6 +174,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					},
 					NodeSelector: nodeSelector,
 					InitContainers: []corev1.Container{
+						buildArtifactsInitContainer(cfg),
 						buildGitSyncInitContainer(cfg),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
@@ -264,6 +265,22 @@ func secretEnvVar(envName, secretName, key string) corev1.EnvVar {
 		Name: envName,
 		ValueFrom: &corev1.EnvVarSource{
 			SecretKeyRef: ref,
+		},
+	}
+}
+
+func buildArtifactsInitContainer(cfg JobTemplateConfig) corev1.Container {
+	rootUID := int64(0)
+	return corev1.Container{
+		Name:    "init-artifacts-dir",
+		Image:   cfg.RunnerImage,
+		Command: []string{"/bin/sh", "-eu", "-c", "mkdir -p /artifacts && chown 1000:1000 /artifacts"},
+		SecurityContext: &corev1.SecurityContext{
+			RunAsUser:  &rootUID,
+			RunAsGroup: &rootUID,
+		},
+		VolumeMounts: []corev1.VolumeMount{
+			{Name: "artifacts", MountPath: "/artifacts"},
 		},
 	}
 }

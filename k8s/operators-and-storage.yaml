@@ -1095,6 +1095,9 @@ kind: ClusterSecretStore
 metadata:
   name: infisical-cluster
 spec:
+  conditions:
+    - namespaces:
+        - aerial
   provider:
     infisical:
       hostAPI: http://infisical.default.svc.cluster.local:8080
@@ -1123,7 +1126,7 @@ spec:
   dataFrom:
     - find:
         name:
-          regexp: '^(ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MUSE_AUTH_JSON)$'
+          regexp: '^(GEMINI_API_KEY|ANTIGRAVITY_OAUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|MUSE_API_KEY|MUSE_AUTH_JSON)$'
   refreshInterval: 1m
   secretStoreRef:
     kind: ClusterSecretStore

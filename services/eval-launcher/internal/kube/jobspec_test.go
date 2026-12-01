@@ -86,13 +86,19 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 	}
 
 	inits := job.Spec.Template.Spec.InitContainers
-	if len(inits) != 5 {
-		t.Fatalf("len(InitContainers) = %d, want 5", len(inits))
+	if len(inits) != 6 {
+		t.Fatalf("len(InitContainers) = %d, want 6", len(inits))
 	}
-	if inits[0].Name != "git-sync-aerial" || inits[0].RestartPolicy != nil {
-		t.Fatalf("init[0] = %s (restart=%v), want one-shot git-sync-aerial", inits[0].Name, inits[0].RestartPolicy)
+	if inits[0].Name != "init-artifacts-dir" || inits[0].RestartPolicy != nil {
+		t.Fatalf("init[0] = %s (restart=%v), want one-shot init-artifacts-dir", inits[0].Name, inits[0].RestartPolicy)
 	}
-	for _, c := range inits[1:] {
+	if inits[0].SecurityContext == nil || inits[0].SecurityContext.RunAsUser == nil || *inits[0].SecurityContext.RunAsUser != 0 {
+		t.Fatalf("init-artifacts-dir must run as uid 0 to chown hostPath, got %+v", inits[0].SecurityContext)
+	}
+	if inits[1].Name != "git-sync-aerial" || inits[1].RestartPolicy != nil {
+		t.Fatalf("init[1] = %s (restart=%v), want one-shot git-sync-aerial", inits[1].Name, inits[1].RestartPolicy)
+	}
+	for _, c := range inits[2:] {
 		if c.RestartPolicy == nil || *c.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 			t.Fatalf("sidecar %s RestartPolicy = %v, want Always", c.Name, c.RestartPolicy)
 		}
