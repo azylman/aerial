@@ -4,7 +4,6 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "k8sauth",
     srcs = [
-        "apiclient.go",
         "auth.go",
         "cache.go",
         "transport.go",
@@ -16,7 +15,6 @@ go_library(
 go_test(
     name = "k8sauth_test",
     srcs = [
-        "apiclient_test.go",
         "auth_test.go",
         "ca_env_test.go",
         "goleak_test.go",
