@@ -225,7 +225,7 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	fs.SetOutput(stderr)
 
 	launcherURL := fs.String("launcher-url", "", "Base URL of eval-launcher HTTP API")
-	artifactsDir := fs.String("artifacts-dir", "", "Directory containing candidate run-group artifacts")
+	artifactsDir := fs.String("artifacts-dir", "", "Local root directory mapping launcher /artifacts paths")
 	baselineDir := fs.String("baseline-dir", "", "Optional directory containing baseline run-group artifacts")
 	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
 	spec := fs.String("spec", "", "Relative eval spec path under evals/specs/")

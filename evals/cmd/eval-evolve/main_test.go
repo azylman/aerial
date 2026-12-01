@@ -333,6 +333,9 @@ func TestRun_RunRound(t *testing.T) {
 	}, strings.NewReader(""), &stdout, &stderr); code != 1 {
 		t.Fatalf("expected exit 1 for failing proposer command, got %d", code)
 	}
+	if !strings.Contains(stderr.String(), "run-round failed") || !strings.Contains(stderr.String(), "run proposer command") {
+		t.Fatalf("expected run-round failed and run proposer command in stderr, got %q", stderr.String())
+	}
 }
 
 func assertRunRoundWiring(t *testing.T, proposerBin string, proposerArg []string, postedReq evolve.LauncherRunRequest) {

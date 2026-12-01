@@ -323,9 +323,25 @@ func findMissingGradedEngines(engines []string, scores map[string]EngineScore) [
 	return missing
 }
 
+func resolveEngineArtifactDir(artifactsRoot, returnedDir string) string {
+	if artifactsRoot == "" || returnedDir == "" {
+		return returnedDir
+	}
+	cleanRoot := filepath.Clean(artifactsRoot)
+	cleanReturned := filepath.Clean(returnedDir)
+	if cleanReturned == cleanRoot || strings.HasPrefix(cleanReturned, cleanRoot+string(os.PathSeparator)) {
+		return cleanReturned
+	}
+	if rel, ok := strings.CutPrefix(cleanReturned, "/artifacts/"); ok && rel != "" {
+		return filepath.Join(cleanRoot, filepath.FromSlash(rel))
+	}
+	return cleanReturned
+}
+
 func loadCandidateEngineScores(configuredDir string, engines []string, perEngine map[string]string, maxTranscriptBytes int) (map[string]EngineScore, error) {
-	if trimmed := strings.TrimSpace(configuredDir); trimmed != "" {
-		runGroup, err := LoadRunGroup(trimmed, maxTranscriptBytes)
+	trimmedRoot := strings.TrimSpace(configuredDir)
+	if len(perEngine) == 0 && trimmedRoot != "" {
+		runGroup, err := LoadRunGroup(trimmedRoot, maxTranscriptBytes)
 		if err != nil {
 			return nil, err
 		}
@@ -334,7 +350,7 @@ func loadCandidateEngineScores(configuredDir string, engines []string, perEngine
 
 	scores := make(map[string]EngineScore, len(engines))
 	for _, eng := range engines {
-		dir := strings.TrimSpace(perEngine[eng])
+		dir := resolveEngineArtifactDir(trimmedRoot, strings.TrimSpace(perEngine[eng]))
 		if dir == "" {
 			continue
 		}
