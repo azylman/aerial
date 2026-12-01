@@ -75,10 +75,10 @@ func TestValidateSkillDiff(t *testing.T) {
 			},
 		},
 		{
-			name:      "custom_forbidden_token",
-			diff:      "--- a/.agents/skills/discord/my-skill/SKILL.md\n+++ b/.agents/skills/discord/my-skill/SKILL.md\n+Use SecretBenchmarkToken here.\n",
-			cfg:       DiffGuardConfig{SkillName: "my-skill", ForbiddenTokens: []string{"secretbenchmarktoken", ""}},
-			wantRules: []string{"forbidden_token"},
+			name:      "custom_forbidden_token_preserves_defaults",
+			diff:      "--- a/.agents/skills/discord/my-skill/SKILL.md\n+++ b/.agents/skills/discord/my-skill/SKILL.md\n+Use SecretBenchmarkToken and forge-chaos here.\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill", ForbiddenTokens: []string{"secretbenchmarktoken", "forge-chaos", ""}},
+			wantRules: []string{"forbidden_token", "forbidden_token"},
 		},
 		{
 			name:      "max_added_lines_exceeded",

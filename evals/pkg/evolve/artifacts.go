@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,6 +110,7 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 		EngineScores: make(map[string]EngineScore),
 	}
 
+	seenArms := make(map[string]struct{})
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -122,8 +124,15 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 		if err != nil {
 			return RunGroupSummary{}, err
 		}
+		armKey := trial.Engine + "-" + trial.Mode
+		if _, dup := seenArms[armKey]; dup {
+			return RunGroupSummary{}, fmt.Errorf("duplicate trial arm %q in %q", armKey, dir)
+		}
+		seenArms[armKey] = struct{}{}
 		summary.Trials = append(summary.Trials, trial)
-		summary.EngineScores[trial.Engine] = trial.Score
+		if strings.EqualFold(trial.Mode, "treatment") {
+			summary.EngineScores[trial.Engine] = trial.Score
+		}
 	}
 
 	slices.SortFunc(summary.Trials, func(a, b TrialSummary) int {
@@ -282,29 +291,55 @@ func loadTranscriptExcerpt(path string, maxBytes int) (excerpt string, err error
 		}
 	}()
 
-	var (
-		allLines   []string
-		errorLines []string
-	)
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		allLines = append(allLines, line)
-		if isErrorTranscriptLine(line) {
-			errorLines = append(errorLines, line)
-		}
+	allLines, errorIdx, err := readBoundedTranscriptLines(bufio.NewReader(f), maxBytes)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
 	}
-	if err := scanner.Err(); err != nil {
-		return "", fmt.Errorf("scan %s: %w", path, err)
-	}
-
 	if len(allLines) == 0 {
 		return "", nil
 	}
 
-	selected := selectBoundedLines(errorLines, allLines, maxBytes)
+	selected := selectBoundedLines(allLines, errorIdx, maxBytes)
 	return strings.Join(selected, "\n"), nil
+}
+
+func readBoundedTranscriptLines(r *bufio.Reader, maxLineBytes int) ([]string, []int, error) {
+	var (
+		allLines []string
+		errorIdx []int
+	)
+	for {
+		line, ok, err := readNextBoundedLine(r, maxLineBytes)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !ok {
+			return allLines, errorIdx, nil
+		}
+		if isErrorTranscriptLine(line) {
+			errorIdx = append(errorIdx, len(allLines))
+		}
+		allLines = append(allLines, line)
+	}
+}
+
+func readNextBoundedLine(r *bufio.Reader, maxLineBytes int) (string, bool, error) {
+	var buf []byte
+	for {
+		part, isPrefix, err := r.ReadLine()
+		if len(part) > 0 && len(buf) < maxLineBytes {
+			buf = append(buf, part[:min(len(part), maxLineBytes-len(buf))]...)
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return string(buf), len(buf) > 0, nil
+			}
+			return "", false, err
+		}
+		if !isPrefix {
+			return string(buf), true, nil
+		}
+	}
 }
 
 func isErrorTranscriptLine(line string) bool {
@@ -314,57 +349,74 @@ func isErrorTranscriptLine(line string) bool {
 		strings.Contains(lower, "failed")
 }
 
-func selectBoundedLines(errorLines, allLines []string, maxBytes int) []string {
-	var (
-		out      []string
-		used     int
-		seenTail = make(map[string]struct{})
-	)
-	appendIfFits := func(line string) bool {
-		need := len(line)
-		if len(out) > 0 {
-			need++ // newline separator
-		}
-		if used+need > maxBytes {
-			return false
-		}
-		out = append(out, line)
-		used += need
-		return true
-	}
+func selectBoundedLines(allLines []string, errorIdx []int, maxBytes int) []string {
+	chosen := make(map[int]struct{})
+	used := 0
 
-	for _, line := range errorLines {
-		if !appendIfFits(line) {
-			break
-		}
-		seenTail[line] = struct{}{}
+	// Reserve half the budget for the tail (or full budget when there are no error lines).
+	tailBudget := maxBytes / 2
+	if len(errorIdx) == 0 || tailBudget == 0 {
+		tailBudget = maxBytes
 	}
-
-	// Fill remaining budget from the tail of allLines.
-	var tail []string
-	for _, line := range slices.Backward(allLines) {
-		if _, dup := seenTail[line]; dup {
+	for i := len(allLines) - 1; i >= 0; i-- {
+		need := lineByteCost(len(allLines[i]), len(chosen))
+		if used+need > tailBudget {
 			continue
 		}
-		need := len(line)
-		if len(out)+len(tail) > 0 {
-			need++
-		}
-		if used+need > maxBytes {
-			break
-		}
-		tail = append(tail, line)
+		chosen[i] = struct{}{}
 		used += need
 	}
-	slices.Reverse(tail)
-	out = append(out, tail...)
 
-	if len(out) == 0 && len(allLines) > 0 {
+	// Fill remaining budget with most recent error lines, skipping oversized ones.
+	for _, idx := range slices.Backward(errorIdx) {
+		if _, dup := chosen[idx]; dup {
+			continue
+		}
+		need := lineByteCost(len(allLines[idx]), len(chosen))
+		if used+need > maxBytes {
+			continue
+		}
+		chosen[idx] = struct{}{}
+		used += need
+	}
+
+	// Fill any leftover budget from the tail.
+	for i := len(allLines) - 1; i >= 0; i-- {
+		if _, dup := chosen[i]; dup {
+			continue
+		}
+		need := lineByteCost(len(allLines[i]), len(chosen))
+		if used+need > maxBytes {
+			continue
+		}
+		chosen[i] = struct{}{}
+		used += need
+	}
+
+	if len(chosen) == 0 {
 		last := allLines[len(allLines)-1]
 		if len(last) > maxBytes {
 			last = last[len(last)-maxBytes:]
 		}
-		out = append(out, last)
+		return []string{last}
+	}
+
+	indices := make([]int, 0, len(chosen))
+	for idx := range chosen {
+		indices = append(indices, idx)
+	}
+	slices.Sort(indices)
+
+	out := make([]string, 0, len(indices))
+	for _, idx := range indices {
+		out = append(out, allLines[idx])
 	}
 	return out
+}
+
+func lineByteCost(lineLen, existingCount int) int {
+	if existingCount > 0 {
+		return lineLen + 1
+	}
+	return lineLen
 }

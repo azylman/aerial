@@ -45,10 +45,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 	}
 
 	allowedPrefix := ".agents/skills/discord/" + cfg.SkillName + "/"
-	forbidden := cfg.ForbiddenTokens
-	if len(forbidden) == 0 {
-		forbidden = defaultForbiddenTokens
-	}
+	forbidden := mergeForbiddenTokens(cfg.ForbiddenTokens)
 
 	var (
 		violations  []DiffViolation
@@ -117,6 +114,29 @@ func checkAddedLine(content, currentFile string, lineNum int, forbidden []string
 		})
 	}
 	return violations
+}
+
+func mergeForbiddenTokens(extra []string) []string {
+	seen := make(map[string]struct{}, len(defaultForbiddenTokens)+len(extra))
+	out := make([]string, 0, len(defaultForbiddenTokens)+len(extra))
+	for _, tok := range defaultForbiddenTokens {
+		lower := strings.ToLower(tok)
+		seen[lower] = struct{}{}
+		out = append(out, tok)
+	}
+	for _, tok := range extra {
+		trimmed := strings.TrimSpace(tok)
+		if trimmed == "" {
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		if _, exists := seen[lower]; exists {
+			continue
+		}
+		seen[lower] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
 }
 
 func isValidSkillName(name string) bool {

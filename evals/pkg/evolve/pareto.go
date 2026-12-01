@@ -15,9 +15,15 @@ type ParetoResult struct {
 // Pareto frontier across the objective vector: per-engine PassedCount, total SkillLoaded count,
 // and total ReplayPassed count.
 func ComputeParetoFrontier(records []CandidateRecord, engines []string) ParetoResult {
+	// Deduplicate by candidate ID using latest-record-wins.
+	latestIdx := make(map[string]int, len(records))
+	for i, rec := range records {
+		latestIdx[rec.ID] = i
+	}
+
 	var accepted []CandidateRecord
-	for _, rec := range records {
-		if rec.Accepted {
+	for i, rec := range records {
+		if latestIdx[rec.ID] == i && rec.Accepted {
 			accepted = append(accepted, rec)
 		}
 	}

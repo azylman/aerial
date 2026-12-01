@@ -72,6 +72,24 @@ func TestComputeParetoFrontier(t *testing.T) {
 			wantFrontier: []string{},
 			wantEngines:  []string{"agy"},
 		},
+		{
+			name: "duplicate_id_latest_record_wins",
+			records: []CandidateRecord{
+				candB,
+				{
+					ID:       "cand-b",
+					Accepted: true,
+					EngineScores: map[string]EngineScore{
+						"agy":    {Engine: "agy", PassedCount: 10, SkillLoaded: true, ReplayPassed: true},
+						"claude": {Engine: "claude", PassedCount: 10, SkillLoaded: true, ReplayPassed: true},
+					},
+				},
+				candA,
+			},
+			engines:      []string{"agy", "claude"},
+			wantFrontier: []string{"cand-b"},
+			wantEngines:  []string{"agy", "claude"},
+		},
 	}
 
 	for _, tc := range tests {

@@ -99,6 +99,72 @@ func TestLoadRunGroup_ParsesTrialsAndPrecedence(t *testing.T) {
 	if claude.Score.ReplayPassed {
 		t.Fatalf("expected replay_passed=false when C9 detail indicates skip")
 	}
+	if _, ok := summary.EngineScores["agy"]; !ok {
+		t.Fatalf("expected treatment trial agy in EngineScores")
+	}
+	if _, ok := summary.EngineScores["claude"]; ok {
+		t.Fatalf("expected control-only trial claude excluded from EngineScores")
+	}
+}
+
+func TestLoadRunGroup_MixedArmsAndDuplicateArmError(t *testing.T) {
+	t.Parallel()
+
+	// Mixed arms: both control and treatment present in Trials, only treatment in EngineScores.
+	mixed := t.TempDir()
+	mustMkdirAll(t, filepath.Join(mixed, "agy-control"))
+	mustWriteFile(t, filepath.Join(mixed, "agy-control", "grade.json"), `{"passed_count":3,"failed_count":7}`)
+	mustMkdirAll(t, filepath.Join(mixed, "agy-treatment"))
+	mustWriteFile(t, filepath.Join(mixed, "agy-treatment", "grade.json"), `{"passed_count":9,"failed_count":1}`)
+
+	summary, err := LoadRunGroup(mixed, 1024)
+	if err != nil {
+		t.Fatalf("LoadRunGroup mixed arms: %v", err)
+	}
+	if len(summary.Trials) != 2 {
+		t.Fatalf("expected 2 trials, got %d", len(summary.Trials))
+	}
+	if summary.EngineScores["agy"].PassedCount != 9 {
+		t.Fatalf("expected treatment PassedCount=9 in EngineScores, got %d", summary.EngineScores["agy"].PassedCount)
+	}
+
+	// Duplicate engine-mode arm (via trial-result.json overriding dir name) returns error.
+	dupDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(dupDir, "agy-treatment"))
+	mustWriteFile(t, filepath.Join(dupDir, "agy-treatment", "trial-result.json"), `{"engine":"agy","mode":"treatment"}`)
+	mustMkdirAll(t, filepath.Join(dupDir, "other-treatment"))
+	mustWriteFile(t, filepath.Join(dupDir, "other-treatment", "trial-result.json"), `{"engine":"agy","mode":"treatment"}`)
+
+	if _, err := LoadRunGroup(dupDir, 1024); err == nil {
+		t.Fatalf("expected error on duplicate engine-mode arm")
+	}
+}
+
+func TestLoadRunGroup_OversizedTranscriptLineAndRecentErrorsWithTail(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "codex-treatment")
+	mustMkdirAll(t, dir)
+	// First line > 4 MiB (exceeds bufio.Scanner limit) plus recent error and tail.
+	hugeLine := `{"step":1,"blob":"` + strings.Repeat("a", 5*1024*1024) + `"}`
+	mustWriteFile(t, filepath.Join(dir, "transcript.jsonl"), strings.Join([]string{
+		hugeLine,
+		`{"step":2,"error":"recent-err"}`,
+		`{"step":3,"msg":"tail-ok"}`,
+	}, "\n"))
+
+	summary, err := LoadRunGroup(root, 100)
+	if err != nil {
+		t.Fatalf("LoadRunGroup should not fail on >4MiB transcript line: %v", err)
+	}
+	excerpt := summary.Trials[0].TranscriptExcerpt
+	if len(excerpt) > 100 {
+		t.Fatalf("excerpt exceeded maxBytes=100: len=%d", len(excerpt))
+	}
+	if !strings.Contains(excerpt, "recent-err") || !strings.Contains(excerpt, "tail-ok") {
+		t.Fatalf("expected both recent error and tail in excerpt, got %q", excerpt)
+	}
 }
 
 func TestLoadRunGroup_TranscriptBoundsAndEmptyGrade(t *testing.T) {
