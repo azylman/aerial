@@ -1,11 +1,9 @@
 exports_files(
     [
         "go_test.bzl",
+        "node_test.bzl",
         "oci.bzl",
         "tests/console_ui_test.sh",
-        "tests/docs_syntax_test.sh",
-        "tests/homepage_test.sh",
-        "tests/theme_test.sh",
     ],
     visibility = ["//visibility:public"],
 )
