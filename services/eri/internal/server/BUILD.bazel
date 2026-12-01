@@ -17,6 +17,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/eri/internal/server",
     visibility = ["//services/eri:__subpackages__"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/discordutil",
         "//pkg/eriwire",
         "//pkg/httpkit",
@@ -67,6 +68,7 @@ go_test(
     ],
     embed = [":server"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/httpkit",
         "//pkg/k8sauth",

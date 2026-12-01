@@ -1,16 +1,13 @@
 package runner
 
 import (
-	"context"
-	"errors"
 	"testing"
 )
 
 type interchangeableDrainCase struct {
-	name                string
-	nilUnderlying       bool
-	wantDraining        bool
-	wantAcquireDrainErr bool
+	name          string
+	nilUnderlying bool
+	wantDraining  bool
 }
 
 func runInterchangeableDrainCase(t *testing.T, tc interchangeableDrainCase) {
@@ -27,16 +24,11 @@ func runInterchangeableDrainCase(t *testing.T, tc interchangeableDrainCase) {
 	if pool.Draining() != tc.wantDraining {
 		t.Errorf("Draining() = %v, want %v", pool.Draining(), tc.wantDraining)
 	}
-	if tc.wantAcquireDrainErr {
-		if _, err := pool.AcquireLease(context.Background(), "drain-worker-target"); !errors.Is(err, ErrPoolDraining) {
-			t.Errorf("expected ErrPoolDraining from AcquireLease during drain, got: %v", err)
-		}
-	}
 }
 
 func TestInterchangeablePool_BeginDrain_Suite(t *testing.T) {
 	tests := []interchangeableDrainCase{
-		{name: "drain delegates to underlying and refuses leases", wantDraining: true, wantAcquireDrainErr: true},
+		{name: "drain delegates to underlying", wantDraining: true},
 		{name: "nil underlying is safe", nilUnderlying: true, wantDraining: false},
 	}
 

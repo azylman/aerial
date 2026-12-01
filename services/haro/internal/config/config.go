@@ -9,6 +9,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 )
@@ -55,7 +56,7 @@ type Config struct {
 
 // LoadConfig loads configuration from path using DATABASE_URL from the environment.
 func LoadConfig(path string) (*Config, error) {
-	dbURL, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	dbURL, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
@@ -106,7 +107,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	cleanDB := strings.TrimSpace(dbURL)
 	if cleanDB == "" {
 		var dsnErr error
-		cleanDB, dsnErr = httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+		cleanDB, dsnErr = pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 		if dsnErr != nil {
 			return nil, fmt.Errorf("config: %w", dsnErr)
 		}

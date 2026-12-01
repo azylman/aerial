@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -428,7 +429,7 @@ func (e *Executor) ForceSinkBuildWidget(ctx context.Context, _ store.VanadisStor
 	}
 	widgetCtx, cancel := withOptionalWidgetTimeout(ctx)
 	defer cancel()
-	msgID, err := e.EriClient.SinkCard(widgetCtx, cardKey, eriwire.SinkCardRequest{Source: sourceVanadisRestate})
+	msgID, err := e.EriClient.SinkCard(widgetCtx, cardKey, cardwire.SinkCardRequest{Source: sourceVanadisRestate})
 	if err != nil {
 		return "", fmt.Errorf("sink card to eri: %w", err)
 	}
