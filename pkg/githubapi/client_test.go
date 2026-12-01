@@ -99,23 +99,91 @@ type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 
-func TestForbiddenMessage(t *testing.T) {
+func TestExtractErrorMessage(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		body io.Reader
-		want string
+		name     string
+		body     io.Reader
+		maxRunes int
+		want     string
 	}{
-		{name: "json message trimmed", body: strings.NewReader(`{"message":"  denied  "}`), want: "denied"},
-		{name: "missing message field", body: strings.NewReader(`{"documentation_url":"x"}`), want: ""},
-		{name: "non-json body", body: strings.NewReader("plain text"), want: ""},
-		{name: "read error", body: failingReader{}, want: ""},
+		{name: "json message whitespace collapsed", body: strings.NewReader(`{"message":"  denied\n\tby   policy  "}`), maxRunes: 200, want: "denied by policy"},
+		{name: "blank message returns empty", body: strings.NewReader(`{"message":"   \n\t  "}`), maxRunes: 200, want: ""},
+		{name: "missing message field", body: strings.NewReader(`{"documentation_url":"x"}`), maxRunes: 200, want: ""},
+		{name: "non-json body", body: strings.NewReader("plain text"), maxRunes: 200, want: ""},
+		{name: "nil body", body: nil, maxRunes: 200, want: ""},
+		{name: "read error", body: failingReader{}, maxRunes: 200, want: ""},
+		{name: "truncates to maxRunes", body: strings.NewReader(`{"message":"` + strings.Repeat("é", 15) + `"}`), maxRunes: 10, want: strings.Repeat("é", 10)},
+		{name: "non-positive maxRunes defaults to 200", body: strings.NewReader(`{"message":"` + strings.Repeat("é", 250) + `"}`), maxRunes: 0, want: strings.Repeat("é", 200)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := forbiddenMessage(tc.body); got != tc.want {
-				t.Errorf("forbiddenMessage = %q, want %q", got, tc.want)
+			if got := ExtractErrorMessage(tc.body, tc.maxRunes); got != tc.want {
+				t.Errorf("ExtractErrorMessage = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnablePRAutoMerge(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		nilClient  bool
+		nodeID     string
+		fixture    githubapitest.Response
+		wantErrSub string
+	}{
+		{name: "nil client is a no-op", nilClient: true, nodeID: "PR_123"},
+		{name: "empty nodeID is a no-op", nodeID: "   "},
+		{
+			name:    "200 success",
+			nodeID:  "PR_123",
+			fixture: githubapitest.Response{Status: http.StatusOK, Body: `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-22T00:00:00Z","mergeMethod":"SQUASH"}}}}}`},
+		},
+		{
+			name:       "200 with GraphQL errors",
+			nodeID:     "PR_123",
+			fixture:    githubapitest.Response{Status: http.StatusOK, Body: `{"errors":[{"message":"Pull request is in clean status"}]}`},
+			wantErrSub: "enable auto-merge GraphQL error: Pull request is in clean status",
+		},
+		{
+			name:       "HTTP 400 error",
+			nodeID:     "PR_123",
+			fixture:    githubapitest.Response{Status: http.StatusBadRequest, Body: `{"message":"bad request"}`},
+			wantErrSub: "enable auto-merge returned HTTP status 400",
+		},
+		{
+			name:       "HTTP 500 error",
+			nodeID:     "PR_123",
+			fixture:    githubapitest.Response{Status: http.StatusInternalServerError},
+			wantErrSub: "enable auto-merge returned HTTP status 500",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.nilClient || strings.TrimSpace(tc.nodeID) == "" {
+				var client *http.Client
+				if !tc.nilClient {
+					client = githubapitest.New(t, nil).Client()
+				}
+				if err := EnablePRAutoMerge(context.Background(), client, "http://unused.local", "tok", tc.nodeID); err != nil {
+					t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
+				}
+				return
+			}
+			api := githubapitest.New(t, map[string][]githubapitest.Response{"POST /graphql": {tc.fixture}})
+			err := EnablePRAutoMerge(context.Background(), api.Client(), api.URL(), "tok", tc.nodeID)
+			if tc.wantErrSub == "" {
+				if err != nil {
+					t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
+				t.Fatalf("EnablePRAutoMerge error = %v, want substring %q", err, tc.wantErrSub)
 			}
 		})
 	}
