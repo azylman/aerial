@@ -934,6 +934,13 @@ type GitHubRun struct {
 	// MergedFromBranch is the head branch of the pull request a push-to-main
 	// run merged, resolved by the poller so the run shares its PR's card.
 	MergedFromBranch string `json:"-"`
+	RunAttempt       int    `json:"run_attempt,omitempty"`
+	// BuiltImages is the sorted, deduplicated list of image names built by this
+	// run, populated from GitHub build-metadata check-runs when available.
+	BuiltImages []string `json:"-"`
+	// HasBuildMetadata reports whether a verified build-metadata check-run was
+	// resolved for this run (even when BuiltImages is empty for zero-build runs).
+	HasBuildMetadata bool `json:"-"`
 }
 
 type GitHubJob struct {

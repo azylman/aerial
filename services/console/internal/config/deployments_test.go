@@ -556,6 +556,7 @@ func TestBuiltImages(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
+		run  GitHubRun
 		jobs []GitHubJob
 		want []string
 	}{
@@ -565,11 +566,13 @@ func TestBuiltImages(t *testing.T) {
 		{name: "legacy tuple job name uses first field", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (brain, ., ./brain/Dockerfile, aerial-brain)", "completed", "success", 0, 0)}, want: []string{"aerial-brain"}},
 		{name: "duplicate service deduped", jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0)}, want: []string{"aerial-eri"}},
 		{name: "non build jobs and sidecar builds ignored", jobs: []GitHubJob{mkJob(1, 1, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 1, "Build & Push Sidecar Images to GHCR (aura)", "completed", "success", 0, 0), mkJob(3, 1, "Build & Push Images to GHCR ()", "completed", "success", 0, 0)}, want: nil},
+		{name: "build metadata overrides job names and sorts deduped", run: GitHubRun{HasBuildMetadata: true, BuiltImages: []string{"aerial-synapse", "aerial-eri", "aerial-synapse", " "}}, jobs: []GitHubJob{mkJob(1, 1, "deploy-main", "completed", "success", 0, 0)}, want: []string{"aerial-eri", "aerial-synapse"}},
+		{name: "build metadata empty returns nil even with legacy jobs", run: GitHubRun{HasBuildMetadata: true}, jobs: []GitHubJob{mkJob(1, 1, "Build & Push Images to GHCR (eri)", "completed", "success", 0, 0)}, want: nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := builtImages(tc.jobs); !slices.Equal(got, tc.want) {
+			if got := builtImages(tc.run, tc.jobs); !slices.Equal(got, tc.want) {
 				t.Errorf("builtImages() = %v, want %v", got, tc.want)
 			}
 		})
@@ -596,6 +599,12 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 	docsJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "skipped", 0, 0)}}
 	batchedJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}}
 	bothJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, buildSyn, "completed", "success", 0, 0)}, 2002: {mkJob(2, 2002, buildSyn, "completed", "success", 0, 0)}}
+	deployMainJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "deploy-main", "completed", "success", 0, 0)}}
+	runWithMetaBuilt := run
+	runWithMetaBuilt.HasBuildMetadata = true
+	runWithMetaBuilt.BuiltImages = []string{"aerial-eri", "aerial-synapse"}
+	runWithMetaZero := run
+	runWithMetaZero.HasBuildMetadata = true
 	console := mkK8sCont("console", "ghcr.io/azylman/aerial-console:"+shaOld, "healthy", 7200)
 	grafana := mkK8sCont("grafana", "grafana/grafana:11.3.0", "unhealthy", 7200)
 	liveSteps := []string{"completed", "completed", "completed", "completed", "completed"}
@@ -636,6 +645,18 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 
 		// 78. Single batched build job with one service rolled and one on old SHA is swapping
 		{name: "K8sRollout_BatchedBuildJobPartialRollout_Swapping", runs: mkRuns(run), jobs: batchedJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "swapping"}}},
+
+		// 79. deploy-main with build metadata and no containers on SHA yet waits in awaiting_pull
+		{name: "K8sRollout_DeployMainBuildMetadata_AwaitingPull", runs: mkRuns(runWithMetaBuilt), jobs: deployMainJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synOld, "healthy", 7200), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "awaiting_pull", StepStatusMap: map[int]string{2: "active"}}}},
+
+		// 80. deploy-main with build metadata and partial rollout is swapping
+		{name: "K8sRollout_DeployMainBuildMetadata_Swapping", runs: mkRuns(runWithMetaBuilt), jobs: deployMainJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "swapping", HasContainerChip: true}}},
+
+		// 81. deploy-main with build metadata and all built images rolled is live
+		{name: "K8sRollout_DeployMainBuildMetadata_Live", runs: mkRuns(runWithMetaBuilt), jobs: deployMainJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", "ghcr.io/azylman/aerial-eri:"+shaNew, "healthy", 900), console}, currentCommit: "0000000", wantList: []wantDep{{Stage: "live", Progress: 100, StepStatuses: liveSteps}}},
+
+		// 82. deploy-main with confirmed zero-build metadata resolves immediately to live even without jobs
+		{name: "K8sRollout_DeployMainZeroBuildMetadata_Live", runs: mkRuns(runWithMetaZero), containers: []DockerContainerJSON{mkK8sCont("synapse", synOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "live", Progress: 100, StepStatuses: liveSteps}}},
 	}
 }
 

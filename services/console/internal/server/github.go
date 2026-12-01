@@ -7,13 +7,20 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/prwire"
 )
+
+type cachedBuildMetadata struct {
+	images  []string
+	isFinal bool
+}
 
 type GitHubPoller struct {
 	repo         string
@@ -32,10 +39,12 @@ type GitHubPoller struct {
 	cachedJobs       map[int64][]GitHubJob
 	// mergedBranchBySHA caches commit -> merged PR head branch lookups.
 	// Commits are immutable, so negative ("") results are cached too.
-	mergedBranchBySHA map[string]string
-	lastPollTime      time.Time
-	lastError         error
-	stopCh            chan struct{}
+	mergedBranchBySHA  map[string]string
+	buildMetaByRunID   map[int64]cachedBuildMetadata
+	checkRunsETagBySHA map[string]string
+	lastPollTime       time.Time
+	lastError          error
+	stopCh             chan struct{}
 }
 
 var globalGHPoller *GitHubPoller
@@ -56,14 +65,16 @@ func NewMultiGitHubPoller(repos []string, token string) *GitHubPoller {
 	}
 
 	return &GitHubPoller{
-		repo:              primary,
-		repos:             cleaned,
-		token:             token,
-		runsETagMap:       make(map[string]string),
-		jobsETagMap:       make(map[int64]string),
-		cachedRunsByRepo:  make(map[string][]GitHubRun),
-		cachedJobs:        make(map[int64][]GitHubJob),
-		mergedBranchBySHA: make(map[string]string),
+		repo:               primary,
+		repos:              cleaned,
+		token:              token,
+		runsETagMap:        make(map[string]string),
+		jobsETagMap:        make(map[int64]string),
+		cachedRunsByRepo:   make(map[string][]GitHubRun),
+		cachedJobs:         make(map[int64][]GitHubJob),
+		mergedBranchBySHA:  make(map[string]string),
+		buildMetaByRunID:   make(map[int64]cachedBuildMetadata),
+		checkRunsETagBySHA: make(map[string]string),
 		client: &http.Client{
 			Timeout: 4 * time.Second,
 			Transport: &http.Transport{
@@ -183,7 +194,13 @@ func (p *GitHubPoller) commitPolledRunsAndPruneJobs(repos []string, allActiveRun
 	p.lastPollTime = time.Now().UTC()
 	p.lastError = nil
 
-	// Global job and job ETag pruning across all active run IDs
+	p.pruneInactiveCachesLocked(allActiveRunIDs, allRuns)
+	p.mu.Unlock()
+
+	return hasActive
+}
+
+func (p *GitHubPoller) pruneInactiveCachesLocked(allActiveRunIDs map[int64]bool, allRuns []GitHubRun) {
 	for id := range p.cachedJobs {
 		if !allActiveRunIDs[id] {
 			delete(p.cachedJobs, id)
@@ -192,6 +209,11 @@ func (p *GitHubPoller) commitPolledRunsAndPruneJobs(repos []string, allActiveRun
 	for id := range p.jobsETagMap {
 		if !allActiveRunIDs[id] {
 			delete(p.jobsETagMap, id)
+		}
+	}
+	for id := range p.buildMetaByRunID {
+		if !allActiveRunIDs[id] {
+			delete(p.buildMetaByRunID, id)
 		}
 	}
 	liveSHAs := make(map[string]bool, len(allRuns))
@@ -203,9 +225,11 @@ func (p *GitHubPoller) commitPolledRunsAndPruneJobs(repos []string, allActiveRun
 			delete(p.mergedBranchBySHA, sha)
 		}
 	}
-	p.mu.Unlock()
-
-	return hasActive
+	for sha := range p.checkRunsETagBySHA {
+		if !liveSHAs[sha] {
+			delete(p.checkRunsETagBySHA, sha)
+		}
+	}
 }
 
 func (p *GitHubPoller) pollOnce(ctx context.Context) bool {
@@ -342,8 +366,209 @@ func (p *GitHubPoller) retryMergedFromBranchLookups(ctx context.Context, repo st
 	p.mu.Unlock()
 }
 
+const (
+	githubActionsAppID     int64 = 15368
+	buildMetadataCheckName       = "build-metadata"
+)
+
+type githubCheckRun struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+	ExternalID string `json:"external_id"`
+	App        struct {
+		ID int64 `json:"id"`
+	} `json:"app"`
+	Output struct {
+		Text string `json:"text"`
+	} `json:"output"`
+}
+
+type githubCheckRunsResponse struct {
+	CheckRuns []githubCheckRun `json:"check_runs"`
+}
+
+func isMainBuildMetadataRun(repo string, r GitHubRun) bool {
+	return strings.HasSuffix(repo, "/aerial") &&
+		(r.Event == "push" || r.Event == "workflow_dispatch") &&
+		(r.HeadBranch == "main" || r.HeadBranch == "master") &&
+		r.HeadSHA != ""
+}
+
+func extractImagesFromBuildMetadata(m prwire.BuildMetadata) []string {
+	var out []string
+	if m.Kind == prwire.BuildMetadataFinal && len(m.Results) > 0 {
+		for _, res := range m.Results {
+			if !res.Pushed || res.State != "success" {
+				continue
+			}
+			img := strings.TrimSpace(res.ImageName)
+			if img != "" && !slices.Contains(out, img) {
+				out = append(out, img)
+			}
+		}
+	} else {
+		for _, sel := range m.Selected {
+			img := strings.TrimSpace(sel.ImageName)
+			if img != "" && !slices.Contains(out, img) {
+				out = append(out, img)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func parseBuildMetadataCheckRuns(repo string, run GitHubRun, checkRuns []githubCheckRun) (cachedBuildMetadata, bool) {
+	prefix := fmt.Sprintf("build-metadata:v1:%s:%d:%d:", repo, run.ID, max(run.RunAttempt, 1))
+	var (
+		best    prwire.BuildMetadata
+		hasBest bool
+	)
+	for _, c := range checkRuns {
+		if c.Name != buildMetadataCheckName ||
+			c.App.ID != githubActionsAppID ||
+			c.Status != "completed" ||
+			c.Conclusion != "neutral" ||
+			!strings.HasPrefix(c.ExternalID, prefix) {
+			continue
+		}
+		var m prwire.BuildMetadata
+		if err := json.Unmarshal([]byte(c.Output.Text), &m); err != nil {
+			continue
+		}
+		if m.Version != 1 || m.RunID != run.ID || m.Repository != repo {
+			continue
+		}
+		if m.Kind != prwire.BuildMetadataFinal && m.Kind != prwire.BuildMetadataManifest {
+			continue
+		}
+		if !hasBest || (best.Kind != prwire.BuildMetadataFinal && m.Kind == prwire.BuildMetadataFinal) {
+			best = m
+			hasBest = true
+		}
+	}
+	if !hasBest {
+		return cachedBuildMetadata{}, false
+	}
+	return cachedBuildMetadata{
+		images:  extractImagesFromBuildMetadata(best),
+		isFinal: best.Kind == prwire.BuildMetadataFinal,
+	}, true
+}
+
+func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo string, run GitHubRun) (cachedBuildMetadata, bool, error) {
+	sha := normalizeSHA(run.HeadSHA)
+	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100", repo, sha, buildMetadataCheckName)
+	req, err := githubapi.NewRequest(ctx, p.apiBaseURL, p.token, http.MethodGet, path, http.NoBody)
+	if err != nil {
+		return cachedBuildMetadata{}, false, fmt.Errorf("build check-runs request: %w", err)
+	}
+
+	p.mu.RLock()
+	etag := p.checkRunsETagBySHA[sha]
+	p.mu.RUnlock()
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return cachedBuildMetadata{}, false, fmt.Errorf("query check-runs: %w", err)
+	}
+	defer resp.Body.Close()
+	defer drainAndClose(resp.Body, "check-runs response body")
+
+	if resp.StatusCode == http.StatusNotModified {
+		return cachedBuildMetadata{}, false, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return cachedBuildMetadata{}, false, fmt.Errorf("query check-runs: HTTP %d", resp.StatusCode)
+	}
+
+	newETag := resp.Header.Get("ETag")
+	var payload githubCheckRunsResponse
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
+		return cachedBuildMetadata{}, false, fmt.Errorf("decode check-runs: %w", err)
+	}
+	if newETag != "" {
+		p.mu.Lock()
+		if p.checkRunsETagBySHA == nil {
+			p.checkRunsETagBySHA = make(map[string]string)
+		}
+		p.checkRunsETagBySHA[sha] = newETag
+		p.mu.Unlock()
+	}
+
+	meta, found := parseBuildMetadataCheckRuns(repo, run, payload.CheckRuns)
+	return meta, found, nil
+}
+
+func (p *GitHubPoller) resolveBuildMetadata(ctx context.Context, repo string, runs []GitHubRun) {
+	for i := range runs {
+		if !isMainBuildMetadataRun(repo, runs[i]) {
+			continue
+		}
+		p.mu.RLock()
+		cached, ok := p.buildMetaByRunID[runs[i].ID]
+		p.mu.RUnlock()
+		if ok {
+			runs[i].BuiltImages = slices.Clone(cached.images)
+			runs[i].HasBuildMetadata = true
+			if cached.isFinal {
+				continue
+			}
+		}
+		if !isRecentOrActiveRun(runs[i]) {
+			continue
+		}
+		meta, found, err := p.fetchBuildMetadataCheckRuns(ctx, repo, runs[i])
+		if err != nil {
+			log.Printf("[Console:GitHub] Warning: build-metadata check-runs lookup for %s@%s failed: %v", repo, shortenSHA(normalizeSHA(runs[i].HeadSHA)), err)
+			continue
+		}
+		if !found {
+			continue
+		}
+		p.mu.Lock()
+		if p.buildMetaByRunID == nil {
+			p.buildMetaByRunID = make(map[int64]cachedBuildMetadata)
+		}
+		p.buildMetaByRunID[runs[i].ID] = meta
+		p.mu.Unlock()
+		runs[i].BuiltImages = slices.Clone(meta.images)
+		runs[i].HasBuildMetadata = true
+	}
+}
+
+func (p *GitHubPoller) retryBuildMetadataLookups(ctx context.Context, repo string) {
+	p.mu.RLock()
+	cached := p.cachedRunsByRepo[repo]
+	runs := make([]GitHubRun, len(cached))
+	copy(runs, cached)
+	needsLookup := false
+	for _, r := range runs {
+		if !isMainBuildMetadataRun(repo, r) || !isRecentOrActiveRun(r) {
+			continue
+		}
+		if meta, ok := p.buildMetaByRunID[r.ID]; !ok || !meta.isFinal {
+			needsLookup = true
+			break
+		}
+	}
+	p.mu.RUnlock()
+	if !needsLookup {
+		return
+	}
+	p.resolveBuildMetadata(ctx, repo, runs)
+	p.mu.Lock()
+	p.cachedRunsByRepo[repo] = runs
+	p.mu.Unlock()
+}
+
 func (p *GitHubPoller) processPolledWorkflowRuns(ctx context.Context, repo, newETag string, runs []GitHubRun, allActiveRunIDs map[int64]bool) bool {
 	p.resolveMergedFromBranches(ctx, repo, runs)
+	p.resolveBuildMetadata(ctx, repo, runs)
 	p.mu.Lock()
 	if newETag != "" {
 		p.runsETagMap[repo] = newETag
@@ -390,6 +615,7 @@ func (p *GitHubPoller) pollRepo(ctx context.Context, repo string, allActiveRunID
 
 	if resp.StatusCode == http.StatusNotModified {
 		p.retryMergedFromBranchLookups(ctx, repo)
+		p.retryBuildMetadataLookups(ctx, repo)
 		hasActive := false
 		p.mu.RLock()
 		for _, r := range p.cachedRunsByRepo[repo] {
@@ -483,6 +709,11 @@ func (p *GitHubPoller) GetSnapshot() ([]GitHubRun, map[int64][]GitHubJob) {
 
 	runs := make([]GitHubRun, len(p.cachedRuns))
 	copy(runs, p.cachedRuns)
+	for i := range runs {
+		if len(runs[i].BuiltImages) > 0 {
+			runs[i].BuiltImages = slices.Clone(runs[i].BuiltImages)
+		}
+	}
 
 	jobs := make(map[int64][]GitHubJob, len(p.cachedJobs))
 	for k, v := range p.cachedJobs {

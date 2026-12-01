@@ -16,6 +16,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // pollerEndpoint is one canned fake GitHub endpoint: status 0 means 200, and a non-empty
@@ -29,7 +31,7 @@ type pollerEndpoint struct {
 // pollerFakeGitHub serves the runs, jobs and commit-pulls endpoints the poller calls and
 // records every exchange as "<request URI> <status>".
 type pollerFakeGitHub struct {
-	runs, jobs, pulls pollerEndpoint
+	runs, jobs, pulls, checkRuns pollerEndpoint
 
 	mu    sync.Mutex
 	calls []string
@@ -46,6 +48,8 @@ func (f *pollerFakeGitHub) start(t *testing.T) string {
 			ep = f.runs
 		case strings.HasSuffix(r.URL.Path, "/pulls"):
 			ep = f.pulls
+		case strings.HasSuffix(r.URL.Path, "/check-runs"):
+			ep = f.checkRuns
 		}
 		status := ep.status
 		switch {
@@ -151,9 +155,10 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 		`"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q}]}`,
 		now.Add(-3*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339))
 	const (
-		aerialRuns = "/repos/acme/aerial/actions/runs?per_page=10"
-		mainPulls  = "/repos/acme/aerial/commits/de22ef4a238e/pulls"
-		mainJobs   = "/repos/acme/aerial/actions/runs/9100/jobs"
+		aerialRuns    = "/repos/acme/aerial/actions/runs?per_page=10"
+		mainPulls     = "/repos/acme/aerial/commits/de22ef4a238e/pulls"
+		mainCheckRuns = "/repos/acme/aerial/commits/de22ef4a238e/check-runs?check_name=build-metadata&filter=all&per_page=100"
+		mainJobs      = "/repos/acme/aerial/actions/runs/9100/jobs"
 	)
 
 	tests := []struct {
@@ -162,6 +167,7 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 		runs       pollerEndpoint
 		jobs       pollerEndpoint
 		pulls      pollerEndpoint
+		checkRuns  pollerEndpoint
 		apiDown    bool
 		cancelCtx  bool
 		staleJobID int64  // seeded into the job cache and job ETags; pruned when its run is gone
@@ -204,9 +210,10 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 			runs:      pollerEndpoint{body: mainPushBody},
 			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
 			pulls:     pollerEndpoint{body: `[{"merged_at":"2026-11-20T10:00:00Z","head":{"ref":"feat/pr-cards"}}]`},
+			checkRuns: pollerEndpoint{body: `{"check_runs":[]}`},
 			wantRuns:  []pollerRun{{9100, "acme/aerial", "push", "feat/pr-cards"}},
 			wantJobs:  map[int64]int{9100: 0},
-			wantCalls: []string{aerialRuns + " 200", mainPulls + " 200", mainJobs + " 200", aerialRuns + " 200", mainJobs + " 200"},
+			wantCalls: []string{aerialRuns + " 200", mainPulls + " 200", mainCheckRuns + " 200", mainJobs + " 200", aerialRuns + " 200", mainCheckRuns + " 200", mainJobs + " 200"},
 		},
 		{
 			name:      "main push lookup error falls back to SHA and retries",
@@ -214,9 +221,10 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 			runs:      pollerEndpoint{body: mainPushBody},
 			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
 			pulls:     pollerEndpoint{status: http.StatusInternalServerError, body: `{"message":"boom"}`},
+			checkRuns: pollerEndpoint{body: `{"check_runs":[]}`},
 			wantRuns:  []pollerRun{{9100, "acme/aerial", "push", ""}},
 			wantJobs:  map[int64]int{9100: 0},
-			wantCalls: []string{aerialRuns + " 200", mainPulls + " 500", mainJobs + " 200", aerialRuns + " 200", mainPulls + " 500", mainJobs + " 200"},
+			wantCalls: []string{aerialRuns + " 200", mainPulls + " 500", mainCheckRuns + " 200", mainJobs + " 200", aerialRuns + " 200", mainPulls + " 500", mainCheckRuns + " 200", mainJobs + " 200"},
 		},
 		{
 			name:      "decode error",
@@ -249,7 +257,7 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			gh := &pollerFakeGitHub{runs: tc.runs, jobs: tc.jobs, pulls: tc.pulls}
+			gh := &pollerFakeGitHub{runs: tc.runs, jobs: tc.jobs, pulls: tc.pulls, checkRuns: tc.checkRuns}
 			p := newPollerForFake(t, gh, tc.repos, tc.apiDown)
 			if tc.runsETag != "" && len(tc.repos) > 0 {
 				p.runsETagMap[tc.repos[0]] = tc.runsETag
@@ -655,4 +663,245 @@ func TestParseMergedPullHeadRef_TableDriven(t *testing.T) {
 			}
 		})
 	}
+}
+
+func makeBuildMetaCheckRun(t *testing.T, appID int64, extID string, meta prwire.BuildMetadata) githubCheckRun {
+	t.Helper()
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		t.Fatalf("marshal build metadata: %v", err)
+	}
+	var cr githubCheckRun
+	cr.Name = buildMetadataCheckName
+	cr.Status = "completed"
+	cr.Conclusion = "neutral"
+	cr.ExternalID = extID
+	cr.App.ID = appID
+	cr.Output.Text = string(raw)
+	return cr
+}
+
+func TestParseBuildMetadataCheckRuns(t *testing.T) {
+	t.Parallel()
+	const repo = "acme/aerial"
+	run := GitHubRun{ID: 500, RunAttempt: 2}
+	validPrefix := "build-metadata:v1:acme/aerial:500:2:"
+
+	manifestCR := makeBuildMetaCheckRun(t, githubActionsAppID, validPrefix+"manifest", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataManifest,
+		Repository: repo,
+		RunID:      500,
+		Selected: []prwire.BuildSelection{
+			{Service: "synapse", ImageName: "aerial-synapse"},
+			{Service: "eri", ImageName: "aerial-eri"},
+		},
+	})
+	finalCR := makeBuildMetaCheckRun(t, githubActionsAppID, validPrefix+"final", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataFinal,
+		Repository: repo,
+		RunID:      500,
+		Selected: []prwire.BuildSelection{
+			{Service: "synapse", ImageName: "aerial-synapse"},
+			{Service: "eri", ImageName: "aerial-eri"},
+		},
+		Results: []prwire.BuildResult{
+			{Service: "synapse", ImageName: "aerial-synapse", State: "success", Pushed: true},
+			{Service: "eri", ImageName: "aerial-eri", State: "failure", Pushed: false},
+		},
+	})
+	emptySelectedCR := makeBuildMetaCheckRun(t, githubActionsAppID, validPrefix+"final", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataFinal,
+		Repository: repo,
+		RunID:      500,
+		Selected:   []prwire.BuildSelection{},
+	})
+	wrongAppCR := makeBuildMetaCheckRun(t, 99999, validPrefix+"final", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataFinal,
+		Repository: repo,
+		RunID:      500,
+		Selected:   []prwire.BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+	})
+	wrongPrefixCR := makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:500:1:final", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataFinal,
+		Repository: repo,
+		RunID:      500,
+		Selected:   []prwire.BuildSelection{{Service: "eri", ImageName: "aerial-eri"}},
+	})
+
+	tests := []struct {
+		name       string
+		checkRuns  []githubCheckRun
+		wantFound  bool
+		wantFinal  bool
+		wantImages []string
+	}{
+		{
+			name:       "final preferred over manifest and filters pushed success results",
+			checkRuns:  []githubCheckRun{manifestCR, finalCR},
+			wantFound:  true,
+			wantFinal:  true,
+			wantImages: []string{"aerial-synapse"},
+		},
+		{
+			name:       "manifest uses sorted selected images",
+			checkRuns:  []githubCheckRun{manifestCR},
+			wantFound:  true,
+			wantFinal:  false,
+			wantImages: []string{"aerial-eri", "aerial-synapse"},
+		},
+		{
+			name:       "empty selected yields zero-build metadata",
+			checkRuns:  []githubCheckRun{emptySelectedCR},
+			wantFound:  true,
+			wantFinal:  true,
+			wantImages: nil,
+		},
+		{
+			name:      "non-actions app ID rejected",
+			checkRuns: []githubCheckRun{wrongAppCR},
+			wantFound: false,
+		},
+		{
+			name:      "wrong run attempt prefix rejected",
+			checkRuns: []githubCheckRun{wrongPrefixCR},
+			wantFound: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, found := parseBuildMetadataCheckRuns(repo, run, tc.checkRuns)
+			if found != tc.wantFound {
+				t.Fatalf("found = %v, want %v", found, tc.wantFound)
+			}
+			if !found {
+				return
+			}
+			if got.isFinal != tc.wantFinal {
+				t.Errorf("isFinal = %v, want %v", got.isFinal, tc.wantFinal)
+			}
+			if !slices.Equal(got.images, tc.wantImages) {
+				t.Errorf("images = %v, want %v", got.images, tc.wantImages)
+			}
+		})
+	}
+}
+
+func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
+	t.Parallel()
+	now := time.Now().UTC()
+	const (
+		sha          = "de22ef4a238e56b6f9fb67cb7eb676f39d6596c3"
+		runsURI      = "/repos/acme/aerial/actions/runs?per_page=10"
+		pullsURI     = "/repos/acme/aerial/commits/" + sha + "/pulls"
+		checkRunsURI = "/repos/acme/aerial/commits/" + sha + "/check-runs?check_name=build-metadata&filter=all&per_page=100"
+		jobsURI      = "/repos/acme/aerial/actions/runs/9200/jobs"
+	)
+	runBody := fmt.Sprintf(`{"total_count":1,"workflow_runs":[{"id":9200,"run_attempt":1,"name":"Continuous Delivery","head_branch":"main","head_sha":%q,`+
+		`"event":"push","status":"completed","conclusion":"success","created_at":%q,"updated_at":%q}]}`,
+		sha, now.Add(-3*time.Minute).Format(time.RFC3339), now.Add(-time.Minute).Format(time.RFC3339))
+
+	marshalCheckRuns := func(cr githubCheckRun) string {
+		raw, err := json.Marshal(githubCheckRunsResponse{CheckRuns: []githubCheckRun{cr}})
+		if err != nil {
+			t.Fatalf("marshal check runs: %v", err)
+		}
+		return string(raw)
+	}
+
+	manifestBody := marshalCheckRuns(makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:manifest", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataManifest,
+		Repository: "acme/aerial",
+		RunID:      9200,
+		Selected:   []prwire.BuildSelection{{Service: "synapse", ImageName: "aerial-synapse"}},
+	}))
+	finalBody := marshalCheckRuns(makeBuildMetaCheckRun(t, githubActionsAppID, "build-metadata:v1:acme/aerial:9200:1:final", prwire.BuildMetadata{
+		Version:    1,
+		Kind:       prwire.BuildMetadataFinal,
+		Repository: "acme/aerial",
+		RunID:      9200,
+		Results:    []prwire.BuildResult{{Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true}},
+	}))
+
+	t.Run("final cached skips subsequent check-runs calls and deep-copies snapshot", func(t *testing.T) {
+		t.Parallel()
+		gh := &pollerFakeGitHub{
+			runs:      pollerEndpoint{body: runBody, etag: "runs-e1"},
+			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
+			pulls:     pollerEndpoint{body: `[]`},
+			checkRuns: pollerEndpoint{body: finalBody, etag: "cr-e1"},
+		}
+		p := newPollerForFake(t, gh, []string{"acme/aerial"}, false)
+		p.buildMetaByRunID[9999] = cachedBuildMetadata{images: []string{"stale"}, isFinal: true}
+		p.checkRunsETagBySHA["0000000000000000000000000000000000000000"] = "stale-etag"
+
+		p.pollOnce(t.Context())
+		p.pollOnce(t.Context())
+
+		runs, jobs := p.GetSnapshot()
+		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-eri"}) || len(jobs) != 1 {
+			t.Fatalf("snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-eri] and 1 job entry", runs, jobs)
+		}
+		// Mutating returned BuiltImages must not affect cached state.
+		runs[0].BuiltImages[0] = "mutated"
+		runsAgain, jobsAgain := p.GetSnapshot()
+		if !slices.Equal(runsAgain[0].BuiltImages, []string{"aerial-eri"}) || len(jobsAgain) != 1 {
+			t.Errorf("GetSnapshot aliased BuiltImages: got %v (jobs=%d)", runsAgain[0].BuiltImages, len(jobsAgain))
+		}
+
+		p.mu.RLock()
+		_, staleMeta := p.buildMetaByRunID[9999]
+		_, staleETag := p.checkRunsETagBySHA["0000000000000000000000000000000000000000"]
+		p.mu.RUnlock()
+		if staleMeta || staleETag {
+			t.Errorf("stale build-metadata caches were not pruned: staleMeta=%v staleETag=%v", staleMeta, staleETag)
+		}
+
+		wantCalls := []string{
+			runsURI + " 200",
+			pullsURI + " 200",
+			checkRunsURI + " 200",
+			jobsURI + " 200",
+			runsURI + " 304",
+		}
+		if got := gh.recorded(); !slices.Equal(got, wantCalls) {
+			t.Errorf("calls = %q, want %q", got, wantCalls)
+		}
+	})
+
+	t.Run("manifest retries on runs 304 and reuses check-runs ETag", func(t *testing.T) {
+		t.Parallel()
+		gh := &pollerFakeGitHub{
+			runs:      pollerEndpoint{body: runBody, etag: "runs-e1"},
+			jobs:      pollerEndpoint{body: `{"jobs":[]}`},
+			pulls:     pollerEndpoint{body: `[]`},
+			checkRuns: pollerEndpoint{body: manifestBody, etag: "cr-manifest-e1"},
+		}
+		p := newPollerForFake(t, gh, []string{"acme/aerial"}, false)
+
+		p.pollOnce(t.Context())
+		p.pollOnce(t.Context())
+
+		runs, jobs := p.GetSnapshot()
+		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-synapse"}) || len(jobs) != 1 {
+			t.Fatalf("snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-synapse] and 1 job entry", runs, jobs)
+		}
+		wantCalls := []string{
+			runsURI + " 200",
+			pullsURI + " 200",
+			checkRunsURI + " 200",
+			jobsURI + " 200",
+			runsURI + " 304",
+			checkRunsURI + " 304",
+		}
+		if got := gh.recorded(); !slices.Equal(got, wantCalls) {
+			t.Errorf("calls = %q, want %q", got, wantCalls)
+		}
+	})
 }
