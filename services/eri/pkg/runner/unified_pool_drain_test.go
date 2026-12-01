@@ -13,7 +13,7 @@ type poolDrainCase struct {
 	name               string
 	seedIdle           bool
 	holdLease          bool
-	wantAcquireErr     bool
+	acquireDuringDrain bool
 	wantEphemeralErr   bool
 	wantIdleEvicted    bool
 	wantReleaseEvicts  bool
@@ -33,11 +33,6 @@ func seedDrainIdleDaemon(ctx context.Context, t *testing.T, pool *UnifiedProcess
 
 func checkDrainRefusals(ctx context.Context, t *testing.T, pool *UnifiedProcessPool, sessID string, tc poolDrainCase) {
 	t.Helper()
-	if tc.wantAcquireErr {
-		if _, err := pool.AcquireLease(ctx, "drain-new-target"); !errors.Is(err, ErrPoolDraining) {
-			t.Errorf("expected ErrPoolDraining from AcquireLease during drain, got: %v", err)
-		}
-	}
 	if tc.wantEphemeralErr {
 		if _, err := pool.ExecuteEphemeral(ctx, "drain-ephemeral-target", "hi"); !errors.Is(err, ErrPoolDraining) {
 			t.Errorf("expected ErrPoolDraining from ExecuteEphemeral during drain, got: %v", err)
@@ -50,7 +45,7 @@ func checkDrainRefusals(ctx context.Context, t *testing.T, pool *UnifiedProcessP
 	}
 }
 
-func checkDrainReleaseEvicts(t *testing.T, pool *UnifiedProcessPool, lease SessionLease, target string, rotated bool, tc poolDrainCase) {
+func checkDrainReleaseEvicts(t *testing.T, pool *UnifiedProcessPool, lease SessionLease, target string, rotated *atomic.Bool, tc poolDrainCase) {
 	t.Helper()
 	if !tc.wantReleaseEvicts {
 		return
@@ -62,7 +57,7 @@ func checkDrainReleaseEvicts(t *testing.T, pool *UnifiedProcessPool, lease Sessi
 	if poolHasDaemon(pool, target) {
 		t.Errorf("expected held daemon to be evicted on Release during drain")
 	}
-	if tc.wantRotatedSkipped && rotated {
+	if tc.wantRotatedSkipped && rotated.Load() {
 		t.Errorf("expected OnSessionRotated NOT to be called on Release during drain")
 	}
 }
@@ -71,13 +66,13 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 	t.Helper()
 	ctx := context.Background()
 	pinnedSessID := uuid.New().String()
-	var rotated bool
+	var rotated atomic.Bool
 	pool := NewUnifiedProcessPool(PoolConfig{
 		GetSessionRecord: func(ctx context.Context, targetKey string) (SessionRecord, error) {
 			return SessionRecord{ActiveSessionID: pinnedSessID, TurnCount: 5}, nil
 		},
 		OnSessionRotated: func(ctx context.Context, targetKey, oldSessionID, newSessionID string) error {
-			rotated = true
+			rotated.Store(true)
 			return nil
 		},
 	}, newPipeMockSpawner(pipeMockSpawnerOpts{pid: 351, initSessID: pinnedSessID, echoRes: "ok"}))
@@ -85,11 +80,13 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 
 	const idleTarget = "drain-idle-target"
 	const heldTarget = "drain-held-target"
+	const pinnedTarget = "drain-pinned-target"
 	if tc.seedIdle {
 		seedDrainIdleDaemon(ctx, t, pool, idleTarget, pinnedSessID)
 	}
 
 	var lease SessionLease
+	releaseTarget := heldTarget
 	if tc.holdLease {
 		var err error
 		lease, err = pool.AcquireLease(ctx, heldTarget)
@@ -109,23 +106,32 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 	if tc.wantIdleEvicted && poolHasDaemon(pool, idleTarget) {
 		t.Errorf("expected idle daemon %q to be evicted by BeginDrain", idleTarget)
 	}
+	if tc.acquireDuringDrain {
+		var err error
+		lease, err = pool.AcquireLease(ctx, pinnedTarget)
+		if err != nil {
+			t.Fatalf("expected AcquireLease to succeed during drain for pinned turn, got: %v", err)
+		}
+		defer lease.Release()
+		releaseTarget = pinnedTarget
+	}
 	checkDrainRefusals(ctx, t, pool, pinnedSessID, tc)
-	checkDrainReleaseEvicts(t, pool, lease, heldTarget, rotated, tc)
+	checkDrainReleaseEvicts(t, pool, lease, releaseTarget, &rotated, tc)
 }
 
 func TestUnifiedProcessPool_BeginDrain_Suite(t *testing.T) {
 	tests := []poolDrainCase{
 		{
-			name:     "drain evicts idle and refuses new leases and spawns",
-			seedIdle: true, wantAcquireErr: true, wantEphemeralErr: true, wantIdleEvicted: true,
+			name:     "drain evicts idle and refuses ephemeral spawns",
+			seedIdle: true, wantEphemeralErr: true, wantIdleEvicted: true,
 		},
 		{
 			name:      "drain release evicts without rotation callback",
 			holdLease: true, wantReleaseEvicts: true, wantRotatedSkipped: true,
 		},
 		{
-			name:      "drain keeps getorcreate for in-flight turns",
-			holdLease: true, wantAcquireErr: true, wantGetOrCreateOK: true,
+			name:      "drain allows pinned AcquireLease and evicts on Release",
+			holdLease: true, acquireDuringDrain: true, wantGetOrCreateOK: true,
 			wantReleaseEvicts: true, wantRotatedSkipped: true,
 		},
 	}
