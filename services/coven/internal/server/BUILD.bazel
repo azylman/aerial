@@ -5,6 +5,7 @@ go_library(
     name = "server",
     srcs = [
         "app.go",
+        "extract_job.go",
         "extractor.go",
         "github.go",
         "indexed_handler.go",
@@ -49,6 +50,7 @@ go_test(
     srcs = [
         "app_test.go",
         "consolidation_test.go",
+        "extract_job_test.go",
         "extraction_test.go",
         "extractor_test.go",
         "github_test.go",
