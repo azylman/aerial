@@ -294,7 +294,12 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 		slog.WarnContext(ctx, "[vanadis-restate] cancel chunk dispatch failed", "chunk_id", chunkID, "error", cErr)
 	}
 	prompt := executor.FormatInlineCapRemediationPrompt(ev, details, chunkID, failCount, executor.MaxCIRemediationAttempts)
-	promptErr := f.Exec.DispatchWakePrompt(ctx, strings.TrimSpace(bld.ThreadID), prompt)
+	headSHA := strings.ToLower(strings.TrimSpace(ev.HeadSHA))
+	if headSHA == "" && chk != nil {
+		headSHA = strings.ToLower(strings.TrimSpace(chk.HeadSHA))
+	}
+	wakeKey := fmt.Sprintf("vanadis-ci-cap:%s:%s:%d", strings.TrimSpace(chunkID), headSHA, failCount)
+	promptErr := f.Exec.DispatchWakePromptKeyed(ctx, strings.TrimSpace(bld.ThreadID), prompt, wakeKey)
 	banner := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
 	chunks := []model.VanadisChunk{}
 	if chk != nil {

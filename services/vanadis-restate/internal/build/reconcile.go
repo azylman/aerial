@@ -268,7 +268,7 @@ func (b *BuildObject) launchEligibleChunks(ctx context.Context, build model.Vana
 	return launchedChunks, errors.Join(launchErrors...)
 }
 
-func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, status, reason, promptHeader, promptMsg string) (bool, error) {
+func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.VanadisBuild, chunks []model.VanadisChunk, status, reason, promptHeader, promptMsg, idempotencyKey string) (bool, error) {
 	if b.executor == nil {
 		return true, nil
 	}
@@ -281,7 +281,13 @@ func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.Vana
 	var wakeErr error
 	if !build.Quiet && promptHeader != "" {
 		prompt := fmt.Sprintf("[%s]\nBuild ID: %s\nObjective: %s\n\n%s", promptHeader, build.ID, build.Objective, promptMsg)
-		if err := b.executor.DispatchWakePrompt(ctx, build.ThreadID, prompt); err != nil {
+		var err error
+		if idempotencyKey != "" {
+			err = b.executor.DispatchWakePromptKeyed(ctx, build.ThreadID, prompt, idempotencyKey)
+		} else {
+			err = b.executor.DispatchWakePrompt(ctx, build.ThreadID, prompt)
+		}
+		if err != nil {
 			slog.WarnContext(ctx, "[vanadis-restate] wake prompt warning", "error", err)
 			wakeErr = err
 		}
@@ -446,7 +452,7 @@ func (b *BuildObject) notifyChunkFailures(ctx context.Context, build *model.Vana
 		if b.executor != nil {
 			if !build.Quiet && !isCapReachedChunkFailure(c) {
 				prompt := fmt.Sprintf("[VANADIS CHUNK FAILED]\nBuild ID: %s\nObjective: %s\n\n%s\nOther chunks continue; only this chunk's dependents wait. Repair in place with retry_action_chunk.", build.ID, build.Objective, chunkFailureLine(c))
-				if err := b.executor.DispatchWakePrompt(ctx, build.ThreadID, prompt); err != nil {
+				if err := b.executor.DispatchWakePromptKeyed(ctx, build.ThreadID, prompt, "vanadis-chunk-failed:"+build.ID+":"+failureNotifyKey(c)); err != nil {
 					slog.WarnContext(ctx, "[vanadis-restate] chunk failure wake warning", "chunk_id", c.ID, "error", err)
 					return err
 				}
@@ -493,7 +499,7 @@ func (b *BuildObject) evaluateBuildTerminalStatus(ctx context.Context, build *mo
 		return st, err
 	case allDone && len(chunks) > 0:
 		build.Status = statusCompleted
-		synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.")
+		synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.", "vanadis-build-completed:"+build.ID)
 		if err != nil {
 			return "", err
 		}
@@ -519,17 +525,22 @@ func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *mode
 	}
 	promptHeader := "VANADIS BUILD FAILED"
 	promptMsg := ""
+	idempotencyKey := ""
 	if len(wakeFailures) == 0 {
 		promptHeader = ""
 	} else {
 		lines := make([]string, 1, 1+len(wakeFailures))
 		lines[0] = "Build encountered failures."
+		keys := make([]string, 0, len(wakeFailures))
 		for _, c := range wakeFailures {
 			lines = append(lines, chunkFailureLine(c))
+			keys = append(keys, failureNotifyKey(c))
 		}
+		slices.Sort(keys)
 		promptMsg = strings.Join(lines, "\n")
+		idempotencyKey = "vanadis-build-failed:" + build.ID + ":" + strings.Join(keys, ",")
 	}
-	synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusFailed, "chunk failed", promptHeader, promptMsg)
+	synced, err := b.notifyBuildTerminal(ctx, build, chunks, statusFailed, "chunk failed", promptHeader, promptMsg, idempotencyKey)
 	if err != nil {
 		return false, err
 	}
@@ -643,7 +654,7 @@ func (b *BuildObject) replayTerminalMutationEffects(ctx context.Context, build *
 		return true, nil
 	}
 	if build.Status == statusCompleted && isActionCompletionMutation(mutation, chunks) {
-		if _, nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully."); nErr != nil {
+		if _, nErr := b.notifyBuildTerminal(ctx, build, chunks, statusCompleted, "", "VANADIS BUILD COMPLETED", "All chunks completed successfully.", "vanadis-build-completed:"+build.ID); nErr != nil {
 			return false, nErr
 		}
 		return true, nil

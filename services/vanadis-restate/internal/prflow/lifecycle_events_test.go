@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -430,6 +431,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 	if len(tc.wantFailed) > 0 {
 		assert.Contains(t, eri.LastPrompt, capPrompt)
 		assert.Equal(t, "th-1", eri.LastThreadID)
+		assert.True(t, strings.HasPrefix(eri.LastPromptKey, "vanadis-ci-cap:c1:"), "unexpected LastPromptKey: %q", eri.LastPromptKey)
 		assert.Equal(t, "c1", eri.LastCancel)
 		if tc.agent != "" {
 			assert.Equal(t, tc.agent, eri.CancelAgent)
@@ -439,6 +441,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 		}
 	} else {
 		assert.Empty(t, eri.LastPrompt)
+		assert.Empty(t, eri.LastPromptKey)
 		assert.Empty(t, eri.LastCancel)
 	}
 	if tc.wantDispatch {

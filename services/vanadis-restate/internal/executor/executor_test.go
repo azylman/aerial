@@ -77,10 +77,11 @@ func TestExecutorEriDelegation(t *testing.T) {
 		ID: "vanadis-deploy-fail-c1-94f73a41fd9c6e67", Source: "vanadis-restate", SessionID: "vanadis-c1", TargetID: "th1",
 		VanadisChunkID: "c1", VanadisBuildID: "b1", CardKey: "turn:t-1", Prompt: "silent wake", Effort: "medium", SkipIfActive: true,
 	}
-	recorded := eritest.Client{LastCancel: "c1", LastThreadID: "th1", LastPrompt: "wake", LastDispatch: silent, LastMsgChan: "ch1", LastMsgCont: "msg"}
+	recorded := eritest.Client{LastCancel: "c1", LastThreadID: "th1", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastDispatch: silent, LastMsgChan: "ch1", LastMsgCont: "msg"}
 	failing := eritest.Client{CancelErr: errDelegation, PromptErr: errDelegation, DispatchErr: errDelegation, MessageErr: errDelegation}
 	failingRecorded := failing
-	failingRecorded.LastCancel, failingRecorded.LastThreadID, failingRecorded.LastPrompt = "c1", "th1", "wake"
+	failingRecorded.LastCancel, failingRecorded.LastThreadID, failingRecorded.LastPrompt = "c1", "th1", "wake-keyed"
+	failingRecorded.LastPromptKey, failingRecorded.PromptKeys = "k1", []string{"k1"}
 	failingRecorded.LastDispatch, failingRecorded.LastMsgChan, failingRecorded.LastMsgCont = silent, "ch1", "msg"
 	tests := []struct {
 		name     string
@@ -88,9 +89,9 @@ func TestExecutorEriDelegation(t *testing.T) {
 		wantErrs []string
 		want     eritest.Client
 	}{
-		{"nil eri skips notifications and rejects remediation", nil, []string{"executor or eri client is nil", "", "", "", ""}, eritest.Client{}},
-		{"fake records every call", &eritest.Client{}, []string{"", "", "", "", ""}, recorded},
-		{"eri errors propagate", &failing, []string{"eri unavailable", "eri unavailable", "eri unavailable", "eri unavailable", "eri unavailable"}, failingRecorded},
+		{"nil eri skips notifications and rejects remediation", nil, []string{"executor or eri client is nil", "", "", "", "", ""}, eritest.Client{}},
+		{"fake records every call", &eritest.Client{}, []string{"", "", "", "", "", ""}, recorded},
+		{"eri errors propagate", &failing, []string{"eri unavailable", "eri unavailable", "eri unavailable", "eri unavailable", "eri unavailable", "eri unavailable"}, failingRecorded},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -112,6 +113,7 @@ func TestExecutorEriDelegation(t *testing.T) {
 				remediationErr,
 				exec.CancelChunkDispatch(ctx, "c1"),
 				exec.DispatchWakePrompt(ctx, "th1", "wake"),
+				exec.DispatchWakePromptKeyed(ctx, "th1", "wake-keyed", "k1"),
 				exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1", CardKey: "turn:t-1"}, "c1", "silent wake", ""),
 				exec.DispatchDirectMessage(ctx, "ch1", "msg"),
 			}
