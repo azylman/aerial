@@ -57,7 +57,9 @@ func (c *captureConsumerBus) ConsumeQueue(ctx context.Context, subject string, q
 
 func setupMockReporterServer(t *testing.T) (*Server, *fakes.FakeStore, *httptest.Server) {
 	t.Helper()
-	srv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{})
+	srv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{
+		DefaultResponseBody: `{"invocationId":"test-inv","status":"Accepted"}`,
+	})
 	server, store, cfg := setupTestServer()
 	if cfg == nil {
 		t.Fatal("setupTestServer returned nil config")
@@ -315,9 +317,14 @@ func runHandleReportJobTest(t *testing.T, tc handleReportJobTestCase) {
 	if ingressCode == 0 {
 		ingressCode = http.StatusOK
 	}
+	defaultBody := `{"invocationId":"test-inv","status":"Accepted"}`
+	if ingressCode < 200 || ingressCode >= 300 {
+		defaultBody = `{"message":"restate error","code":500}`
+	}
 	srv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{
-		DefaultStatusCode: ingressCode,
-		RecordedRequests:  &recorded,
+		DefaultStatusCode:   ingressCode,
+		DefaultResponseBody: defaultBody,
+		RecordedRequests:    &recorded,
 	})
 	defer srv.Close()
 
