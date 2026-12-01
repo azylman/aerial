@@ -11,7 +11,7 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/agent",
-        "//pkg/eriwire",
+        "//pkg/cardwire",
         "//pkg/progresscard",
         "//pkg/pubsub",
         "//pkg/strutil",
@@ -29,7 +29,7 @@ go_test(
     ],
     embed = [":cards"],
     deps = [
-        "//pkg/eriwire",
+        "//pkg/cardwire",
         "//pkg/pgtest",
         "//pkg/pubsub",
         "//services/eri/pkg/db",

@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/progresscard"
@@ -472,7 +473,7 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != eriwire.CardStageInProgress {
+			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != cardwire.CardStageInProgress {
 				t.Fatalf("card=%+v", eri.LastUpsertCard)
 			}
 		})

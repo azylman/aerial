@@ -19,8 +19,8 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/buildplan",
+        "//pkg/cardwire",
         "//pkg/discordutil",
-        "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/progresscard",
         "//pkg/pubsub",
@@ -62,6 +62,7 @@ go_test(
     ],
     embed = [":build"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/pgtest",
