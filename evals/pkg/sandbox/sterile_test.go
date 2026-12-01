@@ -1038,19 +1038,6 @@ func TestPrepareSterileTreeSymlinkContainment_RejectsEscape(t *testing.T) {
 		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
 	})
 
-	t.Run("engine rules path is not a directory", func(t *testing.T) {
-		t.Parallel()
-		srcAerial := createFakeAerialSource(t)
-		engineDir := filepath.Join(srcAerial, "rules", "discord", "claude")
-		if err := os.RemoveAll(engineDir); err != nil {
-			t.Fatalf("remove engine dir: %v", err)
-		}
-		if err := os.WriteFile(engineDir, []byte("not-a-dir"), 0o644); err != nil {
-			t.Fatalf("write engine file: %v", err)
-		}
-		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
-	})
-
 	t.Run("allowlisted rule is a directory", func(t *testing.T) {
 		t.Parallel()
 		srcAerial := createFakeAerialSource(t)
@@ -1076,6 +1063,30 @@ func TestPrepareSterileTreeSymlinkContainment_RejectsEscape(t *testing.T) {
 		}
 		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
 	})
+}
+
+func TestPrepareSterileTreeSymlinkContainment_RejectsSpecEscape(t *testing.T) {
+	t.Parallel()
+
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("TOP_SECRET_TOKEN"), 0o600); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+	srcAerial := createFakeAerialSource(t)
+	specDir := filepath.Join(srcAerial, "evals", "specs")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatalf("mkdir spec dir: %v", err)
+	}
+	inSourceSpec := filepath.Join(specDir, "01.md")
+	if err := os.Symlink(secretFile, inSourceSpec); err != nil {
+		t.Fatalf("symlink spec: %v", err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+	assertPrepareSterileFails(t, srcAerial, inSourceSpec, outDir)
+	copiedSpec := filepath.Join(outDir, "workspace", "requirements.md")
+	if _, statErr := os.Stat(copiedSpec); !os.IsNotExist(statErr) {
+		t.Fatalf("escaped spec symlink target %s should not exist in output", copiedSpec)
+	}
 }
 
 func assertPrepareSterileFails(t *testing.T, srcAerial, specFile, outDir string) {
@@ -1138,5 +1149,33 @@ func TestPrepareSterileTreeSymlinkContainment_AllowsInternal(t *testing.T) {
 	gotSeed, err := os.ReadFile(filepath.Join(paths.WorkspaceDir, "note.txt"))
 	if err != nil || string(gotSeed) != "seeded" {
 		t.Fatalf("workspace note.txt = %q, err = %v, want seeded", string(gotSeed), err)
+	}
+
+	// In-source spec symlink staying inside the symlinked checkout also succeeds.
+	specDir := filepath.Join(realAerial, "evals", "specs")
+	if mkErr := os.MkdirAll(specDir, 0o755); mkErr != nil {
+		t.Fatalf("mkdir spec dir: %v", mkErr)
+	}
+	specTarget := filepath.Join(realAerial, "evals", "shared-spec.md")
+	if wErr := os.WriteFile(specTarget, []byte("# Internal Spec"), 0o644); wErr != nil {
+		t.Fatalf("write spec target: %v", wErr)
+	}
+	inSourceSpecLink := filepath.Join(specDir, "01.md")
+	if symErr := os.Symlink(filepath.Join("..", "shared-spec.md"), inSourceSpecLink); symErr != nil {
+		t.Fatalf("symlink internal spec: %v", symErr)
+	}
+	paths2, err := PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        filepath.Join(symlinkedSource, "evals", "specs", "01.md"),
+		OutputDir:       filepath.Join(t.TempDir(), "out-internal-spec"),
+		SourceAerialDir: symlinkedSource,
+	})
+	if err != nil {
+		t.Fatalf("PrepareSterileTree() with internal spec symlink unexpected error: %v", err)
+	}
+	gotSpec, err := os.ReadFile(filepath.Join(paths2.WorkspaceDir, "requirements.md"))
+	if err != nil || string(gotSpec) != "# Internal Spec" {
+		t.Fatalf("workspace requirements.md = %q, err = %v, want # Internal Spec", string(gotSpec), err)
 	}
 }

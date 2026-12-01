@@ -148,14 +148,22 @@ type sterileInputs struct {
 	seedDir        string
 }
 
-func preloadSterileInputs(cfg TrialConfig, outDir string) (sterileInputs, error) {
+func preloadSterileInputs(cfg TrialConfig, outDir, sourceAerial, resolvedSourceAerial string) (sterileInputs, error) {
 	in := sterileInputs{
 		specPath:       strings.TrimSpace(cfg.SpecPath),
 		promptFilePath: strings.TrimSpace(cfg.PromptFilePath),
 		seedDir:        strings.TrimSpace(cfg.SeedDir),
 	}
 	if in.specPath != "" {
-		data, err := os.ReadFile(in.specPath)
+		specReadPath := in.specPath
+		if isPathWithinRoot(in.specPath, sourceAerial, resolvedSourceAerial) {
+			resolvedSpec, err := ensureContainedPath(resolvedSourceAerial, in.specPath)
+			if err != nil {
+				return sterileInputs{}, fmt.Errorf("resolve spec %s: %w", in.specPath, err)
+			}
+			specReadPath = resolvedSpec
+		}
+		data, err := os.ReadFile(specReadPath)
 		if err != nil {
 			return sterileInputs{}, fmt.Errorf("read spec %s: %w", in.specPath, err)
 		}
@@ -213,6 +221,22 @@ func resolvePathWithSymlinks(p string) string {
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
 	}
+}
+
+func cleanAbsPath(p string) string {
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return filepath.Clean(p)
+}
+
+func isPathWithinRoot(targetPath, root, resolvedRoot string) bool {
+	absTarget := cleanAbsPath(targetPath)
+	absRoot := cleanAbsPath(root)
+	if isSameOrSubpath(absRoot, absTarget) {
+		return true
+	}
+	return resolvedRoot != "" && isSameOrSubpath(resolvedRoot, absTarget)
 }
 
 func isSameOrSubpath(base, target string) bool {
@@ -285,7 +309,7 @@ func PrepareSterileTree(cfg TrialConfig) (SterilePaths, error) {
 	shareDir := filepath.Join(outDir, "sterile-share")
 	workspaceDir := filepath.Join(outDir, "workspace")
 
-	inputs, err := preloadSterileInputs(cfg, outDir)
+	inputs, err := preloadSterileInputs(cfg, outDir, sourceAerial, resolvedSourceAerial)
 	if err != nil {
 		return SterilePaths{}, err
 	}
