@@ -2,6 +2,7 @@ package kube_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -83,6 +84,9 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 		if c.RestartPolicy == nil || *c.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 			t.Fatalf("sidecar %s RestartPolicy = %v, want Always", c.Name, c.RestartPolicy)
 		}
+		if c.StartupProbe == nil {
+			t.Fatalf("sidecar %s missing StartupProbe", c.Name)
+		}
 	}
 }
 
@@ -110,8 +114,26 @@ func TestBuildEvalJob_ClaudeAuthAndGrader(t *testing.T) {
 	if slices.Contains(envNames, "GEMINI_API_KEY") || slices.Contains(envNames, "MUSE_API_KEY") {
 		t.Fatalf("unexpected non-claude secret keys in runner env: %v", envNames)
 	}
-	if !slices.Contains(runner.Args, "pulse-chaos") {
-		t.Fatalf("expected pulse-chaos in runner args, got %v", runner.Args)
+	if len(runner.Command) != 5 || runner.Command[0] != "/bin/sh" || runner.Command[1] != "-eu" || runner.Command[2] != "-c" || runner.Command[4] != "--" {
+		t.Fatalf("runner.Command = %v, want [/bin/sh -eu -c <script> --]", runner.Command)
+	}
+	script := runner.Command[3]
+	for _, forbidden := range []string{"pulse-claude-01", "pulse-chaos", "claude-sonnet-4-6", "system-design-resilience"} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("runner script must not interpolate request value %q: %s", forbidden, script)
+		}
+	}
+	if len(runner.Args) < 3 {
+		t.Fatalf("runner.Args too short: %v", runner.Args)
+	}
+	if runner.Args[0] != "/artifacts/pulse-claude-01/claude-treatment" {
+		t.Fatalf("runner.Args[0] = %q, want /artifacts/pulse-claude-01/claude-treatment", runner.Args[0])
+	}
+	if runner.Args[1] != "pulse-chaos" {
+		t.Fatalf("runner.Args[1] = %q, want pulse-chaos", runner.Args[1])
+	}
+	if runner.Args[2] != "--engine" {
+		t.Fatalf("runner.Args[2] = %q, want --engine", runner.Args[2])
 	}
 }
 

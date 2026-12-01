@@ -38,7 +38,7 @@ const (
 	restateAdminURL         = "http://127.0.0.1:9070"
 	restateReplayIngressURL = "http://127.0.0.1:18080"
 	restateReplayAdminURL   = "http://127.0.0.1:19070"
-	restateAdvertiseURL     = "http://127.0.0.1"
+	restateAdvertiseURL     = "http://127.0.0.1:9080"
 
 	defaultTTLSecondsAfterFinished int32 = 3600
 	jobDeadlineHeadroomSeconds     int64 = 600
@@ -149,6 +149,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 	deadline := int64(req.TimeoutSeconds) + jobDeadlineHeadroomSeconds
 	automount := false
 	privileged := true
+	fsGroup := int64(65533)
 
 	job := &batchv1.Job{
 		Spec: batchv1.JobSpec{
@@ -163,6 +164,9 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					RestartPolicy:                corev1.RestartPolicyNever,
 					ServiceAccountName:           runnerServiceAccount,
 					AutomountServiceAccountToken: &automount,
+					SecurityContext: &corev1.PodSecurityContext{
+						FSGroup: &fsGroup,
+					},
 					ImagePullSecrets: []corev1.LocalObjectReference{
 						{Name: ghcrPullSecretName},
 					},
@@ -335,6 +339,7 @@ exec postgres -D "$PGDATA" -c listen_addresses='127.0.0.1'`,
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "pgdata", MountPath: "/var/lib/postgresql/data"},
 		},
+		StartupProbe:   startupProbe(execProbe(2, 2, "pg_isready", "-h", "127.0.0.1", "-U", postgresDBName, "-d", postgresDBName)),
 		ReadinessProbe: execProbe(2, 2, "pg_isready", "-h", "127.0.0.1", "-U", postgresDBName, "-d", postgresDBName),
 	}
 }
@@ -349,7 +354,8 @@ func buildNATSSidecar() corev1.Container {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "nats-data", MountPath: "/data"},
 		},
-		ReadinessProbe: httpProbe("/healthz", 8222, 1, 2),
+		StartupProbe:   startupProbe(httpProbe("/healthz", 8222, 1)),
+		ReadinessProbe: httpProbe("/healthz", 8222, 1),
 	}
 }
 
@@ -366,7 +372,8 @@ func buildRestateSidecar() corev1.Container {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "restate-data", MountPath: restateDataDir},
 		},
-		ReadinessProbe: httpProbe("/health", 9070, 2, 2),
+		StartupProbe:   startupProbe(httpProbe("/health", 9070, 2)),
+		ReadinessProbe: httpProbe("/health", 9070, 2),
 	}
 }
 
@@ -379,6 +386,7 @@ func buildRestateReplaySidecar() corev1.Container {
 		Env: []corev1.EnvVar{
 			{Name: "RESTATE_CLUSTER_NAME", Value: "skill-evals-replay"},
 			{Name: "RESTATE_BASE_DIR", Value: restateDataDir},
+			{Name: "RESTATE_BIND_ADDRESS", Value: "127.0.0.1:15122"},
 			{Name: "RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT", Value: "0s"},
 			{Name: "RESTATE_INGRESS__BIND_ADDRESS", Value: "127.0.0.1:18080"},
 			{Name: "RESTATE_ADMIN__BIND_ADDRESS", Value: "127.0.0.1:19070"},
@@ -386,8 +394,14 @@ func buildRestateReplaySidecar() corev1.Container {
 		VolumeMounts: []corev1.VolumeMount{
 			{Name: "restate-replay-data", MountPath: restateDataDir},
 		},
-		ReadinessProbe: httpProbe("/health", 19070, 2, 2),
+		StartupProbe:   startupProbe(httpProbe("/health", 19070, 2)),
+		ReadinessProbe: httpProbe("/health", 19070, 2),
 	}
+}
+
+func startupProbe(base *corev1.Probe) *corev1.Probe {
+	base.FailureThreshold = 30
+	return base
 }
 
 func execProbe(initialDelay, period int32, command ...string) *corev1.Probe {
@@ -399,10 +413,10 @@ func execProbe(initialDelay, period int32, command ...string) *corev1.Probe {
 	return p
 }
 
-func httpProbe(path string, port, initialDelay, period int32) *corev1.Probe {
+func httpProbe(path string, port, initialDelay int32) *corev1.Probe {
 	p := &corev1.Probe{
 		InitialDelaySeconds: initialDelay,
-		PeriodSeconds:       period,
+		PeriodSeconds:       2,
 	}
 	p.HTTPGet = &corev1.HTTPGetAction{
 		Path: path,

@@ -58,13 +58,17 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 		t.Fatalf("seed pod: %v", err)
 	}
 
-	got, err := client.GetRun(ctx, "lifecycle-01", 50)
+	got, err := client.GetRun(ctx, "lifecycle-01", 1000)
 	if err != nil {
 		t.Fatalf("GetRun() error: %v", err)
 	}
 	if got.PodName != "eval-lifecycle-01-abcde" {
 		t.Fatalf("PodName = %q, want eval-lifecycle-01-abcde", got.PodName)
 	}
+	if got.LogTail != "fake logs" {
+		t.Fatalf("LogTail = %q, want %q", got.LogTail, "fake logs")
+	}
+	assertPodLogAction(t, cs.Actions(), "runner", 500)
 
 	if err := client.DeleteRun(ctx, "lifecycle-01"); err != nil {
 		t.Fatalf("DeleteRun() error: %v", err)
@@ -76,6 +80,31 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 	if err := client.DeleteRun(ctx, "lifecycle-01"); !errors.Is(err, kube.ErrNotFound) {
 		t.Fatalf("DeleteRun() missing error = %v, want ErrNotFound", err)
 	}
+}
+
+func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer string, wantTailLines int64) {
+	t.Helper()
+	for _, action := range actions {
+		if action.GetResource().Resource != "pods" || action.GetSubresource() != "log" {
+			continue
+		}
+		genAction, ok := action.(k8stesting.GenericAction)
+		if !ok {
+			t.Fatalf("unexpected pods/log action type %T", action)
+		}
+		opts, ok := genAction.GetValue().(*corev1.PodLogOptions)
+		if !ok {
+			t.Fatalf("unexpected pods/log options type %T", genAction.GetValue())
+		}
+		if opts.Container != wantContainer {
+			t.Fatalf("PodLogOptions.Container = %q, want %s", opts.Container, wantContainer)
+		}
+		if opts.TailLines == nil || *opts.TailLines != wantTailLines {
+			t.Fatalf("PodLogOptions.TailLines = %v, want %d", opts.TailLines, wantTailLines)
+		}
+		return
+	}
+	t.Fatalf("expected pods/log action to be recorded")
 }
 
 func TestK8sClient_PhasesAndValidation(t *testing.T) {
@@ -101,24 +130,32 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 		t.Fatalf("NewInClusterClient outside cluster = nil, want error")
 	}
 
-	now := metav1.NewTime(time.Now().UTC())
+	startTime := metav1.NewTime(time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC))
+	compTime := metav1.NewTime(time.Date(2026, 5, 1, 10, 15, 0, 0, time.UTC))
+	wantStart := startTime.UTC()
+	wantComp := compTime.UTC()
 	tests := []struct {
-		name      string
-		runID     string
-		status    batchv1.JobStatus
-		wantPhase string
+		name            string
+		runID           string
+		status          batchv1.JobStatus
+		wantPhase       string
+		wantStartedAt   *time.Time
+		wantCompletedAt *time.Time
 	}{
 		{
-			name:      "running via active",
-			runID:     "phase-run",
-			status:    batchv1.JobStatus{Active: 1, StartTime: &now},
-			wantPhase: "Running",
+			name:          "running via active",
+			runID:         "phase-run",
+			status:        batchv1.JobStatus{Active: 1, StartTime: &startTime},
+			wantPhase:     "Running",
+			wantStartedAt: &wantStart,
 		},
 		{
-			name:      "succeeded via condition",
-			runID:     "phase-ok-cond",
-			status:    batchv1.JobStatus{StartTime: &now, CompletionTime: &now, Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}},
-			wantPhase: "Succeeded",
+			name:            "succeeded via condition",
+			runID:           "phase-ok-cond",
+			status:          batchv1.JobStatus{StartTime: &startTime, CompletionTime: &compTime, Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}},
+			wantPhase:       "Succeeded",
+			wantStartedAt:   &wantStart,
+			wantCompletedAt: &wantComp,
 		},
 		{
 			name:      "failed via condition",
@@ -152,12 +189,18 @@ func TestK8sClient_PhasesAndValidation(t *testing.T) {
 		if _, err := cs.BatchV1().Jobs("aerial").Create(ctx, job, metav1.CreateOptions{}); err != nil {
 			t.Fatalf("seed job %s: %v", tc.runID, err)
 		}
-		got, err := client.GetRun(ctx, tc.runID, 1000)
+		got, err := client.GetRun(ctx, tc.runID, 0)
 		if err != nil {
 			t.Fatalf("GetRun(%s) error: %v", tc.runID, err)
 		}
 		if got.Phase != tc.wantPhase {
 			t.Fatalf("GetRun(%s).Phase = %q, want %q", tc.runID, got.Phase, tc.wantPhase)
+		}
+		if (got.StartedAt == nil) != (tc.wantStartedAt == nil) || (got.StartedAt != nil && !got.StartedAt.Equal(*tc.wantStartedAt)) {
+			t.Fatalf("GetRun(%s).StartedAt = %v, want %v", tc.runID, got.StartedAt, tc.wantStartedAt)
+		}
+		if (got.CompletedAt == nil) != (tc.wantCompletedAt == nil) || (got.CompletedAt != nil && !got.CompletedAt.Equal(*tc.wantCompletedAt)) {
+			t.Fatalf("GetRun(%s).CompletedAt = %v, want %v", tc.runID, got.CompletedAt, tc.wantCompletedAt)
 		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -90,7 +91,9 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 	pods, err := c.cs.CoreV1().Pods(c.cfg.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + jobName,
 	})
-	if err == nil && len(pods.Items) > 0 {
+	if err != nil {
+		slog.WarnContext(ctx, "eval-launcher: list pods for job failed", "job", jobName, "err", err)
+	} else if len(pods.Items) > 0 {
 		podName = pods.Items[0].Name
 	}
 
@@ -104,7 +107,9 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 			Container: runnerContainerName,
 			TailLines: &tail,
 		}).DoRaw(ctx)
-		if logErr == nil {
+		if logErr != nil {
+			slog.WarnContext(ctx, "eval-launcher: fetch pod logs failed", "job", jobName, "pod", podName, "err", logErr)
+		} else {
 			logTail = string(raw)
 		}
 	}
