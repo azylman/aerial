@@ -28,7 +28,7 @@ for m in $MODS; do
         if [ -n "$ALL_MAIN_PKGS" ]; then
             dp=$(run_dc deadcode -filter='^github\.com/azylman/aerial/pkg/' $ALL_MAIN_PKGS)
             # CardSyncSubject and IsNotFound are wired by follow-up build chunks.
-            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restatekit/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|IsNotFound|RestateMethodEndpoint|ParseRestateEnqueueEnvelope)$)' || true)
+            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restatekit/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|IsNotFound)$)' || true)
             if [ -n "$dp" ]; then
                 echo "🚨 [Aerial Verify] Unreachable code in pkg: $dp" >&2
                 exit 1

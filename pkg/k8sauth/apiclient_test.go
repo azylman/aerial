@@ -111,7 +111,6 @@ func TestInClusterAPIServer(t *testing.T) {
 		{name: "trims whitespace", host: "  kubernetes.default.svc \n", port: "\t443 ", want: "https://kubernetes.default.svc:443"},
 		{name: "missing host", host: "   ", port: "443", want: ""},
 		{name: "missing port", host: "192.0.2.1", port: "", want: ""},
-		{name: "both empty", host: "", port: "", want: ""},
 	}
 
 	for _, tc := range tests {

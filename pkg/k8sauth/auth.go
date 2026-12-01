@@ -604,11 +604,7 @@ func (a *Authenticator) Middleware(exemptPaths ...string) func(http.Handler) htt
 
 			caller, err := a.Authenticate(r.Context(), token)
 			if err != nil {
-				if _, ok := errors.AsType[*UnauthorizedError](err); ok {
-					writeJSONError(w, http.StatusUnauthorized, err.Error())
-					return
-				}
-				writeJSONError(w, http.StatusInternalServerError, err.Error())
+				WriteError(w, err)
 				return
 			}
 

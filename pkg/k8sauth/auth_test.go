@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -849,5 +850,34 @@ func TestNewAuthenticator(t *testing.T) {
 				t.Fatalf("NewAuthenticator() Config() = %+v, want %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestMiddleware_Non2xxTokenReviewRedactsBody(t *testing.T) {
+	t.Parallel()
+
+	const leakMarker = "sa-secret-rbac-detail"
+	rt := &staticRoundTripper{
+		status: http.StatusForbidden,
+		body:   `{"message":"system:serviceaccount:default:eri cannot create tokenreviews: ` + leakMarker + `"}`,
+	}
+	auth := newTestAuth(t, rt, true, Config{Enabled: true})
+	handler := auth.Middleware()(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/v1/protected", http.NoBody)
+	req.Header.Set("Authorization", "Bearer caller-token")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	if strings.Contains(rec.Body.String(), leakMarker) {
+		t.Fatalf("response body leaked upstream TokenReview detail: %s", rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"error":"internal error"}` {
+		t.Fatalf("body = %q, want %q", got, `{"error":"internal error"}`)
 	}
 }
