@@ -3,7 +3,7 @@
 # -----------------------------------------------------------------------------
 # Stage 1: Build upstream vianaz/mcp-discord TypeScript project
 # -----------------------------------------------------------------------------
-FROM node:22-alpine AS node-build
+FROM node:26-alpine AS node-build
 WORKDIR /app
 
 # Download pinned release tarball directly and isolate McpServer protocol instance per HTTP session
@@ -19,7 +19,7 @@ RUN npm prune --omit=dev --ignore-scripts
 # -----------------------------------------------------------------------------
 # Stage 2: Production Runtime
 # -----------------------------------------------------------------------------
-FROM node:22-alpine
+FROM node:26-alpine
 WORKDIR /app
 
 # Purge npm, corepack, and yarn runtime bloat (not needed; node runs build/app.js)

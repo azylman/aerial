@@ -62,7 +62,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
     chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
 # --- Node / npm global tools stage ----------------------------------------
-FROM node:22-bookworm-slim AS npm-tools
+FROM node:26-bookworm-slim AS npm-tools
 
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 
@@ -230,13 +230,13 @@ RUN mkdir -p -m 0755 /etc/ssh/ssh_config.d && \
     echo "Include /data/ssh/config" > /etc/ssh/ssh_config.d/aerial.conf && \
     chmod 0644 /etc/ssh/ssh_config.d/aerial.conf
 
-# Copy Go SDK, Rust toolchain, golangci-lint, and Node.js 22 LTS runtime from builders/images
+# Copy Go SDK, Rust toolchain, golangci-lint, and Node.js 26 LTS runtime from builders/images
 COPY --link --from=builder /usr/local/go /usr/local/go
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
-COPY --link --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
-COPY --link --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
