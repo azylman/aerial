@@ -485,6 +485,11 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	sessionMgr := session.New(appCfg.GeminiHomeDir(), appCfg.DataDir())
 	ambientResolver := ambient.NewResolver(appCfg)
+	defer func() {
+		if cErr := ambientResolver.Close(); cErr != nil {
+			log.Printf("[eri-restate] Warning closing ambient resolver: %v", cErr)
+		}
+	}()
 	pools := initializeAgentPools(appCfg, cur, cfg, sessionMgr, appOpts.processSpawner, ambientResolver)
 	defer func() {
 		for _, p := range pools.allPools {
