@@ -5,6 +5,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,7 @@ var (
 		"ForgeBuild",
 	}
 	scenarioIDPattern = regexp.MustCompile(`\b[CD]\d{1,2}\b`)
+	hunkHeaderPattern = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
 )
 
 // DiffGuardConfig configures RRSI-style anti-leakage diff validation.
@@ -51,6 +53,8 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 		violations  []DiffViolation
 		currentFile string
 		addedLines  int
+		oldRem      int
+		newRem      int
 	)
 
 	lines := strings.Split(diffText, "\n")
@@ -58,18 +62,32 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 		lineNum := idx + 1
 		line := strings.TrimSuffix(rawLine, "\r")
 
-		if headerPath, ok := parseUnifiedHeaderPath(line); ok {
-			if headerPath != "/dev/null" {
-				currentFile = headerPath
-				if !isAllowedSkillPath(headerPath, allowedPrefix) {
-					violations = append(violations, DiffViolation{
-						Rule:    "disallowed_path",
-						File:    headerPath,
-						Line:    lineNum,
-						Message: fmt.Sprintf("path %q is outside %q", headerPath, allowedPrefix),
-					})
-				}
+		if oldRem > 0 || newRem > 0 {
+			switch {
+			case strings.HasPrefix(line, "+"):
+				newRem--
+				addedLines++
+				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+			case strings.HasPrefix(line, "-"):
+				oldRem--
+			case strings.HasPrefix(line, " "):
+				oldRem--
+				newRem--
+			case strings.HasPrefix(line, `\`):
+				// "\ No newline at end of file" does not consume hunk line counts.
+			default:
+				oldRem, newRem = 0, 0
 			}
+			continue
+		}
+
+		if o, n, ok := parseHunkHeader(line); ok {
+			oldRem, newRem = o, n
+			continue
+		}
+
+		if paths, ok := parseHeaderPaths(line); ok {
+			violations = append(violations, validateHeaderPaths(paths, line, allowedPrefix, lineNum, &currentFile)...)
 			continue
 		}
 
@@ -87,6 +105,90 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 	}
 
 	return violations
+}
+
+func validateHeaderPaths(paths []string, line, allowedPrefix string, lineNum int, currentFile *string) []DiffViolation {
+	if len(paths) == 0 {
+		return []DiffViolation{{
+			Rule:    "disallowed_path",
+			Line:    lineNum,
+			Message: fmt.Sprintf("unparseable diff header %q", line),
+		}}
+	}
+	var violations []DiffViolation
+	for _, p := range paths {
+		if p == "/dev/null" {
+			continue
+		}
+		*currentFile = p
+		if !isAllowedSkillPath(p, allowedPrefix) {
+			violations = append(violations, DiffViolation{
+				Rule:    "disallowed_path",
+				File:    p,
+				Line:    lineNum,
+				Message: fmt.Sprintf("path %q is outside %q", p, allowedPrefix),
+			})
+		}
+	}
+	return violations
+}
+
+func parseHunkHeader(line string) (oldCount, newCount int, ok bool) {
+	m := hunkHeaderPattern.FindStringSubmatch(line)
+	if m == nil {
+		return 0, 0, false
+	}
+	oldCount = 1
+	if m[1] != "" {
+		v, err := strconv.Atoi(m[1])
+		if err != nil {
+			return 0, 0, false
+		}
+		oldCount = v
+	}
+	newCount = 1
+	if m[2] != "" {
+		v, err := strconv.Atoi(m[2])
+		if err != nil {
+			return 0, 0, false
+		}
+		newCount = v
+	}
+	return oldCount, newCount, true
+}
+
+func parseHeaderPaths(line string) ([]string, bool) {
+	switch {
+	case strings.HasPrefix(line, "diff --git "):
+		rest := strings.TrimSpace(strings.TrimPrefix(line, "diff --git "))
+		fields := strings.Fields(rest)
+		if len(fields) != 2 || !strings.HasPrefix(fields[0], "a/") || !strings.HasPrefix(fields[1], "b/") {
+			return nil, true
+		}
+		return []string{fields[0][2:], fields[1][2:]}, true
+	case strings.HasPrefix(line, "rename from "):
+		return []string{strings.TrimSpace(strings.TrimPrefix(line, "rename from "))}, true
+	case strings.HasPrefix(line, "rename to "):
+		return []string{strings.TrimSpace(strings.TrimPrefix(line, "rename to "))}, true
+	case strings.HasPrefix(line, "copy from "):
+		return []string{strings.TrimSpace(strings.TrimPrefix(line, "copy from "))}, true
+	case strings.HasPrefix(line, "copy to "):
+		return []string{strings.TrimSpace(strings.TrimPrefix(line, "copy to "))}, true
+	case strings.HasPrefix(line, "+++ "), strings.HasPrefix(line, "--- "):
+		raw := strings.TrimSpace(line[4:])
+		if tab := strings.IndexByte(raw, '\t'); tab >= 0 {
+			raw = raw[:tab]
+		}
+		if raw == "/dev/null" {
+			return []string{raw}, true
+		}
+		if strings.HasPrefix(raw, "a/") || strings.HasPrefix(raw, "b/") {
+			raw = raw[2:]
+		}
+		return []string{raw}, true
+	default:
+		return nil, false
+	}
 }
 
 func checkAddedLine(content, currentFile string, lineNum int, forbidden []string) []DiffViolation {
@@ -147,30 +249,6 @@ func isValidSkillName(name string) bool {
 		return false
 	}
 	return true
-}
-
-func parseUnifiedHeaderPath(line string) (string, bool) {
-	var raw string
-	switch {
-	case strings.HasPrefix(line, "+++ "):
-		raw = strings.TrimSpace(strings.TrimPrefix(line, "+++ "))
-	case strings.HasPrefix(line, "--- "):
-		raw = strings.TrimSpace(strings.TrimPrefix(line, "--- "))
-	default:
-		return "", false
-	}
-
-	// Strip optional tab-separated timestamp metadata.
-	if tab := strings.IndexByte(raw, '\t'); tab >= 0 {
-		raw = raw[:tab]
-	}
-	if raw == "/dev/null" {
-		return raw, true
-	}
-	if strings.HasPrefix(raw, "a/") || strings.HasPrefix(raw, "b/") {
-		raw = raw[2:]
-	}
-	return raw, true
 }
 
 func isAllowedSkillPath(p, allowedPrefix string) bool {

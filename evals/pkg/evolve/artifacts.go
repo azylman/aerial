@@ -353,15 +353,24 @@ func selectBoundedLines(allLines []string, errorIdx []int, maxBytes int) []strin
 	chosen := make(map[int]struct{})
 	used := 0
 
-	// Reserve half the budget for the tail (or full budget when there are no error lines).
+	// Always include the newest line first (truncating if it exceeds maxBytes).
+	lastIdx := len(allLines) - 1
+	if len(allLines[lastIdx]) > maxBytes {
+		last := allLines[lastIdx]
+		return []string{last[len(last)-maxBytes:]}
+	}
+	chosen[lastIdx] = struct{}{}
+	used = len(allLines[lastIdx])
+
+	// Grow a contiguous tail up to half the budget (or full budget when no errors exist).
 	tailBudget := maxBytes / 2
-	if len(errorIdx) == 0 || tailBudget == 0 {
+	if len(errorIdx) == 0 {
 		tailBudget = maxBytes
 	}
-	for i := len(allLines) - 1; i >= 0; i-- {
+	for i := lastIdx - 1; i >= 0; i-- {
 		need := lineByteCost(len(allLines[i]), len(chosen))
 		if used+need > tailBudget {
-			continue
+			break
 		}
 		chosen[i] = struct{}{}
 		used += need
@@ -378,27 +387,6 @@ func selectBoundedLines(allLines []string, errorIdx []int, maxBytes int) []strin
 		}
 		chosen[idx] = struct{}{}
 		used += need
-	}
-
-	// Fill any leftover budget from the tail.
-	for i := len(allLines) - 1; i >= 0; i-- {
-		if _, dup := chosen[i]; dup {
-			continue
-		}
-		need := lineByteCost(len(allLines[i]), len(chosen))
-		if used+need > maxBytes {
-			continue
-		}
-		chosen[i] = struct{}{}
-		used += need
-	}
-
-	if len(chosen) == 0 {
-		last := allLines[len(allLines)-1]
-		if len(last) > maxBytes {
-			last = last[len(last)-maxBytes:]
-		}
-		return []string{last}
 	}
 
 	indices := make([]int, 0, len(chosen))

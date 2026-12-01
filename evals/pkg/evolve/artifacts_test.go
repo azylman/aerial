@@ -180,7 +180,7 @@ func TestLoadRunGroup_TranscriptBoundsAndEmptyGrade(t *testing.T) {
 		`{"step":4,"msg":"very-long-final-line-tail"}`,
 	}, "\n"))
 
-	summary, err := LoadRunGroup(root, 40)
+	summary, err := LoadRunGroup(root, 75)
 	if err != nil {
 		t.Fatalf("LoadRunGroup error: %v", err)
 	}
@@ -188,11 +188,11 @@ func TestLoadRunGroup_TranscriptBoundsAndEmptyGrade(t *testing.T) {
 		t.Fatalf("expected 1 trial, got %d", len(summary.Trials))
 	}
 	excerpt := summary.Trials[0].TranscriptExcerpt
-	if len(excerpt) > 40 {
-		t.Fatalf("excerpt exceeded maxBytes=40: len=%d (%q)", len(excerpt), excerpt)
+	if len(excerpt) > 75 {
+		t.Fatalf("excerpt exceeded maxBytes=75: len=%d (%q)", len(excerpt), excerpt)
 	}
-	if !strings.Contains(excerpt, "failed here") {
-		t.Fatalf("expected error line prioritized in bounded excerpt, got %q", excerpt)
+	if !strings.Contains(excerpt, "failed here") || !strings.Contains(excerpt, "very-long-final-line-tail") {
+		t.Fatalf("expected both error line and newest tail line in bounded excerpt, got %q", excerpt)
 	}
 }
 

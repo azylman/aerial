@@ -91,6 +91,50 @@ func TestValidateSkillDiff(t *testing.T) {
 			diff: "--- /dev/null\n+++ b/.agents/skills/discord/my-skill/references/guide.md\t2026-05-01\n+Clean guidance.\n",
 			cfg:  DiffGuardConfig{SkillName: "my-skill"},
 		},
+		{
+			name: "hunk_added_triple_plus_and_deleted_triple_minus",
+			diff: "diff --git a/.agents/skills/discord/my-skill/SKILL.md b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"--- a/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"+++ b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"@@ -1,2 +1,2 @@\n" +
+				"--- -- deleted sql comment\n" +
+				"+++ .agents/skills/discord/my-skill/ forge-chaos D9\n" +
+				" context\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill"},
+			wantRules: []string{"forbidden_token", "scenario_id_leak"},
+		},
+		{
+			name: "out_of_scope_pure_rename",
+			diff: "diff --git a/services/eri/main.go b/services/eri/other.go\n" +
+				"similarity index 100%\n" +
+				"rename from services/eri/main.go\n" +
+				"rename to services/eri/other.go\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill"},
+			wantRules: []string{"disallowed_path", "disallowed_path", "disallowed_path", "disallowed_path"},
+		},
+		{
+			name: "out_of_scope_mode_and_binary_change",
+			diff: "diff --git a/scripts/verify.sh b/scripts/verify.sh\n" +
+				"old mode 100644\n" +
+				"new mode 100755\n" +
+				"Binary files a/scripts/verify.sh and b/scripts/verify.sh differ\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill"},
+			wantRules: []string{"disallowed_path", "disallowed_path"},
+		},
+		{
+			name: "in_scope_pure_rename_allowed",
+			diff: "diff --git a/.agents/skills/discord/my-skill/old.md b/.agents/skills/discord/my-skill/new.md\n" +
+				"similarity index 100%\n" +
+				"rename from .agents/skills/discord/my-skill/old.md\n" +
+				"rename to .agents/skills/discord/my-skill/new.md\n",
+			cfg: DiffGuardConfig{SkillName: "my-skill"},
+		},
+		{
+			name:      "unparseable_diff_git_header_fails_closed",
+			diff:      "diff --git malformed\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill"},
+			wantRules: []string{"disallowed_path"},
+		},
 	}
 
 	for _, tc := range tests {

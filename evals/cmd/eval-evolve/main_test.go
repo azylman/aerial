@@ -165,6 +165,20 @@ func TestRun_RecordAndFrontier(t *testing.T) {
 		t.Fatalf("expected exit 1 for invalid json, got %d", code)
 	}
 
+	// Unknown field in record JSON is rejected strictly.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(`{"id":"c2","git_ref":"eval/c2","skill_name":"demo","acepted":true}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for unknown field, got %d", code)
+	}
+
+	// Trailing data after record JSON is rejected.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(recJSON+` {"extra":1}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for trailing json data, got %d", code)
+	}
+
 	// Invalid candidate to record (missing id).
 	stdout.Reset()
 	stderr.Reset()

@@ -75,7 +75,6 @@ func TestComputeParetoFrontier(t *testing.T) {
 		{
 			name: "duplicate_id_latest_record_wins",
 			records: []CandidateRecord{
-				candB,
 				{
 					ID:       "cand-b",
 					Accepted: true,
@@ -84,11 +83,13 @@ func TestComputeParetoFrontier(t *testing.T) {
 						"claude": {Engine: "claude", PassedCount: 10, SkillLoaded: true, ReplayPassed: true},
 					},
 				},
+				candB,
 				candA,
 			},
-			engines:      []string{"agy", "claude"},
-			wantFrontier: []string{"cand-b"},
-			wantEngines:  []string{"agy", "claude"},
+			engines:        []string{"agy", "claude"},
+			wantFrontier:   []string{"cand-a"},
+			wantDominatedB: []string{"cand-a"},
+			wantEngines:    []string{"agy", "claude"},
 		},
 	}
 

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -187,8 +188,14 @@ func runRecord(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	var rec evolve.CandidateRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&rec); err != nil {
 		writeErrf(stderr, "record: parse candidate json: %v\n", err)
+		return 1
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		writeErrf(stderr, "record: unexpected trailing data after candidate json\n")
 		return 1
 	}
 	if err := evolve.AppendLedger(*ledgerPath, rec); err != nil {
