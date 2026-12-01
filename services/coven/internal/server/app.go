@@ -279,54 +279,23 @@ func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenTh
 	return restatekit.StartServer(ctx, ":"+restatePort, restateHandler)
 }
 
-const (
-	restateRegisterInitialBackoff = time.Second
-	restateRegisterMaxBackoff     = 30 * time.Second
-	restateRegisterAttemptTimeout = 10 * time.Second
-)
-
-// RegisterRestateDeployment registers coven's advertised Restate endpoint (CovenThread, CovenDreamer)
-// with the Restate admin API. force=true matches haro and prospera so a redeploy replaces the old revision.
-func RegisterRestateDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
-	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
-}
-
-// registerRestateUntilSuccess retries RegisterRestateDeployment with doubling backoff (capped at
-// restateRegisterMaxBackoff) until it succeeds or ctx ends. It sets coven_restate_registered on success.
-func registerRestateUntilSuccess(ctx context.Context, client *http.Client, adminURL, advertiseURL string, backoff time.Duration) error {
-	if strings.TrimSpace(adminURL) == "" || strings.TrimSpace(advertiseURL) == "" {
-		log.Printf("[Coven] Restate admin or advertise URL empty; skipping deployment registration")
-		return nil
-	}
-	if backoff <= 0 {
-		backoff = restateRegisterInitialBackoff
-	}
-	for {
-		attemptCtx, cancel := context.WithTimeout(ctx, restateRegisterAttemptTimeout)
-		err := RegisterRestateDeployment(attemptCtx, client, adminURL, advertiseURL)
-		cancel()
-		if err == nil {
-			RestateRegistered.Set(1)
-			log.Printf("[Coven] Registered Restate deployment %s with %s", strings.TrimSpace(advertiseURL), strings.TrimSpace(adminURL))
-			return nil
-		}
-		log.Printf("[Coven] warning: Restate deployment registration failed: %v; retrying in %s", err, backoff)
-		timer := time.NewTimer(backoff)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		backoff = min(2*backoff, restateRegisterMaxBackoff)
-	}
-}
-
 // runWorkerAfterRegistration registers coven with Restate, then (when startWorker) starts the worker,
 // which arms CovenDreamer. Arming before registration would hit "service not found" at ingress.
 func runWorkerAfterRegistration(ctx context.Context, client *http.Client, adminURL, advertiseURL string, backoff time.Duration, worker *Worker, startWorker bool) error {
-	if err := registerRestateUntilSuccess(ctx, client, adminURL, advertiseURL, backoff); err != nil {
-		return err
+	if strings.TrimSpace(adminURL) == "" || strings.TrimSpace(advertiseURL) == "" {
+		log.Printf("[Coven] Restate admin or advertise URL empty; skipping deployment registration")
+	} else {
+		err := restatekit.RegisterDeploymentWithRetry(ctx, client, adminURL, advertiseURL, restatekit.RegisterRetryOptions{
+			InitialBackoff: backoff,
+			OnError: func(err error, nextBackoff time.Duration) {
+				log.Printf("[Coven] warning: Restate deployment registration failed: %v; retrying in %s", err, nextBackoff)
+			},
+		})
+		if err != nil {
+			return err
+		}
+		RestateRegistered.Set(1)
+		log.Printf("[Coven] Registered Restate deployment %s with %s", strings.TrimSpace(advertiseURL), strings.TrimSpace(adminURL))
 	}
 	if !startWorker || worker == nil {
 		return nil
@@ -502,7 +471,7 @@ func RunApp(ctx context.Context, cfg *config.Config) error {
 
 	go func() {
 		startWorker := !strings.EqualFold(cfg.Role, "extractor")
-		if err := runWorkerAfterRegistration(workerCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL, restateRegisterInitialBackoff, worker, startWorker); err != nil && !errors.Is(err, context.Canceled) {
+		if err := runWorkerAfterRegistration(workerCtx, nil, cfg.RestateAdminURL, cfg.RestateAdvertiseURL, 0, worker, startWorker); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("[Coven Worker] Background worker exited: %v", err)
 		}
 	}()

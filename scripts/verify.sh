@@ -15,7 +15,6 @@ while [ $# -gt 0 ]; do
 done
 [ "$LINT_ONLY" -eq 1 ] && [ "$TESTS_ONLY" -eq 1 ] && { echo "🚨 [Aerial Verify] --lint-only and --tests-only are mutually exclusive." >&2; exit 1; }
 RUN_LINT=$((1 - TESTS_ONLY)); RUN_TESTS=$((1 - LINT_ONLY))
-
 CHANGED_FILES=""
 if [ "$MODE" = "staged" ]; then
     CHANGED_FILES=$(git diff --cached --no-renames --name-only 2>/dev/null || true)
@@ -24,7 +23,6 @@ elif [ "$MODE" = "diff" ]; then
     if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 && CHANGED_FILES=$(git diff --no-renames --name-only "${BASE_REF}...HEAD" 2>/dev/null); then :
     else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
-
 if [ "$RUN_LINT" -eq 1 ]; then
     if [ "$MODE" = "full" ]; then
         unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
@@ -38,7 +36,8 @@ if [ "$RUN_LINT" -eq 1 ]; then
         fi
     fi
     if command -v buildifier >/dev/null 2>&1; then
-        bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true); [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
+        if [ "$MODE" = "full" ]; then bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true); [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
+        else bzl_files=(); while IFS= read -r f; do case "$f" in *.bazel|*.bzl) [ -f "$f" ] && bzl_files+=("$f") ;; esac; done < <(printf '%s\n%s\n' "$CHANGED_FILES" "$(git diff --name-only -- '*.bazel' '*.bzl' 2>/dev/null || true)" | sort -u); [ ${#bzl_files[@]} -gt 0 ] && buildifier -mode=check -lint=warn "${bzl_files[@]}"; fi
     fi
     for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
         [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "🚨 [Aerial Verify] $f exceeds 23040 bytes" >&2; exit 1; }
@@ -46,7 +45,6 @@ if [ "$RUN_LINT" -eq 1 ]; then
     [ -x scripts/check-cnpg-immutability.sh ] && ./scripts/check-cnpg-immutability.sh "$REPO_ROOT"
     bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
-
 COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
 if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
     COV_MODE="full"; [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
@@ -71,10 +69,12 @@ else
     fi
 fi
 if [ "$RUN_LINT" -eq 1 ]; then
+    lint_pid=""; dc_pid=""; lint_rc=0; dc_rc=0
     # shellcheck disable=SC2086
-    [ -n "$LINT_ARGS" ] && GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$REPO_ROOT/.golangci.yml" $LINT_ARGS
+    [ -n "$LINT_ARGS" ] && { GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$REPO_ROOT/.golangci.yml" $LINT_ARGS & lint_pid=$!; }
     # shellcheck disable=SC2086
-    [ -x scripts/check-deadcode.sh ] && [ -n "$MODS" ] && ./scripts/check-deadcode.sh $MODS
+    [ -x scripts/check-deadcode.sh ] && [ -n "$MODS" ] && { ./scripts/check-deadcode.sh $MODS & dc_pid=$!; }
+    [ -n "$lint_pid" ] && { wait "$lint_pid" || lint_rc=$?; }; [ -n "$dc_pid" ] && { wait "$dc_pid" || dc_rc=$?; }; [ "$lint_rc" -eq 0 ] && [ "$dc_rc" -eq 0 ] || exit 1
 fi
 if [ "$RUN_TESTS" -eq 1 ]; then
     # shellcheck disable=SC2086
