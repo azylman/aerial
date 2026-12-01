@@ -147,19 +147,28 @@ func TestDefaultK8sHTTPClient(t *testing.T) {
 
 	tests := []struct {
 		name        string
+		apiServer   string
 		tokenPath   string
 		wantRootCAs bool
+		wantNilTr   bool
 	}{
-		{name: "token dir ca.crt is trusted", tokenPath: filepath.Join(validDir, "token"), wantRootCAs: true},
-		{name: "garbage token dir ca.crt leaves default roots", tokenPath: filepath.Join(garbageDir, "token")},
+		{name: "http server uses default transport", apiServer: "http://kube.test", tokenPath: filepath.Join(validDir, "token"), wantNilTr: true},
+		{name: "token dir ca.crt is trusted", apiServer: "https://kubernetes.default.svc", tokenPath: filepath.Join(validDir, "token"), wantRootCAs: true},
+		{name: "garbage token dir ca.crt leaves default roots", apiServer: "https://kubernetes.default.svc", tokenPath: filepath.Join(garbageDir, "token")},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			client := defaultK8sHTTPClient("https://kubernetes.default.svc", tc.tokenPath)
+			client := defaultK8sHTTPClient(tc.apiServer, tc.tokenPath)
 			if client.Timeout != 10*time.Second {
 				t.Errorf("Timeout = %v, want 10s", client.Timeout)
+			}
+			if tc.wantNilTr {
+				if client.Transport != nil {
+					t.Errorf("expected nil transport for http, got %T", client.Transport)
+				}
+				return
 			}
 			transport, ok := client.Transport.(*http.Transport)
 			if !ok {

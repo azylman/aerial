@@ -5,13 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"log"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -42,7 +42,7 @@ type MediaStreamSessionConfig struct {
 	SystemPrompt     string
 	Language         string
 	PacerInterval    time.Duration
-	GeminiDialer     func(ctx context.Context, model string) (*websocket.Conn, error)
+	GeminiDialer     gemini.LiveDialer
 }
 
 // MediaStreamSession coordinates the live audio bridge between Twilio and Gemini Live.
@@ -54,7 +54,7 @@ type MediaStreamSession struct {
 	providerCallSID     string
 	streamSID           string
 	twilioConn          *websocket.Conn
-	geminiConn          *websocket.Conn
+	geminiSession       gemini.LiveSession
 	cfg                 *config.Config
 	store               store.Store
 	twilioClient        twilio.TwilioClient
@@ -64,7 +64,7 @@ type MediaStreamSession struct {
 	systemPrompt        string
 	language            string
 	pacerInterval       time.Duration
-	geminiDialer        func(ctx context.Context, model string) (*websocket.Conn, error)
+	geminiDialer        gemini.LiveDialer
 	amd                 *audio.AMDGreetingController
 	outboundFrames      chan []byte
 	started             chan struct{}
@@ -155,22 +155,25 @@ func (s *MediaStreamSession) Run(parentCtx context.Context) {
 		modelName = s.cfg.GeminiLiveModel
 	}
 
-	gemConn, err := s.dialGemini(ctx, modelName)
+	liveCfg := gemini.BuildLiveConnectConfig(modelName, s.systemPrompt, s.voiceName(), s.language)
+	dialCtx, dialCancel := context.WithTimeout(ctx, 10*time.Second)
+	gemSess, err := s.dialGemini(dialCtx, modelName, liveCfg)
+	dialCancel()
 	if err != nil {
 		slog.ErrorContext(ctx, "prospera: gemini live dial error", "call_id", s.callID, "error", err)
 		return
 	}
 	s.mu.Lock()
-	s.geminiConn = gemConn
+	s.geminiSession = gemSess
 	s.mu.Unlock()
 
 	// Ensure connections are unblocked when context is cancelled
 	go func() {
 		<-ctx.Done()
 		s.mu.Lock()
-		if s.geminiConn != nil {
-			if closeErr := s.geminiConn.Close(); closeErr != nil {
-				slog.WarnContext(ctx, "prospera: gemini conn close err", "error", closeErr)
+		if s.geminiSession != nil {
+			if closeErr := s.geminiSession.Close(); closeErr != nil {
+				slog.WarnContext(ctx, "prospera: gemini session close err", "error", closeErr)
 			}
 		}
 		if s.twilioConn != nil {
@@ -181,13 +184,6 @@ func (s *MediaStreamSession) Run(parentCtx context.Context) {
 		s.closed = true
 		s.mu.Unlock()
 	}()
-
-	// Send initial setup handshake
-	setupMsg := gemini.BuildGeminiSetupMessage(modelName, s.systemPrompt, s.voiceName(), s.language)
-	if err := s.sendGeminiJSON(setupMsg); err != nil {
-		slog.ErrorContext(ctx, "prospera: gemini live setup error", "error", err)
-		return
-	}
 
 	var wg sync.WaitGroup
 	wg.Add(3)
@@ -212,15 +208,15 @@ func (s *MediaStreamSession) Run(parentCtx context.Context) {
 	wg.Wait()
 }
 
-func (s *MediaStreamSession) dialGemini(ctx context.Context, modelName string) (*websocket.Conn, error) {
+func (s *MediaStreamSession) dialGemini(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 	if s.geminiDialer != nil {
-		return s.geminiDialer(ctx, modelName)
+		return s.geminiDialer(ctx, modelName, cfg)
 	}
 	apiKey := ""
 	if s.cfg != nil {
 		apiKey = s.cfg.GeminiAPIKey
 	}
-	return gemini.DialGeminiLive(ctx, "", apiKey)
+	return gemini.ConnectLive(ctx, apiKey, "", modelName, cfg)
 }
 
 type twilioEventMessage struct {
@@ -355,9 +351,9 @@ func (s *MediaStreamSession) handleInboundTwilioMedia(base64Payload string) {
 
 	pcm16k := audio.Resample8kTo16k(pcm8k)
 	pcm16LE := audio.PCM16ToLEBytes(pcm16k)
-	audioChunkMsg := gemini.BuildGeminiAudioChunk(pcm16LE)
-	if sendErr := s.sendGeminiJSON(audioChunkMsg); sendErr != nil {
-		log.Printf("prospera: send audio chunk err: %v", sendErr)
+	audioInput := gemini.BuildAudioInput(pcm16LE)
+	if sendErr := s.sendGeminiAudio(audioInput); sendErr != nil {
+		slog.Warn("prospera: send audio chunk err", "error", sendErr)
 	}
 }
 
@@ -415,17 +411,17 @@ func (s *MediaStreamSession) handleAMDAction(action audio.AMDAction) {
 		s.mu.Unlock()
 
 		if !alreadyReleased {
-			turnMsg := gemini.BuildGeminiClientContent("Call connected. Open the conversation naturally and warmly in your own words (do not read the task verbatim) for: "+s.openingGreeting, "user")
-			if err := s.sendGeminiJSON(turnMsg); err != nil {
-				log.Printf("prospera: send turn msg err: %v", err)
+			turnMsg := gemini.BuildClientContent("Call connected. Open the conversation naturally and warmly in your own words (do not read the task verbatim) for: "+s.openingGreeting, "user")
+			if err := s.sendGeminiClientContent(turnMsg); err != nil {
+				slog.Warn("prospera: send turn msg err", "error", err)
 			}
 		}
 	case audio.AMDActionSwitchToVoicemail:
 		s.drainOutboundQueue()
 		s.sendTwilioClear()
-		turnMsg := gemini.BuildGeminiClientContent("[Voicemail/machine answering detected. Wait for beep.]", "user")
-		if err := s.sendGeminiJSON(turnMsg); err != nil {
-			log.Printf("prospera: send turn msg err: %v", err)
+		turnMsg := gemini.BuildClientContent("[Voicemail/machine answering detected. Wait for beep.]", "user")
+		if err := s.sendGeminiClientContent(turnMsg); err != nil {
+			slog.Warn("prospera: send turn msg err", "error", err)
 		}
 	case audio.AMDActionSpeakVoicemailAndHangup:
 		s.drainOutboundQueue()
@@ -434,9 +430,9 @@ func (s *MediaStreamSession) handleAMDAction(action audio.AMDAction) {
 		if vm == "" {
 			vm = s.openingGreeting
 		}
-		turnMsg := gemini.BuildGeminiClientContent("Voicemail beep heard. Speak this exact voicemail message and then call end_call: "+vm, "user")
-		if err := s.sendGeminiJSON(turnMsg); err != nil {
-			log.Printf("prospera: send turn msg err: %v", err)
+		turnMsg := gemini.BuildClientContent("Voicemail beep heard. Speak this exact voicemail message and then call end_call: "+vm, "user")
+		if err := s.sendGeminiClientContent(turnMsg); err != nil {
+			slog.Warn("prospera: send turn msg err", "error", err)
 		}
 	case audio.AMDActionNone:
 		// No action needed for AMDActionNone
@@ -458,13 +454,13 @@ func (s *MediaStreamSession) readGeminiLoop(ctx context.Context) {
 		}
 
 		s.mu.Lock()
-		conn := s.geminiConn
+		sess := s.geminiSession
 		s.mu.Unlock()
-		if conn == nil {
+		if sess == nil {
 			return
 		}
 
-		_, data, err := conn.ReadMessage()
+		srvMsg, err := sess.Receive()
 		if err != nil {
 			select {
 			case <-ctx.Done():
@@ -484,8 +480,7 @@ func (s *MediaStreamSession) readGeminiLoop(ctx context.Context) {
 			return
 		}
 
-		var srvMsg gemini.GeminiServerMessage
-		if err := json.Unmarshal(data, &srvMsg); err != nil {
+		if srvMsg == nil {
 			continue
 		}
 
@@ -496,13 +491,15 @@ func (s *MediaStreamSession) readGeminiLoop(ctx context.Context) {
 		if srvMsg.ToolCall != nil {
 			s.flushPendingTranscripts(ctx)
 			for _, fc := range srvMsg.ToolCall.FunctionCalls {
-				s.executeToolCall(ctx, fc)
+				if fc != nil {
+					s.executeToolCall(ctx, fc)
+				}
 			}
 		}
 	}
 }
 
-func (s *MediaStreamSession) handleServerContent(ctx context.Context, sc *gemini.GeminiServerContent) {
+func (s *MediaStreamSession) handleServerContent(ctx context.Context, sc *genai.LiveServerContent) {
 	if sc.Interrupted {
 		s.flushTranscriptBuf(ctx, "assistant", &s.outputTranscriptBuf)
 		s.drainOutboundQueue()
@@ -523,7 +520,9 @@ func (s *MediaStreamSession) handleServerContent(ctx context.Context, sc *gemini
 	if sc.ModelTurn != nil {
 		s.flushTranscriptBuf(ctx, "user", &s.inputTranscriptBuf)
 		for _, part := range sc.ModelTurn.Parts {
-			s.handleModelTurnPart(ctx, part)
+			if part != nil {
+				s.handleModelTurnPart(ctx, part)
+			}
 		}
 	}
 	if sc.GenerationComplete || sc.TurnComplete {
@@ -559,21 +558,12 @@ func (s *MediaStreamSession) flushTranscriptBuf(ctx context.Context, role string
 	}
 }
 
-func (s *MediaStreamSession) handleModelTurnPart(ctx context.Context, part gemini.GeminiPart) {
-	mimeType := part.MimeType
-	data := part.Data
-	if part.InlineData != nil && part.InlineData.Data != "" {
-		mimeType = part.InlineData.MimeType
-		data = part.InlineData.Data
-	}
-	if strings.HasPrefix(mimeType, "audio/pcm") && data != "" {
-		raw24, err := base64.StdEncoding.DecodeString(data)
-		if err == nil {
-			pcm24k := audio.LEBytesToPCM16(raw24)
-			pcm8k := audio.Resample24kTo8k(pcm24k)
-			ulaw := audio.PCM16ToMuLaw(pcm8k)
-			s.enqueueOutboundUlaw(ulaw)
-		}
+func (s *MediaStreamSession) handleModelTurnPart(ctx context.Context, part *genai.Part) {
+	if part.InlineData != nil && strings.HasPrefix(part.InlineData.MIMEType, "audio/pcm") && len(part.InlineData.Data) > 0 {
+		pcm24k := audio.LEBytesToPCM16(part.InlineData.Data)
+		pcm8k := audio.Resample24kTo8k(pcm24k)
+		ulaw := audio.PCM16ToMuLaw(pcm8k)
+		s.enqueueOutboundUlaw(ulaw)
 	}
 	if part.Text != "" && !part.Thought && s.store != nil {
 		if err := s.store.AppendTranscriptTurn(ctx, s.callID, model.TranscriptTurn{
@@ -595,8 +585,8 @@ func (s *MediaStreamSession) Steer(message, mode string) error {
 		instruction = fmt.Sprintf("[Owner instruction (guidance): %s]", message)
 	}
 
-	turnMsg := gemini.BuildGeminiClientContent(instruction, "user")
-	return s.sendGeminiJSON(turnMsg)
+	turnMsg := gemini.BuildClientContent(instruction, "user")
+	return s.sendGeminiClientContent(turnMsg)
 }
 
 // InitiateHangup schedules graceful hangup after buffered frames finish playing.
