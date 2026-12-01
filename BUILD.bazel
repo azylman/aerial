@@ -1,4 +1,5 @@
 load("@gazelle//:def.bzl", "gazelle")
+load("@rules_shell//shell:sh_test.bzl", "sh_test")
 
 # gazelle:prefix github.com/azylman/aerial
 # gazelle:exclude vendor
@@ -41,3 +42,9 @@ exports_files([
     "mcp/infisical-mcp/standby.js",
     "mcp/infisical-mcp/entrypoint.sh",
 ])
+
+sh_test(
+    name = "github_runner_entrypoint_test",
+    srcs = ["services/github-runner/entrypoint_test.sh"],
+    data = ["services/github-runner/entrypoint.sh"],
+)
