@@ -289,7 +289,11 @@ jobs:
           MATRIX_RESULT: 'skipped'
         run: |
           node scripts/build-metadata.cjs manifest
-          node scripts/build-metadata.cjs final
+          for i in 1 2 3 4 5; do
+            node scripts/build-metadata.cjs final && break
+            if [ "$i" -eq 5 ]; then exit 1; fi
+            sleep 3
+          done
 
       - name: Verify All Upstream Jobs
         run: |
