@@ -59,7 +59,7 @@ All JSON timestamps use RFC 3339 UTC unless stated otherwise.
   - Returns `200 OK` or `204 No Content` on success, or `404 Not Found` if the release or step does not exist.
 
 - `POST /v1/releases/{id}/cancel`
-  - Cancels an active release so no further `pending` steps are dispatched and the release transitions to `cancelled`.
+  - Cancels an active release: transitions the release to `cancelled` and transitions all non-terminal steps (`pending`, `running`, and `merged`) to `cancelled` so no further steps are dispatched and any held repository exclusivity is released for waiting steps in other releases. Steps already in a terminal state (`deployed`, `completed`, `failed`, or `cancelled`) retain their state, and subsequent lifecycle events do not change cancelled steps.
   - Returns `200 OK` with the updated release state, or `404 Not Found` if it does not exist.
 
 - `POST /v1/releases/{id}/steps/{step_id}/retry`
@@ -82,7 +82,7 @@ Each step has a `kind` of either `"code"` or `"gate"`:
 - **`gate` steps** represent verification or approval steps and settle directly to `completed` or `failed` via an explicit verdict or `step.completed` / `step.failed` event.
 - **Failure isolation**:
   - When any step transitions to `failed`, only that step and its transitive dependents are blocked from running; independent sibling branches continue executing normally.
-  - A release with one or more failed steps settles as `failed` only once no steps remain running or launchable.
+  - A release with one or more failed steps settles as `failed` only once no steps remain active (`running` or `merged`) or launchable (including steps waiting only on repository exclusivity). Transitive dependents of failed steps remain blocked and do not delay settlement.
   - If all non-removed steps reach their final success state (`deployed` for `code`, `completed` for `gate`), the release settles as `completed`.
 - **Event ordering, terminal immutability & kind matching**:
   - For `code` steps, `deployed` supersedes `merged` and unblocks both `code` and `gate` dependents.
