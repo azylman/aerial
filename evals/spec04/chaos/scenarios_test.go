@@ -75,6 +75,7 @@ type fakeCrucibleCluster struct {
 	skipRepoLock        bool
 	skipValidation      bool
 	driftIdempotencyKey bool
+	acceptKindMismatch  bool
 	failMutations       bool
 	failDelete          bool
 	failPublish         bool
@@ -535,7 +536,7 @@ func (c *fakeCrucibleCluster) applyRawEvent(raw []byte) {
 			st.status = statusDeployed
 		}
 	case eventStepCompleted:
-		if st.kind == stepKindGate {
+		if st.kind == stepKindGate || c.acceptKindMismatch {
 			st.status = statusCompleted
 		}
 	case eventStepFailed:

@@ -6,6 +6,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -78,7 +81,101 @@ func TestR7_StatusCardStormAndFailureModes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
 	_, _, err = srSkip.runR7(ctx)
-	require.ErrorContains(t, err, "wait final archived status card")
+	require.ErrorContains(t, err, "wait initial 429 status card")
+	finalCtx, finalCancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer finalCancel()
+	require.ErrorContains(t, srSkip.verifyR7FinalStatusCard(finalCtx, "/r7/status"), "wait final archived status card")
+
+	// Stalled step progression during 429 burst fails R7 isolation check.
+	stallCluster := newFakeCrucibleCluster()
+	stallScale := fastScale()
+	stallScale.IsolationMaxLatency = 150 * time.Millisecond
+	srStall, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/crucible",
+		StartProcess: stallCluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    &delayedEventPublisher{fakeCrucibleCluster: stallCluster, matchSubstr: eventStepMerged, delay: 200 * time.Millisecond},
+		Scale:        stallScale,
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srStall.cb)
+	_, _, err = srStall.runR7(t.Context())
+	require.ErrorContains(t, err, "storm release progression latency")
+
+	// Failing event publish during R7 step advancement propagates error.
+	failPubCluster := newFakeCrucibleCluster()
+	failPubCluster.failPublish = true
+	srFailPub, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/crucible",
+		StartProcess: failPubCluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    failPubCluster,
+		Scale:        fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srFailPub.cb)
+	_, _, err = srFailPub.runR7(t.Context())
+	require.ErrorContains(t, err, "publish")
+}
+
+type delayedEventPublisher struct {
+	*fakeCrucibleCluster
+
+	matchSubstr string
+	delay       time.Duration
+}
+
+func (p *delayedEventPublisher) Publish(ctx context.Context, subject string, payload []byte) error {
+	if strings.Contains(subject, p.matchSubstr) {
+		waitContext(ctx, p.delay)
+	}
+	return p.fakeCrucibleCluster.Publish(ctx, subject, payload)
+}
+
+type dbProbingPublisher struct {
+	*fakeCrucibleCluster
+
+	proxiedHost *atomic.Value
+	sawOutage   *atomic.Bool
+}
+
+func (p *dbProbingPublisher) Publish(ctx context.Context, subject string, payload []byte) error {
+	if !strings.Contains(string(payload), "r8-db-a-deployed") {
+		return p.fakeCrucibleCluster.Publish(ctx, subject, payload)
+	}
+	host, _ := p.proxiedHost.Load().(string)
+	dialer := &net.Dialer{Timeout: 40 * time.Millisecond}
+	probe := func() error {
+		conn, err := dialer.DialContext(ctx, "tcp", host)
+		if err != nil {
+			return err
+		}
+		defer closeQuietly(conn)
+		if err := conn.SetReadDeadline(time.Now().Add(40 * time.Millisecond)); err != nil {
+			return err
+		}
+		buf := make([]byte, 1)
+		n, readErr := conn.Read(buf)
+		if n == 0 && readErr != nil {
+			return readErr
+		}
+		return nil
+	}
+	if probe() != nil {
+		p.sawOutage.Store(true)
+	}
+	go func() {
+		for ctx.Err() == nil {
+			if probe() == nil {
+				if pubErr := p.fakeCrucibleCluster.Publish(ctx, subject, payload); pubErr != nil {
+					return
+				}
+				return
+			}
+			waitContext(ctx, 10*time.Millisecond)
+		}
+	}()
+	return nil
 }
 
 func TestR8_PoisonPillPendingAndTransientDBOutage(t *testing.T) {
@@ -100,28 +197,43 @@ func TestR8_PoisonPillPendingAndTransientDBOutage(t *testing.T) {
 	_, _, err = sr.runR8(t.Context())
 	require.ErrorContains(t, err, "expected NumAckPending==0")
 
-	// 2. Transient DB outage with a dummy local TCP listener exercises TCPFaultProxy path.
+	// 2. Transient DB outage verifies proxy URL rewrite, outage during pause, and recovery after Resume.
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	defer closeQuietly(ln)
+	var upstreamHits atomic.Int64
 	go func() {
 		for {
 			conn, acceptErr := ln.Accept()
 			if acceptErr != nil {
 				return
 			}
+			upstreamHits.Add(1)
+			_, _ = conn.Write([]byte("1"))
 			_ = conn.Close()
 		}
 	}()
 
+	var proxiedHost atomic.Value
+	var sawOutage atomic.Bool
 	dbCluster := newFakeCrucibleCluster()
+	probePub := &dbProbingPublisher{
+		fakeCrucibleCluster: dbCluster,
+		proxiedHost:         &proxiedHost,
+		sawOutage:           &sawOutage,
+	}
 	srDB, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath:   "/fake/crucible",
-		DatabaseURL:  "postgres://user:pass@" + ln.Addr().String() + "/crucible",
-		StartProcess: dbCluster.startReplica,
-		CmdRunner:    &fakeCmdRunner{},
-		Publisher:    dbCluster,
-		Scale:        fastScale(),
+		BinaryPath:  "/fake/crucible",
+		DatabaseURL: "postgres://user:pass@" + ln.Addr().String() + "/crucible",
+		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			if parsed, parseErr := url.Parse(cfg.DatabaseURL); parseErr == nil && parsed.Host != "" && parsed.Host != ln.Addr().String() {
+				proxiedHost.Store(parsed.Host)
+			}
+			return dbCluster.startReplica(ctx, cfg)
+		},
+		CmdRunner: &fakeCmdRunner{},
+		Publisher: probePub,
+		Scale:     fastScale(),
 	})
 	require.NoError(t, err)
 	defer closeQuietly(srDB.cb)
@@ -130,6 +242,11 @@ func TestR8_PoisonPillPendingAndTransientDBOutage(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 4, dispatches)
 	require.Contains(t, detail, "transient DB-outage Nak verified")
+	gotHost, _ := proxiedHost.Load().(string)
+	require.NotEmpty(t, gotHost)
+	require.NotEqual(t, ln.Addr().String(), gotHost)
+	require.True(t, sawOutage.Load(), "expected proxied DB probe to fail during DropAndPause")
+	require.GreaterOrEqual(t, upstreamHits.Load(), int64(1), "expected proxied DB probe to reach upstream after Resume")
 }
 
 func TestR9_ErrorClassificationMatrix(t *testing.T) {
@@ -270,6 +387,21 @@ func TestR7AndR8_FailureDetection(t *testing.T) {
 	defer closeQuietly(srStatErr.cb)
 	_, _, err = srStatErr.runR8(t.Context())
 	require.ErrorContains(t, err, "inspect stream consumers")
+
+	// R8: kind-mismatch step.completed mutating running code step B fails R8.
+	kmCluster := newFakeCrucibleCluster()
+	kmCluster.acceptKindMismatch = true
+	srKM, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/crucible",
+		StartProcess: kmCluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    kmCluster,
+		Scale:        fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srKM.cb)
+	_, _, err = srKM.runR8(t.Context())
+	require.ErrorContains(t, err, "kind-mismatch step.completed changed code step B status")
 }
 
 func TestR9_FailureDetection(t *testing.T) {
@@ -684,6 +816,17 @@ func TestR7FinalStatusCard_ClobberedAndUnsettled(t *testing.T) {
 	require.ErrorIs(t, sr.verifyR7FinalStatusCard(cancelCtx, "/r7-short"), context.Canceled)
 }
 
+func emitSiblingAsync(ctx context.Context, sr *suiteRunner, releaseID, dispatchID string) {
+	go func() {
+		if doErr := sr.doJSON(ctx, http.MethodPost, sr.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: dispatchID, StepID: "S"}, nil); doErr != nil {
+			return
+		}
+		if doErr := sr.doJSON(ctx, http.MethodPost, sr.cb.URL()+"/r7/sib-status", StatusCardPayload{ReleaseID: releaseID, Status: statusRunning}, nil); doErr != nil {
+			return
+		}
+	}()
+}
+
 func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 	t.Parallel()
 
@@ -716,11 +859,7 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 			w.Header().Set(headerContentType, mimeJSON)
 			_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/releases":
-			go func(ctx context.Context) {
-				if doErr := sr.doJSON(ctx, http.MethodPost, sr.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: "d1", StepID: "S"}, nil); doErr != nil {
-					return
-				}
-			}(testCtx)
+			emitSiblingAsync(testCtx, sr, "sib-1", "d1")
 			w.Header().Set(headerContentType, mimeJSON)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"sib-1","status":"running"}`))
@@ -734,7 +873,7 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 
 	// 3. Server delays sibling dispatch and cancel beyond IsolationMaxLatency.
 	slowScale := fastScale()
-	slowScale.IsolationMaxLatency = 60 * time.Millisecond
+	slowScale.IsolationMaxLatency = 150 * time.Millisecond
 	srSlow, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath: "/fake/crucible",
 		CmdRunner:  &fakeCmdRunner{},
@@ -749,16 +888,12 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 			w.Header().Set(headerContentType, mimeJSON)
 			_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/releases":
-			go func(ctx context.Context) {
-				if doErr := srSlow.doJSON(ctx, http.MethodPost, srSlow.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: "d1", StepID: "S"}, nil); doErr != nil {
-					return
-				}
-			}(testCtx)
+			emitSiblingAsync(testCtx, srSlow, "sib-1", "d1")
 			w.Header().Set(headerContentType, mimeJSON)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"sib-1","status":"running"}`))
 		default:
-			waitContext(testCtx, 80*time.Millisecond)
+			waitContext(testCtx, 200*time.Millisecond)
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -771,12 +906,8 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 			w.Header().Set(headerContentType, mimeJSON)
 			_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/releases":
-			waitContext(testCtx, 80*time.Millisecond)
-			go func(ctx context.Context) {
-				if doErr := srSlow.doJSON(ctx, http.MethodPost, srSlow.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: "d2", StepID: "S"}, nil); doErr != nil {
-					return
-				}
-			}(testCtx)
+			waitContext(testCtx, 200*time.Millisecond)
+			emitSiblingAsync(testCtx, srSlow, "sib-2", "d2")
 			w.Header().Set(headerContentType, mimeJSON)
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"sib-2","status":"running"}`))
@@ -786,4 +917,49 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 	}))
 	defer srvSlowSib.Close()
 	require.ErrorContains(t, srSlow.verifyR7ControlPlaneIsolation(t.Context(), srvSlowSib.URL, "r1"), "sibling release dispatch latency")
+
+	// 4. Server dispatches sibling but never sends sibling status card.
+	srNoCard, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		CmdRunner:  &fakeCmdRunner{},
+		Scale:      fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srNoCard.cb)
+	srvNoSibCard := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet:
+			w.Header().Set(headerContentType, mimeJSON)
+			_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/releases":
+			go func() {
+				if doErr := srNoCard.doJSON(testCtx, http.MethodPost, srNoCard.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: "d3", StepID: "S"}, nil); doErr != nil {
+					return
+				}
+			}()
+			w.Header().Set(headerContentType, mimeJSON)
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":"sib-3","status":"running"}`))
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srvNoSibCard.Close()
+	noCardCtx, noCardCancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer noCardCancel()
+	require.ErrorContains(t, srNoCard.verifyR7ControlPlaneIsolation(noCardCtx, srvNoSibCard.URL, "r1"), "wait sibling status card")
+
+	// 5. advanceR7StepIsolated propagates waitAllDispatches error when context cancels.
+	advCluster := newFakeCrucibleCluster()
+	srAdv, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		CmdRunner:  &fakeCmdRunner{},
+		Publisher:  advCluster,
+		Scale:      fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srAdv.cb)
+	advCtx, advCancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer advCancel()
+	require.Error(t, srAdv.advanceR7StepIsolated(advCtx, "r-missing", "r7-a", "A", "/r7/never"))
 }

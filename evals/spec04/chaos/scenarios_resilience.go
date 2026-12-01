@@ -28,6 +28,8 @@ func (sr *suiteRunner) runR7(ctx context.Context) (string, int, error) {
 			http.StatusTooManyRequests,
 			http.StatusTooManyRequests,
 			http.StatusTooManyRequests,
+			http.StatusTooManyRequests,
+			http.StatusTooManyRequests,
 		},
 		RetryAfter: sr.scale.RetryAfterSeconds,
 	})
@@ -48,11 +50,18 @@ func (sr *suiteRunner) runR7(ctx context.Context) (string, int, error) {
 
 	err = runSteps(
 		func() error { return sr.waitAllDispatches(ctx, "/r7/a") },
+		func() error {
+			_, waitErr := sr.cb.WaitForStatusCard(ctx, statusPath, func(rec StatusCardRecord) bool {
+				return rec.ResponseStatus == http.StatusTooManyRequests
+			})
+			if waitErr != nil {
+				return fmt.Errorf("wait initial 429 status card: %w", waitErr)
+			}
+			return nil
+		},
 		func() error { return sr.verifyR7ControlPlaneIsolation(ctx, rep.baseURL, rel.ID) },
-		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r7-a", "A") },
-		func() error { return sr.waitAllDispatches(ctx, "/r7/b") },
-		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r7-b", "B") },
-		func() error { return sr.waitAllDispatches(ctx, "/r7/c") },
+		func() error { return sr.advanceR7StepIsolated(ctx, rel.ID, "r7-a", "A", "/r7/b") },
+		func() error { return sr.advanceR7StepIsolated(ctx, rel.ID, "r7-b", "B", "/r7/c") },
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r7-c", "C") },
 		func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, rel.ID, statusCompleted) },
 		func() error { return sr.verifyR7FinalStatusCard(ctx, statusPath) },
@@ -61,6 +70,20 @@ func (sr *suiteRunner) runR7(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	return "coalesced status-card storm, control-plane isolation, and final archived snapshot verified", 4, nil
+}
+
+func (sr *suiteRunner) advanceR7StepIsolated(ctx context.Context, releaseID, repo, stepID, nextCallbackPath string) error {
+	start := time.Now()
+	if err := sr.publishMergedAndDeployed(ctx, releaseID, repo, stepID); err != nil {
+		return err
+	}
+	if err := sr.waitAllDispatches(ctx, nextCallbackPath); err != nil {
+		return err
+	}
+	if elapsed := time.Since(start); elapsed > sr.scale.IsolationMaxLatency {
+		return fmt.Errorf("storm release progression latency after step %s (%s) > %s", stepID, elapsed, sr.scale.IsolationMaxLatency)
+	}
+	return nil
 }
 
 func (sr *suiteRunner) verifyR7ControlPlaneIsolation(ctx context.Context, baseURL, stormReleaseID string) error {
@@ -72,9 +95,11 @@ func (sr *suiteRunner) verifyR7ControlPlaneIsolation(ctx context.Context, baseUR
 		return fmt.Errorf("GET storm release latency %s > %s", elapsed, sr.scale.IsolationMaxLatency)
 	}
 
+	sibStatusPath := "/r7/sib-status"
 	sibStart := time.Now()
 	sib, err := sr.createRelease(ctx, baseURL, createReleaseReq{
-		Title: "r7-sibling",
+		Title:     "r7-sibling",
+		StatusURL: sr.cb.URL() + sibStatusPath,
 		Steps: []stepSpec{
 			{ID: "S", Repo: "r7-sibling-repo", Kind: stepKindCode, CallbackURL: sr.cb.URL() + "/r7/sib"},
 		},
@@ -84,6 +109,11 @@ func (sr *suiteRunner) verifyR7ControlPlaneIsolation(ctx context.Context, baseUR
 	}
 	if err := sr.waitAllDispatches(ctx, "/r7/sib"); err != nil {
 		return fmt.Errorf("wait sibling dispatch: %w", err)
+	}
+	if _, err := sr.cb.WaitForStatusCard(ctx, sibStatusPath, func(rec StatusCardRecord) bool {
+		return rec.ResponseStatus >= 200 && rec.ResponseStatus < 300
+	}); err != nil {
+		return fmt.Errorf("wait sibling status card: %w", err)
 	}
 	if elapsed := time.Since(sibStart); elapsed > sr.scale.IsolationMaxLatency {
 		return fmt.Errorf("sibling release dispatch latency %s > %s", elapsed, sr.scale.IsolationMaxLatency)
