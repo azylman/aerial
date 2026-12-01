@@ -27,7 +27,8 @@ Restate provides three core execution primitives. Choose the correct primitive b
 ### 1.1 Dedicated `*-restate` Worker Service Separation Invariant
 Restate Virtual Objects and durable workflows must run in a dedicated `*-restate` `RestateDeployment` service (e.g. `eri-restate`, `vanadis-restate`, `vision-restate`) separate from the public HTTP/UI/MCP server (`eri`, `vanadis`, `vision`).
 - **Graceful-Drain Rollout Lifecycle**: During deploys, the Restate operator's `RestateDeployment` CRD keeps old worker revisions online so pinned in-flight invocations can drain gracefully without replay mismatches or aborted work. Because draining workers can remain live for minutes or hours, co-locating the HTTP/API server in the same process/deployment couples stateless HTTP rollouts to worker drain windows — either blocking deploys, serving mixed HTTP versions, or prematurely terminating draining invocations.
-- **Separation of Concerns**: The HTTP/UI/MCP server handles edge ingress, webhooks, user interfaces, and MCP tools statelessly. It validates incoming payloads and forwards events directly to Restate ingress (`http://restate.aerial:8080`) with deterministic `Idempotency-Key` headers — never invoking Virtual Object Go methods directly in-process.
+- **Separation of Concerns**: The HTTP/UI/MCP server handles edge ingress, webhooks, user interfaces, and MCP tools statelessly. It validates incoming payloads and forwards events directly to Restate ingress (`http://restate.aerial:8080`) with deterministic idempotency keys — never invoking Virtual Object Go methods directly in-process.
+- **Official Typed Ingress SDK Client (`github.com/restatedev/sdk-go/ingress`)**: Go callers invoking Restate ingress from outside a handler (HTTP front doors, JetStream bridges, CLIs) should use the official typed SDK client (`ingress.NewClient`, `ingress.Object`, `ingress.Service`, `ingress.ObjectSend` with `restate.WithIdempotencyKey`) instead of hand-rolling raw `net/http` JSON requests. The SDK client handles URL routing, error envelopes, and codecs (including `restate.Void`) natively.
 - **Zero Pre-Ingress Postgres Tracking Writes**: The edge ingress service must never insert provisional or "pending" tracking rows into Postgres before posting to Restate ingress. All in-flight tracking, queue state, and workflow execution lifecycles live strictly in Restate K/V state and journals.
 - **Postgres as Read-Model / Historical Archive**: Postgres rows are created or updated exclusively inside journaled `restate.Run` steps executed by the `*-restate` worker for querying, indexing, or archival purposes—never as the workflow's source of truth or concurrency coordinator.
 
@@ -98,7 +99,7 @@ Go map iteration order is randomized by design.
 ### 2.6 Pointer vs. Value in `restate.Get`
 - `restate.Get[*T](ctx, key)`: Returns a pointer `*T` (nil if the key is unset without unmarshaling an empty struct). Preferred for optional state models.
 - `restate.Get[T](ctx, key)`: Returns a value `T` (zero value if unset).
-- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads, **with one HTTP ingress caveat**: when an HTTP-invoked Restate handler declares `restate.Void` as its input, Restate ingress rejects requests carrying a body or `Content-Type: application/json` with HTTP `400` (`Expected body and content-type to be empty`). Either declare a JSON struct request type (even an empty struct like `type CancelRequest struct{}`) on HTTP-invoked handlers so callers can send `{}` with `Content-Type: application/json`, or omit both request body and `Content-Type` header when invoking a `restate.Void` handler over HTTP ingress.
+- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads.
 
 ---
 
@@ -260,7 +261,7 @@ To prevent zombie workers or out-of-order delayed timer events from acting on ob
 When invoking Restate ingress over HTTP (`Idempotency-Key` header) or assigning downstream dispatch/message identifiers, the idempotency key must map 1:1 to the **logical identity of the intended operation**—neither coarser nor more specific.
 
 #### Core Invariant: Never Omit or Randomize `Idempotency-Key` Per Attempt
-- **Always send an `Idempotency-Key`** on HTTP calls to Restate ingress. Omitting the header or generating a fresh random UUID (`uuid.New()`) inside a retry loop or redelivery handler disables ingress deduplication: if an HTTP call times out after reaching Restate or an upstream event is redelivered, the retry launches a duplicate execution.
+- **Always send an `Idempotency-Key`** on calls to Restate ingress (preferring `restate.WithIdempotencyKey(...)` via `github.com/restatedev/sdk-go/ingress`). Omitting the header or generating a fresh random UUID (`uuid.New()`) inside a retry loop or redelivery handler disables ingress deduplication: if an HTTP call times out after reaching Restate or an upstream event is redelivered, the retry launches a duplicate execution.
 - Derive keys deterministically using canonical structured strings or `uuid.NewSHA1(uuid.NameSpaceOID, []byte(canonicalTuple))`.
 
 #### Failure Mode 1: Under-Specificity & State-Dependent Early Returns (`SkipIfActive` Memoization)
