@@ -6,6 +6,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 
 - **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
 - **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `forge-chaos` (`D1`–`D11`).
+- **Spec 04 — Crucible** (`evals/specs/spec-04-release-train/`): Multi-repo release train & live status card orchestrator with cross-release per-repo exclusivity, coalesced rate-limited status cards, and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `crucible-chaos` (`R1`–`R10`).
 
 ## 1. Deploy & Reset the Disposable Stack
 
@@ -51,6 +52,12 @@ For Spec 02 (Forge), run `forge-chaos` (`D1`–`D11`) using the same `-workspace
 
 ```bash
 go run ./evals/spec02/cmd/forge-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
+```
+
+For Spec 04 (Crucible), run `crucible-chaos` (`R1`–`R10`) using the same `-workspace` and `-advertise-host` flags:
+
+```bash
+go run ./evals/spec04/cmd/crucible-chaos -workspace /tmp/trial-treatment/workspace -advertise-host "$POD_IP"
 ```
 
 ## 4. Sterility Invariants (Target Contract for Chunks 2–3)
