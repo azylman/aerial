@@ -83,28 +83,13 @@ func NewHTTPPromptDispatcher(brainURL string, restateOpts ...string) *HTTPPrompt
 	httpClient := tracing.Client(&http.Client{
 		Timeout: 15 * time.Second,
 	})
-	var ic *ingress.Client
-	if restateURL != "" {
-		ic = ingress.NewClient(restateURL, ingress.WithHttpClient(httpClient))
-	}
 	return &HTTPPromptDispatcher{
 		brainURL:      trimmed,
 		restateURL:    restateURL,
 		agentName:     agentName,
 		httpClient:    httpClient,
-		ingressClient: ic,
+		ingressClient: ingress.NewClient(restateURL, ingress.WithHttpClient(httpClient)),
 	}
-}
-
-func (d *HTTPPromptDispatcher) restateClient() *ingress.Client {
-	if d.ingressClient != nil {
-		return d.ingressClient
-	}
-	hc := d.httpClient
-	if hc == nil {
-		hc = tracing.Client(http.DefaultClient)
-	}
-	return ingress.NewClient(strings.TrimRight(strings.TrimSpace(d.restateURL), "/"), ingress.WithHttpClient(hc))
 }
 
 // TraceFire runs one schedule, heartbeat or event-trigger dispatch under its own span, so the
@@ -200,7 +185,7 @@ func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req Pr
 		opts = append(opts, restate.WithIdempotencyKey(key))
 	}
 	env, err := ingress.Object[PromptDispatchRequest, eriwire.RestateEnqueueEnvelope](
-		d.restateClient(),
+		d.ingressClient,
 		url.PathEscape(svc),
 		url.PathEscape(channelID),
 		"Enqueue",
@@ -261,7 +246,7 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 		opts = append(opts, restate.WithIdempotencyKey(key))
 	}
 	env, err := ingress.Object[eriwire.BrainDispatchRequest, eriwire.RestateEnqueueEnvelope](
-		d.restateClient(),
+		d.ingressClient,
 		url.PathEscape(svc),
 		url.PathEscape(sessionKey),
 		"Enqueue",

@@ -76,13 +76,11 @@ func newDispatchRecordingServer(t *testing.T, status int, body string) (*httptes
 var nilDispatcher = dispatcherTarget{nilDispatcher: true}
 
 // dispatcherTarget is the dispatcher-construction half of a row: brain/restate URLs (dispatchServerURL
-// expands to the recording server), the agent, a struct literal without http client (nilClient), a nil
-// dispatcher, or a server closed before the call.
+// expands to the recording server), the agent, a nil dispatcher, or a server closed before the call.
 type dispatcherTarget struct {
 	brain         string
 	restate       string
 	agent         string
-	nilClient     bool
 	nilDispatcher bool
 	closeServer   bool
 }
@@ -95,14 +93,10 @@ func newTargetDispatcher(t *testing.T, target dispatcherTarget, status int, body
 	}
 	brain := strings.ReplaceAll(target.brain, dispatchServerURL, server.URL)
 	restate := strings.ReplaceAll(target.restate, dispatchServerURL, server.URL)
-	switch {
-	case target.nilDispatcher:
+	if target.nilDispatcher {
 		return nil, rec
-	case target.nilClient:
-		return &HTTPPromptDispatcher{brainURL: brain, restateURL: restate, agentName: target.agent}, rec
-	default:
-		return NewHTTPPromptDispatcher(brain, restate, target.agent), rec
 	}
+	return NewHTTPPromptDispatcher(brain, restate, target.agent), rec
 }
 
 func assertDispatchRecording(t *testing.T, rec dispatchRequest, wantPath, wantIdempotency string) {
@@ -164,12 +158,6 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			body:     `{"status":"accepted","channel_id":"ch-123","message_id":"msg-abc"}`,
 			req:      PromptDispatchRequest{ChannelID: "ch-123", MessageID: "msg-abc", Prompt: "hello restate"},
 			wantPath: "/ThreadSession/ch-123/Enqueue", wantIdempotency: "prompt:ch-123:msg-abc", wantStatus: "accepted", wantChannelID: "ch-123",
-		},
-		{
-			name: "restate struct literal without http client", target: dispatcherTarget{brain: "http://eri:8080", restate: dispatchServerURL, agent: "aerial", nilClient: true}, status: http.StatusOK,
-			body:     `{"status":"accepted","channel_id":"ch-lit","message_id":"msg-lit"}`,
-			req:      PromptDispatchRequest{ChannelID: "ch-lit", MessageID: "msg-lit", Prompt: "hello literal"},
-			wantPath: "/ThreadSession/ch-lit/Enqueue", wantIdempotency: "prompt:ch-lit:msg-lit", wantStatus: "accepted", wantChannelID: "ch-lit",
 		},
 		{
 			name: "restate custom agent from dispatcher and empty json object", target: restate("agent-alpha"), status: http.StatusOK,
