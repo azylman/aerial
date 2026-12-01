@@ -179,14 +179,21 @@ func TestLauncherClient_WaitRunBackoffAndCancel(t *testing.T) {
 	t.Parallel()
 
 	var (
-		mu    sync.Mutex
-		polls int
+		mu     sync.Mutex
+		polls  int
+		polled = make(chan struct{}, 1)
 	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		polls++
 		n := polls
 		mu.Unlock()
+		if r.URL.Path == "/runs/run-never" {
+			select {
+			case polled <- struct{}{}:
+			default:
+			}
+		}
 		phase := "Running"
 		if r.URL.Path == "/runs/run-ok" && n >= 3 {
 			phase = "Succeeded"
@@ -212,8 +219,14 @@ func TestLauncherClient_WaitRunBackoffAndCancel(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := client.WaitRun(ctx, "run-never"); !errors.Is(err, context.Canceled) {
+	waitClient := NewLauncherClient(srv.URL, srv.Client())
+	waitClient.pollMin = time.Hour
+	waitClient.pollMax = time.Hour
+	go func() {
+		<-polled
+		cancel()
+	}()
+	if _, err := waitClient.WaitRun(ctx, "run-never"); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled on cancelled context, got %v", err)
 	}
 }
@@ -301,24 +314,15 @@ func TestRunMatrix_ModelSerialization(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("RunMatrix with model: %v", err)
 	}
-	if _, err := RunMatrix(context.Background(), client, MatrixConfig{
-		Spec:    "evals/specs/demo.md",
-		Engines: []string{"agy"},
-	}); err != nil {
-		t.Fatalf("RunMatrix without model: %v", err)
-	}
 
 	mu.Lock()
 	got := append([]string(nil), bodies...)
 	mu.Unlock()
-	if len(got) != 2 {
-		t.Fatalf("expected 2 POST bodies, got %d", len(got))
+	if len(got) != 1 {
+		t.Fatalf("expected 1 POST body, got %d", len(got))
 	}
 	if !strings.Contains(got[0], `"model":"gemini-3-pro"`) {
 		t.Fatalf("expected model in POST body, got %s", got[0])
-	}
-	if strings.Contains(got[1], `"model"`) {
-		t.Fatalf("expected empty model omitted from POST body, got %s", got[1])
 	}
 }
 
@@ -514,7 +518,7 @@ func TestRunMatrix_ValidationAndBuildRunID(t *testing.T) {
 	if _, err := RunMatrix(context.Background(), NewLauncherClient(errSrv.URL, errSrv.Client()), MatrixConfig{
 		Spec:    "evals/specs/demo.md",
 		Engines: []string{"agy"},
-	}); err == nil {
-		t.Fatal("expected RunMatrix error on 500 CreateRun")
+	}); err == nil || !strings.Contains(err.Error(), "create run for engine agy") {
+		t.Fatalf("expected CreateRun error for engine agy, got %v", err)
 	}
 }

@@ -89,24 +89,25 @@ func TestCommandProposer_Propose(t *testing.T) {
 	}
 
 	// Error paths.
-	if _, err := NewCommandProposer("").Propose(context.Background(), ProposalInput{}); err == nil {
-		t.Fatal("expected error for empty command")
+	if _, err := NewCommandProposer("").Propose(context.Background(), ProposalInput{}); err == nil || !strings.Contains(err.Error(), "proposer command is required") {
+		t.Fatalf("expected proposer command required error, got %v", err)
 	}
 
+	boomErr := errors.New("boom")
 	pErr := NewCommandProposer("fail")
 	pErr.runFn = func(context.Context, string, []string, []byte) ([]byte, error) {
-		return nil, errors.New("boom")
+		return nil, boomErr
 	}
-	if _, err := pErr.Propose(context.Background(), ProposalInput{}); err == nil {
-		t.Fatal("expected error on runner failure")
+	if _, err := pErr.Propose(context.Background(), ProposalInput{}); !errors.Is(err, boomErr) {
+		t.Fatalf("expected wrapped runner error %v, got %v", boomErr, err)
 	}
 
 	pBadJSON := NewCommandProposer("bad")
 	pBadJSON.runFn = func(context.Context, string, []string, []byte) ([]byte, error) {
 		return []byte("{bad"), nil
 	}
-	if _, err := pBadJSON.Propose(context.Background(), ProposalInput{}); err == nil {
-		t.Fatal("expected error on invalid json")
+	if _, err := pBadJSON.Propose(context.Background(), ProposalInput{}); err == nil || !strings.Contains(err.Error(), "parse proposer output") {
+		t.Fatalf("expected parse proposer output error, got %v", err)
 	}
 
 	pNoRef := NewCommandProposer("noref")
@@ -402,7 +403,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		})
 	}
 
-	// Proposer error and per-engine artifact loading paths.
+	// Proposer error path.
 	errProp := &fakeProposer{err: errors.New("proposer failed")}
 	if _, err := NewRoundRunner(nil, errProp).RunRound(context.Background(), RoundConfig{
 		LedgerPath: filepath.Join(tmp, "l3.jsonl"),
@@ -410,37 +411,6 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		SkillName:  "demo",
 	}); err == nil || !strings.Contains(err.Error(), "proposer failed") {
 		t.Fatalf("expected proposer failed error, got %v", err)
-	}
-
-	agyDir := filepath.Join(tmp, "run-agy")
-	claudeDir := filepath.Join(tmp, "run-claude")
-	writeTrialArtifactFixture(t, agyDir, "agy", 5, 0, true)
-	writeTrialArtifactFixture(t, claudeDir, "claude", 4, 1, false)
-	scores, err := loadCandidateEngineScores("", []string{"agy", "claude"}, map[string]string{
-		"agy":    agyDir,
-		"claude": claudeDir,
-	}, 0)
-	if err != nil {
-		t.Fatalf("loadCandidateEngineScores per-engine: %v", err)
-	}
-	if scores["agy"].PassedCount != 5 || scores["claude"].PassedCount != 4 {
-		t.Fatalf("unexpected per-engine scores: %+v", scores)
-	}
-	// Leaf <engine>-<mode> directory fallback extracts only that engine.
-	leafScores, err := loadCandidateEngineScores("", []string{"agy"}, map[string]string{
-		"agy": filepath.Join(agyDir, "agy-treatment"),
-	}, 0)
-	if err != nil || leafScores["agy"].PassedCount != 5 {
-		t.Fatalf("expected leaf fallback score 5, got %+v, err=%v", leafScores, err)
-	}
-	if _, missingErr := loadCandidateEngineScores("", []string{"agy"}, map[string]string{
-		"agy": filepath.Join(tmp, "nonexistent-engine-dir"),
-	}, 0); missingErr == nil {
-		t.Fatal("expected error for missing per-engine artifacts dir")
-	}
-	emptyScores, err := loadCandidateEngineScores("", []string{"agy"}, nil, 0)
-	if err != nil || len(emptyScores) != 0 {
-		t.Fatalf("expected empty scores with nil perEngine, got %+v, err=%v", emptyScores, err)
 	}
 
 	// Malformed ledger error in RunRound.
@@ -488,5 +458,52 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		Engines:      []string{"agy"},
 	}); err == nil {
 		t.Fatal("expected error on missing candidate artifacts dir")
+	}
+}
+
+func TestLoadCandidateEngineScores(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	agyDir := filepath.Join(tmp, "run-agy")
+	claudeDir := filepath.Join(tmp, "run-claude")
+	writeTrialArtifactFixture(t, agyDir, "agy", 5, 0, true)
+	writeTrialArtifactFixture(t, claudeDir, "claude", 4, 1, false)
+
+	scores, err := loadCandidateEngineScores("", []string{"agy", "claude"}, map[string]string{
+		"agy":    agyDir,
+		"claude": claudeDir,
+	}, 0)
+	if err != nil {
+		t.Fatalf("loadCandidateEngineScores per-engine: %v", err)
+	}
+	if scores["agy"].PassedCount != 5 || scores["claude"].PassedCount != 4 {
+		t.Fatalf("unexpected per-engine scores: %+v", scores)
+	}
+
+	// Leaf <engine>-<mode> directory fallback extracts only that engine even when sibling engines exist.
+	writeTrialArtifactFixture(t, agyDir, "claude", 2, 3, false)
+	leafScores, err := loadCandidateEngineScores("", []string{"agy"}, map[string]string{
+		"agy": filepath.Join(agyDir, "agy-treatment"),
+	}, 0)
+	if err != nil || len(leafScores) != 1 || leafScores["agy"].PassedCount != 5 {
+		t.Fatalf("expected only agy score 5, got %+v, err=%v", leafScores, err)
+	}
+
+	// Missing per-engine artifacts directory is skipped so incomplete-matrix handling records the round.
+	missingScores, missingErr := loadCandidateEngineScores("", []string{"agy", "claude"}, map[string]string{
+		"agy":    agyDir,
+		"claude": filepath.Join(tmp, "nonexistent-engine-dir"),
+	}, 0)
+	if missingErr != nil {
+		t.Fatalf("expected missing per-engine dir to be skipped, got %v", missingErr)
+	}
+	if len(missingScores) != 1 || missingScores["agy"].PassedCount != 5 {
+		t.Fatalf("expected only agy score when claude dir missing, got %+v", missingScores)
+	}
+
+	emptyScores, err := loadCandidateEngineScores("", []string{"agy"}, nil, 0)
+	if err != nil || len(emptyScores) != 0 {
+		t.Fatalf("expected empty scores with nil perEngine, got %+v, err=%v", emptyScores, err)
 	}
 }

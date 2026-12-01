@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -339,13 +340,16 @@ func loadCandidateEngineScores(configuredDir string, engines []string, perEngine
 		}
 		runGroup, err := LoadRunGroup(dir, maxTranscriptBytes)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
 			return nil, err
 		}
 		if sc, ok := runGroup.EngineScores[eng]; ok {
 			scores[eng] = sc
 			continue
 		}
-		if len(runGroup.Trials) == 0 {
+		if dirEngine, _, ok := splitTrialDirName(filepath.Base(dir)); ok && dirEngine == eng {
 			parentGroup, err := LoadRunGroup(filepath.Dir(dir), maxTranscriptBytes)
 			if err != nil {
 				return nil, err
