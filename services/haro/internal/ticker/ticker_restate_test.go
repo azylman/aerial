@@ -1032,6 +1032,7 @@ func TestBackfillActiveSchedules(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called++
 		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 	}))
 	defer srv.Close()
 
@@ -1178,6 +1179,7 @@ func (s *startupStub) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
+	_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 }
 
 func (s *startupStub) serveRegister(w http.ResponseWriter) {

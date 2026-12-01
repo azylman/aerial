@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
@@ -172,18 +173,22 @@ func HandleExternalEvent(ctx context.Context, db *sql.DB, restateIngressURL stri
 	}
 	httpClient := eventIngressClient
 	if len(client) > 0 && client[0] != nil {
-		httpClient = client[0]
+		httpClient = tracing.Client(client[0])
 	}
+	ic := ingress.NewClient(strings.TrimRight(strings.TrimSpace(restateIngressURL), "/"), ingress.WithHttpClient(httpClient))
 	var errs []error
 	for _, trig := range triggers {
 		idempotencyKey := fmt.Sprintf("haro:event:%s:%s", trig.ID, ev.EventID)
-		endpoint := fmt.Sprintf("%s/HaroEventWatch/%s/Fire/send", strings.TrimRight(restateIngressURL, "/"), url.PathEscape(trig.ID))
+		var opts []ingress.SendOption
+		if key := strings.TrimSpace(idempotencyKey); key != "" {
+			opts = append(opts, restate.WithIdempotencyKey(key))
+		}
 		payload := EventWatchFireRequest{
 			TriggerID:     trig.ID,
 			ContextHeader: ev.ContextHeader,
 			EventID:       ev.EventID,
 		}
-		if _, postErr := restateingress.Post(ctx, httpClient, endpoint, idempotencyKey, payload, 0); postErr != nil {
+		if _, postErr := ingress.ObjectSend[EventWatchFireRequest](ic, "HaroEventWatch", url.PathEscape(trig.ID), "Fire").Send(ctx, payload, opts...); postErr != nil {
 			log.Printf("[Haro] error firing event watch %s (%s): %v", trig.ID, trig.Source, postErr)
 			errs = append(errs, postErr)
 		}
