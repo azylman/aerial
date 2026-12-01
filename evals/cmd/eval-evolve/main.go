@@ -35,6 +35,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runFrontier(args[1:], stdout, stderr)
 	case "record":
 		return runRecord(args[1:], stdin, stdout, stderr)
+	case "propose":
+		return runPropose(args[1:], stdin, stdout, stderr)
 	case "run-round":
 		return runRound(args[1:], stdout, stderr)
 	default:
@@ -45,7 +47,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func writeUsage(w io.Writer) {
-	writeErrf(w, "usage: eval-evolve <summarize|check-diff|frontier|record|run-round> [flags]\n")
+	writeErrf(w, "usage: eval-evolve <summarize|check-diff|frontier|record|propose|run-round> [flags]\n")
 }
 
 func writeErrf(w io.Writer, format string, args ...any) {
@@ -59,6 +61,7 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 
 	dir := fs.String("dir", "", "Path to run-group artifact directory")
+	baselinePrefix := fs.String("baseline-prefix", "", "Optional run prefix to aggregate matching subdirectories under -dir")
 	format := fs.String("format", "json", "Output format: json or markdown")
 	maxBytes := fs.Int("max-transcript-bytes", evolve.DefaultMaxTranscriptBytes, "Maximum bytes for transcript excerpts")
 
@@ -70,7 +73,15 @@ func runSummarize(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	summary, err := evolve.LoadRunGroup(*dir, *maxBytes)
+	var (
+		summary evolve.RunGroupSummary
+		err     error
+	)
+	if strings.TrimSpace(*baselinePrefix) != "" {
+		summary, err = evolve.LoadRunGroupByPrefix(*dir, *baselinePrefix, *maxBytes)
+	} else {
+		summary, err = evolve.LoadRunGroup(*dir, *maxBytes)
+	}
 	if err != nil {
 		writeErrf(stderr, "summarize failed: %v\n", err)
 		return 1
@@ -214,6 +225,60 @@ func runRecord(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func runPropose(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	return runProposeWith(args, stdin, stdout, stderr, func(cfg evolve.ProposerConfig) evolve.Proposer {
+		return evolve.NewAgentProposer(cfg)
+	})
+}
+
+func runProposeWith(args []string, stdin io.Reader, stdout, stderr io.Writer, newProposer func(evolve.ProposerConfig) evolve.Proposer) int {
+	fs := flag.NewFlagSet("propose", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	engine := fs.String("engine", "claude", "Proposer agent CLI engine (claude or agy)")
+	model := fs.String("model", "", "Optional model override for the proposer agent")
+	repoURL := fs.String("repo-url", "", "Git repository URL to clone (defaults to aerial)")
+	baseRef := fs.String("base-ref", "main", "Base branch or ref to branch candidate from")
+	maxAdded := fs.Int("max-added-lines", 0, "Optional maximum number of added lines in candidate diff")
+	forbiddenCSV := fs.String("forbidden", "", "Optional comma-separated forbidden tokens")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	raw, err := io.ReadAll(stdin)
+	if err != nil {
+		writeErrf(stderr, "propose: read stdin: %v\n", err)
+		return 1
+	}
+
+	var input evolve.ProposalInput
+	if uErr := json.Unmarshal(raw, &input); uErr != nil {
+		writeErrf(stderr, "propose: parse proposal input json: %v\n", uErr)
+		return 1
+	}
+
+	proposer := newProposer(evolve.ProposerConfig{
+		RepoURL:         *repoURL,
+		BaseRef:         *baseRef,
+		Engine:          *engine,
+		Model:           *model,
+		MaxAddedLines:   *maxAdded,
+		ForbiddenTokens: splitCSV(*forbiddenCSV),
+	})
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	out, err := proposer.Propose(ctx, input)
+	if err != nil {
+		writeErrf(stderr, "propose failed: %v\n", err)
+		return 1
+	}
+
+	return writeJSON(stdout, stderr, out)
+}
+
 func runRound(args []string, stdout, stderr io.Writer) int {
 	return runRoundWith(args, stdout, stderr, func(cmd string, cmdArgs ...string) evolve.Proposer {
 		return evolve.NewCommandProposer(cmd, cmdArgs...)
@@ -227,6 +292,7 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	launcherURL := fs.String("launcher-url", "", "Base URL of eval-launcher HTTP API")
 	artifactsDir := fs.String("artifacts-dir", "", "Local root directory mapping launcher /artifacts paths")
 	baselineDir := fs.String("baseline-dir", "", "Optional directory containing baseline run-group artifacts")
+	baselinePrefix := fs.String("baseline-prefix", "", "Optional run prefix to aggregate baseline subdirectories under -baseline-dir")
 	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
 	spec := fs.String("spec", "", "Relative eval spec path under evals/specs/")
 	skill := fs.String("skill", "", "Target skill name under .agents/skills/discord/<skill>/")
@@ -272,6 +338,7 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	res, err := runner.RunRound(ctx, evolve.RoundConfig{
 		RunPrefix:      *runPrefix,
 		BaselineDir:    *baselineDir,
+		BaselinePrefix: *baselinePrefix,
 		ArtifactsDir:   *artifactsDir,
 		LedgerPath:     *ledgerPath,
 		Spec:           *spec,
