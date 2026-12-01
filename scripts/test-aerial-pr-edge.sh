@@ -73,4 +73,25 @@ assert [ "$(git -C "$s_mrg" rev-parse HEAD)" = "$pre_head" ]
 br_target=$(AERIAL_TARGET_ID=1574989632892829757 "$SCRIPT" init --repo aerial | jq -r .branch)
 [[ "$br_target" =~ ^feat/aerial-pr-[0-9]{14}-t1574989632892829757-[0-9a-f]{6}$ ]] || { echo "ASSERT FAILED: br_target format $br_target" >&2; exit 1; }
 
+# 8. Reused unpushed Vanadis scratch auto-rebases onto advanced origin/main while preserving local work
+s_v1=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-rebase-ok | jq -r .scratch_dir)
+echo "local commit content" > "$s_v1/local_committed.txt" && git -C "$s_v1" add local_committed.txt && git -C "$s_v1" commit -m "local work" -q; echo "dirty tracked edit" >> "$s_v1/local_committed.txt"; echo "untracked content" > "$s_v1/untracked.txt"
+git -C "$TMPD/repo" checkout main -q && echo "upstream change" > "$TMPD/repo/upstream_ok.txt" && git -C "$TMPD/repo" add upstream_ok.txt && git -C "$TMPD/repo" commit -m "upstream ok" -q && git -C "$TMPD/repo" push origin main -q
+up_sha=$(git -C "$TMPD/repo" rev-parse HEAD); out_v1=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-rebase-ok)
+assert [ "$(echo "$out_v1" | jq -r .reused)" = "true" ]; assert git -C "$s_v1" merge-base --is-ancestor "$up_sha" HEAD; assert [ "$(git -C "$s_v1" rev-list --parents -n 1 HEAD | wc -w)" -eq 2 ]; assert [ -f "$s_v1/upstream_ok.txt" ]; assert grep -q "local commit content" "$s_v1/local_committed.txt"; assert grep -q "dirty tracked edit" "$s_v1/local_committed.txt"; assert [ "$(cat "$s_v1/untracked.txt")" = "untracked content" ]
+# 9. Reused unpushed Vanadis scratch aborts cleanly on rebase conflict and preserves all local work
+s_v2=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-rebase-conflict | jq -r .scratch_dir)
+echo "local conflict" > "$s_v2/f" && git -C "$s_v2" add f && git -C "$s_v2" commit -m "local conflict commit" -q; v2_head=$(git -C "$s_v2" rev-parse HEAD); echo "dirty uncommitted" > "$s_v2/local_dirty.txt" && git -C "$s_v2" add local_dirty.txt
+git -C "$TMPD/repo" checkout main -q && echo "remote conflict" > "$TMPD/repo/f" && git -C "$TMPD/repo" add f && git -C "$TMPD/repo" commit -m "remote conflict commit" -q && git -C "$TMPD/repo" push origin main -q
+out_v2=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-rebase-conflict 2>"$TMPD/v2_err.log")
+assert [ "$(echo "$out_v2" | jq -r .reused)" = "true" ]; assert [ ! -d "$s_v2/.git/rebase-merge" ]; assert [ ! -d "$s_v2/.git/rebase-apply" ]; assert [ "$(git -C "$s_v2" rev-parse HEAD)" = "$v2_head" ]; assert [ "$(cat "$s_v2/f")" = "local conflict" ]; assert [ "$(cat "$s_v2/local_dirty.txt")" = "dirty uncommitted" ]
+# 10. Reused already-pushed Vanadis branch fast-forwards when clean and behind, and skips when dirty
+out_v3_init=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-pushed-ff); s_v3=$(echo "$out_v3_init" | jq -r .scratch_dir); b_v3=$(echo "$out_v3_init" | jq -r .branch)
+echo "v3 base" > "$s_v3/v3.txt" && git -C "$s_v3" add v3.txt && git -C "$s_v3" commit -m "v3 base" -q && git -C "$s_v3" push -u origin "$b_v3" -q
+git -C "$TMPD/repo" checkout main -q && echo "main later" > "$TMPD/repo/main_later.txt" && git -C "$TMPD/repo" add main_later.txt && git -C "$TMPD/repo" commit -m "main later" -q && git -C "$TMPD/repo" push origin main -q; main_later_sha=$(git -C "$TMPD/repo" rev-parse HEAD)
+git -C "$TMPD/repo" fetch origin "$b_v3" -q && git -C "$TMPD/repo" checkout -B "$b_v3" "origin/$b_v3" -q && echo "remote ff 1" > "$TMPD/repo/v3_rem1.txt" && git -C "$TMPD/repo" add v3_rem1.txt && git -C "$TMPD/repo" commit -m "remote ff 1" -q && git -C "$TMPD/repo" push origin "$b_v3" -q; ff1_sha=$(git -C "$TMPD/repo" rev-parse HEAD)
+out_v3_ff=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-pushed-ff); assert [ "$(echo "$out_v3_ff" | jq -r .reused)" = "true" ]; assert [ "$(git -C "$s_v3" rev-parse HEAD)" = "$ff1_sha" ]; assert_fail git -C "$s_v3" merge-base --is-ancestor "$main_later_sha" HEAD
+echo "dirty local" >> "$s_v3/v3.txt"; echo "remote ff 2" > "$TMPD/repo/v3_rem2.txt" && git -C "$TMPD/repo" add v3_rem2.txt && git -C "$TMPD/repo" commit -m "remote ff 2" -q && git -C "$TMPD/repo" push origin "$b_v3" -q
+out_v3_dirty=$(AERIAL_NO_VANADIS_CHUNK=0 "$SCRIPT" init --repo aerial --vanadis-chunk chunk-pushed-ff 2>"$TMPD/v3_err.log"); assert [ "$(echo "$out_v3_dirty" | jq -r .reused)" = "true" ]; assert [ "$(git -C "$s_v3" rev-parse HEAD)" = "$ff1_sha" ]; assert grep -q "dirty local" "$s_v3/v3.txt"
+
 echo "ok - aerial-pr edge test suite passed"
