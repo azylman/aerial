@@ -59,9 +59,13 @@ resolve_gomod_scope() {
     fi
     [ "$has_gomod" -eq 0 ] && return 0
 
-    local diff_out
-    if [ "$mode" = "staged" ]; then diff_out=$(git diff --cached -U0 -- go.mod 2>/dev/null) || { GOMOD_FORCE_FULL=1; return 0; }
-    else diff_out=$(git diff -U0 "${base_ref}...HEAD" -- go.mod 2>/dev/null) || { GOMOD_FORCE_FULL=1; return 0; }; fi
+    local diff_out old_gm new_gm
+    if [ "$mode" = "staged" ]; then
+        old_gm=$(git show HEAD:go.mod 2>/dev/null) && new_gm=$(git show :go.mod 2>/dev/null) && diff_out=$(git diff --cached -U0 -- go.mod 2>/dev/null) || { GOMOD_FORCE_FULL=1; return 0; }
+    else
+        old_gm=$(git show "${base_ref}:go.mod" 2>/dev/null) && new_gm=$(git show HEAD:go.mod 2>/dev/null) && diff_out=$(git diff -U0 "${base_ref}...HEAD" -- go.mod 2>/dev/null) || { GOMOD_FORCE_FULL=1; return 0; }
+    fi
+    printf '%s\n%s\n' "$old_gm" "$new_gm" | grep -q -E '^[[:space:]]*(replace|exclude|retract)([[:space:]]|\(|$)' && { GOMOD_FORCE_FULL=1; return 0; }
 
     local removed_mods=() line prefix body mod ver
     while IFS= read -r line; do
@@ -71,7 +75,7 @@ resolve_gomod_scope() {
         [ -z "$body" ] && continue
         case "$body" in
             'require ('|')') continue ;;
-            go\ *|toolchain\ *|replace*|exclude*|retract*|module\ *) GOMOD_FORCE_FULL=1; return 0 ;;
+            go\ *|toolchain\ *|replace*|exclude*|retract*|module\ *|*'=>'*) GOMOD_FORCE_FULL=1; return 0 ;;
         esac
         body="${body#require }"; body="${body#"${body%%[![:space:]]*}"}"
         read -r mod ver _ <<< "$body"
