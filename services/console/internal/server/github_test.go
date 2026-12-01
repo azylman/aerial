@@ -166,7 +166,7 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 		cancelCtx  bool
 		staleJobID int64  // seeded into the job cache and job ETags; pruned when its run is gone
 		staleRepo  string // seeded into the per-repo run cache and ETags; pruned when no longer configured
-		legacyETag string // seeded as the primary repo's single-repo runs ETag
+		runsETag   string // seeded into runsETagMap for the first configured repo
 		wantActive bool
 		wantRuns   []pollerRun
 		wantJobs   map[int64]int
@@ -239,19 +239,21 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 		{name: "cancelled context sends nothing", repos: []string{"acme/aerial"}, cancelCtx: true},
 		{name: "unreachable API", repos: []string{"acme/aerial"}, apiDown: true},
 		{
-			name:       "removed repo pruned while legacy ETag gets 304",
-			repos:      []string{"acme/aerial"},
-			runs:       pollerEndpoint{body: `{}`, etag: "legacy-etag"},
-			staleRepo:  "old/removed",
-			legacyETag: "legacy-etag",
-			wantCalls:  []string{aerialRuns + " 304", aerialRuns + " 304"},
+			name:      "removed repo pruned while runsETagMap gets 304",
+			repos:     []string{"acme/aerial"},
+			runs:      pollerEndpoint{body: `{}`, etag: "runs-etag"},
+			staleRepo: "old/removed",
+			runsETag:  "runs-etag",
+			wantCalls: []string{aerialRuns + " 304", aerialRuns + " 304"},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			gh := &pollerFakeGitHub{runs: tc.runs, jobs: tc.jobs, pulls: tc.pulls}
 			p := newPollerForFake(t, gh, tc.repos, tc.apiDown)
-			p.runsETag = tc.legacyETag
+			if tc.runsETag != "" && len(tc.repos) > 0 {
+				p.runsETagMap[tc.repos[0]] = tc.runsETag
+			}
 			seedPollerStaleCaches(p, tc.staleJobID, tc.staleRepo)
 			ctx := pollerTestContext(t, tc.cancelCtx)
 
