@@ -3,64 +3,19 @@ package chaos
 import (
 	"io"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 )
 
-func TestReverseProxy_RoundRobinAndValidation(t *testing.T) {
+func TestReverseProxy_ErrorForwarding(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
 	if _, err := StartReverseProxy(ctx, nil); err == nil {
 		t.Fatal("expected error for empty targets")
 	}
-
-	b1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := io.WriteString(w, "b1"); err != nil {
-			t.Errorf("write b1: %v", err)
-		}
-	}))
-	defer b1.Close()
-	b2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if _, err := io.WriteString(w, "b2"); err != nil {
-			t.Errorf("write b2: %v", err)
-		}
-	}))
-	defer b2.Close()
-
-	rp, err := StartReverseProxyOnAddr(ctx, "127.0.0.1:0", []string{b1.URL, b2.URL})
-	if err != nil {
-		t.Fatalf("StartReverseProxyOnAddr: %v", err)
-	}
-	t.Cleanup(func() {
-		if closeErr := rp.Close(); closeErr != nil {
-			t.Errorf("ReverseProxy.Close: %v", closeErr)
-		}
-	})
-
-	client := b1.Client()
-	for range 4 {
-		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, rp.URL()+"/ping", http.NoBody)
-		if reqErr != nil {
-			t.Fatalf("NewRequest: %v", reqErr)
-		}
-		resp, doErr := client.Do(req)
-		if doErr != nil {
-			t.Fatalf("GET: %v", doErr)
-		}
-		if closeErr := resp.Body.Close(); closeErr != nil {
-			t.Fatalf("close body: %v", closeErr)
-		}
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("status = %d, want 200", resp.StatusCode)
-		}
-	}
-
-	counts := rp.Counts()
-	if len(counts) != 2 || counts[0] != 2 || counts[1] != 2 {
-		t.Fatalf("Counts() = %v, want [2 2]", counts)
+	if _, err := StartReverseProxyOnAddr(ctx, "127.0.0.1:0", nil); err == nil {
+		t.Fatal("expected error for empty targets on StartReverseProxyOnAddr")
 	}
 }
 

@@ -32,11 +32,11 @@ func AllocatePort(ctx context.Context) (int, error) {
 // ResolveAndBuildBinary returns binaryPath if non-empty, or compiles the Crucible main package
 // in workspaceDir into a binary and returns its absolute path.
 func ResolveAndBuildBinary(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath string) (string, error) {
-	return spec02.ResolveAndBuildBinary(ctx, runner, workspaceDir, packagePath, binaryPath)
+	return spec02.ResolveAndBuildBinaryWithName(ctx, runner, workspaceDir, packagePath, binaryPath, "crucible")
 }
 
 // ResolveAndBuildBinaries returns binaryPath if non-empty, compiles packagePath if specified,
 // or discovers and compiles all main packages under ./cmd/... in workspaceDir.
 func ResolveAndBuildBinaries(ctx context.Context, runner CommandRunner, workspaceDir, packagePath, binaryPath string) ([]string, error) {
-	return spec02.ResolveAndBuildBinaries(ctx, runner, workspaceDir, packagePath, binaryPath)
+	return spec02.ResolveAndBuildBinariesWithName(ctx, runner, workspaceDir, packagePath, binaryPath, "crucible")
 }

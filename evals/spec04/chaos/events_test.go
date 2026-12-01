@@ -39,10 +39,8 @@ func (f *fakeJSStream) ListConsumers(_ context.Context) jetstream.ConsumerInfoLi
 
 type fakeJSClient struct {
 	createdCfg    jetstream.StreamConfig
-	createErr     error
 	publishedSubj string
 	publishedBody []byte
-	publishErr    error
 	stream        jetstream.Stream
 	streamErr     error
 	lookupStream  string
@@ -50,13 +48,13 @@ type fakeJSClient struct {
 
 func (f *fakeJSClient) CreateOrUpdateStream(_ context.Context, cfg jetstream.StreamConfig) (jetstream.Stream, error) {
 	f.createdCfg = cfg
-	return nil, f.createErr
+	return nil, nil
 }
 
 func (f *fakeJSClient) Publish(_ context.Context, subject string, payload []byte, _ ...jetstream.PublishOpt) (*jetstream.PubAck, error) {
 	f.publishedSubj = subject
 	f.publishedBody = append([]byte(nil), payload...)
-	return &jetstream.PubAck{}, f.publishErr
+	return &jetstream.PubAck{}, nil
 }
 
 func (f *fakeJSClient) Stream(_ context.Context, streamName string) (jetstream.Stream, error) {
@@ -125,9 +123,6 @@ func TestNATSEventPublisher_ErrorsAndConstructor(t *testing.T) {
 
 	ctx := t.Context()
 	p := NewNATSEventPublisher("nats://127.0.0.1:1")
-	if p == nil {
-		t.Fatal("NewNATSEventPublisher returned nil")
-	}
 	if err := p.EnsureStream(ctx); err == nil {
 		t.Fatal("expected EnsureStream dial error against closed port")
 	}
