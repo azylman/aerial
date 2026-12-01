@@ -31,7 +31,7 @@ awk -v mode="diff" -v filter="" -f "$COV_AWK" "$COV_FILE" \
 SANDBOX="$TMPDIR_TEST/repo"
 mkdir -p "$SANDBOX/scripts/lib" "$SANDBOX/docs" "$SANDBOX/pkg/a" "$SANDBOX/bin"
 cp "$REPO_ROOT/scripts/verify.sh" "$SANDBOX/scripts/verify.sh"
-cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"; cp "$REPO_ROOT/scripts/lib/gomod-scope.sh" "$SANDBOX/scripts/lib/gomod-scope.sh"; chmod +x "$SANDBOX/scripts/verify.sh"
+cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"; chmod +x "$SANDBOX/scripts/verify.sh"
 DISCOVER_LOG="$TMPDIR_TEST/discover.log"; ENSURE_LOG="$TMPDIR_TEST/ensure.log"
 printf 'ensure_bazel_build_files() { echo "called" >> "%s"; }\ndiscover_go_services() { echo "called" >> "%s"; echo "pkg"; }\n' "$ENSURE_LOG" "$DISCOVER_LOG" > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
 
@@ -93,6 +93,4 @@ mkdir -p "$SANDBOX/testdata" && echo "{}" > "$SANDBOX/testdata/f.json" && git -C
 
 # shellcheck source=scripts/lib/test-verify-lint.sh
 . "$REPO_ROOT/scripts/lib/test-verify-lint.sh"
-# shellcheck source=scripts/lib/test-verify-gomod.sh
-. "$REPO_ROOT/scripts/lib/test-verify-gomod.sh"
 echo "✅ All test-verify.sh checks passed."

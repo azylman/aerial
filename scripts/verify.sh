@@ -2,7 +2,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" && cd "$REPO_ROOT"
 export PATH="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin:$HOME/go/bin:${GOPATH:-$HOME/go}/bin:$PATH"
-. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh"; [ -f "$REPO_ROOT/scripts/lib/gomod-scope.sh" ] && . "$REPO_ROOT/scripts/lib/gomod-scope.sh"
+. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh"
 MODE="full"; BASE_REF=""; LINT_ONLY=0; TESTS_ONLY=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -44,13 +44,12 @@ if [ "$RUN_LINT" -eq 1 ]; then
     [ -x scripts/check-cnpg-immutability.sh ] && ./scripts/check-cnpg-immutability.sh "$REPO_ROOT"
     [ "$NEEDS_BAZEL" -eq 1 ] && bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
-COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""; GOMOD_FORCE_FULL=0; GOMOD_BAZEL_PKGS=()
-[ "$MODE" != "full" ] && declare -F resolve_gomod_scope >/dev/null && resolve_gomod_scope "$MODE" "$BASE_REF" "$CHANGED_FILES"
-if [ "$MODE" = "full" ] || [ "$GOMOD_FORCE_FULL" -eq 1 ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^build/|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
+COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
     COV_MODE="full"; [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
     [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)"); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)"); }
 else
-    b_pkgs=("${GOMOD_BAZEL_PKGS[@]}")
+    b_pkgs=()
     for f in $CHANGED_FILES; do
         case "$f" in *.go) TARGET_PKGS="$TARGET_PKGS $(dirname "$f")" ;; esac
         d=$(dirname "$f")
