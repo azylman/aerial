@@ -8,8 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	restate "github.com/restatedev/sdk-go"
+
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
 
@@ -98,7 +99,7 @@ func TestSendPREvent(t *testing.T) {
 		{name: "unconfigured endpoint sends nothing", owner: testOwner, baseURL: "unconfigured", handler: "HandleCheckFailed", event: ev, wantErr: "restate is not configured"},
 		{name: "refused endpoint surfaces error", owner: testOwner, baseURL: "refused", handler: "HandleCheckFailed", event: ev, wantErr: "restate ingress request failed"},
 		{name: "malformed endpoint surfaces error", owner: testOwner, baseURL: "http://restate bad", handler: "HandleCheckFailed", event: ev, wantErr: "restate ingress request failed"},
-		{name: "server error surfaces status", owner: testOwner, handler: "HandleCheckFailed", event: ev, serverStatus: 500, wantErr: "returned HTTP 500", wantPath: failedPath, wantRequests: 1, wantIdemPrefix: "HandleCheckFailed:"},
+		{name: "server error surfaces status", owner: testOwner, handler: "HandleCheckFailed", event: ev, serverStatus: 500, wantErr: "500", wantPath: failedPath, wantRequests: 1, wantIdemPrefix: "HandleCheckFailed:"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -182,24 +183,41 @@ func TestSendIdempotencyKey(t *testing.T) {
 func TestIsTerminal(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		err  error
-		want bool
+		name   string
+		err    error
+		status int
+		body   string
+		wrap   bool
+		want   bool
 	}{
 		{name: "nil is not terminal", err: nil, want: false},
 		{name: "invalid event is terminal", err: fmt.Errorf("%w: repo is required", ErrInvalidEvent), want: true},
-		{name: "bad request is terminal", err: &restateingress.HTTPError{Status: 400}, want: true},
-		{name: "wrapped not found is terminal", err: fmt.Errorf("send: %w", &restateingress.HTTPError{Status: 404, Body: "no service"}), want: true},
-		{name: "request timeout retries", err: &restateingress.HTTPError{Status: 408}, want: false},
-		{name: "too many requests retries", err: &restateingress.HTTPError{Status: 429}, want: false},
-		{name: "server error retries", err: &restateingress.HTTPError{Status: 503}, want: false},
+		{name: "restate terminal error is terminal", err: restate.TerminalErrorf("conflict"), want: true},
+		{name: "bad request is terminal", status: http.StatusBadRequest, body: `{"message":"bad request"}`, want: true},
+		{name: "wrapped not found is terminal", status: http.StatusNotFound, body: `{"message":"no service"}`, wrap: true, want: true},
+		{name: "request timeout retries", status: http.StatusRequestTimeout, body: `{"message":"timeout"}`, want: false},
+		{name: "too many requests retries", status: http.StatusTooManyRequests, body: `{"message":"slow down"}`, want: false},
+		{name: "server error retries", status: http.StatusServiceUnavailable, body: `{"message":"unavailable"}`, want: false},
+		{name: "non-json proxy error retries", status: http.StatusBadGateway, body: "<html>502 Bad Gateway</html>", want: false},
 		{name: "transport error retries", err: errors.New("restate ingress request failed: dial tcp: refused"), want: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsTerminal(tc.err); got != tc.want {
-				t.Errorf("IsTerminal(%v) = %v, want %v", tc.err, got, tc.want)
+			err := tc.err
+			if tc.status != 0 {
+				srv := restateingresstest.New(t)
+				srv.Routes = map[string]restateingresstest.Response{
+					"/PRObject/acme/aerial#1/HandleCheckFailed/send": {Status: tc.status, Body: tc.body},
+				}
+				c := NewClient(srv.URL(), testOwner, "", "", nil)
+				err = c.SendPREvent(t.Context(), "HandleCheckFailed", prwire.PREvent{Repo: "aerial", PRNumber: 1})
+				if tc.wrap {
+					err = fmt.Errorf("send: %w", err)
+				}
+			}
+			if got := IsTerminal(err); got != tc.want {
+				t.Errorf("IsTerminal(%v) = %v, want %v", err, got, tc.want)
 			}
 		})
 	}
