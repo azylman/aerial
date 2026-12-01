@@ -12,7 +12,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/azylman/aerial/pkg/mcpkit"
+	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -25,14 +25,14 @@ type ServerConfig struct {
 
 type serverEntry struct {
 	name   string
-	client *mcpkit.Client
+	client *mcpclient.Client
 }
 
 // DefaultDispatcher discovers and dispatches tools across configured
-// Streamable-HTTP MCP servers using per-server mcpkit.Client sessions.
+// Streamable-HTTP MCP servers using per-server mcpclient.Client sessions.
 type DefaultDispatcher struct {
 	servers      []serverEntry
-	toolRoutes   map[string]*mcpkit.Client
+	toolRoutes   map[string]*mcpclient.Client
 	allowedTools map[string]struct{}
 	mu           sync.RWMutex
 }
@@ -61,19 +61,19 @@ func NewDispatcher(servers []ServerConfig, client *http.Client, allowedTools ...
 		if endpoint == "" {
 			continue
 		}
-		var opts []mcpkit.ClientOption
+		var opts []mcpclient.ClientOption
 		if len(srv.Headers) > 0 {
-			opts = append(opts, mcpkit.WithHeaders(srv.Headers))
+			opts = append(opts, mcpclient.WithHeaders(srv.Headers))
 		}
 		entries = append(entries, serverEntry{
 			name:   srv.Name,
-			client: mcpkit.NewClient(endpoint, "aerial", client, opts...),
+			client: mcpclient.NewClient(endpoint, "aerial", client, opts...),
 		})
 	}
 
 	return &DefaultDispatcher{
 		servers:      entries,
-		toolRoutes:   make(map[string]*mcpkit.Client),
+		toolRoutes:   make(map[string]*mcpclient.Client),
 		allowedTools: allowed,
 	}
 }
@@ -131,14 +131,14 @@ func (d *DefaultDispatcher) Execute(ctx context.Context, name string, args map[s
 	return client.CallTool(ctx, name, args)
 }
 
-func (d *DefaultDispatcher) discoverTool(ctx context.Context, name string) *mcpkit.Client {
+func (d *DefaultDispatcher) discoverTool(ctx context.Context, name string) *mcpclient.Client {
 	for _, srv := range d.servers {
 		tools, err := srv.client.ListTools(ctx)
 		if err != nil {
 			log.Printf("[MCP] Warning: failed to list tools from %s: %v", srv.name, err)
 			continue
 		}
-		var matched *mcpkit.Client
+		var matched *mcpclient.Client
 		d.mu.Lock()
 		for _, tool := range tools {
 			if tool == nil || tool.Name == "" || !d.isAllowed(tool.Name) {

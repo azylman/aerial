@@ -12,6 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -130,7 +131,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("prospera"))
 
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
-		httpkit.ServeMCPStream(w, r, s.streamHandler, "Prospera Voice Subsystem MCP Server Ready\n", "", "")
+		mcpserver.ServeMCPStream(w, r, s.streamHandler, "Prospera Voice Subsystem MCP Server Ready\n", "", "")
 	})
 
 	mux.HandleFunc("POST /api/webhooks/twilio/voice", s.handleTwilioVoice)
