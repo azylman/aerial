@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "prompt",
+    srcs = ["prompt.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/prompt",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/prwire",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+    ],
+)
+
+go_test(
+    name = "prompt_test",
+    srcs = ["prompt_test.go"],
+    embed = [":prompt"],
+    deps = [
+        "//pkg/pubsub",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_stretchr_testify//assert:go_default_library",
+    ],
+)

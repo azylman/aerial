@@ -21,7 +21,6 @@ import (
 	"log"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -307,15 +306,12 @@ func (s *Store) FailChunk(ctx context.Context, chunkID, reason, dispatchID strin
 		return &b, &c, false, nil
 	}
 
-	now := time.Now().UTC()
 	c.Status = statusFailed
-	c.CompletedAt = now
-	c.UpdatedAt = now
 	banner := fmt.Sprintf("Chunk %d failed: %s", c.ChunkIndex+1, reason)
 	c.Banner = banner
 
-	const failChunkSQL = `UPDATE vanadis_chunks SET status = 'failed', banner = $2, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
-	if _, err := tx.Exec(ctx, failChunkSQL, chunkID, banner); err != nil {
+	const failChunkSQL = `UPDATE vanadis_chunks SET status = 'failed', banner = $2, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING completed_at, updated_at;`
+	if err := tx.QueryRow(ctx, failChunkSQL, chunkID, banner).Scan(&c.CompletedAt, &c.UpdatedAt); err != nil {
 		return nil, nil, false, fmt.Errorf("fail chunk %s: %w", chunkID, err)
 	}
 

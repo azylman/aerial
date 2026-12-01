@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "flux",
+    srcs = [
+        "alert.go",
+        "rollout.go",
+        "watcher.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/flux",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/prwire",
+        "//pkg/strutil",
+        "//services/synapse/internal/ericlient",
+        "//services/synapse/internal/kube",
+        "//services/synapse/internal/model",
+    ],
+)
+
+go_test(
+    name = "flux_test",
+    srcs = [
+        "alert_test.go",
+        "watcher_test.go",
+    ],
+    embed = [":flux"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/prwire",
+        "//services/synapse/internal/kube",
+        "//services/synapse/internal/model",
+    ],
+)

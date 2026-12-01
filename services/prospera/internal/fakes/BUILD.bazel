@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "fakes",
+    srcs = ["fakes.go"],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/fakes",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/twilio",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "fakes_test",
+    srcs = ["fakes_test.go"],
+    embed = [":fakes"],
+    deps = [
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/twilio",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+    ],
+)
