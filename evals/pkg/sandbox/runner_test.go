@@ -76,6 +76,13 @@ func TestBuildInnerConfigData(t *testing.T) {
 			wantMuseDisabled:  true,
 		},
 		{
+			name:              "codex with auth rw dir keeps codex disabled",
+			cfg:               InnerConfig{Engine: "codex", AuthRWDir: "/data/codex"},
+			wantOAuthDisabled: true,
+			wantCodexDisabled: true,
+			wantMuseDisabled:  true,
+		},
+		{
 			name:              "muse with auth file",
 			cfg:               InnerConfig{Engine: "muse", AuthFilePath: "/secrets/muse.json"},
 			wantOAuthDisabled: true,
@@ -1119,5 +1126,235 @@ func TestRunInnerDaemonEnvAndClaudeAuth(t *testing.T) {
 	_, extraEnv := buildInnerPoolEnv("agy", []string{"PATH=/bin", "GEMINI_API_KEY=k1", "GEMINI_API_KEY"})
 	if !slices.Contains(extraEnv, "GEMINI_API_KEY=k1") {
 		t.Fatalf("expected bare GEMINI_API_KEY not to overwrite k1, got extra=%v", extraEnv)
+	}
+}
+
+func TestRunInnerSharedCodexAuth(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	sharedDir := filepath.Join(root, "shared-codex")
+	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
+		t.Fatalf("mkdir shared-codex: %v", err)
+	}
+	sharedAuth := filepath.Join(sharedDir, "auth.json")
+	if err := os.WriteFile(sharedAuth, []byte(`{"tokens":{"refresh_token":"tok"}}`), 0o600); err != nil {
+		t.Fatalf("write shared auth.json: %v", err)
+	}
+
+	ws := filepath.Join(root, "workspace")
+	homeDir := filepath.Join(root, "home")
+	dataDir := filepath.Join(root, "data")
+	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
+	if err := os.MkdirAll(ws, 0o755); err != nil {
+		t.Fatalf("mkdir ws: %v", err)
+	}
+	// Pre-populate stale files at both destinations to ensure symlinking replaces them.
+	for _, base := range []string{homeDir, runtimeHome} {
+		dst := filepath.Join(base, ".codex", "auth.json")
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", filepath.Dir(dst), err)
+		}
+		if err := os.WriteFile(dst, []byte(`{"stale":true}`), 0o600); err != nil {
+			t.Fatalf("write stale %s: %v", dst, err)
+		}
+	}
+
+	var gotSources config.CredentialSources
+	res, err := RunInner(context.Background(), InnerConfig{
+		Engine:       "codex",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		OutputDir:    ws,
+		ShareDir:     t.TempDir(),
+		HomeDir:      homeDir,
+		DataDir:      dataDir,
+		AuthRWDir:    sharedDir,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, sources config.CredentialSources) (Syncer, error) {
+			gotSources = sources
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			return &fakePoolRunner{res: &runner.TurnResult{Response: "codex ok"}}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("RunInner(codex shared auth) failed: res=%+v err=%v", res, err)
+	}
+	if !gotSources.Codex.Disabled {
+		t.Fatalf("expected Codex credential source disabled when AuthRWDir is set, got %+v", gotSources.Codex)
+	}
+	for _, base := range []string{homeDir, runtimeHome} {
+		dst := filepath.Join(base, ".codex", "auth.json")
+		target, linkErr := os.Readlink(dst)
+		if linkErr != nil {
+			t.Fatalf("Readlink(%s) error = %v", dst, linkErr)
+		}
+		if target != sharedAuth {
+			t.Fatalf("symlink %s -> %q, want %q", dst, target, sharedAuth)
+		}
+	}
+
+	// Missing auth.json in AuthRWDir fails before spawning the pool.
+	poolCalled := false
+	_, missingErr := RunInner(context.Background(), InnerConfig{
+		Engine:       "codex",
+		Mode:         ModeControl,
+		WorkspaceDir: ws,
+		OutputDir:    ws,
+		ShareDir:     t.TempDir(),
+		HomeDir:      homeDir,
+		DataDir:      dataDir,
+		AuthRWDir:    t.TempDir(),
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) {
+			return &fakeSyncer{}, nil
+		},
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			poolCalled = true
+			return &fakePoolRunner{}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if missingErr == nil || !strings.Contains(missingErr.Error(), "link shared codex auth") {
+		t.Fatalf("expected link shared codex auth error, got %v", missingErr)
+	}
+	if poolCalled {
+		t.Fatal("expected NewPool not to be called when shared codex auth.json is missing")
+	}
+
+	// Directory at auth.json fails linkSharedCodexAuth.
+	dirAuthRoot := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(dirAuthRoot, "auth.json"), 0o755); mkErr != nil {
+		t.Fatalf("mkdir auth.json dir: %v", mkErr)
+	}
+	if linkErr := linkSharedCodexAuth(dirAuthRoot, homeDir, runtimeHome); linkErr == nil {
+		t.Fatal("expected error when shared auth.json is a directory")
+	}
+	// Non-empty directory at destination .codex/auth.json fails os.Remove.
+	badHome := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(badHome, ".codex", "auth.json", "nested"), 0o755); mkErr != nil {
+		t.Fatalf("mkdir nested dst auth.json: %v", mkErr)
+	}
+	if linkErr := linkSharedCodexAuth(sharedDir, badHome, runtimeHome); linkErr == nil {
+		t.Fatal("expected error when destination .codex/auth.json is a non-empty directory")
+	}
+}
+
+func TestRunTrialSharedCodexAuthAndDesignPromotion(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	specFile := filepath.Join(t.TempDir(), "requirements.md")
+	if err := os.WriteFile(specFile, []byte("# Spec"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+
+	// TrialConfig.Validate rejects AuthRWDir for non-codex or combined with AuthFilePath.
+	for _, bad := range []TrialConfig{
+		{Engine: "agy", Mode: ModeControl, SpecPath: specFile, OutputDir: t.TempDir(), AuthRWDir: "/var/lib/codex"},
+		{Engine: "codex", Mode: ModeControl, SpecPath: specFile, OutputDir: t.TempDir(), AuthFilePath: "/secrets/auth.json", AuthRWDir: "/var/lib/codex"},
+	} {
+		if err := bad.Validate(); err == nil {
+			t.Fatalf("expected Validate() error for %+v", bad)
+		}
+	}
+
+	outDir := filepath.Join(t.TempDir(), "codex-out")
+	var capturedBwrap []string
+	res, err := RunTrial(context.Background(), TrialConfig{
+		Engine:          "codex",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		OutputDir:       outDir,
+		SourceAerialDir: srcAerial,
+		AuthRWDir:       "/var/lib/aerial/codex",
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, args []string) (int, error) {
+			capturedBwrap = args
+			if wErr := os.WriteFile(filepath.Join(outDir, "workspace", designFilename), []byte("# Architecture\n"), 0o644); wErr != nil {
+				return 1, wErr
+			}
+			return 0, writeTrialResult(filepath.Join(outDir, "workspace", trialResultFilename), TrialResult{
+				Engine: "codex",
+				Mode:   ModeTreatment,
+			})
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("RunTrial() error = %v", err)
+	}
+	joined := strings.Join(capturedBwrap, " ")
+	for _, want := range []string{"--bind /var/lib/aerial/codex /data/codex", "--auth-rw-dir /data/codex"} {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
+		}
+	}
+	wantDesign := filepath.Join(outDir, designFilename)
+	if res.DesignPath != wantDesign {
+		t.Fatalf("DesignPath = %q, want %q", res.DesignPath, wantDesign)
+	}
+	gotDesign, readErr := os.ReadFile(wantDesign)
+	if readErr != nil || string(gotDesign) != "# Architecture\n" {
+		t.Fatalf("promoted DESIGN.md = %q, err = %v", string(gotDesign), readErr)
+	}
+
+	// Re-running on the same OutputDir without workspace/DESIGN.md removes stale OutputDir/DESIGN.md.
+	rerunRes, rerunErr := RunTrial(context.Background(), TrialConfig{
+		Engine:          "codex",
+		Mode:            ModeControl,
+		SpecPath:        specFile,
+		OutputDir:       outDir,
+		SourceAerialDir: srcAerial,
+		AuthRWDir:       "/var/lib/aerial/codex",
+	}, RunnerDeps{
+		SelfBin: func() (string, error) { return "/usr/local/bin/eval-runner", nil },
+		ExecBwrap: func(_ context.Context, _ []string) (int, error) {
+			return 0, writeTrialResult(filepath.Join(outDir, "workspace", trialResultFilename), TrialResult{
+				Engine:     "codex",
+				Mode:       ModeControl,
+				DesignPath: "/workspace/DESIGN.md",
+			})
+		},
+		Now: func() time.Time { return time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC) },
+	})
+	if rerunErr != nil || rerunRes.DesignPath != "" {
+		t.Fatalf("expected empty DesignPath on rerun without DESIGN.md, got res=%+v err=%v", rerunRes, rerunErr)
+	}
+	if _, statErr := os.Stat(wantDesign); !os.IsNotExist(statErr) {
+		t.Fatalf("expected stale %s to be removed on rerun", wantDesign)
+	}
+
+	// Directory at workspace/DESIGN.md is ignored by promoteTrialDesign.
+	dirWS := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(dirWS, designFilename), 0o755); mkErr != nil {
+		t.Fatalf("mkdir DESIGN.md dir: %v", mkErr)
+	}
+	var dirRes TrialResult
+	promoteTrialDesign(dirWS, t.TempDir(), &dirRes)
+	if dirRes.DesignPath != "" {
+		t.Fatalf("expected empty DesignPath when workspace/DESIGN.md is a directory, got %q", dirRes.DesignPath)
+	}
+
+	// Copy error in promoteTrialDesign leaves DesignPath empty, and clearStaleTrialOutputs fails on non-empty dir.
+	badOut := t.TempDir()
+	if mkErr := os.MkdirAll(filepath.Join(badOut, designFilename, "nested"), 0o755); mkErr != nil {
+		t.Fatalf("mkdir nested DESIGN.md: %v", mkErr)
+	}
+	if clearErr := clearStaleTrialOutputs(badOut); clearErr == nil {
+		t.Fatal("expected clearStaleTrialOutputs error for non-empty DESIGN.md directory")
+	}
+	copyWS := t.TempDir()
+	if wErr := os.WriteFile(filepath.Join(copyWS, designFilename), []byte("# Doc"), 0o644); wErr != nil {
+		t.Fatalf("write DESIGN.md: %v", wErr)
+	}
+	var copyFailRes TrialResult
+	promoteTrialDesign(copyWS, badOut, &copyFailRes)
+	if copyFailRes.DesignPath != "" {
+		t.Fatalf("expected empty DesignPath on copy error, got %q", copyFailRes.DesignPath)
 	}
 }

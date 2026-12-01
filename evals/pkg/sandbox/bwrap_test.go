@@ -87,6 +87,33 @@ func TestBuildBwrapArgs(t *testing.T) {
 			},
 		},
 		{
+			name:      "codex with auth rw dir",
+			paths:     paths,
+			cfg:       TrialConfig{Engine: "codex", AuthRWDir: "/var/lib/aerial/codex/"},
+			selfBin:   "/usr/local/bin/eval-runner",
+			innerArgs: []string{"--inner", "--engine", "codex", "--auth-rw-dir", "/data/codex"},
+			wantContain: []string{
+				"--tmpfs /data",
+				"--bind /var/lib/aerial/codex /data/codex",
+				"--ro-bind /usr/local/bin/eval-runner /run/eval-runner",
+				"-- /run/eval-runner --inner --engine codex --auth-rw-dir /data/codex",
+			},
+		},
+		{
+			name:    "auth rw dir rejected for non-codex engine",
+			paths:   paths,
+			cfg:     TrialConfig{Engine: "agy", AuthRWDir: "/var/lib/aerial/codex"},
+			selfBin: "/bin/eval-runner",
+			wantErr: true,
+		},
+		{
+			name:    "auth rw dir mutually exclusive with auth file",
+			paths:   paths,
+			cfg:     TrialConfig{Engine: "codex", AuthFilePath: "/secrets/auth.json", AuthRWDir: "/var/lib/aerial/codex"},
+			selfBin: "/bin/eval-runner",
+			wantErr: true,
+		},
+		{
 			name:    "missing share dir",
 			paths:   SterilePaths{WorkspaceDir: "/tmp/ws"},
 			cfg:     TrialConfig{Engine: "agy"},
@@ -126,24 +153,36 @@ func TestBuildBwrapArgs(t *testing.T) {
 			if tc.wantErr {
 				return
 			}
-			joined := strings.Join(args, " ")
-			for _, want := range tc.wantContain {
-				if !strings.Contains(joined, want) {
-					t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
-				}
-			}
-			rootIdx := findArgPair(args, "--tmpfs", "/")
-			usrIdx := findArgPair(args, "--ro-bind-try", "/usr")
-			if rootIdx < 0 || usrIdx < 0 || rootIdx >= usrIdx {
-				t.Fatalf("expected --tmpfs / before --ro-bind-try /usr in %v", args)
-			}
-			if strings.Contains(joined, "--unshare-net") {
-				t.Fatalf("bwrap args must not unshare network:\n%s", joined)
-			}
-			if tc.cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 1 {
-				t.Fatalf("expected only selfBin --ro-bind when AuthFilePath is empty, got %v", args)
-			}
+			assertBwrapArgs(t, args, tc.cfg, tc.wantContain)
 		})
+	}
+}
+
+func assertBwrapArgs(t *testing.T, args []string, cfg TrialConfig, wantContain []string) {
+	t.Helper()
+	joined := strings.Join(args, " ")
+	for _, want := range wantContain {
+		if !strings.Contains(joined, want) {
+			t.Fatalf("bwrap args missing %q in:\n%s", want, joined)
+		}
+	}
+	rootIdx := findArgPair(args, "--tmpfs", "/")
+	usrIdx := findArgPair(args, "--ro-bind-try", "/usr")
+	if rootIdx < 0 || usrIdx < 0 || rootIdx >= usrIdx {
+		t.Fatalf("expected --tmpfs / before --ro-bind-try /usr in %v", args)
+	}
+	if strings.Contains(joined, "--unshare-net") {
+		t.Fatalf("bwrap args must not unshare network:\n%s", joined)
+	}
+	if cfg.AuthFilePath == "" && countFlag(args, "--ro-bind") != 1 {
+		t.Fatalf("expected only selfBin --ro-bind when AuthFilePath is empty, got %v", args)
+	}
+	if cfg.AuthRWDir != "" {
+		dataIdx := findArgPair(args, "--tmpfs", "/data")
+		codexIdx := findArgPair(args, "--bind", "/var/lib/aerial/codex")
+		if dataIdx < 0 || codexIdx < 0 || dataIdx >= codexIdx {
+			t.Fatalf("expected --tmpfs /data before --bind /var/lib/aerial/codex in %v", args)
+		}
 	}
 }
 

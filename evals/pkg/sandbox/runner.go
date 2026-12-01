@@ -24,6 +24,7 @@ const (
 	defaultAgyPrintTimeout    = 60 * time.Minute
 	maxResponseSummaryRunes   = 1000
 	trialResultFilename       = "trial-result.json"
+	designFilename            = "DESIGN.md"
 	defaultInnerWorkspacePath = "/workspace"
 )
 
@@ -58,6 +59,7 @@ type InnerConfig struct {
 	OutputDir       string
 	ShareDir        string
 	AuthFilePath    string
+	AuthRWDir       string
 	HomeDir         string
 	DataDir         string
 	Timeout         time.Duration
@@ -77,6 +79,7 @@ type TrialResult struct {
 	Usage                runner.AgyUsage `json:"usage"`
 	FinalResponseSummary string          `json:"final_response_summary"`
 	TranscriptPath       string          `json:"transcript_path,omitempty"`
+	DesignPath           string          `json:"design_path,omitempty"`
 	SkillLoaded          bool            `json:"skill_loaded,omitempty"`
 	Error                string          `json:"error,omitempty"`
 }
@@ -177,7 +180,9 @@ func BuildInnerConfigData(cfg InnerConfig) *config.ConfigData {
 		case config.EngineAgy:
 			creds.OAuth = config.CredentialSource{Path: authPath}
 		case config.EngineCodex:
-			creds.Codex = config.CredentialSource{Path: authPath}
+			if strings.TrimSpace(cfg.AuthRWDir) == "" {
+				creds.Codex = config.CredentialSource{Path: authPath}
+			}
 		case config.EngineMuse:
 			creds.Muse = config.CredentialSource{Path: authPath}
 		}
@@ -201,8 +206,8 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	if err != nil {
 		return TrialResult{}, err
 	}
-	if rmErr := os.Remove(filepath.Join(cfg.OutputDir, hostTranscriptFilename)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
-		return TrialResult{}, fmt.Errorf("clear stale transcript: %w", rmErr)
+	if clearErr := clearStaleTrialOutputs(cfg.OutputDir); clearErr != nil {
+		return TrialResult{}, clearErr
 	}
 
 	selfBin, err := deps.SelfBin()
@@ -215,26 +220,7 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		timeout = defaultTrialTimeout
 	}
 
-	innerArgs := []string{
-		"--inner",
-		"--engine", strings.ToLower(strings.TrimSpace(cfg.Engine)),
-		"--mode", strings.ToLower(strings.TrimSpace(cfg.Mode)),
-		"--workspace", defaultInnerWorkspacePath,
-		"--out-dir", defaultInnerWorkspacePath,
-		"--timeout", timeout.String(),
-	}
-	if m := strings.TrimSpace(cfg.Model); m != "" {
-		innerArgs = append(innerArgs, "--model", m)
-	}
-	if s := strings.TrimSpace(cfg.SkillName); s != "" {
-		innerArgs = append(innerArgs, "--skill", s)
-	}
-	if a := strings.TrimSpace(cfg.AuthFilePath); a != "" {
-		innerArgs = append(innerArgs, "--auth-file", a)
-	}
-	if paths.SkillSHA != "" {
-		innerArgs = append(innerArgs, "--skill-sha", paths.SkillSHA)
-	}
+	innerArgs := buildInnerArgs(cfg, timeout, paths.SkillSHA)
 
 	bwrapArgs, err := BuildBwrapArgs(paths, cfg, selfBin, innerArgs)
 	if err != nil {
@@ -270,6 +256,7 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	}
 
 	promoteTrialTranscript(paths.WorkspaceDir, cfg.OutputDir, readErr == nil && result.TranscriptPath != "", &result)
+	promoteTrialDesign(paths.WorkspaceDir, cfg.OutputDir, &result)
 
 	if writeErr := writeTrialResult(filepath.Join(cfg.OutputDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
@@ -278,6 +265,42 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		return result, execErr
 	}
 	return result, nil
+}
+
+func clearStaleTrialOutputs(outputDir string) error {
+	for _, name := range []string{hostTranscriptFilename, designFilename} {
+		if rmErr := os.Remove(filepath.Join(outputDir, name)); rmErr != nil && !errors.Is(rmErr, os.ErrNotExist) {
+			return fmt.Errorf("clear stale %s: %w", name, rmErr)
+		}
+	}
+	return nil
+}
+
+func buildInnerArgs(cfg TrialConfig, timeout time.Duration, skillSHA string) []string {
+	innerArgs := []string{
+		"--inner",
+		"--engine", strings.ToLower(strings.TrimSpace(cfg.Engine)),
+		"--mode", strings.ToLower(strings.TrimSpace(cfg.Mode)),
+		"--workspace", defaultInnerWorkspacePath,
+		"--out-dir", defaultInnerWorkspacePath,
+		"--timeout", timeout.String(),
+	}
+	if m := strings.TrimSpace(cfg.Model); m != "" {
+		innerArgs = append(innerArgs, "--model", m)
+	}
+	if s := strings.TrimSpace(cfg.SkillName); s != "" {
+		innerArgs = append(innerArgs, "--skill", s)
+	}
+	if a := strings.TrimSpace(cfg.AuthFilePath); a != "" {
+		innerArgs = append(innerArgs, "--auth-file", a)
+	}
+	if strings.TrimSpace(cfg.AuthRWDir) != "" {
+		innerArgs = append(innerArgs, "--auth-rw-dir", bwrapCodexAuthDir)
+	}
+	if skillSHA != "" {
+		innerArgs = append(innerArgs, "--skill-sha", skillSHA)
+	}
+	return innerArgs
 }
 
 func promoteTrialTranscript(workspaceDir, outputDir string, innerCaptured bool, result *TrialResult) {
@@ -292,6 +315,67 @@ func promoteTrialTranscript(workspaceDir, outputDir string, innerCaptured bool, 
 	} else if moved {
 		result.TranscriptPath = dstTranscript
 	}
+}
+
+func promoteTrialDesign(workspaceDir, outputDir string, result *TrialResult) {
+	result.DesignPath = ""
+	srcDesign := filepath.Join(workspaceDir, designFilename)
+	info, err := os.Stat(srcDesign)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(os.Stderr, "eval-runner: stat design doc: %v\n", err)
+		}
+		return
+	}
+	if info.IsDir() {
+		return
+	}
+	dstDesign := filepath.Join(outputDir, designFilename)
+	if copyErr := copyFile(srcDesign, dstDesign, 0o644); copyErr != nil {
+		fmt.Fprintf(os.Stderr, "eval-runner: copy design doc: %v\n", copyErr)
+		return
+	}
+	result.DesignPath = dstDesign
+}
+
+func linkSharedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
+	src := filepath.Join(strings.TrimSpace(authRWDir), "auth.json")
+	info, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("stat shared codex auth %s: %w", src, err)
+	}
+	if info.IsDir() {
+		return fmt.Errorf("shared codex auth %s is a directory", src)
+	}
+	for _, root := range []string{homeDir, runtimeHome} {
+		dstDir := filepath.Join(root, ".codex")
+		if err := os.MkdirAll(dstDir, 0o755); err != nil {
+			return fmt.Errorf("create codex dir %s: %w", dstDir, err)
+		}
+		dst := filepath.Join(dstDir, "auth.json")
+		if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove existing codex auth %s: %w", dst, err)
+		}
+		if err := os.Symlink(src, dst); err != nil {
+			return fmt.Errorf("symlink codex auth %s -> %s: %w", dst, src, err)
+		}
+	}
+	return nil
+}
+
+func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome string) error {
+	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
+		if err := linkSharedCodexAuth(cfg.AuthRWDir, homeDir, runtimeHome); err != nil {
+			return fmt.Errorf("link shared codex auth: %w", err)
+		}
+	}
+	if engine == config.EngineClaude && strings.TrimSpace(cfg.AuthFilePath) != "" {
+		credDest := filepath.Join(runtimeHome, ".claude", ".credentials.json")
+		if err := copyFile(strings.TrimSpace(cfg.AuthFilePath), credDest, 0o600); err != nil {
+			return fmt.Errorf("seed claude credentials: %w", err)
+		}
+	}
+	return nil
 }
 
 // RunInner executes the stripped production Provisioner.Sync + UnifiedProcessPool turn
@@ -340,11 +424,8 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	}
 
 	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
-	if engine == config.EngineClaude && strings.TrimSpace(cfg.AuthFilePath) != "" {
-		credDest := filepath.Join(runtimeHome, ".claude", ".credentials.json")
-		if err := copyFile(strings.TrimSpace(cfg.AuthFilePath), credDest, 0o600); err != nil {
-			return TrialResult{}, fmt.Errorf("seed claude credentials: %w", err)
-		}
+	if err := seedInnerEngineAuth(engine, cfg, homeDir, runtimeHome); err != nil {
+		return TrialResult{}, err
 	}
 
 	timeout, poolTimeout := resolveTrialTimeout(cfg.Timeout)

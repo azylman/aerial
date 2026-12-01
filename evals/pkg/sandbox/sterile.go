@@ -25,13 +25,14 @@ const (
 	defaultTreatmentSkillName = "system-design-resilience"
 	evalPromptFilename        = "eval-prompt.txt"
 	sterileOwnerMarker        = ".eval-runner-sterile"
+	engineCodex               = "codex"
 )
 
 var validEngines = map[string]bool{
-	"agy":    true,
-	"claude": true,
-	"codex":  true,
-	"muse":   true,
+	"agy":       true,
+	"claude":    true,
+	engineCodex: true,
+	"muse":      true,
 }
 
 var excludedDiscordSkills = map[string]bool{
@@ -80,6 +81,7 @@ type TrialConfig struct {
 	OutputDir       string
 	SourceAerialDir string
 	AuthFilePath    string
+	AuthRWDir       string
 	StackEndpoints  StackEndpoints
 	Timeout         time.Duration
 }
@@ -121,6 +123,19 @@ func (c TrialConfig) Validate() error {
 	}
 	if strings.TrimSpace(c.SpecPath) == "" && strings.TrimSpace(c.PromptFilePath) == "" {
 		return errors.New("spec path or prompt file path is required")
+	}
+	return validateAuthConfig(engine, c.AuthFilePath, c.AuthRWDir)
+}
+
+func validateAuthConfig(engine, authFilePath, authRWDir string) error {
+	if strings.TrimSpace(authRWDir) == "" {
+		return nil
+	}
+	if engine != engineCodex {
+		return fmt.Errorf("auth-rw-dir is only supported for codex engine (got %q)", engine)
+	}
+	if strings.TrimSpace(authFilePath) != "" {
+		return errors.New("auth-file and auth-rw-dir are mutually exclusive")
 	}
 	return nil
 }
