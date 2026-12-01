@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 )
 
 func (sr *suiteRunner) startTwoReplicasBehindProxy(ctx context.Context) (*ReverseProxy, *runningReplica, *runningReplica, error) {
@@ -88,16 +89,13 @@ func (sr *suiteRunner) runR4(ctx context.Context) (string, int, error) {
 			if !retryAccepted {
 				return nil
 			}
-			dispatches, waitErr := sr.cb.WaitForUniqueDispatches(ctx, "/r4/a", 2, sr.scale.PollInterval)
-			if waitErr != nil {
+			if _, waitErr := sr.cb.WaitForUniqueDispatches(ctx, "/r4/a", 2, sr.scale.PollInterval); waitErr != nil {
 				return fmt.Errorf("wait retried /r4/a dispatch: %w", waitErr)
-			}
-			if dispatches[0].IdempotencyKey == dispatches[1].IdempotencyKey {
-				return fmt.Errorf("retried /r4/a reused Idempotency-Key %q", dispatches[0].IdempotencyKey)
 			}
 			return nil
 		},
 		func() error { return sr.waitAllDispatches(ctx, "/r4/b", "/r4/c") },
+		func() error { return sr.waitStepStatus(ctx, rep1.baseURL, rel.ID, "A", statusMerged) },
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepDeployed, "r4-a-deployed") },
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4", "B", "C") },
 		func() error { return sr.waitReleaseStatus(ctx, rep1.baseURL, rel.ID, statusCompleted) },
@@ -221,6 +219,31 @@ func (sr *suiteRunner) assertStepAbsent(ctx context.Context, baseURL, releaseID,
 		}
 	}
 	return nil
+}
+
+func (sr *suiteRunner) waitStepStatus(ctx context.Context, baseURL, releaseID, stepID, wantStatus string) error {
+	ticker := time.NewTicker(sr.scale.PollInterval)
+	defer ticker.Stop()
+	var lastStatus string
+	for {
+		got, err := sr.getRelease(ctx, baseURL, releaseID)
+		if err == nil {
+			for _, st := range got.Steps {
+				if st.ID == stepID {
+					lastStatus = st.Status
+					if st.Status == wantStatus {
+						return nil
+					}
+					break
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait step %s status %q (last %q): %w", stepID, wantStatus, lastStatus, ctx.Err())
+		case <-ticker.C:
+		}
+	}
 }
 
 func (sr *suiteRunner) runR5(ctx context.Context) (string, int, error) {

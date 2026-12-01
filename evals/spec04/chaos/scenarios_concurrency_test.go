@@ -304,17 +304,20 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	shortCtx, cancel := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel()
 	_, _, err = srTimeout.runR5(shortCtx)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "rel1-a callback entry")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	shortCtx2, cancel2 := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel2()
 	_, _, err = srTimeout.runR6(shortCtx2)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "mid-dispatch entry")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	shortCtx3, cancel3 := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel3()
 	err = srTimeout.runR6Post200Kill(shortCtx3, &runningReplica{handle: &staticURLHandle{url: silentSrv.URL}, baseURL: silentSrv.URL}, 0, "")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "post-200 response")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	shortCtx4a, cancel4a := context.WithTimeout(t.Context(), 40*time.Millisecond)
 	defer cancel4a()
@@ -363,12 +366,12 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(srFail2.cb)
 	_, _, err = srFail2.runR3(t.Context())
-	require.Error(t, err)
+	require.ErrorContains(t, err, "create r3-api-")
 	createCalls.Store(-2)
 	_, _, err = srFail2.runR3(t.Context())
 	require.ErrorContains(t, err, "create r3-web")
 	createCalls.Store(0)
-	require.Error(t, srFail2.verifyRepoSlotRelease(t.Context(), failSecondSrv.URL, "repo-y", "py", statusFailed, func(string) error { return nil }))
+	require.ErrorContains(t, srFail2.verifyRepoSlotRelease(t.Context(), failSecondSrv.URL, "repo-y", "py", statusFailed, func(string) error { return nil }), "create py-2")
 }
 
 func TestAssertStepAbsent(t *testing.T) {
