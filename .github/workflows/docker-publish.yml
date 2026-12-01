@@ -112,10 +112,10 @@ jobs:
         id: detect
         run: |
           git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-          if git diff --name-only origin/main...HEAD | grep -qE "^(services/console/|web/theme/)"; then
+          if git diff --name-only origin/main...HEAD | grep -qE "^(services/console/|web/theme/|pkg/|go\.(mod|sum)$|MODULE\.bazel)"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No console or theme changes; skipping Console E2E."
+            echo "No console, theme, or shared Go dependency changes; skipping Console E2E."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -373,8 +373,27 @@ jobs:
           node scripts/build-metadata.cjs manifest
 
           TMP_DIR=$(mktemp -d)
-          trap 'rm -rf "$TMP_DIR"' EXIT
           declare -A CHECK_IDS=()
+          FINALIZE_STATE="failure"
+          cleanup() {
+            for svc in "${CHANGED_SVCS[@]}"; do
+              if [ -n "${CHECK_IDS[$svc]:-}" ] && [ ! -f "${TMP_DIR}/done-${svc}" ]; then
+                SERVICE_JSON="{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}" \
+                  RESULT_CHECK_ID="${CHECK_IDS[$svc]}" \
+                  STEPS_JSON='{}' \
+                  JOB_STATUS="$FINALIZE_STATE" \
+                  PUSH_ALLOWED="true" \
+                  IMAGE_DIGEST="" \
+                  node scripts/build-metadata.cjs result || true
+                : > "${TMP_DIR}/done-${svc}"
+              fi
+            done
+            rm -rf "$TMP_DIR"
+          }
+          trap 'FINALIZE_STATE="cancelled"; exit 130' INT
+          trap 'FINALIZE_STATE="cancelled"; exit 143' TERM
+          trap cleanup EXIT
+
           for svc in "${CHANGED_SVCS[@]}"; do
             out="${TMP_DIR}/run-${svc}.out"
             : > "$out"
@@ -382,14 +401,14 @@ jobs:
             CHECK_IDS["$svc"]=$(sed -n 's/^check_id=//p' "$out" | tail -n 1)
           done
 
-          push_one() {
+          push_sha() {
             local svc="$1"
             local img="aerial-${svc}"
             local push_bin="bazel-bin/images/push_push_${svc}.sh"
             [ -x "$push_bin" ] || push_bin="bazel-bin/images/push_${svc}.sh"
             [ -x "$push_bin" ] || { echo "::error::Missing executable oci_push script for ${svc}" >&2; return 1; }
-            echo "Pushing ghcr.io/${OWNER}/${img}:${SHA} and :latest"
-            "$push_bin" --repository "ghcr.io/${OWNER}/${img}" --tag "${SHA}" --tag "latest"
+            echo "Pushing ghcr.io/${OWNER}/${img}:${SHA}"
+            "$push_bin" --repository "ghcr.io/${OWNER}/${img}" --tag "${SHA}"
             local digest
             digest=$(crane digest "ghcr.io/${OWNER}/${img}:${SHA}" 2>/dev/null || jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json")
             [ -n "$digest" ] || { echo "::error::Failed to extract digest for ${svc}" >&2; return 1; }
@@ -400,9 +419,18 @@ jobs:
               PUSH_ALLOWED="true" \
               IMAGE_DIGEST="$digest" \
               node scripts/build-metadata.cjs result
+            : > "${TMP_DIR}/done-${svc}"
           }
 
-          # Push non-eri dependencies before eri-restate and eri to prevent RPC skew on rollout.
+          # Phase 1: Push all changed images to :SHA first so :latest stays untouched on partial failure/re-run.
+          for svc in "${CHANGED_SVCS[@]}"; do
+            push_sha "$svc"
+          done
+
+          # Phase 2: Publish final build-metadata before promoting :latest so re-runs keep identical selection.
+          NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
+
+          # Phase 3: Promote :latest in non-eri -> eri-restate -> eri order to prevent RPC skew on rollout.
           has_eri_restate=0
           has_eri=0
           for svc in "${CHANGED_SVCS[@]}"; do
@@ -411,10 +439,15 @@ jobs:
             elif [ "$svc" = "eri" ]; then
               has_eri=1
             else
-              push_one "$svc"
+              echo "Promoting ghcr.io/${OWNER}/aerial-${svc}:${SHA} -> :latest"
+              crane tag "ghcr.io/${OWNER}/aerial-${svc}:${SHA}" "latest"
             fi
           done
-          [ "$has_eri_restate" -eq 1 ] && push_one "eri-restate"
-          [ "$has_eri" -eq 1 ] && push_one "eri"
-
-          NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
+          if [ "$has_eri_restate" -eq 1 ]; then
+            echo "Promoting ghcr.io/${OWNER}/aerial-eri-restate:${SHA} -> :latest"
+            crane tag "ghcr.io/${OWNER}/aerial-eri-restate:${SHA}" "latest"
+          fi
+          if [ "$has_eri" -eq 1 ]; then
+            echo "Promoting ghcr.io/${OWNER}/aerial-eri:${SHA} -> :latest"
+            crane tag "ghcr.io/${OWNER}/aerial-eri:${SHA}" "latest"
+          fi

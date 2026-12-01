@@ -154,7 +154,7 @@ func extractRunCommitMetadata(run GitHubRun) (string, *time.Time) {
 
 func hasActiveContainerBuildJob(runJobs []GitHubJob) bool {
 	for _, j := range runJobs {
-		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") && j.Conclusion != "skipped" {
+		if (strings.Contains(j.Name, "Build & Push") || strings.Contains(j.Name, "Publish")) && strings.Contains(j.Name, "Images") && j.Conclusion != "skipped" {
 			return true
 		}
 	}

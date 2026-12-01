@@ -178,6 +178,7 @@ func mergeClusterBatch1Cases() []mergeClusterTestCase {
 
 		// 19. AwaitingPullUntilRolloutObserved
 		{name: "AwaitingPullUntilRolloutObserved", containers: []DockerContainerJSON{mkCont("aerial-brain", "brain", "", "running", "", -10*time.Hour)}, runs: mkRuns(mkRun(483, "", "def5678901", "completed", "success", "", -4*time.Minute, -45*time.Second)), jobs: map[int64][]GitHubJob{483: {mkJob(0, 483, "Build & Push Images to GHCR (brain)", "completed", "success", 0, 0)}}, currentCommit: "old1234", wantList: []wantDep{{Stage: "awaiting_pull", StepStatusMap: map[int]string{2: "active"}}}},
+		{name: "PublishImagesJobAwaitsPullUntilRolloutObserved", containers: []DockerContainerJSON{mkCont("aerial-eri", "eri", "", "running", "", -10*time.Hour)}, runs: mkRuns(mkRun(484, "", "fed5678901", "completed", "success", "", -4*time.Minute, -45*time.Second)), jobs: map[int64][]GitHubJob{484: {mkJob(0, 484, "Publish Images to GHCR", "completed", "success", 0, 0)}}, currentCommit: "old1234", wantList: []wantDep{{Stage: "awaiting_pull", StepStatusMap: map[int]string{2: "active"}}}},
 	}
 }
 

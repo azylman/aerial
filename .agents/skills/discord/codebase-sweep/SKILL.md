@@ -19,7 +19,7 @@ Work in fresh clones of every repo at current main, under one scratch dir, e.g. 
 
 Hard rules for inventory agents:
 - Read-only. Never commit, push, or touch the live cluster.
-- **Run every Go command under `hermetic_go` (source `scripts/lib/hermetic-go-env.sh`) or `env -i` with only toolchain/OS allowlist vars set.** The agent's pod environment carries real endpoints (`ERI_HOOK_ENDPOINT`, `CONFIG_PATH`, `POSTGRES_*`, `AGENT_NAME`). A non-hermetic test will happily post to live services or boot a real daemon. Any test that changes behavior under the real env goes on the bug list.
+- **Run every Go command under `env -i` with only toolchain/OS allowlist vars set.** The agent's pod environment carries real endpoints (`ERI_HOOK_ENDPOINT`, `CONFIG_PATH`, `POSTGRES_*`, `AGENT_NAME`). A non-hermetic test will happily post to live services or boot a real daemon. Any test that changes behavior under the real env goes on the bug list.
 - Use bullet lines in the inventory, never tables.
 
 ### 2a. Dead code signals
