@@ -10,7 +10,7 @@ go_library(
         "//mcp/docket-mcp/internal/config",
         "//mcp/docket-mcp/internal/store",
         "//pkg/httpkit",
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/server",
         "//pkg/ollama",
         "//pkg/pgutil",
         "//pkg/tracing",

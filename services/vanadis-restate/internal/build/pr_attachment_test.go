@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
@@ -418,7 +418,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 		seedChunk                 *model.VanadisChunk
 		closed, wantErr           bool
 		req                       store.AttachChunkPRRequest
-		claimResp                 eriwire.ClaimChecklistHandoffResponse
+		claimResp                 cardwire.ClaimChecklistHandoffResponse
 		claimErr                  error
 		wantClaimCalls            int
 		wantClaimAgent, wantMsgID string
@@ -428,7 +428,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 		{
 			name: "claims handoff for standalone PR and persists on build", buildKey: "standalone-aerial-101",
 			req:            store.AttachChunkPRRequest{PRNumber: 101, Repo: "aerial", Title: "Standalone PR", TargetID: "discord:1576669280727077000", Agent: "calibarn"},
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077027", Items: []string{"Check diff", "Open PR"}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077027", Items: []string{"Check diff", "Open PR"}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Check diff"}, {Stage: progresscard.StageDone, Label: "Open PR"}}, wantExactStart: past,
 		},
 		{
@@ -436,7 +436,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			seedBuild:      &model.VanadisBuild{ID: "b-existing", ThreadID: "1576669280727077000", Status: statusRunning, Title: "Existing"},
 			seedChunk:      &model.VanadisChunk{ID: "c-existing", BuildID: "b-existing", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 105},
 			req:            store.AttachChunkPRRequest{PRNumber: 105, Repo: "aerial", Title: "Existing PR", TargetID: "discord:1576669280727077000"},
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
 			wantClaimCalls: 0,
 		},
 		{
@@ -444,7 +444,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			seedBuild:      &model.VanadisBuild{ID: "b-cancelled", ThreadID: "1576669280727077000", Status: statusCancelled, Title: "Cancelled"},
 			seedChunk:      &model.VanadisChunk{ID: "c-open", BuildID: "b-cancelled", Repo: "aerial", Mode: "pr", Status: statusPROpened, PRNumber: 107},
 			req:            store.AttachChunkPRRequest{PRNumber: 107, Repo: "aerial", Title: "Reattached PR", TargetID: "discord:1576669280727077000"},
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077099"},
 			wantClaimCalls: 0,
 		},
 		{
@@ -452,7 +452,7 @@ func TestBuildObject_AttachPR_StandaloneChecklistHandoff(t *testing.T) {
 			seedBuild:      &model.VanadisBuild{ID: "b-live", ThreadID: "1576669280727077000", Status: statusRunning, Title: "Live"},
 			seedChunk:      &model.VanadisChunk{ID: "c-cancelled", BuildID: "b-live", Repo: "aerial", Mode: "pr", Status: statusCancelled, PRNumber: 108},
 			req:            store.AttachChunkPRRequest{PRNumber: 108, Repo: "aerial", Title: "New Standalone PR", TargetID: "discord:1576669280727077000"},
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077030", Items: []string{"Fresh step"}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "1576669280727077000", MessageID: "1576669280727077030", Items: []string{"Fresh step"}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Fresh step"}}, wantExactStart: past,
 		},
 		{

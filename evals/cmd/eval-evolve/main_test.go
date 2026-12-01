@@ -1,0 +1,225 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/azylman/aerial/evals/pkg/evolve"
+)
+
+func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		args     []string
+		wantCode int
+	}{
+		{name: "no_args", args: nil, wantCode: 2},
+		{name: "unknown_subcommand", args: []string{"bogus"}, wantCode: 2},
+		{name: "summarize_missing_dir", args: []string{"summarize"}, wantCode: 2},
+		{name: "summarize_bad_flag", args: []string{"summarize", "-nope"}, wantCode: 2},
+		{name: "check_diff_missing_skill", args: []string{"check-diff"}, wantCode: 2},
+		{name: "check_diff_bad_flag", args: []string{"check-diff", "-nope"}, wantCode: 2},
+		{name: "frontier_missing_ledger", args: []string{"frontier"}, wantCode: 2},
+		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2},
+		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2},
+		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stdout, stderr bytes.Buffer
+			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
+			if code != tc.wantCode {
+				t.Fatalf("code=%d, want %d (stderr=%q)", code, tc.wantCode, stderr.String())
+			}
+		})
+	}
+}
+
+func TestRun_Summarize(t *testing.T) {
+	t.Parallel()
+
+	runDir := t.TempDir()
+	trialDir := filepath.Join(runDir, "agy-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"agy","mode":"treatment","duration_ms":1000,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"),
+		[]byte(`{"passed_count":1,"failed_count":1,"scenarios":[{"id":"D1","passed":true},{"id":"D2","passed":false}]}`), 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+
+	// JSON format.
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"summarize", "-dir", runDir, "-format", "json"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("summarize json failed: code=%d stderr=%q", code, stderr.String())
+	}
+	var summary evolve.RunGroupSummary
+	if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil {
+		t.Fatalf("unmarshal summary: %v", err)
+	}
+	if len(summary.Trials) != 1 || summary.Trials[0].Engine != "agy" {
+		t.Fatalf("unexpected summary: %+v", summary)
+	}
+
+	// Markdown format.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"summarize", "-dir", runDir, "-format", "markdown"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("summarize markdown failed: code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "**agy**") || !strings.Contains(stdout.String(), "failed: D2") {
+		t.Fatalf("unexpected markdown output: %q", stdout.String())
+	}
+
+	// Unsupported format.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"summarize", "-dir", runDir, "-format", "xml"}, strings.NewReader(""), &stdout, &stderr); code != 2 {
+		t.Fatalf("expected exit 2 for unsupported format, got %d", code)
+	}
+
+	// Missing directory.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"summarize", "-dir", filepath.Join(runDir, "missing")}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for missing dir, got %d", code)
+	}
+}
+
+func TestRun_CheckDiff(t *testing.T) {
+	t.Parallel()
+
+	cleanDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean line.\n"
+	badDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Mentions forge-chaos.\n"
+
+	diffFile := filepath.Join(t.TempDir(), "cand.diff")
+	if err := os.WriteFile(diffFile, []byte(badDiff), 0o644); err != nil {
+		t.Fatalf("write diff: %v", err)
+	}
+
+	// Clean diff from stdin.
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"check-diff", "-skill", "demo"}, strings.NewReader(cleanDiff), &stdout, &stderr); code != 0 {
+		t.Fatalf("expected exit 0 for clean diff, got %d (stderr=%q)", code, stderr.String())
+	}
+
+	// Violating diff from file.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check-diff", "-skill", "demo", "-diff", diffFile}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for violating diff, got %d", code)
+	}
+	if !strings.Contains(stdout.String(), "forbidden_token") {
+		t.Fatalf("expected forbidden_token in stdout, got %q", stdout.String())
+	}
+
+	// Missing diff file.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"check-diff", "-skill", "demo", "-diff", filepath.Join(t.TempDir(), "nope.diff")}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for missing diff file, got %d", code)
+	}
+}
+
+func TestRun_RecordAndFrontier(t *testing.T) {
+	t.Parallel()
+
+	ledgerPath := filepath.Join(t.TempDir(), "ledger.jsonl")
+
+	recJSON := `{"id":"c1","git_ref":"eval/c1","skill_name":"demo","hypothesis":"init","accepted":true,"engine_scores":{"agy":{"engine":"agy","passed_count":9,"skill_loaded":true,"replay_passed":true}}}`
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(recJSON), &stdout, &stderr); code != 0 {
+		t.Fatalf("record failed: code=%d stderr=%q", code, stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"frontier", "-ledger", ledgerPath, "-engines", "agy,claude"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("frontier failed: code=%d stderr=%q", code, stderr.String())
+	}
+	var res evolve.ParetoResult
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal frontier: %v", err)
+	}
+	if len(res.FrontierIDs) != 1 || res.FrontierIDs[0] != "c1" {
+		t.Fatalf("unexpected frontier: %+v", res)
+	}
+
+	// Invalid JSON to record.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader("{bad"), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for invalid json, got %d", code)
+	}
+
+	// Unknown field in record JSON is rejected strictly.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(`{"id":"c2","git_ref":"eval/c2","skill_name":"demo","acepted":true}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for unknown field, got %d", code)
+	}
+
+	// Trailing data after record JSON is rejected.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(recJSON+` {"extra":1}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for trailing json data, got %d", code)
+	}
+
+	// Invalid candidate to record (missing id).
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath}, strings.NewReader(`{"git_ref":"eval/c2","skill_name":"demo"}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for invalid candidate, got %d", code)
+	}
+
+	// Missing record file.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"record", "-ledger", ledgerPath, "-record", filepath.Join(t.TempDir(), "missing.json")}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for missing record file, got %d", code)
+	}
+
+	// Malformed ledger for frontier.
+	badLedger := filepath.Join(t.TempDir(), "bad.jsonl")
+	if err := os.WriteFile(badLedger, []byte("{bad\n"), 0o644); err != nil {
+		t.Fatalf("write bad ledger: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"frontier", "-ledger", badLedger}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for malformed ledger, got %d", code)
+	}
+}
+
+type errWriter struct{}
+
+func (errWriter) Write([]byte) (int, error) {
+	return 0, os.ErrClosed
+}
+
+func TestRun_StdoutWriteErrors(t *testing.T) {
+	t.Parallel()
+
+	runDir := t.TempDir()
+	var stderr bytes.Buffer
+	if code := run([]string{"summarize", "-dir", runDir, "-format", "markdown"}, strings.NewReader(""), errWriter{}, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 on markdown write error, got %d", code)
+	}
+	if code := run([]string{"check-diff", "-skill", "demo"}, strings.NewReader(""), errWriter{}, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 on check-diff json write error, got %d", code)
+	}
+}

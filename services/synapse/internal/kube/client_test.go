@@ -3,7 +3,6 @@ package kube
 import (
 	"cmp"
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -205,7 +204,7 @@ func TestClient_KubeJSON(t *testing.T) {
 	}{
 		{name: "ok", routes: map[string]kubeRoute{"GET /test": {body: `{"ok":true}`}}, want: `{"ok":true}`},
 		{name: "unconfigured", wantErr: "kube api server not configured"},
-		{name: "transport failure", routes: kubeAll404, down: true, wantErr: "kube GET /test request failed"},
+		{name: "transport failure", routes: kubeAll404, down: true, wantErr: "execute request"},
 		{name: "non-2xx truncates body", routes: map[string]kubeRoute{"*": {status: 500, body: kubeLongErr}}, wantErr: "returned status 500: " + strings.Repeat("x", 512) + "..."},
 	}
 	for _, tc := range tests {
@@ -234,27 +233,6 @@ func TestTruncateKubeBody(t *testing.T) {
 			t.Parallel()
 			if got := truncateKubeBody([]byte(tc.in)); got != tc.want {
 				t.Errorf("truncateKubeBody() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestIsKubeNotFound(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		err  error
-		want bool
-	}{
-		{"nil", nil, false},
-		{"404", errors.New("returned status 404: not found"), true},
-		{"500", errors.New("returned status 500: error"), false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := isKubeNotFound(tc.err); got != tc.want {
-				t.Errorf("isKubeNotFound() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -397,7 +375,7 @@ func TestClient_ListKustomizationConfigMaps(t *testing.T) {
 	}{
 		{name: "latest managed field wins", routes: routes, want: []model.ConfigMapChange{{Namespace: "flux-system", Name: "cfg1", ChangedAt: changed}, {Namespace: "apps", Name: "bare"}}},
 		{name: "unconfigured", wantErr: "list core configmaps: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list core configmaps: kube GET /api/v1/configmaps?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list core configmaps: kube GET /api/v1/configmaps returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode core configmaps: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {
@@ -429,7 +407,7 @@ func TestClient_ListKustomizationWorkloads(t *testing.T) {
 			"GET /apis/restate.dev/v1/restateclusters":         {body: `{"items":[{"metadata":{"name":"restate","namespace":"default"}}]}`},
 		}, want: []string{"Deployment default/synapse", "DaemonSet kube-system/agent", "RestateDeployment default/worker", "RestateCluster default/restate"}},
 		{name: "unconfigured", wantErr: "list core workloads: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list core workloads: kube GET /apis/apps/v1/deployments?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list core workloads: kube GET /apis/apps/v1/deployments returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode /apis/apps/v1/deployments: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {
@@ -458,7 +436,7 @@ func TestClient_ListFluxWorkloadsVersion(t *testing.T) {
 	}{
 		{name: "resource version", routes: map[string]kubeRoute{"GET /apis/apps/v1/deployments": {body: `{"metadata":{"resourceVersion":"456"},"items":[]}`}}, want: "456"},
 		{name: "unconfigured", wantErr: "list flux workloads: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list flux workloads: kube GET /apis/apps/v1/deployments?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list flux workloads: kube GET /apis/apps/v1/deployments returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode /apis/apps/v1/deployments: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {

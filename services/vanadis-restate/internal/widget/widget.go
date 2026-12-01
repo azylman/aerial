@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -66,12 +66,12 @@ func BuildSyncWidgetRequest(build model.VanadisBuild, chunks []model.VanadisChun
 // BuildUpsertCardRequest projects a Vanadis build and its chunks onto eri's
 // normalized PUT /internal/cards/{card_key} payload, marking any prep:* steps
 // as done while keeping chunk:* steps ordered after them.
-func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, now time.Time, deployUIURL ...string) eriwire.UpsertCardRequest {
+func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, now time.Time, deployUIURL ...string) cardwire.UpsertCardRequest {
 	widgetReq := BuildSyncWidgetRequest(build, chunks, deployUIURL...)
 	if strings.TrimSpace(notice) != "" {
 		widgetReq.Banner = strings.TrimSpace(notice)
 	}
-	steps := make([]eriwire.UpsertCardStep, 0, len(widgetReq.PrepSteps)+len(widgetReq.Chunks))
+	steps := make([]cardwire.UpsertCardStep, 0, len(widgetReq.PrepSteps)+len(widgetReq.Chunks))
 	for i, prep := range widgetReq.PrepSteps {
 		label := strings.TrimSpace(prep.Label)
 		if label == "" {
@@ -86,10 +86,10 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 			t := prep.CompletedAt.UTC()
 			completedAt = &t
 		}
-		steps = append(steps, eriwire.UpsertCardStep{
+		steps = append(steps, cardwire.UpsertCardStep{
 			StepKey:     fmt.Sprintf("prep:%d", i),
 			Position:    i,
-			Stage:       eriwire.CardStageDone,
+			Stage:       cardwire.CardStageDone,
 			Badge:       prep.Badge,
 			Tag:         prep.Tag,
 			Label:       label,
@@ -114,7 +114,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 			proseLine = step.SubLines[0]
 		}
 		clearLines := proseLine == "" && (c.Status == statusOpen || c.Status == statusPROpened || c.Status == statusPending)
-		steps = append(steps, eriwire.UpsertCardStep{
+		steps = append(steps, cardwire.UpsertCardStep{
 			StepKey:     "chunk:" + strings.TrimSpace(c.ID),
 			Position:    1000 + c.Index,
 			Stage:       cardStepStage(c.Status),
@@ -138,7 +138,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 		t := resolveWidgetCompletedAt(widgetReq, now).UTC()
 		completedAt = &t
 	}
-	return eriwire.UpsertCardRequest{
+	return cardwire.UpsertCardRequest{
 		Agent:             widgetReq.Agent,
 		ChannelID:         widgetReq.ChannelID,
 		Header:            buildWidgetHeaderText(widgetReq),
@@ -158,15 +158,15 @@ func cardStepStage(status string) string {
 	norm := strings.ToLower(strings.TrimSpace(status))
 	switch norm {
 	case statusFailed, statusDeployFailed, statusError:
-		return eriwire.CardStageFailed
+		return cardwire.CardStageFailed
 	}
 	switch widgetChunkStage(status) {
 	case widgetStageDone:
-		return eriwire.CardStageDone
+		return cardwire.CardStageDone
 	case widgetStageInProgress:
-		return eriwire.CardStageInProgress
+		return cardwire.CardStageInProgress
 	default:
-		return eriwire.CardStagePending
+		return cardwire.CardStagePending
 	}
 }
 

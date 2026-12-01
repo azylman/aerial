@@ -10,6 +10,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -87,7 +88,7 @@ func ResolveConfigPath(fallbackPath string) string {
 
 // LoadConfig loads configuration from path using DATABASE_URL from the environment.
 func LoadConfig(path string) (*Config, error) {
-	dbURL, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	dbURL, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
@@ -137,7 +138,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	if err = k8sauth.ApplyEnvOverride(&auth, os.Getenv); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	envDB, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	envDB, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}

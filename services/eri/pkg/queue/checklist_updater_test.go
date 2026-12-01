@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -24,13 +24,13 @@ import (
 
 type fakeCardUpsert struct {
 	cardKey string
-	req     eriwire.UpsertCardRequest
+	req     cardwire.UpsertCardRequest
 }
 
 type fakeCardPatch struct {
 	cardKey string
 	stepKey string
-	req     eriwire.PatchCardStepRequest
+	req     cardwire.PatchCardStepRequest
 }
 
 type fakeCardClient struct {
@@ -40,7 +40,7 @@ type fakeCardClient struct {
 	upsertErr    error
 	patchErr     error
 	messageID    string
-	onUpsert     func(cardKey string, req eriwire.UpsertCardRequest)
+	onUpsert     func(cardKey string, req cardwire.UpsertCardRequest)
 	patchEnter   chan struct{}
 	patchRelease chan struct{}
 }
@@ -49,7 +49,7 @@ func newFakeCardClient() *fakeCardClient {
 	return &fakeCardClient{messageID: "msg-card-1"}
 }
 
-func (f *fakeCardClient) UpsertCard(_ context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardAPIResponse, error) {
+func (f *fakeCardClient) UpsertCard(_ context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardAPIResponse, error) {
 	f.mu.Lock()
 	f.upserts = append(f.upserts, fakeCardUpsert{cardKey: cardKey, req: req})
 	err := f.upsertErr
@@ -65,7 +65,7 @@ func (f *fakeCardClient) UpsertCard(_ context.Context, cardKey string, req eriwi
 	return CardAPIResponse{Status: "ok", CardKey: cardKey, MessageID: msgID}, nil
 }
 
-func (f *fakeCardClient) PatchCardStep(_ context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardAPIResponse, error) {
+func (f *fakeCardClient) PatchCardStep(_ context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardAPIResponse, error) {
 	f.mu.Lock()
 	enter := f.patchEnter
 	release := f.patchRelease
@@ -87,11 +87,11 @@ func (f *fakeCardClient) PatchCardStep(_ context.Context, cardKey, stepKey strin
 	return CardAPIResponse{Status: "ok", CardKey: cardKey, MessageID: msgID}, nil
 }
 
-func (f *fakeCardClient) lastUpsert() (eriwire.UpsertCardRequest, bool) {
+func (f *fakeCardClient) lastUpsert() (cardwire.UpsertCardRequest, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.upserts) == 0 {
-		return eriwire.UpsertCardRequest{}, false
+		return cardwire.UpsertCardRequest{}, false
 	}
 	return f.upserts[len(f.upserts)-1].req, true
 }
@@ -134,9 +134,9 @@ func TestChecklistUpdater_ApplyAndDualLinePatch(t *testing.T) {
 	assert.True(t, req.ReplaceSteps)
 	require.Len(t, req.Steps, 2)
 	assert.Equal(t, "prep:0", req.Steps[0].StepKey)
-	assert.Equal(t, eriwire.CardStageInProgress, req.Steps[0].Stage)
+	assert.Equal(t, cardwire.CardStageInProgress, req.Steps[0].Stage)
 	assert.Equal(t, "prep:1", req.Steps[1].StepKey)
-	assert.Equal(t, eriwire.CardStagePending, req.Steps[1].Stage)
+	assert.Equal(t, cardwire.CardStagePending, req.Steps[1].Stage)
 
 	// Set both prose and tool lines; async coalesced PATCH sends both simultaneously.
 	u.SetStatusLine("Reading handler code")
@@ -304,7 +304,7 @@ func TestHTTPCardClient_AndPatchCardStepLines(t *testing.T) {
 
 	var mu sync.Mutex
 	var gotMethod, gotPath string
-	var gotPatch eriwire.PatchCardStepRequest
+	var gotPatch cardwire.PatchCardStepRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		gotMethod = r.Method
@@ -419,14 +419,14 @@ func TestHTTPCardClient_UpsertAndErrors(t *testing.T) {
 	defer srv.Close()
 
 	client := NewHTTPCardClient(srv.URL, nil)
-	resp, err := client.UpsertCard(context.Background(), "turn:ok", eriwire.UpsertCardRequest{ChannelID: "ch-1"})
+	resp, err := client.UpsertCard(context.Background(), "turn:ok", cardwire.UpsertCardRequest{ChannelID: "ch-1"})
 	require.NoError(t, err)
 	assert.Equal(t, "m-1", resp.MessageID)
 
-	_, err = client.UpsertCard(context.Background(), "turn:badjson", eriwire.UpsertCardRequest{ChannelID: "ch-1"})
+	_, err = client.UpsertCard(context.Background(), "turn:badjson", cardwire.UpsertCardRequest{ChannelID: "ch-1"})
 	require.Error(t, err)
 
-	_, err = client.UpsertCard(context.Background(), "turn:fail", eriwire.UpsertCardRequest{ChannelID: "ch-1"})
+	_, err = client.UpsertCard(context.Background(), "turn:fail", cardwire.UpsertCardRequest{ChannelID: "ch-1"})
 	require.Error(t, err)
 
 	// Default eriHTTPClient sends ServiceAccount Bearer token from SATokenPath.
@@ -705,11 +705,11 @@ type stallingCardClient struct {
 	cancelled atomic.Bool
 }
 
-func (*stallingCardClient) UpsertCard(_ context.Context, cardKey string, _ eriwire.UpsertCardRequest) (CardAPIResponse, error) {
+func (*stallingCardClient) UpsertCard(_ context.Context, cardKey string, _ cardwire.UpsertCardRequest) (CardAPIResponse, error) {
 	return CardAPIResponse{Status: "ok", CardKey: cardKey}, nil
 }
 
-func (s *stallingCardClient) PatchCardStep(ctx context.Context, cardKey, _ string, _ eriwire.PatchCardStepRequest) (CardAPIResponse, error) {
+func (s *stallingCardClient) PatchCardStep(ctx context.Context, cardKey, _ string, _ cardwire.PatchCardStepRequest) (CardAPIResponse, error) {
 	select {
 	case s.entered <- struct{}{}:
 	default:

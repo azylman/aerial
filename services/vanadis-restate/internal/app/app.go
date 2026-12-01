@@ -105,7 +105,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 		vanadisURL = "http://vanadis.aerial:4025"
 	}
 
-	dsn, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}

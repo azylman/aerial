@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
@@ -26,8 +26,8 @@ type CardAPIResponse struct {
 
 // CardClient talks to eri's normalized card HTTP API.
 type CardClient interface {
-	UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardAPIResponse, error)
-	PatchCardStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardAPIResponse, error)
+	UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardAPIResponse, error)
+	PatchCardStep(ctx context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardAPIResponse, error)
 }
 
 // HTTPCardClient calls eri's /internal/cards endpoints over HTTP.
@@ -81,13 +81,13 @@ func (c *HTTPCardClient) doJSON(ctx context.Context, method, targetURL string, p
 }
 
 // UpsertCard calls PUT /internal/cards/{card_key}.
-func (c *HTTPCardClient) UpsertCard(ctx context.Context, cardKey string, req eriwire.UpsertCardRequest) (CardAPIResponse, error) {
+func (c *HTTPCardClient) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardAPIResponse, error) {
 	targetURL := fmt.Sprintf("%s/internal/cards/%s", c.baseURL, url.PathEscape(strings.TrimSpace(cardKey)))
 	return c.doJSON(ctx, http.MethodPut, targetURL, req)
 }
 
 // PatchCardStep calls PATCH /internal/cards/{card_key}/steps/{step_key}.
-func (c *HTTPCardClient) PatchCardStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardAPIResponse, error) {
+func (c *HTTPCardClient) PatchCardStep(ctx context.Context, cardKey, stepKey string, req cardwire.PatchCardStepRequest) (CardAPIResponse, error) {
 	targetURL := fmt.Sprintf("%s/internal/cards/%s/steps/%s", c.baseURL, url.PathEscape(strings.TrimSpace(cardKey)), url.PathEscape(strings.TrimSpace(stepKey)))
 	return c.doJSON(ctx, http.MethodPatch, targetURL, req)
 }
@@ -140,7 +140,7 @@ func (p *WorkerPool) PatchCardStepLines(ctx context.Context, cardKey, stepKey, p
 	}
 	prose := strings.TrimSpace(proseLine)
 	tool := strings.TrimSpace(toolLine)
-	_, err := client.PatchCardStep(ctx, cardKey, stepKey, eriwire.PatchCardStepRequest{
+	_, err := client.PatchCardStep(ctx, cardKey, stepKey, cardwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		ToolLine:  &tool,
 		Source:    "eri-restate",

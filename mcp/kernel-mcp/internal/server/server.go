@@ -17,7 +17,7 @@ import (
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/mcpkit"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -56,7 +56,7 @@ func NewServer(cfg *config.Config, client *CDPClient) *Server {
 
 // HandleMCPStreamable serves MCP over streamable HTTP, accepting legacy kernel_-prefixed tool names.
 func (s *Server) HandleMCPStreamable(w http.ResponseWriter, r *http.Request) {
-	httpkit.ServeMCPStream(w, r, s.streamHandler, "kernel-mcp ready\n", "kernel_", "")
+	mcpserver.ServeMCPStream(w, r, s.streamHandler, "kernel-mcp ready\n", "kernel_", "")
 }
 
 // NavigateArgs are the browser_navigate arguments.
@@ -110,52 +110,52 @@ type AmazonAddToCartArgs struct {
 }
 
 func (s *Server) registerTools(srv *mcp.Server) {
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_navigate",
 		Description: "Navigate the active browser page to a URL.",
-		InputSchema: mcpkit.InputSchema[NavigateArgs](),
+		InputSchema: mcpserver.InputSchema[NavigateArgs](),
 	}, s.toolBrowserNavigate)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_evaluate",
 		Description: "Evaluate a JavaScript expression in an isolated world on the active page (shares the DOM, not page JS globals; window state may not persist between calls; falls back to the main world if isolated world creation fails) and return the result as JSON. Card-like 13-16 digit numbers in the output are redacted.",
-		InputSchema: mcpkit.InputSchema[EvaluateArgs](),
+		InputSchema: mcpserver.InputSchema[EvaluateArgs](),
 	}, s.toolBrowserEvaluate)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_get_content",
 		Description: `Return the active page's visible text (innerText without scripts/styles) as JSON {title,url,text}, with card-like numbers redacted. Text over the limit is cut and ends with "...[truncated]".`,
-		InputSchema: mcpkit.InputSchema[GetContentArgs](),
+		InputSchema: mcpserver.InputSchema[GetContentArgs](),
 	}, s.toolBrowserGetContent)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_click",
 		Description: "Click the element matching a CSS selector, using a trusted mouse event when it has a visible box.",
-		InputSchema: mcpkit.InputSchema[ClickArgs](),
+		InputSchema: mcpserver.InputSchema[ClickArgs](),
 	}, s.toolBrowserClick)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "browser_type",
 		Description: "Type text into the input matching a CSS selector, then dispatch input/change events.",
-		InputSchema: mcpkit.InputSchema[TypeArgs](),
+		InputSchema: mcpserver.InputSchema[TypeArgs](),
 	}, s.toolBrowserType)
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "browser_screenshot",
 		Description: "Capture the current viewport (not the full page) as an image.",
-		InputSchema: mcpkit.InputSchema[ScreenshotArgs](),
+		InputSchema: mcpserver.InputSchema[ScreenshotArgs](),
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ScreenshotArgs) (*mcp.CallToolResult, any, error) {
 		return s.toolBrowserScreenshot(ctx, args), nil, nil
 	})
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "amazon_search",
 		Description: "Search Amazon and return structured product results (title, ASIN, price, prime eligibility, rating, URL).",
-		InputSchema: mcpkit.InputSchema[AmazonSearchArgs](),
+		InputSchema: mcpserver.InputSchema[AmazonSearchArgs](),
 	}, s.toolAmazonSearch)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "amazon_get_cart",
 		Description: "Read the Amazon cart without changing it: item count, subtotal, and items with title, price, quantity, and ASIN.",
-		InputSchema: mcpkit.InputSchema[AmazonGetCartArgs](),
+		InputSchema: mcpserver.InputSchema[AmazonGetCartArgs](),
 	}, s.toolAmazonGetCart)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "amazon_add_to_cart",
 		Description: "Add a product to the Amazon cart by ASIN, returning the product title and resulting cart count.",
-		InputSchema: mcpkit.InputSchema[AmazonAddToCartArgs](),
+		InputSchema: mcpserver.InputSchema[AmazonAddToCartArgs](),
 	}, s.toolAmazonAddToCart)
 }
 
@@ -433,7 +433,7 @@ func (s *Server) toolAmazonAddToCart(ctx context.Context, args AmazonAddToCartAr
 // NewHTTPMux builds and registers HTTP routes for kernel-mcp.
 func NewHTTPMux(srv *Server) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", mcpkit.HandleHealth)
+	mux.HandleFunc("/health", mcpserver.HandleHealth)
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("kernel-mcp"))
 	mux.Handle("/mcp", tracing.Middleware("kernel-mcp", http.HandlerFunc(srv.HandleMCPStreamable)))
 	return mux

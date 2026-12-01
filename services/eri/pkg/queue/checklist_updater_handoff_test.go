@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 )
 
 func TestChecklistUpdater_DetachAndSnapshot(t *testing.T) {
@@ -44,7 +44,7 @@ func TestChecklistSyncOption_PostsRecordChecklistWithCardKey(t *testing.T) {
 
 	var mu sync.Mutex
 	var gotPath string
-	var gotReq eriwire.ChecklistHandoffRecordRequest
+	var gotReq cardwire.ChecklistHandoffRecordRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		gotPath = r.URL.Path

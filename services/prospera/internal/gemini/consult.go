@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/azylman/aerial/pkg/mcpkit"
+	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -27,7 +27,7 @@ type HTTPContextConsultClient struct {
 	googleMCPURL string
 	covenURL     string
 	httpClient   *http.Client
-	mcp          *mcpkit.Client
+	mcp          *mcpclient.Client
 }
 
 // NewHTTPContextConsultClient initializes an HTTPContextConsultClient.
@@ -40,7 +40,7 @@ func NewHTTPContextConsultClient(googleMCPURL, covenURL string, opts ...ConsultO
 	for _, opt := range opts {
 		opt(c)
 	}
-	c.mcp = mcpkit.NewClient(c.googleMCPURL, "prospera", c.httpClient)
+	c.mcp = mcpclient.NewClient(c.googleMCPURL, "prospera", c.httpClient)
 	return c
 }
 
