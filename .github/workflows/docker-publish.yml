@@ -266,7 +266,7 @@ jobs:
   build-gate:
     permissions:
       contents: read
-      checks: read
+      checks: write
     name: CI Gate
     needs: [test, lint, build-images, console-e2e, roborev]
     if: always() && github.event_name == 'pull_request'
@@ -275,6 +275,21 @@ jobs:
       NEEDS_JSON: ${{ toJSON(needs) }}
       ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
+      - name: Checkout Repository
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/checkout@v7
+
+      - name: Publish PR Build Metadata
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HAS_BUILDS: 'false'
+          MATRIX_JSON: '[]'
+          MATRIX_RESULT: 'skipped'
+        run: |
+          node scripts/build-metadata.cjs manifest
+          node scripts/build-metadata.cjs final
+
       - name: Verify All Upstream Jobs
         run: |
           set -euo pipefail
