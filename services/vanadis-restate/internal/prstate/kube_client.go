@@ -15,13 +15,10 @@ package prstate
 // failures, 5xx, 409 and 429 are retryable; every other 4xx is terminal.
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -32,8 +29,8 @@ import (
 
 // In-cluster service-account paths and the Flux objects the effects write.
 const (
-	DefaultKubeTokenPath = "/var/run/secrets/kubernetes.io/serviceaccount/token"
-	DefaultKubeCAPath    = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+	DefaultKubeTokenPath = k8sauth.DefaultTokenPath
+	DefaultKubeCAPath    = k8sauth.DefaultCAPath
 
 	fluxNamespace                      = "flux-system"
 	imageTagsConfigMap                 = "aerial-image-tags"
@@ -125,11 +122,7 @@ func NewKubeClient(client *http.Client, apiServer, tokenPath, caPath, receiverUR
 // InClusterAPIServer returns the API server URL from the in-cluster service
 // host and port, or "" outside a cluster.
 func InClusterAPIServer(host, port string) string {
-	host, port = strings.TrimSpace(host), strings.TrimSpace(port)
-	if host == "" || port == "" {
-		return ""
-	}
-	return "https://" + net.JoinHostPort(host, port)
+	return k8sauth.InClusterAPIServer(host, port)
 }
 
 // normalizeReceiverURL trims the receiver URL and drops a bare
@@ -161,28 +154,28 @@ func (c *KubeClient) token() string {
 	return tok
 }
 
-// do sends one request and returns the status and a bounded body; transport
-// failures return status 0.
-func (c *KubeClient) do(ctx context.Context, method, endpoint, contentType string, body []byte, auth bool) (int, []byte, *KubeError) {
-	req, err := http.NewRequestWithContext(ctx, method, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return 0, nil, &KubeError{Message: fmt.Sprintf("create %s request: %v", method, err)}
+// do sends one request via k8sauth.DoJSON and translates HTTP status and
+// transport failures into a replayable *KubeError (redacting receiver URLs).
+func (c *KubeClient) do(ctx context.Context, method, endpoint, contentType string, body []byte, auth bool) *KubeError {
+	var bearerToken string
+	if auth {
+		bearerToken = c.token()
 	}
-	req.Header.Set("Content-Type", contentType)
-	req.Header.Set("Accept", "application/json")
-	if tok := c.token(); auth && tok != "" {
-		req.Header.Set("Authorization", "Bearer "+tok)
+	_, err := k8sauth.DoJSON(ctx, c.http, method, endpoint, contentType, bearerToken, body, kubeResponseLimit)
+	if err == nil {
+		return nil
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return 0, nil, &KubeError{Message: fmt.Sprintf("%s request failed: %v", method, redactURLError(err))}
+	if statusErr, ok := errors.AsType[*k8sauth.APIStatusError](err); ok {
+		msg := statusErr.Error()
+		if !auth {
+			msg = fmt.Sprintf("flux receiver returned status %d", statusErr.StatusCode)
+			if statusErr.Body != "" {
+				msg += ": " + statusErr.Body
+			}
+		}
+		return &KubeError{Status: statusErr.StatusCode, Message: msg}
 	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, kubeResponseLimit))
-	if err != nil {
-		return resp.StatusCode, nil, &KubeError{Message: fmt.Sprintf("read %s response: %v", method, err)}
-	}
-	return resp.StatusCode, respBody, nil
+	return &KubeError{Message: fmt.Sprintf("%s request failed: %v", method, redactURLError(err))}
 }
 
 // redactURLError drops the request URL a transport *url.Error embeds: the
@@ -195,20 +188,6 @@ func redactURLError(err error) error {
 	return err
 }
 
-func statusError(op string, status int, body []byte) *KubeError {
-	if status >= 200 && status < 300 {
-		return nil
-	}
-	return &KubeError{Status: status, Message: fmt.Sprintf("%s returned status %d: %s", op, status, truncate(string(body), 512))}
-}
-
-func truncate(s string, n int) string {
-	if len(s) > n {
-		return s[:n] + "..."
-	}
-	return s
-}
-
 // forwardReceiver posts payload to the Flux receiver; no URL is a no-op.
 func (c *KubeClient) forwardReceiver(ctx context.Context, payload any) *KubeError {
 	if c.receiverURL == "" {
@@ -218,11 +197,7 @@ func (c *KubeClient) forwardReceiver(ctx context.Context, payload any) *KubeErro
 	if err != nil {
 		return &KubeError{Message: fmt.Sprintf("marshal flux receiver payload: %v", err)}
 	}
-	status, respBody, kerr := c.do(ctx, http.MethodPost, c.receiverURL, "application/json", body, false)
-	if kerr != nil {
-		return kerr
-	}
-	return statusError("flux receiver", status, respBody)
+	return c.do(ctx, http.MethodPost, c.receiverURL, "application/json", body, false)
 }
 
 // DispatchGitPush forwards one main push to the Flux receiver, mirroring
@@ -278,24 +253,17 @@ func (c *KubeClient) upsertImageTag(ctx context.Context, tagKey, commitSHA strin
 	}
 	base := c.apiServer + "/api/v1/namespaces/" + fluxNamespace + "/configmaps"
 	patch := func() *KubeError {
-		status, respBody, kerr := c.do(ctx, http.MethodPatch, base+"/"+imageTagsConfigMap, "application/strategic-merge-patch+json", body, true)
-		if kerr != nil {
-			return kerr
-		}
-		return statusError("configmap patch", status, respBody)
+		return c.do(ctx, http.MethodPatch, base+"/"+imageTagsConfigMap, "application/strategic-merge-patch+json", body, true)
 	}
 	kerr := patch()
 	if kerr == nil || kerr.Status != http.StatusNotFound {
 		return kerr
 	}
-	status, respBody, kerr := c.do(ctx, http.MethodPost, base, "application/json", body, true)
-	if kerr != nil {
-		return kerr
-	}
-	if status == http.StatusConflict {
+	kerr = c.do(ctx, http.MethodPost, base, "application/json", body, true)
+	if kerr != nil && kerr.Status == http.StatusConflict {
 		return patch()
 	}
-	return statusError("configmap post", status, respBody)
+	return kerr
 }
 
 // ReconcileKustomization requests a Flux reconcile by merge-patching the
@@ -316,9 +284,5 @@ func (c *KubeClient) ReconcileKustomization(ctx context.Context, namespace, name
 		return &KubeError{Message: fmt.Sprintf("marshal kustomization patch: %v", err)}
 	}
 	endpoint := c.apiServer + "/apis/kustomize.toolkit.fluxcd.io/v1/namespaces/" + url.PathEscape(namespace) + "/kustomizations/" + url.PathEscape(strings.TrimSpace(name))
-	status, respBody, kerr := c.do(ctx, http.MethodPatch, endpoint, "application/merge-patch+json", body, true)
-	if kerr != nil {
-		return kerr
-	}
-	return statusError("reconcile kustomization "+namespace+"/"+name, status, respBody)
+	return c.do(ctx, http.MethodPatch, endpoint, "application/merge-patch+json", body, true)
 }

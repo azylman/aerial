@@ -1,0 +1,38 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = [
+        "events.go",
+        "store.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/haro/internal/store",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/k8sauth",
+        "//pkg/pgutil",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/haro/internal/config",
+        "//services/haro/internal/model",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = [
+        "events_test.go",
+        "export_test.go",
+        "store_runs_test.go",
+        "store_test.go",
+    ],
+    embed = [":store"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/pgtest",
+        "//services/haro/internal/config",
+        "//services/haro/internal/model",
+    ],
+)

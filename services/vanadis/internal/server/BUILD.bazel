@@ -1,0 +1,59 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "app.go",
+        "chunks.go",
+        "server.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/server",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/buildplan",
+        "//pkg/discordutil",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/vanadis/internal/config",
+        "//services/vanadis/internal/mcp",
+        "//services/vanadis/internal/metrics",
+        "//services/vanadis/internal/model",
+        "//services/vanadis/internal/restate",
+        "//services/vanadis/internal/store",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "auth_and_active_step_test.go",
+        "chunks_test.go",
+        "goleak_test.go",
+        "server_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/hermetictest",
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/k8sauthtest",
+        "//pkg/pubsubtest",
+        "//pkg/strutil",
+        "//services/vanadis/internal/metrics",
+        "//services/vanadis/internal/storetest",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+    ],
+)

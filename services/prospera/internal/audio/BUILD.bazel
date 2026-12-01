@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "audio",
+    srcs = [
+        "amd.go",
+        "dtmf.go",
+        "ulaw.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/audio",
+    visibility = ["//services/prospera:__subpackages__"],
+)
+
+go_test(
+    name = "audio_test",
+    srcs = ["audio_test.go"],
+    embed = [":audio"],
+)

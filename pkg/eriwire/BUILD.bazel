@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "eriwire",
+    srcs = [
+        "cards.go",
+        "eriwire.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/eriwire",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/progresscard",
+        "//pkg/tracing",
+    ],
+)
+
+go_test(
+    name = "eriwire_test",
+    srcs = [
+        "cards_test.go",
+        "eriwire_test.go",
+    ],
+    embed = [":eriwire"],
+    deps = ["@com_github_stretchr_testify//assert:go_default_library"],
+)

@@ -2244,6 +2244,109 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------------
+   3b. SecuritySection Styles
+   -------------------------------------------------------------------------- */
+.security-section-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.security-pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 768px) {
+  .security-pillars-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.security-pillar-card {
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.security-pillar-card:hover {
+  border-color: rgb(var(--ae-accent-rgb) / 0.55);
+}
+
+.security-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.security-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 0.55rem;
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.35);
+  background-color: rgb(var(--ae-accent-rgb) / 0.12);
+  color: var(--ae-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.security-card-headings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.security-card-badge {
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  color: var(--ae-accent);
+}
+
+.security-card-title {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  color: var(--ae-ink);
+  line-height: 1.25;
+}
+
+.security-card-summary {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ae-ink);
+  line-height: 1.45;
+}
+
+.security-card-link {
+  margin-top: auto;
+  padding-top: 0.35rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ae-accent);
+  text-decoration: none;
+  align-self: flex-start;
+}
+
+.security-card-link:hover {
+  text-decoration: underline;
+}
+
+.security-footer-cta {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* --------------------------------------------------------------------------
    4. ComparisonMatrix Styles
    -------------------------------------------------------------------------- */
 .comparison-container {

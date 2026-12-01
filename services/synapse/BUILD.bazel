@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "synapse_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/synapse",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/synapse/internal/config",
+        "//services/synapse/internal/router",
+    ],
+)
+
+go_binary(
+    name = "synapse",
+    embed = [":synapse_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "synapse_test",
+    srcs = ["main_test.go"],
+    embed = [":synapse_lib"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/synapse/internal/config",
+    ],
+)
