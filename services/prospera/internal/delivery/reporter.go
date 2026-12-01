@@ -20,7 +20,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
 
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/model"
@@ -475,7 +475,7 @@ func (p *ProsperaReport) DeliverReport(ctx restate.ObjectContext, req DeliverRep
 	}); stepErr != nil {
 		return stepErr
 	}
-	if _, stepErr := restateingress.RunInSpan(ctx, "prospera.report.mark_reported", func(stepCtx context.Context, _ restate.RunContext) (restate.Void, error) {
+	if _, stepErr := restatekit.RunInSpan(ctx, "prospera.report.mark_reported", func(stepCtx context.Context, _ restate.RunContext) (restate.Void, error) {
 		return restate.Void{}, p.markDelivered(stepCtx, callID, summary)
 	}, restate.WithName("mark-delivered")); stepErr != nil {
 		return stepErr
@@ -489,7 +489,7 @@ func (p *ProsperaReport) DeliverReport(ctx restate.ObjectContext, req DeliverRep
 
 // runStep journals one side-effecting step that has no result.
 func runStep[T any](rc restate.ObjectContext, spanName string, fn func(context.Context) (T, error)) (T, restate.TerminalError) {
-	return restateingress.RunInSpan(rc, spanName, func(ctx context.Context, _ restate.RunContext) (T, error) {
+	return restatekit.RunInSpan(rc, spanName, func(ctx context.Context, _ restate.RunContext) (T, error) {
 		return fn(ctx)
 	}, restate.WithName(spanName))
 }

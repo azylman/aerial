@@ -1,4 +1,4 @@
-package restateingress
+package restatekit
 
 import (
 	"context"
@@ -159,6 +159,13 @@ func TestContextWithTrace(t *testing.T) {
 		sc := trace.SpanContextFromContext(ctx)
 		assert.True(t, sc.IsValid())
 		assert.Equal(t, "1234567890abcdef1234567890abcdef", sc.TraceID().String())
+	})
+
+	t.Run("nil context with no fallbacks returns original context", func(t *testing.T) {
+		t.Parallel()
+		base := context.Background()
+		ctx := ContextWithTrace(base, nil)
+		assert.False(t, trace.SpanContextFromContext(ctx).IsValid())
 	})
 }
 
