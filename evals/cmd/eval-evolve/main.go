@@ -9,7 +9,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/azylman/aerial/evals/pkg/evolve"
 )
@@ -264,7 +266,10 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	proposer := newProposer(cmdParts[0], cmdParts[1:]...)
 	runner := evolve.NewRoundRunner(launcher, proposer)
 
-	res, err := runner.RunRound(context.Background(), evolve.RoundConfig{
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	res, err := runner.RunRound(ctx, evolve.RoundConfig{
 		RunPrefix:      *runPrefix,
 		BaselineDir:    *baselineDir,
 		ArtifactsDir:   *artifactsDir,

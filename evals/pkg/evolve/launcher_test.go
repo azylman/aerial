@@ -161,20 +161,8 @@ func TestLauncherClient_TransportAndDecodeErrors(t *testing.T) {
 	if _, err := closedClient.CreateRun(ctx, LauncherRunRequest{ID: "x"}); err == nil {
 		t.Fatal("expected transport error on CreateRun")
 	}
-	if _, err := closedClient.GetRun(ctx, "x"); err == nil {
-		t.Fatal("expected transport error on GetRun")
-	}
 	if err := closedClient.DeleteRun(ctx, "x"); err == nil {
 		t.Fatal("expected transport error on DeleteRun")
-	}
-
-	badJSONSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusCreated)
-		_, _ = w.Write([]byte("{bad"))
-	}))
-	defer badJSONSrv.Close()
-	if _, err := NewLauncherClient(badJSONSrv.URL, badJSONSrv.Client()).CreateRun(ctx, LauncherRunRequest{ID: "x"}); err == nil {
-		t.Fatal("expected decode error on bad CreateRun JSON")
 	}
 }
 

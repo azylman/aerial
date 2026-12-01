@@ -275,13 +275,92 @@ func TestRoundRunner_RunRound_RRSIRejectionSkipsMatrix(t *testing.T) {
 	if len(ledger.Records) != 1 || ledger.Records[0].Accepted {
 		t.Fatalf("expected 1 rejected ledger record, got %+v", ledger.Records)
 	}
+
+	// Empty diff must also be rejected before launching the matrix.
+	emptyProp := &fakeProposer{
+		out: ProposalOutput{
+			CandidateID: "cand-empty",
+			Hypothesis:  "no diff provided",
+			GitRef:      "eval/cand-empty",
+			Diff:        "   \n",
+		},
+	}
+	emptyRes, err := NewRoundRunner(NewLauncherClient(srv.URL, srv.Client()), emptyProp).RunRound(context.Background(), RoundConfig{
+		LedgerPath: ledgerPath,
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+	})
+	if err != nil {
+		t.Fatalf("RunRound empty diff: %v", err)
+	}
+	if matrixCalled {
+		t.Fatal("expected empty diff rejection to skip eval-launcher matrix calls")
+	}
+	if emptyRes.Candidate.Accepted || len(emptyRes.Violations) != 1 || emptyRes.Violations[0].Rule != "empty_diff" {
+		t.Fatalf("expected empty_diff rejection, got %+v", emptyRes)
+	}
+}
+
+func TestRoundRunner_RunRound_IncompleteMatrixNotAccepted(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Failed"})
+		case http.MethodGet:
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Failed"})
+		case http.MethodDelete:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	prop := &fakeProposer{
+		out: ProposalOutput{
+			CandidateID: "cand-infra-fail",
+			Hypothesis:  "valid diff but infra fails",
+			GitRef:      "eval/cand-infra-fail",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n",
+		},
+	}
+
+	res, err := NewRoundRunner(NewLauncherClient(srv.URL, srv.Client()), prop).RunRound(context.Background(), RoundConfig{
+		LedgerPath: ledgerPath,
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+		Engines:    []string{"agy"},
+		Cleanup:    true,
+	})
+	if err != nil {
+		t.Fatalf("RunRound: %v", err)
+	}
+	if res.Candidate.Accepted {
+		t.Fatalf("expected incomplete matrix candidate to be rejected, got %+v", res.Candidate)
+	}
+	if !strings.Contains(res.Candidate.RejectionReason, "agy") {
+		t.Fatalf("expected rejection reason to name missing engine, got %q", res.Candidate.RejectionReason)
+	}
+	if len(res.Frontier.FrontierIDs) != 0 {
+		t.Fatalf("expected failed infra run to stay out of frontier, got %+v", res.Frontier)
+	}
+	if res.Matrix == nil || res.Matrix.CleanupErrors["agy"] == "" {
+		t.Fatalf("expected cleanup error recorded in MatrixResult, got %+v", res.Matrix)
+	}
 }
 
 func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 	t.Parallel()
 
 	tmp := t.TempDir()
-	prop := &fakeProposer{out: ProposalOutput{GitRef: "eval/c1"}}
+	prop := &fakeProposer{out: ProposalOutput{
+		GitRef: "eval/c1",
+		Diff:   "--- a/.agents/skills/discord/k/SKILL.md\n+++ b/.agents/skills/discord/k/SKILL.md\n+Clean.\n",
+	}}
 
 	tests := []struct {
 		name     string
@@ -345,7 +424,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 	if _, err := NewRoundRunner(NewLauncherClient(failSrv.URL, failSrv.Client()), prop).RunRound(context.Background(), RoundConfig{
 		LedgerPath: filepath.Join(tmp, "l4.jsonl"),
 		Spec:       "evals/specs/demo.md",
-		SkillName:  "demo",
+		SkillName:  "k",
 		Engines:    []string{"agy"},
 	}); err == nil {
 		t.Fatal("expected error on matrix failure")
@@ -365,7 +444,7 @@ func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
 		LedgerPath:   filepath.Join(tmp, "l5.jsonl"),
 		ArtifactsDir: filepath.Join(tmp, "missing-artifacts"),
 		Spec:         "evals/specs/demo.md",
-		SkillName:    "demo",
+		SkillName:    "k",
 		Engines:      []string{"agy"},
 	}); err == nil {
 		t.Fatal("expected error on missing candidate artifacts dir")

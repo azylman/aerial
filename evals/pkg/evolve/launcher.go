@@ -208,10 +208,11 @@ type MatrixConfig struct {
 	Cleanup        bool
 }
 
-// MatrixResult captures terminal statuses and artifact directories per engine.
+// MatrixResult captures terminal statuses, artifact directories, and any cleanup errors per engine.
 type MatrixResult struct {
-	Statuses     map[string]LauncherRunStatus `json:"statuses"`
-	ArtifactDirs map[string]string            `json:"artifact_dirs"`
+	Statuses      map[string]LauncherRunStatus `json:"statuses"`
+	ArtifactDirs  map[string]string            `json:"artifact_dirs"`
+	CleanupErrors map[string]string            `json:"cleanup_errors,omitempty"`
 }
 
 // RunMatrix launches all configured engines concurrently via errgroup with bounded concurrency,
@@ -271,14 +272,7 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 				return fmt.Errorf("create run for engine %s: %w", engine, err)
 			}
 			if cfg.Cleanup {
-				defer func() {
-					cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCleanupTimeout)
-					defer cancel()
-					if delErr := client.DeleteRun(cleanupCtx, runID); delErr != nil {
-						// Best-effort cleanup; primary run status is preserved.
-						_ = delErr
-					}
-				}()
+				defer cleanupMatrixRun(ctx, client, runID, engine, &mu, &res)
 			}
 
 			status, err := client.WaitRun(gctx, runID)
@@ -300,6 +294,19 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 		return MatrixResult{}, err
 	}
 	return res, nil
+}
+
+func cleanupMatrixRun(ctx context.Context, client *LauncherClient, runID, engine string, mu *sync.Mutex, res *MatrixResult) {
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultCleanupTimeout)
+	defer cancel()
+	if delErr := client.DeleteRun(cleanupCtx, runID); delErr != nil {
+		mu.Lock()
+		if res.CleanupErrors == nil {
+			res.CleanupErrors = make(map[string]string)
+		}
+		res.CleanupErrors[engine] = fmt.Sprintf("delete %s: %v", runID, delErr)
+		mu.Unlock()
+	}
 }
 
 func buildMatrixRunID(prefix, engine string) string {

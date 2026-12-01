@@ -152,14 +152,8 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 	if r.proposer == nil {
 		return RoundResult{}, errors.New("proposer is required")
 	}
-	if strings.TrimSpace(cfg.LedgerPath) == "" {
-		return RoundResult{}, errors.New("ledger path is required")
-	}
-	if strings.TrimSpace(cfg.Spec) == "" {
-		return RoundResult{}, errors.New("spec is required")
-	}
-	if strings.TrimSpace(cfg.SkillName) == "" {
-		return RoundResult{}, errors.New("skill name is required")
+	if err := validateRoundConfig(cfg); err != nil {
+		return RoundResult{}, err
 	}
 
 	engines := cfg.Engines
@@ -200,11 +194,7 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		candID = fmt.Sprintf("cand-%d", now.Unix())
 	}
 
-	violations := ValidateSkillDiff(proposal.Diff, DiffGuardConfig{
-		SkillName:       cfg.SkillName,
-		ForbiddenTokens: cfg.ForbiddenTokens,
-		MaxAddedLines:   cfg.MaxAddedLines,
-	})
+	violations := validateProposalDiff(proposal.Diff, cfg)
 	if len(violations) > 0 {
 		rec := CandidateRecord{
 			ID:              candID,
@@ -265,20 +255,28 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		engineScores = runGroup.EngineScores
 	}
 
+	missingEngines := findMissingGradedEngines(engines, engineScores)
+	accepted := len(missingEngines) == 0
+	rejectionReason := ""
+	if !accepted {
+		rejectionReason = "incomplete matrix: missing graded results for engines: " + strings.Join(missingEngines, ", ")
+	}
+
 	rec := CandidateRecord{
-		ID:             candID,
-		ParentID:       proposal.ParentID,
-		GitRef:         proposal.GitRef,
-		SkillName:      cfg.SkillName,
-		Hypothesis:     proposal.Hypothesis,
-		TargetFailures: proposal.TargetFailures,
-		DiffSummary:    proposal.DiffSummary,
-		EngineScores:   engineScores,
-		Accepted:       true,
-		CreatedAt:      now,
+		ID:              candID,
+		ParentID:        proposal.ParentID,
+		GitRef:          proposal.GitRef,
+		SkillName:       cfg.SkillName,
+		Hypothesis:      proposal.Hypothesis,
+		TargetFailures:  proposal.TargetFailures,
+		DiffSummary:     proposal.DiffSummary,
+		EngineScores:    engineScores,
+		Accepted:        accepted,
+		RejectionReason: rejectionReason,
+		CreatedAt:       now,
 	}
 	if err := AppendLedger(cfg.LedgerPath, rec); err != nil {
-		return RoundResult{}, fmt.Errorf("append accepted candidate: %w", err)
+		return RoundResult{}, fmt.Errorf("append candidate: %w", err)
 	}
 
 	ledger.Records = append(ledger.Records, rec)
@@ -289,6 +287,44 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		Matrix:    &matrixRes,
 		Frontier:  newFrontier,
 	}, nil
+}
+
+func validateRoundConfig(cfg RoundConfig) error {
+	if strings.TrimSpace(cfg.LedgerPath) == "" {
+		return errors.New("ledger path is required")
+	}
+	if strings.TrimSpace(cfg.Spec) == "" {
+		return errors.New("spec is required")
+	}
+	if strings.TrimSpace(cfg.SkillName) == "" {
+		return errors.New("skill name is required")
+	}
+	return nil
+}
+
+func validateProposalDiff(diff string, cfg RoundConfig) []DiffViolation {
+	if strings.TrimSpace(diff) == "" {
+		return []DiffViolation{{
+			Rule:    "empty_diff",
+			Message: "candidate diff is empty",
+		}}
+	}
+	return ValidateSkillDiff(diff, DiffGuardConfig{
+		SkillName:       cfg.SkillName,
+		ForbiddenTokens: cfg.ForbiddenTokens,
+		MaxAddedLines:   cfg.MaxAddedLines,
+	})
+}
+
+func findMissingGradedEngines(engines []string, scores map[string]EngineScore) []string {
+	var missing []string
+	for _, eng := range engines {
+		sc, ok := scores[eng]
+		if !ok || sc.TotalScenarios <= 0 {
+			missing = append(missing, eng)
+		}
+	}
+	return missing
 }
 
 func resolveArtifactsDir(configured string, perEngine map[string]string) string {
