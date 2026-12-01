@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -74,10 +75,10 @@ func (c *K8sClient) CreateRun(ctx context.Context, req model.RunRequest) (model.
 		}
 		return model.RunStatus{}, fmt.Errorf("create job %s: %w", job.Name, err)
 	}
-	return jobToRunStatus(created, "", ""), nil
+	return jobToRunStatus(created, nil, ""), nil
 }
 
-// GetRun returns the current status of an eval Job and optional runner container log tail.
+// GetRun returns the current status of an eval Job and optional container log tail.
 func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (model.RunStatus, error) {
 	if err := model.ValidateRunID(runID); err != nil {
 		return model.RunStatus{}, err
@@ -91,34 +92,57 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 		return model.RunStatus{}, fmt.Errorf("get job %s: %w", jobName, err)
 	}
 
-	var podName string
+	var pod *corev1.Pod
 	pods, err := c.cs.CoreV1().Pods(c.cfg.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "job-name=" + jobName,
 	})
 	if err != nil {
 		c.logger.WarnContext(ctx, "eval-launcher: list pods for job failed", "job", jobName, "err", err)
 	} else if len(pods.Items) > 0 {
-		podName = pods.Items[0].Name
+		pod = &pods.Items[0]
 	}
 
 	var logTail string
-	if tailLines > 0 && podName != "" {
+	if tailLines > 0 && pod != nil {
 		if tailLines > model.MaxLogTailLines {
 			tailLines = model.MaxLogTailLines
 		}
-		tail := int64(tailLines)
-		raw, logErr := c.cs.CoreV1().Pods(c.cfg.Namespace).GetLogs(podName, &corev1.PodLogOptions{
-			Container: runnerContainerName,
-			TailLines: &tail,
-		}).DoRaw(ctx)
-		if logErr != nil {
-			c.logger.WarnContext(ctx, "eval-launcher: fetch pod logs failed", "job", jobName, "pod", podName, "err", logErr)
-		} else {
-			logTail = string(raw)
+		logTail = c.fetchPodLogs(ctx, jobName, pod, int64(tailLines))
+	}
+
+	return jobToRunStatus(job, pod, logTail), nil
+}
+
+func (c *K8sClient) fetchPodLogs(ctx context.Context, jobName string, pod *corev1.Pod, tailLines int64) string {
+	container := runnerContainerName
+	tryPrevious := false
+	if !runnerHasStarted(pod) {
+		if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses, true); ok {
+			container = failingInit.Name
+			tryPrevious = failingInit.RestartCount > 0
 		}
 	}
 
-	return jobToRunStatus(job, podName, logTail), nil
+	if tryPrevious {
+		raw, err := c.cs.CoreV1().Pods(c.cfg.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{
+			Container: container,
+			TailLines: &tailLines,
+			Previous:  true,
+		}).DoRaw(ctx)
+		if err == nil && len(raw) > 0 {
+			return string(raw)
+		}
+	}
+
+	raw, logErr := c.cs.CoreV1().Pods(c.cfg.Namespace).GetLogs(pod.Name, &corev1.PodLogOptions{
+		Container: container,
+		TailLines: &tailLines,
+	}).DoRaw(ctx)
+	if logErr != nil {
+		c.logger.WarnContext(ctx, "eval-launcher: fetch pod logs failed", "job", jobName, "pod", pod.Name, "container", container, "err", logErr)
+		return ""
+	}
+	return string(raw)
 }
 
 // DeleteRun deletes an eval Job with Background propagation.
@@ -140,15 +164,31 @@ func (c *K8sClient) DeleteRun(ctx context.Context, runID string) error {
 	return nil
 }
 
-func jobToRunStatus(job *batchv1.Job, podName, logTail string) model.RunStatus {
+const (
+	maxStatusMessageLen = 256
+
+	phasePending   = "Pending"
+	phaseRunning   = "Running"
+	phaseSucceeded = "Succeeded"
+	phaseFailed    = "Failed"
+)
+
+func jobToRunStatus(job *batchv1.Job, pod *corev1.Pod, logTail string) model.RunStatus {
 	runID := job.Labels[labelEvalRunID]
 	engine := job.Labels[labelEvalEngine]
 	mode := job.Labels[labelEvalMode]
 
+	phase, msg := deriveJobPhase(job, pod)
+	var podName string
+	if pod != nil {
+		podName = pod.Name
+	}
+
 	status := model.RunStatus{
 		RunID:        runID,
 		JobName:      job.Name,
-		Phase:        deriveJobPhase(job),
+		Phase:        phase,
+		Message:      msg,
 		PodName:      podName,
 		ArtifactsDir: ArtifactsDir(runID, engine, mode),
 		LogTail:      logTail,
@@ -164,28 +204,102 @@ func jobToRunStatus(job *batchv1.Job, podName, logTail string) model.RunStatus {
 	return status
 }
 
-func deriveJobPhase(job *batchv1.Job) string {
+func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
+	failMsg := failingPodMessage(pod)
 	for _, cond := range job.Status.Conditions {
 		if cond.Status != corev1.ConditionTrue {
 			continue
 		}
 		switch cond.Type {
 		case batchv1.JobComplete:
-			return "Succeeded"
+			return phaseSucceeded, ""
 		case batchv1.JobFailed:
-			return "Failed"
+			return phaseFailed, failMsg
 		case batchv1.JobSuspended, batchv1.JobFailureTarget, batchv1.JobSuccessCriteriaMet:
 			// Non-terminal conditions; fall through to counters.
 		}
 	}
 	if job.Status.Succeeded > 0 {
-		return "Succeeded"
+		return phaseSucceeded, ""
 	}
 	if job.Status.Failed > 0 {
-		return "Failed"
+		return phaseFailed, failMsg
+	}
+	if failMsg != "" {
+		return phaseFailed, failMsg
+	}
+	if pod != nil && pod.Status.Phase == corev1.PodPending {
+		return phasePending, ""
 	}
 	if job.Status.Active > 0 {
-		return "Running"
+		return phaseRunning, ""
 	}
-	return "Pending"
+	return phasePending, ""
+}
+
+func failingPodMessage(pod *corev1.Pod) string {
+	if pod == nil {
+		return ""
+	}
+	if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses, !runnerHasStarted(pod)); ok {
+		return formatContainerFailure(failing)
+	}
+	if failing, ok := findFailingContainer(pod.Status.ContainerStatuses, false); ok {
+		return formatContainerFailure(failing)
+	}
+	return ""
+}
+
+func runnerHasStarted(pod *corev1.Pod) bool {
+	for _, st := range pod.Status.ContainerStatuses {
+		if st.Name != runnerContainerName {
+			continue
+		}
+		return st.State.Running != nil || st.State.Terminated != nil || st.RestartCount > 0
+	}
+	return false
+}
+
+func findFailingContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {
+	for _, st := range statuses {
+		if st.State.Waiting != nil && isFatalWaitingReason(st.State.Waiting.Reason) {
+			return st, true
+		}
+		if includeTerminated && st.State.Terminated != nil && st.State.Terminated.ExitCode != 0 {
+			return st, true
+		}
+	}
+	return corev1.ContainerStatus{}, false
+}
+
+func isFatalWaitingReason(reason string) bool {
+	switch reason {
+	case "CrashLoopBackOff", "ErrImagePull", "ImagePullBackOff", "CreateContainerConfigError", "InvalidImageName", "RunContainerError":
+		return true
+	default:
+		return false
+	}
+}
+
+func formatContainerFailure(st corev1.ContainerStatus) string {
+	var msg string
+	if st.State.Waiting != nil {
+		msg = st.Name + ": " + st.State.Waiting.Reason
+		if detail := strings.TrimSpace(st.State.Waiting.Message); detail != "" {
+			msg += ": " + detail
+		}
+	} else if st.State.Terminated != nil {
+		reason := st.State.Terminated.Reason
+		if reason == "" {
+			reason = "Terminated"
+		}
+		msg = fmt.Sprintf("%s: %s (exit %d)", st.Name, reason, st.State.Terminated.ExitCode)
+		if detail := strings.TrimSpace(st.State.Terminated.Message); detail != "" {
+			msg += ": " + detail
+		}
+	}
+	if len(msg) > maxStatusMessageLen {
+		return msg[:maxStatusMessageLen-3] + "..."
+	}
+	return msg
 }

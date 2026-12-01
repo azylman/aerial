@@ -342,12 +342,15 @@ func buildPostgresSidecar() corev1.Container {
 			`if [ ! -s "$PGDATA/PG_VERSION" ]; then
   initdb -D "$PGDATA" --username=postgres --auth-local=trust --auth-host=scram-sha-256
   echo "host all all 127.0.0.1/32 scram-sha-256" >> "$PGDATA/pg_hba.conf"
-  pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start
-  psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE USER pulse WITH SUPERUSER PASSWORD 'pulse';"
-  psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE pulse OWNER pulse;"
-  pg_ctl -D "$PGDATA" -m fast -w stop
 fi
-exec postgres -D "$PGDATA" -c listen_addresses='127.0.0.1'`,
+if [ ! -f "$PGDATA/.initialized" ]; then
+  pg_ctl -D "$PGDATA" -o "-c listen_addresses='' -c unix_socket_directories='/tmp'" -w start
+  psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_roles WHERE rolname = 'pulse'" | grep -q 1 || psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -c "CREATE USER pulse WITH SUPERUSER PASSWORD 'pulse';"
+  psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'pulse'" | grep -q 1 || psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE pulse OWNER pulse;"
+  pg_ctl -D "$PGDATA" -m fast -w stop
+  touch "$PGDATA/.initialized"
+fi
+exec postgres -D "$PGDATA" -c listen_addresses='127.0.0.1' -c unix_socket_directories='/tmp'`,
 		},
 		Env: []corev1.EnvVar{
 			{Name: "POSTGRES_DB", Value: postgresDBName},
