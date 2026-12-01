@@ -49,20 +49,21 @@ type (
 var (
 	NewRestateEriClient = ericlient.NewRestateEriClient
 
-	FormatChunkActiveStep            = widget.FormatChunkActiveStep
-	FindSymbolSpan                   = prompt.FindSymbolSpan
-	ResolveSymbolSpans               = prompt.ResolveSymbolSpans
-	FormatCIFailurePrompt            = prompt.FormatCIFailurePrompt
-	FormatCIRemediationResumePrompt  = prompt.FormatCIRemediationResumePrompt
-	FormatInlineCapRemediationPrompt = prompt.FormatInlineCapRemediationPrompt
-	FormatNoPRResumePrompt           = prompt.FormatNoPRResumePrompt
-	FormatActionResumePrompt         = prompt.FormatActionResumePrompt
-	FormatConflictPrompt             = prompt.FormatConflictPrompt
-	FormatDeployFailureBanner        = prompt.FormatDeployFailureBanner
-	FormatDeployFailurePrompt        = prompt.FormatDeployFailurePrompt
-	ExtractCIFailureDetails          = cilog.ExtractCIFailureDetails
-	IsWorkflowRunFailure             = cilog.IsWorkflowRunFailure
-	ExtractActionsRunID              = cilog.ExtractActionsRunID
+	FormatChunkActiveStep                 = widget.FormatChunkActiveStep
+	FindSymbolSpan                        = prompt.FindSymbolSpan
+	ResolveSymbolSpans                    = prompt.ResolveSymbolSpans
+	FormatCIFailurePrompt                 = prompt.FormatCIFailurePrompt
+	FormatCIRemediationResumePrompt       = prompt.FormatCIRemediationResumePrompt
+	FormatInlineCapRemediationPrompt      = prompt.FormatInlineCapRemediationPrompt
+	FormatNoPRResumePrompt                = prompt.FormatNoPRResumePrompt
+	FormatActionResumePrompt              = prompt.FormatActionResumePrompt
+	FormatConflictPrompt                  = prompt.FormatConflictPrompt
+	FormatConflictRemediationResumePrompt = prompt.FormatConflictRemediationResumePrompt
+	FormatDeployFailureBanner             = prompt.FormatDeployFailureBanner
+	FormatDeployFailurePrompt             = prompt.FormatDeployFailurePrompt
+	ExtractCIFailureDetails               = cilog.ExtractCIFailureDetails
+	IsWorkflowRunFailure                  = cilog.IsWorkflowRunFailure
+	ExtractActionsRunID                   = cilog.ExtractActionsRunID
 )
 
 // Executor coordinates chunk dispatch, widget sync, CI logs, prompts, and event publishing.
@@ -256,6 +257,38 @@ func ConflictRemediationDispatchID(chunkID, headSHA string) string {
 		return fmt.Sprintf("vanadis-conflict-%s-%s", cleanChunk, shortSHA)
 	}
 	return "vanadis-conflict-" + cleanChunk
+}
+
+// ConflictRemediationResumeDispatchID returns the dispatch ID for the single
+// automatic resume of a verdictless conflict-remediation turn.
+func ConflictRemediationResumeDispatchID(chunkID, headSHA string) string {
+	return ConflictRemediationDispatchID(chunkID, headSHA) + "-resume-1"
+}
+
+// ParseConflictRemediationDispatchID inverts ConflictRemediationDispatchID and
+// ConflictRemediationResumeDispatchID for chunkID. It reports ok=false for any
+// other chunk or dispatch shape; the SHA-less form yields an empty shortSHA.
+func ParseConflictRemediationDispatchID(chunkID, dispatchID string) (shortSHA string, isResume bool, ok bool) {
+	cleanChunk := strings.TrimSpace(chunkID)
+	if cleanChunk == "" {
+		return "", false, false
+	}
+	rest, hasPrefix := strings.CutPrefix(strings.TrimSpace(dispatchID), "vanadis-conflict-"+cleanChunk)
+	if !hasPrefix {
+		return "", false, false
+	}
+	if base, trimmed := strings.CutSuffix(rest, "-resume-1"); trimmed {
+		rest = base
+		isResume = true
+	}
+	if rest == "" {
+		return "", isResume, true
+	}
+	sha, hasHyphen := strings.CutPrefix(rest, "-")
+	if !hasHyphen || sha == "" || strings.Contains(sha, "-") {
+		return "", false, false
+	}
+	return sha, isResume, true
 }
 
 // IsSteerDispatchID reports whether dispatchID is a steering dispatch for chunkID.

@@ -376,6 +376,68 @@ func (f *Flow) dispatchCIRemediationResume(ctx context.Context, bld *model.Vanad
 	return nil
 }
 
+// ConflictRemediationNoOutcomeReason is the failure reason for a
+// conflict-remediation turn that ended without pushing a new commit or calling
+// fail_chunk.
+const ConflictRemediationNoOutcomeReason = "conflict_remediation_no_outcome"
+
+// HandleConflictRemediationTurnEnded resumes once or pauses the chunk when a
+// conflict-remediation turn ended verdictless and nothing moved: the chunk is
+// still in conflict status and the PR is still open on the same head SHA.
+func (f *Flow) HandleConflictRemediationTurnEnded(ctx context.Context, buildID, chunkID, dispatchID string) error {
+	if f == nil || f.Store == nil || f.Exec == nil {
+		return nil
+	}
+	shortSHA, isResume, ok := executor.ParseConflictRemediationDispatchID(chunkID, dispatchID)
+	if !ok {
+		return nil
+	}
+	bld, chunks, err := f.Store.GetBuild(ctx, buildID)
+	if err != nil {
+		return err
+	}
+	idx := FindChunkIndex(chunks, chunkID)
+	if bld == nil || idx < 0 {
+		return nil
+	}
+	chunk := chunks[idx]
+	if strings.TrimSpace(chunk.Status) != statusConflict || chunk.PRNumber <= 0 {
+		return nil
+	}
+	liveHead, liveBranch, open, err := f.Exec.LivePRHeadState(ctx, chunk.Repo, chunk.PRNumber)
+	if err != nil {
+		return err
+	}
+	if !open {
+		return nil
+	}
+	cleanLiveHead := strings.ToLower(strings.TrimSpace(liveHead))
+	if shortSHA != "" && !strings.HasPrefix(cleanLiveHead, strings.ToLower(shortSHA)) {
+		return nil
+	}
+	if shortSHA == "" && strings.TrimSpace(chunk.HeadSHA) != "" && !strings.EqualFold(strings.TrimSpace(liveHead), strings.TrimSpace(chunk.HeadSHA)) {
+		return nil
+	}
+	if !isResume {
+		return f.dispatchConflictRemediationResume(ctx, bld, chunks, chunk, liveHead, liveBranch)
+	}
+	content := fmt.Sprintf("🛑 [%s#%d] Conflict remediation turn ended without pushing a new commit or calling fail_chunk. Chunk paused for a decision.", chunk.Repo, chunk.PRNumber)
+	return f.pauseChunk(ctx, chunkID, ConflictRemediationNoOutcomeReason, content, "Conflict remediation turn ended without an outcome — awaiting a decision")
+}
+
+func (f *Flow) dispatchConflictRemediationResume(ctx context.Context, bld *model.VanadisBuild, chunks []model.VanadisChunk, chunk model.VanadisChunk, headSHA, branch string) error {
+	resumeDispatchID := executor.ConflictRemediationResumeDispatchID(chunk.ID, headSHA)
+	resumePrompt := executor.FormatConflictRemediationResumePrompt(chunk, headSHA, branch, resumeDispatchID)
+	if err := f.DispatchChunkRemediationForChunk(ctx, bld, chunk, resumeDispatchID, resumePrompt, false); err != nil {
+		return err
+	}
+	banner := fmt.Sprintf("Chunk %d conflict remediation turn ended without an outcome — automatic resume dispatched", chunk.ChunkIndex+1)
+	if _, sErr := f.Exec.SyncBuildWidget(ctx, f.Store, *bld, chunks, banner); sErr != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] sync build widget warning", "error", sErr)
+	}
+	return nil
+}
+
 func isEligibleCIRemediationChunk(chunk model.VanadisChunk, attempt int) bool {
 	return strings.TrimSpace(chunk.Status) == statusCIFailed && chunk.PRNumber > 0 && chunk.CIFailCount == attempt
 }

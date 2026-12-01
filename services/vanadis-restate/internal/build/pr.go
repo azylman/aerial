@@ -467,13 +467,7 @@ func (b *BuildObject) OnDispatchOutcome(ctx restate.ObjectContext, ev pubsub.Dis
 		return err
 	}
 	if !applied {
-		if b.executor != nil && isVerdictlessDispatchStatus(ev.Status) {
-			if _, _, _, ok := executor.ParseCIRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
-				return b.handleCIRemediationTurnEnded(ctx, ev)
-			}
-			return b.handleNoPRTurnOutcome(ctx, ev)
-		}
-		return nil
+		return b.handleUnappliedDispatchOutcome(ctx, ev)
 	}
 	rt := b.getRuntime(ctx)
 	mutation := dispatchCompletionMutation(ev)
@@ -483,14 +477,38 @@ func (b *BuildObject) OnDispatchOutcome(ctx restate.ObjectContext, ev pubsub.Dis
 	return nil
 }
 
+func (b *BuildObject) handleUnappliedDispatchOutcome(ctx restate.ObjectContext, ev pubsub.DispatchOutcomeEvent) error {
+	if b.executor == nil || !isVerdictlessDispatchStatus(ev.Status) {
+		return nil
+	}
+	if _, _, _, ok := executor.ParseCIRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
+		return b.handleCIRemediationTurnEnded(ctx, ev)
+	}
+	if _, _, ok := executor.ParseConflictRemediationDispatchID(ev.VanadisChunkID, ev.DispatchID); ok {
+		return b.handleConflictRemediationTurnEnded(ctx, ev)
+	}
+	return b.handleNoPRTurnOutcome(ctx, ev)
+}
+
 // handleCIRemediationTurnEnded pauses a PR chunk whose CI fix-up turn ended
 // without a push, RoboRev override, or fail_chunk, then reconciles so the
 // chunk failure wake fires. GitHub and store I/O run inside one journaled step.
 func (b *BuildObject) handleCIRemediationTurnEnded(ctx restate.ObjectContext, ev pubsub.DispatchOutcomeEvent) error {
+	return b.handleRemediationTurnEnded(ctx, ev, "handle-cifail-turn-ended", b.flow().HandleCIRemediationTurnEnded)
+}
+
+// handleConflictRemediationTurnEnded resumes once or pauses a PR chunk whose
+// conflict-remediation turn ended without advancing the PR head or calling
+// fail_chunk, then reconciles so the chunk failure wake fires.
+func (b *BuildObject) handleConflictRemediationTurnEnded(ctx restate.ObjectContext, ev pubsub.DispatchOutcomeEvent) error {
+	return b.handleRemediationTurnEnded(ctx, ev, "handle-conflict-turn-ended", b.flow().HandleConflictRemediationTurnEnded)
+}
+
+func (b *BuildObject) handleRemediationTurnEnded(ctx restate.ObjectContext, ev pubsub.DispatchOutcomeEvent, stepName string, fn func(context.Context, string, string, string) error) error {
 	buildID := restate.Key(ctx)
 	chunkID := strings.TrimSpace(ev.VanadisChunkID)
-	if _, err := RunJournaled(ctx, labelOnDispatchOutcome, "handle-cifail-turn-ended", func(rc restate.RunContext) (bool, error) {
-		return true, githubClientErrToTerminal(b.flow().HandleCIRemediationTurnEnded(rc, buildID, chunkID, ev.DispatchID))
+	if _, err := RunJournaled(ctx, labelOnDispatchOutcome, stepName, func(rc restate.RunContext) (bool, error) {
+		return true, githubClientErrToTerminal(fn(rc, buildID, chunkID, ev.DispatchID))
 	}); err != nil {
 		return err
 	}
