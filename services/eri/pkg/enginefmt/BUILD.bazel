@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "enginefmt",
+    srcs = ["enginefmt.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/enginefmt",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "enginefmt_test",
+    srcs = ["enginefmt_test.go"],
+    embed = [":enginefmt"],
+)

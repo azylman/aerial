@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "vanadis-nats_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-nats",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/tracing",
+        "//services/vanadis-nats/internal/app",
+        "//services/vanadis-nats/internal/config",
+    ],
+)
+
+go_binary(
+    name = "vanadis-nats",
+    embed = [":vanadis-nats_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "vanadis-nats_test",
+    srcs = ["main_test.go"],
+    embed = [":vanadis-nats_lib"],
+    deps = [
+        "//pkg/tracing",
+        "//services/vanadis-nats/internal/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

@@ -1,0 +1,45 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "delivery",
+    srcs = [
+        "reporter.go",
+        "transcribe.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/delivery",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//pkg/restatekit",
+        "//pkg/tracing",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/twilio",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)
+
+go_test(
+    name = "delivery_test",
+    srcs = [
+        "delivery_test.go",
+        "reporter_test.go",
+        "testhooks_test.go",
+    ],
+    embed = [":delivery"],
+    deps = [
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/fakes",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

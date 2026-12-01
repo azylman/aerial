@@ -1,0 +1,47 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = ["server.go"],
+    importpath = "github.com/azylman/aerial/services/haro/internal/server",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/pubsub",
+        "//pkg/tracing",
+        "//services/haro/internal/config",
+        "//services/haro/internal/dispatch",
+        "//services/haro/internal/metrics",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "//services/haro/internal/tools",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "server_test.go",
+        "server_triggers_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/k8sauthtest",
+        "//pkg/pgtest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/haro/internal/config",
+        "//services/haro/internal/metrics",
+        "//services/haro/internal/model",
+        "//services/haro/internal/store",
+        "//services/haro/internal/testutil",
+        "//services/haro/internal/tools",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

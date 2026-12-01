@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "coven_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/coven",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/coven/internal/config",
+        "//services/coven/internal/server",
+    ],
+)
+
+go_binary(
+    name = "coven",
+    embed = [":coven_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "coven_test",
+    srcs = ["main_test.go"],
+    embed = [":coven_lib"],
+    deps = ["//services/coven/internal/config"],
+)
