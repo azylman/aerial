@@ -48,6 +48,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	restateAdminURL := fs.String("restate-admin-url", getenv("RESTATE_ADMIN_URL"), "Restate admin URL")
 	restateAdvertiseURL := fs.String("restate-advertise-url", getenv("RESTATE_ADVERTISE_URL"), "Restate advertise URL")
 	authFile := fs.String("auth-file", "", "Single auth file path for active engine")
+	authRWDir := fs.String("auth-rw-dir", "", "Shared writable auth directory for codex engine")
 	sourceAerialDir := fs.String("source-aerial-dir", "/share/aerial", "Source aerial directory")
 	inner := fs.Bool("inner", false, "Internal re-exec mode inside bubblewrap")
 	workspace := fs.String("workspace", "/workspace", "Workspace directory inside sandbox")
@@ -72,6 +73,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			WorkspaceDir: *workspace,
 			OutputDir:    *outDir,
 			AuthFilePath: *authFile,
+			AuthRWDir:    *authRWDir,
 			Timeout:      *timeout,
 			SkillSHA:     *skillSHA,
 		}, sandbox.DefaultRunnerDeps())
@@ -87,6 +89,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 			OutputDir:       *outDir,
 			SourceAerialDir: *sourceAerialDir,
 			AuthFilePath:    *authFile,
+			AuthRWDir:       *authRWDir,
 			Timeout:         *timeout,
 			StackEndpoints: sandbox.StackEndpoints{
 				DatabaseURL:         *databaseURL,
