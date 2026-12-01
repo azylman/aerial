@@ -6,7 +6,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 go install github.com/tbxark/mcp-proxy@v1.1.0
 
-FROM node:22-alpine
+FROM node:26-alpine
 
 # Install tini init and curl for OPTIONS healthcheck
 RUN apk add --no-cache tini curl

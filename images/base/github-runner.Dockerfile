@@ -40,7 +40,7 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y \
     rm -rf /usr/local/rustup/toolchains/*/share/doc && \
     chmod -R a+rX /usr/local/rustup /usr/local/cargo
 
-FROM node:22-bookworm-slim AS npm-tools
+FROM node:26-bookworm-slim AS npm-tools
 
 ENV NPM_CONFIG_PREFIX=/opt/npm-global
 
@@ -168,14 +168,14 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends google-chrome-stable && \
     google-chrome --version
 
-# Pre-baked toolchain: Go 1.27.3, Rust stable, deadcode, oapi-codegen, roborev, golangci-lint, Node 22, Docker CLI + plugins
+# Pre-baked toolchain: Go 1.27.3, Rust stable, deadcode, oapi-codegen, roborev, golangci-lint, Node 26, Docker CLI + plugins
 COPY --link --from=go-builder /usr/local/go /usr/local/go
 COPY --link --from=roborev-builder /out/bin/* /usr/local/bin/
 COPY --link --from=rust-builder /usr/local/rustup /usr/local/rustup
 COPY --link --chown=1000:1000 --from=rust-builder /usr/local/cargo /usr/local/cargo
 COPY --link --from=golangci/golangci-lint:v2.15.0 /usr/bin/golangci-lint /usr/local/bin/golangci-lint
-COPY --link --from=node:22-bookworm-slim /usr/local/bin/node /usr/local/bin/node
-COPY --link --from=node:22-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --link --from=node:26-bookworm-slim /usr/local/bin/node /usr/local/bin/node
+COPY --link --from=node:26-bookworm-slim /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm && \
     ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx && \
     ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack && \
