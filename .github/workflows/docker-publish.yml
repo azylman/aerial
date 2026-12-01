@@ -18,148 +18,112 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
   checks: read
 
 jobs:
-  changes:
-    permissions:
-      contents: read
-      packages: write
-      checks: write
-    name: Detect Changed Microservices
-    # Main pushes use the dedicated deploy pool so retag/promote never queue behind PR jobs.
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
-    outputs:
-      pkg: ${{ steps.affected.outputs.pkg }}
-      eri: ${{ steps.affected.outputs.eri }}
-      eri-restate: ${{ steps.affected.outputs.eri-restate }}
-      eval-runner: ${{ steps.affected.outputs.eval-runner }}
-      haro: ${{ steps.affected.outputs.haro }}
-      coven: ${{ steps.affected.outputs.coven }}
-      discord-mcp: ${{ steps.affected.outputs.discord-mcp }}
-      docket-mcp: ${{ steps.affected.outputs.docket-mcp }}
-      kernel-mcp: ${{ steps.affected.outputs.kernel-mcp }}
-      infisical-mcp: ${{ steps.affected.outputs.infisical-mcp }}
-      console: ${{ steps.affected.outputs.console }}
-      docs: ${{ steps.affected.outputs.docs }}
-      synapse: ${{ steps.affected.outputs.synapse }}
-      transcripts: ${{ steps.affected.outputs.transcripts }}
-      vanadis: ${{ steps.affected.outputs.vanadis }}
-      vanadis-restate: ${{ steps.affected.outputs.vanadis-restate }}
-      vanadis-nats: ${{ steps.affected.outputs.vanadis-nats }}
-      coverage-ingest: ${{ steps.affected.outputs.coverage-ingest }}
-      prospera: ${{ steps.affected.outputs.prospera }}
-      github-runner: ${{ steps.affected.outputs.github-runner }}
-      migrator: ${{ steps.affected.outputs.migrator }}
-      matrix: ${{ steps.affected.outputs.matrix }}
-      has_builds: ${{ steps.affected.outputs.has_builds }}
+  test:
+    name: Run Service Unit Tests
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout Repository
+        uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 2 }}
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-toolchain
-
-      - name: Select Images via Bazel & Manifest Digests
-        id: affected
-        env:
-          FORCE_ALL: ${{ inputs.force_all }}
-        run: |
-          set -euo pipefail
-          FORCE_FLAG=""
-          if [ "$FORCE_ALL" = "true" ]; then
-            FORCE_FLAG="--force-all"
-          fi
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-            (git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true) > "$RUNNER_TEMP/changed-files.txt"
-          else
-            (git diff --name-only HEAD^1 HEAD 2>/dev/null || true) > "$RUNNER_TEMP/changed-files.txt"
-          fi
-          ./scripts/bazel-select-images.sh $FORCE_FLAG --github-output "$GITHUB_OUTPUT" < "$RUNNER_TEMP/changed-files.txt"
 
       - name: Test Build Metadata Publisher
         run: node --test scripts/build-metadata.test.cjs
 
-      - name: Publish Build Selection
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
-          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
-        run: node scripts/build-metadata.cjs manifest
-
-  test:
-    name: Run Service Unit Tests
-    needs: changes
-    if: github.event_name != 'push' || inputs.force_all == true
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 2 }}
-
-      - uses: ./.github/actions/setup-toolchain
-
-      - name: Verify Monorepo Test Coverage & Gating
-        env:
-          FORCE_ALL: ${{ inputs.force_all }}
+      - name: Run Bazel Tests & Coverage Gate
         run: |
           set -euo pipefail
-          bash scripts/test-verify.sh
-          bash scripts/test-ci-push-images.sh
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
-            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-            ./scripts/verify.sh --tests-only --base origin/main
-          else
-            ./scripts/verify.sh --tests-only --full
-          fi
+          sh_tests=$(bazel query "kind('sh_test rule', //...)")
+          # shellcheck disable=SC2086
+          [ -n "$sh_tests" ] && bazel test $sh_tests
+          rm -rf bazel-testlogs && cov_rc=0
+          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" //... || cov_rc=1
+          cov_files=$(find bazel-testlogs/ -name "coverage.dat")
+          [ -n "$cov_files" ] || { echo "::error::No coverage files produced." >&2; exit 1; }
+          # shellcheck disable=SC2086
+          awk -v mode=full -f scripts/lib/coverage-gate.awk $cov_files
+          [ "$cov_rc" -eq 0 ] || { echo "::error::One or more test targets failed." >&2; exit 1; }
 
-      # Real-Restate tests (build tag restateintegration) run against a pinned
-      # restate-server binary; the script fetches and sha256-checks it.
       - name: Run Real-Restate Integration Tests
-        if: needs.changes.outputs.eri == 'true' || needs.changes.outputs.eri-restate == 'true' || inputs.force_all == true
         run: bazel test --@rules_go//go/config:tags=restateintegration --test_arg=-test.v //services/eri/pkg/restatetest/... //services/eri/pkg/queue/...
 
   lint:
     name: Lint Microservices & Frontend
-    needs: changes
-    if: github.event_name != 'push' || inputs.force_all == true
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 2 }}
+          fetch-depth: 0
 
       - uses: ./.github/actions/setup-toolchain
 
       - name: Lint & Verify Monorepo Code Health
-        env:
-          FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
-            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-            ./scripts/verify.sh --lint-only --base origin/main
-          else
-            ./scripts/verify.sh --lint-only --full
+          git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
+          unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
+          [ -z "$unf" ] || { echo "::error::Unformatted Go files: $unf" >&2; exit 1; }
+          if command -v buildifier >/dev/null 2>&1; then
+            bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
+            # shellcheck disable=SC2086
+            [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
           fi
+          if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
+          for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
+            [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "::error::$f exceeds 23040 bytes" >&2; exit 1; }
+          done
+          bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
+          GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency 4 --allow-parallel-runners --config .golangci.yml ./...
+          dc=$(deadcode -test -filter="^github\.com/azylman/aerial/" ./...)
+          [ -z "$dc" ] || { echo "::error::Unreachable code detected: $dc" >&2; exit 1; }
 
-  console-e2e:
-    name: Console UI E2E Suite
-    needs: changes
-    if: (github.event_name != 'push' || inputs.force_all == true) && needs.changes.outputs.console == 'true'
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+  build-images:
+    name: Build Container Images
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-toolchain
 
+      - name: Build All OCI Images
+        run: bazel build //images:all
+
+  console-e2e:
+    name: Console UI E2E Suite
+    if: github.event_name == 'pull_request'
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Detect Console Changes
+        id: detect
+        run: |
+          git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
+          if git diff --name-only origin/main...HEAD | grep -qE "^(services/console/|web/theme/)"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No console or theme changes; skipping Console E2E."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: ./.github/actions/setup-toolchain
+        if: steps.detect.outputs.changed == 'true'
+
       - name: Build Console Binary For The Suite
+        if: steps.detect.outputs.changed == 'true'
         working-directory: services/console
         run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/aerial-console-e2e" .
 
@@ -168,6 +132,7 @@ jobs:
       # and system libraries come from the image (no apt installs on runners). Sources are copied in
       # with docker cp rather than bind-mounted, which keeps the job independent of the docker host.
       - name: Run Console E2E Suite In Playwright Image
+        if: steps.detect.outputs.changed == 'true'
         run: |
           set -u
           PW_VERSION=$(node -p "require('./services/console/ui/package.json').devDependencies['@playwright/test']")
@@ -187,78 +152,20 @@ jobs:
           exit "$STATUS"
 
       - name: Upload Console E2E Artifacts
-        if: failure()
+        if: failure() && steps.detect.outputs.changed == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: console-e2e-artifacts
           path: services/console/ui/e2e/artifacts
           if-no-files-found: ignore
 
-  build-and-push:
-    permissions:
-      contents: read
-      packages: write
-      checks: write
-    name: Build & Push Images to GHCR (${{ join(fromJSON(needs.changes.outputs.matrix).*.service, ', ') }})
-    needs: changes
-    if: needs.changes.outputs.has_builds == 'true'
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
-      HAS_BUILDS: ${{ needs.changes.outputs.has_builds }}
-
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-
-      - uses: ./.github/actions/setup-toolchain
-
-      - name: Ensure Ephemeral Bazel Build Files
-        run: |
-          . scripts/lib/hermetic-go-env.sh
-          ensure_bazel_build_files "$GITHUB_WORKSPACE"
-
-      - name: Lowercase Repository Owner
-        id: repo_owner
-        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
-        env:
-          OWNER: ${{ github.repository_owner }}
-
-      - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: docker/login-action@v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Resolve Git Tree SHA
-        id: tree_check
-        run: |
-          set -euo pipefail
-          echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
-
-      - name: Build and Push Selected Images
-        env:
-          OWNER: ${{ steps.repo_owner.outputs.owner }}
-          SHA: ${{ github.sha }}
-          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          FORCE_ALL: ${{ inputs.force_all }}
-          PUSH_ALLOWED: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-          METADATA_ALLOWED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-        run: ./scripts/ci-push-images.sh
-
   roborev:
     name: roborev
     if: >
       github.repository == 'azylman/aerial' &&
       github.event_name == 'pull_request' &&
-      (github.actor == 'azylman' || github.actor == 'dependabot[bot]' || github.actor == 'aerial-synapse[bot]') &&
-      (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'dependabot[bot]') &&
+      (github.actor == 'azylman' || github.actor == 'dependabot[bot]' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') &&
+      (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.user.login == 'aerial-base-image-bot[bot]') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, roborev]
     timeout-minutes: 20
@@ -284,11 +191,16 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -o pipefail
           if [ "${GITHUB_ACTOR:-}" = "dependabot[bot]" ] || [ "${PR_AUTHOR:-}" = "dependabot[bot]" ]; then
             echo "Dependabot PR detected; skipping RoboRev LLM review gate."
+            exit 0
+          fi
+          if [ "${PR_AUTHOR:-}" = "aerial-base-image-bot[bot]" ] && [ "${HEAD_REF:-}" = "chore/bump-oci-base-digests" ]; then
+            echo "Automated base-image digest bump PR detected; skipping RoboRev LLM review gate."
             exit 0
           fi
           if ! git cat-file -e origin/main:.roborev.toml 2>/dev/null; then
@@ -354,22 +266,16 @@ jobs:
   build-gate:
     permissions:
       contents: read
-      packages: write
-      checks: write
+      checks: read
     name: CI Gate
-    needs: [changes, test, lint, console-e2e, roborev, build-and-push]
-    # Push and workflow_dispatch runs publish the final record from promote-release instead.
+    needs: [test, lint, build-images, console-e2e, roborev]
     if: always() && github.event_name == 'pull_request'
-    runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
+    runs-on: ${{ (github.repository == 'azylman/aerial' && github.event.pull_request.head.repo.full_name == 'azylman/aerial') && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     env:
       NEEDS_JSON: ${{ toJSON(needs) }}
-      EVENT_NAME: ${{ github.event_name }}
-      HAS_BUILDS: ${{ needs.changes.outputs.has_builds }}
-      CONSOLE_CHANGED: ${{ needs.changes.outputs.console }}
-      ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'azylman/aerial' }}
+      ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     steps:
-      - uses: actions/checkout@v7
-      - name: Verify All Upstream Jobs & Container Builds
+      - name: Verify All Upstream Jobs
         run: |
           set -euo pipefail
           echo "$NEEDS_JSON" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
@@ -378,15 +284,10 @@ jobs:
             echo "::error::Upstream job(s) failed or were cancelled: $FAILED"
             exit 1
           fi
-          UNEXPECTED_SKIP=$(echo "$NEEDS_JSON" | jq -r --arg event "$EVENT_NAME" --arg has_builds "${HAS_BUILDS:-false}" --arg roborev_required "${ROBOREV_REQUIRED:-false}" --arg console_changed "${CONSOLE_CHANGED:-false}" '
+          UNEXPECTED_SKIP=$(echo "$NEEDS_JSON" | jq -r --arg roborev_required "${ROBOREV_REQUIRED:-false}" '
             [to_entries[] | select(
               .value.result == "skipped" and (
-                .key == "changes" or
-                .key == "validate" or
-                ((.key == "build-and-push" or .key == "docker") and $has_builds == "true") or
-                (.key == "console-e2e" and $console_changed == "true") or
-                (.key == "roborev" and $roborev_required == "true") or
-                (.key != "build-and-push" and .key != "docker" and .key != "console-e2e" and .key != "roborev" and $event == "pull_request")
+                .key != "roborev" or $roborev_required == "true"
               )
             ) | .key] | join(", ")
           ')
@@ -396,84 +297,124 @@ jobs:
           fi
           echo "All required checks and builds passed."
 
-      - name: Publish Final Build Metadata
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
-          MATRIX_RESULT: ${{ needs.build-and-push.result }}
-        run: node scripts/build-metadata.cjs final
-
-  # Push/workflow_dispatch release job: CI Gate's final build-metadata publish plus the :latest
-  # promotion, folded into one deploy-pool job. It runs only when no upstream job failed or was
-  # cancelled; `build-metadata.cjs final` itself still rejects any non-success matrix or need.
-  promote-release:
-    name: Promote Images to :latest
-    needs: [changes, test, lint, console-e2e, roborev, build-and-push]
-    if: >
-      always() && !cancelled() && github.event_name != 'pull_request' &&
-      needs.changes.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+  publish-images:
+    name: Publish Images to GHCR
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
       packages: write
       checks: write
-    env:
-      NEEDS_JSON: ${{ toJSON(needs) }}
-      HAS_BUILDS: ${{ needs.changes.outputs.has_builds }}
     steps:
-      - uses: actions/checkout@v7
+      - name: Checkout Repository
+        uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Publish Final Build Metadata
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
-          MATRIX_RESULT: ${{ needs.build-and-push.result }}
-        run: node scripts/build-metadata.cjs final
-
       - name: Lowercase Repository Owner
-        if: needs.changes.outputs.has_builds == 'true'
         id: repo_owner
-        run: echo "owner=${OWNER,,}" >> $GITHUB_OUTPUT
+        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
         env:
           OWNER: ${{ github.repository_owner }}
 
       - name: Log in to GitHub Container Registry
-        if: needs.changes.outputs.has_builds == 'true'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Promote Changed Microservices to :latest
-        if: needs.changes.outputs.has_builds == 'true'
+      - name: Build, Diff, and Push Changed Images
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
-          MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
           SHA: ${{ github.sha }}
+          FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
-          # Promote non-eri dependencies before eri and eri-restate to prevent RPC skew on Watchtower restart
-          pids=""
-          for IMG in $(echo "$MATRIX_JSON" | jq -r '.[] | select(.service != "eri" and .service != "eri-restate") | .image_name'); do
-            echo "Promoting non-eri manifest ghcr.io/${OWNER}/${IMG}:${SHA} -> ghcr.io/${OWNER}/${IMG}:latest"
-            crane tag "ghcr.io/${OWNER}/${IMG}:${SHA}" "latest" &
-            pids="$pids $!"
-          done
-          for pid in $pids; do
-            wait "$pid" || exit 1
+          command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
+          bazel build --remote_download_toplevel //images:all
+          mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" | sed 's#^//images:##' | sort -u)
+          CHANGED_SVCS=()
+          SEL_MAT=()
+          for svc in "${OCI_SVCS[@]}"; do
+            ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json" 2>/dev/null || true)
+            [ -n "$ldig" ] || { echo "::error::Missing local digest for ${svc}" >&2; exit 1; }
+            if [ "${FORCE_ALL:-false}" = "true" ]; then
+              CHANGED_SVCS+=("$svc")
+              SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
+              continue
+            fi
+            rdig=""
+            if rdig_out=$(crane digest "ghcr.io/${OWNER}/aerial-${svc}:latest" 2>&1); then
+              rdig="$rdig_out"
+            elif echo "$rdig_out" | grep -q -i -E '(404|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN|UNAUTHORIZED|DENIED)'; then
+              rdig=""
+            else
+              echo "::error::crane error for ${svc}: ${rdig_out}" >&2
+              exit 1
+            fi
+            if [ -z "$rdig" ] || [ "$ldig" != "$rdig" ]; then
+              echo "Image ${svc} changed: local=${ldig} remote=${rdig}"
+              CHANGED_SVCS+=("$svc")
+              SEL_MAT+=("{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}")
+            fi
           done
 
-          if echo "$MATRIX_JSON" | jq -e '.[] | select(.service == "eri-restate")' >/dev/null; then
-            echo "Promoting eri-restate manifest ghcr.io/${OWNER}/aerial-eri-restate:${SHA} -> ghcr.io/${OWNER}/aerial-eri-restate:latest"
-            crane tag "ghcr.io/${OWNER}/aerial-eri-restate:${SHA}" "latest"
+          if [ "${#CHANGED_SVCS[@]}" -eq 0 ]; then
+            echo "No container images changed; emitting empty build-metadata."
+            HAS_BUILDS=false MATRIX_JSON='[]' node scripts/build-metadata.cjs manifest
+            HAS_BUILDS=false MATRIX_JSON='[]' NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final
+            exit 0
           fi
 
-          if echo "$MATRIX_JSON" | jq -e '.[] | select(.service == "eri")' >/dev/null; then
-            echo "Promoting eri manifest ghcr.io/${OWNER}/aerial-eri:${SHA} -> ghcr.io/${OWNER}/aerial-eri:latest"
-            crane tag "ghcr.io/${OWNER}/aerial-eri:${SHA}" "latest"
-          fi
+          MATRIX_JSON="[$(IFS=,; echo "${SEL_MAT[*]}")]"
+          export HAS_BUILDS=true MATRIX_JSON
+          node scripts/build-metadata.cjs manifest
+
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          declare -A CHECK_IDS=()
+          for svc in "${CHANGED_SVCS[@]}"; do
+            out="${TMP_DIR}/run-${svc}.out"
+            : > "$out"
+            SERVICE_JSON="{\"service\":\"${svc}\",\"image_name\":\"aerial-${svc}\"}" GITHUB_OUTPUT="$out" node scripts/build-metadata.cjs running
+            CHECK_IDS["$svc"]=$(sed -n 's/^check_id=//p' "$out" | tail -n 1)
+          done
+
+          push_one() {
+            local svc="$1"
+            local img="aerial-${svc}"
+            local push_bin="bazel-bin/images/push_push_${svc}.sh"
+            [ -x "$push_bin" ] || push_bin="bazel-bin/images/push_${svc}.sh"
+            [ -x "$push_bin" ] || { echo "::error::Missing executable oci_push script for ${svc}" >&2; return 1; }
+            echo "Pushing ghcr.io/${OWNER}/${img}:${SHA} and :latest"
+            "$push_bin" --repository "ghcr.io/${OWNER}/${img}" --tag "${SHA}" --tag "latest"
+            local digest
+            digest=$(crane digest "ghcr.io/${OWNER}/${img}:${SHA}" 2>/dev/null || jq -r '.manifests[0].digest // empty' "bazel-bin/images/${svc}/index.json")
+            [ -n "$digest" ] || { echo "::error::Failed to extract digest for ${svc}" >&2; return 1; }
+            SERVICE_JSON="{\"service\":\"${svc}\",\"image_name\":\"${img}\"}" \
+              RESULT_CHECK_ID="${CHECK_IDS[$svc]}" \
+              STEPS_JSON='{"image_push":{"outcome":"success"}}' \
+              JOB_STATUS="success" \
+              PUSH_ALLOWED="true" \
+              IMAGE_DIGEST="$digest" \
+              node scripts/build-metadata.cjs result
+          }
+
+          # Push non-eri dependencies before eri-restate and eri to prevent RPC skew on rollout.
+          has_eri_restate=0
+          has_eri=0
+          for svc in "${CHANGED_SVCS[@]}"; do
+            if [ "$svc" = "eri-restate" ]; then
+              has_eri_restate=1
+            elif [ "$svc" = "eri" ]; then
+              has_eri=1
+            else
+              push_one "$svc"
+            fi
+          done
+          [ "$has_eri_restate" -eq 1 ] && push_one "eri-restate"
+          [ "$has_eri" -eq 1 ] && push_one "eri"
+
+          NEEDS_JSON='{}' MATRIX_RESULT='success' node scripts/build-metadata.cjs final

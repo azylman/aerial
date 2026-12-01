@@ -49,5 +49,4 @@ PR_DESCRIPTION.md
 # Bazel
 /bazel-*
 /.bazel-stage/
-!/scripts/bazel-select-images.sh
 
