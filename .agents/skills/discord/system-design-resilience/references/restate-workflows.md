@@ -98,7 +98,7 @@ Go map iteration order is randomized by design.
 ### 2.6 Pointer vs. Value in `restate.Get`
 - `restate.Get[*T](ctx, key)`: Returns a pointer `*T` (nil if the key is unset without unmarshaling an empty struct). Preferred for optional state models.
 - `restate.Get[T](ctx, key)`: Returns a value `T` (zero value if unset).
-- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads.
+- Use `restate.Void{}` as the request or response type for handlers that take or return empty payloads, **with one HTTP ingress caveat**: when an HTTP-invoked Restate handler declares `restate.Void` as its input, Restate ingress rejects requests carrying a body or `Content-Type: application/json` with HTTP `400` (`Expected body and content-type to be empty`). Either declare a JSON struct request type (even an empty struct like `type CancelRequest struct{}`) on HTTP-invoked handlers so callers can send `{}` with `Content-Type: application/json`, or omit both request body and `Content-Type` header when invoking a `restate.Void` handler over HTTP ingress.
 
 ---
 
