@@ -1,0 +1,36 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "ericlient",
+    srcs = [
+        "client.go",
+        "restate_client.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/ericlient",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/eriwire",
+        "//pkg/progresscard",
+        "//pkg/tracing",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)
+
+go_test(
+    name = "ericlient_test",
+    srcs = [
+        "client_test.go",
+        "restate_agent_client_test.go",
+        "restate_client_test.go",
+    ],
+    embed = [":ericlient"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/restateingresstest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

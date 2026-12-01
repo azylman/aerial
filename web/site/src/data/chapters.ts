@@ -610,7 +610,7 @@ ORDER BY score DESC;`,
     number: 6,
     title: 'Security & Defense-in-Depth Guardrails',
     summary:
-      'Pre-tool repository protection, child-process secret scrubbing, compiled Go hook-guard interceptors, multi-layer telemetry redaction, and administrator privilege enforcement.',
+      'Loopback GitHub egress and fail-closed git push scanning, read-only repository protection, child-process secret scrubbing, compiled Go hook-guard interceptors, telemetry redaction, and administrator privilege enforcement.',
     sections: [
       {
         id: 'filesystem-immutability',
@@ -635,6 +635,23 @@ ORDER BY score DESC;`,
 
 # In-place modifications to /share/ are intercepted and denied by hook-guard`,
           },
+        ],
+      },
+      {
+        id: 'github-push-proxy',
+        title: 'Loopback GitHub Egress & Fail-Closed Git Push Proxy',
+        lead:
+          'Agent subprocesses never receive a GitHub token; a pod-local loopback proxy injects credentials in memory and scans every outbound git packfile and API write for secrets.',
+        paragraphs: [
+          'Rather than exposing a GitHub Personal Access Token to agent shells or git configuration files, Aerial routes outbound GitHub REST API calls, git smart-HTTP traffic, and container registry token requests through a pod-local loopback proxy. Credentials stay inside the parent process and are attached only to upstream Authorization headers in memory.',
+          'Before forwarding any git-receive-pack push to GitHub, the proxy unpacks the incoming packfile, resolves blobs and git deltas against upstream objects when needed, and scans the contents for secret patterns and registered credentials. Repository visibility checks and unresolved objects fail closed, blocking the push with an actionable side-band error before any secret leaves the cluster.',
+          'The same secret scanner inspects outbound GitHub REST API writes, while container registry token requests are restricted strictly to pull-only repository scopes.',
+        ],
+        bullets: [
+          'Loopback-Only Credential Injection: Agent shells never hold GitHub tokens in environment variables or on disk.',
+          'Fail-Closed Packfile Scanning: Unpacks git blobs and deltas on every push and blocks secret matches before egress.',
+          'API Write Inspection: Scans outbound GitHub REST API write payloads with the same secret guard.',
+          'Pull-Only Registry Tokens: Restricts container registry token requests to read-only pull scopes.',
         ],
       },
       {

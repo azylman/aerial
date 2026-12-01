@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "hermetictest",
+    srcs = ["hermetictest.go"],
+    importpath = "github.com/azylman/aerial/pkg/hermetictest",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "hermetictest_test",
+    srcs = ["hermetictest_test.go"],
+    embed = [":hermetictest"],
+    deps = [
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

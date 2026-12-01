@@ -1,0 +1,22 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "discordutil",
+    srcs = [
+        "discordutil.go",
+        "tokens.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/discordutil",
+    visibility = ["//visibility:public"],
+    deps = ["//pkg/agent"],
+)
+
+go_test(
+    name = "discordutil_test",
+    srcs = [
+        "discordutil_test.go",
+        "tokens_test.go",
+    ],
+    embed = [":discordutil"],
+)

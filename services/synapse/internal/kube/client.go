@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -132,34 +131,7 @@ func (c *Client) KubeJSON(ctx context.Context, method, path, contentType string,
 	if c.kubeAPIServer == "" {
 		return nil, errors.New("kube api server not configured")
 	}
-	var reqBody io.Reader
-	if body != nil {
-		reqBody = bytes.NewReader(body)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.kubeAPIServer+path, reqBody)
-	if err != nil {
-		return nil, fmt.Errorf("create kube %s %s request: %w", method, path, err)
-	}
-	req.Header.Set("Accept", "application/json")
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	if token := c.getKubeToken(); token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := c.apiClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("kube %s %s request failed: %w", method, path, err)
-	}
-	defer resp.Body.Close()
-	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	if err != nil {
-		return nil, fmt.Errorf("read kube %s %s response: %w", method, path, err)
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("kube %s %s returned status %d: %s", method, path, resp.StatusCode, truncateKubeBody(respBody))
-	}
-	return respBody, nil
+	return k8sauth.DoJSON(ctx, c.apiClient, method, c.kubeAPIServer+path, contentType, c.getKubeToken(), body, 64<<20)
 }
 
 func truncateKubeBody(body []byte) string {
@@ -168,10 +140,6 @@ func truncateKubeBody(body []byte) string {
 		return string(body[:maxLen]) + "..."
 	}
 	return string(body)
-}
-
-func isKubeNotFound(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "returned status 404:")
 }
 
 func kustomizationSelector(ref model.FluxKustomizationRef) url.Values {
@@ -217,7 +185,7 @@ func (c *Client) ListKustomizationWorkloads(ctx context.Context, ref model.FluxK
 	for _, k := range rolloutWorkloadKinds {
 		body, err := c.KubeJSON(ctx, http.MethodGet, k.Path+"?"+query.Encode(), "", nil)
 		if err != nil {
-			if isKubeNotFound(err) {
+			if k8sauth.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("list %s workloads: %w", ref.Name, err)
@@ -259,7 +227,7 @@ func (c *Client) ListWorkloadImages(ctx context.Context) ([]model.WorkloadImageR
 	for _, path := range workloadListPaths {
 		body, err := c.KubeJSON(ctx, http.MethodGet, path, "", nil)
 		if err != nil {
-			if isKubeNotFound(err) {
+			if k8sauth.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("list workloads: %w", err)

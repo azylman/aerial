@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "k8sauth",
+    srcs = [
+        "apiclient.go",
+        "auth.go",
+        "cache.go",
+        "transport.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/k8sauth",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "k8sauth_test",
+    srcs = [
+        "apiclient_test.go",
+        "auth_test.go",
+        "ca_env_test.go",
+        "goleak_test.go",
+        "middleware_test.go",
+        "transport_test.go",
+    ],
+    embed = [":k8sauth"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/k8sauthtest",
+    ],
+)

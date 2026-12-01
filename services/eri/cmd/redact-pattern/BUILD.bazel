@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "redact-pattern_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/eri/cmd/redact-pattern",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/sanitizer",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_binary(
+    name = "redact-pattern",
+    embed = [":redact-pattern_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "redact-pattern_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":redact-pattern_lib"],
+    deps = [
+        "@in_gopkg_yaml_v3//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)
