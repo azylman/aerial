@@ -70,6 +70,12 @@ func WithDiscordSessionHydrator(fn func(context.Context, *discordgo.Session, dis
 	}
 }
 
+func WithBazelDownloaderConfigPath(path string) AppOption {
+	return func(o *appOptions) {
+		o.bazelDownloaderCfgPath = &path
+	}
+}
+
 func TestNewEriRestateServer(t *testing.T) {
 	t.Parallel()
 
@@ -499,6 +505,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfg),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 		WithLLMFunc(func(ctx context.Context, model, prompt string) (string, error) {
 			return "test", nil
 		}),
@@ -523,6 +530,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfgWithTokens),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 		WithDiscordSessionHydrator(func(context.Context, *discordgo.Session, discord.HydrateOptions) func() {
 			return func() {}
 		}),
@@ -545,6 +553,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfgBadSync),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 
@@ -561,6 +570,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(config.NewFromData(nil)),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 
@@ -582,6 +592,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithStore(fakeStore, nil),
 		WithAppConfig(appCfg),
 		WithDaemonSpawner(&dummySpawner{}),
+		WithBazelDownloaderConfigPath(""),
 	)
 	assert.NoError(t, err)
 	assert.Contains(t, logBuf.String(), "Warning starting postgres socket proxy")
@@ -798,7 +809,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		HealthPort:  "14028",
 		AgentName:   "aerial-test",
 	}
-	err := RunApp(ctx, cfgInvalidRestate, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+	err := RunApp(ctx, cfgInvalidRestate, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "listen on restate port")
 
@@ -808,7 +819,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		HealthPort:  "-1",
 		AgentName:   "aerial-test",
 	}
-	err = RunApp(ctx, cfgInvalidHealth, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+	err = RunApp(ctx, cfgInvalidHealth, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 	assert.Error(t, err)
 	assert.Contains(t, err.Error(), "listen on health port")
 }
@@ -828,7 +839,7 @@ func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
 			AgentName:   "aerial-test",
 		}
 
-		err := RunApp(t.Context(), cfg, WithAppConfig(appCfg))
+		err := RunApp(t.Context(), cfg, WithAppConfig(appCfg), WithBazelDownloaderConfigPath(""))
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "failed to initialize database")
 	})
@@ -880,7 +891,7 @@ func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
 			cancel()
 		}()
 
-		err := RunApp(ctx, cfg, WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}))
+		err := RunApp(ctx, cfg, WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
 		require.NoError(t, err)
 	})
 }
@@ -1456,32 +1467,30 @@ func TestEnsureBazelDownloaderConfig(t *testing.T) {
 
 	t.Run("edge and error branches", func(t *testing.T) {
 		t.Parallel()
-		assert.NoError(t, ensureBazelDownloaderConfig("", "", "/etc/bazel-downloader.cfg"))
-		assert.NoError(t, ensureBazelDownloaderConfig(t.TempDir(), "", ""))
-
 		tmpDir := t.TempDir()
+		cfgPath := filepath.Join(tmpDir, "bazel-downloader.cfg")
+		require.NoError(t, os.WriteFile(cfgPath, []byte("rewrite x y\n"), 0o644))
+		// Empty homeDir must be a no-op even when downloaderCfgPath exists and dockerConfigDir is empty.
+		require.NoError(t, ensureBazelDownloaderConfig("", filepath.Join(tmpDir, "empty-docker"), cfgPath))
 		homeDir := filepath.Join(tmpDir, "home")
 		require.NoError(t, os.MkdirAll(filepath.Join(homeDir, ".docker"), 0o755))
 		require.NoError(t, os.WriteFile(filepath.Join(homeDir, ".docker", "config.json"), []byte(`{}`), 0o600))
-		cfgPath := filepath.Join(tmpDir, "bazel-downloader.cfg")
-		require.NoError(t, os.WriteFile(cfgPath, []byte("rewrite x y\n"), 0o644))
 		require.NoError(t, ensureBazelDownloaderConfig(homeDir, "", cfgPath))
-
+		_, statErr := os.Stat(filepath.Join(homeDir, ".bazelrc"))
+		assert.True(t, os.IsNotExist(statErr))
 		regularFile := filepath.Join(tmpDir, "file")
 		require.NoError(t, os.WriteFile(regularFile, []byte("x"), 0o644))
 		assert.Error(t, ensureBazelDownloaderConfig(tmpDir, "", filepath.Join(regularFile, "cfg")))
 		assert.Error(t, ensureBazelDownloaderConfig(tmpDir, regularFile, cfgPath))
 		assert.Error(t, ensureBazelDownloaderConfig(regularFile, filepath.Join(tmpDir, "docker"), cfgPath))
-
 		homeDirWithDir := filepath.Join(tmpDir, "home-dir-bazelrc")
 		require.NoError(t, os.MkdirAll(filepath.Join(homeDirWithDir, ".bazelrc"), 0o755))
 		assert.Error(t, ensureBazelDownloaderConfig(homeDirWithDir, filepath.Join(tmpDir, "docker"), cfgPath))
-
 		roHome := filepath.Join(tmpDir, "ro-home")
 		require.NoError(t, os.MkdirAll(roHome, 0o555))
 		t.Cleanup(func() { _ = os.Chmod(roHome, 0o755) })
 		assert.Error(t, ensureBazelDownloaderConfig(roHome, filepath.Join(tmpDir, "docker"), cfgPath))
-
-		configureBazelDownloader(func(string) string { return "" }, filepath.Join(regularFile, "cfg"))
+		badCfgPath := filepath.Join(regularFile, "cfg")
+		configureBazelDownloader(func(string) string { return "" }, &badCfgPath)
 	})
 }

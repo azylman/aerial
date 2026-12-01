@@ -238,6 +238,7 @@ type appOptions struct {
 	llmFn                  runner.LLMFunc
 	appConfig              *config.Config
 	discordSessionHydrator func(context.Context, *discordgo.Session, discord.HydrateOptions) func()
+	bazelDownloaderCfgPath *string
 }
 
 func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string) {
@@ -433,7 +434,7 @@ const defaultBazelDownloaderCfgPath = "/etc/bazel-downloader.cfg"
 func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath string) error {
 	homeDir = strings.TrimSpace(homeDir)
 	downloaderCfgPath = strings.TrimSpace(downloaderCfgPath)
-	if homeDir == "" || downloaderCfgPath == "" {
+	if homeDir == "" {
 		return nil
 	}
 	if _, err := os.Stat(downloaderCfgPath); err != nil {
@@ -479,7 +480,14 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 	return nil
 }
 
-func configureBazelDownloader(getenv func(string) string, downloaderCfgPath string) {
+func configureBazelDownloader(getenv func(string) string, overrideCfgPath *string) {
+	downloaderCfgPath := defaultBazelDownloaderCfgPath
+	if overrideCfgPath != nil {
+		downloaderCfgPath = *overrideCfgPath
+	}
+	if downloaderCfgPath == "" {
+		return
+	}
 	homeDir := strings.TrimSpace(getenv("HOME"))
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
@@ -511,7 +519,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	cur := appCfg.Current()
 	config.RegisterConfigTokens(appCfg)
-	configureBazelDownloader(os.Getenv, defaultBazelDownloaderCfgPath)
+	configureBazelDownloader(os.Getenv, appOpts.bazelDownloaderCfgPath)
 
 	if socketPath := strings.TrimSpace(cfg.PostgresSocketPath); socketPath != "" {
 		stopPGProxy, proxyErr := pgproxy.Start(ctx, pgproxy.Options{

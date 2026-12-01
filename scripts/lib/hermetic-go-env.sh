@@ -21,7 +21,7 @@ ensure_bazel_build_files() {
     [ -f "$root/MODULE.bazel" ] && ! command -v bazel >/dev/null 2>&1 && { echo "🚨 [Aerial] Error: bazel is required when MODULE.bazel is present" >&2; return 1; }
     [ ! -f "$root/MODULE.bazel" ] && return 0
 
-    if [ ! -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" ] && curl -fsS --connect-timeout 1 -m 2 http://127.0.0.1:4028/healthz >/dev/null 2>&1; then
+    if [ ! -f /etc/bazel-downloader.cfg ] && [ ! -f "${DOCKER_CONFIG:-$HOME/.docker}/config.json" ] && curl -fsS --connect-timeout 1 -m 2 http://127.0.0.1:4028/healthz >/dev/null 2>&1; then
         echo 'rewrite https://ghcr.io/token(.*) http://127.0.0.1:4028/internal/github-ghcr-token$1' > /tmp/aerial-bazel-downloader.cfg
         mkdir -p "$HOME"
         grep -qF 'aerial-bazel-downloader.cfg' "$HOME/.bazelrc" 2>/dev/null || echo 'common --downloader_config=/tmp/aerial-bazel-downloader.cfg' >> "$HOME/.bazelrc"

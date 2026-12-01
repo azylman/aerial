@@ -23,7 +23,7 @@ elif [ "$MODE" = "diff" ]; then
     else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
 NEEDS_BAZEL=0
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(\.go$|^go\.(mod|sum)$|^MODULE\.bazel|\.(bazel|bzl)$|^(build|scripts|testdata|images|web/theme|services|mcp|pkg|evals|k8s|rules|\.agents|\.github)/|^\.bazel(rc|version)$|^\.golangci\.ya?ml$|^\.code-health-baseline\.json$|(^|/)(package\.json|Cargo\.toml|pyproject\.toml)$)'; then NEEDS_BAZEL=1; ensure_bazel_build_files "$REPO_ROOT"; fi
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(\.go$|^go\.(mod|sum)$|^MODULE\.bazel|\.(bazel|bzl)$|^(build|scripts|testdata|images|web/theme|services|mcp|pkg|evals|k8s|rules|\.agents|\.github)/|^\.bazel(rc|version)$|^\.golangci\.ya?ml$|^\.code-health-baseline\.json$|(^|/)(package\.json|Cargo\.toml|pyproject\.toml)$)'; then NEEDS_BAZEL=1; ensure_bazel_build_files "$REPO_ROOT"; stale_build=$({ git diff --name-only -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; git ls-files --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; } | sort -u || true); [ -z "$stale_build" ] || { echo "🚨 [Aerial Verify] Stale BUILD.bazel files detected; stage the regenerated files: $stale_build" >&2; exit 1; }; fi
 if [ "$RUN_LINT" -eq 1 ]; then
     if [ "$MODE" = "full" ]; then
         unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
