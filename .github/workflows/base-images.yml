@@ -158,12 +158,21 @@ jobs:
     name: Bump MODULE.bazel Base Image Digests
     needs: [changes, build]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.result == 'success'
+    environment: base-image-release
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
       packages: read
     runs-on: [self-hosted, deploy]
     steps:
+      - name: Mint Scoped GitHub App Token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ secrets.AERIAL_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.AERIAL_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -184,7 +193,7 @@ jobs:
           REPO: ${{ github.repository }}
           MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
           SHA: ${{ github.sha }}
-          AERIAL_BOT_TOKEN: ${{ secrets.AERIAL_BOT_TOKEN }}
+          AERIAL_BOT_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
@@ -226,10 +235,11 @@ jobs:
             exit 0
           fi
 
-          # Use a dedicated Actions secret (deploy runners deliberately strip GITHUB_PAT)
-          # so the created/updated PR triggers required CI workflows and auto-merge.
+          # Minted by actions/create-github-app-token from the main-only base-image-release
+          # environment so the created/updated PR triggers required CI checks and auto-merge,
+          # with automatic post-job token revocation.
           if [ -z "${AERIAL_BOT_TOKEN:-}" ]; then
-            echo "::error::AERIAL_BOT_TOKEN secret is required to open an auto-merging MODULE.bazel digest bump PR."
+            echo "::error::Failed to mint GitHub App token; configure AERIAL_BOT_APP_CLIENT_ID and AERIAL_BOT_APP_PRIVATE_KEY in the base-image-release environment."
             exit 1
           fi
           TOKEN="$AERIAL_BOT_TOKEN"
