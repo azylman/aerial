@@ -42,12 +42,18 @@ type natsEventPublisher struct {
 	dialJS        func(string) (jsClient, func(), error)
 }
 
-// NewNATSEventPublisher constructs an EventPublisher targeting RELEASE_EVENTS on natsURL.
-func NewNATSEventPublisher(natsURL string) EventPublisher {
+// NewNATSEventPublisher constructs an EventPublisher targeting streamName/subjectPrefix on natsURL.
+func NewNATSEventPublisher(natsURL, streamName, subjectPrefix string) EventPublisher {
+	if streamName == "" {
+		streamName = releaseEventsStream
+	}
+	if subjectPrefix == "" {
+		subjectPrefix = releaseEventsSubjectPrefix
+	}
 	return &natsEventPublisher{
 		natsURL:       natsURL,
-		streamName:    releaseEventsStream,
-		subjectPrefix: releaseEventsSubjectPrefix,
+		streamName:    streamName,
+		subjectPrefix: subjectPrefix,
 	}
 }
 

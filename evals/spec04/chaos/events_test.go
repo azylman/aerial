@@ -122,7 +122,7 @@ func TestNATSEventPublisher_ErrorsAndConstructor(t *testing.T) {
 	t.Parallel()
 
 	ctx := t.Context()
-	p := NewNATSEventPublisher("nats://127.0.0.1:1")
+	p := NewNATSEventPublisher("nats://127.0.0.1:1", "", "")
 	if err := p.EnsureStream(ctx); err == nil {
 		t.Fatal("expected EnsureStream dial error against closed port")
 	}

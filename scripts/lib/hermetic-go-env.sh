@@ -14,7 +14,7 @@ discover_go_services() {
     bazel query "kind('go_library|go_binary|go_test', //...)" 2>/dev/null | sed -E 's#^//([^:]+):.*#\1#' | awk -F/ '$1=="pkg"{print "pkg"} ($1=="services"||$1=="mcp"||$1=="scripts"||$1=="evals")&&NF>=2{print $1"/"$2}' | sort -u | tr '\n' ' ' | sed 's/[[:space:]]*$//'
 }
 
-ensure_bazel_build_files() {
+ensure_bazel_downloader_config() {
     local root="${1:-${REPO_ROOT:-}}"
     [ -z "$root" ] && { command -v git >/dev/null 2>&1 && root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || root="$(pwd)"; }
 
@@ -34,6 +34,14 @@ ensure_bazel_build_files() {
             echo 'common --downloader_config=/tmp/aerial-bazel-downloader.cfg' >> "$HOME/.bazelrc"
         fi
     fi
+}
+
+ensure_bazel_build_files() {
+    local root="${1:-${REPO_ROOT:-}}"
+    [ -z "$root" ] && { command -v git >/dev/null 2>&1 && root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)" || root="$(pwd)"; }
+
+    ensure_bazel_downloader_config "$root" || return $?
+    [ ! -f "$root/MODULE.bazel" ] && return 0
     local tidy=0; [ ! -f "$root/MODULE.bazel.lock" ] && tidy=1
     if [ "$tidy" = "0" ]; then
         if git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
