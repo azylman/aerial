@@ -21,6 +21,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -38,7 +39,7 @@ type mockEventBus struct {
 	insertedDeployJobs   []DeployWebhookArgs
 	insertedDiscordJobs  []DiscordIngressArgs
 	insertedInteractJobs []DiscordInteractionArgs
-	publishedPREvents    []pubsub.PRLifecycleEvent
+	publishedPREvents    []prwire.PRLifecycleEvent
 	// publishedTraceparents records the W3C traceparent the real bus injects into
 	// each published message's NATS headers.
 	publishedTraceparents []string
@@ -65,9 +66,9 @@ func (m *mockEventBus) recordPublishedEvents(data any) {
 	switch a := data.(type) {
 	case pubsub.ExternalEvent:
 		m.events = append(m.events, a)
-	case pubsub.PRLifecycleEvent:
+	case prwire.PRLifecycleEvent:
 		m.publishedPREvents = append(m.publishedPREvents, a)
-	case *pubsub.PRLifecycleEvent:
+	case *prwire.PRLifecycleEvent:
 		if a != nil {
 			m.publishedPREvents = append(m.publishedPREvents, *a)
 		}

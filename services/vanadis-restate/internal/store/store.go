@@ -20,7 +20,7 @@ import (
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/githubapi"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -141,12 +141,12 @@ type VanadisStore interface {
 	UpdateChunk(ctx context.Context, buildID, chunkRef string, req UpdateChunkRequest) (*model.VanadisChunk, error)
 	AppendChunks(ctx context.Context, buildID string, inputs []CreateChunkInput) ([]model.VanadisChunk, error)
 	RemoveChunk(ctx context.Context, buildID, chunkRef string) (*model.VanadisChunk, []model.VanadisChunk, error)
-	RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *pubsub.PRRolloutState) error
+	RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error
 	RecordPRCheckStatus(ctx context.Context, chunkID, headSHA, checkName, checkState string) error
 	ResetPRCheckState(ctx context.Context, chunkID, headSHA, mergeSHA string) error
 	IncrementChunkCIFailCount(ctx context.Context, chunkID, banner string, headSHA ...string) (int, error)
-	CompletePRDeployment(ctx context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error
-	MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error
+	CompletePRDeployment(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error
+	MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error
 	SweepEarlierDeploymentsAcrossBuilds(ctx context.Context, deploying model.VanadisChunk) ([]SweptChunk, error)
 	UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error
@@ -262,7 +262,7 @@ func scanChunkRow(row rowScanner, extra ...any) (model.VanadisChunk, error) {
 	c.Effort = CapChunkEffort(c.Effort)
 	ApplyRawChunkCIChecks(&c, rawCIChecks)
 	if len(rawRolloutState) > 0 && string(rawRolloutState) != jsonNull && string(rawRolloutState) != "{}" {
-		var rs pubsub.PRRolloutState
+		var rs prwire.PRRolloutState
 		if err := json.Unmarshal(rawRolloutState, &rs); err == nil {
 			c.RolloutState = &rs
 		}

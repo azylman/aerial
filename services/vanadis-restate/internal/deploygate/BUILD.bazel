@@ -11,7 +11,7 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/eriwire",
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//pkg/strutil",
         "//services/vanadis-restate/internal/ericlient",
         "//services/vanadis-restate/internal/executor",
@@ -28,7 +28,7 @@ go_test(
     deps = [
         "//pkg/cardwire",
         "//pkg/eriwire",
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//services/vanadis-restate/internal/executor",
         "//services/vanadis-restate/internal/model",
         "@com_github_restatedev_sdk_go//:go_default_library",

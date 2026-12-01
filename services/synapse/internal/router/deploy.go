@@ -10,7 +10,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/flux"
@@ -103,8 +102,8 @@ func rolloutFromView(v prwire.DeployView) (trackedRollout, bool) {
 // ownedRolloutFact renders one watcher lifecycle fact for a tracked PR.
 // It carries no rollout state: PRObject renders it from the state the
 // handler just committed (ready jobs, deployed jobs) when it publishes.
-func ownedRolloutFact(pr DeployingPR, name, event, status string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{
+func ownedRolloutFact(pr DeployingPR, name, event, status string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{
 		Event: event, Repo: pr.Repo, PRNumber: pr.PRNumber, HeadSHA: pr.HeadSHA, MergeSHA: pr.MergeSHA,
 		TargetID: pr.TargetID, JobName: name, Status: status, Quiet: isDependabotBranch(pr.Branch), OccurredAt: time.Now().UTC(),
 	}
@@ -154,12 +153,12 @@ func (s *RouterServer) sendOwnedReconcileLost(ctx context.Context, prs []Deployi
 // success events without a job name default to
 // git-sync, Quiet comes from the branch PRObject recorded, and PRObject
 // renders the rollout state from its committed state when it publishes.
-func ownedDeployFact(evt DeployEvent, eventName, status, branch string) pubsub.PRLifecycleEvent {
+func ownedDeployFact(evt DeployEvent, eventName, status, branch string) prwire.PRLifecycleEvent {
 	jobName := evt.JobName
 	if (eventName == eventDeploySuccess || eventName == eventSyncSuccess) && jobName == "" {
 		jobName = jobGitSync
 	}
-	return pubsub.PRLifecycleEvent{
+	return prwire.PRLifecycleEvent{
 		Event: eventName, Repo: evt.Repo, PRNumber: evt.PRNumber, MergeSHA: evt.CommitSHA, JobName: jobName,
 		Details: evt.Details, TargetID: evt.TargetID, Status: status, Quiet: isDependabotBranch(branch), OccurredAt: time.Now().UTC(),
 	}
@@ -213,7 +212,7 @@ func (s *RouterServer) ownedDeferPRToWatcher(ctx context.Context, repo string, p
 		})
 	}
 	branch := view.Branch
-	started := pubsub.PRLifecycleEvent{
+	started := prwire.PRLifecycleEvent{
 		Event: eventDeployStarted, Repo: repo, PRNumber: prNum, Status: statusDeploying,
 		Quiet: isDependabotBranch(branch), OccurredAt: time.Now().UTC(),
 	}
@@ -496,8 +495,8 @@ func (s *RouterServer) sendOwnedMainRerun(ctx context.Context, p GitHubWorkflowR
 
 // ownedImageDeployFailedFact renders the deploy_failed fact for a failed
 // image build or promotion.
-func ownedImageDeployFailedFact(repo string, prNum int, branch, sha, details string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{
+func ownedImageDeployFailedFact(repo string, prNum int, branch, sha, details string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{
 		Event: eventDeployFailed, Repo: repo, PRNumber: prNum, Branch: branch, HeadSHA: sha, MergeSHA: sha,
 		Status: eventDeployFailed, Details: details, Quiet: isDependabotBranch(branch), OccurredAt: time.Now().UTC(),
 	}
@@ -550,7 +549,7 @@ func (s *RouterServer) promoteOwnedImages(ctx context.Context, repo string, prNu
 	}
 	if len(refs) > 0 {
 		ev.KustomizationRequests = newKustomizationRequests(refs, time.Now().UTC())
-		ev.Facts = facts(pubsub.PRLifecycleEvent{
+		ev.Facts = facts(prwire.PRLifecycleEvent{
 			Event: eventDeployStarted, Repo: repo, PRNumber: prNum, HeadSHA: headSHA, Status: statusDeploying,
 			Quiet: isDependabotBranch(prBranch), OccurredAt: time.Now().UTC(),
 		})
@@ -583,7 +582,7 @@ func (s *RouterServer) ownedCompleteNoDeploy(ctx context.Context, repo, headSHA 
 	if deferred, err := s.ownedDeferPRToWatcher(ctx, repo, prNum, headSHA, view); deferred || err != nil {
 		return err
 	}
-	fact := pubsub.PRLifecycleEvent{
+	fact := prwire.PRLifecycleEvent{
 		Event: eventDeploySuccess, Repo: repo, PRNumber: prNum, HeadSHA: headSHA, Status: statusDeployed,
 		JobName: jobGitMerge, Quiet: isDependabotBranch(branch), OccurredAt: time.Now().UTC(),
 	}

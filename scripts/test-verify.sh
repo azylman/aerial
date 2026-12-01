@@ -32,8 +32,8 @@ SANDBOX="$TMPDIR_TEST/repo"
 mkdir -p "$SANDBOX/scripts/lib" "$SANDBOX/docs" "$SANDBOX/pkg/a" "$SANDBOX/bin"
 cp "$REPO_ROOT/scripts/verify.sh" "$SANDBOX/scripts/verify.sh"
 cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"; chmod +x "$SANDBOX/scripts/verify.sh"
-DISCOVER_LOG="$TMPDIR_TEST/discover.log"; ENSURE_LOG="$TMPDIR_TEST/ensure.log"
-printf 'ensure_bazel_build_files() { echo "called" >> "%s"; }\ndiscover_go_services() { echo "called" >> "%s"; echo "pkg"; }\n' "$ENSURE_LOG" "$DISCOVER_LOG" > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
+DISCOVER_LOG="$TMPDIR_TEST/discover.log"; ENSURE_LOG="$TMPDIR_TEST/ensure.log"; DL_CFG_LOG="$TMPDIR_TEST/dl-cfg.log"
+printf 'ensure_bazel_downloader_config() { echo "called" >> "%s"; }\nensure_bazel_build_files() { echo "called" >> "%s"; }\ndiscover_go_services() { echo "called" >> "%s"; echo "pkg"; }\n' "$DL_CFG_LOG" "$ENSURE_LOG" "$DISCOVER_LOG" > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
 
 BAZEL_LOG="$TMPDIR_TEST/bazel.log"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "${FAIL_BAZEL_QUERY:-0}" = "1" ] && [ "${1:-}" = "query" ] && exit 1\nexit 0\n' "$BAZEL_LOG" > "$SANDBOX/bin/bazel"
@@ -48,10 +48,8 @@ git -C "$SANDBOX" add . && git -C "$SANDBOX" commit -q -m "base" && git -C "$SAN
 echo "updated" >> "$SANDBOX/docs/README.md"
 git -C "$SANDBOX" add docs/README.md && git -C "$SANDBOX" commit -q -m "docs only"
 
-! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --tests-only 2>/dev/null \
-    && pass "verify.sh rejects mutually exclusive flags" || fail "should reject --lint-only --tests-only"
-! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --base 2>/dev/null \
-    && pass "verify.sh rejects --base without ref" || fail "should reject --base without ref"
+! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --tests-only 2>/dev/null && pass "verify.sh rejects mutually exclusive flags" || fail "should reject --lint-only --tests-only"
+! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --base 2>/dev/null && pass "verify.sh rejects --base without ref" || fail "should reject --base without ref"
 
 : > "$BAZEL_LOG"; : > "$ENSURE_LOG"
 PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null
@@ -76,6 +74,9 @@ grep -q "kind('go_test rule', //...)" "$BAZEL_LOG" && pass "verify.sh failing gi
 echo "package a" > "$SANDBOX/pkg/a/a.go" && git -C "$SANDBOX" add pkg/a/a.go && git -C "$SANDBOX" commit -q -m "add go"
 ! FAIL_BAZEL_QUERY=1 PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null 2>&1 \
     && pass "verify.sh fails when bazel query errors" || fail "failing bazel query must not pass"
+
+: > "$ENSURE_LOG"; : > "$DL_CFG_LOG"; PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null; [ -s "$DL_CFG_LOG" ] && [ ! -s "$ENSURE_LOG" ] && pass "verify.sh --tests-only skips ensure_bazel_build_files" || fail "verify.sh --tests-only should skip ensure_bazel_build_files"
+: > "$ENSURE_LOG"; : > "$DL_CFG_LOG"; PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --base HEAD~1 >/dev/null; [ -s "$DL_CFG_LOG" ] && [ -s "$ENSURE_LOG" ] && pass "verify.sh --lint-only invokes ensure_bazel_build_files" || fail "verify.sh --lint-only must invoke ensure_bazel_build_files"
 
 # 2h. git mv between packages queries both old and new packages
 mkdir -p "$SANDBOX/pkg/b" && touch "$SANDBOX/pkg/b/BUILD.bazel" && git -C "$SANDBOX" add pkg/b/BUILD.bazel && git -C "$SANDBOX" commit -q -m "add b"

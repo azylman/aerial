@@ -18,7 +18,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -104,7 +104,7 @@ type Store interface {
 	GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error)
 	UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error
 	UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error
-	RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *pubsub.PRRolloutState) error
+	RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error
 }
 
 // Gate executes deployment deadline transitions against Store and Executor.
@@ -135,7 +135,7 @@ func eligible(c model.VanadisChunk) bool {
 
 func buildActive(status string) bool { return status == "" || status == statusRunning }
 
-func startAt(now time.Time, ev *pubsub.PRLifecycleEvent, c model.VanadisChunk) time.Time {
+func startAt(now time.Time, ev *prwire.PRLifecycleEvent, c model.VanadisChunk) time.Time {
 	if ev != nil && ev.Repo == c.Repo && ev.PRNumber == c.PRNumber && strutil.FirstNonEmpty(ev.MergeSHA, ev.HeadSHA) == revision(c) && !ev.OccurredAt.IsZero() && ev.OccurredAt.Before(now) {
 		return ev.OccurredAt
 	}
@@ -168,7 +168,7 @@ func ValidateRetry(state *model.BuildObjectState, attempts map[string]Attempt, r
 // deadlines. Chunk.StartedAt is the coding start, not deployment start; absent
 // a deployment event the adoption time is used rather than pretending that
 // field is a historical deployment timestamp.
-func (*Gate) SyncDeadlines(rt Runtime, state *model.BuildObjectState, ev *pubsub.PRLifecycleEvent, retry *RetryRequest) error {
+func (*Gate) SyncDeadlines(rt Runtime, state *model.BuildObjectState, ev *prwire.PRLifecycleEvent, retry *RetryRequest) error {
 	if rt == nil || state == nil {
 		return nil
 	}
@@ -271,7 +271,7 @@ func (g *Gate) ExpireDeadline(rt Runtime, req DeploymentDeadlineRequest) error {
 // RecordDeploymentStart observes a deploy_started event against durable state.
 // Starts are progress observations, not explicit retries: failure is preserved
 // until retry_deployment resets authority, while updated evidence is accepted.
-func (g *Gate) RecordDeploymentStart(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent) (bool, string, error) {
+func (g *Gate) RecordDeploymentStart(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) (bool, string, error) {
 	build, chunks, err := g.store.GetBuild(ctx, buildID)
 	if err != nil {
 		return false, "", err
@@ -304,7 +304,7 @@ func (g *Gate) RecordDeploymentStart(ctx context.Context, buildID, chunkID strin
 
 // ArmDeploymentStart snapshots durable state and arms deadlines for a
 // deploy_started event.
-func (g *Gate) ArmDeploymentStart(rt Runtime, buildID string, ev pubsub.PRLifecycleEvent) error {
+func (g *Gate) ArmDeploymentStart(rt Runtime, buildID string, ev prwire.PRLifecycleEvent) error {
 	snapshot, err := rt.RunStep("deployment-start-snapshot", func(ctx context.Context) (StepOutput, error) {
 		build, chunks, err := g.store.GetBuild(ctx, buildID)
 		if err != nil {
@@ -354,7 +354,7 @@ func (g *Gate) DeliverDeadline(ctx context.Context, buildID string, a Attempt) (
 			return deliveryFailure(marshalErr)
 		}
 		details := "Readiness remains unconfirmed after the 15-minute deployment deadline. Last persisted job/Kustomization evidence (not a fresh Kubernetes observation): " + string(evidence)
-		ev := pubsub.PRLifecycleEvent{Event: "deploy_failed", Repo: c.Repo, PRNumber: c.PRNumber, MergeSHA: a.Revision, Details: details}
+		ev := prwire.PRLifecycleEvent{Event: "deploy_failed", Repo: c.Repo, PRNumber: c.PRNumber, MergeSHA: a.Revision, Details: details}
 		if e = g.store.UpdateChunkBannerAndStatus(ctx, c.ID, statusDeployFailed, executor.FormatDeployFailureBanner(ev)); e != nil {
 			return deliveryFailure(e)
 		}

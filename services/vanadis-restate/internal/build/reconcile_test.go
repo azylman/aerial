@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -130,7 +131,7 @@ func launchedState(chunks []model.VanadisChunk, ids ...string) *model.BuildObjec
 }
 
 // ciChunk is a pr chunk c1 with one lint check and the given rollout.
-func ciChunk(status, lint string, pr int, rollout *pubsub.PRRolloutState) model.VanadisChunk {
+func ciChunk(status, lint string, pr int, rollout *prwire.PRRolloutState) model.VanadisChunk {
 	c := ck("c1", status, "pr", pr)
 	c.CIChecks, c.RolloutState = map[string]string{"lint": lint}, rollout
 	return c
@@ -206,7 +207,7 @@ func TestExecuteObjectTransition_GuardsAndErrors(t *testing.T) {
 func TestExecuteObjectTransition(t *testing.T) {
 	t.Parallel()
 
-	rollout := &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}}
+	rollout := &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}}
 	running, pending := ck("c1", "running", "pr", 0), ck("c1", "pending", "pr", 0)
 	action := ck("c1", "running", "action", 0)
 	syncedPrior := func(s string) *model.BuildObjectState {
@@ -479,7 +480,7 @@ func TestBuildObject_AuthorityHandlerOperations(t *testing.T) {
 	assert.Equal(t, "attached", attResp.Status)
 	_, _ = bo.Cancel(ctx, CancelBuildRequest{Reason: "user cancel"})
 	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1", Status: "failed", Error: "boom"}))
-	assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "closed", Status: "closed"}))
+	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "closed", Status: "closed"}))
 
 	mutations := []struct {
 		name    string
@@ -693,7 +694,7 @@ func wc(index int, repo, title string) model.VanadisChunk {
 }
 
 // withRollout is c carrying rollout.
-func withRollout(c model.VanadisChunk, rollout *pubsub.PRRolloutState) model.VanadisChunk {
+func withRollout(c model.VanadisChunk, rollout *prwire.PRRolloutState) model.VanadisChunk {
 	c.RolloutState = rollout
 	return c
 }
@@ -701,8 +702,8 @@ func withRollout(c model.VanadisChunk, rollout *pubsub.PRRolloutState) model.Van
 func TestWidgetStateEqual(t *testing.T) {
 	t.Parallel()
 
-	rollout := func(job string) *pubsub.PRRolloutState {
-		return &pubsub.PRRolloutState{ExpectedJobs: []string{job}, StartedJobs: []string{job}, DeployedJobs: []string{job}, JobStates: map[string]string{job: "deployed"}, KustomizationStatuses: map[string]string{"kust": "healthy"}}
+	rollout := func(job string) *prwire.PRRolloutState {
+		return &prwire.PRRolloutState{ExpectedJobs: []string{job}, StartedJobs: []string{job}, DeployedJobs: []string{job}, JobStates: map[string]string{job: "deployed"}, KustomizationStatuses: map[string]string{"kust": "healthy"}}
 	}
 	rolloutA := rollout("job-a")
 	b, c := wb("msg-123", "running", "T", 2, "th-1"), wc(0, "aerial", "")

@@ -47,7 +47,6 @@ import (
 	"github.com/restatedev/sdk-go/server"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // Restate K/V state keys. One slot per object key; the object key itself
@@ -831,8 +830,8 @@ func (s *PRObjectService) HandleRolloutProgress(ctx restate.ObjectContext, ev PR
 const FactRolloutUpdated = "rollout_updated"
 
 // withoutFactEvent drops every fact named event.
-func withoutFactEvent(facts []pubsub.PRLifecycleEvent, event string) []pubsub.PRLifecycleEvent {
-	var out []pubsub.PRLifecycleEvent
+func withoutFactEvent(facts []prwire.PRLifecycleEvent, event string) []prwire.PRLifecycleEvent {
+	var out []prwire.PRLifecycleEvent
 	for _, f := range facts {
 		if !strings.EqualFold(strings.TrimSpace(f.Event), event) {
 			out = append(out, f)

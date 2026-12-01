@@ -29,10 +29,11 @@ EOF
 set -euo pipefail
 echo "crane $*" >> "$MOCK_LOG"
 if [ "${1:-}" = "digest" ]; then
+  if [[ "${2:-}" == *:latest ]]; then [ -n "${MOCK_CRANE_LATEST_DIGEST:-}" ] && { echo "$MOCK_CRANE_LATEST_DIGEST"; exit 0; }; exit 1; fi
   [ "${MOCK_CRANE_HIT:-false}" = "true" ] && { echo "sha256:cached-digest"; exit 0; }
   [ -n "${MOCK_CRANE_PUSHED_DIGEST:-}" ] && { echo "$MOCK_CRANE_PUSHED_DIGEST"; exit 0; }
   exit 1
-fi
+elif [ "${1:-}" = "tag" ]; then [ "${MOCK_CRANE_TAG_FAIL:-false}" = "true" ] && exit 1 || exit 0; fi
 EOF
   cat > "$d/bin/node" <<'EOF'
 #!/usr/bin/env bash
@@ -89,4 +90,6 @@ set +e; run_script "$c6" env PUSH_CONCURRENCY=2 MOCK_PUSH_BARRIER_DIR="$c6/barri
 assert_has "node result service=eri status=success digest=sha256:fb-eri check_id=101 push=true tree=${TREE_SHA} steps={\"cache_push\":{\"outcome\":\"success\"}}" "$c6/calls.log"
 assert_has "node result service=haro status=failure digest=sha256:fb-haro check_id=102 push=true tree=${TREE_SHA} steps={\"cache_push\":{\"outcome\":\"failure\"}}" "$c6/calls.log"
 assert_has "node result service=coven status=success digest=sha256:fb-coven check_id=103 push=true tree=${TREE_SHA} steps={\"cache_push\":{\"outcome\":\"success\"}}" "$c6/calls.log"
+# shellcheck source=scripts/lib/test-ci-push-latest.sh
+. "$REPO_ROOT/scripts/lib/test-ci-push-latest.sh"
 echo "✅ All test-ci-push-images.sh checks passed."

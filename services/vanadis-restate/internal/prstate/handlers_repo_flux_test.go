@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // fakeKube is the hermetic KubeEffector: canned failures per call kind
@@ -215,15 +214,15 @@ func TestRepoHandlersHandleUntrackedReconcile(t *testing.T) {
 // deploy_started fact, and the deploy_failed fact a failure fills in.
 var (
 	promotionRequests = map[string]KustomizationRequest{"core": {Namespace: "flux-system", RequestedAt: "t1"}, "apps": {Namespace: "flux-system", RequestedAt: "t1"}}
-	promotionStarted  = pubsub.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 7}
-	promotionFailed   = pubsub.PRLifecycleEvent{Event: "deploy_failed", Repo: "azylman/aerial", PRNumber: 7}
+	promotionStarted  = prwire.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 7}
+	promotionFailed   = prwire.PRLifecycleEvent{Event: "deploy_failed", Repo: "azylman/aerial", PRNumber: 7}
 )
 
 // prPromotion is a tracked PR #7 promotion of eri and haro at s1.
 func prPromotion() RepoEvent {
 	return RepoEvent{
 		Repo: "azylman/aerial", HeadSHA: "s1", PRNumber: 7, Branch: "feat", TargetID: "t9", Images: []string{"eri", "haro"}, Jobs: []string{"eri"},
-		KustomizationRequests: promotionRequests, Facts: []pubsub.PRLifecycleEvent{promotionStarted}, DeployFailedFacts: []pubsub.PRLifecycleEvent{promotionFailed},
+		KustomizationRequests: promotionRequests, Facts: []prwire.PRLifecycleEvent{promotionStarted}, DeployFailedFacts: []prwire.PRLifecycleEvent{promotionFailed},
 	}
 }
 
@@ -239,7 +238,7 @@ func promotionFailureForward(kerr *KubeError) sentPR {
 	fact.Details = kerr.Error()
 	return sentPR{handler: prwire.PRHandlerDeployAttemptFailed, ev: PREvent{
 		Event: "deploy_attempt_failed", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: "s1", MergeSHA: "s1", Branch: "feat",
-		Banner: kerr.Error(), Facts: []pubsub.PRLifecycleEvent{fact},
+		Banner: kerr.Error(), Facts: []prwire.PRLifecycleEvent{fact},
 	}}
 }
 
@@ -253,7 +252,7 @@ func TestRepoHandlersHandleImagePromotion(t *testing.T) {
 	mainReconcileStr := "azylman/aerial#0@s2:gen0:flux_reconcile"
 	rolloutForward := sentPR{handler: prwire.PRHandlerKustomizationRequested, ev: PREvent{
 		Event: "kustomization_requested", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: "s1", Branch: "feat", TargetID: "t9", Jobs: []string{"eri"},
-		KustomizationRequests: requests, Facts: []pubsub.PRLifecycleEvent{promotionStarted},
+		KustomizationRequests: requests, Facts: []prwire.PRLifecycleEvent{promotionStarted},
 	}}
 	failureForward := promotionFailureForward
 	tests := []struct {
