@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -13,23 +14,71 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// ClientOption configures a Client constructed by NewClient.
+type ClientOption func(*Client)
+
+// WithHeaders configures static HTTP headers sent on every outbound MCP request
+// without overwriting per-request headers or mutating the caller's *http.Client.
+func WithHeaders(headers map[string]string) ClientOption {
+	return func(c *Client) {
+		if len(headers) == 0 {
+			return
+		}
+		if c.headers == nil {
+			c.headers = make(map[string]string, len(headers))
+		}
+		maps.Copy(c.headers, headers)
+	}
+}
+
+type headerRoundTripper struct {
+	base    http.RoundTripper
+	headers map[string]string
+}
+
+func (h *headerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	for k, v := range h.headers {
+		if clone.Header.Get(k) == "" {
+			clone.Header.Set(k, v)
+		}
+	}
+	return h.base.RoundTrip(clone)
+}
+
 // Client calls tools on a Streamable-HTTP MCP server through one go-sdk
 // client session, created lazily and reused across calls.
 type Client struct {
 	endpoint   string
 	name       string
 	httpClient *http.Client
+	headers    map[string]string
 	mu         sync.Mutex
 	cached     *mcp.ClientSession
 }
 
 // NewClient returns a Client for endpoint that identifies itself as clientName.
 // A nil httpClient means a client with a 90s timeout.
-func NewClient(endpoint, clientName string, httpClient *http.Client) *Client {
+func NewClient(endpoint, clientName string, httpClient *http.Client, opts ...ClientOption) *Client {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 90 * time.Second}
 	}
-	return &Client{endpoint: endpoint, name: clientName, httpClient: httpClient}
+	c := &Client{endpoint: endpoint, name: clientName, httpClient: httpClient}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(c)
+		}
+	}
+	if len(c.headers) > 0 {
+		cloned := *c.httpClient
+		base := cloned.Transport
+		if base == nil {
+			base = http.DefaultTransport
+		}
+		cloned.Transport = &headerRoundTripper{base: base, headers: c.headers}
+		c.httpClient = &cloned
+	}
+	return c
 }
 
 func (c *Client) session(ctx context.Context) (*mcp.ClientSession, error) {
@@ -71,7 +120,36 @@ func (c *Client) Close() error {
 	return session.Close()
 }
 
-// CallTool runs a tool and returns its concatenated text content. A session
+// ListTools returns all tools advertised by the MCP server, iterating across
+// all pages. A session the server no longer knows is recreated once.
+func (c *Client) ListTools(ctx context.Context) ([]*mcp.Tool, error) {
+	tools, err := c.listTools(ctx)
+	if errors.Is(err, mcp.ErrSessionMissing) {
+		tools, err = c.listTools(ctx)
+	}
+	return tools, err
+}
+
+func (c *Client) listTools(ctx context.Context) ([]*mcp.Tool, error) {
+	session, err := c.session(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var tools []*mcp.Tool
+	for tool, iterErr := range session.Tools(ctx, nil) {
+		if iterErr != nil {
+			listErr := fmt.Errorf("failed to list tools: %w", iterErr)
+			if _, isWire := errors.AsType[*jsonrpc.Error](iterErr); isWire {
+				return nil, listErr
+			}
+			return nil, errors.Join(listErr, c.dropSession(session))
+		}
+		tools = append(tools, tool)
+	}
+	return tools, nil
+}
+
+// CallTool runs a tool and returns its newline-joined text content. A session
 // the server no longer knows is recreated once; an isError result is an error
 // carrying the tool's text.
 func (c *Client) CallTool(ctx context.Context, tool string, args map[string]any) (string, error) {
@@ -95,14 +173,15 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 		}
 		return "", errors.Join(callErr, c.dropSession(session))
 	}
-	var text strings.Builder
+	var parts []string
 	for _, content := range res.Content {
-		if tc, ok := content.(*mcp.TextContent); ok {
-			text.WriteString(tc.Text)
+		if tc, ok := content.(*mcp.TextContent); ok && tc.Text != "" {
+			parts = append(parts, tc.Text)
 		}
 	}
+	text := strings.Join(parts, "\n")
 	if res.IsError {
-		return "", fmt.Errorf("tool returned error: %s", text.String())
+		return "", fmt.Errorf("tool returned error: %s", text)
 	}
-	return text.String(), nil
+	return text, nil
 }

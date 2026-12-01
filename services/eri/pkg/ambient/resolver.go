@@ -14,14 +14,14 @@ import (
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/mcp"
-	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 // Resolver resolves ambient context using configured MCP servers.
 type Resolver struct {
-	cfg       *config.Config
-	providers sync.Map
-	sf        singleflight.Group
+	cfg         *config.Config
+	providers   sync.Map
+	dispatchers sync.Map
+	sf          singleflight.Group
 }
 
 // NewResolver constructs a new ambient context Resolver.
@@ -29,8 +29,8 @@ func NewResolver(cfg *config.Config) *Resolver {
 	return &Resolver{cfg: cfg}
 }
 
-func extractMCPServers(cur *config.ConfigData, includeDiscord bool) []runner.MCPServerConfig {
-	serverMap := make(map[string]runner.MCPServerConfig)
+func extractMCPServers(cur *config.ConfigData, includeDiscord bool) []mcp.ServerConfig {
+	serverMap := make(map[string]mcp.ServerConfig)
 	if cur != nil {
 		type srvJSON struct {
 			ServerURL string            `json:"serverUrl"`
@@ -40,7 +40,7 @@ func extractMCPServers(cur *config.ConfigData, includeDiscord bool) []runner.MCP
 			for name, raw := range m {
 				var sj srvJSON
 				if err := json.Unmarshal(raw, &sj); err == nil && strings.TrimSpace(sj.ServerURL) != "" {
-					serverMap[name] = runner.MCPServerConfig{
+					serverMap[name] = mcp.ServerConfig{
 						Name:      name,
 						ServerURL: strings.TrimSpace(sj.ServerURL),
 						Headers:   sj.Headers,
@@ -54,7 +54,7 @@ func extractMCPServers(cur *config.ConfigData, includeDiscord bool) []runner.MCP
 		}
 		parseMap(cur.McpServers.Voice)
 	}
-	result := make([]runner.MCPServerConfig, 0, len(serverMap))
+	result := make([]mcp.ServerConfig, 0, len(serverMap))
 	for _, s := range serverMap {
 		result = append(result, s)
 	}
@@ -86,7 +86,7 @@ func ambientAllowedTools(tools []config.AmbientToolConfig) []string {
 	return result
 }
 
-func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolConfig, isVoice bool) []runner.MCPServerConfig {
+func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolConfig, isVoice bool) []mcp.ServerConfig {
 	if cur == nil || len(tools) == 0 {
 		return nil
 	}
@@ -104,7 +104,7 @@ func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolC
 
 	if !hasUnnamedTool {
 		allServers := extractMCPServers(cur, true)
-		result := make([]runner.MCPServerConfig, 0, len(namedServers))
+		result := make([]mcp.ServerConfig, 0, len(namedServers))
 		for _, s := range allServers {
 			if namedServers[s.Name] {
 				result = append(result, s)
@@ -115,7 +115,7 @@ func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolC
 
 	// For unnamed tools: exclude discord servers only for voice ambient context.
 	baseServers := extractMCPServers(cur, !isVoice)
-	serverMap := make(map[string]runner.MCPServerConfig, len(baseServers)+len(namedServers))
+	serverMap := make(map[string]mcp.ServerConfig, len(baseServers)+len(namedServers))
 	for _, s := range baseServers {
 		serverMap[s.Name] = s
 	}
@@ -129,7 +129,7 @@ func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolC
 		}
 	}
 
-	result := make([]runner.MCPServerConfig, 0, len(serverMap))
+	result := make([]mcp.ServerConfig, 0, len(serverMap))
 	for _, s := range serverMap {
 		result = append(result, s)
 	}
@@ -139,7 +139,7 @@ func selectAmbientMCPServers(cur *config.ConfigData, tools []config.AmbientToolC
 	return result
 }
 
-func primeProvider(ctx context.Context, ambCfg *config.AmbientContextConfig, disp *runner.DefaultDispatcher, prov *Provider, allowedTools []string) {
+func primeProvider(ctx context.Context, ambCfg *config.AmbientContextConfig, disp *mcp.DefaultDispatcher, prov *Provider, allowedTools []string) {
 	if len(allowedTools) == 0 {
 		if err := prov.Prime(ctx); err != nil {
 			log.Printf("[Ambient] Ambient context prime warning: %v", err)
@@ -181,9 +181,13 @@ func (r *Resolver) createProvider(ctx context.Context, ambCfg *config.AmbientCon
 		disp := mcp.NewDispatcher(servers, nil, allowedTools)
 		p, pErr := NewProvider(*ambCfg, disp)
 		if pErr != nil {
+			if closeErr := disp.Close(); closeErr != nil {
+				log.Printf("[Ambient] Warning: failed to close MCP dispatcher: %v", closeErr)
+			}
 			return nil, fmt.Errorf("failed to create ambient provider: %w", pErr)
 		}
 		primeProvider(primeBase, ambCfg, disp, p, allowedTools)
+		r.dispatchers.Store(key, disp)
 		r.providers.Store(key, p)
 		return p, nil
 	})
