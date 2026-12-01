@@ -12,17 +12,22 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
+
+	"github.com/azylman/aerial/pkg/restatekit"
 )
 
 var restateServerBin = flag.String("restate-server-bin", "", "path to the restate-server binary")
@@ -94,6 +99,7 @@ type Harness struct {
 	IngressURL string
 	AdminURL   string
 	client     *http.Client
+	ingress    *ingress.Client
 
 	endpointAddr string
 	mu           sync.Mutex
@@ -174,11 +180,14 @@ func StartWithOptions(t testing.TB, opts Options, defs ...restate.ServiceDefinit
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
+	ingressURL := fmt.Sprintf("http://127.0.0.1:%d", ports[1])
+	httpClient := &http.Client{Timeout: requestTimeout}
 	h := &Harness{
 		t:            t,
-		IngressURL:   fmt.Sprintf("http://127.0.0.1:%d", ports[1]),
+		IngressURL:   ingressURL,
 		AdminURL:     fmt.Sprintf("http://127.0.0.1:%d", ports[2]),
-		client:       &http.Client{Timeout: requestTimeout},
+		client:       httpClient,
+		ingress:      ingress.NewClient(strings.TrimRight(strings.TrimSpace(ingressURL), "/"), ingress.WithHttpClient(httpClient)),
 		endpointAddr: fmt.Sprintf("127.0.0.1:%d", ports[4]),
 		downHit:      make(chan struct{}, 1),
 	}
@@ -224,8 +233,8 @@ func (h *Harness) waitReady(exited <-chan error) {
 	}
 }
 
-func (h *Harness) healthy(ctx context.Context, url string) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+func (h *Harness) healthy(ctx context.Context, targetURL string) bool {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, http.NoBody)
 	if err != nil {
 		return false
 	}
@@ -400,10 +409,8 @@ func (h *Harness) AddDeployment(defs ...restate.ServiceDefinition) {
 
 func (h *Harness) register(addr string) {
 	h.t.Helper()
-	body := h.mustJSON(map[string]any{"uri": "http://" + addr, "use_http_11": false})
-	status, out := h.post(h.AdminURL+"/deployments", body, nil)
-	if status/100 != 2 {
-		h.t.Fatalf("restatetest: register deployment: status %d: %s", status, out)
+	if err := restatekit.RegisterDeployment(context.Background(), h.client, h.AdminURL, "http://"+addr); err != nil {
+		h.t.Fatalf("restatetest: register deployment: %v", err)
 	}
 }
 
@@ -420,9 +427,9 @@ func (h *Harness) mustJSON(v any) []byte {
 	return b
 }
 
-func (h *Harness) post(url string, body []byte, headers map[string]string) (int, []byte) {
+func (h *Harness) post(targetURL string, body []byte, headers map[string]string) (int, []byte) {
 	h.t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, targetURL, bytes.NewReader(body))
 	if err != nil {
 		h.t.Fatalf("restatetest: build request: %v", err)
 	}
@@ -449,29 +456,29 @@ func (h *Harness) roundTrip(client *http.Client, req *http.Request) (int, []byte
 	return resp.StatusCode, out
 }
 
-func handlerPath(service, key, handler string) string {
-	if key == "" {
-		return service + "/" + handler
-	}
-	return service + "/" + key + "/" + handler
-}
-
 // Send enqueues a one-way invocation (key empty for plain services) and
 // returns its invocation ID.
 func (h *Harness) Send(service, key, handler string, input any) string {
 	h.t.Helper()
-	path := handlerPath(service, key, handler)
-	status, out := h.post(h.IngressURL+"/"+path+"/send", h.mustJSON(input), nil)
-	if status/100 != 2 {
-		h.t.Fatalf("restatetest: send %s: status %d: %s", path, status, out)
+	if input == nil {
+		input = restate.Void{}
 	}
-	var res struct {
-		InvocationID string `json:"invocationId"`
+	var (
+		resp ingress.SimpleSendResponse
+		err  error
+	)
+	if key == "" {
+		resp, err = ingress.ServiceSend[any](h.ingress, url.PathEscape(service), handler).Send(context.Background(), input)
+	} else {
+		resp, err = ingress.ObjectSend[any](h.ingress, url.PathEscape(service), url.PathEscape(key), handler).Send(context.Background(), input)
 	}
-	if err := json.Unmarshal(out, &res); err != nil || res.InvocationID == "" {
-		h.t.Fatalf("restatetest: send %s: bad response %s", path, out)
+	if err != nil {
+		h.t.Fatalf("restatetest: send %s/%s: %v", service, handler, err)
 	}
-	return res.InvocationID
+	if resp.Id() == "" {
+		h.t.Fatalf("restatetest: send %s/%s: empty invocation ID", service, handler)
+	}
+	return resp.Id()
 }
 
 // Call invokes a handler synchronously and decodes a 2xx response into out
@@ -479,18 +486,52 @@ func (h *Harness) Send(service, key, handler string, input any) string {
 // input. It returns the HTTP status so callers can assert failures.
 func (h *Harness) Call(service, key, handler string, input, out any) int {
 	h.t.Helper()
-	path := handlerPath(service, key, handler)
-	status, resp := h.post(h.IngressURL+"/"+path, h.mustJSON(input), nil)
-	if status/100 != 2 {
-		h.t.Logf("restatetest: call %s: status %d: %s", path, status, resp)
-		return status
+	if input == nil {
+		input = restate.Void{}
 	}
-	if out != nil {
-		if err := json.Unmarshal(resp, out); err != nil {
-			h.t.Fatalf("restatetest: call %s: decode %s: %v", path, resp, err)
-		}
+	if out == nil {
+		return h.callVoid(service, key, handler, input)
 	}
-	return status
+	var (
+		raw json.RawMessage
+		err error
+	)
+	if key == "" {
+		raw, err = ingress.Service[any, json.RawMessage](h.ingress, url.PathEscape(service), handler).Request(context.Background(), input)
+	} else {
+		raw, err = ingress.Object[any, json.RawMessage](h.ingress, url.PathEscape(service), url.PathEscape(key), handler).Request(context.Background(), input)
+	}
+	if err != nil {
+		return h.handleCallErr(service, handler, err)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		h.t.Fatalf("restatetest: call %s/%s: decode %s: %v", service, handler, raw, err)
+	}
+	return http.StatusOK
+}
+
+func (h *Harness) callVoid(service, key, handler string, input any) int {
+	h.t.Helper()
+	var err error
+	if key == "" {
+		_, err = ingress.Service[any, restate.Void](h.ingress, url.PathEscape(service), handler).Request(context.Background(), input)
+	} else {
+		_, err = ingress.Object[any, restate.Void](h.ingress, url.PathEscape(service), url.PathEscape(key), handler).Request(context.Background(), input)
+	}
+	if err != nil {
+		return h.handleCallErr(service, handler, err)
+	}
+	return http.StatusOK
+}
+
+func (h *Harness) handleCallErr(service, handler string, err error) int {
+	h.t.Helper()
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		h.t.Logf("restatetest: call %s/%s: status %d: %s", service, handler, int(ie.Code()), ie.Message())
+		return int(ie.Code())
+	}
+	h.t.Fatalf("restatetest: call %s/%s: %v", service, handler, err)
+	return 0
 }
 
 // AttachResult is the outcome of an attached invocation.
@@ -503,8 +544,8 @@ type AttachResult struct {
 // and body (a terminal error surfaces as its error code, e.g. 409 cancelled).
 func (h *Harness) Attach(invocationID string) AttachResult {
 	h.t.Helper()
-	url := h.IngressURL + "/restate/invocation/" + invocationID + "/attach"
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, http.NoBody)
+	attachURL := h.IngressURL + "/restate/invocation/" + invocationID + "/attach"
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, attachURL, http.NoBody)
 	if err != nil {
 		h.t.Fatalf("restatetest: build attach request: %v", err)
 	}
