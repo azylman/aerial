@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/mcpkit/server",
         "//pkg/pubsub",
         "//pkg/tracing",
         "//services/haro/internal/config",

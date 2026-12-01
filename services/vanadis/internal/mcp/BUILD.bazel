@@ -12,8 +12,8 @@ go_library(
     deps = [
         "//pkg/buildplan",
         "//pkg/discordutil",
-        "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/mcpkit/server",
         "//pkg/strutil",
         "//services/vanadis/internal/model",
         "//services/vanadis/internal/restate",

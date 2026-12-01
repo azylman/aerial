@@ -14,7 +14,7 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/httpkit",
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/client",
         "//pkg/tracing",
         "//services/eri/pkg/env",
         "//services/eri/pkg/guard",
@@ -46,7 +46,7 @@ go_test(
     ],
     embed = [":mcp"],
     deps = [
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/server",
         "//services/eri/pkg/env",
         "//services/eri/pkg/guard",
         "//services/eri/pkg/runner",
