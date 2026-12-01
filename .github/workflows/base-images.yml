@@ -113,7 +113,7 @@ jobs:
 
       - name: Set up Persistent Local Buildx Builder
         if: runner.environment == 'self-hosted'
-        uses: ./.github/actions/setup-buildx-builder
+        uses: $/.github/actions/setup-buildx-builder
 
       - name: Set up Docker Buildx (Hosted Runner)
         if: runner.environment != 'self-hosted'
