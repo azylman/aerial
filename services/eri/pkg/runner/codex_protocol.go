@@ -45,6 +45,14 @@ func (d *StreamingDaemon) marshalTurnPrompt(turnCtx *TurnContext, prompt string)
 	return marshalPromptPayload(d.cfg.IsClaude(), prompt)
 }
 
+const (
+	rpcMethodInitialize = "initialize"
+	rpcClientInfoKey    = "clientInfo"
+	rpcClientVersion    = "1.0.0"
+	rpcNameKey          = "name"
+	rpcVersionKey       = "version"
+)
+
 type codexRPCRequest struct {
 	JSONRPC string `json:"jsonrpc"`
 	ID      int    `json:"id,omitempty"`

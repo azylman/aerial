@@ -221,7 +221,13 @@ func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption
 	sessionMgr := session.New(cfg.GeminiHomeDir(), cfg.DataDir())
 
 	cls := classifier.New(cfg)
-	ambientResolver := ambient.NewResolver(cfg).Resolve
+	ambientRes := ambient.NewResolver(cfg)
+	defer func() {
+		if err := ambientRes.Close(); err != nil {
+			log.Printf("[WARN] Error closing ambient resolver: %v", err)
+		}
+	}()
+	ambientResolver := ambientRes.Resolve
 
 	restateClient := restateclient.NewRestateIngressClient(os.Getenv("RESTATE_INGRESS_URL"), appOpts.agentName)
 	origRestate := restateclient.SwapActiveRestateIngressClient(restateClient)
