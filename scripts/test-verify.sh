@@ -1,0 +1,67 @@
+#!/usr/bin/env bash
+set -euo pipefail
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+COV_AWK="$REPO_ROOT/scripts/lib/coverage-gate.awk"
+TMPDIR_TEST="$(mktemp -d)"
+trap 'rm -rf "$TMPDIR_TEST"' EXIT
+
+pass() { echo "PASS: $1"; }
+fail() { echo "FAIL: $1" >&2; exit 1; }
+
+# 1. coverage-gate.awk unit tests
+COV_FILE="$TMPDIR_TEST/coverage.dat"
+cat > "$COV_FILE" <<'EOF'
+mode: set
+github.com/azylman/aerial/pkg/good/good.go:1.1,10.2 10 1
+github.com/azylman/aerial/pkg/bad/bad.go:1.1,10.2 10 0
+EOF
+
+! awk -v mode="full" -v filter="pkg/good" -f "$COV_AWK" "$COV_FILE" 2>/dev/null \
+    && pass "coverage-gate.awk full mode enforces all packages" || fail "full mode should fail"
+awk -v mode="staged" -v filter="pkg/good" -f "$COV_AWK" "$COV_FILE" \
+    && pass "coverage-gate.awk staged mode respects filter" || fail "staged mode should pass"
+awk -v mode="diff" -v filter="pkg/good" -f "$COV_AWK" "$COV_FILE" \
+    && pass "coverage-gate.awk diff mode respects filter" || fail "diff mode should pass"
+! awk -v mode="diff" -v filter="pkg/bad" -f "$COV_AWK" "$COV_FILE" 2>/dev/null \
+    && pass "coverage-gate.awk diff mode fails on uncovered filtered package" || fail "diff bad should fail"
+! awk -v mode="diff" -v filter="" -f "$COV_AWK" "$COV_FILE" 2>/dev/null \
+    && pass "coverage-gate.awk diff mode with empty filter enforces all packages" || fail "diff empty filter should fail"
+
+# 2. verify.sh flag validation & hermetic scoping tests
+SANDBOX="$TMPDIR_TEST/repo"
+mkdir -p "$SANDBOX/scripts/lib" "$SANDBOX/docs" "$SANDBOX/bin"
+cp "$REPO_ROOT/scripts/verify.sh" "$SANDBOX/scripts/verify.sh"
+cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"
+chmod +x "$SANDBOX/scripts/verify.sh"
+printf 'ensure_bazel_build_files() { :; }\ndiscover_go_services() { echo "pkg"; }\n' > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
+
+BAZEL_LOG="$TMPDIR_TEST/bazel.log"
+printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "$BAZEL_LOG" > "$SANDBOX/bin/bazel"
+chmod +x "$SANDBOX/bin/bazel"
+
+git -C "$SANDBOX" init -q
+git -C "$SANDBOX" config user.email "test@example.com"
+git -C "$SANDBOX" config user.name "Test"
+echo "# init" > "$SANDBOX/docs/README.md"
+git -C "$SANDBOX" add . && git -C "$SANDBOX" commit -q -m "base" && git -C "$SANDBOX" branch -M main
+echo "updated" >> "$SANDBOX/docs/README.md"
+git -C "$SANDBOX" add docs/README.md && git -C "$SANDBOX" commit -q -m "docs only"
+
+! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --tests-only 2>/dev/null \
+    && pass "verify.sh rejects mutually exclusive flags" || fail "should reject --lint-only --tests-only"
+! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --base 2>/dev/null \
+    && pass "verify.sh rejects --base without ref" || fail "should reject --base without ref"
+
+: > "$BAZEL_LOG"
+PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null
+[ ! -s "$BAZEL_LOG" ] && pass "verify.sh --tests-only skips bazel on docs-only diff" || fail "unexpected bazel call"
+
+: > "$BAZEL_LOG"
+PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --base HEAD~1 >/dev/null
+! grep -q "query" "$BAZEL_LOG" && pass "verify.sh --lint-only skips bazel query on docs-only diff" || fail "unexpected bazel query"
+
+: > "$BAZEL_LOG"
+PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base refs/heads/missing >/dev/null 2>&1
+grep -q "kind('go_test rule', //...)" "$BAZEL_LOG" && pass "verify.sh unresolvable --base fails closed to full" || fail "should fall back to full"
+
+echo "✅ All test-verify.sh checks passed."

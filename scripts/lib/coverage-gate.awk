@@ -33,7 +33,7 @@ END {
     }
     fail = 0
     for (p in p_tot) {
-        if (mode == "staged" && filter != "" && !(p in want)) continue
+        if (mode != "full" && filter != "" && !(p in want)) continue
         if (p_tot[p] > 0 && ((p_cov[p] / p_tot[p]) * 100.0) < 95.0) {
             printf "🚨 [Aerial Verify] %s: %.1f%% below 95.0%% floor\n", p, (p_cov[p]/p_tot[p])*100.0 > "/dev/stderr"
             fail = 1

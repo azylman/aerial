@@ -98,14 +98,21 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 2 }}
 
       - uses: ./.github/actions/setup-toolchain
 
       - name: Verify Monorepo Test Coverage & Gating
+        env:
+          FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
-          ./scripts/verify.sh
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
+            git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
+            ./scripts/verify.sh --tests-only --base origin/main
+          else
+            ./scripts/verify.sh --tests-only --full
+          fi
 
       # Real-Restate tests (build tag restateintegration) run against a pinned
       # restate-server binary; the script fetches and sha256-checks it.
@@ -126,52 +133,16 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Ensure Ephemeral Bazel Build Files
-        run: |
-          . scripts/lib/hermetic-go-env.sh
-          ensure_bazel_build_files "$GITHUB_WORKSPACE"
-
-      - name: Ratcheted Code Health Gate & Scanner Unit Tests
-        run: bazel run //scripts/code-health -- -root "$GITHUB_WORKSPACE" -baseline "$GITHUB_WORKSPACE/.code-health-baseline.json"
-
-      - name: Lint & Check Dead Code in Go Modules
+      - name: Lint & Verify Monorepo Code Health
         env:
           FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
-          . scripts/lib/hermetic-go-env.sh
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-            CHANGED_FILES=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
+            ./scripts/verify.sh --lint-only --base origin/main
           else
-            CHANGED_FILES=$(git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          fi
-          if [ "${FORCE_ALL:-}" = "true" ] || [ -z "$CHANGED_FILES" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/)'; then
-            MODS=$(discover_go_services)
-            LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done)
-          else
-            b_pkgs=()
-            for f in $CHANGED_FILES; do
-              [ -e "$f" ] || continue
-              d=$(dirname "$f")
-              while [ -n "$d" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do
-                [ -f "$d/BUILD.bazel" ] && { b_pkgs+=("//${d}:all"); break; }
-                d=$(dirname "$d")
-              done
-            done
-            LINT_ARGS=""
-            MODS=""
-            if [ ${#b_pkgs[@]} -gt 0 ]; then
-              r_pkgs=$(bazel query "kind('go_library|go_binary|go_test', rdeps(//..., set($(printf '%s ' "${b_pkgs[@]}"))))" 2>/dev/null | grep -E '^//(pkg|services|mcp|scripts|evals)/' | sed -E 's#^//([^:]+):.*#\1#' | sort -u || true)
-              LINT_ARGS=$(for p in $r_pkgs; do printf './%s ' "$p"; done)
-              MODS=$(for p in $r_pkgs; do case "$p" in pkg|pkg/*) echo pkg;; services/*|mcp/*|scripts/*|evals/*) echo "$p" | cut -d/ -f1,2;; esac; done | sort -u)
-            fi
-          fi
-          if [ -n "$LINT_ARGS" ]; then
-            golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$GITHUB_WORKSPACE/.golangci.yml" $LINT_ARGS
-          fi
-          if [ -n "$MODS" ]; then
-            ./scripts/check-deadcode.sh $MODS
+            ./scripts/verify.sh --lint-only --full
           fi
 
   console-e2e:
