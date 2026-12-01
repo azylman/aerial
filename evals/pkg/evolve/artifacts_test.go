@@ -33,7 +33,7 @@ func TestLoadRunGroup_ParsesTrialsAndPrecedence(t *testing.T) {
 		"duration_ms": 5000,
 		"scenarios": [
 			{"id": "D1", "name": "happy path", "passed": true, "duration_ms": 500},
-			{"id": "D9", "name": "replay", "passed": true, "duration_ms": 700, "detail": "replayed deterministically"},
+			{"id": "D9", "name": "replay", "passed": true, "duration_ms": 700, "detail": "go test -race and always-replay passed"},
 			{"id": "D4", "name": "crash", "passed": false, "duration_ms": 900, "detail": "timeout"},
 			{"id": "D2", "name": "dup", "passed": false, "duration_ms": 400, "detail": "duplicate"}
 		]
@@ -55,7 +55,7 @@ func TestLoadRunGroup_ParsesTrialsAndPrecedence(t *testing.T) {
 		"passed_count": 9,
 		"failed_count": 0,
 		"scenarios": [
-			{"id": "C9", "name": "replay", "passed": true, "detail": "SKIPPED: no journal"}
+			{"id": "C9", "name": "replay", "passed": true, "detail": "go test -race passed (replay endpoint not configured)"}
 		]
 	}`)
 
@@ -269,6 +269,117 @@ func TestBuildEngineScore_NoScenariosFallbackTotal(t *testing.T) {
 	})
 	if score.TotalScenarios != 10 {
 		t.Fatalf("expected TotalScenarios=10, got %d", score.TotalScenarios)
+	}
+}
+
+func TestBuildEngineScore_ReplayPassed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name   string
+		id     string
+		passed bool
+		detail string
+		want   bool
+	}{
+		{
+			name:   "c9_always_replay_passed",
+			id:     "C9",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
+		},
+		{
+			name:   "d9_always_replay_passed",
+			id:     "D9",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
+		},
+		{
+			name:   "c9_replay_endpoint_not_configured",
+			id:     "C9",
+			passed: true,
+			detail: "go test -race passed (replay endpoint not configured)",
+			want:   false,
+		},
+		{
+			name:   "c9_no_restate_deployment_registered",
+			id:     "C9",
+			passed: true,
+			detail: "go test -race passed (no Restate deployment registered)",
+			want:   false,
+		},
+		{
+			name:   "d9_replay_skipped_endpoint_not_configured",
+			id:     "D9",
+			passed: true,
+			detail: "go test -race passed (replay skipped: endpoint not configured)",
+			want:   false,
+		},
+		{
+			name:   "d9_replay_skipped_no_deployment",
+			id:     "D9",
+			passed: true,
+			detail: "go test -race passed (replay skipped: no Restate deployment registered)",
+			want:   false,
+		},
+		{
+			name:   "d9_failed_despite_replay_text",
+			id:     "D9",
+			passed: false,
+			detail: "always-replay passed, but go test -race was skipped: WorkspaceDir not configured",
+			want:   false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			score := buildEngineScore("agy", TrialResult{}, &GradeReport{
+				Scenarios: []ScenarioResult{{
+					ID:     tc.id,
+					Passed: tc.passed,
+					Detail: tc.detail,
+				}},
+			})
+			if score.ReplayPassed != tc.want {
+				t.Fatalf("ReplayPassed=%v, want %v (id=%s passed=%v detail=%q)",
+					score.ReplayPassed, tc.want, tc.id, tc.passed, tc.detail)
+			}
+		})
+	}
+}
+
+func TestLoadRunGroup_OversizedFinalLinePreservesRecentErrors(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "agy-treatment")
+	mustMkdirAll(t, dir)
+
+	oversizedFinal := `{"step":3,"result":"` + strings.Repeat("z", 200) + `"}`
+	mustWriteFile(t, filepath.Join(dir, "transcript.jsonl"), strings.Join([]string{
+		`{"step":1,"msg":"init"}`,
+		`{"step":2,"error":"boom-err"}`,
+		oversizedFinal,
+	}, "\n"))
+
+	summary, err := LoadRunGroup(root, 100)
+	if err != nil {
+		t.Fatalf("LoadRunGroup error: %v", err)
+	}
+	excerpt := summary.Trials[0].TranscriptExcerpt
+	if len(excerpt) > 100 {
+		t.Fatalf("excerpt exceeded maxBytes=100: len=%d (%q)", len(excerpt), excerpt)
+	}
+	errIdx := strings.Index(excerpt, `"error":"boom-err"`)
+	tailIdx := strings.Index(excerpt, `{"step":3,"result":"`)
+	if errIdx < 0 || tailIdx < 0 {
+		t.Fatalf("expected both error line and truncated final line in excerpt, got %q", excerpt)
+	}
+	if errIdx >= tailIdx {
+		t.Fatalf("expected transcript order (error before final line), got %q", excerpt)
 	}
 }
 

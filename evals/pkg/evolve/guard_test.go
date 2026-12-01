@@ -10,7 +10,7 @@ func TestValidateSkillDiff(t *testing.T) {
 	validDiff := `diff --git a/.agents/skills/discord/system-design-resilience/SKILL.md b/.agents/skills/discord/system-design-resilience/SKILL.md
 --- a/.agents/skills/discord/system-design-resilience/SKILL.md
 +++ b/.agents/skills/discord/system-design-resilience/SKILL.md
-@@ -1,2 +1,4 @@
+@@ -1,1 +1,3 @@
  # Resilience
 +Always pass deterministic idempotency keys on side-effecting calls.
 +Classify transient errors separately from terminal validation errors.
@@ -140,15 +140,70 @@ func TestValidateSkillDiff(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := ValidateSkillDiff(tc.diff, tc.cfg)
-			if len(got) != len(tc.wantRules) {
-				t.Fatalf("got %d violations (%+v), want %d (%v)", len(got), got, len(tc.wantRules), tc.wantRules)
-			}
-			for i, wantRule := range tc.wantRules {
-				if got[i].Rule != wantRule {
-					t.Fatalf("violation[%d] rule=%q, want %q (%+v)", i, got[i].Rule, wantRule, got[i])
-				}
-			}
+			assertDiffViolationRules(t, ValidateSkillDiff(tc.diff, tc.cfg), tc.wantRules)
 		})
+	}
+}
+
+func TestValidateSkillDiff_MalformedAndBlankContextHunks(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		diff      string
+		wantRules []string
+	}{
+		{
+			name: "blank_context_line_in_hunk_followed_by_triple_plus_addition",
+			diff: "diff --git a/.agents/skills/discord/my-skill/SKILL.md b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"--- a/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"+++ b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"@@ -1,2 +1,3 @@\n" +
+				" # Header\n" +
+				"\n" +
+				"+++ .agents/skills/discord/my-skill/ forge-chaos D9\n",
+			wantRules: []string{"forbidden_token", "scenario_id_leak"},
+		},
+		{
+			name: "over_declared_hunk_followed_by_out_of_scope_diff_git",
+			diff: "diff --git a/.agents/skills/discord/my-skill/SKILL.md b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"--- a/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"+++ b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"@@ -1,3 +1,3 @@\n" +
+				" # Header\n" +
+				"diff --git a/scripts/verify.sh b/scripts/verify.sh\n" +
+				"old mode 100644\n" +
+				"new mode 100755\n",
+			wantRules: []string{"malformed_hunk", "disallowed_path", "disallowed_path"},
+		},
+		{
+			name: "unfinished_hunk_at_eof_fails_closed",
+			diff: "diff --git a/.agents/skills/discord/my-skill/SKILL.md b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"--- a/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"+++ b/.agents/skills/discord/my-skill/SKILL.md\n" +
+				"@@ -1,2 +1,2 @@\n" +
+				" # Header\n",
+			wantRules: []string{"malformed_hunk"},
+		},
+	}
+
+	cfg := DiffGuardConfig{SkillName: "my-skill"}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assertDiffViolationRules(t, ValidateSkillDiff(tc.diff, cfg), tc.wantRules)
+		})
+	}
+}
+
+func assertDiffViolationRules(t *testing.T, got []DiffViolation, wantRules []string) {
+	t.Helper()
+	if len(got) != len(wantRules) {
+		t.Fatalf("got %d violations (%+v), want %d (%v)", len(got), got, len(wantRules), wantRules)
+	}
+	for i, wantRule := range wantRules {
+		if got[i].Rule != wantRule {
+			t.Fatalf("violation[%d] rule=%q, want %q (%+v)", i, got[i].Rule, wantRule, got[i])
+		}
 	}
 }

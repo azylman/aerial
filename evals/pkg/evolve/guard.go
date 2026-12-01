@@ -57,7 +57,7 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 		newRem      int
 	)
 
-	lines := strings.Split(diffText, "\n")
+	lines := strings.Split(strings.TrimSuffix(diffText, "\n"), "\n")
 	for idx, rawLine := range lines {
 		lineNum := idx + 1
 		line := strings.TrimSuffix(rawLine, "\r")
@@ -68,17 +68,28 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 				newRem--
 				addedLines++
 				violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
+				continue
 			case strings.HasPrefix(line, "-"):
 				oldRem--
-			case strings.HasPrefix(line, " "):
+				continue
+			case strings.HasPrefix(line, " "), line == "":
+				// Empty lines inside a hunk represent whitespace-stripped blank context lines.
 				oldRem--
 				newRem--
+				continue
 			case strings.HasPrefix(line, `\`):
 				// "\ No newline at end of file" does not consume hunk line counts.
+				continue
 			default:
+				violations = append(violations, DiffViolation{
+					Rule:    "malformed_hunk",
+					File:    currentFile,
+					Line:    lineNum,
+					Message: fmt.Sprintf("unexpected line in hunk with %d old / %d new lines remaining", oldRem, newRem),
+				})
 				oldRem, newRem = 0, 0
+				// Fall through to inspect this line as a potential diff header.
 			}
-			continue
 		}
 
 		if o, n, ok := parseHunkHeader(line); ok {
@@ -95,6 +106,14 @@ func ValidateSkillDiff(diffText string, cfg DiffGuardConfig) []DiffViolation {
 			addedLines++
 			violations = append(violations, checkAddedLine(line[1:], currentFile, lineNum, forbidden)...)
 		}
+	}
+
+	if oldRem != 0 || newRem != 0 {
+		violations = append(violations, DiffViolation{
+			Rule:    "malformed_hunk",
+			File:    currentFile,
+			Message: fmt.Sprintf("hunk ended with %d old / %d new lines remaining", oldRem, newRem),
+		})
 	}
 
 	if cfg.MaxAddedLines > 0 && addedLines > cfg.MaxAddedLines {

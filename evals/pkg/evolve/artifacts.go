@@ -261,7 +261,7 @@ func buildEngineScore(engine string, res TrialResult, grade *GradeReport) Engine
 		if !sc.Passed {
 			score.FailedScenarioIDs = append(score.FailedScenarioIDs, sc.ID)
 		}
-		if isReplayScenario(sc.ID) && sc.Passed && !isSkippedReplay(sc.Detail) {
+		if isReplayScenario(sc.ID) && sc.Passed && isReplayVerified(sc.Detail) {
 			score.ReplayPassed = true
 		}
 	}
@@ -273,8 +273,8 @@ func isReplayScenario(id string) bool {
 	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9")
 }
 
-func isSkippedReplay(detail string) bool {
-	return strings.Contains(strings.ToLower(detail), "skip")
+func isReplayVerified(detail string) bool {
+	return strings.Contains(strings.ToLower(detail), "always-replay passed")
 }
 
 func loadTranscriptExcerpt(path string, maxBytes int) (excerpt string, err error) {
@@ -351,42 +351,19 @@ func isErrorTranscriptLine(line string) bool {
 
 func selectBoundedLines(allLines []string, errorIdx []int, maxBytes int) []string {
 	chosen := make(map[int]struct{})
-	used := 0
-
-	// Always include the newest line first (truncating if it exceeds maxBytes).
 	lastIdx := len(allLines) - 1
-	if len(allLines[lastIdx]) > maxBytes {
-		last := allLines[lastIdx]
-		return []string{last[len(last)-maxBytes:]}
-	}
-	chosen[lastIdx] = struct{}{}
-	used = len(allLines[lastIdx])
 
-	// Grow a contiguous tail up to half the budget (or full budget when no errors exist).
-	tailBudget := maxBytes / 2
-	if len(errorIdx) == 0 {
-		tailBudget = maxBytes
-	}
-	for i := lastIdx - 1; i >= 0; i-- {
-		need := lineByteCost(len(allLines[i]), len(chosen))
-		if used+need > tailBudget {
-			break
-		}
-		chosen[i] = struct{}{}
-		used += need
+	hasEarlierErrors := len(errorIdx) > 0 && (len(errorIdx) > 1 || errorIdx[0] != lastIdx)
+	tailBudget := maxBytes
+	if hasEarlierErrors && maxBytes > 1 {
+		tailBudget = maxBytes / 2
 	}
 
-	// Fill remaining budget with most recent error lines, skipping oversized ones.
-	for _, idx := range slices.Backward(errorIdx) {
-		if _, dup := chosen[idx]; dup {
-			continue
-		}
-		need := lineByteCost(len(allLines[idx]), len(chosen))
-		if used+need > maxBytes {
-			continue
-		}
-		chosen[idx] = struct{}{}
-		used += need
+	lastLine := allLines[lastIdx]
+	if hasEarlierErrors && len(lastLine) > tailBudget {
+		lastLine = selectOversizedTailWithErrors(allLines, errorIdx, chosen, lastIdx, maxBytes, tailBudget)
+	} else {
+		lastLine = selectTailThenErrors(allLines, errorIdx, chosen, lastIdx, maxBytes, tailBudget)
 	}
 
 	indices := make([]int, 0, len(chosen))
@@ -397,9 +374,66 @@ func selectBoundedLines(allLines []string, errorIdx []int, maxBytes int) []strin
 
 	out := make([]string, 0, len(indices))
 	for _, idx := range indices {
+		if idx == lastIdx {
+			out = append(out, lastLine)
+			continue
+		}
 		out = append(out, allLines[idx])
 	}
 	return out
+}
+
+func selectOversizedTailWithErrors(allLines []string, errorIdx []int, chosen map[int]struct{}, lastIdx, maxBytes, tailBudget int) string {
+	used := fillRecentErrors(allLines, errorIdx, chosen, lastIdx, 0, maxBytes-tailBudget)
+	rem := maxBytes - used
+	if len(chosen) > 0 {
+		rem--
+	}
+	lastLine := allLines[lastIdx]
+	if len(lastLine) > rem {
+		lastLine = lastLine[:rem]
+	}
+	chosen[lastIdx] = struct{}{}
+	return lastLine
+}
+
+func selectTailThenErrors(allLines []string, errorIdx []int, chosen map[int]struct{}, lastIdx, maxBytes, tailBudget int) string {
+	lastLine := allLines[lastIdx]
+	if len(lastLine) > tailBudget {
+		lastLine = lastLine[:tailBudget]
+	}
+	chosen[lastIdx] = struct{}{}
+	used := len(lastLine)
+
+	for i := lastIdx - 1; i >= 0; i-- {
+		need := lineByteCost(len(allLines[i]), len(chosen))
+		if used+need > tailBudget {
+			break
+		}
+		chosen[i] = struct{}{}
+		used += need
+	}
+
+	fillRecentErrors(allLines, errorIdx, chosen, lastIdx, used, maxBytes)
+	return lastLine
+}
+
+func fillRecentErrors(allLines []string, errorIdx []int, chosen map[int]struct{}, skipIdx, used, budget int) int {
+	for _, idx := range slices.Backward(errorIdx) {
+		if idx == skipIdx {
+			continue
+		}
+		if _, dup := chosen[idx]; dup {
+			continue
+		}
+		need := lineByteCost(len(allLines[idx]), len(chosen))
+		if used+need > budget {
+			continue
+		}
+		chosen[idx] = struct{}{}
+		used += need
+	}
+	return used
 }
 
 func lineByteCost(lineLen, existingCount int) int {
