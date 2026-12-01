@@ -892,11 +892,25 @@ func TestRunDispatchAttempt_PoolDrainingReturnsPoolDrainingResult(t *testing.T) 
 				assert.Equal(t, AttemptKindPoolDraining, res.Kind)
 				assert.Contains(t, res.Reason, runner.ErrPoolDraining.Error())
 				assert.Equal(t, "sess-drain", res.SessionID)
+				assert.Equal(t, !tc.preDraining, res.LeaseDrained)
 			}
 			disp, err := f.store.GetDispatch(context.Background(), "d-drain")
 			require.NoError(t, err)
 			assert.Equal(t, db.StatusProcessing, disp.Status)
 			assert.Equal(t, tc.wantRestartCount, disp.RestartCount)
+
+			// Verify reusing the same ordinal on a handed-off attempt with SkipBeginAttempt
+			// does not bump restart_count on the same store row.
+			if !tc.preDraining {
+				in.SkipBeginAttempt = true
+				res2, err := pool.RunDispatchAttempt(context.Background(), in)
+				require.NoError(t, err)
+				assert.Equal(t, AttemptKindPoolDraining, res2.Kind)
+				disp2, err := f.store.GetDispatch(context.Background(), "d-drain")
+				require.NoError(t, err)
+				assert.Equal(t, 0, disp2.RestartCount)
+				assert.Equal(t, in.Ordinal, disp2.RetryCount)
+			}
 		})
 	}
 }

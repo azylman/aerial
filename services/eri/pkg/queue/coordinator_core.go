@@ -41,7 +41,7 @@ type coordinatorStore interface {
 // TurnRunner handler runs a turn, how many items a turn takes, and which table holds the rows.
 type coordinatorRecords interface {
 	runnerHandler() string
-	runnerRequest(key, turnID string, ids []string) any
+	runnerRequest(key, turnID string, ids []string, continuation *TurnContinuation) any
 	turnCap() int
 	failIfPending(ctx context.Context, ids []string, reason string) ([]string, error)
 	markSkipped(ctx context.Context, id string) error
@@ -167,18 +167,22 @@ func coordinatorError(err error) error {
 }
 
 // startNext starts the next turn when the key is idle and saves the state.
-func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState) {
+func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
 	if st.active != nil || len(st.pending) == 0 {
 		st.save(ctx)
 		return
 	}
+	var cont *TurnContinuation
+	if len(continuation) > 0 {
+		cont = continuation[0]
+	}
 	key := restate.Key(ctx)
 	batch, rest := splitTurnBatch(st.pending, c.records.turnCap())
 	turnID := deriveTurnID(key, ctx.Request().ID)
-	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch))
+	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch, cont))
 	st.active = &ActiveTurn{TurnID: turnID, ItemIDs: slices.Clone(batch), RunnerInvocationID: inv.GetInvocationId()}
 	st.pending = slices.Clone(rest)
-	if c.clearChecklistOnStart {
+	if c.clearChecklistOnStart && (cont == nil || cont.Checklist == nil) {
 		restate.Clear(ctx, StateKeyChecklistHandoff)
 	}
 	st.save(ctx)

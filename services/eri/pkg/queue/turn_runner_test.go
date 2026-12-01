@@ -845,49 +845,37 @@ func TestTurnRunner_CarriedChecklist_LaterAttemptTerminalDoesNotOverwrite(t *tes
 func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 	t.Parallel()
 
-	t.Run("DispatchHandsOffToFreshInvocation", func(t *testing.T) {
+	t.Run("DispatchEmitsRescheduleWithContinuation", func(t *testing.T) {
 		t.Parallel()
 		drainingSteps := &fakeTurnSteps{
 			started: claimed(0, "d1"),
 			prep:    runPrep(),
 			attempts: []fakeAttempt{
-				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining"}},
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining", LeaseDrained: true}},
 			},
 		}
-		j1 := &runnerJournal{t: t}
-		res1, err := NewTurnRunnerService(drainingSteps, "").RunDispatch(j1.context(t), DispatchTurnRequest{
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(drainingSteps, "").RunDispatch(j.context(t), DispatchTurnRequest{
 			SessionKey: "sess-1", TurnID: "turn-1", DispatchID: "d1",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, OutcomeReschedule, res1.Outcome)
-		assert.Contains(t, j1.log(), doneSend("DispatchSession", "sess-1", OutcomeReschedule, poolDrainingRescheduleDelayMs, "d1"))
+		assert.Equal(t, OutcomeReschedule, res.Outcome)
+		assert.Contains(t, j.log(), `send DispatchSession/sess-1/OnTurnDone {"turn_id":"turn-1","outcome":"reschedule","reschedule_delay_ms":1000,"handled_ids":["d1"],"continuation":{"ordinal":1,"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,"cache_read_tokens":0,"total_tokens":0},"lease_drained":true}}`)
 		assert.NotContains(t, drainingSteps.calls, "publish d1 reschedule")
-
-		// A fresh invocation on a healthy deployment adopts the still-PROCESSING row and completes.
-		healthySteps := &fakeTurnSteps{
-			started: claimed(0, "d1"),
-			prep:    runPrep(),
-			attempts: []fakeAttempt{
-				{res: AttemptResult{Kind: AttemptKindSuccess}},
-			},
-		}
-		j2 := &runnerJournal{t: t}
-		res2, err := NewTurnRunnerService(healthySteps, "").RunDispatch(j2.context(t), DispatchTurnRequest{
-			SessionKey: "sess-1", TurnID: "turn-1", DispatchID: "d1",
-		})
-		require.NoError(t, err)
-		assert.Equal(t, OutcomeCompleted, res2.Outcome)
-		assert.Contains(t, j2.log(), doneSend("DispatchSession", "sess-1", OutcomeCompleted, 0, "d1"))
 	})
 
-	t.Run("BurstSkipsPostTurnHookOnRescheduleAfterRetry", func(t *testing.T) {
+	t.Run("BurstPreservesResumeChecklistAndSkipsPostTurnHook", func(t *testing.T) {
 		t.Parallel()
+		snap := &ChecklistSnapshot{
+			MessageID: "msg-drain-checklist",
+			Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+		}
 		steps := &fakeTurnSteps{
 			started: claimed(0, "m1"),
 			prep:    runPrep(),
 			attempts: []fakeAttempt{
-				{res: AttemptResult{Kind: AttemptKindRetry, BackoffMs: 100, Reason: "transient"}},
-				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining"}},
+				{res: AttemptResult{Kind: AttemptKindResume, AutoResumes: 1, Checklist: snap}},
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining", AutoResumes: 1, Checklist: snap, LeaseDrained: true}},
 			},
 		}
 		j := &runnerJournal{t: t}
@@ -896,9 +884,35 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, OutcomeReschedule, res.Outcome)
-		assert.Contains(t, j.log(), doneSend("ThreadSession", "thread-1", OutcomeReschedule, poolDrainingRescheduleDelayMs, "m1"))
 		for _, c := range steps.calls {
 			assert.False(t, strings.HasPrefix(c, "post_turn"), "post_turn hook must not run on reschedule: %v", steps.calls)
 		}
+
+		// A fresh invocation receiving that continuation resumes at ordinal 1 in resume mode
+		// with the carried auto-resume allowance, checklist snapshot, and SkipBeginAttempt.
+		resumedSteps := &fakeTurnSteps{
+			started:  claimed(1, "m1"),
+			prep:     runPrep(),
+			attempts: []fakeAttempt{{res: AttemptResult{Kind: AttemptKindSuccess}}},
+		}
+		j2 := &runnerJournal{t: t}
+		res2, err := NewTurnRunnerService(resumedSteps, "").RunBurst(j2.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-2", MessageIDs: []string{"m1"},
+			Continuation: &TurnContinuation{
+				Ordinal:      1,
+				AutoResumes:  1,
+				Resume:       true,
+				Checklist:    snap,
+				LeaseDrained: true,
+			},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res2.Outcome)
+		require.Len(t, resumedSteps.inputs, 1)
+		assert.Equal(t, 1, resumedSteps.inputs[0].Ordinal)
+		assert.Equal(t, 1, resumedSteps.inputs[0].AutoResumes)
+		assert.True(t, resumedSteps.inputs[0].Resume)
+		assert.True(t, resumedSteps.inputs[0].SkipBeginAttempt)
+		assert.Equal(t, snap, resumedSteps.inputs[0].Checklist)
 	})
 }

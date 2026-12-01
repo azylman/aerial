@@ -51,8 +51,8 @@ type dispatchRecords struct {
 
 func (dispatchRecords) runnerHandler() string { return HandlerRunDispatch }
 
-func (dispatchRecords) runnerRequest(key, turnID string, ids []string) any {
-	req := DispatchTurnRequest{SessionKey: key, TurnID: turnID}
+func (dispatchRecords) runnerRequest(key, turnID string, ids []string, continuation *TurnContinuation) any {
+	req := DispatchTurnRequest{SessionKey: key, TurnID: turnID, Continuation: continuation}
 	if len(ids) > 0 {
 		req.DispatchID = ids[0]
 	}
@@ -158,10 +158,10 @@ func (d *DispatchCoordinator) OnTurnDone(ctx restate.ObjectContext, req TurnDone
 
 // reschedule requeues the dispatch at the front and starts it again; dispatch keys have no
 // delayed Kick.
-func (d *DispatchCoordinator) reschedule(ctx restate.ObjectContext, st coordinatorState, _ TurnDoneRequest) {
+func (d *DispatchCoordinator) reschedule(ctx restate.ObjectContext, st coordinatorState, req TurnDoneRequest) {
 	st.pending = prependIDs(st.active.ItemIDs, st.pending)
 	st.active = nil
-	d.core.startNext(ctx, st)
+	d.core.startNext(ctx, st, req.Continuation)
 }
 
 // Cancel fails the key's still-PENDING dispatches from a state snapshot and asks ClearPending

@@ -57,6 +57,9 @@ type AttemptInput struct {
 	Usage runner.TokenUsage `json:"usage"`
 	// Checklist carries an active checklist's items and message ID across retries and auto-resumes.
 	Checklist *ChecklistSnapshot `json:"checklist,omitempty"`
+	// SkipBeginAttempt skips BeginAttempt on a fresh invocation resuming an ordinal whose
+	// BeginAttempt already ran before a mid-attempt pool drain.
+	SkipBeginAttempt bool `json:"skip_begin_attempt,omitempty"`
 }
 
 // AttemptTelemetry is one attempt's duration and token usage.
@@ -77,6 +80,7 @@ type AttemptResult struct {
 	DrainedPrompts []string           `json:"drained_prompts,omitempty"`
 	Telemetry      AttemptTelemetry   `json:"telemetry"`
 	Checklist      *ChecklistSnapshot `json:"checklist,omitempty"`
+	LeaseDrained   bool               `json:"lease_drained,omitempty"`
 }
 
 // failureKind is the category of a failed lease attempt in the TurnRunner attempt step.
@@ -322,13 +326,15 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	// restart_count toward CrashLoopCap.
 	if te.isExecutionPoolDraining() {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
-		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining), nil
+		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining, false), nil
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.
-	if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
-		te.flushChecklist(ChecklistOutcomeError)
-		return res, err
+	if !in.SkipBeginAttempt {
+		if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
+			te.flushChecklist(ChecklistOutcomeError)
+			return res, err
+		}
 	}
 
 	// (d) One lease execution.
@@ -427,7 +433,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 
 	if errors.Is(run.leaseErr, runner.ErrPoolDraining) {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred during lease acquisition: %v", in.Ordinal, in.TurnID, run.leaseErr)
-		return poolDrainingAttemptResult(te, in, run.leaseErr), nil
+		return poolDrainingAttemptResult(te, in, run.leaseErr, true), nil
 	}
 
 	var st attemptOutcomeState
@@ -496,7 +502,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 
 // poolDrainingAttemptResult builds the journaled handoff result for a draining execution pool,
 // preserving session ID and checklist state without consuming an attempt or failing rows.
-func poolDrainingAttemptResult(te *turnExecution, in AttemptInput, cause error) AttemptResult {
+func poolDrainingAttemptResult(te *turnExecution, in AttemptInput, cause error, leaseDrained bool) AttemptResult {
 	sessID := te.currentSessionID
 	if sessID == "" {
 		sessID = in.Prep.SessionID
@@ -506,11 +512,12 @@ func poolDrainingAttemptResult(te *turnExecution, in AttemptInput, cause error) 
 		checklist = in.Checklist
 	}
 	return AttemptResult{
-		Kind:        AttemptKindPoolDraining,
-		Reason:      cause.Error(),
-		AutoResumes: in.AutoResumes,
-		SessionID:   sessID,
-		Checklist:   checklist,
+		Kind:         AttemptKindPoolDraining,
+		Reason:       cause.Error(),
+		AutoResumes:  in.AutoResumes,
+		SessionID:    sessID,
+		Checklist:    checklist,
+		LeaseDrained: leaseDrained,
 	}
 }
 

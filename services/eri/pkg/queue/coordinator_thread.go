@@ -78,8 +78,8 @@ type threadRecords struct {
 
 func (threadRecords) runnerHandler() string { return HandlerRunBurst }
 
-func (threadRecords) runnerRequest(key, turnID string, ids []string) any {
-	return BurstTurnRequest{ThreadID: key, TurnID: turnID, MessageIDs: ids}
+func (threadRecords) runnerRequest(key, turnID string, ids []string, continuation *TurnContinuation) any {
+	return BurstTurnRequest{ThreadID: key, TurnID: turnID, MessageIDs: ids, Continuation: continuation}
 }
 
 func (threadRecords) turnCap() int { return maxCoalescedBurstMessages }
@@ -273,6 +273,7 @@ func (t *ThreadCoordinator) reschedule(ctx restate.ObjectContext, st coordinator
 	st.pending = prependIDs(st.active.ItemIDs, st.pending)
 	waiting := *st.active
 	waiting.Waiting = true
+	waiting.Continuation = req.Continuation
 	st.active = &waiting
 	st.save(ctx)
 	restate.ObjectSend(ctx, t.ServiceName(), restate.Key(ctx), HandlerKick).Send(KickRequest{TurnID: req.TurnID}, restate.WithDelay(time.Duration(max(req.RescheduleDelayMs, 0))*time.Millisecond))
@@ -287,8 +288,9 @@ func (t *ThreadCoordinator) Kick(ctx restate.ObjectContext, req KickRequest) err
 	if st.active == nil || !st.active.Waiting || st.active.TurnID != req.TurnID {
 		return nil
 	}
+	cont := st.active.Continuation
 	st.active = nil
-	t.core.startNext(ctx, st)
+	t.core.startNext(ctx, st, cont)
 	return nil
 }
 

@@ -102,13 +102,13 @@ func ReflectTurnRunner(svc *TurnRunnerService) restate.ServiceDefinition {
 // RunBurst runs one burst turn of a ThreadSession key.
 func (s *TurnRunnerService) RunBurst(ctx restate.Context, req BurstTurnRequest) (TurnRunResult, error) {
 	subj := burstRunner{steps: s.steps, threadID: req.ThreadID, ids: normalizeStepIDs(req.MessageIDs)}
-	return s.drive(ctx, subj, ThreadSessionServiceName(s.agentName), req.ThreadID, req.TurnID)
+	return s.drive(ctx, subj, ThreadSessionServiceName(s.agentName), req.ThreadID, req.TurnID, req.Continuation)
 }
 
 // RunDispatch runs one dispatch turn of a DispatchSession key.
 func (s *TurnRunnerService) RunDispatch(ctx restate.Context, req DispatchTurnRequest) (TurnRunResult, error) {
 	subj := dispatchRunner{steps: s.steps, sessionKey: req.SessionKey, dispatchID: req.DispatchID, ids: normalizeStepIDs([]string{req.DispatchID})}
-	return s.drive(ctx, subj, DispatchSessionServiceName(s.agentName), req.SessionKey, req.TurnID)
+	return s.drive(ctx, subj, DispatchSessionServiceName(s.agentName), req.SessionKey, req.TurnID, req.Continuation)
 }
 
 // runnerSubject is what differs between a burst turn and a dispatch turn. Every method runs
@@ -144,6 +144,7 @@ type turnProgress struct {
 	last             AttemptResult
 	pendingChecklist *ChecklistSnapshot
 	hookRan          bool
+	continuation     *TurnContinuation
 }
 
 type burstRunner struct {
@@ -259,19 +260,19 @@ func (d dispatchRunner) fail(ctx context.Context, turnID string, ids []string, r
 func (dispatchRunner) finalizeChecklist(string, *ChecklistSnapshot) {}
 
 // drive runs the turn and reports its outcome to the coordinator on every path.
-func (s *TurnRunnerService) drive(ctx restate.Context, subj runnerSubject, coordinator, key, turnID string) (TurnRunResult, error) {
+func (s *TurnRunnerService) drive(ctx restate.Context, subj runnerSubject, coordinator, key, turnID string, continuation *TurnContinuation) (TurnRunResult, error) {
 	var t turnProgress
-	if err := s.executeTurn(ctx, subj, turnID, &t); err != nil {
+	if err := s.executeTurn(ctx, subj, turnID, continuation, &t); err != nil {
 		return endOnTerminal(ctx, subj, coordinator, key, turnID, err, t)
 	}
 	handledIDs := normalizeStepIDs(append(slices.Clone(subj.inputIDs()), t.ids...))
-	sendTurnDone(ctx, coordinator, key, TurnDoneRequest{TurnID: turnID, Outcome: t.outcome, RescheduleDelayMs: t.delayMs, HandledIDs: handledIDs})
+	sendTurnDone(ctx, coordinator, key, TurnDoneRequest{TurnID: turnID, Outcome: t.outcome, RescheduleDelayMs: t.delayMs, HandledIDs: handledIDs, Continuation: t.continuation})
 	return TurnRunResult{TurnID: turnID, Outcome: t.outcome}, nil
 }
 
 // executeTurn runs record-started through the post-outcome steps. Any error it returns is
 // terminal: retryable step errors never surface here, Restate retries them.
-func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject, turnID string, t *turnProgress) error {
+func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject, turnID string, continuation *TurnContinuation, t *turnProgress) error {
 	t.turnID = turnID
 	started, err := runStep(ctx, StepRecordStarted, func(rc context.Context) (StartedTurn, error) { return subj.recordStarted(rc, turnID) })
 	if err != nil {
@@ -293,7 +294,7 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 		return err
 	}
 
-	if runErr := s.runAttempts(ctx, subj, turnID, started, prep, t); runErr != nil {
+	if runErr := s.runAttempts(ctx, subj, turnID, started, prep, continuation, t); runErr != nil {
 		return runErr
 	}
 
@@ -352,6 +353,7 @@ const (
 func nextAttempt(in AttemptInput, res AttemptResult, maxAttempts int) (attemptAction, AttemptInput, TurnOutcome, error) {
 	next := in
 	next.RunIndex = in.RunIndex + 1
+	next.SkipBeginAttempt = false
 	next.AutoResumes = res.AutoResumes
 	next.Usage = res.Telemetry.Usage
 	next.Prep.SessionID = res.SessionID
@@ -404,12 +406,29 @@ func nextAttempt(in AttemptInput, res AttemptResult, maxAttempts int) (attemptAc
 	}
 }
 
+// applyTurnContinuation restores in-flight attempt state carried across a pool-draining handoff.
+func applyTurnContinuation(in AttemptInput, cont *TurnContinuation) AttemptInput {
+	if cont == nil {
+		return in
+	}
+	if cont.Ordinal > 0 {
+		in.Ordinal = cont.Ordinal
+	}
+	in.AutoResumes = cont.AutoResumes
+	in.Resume = cont.Resume
+	in.LastError = cont.LastError
+	in.Usage = cont.Usage
+	in.Checklist = cont.Checklist
+	in.SkipBeginAttempt = cont.LeaseDrained
+	return in
+}
+
 // runAttempts runs run-1..run-n: one lease execution per step inside restate.RunAsync, with
 // restate.Sleep(BackoffMs) before the next ordinal.
-func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject, turnID string, started StartedTurn, prep TurnPrep, t *turnProgress) error {
+func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject, turnID string, started StartedTurn, prep TurnPrep, continuation *TurnContinuation, t *turnProgress) error {
 	maxAttempts := s.steps.maxAttempts()
 	in, err := safeCall(func() (AttemptInput, error) {
-		return subj.attemptInput(turnID, started.IDs, prep, started.BaseRetry+1), nil
+		return applyTurnContinuation(subj.attemptInput(turnID, started.IDs, prep, started.BaseRetry+1), continuation), nil
 	})
 	if err != nil {
 		return err
@@ -451,6 +470,15 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 			t.outcome = st.outcome
 			if res.Kind == AttemptKindPoolDraining {
 				t.delayMs = poolDrainingRescheduleDelayMs
+				t.continuation = &TurnContinuation{
+					Ordinal:      runIn.Ordinal,
+					AutoResumes:  res.AutoResumes,
+					Resume:       runIn.Resume,
+					LastError:    runIn.LastError,
+					Usage:        runIn.Usage,
+					Checklist:    res.Checklist,
+					LeaseDrained: res.LeaseDrained,
+				}
 			}
 			return nil
 		case actionRetry:
