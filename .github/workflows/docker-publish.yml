@@ -111,6 +111,7 @@ jobs:
           bash scripts/test-verify.sh
           bash scripts/test-bazel-select-images.sh
           bash scripts/test-ci-push-images.sh
+          bash scripts/test-ci-filter-unchanged-images.sh
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
             ./scripts/verify.sh --tests-only --base origin/main
@@ -488,13 +489,6 @@ jobs:
           (git diff --name-only HEAD^1 HEAD 2>/dev/null || true) > "$RUNNER_TEMP/changed-files.txt"
           ./scripts/bazel-select-images.sh --github-output "$GITHUB_OUTPUT" < "$RUNNER_TEMP/changed-files.txt"
 
-      - name: Publish Build Selection
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
-          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
-        run: node scripts/build-metadata.cjs manifest
-
       - name: Lowercase Repository Owner
         if: steps.affected.outputs.has_builds == 'true'
         id: repo_owner
@@ -517,12 +511,29 @@ jobs:
           set -euo pipefail
           echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
 
-      - name: Build and Push Selected Images (${{ join(fromJSON(steps.affected.outputs.matrix || '[]').*.service, ', ') }})
+      - name: Filter Unchanged Images Against :latest
+        id: filtered
         if: steps.affected.outputs.has_builds == 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
           HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
+          OWNER: ${{ steps.repo_owner.outputs.owner }}
+          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
+        run: ./scripts/ci-filter-unchanged-images.sh
+
+      - name: Publish Build Selection
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_JSON: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.matrix || '[]' }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds || 'false' }}
+        run: node scripts/build-metadata.cjs manifest
+
+      - name: Build and Push Selected Images (${{ join(fromJSON((steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.matrix) || '[]').*.service, ', ') }})
+        if: steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_JSON: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.matrix || '[]' }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds || 'false' }}
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           SHA: ${{ github.sha }}
           TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
@@ -537,16 +548,16 @@ jobs:
       - name: Publish Final Build Metadata
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
-          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
+          MATRIX_JSON: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.matrix || '[]' }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds || 'false' }}
           NEEDS_JSON: '{}'
-          MATRIX_RESULT: ${{ steps.affected.outputs.has_builds == 'true' && 'success' || 'skipped' }}
+          MATRIX_RESULT: ${{ (steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds == 'true') && 'success' || 'skipped' }}
         run: node scripts/build-metadata.cjs final
 
       - name: Promote Changed Microservices to :latest
-        if: steps.affected.outputs.has_builds == 'true'
+        if: steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.has_builds == 'true'
         env:
           OWNER: ${{ steps.repo_owner.outputs.owner }}
-          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
+          MATRIX_JSON: ${{ steps.affected.outputs.has_builds == 'true' && steps.filtered.outputs.matrix || '[]' }}
           SHA: ${{ github.sha }}
         run: ./scripts/ci-promote-latest.sh
