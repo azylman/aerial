@@ -105,7 +105,7 @@ function transportPayload(output) {
   }
   return {raw,metadata};
 }
-async function main(env=process.env, argv=process.argv.slice(2)) {
+async function main(env=process.env, argv=process.argv.slice(2), sleep=(ms => new Promise(r => setTimeout(r, ms)))) {
   const {mode,imageTag} = parseArgs(argv);
   const event = JSON.parse(fs.readFileSync(env.GITHUB_EVENT_PATH,'utf8'));
   // Fork PRs keep native CI validation with their read-only token. Missing
@@ -143,15 +143,24 @@ async function main(env=process.env, argv=process.argv.slice(2)) {
     requireValid(run.id === base.run_id && run.run_attempt === base.run_attempt && run.run_number === base.run_number && run.path === base.workflow_path && run.event === base.event && run.repository?.full_name === base.repository && run.head_sha === (event.pull_request?.head.sha || base.execution_sha), 'Workflow identity changed');
     const suite = await api(`/repos/${base.repository}/check-suites/${run.check_suite_id}`);
     requireValid(Number.isSafeInteger(suite.app?.id), 'Missing Actions app identity');
-    const checks = await listChecks(api,base.repository,base.source_sha);
-    // The final record must belong to a run whose selection was published.
+    // GitHub's Checks API can lag briefly between POST /check-runs and
+    // GET /commits/{sha}/check-runs when manifest and final run back-to-back.
+    const retryDelaysMs = [500, 1000, 2000, 4000, 8000];
+    let checks;
     const manifests = new Map();
-    for (const check of checks) {
-      if (check.name !== 'build-metadata' || check.app?.id !== suite.app.id || check.head_sha !== base.source_sha || !check.external_id?.startsWith(prefix) || !check.external_id.endsWith(':manifest')) continue;
-      const {raw,metadata:manifest} = transportPayload(check.output);
-      requireValid(manifest.kind === 'manifest' && check.external_id === externalID(manifest) && check.status === 'completed' && check.conclusion === 'neutral' && manifest.run_attempt <= base.run_attempt && sameRun(base,manifest), 'Conflicting manifest');
-      requireValid(!manifests.has(manifest.run_attempt) || manifests.get(manifest.run_attempt) === raw, 'Conflicting duplicate manifest');
-      manifests.set(manifest.run_attempt,raw);
+    for (let attempt = 0; ; attempt++) {
+      checks = await listChecks(api,base.repository,base.source_sha);
+      manifests.clear();
+      // The final record must belong to a run whose selection was published.
+      for (const check of checks) {
+        if (check.name !== 'build-metadata' || check.app?.id !== suite.app.id || check.head_sha !== base.source_sha || !check.external_id?.startsWith(prefix) || !check.external_id.endsWith(':manifest')) continue;
+        const {raw,metadata:manifest} = transportPayload(check.output);
+        requireValid(manifest.kind === 'manifest' && check.external_id === externalID(manifest) && check.status === 'completed' && check.conclusion === 'neutral' && manifest.run_attempt <= base.run_attempt && sameRun(base,manifest), 'Conflicting manifest');
+        requireValid(!manifests.has(manifest.run_attempt) || manifests.get(manifest.run_attempt) === raw, 'Conflicting duplicate manifest');
+        manifests.set(manifest.run_attempt,raw);
+      }
+      if (manifests.size > 0 || attempt >= retryDelaysMs.length) break;
+      await sleep(retryDelaysMs[attempt]);
     }
     requireValid(manifests.size > 0, 'Missing current manifest');
     const records = [];
