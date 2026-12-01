@@ -18,9 +18,13 @@ cat > "$SANDBOX/bin/bazel" <<'EOF'
 set -euo pipefail
 if [ "${1:-}" = "query" ]; then
   if [[ "${2:-}" == "kind(oci_image, //images:all)" ]]; then
-    printf '//images:eri\n//images:haro\n'
+    printf '//images:eri\n//images:eri-restate\n//images:github-runner\n//images:haro\n'
   elif [[ "${2:-}" == *"//services/haro:all"* ]]; then
     printf '//images:haro\n'
+  elif [[ "${2:-}" == *"//:all-targets"* ]]; then
+    printf '//images:eri-restate\n//images:github-runner\n'
+  elif [[ "${2:-}" == *"//:all"* ]]; then
+    printf '//images:eri-restate\n'
   fi
   exit 0
 fi
@@ -32,24 +36,44 @@ exit 1
 EOF
 chmod +x "$SANDBOX/bin/bazel" "$SANDBOX/bin/crane"
 
-# 1. Changed Go service selects only affected images via bazel query
-OUT1="$TMPDIR_TEST/out1.txt"
-printf 'services/haro/main.go\n' | PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/bazel-select-images.sh" --github-output "$OUT1" >/dev/null
-grep -Fq 'has_builds=true' "$OUT1" \
-  && grep -Fq 'haro=true' "$OUT1" \
-  && grep -Fq 'eri=false' "$OUT1" \
-  && grep -Fq 'matrix=[{"service":"haro","image_name":"aerial-haro","type":"bazel"}]' "$OUT1" \
-  && pass "changed Go service selects only affected image via bazel query" \
-  || { cat "$OUT1" >&2; fail "unexpected selection output for changed Go service"; }
+run_case() {
+  local name="$1" input="$2" extra_flag="${3:-}" out="$TMPDIR_TEST/out.txt"
+  shift 3
+  rm -f "$out"
+  printf '%s\n' "$input" | PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/bazel-select-images.sh" ${extra_flag:+"$extra_flag"} --github-output "$out" >/dev/null
+  for pat in "$@"; do
+    grep -Fq "$pat" "$out" || { cat "$out" >&2; fail "$name (missing: $pat)"; }
+  done
+  pass "$name"
+}
 
-# 2. --force-all selects all OCI services
-OUT2="$TMPDIR_TEST/out2.txt"
-printf 'docs/README.md\n' | PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/bazel-select-images.sh" --force-all --github-output "$OUT2" >/dev/null
-grep -Fq 'has_builds=true' "$OUT2" \
-  && grep -Fq 'eri=true' "$OUT2" \
-  && grep -Fq 'haro=true' "$OUT2" \
-  && grep -Fq 'matrix=[{"service":"eri","image_name":"aerial-eri","type":"bazel"},{"service":"haro","image_name":"aerial-haro","type":"bazel"}]' "$OUT2" \
-  && pass "--force-all selects all OCI services" \
-  || { cat "$OUT2" >&2; fail "unexpected --force-all selection output"; }
+ALL_MATRIX='matrix=[{"service":"eri","image_name":"aerial-eri","type":"bazel"},{"service":"eri-restate","image_name":"aerial-eri-restate","type":"bazel"},{"service":"github-runner","image_name":"aerial-github-runner","type":"bazel"},{"service":"haro","image_name":"aerial-haro","type":"bazel"}]'
+
+run_case "changed Go service selects only affected image via bazel query" \
+  "services/haro/main.go" "" \
+  "has_builds=true" "haro=true" "eri=false" \
+  'matrix=[{"service":"haro","image_name":"aerial-haro","type":"bazel"}]'
+
+run_case "--force-all selects all OCI services" \
+  "docs/README.md" "--force-all" \
+  "has_builds=true" "eri=true" "eri-restate=true" "github-runner=true" "haro=true" "$ALL_MATRIX"
+
+run_case "docker-publish.yml alone produces no builds" \
+  ".github/workflows/docker-publish.yml" "" \
+  "has_builds=false" "matrix=[]"
+
+run_case "scripts/bazel-select-images.sh queries //:all and selects only eri-restate" \
+  "scripts/bazel-select-images.sh" "" \
+  "has_builds=true" "eri-restate=true" "eri=false" "haro=false" "github-runner=false" \
+  'matrix=[{"service":"eri-restate","image_name":"aerial-eri-restate","type":"bazel"}]'
+
+run_case "BUILD.bazel queries //:all-targets and selects eri-restate and github-runner" \
+  "BUILD.bazel" "" \
+  "has_builds=true" "eri-restate=true" "github-runner=true" "eri=false" "haro=false" \
+  'matrix=[{"service":"eri-restate","image_name":"aerial-eri-restate","type":"bazel"},{"service":"github-runner","image_name":"aerial-github-runner","type":"bazel"}]'
+
+run_case "MODULE.bazel triggers chk_all and selects all OCI services" \
+  "MODULE.bazel" "" \
+  "has_builds=true" "eri=true" "eri-restate=true" "github-runner=true" "haro=true" "$ALL_MATRIX"
 
 echo "✅ All test-bazel-select-images.sh checks passed."
