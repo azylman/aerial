@@ -138,7 +138,7 @@ jobs:
           PW_VERSION=$(node -p "require('./services/console/ui/package.json').devDependencies['@playwright/test']")
           CID=$(docker create --ipc=host -e CI=1 -e CONSOLE_E2E_BIN=/work/aerial-console-e2e -w /work/ui \
             "mcr.microsoft.com/playwright:v${PW_VERSION}-noble" \
-            sh -c 'npm ci --no-audit --no-fund && npm run build && npm run e2e')
+            sh -c 'npm install -g pnpm@12 --no-audit --no-fund && pnpm install --frozen-lockfile && pnpm run build && pnpm run e2e')
           docker cp services/console/. "$CID:/work/"
           # The UI imports the shared theme from ../../../web/theme (repo layout); from /work/ui
           # that resolves to /web/theme.
