@@ -44,4 +44,3 @@ rules:
       - docker-publish.yml:137
       - docker-publish.yml:160
       - docker-publish.yml:215
-      - docker-publish.yml:428
