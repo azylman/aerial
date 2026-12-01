@@ -14,7 +14,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -121,7 +121,7 @@ func (s *fakeStore) UpdateChunkBannerAndStatus(_ context.Context, id, status, ba
 	return nil
 }
 
-func (s *fakeStore) RecordPRRolloutState(_ context.Context, id, status string, rollout *pubsub.PRRolloutState) error {
+func (s *fakeStore) RecordPRRolloutState(_ context.Context, id, status string, rollout *prwire.PRRolloutState) error {
 	if s.rolloutErr != nil {
 		return s.rolloutErr
 	}
@@ -214,7 +214,7 @@ func requireDeadlineErr(t *testing.T, err error, wantErr string) {
 
 var (
 	syncIn15      = deadlineNow.Add(MaxDeployTime)
-	syncTwoJobs   = &pubsub.PRRolloutState{StartedJobs: []string{"one", "two"}}
+	syncTwoJobs   = &prwire.PRRolloutState{StartedJobs: []string{"one", "two"}}
 	syncDeploying = model.VanadisChunk{ID: "c", Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", Status: statusDeploying, StartedAt: deadlineNow.Add(-time.Hour), RolloutState: syncTwoJobs}
 	syncCompleted = model.VanadisChunk{ID: "completed", PRNumber: 2, MergeSHA: "done", Status: statusSynced}
 )
@@ -226,7 +226,7 @@ type syncDeadlinesCase struct {
 	nilRuntime      bool
 	store           fakeStore
 	state           *model.BuildObjectState
-	ev              *pubsub.PRLifecycleEvent
+	ev              *prwire.PRLifecycleEvent
 	retry           *RetryRequest
 	wantErr         string
 	wantAttempts    map[string]Attempt
@@ -246,13 +246,13 @@ var syncDeadlinesCases = []syncDeadlinesCase{
 	},
 	{
 		name: "event start backdates the deadline", rt: fakeRuntime{now: deadlineNow}, state: deadlineState("", syncDeploying),
-		ev:           &pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(-time.Minute)},
+		ev:           &prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(-time.Minute)},
 		wantAttempts: map[string]Attempt{"c": {ChunkID: "c", PRNumber: 1, Revision: "sha", Generation: 1, Deadline: deadlineNow.Add(14 * time.Minute)}},
 		wantDelays:   []time.Duration{14 * time.Minute},
 	},
 	{
 		name: "future event timestamp starts now", rt: fakeRuntime{now: deadlineNow}, state: deadlineState("", syncDeploying),
-		ev:           &pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(time.Hour)},
+		ev:           &prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(time.Hour)},
 		wantAttempts: map[string]Attempt{"c": {ChunkID: "c", PRNumber: 1, Revision: "sha", Generation: 1, Deadline: syncIn15}}, wantDelays: []time.Duration{15 * time.Minute},
 	},
 	{
@@ -419,12 +419,12 @@ func TestRetryDeployment(t *testing.T) {
 func TestArmDeploymentStart(t *testing.T) {
 	t.Parallel()
 	deploying := model.VanadisChunk{ID: "c", Status: statusDeploying, PRNumber: 1, Repo: "owner/repo", MergeSHA: "sha"}
-	shaStart := pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(-time.Minute)}
+	shaStart := prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: deadlineNow.Add(-time.Minute)}
 	tests := []struct {
 		name         string
 		rt           fakeRuntime
 		store        fakeStore
-		ev           pubsub.PRLifecycleEvent
+		ev           prwire.PRLifecycleEvent
 		wantErr      string
 		wantAttempts map[string]Attempt
 		wantDelays   []time.Duration
@@ -532,7 +532,7 @@ func TestDeploymentDeadlineLifecycle(t *testing.T) {
 			if !tc.absent {
 				rt.attempts["c"] = Attempt{ChunkID: "c", PRNumber: 1, Revision: "sha", Generation: tc.generation, Deadline: deadline, Delivered: tc.delivered}
 			}
-			st := &fakeStore{chunks: []model.VanadisChunk{{ID: "c", PRNumber: 1, MergeSHA: tc.revision, Status: tc.status, Repo: "owner/repo", RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"web"}}}}}
+			st := &fakeStore{chunks: []model.VanadisChunk{{ID: "c", PRNumber: 1, MergeSHA: tc.revision, Status: tc.status, Repo: "owner/repo", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"web"}}}}}
 			eri := &fakeEriClient{dispatchErrs: tc.dispatchErrs}
 			exec := &executor.Executor{EriClient: eri}
 			if !tc.rateLimitReset.IsZero() {
@@ -568,7 +568,7 @@ func TestDeploymentStartValidation(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name, status, revision string
-		rollout                *pubsub.PRRolloutState
+		rollout                *prwire.PRRolloutState
 		storeErr, statusErr    error
 		buildStatus            string
 		mode                   string
@@ -578,7 +578,7 @@ func TestDeploymentStartValidation(t *testing.T) {
 		wantStatus             string
 	}{
 		{name: "nil rollout start", status: statusMerged, revision: "sha", wantValid: true, wantStatus: statusDeploying},
-		{name: "rollout start preserves snapshot", status: statusDeploying, revision: "sha", rollout: &pubsub.PRRolloutState{ExpectedJobs: []string{"web"}}, wantValid: true},
+		{name: "rollout start preserves snapshot", status: statusDeploying, revision: "sha", rollout: &prwire.PRRolloutState{ExpectedJobs: []string{"web"}}, wantValid: true},
 		{name: "stale revision", status: statusDeploying, revision: "old"},
 		{name: "completed", status: statusSynced, revision: "sha"},
 		{name: "failed chunk preserves failure", status: statusDeployFailed, revision: "sha", wantValid: true},
@@ -600,7 +600,7 @@ func TestDeploymentStartValidation(t *testing.T) {
 			}
 			st := &fakeStore{getBuildErr: tc.storeErr, statusErr: tc.statusErr, buildStatus: tc.buildStatus, nilBuild: tc.nilBuild, chunks: []model.VanadisChunk{{ID: "c", Status: tc.status, Mode: mode, PRNumber: tc.prNumber, MergeSHA: "sha"}}}
 			g := NewGate(st, nil)
-			valid, _, err := g.RecordDeploymentStart(context.Background(), "b", "c", pubsub.PRLifecycleEvent{MergeSHA: tc.revision, RolloutState: tc.rollout})
+			valid, _, err := g.RecordDeploymentStart(context.Background(), "b", "c", prwire.PRLifecycleEvent{MergeSHA: tc.revision, RolloutState: tc.rollout})
 			require.Equal(t, tc.wantValid, valid)
 			require.Equal(t, tc.wantError, err != nil)
 			require.Equal(t, tc.wantStatus, st.lifecycleStatus)

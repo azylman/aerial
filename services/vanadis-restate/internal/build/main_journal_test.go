@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -533,7 +534,7 @@ func TestOnPREvent_DeploySuccessJournalCommandSequence(t *testing.T) {
 			}
 			ctx := makeOutcomeJournalContext(t, journal, &commands)
 			bo := NewBuildObject("", nil).WithAuthority(&restatetest.MetadataMutationStore{}, executor.NewExecutor("", &mockEriClient{}, nil, "token", "example-owner", nil))
-			err := bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 9, Event: "deploy_success"})
+			err := bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 9, Event: "deploy_success"})
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, commands)
 		})

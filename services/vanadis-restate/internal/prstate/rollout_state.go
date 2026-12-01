@@ -3,7 +3,7 @@ package prstate
 import (
 	"strings"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // Rollout state on restate-owned facts.
@@ -38,7 +38,7 @@ const (
 // without overriding a deployment-reported state. Kustomization statuses
 // stay empty: PRState does not hold them. It returns nil when nothing
 // renders.
-func BuildPRRolloutState(st *PRState) *pubsub.PRRolloutState {
+func BuildPRRolloutState(st *PRState) *prwire.PRRolloutState {
 	if st == nil {
 		return nil
 	}
@@ -52,7 +52,7 @@ func BuildPRRolloutState(st *PRState) *pubsub.PRRolloutState {
 	if len(expected) == 0 && len(started) == 0 && len(deployed) == 0 && len(jobStates) == 0 {
 		return nil
 	}
-	return &pubsub.PRRolloutState{
+	return &prwire.PRRolloutState{
 		ExpectedJobs: expected,
 		StartedJobs:  started,
 		DeployedJobs: deployed,
@@ -62,7 +62,7 @@ func BuildPRRolloutState(st *PRState) *pubsub.PRRolloutState {
 
 // withRolloutState fills a fact's rollout state from st when the fact
 // carries none.
-func withRolloutState(st *PRState, f pubsub.PRLifecycleEvent) pubsub.PRLifecycleEvent {
+func withRolloutState(st *PRState, f prwire.PRLifecycleEvent) prwire.PRLifecycleEvent {
 	if f.RolloutState == nil {
 		f.RolloutState = BuildPRRolloutState(st)
 	}

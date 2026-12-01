@@ -56,7 +56,7 @@ func FactEffectKind(event string) string {
 // FactPublisher publishes one lifecycle fact on aerial.pr.<event> with the
 // given JetStream message ID.
 type FactPublisher interface {
-	PublishFact(ctx context.Context, msgID string, fact pubsub.PRLifecycleEvent) error
+	PublishFact(ctx context.Context, msgID string, fact prwire.PRLifecycleEvent) error
 }
 
 // BusFactPublisher is the production FactPublisher over the JetStream bus.
@@ -72,7 +72,7 @@ func NewBusFactPublisher(bus pubsub.Bus) *BusFactPublisher {
 var errFactPublisherUnconfigured = errors.New("prstate: no fact publisher configured")
 
 // PublishFact publishes fact on aerial.pr.<event>.
-func (p *BusFactPublisher) PublishFact(ctx context.Context, msgID string, fact pubsub.PRLifecycleEvent) error {
+func (p *BusFactPublisher) PublishFact(ctx context.Context, msgID string, fact prwire.PRLifecycleEvent) error {
 	if p == nil || p.bus == nil {
 		return errFactPublisherUnconfigured
 	}
@@ -88,17 +88,17 @@ func (s *PRObjectService) WithFactPublisher(p FactPublisher) *PRObjectService {
 
 // PlannedFact is one normalized fact PRObject will publish or record.
 type PlannedFact struct {
-	Fact  pubsub.PRLifecycleEvent
+	Fact  prwire.PRLifecycleEvent
 	Key   EffectKey
 	Agent string
 }
 
 // normalizeFact pins the fact to the PR it is addressed to and rejects facts
 // with no event name.
-func normalizeFact(st *PRState, f pubsub.PRLifecycleEvent) (pubsub.PRLifecycleEvent, bool) {
+func normalizeFact(st *PRState, f prwire.PRLifecycleEvent) (prwire.PRLifecycleEvent, bool) {
 	f.Event = strings.ToLower(strings.TrimSpace(f.Event))
 	if f.Event == "" {
-		return pubsub.PRLifecycleEvent{}, false
+		return prwire.PRLifecycleEvent{}, false
 	}
 	f.Repo = st.Repo
 	f.PRNumber = st.PRNumber
@@ -110,7 +110,7 @@ func normalizeFact(st *PRState, f pubsub.PRLifecycleEvent) (pubsub.PRLifecycleEv
 // check_updated facts by check_state when job_name is empty so pending and
 // passed transitions for the same check do not deduplicate each other). The
 // synapse restateclient FactMatchKey renders the same generation-free form.
-func FactEffectKey(st *PRState, f pubsub.PRLifecycleEvent) EffectKey {
+func FactEffectKey(st *PRState, f prwire.PRLifecycleEvent) EffectKey {
 	head := usableHeadSHA(f.HeadSHA)
 	if head == "" {
 		head = usableHeadSHA(f.MergeSHA)
@@ -128,7 +128,7 @@ func FactEffectKey(st *PRState, f pubsub.PRLifecycleEvent) EffectKey {
 // PlanFacts returns the facts that have not fired in the current gate
 // generation, addressed to the stored owner. Duplicate keys collapse to the
 // first fact.
-func PlanFacts(st *PRState, facts []pubsub.PRLifecycleEvent) []PlannedFact {
+func PlanFacts(st *PRState, facts []prwire.PRLifecycleEvent) []PlannedFact {
 	if st == nil || len(facts) == 0 {
 		return nil
 	}
@@ -153,7 +153,7 @@ func PlanFacts(st *PRState, facts []pubsub.PRLifecycleEvent) []PlannedFact {
 // runFacts publishes every planned fact and persists the committed effect
 // keys. A fact whose journaled publish failed schedules a delayed retry and
 // stays uncommitted.
-func (s *PRObjectService) runFacts(ctx restate.ObjectContext, st *PRState, facts []pubsub.PRLifecycleEvent) {
+func (s *PRObjectService) runFacts(ctx restate.ObjectContext, st *PRState, facts []prwire.PRLifecycleEvent) {
 	planned := PlanFacts(st, facts)
 	if len(planned) == 0 {
 		return
@@ -200,7 +200,7 @@ func (s *PRObjectService) publishFact(ctx restate.ObjectContext, p PlannedFact) 
 
 // FactEffectRetry is the delayed RetryFactEffect input.
 type FactEffectRetry struct {
-	Fact       pubsub.PRLifecycleEvent `json:"fact"`
+	Fact       prwire.PRLifecycleEvent `json:"fact"`
 	Generation uint64                  `json:"generation"`
 	Attempt    int                     `json:"attempt"`
 }

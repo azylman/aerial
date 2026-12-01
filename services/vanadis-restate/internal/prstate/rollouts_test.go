@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // deployingRollout seeds a merged PR deploying core and web at generation 1.
@@ -194,16 +194,16 @@ func TestApplyDeployObserved(t *testing.T) {
 
 func TestSplitDeployStartedFacts(t *testing.T) {
 	t.Parallel()
-	started := pubsub.PRLifecycleEvent{Event: "deploy_started", PRNumber: 1}
-	synced := pubsub.PRLifecycleEvent{Event: "sync_success", PRNumber: 1}
+	started := prwire.PRLifecycleEvent{Event: "deploy_started", PRNumber: 1}
+	synced := prwire.PRLifecycleEvent{Event: "sync_success", PRNumber: 1}
 	tests := []struct {
 		name        string
-		facts       []pubsub.PRLifecycleEvent
-		wantStarted []pubsub.PRLifecycleEvent
-		wantRest    []pubsub.PRLifecycleEvent
+		facts       []prwire.PRLifecycleEvent
+		wantStarted []prwire.PRLifecycleEvent
+		wantRest    []prwire.PRLifecycleEvent
 	}{
 		{name: "no facts"},
-		{name: "mixed facts split", facts: []pubsub.PRLifecycleEvent{synced, started}, wantStarted: []pubsub.PRLifecycleEvent{started}, wantRest: []pubsub.PRLifecycleEvent{synced}},
+		{name: "mixed facts split", facts: []prwire.PRLifecycleEvent{synced, started}, wantStarted: []prwire.PRLifecycleEvent{started}, wantRest: []prwire.PRLifecycleEvent{synced}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -222,7 +222,7 @@ func TestResolvePromotionPR(t *testing.T) {
 		st.ApplyPRIndex(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "feat/y", MergeSHA: "m42", Lifecycle: IndexMerged})
 		return st
 	}
-	fact := pubsub.PRLifecycleEvent{Event: "deploy_started"}
+	fact := prwire.PRLifecycleEvent{Event: "deploy_started"}
 	tests := []struct {
 		name       string
 		ev         RepoEvent
@@ -230,10 +230,10 @@ func TestResolvePromotionPR(t *testing.T) {
 		wantBranch string
 		wantFactPR int
 	}{
-		{name: "restate sha-only promotion takes the indexed pr", ev: RepoEvent{HeadSHA: "m42", Facts: []pubsub.PRLifecycleEvent{fact}, DeployFailedFacts: []pubsub.PRLifecycleEvent{fact}}, wantPR: 42, wantBranch: "feat/y", wantFactPR: 42},
-		{name: "sha-only promotion takes the indexed pr", ev: RepoEvent{HeadSHA: "m42", Facts: []pubsub.PRLifecycleEvent{fact}, DeployFailedFacts: []pubsub.PRLifecycleEvent{fact}}, wantPR: 42, wantBranch: "feat/y", wantFactPR: 42},
-		{name: "unindexed sha stays untracked", ev: RepoEvent{HeadSHA: "m9", Facts: []pubsub.PRLifecycleEvent{fact}}},
-		{name: "known pr is kept", ev: RepoEvent{HeadSHA: "m42", PRNumber: 7, Branch: "b", Facts: []pubsub.PRLifecycleEvent{fact}}, wantPR: 7, wantBranch: "b"},
+		{name: "restate sha-only promotion takes the indexed pr", ev: RepoEvent{HeadSHA: "m42", Facts: []prwire.PRLifecycleEvent{fact}, DeployFailedFacts: []prwire.PRLifecycleEvent{fact}}, wantPR: 42, wantBranch: "feat/y", wantFactPR: 42},
+		{name: "sha-only promotion takes the indexed pr", ev: RepoEvent{HeadSHA: "m42", Facts: []prwire.PRLifecycleEvent{fact}, DeployFailedFacts: []prwire.PRLifecycleEvent{fact}}, wantPR: 42, wantBranch: "feat/y", wantFactPR: 42},
+		{name: "unindexed sha stays untracked", ev: RepoEvent{HeadSHA: "m9", Facts: []prwire.PRLifecycleEvent{fact}}},
+		{name: "known pr is kept", ev: RepoEvent{HeadSHA: "m42", PRNumber: 7, Branch: "b", Facts: []prwire.PRLifecycleEvent{fact}}, wantPR: 7, wantBranch: "b"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -270,8 +270,8 @@ func TestPRObjectServiceGetDeployView(t *testing.T) {
 
 func TestPRObjectServiceHandleDeployObserved(t *testing.T) {
 	t.Parallel()
-	started := pubsub.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri"}
-	synced := pubsub.PRLifecycleEvent{Event: "sync_success", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "git-sync"}
+	started := prwire.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri"}
+	synced := prwire.PRLifecycleEvent{Event: "sync_success", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "git-sync"}
 	deployed := svcRow("h1", "m1", RegistryStatusDeployed, TerminalMerged)
 	deployed.DeployedJobs = []string{"eri"}
 	tests := []struct {
@@ -281,10 +281,10 @@ func TestPRObjectServiceHandleDeployObserved(t *testing.T) {
 		wantEvents []string
 		wantStatus string
 	}{
-		{name: "started job publishes deploy_started", seed: svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []pubsub.PRLifecycleEvent{started}}, wantEvents: []string{"deploy_started"}, wantStatus: RegistryStatusDeploying},
-		{name: "already deployed job suppresses deploy_started", seed: deployed, ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []pubsub.PRLifecycleEvent{started}}, wantStatus: RegistryStatusDeployed},
-		{name: "other facts always publish", seed: svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", ExpectedJobs: []string{"eri"}, Facts: []pubsub.PRLifecycleEvent{synced}}, wantEvents: []string{"sync_success"}, wantStatus: RegistryStatusMerged},
-		{name: "untracked pr drops without persisting or publishing", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []pubsub.PRLifecycleEvent{started}}},
+		{name: "started job publishes deploy_started", seed: svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []prwire.PRLifecycleEvent{started}}, wantEvents: []string{"deploy_started"}, wantStatus: RegistryStatusDeploying},
+		{name: "already deployed job suppresses deploy_started", seed: deployed, ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []prwire.PRLifecycleEvent{started}}, wantStatus: RegistryStatusDeployed},
+		{name: "other facts always publish", seed: svcRow("h1", "m1", RegistryStatusMerged, TerminalMerged), ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", ExpectedJobs: []string{"eri"}, Facts: []prwire.PRLifecycleEvent{synced}}, wantEvents: []string{"sync_success"}, wantStatus: RegistryStatusMerged},
+		{name: "untracked pr drops without persisting or publishing", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []prwire.PRLifecycleEvent{started}}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -305,7 +305,7 @@ func TestPRObjectServiceHandleDeployObserved(t *testing.T) {
 
 func TestPRObjectServiceHandleKustomizationRequestedStartedFact(t *testing.T) {
 	t.Parallel()
-	started := pubsub.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1"}
+	started := prwire.PRLifecycleEvent{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1"}
 	alreadyDeployed := svcRow("h1", "m1", RegistryStatusDeployed, TerminalMerged)
 	alreadyDeployed.DeployedJobs = []string{"eri"}
 	tests := []struct {
@@ -322,7 +322,7 @@ func TestPRObjectServiceHandleKustomizationRequestedStartedFact(t *testing.T) {
 			mc := newStateMockContext(t, tc.seed)
 			stubRun(mc, true)
 			pub := &fakeFactPublisher{}
-			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", Jobs: []string{"eri"}, KustomizationRequests: coreRequests, Facts: []pubsub.PRLifecycleEvent{started}}
+			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "m1", Jobs: []string{"eri"}, KustomizationRequests: coreRequests, Facts: []prwire.PRLifecycleEvent{started}}
 			require.NoError(t, NewPRObjectService().WithFactPublisher(pub).WithKube(&fakeKube{}).HandleKustomizationRequested(restate.WithMockContext(mc), ev))
 			require.Equal(t, tc.wantEvents, factEvents(pub.Calls()))
 		})
@@ -460,7 +460,7 @@ func untrackedResidue() *PRState {
 // re-recorded or patched.
 func TestPRObjectServiceHandleKustomizationRequestedUntracked(t *testing.T) {
 	t.Parallel()
-	started := pubsub.PRLifecycleEvent{Event: "deploy_started", Repo: "kubernetes-sigs/gateway-api", PRNumber: 5433, Status: "deploying"}
+	started := prwire.PRLifecycleEvent{Event: "deploy_started", Repo: "kubernetes-sigs/gateway-api", PRNumber: 5433, Status: "deploying"}
 	requests := map[string]KustomizationRequest{"gateway-api-crds": {Namespace: "flux-system", RequestedAt: "2026-11-21T05:57:27Z"}}
 	tests := []struct {
 		name      string
@@ -479,7 +479,7 @@ func TestPRObjectServiceHandleKustomizationRequestedUntracked(t *testing.T) {
 			stubRun(mc, true)
 			kube := &fakeKube{}
 			pub := &fakeFactPublisher{}
-			ev := PREvent{Repo: "kubernetes-sigs/gateway-api", PRNumber: 5433, Jobs: []string{"gateway-api-crds"}, KustomizationRequests: requests, Facts: []pubsub.PRLifecycleEvent{started}}
+			ev := PREvent{Repo: "kubernetes-sigs/gateway-api", PRNumber: 5433, Jobs: []string{"gateway-api-crds"}, KustomizationRequests: requests, Facts: []prwire.PRLifecycleEvent{started}}
 			err := NewPRObjectService().WithKube(kube).WithFactPublisher(pub).HandleKustomizationRequested(restate.WithMockContext(mc), ev)
 			require.Equal(t, tc.wantErr, restate.IsTerminalError(err), "err = %v", err)
 			require.Equal(t, tc.wantSaved, rec.saved)

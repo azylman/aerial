@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 type registryCall struct {
@@ -208,7 +207,7 @@ func TestIdempotencyPayload(t *testing.T) {
 	otherNS := base
 	otherNS.KustomizationRequests = req("apps", "2026-11-20T00:00:00Z")
 	fact := func(at time.Time, status string) prwire.PREvent {
-		return prwire.PREvent{Repo: "acme/aerial", PRNumber: 7, Facts: []pubsub.PRLifecycleEvent{{Event: "conflict", HeadSHA: "h1", Status: status, OccurredAt: at}}}
+		return prwire.PREvent{Repo: "acme/aerial", PRNumber: 7, Facts: []prwire.PRLifecycleEvent{{Event: "conflict", HeadSHA: "h1", Status: status, OccurredAt: at}}}
 	}
 	t0 := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	tests := []struct {

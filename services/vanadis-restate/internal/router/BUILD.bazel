@@ -8,6 +8,7 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/buildplan",
+        "//pkg/prwire",
         "//pkg/pubsub",
         "//pkg/strutil",
         "//services/vanadis-restate/internal/build",
@@ -27,6 +28,7 @@ go_test(
     deps = [
         "//pkg/pgtest",
         "//pkg/pgutil",
+        "//pkg/prwire",
         "//pkg/pubsub",
         "//services/vanadis-restate/internal/build",
         "//services/vanadis-restate/internal/model",

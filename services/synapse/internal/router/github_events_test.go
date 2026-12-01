@@ -269,13 +269,13 @@ func TestProcessGitHubEventRestateOwned(t *testing.T) {
 func TestRestateBuildMetadataStore(t *testing.T) {
 	t.Parallel()
 	const lifecycleBody = `{"found":true,"status":"open","head_sha":"h1","merge_sha":"","started":true,"has_build_metadata":true,"build_metadata":{"version":1,"kind":"final","repository":"azylman/aerial","run_id":9,"source_sha":"h1","pr_number":42,"selected":null}}`
-	fact := pubsub.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1"}
+	fact := prwire.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1"}
 	tests := []struct {
 		name          string
 		noURL         bool
 		callCode      int
 		callBody      string
-		fact          *pubsub.PRLifecycleEvent
+		fact          *prwire.PRLifecycleEvent
 		wantLifecycle model.PRBuildLifecycle
 		wantMetaRun   int64
 		wantMetaFound bool

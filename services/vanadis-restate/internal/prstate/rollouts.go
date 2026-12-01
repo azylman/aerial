@@ -30,7 +30,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // RolloutIndexKey is the RepoObject key holding the cross-repo rollout
@@ -252,7 +251,7 @@ func (*RepoObjectService) ListRollouts(ctx restate.ObjectSharedContext, _ ListRo
 // SplitDeployStartedFacts separates the deploy_started facts, which fire
 // only when the carrying event transitioned the PR to deploying, from the
 // rest.
-func SplitDeployStartedFacts(facts []pubsub.PRLifecycleEvent) (started, rest []pubsub.PRLifecycleEvent) {
+func SplitDeployStartedFacts(facts []prwire.PRLifecycleEvent) (started, rest []prwire.PRLifecycleEvent) {
 	for _, f := range facts {
 		if f.Event == eventDeployStarted {
 			started = append(started, f)
@@ -302,11 +301,11 @@ func (s *PRObjectService) HandleDeployObserved(ctx restate.ObjectContext, ev PRE
 
 // gatedStartedFacts returns the facts an event publishes: every fact, with
 // the deploy_started ones only when the event transitioned the PR.
-func gatedStartedFacts(started, rest []pubsub.PRLifecycleEvent, transitioned bool) []pubsub.PRLifecycleEvent {
+func gatedStartedFacts(started, rest []prwire.PRLifecycleEvent, transitioned bool) []prwire.PRLifecycleEvent {
 	if !transitioned {
 		return rest
 	}
-	out := make([]pubsub.PRLifecycleEvent, 0, len(started)+len(rest))
+	out := make([]prwire.PRLifecycleEvent, 0, len(started)+len(rest))
 	return append(append(out, started...), rest...)
 }
 

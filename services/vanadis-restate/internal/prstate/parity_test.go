@@ -29,7 +29,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // parityFixtureDir holds one golden lifecycle per file.
@@ -52,7 +51,7 @@ type parityEffect struct {
 // by the fact's generation-free match key.
 type parityFactState struct {
 	Key          string                 `json:"key"`
-	RolloutState *pubsub.PRRolloutState `json:"rollout_state"`
+	RolloutState *prwire.PRRolloutState `json:"rollout_state"`
 }
 
 // goldenMetadata is the per-PR registry state a golden row pins beyond its
@@ -301,7 +300,7 @@ func (s *paritySim) currentPRKey(kind string) string {
 	return EffectKey{Repo: strings.TrimSpace(ev.Repo), PRNumber: ev.PRNumber, HeadSHA: usableHeadSHA(ev.HeadSHA), Kind: kind}.MatchKey()
 }
 
-func (s *paritySim) PublishFact(_ context.Context, _ string, f pubsub.PRLifecycleEvent) error {
+func (s *paritySim) PublishFact(_ context.Context, _ string, f prwire.PRLifecycleEvent) error {
 	head := usableHeadSHA(f.HeadSHA)
 	if head == "" {
 		head = usableHeadSHA(f.MergeSHA)

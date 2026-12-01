@@ -17,7 +17,7 @@ import (
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -198,7 +198,7 @@ type BuildMutationRequest struct {
 	Revision     string                 `json:"revision,omitempty"`
 	Generation   int                    `json:"generation,omitempty"`
 	DispatchID   string                 `json:"dispatch_id,omitempty"`
-	RolloutState *pubsub.PRRolloutState `json:"rollout_state,omitempty"`
+	RolloutState *prwire.PRRolloutState `json:"rollout_state,omitempty"`
 	Action       string                 `json:"action"`
 	ChunkID      string                 `json:"chunk_id,omitempty"`
 	Reason       string                 `json:"reason,omitempty"`

@@ -14,7 +14,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/buildplan"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -300,7 +300,7 @@ func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.Vana
 	return synced, wakeErr
 }
 
-func rolloutStateJobsEqual(a, b *pubsub.PRRolloutState) bool {
+func rolloutStateJobsEqual(a, b *prwire.PRRolloutState) bool {
 	if a == b {
 		return true
 	}

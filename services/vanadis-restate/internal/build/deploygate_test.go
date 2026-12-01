@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/restatetest"
@@ -119,7 +119,7 @@ func TestDeploygateWrapperRuntimeGuards(t *testing.T) {
 	bo := &BuildObject{}
 	plain := struct{ objectRuntime }{newFakeObjectRuntime("b")}
 	require.Error(t, bo.expireDeploymentDeadline(plain, deploygate.DeploymentDeadlineRequest{ChunkID: "c", Revision: "sha", Generation: 1}))
-	require.Error(t, bo.armDeploymentStart(plain, "b", pubsub.PRLifecycleEvent{}))
+	require.Error(t, bo.armDeploymentStart(plain, "b", prwire.PRLifecycleEvent{}))
 	require.NoError(t, bo.syncDeploymentDeadlines(plain, nil, nil, nil))
 }
 

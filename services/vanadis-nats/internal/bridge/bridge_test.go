@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/pkg/restateingresstest"
@@ -329,13 +330,13 @@ var bothKeyHeaders = nats.Header{pubsub.HeaderMsgID: []string{"msg-id-1"}, "Idem
 func TestPRIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
-	ev := pubsub.PRLifecycleEvent{Repo: "example/repo", PRNumber: 42, Event: "opened", HeadSHA: "abc", CheckName: "ci"}
+	ev := prwire.PRLifecycleEvent{Repo: "example/repo", PRNumber: 42, Event: "opened", HeadSHA: "abc", CheckName: "ci"}
 	evAt := ev
 	evAt.OccurredAt = time.Unix(100, 200)
 	tests := []struct {
 		name string
 		msg  pubsub.Message
-		ev   pubsub.PRLifecycleEvent
+		ev   prwire.PRLifecycleEvent
 		want string
 	}{
 		{"Idempotency-Key header", keyMsg(nats.Header{"Idempotency-Key": []string{"idem-456"}}), ev, "idem-456"},

@@ -23,7 +23,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // ErrPRTransitionSkipped means the persisted row rejected a stale lifecycle transition.
@@ -204,7 +204,7 @@ SET rollout_state = CASE
     updated_at = CURRENT_TIMESTAMP
 WHERE id = $3;`
 
-func (s *Store) RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *pubsub.PRRolloutState) error {
+func (s *Store) RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error {
 	if s == nil || s.db == nil {
 		return errors.New("database connection is nil")
 	}

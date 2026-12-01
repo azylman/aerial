@@ -13,7 +13,6 @@ go_library(
         "//pkg/buildplan",
         "//pkg/eriwire",
         "//pkg/prwire",
-        "//pkg/pubsub",
         "//services/vanadis-restate/internal/ericlient",
         "//services/vanadis-restate/internal/executor",
         "//services/vanadis-restate/internal/model",
@@ -32,6 +31,7 @@ go_test(
     deps = [
         "//pkg/eriwire",
         "//pkg/githubapitest",
+        "//pkg/prwire",
         "//pkg/pubsub",
         "//pkg/pubsubtest",
         "//services/vanadis-restate/internal/eritest",
