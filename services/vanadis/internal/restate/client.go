@@ -3,9 +3,7 @@
 package restate
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -14,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/buildplan"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
@@ -38,23 +39,19 @@ func (c *Client) BuildRouterServiceName() string {
 	return buildplan.BuildRouterServiceName(c.cfg.AgentName)
 }
 
-// ObjectPath returns the Restate ingress path for a handler on the Build
-// Virtual Object named buildService. Callers derive buildService from the
-// build's runner agent via buildplan.BuildServiceName.
-func (*Client) ObjectPath(buildService, buildID, handler string) string {
-	return "/" + buildService + "/" + url.PathEscape(buildID) + "/" + handler
-}
-
-// RouterPath returns the Restate ingress path for a BuildRouter service handler.
-func (c *Client) RouterPath(handler string) string {
-	return "/" + c.BuildRouterServiceName() + "/" + handler
-}
-
 // IngressURL returns the configured Restate ingress base URL, or "" when
 // none is configured. It never consults the process environment: app wiring
 // resolves env overrides once via config.LoadRestateConfig.
 func (c *Client) IngressURL() string {
 	return strings.TrimRight(strings.TrimSpace(c.cfg.RestateIngressURL), "/")
+}
+
+func (c *Client) sdkClient() (*ingress.Client, error) {
+	ingressURL := c.IngressURL()
+	if ingressURL == "" {
+		return nil, errors.New("restate ingress URL not configured")
+	}
+	return ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(c.httpClient))), nil
 }
 
 // MapRestateError maps a Restate ingress error status onto a Vanadis sentinel error.
@@ -89,76 +86,97 @@ func restateCallError(parent context.Context, err error) error {
 	return err
 }
 
-// CallIngress proxies a synchronous command to Restate ingress.
-func (c *Client) CallIngress(ctx context.Context, path string, payload any, out any) error {
-	return c.CallIngressKeyed(ctx, path, "", payload, out)
+func requestOpts(idempotencyKey string) []ingress.RequestOption {
+	if strings.TrimSpace(idempotencyKey) == "" {
+		return nil
+	}
+	return []ingress.RequestOption{restate.WithIdempotencyKey(idempotencyKey)}
 }
 
-// CallIngressKeyed is CallIngress with an Idempotency-Key header when
-// idempotencyKey is non-empty.
-func (c *Client) CallIngressKeyed(ctx context.Context, path, idempotencyKey string, payload any, out any) error {
-	ingressURL := c.IngressURL()
-	if ingressURL == "" {
-		return errors.New("restate ingress URL not configured")
+func callIngress[Resp any](
+	ctx context.Context,
+	c *Client,
+	label, idempotencyKey string,
+	invoke func(context.Context, *ingress.Client, []ingress.RequestOption) (Resp, error),
+) (Resp, error) {
+	var zero Resp
+	ic, err := c.sdkClient()
+	if err != nil {
+		return zero, err
 	}
-	var body any
-	if payload != nil {
-		b, err := json.Marshal(payload)
-		if err != nil {
-			return fmt.Errorf("marshal restate payload: %w", err)
-		}
-		body = json.RawMessage(b)
-	}
-
 	// Leave five seconds within the server write budget to return an actionable response.
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	bodyBytes, err := restateingress.Post(ctx, c.httpClient, ingressURL+path, idempotencyKey, body, 2<<20)
-	if httpErr, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-		return MapRestateError(httpErr.Status, strutil.FirstNonEmpty(httpErr.Message, httpErr.Body))
+
+	resp, err := invoke(ctx, ic, requestOpts(idempotencyKey))
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		return zero, MapRestateError(int(ie.Code()), strutil.FirstNonEmpty(ie.Message(), ie.Error()))
 	}
 	if err != nil {
-		return fmt.Errorf("call restate ingress %s: %w", path, restateCallError(parent, err))
+		return zero, fmt.Errorf("call restate ingress %s: %w", label, restateCallError(parent, err))
 	}
+	return resp, nil
+}
 
-	if out != nil && len(bodyBytes) > 0 {
-		if err := json.Unmarshal(bodyBytes, out); err != nil {
-			return fmt.Errorf("unmarshal restate response: %w", err)
-		}
-	}
-	return nil
+// CallObject invokes a synchronous handler on a Restate Build Virtual Object.
+func CallObject[Req, Resp any](ctx context.Context, c *Client, buildService, buildID, handler string, req Req) (Resp, error) {
+	return CallObjectKeyed[Req, Resp](ctx, c, buildService, buildID, handler, "", req)
+}
+
+// CallObjectKeyed invokes a synchronous handler on a Restate Build Virtual Object
+// with an optional Idempotency-Key header.
+func CallObjectKeyed[Req, Resp any](ctx context.Context, c *Client, buildService, buildID, handler, idempotencyKey string, req Req) (Resp, error) {
+	escapedID := url.PathEscape(buildID)
+	label := "/" + buildService + "/" + escapedID + "/" + handler
+	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, opts []ingress.RequestOption) (Resp, error) {
+		return ingress.Object[Req, Resp](ic, url.PathEscape(buildService), escapedID, handler).Request(ctx, req, opts...)
+	})
+}
+
+// CallRouter invokes a synchronous handler on the Restate BuildRouter service.
+func CallRouter[Req, Resp any](ctx context.Context, c *Client, handler string, req Req) (Resp, error) {
+	return CallRouterKeyed[Req, Resp](ctx, c, handler, "", req)
+}
+
+// CallRouterKeyed invokes a synchronous handler on the Restate BuildRouter service
+// with an optional Idempotency-Key header.
+func CallRouterKeyed[Req, Resp any](ctx context.Context, c *Client, handler, idempotencyKey string, req Req) (Resp, error) {
+	routerService := c.BuildRouterServiceName()
+	label := "/" + routerService + "/" + handler
+	return callIngress(ctx, c, label, idempotencyKey, func(ctx context.Context, ic *ingress.Client, opts []ingress.RequestOption) (Resp, error) {
+		return ingress.Service[Req, Resp](ic, url.PathEscape(routerService), handler).Request(ctx, req, opts...)
+	})
 }
 
 // CallRetryAction posts a durable action-retry request to the build's Build
-// object named buildService and decodes the acknowledgement into out.
-func (c *Client) CallRetryAction(ctx context.Context, buildService, buildID string, body []byte, idempotencyKey string, out any) error {
-	base := c.IngressURL()
-	if base == "" {
-		return errors.New("restate ingress URL not configured")
+// object named buildService and returns the decoded acknowledgement.
+func (c *Client) CallRetryAction(ctx context.Context, buildService, buildID string, req buildplan.RetryActionChunkRequest, idempotencyKey string) (buildplan.RetryActionChunkResult, error) {
+	var zero buildplan.RetryActionChunkResult
+	ic, err := c.sdkClient()
+	if err != nil {
+		return zero, err
 	}
-	target := base + c.ObjectPath(buildService, buildID, "RetryActionChunk")
-	client := c.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
-	response, err := restateingress.Post(ctx, client, target, idempotencyKey, json.RawMessage(body), 1<<20)
-	if httpErr, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-		switch httpErr.Status {
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	resp, err := ingress.Object[buildplan.RetryActionChunkRequest, buildplan.RetryActionChunkResult](
+		ic, url.PathEscape(buildService), url.PathEscape(buildID), "RetryActionChunk",
+	).Request(ctx, req, requestOpts(idempotencyKey)...)
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		switch int(ie.Code()) {
 		case http.StatusBadRequest:
-			return fmt.Errorf("%w: retry rejected", model.ErrInvalidBuildInput)
+			return zero, fmt.Errorf("%w: retry rejected", model.ErrInvalidBuildInput)
 		case http.StatusNotFound:
-			return model.ErrBuildNotFound
+			return zero, model.ErrBuildNotFound
 		case http.StatusConflict:
-			return model.ErrBuildConflict
+			return zero, model.ErrBuildConflict
 		}
-		return fmt.Errorf("durable retry returned HTTP %d", httpErr.Status)
+		return zero, fmt.Errorf("durable retry returned HTTP %d", int(ie.Code()))
 	}
 	if err != nil {
-		return fmt.Errorf("durable retry request: %w", err)
+		return zero, fmt.Errorf("durable retry request: %w", restateCallError(parent, err))
 	}
-	if err := json.NewDecoder(bytes.NewReader(response)).Decode(out); err != nil {
-		return fmt.Errorf("decode durable retry: %w", err)
-	}
-	return nil
+	return resp, nil
 }

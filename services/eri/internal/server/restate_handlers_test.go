@@ -209,7 +209,7 @@ func TestHandleVoiceAsk_RestateCutover(t *testing.T) {
 		},
 		{
 			name:       "voice ask json error",
-			serverResp: `{"error":"speech model timeout"}`,
+			serverResp: `{"message":"speech model timeout"}`,
 			statusCode: http.StatusInternalServerError,
 			reqBody:    `{"prompt":"bad voice","node_id":"kiosk-1"}`,
 			wantCode:   http.StatusInternalServerError,
@@ -314,7 +314,7 @@ func TestHandleVoiceAskSSE_RestateNoBusWithPool(t *testing.T) {
 		{
 			name:       "restate no-bus ask voice error",
 			statusCode: http.StatusInternalServerError,
-			serverResp: `{"error":"restate voice failure"}`,
+			serverResp: `{"message":"restate voice failure"}`,
 			wantSSE:    []string{"error", "done"},
 			wantSubstr: "restate voice failure",
 		},
@@ -386,7 +386,7 @@ func TestHandleVoiceAskSSE_RestateFailures(t *testing.T) {
 	}{
 		{
 			name:       "voice ask restate error emits sse error",
-			serverResp: `{"error":"speech model crash"}`,
+			serverResp: `{"message":"speech model crash"}`,
 			statusCode: http.StatusInternalServerError,
 			wantSubstr: "event: error",
 		},

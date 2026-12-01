@@ -52,7 +52,7 @@ if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
             services/eri/pkg/db/migrations/*)
                 [ -f "$REPO_ROOT/services/eri/pkg/db/migrations/BUILD.bazel" ] && b_pkgs+=("//services/eri/pkg/db/migrations:all")
                 [ -f "$REPO_ROOT/services/eri/pkg/db/BUILD.bazel" ] && b_pkgs+=("//services/eri/pkg/db:all") ;;
-            services/*|mcp/*|pkg/*)
+            services/*|mcp/*|pkg/*|evals/*)
                 d=$(dirname "$f"); pkg=""
                 while [ -n "$d" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do [ -f "$REPO_ROOT/$d/BUILD.bazel" ] && { pkg="$d"; break; }; d=$(dirname "$d"); done
                 [ -n "$pkg" ] && b_pkgs+=("//${pkg}:all") || chk_all="true" ;;

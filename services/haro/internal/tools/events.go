@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/discordutil"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/model"
 	"github.com/azylman/aerial/services/haro/internal/store"
 )
@@ -229,16 +232,23 @@ func syncHeartbeatToRestate(ctx context.Context, ingressURL, id string, enabled 
 		return
 	}
 	ctx = context.WithoutCancel(ctx)
+	ic := ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(http.DefaultClient)))
 	if enabled {
-		endpoint := fmt.Sprintf("%s/HaroSchedule/%s/Arm/send", ingressURL, url.PathEscape(id))
+		var opts []ingress.SendOption
+		if key := strings.TrimSpace(model.ArmIdempotencyKey(model.ScheduleTypeHeartbeat, id, dueAt)); key != "" {
+			opts = append(opts, restate.WithIdempotencyKey(key))
+		}
 		payload := map[string]any{model.FieldScheduleType: model.ScheduleTypeHeartbeat}
-		if _, postErr := restateingress.Post(ctx, nil, endpoint, model.ArmIdempotencyKey(model.ScheduleTypeHeartbeat, id, dueAt), payload, 0); postErr != nil {
+		if _, postErr := ingress.ObjectSend[map[string]any](ic, "HaroSchedule", url.PathEscape(id), "Arm").Send(ctx, payload, opts...); postErr != nil {
 			log.Printf("[Haro Tools] warning: restate arm heartbeat %s failed: %v", id, postErr)
 		}
 		return
 	}
-	endpoint := fmt.Sprintf("%s/HaroSchedule/%s/Cancel/send", ingressURL, url.PathEscape(id))
-	if _, postErr := restateingress.Post(ctx, nil, endpoint, model.CancelIdempotencyKey(id, dueAt), struct{}{}, 0); postErr != nil {
+	var opts []ingress.SendOption
+	if key := strings.TrimSpace(model.CancelIdempotencyKey(id, dueAt)); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	if _, postErr := ingress.ObjectSend[struct{}](ic, "HaroSchedule", url.PathEscape(id), "Cancel").Send(ctx, struct{}{}, opts...); postErr != nil {
 		log.Printf("[Haro Tools] warning: restate cancel heartbeat %s failed: %v", id, postErr)
 	}
 }

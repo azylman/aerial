@@ -18,13 +18,13 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
@@ -630,7 +630,7 @@ func handleInternalLLM(client *restateclient.RestateIngressClient) http.HandlerF
 		resp, err := client.CompleteLLM(r.Context(), req)
 		if err != nil {
 			status := http.StatusBadGateway
-			if httpErr, ok := errors.AsType[*restateingress.HTTPError](err); ok && httpErr.Status == http.StatusBadRequest {
+			if ie, ok := errors.AsType[ingress.Error](err); ok && int(ie.Code()) == http.StatusBadRequest {
 				status = http.StatusBadRequest
 			}
 			writeErr(w, status, err.Error())
