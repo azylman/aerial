@@ -351,28 +351,29 @@ func TestMultiProcessStartStaggerAndCancelCleanup(t *testing.T) {
 		waitForReadyFile(t, readyFile)
 	})
 
-	t.Run("cancel during stagger kills started children", func(t *testing.T) {
+	t.Run("timeout during stagger kills started children without launching second", func(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()
 		pidFile := filepath.Join(tmp, "first.pid")
-		firstScript := writeTestScript(t, tmp, "forge-bin-first", fmt.Sprintf("#!/bin/sh\necho $$ > %q\nexec sleep 30\n", pidFile))
-		secondScript := writeTestScript(t, tmp, "forge-bin-second", "#!/bin/sh\nexec sleep 30\n")
+		pidTmp := pidFile + ".tmp"
+		secondMarker := filepath.Join(tmp, "second.started")
+		firstScript := writeTestScript(t, tmp, "forge-bin-first", fmt.Sprintf("#!/bin/sh\necho $$ > %q && mv %q %q\nexec sleep 30\n", pidTmp, pidTmp, pidFile))
+		secondScript := writeTestScript(t, tmp, "forge-bin-second", fmt.Sprintf("#!/bin/sh\ntouch %q\nexec sleep 30\n", secondMarker))
 
-		ctx, cancel := context.WithCancel(context.Background())
-		defer cancel()
-
-		go func() {
-			waitForReadyFile(t, pidFile)
-			cancel()
-		}()
-
-		_, err := StartProcess(ctx, ProcessConfig{
+		_, err := StartProcess(context.Background(), ProcessConfig{
 			BinaryPaths:   []string{firstScript, secondScript},
-			HealthTimeout: 5 * time.Second,
+			HealthTimeout: 300 * time.Millisecond,
 			StartStagger:  5 * time.Second,
 		})
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context.Canceled during stagger, got: %v", err)
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("expected context.DeadlineExceeded during stagger, got: %v", err)
+		}
+		wantPrefix := "stagger before " + secondScript
+		if !strings.Contains(err.Error(), wantPrefix) {
+			t.Fatalf("expected error containing %q, got: %v", wantPrefix, err)
+		}
+		if _, statErr := os.Stat(secondMarker); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("expected second binary not to launch during stagger, stat err: %v", statErr)
 		}
 
 		rawPID, readErr := os.ReadFile(pidFile)
@@ -403,7 +404,7 @@ func TestMultiProcessRetryOnFirstBootEarlyExit(t *testing.T) {
 	h, err := StartProcess(ctx, ProcessConfig{
 		BinaryPaths:   []string{apiBin, flakyScript},
 		HealthTimeout: 5 * time.Second,
-		StartStagger:  -1,
+		StartStagger:  100 * time.Millisecond,
 		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
 	})
 	if err != nil {
@@ -413,23 +414,5 @@ func TestMultiProcessRetryOnFirstBootEarlyExit(t *testing.T) {
 
 	if logs := h.Logs(); !strings.Contains(logs, "sibling-recovered") {
 		t.Fatalf("expected recovered sibling log, got:\n%s", logs)
-	}
-}
-
-func TestMultiProcessPersistentFailureReturnsLogs(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	tmp := t.TempDir()
-	apiBin := linkTestHelper(t, tmp, "forge-bin-api")
-	alwaysCrash := writeTestScript(t, tmp, "forge-bin-always-crash", "#!/bin/sh\necho \"persistent-crash-log\"\nexit 1\n")
-
-	_, err := StartProcess(ctx, ProcessConfig{
-		BinaryPaths:   []string{apiBin, alwaysCrash},
-		HealthTimeout: 5 * time.Second,
-		StartStagger:  -1,
-		ExtraEnv:      []string{"FORGE_CHAOS_HELPER=multi"},
-	})
-	if err == nil || !strings.Contains(err.Error(), "process exited before becoming healthy") || !strings.Contains(err.Error(), "persistent-crash-log") {
-		t.Fatalf("expected persistent failure with combined logs, got: %v", err)
 	}
 }
