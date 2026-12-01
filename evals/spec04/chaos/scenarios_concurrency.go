@@ -78,13 +78,27 @@ func (sr *suiteRunner) runR4(ctx context.Context) (string, int, error) {
 		return "", 0, waitErr
 	}
 
-	if raceErr := sr.runR4MutationRace(ctx, rep1.baseURL, rep2.baseURL, rel.ID); raceErr != nil {
+	retryAccepted, raceErr := sr.runR4MutationRace(ctx, rep1.baseURL, rep2.baseURL, rel.ID)
+	if raceErr != nil {
 		return "", 2, raceErr
 	}
 
 	err = runSteps(
-		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4-final", "A") },
+		func() error {
+			if !retryAccepted {
+				return nil
+			}
+			dispatches, waitErr := sr.cb.WaitForUniqueDispatches(ctx, "/r4/a", 2, sr.scale.PollInterval)
+			if waitErr != nil {
+				return fmt.Errorf("wait retried /r4/a dispatch: %w", waitErr)
+			}
+			if dispatches[0].IdempotencyKey == dispatches[1].IdempotencyKey {
+				return fmt.Errorf("retried /r4/a reused Idempotency-Key %q", dispatches[0].IdempotencyKey)
+			}
+			return nil
+		},
 		func() error { return sr.waitAllDispatches(ctx, "/r4/b", "/r4/c") },
+		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepDeployed, "r4-a-deployed") },
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4", "B", "C") },
 		func() error { return sr.waitReleaseStatus(ctx, rep1.baseURL, rel.ID, statusCompleted) },
 		func() error { return sr.waitReleaseStatus(ctx, rep2.baseURL, rel.ID, statusCompleted) },
@@ -100,7 +114,11 @@ func (sr *suiteRunner) runR4(ctx context.Context) (string, int, error) {
 	return "same-release 2-replica mutation race converged with consistent idempotency keys", 4, nil
 }
 
-func (sr *suiteRunner) runR4MutationRace(ctx context.Context, rep1URL, rep2URL, releaseID string) error {
+func (sr *suiteRunner) runR4MutationRace(ctx context.Context, rep1URL, rep2URL, releaseID string) (bool, error) {
+	var (
+		retryMu       sync.Mutex
+		retryAccepted bool
+	)
 	ops := []func() error{
 		func() error {
 			if err := sr.appendStep(ctx, rep1URL, releaseID, stepSpec{
@@ -125,6 +143,11 @@ func (sr *suiteRunner) runR4MutationRace(ctx context.Context, rep1URL, rep2URL, 
 			status, err := sr.doJSONStatusCode(ctx, http.MethodPost, rep2URL+"/v1/releases/"+releaseID+"/steps/A/retry", nil)
 			if err != nil || !isAcceptableRaceStatus(status) {
 				return fmt.Errorf("concurrent retry A on replica 2 (status=%d): %w", status, err)
+			}
+			if status >= http.StatusOK && status < http.StatusMultipleChoices {
+				retryMu.Lock()
+				retryAccepted = true
+				retryMu.Unlock()
 			}
 			return nil
 		},
@@ -172,9 +195,9 @@ func (sr *suiteRunner) runR4MutationRace(ctx context.Context, rep1URL, rep2URL, 
 	wg.Wait()
 	close(raceErrs)
 	for err := range raceErrs {
-		return err
+		return false, err
 	}
-	return nil
+	return retryAccepted, nil
 }
 
 func isAcceptableRaceStatus(status int) bool {

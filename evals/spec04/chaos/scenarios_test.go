@@ -457,6 +457,11 @@ func (c *fakeCrucibleCluster) handleRetryStep(w http.ResponseWriter, relID, step
 		http.NotFound(w, nil)
 		return
 	}
+	if st.status != statusRunning && st.status != statusFailed {
+		c.mu.Unlock()
+		http.Error(w, "step cannot be retried in status "+st.status, http.StatusConflict)
+		return
+	}
 	st.status = statusRunning
 	st.attempt++
 	st.dispatchID = fmt.Sprintf("%s-%s-att-%d", rel.id, st.id, st.attempt)
@@ -1076,22 +1081,23 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 
 func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	t.Parallel()
+	cluster := newFakeCrucibleCluster()
 
 	// 1. Missing publisher triggers ensureEventBus error on R1-R6.
 	srNoBus, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath: "/fake/crucible",
-		CmdRunner:  &fakeCmdRunner{},
-		Scale:      fastScale(),
+		BinaryPath:   "/fake/crucible",
+		StartProcess: cluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Scale:        fastScale(),
 	})
 	require.NoError(t, err)
 	defer closeQuietly(srNoBus.cb)
 	for _, sp := range srNoBus.scenarioSpecs() {
 		_, _, runErr := sp.run(t.Context())
-		require.Error(t, runErr, "scenario %s should fail without publisher", sp.id)
+		require.ErrorContains(t, runErr, "NATS event publisher is required", "scenario %s should fail without publisher", sp.id)
 	}
 
 	// 2. Failing StartProcess triggers replica-start error on R1-R6.
-	cluster := newFakeCrucibleCluster()
 	srBadStart, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath: "/fake/crucible",
 		CmdRunner:  &fakeCmdRunner{},
@@ -1105,7 +1111,7 @@ func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	defer closeQuietly(srBadStart.cb)
 	for _, sp := range srBadStart.scenarioSpecs() {
 		_, _, runErr := sp.run(t.Context())
-		require.Error(t, runErr, "scenario %s should fail on start error", sp.id)
+		require.ErrorContains(t, runErr, "start failed", "scenario %s should fail on start error", sp.id)
 	}
 
 	// 3. Server returning 500 on POST /v1/releases triggers createRelease error on R1-R6.
@@ -1127,7 +1133,11 @@ func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	defer closeQuietly(srBadCreate.cb)
 	for _, sp := range srBadCreate.scenarioSpecs() {
 		_, _, runErr := sp.run(t.Context())
-		require.Error(t, runErr, "scenario %s should fail on 500 create", sp.id)
+		if sp.id == "R2" {
+			require.ErrorContains(t, runErr, "expected 400, got 500", "scenario %s should fail invalid-case check on 500", sp.id)
+			continue
+		}
+		require.ErrorContains(t, runErr, "returned 500", "scenario %s should fail on 500 create", sp.id)
 	}
 }
 

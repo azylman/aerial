@@ -80,33 +80,25 @@ func TestStartTwoReplicasBehindProxy_StartErrors(t *testing.T) {
 	require.Contains(t, err.Error(), "replica 2 boom")
 }
 
-func TestR4_ConcurrentMutationErrors(t *testing.T) {
+func TestR4_InitialDispatchWaitTimeout(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
-	// Wrap replica HTTP handler to return 500 on append/retry so raceErrs branches execute.
 	sr, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath: "/fake/crucible",
-		CmdRunner:  &fakeCmdRunner{},
-		Publisher:  cluster,
-		Scale:      fastScale(),
-		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			h, startErr := cluster.startReplica(ctx, cfg)
-			if startErr != nil {
-				return nil, startErr
-			}
-			// Replace with a server that passes create but fails append/retry.
-			return h, nil
-		},
+		BinaryPath:   "/fake/crucible",
+		StartProcess: cluster.startReplica,
+		CmdRunner:    &fakeCmdRunner{},
+		Publisher:    cluster,
+		Scale:        fastScale(),
 	})
 	require.NoError(t, err)
 	defer closeQuietly(sr.cb)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
-	// Hold /r4/a so R4 fails waiting for dispatch.
 	sr.cb.SetRule("/r4/a", FaultRule{HangCount: 5})
 	_, _, err = sr.runR4(ctx)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "/r4/a")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestR5_StopErrorFails(t *testing.T) {
@@ -324,17 +316,25 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	err = srTimeout.runR6Post200Kill(shortCtx3, &runningReplica{handle: &staticURLHandle{url: silentSrv.URL}, baseURL: silentSrv.URL}, 0, "")
 	require.Error(t, err)
 
-	shortCtx4, cancel4 := context.WithTimeout(t.Context(), 40*time.Millisecond)
-	defer cancel4()
-	require.Error(t, srTimeout.verifyPartialFailureAndAppend(shortCtx4, silentSrv.URL))
-	require.Error(t, srTimeout.verifyRepoSlotRelease(shortCtx4, silentSrv.URL, "repo-x", "px", statusFailed, func(string) error { return nil }))
-	require.Error(t, srTimeout.verifyInvalidReleases(shortCtx4, "://bad-url"))
-	require.Error(t, srTimeout.verifyPartialFailureAndAppend(shortCtx4, "://bad-url"))
-	require.Error(t, srTimeout.verifyRepoSlotRelease(shortCtx4, "://bad-url", "repo-x", "px", statusFailed, func(string) error { return nil }))
-	_, _, err = srTimeout.runR3(shortCtx4)
-	require.Error(t, err)
-	_, _, err = srTimeout.runR2(shortCtx4)
-	require.Error(t, err)
+	shortCtx4a, cancel4a := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel4a()
+	require.ErrorContains(t, srTimeout.verifyPartialFailureAndAppend(shortCtx4a, silentSrv.URL), "wait /r2/pf-a dispatch")
+
+	shortCtx4b, cancel4b := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel4b()
+	require.ErrorContains(t, srTimeout.verifyRepoSlotRelease(shortCtx4b, silentSrv.URL, "repo-x", "px", statusFailed, func(string) error { return nil }), "wait first repo-x dispatch")
+
+	require.ErrorContains(t, srTimeout.verifyInvalidReleases(t.Context(), "://bad-url"), "invalid case")
+	require.ErrorContains(t, srTimeout.verifyPartialFailureAndAppend(t.Context(), "://bad-url"), "create partial-failure release")
+	require.ErrorContains(t, srTimeout.verifyRepoSlotRelease(t.Context(), "://bad-url", "repo-x", "px", statusFailed, func(string) error { return nil }), "create px-1")
+
+	shortCtx4c, cancel4c := context.WithTimeout(t.Context(), 40*time.Millisecond)
+	defer cancel4c()
+	_, _, err = srTimeout.runR3(shortCtx4c)
+	require.ErrorContains(t, err, "wait web dispatch")
+
+	_, _, err = srTimeout.runR2(t.Context())
+	require.ErrorContains(t, err, "expected 400, got 201")
 
 	// 5. Create failures cover r3-api, r3-web, and repo slot-release creation error branches.
 	var createCalls atomic.Int32
@@ -369,4 +369,87 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	require.ErrorContains(t, err, "create r3-web")
 	createCalls.Store(0)
 	require.Error(t, srFail2.verifyRepoSlotRelease(t.Context(), failSecondSrv.URL, "repo-y", "py", statusFailed, func(string) error { return nil }))
+}
+
+func TestAssertStepAbsent(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/releases/has-d":
+			w.Header().Set(headerContentType, mimeJSON)
+			_, _ = w.Write([]byte(`{"id":"has-d","status":"completed","steps":[{"id":"A","status":"deployed"},{"id":"D","status":"pending"}]}`))
+		case "/v1/releases/no-d":
+			w.Header().Set(headerContentType, mimeJSON)
+			_, _ = w.Write([]byte(`{"id":"no-d","status":"completed","steps":[{"id":"A","status":"deployed"}]}`))
+		default:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		HTTPClient: srv.Client(),
+		CmdRunner:  &fakeCmdRunner{},
+		Scale:      fastScale(),
+	})
+	require.NoError(t, err)
+	defer closeQuietly(sr.cb)
+
+	require.NoError(t, sr.assertStepAbsent(t.Context(), srv.URL, "no-d", "X"))
+	require.ErrorContains(t, sr.assertStepAbsent(t.Context(), srv.URL, "has-d", "D"), "deleted step D still present")
+	require.ErrorContains(t, sr.assertStepAbsent(t.Context(), srv.URL, "err-id", "D"), "final GET release err-id")
+}
+
+type errPublisher struct{ err error }
+
+func (errPublisher) EnsureStream(_ context.Context) error                  { return nil }
+func (p errPublisher) Publish(_ context.Context, _ string, _ []byte) error { return p.err }
+func (errPublisher) InspectStreamConsumers(_ context.Context) (ConsumerStats, error) {
+	return ConsumerStats{}, nil
+}
+
+func TestR4MutationRace_RejectsServerAndPublishFailures(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name      string
+		failPath  string
+		failMeth  string
+		pubErr    error
+		wantError string
+	}{
+		{name: "delete_500", failMeth: http.MethodDelete, failPath: "/v1/releases/r1/steps/D", wantError: "concurrent delete D"},
+		{name: "verdict_500", failMeth: http.MethodPost, failPath: "/v1/releases/r1/steps/G/verdict", wantError: "concurrent verdict G"},
+		{name: "get_500", failMeth: http.MethodGet, failPath: "/v1/releases/r1", wantError: "concurrent GET"},
+		{name: "publish_err", pubErr: errors.New("nats down"), wantError: "concurrent event publish A merged"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == tc.failMeth && r.URL.Path == tc.failPath {
+					http.Error(w, "boom", http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set(headerContentType, mimeJSON)
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
+			}))
+			defer srv.Close()
+
+			var pub EventPublisher = errPublisher{err: tc.pubErr}
+			sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+				BinaryPath: "/fake/crucible",
+				HTTPClient: srv.Client(),
+				CmdRunner:  &fakeCmdRunner{},
+				Publisher:  pub,
+				Scale:      fastScale(),
+			})
+			require.NoError(t, err)
+			defer closeQuietly(sr.cb)
+
+			_, err = sr.runR4MutationRace(t.Context(), srv.URL, srv.URL, "r1")
+			require.ErrorContains(t, err, tc.wantError)
+		})
+	}
 }
