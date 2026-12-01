@@ -1,21 +1,26 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+# gazelle:ignore
+load("//build:go_test.bzl", "go_test")
 
 filegroup(
     name = "migrations",
     srcs = glob(
         ["**"],
-        exclude = ["BUILD.bazel"],
+        exclude = [
+            "BUILD.bazel",
+            "*_test.go",
+        ],
     ),
     visibility = ["//visibility:public"],
 )
 
-sh_test(
+go_test(
     name = "atlas_validate_test",
-    srcs = ["//build:tests/atlas_validate_test.sh"],
+    srcs = ["atlas_validate_test.go"],
     data = [
+        # keep
         ":migrations",
         "//services/eri/pkg/db:schema.sql",
         "@atlas_linux_amd64//file",
     ],
-    env = {"ATLAS_BIN": "$(rootpath @atlas_linux_amd64//file)"},
+    env = {"ATLAS_BIN": "$(rootpath @atlas_linux_amd64//file)"},  # keep
 )
