@@ -25,12 +25,11 @@ func attachRequest(chunkID, repo string) store.AttachChunkPRRequest {
 type mockEriClient struct {
 	eritest.Client
 
-	dispatchFn    func(ctx context.Context, req eriwire.BrainDispatchRequest) error
-	cancelFn      func(ctx context.Context, chunkID string) error
-	promptFn      func(ctx context.Context, threadID, prompt string) error
-	promptKeyedFn func(ctx context.Context, threadID, prompt, idempotencyKey string) error
-	widgetFn      func(ctx context.Context, req executor.StatusWidgetRequest) (string, error)
-	messageFn     func(ctx context.Context, channelID, content string) error
+	dispatchFn func(ctx context.Context, req eriwire.BrainDispatchRequest) error
+	cancelFn   func(ctx context.Context, chunkID string) error
+	promptFn   func(ctx context.Context, threadID, prompt string) error
+	widgetFn   func(ctx context.Context, req executor.StatusWidgetRequest) (string, error)
+	messageFn  func(ctx context.Context, channelID, content string) error
 
 	resolvedThreadID   string
 	resolveThreadErr   error
@@ -78,9 +77,6 @@ func (m *mockEriClient) Prompt(ctx context.Context, threadID, prompt string) err
 
 func (m *mockEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
 	err := m.Client.PromptKeyed(ctx, threadID, prompt, idempotencyKey)
-	if m.promptKeyedFn != nil {
-		return m.promptKeyedFn(ctx, threadID, prompt, idempotencyKey)
-	}
 	if m.promptFn != nil {
 		return m.promptFn(ctx, threadID, prompt)
 	}

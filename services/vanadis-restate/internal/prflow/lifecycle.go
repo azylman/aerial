@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -299,6 +300,9 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 		headSHA = strings.ToLower(strings.TrimSpace(chk.HeadSHA))
 	}
 	wakeKey := fmt.Sprintf("vanadis-ci-cap:%s:%s:%d", strings.TrimSpace(chunkID), headSHA, failCount)
+	if chk != nil && !chk.CompletedAt.IsZero() {
+		wakeKey += ":" + chk.CompletedAt.UTC().Format(time.RFC3339Nano)
+	}
 	promptErr := f.Exec.DispatchWakePromptKeyed(ctx, strings.TrimSpace(bld.ThreadID), prompt, wakeKey)
 	banner := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
 	f.syncBuildWidget(ctx, bld.ID, banner)

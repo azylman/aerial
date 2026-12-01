@@ -105,9 +105,12 @@ func TestClientNotifications(t *testing.T) {
 			t.Parallel()
 			c := tc.client
 			ctx := context.Background()
+			promptErr := c.Prompt(ctx, "th1", "wake")
+			assert.Equal(t, "th1", c.LastThreadID)
+			assert.Equal(t, "wake", c.LastPrompt)
 			errs := []error{
 				c.CancelDispatch(ericlient.WithAgent(ctx, "alpha"), "c1"),
-				c.Prompt(ctx, "th1", "wake"),
+				promptErr,
 				c.PromptKeyed(ctx, "th2", "wake-keyed", "k1"),
 				c.Message(ctx, "ch1", "hi"),
 				c.DeleteWidget(ctx, "alpha", "ch1", "m1"),

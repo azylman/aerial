@@ -77,10 +77,10 @@ func TestExecutorEriDelegation(t *testing.T) {
 		ID: "vanadis-deploy-fail-c1-94f73a41fd9c6e67", Source: "vanadis-restate", SessionID: "vanadis-c1", TargetID: "th1",
 		VanadisChunkID: "c1", VanadisBuildID: "b1", CardKey: "turn:t-1", Prompt: "silent wake", Effort: "medium", SkipIfActive: true,
 	}
-	recorded := eritest.Client{LastCancel: "c1", LastThreadID: "th1", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastDispatch: silent, LastMsgChan: "ch1", LastMsgCont: "msg"}
+	recorded := eritest.Client{LastCancel: "c1", LastThreadID: "th2", LastPrompt: "wake-keyed", LastPromptKey: "k1", PromptKeys: []string{"k1"}, LastDispatch: silent, LastMsgChan: "ch1", LastMsgCont: "msg"}
 	failing := eritest.Client{CancelErr: errDelegation, PromptErr: errDelegation, DispatchErr: errDelegation, MessageErr: errDelegation}
 	failingRecorded := failing
-	failingRecorded.LastCancel, failingRecorded.LastThreadID, failingRecorded.LastPrompt = "c1", "th1", "wake-keyed"
+	failingRecorded.LastCancel, failingRecorded.LastThreadID, failingRecorded.LastPrompt = "c1", "th2", "wake-keyed"
 	failingRecorded.LastPromptKey, failingRecorded.PromptKeys = "k1", []string{"k1"}
 	failingRecorded.LastDispatch, failingRecorded.LastMsgChan, failingRecorded.LastMsgCont = silent, "ch1", "msg"
 	tests := []struct {
@@ -109,11 +109,16 @@ func TestExecutorEriDelegation(t *testing.T) {
 			if tc.eri != nil {
 				assert.Equal(t, &remediation, eri.LastDispatch)
 			}
+			wakeErr := exec.DispatchWakePrompt(ctx, "th1", "wake")
+			if tc.eri != nil {
+				assert.Equal(t, "th1", eri.LastThreadID)
+				assert.Equal(t, "wake", eri.LastPrompt)
+			}
 			errs := []error{
 				remediationErr,
 				exec.CancelChunkDispatch(ctx, "c1"),
-				exec.DispatchWakePrompt(ctx, "th1", "wake"),
-				exec.DispatchWakePromptKeyed(ctx, "th1", "wake-keyed", "k1"),
+				wakeErr,
+				exec.DispatchWakePromptKeyed(ctx, "th2", "wake-keyed", "k1"),
 				exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1", CardKey: "turn:t-1"}, "c1", "silent wake", ""),
 				exec.DispatchDirectMessage(ctx, "ch1", "msg"),
 			}
