@@ -12,7 +12,7 @@ go_library(
     deps = [
         "//mcp/kernel-mcp/internal/config",
         "//pkg/httpkit",
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/server",
         "//pkg/tracing",
         "@com_github_gorilla_websocket//:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",

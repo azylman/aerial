@@ -1341,17 +1341,18 @@ func TestUnifiedProcessPool_RegisterSpawnedDaemon_StateLifecycle(t *testing.T) {
 }
 
 type idleReapingTestCase struct {
-	name           string
-	isLocked       bool
-	closeBeforeRun bool
-	inflightCount  int
-	turnCount      int
-	maxTurns       int
-	cancelRotation bool
-	idleDuration   time.Duration
-	maxIdle        time.Duration
-	wantEvicted    bool
-	wantRotate     bool
+	name                string
+	isLocked            bool
+	closeBeforeRun      bool
+	disableIdleEviction bool
+	inflightCount       int
+	turnCount           int
+	maxTurns            int
+	cancelRotation      bool
+	idleDuration        time.Duration
+	maxIdle             time.Duration
+	wantEvicted         bool
+	wantRotate          bool
 }
 
 func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
@@ -1398,6 +1399,16 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 			wantRotate:    false,
 		},
 		{
+			name:                "idle eviction disabled daemon exceeding MaxIdle is kept",
+			disableIdleEviction: true,
+			idleDuration:        20 * time.Minute,
+			maxIdle:             15 * time.Minute,
+			turnCount:           1,
+			maxTurns:            3,
+			wantEvicted:         false,
+			wantRotate:          false,
+		},
+		{
 			name:           "closed pool reap is a safe no-op",
 			closeBeforeRun: true,
 			idleDuration:   20 * time.Minute,
@@ -1412,7 +1423,7 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			pool := NewUnifiedProcessPool(PoolConfig{MaxIdle: tc.maxIdle, MaxSessionTurns: tc.maxTurns}, &MockDaemonSpawner{})
+			pool := NewUnifiedProcessPool(PoolConfig{MaxIdle: tc.maxIdle, MaxSessionTurns: tc.maxTurns, DisableIdleEviction: tc.disableIdleEviction}, &MockDaemonSpawner{})
 			defer pool.Close()
 
 			d := &StreamingDaemon{

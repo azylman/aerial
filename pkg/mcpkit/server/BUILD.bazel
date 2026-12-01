@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "server.go",
+        "stream.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/mcpkit/server",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "@com_github_google_jsonschema_go//jsonschema:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "server_test.go",
+        "stream_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+    ],
+)

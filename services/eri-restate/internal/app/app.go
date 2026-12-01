@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -65,7 +66,7 @@ func LoadConfigFromEnv() (Config, error) {
 		healthPort = "4028"
 	}
 
-	dsn, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
@@ -347,7 +348,10 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "medium"}] = dMedium
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "low"}] = dLow
 
-	ephemUnderlying := runner.NewUnifiedProcessPool(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}), spawner)
+	ephemCfg := basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"})
+	// Fixed 2-worker pool: idle eviction was meant for per-thread discord pools, not this bounded set.
+	ephemCfg.DisableIdleEviction = true
+	ephemUnderlying := runner.NewUnifiedProcessPool(ephemCfg, spawner)
 	ephemeralPool := runner.NewInterchangeablePool(ephemUnderlying, runner.InterchangeablePoolConfig{
 		WorkerCount:    len(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}).PrewarmedTargets),
 		KeyPrefix:      "ephemeral:worker",

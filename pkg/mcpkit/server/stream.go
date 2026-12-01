@@ -1,4 +1,4 @@
-package httpkit
+package server
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -32,7 +33,7 @@ func ServeMCPStream(w http.ResponseWriter, r *http.Request, streamHandler http.H
 	if r.Method == http.MethodGet {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		WriteResponse(w, r, "mcp", []byte(readyBanner))
+		httpkit.WriteResponse(w, r, "mcp", []byte(readyBanner))
 		return
 	}
 
@@ -42,7 +43,7 @@ func ServeMCPStream(w http.ResponseWriter, r *http.Request, streamHandler http.H
 		return
 	}
 
-	defer CloseWarn(r.Body, "request body")
+	defer httpkit.CloseWarn(r.Body, "request body")
 	bodyBytes, err := io.ReadAll(r.Body)
 	if err != nil {
 		http.Error(w, `{"error":"Failed to read request body"}`, http.StatusBadRequest)

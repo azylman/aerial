@@ -1,16 +1,18 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+# gazelle:ignore
+load("//build:go_test.bzl", "go_test")
 
 # Validates k8s manifests, Flux substitutions, and kustomize rendering.
 # Declares all configMapGenerator sources referenced by k8s/kustomization.yaml:
 # - //services/homepage:configmap_sources (entrypoint.sh, prepare-config.js, lib/merge.js, config/*)
 # - //web/theme:theme (aerial-tokens.css, aerial-theme.js)
-sh_test(
+go_test(
     name = "manifests_test",
-    srcs = ["//build:tests/k8s_manifests_test.sh"],
+    srcs = ["manifests_test.go"],
     data = glob(["*.yaml"]) + [
+        # keep
         "//services/homepage:configmap_sources",
         "//web/theme",
         "@kubectl_linux_amd64//file",
     ],
-    env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},
+    env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},  # keep
 )

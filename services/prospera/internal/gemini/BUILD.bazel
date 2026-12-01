@@ -10,7 +10,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/prospera/internal/gemini",
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/client",
         "//pkg/tracing",
         "@org_golang_google_genai//:go_default_library",
     ],

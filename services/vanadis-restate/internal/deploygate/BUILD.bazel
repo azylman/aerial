@@ -26,6 +26,7 @@ go_test(
     srcs = ["deadline_test.go"],
     embed = [":deploygate"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/pubsub",
         "//services/vanadis-restate/internal/executor",

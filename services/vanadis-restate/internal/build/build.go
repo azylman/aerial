@@ -14,8 +14,8 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/discordutil"
-	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
@@ -525,32 +525,32 @@ func (b *BuildObject) claimCreateChecklistHandoff(ctx restate.ObjectContext, age
 	applyClaimedChecklistHandoff(handoff, resolvedThreadID, &req.StatusMessageID, &req.CardKey, &req.PrepSteps, &req.StartedAt)
 }
 
-func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLabel, agentName, threadID, buildID string) eriwire.ClaimChecklistHandoffResponse {
+func (b *BuildObject) claimChecklistHandoff(ctx restate.ObjectContext, handlerLabel, agentName, threadID, buildID string) cardwire.ClaimChecklistHandoffResponse {
 	if b == nil || b.executor == nil || b.executor.EriClient == nil {
-		return eriwire.ClaimChecklistHandoffResponse{}
+		return cardwire.ClaimChecklistHandoffResponse{}
 	}
 	cleanThreadID := strings.TrimSpace(threadID)
 	cleanBuildID := strings.TrimSpace(buildID)
 	if cleanThreadID == "" || cleanBuildID == "" {
-		return eriwire.ClaimChecklistHandoffResponse{}
+		return cardwire.ClaimChecklistHandoffResponse{}
 	}
-	resp, err := RunJournaled(ctx, handlerLabel, "claim-checklist-handoff", func(rc restate.RunContext) (eriwire.ClaimChecklistHandoffResponse, error) {
+	resp, err := RunJournaled(ctx, handlerLabel, "claim-checklist-handoff", func(rc restate.RunContext) (cardwire.ClaimChecklistHandoffResponse, error) {
 		claimCtx := ericlient.WithAgent(rc, store.NormalizeRunnerAgent(agentName))
 		claimed, cErr := b.executor.EriClient.ClaimChecklistHandoff(claimCtx, cleanThreadID, cleanBuildID)
 		if cErr != nil {
 			slog.WarnContext(rc, "[vanadis-restate] claim checklist handoff warning", "thread_id", cleanThreadID, "build_id", cleanBuildID, "error", cErr)
-			return eriwire.ClaimChecklistHandoffResponse{}, nil
+			return cardwire.ClaimChecklistHandoffResponse{}, nil
 		}
 		return claimed, nil
 	})
 	if err != nil {
 		slog.WarnContext(ctx, "[vanadis-restate] claim checklist handoff journal warning", "thread_id", cleanThreadID, "build_id", cleanBuildID, "error", err)
-		return eriwire.ClaimChecklistHandoffResponse{}
+		return cardwire.ClaimChecklistHandoffResponse{}
 	}
 	return resp
 }
 
-func claimedPrepSteps(resp eriwire.ClaimChecklistHandoffResponse) []progresscard.Step {
+func claimedPrepSteps(resp cardwire.ClaimChecklistHandoffResponse) []progresscard.Step {
 	if len(resp.Steps) > 0 {
 		steps := slices.Clone(resp.Steps)
 		for i := range steps {
@@ -576,7 +576,7 @@ func claimedPrepSteps(resp eriwire.ClaimChecklistHandoffResponse) []progresscard
 	return converted
 }
 
-func applyClaimedChecklistHandoff(resp eriwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, cardKey *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
+func applyClaimedChecklistHandoff(resp cardwire.ClaimChecklistHandoffResponse, targetThread string, statusMessageID *string, cardKey *string, prepSteps *[]progresscard.Step, startedAt *time.Time) {
 	trimmedMsgID := strings.TrimSpace(resp.MessageID)
 	trimmedChannelID := strings.TrimSpace(resp.ChannelID)
 	if !resp.Claimed || !discordutil.IsSnowflake(trimmedMsgID) {

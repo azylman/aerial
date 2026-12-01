@@ -37,6 +37,7 @@ go_library(
     visibility = ["//visibility:public"],
     deps = [
         "//pkg/agent",
+        "//pkg/cardwire",
         "//pkg/discordutil",
         "//pkg/eriwire",
         "//pkg/httpkit",
@@ -117,6 +118,7 @@ go_test(
     ],
     embed = [":queue"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/pgtest",
         "//pkg/progresscard",
