@@ -1,4 +1,4 @@
-package httpkit
+package server
 
 import (
 	"context"

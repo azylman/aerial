@@ -187,7 +187,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					NodeSelector: nodeSelector,
 					InitContainers: []corev1.Container{
 						buildArtifactsInitContainer(cfg),
-						buildGitSyncInitContainer(cfg),
+						buildGitSyncInitContainer(cfg, req.GitRef),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
 						buildRestateSidecar(),
@@ -300,13 +300,17 @@ func buildArtifactsInitContainer(cfg JobTemplateConfig) corev1.Container {
 	}
 }
 
-func buildGitSyncInitContainer(cfg JobTemplateConfig) corev1.Container {
+func buildGitSyncInitContainer(cfg JobTemplateConfig, gitRef string) corev1.Container {
+	ref := gitRef
+	if ref == "" {
+		ref = "main"
+	}
 	return corev1.Container{
 		Name:  "git-sync-aerial",
 		Image: gitSyncImage,
 		Args: []string{
 			"--repo=" + cfg.AerialRepoURL,
-			"--ref=main",
+			"--ref=" + ref,
 			"--root=/share/.sync/aerial",
 			"--link=/share/aerial",
 			"--one-time",

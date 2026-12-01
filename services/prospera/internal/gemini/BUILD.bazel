@@ -10,9 +10,9 @@ go_library(
     importpath = "github.com/azylman/aerial/services/prospera/internal/gemini",
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
-        "//pkg/mcpkit",
+        "//pkg/mcpkit/client",
         "//pkg/tracing",
-        "@com_github_gorilla_websocket//:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
     ],
 )
 
@@ -24,5 +24,6 @@ go_test(
         "//services/prospera/internal/fakes",
         "@com_github_gorilla_websocket//:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
     ],
 )

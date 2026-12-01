@@ -23,6 +23,7 @@ go_library(
         "//pkg/githubapi",
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/mcpkit/server",
         "//pkg/pubsub",
         "//pkg/restatekit",
         "//pkg/strutil",
