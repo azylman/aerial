@@ -1308,7 +1308,13 @@ func runTriggerPostCallReportTest(t *testing.T, tc triggerPostCallReportTestCase
 			receivedPath = r.URL.Path
 			receivedKey = r.Header.Get("Idempotency-Key")
 			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(ingressCode)
+			if ingressCode >= 200 && ingressCode < 300 {
+				_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+			} else {
+				_, _ = w.Write([]byte(`{"message":"restate error","code":500}`))
+			}
 			return
 		}
 		w.WriteHeader(http.StatusOK)

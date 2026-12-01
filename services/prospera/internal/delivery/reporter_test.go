@@ -482,7 +482,13 @@ func TestReporter_TriggerReport(t *testing.T) {
 					http.Error(w, err.Error(), http.StatusBadRequest)
 					return
 				}
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(tc.ingressRC)
+				if tc.ingressRC >= 200 && tc.ingressRC < 300 {
+					_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
+				} else {
+					_, _ = w.Write([]byte(`{"message":"restate error","code":503}`))
+				}
 			}))
 			defer srv.Close()
 			cfg := &config.Config{RestateIngressURL: srv.URL + "/"}
