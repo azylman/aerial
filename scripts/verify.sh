@@ -18,10 +18,10 @@ RUN_LINT=$((1 - TESTS_ONLY)); RUN_TESTS=$((1 - LINT_ONLY))
 
 CHANGED_FILES=""
 if [ "$MODE" = "staged" ]; then
-    CHANGED_FILES=$(git diff --cached --name-only 2>/dev/null || true)
+    CHANGED_FILES=$(git diff --cached --no-renames --name-only 2>/dev/null || true)
     [ -z "$CHANGED_FILES" ] && { echo "✅ [Aerial Verify] Nothing staged."; exit 0; }
 elif [ "$MODE" = "diff" ]; then
-    if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 && CHANGED_FILES=$(git diff --name-only "${BASE_REF}...HEAD" 2>/dev/null); then :
+    if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 && CHANGED_FILES=$(git diff --no-renames --name-only "${BASE_REF}...HEAD" 2>/dev/null); then :
     else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
 
@@ -47,9 +47,9 @@ if [ "$RUN_LINT" -eq 1 ]; then
     bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
 
-TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/)'; then
-    [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
+COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
+    COV_MODE="full"; [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
     [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)"); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)"); }
 else
     b_pkgs=()
@@ -85,7 +85,7 @@ if [ "$RUN_TESTS" -eq 1 ]; then
         bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" $TEST_TARGETS || cov_status=1
         cov_files=$(find bazel-testlogs/ -name "coverage.dat"); [ -n "$cov_files" ] || { echo "🚨 [Aerial Verify] No coverage files produced." >&2; exit 1; }
         # shellcheck disable=SC2086
-        awk -v mode="$MODE" -v filter="$TARGET_PKGS" -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files || exit 1
+        awk -v mode="$COV_MODE" -v filter="$TARGET_PKGS" -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files || exit 1
         [ "$cov_status" -eq 0 ] || { echo "🚨 [Aerial Verify] One or more test targets failed." >&2; exit 1; }
     fi
 fi

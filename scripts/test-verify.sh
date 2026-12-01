@@ -78,4 +78,18 @@ echo "package a" > "$SANDBOX/pkg/a/a.go" && git -C "$SANDBOX" add pkg/a/a.go && 
 ! FAIL_BAZEL_QUERY=1 PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null 2>&1 \
     && pass "verify.sh fails when bazel query errors" || fail "failing bazel query must not pass"
 
+# 2h. git mv between packages queries both old and new packages
+mkdir -p "$SANDBOX/pkg/b" && touch "$SANDBOX/pkg/b/BUILD.bazel" && git -C "$SANDBOX" add pkg/b/BUILD.bazel && git -C "$SANDBOX" commit -q -m "add b"
+git -C "$SANDBOX" mv pkg/a/a.go pkg/b/a.go && git -C "$SANDBOX" commit -q -m "move a to b"
+: > "$BAZEL_LOG"
+PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null
+grep -q "//pkg/a:all" "$BAZEL_LOG" && grep -q "//pkg/b:all" "$BAZEL_LOG" && pass "verify.sh queries both packages on git mv" || fail "git mv missed source or dest package"
+
+# 2i. Trigger-path diff enforces full coverage floor even in diff mode
+printf '#!/usr/bin/env bash\nif [ "$1" = "query" ]; then echo "//pkg/bad:bad_test"; elif [ "$1" = "coverage" ]; then mkdir -p bazel-testlogs/bad; cp "%s" bazel-testlogs/bad/coverage.dat; fi\n' "$COV_FILE" > "$SANDBOX/bin/bazel"
+chmod +x "$SANDBOX/bin/bazel"
+mkdir -p "$SANDBOX/testdata" && echo "{}" > "$SANDBOX/testdata/f.json" && git -C "$SANDBOX" add testdata/f.json && git -C "$SANDBOX" commit -q -m "testdata change"
+! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null 2>&1 \
+    && pass "verify.sh trigger path enforces full coverage floor" || fail "trigger path must enforce full coverage floor"
+
 echo "✅ All test-verify.sh checks passed."
