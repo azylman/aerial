@@ -115,8 +115,10 @@ func parseBuildPushServices(checks map[string]string) map[string]struct{} {
 		if len(m) < 2 {
 			continue
 		}
-		if svc := strings.ToLower(strings.TrimSpace(m[1])); svc != "" && !strings.Contains(svc, "${{") {
-			services[svc] = struct{}{}
+		for part := range strings.SplitSeq(m[1], ",") {
+			if svc := strings.ToLower(strings.TrimSpace(part)); svc != "" && !strings.Contains(svc, "${{") {
+				services[svc] = struct{}{}
+			}
 		}
 	}
 	return services

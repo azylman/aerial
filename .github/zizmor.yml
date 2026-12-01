@@ -30,20 +30,19 @@ rules:
   bot-conditions:
     ignore:
       - dependabot-auto-merge.yml:19
-      - docker-publish.yml:390
-      - docker-publish.yml:408
+      - docker-publish.yml:282
+      - docker-publish.yml:300
   unsound-ternary:
     ignore:
       - docker-publish.yml:60
       - docker-publish.yml:102
-      - docker-publish.yml:134
+      - docker-publish.yml:135
   self-repository:
     ignore:
       - docker-publish.yml:62
       - docker-publish.yml:104
-      - docker-publish.yml:136
-      - docker-publish.yml:161
-      - docker-publish.yml:223
+      - docker-publish.yml:137
+      - docker-publish.yml:162
+      - docker-publish.yml:219
       - docker-publish.yml:238
-      - docker-publish.yml:284
-      - docker-publish.yml:556
+      - docker-publish.yml:448

@@ -508,11 +508,15 @@ func ParseMatrixJobChips(jobs []GitHubJob, now time.Time) []MatrixJobChip {
 	seen := make(map[string]bool)
 
 	for _, j := range jobs {
-		svc := ExtractServiceNameFromJobName(j.Name)
-		if svc == "" || seen[svc] {
+		svcs := extractBuildPushServices(j.Name)
+		if len(svcs) == 0 {
+			if svc := ExtractServiceNameFromJobName(j.Name); svc != "" {
+				svcs = []string{svc}
+			}
+		}
+		if len(svcs) == 0 {
 			continue
 		}
-		seen[svc] = true
 
 		chipStatus := statusPending
 		switch j.Status {
@@ -541,13 +545,19 @@ func ParseMatrixJobChips(jobs []GitHubJob, now time.Time) []MatrixJobChip {
 			}
 		}
 
-		chips = append(chips, MatrixJobChip{
-			Name:       svc,
-			Status:     chipStatus,
-			Conclusion: j.Conclusion,
-			Duration:   durStr,
-			Type:       "ci",
-		})
+		for _, svc := range svcs {
+			if seen[svc] {
+				continue
+			}
+			seen[svc] = true
+			chips = append(chips, MatrixJobChip{
+				Name:       svc,
+				Status:     chipStatus,
+				Conclusion: j.Conclusion,
+				Duration:   durStr,
+				Type:       "ci",
+			})
+		}
 	}
 	return chips
 }
