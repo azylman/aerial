@@ -189,12 +189,11 @@ func (sr *suiteRunner) runR8PoisonPillAndChaos(ctx context.Context) (int, error)
 			return 1, fmt.Errorf("publish poison pill: %w", pubErr)
 		}
 	}
-	// Out-of-order deployed before merged, duplicate merged, and kind-mismatch completed on code step.
+	// Out-of-order deployed before merged and duplicate merged on A.
 	err = runSteps(
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepDeployed, "r8-a-deployed") },
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepMerged, "r8-a-merged") },
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepMerged, "r8-a-merged") },
-		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepCompleted, "r8-a-kind-mismatch") },
 	)
 	if err != nil {
 		return 1, fmt.Errorf("publish chaos events while stopped: %w", err)
@@ -208,6 +207,12 @@ func (sr *suiteRunner) runR8PoisonPillAndChaos(ctx context.Context) (int, error)
 
 	err = runSteps(
 		func() error { return sr.waitAllDispatches(ctx, "/r8/b") },
+		// Kind-mismatch: send gate-only step.completed to non-terminal running code step B.
+		func() error { return sr.publishStepEvent(ctx, rel.ID, "B", eventStepCompleted, "r8-b-kind-mismatch") },
+		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+		func() error {
+			return sr.assertNoDispatches("gate C dispatched after kind-mismatch step.completed on code step B", "/r8/c")
+		},
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r8-b", "B") },
 		func() error { return sr.waitAllDispatches(ctx, "/r8/c") },
 		func() error { return sr.postVerdict(ctx, rep2.baseURL, rel.ID, "C", statusCompleted, "gate passed") },

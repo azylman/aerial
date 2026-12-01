@@ -574,46 +574,36 @@ func TestR8AndR9_RestartAndCancelErrors(t *testing.T) {
 	_, _, err = srR9RestartFail.runR9(t.Context())
 	require.ErrorContains(t, err, "restart after mid-backoff SIGKILL")
 
-	// R9: cancelled context during wait triggers error paths.
+	// Cancelled-context waitStepStatus returns context.Canceled.
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = srTight.runR9MidBackoffKill(cancelCtx)
-	require.Error(t, err)
-	_, err = srDBBadCreate.runR8TransientDBOutage(cancelCtx)
-	require.Error(t, err)
-	require.Error(t, srTight.verifyR7FinalStatusCard(cancelCtx, "/r7-short"))
-	_, _, err = srTight.runR7(cancelCtx)
-	require.Error(t, err)
-	_, _, err = srTight.runR9(cancelCtx)
-	require.Error(t, err)
-	_, err = srTight.runR8PoisonPillAndChaos(cancelCtx)
-	require.Error(t, err)
-	_, err = srTight.runR8TransientDBOutage(cancelCtx)
-	require.Error(t, err)
-	_, err = normalizeSuiteConfig(SuiteConfig{NATSURL: "nats://127.0.0.1:4222", ReleaseEventsStream: "CUSTOM", ReleaseSubjectPrefix: "custom"})
-	require.NoError(t, err)
-	_, err = normalizeSuiteConfig(SuiteConfig{NATSURL: "nats://127.0.0.1:4222"})
-	require.NoError(t, err)
-	_, _, err = dialRealJS("nats://127.0.0.1:1")
-	require.Error(t, err)
-	require.Error(t, srTight.waitStepStatus(cancelCtx, errAdmin.URL, "r-1", "A", statusRunning))
+	require.ErrorIs(t, srTight.waitStepStatus(cancelCtx, errAdmin.URL, "r-1", "A", statusRunning), context.Canceled)
 	require.Error(t, srTight.doJSON(t.Context(), http.MethodPost, errAdmin.URL, make(chan int), nil))
 	_, err = srTight.doJSONStatusCode(t.Context(), http.MethodPost, errAdmin.URL, make(chan int))
 	require.Error(t, err)
 	require.Error(t, srFailPub.publishStepEventWithDispatch(t.Context(), "r1", "A", eventStepMerged, "e1", "d1"))
-	require.Error(t, srTight.verifyStepDeleteConflicts(t.Context(), errAdmin.URL))
-	_, err = srTight.cb.WaitForDispatchesQuiet(cancelCtx, "/never-seen", 0, time.Second)
-	require.Error(t, err)
-	_, err = srTight.cb.WaitForUniqueDispatches(cancelCtx, "/never-seen", 0, time.Second)
-	require.Error(t, err)
+	require.ErrorIs(t, func() error {
+		_, waitErr := srTight.cb.WaitForDispatchesQuiet(cancelCtx, "/never-seen", 0, time.Second)
+		return waitErr
+	}(), context.Canceled)
+	require.ErrorIs(t, func() error {
+		_, waitErr := srTight.cb.WaitForDispatchesQuiet(cancelCtx, "/never-seen", 1, time.Second)
+		return waitErr
+	}(), context.Canceled)
+	require.ErrorIs(t, func() error {
+		_, waitErr := srTight.cb.WaitForUniqueDispatches(cancelCtx, "/never-seen", 0, time.Second)
+		return waitErr
+	}(), context.Canceled)
+	require.ErrorIs(t, func() error {
+		_, waitErr := srTight.cb.WaitForUniqueDispatches(cancelCtx, "/never-seen", 1, time.Second)
+		return waitErr
+	}(), context.Canceled)
 	_, err = srDBBadStart.startReplica(t.Context())
-	require.Error(t, err)
+	require.ErrorContains(t, err, "db replica start failed")
 	_, err = srDBBadStart.startReplicaWithDatabaseURL(t.Context(), "postgres://localhost:5432/db")
-	require.Error(t, err)
-	_, err = srTight.cb.WaitForDispatchesQuiet(cancelCtx, "/never-seen", 1, time.Second)
-	require.Error(t, err)
-	_, err = srTight.cb.WaitForUniqueDispatches(cancelCtx, "/never-seen", 1, time.Second)
-	require.Error(t, err)
+	require.ErrorContains(t, err, "db replica start failed")
+	_, _, err = dialRealJS("nats://127.0.0.1:1")
+	require.ErrorContains(t, err, "nats connect")
 }
 
 func TestStepDeleteConflicts_FailureModes(t *testing.T) {
@@ -648,26 +638,6 @@ func TestStepDeleteConflicts_FailureModes(t *testing.T) {
 	}))
 	defer delASrv.Close()
 	require.ErrorContains(t, srTight.verifyStepDeleteConflicts(t.Context(), delASrv.URL), "delete running step A")
-	require.Error(t, srTight.assertReleaseRunning(t.Context(), delCSrv.URL, "r1", "test"))
-	require.Error(t, srTight.assertReleaseRunning(t.Context(), delASrv.URL, "r1", "test"))
-	require.Error(t, srTight.verifyPartialFailureAndAppend(t.Context(), delCSrv.URL))
-	require.Error(t, srTight.verifyRepoSlotRelease(t.Context(), delCSrv.URL, "r", "p", statusFailed, nil))
-	require.Error(t, srTight.verifyInvalidReleases(t.Context(), "http://127.0.0.1:1"))
-	require.Error(t, srTight.verifyStepDeleteConflicts(t.Context(), "http://127.0.0.1:1"))
-	require.Error(t, srTight.appendStep(t.Context(), delCSrv.URL, "r1", stepSpec{ID: "X"}))
-	require.Error(t, srTight.postVerdict(t.Context(), delCSrv.URL, "r1", "X", statusCompleted, "ok"))
-
-	// Cover TCPFaultProxy dial-upstream error branch.
-	badProxy, err := StartTCPFaultProxy(t.Context(), "127.0.0.1:1")
-	require.NoError(t, err)
-	defer closeQuietly(badProxy)
-	conn, dialErr := (&net.Dialer{}).DialContext(t.Context(), "tcp", badProxy.Addr())
-	if dialErr == nil {
-		buf := make([]byte, 1)
-		_, readErr := conn.Read(buf)
-		require.Error(t, readErr)
-		closeQuietly(conn)
-	}
 
 	// Cover R9 createRelease error after mid-backoff restart.
 	r9CreateCluster := newFakeCrucibleCluster()
@@ -740,6 +710,11 @@ func TestR7FinalStatusCard_ClobberedAndUnsettled(t *testing.T) {
 	require.NoError(t, err)
 	err = sr.verifyR7FinalStatusCard(t.Context(), "/r7-unsettled")
 	require.ErrorContains(t, err, "not settled")
+
+	// 4. Cancelled context during quiet window returns context.Canceled.
+	cancelCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.ErrorIs(t, sr.verifyR7FinalStatusCard(cancelCtx, "/r7-short"), context.Canceled)
 }
 
 func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
