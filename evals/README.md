@@ -33,6 +33,7 @@ Validated fields:
 - `mode`: `control` or `treatment`.
 - `spec`: relative path under `evals/specs/` (no `..` or leading `/`).
 - `skill`: optional plain skill directory name.
+- `git_ref`: optional candidate branch (`eval/*`, no `..`, `//`, or trailing `/` or `.`) or 40-character lowercase hex commit SHA (defaults to `main`).
 - `grader`: `""`, `pulse-chaos`, or `forge-chaos` (writes `grade.json` into `/artifacts/<run_id>/<engine>-<mode>/`).
 - `timeout_seconds`: `60`–`7200`.
 

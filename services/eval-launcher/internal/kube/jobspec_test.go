@@ -98,6 +98,9 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 	if inits[1].Name != "git-sync-aerial" || inits[1].RestartPolicy != nil {
 		t.Fatalf("init[1] = %s (restart=%v), want one-shot git-sync-aerial", inits[1].Name, inits[1].RestartPolicy)
 	}
+	if !slices.Contains(inits[1].Args, "--ref=main") {
+		t.Fatalf("git-sync-aerial Args = %v, want --ref=main for empty GitRef", inits[1].Args)
+	}
 	for _, c := range inits[2:] {
 		if c.RestartPolicy == nil || *c.RestartPolicy != corev1.ContainerRestartPolicyAlways {
 			t.Fatalf("sidecar %s RestartPolicy = %v, want Always", c.Name, c.RestartPolicy)
@@ -105,6 +108,24 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 		if c.StartupProbe == nil {
 			t.Fatalf("sidecar %s missing StartupProbe", c.Name)
 		}
+	}
+
+	assertGitSyncRef(t, "", "--ref=main")
+	assertGitSyncRef(t, "eval/round-1", "--ref=eval/round-1")
+	assertGitSyncRef(t, "0123456789abcdef0123456789abcdef01234567", "--ref=0123456789abcdef0123456789abcdef01234567")
+}
+
+func assertGitSyncRef(t *testing.T, gitRef, wantArg string) {
+	t.Helper()
+	req := claudeGraderRequest()
+	req.GitRef = gitRef
+	gotJob, err := kube.BuildEvalJob(testTemplateConfig(), req)
+	if err != nil {
+		t.Fatalf("BuildEvalJob(%q) error: %v", gitRef, err)
+	}
+	gitSync := gotJob.Spec.Template.Spec.InitContainers[1]
+	if !slices.Contains(gitSync.Args, wantArg) {
+		t.Fatalf("git-sync-aerial Args = %v, want %q", gitSync.Args, wantArg)
 	}
 }
 
@@ -236,5 +257,13 @@ func TestBuildEvalJob_ValidationErrors(t *testing.T) {
 	req.Engine = "codex"
 	if _, err := kube.BuildEvalJob(cfg, req); err == nil {
 		t.Fatalf("expected error for codex with empty CodexHostPath")
+	}
+
+	for _, badRef := range []string{"main", "../evil", "eval/foo..bar", "eval/foo/", "--repo=evil"} {
+		badReq := claudeGraderRequest()
+		badReq.GitRef = badRef
+		if _, err := kube.BuildEvalJob(testTemplateConfig(), badReq); err == nil {
+			t.Fatalf("expected error for invalid GitRef %q", badRef)
+		}
 	}
 }

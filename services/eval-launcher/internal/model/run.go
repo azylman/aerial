@@ -21,10 +21,12 @@ const (
 )
 
 var (
-	runIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
-	modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
-	specPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
-	skillPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	runIDPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
+	modelPattern   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+	specPattern    = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	skillPattern   = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+	evalRefPattern = regexp.MustCompile(`^eval/[a-z0-9][a-z0-9._/-]{0,63}$`)
+	shaRefPattern  = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 	validEngines = map[string]struct{}{
 		"agy":    {},
@@ -53,6 +55,7 @@ type RunRequest struct {
 	Model          string `json:"model,omitempty"`
 	Spec           string `json:"spec"`
 	Skill          string `json:"skill,omitempty"`
+	GitRef         string `json:"git_ref,omitempty"`
 	Grader         string `json:"grader,omitempty"`
 	TimeoutSeconds int    `json:"timeout_seconds"`
 }
@@ -75,6 +78,21 @@ func ValidateRunID(id string) error {
 		return fmt.Errorf("invalid run_id %q: must match ^[a-z0-9][a-z0-9-]{0,40}$ and not end with '-'", id)
 	}
 	return nil
+}
+
+// ValidateGitRef checks that ref is empty (defaults to main), an eval/* branch, or a 40-char lowercase hex SHA.
+func ValidateGitRef(ref string) error {
+	if ref == "" || shaRefPattern.MatchString(ref) {
+		return nil
+	}
+	if evalRefPattern.MatchString(ref) &&
+		!strings.Contains(ref, "..") &&
+		!strings.Contains(ref, "//") &&
+		!strings.HasSuffix(ref, "/") &&
+		!strings.HasSuffix(ref, ".") {
+		return nil
+	}
+	return fmt.Errorf("invalid git_ref %q: must be empty, an eval/* branch, or a 40-char lowercase hex SHA", ref)
 }
 
 // Validate enforces strict enum, regex, and path-containment constraints on RunRequest.
@@ -100,6 +118,9 @@ func (r RunRequest) Validate() error {
 		if !skillPattern.MatchString(r.Skill) || strings.Contains(r.Skill, "..") {
 			return fmt.Errorf("invalid skill %q: must be a plain directory name", r.Skill)
 		}
+	}
+	if err := ValidateGitRef(r.GitRef); err != nil {
+		return err
 	}
 	if _, ok := validGraders[r.Grader]; !ok {
 		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, or forge-chaos", r.Grader)
