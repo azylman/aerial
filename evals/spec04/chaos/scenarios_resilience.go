@@ -211,6 +211,15 @@ func (sr *suiteRunner) runR8PoisonPillAndChaos(ctx context.Context) (int, error)
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "B", eventStepCompleted, "r8-b-kind-mismatch") },
 		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
 		func() error {
+			got, getErr := sr.getRelease(ctx, rep2.baseURL, rel.ID)
+			if getErr != nil {
+				return fmt.Errorf("get release after kind-mismatch event on B: %w", getErr)
+			}
+			for _, st := range got.Steps {
+				if st.ID == "B" && st.Status != statusRunning {
+					return fmt.Errorf("kind-mismatch step.completed changed code step B status to %q, want %q", st.Status, statusRunning)
+				}
+			}
 			return sr.assertNoDispatches("gate C dispatched after kind-mismatch step.completed on code step B", "/r8/c")
 		},
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r8-b", "B") },

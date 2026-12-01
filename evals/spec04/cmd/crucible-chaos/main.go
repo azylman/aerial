@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/signal"
 	"syscall"
@@ -125,7 +126,5 @@ func (d cliDeps) emitReport(report chaos.SuiteReport, outPath string) error {
 }
 
 func writeMsg(w io.Writer, s string) {
-	if _, err := io.WriteString(w, s+"\n"); err != nil {
-		return
-	}
+	log.New(w, "", 0).Println(s)
 }

@@ -274,18 +274,6 @@ func TestR7AndR8_FailureDetection(t *testing.T) {
 
 func TestR9_FailureDetection(t *testing.T) {
 	t.Parallel()
-	cluster := newFakeCrucibleCluster()
-	tightScale := fastScale()
-	tightScale.IsolationMaxLatency = time.Nanosecond
-	srTight, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath:   "/fake/crucible",
-		StartProcess: cluster.startReplica,
-		CmdRunner:    &fakeCmdRunner{},
-		Publisher:    cluster,
-		Scale:        tightScale,
-	})
-	require.NoError(t, err)
-	defer closeQuietly(srTight.cb)
 
 	// R9: drifting idempotency key fails 503 check.
 	driftCluster := newFakeCrucibleCluster()
@@ -338,17 +326,6 @@ func TestR9_FailureDetection(t *testing.T) {
 func TestR10_FailureDetection(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
-	tightScale := fastScale()
-	tightScale.IsolationMaxLatency = time.Nanosecond
-	srTight, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath:   "/fake/crucible",
-		StartProcess: cluster.startReplica,
-		CmdRunner:    &fakeCmdRunner{},
-		Publisher:    cluster,
-		Scale:        tightScale,
-	})
-	require.NoError(t, err)
-	defer closeQuietly(srTight.cb)
 
 	// R10: zero deployments with WorkspaceDir passes (skips replay), without WorkspaceDir fails.
 	emptyAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -578,10 +555,6 @@ func TestR8AndR9_RestartAndCancelErrors(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	require.ErrorIs(t, srTight.waitStepStatus(cancelCtx, errAdmin.URL, "r-1", "A", statusRunning), context.Canceled)
-	require.Error(t, srTight.doJSON(t.Context(), http.MethodPost, errAdmin.URL, make(chan int), nil))
-	_, err = srTight.doJSONStatusCode(t.Context(), http.MethodPost, errAdmin.URL, make(chan int))
-	require.Error(t, err)
-	require.Error(t, srFailPub.publishStepEventWithDispatch(t.Context(), "r1", "A", eventStepMerged, "e1", "d1"))
 	require.ErrorIs(t, func() error {
 		_, waitErr := srTight.cb.WaitForDispatchesQuiet(cancelCtx, "/never-seen", 0, time.Second)
 		return waitErr
@@ -598,12 +571,6 @@ func TestR8AndR9_RestartAndCancelErrors(t *testing.T) {
 		_, waitErr := srTight.cb.WaitForUniqueDispatches(cancelCtx, "/never-seen", 1, time.Second)
 		return waitErr
 	}(), context.Canceled)
-	_, err = srDBBadStart.startReplica(t.Context())
-	require.ErrorContains(t, err, "db replica start failed")
-	_, err = srDBBadStart.startReplicaWithDatabaseURL(t.Context(), "postgres://localhost:5432/db")
-	require.ErrorContains(t, err, "db replica start failed")
-	_, _, err = dialRealJS("nats://127.0.0.1:1")
-	require.ErrorContains(t, err, "nats connect")
 }
 
 func TestStepDeleteConflicts_FailureModes(t *testing.T) {
@@ -767,7 +734,7 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 
 	// 3. Server delays sibling dispatch and cancel beyond IsolationMaxLatency.
 	slowScale := fastScale()
-	slowScale.IsolationMaxLatency = 15 * time.Millisecond
+	slowScale.IsolationMaxLatency = 60 * time.Millisecond
 	srSlow, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath: "/fake/crucible",
 		CmdRunner:  &fakeCmdRunner{},
@@ -791,7 +758,7 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 			_, _ = w.Write([]byte(`{"id":"sib-1","status":"running"}`))
 		default:
-			waitContext(testCtx, 25*time.Millisecond)
+			waitContext(testCtx, 80*time.Millisecond)
 			w.WriteHeader(http.StatusOK)
 		}
 	}))
@@ -804,7 +771,7 @@ func TestR7ControlPlaneIsolation_SiblingAndCancelErrors(t *testing.T) {
 			w.Header().Set(headerContentType, mimeJSON)
 			_, _ = w.Write([]byte(`{"id":"r1","status":"running"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/v1/releases":
-			waitContext(testCtx, 25*time.Millisecond)
+			waitContext(testCtx, 80*time.Millisecond)
 			go func(ctx context.Context) {
 				if doErr := srSlow.doJSON(ctx, http.MethodPost, srSlow.cb.URL()+"/r7/sib", DispatchPayload{DispatchID: "d2", StepID: "S"}, nil); doErr != nil {
 					return

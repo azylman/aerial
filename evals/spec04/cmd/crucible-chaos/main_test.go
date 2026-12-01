@@ -167,10 +167,4 @@ func TestRunCLIOutFile(t *testing.T) {
 
 	code = runMain([]string{"-workspace", "/tmp/ws"}, env, stub, &stdout, &stderr)
 	require.Equal(t, 0, code)
-
-	writeMsg(errWriter{}, "ignored")
 }
-
-type errWriter struct{}
-
-func (errWriter) Write([]byte) (int, error) { return 0, os.ErrClosed }
