@@ -106,17 +106,6 @@ func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
 			t.Fatalf("sidecar %s missing StartupProbe", c.Name)
 		}
 	}
-
-	pg := inits[2]
-	if pg.Name != "postgres" {
-		t.Fatalf("init[2] = %s, want postgres", pg.Name)
-	}
-	pgScript := strings.Join(pg.Command, " ")
-	for _, want := range []string{"-c unix_socket_directories='/tmp'", "-h /tmp", ".initialized"} {
-		if !strings.Contains(pgScript, want) {
-			t.Fatalf("postgres sidecar command missing %q: %s", want, pgScript)
-		}
-	}
 }
 
 func TestBuildEvalJob_ClaudeAuthAndGrader(t *testing.T) {

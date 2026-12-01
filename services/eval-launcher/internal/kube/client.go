@@ -116,9 +116,11 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 func (c *K8sClient) fetchPodLogs(ctx context.Context, jobName string, pod *corev1.Pod, tailLines int64) string {
 	container := runnerContainerName
 	tryPrevious := false
-	if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses); ok {
-		container = failingInit.Name
-		tryPrevious = failingInit.RestartCount > 0
+	if !runnerHasStarted(pod) {
+		if failingInit, ok := findFailingContainer(pod.Status.InitContainerStatuses, true); ok {
+			container = failingInit.Name
+			tryPrevious = failingInit.RestartCount > 0
+		}
 	}
 
 	if tryPrevious {
@@ -203,6 +205,7 @@ func jobToRunStatus(job *batchv1.Job, pod *corev1.Pod, logTail string) model.Run
 }
 
 func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
+	failMsg := failingPodMessage(pod)
 	for _, cond := range job.Status.Conditions {
 		if cond.Status != corev1.ConditionTrue {
 			continue
@@ -211,7 +214,7 @@ func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
 		case batchv1.JobComplete:
 			return phaseSucceeded, ""
 		case batchv1.JobFailed:
-			return phaseFailed, ""
+			return phaseFailed, failMsg
 		case batchv1.JobSuspended, batchv1.JobFailureTarget, batchv1.JobSuccessCriteriaMet:
 			// Non-terminal conditions; fall through to counters.
 		}
@@ -220,18 +223,13 @@ func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
 		return phaseSucceeded, ""
 	}
 	if job.Status.Failed > 0 {
-		return phaseFailed, ""
+		return phaseFailed, failMsg
 	}
-	if pod != nil {
-		if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses); ok {
-			return phaseFailed, formatWaitingMessage(failing)
-		}
-		if failing, ok := findFailingContainer(pod.Status.ContainerStatuses); ok {
-			return phaseFailed, formatWaitingMessage(failing)
-		}
-		if pod.Status.Phase == corev1.PodPending {
-			return phasePending, ""
-		}
+	if failMsg != "" {
+		return phaseFailed, failMsg
+	}
+	if pod != nil && pod.Status.Phase == corev1.PodPending {
+		return phasePending, ""
 	}
 	if job.Status.Active > 0 {
 		return phaseRunning, ""
@@ -239,9 +237,35 @@ func deriveJobPhase(job *batchv1.Job, pod *corev1.Pod) (string, string) {
 	return phasePending, ""
 }
 
-func findFailingContainer(statuses []corev1.ContainerStatus) (corev1.ContainerStatus, bool) {
+func failingPodMessage(pod *corev1.Pod) string {
+	if pod == nil {
+		return ""
+	}
+	if failing, ok := findFailingContainer(pod.Status.InitContainerStatuses, !runnerHasStarted(pod)); ok {
+		return formatContainerFailure(failing)
+	}
+	if failing, ok := findFailingContainer(pod.Status.ContainerStatuses, false); ok {
+		return formatContainerFailure(failing)
+	}
+	return ""
+}
+
+func runnerHasStarted(pod *corev1.Pod) bool {
+	for _, st := range pod.Status.ContainerStatuses {
+		if st.Name != runnerContainerName {
+			continue
+		}
+		return st.State.Running != nil || st.State.Terminated != nil || st.RestartCount > 0
+	}
+	return false
+}
+
+func findFailingContainer(statuses []corev1.ContainerStatus, includeTerminated bool) (corev1.ContainerStatus, bool) {
 	for _, st := range statuses {
 		if st.State.Waiting != nil && isFatalWaitingReason(st.State.Waiting.Reason) {
+			return st, true
+		}
+		if includeTerminated && st.State.Terminated != nil && st.State.Terminated.ExitCode != 0 {
 			return st, true
 		}
 	}
@@ -257,10 +281,22 @@ func isFatalWaitingReason(reason string) bool {
 	}
 }
 
-func formatWaitingMessage(st corev1.ContainerStatus) string {
-	msg := st.Name + ": " + st.State.Waiting.Reason
-	if detail := strings.TrimSpace(st.State.Waiting.Message); detail != "" {
-		msg += ": " + detail
+func formatContainerFailure(st corev1.ContainerStatus) string {
+	var msg string
+	if st.State.Waiting != nil {
+		msg = st.Name + ": " + st.State.Waiting.Reason
+		if detail := strings.TrimSpace(st.State.Waiting.Message); detail != "" {
+			msg += ": " + detail
+		}
+	} else if st.State.Terminated != nil {
+		reason := st.State.Terminated.Reason
+		if reason == "" {
+			reason = "Terminated"
+		}
+		msg = fmt.Sprintf("%s: %s (exit %d)", st.Name, reason, st.State.Terminated.ExitCode)
+		if detail := strings.TrimSpace(st.State.Terminated.Message); detail != "" {
+			msg += ": " + detail
+		}
 	}
 	if len(msg) > maxStatusMessageLen {
 		return msg[:maxStatusMessageLen-3] + "..."

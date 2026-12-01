@@ -69,7 +69,7 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 	if got.LogTail != "fake logs" {
 		t.Fatalf("LogTail = %q, want %q", got.LogTail, "fake logs")
 	}
-	assertPodLogAction(t, cs.Actions(), "runner", 500)
+	assertPodLogAction(t, cs.Actions(), "runner", 500, false)
 
 	if err := client.DeleteRun(ctx, "lifecycle-01"); err != nil {
 		t.Fatalf("DeleteRun() error: %v", err)
@@ -83,7 +83,7 @@ func TestK8sClient_Lifecycle(t *testing.T) {
 	}
 }
 
-func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer string, wantTailLines int64) {
+func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer string, wantTailLines int64, wantPrevious bool) {
 	t.Helper()
 	for _, action := range actions {
 		if action.GetResource().Resource != "pods" || action.GetSubresource() != "log" {
@@ -102,6 +102,9 @@ func assertPodLogAction(t *testing.T, actions []k8stesting.Action, wantContainer
 		}
 		if opts.TailLines == nil || *opts.TailLines != wantTailLines {
 			t.Fatalf("PodLogOptions.TailLines = %v, want %d", opts.TailLines, wantTailLines)
+		}
+		if opts.Previous != wantPrevious {
+			t.Fatalf("PodLogOptions.Previous = %v, want %v", opts.Previous, wantPrevious)
 		}
 		return
 	}
@@ -216,75 +219,103 @@ func TestK8sClient_PodPhasesAndInitLogs(t *testing.T) {
 	tests := []struct {
 		name          string
 		runID         string
+		jobStatus     batchv1.JobStatus
 		pod           corev1.Pod
 		tailLines     int
 		wantPhase     string
 		wantMessage   string
 		wantLogTarget string
+		wantPrevious  bool
 	}{
 		{
 			name:      "running with running pod",
 			runID:     "phase-run-pod",
+			jobStatus: batchv1.JobStatus{Active: 1},
 			pod:       corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodRunning}},
 			wantPhase: "Running",
 		},
 		{
 			name:      "pending pod masks active job",
 			runID:     "phase-pending-pod",
+			jobStatus: batchv1.JobStatus{Active: 1},
 			pod:       corev1.Pod{Status: corev1.PodStatus{Phase: corev1.PodPending, InitContainerStatuses: []corev1.ContainerStatus{{Name: "git-sync", State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}}}}},
 			wantPhase: "Pending",
 		},
 		{
-			name:  "main container image pull backoff truncates long message",
-			runID: "phase-main-imgpull",
-			pod: corev1.Pod{
-				Status: corev1.PodStatus{
-					Phase: corev1.PodPending,
-					ContainerStatuses: []corev1.ContainerStatus{
-						{
-							Name: "runner",
-							State: corev1.ContainerState{
-								Waiting: &corev1.ContainerStateWaiting{
-									Reason:  "ImagePullBackOff",
-									Message: strings.Repeat("x", 300),
-								},
-							},
-						},
-					},
-				},
-			},
+			name:      "main container image pull backoff truncates long message",
+			runID:     "phase-main-imgpull",
+			jobStatus: batchv1.JobStatus{Active: 1},
+			pod: corev1.Pod{Status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name:  "runner",
+					State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ImagePullBackOff", Message: strings.Repeat("x", 300)}},
+				}},
+			}},
 			wantPhase:   "Failed",
 			wantMessage: "runner: ImagePullBackOff: " + strings.Repeat("x", 227) + "...",
 		},
 		{
-			name:  "init container crashloop fails and tails init logs",
-			runID: "phase-init-crash",
-			pod: corev1.Pod{
-				Status: corev1.PodStatus{
-					Phase: corev1.PodPending,
-					InitContainerStatuses: []corev1.ContainerStatus{
-						{
-							Name:         "postgres",
-							RestartCount: 3,
-							State: corev1.ContainerState{
-								Waiting: &corev1.ContainerStateWaiting{
-									Reason:  "CrashLoopBackOff",
-									Message: "back-off 40s restarting failed container=postgres",
-								},
-							},
-						},
-					},
-				},
-			},
+			name:      "init container crashloop fails and tails previous init logs",
+			runID:     "phase-init-crash",
+			jobStatus: batchv1.JobStatus{Active: 1},
+			pod: corev1.Pod{Status: corev1.PodStatus{
+				Phase: corev1.PodPending,
+				InitContainerStatuses: []corev1.ContainerStatus{{
+					Name:         "postgres",
+					RestartCount: 3,
+					State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff", Message: "back-off 40s restarting failed container=postgres"}},
+				}},
+			}},
 			tailLines:     50,
 			wantPhase:     "Failed",
 			wantMessage:   "postgres: CrashLoopBackOff: back-off 40s restarting failed container=postgres",
 			wantLogTarget: "postgres",
+			wantPrevious:  true,
+		},
+		{
+			name:      "one-shot init container terminated non-zero surfaces failure and tails logs",
+			runID:     "phase-init-term",
+			jobStatus: batchv1.JobStatus{Failed: 1},
+			pod: corev1.Pod{Status: corev1.PodStatus{
+				Phase: corev1.PodFailed,
+				InitContainerStatuses: []corev1.ContainerStatus{{
+					Name:  "git-sync-aerial",
+					State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 128, Reason: "Error", Message: "authentication failed"}},
+				}},
+			}},
+			tailLines:     50,
+			wantPhase:     "Failed",
+			wantMessage:   "git-sync-aerial: Error (exit 128): authentication failed",
+			wantLogTarget: "git-sync-aerial",
+			wantPrevious:  false,
+		},
+		{
+			name:      "started runner keeps runner log tail despite sidecar crash",
+			runID:     "phase-runner-started",
+			jobStatus: batchv1.JobStatus{Active: 1},
+			pod: corev1.Pod{Status: corev1.PodStatus{
+				Phase: corev1.PodRunning,
+				InitContainerStatuses: []corev1.ContainerStatus{{
+					Name:         "restate",
+					RestartCount: 1,
+					State:        corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+				}},
+				ContainerStatuses: []corev1.ContainerStatus{{
+					Name:  "runner",
+					State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}},
+				}},
+			}},
+			tailLines:     50,
+			wantPhase:     "Failed",
+			wantMessage:   "restate: CrashLoopBackOff",
+			wantLogTarget: "runner",
+			wantPrevious:  false,
 		},
 	}
 
 	for _, tc := range tests {
-		job := &batchv1.Job{Status: batchv1.JobStatus{Active: 1}}
+		job := &batchv1.Job{Status: tc.jobStatus}
 		job.Name = kube.JobName(tc.runID)
 		job.Namespace = "aerial"
 		job.Labels = map[string]string{
@@ -314,7 +345,7 @@ func TestK8sClient_PodPhasesAndInitLogs(t *testing.T) {
 			if got.LogTail != "fake logs" {
 				t.Fatalf("GetRun(%s).LogTail = %q, want %q", tc.runID, got.LogTail, "fake logs")
 			}
-			assertPodLogAction(t, cs.Actions(), tc.wantLogTarget, int64(tc.tailLines))
+			assertPodLogAction(t, cs.Actions(), tc.wantLogTarget, int64(tc.tailLines), tc.wantPrevious)
 		}
 	}
 }
