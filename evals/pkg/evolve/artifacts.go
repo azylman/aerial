@@ -100,17 +100,63 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 		maxTranscriptBytes = DefaultMaxTranscriptBytes
 	}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return RunGroupSummary{}, fmt.Errorf("read run group dir %q: %w", dir, err)
-	}
-
 	summary := RunGroupSummary{
 		Dir:          dir,
 		EngineScores: make(map[string]EngineScore),
 	}
-
 	seenArms := make(map[string]struct{})
+	if err := appendTrialsFromDir(dir, maxTranscriptBytes, &summary, seenArms); err != nil {
+		return RunGroupSummary{}, err
+	}
+
+	sortTrials(summary.Trials)
+	return summary, nil
+}
+
+// LoadRunGroupByPrefix scans subdirectories under rootDir whose name starts with runPrefix+"-",
+// loads any <engine>-<mode> child trial directories inside each matching run directory, and
+// aggregates them into a single RunGroupSummary.
+func LoadRunGroupByPrefix(rootDir, runPrefix string, maxTranscriptBytes int) (RunGroupSummary, error) {
+	if strings.TrimSpace(rootDir) == "" {
+		return RunGroupSummary{}, errors.New("run group root directory is required")
+	}
+	if strings.TrimSpace(runPrefix) == "" {
+		return RunGroupSummary{}, errors.New("run prefix is required")
+	}
+	if maxTranscriptBytes <= 0 {
+		maxTranscriptBytes = DefaultMaxTranscriptBytes
+	}
+
+	entries, err := os.ReadDir(rootDir)
+	if err != nil {
+		return RunGroupSummary{}, fmt.Errorf("read run group root dir %q: %w", rootDir, err)
+	}
+
+	summary := RunGroupSummary{
+		Dir:          rootDir,
+		EngineScores: make(map[string]EngineScore),
+	}
+	seenArms := make(map[string]struct{})
+	prefix := runPrefix + "-"
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+		if err := appendTrialsFromDir(filepath.Join(rootDir, entry.Name()), maxTranscriptBytes, &summary, seenArms); err != nil {
+			return RunGroupSummary{}, err
+		}
+	}
+
+	sortTrials(summary.Trials)
+	return summary, nil
+}
+
+func appendTrialsFromDir(dir string, maxTranscriptBytes int, summary *RunGroupSummary, seenArms map[string]struct{}) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return fmt.Errorf("read run group dir %q: %w", dir, err)
+	}
+
 	for _, entry := range entries {
 		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
 			continue
@@ -122,11 +168,11 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 
 		trial, err := loadTrialDir(filepath.Join(dir, entry.Name()), entry.Name(), dirEngine, dirMode, maxTranscriptBytes)
 		if err != nil {
-			return RunGroupSummary{}, err
+			return err
 		}
 		armKey := trial.Engine + "-" + trial.Mode
 		if _, dup := seenArms[armKey]; dup {
-			return RunGroupSummary{}, fmt.Errorf("duplicate trial arm %q in %q", armKey, dir)
+			return fmt.Errorf("duplicate trial arm %q in %q", armKey, dir)
 		}
 		seenArms[armKey] = struct{}{}
 		summary.Trials = append(summary.Trials, trial)
@@ -134,8 +180,11 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 			summary.EngineScores[trial.Engine] = trial.Score
 		}
 	}
+	return nil
+}
 
-	slices.SortFunc(summary.Trials, func(a, b TrialSummary) int {
+func sortTrials(trials []TrialSummary) {
+	slices.SortFunc(trials, func(a, b TrialSummary) int {
 		if c := strings.Compare(a.Engine, b.Engine); c != 0 {
 			return c
 		}
@@ -144,8 +193,6 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 		}
 		return strings.Compare(a.DirName, b.DirName)
 	})
-
-	return summary, nil
 }
 
 func splitTrialDirName(name string) (engine, mode string, ok bool) {
@@ -270,7 +317,7 @@ func buildEngineScore(engine string, res TrialResult, grade *GradeReport) Engine
 }
 
 func isReplayScenario(id string) bool {
-	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9")
+	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9") || strings.EqualFold(id, "R10")
 }
 
 func isReplayVerified(detail string) bool {

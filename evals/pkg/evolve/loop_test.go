@@ -593,3 +593,73 @@ func TestRoundRunner_RunRound_ArtifactsRootMappingFourEngines(t *testing.T) {
 		}
 	}
 }
+
+func TestRoundRunner_RunRound_BaselinePrefix(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	artifactsRoot := filepath.Join(tmp, "artifacts")
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+
+	writeTrialArtifactFixture(t, filepath.Join(artifactsRoot, "base-run-agy"), "agy", 6, 4, false)
+	writeTrialArtifactFixture(t, filepath.Join(artifactsRoot, "base-run-claude"), "claude", 7, 3, false)
+	writeTrialArtifactFixture(t, filepath.Join(artifactsRoot, "unrelated-agy"), "agy", 1, 9, false)
+	writeTrialArtifactFixture(t, filepath.Join(artifactsRoot, "cand-1-agy"), "agy", 9, 1, true)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			var req LauncherRunRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           req.ID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(artifactsRoot, "cand-1-agy", "agy-treatment"),
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/runs/"):
+			runID := strings.TrimPrefix(r.URL.Path, "/runs/")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           runID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(artifactsRoot, "cand-1-agy", "agy-treatment"),
+			})
+		}
+	}))
+	defer srv.Close()
+
+	prop := &fakeProposer{
+		out: ProposalOutput{
+			CandidateID: "cand-1",
+			Hypothesis:  "prefix baseline test",
+			GitRef:      "eval/cand-1",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n",
+		},
+	}
+
+	res, err := NewRoundRunner(NewLauncherClient(srv.URL, srv.Client()), prop).RunRound(context.Background(), RoundConfig{
+		BaselineDir:    artifactsRoot,
+		BaselinePrefix: "base-run",
+		ArtifactsDir:   artifactsRoot,
+		LedgerPath:     ledgerPath,
+		Spec:           "evals/specs/spec-04-release-train.md",
+		SkillName:      "demo",
+		Engines:        []string{"agy"},
+	})
+	if err != nil {
+		t.Fatalf("RunRound: %v", err)
+	}
+	if !res.Candidate.Accepted {
+		t.Fatalf("expected accepted candidate, got %+v", res.Candidate)
+	}
+	if got := prop.last.BaselineSummary.EngineScores["agy"].PassedCount; got != 6 {
+		t.Fatalf("expected baseline agy PassedCount=6 from prefix dir, got %d", got)
+	}
+	if got := prop.last.BaselineSummary.EngineScores["claude"].PassedCount; got != 7 {
+		t.Fatalf("expected baseline claude PassedCount=7 from prefix dir, got %d", got)
+	}
+}

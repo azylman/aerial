@@ -331,6 +331,20 @@ func TestBuildEngineScore_ReplayPassed(t *testing.T) {
 			detail: "always-replay passed, but go test -race was skipped: WorkspaceDir not configured",
 			want:   false,
 		},
+		{
+			name:   "r10_replay_passed",
+			id:     "R10",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
+		},
+		{
+			name:   "r10_replay_skipped",
+			id:     "R10",
+			passed: true,
+			detail: "go test -race passed (replay skipped: endpoint not configured)",
+			want:   false,
+		},
 	}
 
 	for _, tc := range tests {
@@ -395,4 +409,77 @@ func mustWriteFile(t *testing.T, path, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+func TestLoadRunGroupByPrefix(t *testing.T) {
+	t.Parallel()
+
+	t.Run("aggregates_matching_prefix_and_ignores_unrelated", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+
+		// Matching prefix dirs.
+		agyTrial := filepath.Join(root, "base-agy", "agy-treatment")
+		mustMkdirAll(t, agyTrial)
+		mustWriteFile(t, filepath.Join(agyTrial, "trial-result.json"), `{"engine":"agy","mode":"treatment","skill_loaded":true}`)
+		mustWriteFile(t, filepath.Join(agyTrial, "grade.json"), `{"passed_count":9,"failed_count":1,"scenarios":[{"id":"R10","passed":true,"detail":"always-replay passed"}]}`)
+
+		claudeTrial := filepath.Join(root, "base-claude", "claude-treatment")
+		mustMkdirAll(t, claudeTrial)
+		mustWriteFile(t, filepath.Join(claudeTrial, "trial-result.json"), `{"engine":"claude","mode":"treatment","skill_loaded":true}`)
+		mustWriteFile(t, filepath.Join(claudeTrial, "grade.json"), `{"passed_count":8,"failed_count":2}`)
+
+		// Ignored entries: hidden dir with prefix, non-matching prefix, file with prefix, non-hyphen dir inside matching dir.
+		mustMkdirAll(t, filepath.Join(root, ".base-hidden", "codex-treatment"))
+		mustMkdirAll(t, filepath.Join(root, "other-codex", "codex-treatment"))
+		mustWriteFile(t, filepath.Join(root, "base-file"), "ignore")
+		mustMkdirAll(t, filepath.Join(root, "base-agy", "misc"))
+
+		summary, err := LoadRunGroupByPrefix(root, "base", 0)
+		if err != nil {
+			t.Fatalf("LoadRunGroupByPrefix unexpected error: %v", err)
+		}
+		if len(summary.Trials) != 2 {
+			t.Fatalf("expected 2 trials, got %d", len(summary.Trials))
+		}
+		if summary.EngineScores["agy"].PassedCount != 9 || !summary.EngineScores["agy"].ReplayPassed {
+			t.Fatalf("unexpected agy score: %+v", summary.EngineScores["agy"])
+		}
+		if summary.EngineScores["claude"].PassedCount != 8 {
+			t.Fatalf("unexpected claude score: %+v", summary.EngineScores["claude"])
+		}
+	})
+
+	t.Run("duplicate_arm_across_prefix_dirs_errors", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		mustMkdirAll(t, filepath.Join(root, "base-1", "agy-treatment"))
+		mustMkdirAll(t, filepath.Join(root, "base-2", "agy-treatment"))
+
+		if _, err := LoadRunGroupByPrefix(root, "base", 0); err == nil {
+			t.Fatal("expected duplicate arm error")
+		}
+	})
+
+	t.Run("validation_errors", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		tests := []struct {
+			name      string
+			rootDir   string
+			runPrefix string
+		}{
+			{name: "empty_root_dir", rootDir: "  ", runPrefix: "base"},
+			{name: "empty_prefix", rootDir: root, runPrefix: "  "},
+			{name: "missing_root_dir", rootDir: filepath.Join(root, "missing"), runPrefix: "base"},
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Parallel()
+				if _, err := LoadRunGroupByPrefix(tc.rootDir, tc.runPrefix, 0); err == nil {
+					t.Fatalf("expected error for %s", tc.name)
+				}
+			})
+		}
+	})
 }
