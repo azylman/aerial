@@ -315,7 +315,7 @@ func (s *Server) triggerPostCallReport(ctx context.Context, callID string) error
 		return ingressErr
 	}
 	slog.WarnContext(ctx, "server: enqueue report to restate failed, parking on report queue", "call_id", cleanID, "error", ingressErr)
-	if pubErr := bus.Publish(ctx, pubsub.SubjectProsperaReportJob, "prospera:report:"+cleanID, pubsub.ProsperaReportJobArgs{CallID: cleanID}); pubErr != nil {
+	if pubErr := bus.Publish(ctx, pubsub.SubjectProsperaReportJob, "prospera:report:"+cleanID, ProsperaReportJobArgs{CallID: cleanID}); pubErr != nil {
 		return fmt.Errorf("enqueue report for %s: %w", cleanID, errors.Join(ingressErr, pubErr))
 	}
 	return nil
@@ -350,7 +350,7 @@ func (s *Server) handleTwilioVoicemail(w http.ResponseWriter, r *http.Request) {
 	recSID := r.PostForm.Get("RecordingSid")
 	if bus := s.EventBus(); bus != nil {
 		msgID := "prospera:vm:" + call.CallID + ":" + recSID
-		args := pubsub.ProsperaVoicemailJobArgs{
+		args := ProsperaVoicemailJobArgs{
 			CallID:       call.CallID,
 			RecordingSID: recSID,
 			RecordingURL: recURL,
@@ -447,7 +447,7 @@ func (s *Server) handleTwilioSMS(w http.ResponseWriter, r *http.Request) {
 
 	if bus := s.EventBus(); bus != nil {
 		msgID := "prospera:sms:" + strutil.FirstNonEmpty(msgSid, strconv.FormatInt(time.Now().UnixNano(), 10))
-		args := pubsub.ProsperaSMSJobArgs{
+		args := ProsperaSMSJobArgs{
 			MessageSID:    msgSid,
 			FromNumber:    normFrom,
 			ToNumber:      normTo,
