@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -246,15 +245,6 @@ func SessionManagerServiceName(name string) string {
 	return agent.ScopedServiceName("SessionManager", name)
 }
 
-// RestateMethodEndpoint constructs a Restate ingress endpoint URL for a service method.
-func RestateMethodEndpoint(restateURL, service, key, method string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(restateURL), "/")
-	if key == "" {
-		return fmt.Sprintf("%s/%s/%s", trimmed, url.PathEscape(service), url.PathEscape(method))
-	}
-	return fmt.Sprintf("%s/%s/%s/%s", trimmed, url.PathEscape(service), url.PathEscape(key), url.PathEscape(method))
-}
-
 // RestateEnqueueEnvelope holds the common fields returned by ThreadSession and DispatchSession Enqueue handlers.
 type RestateEnqueueEnvelope struct {
 	Status     string `json:"status"`
@@ -271,16 +261,4 @@ func (e RestateEnqueueEnvelope) EffectiveID() string {
 		return e.DispatchID
 	}
 	return e.MessageID
-}
-
-// ParseRestateEnqueueEnvelope decodes a Restate Enqueue response body; an empty body returns a zero envelope.
-func ParseRestateEnqueueEnvelope(respBytes []byte) (RestateEnqueueEnvelope, error) {
-	if len(respBytes) == 0 {
-		return RestateEnqueueEnvelope{}, nil
-	}
-	var env RestateEnqueueEnvelope
-	if err := json.Unmarshal(respBytes, &env); err != nil {
-		return RestateEnqueueEnvelope{}, err
-	}
-	return env, nil
 }

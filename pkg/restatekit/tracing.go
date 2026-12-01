@@ -1,4 +1,4 @@
-package restateingress
+package restatekit
 
 import (
 	"context"

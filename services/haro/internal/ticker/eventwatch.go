@@ -16,7 +16,7 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/dispatch"
 	"github.com/azylman/aerial/services/haro/internal/metrics"
@@ -106,7 +106,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 	}
 
 	// Step 2: dispatch-event
-	if _, err = restateingress.RunInSpan(ctx, "haro.eventwatch.handle", func(stepCtx context.Context, rc restate.RunContext) (restate.Void, error) {
+	if _, err = restatekit.RunInSpan(ctx, "haro.eventwatch.handle", func(stepCtx context.Context, rc restate.RunContext) (restate.Void, error) {
 		if w.dispatcher == nil {
 			return restate.Void{}, errors.New("dispatcher not initialized")
 		}

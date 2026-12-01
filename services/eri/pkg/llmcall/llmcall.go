@@ -19,7 +19,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/agent"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -174,7 +174,7 @@ func (s *Service) Complete(ctx restate.Context, req Request) (Response, error) {
 	if err := Validate(req); err != nil {
 		return Response{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
-	return restateingress.RunInSpan(ctx, "llm.complete", func(stepCtx context.Context, _ restate.RunContext) (Response, error) {
+	return restatekit.RunInSpan(ctx, "llm.complete", func(stepCtx context.Context, _ restate.RunContext) (Response, error) {
 		return s.complete(stepCtx, req)
 	}, restate.WithName(StepComplete))
 }

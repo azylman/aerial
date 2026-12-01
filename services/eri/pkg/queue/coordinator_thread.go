@@ -13,7 +13,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
@@ -201,7 +201,7 @@ func (t *ThreadCoordinator) recordQueuedMessage(ctx restate.ObjectSharedContext,
 	return restate.Run(ctx, func(rc restate.RunContext) (recordQueuedResult, error) {
 		msg := buildEnqueuedMessage(req, final, fallbackID, time.Now().UTC())
 		if strings.TrimSpace(msg.Traceparent) == "" {
-			msg.Traceparent = restateingress.RequestTraceparent(ctx)
+			msg.Traceparent = restatekit.RequestTraceparent(ctx)
 		}
 		shouldEnqueue := true
 		if req.Message != nil {

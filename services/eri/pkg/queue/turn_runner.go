@@ -10,7 +10,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -416,7 +416,7 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 		// Clear any carried snapshot once the next attempt is dispatched and takes ownership of it.
 		t.pendingChecklist = nil
 		fut := restate.RunAsync(ctx, func(rc restate.RunContext) (AttemptResult, error) {
-			stepCtx := restateingress.ContextWithTrace(rc, ctx)
+			stepCtx := restatekit.ContextWithTrace(rc, ctx)
 			return safeCall(func() (AttemptResult, error) { return subj.attempt(stepCtx, runIn) })
 		}, restate.WithName(fmt.Sprintf("run-%d", runIn.RunIndex)))
 		res, resErr := fut.Result()
@@ -524,7 +524,7 @@ func sendTurnDone(ctx restate.Context, coordinator, key string, req TurnDoneRequ
 // and runs through safeCall, so a panic is a terminal failure instead of an endless retry.
 func runStep[T any](ctx restate.Context, name string, fn func(rc context.Context) (T, error)) (T, error) {
 	out, err := restate.Run(ctx, func(rc restate.RunContext) (T, error) {
-		stepCtx := restateingress.ContextWithTrace(rc, ctx)
+		stepCtx := restatekit.ContextWithTrace(rc, ctx)
 		return safeCall(func() (T, error) { return fn(stepCtx) })
 	}, restate.WithName(name))
 	if err != nil {

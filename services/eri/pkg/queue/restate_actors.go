@@ -12,7 +12,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -200,7 +200,7 @@ func (v *VoiceSessionObject) Ask(ctx restate.ObjectContext, req VoiceSessionRequ
 		turnID = uuid.New().String()
 	}
 
-	res, err := restateingress.RunInSpan(ctx, "voice.ask", func(stepCtx context.Context, rc restate.RunContext) (VoiceSessionResult, error) {
+	res, err := restatekit.RunInSpan(ctx, "voice.ask", func(stepCtx context.Context, rc restate.RunContext) (VoiceSessionResult, error) {
 		if v.pool == nil {
 			return VoiceSessionResult{}, restate.ToTerminalError(errors.New("worker pool is nil"), restate.WithErrorCode(500))
 		}
