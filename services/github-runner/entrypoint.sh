@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 run_as_ubuntu() { setpriv --reuid=ubuntu --regid=ubuntu --init-groups env -u RUNNER_ALLOW_RUNASROOT HOME=/home/ubuntu USER=ubuntu LOGNAME=ubuntu "$@"; }
 sanitize_slot_scope() { local s="${1:-default}"; s="${s//[^a-zA-Z0-9._-]/-}"; echo "${s:-default}"; }
-
 acquire_bazel_slot() {
   [[ ",${RUNNER_LABELS:-}," == *",ci,"* || ",${RUNNER_LABELS:-}," == *",deploy,"* ]] || return 0
   local base="${BAZEL_SLOTS_ROOT:-/cache/bazel-slots}" count="${BAZEL_SLOT_COUNT:-14}" uhome="${UBUNTU_HOME:-/home/ubuntu}" scope root i lf
@@ -47,7 +45,6 @@ prune_stale_bazel_slots() {
     ( flock -n 8 || exit 0; [ -d "${sd}" ] && [ -n "$(find "${lf}" -maxdepth 0 -mtime +3 2>/dev/null)" ] && rm -rf "${sd}" ) 8<"${lf}" 2>/dev/null || true
   done
 }
-
 cleanup() {
   [[ "${CLEANED_UP:-0}" -eq 1 ]] && return 0; CLEANED_UP=1
   if [[ ",${RUNNER_LABELS:-}," == *",roborev,"* ]] && [ -x /usr/local/bin/roborev.real ]; then
@@ -60,6 +57,11 @@ on_signal() {
   echo "Caught signal, stopping runner..."
   [ -n "${RUNNER_PID:-}" ] && { kill "${RUNNER_PID}" 2>/dev/null || true; wait "${RUNNER_PID}" 2>/dev/null || true; }
   cleanup; exit 0
+}
+launch_runner() {
+  local run_env=(); [[ ",${RUNNER_LABELS:-}," == *",ci,"* || ",${RUNNER_LABELS:-}," == *",deploy,"* ]] && run_env=(-u GITHUB_PAT)
+  run_as_ubuntu env "${run_env[@]}" "${RUNNER_CMD:-./run.sh}" 9>&- &
+  RUNNER_PID=$!
 }
 
 main() {
@@ -92,8 +94,6 @@ main() {
   if [ -S "/var/run/docker.sock" ]; then DOCKER_GID=$(stat -c '%g' /var/run/docker.sock 2>/dev/null || true); [ -n "${DOCKER_GID}" ] && [ "${DOCKER_GID}" != "0" ] && groupadd -for -g "${DOCKER_GID}" hostdocker 2>/dev/null && usermod -aG hostdocker ubuntu 2>/dev/null || true; fi
   chown -h 1000:1000 /root/.roborev /root/.roborev/config.toml /root/.claude /root/.claude/projects /root/.claude.json /root/.config /root/.config/muse /root/.config/muse/sessions /root/.config/muse/settings.json /root/.docker /root/.docker/buildx /root/.docker/buildx/instances /home/ubuntu /home/ubuntu/.config /home/ubuntu/.local /home/ubuntu/.local/share /actions-runner/.env /actions-runner/.path /actions-runner/_work 2>/dev/null || true
   trap on_signal SIGTERM SIGINT; trap cleanup EXIT; cd /actions-runner; echo "Starting runner..."
-  RUN_ENV=(); [[ ",${RUNNER_LABELS}," == *",ci,"* || ",${RUNNER_LABELS}," == *",deploy,"* ]] && RUN_ENV=(-u GITHUB_PAT)
-  run_as_ubuntu env "${RUN_ENV[@]}" ./run.sh 9>&- &
-  RUNNER_PID=$!; RUNNER_EXIT=0; wait "${RUNNER_PID}" || RUNNER_EXIT=$?; cleanup; exit "${RUNNER_EXIT}"
+  launch_runner; RUNNER_EXIT=0; wait "${RUNNER_PID}" || RUNNER_EXIT=$?; cleanup; exit "${RUNNER_EXIT}"
 }
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi

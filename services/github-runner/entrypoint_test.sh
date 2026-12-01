@@ -51,18 +51,20 @@ mkdir -p "${tmp}/s3/aerial"; hold_lock "${tmp}/s3/aerial/slot-0.lock"
 )
 kill "${HOLDER_PID}" 2>/dev/null || true; wait "${HOLDER_PID}" 2>/dev/null || true
 
-# 4. Child launched with 9>&- does not inherit FD 9
+# 4. Production launch_runner does not leak FD 9 to child runner process
+fake_runner="${tmp}/fake-runner"
+printf '#!/usr/bin/env bash\n! true >&9 2>/dev/null || exit 42\n' > "${fake_runner}"; chmod +x "${fake_runner}"
 (
-  BAZEL_SLOTS_ROOT="${tmp}/s4" BAZEL_SLOT_COUNT=1 UBUNTU_HOME="${tmp}/h4" RUNNER_LABELS="self-hosted,ci" TARGET_REPO="aerial"
+  run_as_ubuntu() { "$@"; }
+  BAZEL_SLOTS_ROOT="${tmp}/s4" BAZEL_SLOT_COUNT=1 UBUNTU_HOME="${tmp}/h4" RUNNER_LABELS="self-hosted,ci" TARGET_REPO="aerial" RUNNER_CMD="${fake_runner}"
   mkdir -p "${UBUNTU_HOME}"; acquire_bazel_slot
-  true >&9 2>/dev/null || fail "parent missing FD 9"
-  ! bash -c 'true >&9 2>/dev/null' 9>&- || fail "child inherited FD 9"
+  launch_runner; wait "${RUNNER_PID}" || fail "launch_runner leaked FD 9 to child"
   exec 9>&-
 )
 
-# 5. release_bazel_slot shuts down only when server.pid.txt exists and closes FD 9
+# 5. release_bazel_slot shuts down only when server.pid.txt exists, closes FD 9 for bazel & parent
 call_log="${tmp}/bazel-calls.log"; fake_bazel="${tmp}/fake-bazel"
-printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n' "${call_log}" > "${fake_bazel}"; chmod +x "${fake_bazel}"
+printf '#!/usr/bin/env bash\n! true >&9 2>/dev/null || exit 43\necho "$*" >> "%s"\n' "${call_log}" > "${fake_bazel}"; chmod +x "${fake_bazel}"
 (
   run_as_ubuntu() { "$@"; }
   BAZEL_SLOTS_ROOT="${tmp}/s5" BAZEL_SLOT_COUNT=1 UBUNTU_HOME="${tmp}/h5a" RUNNER_LABELS="self-hosted,ci" TARGET_REPO="aerial" BAZEL_BIN="${fake_bazel}"
