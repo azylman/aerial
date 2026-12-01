@@ -109,6 +109,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/test-verify.sh
+          bash scripts/test-ci-push-images.sh
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
             ./scripts/verify.sh --tests-only --base origin/main
@@ -202,7 +203,7 @@ jobs:
       contents: read
       packages: write
       checks: write
-    name: Build & Push Images to GHCR (${{ matrix.service }})
+    name: Build & Push Images to GHCR (${{ join(fromJSON(needs.changes.outputs.matrix).*.service, ', ') }})
     needs: changes
     if: needs.changes.outputs.has_builds == 'true'
     runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && (github.event_name == 'pull_request' && fromJSON('["self-hosted","ci"]') || fromJSON('["self-hosted","deploy"]')) || 'ubuntu-latest' }}
@@ -210,11 +211,6 @@ jobs:
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
       HAS_BUILDS: ${{ needs.changes.outputs.has_builds }}
-      SERVICE_JSON: ${{ toJSON(matrix) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.changes.outputs.matrix) }}
 
     steps:
       - name: Checkout Repository
@@ -222,28 +218,32 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Publish Running Image Result
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        id: metadata_running
-        run: node scripts/build-metadata.cjs running
+      - name: Inspect Selected Image Types
+        id: image_types
+        run: |
+          set -euo pipefail
+          needs_bazel=$(printf '%s' "$MATRIX_JSON" | jq -r 'any(.[]; (.type // "bazel") == "bazel" or .service == "eri-restate")')
+          needs_docker=$(printf '%s' "$MATRIX_JSON" | jq -r 'any(.[]; .type == "docker")')
+          echo "needs_bazel=${needs_bazel}" >> "$GITHUB_OUTPUT"
+          echo "needs_docker=${needs_docker}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure Ephemeral Bazel Build Files
-        if: matrix.type == 'bazel' || matrix.service == 'eri-restate'
+        if: steps.image_types.outputs.needs_bazel == 'true'
         run: |
           . scripts/lib/hermetic-go-env.sh
           ensure_bazel_build_files "$GITHUB_WORKSPACE"
 
       - name: Set up Persistent Local Buildx Builder
-        if: matrix.type == 'docker' && github.event_name == 'pull_request' && runner.environment == 'self-hosted'
+        if: steps.image_types.outputs.needs_docker == 'true' && runner.environment == 'self-hosted'
         uses: ./.github/actions/setup-buildx-builder
 
       - name: Set up Docker Buildx (Hosted Runner)
-        if: matrix.type == 'docker' && runner.environment != 'self-hosted'
+        if: steps.image_types.outputs.needs_docker == 'true' && runner.environment != 'self-hosted'
         uses: docker/setup-buildx-action@v4
 
       - name: Lowercase Repository Owner
         id: repo_owner
-        run: echo "owner=${OWNER,,}" >> $GITHUB_OUTPUT
+        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
         env:
           OWNER: ${{ github.repository_owner }}
 
@@ -257,130 +257,22 @@ jobs:
 
       - name: Resolve Git Tree SHA
         id: tree_check
+        run: |
+          set -euo pipefail
+          echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+
+      - name: Build and Push Selected Images
         env:
           OWNER: ${{ steps.repo_owner.outputs.owner }}
-          IMAGE_NAME: ${{ matrix.image_name }}
+          SHA: ${{ github.sha }}
+          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
           EVENT_NAME: ${{ github.event_name }}
           REF: ${{ github.ref }}
           FORCE_ALL: ${{ inputs.force_all }}
-        run: |
-          set -euo pipefail
-          TREE_SHA=$(git rev-parse HEAD^{tree})
-          echo "tree_sha=${TREE_SHA}" >> "$GITHUB_OUTPUT"
-          if { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; } && [ "$REF" = "refs/heads/main" ] && [ "$FORCE_ALL" != "true" ]; then
-            IMAGE_REF="ghcr.io/${OWNER}/${IMAGE_NAME}:tree-${TREE_SHA}"
-            if crane digest "$IMAGE_REF" >/dev/null 2>&1; then
-              echo "exists=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-          echo "exists=false" >> "$GITHUB_OUTPUT"
-
-      # Pull requests set the builder up before login (above). Push runs decide first whether the
-      # PR tree-cache image exists: a hit is a registry-side crane copy that needs only the
-      # GHCR login, so the shared aerial-buildkit builder is set up on a miss only.
-      - name: Set up Persistent Local Buildx Builder (Cache Miss)
-        if: matrix.type == 'docker' && github.event_name != 'pull_request' && steps.tree_check.outputs.exists != 'true' && runner.environment == 'self-hosted'
-        uses: ./.github/actions/setup-buildx-builder
-
-      - name: Stage Pre-Built Binaries for eri-restate
-        if: matrix.service == 'eri-restate' && matrix.type == 'docker'
-        run: |
-          set -euo pipefail
-          bazel build --remote_download_toplevel \
-            //services/eri-restate/cmd/eri-restate:eri-restate \
-            //services/eri/cmd/hook-guard:hook-guard \
-            //services/eri/cmd/transcript-search:transcript-search
-          mkdir -p .bazel-stage
-          cp -L bazel-bin/services/eri-restate/cmd/eri-restate/eri-restate_/eri-restate .bazel-stage/eri-restate
-          cp -L bazel-bin/services/eri/cmd/hook-guard/hook-guard_/hook-guard .bazel-stage/hook-guard
-          cp -L bazel-bin/services/eri/cmd/transcript-search/transcript-search_/transcript-search .bazel-stage/transcript-search
-
-      - name: Push Image (${{ matrix.service }})
-        id: cache_push
-        if: matrix.type == 'bazel' || ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' && steps.tree_check.outputs.exists == 'true')
-        env:
-          OWNER: ${{ steps.repo_owner.outputs.owner }}
-          IMAGE_NAME: ${{ matrix.image_name }}
-          SHA: ${{ github.sha }}
-          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
-          TREE_EXISTS: ${{ steps.tree_check.outputs.exists }}
-          EVENT_NAME: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-          TYPE: ${{ matrix.type }}
           PUSH_ALLOWED: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-        run: |
-          set -euo pipefail
-          if [ "$TYPE" = "bazel" ]; then
-            if { [ "$EVENT_NAME" = "push" ] || [ "$EVENT_NAME" = "workflow_dispatch" ]; } && [ "$REF" = "refs/heads/main" ] && [ "$TREE_EXISTS" = "true" ]; then
-              echo "Reusing existing tree-cache image ghcr.io/${OWNER}/${IMAGE_NAME}:tree-${TREE_SHA} for ${SHA}"
-              SRC="ghcr.io/${OWNER}/${IMAGE_NAME}:tree-${TREE_SHA}"
-              crane tag "$SRC" "${SHA}"
-              DIGEST=$(crane digest "$SRC" 2>/dev/null || true)
-              if [ -n "$DIGEST" ]; then
-                echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-              fi
-            else
-              bazel build --remote_download_toplevel "//images:${{ matrix.service }}"
-              if [ "$PUSH_ALLOWED" = "true" ]; then
-                INDEX="bazel-bin/images/${{ matrix.service }}/index.json"
-                DIGEST=""
-                if [ -f "$INDEX" ]; then
-                  DIGEST=$(jq -r '.manifests[0].digest // empty' "$INDEX")
-                fi
-                TAG_ARGS=(--tag "tree-${TREE_SHA}")
-                if [ "$EVENT_NAME" != "pull_request" ]; then
-                  TAG_ARGS+=(--tag "${SHA}")
-                fi
-                bazel run "//images:push_${{ matrix.service }}" -- --repository "ghcr.io/${OWNER}/${IMAGE_NAME}" "${TAG_ARGS[@]}"
-                PUSHED_DIGEST=$(crane digest "ghcr.io/${OWNER}/${IMAGE_NAME}:tree-${TREE_SHA}" 2>/dev/null || true)
-                if [ -n "$PUSHED_DIGEST" ]; then
-                  DIGEST="$PUSHED_DIGEST"
-                fi
-                if [ -z "${DIGEST:-}" ]; then
-                  echo "::error::Failed to extract image digest from $INDEX" >&2
-                  exit 1
-                fi
-                echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-              fi
-            fi
-          else
-            SRC="ghcr.io/${OWNER}/${IMAGE_NAME}:tree-${TREE_SHA}"
-            crane tag "$SRC" "${SHA}"
-            DIGEST=$(crane digest "$SRC" 2>/dev/null || true)
-            if [ -n "$DIGEST" ]; then
-              echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
-      - name: Build and Push ${{ matrix.service }}
-        id: image_push
-        if: matrix.type == 'docker' && steps.tree_check.outputs.exists != 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: ${{ matrix.context }}
-          build-contexts: ${{ matrix.build_contexts || '' }}
-          file: ${{ matrix.file }}
-          push: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-          tags: |
-            ghcr.io/${{ steps.repo_owner.outputs.owner }}/${{ matrix.image_name }}:tree-${{ steps.tree_check.outputs.tree_sha }}
-            ${{ github.event_name != 'pull_request' && format('ghcr.io/{0}/{1}:{2}', steps.repo_owner.outputs.owner, matrix.image_name, github.sha) || '' }}
-          labels: |
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            aerial.commit_sha=${{ github.sha }}
-            aerial.service=${{ matrix.service }}
-
-      - name: Publish Final Image Result
-        if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        env:
-          RESULT_CHECK_ID: ${{ steps.metadata_running.outputs.check_id }}
-          STEPS_JSON: ${{ toJSON(steps) }}
-          JOB_STATUS: ${{ job.status }}
-          PUSH_ALLOWED: ${{ ((github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) }}
-          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
-          IMAGE_DIGEST: ${{ steps.image_push.outputs.digest || steps.cache_push.outputs.digest }}
-        run: node scripts/build-metadata.cjs result
+          METADATA_ALLOWED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/ci-push-images.sh
 
   roborev:
     name: roborev
