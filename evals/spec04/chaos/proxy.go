@@ -3,7 +3,6 @@ package chaos
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/url"
@@ -210,8 +209,11 @@ func RewriteDatabaseURL(rawURL, proxyAddr string) (rewrittenURL, upstreamAddr st
 		return "", "", errors.New("proxy address is required")
 	}
 	u, err := url.Parse(rawURL)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		return "", "", fmt.Errorf("invalid database URL %q: %w", rawURL, err)
+	if err != nil {
+		return "", "", errors.New("invalid database URL: failed to parse")
+	}
+	if u.Scheme == "" || u.Host == "" {
+		return "", "", errors.New("invalid database URL: missing scheme or host")
 	}
 	host := u.Hostname()
 	port := u.Port()

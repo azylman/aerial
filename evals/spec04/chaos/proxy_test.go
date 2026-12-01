@@ -1,8 +1,11 @@
 package chaos
 
 import (
+	"errors"
 	"io"
 	"net"
+	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,6 +64,21 @@ func assertTCPEcho(t *testing.T, conn net.Conn, msg string) {
 	}
 }
 
+func assertPeerClosed(t *testing.T, conn net.Conn) {
+	t.Helper()
+	if dlErr := conn.SetReadDeadline(time.Now().Add(time.Second)); dlErr != nil {
+		t.Fatalf("SetReadDeadline: %v", dlErr)
+	}
+	buf := make([]byte, 1)
+	_, readErr := conn.Read(buf)
+	if readErr == nil {
+		t.Fatal("expected peer close error, got nil")
+	}
+	if errors.Is(readErr, os.ErrDeadlineExceeded) {
+		t.Fatalf("expected peer close (EOF/reset), got read deadline exceeded: %v", readErr)
+	}
+}
+
 func TestTCPFaultProxy_Errors(t *testing.T) {
 	t.Parallel()
 
@@ -79,13 +97,7 @@ func TestTCPFaultProxy_Errors(t *testing.T) {
 	badDialer := &net.Dialer{Timeout: 2 * time.Second}
 	badConn, err := badDialer.DialContext(ctx, "tcp", badProxy.Addr())
 	if err == nil {
-		if dlErr := badConn.SetReadDeadline(time.Now().Add(time.Second)); dlErr != nil {
-			t.Fatalf("SetReadDeadline badConn: %v", dlErr)
-		}
-		tmp := make([]byte, 1)
-		if _, readErr := badConn.Read(tmp); readErr == nil {
-			t.Fatal("expected badConn read error")
-		}
+		assertPeerClosed(t, badConn)
 		if closeErr := badConn.Close(); closeErr != nil {
 			t.Fatalf("badConn.Close: %v", closeErr)
 		}
@@ -124,25 +136,14 @@ func TestTCPFaultProxy_ForwardDropPauseAndResume(t *testing.T) {
 	if !proxy.IsPaused() {
 		t.Fatal("expected IsPaused() == true")
 	}
-	if dlErr := conn1.SetReadDeadline(time.Now().Add(time.Second)); dlErr != nil {
-		t.Fatalf("SetReadDeadline: %v", dlErr)
-	}
-	buf := make([]byte, 5)
-	if _, readErr := conn1.Read(buf); readErr == nil {
-		t.Fatal("expected active connection to be closed on DropAndPause")
-	}
+	assertPeerClosed(t, conn1)
 	if closeErr := conn1.Close(); closeErr != nil {
 		t.Fatalf("conn1.Close: %v", closeErr)
 	}
 
 	connPaused, dialErr := dialer.DialContext(ctx, "tcp", proxy.Addr())
 	if dialErr == nil {
-		if dlErr := connPaused.SetReadDeadline(time.Now().Add(time.Second)); dlErr != nil {
-			t.Fatalf("SetReadDeadline paused: %v", dlErr)
-		}
-		if _, readErr := connPaused.Read(buf); readErr == nil {
-			t.Fatal("expected connection while paused to be closed immediately")
-		}
+		assertPeerClosed(t, connPaused)
 		if closeErr := connPaused.Close(); closeErr != nil {
 			t.Fatalf("connPaused.Close: %v", closeErr)
 		}
@@ -198,7 +199,8 @@ func TestRewriteDatabaseURL(t *testing.T) {
 		},
 		{name: "empty rawURL", rawURL: "", proxyAddr: "127.0.0.1:1", wantErr: true},
 		{name: "empty proxyAddr", rawURL: "postgres://localhost/db", proxyAddr: "", wantErr: true},
-		{name: "invalid URL", rawURL: "://bad", proxyAddr: "127.0.0.1:1", wantErr: true},
+		{name: "invalid URL with password", rawURL: "postgres://user:supersecret@host:bad/db", proxyAddr: "127.0.0.1:1", wantErr: true},
+		{name: "missing host with password", rawURL: "postgres://user:supersecret@/db?host=/run/pg", proxyAddr: "127.0.0.1:1", wantErr: true},
 	}
 
 	for _, tc := range cases {
@@ -208,6 +210,9 @@ func TestRewriteDatabaseURL(t *testing.T) {
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got (%q, %q)", gotURL, gotUpstream)
+				}
+				if strings.Contains(err.Error(), "supersecret") {
+					t.Fatalf("error leaked password: %v", err)
 				}
 				return
 			}

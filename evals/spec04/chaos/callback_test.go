@@ -165,11 +165,53 @@ func TestCallbackServer_StatusCardsAndFaultRules(t *testing.T) {
 		t.Fatalf("Dispatches('/status/rel-1') = %d, want 0", got)
 	}
 
-	// ClearRule resets fault rule.
+	// ClearRule resets an active terminal fault rule.
+	cs.SetRule("/status/rel-1", FaultRule{TerminalStatus: http.StatusServiceUnavailable})
+	codeFail, retryFail := postCard("completed", 3, true)
+	if codeFail != http.StatusServiceUnavailable || retryFail != "" {
+		t.Fatalf("attempt 3 = (%d, %q), want (503, '')", codeFail, retryFail)
+	}
 	cs.ClearRule("/status/rel-1")
-	code3, retry3 := postCard("completed", 3, true)
+	code3, retry3 := postCard("completed", 4, true)
 	if code3 != http.StatusOK || retry3 != "" {
-		t.Fatalf("attempt 3 = (%d, %q), want (200, '')", code3, retry3)
+		t.Fatalf("attempt 4 = (%d, %q), want (200, '')", code3, retry3)
+	}
+}
+
+func TestCallbackServer_StatusCardsFilteredFromUniqueDispatches(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	client := newTestHTTPClient(t)
+	cs, err := NewCallbackServer(ctx)
+	if err != nil {
+		t.Fatalf("NewCallbackServer: %v", err)
+	}
+	t.Cleanup(func() {
+		if closeErr := cs.Close(); closeErr != nil {
+			t.Errorf("CallbackServer.Close: %v", closeErr)
+		}
+	})
+
+	cardBody, err := json.Marshal(StatusCardPayload{ReleaseID: "rel-2", Status: "running"})
+	if err != nil {
+		t.Fatalf("Marshal card: %v", err)
+	}
+	cardReq, err := http.NewRequestWithContext(ctx, http.MethodPost, cs.URL()+"/status/rel-2", bytes.NewReader(cardBody))
+	if err != nil {
+		t.Fatalf("NewRequest card: %v", err)
+	}
+	cardReq.Header.Set("Idempotency-Key", "card-idem-1")
+	cardResp, err := client.Do(cardReq)
+	if err != nil {
+		t.Fatalf("POST card: %v", err)
+	}
+	closeBody(t, cardResp)
+
+	shortCtx, cancel := context.WithTimeout(ctx, 25*time.Millisecond)
+	defer cancel()
+	if got, waitErr := cs.WaitForUniqueDispatches(shortCtx, "", 1, 10*time.Millisecond); waitErr == nil || len(got) != 0 {
+		t.Fatalf("WaitForUniqueDispatches with only status cards = (%d, %v), want (0, timeout)", len(got), waitErr)
 	}
 }
 

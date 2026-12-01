@@ -170,12 +170,33 @@ func (cs *CallbackServer) WaitForDispatchesQuiet(ctx context.Context, path strin
 // WaitForUniqueDispatches blocks until at least uniqueCount distinct non-empty Idempotency-Key
 // values are recorded for path (plus a settling window) or ctx expires.
 func (cs *CallbackServer) WaitForUniqueDispatches(ctx context.Context, path string, uniqueCount int, settle time.Duration) ([]DispatchRecord, error) {
-	raw, err := cs.inner.WaitForUniqueDispatches(ctx, path, uniqueCount, settle)
-	out := make([]DispatchRecord, 0, len(raw))
-	for _, r := range raw {
-		out = append(out, decodeDispatchRecord(r))
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		recs := cs.Dispatches(path)
+		seen := make(map[string]struct{}, uniqueCount)
+		for _, rec := range recs {
+			if rec.IdempotencyKey != "" {
+				seen[rec.IdempotencyKey] = struct{}{}
+			}
+		}
+		if len(seen) >= uniqueCount {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return recs, ctx.Err()
+		case <-ticker.C:
+		}
 	}
-	return out, err
+	timer := time.NewTimer(settle)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return cs.Dispatches(path), nil
+	case <-ctx.Done():
+		return cs.Dispatches(path), ctx.Err()
+	}
 }
 
 // WaitForStatusCard blocks until a recorded status card for path satisfies match (or any card if match is nil),
