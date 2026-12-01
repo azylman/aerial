@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "pgutil",
     srcs = [
+        "dsn.go",
         "pgutil.go",
         "pool.go",
         "sqlopen.go",
@@ -27,6 +28,7 @@ go_library(
 go_test(
     name = "pgutil_test",
     srcs = [
+        "dsn_test.go",
         "goleak_test.go",
         "pgutil_test.go",
         "pool_test.go",

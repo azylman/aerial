@@ -10,6 +10,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/pgutil"
 )
 
 // DefaultConfigPath is the canonical in-container configuration path.
@@ -262,7 +263,7 @@ func LoadConfigFile(path string, getenv func(string) string) (*Config, error) {
 
 	publicWebhookBaseURL := strings.TrimRight(strings.TrimSpace(ycfg.PublicWebhookBaseURL), "/")
 
-	dbURL, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	dbURL, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
