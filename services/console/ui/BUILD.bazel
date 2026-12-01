@@ -1,4 +1,5 @@
 load("@console_ui_npm//:defs.bzl", "npm_link_all_packages")
+load("@console_ui_npm//services/console/ui:@playwright/test/package_json.bzl", playwright_bin = "bin")
 load("@console_ui_npm//services/console/ui:typescript/package_json.bzl", tsc_bin = "bin")
 load("@console_ui_npm//services/console/ui:vite/package_json.bzl", vite_bin = "bin")
 load("@console_ui_npm//services/console/ui:vitest/package_json.bzl", vitest_bin = "bin")
@@ -69,4 +70,23 @@ vite_bin.vite(
     chdir = package_name(),
     out_dirs = ["dist"],
     visibility = ["//visibility:public"],
+)
+
+playwright_bin.playwright_test(
+    name = "e2e_test",
+    args = ["test"],
+    chdir = package_name(),
+    data = [
+        ":dist",
+        ":node_modules",
+        ":ui_srcs",
+        "//services/console",
+        "//services/console/static:static_js",
+        "//web/theme:theme_js",
+    ],
+    env = {
+        "CONSOLE_E2E_BIN": "$(rootpath //services/console:console)",
+        "PLAYWRIGHT_CHROME_PATH": "/usr/bin/google-chrome",
+    },
+    tags = ["requires-chrome"],
 )

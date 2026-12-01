@@ -1,3 +1,5 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+
 filegroup(
     name = "static",
     srcs = glob(
@@ -5,4 +7,10 @@ filegroup(
         exclude = ["BUILD.bazel"],
     ),
     visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "static_js",
+    srcs = [":static"],
+    visibility = ["//services/console/ui:__pkg__"],
 )
