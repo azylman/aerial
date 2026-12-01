@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/restateclient"
@@ -169,8 +168,8 @@ func (s *RouterServer) sendOwnedPROrSHA(ctx context.Context, shaHandler, prHandl
 }
 
 // facts wraps one rendered fact for a PREvent.
-func facts(fact pubsub.PRLifecycleEvent) []pubsub.PRLifecycleEvent {
-	return []pubsub.PRLifecycleEvent{fact}
+func facts(fact prwire.PRLifecycleEvent) []prwire.PRLifecycleEvent {
+	return []prwire.PRLifecycleEvent{fact}
 }
 
 // Merge recovery paths (synapse_restate_merge_recovered_total{path}).

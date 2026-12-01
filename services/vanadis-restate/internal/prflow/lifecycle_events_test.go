@@ -13,7 +13,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapitest"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/eritest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -35,7 +35,7 @@ func newSpyChunk(chunk *model.VanadisChunk, failCount int) []model.VanadisChunk 
 type prCheckResetCase struct {
 	name        string
 	event       string
-	ev          pubsub.PRLifecycleEvent
+	ev          prwire.PRLifecycleEvent
 	execNil     bool
 	storeNil    bool
 	apiStatus   int
@@ -52,15 +52,15 @@ type prCheckResetCase struct {
 func prCheckResetCases() []prCheckResetCase {
 	headAPI := `{"state":"open","merged":false,"head":{"sha":"sha-2"}}`
 	return []prCheckResetCase{
-		{name: "opened resets check state", event: "opened", ev: pubsub.PRLifecycleEvent{Event: "opened"}, execNil: true, wantResets: []string{"c1::"}},
-		{name: "opened with executor and chunk resets check state for head sha", event: "opened", ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-2"}, chunk: &model.VanadisChunk{Repo: "owner/repo"}, apiStatus: http.StatusOK, apiBody: headAPI, wantResets: []string{"c1:sha-2:"}},
-		{name: "opened with nil store and executor is a no-op", event: "opened", ev: pubsub.PRLifecycleEvent{Event: "opened"}, execNil: true, storeNil: true},
-		{name: "synchronize validates head against GitHub and resets check state", event: "synchronize", ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-2"}, apiStatus: http.StatusOK, apiBody: headAPI, wantResets: []string{"c1:sha-2:"}},
-		{name: "synchronize superseded head rejected without reset", event: "synchronize", ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-1"}, apiStatus: http.StatusOK, apiBody: headAPI, wantErr: lifecycleSkipped},
-		{name: "check_updated records check state", event: "check_updated", ev: pubsub.PRLifecycleEvent{Event: "check_updated", HeadSHA: "sha-9", CheckName: "lint", CheckState: "passed"}, execNil: true, wantChecks: []string{"c1:sha-9:lint:passed"}},
-		{name: "unknown event is ignored", event: "labeled", ev: pubsub.PRLifecycleEvent{Event: "labeled"}, execNil: true, wantChecks: []string{}},
-		{name: "check_failed skipped write with nil executor", event: "check_failed", ev: pubsub.PRLifecycleEvent{HeadSHA: "new", CheckName: "lint"}, execNil: true, checkErr: ErrPRTransitionSkipped, getBuildErr: errLifecycleRead, wantErr: lifecycleSkipped},
-		{name: "check_failed failed write with nil executor", event: "check_failed", ev: pubsub.PRLifecycleEvent{HeadSHA: "new", CheckName: "lint"}, execNil: true, checkErr: errLifecycleDB, getBuildErr: errLifecycleRead, wantErr: "db error"},
+		{name: "opened resets check state", event: "opened", ev: prwire.PRLifecycleEvent{Event: "opened"}, execNil: true, wantResets: []string{"c1::"}},
+		{name: "opened with executor and chunk resets check state for head sha", event: "opened", ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-2"}, chunk: &model.VanadisChunk{Repo: "owner/repo"}, apiStatus: http.StatusOK, apiBody: headAPI, wantResets: []string{"c1:sha-2:"}},
+		{name: "opened with nil store and executor is a no-op", event: "opened", ev: prwire.PRLifecycleEvent{Event: "opened"}, execNil: true, storeNil: true},
+		{name: "synchronize validates head against GitHub and resets check state", event: "synchronize", ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-2"}, apiStatus: http.StatusOK, apiBody: headAPI, wantResets: []string{"c1:sha-2:"}},
+		{name: "synchronize superseded head rejected without reset", event: "synchronize", ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, HeadSHA: "sha-1"}, apiStatus: http.StatusOK, apiBody: headAPI, wantErr: lifecycleSkipped},
+		{name: "check_updated records check state", event: "check_updated", ev: prwire.PRLifecycleEvent{Event: "check_updated", HeadSHA: "sha-9", CheckName: "lint", CheckState: "passed"}, execNil: true, wantChecks: []string{"c1:sha-9:lint:passed"}},
+		{name: "unknown event is ignored", event: "labeled", ev: prwire.PRLifecycleEvent{Event: "labeled"}, execNil: true, wantChecks: []string{}},
+		{name: "check_failed skipped write with nil executor", event: "check_failed", ev: prwire.PRLifecycleEvent{HeadSHA: "new", CheckName: "lint"}, execNil: true, checkErr: ErrPRTransitionSkipped, getBuildErr: errLifecycleRead, wantErr: lifecycleSkipped},
+		{name: "check_failed failed write with nil executor", event: "check_failed", ev: prwire.PRLifecycleEvent{HeadSHA: "new", CheckName: "lint"}, execNil: true, checkErr: errLifecycleDB, getBuildErr: errLifecycleRead, wantErr: "db error"},
 		{name: "ci_failed with nil executor records banner only", event: "ci_failed", ev: ciFailEv("unit-tests", "abcdef1234"), execNil: true, wantBanners: []string{lifecycleCIBanner}},
 		{name: "ci_failed with nil store and executor is a no-op", event: "ci_failed", ev: ciFailEv("unit-tests", "abcdef1234"), execNil: true, storeNil: true},
 		{name: "ci_failed gate aggregator check is ignored", event: "ci_failed", ev: ciFailEv("CI Gate", "sha-1"), wantChecks: []string{}},
@@ -99,8 +99,8 @@ func TestFlow_HandlePREventType_CheckAndHeadReset(t *testing.T) {
 
 type prCIFailRemediationCase struct {
 	name           string
-	ev             pubsub.PRLifecycleEvent
-	extraEvents    []pubsub.PRLifecycleEvent
+	ev             prwire.PRLifecycleEvent
+	extraEvents    []prwire.PRLifecycleEvent
 	chunk          *model.VanadisChunk
 	failCount      int
 	apiRoutes      map[string][]githubapitest.Response
@@ -116,7 +116,7 @@ type prCIFailRemediationCase struct {
 
 func prCIFailRemediationCases() []prCIFailRemediationCase {
 	yes, no := true, false
-	sameHead := []pubsub.PRLifecycleEvent{
+	sameHead := []prwire.PRLifecycleEvent{
 		ciFailEv("check-2", "abcdef1234"), ciFailEv("check-3", "abcdef1234"),
 		ciFailEv("check-4", "abcdef1234"), ciFailEv("check-5", "abcdef1234"), ciFailEv("check-6", "abcdef1234"),
 	}
@@ -153,7 +153,7 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 		},
 		{
 			name: "sibling pending job holds remediation",
-			ev:   pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failed"},
+			ev:   prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failed"},
 			apiRoutes: map[string][]githubapitest.Response{
 				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":11,"name":"test","status":"in_progress","conclusion":null}]}`},
@@ -163,13 +163,13 @@ func prCIFailRemediationCases() []prCIFailRemediationCase {
 		},
 		{
 			name:      "completed run with multiple failed jobs coalesces into single wake",
-			ev:        pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failure"},
+			ev:        prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failure"},
 			apiRoutes: coalescedJobs, failCount: 1,
 			wantChecks: []string{"c1:abcdef1234:lint:failed", "c1:abcdef1234:test:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint, test" failed`}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-2", wantSkipActive: &no, wantPrompt: "lint, test", wantWidget: `CI check "lint, test" failed — remediation in progress`,
 		},
 		{
 			name: "workflow run failure does not record workflow name in ci checks",
-			ev:   pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
+			ev:   prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
 			apiRoutes: map[string][]githubapitest.Response{
 				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":12,"name":"CI Gate","status":"completed","conclusion":"failure"}]}`},
@@ -248,7 +248,7 @@ func TestFlow_HandlePREventType_CIFailedRemediation(t *testing.T) {
 
 type prCIFailRemediationErrorCase struct {
 	name           string
-	ev             pubsub.PRLifecycleEvent
+	ev             prwire.PRLifecycleEvent
 	apiStatus      int
 	apiRoutes      map[string][]githubapitest.Response
 	dispatchErr    error
@@ -277,7 +277,7 @@ func prCIFailRemediationErrorCases() []prCIFailRemediationErrorCase {
 			wantErr: "db error", wantBanners: []string{lifecycleCIBanner}, wantDispatchID: "vanadis-c1-cifail-abcdef1234-1", wantFailCalls: 0,
 		},
 		{
-			name: "ci_failed details API error propagates before dispatch", ev: pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "roborev", HeadSHA: "abc123", Repo: "aerial", PRNumber: 42, Details: "failure"}, apiStatus: http.StatusInternalServerError,
+			name: "ci_failed details API error propagates before dispatch", ev: prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "roborev", HeadSHA: "abc123", Repo: "aerial", PRNumber: 42, Details: "failure"}, apiStatus: http.StatusInternalServerError,
 			wantErr: "500", wantBanners: []string{`c1:ci_failed:CI check "roborev" failed`},
 		},
 		{
@@ -294,13 +294,13 @@ func prCIFailRemediationErrorCases() []prCIFailRemediationErrorCase {
 		},
 		{
 			name:      "coalesced check record error propagates",
-			ev:        pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
+			ev:        prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
 			apiRoutes: cdRoutes, checkErr: errLifecycleDB,
 			wantErr: "db error", wantBanners: []string{`c1:ci_failed:CI check "Continuous Delivery" failed`},
 		},
 		{
 			name:      "coalesced banner update error propagates",
-			ev:        pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
+			ev:        prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "Continuous Delivery", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123", Details: "workflow concluded with failure"},
 			apiRoutes: cdRoutes, bannerErr: errLifecycleDB,
 			wantErr: "db error", wantBanners: []string{`c1:ci_failed:CI check "Continuous Delivery" failed`}, wantChecks: []string{},
 		},
@@ -345,8 +345,8 @@ func TestFlow_HandlePREventType_CIFailedRemediationErrors(t *testing.T) {
 
 type prCIFailCapCase struct {
 	name              string
-	ev                pubsub.PRLifecycleEvent
-	extraEvents       []pubsub.PRLifecycleEvent
+	ev                prwire.PRLifecycleEvent
+	extraEvents       []prwire.PRLifecycleEvent
 	chunk             *model.VanadisChunk
 	failCount         int
 	agent             string
@@ -363,9 +363,9 @@ type prCIFailCapCase struct {
 }
 
 func prCIFailCapReachedCases() []prCIFailCapCase {
-	trailing := []pubsub.PRLifecycleEvent{ciFailEv("unit-tests", "abcdef1234")}
-	trailingThenNewHead := append(append([]pubsub.PRLifecycleEvent{}, trailing...), ciFailEv("unit-tests", "feeedd9876"))
-	newHeadRetry := append(append([]pubsub.PRLifecycleEvent{}, trailingThenNewHead...), ciFailEv("unit-tests", "feeedd9876"))
+	trailing := []prwire.PRLifecycleEvent{ciFailEv("unit-tests", "abcdef1234")}
+	trailingThenNewHead := append(append([]prwire.PRLifecycleEvent{}, trailing...), ciFailEv("unit-tests", "feeedd9876"))
+	newHeadRetry := append(append([]prwire.PRLifecycleEvent{}, trailingThenNewHead...), ciFailEv("unit-tests", "feeedd9876"))
 
 	return []prCIFailCapCase{
 		{
@@ -410,7 +410,7 @@ func prCIFailCapReachedCases() []prCIFailCapCase {
 		},
 		{
 			name: "ci_failed exceeding cap with run jobs marks chunk failed and alerts",
-			ev:   pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failure"},
+			ev:   prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failure"},
 			apiRoutes: map[string][]githubapitest.Response{
 				"GET /repos/example-owner/aerial/actions/runs/123/jobs?filter=latest&per_page=100": {
 					{Status: http.StatusOK, Body: `{"jobs":[{"id":10,"name":"lint","status":"completed","conclusion":"failure"},{"id":11,"name":"test","status":"completed","conclusion":"failure"}]}`},
@@ -526,7 +526,7 @@ func TestFlow_HandleCIRemediationCapReached_DistinctKeysAcrossReopen(t *testing.
 
 type prCIFailCapErrorCase struct {
 	name          string
-	ev            pubsub.PRLifecycleEvent
+	ev            prwire.PRLifecycleEvent
 	chunk         *model.VanadisChunk
 	failCount     int
 	unapplied     bool
@@ -565,7 +565,7 @@ func prCIFailCapErrorCases() []prCIFailCapErrorCase {
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1,
 		},
 		{
-			name: "ci_failed exceeding cap failure details error propagates", ev: pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "roborev", HeadSHA: "abc123", Repo: "aerial", PRNumber: 42, Details: "failure"}, failCount: 5, apiStatus: http.StatusInternalServerError,
+			name: "ci_failed exceeding cap failure details error propagates", ev: prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: "roborev", HeadSHA: "abc123", Repo: "aerial", PRNumber: 42, Details: "failure"}, failCount: 5, apiStatus: http.StatusInternalServerError,
 			wantErr: "500", wantFailed: []string{lifecycleCapFail}, wantBanners: []string{`c1:ci_failed:CI check "roborev" failed`}, wantFailCalls: 1,
 		},
 	}
@@ -605,7 +605,7 @@ func TestFlow_HandlePREventType_CIFailedCapErrors(t *testing.T) {
 
 type prCIFailCapResumeCase struct {
 	name          string
-	ev            pubsub.PRLifecycleEvent
+	ev            prwire.PRLifecycleEvent
 	chunk         *model.VanadisChunk
 	failCount     int
 	failBanner    string
@@ -695,7 +695,7 @@ func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 type prWakeEventCase struct {
 	name         string
 	event        string
-	ev           pubsub.PRLifecycleEvent
+	ev           prwire.PRLifecycleEvent
 	chunk        *model.VanadisChunk
 	execNil      bool
 	storeNil     bool
@@ -718,32 +718,32 @@ func prConflictAndDeployCases() []prWakeEventCase {
 			name: "conflict on failed chunk transitions to conflict and dispatches remediation", event: "conflict", ev: conflictEv("abcdef1234"), chunk: &model.VanadisChunk{Status: "failed"},
 			wantBanners: []string{lifecycleConflict}, wantDispatch: true,
 		},
-		{name: "conflict with nil executor records banner only", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abc"}, execNil: true, wantBanners: []string{lifecycleConflict}},
-		{name: "conflict with nil store and executor is a no-op", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict"}, execNil: true, storeNil: true},
-		{name: "conflict on superseded head skipped", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "superseded-sha"}, chunk: &model.VanadisChunk{HeadSHA: "current-sha"}, wantErr: lifecycleSkipped},
+		{name: "conflict with nil executor records banner only", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abc"}, execNil: true, wantBanners: []string{lifecycleConflict}},
+		{name: "conflict with nil store and executor is a no-op", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict"}, execNil: true, storeNil: true},
+		{name: "conflict on superseded head skipped", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "superseded-sha"}, chunk: &model.VanadisChunk{HeadSHA: "current-sha"}, wantErr: lifecycleSkipped},
 		{name: "conflict get build error propagates", event: "conflict", ev: conflictEv("abcdef1234"), getBuildErr: errLifecycleDB, wantErr: "db error"},
 		{
 			name: "conflict skipped_active dispatch returns nil", event: "conflict", ev: conflictEv("abcdef1234"), dispatchErr: eriwire.ErrDispatchActive,
 			wantBanners: []string{lifecycleConflict}, wantDispatch: true,
 		},
 		{
-			name: "conflict dispatch transport error propagates", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, dispatchErr: errLifecycleDB,
+			name: "conflict dispatch transport error propagates", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, dispatchErr: errLifecycleDB,
 			wantErr: "db error", wantBanners: []string{lifecycleConflict}, wantDispatch: true,
 		},
-		{name: "conflict update banner error propagates", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, bannerErr: errLifecycleDB, wantErr: "db error", wantBanners: []string{lifecycleConflict}},
-		{name: "conflict on merged chunk skipped", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{Status: "merged"}, wantErr: lifecycleSkipped},
-		{name: "conflict on deployed chunk skipped", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{Status: "deployed"}, wantErr: lifecycleSkipped},
-		{name: "conflict on chunk with merge_sha skipped", event: "conflict", ev: pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{MergeSHA: "merged-sha"}, wantErr: lifecycleSkipped},
+		{name: "conflict update banner error propagates", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, bannerErr: errLifecycleDB, wantErr: "db error", wantBanners: []string{lifecycleConflict}},
+		{name: "conflict on merged chunk skipped", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{Status: "merged"}, wantErr: lifecycleSkipped},
+		{name: "conflict on deployed chunk skipped", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{Status: "deployed"}, wantErr: lifecycleSkipped},
+		{name: "conflict on chunk with merge_sha skipped", event: "conflict", ev: prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234"}, chunk: &model.VanadisChunk{MergeSHA: "merged-sha"}, wantErr: lifecycleSkipped},
 		{
-			name: "deploy_failed sets status banner and dispatches silent wake", event: "deploy_failed", ev: pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri", Details: "crashloop", PRNumber: 101, Repo: "aerial"},
+			name: "deploy_failed sets status banner and dispatches silent wake", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri", Details: "crashloop", PRNumber: 101, Repo: "aerial"},
 			wantBanners: []string{"c1:deploy_failed:Deployment failed for eri: crashloop"}, wantDispatch: true, wantPrompt: "Deployment failed for job eri on aerial (PR #101",
 		},
 		{
-			name: "sync_failed sets status banner and dispatches silent wake", event: "sync_failed", ev: pubsub.PRLifecycleEvent{Event: "sync_failed", Details: "git pull conflict", PRNumber: 102, Repo: "aerial"},
+			name: "sync_failed sets status banner and dispatches silent wake", event: "sync_failed", ev: prwire.PRLifecycleEvent{Event: "sync_failed", Details: "git pull conflict", PRNumber: 102, Repo: "aerial"},
 			wantBanners: []string{"c1:deploy_failed:Git sync failed: git pull conflict"}, wantDispatch: true, wantPrompt: "Git sync failed for PR #102 on aerial",
 		},
-		{name: "deploy_failed banner update error propagates", event: "deploy_failed", ev: pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: errLifecycleDB, wantErr: "db error", wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
-		{name: "deploy_failed on completed chunk skips wake prompt", event: "deploy_failed", ev: pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: ErrPRTransitionSkipped, wantErr: lifecycleSkipped, wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
+		{name: "deploy_failed banner update error propagates", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: errLifecycleDB, wantErr: "db error", wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
+		{name: "deploy_failed on completed chunk skips wake prompt", event: "deploy_failed", ev: prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse"}, bannerErr: ErrPRTransitionSkipped, wantErr: lifecycleSkipped, wantBanners: []string{"c1:deploy_failed:Deployment failed for synapse"}},
 	}
 }
 
@@ -793,7 +793,7 @@ func TestFlow_HandlePREventType_ConflictAndDeployFailure(t *testing.T) {
 type prTerminalStateCase struct {
 	name          string
 	event         string
-	ev            pubsub.PRLifecycleEvent
+	ev            prwire.PRLifecycleEvent
 	chunk         *model.VanadisChunk
 	execNil       bool
 	storeNil      bool
@@ -807,8 +807,8 @@ type prTerminalStateCase struct {
 }
 
 func prTerminalStateCases() []prTerminalStateCase {
-	merged := pubsub.PRLifecycleEvent{Event: "merged", HeadSHA: "head-sha", MergeSHA: "merge-sha"}
-	mergedHead := pubsub.PRLifecycleEvent{HeadSHA: "head", MergeSHA: "merge-event"}
+	merged := prwire.PRLifecycleEvent{Event: "merged", HeadSHA: "head-sha", MergeSHA: "merge-sha"}
+	mergedHead := prwire.PRLifecycleEvent{HeadSHA: "head", MergeSHA: "merge-event"}
 	mergedChunk := &model.VanadisChunk{Status: "merged", HeadSHA: "head"}
 
 	return []prTerminalStateCase{
@@ -821,15 +821,15 @@ func prTerminalStateCases() []prTerminalStateCase {
 			wantLifecycle: "merged", wantResets: []string{"c1:head-sha:merge-sha"},
 		},
 		{
-			name: "merged swallows cancel and publish errors", event: "merged", ev: pubsub.PRLifecycleEvent{HeadSHA: "head", MergeSHA: "merge"}, notifyErr: errors.New("notify unavailable"),
+			name: "merged swallows cancel and publish errors", event: "merged", ev: prwire.PRLifecycleEvent{HeadSHA: "head", MergeSHA: "merge"}, notifyErr: errors.New("notify unavailable"),
 			wantLifecycle: "merged", wantResets: []string{"c1:head:merge"},
 		},
-		{name: "merged without optional merge SHA skips reset", event: "merged", ev: pubsub.PRLifecycleEvent{HeadSHA: "head"}, execNil: true, chunk: mergedChunk, resetErr: ErrPRTransitionSkipped, wantLifecycle: "merged"},
+		{name: "merged without optional merge SHA skips reset", event: "merged", ev: prwire.PRLifecycleEvent{HeadSHA: "head"}, execNil: true, chunk: mergedChunk, resetErr: ErrPRTransitionSkipped, wantLifecycle: "merged"},
 		{name: "merged rejected merge reset reloads lifecycle", event: "merged", ev: mergedHead, execNil: true, chunk: mergedChunk, resetErr: ErrPRTransitionSkipped, wantErr: lifecycleSkipped, wantLifecycle: "merged", wantResets: []string{"c1:head:merge-event"}},
 		{name: "merged failed merge reset retries", event: "merged", ev: mergedHead, execNil: true, chunk: mergedChunk, resetErr: errLifecycleDB, wantErr: "db error", wantLifecycle: "merged", wantResets: []string{"c1:head:merge-event"}},
 		{name: "merged lifecycle status error propagates", event: "merged", ev: mergedHead, execNil: true, chunk: mergedChunk, statusErr: errLifecycleDB, wantErr: "db error", wantLifecycle: "merged"},
 		{name: "merged with nil store and executor is a no-op", event: "merged", ev: mergedHead, execNil: true, storeNil: true},
-		{name: "closed_unmerged fails chunk and leaves the wake to reconcile", event: "closed_unmerged", ev: pubsub.PRLifecycleEvent{Event: "closed_unmerged"}},
+		{name: "closed_unmerged fails chunk and leaves the wake to reconcile", event: "closed_unmerged", ev: prwire.PRLifecycleEvent{Event: "closed_unmerged"}},
 		{name: "ci_failed on merged chunk skipped", event: "ci_failed", ev: ciFailEv("unit-tests", "abcdef1234"), chunk: &model.VanadisChunk{Status: "merged"}, wantErr: lifecycleSkipped, wantBanners: []string{lifecycleCIBanner}},
 		{name: "ci_failed on deployed chunk skipped", event: "ci_failed", ev: ciFailEv("unit-tests", "abcdef1234"), chunk: &model.VanadisChunk{Status: "deployed"}, wantErr: lifecycleSkipped, wantBanners: []string{lifecycleCIBanner}},
 		{name: "ci_failed on synced chunk skipped", event: "ci_failed", ev: ciFailEv("unit-tests", "abcdef1234"), chunk: &model.VanadisChunk{Status: "synced"}, wantErr: lifecycleSkipped, wantBanners: []string{lifecycleCIBanner}},

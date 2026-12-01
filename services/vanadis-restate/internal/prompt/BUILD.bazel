@@ -8,7 +8,6 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/prwire",
-        "//pkg/pubsub",
         "//pkg/strutil",
         "//services/vanadis-restate/internal/model",
         "//services/vanadis-restate/internal/store",
@@ -20,7 +19,7 @@ go_test(
     srcs = ["prompt_test.go"],
     embed = [":prompt"],
     deps = [
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//services/vanadis-restate/internal/model",
         "@com_github_stretchr_testify//assert:go_default_library",
     ],

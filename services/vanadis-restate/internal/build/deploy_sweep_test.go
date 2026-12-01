@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -64,7 +65,7 @@ func TestCompletePRDeploymentMutation_SameBuildSweep(t *testing.T) {
 	dep := func(mode, status string, jobs ...string) model.VanadisChunk {
 		c := model.VanadisChunk{ID: "deploying", BuildID: "b1", ChunkIndex: 1, Mode: mode, Repo: "aerial", Status: status, PRNumber: 7, CompletedAt: mergeBase.Add(2 * time.Hour)}
 		if len(jobs) > 0 {
-			c.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: jobs}
+			c.RolloutState = &prwire.PRRolloutState{ExpectedJobs: jobs}
 		}
 		return c
 	}
@@ -145,7 +146,7 @@ func TestCompletePRDeploymentMutation_CrossBuildSweep(t *testing.T) {
 	dep := func(mode, status string, jobs ...string) model.VanadisChunk {
 		c := model.VanadisChunk{ID: "deploying", BuildID: "b1", ChunkIndex: 1, Mode: mode, Repo: "aerial", Status: status, PRNumber: 7, CompletedAt: mergeBase.Add(2 * time.Hour)}
 		if len(jobs) > 0 {
-			c.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: jobs}
+			c.RolloutState = &prwire.PRRolloutState{ExpectedJobs: jobs}
 		}
 		return c
 	}
@@ -192,7 +193,7 @@ func TestCompletePRDeploymentMutation_CrossBuildSweep(t *testing.T) {
 			}
 			mutation := &BuildMutationRequest{Action: mutationChunkDeploySuccess, ChunkID: "deploying"}
 			if tc.mutationJobs != nil {
-				mutation.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: tc.mutationJobs}
+				mutation.RolloutState = &prwire.PRRolloutState{ExpectedJobs: tc.mutationJobs}
 			}
 			ctx, crossBuild := withCrossBuildReconciles(context.Background())
 			err := NewBuildObject("", nil).WithAuthority(spy, exec).completePRDeploymentMutation(ctx, "b1", mutation)

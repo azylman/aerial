@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -169,11 +169,11 @@ func TestCompletePRDeployment(t *testing.T) {
 			t.Parallel()
 			chunk := cfChunk(tc.chunkStatus)
 			chunk.Banner = "deploying"
-			chunk.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: []string{"seeded"}}
+			chunk.RolloutState = &prwire.PRRolloutState{ExpectedJobs: []string{"seeded"}}
 			st, pool := cfOpen(t, tc.nilDB, chunk, tc.sabotage)
-			var evidence *pubsub.PRRolloutState
+			var evidence *prwire.PRRolloutState
 			if tc.evidence {
-				evidence = &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}
+				evidence = &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
 			}
 			err := st.CompletePRDeployment(context.Background(), tc.chunkID, evidence)
 			assert.Equal(t, tc.wantErr, err != nil, "err = %v", err)
@@ -206,11 +206,11 @@ func TestMarkActionRepairDeployed(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			chunk := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", PRNumber: 7, Status: tc.chunkStatus, Banner: "repairing", RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"seeded"}}}
+			chunk := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", PRNumber: 7, Status: tc.chunkStatus, Banner: "repairing", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"seeded"}}}
 			st, pool := cfOpen(t, tc.nilDB, chunk, tc.sabotage)
-			var evidence *pubsub.PRRolloutState
+			var evidence *prwire.PRRolloutState
 			if tc.evidence {
-				evidence = &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}
+				evidence = &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
 			}
 			err := st.MarkActionRepairDeployed(context.Background(), tc.chunkID, evidence)
 			assert.Equal(t, tc.wantErr, err != nil, "err = %v", err)
