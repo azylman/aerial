@@ -326,7 +326,7 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 	// restart_count toward CrashLoopCap.
 	if te.isExecutionPoolDraining() {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
-		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining, false), nil
+		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining, in.SkipBeginAttempt), nil
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.

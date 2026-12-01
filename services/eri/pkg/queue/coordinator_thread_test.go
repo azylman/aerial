@@ -915,3 +915,25 @@ func TestThreadCoordinator_ClaimChecklistHandoff(t *testing.T) {
 		})
 	}
 }
+
+func TestThreadCoordinator_RescheduleContinuationIsolatesNewPending(t *testing.T) {
+	t.Parallel()
+	h := newCoordHarness(t, tcKey, tcInv, coordinatorState{
+		active: &ActiveTurn{TurnID: "turn-1", ItemIDs: []string{"m1"}, RunnerInvocationID: "run-1"},
+	})
+	tc := NewThreadCoordinator(nil, nil, "aerial")
+	cont := &TurnContinuation{Ordinal: 1, Resume: true, AutoResumes: 1, LeaseDrained: true}
+
+	require.NoError(t, tc.OnTurnDone(h.objectCtx(), TurnDoneRequest{
+		TurnID: "turn-1", Outcome: OutcomeReschedule, RescheduleDelayMs: 1000, Continuation: cont,
+	}))
+	require.NoError(t, tc.Append(h.objectCtx(), AppendRequest{IDs: []string{"m2"}}))
+
+	require.NoError(t, tc.Kick(h.objectCtx(), KickRequest{TurnID: "turn-1"}))
+
+	status, err := tc.Status(h.objectCtx())
+	require.NoError(t, err)
+	require.NotNil(t, status.Active)
+	assert.Equal(t, []string{"m1"}, status.Active.ItemIDs)
+	assert.Equal(t, []string{"m2"}, status.Pending)
+}

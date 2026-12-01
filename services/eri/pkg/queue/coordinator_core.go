@@ -166,6 +166,19 @@ func coordinatorError(err error) error {
 	return err
 }
 
+// splitContinuationBatch extracts only the pending IDs that belong to contIDs (preserving
+// pending order), leaving any newer messages in rest for the next turn.
+func splitContinuationBatch(pending, contIDs []string) (batch, rest []string) {
+	for _, id := range pending {
+		if slices.Contains(contIDs, id) {
+			batch = append(batch, id)
+		} else {
+			rest = append(rest, id)
+		}
+	}
+	return batch, rest
+}
+
 // startNext starts the next turn when the key is idle and saves the state.
 func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
 	if st.active != nil || len(st.pending) == 0 {
@@ -177,7 +190,16 @@ func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorSta
 		cont = continuation[0]
 	}
 	key := restate.Key(ctx)
-	batch, rest := splitTurnBatch(st.pending, c.records.turnCap())
+	var batch, rest []string
+	if cont != nil && len(cont.ItemIDs) > 0 {
+		batch, rest = splitContinuationBatch(st.pending, cont.ItemIDs)
+		if len(batch) == 0 {
+			cont = nil
+			batch, rest = splitTurnBatch(st.pending, c.records.turnCap())
+		}
+	} else {
+		batch, rest = splitTurnBatch(st.pending, c.records.turnCap())
+	}
 	turnID := deriveTurnID(key, ctx.Request().ID)
 	inv := restate.ServiceSend(ctx, c.runnerService, c.records.runnerHandler()).Send(c.records.runnerRequest(key, turnID, batch, cont))
 	st.active = &ActiveTurn{TurnID: turnID, ItemIDs: slices.Clone(batch), RunnerInvocationID: inv.GetInvocationId()}

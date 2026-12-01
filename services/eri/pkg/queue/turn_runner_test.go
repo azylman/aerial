@@ -915,4 +915,58 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		assert.True(t, resumedSteps.inputs[0].SkipBeginAttempt)
 		assert.Equal(t, snap, resumedSteps.inputs[0].Checklist)
 	})
+
+	t.Run("PrepReschedulePreservesContinuationAndPrepFinishedFinalizesChecklist", func(t *testing.T) {
+		t.Parallel()
+		snap := &ChecklistSnapshot{
+			MessageID: "msg-prep-checklist",
+			Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+		}
+		cont := &TurnContinuation{
+			ItemIDs:      []string{"m1"},
+			Ordinal:      2,
+			AutoResumes:  1,
+			Resume:       true,
+			Checklist:    snap,
+			LeaseDrained: true,
+		}
+
+		reschedSteps := &fakeTurnSteps{
+			started: claimed(2, "m1"),
+			prep:    TurnPrep{Decision: TurnDecisionReschedule, DelayMs: 2000},
+		}
+		j1 := &runnerJournal{t: t}
+		res1, err := NewTurnRunnerService(reschedSteps, "").RunBurst(j1.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res1.Outcome)
+		assert.Empty(t, reschedSteps.finalizedChecklists)
+		assert.Contains(t, strings.Join(j1.log(), "\n"), `"continuation":{"item_ids":["m1"],"ordinal":2,"auto_resumes":1,"resume":true`)
+
+		finishedSteps := &fakeTurnSteps{
+			started: claimed(2, "m1"),
+			prep:    TurnPrep{Decision: TurnDecisionFinished, Reason: "ignored"},
+		}
+		j2 := &runnerJournal{t: t}
+		res2, err := NewTurnRunnerService(finishedSteps, "").RunBurst(j2.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-2", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res2.Outcome)
+		require.Len(t, finishedSteps.finalizedChecklists, 1)
+		assert.Equal(t, snap, finishedSteps.finalizedChecklists[0].snap)
+		assert.NotContains(t, strings.Join(j2.log(), "\n"), `"continuation":`)
+	})
+
+	t.Run("SplitContinuationBatchIsolatesOriginalIDsFromNewPending", func(t *testing.T) {
+		t.Parallel()
+		batch, rest := splitContinuationBatch([]string{"m1", "m2", "m3"}, []string{"m1", "m2"})
+		assert.Equal(t, []string{"m1", "m2"}, batch)
+		assert.Equal(t, []string{"m3"}, rest)
+
+		emptyBatch, allRest := splitContinuationBatch([]string{"m3", "m4"}, []string{"m1", "m2"})
+		assert.Empty(t, emptyBatch)
+		assert.Equal(t, []string{"m3", "m4"}, allRest)
+	})
 }

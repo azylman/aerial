@@ -274,12 +274,21 @@ func (s *TurnRunnerService) drive(ctx restate.Context, subj runnerSubject, coord
 // terminal: retryable step errors never surface here, Restate retries them.
 func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject, turnID string, continuation *TurnContinuation, t *turnProgress) error {
 	t.turnID = turnID
+	t.continuation = continuation
+	if continuation != nil {
+		t.pendingChecklist = continuation.Checklist
+	}
 	started, err := runStep(ctx, StepRecordStarted, func(rc context.Context) (StartedTurn, error) { return subj.recordStarted(rc, turnID) })
 	if err != nil {
 		return err
 	}
 	if len(started.IDs) == 0 {
 		t.outcome = OutcomeEmpty
+		t.continuation = nil
+		if t.pendingChecklist != nil {
+			subj.finalizeChecklist(turnID, t.pendingChecklist)
+			t.pendingChecklist = nil
+		}
 		return nil
 	}
 	t.ids = started.IDs
@@ -291,8 +300,16 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 	t.hookMetadata = prep.HookMetadata
 	decided, err := safeCall(func() (bool, error) { return applyPrepDecision(prep, t) })
 	if err != nil || decided {
+		if err == nil && t.outcome != OutcomeReschedule {
+			t.continuation = nil
+			if t.pendingChecklist != nil {
+				subj.finalizeChecklist(turnID, t.pendingChecklist)
+				t.pendingChecklist = nil
+			}
+		}
 		return err
 	}
+	t.continuation = nil
 
 	if runErr := s.runAttempts(ctx, subj, turnID, started, prep, continuation, t); runErr != nil {
 		return runErr

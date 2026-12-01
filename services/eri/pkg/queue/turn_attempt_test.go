@@ -899,13 +899,19 @@ func TestRunDispatchAttempt_PoolDrainingReturnsPoolDrainingResult(t *testing.T) 
 			assert.Equal(t, db.StatusProcessing, disp.Status)
 			assert.Equal(t, tc.wantRestartCount, disp.RestartCount)
 
-			// Verify reusing the same ordinal on a handed-off attempt with SkipBeginAttempt
-			// does not bump restart_count on the same store row.
+			// Verify chaining a lease drain -> pre-check drain preserves LeaseDrained=true and
+			// keeps restart_count at 0 on the same store row.
 			if !tc.preDraining {
+				preDrainingPool := NewWorkerPool(WorkerPoolConfig{
+					Store:       f.store,
+					MaxAttempts: 3,
+					ProcessPool: &drainingLeasePool{draining: true},
+				})
 				in.SkipBeginAttempt = true
-				res2, err := pool.RunDispatchAttempt(context.Background(), in)
+				res2, err := preDrainingPool.RunDispatchAttempt(context.Background(), in)
 				require.NoError(t, err)
 				assert.Equal(t, AttemptKindPoolDraining, res2.Kind)
+				assert.True(t, res2.LeaseDrained, "pre-check drain after lease drain must preserve LeaseDrained=true")
 				disp2, err := f.store.GetDispatch(context.Background(), "d-drain")
 				require.NoError(t, err)
 				assert.Equal(t, 0, disp2.RestartCount)

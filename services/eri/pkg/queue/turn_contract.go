@@ -88,6 +88,7 @@ const (
 // so the fresh TurnRunner invocation on the latest deployment resumes at the exact same ordinal,
 // resume mode, auto-resume allowance, accumulated usage, last error, and checklist snapshot.
 type TurnContinuation struct {
+	ItemIDs      []string           `json:"item_ids,omitempty"`
 	Ordinal      int                `json:"ordinal,omitempty"`
 	AutoResumes  int                `json:"auto_resumes,omitempty"`
 	Resume       bool               `json:"resume,omitempty"`

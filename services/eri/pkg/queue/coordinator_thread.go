@@ -273,7 +273,15 @@ func (t *ThreadCoordinator) reschedule(ctx restate.ObjectContext, st coordinator
 	st.pending = prependIDs(st.active.ItemIDs, st.pending)
 	waiting := *st.active
 	waiting.Waiting = true
-	waiting.Continuation = req.Continuation
+	if req.Continuation != nil {
+		cont := *req.Continuation
+		if len(cont.ItemIDs) == 0 {
+			cont.ItemIDs = slices.Clone(st.active.ItemIDs)
+		}
+		waiting.Continuation = &cont
+	} else {
+		waiting.Continuation = nil
+	}
 	st.active = &waiting
 	st.save(ctx)
 	restate.ObjectSend(ctx, t.ServiceName(), restate.Key(ctx), HandlerKick).Send(KickRequest{TurnID: req.TurnID}, restate.WithDelay(time.Duration(max(req.RescheduleDelayMs, 0))*time.Millisecond))
