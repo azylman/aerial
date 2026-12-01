@@ -13,11 +13,13 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/delivery"
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
+	"github.com/azylman/aerial/services/prospera/internal/gemini"
 	"github.com/azylman/aerial/services/prospera/internal/mediastream"
 	"github.com/azylman/aerial/services/prospera/internal/model"
 	voiceStore "github.com/azylman/aerial/services/prospera/internal/store"
@@ -1185,7 +1187,7 @@ func TestServer_RoutesMediaStreamUpgrade(t *testing.T) {
 			built := make(chan struct{}, 1)
 			sessionMgr := mediastream.NewCallSessionManager(fakes.StaticConfig{Cfg: cfg}, store, nil, nil, tokenMgr,
 				mediastream.WithSessionFactory(func(sc mediastream.SessionConfig) mediastream.Session {
-					sc.GeminiDialer = func(context.Context, string) (*websocket.Conn, error) {
+					sc.GeminiDialer = func(context.Context, string, *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 						return nil, errors.New("gemini unavailable")
 					}
 					sess := newProsperaMediaSession(sc)

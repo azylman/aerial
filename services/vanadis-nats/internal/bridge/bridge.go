@@ -16,6 +16,7 @@ import (
 	"github.com/restatedev/sdk-go/ingress"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis-nats/internal/config"
@@ -77,7 +78,7 @@ func settleFailedDelivery(ctx context.Context, msg pubsub.Message) {
 	}
 }
 
-func prIdempotencyKey(msg pubsub.Message, ev pubsub.PRLifecycleEvent) string {
+func prIdempotencyKey(msg pubsub.Message, ev prwire.PRLifecycleEvent) string {
 	if msg != nil && msg.Header() != nil {
 		if k := strings.TrimSpace(msg.Header().Get(pubsub.HeaderMsgID)); k != "" {
 			return k
@@ -140,7 +141,7 @@ func sendRestateIngress[T any](ctx context.Context, b *NATSBridge, handler, idem
 
 // HandlePRLifecycleEvent processes an incoming PRLifecycleEvent on aerial.pr.>.
 func (b *NATSBridge) HandlePRLifecycleEvent(ctx context.Context, msg pubsub.Message) error {
-	var ev pubsub.PRLifecycleEvent
+	var ev prwire.PRLifecycleEvent
 	if err := json.Unmarshal(msg.Data(), &ev); err != nil {
 		slog.WarnContext(ctx, "[vanadis-nats] failed to unmarshal pr lifecycle event", "error", err)
 		return nil

@@ -10,6 +10,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/githubapi"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
@@ -29,7 +30,7 @@ func (b *BuildObject) flow() *prflow.Flow {
 	return prflow.NewFlow(b.store, b.executor)
 }
 
-func CanFallbackThreadRepoLookup(ev pubsub.PRLifecycleEvent) bool {
+func CanFallbackThreadRepoLookup(ev prwire.PRLifecycleEvent) bool {
 	return prflow.CanFallbackThreadRepoLookup(ev)
 }
 
@@ -312,17 +313,17 @@ func (b *BuildObject) failMutation(ctx context.Context, buildID string, mutation
 	return nil
 }
 
-func (b *BuildObject) handlePREventType(ctx context.Context, buildID, chunkID, event string, ev pubsub.PRLifecycleEvent) error {
+func (b *BuildObject) handlePREventType(ctx context.Context, buildID, chunkID, event string, ev prwire.PRLifecycleEvent) error {
 	return b.flow().HandlePREventType(ctx, buildID, chunkID, event, ev)
 }
 
-func (b *BuildObject) locateOrAttachPRChunk(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) (string, error) {
+func (b *BuildObject) locateOrAttachPRChunk(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) (string, error) {
 	return b.flow().LocateOrAttachPRChunk(ctx, buildID, ev)
 }
 
 // dispatchPREvent applies one PR event and returns the other builds a
 // deploy_success sweep changed, for reconciliation by their own runners.
-func (b *BuildObject) dispatchPREvent(ctx context.Context, buildID, chunkID, event string, ev pubsub.PRLifecycleEvent) ([]store.SweptChunk, error) {
+func (b *BuildObject) dispatchPREvent(ctx context.Context, buildID, chunkID, event string, ev prwire.PRLifecycleEvent) ([]store.SweptChunk, error) {
 	if event == "deploy_success" {
 		cctx, crossBuild := withCrossBuildReconciles(ctx)
 		err := b.applyMutation(cctx, buildID, &BuildMutationRequest{Action: mutationChunkDeploySuccess, ChunkID: chunkID, RolloutState: ev.RolloutState})
@@ -361,7 +362,7 @@ func retryableGitHubDelay(err error, exec *executor.Executor, now time.Time) (ti
 	return effectiveDelay, true
 }
 
-func (b *BuildObject) recordDeploymentPREvent(rc restate.RunContext, buildID string, ev pubsub.PRLifecycleEvent) (prEventOutcome, error) {
+func (b *BuildObject) recordDeploymentPREvent(rc restate.RunContext, buildID string, ev prwire.PRLifecycleEvent) (prEventOutcome, error) {
 	eventCtx := context.Context(rc)
 	if b.store != nil {
 		if bld, _, gErr := b.store.GetBuild(rc, buildID); gErr == nil && bld != nil && strings.TrimSpace(bld.Agent) != "" {
@@ -421,7 +422,7 @@ type prEventOutcome struct {
 }
 
 // OnPREvent receives PR lifecycle events for this build.
-func (b *BuildObject) OnPREvent(ctx restate.ObjectContext, ev pubsub.PRLifecycleEvent) error {
+func (b *BuildObject) OnPREvent(ctx restate.ObjectContext, ev prwire.PRLifecycleEvent) error {
 	if b.store == nil {
 		return nil
 	}

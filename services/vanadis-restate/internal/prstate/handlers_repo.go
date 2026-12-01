@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // RepoObject logic: main-push SHA recording, the PRObject-fed SHA routing
@@ -648,7 +647,7 @@ func queueCheckStatusEvent(st *RepoState, pr GitHubPR, posStr string) PREvent {
 		Branch:     strings.TrimSpace(pr.Head.Ref),
 		CheckName:  MergeQueueCheckName,
 		CheckState: posStr,
-		Facts: []pubsub.PRLifecycleEvent{{
+		Facts: []prwire.PRLifecycleEvent{{
 			Event:      "check_updated",
 			Repo:       st.Repo,
 			PRNumber:   pr.Number,
@@ -908,11 +907,11 @@ func resolvePromotionPR(st *RepoState, ev RepoEvent) RepoEvent {
 }
 
 // withFactPR returns facts with every missing PR number set to pr.
-func withFactPR(facts []pubsub.PRLifecycleEvent, pr int) []pubsub.PRLifecycleEvent {
+func withFactPR(facts []prwire.PRLifecycleEvent, pr int) []prwire.PRLifecycleEvent {
 	if len(facts) == 0 {
 		return facts
 	}
-	out := make([]pubsub.PRLifecycleEvent, len(facts))
+	out := make([]prwire.PRLifecycleEvent, len(facts))
 	for i, f := range facts {
 		if f.PRNumber <= 0 {
 			f.PRNumber = pr
@@ -986,7 +985,7 @@ func (h *RepoHandlers) reportPromotionFailure(ctx context.Context, ev RepoEvent,
 		return nil
 	}
 	msg := kerr.Error()
-	failed := make([]pubsub.PRLifecycleEvent, 0, len(ev.DeployFailedFacts))
+	failed := make([]prwire.PRLifecycleEvent, 0, len(ev.DeployFailedFacts))
 	for _, f := range ev.DeployFailedFacts {
 		f.Details = msg
 		failed = append(failed, f)

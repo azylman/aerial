@@ -1,8 +1,10 @@
 package gemini
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
 )
@@ -22,12 +25,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func TestDialGeminiLive(t *testing.T) {
+func TestConnectLive(t *testing.T) {
 	t.Parallel()
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.Contains(r.URL.RawQuery, "key=my-test-key") {
+		if r.Header.Get("X-Goog-Api-Key") != "my-test-key" {
 			http.Error(w, "missing key", http.StatusUnauthorized)
 			return
 		}
@@ -36,6 +39,17 @@ func TestDialGeminiLive(t *testing.T) {
 			return
 		}
 		defer conn.Close()
+		if _, _, err := conn.ReadMessage(); err != nil {
+			return
+		}
+		if err := conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}}); err != nil {
+			return
+		}
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
 	}))
 	t.Cleanup(server.Close)
 
@@ -43,32 +57,20 @@ func TestDialGeminiLive(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		url     string
+		baseURL string
 		apiKey  string
 		wantErr bool
 	}{
 		{
-			name:    "successful dial with key param appended",
-			url:     wsURL,
+			name:    "successful connect with setup handshake",
+			baseURL: wsURL,
 			apiKey:  "my-test-key",
 			wantErr: false,
 		},
 		{
-			name:    "successful dial with existing query param",
-			url:     wsURL + "?foo=bar",
-			apiKey:  "my-test-key",
-			wantErr: false,
-		},
-		{
-			name:    "unauthorized dial error",
-			url:     wsURL,
+			name:    "unauthorized connect error",
+			baseURL: wsURL,
 			apiKey:  "wrong-key",
-			wantErr: true,
-		},
-		{
-			name:    "invalid url dial error",
-			url:     "http://invalid.url:99999/ws",
-			apiKey:  "key",
 			wantErr: true,
 		},
 	}
@@ -76,73 +78,119 @@ func TestDialGeminiLive(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			conn, err := DialGeminiLive(context.Background(), tc.url, tc.apiKey)
+			cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+			sess, err := ConnectLive(context.Background(), tc.apiKey, tc.baseURL, "gemini-3.8-live", cfg)
 			if (err != nil) != tc.wantErr {
-				t.Fatalf("DialGeminiLive(%q, %q) err = %v, wantErr = %v", tc.url, tc.apiKey, err, tc.wantErr)
+				t.Fatalf("ConnectLive(%q, %q) err = %v, wantErr = %v", tc.baseURL, tc.apiKey, err, tc.wantErr)
 			}
-			if conn != nil {
-				_ = conn.Close()
+			if sess != nil {
+				_ = sess.Close()
 			}
 		})
 	}
 }
 
-func TestBuildGeminiMessages(t *testing.T) {
+func TestConnectLive_ContextCanceled(t *testing.T) {
 	t.Parallel()
 
-	// 1. Setup message
-	msg1 := BuildGeminiSetupMessage("gemini-3.8-live", "system instructions")
-	if msg1.Setup.Model != "models/gemini-3.8-live" {
-		t.Errorf("model = %q, want models/gemini-3.8-live", msg1.Setup.Model)
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		<-release
+	}))
+	t.Cleanup(func() {
+		close(release)
+		server.Close()
+	})
+
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http")
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		<-started
+		cancel()
+	}()
+
+	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+	sess, err := ConnectLive(ctx, "my-test-key", wsURL, "gemini-3.8-live", cfg)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("ConnectLive() err = %v, want context.Canceled", err)
 	}
-	if len(msg1.Setup.Tools) == 0 || len(msg1.Setup.Tools[0].FunctionDeclarations) != 4 {
-		t.Errorf("expected 4 tool declarations, got %d", len(msg1.Setup.Tools[0].FunctionDeclarations))
+	if sess != nil {
+		_ = sess.Close()
+		t.Fatal("expected nil session on canceled connect")
 	}
-	if msg1.Setup.InputAudioTranscription == nil || msg1.Setup.OutputAudioTranscription == nil {
-		t.Error("expected InputAudioTranscription and OutputAudioTranscription enabled in setup")
+}
+
+func TestBuildLiveConnectConfig(t *testing.T) {
+	t.Parallel()
+
+	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+	if len(cfg.ResponseModalities) != 1 || cfg.ResponseModalities[0] != genai.ModalityAudio {
+		t.Errorf("ResponseModalities = %v, want [AUDIO]", cfg.ResponseModalities)
 	}
-	if msg1.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName != "Kore" {
-		t.Errorf("voice = %q, want Kore", msg1.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName)
+	if len(cfg.Tools) == 0 || len(cfg.Tools[0].FunctionDeclarations) != 4 {
+		t.Errorf("expected 4 tool declarations, got %d", len(cfg.Tools[0].FunctionDeclarations))
 	}
-	if msg1.Setup.GenerationConfig.SpeechConfig.LanguageCode != "en-US" {
-		t.Errorf("languageCode = %q, want en-US", msg1.Setup.GenerationConfig.SpeechConfig.LanguageCode)
+	if cfg.InputAudioTranscription == nil || cfg.OutputAudioTranscription == nil {
+		t.Error("expected InputAudioTranscription and OutputAudioTranscription enabled in config")
+	}
+	if got := cfg.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Kore" {
+		t.Errorf("voice = %q, want Kore", got)
+	}
+	if cfg.SpeechConfig.LanguageCode != "en-US" {
+		t.Errorf("languageCode = %q, want en-US", cfg.SpeechConfig.LanguageCode)
+	}
+	if cfg.EnableAffectiveDialog != nil {
+		t.Errorf("EnableAffectiveDialog = %v, want nil for non-native-audio model", *cfg.EnableAffectiveDialog)
 	}
 
-	msgNative := BuildGeminiSetupMessage("gemini-2.5-flash-native-audio-latest", "system instructions", "   ", "   ")
-	if !msgNative.Setup.GenerationConfig.EnableAffectiveDialog {
+	cfgNative := BuildLiveConnectConfig("gemini-2.5-flash-native-audio-latest", "system instructions", "   ", "   ")
+	if cfgNative.EnableAffectiveDialog == nil || !*cfgNative.EnableAffectiveDialog {
 		t.Error("expected EnableAffectiveDialog=true for native-audio model")
 	}
-	if msgNative.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName != "Kore" {
-		t.Errorf("fallback voice = %q, want Kore", msgNative.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName)
+	if got := cfgNative.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Kore" {
+		t.Errorf("fallback voice = %q, want Kore", got)
 	}
-	if msgNative.Setup.GenerationConfig.SpeechConfig.LanguageCode != "en-US" {
-		t.Errorf("fallback languageCode = %q, want en-US", msgNative.Setup.GenerationConfig.SpeechConfig.LanguageCode)
-	}
-
-	msgCustomVoice := BuildGeminiSetupMessage("models/gemini-3.8-live", "system instructions", "Aoede", "es-US")
-	if msgCustomVoice.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName != "Aoede" {
-		t.Errorf("custom voice = %q, want Aoede", msgCustomVoice.Setup.GenerationConfig.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName)
-	}
-	if msgCustomVoice.Setup.GenerationConfig.SpeechConfig.LanguageCode != "es-US" {
-		t.Errorf("custom languageCode = %q, want es-US", msgCustomVoice.Setup.GenerationConfig.SpeechConfig.LanguageCode)
+	if cfgNative.SpeechConfig.LanguageCode != "en-US" {
+		t.Errorf("fallback languageCode = %q, want en-US", cfgNative.SpeechConfig.LanguageCode)
 	}
 
-	// 2. Audio chunk
-	chunk := BuildGeminiAudioChunk([]byte{0x01, 0x02})
-	if chunk.RealtimeInput.Audio == nil || chunk.RealtimeInput.Audio.Data == "" || chunk.RealtimeInput.Audio.MimeType != "audio/pcm;rate=16000" {
-		t.Error("expected non-empty realtimeInput.audio chunk with 16kHz PCM mimeType")
+	cfgCustomVoice := BuildLiveConnectConfig("models/gemini-3.8-live", "system instructions", "Aoede", "es-US")
+	if got := cfgCustomVoice.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Aoede" {
+		t.Errorf("custom voice = %q, want Aoede", got)
+	}
+	if cfgCustomVoice.SpeechConfig.LanguageCode != "es-US" {
+		t.Errorf("custom languageCode = %q, want es-US", cfgCustomVoice.SpeechConfig.LanguageCode)
+	}
+}
+
+func TestBuildLiveMessages(t *testing.T) {
+	t.Parallel()
+
+	// 1. Audio input
+	rawAudio := []byte{0x01, 0x02}
+	chunk := BuildAudioInput(rawAudio)
+	if chunk.Audio == nil || !bytes.Equal(chunk.Audio.Data, rawAudio) || chunk.Audio.MIMEType != "audio/pcm;rate=16000" {
+		t.Error("expected raw 16kHz PCM audio chunk")
 	}
 
-	// 3. Client content
-	content := BuildGeminiClientContent("instruction", "")
-	if len(content.ClientContent.Turns) == 0 || content.ClientContent.Turns[0].Role != "user" {
+	// 2. Client content
+	content := BuildClientContent("instruction", "")
+	if len(content.Turns) == 0 || content.Turns[0].Role != genai.RoleUser {
 		t.Error("expected user role client content")
 	}
+	if content.TurnComplete == nil || !*content.TurnComplete {
+		t.Error("expected TurnComplete=true")
+	}
 
-	// 4. Tool response
-	toolResp := BuildGeminiToolResponse("call_1", map[string]any{"result": "ok"})
-	if len(toolResp.ToolResponse.FunctionResponses) == 0 || toolResp.ToolResponse.FunctionResponses[0].ID != "call_1" {
-		t.Error("expected function response for call_1")
+	// 3. Tool response
+	toolResp := BuildToolResponse("call_1", "send_dtmf", map[string]any{"result": "ok"})
+	if len(toolResp.FunctionResponses) == 0 || toolResp.FunctionResponses[0].ID != "call_1" || toolResp.FunctionResponses[0].Name != "send_dtmf" {
+		t.Error("expected function response for call_1 / send_dtmf")
 	}
 }
 

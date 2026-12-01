@@ -9,6 +9,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/buildplan"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/build"
@@ -18,7 +19,7 @@ import (
 
 // BuildObjectInvoker delivers routed requests to one build's Build object.
 type BuildObjectInvoker interface {
-	RoutePREvent(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) error
+	RoutePREvent(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) error
 	RouteDispatchOutcome(ctx context.Context, buildID string, ev pubsub.DispatchOutcomeEvent) error
 	RouteAttachPR(ctx context.Context, buildID string, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error)
 	RouteFailChunk(ctx context.Context, buildID string, req model.FailChunkRequest) (model.FailChunkResponse, error)
@@ -30,7 +31,7 @@ type restateBuildObjectInvoker struct {
 	ctx restate.Context
 }
 
-func (r restateBuildObjectInvoker) RoutePREvent(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) error {
+func (r restateBuildObjectInvoker) RoutePREvent(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) error {
 	_ = ctx
 	_ = restate.ObjectSend(r.ctx, buildplan.BuildServiceName(""), buildID, "OnPREvent").Send(ev)
 	return nil
@@ -111,7 +112,7 @@ func isLookupNotFound(err error) bool {
 	return errors.Is(err, build.ErrChunkNotFound) || errors.Is(err, store.ErrBuildNotFound)
 }
 
-func (s *BuildRouterService) resolvePRBuildRoutes(rc restate.RunContext, repo string, ev pubsub.PRLifecycleEvent) ([]store.BuildRoute, error) {
+func (s *BuildRouterService) resolvePRBuildRoutes(rc restate.RunContext, repo string, ev prwire.PRLifecycleEvent) ([]store.BuildRoute, error) {
 	if s.store == nil {
 		return nil, nil
 	}
@@ -138,7 +139,7 @@ func (s *BuildRouterService) resolvePRBuildRoutes(rc restate.RunContext, repo st
 }
 
 // RoutePREvent routes inbound PR lifecycle events to the owning Build Virtual Object.
-func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev pubsub.PRLifecycleEvent) error {
+func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifecycleEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" || ev.PRNumber <= 0 {
 		err := fmt.Errorf("%w: repo and pr_number required", store.ErrInvalidBuildInput)

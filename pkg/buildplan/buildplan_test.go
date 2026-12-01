@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 var (
@@ -64,7 +64,7 @@ func TestVanadisChunkJSON(t *testing.T) {
 				AcceptanceCriteria: []string{"green"}, Status: "merged", ActiveStep: "running tests", PRNumber: 42, StallNudges: 1,
 				DependsOn: []string{"c0"}, CIFailCount: 3, CIChecks: map[string]string{"test": "success"},
 				HeadSHA: "h1", RemediatedSHA: "r1", MergeSHA: "m1",
-				RolloutState: &pubsub.PRRolloutState{
+				RolloutState: &prwire.PRRolloutState{
 					ExpectedJobs: []string{"eri"}, StartedJobs: []string{"eri"}, DeployedJobs: []string{"eri"},
 					JobStates: map[string]string{"eri": "deployed"}, KustomizationStatuses: map[string]string{"core": "ready"},
 				},

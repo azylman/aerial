@@ -42,7 +42,7 @@ type SessionConfig struct {
 	SystemPrompt     string
 	Language         string
 	PacerInterval    time.Duration
-	GeminiDialer     func(ctx context.Context, modelName string) (*websocket.Conn, error)
+	GeminiDialer     gemini.LiveDialer
 }
 
 // SessionFactory constructs the live session for an accepted media stream.
@@ -60,7 +60,7 @@ type CallSessionManager struct {
 	consultClient gemini.ContextConsultClient
 	tokenMgr      *twilio.StreamTokenManager
 	pacerInterval time.Duration
-	geminiDialer  func(ctx context.Context, modelName string) (*websocket.Conn, error)
+	geminiDialer  gemini.LiveDialer
 	newSession    SessionFactory
 	sessions      map[string]Session
 	recordings    map[string][]byte

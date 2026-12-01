@@ -52,6 +52,7 @@ go_test(
         "//services/prospera/internal/config",
         "//services/prospera/internal/delivery",
         "//services/prospera/internal/fakes",
+        "//services/prospera/internal/gemini",
         "//services/prospera/internal/mediastream",
         "//services/prospera/internal/model",
         "//services/prospera/internal/store",
@@ -59,5 +60,6 @@ go_test(
         "//services/prospera/internal/twilio",
         "@com_github_gorilla_websocket//:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
     ],
 )

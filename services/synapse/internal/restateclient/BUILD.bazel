@@ -9,7 +9,6 @@ go_library(
     deps = [
         "//pkg/githubapi",
         "//pkg/prwire",
-        "//pkg/pubsub",
         "//pkg/strutil",
         "//pkg/tracing",
         "@com_github_restatedev_sdk_go//:go_default_library",
@@ -26,7 +25,6 @@ go_test(
     embed = [":restateclient"],
     deps = [
         "//pkg/prwire",
-        "//pkg/pubsub",
         "//pkg/restateingresstest",
     ],
 )

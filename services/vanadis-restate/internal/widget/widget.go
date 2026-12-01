@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/cardwire"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -552,7 +552,7 @@ func FormatKustomizationRolloutStatus(cleanStatus string, kustomizationStatuses 
 	return strings.Join(lines, "\n"), true
 }
 
-func resolveCandidateJobs(rs *pubsub.PRRolloutState, checkJobs []string) []string {
+func resolveCandidateJobs(rs *prwire.PRRolloutState, checkJobs []string) []string {
 	if rs == nil {
 		return checkJobs
 	}

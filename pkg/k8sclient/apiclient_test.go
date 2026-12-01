@@ -1,4 +1,4 @@
-package k8sauth
+package k8sclient
 
 import (
 	"context"
@@ -9,11 +9,21 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func writeTestCA(t *testing.T, dir, name string, data []byte) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+	return path
+}
 
 func TestNewAPIServerClient(t *testing.T) {
 	t.Parallel()
@@ -340,7 +350,35 @@ func TestDoJSON_Errors(t *testing.T) {
 			t.Fatalf("error = %v, want wrapped %v", err, boom)
 		}
 	})
+
+	t.Run("invalid endpoint returns create request error", func(t *testing.T) {
+		t.Parallel()
+		_, err := DoJSON(context.Background(), nil, http.MethodGet, "://bad-url", "", "", nil, 0)
+		if err == nil || !strings.Contains(err.Error(), "create request:") {
+			t.Fatalf("error = %v, want create request error", err)
+		}
+	})
+
+	t.Run("body read error returns read response error", func(t *testing.T) {
+		t.Parallel()
+		boom := errors.New("read failed")
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       errReadCloser{err: boom},
+			}, nil
+		})}
+		_, err := DoJSON(context.Background(), client, http.MethodGet, "https://kube.test/api/v1/pods", "", "", nil, 0)
+		if !errors.Is(err, boom) {
+			t.Fatalf("error = %v, want wrapped %v", err, boom)
+		}
+	})
 }
+
+type errReadCloser struct{ err error }
+
+func (e errReadCloser) Read([]byte) (int, error) { return 0, e.err }
+func (errReadCloser) Close() error               { return nil }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

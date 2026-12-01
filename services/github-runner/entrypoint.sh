@@ -5,11 +5,11 @@ chmod 0755 /root
 mkdir -p /root/.roborev /root/.claude/projects /root/.config/muse/sessions && chmod 0700 /root/.roborev /root/.claude /root/.config/muse
 find /root/.claude/projects /root/.config/muse/sessions -type f -mtime +14 -delete 2>/dev/null || true
 echo '{"hasCompletedOnboarding":true}' > /root/.claude.json && chmod 0600 /root/.claude.json
-install -m 0600 /etc/claude-settings.json /root/.claude/settings.json
+install -o 1000 -g 1000 -m 0600 /etc/claude-settings.json /root/.claude/settings.json
 [ -s /root/.config/muse/settings.json ] || { echo '{"schema_version":1}' > /root/.config/muse/settings.json && chmod 0600 /root/.config/muse/settings.json; }
 
 : > /actions-runner/.env && chmod 0600 /actions-runner/.env
-seed_file() { for s in "/local/$1" "/secrets/$1" "${3:-}"; do [ -n "$s" ] && [ -s "$s" ] && install -m 0600 "$s" "$2" && return 0; done; return 1; }
+seed_file() { for s in "/local/$1" "/secrets/$1" "${3:-}"; do [ -n "$s" ] && [ -s "$s" ] && install -o 1000 -g 1000 -m 0600 "$s" "$2" && return 0; done; return 1; }
 if seed_file claude-oauth-token /root/.roborev/claude-oauth-token; then
   CLAUDE_CODE_OAUTH_TOKEN=$(tr -d '\r\n' < /root/.roborev/claude-oauth-token)
   export CLAUDE_CODE_OAUTH_TOKEN
@@ -38,7 +38,14 @@ if [ -S "/var/run/docker.sock" ]; then
   [ -n "${DOCKER_GID}" ] && [ "${DOCKER_GID}" != "0" ] && groupadd -for -g "${DOCKER_GID}" hostdocker 2>/dev/null && usermod -aG hostdocker ubuntu 2>/dev/null || true
 fi
 
-find /root/.roborev /root/.claude /root/.config /root/.docker /home/ubuntu /actions-runner \( -not -user 1000 -o -not -group 1000 \) -exec chown -h 1000:1000 {} + 2>/dev/null || true
+chown -h 1000:1000 \
+  /root/.roborev /root/.roborev/config.toml \
+  /root/.claude /root/.claude/projects /root/.claude.json \
+  /root/.config /root/.config/muse /root/.config/muse/sessions /root/.config/muse/settings.json \
+  /root/.docker /root/.docker/buildx /root/.docker/buildx/instances \
+  /home/ubuntu /home/ubuntu/.config /home/ubuntu/.local /home/ubuntu/.local/share \
+  /actions-runner/.env /actions-runner/.path /actions-runner/_work \
+  2>/dev/null || true
 
 run_as_ubuntu() {
   setpriv --reuid=ubuntu --regid=ubuntu --init-groups env -u RUNNER_ALLOW_RUNASROOT HOME=/home/ubuntu USER=ubuntu LOGNAME=ubuntu "$@"

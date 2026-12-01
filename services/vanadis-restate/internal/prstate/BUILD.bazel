@@ -33,6 +33,7 @@ go_library(
         "//pkg/githubapi",
         "//pkg/githubauth",
         "//pkg/k8sauth",
+        "//pkg/k8sclient",
         "//pkg/prwire",
         "//pkg/pubsub",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",

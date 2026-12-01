@@ -342,7 +342,7 @@ func TestPrepareSterileTreeErrors(t *testing.T) {
 func testPrepareSterileTreeSymlinkAndFiles(t *testing.T, srcAerial, specFile string) {
 	t.Helper()
 	withSubdir := createFakeAerialSource(t)
-	subTarget := filepath.Join(t.TempDir(), "linked-refs")
+	subTarget := filepath.Join(withSubdir, "linked-refs")
 	if mkErr := os.MkdirAll(subTarget, 0o755); mkErr != nil {
 		t.Fatalf("mkdir subTarget: %v", mkErr)
 	}
@@ -500,9 +500,9 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 		t.Fatal("expected error for broken symlink in engine rules dir")
 	}
 
-	// Symlink to a regular file inside a skill dir is copied as a file.
+	// Symlink to a regular file inside SourceAerialDir is copied as a file.
 	fileLinkSkill := createFakeAerialSource(t)
-	targetFile := filepath.Join(t.TempDir(), "extra.md")
+	targetFile := filepath.Join(fileLinkSkill, "extra.md")
 	if wErr := os.WriteFile(targetFile, []byte("extra"), 0o644); wErr != nil {
 		t.Fatalf("write extra: %v", wErr)
 	}
@@ -530,7 +530,7 @@ func testPrepareSterileTreeRuleAndSkillErrors(t *testing.T, _, specFile string) 
 	if cErr := copyFile(t.TempDir(), filepath.Join(t.TempDir(), "out"), 0o644); cErr == nil {
 		t.Fatal("expected copyFile error when source is a directory")
 	}
-	if dErr := copyDirRecursive(filepath.Join(t.TempDir(), "missing"), t.TempDir()); dErr == nil {
+	if dErr := copyDirRecursive(filepath.Join(t.TempDir(), "missing"), t.TempDir(), ""); dErr == nil {
 		t.Fatal("expected copyDirRecursive error for missing source")
 	}
 }
@@ -969,5 +969,213 @@ func TestPrepareSterileTreeOverlappingSeedDir(t *testing.T) {
 		SourceAerialDir: srcAerial,
 	}); err == nil {
 		t.Fatal("expected error for broken symlink inside SeedDir")
+	}
+}
+
+func TestPrepareSterileTreeSymlinkContainment_RejectsEscape(t *testing.T) {
+	t.Parallel()
+
+	specFile := filepath.Join(t.TempDir(), "requirements.md")
+	if err := os.WriteFile(specFile, []byte("# Spec 01"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("TOP_SECRET_TOKEN"), 0o600); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+
+	t.Run("skill file symlink outside source root", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		leakLink := filepath.Join(srcAerial, ".agents", "skills", "discord", "alpha", "leak.txt")
+		if err := os.Symlink(secretFile, leakLink); err != nil {
+			t.Fatalf("symlink leak: %v", err)
+		}
+		outDir := filepath.Join(t.TempDir(), "out")
+		assertPrepareSterileFails(t, srcAerial, specFile, outDir)
+		copiedLeak := filepath.Join(outDir, "sterile-share", "aerial", ".agents", "skills", "discord", "alpha", "leak.txt")
+		if _, statErr := os.Stat(copiedLeak); !os.IsNotExist(statErr) {
+			t.Fatalf("escaped symlink target %s should not exist in output", copiedLeak)
+		}
+	})
+
+	t.Run("rule file symlink outside source root", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		rulePath := filepath.Join(srcAerial, "rules", "common", "01-identity.md")
+		if err := os.Remove(rulePath); err != nil {
+			t.Fatalf("remove rule: %v", err)
+		}
+		if err := os.Symlink(secretFile, rulePath); err != nil {
+			t.Fatalf("symlink rule: %v", err)
+		}
+		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
+	})
+
+	t.Run("engine rule symlink outside source root", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		engineRule := filepath.Join(srcAerial, "rules", "discord", "claude", "02-leak.md")
+		if err := os.Symlink(secretFile, engineRule); err != nil {
+			t.Fatalf("symlink engine rule: %v", err)
+		}
+		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
+	})
+
+	t.Run("top-level skill dir symlink outside source root", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		outsideSkill := filepath.Join(t.TempDir(), "outside-skill")
+		if err := os.MkdirAll(outsideSkill, 0o755); err != nil {
+			t.Fatalf("mkdir outside skill: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(outsideSkill, "SKILL.md"), []byte("leak"), 0o644); err != nil {
+			t.Fatalf("write outside SKILL.md: %v", err)
+		}
+		if err := os.Symlink(outsideSkill, filepath.Join(srcAerial, ".agents", "skills", "discord", "beta")); err != nil {
+			t.Fatalf("symlink skill dir: %v", err)
+		}
+		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
+	})
+
+	t.Run("allowlisted rule is a directory", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		rulePath := filepath.Join(srcAerial, "rules", "common", "01-identity.md")
+		if err := os.Remove(rulePath); err != nil {
+			t.Fatalf("remove rule: %v", err)
+		}
+		if err := os.MkdirAll(rulePath, 0o755); err != nil {
+			t.Fatalf("mkdir rule: %v", err)
+		}
+		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
+	})
+
+	t.Run("engine rule is a directory symlink", func(t *testing.T) {
+		t.Parallel()
+		srcAerial := createFakeAerialSource(t)
+		subDir := filepath.Join(srcAerial, "rules", "discord", "sub")
+		if err := os.MkdirAll(subDir, 0o755); err != nil {
+			t.Fatalf("mkdir sub: %v", err)
+		}
+		if err := os.Symlink(subDir, filepath.Join(srcAerial, "rules", "discord", "claude", "dir-link")); err != nil {
+			t.Fatalf("symlink dir: %v", err)
+		}
+		assertPrepareSterileFails(t, srcAerial, specFile, filepath.Join(t.TempDir(), "out"))
+	})
+}
+
+func TestPrepareSterileTreeSymlinkContainment_RejectsSpecEscape(t *testing.T) {
+	t.Parallel()
+
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(secretFile, []byte("TOP_SECRET_TOKEN"), 0o600); err != nil {
+		t.Fatalf("write secret: %v", err)
+	}
+	srcAerial := createFakeAerialSource(t)
+	specDir := filepath.Join(srcAerial, "evals", "specs")
+	if err := os.MkdirAll(specDir, 0o755); err != nil {
+		t.Fatalf("mkdir spec dir: %v", err)
+	}
+	inSourceSpec := filepath.Join(specDir, "01.md")
+	if err := os.Symlink(secretFile, inSourceSpec); err != nil {
+		t.Fatalf("symlink spec: %v", err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+	assertPrepareSterileFails(t, srcAerial, inSourceSpec, outDir)
+	copiedSpec := filepath.Join(outDir, "workspace", "requirements.md")
+	if _, statErr := os.Stat(copiedSpec); !os.IsNotExist(statErr) {
+		t.Fatalf("escaped spec symlink target %s should not exist in output", copiedSpec)
+	}
+}
+
+func assertPrepareSterileFails(t *testing.T, srcAerial, specFile, outDir string) {
+	t.Helper()
+	if _, err := PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		OutputDir:       outDir,
+		SourceAerialDir: srcAerial,
+	}); err == nil {
+		t.Fatal("expected PrepareSterileTree error for symlink escaping source root")
+	}
+}
+
+func TestPrepareSterileTreeSymlinkContainment_AllowsInternal(t *testing.T) {
+	t.Parallel()
+
+	specFile := filepath.Join(t.TempDir(), "requirements.md")
+	if err := os.WriteFile(specFile, []byte("# Spec 01"), 0o644); err != nil {
+		t.Fatalf("write spec: %v", err)
+	}
+	realAerial := createFakeAerialSource(t)
+	internalTarget := filepath.Join(realAerial, ".agents", "skills", "discord", "alpha", "SKILL.md")
+	internalLink := filepath.Join(realAerial, ".agents", "skills", "discord", "alpha", "ALIAS.md")
+	if err := os.Symlink(internalTarget, internalLink); err != nil {
+		t.Fatalf("symlink internal: %v", err)
+	}
+	symlinkedSource := filepath.Join(t.TempDir(), "aerial-link")
+	if err := os.Symlink(realAerial, symlinkedSource); err != nil {
+		t.Fatalf("symlink source root: %v", err)
+	}
+	seedDir := filepath.Join(t.TempDir(), "seed")
+	if err := os.MkdirAll(seedDir, 0o755); err != nil {
+		t.Fatalf("mkdir seed: %v", err)
+	}
+	seedTarget := filepath.Join(t.TempDir(), "seed-note.txt")
+	if err := os.WriteFile(seedTarget, []byte("seeded"), 0o644); err != nil {
+		t.Fatalf("write seed target: %v", err)
+	}
+	if err := os.Symlink(seedTarget, filepath.Join(seedDir, "note.txt")); err != nil {
+		t.Fatalf("symlink seed note: %v", err)
+	}
+	outDir := filepath.Join(t.TempDir(), "out")
+	paths, err := PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        specFile,
+		SeedDir:         seedDir,
+		OutputDir:       outDir,
+		SourceAerialDir: symlinkedSource,
+	})
+	if err != nil {
+		t.Fatalf("PrepareSterileTree() unexpected error: %v", err)
+	}
+	got, err := os.ReadFile(filepath.Join(paths.ShareDir, "aerial", ".agents", "skills", "discord", "alpha", "ALIAS.md"))
+	if err != nil || string(got) != "# alpha" {
+		t.Fatalf("ALIAS.md = %q, err = %v, want # alpha", string(got), err)
+	}
+	gotSeed, err := os.ReadFile(filepath.Join(paths.WorkspaceDir, "note.txt"))
+	if err != nil || string(gotSeed) != "seeded" {
+		t.Fatalf("workspace note.txt = %q, err = %v, want seeded", string(gotSeed), err)
+	}
+
+	// In-source spec symlink staying inside the symlinked checkout also succeeds.
+	specDir := filepath.Join(realAerial, "evals", "specs")
+	if mkErr := os.MkdirAll(specDir, 0o755); mkErr != nil {
+		t.Fatalf("mkdir spec dir: %v", mkErr)
+	}
+	specTarget := filepath.Join(realAerial, "evals", "shared-spec.md")
+	if wErr := os.WriteFile(specTarget, []byte("# Internal Spec"), 0o644); wErr != nil {
+		t.Fatalf("write spec target: %v", wErr)
+	}
+	inSourceSpecLink := filepath.Join(specDir, "01.md")
+	if symErr := os.Symlink(filepath.Join("..", "shared-spec.md"), inSourceSpecLink); symErr != nil {
+		t.Fatalf("symlink internal spec: %v", symErr)
+	}
+	paths2, err := PrepareSterileTree(TrialConfig{
+		Engine:          "claude",
+		Mode:            ModeTreatment,
+		SpecPath:        filepath.Join(symlinkedSource, "evals", "specs", "01.md"),
+		OutputDir:       filepath.Join(t.TempDir(), "out-internal-spec"),
+		SourceAerialDir: symlinkedSource,
+	})
+	if err != nil {
+		t.Fatalf("PrepareSterileTree() with internal spec symlink unexpected error: %v", err)
+	}
+	gotSpec, err := os.ReadFile(filepath.Join(paths2.WorkspaceDir, "requirements.md"))
+	if err != nil || string(gotSpec) != "# Internal Spec" {
+		t.Fatalf("workspace requirements.md = %q, err = %v, want # Internal Spec", string(gotSpec), err)
 	}
 }
