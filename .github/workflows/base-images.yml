@@ -184,7 +184,7 @@ jobs:
           REPO: ${{ github.repository }}
           MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
           SHA: ${{ github.sha }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AERIAL_BOT_TOKEN: ${{ secrets.AERIAL_BOT_TOKEN }}
         run: |
           set -euo pipefail
           OWNER_LC="${OWNER,,}"
@@ -226,13 +226,13 @@ jobs:
             exit 0
           fi
 
-          # Use runner-injected GITHUB_PAT (not secrets.GITHUB_PAT, which GitHub disallows)
+          # Use a dedicated Actions secret (deploy runners deliberately strip GITHUB_PAT)
           # so the created/updated PR triggers required CI workflows and auto-merge.
-          if [ -z "${GITHUB_PAT:-}" ]; then
-            echo "::error::GITHUB_PAT environment variable is required to open an auto-merging MODULE.bazel digest bump PR."
+          if [ -z "${AERIAL_BOT_TOKEN:-}" ]; then
+            echo "::error::AERIAL_BOT_TOKEN secret is required to open an auto-merging MODULE.bazel digest bump PR."
             exit 1
           fi
-          TOKEN="$GITHUB_PAT"
+          TOKEN="$AERIAL_BOT_TOKEN"
           export GH_TOKEN="$TOKEN"
           AUTH_B64=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           BRANCH="chore/bump-oci-base-digests"
