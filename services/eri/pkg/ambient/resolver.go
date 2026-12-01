@@ -27,9 +27,6 @@ type Resolver struct {
 
 // Close closes all MCP dispatchers created by this Resolver.
 func (r *Resolver) Close() error {
-	if r == nil {
-		return nil
-	}
 	var errs []error
 	r.dispatchers.Range(func(key, val any) bool {
 		if d, ok := val.(*mcp.DefaultDispatcher); ok && d != nil {

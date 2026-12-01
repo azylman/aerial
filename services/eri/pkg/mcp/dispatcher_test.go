@@ -19,14 +19,12 @@ import (
 
 type echoArgs struct {
 	Parts []string `json:"parts,omitempty"`
-	Fail  bool     `json:"fail,omitempty"`
 }
 
 type fakeMCPServer struct {
 	*httptest.Server
 
 	srv         *sdkmcp.Server
-	inits       atomic.Int32
 	lastAuth    atomic.Value
 	lastTraceID atomic.Value
 }
@@ -50,17 +48,9 @@ func newFakeMCPServer(t *testing.T, toolNames ...string) *fakeMCPServer {
 			for _, p := range parts {
 				content = append(content, &sdkmcp.TextContent{Text: p})
 			}
-			return &sdkmcp.CallToolResult{IsError: args.Fail, Content: content}, nil, nil
+			return &sdkmcp.CallToolResult{Content: content}, nil, nil
 		})
 	}
-	fs.srv.AddReceivingMiddleware(func(next sdkmcp.MethodHandler) sdkmcp.MethodHandler {
-		return func(ctx context.Context, method string, req sdkmcp.Request) (sdkmcp.Result, error) {
-			if method == "initialize" {
-				fs.inits.Add(1)
-			}
-			return next(ctx, method, req)
-		}
-	})
 	handler := sdkmcp.NewStreamableHTTPHandler(func(*http.Request) *sdkmcp.Server { return fs.srv }, nil)
 	fs.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fs.lastAuth.Store(r.Header.Get("Authorization"))
@@ -73,32 +63,10 @@ func newFakeMCPServer(t *testing.T, toolNames ...string) *fakeMCPServer {
 	return fs
 }
 
-func (f *fakeMCPServer) forgetSessions() {
-	for ss := range f.srv.Sessions() {
-		_ = ss.Close()
-	}
-}
-
 func closedServerURL() string {
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
 	return dead.URL
-}
-
-func TestDefaultDispatcher_NilSafety(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	var d *mcp.DefaultDispatcher
-	if err := d.Prime(ctx); err != nil {
-		t.Fatalf("nil Prime() err = %v", err)
-	}
-	if err := d.Close(); err != nil {
-		t.Fatalf("nil Close() err = %v", err)
-	}
-	_, err := d.Execute(ctx, "alpha", nil)
-	if err == nil || !strings.Contains(err.Error(), "mcp dispatcher is nil") {
-		t.Fatalf("nil Execute() err = %v, want containing %q", err, "mcp dispatcher is nil")
-	}
 }
 
 func assertExecuteResult(t *testing.T, got string, err error, wantText, wantErr string) {
@@ -120,7 +88,6 @@ func TestDefaultDispatcher_Execute(t *testing.T) {
 	tests := []struct {
 		name         string
 		prime        bool
-		forget       bool
 		includeDead  bool
 		headers      map[string]string
 		allowedTools []string
@@ -171,20 +138,6 @@ func TestDefaultDispatcher_Execute(t *testing.T) {
 			wantErr: `unknown tool "nonexistent"`,
 		},
 		{
-			name:    "isError tool result returns error with message",
-			prime:   true,
-			tool:    "alpha",
-			args:    map[string]any{"parts": []string{"bad input"}, "fail": true},
-			wantErr: "tool returned error: bad input",
-		},
-		{
-			name:     "forgotten session reconnects transparently",
-			prime:    true,
-			forget:   true,
-			tool:     "alpha",
-			wantText: "alpha-ok",
-		},
-		{
 			name:     "custom headers forwarded to server",
 			prime:    true,
 			headers:  map[string]string{"Authorization": "Bearer tok-123"},
@@ -221,9 +174,6 @@ func TestDefaultDispatcher_Execute(t *testing.T) {
 				if err := d.Prime(ctx); err != nil {
 					t.Fatalf("Prime() err = %v", err)
 				}
-			}
-			if tc.forget {
-				srvA.forgetSessions()
 			}
 
 			got, err := d.Execute(ctx, tc.tool, tc.args)

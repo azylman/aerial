@@ -388,3 +388,93 @@ func TestClientCallTool_DeadlineKeepsSessionAndReturnsPromptly(t *testing.T) {
 		t.Errorf("initialize count = %d, want 1 (session kept after caller timeout)", n)
 	}
 }
+
+func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		statusCode int
+		body       string
+		op         string
+	}{
+		{
+			name:       "CallTool reconnects on 404 with JSON-RPC error body",
+			statusCode: http.StatusNotFound,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Session not found"}}`,
+			op:         "call",
+		},
+		{
+			name:       "ListTools reconnects on 404 with JSON-RPC error body",
+			statusCode: http.StatusNotFound,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Session not found"}}`,
+			op:         "list",
+		},
+		{
+			name:       "CallTool reconnects on 400 with session JSON-RPC error body",
+			statusCode: http.StatusBadRequest,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Bad Request: No valid session ID provided"}}`,
+			op:         "call",
+		},
+		{
+			name:       "ListTools reconnects on 400 with session JSON-RPC error body",
+			statusCode: http.StatusBadRequest,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Bad Request: No valid session ID provided"}}`,
+			op:         "list",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var rejectOnce atomic.Bool
+			srv := mcp.NewServer(&mcp.Implementation{Name: "jsonrpc-stale-mcp", Version: "1.0"}, nil)
+			var inits atomic.Int32
+			srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+				return func(ctx context.Context, method string, req mcp.Request) (sdkResult mcp.Result, err error) {
+					if method == "initialize" {
+						inits.Add(1)
+					}
+					return next(ctx, method, req)
+				}
+			})
+			mcp.AddTool(srv, &mcp.Tool{Name: "echo", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Join(args.Parts, "\n")}}}, nil, nil
+			})
+			handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Mcp-Session-Id") != "" && r.Method == http.MethodPost && rejectOnce.CompareAndSwap(true, false) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.statusCode)
+					_, _ = w.Write([]byte(tc.body))
+					return
+				}
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(ts.Close)
+
+			c := NewClient(ts.URL, "test-client", ts.Client())
+			t.Cleanup(func() { _ = c.Close() })
+			ctx := context.Background()
+
+			// Prime the session.
+			if _, err := c.ListTools(ctx); err != nil {
+				t.Fatalf("prime ListTools() err = %v", err)
+			}
+			rejectOnce.Store(true)
+
+			if tc.op == "call" {
+				got, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"recovered"}})
+				if err != nil || got != "recovered" {
+					t.Fatalf("CallTool() = (%q, %v), want recovered", got, err)
+				}
+			} else {
+				tools, err := c.ListTools(ctx)
+				assertToolsResult(t, tools, err, []string{"echo"}, "")
+			}
+			if n := inits.Load(); n != 2 {
+				t.Errorf("initialize count = %d, want 2", n)
+			}
+		})
+	}
+}

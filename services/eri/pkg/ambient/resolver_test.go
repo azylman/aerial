@@ -371,7 +371,6 @@ func TestResolver_PrimeConfigured(t *testing.T) {
 	// 1. Nil resolver and nil config are safe no-ops
 	var nilResolver *Resolver
 	nilResolver.PrimeConfigured(context.Background())
-	require.NoError(t, nilResolver.Close())
 
 	rNilCfg := NewResolver(nil)
 	rNilCfg.PrimeConfigured(context.Background())

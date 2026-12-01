@@ -90,9 +90,6 @@ func (d *DefaultDispatcher) isAllowed(name string) bool {
 // records routes for allowed tools. Per-server discovery failures are logged
 // as warnings without failing Prime.
 func (d *DefaultDispatcher) Prime(ctx context.Context) error {
-	if d == nil {
-		return nil
-	}
 	g, gctx := errgroup.WithContext(ctx)
 	for _, srv := range d.servers {
 		g.Go(func() error {
@@ -117,9 +114,6 @@ func (d *DefaultDispatcher) Prime(ctx context.Context) error {
 // Execute invokes the named tool on the MCP server that provides it, performing
 // just-in-time tool discovery if the route has not yet been primed.
 func (d *DefaultDispatcher) Execute(ctx context.Context, name string, args map[string]any) (string, error) {
-	if d == nil {
-		return "", fmt.Errorf("mcp dispatcher is nil")
-	}
 	if !d.isAllowed(name) {
 		return "", fmt.Errorf("tool %q is not allowed", name)
 	}
@@ -165,9 +159,6 @@ func (d *DefaultDispatcher) discoverTool(ctx context.Context, name string) *mcpk
 
 // Close closes all underlying per-server MCP client sessions.
 func (d *DefaultDispatcher) Close() error {
-	if d == nil {
-		return nil
-	}
 	errs := make([]error, 0, len(d.servers))
 	for _, srv := range d.servers {
 		if err := srv.client.Close(); err != nil {
