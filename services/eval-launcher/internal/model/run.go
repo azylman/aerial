@@ -1,0 +1,131 @@
+package model
+
+import (
+	"errors"
+	"fmt"
+	"path"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const (
+	// MinTimeoutSeconds is the minimum allowed eval trial timeout.
+	MinTimeoutSeconds = 60
+	// MaxTimeoutSeconds is the maximum allowed eval trial timeout.
+	MaxTimeoutSeconds = 7200
+	// MaxLogTailLines is the maximum number of log lines returned by GET /runs/{id}.
+	MaxLogTailLines = 500
+
+	specPrefix = "evals/specs/"
+)
+
+var (
+	runIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,40}$`)
+	modelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`)
+	specPattern  = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
+	skillPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+
+	validEngines = map[string]struct{}{
+		"agy":    {},
+		"claude": {},
+		"codex":  {},
+		"muse":   {},
+	}
+
+	validModes = map[string]struct{}{
+		"control":   {},
+		"treatment": {},
+	}
+
+	validGraders = map[string]struct{}{
+		"":            {},
+		"pulse-chaos": {},
+		"forge-chaos": {},
+	}
+)
+
+// RunRequest defines the strictly validated parameters accepted by POST /runs.
+type RunRequest struct {
+	RunID          string `json:"run_id"`
+	Engine         string `json:"engine"`
+	Mode           string `json:"mode"`
+	Model          string `json:"model,omitempty"`
+	Spec           string `json:"spec"`
+	Skill          string `json:"skill,omitempty"`
+	Grader         string `json:"grader,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+}
+
+// RunStatus represents the current lifecycle state of an eval Job.
+type RunStatus struct {
+	RunID        string     `json:"run_id"`
+	JobName      string     `json:"job_name"`
+	Phase        string     `json:"phase"`
+	PodName      string     `json:"pod_name,omitempty"`
+	StartedAt    *time.Time `json:"started_at,omitempty"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
+	ArtifactsDir string     `json:"artifacts_dir"`
+	LogTail      string     `json:"log_tail,omitempty"`
+}
+
+// ValidateRunID checks that id is a DNS-label safe eval run identifier.
+func ValidateRunID(id string) error {
+	if !runIDPattern.MatchString(id) || strings.HasSuffix(id, "-") {
+		return fmt.Errorf("invalid run_id %q: must match ^[a-z0-9][a-z0-9-]{0,40}$ and not end with '-'", id)
+	}
+	return nil
+}
+
+// Validate enforces strict enum, regex, and path-containment constraints on RunRequest.
+func (r RunRequest) Validate() error {
+	if err := ValidateRunID(r.RunID); err != nil {
+		return err
+	}
+	if _, ok := validEngines[r.Engine]; !ok {
+		return fmt.Errorf("invalid engine %q: must be one of agy, claude, codex, muse", r.Engine)
+	}
+	if _, ok := validModes[r.Mode]; !ok {
+		return fmt.Errorf("invalid mode %q: must be control or treatment", r.Mode)
+	}
+	if r.Model != "" {
+		if !modelPattern.MatchString(r.Model) || strings.Contains(r.Model, "..") {
+			return fmt.Errorf("invalid model %q", r.Model)
+		}
+	}
+	if err := validateSpec(r.Spec); err != nil {
+		return err
+	}
+	if r.Skill != "" {
+		if !skillPattern.MatchString(r.Skill) || strings.Contains(r.Skill, "..") {
+			return fmt.Errorf("invalid skill %q: must be a plain directory name", r.Skill)
+		}
+	}
+	if _, ok := validGraders[r.Grader]; !ok {
+		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, or forge-chaos", r.Grader)
+	}
+	if r.TimeoutSeconds < MinTimeoutSeconds || r.TimeoutSeconds > MaxTimeoutSeconds {
+		return fmt.Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)
+	}
+	return nil
+}
+
+func validateSpec(spec string) error {
+	if spec == "" {
+		return errors.New("spec is required")
+	}
+	if strings.HasPrefix(spec, "/") || strings.Contains(spec, "\\") {
+		return fmt.Errorf("invalid spec %q: must be a relative path under %s", spec, specPrefix)
+	}
+	if !specPattern.MatchString(spec) {
+		return fmt.Errorf("invalid spec %q: contains disallowed characters", spec)
+	}
+	if strings.Contains(spec, "..") {
+		return fmt.Errorf("invalid spec %q: path traversal is not allowed", spec)
+	}
+	cleaned := path.Clean(spec)
+	if cleaned != spec || !strings.HasPrefix(cleaned, specPrefix) || len(cleaned) <= len(specPrefix) {
+		return fmt.Errorf("invalid spec %q: must be a clean relative path under %s", spec, specPrefix)
+	}
+	return nil
+}

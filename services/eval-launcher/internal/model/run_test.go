@@ -1,0 +1,135 @@
+package model_test
+
+import (
+	"testing"
+
+	"github.com/azylman/aerial/services/eval-launcher/internal/model"
+)
+
+func TestRunRequestValidate_Valid(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		req  model.RunRequest
+	}{
+		{
+			name: "full request",
+			req: model.RunRequest{
+				RunID:          "run-2026-01",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Model:          "claude-sonnet-4-6",
+				Spec:           "evals/specs/pulse/requirements.md",
+				Skill:          "system-design-resilience",
+				Grader:         "pulse-chaos",
+				TimeoutSeconds: 1800,
+			},
+		},
+		{
+			name: "minimal request without optional fields",
+			req: model.RunRequest{
+				RunID:          "run-2026-02",
+				Engine:         "agy",
+				Mode:           "control",
+				Spec:           "evals/specs/pulse/requirements.md",
+				TimeoutSeconds: 60,
+			},
+		},
+		{
+			name: "codex with forge-chaos and max timeout",
+			req: model.RunRequest{
+				RunID:          "run-2026-03",
+				Engine:         "codex",
+				Mode:           "control",
+				Spec:           "evals/specs/forge/requirements.md",
+				Grader:         "forge-chaos",
+				TimeoutSeconds: 7200,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := tc.req.Validate(); err != nil {
+				t.Fatalf("Validate() unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestRunRequestValidate_Invalid(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		req  model.RunRequest
+	}{
+		{
+			name: "run_id uppercase",
+			req:  model.RunRequest{RunID: "Run-1", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "run_id trailing hyphen",
+			req:  model.RunRequest{RunID: "run-1-", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "run_id too long",
+			req:  model.RunRequest{RunID: "a12345678901234567890123456789012345678901", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "invalid engine",
+			req:  model.RunRequest{RunID: "run-01", Engine: "bash", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "invalid mode",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "canary", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "model shell metacharacter",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Model: "claude;rm -rf /", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "spec leading slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "/evals/specs/pulse/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "spec traversal",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/../../etc/passwd", TimeoutSeconds: 600},
+		},
+		{
+			name: "spec outside evals/specs",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/other/requirements.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "spec shell metacharacter",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/$(whoami).md", TimeoutSeconds: 600},
+		},
+		{
+			name: "skill with slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", Skill: "../secrets", TimeoutSeconds: 600},
+		},
+		{
+			name: "invalid grader",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", Grader: "sh", TimeoutSeconds: 600},
+		},
+		{
+			name: "timeout below minimum",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 59},
+		},
+		{
+			name: "timeout above maximum",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 7201},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := tc.req.Validate(); err == nil {
+				t.Fatalf("Validate() = nil, want error")
+			}
+		})
+	}
+}

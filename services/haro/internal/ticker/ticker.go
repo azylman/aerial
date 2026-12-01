@@ -633,11 +633,6 @@ func (t *Ticker) SetRestateConfig(port, ingressURL, adminURL, advertiseURL strin
 	t.advertiseURL = strings.TrimRight(strings.TrimSpace(advertiseURL), "/")
 }
 
-// RegisterDeployment registers advertiseURL with the Restate admin deployments endpoint.
-func RegisterDeployment(ctx context.Context, adminURL, advertiseURL string, client *http.Client) error {
-	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
-}
-
 // scheduleArm is one schedule tick the startup backfill arms.
 type scheduleArm struct {
 	scheduleType string
@@ -824,7 +819,7 @@ func (t *Ticker) ensureRegisteredAndBackfilled(ctx context.Context) bool {
 	}
 	if !t.restateRegistered {
 		regCtx, regCancel := context.WithTimeout(ctx, startupAttemptTimeout)
-		err := RegisterDeployment(regCtx, t.adminURL, t.advertiseURL, t.httpClient)
+		err := restatekit.RegisterDeployment(regCtx, t.httpClient, t.adminURL, t.advertiseURL)
 		regCancel()
 		if err != nil {
 			log.Printf("[Haro Ticker] warning: failed to register deployment with restate admin: %v", err)
