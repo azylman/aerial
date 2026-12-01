@@ -242,6 +242,11 @@ func TestRunMatrix_FullFourEngineNoFastFail(t *testing.T) {
 			pollCount[runID]++
 			n := pollCount[runID]
 			mu.Unlock()
+			if n == 1 && strings.HasSuffix(runID, "-agy") {
+				// Transient 500 on first poll for agy must be retried.
+				http.Error(w, "temporary error", http.StatusInternalServerError)
+				return
+			}
 			phase := "Running"
 			if n >= 2 {
 				if strings.HasSuffix(runID, "-codex") {
@@ -297,9 +302,61 @@ func TestRunMatrix_FullFourEngineNoFastFail(t *testing.T) {
 	}
 	mu.Lock()
 	delCount := len(deleted)
+	assertMatrixRequests(t, created, res)
 	mu.Unlock()
 	if delCount != 4 {
 		t.Fatalf("expected 4 cleanup DELETE calls, got %d", delCount)
+	}
+}
+
+func assertMatrixRequests(t *testing.T, created map[string]LauncherRunRequest, res MatrixResult) {
+	t.Helper()
+	for _, eng := range DefaultEngines {
+		req, ok := created[eng]
+		if !ok {
+			t.Fatalf("missing POST /runs request for engine %s", eng)
+		}
+		if req.GitRef != "eval/cand-1" || req.Skill != "demo" || req.Grader != "pulse-chaos" ||
+			req.Spec != "evals/specs/demo.md" || req.Mode != "treatment" || req.TimeoutSec != 1800 {
+			t.Fatalf("unexpected POST /runs request for %s: %+v", eng, req)
+		}
+		wantDir := "/data/eval-artifacts/group/cand-1-" + eng
+		if res.ArtifactDirs[eng] != wantDir {
+			t.Fatalf("ArtifactDirs[%s] = %q, want %q", eng, res.ArtifactDirs[eng], wantDir)
+		}
+	}
+}
+
+func TestRunMatrix_JoinsCleanupErrorsOnFailure(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "evolve-agy", Phase: "Running"})
+		case http.MethodGet:
+			http.Error(w, "not found", http.StatusNotFound)
+		case http.MethodDelete:
+			http.Error(w, "delete failed", http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewLauncherClient(srv.URL, srv.Client())
+	client.pollMin = time.Microsecond
+	client.pollMax = 2 * time.Microsecond
+
+	_, err := RunMatrix(context.Background(), client, MatrixConfig{
+		Spec:    "evals/specs/demo.md",
+		Engines: []string{"agy"},
+		Cleanup: true,
+	})
+	if err == nil {
+		t.Fatal("expected joined error on poll + cleanup failure")
+	}
+	if !strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "delete evolve-agy") {
+		t.Fatalf("expected both poll 404 and cleanup error in joined error, got %v", err)
 	}
 }
 

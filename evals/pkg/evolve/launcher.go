@@ -24,7 +24,28 @@ const (
 	defaultCleanupTimeout      = 10 * time.Second
 	defaultMatrixTimeoutSec    = 1800
 	maxRunIDLen                = 41
+	maxConsecutivePollErrors   = 5
 )
+
+type launcherHTTPError struct {
+	op         string
+	statusCode int
+	msg        string
+}
+
+func (e *launcherHTTPError) Error() string {
+	return fmt.Sprintf("%s returned %d: %s", e.op, e.statusCode, e.msg)
+}
+
+func isTransientPollError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return false
+	}
+	if httpErr, ok := errors.AsType[*launcherHTTPError](err); ok {
+		return httpErr.statusCode >= http.StatusInternalServerError
+	}
+	return true
+}
 
 // DefaultEngines lists the full four-engine evaluation matrix.
 var DefaultEngines = []string{"agy", "claude", "codex", "muse"}
@@ -152,21 +173,28 @@ func (c *LauncherClient) DeleteRun(ctx context.Context, runID string) error {
 	return nil
 }
 
-// WaitRun polls GET /runs/{id} with bounded exponential backoff until a terminal phase is reached.
+// WaitRun polls GET /runs/{id} with bounded exponential backoff until a terminal phase is reached,
+// retrying transient transport and 5xx errors up to maxConsecutivePollErrors times.
 func (c *LauncherClient) WaitRun(ctx context.Context, runID string) (LauncherRunStatus, error) {
 	delay := c.pollMin
 	if delay <= 0 {
 		delay = defaultPollMin
 	}
 	maxDelay := max(c.pollMax, delay)
+	consecutiveErrs := 0
 
 	for {
 		status, err := c.GetRun(ctx, runID)
 		if err != nil {
-			return LauncherRunStatus{}, err
-		}
-		if status.IsTerminal() {
-			return status, nil
+			consecutiveErrs++
+			if !isTransientPollError(err) || consecutiveErrs >= maxConsecutivePollErrors {
+				return LauncherRunStatus{}, err
+			}
+		} else {
+			consecutiveErrs = 0
+			if status.IsTerminal() {
+				return status, nil
+			}
 		}
 
 		timer := time.NewTimer(delay)
@@ -177,10 +205,7 @@ func (c *LauncherClient) WaitRun(ctx context.Context, runID string) (LauncherRun
 		case <-timer.C:
 		}
 
-		delay *= 2
-		if delay > maxDelay {
-			delay = maxDelay
-		}
+		delay = min(delay*2, maxDelay)
 	}
 }
 
@@ -190,7 +215,7 @@ func readLauncherError(op string, resp *http.Response) error {
 	if err != nil || msg == "" {
 		msg = resp.Status
 	}
-	return fmt.Errorf("%s returned %d: %s", op, resp.StatusCode, msg)
+	return &launcherHTTPError{op: op, statusCode: resp.StatusCode, msg: msg}
 }
 
 // MatrixConfig configures a parallel multi-engine evaluation matrix run.
@@ -250,8 +275,11 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 		ArtifactDirs: make(map[string]string, len(engines)),
 	}
 
-	var mu sync.Mutex
-	g, gctx := errgroup.WithContext(ctx)
+	var (
+		mu      sync.Mutex
+		runErrs []error
+		g       errgroup.Group
+	)
 	g.SetLimit(maxConc)
 
 	for _, engine := range engines {
@@ -268,16 +296,22 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 				TimeoutSec: timeoutSec,
 			}
 
-			if _, err := client.CreateRun(gctx, req); err != nil {
-				return fmt.Errorf("create run for engine %s: %w", engine, err)
+			if _, err := client.CreateRun(ctx, req); err != nil {
+				mu.Lock()
+				runErrs = append(runErrs, fmt.Errorf("create run for engine %s: %w", engine, err))
+				mu.Unlock()
+				return nil
 			}
 			if cfg.Cleanup {
 				defer cleanupMatrixRun(ctx, client, runID, engine, &mu, &res)
 			}
 
-			status, err := client.WaitRun(gctx, runID)
+			status, err := client.WaitRun(ctx, runID)
 			if err != nil {
-				return fmt.Errorf("wait run for engine %s: %w", engine, err)
+				mu.Lock()
+				runErrs = append(runErrs, fmt.Errorf("wait run for engine %s: %w", engine, err))
+				mu.Unlock()
+				return nil
 			}
 
 			mu.Lock()
@@ -290,8 +324,14 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 		})
 	}
 
-	if err := g.Wait(); err != nil {
-		return MatrixResult{}, err
+	if waitErr := g.Wait(); waitErr != nil {
+		runErrs = append(runErrs, waitErr)
+	}
+	if len(runErrs) > 0 {
+		for eng, msg := range res.CleanupErrors {
+			runErrs = append(runErrs, fmt.Errorf("cleanup engine %s: %s", eng, msg))
+		}
+		return MatrixResult{}, errors.Join(runErrs...)
 	}
 	return res, nil
 }

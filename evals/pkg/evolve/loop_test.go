@@ -15,14 +15,12 @@ import (
 )
 
 type fakeProposer struct {
-	out   ProposalOutput
-	err   error
-	calls int
-	last  ProposalInput
+	out  ProposalOutput
+	err  error
+	last ProposalInput
 }
 
 func (f *fakeProposer) Propose(_ context.Context, input ProposalInput) (ProposalOutput, error) {
-	f.calls++
 	f.last = input
 	return f.out, f.err
 }
@@ -222,11 +220,28 @@ func TestRoundRunner_RunRound_AcceptedAndParetoUpdate(t *testing.T) {
 	if len(res.Frontier.FrontierIDs) != 1 || res.Frontier.FrontierIDs[0] != "cand-1796119200" {
 		t.Fatalf("expected new candidate to dominate base, got frontier %+v", res.Frontier)
 	}
+	assertProposerInput(t, prop.last)
 	mu.Lock()
 	gotLaunched := len(launched)
 	mu.Unlock()
 	if gotLaunched != 2 {
 		t.Fatalf("expected 2 launched engines, got %d", gotLaunched)
+	}
+}
+
+func assertProposerInput(t *testing.T, in ProposalInput) {
+	t.Helper()
+	if in.SkillName != "demo" || in.Spec != "evals/specs/demo.md" || len(in.Engines) != 2 {
+		t.Fatalf("unexpected proposer input metadata: %+v", in)
+	}
+	if in.BaselineSummary.EngineScores["agy"].PassedCount != 7 {
+		t.Fatalf("expected agy baseline score 7 in proposer input, got %+v", in.BaselineSummary.EngineScores)
+	}
+	if len(in.Ledger) != 1 || in.Ledger[0].ID != "base" {
+		t.Fatalf("expected seeded base record in proposer input ledger, got %+v", in.Ledger)
+	}
+	if len(in.Frontier.FrontierIDs) != 1 || in.Frontier.FrontierIDs[0] != "base" {
+		t.Fatalf("expected base in proposer input frontier, got %+v", in.Frontier)
 	}
 }
 

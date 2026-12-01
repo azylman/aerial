@@ -259,9 +259,18 @@ func TestRun_RunRound(t *testing.T) {
 		t.Fatalf("write grade: %v", err)
 	}
 
+	var (
+		postedReq   evolve.LauncherRunRequest
+		proposerBin string
+		proposerArg []string
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			if err := json.NewDecoder(r.Body).Decode(&postedReq); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
 		case r.Method == http.MethodGet:
@@ -284,7 +293,9 @@ func TestRun_RunRound(t *testing.T) {
 		"-engines", "agy",
 		"-proposer-cmd", "fake-proposer --flag",
 		"-timeout", "600",
-	}, &stdout, &stderr, func(string, ...string) evolve.Proposer {
+	}, &stdout, &stderr, func(cmd string, args ...string) evolve.Proposer {
+		proposerBin = cmd
+		proposerArg = args
 		return stubProposer{out: evolve.ProposalOutput{
 			CandidateID: "c1",
 			Hypothesis:  "improve clarity",
@@ -295,6 +306,7 @@ func TestRun_RunRound(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
 	}
+	assertRunRoundWiring(t, proposerBin, proposerArg, postedReq)
 
 	var res evolve.RoundResult
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
@@ -316,5 +328,16 @@ func TestRun_RunRound(t *testing.T) {
 		"-proposer-cmd", "/nonexistent-proposer-binary-xyz",
 	}, strings.NewReader(""), &stdout, &stderr); code != 1 {
 		t.Fatalf("expected exit 1 for failing proposer command, got %d", code)
+	}
+}
+
+func assertRunRoundWiring(t *testing.T, proposerBin string, proposerArg []string, postedReq evolve.LauncherRunRequest) {
+	t.Helper()
+	if proposerBin != "fake-proposer" || len(proposerArg) != 1 || proposerArg[0] != "--flag" {
+		t.Fatalf("unexpected proposer cmd=%q args=%v", proposerBin, proposerArg)
+	}
+	if postedReq.Engine != "agy" || postedReq.Spec != "evals/specs/demo.md" || postedReq.Skill != "demo" ||
+		postedReq.GitRef != "eval/c1" || postedReq.TimeoutSec != 600 {
+		t.Fatalf("unexpected posted LauncherRunRequest: %+v", postedReq)
 	}
 }
