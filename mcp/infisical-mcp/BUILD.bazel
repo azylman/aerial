@@ -1,0 +1,21 @@
+load("//build:node_test.bzl", "node_test")
+
+exports_files([
+    "entrypoint.js",
+    "standby.js",
+])
+
+node_test(
+    name = "entrypoint_test",
+    chdir = "mcp/infisical-mcp",
+    checks = [
+        "entrypoint.js",
+        "standby.js",
+    ],
+    data = [
+        "entrypoint.js",
+        "entrypoint.test.js",
+        "standby.js",
+    ],
+    tests = ["entrypoint.test.js"],
+)

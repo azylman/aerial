@@ -411,7 +411,7 @@ oci_push(
 pkg_tar(
     name = "infisical_mcp_entrypoint_layer",
     files = {
-        "//:mcp/infisical-mcp/entrypoint.sh": "usr/local/bin/entrypoint.sh",
+        "//mcp/infisical-mcp:entrypoint.js": "usr/local/bin/entrypoint.js",
     },
     mode = "0755",
 )
@@ -419,7 +419,7 @@ pkg_tar(
 pkg_tar(
     name = "infisical_mcp_standby_layer",
     files = {
-        "//:mcp/infisical-mcp/standby.js": "usr/local/bin/standby.js",
+        "//mcp/infisical-mcp:standby.js": "usr/local/bin/standby.js",
     },
     mode = "0644",
 )
@@ -427,7 +427,10 @@ pkg_tar(
 oci_image(
     name = "infisical-mcp",
     base = "@infisical_mcp_base",
-    cmd = ["/usr/local/bin/entrypoint.sh"],
+    cmd = [
+        "node",
+        "/usr/local/bin/entrypoint.js",
+    ],
     entrypoint = [
         "/sbin/tini",
         "--",
