@@ -720,6 +720,88 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 	}
 }
 
+func TestFlow_HandleConflictRemediationTurnEnded(t *testing.T) {
+	t.Parallel()
+	const (
+		head       = "abcdef1234567"
+		openPR     = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567","ref":"feat/aerial-pr-c1-123456"}}`
+		movedPR    = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321","ref":"feat/aerial-pr-c1-123456"}}`
+		closedPR   = `{"state":"closed","merged":false,"head":{"sha":"abcdef1234567"}}`
+		pauseFail  = "c1:" + ConflictRemediationNoOutcomeReason
+		pauseMsg   = "🛑 [aerial#42] Conflict remediation turn ended without pushing a new commit or calling fail_chunk. Chunk paused for a decision."
+		pauseNote  = "Conflict remediation turn ended without an outcome — awaiting a decision"
+		resumeNote = "Chunk 1 conflict remediation turn ended without an outcome — automatic resume dispatched"
+	)
+	initialID := executor.ConflictRemediationDispatchID("c1", head)
+	resumeID := executor.ConflictRemediationResumeDispatchID("c1", head)
+	shaLessID := executor.ConflictRemediationDispatchID("c1", "")
+	shaLessResumeID := executor.ConflictRemediationResumeDispatchID("c1", "")
+	conflictChunk := model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusConflict, PRNumber: 42, HeadSHA: head}
+	tests := []struct {
+		name               string
+		dispatchID         string
+		chunk              model.VanadisChunk
+		quiet              bool
+		dispatchErr        error
+		prStatus           int
+		prBody             string
+		wantErr            bool
+		wantFailed         []string
+		wantMsg            string
+		wantCancel         string
+		wantWidget         string
+		wantResumeDispatch bool
+	}{
+		{name: "initial turn on same head dispatches automatic resume", dispatchID: initialID, chunk: conflictChunk, prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "sha-less initial turn on same head dispatches automatic resume", dispatchID: shaLessID, chunk: conflictChunk, prStatus: 200, prBody: openPR, wantWidget: resumeNote, wantResumeDispatch: true},
+		{name: "resume dispatch error stays retryable without pausing", dispatchID: initialID, chunk: conflictChunk, dispatchErr: errors.New("eri unavailable"), prStatus: 200, prBody: openPR, wantErr: true},
+		{name: "resume turn on same head pauses with alert and banner", dispatchID: resumeID, chunk: conflictChunk, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "sha-less resume turn on same head pauses", dispatchID: shaLessResumeID, chunk: conflictChunk, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantMsg: pauseMsg, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "quiet build resume turn pauses without alert", dispatchID: resumeID, chunk: conflictChunk, quiet: true, prStatus: 200, prBody: openPR, wantFailed: []string{pauseFail}, wantCancel: "c1", wantWidget: pauseNote},
+		{name: "initial turn head moved is a no-op", dispatchID: initialID, chunk: conflictChunk, prStatus: 200, prBody: movedPR},
+		{name: "resume turn head moved is a no-op", dispatchID: resumeID, chunk: conflictChunk, prStatus: 200, prBody: movedPR},
+		{name: "sha-less turn head moved is a no-op", dispatchID: shaLessID, chunk: conflictChunk, prStatus: 200, prBody: movedPR},
+		{name: "closed pr is a no-op", dispatchID: resumeID, chunk: conflictChunk, prStatus: 200, prBody: closedPR},
+		{name: "github outage stays retryable", dispatchID: initialID, chunk: conflictChunk, prStatus: 500, prBody: `{}`, wantErr: true},
+		{name: "chunk not in conflict status is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Repo: "aerial", Status: statusFailed, PRNumber: 42}},
+		{name: "chunk without pr is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c1", BuildID: "b1", Status: statusConflict}},
+		{name: "other chunk dispatch is a no-op", dispatchID: executor.ConflictRemediationDispatchID("c2", head), chunk: conflictChunk},
+		{name: "unknown chunk is a no-op", dispatchID: resumeID, chunk: model.VanadisChunk{ID: "c9", BuildID: "b1"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			api := newMockTurnEndedServer(t, tc.prStatus, tc.prBody, "", 0, "")
+			t.Cleanup(api.Close)
+			eri := &eritest.Client{DispatchErr: tc.dispatchErr}
+			exec := executor.NewExecutor(t.TempDir(), eri, nil, "token", "example-owner", api.Client())
+			exec.GitHubAPIURL = api.URL
+			spy := &checkStatusSpyStore{chunks: []model.VanadisChunk{tc.chunk}, quiet: tc.quiet}
+			err := NewFlow(spy, exec).HandleConflictRemediationTurnEnded(context.Background(), "b1", "c1", tc.dispatchID)
+			assert.Equal(t, tc.wantErr, err != nil, err)
+			assert.Equal(t, tc.wantFailed, spy.failed)
+			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
+			assert.Equal(t, tc.wantCancel, eri.LastCancel)
+			if tc.wantResumeDispatch {
+				require.NotNil(t, eri.LastDispatch)
+				assert.Equal(t, resumeID, eri.LastDispatch.ID)
+				assert.False(t, eri.LastDispatch.SkipIfActive)
+				assert.Contains(t, eri.LastDispatch.Prompt, "[VANADIS CONFLICT REMEDIATION AUTOMATIC RESUME]")
+				assert.Contains(t, eri.LastDispatch.Prompt, "--branch feat/aerial-pr-c1-123456")
+				assert.Contains(t, eri.LastDispatch.Prompt, resumeID)
+			} else if tc.dispatchErr == nil {
+				assert.Nil(t, eri.LastDispatch)
+			}
+			if tc.wantWidget == "" {
+				assert.Nil(t, eri.LastUpsertCard)
+				return
+			}
+			require.NotNil(t, eri.LastUpsertCard)
+			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
+		})
+	}
+}
+
 func TestFlow_PauseChunk_SyncsAllChunks(t *testing.T) {
 	t.Parallel()
 	threeChunks := []model.VanadisChunk{

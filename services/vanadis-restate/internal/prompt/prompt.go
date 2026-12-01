@@ -222,7 +222,42 @@ The original chunk instructions follow.
 func FormatConflictPrompt(ev prwire.PRLifecycleEvent) string {
 	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(ev.Repo), "aerial")
 	cleanBranch := strutil.FirstNonEmpty(strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/"), "<branch>")
-	return fmt.Sprintf("Merge conflict detected on PR #%d on %s (branch: %s, head: %s). Please check out the branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s', merge origin/main to resolve conflicts, verify locally, and push to update the PR via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", ev.PRNumber, ev.Repo, cleanBranch, ev.HeadSHA, shortRepo, cleanBranch)
+	return fmt.Sprintf("Merge conflict detected on PR #%d on %s (branch: %s, head: %s). Please check out the branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s', merge origin/main to resolve conflicts, verify locally, and push to update the PR via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push'). If the PR is superseded or the conflict cannot be resolved, call fail_chunk with the reason instead of ending the turn silently.", ev.PRNumber, ev.Repo, cleanBranch, ev.HeadSHA, shortRepo, cleanBranch)
+}
+
+// FormatConflictRemediationResumePrompt builds a self-contained resume prompt
+// for a conflict-remediation turn that ended without pushing a new commit or
+// calling fail_chunk.
+func FormatConflictRemediationResumePrompt(chunk model.VanadisChunk, headSHA, branch, dispatchID string) string {
+	chunkID := strings.TrimSpace(chunk.ID)
+	repo := strutil.FirstNonEmpty(strings.TrimSpace(chunk.Repo), "aerial")
+	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(repo), "aerial")
+	cleanHead := strutil.FirstNonEmpty(strings.TrimSpace(headSHA), strings.TrimSpace(chunk.HeadSHA), "<head_sha>")
+	cleanBranch := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	cleanDispatchID := strings.TrimSpace(dispatchID)
+
+	failChunk := fmt.Sprintf("call fail_chunk(chunk_id=%s, dispatch_id=%s, reason=\"BLOCKED: <reason and the decision needed>\") and then end the turn", chunkID, cleanDispatchID)
+	prHeader := fmt.Sprintf("PR: #%d on %s (head commit: %s)", chunk.PRNumber, repo, cleanHead)
+	checkoutAndSubmit := fmt.Sprintf("Look up the PR's head branch via 'curl -fsSL http://127.0.0.1:4028/internal/github-api/repos/<owner>/%s/pulls/%d' (read head.ref), check it out via '/share/aerial/scripts/aerial-pr.sh init %s --branch <head_ref>', merge origin/main to resolve conflicts, and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo, chunk.PRNumber, shortRepo)
+	if cleanBranch != "" {
+		prHeader = fmt.Sprintf("PR: #%d on %s (branch: %s, head commit: %s)", chunk.PRNumber, repo, cleanBranch, cleanHead)
+		checkoutAndSubmit = fmt.Sprintf("Check out the PR branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s', merge origin/main to resolve conflicts, and push verified updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", shortRepo, cleanBranch)
+	}
+
+	return fmt.Sprintf(`[VANADIS CONFLICT REMEDIATION AUTOMATIC RESUME]
+Your previous conflict-remediation turn for chunk %s ended without pushing a new commit to the PR branch or calling fail_chunk. This is the single automatic resume before pausing the chunk for human review.
+
+%s
+Chunk ID: %s
+Dispatch ID: %s
+
+Instructions:
+1. %s
+2. Run verification in the foreground and wait for it to finish (never end the turn while a background command is still running).
+3. End this turn with exactly one machine-visible outcome:
+   - (1) Resolve the merge conflicts and push a verified commit to the PR branch via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"'.
+   - (2) When the PR is superseded/obsolete on main or the conflict cannot be resolved, %s.`,
+		chunkID, prHeader, chunkID, cleanDispatchID, checkoutAndSubmit, failChunk)
 }
 
 // FormatDeployFailureBanner formats the chunk banner when deployment or git sync fails.
