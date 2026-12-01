@@ -29,7 +29,7 @@ for f in "${CHANGED_FILES[@]}"; do
 done
 for ent in "${DOCKER_CFG[@]}"; do
     IFS=":" read -r s _ _ df_f brepo <<< "$ent"
-    for f in "${CHANGED_FILES[@]}"; do { [ "$f" = "$df_f" ] || [ "$f" = ".dockerignore" ]; } && { D_TRIG["$s"]="true"; AFF["$s"]="true"; SEL["$s"]="true"; break; }; done
+    for f in "${CHANGED_FILES[@]}"; do { [ "$f" = "$df_f" ] || [ "$f" = "${df_f}.dockerignore" ] || [ "$f" = ".dockerignore" ]; } && { D_TRIG["$s"]="true"; AFF["$s"]="true"; SEL["$s"]="true"; break; }; done
     if [ "${D_TRIG[$s]}" != "true" ] && [ -n "${brepo:-}" ] && [ -f "$REPO_ROOT/$df_f" ]; then
         act_sha=$(sha256sum "$REPO_ROOT/$df_f" | awk '{print $1}')
         rec_sha=$(awk -v r="$brepo" '/base_dockerfile_sha256:/ {for(i=1;i<=NF;i++) if($i ~ /^[0-9a-f]{64}$/) sha=$i} $0 ~ "name = \"" r "\"" {print sha; exit}' "$REPO_ROOT/MODULE.bazel")
