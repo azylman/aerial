@@ -1,0 +1,370 @@
+package evolve
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// DefaultMaxTranscriptBytes bounds transcript excerpts when callers pass <= 0.
+const DefaultMaxTranscriptBytes = 64 * 1024
+
+// EngineScore captures the normalized evaluation metrics for a single engine trial.
+type EngineScore struct {
+	Engine            string   `json:"engine"`
+	PassedCount       int      `json:"passed_count"`
+	FailedCount       int      `json:"failed_count"`
+	TotalScenarios    int      `json:"total_scenarios"`
+	SkillLoaded       bool     `json:"skill_loaded"`
+	ReplayPassed      bool     `json:"replay_passed"`
+	DurationMS        int64    `json:"duration_ms"`
+	InputTokens       int64    `json:"input_tokens"`
+	OutputTokens      int64    `json:"output_tokens"`
+	CacheReadTokens   int64    `json:"cache_read_tokens"`
+	FailedScenarioIDs []string `json:"failed_scenario_ids,omitempty"`
+}
+
+// TrialUsage mirrors the token usage block emitted in trial-result.json.
+type TrialUsage struct {
+	InputTokens     int64 `json:"input_tokens"`
+	OutputTokens    int64 `json:"output_tokens"`
+	ThinkingTokens  int64 `json:"thinking_tokens"`
+	CacheReadTokens int64 `json:"cache_read_tokens"`
+	TotalTokens     int64 `json:"total_tokens"`
+}
+
+// TrialResult mirrors trial-result.json produced by eval-runner.
+type TrialResult struct {
+	Engine      string     `json:"engine"`
+	Mode        string     `json:"mode"`
+	Model       string     `json:"model"`
+	DurationMS  int64      `json:"duration_ms"`
+	ExitCode    int        `json:"exit_code"`
+	SkillSHA    string     `json:"skill_sha"`
+	SkillLoaded bool       `json:"skill_loaded"`
+	Usage       TrialUsage `json:"usage"`
+	Error       string     `json:"error,omitempty"`
+}
+
+// ScenarioResult mirrors an individual scenario entry in grade.json or chaos-report.json.
+type ScenarioResult struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Passed     bool   `json:"passed"`
+	DurationMS int64  `json:"duration_ms"`
+	Detail     string `json:"detail,omitempty"`
+}
+
+// GradeReport mirrors grade.json (or legacy chaos-report.json).
+type GradeReport struct {
+	Spec        string           `json:"spec"`
+	Passed      bool             `json:"passed"`
+	PassedCount int              `json:"passed_count"`
+	FailedCount int              `json:"failed_count"`
+	DurationMS  int64            `json:"duration_ms"`
+	Scenarios   []ScenarioResult `json:"scenarios"`
+}
+
+// TrialSummary aggregates all loaded artifacts for a single <engine>-<mode> trial directory.
+type TrialSummary struct {
+	DirName           string       `json:"dir_name"`
+	Engine            string       `json:"engine"`
+	Mode              string       `json:"mode"`
+	Result            TrialResult  `json:"result"`
+	Grade             *GradeReport `json:"grade,omitempty"`
+	GradeSource       string       `json:"grade_source,omitempty"`
+	DesignDoc         string       `json:"design_doc,omitempty"`
+	TranscriptExcerpt string       `json:"transcript_excerpt,omitempty"`
+	Score             EngineScore  `json:"score"`
+}
+
+// RunGroupSummary aggregates all trials and per-engine scores in a run-group directory.
+type RunGroupSummary struct {
+	Dir          string                 `json:"dir"`
+	Trials       []TrialSummary         `json:"trials"`
+	EngineScores map[string]EngineScore `json:"engine_scores"`
+}
+
+// LoadRunGroup scans <engine>-<mode> subdirectories in dir and loads trial artifacts.
+func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
+	if strings.TrimSpace(dir) == "" {
+		return RunGroupSummary{}, errors.New("run group directory is required")
+	}
+	if maxTranscriptBytes <= 0 {
+		maxTranscriptBytes = DefaultMaxTranscriptBytes
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return RunGroupSummary{}, fmt.Errorf("read run group dir %q: %w", dir, err)
+	}
+
+	summary := RunGroupSummary{
+		Dir:          dir,
+		EngineScores: make(map[string]EngineScore),
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		dirEngine, dirMode, ok := splitTrialDirName(entry.Name())
+		if !ok {
+			continue
+		}
+
+		trial, err := loadTrialDir(filepath.Join(dir, entry.Name()), entry.Name(), dirEngine, dirMode, maxTranscriptBytes)
+		if err != nil {
+			return RunGroupSummary{}, err
+		}
+		summary.Trials = append(summary.Trials, trial)
+		summary.EngineScores[trial.Engine] = trial.Score
+	}
+
+	slices.SortFunc(summary.Trials, func(a, b TrialSummary) int {
+		if c := strings.Compare(a.Engine, b.Engine); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.Mode, b.Mode); c != 0 {
+			return c
+		}
+		return strings.Compare(a.DirName, b.DirName)
+	})
+
+	return summary, nil
+}
+
+func splitTrialDirName(name string) (engine, mode string, ok bool) {
+	idx := strings.LastIndex(name, "-")
+	if idx <= 0 || idx >= len(name)-1 {
+		return "", "", false
+	}
+	return name[:idx], name[idx+1:], true
+}
+
+func loadTrialDir(trialPath, dirName, dirEngine, dirMode string, maxTranscriptBytes int) (TrialSummary, error) {
+	var res TrialResult
+	resultPath := filepath.Join(trialPath, "trial-result.json")
+	if data, err := os.ReadFile(resultPath); err == nil {
+		if uErr := json.Unmarshal(data, &res); uErr != nil {
+			return TrialSummary{}, fmt.Errorf("parse %s: %w", resultPath, uErr)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return TrialSummary{}, fmt.Errorf("read %s: %w", resultPath, err)
+	}
+
+	engine := res.Engine
+	if engine == "" {
+		engine = dirEngine
+	}
+	mode := res.Mode
+	if mode == "" {
+		mode = dirMode
+	}
+
+	grade, gradeSource, err := loadGradeReport(trialPath)
+	if err != nil {
+		return TrialSummary{}, err
+	}
+
+	designDoc, err := readOptionalFile(filepath.Join(trialPath, "DESIGN.md"))
+	if err != nil {
+		return TrialSummary{}, err
+	}
+
+	transcriptExcerpt, err := loadTranscriptExcerpt(filepath.Join(trialPath, "transcript.jsonl"), maxTranscriptBytes)
+	if err != nil {
+		return TrialSummary{}, err
+	}
+
+	score := buildEngineScore(engine, res, grade)
+
+	return TrialSummary{
+		DirName:           dirName,
+		Engine:            engine,
+		Mode:              mode,
+		Result:            res,
+		Grade:             grade,
+		GradeSource:       gradeSource,
+		DesignDoc:         strings.TrimSpace(designDoc),
+		TranscriptExcerpt: transcriptExcerpt,
+		Score:             score,
+	}, nil
+}
+
+func loadGradeReport(trialPath string) (*GradeReport, string, error) {
+	for _, filename := range []string{"grade.json", "chaos-report.json"} {
+		fullPath := filepath.Join(trialPath, filename)
+		data, err := os.ReadFile(fullPath)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("read %s: %w", fullPath, err)
+		}
+		var report GradeReport
+		if err := json.Unmarshal(data, &report); err != nil {
+			return nil, "", fmt.Errorf("parse %s: %w", fullPath, err)
+		}
+		return &report, filename, nil
+	}
+	return nil, "", nil
+}
+
+func readOptionalFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", path, err)
+	}
+	return string(data), nil
+}
+
+func buildEngineScore(engine string, res TrialResult, grade *GradeReport) EngineScore {
+	score := EngineScore{
+		Engine:          engine,
+		SkillLoaded:     res.SkillLoaded,
+		DurationMS:      res.DurationMS,
+		InputTokens:     res.Usage.InputTokens,
+		OutputTokens:    res.Usage.OutputTokens,
+		CacheReadTokens: res.Usage.CacheReadTokens,
+	}
+	if grade == nil {
+		return score
+	}
+
+	score.PassedCount = grade.PassedCount
+	score.FailedCount = grade.FailedCount
+	if len(grade.Scenarios) > 0 {
+		score.TotalScenarios = len(grade.Scenarios)
+	} else {
+		score.TotalScenarios = grade.PassedCount + grade.FailedCount
+	}
+
+	for _, sc := range grade.Scenarios {
+		if !sc.Passed {
+			score.FailedScenarioIDs = append(score.FailedScenarioIDs, sc.ID)
+		}
+		if isReplayScenario(sc.ID) && sc.Passed && !isSkippedReplay(sc.Detail) {
+			score.ReplayPassed = true
+		}
+	}
+	slices.Sort(score.FailedScenarioIDs)
+	return score
+}
+
+func isReplayScenario(id string) bool {
+	return strings.EqualFold(id, "D9") || strings.EqualFold(id, "C9")
+}
+
+func isSkippedReplay(detail string) bool {
+	return strings.Contains(strings.ToLower(detail), "skip")
+}
+
+func loadTranscriptExcerpt(path string, maxBytes int) (excerpt string, err error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", path, err)
+	}
+	defer func() {
+		if cErr := f.Close(); cErr != nil && err == nil {
+			err = fmt.Errorf("close %s: %w", path, cErr)
+		}
+	}()
+
+	var (
+		allLines   []string
+		errorLines []string
+	)
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Text()
+		allLines = append(allLines, line)
+		if isErrorTranscriptLine(line) {
+			errorLines = append(errorLines, line)
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return "", fmt.Errorf("scan %s: %w", path, err)
+	}
+
+	if len(allLines) == 0 {
+		return "", nil
+	}
+
+	selected := selectBoundedLines(errorLines, allLines, maxBytes)
+	return strings.Join(selected, "\n"), nil
+}
+
+func isErrorTranscriptLine(line string) bool {
+	lower := strings.ToLower(line)
+	return strings.Contains(lower, `"error"`) ||
+		strings.Contains(lower, "panic:") ||
+		strings.Contains(lower, "failed")
+}
+
+func selectBoundedLines(errorLines, allLines []string, maxBytes int) []string {
+	var (
+		out      []string
+		used     int
+		seenTail = make(map[string]struct{})
+	)
+	appendIfFits := func(line string) bool {
+		need := len(line)
+		if len(out) > 0 {
+			need++ // newline separator
+		}
+		if used+need > maxBytes {
+			return false
+		}
+		out = append(out, line)
+		used += need
+		return true
+	}
+
+	for _, line := range errorLines {
+		if !appendIfFits(line) {
+			break
+		}
+		seenTail[line] = struct{}{}
+	}
+
+	// Fill remaining budget from the tail of allLines.
+	var tail []string
+	for _, line := range slices.Backward(allLines) {
+		if _, dup := seenTail[line]; dup {
+			continue
+		}
+		need := len(line)
+		if len(out)+len(tail) > 0 {
+			need++
+		}
+		if used+need > maxBytes {
+			break
+		}
+		tail = append(tail, line)
+		used += need
+	}
+	slices.Reverse(tail)
+	out = append(out, tail...)
+
+	if len(out) == 0 && len(allLines) > 0 {
+		last := allLines[len(allLines)-1]
+		if len(last) > maxBytes {
+			last = last[len(last)-maxBytes:]
+		}
+		out = append(out, last)
+	}
+	return out
+}

@@ -1,0 +1,110 @@
+package evolve
+
+import (
+	"testing"
+)
+
+func TestValidateSkillDiff(t *testing.T) {
+	t.Parallel()
+
+	validDiff := `diff --git a/.agents/skills/discord/system-design-resilience/SKILL.md b/.agents/skills/discord/system-design-resilience/SKILL.md
+--- a/.agents/skills/discord/system-design-resilience/SKILL.md
++++ b/.agents/skills/discord/system-design-resilience/SKILL.md
+@@ -1,2 +1,4 @@
+ # Resilience
++Always pass deterministic idempotency keys on side-effecting calls.
++Classify transient errors separately from terminal validation errors.
+`
+
+	tests := []struct {
+		name      string
+		diff      string
+		cfg       DiffGuardConfig
+		wantRules []string
+	}{
+		{
+			name: "valid_skill_diff",
+			diff: validDiff,
+			cfg:  DiffGuardConfig{SkillName: "system-design-resilience", MaxAddedLines: 5},
+		},
+		{
+			name: "empty_diff",
+			diff: "",
+			cfg:  DiffGuardConfig{SkillName: "system-design-resilience"},
+		},
+		{
+			name:      "invalid_skill_name",
+			diff:      validDiff,
+			cfg:       DiffGuardConfig{SkillName: "../evil"},
+			wantRules: []string{"invalid_skill_name"},
+		},
+		{
+			name:      "empty_skill_name",
+			diff:      validDiff,
+			cfg:       DiffGuardConfig{SkillName: "  "},
+			wantRules: []string{"invalid_skill_name"},
+		},
+		{
+			name:      "absolute_path_rejected",
+			diff:      "--- /dev/null\n+++ /etc/passwd\n+root\n",
+			cfg:       DiffGuardConfig{SkillName: "system-design-resilience"},
+			wantRules: []string{"disallowed_path"},
+		},
+		{
+			name: "disallowed_path_outside_skill",
+			diff: "--- a/services/eri/main.go\n+++ b/services/eri/main.go\n+func foo() {}\n",
+			cfg:  DiffGuardConfig{SkillName: "system-design-resilience"},
+			wantRules: []string{
+				"disallowed_path",
+				"disallowed_path",
+			},
+		},
+		{
+			name:      "path_traversal_rejected",
+			diff:      "--- /dev/null\n+++ b/.agents/skills/discord/system-design-resilience/../../other/SKILL.md\n+hello\n",
+			cfg:       DiffGuardConfig{SkillName: "system-design-resilience"},
+			wantRules: []string{"disallowed_path"},
+		},
+		{
+			name: "forbidden_default_token_and_scenario_id",
+			diff: "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+Handle forge-chaos retries for D9.\n",
+			cfg:  DiffGuardConfig{SkillName: "system-design-resilience"},
+			wantRules: []string{
+				"forbidden_token",
+				"scenario_id_leak",
+			},
+		},
+		{
+			name:      "custom_forbidden_token",
+			diff:      "--- a/.agents/skills/discord/my-skill/SKILL.md\n+++ b/.agents/skills/discord/my-skill/SKILL.md\n+Use SecretBenchmarkToken here.\n",
+			cfg:       DiffGuardConfig{SkillName: "my-skill", ForbiddenTokens: []string{"secretbenchmarktoken", ""}},
+			wantRules: []string{"forbidden_token"},
+		},
+		{
+			name:      "max_added_lines_exceeded",
+			diff:      validDiff,
+			cfg:       DiffGuardConfig{SkillName: "system-design-resilience", MaxAddedLines: 1},
+			wantRules: []string{"max_added_lines"},
+		},
+		{
+			name: "dev_null_new_file_allowed",
+			diff: "--- /dev/null\n+++ b/.agents/skills/discord/my-skill/references/guide.md\t2026-05-01\n+Clean guidance.\n",
+			cfg:  DiffGuardConfig{SkillName: "my-skill"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := ValidateSkillDiff(tc.diff, tc.cfg)
+			if len(got) != len(tc.wantRules) {
+				t.Fatalf("got %d violations (%+v), want %d (%v)", len(got), got, len(tc.wantRules), tc.wantRules)
+			}
+			for i, wantRule := range tc.wantRules {
+				if got[i].Rule != wantRule {
+					t.Fatalf("violation[%d] rule=%q, want %q (%+v)", i, got[i].Rule, wantRule, got[i])
+				}
+			}
+		})
+	}
+}

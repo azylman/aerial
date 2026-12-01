@@ -1,0 +1,234 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"strings"
+
+	"github.com/azylman/aerial/evals/pkg/evolve"
+)
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		writeUsage(stderr)
+		return 2
+	}
+
+	switch args[0] {
+	case "summarize":
+		return runSummarize(args[1:], stdout, stderr)
+	case "check-diff":
+		return runCheckDiff(args[1:], stdin, stdout, stderr)
+	case "frontier":
+		return runFrontier(args[1:], stdout, stderr)
+	case "record":
+		return runRecord(args[1:], stdin, stdout, stderr)
+	default:
+		writeErrf(stderr, "unknown subcommand %q\n", args[0])
+		writeUsage(stderr)
+		return 2
+	}
+}
+
+func writeUsage(w io.Writer) {
+	writeErrf(w, "usage: eval-evolve <summarize|check-diff|frontier|record> [flags]\n")
+}
+
+func writeErrf(w io.Writer, format string, args ...any) {
+	if _, err := fmt.Fprintf(w, format, args...); err != nil {
+		log.Printf("eval-evolve: write stderr: %v", err)
+	}
+}
+
+func runSummarize(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("summarize", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	dir := fs.String("dir", "", "Path to run-group artifact directory")
+	format := fs.String("format", "json", "Output format: json or markdown")
+	maxBytes := fs.Int("max-transcript-bytes", evolve.DefaultMaxTranscriptBytes, "Maximum bytes for transcript excerpts")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*dir) == "" {
+		writeErrf(stderr, "summarize: -dir is required\n")
+		return 2
+	}
+
+	summary, err := evolve.LoadRunGroup(*dir, *maxBytes)
+	if err != nil {
+		writeErrf(stderr, "summarize failed: %v\n", err)
+		return 1
+	}
+
+	switch strings.ToLower(strings.TrimSpace(*format)) {
+	case "json":
+		return writeJSON(stdout, stderr, summary)
+	case "markdown":
+		return writeMarkdownSummary(stdout, stderr, summary)
+	default:
+		writeErrf(stderr, "summarize: unsupported format %q (expected json or markdown)\n", *format)
+		return 2
+	}
+}
+
+func writeMarkdownSummary(stdout, stderr io.Writer, summary evolve.RunGroupSummary) int {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Run Group Summary: %s\n\n", summary.Dir)
+	for _, trial := range summary.Trials {
+		fmt.Fprintf(&b, "- **%s** (%s): %d/%d passed, skill_loaded=%t, replay_passed=%t, duration_ms=%d\n",
+			trial.Engine, trial.Mode, trial.Score.PassedCount, trial.Score.TotalScenarios,
+			trial.Score.SkillLoaded, trial.Score.ReplayPassed, trial.Score.DurationMS)
+		if len(trial.Score.FailedScenarioIDs) > 0 {
+			fmt.Fprintf(&b, "  - failed: %s\n", strings.Join(trial.Score.FailedScenarioIDs, ", "))
+		}
+	}
+	if _, err := io.WriteString(stdout, b.String()); err != nil {
+		writeErrf(stderr, "write markdown summary: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func runCheckDiff(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("check-diff", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	skill := fs.String("skill", "", "Target skill name under .agents/skills/discord/<skill>/")
+	diffPath := fs.String("diff", "", "Path to unified diff file (defaults to stdin)")
+	maxAdded := fs.Int("max-added-lines", 0, "Optional maximum number of added lines")
+	forbiddenCSV := fs.String("forbidden", "", "Optional comma-separated forbidden tokens")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*skill) == "" {
+		writeErrf(stderr, "check-diff: -skill is required\n")
+		return 2
+	}
+
+	diffBytes, err := readInputBytes(*diffPath, stdin)
+	if err != nil {
+		writeErrf(stderr, "check-diff: read diff: %v\n", err)
+		return 1
+	}
+
+	cfg := evolve.DiffGuardConfig{
+		SkillName:       *skill,
+		ForbiddenTokens: splitCSV(*forbiddenCSV),
+		MaxAddedLines:   *maxAdded,
+	}
+	violations := evolve.ValidateSkillDiff(string(diffBytes), cfg)
+	if violations == nil {
+		violations = []evolve.DiffViolation{}
+	}
+	if code := writeJSON(stdout, stderr, violations); code != 0 {
+		return code
+	}
+	if len(violations) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func runFrontier(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("frontier", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
+	enginesCSV := fs.String("engines", "", "Optional comma-separated engine list")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*ledgerPath) == "" {
+		writeErrf(stderr, "frontier: -ledger is required\n")
+		return 2
+	}
+
+	ledger, err := evolve.LoadLedger(*ledgerPath)
+	if err != nil {
+		writeErrf(stderr, "frontier failed: %v\n", err)
+		return 1
+	}
+
+	res := evolve.ComputeParetoFrontier(ledger.Records, splitCSV(*enginesCSV))
+	return writeJSON(stdout, stderr, res)
+}
+
+func runRecord(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("record", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
+	recordPath := fs.String("record", "", "Path to CandidateRecord JSON file (defaults to stdin)")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*ledgerPath) == "" {
+		writeErrf(stderr, "record: -ledger is required\n")
+		return 2
+	}
+
+	raw, err := readInputBytes(*recordPath, stdin)
+	if err != nil {
+		writeErrf(stderr, "record: read input: %v\n", err)
+		return 1
+	}
+
+	var rec evolve.CandidateRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		writeErrf(stderr, "record: parse candidate json: %v\n", err)
+		return 1
+	}
+	if err := evolve.AppendLedger(*ledgerPath, rec); err != nil {
+		writeErrf(stderr, "record failed: %v\n", err)
+		return 1
+	}
+	if _, err := fmt.Fprintf(stdout, "recorded candidate %s\n", rec.ID); err != nil {
+		writeErrf(stderr, "record: write stdout: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func readInputBytes(path string, stdin io.Reader) ([]byte, error) {
+	if strings.TrimSpace(path) != "" {
+		return os.ReadFile(path)
+	}
+	return io.ReadAll(stdin)
+}
+
+func splitCSV(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	parts := strings.Split(raw, ",")
+	var out []string
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func writeJSON(stdout, stderr io.Writer, v any) int {
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(v); err != nil {
+		writeErrf(stderr, "encode json: %v\n", err)
+		return 1
+	}
+	return 0
+}

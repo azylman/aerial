@@ -1,0 +1,221 @@
+package evolve
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLoadRunGroup_ParsesTrialsAndPrecedence(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+
+	// Trial 1: agy-treatment with both grade.json and chaos-report.json (grade.json wins), DESIGN.md, and transcript.jsonl.
+	agyDir := filepath.Join(root, "agy-treatment")
+	mustMkdirAll(t, agyDir)
+	mustWriteFile(t, filepath.Join(agyDir, "trial-result.json"), `{
+		"engine": "agy",
+		"mode": "treatment",
+		"model": "gemini-3",
+		"duration_ms": 12000,
+		"exit_code": 0,
+		"skill_sha": "abc123",
+		"skill_loaded": true,
+		"usage": {"input_tokens": 1000, "output_tokens": 500, "thinking_tokens": 200, "cache_read_tokens": 400, "total_tokens": 2100}
+	}`)
+	mustWriteFile(t, filepath.Join(agyDir, "grade.json"), `{
+		"spec": "spec-02",
+		"passed": false,
+		"passed_count": 8,
+		"failed_count": 2,
+		"duration_ms": 5000,
+		"scenarios": [
+			{"id": "D1", "name": "happy path", "passed": true, "duration_ms": 500},
+			{"id": "D9", "name": "replay", "passed": true, "duration_ms": 700, "detail": "replayed deterministically"},
+			{"id": "D4", "name": "crash", "passed": false, "duration_ms": 900, "detail": "timeout"},
+			{"id": "D2", "name": "dup", "passed": false, "duration_ms": 400, "detail": "duplicate"}
+		]
+	}`)
+	mustWriteFile(t, filepath.Join(agyDir, "chaos-report.json"), `{"spec":"legacy","passed_count":1,"failed_count":9}`)
+	mustWriteFile(t, filepath.Join(agyDir, "DESIGN.md"), "  # Design Notes\nUses Restate.\n")
+	mustWriteFile(t, filepath.Join(agyDir, "transcript.jsonl"), strings.Join([]string{
+		`{"step":1,"msg":"starting"}`,
+		`{"step":2,"error":"boom on D4"}`,
+		`{"step":3,"msg":"finished"}`,
+	}, "\n")+"\n")
+
+	// Trial 2: claude-control with chaos-report.json fallback and skipped C9 replay.
+	claudeDir := filepath.Join(root, "claude-control")
+	mustMkdirAll(t, claudeDir)
+	mustWriteFile(t, filepath.Join(claudeDir, "chaos-report.json"), `{
+		"spec": "spec-01",
+		"passed": true,
+		"passed_count": 9,
+		"failed_count": 0,
+		"scenarios": [
+			{"id": "C9", "name": "replay", "passed": true, "detail": "SKIPPED: no journal"}
+		]
+	}`)
+
+	// Ignored entries: hidden dir, dir without hyphen, regular file.
+	mustMkdirAll(t, filepath.Join(root, ".hidden-dir"))
+	mustMkdirAll(t, filepath.Join(root, "misc"))
+	mustWriteFile(t, filepath.Join(root, "README.txt"), "ignore me")
+
+	summary, err := LoadRunGroup(root, 0)
+	if err != nil {
+		t.Fatalf("LoadRunGroup unexpected error: %v", err)
+	}
+	if len(summary.Trials) != 2 {
+		t.Fatalf("expected 2 trials, got %d", len(summary.Trials))
+	}
+
+	agy := summary.Trials[0]
+	if agy.Engine != "agy" || agy.Mode != "treatment" || agy.GradeSource != "grade.json" {
+		t.Fatalf("unexpected agy trial metadata: %+v", agy)
+	}
+	if !agy.Score.SkillLoaded || !agy.Score.ReplayPassed {
+		t.Fatalf("expected skill_loaded=true and replay_passed=true, got %+v", agy.Score)
+	}
+	if agy.Score.PassedCount != 8 || agy.Score.FailedCount != 2 || agy.Score.TotalScenarios != 4 {
+		t.Fatalf("unexpected agy counts: %+v", agy.Score)
+	}
+	if strings.Join(agy.Score.FailedScenarioIDs, ",") != "D2,D4" {
+		t.Fatalf("expected sorted failed scenarios D2,D4, got %v", agy.Score.FailedScenarioIDs)
+	}
+	if agy.DesignDoc != "# Design Notes\nUses Restate." {
+		t.Fatalf("unexpected design doc: %q", agy.DesignDoc)
+	}
+	if !strings.Contains(agy.TranscriptExcerpt, `"error":"boom on D4"`) {
+		t.Fatalf("expected error line in transcript excerpt, got %q", agy.TranscriptExcerpt)
+	}
+
+	claude := summary.Trials[1]
+	if claude.Engine != "claude" || claude.Mode != "control" || claude.GradeSource != "chaos-report.json" {
+		t.Fatalf("unexpected claude trial metadata: %+v", claude)
+	}
+	if claude.Score.ReplayPassed {
+		t.Fatalf("expected replay_passed=false when C9 detail indicates skip")
+	}
+}
+
+func TestLoadRunGroup_TranscriptBoundsAndEmptyGrade(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "codex-treatment")
+	mustMkdirAll(t, dir)
+	mustWriteFile(t, filepath.Join(dir, "transcript.jsonl"), strings.Join([]string{
+		`{"step":1,"msg":"line one"}`,
+		`{"step":2,"msg":"failed here"}`,
+		`{"step":3,"msg":"line three"}`,
+		`{"step":4,"msg":"very-long-final-line-tail"}`,
+	}, "\n"))
+
+	summary, err := LoadRunGroup(root, 40)
+	if err != nil {
+		t.Fatalf("LoadRunGroup error: %v", err)
+	}
+	if len(summary.Trials) != 1 {
+		t.Fatalf("expected 1 trial, got %d", len(summary.Trials))
+	}
+	excerpt := summary.Trials[0].TranscriptExcerpt
+	if len(excerpt) > 40 {
+		t.Fatalf("excerpt exceeded maxBytes=40: len=%d (%q)", len(excerpt), excerpt)
+	}
+	if !strings.Contains(excerpt, "failed here") {
+		t.Fatalf("expected error line prioritized in bounded excerpt, got %q", excerpt)
+	}
+}
+
+func TestLoadRunGroup_TruncatesSingleOversizedTranscriptLine(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	dir := filepath.Join(root, "muse-treatment")
+	mustMkdirAll(t, dir)
+	mustWriteFile(t, filepath.Join(dir, "transcript.jsonl"), strings.Repeat("x", 100))
+
+	summary, err := LoadRunGroup(root, 20)
+	if err != nil {
+		t.Fatalf("LoadRunGroup error: %v", err)
+	}
+	if got := len(summary.Trials[0].TranscriptExcerpt); got != 20 {
+		t.Fatalf("expected truncated excerpt len 20, got %d", got)
+	}
+}
+
+func TestLoadRunGroup_Errors(t *testing.T) {
+	t.Parallel()
+
+	badResultDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(badResultDir, "agy-treatment"))
+	mustWriteFile(t, filepath.Join(badResultDir, "agy-treatment", "trial-result.json"), "{bad json")
+
+	badGradeDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(badGradeDir, "agy-treatment"))
+	mustWriteFile(t, filepath.Join(badGradeDir, "agy-treatment", "grade.json"), "{bad json")
+
+	unreadableResultDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(unreadableResultDir, "agy-treatment", "trial-result.json"))
+
+	unreadableGradeDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(unreadableGradeDir, "agy-treatment", "grade.json"))
+
+	unreadableDesignDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(unreadableDesignDir, "agy-treatment", "DESIGN.md"))
+
+	unreadableTranscriptDir := t.TempDir()
+	mustMkdirAll(t, filepath.Join(unreadableTranscriptDir, "agy-treatment", "transcript.jsonl"))
+
+	tests := []struct {
+		name string
+		dir  string
+	}{
+		{name: "empty_dir", dir: ""},
+		{name: "missing_dir", dir: filepath.Join(t.TempDir(), "does-not-exist")},
+		{name: "malformed_trial_result", dir: badResultDir},
+		{name: "malformed_grade", dir: badGradeDir},
+		{name: "unreadable_trial_result", dir: unreadableResultDir},
+		{name: "unreadable_grade", dir: unreadableGradeDir},
+		{name: "unreadable_design", dir: unreadableDesignDir},
+		{name: "unreadable_transcript", dir: unreadableTranscriptDir},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if _, err := LoadRunGroup(tc.dir, 1024); err == nil {
+				t.Fatalf("expected error for %s, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestBuildEngineScore_NoScenariosFallbackTotal(t *testing.T) {
+	t.Parallel()
+
+	score := buildEngineScore("agy", TrialResult{SkillLoaded: true}, &GradeReport{
+		PassedCount: 7,
+		FailedCount: 3,
+	})
+	if score.TotalScenarios != 10 {
+		t.Fatalf("expected TotalScenarios=10, got %d", score.TotalScenarios)
+	}
+}
+
+func mustMkdirAll(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(path, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+}
+
+func mustWriteFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
