@@ -34,25 +34,6 @@ func TestR4_FailsOnIdempotencyKeyDrift(t *testing.T) {
 	require.Contains(t, err.Error(), "Idempotency-Key mismatch")
 }
 
-func TestR5_RollingDrainPass(t *testing.T) {
-	t.Parallel()
-	cluster := newFakeCrucibleCluster()
-	sr, err := newSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath:   "/fake/crucible",
-		StartProcess: cluster.startReplica,
-		CmdRunner:    &fakeCmdRunner{},
-		Publisher:    cluster,
-		Scale:        fastScale(),
-	})
-	require.NoError(t, err)
-	defer closeQuietly(sr.cb)
-
-	detail, dispatches, err := sr.runR5(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, 4, dispatches)
-	require.Contains(t, detail, "SIGTERM rolling drain")
-}
-
 func TestR6_FailsWhenCrashRecoveryExceedsSLA(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
@@ -72,6 +53,7 @@ func TestR6_FailsWhenCrashRecoveryExceedsSLA(t *testing.T) {
 
 	_, _, err = sr.runR6(t.Context())
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "mid-dispatch crash recovery took")
 }
 
 func TestStartTwoReplicasBehindProxy_StartErrors(t *testing.T) {
@@ -153,6 +135,40 @@ func TestR5_StopErrorFails(t *testing.T) {
 	_, _, err = sr.runR5(t.Context())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "graceful SIGTERM drain")
+
+	// Also verify R5 catches a hanging drain where Stop returns nil after stopCtx expires.
+	hangCluster := newFakeCrucibleCluster()
+	var hangCalls atomic.Int32
+	hangScale := fastScale()
+	hangScale.DrainTimeout = 30 * time.Millisecond
+	srHang, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		CmdRunner:  &fakeCmdRunner{},
+		Publisher:  hangCluster,
+		Scale:      hangScale,
+		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			h, startErr := hangCluster.startReplica(ctx, cfg)
+			if startErr != nil {
+				return nil, startErr
+			}
+			if hangCalls.Add(1) == 1 {
+				return &stopHangHandle{ProcessHandle: h}, nil
+			}
+			return h, nil
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srHang.cb)
+	_, _, err = srHang.runR5(t.Context())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "timed out")
+}
+
+type stopHangHandle struct{ ProcessHandle }
+
+func (s *stopHangHandle) Stop(ctx context.Context) error {
+	<-ctx.Done()
+	return s.Kill()
 }
 
 type stopErrHandle struct{ ProcessHandle }

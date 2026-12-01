@@ -185,10 +185,10 @@ func (sr *suiteRunner) runR5(ctx context.Context) (string, int, error) {
 	}
 
 	// Send SIGTERM to replica 1 while releasing the in-flight callback and launching rel2 on replica 2.
+	stopCtx, stopCancel := context.WithTimeout(ctx, sr.scale.DrainTimeout)
+	defer stopCancel()
 	stopDone := make(chan error, 1)
 	go func() {
-		stopCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
 		stopDone <- rep1.handle.Stop(stopCtx)
 	}()
 
@@ -211,6 +211,9 @@ func (sr *suiteRunner) runR5(ctx context.Context) (string, int, error) {
 
 	if stopErr := <-stopDone; stopErr != nil {
 		return "", 1, fmt.Errorf("graceful SIGTERM drain of replica 1: %w", stopErr)
+	}
+	if stopCtx.Err() != nil {
+		return "", 1, fmt.Errorf("graceful SIGTERM drain of replica 1 timed out: %w", stopCtx.Err())
 	}
 
 	err = runSteps(
@@ -280,16 +283,17 @@ func (sr *suiteRunner) runR6(ctx context.Context) (string, int, error) {
 	phase1Ctx, phase1Cancel := context.WithTimeout(ctx, sr.scale.CrashRecoveryMaxWait)
 	defer phase1Cancel()
 
-	rep2, err := sr.startReplicaWithRestatePort(phase1Ctx, restatePort, advertiseURL)
+	rep2, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
 	if err != nil {
 		return "", 0, fmt.Errorf("restart after mid-dispatch kill: %w", err)
+	}
+	if elapsed := time.Since(phase1Start); elapsed > sr.scale.CrashRecoveryMaxWait {
+		sr.stopReplica(ctx, rep2)
+		return "", 0, fmt.Errorf("mid-dispatch crash recovery took %s (> %s)", elapsed, sr.scale.CrashRecoveryMaxWait)
 	}
 	err = runSteps(
 		func() error { return sr.waitAllDispatches(phase1Ctx, "/r6/mid-a") },
 		func() error {
-			if elapsed := time.Since(phase1Start); elapsed > sr.scale.CrashRecoveryMaxWait {
-				return fmt.Errorf("mid-dispatch crash recovery took %s (> %s)", elapsed, sr.scale.CrashRecoveryMaxWait)
-			}
 			attemptsMid := sr.cb.Attempts("/r6/mid-a")
 			if len(attemptsMid) < 2 {
 				return fmt.Errorf("expected pre-kill and post-kill attempts for A, got %d", len(attemptsMid))
@@ -310,7 +314,7 @@ func (sr *suiteRunner) runR6(ctx context.Context) (string, int, error) {
 	phase2Ctx, phase2Cancel := context.WithTimeout(ctx, sr.scale.CrashRecoveryMaxWait)
 	defer phase2Cancel()
 
-	rep3, err := sr.startReplicaWithRestatePort(phase2Ctx, restatePort, advertiseURL)
+	rep3, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
 	if err != nil {
 		return "", 1, fmt.Errorf("restart after post-event kill: %w", err)
 	}
@@ -372,7 +376,7 @@ func (sr *suiteRunner) runR6Post200Kill(ctx context.Context, rep3 *runningReplic
 	phase3Ctx, phase3Cancel := context.WithTimeout(ctx, sr.scale.CrashRecoveryMaxWait)
 	defer phase3Cancel()
 
-	rep4, err := sr.startReplicaWithRestatePort(phase3Ctx, restatePort, advertiseURL)
+	rep4, err := sr.startReplicaWithRestatePort(ctx, restatePort, advertiseURL)
 	if err != nil {
 		return fmt.Errorf("restart after post-200 kill: %w", err)
 	}

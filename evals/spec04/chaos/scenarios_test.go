@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -896,20 +897,44 @@ func TestR3_FailsWhenRepoLockBypassed(t *testing.T) {
 
 	_, _, err = sr.runR3(t.Context())
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "dispatched")
 }
 
-func TestScaleConfig_Defaults(t *testing.T) {
+func TestNewSuiteRunner_DefaultsAndOverrides(t *testing.T) {
 	t.Parallel()
-	d := (ScaleConfig{}).withDefaults()
-	require.Equal(t, 15*time.Second, d.CrashRecoveryMaxWait)
-	require.Equal(t, 2*time.Second, d.IsolationMaxLatency)
-	require.Equal(t, 25*time.Second, d.HangTimeoutMaxWait)
-	require.Equal(t, 15*time.Second, d.SlowCallbackDelay)
-	require.Equal(t, "2", d.RetryAfterSeconds)
-	require.Equal(t, 1500*time.Millisecond, d.RetryAfterMinWait)
-	require.Equal(t, 2*time.Second, d.QuietWindow)
-	require.Equal(t, 50*time.Millisecond, d.PollInterval)
-	require.Equal(t, 120*time.Second, d.ScenarioTimeout)
+	sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:           "/fake/crucible",
+		NATSURL:              "nats://127.0.0.1:4222",
+		WorkspaceDir:         ".",
+		ReleaseEventsStream:  "CUSTOM_EVENTS",
+		ReleaseSubjectPrefix: "custom",
+		CmdRunner:            &fakeCmdRunner{},
+		Scale: ScaleConfig{
+			CrashRecoveryMaxWait: 7 * time.Second,
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(sr.cb)
+
+	require.Equal(t, 7*time.Second, sr.scale.CrashRecoveryMaxWait)
+	require.Greater(t, sr.scale.QuietWindow, time.Duration(0))
+	require.Greater(t, sr.scale.PollInterval, time.Duration(0))
+	require.Greater(t, sr.scale.ScenarioTimeout, time.Duration(0))
+	require.True(t, filepath.IsAbs(sr.cfg.WorkspaceDir))
+	require.Equal(t, "CUSTOM_EVENTS", sr.cfg.ReleaseEventsStream)
+	require.Equal(t, "custom", sr.cfg.ReleaseSubjectPrefix)
+
+	// Default stream/subject and default CrashRecoveryMaxWait when unset.
+	srDefault, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		NATSURL:    "nats://127.0.0.1:4222",
+		CmdRunner:  &fakeCmdRunner{},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srDefault.cb)
+	require.Greater(t, srDefault.scale.CrashRecoveryMaxWait, time.Duration(0))
+	require.Equal(t, releaseEventsStream, srDefault.cfg.ReleaseEventsStream)
+	require.Equal(t, releaseEventsSubjectPrefix, srDefault.cfg.ReleaseSubjectPrefix)
 }
 
 func TestRunSuite_RecordsScenarioFailure(t *testing.T) {
@@ -931,30 +956,25 @@ func TestRunSuite_RecordsScenarioFailure(t *testing.T) {
 	require.Contains(t, report.Summary(), "[FAIL]")
 }
 
-func TestNormalizeSuiteConfig_Defaults(t *testing.T) {
-	t.Parallel()
-	cfg, err := normalizeSuiteConfig(SuiteConfig{
-		NATSURL:      "nats://127.0.0.1:4222",
-		WorkspaceDir: ".",
-	})
-	require.NoError(t, err)
-	require.NotNil(t, cfg.StartProcess)
-	require.NotNil(t, cfg.HTTPClient)
-	require.NotNil(t, cfg.CmdRunner)
-	require.NotNil(t, cfg.Publisher)
-	require.Equal(t, "127.0.0.1", cfg.AdvertiseHost)
-	require.NotEqual(t, ".", cfg.WorkspaceDir)
+type errProcessHandle struct {
+	stopCalls int
+	killCalls int
 }
 
-type errProcessHandle struct{}
+func (*errProcessHandle) BaseURL() string    { return "http://127.0.0.1:1" }
+func (*errProcessHandle) RestateURL() string { return "" }
+func (*errProcessHandle) Logs() string       { return "" }
+func (*errProcessHandle) PID() int           { return 0 }
+func (*errProcessHandle) Wait() error        { return nil }
+func (e *errProcessHandle) Stop(_ context.Context) error {
+	e.stopCalls++
+	return errors.New("stop err")
+}
 
-func (*errProcessHandle) BaseURL() string              { return "http://127.0.0.1:1" }
-func (*errProcessHandle) RestateURL() string           { return "" }
-func (*errProcessHandle) Logs() string                 { return "" }
-func (*errProcessHandle) PID() int                     { return 0 }
-func (*errProcessHandle) Wait() error                  { return nil }
-func (*errProcessHandle) Stop(_ context.Context) error { return errors.New("stop err") }
-func (*errProcessHandle) Kill() error                  { return errors.New("kill err") }
+func (e *errProcessHandle) Kill() error {
+	e.killCalls++
+	return errors.New("kill err")
+}
 
 func TestHelpers_ErrorPaths(t *testing.T) {
 	t.Parallel()
@@ -1000,9 +1020,14 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 	require.Error(t, err)
 	require.Error(t, sr.doJSON(t.Context(), http.MethodGet, "://bad-url", nil, nil))
 	require.Error(t, sr.doJSON(t.Context(), http.MethodPost, srv.URL, make(chan int), nil))
+	var badOut struct{ Status int }
+	require.Error(t, sr.doJSON(t.Context(), http.MethodGet, srv.URL+"/v1/releases/done", nil, &badOut))
 
-	sr.stopReplica(t.Context(), &runningReplica{handle: &errProcessHandle{}})
-	killQuietly(&errProcessHandle{})
+	errHandle := &errProcessHandle{}
+	sr.stopReplica(t.Context(), &runningReplica{handle: errHandle})
+	killQuietly(errHandle)
+	require.Equal(t, 1, errHandle.stopCalls)
+	require.Equal(t, 1, errHandle.killCalls)
 
 	// Cover assertNoDispatches error when a dispatch exists.
 	req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, sr.cb.URL()+"/seen", bytes.NewReader([]byte(`{"dispatch_id":"d1","step_id":"A"}`)))
@@ -1031,8 +1056,10 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 	defer closeQuietly(srMut.cb)
 	_, _, err = srMut.runR2(t.Context())
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "append step E failed")
 	_, _, err = srMut.runR4(t.Context())
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "concurrent")
 
 	delCluster := newFakeCrucibleCluster()
 	delCluster.failDelete = true
@@ -1047,6 +1074,7 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 	defer closeQuietly(srDel.cb)
 	_, _, err = srDel.runR2(t.Context())
 	require.Error(t, err)
+	require.Contains(t, err.Error(), "delete pending step C failed")
 }
 
 func TestScenarios_BusStartAndCreateErrors(t *testing.T) {

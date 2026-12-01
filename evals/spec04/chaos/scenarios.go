@@ -65,6 +65,7 @@ func waitContext(ctx context.Context, d time.Duration) bool {
 type ScaleConfig struct {
 	PostKillWait         time.Duration
 	CrashRecoveryMaxWait time.Duration
+	DrainTimeout         time.Duration
 	RetryAfterSeconds    string
 	RetryAfterMinWait    time.Duration
 	HangTimeoutMaxWait   time.Duration
@@ -82,6 +83,9 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	}
 	if d.CrashRecoveryMaxWait == 0 {
 		d.CrashRecoveryMaxWait = 15 * time.Second
+	}
+	if d.DrainTimeout == 0 {
+		d.DrainTimeout = 10 * time.Second
 	}
 	if d.RetryAfterSeconds == "" {
 		d.RetryAfterSeconds = "2"
@@ -292,8 +296,18 @@ func normalizeSuiteConfig(cfg SuiteConfig) (SuiteConfig, error) {
 	if cfg.AdvertiseHost == "" {
 		cfg.AdvertiseHost = "127.0.0.1"
 	}
+	if cfg.ReleaseEventsStream == "" {
+		cfg.ReleaseEventsStream = releaseEventsStream
+	}
+	if cfg.ReleaseSubjectPrefix == "" {
+		cfg.ReleaseSubjectPrefix = releaseEventsSubjectPrefix
+	}
 	if cfg.Publisher == nil && cfg.NATSURL != "" {
-		cfg.Publisher = NewNATSEventPublisher(cfg.NATSURL)
+		cfg.Publisher = &natsEventPublisher{
+			natsURL:       cfg.NATSURL,
+			streamName:    cfg.ReleaseEventsStream,
+			subjectPrefix: cfg.ReleaseSubjectPrefix,
+		}
 	}
 	if cfg.WorkspaceDir != "" {
 		absDir, err := filepath.Abs(cfg.WorkspaceDir)
@@ -918,7 +932,7 @@ func (sr *suiteRunner) publishStepEventWithDispatch(ctx context.Context, release
 	if err != nil {
 		return err
 	}
-	return sr.cfg.Publisher.Publish(ctx, fmt.Sprintf("%s.%s.%s", releaseEventsSubjectPrefix, releaseID, eventType), raw)
+	return sr.cfg.Publisher.Publish(ctx, fmt.Sprintf("%s.%s.%s", sr.cfg.ReleaseSubjectPrefix, releaseID, eventType), raw)
 }
 
 func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, in, out any) error {
