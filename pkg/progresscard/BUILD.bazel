@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "progresscard",
+    srcs = ["card.go"],
+    importpath = "github.com/azylman/aerial/pkg/progresscard",
+    visibility = ["//visibility:public"],
+    deps = ["@com_github_bwmarrin_discordgo//:go_default_library"],
+)
+
+go_test(
+    name = "progresscard_test",
+    srcs = ["card_test.go"],
+    embed = [":progresscard"],
+    deps = [
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

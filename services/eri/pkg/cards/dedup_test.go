@@ -12,7 +12,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
@@ -124,7 +124,7 @@ func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConsumer: %v", err)
 	}
-	if _, err = store.UpsertCard(ctx, "turn:stale404", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:stale404", cardwire.UpsertCardRequest{
 		ChannelID:       "888",
 		Header:          "### Stale 404",
 		LegacyMessageID: "old-msg",
@@ -212,7 +212,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConsumer: %v", err)
 	}
-	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
 		ChannelID: "999",
 		Header:    "### In Progress",
 	}); err != nil {
@@ -229,7 +229,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 
 	// Card advances to finalized state while message_id is still empty in Postgres.
 	now := time.Now().UTC()
-	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
 		ChannelID:   "999",
 		Header:      "### Completed",
 		CompletedAt: &now,

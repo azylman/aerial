@@ -13,6 +13,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -194,7 +195,7 @@ func (s *Server) handleFacts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
-	httpkit.ServeMCPStream(w, r, s.streamHandler, "Aerial Memory MCP Server (Streamable HTTP) Ready\n", "memory_memory_", "memory_")
+	mcpserver.ServeMCPStream(w, r, s.streamHandler, "Aerial Memory MCP Server (Streamable HTTP) Ready\n", "memory_memory_", "memory_")
 }
 
 func (s *Server) handleAdminExtract(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,46 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "discord",
+    srcs = [
+        "catchup.go",
+        "gateway.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/discord",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/synapse/internal/config",
+        "//services/synapse/internal/metrics",
+        "//services/synapse/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@io_opentelemetry_go_otel//attribute:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "discord_test",
+    srcs = [
+        "catchup_test.go",
+        "export_test.go",
+        "gateway_test.go",
+    ],
+    embed = [":discord"],
+    deps = [
+        "//pkg/pubsub",
+        "//pkg/tracing",
+        "//services/synapse/internal/config",
+        "//services/synapse/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

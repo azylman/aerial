@@ -72,6 +72,8 @@ func TestTarLayers(t *testing.T) {
 				"opt/skills/rust-best-practices/references/effective-rust.md",
 				"opt/skills/state-and-background-footguns/SKILL.md",
 				"opt/skills/kotlin-tooling-kotlin-toolchain/SKILL.md",
+				"opt/skills/docker-build-strategies/SKILL.md",
+				"opt/skills/docker-project-foundations/SKILL.md",
 			},
 		},
 		{

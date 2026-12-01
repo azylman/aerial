@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restateclient",
+    srcs = ["client.go"],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/restateclient",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/prwire",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)
+
+go_test(
+    name = "restateclient_test",
+    srcs = [
+        "client_registry_test.go",
+        "client_test.go",
+    ],
+    embed = [":restateclient"],
+    deps = [
+        "//pkg/prwire",
+        "//pkg/pubsub",
+        "//pkg/restateingresstest",
+    ],
+)

@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/progresscard"
@@ -47,7 +48,7 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 	boErr := NewBuildObject("", nil).WithAuthority(st, execErr)
 
 	// notifyBuildTerminal error branches
-	synced, termErr := boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG")
+	synced, termErr := boErr.notifyBuildTerminal(context.Background(), &b1, []model.VanadisChunk{c1}, "failed", "chunk failed", "TITLE", "MSG", "")
 	assert.False(t, synced)
 	assert.Error(t, termErr)
 
@@ -472,7 +473,7 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != eriwire.CardStageInProgress {
+			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != cardwire.CardStageInProgress {
 				t.Fatalf("card=%+v", eri.LastUpsertCard)
 			}
 		})

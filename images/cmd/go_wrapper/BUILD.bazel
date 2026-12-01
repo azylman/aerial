@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "go_wrapper_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/images/cmd/go_wrapper",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "go_wrapper",
+    embed = [":go_wrapper_lib"],
+    visibility = ["//visibility:public"],
+)

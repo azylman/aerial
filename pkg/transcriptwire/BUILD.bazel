@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "transcriptwire",
+    srcs = [
+        "batch.go",
+        "text.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/transcriptwire",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "transcriptwire_test",
+    srcs = [
+        "batch_test.go",
+        "text_test.go",
+    ],
+    embed = [":transcriptwire"],
+)

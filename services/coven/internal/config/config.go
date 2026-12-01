@@ -12,6 +12,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -161,7 +162,7 @@ func resolvePositiveInt(env string, yamlVal int) int {
 
 // LoadConfig loads configuration from path using the database DSN built from getenv.
 func LoadConfig(path string, getenv func(string) string) (*Config, error) {
-	dbURL, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	dbURL, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
@@ -246,7 +247,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		return nil, fmt.Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
 	}
 
-	envDB, err := httpkit.BuildPostgresDSN(getenv, "aerial")
+	envDB, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}

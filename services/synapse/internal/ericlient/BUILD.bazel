@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "ericlient",
+    srcs = ["client.go"],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/ericlient",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/tracing",
+        "//services/synapse/internal/metrics",
+        "//services/synapse/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "ericlient_test",
+    srcs = ["client_test.go"],
+    embed = [":ericlient"],
+    deps = [
+        "//services/synapse/internal/metrics",
+        "//services/synapse/internal/model",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
+    ],
+)

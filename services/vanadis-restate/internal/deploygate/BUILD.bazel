@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "deploygate",
+    srcs = [
+        "deadline.go",
+        "retry.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/deploygate",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/executor",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "deploygate_test",
+    srcs = ["deadline_test.go"],
+    embed = [":deploygate"],
+    deps = [
+        "//pkg/cardwire",
+        "//pkg/eriwire",
+        "//pkg/pubsub",
+        "//services/vanadis-restate/internal/executor",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

@@ -1,0 +1,42 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "transcript",
+    srcs = [
+        "content.go",
+        "indexer_client.go",
+        "muse_worker.go",
+        "options.go",
+        "publisher.go",
+        "worker.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/transcript",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/k8sauth",
+        "//pkg/transcriptwire",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/enginefmt",
+    ],
+)
+
+go_test(
+    name = "transcript_test",
+    srcs = [
+        "codex_worker_test.go",
+        "content_test.go",
+        "goleak_test.go",
+        "indexer_client_test.go",
+        "muse_worker_test.go",
+        "publisher_test.go",
+        "worker_test.go",
+    ],
+    embed = [":transcript"],
+    deps = [
+        "//pkg/pgtest",
+        "//pkg/transcriptwire",
+        "//services/eri/pkg/enginefmt",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

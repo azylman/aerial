@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
@@ -894,7 +894,7 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 	tests := []struct {
 		name, buildID, agent, threadID, resolvedThread, reqMsgID string
 		quiet                                                    bool
-		claimResp                                                eriwire.ClaimChecklistHandoffResponse
+		claimResp                                                cardwire.ClaimChecklistHandoffResponse
 		claimErr                                                 error
 		wantClaimCalls                                           int
 		wantClaimAgent, wantMsgID                                string
@@ -903,17 +903,17 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 	}{
 		{
 			name: "claims handoff on same thread and populates build fields", buildID: "b-claim-ok", agent: "calibarn", threadID: "th-1", resolvedThread: "th-1",
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", Items: []string{"Read code", "Write tests"}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077027", Items: []string{"Read code", "Write tests"}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "calibarn", wantMsgID: "1576669280727077027", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Read code"}, {Stage: progresscard.StageDone, Label: "Write tests"}}, wantExactStart: past,
 		},
 		{
 			name: "claims handoff with structured Steps on same thread", buildID: "b-claim-steps", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077030", Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Structured step"}}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077030", Steps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Structured step"}}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077030", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Structured step"}}, wantExactStart: past,
 		},
 		{
 			name: "claims live checklist with in-progress and pending items and normalizes them to done", buildID: "b-claim-live-stages", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
-			claimResp: eriwire.ClaimChecklistHandoffResponse{
+			claimResp: cardwire.ClaimChecklistHandoffResponse{
 				Claimed:   true,
 				ChannelID: "th-1",
 				MessageID: "1576669280727077032",
@@ -936,22 +936,22 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 		},
 		{
 			name: "claims handoff with empty Items and Steps leaves PrepSteps nil", buildID: "b-claim-empty-items", agent: "aerial", threadID: "th-1", resolvedThread: "th-1",
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077031", StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-1", MessageID: "1576669280727077031", StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077031", wantExactStart: past,
 		},
 		{
 			name: "claims handoff when response ChannelID is empty", buildID: "b-claim-empty-ch", threadID: "th-1", resolvedThread: "th-1",
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, MessageID: "1576669280727077028", Items: []string{"Step A"}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, MessageID: "1576669280727077028", Items: []string{"Step A"}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "aerial", wantMsgID: "1576669280727077028", wantPrepSteps: []progresscard.Step{{Stage: progresscard.StageDone, Label: "Step A"}}, wantExactStart: past,
 		},
 		{
 			name: "ignores claimed handoff for different ChannelID", buildID: "b-claim-other-ch", threadID: "th-1", resolvedThread: "th-1",
-			claimResp:      eriwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-other", MessageID: "1576669280727077029", Items: []string{"Wrong"}, StartedAt: past},
+			claimResp:      cardwire.ClaimChecklistHandoffResponse{Claimed: true, ChannelID: "th-other", MessageID: "1576669280727077029", Items: []string{"Wrong"}, StartedAt: past},
 			wantClaimCalls: 1, wantClaimAgent: "aerial",
 		},
 		{
 			name: "unclaimed handoff falls back cleanly", buildID: "b-claim-unclaimed", threadID: "th-1", resolvedThread: "th-1",
-			claimResp: eriwire.ClaimChecklistHandoffResponse{Claimed: false}, wantClaimCalls: 1, wantClaimAgent: "aerial",
+			claimResp: cardwire.ClaimChecklistHandoffResponse{Claimed: false}, wantClaimCalls: 1, wantClaimAgent: "aerial",
 		},
 		{
 			name: "claim error logs warning and falls back cleanly", buildID: "b-claim-err", threadID: "th-1", resolvedThread: "th-1",

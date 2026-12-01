@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "eritest",
+    srcs = ["eritest.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/eritest",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/cardwire",
+        "//pkg/eriwire",
+        "//services/vanadis-restate/internal/ericlient",
+    ],
+)
+
+go_test(
+    name = "eritest_test",
+    srcs = ["eritest_test.go"],
+    embed = [":eritest"],
+    deps = [
+        "//pkg/eriwire",
+        "//services/vanadis-restate/internal/ericlient",
+        "@com_github_stretchr_testify//assert:go_default_library",
+    ],
+)
