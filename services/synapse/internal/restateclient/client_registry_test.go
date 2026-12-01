@@ -239,31 +239,6 @@ func TestIdempotencyPayload(t *testing.T) {
 	}
 }
 
-func TestDigestShape(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		payload any
-		want    string
-	}{
-		{name: "pr event digests in the pre-prwire field order", payload: prwire.PREvent{Repo: "acme/aerial", PRNumber: 7, Agent: "agent-alpha", Jobs: []string{"eri"}, AutoUpdate: &prwire.AutoUpdatePolicy{DefaultOwner: true}}, want: `{"event":"","repo":"acme/aerial","pr_number":7,"head_sha":"","merge_sha":"","check_name":"","job_name":"","branch":"","title":"","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":"","agent":"agent-alpha","jobs":["eri"],"auto_update":{"default_owner":true}}`},
-		{name: "sha event wraps the pre-prwire pr event with an empty agent key", payload: prwire.SHAEvent{Repo: "acme/aerial", SHA: "abc", Handler: "HandleMerged", Event: prwire.PREvent{Repo: "acme/aerial", MergeSHA: "abc"}}, want: `{"repo":"acme/aerial","sha":"abc","handler":"HandleMerged","event":{"event":"","repo":"acme/aerial","pr_number":0,"head_sha":"","merge_sha":"abc","check_name":"","job_name":"","branch":"","title":"","gate_generation":0,"reopen_epoch":0,"unmanaged":false,"build_id":"","agent":""}}`},
-		{name: "repo event digests as sent", payload: prwire.RepoEvent{Repo: "acme/aerial", MainSHA: "a"}, want: `{"repo":"acme/aerial","main_sha":"a","generation":0,"pr_number":0,"head_sha":""}`},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := json.Marshal(digestShape(tc.payload))
-			if err != nil {
-				t.Fatalf("marshal: %v", err)
-			}
-			if string(got) != tc.want {
-				t.Errorf("digest bytes = %s, want %s", got, tc.want)
-			}
-		})
-	}
-}
-
 func TestClientSendSHAEvent(t *testing.T) {
 	t.Parallel()
 	const sha = "0123456789abcdef0123456789abcdef01234567"

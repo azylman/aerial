@@ -396,7 +396,7 @@ func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, 
 }
 
 func (c *Client) send(ctx context.Context, service, key, handler string, payload any) error {
-	keyBytes, err := json.Marshal(digestShape(idempotencyPayload(payload)))
+	keyBytes, err := json.Marshal(idempotencyPayload(payload))
 	if err != nil {
 		return fmt.Errorf("marshal restate idempotency payload: %w", err)
 	}
@@ -446,79 +446,4 @@ func idempotencyPayload(payload any) any {
 		ev.Facts = facts
 	}
 	return ev
-}
-
-// digestPREvent is the PREvent field order synapse digested before it
-// adopted prwire (Agent after BuildID without omitempty, AutoUpdate after
-// BuildMetadata, Kustomization last). Only the Idempotency-Key digest uses
-// it; request bodies marshal prwire.PREvent as is. Keeping the digest bytes
-// stable means a JetStream redelivery that straddles a synapse rollout still
-// dedups at the Restate ingress: a duplicate HandleKustomizationRequested
-// would otherwise start a new gate generation and re-patch the Flux reconcile.
-type digestPREvent struct {
-	Event                  string                                 `json:"event"`
-	Repo                   string                                 `json:"repo"`
-	PRNumber               int                                    `json:"pr_number"`
-	HeadSHA                string                                 `json:"head_sha"`
-	MergeSHA               string                                 `json:"merge_sha"`
-	CheckName              string                                 `json:"check_name"`
-	JobName                string                                 `json:"job_name"`
-	Branch                 string                                 `json:"branch"`
-	Title                  string                                 `json:"title"`
-	GateGeneration         uint64                                 `json:"gate_generation"`
-	ReopenEpoch            uint64                                 `json:"reopen_epoch"`
-	Unmanaged              bool                                   `json:"unmanaged"`
-	BuildID                string                                 `json:"build_id"`
-	Agent                  string                                 `json:"agent"`
-	BeforeSHA              string                                 `json:"before_sha,omitempty"`
-	TargetID               string                                 `json:"target_id,omitempty"`
-	CheckState             string                                 `json:"check_state,omitempty"`
-	Jobs                   []string                               `json:"jobs,omitempty"`
-	DeployedJobs           []string                               `json:"deployed_jobs,omitempty"`
-	JobState               string                                 `json:"job_state,omitempty"`
-	KustomizationRequests  map[string]prwire.KustomizationRequest `json:"kustomization_requests,omitempty"`
-	DeployedKustomizations []string                               `json:"deployed_kustomizations,omitempty"`
-	Banner                 string                                 `json:"banner,omitempty"`
-	BuildMetadata          *prwire.BuildMetadata                  `json:"build_metadata,omitempty"`
-	AutoUpdate             *prwire.AutoUpdatePolicy               `json:"auto_update,omitempty"`
-	EriEffects             []prwire.EriEffect                     `json:"eri_effects,omitempty"`
-	Facts                  []pubsub.PRLifecycleEvent              `json:"facts,omitempty"`
-	ExpectedJobs           []string                               `json:"expected_jobs,omitempty"`
-	ObservedReconcileAt    string                                 `json:"observed_reconcile_at,omitempty"`
-	Kustomization          string                                 `json:"kustomization,omitempty"`
-}
-
-// digestSHAEvent is prwire.SHAEvent with its wrapped event in digest order.
-type digestSHAEvent struct {
-	Repo    string        `json:"repo"`
-	SHA     string        `json:"sha"`
-	Handler string        `json:"handler"`
-	Event   digestPREvent `json:"event"`
-}
-
-func toDigestPREvent(ev prwire.PREvent) digestPREvent {
-	return digestPREvent{
-		Event: ev.Event, Repo: ev.Repo, PRNumber: ev.PRNumber, HeadSHA: ev.HeadSHA, MergeSHA: ev.MergeSHA,
-		CheckName: ev.CheckName, JobName: ev.JobName, Branch: ev.Branch, Title: ev.Title,
-		GateGeneration: ev.GateGeneration, ReopenEpoch: ev.ReopenEpoch, Unmanaged: ev.Unmanaged, BuildID: ev.BuildID,
-		Agent: ev.Agent, BeforeSHA: ev.BeforeSHA, TargetID: ev.TargetID, CheckState: ev.CheckState, Jobs: ev.Jobs,
-		DeployedJobs: ev.DeployedJobs, JobState: ev.JobState, KustomizationRequests: ev.KustomizationRequests,
-		DeployedKustomizations: ev.DeployedKustomizations, Banner: ev.Banner,
-		BuildMetadata: ev.BuildMetadata, AutoUpdate: ev.AutoUpdate, EriEffects: ev.EriEffects, Facts: ev.Facts,
-		ExpectedJobs: ev.ExpectedJobs, ObservedReconcileAt: ev.ObservedReconcileAt, Kustomization: ev.Kustomization,
-	}
-}
-
-// digestShape maps a payload to the shape its Idempotency-Key digests:
-// PREvent and SHAEvent in their pre-prwire field order, every other payload
-// as is.
-func digestShape(payload any) any {
-	switch ev := payload.(type) {
-	case prwire.PREvent:
-		return toDigestPREvent(ev)
-	case prwire.SHAEvent:
-		return digestSHAEvent{Repo: ev.Repo, SHA: ev.SHA, Handler: ev.Handler, Event: toDigestPREvent(ev.Event)}
-	default:
-		return payload
-	}
 }
