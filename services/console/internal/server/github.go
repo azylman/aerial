@@ -21,7 +21,6 @@ type GitHubPoller struct {
 	token        string
 	client       *http.Client
 	configPath   string
-	runsETag     string
 	runsETagMap  map[string]string
 	jobsETagMap  map[int64]string
 	apiBaseURL   string
@@ -270,7 +269,6 @@ func (p *GitHubPoller) fetchMergedFromBranch(ctx context.Context, repo, sha stri
 	if err != nil {
 		return "", fmt.Errorf("build commit pulls request: %w", err)
 	}
-	req.Header.Set("X-Github-Api-Version", "2022-11-28")
 	resp, err := p.client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("query commit pulls: %w", err)
@@ -349,9 +347,6 @@ func (p *GitHubPoller) processPolledWorkflowRuns(ctx context.Context, repo, newE
 	p.mu.Lock()
 	if newETag != "" {
 		p.runsETagMap[repo] = newETag
-		if repo == p.repo {
-			p.runsETag = newETag
-		}
 	}
 	p.cachedRunsByRepo[repo] = runs
 	p.mu.Unlock()
@@ -375,13 +370,8 @@ func (p *GitHubPoller) pollRepo(ctx context.Context, repo string, allActiveRunID
 		return false
 	}
 
-	req.Header.Set("X-Github-Api-Version", "2022-11-28")
-
 	p.mu.RLock()
 	etag := p.runsETagMap[repo]
-	if etag == "" && repo == p.repo && p.runsETag != "" {
-		etag = p.runsETag
-	}
 	p.mu.RUnlock()
 
 	if etag != "" {
@@ -450,8 +440,6 @@ func (p *GitHubPoller) fetchJobsForRun(ctx context.Context, runID int64, optiona
 	if err != nil {
 		return
 	}
-
-	req.Header.Set("X-Github-Api-Version", "2022-11-28")
 
 	p.mu.RLock()
 	etag := p.jobsETagMap[runID]
