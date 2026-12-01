@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/k8sclient"
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -108,7 +109,7 @@ type KubeClient struct {
 // NewKubeClient builds a client for apiServer authenticating with the token
 // at tokenPath, re-read at most once a minute (projected tokens rotate); an
 // empty tokenPath sends no token. The HTTP client comes from
-// k8sauth.NewAPIServerClient: client as-is for plain-HTTP servers, a
+// k8sclient.NewAPIServerClient: client as-is for plain-HTTP servers, a
 // transport trusting caPath for HTTPS servers.
 func NewKubeClient(client *http.Client, apiServer, tokenPath, caPath, receiverURL string) *KubeClient {
 	apiServer = strings.TrimRight(strings.TrimSpace(apiServer), "/")
@@ -116,13 +117,13 @@ func NewKubeClient(client *http.Client, apiServer, tokenPath, caPath, receiverUR
 	if tokenPath = strings.TrimSpace(tokenPath); tokenPath != "" {
 		tokens = k8sauth.NewTokenSource(tokenPath, nil)
 	}
-	return &KubeClient{http: k8sauth.NewAPIServerClient(apiServer, client, caPath), apiServer: apiServer, tokens: tokens, receiverURL: normalizeReceiverURL(receiverURL)}
+	return &KubeClient{http: k8sclient.NewAPIServerClient(apiServer, client, caPath), apiServer: apiServer, tokens: tokens, receiverURL: normalizeReceiverURL(receiverURL)}
 }
 
 // InClusterAPIServer returns the API server URL from the in-cluster service
 // host and port, or "" outside a cluster.
 func InClusterAPIServer(host, port string) string {
-	return k8sauth.InClusterAPIServer(host, port)
+	return k8sclient.InClusterAPIServer(host, port)
 }
 
 // normalizeReceiverURL trims the receiver URL and drops a bare
@@ -154,18 +155,18 @@ func (c *KubeClient) token() string {
 	return tok
 }
 
-// do sends one request via k8sauth.DoJSON and translates HTTP status and
+// do sends one request via k8sclient.DoJSON and translates HTTP status and
 // transport failures into a replayable *KubeError (redacting receiver URLs).
 func (c *KubeClient) do(ctx context.Context, method, endpoint, contentType string, body []byte, auth bool) *KubeError {
 	var bearerToken string
 	if auth {
 		bearerToken = c.token()
 	}
-	_, err := k8sauth.DoJSON(ctx, c.http, method, endpoint, contentType, bearerToken, body, kubeResponseLimit)
+	_, err := k8sclient.DoJSON(ctx, c.http, method, endpoint, contentType, bearerToken, body, kubeResponseLimit)
 	if err == nil {
 		return nil
 	}
-	if statusErr, ok := errors.AsType[*k8sauth.APIStatusError](err); ok {
+	if statusErr, ok := errors.AsType[*k8sclient.APIStatusError](err); ok {
 		msg := statusErr.Error()
 		if !auth {
 			msg = fmt.Sprintf("flux receiver returned status %d", statusErr.StatusCode)

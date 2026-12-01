@@ -162,6 +162,7 @@ func TestLRUCache_DefaultsWithNilClock(t *testing.T) {
 type staticRoundTripper struct {
 	status   int
 	body     string
+	bodyErr  error
 	err      error
 	captured *http.Request
 }
@@ -175,12 +176,21 @@ func (s *staticRoundTripper) RoundTrip(req *http.Request) (*http.Response, error
 	if statusCode == 0 {
 		statusCode = http.StatusOK
 	}
+	body := io.NopCloser(bytes.NewBufferString(s.body))
+	if s.bodyErr != nil {
+		body = errReadCloser{err: s.bodyErr}
+	}
 	return &http.Response{
 		StatusCode: statusCode,
-		Body:       io.NopCloser(bytes.NewBufferString(s.body)),
+		Body:       body,
 		Header:     make(http.Header),
 	}, nil
 }
+
+type errReadCloser struct{ err error }
+
+func (e errReadCloser) Read([]byte) (int, error) { return 0, e.err }
+func (errReadCloser) Close() error               { return nil }
 
 func TestAuthenticator_NilSafety(t *testing.T) {
 	t.Parallel()
@@ -463,7 +473,9 @@ func newTestAuth(t *testing.T, rt http.RoundTripper, hostToken bool, cfg Config)
 	t.Helper()
 	cfg.Enabled = true
 	cfg.TokenPath = filepath.Join(t.TempDir(), "token")
-	cfg.APIServerURL = "https://k8s.local"
+	if cfg.APIServerURL == "" {
+		cfg.APIServerURL = "https://k8s.local"
+	}
 	cfg.HTTPClient = &http.Client{Transport: rt}
 	if hostToken {
 		writeTokenFile(t, cfg.TokenPath, "host-sa-token")
@@ -557,6 +569,25 @@ func TestAuthenticate(t *testing.T) {
 			name: "api server http 500", token: "test-token",
 			rt:      staticRoundTripper{status: http.StatusInternalServerError, body: `{"error":"internal"}`},
 			wantErr: `k8sauth: tokenreview: kube POST /apis/authentication.k8s.io/v1/tokenreviews returned status 500: {"error":"internal"}`,
+		},
+		{
+			name: "api server http 503 empty body", token: "test-token",
+			rt:      staticRoundTripper{status: http.StatusServiceUnavailable},
+			wantErr: "k8sauth: tokenreview: kube POST /apis/authentication.k8s.io/v1/tokenreviews returned status 503",
+		},
+		{
+			name: "api server http 500 oversized body truncated", token: "test-token",
+			rt:      staticRoundTripper{status: http.StatusInternalServerError, body: strings.Repeat("x", 600)},
+			wantErr: "k8sauth: tokenreview: kube POST /apis/authentication.k8s.io/v1/tokenreviews returned status 500: " + strings.Repeat("x", 512) + "...",
+		},
+		{
+			name: "response body read error", token: "test-token",
+			rt:      staticRoundTripper{bodyErr: errors.New("read failed")},
+			wantErr: "k8sauth: tokenreview: read response: read failed",
+		},
+		{
+			name: "malformed api server url", cfg: Config{APIServerURL: "://bad-url"}, token: "test-token",
+			wantErr: `k8sauth: tokenreview: create request: parse "://bad-url/apis/authentication.k8s.io/v1/tokenreviews": missing protocol scheme`,
 		},
 		{
 			name: "api server malformed json", token: "test-token", rt: staticRoundTripper{body: "not-json"},

@@ -8,6 +8,7 @@ go_library(
     visibility = ["//services/synapse:__subpackages__"],
     deps = [
         "//pkg/k8sauth",
+        "//pkg/k8sclient",
         "//pkg/tracing",
         "//services/synapse/internal/model",
     ],
