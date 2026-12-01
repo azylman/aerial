@@ -4,7 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "httpkit",
     srcs = [
-        "config_dsn.go",
+        "config_path.go",
         "coverage.go",
         "httpkit.go",
         "mcp.go",
@@ -24,7 +24,7 @@ go_library(
 go_test(
     name = "httpkit_test",
     srcs = [
-        "config_dsn_test.go",
+        "config_path_test.go",
         "coverage_test.go",
         "goleak_test.go",
         "httpkit_test.go",
