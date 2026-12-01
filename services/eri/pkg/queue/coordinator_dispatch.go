@@ -65,6 +65,10 @@ func (r dispatchRecords) failIfPending(ctx context.Context, ids []string, reason
 	return r.store.FailDispatchesIfPending(ctx, ids, reason)
 }
 
+func (r dispatchRecords) failIfActive(ctx context.Context, ids []string, reason string) ([]string, error) {
+	return r.store.FailDispatchesIfActive(ctx, ids, reason)
+}
+
 func (r dispatchRecords) markSkipped(ctx context.Context, id string) error {
 	_, err := r.store.SkipDispatchesIfActive(ctx, []string{id}, skippedActiveTurnReason)
 	return err

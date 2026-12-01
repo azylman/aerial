@@ -70,6 +70,7 @@ const (
 	StepPublishDispatchOut   = "publish-dispatch-outcome"
 	StepStopTurn             = "stop-turn"
 	StepFailTurn             = "fail-turn"
+	StepFinalizeChecklist    = "finalize-checklist"
 )
 
 // TurnOutcome is how a turn ended.

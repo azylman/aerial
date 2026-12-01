@@ -270,6 +270,20 @@ func (s *TurnRunnerService) drive(ctx restate.Context, subj runnerSubject, coord
 	return TurnRunResult{TurnID: turnID, Outcome: t.outcome}, nil
 }
 
+func finalizePendingChecklist(ctx restate.Context, subj runnerSubject, turnID string, t *turnProgress) error {
+	if t.pendingChecklist == nil {
+		return nil
+	}
+	if _, err := runStep(ctx, StepFinalizeChecklist, func(_ context.Context) (struct{}, error) {
+		subj.finalizeChecklist(turnID, t.pendingChecklist)
+		return struct{}{}, nil
+	}); err != nil {
+		return err
+	}
+	t.pendingChecklist = nil
+	return nil
+}
+
 // executeTurn runs record-started through the post-outcome steps. Any error it returns is
 // terminal: retryable step errors never surface here, Restate retries them.
 func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject, turnID string, continuation *TurnContinuation, t *turnProgress) error {
@@ -285,11 +299,7 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 	if len(started.IDs) == 0 {
 		t.outcome = OutcomeEmpty
 		t.continuation = nil
-		if t.pendingChecklist != nil {
-			subj.finalizeChecklist(turnID, t.pendingChecklist)
-			t.pendingChecklist = nil
-		}
-		return nil
+		return finalizePendingChecklist(ctx, subj, turnID, t)
 	}
 	t.ids = started.IDs
 
@@ -299,15 +309,15 @@ func (s *TurnRunnerService) executeTurn(ctx restate.Context, subj runnerSubject,
 	}
 	t.hookMetadata = prep.HookMetadata
 	decided, err := safeCall(func() (bool, error) { return applyPrepDecision(prep, t) })
-	if err != nil || decided {
-		if err == nil && t.outcome != OutcomeReschedule {
-			t.continuation = nil
-			if t.pendingChecklist != nil {
-				subj.finalizeChecklist(turnID, t.pendingChecklist)
-				t.pendingChecklist = nil
-			}
-		}
+	if err != nil {
 		return err
+	}
+	if decided {
+		if t.outcome != OutcomeReschedule {
+			t.continuation = nil
+			return finalizePendingChecklist(ctx, subj, turnID, t)
+		}
+		return nil
 	}
 	t.continuation = nil
 

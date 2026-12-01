@@ -888,6 +888,25 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 			assert.False(t, strings.HasPrefix(c, "post_turn"), "post_turn hook must not run on reschedule: %v", steps.calls)
 		}
 
+		// Decode the actual continuation emitted in OnTurnDone by the first run.
+		const donePrefix = "send ThreadSession/thread-1/OnTurnDone "
+		var doneReq TurnDoneRequest
+		foundDone := false
+		for _, entry := range j.log() {
+			if payload, ok := strings.CutPrefix(entry, donePrefix); ok {
+				require.NoError(t, json.Unmarshal([]byte(payload), &doneReq))
+				foundDone = true
+				break
+			}
+		}
+		require.True(t, foundDone, "expected OnTurnDone send in journal: %v", j.log())
+		require.NotNil(t, doneReq.Continuation)
+		assert.Equal(t, 1, doneReq.Continuation.Ordinal)
+		assert.Equal(t, 1, doneReq.Continuation.AutoResumes)
+		assert.True(t, doneReq.Continuation.Resume)
+		assert.True(t, doneReq.Continuation.LeaseDrained)
+		assert.Equal(t, snap, doneReq.Continuation.Checklist)
+
 		// A fresh invocation receiving that continuation resumes at ordinal 1 in resume mode
 		// with the carried auto-resume allowance, checklist snapshot, and SkipBeginAttempt.
 		resumedSteps := &fakeTurnSteps{
@@ -898,13 +917,7 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		j2 := &runnerJournal{t: t}
 		res2, err := NewTurnRunnerService(resumedSteps, "").RunBurst(j2.context(t), BurstTurnRequest{
 			ThreadID: "thread-1", TurnID: "turn-2", MessageIDs: []string{"m1"},
-			Continuation: &TurnContinuation{
-				Ordinal:      1,
-				AutoResumes:  1,
-				Resume:       true,
-				Checklist:    snap,
-				LeaseDrained: true,
-			},
+			Continuation: doneReq.Continuation,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, OutcomeCompleted, res2.Outcome)
@@ -942,6 +955,7 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, OutcomeReschedule, res1.Outcome)
 		assert.Empty(t, reschedSteps.finalizedChecklists)
+		assert.NotContains(t, j1.log(), "run "+StepFinalizeChecklist)
 		assert.Contains(t, strings.Join(j1.log(), "\n"), `"continuation":{"item_ids":["m1"],"ordinal":2,"auto_resumes":1,"resume":true`)
 
 		finishedSteps := &fakeTurnSteps{
@@ -956,7 +970,19 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		assert.Equal(t, OutcomeCompleted, res2.Outcome)
 		require.Len(t, finishedSteps.finalizedChecklists, 1)
 		assert.Equal(t, snap, finishedSteps.finalizedChecklists[0].snap)
+		assert.Contains(t, j2.log(), "run "+StepFinalizeChecklist)
 		assert.NotContains(t, strings.Join(j2.log(), "\n"), `"continuation":`)
+
+		emptySteps := &fakeTurnSteps{started: StartedTurn{}}
+		j3 := &runnerJournal{t: t}
+		res3, err := NewTurnRunnerService(emptySteps, "").RunBurst(j3.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-3", MessageIDs: []string{"m1"}, Continuation: cont,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeEmpty, res3.Outcome)
+		require.Len(t, emptySteps.finalizedChecklists, 1)
+		assert.Equal(t, snap, emptySteps.finalizedChecklists[0].snap)
+		assert.Contains(t, j3.log(), "run "+StepFinalizeChecklist)
 	})
 
 	t.Run("SplitContinuationBatchIsolatesOriginalIDsFromNewPending", func(t *testing.T) {

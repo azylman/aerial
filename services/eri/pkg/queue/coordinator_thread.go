@@ -52,6 +52,10 @@ func NewThreadCoordinator(store coordinatorStore, resolver threadResolver, agent
 	if d, ok := resolver.(checklistDetacher); ok {
 		detacher = d
 	}
+	var finalizer checklistFinalizer
+	if f, ok := resolver.(checklistFinalizer); ok {
+		finalizer = f
+	}
 	return &ThreadCoordinator{
 		store:     store,
 		resolver:  resolver,
@@ -61,6 +65,7 @@ func NewThreadCoordinator(store coordinatorStore, resolver threadResolver, agent
 			selfService:           ThreadSessionServiceName(agentName),
 			runnerService:         TurnRunnerServiceName(agentName),
 			records:               threadRecords{store: store},
+			checklistFinalizer:    finalizer,
 			clearChecklistOnStart: true,
 		},
 	}
@@ -86,6 +91,10 @@ func (threadRecords) turnCap() int { return maxCoalescedBurstMessages }
 
 func (r threadRecords) failIfPending(ctx context.Context, ids []string, reason string) ([]string, error) {
 	return r.store.FailMessagesIfPending(ctx, ids, reason)
+}
+
+func (r threadRecords) failIfActive(ctx context.Context, ids []string, reason string) ([]string, error) {
+	return r.store.FailMessagesIfActive(ctx, ids, reason)
 }
 
 func (r threadRecords) markSkipped(ctx context.Context, id string) error {

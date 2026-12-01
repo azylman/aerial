@@ -44,7 +44,14 @@ type coordinatorRecords interface {
 	runnerRequest(key, turnID string, ids []string, continuation *TurnContinuation) any
 	turnCap() int
 	failIfPending(ctx context.Context, ids []string, reason string) ([]string, error)
+	failIfActive(ctx context.Context, ids []string, reason string) ([]string, error)
 	markSkipped(ctx context.Context, id string) error
+}
+
+// checklistFinalizer closes a carried Discord checklist card when a waiting continuation is
+// cancelled or dropped before another TurnRunner invocation takes ownership of it.
+type checklistFinalizer interface {
+	FinalizeChecklistError(threadID, turnID string, snap *ChecklistSnapshot)
 }
 
 // coordinatorState is the decoded state of one coordinator key.
@@ -58,6 +65,7 @@ type coordinatorCore struct {
 	selfService           string
 	runnerService         string
 	records               coordinatorRecords
+	checklistFinalizer    checklistFinalizer
 	clearChecklistOnStart bool
 }
 
@@ -179,21 +187,43 @@ func splitContinuationBatch(pending, contIDs []string) (batch, rest []string) {
 	return batch, rest
 }
 
-// startNext starts the next turn when the key is idle and saves the state.
-func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
-	if st.active != nil || len(st.pending) == 0 {
-		st.save(ctx)
+func (c *coordinatorCore) finalizeChecklistStep(ctx restate.ObjectContext, key, turnID string, snap *ChecklistSnapshot) error {
+	if c.checklistFinalizer == nil || snap == nil {
+		return nil
+	}
+	_, err := restate.Run(ctx, func(_ restate.RunContext) (restate.Void, error) {
+		c.checklistFinalizer.FinalizeChecklistError(key, turnID, snap)
+		return restate.Void{}, nil
+	}, restate.WithName(StepFinalizeChecklist))
+	return err
+}
+
+func (c *coordinatorCore) finalizeDroppedContinuation(ctx restate.ObjectContext, key string, cont *TurnContinuation) {
+	if cont == nil || cont.Checklist == nil {
 		return
 	}
+	if fErr := c.finalizeChecklistStep(ctx, key, "", cont.Checklist); fErr != nil {
+		log.Printf("[%s] Failed finalizing dropped continuation checklist on %s: %v", c.selfService, key, fErr)
+	}
+}
+
+// startNext starts the next turn when the key is idle and saves the state.
+func (c *coordinatorCore) startNext(ctx restate.ObjectContext, st coordinatorState, continuation ...*TurnContinuation) {
 	var cont *TurnContinuation
 	if len(continuation) > 0 {
 		cont = continuation[0]
 	}
 	key := restate.Key(ctx)
+	if st.active != nil || len(st.pending) == 0 {
+		c.finalizeDroppedContinuation(ctx, key, cont)
+		st.save(ctx)
+		return
+	}
 	var batch, rest []string
 	if cont != nil && len(cont.ItemIDs) > 0 {
 		batch, rest = splitContinuationBatch(st.pending, cont.ItemIDs)
 		if len(batch) == 0 {
+			c.finalizeDroppedContinuation(ctx, key, cont)
 			cont = nil
 			batch, rest = splitTurnBatch(st.pending, c.records.turnCap())
 		}
@@ -270,6 +300,30 @@ func (c *coordinatorCore) onTurnDone(ctx restate.ObjectContext, req TurnDoneRequ
 	return nil
 }
 
+func (c *coordinatorCore) failCancelledRows(sc context.Context, st coordinatorState, ids []string, reason string) ([]string, error) {
+	if st.active == nil || !st.active.Waiting || st.active.Continuation == nil {
+		return c.records.failIfPending(sc, ids, reason)
+	}
+	waitingIDs := normalizeStepIDs(st.active.ItemIDs)
+	otherIDs := removeIDs(ids, waitingIDs)
+	var allFailed []string
+	if len(waitingIDs) > 0 {
+		f, fErr := c.records.failIfActive(sc, waitingIDs, reason)
+		if fErr != nil {
+			return nil, fErr
+		}
+		allFailed = append(allFailed, f...)
+	}
+	if len(otherIDs) > 0 {
+		f, fErr := c.records.failIfPending(sc, otherIDs, reason)
+		if fErr != nil {
+			return nil, fErr
+		}
+		allFailed = append(allFailed, f...)
+	}
+	return normalizeStepIDs(allFailed), nil
+}
+
 // cancel is the shared CancelTurn / Cancel body: it fails the snapshot's still-PENDING rows and
 // hands the runner cancel to ClearPending, which acts on the state at that moment.
 func (c *coordinatorCore) cancel(ctx restate.ObjectSharedContext, reason string) (coordinatorState, []string, error) {
@@ -287,7 +341,7 @@ func (c *coordinatorCore) cancel(ctx restate.ObjectSharedContext, reason string)
 	}
 	failed, rErr := restate.Run(ctx, func(rc restate.RunContext) ([]string, error) {
 		return storeCall(rc, func(sc context.Context) ([]string, error) {
-			return c.records.failIfPending(sc, ids, reason)
+			return c.failCancelledRows(sc, st, ids, reason)
 		})
 	}, restate.WithName(StepRecordCancelled))
 	if rErr != nil {
@@ -309,6 +363,11 @@ func (c *coordinatorCore) clearPending(ctx restate.ObjectContext, req ClearPendi
 	}
 	st.pending = removeIDs(st.pending, req.IDs)
 	if clearPendingCancelsActive(st.active, req) {
+		if st.active.Waiting && st.active.Continuation != nil && st.active.Continuation.Checklist != nil {
+			if fErr := c.finalizeChecklistStep(ctx, restate.Key(ctx), st.active.TurnID, st.active.Continuation.Checklist); fErr != nil {
+				return coordinatorError(fErr)
+			}
+		}
 		if !st.active.Waiting && st.active.RunnerInvocationID != "" {
 			restate.CancelInvocation(ctx, st.active.RunnerInvocationID)
 		}
