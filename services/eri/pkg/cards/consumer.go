@@ -73,9 +73,6 @@ func NewSessionClient(s *discordgo.Session) DiscordClient {
 }
 
 func (c *sessionClient) ChannelMessageSendIdempotent(channelID string, data *discordgo.MessageSend, nonce string, enforceNonce bool, options ...discordgo.RequestOption) (*discordgo.Message, error) {
-	if data == nil {
-		data = &discordgo.MessageSend{}
-	}
 	payload := idempotentMessageSend{
 		Components:      data.Components,
 		Flags:           data.Flags,
@@ -98,7 +95,7 @@ func (c *sessionClient) ChannelMessageSendIdempotent(channelID string, data *dis
 // cardSendNonce returns a deterministic 24-char hex nonce (<=25 chars, Discord's limit)
 // scoped to (cardKey, sinkSeq) so overlapping pods deduplicate creates via enforce_nonce.
 func cardSendNonce(cardKey string, sinkSeq int64) string {
-	sum := sha256.Sum256([]byte(strings.TrimSpace(cardKey) + ":" + strconv.FormatInt(sinkSeq, 10)))
+	sum := sha256.Sum256([]byte(cardKey + ":" + strconv.FormatInt(sinkSeq, 10)))
 	return hex.EncodeToString(sum[:12])
 }
 
@@ -437,14 +434,14 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 	if !isDiscordUnknownMessage(err) {
 		return err
 	}
-	cleared, clearErr := c.store.ClearMessageID(ctx, card.CardKey, card.MessageID)
+	updated, cleared, clearErr := c.store.ClearMessageID(ctx, card.CardKey, card.MessageID)
 	if clearErr != nil {
 		return clearErr
 	}
 	if !cleared {
 		return nil
 	}
-	return c.sendAndRecord(ctx, card, components)
+	return c.sendAndRecord(ctx, updated, components)
 }
 
 func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {

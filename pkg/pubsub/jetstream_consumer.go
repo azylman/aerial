@@ -298,6 +298,10 @@ func (c *resumeCursor) start() uint64 {
 	return start
 }
 
+// defaultUnsubscribeDrainTimeout bounds how long Unsubscribe waits for an
+// in-flight handler to finish and settle its message.
+const defaultUnsubscribeDrainTimeout = 10 * time.Second
+
 // jsSubscription is one durable pull subscription. A single goroutine (run)
 // asks for one message, dispatches it, and only then asks for the next, so no
 // message ever waits client-side with its AckWait running while the handler
@@ -308,8 +312,6 @@ func (c *resumeCursor) start() uint64 {
 // live, so at most one extra message can wait client-side briefly. A
 // redelivery needs yet another pull, so a duplicate handler run stays
 // unlikely.
-const defaultUnsubscribeDrainTimeout = 10 * time.Second
-
 type jsSubscription struct {
 	bus     *JetStreamBus
 	stream  jetstream.Stream

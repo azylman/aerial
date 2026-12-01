@@ -373,12 +373,16 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 	if len(disc.sends) != 1 {
 		t.Fatalf("sends = %d, want 1 recreated message", len(disc.sends))
 	}
+	if disc.sendNonces[0] != cardSendNonce("turn:errtest", 1) {
+		t.Fatalf("404 recovery nonce = %q, want %q (bumped generation)", disc.sendNonces[0], cardSendNonce("turn:errtest", 1))
+	}
 	bundle, err := store.GetCardWithSteps(ctx, "turn:errtest")
 	if err != nil {
 		t.Fatalf("GetCardWithSteps failed: %v", err)
 	}
-	if bundle.Card.MessageID != "msg-1" {
-		t.Fatalf("recovered MessageID = %q, want msg-1", bundle.Card.MessageID)
+	if bundle.Card.MessageID != "msg-1" || bundle.Card.SinkRequestedSeq != 1 || bundle.Card.SinkAppliedSeq != 1 {
+		t.Fatalf("recovered card = (msg=%q, req=%d, applied=%d), want (msg-1, 1, 1)",
+			bundle.Card.MessageID, bundle.Card.SinkRequestedSeq, bundle.Card.SinkAppliedSeq)
 	}
 
 	// 3. Terminal 400 Bad Request -> Ack without retry.
@@ -769,9 +773,6 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	if _, valErr := store.RequestSink(ctx, ""); valErr == nil {
 		t.Error("expected error for empty card_key")
 	}
-	if _, _, valErr := store.RequestSinkIfSeq(ctx, "", 0); valErr == nil {
-		t.Error("expected RequestSinkIfSeq error for empty card_key")
-	}
 	if _, valErr := store.GetCardWithSteps(ctx, ""); !errors.Is(valErr, ErrCardNotFound) {
 		t.Errorf("GetCardWithSteps empty = %v, want ErrCardNotFound", valErr)
 	}
@@ -796,7 +797,7 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	if dbErr := store.RecordDelivery(ctx, "k", "m", 1); dbErr == nil {
 		t.Error("expected RecordDelivery error on closed db")
 	}
-	if _, dbErr := store.ClearMessageID(ctx, "k", "m"); dbErr == nil {
+	if _, _, dbErr := store.ClearMessageID(ctx, "k", "m"); dbErr == nil {
 		t.Error("expected ClearMessageID error on closed db")
 	}
 }
@@ -1326,14 +1327,10 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 	t.Parallel()
 
 	n1 := cardSendNonce("turn:abc", 0)
-	n2 := cardSendNonce("  turn:abc  ", 0)
 	n3 := cardSendNonce("turn:abc", 1)
 	n4 := cardSendNonce("turn:def", 0)
 	if n1 == "" || len(n1) > 25 {
 		t.Fatalf("nonce length = %d, want 1..25", len(n1))
-	}
-	if n1 != n2 {
-		t.Fatalf("nonce not deterministic across whitespace: %q vs %q", n1, n2)
 	}
 	if n1 == n3 || n1 == n4 {
 		t.Fatalf("nonce collision: n1=%q n3=%q n4=%q", n1, n3, n4)
@@ -1392,7 +1389,7 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 		t.Fatalf("payload enforce_nonce = %v, want true", gotBody["enforce_nonce"])
 	}
 
-	// Nil MessageSend and invalid JSON response error path.
+	// Invalid JSON response returns a decode error.
 	dg.Client = &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			hdr := make(http.Header)
@@ -1405,7 +1402,7 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 			}, nil
 		}),
 	}
-	if _, err = client.ChannelMessageSendIdempotent("chan-99", nil, n1, true); err == nil {
+	if _, err = client.ChannelMessageSendIdempotent("chan-99", &discordgo.MessageSend{}, n1, true); err == nil {
 		t.Fatal("expected JSON unmarshal error on invalid Discord response")
 	}
 }

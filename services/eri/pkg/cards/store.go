@@ -73,7 +73,7 @@ type Store interface {
 	RequestSinkIfSeq(ctx context.Context, cardKey string, expectedSeq int64) (CardRecord, bool, error)
 	GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error)
 	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error
-	ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (bool, error)
+	ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (CardRecord, bool, error)
 }
 
 // SQLStore implements Store backed by PostgreSQL.
@@ -527,22 +527,24 @@ func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string
 }
 
 // ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message)
-// only when message_id still matches expectedMessageID.
-func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (bool, error) {
-	res, err := s.db.ExecContext(ctx, `
+// and advances sink_requested_seq only when message_id still matches expectedMessageID, so
+// the replacement send uses a fresh deterministic nonce shared across retries and pods.
+func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (CardRecord, bool, error) {
+	rec, err := scanCardRow(s.db.QueryRowContext(ctx, `
 		UPDATE discord_cards
 		SET message_id = '',
+			sink_requested_seq = sink_requested_seq + 1,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE card_key = $1 AND message_id = $2`,
+		WHERE card_key = $1 AND message_id = $2
+		RETURNING `+cardColumns,
 		strings.TrimSpace(cardKey),
 		strings.TrimSpace(expectedMessageID),
-	)
-	if err != nil {
-		return false, fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
+	))
+	if errors.Is(err, sql.ErrNoRows) {
+		return CardRecord{}, false, nil
 	}
-	rows, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("cards: clear message_id rows affected %s: %w", cardKey, err)
+		return CardRecord{}, false, fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
 	}
-	return rows > 0, nil
+	return rec, true, nil
 }
