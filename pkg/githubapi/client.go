@@ -1,6 +1,7 @@
 package githubapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -97,7 +98,7 @@ func classifyForbidden(ctx context.Context, resp *http.Response, path string) er
 	if resp.StatusCode != http.StatusForbidden {
 		return nil
 	}
-	msg := forbiddenMessage(resp.Body)
+	msg := ExtractErrorMessage(resp.Body, maxForbiddenMessageRunes)
 	slog.WarnContext(ctx, "[githubapi] forbidden", "path", path, "message", msg)
 	return &StatusError{
 		StatusCode: resp.StatusCode,
@@ -105,10 +106,18 @@ func classifyForbidden(ctx context.Context, resp *http.Response, path string) er
 	}
 }
 
-// forbiddenMessage extracts GitHub's JSON "message" field from body, capped
-// at maxForbiddenMessageRunes. Non-JSON bodies yield an empty string so raw
-// response bytes never reach logs.
-func forbiddenMessage(body io.Reader) string {
+// ExtractErrorMessage reads up to 64 KiB from body, extracts GitHub's JSON
+// "message" field, collapses whitespace, and caps the result at maxRunes
+// (defaulting to 200 when maxRunes <= 0). Non-JSON bodies, read/unmarshal
+// errors, and blank messages yield an empty string so raw response bytes never
+// reach callers or logs.
+func ExtractErrorMessage(body io.Reader, maxRunes int) string {
+	if body == nil {
+		return ""
+	}
+	if maxRunes <= 0 {
+		maxRunes = maxForbiddenMessageRunes
+	}
 	raw, err := io.ReadAll(io.LimitReader(body, 64<<10))
 	if err != nil {
 		return ""
@@ -119,9 +128,62 @@ func forbiddenMessage(body io.Reader) string {
 	if json.Unmarshal(raw, &parsed) != nil {
 		return ""
 	}
-	msg := strings.TrimSpace(parsed.Message)
-	if r := []rune(msg); len(r) > maxForbiddenMessageRunes {
-		msg = string(r[:maxForbiddenMessageRunes])
+	msg := strings.Join(strings.Fields(parsed.Message), " ")
+	if r := []rune(msg); len(r) > maxRunes {
+		msg = string(r[:maxRunes])
 	}
 	return msg
+}
+
+// EnablePRAutoMerge enables squash auto-merge on the GitHub pull request
+// identified by nodeID via the GraphQL API. It is a no-op returning nil when
+// client is nil or trimmed nodeID is empty.
+func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, nodeID string) error {
+	nodeID = strings.TrimSpace(nodeID)
+	if client == nil || nodeID == "" {
+		return nil
+	}
+	payload, err := json.Marshal(map[string]any{
+		"query": `mutation($input: EnablePullRequestAutoMergeInput!) {
+			enablePullRequestAutoMerge(input: $input) {
+				pullRequest {
+					autoMergeRequest {
+						enabledAt
+						mergeMethod
+					}
+				}
+			}
+		}`,
+		"variables": map[string]any{
+			"input": map[string]string{
+				"pullRequestId": nodeID,
+				"mergeMethod":   "SQUASH",
+			},
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("marshal enable auto-merge payload: %w", err)
+	}
+	req, err := NewRequest(ctx, apiURL, token, http.MethodPost, "/graphql", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= http.StatusBadRequest {
+		return fmt.Errorf("enable auto-merge returned HTTP status %d", resp.StatusCode)
+	}
+	var res struct {
+		Errors []struct {
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
+		return fmt.Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
+	}
+	return nil
 }
