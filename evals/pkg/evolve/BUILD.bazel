@@ -6,11 +6,14 @@ go_library(
     srcs = [
         "artifacts.go",
         "guard.go",
+        "launcher.go",
         "ledger.go",
+        "loop.go",
         "pareto.go",
     ],
     importpath = "github.com/azylman/aerial/evals/pkg/evolve",
     visibility = ["//visibility:public"],
+    deps = ["@org_golang_x_sync//errgroup:go_default_library"],
 )
 
 go_test(
@@ -18,7 +21,9 @@ go_test(
     srcs = [
         "artifacts_test.go",
         "guard_test.go",
+        "launcher_test.go",
         "ledger_test.go",
+        "loop_test.go",
         "pareto_test.go",
     ],
     embed = [":evolve"],
