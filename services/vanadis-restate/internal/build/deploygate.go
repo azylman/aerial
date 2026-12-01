@@ -7,7 +7,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -53,7 +53,7 @@ func toDeploygateRetry(retry *BuildMutationRequest) *deploygate.RetryRequest {
 	return &deploygate.RetryRequest{ChunkID: retry.ChunkID, Revision: retry.Revision, Generation: retry.Generation}
 }
 
-func (b *BuildObject) syncDeploymentDeadlines(rt objectRuntime, state *model.BuildObjectState, ev *pubsub.PRLifecycleEvent, retry *BuildMutationRequest) error {
+func (b *BuildObject) syncDeploymentDeadlines(rt objectRuntime, state *model.BuildObjectState, ev *prwire.PRLifecycleEvent, retry *BuildMutationRequest) error {
 	dr, ok := rt.(deploygate.Runtime)
 	if !ok || state == nil {
 		return nil
@@ -75,11 +75,11 @@ func (b *BuildObject) expireDeploymentDeadline(rt objectRuntime, req deploygate.
 	return b.gate().ExpireDeadline(dr, req)
 }
 
-func (b *BuildObject) recordDeploymentStart(rc restate.RunContext, buildID, chunkID string, ev pubsub.PRLifecycleEvent) (bool, string, error) {
+func (b *BuildObject) recordDeploymentStart(rc restate.RunContext, buildID, chunkID string, ev prwire.PRLifecycleEvent) (bool, string, error) {
 	return b.gate().RecordDeploymentStart(rc, buildID, chunkID, ev)
 }
 
-func (b *BuildObject) armDeploymentStart(rt objectRuntime, buildID string, ev pubsub.PRLifecycleEvent) error {
+func (b *BuildObject) armDeploymentStart(rt objectRuntime, buildID string, ev prwire.PRLifecycleEvent) error {
 	dr, ok := rt.(deploygate.Runtime)
 	if !ok {
 		return errors.New("deployment runtime unavailable")

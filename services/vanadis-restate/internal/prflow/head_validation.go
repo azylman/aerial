@@ -9,12 +9,12 @@ package prflow
 import (
 	"strings"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // CanFallbackThreadRepoLookup reports whether a PR event without a branch
 // chunk ID may fall back to thread-and-repo matching for unattached chunks.
-func CanFallbackThreadRepoLookup(ev pubsub.PRLifecycleEvent) bool {
+func CanFallbackThreadRepoLookup(ev prwire.PRLifecycleEvent) bool {
 	if strings.TrimSpace(ev.TargetID) == "" || ev.Quiet {
 		return false
 	}

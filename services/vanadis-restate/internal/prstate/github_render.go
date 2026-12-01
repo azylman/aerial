@@ -14,7 +14,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // Lifecycle fact events and statuses the GitHub effects publish.
@@ -139,11 +138,11 @@ func isDependabotBranch(branch string) bool {
 // and the stale closed_unmerged publish. RolloutState is left nil here;
 // runFacts renders it from committed PRState before a restate-owned
 // publish (BuildPRRolloutState).
-func prFact(st *PRState, event, branch, headSHA string, at time.Time) pubsub.PRLifecycleEvent {
+func prFact(st *PRState, event, branch, headSHA string, at time.Time) prwire.PRLifecycleEvent {
 	if strings.TrimSpace(branch) == "" {
 		branch = st.Branch
 	}
-	return pubsub.PRLifecycleEvent{
+	return prwire.PRLifecycleEvent{
 		Event:      event,
 		Repo:       st.Repo,
 		PRNumber:   st.PRNumber,

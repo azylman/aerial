@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -33,11 +33,11 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		{"open without checks is empty", model.VanadisChunk{ID: "c-open", Status: "open"}, "", nil, nil},
 		{"open with only blank checks is empty", model.VanadisChunk{ID: "c-blank", Status: "open", CIChecks: map[string]string{"lint": ""}}, "", nil, nil},
 		{"merged with failing check is empty", model.VanadisChunk{ID: "c-fail", Status: "merged", CIChecks: map[string]string{"lint": "passed", "test": "failure"}}, "", nil, nil},
-		{"merged with kustomizations but not deploying skips rollout", model.VanadisChunk{ID: "c-kust", Status: "merged", RolloutState: &pubsub.PRRolloutState{KustomizationStatuses: map[string]string{"k1": "healthy"}}}, "", nil, nil},
-		{"deploying with blank rollout candidates deploys", model.VanadisChunk{ID: "c-dep", Status: "deploying", RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"", "  "}}}, "", []string{"Deploying to cluster"}, nil},
+		{"merged with kustomizations but not deploying skips rollout", model.VanadisChunk{ID: "c-kust", Status: "merged", RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": "healthy"}}}, "", nil, nil},
+		{"deploying with blank rollout candidates deploys", model.VanadisChunk{ID: "c-dep", Status: "deploying", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"", "  "}}}, "", []string{"Deploying to cluster"}, nil},
 		{"case-insensitive duplicate build services dedupe", model.VanadisChunk{ID: "c-dupe", Status: "merged", CIChecks: map[string]string{"Build & Push Images (Eri)": "passed", "Build and Push Images (ERI)": "passed", "lint": ""}}, "", []string{"`ERI`: 🔄 starting"}, nil},
-		{"deploying with kustomizations", model.VanadisChunk{ID: "c-kust2", Status: statusDeploying, RolloutState: &pubsub.PRRolloutState{KustomizationStatuses: map[string]string{"k1": statusDeployed}}}, flux, []string{"✅ rolled out"}, nil},
-		{"deploying with jobs", model.VanadisChunk{ID: "c-jobs", Status: statusDeploying, RolloutState: &pubsub.PRRolloutState{
+		{"deploying with kustomizations", model.VanadisChunk{ID: "c-kust2", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": statusDeployed}}}, flux, []string{"✅ rolled out"}, nil},
+		{"deploying with jobs", model.VanadisChunk{ID: "c-jobs", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{
 			ExpectedJobs: []string{"svc-a", "svc-b", "svc-c", "svc-d"}, StartedJobs: []string{"svc-b", "svc-c"}, DeployedJobs: []string{"svc-a"},
 			JobStates: map[string]string{"svc-c": "verifying_health"},
 		}}, "", []string{"`svc-a`: ✅ healthy", "`svc-b`: 🔄 starting", "`svc-c`: 🔄 verifying health", "`svc-d`: ⏳ building image"}, nil},

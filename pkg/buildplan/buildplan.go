@@ -17,7 +17,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // VanadisBuild represents a multi-chunk engineering build run.
@@ -150,7 +150,7 @@ type VanadisChunk struct {
 	HeadSHA            string                 `json:"head_sha,omitempty"`
 	RemediatedSHA      string                 `json:"remediated_sha,omitempty"`
 	MergeSHA           string                 `json:"merge_sha,omitempty"`
-	RolloutState       *pubsub.PRRolloutState `json:"rollout_state,omitempty"`
+	RolloutState       *prwire.PRRolloutState `json:"rollout_state,omitempty"`
 	Banner             string                 `json:"banner,omitempty"`
 	StartedAt          time.Time              `json:"started_at,omitempty"`
 	CompletedAt        time.Time              `json:"completed_at,omitempty"`

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 func TestJournalGitHub(t *testing.T) {
@@ -294,13 +293,13 @@ func TestPRObjectServiceHandleBranchConflict(t *testing.T) {
 		ev         PREvent
 		wantErr    bool
 		wantSet    bool
-		wantFacts  []pubsub.PRLifecycleEvent
+		wantFacts  []prwire.PRLifecycleEvent
 		wantDMs    int
 		wantStatus string
 	}{
 		{
 			name: "registered pr publishes once", state: registeredPR(), ev: ev("h1"), wantSet: true, wantStatus: RegistryStatusConflict,
-			wantFacts: []pubsub.PRLifecycleEvent{{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat", HeadSHA: "h1", TargetID: testTarget, Status: "conflict", OccurredAt: at}},
+			wantFacts: []prwire.PRLifecycleEvent{{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat", HeadSHA: "h1", TargetID: testTarget, Status: "conflict", OccurredAt: at}},
 		},
 		{name: "published head dedupes", state: published(), ev: ev("h1"), wantSet: true, wantStatus: RegistryStatusOpen},
 		{name: "collaborator pr fires the dm", state: collaboratorPR(), ev: ev(""), wantSet: true, wantDMs: 1, wantStatus: RegistryStatusOpen},
@@ -321,7 +320,7 @@ func TestPRObjectServiceHandleBranchConflict(t *testing.T) {
 			if tc.failGet {
 				return
 			}
-			var gotFacts []pubsub.PRLifecycleEvent
+			var gotFacts []prwire.PRLifecycleEvent
 			for _, c := range facts.Calls() {
 				c.fact.OccurredAt = at
 				gotFacts = append(gotFacts, c.fact)
@@ -345,13 +344,13 @@ func TestPRObjectServiceHandleHeadRefMissing(t *testing.T) {
 		ev           PREvent
 		wantErr      bool
 		wantSet      bool
-		wantFacts    []pubsub.PRLifecycleEvent
+		wantFacts    []prwire.PRLifecycleEvent
 		wantTerminal TerminalState
 		wantIndex    bool
 	}{
 		{
 			name: "stale head ref closes the pr", state: registeredPR(), ev: ev("h1"), wantSet: true, wantTerminal: TerminalClosed, wantIndex: true,
-			wantFacts: []pubsub.PRLifecycleEvent{{Event: "closed_unmerged", Repo: "azylman/aerial", PRNumber: 101, Branch: "dependabot/x", HeadSHA: "h1", TargetID: testTarget, Status: "closed_unmerged"}},
+			wantFacts: []prwire.PRLifecycleEvent{{Event: "closed_unmerged", Repo: "azylman/aerial", PRNumber: 101, Branch: "dependabot/x", HeadSHA: "h1", TargetID: testTarget, Status: "closed_unmerged"}},
 		},
 		{name: "moved head drops", state: registeredPR(), ev: ev("h0")},
 		{name: "kv failure surfaces", failGet: true, ev: ev("h1"), wantErr: true},
@@ -369,7 +368,7 @@ func TestPRObjectServiceHandleHeadRefMissing(t *testing.T) {
 			if tc.failGet {
 				return
 			}
-			var gotFacts []pubsub.PRLifecycleEvent
+			var gotFacts []prwire.PRLifecycleEvent
 			for _, c := range facts.Calls() {
 				c.fact.OccurredAt = time.Time{}
 				gotFacts = append(gotFacts, c.fact)

@@ -25,7 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/azylman/aerial/pkg/buildplan"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -41,14 +41,14 @@ const (
 // CompletePRDeployment completes a PR chunk on deploy_success. Action chunks
 // never complete here: a repair PR's deploy goes through
 // MarkActionRepairDeployed and the chunk completes only on its verdict.
-func (s *Store) CompletePRDeployment(ctx context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error {
+func (s *Store) CompletePRDeployment(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
 	return s.execDeployTransition(ctx, chunkID, rolloutState, "complete pr deployment", `WITH reopened_build AS (UPDATE vanadis_builds AS rb SET status = 'running', updated_at = CURRENT_TIMESTAMP FROM vanadis_chunks AS target WHERE target.id = $2 AND rb.id = target.build_id AND rb.status = 'failed' AND target.mode = 'pr' AND COALESCE(target.pr_number, 0) > 0 AND target.status = 'failed' AND NOT EXISTS (SELECT 1 FROM vanadis_chunks AS s WHERE s.build_id = target.build_id AND s.id != target.id AND s.status IN ('failed', 'cancelled'))) UPDATE vanadis_chunks AS c SET status = 'completed', banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = COALESCE(c.completed_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $2 AND b.id = c.build_id AND c.mode = 'pr' AND c.status != 'cancelled' AND (c.status != 'failed' OR COALESCE(c.pr_number, 0) > 0) AND b.status != 'cancelled';`)
 }
 
 // execDeployTransition runs one deploy_success chunk write. The query takes
 // the rollout evidence as $1, then args, then the chunk ID last; a write that
 // matches no row reports ErrPRTransitionSkipped.
-func (s *Store) execDeployTransition(ctx context.Context, chunkID string, rolloutState *pubsub.PRRolloutState, opLabel, query string, args ...any) error {
+func (s *Store) execDeployTransition(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState, opLabel, query string, args ...any) error {
 	if s == nil || s.db == nil {
 		return errors.New("database connection is nil")
 	}
@@ -90,7 +90,7 @@ func ActionRepairInFlight(c model.VanadisChunk) bool {
 // its repo and pr_number, stores the rollout evidence, clears its banner and
 // waits for its complete_chunk verdict. Chunks outside a repair stage report
 // ErrPRTransitionSkipped.
-func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error {
+func (s *Store) MarkActionRepairDeployed(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
 	return s.execDeployTransition(ctx, chunkID, rolloutState, "mark action repair deployed", `UPDATE vanadis_chunks AS c SET status = 'running', banner = '', rollout_state = COALESCE($1::jsonb, c.rollout_state), completed_at = NULL, updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $3 AND b.id = c.build_id AND c.mode = 'action' AND COALESCE(c.pr_number, 0) > 0 AND c.status = ANY($2) AND b.status NOT IN ('cancelled', 'completed');`, actionRepairStageStatuses)
 }
 

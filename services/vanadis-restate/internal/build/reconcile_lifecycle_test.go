@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -77,10 +78,10 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 	execErr := executor.NewExecutor(t.TempDir(), eriErr, &pubsubtest.FaultBus{PublishErr: errors.New("pub err")}, "token", "example-owner", nil)
 	boHandleErr := NewBuildObject("", nil).WithAuthority(storeUpdErr, execErr)
 	_, err = restate.Run(ctxCancel, func(rc restate.RunContext) (bool, error) {
-		boHandleErr.handlePREventType(rc, "b-more", "c1", "ci_failed", pubsub.PRLifecycleEvent{Event: "ci_failed", Repo: "aerial"})
-		boHandleErr.handlePREventType(rc, "b-more", "c1", "conflict", pubsub.PRLifecycleEvent{Event: "conflict"})
-		boHandleErr.handlePREventType(rc, "b-more", "c1", "closed", pubsub.PRLifecycleEvent{Event: "closed", Status: "closed"})
-		boHandleErr.handlePREventType(rc, "b-more", "c1", "merged", pubsub.PRLifecycleEvent{Event: "merged"})
+		boHandleErr.handlePREventType(rc, "b-more", "c1", "ci_failed", prwire.PRLifecycleEvent{Event: "ci_failed", Repo: "aerial"})
+		boHandleErr.handlePREventType(rc, "b-more", "c1", "conflict", prwire.PRLifecycleEvent{Event: "conflict"})
+		boHandleErr.handlePREventType(rc, "b-more", "c1", "closed", prwire.PRLifecycleEvent{Event: "closed", Status: "closed"})
+		boHandleErr.handlePREventType(rc, "b-more", "c1", "merged", prwire.PRLifecycleEvent{Event: "merged"})
 		return true, nil
 	})
 	require.NoError(t, err)
@@ -228,11 +229,11 @@ func TestDeploymentMutationPersistence(t *testing.T) {
 			if tc.mode == "action" && tc.prNumber == 0 {
 				repo = ""
 			}
-			chunk := model.VanadisChunk{ID: "c1", Mode: tc.mode, Repo: repo, Status: tc.chunkStatus, PRNumber: tc.prNumber, RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"existing"}}}
+			chunk := model.VanadisChunk{ID: "c1", Mode: tc.mode, Repo: repo, Status: tc.chunkStatus, PRNumber: tc.prNumber, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"existing"}}}
 			st, pool := seededStore(t, []model.VanadisBuild{{ID: "b1", Status: tc.buildStatus}}, lifecycleChunks("b1", chunk, model.VanadisChunk{ID: "sibling", Mode: "pr", Status: "completed"}))
 			mustExec(t, pool, tc.sabotageSQL)
 			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", &mockEriClient{}, pubsub.NewMemoryBus(), "token", "example-owner", nil))
-			evidence := &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}
+			evidence := &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
 			if tc.nilEvidence {
 				evidence = nil
 			}
@@ -251,7 +252,7 @@ func TestDeploymentMutationPersistence(t *testing.T) {
 			stored := lifecycleChunk(t, st, "b1", "c1")
 			assert.Equal(t, tc.wantChunkStatus, stored.Status)
 			if tc.wantJobs != nil {
-				assert.Equal(t, &pubsub.PRRolloutState{ExpectedJobs: tc.wantJobs}, stored.RolloutState)
+				assert.Equal(t, &prwire.PRRolloutState{ExpectedJobs: tc.wantJobs}, stored.RolloutState)
 			}
 		})
 	}
@@ -292,13 +293,13 @@ func TestDeploymentSuccessPREvent(t *testing.T) {
 					return rt
 				}
 			}
-			err := bo.OnPREvent(makeObjectMockContext(t, "b1"), pubsub.PRLifecycleEvent{Event: tc.event, Repo: "owner/repo", PRNumber: 42, RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}})
+			err := bo.OnPREvent(makeObjectMockContext(t, "b1"), prwire.PRLifecycleEvent{Event: tc.event, Repo: "owner/repo", PRNumber: 42, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}})
 			if tc.fail && tc.event == "deploy_success" || tc.lookupFailure || tc.transitionFailure {
 				assert.Error(t, err)
 			} else {
 				assert.NoError(t, err)
 				if tc.event == "deploy_success" {
-					assert.Equal(t, &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}, lifecycleChunk(t, st, "b1", "c1").RolloutState)
+					assert.Equal(t, &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}, lifecycleChunk(t, st, "b1", "c1").RolloutState)
 				}
 			}
 		})
@@ -386,11 +387,11 @@ func TestDeploymentSuccessBeforeDelayedLifecycle(t *testing.T) {
 			bus := &deploymentEventRecorder{}
 			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", &mockEriClient{}, bus, "token", "example-owner", nil))
 			ctx := makeObjectMockContext(t, "b1")
-			evidence := &pubsub.PRRolloutState{ExpectedJobs: []string{"service"}}
-			assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Event: "deploy_success", Repo: "owner/repo", PRNumber: 42, RolloutState: evidence}))
+			evidence := &prwire.PRRolloutState{ExpectedJobs: []string{"service"}}
+			assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Event: "deploy_success", Repo: "owner/repo", PRNumber: 42, RolloutState: evidence}))
 			assert.Equal(t, map[string]string{"c1": "completed", "c2": "deploying", "action": "pending"}, chunkStatuses(t, st, "b1"))
 			events := append([]any(nil), bus.events...)
-			assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Event: tc.delayedEvent, Repo: "owner/repo", PRNumber: 42}))
+			assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Event: tc.delayedEvent, Repo: "owner/repo", PRNumber: 42}))
 			stored := lifecycleChunk(t, st, "b1", "c1")
 			assert.Equal(t, "completed", stored.Status)
 			assert.Equal(t, evidence, stored.RolloutState)

@@ -25,26 +25,26 @@ const (
 )
 
 // conflictFact is the rendered conflict fact synapse attaches.
-func conflictFact() pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "h1", Status: "conflict", TargetID: testTarget}
+func conflictFact() prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "h1", Status: "conflict", TargetID: testTarget}
 }
 
 // pinned returns f addressed to azylman/aerial#101, as PlanFacts pins it.
-func pinned(f pubsub.PRLifecycleEvent) pubsub.PRLifecycleEvent {
+func pinned(f prwire.PRLifecycleEvent) prwire.PRLifecycleEvent {
 	f.Repo, f.PRNumber = "azylman/aerial", 101
 	return f
 }
 
-func deployFact() pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "deploy_success", MergeSHA: "m1", JobName: "eri", Status: "deployed"}
+func deployFact() prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "deploy_success", MergeSHA: "m1", JobName: "eri", Status: "deployed"}
 }
 
-func syncFact() pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "synchronize", HeadSHA: "h1", Status: "open"}
+func syncFact() prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "synchronize", HeadSHA: "h1", Status: "open"}
 }
 
-func failedFact() pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "deploy_failed", MergeSHA: "m1", Status: "deploy_failed", Details: "boom"}
+func failedFact() prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "deploy_failed", MergeSHA: "m1", Status: "deploy_failed", Details: "boom"}
 }
 
 func factKey(kind, head, job string) EffectKey {
@@ -58,7 +58,7 @@ func checkFactKey(kind, head, state, check string) EffectKey {
 // factCall is one recorded FactPublisher publish.
 type factCall struct {
 	msgID string
-	fact  pubsub.PRLifecycleEvent
+	fact  prwire.PRLifecycleEvent
 }
 
 // fakeFactPublisher is the hermetic FactPublisher boundary.
@@ -68,7 +68,7 @@ type fakeFactPublisher struct {
 	calls []factCall
 }
 
-func (f *fakeFactPublisher) PublishFact(_ context.Context, msgID string, fact pubsub.PRLifecycleEvent) error {
+func (f *fakeFactPublisher) PublishFact(_ context.Context, msgID string, fact prwire.PRLifecycleEvent) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, factCall{msgID: msgID, fact: fact})
@@ -92,7 +92,7 @@ func TestFactEffectKeyMatchKey(t *testing.T) {
 			Name     string                  `json:"name"`
 			Repo     string                  `json:"repo"`
 			PRNumber int                     `json:"pr_number"`
-			Fact     pubsub.PRLifecycleEvent `json:"fact"`
+			Fact     prwire.PRLifecycleEvent `json:"fact"`
 			Want     string                  `json:"want"`
 		} `json:"cases"`
 	}
@@ -119,38 +119,38 @@ func TestPlanFacts(t *testing.T) {
 	tests := []struct {
 		name  string
 		state *PRState
-		facts []pubsub.PRLifecycleEvent
+		facts []prwire.PRLifecycleEvent
 		want  []PlannedFact
 	}{
-		{name: "nil state plans nothing", facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+		{name: "nil state plans nothing", facts: []prwire.PRLifecycleEvent{conflictFact()}},
 		{name: "no facts plan nothing", state: effectPR()},
 		{
 			name: "fact is pinned to the PR and keyed on its head", state: effectPR(),
-			facts: []pubsub.PRLifecycleEvent{{Event: " Conflict ", Repo: "other/repo", PRNumber: 9, HeadSHA: "h1", Status: "conflict", TargetID: testTarget}},
+			facts: []prwire.PRLifecycleEvent{{Event: " Conflict ", Repo: "other/repo", PRNumber: 9, HeadSHA: "h1", Status: "conflict", TargetID: testTarget}},
 			want:  []PlannedFact{{Fact: pinned(conflictFact()), Key: factKey("pr_fact_conflict", "h1", ""), Agent: "agent-alpha"}},
 		},
 		{
-			name: "merge sha keys a headless fact", state: effectPR(), facts: []pubsub.PRLifecycleEvent{deployFact()},
+			name: "merge sha keys a headless fact", state: effectPR(), facts: []prwire.PRLifecycleEvent{deployFact()},
 			want: []PlannedFact{{Fact: pinned(deployFact()), Key: factKey("pr_fact_deploy_success", "m1", "eri"), Agent: "agent-alpha"}},
 		},
 		{
-			name: "stored head keys a sha-less fact", state: effectPR(), facts: []pubsub.PRLifecycleEvent{{Event: "pr_updated"}},
-			want: []PlannedFact{{Fact: pinned(pubsub.PRLifecycleEvent{Event: "pr_updated"}), Key: factKey("pr_fact_pr_updated", "h1", ""), Agent: "agent-alpha"}},
+			name: "stored head keys a sha-less fact", state: effectPR(), facts: []prwire.PRLifecycleEvent{{Event: "pr_updated"}},
+			want: []PlannedFact{{Fact: pinned(prwire.PRLifecycleEvent{Event: "pr_updated"}), Key: factKey("pr_fact_pr_updated", "h1", ""), Agent: "agent-alpha"}},
 		},
-		{name: "nameless fact is dropped", state: effectPR(), facts: []pubsub.PRLifecycleEvent{{Event: "  ", HeadSHA: "h1"}}},
+		{name: "nameless fact is dropped", state: effectPR(), facts: []prwire.PRLifecycleEvent{{Event: "  ", HeadSHA: "h1"}}},
 		{
-			name: "same-key duplicates collapse to the first", state: effectPR(), facts: []pubsub.PRLifecycleEvent{conflictFact(), {Event: "conflict", HeadSHA: "h1"}},
+			name: "same-key duplicates collapse to the first", state: effectPR(), facts: []prwire.PRLifecycleEvent{conflictFact(), {Event: "conflict", HeadSHA: "h1"}},
 			want: []PlannedFact{{Fact: pinned(conflictFact()), Key: factKey("pr_fact_conflict", "h1", ""), Agent: "agent-alpha"}},
 		},
-		{name: "already fired key is skipped", state: fired, facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+		{name: "already fired key is skipped", state: fired, facts: []prwire.PRLifecycleEvent{conflictFact()}},
 		{
 			name: "check_updated passed fact fires after pending fact for same check", state: pendingCheckFired,
-			facts: []pubsub.PRLifecycleEvent{
+			facts: []prwire.PRLifecycleEvent{
 				{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "pending"},
 				{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "passed"},
 			},
 			want: []PlannedFact{{
-				Fact:  pinned(pubsub.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "passed"}),
+				Fact:  pinned(prwire.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "passed"}),
 				Key:   checkFactKey("pr_fact_check_updated", "h1", "passed", "lint"),
 				Agent: "agent-alpha",
 			}},
@@ -210,7 +210,7 @@ func TestBusFactPublisherPublishFact(t *testing.T) {
 	tests := []struct {
 		name        string
 		bus         *recordingBus
-		fact        pubsub.PRLifecycleEvent
+		fact        prwire.PRLifecycleEvent
 		wantErr     bool
 		wantSubject string
 	}{
@@ -266,29 +266,29 @@ func TestPRObjectServiceHandleConflict(t *testing.T) {
 	}{
 		{
 			name: "restate owner commits then publishes", state: effectPR(), pub: &fakeFactPublisher{},
-			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []prwire.PRLifecycleEvent{conflictFact()}},
 			want: ConflictDispatchDecision{Disposition: DispositionApply, ShouldPublish: true}, wantCalls: []factCall{{msgID: testConflictIdem, fact: pinned(conflictFact())}},
 			wantSet: true, wantStatus: RegistryStatusConflict, wantDispatched: true,
 		},
 		{
 			name: "failed publish keeps the commit and schedules a retry", state: effectPR(), pub: &fakeFactPublisher{err: errFakeBus},
-			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []prwire.PRLifecycleEvent{conflictFact()}},
 			want: ConflictDispatchDecision{Disposition: DispositionApply, ShouldPublish: true}, wantCalls: []factCall{{msgID: testConflictIdem, fact: pinned(conflictFact())}},
 			wantSet: true, wantStatus: RegistryStatusConflict, wantSends: retry,
 		},
 		{
 			name: "unconfigured publisher schedules a retry", state: effectPR(),
-			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []prwire.PRLifecycleEvent{conflictFact()}},
 			want: ConflictDispatchDecision{Disposition: DispositionApply, ShouldPublish: true}, wantSet: true, wantStatus: RegistryStatusConflict, wantSends: retry,
 		},
 		{
 			name: "published sha dedupes without a commit", state: published(), pub: &fakeFactPublisher{},
-			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []prwire.PRLifecycleEvent{conflictFact()}},
 			want: ConflictDispatchDecision{Disposition: DispositionApply, Deduped: true},
 		},
 		{
 			name: "terminal pr absorbs", state: merged, pub: &fakeFactPublisher{},
-			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []pubsub.PRLifecycleEvent{conflictFact()}},
+			ev:   PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", Facts: []prwire.PRLifecycleEvent{conflictFact()}},
 			want: ConflictDispatchDecision{Disposition: DispositionAbsorbTerminal},
 		},
 		{name: "malformed event is ignored", state: effectPR(), pub: &fakeFactPublisher{}, ev: PREvent{PRNumber: 101, HeadSHA: "h1"}},
@@ -345,7 +345,7 @@ func TestPRObjectServiceHandleDeploySuccess(t *testing.T) {
 		return st
 	}
 	ev := func() PREvent {
-		return PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []pubsub.PRLifecycleEvent{deployFact()}}
+		return PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []prwire.PRLifecycleEvent{deployFact()}}
 	}
 	indexed := []sentCall{{service: "RepoObject", key: "azylman/aerial", method: prwire.RepoHandlerPRIndex, input: PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Lifecycle: IndexDeployed}}}
 	applied := DeployDispatchDecision{Disposition: DispositionApply, ShouldPublish: true, EffectKey: "azylman/aerial#101@:gen0:deploy_dispatch:job=eri"}
@@ -420,7 +420,7 @@ func ciFailedPR(checks ...string) *PRState {
 func TestPRObjectServiceHandleCIRecovered(t *testing.T) {
 	t.Parallel()
 	ev := func(check string) PREvent {
-		return PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: check, Facts: []pubsub.PRLifecycleEvent{syncFact()}}
+		return PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: check, Facts: []prwire.PRLifecycleEvent{syncFact()}}
 	}
 	recovered := CIRecoveryDecision{Disposition: DispositionApply, CIFailed: true}
 	tests := []struct {
@@ -488,7 +488,7 @@ func TestPRObjectServiceHandleCIRecoveredSequenceForwardsAutoUpdateOnLastSlot(t 
 	stubRun(mc1, false)
 	dec1, err := svc.HandleCIRecovered(restate.WithMockContext(mc1), PREvent{
 		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "test",
-		Facts: []pubsub.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
+		Facts: []prwire.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
 	})
 	require.NoError(t, err)
 	require.Equal(t, CIRecoveryDecision{Disposition: DispositionApply}, dec1)
@@ -510,7 +510,7 @@ func TestPRObjectServiceHandleCIRecoveredSequenceForwardsAutoUpdateOnLastSlot(t 
 	stubRun(mc3, false)
 	dec3, err := svc.HandleCIRecovered(restate.WithMockContext(mc3), PREvent{
 		Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "CI",
-		Facts: []pubsub.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
+		Facts: []prwire.PRLifecycleEvent{syncFact()}, AutoUpdate: policy,
 	})
 	require.NoError(t, err)
 	require.Equal(t, CIRecoveryDecision{Disposition: DispositionApply, CIFailed: true}, dec3)
@@ -556,7 +556,7 @@ func TestPRObjectServiceRetryFactEffect(t *testing.T) {
 		{name: "gone PR drops", req: retry(1), pub: &fakeFactPublisher{}},
 		{name: "moved generation drops", state: moved, req: retry(1), pub: &fakeFactPublisher{}},
 		{name: "fired key drops", state: fired, req: retry(1), pub: &fakeFactPublisher{}},
-		{name: "nameless fact drops", state: effectPR(), req: FactEffectRetry{Fact: pubsub.PRLifecycleEvent{HeadSHA: "h1"}}, pub: &fakeFactPublisher{}},
+		{name: "nameless fact drops", state: effectPR(), req: FactEffectRetry{Fact: prwire.PRLifecycleEvent{HeadSHA: "h1"}}, pub: &fakeFactPublisher{}},
 		{name: "publish commits the key", state: effectPR(), req: retry(1), pub: &fakeFactPublisher{}, wantCalls: 1, wantSet: true, wantDispatched: true},
 		{
 			name: "failure re-schedules the next attempt", state: effectPR(), req: retry(2), pub: &fakeFactPublisher{err: errFakeBus}, wantCalls: 1,
@@ -603,14 +603,14 @@ func TestPRStateArmDeployFailure(t *testing.T) {
 	}{
 		{name: "nil state arms nothing", ev: PREvent{Banner: "x"}},
 		{name: "rate limit banner arms nothing", state: deployingMergedPR(), ev: PREvent{Banner: "github api rate limit exceeded"}},
-		{name: "rate limit facts arms nothing", state: deployingMergedPR(), ev: PREvent{Facts: []pubsub.PRLifecycleEvent{{Details: "rate limited by GitHub API"}}}},
+		{name: "rate limit facts arms nothing", state: deployingMergedPR(), ev: PREvent{Facts: []prwire.PRLifecycleEvent{{Details: "rate limited by GitHub API"}}}},
 		{
-			name: "first failure arms a numbered deadline", state: deployingMergedPR(), ev: PREvent{HeadSHA: " h1 ", MergeSHA: " m1 ", Banner: " boom ", Facts: []pubsub.PRLifecycleEvent{failedFact()}},
-			wantSeq: 1, wantArmed: true, want: &PendingDeployFailure{Seq: 1, HeadSHA: "h1", MergeSHA: "m1", Banner: "boom", Facts: []pubsub.PRLifecycleEvent{failedFact()}},
+			name: "first failure arms a numbered deadline", state: deployingMergedPR(), ev: PREvent{HeadSHA: " h1 ", MergeSHA: " m1 ", Banner: " boom ", Facts: []prwire.PRLifecycleEvent{failedFact()}},
+			wantSeq: 1, wantArmed: true, want: &PendingDeployFailure{Seq: 1, HeadSHA: "h1", MergeSHA: "m1", Banner: "boom", Facts: []prwire.PRLifecycleEvent{failedFact()}},
 		},
 		{
-			name: "repeat failure refreshes banner and facts", state: armed(), ev: PREvent{Banner: "second", Facts: []pubsub.PRLifecycleEvent{failedFact()}},
-			wantSeq: 1, want: &PendingDeployFailure{Seq: 1, MergeSHA: "m1", Generation: 3, Banner: "second", Facts: []pubsub.PRLifecycleEvent{failedFact()}},
+			name: "repeat failure refreshes banner and facts", state: armed(), ev: PREvent{Banner: "second", Facts: []prwire.PRLifecycleEvent{failedFact()}},
+			wantSeq: 1, want: &PendingDeployFailure{Seq: 1, MergeSHA: "m1", Generation: 3, Banner: "second", Facts: []prwire.PRLifecycleEvent{failedFact()}},
 		},
 		{name: "blank repeat keeps the stored banner", state: armed(), ev: PREvent{}, wantSeq: 1, want: &PendingDeployFailure{Seq: 1, MergeSHA: "m1", Generation: 3, Banner: "first"}},
 	}
@@ -677,7 +677,7 @@ func TestPRObjectServiceHandleDeployAttemptFailed(t *testing.T) {
 		return st
 	}
 	attempt := func(merge string) PREvent {
-		return PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: merge, Banner: "boom", Facts: []pubsub.PRLifecycleEvent{failedFact()}}
+		return PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: merge, Banner: "boom", Facts: []prwire.PRLifecycleEvent{failedFact()}}
 	}
 	tests := []struct {
 		name       string
@@ -695,11 +695,11 @@ func TestPRObjectServiceHandleDeployAttemptFailed(t *testing.T) {
 		},
 		{
 			name: "rate limit failure never arms the deadline", state: deployingMergedPR(),
-			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Banner: "github api rate limit exceeded", Facts: []pubsub.PRLifecycleEvent{failedFact()}},
+			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Banner: "github api rate limit exceeded", Facts: []prwire.PRLifecycleEvent{failedFact()}},
 		},
 		{
 			name: "fact details rate limit failure never arms the deadline", state: deployingMergedPR(),
-			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Banner: "deploy failed", Facts: []pubsub.PRLifecycleEvent{{Details: "GitHub API rate limited"}}},
+			ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Banner: "deploy failed", Facts: []prwire.PRLifecycleEvent{{Details: "GitHub API rate limited"}}},
 		},
 		{name: "repeat failure refreshes without a second timer", state: armed(), ev: attempt("m1"), wantSet: true, wantBanner: "boom"},
 		{name: "stale sha drops", state: deployingMergedPR(), ev: attempt("m9")},
@@ -733,7 +733,7 @@ func TestPRObjectServiceHandleDeployFailureDeadline(t *testing.T) {
 	armed := func(status string, gen uint64) *PRState {
 		st := deployingMergedPR()
 		st.Status = status
-		st.ArmDeployFailure(PREvent{MergeSHA: "m1", Banner: "boom", Facts: []pubsub.PRLifecycleEvent{failedFact()}})
+		st.ArmDeployFailure(PREvent{MergeSHA: "m1", Banner: "boom", Facts: []prwire.PRLifecycleEvent{failedFact()}})
 		st.GateGeneration = gen
 		return st
 	}
@@ -800,7 +800,7 @@ func TestPRObjectServiceHandleDeployFailureDeadline(t *testing.T) {
 // a dropped event fires nothing.
 func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 	t.Parallel()
-	merged := pubsub.PRLifecycleEvent{Event: "merged", HeadSHA: "h1", MergeSHA: "m1", Status: "merged"}
+	merged := prwire.PRLifecycleEvent{Event: "merged", HeadSHA: "h1", MergeSHA: "m1", Status: "merged"}
 	carried := merged
 	carried.TargetID = "333333333333333333"
 
@@ -825,14 +825,14 @@ func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 		wantBranch  string
 		wantTitle   string
 	}{
-		{name: "restate owner publishes the fact with the stored target", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{merged}}, wantCalls: 1, wantTarget: testTarget},
-		{name: "restate owner keeps a carried target", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{carried}}, wantCalls: 1, wantTarget: "333333333333333333"},
-		{name: "stale event fires nothing", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h9", Facts: []pubsub.PRLifecycleEvent{merged}}},
+		{name: "restate owner publishes the fact with the stored target", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{merged}}, wantCalls: 1, wantTarget: testTarget},
+		{name: "restate owner keeps a carried target", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{carried}}, wantCalls: 1, wantTarget: "333333333333333333"},
+		{name: "stale event fires nothing", ev: PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h9", Facts: []prwire.PRLifecycleEvent{merged}}},
 		{
 			name:        "empty fact branch and title take stored PR branch and title",
 			stateBranch: "feat/aerial-pr-vanadis-c1-abcdef",
 			stateTitle:  "Add Vanadis feature",
-			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{merged}},
+			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{merged}},
 			wantCalls:   1,
 			wantTarget:  testTarget,
 			wantBranch:  "feat/aerial-pr-vanadis-c1-abcdef",
@@ -842,7 +842,7 @@ func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 			name:        "main branch on fact is replaced by stored PR head branch",
 			stateBranch: "feat/aerial-pr-vanadis-c1-abcdef",
 			stateTitle:  "Add Vanadis feature",
-			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{mainFact}},
+			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{mainFact}},
 			wantCalls:   1,
 			wantTarget:  testTarget,
 			wantBranch:  "feat/aerial-pr-vanadis-c1-abcdef",
@@ -852,7 +852,7 @@ func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 			name:        "refs/heads/main branch on fact is replaced by stored PR head branch",
 			stateBranch: "feat/aerial-pr-vanadis-c1-abcdef",
 			stateTitle:  "Add Vanadis feature",
-			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{refsMainFact}},
+			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{refsMainFact}},
 			wantCalls:   1,
 			wantTarget:  testTarget,
 			wantBranch:  "feat/aerial-pr-vanadis-c1-abcdef",
@@ -862,7 +862,7 @@ func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 			name:        "carried distinct feature branch and title are preserved",
 			stateBranch: "feat/aerial-pr-vanadis-c1-abcdef",
 			stateTitle:  "Stored Title",
-			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []pubsub.PRLifecycleEvent{featureFact}},
+			ev:          PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Facts: []prwire.PRLifecycleEvent{featureFact}},
 			wantCalls:   1,
 			wantTarget:  testTarget,
 			wantBranch:  "feat/other-feature",
@@ -897,7 +897,7 @@ func TestPRObjectServiceLifecycleFacts(t *testing.T) {
 
 // targeted stamps the effectPR thread target a restate-owned publish fills
 // into a fact that carried none.
-func targeted(f pubsub.PRLifecycleEvent) pubsub.PRLifecycleEvent {
+func targeted(f prwire.PRLifecycleEvent) prwire.PRLifecycleEvent {
 	f.TargetID = testTarget
 	return f
 }
@@ -930,8 +930,8 @@ func legacyPRState(t *testing.T, st *PRState) *PRState {
 // closed PR absorbs the event without publishing.
 func TestPRObjectServiceHandleCheckStatus(t *testing.T) {
 	t.Parallel()
-	checkFact := pubsub.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "pending"}
-	ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "lint", CheckState: "pending", Facts: []pubsub.PRLifecycleEvent{checkFact}}
+	checkFact := prwire.PRLifecycleEvent{Event: "check_updated", HeadSHA: "h1", CheckName: "lint", CheckState: "pending"}
+	ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", CheckName: "lint", CheckState: "pending", Facts: []prwire.PRLifecycleEvent{checkFact}}
 	closed := effectPR()
 	closed.Terminal = TerminalClosed
 	tests := []struct {

@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -297,10 +298,10 @@ func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	assert.Equal(t, 101, chunks[0].PRNumber)
 
 	// 9. OnPREvent
-	assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "check_failed", CheckName: "lint", CheckURL: "https://github.com/...", Details: "failure", RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}}}))
-	assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "conflict"}))
-	assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "merged"}))
-	assert.NoError(t, bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "closed", Status: "closed"}))
+	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "check_failed", CheckName: "lint", CheckURL: "https://github.com/...", Details: "failure", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}}}))
+	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "conflict"}))
+	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "merged"}))
+	assert.NoError(t, bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "closed", Status: "closed"}))
 
 	// 10. OnDispatchOutcome
 	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1", Status: "completed"}))
@@ -308,7 +309,7 @@ func TestBuildObject_AuthoritativeHandlers(t *testing.T) {
 	assert.NoError(t, bo.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{}))
 
 	boNil := NewBuildObject("", nil)
-	assert.NoError(t, boNil.OnPREvent(ctx, pubsub.PRLifecycleEvent{}))
+	assert.NoError(t, boNil.OnPREvent(ctx, prwire.PRLifecycleEvent{}))
 	assert.NoError(t, boNil.OnDispatchOutcome(ctx, pubsub.DispatchOutcomeEvent{}))
 
 	// 11. Cancel
@@ -475,7 +476,7 @@ func TestBuildObject_HandlersWithAuthorityAndMockContext(t *testing.T) {
 	require.NoError(t, err)
 
 	// PR lifecycle on the action chunk's attached PR, then its dispatch outcome.
-	events := []pubsub.PRLifecycleEvent{
+	events := []prwire.PRLifecycleEvent{
 		{Repo: "aerial", PRNumber: 101, Event: "check_failed", CheckName: "lint"},
 		{Repo: "aerial", PRNumber: 101, Event: "conflict"},
 		{Repo: "aerial", PRNumber: 101, Event: "merged"},
@@ -541,7 +542,7 @@ func TestBuildObject_NilStoreFaults(t *testing.T) {
 	assert.Equal(t, "attached", aResp.Status)
 
 	// OnPREvent nil store
-	err = bo.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101})
+	err = bo.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101})
 	assert.NoError(t, err)
 
 	// OnDispatchOutcome nil store
