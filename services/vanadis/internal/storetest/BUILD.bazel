@@ -1,0 +1,17 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "storetest",
+    srcs = ["storetest.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/storetest",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = ["//services/vanadis/internal/model"],
+)
+
+go_test(
+    name = "storetest_test",
+    srcs = ["storetest_test.go"],
+    embed = [":storetest"],
+    deps = ["//services/vanadis/internal/model"],
+)

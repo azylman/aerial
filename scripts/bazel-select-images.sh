@@ -15,10 +15,9 @@ if [ ${#CHANGED_FILES[@]} -eq 0 ] && git rev-parse --git-dir >/dev/null 2>&1; th
 fi
 . "$REPO_ROOT/scripts/lib/hermetic-go-env.sh" && ensure_bazel_build_files "$REPO_ROOT"
 mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" 2>/dev/null | sed 's#^//images:##' | sort -u)
-DOCKER_CFG=("eri-restate:.:./services/eri-restate/Dockerfile:services/eri-restate/Dockerfile:eri_restate_base" "github-runner:.:./services/github-runner/Dockerfile:services/github-runner/Dockerfile:github_runner_base" "discord-mcp:.:./mcp/discord-mcp/Dockerfile:mcp/discord-mcp/Dockerfile:discord_mcp_base" "infisical-mcp:./mcp/infisical-mcp:./mcp/infisical-mcp/Dockerfile:mcp/infisical-mcp/Dockerfile:infisical_mcp_base")
 PKG_CHANGED="false"; for f in "${CHANGED_FILES[@]}"; do [[ "$f" == pkg/* ]] && { PKG_CHANGED="true"; break; }; done
 is_test_file() { case "$1" in *_test.go|*.test.[tj]s|*.test.[tj]sx|scripts/test-*.sh|build/tests/*) return 0;; *) return 1;; esac; }
-declare -A AFF SEL D_TRIG; for s in "${OCI_SVCS[@]}"; do AFF["$s"]="false"; SEL["$s"]="false"; D_TRIG["$s"]="false"; done
+declare -A AFF SEL; for s in "${OCI_SVCS[@]}"; do AFF["$s"]="false"; SEL["$s"]="false"; done
 for f in "${CHANGED_FILES[@]}"; do
     case "$f" in
         services/docs-service/*) AFF["docs"]="true" ;;
@@ -27,18 +26,6 @@ for f in "${CHANGED_FILES[@]}"; do
         services/*|mcp/*) sd=$(echo "$f" | cut -d/ -f2); [ -n "${AFF[$sd]+_}" ] && AFF["$sd"]="true" ;;
     esac
 done
-for ent in "${DOCKER_CFG[@]}"; do
-    IFS=":" read -r s _ _ df_f brepo <<< "$ent"
-    for f in "${CHANGED_FILES[@]}"; do { [ "$f" = "$df_f" ] || [ "$f" = ".dockerignore" ]; } && { D_TRIG["$s"]="true"; AFF["$s"]="true"; SEL["$s"]="true"; break; }; done
-    if [ "${D_TRIG[$s]}" != "true" ] && [ -n "${brepo:-}" ] && [ -f "$REPO_ROOT/$df_f" ]; then
-        act_sha=$(sha256sum "$REPO_ROOT/$df_f" | awk '{print $1}')
-        rec_sha=$(awk -v r="$brepo" '/base_dockerfile_sha256:/ {for(i=1;i<=NF;i++) if($i ~ /^[0-9a-f]{64}$/) sha=$i} $0 ~ "name = \"" r "\"" {print sha; exit}' "$REPO_ROOT/MODULE.bazel")
-        if [ -z "$rec_sha" ] || [ "$act_sha" != "$rec_sha" ]; then
-            D_TRIG["$s"]="true"; AFF["$s"]="true"; SEL["$s"]="true"
-            echo "Base Dockerfile hash for $s differs from MODULE.bazel ($brepo); falling back to type=docker" >&2
-        fi
-    fi
-done
 CAND_OCI=()
 if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
     b_pkgs=(); chk_all="false"; [ ${#CHANGED_FILES[@]} -eq 0 ] && chk_all="true"
@@ -46,6 +33,7 @@ if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
         is_test_file "$f" && continue
         case "$f" in
             images/BUILD.bazel|build/BUILD.bazel|build/oci.bzl|MODULE.bazel*|BUILD.bazel|go.mod|go.sum|scripts/bazel-select-images.sh|.github/workflows/docker-publish.yml) chk_all="true" ;;
+            images/base/*) ;;
             scripts/*|rules/*|.agents/*) b_pkgs+=("//:all") ;;
             services/docs-service/*) [ -f "$REPO_ROOT/services/docs-service/BUILD.bazel" ] && b_pkgs+=("//services/docs-service:all") ;;
             services/eri/pkg/db/migrations/*)
@@ -69,10 +57,10 @@ if [ "$FORCE_ALL" = "true" ]; then CAND_OCI=("${OCI_SVCS[@]}"); else
     [ ${#CAND_OCI[@]} -gt 0 ] && IFS=" " read -r -a CAND_OCI <<< "$(printf '%s\n' "${CAND_OCI[@]}" | sort -u | tr '\n' ' ')"
 fi
 if [ "$FORCE_ALL" = "true" ]; then
-    for s in "${OCI_SVCS[@]}"; do [ "${D_TRIG[$s]}" = "true" ] && continue; SEL["$s"]="true"; AFF["$s"]="true"; done
+    for s in "${OCI_SVCS[@]}"; do SEL["$s"]="true"; AFF["$s"]="true"; done
 elif [ ${#CAND_OCI[@]} -gt 0 ]; then
     b_targets=(); b_svcs=()
-    for s in "${CAND_OCI[@]}"; do [ "${D_TRIG[$s]:-false}" = "true" ] && continue; b_targets+=("//images:${s}"); b_svcs+=("$s"); done
+    for s in "${CAND_OCI[@]}"; do b_targets+=("//images:${s}"); b_svcs+=("$s"); done
     if [ ${#b_targets[@]} -gt 0 ]; then
         command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
         bazel build --remote_download_toplevel "${b_targets[@]}"
@@ -88,11 +76,7 @@ elif [ ${#CAND_OCI[@]} -gt 0 ]; then
         done
     fi
 fi
-SEL_MAT=(); for s in "${OCI_SVCS[@]}"; do [ "${D_TRIG[$s]}" != "true" ] && [ "${SEL[$s]}" = "true" ] && SEL_MAT+=("{\"service\":\"$s\",\"image_name\":\"aerial-$s\",\"type\":\"bazel\"}"); done
-for ent in "${DOCKER_CFG[@]}"; do
-    IFS=":" read -r s ctx df _ <<< "$ent"
-    [ "${D_TRIG[$s]}" = "true" ] && SEL_MAT+=("{\"service\":\"$s\",\"image_name\":\"aerial-$s\",\"type\":\"docker\",\"context\":\"$ctx\",\"file\":\"$df\"}")
-done
+SEL_MAT=(); for s in "${OCI_SVCS[@]}"; do [ "${SEL[$s]}" = "true" ] && SEL_MAT+=("{\"service\":\"$s\",\"image_name\":\"aerial-$s\",\"type\":\"bazel\"}"); done
 MAT_JSON="[$(IFS=,; echo "${SEL_MAT[*]}")]"; HAS_B="false"; [ ${#SEL_MAT[@]} -gt 0 ] && HAS_B="true"
 [ -n "$GITHUB_OUT" ] && { echo "pkg=$PKG_CHANGED"; for s in "${OCI_SVCS[@]}"; do echo "$s=${AFF[$s]}"; done; echo "matrix=$MAT_JSON"; echo "has_builds=$HAS_B"; } >> "$GITHUB_OUT"
 echo "Build Selection Result: pkg=$PKG_CHANGED has_builds=$HAS_B count=${#SEL_MAT[@]}"

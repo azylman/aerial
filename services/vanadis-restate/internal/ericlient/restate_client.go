@@ -246,6 +246,28 @@ func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) 
 	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
 }
 
+// PromptKeyed enqueues a prompt turn on the effective agent's ThreadSession
+// keyed by a caller-supplied occurrence idempotency key so distinct occurrences
+// with identical prompt text are never deduplicated against an earlier wake.
+func (c *RestateEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
+	if c == nil {
+		return errors.New("restate eri client is nil")
+	}
+	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
+	if cleanThreadID == "" || cleanPrompt == "" {
+		return nil
+	}
+	if c.restateURL == "" {
+		return errors.New("restate url not configured")
+	}
+	if cleanKey == "" {
+		return errors.New("prompt idempotency key is required")
+	}
+
+	msgID := deterministicPromptMessageID(cleanThreadID, cleanKey)
+	return c.enqueueThreadPrompt(ctx, c.effectiveAgent(ctx), cleanThreadID, cleanPrompt, msgID, "prompt:"+cleanThreadID+":"+msgID)
+}
+
 // enqueueThreadPrompt enqueues one prompt turn on agent's ThreadSession
 // Virtual Object keyed by the thread.
 func (c *RestateEriClient) enqueueThreadPrompt(ctx context.Context, agentName, threadID, prompt, msgID, idempotencyKey string) error {

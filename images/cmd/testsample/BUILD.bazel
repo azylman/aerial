@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "testsample_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/images/cmd/testsample",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "testsample",
+    embed = [":testsample_lib"],
+    visibility = ["//visibility:public"],
+)

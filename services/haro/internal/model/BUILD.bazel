@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "model",
+    srcs = [
+        "cron.go",
+        "model.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/haro/internal/model",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/eriwire",
+        "@com_github_robfig_cron_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "model_test",
+    srcs = [
+        "cron_test.go",
+        "model_test.go",
+    ],
+    embed = [":model"],
+)

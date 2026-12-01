@@ -21,6 +21,7 @@ describe('parseRouteHash', () => {
     const landingSections = [
       'use-cases',
       'software-factory',
+      'security',
       'observability',
       'comparison',
       'quickstart',
