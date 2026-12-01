@@ -149,11 +149,13 @@ func (rec *ingressRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec.sends = append(rec.sends, r.URL.Path+" key="+r.Header.Get("Idempotency-Key"))
 	rec.mu.Unlock()
 	if strings.Contains(string(body), "th-ext-fail") {
-		http.Error(w, `{"error":"restate invoke error"}`, http.StatusInternalServerError)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"restate invoke error","code":500}`))
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{}`))
+	_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 }
 
 func (rec *ingressRecorder) snapshot() []string {
@@ -701,6 +703,11 @@ func TestCovenDreamer_Dream(t *testing.T) {
 	}
 }
 
+type restateDeploymentRequest struct {
+	URI   string `json:"uri"`
+	Force bool   `json:"force"`
+}
+
 // registrationAdminStub serves Restate admin /deployments and ingress CovenDreamer Arm, recording request order.
 // /deployments fails with 500 for the first `failures` attempts (forever when negative, cancelling on the 3rd);
 // Arm cancels the run so the worker returns.
@@ -927,8 +934,9 @@ func TestDispatchCovenExtract(t *testing.T) {
 	mockRestate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotEndpoint = r.URL.Path
 		gotIdempotency = r.Header.Get("Idempotency-Key")
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 	}))
 	defer mockRestate.Close()
 
