@@ -11,6 +11,7 @@ go_library(
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
         "//pkg/agent",
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/progresscard",
         "//pkg/tracing",
@@ -28,6 +29,7 @@ go_test(
     ],
     embed = [":ericlient"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/eriwire",
         "//pkg/restateingresstest",
         "@com_github_stretchr_testify//assert:go_default_library",

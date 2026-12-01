@@ -11,8 +11,8 @@ go_library(
     importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/widget",
     visibility = ["//services/vanadis-restate:__subpackages__"],
     deps = [
+        "//pkg/cardwire",
         "//pkg/discordutil",
-        "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/progresscard",
         "//pkg/pubsub",

@@ -1,4 +1,4 @@
-package eriwire
+package cardwire
 
 import (
 	"testing"

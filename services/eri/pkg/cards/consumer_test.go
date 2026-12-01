@@ -15,7 +15,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/nats-io/nats.go"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -164,11 +164,11 @@ func TestSQLStore_UpsertConcurrentPatchAndLegacyMessageID(t *testing.T) {
 	ctx := context.Background()
 	store := newTestCardStore(t)
 
-	rec, err := store.UpsertCard(ctx, "turn:t1", eriwire.UpsertCardRequest{
+	rec, err := store.UpsertCard(ctx, "turn:t1", cardwire.UpsertCardRequest{
 		ChannelID:       "111222333",
 		Header:          "### Progress",
 		LegacyMessageID: "legacy-42",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{StepKey: "prep:0", Position: 0, Stage: "in_progress", Label: "Inspect"},
 			{StepKey: "prep:1", Position: 1, Stage: "pending", Label: "Implement"},
 		},
@@ -181,7 +181,7 @@ func TestSQLStore_UpsertConcurrentPatchAndLegacyMessageID(t *testing.T) {
 	}
 
 	// Second upsert with a different LegacyMessageID must not overwrite an existing message_id.
-	rec2, err := store.UpsertCard(ctx, "turn:t1", eriwire.UpsertCardRequest{
+	rec2, err := store.UpsertCard(ctx, "turn:t1", cardwire.UpsertCardRequest{
 		ChannelID:       "111222333",
 		Header:          "### Progress Updated",
 		LegacyMessageID: "legacy-99",
@@ -201,7 +201,7 @@ func TestSQLStore_UpsertConcurrentPatchAndLegacyMessageID(t *testing.T) {
 		defer wg.Done()
 		prose := "Reading schema"
 		tool := "read_file schema.sql"
-		_, patchErr := store.PatchStep(ctx, "turn:t1", "prep:0", eriwire.PatchCardStepRequest{
+		_, patchErr := store.PatchStep(ctx, "turn:t1", "prep:0", cardwire.PatchCardStepRequest{
 			ProseLine: &prose,
 			ToolLine:  &tool,
 		})
@@ -211,7 +211,7 @@ func TestSQLStore_UpsertConcurrentPatchAndLegacyMessageID(t *testing.T) {
 		defer wg.Done()
 		stage := "in_progress"
 		prose := "Writing consumer"
-		_, patchErr := store.PatchStep(ctx, "turn:t1", "prep:1", eriwire.PatchCardStepRequest{
+		_, patchErr := store.PatchStep(ctx, "turn:t1", "prep:1", cardwire.PatchCardStepRequest{
 			Stage:     &stage,
 			ProseLine: &prose,
 		})
@@ -258,10 +258,10 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 		t.Fatalf("NewConsumer failed: %v", err)
 	}
 
-	_, err = store.UpsertCard(ctx, "build:b1", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "build:b1", cardwire.UpsertCardRequest{
 		ChannelID: "999",
 		Header:    "### Build b1",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{
 				StepKey:   "chunk:c1",
 				Position:  1000,
@@ -342,7 +342,7 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 		t.Fatalf("NewConsumer failed: %v", err)
 	}
 
-	_, err = store.UpsertCard(ctx, "turn:errtest", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:errtest", cardwire.UpsertCardRequest{
 		ChannelID:       "888",
 		Header:          "### Error handling",
 		LegacyMessageID: "stale-msg",
@@ -416,12 +416,12 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 
 	store := newTestCardStore(t)
 	now := time.Now().UTC().Truncate(time.Second)
-	_, err := store.UpsertCard(ctx, "turn:replace", eriwire.UpsertCardRequest{
+	_, err := store.UpsertCard(ctx, "turn:replace", cardwire.UpsertCardRequest{
 		ChannelID:   "777",
 		Header:      "### Replace",
 		StartedAt:   &now,
 		CompletedAt: &now,
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{StepKey: "a", Position: 1, Stage: "done", Label: "Old A", StartedAt: &now, CompletedAt: &now},
 			{StepKey: "b", Position: 2, Stage: "failed", Label: "Old B"},
 		},
@@ -431,11 +431,11 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	}
 
 	// ReplaceSteps removes old steps a and b, leaving only c, and omitting CompletedAt reopens the card.
-	_, err = store.UpsertCard(ctx, "turn:replace", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:replace", cardwire.UpsertCardRequest{
 		ChannelID:    "777",
 		Header:       "### Replace 2",
 		ReplaceSteps: true,
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{StepKey: "c", Position: 0, Label: "Only C"},
 		},
 	})
@@ -460,7 +460,7 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	}
 
 	// UpsertStep adds d without touching c.
-	if _, upsertErr := store.UpsertStep(ctx, "turn:replace", "d", eriwire.UpsertCardStepRequest{
+	if _, upsertErr := store.UpsertStep(ctx, "turn:replace", "d", cardwire.UpsertCardStepRequest{
 		Position:  10,
 		Stage:     "done",
 		Badge:     "🚀",
@@ -481,7 +481,7 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	label := "Step D2"
 	linkLabel := "PR #2"
 	linkURL := "https://github.com/azylman/aerial/pull/2"
-	if _, patchErr := store.PatchStep(ctx, "turn:replace", "d", eriwire.PatchCardStepRequest{
+	if _, patchErr := store.PatchStep(ctx, "turn:replace", "d", cardwire.PatchCardStepRequest{
 		Position:    &pos,
 		Stage:       &stage,
 		Badge:       &badge,
@@ -497,13 +497,13 @@ func TestSQLStore_ReplaceStepsUpsertStepAndErrors(t *testing.T) {
 	assertStepFields(t, store, "turn:replace", "d", 11, "failed", "🔥", "c2", "Step D2", "PR #2", "https://github.com/azylman/aerial/pull/2", true)
 
 	// Missing card/step errors.
-	if _, err := store.UpsertStep(ctx, "missing", "s", eriwire.UpsertCardStepRequest{}); !errors.Is(err, ErrCardNotFound) {
+	if _, err := store.UpsertStep(ctx, "missing", "s", cardwire.UpsertCardStepRequest{}); !errors.Is(err, ErrCardNotFound) {
 		t.Fatalf("UpsertStep missing card err = %v, want ErrCardNotFound", err)
 	}
-	if _, err := store.PatchStep(ctx, "missing", "s", eriwire.PatchCardStepRequest{Label: &label}); !errors.Is(err, ErrCardNotFound) {
+	if _, err := store.PatchStep(ctx, "missing", "s", cardwire.PatchCardStepRequest{Label: &label}); !errors.Is(err, ErrCardNotFound) {
 		t.Fatalf("PatchStep missing card err = %v, want ErrCardNotFound", err)
 	}
-	if _, err := store.PatchStep(ctx, "turn:replace", "missing", eriwire.PatchCardStepRequest{Label: &label}); !errors.Is(err, ErrStepNotFound) {
+	if _, err := store.PatchStep(ctx, "turn:replace", "missing", cardwire.PatchCardStepRequest{Label: &label}); !errors.Is(err, ErrStepNotFound) {
 		t.Fatalf("PatchStep missing step err = %v, want ErrStepNotFound", err)
 	}
 	if _, err := store.RequestSink(ctx, "missing"); !errors.Is(err, ErrCardNotFound) {
@@ -616,7 +616,7 @@ func TestConsumer_LifecycleAndTerminalCases(t *testing.T) {
 	}
 
 	// Publish a card poke through the bus and confirm end-to-end delivery.
-	if _, err := store.UpsertCard(ctx, "turn:live", eriwire.UpsertCardRequest{
+	if _, err := store.UpsertCard(ctx, "turn:live", cardwire.UpsertCardRequest{
 		ChannelID: "321",
 		Header:    "### Live Poke",
 	}); err != nil {
@@ -695,7 +695,7 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 		t.Fatalf("NewConsumer failed: %v", err)
 	}
 
-	_, err = store.UpsertCard(ctx, "turn:edit", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:edit", cardwire.UpsertCardRequest{
 		ChannelID:       "555",
 		Header:          "### Edit",
 		LegacyMessageID: "existing-1",
@@ -761,13 +761,13 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	}
 	store := NewSQLStore(database)
 
-	if _, valErr := store.UpsertCard(ctx, "", eriwire.UpsertCardRequest{ChannelID: "1"}); valErr == nil {
+	if _, valErr := store.UpsertCard(ctx, "", cardwire.UpsertCardRequest{ChannelID: "1"}); valErr == nil {
 		t.Error("expected error for empty card_key")
 	}
-	if _, valErr := store.UpsertStep(ctx, "", "", eriwire.UpsertCardStepRequest{}); valErr == nil {
+	if _, valErr := store.UpsertStep(ctx, "", "", cardwire.UpsertCardStepRequest{}); valErr == nil {
 		t.Error("expected error for empty card/step key")
 	}
-	if _, valErr := store.PatchStep(ctx, "", "", eriwire.PatchCardStepRequest{}); valErr == nil {
+	if _, valErr := store.PatchStep(ctx, "", "", cardwire.PatchCardStepRequest{}); valErr == nil {
 		t.Error("expected error for empty card/step key")
 	}
 	if _, valErr := store.RequestSink(ctx, ""); valErr == nil {
@@ -779,13 +779,13 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 
 	_ = database.Close()
 	label := "x"
-	if _, dbErr := store.UpsertCard(ctx, "k", eriwire.UpsertCardRequest{ChannelID: "1"}); dbErr == nil {
+	if _, dbErr := store.UpsertCard(ctx, "k", cardwire.UpsertCardRequest{ChannelID: "1"}); dbErr == nil {
 		t.Error("expected UpsertCard error on closed db")
 	}
-	if _, dbErr := store.UpsertStep(ctx, "k", "s", eriwire.UpsertCardStepRequest{}); dbErr == nil {
+	if _, dbErr := store.UpsertStep(ctx, "k", "s", cardwire.UpsertCardStepRequest{}); dbErr == nil {
 		t.Error("expected UpsertStep error on closed db")
 	}
-	if _, dbErr := store.PatchStep(ctx, "k", "s", eriwire.PatchCardStepRequest{Label: &label}); dbErr == nil {
+	if _, dbErr := store.PatchStep(ctx, "k", "s", cardwire.PatchCardStepRequest{Label: &label}); dbErr == nil {
 		t.Error("expected PatchStep error on closed db")
 	}
 	if _, dbErr := store.RequestSink(ctx, "k"); dbErr == nil {
@@ -888,7 +888,7 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	if err != nil {
 		t.Fatalf("NewConsumer failed: %v", err)
 	}
-	if _, upsertErr := store.UpsertCard(ctx, "turn:rl", eriwire.UpsertCardRequest{
+	if _, upsertErr := store.UpsertCard(ctx, "turn:rl", cardwire.UpsertCardRequest{
 		ChannelID: "429000",
 		Header:    "### Rate Limit",
 	}); upsertErr != nil {
@@ -917,13 +917,13 @@ func TestConsumer_RepostDelete404AndSendError(t *testing.T) {
 	ctx := context.Background()
 
 	store := newTestCardStore(t)
-	if _, err := store.UpsertCard(ctx, "k", eriwire.UpsertCardRequest{}); err == nil {
+	if _, err := store.UpsertCard(ctx, "k", cardwire.UpsertCardRequest{}); err == nil {
 		t.Error("expected validation error on empty UpsertCardRequest")
 	}
-	if _, err := store.UpsertStep(ctx, "k", "s", eriwire.UpsertCardStepRequest{Stage: "bogus"}); err == nil {
+	if _, err := store.UpsertStep(ctx, "k", "s", cardwire.UpsertCardStepRequest{Stage: "bogus"}); err == nil {
 		t.Error("expected validation error on invalid UpsertCardStepRequest")
 	}
-	if _, err := store.PatchStep(ctx, "k", "s", eriwire.PatchCardStepRequest{}); err == nil {
+	if _, err := store.PatchStep(ctx, "k", "s", cardwire.PatchCardStepRequest{}); err == nil {
 		t.Error("expected validation error on empty PatchCardStepRequest")
 	}
 
@@ -936,7 +936,7 @@ func TestConsumer_RepostDelete404AndSendError(t *testing.T) {
 	}
 	consumer.pace = -1
 
-	_, err = store.UpsertCard(ctx, "turn:repost404", eriwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:repost404", cardwire.UpsertCardRequest{
 		ChannelID:       "444",
 		Header:          "### Repost",
 		LegacyMessageID: "gone-msg",
@@ -1030,7 +1030,7 @@ func TestConsumer_EmptyMessageIDAndDelete500(t *testing.T) {
 	}
 
 	// Delete 500 during sink repost -> retryable Nak.
-	if _, err = store.UpsertCard(ctx, "turn:del500", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:del500", cardwire.UpsertCardRequest{
 		ChannelID:       "123",
 		Header:          "### Del 500",
 		LegacyMessageID: "old-1",
@@ -1051,7 +1051,7 @@ func TestConsumer_EmptyMessageIDAndDelete500(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConsumer emptyID failed: %v", err)
 	}
-	if _, err = store.UpsertCard(ctx, "turn:emptyid", eriwire.UpsertCardRequest{ChannelID: "123", Header: "### Empty"}); err != nil {
+	if _, err = store.UpsertCard(ctx, "turn:emptyid", cardwire.UpsertCardRequest{ChannelID: "123", Header: "### Empty"}); err != nil {
 		t.Fatalf("UpsertCard failed: %v", err)
 	}
 	mEmptyID := &fakeMsg{data: []byte(`{"card_key":"turn:emptyid"}`)}
@@ -1070,9 +1070,9 @@ func TestSQLStore_TriggerFailures(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	store := NewSQLStore(database)
 
-	if _, err = store.UpsertCard(ctx, "turn:trig", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:trig", cardwire.UpsertCardRequest{
 		ChannelID: "123",
-		Steps:     []eriwire.UpsertCardStep{{StepKey: "s1", Label: "A"}},
+		Steps:     []cardwire.UpsertCardStep{{StepKey: "s1", Label: "A"}},
 	}); err != nil {
 		t.Fatalf("seed card: %v", err)
 	}
@@ -1086,23 +1086,23 @@ func TestSQLStore_TriggerFailures(t *testing.T) {
 		t.Fatalf("install trigger: %v", err)
 	}
 
-	if _, err = store.UpsertCard(ctx, "turn:trig", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:trig", cardwire.UpsertCardRequest{
 		ChannelID:    "123",
 		ReplaceSteps: true,
 	}); err == nil {
 		t.Error("expected UpsertCard ReplaceSteps trigger error")
 	}
-	if _, err = store.UpsertCard(ctx, "turn:trig", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:trig", cardwire.UpsertCardRequest{
 		ChannelID: "123",
-		Steps:     []eriwire.UpsertCardStep{{StepKey: "s2", Label: "B"}},
+		Steps:     []cardwire.UpsertCardStep{{StepKey: "s2", Label: "B"}},
 	}); err == nil {
 		t.Error("expected UpsertCard step insert trigger error")
 	}
-	if _, err = store.UpsertStep(ctx, "turn:trig", "s2", eriwire.UpsertCardStepRequest{Label: "B"}); err == nil {
+	if _, err = store.UpsertStep(ctx, "turn:trig", "s2", cardwire.UpsertCardStepRequest{Label: "B"}); err == nil {
 		t.Error("expected UpsertStep trigger error")
 	}
 	lbl := "C"
-	if _, err = store.PatchStep(ctx, "turn:trig", "s1", eriwire.PatchCardStepRequest{Label: &lbl}); err == nil {
+	if _, err = store.PatchStep(ctx, "turn:trig", "s1", cardwire.PatchCardStepRequest{Label: &lbl}); err == nil {
 		t.Error("expected PatchStep trigger error")
 	}
 }
@@ -1112,12 +1112,12 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	store := newTestCardStore(t)
 	ctx := context.Background()
 
-	_, err := store.UpsertCard(ctx, "turn:mentions-1", eriwire.UpsertCardRequest{
+	_, err := store.UpsertCard(ctx, "turn:mentions-1", cardwire.UpsertCardRequest{
 		Agent:     "aerial",
 		ChannelID: "ch-mentions",
 		Header:    "### Mentions <@123>",
-		Steps: []eriwire.UpsertCardStep{
-			{StepKey: "prep:0", Position: 0, Stage: eriwire.CardStageInProgress, Label: "Ping @everyone"},
+		Steps: []cardwire.UpsertCardStep{
+			{StepKey: "prep:0", Position: 0, Stage: cardwire.CardStageInProgress, Label: "Ping @everyone"},
 		},
 	})
 	if err != nil {
@@ -1226,7 +1226,7 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = consMiorine.Stop() })
 
-	recAerial, err := store.UpsertCard(ctx, "turn:iso-aerial", eriwire.UpsertCardRequest{
+	recAerial, err := store.UpsertCard(ctx, "turn:iso-aerial", cardwire.UpsertCardRequest{
 		Agent:     "bad!agent",
 		ChannelID: "101",
 		Header:    "### Aerial Card",
@@ -1238,7 +1238,7 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 		t.Fatalf("UpsertCard invalid agent stored %q, want aerial", recAerial.Agent)
 	}
 
-	recMiorine, err := store.UpsertCard(ctx, "turn:iso-miorine", eriwire.UpsertCardRequest{
+	recMiorine, err := store.UpsertCard(ctx, "turn:iso-miorine", cardwire.UpsertCardRequest{
 		Agent:     " Miorine ",
 		ChannelID: "202",
 		Header:    "### Miorine Card",
@@ -1299,7 +1299,7 @@ func TestConsumer_AgentMismatchAck(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewConsumer(aerial): %v", err)
 	}
-	if _, err = store.UpsertCard(ctx, "turn:mismatch-miorine", eriwire.UpsertCardRequest{
+	if _, err = store.UpsertCard(ctx, "turn:mismatch-miorine", cardwire.UpsertCardRequest{
 		Agent:     "miorine",
 		ChannelID: "202",
 		Header:    "### Miorine Card",
