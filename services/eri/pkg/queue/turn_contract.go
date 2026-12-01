@@ -10,6 +10,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
 // Cross-chunk contract for the Restate turn queue: coordinators (ThreadSession,
@@ -69,6 +70,7 @@ const (
 	StepPublishDispatchOut   = "publish-dispatch-outcome"
 	StepStopTurn             = "stop-turn"
 	StepFailTurn             = "fail-turn"
+	StepFinalizeChecklist    = "finalize-checklist"
 )
 
 // TurnOutcome is how a turn ended.
@@ -83,23 +85,40 @@ const (
 	OutcomeEmpty      TurnOutcome = "empty"
 )
 
+// TurnContinuation carries in-flight attempt state across a pool-draining reschedule handoff
+// so the fresh TurnRunner invocation on the latest deployment resumes at the exact same ordinal,
+// resume mode, auto-resume allowance, accumulated usage, last error, and checklist snapshot.
+type TurnContinuation struct {
+	ItemIDs      []string           `json:"item_ids,omitempty"`
+	Ordinal      int                `json:"ordinal,omitempty"`
+	AutoResumes  int                `json:"auto_resumes,omitempty"`
+	Resume       bool               `json:"resume,omitempty"`
+	LastError    string             `json:"last_error,omitempty"`
+	Usage        runner.TokenUsage  `json:"usage,omitempty"`
+	Checklist    *ChecklistSnapshot `json:"checklist,omitempty"`
+	LeaseDrained bool               `json:"lease_drained,omitempty"`
+}
+
 type BurstTurnRequest struct {
-	ThreadID   string   `json:"thread_id"`
-	TurnID     string   `json:"turn_id"`
-	MessageIDs []string `json:"message_ids"`
+	ThreadID     string            `json:"thread_id"`
+	TurnID       string            `json:"turn_id"`
+	MessageIDs   []string          `json:"message_ids"`
+	Continuation *TurnContinuation `json:"continuation,omitempty"`
 }
 
 type DispatchTurnRequest struct {
-	SessionKey string `json:"session_key"`
-	TurnID     string `json:"turn_id"`
-	DispatchID string `json:"dispatch_id"`
+	SessionKey   string            `json:"session_key"`
+	TurnID       string            `json:"turn_id"`
+	DispatchID   string            `json:"dispatch_id"`
+	Continuation *TurnContinuation `json:"continuation,omitempty"`
 }
 
 type TurnDoneRequest struct {
-	TurnID            string      `json:"turn_id"`
-	Outcome           TurnOutcome `json:"outcome"`
-	RescheduleDelayMs int64       `json:"reschedule_delay_ms"`
-	HandledIDs        []string    `json:"handled_ids,omitempty"`
+	TurnID            string            `json:"turn_id"`
+	Outcome           TurnOutcome       `json:"outcome"`
+	RescheduleDelayMs int64             `json:"reschedule_delay_ms"`
+	HandledIDs        []string          `json:"handled_ids,omitempty"`
+	Continuation      *TurnContinuation `json:"continuation,omitempty"`
 }
 
 type TurnRunResult struct {
@@ -109,10 +128,11 @@ type TurnRunResult struct {
 
 // ActiveTurn is the coordinator's record of the turn currently running.
 type ActiveTurn struct {
-	TurnID             string   `json:"turn_id"`
-	ItemIDs            []string `json:"item_ids"`
-	RunnerInvocationID string   `json:"runner_invocation_id"`
-	Waiting            bool     `json:"waiting"`
+	TurnID             string            `json:"turn_id"`
+	ItemIDs            []string          `json:"item_ids"`
+	RunnerInvocationID string            `json:"runner_invocation_id"`
+	Waiting            bool              `json:"waiting"`
+	Continuation       *TurnContinuation `json:"continuation,omitempty"`
 }
 
 type AppendRequest struct {
@@ -133,9 +153,11 @@ type DrainPendingResponse struct {
 }
 
 type ClearPendingRequest struct {
-	IDs          []string `json:"ids"`
-	CancelActive bool     `json:"cancel_active"`
-	TurnID       string   `json:"turn_id"`
+	IDs           []string `json:"ids"`
+	CancelActive  bool     `json:"cancel_active"`
+	TurnID        string   `json:"turn_id"`
+	ActiveItemIDs []string `json:"active_item_ids,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
 }
 
 type CoordinatorStatus struct {

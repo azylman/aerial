@@ -47,6 +47,8 @@ type fakeDiscord struct {
 	mu              sync.Mutex
 	nextID          int
 	sends           []*discordgo.MessageSend
+	sendNonces      []string
+	sendEnforce     []bool
 	edits           []*discordgo.MessageEdit
 	deletes         []string
 	messages        []*discordgo.Message
@@ -75,7 +77,7 @@ func extractContainerText(comps []discordgo.MessageComponent) string {
 	return strings.Join(parts, "\n")
 }
 
-func (f *fakeDiscord) ChannelMessageSendComplex(_ string, data *discordgo.MessageSend, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
+func (f *fakeDiscord) ChannelMessageSendIdempotent(_ string, data *discordgo.MessageSend, nonce string, enforceNonce bool, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.sendErr != nil {
@@ -84,6 +86,8 @@ func (f *fakeDiscord) ChannelMessageSendComplex(_ string, data *discordgo.Messag
 	f.nextID++
 	id := "msg-" + string(rune('0'+f.nextID))
 	f.sends = append(f.sends, data)
+	f.sendNonces = append(f.sendNonces, nonce)
+	f.sendEnforce = append(f.sendEnforce, enforceNonce)
 	f.renderedText = append(f.renderedText, extractContainerText(data.Components))
 	if f.onSend != nil {
 		select {
@@ -369,12 +373,16 @@ func TestConsumer_429RateLimitAnd404Recovery(t *testing.T) {
 	if len(disc.sends) != 1 {
 		t.Fatalf("sends = %d, want 1 recreated message", len(disc.sends))
 	}
+	if disc.sendNonces[0] != cardSendNonce("turn:errtest", 1) {
+		t.Fatalf("404 recovery nonce = %q, want %q (bumped generation)", disc.sendNonces[0], cardSendNonce("turn:errtest", 1))
+	}
 	bundle, err := store.GetCardWithSteps(ctx, "turn:errtest")
 	if err != nil {
 		t.Fatalf("GetCardWithSteps failed: %v", err)
 	}
-	if bundle.Card.MessageID != "msg-1" {
-		t.Fatalf("recovered MessageID = %q, want msg-1", bundle.Card.MessageID)
+	if bundle.Card.MessageID != "msg-1" || bundle.Card.SinkRequestedSeq != 1 || bundle.Card.SinkAppliedSeq != 1 {
+		t.Fatalf("recovered card = (msg=%q, req=%d, applied=%d), want (msg-1, 1, 1)",
+			bundle.Card.MessageID, bundle.Card.SinkRequestedSeq, bundle.Card.SinkAppliedSeq)
 	}
 
 	// 3. Terminal 400 Bad Request -> Ack without retry.
@@ -783,10 +791,13 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	if _, dbErr := store.RequestSink(ctx, "k"); dbErr == nil {
 		t.Error("expected RequestSink error on closed db")
 	}
+	if _, _, dbErr := store.RequestSinkIfSeq(ctx, "k", 0); dbErr == nil {
+		t.Error("expected RequestSinkIfSeq error on closed db")
+	}
 	if dbErr := store.RecordDelivery(ctx, "k", "m", 1); dbErr == nil {
 		t.Error("expected RecordDelivery error on closed db")
 	}
-	if dbErr := store.ClearMessageID(ctx, "k"); dbErr == nil {
+	if _, _, dbErr := store.ClearMessageID(ctx, "k", "m"); dbErr == nil {
 		t.Error("expected ClearMessageID error on closed db")
 	}
 }
@@ -871,7 +882,7 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	consumer, err := NewConsumer(ConsumerConfig{
 		Store:       store,
 		Bus:         bus,
-		Discord:     dg,
+		Discord:     NewSessionClient(dg),
 		ChannelPace: -1,
 	})
 	if err != nil {
@@ -975,7 +986,7 @@ type emptyIDDiscord struct {
 	*fakeDiscord
 }
 
-func (*emptyIDDiscord) ChannelMessageSendComplex(_ string, _ *discordgo.MessageSend, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
+func (*emptyIDDiscord) ChannelMessageSendIdempotent(_ string, _ *discordgo.MessageSend, _ string, _ bool, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
 	return &discordgo.Message{}, nil
 }
 
@@ -1133,6 +1144,9 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	if send.Flags&discordgo.MessageFlagsSuppressNotifications == 0 {
 		t.Fatalf("send Flags = %d, want MessageFlagsSuppressNotifications set", send.Flags)
 	}
+	if len(disc.sendNonces) != 1 || disc.sendNonces[0] != cardSendNonce("turn:mentions-1", 0) || !disc.sendEnforce[0] {
+		t.Fatalf("send nonce=(%v, enforce=%v), want (%q, true)", disc.sendNonces, disc.sendEnforce, cardSendNonce("turn:mentions-1", 0))
+	}
 
 	// Second deliver edits the created message and preserves empty AllowedMentions.
 	cardWithSteps, err = store.GetCardWithSteps(ctx, "turn:mentions-1")
@@ -1142,10 +1156,10 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	if err = c.deliver(ctx, cardWithSteps.Card, comps); err != nil {
 		t.Fatalf("deliver edit: %v", err)
 	}
-	if len(disc.edits) != 1 {
-		t.Fatalf("expected 1 edit, got %d", len(disc.edits))
+	if len(disc.edits) != 2 {
+		t.Fatalf("expected 2 edits (post-send + update), got %d", len(disc.edits))
 	}
-	edit := disc.edits[0]
+	edit := disc.edits[1]
 	if edit.AllowedMentions == nil || edit.AllowedMentions.Parse == nil || len(edit.AllowedMentions.Parse) != 0 {
 		t.Fatalf("edit AllowedMentions = %+v, want non-nil empty Parse", edit.AllowedMentions)
 	}
@@ -1262,7 +1276,7 @@ func assertSingleSendContains(t *testing.T, disc *fakeDiscord, wantSubstr string
 	t.Helper()
 	disc.mu.Lock()
 	defer disc.mu.Unlock()
-	if len(disc.sends) != 1 || len(disc.renderedText) != 1 || !strings.Contains(disc.renderedText[0], wantSubstr) {
+	if len(disc.sends) != 1 || len(disc.renderedText) == 0 || !strings.Contains(disc.renderedText[0], wantSubstr) {
 		t.Fatalf("sends = %d (rendered=%v), want single send containing %q", len(disc.sends), disc.renderedText, wantSubstr)
 	}
 }
