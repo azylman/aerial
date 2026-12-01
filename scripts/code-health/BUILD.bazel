@@ -5,6 +5,7 @@ go_library(
     name = "code-health_lib",
     srcs = [
         "clones_and_tests.go",
+        "cnpg_immutability.go",
         "config.go",
         "invariants.go",
         "main.go",
@@ -24,6 +25,7 @@ go_test(
     name = "code-health_test",
     srcs = [
         "clones_and_tests_test.go",
+        "cnpg_immutability_test.go",
         "config_test.go",
         "goleak_test.go",
         "invariants_test.go",
