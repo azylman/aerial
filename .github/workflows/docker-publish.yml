@@ -516,7 +516,7 @@ jobs:
           set -euo pipefail
           echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
 
-      - name: Build and Push Selected Images
+      - name: Build and Push Selected Images (${{ join(fromJSON(steps.affected.outputs.matrix || '[]').*.service, ', ') }})
         if: steps.affected.outputs.has_builds == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
