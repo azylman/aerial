@@ -214,28 +214,10 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Inspect Selected Image Types
-        id: image_types
-        run: |
-          set -euo pipefail
-          needs_bazel=$(printf '%s' "$MATRIX_JSON" | jq -r 'any(.[]; (.type // "bazel") == "bazel" or .service == "eri-restate")')
-          needs_docker=$(printf '%s' "$MATRIX_JSON" | jq -r 'any(.[]; .type == "docker")')
-          echo "needs_bazel=${needs_bazel}" >> "$GITHUB_OUTPUT"
-          echo "needs_docker=${needs_docker}" >> "$GITHUB_OUTPUT"
-
       - name: Ensure Ephemeral Bazel Build Files
-        if: steps.image_types.outputs.needs_bazel == 'true'
         run: |
           . scripts/lib/hermetic-go-env.sh
           ensure_bazel_build_files "$GITHUB_WORKSPACE"
-
-      - name: Set up Persistent Local Buildx Builder
-        if: steps.image_types.outputs.needs_docker == 'true' && runner.environment == 'self-hosted'
-        uses: ./.github/actions/setup-buildx-builder
-
-      - name: Set up Docker Buildx (Hosted Runner)
-        if: steps.image_types.outputs.needs_docker == 'true' && runner.environment != 'self-hosted'
-        uses: docker/setup-buildx-action@v4
 
       - name: Lowercase Repository Owner
         id: repo_owner
