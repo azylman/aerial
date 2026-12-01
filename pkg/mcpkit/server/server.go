@@ -1,6 +1,6 @@
-// Package mcpkit holds MCP server scaffolding shared by the Go MCP servers.
+// Package server holds MCP server scaffolding shared by the Go MCP servers.
 // It is separate from httpkit so httpkit importers do not link the MCP SDK.
-package mcpkit
+package server
 
 import (
 	"context"
