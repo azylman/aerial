@@ -62,6 +62,7 @@ type RunStatus struct {
 	RunID        string     `json:"run_id"`
 	JobName      string     `json:"job_name"`
 	Phase        string     `json:"phase"`
+	Message      string     `json:"message,omitempty"`
 	PodName      string     `json:"pod_name,omitempty"`
 	StartedAt    *time.Time `json:"started_at,omitempty"`
 	CompletedAt  *time.Time `json:"completed_at,omitempty"`
