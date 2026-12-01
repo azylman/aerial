@@ -38,8 +38,9 @@ All JSON timestamps use RFC 3339 UTC unless stated otherwise.
       - `depends_on`: optional array of step `id`s within the same release (defaults to `[]`)
       - `callback_url`: required HTTP/HTTPS URL to `POST` when the step is dispatched
       - `payload`: arbitrary JSON object forwarded in the dispatch webhook
+      - `timeout_seconds`: optional integer (`> 0`); omitted or `0` means no timeout
   - Returns `201 Created` with the release record (`id`, `title`, `status`, `status_url` when set, `steps`, `created_at`, `updated_at`) and immediately dispatches all eligible root steps (steps with no `depends_on` whose repository is available).
-  - Returns `400 Bad Request` for missing `title`, empty `steps`, duplicate step `id`, invalid `kind`, missing `repo` on a `"code"` step, unknown `depends_on` target, self-dependency, dependency cycle, invalid `callback_url`, or invalid `status_url`.
+  - Returns `400 Bad Request` for missing `title`, empty `steps`, duplicate step `id`, invalid `kind`, missing `repo` on a `"code"` step, unknown `depends_on` target, self-dependency, dependency cycle, invalid `callback_url`, invalid `status_url`, or negative `timeout_seconds` (`< 0`).
 
 - `GET /v1/releases/{id}`
   - Returns the full release state (`id`, `title`, `status`, `status_url` when set, `steps` with per-step `id`, `repo`, `kind`, `status`, `depends_on`, `summary`, `updated_at`, plus `created_at`, `updated_at`), or `404 Not Found` if it does not exist.
@@ -48,9 +49,9 @@ All JSON timestamps use RFC 3339 UTC unless stated otherwise.
   - Lists releases, supporting optional `?status=running|completed|failed|cancelled`.
 
 - `POST /v1/releases/{id}/steps`
-  - Appends a new step (`id`, `repo`, `kind`, `depends_on`, `callback_url`, `payload`) to an active (`running`) release.
+  - Appends a new step (`id`, `repo`, `kind`, `depends_on`, `callback_url`, `payload`, `timeout_seconds`) to an active (`running`) release.
   - Returns `201 Created` with the updated release or appended step, and dispatches the step immediately if its dependencies and repository exclusivity constraint are already satisfied.
-  - Returns `400 Bad Request` for invalid step fields, missing `repo` on a `"code"` step, duplicate step `id`, unknown `depends_on` target, self-dependency, dependency cycle, or invalid `callback_url`.
+  - Returns `400 Bad Request` for invalid step fields, missing `repo` on a `"code"` step, duplicate step `id`, unknown `depends_on` target, self-dependency, dependency cycle, invalid `callback_url`, or negative `timeout_seconds` (`< 0`).
   - Returns `404 Not Found` if the release does not exist, or a `4xx` conflict error (`409 Conflict` or `412 Precondition Failed`) if the release is already in a terminal state (`completed`, `failed`, or `cancelled`).
 
 - `DELETE /v1/releases/{id}/steps/{step_id}`
@@ -88,6 +89,9 @@ Each step has a `kind` of either `"code"` or `"gate"`:
   - For `code` steps, `deployed` supersedes `merged` and unblocks both `code` and `gate` dependents.
   - Once a step reaches a terminal state (`deployed` for `code`, `completed` for `gate`, `failed`, or `cancelled`), lifecycle events do not change its state (a `failed` step in an active release may only be restarted via the retry endpoint).
   - Lifecycle events apply only to their matching step `kind` (`step.merged` and `step.deployed` for `code`; `step.completed` for `gate`; `step.failed` for either).
+- **Step timeouts**:
+  - When `timeout_seconds` is set (`> 0`) on a `code` or `gate` step and the step remains non-terminal (`running` or `merged`) for longer than `timeout_seconds` after dispatch, Crucible automatically transitions the step to `failed` (with a timeout summary), releases any held repository exclusivity for waiting steps, emits the live status card update, and applies standard failure isolation.
+  - If a valid terminal verdict or lifecycle event arrives concurrently with timeout expiration, exactly one terminal outcome wins and the step remains immutable thereafter.
 
 ### 3. Per-Repository Exclusivity
 
