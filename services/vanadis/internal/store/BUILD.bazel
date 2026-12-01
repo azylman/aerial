@@ -8,7 +8,7 @@ go_library(
     visibility = ["//services/vanadis:__subpackages__"],
     deps = [
         "//pkg/buildplan",
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//services/vanadis/internal/model",
         "@com_github_jackc_pgx_v5//:go_default_library",
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",

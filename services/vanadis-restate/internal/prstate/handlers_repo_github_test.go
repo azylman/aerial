@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // updateResult is one canned update-branch answer.
@@ -99,7 +98,7 @@ func queueCheckStatusSent(repo string, pr int, branch, sha, pos string, seq uint
 			Branch:     branch,
 			CheckName:  MergeQueueCheckName,
 			CheckState: pos,
-			Facts: []pubsub.PRLifecycleEvent{{
+			Facts: []prwire.PRLifecycleEvent{{
 				Event:      "check_updated",
 				Repo:       repo,
 				PRNumber:   pr,

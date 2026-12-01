@@ -21,6 +21,7 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/progresscard"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
@@ -71,9 +72,9 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 
 	// handlePREventType error branches
 	_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
-		boErr.handlePREventType(rc, "b-err", "c1", "check_failed", pubsub.PRLifecycleEvent{Event: "check_failed", CheckName: "unit-tests", HeadSHA: "head1", Repo: "aerial"})
-		boErr.handlePREventType(rc, "b-err", "c1", "conflict", pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "head1"})
-		boErr.handlePREventType(rc, "b-err", "c1", "merged", pubsub.PRLifecycleEvent{Event: "merged"})
+		boErr.handlePREventType(rc, "b-err", "c1", "check_failed", prwire.PRLifecycleEvent{Event: "check_failed", CheckName: "unit-tests", HeadSHA: "head1", Repo: "aerial"})
+		boErr.handlePREventType(rc, "b-err", "c1", "conflict", prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "head1"})
+		boErr.handlePREventType(rc, "b-err", "c1", "merged", prwire.PRLifecycleEvent{Event: "merged"})
 		return true, nil
 	})
 	require.NoError(t, err)
@@ -92,7 +93,7 @@ func TestBuildObject_ExecutorErrorHandling(t *testing.T) {
 		return true, nil
 	})
 	require.NoError(t, err)
-	assert.Error(t, boStoreErr.OnPREvent(ctx, pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "check_failed", RolloutState: &pubsub.PRRolloutState{}}))
+	assert.Error(t, boStoreErr.OnPREvent(ctx, prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "check_failed", RolloutState: &prwire.PRRolloutState{}}))
 }
 
 func newRemediationTestHarness(t *testing.T, spy *fakeStore, dispatchErr, notifyErr error) (*BuildObject, *mockEriClient) {
@@ -124,8 +125,8 @@ func newRemediationTestHarness(t *testing.T, spy *fakeStore, dispatchErr, notify
 	return bo, eri
 }
 
-func ciFailEv(checkName, headSHA string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: checkName, HeadSHA: headSHA, Repo: "aerial", PRNumber: 42, Details: "test failure"}
+func ciFailEv(checkName, headSHA string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: checkName, HeadSHA: headSHA, Repo: "aerial", PRNumber: 42, Details: "test failure"}
 }
 
 func TestBuildObject_OnPREvent_RemediationDeferralAndRetry(t *testing.T) {
@@ -134,7 +135,7 @@ func TestBuildObject_OnPREvent_RemediationDeferralAndRetry(t *testing.T) {
 
 	tests := []struct {
 		name             string
-		ev               pubsub.PRLifecycleEvent
+		ev               prwire.PRLifecycleEvent
 		remediatedSHA    string
 		firstDispatchErr error
 		wantErr          bool
@@ -148,7 +149,7 @@ func TestBuildObject_OnPREvent_RemediationDeferralAndRetry(t *testing.T) {
 		},
 		{
 			name:             "conflict skipped_active ignores active worker without failing",
-			ev:               pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
+			ev:               prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
 			firstDispatchErr: eriwire.ErrDispatchActive,
 			wantErr:          false,
 		},
@@ -161,7 +162,7 @@ func TestBuildObject_OnPREvent_RemediationDeferralAndRetry(t *testing.T) {
 		},
 		{
 			name:             "conflict transport error fails OnPREvent",
-			ev:               pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
+			ev:               prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
 			firstDispatchErr: transportErr,
 			wantErr:          true,
 		},
@@ -174,13 +175,13 @@ func TestBuildObject_OnPREvent_RemediationDeferralAndRetry(t *testing.T) {
 		},
 		{
 			name:             "conflict github api 500 error defers OnPREvent without failing",
-			ev:               pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
+			ev:               prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
 			firstDispatchErr: &githubapi.StatusError{StatusCode: 500, Message: "github api returned status 500"},
 			wantErr:          false,
 		},
 		{
 			name:             "conflict github api non-retryable 403 error fails OnPREvent without deferral",
-			ev:               pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
+			ev:               prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42},
 			firstDispatchErr: &githubapi.StatusError{StatusCode: 403, Message: "github api forbidden (status 403)"},
 			wantErr:          true,
 		},
@@ -380,18 +381,18 @@ func TestBuildObject_AuthoritativeFailureContinuation(t *testing.T) {
 
 func TestRecordDeploymentPREvent(t *testing.T) {
 	t.Parallel()
-	web := &pubsub.PRRolloutState{ExpectedJobs: []string{"web"}}
-	worker := &pubsub.PRRolloutState{ExpectedJobs: []string{"web", "worker"}, StartedJobs: []string{"worker"}}
+	web := &prwire.PRRolloutState{ExpectedJobs: []string{"web"}}
+	worker := &prwire.PRRolloutState{ExpectedJobs: []string{"web", "worker"}, StartedJobs: []string{"worker"}}
 	merged := model.VanadisChunk{ID: "c1", PRNumber: 1, Repo: "owner/repo", MergeSHA: "sha", Status: statusMerged}
 	expired := model.VanadisChunk{ID: "c1", PRNumber: 1, Repo: "owner/repo", MergeSHA: "sha", Status: statusDeployFailed, Banner: "expired"}
 	tests := []struct {
 		name                   string
 		chunk                  model.VanadisChunk
-		rollout                *pubsub.PRRolloutState
+		rollout                *prwire.PRRolloutState
 		writeErr               error
 		wantErr                string
 		wantStatus, wantBanner string
-		wantRollout            *pubsub.PRRolloutState
+		wantRollout            *prwire.PRRolloutState
 	}{
 		{name: "start without snapshot", chunk: merged, wantStatus: statusDeploying},
 		{name: "start with snapshot", chunk: merged, rollout: web, wantStatus: statusDeploying, wantRollout: web},
@@ -405,7 +406,7 @@ func TestRecordDeploymentPREvent(t *testing.T) {
 			chunk := tc.chunk
 			chunk.BuildID = "b1"
 			st := &fakeStore{builds: []model.VanadisBuild{{ID: "b1", Status: statusRunning, ThreadID: "th-1"}}, chunks: []model.VanadisChunk{chunk}, errs: map[string]error{"RecordPRRolloutState": tc.writeErr}}
-			ev := pubsub.PRLifecycleEvent{Event: prEventDeployStarted, Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", RolloutState: tc.rollout}
+			ev := prwire.PRLifecycleEvent{Event: prEventDeployStarted, Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", RolloutState: tc.rollout}
 			_, err := (&BuildObject{store: st}).recordDeploymentPREvent(restatetest.MockRunContext{Context: context.Background()}, "b1", ev)
 			if tc.wantErr != "" {
 				require.ErrorContains(t, err, tc.wantErr)
@@ -429,13 +430,13 @@ func TestDeploymentDeadlineRepeatedMerge(t *testing.T) {
 	rt := &fakeObjectRuntime{key: "b", now: now}
 	st := &fakeStore{builds: []model.VanadisBuild{{ID: "b", Status: statusRunning, ThreadID: "th-1"}}, chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b", PRNumber: 1, Repo: "owner/repo", MergeSHA: "sha", Status: statusMerged}}}
 	b := &BuildObject{store: st}
-	ev := pubsub.PRLifecycleEvent{Event: prEventDeployStarted, Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: now}
+	ev := prwire.PRLifecycleEvent{Event: prEventDeployStarted, Repo: "owner/repo", PRNumber: 1, MergeSHA: "sha", OccurredAt: now}
 	rc := restatetest.MockRunContext{Context: context.Background()}
 	_, err := b.recordDeploymentPREvent(rc, "b", ev)
 	require.NoError(t, err)
 	require.NoError(t, b.armDeploymentStart(rt, "b", ev))
 	require.Equal(t, now.Add(15*time.Minute), rt.attempts["c1"].Deadline)
-	require.NoError(t, b.handlePREventType(rc, "b", "c1", "merged", pubsub.PRLifecycleEvent{MergeSHA: "sha"}))
+	require.NoError(t, b.handlePREventType(rc, "b", "c1", "merged", prwire.PRLifecycleEvent{MergeSHA: "sha"}))
 	require.Equal(t, statusMerged, st.chunkSnapshot("c1").Status)
 	eri := &mockEriClient{}
 	b.executor = &executor.Executor{EriClient: eri}
@@ -469,7 +470,7 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			exec.GitHubAPIURL = api.URL
 			exec.HTTPClient = api.Client()
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
-			err := bo.OnPREvent(makeObjectMockContext(t, "b1"), pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Event: tc.event, HeadSHA: "new"})
+			err := bo.OnPREvent(makeObjectMockContext(t, "b1"), prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Event: tc.event, HeadSHA: "new"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -489,7 +490,7 @@ func TestBuildObject_OnPREvent_UnattachedPRResolution(t *testing.T) {
 		`"body":"<!-- aerial-pr: {\"target_id\":\"th-1\",\"vanadis_chunk_id\":\"chunk-1\"} -->",` +
 		`"head":{"sha":"sha-1","ref":"feat/aerial-pr-vanadis-chunk-1-abcdef","repo":{"fork":false,"full_name":"external/aerial"}},` +
 		`"base":{"repo":{"full_name":"external/aerial"}}}`
-	ev := pubsub.PRLifecycleEvent{Event: "opened", Repo: "external/aerial", PRNumber: 101, Branch: "feat/aerial-pr-vanadis-chunk-1-abcdef"}
+	ev := prwire.PRLifecycleEvent{Event: "opened", Repo: "external/aerial", PRNumber: 101, Branch: "feat/aerial-pr-vanadis-chunk-1-abcdef"}
 	chunks := []model.VanadisChunk{{ID: "chunk-1", BuildID: "b1", Mode: "pr", Status: statusRunning, Repo: "external/aerial", StartedAt: time.Unix(1700000000, 0).UTC()}}
 	tests := []struct {
 		name           string

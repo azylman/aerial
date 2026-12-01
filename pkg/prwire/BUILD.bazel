@@ -7,14 +7,12 @@ go_library(
         "checks.go",
         "imagetag.go",
         "keys.go",
+        "lifecycle.go",
         "prwire.go",
     ],
     importpath = "github.com/azylman/aerial/pkg/prwire",
     visibility = ["//visibility:public"],
-    deps = [
-        "//pkg/pubsub",
-        "//pkg/strutil",
-    ],
+    deps = ["//pkg/strutil"],
 )
 
 go_test(
@@ -26,5 +24,4 @@ go_test(
         "prwire_test.go",
     ],
     embed = [":prwire"],
-    deps = ["//pkg/pubsub"],
 )

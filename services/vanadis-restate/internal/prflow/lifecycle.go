@@ -13,7 +13,6 @@ import (
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -59,7 +58,7 @@ func NewFlow(st store.VanadisStore, exec *executor.Executor) *Flow {
 
 // RecordPRHeadRevision validates a synchronize/opened head SHA against live
 // GitHub state and records the accepted revision.
-func (f *Flow) RecordPRHeadRevision(ctx context.Context, chunkID string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) RecordPRHeadRevision(ctx context.Context, chunkID string, ev prwire.PRLifecycleEvent) error {
 	headSHA := strings.TrimSpace(ev.HeadSHA)
 	if headSHA != "" && f.Exec != nil {
 		if err := f.Exec.ValidatePRHead(ctx, ev.Repo, ev.PRNumber, headSHA); err != nil {
@@ -86,7 +85,7 @@ func (f *Flow) RecordPRMergeRevision(ctx context.Context, chunkID, rawHeadSHA, r
 }
 
 // HandlePRCheckEvent records a CI check state transition for a chunk.
-func (f *Flow) HandlePRCheckEvent(ctx context.Context, chunkID, event string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandlePRCheckEvent(ctx context.Context, chunkID, event string, ev prwire.PRLifecycleEvent) error {
 	checkName := strings.TrimSpace(ev.CheckName)
 	if checkName == "" {
 		return nil
@@ -229,7 +228,7 @@ func isFailureNotificationEligible(chk *model.VanadisChunk, failed bool, reason 
 	return failed || (chk != nil && chk.Status == statusFailed && strings.HasSuffix(strings.TrimSpace(chk.Banner), ": "+reason))
 }
 
-func (f *Flow) resumeCapReachedNotificationIfEligible(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent) (bool, error) {
+func (f *Flow) resumeCapReachedNotificationIfEligible(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) (bool, error) {
 	if f.Store == nil || f.Exec == nil {
 		return false, nil
 	}
@@ -246,7 +245,7 @@ func (f *Flow) resumeCapReachedNotificationIfEligible(ctx context.Context, build
 	return true, f.HandleCIRemediationCapReached(ctx, chunkID, chunk.CIFailCount, ev)
 }
 
-func (f *Flow) handleSkippedCheckTransition(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent, err error) error {
+func (f *Flow) handleSkippedCheckTransition(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent, err error) error {
 	if errors.Is(err, ErrPRTransitionSkipped) {
 		if handled, rErr := f.resumeCapReachedNotificationIfEligible(ctx, buildID, chunkID, ev); handled || rErr != nil {
 			return rErr
@@ -255,7 +254,7 @@ func (f *Flow) handleSkippedCheckTransition(ctx context.Context, buildID, chunkI
 	return err
 }
 
-func (f *Flow) handleCIFailureAtCap(ctx context.Context, buildID, chunkID, banner, cleanHead string, chunk model.VanadisChunk, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) handleCIFailureAtCap(ctx context.Context, buildID, chunkID, banner, cleanHead string, chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) error {
 	if chunk.CIFailCount == executor.MaxCIRemediationAttempts && cleanHead != "" && strings.EqualFold(strings.TrimSpace(chunk.RemediatedSHA), cleanHead) {
 		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 		return nil
@@ -273,7 +272,7 @@ func (f *Flow) handleCIFailureAtCap(ctx context.Context, buildID, chunkID, banne
 
 // HandleCIRemediationCapReached fails the chunk once CI remediation attempts
 // are exhausted and dispatches an in-line thread remediation prompt to the build's source thread.
-func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string, failCount int, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string, failCount int, ev prwire.PRLifecycleEvent) error {
 	if f == nil || f.Store == nil {
 		return nil
 	}
@@ -479,7 +478,7 @@ func (f *Flow) pauseChunk(ctx context.Context, chunkID, reason, content, banner 
 
 // HandleConflictEvent marks the chunk conflicted and dispatches a
 // conflict-remediation turn unless the head is superseded.
-func (f *Flow) HandleConflictEvent(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandleConflictEvent(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) error {
 	if f.Store == nil {
 		return nil
 	}
@@ -545,7 +544,7 @@ func validateChunkRemediationEligibility(chunk model.VanadisChunk, headSHA strin
 	return nil
 }
 
-func (f *Flow) applyCoalescedCIFailureState(ctx context.Context, chunkID, cleanHead string, ev *pubsub.PRLifecycleEvent, res *executor.CIFailureResolution, banner *string) error {
+func (f *Flow) applyCoalescedCIFailureState(ctx context.Context, chunkID, cleanHead string, ev *prwire.PRLifecycleEvent, res *executor.CIFailureResolution, banner *string) error {
 	if f.Store != nil {
 		for _, chkName := range res.FailedChecks {
 			if executor.IsWorkflowRunFailure(ev.CheckURL, ev.Details) || !strings.EqualFold(chkName, ev.CheckName) {
@@ -586,7 +585,7 @@ func (f *Flow) handlePendingCIFailure(ctx context.Context, buildID, chunkID, ban
 // A trailing failure on the same SHA that is already under remediation is
 // ignored: cancelling there would kill the active attempt-5 turn and bump
 // ci_fail_count to 6 on a duplicate workflow_run delivery.
-func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event string, ev prwire.PRLifecycleEvent) error {
 	if executor.IsGateAggregatorCheck(ev.CheckName) {
 		return nil
 	}
@@ -652,7 +651,7 @@ func (f *Flow) HandleCIFailureEvent(ctx context.Context, buildID, chunkID, event
 }
 
 // HandleClosedPREvent fails the chunk when its PR closes without merging.
-func (f *Flow) HandleClosedPREvent(ctx context.Context, chunkID string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandleClosedPREvent(ctx context.Context, chunkID string, ev prwire.PRLifecycleEvent) error {
 	if ev.Status == "merged" || f.Store == nil {
 		return nil
 	}
@@ -669,7 +668,7 @@ func (f *Flow) HandleClosedPREvent(ctx context.Context, chunkID string, ev pubsu
 }
 
 // HandleDeployFailureEvent marks the chunk deploy-failed and wakes the thread.
-func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) error {
 	banner := executor.FormatDeployFailureBanner(ev)
 	if f.Store != nil {
 		if err := f.Store.UpdateChunkBannerAndStatus(ctx, chunkID, statusDeployFailed, banner); err != nil {
@@ -699,7 +698,7 @@ func (f *Flow) ensureOpenedPRAutoMerge(ctx context.Context, buildID, chunkID str
 }
 
 // HandlePREventType routes one PR lifecycle event to its transition.
-func (f *Flow) HandlePREventType(ctx context.Context, buildID, chunkID, event string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) HandlePREventType(ctx context.Context, buildID, chunkID, event string, ev prwire.PRLifecycleEvent) error {
 	if ericlient.AgentFromContext(ctx) == "" && f.Store != nil {
 		if bld, _, err := f.Store.GetBuild(ctx, buildID); err == nil && bld != nil && strings.TrimSpace(bld.Agent) != "" {
 			ctx = ericlient.WithAgent(ctx, bld.Agent)
@@ -730,7 +729,7 @@ func (f *Flow) HandlePREventType(ctx context.Context, buildID, chunkID, event st
 	return nil
 }
 
-func (f *Flow) handleMergedPREvent(ctx context.Context, buildID, chunkID string, ev pubsub.PRLifecycleEvent) error {
+func (f *Flow) handleMergedPREvent(ctx context.Context, buildID, chunkID string, ev prwire.PRLifecycleEvent) error {
 	if f.Store != nil {
 		if err := f.Store.UpdatePRLifecycleStatus(ctx, chunkID, statusMerged); err != nil {
 			return err
@@ -763,7 +762,7 @@ func (f *Flow) isActionChunk(ctx context.Context, buildID, chunkID string) bool 
 
 // LocateOrAttachPRChunk resolves the event to its chunk, attaching an
 // unattached chunk when the branch or thread match is unambiguous.
-func (f *Flow) LocateOrAttachPRChunk(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) (string, error) {
+func (f *Flow) LocateOrAttachPRChunk(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) (string, error) {
 	if f == nil || f.Store == nil {
 		return "", nil
 	}
@@ -785,7 +784,7 @@ func (f *Flow) LocateOrAttachPRChunk(ctx context.Context, buildID string, ev pub
 	return f.ResolveOrAttachPRChunk(ctx, buildID, ev)
 }
 
-func (f *Flow) locateBuildOwnedPRChunk(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) string {
+func (f *Flow) locateBuildOwnedPRChunk(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) string {
 	trimmedBuildID := strings.TrimSpace(buildID)
 	if trimmedBuildID == "" || ev.PRNumber <= 0 {
 		return ""
@@ -822,7 +821,7 @@ func chunkRepoMatches(owner, chunkRepo, eventRepo string, candidates []string) b
 	return slices.Contains(store.RepoMatchCandidates(owner, chunkRepo), buildplan.TrimRepo(eventRepo))
 }
 
-func isEligibleBranchChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev pubsub.PRLifecycleEvent) bool {
+func isEligibleBranchChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev prwire.PRLifecycleEvent) bool {
 	req := store.AttachChunkPRRequest{Repo: strings.TrimSpace(ev.Repo), PRNumber: ev.PRNumber}
 	if c.Mode == chunkModeAction {
 		return (c.Status == statusRunning || c.Status == statusDeployFailed) && (c.Repo == "" || store.AttachmentMatches(owner, *c, *build, req))
@@ -836,7 +835,7 @@ func isEligibleBranchChunk(owner string, build *model.VanadisBuild, c *model.Van
 	return store.AttachmentMatches(owner, *c, *build, req)
 }
 
-func isEligibleThreadChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev pubsub.PRLifecycleEvent) bool {
+func isEligibleThreadChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev prwire.PRLifecycleEvent) bool {
 	if (c.Mode != "" && c.Mode != "pr") || c.StartedAt.IsZero() {
 		return false
 	}
@@ -847,7 +846,7 @@ func isEligibleThreadChunk(owner string, build *model.VanadisBuild, c *model.Van
 }
 
 // IsEligibleUnattachedChunk reports whether a chunk may adopt an unattached PR.
-func IsEligibleUnattachedChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev pubsub.PRLifecycleEvent) bool {
+func IsEligibleUnattachedChunk(owner string, build *model.VanadisBuild, c *model.VanadisChunk, ev prwire.PRLifecycleEvent) bool {
 	if build == nil || c == nil {
 		return false
 	}
@@ -879,7 +878,7 @@ func (f *Flow) SyncAttachedPRWidget(ctx context.Context, buildID string) {
 
 // SelectUnattachedTargetChunk picks the single unattached chunk an event may
 // attach to: by branch-encoded chunk ID, else by unambiguous thread match.
-func SelectUnattachedTargetChunk(owner string, build *model.VanadisBuild, chunks []model.VanadisChunk, ev pubsub.PRLifecycleEvent) *model.VanadisChunk {
+func SelectUnattachedTargetChunk(owner string, build *model.VanadisBuild, chunks []model.VanadisChunk, ev prwire.PRLifecycleEvent) *model.VanadisChunk {
 	if build == nil {
 		return nil
 	}
@@ -912,7 +911,7 @@ func SelectUnattachedTargetChunk(owner string, build *model.VanadisBuild, chunks
 }
 
 // ResolveOrAttachPRChunk attaches an unattached chunk for the event PR.
-func (f *Flow) ResolveOrAttachPRChunk(ctx context.Context, buildID string, ev pubsub.PRLifecycleEvent) (string, error) {
+func (f *Flow) ResolveOrAttachPRChunk(ctx context.Context, buildID string, ev prwire.PRLifecycleEvent) (string, error) {
 	if f.Exec == nil || (model.ExtractChunkIDFromBranch(ev.Repo, ev.Branch) == "" && !CanFallbackThreadRepoLookup(ev)) {
 		return "", nil
 	}
@@ -977,7 +976,7 @@ func (f *Flow) TryAttachOpenPRForChunk(ctx context.Context, build *model.Vanadis
 		if model.ExtractChunkIDFromBranch(chunk.Repo, headRef) != chunk.ID {
 			continue
 		}
-		ev := pubsub.PRLifecycleEvent{
+		ev := prwire.PRLifecycleEvent{
 			Event:    prEventOpened,
 			Repo:     strings.TrimSpace(chunk.Repo),
 			PRNumber: pr.Number,

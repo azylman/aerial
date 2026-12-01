@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
@@ -65,7 +65,7 @@ func TestFlow_RecordPRHeadRevision(t *testing.T) {
 				spy.chunks = []model.VanadisChunk{{ID: "c1", BuildID: "b1", Status: "pr_opened", HeadSHA: "head-b"}}
 			}
 			f := NewFlow(spy, exec)
-			err := f.RecordPRHeadRevision(context.Background(), "c1", pubsub.PRLifecycleEvent{Repo: tc.repo, PRNumber: 12, HeadSHA: "head-a", OccurredAt: time.Unix(tc.at, 0)})
+			err := f.RecordPRHeadRevision(context.Background(), "c1", prwire.PRLifecycleEvent{Repo: tc.repo, PRNumber: 12, HeadSHA: "head-a", OccurredAt: time.Unix(tc.at, 0)})
 			if (err != nil) != tc.wantError {
 				t.Fatalf("err=%v", err)
 			}
@@ -83,14 +83,14 @@ func TestFlow_CanFallbackThreadRepoLookup(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
-		event pubsub.PRLifecycleEvent
+		event prwire.PRLifecycleEvent
 		want  bool
 	}{
-		{name: "empty target id", event: pubsub.PRLifecycleEvent{Branch: "main"}, want: false},
-		{name: "quiet event", event: pubsub.PRLifecycleEvent{TargetID: "th-1", Quiet: true}, want: false},
-		{name: "dependabot branch", event: pubsub.PRLifecycleEvent{TargetID: "th-1", Branch: "refs/heads/dependabot/npm/foo-1"}, want: false},
-		{name: "threaded event", event: pubsub.PRLifecycleEvent{TargetID: "th-1", Branch: "main"}, want: true},
-		{name: "threaded event without branch", event: pubsub.PRLifecycleEvent{TargetID: "th-1"}, want: true},
+		{name: "empty target id", event: prwire.PRLifecycleEvent{Branch: "main"}, want: false},
+		{name: "quiet event", event: prwire.PRLifecycleEvent{TargetID: "th-1", Quiet: true}, want: false},
+		{name: "dependabot branch", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "refs/heads/dependabot/npm/foo-1"}, want: false},
+		{name: "threaded event", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "main"}, want: true},
+		{name: "threaded event without branch", event: prwire.PRLifecycleEvent{TargetID: "th-1"}, want: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -18,7 +18,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // DeployDispatchDecision is the deploy_success publish verdict
@@ -141,7 +140,7 @@ type PendingDeployFailure struct {
 	MergeSHA   string
 	Generation uint64
 	Banner     string
-	Facts      []pubsub.PRLifecycleEvent
+	Facts      []prwire.PRLifecycleEvent
 }
 
 // DeployFailureDeadlineRequest is the delayed HandleDeployFailureDeadline
@@ -177,7 +176,7 @@ func (s *PRState) ArmDeployFailure(ev PREvent) (uint64, bool) {
 			p.Banner = b
 		}
 		if len(ev.Facts) > 0 {
-			p.Facts = append([]pubsub.PRLifecycleEvent(nil), ev.Facts...)
+			p.Facts = append([]prwire.PRLifecycleEvent(nil), ev.Facts...)
 		}
 		return p.Seq, false
 	}
@@ -188,7 +187,7 @@ func (s *PRState) ArmDeployFailure(ev PREvent) (uint64, bool) {
 		MergeSHA:   strings.TrimSpace(ev.MergeSHA),
 		Generation: s.GateGeneration,
 		Banner:     strings.TrimSpace(ev.Banner),
-		Facts:      append([]pubsub.PRLifecycleEvent(nil), ev.Facts...),
+		Facts:      append([]prwire.PRLifecycleEvent(nil), ev.Facts...),
 	}
 	return s.DeployFailureSeq, true
 }

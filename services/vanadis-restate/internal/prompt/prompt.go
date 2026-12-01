@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
@@ -41,7 +40,7 @@ type ciPromptMeta struct {
 	extraLine string
 }
 
-func parseCIPromptMeta(ev pubsub.PRLifecycleEvent) ciPromptMeta {
+func parseCIPromptMeta(ev prwire.PRLifecycleEvent) ciPromptMeta {
 	cleanBranch := strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/")
 	var extraParts []string
 	if cleanBranch != "" {
@@ -58,7 +57,7 @@ func parseCIPromptMeta(ev pubsub.PRLifecycleEvent) ciPromptMeta {
 }
 
 // FormatCIFailurePrompt formats the failure prompt when a CI check fails.
-func FormatCIFailurePrompt(ev pubsub.PRLifecycleEvent, details, chunkID, dispatchID string) string {
+func FormatCIFailurePrompt(ev prwire.PRLifecycleEvent, details, chunkID, dispatchID string) string {
 	failChunk := fmt.Sprintf("call fail_chunk(chunk_id=%s, dispatch_id=%s, reason=\"BLOCKED: <reason and the decision needed>\") and then end the turn", chunkID, dispatchID)
 	meta := parseCIPromptMeta(ev)
 	checkoutAndSubmit := fmt.Sprintf("Check out the existing PR branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s' and push updates via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", meta.shortRepo, meta.branchArg)
@@ -90,7 +89,7 @@ func FormatCIFailurePrompt(ev pubsub.PRLifecycleEvent, details, chunkID, dispatc
 	)
 }
 
-func buildInlineCapDirective(ev pubsub.PRLifecycleEvent, shortRepo, branchArg string, maxAttempts int) string {
+func buildInlineCapDirective(ev prwire.PRLifecycleEvent, shortRepo, branchArg string, maxAttempts int) string {
 	switch {
 	case prwire.IsRoboRevCheck(ev.CheckName):
 		return "[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]\n" +
@@ -106,7 +105,7 @@ func buildInlineCapDirective(ev pubsub.PRLifecycleEvent, shortRepo, branchArg st
 
 // FormatInlineCapRemediationPrompt formats the prompt sent to the build's source thread
 // when worker CI remediation attempts are exhausted.
-func FormatInlineCapRemediationPrompt(ev pubsub.PRLifecycleEvent, details, chunkID string, failCount, maxAttempts int) string {
+func FormatInlineCapRemediationPrompt(ev prwire.PRLifecycleEvent, details, chunkID string, failCount, maxAttempts int) string {
 	meta := parseCIPromptMeta(ev)
 	header := fmt.Sprintf("CI check %q failed %d times for PR #%d on %s (chunk: %s, head commit: %s; worker remediation cap %d/%d reached).", ev.CheckName, failCount, ev.PRNumber, ev.Repo, chunkID, ev.HeadSHA, maxAttempts, maxAttempts)
 	directive := buildInlineCapDirective(ev, meta.shortRepo, meta.branchArg, maxAttempts)
@@ -220,14 +219,14 @@ The original chunk instructions follow.
 }
 
 // FormatConflictPrompt formats the conflict prompt when merge conflict is detected.
-func FormatConflictPrompt(ev pubsub.PRLifecycleEvent) string {
+func FormatConflictPrompt(ev prwire.PRLifecycleEvent) string {
 	shortRepo := strutil.FirstNonEmpty(model.CleanRepoName(ev.Repo), "aerial")
 	cleanBranch := strutil.FirstNonEmpty(strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/"), "<branch>")
 	return fmt.Sprintf("Merge conflict detected on PR #%d on %s (branch: %s, head: %s). Please check out the branch via '/share/aerial/scripts/aerial-pr.sh init %s --branch %s', merge origin/main to resolve conflicts, verify locally, and push to update the PR via '/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> \"<commit_msg>\"' (PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push').", ev.PRNumber, ev.Repo, cleanBranch, ev.HeadSHA, shortRepo, cleanBranch)
 }
 
 // FormatDeployFailureBanner formats the chunk banner when deployment or git sync fails.
-func FormatDeployFailureBanner(ev pubsub.PRLifecycleEvent) string {
+func FormatDeployFailureBanner(ev prwire.PRLifecycleEvent) string {
 	var banner string
 	if strings.EqualFold(strings.TrimSpace(ev.Event), "sync_failed") {
 		banner = "Git sync failed"
@@ -250,7 +249,7 @@ func formatDeployFailureHeader(repo, commit, jobName string, prNumber int) strin
 }
 
 // FormatDeployFailurePrompt formats the failure prompt when deployment or git sync fails.
-func FormatDeployFailurePrompt(ev pubsub.PRLifecycleEvent) string {
+func FormatDeployFailurePrompt(ev prwire.PRLifecycleEvent) string {
 	commit := strutil.FirstNonEmpty(ev.MergeSHA, ev.HeadSHA)
 	cleanEvent := strings.ToLower(strings.TrimSpace(ev.Event))
 	var extraLine string

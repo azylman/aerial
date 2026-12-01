@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -366,10 +366,10 @@ func TestPostgresVanadisStore_RecordPRRolloutState(t *testing.T) {
 	failedBuilds := bmBuilds("failed")
 	failedPR := bmPRChunk("c1", 0, "aerial", 123, "failed")
 	failedPR.Banner = "deploy failed"
-	eri := &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}}
+	eri := &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}}
 	tests := []struct {
 		name, chunkID, status string
-		state                 *pubsub.PRRolloutState
+		state                 *prwire.PRRolloutState
 		db                    bmFixture
 		wantErrIs             error
 		wantErr               bool
@@ -382,7 +382,7 @@ func TestPostgresVanadisStore_RecordPRRolloutState(t *testing.T) {
 	}{
 		{name: "nil db", chunkID: "c1", status: "open", db: bmFixture{nilDB: true}, wantErr: true},
 		{name: "empty chunk id", chunkID: "", status: "open", db: bmFixture{builds: running}, wantErr: true},
-		{name: "missing chunk", chunkID: "c1", status: "open", state: &pubsub.PRRolloutState{}, db: bmFixture{builds: running}, wantErrIs: ErrChunkNotFound},
+		{name: "missing chunk", chunkID: "c1", status: "open", state: &prwire.PRRolloutState{}, db: bmFixture{builds: running}, wantErrIs: ErrChunkNotFound},
 		{name: "exec failure", chunkID: "c1", status: "open", db: bmFixture{builds: running, chunks: mutateChunks(ch("c1", "pr", "running")), sabotage: failStatement("vanadis_chunks", "UPDATE")}, wantErr: true},
 		{name: "records state and status", chunkID: " c1 ", status: " deploying ", state: eri, db: bmFixture{builds: running, chunks: mutateChunks(ch("c1", "pr", "merged"))}, wantStatus: "deploying", wantJobs: []string{"eri"}},
 		{name: "nil state clears rollout and keeps status", chunkID: "c1", db: bmFixture{builds: running, chunks: mutateChunks(ch("c1", "pr", "merged"))}, wantStatus: "merged"},

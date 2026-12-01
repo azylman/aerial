@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -254,14 +254,14 @@ func TestFormatCIFailurePrompt(t *testing.T) {
 	const failChunk = `call fail_chunk(chunk_id=chunk-a, dispatch_id=vanadis-chunk-a-cifail-abcdef1-1, reason="BLOCKED: <reason and the decision needed>") and then end the turn`
 	tests := []struct {
 		name         string
-		ev           pubsub.PRLifecycleEvent
+		ev           prwire.PRLifecycleEvent
 		details      string
 		wantContains []string
 		wantMissing  []string
 	}{
 		{
 			name:    "ci check uses fail_chunk and loopback fallback",
-			ev:      pubsub.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, CheckName: "test-unit", Branch: "feat/test", HeadSHA: "abcdef1"},
+			ev:      prwire.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, CheckName: "test-unit", Branch: "feat/test", HeadSHA: "abcdef1"},
 			details: "extracted failure details",
 			wantContains: []string{
 				"PR #123", "extracted failure details", "[VANADIS CI REMEDIATION — MANDATORY]",
@@ -273,7 +273,7 @@ func TestFormatCIFailurePrompt(t *testing.T) {
 		},
 		{
 			name: "roborev check uses fail_chunk without loopback fallback",
-			ev: pubsub.PRLifecycleEvent{
+			ev: prwire.PRLifecycleEvent{
 				Repo: "aerial", PRNumber: 101, CheckName: "roborev", HeadSHA: "abcdef1", Branch: "feat/test",
 				CheckURL: "https://github.com/acme/aerial/actions/runs/123/job/456789",
 			},
@@ -287,7 +287,7 @@ func TestFormatCIFailurePrompt(t *testing.T) {
 		},
 		{
 			name: "coalesced roborev and deterministic failure instructs combined remediation",
-			ev: pubsub.PRLifecycleEvent{
+			ev: prwire.PRLifecycleEvent{
 				Repo: "aerial", PRNumber: 101, CheckName: "lint, roborev", HeadSHA: "abcdef1", Branch: "feat/test",
 				CheckURL: "https://github.com/acme/aerial/actions/runs/123/job/456789",
 			},
@@ -320,7 +320,7 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
-		ev           pubsub.PRLifecycleEvent
+		ev           prwire.PRLifecycleEvent
 		details      string
 		chunkID      string
 		failCount    int
@@ -330,7 +330,7 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 	}{
 		{
 			name:        "ci check cap reached instructs source thread remediation",
-			ev:          pubsub.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, CheckName: "test-unit", Branch: "feat/test", HeadSHA: "abcdef1", CheckURL: "https://ci.example.com/build/1"},
+			ev:          prwire.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, CheckName: "test-unit", Branch: "feat/test", HeadSHA: "abcdef1", CheckURL: "https://ci.example.com/build/1"},
 			details:     "extracted failure details",
 			chunkID:     "chunk-a",
 			failCount:   5,
@@ -350,7 +350,7 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 		},
 		{
 			name:        "roborev check cap reached includes rebuttal directive",
-			ev:          pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, CheckName: "roborev", HeadSHA: "abcdef1"},
+			ev:          prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, CheckName: "roborev", HeadSHA: "abcdef1"},
 			details:     "roborev finding",
 			chunkID:     "chunk-b",
 			failCount:   5,
@@ -366,7 +366,7 @@ func TestFormatInlineCapRemediationPrompt(t *testing.T) {
 		},
 		{
 			name:        "coalesced roborev and deterministic cap reached instructs combined remediation",
-			ev:          pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, CheckName: "lint, roborev", HeadSHA: "abcdef1"},
+			ev:          prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, CheckName: "lint, roborev", HeadSHA: "abcdef1"},
 			details:     "coalesced finding",
 			chunkID:     "chunk-c",
 			failCount:   5,
@@ -424,18 +424,18 @@ func TestFormatConflictPrompt(t *testing.T) {
 		"(PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push')."
 	tests := []struct {
 		name string
-		ev   pubsub.PRLifecycleEvent
+		ev   prwire.PRLifecycleEvent
 		want string
 	}{
 		{
 			name: "qualified repo and branch",
-			ev:   pubsub.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, Branch: "refs/heads/feat/test", HeadSHA: "abcdef1"},
+			ev:   prwire.PRLifecycleEvent{Repo: "acme/aerial", PRNumber: 123, Branch: "refs/heads/feat/test", HeadSHA: "abcdef1"},
 			want: "Merge conflict detected on PR #123 on acme/aerial (branch: feat/test, head: abcdef1). " +
 				"Please check out the branch via '/share/aerial/scripts/aerial-pr.sh init aerial --branch feat/test'" + tail,
 		},
 		{
 			name: "missing repo and branch fall back to placeholders",
-			ev:   pubsub.PRLifecycleEvent{PRNumber: 101, HeadSHA: "abcdef1"},
+			ev:   prwire.PRLifecycleEvent{PRNumber: 101, HeadSHA: "abcdef1"},
 			want: "Merge conflict detected on PR #101 on  (branch: <branch>, head: abcdef1). " +
 				"Please check out the branch via '/share/aerial/scripts/aerial-pr.sh init aerial --branch <branch>'" + tail,
 		},
@@ -452,27 +452,27 @@ func TestFormatDeployFailureBanner(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
-		event      pubsub.PRLifecycleEvent
+		event      prwire.PRLifecycleEvent
 		wantBanner string
 	}{
 		{
 			name:       "sync failed without details",
-			event:      pubsub.PRLifecycleEvent{Event: "sync_failed"},
+			event:      prwire.PRLifecycleEvent{Event: "sync_failed"},
 			wantBanner: "Git sync failed",
 		},
 		{
 			name:       "deploy failed with job name",
-			event:      pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri"},
+			event:      prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri"},
 			wantBanner: "Deployment failed for eri",
 		},
 		{
 			name:       "deploy failed with job name and details",
-			event:      pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri", Details: "crash loop"},
+			event:      prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "eri", Details: "crash loop"},
 			wantBanner: "Deployment failed for eri: crash loop",
 		},
 		{
 			name:       "deploy failed without job name",
-			event:      pubsub.PRLifecycleEvent{Event: "deploy_failed"},
+			event:      prwire.PRLifecycleEvent{Event: "deploy_failed"},
 			wantBanner: "Deployment failed",
 		},
 	}
@@ -489,22 +489,22 @@ func TestFormatDeployFailurePrompt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
-		event        pubsub.PRLifecycleEvent
+		event        prwire.PRLifecycleEvent
 		wantContains []string
 	}{
 		{
 			name:         "sync failed on pr",
-			event:        pubsub.PRLifecycleEvent{Event: "sync_failed", Repo: "aerial", PRNumber: 101, MergeSHA: "msha1", Branch: "feat/foo", Details: "failed to sync"},
+			event:        prwire.PRLifecycleEvent{Event: "sync_failed", Repo: "aerial", PRNumber: 101, MergeSHA: "msha1", Branch: "feat/foo", Details: "failed to sync"},
 			wantContains: []string{"Git sync failed for PR #101 on aerial (commit: msha1)", "Error details:\n```\nfailed to sync\n```", "Branch: feat/foo", "Please investigate and fix the git sync failure."},
 		},
 		{
 			name:         "deploy failed with job on pr",
-			event:        pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Repo: "aerial", PRNumber: 202, MergeSHA: "msha2", Details: "pod failed"},
+			event:        prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Repo: "aerial", PRNumber: 202, MergeSHA: "msha2", Details: "pod failed"},
 			wantContains: []string{"Deployment failed for job synapse on aerial (PR #202, commit: msha2)", "Error details:\n```\npod failed\n```", "Please investigate and fix the deployment failure."},
 		},
 		{
 			name:         "deploy failed without job on pr",
-			event:        pubsub.PRLifecycleEvent{Event: "deploy_failed", Repo: "aerial", PRNumber: 303, HeadSHA: "hsha3"},
+			event:        prwire.PRLifecycleEvent{Event: "deploy_failed", Repo: "aerial", PRNumber: 303, HeadSHA: "hsha3"},
 			wantContains: []string{"Deployment failed for PR #303 on aerial (commit: hsha3)", "Please investigate and fix the deployment failure."},
 		},
 	}

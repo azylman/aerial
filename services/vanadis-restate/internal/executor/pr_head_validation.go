@@ -14,7 +14,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/githubauth"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
@@ -190,7 +190,7 @@ func validatePRRepoBinding(pr *gitHubPullRequest, fullRepo string) bool {
 		strings.EqualFold(strings.TrimSpace(pr.Base.Repo.FullName), fullRepo)
 }
 
-func validatePRBranchBinding(pr *gitHubPullRequest, ev pubsub.PRLifecycleEvent, build model.VanadisBuild, chunk model.VanadisChunk, fullRepo string) bool {
+func validatePRBranchBinding(pr *gitHubPullRequest, ev prwire.PRLifecycleEvent, build model.VanadisBuild, chunk model.VanadisChunk, fullRepo string) bool {
 	headRef := strings.TrimPrefix(strings.TrimSpace(pr.Head.Ref), "refs/heads/")
 	evBranch := strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/")
 	branchChunkID := model.ExtractChunkIDFromBranch(fullRepo, headRef)
@@ -208,7 +208,7 @@ func validatePRBranchBinding(pr *gitHubPullRequest, ev pubsub.PRLifecycleEvent, 
 	return hasDispatchedChunkAssociation(pr.Body, build, chunk)
 }
 
-func (e *Executor) ValidateChunkPRAttachment(ctx context.Context, build model.VanadisBuild, chunk model.VanadisChunk, ev pubsub.PRLifecycleEvent) error {
+func (e *Executor) ValidateChunkPRAttachment(ctx context.Context, build model.VanadisBuild, chunk model.VanadisChunk, ev prwire.PRLifecycleEvent) error {
 	pr, owner, fullRepo, err := e.fetchGitHubPullRequest(ctx, ev.Repo, ev.PRNumber)
 	if err != nil {
 		return err

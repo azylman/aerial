@@ -10,7 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/azylman/aerial/pkg/progresscard"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -126,7 +126,7 @@ func initSelectionChunk(index, previous, ciCap int, status string) model.Vanadis
 		c.Banner = "prior deploy failure"
 		c.CompletedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 		c.CIChecks = map[string]string{"build": "success"}
-		c.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: []string{"web"}}
+		c.RolloutState = &prwire.PRRolloutState{ExpectedJobs: []string{"web"}}
 	}
 	return c
 }
@@ -431,7 +431,7 @@ type donorHydrationPRCase struct {
 	wantParentStatus string
 }
 
-func initPRHydrationFixture(tc donorHydrationPRCase, stamp time.Time, donorCIChecks map[string]string, donorRollout *pubsub.PRRolloutState) (paFixture, AttachChunkPRRequest) {
+func initPRHydrationFixture(tc donorHydrationPRCase, stamp time.Time, donorCIChecks map[string]string, donorRollout *prwire.PRRolloutState) (paFixture, AttachChunkPRRequest) {
 	dBuildStatus := strutil.FirstNonEmpty(tc.donorBuildStatus, "running")
 	tParentStatus := strutil.FirstNonEmpty(tc.targetParent, "running")
 	tRepo := tc.targetRepo
@@ -634,7 +634,7 @@ type donorHydrationActionCase struct {
 	wantCompletedAt    bool
 }
 
-func initActionHydrationFixture(tc donorHydrationActionCase, stamp time.Time, donorCIChecks map[string]string, donorRollout *pubsub.PRRolloutState) (paFixture, AttachChunkPRRequest) {
+func initActionHydrationFixture(tc donorHydrationActionCase, stamp time.Time, donorCIChecks map[string]string, donorRollout *prwire.PRRolloutState) (paFixture, AttachChunkPRRequest) {
 	donorBuild := paBuild("b-donor", "thread-donor", "running")
 	targetBuild := paBuild("b-target", "thread-target", "running")
 	donorChunk := paChunk("c-donor", "b-donor", "pr", "aerial", tc.donorStatus, 0, 101)
@@ -649,7 +649,7 @@ func initActionHydrationFixture(tc donorHydrationActionCase, stamp time.Time, do
 		targetChunk.CompletedAt = stamp
 		if tc.targetStatus == "deploy_failed" {
 			targetChunk.Banner = "old deploy failure"
-			targetChunk.RolloutState = &pubsub.PRRolloutState{ExpectedJobs: []string{"old-job"}}
+			targetChunk.RolloutState = &prwire.PRRolloutState{ExpectedJobs: []string{"old-job"}}
 			targetChunk.CIChecks = map[string]string{"old-check": "failure"}
 		}
 	}
@@ -762,7 +762,7 @@ func TestAttachPRToChunk_DonorHydrationPR(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	donorCIChecks := map[string]string{"ci": "passed"}
-	donorRollout := &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}}
+	donorRollout := &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}}
 	for _, tc := range donorHydrationPRCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -787,7 +787,7 @@ func TestAttachPRToChunk_DonorHydrationAction(t *testing.T) {
 	t.Parallel()
 	stamp := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	donorCIChecks := map[string]string{"ci": "passed"}
-	donorRollout := &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}}
+	donorRollout := &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}}
 	for _, tc := range donorHydrationActionCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

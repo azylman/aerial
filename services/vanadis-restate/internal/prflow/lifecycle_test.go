@@ -15,6 +15,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/githubapitest"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/eritest"
@@ -167,12 +168,12 @@ const (
 	lifecycleConflict = "c1:conflict:Merge conflict detected"
 )
 
-func ciFailEv(checkName, headSHA string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: checkName, HeadSHA: headSHA, Repo: "aerial", PRNumber: 42, Details: "test failure"}
+func ciFailEv(checkName, headSHA string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "ci_failed", CheckName: checkName, HeadSHA: headSHA, Repo: "aerial", PRNumber: 42, Details: "test failure"}
 }
 
-func conflictEv(headSHA string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{Event: "conflict", HeadSHA: headSHA, Repo: "aerial", PRNumber: 42}
+func conflictEv(headSHA string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{Event: "conflict", HeadSHA: headSHA, Repo: "aerial", PRNumber: 42}
 }
 
 // newLifecycleExecutor builds the executor every Flow table uses: a recording
@@ -219,18 +220,18 @@ func TestFlow_HandlePRCheckEvent(t *testing.T) {
 	tests := []struct {
 		name      string
 		event     string
-		ev        pubsub.PRLifecycleEvent
+		ev        prwire.PRLifecycleEvent
 		storeNil  bool
 		err       error
 		wantErr   string
 		wantCalls []string
 	}{
-		{name: "empty check name is ignored", event: "check_updated", ev: pubsub.PRLifecycleEvent{CheckName: ""}},
-		{name: "empty check state on check_updated is ignored", event: "check_updated", ev: pubsub.PRLifecycleEvent{CheckName: "test"}},
-		{name: "check_updated records exact state", event: "check_updated", ev: pubsub.PRLifecycleEvent{HeadSHA: "sha-1", CheckName: "test", CheckState: "running"}, wantCalls: []string{"c1:sha-1:test:running"}},
-		{name: "check_failed defaults empty state to failed", event: "check_failed", ev: pubsub.PRLifecycleEvent{HeadSHA: "sha-1", CheckName: "test"}, wantCalls: []string{"c1:sha-1:test:failed"}},
-		{name: "store error propagates", event: "check_updated", ev: pubsub.PRLifecycleEvent{HeadSHA: "merge-sha-3", CheckName: "test", CheckState: "passed"}, err: errLifecycleDB, wantErr: "db error", wantCalls: []string{"c1:merge-sha-3:test:passed"}},
-		{name: "nil store returns nil", event: "check_updated", ev: pubsub.PRLifecycleEvent{HeadSHA: "head", CheckName: "lint", CheckState: "passed"}, storeNil: true},
+		{name: "empty check name is ignored", event: "check_updated", ev: prwire.PRLifecycleEvent{CheckName: ""}},
+		{name: "empty check state on check_updated is ignored", event: "check_updated", ev: prwire.PRLifecycleEvent{CheckName: "test"}},
+		{name: "check_updated records exact state", event: "check_updated", ev: prwire.PRLifecycleEvent{HeadSHA: "sha-1", CheckName: "test", CheckState: "running"}, wantCalls: []string{"c1:sha-1:test:running"}},
+		{name: "check_failed defaults empty state to failed", event: "check_failed", ev: prwire.PRLifecycleEvent{HeadSHA: "sha-1", CheckName: "test"}, wantCalls: []string{"c1:sha-1:test:failed"}},
+		{name: "store error propagates", event: "check_updated", ev: prwire.PRLifecycleEvent{HeadSHA: "merge-sha-3", CheckName: "test", CheckState: "passed"}, err: errLifecycleDB, wantErr: "db error", wantCalls: []string{"c1:merge-sha-3:test:passed"}},
+		{name: "nil store returns nil", event: "check_updated", ev: prwire.PRLifecycleEvent{HeadSHA: "head", CheckName: "lint", CheckState: "passed"}, storeNil: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -257,29 +258,29 @@ func TestFlow_LocateOrAttachPRChunk(t *testing.T) {
 		withExec    bool
 		lookup      *store.VanadisChunkPRLookup
 		lookupErr   error
-		ev          pubsub.PRLifecycleEvent
+		ev          prwire.PRLifecycleEvent
 		wantChunk   string
 		wantErr     string
 	}{
-		{name: "matched lookup returns chunk", ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
-		{name: "own build chunk", lookup: &store.VanadisChunkPRLookup{ChunkID: "c1", BuildID: "b1", Matched: true}, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
-		{name: "blank owner keeps chunk", lookup: &store.VanadisChunkPRLookup{ChunkID: "c1", Matched: true}, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
-		{name: "foreign build chunk is never acted on", lookup: &store.VanadisChunkPRLookup{ChunkID: "c9", BuildID: "b2", Matched: true}, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
-		{name: "unmatched lookup without executor resolves nothing", lookup: &store.VanadisChunkPRLookup{Matched: false}, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
-		{name: "lookup error propagates", lookupErr: errLifecycleRead, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantErr: "read unavailable"},
-		{name: "nil store returns empty", storeNil: true, ev: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
+		{name: "matched lookup returns chunk", ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
+		{name: "own build chunk", lookup: &store.VanadisChunkPRLookup{ChunkID: "c1", BuildID: "b1", Matched: true}, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
+		{name: "blank owner keeps chunk", lookup: &store.VanadisChunkPRLookup{ChunkID: "c1", Matched: true}, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantChunk: "c1"},
+		{name: "foreign build chunk is never acted on", lookup: &store.VanadisChunkPRLookup{ChunkID: "c9", BuildID: "b2", Matched: true}, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
+		{name: "unmatched lookup without executor resolves nothing", lookup: &store.VanadisChunkPRLookup{Matched: false}, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
+		{name: "lookup error propagates", lookupErr: errLifecycleRead, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}, wantErr: "read unavailable"},
+		{name: "nil store returns empty", storeNil: true, ev: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12}},
 		{
 			name:      "own build attached chunk preferred over foreign pr lookup",
 			chunks:    []model.VanadisChunk{{ID: "c-own", BuildID: "b1", Repo: "repo", PRNumber: 12, Status: "running"}},
 			lookup:    &store.VanadisChunkPRLookup{ChunkID: "c-other", BuildID: "b2", Matched: true},
-			ev:        pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
+			ev:        prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
 			wantChunk: "c-own",
 		},
 		{
 			name:      "own build attached chunk preferred over foreign pr lookup with executor",
 			chunks:    []model.VanadisChunk{{ID: "c-own-exec", BuildID: "b1", Repo: "example-owner/repo", PRNumber: 12, Status: "running"}},
 			lookup:    &store.VanadisChunkPRLookup{ChunkID: "c-other", BuildID: "b2", Matched: true},
-			ev:        pubsub.PRLifecycleEvent{Repo: "repo", PRNumber: 12},
+			ev:        prwire.PRLifecycleEvent{Repo: "repo", PRNumber: 12},
 			withExec:  true,
 			wantChunk: "c-own-exec",
 		},
@@ -287,7 +288,7 @@ func TestFlow_LocateOrAttachPRChunk(t *testing.T) {
 			name:        "store get build error falls back to lookup",
 			getBuildErr: errors.New("get build error"),
 			lookup:      &store.VanadisChunkPRLookup{ChunkID: "c-fallback", BuildID: "b1", Matched: true},
-			ev:          pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
+			ev:          prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
 			wantChunk:   "c-fallback",
 		},
 		{
@@ -295,14 +296,14 @@ func TestFlow_LocateOrAttachPRChunk(t *testing.T) {
 			buildID:   "  ",
 			chunks:    []model.VanadisChunk{{ID: "c-scanned", BuildID: "b1", Repo: "owner/repo", PRNumber: 12, Status: "running"}},
 			lookup:    &store.VanadisChunkPRLookup{ChunkID: "c-lookup", Matched: true},
-			ev:        pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
+			ev:        prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
 			wantChunk: "c-lookup",
 		},
 		{
 			name:      "own build cancelled chunk ignored",
 			chunks:    []model.VanadisChunk{{ID: "c-canc", BuildID: "b1", Repo: "repo", PRNumber: 12, Status: "cancelled"}},
 			lookup:    &store.VanadisChunkPRLookup{ChunkID: "c-active", BuildID: "b1", Matched: true},
-			ev:        pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
+			ev:        prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12},
 			wantChunk: "c-active",
 		},
 	}
@@ -474,11 +475,11 @@ func TestFlow_HandleCIRemediationCapReached_SyncsAllChunks(t *testing.T) {
 
 func TestFlow_HandleClosedPREvent(t *testing.T) {
 	t.Parallel()
-	unmerged := pubsub.PRLifecycleEvent{Event: "closed_unmerged"}
+	unmerged := prwire.PRLifecycleEvent{Event: "closed_unmerged"}
 	failed := []string{"c1:pr_closed_unmerged"}
 	tests := []struct {
 		name          string
-		ev            pubsub.PRLifecycleEvent
+		ev            prwire.PRLifecycleEvent
 		failErr       error
 		getBuildErr   error
 		skipFailApply bool
@@ -491,8 +492,8 @@ func TestFlow_HandleClosedPREvent(t *testing.T) {
 		wantFailed    []string
 		wantCancel    string
 	}{
-		{name: "closed unmerged fails chunk and leaves the wake to reconcile", ev: pubsub.PRLifecycleEvent{Event: "closed", Status: "closed"}, wantFailed: failed, wantCancel: "c1"},
-		{name: "closed with status merged skips fail chunk", ev: pubsub.PRLifecycleEvent{Event: "closed", Status: "merged"}},
+		{name: "closed unmerged fails chunk and leaves the wake to reconcile", ev: prwire.PRLifecycleEvent{Event: "closed", Status: "closed"}, wantFailed: failed, wantCancel: "c1"},
+		{name: "closed with status merged skips fail chunk", ev: prwire.PRLifecycleEvent{Event: "closed", Status: "merged"}},
 		{name: "already failed chunk skips notifications", ev: unmerged, skipFailApply: true, wantFailed: failed},
 		{name: "retry with matching banner completes notifications", ev: unmerged, skipFailApply: true, failBanner: "Chunk 1 failed: pr_closed_unmerged", wantFailed: failed, wantCancel: "c1"},
 		{name: "fail chunk error propagates", ev: unmerged, failErr: errLifecycleDB, wantErr: "db error", wantFailed: failed},
@@ -563,7 +564,7 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 			if !tc.execNil {
 				exec = newLifecycleExecutor(t, eri, nil, 0, "")
 			}
-			err := NewFlow(st, exec).HandleDeployFailureEvent(context.Background(), "b1", "c1", pubsub.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Details: tc.details})
+			err := NewFlow(st, exec).HandleDeployFailureEvent(context.Background(), "b1", "c1", prwire.PRLifecycleEvent{Event: "deploy_failed", JobName: "synapse", Details: tc.details})
 			assertLifecycleErr(t, tc.wantErr, err)
 			if tc.wantNotFound {
 				assert.ErrorIs(t, err, store.ErrBuildNotFound)
@@ -840,23 +841,23 @@ func TestFlow_SelectUnattachedTargetChunk(t *testing.T) {
 		return model.VanadisChunk{ID: id, BuildID: "b1", Mode: "pr", Status: "running", Repo: "owner/repo", StartedAt: now}
 	}
 	build := &model.VanadisBuild{ID: "b1", ThreadID: "th-1", Status: "running"}
-	threadEv := pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12}
+	threadEv := prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12}
 	tests := []struct {
 		name   string
 		build  *model.VanadisBuild
 		chunks []model.VanadisChunk
-		ev     pubsub.PRLifecycleEvent
+		ev     prwire.PRLifecycleEvent
 		want   string
 	}{
 		{"nil build matches nothing", nil, []model.VanadisChunk{running("c1")}, threadEv, ""},
-		{"branch-encoded chunk matches", build, []model.VanadisChunk{running("c1")}, pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, "c1"},
-		{"branch-encoded attached chunk rejected", build, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", Repo: "owner/repo", StartedAt: now, PRNumber: 12}}, pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, ""},
-		{"branch-encoded unknown chunk rejected", build, []model.VanadisChunk{running("c1")}, pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c9-123456", TargetID: "th-1"}, ""},
+		{"branch-encoded chunk matches", build, []model.VanadisChunk{running("c1")}, prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, "c1"},
+		{"branch-encoded attached chunk rejected", build, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", Repo: "owner/repo", StartedAt: now, PRNumber: 12}}, prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, ""},
+		{"branch-encoded unknown chunk rejected", build, []model.VanadisChunk{running("c1")}, prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c9-123456", TargetID: "th-1"}, ""},
 		{"thread fallback single match", build, []model.VanadisChunk{running("c1")}, threadEv, "c1"},
 		{"thread fallback ambiguous match rejected", build, []model.VanadisChunk{running("c1"), running("c2")}, threadEv, ""},
-		{"thread mismatch rejected", build, []model.VanadisChunk{running("c1")}, pubsub.PRLifecycleEvent{TargetID: "other", Repo: "owner/repo", PRNumber: 12}, ""},
-		{"quiet event rejected", build, []model.VanadisChunk{running("c1")}, pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12, Quiet: true}, ""},
-		{"branch-encoded deploy_failed chunk adopts repair pr", build, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Status: "deploy_failed", Repo: "owner/repo", StartedAt: now, PRNumber: 10}}, pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, "c1"},
+		{"thread mismatch rejected", build, []model.VanadisChunk{running("c1")}, prwire.PRLifecycleEvent{TargetID: "other", Repo: "owner/repo", PRNumber: 12}, ""},
+		{"quiet event rejected", build, []model.VanadisChunk{running("c1")}, prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12, Quiet: true}, ""},
+		{"branch-encoded deploy_failed chunk adopts repair pr", build, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Status: "deploy_failed", Repo: "owner/repo", StartedAt: now, PRNumber: 10}}, prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: "feat/repo-pr-vanadis-c1-123456", TargetID: "th-1"}, "c1"},
 		{"thread fallback deploy_failed chunk adopts repair pr", build, []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", Status: "deploy_failed", Repo: "owner/repo", StartedAt: now, PRNumber: 10}}, threadEv, "c1"},
 	}
 	for _, tc := range tests {
@@ -882,7 +883,7 @@ func TestFlow_ResolveOrAttachPRChunk(t *testing.T) {
 	trailer := `notes <!-- aerial-pr:{"target_id":"th-1","vanadis_chunk_id":"c1"} -->`
 	validBody := fmt.Sprintf(`{"state":"open","merged":false,"body":%q,"user":{"login":"owner"},"author_association":"MEMBER","head":{"sha":"deadbee","ref":%q,"repo":{"fork":false,"full_name":"owner/repo"}},"base":{"repo":{"full_name":"owner/repo"}}}`,
 		trailer, branch)
-	attachedEv := pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: branch, HeadSHA: "deadbee", TargetID: "th-1"}
+	attachedEv := prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: branch, HeadSHA: "deadbee", TargetID: "th-1"}
 
 	tests := []struct {
 		name         string
@@ -893,18 +894,18 @@ func TestFlow_ResolveOrAttachPRChunk(t *testing.T) {
 		attachErr    error
 		getBuildErr  error
 		widgetErr    bool
-		event        pubsub.PRLifecycleEvent
+		event        prwire.PRLifecycleEvent
 		wantChunk    string
 		wantErr      bool
 		wantAttached []string
 	}{
-		{name: "nil executor resolves nothing", execNil: true, chunks: []model.VanadisChunk{newChunk}, event: pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}},
+		{name: "nil executor resolves nothing", execNil: true, chunks: []model.VanadisChunk{newChunk}, event: prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}},
 		{name: "valid attachment attaches chunk and syncs widget", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, event: attachedEv, wantChunk: "c1", wantAttached: []string{"c1"}},
-		{name: "branch mismatch skips without attaching", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, event: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: "other", HeadSHA: "deadbee", TargetID: "th-1"}},
-		{name: "build not found resolves nothing", chunks: []model.VanadisChunk{newChunk}, getBuildErr: store.ErrBuildNotFound, event: pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}},
-		{name: "read error propagates", chunks: []model.VanadisChunk{newChunk}, getBuildErr: errors.New("read unavailable"), event: pubsub.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}, wantErr: true},
+		{name: "branch mismatch skips without attaching", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, event: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: "other", HeadSHA: "deadbee", TargetID: "th-1"}},
+		{name: "build not found resolves nothing", chunks: []model.VanadisChunk{newChunk}, getBuildErr: store.ErrBuildNotFound, event: prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}},
+		{name: "read error propagates", chunks: []model.VanadisChunk{newChunk}, getBuildErr: errors.New("read unavailable"), event: prwire.PRLifecycleEvent{Repo: "owner/repo", Branch: branch, TargetID: "th-1"}, wantErr: true},
 		{name: "attach conflict resolves nothing", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, attachErr: store.ErrBuildConflict, event: attachedEv},
-		{name: "ambiguous thread match resolves nothing", chunks: []model.VanadisChunk{newChunk, otherChunk}, event: pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, TargetID: "th-1"}},
+		{name: "ambiguous thread match resolves nothing", chunks: []model.VanadisChunk{newChunk, otherChunk}, event: prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, TargetID: "th-1"}},
 		{name: "attachment validation transport error propagates", apiStatus: http.StatusInternalServerError, apiBody: "{}", chunks: []model.VanadisChunk{newChunk}, event: attachedEv, wantErr: true},
 		{name: "attach transport error propagates", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, attachErr: errors.New("attach unavailable"), event: attachedEv, wantErr: true},
 		{name: "widget error after attach is swallowed", apiStatus: http.StatusOK, apiBody: validBody, chunks: []model.VanadisChunk{newChunk}, widgetErr: true, event: attachedEv, wantChunk: "c1", wantAttached: []string{"c1"}},
@@ -1080,12 +1081,12 @@ func TestFlow_IsEligibleUnattachedChunk(t *testing.T) {
 	now := time.Now()
 	eligible := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", Repo: "owner/repo", StartedAt: now}
 	build := &model.VanadisBuild{ID: "b1", ThreadID: "th-1", Status: "running"}
-	ev := pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12}
+	ev := prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", PRNumber: 12}
 	tests := []struct {
 		name  string
 		build *model.VanadisBuild
 		chunk *model.VanadisChunk
-		event pubsub.PRLifecycleEvent
+		event prwire.PRLifecycleEvent
 		want  bool
 	}{
 		{name: "nil build rejected", chunk: &eligible, event: ev},
@@ -1094,62 +1095,62 @@ func TestFlow_IsEligibleUnattachedChunk(t *testing.T) {
 		{name: "attached chunk rejected", build: build, chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", StartedAt: now, PRNumber: 12}, event: ev},
 		{name: "unstarted chunk rejected", build: build, chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running"}, event: ev},
 		{name: "failed status rejected", build: build, chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "failed", StartedAt: now}, event: ev},
-		{name: "thread mismatch rejected", build: build, chunk: &eligible, event: pubsub.PRLifecycleEvent{TargetID: "other", Repo: "owner/repo", PRNumber: 12}},
+		{name: "thread mismatch rejected", build: build, chunk: &eligible, event: prwire.PRLifecycleEvent{TargetID: "other", Repo: "owner/repo", PRNumber: 12}},
 		{name: "eligible chunk accepted", build: build, chunk: &eligible, event: ev, want: true},
 		{
 			name:  "branch match running action chunk accepted",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "running", Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  true,
 		},
 		{
 			name:  "branch match non-running action chunk rejected",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "failed", Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  false,
 		},
 		{
 			name:  "branch match first worker failure pr chunk accepted",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "failed", CIFailCount: 0, StartedAt: now, Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  true,
 		},
 		{
 			name:  "branch match ci failure chunk rejected",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "failed", CIFailCount: 1, StartedAt: now, Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  false,
 		},
 		{
 			name:  "branch match unstarted pr chunk rejected",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "running", Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  false,
 		},
 		{
 			name:  "branch match non-pr mode rejected",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "other", Status: "running", StartedAt: now, Repo: "owner/repo"},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  false,
 		},
 		{
 			name:  "branch match deploy_failed chunk adopting new repair pr accepted",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "deploy_failed", StartedAt: now, Repo: "owner/repo", PRNumber: 10},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  true,
 		},
 		{
 			name:  "branch match deploy_failed chunk with same pr rejected",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "deploy_failed", StartedAt: now, Repo: "owner/repo", PRNumber: 12},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  false,
 		},
 		{
@@ -1163,7 +1164,7 @@ func TestFlow_IsEligibleUnattachedChunk(t *testing.T) {
 			name:  "branch match deploy_failed action chunk adopting new repair pr accepted",
 			build: build,
 			chunk: &model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "action", Status: "deploy_failed", Repo: "owner/repo", PRNumber: 10},
-			event: pubsub.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
+			event: prwire.PRLifecycleEvent{TargetID: "th-1", Repo: "owner/repo", Branch: "feat/repo-pr-vanadis-c1-123456", PRNumber: 12},
 			want:  true,
 		},
 	}
@@ -1402,7 +1403,7 @@ func TestFlow_HandlePREventType_SynchronizeAutoMerge(t *testing.T) {
 	exec.GitHubAPIURL = api.URL
 
 	f := NewFlow(spy, exec)
-	ev := pubsub.PRLifecycleEvent{
+	ev := prwire.PRLifecycleEvent{
 		Event:    "synchronize",
 		Repo:     "owner/repo",
 		PRNumber: 10,
