@@ -5,14 +5,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/llmcall"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -80,13 +83,60 @@ const llmCallTimeout = 10 * time.Minute
 // maxLLMResponseBytes caps the CompleteLLM response body.
 const maxLLMResponseBytes = 1 << 20
 
+// maxBytesRoundTripper wraps response bodies to enforce a strict byte limit.
+type maxBytesRoundTripper struct {
+	base     http.RoundTripper
+	maxBytes int64
+}
+
+func (rt *maxBytesRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	base := rt.base
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	resp, err := base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+	resp.Body = &maxBytesReadCloser{
+		rc:        resp.Body,
+		remaining: rt.maxBytes,
+	}
+	return resp, nil
+}
+
+type maxBytesReadCloser struct {
+	rc        io.ReadCloser
+	remaining int64
+}
+
+func (r *maxBytesReadCloser) Read(p []byte) (int, error) {
+	if r.remaining <= 0 {
+		var probe [1]byte
+		n, err := r.rc.Read(probe[:])
+		if n > 0 {
+			return 0, errors.New("restate llm response body exceeds 1MiB limit")
+		}
+		return 0, err
+	}
+	if int64(len(p)) > r.remaining {
+		p = p[:r.remaining]
+	}
+	n, err := r.rc.Read(p)
+	r.remaining -= int64(n)
+	return n, err
+}
+
+func (r *maxBytesReadCloser) Close() error {
+	return r.rc.Close()
+}
+
 // RestateIngressClient delivers HTTP invocations to Eri actors via Restate Ingress.
 type RestateIngressClient struct {
-	ingressURL string
-	agentName  string
-	httpClient *http.Client
-	// llmClient serves CompleteLLM, whose calls outlast httpClient's timeout.
-	llmClient *http.Client
+	agentName string
+	ingress   *ingress.Client
+	// llmIngress serves CompleteLLM, whose calls outlast ingress's timeout and cap response size.
+	llmIngress *ingress.Client
 }
 
 var activeRestateIngressClient atomic.Pointer[RestateIngressClient]
@@ -125,12 +175,14 @@ func NewRestateIngressClient(ingressURL, agentName string, httpClient ...*http.C
 		baseClient = httpClient[0]
 	}
 	client := tracing.Client(baseClient)
-	llmClient := tracing.Client(&http.Client{Transport: baseClient.Transport, Timeout: llmCallTimeout})
+	llmHTTP := tracing.Client(&http.Client{
+		Transport: &maxBytesRoundTripper{base: baseClient.Transport, maxBytes: maxLLMResponseBytes},
+		Timeout:   llmCallTimeout,
+	})
 	return &RestateIngressClient{
-		ingressURL: ingressURL,
 		agentName:  strings.TrimSpace(agentName),
-		httpClient: client,
-		llmClient:  llmClient,
+		ingress:    ingress.NewClient(ingressURL, ingress.WithHttpClient(client)),
+		llmIngress: ingress.NewClient(ingressURL, ingress.WithHttpClient(llmHTTP)),
 	}
 }
 
@@ -138,22 +190,26 @@ func NewRestateIngressClient(ingressURL, agentName string, httpClient ...*http.C
 // the model's response. A non-blank llmcall.IdempotencyKey(req) is sent as the
 // Idempotency-Key, so a retry of the same logical call attaches to the running
 // or finished invocation. Cancelling ctx only abandons the wait. A non-2xx
-// Restate status is returned wrapping *restateingress.HTTPError.
+// Restate status is returned wrapping ingress.Error.
 func (c *RestateIngressClient) CompleteLLM(ctx context.Context, req llmcall.Request) (string, error) {
-	if c == nil || c.llmClient == nil {
+	if c == nil || c.llmIngress == nil {
 		return "", errors.New("restate ingress client is nil")
 	}
-	endpoint := fmt.Sprintf("%s/%s/Complete", c.ingressURL, url.PathEscape(llmcall.ServiceName(c.agentName)))
-	body, err := restateingress.Post(ctx, c.llmClient, endpoint, llmcall.IdempotencyKey(req), req, maxLLMResponseBytes+1)
+	var opts []ingress.RequestOption
+	if key := strings.TrimSpace(llmcall.IdempotencyKey(req)); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	out, err := ingress.Service[llmcall.Request, llmcall.Response](
+		c.llmIngress, url.PathEscape(llmcall.ServiceName(c.agentName)), "Complete",
+	).Request(ctx, req, opts...)
 	if err != nil {
+		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+			return "", fmt.Errorf("unmarshal restate llm response: %w", err)
+		}
+		if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			return "", fmt.Errorf("unmarshal restate llm response: %w", err)
+		}
 		return "", fmt.Errorf("restate llm call: %w", err)
-	}
-	if len(body) > maxLLMResponseBytes {
-		return "", errors.New("restate llm response body exceeds 1MiB limit")
-	}
-	var out llmcall.Response
-	if err := json.Unmarshal(body, &out); err != nil {
-		return "", fmt.Errorf("unmarshal restate llm response: %w", err)
 	}
 	return out.Response, nil
 }
@@ -168,66 +224,85 @@ func NewRestateLLMFunc(client *RestateIngressClient) runner.LLMFunc {
 	}
 }
 
-func (c *RestateIngressClient) postJSON(ctx context.Context, service, key, method string, payload any, out any, idempotencyKey ...string) error {
-	if c == nil || c.httpClient == nil {
-		return errors.New("restate ingress client is nil")
-	}
-	reqURL := eriwire.RestateMethodEndpoint(c.ingressURL, service, key, method)
-	idemKey := ""
+func requestOptions(idempotencyKey ...string) []ingress.RequestOption {
 	if len(idempotencyKey) > 0 {
-		idemKey = idempotencyKey[0]
-	}
-	respBody, err := restateingress.Post(ctx, c.httpClient, reqURL, idemKey, payload, 0)
-	if err != nil {
-		if httpErr, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-			return fmt.Errorf("restate returned status %d: %s", httpErr.Status, httpErr.Body)
-		}
-		return fmt.Errorf("post restate request: %w", err)
-	}
-	if out != nil && len(respBody) > 0 {
-		if err := json.Unmarshal(respBody, out); err != nil {
-			return fmt.Errorf("unmarshal response: %w", err)
+		if key := strings.TrimSpace(idempotencyKey[0]); key != "" {
+			return []ingress.RequestOption{restate.WithIdempotencyKey(key)}
 		}
 	}
 	return nil
 }
 
+func formatActorError(err error) error {
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		msg := ie.Message()
+		if msg == "" {
+			msg = ie.Error()
+		}
+		return fmt.Errorf("restate returned status %d: %s", int(ie.Code()), msg)
+	}
+	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
+		return fmt.Errorf("unmarshal response: %w", err)
+	}
+	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+		return fmt.Errorf("unmarshal response: %w", err)
+	}
+	return fmt.Errorf("post restate request: %w", err)
+}
+
+func callObject[Req, Resp any](ctx context.Context, c *RestateIngressClient, service, key, handler string, req Req, idempotencyKey ...string) (Resp, error) {
+	var zero Resp
+	if c == nil || c.ingress == nil {
+		return zero, errors.New("restate ingress client is nil")
+	}
+	resp, err := ingress.Object[Req, Resp](
+		c.ingress, url.PathEscape(service), url.PathEscape(key), handler,
+	).Request(ctx, req, requestOptions(idempotencyKey...)...)
+	if err != nil {
+		return zero, formatActorError(err)
+	}
+	return resp, nil
+}
+
 // EnqueueThread enqueues a message into ThreadSession via Restate Ingress.
 func (c *RestateIngressClient) EnqueueThread(ctx context.Context, threadID string, req queue.ThreadEnqueueRequest, idempotencyKey ...string) (queue.ThreadEnqueueResponse, error) {
-	var resp queue.ThreadEnqueueResponse
-	svcName := eriwire.ThreadSessionServiceName(c.agentName)
-	err := c.postJSON(ctx, svcName, threadID, "Enqueue", req, &resp, idempotencyKey...)
-	return resp, err
+	return callObject[queue.ThreadEnqueueRequest, queue.ThreadEnqueueResponse](
+		ctx, c, eriwire.ThreadSessionServiceName(c.agentName), threadID, "Enqueue", req, idempotencyKey...,
+	)
 }
 
 // CancelThreadTurn cancels pending messages and active turns for a thread.
 func (c *RestateIngressClient) CancelThreadTurn(ctx context.Context, threadID string, req queue.CancelTurnRequest) (queue.CancelTurnResponse, error) {
-	var resp queue.CancelTurnResponse
-	svcName := eriwire.ThreadSessionServiceName(c.agentName)
-	err := c.postJSON(ctx, svcName, threadID, "CancelTurn", req, &resp)
-	return resp, err
+	return callObject[queue.CancelTurnRequest, queue.CancelTurnResponse](
+		ctx, c, eriwire.ThreadSessionServiceName(c.agentName), threadID, "CancelTurn", req,
+	)
 }
 
 // EnqueueDispatch enqueues a dispatch request into DispatchSession via Restate Ingress.
 func (c *RestateIngressClient) EnqueueDispatch(ctx context.Context, sessionKey string, req eriwire.BrainDispatchRequest, idempotencyKey ...string) (eriwire.DispatchEnqueueResponse, error) {
-	var resp eriwire.DispatchEnqueueResponse
-	svcName := eriwire.DispatchSessionServiceName(c.agentName)
-	err := c.postJSON(ctx, svcName, sessionKey, "Enqueue", req, &resp, idempotencyKey...)
-	return resp, err
+	return callObject[eriwire.BrainDispatchRequest, eriwire.DispatchEnqueueResponse](
+		ctx, c, eriwire.DispatchSessionServiceName(c.agentName), sessionKey, "Enqueue", req, idempotencyKey...,
+	)
 }
 
 // AskVoice executes a synchronous voice turn via Restate Ingress.
 func (c *RestateIngressClient) AskVoice(ctx context.Context, deviceKey string, req queue.VoiceSessionRequest) (queue.VoiceSessionResult, error) {
-	var resp queue.VoiceSessionResult
-	svcName := eriwire.VoiceSessionServiceName(c.agentName)
-	err := c.postJSON(ctx, svcName, deviceKey, "Ask", req, &resp)
-	return resp, err
+	return callObject[queue.VoiceSessionRequest, queue.VoiceSessionResult](
+		ctx, c, eriwire.VoiceSessionServiceName(c.agentName), deviceKey, "Ask", req,
+	)
 }
 
 // CancelDispatchImmediate delivers cancellation to the unkeyed SessionManager service to preempt running dispatches without key queuing.
 func (c *RestateIngressClient) CancelDispatchImmediate(ctx context.Context, req queue.CancelDispatchControlRequest) (queue.CancelDispatchResponse, error) {
-	var resp queue.CancelDispatchResponse
-	svcName := eriwire.SessionManagerServiceName(c.agentName)
-	err := c.postJSON(ctx, svcName, "", "CancelDispatch", req, &resp)
-	return resp, err
+	if c == nil || c.ingress == nil {
+		return queue.CancelDispatchResponse{}, errors.New("restate ingress client is nil")
+	}
+	svcName := url.PathEscape(eriwire.SessionManagerServiceName(c.agentName))
+	resp, err := ingress.Service[queue.CancelDispatchControlRequest, queue.CancelDispatchResponse](
+		c.ingress, svcName, "CancelDispatch",
+	).Request(ctx, req)
+	if err != nil {
+		return queue.CancelDispatchResponse{}, formatActorError(err)
+	}
+	return resp, nil
 }
