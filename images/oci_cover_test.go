@@ -55,7 +55,7 @@ func TestTarLayers(t *testing.T) {
 			tarRelPath: "images/eri_restate_scripts_layer.tar",
 			requiredEntries: []string{
 				"usr/local/bin/aerial-pr.sh",
-				"usr/local/bin/lib/hermetic-go-env.sh",
+				"usr/local/bin/lib/coverage-gate.awk",
 			},
 		},
 		{
@@ -197,8 +197,8 @@ func TestProdCoverBinaryFlush(t *testing.T) {
 	var covOut, covErr bytes.Buffer
 	covCmd.Stdout = &covOut
 	covCmd.Stderr = &covErr
-	if err := covCmd.Run(); err != nil {
-		t.Fatalf("run go tool covdata func via wrapper: %v\nstderr: %s", err, covErr.String())
+	if runErr := covCmd.Run(); runErr != nil {
+		t.Fatalf("run go tool covdata func via wrapper: %v\nstderr: %s", runErr, covErr.String())
 	}
 
 	report := covOut.String()

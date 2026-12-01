@@ -28,7 +28,7 @@ filegroup(
         "scripts/aerial-pr.sh",
         "scripts/atlas-diff.sh",
         "scripts/coverage-query.sh",
-        "scripts/lib/hermetic-go-env.sh",
+        "scripts/lib/coverage-gate.awk",
     ],
     visibility = ["//visibility:public"],
 )

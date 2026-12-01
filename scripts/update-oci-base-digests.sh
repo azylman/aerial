@@ -39,7 +39,6 @@ with open(module_path, "w", encoding="utf-8") as f:
     f.write(new_text)
 EOF
 done
-echo "Running ensure_bazel_build_files..." >&2
-# shellcheck source=scripts/lib/hermetic-go-env.sh
-. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh" && ensure_bazel_build_files "$REPO_ROOT"
+echo "Running bazel mod tidy..." >&2
+bazel mod tidy
 echo "Successfully updated OCI base digests in MODULE.bazel." >&2

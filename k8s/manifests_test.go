@@ -192,7 +192,7 @@ func TestK8sManifests(t *testing.T) {
 		}
 		sort.Strings(matches)
 
-		var allErrs []string
+		allErrs := make([]string, 0, len(matches))
 		for _, path := range matches {
 			data, err := os.ReadFile(path)
 			if err != nil {
