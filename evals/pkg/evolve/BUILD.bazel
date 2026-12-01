@@ -10,6 +10,7 @@ go_library(
         "ledger.go",
         "loop.go",
         "pareto.go",
+        "proposer.go",
     ],
     importpath = "github.com/azylman/aerial/evals/pkg/evolve",
     visibility = ["//visibility:public"],
@@ -25,6 +26,7 @@ go_test(
         "ledger_test.go",
         "loop_test.go",
         "pareto_test.go",
+        "proposer_test.go",
     ],
     embed = [":evolve"],
 )
