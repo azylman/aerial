@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -131,57 +132,34 @@ func TestRegisterDeploymentWithRetry(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name           string
-		adminURL       string
-		advertiseURL   string
-		failuresBefore int // -1 means always fail and cancel ctx on 2nd error callback
+		failuresBefore int // -1 means always fail and cancel ctx on first error callback
 		initialBackoff time.Duration
 		maxBackoff     time.Duration
-		attemptTimeout time.Duration
 		wantErr        error
 		wantAttempts   int32
-		wantErrCount   int32
+		wantBackoffs   []time.Duration
 	}{
 		{
-			name:         "blank admin url no-op",
-			adminURL:     "   ",
-			advertiseURL: "http://svc:9080",
-			wantAttempts: 0,
-		},
-		{
-			name:         "blank advertise url no-op",
-			adminURL:     ingressURL,
-			advertiseURL: "",
-			wantAttempts: 0,
-		},
-		{
 			name:           "immediate success with default options",
-			adminURL:       ingressURL,
-			advertiseURL:   "http://svc:9080",
 			failuresBefore: 0,
 			wantAttempts:   1,
 		},
 		{
-			name:           "transient failures retry until success",
-			adminURL:       ingressURL,
-			advertiseURL:   "http://svc:9080",
-			failuresBefore: 2,
+			name:           "transient failures retry with capped doubling backoff",
+			failuresBefore: 3,
 			initialBackoff: time.Millisecond,
 			maxBackoff:     2 * time.Millisecond,
-			attemptTimeout: time.Second,
-			wantAttempts:   3,
-			wantErrCount:   2,
+			wantAttempts:   4,
+			wantBackoffs:   []time.Duration{time.Millisecond, 2 * time.Millisecond, 2 * time.Millisecond},
 		},
 		{
 			name:           "context cancelled during backoff",
-			adminURL:       ingressURL,
-			advertiseURL:   "http://svc:9080",
 			failuresBefore: -1,
 			initialBackoff: 50 * time.Millisecond,
 			maxBackoff:     100 * time.Millisecond,
-			attemptTimeout: time.Second,
 			wantErr:        context.Canceled,
 			wantAttempts:   1,
-			wantErrCount:   1,
+			wantBackoffs:   []time.Duration{50 * time.Millisecond},
 		},
 	}
 
@@ -204,18 +182,15 @@ func TestRegisterDeploymentWithRetry(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			adminURL := tc.adminURL
-			if adminURL == ingressURL {
-				adminURL = srv.URL
-			}
-
-			var errCount atomic.Int32
-			err := RegisterDeploymentWithRetry(ctx, srv.Client(), adminURL, tc.advertiseURL, RegisterRetryOptions{
+			var gotBackoffs []time.Duration
+			err := RegisterDeploymentWithRetry(ctx, srv.Client(), srv.URL, "http://svc:9080", RegisterRetryOptions{
 				InitialBackoff: tc.initialBackoff,
 				MaxBackoff:     tc.maxBackoff,
-				AttemptTimeout: tc.attemptTimeout,
-				OnError: func(_ error, _ time.Duration) {
-					errCount.Add(1)
+				OnError: func(cbErr error, nextBackoff time.Duration) {
+					if cbErr == nil || !strings.Contains(cbErr.Error(), "unavailable") {
+						t.Errorf("OnError err = %v, want unavailable", cbErr)
+					}
+					gotBackoffs = append(gotBackoffs, nextBackoff)
 					if tc.failuresBefore < 0 {
 						cancel()
 					}
@@ -227,8 +202,8 @@ func TestRegisterDeploymentWithRetry(t *testing.T) {
 			if got := attempts.Load(); got != tc.wantAttempts {
 				t.Errorf("attempts = %d, want %d", got, tc.wantAttempts)
 			}
-			if got := errCount.Load(); got != tc.wantErrCount {
-				t.Errorf("OnError calls = %d, want %d", got, tc.wantErrCount)
+			if !slices.Equal(gotBackoffs, tc.wantBackoffs) {
+				t.Errorf("backoffs = %v, want %v", gotBackoffs, tc.wantBackoffs)
 			}
 		})
 	}

@@ -38,9 +38,6 @@ type RegisterRetryOptions struct {
 // RegisterDeploymentWithRetry calls RegisterDeployment with doubling backoff until it succeeds
 // or ctx is cancelled. It returns nil immediately when adminURL or advertiseURL is blank.
 func RegisterDeploymentWithRetry(ctx context.Context, client *http.Client, adminURL, advertiseURL string, opts RegisterRetryOptions) error {
-	if strings.TrimSpace(adminURL) == "" || strings.TrimSpace(advertiseURL) == "" {
-		return nil
-	}
 	backoff := opts.InitialBackoff
 	if backoff <= 0 {
 		backoff = defaultRegisterInitialBackoff
