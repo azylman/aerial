@@ -328,7 +328,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - uses: $/.github/actions/setup-toolchain
+      - uses: ./.github/actions/setup-toolchain
 
       - name: Lowercase Repository Owner
         id: repo_owner
