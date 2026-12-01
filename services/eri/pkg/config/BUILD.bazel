@@ -10,7 +10,7 @@ go_library(
     importpath = "github.com/azylman/aerial/services/eri/pkg/config",
     visibility = ["//visibility:public"],
     deps = [
-        "//pkg/httpkit",
+        "//pkg/pgutil",
         "//pkg/sanitizer",
         "@in_gopkg_yaml_v3//:go_default_library",
     ],
