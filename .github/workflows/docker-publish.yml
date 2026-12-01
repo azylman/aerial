@@ -85,7 +85,7 @@ jobs:
           lint_pid=$!
           dc_file=$(mktemp)
           trap 'rm -f "$dc_file"' EXIT
-          deadcode -filter="^github\.com/azylman/aerial/" ./... >"$dc_file" &
+          deadcode -test -filter="^github\.com/azylman/aerial/" ./... >"$dc_file" &
           dc_pid=$!
           lint_rc=0
           wait "$lint_pid" || lint_rc=$?
