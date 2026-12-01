@@ -216,6 +216,61 @@ func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
 	}
 }
 
+func TestBuildEvalJob_AgyMountsOAuthTokenFile(t *testing.T) {
+	t.Parallel()
+
+	req := model.RunRequest{
+		RunID:          "forge-v2-agy-control",
+		Engine:         "agy",
+		Mode:           "control",
+		Model:          "gemini-4-hydrogen-medium",
+		Spec:           "evals/specs/spec-02-dag-orchestrator/requirements.md",
+		TimeoutSeconds: 1800,
+	}
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+
+	podSpec := job.Spec.Template.Spec
+	runner := podSpec.Containers[0]
+	for _, e := range runner.Env {
+		if e.Name == "GEMINI_API_KEY" {
+			t.Fatalf("agy engine must not require GEMINI_API_KEY secret env var")
+		}
+	}
+	if !slices.Contains(runner.Args, "--auth-file") || !slices.Contains(runner.Args, "/secrets/antigravity-oauth-token") {
+		t.Fatalf("expected --auth-file /secrets/antigravity-oauth-token in args, got %v", runner.Args)
+	}
+	assertReadOnlyMount(t, runner.VolumeMounts, "agy-auth", "/secrets")
+	assertSecretVolumeItem(t, podSpec.Volumes, "agy-auth", "eval-runner-auth", "ANTIGRAVITY_OAUTH_TOKEN", "antigravity-oauth-token")
+}
+
+func assertReadOnlyMount(t *testing.T, mounts []corev1.VolumeMount, name, mountPath string) {
+	t.Helper()
+	for _, m := range mounts {
+		if m.Name == name && m.MountPath == mountPath && m.ReadOnly {
+			return
+		}
+	}
+	t.Fatalf("expected read-only %s volumeMount at %s, got %+v", name, mountPath, mounts)
+}
+
+func assertSecretVolumeItem(t *testing.T, volumes []corev1.Volume, volName, secretName, key, path string) {
+	t.Helper()
+	for _, v := range volumes {
+		if v.Name != volName || v.Secret == nil || v.Secret.SecretName != secretName || len(v.Secret.Items) != 1 {
+			continue
+		}
+		item := v.Secret.Items[0]
+		if item.Key == key && item.Path == path {
+			return
+		}
+	}
+	t.Fatalf("expected %s secret volume projecting %s/%s -> %s", volName, secretName, key, path)
+}
+
 func TestJobTemplateConfigValidate_Errors(t *testing.T) {
 	t.Parallel()
 

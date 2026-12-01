@@ -8,8 +8,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -66,7 +66,7 @@ func LoadConfig(configPath string) (Config, error) {
 			}
 		}
 	}
-	envDSN, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	envDSN, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return Config{}, err
 	}

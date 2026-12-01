@@ -8,6 +8,7 @@ go_library(
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
         "//pkg/httpkit",
+        "//pkg/pgutil",
         "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )

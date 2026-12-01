@@ -17,8 +17,8 @@ import (
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
-	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 	"github.com/azylman/aerial/services/vanadis/internal/restate"
@@ -369,7 +369,7 @@ func (h *Handler) NewHTTPHandler() http.HandlerFunc {
 	}, opts)
 
 	return func(w http.ResponseWriter, r *http.Request) {
-		httpkit.ServeMCPStream(w, r, streamHandler, "Aerial Vanadis MCP Server (Streamable HTTP) Ready\n", "vanadis_", "")
+		mcpserver.ServeMCPStream(w, r, streamHandler, "Aerial Vanadis MCP Server (Streamable HTTP) Ready\n", "vanadis_", "")
 	}
 }
 

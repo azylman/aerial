@@ -17,7 +17,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -1155,7 +1155,7 @@ func WithSharedSecretsLookup(primary func(string) string, secretsPath string) fu
 }
 
 func buildPostgresDSN(lookup func(string) string) (string, error) {
-	return httpkit.BuildPostgresDSN(lookup, "aerial")
+	return pgutil.BuildPostgresDSN(lookup, "aerial")
 }
 
 func overrideEnvStr(dst *string, lookup func(string) string, keys ...string) {

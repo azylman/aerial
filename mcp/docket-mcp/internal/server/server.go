@@ -22,7 +22,7 @@ import (
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/store"
 	"github.com/azylman/aerial/pkg/httpkit"
-	"github.com/azylman/aerial/pkg/mcpkit"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/pkg/ollama"
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -110,77 +110,77 @@ func (s *Server) HandleMCPStreamable(w http.ResponseWriter, r *http.Request) {
 	turnID := r.Header.Get(HeaderAerialTurnID)
 	ctx := WithAgentAndTurnID(r.Context(), agent, turnID)
 	r = r.WithContext(ctx)
-	httpkit.ServeMCPStream(w, r, s.streamHandler, "docket-mcp ready\n", "docket_", "")
+	mcpserver.ServeMCPStream(w, r, s.streamHandler, "docket-mcp ready\n", "docket_", "")
 }
 
 var taskStatusFilters = []any{config.TaskStatusOpen, config.TaskStatusCompleted, config.TaskStatusWontDo, config.TaskStatusAll}
 
 func (s *Server) registerTools(srv *mcp.Server) {
-	listSchema := mcpkit.InputSchema[ListArgs]()
+	listSchema := mcpserver.InputSchema[ListArgs]()
 	setEnum(listSchema, "status", `"open"`, taskStatusFilters...)
-	searchSchema := mcpkit.InputSchema[SearchArgs]()
+	searchSchema := mcpserver.InputSchema[SearchArgs]()
 	setEnum(searchSchema, "status", `"open"`, taskStatusFilters...)
 	searchSchema.Properties["limit"].Default = json.RawMessage(`10`)
-	linkSchema := mcpkit.InputSchema[LinkArgs]()
+	linkSchema := mcpserver.InputSchema[LinkArgs]()
 	setEnum(linkSchema, "type", "", "parent", "blocks", "related")
 	linkSchema.Properties["remove"].Default = json.RawMessage(`false`)
-	closeSchema := mcpkit.InputSchema[CloseArgs]()
+	closeSchema := mcpserver.InputSchema[CloseArgs]()
 	setEnum(closeSchema, "resolution", "", config.TaskStatusCompleted, config.TaskStatusWontDo)
 
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "ready",
 		Description: "Returns unblocked open tasks ready for execution, top-down with subtasks nested in ready_subtasks. If parent_id is omitted, returns top-level tasks. If parent_id is provided, returns ready subtasks under that parent.",
-		InputSchema: mcpkit.InputSchema[ReadyArgs](),
+		InputSchema: mcpserver.InputSchema[ReadyArgs](),
 	}, s.toolReady)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "list",
 		Description: "List tasks filtered by status ('open', 'completed', 'wont_do', 'all', default 'open') and optional parent_id.",
 		InputSchema: listSchema,
 	}, s.toolList)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "search",
 		Description: "Search tasks using hybrid semantic and keyword search (Weighted RRF) with status pre-filtering.",
 		InputSchema: searchSchema,
 	}, s.toolSearch)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "show",
 		Description: "Show full details of a task including parent, subtasks, blockers, blocked tasks, related tasks, and comments.",
-		InputSchema: mcpkit.InputSchema[ShowArgs](),
+		InputSchema: mcpserver.InputSchema[ShowArgs](),
 	}, s.toolShow)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "create",
 		Description: "Create a new task with optional description, parent, blocker relations, and related links; any unknown referenced task ID rejects the create.",
-		InputSchema: mcpkit.InputSchema[CreateArgs](),
+		InputSchema: mcpserver.InputSchema[CreateArgs](),
 	}, s.toolCreate)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "update",
 		Description: "Update task title and/or description.",
-		InputSchema: mcpkit.InputSchema[UpdateArgs](),
+		InputSchema: mcpserver.InputSchema[UpdateArgs](),
 	}, s.toolUpdate)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "comment",
 		Description: "Add a comment to a task.",
-		InputSchema: mcpkit.InputSchema[CommentArgs](),
+		InputSchema: mcpserver.InputSchema[CommentArgs](),
 	}, s.toolComment)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "link",
 		Description: "Create or remove a relation between tasks ('parent', 'blocks', 'related'); new parent and blocks edges that would form a cycle are rejected.",
 		InputSchema: linkSchema,
 	}, s.toolLink)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "close",
 		Description: "Close a task with resolution 'completed' or 'wont_do' and a required reason. Validates no open blockers/subtasks for completed, cascades for wont_do.",
 		InputSchema: closeSchema,
 	}, s.toolClose)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "claim",
 		Description: "Claim an open top-level task atomically for an agent and turn ID. Rejects if subtask, already claimed, or closed.",
-		InputSchema: mcpkit.InputSchema[ClaimArgs](),
+		InputSchema: mcpserver.InputSchema[ClaimArgs](),
 	}, s.toolClaim)
-	mcpkit.AddTextTool(srv, &mcp.Tool{
+	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "unclaim",
 		Description: "Release a claimed task atomically, making it available to other agents.",
-		InputSchema: mcpkit.InputSchema[UnclaimArgs](),
+		InputSchema: mcpserver.InputSchema[UnclaimArgs](),
 	}, s.toolUnclaim)
 }
 
@@ -1159,7 +1159,7 @@ func writeRESTError(w http.ResponseWriter, status int, err error) {
 // NewHTTPMux registers HTTP endpoints for docket-mcp.
 func NewHTTPMux(srv *Server) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/health", mcpkit.HandleHealth)
+	mux.HandleFunc("/health", mcpserver.HandleHealth)
 	mux.HandleFunc("/debug/coverage/flush", httpkit.HandleCoverageFlush("docket-mcp"))
 	mux.Handle("/mcp", tracing.Middleware("docket-mcp", http.HandlerFunc(srv.HandleMCPStreamable)))
 	mux.HandleFunc("/api/tasks", srv.HandleTasks)
