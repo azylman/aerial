@@ -51,6 +51,7 @@ func TestChecklistSyncOption_PostsRecordChecklistWithCardKey(t *testing.T) {
 		assert.NoError(t, json.NewDecoder(r.Body).Decode(&gotReq))
 		mu.Unlock()
 		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 	}))
 	defer srv.Close()
 
@@ -92,6 +93,7 @@ func TestChecklistHandlerAdapter_DetachAndSnapshotFlush(t *testing.T) {
 	syncSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		syncCalls.Add(1)
 		w.WriteHeader(http.StatusAccepted)
+		_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 	}))
 	defer syncSrv.Close()
 	syncChecklistToRestate(syncSrv.URL, "aerial", "th-1", "t-1", ChecklistSyncSnapshot{})
