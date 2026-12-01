@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = [
+        "calls.go",
+        "messages.go",
+        "store.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/store",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//pkg/pgutil",
+        "//services/prospera/internal/model",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = ["store_test.go"],
+    deps = [
+        ":store",
+        "//pkg/pgtest",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/testutil",
+    ],
+)

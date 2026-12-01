@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "metrics",
+    srcs = ["metrics.go"],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/metrics",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pubsub",
+        "//services/synapse/internal/model",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+    ],
+)
+
+go_test(
+    name = "metrics_test",
+    srcs = ["metrics_test.go"],
+    embed = [":metrics"],
+    deps = [
+        "//pkg/pubsubtest",
+        "//services/synapse/internal/model",
+        "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
+    ],
+)
