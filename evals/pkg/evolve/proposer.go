@@ -1,0 +1,429 @@
+package evolve
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+const (
+	defaultRepoURL      = "https://github.com/azylman/aerial.git"
+	defaultBaseRef      = "main"
+	engineClaude        = "claude"
+	engineAgy           = "agy"
+	defaultProposerEng  = engineClaude
+	defaultAuthorName   = "Aerial Evolve"
+	defaultAuthorEmail  = "aerial-evolve@users.noreply.github.com"
+	proposalMetaFile    = ".evolve-proposal.json"
+	maxPromptExcerptLen = 4000
+)
+
+// GitRunner executes git commands in a working directory with optional extra environment variables.
+type GitRunner interface {
+	Run(ctx context.Context, dir string, env []string, args ...string) ([]byte, error)
+}
+
+// AgentRunner executes a coding agent CLI with a prompt on stdin.
+type AgentRunner interface {
+	Run(ctx context.Context, dir, bin string, args []string, stdin []byte) ([]byte, error)
+}
+
+// ProposerConfig configures the built-in AgentProposer.
+type ProposerConfig struct {
+	RepoURL         string
+	BaseRef         string
+	Engine          string
+	Model           string
+	GitHubPAT       string
+	MaxAddedLines   int
+	ForbiddenTokens []string
+	AuthorName      string
+	AuthorEmail     string
+}
+
+// AgentProposer clones the repository into an ephemeral scratch directory, invokes a coding
+// agent CLI to edit a target skill, validates the resulting diff against RRSI rules, and
+// commits and pushes an eval/<candidate-id> branch.
+type AgentProposer struct {
+	cfg     ProposerConfig
+	git     GitRunner
+	agent   AgentRunner
+	tempDir func() (string, error)
+	now     func() time.Time
+}
+
+// NewAgentProposer constructs an AgentProposer backed by real git and agent CLI subprocesses.
+func NewAgentProposer(cfg ProposerConfig) *AgentProposer {
+	return NewAgentProposerWithRunners(cfg, execGitRunner{}, execAgentRunner{})
+}
+
+// NewAgentProposerWithRunners constructs an AgentProposer with injected GitRunner and AgentRunner.
+func NewAgentProposerWithRunners(cfg ProposerConfig, git GitRunner, agent AgentRunner) *AgentProposer {
+	return &AgentProposer{
+		cfg:   cfg,
+		git:   git,
+		agent: agent,
+		tempDir: func() (string, error) {
+			return os.MkdirTemp("", "eval-evolve-propose-*")
+		},
+		now: func() time.Time {
+			return time.Now().UTC()
+		},
+	}
+}
+
+type proposalMeta struct {
+	ParentID       string   `json:"parent_id,omitempty"`
+	Hypothesis     string   `json:"hypothesis"`
+	TargetFailures []string `json:"target_failures,omitempty"`
+	DiffSummary    string   `json:"diff_summary,omitempty"`
+}
+
+// Propose generates, validates, commits, and pushes a candidate skill branch.
+func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out ProposalOutput, err error) {
+	if !isValidSkillName(input.SkillName) {
+		return ProposalOutput{}, fmt.Errorf("invalid skill name %q", input.SkillName)
+	}
+	if p.git == nil {
+		return ProposalOutput{}, errors.New("git runner is required")
+	}
+	if p.agent == nil {
+		return ProposalOutput{}, errors.New("agent runner is required")
+	}
+
+	cfg := p.resolvedConfig()
+	agentBin, agentArgs, err := buildAgentCommand(cfg.Engine, cfg.Model)
+	if err != nil {
+		return ProposalOutput{}, err
+	}
+
+	candID := fmt.Sprintf("cand-%d", p.now().UnixNano())
+	branch := "eval/" + candID
+
+	scratchDir, err := p.tempDir()
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("create scratch directory: %w", err)
+	}
+	defer func() {
+		if rmErr := os.RemoveAll(scratchDir); rmErr != nil && err == nil {
+			err = fmt.Errorf("remove scratch directory: %w", rmErr)
+		}
+	}()
+
+	authEnv := githubAuthEnv(cfg.GitHubPAT)
+	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", cfg.BaseRef, cfg.RepoURL, scratchDir); err != nil {
+		return ProposalOutput{}, fmt.Errorf("clone repository: %w", err)
+	}
+	if _, err = p.git.Run(ctx, scratchDir, nil, "checkout", "-b", branch); err != nil {
+		return ProposalOutput{}, fmt.Errorf("create candidate branch %s: %w", branch, err)
+	}
+
+	prompt := BuildProposalPrompt(input, proposalMetaFile)
+	if _, err = p.agent.Run(ctx, scratchDir, agentBin, agentArgs, []byte(prompt)); err != nil {
+		return ProposalOutput{}, fmt.Errorf("run %s proposer agent: %w", cfg.Engine, err)
+	}
+
+	meta, err := readAndRemoveProposalMeta(filepath.Join(scratchDir, proposalMetaFile))
+	if err != nil {
+		return ProposalOutput{}, err
+	}
+
+	allowedPrefix := ".agents/skills/discord/" + input.SkillName + "/"
+	statusOut, err := p.git.Run(ctx, scratchDir, nil, "status", "--porcelain")
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("check git status: %w", err)
+	}
+	if err = validatePorcelainStatus(string(statusOut), allowedPrefix); err != nil {
+		return ProposalOutput{}, err
+	}
+
+	if _, err = p.git.Run(ctx, scratchDir, nil, "add", "--", allowedPrefix); err != nil {
+		return ProposalOutput{}, fmt.Errorf("stage skill changes: %w", err)
+	}
+	diffBytes, err := p.git.Run(ctx, scratchDir, nil, "diff", "--cached", "--", allowedPrefix)
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("capture staged diff: %w", err)
+	}
+	diffText := string(diffBytes)
+	if strings.TrimSpace(diffText) == "" {
+		return ProposalOutput{}, errors.New("no staged changes under skill directory")
+	}
+
+	violations := ValidateSkillDiff(diffText, DiffGuardConfig{
+		SkillName:       input.SkillName,
+		ForbiddenTokens: cfg.ForbiddenTokens,
+		MaxAddedLines:   cfg.MaxAddedLines,
+	})
+	if len(violations) > 0 {
+		return ProposalOutput{}, fmt.Errorf("candidate diff failed RRSI guard: %s", formatDiffViolations(violations))
+	}
+
+	commitSubject := fmt.Sprintf("eval(%s): %s", input.SkillName, singleLine(meta.Hypothesis))
+	if _, err = p.git.Run(ctx, scratchDir, nil,
+		"-c", "user.name="+cfg.AuthorName,
+		"-c", "user.email="+cfg.AuthorEmail,
+		"commit", "-m", commitSubject,
+	); err != nil {
+		return ProposalOutput{}, fmt.Errorf("commit candidate changes: %w", err)
+	}
+
+	if _, err = p.git.Run(ctx, scratchDir, authEnv, "push", "origin", branch); err != nil {
+		return ProposalOutput{}, fmt.Errorf("push candidate branch %s: %w", branch, err)
+	}
+
+	return ProposalOutput{
+		CandidateID:    candID,
+		ParentID:       strings.TrimSpace(meta.ParentID),
+		Hypothesis:     strings.TrimSpace(meta.Hypothesis),
+		TargetFailures: meta.TargetFailures,
+		GitRef:         branch,
+		Diff:           diffText,
+		DiffSummary:    strings.TrimSpace(meta.DiffSummary),
+	}, nil
+}
+
+func (p *AgentProposer) resolvedConfig() ProposerConfig {
+	cfg := p.cfg
+	if strings.TrimSpace(cfg.RepoURL) == "" {
+		cfg.RepoURL = defaultRepoURL
+	}
+	if strings.TrimSpace(cfg.BaseRef) == "" {
+		cfg.BaseRef = defaultBaseRef
+	}
+	if strings.TrimSpace(cfg.Engine) == "" {
+		cfg.Engine = defaultProposerEng
+	}
+	if strings.TrimSpace(cfg.GitHubPAT) == "" {
+		cfg.GitHubPAT = strings.TrimSpace(os.Getenv("GITHUB_PAT"))
+	}
+	if strings.TrimSpace(cfg.AuthorName) == "" {
+		cfg.AuthorName = defaultAuthorName
+	}
+	if strings.TrimSpace(cfg.AuthorEmail) == "" {
+		cfg.AuthorEmail = defaultAuthorEmail
+	}
+	return cfg
+}
+
+func buildAgentCommand(engine, model string) (string, []string, error) {
+	eng := strings.ToLower(strings.TrimSpace(engine))
+	model = strings.TrimSpace(model)
+	switch eng {
+	case engineClaude:
+		args := []string{"-p", "--dangerously-skip-permissions"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		return engineClaude, args, nil
+	case engineAgy:
+		args := []string{"-p"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		return engineAgy, args, nil
+	default:
+		return "", nil, fmt.Errorf("unsupported proposer engine %q (expected claude or agy)", engine)
+	}
+}
+
+func githubAuthEnv(token string) []string {
+	trimmed := strings.TrimSpace(token)
+	if trimmed == "" {
+		return nil
+	}
+	encoded := base64.StdEncoding.EncodeToString([]byte("x-access-token:" + trimmed))
+	return []string{
+		"GIT_CONFIG_COUNT=1",
+		"GIT_CONFIG_KEY_0=http.https://github.com/.extraheader",
+		"GIT_CONFIG_VALUE_0=AUTHORIZATION: basic " + encoded,
+	}
+}
+
+func scrubGitHubEnv(environ []string) []string {
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		key, _, _ := strings.Cut(kv, "=")
+		switch key {
+		case "GITHUB_PAT", "GH_TOKEN", "GITHUB_TOKEN":
+			continue
+		default:
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+func readAndRemoveProposalMeta(metaPath string) (proposalMeta, error) {
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return proposalMeta{}, fmt.Errorf("read %s: %w", filepath.Base(metaPath), err)
+	}
+	if err := os.Remove(metaPath); err != nil {
+		return proposalMeta{}, fmt.Errorf("remove %s: %w", filepath.Base(metaPath), err)
+	}
+
+	var meta proposalMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return proposalMeta{}, fmt.Errorf("parse %s: %w", filepath.Base(metaPath), err)
+	}
+	if strings.TrimSpace(meta.Hypothesis) == "" {
+		return proposalMeta{}, fmt.Errorf("%s missing required hypothesis", filepath.Base(metaPath))
+	}
+	return meta, nil
+}
+
+func validatePorcelainStatus(statusText, allowedPrefix string) error {
+	lines := strings.Split(strings.TrimRight(statusText, "\r\n"), "\n")
+	changedCount := 0
+	for _, rawLine := range lines {
+		line := strings.TrimRight(rawLine, "\r")
+		if len(line) < 4 {
+			continue
+		}
+		changedCount++
+		pathPart := strings.TrimSpace(line[3:])
+		paths := []string{pathPart}
+		if before, after, ok := strings.Cut(pathPart, " -> "); ok {
+			paths = []string{strings.TrimSpace(before), strings.TrimSpace(after)}
+		}
+		for _, p := range paths {
+			p = strings.Trim(p, `"`)
+			if !isAllowedSkillPath(p, allowedPrefix) {
+				return fmt.Errorf("out-of-scope file change %q (must be under %q)", p, allowedPrefix)
+			}
+		}
+	}
+	if changedCount == 0 {
+		return errors.New("proposer made no file changes")
+	}
+	return nil
+}
+
+// BuildProposalPrompt constructs a concise, structured prompt for the coding agent proposer.
+func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
+	var b strings.Builder
+	allowedPrefix := ".agents/skills/discord/" + input.SkillName + "/"
+
+	fmt.Fprintf(&b, "You are improving the agent skill `%s` based on evaluation results.\n\n", input.SkillName)
+	fmt.Fprintf(&b, "## Hard Constraints (RRSI Anti-Leakage)\n")
+	fmt.Fprintf(&b, "- Edit ONLY files under `%s`.\n", allowedPrefix)
+	fmt.Fprintf(&b, "- NEVER mention evaluation spec names, grader names, benchmark names, or scenario IDs (e.g. C1, D9, R10) in the skill files.\n")
+	fmt.Fprintf(&b, "- Write general, reusable engineering guidance that addresses the root cause of failures.\n")
+	fmt.Fprintf(&b, "- Write a JSON metadata file `%s` in the repository root with fields: `hypothesis` (required string), `target_failures` (string array), `diff_summary` (string), and optional `parent_id` (string).\n\n", metaFilename)
+
+	fmt.Fprintf(&b, "## Baseline Summary\n")
+	writePromptTrials(&b, input.BaselineSummary.Trials)
+
+	if len(input.Frontier.FrontierIDs) > 0 {
+		fmt.Fprintf(&b, "## Current Pareto Frontier\n")
+		fmt.Fprintf(&b, "Frontier candidate IDs: %s\n\n", strings.Join(input.Frontier.FrontierIDs, ", "))
+	}
+
+	if len(input.Ledger) > 0 {
+		fmt.Fprintf(&b, "## Prior Ledger History\n")
+		for _, rec := range input.Ledger {
+			status := "accepted"
+			if !rec.Accepted {
+				status = "rejected: " + rec.RejectionReason
+			}
+			fmt.Fprintf(&b, "- %s (%s): %s\n", rec.ID, status, rec.Hypothesis)
+		}
+		fmt.Fprintf(&b, "\n")
+	}
+
+	return b.String()
+}
+
+func writePromptTrials(b *strings.Builder, trials []TrialSummary) {
+	if len(trials) == 0 {
+		fmt.Fprintf(b, "No baseline trials provided.\n\n")
+		return
+	}
+	for _, trial := range trials {
+		fmt.Fprintf(b, "- Engine `%s` (%s): %d/%d passed, skill_loaded=%t, replay_passed=%t\n",
+			trial.Engine, trial.Mode, trial.Score.PassedCount, trial.Score.TotalScenarios,
+			trial.Score.SkillLoaded, trial.Score.ReplayPassed)
+		if len(trial.Score.FailedScenarioIDs) > 0 {
+			fmt.Fprintf(b, "  - Failed scenarios: %s\n", strings.Join(trial.Score.FailedScenarioIDs, ", "))
+		}
+		writePromptTrialFailures(b, trial.Grade)
+		if trial.DesignDoc != "" {
+			fmt.Fprintf(b, "  - DESIGN.md excerpt:\n```\n%s\n```\n", truncateText(trial.DesignDoc, maxPromptExcerptLen))
+		}
+		if trial.TranscriptExcerpt != "" {
+			fmt.Fprintf(b, "  - Transcript excerpt:\n```\n%s\n```\n", truncateText(trial.TranscriptExcerpt, maxPromptExcerptLen))
+		}
+	}
+	fmt.Fprintf(b, "\n")
+}
+
+func writePromptTrialFailures(b *strings.Builder, grade *GradeReport) {
+	if grade == nil {
+		return
+	}
+	for _, sc := range grade.Scenarios {
+		if !sc.Passed {
+			fmt.Fprintf(b, "  - Failure detail (%s - %s): %s\n", sc.ID, sc.Name, truncateText(sc.Detail, 300))
+		}
+	}
+}
+
+func truncateText(s string, maxLen int) string {
+	trimmed := strings.TrimSpace(s)
+	if maxLen <= 0 || len(trimmed) <= maxLen {
+		return trimmed
+	}
+	return trimmed[:maxLen] + "..."
+}
+
+func singleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+type execGitRunner struct{}
+
+func (execGitRunner) Run(ctx context.Context, dir string, extraEnv []string, args ...string) ([]byte, error) {
+	env := os.Environ()
+	if len(extraEnv) > 0 {
+		env = append(env, extraEnv...)
+	}
+	return runCommandWithStdin(ctx, dir, env, "git", args, nil)
+}
+
+type execAgentRunner struct{}
+
+func (execAgentRunner) Run(ctx context.Context, dir, bin string, args []string, stdin []byte) ([]byte, error) {
+	return runCommandWithStdin(ctx, dir, scrubGitHubEnv(os.Environ()), bin, args, stdin)
+}
+
+func runCommandWithStdin(ctx context.Context, dir string, env []string, bin string, args []string, stdin []byte) ([]byte, error) {
+	//nolint:gosec // bin is fixed to "git" or allowlisted by buildAgentCommand ("claude" / "agy").
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	if len(stdin) > 0 {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, formatExecError(err, stderr.String())
+	}
+	return stdout.Bytes(), nil
+}
+
+func formatExecError(err error, stderr string) error {
+	if errText := strings.TrimSpace(stderr); errText != "" {
+		return fmt.Errorf("%w: %s", err, errText)
+	}
+	return err
+}

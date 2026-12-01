@@ -280,11 +280,17 @@ go_cover_binary(
     actual = "//services/eri/cmd/transcript-search:transcript-search",
 )
 
+go_cover_binary(
+    name = "eri_restate_eval_evolve_cover_bin",
+    actual = "//evals/cmd/eval-evolve:eval-evolve",
+)
+
 pkg_tar(
     name = "eri_restate_aux_bins_layer",
     files = {
         ":eri_restate_hook_guard_cover_bin": "usr/local/bin/hook-guard",
         ":eri_restate_transcript_search_cover_bin": "usr/local/bin/transcript-search",
+        ":eri_restate_eval_evolve_cover_bin": "usr/local/bin/eval-evolve",
     },
     mode = "0755",
 )

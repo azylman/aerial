@@ -33,6 +33,7 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2, wantStderr: "-nope"},
 		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2, wantStderr: "-ledger is required"},
 		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "propose_bad_flag", args: []string{"propose", "-nope"}, wantCode: 2, wantStderr: "-nope"},
 		{name: "run_round_bad_flag", args: []string{"run-round", "-nope"}, wantCode: 2, wantStderr: "-nope"},
 		{name: "run_round_missing_launcher", args: []string{"run-round"}, wantCode: 2, wantStderr: "-launcher-url is required"},
 		{name: "run_round_missing_ledger", args: []string{"run-round", "-launcher-url", "http://x"}, wantCode: 2, wantStderr: "-ledger is required"},
@@ -108,6 +109,33 @@ func TestRun_Summarize(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"summarize", "-dir", filepath.Join(runDir, "missing")}, strings.NewReader(""), &stdout, &stderr); code != 1 {
 		t.Fatalf("expected exit 1 for missing dir, got %d", code)
+	}
+
+	// Prefix aggregation via -baseline-prefix.
+	prefixRoot := t.TempDir()
+	prefixedTrial := filepath.Join(prefixRoot, "crucible-2026-agy", "agy-treatment")
+	if err := os.MkdirAll(prefixedTrial, 0o755); err != nil {
+		t.Fatalf("mkdir prefixed trial: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(prefixedTrial, "trial-result.json"),
+		[]byte(`{"engine":"agy","mode":"treatment","duration_ms":500,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write prefixed trial-result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(prefixedTrial, "grade.json"),
+		[]byte(`{"passed_count":2,"failed_count":0,"scenarios":[{"id":"C1","passed":true},{"id":"C2","passed":true}]}`), 0o644); err != nil {
+		t.Fatalf("write prefixed grade: %v", err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"summarize", "-dir", prefixRoot, "-baseline-prefix", "crucible-2026"}, strings.NewReader(""), &stdout, &stderr); code != 0 {
+		t.Fatalf("summarize with -baseline-prefix failed: code=%d stderr=%q", code, stderr.String())
+	}
+	var prefixSummary evolve.RunGroupSummary
+	if err := json.Unmarshal(stdout.Bytes(), &prefixSummary); err != nil {
+		t.Fatalf("unmarshal prefix summary: %v", err)
+	}
+	if len(prefixSummary.Trials) != 1 || prefixSummary.EngineScores["agy"].PassedCount != 2 {
+		t.Fatalf("unexpected prefix summary: %+v", prefixSummary)
 	}
 }
 
@@ -335,6 +363,62 @@ func TestRun_RunRound(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "run-round failed") || !strings.Contains(stderr.String(), "run proposer command") {
 		t.Fatalf("expected run-round failed and run proposer command in stderr, got %q", stderr.String())
+	}
+}
+
+func TestRun_Propose(t *testing.T) {
+	t.Parallel()
+
+	var capturedCfg evolve.ProposerConfig
+	var stdout, stderr bytes.Buffer
+	inJSON := `{"skill_name":"demo","spec":"evals/specs/demo.md","engines":["claude"]}`
+
+	code := runProposeWith(
+		[]string{"-engine", "agy", "-model", "gemini-2.5-pro", "-repo-url", "https://example.com/repo.git", "-base-ref", "develop", "-max-added-lines", "50", "-forbidden", "tokA,tokB"},
+		strings.NewReader(inJSON),
+		&stdout,
+		&stderr,
+		func(cfg evolve.ProposerConfig) evolve.Proposer {
+			capturedCfg = cfg
+			return stubProposer{out: evolve.ProposalOutput{
+				CandidateID: "cand-1",
+				Hypothesis:  "improve clarity",
+				GitRef:      "eval/cand-1",
+				Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clear.\n",
+			}}
+		},
+	)
+	if code != 0 {
+		t.Fatalf("runProposeWith failed: code=%d stderr=%q", code, stderr.String())
+	}
+	if capturedCfg.Engine != "agy" || capturedCfg.Model != "gemini-2.5-pro" || capturedCfg.RepoURL != "https://example.com/repo.git" ||
+		capturedCfg.BaseRef != "develop" || capturedCfg.MaxAddedLines != 50 || len(capturedCfg.ForbiddenTokens) != 2 {
+		t.Fatalf("unexpected ProposerConfig: %+v", capturedCfg)
+	}
+
+	var out evolve.ProposalOutput
+	if err := json.Unmarshal(stdout.Bytes(), &out); err != nil {
+		t.Fatalf("unmarshal ProposalOutput: %v", err)
+	}
+	if out.CandidateID != "cand-1" || out.GitRef != "eval/cand-1" {
+		t.Fatalf("unexpected ProposalOutput: %+v", out)
+	}
+
+	// Invalid JSON on stdin.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"propose"}, strings.NewReader("{bad"), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for invalid json, got %d", code)
+	}
+
+	// Top-level run() error path with invalid skill name.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"propose"}, strings.NewReader(`{"skill_name":"../bad"}`), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for invalid skill name, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "propose failed") {
+		t.Fatalf("expected propose failed in stderr, got %q", stderr.String())
 	}
 }
 
