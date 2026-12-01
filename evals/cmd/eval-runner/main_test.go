@@ -71,11 +71,12 @@ func runCLICase(t *testing.T, tc cliTestCase) {
 			gotTrialCfg.StackEndpoints.DatabaseURL != "postgres://env" ||
 			gotTrialCfg.SkillName != "custom-skill" ||
 			gotTrialCfg.PromptFilePath != "/tmp/prompt.txt" ||
-			gotTrialCfg.SeedDir != "/tmp/seed" {
+			gotTrialCfg.SeedDir != "/tmp/seed" ||
+			gotTrialCfg.AuthRWDir != "/var/lib/codex" {
 			t.Fatalf("unexpected TrialConfig: %+v", gotTrialCfg)
 		}
 	}
-	if tc.name == "inner trial success" && (gotInnerCfg.WorkspaceDir != "/workspace" || gotInnerCfg.SkillName != "custom-skill") {
+	if tc.name == "inner trial success" && (gotInnerCfg.WorkspaceDir != "/workspace" || gotInnerCfg.SkillName != "custom-skill" || gotInnerCfg.AuthRWDir != "/data/codex") {
 		t.Fatalf("unexpected InnerConfig: %+v", gotInnerCfg)
 	}
 }
@@ -95,6 +96,7 @@ func TestRunCLI(t *testing.T) {
 				"--prompt-file", "/tmp/prompt.txt",
 				"--seed-dir", "/tmp/seed",
 				"--out-dir", "/tmp/out",
+				"--auth-rw-dir", "/var/lib/codex",
 				"--timeout", "5m",
 			},
 			wantCode:   0,
@@ -109,7 +111,7 @@ func TestRunCLI(t *testing.T) {
 		},
 		{
 			name:       "inner trial success",
-			args:       []string{"--inner", "--engine", "codex", "--mode", "control", "--skill", "custom-skill", "--workspace", "/workspace", "--out-dir", "/workspace"},
+			args:       []string{"--inner", "--engine", "codex", "--mode", "control", "--skill", "custom-skill", "--workspace", "/workspace", "--out-dir", "/workspace", "--auth-rw-dir", "/data/codex"},
 			wantCode:   0,
 			wantStdout: "trial completed: engine=codex mode=control",
 		},
