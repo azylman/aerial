@@ -1,10 +1,8 @@
 package k8sauth
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
@@ -12,7 +10,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -142,11 +139,8 @@ func NewAuthenticator(cfg Config) *Authenticator {
 		cfg.CacheMaxEntries = 1024
 	}
 	if cfg.APIServerURL == "" {
-		host := os.Getenv("KUBERNETES_SERVICE_HOST")
-		port := os.Getenv("KUBERNETES_SERVICE_PORT")
-		if host != "" && port != "" {
-			cfg.APIServerURL = "https://" + net.JoinHostPort(host, port)
-		} else {
+		cfg.APIServerURL = InClusterAPIServer(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
+		if cfg.APIServerURL == "" {
 			cfg.APIServerURL = "https://kubernetes.default.svc"
 		}
 	}
@@ -155,7 +149,7 @@ func NewAuthenticator(cfg Config) *Authenticator {
 		cfg.Now = time.Now
 	}
 	if cfg.HTTPClient == nil {
-		cfg.HTTPClient = defaultK8sHTTPClient(cfg.TokenPath)
+		cfg.HTTPClient = defaultK8sHTTPClient(cfg.APIServerURL, cfg.TokenPath)
 	}
 
 	ts := cfg.TokenSource
@@ -184,26 +178,15 @@ func (a *Authenticator) Config() Config {
 	return a.cfg
 }
 
-func defaultK8sHTTPClient(tokenPath string) *http.Client {
-	certPath := "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
+func defaultK8sHTTPClient(apiServerURL, tokenPath string) *http.Client {
+	caPath := DefaultCAPath
 	if dir := filepath.Dir(tokenPath); dir != "." && dir != "/" {
 		candidate := filepath.Join(dir, "ca.crt")
 		if _, err := os.Stat(candidate); err == nil {
-			certPath = candidate
+			caPath = candidate
 		}
 	}
-
-	var tlsConfig *tls.Config
-	if rootCAs := LoadCAPool(certPath); rootCAs != nil {
-		tlsConfig = &tls.Config{RootCAs: rootCAs}
-	}
-
-	return &http.Client{
-		Timeout: 10 * time.Second,
-		Transport: &http.Transport{
-			TLSClientConfig: tlsConfig,
-		},
-	}
+	return NewAPIServerClient(apiServerURL, &http.Client{Timeout: 10 * time.Second}, caPath)
 }
 
 type tokenReviewRequest struct {
@@ -320,24 +303,12 @@ func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, r
 		return fmt.Errorf("marshal request: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIServerURL+path, bytes.NewReader(bodyBytes))
+	respBytes, err := DoJSON(ctx, a.cfg.HTTPClient, http.MethodPost, a.cfg.APIServerURL+path, "application/json", hostToken, bodyBytes, 1<<20)
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+hostToken)
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := a.cfg.HTTPClient.Do(req)
-	if err != nil {
-		return fmt.Errorf("execute request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("api returned status %d", resp.StatusCode)
+		return err
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(respTarget); err != nil {
+	if err := json.Unmarshal(respBytes, respTarget); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
 	return nil

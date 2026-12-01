@@ -1,11 +1,16 @@
 package k8sauth
 
 import (
+	"context"
 	"crypto/tls"
 	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -90,4 +95,256 @@ func assertTrustedTLSClient(t *testing.T, client *http.Client, transport *http.T
 	if resp.StatusCode != http.StatusNoContent {
 		t.Errorf("status = %d, want 204", resp.StatusCode)
 	}
+}
+
+func TestInClusterAPIServer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		host string
+		port string
+		want string
+	}{
+		{name: "ipv4 host and port", host: "192.0.2.1", port: "443", want: "https://192.0.2.1:443"},
+		{name: "ipv6 host and port", host: "2001:db8::1", port: "6443", want: "https://[2001:db8::1]:6443"},
+		{name: "trims whitespace", host: "  kubernetes.default.svc \n", port: "\t443 ", want: "https://kubernetes.default.svc:443"},
+		{name: "missing host", host: "   ", port: "443", want: ""},
+		{name: "missing port", host: "192.0.2.1", port: "", want: ""},
+		{name: "both empty", host: "", port: "", want: ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := InClusterAPIServer(tc.host, tc.port); got != tc.want {
+				t.Errorf("InClusterAPIServer(%q, %q) = %q, want %q", tc.host, tc.port, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestAPIStatusErrorAndIsNotFound(t *testing.T) {
+	t.Parallel()
+
+	notFoundErr := &APIStatusError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: "/api/v1/pods/missing", Body: `{"reason":"NotFound"}`}
+	emptyBodyErr := &APIStatusError{StatusCode: http.StatusBadGateway, Method: http.MethodPost, Path: "/api/v1/nodes"}
+
+	if got, want := notFoundErr.Error(), `kube GET /api/v1/pods/missing returned status 404: {"reason":"NotFound"}`; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if got, want := emptyBodyErr.Error(), "kube POST /api/v1/nodes returned status 502"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "direct 404", err: notFoundErr, want: true},
+		{name: "wrapped 404", err: fmt.Errorf("fetch pod: %w", notFoundErr), want: true},
+		{name: "non-404 status", err: emptyBodyErr, want: false},
+		{name: "other error", err: errors.New("boom"), want: false},
+		{name: "nil error", err: nil, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := IsNotFound(tc.err); got != tc.want {
+				t.Errorf("IsNotFound(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+type capturedRequest struct {
+	method      string
+	accept      string
+	contentType string
+	auth        string
+	body        string
+}
+
+type testRoute struct {
+	status int
+	body   string
+}
+
+func newDoJSONTestServer(t *testing.T, routes map[string]testRoute, captured *capturedRequest) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if captured != nil {
+			*captured = capturedRequest{
+				method:      r.Method,
+				accept:      r.Header.Get("Accept"),
+				contentType: r.Header.Get("Content-Type"),
+				auth:        r.Header.Get("Authorization"),
+				body:        string(raw),
+			}
+		}
+		route, ok := routes[r.URL.Path]
+		if !ok {
+			w.WriteHeader(http.StatusTeapot)
+			return
+		}
+		w.WriteHeader(route.status)
+		if route.body != "" {
+			if _, err := io.WriteString(w, route.body); err != nil {
+				t.Errorf("write response: %v", err)
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func TestDoJSON_Success(t *testing.T) {
+	t.Parallel()
+
+	routes := map[string]testRoute{
+		"/ok":      {status: http.StatusOK, body: `{"ok":true}`},
+		"/created": {status: http.StatusCreated, body: `{"created":true}`},
+		"/large":   {status: http.StatusOK, body: "0123456789abcdef"},
+	}
+
+	tests := []struct {
+		name        string
+		method      string
+		path        string
+		contentType string
+		token       string
+		body        []byte
+		maxBytes    int64
+		wantBody    string
+		wantAuth    string
+	}{
+		{
+			name:        "post with headers and body",
+			method:      http.MethodPost,
+			path:        "/created",
+			contentType: "application/merge-patch+json",
+			token:       "secret-tok",
+			body:        []byte(`{"a":1}`),
+			wantBody:    `{"created":true}`,
+			wantAuth:    "Bearer secret-tok",
+		},
+		{
+			name:     "get nil body omits optional headers",
+			method:   http.MethodGet,
+			path:     "/ok",
+			wantBody: `{"ok":true}`,
+		},
+		{
+			name:     "maxBytes bounds response body",
+			method:   http.MethodGet,
+			path:     "/large",
+			maxBytes: 6,
+			wantBody: "012345",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var captured capturedRequest
+			srv := newDoJSONTestServer(t, routes, &captured)
+			got, err := DoJSON(context.Background(), srv.Client(), tc.method, srv.URL+tc.path, tc.contentType, tc.token, tc.body, tc.maxBytes)
+			if err != nil {
+				t.Fatalf("DoJSON() unexpected error: %v", err)
+			}
+			if string(got) != tc.wantBody {
+				t.Errorf("body = %q, want %q", string(got), tc.wantBody)
+			}
+			if captured.method != tc.method || captured.accept != "application/json" || captured.contentType != tc.contentType || captured.auth != tc.wantAuth || captured.body != string(tc.body) {
+				t.Errorf("captured request = %+v", captured)
+			}
+		})
+	}
+}
+
+func TestDoJSON_Errors(t *testing.T) {
+	t.Parallel()
+
+	srv := newDoJSONTestServer(t, map[string]testRoute{
+		"/notfound": {status: http.StatusNotFound, body: "  pod not found\n"},
+		"/longerr":  {status: http.StatusInternalServerError, body: strings.Repeat("x", 600)},
+		"/emptyerr": {status: http.StatusServiceUnavailable},
+	}, nil)
+
+	statusTests := []struct {
+		name         string
+		method       string
+		pathAndQuery string
+		wantStatus   int
+		wantPath     string
+		wantBody     string
+		wantNotFound bool
+	}{
+		{
+			name:         "404 strips query string",
+			method:       http.MethodGet,
+			pathAndQuery: "/notfound?token=secret",
+			wantStatus:   http.StatusNotFound,
+			wantPath:     "/notfound",
+			wantBody:     "pod not found",
+			wantNotFound: true,
+		},
+		{
+			name:         "500 truncates body at 512 bytes",
+			method:       http.MethodGet,
+			pathAndQuery: "/longerr",
+			wantStatus:   http.StatusInternalServerError,
+			wantPath:     "/longerr",
+			wantBody:     strings.Repeat("x", 512) + "...",
+		},
+		{
+			name:         "503 empty body",
+			method:       http.MethodDelete,
+			pathAndQuery: "/emptyerr",
+			wantStatus:   http.StatusServiceUnavailable,
+			wantPath:     "/emptyerr",
+		},
+	}
+
+	for _, tc := range statusTests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := DoJSON(context.Background(), srv.Client(), tc.method, srv.URL+tc.pathAndQuery, "", "", nil, 0)
+			if IsNotFound(err) != tc.wantNotFound {
+				t.Fatalf("IsNotFound(%v) = %v, want %v", err, IsNotFound(err), tc.wantNotFound)
+			}
+			statusErr, ok := errors.AsType[*APIStatusError](err)
+			if !ok {
+				t.Fatalf("error type = %T, want *APIStatusError", err)
+			}
+			if statusErr.StatusCode != tc.wantStatus || statusErr.Method != tc.method || statusErr.Path != tc.wantPath || statusErr.Body != tc.wantBody {
+				t.Errorf("APIStatusError = %+v, want status=%d method=%s path=%s body=%q", statusErr, tc.wantStatus, tc.method, tc.wantPath, tc.wantBody)
+			}
+		})
+	}
+
+	t.Run("transport error wrapped", func(t *testing.T) {
+		t.Parallel()
+		boom := errors.New("dial tcp: connection refused")
+		client := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, boom
+		})}
+		_, err := DoJSON(context.Background(), client, http.MethodGet, "https://kube.test/api/v1/pods", "", "", nil, 0)
+		if !errors.Is(err, boom) {
+			t.Fatalf("error = %v, want wrapped %v", err, boom)
+		}
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
 }
