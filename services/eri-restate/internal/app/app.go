@@ -274,6 +274,7 @@ type agentPoolsBundle struct {
 	allPools      []runner.AgentPool
 	ephemeralHome string
 	discordHome   string
+	voiceHome     string
 	poolEnv       []string
 }
 
@@ -370,6 +371,7 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		allPools:      allPools,
 		ephemeralHome: ephemeralHome,
 		discordHome:   discordHome,
+		voiceHome:     voiceHome,
 		poolEnv:       poolEnv,
 	}
 }
@@ -480,7 +482,7 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 	return nil
 }
 
-func configureBazelDownloader(getenv func(string) string, overrideCfgPath *string) {
+func configureBazelDownloader(getenv func(string) string, overrideCfgPath *string, extraHomes ...string) {
 	downloaderCfgPath := defaultBazelDownloaderCfgPath
 	if overrideCfgPath != nil {
 		downloaderCfgPath = *overrideCfgPath
@@ -488,14 +490,23 @@ func configureBazelDownloader(getenv func(string) string, overrideCfgPath *strin
 	if downloaderCfgPath == "" {
 		return
 	}
+	dockerConfigDir := getenv("DOCKER_CONFIG")
 	homeDir := strings.TrimSpace(getenv("HOME"))
 	if homeDir == "" {
 		if h, err := os.UserHomeDir(); err == nil {
 			homeDir = h
 		}
 	}
-	if err := ensureBazelDownloaderConfig(homeDir, getenv("DOCKER_CONFIG"), downloaderCfgPath); err != nil {
-		log.Printf("[eri-restate] Warning configuring bazel downloader: %v", err)
+	homes := make([]string, 0, 1+len(extraHomes))
+	homes = append(homes, homeDir)
+	homes = append(homes, extraHomes...)
+	for _, h := range homes {
+		if strings.TrimSpace(h) == "" {
+			continue
+		}
+		if err := ensureBazelDownloaderConfig(h, dockerConfigDir, downloaderCfgPath); err != nil {
+			log.Printf("[eri-restate] Warning configuring bazel downloader for %s: %v", h, err)
+		}
 	}
 }
 
@@ -519,7 +530,6 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	cur := appCfg.Current()
 	config.RegisterConfigTokens(appCfg)
-	configureBazelDownloader(os.Getenv, appOpts.bazelDownloaderCfgPath)
 
 	if socketPath := strings.TrimSpace(cfg.PostgresSocketPath); socketPath != "" {
 		stopPGProxy, proxyErr := pgproxy.Start(ctx, pgproxy.Options{
@@ -565,6 +575,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		}
 	}()
 	pools := initializeAgentPools(appCfg, cur, cfg, sessionMgr, appOpts.processSpawner, ambientResolver)
+	configureBazelDownloader(os.Getenv, appOpts.bazelDownloaderCfgPath, pools.discordHome, pools.ephemeralHome, pools.voiceHome)
 	defer func() {
 		for _, p := range pools.allPools {
 			if cErr := p.Close(); cErr != nil {

@@ -43,6 +43,7 @@ go_test(
     name = "app_test",
     srcs = [
         "app_test.go",
+        "bazel_downloader_test.go",
         "drain_poller_test.go",
         "store_fixture_test.go",
     ],
