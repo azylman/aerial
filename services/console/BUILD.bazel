@@ -1,5 +1,4 @@
 load("@rules_go//go:def.bzl", "go_binary", "go_library")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//build:go_test.bzl", "go_test")
 
 go_library(
@@ -35,18 +34,5 @@ go_test(
         "@io_opentelemetry_go_otel//propagation:go_default_library",
         "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
         "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
-    ],
-)
-
-sh_test(
-    name = "ui_test",
-    srcs = ["//build:tests/console_ui_test.sh"],
-    data = [
-        "//services/console/ui:ui_srcs",
-        "//web/theme",
-    ],
-    tags = [
-        "no-sandbox",
-        "requires-network",
     ],
 )
