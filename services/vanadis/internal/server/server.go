@@ -28,6 +28,7 @@ import (
 	"github.com/azylman/aerial/services/vanadis/internal/config"
 	vanadismcp "github.com/azylman/aerial/services/vanadis/internal/mcp"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
+	"github.com/azylman/aerial/services/vanadis/internal/restate"
 	"github.com/azylman/aerial/services/vanadis/internal/store"
 )
 
@@ -126,11 +127,10 @@ func NewVanadisServer(cfg Config, restateCfg RestateConfig, st VanadisStore, htt
 	} else if cfg.Auth.Enabled {
 		a = k8sauth.NewAuthenticator(cfg.Auth)
 	}
-	// Traced so eri turns join the chunk dispatch span (and widget/wake posts carry traceparent).
 	return &VanadisServer{
 		cfg:        cfg,
 		restateCfg: restateCfg,
-		httpClient: tracing.Client(httpClient),
+		httpClient: httpClient,
 		store:      st,
 		auth:       a,
 	}
@@ -302,9 +302,9 @@ func (s *VanadisServer) handleCreateBuild(w http.ResponseWriter, r *http.Request
 			k8sauth.WriteError(w, &k8sauth.UnauthorizedError{Message: errMissingCallerIdentity})
 			return
 		}
-		resolved, err := s.auth.AuthorizeTarget(r.Context(), caller, "builds", "create", req.Agent)
-		if err != nil {
-			k8sauth.WriteError(w, err)
+		resolved, authErr := s.auth.AuthorizeTarget(r.Context(), caller, "builds", "create", req.Agent)
+		if authErr != nil {
+			k8sauth.WriteError(w, authErr)
 			return
 		}
 		targetAgent = resolved
@@ -316,8 +316,8 @@ func (s *VanadisServer) handleCreateBuild(w http.ResponseWriter, r *http.Request
 	}
 	req.Agent = targetAgent
 
-	var created VanadisBuild
-	if err := s.callRestateIngress(r.Context(), s.restateObjectPath(agent.Default, buildID, "Create"), req, &created); err != nil {
+	created, err := restate.CallObject[CreateBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(agent.Default), buildID, "Create", req)
+	if err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
 	}
@@ -339,8 +339,7 @@ func (s *VanadisServer) handleBuildCancel(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	var cancelled VanadisBuild
-	if err := s.mutateBuildObject(r.Context(), build, "Cancel", CancelBuildRequest{}, &cancelled); err != nil {
+	if _, err := restate.CallObject[CancelBuildRequest, VanadisBuild](r.Context(), s.restateClient(), buildplan.BuildServiceName(""), build.ID, "Cancel", CancelBuildRequest{}); err != nil {
 		writeStoreErr(r.Context(), w, err)
 		return
 	}
