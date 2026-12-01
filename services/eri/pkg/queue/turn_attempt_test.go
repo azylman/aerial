@@ -826,3 +826,77 @@ func TestReconcileTerminalDispatches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, db.StatusPending, gotResched.Status)
 }
+
+type drainingLeasePool struct {
+	runner.AgentPool
+
+	draining bool
+}
+
+func (p *drainingLeasePool) Draining() bool {
+	return p.draining
+}
+
+func (*drainingLeasePool) AcquireLease(context.Context, string) (runner.SessionLease, error) {
+	return nil, runner.ErrPoolDraining
+}
+
+func TestRunDispatchAttempt_PoolDrainingReturnsRetryableError(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name             string
+		preDraining      bool
+		calls            int
+		wantRestartCount int
+	}{
+		{
+			name:             "PreCheckSkipsBeginAttemptAcrossRetries",
+			preDraining:      true,
+			calls:            CrashLoopCap + 2,
+			wantRestartCount: 0,
+		},
+		{
+			name:             "MidAttemptLeaseDrainReturnsRetryable",
+			preDraining:      false,
+			calls:            1,
+			wantRestartCount: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := openStepDB(t, stepFixture{
+				disps: []db.Dispatch{{
+					ID:        "d-drain",
+					Source:    "vanadis",
+					SessionID: "sess-drain",
+					Prompt:    "fix it",
+					Status:    db.StatusProcessing,
+				}},
+			})
+			pool := NewWorkerPool(WorkerPoolConfig{
+				Store:       f.store,
+				MaxAttempts: 3,
+				ProcessPool: &drainingLeasePool{draining: tc.preDraining},
+			})
+			in := AttemptInput{
+				SessionKey: "sess-drain",
+				TurnID:     "turn-drain",
+				IDs:        []string{"d-drain"},
+				Prep:       TurnPrep{Decision: TurnDecisionRun, Prompt: "fix it"},
+				Ordinal:    3, // last attempt: must still defer, never exhaust
+			}
+			for range tc.calls {
+				res, err := pool.RunDispatchAttempt(context.Background(), in)
+				require.Error(t, err)
+				assert.ErrorIs(t, err, runner.ErrPoolDraining)
+				assert.False(t, restate.IsTerminalError(err), "ErrPoolDraining must remain retryable for Restate")
+				assert.Equal(t, AttemptKindAborted, res.Kind)
+			}
+			disp, err := f.store.GetDispatch(context.Background(), "d-drain")
+			require.NoError(t, err)
+			assert.Equal(t, db.StatusProcessing, disp.Status)
+			assert.Equal(t, tc.wantRestartCount, disp.RestartCount)
+		})
+	}
+}

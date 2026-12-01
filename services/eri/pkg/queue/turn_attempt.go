@@ -314,6 +314,13 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
+	// (b.5) Defer immediately if the resolved pool is already draining so Restate retries on a
+	// healthy replica without bumping restart_count toward CrashLoopCap.
+	if te.isExecutionPoolDraining() {
+		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
+		return AttemptResult{Kind: AttemptKindAborted, Reason: runner.ErrPoolDraining.Error(), AutoResumes: in.AutoResumes}, runner.ErrPoolDraining
+	}
+
 	// (c) Record the attempt start; a re-entry counts a crash.
 	if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
 		te.flushChecklist(ChecklistOutcomeError)
@@ -414,6 +421,11 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	run := te.runOneLease(cfg, in)
 	te.turnDurationMs = time.Since(te.execStart).Milliseconds()
 
+	if errors.Is(run.leaseErr, runner.ErrPoolDraining) {
+		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred during lease acquisition: %v", in.Ordinal, in.TurnID, run.leaseErr)
+		return AttemptResult{Kind: AttemptKindAborted, Reason: run.leaseErr.Error(), AutoResumes: in.AutoResumes}, run.leaseErr
+	}
+
 	var st attemptOutcomeState
 	if run.leaseErr != nil {
 		// A lease that could not be taken is a transient failure of this attempt; a missing pool is not.
@@ -476,6 +488,21 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 		}
 		return p.failAttempt(ctx, s, te, subj, f, ids, base)
 	}
+}
+
+// drainingChecker is implemented by runner.UnifiedProcessPool to report whether BeginDrain latched.
+type drainingChecker interface {
+	Draining() bool
+}
+
+// isExecutionPoolDraining reports whether the execution pool resolved for te is draining.
+func (te *turnExecution) isExecutionPoolDraining() bool {
+	activePool, _, err := te.resolveExecutionPool()
+	if err != nil || activePool == nil {
+		return false
+	}
+	checker, ok := activePool.(drainingChecker)
+	return ok && checker.Draining()
 }
 
 // runOneLease takes the lease and executes the agent once under the attempt's own run deadline.
