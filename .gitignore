@@ -50,18 +50,4 @@ PR_DESCRIPTION.md
 /bazel-*
 /.bazel-stage/
 !/scripts/bazel-select-images.sh
-**/BUILD.bazel
-!/BUILD.bazel
-!/build/BUILD.bazel
-!/images/BUILD.bazel
-!/k8s/BUILD.bazel
-!/services/docs-service/BUILD.bazel
-!/services/grafana/BUILD.bazel
-!/services/homepage/BUILD.bazel
-!/web/theme/BUILD.bazel
-!/services/eri/pkg/db/migrations/BUILD.bazel
-!/services/console/static/BUILD.bazel
-!/services/console/ui/BUILD.bazel
-!/services/console/BUILD.bazel
-!/services/synapse/testdata/BUILD.bazel
 

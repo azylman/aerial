@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "githubproxy",
+    srcs = [
+        "proxy.go",
+        "scan.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/githubproxy",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/sanitizer",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/guard",
+    ],
+)
+
+go_test(
+    name = "githubproxy_test",
+    srcs = ["proxy_test.go"],
+    embed = [":githubproxy"],
+    deps = [
+        "//pkg/sanitizer",
+        "//services/eri/pkg/config",
+    ],
+)

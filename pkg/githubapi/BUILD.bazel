@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "githubapi",
+    srcs = [
+        "client.go",
+        "githubapi.go",
+        "repo.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/githubapi",
+    visibility = ["//visibility:public"],
+    deps = ["//pkg/githubauth"],
+)
+
+go_test(
+    name = "githubapi_test",
+    srcs = [
+        "client_test.go",
+        "githubapi_test.go",
+        "repo_test.go",
+    ],
+    embed = [":githubapi"],
+    deps = ["//pkg/githubapitest"],
+)

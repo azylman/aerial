@@ -1,0 +1,29 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "github",
+    srcs = [
+        "client.go",
+        "conflicts.go",
+        "rollout.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/github",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/prwire",
+        "//pkg/strutil",
+        "//services/synapse/internal/model",
+    ],
+)
+
+go_test(
+    name = "github_test",
+    srcs = ["rollout_test.go"],
+    embed = [":github"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/githubapitest",
+    ],
+)

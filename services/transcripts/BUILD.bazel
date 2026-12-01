@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "transcripts_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/transcripts",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/tracing",
+        "//services/transcripts/internal/config",
+        "//services/transcripts/internal/server",
+    ],
+)
+
+go_binary(
+    name = "transcripts",
+    embed = [":transcripts_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "transcripts_test",
+    srcs = ["main_test.go"],
+    embed = [":transcripts_lib"],
+    deps = ["//services/transcripts/internal/config"],
+)

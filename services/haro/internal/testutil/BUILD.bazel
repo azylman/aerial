@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "testutil",
+    srcs = ["testutil.go"],
+    importpath = "github.com/azylman/aerial/services/haro/internal/testutil",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/pgtest",
+        "//services/haro/internal/config",
+        "//services/haro/internal/store",
+    ],
+)
+
+go_test(
+    name = "testutil_test",
+    srcs = ["testutil_test.go"],
+    embed = [":testutil"],
+    deps = ["//pkg/pgtest"],
+)

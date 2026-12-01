@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "twilio",
+    srcs = [
+        "tokens.go",
+        "twilio.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/twilio",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = ["//pkg/tracing"],
+)
+
+go_test(
+    name = "twilio_test",
+    srcs = [
+        "testhooks_test.go",
+        "twilio_test.go",
+    ],
+    embed = [":twilio"],
+    deps = [
+        "//services/prospera/internal/fakes",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
