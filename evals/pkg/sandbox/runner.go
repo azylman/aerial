@@ -227,6 +227,8 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 		return TrialResult{}, err
 	}
 
+	seededDesignSHA := regularFileSHA256(filepath.Join(paths.WorkspaceDir, designFilename))
+
 	start := deps.Now()
 	exitCode, execErr := deps.ExecBwrap(ctx, bwrapArgs)
 	elapsed := deps.Now().Sub(start)
@@ -256,7 +258,7 @@ func RunTrial(ctx context.Context, cfg TrialConfig, deps RunnerDeps) (TrialResul
 	}
 
 	promoteTrialTranscript(paths.WorkspaceDir, cfg.OutputDir, readErr == nil && result.TranscriptPath != "", &result)
-	promoteTrialDesign(paths.WorkspaceDir, cfg.OutputDir, &result)
+	promoteTrialDesign(paths.WorkspaceDir, cfg.OutputDir, seededDesignSHA, &result)
 
 	if writeErr := writeTrialResult(filepath.Join(cfg.OutputDir, trialResultFilename), result); writeErr != nil {
 		return result, writeErr
@@ -317,18 +319,36 @@ func promoteTrialTranscript(workspaceDir, outputDir string, innerCaptured bool, 
 	}
 }
 
-func promoteTrialDesign(workspaceDir, outputDir string, result *TrialResult) {
+func regularFileSHA256(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	sha, err := fileSHA256(path)
+	if err != nil {
+		return ""
+	}
+	return sha
+}
+
+func promoteTrialDesign(workspaceDir, outputDir, seededSHA string, result *TrialResult) {
 	result.DesignPath = ""
 	srcDesign := filepath.Join(workspaceDir, designFilename)
-	info, err := os.Stat(srcDesign)
+	info, err := os.Lstat(srcDesign)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			fmt.Fprintf(os.Stderr, "eval-runner: stat design doc: %v\n", err)
+			fmt.Fprintf(os.Stderr, "eval-runner: lstat design doc: %v\n", err)
 		}
 		return
 	}
-	if info.IsDir() {
+	if !info.Mode().IsRegular() {
+		fmt.Fprintf(os.Stderr, "eval-runner: refusing to promote non-regular design doc %s (mode %s)\n", srcDesign, info.Mode())
 		return
+	}
+	if seededSHA != "" {
+		if sha, shaErr := fileSHA256(srcDesign); shaErr == nil && sha == seededSHA {
+			return
+		}
 	}
 	dstDesign := filepath.Join(outputDir, designFilename)
 	if copyErr := copyFile(srcDesign, dstDesign, 0o644); copyErr != nil {

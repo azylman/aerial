@@ -1328,16 +1328,60 @@ func TestRunTrialSharedCodexAuthAndDesignPromotion(t *testing.T) {
 	if _, statErr := os.Stat(wantDesign); !os.IsNotExist(statErr) {
 		t.Fatalf("expected stale %s to be removed on rerun", wantDesign)
 	}
+}
 
-	// Directory at workspace/DESIGN.md is ignored by promoteTrialDesign.
+func TestPromoteTrialDesignGuards(t *testing.T) {
+	t.Parallel()
+
+	// Directory at workspace/DESIGN.md is ignored by promoteTrialDesign without creating output file.
 	dirWS := t.TempDir()
+	dirOut := t.TempDir()
 	if mkErr := os.MkdirAll(filepath.Join(dirWS, designFilename), 0o755); mkErr != nil {
 		t.Fatalf("mkdir DESIGN.md dir: %v", mkErr)
 	}
 	var dirRes TrialResult
-	promoteTrialDesign(dirWS, t.TempDir(), &dirRes)
+	promoteTrialDesign(dirWS, dirOut, "", &dirRes)
 	if dirRes.DesignPath != "" {
 		t.Fatalf("expected empty DesignPath when workspace/DESIGN.md is a directory, got %q", dirRes.DesignPath)
+	}
+	if _, statErr := os.Stat(filepath.Join(dirOut, designFilename)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected no output DESIGN.md for directory source, stat err = %v", statErr)
+	}
+
+	// Symlink at workspace/DESIGN.md pointing outside the workspace is rejected and nothing is copied.
+	secretFile := filepath.Join(t.TempDir(), "secret.txt")
+	if wErr := os.WriteFile(secretFile, []byte("top-secret"), 0o600); wErr != nil {
+		t.Fatalf("write secret: %v", wErr)
+	}
+	symWS := t.TempDir()
+	symOut := t.TempDir()
+	if symErr := os.Symlink(secretFile, filepath.Join(symWS, designFilename)); symErr != nil {
+		t.Fatalf("symlink DESIGN.md: %v", symErr)
+	}
+	var symRes TrialResult
+	promoteTrialDesign(symWS, symOut, "", &symRes)
+	if symRes.DesignPath != "" {
+		t.Fatalf("expected empty DesignPath for symlinked DESIGN.md, got %q", symRes.DesignPath)
+	}
+	if _, statErr := os.Stat(filepath.Join(symOut, designFilename)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected no output DESIGN.md for symlink source, stat err = %v", statErr)
+	}
+
+	// Unchanged seeded DESIGN.md is not promoted as trial output.
+	seedWS := t.TempDir()
+	seedOut := t.TempDir()
+	seedPath := filepath.Join(seedWS, designFilename)
+	if wErr := os.WriteFile(seedPath, []byte("# Seeded Input\n"), 0o644); wErr != nil {
+		t.Fatalf("write seeded DESIGN.md: %v", wErr)
+	}
+	seededSHA := regularFileSHA256(seedPath)
+	var seedRes TrialResult
+	promoteTrialDesign(seedWS, seedOut, seededSHA, &seedRes)
+	if seedRes.DesignPath != "" {
+		t.Fatalf("expected empty DesignPath for unchanged seeded DESIGN.md, got %q", seedRes.DesignPath)
+	}
+	if _, statErr := os.Stat(filepath.Join(seedOut, designFilename)); !os.IsNotExist(statErr) {
+		t.Fatalf("expected no output DESIGN.md for unchanged seeded file, stat err = %v", statErr)
 	}
 
 	// Copy error in promoteTrialDesign leaves DesignPath empty, and clearStaleTrialOutputs fails on non-empty dir.
@@ -1353,7 +1397,7 @@ func TestRunTrialSharedCodexAuthAndDesignPromotion(t *testing.T) {
 		t.Fatalf("write DESIGN.md: %v", wErr)
 	}
 	var copyFailRes TrialResult
-	promoteTrialDesign(copyWS, badOut, &copyFailRes)
+	promoteTrialDesign(copyWS, badOut, "", &copyFailRes)
 	if copyFailRes.DesignPath != "" {
 		t.Fatalf("expected empty DesignPath on copy error, got %q", copyFailRes.DesignPath)
 	}
