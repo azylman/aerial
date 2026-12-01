@@ -826,3 +826,103 @@ func TestReconcileTerminalDispatches(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, db.StatusPending, gotResched.Status)
 }
+
+type drainingLeasePool struct {
+	runner.AgentPool
+
+	draining bool
+}
+
+func (p *drainingLeasePool) Draining() bool {
+	return p.draining
+}
+
+func (*drainingLeasePool) AcquireLease(context.Context, string) (runner.SessionLease, error) {
+	return nil, runner.ErrPoolDraining
+}
+
+func TestRunDispatchAttempt_PoolDrainingReturnsPoolDrainingResult(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name             string
+		preDraining      bool
+		calls            int
+		wantRestartCount int
+	}{
+		{
+			name:             "PreCheckSkipsBeginAttemptAcrossRetries",
+			preDraining:      true,
+			calls:            CrashLoopCap + 2,
+			wantRestartCount: 0,
+		},
+		{
+			name:             "MidAttemptLeaseDrainReturnsPoolDraining",
+			preDraining:      false,
+			calls:            1,
+			wantRestartCount: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := openStepDB(t, stepFixture{
+				disps: []db.Dispatch{{
+					ID:        "d-drain",
+					Source:    "vanadis",
+					SessionID: "sess-drain",
+					Prompt:    "fix it",
+					Status:    db.StatusProcessing,
+				}},
+			})
+			pool := NewWorkerPool(WorkerPoolConfig{
+				Store:       f.store,
+				MaxAttempts: 3,
+				ProcessPool: &drainingLeasePool{draining: tc.preDraining},
+			})
+			in := AttemptInput{
+				SessionKey: "sess-drain",
+				TurnID:     "turn-drain",
+				IDs:        []string{"d-drain"},
+				Prep:       TurnPrep{Decision: TurnDecisionRun, Prompt: "fix it", SessionID: "sess-drain"},
+				Ordinal:    3, // last attempt: must still defer, never exhaust
+			}
+			for range tc.calls {
+				res, err := pool.RunDispatchAttempt(context.Background(), in)
+				require.NoError(t, err)
+				assert.Equal(t, AttemptKindPoolDraining, res.Kind)
+				assert.Contains(t, res.Reason, runner.ErrPoolDraining.Error())
+				assert.Equal(t, "sess-drain", res.SessionID)
+				assert.Equal(t, !tc.preDraining, res.LeaseDrained)
+			}
+			disp, err := f.store.GetDispatch(context.Background(), "d-drain")
+			require.NoError(t, err)
+			assert.Equal(t, db.StatusProcessing, disp.Status)
+			assert.Equal(t, tc.wantRestartCount, disp.RestartCount)
+
+			// Verify chaining a lease drain -> pre-check drain preserves LeaseDrained=true,
+			// and a subsequent non-draining pool call with SkipBeginAttempt=true passes the
+			// early check without incrementing restart_count on the same store row.
+			if !tc.preDraining {
+				preDrainingPool := NewWorkerPool(WorkerPoolConfig{
+					Store:       f.store,
+					MaxAttempts: 3,
+					ProcessPool: &drainingLeasePool{draining: true},
+				})
+				in.SkipBeginAttempt = true
+				res2, err := preDrainingPool.RunDispatchAttempt(context.Background(), in)
+				require.NoError(t, err)
+				assert.Equal(t, AttemptKindPoolDraining, res2.Kind)
+				assert.True(t, res2.LeaseDrained, "pre-check drain after lease drain must preserve LeaseDrained=true")
+
+				res3, err := pool.RunDispatchAttempt(context.Background(), in)
+				require.NoError(t, err)
+				assert.Equal(t, AttemptKindPoolDraining, res3.Kind)
+				assert.True(t, res3.LeaseDrained)
+				disp2, err := f.store.GetDispatch(context.Background(), "d-drain")
+				require.NoError(t, err)
+				assert.Equal(t, 0, disp2.RestartCount)
+				assert.Equal(t, in.Ordinal, disp2.RetryCount)
+			}
+		})
+	}
+}

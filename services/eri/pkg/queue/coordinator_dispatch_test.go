@@ -210,7 +210,7 @@ func TestDispatchCoordinator_Cancel(t *testing.T) {
 			rows:      []db.Dispatch{dispRow("d1", dcKey, db.StatusProcessing), dispRow("d2", dcKey, db.StatusPending)},
 			req:       CancelDispatchRequest{BuildID: "b1"},
 			wantResp:  CancelDispatchResponse{Status: "ok", CancelledCount: 2, CancelledIDs: []string{"d2", "d1"}},
-			wantSends: []sentCall{dispatchSend(HandlerClearPending, ClearPendingRequest{IDs: []string{"d2"}, CancelActive: true, TurnID: "t1"})},
+			wantSends: []sentCall{dispatchSend(HandlerClearPending, ClearPendingRequest{IDs: []string{"d2"}, CancelActive: true, TurnID: "t1", ActiveItemIDs: []string{"d1"}, Reason: cancelledDispatchReason})},
 			wantRows:  map[string]rowWant{"d1": {status: db.StatusProcessing}, "d2": {status: db.StatusFailed, errText: cancelledDispatchReason}},
 		},
 		{
@@ -294,6 +294,52 @@ func TestDispatchCoordinator_Status(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestDispatchCoordinator_CancelRaceWithRescheduleBeforeClearPending(t *testing.T) {
+	t.Parallel()
+	sqlStore := seedStore(t, nil, []db.Dispatch{
+		dispRow("d1", dcKey, db.StatusProcessing),
+		dispRow("d2", dcKey, db.StatusPending),
+	}, "")
+	h := newCoordHarness(t, dcKey, tcInv, coordinatorState{
+		active: &ActiveTurn{TurnID: "t1", ItemIDs: []string{"d1"}, RunnerInvocationID: "inv-r1"},
+	})
+	dc := NewDispatchCoordinator(sqlStore, "aerial")
+
+	// Cancel snapshot taken while t1 is running.
+	resp, err := dc.Cancel(h.sharedCtx(), CancelDispatchRequest{Reason: "stop build"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"d1"}, resp.CancelledIDs)
+
+	var clearReq ClearPendingRequest
+	foundClear := false
+	for _, s := range h.sends {
+		if s.Method == HandlerClearPending {
+			var ok bool
+			clearReq, ok = s.Input.(ClearPendingRequest)
+			require.True(t, ok)
+			foundClear = true
+		}
+	}
+	require.True(t, foundClear)
+
+	// Drain handoff OnTurnDone lands before ClearPending and immediately starts a replacement
+	// invocation under a new TurnID.
+	require.NoError(t, dc.OnTurnDone(h.objectCtx(), TurnDoneRequest{
+		TurnID: "t1", Outcome: OutcomeReschedule, RescheduleDelayMs: 1000,
+		Continuation: &TurnContinuation{Ordinal: 1, LeaseDrained: true},
+	}))
+	// Post-snapshot append must remain untouched and start after the cancelled replacement clears.
+	require.NoError(t, dc.Append(h.objectCtx(), AppendRequest{IDs: []string{"d2"}}))
+
+	require.NoError(t, dc.ClearPending(h.objectCtx(), clearReq))
+
+	assert.Equal(t, []string{harnessRunnerInvocation}, h.cancels)
+	status, err := dc.Status(h.sharedCtx())
+	require.NoError(t, err)
+	require.NotNil(t, status.Active)
+	assert.Equal(t, []string{"d2"}, status.Active.ItemIDs)
 }
 
 // Compile-time proof that *WorkerPool satisfies threadResolver and the SQL store satisfies
