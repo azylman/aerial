@@ -1,0 +1,37 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "bootstrap",
+    srcs = [
+        "paths.go",
+        "reload.go",
+        "stores.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/bootstrap",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/delivery",
+        "//services/eri/pkg/env",
+        "//services/eri/pkg/metrics",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "bootstrap_test",
+    srcs = [
+        "paths_test.go",
+        "reload_test.go",
+        "stores_test.go",
+    ],
+    embed = [":bootstrap"],
+    deps = [
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/env",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)

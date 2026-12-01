@@ -1,0 +1,62 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "server",
+    srcs = [
+        "app.go",
+        "jobs.go",
+        "server.go",
+        "webhooks.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/server",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pubsub",
+        "//pkg/restatekit",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/delivery",
+        "//services/prospera/internal/gemini",
+        "//services/prospera/internal/mediastream",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/tools",
+        "//services/prospera/internal/twilio",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+        "@com_github_restatedev_sdk_go//server:go_default_library",
+    ],
+)
+
+go_test(
+    name = "server_test",
+    srcs = [
+        "app_test.go",
+        "goleak_test.go",
+        "jobs_test.go",
+        "server_test.go",
+    ],
+    embed = [":server"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/httpkit",
+        "//pkg/pgtest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/prospera/internal/config",
+        "//services/prospera/internal/delivery",
+        "//services/prospera/internal/fakes",
+        "//services/prospera/internal/mediastream",
+        "//services/prospera/internal/model",
+        "//services/prospera/internal/store",
+        "//services/prospera/internal/tools",
+        "//services/prospera/internal/twilio",
+        "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)

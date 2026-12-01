@@ -1,0 +1,44 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "prflow",
+    srcs = [
+        "head_validation.go",
+        "lifecycle.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/prflow",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/eriwire",
+        "//pkg/prwire",
+        "//pkg/pubsub",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/executor",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+    ],
+)
+
+go_test(
+    name = "prflow_test",
+    srcs = [
+        "head_validation_test.go",
+        "lifecycle_events_test.go",
+        "lifecycle_test.go",
+    ],
+    embed = [":prflow"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/githubapitest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/vanadis-restate/internal/eritest",
+        "//services/vanadis-restate/internal/executor",
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

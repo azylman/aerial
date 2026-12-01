@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restatetest",
+    srcs = ["restatetest.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/restatetest",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//services/vanadis-restate/internal/model",
+        "//services/vanadis-restate/internal/store",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)
+
+go_test(
+    name = "restatetest_test",
+    srcs = ["restatetest_test.go"],
+    embed = [":restatetest"],
+    deps = [
+        "//services/vanadis-restate/internal/store",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

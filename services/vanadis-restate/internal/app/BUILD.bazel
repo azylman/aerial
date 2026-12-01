@@ -1,0 +1,57 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "app",
+    srcs = [
+        "app.go",
+        "github_auth.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/app",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/githubauth",
+        "//pkg/httpkit",
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/vanadis-restate/internal/build",
+        "//services/vanadis-restate/internal/ericlient",
+        "//services/vanadis-restate/internal/executor",
+        "//services/vanadis-restate/internal/prstate",
+        "//services/vanadis-restate/internal/router",
+        "//services/vanadis-restate/internal/store",
+        "//services/vanadis-restate/internal/widget",
+        "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//server:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "app_test",
+    srcs = [
+        "app_test.go",
+        "github_auth_test.go",
+    ],
+    embed = [":app"],
+    deps = [
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/vanadis-restate/internal/build",
+        "//services/vanadis-restate/internal/prstate",
+        "//services/vanadis-restate/internal/router",
+        "//services/vanadis-restate/internal/widget",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_prometheus_client_model//go:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restate",
+    srcs = ["client.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/restate",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/strutil",
+        "//pkg/tracing",
+        "//services/vanadis/internal/config",
+        "//services/vanadis/internal/model",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+    ],
+)
+
+go_test(
+    name = "restate_test",
+    srcs = ["client_test.go"],
+    embed = [":restate"],
+    deps = [
+        "//pkg/buildplan",
+        "//services/vanadis/internal/config",
+        "//services/vanadis/internal/model",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+    ],
+)

@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "discord",
+    srcs = [
+        "hydrate.go",
+        "widget.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/discord",
+    visibility = ["//visibility:public"],
+    deps = ["@com_github_bwmarrin_discordgo//:go_default_library"],
+)
+
+go_test(
+    name = "discord_test",
+    srcs = [
+        "goleak_test.go",
+        "hydrate_test.go",
+        "widget_test.go",
+    ],
+    embed = [":discord"],
+    deps = [
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

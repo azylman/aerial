@@ -1,0 +1,20 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "model",
+    srcs = ["model.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis/internal/model",
+    visibility = ["//services/vanadis:__subpackages__"],
+    deps = [
+        "//pkg/buildplan",
+        "//pkg/progresscard",
+        "//pkg/strutil",
+    ],
+)
+
+go_test(
+    name = "model_test",
+    srcs = ["model_test.go"],
+    embed = [":model"],
+)

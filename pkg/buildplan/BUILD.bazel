@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "buildplan",
+    srcs = [
+        "buildplan.go",
+        "dag.go",
+        "names.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/buildplan",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+    ],
+)
+
+go_test(
+    name = "buildplan_test",
+    srcs = [
+        "buildplan_test.go",
+        "dag_test.go",
+        "names_test.go",
+    ],
+    embed = [":buildplan"],
+    deps = [
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+    ],
+)

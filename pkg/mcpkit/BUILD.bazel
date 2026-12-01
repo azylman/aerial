@@ -1,0 +1,28 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "mcpkit",
+    srcs = [
+        "client.go",
+        "mcpkit.go",
+    ],
+    importpath = "github.com/azylman/aerial/pkg/mcpkit",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/httpkit",
+        "@com_github_google_jsonschema_go//jsonschema:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//jsonrpc:go_default_library",
+        "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "mcpkit_test",
+    srcs = [
+        "client_test.go",
+        "mcpkit_test.go",
+    ],
+    embed = [":mcpkit"],
+    deps = ["@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library"],
+)

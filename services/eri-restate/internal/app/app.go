@@ -426,6 +426,71 @@ func wireOutboundIntegrations(
 	}
 }
 
+const defaultBazelDownloaderCfgPath = "/etc/bazel-downloader.cfg"
+
+// ensureBazelDownloaderConfig appends Bazel's loopback GHCR downloader config to
+// <homeDir>/.bazelrc when downloaderCfgPath exists and <dockerConfigDir>/config.json is absent.
+func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath string) error {
+	homeDir = strings.TrimSpace(homeDir)
+	downloaderCfgPath = strings.TrimSpace(downloaderCfgPath)
+	if homeDir == "" || downloaderCfgPath == "" {
+		return nil
+	}
+	if _, err := os.Stat(downloaderCfgPath); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("stat downloader config %s: %w", downloaderCfgPath, err)
+	}
+	dockerConfigDir = strings.TrimSpace(dockerConfigDir)
+	if dockerConfigDir == "" {
+		dockerConfigDir = filepath.Join(homeDir, ".docker")
+	}
+	if _, err := os.Stat(filepath.Join(dockerConfigDir, "config.json")); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat docker config: %w", err)
+	}
+
+	if err := os.MkdirAll(homeDir, 0o755); err != nil {
+		return fmt.Errorf("create home dir %s: %w", homeDir, err)
+	}
+	bazelrcPath := filepath.Join(homeDir, ".bazelrc")
+	line := "common --downloader_config=" + downloaderCfgPath
+
+	existing, err := os.ReadFile(bazelrcPath)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", bazelrcPath, err)
+	}
+	for l := range strings.SplitSeq(string(existing), "\n") {
+		if strings.TrimSpace(l) == line {
+			return nil
+		}
+	}
+
+	prefix := ""
+	if len(existing) > 0 && existing[len(existing)-1] != '\n' {
+		prefix = "\n"
+	}
+	existing = append(existing, []byte(prefix+line+"\n")...)
+	if err := os.WriteFile(bazelrcPath, existing, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", bazelrcPath, err)
+	}
+	return nil
+}
+
+func configureBazelDownloader(getenv func(string) string, downloaderCfgPath string) {
+	homeDir := strings.TrimSpace(getenv("HOME"))
+	if homeDir == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			homeDir = h
+		}
+	}
+	if err := ensureBazelDownloaderConfig(homeDir, getenv("DOCKER_CONFIG"), downloaderCfgPath); err != nil {
+		log.Printf("[eri-restate] Warning configuring bazel downloader: %v", err)
+	}
+}
+
 // RunApp runs both the Restate worker server and the health/metrics server.
 func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	var appOpts appOptions
@@ -446,6 +511,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 
 	cur := appCfg.Current()
 	config.RegisterConfigTokens(appCfg)
+	configureBazelDownloader(os.Getenv, defaultBazelDownloaderCfgPath)
 
 	if socketPath := strings.TrimSpace(cfg.PostgresSocketPath); socketPath != "" {
 		stopPGProxy, proxyErr := pgproxy.Start(ctx, pgproxy.Options{
