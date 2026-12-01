@@ -72,7 +72,7 @@ func (in *ownedIngress) serve(t *testing.T) string {
 		in.paths = append(in.paths, path)
 		in.bodies = append(in.bodies, string(raw))
 		w.WriteHeader(in.sendCode)
-		if in.sendCode == 0 || (in.sendCode >= 200 && in.sendCode < 300) {
+		if in.sendCode >= 200 && in.sendCode < 300 {
 			_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 		}
 	}))

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	restate "github.com/restatedev/sdk-go"
-
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -183,16 +181,17 @@ func TestSendIdempotencyKey(t *testing.T) {
 func TestIsTerminal(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name   string
-		err    error
-		status int
-		body   string
-		wrap   bool
-		want   bool
+		name      string
+		err       error
+		status    int
+		body      string
+		errSource string
+		wrap      bool
+		want      bool
 	}{
 		{name: "nil is not terminal", err: nil, want: false},
 		{name: "invalid event is terminal", err: fmt.Errorf("%w: repo is required", ErrInvalidEvent), want: true},
-		{name: "restate terminal error is terminal", err: restate.TerminalErrorf("conflict"), want: true},
+		{name: "restate invocation 500 is terminal", status: http.StatusInternalServerError, body: `{"message":"handler failed"}`, errSource: "invocation", want: true},
 		{name: "bad request is terminal", status: http.StatusBadRequest, body: `{"message":"bad request"}`, want: true},
 		{name: "wrapped not found is terminal", status: http.StatusNotFound, body: `{"message":"no service"}`, wrap: true, want: true},
 		{name: "request timeout retries", status: http.StatusRequestTimeout, body: `{"message":"timeout"}`, want: false},
@@ -206,11 +205,23 @@ func TestIsTerminal(t *testing.T) {
 			t.Parallel()
 			err := tc.err
 			if tc.status != 0 {
-				srv := restateingresstest.New(t)
-				srv.Routes = map[string]restateingresstest.Response{
-					"/PRObject/acme/aerial#1/HandleCheckFailed/send": {Status: tc.status, Body: tc.body},
+				var baseURL string
+				if tc.errSource != "" {
+					srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("X-Restate-Error-Source", tc.errSource)
+						w.WriteHeader(tc.status)
+						_, _ = w.Write([]byte(tc.body))
+					}))
+					t.Cleanup(srv.Close)
+					baseURL = srv.URL
+				} else {
+					srv := restateingresstest.New(t)
+					srv.Routes = map[string]restateingresstest.Response{
+						"/PRObject/acme/aerial#1/HandleCheckFailed/send": {Status: tc.status, Body: tc.body},
+					}
+					baseURL = srv.URL()
 				}
-				c := NewClient(srv.URL(), testOwner, "", "", nil)
+				c := NewClient(baseURL, testOwner, "", "", nil)
 				err = c.SendPREvent(t.Context(), "HandleCheckFailed", prwire.PREvent{Repo: "aerial", PRNumber: 1})
 				if tc.wrap {
 					err = fmt.Errorf("send: %w", err)
