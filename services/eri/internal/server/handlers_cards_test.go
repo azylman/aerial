@@ -13,7 +13,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/cards"
@@ -105,10 +105,10 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	}
 
 	// 1. PUT /internal/cards/{card_key}
-	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc", mustMarshalJSON(t, eriwire.UpsertCardRequest{
+	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc", mustMarshalJSON(t, cardwire.UpsertCardRequest{
 		ChannelID: "123456",
 		Header:    "### Turn Card",
-		Steps: []eriwire.UpsertCardStep{
+		Steps: []cardwire.UpsertCardStep{
 			{StepKey: "prep:0", Position: 0, Stage: "in_progress", Label: "Research"},
 		},
 		Source: "eri",
@@ -116,7 +116,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	expectPoke("PUT card", "eri")
 
 	// 2. PUT /internal/cards/{card_key}/steps/{step_key}
-	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, eriwire.UpsertCardStepRequest{
+	doCardRequest(t, mux, http.MethodPut, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, cardwire.UpsertCardStepRequest{
 		Position: 1000,
 		Stage:    "pending",
 		Label:    "Chunk 1",
@@ -126,7 +126,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 
 	// 3. PATCH /internal/cards/{card_key}/steps/{step_key}
 	prose := "Running tests"
-	doCardRequest(t, mux, http.MethodPatch, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, eriwire.PatchCardStepRequest{
+	doCardRequest(t, mux, http.MethodPatch, "/internal/cards/turn:abc/steps/chunk:c1", mustMarshalJSON(t, cardwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		Source:    "vanadis",
 	}), http.StatusOK)

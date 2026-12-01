@@ -17,7 +17,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"github.com/azylman/aerial/pkg/agent"
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -321,11 +321,11 @@ func RenderBundle(bundle *CardWithSteps, now time.Time) []discordgo.MessageCompo
 
 func parseProgressStage(raw string) progresscard.Stage {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case eriwire.CardStageDone:
+	case cardwire.CardStageDone:
 		return progresscard.StageDone
-	case eriwire.CardStageInProgress:
+	case cardwire.CardStageInProgress:
 		return progresscard.StageInProgress
-	case eriwire.CardStageFailed:
+	case cardwire.CardStageFailed:
 		return progresscard.StageFailed
 	default:
 		return progresscard.StagePending
