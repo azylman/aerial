@@ -491,7 +491,7 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed"},
 	}
 	req := BuildUpsertCardRequest("azylman", build, chunks, "Heads up", now)
-	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps {
+	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps || !req.PruneMissingSteps {
 		t.Fatalf("unexpected card metadata: %+v", req)
 	}
 	wantSteps := []struct {
