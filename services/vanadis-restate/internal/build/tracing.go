@@ -7,7 +7,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 )
 
 const spanPrefix = "vanadis-restate."
@@ -17,7 +17,7 @@ func requestTraceparent(rc restate.RunContext) string {
 	if rc == nil {
 		return ""
 	}
-	return restateingress.TraceparentFromRequest(rc.Request())
+	return restatekit.TraceparentFromRequest(rc.Request())
 }
 
 // tracedRunContext overrides the context.Context of a restate.RunContext with one carrying the
@@ -66,7 +66,7 @@ func (h spanContextHandler) WithGroup(name string) slog.Handler {
 // return values pass through untouched, so what restate.Run journals does not change.
 func runInSpan[T any](rc restate.RunContext, name string, fn func(restate.RunContext) (T, error)) (T, error) {
 	tp := requestTraceparent(rc)
-	return restateingress.ExecuteInSpan(rc, name, tp, func(ctx context.Context) (T, error) {
+	return restatekit.ExecuteInSpan(rc, name, tp, func(ctx context.Context) (T, error) {
 		return fn(tracedRunContext{Context: ctx, base: rc})
 	})
 }

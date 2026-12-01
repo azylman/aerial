@@ -18,7 +18,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/delivery"
@@ -161,7 +161,7 @@ func setupProsperaBus(ctx context.Context, server *Server, rawNATSURL string) pu
 
 // RegisterRestateDeployment registers the service deployment with the Restate Admin API.
 func RegisterRestateDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
-	return restateingress.RegisterDeployment(ctx, client, adminURL, advertiseURL)
+	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
 }
 
 // SweepUnfinishedReports finds calls in pending or processing status and enqueues them into Restate ingress.
@@ -256,7 +256,7 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 		return fmt.Errorf("app: create restate handler: %w", err)
 	}
 
-	_, restateHTTPSrv, restateErrChan, err := restateingress.StartServer(ctx, ":"+restatePort, restateHandler)
+	_, restateHTTPSrv, restateErrChan, err := restatekit.StartServer(ctx, ":"+restatePort, restateHandler)
 	if err != nil {
 		httpkit.CloseWarn(httpServer, "prospera http server")
 		return fmt.Errorf("app: listen on restate port %s: %w", restatePort, err)

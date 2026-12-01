@@ -18,7 +18,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -137,7 +137,7 @@ func (w *Worker) armDreamer(ctx context.Context) error {
 		maxBackoff = 4 * w.armRetryInterval
 	}
 	for {
-		if err := restateingress.RegisterDeployment(ctx, w.httpClient, w.restateAdminURL, w.restateAdvertiseURL); err != nil {
+		if err := restatekit.RegisterDeployment(ctx, w.httpClient, w.restateAdminURL, w.restateAdvertiseURL); err != nil {
 			log.Printf("[coven-dreamer] warning registering restate deployment: %v; will retry in %s", err, backoff)
 			timer := time.NewTimer(backoff)
 			select {
@@ -239,7 +239,7 @@ func classifyExtractError(err error) error {
 
 // Extract extracts the thread's unextracted turns batch by batch.
 func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) error {
-	_ = restateingress.ContextWithTrace(context.Background(), ctx)
+	_ = restatekit.ContextWithTrace(context.Background(), ctx)
 	key := restate.Key(ctx)
 	agent, threadID := config.ParseScopedThreadKey(key)
 	if req.ThreadID != "" {
@@ -299,7 +299,7 @@ func (c *CovenThread) processBatch(ctx restate.ObjectContext, threadID, agent st
 	}
 
 	llmKey := extractLLMKey(agent, threadID, batch.Watermark, attempt)
-	ans, err := restateingress.RunInSpan(ctx, "coven.extract.llm", func(stepCtx context.Context, rc restate.RunContext) (extractAnswer, error) {
+	ans, err := restatekit.RunInSpan(ctx, "coven.extract.llm", func(stepCtx context.Context, rc restate.RunContext) (extractAnswer, error) {
 		return c.worker.callExtractStep(stepCtx, llmKey, agent, batch)
 	}, restate.WithName("extract-llm"))
 	if err != nil {
@@ -315,7 +315,7 @@ func (c *CovenThread) processBatch(ctx restate.ObjectContext, threadID, agent st
 			restate.Set(ctx, extractAttemptStateKey, extractAttemptState{Watermark: batch.Watermark, Attempt: attempt})
 			return config.DefaultExtractMaxSteps, nil
 		}
-		if _, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 			return struct{}{}, classifyExtractError(skipRejectedBatch(stepCtx, c.worker.store, threadID, agent, batch, ans.Rejected))
 		}, restate.WithName("skip-rejected-batch")); err != nil {
 			return 0, err
@@ -378,14 +378,14 @@ func skipRejectedBatch(ctx context.Context, s store.Store, threadID, agent strin
 func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent string, maxRowID int64, payload ExtractedFactsPayload) error {
 	s := c.worker.store
 	for _, id := range uniquePositiveIDs(payload.ReinforcedIDs) {
-		if _, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 			return struct{}{}, classifyExtractError(reinforceExtractedFactIDs(stepCtx, s, []int64{id}))
 		}, restate.WithName("reinforce-fact")); err != nil {
 			return err
 		}
 	}
 	for _, item := range firstFactCandidates(payload.Facts) {
-		plan, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (reconcilePlan, error) {
+		plan, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (reconcilePlan, error) {
 			p, err := planCandidateReconcile(stepCtx, s, c.worker.ollama, c.worker.llmClient, item, agent)
 			return p, classifyExtractError(err)
 		}, restate.WithName("plan-fact"))
@@ -395,7 +395,7 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 		if !plan.Admit {
 			continue
 		}
-		if _, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 			return struct{}{}, classifyExtractError(writeCandidateReconcile(stepCtx, s, item, plan, agent))
 		}, restate.WithName("write-fact")); err != nil {
 			return err
@@ -406,14 +406,14 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 		procedural = procedural[:3]
 	}
 	for _, item := range procedural {
-		if _, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+		if _, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 			err := stageProceduralCandidates(stepCtx, s, c.worker.ollama, threadID, []ExtractedProceduralItem{item}, agent)
 			return struct{}{}, classifyExtractError(err)
 		}, restate.WithName("stage-procedural")); err != nil {
 			return err
 		}
 	}
-	_, err := restateingress.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
+	_, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 		if err := s.UpdateConversationFactWatermark(stepCtx, threadID, maxRowID, agent); err != nil {
 			return struct{}{}, classifyExtractError(fmt.Errorf("failed to update conversation fact watermark: %w", err))
 		}
@@ -591,10 +591,10 @@ func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error 
 		return nil
 	}
 
-	_, factsErr := restateingress.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+	_, factsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_facts", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateFacts(stepCtx)
 	}, restate.WithName("consolidate-facts"))
-	_, skillsErr := restateingress.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
+	_, skillsErr := restatekit.RunInSpan(ctx, "coven.dreamer.consolidate_skills", func(stepCtx context.Context, _ restate.RunContext) (int, error) {
 		return d.runConsolidateSkills(stepCtx)
 	}, restate.WithName("consolidate-skills"))
 	runErr := errors.Join(factsErr, skillsErr)
