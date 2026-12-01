@@ -365,25 +365,6 @@ func TestCollectBuildMetrics(t *testing.T) {
 	}
 }
 
-func TestRestateObjectPath(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, runner, buildID, handler, want string
-	}{
-		{name: "named runner targets the canonical Build service", runner: "agent-alpha", buildID: "b1", handler: "Create", want: "/Build/b1/Create"},
-		{name: "default runner targets the canonical Build service", runner: "", buildID: "b2", handler: "Cancel", want: "/Build/b2/Cancel"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv := NewVanadisServer(Config{}, RestateConfig{AgentName: "agent-beta", RestateIngressURL: "http://restate.test"}, nil, nil)
-			if got := srv.restateObjectPath(tc.runner, tc.buildID, tc.handler); got != tc.want {
-				t.Errorf("restateObjectPath() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
-
 // routesStore seeds every build the TestRoutes rows address. Chunk IDs are
 // unique across builds so GetChunk resolves deterministically; the Restate
 // mock conflicts on "b-done".

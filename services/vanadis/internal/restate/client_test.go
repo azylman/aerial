@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	restatesdk "github.com/restatedev/sdk-go"
+
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
@@ -48,108 +50,150 @@ func TestMapRestateError(t *testing.T) {
 	}
 }
 
+type sampleInput struct {
+	Foo string `json:"foo"`
+}
+
 type sampleOutput struct {
 	Status  string `json:"status"`
 	BuildID string `json:"build_id"`
 }
 
 func mockRestateProxyServerHandler(w http.ResponseWriter, r *http.Request) {
-	switch r.URL.Path {
-	case "/ok":
+	switch r.URL.EscapedPath() {
+	case "/Build/b100/Ok", "/BuildRouter/Ok":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"success","build_id":"b100"}`))
-	case "/empty-ok":
+	case "/Build/b100/Void":
 		w.WriteHeader(http.StatusOK)
-	case "/invalid-json":
+	case "/Build/b100/InvalidJSON":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{invalid-json`))
-	case "/error-json-message":
+	case "/Build/b100/ErrorBadRequest":
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"message":"repo is required to attach PR to action chunk"}`))
-	case "/error-json-error":
+		_, _ = w.Write([]byte(`{"message":"repo is required to attach PR to action chunk","code":400}`))
+	case "/Build/b100/ErrorConflict", "/BuildRouter/ErrorConflict":
 		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte(`{"error":"conflict error text"}`))
-	case "/error-raw":
+		_, _ = w.Write([]byte(`{"message":"conflict error text","code":409}`))
+	case "/Build/b100/ErrorNotFound":
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(`build not found`))
+		_, _ = w.Write([]byte(`{"message":"build not found","code":404}`))
+	case "/Build/b100/ErrorPlainText":
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`bad gateway`))
+	case "/Build/build%2F1%23test:special/Escaped":
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":"success","build_id":"b100"}`))
 	default:
 		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"unexpected path","code":500}`))
 	}
 }
 
-type callIngressCase struct {
+type callObjectCase struct {
 	name        string
 	serverURL   string
-	path        string
-	usePayload  bool
-	useOut      bool
+	buildID     string
+	handler     string
 	wantDecoded bool
 	wantErr     bool
 	wantErrIs   error
 	wantSubstr  string
 }
 
-func TestCallIngress(t *testing.T) {
+func TestCallObject(t *testing.T) {
 	t.Parallel()
 	ts := httptest.NewServer(http.HandlerFunc(mockRestateProxyServerHandler))
 	t.Cleanup(ts.Close)
 
-	tests := []callIngressCase{
-		{name: "missing ingress url", path: "/ok", wantErr: true, wantSubstr: "restate ingress URL not configured"},
-		{name: "successful call with out decoded", serverURL: ts.URL, path: "/ok", usePayload: true, useOut: true, wantDecoded: true},
-		{name: "successful call empty response nil out", serverURL: ts.URL, path: "/empty-ok"},
-		{name: "successful empty response with out stays zero", serverURL: ts.URL, path: "/empty-ok", useOut: true},
-		{name: "unmarshal response error", serverURL: ts.URL, path: "/invalid-json", useOut: true, wantErr: true, wantSubstr: "unmarshal restate response"},
-		{name: "error status with message field", serverURL: ts.URL, path: "/error-json-message", wantErr: true, wantErrIs: model.ErrInvalidBuildInput, wantSubstr: "repo is required to attach PR to action chunk"},
-		{name: "error status with error field", serverURL: ts.URL, path: "/error-json-error", wantErr: true, wantErrIs: model.ErrBuildConflict, wantSubstr: "conflict error text"},
-		{name: "error status with raw text", serverURL: ts.URL, path: "/error-raw", wantErr: true, wantErrIs: model.ErrBuildNotFound, wantSubstr: "build not found"},
-		{name: "network failure", serverURL: "http://127.0.0.1:1", path: "/ok", wantErr: true, wantSubstr: "call restate ingress"},
+	tests := []callObjectCase{
+		{name: "missing ingress url", buildID: "b100", handler: "Ok", wantErr: true, wantSubstr: "restate ingress URL not configured"},
+		{name: "successful call with out decoded", serverURL: ts.URL, buildID: "b100", handler: "Ok", wantDecoded: true},
+		{name: "special characters in buildID are path-escaped", serverURL: ts.URL, buildID: "build/1#test:special", handler: "Escaped", wantDecoded: true},
+		{name: "unmarshal response error", serverURL: ts.URL, buildID: "b100", handler: "InvalidJSON", wantErr: true, wantSubstr: "call restate ingress"},
+		{name: "error status with message field", serverURL: ts.URL, buildID: "b100", handler: "ErrorBadRequest", wantErr: true, wantErrIs: model.ErrInvalidBuildInput, wantSubstr: "repo is required to attach PR to action chunk"},
+		{name: "error status conflict", serverURL: ts.URL, buildID: "b100", handler: "ErrorConflict", wantErr: true, wantErrIs: model.ErrBuildConflict, wantSubstr: "conflict error text"},
+		{name: "error status not found", serverURL: ts.URL, buildID: "b100", handler: "ErrorNotFound", wantErr: true, wantErrIs: model.ErrBuildNotFound, wantSubstr: "build not found"},
+		{name: "non-json error body stays generic transport error", serverURL: ts.URL, buildID: "b100", handler: "ErrorPlainText", wantErr: true, wantSubstr: "call restate ingress"},
+		{name: "network failure", serverURL: "http://127.0.0.1:1", buildID: "b100", handler: "Ok", wantErr: true, wantSubstr: "call restate ingress"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			runCallIngressCase(t, ts, tc)
+			c := NewClient(config.RestateConfig{RestateIngressURL: tc.serverURL}, ts.Client())
+			out, err := CallObject[sampleInput, sampleOutput](context.Background(), c, "Build", tc.buildID, tc.handler, sampleInput{Foo: "bar"})
+			if tc.wantErr {
+				checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if tc.wantDecoded && (out.Status != "success" || out.BuildID != "b100") {
+				t.Errorf("unexpected decoded output: %+v", out)
+			}
 		})
 	}
 }
 
-func ingressClient(ts *httptest.Server, tc callIngressCase) *Client {
-	return NewClient(config.RestateConfig{RestateIngressURL: tc.serverURL}, ts.Client())
+func TestCallObjectVoid(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(http.HandlerFunc(mockRestateProxyServerHandler))
+	t.Cleanup(ts.Close)
+
+	c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
+	if _, err := CallObject[sampleInput, restatesdk.Void](context.Background(), c, "Build", "b100", "Void", sampleInput{Foo: "bar"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 }
 
-func checkCallIngressErr(t *testing.T, err error, tc callIngressCase) {
+func TestCallRouter(t *testing.T) {
+	t.Parallel()
+	ts := httptest.NewServer(http.HandlerFunc(mockRestateProxyServerHandler))
+	t.Cleanup(ts.Close)
+
+	tests := []struct {
+		name       string
+		serverURL  string
+		handler    string
+		wantErr    bool
+		wantErrIs  error
+		wantSubstr string
+	}{
+		{name: "missing ingress url", handler: "Ok", wantErr: true, wantSubstr: "restate ingress URL not configured"},
+		{name: "successful router call", serverURL: ts.URL, handler: "Ok"},
+		{name: "conflict maps to build conflict", serverURL: ts.URL, handler: "ErrorConflict", wantErr: true, wantErrIs: model.ErrBuildConflict, wantSubstr: "conflict error text"},
+		{name: "network failure", serverURL: "http://127.0.0.1:1", handler: "Ok", wantErr: true, wantSubstr: "call restate ingress"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			c := NewClient(config.RestateConfig{RestateIngressURL: tc.serverURL}, ts.Client())
+			out, err := CallRouter[sampleInput, sampleOutput](context.Background(), c, tc.handler, sampleInput{Foo: "bar"})
+			if tc.wantErr {
+				checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if out.Status != "success" || out.BuildID != "b100" {
+				t.Errorf("unexpected decoded output: %+v", out)
+			}
+		})
+	}
+}
+
+func checkCallErr(t *testing.T, err, wantErrIs error, wantSubstr string) {
 	t.Helper()
 	if err == nil {
 		t.Fatal("expected error, got nil")
 	}
-	if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-		t.Errorf("errors.Is(err, %v) = false, err: %v", tc.wantErrIs, err)
+	if wantErrIs != nil && !errors.Is(err, wantErrIs) {
+		t.Errorf("errors.Is(err, %v) = false, err: %v", wantErrIs, err)
 	}
-	if tc.wantSubstr != "" && !strings.Contains(err.Error(), tc.wantSubstr) {
-		t.Errorf("err %q does not contain %q", err.Error(), tc.wantSubstr)
-	}
-}
-
-func runCallIngressCase(t *testing.T, ts *httptest.Server, tc callIngressCase) {
-	t.Helper()
-	var payload any
-	if tc.usePayload {
-		payload = map[string]string{"foo": "bar"}
-	}
-	var out *sampleOutput
-	if tc.useOut {
-		out = &sampleOutput{}
-	}
-	err := ingressClient(ts, tc).CallIngress(context.Background(), tc.path, payload, out)
-	if tc.wantErr {
-		checkCallIngressErr(t, err, tc)
-		return
-	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tc.wantDecoded && (out.Status != "success" || out.BuildID != "b100") {
-		t.Errorf("unexpected decoded output: %+v", out)
+	if wantSubstr != "" && !strings.Contains(err.Error(), wantSubstr) {
+		t.Errorf("err %q does not contain %q", err.Error(), wantSubstr)
 	}
 }
 
@@ -194,7 +238,7 @@ type timeoutCase struct {
 	wantSubstr string
 }
 
-func TestCallIngressTimeout(t *testing.T) {
+func TestCallObjectTimeout(t *testing.T) {
 	t.Parallel()
 	tests := []timeoutCase{
 		{name: "deadline exceeded maps to timeout", cause: context.DeadlineExceeded, wantErrIs: ErrRestateTimeout, wantSubstr: "acceptance unknown"},
@@ -210,16 +254,8 @@ func TestCallIngressTimeout(t *testing.T) {
 				ctx, cancel = context.WithCancel(context.Background())
 				cancel()
 			}
-			err := c.CallIngress(ctx, "/Build/example/Create", nil, nil)
-			if err == nil {
-				t.Fatal("expected error, got nil")
-			}
-			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-				t.Errorf("errors.Is(err, %v) = false, err: %v", tc.wantErrIs, err)
-			}
-			if !strings.Contains(err.Error(), tc.wantSubstr) {
-				t.Errorf("err %q does not contain %q", err.Error(), tc.wantSubstr)
-			}
+			_, err := CallObject[restatesdk.Void, restatesdk.Void](ctx, c, "Build", "example", "Create", restatesdk.Void{})
+			checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
 		})
 	}
 }
@@ -239,11 +275,11 @@ func TestCallRetryAction(t *testing.T) {
 	t.Parallel()
 	tests := []retryActionCase{
 		{name: "missing ingress url", wantErr: true, wantSubstr: "restate ingress URL not configured"},
-		{name: "bad request maps to invalid input", status: http.StatusBadRequest, body: `{"message":"retry rejected"}`, wantErr: true, wantErrIs: model.ErrInvalidBuildInput},
-		{name: "not found maps to build not found", status: http.StatusNotFound, body: `{}`, wantErr: true, wantErrIs: model.ErrBuildNotFound},
-		{name: "conflict maps to build conflict", status: http.StatusConflict, body: `{}`, wantErr: true, wantErrIs: model.ErrBuildConflict},
-		{name: "server error keeps status", status: http.StatusInternalServerError, body: `boom`, wantErr: true, wantSubstr: "durable retry returned HTTP 500"},
-		{name: "decode error propagates", status: http.StatusOK, body: `{invalid`, wantErr: true, wantSubstr: "decode durable retry"},
+		{name: "bad request maps to invalid input", status: http.StatusBadRequest, body: `{"message":"retry rejected","code":400}`, wantErr: true, wantErrIs: model.ErrInvalidBuildInput},
+		{name: "not found maps to build not found", status: http.StatusNotFound, body: `{"message":"not found","code":404}`, wantErr: true, wantErrIs: model.ErrBuildNotFound},
+		{name: "conflict maps to build conflict", status: http.StatusConflict, body: `{"message":"conflict","code":409}`, wantErr: true, wantErrIs: model.ErrBuildConflict},
+		{name: "server error keeps status", status: http.StatusInternalServerError, body: `{"message":"boom","code":500}`, wantErr: true, wantSubstr: "durable retry returned HTTP 500"},
+		{name: "decode error propagates", status: http.StatusOK, body: `{invalid`, wantErr: true, wantSubstr: "durable retry request"},
 		{name: "network failure wraps", transport: "down", wantErr: true, wantSubstr: "durable retry request"},
 		{name: "success decodes acknowledgement", status: http.StatusOK, body: `{"build_id":"b1","chunk_id":"c1","dispatch_id":"d1","accepted":true}`, wantAccept: true},
 	}
@@ -255,32 +291,12 @@ func TestCallRetryAction(t *testing.T) {
 	}
 }
 
-type retryAck struct {
-	BuildID    string `json:"build_id"`
-	ChunkID    string `json:"chunk_id"`
-	DispatchID string `json:"dispatch_id"`
-	Accepted   bool   `json:"accepted"`
-}
-
 func retryActionClient(t *testing.T, tc retryActionCase, serverURL string) *Client {
 	t.Helper()
 	if tc.transport != "down" {
 		return NewClient(config.RestateConfig{RestateIngressURL: serverURL}, nil)
 	}
 	return NewClient(config.RestateConfig{RestateIngressURL: serverURL}, &http.Client{Transport: scriptTransport{t: t, err: errors.New("dial down")}})
-}
-
-func checkRetryActionErr(t *testing.T, err error, tc retryActionCase) {
-	t.Helper()
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-		t.Errorf("errors.Is(err, %v) = false, err: %v", tc.wantErrIs, err)
-	}
-	if tc.wantSubstr != "" && !strings.Contains(err.Error(), tc.wantSubstr) {
-		t.Errorf("err %q does not contain %q", err.Error(), tc.wantSubstr)
-	}
 }
 
 func runCallRetryActionCase(t *testing.T, tc retryActionCase) {
@@ -305,10 +321,9 @@ func runCallRetryActionCase(t *testing.T, tc retryActionCase) {
 		defer ts.Close()
 		serverURL = ts.URL
 	}
-	var out retryAck
-	err := retryActionClient(t, tc, serverURL).CallRetryAction(context.Background(), "Build-agent-alpha", "b1", []byte(`{"build_id":"b1"}`), "retry-action-key", &out)
+	out, err := retryActionClient(t, tc, serverURL).CallRetryAction(context.Background(), "Build-agent-alpha", "b1", buildplan.RetryActionChunkRequest{BuildID: "b1"}, "retry-action-key")
 	if tc.wantErr {
-		checkRetryActionErr(t, err, tc)
+		checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
 		return
 	}
 	if err != nil {
@@ -316,39 +331,6 @@ func runCallRetryActionCase(t *testing.T, tc retryActionCase) {
 	}
 	if tc.wantAccept && (!out.Accepted || out.BuildID != "b1") {
 		t.Errorf("unexpected acknowledgement: %+v", out)
-	}
-}
-
-type scopedNameCase struct {
-	name           string
-	clientAgent    string
-	runnerAgent    string
-	buildID        string
-	wantRouter     string
-	wantObjectPath string
-	wantRouterPath string
-}
-
-func TestClientScopedNames(t *testing.T) {
-	t.Parallel()
-	tests := []scopedNameCase{
-		{name: "default build and router paths", clientAgent: "", runnerAgent: "", buildID: "b1", wantRouter: "BuildRouter", wantObjectPath: "/Build/b1/Create", wantRouterPath: "/BuildRouter/RouteFailChunk"},
-		{name: "special characters in buildID are escaped", clientAgent: "aerial", runnerAgent: "aerial", buildID: "build/1#test:special", wantRouter: "BuildRouter", wantObjectPath: "/Build/build%2F1%23test:special/Create", wantRouterPath: "/BuildRouter/RouteFailChunk"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			c := NewClient(config.RestateConfig{AgentName: tc.clientAgent}, nil)
-			if got := c.BuildRouterServiceName(); got != tc.wantRouter {
-				t.Errorf("BuildRouterServiceName() = %q, want %q", got, tc.wantRouter)
-			}
-			if got := c.ObjectPath(buildplan.BuildServiceName(tc.runnerAgent), tc.buildID, "Create"); got != tc.wantObjectPath {
-				t.Errorf("ObjectPath() = %q, want %q", got, tc.wantObjectPath)
-			}
-			if got := c.RouterPath("RouteFailChunk"); got != tc.wantRouterPath {
-				t.Errorf("RouterPath() = %q, want %q", got, tc.wantRouterPath)
-			}
-		})
 	}
 }
 
@@ -378,7 +360,7 @@ func TestIngressURL(t *testing.T) {
 	}
 }
 
-func TestCallIngressKeyed(t *testing.T) {
+func TestCallObjectKeyed(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -394,10 +376,11 @@ func TestCallIngressKeyed(t *testing.T) {
 			var got string
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got = r.Header.Get("Idempotency-Key")
+				w.WriteHeader(http.StatusOK)
 			}))
 			defer ts.Close()
 			c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
-			if err := c.CallIngressKeyed(context.Background(), "/Build/b/CompleteChunk", tc.key, nil, nil); err != nil {
+			if _, err := CallObjectKeyed[restatesdk.Void, restatesdk.Void](context.Background(), c, "Build", "b", "CompleteChunk", tc.key, restatesdk.Void{}); err != nil {
 				t.Fatal(err)
 			}
 			if got != tc.wantKey {
