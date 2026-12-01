@@ -28,7 +28,6 @@ filegroup(
         "scripts/aerial-build.sh",
         "scripts/aerial-pr.sh",
         "scripts/atlas-diff.sh",
-        "scripts/coverage-query.sh",
         "scripts/lib/coverage-gate.awk",
     ],
     visibility = ["//visibility:public"],
