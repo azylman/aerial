@@ -19,7 +19,60 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 )
 
-const maxAdminErrorBodyBytes = 1024
+const (
+	maxAdminErrorBodyBytes        = 1024
+	defaultRegisterInitialBackoff = time.Second
+	defaultRegisterMaxBackoff     = 30 * time.Second
+	defaultRegisterAttemptTimeout = 10 * time.Second
+)
+
+// RegisterRetryOptions configures RegisterDeploymentWithRetry. Zero values use defaults
+// (1s initial backoff, 30s max backoff, 10s per-attempt timeout).
+type RegisterRetryOptions struct {
+	InitialBackoff time.Duration
+	MaxBackoff     time.Duration
+	AttemptTimeout time.Duration
+	OnError        func(err error, nextBackoff time.Duration)
+}
+
+// RegisterDeploymentWithRetry calls RegisterDeployment with doubling backoff until it succeeds
+// or ctx is cancelled. It returns nil immediately when adminURL or advertiseURL is blank.
+func RegisterDeploymentWithRetry(ctx context.Context, client *http.Client, adminURL, advertiseURL string, opts RegisterRetryOptions) error {
+	if strings.TrimSpace(adminURL) == "" || strings.TrimSpace(advertiseURL) == "" {
+		return nil
+	}
+	backoff := opts.InitialBackoff
+	if backoff <= 0 {
+		backoff = defaultRegisterInitialBackoff
+	}
+	maxBackoff := opts.MaxBackoff
+	if maxBackoff <= 0 {
+		maxBackoff = defaultRegisterMaxBackoff
+	}
+	attemptTimeout := opts.AttemptTimeout
+	if attemptTimeout <= 0 {
+		attemptTimeout = defaultRegisterAttemptTimeout
+	}
+	for {
+		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		err := RegisterDeployment(attemptCtx, client, adminURL, advertiseURL)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		if opts.OnError != nil {
+			opts.OnError(err, backoff)
+		}
+		timer := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		backoff = min(2*backoff, maxBackoff)
+	}
+}
 
 // RegisterDeployment registers advertiseURL with the Restate admin deployments endpoint.
 func RegisterDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
