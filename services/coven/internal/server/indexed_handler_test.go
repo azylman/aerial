@@ -248,9 +248,9 @@ func TestNewTranscriptsIndexedHandler(t *testing.T) {
 				if bus.publishedSubject != tc.wantSubject {
 					t.Fatalf("published subject = %q, want %q", bus.publishedSubject, tc.wantSubject)
 				}
-				args, ok := bus.publishedData.(pubsub.CovenExtractJobArgs)
+				args, ok := bus.publishedData.(CovenExtractJobArgs)
 				if !ok {
-					t.Fatalf("expected pubsub.CovenExtractJobArgs, got %T", bus.publishedData)
+					t.Fatalf("expected CovenExtractJobArgs, got %T", bus.publishedData)
 				}
 				if args.Agent != tc.stack || args.ThreadID != tc.threadID {
 					t.Fatalf("published args = %+v, want Agent=%q ThreadID=%q", args, tc.stack, tc.threadID)

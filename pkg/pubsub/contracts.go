@@ -3,7 +3,6 @@ package pubsub
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -189,42 +188,6 @@ type TurnCompletedEvent struct {
 	TotalTokens    int       `json:"total_tokens,omitempty"`
 }
 
-// CovenExtractJobArgs contains arguments for coalesced Coven thread fact extraction.
-type CovenExtractJobArgs struct {
-	Agent     string `json:"agent,omitempty"`
-	Stack     string `json:"stack,omitempty"`
-	ThreadID  string `json:"thread_id"`
-	SessionID string `json:"session_id,omitempty"`
-}
-
-// EffectiveAgent returns the active agent identifier, falling back to Stack or "aerial".
-func (a CovenExtractJobArgs) EffectiveAgent() string {
-	return strutil.FirstNonEmpty(a.Agent, a.Stack, defaultAgent)
-}
-
-// ProsperaReportJobArgs contains arguments for post-call report generation jobs.
-type ProsperaReportJobArgs struct {
-	CallID string `json:"call_id"`
-}
-
-// ProsperaVoicemailJobArgs contains arguments for voicemail transcription and notification jobs.
-type ProsperaVoicemailJobArgs struct {
-	CallID       string `json:"call_id"`
-	RecordingSID string `json:"recording_sid,omitempty"`
-	RecordingURL string `json:"recording_url"`
-	DurationSec  int    `json:"duration_sec,omitempty"`
-}
-
-// ProsperaSMSJobArgs contains arguments for inbound SMS processing and routing jobs.
-type ProsperaSMSJobArgs struct {
-	MessageSID    string   `json:"message_sid"`
-	FromNumber    string   `json:"from_number"`
-	ToNumber      string   `json:"to_number"`
-	Body          string   `json:"body"`
-	MediaURLs     []string `json:"media_urls,omitempty"`
-	RelatedCallID string   `json:"related_call_id,omitempty"`
-}
-
 // HaroOneShotJobArgs contains arguments for durable one-shot scheduled execution jobs.
 type HaroOneShotJobArgs struct {
 	ID       string    `json:"id,omitempty"`
@@ -272,7 +235,9 @@ func cleanSubjectToken(token string) string {
 	return t
 }
 
-func sanitizeToken(token string) string {
+// SanitizeToken normalizes an untrusted value into a hyphen-delimited NATS subject token.
+// Empty or symbol-only inputs become "unknown".
+func SanitizeToken(token string) string {
 	t := strings.ReplaceAll(cleanSubjectToken(token), ".", "-")
 	var b strings.Builder
 	b.Grow(len(t))
@@ -295,11 +260,11 @@ func sanitizeToken(token string) string {
 
 // SubjectTranscriptsStepsForAgent returns the step-batch subject for a specific agent and session.
 func SubjectTranscriptsStepsForAgent(agent, sessionID string) string {
-	cleanAgent := sanitizeToken(agent)
+	cleanAgent := SanitizeToken(agent)
 	if cleanAgent == unknownSubjectToken {
 		cleanAgent = defaultAgent
 	}
-	return SubjectTranscriptsStepsPrefix + cleanAgent + "." + sanitizeToken(sessionID)
+	return SubjectTranscriptsStepsPrefix + cleanAgent + "." + SanitizeToken(sessionID)
 }
 
 // ParseTranscriptsStepsSubject extracts the agent and session ID from an aerial transcripts steps subject.
@@ -320,50 +285,6 @@ func ParseTranscriptsStepsSubject(subject string) (agent, sessionID string, ok b
 		return "", "", false
 	}
 	return "", tokens[3], true
-}
-
-// SubjectCovenExtractCoalescedForAgent returns the coalesced extraction subject scoped by agent.
-func SubjectCovenExtractCoalescedForAgent(agent, threadID string) string {
-	a := sanitizeToken(agent)
-	if a == unknownSubjectToken {
-		a = defaultAgent
-	}
-	t := strings.TrimSpace(threadID)
-	if t != ">" && t != "*" {
-		t = sanitizeToken(t)
-	}
-	return fmt.Sprintf("aerial.coalesced.coven_extract.%s.%s", a, t)
-}
-
-// CardSyncPoke is a lightweight wakeup signal on aerial.coalesced.cards.<agent>.<card_key>
-// instructing eri's unified card consumer to resolve and sync the card's current
-// state from Postgres or Vanadis.
-type CardSyncPoke struct {
-	CardKey         string `json:"card_key"`
-	Agent           string `json:"agent,omitempty"`
-	ChannelID       string `json:"channel_id,omitempty"`
-	BuildID         string `json:"build_id,omitempty"`
-	LegacyMessageID string `json:"legacy_message_id,omitempty"`
-	Source          string `json:"source,omitempty"`
-}
-
-func normalizeCardAgent(agentName string) string {
-	cleanAgent := strings.ToLower(sanitizeToken(agentName))
-	if cleanAgent == unknownSubjectToken {
-		return defaultAgent
-	}
-	return cleanAgent
-}
-
-// CardSyncSubject returns the agent-scoped coalesced NATS subject for a card key,
-// sanitizing the agent and card key into safe NATS subject tokens.
-func CardSyncSubject(agentName, cardKey string) string {
-	return SubjectAerialCoalescedCardsPrefix + normalizeCardAgent(agentName) + "." + SanitizeSubjectToken(cardKey)
-}
-
-// CardSyncWildcard returns the per-agent wildcard subject for coalesced card sync pokes.
-func CardSyncWildcard(agentName string) string {
-	return SubjectAerialCoalescedCardsPrefix + normalizeCardAgent(agentName) + ".>"
 }
 
 // NakBackoff returns the redelivery delay for a message that failed on its

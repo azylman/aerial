@@ -72,11 +72,11 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 
 	type receivedPoke struct {
 		subject string
-		poke    pubsub.CardSyncPoke
+		poke    cards.CardSyncPoke
 	}
 	pokeCh := make(chan receivedPoke, 8)
-	sub, err := memBus.Subscribe(context.Background(), pubsub.CardSyncWildcard("aerial"), "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
-		var poke pubsub.CardSyncPoke
+	sub, err := memBus.Subscribe(context.Background(), cards.CardSyncWildcard("aerial"), "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
+		var poke cards.CardSyncPoke
 		if unmarshalErr := json.Unmarshal(msg.Data(), &poke); unmarshalErr != nil {
 			return unmarshalErr
 		}
@@ -88,7 +88,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
 
-	wantSubject := pubsub.CardSyncSubject("aerial", "turn:abc")
+	wantSubject := cards.CardSyncSubject("aerial", "turn:abc")
 	expectPoke := func(label, wantSource string) {
 		t.Helper()
 		select {
@@ -246,8 +246,8 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	if subsAfterLive != 1 {
 		t.Fatalf("subCount with live session = %d, want 1", subsAfterLive)
 	}
-	if lastSubj != pubsub.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
-		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, pubsub.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
+	if lastSubj != cards.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
+		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, cards.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
 	}
 	stopLive()
 	recBus.mu.Lock()
