@@ -4,10 +4,9 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "httpkit",
     srcs = [
-        "config_dsn.go",
+        "config_path.go",
         "coverage.go",
         "httpkit.go",
-        "mcp.go",
         "metrics.go",
         "reload.go",
         "service.go",
@@ -17,18 +16,16 @@ go_library(
     deps = [
         "//pkg/tracing",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
-        "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],
 )
 
 go_test(
     name = "httpkit_test",
     srcs = [
-        "config_dsn_test.go",
+        "config_path_test.go",
         "coverage_test.go",
         "goleak_test.go",
         "httpkit_test.go",
-        "mcp_test.go",
         "metrics_test.go",
         "reload_test.go",
         "service_test.go",
@@ -37,7 +34,5 @@ go_test(
     deps = [
         "//pkg/hermetictest",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
-        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
-        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
     ],
 )

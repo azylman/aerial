@@ -13,6 +13,7 @@ go_library(
         "//pkg/agent",
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/pgutil",
         "//pkg/pubsub",
         "//pkg/strutil",
         "//pkg/tracing",

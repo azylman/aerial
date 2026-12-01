@@ -10,6 +10,7 @@ go_library(
         "//pkg/docketwire",
         "//pkg/httpkit",
         "//pkg/ollama",
+        "//pkg/pgutil",
         "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )

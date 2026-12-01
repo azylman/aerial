@@ -1,4 +1,4 @@
-package mcpkit
+package client
 
 import (
 	"context"
@@ -30,7 +30,7 @@ type testMCPServer struct {
 func newTestMCPServer(t *testing.T) *testMCPServer {
 	t.Helper()
 	ts := &testMCPServer{srv: mcp.NewServer(&mcp.Implementation{Name: "test-mcp", Version: "1.0"}, nil)}
-	mcp.AddTool(ts.srv, &mcp.Tool{Name: "echo", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(ts.srv, &mcp.Tool{Name: "echo"}, func(_ context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
 		content := make([]mcp.Content, 0, len(args.Parts))
 		for _, p := range args.Parts {
 			content = append(content, &mcp.TextContent{Text: p})
@@ -243,7 +243,7 @@ func TestClientListTools(t *testing.T) {
 func TestClientWithHeaders(t *testing.T) {
 	t.Parallel()
 	srv := mcp.NewServer(&mcp.Implementation{Name: "hdr-mcp", Version: "1.0"}, nil)
-	mcp.AddTool(srv, &mcp.Tool{Name: "ping", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, _ partsArgs) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "ping"}, func(_ context.Context, _ *mcp.CallToolRequest, _ partsArgs) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "pong"}}}, nil, nil
 	})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
@@ -335,7 +335,7 @@ func TestClientCallTool_DeadlineKeepsSessionAndReturnsPromptly(t *testing.T) {
 			return next(ctx, method, req)
 		}
 	})
-	mcp.AddTool(srv, &mcp.Tool{Name: "stall", InputSchema: InputSchema[partsArgs]()}, func(ctx context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(srv, &mcp.Tool{Name: "stall"}, func(ctx context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
 		if len(args.Parts) > 0 && args.Parts[0] == "slow" {
 			select {
 			case <-unblock:
@@ -438,7 +438,7 @@ func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
 					return next(ctx, method, req)
 				}
 			})
-			mcp.AddTool(srv, &mcp.Tool{Name: "echo", InputSchema: InputSchema[partsArgs]()}, func(_ context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
+			mcp.AddTool(srv, &mcp.Tool{Name: "echo"}, func(_ context.Context, _ *mcp.CallToolRequest, args partsArgs) (*mcp.CallToolResult, any, error) {
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: strings.Join(args.Parts, "\n")}}}, nil, nil
 			})
 			handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)

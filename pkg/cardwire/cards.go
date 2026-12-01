@@ -1,4 +1,5 @@
-package eriwire
+// Package cardwire holds the wire types for Discord progress cards and checklist handoffs.
+package cardwire
 
 import (
 	"errors"

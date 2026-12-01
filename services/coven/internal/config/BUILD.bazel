@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/pgutil",
         "//pkg/strutil",
         "@in_gopkg_yaml_v3//:go_default_library",
     ],
