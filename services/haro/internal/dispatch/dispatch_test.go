@@ -22,7 +22,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/eriwire"
-	"github.com/azylman/aerial/pkg/restateingress"
 )
 
 // spanRecorder captures every span ended through the global provider; tests filter by trace id.
@@ -167,7 +166,14 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			wantPath: "/ThreadSession/ch-123/Enqueue", wantIdempotency: "prompt:ch-123:msg-abc", wantStatus: "accepted", wantChannelID: "ch-123",
 		},
 		{
-			name: "restate custom agent from dispatcher and empty body", target: restate("agent-alpha"), status: http.StatusOK,
+			name: "restate struct literal without http client", target: dispatcherTarget{brain: "http://eri:8080", restate: dispatchServerURL, agent: "aerial", nilClient: true}, status: http.StatusOK,
+			body:     `{"status":"accepted","channel_id":"ch-lit","message_id":"msg-lit"}`,
+			req:      PromptDispatchRequest{ChannelID: "ch-lit", MessageID: "msg-lit", Prompt: "hello literal"},
+			wantPath: "/ThreadSession/ch-lit/Enqueue", wantIdempotency: "prompt:ch-lit:msg-lit", wantStatus: "accepted", wantChannelID: "ch-lit",
+		},
+		{
+			name: "restate custom agent from dispatcher and empty json object", target: restate("agent-alpha"), status: http.StatusOK,
+			body:     `{}`,
 			req:      PromptDispatchRequest{ChannelID: "ch-456", MessageID: "msg-456", Prompt: "hello alpha"},
 			wantPath: "/ThreadSession-agent-alpha/ch-456/Enqueue", wantIdempotency: "prompt:ch-456:msg-456", wantStatus: "accepted", wantChannelID: "ch-456",
 		},
@@ -193,14 +199,14 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			wantErr: "restate prompt dispatch error (500): something went wrong in restate",
 		},
 		{
-			name: "restate error response fallback field", target: restate("aerial"), status: http.StatusBadRequest, body: `{"error":"invalid prompt"}`,
+			name: "restate bad request 400 is terminal", target: restate("aerial"), status: http.StatusBadRequest, body: `{"message":"invalid prompt"}`,
 			req: PromptDispatchRequest{ChannelID: "ch-err-2", MessageID: "msg-err-2", Prompt: "trigger err 2"}, wantPath: "/ThreadSession/ch-err-2/Enqueue",
 			wantErr: "restate prompt dispatch error (400): invalid prompt", wantCode: 400,
 		},
 		{
-			name: "restate throttled 429 stays retryable", target: restate("aerial"), status: http.StatusTooManyRequests, body: `slow down`,
+			name: "restate throttled 429 stays retryable", target: restate("aerial"), status: http.StatusTooManyRequests, body: `{"message":"slow down"}`,
 			req: PromptDispatchRequest{ChannelID: "ch-429", MessageID: "msg-429", Prompt: "throttled"}, wantPath: "/ThreadSession/ch-429/Enqueue",
-			wantErr: "restate prompt dispatch returned HTTP 429: slow down",
+			wantErr: "restate prompt dispatch error (429): slow down",
 		},
 		{
 			name: "restate not found 404 is terminal", target: restate("aerial"), status: http.StatusNotFound, body: `{"message":"service not found"}`,
@@ -208,14 +214,19 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			wantErr: "restate prompt dispatch error (404): service not found", wantCode: 404,
 		},
 		{
-			name: "restate raw status error", target: restate("aerial"), status: http.StatusBadGateway, body: `bad gateway upstream`,
+			name: "restate empty message 502 stays retryable", target: restate("aerial"), status: http.StatusBadGateway, body: `{}`,
+			req: PromptDispatchRequest{ChannelID: "ch-err-empty", MessageID: "msg-err-empty", Prompt: "trigger empty 502"}, wantPath: "/ThreadSession/ch-err-empty/Enqueue",
+			wantErr: "restate prompt dispatch returned HTTP 502:",
+		},
+		{
+			name: "restate non-json error body stays retryable", target: restate("aerial"), status: http.StatusBadGateway, body: `bad gateway upstream`,
 			req: PromptDispatchRequest{ChannelID: "ch-err-3", MessageID: "msg-err-3", Prompt: "trigger err 3"}, wantPath: "/ThreadSession/ch-err-3/Enqueue",
-			wantErr: "restate prompt dispatch returned HTTP 502: bad gateway upstream",
+			wantErr: "failed to unmarshal error response",
 		},
 		{
 			name: "restate invalid json on 200", target: restate("aerial"), status: http.StatusOK, body: `invalid-json`,
 			req: PromptDispatchRequest{ChannelID: "ch-inv", MessageID: "msg-inv", Prompt: "inv"}, wantPath: "/ThreadSession/ch-inv/Enqueue",
-			wantErr: "failed to parse prompt dispatch restate response",
+			wantErr: "failed to unmarshal response data",
 		},
 	}
 	for _, tc := range tests {
@@ -273,7 +284,7 @@ func TestHTTPPromptDispatcherDispatch(t *testing.T) {
 			wantPath: "/DispatchSession/sess-custom/Enqueue", wantIdempotency: "disp-1", wantStatus: "accepted", wantDispatchID: "disp-1",
 		},
 		{
-			name: "restate fallback session key from id agent-alpha", target: restate("agent-alpha"), status: http.StatusOK,
+			name: "restate fallback session key from id agent-alpha", target: restate("agent-alpha"), status: http.StatusOK, body: `{}`,
 			req:      eriwire.BrainDispatchRequest{ID: "disp-2", Source: "vanadis", Prompt: "build chunk"},
 			wantPath: "/DispatchSession-agent-alpha/dispatch-disp-2/Enqueue", wantIdempotency: "disp-2", wantStatus: "accepted", wantDispatchID: "disp-2",
 		},
@@ -306,7 +317,7 @@ func TestHTTPPromptDispatcherDispatch(t *testing.T) {
 			name: "restate invalid json on 200", target: restate("aerial"), status: http.StatusOK, body: `not-json`,
 			req:      eriwire.BrainDispatchRequest{ID: "disp-bad-json", Source: "heartbeat", Prompt: "bad json"},
 			wantPath: "/DispatchSession/dispatch-disp-bad-json/Enqueue", wantIdempotency: "disp-bad-json",
-			wantErr: "failed to parse dispatch restate response",
+			wantErr: "failed to unmarshal response data",
 		},
 	}
 	for _, tc := range tests {
@@ -404,8 +415,6 @@ func TestRestateRequestError(t *testing.T) {
 		err     error
 		wantErr string
 	}{
-		{name: "http error with message", err: &restateingress.HTTPError{Status: 409, Message: "conflict", Body: `{"message":"conflict"}`}, wantErr: "restate dispatch error (409): conflict"},
-		{name: "http error without message", err: &restateingress.HTTPError{Status: 502, Body: "bad gateway"}, wantErr: "restate dispatch returned HTTP 502: bad gateway"},
 		{name: "url parse error", err: &url.Error{Op: "parse", URL: "http://bad host", Err: errors.New("invalid character in host name")}, wantErr: `failed to create http request: parse "http://bad host": invalid character in host name`},
 		{name: "transport error", err: &url.Error{Op: "Post", URL: "http://restate:8080", Err: errors.New("connection refused")}, wantErr: `dispatch failed: Post "http://restate:8080": connection refused`},
 		{name: "read error", err: errors.New("simulated read failure"), wantErr: "failed to read response body: simulated read failure"},
