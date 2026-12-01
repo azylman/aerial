@@ -247,6 +247,37 @@ func TestBuildEvalJob_AgyMountsOAuthTokenFile(t *testing.T) {
 	assertSecretVolumeItem(t, podSpec.Volumes, "agy-auth", "eval-runner-auth", "ANTIGRAVITY_OAUTH_TOKEN", "antigravity-oauth-token")
 }
 
+func TestBuildEvalJob_MuseMountsAuthJSONFile(t *testing.T) {
+	t.Parallel()
+
+	req := model.RunRequest{
+		RunID:          "crucible-muse-control",
+		Engine:         "muse",
+		Mode:           "control",
+		Model:          "muse-default",
+		Spec:           "evals/specs/spec-04-crucible/requirements.md",
+		TimeoutSeconds: 1800,
+	}
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+
+	podSpec := job.Spec.Template.Spec
+	runner := podSpec.Containers[0]
+	for _, e := range runner.Env {
+		if e.Name == "MUSE_API_KEY" || e.Name == "CLAUDE_CODE_OAUTH_TOKEN" {
+			t.Fatalf("muse engine must not inject secret env var %s", e.Name)
+		}
+	}
+	if !slices.Contains(runner.Args, "--auth-file") || !slices.Contains(runner.Args, "/secrets/muse-auth.json") {
+		t.Fatalf("expected --auth-file /secrets/muse-auth.json in args, got %v", runner.Args)
+	}
+	assertReadOnlyMount(t, runner.VolumeMounts, "muse-auth", "/secrets")
+	assertSecretVolumeItem(t, podSpec.Volumes, "muse-auth", "eval-runner-auth", "MUSE_AUTH_JSON", "muse-auth.json")
+}
+
 func assertReadOnlyMount(t *testing.T, mounts []corev1.VolumeMount, name, mountPath string) {
 	t.Helper()
 	for _, m := range mounts {

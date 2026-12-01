@@ -24,10 +24,14 @@ const (
 	runnerContainerName  = "runner"
 	engineAgy            = "agy"
 	engineCodex          = "codex"
+	engineMuse           = "muse"
+	secretAuthMountDir   = "/secrets"
 	agyAuthSecretKey     = "ANTIGRAVITY_OAUTH_TOKEN"
-	agyAuthMountDir      = "/secrets"
 	agyAuthFilename      = "antigravity-oauth-token"
-	agyAuthFilePath      = agyAuthMountDir + "/" + agyAuthFilename
+	agyAuthFilePath      = secretAuthMountDir + "/" + agyAuthFilename
+	museAuthSecretKey    = "MUSE_AUTH_JSON"
+	museAuthFilename     = "muse-auth.json"
+	museAuthFilePath     = secretAuthMountDir + "/" + museAuthFilename
 	volumeShare          = "share"
 	postgresDBName       = "pulse"
 	restateDataDir       = "/restate-data"
@@ -51,7 +55,28 @@ const (
 
 var engineSecretKey = map[string]string{
 	"claude": "CLAUDE_CODE_OAUTH_TOKEN",
-	"muse":   "MUSE_API_KEY",
+}
+
+type secretAuthFile struct {
+	volumeName string
+	secretKey  string
+	filename   string
+	filePath   string
+}
+
+var engineAuthFiles = map[string]secretAuthFile{
+	engineAgy: {
+		volumeName: "agy-auth",
+		secretKey:  agyAuthSecretKey,
+		filename:   agyAuthFilename,
+		filePath:   agyAuthFilePath,
+	},
+	engineMuse: {
+		volumeName: "muse-auth",
+		secretKey:  museAuthSecretKey,
+		filename:   museAuthFilename,
+		filePath:   museAuthFilePath,
+	},
 }
 
 // JobTemplateConfig holds static, operator-configured defaults for eval Jobs.
@@ -140,13 +165,13 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 		})
 		volumes = append(volumes, hostPathVolume("codex-auth", cfg.CodexHostPath, corev1.HostPathDirectory))
 	}
-	if req.Engine == engineAgy {
+	if authFile, ok := engineAuthFiles[req.Engine]; ok {
 		runnerMounts = append(runnerMounts, corev1.VolumeMount{
-			Name:      "agy-auth",
-			MountPath: agyAuthMountDir,
+			Name:      authFile.volumeName,
+			MountPath: secretAuthMountDir,
 			ReadOnly:  true,
 		})
-		volumes = append(volumes, secretFileVolume("agy-auth", cfg.AuthSecretName, agyAuthSecretKey, agyAuthFilename))
+		volumes = append(volumes, secretFileVolume(authFile.volumeName, cfg.AuthSecretName, authFile.secretKey, authFile.filename))
 	}
 
 	var nodeSelector map[string]string
@@ -241,8 +266,8 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 	if req.Engine == engineCodex {
 		evalArgs = append(evalArgs, "--auth-rw-dir", "/data/codex")
 	}
-	if req.Engine == engineAgy {
-		evalArgs = append(evalArgs, "--auth-file", agyAuthFilePath)
+	if authFile, ok := engineAuthFiles[req.Engine]; ok {
+		evalArgs = append(evalArgs, "--auth-file", authFile.filePath)
 	}
 
 	if req.Grader == "" {
