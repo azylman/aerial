@@ -952,3 +952,55 @@ func TestJetStreamBus_WorkQueueMigrationAndRecovery(t *testing.T) {
 		t.Errorf("recreated consumer policy %v, want deliver all", info.Config.DeliverPolicy)
 	}
 }
+
+func TestJSSubscription_UnsubscribeDrainsInFlightHandler(t *testing.T) {
+	t.Parallel()
+
+	bus := newServerBus(t)
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	finished := make(chan struct{})
+
+	sub, err := bus.Subscribe(t.Context(), "aerial.events.drain.test", "drain-test-consumer", func(_ context.Context, msg Message) error {
+		close(entered)
+		<-release
+		ackErr := msg.Ack()
+		close(finished)
+		return ackErr
+	})
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	if err = bus.Publish(t.Context(), "aerial.events.drain.test", "drain-1", map[string]string{"ok": "yes"}); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	<-entered
+
+	unsubDone := make(chan error, 1)
+	go func() {
+		unsubDone <- sub.Unsubscribe()
+	}()
+
+	select {
+	case err = <-unsubDone:
+		t.Fatalf("Unsubscribe returned before in-flight handler finished (err=%v)", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(release)
+	<-finished
+	if err = <-unsubDone; err != nil {
+		t.Fatalf("Unsubscribe = %v, want nil", err)
+	}
+
+	// Verify drainTimeout bounds Unsubscribe when done is never closed.
+	stuck := &jsSubscription{
+		stop:         make(chan struct{}),
+		done:         make(chan struct{}),
+		drainTimeout: 20 * time.Millisecond,
+	}
+	if err = stuck.Unsubscribe(); err != nil {
+		t.Fatalf("stuck.Unsubscribe = %v, want nil", err)
+	}
+}
