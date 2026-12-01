@@ -78,7 +78,7 @@ type fakeCrucibleCluster struct {
 	failMutations       bool
 	failDelete          bool
 	failPublish         bool
-	restartDelay        time.Duration
+	redispatchDelay     time.Duration
 }
 
 func newFakeCrucibleCluster() *fakeCrucibleCluster {
@@ -151,16 +151,7 @@ func (h *fakeReplicaHandle) shutdown() {
 	h.srv.Close()
 }
 
-func (c *fakeCrucibleCluster) startReplica(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
-	c.mu.Lock()
-	delay := c.restartDelay
-	c.mu.Unlock()
-	if delay > 0 {
-		if !waitContext(ctx, delay) {
-			return nil, ctx.Err()
-		}
-	}
-
+func (c *fakeCrucibleCluster) startReplica(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
 	srv := httptest.NewServer(c.newMux())
 	client := srv.Client()
 	client.Timeout = 2 * time.Second
@@ -683,6 +674,7 @@ func depsSatisfied(rel *fakeCrucibleRelease, st *fakeCrucibleStep) bool {
 
 func (c *fakeCrucibleCluster) redispatchRunningSteps(rel *fakeCrucibleRelease) {
 	c.mu.Lock()
+	delay := c.redispatchDelay
 	var steps []*fakeCrucibleStep
 	for _, id := range rel.order {
 		st := rel.steps[id]
@@ -693,7 +685,12 @@ func (c *fakeCrucibleCluster) redispatchRunningSteps(rel *fakeCrucibleRelease) {
 	c.mu.Unlock()
 
 	for _, st := range steps {
-		go c.sendDispatch(rel, st)
+		go func(step *fakeCrucibleStep) {
+			if delay > 0 {
+				waitContext(c.reqCtx, delay)
+			}
+			c.sendDispatch(rel, step)
+		}(st)
 	}
 }
 
@@ -994,7 +991,7 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 	require.Error(t, sr.ensureEventBus(t.Context(), "test"))
 	require.Error(t, sr.waitAllDispatches(cancelledCtx, "/missing"))
 	require.Error(t, sr.waitReleaseStatus(cancelledCtx, "http://127.0.0.1:1", "rel-1", statusCompleted))
-	_, _, _, err = sr.waitFirstOfPair(cancelledCtx, "1", "/p1", "2", "/p2")
+	_, _, err = sr.waitExactlyOneOf(cancelledCtx, []repoCandidate{{id: "1", path: "/p1"}, {id: "2", path: "/p2"}})
 	require.Error(t, err)
 
 	require.Error(t, assertSameIdempotencyKey(nil))
@@ -1074,7 +1071,7 @@ func TestHelpers_ErrorPaths(t *testing.T) {
 	defer closeQuietly(srDel.cb)
 	_, _, err = srDel.runR2(t.Context())
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "delete pending step C failed")
+	require.Contains(t, err.Error(), "delete pending step B with dependent C")
 }
 
 func TestScenarios_BusStartAndCreateErrors(t *testing.T) {

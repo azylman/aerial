@@ -37,7 +37,7 @@ func TestR4_FailsOnIdempotencyKeyDrift(t *testing.T) {
 func TestR6_FailsWhenCrashRecoveryExceedsSLA(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
-	cluster.restartDelay = 120 * time.Millisecond
+	cluster.redispatchDelay = 120 * time.Millisecond
 
 	scale := fastScale()
 	scale.CrashRecoveryMaxWait = 60 * time.Millisecond
@@ -53,7 +53,8 @@ func TestR6_FailsWhenCrashRecoveryExceedsSLA(t *testing.T) {
 
 	_, _, err = sr.runR6(t.Context())
 	require.Error(t, err)
-	require.Contains(t, err.Error(), "mid-dispatch crash recovery took")
+	require.Contains(t, err.Error(), "wait /r6/mid-a dispatch")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestStartTwoReplicasBehindProxy_StartErrors(t *testing.T) {
@@ -162,7 +163,36 @@ func TestR5_StopErrorFails(t *testing.T) {
 	_, _, err = srHang.runR5(t.Context())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "timed out")
+
+	// Also verify R5 catches an unclean exit status on SIGTERM via Wait().
+	waitCluster := newFakeCrucibleCluster()
+	var waitCalls atomic.Int32
+	srWaitErr, err := newSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/crucible",
+		CmdRunner:  &fakeCmdRunner{},
+		Publisher:  waitCluster,
+		Scale:      fastScale(),
+		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			h, startErr := waitCluster.startReplica(ctx, cfg)
+			if startErr != nil {
+				return nil, startErr
+			}
+			if waitCalls.Add(1) == 1 {
+				return &waitErrHandle{ProcessHandle: h}, nil
+			}
+			return h, nil
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srWaitErr.cb)
+	_, _, err = srWaitErr.runR5(t.Context())
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "unclean exit on SIGTERM")
 }
+
+type waitErrHandle struct{ ProcessHandle }
+
+func (*waitErrHandle) Wait() error { return errors.New("signal: terminated") }
 
 type stopHangHandle struct{ ProcessHandle }
 
@@ -229,17 +259,17 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "repo=web dispatch took")
 
-	// 2. waitFirstOfPair when path2 dispatches first.
+	// 2. waitExactlyOneOf when path2 dispatches first.
 	req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, srR3.cb.URL()+"/pair-2", http.NoBody)
 	require.NoError(t, reqErr)
 	resp, doErr := srR3.cfg.HTTPClient.Do(req)
 	require.NoError(t, doErr)
 	require.NoError(t, resp.Body.Close())
-	firstID, secondID, secondPath, pairErr := srR3.waitFirstOfPair(t.Context(), "id1", "/pair-1", "id2", "/pair-2")
+	holder, waiters, pairErr := srR3.waitExactlyOneOf(t.Context(), []repoCandidate{{id: "id1", path: "/pair-1"}, {id: "id2", path: "/pair-2"}})
 	require.NoError(t, pairErr)
-	require.Equal(t, "id2", firstID)
-	require.Equal(t, "id1", secondID)
-	require.Equal(t, "/pair-1", secondPath)
+	require.Equal(t, "id2", holder.id)
+	require.Len(t, waiters, 1)
+	require.Equal(t, "id1", waiters[0].id)
 
 	// 3. startTwoReplicasBehindProxy with non-loopback AdvertiseHost.
 	srNonLoop, err := newSuiteRunner(t.Context(), SuiteConfig{

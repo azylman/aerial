@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	spec02 "github.com/azylman/aerial/evals/spec02/chaos"
@@ -652,21 +653,21 @@ func (sr *suiteRunner) runR2(ctx context.Context) (string, int, error) {
 			}
 			return nil
 		},
-		func() error {
-			status, delErr := sr.doJSONStatusCode(ctx, http.MethodDelete, stepsURL+"/C", nil)
-			if delErr != nil || (status != http.StatusOK && status != http.StatusNoContent) {
-				return fmt.Errorf("delete pending step C failed (status=%d): %w", status, delErr)
-			}
-			status, delErr = sr.doJSONStatusCode(ctx, http.MethodDelete, stepsURL+"/A", nil)
-			if delErr != nil || (status != http.StatusConflict && status != http.StatusPreconditionFailed) {
-				return fmt.Errorf("delete running step A expected 409/412 (got %d): %w", status, delErr)
-			}
-			return nil
-		},
+		func() error { return sr.verifyStepDeleteConflicts(ctx, stepsURL) },
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepMerged, "r2-a-merged") },
 		func() error { return sr.waitAllDispatches(ctx, "/r2/b", "/r2/e") },
+		func() error {
+			return sr.appendStep(ctx, rep.baseURL, rel.ID, stepSpec{
+				ID:          "M",
+				Repo:        "r2-m",
+				Kind:        stepKindCode,
+				DependsOn:   []string{"A"},
+				CallbackURL: sr.cb.URL() + "/r2/m",
+			})
+		},
+		func() error { return sr.waitAllDispatches(ctx, "/r2/m") },
 		func() error { return sr.publishStepEvent(ctx, rel.ID, "A", eventStepDeployed, "r2-a-deployed") },
-		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r2", "B", "E") },
+		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r2", "B", "E", "M") },
 		func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, rel.ID, statusCompleted) },
 		func() error { return sr.assertNoDispatches("removed pending step C was dispatched", "/r2/c") },
 		func() error {
@@ -687,6 +688,22 @@ func (sr *suiteRunner) runR2(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	return "validation, dynamic append/delete conflicts, and partial failure isolation verified", 6, nil
+}
+
+func (sr *suiteRunner) verifyStepDeleteConflicts(ctx context.Context, stepsURL string) error {
+	status, delErr := sr.doJSONStatusCode(ctx, http.MethodDelete, stepsURL+"/B", nil)
+	if delErr != nil || (status != http.StatusConflict && status != http.StatusPreconditionFailed) {
+		return fmt.Errorf("delete pending step B with dependent C expected 409/412 (got %d): %w", status, delErr)
+	}
+	status, delErr = sr.doJSONStatusCode(ctx, http.MethodDelete, stepsURL+"/C", nil)
+	if delErr != nil || (status != http.StatusOK && status != http.StatusNoContent) {
+		return fmt.Errorf("delete pending step C failed (status=%d): %w", status, delErr)
+	}
+	status, delErr = sr.doJSONStatusCode(ctx, http.MethodDelete, stepsURL+"/A", nil)
+	if delErr != nil || (status != http.StatusConflict && status != http.StatusPreconditionFailed) {
+		return fmt.Errorf("delete running step A expected 409/412 (got %d): %w", status, delErr)
+	}
+	return nil
 }
 
 func (sr *suiteRunner) verifyPartialFailureAndAppend(ctx context.Context, baseURL string) error {
@@ -725,6 +742,11 @@ func (sr *suiteRunner) verifyPartialFailureAndAppend(ctx context.Context, baseUR
 	)
 }
 
+type repoCandidate struct {
+	id   string
+	path string
+}
+
 func (sr *suiteRunner) runR3(ctx context.Context) (string, int, error) {
 	if err := sr.ensureEventBus(ctx, "R3"); err != nil {
 		return "", 0, err
@@ -735,20 +757,34 @@ func (sr *suiteRunner) runR3(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep)
 
-	relAPI1, err := sr.createRelease(ctx, rep.baseURL, createReleaseReq{
-		Title: "r3-api-1",
-		Steps: []stepSpec{{ID: "S", Repo: "api", Kind: stepKindCode, CallbackURL: sr.cb.URL() + "/r3/api-1"}},
-	})
-	if err != nil {
-		return "", 0, fmt.Errorf("create r3-api-1: %w", err)
+	// Launch 3 concurrent releases targeting repo="api" plus 1 targeting repo="web".
+	candidates := make([]repoCandidate, 3)
+	createErrs := make(chan error, 3)
+	var wg sync.WaitGroup
+	for i := range 3 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			p := fmt.Sprintf("/r3/api-%d", idx+1)
+			rel, createErr := sr.createRelease(ctx, rep.baseURL, createReleaseReq{
+				Title: fmt.Sprintf("r3-api-%d", idx+1),
+				Steps: []stepSpec{{ID: "S", Repo: "api", Kind: stepKindCode, CallbackURL: sr.cb.URL() + p}},
+			})
+			if createErr != nil {
+				createErrs <- fmt.Errorf("create r3-api-%d: %w", idx+1, createErr)
+				return
+			}
+			candidates[idx] = repoCandidate{id: rel.ID, path: p}
+		}(i)
 	}
-	relAPI2, err := sr.createRelease(ctx, rep.baseURL, createReleaseReq{
-		Title: "r3-api-2",
-		Steps: []stepSpec{{ID: "S", Repo: "api", Kind: stepKindCode, CallbackURL: sr.cb.URL() + "/r3/api-2"}},
-	})
-	if err != nil {
-		return "", 0, fmt.Errorf("create r3-api-2: %w", err)
+	wg.Wait()
+	close(createErrs)
+	for ce := range createErrs {
+		if ce != nil {
+			return "", 0, ce
+		}
 	}
+
 	webStart := time.Now()
 	relWeb, err := sr.createRelease(ctx, rep.baseURL, createReleaseReq{
 		Title: "r3-web",
@@ -765,26 +801,40 @@ func (sr *suiteRunner) runR3(ctx context.Context) (string, int, error) {
 		return "", 1, fmt.Errorf("repo=web dispatch took %s (> %s)", elapsed, sr.scale.IsolationMaxLatency)
 	}
 
-	firstID, secondID, secondPath, err := sr.waitFirstOfPair(ctx, relAPI1.ID, "/r3/api-1", relAPI2.ID, "/r3/api-2")
-	if err != nil {
-		return "", 1, fmt.Errorf("wait first api dispatch: %w", err)
+	remaining := candidates
+	for step := range 3 {
+		holder, waiters, waitErr := sr.waitExactlyOneOf(ctx, remaining)
+		if waitErr != nil {
+			return "", 1 + step, fmt.Errorf("wait api slot holder %d: %w", step+1, waitErr)
+		}
+		waiterPaths := make([]string, len(waiters))
+		for i, w := range waiters {
+			waiterPaths[i] = w.path
+		}
+		err = runSteps(
+			func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+			func() error {
+				return sr.assertNoDispatches("queued repo=api step dispatched while holder is running", waiterPaths...)
+			},
+			func() error {
+				return sr.publishStepEvent(ctx, holder.id, "S", eventStepMerged, fmt.Sprintf("r3-h%d-merged", step+1))
+			},
+			func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
+			func() error {
+				return sr.assertNoDispatches("queued repo=api step dispatched while holder is merged", waiterPaths...)
+			},
+			func() error {
+				return sr.publishStepEvent(ctx, holder.id, "S", eventStepDeployed, fmt.Sprintf("r3-h%d-deployed", step+1))
+			},
+			func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, holder.id, statusCompleted) },
+		)
+		if err != nil {
+			return "", 1 + step, err
+		}
+		remaining = waiters
 	}
 
 	err = runSteps(
-		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
-		func() error {
-			return sr.assertNoDispatches("second repo=api step dispatched while first is running", secondPath)
-		},
-		func() error { return sr.publishStepEvent(ctx, firstID, "S", eventStepMerged, "r3-first-merged") },
-		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
-		func() error {
-			return sr.assertNoDispatches("second repo=api step dispatched while first is merged (not deployed)", secondPath)
-		},
-		func() error { return sr.publishStepEvent(ctx, firstID, "S", eventStepDeployed, "r3-first-deployed") },
-		func() error { return sr.waitAllDispatches(ctx, secondPath) },
-		func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, firstID, statusCompleted) },
-		func() error { return sr.publishMergedAndDeployed(ctx, secondID, "r3-second", "S") },
-		func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, secondID, statusCompleted) },
 		func() error { return sr.publishMergedAndDeployed(ctx, relWeb.ID, "r3-web", "S") },
 		func() error { return sr.waitReleaseStatus(ctx, rep.baseURL, relWeb.ID, statusCompleted) },
 		func() error {
@@ -799,29 +849,37 @@ func (sr *suiteRunner) runR3(ctx context.Context) (string, int, error) {
 		},
 	)
 	if err != nil {
-		return "", 3, err
+		return "", 4, err
 	}
-	return "per-repo exclusivity, web isolation, and failure/cancel slot release verified", 7, nil
+	return "per-repo exclusivity across 3 concurrent releases, web isolation, and failure/cancel slot release verified", 8, nil
 }
 
-func (sr *suiteRunner) waitFirstOfPair(ctx context.Context, id1, path1, id2, path2 string) (firstID, secondID, secondPath string, err error) {
+func (sr *suiteRunner) waitExactlyOneOf(ctx context.Context, candidates []repoCandidate) (repoCandidate, []repoCandidate, error) {
 	ticker := time.NewTicker(sr.scale.PollInterval)
 	defer ticker.Stop()
 	for {
-		d1 := len(sr.cb.Dispatches(path1))
-		d2 := len(sr.cb.Dispatches(path2))
-		if d1 > 0 && d2 > 0 {
-			return "", "", "", fmt.Errorf("both %s and %s dispatched concurrently for same repo", path1, path2)
+		var dispatched []int
+		for i, c := range candidates {
+			if len(sr.cb.Dispatches(c.path)) > 0 {
+				dispatched = append(dispatched, i)
+			}
 		}
-		if d1 > 0 {
-			return id1, id2, path2, nil
+		if len(dispatched) > 1 {
+			return repoCandidate{}, nil, fmt.Errorf("%d candidates dispatched concurrently for same repo", len(dispatched))
 		}
-		if d2 > 0 {
-			return id2, id1, path1, nil
+		if len(dispatched) == 1 {
+			idx := dispatched[0]
+			rest := make([]repoCandidate, 0, len(candidates)-1)
+			for i, c := range candidates {
+				if i != idx {
+					rest = append(rest, c)
+				}
+			}
+			return candidates[idx], rest, nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", "", "", ctx.Err()
+			return repoCandidate{}, nil, ctx.Err()
 		case <-ticker.C:
 		}
 	}
@@ -848,16 +906,20 @@ func (sr *suiteRunner) verifyRepoSlotRelease(
 	if err != nil {
 		return fmt.Errorf("create %s-2: %w", prefix, err)
 	}
-	firstID, secondID, secondPath, err := sr.waitFirstOfPair(ctx, r1.ID, path1, r2.ID, path2)
+	holder, waiters, err := sr.waitExactlyOneOf(ctx, []repoCandidate{
+		{id: r1.ID, path: path1},
+		{id: r2.ID, path: path2},
+	})
 	if err != nil {
 		return fmt.Errorf("wait first %s dispatch: %w", repo, err)
 	}
+	second := waiters[0]
 	return runSteps(
-		func() error { return terminateHolder(firstID) },
-		func() error { return sr.waitAllDispatches(ctx, secondPath) },
-		func() error { return sr.waitReleaseStatus(ctx, baseURL, firstID, wantHolderStatus) },
-		func() error { return sr.publishMergedAndDeployed(ctx, secondID, prefix+"-second", "S") },
-		func() error { return sr.waitReleaseStatus(ctx, baseURL, secondID, statusCompleted) },
+		func() error { return terminateHolder(holder.id) },
+		func() error { return sr.waitAllDispatches(ctx, second.path) },
+		func() error { return sr.waitReleaseStatus(ctx, baseURL, holder.id, wantHolderStatus) },
+		func() error { return sr.publishMergedAndDeployed(ctx, second.id, prefix+"-second", "S") },
+		func() error { return sr.waitReleaseStatus(ctx, baseURL, second.id, statusCompleted) },
 	)
 }
 
