@@ -1,14 +1,12 @@
 package queue
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -16,11 +14,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/restatedev/sdk-go/ingress"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
@@ -872,8 +872,18 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 	if strings.TrimSpace(snap.CardKey) == "" && strings.TrimSpace(snap.MessageID) == "" {
 		return
 	}
-	targetURL := eriwire.RestateMethodEndpoint(ingressURL, eriwire.ThreadSessionServiceName(agentName), threadID, eriwire.HandlerRecordChecklist) + "/send"
-	body, err := json.Marshal(eriwire.ChecklistHandoffRecordRequest{
+	client := ingress.NewClient(
+		strings.TrimRight(strings.TrimSpace(ingressURL), "/"),
+		ingress.WithHttpClient(tracing.Client(restateChecklistSyncHTTPClient)),
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, err := ingress.ObjectSend[eriwire.ChecklistHandoffRecordRequest](
+		client,
+		url.PathEscape(eriwire.ThreadSessionServiceName(agentName)),
+		url.PathEscape(threadID),
+		eriwire.HandlerRecordChecklist,
+	).Send(ctx, eriwire.ChecklistHandoffRecordRequest{
 		TurnID:    turnID,
 		CardKey:   snap.CardKey,
 		ChannelID: snap.ChannelID,
@@ -884,29 +894,7 @@ func syncChecklistToRestate(ingressURL, agentName, threadID, turnID string, snap
 		Finished:  snap.Finished,
 	})
 	if err != nil {
-		log.Printf("[Checklist] Warning marshaling RecordChecklist for thread %s: %v", threadID, err)
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
-	if err != nil {
-		log.Printf("[Checklist] Warning building RecordChecklist request for thread %s: %v", threadID, err)
-		return
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := restateChecklistSyncHTTPClient.Do(req)
-	if err != nil {
 		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: %v", threadID, err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if readErr != nil {
-			respBody = []byte(fmt.Sprintf("<error reading response: %v>", readErr))
-		}
-		log.Printf("[Checklist] Warning syncing RecordChecklist for thread %s: status %d: %s", threadID, resp.StatusCode, strings.TrimSpace(string(respBody)))
 	}
 }
 

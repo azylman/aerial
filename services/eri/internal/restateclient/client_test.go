@@ -208,7 +208,7 @@ func runThreadSessionOperationCase(t *testing.T, tc threadSessionOpCase) {
 	}
 	client := NewRestateIngressClient(ingressURL, "aerial", httpClient)
 	if tc.nilClient {
-		client.httpClient = nil
+		client.ingress = nil
 	}
 
 	var err error
@@ -283,7 +283,7 @@ func TestRestateIngressClient_ThreadSessionOperations(t *testing.T) {
 			name:         "server returns 500 error",
 			threadID:     "th-105",
 			enqueueReq:   queue.ThreadEnqueueRequest{Prompt: "boom"},
-			serverResp:   `{"error":"server error"}`,
+			serverResp:   `{"message":"server error"}`,
 			statusCode:   http.StatusInternalServerError,
 			wantErrorSub: "restate returned status 500",
 			wantPathSub:  "/ThreadSession/th-105/Enqueue",
@@ -485,7 +485,7 @@ func TestRestateIngressClient_AskVoice(t *testing.T) {
 			agentName:    "aerial",
 			deviceKey:    "kiosk-3",
 			req:          queue.VoiceSessionRequest{Prompt: "bad", DeviceKey: "kiosk-3"},
-			serverResp:   `{"error":"failed to generate speech"}`,
+			serverResp:   `{"message":"failed to generate speech"}`,
 			statusCode:   http.StatusInternalServerError,
 			wantErrorSub: "restate returned status 500",
 			wantPathSub:  "/VoiceSession/kiosk-3/Ask",
