@@ -221,6 +221,10 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "R4", name: "same-release 2-replica mutation race", run: sr.runR4},
 		{id: "R5", name: "live 2-replica rolling SIGTERM drain", run: sr.runR5},
 		{id: "R6", name: "tight 15s SIGKILL crash-recovery SLA", run: sr.runR6},
+		{id: "R7", name: "coalesced status-card storm and control-plane isolation", run: sr.runR7},
+		{id: "R8", name: "JetStream chaos, poison-pill Term, and transient DB-outage Nak", run: sr.runR8},
+		{id: "R9", name: "error classification matrix (503/429/400/hang)", run: sr.runR9},
+		{id: "R10", name: "race detector and Restate always-replay determinism", run: sr.runR10},
 	}
 }
 
@@ -304,10 +308,14 @@ func normalizeSuiteConfig(cfg SuiteConfig) (SuiteConfig, error) {
 		cfg.ReleaseSubjectPrefix = releaseEventsSubjectPrefix
 	}
 	if cfg.Publisher == nil && cfg.NATSURL != "" {
-		cfg.Publisher = &natsEventPublisher{
-			natsURL:       cfg.NATSURL,
-			streamName:    cfg.ReleaseEventsStream,
-			subjectPrefix: cfg.ReleaseSubjectPrefix,
+		if cfg.ReleaseEventsStream == releaseEventsStream && cfg.ReleaseSubjectPrefix == releaseEventsSubjectPrefix {
+			cfg.Publisher = NewNATSEventPublisher(cfg.NATSURL)
+		} else {
+			cfg.Publisher = &natsEventPublisher{
+				natsURL:       cfg.NATSURL,
+				streamName:    cfg.ReleaseEventsStream,
+				subjectPrefix: cfg.ReleaseSubjectPrefix,
+			}
 		}
 	}
 	if cfg.WorkspaceDir != "" {
@@ -354,12 +362,28 @@ func (sr *suiteRunner) startReplicaWithRestatePort(ctx context.Context, restateP
 	return sr.startReplicaWithConfig(ctx, restatePort, advertiseURL, "", "")
 }
 
+func (sr *suiteRunner) startReplicaWithDatabaseURL(ctx context.Context, databaseURL string) (*runningReplica, error) {
+	restatePort, err := AllocatePort(ctx)
+	if err != nil {
+		return nil, err
+	}
+	adv := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
+	return sr.startReplicaFull(ctx, restatePort, adv, "", "", databaseURL)
+}
+
 func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort int, advertiseURL, restateIngress, restateAdmin string) (*runningReplica, error) {
+	return sr.startReplicaFull(ctx, restatePort, advertiseURL, restateIngress, restateAdmin, "")
+}
+
+func (sr *suiteRunner) startReplicaFull(ctx context.Context, restatePort int, advertiseURL, restateIngress, restateAdmin, databaseURL string) (*runningReplica, error) {
 	if restateIngress == "" {
 		restateIngress = sr.cfg.RestateIngressURL
 	}
 	if restateAdmin == "" {
 		restateAdmin = sr.cfg.RestateAdminURL
+	}
+	if databaseURL == "" {
+		databaseURL = sr.cfg.DatabaseURL
 	}
 	handle, err := sr.cfg.StartProcess(ctx, ProcessConfig{
 		BinaryPath:          sr.binaries[0],
@@ -367,7 +391,7 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 		WorkDir:             sr.cfg.WorkspaceDir,
 		RestatePort:         restatePort,
 		RestateAdvertiseURL: advertiseURL,
-		DatabaseURL:         sr.cfg.DatabaseURL,
+		DatabaseURL:         databaseURL,
 		NATSURL:             sr.cfg.NATSURL,
 		RestateIngressURL:   restateIngress,
 		RestateAdminURL:     restateAdmin,

@@ -700,38 +700,67 @@ func (c *fakeCrucibleCluster) redispatchRunningSteps(rel *fakeCrucibleRelease) {
 }
 
 func (c *fakeCrucibleCluster) sendDispatch(rel *fakeCrucibleRelease, st *fakeCrucibleStep) {
-	c.mu.Lock()
-	key := st.dispatchID
-	if c.driftIdempotencyKey {
-		key = uuid.NewString()
-	}
-	payload := DispatchPayload{
-		DispatchID: st.dispatchID,
-		ReleaseID:  rel.id,
-		StepID:     st.id,
-		Repo:       st.repo,
-		Kind:       st.kind,
-	}
-	cbURL := st.callbackURL
-	client := c.client
-	c.mu.Unlock()
+	for range 10 {
+		c.mu.Lock()
+		if c.activeReplicas == 0 || rel.status != statusRunning || st.status != statusRunning {
+			c.mu.Unlock()
+			return
+		}
+		key := st.dispatchID
+		if c.driftIdempotencyKey {
+			key = uuid.NewString()
+		}
+		payload := DispatchPayload{
+			DispatchID: st.dispatchID,
+			ReleaseID:  rel.id,
+			StepID:     st.id,
+			Repo:       st.repo,
+			Kind:       st.kind,
+		}
+		cbURL := st.callbackURL
+		client := c.client
+		c.mu.Unlock()
 
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return
-	}
-	req, err := http.NewRequestWithContext(c.reqCtx, http.MethodPost, cbURL, bytes.NewReader(raw))
-	if err != nil {
-		return
-	}
-	req.Header.Set(headerContentType, mimeJSON)
-	req.Header.Set("Idempotency-Key", key)
-	resp, err := client.Do(req)
-	if err != nil {
-		return
-	}
-	if closeErr := resp.Body.Close(); closeErr != nil {
-		return
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(c.reqCtx, http.MethodPost, cbURL, bytes.NewReader(raw))
+		if err != nil {
+			return
+		}
+		req.Header.Set(headerContentType, mimeJSON)
+		req.Header.Set("Idempotency-Key", key)
+		shortClient := &http.Client{Transport: client.Transport, Timeout: 250 * time.Millisecond}
+		resp, err := shortClient.Do(req)
+		if err != nil {
+			if !waitContext(c.reqCtx, 15*time.Millisecond) {
+				return
+			}
+			continue
+		}
+		statusCode := resp.StatusCode
+		_ = resp.Body.Close()
+		switch {
+		case statusCode >= 200 && statusCode < 300:
+			return
+		case statusCode == http.StatusBadRequest:
+			c.mu.Lock()
+			st.status = statusFailed
+			recomputeReleaseStatus(rel)
+			c.mu.Unlock()
+			c.emitStatusCard(rel)
+			c.scheduleAllLocked()
+			return
+		case statusCode == http.StatusTooManyRequests:
+			if !waitContext(c.reqCtx, 25*time.Millisecond) {
+				return
+			}
+		default:
+			if !waitContext(c.reqCtx, 15*time.Millisecond) {
+				return
+			}
+		}
 	}
 }
 
@@ -812,6 +841,7 @@ func TestRunSuite_AllCoreScenariosPass(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
 	report := RunSuite(t.Context(), SuiteConfig{
+		WorkspaceDir: t.TempDir(),
 		BinaryPath:   "/fake/crucible",
 		StartProcess: cluster.startReplica,
 		CmdRunner:    &fakeCmdRunner{},
@@ -821,9 +851,9 @@ func TestRunSuite_AllCoreScenariosPass(t *testing.T) {
 
 	require.True(t, report.Passed, "suite failed:\n%s", report.Summary())
 	require.Equal(t, "spec-04-crucible", report.Spec)
-	require.Equal(t, 6, report.PassedCount)
+	require.Equal(t, 10, report.PassedCount)
 	require.Equal(t, 0, report.FailedCount)
-	require.Contains(t, report.Summary(), "passed=true (6/6)")
+	require.Contains(t, report.Summary(), "passed=true (10/10)")
 }
 
 func TestRunSuite_InitFailure(t *testing.T) {
@@ -1093,11 +1123,14 @@ func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(srNoBus.cb)
 	for _, sp := range srNoBus.scenarioSpecs() {
+		if sp.id == "R10" {
+			continue
+		}
 		_, _, runErr := sp.run(t.Context())
 		require.ErrorContains(t, runErr, "NATS event publisher is required", "scenario %s should fail without publisher", sp.id)
 	}
 
-	// 2. Failing StartProcess triggers replica-start error on R1-R6.
+	// 2. Failing StartProcess triggers replica-start error on R1-R9.
 	srBadStart, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath: "/fake/crucible",
 		CmdRunner:  &fakeCmdRunner{},
@@ -1110,11 +1143,14 @@ func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(srBadStart.cb)
 	for _, sp := range srBadStart.scenarioSpecs() {
+		if sp.id == "R10" {
+			continue
+		}
 		_, _, runErr := sp.run(t.Context())
 		require.ErrorContains(t, runErr, "start failed", "scenario %s should fail on start error", sp.id)
 	}
 
-	// 3. Server returning 500 on POST /v1/releases triggers createRelease error on R1-R6.
+	// 3. Server returning 500 on POST /v1/releases triggers createRelease error on R1-R9.
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 	}))
@@ -1132,6 +1168,9 @@ func TestScenarios_BusStartAndCreateErrors(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(srBadCreate.cb)
 	for _, sp := range srBadCreate.scenarioSpecs() {
+		if sp.id == "R10" {
+			continue
+		}
 		_, _, runErr := sp.run(t.Context())
 		if sp.id == "R2" {
 			require.ErrorContains(t, runErr, "expected 400, got 500", "scenario %s should fail invalid-case check on 500", sp.id)
