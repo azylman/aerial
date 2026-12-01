@@ -1,15 +1,19 @@
 package k8sauth
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,6 +22,9 @@ import (
 	"strings"
 	"time"
 )
+
+// DefaultCAPath is the standard mounted path for the Kubernetes ServiceAccount CA bundle.
+const DefaultCAPath = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
 
 // CallerIdentity encapsulates the verified identity of an authenticated caller.
 type CallerIdentity struct {
@@ -139,8 +146,11 @@ func NewAuthenticator(cfg Config) *Authenticator {
 		cfg.CacheMaxEntries = 1024
 	}
 	if cfg.APIServerURL == "" {
-		cfg.APIServerURL = InClusterAPIServer(os.Getenv("KUBERNETES_SERVICE_HOST"), os.Getenv("KUBERNETES_SERVICE_PORT"))
-		if cfg.APIServerURL == "" {
+		host := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_HOST"))
+		port := strings.TrimSpace(os.Getenv("KUBERNETES_SERVICE_PORT"))
+		if host != "" && port != "" {
+			cfg.APIServerURL = "https://" + net.JoinHostPort(host, port)
+		} else {
 			cfg.APIServerURL = "https://kubernetes.default.svc"
 		}
 	}
@@ -186,7 +196,28 @@ func defaultK8sHTTPClient(apiServerURL, tokenPath string) *http.Client {
 			caPath = candidate
 		}
 	}
-	return NewAPIServerClient(apiServerURL, &http.Client{Timeout: 10 * time.Second}, caPath)
+	const timeout = 10 * time.Second
+	if !strings.HasPrefix(apiServerURL, "https://") {
+		return &http.Client{Timeout: timeout}
+	}
+	return &http.Client{Timeout: timeout, Transport: NewCAPoolTransport(caPath)}
+}
+
+// NewCAPoolTransport builds an http.Transport with standard API server timeouts
+// and a TLS config trusting the CA bundle at caPath when it loads.
+func NewCAPoolTransport(caPath string) *http.Transport {
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		IdleConnTimeout: 90 * time.Second,
+	}
+	if rootCAs := LoadCAPool(caPath); rootCAs != nil {
+		transport.TLSClientConfig = &tls.Config{RootCAs: rootCAs, MinVersion: tls.VersionTLS12}
+	}
+	return transport
 }
 
 type tokenReviewRequest struct {
@@ -303,9 +334,35 @@ func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, r
 		return fmt.Errorf("marshal request: %w", err)
 	}
 
-	respBytes, err := DoJSON(ctx, a.cfg.HTTPClient, http.MethodPost, a.cfg.APIServerURL+path, "application/json", hostToken, bodyBytes, 1<<20)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIServerURL+path, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return err
+		return fmt.Errorf("create request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Content-Type", "application/json")
+	if hostToken != "" {
+		req.Header.Set("Authorization", "Bearer "+hostToken)
+	}
+
+	resp, err := a.cfg.HTTPClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("execute request: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return fmt.Errorf("read response: %w", err)
+	}
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+		errBody := strings.TrimSpace(string(respBytes))
+		if len(errBody) > 512 {
+			errBody = errBody[:512] + "..."
+		}
+		if errBody != "" {
+			return fmt.Errorf("kube %s %s returned status %d: %s", http.MethodPost, req.URL.Path, resp.StatusCode, errBody)
+		}
+		return fmt.Errorf("kube %s %s returned status %d", http.MethodPost, req.URL.Path, resp.StatusCode)
 	}
 
 	if err := json.Unmarshal(respBytes, respTarget); err != nil {

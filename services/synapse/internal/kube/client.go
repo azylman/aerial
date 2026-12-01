@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/k8sclient"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
@@ -112,7 +113,7 @@ func (c *Client) APIServer() string {
 func (c *Client) SetKubeConfig(apiServer, token string) {
 	c.kubeAPIServer = strings.TrimRight(apiServer, "/")
 	c.kubeToken = strings.TrimSpace(token)
-	c.apiClient = k8sauth.NewAPIServerClient(c.kubeAPIServer, c.httpClient, k8sauth.DefaultCAPath)
+	c.apiClient = k8sclient.NewAPIServerClient(c.kubeAPIServer, c.httpClient, k8sauth.DefaultCAPath)
 }
 
 func (c *Client) getKubeToken() string {
@@ -131,7 +132,7 @@ func (c *Client) KubeJSON(ctx context.Context, method, path, contentType string,
 	if c.kubeAPIServer == "" {
 		return nil, errors.New("kube api server not configured")
 	}
-	return k8sauth.DoJSON(ctx, c.apiClient, method, c.kubeAPIServer+path, contentType, c.getKubeToken(), body, 64<<20)
+	return k8sclient.DoJSON(ctx, c.apiClient, method, c.kubeAPIServer+path, contentType, c.getKubeToken(), body, 64<<20)
 }
 
 func truncateKubeBody(body []byte) string {
@@ -185,7 +186,7 @@ func (c *Client) ListKustomizationWorkloads(ctx context.Context, ref model.FluxK
 	for _, k := range rolloutWorkloadKinds {
 		body, err := c.KubeJSON(ctx, http.MethodGet, k.Path+"?"+query.Encode(), "", nil)
 		if err != nil {
-			if k8sauth.IsNotFound(err) {
+			if k8sclient.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("list %s workloads: %w", ref.Name, err)
@@ -227,7 +228,7 @@ func (c *Client) ListWorkloadImages(ctx context.Context) ([]model.WorkloadImageR
 	for _, path := range workloadListPaths {
 		body, err := c.KubeJSON(ctx, http.MethodGet, path, "", nil)
 		if err != nil {
-			if k8sauth.IsNotFound(err) {
+			if k8sclient.IsNotFound(err) {
 				continue
 			}
 			return nil, fmt.Errorf("list workloads: %w", err)

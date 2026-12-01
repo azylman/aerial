@@ -13,7 +13,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
-	"github.com/azylman/aerial/pkg/mcpkit"
+	mcpserver "github.com/azylman/aerial/pkg/mcpkit/server"
 	"github.com/azylman/aerial/services/eri/pkg/mcp"
 )
 
@@ -38,7 +38,7 @@ func newFakeMCPServer(t *testing.T, toolNames ...string) *fakeMCPServer {
 		toolName := name
 		sdkmcp.AddTool(fs.srv, &sdkmcp.Tool{
 			Name:        toolName,
-			InputSchema: mcpkit.InputSchema[echoArgs](),
+			InputSchema: mcpserver.InputSchema[echoArgs](),
 		}, func(_ context.Context, _ *sdkmcp.CallToolRequest, args echoArgs) (*sdkmcp.CallToolResult, any, error) {
 			parts := args.Parts
 			if len(parts) == 0 {

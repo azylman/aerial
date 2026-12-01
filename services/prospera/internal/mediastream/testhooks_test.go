@@ -1,10 +1,9 @@
 package mediastream
 
 import (
-	"context"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"github.com/azylman/aerial/services/prospera/internal/gemini"
 )
 
 // Test-only seams; production code never calls these.
@@ -17,7 +16,7 @@ func WithPacerInterval(d time.Duration) SessionManagerOption {
 }
 
 // WithGeminiDialer overrides the Gemini Live dialer.
-func WithGeminiDialer(dialer func(ctx context.Context, modelName string) (*websocket.Conn, error)) SessionManagerOption {
+func WithGeminiDialer(dialer gemini.LiveDialer) SessionManagerOption {
 	return func(m *CallSessionManager) {
 		m.geminiDialer = dialer
 	}
