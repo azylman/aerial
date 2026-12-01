@@ -36,7 +36,7 @@ func validateFluxSubstitutions(relPath, basename, content string) []string {
 	var docs [][]lineEntry
 	var cur []lineEntry
 	for idx, line := range lines {
-		if strings.TrimSpace(line) == "---" {
+		if strings.TrimRight(line, " \t\r") == "---" {
 			if len(cur) > 0 {
 				docs = append(docs, cur)
 				cur = nil
@@ -128,6 +128,12 @@ func TestK8sManifests(t *testing.T) {
 				basename: "disabled.yaml",
 				content:  "metadata:\n  annotations:\n    kustomize.toolkit.fluxcd.io/substitute: disabled\ndata:\n  x: ${UNESCAPED}\n---\ndata:\n  y: ${BAD_VAR}\n",
 				wantErrs: 1,
+			},
+			{
+				name:     "substitute_disabled_indented_separator_preserved",
+				basename: "configmap.yaml",
+				content:  "metadata:\n  annotations:\n    kustomize.toolkit.fluxcd.io/substitute: disabled\ndata:\n  doc.md: |\n    ---\n    title: ${UNESCAPED}\n",
+				wantErrs: 0,
 			},
 			{
 				name:     "unescaped_var_flagged",

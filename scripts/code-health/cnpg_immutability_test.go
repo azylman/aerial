@@ -22,15 +22,6 @@ func runGit(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func TestCheckCNPGImmutabilityNoOriginMain(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	runGit(t, dir, "init", "-b", "main")
-	if got := checkCNPGImmutability(dir); len(got) != 0 {
-		t.Fatalf("expected nil violations without origin/main, got %v", got)
-	}
-}
-
 func TestCheckCNPGImmutability(t *testing.T) {
 	t.Parallel()
 
@@ -200,6 +191,22 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 		"apiVersion: postgresql.cnpg.io/v1\nkind: Database\nmetadata:\n  name: a-db\n  namespace: ns-a\nspec:\n  cluster:\n    name: pg-1",
 		"apiVersion: postgresql.cnpg.io/v1\nkind: ScheduledBackup\nmetadata:\n  name: z-bak\n  namespace: ns-a\nspec:\n  cluster:\n    name: pg-1",
 	}, "\n---\n")
+	parsed := parseCNPGResources(baseYAML)
+	wantParsed := map[cnpgResourceKey]string{
+		{kind: "Database", namespace: "ns-a", name: "a-db"}:         "pg-1",
+		{kind: "Database", namespace: "ns-a", name: "c-db"}:         "pg-1",
+		{kind: "Database", namespace: "ns-b", name: "b-db"}:         "pg-1",
+		{kind: "ScheduledBackup", namespace: "ns-a", name: "z-bak"}: "pg-1",
+	}
+	if len(parsed) != len(wantParsed) {
+		t.Fatalf("parseCNPGResources() returned %d entries (%v), want %d", len(parsed), parsed, len(wantParsed))
+	}
+	for k, wantCluster := range wantParsed {
+		if gotCluster, ok := parsed[k]; !ok || gotCluster != wantCluster {
+			t.Fatalf("parsed[%v] = (%q, %v), want (%q, true)", k, gotCluster, ok, wantCluster)
+		}
+	}
+
 	manifest := filepath.Join(k8sDir, "postgres.yaml")
 	if err := os.WriteFile(manifest, []byte(baseYAML), 0o644); err != nil {
 		t.Fatalf("write base: %v", err)
@@ -219,11 +226,19 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 	}
 
 	got := checkCNPGImmutability(dir)
-	if len(got) != 4 {
-		t.Fatalf("expected 4 violations, got %d: %v", len(got), got)
+	wantOrder := []string{
+		"Database 'ns-a/a-db'",
+		"Database 'ns-a/c-db'",
+		"Database 'ns-b/b-db'",
+		"ScheduledBackup 'ns-a/z-bak'",
 	}
-	if !strings.Contains(got[0], "Database 'ns-a/a-db'") {
-		t.Fatalf("unexpected first violation: %s", got[0])
+	if len(got) != len(wantOrder) {
+		t.Fatalf("expected %d violations, got %d: %v", len(wantOrder), len(got), got)
+	}
+	for i, wantSub := range wantOrder {
+		if !strings.Contains(got[i], wantSub) {
+			t.Fatalf("violation[%d] = %q, want substring %q", i, got[i], wantSub)
+		}
 	}
 
 	// Empty k8s dir with origin/main present returns nil.

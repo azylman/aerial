@@ -73,9 +73,6 @@ func checkCNPGImmutability(absRoot string) []string {
 		return nil
 	}
 	ctx := context.Background()
-	if err := exec.CommandContext(ctx, "git", "-C", absRoot, "rev-parse", "--verify", "origin/main").Run(); err != nil {
-		return nil
-	}
 
 	matches, err := filepath.Glob(filepath.Join(absRoot, "k8s", "*.yaml"))
 	if err != nil || len(matches) == 0 {
