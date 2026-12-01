@@ -201,9 +201,23 @@ ENV BAZELISK_HOME=/opt/bazel-cache \
     NPM_CONFIG_CACHE=/cache/npm \
     PATH="/opt/npm-global/bin:/usr/local/cargo/bin:/usr/local/go/bin:/data/cache/go/bin:/home/ubuntu/go/bin:/root/go/bin:${PATH}"
 
-RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=9.3.3 /usr/local/bin/bazelisk version && \
+ARG BAZEL_VERSION=9.3.3
+RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local/bin/bazelisk version && \
     chmod -R a+rX /opt/bazel-cache && \
-    echo 'common --config=cluster' > /etc/bazel.bazelrc && \
+    mkdir -p /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    touch /tmp/bazel-init-ws/MODULE.bazel && \
+    chown -R 1000:1000 /opt/bazel-install /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out info release) && \
+    ls /opt/bazel-install/install/*/A-server.jar >/dev/null && \
+    (cd /tmp/bazel-init-ws && \
+        setpriv --reuid=1000 --regid=1000 --init-groups env HOME=/tmp \
+            BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} \
+            /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
+    rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    printf 'startup --output_user_root=/opt/bazel-install\ncommon --config=cluster\n' > /etc/bazel.bazelrc && \
     chmod 0644 /etc/bazel.bazelrc
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
