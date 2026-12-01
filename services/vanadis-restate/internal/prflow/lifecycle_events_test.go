@@ -409,11 +409,6 @@ func prCIFailCapReachedCases() []prCIFailCapCase {
 			wantPromptKey: "vanadis-ci-cap:c1:abcdef1234:6",
 		},
 		{
-			name: "ci_failed exceeding cap with empty event head SHA falls back to stored chunk head", ev: ciFailEv("unit-tests", ""), failCount: 5, chunk: &model.VanadisChunk{HeadSHA: "StoredHead99"},
-			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1,
-			wantPromptKey: "vanadis-ci-cap:c1:storedhead99:6",
-		},
-		{
 			name: "ci_failed exceeding cap with run jobs marks chunk failed and alerts",
 			ev:   pubsub.PRLifecycleEvent{Event: "ci_failed", CheckName: "lint", HeadSHA: "abcdef1234", Repo: "aerial", PRNumber: 42, CheckURL: "https://github.com/example-owner/aerial/actions/runs/123/job/10", Details: "lint failure"},
 			apiRoutes: map[string][]githubapitest.Response{

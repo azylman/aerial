@@ -124,7 +124,7 @@ func (s *checkStatusSpyStore) FailChunk(_ context.Context, chunkID, reason, _ st
 	} else if !s.skipFailApply && banner == "" {
 		banner = "Chunk 1 failed: " + reason
 	}
-	return &model.VanadisBuild{ID: "b1", Status: statusRunning, Objective: "Obj", ThreadID: "th-1", Quiet: s.quiet, Agent: s.agent}, &model.VanadisChunk{ID: chunkID, BuildID: "b1", Status: statusFailed, Banner: banner, HeadSHA: c.HeadSHA, CompletedAt: c.CompletedAt}, !s.skipFailApply, nil
+	return &model.VanadisBuild{ID: "b1", Status: statusRunning, Objective: "Obj", ThreadID: "th-1", Quiet: s.quiet, Agent: s.agent}, &model.VanadisChunk{ID: chunkID, BuildID: "b1", Status: statusFailed, Banner: banner, CompletedAt: c.CompletedAt}, !s.skipFailApply, nil
 }
 
 func (s *checkStatusSpyStore) UpdateChunkBannerAndStatus(_ context.Context, chunkID, status, banner string) error {

@@ -296,9 +296,6 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 	}
 	prompt := executor.FormatInlineCapRemediationPrompt(ev, details, chunkID, failCount, executor.MaxCIRemediationAttempts)
 	headSHA := strings.ToLower(strings.TrimSpace(ev.HeadSHA))
-	if headSHA == "" && chk != nil {
-		headSHA = strings.ToLower(strings.TrimSpace(chk.HeadSHA))
-	}
 	wakeKey := fmt.Sprintf("vanadis-ci-cap:%s:%s:%d", strings.TrimSpace(chunkID), headSHA, failCount)
 	if chk != nil && !chk.CompletedAt.IsZero() {
 		wakeKey += ":" + chk.CompletedAt.UTC().Format(time.RFC3339Nano)
