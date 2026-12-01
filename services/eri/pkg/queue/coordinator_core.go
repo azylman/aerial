@@ -155,7 +155,7 @@ func clearPendingCancelsActive(active *ActiveTurn, req ClearPendingRequest) bool
 		return false
 	}
 	for _, id := range active.ItemIDs {
-		if !slices.Contains(req.IDs, id) {
+		if !slices.Contains(req.IDs, id) && !slices.Contains(req.ActiveItemIDs, id) {
 			return false
 		}
 	}
@@ -347,28 +347,52 @@ func (c *coordinatorCore) cancel(ctx restate.ObjectSharedContext, reason string)
 	if rErr != nil {
 		return coordinatorState{}, nil, coordinatorError(rErr)
 	}
-	clearReq := ClearPendingRequest{IDs: normalizeStepIDs(st.pending), CancelActive: true}
+	clearReq := ClearPendingRequest{
+		IDs:          normalizeStepIDs(st.pending),
+		CancelActive: true,
+		Reason:       reason,
+	}
 	if st.active != nil {
 		clearReq.TurnID = st.active.TurnID
+		clearReq.ActiveItemIDs = normalizeStepIDs(st.active.ItemIDs)
 	}
 	restate.ObjectSend(ctx, c.selfService, restate.Key(ctx), HandlerClearPending).Send(clearReq)
 	return st, failed, nil
 }
 
-// clearPending is the exclusive ClearPending body. It does no DB work.
+func (c *coordinatorCore) cancelWaitingContinuation(ctx restate.ObjectContext, active *ActiveTurn, reason string) error {
+	if len(active.ItemIDs) > 0 {
+		reason = strings.TrimSpace(reason)
+		if reason == "" {
+			reason = cancelledByOperatorReason
+		}
+		if _, err := restate.Run(ctx, func(rc restate.RunContext) ([]string, error) {
+			return storeCall(rc, func(sc context.Context) ([]string, error) {
+				return c.records.failIfActive(sc, active.ItemIDs, reason)
+			})
+		}, restate.WithName(StepRecordCancelled)); err != nil {
+			return err
+		}
+	}
+	return c.finalizeChecklistStep(ctx, restate.Key(ctx), active.TurnID, active.Continuation.Checklist)
+}
+
+// clearPending is the exclusive ClearPending body.
 func (c *coordinatorCore) clearPending(ctx restate.ObjectContext, req ClearPendingRequest) error {
 	st, err := loadCoordinatorState(ctx)
 	if err != nil {
 		return coordinatorError(err)
 	}
 	st.pending = removeIDs(st.pending, req.IDs)
+	if len(req.ActiveItemIDs) > 0 {
+		st.pending = removeIDs(st.pending, req.ActiveItemIDs)
+	}
 	if clearPendingCancelsActive(st.active, req) {
-		if st.active.Waiting && st.active.Continuation != nil && st.active.Continuation.Checklist != nil {
-			if fErr := c.finalizeChecklistStep(ctx, restate.Key(ctx), st.active.TurnID, st.active.Continuation.Checklist); fErr != nil {
-				return coordinatorError(fErr)
+		if st.active.Waiting && st.active.Continuation != nil {
+			if cErr := c.cancelWaitingContinuation(ctx, st.active, req.Reason); cErr != nil {
+				return coordinatorError(cErr)
 			}
-		}
-		if !st.active.Waiting && st.active.RunnerInvocationID != "" {
+		} else if !st.active.Waiting && st.active.RunnerInvocationID != "" {
 			restate.CancelInvocation(ctx, st.active.RunnerInvocationID)
 		}
 		st.active = nil

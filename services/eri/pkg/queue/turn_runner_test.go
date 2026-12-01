@@ -884,9 +884,8 @@ func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
 		})
 		require.NoError(t, err)
 		assert.Equal(t, OutcomeReschedule, res.Outcome)
-		for _, c := range steps.calls {
-			assert.False(t, strings.HasPrefix(c, "post_turn"), "post_turn hook must not run on reschedule: %v", steps.calls)
-		}
+		assert.NotContains(t, steps.calls, "hook reschedule")
+		assert.NotContains(t, j.log(), "run "+StepPostTurnHook)
 
 		// Decode the actual continuation emitted in OnTurnDone by the first run.
 		const donePrefix = "send ThreadSession/thread-1/OnTurnDone "

@@ -153,9 +153,11 @@ type DrainPendingResponse struct {
 }
 
 type ClearPendingRequest struct {
-	IDs          []string `json:"ids"`
-	CancelActive bool     `json:"cancel_active"`
-	TurnID       string   `json:"turn_id"`
+	IDs           []string `json:"ids"`
+	CancelActive  bool     `json:"cancel_active"`
+	TurnID        string   `json:"turn_id"`
+	ActiveItemIDs []string `json:"active_item_ids,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
 }
 
 type CoordinatorStatus struct {

@@ -514,7 +514,7 @@ func TestThreadCoordinator_CancelTurn(t *testing.T) {
 			state:     st([]string{"b"}, t1),
 			rows:      []db.Message{msgRow("a", tcKey, db.StatusPending), msgRow("b", tcKey, db.StatusPending)},
 			wantResp:  CancelTurnResponse{Status: "ok", CancelledCount: 2, CancelledActiveTurn: true},
-			wantSends: []sentCall{threadSend(tcKey, HandlerClearPending, ClearPendingRequest{IDs: []string{"b"}, CancelActive: true, TurnID: "t1"}, 0)},
+			wantSends: []sentCall{threadSend(tcKey, HandlerClearPending, ClearPendingRequest{IDs: []string{"b"}, CancelActive: true, TurnID: "t1", ActiveItemIDs: []string{"a"}, Reason: cancelledByOperatorReason}, 0)},
 			wantRows:  map[string]rowWant{"a": {status: db.StatusFailed, errText: cancelledByOperatorReason}, "b": {status: db.StatusFailed, errText: cancelledByOperatorReason}},
 		},
 		{
@@ -523,7 +523,7 @@ func TestThreadCoordinator_CancelTurn(t *testing.T) {
 			rows:      []db.Message{msgRow("a", tcKey, db.StatusCompleted), msgRow("b", tcKey, db.StatusProcessing)},
 			req:       CancelTurnRequest{Reason: "stop"},
 			wantResp:  CancelTurnResponse{Status: "ok", CancelledCount: 0, CancelledActiveTurn: true},
-			wantSends: []sentCall{threadSend(tcKey, HandlerClearPending, ClearPendingRequest{IDs: []string{"b"}, CancelActive: true, TurnID: "t1"}, 0)},
+			wantSends: []sentCall{threadSend(tcKey, HandlerClearPending, ClearPendingRequest{IDs: []string{"b"}, CancelActive: true, TurnID: "t1", ActiveItemIDs: []string{"a"}, Reason: "stop"}, 0)},
 			wantRows:  map[string]rowWant{"a": {status: db.StatusCompleted}, "b": {status: db.StatusProcessing}},
 		},
 		{
@@ -1042,4 +1042,59 @@ func TestThreadCoordinator_KickDropsStaleContinuationAndFinalizesChecklist(t *te
 	require.NoError(t, tc.Kick(h.objectCtx(), KickRequest{TurnID: "turn-1"}))
 	require.Len(t, resolver.finalized, 1)
 	assert.Equal(t, snap, resolver.finalized[0].snap)
+}
+
+func TestThreadCoordinator_CancelRaceWithRescheduleBeforeClearPending(t *testing.T) {
+	t.Parallel()
+	snap := &ChecklistSnapshot{
+		MessageID: "msg-race-card",
+		Items:     []ChecklistItem{{Subject: "Step 1", Status: ChecklistStatusInProgress}},
+	}
+	sqlStore := seedStore(t, []db.Message{
+		msgRow("m1", tcKey, db.StatusProcessing),
+		msgRow("m2", tcKey, db.StatusPending),
+	}, nil, "")
+	resolver := &fakeChecklistFinalizerResolver{}
+	h := newCoordHarness(t, tcKey, tcInv, coordinatorState{
+		active: &ActiveTurn{TurnID: "turn-1", ItemIDs: []string{"m1"}, RunnerInvocationID: "run-1"},
+	})
+	tc := NewThreadCoordinator(sqlStore, resolver, "aerial")
+
+	// Cancel snapshot taken while turn-1 is still running (Waiting=false).
+	cancelResp, err := tc.CancelTurn(h.sharedCtx(), CancelTurnRequest{Reason: "user stop"})
+	require.NoError(t, err)
+	assert.True(t, cancelResp.CancelledActiveTurn)
+
+	var clearReq ClearPendingRequest
+	foundClear := false
+	for _, s := range h.sends {
+		if s.Method == HandlerClearPending {
+			var ok bool
+			clearReq, ok = s.Input.(ClearPendingRequest)
+			require.True(t, ok)
+			foundClear = true
+		}
+	}
+	require.True(t, foundClear)
+
+	// Drain handoff OnTurnDone lands before ClearPending, moving turn-1 to Waiting.
+	require.NoError(t, tc.OnTurnDone(h.objectCtx(), TurnDoneRequest{
+		TurnID: "turn-1", Outcome: OutcomeReschedule, RescheduleDelayMs: 1000,
+		Continuation: &TurnContinuation{Ordinal: 1, Resume: true, Checklist: snap, LeaseDrained: true},
+	}))
+	// Post-snapshot append must remain untouched.
+	require.NoError(t, tc.Append(h.objectCtx(), AppendRequest{IDs: []string{"m2"}}))
+
+	require.NoError(t, tc.ClearPending(h.objectCtx(), clearReq))
+
+	assertMessageRows(t, sqlStore, map[string]rowWant{
+		"m1": {status: db.StatusFailed, errText: "user stop"},
+		"m2": {status: db.StatusPending},
+	})
+	require.Len(t, resolver.finalized, 1)
+	assert.Equal(t, snap, resolver.finalized[0].snap)
+	status, err := tc.Status(h.sharedCtx())
+	require.NoError(t, err)
+	require.NotNil(t, status.Active)
+	assert.Equal(t, []string{"m2"}, status.Active.ItemIDs)
 }
