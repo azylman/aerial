@@ -4,9 +4,10 @@ set -euo pipefail
 HAS_BUILDS="${HAS_BUILDS:-true}"; FORCE_ALL="${FORCE_ALL:-false}"; PUSH_ALLOWED="${PUSH_ALLOWED:-false}"; METADATA_ALLOWED="${METADATA_ALLOWED:-false}"
 PUSH_CONCURRENCY="${PUSH_CONCURRENCY:-4}"; [[ "$PUSH_CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || PUSH_CONCURRENCY=4
 TMP_DIR=$(mktemp -d); COUNT=$(printf '%s' "$MATRIX_JSON" | jq 'length')
-declare -a ENTRY_JSON=() ENTRY_SVC=() ENTRY_IMG=() ENTRY_TYPE=() ENTRY_CTX=() ENTRY_FILE=() ENTRY_BC=() ENTRY_HIT=() ENTRY_CID=() ENTRY_BAZEL_OK=() BAZEL_TARGETS=()
+declare -a ENTRY_JSON=() ENTRY_SVC=() ENTRY_IMG=() ENTRY_TYPE=() ENTRY_CTX=() ENTRY_FILE=() ENTRY_BC=() ENTRY_HIT=() ENTRY_CID=() ENTRY_BAZEL_OK=() BAZEL_TARGETS=() WORKER_PIDS=()
 FINALIZE_STATE="failure"
 cleanup() {
+  if [ "${#WORKER_PIDS[@]}" -gt 0 ]; then local p; for p in "${WORKER_PIDS[@]}"; do pkill -TERM -P "$p" 2>/dev/null || true; kill -TERM "$p" 2>/dev/null || true; done; wait "${WORKER_PIDS[@]}" 2>/dev/null || true; fi
   if [ "$METADATA_ALLOWED" = "true" ]; then
     for ((j = 0; j < ${#ENTRY_CID[@]}; j++)); do
       if [ -n "${ENTRY_CID[j]:-}" ] && [ ! -f "${TMP_DIR}/done-${j}" ]; then
@@ -82,14 +83,13 @@ process_entry() {
     fi
   else echo "::error::Unknown image build type '${typ}' for '${svc}'" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; fi
   if [ "$METADATA_ALLOWED" = "true" ] && [ -n "${ENTRY_CID[i]}" ]; then
-    : > "${TMP_DIR}/done-${i}"
-    SERVICE_JSON="${ENTRY_JSON[i]}" MATRIX_JSON="$MATRIX_JSON" HAS_BUILDS="$HAS_BUILDS" RESULT_CHECK_ID="${ENTRY_CID[i]}" STEPS_JSON="$steps" JOB_STATUS="$status" PUSH_ALLOWED="$PUSH_ALLOWED" TREE_SHA="$TREE_SHA" IMAGE_DIGEST="$digest" node scripts/build-metadata.cjs result || : > "${TMP_DIR}/fail-${i}"
+    if SERVICE_JSON="${ENTRY_JSON[i]}" MATRIX_JSON="$MATRIX_JSON" HAS_BUILDS="$HAS_BUILDS" RESULT_CHECK_ID="${ENTRY_CID[i]}" STEPS_JSON="$steps" JOB_STATUS="$status" PUSH_ALLOWED="$PUSH_ALLOWED" TREE_SHA="$TREE_SHA" IMAGE_DIGEST="$digest" node scripts/build-metadata.cjs result; then : > "${TMP_DIR}/done-${i}"; else : > "${TMP_DIR}/fail-${i}"; fi
   fi
 }
 RUNNING=0
 for ((i = 0; i < COUNT; i++)); do
   if [ "${ENTRY_HIT[i]}" = "true" ] || [ "${ENTRY_TYPE[i]}" = "bazel" ]; then
-    while [ "$RUNNING" -ge "$PUSH_CONCURRENCY" ]; do wait -n || OVERALL_FAIL=1; RUNNING=$((RUNNING - 1)); done; process_entry "$i" & RUNNING=$((RUNNING + 1))
+    while [ "$RUNNING" -ge "$PUSH_CONCURRENCY" ]; do wait -n || OVERALL_FAIL=1; RUNNING=$((RUNNING - 1)); done; process_entry "$i" & WORKER_PIDS+=("$!"); RUNNING=$((RUNNING + 1))
   fi
 done
 while [ "$RUNNING" -gt 0 ]; do wait -n || OVERALL_FAIL=1; RUNNING=$((RUNNING - 1)); done
