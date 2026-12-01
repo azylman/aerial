@@ -390,7 +390,7 @@ func TestServer_HandleReportJob_RestateIngress(t *testing.T) {
 }
 
 func testVoicemailPayload(callID, recordingURL string) []byte {
-	b, err := json.Marshal(pubsub.ProsperaVoicemailJobArgs{
+	b, err := json.Marshal(ProsperaVoicemailJobArgs{
 		CallID:       callID,
 		RecordingURL: recordingURL,
 	})
@@ -708,7 +708,7 @@ func TestServer_Webhooks_PublishToEventBus(t *testing.T) {
 	if len(reportMsgs) != 1 {
 		t.Fatalf("got %d report jobs published, want 1", len(reportMsgs))
 	}
-	if rArgs, ok := reportMsgs[0].(pubsub.ProsperaReportJobArgs); !ok || rArgs.CallID != callID {
+	if rArgs, ok := reportMsgs[0].(ProsperaReportJobArgs); !ok || rArgs.CallID != callID {
 		t.Fatalf("published report job = %+v, want callID %s", reportMsgs[0], callID)
 	}
 
@@ -716,7 +716,7 @@ func TestServer_Webhooks_PublishToEventBus(t *testing.T) {
 	if len(vmMsgs) != 1 {
 		t.Fatalf("got %d voicemail jobs published, want 1", len(vmMsgs))
 	}
-	if vmArgs, ok := vmMsgs[0].(pubsub.ProsperaVoicemailJobArgs); !ok || vmArgs.CallID != vmCallID || vmArgs.RecordingURL != "https://api.twilio.com/rec.wav" {
+	if vmArgs, ok := vmMsgs[0].(ProsperaVoicemailJobArgs); !ok || vmArgs.CallID != vmCallID || vmArgs.RecordingURL != "https://api.twilio.com/rec.wav" {
 		t.Fatalf("published voicemail job = %+v, want callID %s", vmMsgs[0], vmCallID)
 	}
 
@@ -724,7 +724,7 @@ func TestServer_Webhooks_PublishToEventBus(t *testing.T) {
 	if len(smsMsgs) != 1 {
 		t.Fatalf("got %d sms jobs published, want 1", len(smsMsgs))
 	}
-	if sArgs, ok := smsMsgs[0].(pubsub.ProsperaSMSJobArgs); !ok || sArgs.MessageSID != smsID || sArgs.Body != "sms bus test" {
+	if sArgs, ok := smsMsgs[0].(ProsperaSMSJobArgs); !ok || sArgs.MessageSID != smsID || sArgs.Body != "sms bus test" {
 		t.Fatalf("published sms job = %+v, want MessageSID %s", smsMsgs[0], smsID)
 	}
 }

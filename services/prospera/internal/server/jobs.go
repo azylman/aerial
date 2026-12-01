@@ -13,6 +13,29 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
 
+// ProsperaReportJobArgs contains arguments for post-call report generation jobs.
+type ProsperaReportJobArgs struct {
+	CallID string `json:"call_id"`
+}
+
+// ProsperaVoicemailJobArgs contains arguments for voicemail transcription and notification jobs.
+type ProsperaVoicemailJobArgs struct {
+	CallID       string `json:"call_id"`
+	RecordingSID string `json:"recording_sid,omitempty"`
+	RecordingURL string `json:"recording_url"`
+	DurationSec  int    `json:"duration_sec,omitempty"`
+}
+
+// ProsperaSMSJobArgs contains arguments for inbound SMS processing and routing jobs.
+type ProsperaSMSJobArgs struct {
+	MessageSID    string   `json:"message_sid"`
+	FromNumber    string   `json:"from_number"`
+	ToNumber      string   `json:"to_number"`
+	Body          string   `json:"body"`
+	MediaURLs     []string `json:"media_urls,omitempty"`
+	RelatedCallID string   `json:"related_call_id,omitempty"`
+}
+
 func nakOrDropJob(ctx context.Context, msg pubsub.Message, jobName, entityID string, err error) error {
 	if msg == nil {
 		return err
@@ -67,7 +90,7 @@ func (s *Server) HandleReportJob(ctx context.Context, msg pubsub.Message) error 
 	if s.reporter == nil {
 		return errors.New("reporter is nil")
 	}
-	var args pubsub.ProsperaReportJobArgs
+	var args ProsperaReportJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
 		slog.ErrorContext(ctx, "prospera: unmarshal report job error", "error", err)
 		if termErr := msg.Term(); termErr != nil {
@@ -95,7 +118,7 @@ func (s *Server) HandleVoicemailJob(ctx context.Context, msg pubsub.Message) err
 	if msg == nil {
 		return errors.New("message cannot be nil")
 	}
-	var args pubsub.ProsperaVoicemailJobArgs
+	var args ProsperaVoicemailJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
 		slog.ErrorContext(ctx, "prospera: unmarshal voicemail job error", "error", err)
 		if termErr := msg.Term(); termErr != nil {
@@ -131,7 +154,7 @@ func (s *Server) HandleSMSJob(ctx context.Context, msg pubsub.Message) error {
 	if s.reporter == nil {
 		return errors.New("reporter is nil")
 	}
-	var args pubsub.ProsperaSMSJobArgs
+	var args ProsperaSMSJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
 		slog.ErrorContext(ctx, "prospera: unmarshal sms job error", "error", err)
 		if termErr := msg.Term(); termErr != nil {

@@ -136,35 +136,6 @@ func TestParseTranscriptsStepsSubject_TableDriven(t *testing.T) {
 	}
 }
 
-func TestSubjectCovenExtractCoalescedForAgent_TableDriven(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name     string
-		agent    string
-		threadID string
-		want     string
-	}{
-		{"valid agent and threadID", "agent-beta", "th-456", "aerial.coalesced.coven_extract.agent-beta.th-456"},
-		{"empty agent defaults to aerial", "", "th-123", "aerial.coalesced.coven_extract.aerial.th-123"},
-		{"whitespace agent defaults to aerial", "   ", "th-789", "aerial.coalesced.coven_extract.aerial.th-789"},
-		{"dots in tokens replaced with hyphens", "agent-alpha.san", "thread.id.dots", "aerial.coalesced.coven_extract.agent-alpha-san.thread-id-dots"},
-		{"wildcards and whitespace in agent sanitized", "agent*with>wild card", "th-456", "aerial.coalesced.coven_extract.agent-with-wild-card.th-456"},
-		{"wildcard threadID preserved for subscription", "agent-alpha", ">", "aerial.coalesced.coven_extract.agent-alpha.>"},
-		{"empty threadID maps to unknown", "aerial", "", "aerial.coalesced.coven_extract.aerial.unknown"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := SubjectCovenExtractCoalescedForAgent(tc.agent, tc.threadID)
-			if got != tc.want {
-				t.Errorf("SubjectCovenExtractCoalescedForAgent(%q, %q) = %q, want %q", tc.agent, tc.threadID, got, tc.want)
-			}
-		})
-	}
-}
-
 func TestEffectiveAgent_TableDriven(t *testing.T) {
 	t.Parallel()
 
@@ -189,13 +160,6 @@ func TestEffectiveAgent_TableDriven(t *testing.T) {
 			}
 			if got := ev.EffectiveAgent(); got != tc.want {
 				t.Errorf("TranscriptsIndexedEvent.EffectiveAgent() = %q, want %q", got, tc.want)
-			}
-			job := CovenExtractJobArgs{
-				Agent: tc.eventAgent,
-				Stack: tc.eventStack,
-			}
-			if got := job.EffectiveAgent(); got != tc.want {
-				t.Errorf("CovenExtractJobArgs.EffectiveAgent() = %q, want %q", got, tc.want)
 			}
 		})
 	}
@@ -223,41 +187,14 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 			wantJSON: `{"session_id":"s2","source":"src","completed_at":"2026-11-14T16:00:00Z"}`,
 		},
 		{
-			name:     "CovenExtractJobArgs",
-			payload:  CovenExtractJobArgs{ThreadID: "t1", SessionID: "s1"},
-			wantJSON: `{"thread_id":"t1","session_id":"s1"}`,
-		},
-		{
 			name:     "TranscriptsIndexedEvent",
 			payload:  TranscriptsIndexedEvent{Stack: "aerial", SessionID: "s1", ThreadID: "t1", FileMtime: fixedTime, FirstStep: 0, LastStep: 9, StepsIndexed: 10, Final: true, IndexedAt: fixedTime},
 			wantJSON: `{"stack":"aerial","session_id":"s1","thread_id":"t1","file_mtime":"2026-11-14T16:00:00Z","first_step":0,"last_step":9,"steps_indexed":10,"final":true,"indexed_at":"2026-11-14T16:00:00Z"}`,
 		},
 		{
-			name:     "ProsperaReportJobArgs",
-			payload:  ProsperaReportJobArgs{CallID: "c1"},
-			wantJSON: `{"call_id":"c1"}`,
-		},
-		{
-			name:     "ProsperaVoicemailJobArgs",
-			payload:  ProsperaVoicemailJobArgs{CallID: "c1", RecordingURL: "http://u", DurationSec: 30},
-			wantJSON: `{"call_id":"c1","recording_url":"http://u","duration_sec":30}`,
-		},
-		{
-			name:     "ProsperaSMSJobArgs",
-			payload:  ProsperaSMSJobArgs{MessageSID: "m1", FromNumber: "+1", ToNumber: "+2", Body: "hi"},
-			wantJSON: `{"message_sid":"m1","from_number":"+1","to_number":"+2","body":"hi"}`,
-		},
-		{
 			name:     "HaroOneShotJobArgs",
 			payload:  HaroOneShotJobArgs{ThreadID: "t1", Prompt: "p1", RunAt: fixedTime},
 			wantJSON: `{"thread_id":"t1","prompt":"p1","run_at":"2026-11-14T16:00:00Z"}`,
-		},
-		{
-			name: "CardSyncPoke",
-			payload: CardSyncPoke{
-				CardKey: "build:b-1", Agent: "aerial", ChannelID: "ch-1", BuildID: "b-1", LegacyMessageID: "m-1", Source: "vanadis",
-			},
-			wantJSON: `{"card_key":"build:b-1","agent":"aerial","channel_id":"ch-1","build_id":"b-1","legacy_message_id":"m-1","source":"vanadis"}`,
 		},
 	}
 	for _, tc := range tests {
@@ -269,66 +206,6 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 			}
 			if string(b) != tc.wantJSON {
 				t.Errorf("%s wire JSON mismatch:\ngot:  %s\nwant: %s", tc.name, string(b), tc.wantJSON)
-			}
-		})
-	}
-}
-
-func TestCardSyncSubject(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name         string
-		agentName    string
-		cardKey      string
-		wantSubj     string
-		wantWildcard string
-		wantSpan     string
-	}{
-		{
-			name:         "default empty agent build key",
-			agentName:    "",
-			cardKey:      "build:build-123",
-			wantSubj:     "aerial.coalesced.cards.aerial.build_build-123",
-			wantWildcard: "aerial.coalesced.cards.aerial.>",
-			wantSpan:     "aerial.coalesced.cards.*",
-		},
-		{
-			name:         "named agent checklist key",
-			agentName:    "miorine",
-			cardKey:      "checklist:miorine:ch-42",
-			wantSubj:     "aerial.coalesced.cards.miorine.checklist_miorine_ch-42",
-			wantWildcard: "aerial.coalesced.cards.miorine.>",
-			wantSpan:     "aerial.coalesced.cards.*",
-		},
-		{
-			name:         "uppercase agent sanitized and lowercased",
-			agentName:    " Suletta! ",
-			cardKey:      "turn:t-1",
-			wantSubj:     "aerial.coalesced.cards.suletta.turn_t-1",
-			wantWildcard: "aerial.coalesced.cards.suletta.>",
-			wantSpan:     "aerial.coalesced.cards.*",
-		},
-		{
-			name:         "punctuation only agent falls back to default",
-			agentName:    "...",
-			cardKey:      "turn:t-2",
-			wantSubj:     "aerial.coalesced.cards.aerial.turn_t-2",
-			wantWildcard: "aerial.coalesced.cards.aerial.>",
-			wantSpan:     "aerial.coalesced.cards.*",
-		},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got := CardSyncSubject(tc.agentName, tc.cardKey)
-			if got != tc.wantSubj {
-				t.Errorf("CardSyncSubject(%q, %q) = %q, want %q", tc.agentName, tc.cardKey, got, tc.wantSubj)
-			}
-			if gotWildcard := CardSyncWildcard(tc.agentName); gotWildcard != tc.wantWildcard {
-				t.Errorf("CardSyncWildcard(%q) = %q, want %q", tc.agentName, gotWildcard, tc.wantWildcard)
-			}
-			if gotSpan := SpanSubject(got); gotSpan != tc.wantSpan {
-				t.Errorf("SpanSubject(%q) = %q, want %q", got, gotSpan, tc.wantSpan)
 			}
 		})
 	}

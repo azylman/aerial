@@ -69,6 +69,17 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 600,
 			},
 		},
+		{
+			name: "claude with crucible-chaos",
+			req: model.RunRequest{
+				RunID:          "run-2026-06",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/spec-04-release-train/requirements.md",
+				Grader:         "crucible-chaos",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {

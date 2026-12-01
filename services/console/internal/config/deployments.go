@@ -152,7 +152,10 @@ func extractRunCommitMetadata(run GitHubRun) (string, *time.Time) {
 	return commitMsg, commitTime
 }
 
-func hasActiveContainerBuildJob(runJobs []GitHubJob) bool {
+func hasActiveContainerBuildJob(run GitHubRun, runJobs []GitHubJob) bool {
+	if run.HasBuildMetadata {
+		return len(run.BuiltImages) > 0
+	}
 	for _, j := range runJobs {
 		if j.Conclusion == conclusionSkipped {
 			continue
@@ -228,10 +231,14 @@ func extractDeployMainServices(job GitHubJob) []string {
 	return out
 }
 
-// builtImages maps successful docker-publish.yml build jobs
-// ("Build & Push Images to GHCR (<service>)" or "Deploy Main" with a
-// "Build and Push Selected Images (<service>, ...)" step) to their image names ("aerial-<service>").
-func builtImages(jobs []GitHubJob) []string {
+// builtImages returns sorted, deduplicated image names for a run: from verified
+// build-metadata check-runs when present, falling back to successful
+// docker-publish.yml build jobs ("Build & Push Images to GHCR (<service>)" or
+// "Deploy Main" with a "Build and Push Selected Images (<service>, ...)" step).
+func builtImages(run GitHubRun, jobs []GitHubJob) []string {
+	if run.HasBuildMetadata {
+		return slices.Clone(run.BuiltImages)
+	}
 	var out []string
 	for _, j := range jobs {
 		if j.Conclusion != conclusionSuccess {
@@ -345,10 +352,10 @@ func evaluateImageRollout(runSHA string, newerSHAs []string, matching []DockerCo
 
 // isImageRolloutDecided reports whether a run's card stage is decided by
 // Kubernetes image tags: a successful aerial main run whose per-service built
-// images are known from job names.
+// images are known from build metadata or job names.
 func isImageRolloutDecided(run GitHubRun, runJobs []GitHubJob, containers []DockerContainerJSON) bool {
 	return run.Status == statusCompleted && run.Conclusion == conclusionSuccess && !isPRRun(run) &&
-		isAerialRepo(run.Repository) && len(builtImages(runJobs)) > 0 && hasImageTaggedContainers(containers)
+		isAerialRepo(run.Repository) && len(builtImages(run, runJobs)) > 0 && hasImageTaggedContainers(containers)
 }
 
 func isPRRun(run GitHubRun) bool {
@@ -430,12 +437,15 @@ func evaluateSuccessfulCIRun(
 	if isPRRun(run) {
 		return "", "", 0, true
 	}
-	hasContainerBuilds := hasActiveContainerBuildJob(runJobs)
+	if run.HasBuildMetadata && len(run.BuiltImages) == 0 {
+		return stageLive, statusCompleted, 100, false
+	}
+	hasContainerBuilds := hasActiveContainerBuildJob(run, runJobs)
 	if len(runJobs) > 0 && !hasContainerBuilds {
 		return stageLive, statusCompleted, 100, false
 	}
 	if isImageRolloutDecided(run, runJobs, aerialContainers) {
-		matching := rolloutContainers(builtImages(runJobs), aerialContainers)
+		matching := rolloutContainers(builtImages(run, runJobs), aerialContainers)
 		stage, progress := evaluateImageRollout(run.HeadSHA, newerMainRunSHAs(run, runs), matching)
 		return stage, statusCompleted, progress, false
 	}
@@ -650,7 +660,7 @@ func ingestGitHubRun(
 		entry.canonical = normSHA
 		entry.rolloutDecided = isImageRolloutDecided(run, runJobs, aerialContainers)
 		if entry.rolloutDecided && stage != stageLive {
-			matching := rolloutContainers(builtImages(runJobs), aerialContainers)
+			matching := rolloutContainers(builtImages(run, runJobs), aerialContainers)
 			dep.MatrixJobs = append(dep.MatrixJobs, BuildContainerChips(matching, refTime)...)
 		}
 	}

@@ -75,7 +75,7 @@ func HandleTranscriptsIndexed(ctx context.Context, msg pubsub.Message, stack, ro
 }
 
 // newTranscriptsIndexedHandler returns a pubsub.Handler that publishes a coalesced extraction job to
-// pubsub.SubjectCovenExtractCoalescedForAgent. When role is "all", events for all valid agents are accepted.
+// SubjectCovenExtractCoalescedForAgent. When role is "all", events for all valid agents are accepted.
 func newTranscriptsIndexedHandler(b pubsub.Bus, stack string, role ...string) pubsub.Handler {
 	normalizedStack := config.NormalizeStack(stack)
 	userRole := ""
@@ -84,12 +84,12 @@ func newTranscriptsIndexedHandler(b pubsub.Bus, stack string, role ...string) pu
 	}
 	return func(ctx context.Context, msg pubsub.Message) error {
 		return HandleTranscriptsIndexed(ctx, msg, normalizedStack, userRole, func(extractCtx context.Context, agent, threadID, msgID string) error {
-			args := pubsub.CovenExtractJobArgs{
+			args := CovenExtractJobArgs{
 				Agent:    agent,
 				Stack:    agent,
 				ThreadID: threadID,
 			}
-			return b.Publish(extractCtx, pubsub.SubjectCovenExtractCoalescedForAgent(agent, threadID), msgID, args)
+			return b.Publish(extractCtx, SubjectCovenExtractCoalescedForAgent(agent, threadID), msgID, args)
 		})
 	}
 }

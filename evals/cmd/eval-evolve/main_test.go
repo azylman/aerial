@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,20 +18,27 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		args     []string
-		wantCode int
+		name       string
+		args       []string
+		wantCode   int
+		wantStderr string
 	}{
-		{name: "no_args", args: nil, wantCode: 2},
-		{name: "unknown_subcommand", args: []string{"bogus"}, wantCode: 2},
-		{name: "summarize_missing_dir", args: []string{"summarize"}, wantCode: 2},
-		{name: "summarize_bad_flag", args: []string{"summarize", "-nope"}, wantCode: 2},
-		{name: "check_diff_missing_skill", args: []string{"check-diff"}, wantCode: 2},
-		{name: "check_diff_bad_flag", args: []string{"check-diff", "-nope"}, wantCode: 2},
-		{name: "frontier_missing_ledger", args: []string{"frontier"}, wantCode: 2},
-		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2},
-		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2},
-		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2},
+		{name: "no_args", args: nil, wantCode: 2, wantStderr: "usage:"},
+		{name: "unknown_subcommand", args: []string{"bogus"}, wantCode: 2, wantStderr: "unknown subcommand"},
+		{name: "summarize_missing_dir", args: []string{"summarize"}, wantCode: 2, wantStderr: "-dir is required"},
+		{name: "summarize_bad_flag", args: []string{"summarize", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "check_diff_missing_skill", args: []string{"check-diff"}, wantCode: 2, wantStderr: "-skill is required"},
+		{name: "check_diff_bad_flag", args: []string{"check-diff", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "frontier_missing_ledger", args: []string{"frontier"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "run_round_bad_flag", args: []string{"run-round", "-nope"}, wantCode: 2, wantStderr: "-nope"},
+		{name: "run_round_missing_launcher", args: []string{"run-round"}, wantCode: 2, wantStderr: "-launcher-url is required"},
+		{name: "run_round_missing_ledger", args: []string{"run-round", "-launcher-url", "http://x"}, wantCode: 2, wantStderr: "-ledger is required"},
+		{name: "run_round_missing_spec", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l"}, wantCode: 2, wantStderr: "-spec is required"},
+		{name: "run_round_missing_skill", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s"}, wantCode: 2, wantStderr: "-skill is required"},
+		{name: "run_round_missing_proposer", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s", "-skill", "k"}, wantCode: 2, wantStderr: "-proposer-cmd is required"},
 	}
 
 	for _, tc := range tests {
@@ -38,6 +48,9 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 			code := run(tc.args, strings.NewReader(""), &stdout, &stderr)
 			if code != tc.wantCode {
 				t.Fatalf("code=%d, want %d (stderr=%q)", code, tc.wantCode, stderr.String())
+			}
+			if !strings.Contains(stderr.String(), tc.wantStderr) {
+				t.Fatalf("stderr=%q, want substring %q", stderr.String(), tc.wantStderr)
 			}
 		})
 	}
@@ -221,5 +234,117 @@ func TestRun_StdoutWriteErrors(t *testing.T) {
 	}
 	if code := run([]string{"check-diff", "-skill", "demo"}, strings.NewReader(""), errWriter{}, &stderr); code != 1 {
 		t.Fatalf("expected exit 1 on check-diff json write error, got %d", code)
+	}
+}
+
+type stubProposer struct {
+	out evolve.ProposalOutput
+}
+
+func (s stubProposer) Propose(context.Context, evolve.ProposalInput) (evolve.ProposalOutput, error) {
+	return s.out, nil
+}
+
+func TestRun_RunRound(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	candDir := filepath.Join(tmp, "cand")
+	trialDir := filepath.Join(candDir, "agy-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"agy","mode":"treatment","duration_ms":100,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"),
+		[]byte(`{"passed_count":3,"failed_count":0,"scenarios":[{"id":"D1","passed":true}]}`), 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+
+	var (
+		postedReq   evolve.LauncherRunRequest
+		proposerBin string
+		proposerArg []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			if err := json.NewDecoder(r.Body).Decode(&postedReq); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+	var stdout, stderr bytes.Buffer
+	code := runRoundWith([]string{
+		"-launcher-url", srv.URL,
+		"-artifacts-dir", candDir,
+		"-ledger", ledgerPath,
+		"-spec", "evals/specs/demo.md",
+		"-skill", "demo",
+		"-engines", "agy",
+		"-proposer-cmd", "fake-proposer --flag",
+		"-timeout", "600",
+	}, &stdout, &stderr, func(cmd string, args ...string) evolve.Proposer {
+		proposerBin = cmd
+		proposerArg = args
+		return stubProposer{out: evolve.ProposalOutput{
+			CandidateID: "c1",
+			Hypothesis:  "improve clarity",
+			GitRef:      "eval/c1",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
+		}}
+	})
+	if code != 0 {
+		t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
+	}
+	assertRunRoundWiring(t, proposerBin, proposerArg, postedReq)
+
+	var res evolve.RoundResult
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal RoundResult: %v", err)
+	}
+	if !res.Candidate.Accepted || res.Candidate.ID != "c1" {
+		t.Fatalf("unexpected RoundResult: %+v", res)
+	}
+
+	// Error path through top-level run() with nonexistent proposer binary.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{
+		"run-round",
+		"-launcher-url", srv.URL,
+		"-ledger", ledgerPath,
+		"-spec", "evals/specs/demo.md",
+		"-skill", "demo",
+		"-proposer-cmd", "/nonexistent-proposer-binary-xyz",
+	}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for failing proposer command, got %d", code)
+	}
+	if !strings.Contains(stderr.String(), "run-round failed") || !strings.Contains(stderr.String(), "run proposer command") {
+		t.Fatalf("expected run-round failed and run proposer command in stderr, got %q", stderr.String())
+	}
+}
+
+func assertRunRoundWiring(t *testing.T, proposerBin string, proposerArg []string, postedReq evolve.LauncherRunRequest) {
+	t.Helper()
+	if proposerBin != "fake-proposer" || len(proposerArg) != 1 || proposerArg[0] != "--flag" {
+		t.Fatalf("unexpected proposer cmd=%q args=%v", proposerBin, proposerArg)
+	}
+	if postedReq.Engine != "agy" || postedReq.Spec != "evals/specs/demo.md" || postedReq.Skill != "demo" ||
+		postedReq.GitRef != "eval/c1" || postedReq.TimeoutSec != 600 {
+		t.Fatalf("unexpected posted LauncherRunRequest: %+v", postedReq)
 	}
 }
