@@ -113,7 +113,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Persistent Local Buildx Builder
-        uses: ./.github/actions/setup-buildx-builder
+        uses: $/.github/actions/setup-buildx-builder
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
