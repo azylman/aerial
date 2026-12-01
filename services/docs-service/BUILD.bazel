@@ -1,4 +1,4 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//build:node_test.bzl", "node_test")
 
 exports_files(
     ["nginx.conf"],
@@ -11,14 +11,11 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-sh_test(
+node_test(
     name = "syntax_test",
-    srcs = ["//build:tests/docs_syntax_test.sh"],
-    data = [
-        ":app",
-        "@nodejs_linux_amd64//:node_bin",
-        "@nodejs_linux_amd64//:node_files",
-        "@nodejs_linux_amd64//:npm_files",
+    checks = [
+        "services/docs-service/app/assets/js/plugins/docsify-mermaid.js",
+        "services/docs-service/app/assets/js/plugins/docsify-theme.js",
     ],
-    env = {"NODE_BIN": "$(rootpath @nodejs_linux_amd64//:node_bin)"},
+    data = [":app"],
 )

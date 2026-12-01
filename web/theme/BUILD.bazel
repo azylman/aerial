@@ -1,4 +1,4 @@
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//build:node_test.bzl", "node_test")
 
 exports_files(
     [
@@ -17,16 +17,13 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-sh_test(
+node_test(
     name = "theme_test",
-    srcs = ["//build:tests/theme_test.sh"],
+    chdir = "web/theme",
+    checks = ["aerial-theme.js"],
     data = glob([
         "*.css",
         "*.js",
-    ]) + [
-        "@nodejs_linux_amd64//:node_bin",
-        "@nodejs_linux_amd64//:node_files",
-        "@nodejs_linux_amd64//:npm_files",
-    ],
-    env = {"NODE_BIN": "$(rootpath @nodejs_linux_amd64//:node_bin)"},
+    ]),
+    tests = ["aerial-theme.test.js"],
 )

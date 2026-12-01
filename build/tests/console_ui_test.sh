@@ -12,9 +12,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "const z=require('node:zlib');if(!z.createZstdDecompress){z.createZstdDecompress=z.createInflate;z.constants.ZSTD_d_windowLogMax=23;}" > "$WORK/undici-compat.cjs"
-export NODE_OPTIONS="${NODE_OPTIONS:-} -r $WORK/undici-compat.cjs"
-
 mkdir -p "$WORK/src/services/console/ui" "$WORK/src/web/theme"
 cp -RL services/console/ui/. "$WORK/src/services/console/ui/"
 cp -RL web/theme/. "$WORK/src/web/theme/"
