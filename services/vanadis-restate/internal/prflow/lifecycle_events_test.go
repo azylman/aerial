@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -357,6 +358,8 @@ type prCIFailCapCase struct {
 	wantCIFailCount   int
 	wantRemediatedSHA string
 	wantDispatch      bool
+	wantPromptKey     string
+	wantPromptKeys    []string
 }
 
 func prCIFailCapReachedCases() []prCIFailCapCase {
@@ -368,14 +371,17 @@ func prCIFailCapReachedCases() []prCIFailCapCase {
 		{
 			name: "ci_failed exceeding cap marks chunk failed and sends alert message", ev: ciFailEv("unit-tests", "abcdef1234"), failCount: 5,
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1,
+			wantPromptKey: "vanadis-ci-cap:c1:abcdef1234:6",
 		},
 		{
 			name: "ci_failed tripping cap increments fail count without overwriting RemediatedSHA", ev: ciFailEv("unit-tests", "new-failing-sha"), failCount: 5, chunk: &model.VanadisChunk{RemediatedSHA: "attempt5-active-sha"},
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1, wantRemediatedSHA: "attempt5-active-sha",
+			wantPromptKey: "vanadis-ci-cap:c1:new-failing-sha:6",
 		},
 		{
 			name: "ci_failed retry with failCount 6 skips increment and completes cap reached", ev: ciFailEv("unit-tests", "new-failing-sha"), failCount: 6, chunk: &model.VanadisChunk{RemediatedSHA: "attempt5-active-sha"},
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantRemediatedSHA: "attempt5-active-sha",
+			wantPromptKey: "vanadis-ci-cap:c1:new-failing-sha:6",
 		},
 		{
 			name: "trailing same-SHA failure at cap neither increments, fails nor cancels the active remediation", ev: ciFailEv("unit-tests", "abcdef1234"), extraEvents: trailing, failCount: 4,
@@ -384,14 +390,23 @@ func prCIFailCapReachedCases() []prCIFailCapCase {
 		{
 			name: "new head after trailing same-SHA failure trips cap and keeps RemediatedSHA", ev: ciFailEv("unit-tests", "abcdef1234"), extraEvents: trailingThenNewHead, failCount: 4,
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner, lifecycleCIBanner, lifecycleCIBanner}, wantFailCalls: 2, wantCIFailCount: 6, wantDispatch: true, wantRemediatedSHA: "abcdef1234",
+			wantPromptKey: "vanadis-ci-cap:c1:feeedd9876:6",
 		},
 		{
 			name: "retry of the cap-tripping head does not increment again", ev: ciFailEv("unit-tests", "abcdef1234"), extraEvents: newHeadRetry, failCount: 4,
 			wantFailed: []string{lifecycleCapFail, lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner, lifecycleCIBanner, lifecycleCIBanner, lifecycleCIBanner}, wantFailCalls: 2, wantCIFailCount: 6, wantDispatch: true,
+			wantPromptKey:  "vanadis-ci-cap:c1:feeedd9876:6",
+			wantPromptKeys: []string{"vanadis-ci-cap:c1:feeedd9876:6", "vanadis-ci-cap:c1:feeedd9876:6"},
 		},
 		{
 			name: "ci_failed exceeding cap dispatches with build agent", ev: ciFailEv("unit-tests", "abcdef1234"), failCount: 5, agent: "reviewer-bot",
 			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1,
+			wantPromptKey: "vanadis-ci-cap:c1:abcdef1234:6",
+		},
+		{
+			name: "ci_failed exceeding cap with mixed-case head SHA lowercases wake key", ev: ciFailEv("unit-tests", "AbCdEf1234"), failCount: 5,
+			wantFailed: []string{lifecycleCapFail}, wantBanners: []string{lifecycleCIBanner}, wantFailCalls: 1,
+			wantPromptKey: "vanadis-ci-cap:c1:abcdef1234:6",
 		},
 		{
 			name: "ci_failed exceeding cap with run jobs marks chunk failed and alerts",
@@ -405,6 +420,7 @@ func prCIFailCapReachedCases() []prCIFailCapCase {
 			},
 			failCount:  5,
 			wantChecks: []string{"c1:abcdef1234:lint:failed", "c1:abcdef1234:test:failed"}, wantBanners: []string{`c1:ci_failed:CI check "lint" failed`, `c1:ci_failed:CI check "lint, test" failed`}, wantFailed: []string{lifecycleCapFail}, wantFailCalls: 1,
+			wantPromptKey: "vanadis-ci-cap:c1:abcdef1234:6",
 		},
 	}
 }
@@ -430,6 +446,10 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 	if len(tc.wantFailed) > 0 {
 		assert.Contains(t, eri.LastPrompt, capPrompt)
 		assert.Equal(t, "th-1", eri.LastThreadID)
+		assert.Equal(t, tc.wantPromptKey, eri.LastPromptKey)
+		if tc.wantPromptKeys != nil {
+			assert.Equal(t, tc.wantPromptKeys, eri.PromptKeys)
+		}
 		assert.Equal(t, "c1", eri.LastCancel)
 		if tc.agent != "" {
 			assert.Equal(t, tc.agent, eri.CancelAgent)
@@ -439,6 +459,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 		}
 	} else {
 		assert.Empty(t, eri.LastPrompt)
+		assert.Empty(t, eri.LastPromptKey)
 		assert.Empty(t, eri.LastCancel)
 	}
 	if tc.wantDispatch {
@@ -474,6 +495,33 @@ func TestFlow_HandlePREventType_CIFailedCapReached(t *testing.T) {
 			assertCapReachedEri(t, eri, tc, capPrompt, capProgress)
 		})
 	}
+}
+
+func TestFlow_HandleCIRemediationCapReached_DistinctKeysAcrossReopen(t *testing.T) {
+	t.Parallel()
+	t1 := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Minute)
+
+	spy := &checkStatusSpyStore{failCount: 6}
+	spy.chunks = newSpyChunk(&model.VanadisChunk{HeadSHA: "abcdef1234", CompletedAt: t1}, 6)
+	eri := &eritest.Client{SimulateActive: true}
+	exec := newLifecycleExecutor(t, eri, nil, 0, "")
+	f := NewFlow(spy, exec)
+	ev := ciFailEv("unit-tests", "abcdef1234")
+
+	// First cap failure and a replay/resume of the same failure keep the same key.
+	require.NoError(t, f.HandleCIRemediationCapReached(context.Background(), "c1", 6, ev))
+	require.NoError(t, f.HandleCIRemediationCapReached(context.Background(), "c1", 6, ev))
+
+	// A second cap failure on the same head after reopen gets a new CompletedAt and a distinct key.
+	spy.chunk("c1").CompletedAt = t2
+	require.NoError(t, f.HandleCIRemediationCapReached(context.Background(), "c1", 6, ev))
+
+	assert.Equal(t, []string{
+		"vanadis-ci-cap:c1:abcdef1234:6:2026-11-30T10:00:00Z",
+		"vanadis-ci-cap:c1:abcdef1234:6:2026-11-30T10:00:00Z",
+		"vanadis-ci-cap:c1:abcdef1234:6:2026-11-30T10:01:00Z",
+	}, eri.PromptKeys)
 }
 
 type prCIFailCapErrorCase struct {
