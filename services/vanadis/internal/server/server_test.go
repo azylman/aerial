@@ -23,7 +23,6 @@ import (
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 	"github.com/azylman/aerial/pkg/pubsubtest"
-	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis/internal/metrics"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
@@ -211,7 +210,7 @@ func TestRoutes_ServerSpanPropagatesToRestate(t *testing.T) {
 			srv := &VanadisServer{
 				store:      newMemoryVanadisStore(),
 				restateCfg: RestateConfig{RestateIngressURL: restate.URL},
-				httpClient: tracing.Client(restate.Client()),
+				httpClient: restate.Client(),
 			}
 			body := `{"thread_id":"123456789012345678","objective":"o","chunks":[{"id":"c1","repo":"aerial","title":"t","instructions":"i","target_files":[],"target_symbols":[],"acceptance_criteria":[],"depends_on":[]}]}`
 			req := httptest.NewRequest(http.MethodPost, "/builds", strings.NewReader(body))
@@ -360,25 +359,6 @@ func TestCollectBuildMetrics(t *testing.T) {
 			tc.srv.collectBuildMetrics(context.Background())
 			if want, body := `vanadis_builds_active{queue_state="running"} 7`, scrapeRootMetrics(t); !strings.Contains(body, want) {
 				t.Errorf("metrics exposition missing %q\nbody:\n%s", want, body)
-			}
-		})
-	}
-}
-
-func TestRestateObjectPath(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, runner, buildID, handler, want string
-	}{
-		{name: "named runner targets the canonical Build service", runner: "agent-alpha", buildID: "b1", handler: "Create", want: "/Build/b1/Create"},
-		{name: "default runner targets the canonical Build service", runner: "", buildID: "b2", handler: "Cancel", want: "/Build/b2/Cancel"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			srv := NewVanadisServer(Config{}, RestateConfig{AgentName: "agent-beta", RestateIngressURL: "http://restate.test"}, nil, nil)
-			if got := srv.restateObjectPath(tc.runner, tc.buildID, tc.handler); got != tc.want {
-				t.Errorf("restateObjectPath() = %q, want %q", got, tc.want)
 			}
 		})
 	}

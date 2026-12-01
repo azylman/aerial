@@ -193,6 +193,7 @@ func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 		capturedPath = r.URL.Path
 		capturedKey = r.Header.Get("Idempotency-Key")
 		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"invocationId":"test-inv","status":"Accepted"}`))
 	}))
 	defer srv.Close()
 
