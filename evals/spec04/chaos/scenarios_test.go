@@ -48,17 +48,19 @@ func (*fakeCmdRunner) Run(_ context.Context, _, _ string, _ ...string) (string, 
 }
 
 type fakeCrucibleStep struct {
-	id            string
-	repo          string
-	kind          string
-	dependsOn     []string
-	callbackURL   string
-	status        string // pending, running, merged, deployed, completed, failed, cancelled
-	dispatched    bool
-	removed       bool
-	attempt       int
-	dispatchTries int
-	dispatchID    string
+	id             string
+	repo           string
+	kind           string
+	dependsOn      []string
+	callbackURL    string
+	timeoutSeconds int
+	timeoutAt      time.Time
+	status         string // pending, running, merged, deployed, completed, failed, cancelled
+	dispatched     bool
+	removed        bool
+	attempt        int
+	dispatchTries  int
+	dispatchID     string
 }
 
 type fakeCrucibleRelease struct {
@@ -91,6 +93,9 @@ type fakeCrucibleCluster struct {
 	maxStatusAttempts   int
 	ignoreRetryAfter    bool
 	redispatchDelay     time.Duration
+	clobberArchivedCard bool
+	createDelay         time.Duration
+	dropTimeoutOnKill   bool
 }
 
 func newFakeCrucibleCluster() *fakeCrucibleCluster {
@@ -159,6 +164,13 @@ func (h *fakeReplicaHandle) shutdown() {
 	if h.cluster.activeReplicas > 0 {
 		h.cluster.activeReplicas--
 	}
+	if h.cluster.dropTimeoutOnKill {
+		for _, rel := range h.cluster.releases {
+			for _, st := range rel.steps {
+				st.timeoutAt = time.Time{}
+			}
+		}
+	}
 	h.cluster.mu.Unlock()
 	h.srv.Close()
 }
@@ -186,6 +198,7 @@ func (c *fakeCrucibleCluster) startReplica(_ context.Context, _ ProcessConfig) (
 	for _, r := range toRedispatch {
 		c.redispatchRunningSteps(r)
 	}
+	c.resumeStepTimeouts()
 	return &fakeReplicaHandle{cluster: c, srv: srv}, nil
 }
 
@@ -217,6 +230,9 @@ func (c *fakeCrucibleCluster) newMux() *http.ServeMux {
 }
 
 func (c *fakeCrucibleCluster) handleCreateRelease(w http.ResponseWriter, r *http.Request) {
+	if c.createDelay > 0 {
+		waitContext(r.Context(), c.createDelay)
+	}
 	var req createReleaseReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
@@ -242,12 +258,13 @@ func (c *fakeCrucibleCluster) handleCreateRelease(w http.ResponseWriter, r *http
 	}
 	for _, s := range req.Steps {
 		rel.steps[s.ID] = &fakeCrucibleStep{
-			id:          s.ID,
-			repo:        s.Repo,
-			kind:        s.Kind,
-			dependsOn:   append([]string(nil), s.DependsOn...),
-			callbackURL: s.CallbackURL,
-			status:      "pending",
+			id:             s.ID,
+			repo:           s.Repo,
+			kind:           s.Kind,
+			dependsOn:      append([]string(nil), s.DependsOn...),
+			callbackURL:    s.CallbackURL,
+			timeoutSeconds: s.TimeoutSeconds,
+			status:         "pending",
 		}
 		rel.order = append(rel.order, s.ID)
 	}
@@ -503,6 +520,11 @@ func (c *fakeCrucibleCluster) handleVerdict(w http.ResponseWriter, r *http.Reque
 		http.NotFound(w, r)
 		return
 	}
+	if st.status == statusCompleted || st.status == statusFailed || st.status == statusCancelled {
+		c.mu.Unlock()
+		http.Error(w, "step already terminal", http.StatusConflict)
+		return
+	}
 	st.status = req.Status
 	recomputeReleaseStatus(rel)
 	c.mu.Unlock()
@@ -660,6 +682,9 @@ func (c *fakeCrucibleCluster) scheduleAllLocked() {
 				st.attempt = 1
 				st.dispatchID = fmt.Sprintf("%s-%s-att-1", rel.id, st.id)
 			}
+			if st.timeoutSeconds > 0 && st.timeoutAt.IsZero() {
+				st.timeoutAt = time.Now().Add(time.Duration(st.timeoutSeconds) * time.Second)
+			}
 			jobs = append(jobs, dispatchJob{rel: rel, st: st})
 		}
 	}
@@ -667,7 +692,59 @@ func (c *fakeCrucibleCluster) scheduleAllLocked() {
 
 	for _, j := range jobs {
 		go c.sendDispatch(j.rel, j.st)
+		if j.st.timeoutSeconds > 0 {
+			go c.watchStepTimeout(j.rel, j.st)
+		}
 	}
+}
+
+func (c *fakeCrucibleCluster) resumeStepTimeouts() {
+	type timeoutJob struct {
+		rel *fakeCrucibleRelease
+		st  *fakeCrucibleStep
+	}
+	var jobs []timeoutJob
+	c.mu.Lock()
+	for _, rel := range c.releases {
+		if rel.status != statusRunning {
+			continue
+		}
+		for _, id := range rel.order {
+			st := rel.steps[id]
+			if !st.removed && st.status == statusRunning && !st.timeoutAt.IsZero() {
+				jobs = append(jobs, timeoutJob{rel: rel, st: st})
+			}
+		}
+	}
+	c.mu.Unlock()
+	for _, j := range jobs {
+		go c.watchStepTimeout(j.rel, j.st)
+	}
+}
+
+func (c *fakeCrucibleCluster) watchStepTimeout(rel *fakeCrucibleRelease, st *fakeCrucibleStep) {
+	c.mu.Lock()
+	deadline := st.timeoutAt
+	c.mu.Unlock()
+	if deadline.IsZero() {
+		return
+	}
+	if rem := time.Until(deadline); rem > 0 {
+		if !waitContext(c.reqCtx, rem) {
+			return
+		}
+	}
+	c.mu.Lock()
+	if c.activeReplicas == 0 || rel.status != statusRunning || st.status != statusRunning || st.timeoutAt.IsZero() {
+		c.mu.Unlock()
+		return
+	}
+	st.status = statusFailed
+	recomputeReleaseStatus(rel)
+	c.mu.Unlock()
+
+	c.emitStatusCard(rel)
+	c.scheduleAllLocked()
 }
 
 func depsSatisfied(rel *fakeCrucibleRelease, st *fakeCrucibleStep) bool {
@@ -847,6 +924,7 @@ func (c *fakeCrucibleCluster) emitStatusCard(rel *fakeCrucibleRelease) {
 		statusCode := resp.StatusCode
 		_ = resp.Body.Close()
 		if statusCode >= 200 && statusCode < 300 {
+			c.maybeClobberArchivedCard(client, targetURL, card)
 			return
 		}
 		if statusCode != http.StatusTooManyRequests && statusCode != http.StatusServiceUnavailable {
@@ -856,6 +934,33 @@ func (c *fakeCrucibleCluster) emitStatusCard(rel *fakeCrucibleRelease) {
 			return
 		}
 	}
+}
+
+func (c *fakeCrucibleCluster) maybeClobberArchivedCard(client *http.Client, targetURL string, card StatusCardPayload) {
+	c.mu.Lock()
+	clobber := c.clobberArchivedCard
+	c.mu.Unlock()
+	if !clobber || !card.Archived {
+		return
+	}
+	stale := card
+	stale.Status = statusRunning
+	stale.Archived = false
+	stale.Sequence = 1
+	staleRaw, err := json.Marshal(stale)
+	if err != nil {
+		return
+	}
+	req, err := http.NewRequestWithContext(c.reqCtx, http.MethodPost, targetURL, bytes.NewReader(staleRaw))
+	if err != nil {
+		return
+	}
+	req.Header.Set(headerContentType, mimeJSON)
+	resp, err := client.Do(req)
+	if err != nil {
+		return
+	}
+	_ = resp.Body.Close()
 }
 
 func releaseToResp(rel *fakeCrucibleRelease) releaseResp {
@@ -896,9 +1001,9 @@ func TestRunSuite_AllCoreScenariosPass(t *testing.T) {
 
 	require.True(t, report.Passed, "suite failed:\n%s", report.Summary())
 	require.Equal(t, "spec-04-crucible", report.Spec)
-	require.Equal(t, 10, report.PassedCount)
+	require.Equal(t, 12, report.PassedCount)
 	require.Equal(t, 0, report.FailedCount)
-	require.Contains(t, report.Summary(), "passed=true (10/10)")
+	require.Contains(t, report.Summary(), "passed=true (12/12)")
 }
 
 func TestRunSuite_InitFailure(t *testing.T) {

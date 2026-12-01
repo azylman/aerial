@@ -121,6 +121,27 @@ function isComposedAsset(file) {
   return file.startsWith('aerial-') || THEME_ASSETS.some(a => a.name === file);
 }
 
+const USER_EXTRA_EXTENSIONS = new Set(['.yaml', '.yml', '.js']);
+
+function copyExtraUserFiles(userDir, appConfigDir, mergedConfigNames, logEntries) {
+  if (!appConfigDir || !userDir || !fs.existsSync(appConfigDir) || !fs.existsSync(userDir)) {
+    return;
+  }
+  try {
+    for (const file of fs.readdirSync(userDir)) {
+      if (!USER_EXTRA_EXTENSIONS.has(path.extname(file))) continue;
+      if (isComposedAsset(file) || mergedConfigNames.has(file)) continue;
+      const src = path.join(userDir, file);
+      if (fs.statSync(src).isFile()) {
+        writeAtomic(appConfigDir, file, fs.readFileSync(src));
+        logEntries.push(`${file}: copied from user`);
+      }
+    }
+  } catch (err) {
+    console.error(`[prepare-config] Warning: Copying extra user files failed: ${err.message}`);
+  }
+}
+
 // Shared theme sources ship next to the core configs (ConfigMap mount); when running from a repo
 // checkout they live in web/theme at the repository root instead.
 function resolveThemeAsset(coreDir, filename, existsFn = fs.existsSync) {
@@ -203,6 +224,18 @@ function run(dirs = {}) {
     }
   };
 
+  const configFiles = [
+    { name: 'services.yaml', merger: mergeServices },
+    { name: 'widgets.yaml', merger: mergeWidgets },
+    { name: 'bookmarks.yaml', merger: mergeBookmarks },
+    { name: 'settings.yaml', merger: mergeSettings },
+    { name: 'docker.yaml', merger: mergeDocker }
+  ];
+  const mergedConfigNames = new Set(configFiles.map(c => c.name));
+  const logEntries = [];
+
+  copyExtraUserFiles(userDir, appConfigDir, mergedConfigNames, logEntries);
+
   const yaml = dirs.yaml || resolveYamlParser();
   if (!yaml) {
     console.error(`[prepare-config] js-yaml not found in container environment. Falling back to raw core copy.`);
@@ -211,16 +244,6 @@ function run(dirs = {}) {
     }
     return;
   }
-
-  const configFiles = [
-    { name: 'services.yaml', merger: mergeServices },
-    { name: 'widgets.yaml', merger: mergeWidgets },
-    { name: 'bookmarks.yaml', merger: mergeBookmarks },
-    { name: 'settings.yaml', merger: mergeSettings },
-    { name: 'docker.yaml', merger: mergeDocker }
-  ];
-
-  const logEntries = [];
 
   for (const asset of composeThemeAssets(coreDir, userDir)) {
     try {
