@@ -151,18 +151,15 @@ jobs:
   console-e2e:
     name: Console UI E2E Suite
     needs: changes
-    if: github.event_name != 'push' || inputs.force_all == true
+    if: (github.event_name != 'push' || inputs.force_all == true) && needs.changes.outputs.console == 'true'
     runs-on: ${{ (github.repository == 'azylman/aerial' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == 'azylman/aerial')) && fromJSON('["self-hosted","ci"]') || 'ubuntu-latest' }}
     steps:
       - name: Checkout Repository
-        if: needs.changes.outputs.console == 'true'
         uses: actions/checkout@v7
 
-      - if: needs.changes.outputs.console == 'true'
-        uses: ./.github/actions/setup-toolchain
+      - uses: ./.github/actions/setup-toolchain
 
       - name: Build Console Binary For The Suite
-        if: needs.changes.outputs.console == 'true'
         working-directory: services/console
         run: CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/aerial-console-e2e" .
 
@@ -171,7 +168,6 @@ jobs:
       # and system libraries come from the image (no apt installs on runners). Sources are copied in
       # with docker cp rather than bind-mounted, which keeps the job independent of the docker host.
       - name: Run Console E2E Suite In Playwright Image
-        if: needs.changes.outputs.console == 'true'
         run: |
           set -u
           PW_VERSION=$(node -p "require('./services/console/ui/package.json').devDependencies['@playwright/test']")
@@ -191,7 +187,7 @@ jobs:
           exit "$STATUS"
 
       - name: Upload Console E2E Artifacts
-        if: failure() && needs.changes.outputs.console == 'true'
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: console-e2e-artifacts
@@ -387,6 +383,7 @@ jobs:
       NEEDS_JSON: ${{ toJSON(needs) }}
       EVENT_NAME: ${{ github.event_name }}
       HAS_BUILDS: ${{ needs.changes.outputs.has_builds }}
+      CONSOLE_CHANGED: ${{ needs.changes.outputs.console }}
       ROBOREV_REQUIRED: ${{ github.repository == 'azylman/aerial' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == 'azylman/aerial' }}
     steps:
       - uses: actions/checkout@v7
@@ -399,14 +396,15 @@ jobs:
             echo "::error::Upstream job(s) failed or were cancelled: $FAILED"
             exit 1
           fi
-          UNEXPECTED_SKIP=$(echo "$NEEDS_JSON" | jq -r --arg event "$EVENT_NAME" --arg has_builds "${HAS_BUILDS:-false}" --arg roborev_required "${ROBOREV_REQUIRED:-false}" '
+          UNEXPECTED_SKIP=$(echo "$NEEDS_JSON" | jq -r --arg event "$EVENT_NAME" --arg has_builds "${HAS_BUILDS:-false}" --arg roborev_required "${ROBOREV_REQUIRED:-false}" --arg console_changed "${CONSOLE_CHANGED:-false}" '
             [to_entries[] | select(
               .value.result == "skipped" and (
                 .key == "changes" or
                 .key == "validate" or
                 ((.key == "build-and-push" or .key == "docker") and $has_builds == "true") or
+                (.key == "console-e2e" and $console_changed == "true") or
                 (.key == "roborev" and $roborev_required == "true") or
-                (.key != "build-and-push" and .key != "docker" and .key != "roborev" and $event == "pull_request")
+                (.key != "build-and-push" and .key != "docker" and .key != "console-e2e" and .key != "roborev" and $event == "pull_request")
               )
             ) | .key] | join(", ")
           ')
