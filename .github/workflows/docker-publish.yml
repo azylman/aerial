@@ -107,6 +107,7 @@ jobs:
           FORCE_ALL: ${{ inputs.force_all }}
         run: |
           set -euo pipefail
+          bash scripts/test-verify.sh
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
             ./scripts/verify.sh --tests-only --base origin/main

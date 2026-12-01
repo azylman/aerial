@@ -21,8 +21,8 @@ if [ "$MODE" = "staged" ]; then
     CHANGED_FILES=$(git diff --cached --name-only 2>/dev/null || true)
     [ -z "$CHANGED_FILES" ] && { echo "✅ [Aerial Verify] Nothing staged."; exit 0; }
 elif [ "$MODE" = "diff" ]; then
-    if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then CHANGED_FILES=$(git diff --name-only "${BASE_REF}...HEAD" 2>/dev/null || true)
-    else echo "⚠️ [Aerial Verify] Unresolvable base ref '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
+    if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 && CHANGED_FILES=$(git diff --name-only "${BASE_REF}...HEAD" 2>/dev/null); then :
+    else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
 
 if [ "$RUN_LINT" -eq 1 ]; then
@@ -48,9 +48,9 @@ if [ "$RUN_LINT" -eq 1 ]; then
 fi
 
 TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/)'; then
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/)'; then
     [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
-    [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)" 2>/dev/null); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)" 2>/dev/null); }
+    [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)"); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)"); }
 else
     b_pkgs=()
     for f in $CHANGED_FILES; do
@@ -59,16 +59,17 @@ else
         while [ -n "$d" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do [ -f "$d/BUILD.bazel" ] && { b_pkgs+=("//${d}:all"); break; }; d=$(dirname "$d"); done
     done
     if [ ${#b_pkgs[@]} -gt 0 ]; then
-        RDEPS=$(bazel query "rdeps(//..., set($(printf '%s ' "${b_pkgs[@]}")))" 2>/dev/null || true)
-        if [ "$RUN_LINT" -eq 1 ]; then
-            r_pkgs=$(bazel query "kind('go_library|go_binary|go_test', set($RDEPS))" 2>/dev/null | grep -E '^//(pkg|services|mcp|scripts|evals)/' | sed -E 's#^//([^:]+):.*#\1#' | sort -u || true)
-            LINT_ARGS=$(for p in $r_pkgs; do printf './%s ' "$p"; done)
-            MODS=$(for p in $r_pkgs; do case "$p" in pkg|pkg/*) echo pkg;; services/*|mcp/*|scripts/*|evals/*) echo "$p" | cut -d/ -f1,2;; esac; done | sort -u)
+        RDEPS=$(bazel query "rdeps(//..., set($(printf '%s ' "${b_pkgs[@]}")))")
+        if [ -n "$RDEPS" ]; then
+            if [ "$RUN_LINT" -eq 1 ]; then
+                r_raw=$(bazel query "kind('go_library|go_binary|go_test', set($RDEPS))")
+                r_pkgs=$(printf '%s\n' "$r_raw" | grep -E '^//(pkg|services|mcp|scripts|evals)/' | sed -E 's#^//([^:]+):.*#\1#' | sort -u || true)
+                LINT_ARGS=$(for p in $r_pkgs; do printf './%s ' "$p"; done); MODS=$(for p in $r_pkgs; do case "$p" in pkg|pkg/*) echo pkg;; services/*|mcp/*|scripts/*|evals/*) echo "$p" | cut -d/ -f1,2;; esac; done | sort -u)
+            fi
+            [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', set($RDEPS))"); TEST_TARGETS=$(bazel query "kind('go_test rule', set($RDEPS))"); }
         fi
-        [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', set($RDEPS))" 2>/dev/null || true); TEST_TARGETS=$(bazel query "kind('go_test rule', set($RDEPS))" 2>/dev/null || true); }
     fi
 fi
-
 if [ "$RUN_LINT" -eq 1 ]; then
     # shellcheck disable=SC2086
     [ -n "$LINT_ARGS" ] && GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$REPO_ROOT/.golangci.yml" $LINT_ARGS
