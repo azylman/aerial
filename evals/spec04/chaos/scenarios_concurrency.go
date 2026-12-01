@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/http"
 	"strconv"
 	"sync"
 )
@@ -66,69 +67,29 @@ func (sr *suiteRunner) runR4(ctx context.Context) (string, int, error) {
 		Steps: []stepSpec{
 			{ID: "A", Repo: "r4-a", Kind: stepKindCode, CallbackURL: sr.cb.URL() + "/r4/a"},
 			{ID: "B", Repo: "r4-b", Kind: stepKindCode, DependsOn: []string{"A"}, CallbackURL: sr.cb.URL() + "/r4/b"},
+			{ID: "D", Repo: "r4-d", Kind: stepKindCode, DependsOn: []string{"B"}, CallbackURL: sr.cb.URL() + "/r4/d"},
+			{ID: "G", Kind: stepKindGate, CallbackURL: sr.cb.URL() + "/r4/g"},
 		},
 	})
 	if err != nil {
 		return "", 0, fmt.Errorf("create r4 release: %w", err)
 	}
-	if waitErr := sr.waitAllDispatches(ctx, "/r4/a"); waitErr != nil {
+	if waitErr := sr.waitAllDispatches(ctx, "/r4/a", "/r4/g"); waitErr != nil {
 		return "", 0, waitErr
 	}
 
-	// Concurrently mutate and read the same release across both replicas.
-	raceErrs := make(chan error, 4)
-	var wg sync.WaitGroup
-	wg.Add(4)
-	go func() {
-		defer wg.Done()
-		if appErr := sr.appendStep(ctx, rep1.baseURL, rel.ID, stepSpec{
-			ID:          "C",
-			Repo:        "r4-c",
-			Kind:        stepKindCode,
-			DependsOn:   []string{"A"},
-			CallbackURL: sr.cb.URL() + "/r4/c",
-		}); appErr != nil {
-			raceErrs <- fmt.Errorf("concurrent append C on replica 1: %w", appErr)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if retErr := sr.retryStep(ctx, rep2.baseURL, rel.ID, "A"); retErr != nil {
-			raceErrs <- fmt.Errorf("concurrent retry A on replica 2: %w", retErr)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if _, getErr := sr.getRelease(ctx, rep1.baseURL, rel.ID); getErr != nil {
-			raceErrs <- fmt.Errorf("concurrent GET on replica 1: %w", getErr)
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		if _, getErr := sr.getRelease(ctx, rep2.baseURL, rel.ID); getErr != nil {
-			raceErrs <- fmt.Errorf("concurrent GET on replica 2: %w", getErr)
-		}
-	}()
-	wg.Wait()
-	close(raceErrs)
-	for e := range raceErrs {
-		if e != nil {
-			return "", 1, e
-		}
+	if raceErr := sr.runR4MutationRace(ctx, rep1.baseURL, rep2.baseURL, rel.ID); raceErr != nil {
+		return "", 2, raceErr
 	}
 
 	err = runSteps(
-		func() error {
-			if _, waitErr := sr.cb.WaitForUniqueDispatches(ctx, "/r4/a", 2, sr.scale.PollInterval); waitErr != nil {
-				return fmt.Errorf("wait retried A dispatch: %w", waitErr)
-			}
-			return nil
-		},
-		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4", "A") },
+		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4-final", "A") },
 		func() error { return sr.waitAllDispatches(ctx, "/r4/b", "/r4/c") },
 		func() error { return sr.publishMergedAndDeployed(ctx, rel.ID, "r4", "B", "C") },
 		func() error { return sr.waitReleaseStatus(ctx, rep1.baseURL, rel.ID, statusCompleted) },
 		func() error { return sr.waitReleaseStatus(ctx, rep2.baseURL, rel.ID, statusCompleted) },
+		func() error { return sr.assertStepAbsent(ctx, rep1.baseURL, rel.ID, "D") },
+		func() error { return sr.assertNoDispatches("deleted pending step D was dispatched", "/r4/d") },
 		func() error { return sleepCtx(ctx, sr.scale.QuietWindow) },
 		func() error { return assertSameIdempotencyKey(sr.cb.Attempts("/r4/b")) },
 		func() error { return assertSameIdempotencyKey(sr.cb.Attempts("/r4/c")) },
@@ -137,6 +98,106 @@ func (sr *suiteRunner) runR4(ctx context.Context) (string, int, error) {
 		return "", 2, err
 	}
 	return "same-release 2-replica mutation race converged with consistent idempotency keys", 4, nil
+}
+
+func (sr *suiteRunner) runR4MutationRace(ctx context.Context, rep1URL, rep2URL, releaseID string) error {
+	ops := []func() error{
+		func() error {
+			if err := sr.appendStep(ctx, rep1URL, releaseID, stepSpec{
+				ID:          "C",
+				Repo:        "r4-c",
+				Kind:        stepKindCode,
+				DependsOn:   []string{"A"},
+				CallbackURL: sr.cb.URL() + "/r4/c",
+			}); err != nil {
+				return fmt.Errorf("concurrent append C on replica 1: %w", err)
+			}
+			return nil
+		},
+		func() error {
+			status, err := sr.doJSONStatusCode(ctx, http.MethodDelete, rep2URL+"/v1/releases/"+releaseID+"/steps/D", nil)
+			if err != nil || (status != http.StatusOK && status != http.StatusNoContent) {
+				return fmt.Errorf("concurrent delete D on replica 2 (status=%d): %w", status, err)
+			}
+			return nil
+		},
+		func() error {
+			status, err := sr.doJSONStatusCode(ctx, http.MethodPost, rep2URL+"/v1/releases/"+releaseID+"/steps/A/retry", nil)
+			if err != nil || !isAcceptableRaceStatus(status) {
+				return fmt.Errorf("concurrent retry A on replica 2 (status=%d): %w", status, err)
+			}
+			return nil
+		},
+		func() error {
+			status, err := sr.doJSONStatusCode(ctx, http.MethodPost, rep1URL+"/v1/releases/"+releaseID+"/steps/G/verdict", verdictReq{
+				Status:  statusCompleted,
+				Summary: "r4-gate-ok",
+			})
+			if err != nil || !isAcceptableRaceStatus(status) {
+				return fmt.Errorf("concurrent verdict G on replica 1 (status=%d): %w", status, err)
+			}
+			return nil
+		},
+		func() error {
+			if err := sr.publishStepEvent(ctx, releaseID, "A", eventStepMerged, "r4-a-merged-race"); err != nil {
+				return fmt.Errorf("concurrent event publish A merged: %w", err)
+			}
+			return nil
+		},
+		func() error {
+			if _, err := sr.getRelease(ctx, rep1URL, releaseID); err != nil {
+				return fmt.Errorf("concurrent GET on replica 1: %w", err)
+			}
+			return nil
+		},
+		func() error {
+			if _, err := sr.getRelease(ctx, rep2URL, releaseID); err != nil {
+				return fmt.Errorf("concurrent GET on replica 2: %w", err)
+			}
+			return nil
+		},
+	}
+
+	raceErrs := make(chan error, len(ops))
+	var wg sync.WaitGroup
+	for _, op := range ops {
+		wg.Add(1)
+		go func(fn func() error) {
+			defer wg.Done()
+			if err := fn(); err != nil {
+				raceErrs <- err
+			}
+		}(op)
+	}
+	wg.Wait()
+	close(raceErrs)
+	for err := range raceErrs {
+		return err
+	}
+	return nil
+}
+
+func isAcceptableRaceStatus(status int) bool {
+	switch status {
+	case http.StatusOK, http.StatusCreated, http.StatusAccepted, http.StatusNoContent,
+		http.StatusConflict, http.StatusPreconditionFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+func (sr *suiteRunner) assertStepAbsent(ctx context.Context, baseURL, releaseID, stepID string) error {
+	got, err := sr.getRelease(ctx, baseURL, releaseID)
+	if err != nil {
+		return fmt.Errorf("final GET release %s: %w", releaseID, err)
+	}
+	for _, st := range got.Steps {
+		if st.ID == stepID {
+			return fmt.Errorf("deleted step %s still present in release (status=%q)", stepID, st.Status)
+		}
+	}
+	return nil
 }
 
 func (sr *suiteRunner) runR5(ctx context.Context) (string, int, error) {

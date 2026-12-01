@@ -542,6 +542,26 @@ func (sr *suiteRunner) verifyInvalidReleases(ctx context.Context, baseURL string
 		req   createReleaseReq
 	}{
 		{
+			label: "missing_title",
+			req: createReleaseReq{
+				Steps: []stepSpec{{ID: "A", Repo: invalidRepo, Kind: stepKindCode, CallbackURL: validCB}},
+			},
+		},
+		{
+			label: "empty_steps",
+			req: createReleaseReq{
+				Title: "bad-empty-steps",
+				Steps: []stepSpec{},
+			},
+		},
+		{
+			label: "invalid_kind",
+			req: createReleaseReq{
+				Title: "bad-invalid-kind",
+				Steps: []stepSpec{{ID: "A", Repo: invalidRepo, Kind: "invalid-kind", CallbackURL: validCB}},
+			},
+		},
+		{
 			label: "unknown_dep",
 			req: createReleaseReq{
 				Title: "bad-unknown-dep",
@@ -687,7 +707,7 @@ func (sr *suiteRunner) runR2(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	return "validation, dynamic append/delete conflicts, and partial failure isolation verified", 6, nil
+	return "validation, dynamic append/delete conflicts, and partial failure isolation verified", 7, nil
 }
 
 func (sr *suiteRunner) verifyStepDeleteConflicts(ctx context.Context, stepsURL string) error {
@@ -945,10 +965,6 @@ func (sr *suiteRunner) appendStep(ctx context.Context, baseURL, releaseID string
 
 func (sr *suiteRunner) cancelRelease(ctx context.Context, baseURL, id string) error {
 	return sr.doJSON(ctx, http.MethodPost, baseURL+"/v1/releases/"+id+"/cancel", nil, nil)
-}
-
-func (sr *suiteRunner) retryStep(ctx context.Context, baseURL, releaseID, stepID string) error {
-	return sr.doJSON(ctx, http.MethodPost, baseURL+"/v1/releases/"+releaseID+"/steps/"+stepID+"/retry", nil, nil)
 }
 
 func (sr *suiteRunner) postVerdict(ctx context.Context, baseURL, releaseID, stepID, status, summary string) error {

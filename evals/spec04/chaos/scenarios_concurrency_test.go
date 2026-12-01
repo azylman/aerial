@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestR4_FailsOnIdempotencyKeyDrift(t *testing.T) {
+func TestR6_FailsOnIdempotencyKeyDrift(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
 	cluster.driftIdempotencyKey = true
@@ -27,8 +27,7 @@ func TestR4_FailsOnIdempotencyKeyDrift(t *testing.T) {
 	require.NoError(t, err)
 	defer closeQuietly(sr.cb)
 
-	// R4 checks assertSameIdempotencyKey on B and C; with a single dispatch each,
-	// force a duplicate attempt by also verifying R6 catches drift across restarts.
+	// Verify R6 catches Idempotency-Key drift across replica restarts.
 	_, _, err = sr.runR6(t.Context())
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "Idempotency-Key mismatch")
@@ -337,7 +336,7 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	_, _, err = srTimeout.runR2(shortCtx4)
 	require.Error(t, err)
 
-	// 5. Second-create failure covers r2/relAPI2/rel2 creation error branches.
+	// 5. Create failures cover r3-api, r3-web, and repo slot-release creation error branches.
 	var createCalls atomic.Int32
 	failSecondSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if createCalls.Add(1) >= 2 {
@@ -365,9 +364,9 @@ func TestScenarios_LatencyAndBarrierTimeouts(t *testing.T) {
 	defer closeQuietly(srFail2.cb)
 	_, _, err = srFail2.runR3(t.Context())
 	require.Error(t, err)
-	createCalls.Store(-1)
+	createCalls.Store(-2)
 	_, _, err = srFail2.runR3(t.Context())
-	require.Error(t, err)
+	require.ErrorContains(t, err, "create r3-web")
 	createCalls.Store(0)
 	require.Error(t, srFail2.verifyRepoSlotRelease(t.Context(), failSecondSrv.URL, "repo-y", "py", statusFailed, func(string) error { return nil }))
 }
