@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -32,6 +33,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runFrontier(args[1:], stdout, stderr)
 	case "record":
 		return runRecord(args[1:], stdin, stdout, stderr)
+	case "run-round":
+		return runRound(args[1:], stdout, stderr)
 	default:
 		writeErrf(stderr, "unknown subcommand %q\n", args[0])
 		writeUsage(stderr)
@@ -40,7 +43,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func writeUsage(w io.Writer) {
-	writeErrf(w, "usage: eval-evolve <summarize|check-diff|frontier|record> [flags]\n")
+	writeErrf(w, "usage: eval-evolve <summarize|check-diff|frontier|record|run-round> [flags]\n")
 }
 
 func writeErrf(w io.Writer, format string, args ...any) {
@@ -207,6 +210,78 @@ func runRecord(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+func runRound(args []string, stdout, stderr io.Writer) int {
+	return runRoundWith(args, stdout, stderr, func(cmd string, cmdArgs ...string) evolve.Proposer {
+		return evolve.NewCommandProposer(cmd, cmdArgs...)
+	})
+}
+
+func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd string, cmdArgs ...string) evolve.Proposer) int {
+	fs := flag.NewFlagSet("run-round", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	launcherURL := fs.String("launcher-url", "", "Base URL of eval-launcher HTTP API")
+	artifactsDir := fs.String("artifacts-dir", "", "Directory containing candidate run-group artifacts")
+	baselineDir := fs.String("baseline-dir", "", "Optional directory containing baseline run-group artifacts")
+	ledgerPath := fs.String("ledger", "", "Path to ledger.jsonl")
+	spec := fs.String("spec", "", "Relative eval spec path under evals/specs/")
+	skill := fs.String("skill", "", "Target skill name under .agents/skills/discord/<skill>/")
+	grader := fs.String("grader", "", "Optional grader name (e.g. pulse-chaos or forge-chaos)")
+	enginesCSV := fs.String("engines", strings.Join(evolve.DefaultEngines, ","), "Comma-separated engine list")
+	proposerCmd := fs.String("proposer-cmd", "", "External proposer command (and optional space-separated args)")
+	timeoutSec := fs.Int("timeout", 1800, "Per-engine eval timeout in seconds")
+	runPrefix := fs.String("run-prefix", "", "Optional run ID prefix for eval-launcher jobs")
+	cleanup := fs.Bool("cleanup", true, "Delete eval-launcher jobs after completion")
+
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if strings.TrimSpace(*launcherURL) == "" {
+		writeErrf(stderr, "run-round: -launcher-url is required\n")
+		return 2
+	}
+	if strings.TrimSpace(*ledgerPath) == "" {
+		writeErrf(stderr, "run-round: -ledger is required\n")
+		return 2
+	}
+	if strings.TrimSpace(*spec) == "" {
+		writeErrf(stderr, "run-round: -spec is required\n")
+		return 2
+	}
+	if strings.TrimSpace(*skill) == "" {
+		writeErrf(stderr, "run-round: -skill is required\n")
+		return 2
+	}
+	cmdParts := strings.Fields(*proposerCmd)
+	if len(cmdParts) == 0 {
+		writeErrf(stderr, "run-round: -proposer-cmd is required\n")
+		return 2
+	}
+
+	launcher := evolve.NewLauncherClient(*launcherURL, nil)
+	proposer := newProposer(cmdParts[0], cmdParts[1:]...)
+	runner := evolve.NewRoundRunner(launcher, proposer)
+
+	res, err := runner.RunRound(context.Background(), evolve.RoundConfig{
+		RunPrefix:      *runPrefix,
+		BaselineDir:    *baselineDir,
+		ArtifactsDir:   *artifactsDir,
+		LedgerPath:     *ledgerPath,
+		Spec:           *spec,
+		SkillName:      *skill,
+		Grader:         *grader,
+		Engines:        splitCSV(*enginesCSV),
+		TimeoutSeconds: *timeoutSec,
+		Cleanup:        *cleanup,
+	})
+	if err != nil {
+		writeErrf(stderr, "run-round failed: %v\n", err)
+		return 1
+	}
+
+	return writeJSON(stdout, stderr, res)
 }
 
 func readInputBytes(path string, stdin io.Reader) ([]byte, error) {

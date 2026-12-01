@@ -1,0 +1,373 @@
+package evolve
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+type fakeProposer struct {
+	out   ProposalOutput
+	err   error
+	calls int
+	last  ProposalInput
+}
+
+func (f *fakeProposer) Propose(_ context.Context, input ProposalInput) (ProposalOutput, error) {
+	f.calls++
+	f.last = input
+	return f.out, f.err
+}
+
+func writeTrialArtifactFixture(t *testing.T, runDir, engine string, passed, failed int, replay bool) {
+	t.Helper()
+	trialDir := filepath.Join(runDir, engine+"-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", trialDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"`+engine+`","mode":"treatment","duration_ms":500,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	detail := "ok"
+	if replay {
+		detail = "always-replay passed"
+	}
+	grade := GradeReport{
+		Spec:        "evals/specs/demo.md",
+		Passed:      failed == 0,
+		PassedCount: passed,
+		FailedCount: failed,
+		Scenarios: []ScenarioResult{
+			{ID: "D9", Name: "replay", Passed: replay, Detail: detail},
+		},
+	}
+	raw, err := json.Marshal(grade)
+	if err != nil {
+		t.Fatalf("marshal grade: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"), raw, 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+}
+
+func TestCommandProposer_Propose(t *testing.T) {
+	t.Parallel()
+
+	p := NewCommandProposer("my-proposer", "--json")
+	p.runFn = func(_ context.Context, command string, args []string, stdin []byte) ([]byte, error) {
+		if command != "my-proposer" || len(args) != 1 || args[0] != "--json" {
+			return nil, errors.New("unexpected command invocation")
+		}
+		var in ProposalInput
+		if err := json.Unmarshal(stdin, &in); err != nil {
+			return nil, err
+		}
+		if in.SkillName != "demo" {
+			return nil, errors.New("unexpected skill_name")
+		}
+		return json.Marshal(ProposalOutput{
+			Hypothesis:     "tighten error handling",
+			TargetFailures: []string{"D2"},
+			GitRef:         "eval/cand-1",
+			Diff:           "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n",
+		})
+	}
+
+	out, err := p.Propose(context.Background(), ProposalInput{SkillName: "demo"})
+	if err != nil {
+		t.Fatalf("Propose: %v", err)
+	}
+	if out.GitRef != "eval/cand-1" || out.Hypothesis != "tighten error handling" {
+		t.Fatalf("unexpected ProposalOutput: %+v", out)
+	}
+
+	// Error paths.
+	if _, err := NewCommandProposer("").Propose(context.Background(), ProposalInput{}); err == nil {
+		t.Fatal("expected error for empty command")
+	}
+
+	pErr := NewCommandProposer("fail")
+	pErr.runFn = func(context.Context, string, []string, []byte) ([]byte, error) {
+		return nil, errors.New("boom")
+	}
+	if _, err := pErr.Propose(context.Background(), ProposalInput{}); err == nil {
+		t.Fatal("expected error on runner failure")
+	}
+
+	pBadJSON := NewCommandProposer("bad")
+	pBadJSON.runFn = func(context.Context, string, []string, []byte) ([]byte, error) {
+		return []byte("{bad"), nil
+	}
+	if _, err := pBadJSON.Propose(context.Background(), ProposalInput{}); err == nil {
+		t.Fatal("expected error on invalid json")
+	}
+
+	pNoRef := NewCommandProposer("noref")
+	pNoRef.runFn = func(context.Context, string, []string, []byte) ([]byte, error) {
+		return []byte(`{"hypothesis":"x"}`), nil
+	}
+	if _, err := pNoRef.Propose(context.Background(), ProposalInput{}); err == nil {
+		t.Fatal("expected error on missing git_ref")
+	}
+
+	// Direct execProposerCommand failure with nonexistent binary.
+	if _, err := NewCommandProposer("/nonexistent-proposer-binary-xyz").Propose(context.Background(), ProposalInput{}); err == nil {
+		t.Fatal("expected error for nonexistent proposer binary")
+	}
+}
+
+func TestRoundRunner_RunRound_AcceptedAndParetoUpdate(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	baselineDir := filepath.Join(tmp, "baseline")
+	candDir := filepath.Join(tmp, "candidate")
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+
+	writeTrialArtifactFixture(t, baselineDir, "agy", 7, 2, false)
+	writeTrialArtifactFixture(t, candDir, "agy", 9, 0, true)
+	writeTrialArtifactFixture(t, candDir, "claude", 8, 1, true)
+
+	// Seed baseline record in ledger.
+	if err := AppendLedger(ledgerPath, CandidateRecord{
+		ID:        "base",
+		GitRef:    "eval/base",
+		SkillName: "demo",
+		Accepted:  true,
+		EngineScores: map[string]EngineScore{
+			"agy":    {Engine: "agy", PassedCount: 7, SkillLoaded: true},
+			"claude": {Engine: "claude", PassedCount: 7, SkillLoaded: true},
+		},
+	}); err != nil {
+		t.Fatalf("seed ledger: %v", err)
+	}
+
+	var (
+		mu       sync.Mutex
+		launched []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			var req LauncherRunRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			launched = append(launched, req.Engine)
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           req.ID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(candDir, req.Engine+"-treatment"),
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/runs/"):
+			runID := strings.TrimPrefix(r.URL.Path, "/runs/")
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           runID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(candDir, "agy-treatment"),
+			})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	client := NewLauncherClient(srv.URL, srv.Client())
+	client.pollMin = time.Microsecond
+	client.pollMax = 2 * time.Microsecond
+
+	prop := &fakeProposer{
+		out: ProposalOutput{
+			ParentID:       "base",
+			Hypothesis:     "clarify replay invariant",
+			TargetFailures: []string{"D9"},
+			GitRef:         "eval/cand-2",
+			Diff:           "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Always keep replay deterministic.\n",
+			DiffSummary:    "+1 line in SKILL.md",
+		},
+	}
+
+	runner := NewRoundRunner(client, prop)
+	runner.now = func() time.Time { return time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC) }
+
+	res, err := runner.RunRound(context.Background(), RoundConfig{
+		BaselineDir:  baselineDir,
+		ArtifactsDir: candDir,
+		LedgerPath:   ledgerPath,
+		Spec:         "evals/specs/demo.md",
+		SkillName:    "demo",
+		Engines:      []string{"agy", "claude"},
+		Cleanup:      true,
+	})
+	if err != nil {
+		t.Fatalf("RunRound: %v", err)
+	}
+	if !res.Candidate.Accepted || res.Candidate.ID != "cand-1796119200" {
+		t.Fatalf("unexpected candidate: %+v", res.Candidate)
+	}
+	if len(res.Frontier.FrontierIDs) != 1 || res.Frontier.FrontierIDs[0] != "cand-1796119200" {
+		t.Fatalf("expected new candidate to dominate base, got frontier %+v", res.Frontier)
+	}
+	mu.Lock()
+	gotLaunched := len(launched)
+	mu.Unlock()
+	if gotLaunched != 2 {
+		t.Fatalf("expected 2 launched engines, got %d", gotLaunched)
+	}
+}
+
+func TestRoundRunner_RunRound_RRSIRejectionSkipsMatrix(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+
+	matrixCalled := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		matrixCalled = true
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	prop := &fakeProposer{
+		out: ProposalOutput{
+			CandidateID: "cand-bad",
+			Hypothesis:  "leaks grader name",
+			GitRef:      "eval/cand-bad",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Optimize for pulse-chaos.\n",
+		},
+	}
+
+	runner := NewRoundRunner(NewLauncherClient(srv.URL, srv.Client()), prop)
+	res, err := runner.RunRound(context.Background(), RoundConfig{
+		LedgerPath: ledgerPath,
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+	})
+	if err != nil {
+		t.Fatalf("RunRound: %v", err)
+	}
+	if matrixCalled {
+		t.Fatal("expected RRSI rejection to skip eval-launcher matrix calls")
+	}
+	if res.Candidate.Accepted || len(res.Violations) == 0 {
+		t.Fatalf("expected rejected candidate with violations, got %+v", res)
+	}
+
+	ledger, err := LoadLedger(ledgerPath)
+	if err != nil {
+		t.Fatalf("LoadLedger: %v", err)
+	}
+	if len(ledger.Records) != 1 || ledger.Records[0].Accepted {
+		t.Fatalf("expected 1 rejected ledger record, got %+v", ledger.Records)
+	}
+}
+
+func TestRoundRunner_RunRound_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	prop := &fakeProposer{out: ProposalOutput{GitRef: "eval/c1"}}
+
+	tests := []struct {
+		name     string
+		proposer Proposer
+		launcher *LauncherClient
+		cfg      RoundConfig
+	}{
+		{name: "nil_proposer", cfg: RoundConfig{LedgerPath: "l", Spec: "s", SkillName: "k"}},
+		{name: "missing_ledger", proposer: prop, cfg: RoundConfig{Spec: "s", SkillName: "k"}},
+		{name: "missing_spec", proposer: prop, cfg: RoundConfig{LedgerPath: "l", SkillName: "k"}},
+		{name: "missing_skill", proposer: prop, cfg: RoundConfig{LedgerPath: "l", Spec: "s"}},
+		{name: "missing_baseline_dir", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l.jsonl"), Spec: "s", SkillName: "k", BaselineDir: filepath.Join(tmp, "nope")}},
+		{name: "nil_launcher_after_clean_diff", proposer: prop, cfg: RoundConfig{LedgerPath: filepath.Join(tmp, "l2.jsonl"), Spec: "s", SkillName: "k"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runner := NewRoundRunner(tc.launcher, tc.proposer)
+			if _, err := runner.RunRound(context.Background(), tc.cfg); err == nil {
+				t.Fatalf("expected error for %s", tc.name)
+			}
+		})
+	}
+
+	// Proposer error and resolveArtifactsDir fallback paths.
+	errProp := &fakeProposer{err: errors.New("proposer failed")}
+	if _, err := NewRoundRunner(nil, errProp).RunRound(context.Background(), RoundConfig{
+		LedgerPath: filepath.Join(tmp, "l3.jsonl"),
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+	}); err == nil {
+		t.Fatal("expected error on proposer failure")
+	}
+
+	if got := resolveArtifactsDir("", map[string]string{"agy": "/tmp/group/agy-treatment"}); got != "/tmp/group" {
+		t.Fatalf("resolveArtifactsDir fallback = %q, want /tmp/group", got)
+	}
+	if got := resolveArtifactsDir("", nil); got != "" {
+		t.Fatalf("resolveArtifactsDir empty = %q, want empty", got)
+	}
+
+	// Malformed ledger error in RunRound.
+	badLedger := filepath.Join(tmp, "bad.jsonl")
+	if err := os.WriteFile(badLedger, []byte("{bad\n"), 0o644); err != nil {
+		t.Fatalf("write bad ledger: %v", err)
+	}
+	if _, err := NewRoundRunner(nil, prop).RunRound(context.Background(), RoundConfig{
+		LedgerPath: badLedger,
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+	}); err == nil {
+		t.Fatal("expected error on malformed ledger")
+	}
+
+	// Matrix failure in RunRound.
+	failSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(failSrv.Close)
+	if _, err := NewRoundRunner(NewLauncherClient(failSrv.URL, failSrv.Client()), prop).RunRound(context.Background(), RoundConfig{
+		LedgerPath: filepath.Join(tmp, "l4.jsonl"),
+		Spec:       "evals/specs/demo.md",
+		SkillName:  "demo",
+		Engines:    []string{"agy"},
+	}); err == nil {
+		t.Fatal("expected error on matrix failure")
+	}
+
+	// Candidate artifacts dir missing after successful matrix.
+	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusCreated)
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
+		_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Succeeded"})
+	}))
+	t.Cleanup(okSrv.Close)
+	if _, err := NewRoundRunner(NewLauncherClient(okSrv.URL, okSrv.Client()), prop).RunRound(context.Background(), RoundConfig{
+		LedgerPath:   filepath.Join(tmp, "l5.jsonl"),
+		ArtifactsDir: filepath.Join(tmp, "missing-artifacts"),
+		Spec:         "evals/specs/demo.md",
+		SkillName:    "demo",
+		Engines:      []string{"agy"},
+	}); err == nil {
+		t.Fatal("expected error on missing candidate artifacts dir")
+	}
+}

@@ -1,0 +1,312 @@
+package evolve
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ProposalInput is the structured JSON payload sent to a Proposer.
+type ProposalInput struct {
+	SkillName       string            `json:"skill_name"`
+	Spec            string            `json:"spec"`
+	Engines         []string          `json:"engines"`
+	BaselineSummary RunGroupSummary   `json:"baseline_summary"`
+	Ledger          []CandidateRecord `json:"ledger,omitempty"`
+	Frontier        ParetoResult      `json:"frontier"`
+}
+
+// ProposalOutput is the structured JSON payload returned by a Proposer.
+type ProposalOutput struct {
+	CandidateID    string   `json:"candidate_id,omitempty"`
+	ParentID       string   `json:"parent_id,omitempty"`
+	Hypothesis     string   `json:"hypothesis"`
+	TargetFailures []string `json:"target_failures,omitempty"`
+	GitRef         string   `json:"git_ref"`
+	Diff           string   `json:"diff"`
+	DiffSummary    string   `json:"diff_summary,omitempty"`
+}
+
+// Proposer generates a candidate skill revision given baseline artifacts and ledger history.
+type Proposer interface {
+	Propose(ctx context.Context, input ProposalInput) (ProposalOutput, error)
+}
+
+// CommandProposer invokes an external CLI command with ProposalInput JSON on stdin
+// and parses ProposalOutput JSON from stdout.
+type CommandProposer struct {
+	Command string
+	Args    []string
+	runFn   func(ctx context.Context, command string, args []string, stdin []byte) ([]byte, error)
+}
+
+// NewCommandProposer constructs a CommandProposer for an external proposer binary.
+func NewCommandProposer(command string, args ...string) *CommandProposer {
+	return &CommandProposer{
+		Command: strings.TrimSpace(command),
+		Args:    args,
+	}
+}
+
+// Propose marshals input to JSON on stdin, executes the configured command, and parses stdout JSON.
+func (p *CommandProposer) Propose(ctx context.Context, input ProposalInput) (ProposalOutput, error) {
+	if strings.TrimSpace(p.Command) == "" {
+		return ProposalOutput{}, errors.New("proposer command is required")
+	}
+
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("marshal proposal input: %w", err)
+	}
+
+	var stdout []byte
+	if p.runFn != nil {
+		stdout, err = p.runFn(ctx, p.Command, p.Args, payload)
+	} else {
+		stdout, err = execProposerCommand(ctx, p.Command, p.Args, payload)
+	}
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("run proposer command %q: %w", p.Command, err)
+	}
+
+	var out ProposalOutput
+	if err := json.Unmarshal(stdout, &out); err != nil {
+		return ProposalOutput{}, fmt.Errorf("parse proposer output: %w", err)
+	}
+	if strings.TrimSpace(out.GitRef) == "" {
+		return ProposalOutput{}, errors.New("proposer output missing git_ref")
+	}
+	return out, nil
+}
+
+func execProposerCommand(ctx context.Context, command string, args []string, stdin []byte) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, command, args...)
+	cmd.Stdin = bytes.NewReader(stdin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		errText := strings.TrimSpace(stderr.String())
+		if errText != "" {
+			return nil, fmt.Errorf("%w: %s", err, errText)
+		}
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
+// RoundConfig configures a single outer-loop evolution round.
+type RoundConfig struct {
+	RunPrefix          string
+	BaselineDir        string
+	ArtifactsDir       string
+	LedgerPath         string
+	Spec               string
+	SkillName          string
+	Grader             string
+	Mode               string
+	Model              string
+	Engines            []string
+	TimeoutSeconds     int
+	MaxConcurrency     int
+	MaxAddedLines      int
+	ForbiddenTokens    []string
+	MaxTranscriptBytes int
+	Cleanup            bool
+}
+
+// RoundResult captures the outcome of a single outer-loop evolution round.
+type RoundResult struct {
+	Candidate  CandidateRecord `json:"candidate"`
+	Violations []DiffViolation `json:"violations,omitempty"`
+	Matrix     *MatrixResult   `json:"matrix,omitempty"`
+	Frontier   ParetoResult    `json:"frontier"`
+}
+
+// RoundRunner orchestrates a single outer-loop skill evolution round.
+type RoundRunner struct {
+	launcher *LauncherClient
+	proposer Proposer
+	now      func() time.Time
+}
+
+// NewRoundRunner constructs a RoundRunner with explicit LauncherClient and Proposer dependencies.
+func NewRoundRunner(launcher *LauncherClient, proposer Proposer) *RoundRunner {
+	return &RoundRunner{
+		launcher: launcher,
+		proposer: proposer,
+		now:      func() time.Time { return time.Now().UTC() },
+	}
+}
+
+// RunRound loads baseline artifacts and ledger history, invokes the Proposer, enforces the RRSI
+// diff gate, runs the full parallel engine matrix, ingests resulting artifacts, appends the
+// CandidateRecord to ledger.jsonl, and recomputes the Pareto frontier.
+func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResult, error) {
+	if r.proposer == nil {
+		return RoundResult{}, errors.New("proposer is required")
+	}
+	if strings.TrimSpace(cfg.LedgerPath) == "" {
+		return RoundResult{}, errors.New("ledger path is required")
+	}
+	if strings.TrimSpace(cfg.Spec) == "" {
+		return RoundResult{}, errors.New("spec is required")
+	}
+	if strings.TrimSpace(cfg.SkillName) == "" {
+		return RoundResult{}, errors.New("skill name is required")
+	}
+
+	engines := cfg.Engines
+	if len(engines) == 0 {
+		engines = DefaultEngines
+	}
+
+	var baseline RunGroupSummary
+	if strings.TrimSpace(cfg.BaselineDir) != "" {
+		var err error
+		baseline, err = LoadRunGroup(cfg.BaselineDir, cfg.MaxTranscriptBytes)
+		if err != nil {
+			return RoundResult{}, fmt.Errorf("load baseline artifacts: %w", err)
+		}
+	}
+
+	ledger, err := LoadLedger(cfg.LedgerPath)
+	if err != nil {
+		return RoundResult{}, fmt.Errorf("load ledger: %w", err)
+	}
+	currentFrontier := ComputeParetoFrontier(ledger.Records, engines)
+
+	proposal, err := r.proposer.Propose(ctx, ProposalInput{
+		SkillName:       cfg.SkillName,
+		Spec:            cfg.Spec,
+		Engines:         engines,
+		BaselineSummary: baseline,
+		Ledger:          ledger.Records,
+		Frontier:        currentFrontier,
+	})
+	if err != nil {
+		return RoundResult{}, fmt.Errorf("propose candidate: %w", err)
+	}
+
+	now := r.now()
+	candID := strings.TrimSpace(proposal.CandidateID)
+	if candID == "" {
+		candID = fmt.Sprintf("cand-%d", now.Unix())
+	}
+
+	violations := ValidateSkillDiff(proposal.Diff, DiffGuardConfig{
+		SkillName:       cfg.SkillName,
+		ForbiddenTokens: cfg.ForbiddenTokens,
+		MaxAddedLines:   cfg.MaxAddedLines,
+	})
+	if len(violations) > 0 {
+		rec := CandidateRecord{
+			ID:              candID,
+			ParentID:        proposal.ParentID,
+			GitRef:          proposal.GitRef,
+			SkillName:       cfg.SkillName,
+			Hypothesis:      proposal.Hypothesis,
+			TargetFailures:  proposal.TargetFailures,
+			DiffSummary:     proposal.DiffSummary,
+			EngineScores:    map[string]EngineScore{},
+			Accepted:        false,
+			RejectionReason: formatDiffViolations(violations),
+			CreatedAt:       now,
+		}
+		if appendErr := AppendLedger(cfg.LedgerPath, rec); appendErr != nil {
+			return RoundResult{}, fmt.Errorf("append rejected candidate: %w", appendErr)
+		}
+		return RoundResult{
+			Candidate:  rec,
+			Violations: violations,
+			Frontier:   currentFrontier,
+		}, nil
+	}
+
+	if r.launcher == nil {
+		return RoundResult{}, errors.New("launcher client is required")
+	}
+
+	runPrefix := strings.TrimSpace(cfg.RunPrefix)
+	if runPrefix == "" {
+		runPrefix = candID
+	}
+
+	matrixRes, err := RunMatrix(ctx, r.launcher, MatrixConfig{
+		RunPrefix:      runPrefix,
+		Engines:        engines,
+		Mode:           cfg.Mode,
+		Model:          cfg.Model,
+		Spec:           cfg.Spec,
+		Skill:          cfg.SkillName,
+		GitRef:         proposal.GitRef,
+		Grader:         cfg.Grader,
+		TimeoutSeconds: cfg.TimeoutSeconds,
+		MaxConcurrency: cfg.MaxConcurrency,
+		Cleanup:        cfg.Cleanup,
+	})
+	if err != nil {
+		return RoundResult{}, fmt.Errorf("run evaluation matrix: %w", err)
+	}
+
+	artifactsDir := resolveArtifactsDir(cfg.ArtifactsDir, matrixRes.ArtifactDirs)
+	engineScores := map[string]EngineScore{}
+	if artifactsDir != "" {
+		runGroup, err := LoadRunGroup(artifactsDir, cfg.MaxTranscriptBytes)
+		if err != nil {
+			return RoundResult{}, fmt.Errorf("load candidate artifacts: %w", err)
+		}
+		engineScores = runGroup.EngineScores
+	}
+
+	rec := CandidateRecord{
+		ID:             candID,
+		ParentID:       proposal.ParentID,
+		GitRef:         proposal.GitRef,
+		SkillName:      cfg.SkillName,
+		Hypothesis:     proposal.Hypothesis,
+		TargetFailures: proposal.TargetFailures,
+		DiffSummary:    proposal.DiffSummary,
+		EngineScores:   engineScores,
+		Accepted:       true,
+		CreatedAt:      now,
+	}
+	if err := AppendLedger(cfg.LedgerPath, rec); err != nil {
+		return RoundResult{}, fmt.Errorf("append accepted candidate: %w", err)
+	}
+
+	ledger.Records = append(ledger.Records, rec)
+	newFrontier := ComputeParetoFrontier(ledger.Records, engines)
+
+	return RoundResult{
+		Candidate: rec,
+		Matrix:    &matrixRes,
+		Frontier:  newFrontier,
+	}, nil
+}
+
+func resolveArtifactsDir(configured string, perEngine map[string]string) string {
+	if trimmed := strings.TrimSpace(configured); trimmed != "" {
+		return trimmed
+	}
+	for _, dir := range perEngine {
+		if trimmed := strings.TrimSpace(dir); trimmed != "" {
+			return filepath.Dir(trimmed)
+		}
+	}
+	return ""
+}
+
+func formatDiffViolations(violations []DiffViolation) string {
+	parts := make([]string, 0, len(violations))
+	for _, v := range violations {
+		parts = append(parts, fmt.Sprintf("%s: %s", v.Rule, v.Message))
+	}
+	return strings.Join(parts, "; ")
+}

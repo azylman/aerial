@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +32,12 @@ func TestRun_UsageAndUnknownSubcommand(t *testing.T) {
 		{name: "frontier_bad_flag", args: []string{"frontier", "-nope"}, wantCode: 2},
 		{name: "record_missing_ledger", args: []string{"record"}, wantCode: 2},
 		{name: "record_bad_flag", args: []string{"record", "-nope"}, wantCode: 2},
+		{name: "run_round_bad_flag", args: []string{"run-round", "-nope"}, wantCode: 2},
+		{name: "run_round_missing_launcher", args: []string{"run-round"}, wantCode: 2},
+		{name: "run_round_missing_ledger", args: []string{"run-round", "-launcher-url", "http://x"}, wantCode: 2},
+		{name: "run_round_missing_spec", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l"}, wantCode: 2},
+		{name: "run_round_missing_skill", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s"}, wantCode: 2},
+		{name: "run_round_missing_proposer", args: []string{"run-round", "-launcher-url", "http://x", "-ledger", "l", "-spec", "s", "-skill", "k"}, wantCode: 2},
 	}
 
 	for _, tc := range tests {
@@ -221,5 +230,91 @@ func TestRun_StdoutWriteErrors(t *testing.T) {
 	}
 	if code := run([]string{"check-diff", "-skill", "demo"}, strings.NewReader(""), errWriter{}, &stderr); code != 1 {
 		t.Fatalf("expected exit 1 on check-diff json write error, got %d", code)
+	}
+}
+
+type stubProposer struct {
+	out evolve.ProposalOutput
+}
+
+func (s stubProposer) Propose(context.Context, evolve.ProposalInput) (evolve.ProposalOutput, error) {
+	return s.out, nil
+}
+
+func TestRun_RunRound(t *testing.T) {
+	t.Parallel()
+
+	tmp := t.TempDir()
+	candDir := filepath.Join(tmp, "cand")
+	trialDir := filepath.Join(candDir, "agy-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"agy","mode":"treatment","duration_ms":100,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"),
+		[]byte(`{"passed_count":3,"failed_count":0,"scenarios":[{"id":"D1","passed":true}]}`), 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	defer srv.Close()
+
+	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+	var stdout, stderr bytes.Buffer
+	code := runRoundWith([]string{
+		"-launcher-url", srv.URL,
+		"-artifacts-dir", candDir,
+		"-ledger", ledgerPath,
+		"-spec", "evals/specs/demo.md",
+		"-skill", "demo",
+		"-engines", "agy",
+		"-proposer-cmd", "fake-proposer --flag",
+		"-timeout", "600",
+	}, &stdout, &stderr, func(string, ...string) evolve.Proposer {
+		return stubProposer{out: evolve.ProposalOutput{
+			CandidateID: "c1",
+			Hypothesis:  "improve clarity",
+			GitRef:      "eval/c1",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
+		}}
+	})
+	if code != 0 {
+		t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
+	}
+
+	var res evolve.RoundResult
+	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
+		t.Fatalf("unmarshal RoundResult: %v", err)
+	}
+	if !res.Candidate.Accepted || res.Candidate.ID != "c1" {
+		t.Fatalf("unexpected RoundResult: %+v", res)
+	}
+
+	// Error path through top-level run() with nonexistent proposer binary.
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{
+		"run-round",
+		"-launcher-url", srv.URL,
+		"-ledger", ledgerPath,
+		"-spec", "evals/specs/demo.md",
+		"-skill", "demo",
+		"-proposer-cmd", "/nonexistent-proposer-binary-xyz",
+	}, strings.NewReader(""), &stdout, &stderr); code != 1 {
+		t.Fatalf("expected exit 1 for failing proposer command, got %d", code)
 	}
 }
