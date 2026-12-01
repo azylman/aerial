@@ -401,13 +401,13 @@ func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
 		{
 			name:       "CallTool reconnects on 404 with JSON-RPC error body",
 			statusCode: http.StatusNotFound,
-			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Session not found"}}`,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"Session not found"}}`,
 			op:         "call",
 		},
 		{
 			name:       "ListTools reconnects on 404 with JSON-RPC error body",
 			statusCode: http.StatusNotFound,
-			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32600,"message":"Session not found"}}`,
+			body:       `{"jsonrpc":"2.0","id":1,"error":{"code":-32001,"message":"Session not found"}}`,
 			op:         "list",
 		},
 		{
