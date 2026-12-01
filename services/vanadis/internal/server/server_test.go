@@ -23,7 +23,6 @@ import (
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 	"github.com/azylman/aerial/pkg/pubsubtest"
-	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis/internal/metrics"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
 )
@@ -211,7 +210,7 @@ func TestRoutes_ServerSpanPropagatesToRestate(t *testing.T) {
 			srv := &VanadisServer{
 				store:      newMemoryVanadisStore(),
 				restateCfg: RestateConfig{RestateIngressURL: restate.URL},
-				httpClient: tracing.Client(restate.Client()),
+				httpClient: restate.Client(),
 			}
 			body := `{"thread_id":"123456789012345678","objective":"o","chunks":[{"id":"c1","repo":"aerial","title":"t","instructions":"i","target_files":[],"target_symbols":[],"acceptance_criteria":[],"depends_on":[]}]}`
 			req := httptest.NewRequest(http.MethodPost, "/builds", strings.NewReader(body))

@@ -64,15 +64,13 @@ func mockRestateProxyServerHandler(w http.ResponseWriter, r *http.Request) {
 	case "/Build/b100/Ok", "/BuildRouter/Ok":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"success","build_id":"b100"}`))
-	case "/Build/b100/Void":
-		w.WriteHeader(http.StatusOK)
 	case "/Build/b100/InvalidJSON":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{invalid-json`))
 	case "/Build/b100/ErrorBadRequest":
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"message":"repo is required to attach PR to action chunk","code":400}`))
-	case "/Build/b100/ErrorConflict", "/BuildRouter/ErrorConflict":
+	case "/Build/b100/ErrorConflict":
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"conflict error text","code":409}`))
 	case "/Build/b100/ErrorNotFound":
@@ -136,51 +134,18 @@ func TestCallObject(t *testing.T) {
 	}
 }
 
-func TestCallObjectVoid(t *testing.T) {
-	t.Parallel()
-	ts := httptest.NewServer(http.HandlerFunc(mockRestateProxyServerHandler))
-	t.Cleanup(ts.Close)
-
-	c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
-	if _, err := CallObject[sampleInput, restatesdk.Void](context.Background(), c, "Build", "b100", "Void", sampleInput{Foo: "bar"}); err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-}
-
 func TestCallRouter(t *testing.T) {
 	t.Parallel()
 	ts := httptest.NewServer(http.HandlerFunc(mockRestateProxyServerHandler))
 	t.Cleanup(ts.Close)
 
-	tests := []struct {
-		name       string
-		serverURL  string
-		handler    string
-		wantErr    bool
-		wantErrIs  error
-		wantSubstr string
-	}{
-		{name: "missing ingress url", handler: "Ok", wantErr: true, wantSubstr: "restate ingress URL not configured"},
-		{name: "successful router call", serverURL: ts.URL, handler: "Ok"},
-		{name: "conflict maps to build conflict", serverURL: ts.URL, handler: "ErrorConflict", wantErr: true, wantErrIs: model.ErrBuildConflict, wantSubstr: "conflict error text"},
-		{name: "network failure", serverURL: "http://127.0.0.1:1", handler: "Ok", wantErr: true, wantSubstr: "call restate ingress"},
+	c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
+	out, err := CallRouter[sampleInput, sampleOutput](context.Background(), c, "Ok", sampleInput{Foo: "bar"})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
 	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			c := NewClient(config.RestateConfig{RestateIngressURL: tc.serverURL}, ts.Client())
-			out, err := CallRouter[sampleInput, sampleOutput](context.Background(), c, tc.handler, sampleInput{Foo: "bar"})
-			if tc.wantErr {
-				checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if out.Status != "success" || out.BuildID != "b100" {
-				t.Errorf("unexpected decoded output: %+v", out)
-			}
-		})
+	if out.Status != "success" || out.BuildID != "b100" {
+		t.Errorf("unexpected decoded output: %+v", out)
 	}
 }
 

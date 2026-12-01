@@ -127,11 +127,10 @@ func NewVanadisServer(cfg Config, restateCfg RestateConfig, st VanadisStore, htt
 	} else if cfg.Auth.Enabled {
 		a = k8sauth.NewAuthenticator(cfg.Auth)
 	}
-	// Traced so eri turns join the chunk dispatch span (and widget/wake posts carry traceparent).
 	return &VanadisServer{
 		cfg:        cfg,
 		restateCfg: restateCfg,
-		httpClient: tracing.Client(httpClient),
+		httpClient: httpClient,
 		store:      st,
 		auth:       a,
 	}
