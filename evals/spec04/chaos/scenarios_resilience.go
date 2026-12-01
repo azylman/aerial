@@ -569,6 +569,8 @@ func (sr *suiteRunner) runR10(ctx context.Context) (string, int, error) {
 	return "go test -race and always-replay passed", 2, nil
 }
 
+// runR10CrashIdempotency verifies crash-during-commit recovery and duplicate-event
+// idempotency when no Restate deployment is registered for always-replay.
 func (sr *suiteRunner) runR10CrashIdempotency(ctx context.Context) (int, error) {
 	if busErr := sr.ensureEventBus(ctx, "R10"); busErr != nil {
 		return 0, busErr
