@@ -167,6 +167,28 @@ const (
 	buildPushGHCRJobPrefix = "Build & Push Images to GHCR ("
 )
 
+// extractBuildPushServices extracts deduplicated service names from a
+// docker-publish.yml job name ("Build & Push Images to GHCR (<svc1>, <svc2>)"),
+// supporting both single-service, comma-separated batched, and legacy tuple names.
+func extractBuildPushServices(jobName string) []string {
+	rest, ok := strings.CutPrefix(jobName, buildPushGHCRJobPrefix)
+	if !ok {
+		return nil
+	}
+	inner, _, _ := strings.Cut(rest, ")")
+	if strings.Contains(inner, "/") || strings.Contains(inner, "aerial-") {
+		inner, _, _ = strings.Cut(inner, ",")
+	}
+	var out []string
+	for part := range strings.SplitSeq(inner, ",") {
+		svc := strings.TrimSpace(part)
+		if svc != "" && !slices.Contains(out, svc) {
+			out = append(out, svc)
+		}
+	}
+	return out
+}
+
 // builtImages maps successful docker-publish.yml matrix jobs
 // ("Build & Push Images to GHCR (<service>)") to their image names ("aerial-<service>").
 func builtImages(jobs []GitHubJob) []string {
@@ -175,19 +197,7 @@ func builtImages(jobs []GitHubJob) []string {
 		if j.Conclusion != conclusionSuccess {
 			continue
 		}
-		rest, ok := strings.CutPrefix(j.Name, buildPushGHCRJobPrefix)
-		if !ok {
-			continue
-		}
-		inner, _, _ := strings.Cut(rest, ")")
-		if strings.Contains(inner, "/") || strings.Contains(inner, "aerial-") {
-			inner, _, _ = strings.Cut(inner, ",")
-		}
-		for part := range strings.SplitSeq(inner, ",") {
-			svc := strings.TrimSpace(part)
-			if svc == "" {
-				continue
-			}
+		for _, svc := range extractBuildPushServices(j.Name) {
 			img := "aerial-" + svc
 			if !slices.Contains(out, img) {
 				out = append(out, img)

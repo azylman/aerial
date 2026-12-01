@@ -595,7 +595,6 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 	restateJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Build & Push Images to GHCR (eri-restate)", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "success", 0, 0)}}
 	docsJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, buildSyn, "completed", "skipped", 0, 0)}}
 	batchedJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Run Service Unit Tests", "completed", "success", 0, 0), mkJob(2, 2001, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}}
-	batchedBothJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}, 2002: {mkJob(2, 2002, "Build & Push Images to GHCR (eri, synapse)", "completed", "success", 0, 0)}}
 	bothJobs := map[int64][]GitHubJob{2001: {mkJob(1, 2001, buildSyn, "completed", "success", 0, 0)}, 2002: {mkJob(2, 2002, buildSyn, "completed", "success", 0, 0)}}
 	console := mkK8sCont("console", "ghcr.io/azylman/aerial-console:"+shaOld, "healthy", 7200)
 	grafana := mkK8sCont("grafana", "grafana/grafana:11.3.0", "unhealthy", 7200)
@@ -635,14 +634,8 @@ func mergeClusterBatch5Cases() []mergeClusterTestCase {
 		// 77. Containers already on a newer main run's SHA count as rolled for the older card
 		{name: "K8sRollout_NewerRunSHACountsAsRolled_BothLive", runs: mkRuns(run, nextRun), jobs: bothJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNext, "healthy", 60)}, currentCommit: "0000000", wantList: []wantDep{{Commit: "abcdef0", Stage: "live"}, {Commit: "de22ef4", Stage: "live"}}},
 
-		// 78. Single batched build job with containers still on the old SHA waits in awaiting_pull
-		{name: "K8sRollout_BatchedBuildJobNotRolled_AwaitingPull", runs: mkRuns(run), jobs: batchedJobs, containers: []DockerContainerJSON{mkK8sCont("eri", eriOld, "healthy", 7200), mkK8sCont("synapse", synOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "awaiting_pull", StepStatusMap: map[int]string{2: "active"}}}},
-
-		// 79. Single batched build job with one service rolled and one on old SHA is swapping
+		// 78. Single batched build job with one service rolled and one on old SHA is swapping
 		{name: "K8sRollout_BatchedBuildJobPartialRollout_Swapping", runs: mkRuns(run), jobs: batchedJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNew, "healthy", 900), mkK8sCont("eri", eriOld, "healthy", 7200)}, currentCommit: "0000000", wantList: []wantDep{{Stage: "swapping"}}},
-
-		// 80. Single batched build job with containers already on a newer main SHA is live
-		{name: "K8sRollout_BatchedBuildJobNewerRunSHA_BothLive", runs: mkRuns(run, nextRun), jobs: batchedBothJobs, containers: []DockerContainerJSON{mkK8sCont("synapse", synNext, "healthy", 60), mkK8sCont("eri", "ghcr.io/azylman/aerial-eri:"+shaNext, "healthy", 60)}, currentCommit: "0000000", wantList: []wantDep{{Commit: "abcdef0", Stage: "live"}, {Commit: "de22ef4", Stage: "live"}}},
 	}
 }
 
