@@ -34,6 +34,8 @@ const (
 	discordUnknownMsgID      = 10008
 )
 
+var errCardStateChanged = errors.New("cards: card state changed concurrently")
+
 func normalizeAgent(agentName string) string {
 	return strutil.FirstNonEmpty(agent.Normalize(agentName), defaultAgent)
 }
@@ -409,7 +411,7 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 			return err
 		}
 		if !bumped {
-			return nil
+			return errCardStateChanged
 		}
 		card = updated
 	}
@@ -439,27 +441,46 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		return clearErr
 	}
 	if !cleared {
-		return nil
+		return errCardStateChanged
 	}
 	return c.sendAndRecord(ctx, updated, components)
 }
 
 func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
+	reqOpts := []discordgo.RequestOption{
+		discordgo.WithRetryOnRatelimit(false),
+		discordgo.WithContext(ctx),
+	}
 	msg, err := c.discord.ChannelMessageSendIdempotent(card.ChannelID, &discordgo.MessageSend{
 		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
 		Components:      components,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}, cardSendNonce(card.CardKey, card.SinkRequestedSeq), true, discordgo.WithRetryOnRatelimit(false), discordgo.WithContext(ctx))
+	}, cardSendNonce(card.CardKey, card.SinkRequestedSeq), true, reqOpts...)
 	if err != nil {
 		return err
 	}
 	if msg == nil || strings.TrimSpace(msg.ID) == "" {
 		return errors.New("cards: discord send returned empty message id")
 	}
-	return c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq)
+	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq); err != nil {
+		return err
+	}
+	// Apply current components via edit so a Discord enforce_nonce deduplicated
+	// response never leaves the message stuck on an older payload.
+	_, err = c.discord.ChannelMessageEditComplex(&discordgo.MessageEdit{
+		Channel:         card.ChannelID,
+		ID:              msg.ID,
+		Flags:           discordgo.MessageFlagsIsComponentsV2,
+		Components:      &components,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	}, reqOpts...)
+	return err
 }
 
 func handleDeliveryError(msg pubsub.Message, cardKey string, err error) error {
+	if errors.Is(err, errCardStateChanged) {
+		return msg.NakWithDelay(minRateLimitDelay)
+	}
 	if rlErr, ok := errors.AsType[*discordgo.RateLimitError](err); ok {
 		delay := pubsub.NakBackoff(msg.NumDelivered(), maxRetryDelay)
 		if rlErr.RateLimit != nil && rlErr.TooManyRequests != nil && rlErr.RetryAfter > 0 {

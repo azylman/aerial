@@ -78,6 +78,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:         []*discordgo.Message{reg("m1", recent), reg("m2", recent), reg("m3", recent), reg("m4", recent)},
 			wantDeletes:      1,
 			wantSends:        1,
+			wantEdits:        1,
 			wantMessageCalls: 1,
 		},
 		{
@@ -91,6 +92,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:         []*discordgo.Message{reg("m1", old)},
 			wantDeletes:      1,
 			wantSends:        1,
+			wantEdits:        1,
 			wantMessageCalls: 1,
 		},
 		{
@@ -111,6 +113,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:    []*discordgo.Message{reg("m1", recent)},
 			wantDeletes: 1,
 			wantSends:   1,
+			wantEdits:   1,
 		},
 	}
 
@@ -334,8 +337,9 @@ func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
 		t.Fatalf("RequestSink: %v", err)
 	}
 
-	if err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now)); err != nil {
-		t.Fatalf("deliver: %v", err)
+	err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
+	if !errors.Is(err, errCardStateChanged) {
+		t.Fatalf("deliver err = %v, want errCardStateChanged", err)
 	}
 	if len(disc.deletes) != 0 || len(disc.sends) != 0 || len(disc.edits) != 0 {
 		t.Fatalf("got (deletes=%d, sends=%d, edits=%d), want (0, 0, 0) on auto-sink CAS loss",
