@@ -1,0 +1,200 @@
+package kube_test
+
+import (
+	"slices"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/azylman/aerial/services/eval-launcher/internal/kube"
+	"github.com/azylman/aerial/services/eval-launcher/internal/model"
+)
+
+func testTemplateConfig() kube.JobTemplateConfig {
+	return kube.JobTemplateConfig{
+		Namespace:         "aerial",
+		RunnerImage:       "ghcr.io/azylman/aerial-eval-runner:latest",
+		AerialRepoURL:     "https://github.com/azylman/aerial.git",
+		ArtifactsHostPath: "/var/lib/aerial/brain-data/eval-artifacts",
+		CodexHostPath:     "/var/lib/aerial/brain-data/codex",
+		AuthSecretName:    "eval-runner-auth",
+		NodeHostname:      "control-plane-gpu",
+	}
+}
+
+func claudeGraderRequest() model.RunRequest {
+	return model.RunRequest{
+		RunID:          "pulse-claude-01",
+		Engine:         "claude",
+		Mode:           "treatment",
+		Model:          "claude-sonnet-4-6",
+		Spec:           "evals/specs/pulse/requirements.md",
+		Skill:          "system-design-resilience",
+		Grader:         "pulse-chaos",
+		TimeoutSeconds: 1800,
+	}
+}
+
+func TestBuildEvalJob_MetadataAndPodSecurity(t *testing.T) {
+	t.Parallel()
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+	if job.Name != "eval-pulse-claude-01" || job.Namespace != "aerial" {
+		t.Fatalf("job metadata = %s/%s, want aerial/eval-pulse-claude-01", job.Namespace, job.Name)
+	}
+	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 0 {
+		t.Fatalf("BackoffLimit = %v, want 0", job.Spec.BackoffLimit)
+	}
+	if job.Spec.TTLSecondsAfterFinished == nil || *job.Spec.TTLSecondsAfterFinished != 3600 {
+		t.Fatalf("TTLSecondsAfterFinished = %v, want 3600", job.Spec.TTLSecondsAfterFinished)
+	}
+
+	podSpec := job.Spec.Template.Spec
+	if podSpec.ServiceAccountName != "eval-runner" {
+		t.Fatalf("ServiceAccountName = %q, want eval-runner", podSpec.ServiceAccountName)
+	}
+	if podSpec.AutomountServiceAccountToken == nil || *podSpec.AutomountServiceAccountToken {
+		t.Fatalf("AutomountServiceAccountToken = %v, want false", podSpec.AutomountServiceAccountToken)
+	}
+	if podSpec.NodeSelector["kubernetes.io/hostname"] != "control-plane-gpu" {
+		t.Fatalf("NodeSelector = %v, want control-plane-gpu", podSpec.NodeSelector)
+	}
+}
+
+func TestBuildEvalJob_SidecarsAndInitContainers(t *testing.T) {
+	t.Parallel()
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+
+	inits := job.Spec.Template.Spec.InitContainers
+	if len(inits) != 5 {
+		t.Fatalf("len(InitContainers) = %d, want 5", len(inits))
+	}
+	if inits[0].Name != "git-sync-aerial" || inits[0].RestartPolicy != nil {
+		t.Fatalf("init[0] = %s (restart=%v), want one-shot git-sync-aerial", inits[0].Name, inits[0].RestartPolicy)
+	}
+	for _, c := range inits[1:] {
+		if c.RestartPolicy == nil || *c.RestartPolicy != corev1.ContainerRestartPolicyAlways {
+			t.Fatalf("sidecar %s RestartPolicy = %v, want Always", c.Name, c.RestartPolicy)
+		}
+	}
+}
+
+func TestBuildEvalJob_ClaudeAuthAndGrader(t *testing.T) {
+	t.Parallel()
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+
+	podSpec := job.Spec.Template.Spec
+	runner := podSpec.Containers[0]
+	if runner.SecurityContext == nil || runner.SecurityContext.Privileged == nil || !*runner.SecurityContext.Privileged {
+		t.Fatalf("runner must be privileged for bubblewrap")
+	}
+
+	envNames := make([]string, 0, len(runner.Env))
+	for _, e := range runner.Env {
+		envNames = append(envNames, e.Name)
+	}
+	if !slices.Contains(envNames, "CLAUDE_CODE_OAUTH_TOKEN") {
+		t.Fatalf("expected CLAUDE_CODE_OAUTH_TOKEN in runner env, got %v", envNames)
+	}
+	if slices.Contains(envNames, "GEMINI_API_KEY") || slices.Contains(envNames, "MUSE_API_KEY") {
+		t.Fatalf("unexpected non-claude secret keys in runner env: %v", envNames)
+	}
+	if !slices.Contains(runner.Args, "pulse-chaos") {
+		t.Fatalf("expected pulse-chaos in runner args, got %v", runner.Args)
+	}
+}
+
+func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
+	t.Parallel()
+
+	req := model.RunRequest{
+		RunID:          "pulse-codex-01",
+		Engine:         "codex",
+		Mode:           "control",
+		Spec:           "evals/specs/pulse/requirements.md",
+		TimeoutSeconds: 900,
+	}
+
+	job, err := kube.BuildEvalJob(testTemplateConfig(), req)
+	if err != nil {
+		t.Fatalf("BuildEvalJob() error: %v", err)
+	}
+
+	podSpec := job.Spec.Template.Spec
+	runner := podSpec.Containers[0]
+	if len(runner.Command) != 1 || runner.Command[0] != "/usr/local/bin/eval-runner" {
+		t.Fatalf("runner.Command = %v, want [/usr/local/bin/eval-runner]", runner.Command)
+	}
+	if !slices.Contains(runner.Args, "--auth-rw-dir") || !slices.Contains(runner.Args, "/data/codex") {
+		t.Fatalf("expected --auth-rw-dir /data/codex in args, got %v", runner.Args)
+	}
+	for _, e := range runner.Env {
+		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+			t.Fatalf("codex engine must not mount secret key %s", e.Name)
+		}
+	}
+
+	var foundCodexVol bool
+	for _, v := range podSpec.Volumes {
+		if v.Name == "codex-auth" && v.HostPath != nil && v.HostPath.Path == "/var/lib/aerial/brain-data/codex" {
+			foundCodexVol = true
+		}
+	}
+	if !foundCodexVol {
+		t.Fatalf("expected codex-auth hostPath volume for codex engine")
+	}
+}
+
+func TestJobTemplateConfigValidate_Errors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  kube.JobTemplateConfig
+	}{
+		{name: "missing namespace", cfg: kube.JobTemplateConfig{RunnerImage: "img", AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
+		{name: "missing runner_image", cfg: kube.JobTemplateConfig{Namespace: "aerial", AerialRepoURL: "url", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
+		{name: "missing aerial_repo_url", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", ArtifactsHostPath: "/a", AuthSecretName: "s"}},
+		{name: "missing artifacts_host_path", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", AerialRepoURL: "url", AuthSecretName: "s"}},
+		{name: "missing auth_secret_name", cfg: kube.JobTemplateConfig{Namespace: "aerial", RunnerImage: "img", AerialRepoURL: "url", ArtifactsHostPath: "/a"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if err := tc.cfg.Validate(); err == nil {
+				t.Fatalf("Validate() = nil, want error")
+			}
+			if _, err := kube.BuildEvalJob(tc.cfg, claudeGraderRequest()); err == nil {
+				t.Fatalf("BuildEvalJob() = nil, want error")
+			}
+		})
+	}
+}
+
+func TestBuildEvalJob_ValidationErrors(t *testing.T) {
+	t.Parallel()
+
+	if _, err := kube.BuildEvalJob(testTemplateConfig(), model.RunRequest{RunID: "INVALID"}); err == nil {
+		t.Fatalf("expected error for invalid RunRequest")
+	}
+
+	cfg := testTemplateConfig()
+	cfg.CodexHostPath = ""
+	req := claudeGraderRequest()
+	req.Engine = "codex"
+	if _, err := kube.BuildEvalJob(cfg, req); err == nil {
+		t.Fatalf("expected error for codex with empty CodexHostPath")
+	}
+}

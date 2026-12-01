@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/azylman/aerial/services/eval-launcher/internal/kube"
+	"github.com/azylman/aerial/services/eval-launcher/internal/server"
+)
+
+type clientFactory func(kube.JobTemplateConfig) (kube.JobClient, error)
+
+func main() {
+	os.Exit(runCLI(os.Args[1:], defaultClientFactory, slog.New(slog.NewJSONHandler(os.Stdout, nil))))
+}
+
+func defaultClientFactory(cfg kube.JobTemplateConfig) (kube.JobClient, error) {
+	return kube.NewInClusterClient(cfg)
+}
+
+func runCLI(args []string, factory clientFactory, logger *slog.Logger) int {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	return runMain(ctx, args, factory, logger)
+}
+
+func runMain(ctx context.Context, args []string, factory clientFactory, logger *slog.Logger) int {
+	if err := run(ctx, args, factory, logger, nil); err != nil {
+		logger.Error("eval-launcher exited with error", "error", err)
+		return 1
+	}
+	return 0
+}
+
+func run(ctx context.Context, args []string, factory clientFactory, logger *slog.Logger, onListen func(net.Addr)) error {
+	fs := flag.NewFlagSet("eval-launcher", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+
+	listen := fs.String("listen", ":8080", "HTTP listen address")
+	namespace := fs.String("namespace", "aerial", "Kubernetes namespace for eval Jobs")
+	runnerImage := fs.String("runner-image", "ghcr.io/azylman/aerial-eval-runner:latest", "Prebuilt eval-runner OCI image")
+	aerialRepoURL := fs.String("aerial-repo-url", "https://github.com/azylman/aerial.git", "Aerial git repository URL")
+	artifactsHostPath := fs.String("artifacts-host-path", "/var/lib/aerial/brain-data/eval-artifacts", "Host path for eval artifacts")
+	codexHostPath := fs.String("codex-host-path", "/var/lib/aerial/brain-data/codex", "Host path for codex auth directory")
+	authSecretName := fs.String("auth-secret-name", "eval-runner-auth", "Kubernetes Secret name for engine auth and git-sync")
+	nodeHostname := fs.String("node-hostname", "", "Target node hostname for co-located eval Jobs")
+
+	if err := fs.Parse(args); err != nil {
+		return fmt.Errorf("parse flags: %w", err)
+	}
+
+	cfg := kube.JobTemplateConfig{
+		Namespace:         *namespace,
+		RunnerImage:       *runnerImage,
+		AerialRepoURL:     *aerialRepoURL,
+		ArtifactsHostPath: *artifactsHostPath,
+		CodexHostPath:     *codexHostPath,
+		AuthSecretName:    *authSecretName,
+		NodeHostname:      *nodeHostname,
+	}
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid config: %w", err)
+	}
+
+	client, err := factory(cfg)
+	if err != nil {
+		return fmt.Errorf("init job client: %w", err)
+	}
+
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", *listen)
+	if err != nil {
+		return fmt.Errorf("listen %s: %w", *listen, err)
+	}
+	if onListen != nil {
+		onListen(ln.Addr())
+	}
+	return serve(ctx, ln, server.New(client, logger).Handler(), logger, cfg.Namespace)
+}
+
+func serve(ctx context.Context, ln net.Listener, handler http.Handler, logger *slog.Logger, namespace string) error {
+	srv := &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("eval-launcher listening", "addr", ln.Addr().String(), "namespace", namespace)
+		if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+			errCh <- serveErr
+			return
+		}
+		errCh <- nil
+	}()
+
+	select {
+	case serveErr := <-errCh:
+		return serveErr
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		return errors.Join(srv.Shutdown(shutdownCtx), <-errCh)
+	}
+}
