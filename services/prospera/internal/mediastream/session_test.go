@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -23,6 +25,131 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/testutil"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+type fakeLiveSession struct {
+	mu              sync.Mutex
+	recvCh          chan *genai.LiveServerMessage
+	closeCh         chan struct{}
+	closed          bool
+	onClientContent func(s *fakeLiveSession, input genai.LiveClientContentInput)
+	audioInputs     []genai.LiveRealtimeInput
+	clientContents  []genai.LiveClientContentInput
+}
+
+func newFakeLiveSession(onClientContent func(s *fakeLiveSession, input genai.LiveClientContentInput)) *fakeLiveSession {
+	return &fakeLiveSession{
+		recvCh:          make(chan *genai.LiveServerMessage, 32),
+		closeCh:         make(chan struct{}),
+		onClientContent: onClientContent,
+	}
+}
+
+func (f *fakeLiveSession) enqueue(msg *genai.LiveServerMessage) {
+	select {
+	case f.recvCh <- msg:
+	case <-f.closeCh:
+	}
+}
+
+func (f *fakeLiveSession) Receive() (*genai.LiveServerMessage, error) {
+	select {
+	case msg := <-f.recvCh:
+		return msg, nil
+	case <-f.closeCh:
+		return nil, io.EOF
+	}
+}
+
+func (f *fakeLiveSession) SendRealtimeInput(input genai.LiveRealtimeInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return io.EOF
+	}
+	f.audioInputs = append(f.audioInputs, input)
+	return nil
+}
+
+func (f *fakeLiveSession) SendClientContent(input genai.LiveClientContentInput) error {
+	f.mu.Lock()
+	if f.closed {
+		f.mu.Unlock()
+		return io.EOF
+	}
+	f.clientContents = append(f.clientContents, input)
+	cb := f.onClientContent
+	f.mu.Unlock()
+	if cb != nil {
+		cb(f, input)
+	}
+	return nil
+}
+
+func (f *fakeLiveSession) SendToolResponse(_ genai.LiveToolResponseInput) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return io.EOF
+	}
+	return nil
+}
+
+func (f *fakeLiveSession) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !f.closed {
+		f.closed = true
+		close(f.closeCh)
+	}
+	return nil
+}
+
+func (f *fakeLiveSession) hasRealtimeAudio() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, in := range f.audioInputs {
+		if in.Audio != nil && in.Audio.MIMEType == "audio/pcm;rate=16000" && len(in.Audio.Data) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeLiveSession) lastClientContentText() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.clientContents) == 0 {
+		return ""
+	}
+	last := f.clientContents[len(f.clientContents)-1]
+	var sb strings.Builder
+	for _, turn := range last.Turns {
+		if turn == nil {
+			continue
+		}
+		for _, p := range turn.Parts {
+			if p != nil {
+				sb.WriteString(p.Text)
+			}
+		}
+	}
+	return sb.String()
+}
+
+func clientContentText(input genai.LiveClientContentInput) string {
+	var sb strings.Builder
+	for _, turn := range input.Turns {
+		if turn == nil {
+			continue
+		}
+		for _, p := range turn.Parts {
+			if p != nil {
+				sb.WriteString(p.Text)
+			}
+		}
+	}
+	return sb.String()
+}
 
 type mockConsultClient struct {
 	mu           sync.Mutex
@@ -106,15 +233,7 @@ func requireBridgeSession(t *testing.T, ran <-chan *MediaStreamSession) *MediaSt
 func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 	t.Parallel()
 
-	var geminiReceivedMessages []string
-	var geminiMu sync.Mutex
-	recordGeminiMsg := func(s string) {
-		geminiMu.Lock()
-		defer geminiMu.Unlock()
-		geminiReceivedMessages = append(geminiReceivedMessages, s)
-	}
-
-	geminiWSURL := setupLifecycleGeminiServer(t, recordGeminiMsg)
+	fakeGem := newFakeLiveSession(respondLifecycleGeminiEvent)
 
 	cfg := &config.Config{
 		GeminiLiveModel:     "gemini-3.8-live",
@@ -132,13 +251,8 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 	bridgeFactory, bridgeRan := newSignalingBridgeFactory()
 	sessionMgr := NewCallSessionManager(fakes.StaticConfig{Cfg: cfg}, nil, twilioClient, consultClient, tokenMgr,
 		WithPacerInterval(1*time.Millisecond),
-		WithGeminiDialer(func(ctx context.Context, modelName string) (*websocket.Conn, error) {
-			dialer := websocket.DefaultDialer
-			conn, resp, err := dialer.DialContext(ctx, geminiWSURL, nil)
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-			return conn, err
+		WithGeminiDialer(func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
+			return fakeGem, nil
 		}),
 		WithSessionFactory(bridgeFactory),
 	)
@@ -207,140 +321,85 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 		t.Fatal("timed out waiting for session to complete")
 	}
 
-	geminiMu.Lock()
-	var sawRealtimeAudio bool
-	for _, msg := range geminiReceivedMessages {
-		if strings.Contains(msg, `"audio":{"mimeType":"audio/pcm;rate=16000"`) {
-			sawRealtimeAudio = true
-			break
-		}
-	}
-	geminiMu.Unlock()
-	if !sawRealtimeAudio {
+	if !fakeGem.hasRealtimeAudio() {
 		t.Error("expected Gemini Live to receive realtimeInput.audio chunk after normalized AMD cadence release")
 	}
 }
 
-func setupLifecycleGeminiServer(t *testing.T, recordGeminiMsg func(string)) string {
-	t.Helper()
-	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
-
-	geminiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		_, setupBytes, err := conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		recordGeminiMsg(string(setupBytes))
-
-		if err := conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}}); err != nil {
-			return
-		}
-
-		for {
-			_, msgBytes, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-			msgStr := string(msgBytes)
-			recordGeminiMsg(msgStr)
-
-			respondLifecycleGeminiEvent(conn, msgStr)
-		}
-	}))
-	t.Cleanup(geminiServer.Close)
-	return "ws" + strings.TrimPrefix(geminiServer.URL, "http")
-}
-
-func respondLifecycleGeminiEvent(conn *websocket.Conn, msgStr string) {
+func respondLifecycleGeminiEvent(fakeGem *fakeLiveSession, input genai.LiveClientContentInput) {
+	msgStr := clientContentText(input)
 	switch {
 	case strings.Contains(msgStr, "Call connected"):
-		pcm24 := make([]byte, 4800)
-		if err := conn.WriteJSON(map[string]any{
-			"serverContent": map[string]any{
-				"modelTurn": map[string]any{
-					"parts": []map[string]any{
+		fakeGem.enqueue(&genai.LiveServerMessage{
+			ServerContent: &genai.LiveServerContent{
+				ModelTurn: &genai.Content{
+					Parts: []*genai.Part{
 						{
-							"inlineData": map[string]any{
-								"mimeType": "audio/pcm;rate=24000",
-								"data":     base64.StdEncoding.EncodeToString(pcm24),
+							InlineData: &genai.Blob{
+								MIMEType: "audio/pcm;rate=24000",
+								Data:     make([]byte, 4800),
 							},
 						},
 						{
-							"text":    "Internal thinking reasoning",
-							"thought": true,
+							Text:    "Internal thinking reasoning",
+							Thought: true,
 						},
 					},
 				},
-				"outputTranscription": map[string]any{
-					"text": "Hello, this is Prospera speaking.",
+				OutputTranscription: &genai.Transcription{
+					Text: "Hello, this is Prospera speaking.",
 				},
-				"turnComplete": true,
+				TurnComplete: true,
 			},
-		}); err != nil {
-			return
-		}
+		})
 	case strings.Contains(msgStr, "test_dtmf_trigger"):
-		if err := conn.WriteJSON(map[string]any{
-			"toolCall": map[string]any{
-				"functionCalls": []map[string]any{
+		fakeGem.enqueue(&genai.LiveServerMessage{
+			ToolCall: &genai.LiveServerToolCall{
+				FunctionCalls: []*genai.FunctionCall{
 					{
-						"id":   "call_dtmf_1",
-						"name": "send_dtmf",
-						"args": map[string]any{"digits": "12w3"},
+						ID:   "call_dtmf_1",
+						Name: "send_dtmf",
+						Args: map[string]any{"digits": "12w3"},
 					},
 				},
 			},
-		}); err != nil {
-			return
-		}
+		})
 	case strings.Contains(msgStr, "test_calendar_trigger"):
-		if err := conn.WriteJSON(map[string]any{
-			"toolCall": map[string]any{
-				"functionCalls": []map[string]any{
+		fakeGem.enqueue(&genai.LiveServerMessage{
+			ToolCall: &genai.LiveServerToolCall{
+				FunctionCalls: []*genai.FunctionCall{
 					{
-						"id":   "call_cal_1",
-						"name": "consult_calendar",
-						"args": map[string]any{"query": "dentist", "start_iso": "2026-10-26T00:00:00Z"},
+						ID:   "call_cal_1",
+						Name: "consult_calendar",
+						Args: map[string]any{"query": "dentist", "start_iso": "2026-10-26T00:00:00Z"},
 					},
 				},
 			},
-		}); err != nil {
-			return
-		}
+		})
 	case strings.Contains(msgStr, "test_memory_trigger"):
-		if err := conn.WriteJSON(map[string]any{
-			"toolCall": map[string]any{
-				"functionCalls": []map[string]any{
+		fakeGem.enqueue(&genai.LiveServerMessage{
+			ToolCall: &genai.LiveServerToolCall{
+				FunctionCalls: []*genai.FunctionCall{
 					{
-						"id":   "call_mem_1",
-						"name": "consult_memory",
-						"args": map[string]any{"query": "address"},
+						ID:   "call_mem_1",
+						Name: "consult_memory",
+						Args: map[string]any{"query": "address"},
 					},
 				},
 			},
-		}); err != nil {
-			return
-		}
+		})
 	case strings.Contains(msgStr, "test_end_trigger"):
-		if err := conn.WriteJSON(map[string]any{
-			"toolCall": map[string]any{
-				"functionCalls": []map[string]any{
+		fakeGem.enqueue(&genai.LiveServerMessage{
+			ToolCall: &genai.LiveServerToolCall{
+				FunctionCalls: []*genai.FunctionCall{
 					{
-						"id":   "call_end_1",
-						"name": "end_call",
-						"args": map[string]any{"reason": "task_completed"},
+						ID:   "call_end_1",
+						Name: "end_call",
+						Args: map[string]any{"reason": "task_completed"},
 					},
 				},
 			},
-		}); err != nil {
-			return
-		}
+		})
 	}
 }
 
@@ -434,52 +493,10 @@ func waitForHangupMark(t *testing.T, ws *websocket.Conn) {
 func TestMediaStream_TransparentReconnect(t *testing.T) {
 	t.Parallel()
 
-	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
-
 	var connCount int
 	var countMu sync.Mutex
 	reconnected := make(chan struct{})
 	var reconnectedOnce sync.Once
-
-	geminiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		countMu.Lock()
-		connCount++
-		c := connCount
-		countMu.Unlock()
-
-		_, _, err = conn.ReadMessage()
-		if err != nil {
-			return
-		}
-
-		if c == 1 {
-			_ = conn.Close()
-			return
-		}
-
-		reconnectedOnce.Do(func() {
-			close(reconnected)
-		})
-
-		if err := conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}}); err != nil {
-			return
-		}
-		for {
-			_, _, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-		}
-	}))
-	t.Cleanup(geminiServer.Close)
-
-	geminiWSURL := "ws" + strings.TrimPrefix(geminiServer.URL, "http")
 
 	cfg := &config.Config{
 		GeminiLiveModel:     "gemini-3.8-live",
@@ -490,13 +507,21 @@ func TestMediaStream_TransparentReconnect(t *testing.T) {
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
 	sessionMgr := NewCallSessionManager(fakes.StaticConfig{Cfg: cfg}, nil, nil, nil, tokenMgr,
 		WithPacerInterval(1*time.Millisecond),
-		WithGeminiDialer(func(ctx context.Context, modelName string) (*websocket.Conn, error) {
-			dialer := websocket.DefaultDialer
-			conn, resp, err := dialer.DialContext(ctx, geminiWSURL, nil)
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
+		WithGeminiDialer(func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
+			countMu.Lock()
+			connCount++
+			c := connCount
+			countMu.Unlock()
+
+			sess := newFakeLiveSession(nil)
+			if c == 1 {
+				_ = sess.Close()
+				return sess, nil
 			}
-			return conn, err
+			reconnectedOnce.Do(func() {
+				close(reconnected)
+			})
+			return sess, nil
 		}),
 		WithSessionFactory(newBridgeTestSession),
 	)
@@ -547,50 +572,24 @@ func TestMediaStream_TransparentReconnect(t *testing.T) {
 func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 	t.Parallel()
 
-	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
-
-	geminiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-
-		_, _, err = conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		if err := conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}}); err != nil {
-			return
-		}
-
-		if err := conn.WriteJSON(map[string]any{
-			"serverContent": map[string]any{
-				"interrupted": true,
-				"modelTurn": map[string]any{
-					"parts": []map[string]any{
-						{"text": "Spoken text during turn"},
-						{
-							"mimeType": "audio/pcm;rate=24000",
-							"data":     base64.StdEncoding.EncodeToString(make([]byte, 480)),
+	fakeGem := newFakeLiveSession(nil)
+	fakeGem.enqueue(&genai.LiveServerMessage{
+		ServerContent: &genai.LiveServerContent{
+			Interrupted: true,
+			ModelTurn: &genai.Content{
+				Parts: []*genai.Part{
+					{Text: "Spoken text during turn"},
+					{
+						InlineData: &genai.Blob{
+							MIMEType: "audio/pcm;rate=24000",
+							Data:     make([]byte, 480),
 						},
 					},
 				},
 			},
-		}); err != nil {
-			return
-		}
+		},
+	})
 
-		for {
-			_, _, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-		}
-	}))
-	t.Cleanup(geminiServer.Close)
-
-	geminiWSURL := "ws" + strings.TrimPrefix(geminiServer.URL, "http")
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
 
 	consultClient := &mockConsultClient{
@@ -602,13 +601,8 @@ func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 	bridgeFactory, bridgeRan := newSignalingBridgeFactory()
 	sessionMgr := NewCallSessionManager(fakes.StaticConfig{Cfg: &config.Config{}}, bargeStore, nil, consultClient, tokenMgr,
 		WithPacerInterval(1*time.Millisecond),
-		WithGeminiDialer(func(ctx context.Context, modelName string) (*websocket.Conn, error) {
-			dialer := websocket.DefaultDialer
-			conn, resp, err := dialer.DialContext(ctx, geminiWSURL, nil)
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-			return conn, err
+		WithGeminiDialer(func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
+			return fakeGem, nil
 		}),
 		WithSessionFactory(bridgeFactory),
 	)
@@ -672,32 +666,32 @@ func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 }
 
 func executeBargeInToolCalls(ctx context.Context, sess *MediaStreamSession) {
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_dtmf_good",
 		Name: "send_dtmf",
 		Args: map[string]any{"digits": "123"},
 	})
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_cal_good",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "schedule"},
 	})
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_mem_good",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "preferences"},
 	})
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_dtmf_bad",
 		Name: "send_dtmf",
 		Args: map[string]any{"digits": "INVALID_DIGIT"},
 	})
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_cal_bad",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "bad"},
 	})
-	sess.executeToolCall(ctx, gemini.GeminiFunctionCall{
+	sess.executeToolCall(ctx, &genai.FunctionCall{
 		ID:   "call_mem_bad",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "bad"},
@@ -782,52 +776,18 @@ func TestHandleMediaWebSocket_LifecycleModes(t *testing.T) {
 	}
 }
 
-func newMockGeminiEchoServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_, _, err = conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		if err := conn.WriteJSON(map[string]any{"setupComplete": map[string]any{}}); err != nil {
-			return
-		}
-		for {
-			_, _, err := conn.ReadMessage()
-			if err != nil {
-				return
-			}
-		}
-	}))
-	t.Cleanup(server.Close)
-	return server
-}
-
 func runMediaWebSocketModeCase(t *testing.T, tc mediaWebSocketModeTestCase) {
 	t.Helper()
-	geminiServer := newMockGeminiEchoServer(t)
 
 	st := testutil.SetUpTestStore(t)
 	setupMediaWebSocketStoreCall(t, st, tc)
 
-	geminiWSURL := "ws" + strings.TrimPrefix(geminiServer.URL, "http")
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
 	bridgeFactory, bridgeRan := newSignalingBridgeFactory()
 	sessionMgr := NewCallSessionManager(fakes.StaticConfig{Cfg: &config.Config{}}, st, nil, nil, tokenMgr,
 		WithPacerInterval(1*time.Millisecond),
-		WithGeminiDialer(func(ctx context.Context, modelName string) (*websocket.Conn, error) {
-			dialer := websocket.DefaultDialer
-			conn, resp, err := dialer.DialContext(ctx, geminiWSURL, nil)
-			if resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-			return conn, err
+		WithGeminiDialer(func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
+			return newFakeLiveSession(nil), nil
 		}),
 		WithSessionFactory(bridgeFactory),
 	)
