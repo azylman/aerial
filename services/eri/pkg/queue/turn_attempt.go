@@ -23,13 +23,14 @@ import (
 
 // Attempt result kinds.
 const (
-	AttemptKindSuccess  = "success"  // delivered and recorded COMPLETED
-	AttemptKindResume   = "resume"   // yield trap: run again with the resume prompt, same ordinal
-	AttemptKindRetry    = "retry"    // transient: sleep BackoffMs, then run the next ordinal
-	AttemptKindTimeout  = "timeout"  // per-attempt time limit: notice delivered, rows FAILED "timeout"
-	AttemptKindAborted  = "aborted"  // cancelled, interrupted or refused: nothing written
-	AttemptKindTerminal = "terminal" // final failure, already recorded (rows FAILED with Reason)
-	AttemptKindRecorded = "recorded" // every row was already terminal; Reason is the recorded outcome
+	AttemptKindSuccess      = "success"       // delivered and recorded COMPLETED
+	AttemptKindResume       = "resume"        // yield trap: run again with the resume prompt, same ordinal
+	AttemptKindRetry        = "retry"         // transient: sleep BackoffMs, then run the next ordinal
+	AttemptKindTimeout      = "timeout"       // per-attempt time limit: notice delivered, rows FAILED "timeout"
+	AttemptKindAborted      = "aborted"       // cancelled, interrupted or refused: nothing written
+	AttemptKindTerminal     = "terminal"      // final failure, already recorded (rows FAILED with Reason)
+	AttemptKindRecorded     = "recorded"      // every row was already terminal; Reason is the recorded outcome
+	AttemptKindPoolDraining = "pool_draining" // execution pool is draining; reschedule on a fresh TurnRunner invocation
 )
 
 // Row error of a turn failed after too many crash re-entries.
@@ -231,6 +232,8 @@ func attemptSpanStatus(kind string, teStatus string) string {
 		return string(OutcomeTimeout)
 	case AttemptKindAborted:
 		return string(OutcomeCancelled)
+	case AttemptKindPoolDraining:
+		return string(OutcomeReschedule)
 	default:
 		if teStatus != "" {
 			return teStatus
@@ -314,11 +317,12 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
-	// (b.5) Defer immediately if the resolved pool is already draining so Restate retries on a
-	// healthy replica without bumping restart_count toward CrashLoopCap.
+	// (b.5) Defer immediately if the resolved pool is already draining so TurnRunner hands off
+	// via OutcomeReschedule to a fresh invocation on the latest deployment without bumping
+	// restart_count toward CrashLoopCap.
 	if te.isExecutionPoolDraining() {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
-		return AttemptResult{Kind: AttemptKindAborted, Reason: runner.ErrPoolDraining.Error(), AutoResumes: in.AutoResumes}, runner.ErrPoolDraining
+		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining), nil
 	}
 
 	// (c) Record the attempt start; a re-entry counts a crash.
@@ -423,7 +427,7 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 
 	if errors.Is(run.leaseErr, runner.ErrPoolDraining) {
 		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred during lease acquisition: %v", in.Ordinal, in.TurnID, run.leaseErr)
-		return AttemptResult{Kind: AttemptKindAborted, Reason: run.leaseErr.Error(), AutoResumes: in.AutoResumes}, run.leaseErr
+		return poolDrainingAttemptResult(te, in, run.leaseErr), nil
 	}
 
 	var st attemptOutcomeState
@@ -487,6 +491,26 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 			f.timeoutReason = timeoutReason(classIn)
 		}
 		return p.failAttempt(ctx, s, te, subj, f, ids, base)
+	}
+}
+
+// poolDrainingAttemptResult builds the journaled handoff result for a draining execution pool,
+// preserving session ID and checklist state without consuming an attempt or failing rows.
+func poolDrainingAttemptResult(te *turnExecution, in AttemptInput, cause error) AttemptResult {
+	sessID := te.currentSessionID
+	if sessID == "" {
+		sessID = in.Prep.SessionID
+	}
+	checklist := te.pauseChecklist()
+	if checklist == nil {
+		checklist = in.Checklist
+	}
+	return AttemptResult{
+		Kind:        AttemptKindPoolDraining,
+		Reason:      cause.Error(),
+		AutoResumes: in.AutoResumes,
+		SessionID:   sessID,
+		Checklist:   checklist,
 	}
 }
 

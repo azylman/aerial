@@ -841,7 +841,7 @@ func (*drainingLeasePool) AcquireLease(context.Context, string) (runner.SessionL
 	return nil, runner.ErrPoolDraining
 }
 
-func TestRunDispatchAttempt_PoolDrainingReturnsRetryableError(t *testing.T) {
+func TestRunDispatchAttempt_PoolDrainingReturnsPoolDrainingResult(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name             string
@@ -856,7 +856,7 @@ func TestRunDispatchAttempt_PoolDrainingReturnsRetryableError(t *testing.T) {
 			wantRestartCount: 0,
 		},
 		{
-			name:             "MidAttemptLeaseDrainReturnsRetryable",
+			name:             "MidAttemptLeaseDrainReturnsPoolDraining",
 			preDraining:      false,
 			calls:            1,
 			wantRestartCount: 0,
@@ -883,15 +883,15 @@ func TestRunDispatchAttempt_PoolDrainingReturnsRetryableError(t *testing.T) {
 				SessionKey: "sess-drain",
 				TurnID:     "turn-drain",
 				IDs:        []string{"d-drain"},
-				Prep:       TurnPrep{Decision: TurnDecisionRun, Prompt: "fix it"},
+				Prep:       TurnPrep{Decision: TurnDecisionRun, Prompt: "fix it", SessionID: "sess-drain"},
 				Ordinal:    3, // last attempt: must still defer, never exhaust
 			}
 			for range tc.calls {
 				res, err := pool.RunDispatchAttempt(context.Background(), in)
-				require.Error(t, err)
-				assert.ErrorIs(t, err, runner.ErrPoolDraining)
-				assert.False(t, restate.IsTerminalError(err), "ErrPoolDraining must remain retryable for Restate")
-				assert.Equal(t, AttemptKindAborted, res.Kind)
+				require.NoError(t, err)
+				assert.Equal(t, AttemptKindPoolDraining, res.Kind)
+				assert.Contains(t, res.Reason, runner.ErrPoolDraining.Error())
+				assert.Equal(t, "sess-drain", res.SessionID)
 			}
 			disp, err := f.store.GetDispatch(context.Background(), "d-drain")
 			require.NoError(t, err)

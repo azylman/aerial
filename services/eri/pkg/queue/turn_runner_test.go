@@ -841,3 +841,64 @@ func TestTurnRunner_CarriedChecklist_LaterAttemptTerminalDoesNotOverwrite(t *tes
 		})
 	}
 }
+
+func TestTurnRunner_PoolDrainingHandsOffViaReschedule(t *testing.T) {
+	t.Parallel()
+
+	t.Run("DispatchHandsOffToFreshInvocation", func(t *testing.T) {
+		t.Parallel()
+		drainingSteps := &fakeTurnSteps{
+			started: claimed(0, "d1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining"}},
+			},
+		}
+		j1 := &runnerJournal{t: t}
+		res1, err := NewTurnRunnerService(drainingSteps, "").RunDispatch(j1.context(t), DispatchTurnRequest{
+			SessionKey: "sess-1", TurnID: "turn-1", DispatchID: "d1",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res1.Outcome)
+		assert.Contains(t, j1.log(), doneSend("DispatchSession", "sess-1", OutcomeReschedule, poolDrainingRescheduleDelayMs, "d1"))
+		assert.NotContains(t, drainingSteps.calls, "publish d1 reschedule")
+
+		// A fresh invocation on a healthy deployment adopts the still-PROCESSING row and completes.
+		healthySteps := &fakeTurnSteps{
+			started: claimed(0, "d1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindSuccess}},
+			},
+		}
+		j2 := &runnerJournal{t: t}
+		res2, err := NewTurnRunnerService(healthySteps, "").RunDispatch(j2.context(t), DispatchTurnRequest{
+			SessionKey: "sess-1", TurnID: "turn-1", DispatchID: "d1",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeCompleted, res2.Outcome)
+		assert.Contains(t, j2.log(), doneSend("DispatchSession", "sess-1", OutcomeCompleted, 0, "d1"))
+	})
+
+	t.Run("BurstSkipsPostTurnHookOnRescheduleAfterRetry", func(t *testing.T) {
+		t.Parallel()
+		steps := &fakeTurnSteps{
+			started: claimed(0, "m1"),
+			prep:    runPrep(),
+			attempts: []fakeAttempt{
+				{res: AttemptResult{Kind: AttemptKindRetry, BackoffMs: 100, Reason: "transient"}},
+				{res: AttemptResult{Kind: AttemptKindPoolDraining, Reason: "runner: process pool is draining"}},
+			},
+		}
+		j := &runnerJournal{t: t}
+		res, err := NewTurnRunnerService(steps, "").RunBurst(j.context(t), BurstTurnRequest{
+			ThreadID: "thread-1", TurnID: "turn-1", MessageIDs: []string{"m1"},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, OutcomeReschedule, res.Outcome)
+		assert.Contains(t, j.log(), doneSend("ThreadSession", "thread-1", OutcomeReschedule, poolDrainingRescheduleDelayMs, "m1"))
+		for _, c := range steps.calls {
+			assert.False(t, strings.HasPrefix(c, "post_turn"), "post_turn hook must not run on reschedule: %v", steps.calls)
+		}
+	})
+}

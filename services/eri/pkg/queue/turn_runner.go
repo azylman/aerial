@@ -35,8 +35,9 @@ const TurnHoldTimeout = time.Duration(config.MaxTurnTimeoutMinutes+1+14) * time.
 // Turn runner timeouts. No retry policy is declared: the server default applies, which pauses an
 // invocation once exhausted and never kills it.
 const (
-	TurnRunnerInactivityTimeout = TurnHoldTimeout
-	TurnRunnerAbortTimeout      = TurnHoldTimeout
+	TurnRunnerInactivityTimeout   = TurnHoldTimeout
+	TurnRunnerAbortTimeout        = TurnHoldTimeout
+	poolDrainingRescheduleDelayMs = 1000
 )
 
 // turnSteps is the narrow set of WorkerPool step functions the TurnRunner journals.
@@ -174,7 +175,7 @@ func (b burstRunner) recordOutcome(ctx context.Context, ids []string, summary At
 }
 
 func (b burstRunner) afterSteps(t turnProgress) []namedStep {
-	if !t.attempted {
+	if !t.attempted || t.outcome == OutcomeReschedule {
 		return nil
 	}
 	out := []namedStep{{name: StepPostTurnHook, fn: func(ctx context.Context) error {
@@ -385,6 +386,8 @@ func nextAttempt(in AttemptInput, res AttemptResult, maxAttempts int) (attemptAc
 			return actionDone, in, OutcomeEmpty, nil
 		}
 		return actionDone, in, TurnOutcome(res.Reason), nil
+	case AttemptKindPoolDraining:
+		return actionDone, in, OutcomeReschedule, nil
 	case AttemptKindResume:
 		next.Resume, next.LastError = true, ""
 		return actionResume, next, "", nil
@@ -423,7 +426,9 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 		if resErr != nil {
 			return resErr
 		}
-		t.attempted = true
+		if res.Kind != AttemptKindPoolDraining {
+			t.attempted = true
+		}
 		t.last = res
 		t.pendingChecklist = res.Checklist
 		if len(res.DrainedIDs) > 0 {
@@ -444,6 +449,9 @@ func (s *TurnRunnerService) runAttempts(ctx restate.Context, subj runnerSubject,
 		switch st.action {
 		case actionDone:
 			t.outcome = st.outcome
+			if res.Kind == AttemptKindPoolDraining {
+				t.delayMs = poolDrainingRescheduleDelayMs
+			}
 			return nil
 		case actionRetry:
 			if err := restate.Sleep(ctx, time.Duration(res.BackoffMs)*time.Millisecond); err != nil {
