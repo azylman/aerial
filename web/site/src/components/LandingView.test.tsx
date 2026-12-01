@@ -9,6 +9,8 @@ import {
   HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
+  SECURITY_PILLARS,
+  SecuritySection,
 } from './LandingView';
 import { QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
@@ -41,6 +43,7 @@ describe('LandingView Component', () => {
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
+    expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-showcase')).getByTestId('glassbox-showcase')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
@@ -196,6 +199,32 @@ describe('FactoryStepper Component', () => {
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
+  });
+});
+
+describe('SecuritySection Component', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders all 4 defense-in-depth security cards and handbook deep links', () => {
+    render(<SecuritySection />);
+
+    expect(SECURITY_PILLARS).toHaveLength(4);
+    for (const pillar of SECURITY_PILLARS) {
+      const card = screen.getByTestId(`security-card-${pillar.id}`);
+      expect(card.textContent).toContain(pillar.title);
+      expect(card.textContent).toContain(pillar.badge);
+      expect(card.textContent).toContain(pillar.summary);
+      for (const bullet of pillar.bullets) {
+        expect(card.textContent).toContain(bullet);
+      }
+      const link = within(card).getByRole('link', { name: /Read specification/i });
+      expect(link.getAttribute('href')).toBe(pillar.handbookHref);
+    }
+
+    const cta = screen.getByTestId('security-handbook-cta');
+    expect(cta.getAttribute('href')).toBe('#/docs/security-guardrails');
   });
 });
 
