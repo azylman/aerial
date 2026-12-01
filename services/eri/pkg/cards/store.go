@@ -70,9 +70,10 @@ type Store interface {
 	UpsertStep(ctx context.Context, cardKey, stepKey string, req eriwire.UpsertCardStepRequest) (CardRecord, error)
 	PatchStep(ctx context.Context, cardKey, stepKey string, req eriwire.PatchCardStepRequest) (CardRecord, error)
 	RequestSink(ctx context.Context, cardKey string) (CardRecord, error)
+	RequestSinkIfSeq(ctx context.Context, cardKey string, expectedSeq int64) (CardRecord, bool, error)
 	GetCardWithSteps(ctx context.Context, cardKey string) (*CardWithSteps, error)
 	RecordDelivery(ctx context.Context, cardKey, messageID string, appliedSinkSeq int64) error
-	ClearMessageID(ctx context.Context, cardKey string) error
+	ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (bool, error)
 }
 
 // SQLStore implements Store backed by PostgreSQL.
@@ -396,20 +397,28 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req e
 	return rec, err
 }
 
-// RequestSink atomically increments sink_requested_seq for cardKey.
-func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord, error) {
+func (s *SQLStore) requestSink(ctx context.Context, cardKey string, expectedSeq *int64) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
 		return CardRecord{}, errors.New("cards: card_key is required")
 	}
-	rec, err := scanCardRow(s.db.QueryRowContext(ctx, `
+	query := `
 		UPDATE discord_cards
 		SET sink_requested_seq = sink_requested_seq + 1,
 			updated_at = CURRENT_TIMESTAMP
-		WHERE card_key = $1
-		RETURNING `+cardColumns,
-		cardKey,
-	))
+		WHERE card_key = $1`
+	args := []any{cardKey}
+	if expectedSeq != nil {
+		query += ` AND sink_requested_seq = $2`
+		args = append(args, *expectedSeq)
+	}
+	query += ` RETURNING ` + cardColumns
+	return scanCardRow(s.db.QueryRowContext(ctx, query, args...))
+}
+
+// RequestSink atomically increments sink_requested_seq for cardKey.
+func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord, error) {
+	rec, err := s.requestSink(ctx, cardKey, nil)
 	if errors.Is(err, sql.ErrNoRows) {
 		return CardRecord{}, ErrCardNotFound
 	}
@@ -417,6 +426,19 @@ func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord,
 		return CardRecord{}, fmt.Errorf("cards: request sink %s: %w", cardKey, err)
 	}
 	return rec, nil
+}
+
+// RequestSinkIfSeq atomically increments sink_requested_seq for cardKey only when
+// sink_requested_seq still equals expectedSeq.
+func (s *SQLStore) RequestSinkIfSeq(ctx context.Context, cardKey string, expectedSeq int64) (CardRecord, bool, error) {
+	rec, err := s.requestSink(ctx, cardKey, &expectedSeq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CardRecord{}, false, nil
+	}
+	if err != nil {
+		return CardRecord{}, false, fmt.Errorf("cards: request sink if seq %s: %w", cardKey, err)
+	}
+	return rec, true, nil
 }
 
 // GetCardWithSteps loads a card and all its steps ordered by (position ASC, step_key ASC).
@@ -504,17 +526,23 @@ func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string
 	return nil
 }
 
-// ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message).
-func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey string) error {
-	_, err := s.db.ExecContext(ctx, `
+// ClearMessageID clears a stale Discord message_id (e.g. after Discord 404 Unknown Message)
+// only when message_id still matches expectedMessageID.
+func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey, expectedMessageID string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `
 		UPDATE discord_cards
 		SET message_id = '',
 			updated_at = CURRENT_TIMESTAMP
-		WHERE card_key = $1`,
+		WHERE card_key = $1 AND message_id = $2`,
 		strings.TrimSpace(cardKey),
+		strings.TrimSpace(expectedMessageID),
 	)
 	if err != nil {
-		return fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
+		return false, fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
 	}
-	return nil
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("cards: clear message_id rows affected %s: %w", cardKey, err)
+	}
+	return rows > 0, nil
 }

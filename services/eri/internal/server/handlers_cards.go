@@ -28,7 +28,7 @@ func startCardConsumer(ctx context.Context, store db.Store, bus pubsub.Bus, dgSe
 		Agent:   agentName,
 		Store:   cardStore,
 		Bus:     bus,
-		Discord: dgSession,
+		Discord: cards.NewSessionClient(dgSession),
 	})
 	if err != nil {
 		log.Printf("[cards] Warning: failed to initialize card consumer: %v", err)

@@ -2,11 +2,14 @@ package cards
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,12 +43,63 @@ func ConsumerNameForAgent(agentName string) string {
 	return "eri-discord-cards-" + normalizeAgent(agentName)
 }
 
-// DiscordClient abstracts the discordgo.Session methods used by Consumer.
+// DiscordClient abstracts the Discord REST methods used by Consumer.
 type DiscordClient interface {
-	ChannelMessageSendComplex(channelID string, data *discordgo.MessageSend, options ...discordgo.RequestOption) (*discordgo.Message, error)
+	ChannelMessageSendIdempotent(channelID string, data *discordgo.MessageSend, nonce string, enforceNonce bool, options ...discordgo.RequestOption) (*discordgo.Message, error)
 	ChannelMessageEditComplex(m *discordgo.MessageEdit, options ...discordgo.RequestOption) (*discordgo.Message, error)
 	ChannelMessageDelete(channelID, messageID string, options ...discordgo.RequestOption) error
 	ChannelMessages(channelID string, limit int, beforeID, afterID, aroundID string, options ...discordgo.RequestOption) ([]*discordgo.Message, error)
+}
+
+type sessionClient struct {
+	*discordgo.Session
+}
+
+type idempotentMessageSend struct {
+	Components      []discordgo.MessageComponent      `json:"components,omitempty"`
+	Flags           discordgo.MessageFlags            `json:"flags,omitempty"`
+	AllowedMentions *discordgo.MessageAllowedMentions `json:"allowed_mentions,omitempty"`
+	Nonce           string                            `json:"nonce,omitempty"`
+	EnforceNonce    bool                              `json:"enforce_nonce,omitempty"`
+}
+
+// NewSessionClient wraps a *discordgo.Session as a DiscordClient supporting
+// Discord's enforce_nonce idempotent message creation.
+func NewSessionClient(s *discordgo.Session) DiscordClient {
+	if s == nil {
+		return nil
+	}
+	return &sessionClient{Session: s}
+}
+
+func (c *sessionClient) ChannelMessageSendIdempotent(channelID string, data *discordgo.MessageSend, nonce string, enforceNonce bool, options ...discordgo.RequestOption) (*discordgo.Message, error) {
+	if data == nil {
+		data = &discordgo.MessageSend{}
+	}
+	payload := idempotentMessageSend{
+		Components:      data.Components,
+		Flags:           data.Flags,
+		AllowedMentions: data.AllowedMentions,
+		Nonce:           nonce,
+		EnforceNonce:    enforceNonce,
+	}
+	endpoint := discordgo.EndpointChannelMessages(channelID)
+	resp, err := c.RequestWithBucketID("POST", endpoint, payload, endpoint, options...)
+	if err != nil {
+		return nil, err
+	}
+	var msg discordgo.Message
+	if err := json.Unmarshal(resp, &msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// cardSendNonce returns a deterministic 24-char hex nonce (<=25 chars, Discord's limit)
+// scoped to (cardKey, sinkSeq) so overlapping pods deduplicate creates via enforce_nonce.
+func cardSendNonce(cardKey string, sinkSeq int64) string {
+	sum := sha256.Sum256([]byte(strings.TrimSpace(cardKey) + ":" + strconv.FormatInt(sinkSeq, 10)))
+	return hex.EncodeToString(sum[:12])
 }
 
 // ConsumerConfig configures the domain-agnostic Discord card consumer.
@@ -350,9 +404,19 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		discordgo.WithRetryOnRatelimit(false),
 		discordgo.WithContext(ctx),
 	}
-	needRepost := card.SinkRequestedSeq > card.SinkAppliedSeq ||
-		(active && c.shouldAutoSink(ctx, card, reqOpts...))
-	if needRepost {
+	explicitSink := card.SinkRequestedSeq > card.SinkAppliedSeq
+	autoSink := !explicitSink && active && c.shouldAutoSink(ctx, card, reqOpts...)
+	if autoSink {
+		updated, bumped, err := c.store.RequestSinkIfSeq(ctx, card.CardKey, card.SinkRequestedSeq)
+		if err != nil {
+			return err
+		}
+		if !bumped {
+			return nil
+		}
+		card = updated
+	}
+	if explicitSink || autoSink {
 		if err := c.discord.ChannelMessageDelete(card.ChannelID, card.MessageID, reqOpts...); err != nil && !isDiscordNotFound(err) {
 			return err
 		}
@@ -366,24 +430,29 @@ func (c *Consumer) deliver(ctx context.Context, card CardRecord, components []di
 		Components:      &components,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}
-	if _, err := c.discord.ChannelMessageEditComplex(edit, reqOpts...); err != nil {
-		if isDiscordUnknownMessage(err) {
-			if clearErr := c.store.ClearMessageID(ctx, card.CardKey); clearErr != nil {
-				return clearErr
-			}
-			return c.sendAndRecord(ctx, card, components)
-		}
+	_, err := c.discord.ChannelMessageEditComplex(edit, reqOpts...)
+	if err == nil {
+		return nil
+	}
+	if !isDiscordUnknownMessage(err) {
 		return err
 	}
-	return nil
+	cleared, clearErr := c.store.ClearMessageID(ctx, card.CardKey, card.MessageID)
+	if clearErr != nil {
+		return clearErr
+	}
+	if !cleared {
+		return nil
+	}
+	return c.sendAndRecord(ctx, card, components)
 }
 
 func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, components []discordgo.MessageComponent) error {
-	msg, err := c.discord.ChannelMessageSendComplex(card.ChannelID, &discordgo.MessageSend{
+	msg, err := c.discord.ChannelMessageSendIdempotent(card.ChannelID, &discordgo.MessageSend{
 		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
 		Components:      components,
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
-	}, discordgo.WithRetryOnRatelimit(false), discordgo.WithContext(ctx))
+	}, cardSendNonce(card.CardKey, card.SinkRequestedSeq), true, discordgo.WithRetryOnRatelimit(false), discordgo.WithContext(ctx))
 	if err != nil {
 		return err
 	}

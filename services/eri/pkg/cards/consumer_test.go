@@ -47,6 +47,8 @@ type fakeDiscord struct {
 	mu              sync.Mutex
 	nextID          int
 	sends           []*discordgo.MessageSend
+	sendNonces      []string
+	sendEnforce     []bool
 	edits           []*discordgo.MessageEdit
 	deletes         []string
 	messages        []*discordgo.Message
@@ -75,7 +77,7 @@ func extractContainerText(comps []discordgo.MessageComponent) string {
 	return strings.Join(parts, "\n")
 }
 
-func (f *fakeDiscord) ChannelMessageSendComplex(_ string, data *discordgo.MessageSend, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
+func (f *fakeDiscord) ChannelMessageSendIdempotent(_ string, data *discordgo.MessageSend, nonce string, enforceNonce bool, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.sendErr != nil {
@@ -84,6 +86,8 @@ func (f *fakeDiscord) ChannelMessageSendComplex(_ string, data *discordgo.Messag
 	f.nextID++
 	id := "msg-" + string(rune('0'+f.nextID))
 	f.sends = append(f.sends, data)
+	f.sendNonces = append(f.sendNonces, nonce)
+	f.sendEnforce = append(f.sendEnforce, enforceNonce)
 	f.renderedText = append(f.renderedText, extractContainerText(data.Components))
 	if f.onSend != nil {
 		select {
@@ -765,6 +769,9 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	if _, valErr := store.RequestSink(ctx, ""); valErr == nil {
 		t.Error("expected error for empty card_key")
 	}
+	if _, _, valErr := store.RequestSinkIfSeq(ctx, "", 0); valErr == nil {
+		t.Error("expected RequestSinkIfSeq error for empty card_key")
+	}
 	if _, valErr := store.GetCardWithSteps(ctx, ""); !errors.Is(valErr, ErrCardNotFound) {
 		t.Errorf("GetCardWithSteps empty = %v, want ErrCardNotFound", valErr)
 	}
@@ -783,10 +790,13 @@ func TestSQLStore_ValidationAndClosedDBErrors(t *testing.T) {
 	if _, dbErr := store.RequestSink(ctx, "k"); dbErr == nil {
 		t.Error("expected RequestSink error on closed db")
 	}
+	if _, _, dbErr := store.RequestSinkIfSeq(ctx, "k", 0); dbErr == nil {
+		t.Error("expected RequestSinkIfSeq error on closed db")
+	}
 	if dbErr := store.RecordDelivery(ctx, "k", "m", 1); dbErr == nil {
 		t.Error("expected RecordDelivery error on closed db")
 	}
-	if dbErr := store.ClearMessageID(ctx, "k"); dbErr == nil {
+	if _, dbErr := store.ClearMessageID(ctx, "k", "m"); dbErr == nil {
 		t.Error("expected ClearMessageID error on closed db")
 	}
 }
@@ -871,7 +881,7 @@ func TestConsumer_RealDiscordSession429ReturnsPromptlyWithNakDelay(t *testing.T)
 	consumer, err := NewConsumer(ConsumerConfig{
 		Store:       store,
 		Bus:         bus,
-		Discord:     dg,
+		Discord:     NewSessionClient(dg),
 		ChannelPace: -1,
 	})
 	if err != nil {
@@ -975,7 +985,7 @@ type emptyIDDiscord struct {
 	*fakeDiscord
 }
 
-func (*emptyIDDiscord) ChannelMessageSendComplex(_ string, _ *discordgo.MessageSend, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
+func (*emptyIDDiscord) ChannelMessageSendIdempotent(_ string, _ *discordgo.MessageSend, _ string, _ bool, _ ...discordgo.RequestOption) (*discordgo.Message, error) {
 	return &discordgo.Message{}, nil
 }
 
@@ -1132,6 +1142,9 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	}
 	if send.Flags&discordgo.MessageFlagsSuppressNotifications == 0 {
 		t.Fatalf("send Flags = %d, want MessageFlagsSuppressNotifications set", send.Flags)
+	}
+	if len(disc.sendNonces) != 1 || disc.sendNonces[0] != cardSendNonce("turn:mentions-1", 0) || !disc.sendEnforce[0] {
+		t.Fatalf("send nonce=(%v, enforce=%v), want (%q, true)", disc.sendNonces, disc.sendEnforce, cardSendNonce("turn:mentions-1", 0))
 	}
 
 	// Second deliver edits the created message and preserves empty AllowedMentions.
@@ -1306,5 +1319,148 @@ func TestConsumer_AgentMismatchAck(t *testing.T) {
 	}
 	if len(disc.sends) != 0 {
 		t.Fatalf("sends after mismatch = %d, want 0", len(disc.sends))
+	}
+}
+
+func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
+	t.Parallel()
+
+	n1 := cardSendNonce("turn:abc", 0)
+	n2 := cardSendNonce("  turn:abc  ", 0)
+	n3 := cardSendNonce("turn:abc", 1)
+	n4 := cardSendNonce("turn:def", 0)
+	if n1 == "" || len(n1) > 25 {
+		t.Fatalf("nonce length = %d, want 1..25", len(n1))
+	}
+	if n1 != n2 {
+		t.Fatalf("nonce not deterministic across whitespace: %q vs %q", n1, n2)
+	}
+	if n1 == n3 || n1 == n4 {
+		t.Fatalf("nonce collision: n1=%q n3=%q n4=%q", n1, n3, n4)
+	}
+	if NewSessionClient(nil) != nil {
+		t.Fatal("NewSessionClient(nil) = non-nil, want nil")
+	}
+
+	dg, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	var gotBody map[string]any
+	var gotMethod, gotPath string
+	dg.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			gotMethod = r.Method
+			gotPath = r.URL.Path
+			raw, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				return nil, readErr
+			}
+			if unmarshalErr := json.Unmarshal(raw, &gotBody); unmarshalErr != nil {
+				return nil, unmarshalErr
+			}
+			hdr := make(http.Header)
+			hdr.Set("Content-Type", "application/json")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     hdr,
+				Body:       io.NopCloser(strings.NewReader(`{"id":"created-42"}`)),
+				Request:    r,
+			}, nil
+		}),
+	}
+
+	client := NewSessionClient(dg)
+	msg, err := client.ChannelMessageSendIdempotent("chan-99", &discordgo.MessageSend{
+		Flags:           discordgo.MessageFlagsIsComponentsV2 | discordgo.MessageFlagsSuppressNotifications,
+		Components:      []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "hello"}},
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	}, n1, true)
+	if err != nil {
+		t.Fatalf("ChannelMessageSendIdempotent: %v", err)
+	}
+	if msg == nil || msg.ID != "created-42" {
+		t.Fatalf("msg = %+v, want ID created-42", msg)
+	}
+	if gotMethod != http.MethodPost || !strings.HasSuffix(gotPath, "/channels/chan-99/messages") {
+		t.Fatalf("request = %s %s, want POST .../channels/chan-99/messages", gotMethod, gotPath)
+	}
+	if gotBody["nonce"] != n1 {
+		t.Fatalf("payload nonce = %v, want %q", gotBody["nonce"], n1)
+	}
+	if gotBody["enforce_nonce"] != true {
+		t.Fatalf("payload enforce_nonce = %v, want true", gotBody["enforce_nonce"])
+	}
+
+	// Nil MessageSend and invalid JSON response error path.
+	dg.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			hdr := make(http.Header)
+			hdr.Set("Content-Type", "application/json")
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     hdr,
+				Body:       io.NopCloser(strings.NewReader(`not-json`)),
+				Request:    r,
+			}, nil
+		}),
+	}
+	if _, err = client.ChannelMessageSendIdempotent("chan-99", nil, n1, true); err == nil {
+		t.Fatal("expected JSON unmarshal error on invalid Discord response")
+	}
+}
+
+func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := newTestCardStore(t)
+	bus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = bus.Close() })
+	disc := &fakeDiscord{
+		editErrs: []error{
+			&discordgo.RESTError{
+				Response: &http.Response{StatusCode: http.StatusNotFound},
+				Message:  &discordgo.APIErrorMessage{Code: discordUnknownMsgID, Message: "Unknown Message"},
+			},
+		},
+	}
+
+	consumer, err := NewConsumer(ConsumerConfig{
+		Store:       store,
+		Bus:         bus,
+		Discord:     disc,
+		ChannelPace: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer: %v", err)
+	}
+	if _, err = store.UpsertCard(ctx, "turn:stale404", eriwire.UpsertCardRequest{
+		ChannelID:       "888",
+		Header:          "### Stale 404",
+		LegacyMessageID: "old-msg",
+	}); err != nil {
+		t.Fatalf("UpsertCard: %v", err)
+	}
+	staleBundle, err := store.GetCardWithSteps(ctx, "turn:stale404")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps: %v", err)
+	}
+	// Simulate another pod concurrently sinking and recording a newer message_id.
+	if err = store.RecordDelivery(ctx, "turn:stale404", "newer-msg", 1); err != nil {
+		t.Fatalf("RecordDelivery: %v", err)
+	}
+
+	if err = consumer.deliver(ctx, staleBundle.Card, RenderBundle(staleBundle, time.Now())); err != nil {
+		t.Fatalf("deliver: %v", err)
+	}
+	if len(disc.sends) != 0 {
+		t.Fatalf("sends = %d, want 0 when ClearMessageID CAS loses", len(disc.sends))
+	}
+	latest, err := store.GetCardWithSteps(ctx, "turn:stale404")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps latest: %v", err)
+	}
+	if latest.Card.MessageID != "newer-msg" {
+		t.Fatalf("MessageID = %q, want newer-msg preserved", latest.Card.MessageID)
 	}
 }
