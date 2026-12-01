@@ -139,17 +139,18 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 		completedAt = &t
 	}
 	return eriwire.UpsertCardRequest{
-		Agent:           widgetReq.Agent,
-		ChannelID:       widgetReq.ChannelID,
-		Header:          buildWidgetHeaderText(widgetReq),
-		Banner:          widgetReq.Banner,
-		AccentColor:     AccentColor(widgetReq.Status),
-		StartedAt:       startedAt,
-		CompletedAt:     completedAt,
-		LegacyMessageID: strings.TrimSpace(build.StatusMessageID),
-		Steps:           steps,
-		ReplaceSteps:    false,
-		Source:          "vanadis-restate",
+		Agent:             widgetReq.Agent,
+		ChannelID:         widgetReq.ChannelID,
+		Header:            buildWidgetHeaderText(widgetReq),
+		Banner:            widgetReq.Banner,
+		AccentColor:       AccentColor(widgetReq.Status),
+		StartedAt:         startedAt,
+		CompletedAt:       completedAt,
+		LegacyMessageID:   strings.TrimSpace(build.StatusMessageID),
+		Steps:             steps,
+		ReplaceSteps:      false,
+		PruneMissingSteps: true,
+		Source:            "vanadis-restate",
 	}
 }
 

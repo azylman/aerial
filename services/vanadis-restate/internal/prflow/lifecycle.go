@@ -296,13 +296,7 @@ func (f *Flow) HandleCIRemediationCapReached(ctx context.Context, chunkID string
 	prompt := executor.FormatInlineCapRemediationPrompt(ev, details, chunkID, failCount, executor.MaxCIRemediationAttempts)
 	promptErr := f.Exec.DispatchWakePrompt(ctx, strings.TrimSpace(bld.ThreadID), prompt)
 	banner := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
-	chunks := []model.VanadisChunk{}
-	if chk != nil {
-		chunks = append(chunks, *chk)
-	}
-	if _, sErr := f.Exec.SyncBuildWidget(ctx, f.Store, *bld, chunks, banner); sErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] sync build widget warning", "error", sErr)
-	}
+	f.syncBuildWidget(ctx, bld.ID, banner)
 	return promptErr
 }
 
@@ -473,13 +467,7 @@ func (f *Flow) pauseChunk(ctx context.Context, chunkID, reason, content, banner 
 			msgErr = mErr
 		}
 	}
-	chunks := []model.VanadisChunk{}
-	if chk != nil {
-		chunks = append(chunks, *chk)
-	}
-	if _, sErr := f.Exec.SyncBuildWidget(ctx, f.Store, *bld, chunks, banner); sErr != nil {
-		slog.WarnContext(ctx, "[vanadis-restate] sync build widget warning", "error", sErr)
-	}
+	f.syncBuildWidget(ctx, bld.ID, banner)
 	return msgErr
 }
 

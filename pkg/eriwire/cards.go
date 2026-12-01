@@ -73,7 +73,12 @@ type UpsertCardRequest struct {
 	LegacyMessageID string           `json:"legacy_message_id,omitempty"`
 	Steps           []UpsertCardStep `json:"steps,omitempty"`
 	ReplaceSteps    bool             `json:"replace_steps,omitempty"`
-	Source          string           `json:"source,omitempty"`
+	// PruneMissingSteps deletes existing step rows for the card whose step_key is
+	// absent from Steps before upserting, preserving surviving rows' live
+	// prose_line, tool_line, started_at, and completed_at via ON CONFLICT DO UPDATE.
+	// Unlike ReplaceSteps, it does not wipe surviving steps.
+	PruneMissingSteps bool   `json:"prune_missing_steps,omitempty"`
+	Source            string `json:"source,omitempty"`
 }
 
 // Validate checks required fields and embedded steps on UpsertCardRequest.
