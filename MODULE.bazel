@@ -245,3 +245,24 @@ pkg_tar(
     strip_prefix = "kotlin-footguns-2c391bc9c9f873580aa855d7a7b1c3a2ed9e68ae",
     urls = ["https://github.com/maxrave-dev/kotlin-footguns/archive/2c391bc9c9f873580aa855d7a7b1c3a2ed9e68ae.tar.gz"],
 )
+
+http_archive(
+    name = "docker_skills",
+    build_file_content = """
+load("@rules_pkg//pkg:tar.bzl", "pkg_tar")
+
+pkg_tar(
+    name = "skills_tar",
+    srcs = glob([
+        "skills/docker-build-strategies/**",
+        "skills/docker-project-foundations/**",
+    ]),
+    package_dir = "/opt/skills",
+    strip_prefix = "/external/+http_archive+docker_skills/skills",
+    visibility = ["//visibility:public"],
+)
+""",
+    sha256 = "731bafea5392fe4c94f34530c3d018a4476dc7c20d33ec12a7ae6956d497a779",
+    strip_prefix = "skills-19943770ff36bcc38582d7df221e9c3679072705",
+    urls = ["https://github.com/docker/skills/archive/19943770ff36bcc38582d7df221e9c3679072705.tar.gz"],
+)
