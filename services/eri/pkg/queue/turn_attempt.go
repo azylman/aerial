@@ -23,13 +23,14 @@ import (
 
 // Attempt result kinds.
 const (
-	AttemptKindSuccess  = "success"  // delivered and recorded COMPLETED
-	AttemptKindResume   = "resume"   // yield trap: run again with the resume prompt, same ordinal
-	AttemptKindRetry    = "retry"    // transient: sleep BackoffMs, then run the next ordinal
-	AttemptKindTimeout  = "timeout"  // per-attempt time limit: notice delivered, rows FAILED "timeout"
-	AttemptKindAborted  = "aborted"  // cancelled, interrupted or refused: nothing written
-	AttemptKindTerminal = "terminal" // final failure, already recorded (rows FAILED with Reason)
-	AttemptKindRecorded = "recorded" // every row was already terminal; Reason is the recorded outcome
+	AttemptKindSuccess      = "success"       // delivered and recorded COMPLETED
+	AttemptKindResume       = "resume"        // yield trap: run again with the resume prompt, same ordinal
+	AttemptKindRetry        = "retry"         // transient: sleep BackoffMs, then run the next ordinal
+	AttemptKindTimeout      = "timeout"       // per-attempt time limit: notice delivered, rows FAILED "timeout"
+	AttemptKindAborted      = "aborted"       // cancelled, interrupted or refused: nothing written
+	AttemptKindTerminal     = "terminal"      // final failure, already recorded (rows FAILED with Reason)
+	AttemptKindRecorded     = "recorded"      // every row was already terminal; Reason is the recorded outcome
+	AttemptKindPoolDraining = "pool_draining" // execution pool is draining; reschedule on a fresh TurnRunner invocation
 )
 
 // Row error of a turn failed after too many crash re-entries.
@@ -56,6 +57,9 @@ type AttemptInput struct {
 	Usage runner.TokenUsage `json:"usage"`
 	// Checklist carries an active checklist's items and message ID across retries and auto-resumes.
 	Checklist *ChecklistSnapshot `json:"checklist,omitempty"`
+	// SkipBeginAttempt skips BeginAttempt on a fresh invocation resuming an ordinal whose
+	// BeginAttempt already ran before a mid-attempt pool drain.
+	SkipBeginAttempt bool `json:"skip_begin_attempt,omitempty"`
 }
 
 // AttemptTelemetry is one attempt's duration and token usage.
@@ -76,6 +80,7 @@ type AttemptResult struct {
 	DrainedPrompts []string           `json:"drained_prompts,omitempty"`
 	Telemetry      AttemptTelemetry   `json:"telemetry"`
 	Checklist      *ChecklistSnapshot `json:"checklist,omitempty"`
+	LeaseDrained   bool               `json:"lease_drained,omitempty"`
 }
 
 // failureKind is the category of a failed lease attempt in the TurnRunner attempt step.
@@ -231,6 +236,8 @@ func attemptSpanStatus(kind string, teStatus string) string {
 		return string(OutcomeTimeout)
 	case AttemptKindAborted:
 		return string(OutcomeCancelled)
+	case AttemptKindPoolDraining:
+		return string(OutcomeReschedule)
 	default:
 		if teStatus != "" {
 			return teStatus
@@ -314,10 +321,20 @@ func (p *WorkerPool) runAttempt(ctx context.Context, in AttemptInput, subj attem
 		return AttemptResult{Kind: AttemptKindRecorded, Reason: string(recorded), AutoResumes: in.AutoResumes}, nil
 	}
 
+	// (b.5) Defer immediately if the resolved pool is already draining so TurnRunner hands off
+	// via OutcomeReschedule to a fresh invocation on the latest deployment without bumping
+	// restart_count toward CrashLoopCap.
+	if te.isExecutionPoolDraining() {
+		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred: %v", in.Ordinal, in.TurnID, runner.ErrPoolDraining)
+		return poolDrainingAttemptResult(te, in, runner.ErrPoolDraining, in.SkipBeginAttempt), nil
+	}
+
 	// (c) Record the attempt start; a re-entry counts a crash.
-	if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
-		te.flushChecklist(ChecklistOutcomeError)
-		return res, err
+	if !in.SkipBeginAttempt {
+		if res, done, err := beginAttemptRows(ctx, s, te, subj, in, ids); done || err != nil {
+			te.flushChecklist(ChecklistOutcomeError)
+			return res, err
+		}
 	}
 
 	// (d) One lease execution.
@@ -414,6 +431,11 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 	run := te.runOneLease(cfg, in)
 	te.turnDurationMs = time.Since(te.execStart).Milliseconds()
 
+	if errors.Is(run.leaseErr, runner.ErrPoolDraining) {
+		te.logCtxf(ctx, "[TurnRunner] Attempt %d of turn %s deferred during lease acquisition: %v", in.Ordinal, in.TurnID, run.leaseErr)
+		return poolDrainingAttemptResult(te, in, run.leaseErr, true), nil
+	}
+
 	var st attemptOutcomeState
 	if run.leaseErr != nil {
 		// A lease that could not be taken is a transient failure of this attempt; a missing pool is not.
@@ -476,6 +498,42 @@ func (p *WorkerPool) executeAttempt(ctx context.Context, s db.Store, te *turnExe
 		}
 		return p.failAttempt(ctx, s, te, subj, f, ids, base)
 	}
+}
+
+// poolDrainingAttemptResult builds the journaled handoff result for a draining execution pool,
+// preserving session ID and checklist state without consuming an attempt or failing rows.
+func poolDrainingAttemptResult(te *turnExecution, in AttemptInput, cause error, leaseDrained bool) AttemptResult {
+	sessID := te.currentSessionID
+	if sessID == "" {
+		sessID = in.Prep.SessionID
+	}
+	checklist := te.pauseChecklist()
+	if checklist == nil {
+		checklist = in.Checklist
+	}
+	return AttemptResult{
+		Kind:         AttemptKindPoolDraining,
+		Reason:       cause.Error(),
+		AutoResumes:  in.AutoResumes,
+		SessionID:    sessID,
+		Checklist:    checklist,
+		LeaseDrained: leaseDrained,
+	}
+}
+
+// drainingChecker is implemented by runner.UnifiedProcessPool to report whether BeginDrain latched.
+type drainingChecker interface {
+	Draining() bool
+}
+
+// isExecutionPoolDraining reports whether the execution pool resolved for te is draining.
+func (te *turnExecution) isExecutionPoolDraining() bool {
+	activePool, _, err := te.resolveExecutionPool()
+	if err != nil || activePool == nil {
+		return false
+	}
+	checker, ok := activePool.(drainingChecker)
+	return ok && checker.Draining()
 }
 
 // runOneLease takes the lease and executes the agent once under the attempt's own run deadline.

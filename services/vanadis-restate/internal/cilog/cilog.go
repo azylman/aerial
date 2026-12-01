@@ -199,33 +199,41 @@ func (c *Client) fetchRunFailureLogsChecked(ctx context.Context, repo string, ru
 	return strings.Join(sections, "\n\n"), nil
 }
 
-func (c *Client) listRunJobsChecked(ctx context.Context, repoPath string, runID int64) ([]gitHubRunJob, error) {
-	timeoutCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	path := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100", repoPath, runID)
-	req, err := githubapi.NewRequest(timeoutCtx, c.GitHubAPIURL, c.GitHubToken, http.MethodGet, path, nil)
+func (c *Client) getJSONChecked(ctx context.Context, path string, maxBytes int64, out any) (bool, error) {
+	req, err := githubapi.NewRequest(ctx, c.GitHubAPIURL, c.GitHubToken, http.MethodGet, path, nil)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	resp, err := c.HTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	defer resp.Body.Close()
 
 	if githubapi.IsRetryable(resp) {
-		return nil, fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return false, fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil
+		return false, nil
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
-		return nil, err
+		return false, err
 	}
+	if json.Unmarshal(body, out) != nil {
+		return false, nil
+	}
+	return true, nil
+}
+
+func (c *Client) listRunJobsChecked(ctx context.Context, repoPath string, runID int64) ([]gitHubRunJob, error) {
+	timeoutCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	path := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?filter=latest&per_page=100", repoPath, runID)
 	var listing gitHubRunJobs
-	if json.Unmarshal(body, &listing) != nil {
-		return nil, nil
+	ok, err := c.getJSONChecked(timeoutCtx, path, 2<<20, &listing)
+	if err != nil || !ok {
+		return nil, err
 	}
 	return listing.Jobs, nil
 }
@@ -258,29 +266,10 @@ func (c *Client) fetchIssueCommentsChecked(ctx context.Context, repo string, prN
 		return nil, nil
 	}
 	path := fmt.Sprintf("/repos/%s/issues/%d/comments?per_page=100", repoPath, prNumber)
-	req, err := githubapi.NewRequest(ctx, c.GitHubAPIURL, c.GitHubToken, http.MethodGet, path, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	if githubapi.IsRetryable(resp) {
-		return nil, fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, nil
-	}
-	respBody, rErr := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if rErr != nil {
-		return nil, rErr
-	}
 	var comments []gitHubIssueComment
-	if uErr := json.Unmarshal(respBody, &comments); uErr != nil {
-		return nil, nil
+	ok, err := c.getJSONChecked(ctx, path, 2<<20, &comments)
+	if err != nil || !ok {
+		return nil, err
 	}
 	return comments, nil
 }
@@ -324,29 +313,10 @@ func (c *Client) HasActiveOrRecoveredChecksChecked(ctx context.Context, repo, he
 	defer cancel()
 
 	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?filter=latest&per_page=100", repoPath, cleanSHA)
-	req, err := githubapi.NewRequest(timeoutCtx, c.GitHubAPIURL, c.GitHubToken, http.MethodGet, path, nil)
-	if err != nil {
-		return false, err
-	}
-	resp, err := c.HTTPClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-
-	if githubapi.IsRetryable(resp) {
-		return false, fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
-	}
-	if resp.StatusCode != http.StatusOK {
-		return false, nil
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
-	if err != nil {
-		return false, err
-	}
 	var listing gitHubCheckRuns
-	if json.Unmarshal(body, &listing) != nil {
-		return false, nil
+	ok, err := c.getJSONChecked(timeoutCtx, path, 2<<20, &listing)
+	if err != nil || !ok {
+		return false, err
 	}
 
 	nonGateCount := 0

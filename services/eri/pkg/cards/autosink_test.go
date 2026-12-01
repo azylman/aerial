@@ -78,6 +78,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:         []*discordgo.Message{reg("m1", recent), reg("m2", recent), reg("m3", recent), reg("m4", recent)},
 			wantDeletes:      1,
 			wantSends:        1,
+			wantEdits:        1,
 			wantMessageCalls: 1,
 		},
 		{
@@ -91,6 +92,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:         []*discordgo.Message{reg("m1", old)},
 			wantDeletes:      1,
 			wantSends:        1,
+			wantEdits:        1,
 			wantMessageCalls: 1,
 		},
 		{
@@ -111,6 +113,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			messages:    []*discordgo.Message{reg("m1", recent)},
 			wantDeletes: 1,
 			wantSends:   1,
+			wantEdits:   1,
 		},
 	}
 
@@ -286,5 +289,60 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	consumer.mu.Unlock()
 	if hasA {
 		t.Fatal("expected finalized card A to be removed from lastSinkCheck")
+	}
+}
+
+func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	recent := now.Add(-2 * time.Minute)
+	reg := func(id string, ts time.Time) *discordgo.Message {
+		return &discordgo.Message{ID: id, Timestamp: ts}
+	}
+
+	store := newTestCardStore(t)
+	bus := pubsub.NewMemoryBus()
+	t.Cleanup(func() { _ = bus.Close() })
+	disc := &fakeDiscord{
+		messages: []*discordgo.Message{reg("m1", recent), reg("m2", recent), reg("m3", recent), reg("m4", recent)},
+	}
+
+	consumer, err := NewConsumer(ConsumerConfig{
+		Store:             store,
+		Bus:               bus,
+		Discord:           disc,
+		ChannelPace:       -1,
+		SinkCheckInterval: -1,
+		Now:               func() time.Time { return now },
+	})
+	if err != nil {
+		t.Fatalf("NewConsumer: %v", err)
+	}
+
+	cardKey := "turn:autosink-cas-conflict"
+	if _, err = store.UpsertCard(ctx, cardKey, eriwire.UpsertCardRequest{
+		ChannelID:       "ch-1",
+		Header:          "### AutoSink CAS",
+		LegacyMessageID: "existing-msg",
+	}); err != nil {
+		t.Fatalf("UpsertCard: %v", err)
+	}
+	bundle, err := store.GetCardWithSteps(ctx, cardKey)
+	if err != nil {
+		t.Fatalf("GetCardWithSteps: %v", err)
+	}
+	// Another pod bumps sink_requested_seq before this pod's auto-sink CAS executes.
+	if _, err = store.RequestSink(ctx, cardKey); err != nil {
+		t.Fatalf("RequestSink: %v", err)
+	}
+
+	err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
+	if !errors.Is(err, errCardStateChanged) {
+		t.Fatalf("deliver err = %v, want errCardStateChanged", err)
+	}
+	if len(disc.deletes) != 0 || len(disc.sends) != 0 || len(disc.edits) != 0 {
+		t.Fatalf("got (deletes=%d, sends=%d, edits=%d), want (0, 0, 0) on auto-sink CAS loss",
+			len(disc.deletes), len(disc.sends), len(disc.edits))
 	}
 }
