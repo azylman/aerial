@@ -32,7 +32,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -438,7 +437,7 @@ func idempotencyPayload(payload any) any {
 		ev.KustomizationRequests = stripped
 	}
 	if len(ev.Facts) > 0 {
-		facts := make([]pubsub.PRLifecycleEvent, len(ev.Facts))
+		facts := make([]prwire.PRLifecycleEvent, len(ev.Facts))
 		for i, f := range ev.Facts {
 			f.OccurredAt = time.Time{}
 			facts[i] = f

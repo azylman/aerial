@@ -7,7 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 )
 
 // rsBuild is a fenced-identity build snapshot for azylman/aerial#7.
@@ -38,21 +38,21 @@ func TestBuildPRRolloutState(t *testing.T) {
 	tests := []struct {
 		name string
 		st   *PRState
-		want *pubsub.PRRolloutState
+		want *prwire.PRRolloutState
 	}{
 		{"nil state", nil, nil},
 		{"no jobs", rsState("open", nil, nil, nil, nil, nil), nil},
 		{"empty job state map", rsState("open", nil, nil, nil, map[string]string{}, nil), nil},
-		{"partially started", rsState("deploying", []string{"apps", "core"}, []string{"apps"}, nil, nil, nil), &pubsub.PRRolloutState{ExpectedJobs: []string{"apps", "core"}, StartedJobs: []string{"apps"}}},
-		{"partially deployed", rsState("deploying", []string{"core"}, []string{"apps", "core"}, []string{"apps"}, nil, nil), &pubsub.PRRolloutState{ExpectedJobs: []string{"core"}, StartedJobs: []string{"apps", "core"}, DeployedJobs: []string{"apps"}}},
-		{"fully deployed", rsState("deployed", nil, []string{"apps", "core"}, []string{"apps", "core"}, nil, nil), &pubsub.PRRolloutState{StartedJobs: []string{"apps", "core"}, DeployedJobs: []string{"apps", "core"}}},
-		{"lists trimmed and deduplicated", rsState("deploying", []string{" core", "core ", ""}, []string{"apps", " apps"}, nil, nil, nil), &pubsub.PRRolloutState{ExpectedJobs: []string{"core"}, StartedJobs: []string{"apps"}}},
-		{"job state keys normalized", rsState("deploying", []string{"eri"}, []string{"eri"}, nil, map[string]string{" Eri ": " rolling ", " ": "x"}, nil), &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}, StartedJobs: []string{"eri"}, JobStates: map[string]string{"eri": "rolling"}}},
-		{"build metadata job states", rsState("open", nil, nil, nil, map[string]string{"haro": "deployed"}, rsBuild("h7", 7, five, fiveResults...)), &pubsub.PRRolloutState{ExpectedJobs: five, JobStates: map[string]string{"eri": "image_building", "haro": "deployed", "coven": "image_unpublished", "vision": "image_failed", "senses": "image_pending"}}},
-		{"build metadata extends row jobs on merged", rsState("merged", []string{"apps", "eri"}, nil, nil, nil, rsBuild("m7", 7, []string{"eri"}, rsResult("eri", "success", true))), &pubsub.PRRolloutState{ExpectedJobs: []string{"apps", "eri"}, JobStates: map[string]string{"eri": "image_built"}}},
-		{"build metadata empty selection", rsState("open", []string{"apps"}, nil, nil, nil, rsBuild("h7", 7, nil)), &pubsub.PRRolloutState{ExpectedJobs: []string{"apps"}}},
-		{"build metadata stale head ignored", rsState("ci_failed", []string{"apps"}, nil, nil, nil, rsBuild("h6", 7, []string{"eri"})), &pubsub.PRRolloutState{ExpectedJobs: []string{"apps"}}},
-		{"build metadata while deploying ignored", rsState("deploying", []string{"apps"}, nil, nil, nil, rsBuild("m7", 7, []string{"eri"})), &pubsub.PRRolloutState{ExpectedJobs: []string{"apps"}}},
+		{"partially started", rsState("deploying", []string{"apps", "core"}, []string{"apps"}, nil, nil, nil), &prwire.PRRolloutState{ExpectedJobs: []string{"apps", "core"}, StartedJobs: []string{"apps"}}},
+		{"partially deployed", rsState("deploying", []string{"core"}, []string{"apps", "core"}, []string{"apps"}, nil, nil), &prwire.PRRolloutState{ExpectedJobs: []string{"core"}, StartedJobs: []string{"apps", "core"}, DeployedJobs: []string{"apps"}}},
+		{"fully deployed", rsState("deployed", nil, []string{"apps", "core"}, []string{"apps", "core"}, nil, nil), &prwire.PRRolloutState{StartedJobs: []string{"apps", "core"}, DeployedJobs: []string{"apps", "core"}}},
+		{"lists trimmed and deduplicated", rsState("deploying", []string{" core", "core ", ""}, []string{"apps", " apps"}, nil, nil, nil), &prwire.PRRolloutState{ExpectedJobs: []string{"core"}, StartedJobs: []string{"apps"}}},
+		{"job state keys normalized", rsState("deploying", []string{"eri"}, []string{"eri"}, nil, map[string]string{" Eri ": " rolling ", " ": "x"}, nil), &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}, StartedJobs: []string{"eri"}, JobStates: map[string]string{"eri": "rolling"}}},
+		{"build metadata job states", rsState("open", nil, nil, nil, map[string]string{"haro": "deployed"}, rsBuild("h7", 7, five, fiveResults...)), &prwire.PRRolloutState{ExpectedJobs: five, JobStates: map[string]string{"eri": "image_building", "haro": "deployed", "coven": "image_unpublished", "vision": "image_failed", "senses": "image_pending"}}},
+		{"build metadata extends row jobs on merged", rsState("merged", []string{"apps", "eri"}, nil, nil, nil, rsBuild("m7", 7, []string{"eri"}, rsResult("eri", "success", true))), &prwire.PRRolloutState{ExpectedJobs: []string{"apps", "eri"}, JobStates: map[string]string{"eri": "image_built"}}},
+		{"build metadata empty selection", rsState("open", []string{"apps"}, nil, nil, nil, rsBuild("h7", 7, nil)), &prwire.PRRolloutState{ExpectedJobs: []string{"apps"}}},
+		{"build metadata stale head ignored", rsState("ci_failed", []string{"apps"}, nil, nil, nil, rsBuild("h6", 7, []string{"eri"})), &prwire.PRRolloutState{ExpectedJobs: []string{"apps"}}},
+		{"build metadata while deploying ignored", rsState("deploying", []string{"apps"}, nil, nil, nil, rsBuild("m7", 7, []string{"eri"})), &prwire.PRRolloutState{ExpectedJobs: []string{"apps"}}},
 		{"build metadata for another pr ignored", rsState("open", nil, nil, nil, nil, rsBuild("h7", 8, []string{"eri"})), nil},
 	}
 	for _, tc := range tests {
@@ -65,22 +65,22 @@ func TestBuildPRRolloutState(t *testing.T) {
 
 func TestWithRolloutState(t *testing.T) {
 	t.Parallel()
-	carried := &pubsub.PRRolloutState{DeployedJobs: []string{"carried"}}
+	carried := &prwire.PRRolloutState{DeployedJobs: []string{"carried"}}
 	st := rsState("deployed", nil, []string{"apps"}, []string{"apps"}, nil, nil)
 	tests := []struct {
 		name string
 		st   *PRState
-		in   *pubsub.PRRolloutState
-		want *pubsub.PRRolloutState
+		in   *prwire.PRRolloutState
+		want *prwire.PRRolloutState
 	}{
-		{"missing state renders from committed state", st, nil, &pubsub.PRRolloutState{StartedJobs: []string{"apps"}, DeployedJobs: []string{"apps"}}},
+		{"missing state renders from committed state", st, nil, &prwire.PRRolloutState{StartedJobs: []string{"apps"}, DeployedJobs: []string{"apps"}}},
 		{"carried state is kept", st, carried, carried},
 		{"nothing to render stays nil", rsState("open", nil, nil, nil, nil, nil), nil, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := withRolloutState(tc.st, pubsub.PRLifecycleEvent{Event: "deploy_success", RolloutState: tc.in})
+			got := withRolloutState(tc.st, prwire.PRLifecycleEvent{Event: "deploy_success", RolloutState: tc.in})
 			require.Equal(t, tc.want, got.RolloutState)
 		})
 	}
@@ -92,7 +92,7 @@ type rolloutRenderCase struct {
 	Name         string                 `json:"name"`
 	Fenced       bool                   `json:"build_metadata_fenced"`
 	Row          rolloutRow             `json:"row"`
-	RolloutState *pubsub.PRRolloutState `json:"rollout_state"`
+	RolloutState *prwire.PRRolloutState `json:"rollout_state"`
 }
 
 // rolloutRow is the part of a golden registry row the rollout render

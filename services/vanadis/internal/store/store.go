@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/azylman/aerial/pkg/buildplan"
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
 
@@ -108,7 +108,7 @@ func applyChunkRolloutState(c *model.VanadisChunk, raw []byte) {
 	if len(raw) == 0 || string(raw) == jsonNull || string(raw) == "{}" {
 		return
 	}
-	var rs pubsub.PRRolloutState
+	var rs prwire.PRRolloutState
 	if err := json.Unmarshal(raw, &rs); err == nil {
 		c.RolloutState = &rs
 	}

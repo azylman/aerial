@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 func TestHasAerialPRMetadata(t *testing.T) {
@@ -133,15 +132,15 @@ func TestPRFact(t *testing.T) {
 		event  string
 		branch string
 		head   string
-		want   pubsub.PRLifecycleEvent
+		want   prwire.PRLifecycleEvent
 	}{
 		{
 			name: "conflict on a dependabot branch is quiet", event: FactEventConflict, branch: "dependabot/go/x", head: " h2 ",
-			want: pubsub.PRLifecycleEvent{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "dependabot/go/x", HeadSHA: "h2", TargetID: testTarget, Status: "conflict", Quiet: true, OccurredAt: at},
+			want: prwire.PRLifecycleEvent{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "dependabot/go/x", HeadSHA: "h2", TargetID: testTarget, Status: "conflict", Quiet: true, OccurredAt: at},
 		},
 		{
 			name: "empty branch falls back to the stored branch", event: FactEventClosedUnmerged, head: "h1",
-			want: pubsub.PRLifecycleEvent{Event: "closed_unmerged", Repo: "azylman/aerial", PRNumber: 101, Branch: "stored-branch", HeadSHA: "h1", TargetID: testTarget, Status: "closed_unmerged", OccurredAt: at},
+			want: prwire.PRLifecycleEvent{Event: "closed_unmerged", Repo: "azylman/aerial", PRNumber: 101, Branch: "stored-branch", HeadSHA: "h1", TargetID: testTarget, Status: "closed_unmerged", OccurredAt: at},
 		},
 	}
 	for _, tc := range tests {

@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 )
 
@@ -238,7 +237,7 @@ type PREvent struct {
 	// Facts are the rendered aerial.pr.> lifecycle facts synapse resolved
 	// for this event. Verdict handlers and the deploy-failure deadline
 	// publish them once their decision commits.
-	Facts []pubsub.PRLifecycleEvent `json:"facts,omitempty"`
+	Facts []PRLifecycleEvent `json:"facts,omitempty"`
 	// ExpectedJobs are the deploy jobs a deploy alert announced
 	// (RecordExpectedJobs); HandleDeployObserved records them.
 	ExpectedJobs []string `json:"expected_jobs,omitempty"`
@@ -305,10 +304,10 @@ type RepoEvent struct {
 	KustomizationRequests map[string]KustomizationRequest `json:"kustomization_requests,omitempty"`
 	// Facts ride the PRObject rollout forward a successful promotion sends
 	// (the deploy_started fact).
-	Facts []pubsub.PRLifecycleEvent `json:"facts,omitempty"`
+	Facts []PRLifecycleEvent `json:"facts,omitempty"`
 	// DeployFailedFacts arm the PRObject deploy-failure deadline when a
 	// restate-owned promotion fails; the failure fills their details.
-	DeployFailedFacts []pubsub.PRLifecycleEvent `json:"deploy_failed_facts,omitempty"`
+	DeployFailedFacts []PRLifecycleEvent `json:"deploy_failed_facts,omitempty"`
 }
 
 // AutoUpdatePolicy is the stateless config the auto-update cascade needs:

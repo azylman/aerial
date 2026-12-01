@@ -8,8 +8,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // orderedKeys returns the top-level JSON object keys of v in marshaled
@@ -48,7 +46,7 @@ func TestWireKeyOrder(t *testing.T) {
 	t.Parallel()
 	pr := 7
 	kreq := map[string]KustomizationRequest{"k": {Namespace: "flux-system", RequestedAt: "t"}}
-	fact := []pubsub.PRLifecycleEvent{{Event: "opened", OccurredAt: time.Unix(0, 0).UTC()}}
+	fact := []PRLifecycleEvent{{Event: "opened", OccurredAt: time.Unix(0, 0).UTC()}}
 	policy := &AutoUpdatePolicy{Authors: []string{"a"}, DefaultOwner: true, Collaborators: []CollaboratorAlert{{Author: "a"}}}
 	meta := &BuildMetadata{Kind: BuildMetadataFinal}
 	tests := []struct {
