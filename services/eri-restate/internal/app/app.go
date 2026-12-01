@@ -348,7 +348,10 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "medium"}] = dMedium
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "low"}] = dLow
 
-	ephemUnderlying := runner.NewUnifiedProcessPool(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}), spawner)
+	ephemCfg := basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"})
+	// Fixed 2-worker pool: idle eviction was meant for per-thread discord pools, not this bounded set.
+	ephemCfg.DisableIdleEviction = true
+	ephemUnderlying := runner.NewUnifiedProcessPool(ephemCfg, spawner)
 	ephemeralPool := runner.NewInterchangeablePool(ephemUnderlying, runner.InterchangeablePoolConfig{
 		WorkerCount:    len(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}).PrewarmedTargets),
 		KeyPrefix:      "ephemeral:worker",
