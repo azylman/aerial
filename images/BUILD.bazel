@@ -106,6 +106,13 @@ aerial_go_image(
     exposed_ports = ["4019/tcp"],
 )
 
+aerial_go_image(
+    name = "eval-launcher",
+    bin_path = "/app/eval-launcher",
+    binary = "//services/eval-launcher/cmd/eval-launcher:eval-launcher",
+    exposed_ports = ["8080/tcp"],
+)
+
 # Console layers
 pkg_tar(
     name = "console_static_layer",
@@ -350,7 +357,7 @@ oci_image(
     name = "eval-runner",
     base = ":eri-restate",
     tars = [":eval_runner_bins_layer"],
-    user = "0:0",
+    user = "1000:1000",
     workdir = "/workspace",
 )
 
@@ -518,6 +525,7 @@ multirun(
         ":push_docket-mcp",
         ":push_eri",
         ":push_eri-restate",
+        ":push_eval-launcher",
         ":push_eval-runner",
         ":push_github-runner",
         ":push_haro",
@@ -546,6 +554,7 @@ multirun(
         ":load_docket-mcp",
         ":load_eri",
         ":load_eri-restate",
+        ":load_eval-launcher",
         ":load_eval-runner",
         ":load_github-runner",
         ":load_haro",
