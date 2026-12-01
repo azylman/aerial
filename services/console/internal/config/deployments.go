@@ -165,7 +165,7 @@ func hasActiveContainerBuildJob(runJobs []GitHubJob) bool {
 				return true
 			}
 			for _, s := range j.Steps {
-				if s.Name == deployMainBuildStepPrefix || strings.HasPrefix(s.Name, deployMainBuildStepListPrefix) {
+				if strings.HasPrefix(s.Name, deployMainBuildStepListPrefix) {
 					return s.Conclusion != conclusionSkipped
 				}
 			}
@@ -179,7 +179,6 @@ const (
 	labelImage                    = "aerial.image"
 	buildPushGHCRJobPrefix        = "Build & Push Images to GHCR ("
 	deployMainJobName             = "Deploy Main"
-	deployMainBuildStepPrefix     = "Build and Push Selected Images"
 	deployMainBuildStepListPrefix = "Build and Push Selected Images ("
 	conclusionSkipped             = "skipped"
 )
@@ -213,16 +212,13 @@ func extractBuildPushServices(jobName string) []string {
 }
 
 // extractDeployMainServices extracts deduplicated service names from a
-// Deploy Main job's non-skipped "Build and Push Selected Images (<svc1>, <svc2>)" step.
+// Deploy Main job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
 func extractDeployMainServices(job GitHubJob) []string {
 	if job.Name != deployMainJobName {
 		return nil
 	}
 	var out []string
 	for _, s := range job.Steps {
-		if s.Conclusion == conclusionSkipped {
-			continue
-		}
 		for _, svc := range extractParenthesizedServices(s.Name, deployMainBuildStepListPrefix) {
 			if !slices.Contains(out, svc) {
 				out = append(out, svc)
