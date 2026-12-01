@@ -52,15 +52,30 @@ process_entry() {
   elif [ "$typ" = "bazel" ]; then
     if [ "${ENTRY_BAZEL_OK[i]}" -ne 1 ]; then status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
     elif [ "$PUSH_ALLOWED" = "true" ]; then
-      local idx="bazel-bin/images/${svc}/index.json" push_bin="bazel-bin/images/push_push_${svc}.sh" targs=(--tag "tree-${TREE_SHA}")
-      [ -f "$idx" ] && digest=$(jq -r '.manifests[0].digest // empty' "$idx" 2>/dev/null || true); [ "$EVENT_NAME" != "pull_request" ] && targs+=(--tag "${SHA}")
-      [ -x "$push_bin" ] || push_bin="bazel-bin/images/push_${svc}.sh"
-      if [ ! -x "$push_bin" ]; then echo "::error::Missing executable oci_push script for ${svc}" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
-      elif "$push_bin" --repository "ghcr.io/${OWNER}/${img}" "${targs[@]}"; then
-        local pd; pd=$(crane digest "ghcr.io/${OWNER}/${img}:tree-${TREE_SHA}" 2>/dev/null || true); [ -n "$pd" ] && digest="$pd"
-        if [ -z "$digest" ]; then echo "::error::Failed to extract image digest for ${svc}" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
-        else steps='{"cache_push":{"outcome":"success"}}'; fi
-      else status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'; fi
+      local idx="bazel-bin/images/${svc}/index.json" push_bin="bazel-bin/images/push_push_${svc}.sh" targs=(--tag "tree-${TREE_SHA}") ldig="" rdig=""
+      [ -f "$idx" ] && ldig=$(jq -r '.manifests[0].digest // empty' "$idx" 2>/dev/null || true)
+      digest="$ldig"
+      [ "$EVENT_NAME" != "pull_request" ] && targs+=(--tag "${SHA}")
+      if [ "$FORCE_ALL" != "true" ] && [ -n "$ldig" ]; then
+        rdig=$(crane digest "ghcr.io/${OWNER}/${img}:latest" 2>/dev/null || true)
+      fi
+      if [ -n "$rdig" ] && [ "$ldig" = "$rdig" ]; then
+        local ref="ghcr.io/${OWNER}/${img}@${ldig}"
+        echo "Image ${svc} matches :latest digest ${ldig}; tagging ${ref} without push"
+        if crane tag "$ref" "tree-${TREE_SHA}" && { [ "$EVENT_NAME" = "pull_request" ] || crane tag "$ref" "${SHA}"; }; then
+          steps='{"cache_push":{"outcome":"success"}}'
+        else
+          status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
+        fi
+      else
+        [ -x "$push_bin" ] || push_bin="bazel-bin/images/push_${svc}.sh"
+        if [ ! -x "$push_bin" ]; then echo "::error::Missing executable oci_push script for ${svc}" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
+        elif "$push_bin" --repository "ghcr.io/${OWNER}/${img}" "${targs[@]}"; then
+          local pd; pd=$(crane digest "ghcr.io/${OWNER}/${img}:tree-${TREE_SHA}" 2>/dev/null || true); [ -n "$pd" ] && digest="$pd"
+          if [ -z "$digest" ]; then echo "::error::Failed to extract image digest for ${svc}" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'
+          else steps='{"cache_push":{"outcome":"success"}}'; fi
+        else status="failure"; : > "${TMP_DIR}/fail-${i}"; steps='{"cache_push":{"outcome":"failure"}}'; fi
+      fi
     else steps='{"cache_push":{"outcome":"success"}}'; fi
   else echo "::error::Unknown image build type '${typ}' for '${svc}'" >&2; status="failure"; : > "${TMP_DIR}/fail-${i}"; fi
   if [ "$METADATA_ALLOWED" = "true" ] && [ -n "${ENTRY_CID[i]}" ]; then

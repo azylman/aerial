@@ -23,6 +23,7 @@ permissions:
 
 jobs:
   changes:
+    if: github.event_name != 'push'
     permissions:
       contents: read
       packages: write
@@ -109,6 +110,7 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/test-verify.sh
+          bash scripts/test-bazel-select-images.sh
           bash scripts/test-ci-push-images.sh
           if [ "${{ github.event_name }}" = "pull_request" ] && [ "${FORCE_ALL:-}" != "true" ]; then
             git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
@@ -213,11 +215,6 @@ jobs:
         uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup-toolchain
-
-      - name: Ensure Ephemeral Bazel Build Files
-        run: |
-          . scripts/lib/hermetic-go-env.sh
-          ensure_bazel_build_files "$GITHUB_WORKSPACE"
 
       - name: Lowercase Repository Owner
         id: repo_owner
@@ -404,14 +401,13 @@ jobs:
           MATRIX_RESULT: ${{ needs.build-and-push.result }}
         run: node scripts/build-metadata.cjs final
 
-  # Push/workflow_dispatch release job: CI Gate's final build-metadata publish plus the :latest
-  # promotion, folded into one deploy-pool job. It runs only when no upstream job failed or was
-  # cancelled; `build-metadata.cjs final` itself still rejects any non-success matrix or need.
+  # workflow_dispatch release job: CI Gate's final build-metadata publish plus the :latest
+  # promotion, folded into one deploy-pool job. Push events run the single-job deploy-main below.
   promote-release:
     name: Promote Images to :latest
     needs: [changes, test, lint, console-e2e, roborev, build-and-push]
     if: >
-      always() && !cancelled() && github.event_name != 'pull_request' &&
+      always() && !cancelled() && github.event_name == 'workflow_dispatch' &&
       needs.changes.result == 'success' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
     runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
@@ -454,6 +450,114 @@ jobs:
         env:
           OWNER: ${{ steps.repo_owner.outputs.owner }}
           MATRIX_JSON: ${{ needs.changes.outputs.matrix }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Promote non-eri dependencies before eri and eri-restate to prevent RPC skew on Watchtower restart
+          pids=""
+          for IMG in $(echo "$MATRIX_JSON" | jq -r '.[] | select(.service != "eri" and .service != "eri-restate") | .image_name'); do
+            echo "Promoting non-eri manifest ghcr.io/${OWNER}/${IMG}:${SHA} -> ghcr.io/${OWNER}/${IMG}:latest"
+            crane tag "ghcr.io/${OWNER}/${IMG}:${SHA}" "latest" &
+            pids="$pids $!"
+          done
+          for pid in $pids; do
+            wait "$pid" || exit 1
+          done
+
+          if echo "$MATRIX_JSON" | jq -e '.[] | select(.service == "eri-restate")' >/dev/null; then
+            echo "Promoting eri-restate manifest ghcr.io/${OWNER}/aerial-eri-restate:${SHA} -> ghcr.io/${OWNER}/aerial-eri-restate:latest"
+            crane tag "ghcr.io/${OWNER}/aerial-eri-restate:${SHA}" "latest"
+          fi
+
+          if echo "$MATRIX_JSON" | jq -e '.[] | select(.service == "eri")' >/dev/null; then
+            echo "Promoting eri manifest ghcr.io/${OWNER}/aerial-eri:${SHA} -> ghcr.io/${OWNER}/aerial-eri:latest"
+            crane tag "ghcr.io/${OWNER}/aerial-eri:${SHA}" "latest"
+          fi
+
+  # Single-job main-branch deploy: change selection, build/push (or tree-cache/latest retag),
+  # final metadata publish, and :latest promotion in one deploy-pool job to avoid inter-job waits.
+  deploy-main:
+    name: Deploy Main
+    if: github.event_name == 'push'
+    runs-on: ${{ github.repository == 'azylman/aerial' && fromJSON('["self-hosted","deploy"]') || 'ubuntu-latest' }}
+    permissions:
+      contents: read
+      packages: write
+      checks: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: ./.github/actions/setup-toolchain
+
+      - name: Select Images via Bazel
+        id: affected
+        run: |
+          set -euo pipefail
+          (git diff --name-only HEAD^1 HEAD 2>/dev/null || true) > "$RUNNER_TEMP/changed-files.txt"
+          ./scripts/bazel-select-images.sh --github-output "$GITHUB_OUTPUT" < "$RUNNER_TEMP/changed-files.txt"
+
+      - name: Publish Build Selection
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
+        run: node scripts/build-metadata.cjs manifest
+
+      - name: Lowercase Repository Owner
+        if: steps.affected.outputs.has_builds == 'true'
+        id: repo_owner
+        run: echo "owner=${OWNER,,}" >> "$GITHUB_OUTPUT"
+        env:
+          OWNER: ${{ github.repository_owner }}
+
+      - name: Log in to GitHub Container Registry
+        if: steps.affected.outputs.has_builds == 'true'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Resolve Git Tree SHA
+        if: steps.affected.outputs.has_builds == 'true'
+        id: tree_check
+        run: |
+          set -euo pipefail
+          echo "tree_sha=$(git rev-parse HEAD^{tree})" >> "$GITHUB_OUTPUT"
+
+      - name: Build and Push Selected Images
+        if: steps.affected.outputs.has_builds == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
+          OWNER: ${{ steps.repo_owner.outputs.owner }}
+          SHA: ${{ github.sha }}
+          TREE_SHA: ${{ steps.tree_check.outputs.tree_sha }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          FORCE_ALL: 'false'
+          PUSH_ALLOWED: 'true'
+          METADATA_ALLOWED: 'true'
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: ./scripts/ci-push-images.sh
+
+      - name: Publish Final Build Metadata
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
+          HAS_BUILDS: ${{ steps.affected.outputs.has_builds }}
+          NEEDS_JSON: '{}'
+          MATRIX_RESULT: ${{ steps.affected.outputs.has_builds == 'true' && 'success' || 'skipped' }}
+        run: node scripts/build-metadata.cjs final
+
+      - name: Promote Changed Microservices to :latest
+        if: steps.affected.outputs.has_builds == 'true'
+        env:
+          OWNER: ${{ steps.repo_owner.outputs.owner }}
+          MATRIX_JSON: ${{ steps.affected.outputs.matrix }}
           SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
