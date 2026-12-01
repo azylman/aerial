@@ -20,6 +20,7 @@ const (
 	bwrapROBindTryFlag = "--ro-bind-try"
 	sterileShareMount  = "/share"
 	bwrapSelfBinPath   = "/run/eval-runner"
+	bwrapCodexAuthDir  = "/data/codex"
 )
 
 var maskedPrefixes = []string{
@@ -59,10 +60,10 @@ func isCoveredBySystemBind(p string) bool {
 }
 
 var engineAuthEnvAllowlist = map[string][]string{
-	"agy":    {"GEMINI_API_KEY", "ANTIGRAVITY_API_KEY", "GOOGLE_GENAI_API_KEY"},
-	"claude": {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-	"codex":  {"OPENAI_API_KEY", "CODEX_API_KEY"},
-	"muse":   {"MUSE_API_KEY"},
+	"agy":       {"GEMINI_API_KEY", "ANTIGRAVITY_API_KEY", "GOOGLE_GENAI_API_KEY"},
+	"claude":    {"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
+	engineCodex: {"OPENAI_API_KEY", "CODEX_API_KEY"},
+	"muse":      {"MUSE_API_KEY"},
 }
 
 var toolchainEnvAllowlist = []string{
@@ -71,22 +72,33 @@ var toolchainEnvAllowlist = []string{
 	"SSL_CERT_DIR",
 }
 
+func validateBwrapInputs(paths SterilePaths, cfg TrialConfig, selfBin string) (string, error) {
+	if strings.TrimSpace(paths.ShareDir) == "" {
+		return "", errors.New("sterile share directory is required")
+	}
+	if strings.TrimSpace(paths.WorkspaceDir) == "" {
+		return "", errors.New("sterile workspace directory is required")
+	}
+	if strings.TrimSpace(selfBin) == "" {
+		return "", errors.New("self binary path is required")
+	}
+	engine := strings.ToLower(strings.TrimSpace(cfg.Engine))
+	if !validEngines[engine] {
+		return "", errors.New("valid engine is required")
+	}
+	if err := validateAuthConfig(engine, cfg.AuthFilePath, cfg.AuthRWDir); err != nil {
+		return "", err
+	}
+	return engine, nil
+}
+
 // BuildBwrapArgs constructs bubblewrap arguments that mask host state, bind the sterile share
 // and workspace directories, selectively mount at most the active engine auth file, and clear
 // inherited environment variables.
 func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerArgs []string) ([]string, error) {
-	if strings.TrimSpace(paths.ShareDir) == "" {
-		return nil, errors.New("sterile share directory is required")
-	}
-	if strings.TrimSpace(paths.WorkspaceDir) == "" {
-		return nil, errors.New("sterile workspace directory is required")
-	}
-	if strings.TrimSpace(selfBin) == "" {
-		return nil, errors.New("self binary path is required")
-	}
-	engine := strings.ToLower(strings.TrimSpace(cfg.Engine))
-	if !validEngines[engine] {
-		return nil, errors.New("valid engine is required")
+	engine, err := validateBwrapInputs(paths, cfg, selfBin)
+	if err != nil {
+		return nil, err
 	}
 
 	args := []string{
@@ -117,6 +129,9 @@ func BuildBwrapArgs(paths SterilePaths, cfg TrialConfig, selfBin string, innerAr
 
 	if authPath := strings.TrimSpace(cfg.AuthFilePath); authPath != "" {
 		args = append(args, "--ro-bind", authPath, authPath)
+	}
+	if authRWDir := strings.TrimSpace(cfg.AuthRWDir); authRWDir != "" {
+		args = append(args, "--bind", filepath.Clean(authRWDir), bwrapCodexAuthDir)
 	}
 	args = append(args, "--ro-bind", selfBin, bwrapSelfBinPath)
 
