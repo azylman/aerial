@@ -139,3 +139,63 @@ func TestConflictRemediationDispatchID(t *testing.T) {
 		})
 	}
 }
+
+func TestConflictRemediationResumeDispatchID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		chunkID string
+		headSHA string
+		want    string
+	}{
+		{"with head sha", "c1", "abcdef123456", "vanadis-conflict-c1-abcdef1-resume-1"},
+		{"without head sha", "c1", "", "vanadis-conflict-c1-resume-1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, ConflictRemediationResumeDispatchID(tc.chunkID, tc.headSHA))
+		})
+	}
+}
+
+func TestParseConflictRemediationDispatchID(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		chunkID    string
+		dispatchID string
+		wantSHA    string
+		wantResume bool
+		wantOK     bool
+	}{
+		{"round trips head sha form", "c1", ConflictRemediationDispatchID("c1", "ABCDEF123456"), "abcdef1", false, true},
+		{"round trips head sha resume form", "c1", ConflictRemediationResumeDispatchID("c1", "ABCDEF123456"), "abcdef1", true, true},
+		{"round trips sha-less form", "c1", ConflictRemediationDispatchID("c1", ""), "", false, true},
+		{"round trips sha-less resume form", "c1", ConflictRemediationResumeDispatchID("c1", ""), "", true, true},
+		{"round trips hyphenated chunk id", "fix-conflict-1", ConflictRemediationDispatchID("fix-conflict-1", "0f45d92abc"), "0f45d92", false, true},
+		{"round trips hyphenated chunk id resume", "fix-conflict-1", ConflictRemediationResumeDispatchID("fix-conflict-1", "0f45d92abc"), "0f45d92", true, true},
+		{"trims chunk and dispatch whitespace", " c1 ", " vanadis-conflict-c1-abc1234 ", "abc1234", false, true},
+		{"trims whitespace on resume form", " c1 ", " vanadis-conflict-c1-abc1234-resume-1 ", "abc1234", true, true},
+		{"resume-2 suffix rejected", "c1", "vanadis-conflict-c1-abc1234-resume-2", "", false, false},
+		{"double resume suffix rejected", "c1", "vanadis-conflict-c1-abc1234-resume-1-resume-1", "", false, false},
+		{"empty sha after hyphen rejected", "c1", "vanadis-conflict-c1-", "", false, false},
+		{"empty sha before resume rejected", "c1", "vanadis-conflict-c1--resume-1", "", false, false},
+		{"hyphenated sha rejected", "c1", "vanadis-conflict-c1-ab-cd", "", false, false},
+		{"other chunk rejected", "c1", ConflictRemediationDispatchID("c2", "abcdef1"), "", false, false},
+		{"chunk id prefix of another chunk rejected", "fix", ConflictRemediationDispatchID("fix-ci", "abcdef1"), "", false, false},
+		{"chunk id suffix without hyphen rejected", "fix", "vanadis-conflict-fix2", "", false, false},
+		{"cifail dispatch rejected", "c1", CIRemediationDispatchID("c1", "abcdef1", 1), "", false, false},
+		{"launch dispatch rejected", "c1", "vanadis-c1-turn-0", "", false, false},
+		{"empty chunk rejected", "", "vanadis-conflict--abcdef1", "", false, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			sha, isResume, ok := ParseConflictRemediationDispatchID(tc.chunkID, tc.dispatchID)
+			assert.Equal(t, tc.wantOK, ok)
+			assert.Equal(t, tc.wantSHA, sha)
+			assert.Equal(t, tc.wantResume, isResume)
+		})
+	}
+}

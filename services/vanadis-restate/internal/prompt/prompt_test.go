@@ -421,7 +421,8 @@ func TestFormatConflictPrompt(t *testing.T) {
 	t.Parallel()
 	const tail = ", merge origin/main to resolve conflicts, verify locally, and push to update the PR via " +
 		`'/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"' ` +
-		"(PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push')."
+		"(PR_DESCRIPTION.md is not required when updating an existing PR; never run bare 'git push'). " +
+		"If the PR is superseded or the conflict cannot be resolved, call fail_chunk with the reason instead of ending the turn silently."
 	tests := []struct {
 		name string
 		ev   prwire.PRLifecycleEvent
@@ -589,6 +590,65 @@ func TestFormatCIRemediationResumePrompt(t *testing.T) {
 			}
 			for _, forbid := range tc.wantNotContains {
 				assert.NotContains(t, got, forbid)
+			}
+		})
+	}
+}
+
+func TestFormatConflictRemediationResumePrompt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		chunk        model.VanadisChunk
+		headSHA      string
+		branch       string
+		dispatchID   string
+		wantContains []string
+	}{
+		{
+			name: "includes pr context branch and both outcomes",
+			chunk: model.VanadisChunk{
+				ID:       "c1",
+				Repo:     "example-owner/aerial",
+				PRNumber: 42,
+			},
+			headSHA:    "abcdef123456",
+			branch:     "refs/heads/feat/aerial-pr-c1-123456",
+			dispatchID: "vanadis-conflict-c1-abcdef1-resume-1",
+			wantContains: []string{
+				"[VANADIS CONFLICT REMEDIATION AUTOMATIC RESUME]",
+				"PR: #42 on example-owner/aerial (branch: feat/aerial-pr-c1-123456, head commit: abcdef123456)",
+				"Chunk ID: c1",
+				"Dispatch ID: vanadis-conflict-c1-abcdef1-resume-1",
+				"/share/aerial/scripts/aerial-pr.sh init aerial --branch feat/aerial-pr-c1-123456",
+				`/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"`,
+				"superseded/obsolete on main",
+				`fail_chunk(chunk_id=c1, dispatch_id=vanadis-conflict-c1-abcdef1-resume-1, reason="BLOCKED: <reason and the decision needed>")`,
+			},
+		},
+		{
+			name: "falls back to chunk head sha and branch lookup instructions",
+			chunk: model.VanadisChunk{
+				ID:       " c2 ",
+				PRNumber: 7,
+				HeadSHA:  "deadbeef",
+			},
+			dispatchID: "vanadis-conflict-c2-deadbee-resume-1",
+			wantContains: []string{
+				"PR: #7 on aerial (head commit: deadbeef)",
+				"Chunk ID: c2",
+				"Dispatch ID: vanadis-conflict-c2-deadbee-resume-1",
+				"http://127.0.0.1:4028/internal/github-api/repos/<owner>/aerial/pulls/7",
+				"/share/aerial/scripts/aerial-pr.sh init aerial --branch <head_ref>",
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FormatConflictRemediationResumePrompt(tc.chunk, tc.headSHA, tc.branch, tc.dispatchID)
+			for _, want := range tc.wantContains {
+				assert.Contains(t, got, want)
 			}
 		})
 	}

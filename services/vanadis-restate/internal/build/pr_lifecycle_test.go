@@ -653,3 +653,82 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildObject_OnDispatchOutcome_ConflictTurnEnded(t *testing.T) {
+	t.Parallel()
+	const (
+		head       = "abcdef1234567"
+		openPR     = `{"state":"open","merged":false,"head":{"sha":"abcdef1234567"}}`
+		movedPR    = `{"state":"open","merged":false,"head":{"sha":"fedcba7654321"}}`
+		pauseMsg   = "🛑 [aerial#42] Conflict remediation turn ended without pushing a new commit or calling fail_chunk. Chunk paused for a decision."
+		buildWake  = "[VANADIS BUILD FAILED]\nBuild ID: b1\nObjective: Resolve conflict\n\nBuild encountered failures.\nChunk 1 failed: conflict_remediation_no_outcome [c1]"
+		resumeNote = "Chunk 1 conflict remediation turn ended without an outcome — automatic resume dispatched"
+	)
+	initialID := executor.ConflictRemediationDispatchID("c1", head)
+	resumeID := executor.ConflictRemediationResumeDispatchID("c1", head)
+	conflictChunk := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Status: "conflict", PRNumber: 42, HeadSHA: head, Repo: "aerial", Title: "Chunk 1"}
+	tests := []struct {
+		name, dispatchID, status, prBody string
+		prStatus                         int
+		wantTerminal                     bool
+		wantFailReason, wantMsg          string
+		wantPrompts                      []string
+		wantGitHubCalls                  int32
+		wantResumeDispatch               bool
+	}{
+		{"initial verdictless conflict turn dispatches automatic resume", initialID, "completed", openPR, 200, false, "", "", nil, 1, true},
+		{"resume conflict turn on unchanged head pauses and wakes", resumeID, "completed", openPR, 200, false, "conflict_remediation_no_outcome", pauseMsg, []string{buildWake}, 1, false},
+		{"initial conflict turn that pushed is a no-op", initialID, "completed", movedPR, 200, false, "", "", nil, 1, false},
+		{"resume conflict turn that pushed is a no-op", resumeID, "completed", movedPR, 200, false, "", "", nil, 1, false},
+		{"github client error is terminal", initialID, "completed", `{"message":"Forbidden"}`, 403, true, "", "", nil, 1, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var calls atomic.Int32
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls.Add(1)
+				assert.Equal(t, "/repos/example-owner/aerial/pulls/42", r.URL.Path)
+				w.WriteHeader(tc.prStatus)
+				_, _ = w.Write([]byte(tc.prBody))
+			}))
+			t.Cleanup(api.Close)
+			build := model.VanadisBuild{ID: "b1", Status: statusRunning, ThreadID: "thread", Objective: "Resolve conflict"}
+			pgStore := seededStoreOnly(t, []model.VanadisBuild{build}, []model.VanadisChunk{conflictChunk})
+			st := &faultStore{VanadisStore: pgStore}
+			var prompts []string
+			var widgetBanners []string
+			eri := &mockEriClient{
+				promptFn: func(_ context.Context, _, prompt string) error {
+					prompts = append(prompts, prompt)
+					return nil
+				},
+				widgetFn: func(_ context.Context, req executor.StatusWidgetRequest) (string, error) {
+					widgetBanners = append(widgetBanners, req.Banner)
+					return "w1", nil
+				},
+			}
+			exec := executor.NewExecutor("", eri, &deploymentEventRecorder{}, "token", "example-owner", api.Client())
+			exec.GitHubAPIURL = api.URL
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+			bo.runtimeFactory = func(restate.ObjectContext) objectRuntime { return newFakeObjectRuntime("b1") }
+			err := bo.OnDispatchOutcome(makeObjectMockContext(t, "b1"), pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1", DispatchID: tc.dispatchID, Status: tc.status})
+			assert.Equal(t, tc.wantTerminal, restate.IsTerminalError(err), err)
+			if !tc.wantTerminal {
+				require.NoError(t, err)
+			}
+			assert.Equal(t, tc.wantFailReason, strings.Join(pickCalls(st.snapshotCalls(), "FailChunk", "", 1), ""))
+			assert.Equal(t, tc.wantMsg, eri.LastMsgCont)
+			assert.Equal(t, tc.wantPrompts, prompts)
+			assert.Equal(t, tc.wantGitHubCalls, calls.Load())
+			if tc.wantResumeDispatch {
+				require.NotNil(t, eri.LastDispatch)
+				assert.Equal(t, resumeID, eri.LastDispatch.ID)
+				assert.False(t, eri.LastDispatch.SkipIfActive)
+				assert.Contains(t, widgetBanners, resumeNote)
+			} else {
+				assert.Nil(t, eri.LastDispatch)
+			}
+		})
+	}
+}
