@@ -31,7 +31,6 @@ import (
 	restate "github.com/restatedev/sdk-go"
 
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 )
 
 // GitHub step and delayed-retry policy.
@@ -314,7 +313,7 @@ func (s *PRObjectService) HandleBranchConflict(ctx restate.ObjectContext, ev PRE
 	if err := s.commitConflictPublished(ctx, st, ev); err != nil {
 		return err
 	}
-	s.runFacts(ctx, st, []pubsub.PRLifecycleEvent{prFact(st, FactEventConflict, ev.Branch, ev.HeadSHA, journaledNow(ctx))})
+	s.runFacts(ctx, st, []prwire.PRLifecycleEvent{prFact(st, FactEventConflict, ev.Branch, ev.HeadSHA, journaledNow(ctx))})
 	s.afterCommit(ctx, st)
 	return nil
 }
@@ -345,7 +344,7 @@ func (s *PRObjectService) HandleHeadRefMissing(ctx restate.ObjectContext, ev PRE
 	}
 	fact := prFact(st, FactEventClosedUnmerged, ev.Branch, ev.HeadSHA, journaledNow(ctx))
 	fact.Quiet = false
-	s.runFacts(ctx, st, []pubsub.PRLifecycleEvent{fact})
+	s.runFacts(ctx, st, []prwire.PRLifecycleEvent{fact})
 	s.afterCommit(ctx, st)
 	return nil
 }

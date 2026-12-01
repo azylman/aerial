@@ -15,7 +15,7 @@ go_library(
         "//pkg/discordutil",
         "//pkg/githubapi",
         "//pkg/progresscard",
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//pkg/strutil",
         "//services/vanadis-restate/internal/ericlient",
         "//services/vanadis-restate/internal/model",
@@ -37,7 +37,7 @@ go_test(
     embed = [":widget"],
     deps = [
         "//pkg/progresscard",
-        "//pkg/pubsub",
+        "//pkg/prwire",
         "//services/vanadis-restate/internal/ericlient",
         "//services/vanadis-restate/internal/model",
         "@com_github_bwmarrin_discordgo//:go_default_library",

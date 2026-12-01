@@ -13,7 +13,6 @@ if [ ${#CHANGED_FILES[@]} -eq 0 ] && git rev-parse --git-dir >/dev/null 2>&1; th
     [ "$cur_b" != "main" ] && git rev-parse --verify origin/main >/dev/null 2>&1 && mapfile -t CHANGED_FILES < <(git diff --name-only origin/main...HEAD 2>/dev/null || true)
     [ ${#CHANGED_FILES[@]} -eq 0 ] && mapfile -t CHANGED_FILES < <(git diff --name-only HEAD~1 2>/dev/null || git diff --name-only HEAD 2>/dev/null || git status --porcelain | awk '{print $NF}')
 fi
-. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh" && ensure_bazel_build_files "$REPO_ROOT"
 mapfile -t OCI_SVCS < <(bazel query "kind(oci_image, //images:all)" 2>/dev/null | sed 's#^//images:##' | sort -u)
 PKG_CHANGED="false"; for f in "${CHANGED_FILES[@]}"; do [[ "$f" == pkg/* ]] && { PKG_CHANGED="true"; break; }; done
 is_test_file() { case "$1" in *_test.go|*.test.[tj]s|*.test.[tj]sx|scripts/test-*.sh|build/tests/*) return 0;; *) return 1;; esac; }
@@ -59,22 +58,7 @@ fi
 if [ "$FORCE_ALL" = "true" ]; then
     for s in "${OCI_SVCS[@]}"; do SEL["$s"]="true"; AFF["$s"]="true"; done
 elif [ ${#CAND_OCI[@]} -gt 0 ]; then
-    b_targets=(); b_svcs=()
-    for s in "${CAND_OCI[@]}"; do b_targets+=("//images:${s}"); b_svcs+=("$s"); done
-    if [ ${#b_targets[@]} -gt 0 ]; then
-        command -v crane >/dev/null 2>&1 || { echo "::error::crane binary is required" >&2; exit 1; }
-        bazel build --remote_download_toplevel "${b_targets[@]}"
-        for s in "${b_svcs[@]}"; do
-            ldig=$(jq -r '.manifests[0].digest // empty' "bazel-bin/images/${s}/index.json" 2>/dev/null || true)
-            [ -n "$ldig" ] || { echo "::error::missing local digest for $s" >&2; exit 1; }
-            rdig=""
-            if rdig_out=$(crane digest "ghcr.io/${OWNER}/aerial-${s}:latest" 2>&1); then rdig="$rdig_out"; elif echo "$rdig_out" | grep -q -i -E '(404|not found|NAME_UNKNOWN|MANIFEST_UNKNOWN|UNAUTHORIZED|DENIED)'; then rdig=""; else echo "::error::crane error for $s: $rdig_out" >&2; exit 1; fi
-            if [ -z "$rdig" ] || [ "$ldig" != "$rdig" ]; then
-                echo "Image $s changed: local=$ldig remote=$rdig" >&2
-                SEL["$s"]="true"; AFF["$s"]="true"
-            fi
-        done
-    fi
+    for s in "${CAND_OCI[@]}"; do SEL["$s"]="true"; AFF["$s"]="true"; done
 fi
 SEL_MAT=(); for s in "${OCI_SVCS[@]}"; do [ "${SEL[$s]}" = "true" ] && SEL_MAT+=("{\"service\":\"$s\",\"image_name\":\"aerial-$s\",\"type\":\"bazel\"}"); done
 MAT_JSON="[$(IFS=,; echo "${SEL_MAT[*]}")]"; HAS_B="false"; [ ${#SEL_MAT[@]} -gt 0 ] && HAS_B="true"

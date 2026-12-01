@@ -13,7 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
@@ -401,7 +401,7 @@ func TestValidateChunkPRAttachment(t *testing.T) {
 			}
 			build := model.VanadisBuild{ID: "b", ThreadID: threadID}
 			chunk := model.VanadisChunk{ID: "c1"}
-			ev := pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: tc.branch, HeadSHA: tc.headSHA}
+			ev := prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Branch: tc.branch, HeadSHA: tc.headSHA}
 			err := exec.ValidateChunkPRAttachment(context.Background(), build, chunk, ev)
 			if tc.wantSkipped {
 				assert.ErrorIs(t, err, store.ErrPRTransitionSkipped)

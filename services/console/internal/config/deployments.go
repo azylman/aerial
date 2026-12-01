@@ -157,24 +157,39 @@ func hasActiveContainerBuildJob(run GitHubRun, runJobs []GitHubJob) bool {
 		return len(run.BuiltImages) > 0
 	}
 	for _, j := range runJobs {
-		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") && j.Conclusion != "skipped" {
+		if j.Conclusion == conclusionSkipped {
+			continue
+		}
+		if strings.Contains(j.Name, "Build & Push") && strings.Contains(j.Name, "Images") {
 			return true
+		}
+		if j.Name == deployMainJobName {
+			if len(j.Steps) == 0 {
+				return true
+			}
+			for _, s := range j.Steps {
+				if strings.HasPrefix(s.Name, deployMainBuildStepListPrefix) {
+					return s.Conclusion != conclusionSkipped
+				}
+			}
 		}
 	}
 	return false
 }
 
 const (
-	labelCommitSHA         = "aerial.commit_sha"
-	labelImage             = "aerial.image"
-	buildPushGHCRJobPrefix = "Build & Push Images to GHCR ("
+	labelCommitSHA                = "aerial.commit_sha"
+	labelImage                    = "aerial.image"
+	buildPushGHCRJobPrefix        = "Build & Push Images to GHCR ("
+	deployMainJobName             = "Deploy Main"
+	deployMainBuildStepListPrefix = "Build and Push Selected Images ("
+	conclusionSkipped             = "skipped"
 )
 
-// extractBuildPushServices extracts deduplicated service names from a
-// docker-publish.yml job name ("Build & Push Images to GHCR (<svc1>, <svc2>)"),
-// supporting both single-service, comma-separated batched, and legacy tuple names.
-func extractBuildPushServices(jobName string) []string {
-	rest, ok := strings.CutPrefix(jobName, buildPushGHCRJobPrefix)
+// extractParenthesizedServices extracts deduplicated service names from a
+// parenthesized comma-separated list after prefix, also supporting legacy tuple names.
+func extractParenthesizedServices(name, prefix string) []string {
+	rest, ok := strings.CutPrefix(name, prefix)
 	if !ok {
 		return nil
 	}
@@ -192,9 +207,34 @@ func extractBuildPushServices(jobName string) []string {
 	return out
 }
 
+// extractBuildPushServices extracts deduplicated service names from a
+// docker-publish.yml job name ("Build & Push Images to GHCR (<svc1>, <svc2>)"),
+// supporting both single-service, comma-separated batched, and legacy tuple names.
+func extractBuildPushServices(jobName string) []string {
+	return extractParenthesizedServices(jobName, buildPushGHCRJobPrefix)
+}
+
+// extractDeployMainServices extracts deduplicated service names from a
+// Deploy Main job's "Build and Push Selected Images (<svc1>, <svc2>)" step.
+func extractDeployMainServices(job GitHubJob) []string {
+	if job.Name != deployMainJobName {
+		return nil
+	}
+	var out []string
+	for _, s := range job.Steps {
+		for _, svc := range extractParenthesizedServices(s.Name, deployMainBuildStepListPrefix) {
+			if !slices.Contains(out, svc) {
+				out = append(out, svc)
+			}
+		}
+	}
+	return out
+}
+
 // builtImages returns sorted, deduplicated image names for a run: from verified
 // build-metadata check-runs when present, falling back to successful
-// docker-publish.yml matrix jobs ("Build & Push Images to GHCR (<service>)").
+// docker-publish.yml build jobs ("Build & Push Images to GHCR (<service>)" or
+// "Deploy Main" with a "Build and Push Selected Images (<service>, ...)" step).
 func builtImages(run GitHubRun, jobs []GitHubJob) []string {
 	if run.HasBuildMetadata {
 		return slices.Clone(run.BuiltImages)
@@ -204,7 +244,11 @@ func builtImages(run GitHubRun, jobs []GitHubJob) []string {
 		if j.Conclusion != conclusionSuccess {
 			continue
 		}
-		for _, svc := range extractBuildPushServices(j.Name) {
+		svcs := extractBuildPushServices(j.Name)
+		if len(svcs) == 0 {
+			svcs = extractDeployMainServices(j)
+		}
+		for _, svc := range svcs {
 			img := "aerial-" + svc
 			if !slices.Contains(out, img) {
 				out = append(out, img)

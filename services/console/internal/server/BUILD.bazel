@@ -16,6 +16,7 @@ go_library(
         "//pkg/githubapi",
         "//pkg/httpkit",
         "//pkg/k8sauth",
+        "//pkg/k8sclient",
         "//pkg/prwire",
         "//pkg/tracing",
         "//services/console/internal/config",

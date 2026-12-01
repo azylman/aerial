@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
 
@@ -159,7 +159,7 @@ func TestScanChunks(t *testing.T) {
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	withTimes := model.VanadisChunk{
 		ID: "c1", BuildID: "b1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "T1", Instructions: "I1", Effort: "high", Status: "pending", StartedAt: now, CompletedAt: now,
-		HeadSHA: "h", CIChecks: map[string]string{"lint": "passed"}, RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}},
+		HeadSHA: "h", CIChecks: map[string]string{"lint": "passed"}, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}},
 	}
 	bare := model.VanadisChunk{ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "T2", Instructions: "I2", Status: "pending"}
 	boom := model.VanadisChunk{ID: "c1", BuildID: "b1", Banner: "boom"}
@@ -169,7 +169,7 @@ func TestScanChunks(t *testing.T) {
 	decodedTimes := model.VanadisChunk{
 		ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Title: "T1", Instructions: "I1", Effort: "medium", Status: "pending",
 		TargetFiles: empty, TargetSymbols: empty, AcceptanceCriteria: empty, DependsOn: empty,
-		HeadSHA: "h", CIChecks: map[string]string{"lint": "passed"}, RolloutState: &pubsub.PRRolloutState{ExpectedJobs: []string{"eri"}},
+		HeadSHA: "h", CIChecks: map[string]string{"lint": "passed"}, RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"eri"}},
 		StartedAt: now, CompletedAt: now, CreatedAt: now, UpdatedAt: now,
 	}
 	decodedBare := model.VanadisChunk{
@@ -301,16 +301,16 @@ func TestEarlierDeploymentSweepIDs(t *testing.T) {
 }
 
 func xbuildChunk(id, buildID string, idx int, mode, repo, status string, pr int, completedAt time.Time, jobs []string, checks map[string]string) model.VanadisChunk {
-	var rs *pubsub.PRRolloutState
+	var rs *prwire.PRRolloutState
 	if jobs != nil {
-		rs = &pubsub.PRRolloutState{ExpectedJobs: jobs}
+		rs = &prwire.PRRolloutState{ExpectedJobs: jobs}
 	}
 	return model.VanadisChunk{ID: id, BuildID: buildID, ChunkIndex: idx, Mode: mode, Repo: repo, Status: status, PRNumber: pr, CompletedAt: completedAt, RolloutState: rs, CIChecks: checks}
 }
 
 func xchunkDeployed(c model.VanadisChunk, deployed ...string) model.VanadisChunk {
 	if c.RolloutState == nil {
-		c.RolloutState = &pubsub.PRRolloutState{}
+		c.RolloutState = &prwire.PRRolloutState{}
 	}
 	c.RolloutState.DeployedJobs = deployed
 	return c

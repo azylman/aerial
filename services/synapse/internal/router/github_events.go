@@ -12,7 +12,6 @@ import (
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
-	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/buildmeta"
 	"github.com/azylman/aerial/services/synapse/internal/github"
@@ -67,8 +66,8 @@ func (s *RouterServer) processRestateOwnedGitHubEvent(ctx context.Context, event
 // ownedFact renders one stateless aerial.pr.> fact for an event. It carries no rollout state: synapse holds no PR state, and
 // PRObject pins the PR identity, fills a missing target and renders the
 // rollout state from its committed state when it publishes the fact.
-func ownedFact(res *ResolvedGitHubEvent, event, status string) pubsub.PRLifecycleEvent {
-	return pubsub.PRLifecycleEvent{
+func ownedFact(res *ResolvedGitHubEvent, event, status string) prwire.PRLifecycleEvent {
+	return prwire.PRLifecycleEvent{
 		Event:      event,
 		Repo:       res.Repo,
 		PRNumber:   res.PRNumber,
@@ -447,7 +446,7 @@ func (s *RouterServer) sendOwnedCheckStatus(ctx context.Context, res *ResolvedGi
 
 // ownedCIFailedFact renders the ci_failed fact; PRObject renders the
 // rollout state when it publishes.
-func (s *RouterServer) ownedCIFailedFact(ctx context.Context, res *ResolvedGitHubEvent, details, checkURL string) pubsub.PRLifecycleEvent {
+func (s *RouterServer) ownedCIFailedFact(ctx context.Context, res *ResolvedGitHubEvent, details, checkURL string) prwire.PRLifecycleEvent {
 	if strings.TrimSpace(details) == "" {
 		if prwire.IsRoboRevCheck(res.CheckName) {
 			details = github.FormatRoboRevPrompt(res.Repo, res.PRNumber, res.HeadSHA, s.fetchLatestRoboRevComment(ctx, res.Repo, res.PRNumber, res.HeadSHA))
@@ -537,7 +536,7 @@ func (s *RouterServer) processOwnedPush(ctx context.Context, body []byte, res *R
 // the optional fact.
 type restateBuildMetadataStore struct {
 	srv  *RouterServer
-	fact *pubsub.PRLifecycleEvent
+	fact *prwire.PRLifecycleEvent
 }
 
 var _ buildmeta.PRMetadataRegistry = restateBuildMetadataStore{}
@@ -581,7 +580,7 @@ func (st restateBuildMetadataStore) RecordPRBuildMetadata(ctx context.Context, r
 }
 
 // ownedBuildConsumer builds the buildmeta consumer over the Restate store.
-func (s *RouterServer) ownedBuildConsumer(fact *pubsub.PRLifecycleEvent) *buildmeta.Consumer {
+func (s *RouterServer) ownedBuildConsumer(fact *prwire.PRLifecycleEvent) *buildmeta.Consumer {
 	return buildmeta.NewConsumer(s, restateBuildMetadataStore{srv: s, fact: fact})
 }
 

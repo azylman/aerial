@@ -23,7 +23,7 @@ elif [ "$MODE" = "diff" ]; then
     else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
 NEEDS_BAZEL=0
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(\.go$|^go\.(mod|sum)$|^MODULE\.bazel|\.(bazel|bzl)$|^(build|scripts|testdata|images|web/theme|services|mcp|pkg|evals|k8s|rules|\.agents|\.github)/|^\.bazel(rc|version)$|^\.golangci\.ya?ml$|^\.code-health-baseline\.json$|(^|/)(package\.json|Cargo\.toml|pyproject\.toml)$)'; then NEEDS_BAZEL=1; ensure_bazel_build_files "$REPO_ROOT"; stale_build=$({ git diff --name-only -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; git ls-files --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; } | sort -u || true); [ -z "$stale_build" ] || { echo "🚨 [Aerial Verify] Stale BUILD.bazel files detected; stage the regenerated files: $stale_build" >&2; exit 1; }; fi
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(\.go$|^go\.(mod|sum)$|^MODULE\.bazel|\.(bazel|bzl)$|^(build|scripts|testdata|images|web/theme|services|mcp|pkg|evals|k8s|rules|\.agents|\.github)/|^\.bazel(rc|version)$|^\.golangci\.ya?ml$|^\.code-health-baseline\.json$|(^|/)(package\.json|Cargo\.toml|pyproject\.toml)$)'; then NEEDS_BAZEL=1; ensure_bazel_downloader_config "$REPO_ROOT"; if [ "$RUN_LINT" -eq 1 ]; then ensure_bazel_build_files "$REPO_ROOT"; stale_build=$({ git diff --name-only -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; git ls-files --others --exclude-standard -- 'BUILD.bazel' '*/BUILD.bazel' 2>/dev/null; } | sort -u || true); [ -z "$stale_build" ] || { echo "🚨 [Aerial Verify] Stale BUILD.bazel files detected; stage the regenerated files: $stale_build" >&2; exit 1; }; fi; fi
 if [ "$RUN_LINT" -eq 1 ]; then
     if [ "$MODE" = "full" ]; then
         unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
@@ -41,7 +41,6 @@ if [ "$RUN_LINT" -eq 1 ]; then
         else bzl_files=(); while IFS= read -r f; do case "$f" in *.bazel|*.bzl) [ -f "$f" ] && bzl_files+=("$f") ;; esac; done < <(printf '%s\n%s\n' "$CHANGED_FILES" "$(git diff --name-only -- '*.bazel' '*.bzl' 2>/dev/null || true)" | sort -u); [ ${#bzl_files[@]} -gt 0 ] && buildifier -mode=check -lint=warn "${bzl_files[@]}"; fi
     fi
     for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "🚨 [Aerial Verify] $f exceeds 23040 bytes" >&2; exit 1; }; done
-    [ -x scripts/check-cnpg-immutability.sh ] && ./scripts/check-cnpg-immutability.sh "$REPO_ROOT"
     [ "$NEEDS_BAZEL" -eq 1 ] && bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
 COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""

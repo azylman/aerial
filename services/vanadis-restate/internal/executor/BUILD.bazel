@@ -14,6 +14,7 @@ go_library(
         "//pkg/eriwire",
         "//pkg/githubapi",
         "//pkg/githubauth",
+        "//pkg/prwire",
         "//pkg/pubsub",
         "//services/vanadis-restate/internal/cilog",
         "//services/vanadis-restate/internal/ericlient",
@@ -35,6 +36,7 @@ go_test(
     deps = [
         "//pkg/eriwire",
         "//pkg/githubapitest",
+        "//pkg/prwire",
         "//pkg/pubsub",
         "//pkg/pubsubtest",
         "//services/vanadis-restate/internal/ericlient",

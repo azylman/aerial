@@ -943,15 +943,22 @@ type GitHubRun struct {
 	HasBuildMetadata bool `json:"-"`
 }
 
+type GitHubJobStep struct {
+	Name       string `json:"name"`
+	Status     string `json:"status"`
+	Conclusion string `json:"conclusion"`
+}
+
 type GitHubJob struct {
-	ID          int64     `json:"id"`
-	RunID       int64     `json:"run_id"`
-	Name        string    `json:"name"`
-	Status      string    `json:"status"`
-	Conclusion  string    `json:"conclusion"`
-	StartedAt   time.Time `json:"started_at"`
-	CompletedAt time.Time `json:"completed_at"`
-	HTMLURL     string    `json:"html_url"`
+	ID          int64           `json:"id"`
+	RunID       int64           `json:"run_id"`
+	Name        string          `json:"name"`
+	Status      string          `json:"status"`
+	Conclusion  string          `json:"conclusion"`
+	StartedAt   time.Time       `json:"started_at"`
+	CompletedAt time.Time       `json:"completed_at"`
+	HTMLURL     string          `json:"html_url"`
+	Steps       []GitHubJobStep `json:"steps,omitempty"`
 }
 
 type GitHubRunsResponse struct {
