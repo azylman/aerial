@@ -15,6 +15,7 @@ package prstate
 // retryable; every other 4xx, including a permission 403, is terminal.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -158,13 +159,7 @@ const maxGitHubMessage = 200
 // capped at maxGitHubMessage runes. GitHubError.Message is journaled, so it
 // carries only this field: never the raw body, a JWT, a key or a token.
 func gitHubMessage(raw []byte) string {
-	var body struct {
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		return "no message"
-	}
-	msg := strings.Join(strings.Fields(body.Message), " ")
+	msg := githubapi.ExtractErrorMessage(bytes.NewReader(raw), maxGitHubMessage+1)
 	if msg == "" {
 		return "no message"
 	}
