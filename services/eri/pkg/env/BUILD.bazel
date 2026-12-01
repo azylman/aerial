@@ -23,6 +23,7 @@ go_library(
 go_test(
     name = "env_test",
     srcs = [
+        "codex_auth_test.go",
         "credential_sources_test.go",
         "env_provisioning_test.go",
         "env_test.go",

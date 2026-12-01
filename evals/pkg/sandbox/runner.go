@@ -383,6 +383,15 @@ func linkSharedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
 	return nil
 }
 
+func syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome string) error {
+	canonicalAuthPath := filepath.Join(strings.TrimSpace(authRWDir), "auth.json")
+	return env.PromoteNewerCodexAuth(
+		canonicalAuthPath,
+		filepath.Join(homeDir, ".codex", "auth.json"),
+		filepath.Join(runtimeHome, ".codex", "auth.json"),
+	)
+}
+
 func seedInnerEngineAuth(engine string, cfg InnerConfig, homeDir, runtimeHome string) error {
 	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
 		if err := linkSharedCodexAuth(cfg.AuthRWDir, homeDir, runtimeHome); err != nil {
@@ -446,6 +455,13 @@ func RunInner(ctx context.Context, cfg InnerConfig, deps RunnerDeps) (TrialResul
 	runtimeHome := filepath.Join(dataDir, "runtimes", "discord")
 	if err := seedInnerEngineAuth(engine, cfg, homeDir, runtimeHome); err != nil {
 		return TrialResult{}, err
+	}
+	if engine == config.EngineCodex && strings.TrimSpace(cfg.AuthRWDir) != "" {
+		defer func() {
+			if syncErr := syncRefreshedCodexAuth(cfg.AuthRWDir, homeDir, runtimeHome); syncErr != nil {
+				fmt.Fprintf(os.Stderr, "eval-runner: sync refreshed codex auth: %v\n", syncErr)
+			}
+		}()
 	}
 
 	timeout, poolTimeout := resolveTrialTimeout(cfg.Timeout)
