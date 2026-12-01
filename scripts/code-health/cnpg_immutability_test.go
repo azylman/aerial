@@ -120,16 +120,16 @@ spec:
 		},
 		{
 			name: "non_cnpg_resource_ignored",
-			baseYAML: `apiVersion: apps/v1
-kind: Deployment
+			baseYAML: `apiVersion: example.io/v1
+kind: Database
 metadata:
   name: app
 spec:
   cluster:
     name: old
 `,
-			headYAML: `apiVersion: apps/v1
-kind: Deployment
+			headYAML: `apiVersion: example.io/v1
+kind: Database
 metadata:
   name: app
 spec:
