@@ -1,0 +1,19 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "model",
+    srcs = [
+        "brief.go",
+        "model.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/prospera/internal/model",
+    visibility = ["//services/prospera:__subpackages__"],
+    deps = ["//services/prospera/internal/config"],
+)
+
+go_test(
+    name = "model_test",
+    srcs = ["model_test.go"],
+    embed = [":model"],
+)

@@ -6,6 +6,7 @@ Reproducible, zero-leakage multi-engine skill evaluation harness using a strippe
 
 - **Spec 01 — Pulse** (`evals/specs/spec-01-scheduler/`): Durable job scheduler & event-watch service, paired with the deterministic black-box Go chaos grader `pulse-chaos` (`C1`–`C9`).
 - **Spec 02 — Forge** (`evals/specs/spec-02-dag-orchestrator/`): Durable multi-step build & DAG orchestrator with two-milestone progression and JetStream event ingestion, paired with the deterministic black-box Go chaos grader `forge-chaos` (`D1`–`D11`).
+- **Spec 04 — Crucible** (`evals/specs/spec-04-release-train/`): Multi-repo release train & live status card orchestrator with cross-release per-repo exclusivity, coalesced rate-limited status cards, and JetStream event ingestion (`crucible-chaos` grader `R1`–`R10` planned).
 
 ## 1. Zero-SSH Eval Launcher Workflow (Recommended)
 
