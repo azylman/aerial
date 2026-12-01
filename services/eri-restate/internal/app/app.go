@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -65,7 +66,7 @@ func LoadConfigFromEnv() (Config, error) {
 		healthPort = "4028"
 	}
 
-	dsn, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
