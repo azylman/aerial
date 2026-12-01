@@ -254,6 +254,8 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "R8", name: "JetStream chaos, poison-pill Term, and transient DB-outage Nak", run: sr.runR8},
 		{id: "R9", name: "error classification matrix (503/429/400/hang)", run: sr.runR9},
 		{id: "R10", name: "race detector and Restate always-replay determinism", run: sr.runR10},
+		{id: "R11", name: "active-active 2-replica compound chaos and rolling-deploy split-brain", run: sr.runR11},
+		{id: "R12", name: "multi-release scale isolation and crash-safe step timeout race", run: sr.runR12},
 	}
 }
 

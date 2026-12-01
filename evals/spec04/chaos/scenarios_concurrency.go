@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -222,6 +223,11 @@ func (sr *suiteRunner) assertStepAbsent(ctx context.Context, baseURL, releaseID,
 }
 
 func (sr *suiteRunner) waitStepStatus(ctx context.Context, baseURL, releaseID, stepID, wantStatus string) error {
+	_, err := sr.waitStepAnyStatus(ctx, baseURL, releaseID, stepID, wantStatus)
+	return err
+}
+
+func (sr *suiteRunner) waitStepAnyStatus(ctx context.Context, baseURL, releaseID, stepID string, wantStatuses ...string) (string, error) {
 	ticker := time.NewTicker(sr.scale.PollInterval)
 	defer ticker.Stop()
 	var lastStatus string
@@ -231,8 +237,8 @@ func (sr *suiteRunner) waitStepStatus(ctx context.Context, baseURL, releaseID, s
 			for _, st := range got.Steps {
 				if st.ID == stepID {
 					lastStatus = st.Status
-					if st.Status == wantStatus {
-						return nil
+					if slices.Contains(wantStatuses, st.Status) {
+						return st.Status, nil
 					}
 					break
 				}
@@ -240,7 +246,7 @@ func (sr *suiteRunner) waitStepStatus(ctx context.Context, baseURL, releaseID, s
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("wait step %s status %q (last %q): %w", stepID, wantStatus, lastStatus, ctx.Err())
+			return "", fmt.Errorf("wait step %s status %v (last %q): %w", stepID, wantStatuses, lastStatus, ctx.Err())
 		case <-ticker.C:
 		}
 	}
