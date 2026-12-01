@@ -1,13 +1,20 @@
 package restateingresstest_test
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
+
+type testPayload struct {
+	Value string `json:"value"`
+}
 
 func TestServer(t *testing.T) {
 	t.Parallel()
@@ -22,6 +29,9 @@ func TestServer(t *testing.T) {
 		wantKeySet bool
 	}{
 		{name: "unknown path defaults to 200", path: "/Svc/k/Run", body: `{"a":1}`, wantStatus: 200},
+		{name: "send path defaults to JSON ack", path: "/Svc/k/Run/send", body: `{"a":1}`, wantStatus: 200, wantBody: `{"invocationId":"test-inv","status":"Accepted"}`},
+		{name: "send path preserves non-empty body", routes: map[string]restateingresstest.Response{"/Svc/k/Run/send": {Status: 202, Body: `{"invocationId":"c1","status":"Accepted"}`}}, path: "/Svc/k/Run/send", body: `{"a":1}`, wantStatus: 202, wantBody: `{"invocationId":"c1","status":"Accepted"}`},
+		{name: "send path preserves empty non-2xx body", routes: map[string]restateingresstest.Response{"/Svc/k/Run/send": {Status: 503}}, path: "/Svc/k/Run/send", body: `{"a":1}`, wantStatus: 503},
 		{name: "zero status route is 200", routes: map[string]restateingresstest.Response{"/Svc/k/Run": {Body: "ok"}}, path: "/Svc/k/Run", wantStatus: 200, wantBody: "ok"},
 		{name: "route status and key", routes: map[string]restateingresstest.Response{"/Svc/k/Run": {Status: 409, Body: `{"message":"busy"}`}}, path: "/Svc/k/Run", key: "idem-1", body: "x", wantStatus: 409, wantBody: `{"message":"busy"}`, wantKeySet: true},
 	}
@@ -72,4 +82,21 @@ func postIngress(t *testing.T, srv *restateingresstest.Server, path, key, body s
 		t.Fatalf("ReadAll: %v", err)
 	}
 	return resp.StatusCode, string(got)
+}
+
+func TestIngressObjectSend_DefaultAck(t *testing.T) {
+	t.Parallel()
+	srv := restateingresstest.New(t)
+	client := ingress.NewClient(srv.URL(), ingress.WithHttpClient(srv.Client()))
+
+	resp, err := ingress.ObjectSend[testPayload](client, "Svc", "simple", "Run").Send(
+		context.Background(),
+		testPayload{Value: "in"},
+	)
+	if err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	if resp.Id() != "test-inv" || resp.Status() != "Accepted" {
+		t.Errorf("SendResponse = (%q, %q), want (%q, %q)", resp.Id(), resp.Status(), "test-inv", "Accepted")
+	}
 }
