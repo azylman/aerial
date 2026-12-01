@@ -1,0 +1,31 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "classifier",
+    srcs = ["classifier.go"],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/classifier",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/sanitizer",
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/metrics",
+        "//services/eri/pkg/runner",
+    ],
+)
+
+go_test(
+    name = "classifier_test",
+    srcs = [
+        "classifier_test.go",
+        "goleak_test.go",
+    ],
+    embed = [":classifier"],
+    deps = [
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/db",
+        "//services/eri/pkg/runner",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

@@ -1,0 +1,29 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "model",
+    srcs = [
+        "build_metadata.go",
+        "format.go",
+        "model.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/synapse/internal/model",
+    visibility = ["//services/synapse:__subpackages__"],
+    deps = [
+        "//pkg/discordutil",
+        "//pkg/prwire",
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "model_test",
+    srcs = [
+        "build_metadata_test.go",
+        "format_test.go",
+        "model_test.go",
+    ],
+    embed = [":model"],
+    deps = ["//pkg/prwire"],
+)

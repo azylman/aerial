@@ -232,6 +232,63 @@ func TestExecuteAuthoritativeTransition_FailureIsolation(t *testing.T) {
 	}
 }
 
+func TestFailureWakeKeysDistinctAcrossRetries(t *testing.T) {
+	t.Parallel()
+	t1 := time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Minute)
+
+	t.Run("retried chunk failing twice with identical banner emits two distinct wake keys", func(t *testing.T) {
+		t.Parallel()
+		eri := &mockEriClient{}
+		bld := model.VanadisBuild{ID: "b1", Status: "running", ThreadID: "th-1"}
+		st := seededStoreOnly(t, []model.VanadisBuild{bld}, nil)
+		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+		notified := map[string]bool{}
+
+		c1First := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t1}
+		c2Running := model.VanadisChunk{ID: "c2", Status: "running"}
+		got, err := bo.evaluateBuildTerminalStatus(context.Background(), &bld, []model.VanadisChunk{c1First, c2Running}, notified, true)
+		require.NoError(t, err)
+		assert.Equal(t, "running", got)
+
+		c1Second := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t2}
+		got, err = bo.evaluateBuildTerminalStatus(context.Background(), &bld, []model.VanadisChunk{c1Second, c2Running}, notified, true)
+		require.NoError(t, err)
+		assert.Equal(t, "running", got)
+
+		assert.Equal(t, []string{
+			"vanadis-chunk-failed:b1:c1@2026-11-30T10:00:00Z",
+			"vanadis-chunk-failed:b1:c1@2026-11-30T10:01:00Z",
+		}, eri.PromptKeys)
+	})
+
+	t.Run("reopened failed build failing again emits distinct build-failed key", func(t *testing.T) {
+		t.Parallel()
+		eri := &mockEriClient{}
+		bld := model.VanadisBuild{ID: "b1", Status: "running", ThreadID: "th-1"}
+		st := seededStoreOnly(t, []model.VanadisBuild{bld}, nil)
+		bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor("", eri, pubsub.NewMemoryBus(), "token", "example-owner", nil))
+		notified := map[string]bool{}
+
+		c1First := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t1}
+		got, err := bo.evaluateBuildTerminalStatus(context.Background(), &bld, []model.VanadisChunk{c1First}, notified, true)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", got)
+
+		// Reopen the build and fail the retried chunk again with the same banner.
+		bld.Status = "running"
+		c1Second := model.VanadisChunk{ID: "c1", Status: "failed", Banner: "boom", CompletedAt: t2}
+		got, err = bo.evaluateBuildTerminalStatus(context.Background(), &bld, []model.VanadisChunk{c1Second}, notified, true)
+		require.NoError(t, err)
+		assert.Equal(t, "failed", got)
+
+		assert.Equal(t, []string{
+			"vanadis-build-failed:b1:c1@2026-11-30T10:00:00Z",
+			"vanadis-build-failed:b1:c1@2026-11-30T10:01:00Z",
+		}, eri.PromptKeys)
+	})
+}
+
 func TestChunkFailureLine(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

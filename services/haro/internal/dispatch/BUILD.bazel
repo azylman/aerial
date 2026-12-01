@@ -1,0 +1,35 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "dispatch",
+    srcs = ["dispatch.go"],
+    importpath = "github.com/azylman/aerial/services/haro/internal/dispatch",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/eriwire",
+        "//pkg/tracing",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go//ingress:go_default_library",
+        "@io_opentelemetry_go_otel//attribute:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "dispatch_test",
+    srcs = ["dispatch_test.go"],
+    embed = [":dispatch"],
+    deps = [
+        "//pkg/eriwire",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//codes:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@io_opentelemetry_go_otel_trace//:go_default_library",
+    ],
+)

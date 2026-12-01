@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "vanadis_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/tracing",
+        "//services/vanadis/internal/config",
+        "//services/vanadis/internal/server",
+    ],
+)
+
+go_binary(
+    name = "vanadis",
+    embed = [":vanadis_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "vanadis_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":vanadis_lib"],
+    deps = [
+        "//pkg/hermetictest",
+        "//pkg/tracing",
+        "//services/vanadis/internal/config",
+    ],
+)

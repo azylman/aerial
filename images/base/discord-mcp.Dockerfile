@@ -1,4 +1,5 @@
 # syntax=docker/dockerfile:1
+# Pure upstream Node base image for aerial-discord-mcp (zero local repo files).
 # -----------------------------------------------------------------------------
 # Stage 1: Build upstream vianaz/mcp-discord TypeScript project
 # -----------------------------------------------------------------------------

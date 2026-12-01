@@ -1,0 +1,32 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "eri_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/eri",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/tracing",
+        "//services/eri/internal/server",
+        "//services/eri/pkg/bootstrap",
+        "//services/eri/pkg/config",
+    ],
+)
+
+go_binary(
+    name = "eri",
+    embed = [":eri_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "eri_test",
+    srcs = ["main_test.go"],
+    embed = [":eri_lib"],
+    deps = [
+        "//services/eri/internal/server",
+        "//services/eri/pkg/config",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

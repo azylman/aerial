@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "cilog",
+    srcs = ["cilog.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/cilog",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/githubapi",
+        "//pkg/prwire",
+        "//pkg/strutil",
+    ],
+)
+
+go_test(
+    name = "cilog_test",
+    srcs = ["cilog_test.go"],
+    embed = [":cilog"],
+    deps = [
+        "//pkg/githubapitest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+    ],
+)

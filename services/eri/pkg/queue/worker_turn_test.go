@@ -550,3 +550,47 @@ func TestWorker_ProcessDispatch_StatefulEvictionAndRestartContinuation(t *testin
 		})
 	}
 }
+
+func TestTurnExecution_CancelledPoolContext_LeavesAmbientBurstProcessing(t *testing.T) {
+	t.Parallel()
+
+	store := testStore(t)
+	threadID := "th-cancelled-ambient"
+	msg := db.Message{
+		ID:        "msg-cancelled-ambient",
+		ThreadID:  threadID,
+		AuthorID:  "user-1",
+		Content:   "just chatting",
+		Status:    db.StatusProcessing,
+		CreatedAt: time.Now(),
+	}
+	if err := store.InsertMessage(context.Background(), msg); err != nil {
+		t.Fatalf("InsertMessage: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	pool := &WorkerPool{
+		ctx: ctx,
+		cfg: WorkerPoolConfig{Store: store},
+	}
+	te := &turnExecution{
+		pool:        pool,
+		threadID:    threadID,
+		burst:       []db.Message{msg},
+		policy:      config.ChannelPolicy{Mode: "channel", WakeMode: "mention"},
+		triggerType: "discord",
+		execStart:   time.Now(),
+	}
+	if !te.evaluateAmbientWake() {
+		t.Fatal("evaluateAmbientWake() = false on cancelled pool context, want true")
+	}
+
+	row, err := store.GetMessage(context.Background(), msg.ID)
+	if err != nil {
+		t.Fatalf("GetMessage: %v", err)
+	}
+	if row == nil || row.Status != db.StatusProcessing {
+		t.Fatalf("message status = %+v, want %s (left for startup recovery)", row, db.StatusProcessing)
+	}
+}
