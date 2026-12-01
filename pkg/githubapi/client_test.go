@@ -2,6 +2,7 @@ package githubapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -126,20 +127,45 @@ func TestExtractErrorMessage(t *testing.T) {
 	}
 }
 
+func TestEnablePRAutoMergeNoOp(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		nilClient bool
+		nodeID    string
+	}{
+		{name: "nil client is a no-op", nilClient: true, nodeID: "PR_123"},
+		{name: "empty nodeID is a no-op", nodeID: "   "},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			api := githubapitest.New(t, nil)
+			client := api.Client()
+			if tc.nilClient {
+				client = nil
+			}
+			if err := EnablePRAutoMerge(context.Background(), client, api.URL(), "tok", tc.nodeID); err != nil {
+				t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
+			}
+			if reqs := api.Requests(); len(reqs) != 0 {
+				t.Fatalf("requests = %d, want 0", len(reqs))
+			}
+		})
+	}
+}
+
 func TestEnablePRAutoMerge(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name       string
-		nilClient  bool
 		nodeID     string
 		fixture    githubapitest.Response
 		wantErrSub string
 	}{
-		{name: "nil client is a no-op", nilClient: true, nodeID: "PR_123"},
-		{name: "empty nodeID is a no-op", nodeID: "   "},
 		{
 			name:    "200 success",
-			nodeID:  "PR_123",
+			nodeID:  "  PR_123  ",
 			fixture: githubapitest.Response{Status: http.StatusOK, Body: `{"data":{"enablePullRequestAutoMerge":{"pullRequest":{"autoMergeRequest":{"enabledAt":"2026-11-22T00:00:00Z","mergeMethod":"SQUASH"}}}}}`},
 		},
 		{
@@ -164,26 +190,44 @@ func TestEnablePRAutoMerge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.nilClient || strings.TrimSpace(tc.nodeID) == "" {
-				var client *http.Client
-				if !tc.nilClient {
-					client = githubapitest.New(t, nil).Client()
-				}
-				if err := EnablePRAutoMerge(context.Background(), client, "http://unused.local", "tok", tc.nodeID); err != nil {
-					t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
-				}
-				return
-			}
 			api := githubapitest.New(t, map[string][]githubapitest.Response{"POST /graphql": {tc.fixture}})
 			err := EnablePRAutoMerge(context.Background(), api.Client(), api.URL(), "tok", tc.nodeID)
-			if tc.wantErrSub == "" {
-				if err != nil {
-					t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
+			if tc.wantErrSub != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
+					t.Fatalf("EnablePRAutoMerge error = %v, want substring %q", err, tc.wantErrSub)
 				}
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-				t.Fatalf("EnablePRAutoMerge error = %v, want substring %q", err, tc.wantErrSub)
+			if err != nil {
+				t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
+			}
+			reqs := api.Requests()
+			if len(reqs) != 1 {
+				t.Fatalf("requests = %d, want 1", len(reqs))
+			}
+			if reqs[0].Auth != "Bearer tok" {
+				t.Errorf("Auth = %q, want Bearer tok", reqs[0].Auth)
+			}
+			var sent struct {
+				Query     string `json:"query"`
+				Variables struct {
+					Input struct {
+						PullRequestID string `json:"pullRequestId"`
+						MergeMethod   string `json:"mergeMethod"`
+					} `json:"input"`
+				} `json:"variables"`
+			}
+			if err := json.Unmarshal([]byte(reqs[0].Body), &sent); err != nil {
+				t.Fatalf("unmarshal request body: %v", err)
+			}
+			if !strings.Contains(sent.Query, "enablePullRequestAutoMerge") {
+				t.Errorf("query = %q, want enablePullRequestAutoMerge", sent.Query)
+			}
+			if sent.Variables.Input.PullRequestID != "PR_123" {
+				t.Errorf("pullRequestId = %q, want PR_123", sent.Variables.Input.PullRequestID)
+			}
+			if sent.Variables.Input.MergeMethod != "SQUASH" {
+				t.Errorf("mergeMethod = %q, want SQUASH", sent.Variables.Input.MergeMethod)
 			}
 		})
 	}

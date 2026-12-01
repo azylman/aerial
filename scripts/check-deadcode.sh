@@ -28,8 +28,8 @@ for m in $MODS; do
         if [ -n "$ALL_MAIN_PKGS" ]; then
             dp=$(run_dc deadcode -filter='^github\.com/azylman/aerial/pkg/' $ALL_MAIN_PKGS)
             # CardSyncSubject is wired by Chunk 2/4/5 producers and consumers.
-            # EnablePRAutoMerge is wired by Chunk 2/3 (coven, vanadis-restate); RestateMethodEndpoint and ParseRestateEnqueueEnvelope are pre-existing pkg/eriwire helpers.
-            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restatekit/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|EnablePRAutoMerge|RestateMethodEndpoint|ParseRestateEnqueueEnvelope)$)' || true)
+            # EnablePRAutoMerge is wired by Chunk 2/3 (coven, vanadis-restate).
+            dp=$(echo "$dp" | grep -v -E '((^|/)pkg/(.*/)?[^/]*test/[^/]+:|pkg/pubsub/memory\.go:|pkg/restatekit/tracing\.go:|unreachable func: (ResetSensitiveTokensForTest|ValidateSteerChunkInput|CardSyncSubject|EnablePRAutoMerge)$)' || true)
             if [ -n "$dp" ]; then
                 echo "🚨 [Aerial Verify] Unreachable code in pkg: $dp" >&2
                 exit 1
