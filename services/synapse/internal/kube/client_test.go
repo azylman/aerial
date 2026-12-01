@@ -197,15 +197,17 @@ var (
 func TestClient_KubeJSON(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		routes  map[string]kubeRoute
-		down    bool
-		want    string
-		wantErr string
+		name         string
+		routes       map[string]kubeRoute
+		down         bool
+		want         string
+		wantErr      string
+		wantNotFound bool
 	}{
 		{name: "ok", routes: map[string]kubeRoute{"GET /test": {body: `{"ok":true}`}}, want: `{"ok":true}`},
 		{name: "unconfigured", wantErr: "kube api server not configured"},
-		{name: "transport failure", routes: kubeAll404, down: true, wantErr: "kube GET /test request failed"},
+		{name: "transport failure", routes: kubeAll404, down: true, wantErr: "execute request"},
+		{name: "404 not found", routes: kubeAll404, wantErr: "kube GET /test returned status 404", wantNotFound: true},
 		{name: "non-2xx truncates body", routes: map[string]kubeRoute{"*": {status: 500, body: kubeLongErr}}, wantErr: "returned status 500: " + strings.Repeat("x", 512) + "..."},
 	}
 	for _, tc := range tests {
@@ -213,6 +215,9 @@ func TestClient_KubeJSON(t *testing.T) {
 			t.Parallel()
 			got, err := newKubeRouteClient(t, tc.routes, tc.down).KubeJSON(context.Background(), http.MethodGet, "/test", "", nil)
 			checkKubeErr(t, err, tc.wantErr)
+			if k8sauth.IsNotFound(err) != tc.wantNotFound {
+				t.Errorf("k8sauth.IsNotFound(%v) = %v, want %v", err, k8sauth.IsNotFound(err), tc.wantNotFound)
+			}
 			if string(got) != tc.want {
 				t.Errorf("KubeJSON() = %q, want %q", got, tc.want)
 			}
@@ -247,14 +252,15 @@ func TestIsKubeNotFound(t *testing.T) {
 		want bool
 	}{
 		{"nil", nil, false},
-		{"404", errors.New("returned status 404: not found"), true},
-		{"500", errors.New("returned status 500: error"), false},
+		{"404 APIStatusError", &k8sauth.APIStatusError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: "/test"}, true},
+		{"500 APIStatusError", &k8sauth.APIStatusError{StatusCode: http.StatusInternalServerError, Method: http.MethodGet, Path: "/test"}, false},
+		{"plain string 404", errors.New("returned status 404: not found"), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isKubeNotFound(tc.err); got != tc.want {
-				t.Errorf("isKubeNotFound() = %v, want %v", got, tc.want)
+			if got := k8sauth.IsNotFound(tc.err); got != tc.want {
+				t.Errorf("k8sauth.IsNotFound() = %v, want %v", got, tc.want)
 			}
 		})
 	}
@@ -397,7 +403,7 @@ func TestClient_ListKustomizationConfigMaps(t *testing.T) {
 	}{
 		{name: "latest managed field wins", routes: routes, want: []model.ConfigMapChange{{Namespace: "flux-system", Name: "cfg1", ChangedAt: changed}, {Namespace: "apps", Name: "bare"}}},
 		{name: "unconfigured", wantErr: "list core configmaps: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list core configmaps: kube GET /api/v1/configmaps?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list core configmaps: kube GET /api/v1/configmaps returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode core configmaps: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {
@@ -429,7 +435,7 @@ func TestClient_ListKustomizationWorkloads(t *testing.T) {
 			"GET /apis/restate.dev/v1/restateclusters":         {body: `{"items":[{"metadata":{"name":"restate","namespace":"default"}}]}`},
 		}, want: []string{"Deployment default/synapse", "DaemonSet kube-system/agent", "RestateDeployment default/worker", "RestateCluster default/restate"}},
 		{name: "unconfigured", wantErr: "list core workloads: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list core workloads: kube GET /apis/apps/v1/deployments?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list core workloads: kube GET /apis/apps/v1/deployments returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode /apis/apps/v1/deployments: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {
@@ -458,7 +464,7 @@ func TestClient_ListFluxWorkloadsVersion(t *testing.T) {
 	}{
 		{name: "resource version", routes: map[string]kubeRoute{"GET /apis/apps/v1/deployments": {body: `{"metadata":{"resourceVersion":"456"},"items":[]}`}}, want: "456"},
 		{name: "unconfigured", wantErr: "list flux workloads: kube api server not configured"},
-		{name: "server error", routes: kubeAll500, wantErr: "list flux workloads: kube GET /apis/apps/v1/deployments?"},
+		{name: "server error", routes: kubeAll500, wantErr: "list flux workloads: kube GET /apis/apps/v1/deployments returned status 500"},
 		{name: "malformed", routes: kubeAllBad, wantErr: "decode /apis/apps/v1/deployments: " + kubeBadJSONErr},
 	}
 	for _, tc := range tests {
