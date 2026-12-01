@@ -1402,3 +1402,95 @@ func TestPromoteTrialDesignGuards(t *testing.T) {
 		t.Fatalf("expected empty DesignPath on copy error, got %q", copyFailRes.DesignPath)
 	}
 }
+
+func TestSyncRefreshedCodexAuthPromotesNewer(t *testing.T) {
+	t.Parallel()
+	authRWDir, homeDir, runtimeHome := t.TempDir(), t.TempDir(), t.TempDir()
+	canonicalAuth := filepath.Join(authRWDir, "auth.json")
+	if err := os.WriteFile(canonicalAuth, []byte(`{"last_refresh":"2026-12-01T10:00:00Z","rev":"old"}`), 0o600); err != nil {
+		t.Fatalf("write canonical auth: %v", err)
+	}
+	if err := linkSharedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
+		t.Fatalf("linkSharedCodexAuth: %v", err)
+	}
+	rtAuth := filepath.Join(runtimeHome, ".codex", "auth.json")
+	if err := os.Remove(rtAuth); err != nil {
+		t.Fatalf("remove runtime symlink: %v", err)
+	}
+	wantPayload := `{"last_refresh":"2026-12-01T12:30:00Z","rev":"new"}`
+	if err := os.WriteFile(rtAuth, []byte(wantPayload), 0o600); err != nil {
+		t.Fatalf("write refreshed auth: %v", err)
+	}
+	if err := syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
+		t.Fatalf("syncRefreshedCodexAuth() error = %v", err)
+	}
+	if got, err := os.ReadFile(canonicalAuth); err != nil || string(got) != wantPayload {
+		t.Fatalf("canonical auth = %q, %v; want %q", string(got), err, wantPayload)
+	}
+	if fi, err := os.Stat(canonicalAuth); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Fatalf("canonical auth mode = %v, %v; want 0600", fi, err)
+	}
+}
+
+func TestSyncRefreshedCodexAuthIgnoresOlderAndSymlink(t *testing.T) {
+	t.Parallel()
+	authRWDir, homeDir, runtimeHome := t.TempDir(), t.TempDir(), t.TempDir()
+	canonicalAuth := filepath.Join(authRWDir, "auth.json")
+	wantPayload := `{"last_refresh":"2026-12-01T12:00:00Z","rev":"current"}`
+	if err := os.WriteFile(canonicalAuth, []byte(wantPayload), 0o600); err != nil {
+		t.Fatalf("write canonical auth: %v", err)
+	}
+	if err := linkSharedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
+		t.Fatalf("linkSharedCodexAuth: %v", err)
+	}
+	homeAuth := filepath.Join(homeDir, ".codex", "auth.json")
+	if err := os.Remove(homeAuth); err != nil {
+		t.Fatalf("remove home symlink: %v", err)
+	}
+	if err := os.WriteFile(homeAuth, []byte(`{"last_refresh":"2026-12-01T09:00:00Z","rev":"older"}`), 0o600); err != nil {
+		t.Fatalf("write older home auth: %v", err)
+	}
+	if err := syncRefreshedCodexAuth(authRWDir, homeDir, runtimeHome); err != nil {
+		t.Fatalf("syncRefreshedCodexAuth() error = %v", err)
+	}
+	if got, err := os.ReadFile(canonicalAuth); err != nil || string(got) != wantPayload {
+		t.Fatalf("canonical auth = %q, %v; want %q", string(got), err, wantPayload)
+	}
+}
+
+func TestRunInnerCodexSyncErrorDoesNotFailTrial(t *testing.T) {
+	t.Parallel()
+	ws, homeDir, dataDir, authRWDir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	canonicalAuth := filepath.Join(authRWDir, "auth.json")
+	if err := os.WriteFile(canonicalAuth, []byte(`{"last_refresh":"2026-12-01T10:00:00Z"}`), 0o600); err != nil {
+		t.Fatalf("write canonical auth: %v", err)
+	}
+	res, err := RunInner(context.Background(), InnerConfig{
+		Engine: "codex", Mode: ModeControl, WorkspaceDir: ws, OutputDir: ws,
+		ShareDir: t.TempDir(), HomeDir: homeDir, DataDir: dataDir, AuthRWDir: authRWDir,
+	}, RunnerDeps{
+		NewProvisioner: func(_, _ string, _ config.CredentialSources) (Syncer, error) { return &fakeSyncer{}, nil },
+		NewPool: func(_ runner.PoolConfig) PoolRunner {
+			rtAuth := filepath.Join(dataDir, "runtimes", "discord", ".codex", "auth.json")
+			if rmErr := os.Remove(rtAuth); rmErr != nil {
+				t.Errorf("remove runtime symlink: %v", rmErr)
+			}
+			if wErr := os.WriteFile(rtAuth, []byte(`{"last_refresh":"2026-12-01T12:00:00Z"}`), 0o600); wErr != nil {
+				t.Errorf("write refreshed auth: %v", wErr)
+			}
+			if chErr := os.Chmod(authRWDir, 0o500); chErr != nil {
+				t.Errorf("chmod authRWDir: %v", chErr)
+			}
+			t.Cleanup(func() {
+				if chErr := os.Chmod(authRWDir, 0o700); chErr != nil {
+					t.Errorf("restore authRWDir perms: %v", chErr)
+				}
+			})
+			return &fakePoolRunner{res: &runner.TurnResult{Response: "ok"}}
+		},
+		ClearHooks: func(_, _ string) error { return nil },
+	})
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("RunInner() = (%+v, %v), want exit 0 and nil err", res, err)
+	}
+}
