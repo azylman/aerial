@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "app",
+    srcs = ["app.go"],
+    importpath = "github.com/azylman/aerial/services/vanadis-nats/internal/app",
+    visibility = ["//services/vanadis-nats:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pubsub",
+        "//services/vanadis-nats/internal/bridge",
+        "//services/vanadis-nats/internal/config",
+        "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+    ],
+)
+
+go_test(
+    name = "app_test",
+    srcs = ["app_test.go"],
+    embed = [":app"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/vanadis-nats/internal/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

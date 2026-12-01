@@ -1,0 +1,40 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "env",
+    srcs = [
+        "hooks.go",
+        "mcp.go",
+        "mcp_proxy.go",
+        "provisioner.go",
+        "rules.go",
+        "skills.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/env",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//services/eri/pkg/config",
+        "@com_github_google_uuid//:go_default_library",
+        "@com_github_itchyny_gojq//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "env_test",
+    srcs = [
+        "credential_sources_test.go",
+        "env_provisioning_test.go",
+        "env_test.go",
+        "goleak_test.go",
+        "hooks_test.go",
+        "mcp_proxy_test.go",
+        "provisioner_test.go",
+        "rules_test.go",
+    ],
+    embed = [":env"],
+    deps = [
+        "//services/eri/pkg/config",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

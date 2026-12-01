@@ -1,0 +1,24 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "restatetest",
+    srcs = ["restatetest.go"],
+    importpath = "github.com/azylman/aerial/pkg/restatetest",
+    visibility = ["//visibility:public"],
+    deps = [
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
+        "@com_github_stretchr_testify//mock:go_default_library",
+    ],
+)
+
+go_test(
+    name = "restatetest_test",
+    srcs = ["restatetest_test.go"],
+    deps = [
+        ":restatetest",
+        "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

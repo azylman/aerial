@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "strutil",
+    srcs = ["strutil.go"],
+    importpath = "github.com/azylman/aerial/pkg/strutil",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "strutil_test",
+    srcs = ["strutil_test.go"],
+    embed = [":strutil"],
+)

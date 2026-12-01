@@ -1,0 +1,61 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = [
+        "build_create_get.go",
+        "build_mutate.go",
+        "pr_attachment.go",
+        "pr_lifecycle.go",
+        "pr_lookup.go",
+        "status_action.go",
+        "store.go",
+        "store_action_retry.go",
+        "store_pr_recovery.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/vanadis-restate/internal/store",
+    visibility = ["//services/vanadis-restate:__subpackages__"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/buildplan",
+        "//pkg/discordutil",
+        "//pkg/githubapi",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = [
+        "build_create_get_test.go",
+        "build_create_get_unit_test.go",
+        "build_mutate_test.go",
+        "main_test.go",
+        "pr_attachment_test.go",
+        "pr_lifecycle_unit_test.go",
+        "pr_lookup_test.go",
+        "status_action_test.go",
+        "store_action_retry_test.go",
+        "store_ci_fail_test.go",
+        "store_pr_recovery_test.go",
+        "store_test.go",
+    ],
+    embed = [":store"],
+    deps = [
+        "//pkg/pgtest",
+        "//pkg/pgutil",
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+        "//pkg/strutil",
+        "//services/vanadis-restate/internal/model",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_jackc_pgx_v5//pgxpool:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

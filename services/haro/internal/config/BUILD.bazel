@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "config",
+    srcs = ["config.go"],
+    importpath = "github.com/azylman/aerial/services/haro/internal/config",
+    visibility = ["//services/haro:__subpackages__"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/k8sauth",
+        "//pkg/sanitizer",
+        "//pkg/strutil",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "config_test",
+    srcs = ["config_test.go"],
+    embed = [":config"],
+    deps = ["//pkg/sanitizer"],
+)

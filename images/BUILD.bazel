@@ -317,6 +317,7 @@ pkg_tar(
         "@android_skills//:skills_tar",
         "@beautiful_rust//:skills_tar",
         "@cc_skills_golang//:skills_tar",
+        "@docker_skills//:skills_tar",
         "@kotlin_agent_skills//:skills_tar",
         "@kotlin_footguns//:skills_tar",
     ],

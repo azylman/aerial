@@ -1,0 +1,55 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "haro_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/haro",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//pkg/httpkit",
+        "//pkg/pgutil",
+        "//pkg/pubsub",
+        "//pkg/tracing",
+        "//services/haro/internal/config",
+        "//services/haro/internal/dispatch",
+        "//services/haro/internal/server",
+        "//services/haro/internal/store",
+        "//services/haro/internal/ticker",
+        "//services/haro/internal/tools",
+    ],
+)
+
+go_binary(
+    name = "haro",
+    embed = [":haro_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "haro_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":haro_lib"],
+    deps = [
+        "//pkg/eriwire",
+        "//pkg/hermetictest",
+        "//pkg/pgtest",
+        "//pkg/pubsub",
+        "//pkg/pubsubtest",
+        "//services/haro/internal/config",
+        "//services/haro/internal/dispatch",
+        "//services/haro/internal/model",
+        "//services/haro/internal/server",
+        "//services/haro/internal/store",
+        "//services/haro/internal/testutil",
+        "//services/haro/internal/tools",
+        "@io_opentelemetry_go_otel//:go_default_library",
+        "@io_opentelemetry_go_otel//propagation:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
+        "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)
