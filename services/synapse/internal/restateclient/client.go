@@ -27,10 +27,12 @@ import (
 	"strings"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
@@ -92,22 +94,24 @@ var repoSHAHandlers = map[string]map[string]bool{
 var ErrInvalidEvent = errors.New("invalid restate event")
 
 // IsTerminal reports whether err can never succeed on retry: an invalid
-// payload or a 4xx ingress rejection other than 408 Request Timeout and 429
-// Too Many Requests. Transport failures, 5xx, and an unconfigured client are
+// payload, a Restate terminal invocation error, or a 4xx ingress rejection
+// other than 408 Request Timeout and 429 Too Many Requests. Transport
+// failures, 5xx, non-JSON error responses, and an unconfigured client are
 // retryable.
 func IsTerminal(err error) bool {
-	if errors.Is(err, ErrInvalidEvent) {
+	if errors.Is(err, ErrInvalidEvent) || restate.IsTerminalError(err) {
 		return true
 	}
-	httpErr, ok := errors.AsType[*restateingress.HTTPError](err)
+	ie, ok := errors.AsType[ingress.Error](err)
 	if !ok {
 		return false
 	}
-	switch httpErr.Status {
+	code := int(ie.Code())
+	switch code {
 	case http.StatusRequestTimeout, http.StatusTooManyRequests:
 		return false
 	default:
-		return httpErr.Status >= 400 && httpErr.Status < 500
+		return code >= 400 && code < 500
 	}
 }
 
@@ -156,7 +160,7 @@ type Client struct {
 	owner       string
 	prService   string
 	repoService string
-	httpClient  *http.Client
+	ingress     *ingress.Client
 }
 
 // NewClient constructs a Client for the Restate ingress baseURL (for
@@ -170,12 +174,17 @@ func NewClient(baseURL, owner, prService, repoService string, httpClient *http.C
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
+	cleanBaseURL := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	var ic *ingress.Client
+	if cleanBaseURL != "" {
+		ic = ingress.NewClient(cleanBaseURL, ingress.WithHttpClient(tracing.Client(httpClient)))
+	}
 	return &Client{
-		baseURL:     strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		baseURL:     cleanBaseURL,
 		owner:       strings.TrimSpace(owner),
 		prService:   strutil.FirstNonEmpty(strings.TrimSpace(prService), prwire.PRObjectServiceName),
 		repoService: strutil.FirstNonEmpty(strings.TrimSpace(repoService), prwire.RepoObjectServiceName),
-		httpClient:  tracing.Client(httpClient),
+		ingress:     ic,
 	}
 }
 
@@ -262,10 +271,26 @@ func (c *Client) SendSHAEvent(ctx context.Context, handler string, ev prwire.SHA
 	return c.send(ctx, c.repoService, prwire.RepoObjectKey(ev.Repo), handler, ev)
 }
 
+// callObject invokes one request-response Virtual Object handler without an
+// Idempotency-Key.
+func callObject[Req, Resp any](ctx context.Context, c *Client, service, key, handler string, req Req) (Resp, error) {
+	var zero Resp
+	if c.ingress == nil {
+		return zero, errors.New("restate is not configured")
+	}
+	out, err := ingress.Object[Req, Resp](
+		c.ingress, url.PathEscape(service), url.PathEscape(key), handler,
+	).Request(ctx, req)
+	if err != nil {
+		return zero, wrapIngressError(err)
+	}
+	return out, nil
+}
+
 // ResolvePRBySHA invokes the shared, read-only RepoObject.ResolvePRBySHA
 // lookup. It records nothing.
 func (c *Client) ResolvePRBySHA(ctx context.Context, repo, sha string) (prwire.ResolveSHAResponse, error) {
-	if strings.TrimSpace(c.baseURL) == "" {
+	if c.ingress == nil {
 		return prwire.ResolveSHAResponse{}, errors.New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
@@ -276,14 +301,13 @@ func (c *Client) ResolvePRBySHA(ctx context.Context, repo, sha string) (prwire.R
 	if sha == "" {
 		return prwire.ResolveSHAResponse{}, fmt.Errorf("%w: sha is required", ErrInvalidEvent)
 	}
-	var out prwire.ResolveSHAResponse
-	if err := c.callService(ctx, c.repoService, prwire.RepoObjectKey(repo), prwire.RepoHandlerResolvePRBySHA, struct {
+	type resolveSHARequest struct {
 		Repo string `json:"repo"`
 		SHA  string `json:"sha"`
-	}{Repo: repo, SHA: sha}, &out); err != nil {
-		return prwire.ResolveSHAResponse{}, err
 	}
-	return out, nil
+	return callObject[resolveSHARequest, prwire.ResolveSHAResponse](
+		ctx, c, c.repoService, prwire.RepoObjectKey(repo), prwire.RepoHandlerResolvePRBySHA, resolveSHARequest{Repo: repo, SHA: sha},
+	)
 }
 
 // GetDeployView invokes the shared, read-only PRObject.GetDeployView query.
@@ -293,22 +317,18 @@ func (c *Client) GetDeployView(ctx context.Context, repo string, prNumber int) (
 
 // queryPR invokes one shared, read-only PRObject query that takes no input.
 func queryPR[T any](ctx context.Context, c *Client, repo string, prNumber int, handler string) (T, error) {
-	var out T
-	if strings.TrimSpace(c.baseURL) == "" {
-		return out, errors.New("restate is not configured")
+	var zero T
+	if c.ingress == nil {
+		return zero, errors.New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
 	if err != nil {
-		return out, err
-	}
-	if prNumber <= 0 {
-		return out, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
-	}
-	if err := c.call(ctx, prwire.PRObjectKey(repo, prNumber), handler, struct{}{}, &out); err != nil {
-		var zero T
 		return zero, err
 	}
-	return out, nil
+	if prNumber <= 0 {
+		return zero, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
+	}
+	return callObject[struct{}, T](ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), handler, struct{}{})
 }
 
 // RolloutIndexKey is the RepoObject key holding the cross-repo rollout
@@ -319,13 +339,11 @@ const RolloutIndexKey = "_rollouts"
 // on the rollout index: every PR deploying with recorded Kustomization
 // requests, across repos.
 func (c *Client) ListRollouts(ctx context.Context) ([]prwire.RolloutRef, error) {
-	if strings.TrimSpace(c.baseURL) == "" {
-		return nil, errors.New("restate is not configured")
-	}
-	var out struct {
+	type listRolloutsResponse struct {
 		Rollouts []prwire.RolloutRef `json:"rollouts"`
 	}
-	if err := c.callService(ctx, c.repoService, RolloutIndexKey, prwire.RepoHandlerListRollouts, struct{}{}, &out); err != nil {
+	out, err := callObject[struct{}, listRolloutsResponse](ctx, c, c.repoService, RolloutIndexKey, prwire.RepoHandlerListRollouts, struct{}{})
+	if err != nil {
 		return nil, err
 	}
 	return out.Rollouts, nil
@@ -333,9 +351,9 @@ func (c *Client) ListRollouts(ctx context.Context) ([]prwire.RolloutRef, error) 
 
 // Register invokes PRObject.Register (request-response, exclusive) and
 // returns the resolved target ID. Owner mismatches (409) and invalid
-// requests (400) come back as terminal *restateingress.HTTPError values.
+// requests (400) come back as terminal ingress.Error values.
 func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwire.RegisterResponse, error) {
-	if strings.TrimSpace(c.baseURL) == "" {
+	if c.ingress == nil {
 		return prwire.RegisterResponse{}, errors.New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(req.Repo)
@@ -346,11 +364,9 @@ func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwi
 	if req.PRNumber <= 0 {
 		return prwire.RegisterResponse{}, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
-	var out prwire.RegisterResponse
-	if err := c.call(ctx, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerRegister, req, &out); err != nil {
-		return prwire.RegisterResponse{}, err
-	}
-	return out, nil
+	return callObject[prwire.RegisterRequest, prwire.RegisterResponse](
+		ctx, c, c.prService, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerRegister, req,
+	)
 }
 
 // GetBuildLifecycle invokes the shared, read-only PRObject.GetBuildLifecycle
@@ -361,10 +377,10 @@ func (c *Client) GetBuildLifecycle(ctx context.Context, repo string, prNumber in
 
 // RetryReadiness invokes PRObject.RetryReadiness (request-response,
 // exclusive) and returns the 409/202 readiness decision. A missing merge
-// SHA comes back as a terminal 400 *restateingress.HTTPError, a fenced caller not
+// SHA comes back as a terminal 400 ingress.Error, a fenced caller not
 // authorized for the stored owner as a terminal 409.
 func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, req prwire.RetryReadinessRequest) (prwire.RetryReadinessResponse, error) {
-	if strings.TrimSpace(c.baseURL) == "" {
+	if c.ingress == nil {
 		return prwire.RetryReadinessResponse{}, errors.New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
@@ -374,30 +390,9 @@ func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, 
 	if prNumber <= 0 {
 		return prwire.RetryReadinessResponse{}, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
-	var out prwire.RetryReadinessResponse
-	if err := c.call(ctx, prwire.PRObjectKey(repo, prNumber), prwire.PRHandlerRetryReadiness, req, &out); err != nil {
-		return prwire.RetryReadinessResponse{}, err
-	}
-	return out, nil
-}
-
-// call is one request-response PRObject invocation without an
-// Idempotency-Key: the result reflects current state and must not be cached.
-func (c *Client) call(ctx context.Context, key, handler string, payload, out any) error {
-	return c.callService(ctx, c.prService, key, handler, payload, out)
-}
-
-// callService is one request-response invocation on service without an
-// Idempotency-Key.
-func (c *Client) callService(ctx context.Context, service, key, handler string, payload, out any) error {
-	body, err := c.post(ctx, c.ingressURL(service, key, handler), "", payload)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("decode restate response: %w", err)
-	}
-	return nil
+	return callObject[prwire.RetryReadinessRequest, prwire.RetryReadinessResponse](
+		ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), prwire.PRHandlerRetryReadiness, req,
+	)
 }
 
 func (c *Client) send(ctx context.Context, service, key, handler string, payload any) error {
@@ -406,8 +401,22 @@ func (c *Client) send(ctx context.Context, service, key, handler string, payload
 		return fmt.Errorf("marshal restate idempotency payload: %w", err)
 	}
 	idKey := SendIdempotencyKey(EventIdentityFromContext(ctx), handler, keyBytes)
-	_, err = c.post(ctx, c.ingressURL(service, key, handler)+"/send", idKey, payload)
-	return err
+	var opts []ingress.SendOption
+	if strings.TrimSpace(idKey) != "" {
+		opts = append(opts, restate.WithIdempotencyKey(idKey))
+	}
+	_, err = ingress.ObjectSend[any](c.ingress, url.PathEscape(service), url.PathEscape(key), handler).Send(ctx, payload, opts...)
+	if err != nil {
+		return wrapIngressError(err)
+	}
+	return nil
+}
+
+func wrapIngressError(err error) error {
+	if _, ok := errors.AsType[ingress.Error](err); ok {
+		return err
+	}
+	return fmt.Errorf("restate ingress request failed: %w", err)
 }
 
 // idempotencyPayload strips wall-clock noise from a payload before it is
@@ -512,22 +521,4 @@ func digestShape(payload any) any {
 	default:
 		return payload
 	}
-}
-
-func (c *Client) ingressURL(service, key, handler string) string {
-	return c.baseURL + "/" + url.PathEscape(service) + "/" + url.PathEscape(key) + "/" + handler
-}
-
-// post sends payload to the ingress endpoint. Non-2xx responses come back
-// as *restateingress.HTTPError; every other failure is wrapped as a failed
-// ingress request.
-func (c *Client) post(ctx context.Context, endpoint, idKey string, payload any) ([]byte, error) {
-	body, err := restateingress.Post(ctx, c.httpClient, endpoint, idKey, payload, 64<<10)
-	if err == nil {
-		return body, nil
-	}
-	if _, ok := errors.AsType[*restateingress.HTTPError](err); ok {
-		return nil, err
-	}
-	return nil, fmt.Errorf("restate ingress request failed: %w", err)
 }
