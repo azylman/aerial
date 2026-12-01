@@ -8,21 +8,24 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
+	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
+
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis-nats/internal/config"
 )
 
 // NATSBridge bridges incoming NATS JetStream events to Restate ingress.
 type NATSBridge struct {
-	cfg        config.Config
-	bus        pubsub.Bus
-	httpClient *http.Client
+	cfg           config.Config
+	bus           pubsub.Bus
+	ingressClient *ingress.Client
 }
 
 // NewNATSBridge constructs a new NATSBridge, wrapping the HTTP client with OpenTelemetry tracing.
@@ -35,14 +38,10 @@ func NewNATSBridge(cfg config.Config, bus pubsub.Bus, httpClient *http.Client) *
 		httpClient = &http.Client{Timeout: 15 * time.Second}
 	}
 	return &NATSBridge{
-		cfg:        cfg,
-		bus:        bus,
-		httpClient: tracing.Client(httpClient),
+		cfg:           cfg,
+		bus:           bus,
+		ingressClient: ingress.NewClient(cfg.RestateIngressURL, ingress.WithHttpClient(tracing.Client(httpClient))),
 	}
-}
-
-func (b *NATSBridge) restateRouterSendPath(handler string) string {
-	return "/" + buildplan.BuildRouterServiceName(b.cfg.AgentName) + "/" + handler + "/send"
 }
 
 // StartConsumers verifies JetStream streams and binds durable queue consumers for dispatch and PR events.
@@ -66,8 +65,6 @@ func (b *NATSBridge) StartConsumers(ctx context.Context) error {
 
 	return nil
 }
-
-const maxIngressResponseBytes = 1 << 20
 
 func isRetryableIngressStatus(code int) bool {
 	return code == http.StatusRequestTimeout || code == http.StatusTooManyRequests || code >= http.StatusInternalServerError
@@ -107,33 +104,38 @@ func dispatchIdempotencyKey(msg pubsub.Message, ev pubsub.DispatchOutcomeEvent) 
 	return fmt.Sprintf("dispatch:%s:%s:%s", ev.DispatchID, ev.VanadisChunkID, ev.Status)
 }
 
-func (b *NATSBridge) postRestateIngress(ctx context.Context, endpoint, idempotencyKey string, body []byte, msg pubsub.Message) error {
-	targetURL := b.cfg.RestateIngressURL + endpoint
-	if _, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, http.NoBody); err != nil {
+func sendRestateIngress[T any](ctx context.Context, b *NATSBridge, handler, idempotencyKey string, payload T, msg pubsub.Message) error {
+	svc := buildplan.BuildRouterServiceName(b.cfg.AgentName)
+	targetURL := b.cfg.RestateIngressURL + "/" + svc + "/" + handler + "/send"
+	var opts []ingress.SendOption
+	if key := strings.TrimSpace(idempotencyKey); key != "" {
+		opts = append(opts, restate.WithIdempotencyKey(key))
+	}
+	_, err := ingress.ServiceSend[T](b.ingressClient, url.PathEscape(svc), handler).Send(ctx, payload, opts...)
+	if err == nil {
+		return nil
+	}
+	if urlErr, ok := errors.AsType[*url.Error](err); ok && urlErr.Op == "parse" {
 		if termErr := msg.Term(); termErr != nil {
 			slog.ErrorContext(ctx, "[vanadis-nats] error terming message on request creation failure", "error", termErr)
 		}
 		return fmt.Errorf("create request to %s: %w", targetURL, err)
 	}
-	_, err := restateingress.Post(ctx, b.httpClient, targetURL, idempotencyKey, json.RawMessage(body), maxIngressResponseBytes)
-	if err == nil {
-		return nil
-	}
-	var httpErr *restateingress.HTTPError
-	if !errors.As(err, &httpErr) {
-		settleFailedDelivery(ctx, msg)
-		return fmt.Errorf("post to restate ingress %s: %w", targetURL, err)
-	}
-	if httpErr.Status < 200 || isRetryableIngressStatus(httpErr.Status) {
-		settleFailedDelivery(ctx, msg)
-		return fmt.Errorf("restate ingress error (status %d)", httpErr.Status)
-	}
-	if httpErr.Status >= 400 && httpErr.Status < 500 {
-		if termErr := msg.Term(); termErr != nil {
-			slog.ErrorContext(ctx, "[vanadis-nats] error terming message on non-retryable restate status", "status", httpErr.Status, "error", termErr)
+	if ie, ok := errors.AsType[ingress.Error](err); ok {
+		code := int(ie.Code())
+		if code < 200 || isRetryableIngressStatus(code) {
+			settleFailedDelivery(ctx, msg)
+			return fmt.Errorf("restate ingress error (status %d)", code)
+		}
+		if restate.IsTerminalError(err) || (code >= 400 && code < 500) {
+			if termErr := msg.Term(); termErr != nil {
+				slog.ErrorContext(ctx, "[vanadis-nats] error terming message on non-retryable restate status", "status", code, "error", termErr)
+			}
+			return nil
 		}
 	}
-	return nil
+	settleFailedDelivery(ctx, msg)
+	return fmt.Errorf("post to restate ingress %s: %w", targetURL, err)
 }
 
 // HandlePRLifecycleEvent processes an incoming PRLifecycleEvent on aerial.pr.>.
@@ -149,12 +151,8 @@ func (b *NATSBridge) HandlePRLifecycleEvent(ctx context.Context, msg pubsub.Mess
 		return nil
 	}
 
-	body, err := json.Marshal(ev)
-	if err != nil {
-		return fmt.Errorf("marshal pr lifecycle event: %w", err)
-	}
 	key := prIdempotencyKey(msg, ev)
-	return b.postRestateIngress(ctx, b.restateRouterSendPath("RoutePREvent"), key, body, msg)
+	return sendRestateIngress(ctx, b, "RoutePREvent", key, ev, msg)
 }
 
 // HandleDispatchOutcomeEvent processes an incoming DispatchOutcomeEvent on aerial.dispatch.*.
@@ -176,10 +174,6 @@ func (b *NATSBridge) HandleDispatchOutcomeEvent(ctx context.Context, msg pubsub.
 	}
 	ev.Status = status
 
-	body, err := json.Marshal(ev)
-	if err != nil {
-		return fmt.Errorf("marshal dispatch outcome event: %w", err)
-	}
 	key := dispatchIdempotencyKey(msg, ev)
-	return b.postRestateIngress(ctx, b.restateRouterSendPath("RouteDispatchOutcome"), key, body, msg)
+	return sendRestateIngress(ctx, b, "RouteDispatchOutcome", key, ev, msg)
 }

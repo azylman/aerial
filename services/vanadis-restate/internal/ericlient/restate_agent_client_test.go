@@ -54,7 +54,12 @@ func TestRestateEriClient_PromptAgent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			ingress, eri := restateClientFake(t, "/ThreadSession-agent-alpha/T1/Enqueue", tc.status, "")
+			body := `{}`
+			if tc.status >= http.StatusBadRequest {
+				body = `{"message":"internal error"}`
+			}
+			ingress, eri := restateClientFake(t, "/ThreadSession-agent-alpha/T1/Enqueue", tc.status, body)
+			ingress.Routes["/ThreadSession/T1/Enqueue"] = restateingresstest.Response{Status: tc.status, Body: body}
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
 			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil)
 			err := client.PromptAgent(context.Background(), tc.agent, tc.thread, "wake", tc.key)

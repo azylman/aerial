@@ -92,7 +92,9 @@ func TestRunInSpan_EriClientPropagatesTrace(t *testing.T) {
 			got := make(chan string, 1)
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				got <- r.Header.Get("Traceparent")
+				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write([]byte(`{}`))
 			}))
 			defer srv.Close()
 
