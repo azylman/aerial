@@ -17,7 +17,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
@@ -349,7 +349,7 @@ func (s *fakeStore) RemoveChunk(_ context.Context, buildID, chunkRef string) (*m
 	return &removed, rest, s.done(nil, "RemoveChunk", buildID, chunkRef)
 }
 
-func (s *fakeStore) RecordPRRolloutState(_ context.Context, chunkID, status string, rolloutState *pubsub.PRRolloutState) error {
+func (s *fakeStore) RecordPRRolloutState(_ context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.fault("RecordPRRolloutState", chunkID); err != nil {
@@ -404,7 +404,7 @@ func (s *fakeStore) IncrementChunkCIFailCount(_ context.Context, chunkID, banner
 
 // CompletePRDeployment completes a deploying chunk unless it or its build is
 // cancelled, or it failed without an attached PR.
-func (s *fakeStore) CompletePRDeployment(_ context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error {
+func (s *fakeStore) CompletePRDeployment(_ context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.fault("CompletePRDeployment", chunkID); err != nil {
@@ -427,7 +427,7 @@ func (s *fakeStore) CompletePRDeployment(_ context.Context, chunkID string, roll
 
 // MarkActionRepairDeployed returns an action chunk to running once its
 // repair PR deployed.
-func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, rolloutState *pubsub.PRRolloutState) error {
+func (s *fakeStore) MarkActionRepairDeployed(_ context.Context, chunkID string, rolloutState *prwire.PRRolloutState) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.fault("MarkActionRepairDeployed", chunkID); err != nil {

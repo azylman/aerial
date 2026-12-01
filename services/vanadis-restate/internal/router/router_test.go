@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/build"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -42,7 +43,7 @@ func TestRouterJournalLookupErrors(t *testing.T) {
 			}
 			prContext := mocks.NewMockContext(t)
 			restatetest.ObserveJournalCallback(t, prContext, tc.callbackErr, 0)
-			prErr := router.RoutePREvent(restate.WithMockContext(prContext), pubsub.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1})
+			prErr := router.RoutePREvent(restate.WithMockContext(prContext), prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 1})
 			dispatchContext := mocks.NewMockContext(t)
 			restatetest.ObserveJournalCallback(t, dispatchContext, tc.callbackErr, 0)
 			dispatchErr := router.RouteDispatchOutcome(restate.WithMockContext(dispatchContext), pubsub.DispatchOutcomeEvent{VanadisChunkID: "chunk"})
@@ -101,7 +102,7 @@ func TestBuildRouterService_InvokerWiring(t *testing.T) {
 			inv, ok := r.getInvoker(restate.WithMockContext(mc)).(restateBuildObjectInvoker)
 			require.True(t, ok)
 			ctx := context.Background()
-			require.NoError(t, inv.RoutePREvent(ctx, "b1", pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 1}))
+			require.NoError(t, inv.RoutePREvent(ctx, "b1", prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 1}))
 			require.NoError(t, inv.RouteDispatchOutcome(ctx, "b1", pubsub.DispatchOutcomeEvent{VanadisChunkID: "c1"}))
 			_, err := inv.RouteAttachPR(ctx, "b1", store.AttachChunkPRRequest{PRNumber: 1})
 			require.NoError(t, err)
@@ -127,7 +128,7 @@ type mockInvoker struct {
 	lastSteerReq         store.SteerChunkRequest
 }
 
-func (m *mockInvoker) RoutePREvent(_ context.Context, buildID string, _ pubsub.PRLifecycleEvent) error {
+func (m *mockInvoker) RoutePREvent(_ context.Context, buildID string, _ prwire.PRLifecycleEvent) error {
 	m.lastPRBuildID = buildID
 	m.prBuildIDs = append(m.prBuildIDs, buildID)
 	return nil
@@ -187,7 +188,7 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 	}
 	tests := []struct {
 		name            string
-		ev              pubsub.PRLifecycleEvent
+		ev              prwire.PRLifecycleEvent
 		db              *dbFixture
 		wantBuildID     string
 		wantBuildIDs    []string
@@ -195,12 +196,12 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 		wantErr         bool
 		wantMetric      float64
 	}{
-		{name: "empty repo", ev: pubsub.PRLifecycleEvent{Repo: "", PRNumber: 101}, db: &dbFixture{}, wantErr: true},
-		{name: "zero pr number", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 0}, db: &dbFixture{}, wantErr: true},
-		{name: "nil store is a no-op", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "opened"}},
-		{name: "typed nil store normalized to no-op", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "opened"}, db: &dbFixture{typedNil: true}},
+		{name: "empty repo", ev: prwire.PRLifecycleEvent{Repo: "", PRNumber: 101}, db: &dbFixture{}, wantErr: true},
+		{name: "zero pr number", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 0}, db: &dbFixture{}, wantErr: true},
+		{name: "nil store is a no-op", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "opened"}},
+		{name: "typed nil store normalized to no-op", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "opened"}, db: &dbFixture{typedNil: true}},
 		{
-			name: "primary lookup matched", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "synchronize"},
+			name: "primary lookup matched", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "synchronize"},
 			db: &dbFixture{
 				builds: []model.VanadisBuild{{ID: "b-matched"}},
 				chunks: []model.VanadisChunk{{BuildID: "b-matched", ID: "c1", PRNumber: 101}},
@@ -209,7 +210,7 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 		},
 		{
 			name: "multi-build fanout in deterministic order",
-			ev:   pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 110, Event: "synchronize"},
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 110, Event: "synchronize"},
 			db: &dbFixture{
 				builds: []model.VanadisBuild{
 					{ID: "b-beta", Status: "running"},
@@ -223,11 +224,11 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildIDs: []string{"b-alpha", "b-beta"},
 		},
 		{
-			name: "primary lookup error records metric", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "synchronize"},
+			name: "primary lookup error records metric", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 101, Event: "synchronize"},
 			db: &dbFixture{closed: true}, wantErr: true, wantMetric: 1,
 		},
 		{
-			name: "branch-based fallback resolution", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 102, Event: "opened", Branch: branchChunk},
+			name: "branch-based fallback resolution", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 102, Event: "opened", Branch: branchChunk},
 			db: &dbFixture{
 				builds: []model.VanadisBuild{{ID: "b-branch"}},
 				chunks: []model.VanadisChunk{{BuildID: "b-branch", ID: "chunk-1-router"}},
@@ -236,32 +237,32 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 		},
 		{
 			name:            "standalone pr opened on thread with active unattached chunk creates new build",
-			ev:              pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 103, Event: "opened", Branch: branchTS, TargetID: "thread-123"},
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 103, Event: "opened", Branch: branchTS, TargetID: "thread-123"},
 			db:              thread,
 			wantBuildPrefix: "build-",
 		},
 		{
-			name: "dependabot guard exclusion", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 104, Event: "opened", Branch: "refs/heads/dependabot/npm_and_yarn/foo", TargetID: "thread-123"},
+			name: "dependabot guard exclusion", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 104, Event: "opened", Branch: "refs/heads/dependabot/npm_and_yarn/foo", TargetID: "thread-123"},
 			db: thread,
 		},
 		{
-			name: "quiet guard exclusion", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 105, Event: "opened", Branch: "feat/something", TargetID: "thread-123", Quiet: true},
+			name: "quiet guard exclusion", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 105, Event: "opened", Branch: "feat/something", TargetID: "thread-123", Quiet: true},
 			db: thread,
 		},
 		{
-			name: "unmatched no-op routing", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 106, Event: "opened", Branch: "feat/something"},
+			name: "unmatched no-op routing", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 106, Event: "opened", Branch: "feat/something"},
 			db: &dbFixture{},
 		},
 		{
 			name:            "standalone pr event opened creates and routes to new build",
-			ev:              pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 109, Event: "opened", Branch: "feat/aerial-pr-t123456789012345678-012345"},
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 109, Event: "opened", Branch: "feat/aerial-pr-t123456789012345678-012345"},
 			db:              &dbFixture{},
 			wantBuildPrefix: "build-",
 		},
 		{
 			// An integer chunk id cannot compare against the branch chunk id,
 			// while the PR lookup (no matching rows) still succeeds.
-			name: "branch-based lookup error propagates", ev: pubsub.PRLifecycleEvent{Repo: "aerial", PRNumber: 107, Event: "opened", Branch: branchChunk},
+			name: "branch-based lookup error propagates", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 107, Event: "opened", Branch: branchChunk},
 			db:      &dbFixture{sabotage: `ALTER TABLE vanadis_chunks ALTER COLUMN id TYPE integer USING 0`},
 			wantErr: true, wantMetric: 1,
 		},

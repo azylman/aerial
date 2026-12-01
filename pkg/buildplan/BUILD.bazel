@@ -13,7 +13,7 @@ go_library(
     deps = [
         "//pkg/eriwire",
         "//pkg/progresscard",
-        "//pkg/pubsub",
+        "//pkg/prwire",
     ],
 )
 
@@ -27,6 +27,6 @@ go_test(
     embed = [":buildplan"],
     deps = [
         "//pkg/progresscard",
-        "//pkg/pubsub",
+        "//pkg/prwire",
     ],
 )
