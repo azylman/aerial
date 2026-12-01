@@ -31,10 +31,9 @@ awk -v mode="diff" -v filter="" -f "$COV_AWK" "$COV_FILE" \
 SANDBOX="$TMPDIR_TEST/repo"
 mkdir -p "$SANDBOX/scripts/lib" "$SANDBOX/docs" "$SANDBOX/pkg/a" "$SANDBOX/bin"
 cp "$REPO_ROOT/scripts/verify.sh" "$SANDBOX/scripts/verify.sh"
-cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"
-chmod +x "$SANDBOX/scripts/verify.sh"
-DISCOVER_LOG="$TMPDIR_TEST/discover.log"
-printf 'ensure_bazel_build_files() { :; }\ndiscover_go_services() { echo "called" >> "%s"; echo "pkg"; }\n' "$DISCOVER_LOG" > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
+cp "$COV_AWK" "$SANDBOX/scripts/lib/coverage-gate.awk"; cp "$REPO_ROOT/scripts/lib/gomod-scope.sh" "$SANDBOX/scripts/lib/gomod-scope.sh"; chmod +x "$SANDBOX/scripts/verify.sh"
+DISCOVER_LOG="$TMPDIR_TEST/discover.log"; ENSURE_LOG="$TMPDIR_TEST/ensure.log"
+printf 'ensure_bazel_build_files() { echo "called" >> "%s"; }\ndiscover_go_services() { echo "called" >> "%s"; echo "pkg"; }\n' "$ENSURE_LOG" "$DISCOVER_LOG" > "$SANDBOX/scripts/lib/hermetic-go-env.sh"
 
 BAZEL_LOG="$TMPDIR_TEST/bazel.log"
 printf '#!/usr/bin/env bash\necho "$*" >> "%s"\n[ "${FAIL_BAZEL_QUERY:-0}" = "1" ] && [ "${1:-}" = "query" ] && exit 1\nexit 0\n' "$BAZEL_LOG" > "$SANDBOX/bin/bazel"
@@ -54,9 +53,9 @@ git -C "$SANDBOX" add docs/README.md && git -C "$SANDBOX" commit -q -m "docs onl
 ! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --base 2>/dev/null \
     && pass "verify.sh rejects --base without ref" || fail "should reject --base without ref"
 
-: > "$BAZEL_LOG"
+: > "$BAZEL_LOG"; : > "$ENSURE_LOG"
 PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null
-[ ! -s "$BAZEL_LOG" ] && pass "verify.sh --tests-only skips bazel on docs-only diff" || fail "unexpected bazel call"
+[ ! -s "$BAZEL_LOG" ] && [ ! -s "$ENSURE_LOG" ] && pass "verify.sh --tests-only skips bazel and gazelle on docs-only diff" || fail "unexpected bazel or gazelle call"
 
 : > "$BAZEL_LOG"; : > "$DISCOVER_LOG"
 PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --lint-only --base HEAD~1 >/dev/null
@@ -92,8 +91,8 @@ mkdir -p "$SANDBOX/testdata" && echo "{}" > "$SANDBOX/testdata/f.json" && git -C
 ! PATH="$SANDBOX/bin:$PATH" "$SANDBOX/scripts/verify.sh" --tests-only --base HEAD~1 >/dev/null 2>&1 \
     && pass "verify.sh trigger path enforces full coverage floor" || fail "trigger path must enforce full coverage floor"
 
-# 3-4. check-deadcode.sh, parallel lint, and scoped buildifier tests
 # shellcheck source=scripts/lib/test-verify-lint.sh
 . "$REPO_ROOT/scripts/lib/test-verify-lint.sh"
-
+# shellcheck source=scripts/lib/test-verify-gomod.sh
+. "$REPO_ROOT/scripts/lib/test-verify-gomod.sh"
 echo "✅ All test-verify.sh checks passed."

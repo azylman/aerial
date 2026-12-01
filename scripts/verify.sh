@@ -2,8 +2,7 @@
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" && cd "$REPO_ROOT"
 export PATH="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin:$HOME/go/bin:${GOPATH:-$HOME/go}/bin:$PATH"
-. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh" && ensure_bazel_build_files "$REPO_ROOT"
-
+. "$REPO_ROOT/scripts/lib/hermetic-go-env.sh"; [ -f "$REPO_ROOT/scripts/lib/gomod-scope.sh" ] && . "$REPO_ROOT/scripts/lib/gomod-scope.sh"
 MODE="full"; BASE_REF=""; LINT_ONLY=0; TESTS_ONLY=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -23,6 +22,8 @@ elif [ "$MODE" = "diff" ]; then
     if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1 && CHANGED_FILES=$(git diff --no-renames --name-only "${BASE_REF}...HEAD" 2>/dev/null); then :
     else echo "⚠️ [Aerial Verify] Cannot diff against '$BASE_REF'; falling back to full mode." >&2; MODE="full"; fi
 fi
+NEEDS_BAZEL=0
+if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(\.go$|^go\.(mod|sum)$|^MODULE\.bazel|\.(bazel|bzl)$|^(build|scripts|testdata|images|web/theme|services|mcp|pkg|evals|rules|\.agents|\.github)/|^\.bazel(rc|version)$|^\.golangci\.ya?ml$)'; then NEEDS_BAZEL=1; ensure_bazel_build_files "$REPO_ROOT"; fi
 if [ "$RUN_LINT" -eq 1 ]; then
     if [ "$MODE" = "full" ]; then
         unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
@@ -39,18 +40,17 @@ if [ "$RUN_LINT" -eq 1 ]; then
         if [ "$MODE" = "full" ]; then bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true); [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
         else bzl_files=(); while IFS= read -r f; do case "$f" in *.bazel|*.bzl) [ -f "$f" ] && bzl_files+=("$f") ;; esac; done < <(printf '%s\n%s\n' "$CHANGED_FILES" "$(git diff --name-only -- '*.bazel' '*.bzl' 2>/dev/null || true)" | sort -u); [ ${#bzl_files[@]} -gt 0 ] && buildifier -mode=check -lint=warn "${bzl_files[@]}"; fi
     fi
-    for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
-        [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "🚨 [Aerial Verify] $f exceeds 23040 bytes" >&2; exit 1; }
-    done
+    for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "🚨 [Aerial Verify] $f exceeds 23040 bytes" >&2; exit 1; }; done
     [ -x scripts/check-cnpg-immutability.sh ] && ./scripts/check-cnpg-immutability.sh "$REPO_ROOT"
-    bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
+    [ "$NEEDS_BAZEL" -eq 1 ] && bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 fi
-COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""
-if [ "$MODE" = "full" ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^go\.(mod|sum)$|^build/|^MODULE\.bazel|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
+COV_MODE="$MODE"; TARGET_PKGS=""; MODS=""; LINT_ARGS=""; SH_TESTS=""; TEST_TARGETS=""; GOMOD_FORCE_FULL=0; GOMOD_BAZEL_PKGS=()
+[ "$MODE" != "full" ] && declare -F resolve_gomod_scope >/dev/null && resolve_gomod_scope "$MODE" "$BASE_REF" "$CHANGED_FILES"
+if [ "$MODE" = "full" ] || [ "$GOMOD_FORCE_FULL" -eq 1 ] || echo "$CHANGED_FILES" | grep -q -E '(^\.golangci\.ya?ml|^scripts/|^build/|^\.github/|^\.bazelrc$|^\.bazelversion$|^BUILD\.bazel$|^rules/|^\.agents/|^testdata/)'; then
     COV_MODE="full"; [ "$RUN_LINT" -eq 1 ] && { MODS=$(discover_go_services); LINT_ARGS=$(for m in $MODS; do printf './%s/... ' "$m"; done); }
     [ "$RUN_TESTS" -eq 1 ] && { SH_TESTS=$(bazel query "kind('sh_test rule', //...)"); TEST_TARGETS=$(bazel query "kind('go_test rule', //...)"); }
 else
-    b_pkgs=()
+    b_pkgs=("${GOMOD_BAZEL_PKGS[@]}")
     for f in $CHANGED_FILES; do
         case "$f" in *.go) TARGET_PKGS="$TARGET_PKGS $(dirname "$f")" ;; esac
         d=$(dirname "$f")
