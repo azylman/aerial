@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -370,11 +370,11 @@ func checklistRowStage(status ChecklistStatus) progresscard.Stage {
 func checklistWireStage(status ChecklistStatus) string {
 	switch status {
 	case ChecklistStatusCompleted:
-		return eriwire.CardStageDone
+		return cardwire.CardStageDone
 	case ChecklistStatusInProgress:
-		return eriwire.CardStageInProgress
+		return cardwire.CardStageInProgress
 	default:
-		return eriwire.CardStagePending
+		return cardwire.CardStagePending
 	}
 }
 
@@ -407,7 +407,7 @@ func activeChecklistStepIndex(items []ChecklistItem) int {
 	return targetIdx
 }
 
-func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwire.UpsertCardRequest {
+func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardwire.UpsertCardRequest {
 	doneCount := 0
 	for _, item := range u.items {
 		if item.Status == ChecklistStatusCompleted {
@@ -423,7 +423,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 	}
 	activeIdx := activeChecklistStepIndex(u.items)
 
-	steps := make([]eriwire.UpsertCardStep, 0, len(u.items))
+	steps := make([]cardwire.UpsertCardStep, 0, len(u.items))
 	for i, item := range u.items {
 		var startedAt, completedAt *time.Time
 		if !item.StartedAt.IsZero() {
@@ -434,7 +434,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 			t := item.CompletedAt
 			completedAt = &t
 		}
-		step := eriwire.UpsertCardStep{
+		step := cardwire.UpsertCardStep{
 			StepKey:     fmt.Sprintf("prep:%d", i),
 			Position:    i,
 			Stage:       checklistWireStage(item.Status),
@@ -490,7 +490,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 		completedAt = &c
 	}
 
-	return eriwire.UpsertCardRequest{
+	return cardwire.UpsertCardRequest{
 		Agent:           u.agent,
 		ChannelID:       u.channelID,
 		Header:          "### " + title,
@@ -504,7 +504,7 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) eriwi
 	}
 }
 
-func (u *ChecklistUpdater) syncCardUpsert(req eriwire.UpsertCardRequest, finished bool) error {
+func (u *ChecklistUpdater) syncCardUpsert(req cardwire.UpsertCardRequest, finished bool) error {
 	u.mu.Lock()
 	client := u.client
 	cardKey := u.cardKey
@@ -651,7 +651,7 @@ func (u *ChecklistUpdater) syncActiveStepLines(parentCtx context.Context) {
 
 	ctx, cancel := context.WithTimeout(parentCtx, checklistCardSyncTimeout)
 	defer cancel()
-	resp, err := client.PatchCardStep(ctx, cardKey, stepKey, eriwire.PatchCardStepRequest{
+	resp, err := client.PatchCardStep(ctx, cardKey, stepKey, cardwire.PatchCardStepRequest{
 		ProseLine: &prose,
 		ToolLine:  &tool,
 		Source:    checklistCardSource,
@@ -877,7 +877,7 @@ func (u *ChecklistUpdater) StopWithoutFinalize() *ChecklistSnapshot {
 		empty := ""
 		ctx, cancel := context.WithTimeout(context.Background(), checklistCardSyncTimeout)
 		defer cancel()
-		if _, err := client.PatchCardStep(ctx, cardKey, fmt.Sprintf("prep:%d", activeIdx), eriwire.PatchCardStepRequest{
+		if _, err := client.PatchCardStep(ctx, cardKey, fmt.Sprintf("prep:%d", activeIdx), cardwire.PatchCardStepRequest{
 			ProseLine: &empty,
 			ToolLine:  &empty,
 			Source:    checklistCardSource,
@@ -911,7 +911,7 @@ func (u *ChecklistUpdater) FlushAndStop(outcome ChecklistOutcome) {
 	u.fallbackStatusLine = ""
 	u.toolLatchUntil = time.Time{}
 	active := u.active
-	var req eriwire.UpsertCardRequest
+	var req cardwire.UpsertCardRequest
 	if active {
 		req = u.buildUpsertCardRequestLocked(false)
 	}

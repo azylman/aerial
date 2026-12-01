@@ -19,6 +19,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -65,7 +66,7 @@ func LoadConfigFromEnv() (Config, error) {
 		healthPort = "4028"
 	}
 
-	dsn, err := httpkit.BuildPostgresDSN(os.Getenv, "aerial")
+	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
 	}
@@ -238,6 +239,7 @@ type appOptions struct {
 	llmFn                  runner.LLMFunc
 	appConfig              *config.Config
 	discordSessionHydrator func(context.Context, *discordgo.Session, discord.HydrateOptions) func()
+	bazelDownloaderCfgPath *string
 }
 
 func startUsagePoller(ctx context.Context, cur *config.ConfigData, ephemeralHome, discordHome string, envVars []string) {
@@ -273,6 +275,7 @@ type agentPoolsBundle struct {
 	allPools      []runner.AgentPool
 	ephemeralHome string
 	discordHome   string
+	voiceHome     string
 	poolEnv       []string
 }
 
@@ -345,7 +348,10 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "medium"}] = dMedium
 	discordPools[queue.PoolKey{Ephemeral: false, Effort: "low"}] = dLow
 
-	ephemUnderlying := runner.NewUnifiedProcessPool(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}), spawner)
+	ephemCfg := basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"})
+	// Fixed 2-worker pool: idle eviction was meant for per-thread discord pools, not this bounded set.
+	ephemCfg.DisableIdleEviction = true
+	ephemUnderlying := runner.NewUnifiedProcessPool(ephemCfg, spawner)
 	ephemeralPool := runner.NewInterchangeablePool(ephemUnderlying, runner.InterchangeablePoolConfig{
 		WorkerCount:    len(basePoolCfg(ephemeralHome, lowEffortModel, []string{"ephemeral:worker-0", "ephemeral:worker-1"}).PrewarmedTargets),
 		KeyPrefix:      "ephemeral:worker",
@@ -369,6 +375,7 @@ func initializeAgentPools(appCfg *config.Config, cur *config.ConfigData, cfg Con
 		allPools:      allPools,
 		ephemeralHome: ephemeralHome,
 		discordHome:   discordHome,
+		voiceHome:     voiceHome,
 		poolEnv:       poolEnv,
 	}
 }
@@ -422,6 +429,87 @@ func wireOutboundIntegrations(
 			if cErr := bus.Close(); cErr != nil {
 				log.Printf("[eri-restate] Warning closing event bus: %v", cErr)
 			}
+		}
+	}
+}
+
+const defaultBazelDownloaderCfgPath = "/etc/bazel-downloader.cfg"
+
+// ensureBazelDownloaderConfig appends Bazel's loopback GHCR downloader config to
+// <homeDir>/.bazelrc when downloaderCfgPath exists and <dockerConfigDir>/config.json is absent.
+func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath string) error {
+	homeDir = strings.TrimSpace(homeDir)
+	downloaderCfgPath = strings.TrimSpace(downloaderCfgPath)
+	if homeDir == "" {
+		return nil
+	}
+	if _, err := os.Stat(downloaderCfgPath); err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("stat downloader config %s: %w", downloaderCfgPath, err)
+	}
+	dockerConfigDir = strings.TrimSpace(dockerConfigDir)
+	if dockerConfigDir == "" {
+		dockerConfigDir = filepath.Join(homeDir, ".docker")
+	}
+	if _, err := os.Stat(filepath.Join(dockerConfigDir, "config.json")); err == nil {
+		return nil
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat docker config: %w", err)
+	}
+
+	if err := os.MkdirAll(homeDir, 0o755); err != nil {
+		return fmt.Errorf("create home dir %s: %w", homeDir, err)
+	}
+	bazelrcPath := filepath.Join(homeDir, ".bazelrc")
+	line := "common --downloader_config=" + downloaderCfgPath
+
+	existing, err := os.ReadFile(bazelrcPath)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("read %s: %w", bazelrcPath, err)
+	}
+	for l := range strings.SplitSeq(string(existing), "\n") {
+		if strings.TrimSpace(l) == line {
+			return nil
+		}
+	}
+
+	prefix := ""
+	if len(existing) > 0 && existing[len(existing)-1] != '\n' {
+		prefix = "\n"
+	}
+	existing = append(existing, []byte(prefix+line+"\n")...)
+	if err := os.WriteFile(bazelrcPath, existing, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", bazelrcPath, err)
+	}
+	return nil
+}
+
+func configureBazelDownloader(getenv func(string) string, overrideCfgPath *string, extraHomes ...string) {
+	downloaderCfgPath := defaultBazelDownloaderCfgPath
+	if overrideCfgPath != nil {
+		downloaderCfgPath = *overrideCfgPath
+	}
+	if downloaderCfgPath == "" {
+		return
+	}
+	dockerConfigDir := getenv("DOCKER_CONFIG")
+	homeDir := strings.TrimSpace(getenv("HOME"))
+	if homeDir == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			homeDir = h
+		}
+	}
+	homes := make([]string, 0, 1+len(extraHomes))
+	homes = append(homes, homeDir)
+	homes = append(homes, extraHomes...)
+	for _, h := range homes {
+		if strings.TrimSpace(h) == "" {
+			continue
+		}
+		if err := ensureBazelDownloaderConfig(h, dockerConfigDir, downloaderCfgPath); err != nil {
+			log.Printf("[eri-restate] Warning configuring bazel downloader for %s: %v", h, err)
 		}
 	}
 }
@@ -491,6 +579,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		}
 	}()
 	pools := initializeAgentPools(appCfg, cur, cfg, sessionMgr, appOpts.processSpawner, ambientResolver)
+	configureBazelDownloader(os.Getenv, appOpts.bazelDownloaderCfgPath, pools.discordHome, pools.ephemeralHome, pools.voiceHome)
 	defer func() {
 		for _, p := range pools.allPools {
 			if cErr := p.Close(); cErr != nil {

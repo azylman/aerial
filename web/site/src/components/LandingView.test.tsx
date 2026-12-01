@@ -1,5 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseRouteHash } from '../App';
+import { HANDBOOK_CHAPTERS } from '../data/chapters';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import { GlassBoxShowcase } from './GlassBoxShowcase';
@@ -9,6 +11,7 @@ import {
   HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
+  SecuritySection,
 } from './LandingView';
 import { QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
@@ -41,6 +44,7 @@ describe('LandingView Component', () => {
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
+    expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-showcase')).getByTestId('glassbox-showcase')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
@@ -196,6 +200,33 @@ describe('FactoryStepper Component', () => {
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
+  });
+});
+
+describe('SecuritySection Component', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('resolves all rendered card links and handbook CTA to valid handbook chapters and sections', () => {
+    render(<SecuritySection />);
+
+    const cardLinks = screen.getAllByRole('link', { name: /Read specification/i });
+    expect(cardLinks.length).toBeGreaterThan(0);
+
+    for (const link of cardLinks) {
+      const route = parseRouteHash(link.getAttribute('href') ?? '');
+      expect(route.view).toBe('docs');
+      const chapter = HANDBOOK_CHAPTERS.find((ch) => ch.id === route.chapterId);
+      expect(chapter).toBeDefined();
+      expect(route.sectionId).toBeDefined();
+      expect(chapter?.sections.some((sec) => sec.id === route.sectionId)).toBe(true);
+    }
+
+    const cta = screen.getByTestId('security-handbook-cta');
+    const ctaRoute = parseRouteHash(cta.getAttribute('href') ?? '');
+    expect(ctaRoute.view).toBe('docs');
+    expect(HANDBOOK_CHAPTERS.some((ch) => ch.id === ctaRoute.chapterId)).toBe(true);
   });
 });
 

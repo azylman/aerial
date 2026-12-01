@@ -44,6 +44,10 @@ type PoolConfig struct {
 	// MCPProxyPort is eri's HTTP port when MCP tracing is enabled ("" when disabled); daemons
 	// then get ERI_DAEMON_ID and ERI_HOOK_ENDPOINT so the loopback MCP proxy can find their turn.
 	MCPProxyPort string
+	// DisableIdleEviction keeps pre-warmed daemons alive indefinitely instead of
+	// reaping them after MaxIdle. Use for fixed-size pools (e.g. ephemeral workers)
+	// where the target set is bounded; leave false for per-thread pools.
+	DisableIdleEviction bool
 }
 
 // poolSeq numbers pools so daemon IDs stay unique across pools sharing a runtime home and key.
@@ -79,10 +83,12 @@ var (
 // DefaultMaxIdle is the default maximum idle duration for unleased pre-warmed daemons before eviction.
 const DefaultMaxIdle = 15 * time.Minute
 
-// ErrPoolDraining is returned by AcquireLease and ExecuteEphemeral once BeginDrain
-// has latched. It is retryable by design: never wrap it with restate.ToTerminalError
-// and never map it to 409/412 (see services/eri/pkg/queue/turn_contract.go), so the
-// new primary can resume the same sessions.
+// ErrPoolDraining is returned by ExecuteEphemeral once BeginDrain has latched.
+// AcquireLease remains open so Restate-pinned in-flight turns can finish and
+// evict on Release. It is retryable by design: never wrap it with
+// restate.ToTerminalError and never map it to 409/412 (see
+// services/eri/pkg/queue/turn_contract.go), so the new primary can resume the
+// same sessions.
 var ErrPoolDraining = errors.New("unified process pool is draining")
 
 // Draining reports whether BeginDrain has latched on this pool.
@@ -90,11 +96,12 @@ func (p *UnifiedProcessPool) Draining() bool {
 	return p != nil && p.draining.Load()
 }
 
-// BeginDrain irreversibly (CompareAndSwap) moves the pool into drain mode: new leases
-// and ephemeral spawns are refused, pre-warming stops, and every daemon with zero
+// BeginDrain irreversibly (CompareAndSwap) moves the pool into drain mode:
+// ephemeral spawns are refused, pre-warming stops, and every daemon with zero
 // in-flight turns that is not holding a target lock is evicted after unlocking,
 // reusing the reapIdlePrewarmedDaemons eligibility via closeEvictedEntries.
-// Daemons backing in-flight turns are untouched; their leases evict on Release.
+// AcquireLease remains open for Restate-pinned in-flight turns, and leased
+// daemons evict on Release without calling OnSessionRotated.
 func (p *UnifiedProcessPool) BeginDrain() {
 	if p == nil {
 		return
@@ -153,6 +160,9 @@ func NewUnifiedProcessPool(cfg PoolConfig, spawner DaemonSpawner) *UnifiedProces
 }
 
 func (p *UnifiedProcessPool) startWatchdogLoop() {
+	if p.cfg.DisableIdleEviction {
+		return
+	}
 	p.watchdogOnce.Do(func() {
 		p.watchdogWg.Go(func() {
 			ticker := time.NewTicker(p.cfg.WatchdogInterval)
@@ -172,6 +182,9 @@ func (p *UnifiedProcessPool) startWatchdogLoop() {
 // reapIdlePrewarmedDaemons evicts and terminates unleased daemons whose idle duration exceeds MaxIdle.
 // Active leased daemons (holding a target lock or running turns) are kept untouched.
 func (p *UnifiedProcessPool) reapIdlePrewarmedDaemons() {
+	if p.cfg.DisableIdleEviction {
+		return
+	}
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()
@@ -1156,17 +1169,10 @@ func (p *UnifiedProcessPool) AcquireLease(ctx context.Context, targetKey string)
 	if trimmedKey == "" {
 		return nil, errors.New("targetKey cannot be empty")
 	}
-	if p.Draining() {
-		return nil, ErrPoolDraining
-	}
 
 	tl, err := p.acquireTargetLock(ctx, trimmedKey)
 	if err != nil {
 		return nil, err
-	}
-	if p.Draining() {
-		p.releaseTargetLock(trimmedKey, tl)
-		return nil, ErrPoolDraining
 	}
 
 	rec := p.resolveTargetSessionRecord(ctx, trimmedKey)

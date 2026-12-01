@@ -1,0 +1,50 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "guard",
+    srcs = [
+        "batch.go",
+        "commit.go",
+        "egress.go",
+        "guard.go",
+        "livestate.go",
+        "logsql.go",
+        "payload.go",
+        "pushscan.go",
+        "schedule.go",
+        "search.go",
+        "share.go",
+        "sql.go",
+        "steer.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/guard",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/sanitizer",
+        "//pkg/strutil",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+    ],
+)
+
+go_test(
+    name = "guard_test",
+    srcs = [
+        "batch_test.go",
+        "commit_test.go",
+        "egress_test.go",
+        "goleak_test.go",
+        "guard_test.go",
+        "livestate_test.go",
+        "pushscan_test.go",
+        "search_test.go",
+        "trace_announcement_test.go",
+    ],
+    embed = [":guard"],
+    deps = [
+        "//pkg/sanitizer",
+        "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

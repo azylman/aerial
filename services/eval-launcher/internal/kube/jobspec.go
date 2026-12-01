@@ -22,7 +22,12 @@ const (
 	runnerServiceAccount = "eval-runner"
 	ghcrPullSecretName   = "ghcr-creds"
 	runnerContainerName  = "runner"
+	engineAgy            = "agy"
 	engineCodex          = "codex"
+	agyAuthSecretKey     = "ANTIGRAVITY_OAUTH_TOKEN"
+	agyAuthMountDir      = "/secrets"
+	agyAuthFilename      = "antigravity-oauth-token"
+	agyAuthFilePath      = agyAuthMountDir + "/" + agyAuthFilename
 	volumeShare          = "share"
 	postgresDBName       = "pulse"
 	restateDataDir       = "/restate-data"
@@ -45,7 +50,6 @@ const (
 )
 
 var engineSecretKey = map[string]string{
-	"agy":    "GEMINI_API_KEY",
 	"claude": "CLAUDE_CODE_OAUTH_TOKEN",
 	"muse":   "MUSE_API_KEY",
 }
@@ -136,6 +140,14 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 		})
 		volumes = append(volumes, hostPathVolume("codex-auth", cfg.CodexHostPath, corev1.HostPathDirectory))
 	}
+	if req.Engine == engineAgy {
+		runnerMounts = append(runnerMounts, corev1.VolumeMount{
+			Name:      "agy-auth",
+			MountPath: agyAuthMountDir,
+			ReadOnly:  true,
+		})
+		volumes = append(volumes, secretFileVolume("agy-auth", cfg.AuthSecretName, agyAuthSecretKey, agyAuthFilename))
+	}
 
 	var nodeSelector map[string]string
 	if cfg.NodeHostname != "" {
@@ -175,7 +187,7 @@ func BuildEvalJob(cfg JobTemplateConfig, req model.RunRequest) (*batchv1.Job, er
 					NodeSelector: nodeSelector,
 					InitContainers: []corev1.Container{
 						buildArtifactsInitContainer(cfg),
-						buildGitSyncInitContainer(cfg),
+						buildGitSyncInitContainer(cfg, req.GitRef),
 						buildPostgresSidecar(),
 						buildNATSSidecar(),
 						buildRestateSidecar(),
@@ -228,6 +240,9 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 	}
 	if req.Engine == engineCodex {
 		evalArgs = append(evalArgs, "--auth-rw-dir", "/data/codex")
+	}
+	if req.Engine == engineAgy {
+		evalArgs = append(evalArgs, "--auth-file", agyAuthFilePath)
 	}
 
 	if req.Grader == "" {
@@ -285,13 +300,17 @@ func buildArtifactsInitContainer(cfg JobTemplateConfig) corev1.Container {
 	}
 }
 
-func buildGitSyncInitContainer(cfg JobTemplateConfig) corev1.Container {
+func buildGitSyncInitContainer(cfg JobTemplateConfig, gitRef string) corev1.Container {
+	ref := gitRef
+	if ref == "" {
+		ref = "main"
+	}
 	return corev1.Container{
 		Name:  "git-sync-aerial",
 		Image: gitSyncImage,
 		Args: []string{
 			"--repo=" + cfg.AerialRepoURL,
-			"--ref=main",
+			"--ref=" + ref,
 			"--root=/share/.sync/aerial",
 			"--link=/share/aerial",
 			"--one-time",
@@ -326,6 +345,20 @@ func hostPathVolume(name, path string, typ corev1.HostPathType) corev1.Volume {
 	return v
 }
 
+func secretFileVolume(name, secretName, key, path string) corev1.Volume {
+	mode := int32(0o400)
+	var v corev1.Volume
+	v.Name = name
+	v.Secret = &corev1.SecretVolumeSource{
+		SecretName:  secretName,
+		DefaultMode: &mode,
+		Items: []corev1.KeyToPath{
+			{Key: key, Path: path},
+		},
+	}
+	return v
+}
+
 func buildPostgresSidecar() corev1.Container {
 	always := corev1.ContainerRestartPolicyAlways
 	pgUID := int64(26)
@@ -342,12 +375,15 @@ func buildPostgresSidecar() corev1.Container {
 			`if [ ! -s "$PGDATA/PG_VERSION" ]; then
   initdb -D "$PGDATA" --username=postgres --auth-local=trust --auth-host=scram-sha-256
   echo "host all all 127.0.0.1/32 scram-sha-256" >> "$PGDATA/pg_hba.conf"
-  pg_ctl -D "$PGDATA" -o "-c listen_addresses=''" -w start
-  psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE USER pulse WITH SUPERUSER PASSWORD 'pulse';"
-  psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE pulse OWNER pulse;"
-  pg_ctl -D "$PGDATA" -m fast -w stop
 fi
-exec postgres -D "$PGDATA" -c listen_addresses='127.0.0.1'`,
+if [ ! -f "$PGDATA/.initialized" ]; then
+  pg_ctl -D "$PGDATA" -o "-c listen_addresses='' -c unix_socket_directories='/tmp'" -w start
+  psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_roles WHERE rolname = 'pulse'" | grep -q 1 || psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -c "CREATE USER pulse WITH SUPERUSER PASSWORD 'pulse';"
+  psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -tc "SELECT 1 FROM pg_database WHERE datname = 'pulse'" | grep -q 1 || psql -h /tmp -U postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE pulse OWNER pulse;"
+  pg_ctl -D "$PGDATA" -m fast -w stop
+  touch "$PGDATA/.initialized"
+fi
+exec postgres -D "$PGDATA" -c listen_addresses='127.0.0.1' -c unix_socket_directories='/tmp'`,
 		},
 		Env: []corev1.EnvVar{
 			{Name: "POSTGRES_DB", Value: postgresDBName},

@@ -1,0 +1,26 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "store",
+    srcs = [
+        "search.go",
+        "vikunja.go",
+    ],
+    importpath = "github.com/azylman/aerial/mcp/docket-mcp/internal/store",
+    visibility = ["//mcp/docket-mcp:__subpackages__"],
+    deps = [
+        "//mcp/docket-mcp/internal/config",
+        "@com_github_pgvector_pgvector_go//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "store_test",
+    srcs = [
+        "search_test.go",
+        "vikunja_test.go",
+    ],
+    embed = [":store"],
+    deps = ["//mcp/docket-mcp/internal/config"],
+)

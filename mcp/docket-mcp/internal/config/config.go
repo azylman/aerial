@@ -16,6 +16,7 @@ import (
 	"github.com/azylman/aerial/pkg/docketwire"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/ollama"
+	"github.com/azylman/aerial/pkg/pgutil"
 )
 
 const (
@@ -162,7 +163,7 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) error {
 			cfg.DefaultProjectID = pid
 		}
 	}
-	dsn, err := httpkit.BuildPostgresDSN(getenv, "docket")
+	dsn, err := pgutil.BuildPostgresDSN(getenv, "docket")
 	if err != nil {
 		return err
 	}

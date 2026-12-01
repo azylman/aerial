@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "config",
+    srcs = [
+        "config.go",
+        "policy.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/config",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//pkg/pgutil",
+        "//pkg/sanitizer",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "config_test",
+    srcs = [
+        "config_features_test.go",
+        "config_test.go",
+        "config_turn_timeout_test.go",
+        "goleak_test.go",
+        "restate_admin_url_test.go",
+    ],
+    embed = [":config"],
+    deps = [
+        "//pkg/sanitizer",
+        "@in_gopkg_yaml_v3//:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)

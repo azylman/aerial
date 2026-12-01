@@ -1,0 +1,33 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "docket-mcp_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/mcp/docket-mcp",
+    visibility = ["//visibility:private"],
+    deps = [
+        "//mcp/docket-mcp/internal/config",
+        "//mcp/docket-mcp/internal/server",
+        "//pkg/tracing",
+    ],
+)
+
+go_binary(
+    name = "docket-mcp",
+    embed = [":docket-mcp_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "docket-mcp_test",
+    srcs = [
+        "goleak_test.go",
+        "main_test.go",
+    ],
+    embed = [":docket-mcp_lib"],
+    deps = [
+        "//mcp/docket-mcp/internal/config",
+        "//pkg/hermetictest",
+    ],
+)

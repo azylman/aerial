@@ -47,6 +47,28 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 7200,
 			},
 		},
+		{
+			name: "valid eval branch git_ref",
+			req: model.RunRequest{
+				RunID:          "run-2026-04",
+				Engine:         "muse",
+				Mode:           "treatment",
+				Spec:           "evals/specs/pulse/requirements.md",
+				GitRef:         "eval/skill-opt/round-1_a",
+				TimeoutSeconds: 600,
+			},
+		},
+		{
+			name: "valid 40-char hex sha git_ref",
+			req: model.RunRequest{
+				RunID:          "run-2026-05",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/pulse/requirements.md",
+				GitRef:         "0123456789abcdef0123456789abcdef01234567",
+				TimeoutSeconds: 600,
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -121,6 +143,38 @@ func TestRunRequestValidate_Invalid(t *testing.T) {
 		{
 			name: "timeout above maximum",
 			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", TimeoutSeconds: 7201},
+		},
+		{
+			name: "git_ref non-eval branch main",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "main", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref traversal",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "../evil", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref double dot in eval branch",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "eval/foo..bar", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref trailing slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "eval/foo/", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref double slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "eval/foo//bar", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref trailing dot",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "eval/foo.", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref flag injection",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "--repo=https://evil.example/repo.git", TimeoutSeconds: 600},
+		},
+		{
+			name: "git_ref uppercase sha",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/requirements.md", GitRef: "0123456789ABCDEF0123456789ABCDEF01234567", TimeoutSeconds: 600},
 		},
 	}
 

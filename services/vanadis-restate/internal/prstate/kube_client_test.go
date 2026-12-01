@@ -372,3 +372,15 @@ func TestKubeClientTransportErrorRedactsReceiverURL(t *testing.T) {
 		})
 	}
 }
+
+func TestKubeClientReceiverStatusErrorRedactsReceiverURL(t *testing.T) {
+	t.Parallel()
+	secret := "s3cr3t-receiver-token"
+	srv := newKubeServerOnly(t, map[string][]int{"POST /hook/" + secret: {500}})
+	receiver := srv.URL + "/hook/" + secret
+	kerr := NewKubeClient(srv.Client(), "", "", "", receiver).DispatchGitPush(context.Background(), GitPushRequest{Repo: "azylman/aerial", Ref: "refs/heads/main", Commit: "m1"})
+	require.NotNil(t, kerr)
+	require.Equal(t, 500, kerr.Status)
+	require.True(t, kerr.Retryable())
+	require.NotContains(t, kerr.Error(), secret)
+}

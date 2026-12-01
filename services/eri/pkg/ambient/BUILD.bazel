@@ -1,0 +1,34 @@
+load("@rules_go//go:def.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "ambient",
+    srcs = [
+        "provider.go",
+        "resolver.go",
+    ],
+    importpath = "github.com/azylman/aerial/services/eri/pkg/ambient",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//services/eri/pkg/config",
+        "//services/eri/pkg/mcp",
+        "@org_golang_x_sync//errgroup:go_default_library",
+        "@org_golang_x_sync//singleflight:go_default_library",
+    ],
+)
+
+go_test(
+    name = "ambient_test",
+    srcs = [
+        "goleak_test.go",
+        "provider_test.go",
+        "resolver_test.go",
+    ],
+    embed = [":ambient"],
+    deps = [
+        "//services/eri/pkg/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
+)
