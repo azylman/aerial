@@ -26,7 +26,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/dispatch"
@@ -272,7 +272,7 @@ func (s *HaroSchedule) Arm(ctx restate.ObjectContext, req ArmRequest) (restate.V
 		return restate.Void{}, err
 	}
 
-	loaded, err := restateingress.RunInSpan(ctx, "haro.schedule.arm", func(stepCtx context.Context, rc restate.RunContext) (ScheduleRow, error) {
+	loaded, err := restatekit.RunInSpan(ctx, "haro.schedule.arm", func(stepCtx context.Context, rc restate.RunContext) (ScheduleRow, error) {
 		return withStoreTimeout(stepCtx, func(c context.Context) (ScheduleRow, error) {
 			return s.loadScheduleRow(c, scheduleID, req.ScheduleType)
 		})
@@ -336,7 +336,7 @@ func (s *HaroSchedule) Fire(ctx restate.ObjectContext, req FireRequest) (restate
 	runID := deterministicScheduleRunID(schedType, scheduleID, dueAt)
 
 	// Step 2: dispatch-turn
-	dispatchRes, err := restateingress.RunInSpan(ctx, "haro.schedule.fire", func(stepCtx context.Context, rc restate.RunContext) (DispatchStepResult, error) {
+	dispatchRes, err := restatekit.RunInSpan(ctx, "haro.schedule.fire", func(stepCtx context.Context, rc restate.RunContext) (DispatchStepResult, error) {
 		now := s.now()
 		if model.IsScheduleStale(dueAt, now, 24*time.Hour) {
 			log.Printf("[Haro Schedule] Schedule %s (%s) is stale (>24h overdue: due %s, now %s). Skipping dispatch.",
@@ -635,7 +635,7 @@ func (t *Ticker) SetRestateConfig(port, ingressURL, adminURL, advertiseURL strin
 
 // RegisterDeployment registers advertiseURL with the Restate admin deployments endpoint.
 func RegisterDeployment(ctx context.Context, adminURL, advertiseURL string, client *http.Client) error {
-	return restateingress.RegisterDeployment(ctx, client, adminURL, advertiseURL)
+	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
 }
 
 // scheduleArm is one schedule tick the startup backfill arms.
@@ -801,7 +801,7 @@ func (t *Ticker) startRestateServer(ctx context.Context, port string) (chan erro
 		return nil, fmt.Errorf("create restate handler: %w", err)
 	}
 
-	_, _, errChan, err := restateingress.StartServer(ctx, ":"+port, h)
+	_, _, errChan, err := restatekit.StartServer(ctx, ":"+port, h)
 	if err != nil {
 		return nil, fmt.Errorf("listen on restate port %s: %w", port, err)
 	}

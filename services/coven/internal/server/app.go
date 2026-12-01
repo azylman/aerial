@@ -22,7 +22,7 @@ import (
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
-	"github.com/azylman/aerial/pkg/restateingress"
+	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -276,7 +276,7 @@ func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenTh
 	if restatePort == "" {
 		restatePort = config.DefaultRestatePort
 	}
-	return restateingress.StartServer(ctx, ":"+restatePort, restateHandler)
+	return restatekit.StartServer(ctx, ":"+restatePort, restateHandler)
 }
 
 const (
@@ -288,7 +288,7 @@ const (
 // RegisterRestateDeployment registers coven's advertised Restate endpoint (CovenThread, CovenDreamer)
 // with the Restate admin API. force=true matches haro and prospera so a redeploy replaces the old revision.
 func RegisterRestateDeployment(ctx context.Context, client *http.Client, adminURL, advertiseURL string) error {
-	return restateingress.RegisterDeployment(ctx, client, adminURL, advertiseURL)
+	return restatekit.RegisterDeployment(ctx, client, adminURL, advertiseURL)
 }
 
 // registerRestateUntilSuccess retries RegisterRestateDeployment with doubling backoff (capped at
