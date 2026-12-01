@@ -335,6 +335,37 @@ aerial_go_image(
     workdir = "/app",
 )
 
+# eval-runner
+pkg_tar(
+    name = "eval_runner_bins_layer",
+    files = {
+        "//evals/cmd/eval-runner:eval-runner": "usr/local/bin/eval-runner",
+        "//evals/spec01/cmd/pulse-chaos:pulse-chaos": "usr/local/bin/pulse-chaos",
+        "//evals/spec02/cmd/forge-chaos:forge-chaos": "usr/local/bin/forge-chaos",
+    },
+    mode = "0755",
+)
+
+oci_image(
+    name = "eval-runner",
+    base = ":eri-restate",
+    tars = [":eval_runner_bins_layer"],
+    user = "0:0",
+    workdir = "/workspace",
+)
+
+oci_load(
+    name = "load_eval-runner",
+    image = ":eval-runner",
+    repo_tags = ["ghcr.io/azylman/aerial-eval-runner:local"],
+)
+
+oci_push(
+    name = "push_eval-runner",
+    image = ":eval-runner",
+    repository = "ghcr.io/azylman/aerial-eval-runner",
+)
+
 # github-runner
 pkg_tar(
     name = "github_runner_bins_layer",
@@ -487,6 +518,7 @@ multirun(
         ":push_docket-mcp",
         ":push_eri",
         ":push_eri-restate",
+        ":push_eval-runner",
         ":push_github-runner",
         ":push_haro",
         ":push_infisical-mcp",
@@ -514,6 +546,7 @@ multirun(
         ":load_docket-mcp",
         ":load_eri",
         ":load_eri-restate",
+        ":load_eval-runner",
         ":load_github-runner",
         ":load_haro",
         ":load_infisical-mcp",
