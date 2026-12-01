@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/gorilla/websocket"
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -35,21 +33,21 @@ func TestMediaStream_DirectHandlers(t *testing.T) {
 		ConsultClient: consultClient,
 	})
 
-	sess.handleServerContent(context.Background(), &gemini.GeminiServerContent{
-		InputTranscription: &gemini.GeminiTranscription{Text: "Caller hello "},
+	sess.handleServerContent(context.Background(), &genai.LiveServerContent{
+		InputTranscription: &genai.Transcription{Text: "Caller hello "},
 	})
-	sess.handleServerContent(context.Background(), &gemini.GeminiServerContent{
-		InputTranscription:  &gemini.GeminiTranscription{Text: "world"},
-		OutputTranscription: &gemini.GeminiTranscription{Text: "Hi from "},
+	sess.handleServerContent(context.Background(), &genai.LiveServerContent{
+		InputTranscription:  &genai.Transcription{Text: "world"},
+		OutputTranscription: &genai.Transcription{Text: "Hi from "},
 	})
-	sess.handleServerContent(context.Background(), &gemini.GeminiServerContent{
-		OutputTranscription: &gemini.GeminiTranscription{Text: "Prospera"},
+	sess.handleServerContent(context.Background(), &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "Prospera"},
 		GenerationComplete:  true,
 	})
-	sess.handleServerContent(context.Background(), &gemini.GeminiServerContent{
+	sess.handleServerContent(context.Background(), &genai.LiveServerContent{
 		Interrupted: true,
-		ModelTurn: &gemini.GeminiModelTurn{
-			Parts: []gemini.GeminiPart{
+		ModelTurn: &genai.Content{
+			Parts: []*genai.Part{
 				{
 					Text: "Assistant turn response",
 				},
@@ -58,46 +56,42 @@ func TestMediaStream_DirectHandlers(t *testing.T) {
 					Thought: true,
 				},
 				{
-					InlineData: &gemini.GeminiInlineData{
-						MimeType: "audio/pcm;rate=24000",
-						Data:     base64.StdEncoding.EncodeToString(make([]byte, 480)),
+					InlineData: &genai.Blob{
+						MIMEType: "audio/pcm;rate=24000",
+						Data:     make([]byte, 480),
 					},
-				},
-				{
-					MimeType: "audio/pcm;rate=24000",
-					Data:     base64.StdEncoding.EncodeToString(make([]byte, 480)),
 				},
 			},
 		},
 	})
 
-	sess.handleServerContent(context.Background(), &gemini.GeminiServerContent{
-		OutputTranscription: &gemini.GeminiTranscription{Text: "Closing words before tool call"},
+	sess.handleServerContent(context.Background(), &genai.LiveServerContent{
+		OutputTranscription: &genai.Transcription{Text: "Closing words before tool call"},
 	})
-	sess.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_dtmf_good",
 		Name: "send_dtmf",
 		Args: map[string]any{"digits": "123#"},
 	})
-	sess.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_dtmf_bad",
 		Name: "send_dtmf",
 		Args: map[string]any{"digits": "BAD"},
 	})
 
-	sess.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_cal_good",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "schedule"},
 	})
 
-	sess.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_mem_good",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "preferences"},
 	})
 
-	sess.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_end_good",
 		Name: "end_call",
 		Args: map[string]any{"reason": "finished"},
@@ -111,12 +105,12 @@ func TestMediaStream_DirectHandlers(t *testing.T) {
 		CallID:        "call-err-test",
 		ConsultClient: consultClientErr,
 	})
-	sessErr.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessErr.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_cal_err",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "error"},
 	})
-	sessErr.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessErr.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_mem_err",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "error"},
@@ -125,12 +119,12 @@ func TestMediaStream_DirectHandlers(t *testing.T) {
 	sessNil := NewMediaStreamSession(MediaStreamSessionConfig{
 		CallID: "call-nil-client",
 	})
-	sessNil.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessNil.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_cal_nil",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "nil"},
 	})
-	sessNil.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessNil.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_mem_nil",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "nil"},
@@ -157,14 +151,14 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, sess := range []*MediaStreamSession{sessNoDialer, sessNoDialerCfg} {
-		if _, err := sess.dialGemini(canceledCtx, "model"); !errors.Is(err, context.Canceled) {
-			t.Fatalf("dialGemini() err = %v, want context canceled", err)
+		if _, err := sess.dialGemini(canceledCtx, "model", nil); err == nil {
+			t.Fatal("dialGemini() err = nil, want error on canceled context")
 		}
 	}
 
 	sessFailDial := NewMediaStreamSession(MediaStreamSessionConfig{
 		CallID: "c-faildial",
-		GeminiDialer: func(ctx context.Context, modelName string) (*websocket.Conn, error) {
+		GeminiDialer: func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 			return nil, errors.New("dial failed")
 		},
 	})
@@ -178,17 +172,17 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	sessNilConsult := NewMediaStreamSession(MediaStreamSessionConfig{
 		CallID: "c-nil-consult",
 	})
-	sessNilConsult.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessNilConsult.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_cal_nil",
 		Name: "consult_calendar",
 		Args: map[string]any{"query": "q"},
 	})
-	sessNilConsult.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessNilConsult.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_mem_nil",
 		Name: "consult_memory",
 		Args: map[string]any{"query": "q"},
 	})
-	sessNilConsult.executeToolCall(context.Background(), gemini.GeminiFunctionCall{
+	sessNilConsult.executeToolCall(context.Background(), &genai.FunctionCall{
 		ID:   "call_end_nil",
 		Name: "end_call",
 		Args: map[string]any{"reason": "done"},
@@ -196,7 +190,7 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 
 	sessFailReconnect := NewMediaStreamSession(MediaStreamSessionConfig{
 		CallID: "c-fail-recon",
-		GeminiDialer: func(ctx context.Context, modelName string) (*websocket.Conn, error) {
+		GeminiDialer: func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 			return nil, errors.New("fail reconnect")
 		},
 	})
@@ -208,8 +202,14 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	sessHelpers.sendTwilioMedia([]byte{0x01})
 	sessHelpers.sendTwilioClear()
 	sessHelpers.sendTwilioMark("mark")
-	if err := sessHelpers.sendGeminiJSON(map[string]any{}); err == nil {
-		t.Error("expected error when sending JSON with nil conn")
+	if err := sessHelpers.sendGeminiAudio(genai.LiveRealtimeInput{}); err == nil {
+		t.Error("expected error when sending audio with nil session")
+	}
+	if err := sessHelpers.sendGeminiClientContent(genai.LiveClientContentInput{}); err == nil {
+		t.Error("expected error when sending client content with nil session")
+	}
+	if err := sessHelpers.sendGeminiToolResponse(genai.LiveToolResponseInput{}); err == nil {
+		t.Error("expected error when sending tool response with nil session")
 	}
 	sessHelpers.handleInboundTwilioMedia(base64.StdEncoding.EncodeToString(make([]byte, 160)))
 	sessHelpers.handleInboundTwilioMedia(base64.StdEncoding.EncodeToString([]byte{}))
@@ -228,7 +228,7 @@ func TestMediaStreamSession_DisconnectedAMDActions(t *testing.T) {
 	}
 
 	sessWithDialFail := &MediaStreamSession{
-		geminiDialer: func(ctx context.Context, modelName string) (*websocket.Conn, error) {
+		geminiDialer: func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 			return nil, errors.New("dial fail")
 		},
 	}
@@ -240,53 +240,18 @@ func TestMediaStreamSession_DisconnectedAMDActions(t *testing.T) {
 func TestMediaStreamSession_TestConnSends(t *testing.T) {
 	t.Parallel()
 
-	upgrader := websocket.Upgrader{CheckOrigin: func(r *http.Request) bool { return true }}
-	received := make(chan string, 4)
-	geminiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := upgrader.Upgrade(w, r, nil)
-		if err != nil {
-			return
-		}
-		defer conn.Close()
-		_, data, err := conn.ReadMessage()
-		if err != nil {
-			return
-		}
-		received <- string(data)
-	}))
-	t.Cleanup(geminiServer.Close)
-
-	wsURL := "ws" + strings.TrimPrefix(geminiServer.URL, "http")
-	clientConn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
-	if resp != nil && resp.Body != nil {
-		resp.Body.Close()
-	}
-	if err != nil {
-		t.Fatalf("dial loopback gemini failed: %v", err)
-	}
-	t.Cleanup(func() { _ = clientConn.Close() })
-
+	fakeSess := newFakeLiveSession(nil)
 	sessLive := NewMediaStreamSession(MediaStreamSessionConfig{CallID: "call-testconn-live"})
 	sessLive.mu.Lock()
-	sessLive.geminiConn = clientConn
+	sessLive.geminiSession = fakeSess
 	sessLive.mu.Unlock()
 	if err := sessLive.Steer("say hello now", "say"); err != nil {
 		t.Fatalf("Steer() err = %v, want nil", err)
 	}
 
-	if got := readGeminiPayload(t, received); !strings.Contains(got, "say immediately") || !strings.Contains(got, "say hello now") {
-		t.Fatalf("gemini payload = %s, want say-immediately instruction", got)
-	}
-}
-
-func readGeminiPayload(t *testing.T, received <-chan string) string {
-	t.Helper()
-	select {
-	case msg := <-received:
-		return msg
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for gemini payload")
-		return ""
+	got := fakeSess.lastClientContentText()
+	if !strings.Contains(got, "say immediately") || !strings.Contains(got, "say hello now") {
+		t.Fatalf("gemini payload = %q, want say-immediately instruction", got)
 	}
 }
 

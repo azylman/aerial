@@ -12,7 +12,7 @@ go_library(
     deps = [
         "//pkg/mcpkit",
         "//pkg/tracing",
-        "@com_github_gorilla_websocket//:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
     ],
 )
 
@@ -24,5 +24,6 @@ go_test(
         "//services/prospera/internal/fakes",
         "@com_github_gorilla_websocket//:go_default_library",
         "@com_github_modelcontextprotocol_go_sdk//mcp:go_default_library",
+        "@org_golang_google_genai//:go_default_library",
     ],
 )

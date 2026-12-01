@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"log"
 	"log/slog"
 	"strings"
 	"time"
+
+	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
 	"github.com/azylman/aerial/services/prospera/internal/gemini"
@@ -16,57 +17,57 @@ import (
 // toolFieldStatus is the tool-response payload key for the outcome status.
 const toolFieldStatus = "status"
 
-func (s *MediaStreamSession) executeToolCall(ctx context.Context, fc gemini.GeminiFunctionCall) {
+func (s *MediaStreamSession) executeToolCall(ctx context.Context, fc *genai.FunctionCall) {
 	s.amd.MarkConversationActive()
 	s.flushPendingTranscripts(ctx)
 	switch fc.Name {
 	case "send_dtmf":
-		s.toolSendDTMF(fc)
+		s.toolSendDTMF(ctx, fc)
 	case "consult_calendar":
 		s.toolConsultCalendar(ctx, fc)
 	case "consult_memory":
 		s.toolConsultMemory(ctx, fc)
 	case gemini.EndCallToolName:
-		s.toolEndCall(fc)
+		s.toolEndCall(ctx, fc)
 	}
 }
 
-func (s *MediaStreamSession) toolSendDTMF(fc gemini.GeminiFunctionCall) {
+func (s *MediaStreamSession) toolSendDTMF(ctx context.Context, fc *genai.FunctionCall) {
 	var digits string
 	if rawDigits, ok := fc.Args[gemini.ArgDigits].(string); ok {
 		digits = rawDigits
 	}
 	dtmfBytes, err := audio.SynthesizeDTMFMuLaw(digits)
 	if err != nil {
-		resp := gemini.BuildGeminiToolResponse(fc.ID, map[string]any{"error": err.Error()})
-		if sendErr := s.sendGeminiJSON(resp); sendErr != nil {
-			log.Printf("prospera: send tool response err: %v", sendErr)
+		resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{"error": err.Error()})
+		if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
+			slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 		}
 		return
 	}
 	s.enqueueOutboundUlaw(dtmfBytes)
-	resp := gemini.BuildGeminiToolResponse(fc.ID, map[string]any{toolFieldStatus: "sent", gemini.ArgDigits: digits})
-	if sendErr := s.sendGeminiJSON(resp); sendErr != nil {
-		log.Printf("prospera: send tool response err: %v", sendErr)
+	resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{toolFieldStatus: "sent", gemini.ArgDigits: digits})
+	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
+		slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 	}
 }
 
-func (s *MediaStreamSession) sendGeminiToolResult(callID string, res string, err error, fallback string) {
-	var resp gemini.GeminiToolResponseMessage
+func (s *MediaStreamSession) sendGeminiToolResult(ctx context.Context, callID, name, res string, err error, fallback string) {
+	var resp genai.LiveToolResponseInput
 	switch {
 	case err != nil:
-		resp = gemini.BuildGeminiToolResponse(callID, map[string]any{"error": err.Error()})
+		resp = gemini.BuildToolResponse(callID, name, map[string]any{"error": err.Error()})
 	case res != "":
-		resp = gemini.BuildGeminiToolResponse(callID, map[string]any{"result": res})
+		resp = gemini.BuildToolResponse(callID, name, map[string]any{"result": res})
 	default:
-		resp = gemini.BuildGeminiToolResponse(callID, map[string]any{"result": fallback})
+		resp = gemini.BuildToolResponse(callID, name, map[string]any{"result": fallback})
 	}
-	if sendErr := s.sendGeminiJSON(resp); sendErr != nil {
-		log.Printf("prospera: send tool response err: %v", sendErr)
+	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
+		slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 	}
 }
 
-func (s *MediaStreamSession) toolConsultCalendar(ctx context.Context, fc gemini.GeminiFunctionCall) {
+func (s *MediaStreamSession) toolConsultCalendar(ctx context.Context, fc *genai.FunctionCall) {
 	var q, start, end string
 	if v, ok := fc.Args[gemini.ArgQuery].(string); ok {
 		q = v
@@ -78,34 +79,34 @@ func (s *MediaStreamSession) toolConsultCalendar(ctx context.Context, fc gemini.
 		end = v
 	}
 	if s.consultClient == nil {
-		s.sendGeminiToolResult(fc.ID, "", nil, "Calendar unavailable")
+		s.sendGeminiToolResult(ctx, fc.ID, fc.Name, "", nil, "Calendar unavailable")
 		return
 	}
 	res, err := s.consultClient.ConsultCalendar(ctx, q, start, end)
-	s.sendGeminiToolResult(fc.ID, res, err, "Calendar unavailable")
+	s.sendGeminiToolResult(ctx, fc.ID, fc.Name, res, err, "Calendar unavailable")
 }
 
-func (s *MediaStreamSession) toolConsultMemory(ctx context.Context, fc gemini.GeminiFunctionCall) {
+func (s *MediaStreamSession) toolConsultMemory(ctx context.Context, fc *genai.FunctionCall) {
 	var q string
 	if v, ok := fc.Args[gemini.ArgQuery].(string); ok {
 		q = v
 	}
 	if s.consultClient == nil {
-		s.sendGeminiToolResult(fc.ID, "", nil, "Memory unavailable")
+		s.sendGeminiToolResult(ctx, fc.ID, fc.Name, "", nil, "Memory unavailable")
 		return
 	}
 	res, err := s.consultClient.ConsultMemory(ctx, q)
-	s.sendGeminiToolResult(fc.ID, res, err, "Memory unavailable")
+	s.sendGeminiToolResult(ctx, fc.ID, fc.Name, res, err, "Memory unavailable")
 }
 
-func (s *MediaStreamSession) toolEndCall(fc gemini.GeminiFunctionCall) {
+func (s *MediaStreamSession) toolEndCall(ctx context.Context, fc *genai.FunctionCall) {
 	var reason string
 	if v, ok := fc.Args["reason"].(string); ok {
 		reason = v
 	}
-	resp := gemini.BuildGeminiToolResponse(fc.ID, map[string]any{toolFieldStatus: "ending", "reason": reason})
-	if sendErr := s.sendGeminiJSON(resp); sendErr != nil {
-		log.Printf("prospera: send tool response err: %v", sendErr)
+	resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{toolFieldStatus: "ending", "reason": reason})
+	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
+		slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 	}
 	s.InitiateHangup(reason)
 }
@@ -116,28 +117,27 @@ func (s *MediaStreamSession) reconnectGemini(ctx context.Context) bool {
 		fallbackModel = s.cfg.GeminiFallbackModel
 	}
 
-	newConn, err := s.dialGemini(ctx, fallbackModel)
+	liveCfg := gemini.BuildLiveConnectConfig(fallbackModel, s.systemPrompt, s.voiceName(), s.language)
+	dialCtx, dialCancel := context.WithTimeout(ctx, 10*time.Second)
+	defer dialCancel()
+
+	newSess, err := s.dialGemini(dialCtx, fallbackModel, liveCfg)
 	if err != nil {
 		return false
 	}
 
 	s.mu.Lock()
-	if s.geminiConn != nil {
-		if closeErr := s.geminiConn.Close(); closeErr != nil {
-			slog.WarnContext(ctx, "prospera: close prev gemini conn err", "error", closeErr)
+	if s.geminiSession != nil {
+		if closeErr := s.geminiSession.Close(); closeErr != nil {
+			slog.WarnContext(ctx, "prospera: close prev gemini session err", "error", closeErr)
 		}
 	}
-	s.geminiConn = newConn
+	s.geminiSession = newSess
 	s.mu.Unlock()
 
-	setupMsg := gemini.BuildGeminiSetupMessage(fallbackModel, s.systemPrompt, s.voiceName(), s.language)
-	if err := s.sendGeminiJSON(setupMsg); err != nil {
-		return false
-	}
-
 	// Replay brief conversation prompt
-	reconnectTurn := gemini.BuildGeminiClientContent("Connection restored. Continue conversation seamlessly.", "user")
-	if err := s.sendGeminiJSON(reconnectTurn); err != nil {
+	reconnectTurn := gemini.BuildClientContent("Connection restored. Continue conversation seamlessly.", "user")
+	if err := s.sendGeminiClientContent(reconnectTurn); err != nil {
 		return false
 	}
 	return true
@@ -295,19 +295,43 @@ func (s *MediaStreamSession) sendTwilioJSON(v any) {
 	defer s.writeMu.Unlock()
 	if s.twilioConn != nil {
 		if err := s.twilioConn.WriteJSON(v); err != nil {
-			log.Printf("prospera: write twilio json err: %v", err)
+			slog.Warn("prospera: write twilio json err", "error", err)
 		}
 	}
 }
 
-func (s *MediaStreamSession) sendGeminiJSON(v any) error {
+func (s *MediaStreamSession) sendGeminiAudio(input genai.LiveRealtimeInput) error {
 	s.geminiWriteMu.Lock()
 	defer s.geminiWriteMu.Unlock()
 	s.mu.Lock()
-	conn := s.geminiConn
+	sess := s.geminiSession
 	s.mu.Unlock()
-	if conn == nil {
-		return fmt.Errorf("gemini connection is nil")
+	if sess == nil {
+		return fmt.Errorf("gemini session is nil")
 	}
-	return conn.WriteJSON(v)
+	return sess.SendRealtimeInput(input)
+}
+
+func (s *MediaStreamSession) sendGeminiClientContent(input genai.LiveClientContentInput) error {
+	s.geminiWriteMu.Lock()
+	defer s.geminiWriteMu.Unlock()
+	s.mu.Lock()
+	sess := s.geminiSession
+	s.mu.Unlock()
+	if sess == nil {
+		return fmt.Errorf("gemini session is nil")
+	}
+	return sess.SendClientContent(input)
+}
+
+func (s *MediaStreamSession) sendGeminiToolResponse(input genai.LiveToolResponseInput) error {
+	s.geminiWriteMu.Lock()
+	defer s.geminiWriteMu.Unlock()
+	s.mu.Lock()
+	sess := s.geminiSession
+	s.mu.Unlock()
+	if sess == nil {
+		return fmt.Errorf("gemini session is nil")
+	}
+	return sess.SendToolResponse(input)
 }
