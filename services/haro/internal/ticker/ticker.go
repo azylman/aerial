@@ -21,12 +21,14 @@ import (
 
 	"github.com/google/uuid"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restateingress"
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/dispatch"
 	"github.com/azylman/aerial/services/haro/internal/metrics"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -683,10 +685,18 @@ func (t *Ticker) BackfillActiveSchedules(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	hc := t.httpClient
+	if hc == nil {
+		hc = http.DefaultClient
+	}
+	ic := ingress.NewClient(strings.TrimRight(strings.TrimSpace(t.ingressURL), "/"), ingress.WithHttpClient(tracing.Client(hc)))
 	var errs []error
 	for _, a := range arms {
-		endpoint := fmt.Sprintf("%s/HaroSchedule/%s/Arm/send", t.ingressURL, url.PathEscape(a.id))
-		if _, postErr := restateingress.Post(ctx, t.httpClient, endpoint, model.ArmIdempotencyKey(a.scheduleType, a.id, a.dueAt), ArmRequest{ScheduleType: a.scheduleType}, 0); postErr != nil {
+		var opts []ingress.SendOption
+		if key := strings.TrimSpace(model.ArmIdempotencyKey(a.scheduleType, a.id, a.dueAt)); key != "" {
+			opts = append(opts, restate.WithIdempotencyKey(key))
+		}
+		if _, postErr := ingress.ObjectSend[ArmRequest](ic, "HaroSchedule", url.PathEscape(a.id), "Arm").Send(ctx, ArmRequest{ScheduleType: a.scheduleType}, opts...); postErr != nil {
 			log.Printf("[Haro Ticker] warning: failed to backfill %s %s: %v", a.scheduleType, a.id, postErr)
 			errs = append(errs, postErr)
 		}
