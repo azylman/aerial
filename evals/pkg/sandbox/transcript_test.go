@@ -64,6 +64,18 @@ func TestDetectSkillLoaded(t *testing.T) {
 			want:      true,
 		},
 		{
+			name:      "muse assistant_tool_calls_committed native read_skill invocation",
+			content:   `{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_tool_calls_committed","tool_calls":[{"name":"read_skill","args":{"name":"system-design-resilience"}}]}}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
+			name:      "codex response_item custom_tool_call shell loop reads SKILL.md",
+			content:   `{"type":"response_item","payload":{"type":"custom_tool_call","name":"exec_command","input":"for s in golang-safety system-design-resilience; do head -65 /share/aerial/.agents/skills/discord/$s/SKILL.md; done"}}`,
+			skillName: targetSkillName,
+			want:      true,
+		},
+		{
 			name:      "agy planner response with unrelated tool call and sibling text mentioning SKILL.md",
 			content:   `{"type":"PLANNER_RESPONSE","thinking":"maybe read system-design-resilience/SKILL.md","content":"skipping system-design-resilience/SKILL.md","tool_calls":[{"name":"read_file","arguments":{"Path":"/workspace/main.go"}}]}`,
 			skillName: targetSkillName,
@@ -78,6 +90,18 @@ func TestDetectSkillLoaded(t *testing.T) {
 		{
 			name:      "codex function_call_output mentioning target SKILL.md is not a tool call",
 			content:   `{"type":"response_item","payload":{"type":"function_call_output","output":"/skills/system-design-resilience/SKILL.md"}}`,
+			skillName: targetSkillName,
+			want:      false,
+		},
+		{
+			name:      "passive skill_listing system prompt mention without tool call",
+			content:   `{"type":"skill_listing","content":"Available skills: system-design-resilience (/skills/system-design-resilience/SKILL.md)"}`,
+			skillName: targetSkillName,
+			want:      false,
+		},
+		{
+			name:      "muse read_skill mentioning another skill",
+			content:   `{"payload_type":"runtime.session","payload":{"kind":"run","event":{"kind":"assistant_tool_calls_committed","tool_calls":[{"name":"read_skill","args":{"name":"other-skill"}}]}}}`,
 			skillName: targetSkillName,
 			want:      false,
 		},
