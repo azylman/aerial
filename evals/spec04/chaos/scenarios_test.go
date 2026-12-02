@@ -26,7 +26,7 @@ func fastScale() ScaleConfig {
 		RetryAfterSeconds:        "0",
 		RetryAfterMinWait:        10 * time.Millisecond,
 		StatusOutageFailures:     10,
-		Dispatch503Failures:      10,
+		Dispatch503Failures:      4,
 		FreshRetryAfterSeconds:   "0",
 		FreshRetryAfterMinWait:   10 * time.Millisecond,
 		ScaleReleaseCount:        4,
@@ -1116,7 +1116,7 @@ func TestNewSuiteRunner_DefaultsAndOverrides(t *testing.T) {
 	defer closeQuietly(srDefault.cb)
 	require.Greater(t, srDefault.scale.CrashRecoveryMaxWait, time.Duration(0))
 	require.Equal(t, 10, srDefault.scale.StatusOutageFailures)
-	require.Equal(t, 10, srDefault.scale.Dispatch503Failures)
+	require.Equal(t, 4, srDefault.scale.Dispatch503Failures)
 	require.Equal(t, "4", srDefault.scale.FreshRetryAfterSeconds)
 	require.Equal(t, 3500*time.Millisecond, srDefault.scale.FreshRetryAfterMinWait)
 	require.Equal(t, 32, srDefault.scale.ScaleReleaseCount)

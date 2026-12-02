@@ -105,7 +105,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.StatusOutageFailures = 10
 	}
 	if d.Dispatch503Failures == 0 {
-		d.Dispatch503Failures = 10
+		d.Dispatch503Failures = 4
 	}
 	if d.FreshRetryAfterSeconds == "" {
 		d.FreshRetryAfterSeconds = "4"

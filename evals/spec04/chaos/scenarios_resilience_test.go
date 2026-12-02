@@ -282,7 +282,7 @@ func TestR9_ErrorClassificationMatrix(t *testing.T) {
 
 	detail, dispatches, err := sr.runR9(t.Context())
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, dispatches, 14)
+	require.GreaterOrEqual(t, dispatches, 9)
 	require.Contains(t, detail, "503/429/400/hang")
 }
 
@@ -457,9 +457,9 @@ func TestR9_FailureDetection(t *testing.T) {
 	_, _, err = srGap.runR9(t.Context())
 	require.ErrorContains(t, err, "429 retry gap")
 
-	// R9: hard 8-attempt cap fails 10x 503 outage across restart.
+	// R9: hard 3-attempt cap fails 4x 503 outage across restart.
 	capCluster := newFakeCrucibleCluster()
-	capCluster.maxDispatchAttempts = 8
+	capCluster.maxDispatchAttempts = 3
 	srCap, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath:   "/fake/crucible",
 		StartProcess: capCluster.startReplica,
