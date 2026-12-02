@@ -412,3 +412,114 @@ updates:
 		})
 	}
 }
+
+func TestCheckRuleMarkdownSize(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		relPath     string
+		size        int
+		writeFile   bool
+		expectCount int
+	}{
+		{
+			name:        "rule_under_limit",
+			relPath:     "rules/common/01-identity.md",
+			size:        1024,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "rule_at_exact_limit",
+			relPath:     "rules/common/02-exact.md",
+			size:        23040,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "rule_two_levels_exceeds_limit",
+			relPath:     "rules/discord/01-messaging.md",
+			size:        23041,
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "rule_three_levels_exceeds_limit",
+			relPath:     "rules/discord/gemini/01-extra.md",
+			size:        25000,
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "gemini_md_exceeds_limit",
+			relPath:     "GEMINI.md",
+			size:        23041,
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "agents_md_exceeds_limit",
+			relPath:     "AGENTS.md",
+			size:        23041,
+			writeFile:   true,
+			expectCount: 1,
+		},
+		{
+			name:        "agents_md_at_limit",
+			relPath:     "AGENTS.md",
+			size:        23040,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "non_rule_markdown_exempt",
+			relPath:     "README.md",
+			size:        30000,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "rule_top_level_exempt",
+			relPath:     "rules/README.md",
+			size:        30000,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "rule_too_deep_exempt",
+			relPath:     "rules/a/b/c/deep.md",
+			size:        30000,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "rule_non_markdown_exempt",
+			relPath:     "rules/common/notes.txt",
+			size:        30000,
+			writeFile:   true,
+			expectCount: 0,
+		},
+		{
+			name:        "nonexistent_file_skipped",
+			relPath:     "rules/common/missing.md",
+			size:        0,
+			writeFile:   false,
+			expectCount: 0,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.writeFile {
+				writeTestFile(t, dir, tc.relPath, string(make([]byte, tc.size)))
+			}
+
+			v := checkRuleMarkdownSize(dir, []string{tc.relPath})
+			if len(v) != tc.expectCount {
+				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
+			}
+		})
+	}
+}
