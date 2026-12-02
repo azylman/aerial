@@ -28,6 +28,9 @@ if [ -z "${GITHUB_OWNER:-}" ]; then
   GITHUB_OWNER=$(echo "$user_json" | sed -n 's/.*"login"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
   [ -z "$GITHUB_OWNER" ] && { echo "ERROR: Failed to extract login from https://api.github.com/user response" >&2; exit 1; }
 fi
+[[ "$GITHUB_OWNER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid GITHUB_OWNER '$GITHUB_OWNER'. Must match ^[A-Za-z0-9._-]+$" >&2; exit 1; }
+[[ "$AERIAL_CONFIG_REPO" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid AERIAL_CONFIG_REPO '$AERIAL_CONFIG_REPO'. Must match ^[A-Za-z0-9._-]+$" >&2; exit 1; }
+[[ "$AERIAL_TEMPLATE_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid AERIAL_TEMPLATE_REPO '$AERIAL_TEMPLATE_REPO'. Must match ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" >&2; exit 1; }
 repo_status=$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO" 2>/dev/null || true)
 if [ "$repo_status" = "404" ]; then
   echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO not found. Generating from template $AERIAL_TEMPLATE_REPO..."
