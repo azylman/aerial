@@ -39,14 +39,16 @@ _go_srcs_aspect = aspect(
 def _cache_setup_lines():
     return [
         'REAL_HOME=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)',
-        "if [ -d /data/cache/go/pkg/mod ]; then",
+        "if [ -d /data/cache/go/pkg/mod ] || { [ -d /data/cache ] && [ -w /data/cache ]; }; then",
         "  export GOMODCACHE=/data/cache/go/pkg/mod",
         "  export GOCACHE=/data/cache/go-build",
         "  export GOLANGCI_LINT_CACHE=/data/cache/golangci-lint",
-        'elif [ -n "${REAL_HOME}" ] && [ -d "${REAL_HOME}/go/pkg/mod" ]; then',
+        '  mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOLANGCI_LINT_CACHE" 2>/dev/null || true',
+        'elif [ -n "${REAL_HOME}" ] && [ -d "${REAL_HOME}" ] && [ -w "${REAL_HOME}" ]; then',
         '  export GOMODCACHE="${REAL_HOME}/go/pkg/mod"',
         '  export GOCACHE="${REAL_HOME}/.cache/go-build"',
         '  export GOLANGCI_LINT_CACHE="${REAL_HOME}/.cache/golangci-lint"',
+        '  mkdir -p "$GOMODCACHE" "$GOCACHE" "$GOLANGCI_LINT_CACHE"',
         "else",
         '  export GOMODCACHE="${TEST_TMPDIR}/gomodcache"',
         '  export GOCACHE="${TEST_TMPDIR}/gocache"',
