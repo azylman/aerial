@@ -369,6 +369,30 @@ func TestGitHubClientHeadChecksBlocked(t *testing.T) {
 		{name: "missing commit does not block", sha: "h1"},
 		{name: "read failure blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: true},
 		{name: "zero sha never blocks", sha: "0000"},
+		{
+			name: "passed gate unblocks pending non-gate check", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"CodeQL","status":"queued"}]}`}}},
+		},
+		{
+			name: "passed gate still blocks on non-gate failure", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"test","status":"completed","conclusion":"failure"}]}`}}},
+			want:   true,
+		},
+		{
+			name: "passed gate still blocks on pending roborev", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"roborev","status":"in_progress"}]}`}}},
+			want:   true,
+		},
+		{
+			name: "skipped gate does not unblock pending non-gate check", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"skipped"},{"id":2,"name":"CodeQL","status":"queued"}]}`}}},
+			want:   true,
+		},
+		{
+			name: "pending gate still blocks when another gate passed", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"in_progress"},{"id":2,"name":"Lint Gate","status":"completed","conclusion":"success"}]}`}}},
+			want:   true,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
