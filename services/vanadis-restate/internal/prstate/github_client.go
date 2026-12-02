@@ -293,24 +293,44 @@ func (c *GitHubClient) HeadChecksBlocked(ctx context.Context, repo, sha string) 
 }
 
 // checkRunsBlocked dedupes runs to the newest per canonical name (skipping
-// build-metadata and dependabot runs) and reports any non-gate, non-cancelled
-// failure or any pending run. Cancelled runs alone do not block branch
-// updates so interrupted PRs can re-sync with main and re-trigger CI.
+// build-metadata and dependabot runs) and reports whether any non-gate,
+// non-cancelled failure, pending gate aggregator, pending RoboRev review, or
+// remaining pending non-gate check blocks branch auto-updates. A completed
+// "success" gate aggregator overrides remaining pending non-RoboRev, non-gate
+// checks (such as stuck third-party summary runs), while cancelled runs alone
+// do not block branch updates so interrupted PRs can re-sync with main.
 func checkRunsBlocked(runs []gitHubCheckRun) bool {
-	pending := false
+	var gatePassed, gatePending, pendingRoboRev, pendingNonGate bool
 	for _, cr := range dedupeLatestCheckRuns(runs) {
-		if strings.EqualFold(strings.TrimSpace(cr.Status), "completed") && strings.EqualFold(strings.TrimSpace(cr.Conclusion), "cancelled") {
+		status := strings.TrimSpace(cr.Status)
+		conclusion := strings.TrimSpace(cr.Conclusion)
+		if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "cancelled") {
 			continue
 		}
-		state := prwire.ClassifyCheckState(cr.Status, cr.Conclusion)
-		if state == prwire.CheckStateFailed && !prwire.IsGateAggregatorCheck(cr.Name) {
+		state := prwire.ClassifyCheckState(status, conclusion)
+		if prwire.IsGateAggregatorCheck(cr.Name) {
+			if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "success") {
+				gatePassed = true
+			} else if state == prwire.CheckStatePending {
+				gatePending = true
+			}
+			continue
+		}
+		if state == prwire.CheckStateFailed {
 			return true
 		}
 		if state == prwire.CheckStatePending {
-			pending = true
+			if prwire.IsRoboRevCheck(cr.Name) {
+				pendingRoboRev = true
+			} else {
+				pendingNonGate = true
+			}
 		}
 	}
-	return pending
+	if pendingRoboRev || gatePending {
+		return true
+	}
+	return pendingNonGate && !gatePassed
 }
 
 func dedupeLatestCheckRuns(runs []gitHubCheckRun) []gitHubCheckRun {
