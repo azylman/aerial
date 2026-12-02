@@ -217,9 +217,9 @@ RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local
             BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} \
             /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
     rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
-    set -- /opt/bazel-cache/downloads/bazelbuild/bazel-${BAZEL_VERSION}-*/bin/bazel && \
-    test -x "$1" && \
-    ln -sfn "$1" /usr/local/bin/bazel-real && \
+    BAZEL_REAL="$(find /opt/bazel-cache/downloads -type f -name bazel -perm -u+x | head -n1)" && \
+    test -x "${BAZEL_REAL}" && \
+    ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
     test -x /usr/local/bin/bazel-real && \
     printf 'startup --output_user_root=/opt/bazel-install\ncommon --config=cluster\n' > /etc/bazel.bazelrc && \
     chmod 0644 /etc/bazel.bazelrc
