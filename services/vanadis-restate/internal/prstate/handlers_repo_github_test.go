@@ -160,8 +160,8 @@ func TestRepoHandlersHandleAutoUpdate(t *testing.T) {
 			wantOutcome: mainAutoUpdateOutcome(RepoEffectOutcome{Deduped: true}), wantEffects: []string{autoUpdateKeyMain},
 		},
 		{
-			name: "no allowlisted authors skips", ev: mainPush(&AutoUpdatePolicy{DefaultOwner: true}), gh: &fakeGitHub{},
-			wantOutcome: mainAutoUpdateOutcome(RepoEffectOutcome{Skipped: true}), wantEffects: []string{autoUpdateKeyMain},
+			name: "no allowlisted authors reports unconfigured", ev: mainPush(&AutoUpdatePolicy{DefaultOwner: true}), gh: &fakeGitHub{},
+			wantOutcome: mainAutoUpdateOutcome(RepoEffectOutcome{Unconfigured: true}), wantEffects: []string{autoUpdateKeyMain},
 		},
 		{
 			name: "missing github client retries", ev: mainPush(defaultPolicy), noGitHub: true,

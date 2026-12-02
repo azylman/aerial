@@ -63,6 +63,7 @@ const metricLabelKind = "kind"
 const (
 	effectResultOK           = "ok"
 	effectResultError        = "error"
+	effectResultSkipped      = "skipped"
 	effectResultUnconfigured = "unconfigured"
 	effectResultRetry        = "retry_scheduled"
 	effectResultDropped      = "dropped"
