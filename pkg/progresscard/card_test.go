@@ -39,6 +39,104 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
+func TestNormalizeBadge(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		raw   string
+		stage Stage
+		want  string
+	}{
+		{name: "canonical done", raw: "done", stage: StagePending, want: BadgeDone},
+		{name: "legacy checkmark", raw: "✅", stage: StagePending, want: BadgeDone},
+		{name: "legacy bolt", raw: "⚡", stage: StagePending, want: BadgeActive},
+		{name: "legacy hammer", raw: "🔨", stage: StagePending, want: BadgeActive},
+		{name: "legacy eyes", raw: "👀", stage: StagePending, want: BadgePR},
+		{name: "legacy merge", raw: "🔀", stage: StagePending, want: BadgeDeploy},
+		{name: "legacy refresh", raw: "🔄", stage: StagePending, want: BadgeDeploy},
+		{name: "legacy rocket", raw: "🚀", stage: StagePending, want: BadgeDeploy},
+		{name: "legacy cross", raw: "❌", stage: StagePending, want: BadgeFailed},
+		{name: "legacy hourglass", raw: "⏳", stage: StageDone, want: BadgeQueued},
+		{name: "empty defaults to done", raw: "", stage: StageDone, want: BadgeDone},
+		{name: "empty defaults to active", raw: "", stage: StageInProgress, want: BadgeActive},
+		{name: "empty defaults to failed", raw: "", stage: StageFailed, want: BadgeFailed},
+		{name: "empty defaults to queued", raw: "", stage: StagePending, want: BadgeQueued},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, NormalizeBadge(tc.raw, tc.stage))
+		})
+	}
+}
+
+func TestBadgeAndAccentColorForStatus(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		status    string
+		wantBadge string
+		wantColor int
+	}{
+		{name: "deploying", status: "deploying", wantBadge: BadgeDeploy, wantColor: ColorDeploying},
+		{name: "synced", status: "synced", wantBadge: BadgeDeploy, wantColor: ColorDeploying},
+		{name: "deployed", status: "deployed", wantBadge: BadgeDone, wantColor: ColorDone},
+		{name: "completed", status: "completed", wantBadge: BadgeDone, wantColor: ColorDone},
+		{name: "success", status: "success", wantBadge: BadgeDone, wantColor: ColorDone},
+		{name: "green", status: "green", wantBadge: BadgeDone, wantColor: ColorDone},
+		{name: "pr_open", status: "pr_open", wantBadge: BadgePR, wantColor: ColorActive},
+		{name: "failed", status: "failed", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "ci_failed", status: "ci_failed", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "deploy_failed", status: "deploy_failed", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "conflict", status: "conflict", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "closed", status: "closed", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "error", status: "error", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "cancelled_error", status: "cancelled_error", wantBadge: BadgeFailed, wantColor: ColorError},
+		{name: "paused", status: "paused", wantBadge: BadgeQueued, wantColor: ColorWarning},
+		{name: "stalled", status: "stalled", wantBadge: BadgeQueued, wantColor: ColorWarning},
+		{name: "cancelled", status: "cancelled", wantBadge: BadgeQueued, wantColor: ColorWarning},
+		{name: "running", status: "running", wantBadge: BadgeActive, wantColor: ColorActive},
+		{name: "unknown", status: "queued", wantBadge: BadgeQueued, wantColor: ColorActive},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.wantBadge, BadgeForStatus(tc.status))
+			assert.Equal(t, tc.wantColor, AccentColorForStatus(tc.status))
+		})
+	}
+}
+
+func TestNormalizeHeader(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{name: "empty", in: "   ", want: ""},
+		{name: "heading with wrench", in: "### 🛠️ Build", want: "### Build"},
+		{name: "heading with bolt", in: "### ⚡ Working", want: "### Working"},
+		{name: "heading with check", in: "### ✅ Done", want: "### Done"},
+		{name: "heading with cross", in: "### ❌ Failed", want: "### Failed"},
+		{name: "heading with flag", in: "## 🏁 Finished", want: "## Finished"},
+		{name: "plain text with wrench", in: "🛠️ Build", want: "Build"},
+		{name: "already clean", in: "### Option E Build", want: "### Option E Build"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, NormalizeHeader(tc.in))
+		})
+	}
+}
+
 func makeTestSteps(stage Stage, count int, text string) []Step {
 	steps := make([]Step, 0, count)
 	for i := range count {
@@ -177,18 +275,28 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 	stepDoneStart := started.Add(1 * time.Minute)
 	stepDoneEnd := started.Add(3*time.Minute + 15*time.Second)
 
+	customEmojis := NewEmojiSet(map[string]string{
+		BadgeDone:   "<:ae_done:101>",
+		BadgeActive: "<:ae_active:102>",
+		BadgePR:     "<:ae_pr:103>",
+		BadgeDeploy: "<:ae_deploy:104>",
+		BadgeFailed: "<:ae_failed:105>",
+		BadgeQueued: "<:ae_queued:106>",
+	})
+
 	tests := []struct {
 		name           string
 		card           Card
 		wantID         int
 		wantColor      int
 		wantTexts      []string
+		wantSeparators int
 		wantSectionIdx int
 		wantLinkLabel  string
 		wantLinkURL    string
 	}{
 		{
-			name: "minimal card with header and unified footer",
+			name: "minimal card with header, single separator, and unified footer",
 			card: Card{
 				AccentColor: ColorActive,
 				Header:      "### ⚡ Working",
@@ -196,18 +304,20 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         0,
 			wantColor:      ColorActive,
-			wantTexts:      []string{"### ⚡ Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
+			wantTexts:      []string{"### Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
+			wantSeparators: 1,
 			wantSectionIdx: -1,
 		},
 		{
-			name: "full card with tags, sublines, runtime suffixes, collapsed count, and link row",
+			name: "full card with Option E layout, custom emojis, tags, sublines, collapsed count, and link row",
 			card: Card{
 				ContainerID:        900101,
 				AccentColor:        ColorDone,
 				Header:             "### 🛠️ Full Card",
 				Banner:             "  Transient alert  ",
-				Summary:            "✅ 2 earlier chunks completed",
+				Summary:            "2 earlier chunks completed",
 				CollapsedDoneCount: 2,
+				Emojis:             customEmojis,
 				Steps: []Step{
 					{Stage: StageDone, Label: "Inspect context", StartedAt: stepDoneStart, CompletedAt: stepDoneEnd},
 					{
@@ -220,26 +330,30 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 						LinkLabel: "PR #42 ↗",
 						LinkURL:   "https://github.com/azylman/aerial/pull/42",
 					},
+					{Stage: StagePending, Label: "Third step"},
 				},
 				StartedAt: started,
 				Now:       now,
 			},
-			wantID:    900101,
-			wantColor: ColorDone,
+			wantID:         900101,
+			wantColor:      ColorDone,
+			wantSeparators: 2,
 			wantTexts: []string{
-				"### 🛠️ Full Card",
+				"### Full Card",
+				"-# In progress · 3 of 5 done",
 				"Transient alert",
-				"✅ 2 earlier chunks completed",
-				"✅ Inspect context *(2m 15s)*",
-				fmt.Sprintf("👀 **`aerial`**: Second step *(started <t:%d:R>)*\n-# ↳ Running tests\n-# ↳ Checking lint", started.Add(4*time.Minute).Unix()),
-				fmt.Sprintf("-# 3 of 4 done · Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
+				"2 earlier chunks completed",
+				"<:ae_done:101> Inspect context · *2m 15s*",
+				fmt.Sprintf("<:ae_pr:103> **Second step** `aerial`\n-# Running tests\n-# Checking lint · started <t:%d:R>", started.Add(4*time.Minute).Unix()),
+				"<:ae_queued:106> Third step · *Queued*",
+				fmt.Sprintf("-# 3 of 5 done · Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 4,
+			wantSectionIdx: 6,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
 		{
-			name: "finalized card renders duration footer and failed badge",
+			name: "finalized card renders duration footer, failed summary, and unicode fallback",
 			card: Card{
 				AccentColor: ColorError,
 				Header:      "### ❌ Interrupted",
@@ -251,11 +365,13 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				Now:         now.Add(5 * time.Minute),
 				Finalized:   true,
 			},
-			wantID:    0,
-			wantColor: ColorError,
+			wantID:         0,
+			wantColor:      ColorError,
+			wantSeparators: 2,
 			wantTexts: []string{
-				"### ❌ Interrupted",
-				"❌ Deploy failed *(1m 30s)*",
+				"### Interrupted",
+				"-# Done · 0 of 1 completed · 1 failed",
+				"✕ **Deploy failed** · *1m 30s*",
 				fmt.Sprintf("-# 0 of 1 done · Started <t:%d:R> · Duration 10m", started.Unix()),
 			},
 			wantSectionIdx: -1,
@@ -274,6 +390,14 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			require.NotNil(t, container.AccentColor)
 			assert.Equal(t, tc.wantColor, *container.AccentColor)
 			assert.Equal(t, tc.wantTexts, extractTestTexts(comps))
+
+			sepCount := 0
+			for _, c := range container.Components {
+				if _, isSep := c.(*discordgo.Separator); isSep {
+					sepCount++
+				}
+			}
+			assert.Equal(t, tc.wantSeparators, sepCount)
 
 			if tc.wantSectionIdx >= 0 {
 				sec, ok := container.Components[tc.wantSectionIdx].(*discordgo.Section)
@@ -320,7 +444,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"⏳ *+24 more pending chunks*"},
+			wantFolds:      []string{"○ *+27 more pending chunks*"},
 		},
 		{
 			name: "unknown stage steps normalize to pending on overflow",
@@ -332,7 +456,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"⏳ *+9 more pending chunks*"},
+			wantFolds:      []string{"○ *+12 more pending chunks*"},
 		},
 		{
 			name: "mixed stage overflow folds active failed done and pending",
@@ -344,7 +468,7 @@ func TestRender_OverflowFolding(t *testing.T) {
 			},
 			wantComponents: 40,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"🔨 *+12 more active chunks*", "❌ *+3 more failed chunks*", "✅ *+3 more completed chunks*", "⏳ *+5 more pending chunks*"},
+			wantFolds:      []string{"▸ *+15 more active chunks*", "✕ *+3 more failed chunks*", "✓ *+3 more completed chunks*", "○ *+5 more pending chunks*"},
 		},
 		{
 			name: "rune overflow drops done before failed",
@@ -354,9 +478,9 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       runePrioritySteps,
 				Now:         now,
 			},
-			wantComponents: 5,
+			wantComponents: 8,
 			maxRunes:       MaxTextRunes,
-			wantFolds:      []string{"✅ *+1 more completed chunks*"},
+			wantFolds:      []string{"✓ *+1 more completed chunks*"},
 		},
 		{
 			name: "oversized header folds every step and stops safely",
@@ -366,9 +490,9 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       makeTestSteps(StagePending, 1, "Pend"),
 				Now:         now,
 			},
-			wantComponents: 4,
-			maxRunes:       4600,
-			wantFolds:      []string{"⏳ *+1 more pending chunks*"},
+			wantComponents: 7,
+			maxRunes:       4650,
+			wantFolds:      []string{"○ *+1 more pending chunks*"},
 		},
 	}
 

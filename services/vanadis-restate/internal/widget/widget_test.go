@@ -465,17 +465,17 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	container, ok := comps[0].(*discordgo.Container)
 	require.True(t, ok)
 
-	// Header, Banner, PrepStep 1, PrepStep 2, Chunk 1, Footer.
+	// Header, StatusSummary, Banner, PrepStep 1, PrepStep 2, Chunk 1, Footer.
 	var texts []string
 	for _, c := range container.Components {
 		if td, ok := c.(*discordgo.TextDisplay); ok {
 			texts = append(texts, td.Content)
 		}
 	}
-	require.GreaterOrEqual(t, len(texts), 6)
-	assert.Equal(t, "✅ Inspect schema", texts[2])
-	assert.Equal(t, "✅ Author plan", texts[3])
-	assert.Contains(t, texts[4], "Chunk 1")
+	require.GreaterOrEqual(t, len(texts), 7)
+	assert.Equal(t, "✓ Inspect schema", texts[3])
+	assert.Equal(t, "✓ Author plan", texts[4])
+	assert.Contains(t, texts[5], "Chunk 1")
 	assert.Contains(t, texts[len(texts)-1], "2 of 3 done")
 }
 

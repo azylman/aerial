@@ -241,16 +241,16 @@ func firstTextDisplayContent(components []discordgo.MessageComponent) string {
 }
 
 // widgetMessageHasHeader reports whether m is a Components V2 message whose first non-empty
-// TextDisplay component content equals wantHeader (trimmed).
+// TextDisplay component content matches wantHeader after legacy emoji normalization.
 func widgetMessageHasHeader(m *discordgo.Message, wantHeader string) bool {
 	if m == nil || m.Flags&discordgo.MessageFlagsIsComponentsV2 == 0 {
 		return false
 	}
-	cleanHeader := strings.TrimSpace(wantHeader)
+	cleanHeader := progresscard.NormalizeHeader(wantHeader)
 	if cleanHeader == "" {
 		return false
 	}
-	return firstTextDisplayContent(m.Components) == cleanHeader
+	return progresscard.NormalizeHeader(firstTextDisplayContent(m.Components)) == cleanHeader
 }
 
 // shouldSinkWidget reports whether the status widget messageID is buried enough to re-post: either

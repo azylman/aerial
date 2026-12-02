@@ -750,17 +750,17 @@ func TestAccentColorAndStatusBadgeTable(t *testing.T) {
 		expectHex  int
 		expectIcon string
 	}{
-		{"completed", 0x10B981, "✅"},
-		{"deployed", 0x10B981, "✅"},
-		{"failed", 0xEF4444, "❌"},
-		{"ci_failed", 0xEF4444, "❌"},
-		{"cancelled", 0xF59E0B, "⏳"},
-		{"running", 0xA855F7, "🔨"},
-		{"pr_opened", 0xA855F7, "👀"},
-		{"merged", 0xA855F7, "🔀"},
-		{"synced", 0xA855F7, "🔄"},
-		{"deploying", 0xA855F7, "🚀"},
-		{"pending", 0xA855F7, "⏳"},
+		{"completed", 0xA6E3A1, "✅"},
+		{"deployed", 0xA6E3A1, "✅"},
+		{"failed", 0xF38BA8, "❌"},
+		{"ci_failed", 0xF38BA8, "❌"},
+		{"cancelled", 0xF9E2AF, "⏳"},
+		{"running", 0xCBA6F7, "🔨"},
+		{"pr_opened", 0xCBA6F7, "👀"},
+		{"merged", 0xCBA6F7, "🔀"},
+		{"synced", 0xCBA6F7, "🔄"},
+		{"deploying", 0xCBA6F7, "🚀"},
+		{"pending", 0xCBA6F7, "⏳"},
 	}
 
 	for _, tc := range tests {
@@ -789,28 +789,28 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Title: "Verify live", Status: "pending"},
 			wantStage:      progresscard.StagePending,
 			wantTag:        "",
-			wantTextSubstr: "⏳ Verify live",
+			wantTextSubstr: "○ Verify live · *Queued*",
 		},
 		{
 			name:           "action chunk with attached repair PR keeps repo tag",
 			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Repo: "aerial-config", PRNumber: 7, Title: "Verify live", Status: "running", StartedAt: started},
 			wantStage:      progresscard.StageInProgress,
 			wantTag:        "aerial-config",
-			wantTextSubstr: "**`aerial-config`**: Verify live *(started <t:1795082400:R>)*",
+			wantTextSubstr: "▸ **Verify live** `aerial-config`\n-# started <t:1795082400:R>",
 		},
 		{
 			name:           "pr chunk without repo defaults to aerial tag",
 			chunk:          ericlient.StatusWidgetChunk{Mode: "pr", Title: "Ship PR", Status: "completed", StartedAt: started, CompletedAt: completed},
 			wantStage:      progresscard.StageDone,
 			wantTag:        "aerial",
-			wantTextSubstr: "✅ **`aerial`**: Ship PR *(45m)*",
+			wantTextSubstr: "✓ Ship PR `aerial` · *45m*",
 		},
 		{
 			name:           "failed chunk with updated_at maps to StageFailed with duration",
 			chunk:          ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Broken", Status: "failed", StartedAt: started, UpdatedAt: completed},
 			wantStage:      progresscard.StageFailed,
 			wantTag:        "aerial",
-			wantTextSubstr: "❌ **`aerial`**: Broken *(45m)*",
+			wantTextSubstr: "✕ **Broken** `aerial` · *45m*",
 		},
 	}
 

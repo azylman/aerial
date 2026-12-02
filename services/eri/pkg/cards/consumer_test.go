@@ -291,8 +291,8 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 		t.Fatalf("sends = %d, want 1", len(disc.sends))
 	}
 	rendered := disc.renderedText[0]
-	proseIdx := strings.Index(rendered, "-# ↳ Updating schema and consumer")
-	toolIdx := strings.Index(rendered, "-# ↳ go test ./services/eri/pkg/cards/...")
+	proseIdx := strings.Index(rendered, "-# Updating schema and consumer")
+	toolIdx := strings.Index(rendered, "-# go test ./services/eri/pkg/cards/...")
 	if proseIdx < 0 || toolIdx < 0 || proseIdx >= toolIdx {
 		t.Fatalf("expected prose_line before tool_line in rendered card, got:\n%s", rendered)
 	}
@@ -841,7 +841,7 @@ func TestRenderBundle_StagesAndFallbackLinkLabel(t *testing.T) {
 		t.Fatal("expected link step with blank LinkLabel to render button with fallback label \"Open\"")
 	}
 	rendered := extractContainerText(comps)
-	for _, want := range []string{"✅ A", "⚡ B", "❌ C", "⏳ D"} {
+	for _, want := range []string{"✓ A", "▸ **B**", "✕ **C**", "○ D"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("rendered bundle missing stage marker %q; got:\n%s", want, rendered)
 		}
