@@ -296,23 +296,7 @@ func TestRun_RunRound(t *testing.T) {
 		proposerBin string
 		proposerArg []string
 	)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/runs":
-			if err := json.NewDecoder(r.Body).Decode(&postedReq); err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
-		case r.Method == http.MethodGet:
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
-		case r.Method == http.MethodDelete:
-			w.WriteHeader(http.StatusNoContent)
-		}
-	}))
-	defer srv.Close()
+	srv := newRunRoundTestServer(t, trialDir, &postedReq)
 
 	ledgerPath := filepath.Join(tmp, "ledger.jsonl")
 	var stdout, stderr bytes.Buffer
@@ -430,5 +414,117 @@ func assertRunRoundWiring(t *testing.T, proposerBin string, proposerArg []string
 	if postedReq.Engine != "agy" || postedReq.Spec != "evals/specs/demo.md" || postedReq.Skill != "demo" ||
 		postedReq.GitRef != "eval/c1" || postedReq.TimeoutSec != 600 {
 		t.Fatalf("unexpected posted LauncherRunRequest: %+v", postedReq)
+	}
+}
+
+func newRunRoundTestServer(t *testing.T, trialDir string, dst any) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodGet:
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(evolve.LauncherRunStatus{ID: "r1", Phase: "Succeeded", ArtifactsDir: trialDir})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func setupBrownfieldTrialDir(t *testing.T, tmp string) (string, string) {
+	t.Helper()
+	candDir := filepath.Join(tmp, "cand")
+	trialDir := filepath.Join(candDir, "agy-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"agy","mode":"treatment","duration_ms":100,"skill_loaded":true}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"),
+		[]byte(`{"passed_count":3,"failed_count":0,"scenarios":[{"id":"D1","passed":true}]}`), 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+	return candDir, trialDir
+}
+
+func TestRun_RunRound_BrownfieldFlags(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		extraFlags     []string
+		wantSeedDir    string
+		wantHasSeed    bool
+		wantPromptFile string
+		wantHasPrompt  bool
+	}{
+		{
+			name:           "with_seed_dir_and_prompt_file",
+			extraFlags:     []string{"-seed-dir", "06-ledgerline/seed", "-prompt-file", "06-ledgerline/prompt.md"},
+			wantSeedDir:    "06-ledgerline/seed",
+			wantHasSeed:    true,
+			wantPromptFile: "06-ledgerline/prompt.md",
+			wantHasPrompt:  true,
+		},
+		{
+			name:          "omitted_when_unset",
+			extraFlags:    nil,
+			wantHasSeed:   false,
+			wantHasPrompt: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tmp := t.TempDir()
+			candDir, trialDir := setupBrownfieldTrialDir(t, tmp)
+
+			var postedMap map[string]any
+			srv := newRunRoundTestServer(t, trialDir, &postedMap)
+
+			args := append([]string{
+				"-launcher-url", srv.URL,
+				"-artifacts-dir", candDir,
+				"-ledger", filepath.Join(tmp, "ledger.jsonl"),
+				"-spec", "06-ledgerline/spec.md",
+				"-skill", "demo",
+				"-engines", "agy",
+				"-proposer-cmd", "fake-proposer",
+			}, tc.extraFlags...)
+
+			var stdout, stderr bytes.Buffer
+			code := runRoundWith(args, &stdout, &stderr, func(cmd string, args ...string) evolve.Proposer {
+				return stubProposer{out: evolve.ProposalOutput{
+					CandidateID: "c1",
+					Hypothesis:  "improve clarity",
+					GitRef:      "eval/c1",
+					Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
+				}}
+			})
+			if code != 0 {
+				t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
+			}
+
+			gotSeed, hasSeed := postedMap["seed_dir"]
+			if hasSeed != tc.wantHasSeed || (tc.wantHasSeed && gotSeed != tc.wantSeedDir) {
+				t.Fatalf("seed_dir = (%v, %v), want (%v, %q)", gotSeed, hasSeed, tc.wantHasSeed, tc.wantSeedDir)
+			}
+			gotPrompt, hasPrompt := postedMap["prompt_file"]
+			if hasPrompt != tc.wantHasPrompt || (tc.wantHasPrompt && gotPrompt != tc.wantPromptFile) {
+				t.Fatalf("prompt_file = (%v, %v), want (%v, %q)", gotPrompt, hasPrompt, tc.wantHasPrompt, tc.wantPromptFile)
+			}
+		})
 	}
 }

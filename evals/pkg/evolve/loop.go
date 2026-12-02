@@ -115,6 +115,8 @@ type RoundConfig struct {
 	Spec               string
 	SkillName          string
 	Grader             string
+	SeedDir            string
+	PromptFile         string
 	Mode               string
 	Model              string
 	Engines            []string
@@ -245,19 +247,7 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		runPrefix = candID
 	}
 
-	matrixRes, err := RunMatrix(ctx, r.launcher, MatrixConfig{
-		RunPrefix:      runPrefix,
-		Engines:        engines,
-		Mode:           cfg.Mode,
-		Model:          cfg.Model,
-		Spec:           cfg.Spec,
-		Skill:          cfg.SkillName,
-		GitRef:         proposal.GitRef,
-		Grader:         cfg.Grader,
-		TimeoutSeconds: cfg.TimeoutSeconds,
-		MaxConcurrency: cfg.MaxConcurrency,
-		Cleanup:        cfg.Cleanup,
-	})
+	matrixRes, err := RunMatrix(ctx, r.launcher, buildRoundMatrixConfig(cfg, runPrefix, proposal.GitRef, engines))
 	if err != nil {
 		return RoundResult{}, fmt.Errorf("run evaluation matrix: %w", err)
 	}
@@ -343,6 +333,24 @@ func findMissingGradedEngines(engines []string, scores map[string]EngineScore) [
 	return missing
 }
 
+func buildRoundMatrixConfig(cfg RoundConfig, runPrefix, gitRef string, engines []string) MatrixConfig {
+	return MatrixConfig{
+		RunPrefix:      runPrefix,
+		Engines:        engines,
+		Mode:           cfg.Mode,
+		Model:          cfg.Model,
+		Spec:           cfg.Spec,
+		Skill:          cfg.SkillName,
+		GitRef:         gitRef,
+		Grader:         cfg.Grader,
+		SeedDir:        cfg.SeedDir,
+		PromptFile:     cfg.PromptFile,
+		TimeoutSeconds: cfg.TimeoutSeconds,
+		MaxConcurrency: cfg.MaxConcurrency,
+		Cleanup:        cfg.Cleanup,
+	}
+}
+
 func (r *RoundRunner) retryFlakedEngines(
 	ctx context.Context,
 	cfg RoundConfig,
@@ -355,19 +363,7 @@ func (r *RoundRunner) retryFlakedEngines(
 	if len(retryEngines) == 0 {
 		return nil
 	}
-	retryRes, err := RunMatrix(ctx, r.launcher, MatrixConfig{
-		RunPrefix:      runPrefix + "-retry1",
-		Engines:        retryEngines,
-		Mode:           cfg.Mode,
-		Model:          cfg.Model,
-		Spec:           cfg.Spec,
-		Skill:          cfg.SkillName,
-		GitRef:         gitRef,
-		Grader:         cfg.Grader,
-		TimeoutSeconds: cfg.TimeoutSeconds,
-		MaxConcurrency: cfg.MaxConcurrency,
-		Cleanup:        cfg.Cleanup,
-	})
+	retryRes, err := RunMatrix(ctx, r.launcher, buildRoundMatrixConfig(cfg, runPrefix+"-retry1", gitRef, retryEngines))
 	if err != nil {
 		return fmt.Errorf("retry evaluation matrix: %w", err)
 	}

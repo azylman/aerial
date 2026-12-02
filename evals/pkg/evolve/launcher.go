@@ -60,6 +60,8 @@ type LauncherRunRequest struct {
 	Skill      string `json:"skill,omitempty"`
 	GitRef     string `json:"git_ref,omitempty"`
 	Grader     string `json:"grader,omitempty"`
+	SeedDir    string `json:"seed_dir,omitempty"`
+	PromptFile string `json:"prompt_file,omitempty"`
 	TimeoutSec int    `json:"timeout_seconds"`
 }
 
@@ -232,6 +234,8 @@ type MatrixConfig struct {
 	Skill          string
 	GitRef         string
 	Grader         string
+	SeedDir        string
+	PromptFile     string
 	TimeoutSeconds int
 	MaxConcurrency int
 	Cleanup        bool
@@ -298,6 +302,8 @@ func RunMatrix(ctx context.Context, client *LauncherClient, cfg MatrixConfig) (M
 				Skill:      cfg.Skill,
 				GitRef:     cfg.GitRef,
 				Grader:     cfg.Grader,
+				SeedDir:    cfg.SeedDir,
+				PromptFile: cfg.PromptFile,
 				TimeoutSec: timeoutSec,
 			}
 

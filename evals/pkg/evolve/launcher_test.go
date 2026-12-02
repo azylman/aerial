@@ -276,9 +276,8 @@ func TestLauncherClient_WaitRunRetriesClientTimeout(t *testing.T) {
 	}
 }
 
-func TestRunMatrix_ModelSerialization(t *testing.T) {
-	t.Parallel()
-
+func newBodyCaptureLauncherServer(t *testing.T) (*httptest.Server, func() []string) {
+	t.Helper()
 	var (
 		mu     sync.Mutex
 		bodies []string
@@ -301,7 +300,18 @@ func TestRunMatrix_ModelSerialization(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Succeeded"})
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), bodies...)
+	}
+}
+
+func TestRunMatrix_ModelSerialization(t *testing.T) {
+	t.Parallel()
+
+	srv, getBodies := newBodyCaptureLauncherServer(t)
 
 	client := NewLauncherClient(srv.URL, srv.Client())
 	client.pollMin = time.Microsecond
@@ -315,14 +325,78 @@ func TestRunMatrix_ModelSerialization(t *testing.T) {
 		t.Fatalf("RunMatrix with model: %v", err)
 	}
 
-	mu.Lock()
-	got := append([]string(nil), bodies...)
-	mu.Unlock()
+	got := getBodies()
 	if len(got) != 1 {
 		t.Fatalf("expected 1 POST body, got %d", len(got))
 	}
 	if !strings.Contains(got[0], `"model":"gemini-3-pro"`) {
 		t.Fatalf("expected model in POST body, got %s", got[0])
+	}
+}
+
+func TestRunMatrix_BrownfieldFieldsSerialization(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		seedDir        string
+		promptFile     string
+		wantSeedDir    bool
+		wantPromptFile bool
+	}{
+		{
+			name:           "set_included",
+			seedDir:        "06-ledgerline/seed",
+			promptFile:     "06-ledgerline/prompt.md",
+			wantSeedDir:    true,
+			wantPromptFile: true,
+		},
+		{
+			name:           "empty_omitted",
+			seedDir:        "",
+			promptFile:     "",
+			wantSeedDir:    false,
+			wantPromptFile: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv, getBodies := newBodyCaptureLauncherServer(t)
+
+			client := NewLauncherClient(srv.URL, srv.Client())
+			client.pollMin = time.Microsecond
+			client.pollMax = 2 * time.Microsecond
+
+			if _, err := RunMatrix(context.Background(), client, MatrixConfig{
+				Spec:       "06-ledgerline/spec.md",
+				Engines:    []string{"agy"},
+				SeedDir:    tc.seedDir,
+				PromptFile: tc.promptFile,
+			}); err != nil {
+				t.Fatalf("RunMatrix: %v", err)
+			}
+
+			got := getBodies()
+			if len(got) != 1 {
+				t.Fatalf("expected 1 POST body, got %d", len(got))
+			}
+
+			var decoded map[string]any
+			if err := json.Unmarshal([]byte(got[0]), &decoded); err != nil {
+				t.Fatalf("unmarshal POST body: %v", err)
+			}
+			gotSeed, hasSeed := decoded["seed_dir"]
+			if hasSeed != tc.wantSeedDir || (tc.wantSeedDir && gotSeed != tc.seedDir) {
+				t.Fatalf("seed_dir = (%v, %v), want (%v, %q); body=%s", gotSeed, hasSeed, tc.wantSeedDir, tc.seedDir, got[0])
+			}
+			gotPrompt, hasPrompt := decoded["prompt_file"]
+			if hasPrompt != tc.wantPromptFile || (tc.wantPromptFile && gotPrompt != tc.promptFile) {
+				t.Fatalf("prompt_file = (%v, %v), want (%v, %q); body=%s", gotPrompt, hasPrompt, tc.wantPromptFile, tc.promptFile, got[0])
+			}
+		})
 	}
 }
 

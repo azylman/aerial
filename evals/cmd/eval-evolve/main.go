@@ -297,6 +297,8 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	spec := fs.String("spec", "", "Relative eval spec path under evals/specs/")
 	skill := fs.String("skill", "", "Target skill name under .agents/skills/discord/<skill>/")
 	grader := fs.String("grader", "", "Optional grader name (e.g. pulse-chaos or forge-chaos)")
+	seedDir := fs.String("seed-dir", "", "Optional relative seed workspace path under evals/specs/")
+	promptFile := fs.String("prompt-file", "", "Optional relative custom prompt path under evals/specs/")
 	enginesCSV := fs.String("engines", strings.Join(evolve.DefaultEngines, ","), "Comma-separated engine list")
 	proposerCmd := fs.String("proposer-cmd", "", "External proposer command (and optional space-separated args)")
 	timeoutSec := fs.Int("timeout", 1800, "Per-engine eval timeout in seconds")
@@ -344,6 +346,8 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 		Spec:           *spec,
 		SkillName:      *skill,
 		Grader:         *grader,
+		SeedDir:        *seedDir,
+		PromptFile:     *promptFile,
 		Engines:        splitCSV(*enginesCSV),
 		TimeoutSeconds: *timeoutSec,
 		Cleanup:        *cleanup,
