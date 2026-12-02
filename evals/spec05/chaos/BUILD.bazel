@@ -6,6 +6,7 @@ go_library(
     srcs = [
         "callback.go",
         "events.go",
+        "nats_proxy.go",
         "proc.go",
         "scenarios.go",
         "scenarios_resilience.go",

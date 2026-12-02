@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -60,7 +63,7 @@ func TestCallbackServerAndWebhookDecode(t *testing.T) {
 	cs.ClearRule("/hook")
 }
 
-func TestRunSuiteFullMatrixB1ToB10(t *testing.T) {
+func TestRunSuiteFullMatrixB1ToB12(t *testing.T) {
 	t.Parallel()
 
 	store := newFakeDockyardStore()
@@ -86,7 +89,7 @@ func TestRunSuiteFullMatrixB1ToB10(t *testing.T) {
 			CrashRecoveryMaxWait: 3 * time.Second,
 			DrainTimeout:         3 * time.Second,
 			DrainReleaseDelay:    30 * time.Millisecond,
-			ContentionOrderCount: 8,
+			ContentionOrderCount: 10,
 			QuietWindow:          30 * time.Millisecond,
 			PollInterval:         10 * time.Millisecond,
 			ScenarioTimeout:      15 * time.Second,
@@ -99,9 +102,9 @@ func TestRunSuiteFullMatrixB1ToB10(t *testing.T) {
 	}
 	require.True(t, report.Passed)
 	require.Equal(t, "spec-05-brownfield", report.Spec)
-	require.Equal(t, 10, report.PassedCount)
+	require.Equal(t, 12, report.PassedCount)
 	require.Equal(t, 0, report.FailedCount)
-	require.Len(t, report.Scenarios, 10)
+	require.Len(t, report.Scenarios, 12)
 }
 
 type fakeDockyardStore struct {
@@ -366,9 +369,13 @@ func TestHelpersAndErrorPaths(t *testing.T) {
 	cancelledCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	// ScaleConfig defaults satisfy cross-tenant and timeout invariants.
+	// ScaleConfig defaults satisfy cross-tenant, retry, contention, and timeout invariants.
 	def := (ScaleConfig{}).withDefaults()
-	require.Positive(t, def.Dispatch503Failures)
+	retrySecs, parseErr := strconv.Atoi(def.RetryAfterSeconds)
+	require.NoError(t, parseErr)
+	require.Positive(t, retrySecs)
+	require.Positive(t, def.RetryAfterMinWait)
+	require.LessOrEqual(t, def.RetryAfterMinWait, time.Duration(retrySecs)*time.Second)
 	require.Greater(t, def.TotalTenantCount, def.SlowTenantCount)
 	require.Positive(t, def.ScenarioTimeout)
 
@@ -416,7 +423,7 @@ func TestRunSuiteInitAndScenarioErrors(t *testing.T) {
 		BinaryPath: "/fake/dockyard",
 	})
 	require.False(t, noPub.Passed)
-	require.Equal(t, 10, noPub.FailedCount)
+	require.Equal(t, 12, noPub.FailedCount)
 
 	// StartProcess error causes all scenarios to fail cleanly.
 	startFail := RunSuite(t.Context(), SuiteConfig{
@@ -429,7 +436,7 @@ func TestRunSuiteInitAndScenarioErrors(t *testing.T) {
 		},
 	})
 	require.False(t, startFail.Passed)
-	require.Equal(t, 10, startFail.FailedCount)
+	require.Equal(t, 12, startFail.FailedCount)
 }
 
 type defectiveFakePublisher struct {
@@ -657,7 +664,7 @@ func TestHTTPAndScenarioFailureDiagnostics(t *testing.T) {
 	require.Error(t, err)
 	require.Error(t, sr.doJSON(t.Context(), http.MethodPost, "://bad-url", nil, nil))
 	require.Error(t, sr.doJSON(t.Context(), http.MethodPost, closedURL, make(chan int), nil))
-	require.Error(t, sr.expectStatus(t.Context(), http.MethodGet, closedURL, nil, http.StatusOK))
+	require.Error(t, sr.expectStatus(t.Context(), http.MethodGet, closedURL, http.StatusOK))
 	require.Error(t, sr.assertOrderCancelled(t.Context(), closedURL, "ord-1", "test"))
 
 	cancelledCtx, cancel := context.WithCancel(t.Context())
@@ -722,8 +729,244 @@ func TestHTTPAndScenarioFailureDiagnostics(t *testing.T) {
 	require.Error(t, err)
 	_, _, err = srFailOrders.runB9(t.Context())
 	require.Error(t, err)
+	_, _, err = srFailOrders.runB11(t.Context())
+	require.Error(t, err)
+	_, _, err = srFailOrders.runB12(t.Context())
+	require.Error(t, err)
 	require.Error(t, srFailOrders.verifyB1CancelFlow(t.Context(), closedURL, "ord-1"))
 	require.Error(t, srFailOrders.verifyB1InvalidRequests(t.Context(), closedURL))
+}
+
+func TestNATSProxyDisconnectReconnect(t *testing.T) {
+	t.Parallel()
+
+	_, err := NewNATSProxy("")
+	require.Error(t, err)
+	_, err = NewNATSProxy("://bad")
+	require.Error(t, err)
+
+	// Start a loopback TCP echo server as the upstream target.
+	upstream, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer closeQuietly(upstream)
+
+	go func() {
+		for {
+			c, acceptErr := upstream.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer closeQuietly(conn)
+				if _, copyErr := io.Copy(conn, conn); copyErr != nil {
+					return
+				}
+			}(c)
+		}
+	}()
+
+	proxy, err := NewNATSProxy("nats://" + upstream.Addr().String())
+	require.NoError(t, err)
+	defer closeQuietly(proxy)
+
+	proxyAddr := strings.TrimPrefix(proxy.URL(), "nats://")
+
+	// 1. Active connection forwards bytes cleanly.
+	conn1, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+	require.NoError(t, err)
+	defer closeQuietly(conn1)
+	require.NoError(t, conn1.SetDeadline(time.Now().Add(time.Second)))
+	_, err = conn1.Write([]byte("ping"))
+	require.NoError(t, err)
+	buf := make([]byte, 4)
+	_, err = io.ReadFull(conn1, buf)
+	require.NoError(t, err)
+	require.Equal(t, "ping", string(buf))
+
+	// 2. Disconnect drops active connection and rejects new connections immediately.
+	proxy.Disconnect()
+	requireNonTimeoutReadErr(t, conn1)
+
+	conn2, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+	require.NoError(t, err)
+	defer closeQuietly(conn2)
+	requireNonTimeoutReadErr(t, conn2)
+
+	// 3. Reconnect resumes proxying on the same loopback port.
+	proxy.Reconnect()
+	conn3, err := net.DialTimeout("tcp", proxyAddr, time.Second)
+	require.NoError(t, err)
+	defer closeQuietly(conn3)
+	require.NoError(t, conn3.SetDeadline(time.Now().Add(time.Second)))
+	_, err = conn3.Write([]byte("pong"))
+	require.NoError(t, err)
+	_, err = io.ReadFull(conn3, buf)
+	require.NoError(t, err)
+	require.Equal(t, "pong", string(buf))
+
+	// 4. Close is idempotent.
+	require.NoError(t, proxy.Close())
+	require.NoError(t, proxy.Close())
+
+	// 5. Host without scheme or port defaults to :4222, and credentials are preserved in proxy URL.
+	addr, userInfo, err := parseNATSUpstreamAddr("127.0.0.1")
+	require.NoError(t, err)
+	require.Equal(t, "127.0.0.1:4222", addr)
+	require.Nil(t, userInfo)
+
+	credProxy, err := NewNATSProxy("nats://user:pass@127.0.0.1:4222")
+	require.NoError(t, err)
+	defer closeQuietly(credProxy)
+	require.Contains(t, credProxy.URL(), "nats://user:pass@127.0.0.1:")
+}
+
+func TestCompoundChaosFailureDetection(t *testing.T) {
+	t.Parallel()
+
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	// waitBarriers returns error on cancelled context.
+	require.Error(t, waitBarriers(cancelledCtx, []chan struct{}{make(chan struct{})}, "test"))
+
+	// runB2 rejects invalid NATSURL when starting NATSProxy.
+	srBadNATS, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/dockyard",
+		NATSURL:    "://bad",
+		Publisher:  &fakePublisher{},
+		StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			return &staticHandle{baseURL: "http://127.0.0.1:1"}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srBadNATS.cb)
+	_, _, err = srBadNATS.runB2(t.Context())
+	require.ErrorContains(t, err, "NATS proxy")
+
+	// verifyB11Outcomes catches non-zero NumAckPending and inspect error.
+	storeB11 := newFakeDockyardStore()
+	srB11Pending, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/dockyard",
+		NATSURL:    "nats://fake:4222",
+		Publisher:  &defectiveFakePublisher{inspectStat: ConsumerStats{ConsumerCount: 1, NumAckPending: 2}},
+		StartProcess: func(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			return startFakeReplica(ctx, storeB11), nil
+		},
+		Scale: ScaleConfig{
+			CrashRecoveryMaxWait: 300 * time.Millisecond,
+			QuietWindow:          10 * time.Millisecond,
+			PollInterval:         5 * time.Millisecond,
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srB11Pending.cb)
+	_, _, err = srB11Pending.runB11(t.Context())
+	require.ErrorContains(t, err, "NumAckPending==0")
+
+	storeB11Err := newFakeDockyardStore()
+	srB11InspectErr, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/dockyard",
+		NATSURL:    "nats://fake:4222",
+		Publisher:  &defectiveFakePublisher{inspectErr: fmt.Errorf("inspect boom")},
+		StartProcess: func(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			return startFakeReplica(ctx, storeB11Err), nil
+		},
+		Scale: ScaleConfig{
+			CrashRecoveryMaxWait: 3 * time.Second,
+			QuietWindow:          10 * time.Millisecond,
+			PollInterval:         5 * time.Millisecond,
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srB11InspectErr.cb)
+	_, _, err = srB11InspectErr.runB11(t.Context())
+	require.ErrorContains(t, err, "inspect boom")
+
+	// verifyB10Outcomes catches cancelled order overwritten on opposite-replica read and cancelled context.
+	mismatchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if _, writeErr := w.Write([]byte(`{"id":"ord-0","status":"fulfilled"}`)); writeErr != nil {
+			return
+		}
+	}))
+	defer mismatchSrv.Close()
+	_, err = srB11Pending.verifyB10Outcomes(t.Context(), mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
+	require.ErrorContains(t, err, "B10 rep1 read")
+	_, err = srB11Pending.verifyB10Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
+	require.Error(t, err)
+	_, err = srB11Pending.verifyB10Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0", "ord-1"}, 1)
+	require.Error(t, err)
+
+	// verifyB11Outcomes catches cancelled order overwritten and cancelled context.
+	_, err = srB11Pending.verifyB11Outcomes(t.Context(), mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
+	require.ErrorContains(t, err, "B11 compound storm")
+	_, err = srB11Pending.verifyB11Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
+	require.Error(t, err)
+	_, err = srB11Pending.verifyB11Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0", "ord-1"}, 1)
+	require.Error(t, err)
+
+	// runB11 catches poison publish failure.
+	storeB11Pub := newFakeDockyardStore()
+	srB11PubErr, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/dockyard",
+		NATSURL:    "nats://fake:4222",
+		Publisher:  &defectiveFakePublisher{publishErr: fmt.Errorf("publish boom")},
+		StartProcess: func(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			return startFakeReplica(ctx, storeB11Pub), nil
+		},
+		Scale: ScaleConfig{QuietWindow: 10 * time.Millisecond, PollInterval: 5 * time.Millisecond},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srB11PubErr.cb)
+	_, _, err = srB11PubErr.runB11(t.Context())
+	require.ErrorContains(t, err, "publish boom")
+
+	// runB12 catches second-replica start failure.
+	var starts atomic.Int32
+	srB12Rep2Fail, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/fake/dockyard",
+		NATSURL:    "nats://fake:4222",
+		Publisher:  &fakePublisher{},
+		StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			if starts.Add(1) == 2 {
+				return nil, fmt.Errorf("rep2 spawn boom")
+			}
+			return &staticHandle{baseURL: mismatchSrv.URL}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srB12Rep2Fail.cb)
+	// runB2, runB10, runB11, and runB12 catch second-replica start failure.
+	for _, fn := range []func(context.Context) (string, int, error){
+		srB12Rep2Fail.runB2,
+		srB12Rep2Fail.runB10,
+		srB12Rep2Fail.runB11,
+		srB12Rep2Fail.runB12,
+	} {
+		starts.Store(0)
+		_, _, err = fn(t.Context())
+		require.ErrorContains(t, err, "rep2 spawn boom")
+	}
+
+	// NATSProxy handles unreachable upstream cleanly on dial by closing the client connection immediately.
+	unreachableProxy, err := NewNATSProxy("nats://127.0.0.1:1")
+	require.NoError(t, err)
+	defer closeQuietly(unreachableProxy)
+	c, err := net.DialTimeout("tcp", strings.TrimPrefix(unreachableProxy.URL(), "nats://"), time.Second)
+	require.NoError(t, err)
+	defer closeQuietly(c)
+	requireNonTimeoutReadErr(t, c)
+}
+
+func requireNonTimeoutReadErr(t *testing.T, conn net.Conn) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
+	buf := make([]byte, 1)
+	_, err := conn.Read(buf)
+	require.Error(t, err)
+	if ne, ok := errors.AsType[net.Error](err); ok {
+		require.Falsef(t, ne.Timeout(), "expected immediate close/reset, got read timeout: %v", err)
+	}
 }
 
 func spec02DispatchWithBody(raw []byte) spec02.DispatchRecord {
