@@ -20,7 +20,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     category: 'Self-Hosting',
     question: 'Can I run Aerial on a single mini-PC or Linux VPS without a dedicated GPU?',
     answer:
-      'Yes, you can run Aerial on a single x86_64 or ARM64 host with 4 CPU cores and 16 gigabytes of RAM. A dedicated GPU is optional for speech recognition and local neural voice synthesis. Aerial connects to external API providers for speech synthesis when local acceleration is unavailable. The single-node k3s bootstrap script configures the entire stack in minutes.',
+      'Yes, you can run Aerial on a single x86_64 or ARM64 Linux host with a lightweight footprint when running a single agent with GitHub-hosted CI runners. A dedicated GPU is optional for speech recognition and local neural voice synthesis. Aerial connects to external API providers for speech synthesis when local acceleration is unavailable. The single-node k3s bootstrap script configures the entire stack in minutes.',
   },
   {
     id: 'two-repo-privacy',

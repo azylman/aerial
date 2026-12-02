@@ -7,7 +7,6 @@ import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
   FAQ_ITEMS,
   FaqSection,
-  HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
   SecuritySection,
@@ -350,11 +349,12 @@ describe('LandingView Hero Quick-Install Pill', () => {
     cleanup();
   });
 
-  it('renders quick-install pill with bootstrap command without env vars, copy button, and full guide jump', () => {
+  it('renders quick-install pill with compact local bootstrap command, copy button, and full guide jump', () => {
     render(<LandingView />);
 
     const pill = screen.getByTestId('hero-install-pill');
-    expect(pill.textContent).toContain(HERO_INSTALL_COMMAND);
+    expect(pill.textContent).toContain('./scripts/quickstart.sh');
+    expect(pill.textContent).not.toContain('curl');
 
     const jumpLink = screen.getByTestId('hero-install-jump');
     expect(jumpLink.getAttribute('href')).toBe('#quickstart');
@@ -377,7 +377,7 @@ describe('LandingView Hero Quick-Install Pill', () => {
       fireEvent.click(copyBtn);
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith(HERO_INSTALL_COMMAND);
+    expect(writeTextMock).toHaveBeenCalledWith('./scripts/quickstart.sh');
     expect(copyBtn.textContent).toContain('Copied!');
   });
 

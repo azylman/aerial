@@ -148,7 +148,7 @@ bazel test //services/... //pkg/...`,
         lead:
           'Create a GitHub Personal Access Token and a Discord Bot, then run the single bootstrap script on a fresh Linux host running k3s with Traefik disabled.',
         paragraphs: [
-          'Aerial does not require managed cloud Kubernetes providers. A commodity computer, homelab server, or virtual machine running Linux (4+ vCPU, 8+ GB RAM, 60 GB SSD) hosts the platform and software factory.',
+          'Aerial does not require managed cloud Kubernetes providers. Any commodity x86_64 or ARM64 Linux computer, homelab server, or virtual machine hosts the platform and software factory with a lightweight footprint when running a single agent and GitHub-hosted CI runners.',
           'Before running the script, complete two one-time credential steps: create a GitHub Personal Access Token (classic repo scope, or fine-grained with Repository access set to All repositories and Administration read/write, Contents read/write, and Metadata read-only) and create a Discord Bot in the Discord Developer Portal with Message Content Intent enabled and bot invite permissions for messages, threads, attachments, and reactions.',
           'The single-command scripts/quickstart.sh script prompts securely for your GitHub PAT and Discord Bot Token (or reads GITHUB_PAT and DISCORD_BOT_TOKEN from your environment), generates your private configuration repository from azylman/aerial-config-example, installs single-node k3s without Traefik and the Flux CLI, seeds Secret/aerial-bootstrap-secrets, bootstraps Flux CD, and launches interactive agent CLI authentication.',
         ],
@@ -156,7 +156,6 @@ bazel test //services/... //pkg/...`,
           'GitHub PAT: Authorizes private configuration repository generation and Flux CD deploy key setup in memory without writing plaintext tokens to disk.',
           'Discord Bot: Connects your Discord server to Aerial; add your Discord User ID to admin_users in config.yaml for privileged cluster commands.',
           'Automated Bootstrap: Single idempotent bash script installs k3s and Flux CD, configures NGINX Gateway Fabric ingress, initializes Infisical in-cluster, and launches agent authentication.',
-          'Minimum Hardware: 4 vCPU cores, 8 GB memory, and 60 GB solid-state disk storage.',
         ],
         codeSnippets: [
           {
