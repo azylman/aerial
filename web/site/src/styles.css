@@ -2445,3 +2445,123 @@ a:hover {
   line-height: 1.65;
 }
 
+/* --------------------------------------------------------------------------
+   7. Works With Compatibility Strip & Bottom CTA Band
+   -------------------------------------------------------------------------- */
+.works-with-strip {
+  margin-top: 1.5rem;
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 1rem 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem 1.5rem;
+}
+
+.works-with-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.works-with-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ae-ink-muted);
+  margin-right: 0.25rem;
+}
+
+.works-with-items {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.works-with-item {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ae-ink);
+  background-color: var(--ae-canvas);
+  border: 1px solid var(--ae-border);
+  border-radius: 9999px;
+  padding: 0.2rem 0.65rem;
+  white-space: nowrap;
+}
+
+.bottom-cta {
+  margin-top: 5rem;
+  padding: 2.75rem 2rem;
+  text-align: center;
+  background-color: var(--ae-surface);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.35);
+  border-radius: 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.bottom-cta-title {
+  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-weight: 800;
+  color: var(--ae-ink);
+  line-height: 1.2;
+}
+
+.bottom-cta-subtitle {
+  font-size: 1rem;
+  color: var(--ae-ink-muted);
+  max-width: 620px;
+  line-height: 1.6;
+}
+
+.bottom-cta-pill {
+  margin: 0;
+  width: 100%;
+  max-width: 520px;
+}
+
+.bottom-cta-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .works-with-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 1rem;
+  }
+
+  .works-with-group {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .bottom-cta {
+    margin-top: 3.5rem;
+    padding: 2rem 1.25rem;
+  }
+
+  .bottom-cta-actions {
+    width: 100%;
+    flex-direction: column;
+  }
+
+  .bottom-cta-actions .btn-primary,
+  .bottom-cta-actions .btn-secondary {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
