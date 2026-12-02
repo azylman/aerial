@@ -497,15 +497,15 @@ func formatSingleJobRolloutState(job, cleanStatus string, deployedSet, startedSe
 	jKey := strings.ToLower(strings.TrimSpace(job))
 	switch {
 	case deployedSet[jKey]:
-		return label + ": ✅ healthy"
+		return label + " · healthy"
 	case startedSet[jKey] && strings.EqualFold(jobStates[jKey], "verifying_health"):
-		return label + ": 🔄 verifying health"
+		return label + " · verifying health"
 	case startedSet[jKey]:
-		return label + ": 🔄 starting"
+		return label + " · starting"
 	case (!hasStartedJobs && cleanStatus == statusDeploying) || passedBuildJobs[jKey]:
-		return label + ": 🔄 starting"
+		return label + " · starting"
 	default:
-		return label + ": ⏳ building image"
+		return label + " · building image"
 	}
 }
 
@@ -543,12 +543,12 @@ func FormatKustomizationRolloutStatus(cleanStatus string, kustomizationStatuses 
 	lines := make([]string, 0, len(names))
 	for _, name := range names {
 		status := strings.ToLower(strings.TrimSpace(kustomizationStatuses[name]))
-		state := "🔄 rolling out"
+		state := "rolling out"
 		if status == statusDeployed || status == "healthy" || status == "rolled_out" {
-			state = "✅ rolled out"
+			state = "rolled out"
 		}
 		label := formatDeployTargetLabel(name, "kustomization", baseURL)
-		lines = append(lines, label+": "+state)
+		lines = append(lines, label+" · "+state)
 	}
 	return strings.Join(lines, "\n"), true
 }
