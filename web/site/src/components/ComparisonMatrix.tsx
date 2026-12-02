@@ -17,7 +17,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'homelab',
     name: 'Homelab & GitOps',
-    examples: 'k3s · Flux · Grafana',
+    examples: 'e.g. Coolify · home-ops',
     greatAt: 'Running clusters & alerts',
     stopsAt: 'No autonomous agents or triage',
     keepIf: 'Manual-only infra',
@@ -25,7 +25,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'runners',
     name: 'Coding Agent Runners',
-    examples: 'CLI sandboxes · CI bots',
+    examples: 'e.g. Gas Town · OpenHands',
     greatAt: 'Single-repo PR drafts',
     stopsAt: 'Live deploys & ongoing ops',
     keepIf: 'Ad-hoc PR generation',
@@ -33,7 +33,7 @@ export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
     id: 'agents',
     name: 'Personal AI Agents',
-    examples: 'Chat daemons · local bots',
+    examples: 'e.g. OpenClaw · Hermes Agent',
     greatAt: 'Chat & local scripts',
     stopsAt: 'No deployment target (local files only)',
     keepIf: 'Lightweight desktop bot',
