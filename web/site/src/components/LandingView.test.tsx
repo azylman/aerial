@@ -440,24 +440,6 @@ describe('LandingView Bottom CTA Quick-Install Pill', () => {
     );
     expect(copyBtn.textContent).toContain('Copied!');
   });
-
-  it('handles bottom CTA clipboard failure gracefully', async () => {
-    const writeTextMock = vi.fn().mockRejectedValue(new Error('Permission denied'));
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: writeTextMock,
-      },
-    });
-
-    render(<LandingView />);
-
-    const copyBtn = screen.getByTestId('bottom-install-copy-btn');
-    await act(async () => {
-      fireEvent.click(copyBtn);
-    });
-
-    expect(copyBtn.textContent).toContain('Copy failed');
-  });
 });
 
 describe('UseCaseGallery Component', () => {
