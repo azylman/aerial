@@ -25,11 +25,11 @@ export const CHAPTERS: readonly ChapterInfo[] = HANDBOOK_CHAPTERS;
 
 export const LANDING_SECTIONS = [
   'use-cases',
+  'comparison',
   'software-factory',
   'skill-refinement',
   'security',
   'observability',
-  'comparison',
   'quickstart',
   'faq',
 ] as const;
@@ -108,9 +108,10 @@ export function useHashRoute(): RouteState {
 
 export const LANDING_NAV_SECTIONS = [
   'use-cases',
+  'comparison',
   'software-factory',
   'skill-refinement',
-  'comparison',
+  'security',
   'quickstart',
   'faq',
 ] as const;
@@ -253,6 +254,14 @@ export function App() {
               Use Cases
             </a>
             <a
+              href="#comparison"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
+              data-testid="nav-link-comparison"
+              onClick={() => handleLandingNavClick('comparison')}
+            >
+              Comparison
+            </a>
+            <a
               href="#software-factory"
               className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'software-factory' ? 'active' : ''}`}
               data-testid="nav-link-factory"
@@ -269,12 +278,12 @@ export function App() {
               RRSI
             </a>
             <a
-              href="#comparison"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
-              data-testid="nav-link-comparison"
-              onClick={() => handleLandingNavClick('comparison')}
+              href="#security"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'security' ? 'active' : ''}`}
+              data-testid="nav-link-security"
+              onClick={() => handleLandingNavClick('security')}
             >
-              Comparison
+              Security
             </a>
             <a
               href="#quickstart"

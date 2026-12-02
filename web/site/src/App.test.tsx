@@ -315,9 +315,12 @@ describe('App component', () => {
 
       const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
 
-      // Check all 6 section links exist in navbar and target real landing sections
+      // Check all 7 section links exist in navbar in exact order and target real landing sections
       const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
       expect(useCasesLink.getAttribute('href')).toBe('#use-cases');
+
+      const compLink = within(nav).getByTestId('nav-link-comparison');
+      expect(compLink.getAttribute('href')).toBe('#comparison');
 
       const factoryLink = within(nav).getByTestId('nav-link-factory');
       expect(factoryLink.getAttribute('href')).toBe('#software-factory');
@@ -325,8 +328,8 @@ describe('App component', () => {
       const rrsiLink = within(nav).getByTestId('nav-link-rrsi');
       expect(rrsiLink.getAttribute('href')).toBe('#skill-refinement');
 
-      const compLink = within(nav).getByTestId('nav-link-comparison');
-      expect(compLink.getAttribute('href')).toBe('#comparison');
+      const securityLink = within(nav).getByTestId('nav-link-security');
+      expect(securityLink.getAttribute('href')).toBe('#security');
 
       const quickLink = within(nav).getByTestId('nav-link-quickstart');
       expect(quickLink.getAttribute('href')).toBe('#quickstart');
@@ -335,7 +338,16 @@ describe('App component', () => {
       expect(faqLink.getAttribute('href')).toBe('#faq');
 
       const sectionLinks = nav.querySelectorAll<HTMLAnchorElement>('.nav-section-link');
-      expect(sectionLinks).toHaveLength(6);
+      expect(sectionLinks).toHaveLength(7);
+      expect(Array.from(sectionLinks).map((link) => link.getAttribute('href'))).toEqual([
+        '#use-cases',
+        '#comparison',
+        '#software-factory',
+        '#skill-refinement',
+        '#security',
+        '#quickstart',
+        '#faq',
+      ]);
       for (const link of sectionLinks) {
         const targetId = link.getAttribute('href')?.replace(/^#/, '');
         expect(targetId).toBeTruthy();
@@ -362,6 +374,17 @@ describe('App component', () => {
       const sectionSkillRefinement = screen.getByTestId('section-skill-refinement');
       expect(sectionSkillRefinement).toBeTruthy();
       expect(scrollSpy).toHaveBeenCalledWith(sectionSkillRefinement, { behavior: 'smooth' });
+
+      // Navigate to #security
+      scrollSpy.mockClear();
+      act(() => {
+        window.location.hash = '#security';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+
+      const sectionSecurity = screen.getByTestId('section-security');
+      expect(sectionSecurity).toBeTruthy();
+      expect(scrollSpy).toHaveBeenCalledWith(sectionSecurity, { behavior: 'smooth' });
 
       // Navigate to #faq
       scrollSpy.mockClear();
@@ -407,11 +430,12 @@ describe('App component', () => {
 
     const sectionTops: Record<string, number> = {
       'use-cases': 500,
-      'software-factory': 1200,
-      'skill-refinement': 1550,
-      comparison: 1900,
-      quickstart: 2600,
-      faq: 3300,
+      comparison: 1000,
+      'software-factory': 1500,
+      'skill-refinement': 1900,
+      security: 2300,
+      quickstart: 2800,
+      faq: 3400,
     };
 
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -434,8 +458,9 @@ describe('App component', () => {
       const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
       const overviewLink = within(nav).getByRole('link', { name: 'Overview' });
       const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
-      const rrsiLink = within(nav).getByTestId('nav-link-rrsi');
       const comparisonLink = within(nav).getByTestId('nav-link-comparison');
+      const rrsiLink = within(nav).getByTestId('nav-link-rrsi');
+      const securityLink = within(nav).getByTestId('nav-link-security');
       const faqLink = within(nav).getByTestId('nav-link-faq');
 
       // Jump to FAQ via hash
@@ -446,46 +471,64 @@ describe('App component', () => {
       expect(faqLink.classList.contains('active')).toBe(true);
       expect(overviewLink.classList.contains('active')).toBe(false);
 
-      // Scroll up to Comparison
-      sectionTops['use-cases'] = -1500;
+      // Scroll up to Security
+      sectionTops['use-cases'] = -1800;
+      sectionTops.comparison = -1300;
       sectionTops['software-factory'] = -800;
       sectionTops['skill-refinement'] = -400;
-      sectionTops.comparison = 80;
-      sectionTops.quickstart = 700;
-      sectionTops.faq = 1400;
+      sectionTops.security = 80;
+      sectionTops.quickstart = 600;
+      sectionTops.faq = 1200;
       act(() => {
         window.dispatchEvent(new Event('scroll'));
       });
-      expect(comparisonLink.classList.contains('active')).toBe(true);
+      expect(securityLink.classList.contains('active')).toBe(true);
       expect(faqLink.classList.contains('active')).toBe(false);
-      expect(window.location.hash).toBe('#comparison');
+      expect(window.location.hash).toBe('#security');
 
       // Scroll up to RRSI
-      sectionTops['use-cases'] = -1900;
-      sectionTops['software-factory'] = -1200;
+      sectionTops['use-cases'] = -1400;
+      sectionTops.comparison = -900;
+      sectionTops['software-factory'] = -400;
       sectionTops['skill-refinement'] = 80;
-      sectionTops.comparison = 700;
-      sectionTops.quickstart = 1400;
-      sectionTops.faq = 2100;
+      sectionTops.security = 500;
+      sectionTops.quickstart = 1000;
+      sectionTops.faq = 1600;
       act(() => {
         window.dispatchEvent(new Event('scroll'));
       });
       expect(rrsiLink.classList.contains('active')).toBe(true);
-      expect(comparisonLink.classList.contains('active')).toBe(false);
+      expect(securityLink.classList.contains('active')).toBe(false);
       expect(window.location.hash).toBe('#skill-refinement');
+
+      // Scroll up to Comparison
+      sectionTops['use-cases'] = -500;
+      sectionTops.comparison = 80;
+      sectionTops['software-factory'] = 600;
+      sectionTops['skill-refinement'] = 1000;
+      sectionTops.security = 1400;
+      sectionTops.quickstart = 1900;
+      sectionTops.faq = 2500;
+      act(() => {
+        window.dispatchEvent(new Event('scroll'));
+      });
+      expect(comparisonLink.classList.contains('active')).toBe(true);
+      expect(rrsiLink.classList.contains('active')).toBe(false);
+      expect(window.location.hash).toBe('#comparison');
 
       // Scroll up to top (above Use Cases) -> Overview becomes active again and clears hash
       sectionTops['use-cases'] = 500;
-      sectionTops['software-factory'] = 1200;
-      sectionTops['skill-refinement'] = 1550;
-      sectionTops.comparison = 1900;
-      sectionTops.quickstart = 2600;
-      sectionTops.faq = 3300;
+      sectionTops.comparison = 1000;
+      sectionTops['software-factory'] = 1500;
+      sectionTops['skill-refinement'] = 1900;
+      sectionTops.security = 2300;
+      sectionTops.quickstart = 2800;
+      sectionTops.faq = 3400;
       act(() => {
         window.dispatchEvent(new Event('scroll'));
       });
       expect(overviewLink.classList.contains('active')).toBe(true);
-      expect(rrsiLink.classList.contains('active')).toBe(false);
+      expect(comparisonLink.classList.contains('active')).toBe(false);
       expect(window.location.hash).toBe('');
 
       // Clicking FAQ again while hash is still #faq scrolls to FAQ and activates it
@@ -500,12 +543,19 @@ describe('App component', () => {
       expect(overviewLink.classList.contains('active')).toBe(true);
       expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
 
-      // Clicking Use Cases and RRSI from landing activates them, and clicking while in docs view is a no-op until hashchange
+      // Clicking Use Cases, Comparison, RRSI, and Security from landing activates them, and clicking while in docs view is a no-op until hashchange
       fireEvent.click(useCasesLink);
       expect(useCasesLink.classList.contains('active')).toBe(true);
 
+      fireEvent.click(comparisonLink);
+      expect(comparisonLink.classList.contains('active')).toBe(true);
+
       fireEvent.click(rrsiLink);
       expect(rrsiLink.classList.contains('active')).toBe(true);
+
+      fireEvent.click(securityLink);
+      expect(securityLink.classList.contains('active')).toBe(true);
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith(screen.getByTestId('section-security'), { behavior: 'smooth' });
 
       act(() => {
         window.location.hash = '#/docs/overview';
