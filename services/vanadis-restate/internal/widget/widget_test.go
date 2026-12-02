@@ -56,6 +56,9 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		{"conflict with active step appends step", model.VanadisChunk{ID: "c-conf-step", Status: "conflict", Banner: "Merge conflict", ActiveStep: "Rebasing onto main"}, "", []string{"Merge conflict — remediation in progress", "Rebasing onto main"}, nil},
 		{"ci_failed waiting for remaining CI jobs without active step", model.VanadisChunk{ID: "c-cifail-wait", Status: "ci_failed", Banner: `CI check "roborev" failed — waiting for remaining CI jobs to finish`}, "", []string{`CI check "roborev" failed — waiting for remaining CI jobs to finish`}, []string{"remediation in progress"}},
 		{"ci_failed waiting for remaining CI jobs with active step", model.VanadisChunk{ID: "c-cifail-wait-step", Status: "ci_failed", Banner: `CI check "roborev" failed — waiting for remaining CI jobs to finish`, ActiveStep: "Waiting on sibling jobs"}, "", []string{`CI check "roborev" failed — waiting for remaining CI jobs to finish`, "Waiting on sibling jobs"}, []string{"remediation in progress"}},
+		{"deploy_failed without active step uses banner", model.VanadisChunk{ID: "c-depfail", Status: "deploy_failed", Banner: "Deployment failed"}, "", []string{"Deployment failed — remediation in progress"}, nil},
+		{"deploy_failed with active step appends step", model.VanadisChunk{ID: "c-depfail-step", Status: "deploy_failed", Banner: "Deployment failed", ActiveStep: "Patching readiness probe"}, "", []string{"Deployment failed — remediation in progress", "Patching readiness probe"}, nil},
+		{"deploy_failed without banner uses default", model.VanadisChunk{ID: "c-depfail-default", Status: "deploy_failed"}, "", []string{"Remediation in progress"}, nil},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -342,25 +345,28 @@ func TestOrderWidgetChunks(t *testing.T) {
 func TestBuildStatusWidgetChunk(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name            string
-		chunk           model.VanadisChunk
-		wantMode        string
-		wantRepo        string
-		wantStepContain string
-		wantLive        bool
+		name             string
+		chunk            model.VanadisChunk
+		wantMode         string
+		wantRepo         string
+		wantStepContain  string
+		wantLive         bool
+		wantRemediations int
 	}{
-		{"PRChunkKeepsRepo", model.VanadisChunk{ID: "c1", Mode: "pr", Repo: "aerial-config", Status: "pending"}, "pr", "aerial-config", "", false},
-		{"PRChunkWithoutRepoDefaultsToAerial", model.VanadisChunk{ID: "c2", Mode: "pr", Status: "pending"}, "pr", "aerial", "", false},
-		{"ActionChunkWithPRKeepsRepo", model.VanadisChunk{ID: "c4", Mode: "action", Repo: "aerial", PRNumber: 2431, Status: "running"}, "action", "aerial", "", false},
-		{"ActionChunkWithPRKeepsOtherRepo", model.VanadisChunk{ID: "c5", Mode: "action", Repo: "aerial-config", PRNumber: 7, Status: "running"}, "action", "aerial-config", "", false},
-		{"ActionChunkWithPRNoRepoDefaults", model.VanadisChunk{ID: "c6", Mode: "action", PRNumber: 7, Status: "running"}, "action", "aerial", "", false},
-		{"ActionChunkHasNoRepo", model.VanadisChunk{ID: "c3", Mode: "action", Status: "pending"}, "action", "", "", false},
-		{"CIFailedStaysLive", model.VanadisChunk{ID: "c7", Mode: "pr", Repo: "aerial", Status: "ci_failed", Banner: `CI check "lint" failed`}, "pr", "aerial", "remediation", true},
-		{"CIFailedWithActiveStep", model.VanadisChunk{ID: "c7-step", Mode: "pr", Repo: "aerial", Status: "ci_failed", Banner: `CI check "lint" failed`, ActiveStep: "Fixing linter error"}, "pr", "aerial", "Fixing linter error", true},
-		{"ConflictStaysLive", model.VanadisChunk{ID: "c8", Mode: "pr", Repo: "aerial", Status: "conflict", Banner: "Merge conflict detected"}, "pr", "aerial", "remediation", true},
-		{"ConflictWithActiveStep", model.VanadisChunk{ID: "c8-step", Mode: "pr", Repo: "aerial", Status: "conflict", Banner: "Merge conflict detected", ActiveStep: "Resolving git conflict"}, "pr", "aerial", "Resolving git conflict", true},
-		{"FailedIsTerminal", model.VanadisChunk{ID: "c9", Mode: "pr", Repo: "aerial", Status: "failed"}, "pr", "aerial", "", false},
-		{"ActiveStepOnLiveChunk", model.VanadisChunk{ID: "c10", Mode: "action", Status: "running", ActiveStep: "Compiling binary..."}, "action", "", "Compiling binary...", true},
+		{"PRChunkKeepsRepo", model.VanadisChunk{ID: "c1", Mode: "pr", Repo: "aerial-config", Status: "pending"}, "pr", "aerial-config", "", false, 0},
+		{"PRChunkWithoutRepoDefaultsToAerial", model.VanadisChunk{ID: "c2", Mode: "pr", Status: "pending"}, "pr", "aerial", "", false, 0},
+		{"ActionChunkWithPRKeepsRepo", model.VanadisChunk{ID: "c4", Mode: "action", Repo: "aerial", PRNumber: 2431, Status: "running"}, "action", "aerial", "", false, 0},
+		{"ActionChunkWithPRKeepsOtherRepo", model.VanadisChunk{ID: "c5", Mode: "action", Repo: "aerial-config", PRNumber: 7, Status: "running"}, "action", "aerial-config", "", false, 0},
+		{"ActionChunkWithPRNoRepoDefaults", model.VanadisChunk{ID: "c6", Mode: "action", PRNumber: 7, Status: "running"}, "action", "aerial", "", false, 0},
+		{"ActionChunkHasNoRepo", model.VanadisChunk{ID: "c3", Mode: "action", Status: "pending"}, "action", "", "", false, 0},
+		{"CIFailedStaysLive", model.VanadisChunk{ID: "c7", Mode: "pr", Repo: "aerial", Status: "ci_failed", Banner: `CI check "lint" failed`}, "pr", "aerial", "remediation", true, 0},
+		{"CIFailedWithActiveStep", model.VanadisChunk{ID: "c7-step", Mode: "pr", Repo: "aerial", Status: "ci_failed", Banner: `CI check "lint" failed`, ActiveStep: "Fixing linter error"}, "pr", "aerial", "Fixing linter error", true, 0},
+		{"ConflictStaysLive", model.VanadisChunk{ID: "c8", Mode: "pr", Repo: "aerial", Status: "conflict", Banner: "Merge conflict detected"}, "pr", "aerial", "remediation", true, 0},
+		{"ConflictWithActiveStep", model.VanadisChunk{ID: "c8-step", Mode: "pr", Repo: "aerial", Status: "conflict", Banner: "Merge conflict detected", ActiveStep: "Resolving git conflict"}, "pr", "aerial", "Resolving git conflict", true, 0},
+		{"DeployFailedStaysLive", model.VanadisChunk{ID: "c11", Mode: "pr", Repo: "aerial", Status: "deploy_failed", Banner: "Deployment failed", DeployRemediationCount: 2}, "pr", "aerial", "remediation", true, 2},
+		{"DeployFailedWithActiveStep", model.VanadisChunk{ID: "c11-step", Mode: "pr", Repo: "aerial", Status: "deploy_failed", Banner: "Deployment failed", ActiveStep: "Patching deployment", DeployRemediationCount: 1}, "pr", "aerial", "Patching deployment", true, 1},
+		{"FailedIsTerminal", model.VanadisChunk{ID: "c9", Mode: "pr", Repo: "aerial", Status: "failed"}, "pr", "aerial", "", false, 0},
+		{"ActiveStepOnLiveChunk", model.VanadisChunk{ID: "c10", Mode: "action", Status: "running", ActiveStep: "Compiling binary..."}, "action", "", "Compiling binary...", true, 0},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -368,6 +374,7 @@ func TestBuildStatusWidgetChunk(t *testing.T) {
 			got := BuildStatusWidgetChunk(tc.chunk)
 			assert.Equal(t, tc.wantMode, got.Mode)
 			assert.Equal(t, tc.wantRepo, got.Repo)
+			assert.Equal(t, tc.wantRemediations, got.DeployRemediationCount)
 			assert.Contains(t, got.ActiveStep, tc.wantStepContain)
 			if tc.wantStepContain != "" {
 				assert.Equal(t, tc.wantLive, !isChunkTerminal(got.Status), "ci_failed/conflict are recoverable: remediation runs and the next head flips back to pr_opened")

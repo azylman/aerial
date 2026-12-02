@@ -75,18 +75,19 @@ func AgentFromContext(ctx context.Context) string {
 
 // StatusWidgetChunk represents a chunk in a Vanadis build or a PR task for widget rendering.
 type StatusWidgetChunk struct {
-	ID            string    `json:"id,omitempty"`
-	Index         int       `json:"index"`
-	Mode          string    `json:"mode,omitempty"`
-	Repo          string    `json:"repo"`
-	Title         string    `json:"title"`
-	Status        string    `json:"status"`
-	ActiveStep    string    `json:"active_step,omitempty"`
-	PRNumber      int       `json:"pr_number,omitempty"`
-	DeployingJobs []string  `json:"deploying_jobs,omitempty"`
-	StartedAt     time.Time `json:"started_at,omitempty"`
-	CompletedAt   time.Time `json:"completed_at,omitempty"`
-	UpdatedAt     time.Time `json:"updated_at,omitempty"`
+	ID                     string    `json:"id,omitempty"`
+	Index                  int       `json:"index"`
+	Mode                   string    `json:"mode,omitempty"`
+	Repo                   string    `json:"repo"`
+	Title                  string    `json:"title"`
+	Status                 string    `json:"status"`
+	ActiveStep             string    `json:"active_step,omitempty"`
+	PRNumber               int       `json:"pr_number,omitempty"`
+	DeployRemediationCount int       `json:"deploy_remediation_count,omitempty"`
+	DeployingJobs          []string  `json:"deploying_jobs,omitempty"`
+	StartedAt              time.Time `json:"started_at,omitempty"`
+	CompletedAt            time.Time `json:"completed_at,omitempty"`
+	UpdatedAt              time.Time `json:"updated_at,omitempty"`
 }
 
 // StatusWidgetRequest represents a request to deliver or update a Discord status tracker widget.

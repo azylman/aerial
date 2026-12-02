@@ -699,6 +699,11 @@ func withRollout(c model.VanadisChunk, rollout *prwire.PRRolloutState) model.Van
 	return c
 }
 
+func withDeployRemediations(c model.VanadisChunk, count int) model.VanadisChunk {
+	c.DeployRemediationCount = count
+	return c
+}
+
 func TestWidgetStateEqual(t *testing.T) {
 	t.Parallel()
 
@@ -736,6 +741,7 @@ func TestWidgetStateEqual(t *testing.T) {
 		{"chunk title mismatch", syncedState(b, wc(0, "aerial", "Other")), base, false},
 		{"chunk status mismatch", syncedState(b, ck("c1", "pending", "pr", 10)), base, false},
 		{"chunk pr number mismatch", syncedState(b, ck("c1", "running", "pr", 20)), base, false},
+		{"chunk deploy remediation count mismatch", base, syncedState(b, withDeployRemediations(c, 1)), false},
 		{"chunk active step mismatch", syncedState(b, ciChunk("pr_opened", "passed", 10, nil)), syncedState(b, ciChunk("pr_opened", "pending", 10, nil)), false},
 		{"chunk rollout mismatch", syncedState(b, withRollout(c, rolloutA)), syncedState(b, withRollout(c, rollout("job-b"))), false},
 		{"chunk rollout dropped", syncedState(b, withRollout(c, rolloutA)), base, false},

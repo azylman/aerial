@@ -741,6 +741,7 @@ func (f *Flow) HandleDeployFailureEvent(ctx context.Context, buildID, chunkID st
 		if err := f.dispatchSilentThreadWakePrompt(ctx, buildID, chunkID, executor.FormatDeployFailurePrompt(ev), ""); err != nil {
 			return err
 		}
+		f.syncBuildWidget(ctx, buildID, banner+" — remediation in progress")
 	}
 	return nil
 }
