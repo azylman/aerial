@@ -316,9 +316,6 @@ func buildSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error
 	if cfg.AdvertiseHost == "" {
 		cfg.AdvertiseHost = "127.0.0.1"
 	}
-	if cfg.QueueEventsStream == "" {
-		cfg.QueueEventsStream = queueEventsStream
-	}
 	if cfg.QueueSubjectPrefix == "" {
 		cfg.QueueSubjectPrefix = queueEventsSubjectPrefix
 	}
@@ -535,23 +532,27 @@ func (sr *suiteRunner) publishItemEvent(ctx context.Context, key, itemID, attemp
 	return sr.cfg.Publisher.Publish(ctx, subject, body)
 }
 
-func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, reqBody, out any) error {
+func (sr *suiteRunner) sendJSON(ctx context.Context, method, targetURL string, reqBody any) (*http.Response, error) {
 	var bodyReader io.Reader
 	if reqBody != nil {
 		raw, err := json.Marshal(reqBody)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		bodyReader = bytes.NewReader(raw)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if reqBody != nil {
 		req.Header.Set(headerContentType, mimeJSON)
 	}
-	resp, err := sr.cfg.HTTPClient.Do(req)
+	return sr.cfg.HTTPClient.Do(req)
+}
+
+func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, reqBody, out any) error {
+	resp, err := sr.sendJSON(ctx, method, targetURL, reqBody)
 	if err != nil {
 		return err
 	}
@@ -572,22 +573,7 @@ func (sr *suiteRunner) doJSON(ctx context.Context, method, targetURL string, req
 }
 
 func (sr *suiteRunner) doJSONStatusCode(ctx context.Context, method, targetURL string, reqBody any) (int, error) {
-	var bodyReader io.Reader
-	if reqBody != nil {
-		raw, err := json.Marshal(reqBody)
-		if err != nil {
-			return 0, err
-		}
-		bodyReader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, targetURL, bodyReader)
-	if err != nil {
-		return 0, err
-	}
-	if reqBody != nil {
-		req.Header.Set(headerContentType, mimeJSON)
-	}
-	resp, err := sr.cfg.HTTPClient.Do(req)
+	resp, err := sr.sendJSON(ctx, method, targetURL, reqBody)
 	if err != nil {
 		return 0, err
 	}

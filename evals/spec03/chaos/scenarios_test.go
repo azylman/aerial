@@ -16,6 +16,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type stubCmdRunner struct {
+	runFn func(ctx context.Context, dir, name string, args ...string) (string, error)
+}
+
+func (s stubCmdRunner) Run(ctx context.Context, dir, name string, args ...string) (string, error) {
+	return s.runFn(ctx, dir, name, args...)
+}
+
 type fakeRelayState struct {
 	mu     sync.Mutex
 	seq    map[string]int64
@@ -25,13 +33,14 @@ type fakeRelayState struct {
 	client *http.Client
 }
 
-func newFakeRelayState() *fakeRelayState {
+func newFakeRelayState(t *testing.T) *fakeRelayState {
+	t.Helper()
 	return &fakeRelayState{
 		seq:    make(map[string]int64),
 		items:  make(map[string]*itemResp),
 		byKey:  make(map[string][]string),
 		idem:   make(map[string]string),
-		client: &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: 2 * time.Second},
+		client: newTestClient(t),
 	}
 }
 
@@ -329,7 +338,7 @@ func (*fakePublisher) InspectStreamConsumers(_ context.Context) (ConsumerStats, 
 func TestRunSuiteEndToEndWithFakeRelay(t *testing.T) {
 	t.Parallel()
 
-	state := newFakeRelayState()
+	state := newFakeRelayState(t)
 	replayAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/deployments") {
 			writeJSON(w, http.StatusOK, map[string]any{"deployments": []any{map[string]any{"id": "dp-1"}}})

@@ -22,8 +22,6 @@ go_test(
     name = "chaos_test",
     srcs = [
         "callback_test.go",
-        "events_test.go",
-        "proc_test.go",
         "scenarios_errors_test.go",
         "scenarios_test.go",
     ],

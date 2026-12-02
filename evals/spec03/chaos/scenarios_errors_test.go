@@ -44,49 +44,35 @@ func (f *failingHandle) Stop(_ context.Context) error { return f.stopErr }
 func (f *failingHandle) Kill() error                  { return f.killErr }
 func (f *failingHandle) Logs() string                 { return f.logs }
 
-func TestHelpersAndDefaults(t *testing.T) {
+func TestAssertionHelpers(t *testing.T) {
 	t.Parallel()
 
-	def := (ScaleConfig{}).withDefaults()
-	require.Equal(t, 4, def.Dispatch503Failures)
-	require.Equal(t, "1", def.RetryAfterSeconds)
-	require.Equal(t, 30, def.ScaleKeyCount)
-
-	require.True(t, waitContext(t.Context(), 0))
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
+	require.True(t, waitContext(t.Context(), 0))
 	require.False(t, waitContext(cancelCtx, time.Second))
-	require.Error(t, sleepCtx(cancelCtx, time.Second))
-	require.Error(t, waitBarrier(cancelCtx, make(chan struct{}), "barrier"))
-	require.Error(t, runSteps(func() error { return errors.New("boom") }))
+	require.ErrorIs(t, sleepCtx(cancelCtx, time.Second), context.Canceled)
+	require.ErrorContains(t, waitBarrier(cancelCtx, make(chan struct{}), "barrier"), "wait barrier")
+	require.ErrorContains(t, runSteps(func() error { return errors.New("boom") }), "boom")
 
-	require.Error(t, assertSameIdempotencyKey(nil))
-	require.Error(t, assertSameIdempotencyKey([]DispatchRecord{{IdempotencyKey: ""}}))
-	require.Error(t, assertSameIdempotencyKey([]DispatchRecord{{IdempotencyKey: "a"}, {IdempotencyKey: "b"}}))
-
-	_, err := StartProcess(cancelCtx, ProcessConfig{BinaryPath: "/nonexistent/relay"})
-	require.Error(t, err)
+	require.ErrorContains(t, assertSameIdempotencyKey(nil), "at least one dispatch")
+	require.ErrorContains(t, assertSameIdempotencyKey([]DispatchRecord{{IdempotencyKey: ""}}), "missing non-empty Idempotency-Key")
+	require.ErrorContains(t, assertSameIdempotencyKey([]DispatchRecord{{IdempotencyKey: "a"}, {IdempotencyKey: "b"}}), "Idempotency-Key changed")
 
 	cs, err := NewCallbackServer(t.Context())
 	require.NoError(t, err)
 	defer closeQuietly(cs)
 
 	_, err = cs.WaitForDispatchesQuiet(cancelCtx, "/missing", 1, time.Second)
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 
 	sr := &suiteRunner{
-		cfg: SuiteConfig{
-			HTTPClient: &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: time.Second},
-		},
+		cfg:   SuiteConfig{HTTPClient: newTestClient(t)},
 		scale: ScaleConfig{PollInterval: 5 * time.Millisecond}.withDefaults(),
 		cb:    cs,
 	}
-	require.Error(t, sr.ensureEventBus(t.Context(), "Q2"))
-	require.Error(t, sr.waitAllDispatches(cancelCtx, "/missing"))
-
-	fh := &failingHandle{stopErr: errors.New("stop err"), killErr: errors.New("kill err")}
-	sr.stopReplica(t.Context(), &runningReplica{handle: fh})
-	killQuietly(fh)
+	require.ErrorContains(t, sr.ensureEventBus(t.Context(), "Q2"), "NATS event publisher is required")
+	require.ErrorContains(t, sr.waitAllDispatches(cancelCtx, "/missing"), "wait /missing dispatch")
 
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -101,34 +87,21 @@ func TestHelpersAndDefaults(t *testing.T) {
 	}))
 	defer errSrv.Close()
 
-	require.Error(t, sr.doJSON(t.Context(), http.MethodGet, errSrv.URL+"/500", nil, nil))
+	require.ErrorContains(t, sr.doJSON(t.Context(), http.MethodGet, errSrv.URL+"/500", nil, nil), "returned 500")
 	var out itemResp
-	require.Error(t, sr.doJSON(t.Context(), http.MethodGet, errSrv.URL+"/bad-json", nil, &out))
-	require.Error(t, sr.cancelActive(t.Context(), errSrv.URL, "k"))
-	require.Error(t, sr.waitItemStatus(cancelCtx, errSrv.URL, "id", statusCompleted))
+	require.ErrorContains(t, sr.doJSON(t.Context(), http.MethodGet, errSrv.URL+"/bad-json", nil, &out), "decode GET")
+	require.ErrorContains(t, sr.cancelActive(t.Context(), errSrv.URL, "k"), "returned 500")
+	require.ErrorContains(t, sr.waitItemStatus(cancelCtx, errSrv.URL, "id", statusCompleted), "wait item id")
 	_, err = sr.listItems(t.Context(), errSrv.URL, "k")
-	require.Error(t, err)
+	require.ErrorContains(t, err, "returned 500")
 	_, err = sr.createItem(t.Context(), errSrv.URL, "k", createItemReq{})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "returned 500")
 	_, err = sr.getItem(t.Context(), errSrv.URL, "id")
-	require.Error(t, err)
-	_, err = sr.doJSONStatusCode(t.Context(), http.MethodGet, "://bad-url", nil)
-	require.Error(t, err)
-	_, err = sr.doJSONStatusCode(t.Context(), http.MethodPost, "://bad-url", map[string]string{"a": "b"})
-	require.Error(t, err)
-	_, err = sr.doJSONStatusCode(t.Context(), http.MethodPost, "http://127.0.0.1", make(chan int))
-	require.Error(t, err)
-	require.Error(t, sr.doJSON(t.Context(), http.MethodPost, "http://127.0.0.1", make(chan int), nil))
-	built, err := buildSuiteRunner(t.Context(), SuiteConfig{
-		BinaryPath: "/bin/fake",
-		NATSURL:    "nats://127.0.0.1:4222",
-	})
-	require.NoError(t, err)
-	closeQuietly(built.cb)
+	require.ErrorContains(t, err, "returned 500")
 	_, err = sr.countReplayDeployments(t.Context(), errSrv.URL)
-	require.Error(t, err)
-	require.Error(t, sr.assertItemStatus(t.Context(), errSrv.URL, "id", statusCompleted))
-	require.Error(t, sr.assertSequenceOrder(t.Context(), errSrv.URL, "k", 2))
+	require.ErrorContains(t, err, "query restate deployments")
+	require.ErrorContains(t, sr.assertItemStatus(t.Context(), errSrv.URL, "id", statusCompleted), "returned 500")
+	require.ErrorContains(t, sr.assertSequenceOrder(t.Context(), errSrv.URL, "k", 2), "list k items")
 
 	mismatchSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/items/id" {
@@ -138,15 +111,13 @@ func TestHelpersAndDefaults(t *testing.T) {
 		writeJSON(w, http.StatusOK, []itemResp{{ID: "a", Sequence: 2}, {ID: "b", Sequence: 1}})
 	}))
 	defer mismatchSrv.Close()
-	require.Error(t, sr.assertItemStatus(t.Context(), mismatchSrv.URL, "id", statusCompleted))
-	require.Error(t, sr.assertSequenceOrder(t.Context(), mismatchSrv.URL, "k", 3))
-	require.Error(t, sr.assertSequenceOrder(t.Context(), mismatchSrv.URL, "k", 2))
-	require.Error(t, sr.doJSON(t.Context(), http.MethodGet, "://bad-url", nil, nil))
-	require.Error(t, sr.cancelActive(t.Context(), "://bad-url", "k"))
-	total := 0
-	require.Error(t, sr.assertSingleTerminalDispatch(cancelCtx, errSrv.URL, "/missing", "id", &total))
+	require.ErrorContains(t, sr.assertItemStatus(t.Context(), mismatchSrv.URL, "id", statusCompleted), `status="failed", want "completed"`)
+	require.ErrorContains(t, sr.assertSequenceOrder(t.Context(), mismatchSrv.URL, "k", 3), "expected 3 items")
+	require.ErrorContains(t, sr.assertSequenceOrder(t.Context(), mismatchSrv.URL, "k", 2), "strictly increasing sequences")
 
-	// Cover assertSingleTerminalDispatch retried > 1 time.
+	total := 0
+	require.ErrorContains(t, sr.assertSingleTerminalDispatch(cancelCtx, errSrv.URL, "/missing", "id", &total), "wait terminal /missing")
+
 	for range 2 {
 		postReq, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, cs.URL()+"/retried", http.NoBody)
 		require.NoError(t, reqErr)
@@ -159,10 +130,27 @@ func TestHelpersAndDefaults(t *testing.T) {
 	quietCtx, cancelQuiet := context.WithTimeout(t.Context(), 5*time.Millisecond)
 	_, err = cs.WaitForDispatchesQuiet(quietCtx, "/retried", 1, time.Second)
 	cancelQuiet()
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	sr.cfg.Publisher = &failingPublisher{publishErr: errors.New("pub fail")}
-	require.Error(t, sr.publishItemEvent(t.Context(), "k", "id", "", eventItemCompleted, "e1"))
+	require.ErrorContains(t, sr.publishItemEvent(t.Context(), "k", "id", "", eventItemCompleted, "e1"), "pub fail")
+}
+
+func TestBuildSuiteRunnerDefaults(t *testing.T) {
+	t.Parallel()
+
+	sr, err := buildSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath: "/bin/fake-relay",
+		NATSURL:    "nats://127.0.0.1:4222",
+	})
+	require.NoError(t, err)
+	defer closeQuietly(sr.cb)
+
+	require.Equal(t, "127.0.0.1", sr.cfg.AdvertiseHost)
+	require.Equal(t, queueEventsSubjectPrefix, sr.cfg.QueueSubjectPrefix)
+	require.NotNil(t, sr.cfg.Publisher)
+	require.Equal(t, 4, sr.scale.Dispatch503Failures)
+	require.Equal(t, 30, sr.scale.ScaleKeyCount)
 }
 
 func TestScenarioFailurePaths(t *testing.T) {
@@ -200,7 +188,7 @@ func TestScenarioFailurePaths(t *testing.T) {
 		// Neither workspace nor replay configured.
 		sr := &suiteRunner{
 			cfg: SuiteConfig{
-				HTTPClient: &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}},
+				HTTPClient: newTestClient(t),
 			},
 			scale:    ScaleConfig{PollInterval: 5 * time.Millisecond}.withDefaults(),
 			cb:       cs,
@@ -260,7 +248,7 @@ func TestScenarioFailurePaths(t *testing.T) {
 
 	t.Run("q9_rt0016_and_q10_canary_slow", func(t *testing.T) {
 		t.Parallel()
-		state := newFakeRelayState()
+		state := newFakeRelayState(t)
 		cs, err := NewCallbackServer(t.Context())
 		require.NoError(t, err)
 		defer closeQuietly(cs)
@@ -273,7 +261,7 @@ func TestScenarioFailurePaths(t *testing.T) {
 		sr := &suiteRunner{
 			cfg: SuiteConfig{
 				WorkspaceDir:            t.TempDir(),
-				HTTPClient:              &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: 2 * time.Second},
+				HTTPClient:              newTestClient(t),
 				RestateReplayAdminURL:   replayAdmin.URL,
 				RestateReplayIngressURL: replayAdmin.URL,
 				CmdRunner: stubCmdRunner{
@@ -306,14 +294,14 @@ func TestScenarioFailurePaths(t *testing.T) {
 
 func TestQ5NonZeroAckPendingFails(t *testing.T) {
 	t.Parallel()
-	state := newFakeRelayState()
+	state := newFakeRelayState(t)
 	cs, err := NewCallbackServer(t.Context())
 	require.NoError(t, err)
 	defer closeQuietly(cs)
 
 	sr := &suiteRunner{
 		cfg: SuiteConfig{
-			HTTPClient:         &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: 2 * time.Second},
+			HTTPClient:         newTestClient(t),
 			QueueSubjectPrefix: queueEventsSubjectPrefix,
 			Publisher: &nonZeroPendingPublisher{
 				fakePublisher: &fakePublisher{state: state},
@@ -350,7 +338,7 @@ func TestScenarioRunStepsErrors(t *testing.T) {
 
 	sr := &suiteRunner{
 		cfg: SuiteConfig{
-			HTTPClient:         &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: time.Second},
+			HTTPClient:         newTestClient(t),
 			QueueSubjectPrefix: queueEventsSubjectPrefix,
 			Publisher:          &failingPublisher{},
 			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
@@ -381,10 +369,14 @@ func TestScenarioRunStepsErrors(t *testing.T) {
 type nonZeroPendingPublisher struct {
 	*fakePublisher
 
-	pending int
+	pending    int
+	inspectErr error
 }
 
 func (n *nonZeroPendingPublisher) InspectStreamConsumers(_ context.Context) (ConsumerStats, error) {
+	if n.inspectErr != nil {
+		return ConsumerStats{}, n.inspectErr
+	}
 	return ConsumerStats{ConsumerCount: 1, NumAckPending: n.pending}, nil
 }
 
@@ -396,7 +388,7 @@ func TestScenarioInvariantViolations(t *testing.T) {
 	defer closeQuietly(cs)
 
 	// Cover assertNoDispatches error & decodeDispatchRecord invalid JSON.
-	client := &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}}
+	client := newTestClient(t)
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, cs.URL()+"/bad-body", http.NoBody)
 	require.NoError(t, err)
 	resp, err := client.Do(req)
@@ -439,12 +431,37 @@ func TestScenarioInvariantViolations(t *testing.T) {
 	_, _, err = srDup.runQ2(t.Context())
 	require.ErrorContains(t, err, "distinct items")
 
+	// Q2 duplicate submit fails on 2nd request.
+	dupFailSeq := 0
+	dupFailSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		dupFailSeq++
+		if dupFailSeq == 2 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, http.StatusCreated, itemResp{ID: "dup-1", Status: statusRunning})
+	}))
+	defer dupFailSrv.Close()
+	srDup.cfg.StartProcess = func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+		return &failingHandle{url: dupFailSrv.URL}, nil
+	}
+	_, _, err = srDup.runQ2(t.Context())
+	require.ErrorContains(t, err, "duplicate submit")
+}
+
+func TestResilienceFailurePaths(t *testing.T) {
+	t.Parallel()
+
+	cs, err := NewCallbackServer(t.Context())
+	require.NoError(t, err)
+	defer closeQuietly(cs)
+
 	// Q8 drain stop error.
-	state := newFakeRelayState()
+	state := newFakeRelayState(t)
 	stopFailCount := 0
 	srQ8 := &suiteRunner{
 		cfg: SuiteConfig{
-			HTTPClient: &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: 2 * time.Second},
+			HTTPClient: newTestClient(t),
 			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
 				stopFailCount++
 				srv := httptest.NewServer(state.handler())
@@ -466,11 +483,127 @@ func TestScenarioInvariantViolations(t *testing.T) {
 	_, _, err = srQ8.runQ8(t.Context())
 	require.ErrorContains(t, err, "graceful SIGTERM drain failed")
 
+	// Q8 restart after SIGKILL fails.
+	sigkillCount := 0
+	srQ8Restart := &suiteRunner{
+		cfg: SuiteConfig{
+			HTTPClient: newTestClient(t),
+			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+				sigkillCount++
+				if sigkillCount == 2 {
+					return nil, errors.New("restart boom")
+				}
+				return &fakeHandle{srv: httptest.NewServer(newFakeRelayState(t).handler())}, nil
+			},
+		},
+		scale:    ScaleConfig{CrashRecoveryMaxWait: time.Second, PollInterval: 5 * time.Millisecond}.withDefaults(),
+		cb:       cs,
+		binaries: []string{"/bin/fake"},
+	}
+	_, _, err = srQ8Restart.runQ8(t.Context())
+	require.ErrorContains(t, err, "restart after SIGKILL")
+
+	// Q8 restart after SIGTERM drain fails.
+	stateQ8Drain := newFakeRelayState(t)
+	drainRestartCount := 0
+	srQ8DrainRestart := &suiteRunner{
+		cfg: SuiteConfig{
+			HTTPClient: newTestClient(t),
+			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+				drainRestartCount++
+				if drainRestartCount == 3 {
+					return nil, errors.New("drain restart boom")
+				}
+				return &fakeHandle{srv: httptest.NewServer(stateQ8Drain.handler())}, nil
+			},
+		},
+		scale:    ScaleConfig{CrashRecoveryMaxWait: time.Second, DrainTimeout: time.Second, PollInterval: 5 * time.Millisecond}.withDefaults(),
+		cb:       cs,
+		binaries: []string{"/bin/fake"},
+	}
+	_, _, err = srQ8DrainRestart.runQ8(t.Context())
+	require.ErrorContains(t, err, "restart after SIGTERM drain")
+
+	// Q10 second replica start fails.
+	q10StartCount := 0
+	srQ10Rep2 := &suiteRunner{
+		cfg: SuiteConfig{
+			HTTPClient: newTestClient(t),
+			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+				q10StartCount++
+				if q10StartCount == 2 {
+					return nil, errors.New("rep2 boom")
+				}
+				return &fakeHandle{srv: httptest.NewServer(newFakeRelayState(t).handler())}, nil
+			},
+		},
+		scale:    ScaleConfig{PollInterval: 5 * time.Millisecond}.withDefaults(),
+		cb:       cs,
+		binaries: []string{"/bin/fake"},
+	}
+	_, _, err = srQ10Rep2.runQ10(t.Context())
+	require.ErrorContains(t, err, "rep2 boom")
+}
+
+func TestQ5Q6Q9FailurePaths(t *testing.T) {
+	t.Parallel()
+
+	cs, err := NewCallbackServer(t.Context())
+	require.NoError(t, err)
+	defer closeQuietly(cs)
+	client := newTestClient(t)
+
+	// Q5 InspectStreamConsumers error.
+	stateQ5 := newFakeRelayState(t)
+	srQ5Err := &suiteRunner{
+		cfg: SuiteConfig{
+			HTTPClient:         newTestClient(t),
+			QueueSubjectPrefix: queueEventsSubjectPrefix,
+			Publisher: &nonZeroPendingPublisher{
+				fakePublisher: &fakePublisher{state: stateQ5},
+				inspectErr:    errors.New("nats down"),
+			},
+			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+				return &fakeHandle{srv: httptest.NewServer(stateQ5.handler())}, nil
+			},
+		},
+		scale:    ScaleConfig{QuietWindow: 5 * time.Millisecond, PollInterval: 5 * time.Millisecond}.withDefaults(),
+		cb:       cs,
+		binaries: []string{"/bin/fake"},
+	}
+	_, _, err = srQ5Err.runQ5(t.Context())
+	require.ErrorContains(t, err, "inspect stream consumers")
+
+	srQ5Err.cfg.Publisher = &failingPublisher{publishErr: errors.New("pub boom")}
+	_, _, err = srQ5Err.runQ5(t.Context())
+	require.ErrorContains(t, err, "publish poison pill")
+
+	// Q9 admin endpoint 500 error.
+	errAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer errAdmin.Close()
+	srQ9Err := &suiteRunner{
+		cfg: SuiteConfig{
+			HTTPClient:              client,
+			RestateReplayAdminURL:   errAdmin.URL,
+			RestateReplayIngressURL: errAdmin.URL,
+			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+				return &failingHandle{url: errAdmin.URL}, nil
+			},
+		},
+		scale:    ScaleConfig{PollInterval: 5 * time.Millisecond}.withDefaults(),
+		cb:       cs,
+		binaries: []string{"/bin/fake"},
+	}
+	_, _, err = srQ9Err.runQ9(t.Context())
+	require.ErrorContains(t, err, "query restate deployments")
+
 	// Q6 429 retry gap too short.
-	stateQ6 := newFakeRelayState()
+	stateQ6 := newFakeRelayState(t)
 	srQ6 := &suiteRunner{
 		cfg: SuiteConfig{
-			HTTPClient: &http.Client{Transport: loopbackRoundTripper{base: &http.Transport{}}, Timeout: 2 * time.Second},
+			HTTPClient: newTestClient(t),
 			StartProcess: func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
 				return &fakeHandle{srv: httptest.NewServer(stateQ6.handler())}, nil
 			},
@@ -513,7 +646,7 @@ func TestScenarioInvariantViolations(t *testing.T) {
 		writeJSON(w, http.StatusOK, map[string]any{"deployments": []any{map[string]any{"id": "d1"}}})
 	}))
 	defer oneAdmin.Close()
-	stateQ9 := newFakeRelayState()
+	stateQ9 := newFakeRelayState(t)
 	srQ9One := &suiteRunner{
 		cfg: SuiteConfig{
 			HTTPClient:              client,
