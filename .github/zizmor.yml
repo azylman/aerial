@@ -37,4 +37,5 @@ rules:
       - docker-publish.yml:34
       - docker-publish.yml:66
       - docker-publish.yml:109
-      - docker-publish.yml:284
+      - docker-publish.yml:348
+      - docker-publish.yml:437
