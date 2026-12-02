@@ -557,16 +557,20 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedOther + "HandleCheckFailed/send", ownedOtherR + "HandleAutoUpdate/send"}, wantBodies: []string{`"event":"ci_failed","repo":"azylman/other-repo","pr_number":42,"branch":"feat","head_sha":"` + ownedHead + `"`},
 		},
 		{
-			name: "check success records status, recovery and pass", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventCheckRun,
+			name: "check success records status, recovery, pass and only-if-blocked auto-update", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventCheckRun,
 			body:       checkRunPayload("lint", "completed", "success", true),
-			wantPaths:  []string{ownedOther + "HandleCheckStatus/send", ownedOther + "HandleCIRecovered/send", ownedOther + "HandleCheckPassed/send"},
-			wantBodies: []string{`"check_state":"passed"`, `"event":"synchronize"`, `"check_name":"lint"`},
+			wantPaths:  []string{ownedOther + "HandleCheckStatus/send", ownedOther + "HandleCIRecovered/send", ownedOther + "HandleCheckPassed/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"check_state":"passed"`, `"event":"synchronize"`, `"check_name":"lint"`, `"only_if_blocked":true`},
 		},
 		{
-			name: "recovered check success carries the auto-update policy for PRObject", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventCheckRun, cfg: Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
+			name: "recovered check success carries the auto-update policy for PRObject and only-if-blocked auto-update", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventCheckRun, cfg: Config{AutoUpdatePRAuthors: []string{"dependabot[bot]"}},
 			body:       checkRunPayload("lint", "completed", "success", true),
-			wantPaths:  []string{ownedOther + "HandleCheckStatus/send", ownedOther + "HandleCIRecovered/send", ownedOther + "HandleCheckPassed/send"},
-			wantBodies: []string{`"check_state":"passed"`, `"auto_update":{"authors":["dependabot[bot]"]}`, `"check_name":"lint"`},
+			wantPaths:  []string{ownedOther + "HandleCheckStatus/send", ownedOther + "HandleCIRecovered/send", ownedOther + "HandleCheckPassed/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"check_state":"passed"`, `"auto_update":{"authors":["dependabot[bot]"]}`, `"check_name":"lint"`, `"only_if_blocked":true`},
+		},
+		{
+			name: "build-metadata check success does not emit only-if-blocked auto-update", event: ghEventCheckRun,
+			body: checkRunPayload("build-metadata", "completed", "success", true),
 		},
 		{
 			name: "gate success triggers the auto-update cascade directly", wantPRNumber: 42, wantBusEvent: "github:ci_passed", event: ghEventCheckRun,

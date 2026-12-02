@@ -178,6 +178,23 @@
         "branch": "feat/ci",
         "repo": "azylman/aerial"
       }
+    },
+    {
+      "object": "RepoObject",
+      "handler": "HandleAutoUpdate",
+      "event": {
+        "pr_number": 102,
+        "head_sha": "h102",
+        "check_name": "lint",
+        "only_if_blocked": true,
+        "auto_update": {
+          "authors": [
+            "azylman"
+          ],
+          "default_owner": true
+        },
+        "repo": "azylman/aerial"
+      }
     }
   ],
   "effects": [

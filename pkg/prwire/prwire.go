@@ -289,6 +289,10 @@ type RepoEvent struct {
 	// AutoUpdate is the auto-update policy synapse rendered from its
 	// config for HandleAutoUpdate.
 	AutoUpdate *AutoUpdatePolicy `json:"auto_update,omitempty"`
+	// OnlyIfBlocked restricts HandleAutoUpdate to PR heads previously marked
+	// blocked in RepoState, returning a no-op skip without GitHub API calls
+	// or committing the effect key when the PR head is not blocked.
+	OnlyIfBlocked bool `json:"only_if_blocked,omitempty"`
 
 	// Flux and image effect payload, omitted when empty.
 	//
