@@ -77,6 +77,7 @@ type DiscordWidgetDeliverer struct {
 	channelLocks       sync.Map
 	replacedMessageIDs sync.Map
 	buildMessageIDs    sync.Map
+	emojiCache         *progresscard.EmojiCache
 }
 
 // normalizeRunnerAgent lowercases and trims a runner's AGENT_NAME, mapping "" to the default agent.
@@ -153,6 +154,7 @@ func NewDiscordWidgetDeliverer(agentName, token, gitHubOwner string, environ []s
 		gitHubOwner:      gitHubOwner,
 		resolvedChannels: make(map[string]cachedResolvedChannel),
 		channelMetaCache: make(map[string]cachedChannelMeta),
+		emojiCache:       progresscard.NewEmojiCache(),
 	}, nil
 }
 
@@ -677,6 +679,13 @@ func (d *DiscordWidgetDeliverer) DeliverStatusWidget(ctx context.Context, req er
 		return "", err
 	}
 
+	var emojis *progresscard.EmojiSet
+	if d.emojiCache != nil {
+		if sess := d.sessionForAgent(req.Agent); sess != nil {
+			emojis = d.emojiCache.Resolve(ctx, normalizeRunnerAgent(req.Agent), sess)
+		}
+	}
+
 	now := d.now()
 	req.ChannelID = d.redirectChannelIfNoProgressCards(req.Agent, req.ChannelID, now)
 
@@ -700,7 +709,7 @@ func (d *DiscordWidgetDeliverer) DeliverStatusWidget(ctx context.Context, req er
 		req.MessageID = latestMsgID
 	}
 
-	newID, err := DeliverStatusWidget(sender, d.gitHubOwner, req, now, opts...)
+	newID, err := deliverStatusWidgetWithEmojis(sender, d.gitHubOwner, req, now, emojis, opts...)
 	if err == nil && newID != "" && (newID != origMsgID || newID != req.MessageID) {
 		d.recordMessageIDAdvance(req.ID, origMsgID, newID)
 		if req.MessageID != origMsgID {
@@ -946,6 +955,10 @@ func updateExistingStatusWidget(s DiscordWidgetSender, req ericlient.StatusWidge
 
 // DeliverStatusWidget delivers or updates a status widget via Discord Components V2 using only s.
 func DeliverStatusWidget(s DiscordWidgetSender, owner string, req ericlient.StatusWidgetRequest, now time.Time, opts ...discordgo.RequestOption) (string, error) {
+	return deliverStatusWidgetWithEmojis(s, owner, req, now, nil, opts...)
+}
+
+func deliverStatusWidgetWithEmojis(s DiscordWidgetSender, owner string, req ericlient.StatusWidgetRequest, now time.Time, emojis *progresscard.EmojiSet, opts ...discordgo.RequestOption) (string, error) {
 	if isNilSender(s) {
 		return "", errors.New("discord widget sender is nil")
 	}
@@ -953,7 +966,7 @@ func DeliverStatusWidget(s DiscordWidgetSender, owner string, req ericlient.Stat
 		return "", errors.New("channel_id is required")
 	}
 
-	components, err := BuildStatusWidgetComponents(owner, req, now)
+	components, err := BuildStatusWidgetComponents(owner, req, now, emojis)
 	if err != nil {
 		return "", fmt.Errorf("failed to build status widget components: %w", err)
 	}
@@ -976,38 +989,17 @@ func DeliverStatusWidget(s DiscordWidgetSender, owner string, req ericlient.Stat
 
 // AccentColor returns the hex color integer for the given status string.
 func AccentColor(status string) int {
-	norm := strings.ToLower(strings.TrimSpace(status))
-	switch norm {
-	case statusCompleted, statusDeployed, dispatchStatusSuccess, "green":
-		return progresscard.ColorDone
-	case statusFailed, statusCIFailed, statusDeployFailed, statusConflict, statusClosed, statusError, "cancelled_error":
-		return progresscard.ColorError
-	case statusPaused, statusStalled, statusCancelled:
-		return progresscard.ColorWarning
-	default:
-		return progresscard.ColorActive
-	}
+	return progresscard.AccentColorForStatus(status)
 }
 
 func statusBadge(status string) string {
-	norm := strings.ToLower(strings.TrimSpace(status))
-	switch norm {
-	case statusRunning, statusCoding:
-		return "🔨"
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case statusCoding:
+		return progresscard.BadgeActive
 	case statusPROpened, statusOpen:
-		return "👀"
-	case statusMerged:
-		return "🔀"
-	case statusSynced:
-		return "🔄"
-	case statusDeploying:
-		return "🚀"
-	case statusDeployed, statusCompleted, dispatchStatusSuccess:
-		return "✅"
-	case statusFailed, statusCIFailed, statusDeployFailed, statusConflict, statusError:
-		return "❌"
+		return progresscard.BadgePR
 	default:
-		return "⏳"
+		return progresscard.BadgeForStatus(status)
 	}
 }
 
@@ -1022,9 +1014,9 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 	isBuild := strings.HasPrefix(req.ID, "build-") || len(req.Chunks) > 1 || req.Tier > 0
 	if isBuild {
 		if trimmedTitle := strings.TrimSpace(req.Title); trimmedTitle != "" {
-			return "### 🛠️ " + trimmedTitle
+			return "### " + trimmedTitle
 		}
-		return "### 🛠️ Vanadis Build"
+		return "### Vanadis Build"
 	}
 
 	prNum := 0
@@ -1038,9 +1030,9 @@ func buildWidgetHeaderText(req ericlient.StatusWidgetRequest) string {
 		repoTag = "aerial"
 	}
 	if prNum > 0 {
-		return fmt.Sprintf("### 🛠️ Pull Request #%d · `%s`\n%s", prNum, repoTag, strings.TrimSpace(req.Title))
+		return fmt.Sprintf("### Pull Request #%d · `%s`\n%s", prNum, repoTag, strings.TrimSpace(req.Title))
 	}
-	return fmt.Sprintf("### 🛠️ Pull Request · `%s`\n%s", repoTag, strings.TrimSpace(req.Title))
+	return fmt.Sprintf("### Pull Request · `%s`\n%s", repoTag, strings.TrimSpace(req.Title))
 }
 
 // collapseCompletedWidgetChunks folds all but the 2 most recently completed done
@@ -1072,7 +1064,7 @@ func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]eric
 		activeChunks = append(activeChunks, c)
 	}
 
-	summaryText := fmt.Sprintf("✅ ***%d/%d** earlier chunks completed and merged*", collapsed, len(chunks))
+	summaryText := fmt.Sprintf("***%d/%d** earlier chunks completed and merged*", collapsed, len(chunks))
 	return activeChunks, summaryText, collapsed
 }
 
@@ -1202,7 +1194,7 @@ func resolveWidgetCompletedAt(req ericlient.StatusWidgetRequest, now time.Time) 
 
 // BuildStatusWidgetComponents constructs a Components V2 Container message
 // component; owner qualifies bare chunk repos in PR links.
-func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest, now time.Time) ([]discordgo.MessageComponent, error) {
+func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest, now time.Time, emojis ...*progresscard.EmojiSet) ([]discordgo.MessageComponent, error) {
 	chunks, summaryText, collapsed := collapseCompletedWidgetChunks(req.Chunks)
 	steps := make([]progresscard.Step, 0, len(req.PrepSteps)+len(chunks))
 	for _, ps := range req.PrepSteps {
@@ -1219,6 +1211,10 @@ func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest
 	if finalized {
 		completedAt = resolveWidgetCompletedAt(req, now)
 	}
+	var emojiSet *progresscard.EmojiSet
+	if len(emojis) > 0 {
+		emojiSet = emojis[0]
+	}
 	return progresscard.Render(progresscard.Card{
 		AccentColor:        AccentColor(req.Status),
 		Header:             buildWidgetHeaderText(req),
@@ -1230,5 +1226,6 @@ func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest
 		CompletedAt:        completedAt,
 		Now:                now,
 		Finalized:          finalized,
+		Emojis:             emojiSet,
 	}), nil
 }
