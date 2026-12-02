@@ -390,17 +390,18 @@ type BranchUpdate struct {
 	Outcome  UpdateBranchOutcome
 }
 
-// RepoEffectOutcome reports one repo-level GitHub effect: deduped, skipped,
-// executed, or failed. Retry means the
+// RepoEffectOutcome reports one repo-level GitHub effect: deduped,
+// unconfigured, skipped, executed, or failed. Retry means the
 // failure is retryable and the effect key was NOT committed, so the binding
 // schedules a delayed retry.
 type RepoEffectOutcome struct {
-	Key      EffectKey
-	Deduped  bool
-	Skipped  bool
-	Executed bool
-	Retry    bool
-	Err      *GitHubError
+	Key          EffectKey
+	Deduped      bool
+	Unconfigured bool
+	Skipped      bool
+	Executed     bool
+	Retry        bool
+	Err          *GitHubError
 	// Kube is the failure of a Flux or image effect.
 	Kube     *KubeError
 	Updates  []BranchUpdate
@@ -476,7 +477,7 @@ func (h *RepoHandlers) HandleAutoUpdate(ctx context.Context, ev RepoEvent) (Repo
 		return out, err
 	}
 	if ev.AutoUpdate == nil || len(ev.AutoUpdate.Authors) == 0 {
-		out.Skipped = true
+		out.Unconfigured = true
 		st.MarkRepoEffect(out.Key)
 		h.store.SaveRepo(st)
 		return out, nil

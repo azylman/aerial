@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
 	"github.com/stretchr/testify/require"
@@ -90,15 +91,16 @@ func TestRepoObjectService_HandleAutoUpdate(t *testing.T) {
 		return &fakeGitHub{prs: []GitHubPR{openGitHubPR(4, "bot", "h4")}, updates: map[int]updateResult{4: {outcome: UpdateBranchConflict}}}
 	}
 	tests := []struct {
-		name      string
-		ev        RepoEvent
-		seed      *RepoState
-		failGet   bool
-		gh        *fakeGitHub
-		wantErr   bool
-		wantSet   bool
-		wantRun   bool
-		wantSends []sentCall
+		name            string
+		ev              RepoEvent
+		seed            *RepoState
+		failGet         bool
+		gh              *fakeGitHub
+		wantErr         bool
+		wantSet         bool
+		wantRun         bool
+		wantResultLabel string
+		wantSends       []sentCall
 	}{
 		{
 			name: "repo state load failure surfaces for the invocation retry", gh: &fakeGitHub{}, failGet: true,
@@ -141,13 +143,21 @@ func TestRepoObjectService_HandleAutoUpdate(t *testing.T) {
 		},
 		{name: "invalid trigger fails terminally", gh: &fakeGitHub{}, ev: RepoEvent{Repo: "azylman/aerial"}, wantErr: true},
 		{
-			name: "skipped cascade reports unconfigured", gh: &fakeGitHub{},
-			ev: RepoEvent{Repo: "azylman/aerial", MainSHA: "m1"}, wantSet: true, wantRun: true,
+			name: "missing policy reports unconfigured", gh: &fakeGitHub{},
+			ev: RepoEvent{Repo: "azylman/aerial", MainSHA: "m1"}, wantSet: true, wantRun: true, wantResultLabel: "unconfigured",
+		},
+		{
+			name: "non-blocked only_if_blocked cascade reports skipped", gh: &fakeGitHub{},
+			ev: RepoEvent{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: policy, OnlyIfBlocked: true}, wantRun: true, wantResultLabel: "skipped",
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
+			var beforeCount float64
+			if tc.wantResultLabel != "" {
+				beforeCount = testutil.ToFloat64(effectsTotal.WithLabelValues(prwire.EffectGitHubAutoUpdate, tc.wantResultLabel))
+			}
 			mc, rec := repoKV(t, tc.seed, tc.failGet)
 			run := stubRun(mc, true)
 			svc := NewRepoObjectService().WithGitHub(tc.gh)
@@ -156,6 +166,10 @@ func TestRepoObjectService_HandleAutoUpdate(t *testing.T) {
 			require.Equal(t, tc.wantSet, rec.setCalled)
 			require.Equal(t, tc.wantRun, run.ran)
 			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+			if tc.wantResultLabel != "" {
+				afterCount := testutil.ToFloat64(effectsTotal.WithLabelValues(prwire.EffectGitHubAutoUpdate, tc.wantResultLabel))
+				require.Equal(t, float64(1), afterCount-beforeCount)
+			}
 		})
 	}
 }

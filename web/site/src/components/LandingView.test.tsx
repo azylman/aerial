@@ -4,7 +4,6 @@ import { parseRouteHash } from '../App';
 import { HANDBOOK_CHAPTERS } from '../data/chapters';
 import { ComparisonMatrix, DIMENSIONS } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
-import { GlassBoxShowcase } from './GlassBoxShowcase';
 import {
   FAQ_ITEMS,
   FaqSection,
@@ -45,80 +44,9 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
-    expect(within(screen.getByTestId('section-showcase')).getByTestId('glassbox-showcase')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
-  });
-});
-
-describe('GlassBoxShowcase Component', () => {
-  afterEach(() => {
-    cleanup();
-  });
-
-  it('switches between all 5 showcase tabs and renders their mockups', () => {
-    render(<GlassBoxShowcase />);
-
-    // Default tab: Console
-    expect(screen.getByTestId('view-console')).toBeTruthy();
-    expect(screen.getByTestId('console-turn-content')).toBeTruthy();
-
-    // Toggle Console sub-view to Builds
-    fireEvent.click(screen.getByTestId('console-btn-builds'));
-    expect(screen.getByTestId('console-builds-content')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('console-btn-turn'));
-    expect(screen.getByTestId('console-turn-content')).toBeTruthy();
-
-    // Switch to AgentsView tab
-    fireEvent.click(screen.getByTestId('tab-agentsview'));
-    expect(screen.getByTestId('view-agentsview')).toBeTruthy();
-
-    // Click through steps in AgentsView
-    for (let i = 0; i < 5; i++) {
-      fireEvent.click(screen.getByTestId(`step-btn-${i}`));
-      expect(screen.getByTestId('step-details').textContent).toContain(`STEP #${i + 1}`);
-    }
-
-    // Switch to Restate tab
-    fireEvent.click(screen.getByTestId('tab-restate'));
-    expect(screen.getByTestId('view-restate')).toBeTruthy();
-    expect(screen.getByTestId('restate-journal-content')).toBeTruthy();
-
-    // Switch Restate view mode to RocksDB state
-    fireEvent.click(screen.getByTestId('restate-btn-state'));
-    expect(screen.getByTestId('restate-state-content')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('restate-btn-journal'));
-    expect(screen.getByTestId('restate-journal-content')).toBeTruthy();
-
-    // Switch to Vikunja tab
-    fireEvent.click(screen.getByTestId('tab-vikunja'));
-    expect(screen.getByTestId('view-vikunja')).toBeTruthy();
-
-    // Test selection changes
-    fireEvent.click(screen.getByTestId('card-task-102'));
-    expect(screen.getByTestId('card-task-102').classList.contains('selected')).toBe(true);
-
-    fireEvent.click(screen.getByTestId('card-task-101'));
-    expect(screen.getByTestId('card-task-101').classList.contains('selected')).toBe(true);
-
-    fireEvent.click(screen.getByTestId('card-task-103'));
-    expect(screen.getByTestId('card-task-103').classList.contains('selected')).toBe(true);
-
-    // Switch to Observability tab
-    fireEvent.click(screen.getByTestId('tab-observability'));
-    expect(screen.getByTestId('view-observability')).toBeTruthy();
-    expect(screen.getByTestId('obs-metrics-content')).toBeTruthy();
-
-    // Toggle Observability modes
-    fireEvent.click(screen.getByTestId('obs-btn-logs'));
-    expect(screen.getByTestId('obs-logs-content')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('obs-btn-traces'));
-    expect(screen.getByTestId('obs-traces-content')).toBeTruthy();
-
-    fireEvent.click(screen.getByTestId('obs-btn-metrics'));
-    expect(screen.getByTestId('obs-metrics-content')).toBeTruthy();
   });
 });
 

@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { GlassBoxShowcase } from './GlassBoxShowcase';
 import { FactoryStepper } from './FactoryStepper';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
@@ -39,7 +38,6 @@ const PILLAR_ICONS: Readonly<Record<string, ReactNode>> = {
 };
 
 export {
-  GlassBoxShowcase,
   FactoryStepper,
   SecuritySection,
   SECURITY_PILLARS,
@@ -149,11 +147,6 @@ export function LandingView() {
       {/* Security & Defense-in-Depth */}
       <section className="landing-section" id="security" data-testid="section-security">
         <SecuritySection />
-      </section>
-
-      {/* Interactive Glass-Box Showcase */}
-      <section className="landing-section" id="observability" data-testid="section-showcase">
-        <GlassBoxShowcase />
       </section>
 
       {/* Filterable Competitor Comparison Matrix */}
