@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { FactoryStepper } from './FactoryStepper';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { QuickstartSteps } from './QuickstartSteps';
+import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
 import { FaqSection, FAQ_ITEMS, type FaqItem } from './FaqSection';
 import { useCopyToClipboard } from '../useCopyToClipboard';
@@ -50,7 +50,8 @@ export {
   type FaqItem,
 };
 
-export const HERO_INSTALL_COMMAND = './scripts/quickstart.sh';
+export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
+export const HERO_INSTALL_LABEL = './scripts/quickstart.sh';
 
 export function LandingView() {
   const { copy, isCopied, isFailed } = useCopyToClipboard();
@@ -76,7 +77,7 @@ export function LandingView() {
           <span className="install-pill-prompt" aria-hidden="true">
             $
           </span>
-          <code className="install-pill-code">{HERO_INSTALL_COMMAND}</code>
+          <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>{HERO_INSTALL_LABEL}</code>
           <div className="install-pill-actions">
             <button
               type="button"
