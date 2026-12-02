@@ -303,7 +303,7 @@ func (sr *suiteRunner) executeScenario(ctx context.Context, sp scenarioSpec) Sce
 	}
 }
 
-func buildSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) {
+func (cfg *SuiteConfig) applyDefaults() {
 	if cfg.StartProcess == nil {
 		cfg.StartProcess = StartProcess
 	}
@@ -322,6 +322,10 @@ func buildSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error
 	if cfg.Publisher == nil && cfg.NATSURL != "" {
 		cfg.Publisher = NewNATSEventPublisher(cfg.NATSURL, cfg.QueueEventsStream, cfg.QueueSubjectPrefix)
 	}
+}
+
+func buildSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) {
+	cfg.applyDefaults()
 	if cfg.WorkspaceDir != "" {
 		absDir, err := filepath.Abs(cfg.WorkspaceDir)
 		if err != nil {

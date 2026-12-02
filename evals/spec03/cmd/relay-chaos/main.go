@@ -49,31 +49,25 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (ch
 
 	var cfg chaos.SuiteConfig
 	var outPath string
-	bindings := []struct {
-		target *string
-		name   string
-		envKey string
-		usage  string
-	}{
-		{&cfg.WorkspaceDir, "workspace", "", "Path to Relay workspace directory"},
-		{&cfg.PackagePath, "package", "", "Optional Go package path to build when workspace has multiple main packages"},
-		{&cfg.BinaryPath, "binary", "", "Optional prebuilt Relay binary path"},
-		{&cfg.DatabaseURL, "database-url", "DATABASE_URL", "PostgreSQL connection URL"},
-		{&cfg.NATSURL, "nats-url", "NATS_URL", "NATS JetStream URL"},
-		{&cfg.RestateIngressURL, "restate-ingress-url", "RESTATE_INGRESS_URL", "Restate ingress URL"},
-		{&cfg.RestateAdminURL, "restate-admin-url", "RESTATE_ADMIN_URL", "Restate admin URL"},
-		{&cfg.RestateReplayIngressURL, "restate-replay-ingress-url", "RESTATE_REPLAY_INGRESS_URL", "Restate always-replay ingress URL"},
-		{&cfg.RestateReplayAdminURL, "restate-replay-admin-url", "RESTATE_REPLAY_ADMIN_URL", "Restate always-replay admin URL"},
-		{&cfg.AdvertiseHost, "advertise-host", "RELAY_ADVERTISE_HOST", "Host/IP advertised to Restate"},
-		{&outPath, "out", "", "Optional file path for JSON report output"},
-	}
-	for _, b := range bindings {
-		def := ""
-		if b.envKey != "" {
-			def = getenv(b.envKey)
+	bindEnv := func(dst *string, name, envKey, usage string) {
+		val := ""
+		if envKey != "" {
+			val = getenv(envKey)
 		}
-		fs.StringVar(b.target, b.name, def, b.usage)
+		fs.StringVar(dst, name, val, usage)
 	}
+
+	bindEnv(&cfg.WorkspaceDir, "workspace", "", "Path to Relay workspace directory")
+	bindEnv(&cfg.PackagePath, "package", "", "Optional Go package path to build when workspace has multiple main packages")
+	bindEnv(&cfg.BinaryPath, "binary", "", "Optional prebuilt Relay binary path")
+	bindEnv(&cfg.DatabaseURL, "database-url", "DATABASE_URL", "PostgreSQL connection URL")
+	bindEnv(&cfg.NATSURL, "nats-url", "NATS_URL", "NATS JetStream URL")
+	bindEnv(&cfg.RestateIngressURL, "restate-ingress-url", "RESTATE_INGRESS_URL", "Restate ingress URL")
+	bindEnv(&cfg.RestateAdminURL, "restate-admin-url", "RESTATE_ADMIN_URL", "Restate admin URL")
+	bindEnv(&cfg.RestateReplayIngressURL, "restate-replay-ingress-url", "RESTATE_REPLAY_INGRESS_URL", "Restate always-replay ingress URL")
+	bindEnv(&cfg.RestateReplayAdminURL, "restate-replay-admin-url", "RESTATE_REPLAY_ADMIN_URL", "Restate always-replay admin URL")
+	bindEnv(&cfg.AdvertiseHost, "advertise-host", "RELAY_ADVERTISE_HOST", "Host/IP advertised to Restate")
+	bindEnv(&outPath, "out", "", "Optional file path for JSON report output")
 
 	if err := fs.Parse(args); err != nil {
 		return chaos.SuiteConfig{}, "", err
