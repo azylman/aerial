@@ -208,6 +208,8 @@ type PRIndexEvent struct {
 	ReopenEpoch uint64 `json:"reopen_epoch"`
 	Generation  uint64 `json:"generation"`
 	Lifecycle   string `json:"lifecycle"`
+	JobName     string `json:"job_name,omitempty"`
+	FromSweep   bool   `json:"from_sweep,omitempty"`
 }
 
 // HeldReplayRequest is the delayed RepoObject self-send that replays held

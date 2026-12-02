@@ -223,6 +223,26 @@ func (h *RepoHandlers) HandlePRIndex(ctx context.Context, ev PRIndexEvent) error
 			return fmt.Errorf("schedule held replay %s@%s: %w", repo, sha, err)
 		}
 	}
+	if ev.Lifecycle == IndexDeployed && !ev.FromSweep && !strings.EqualFold(strings.TrimSpace(ev.JobName), "git-sync") {
+		jobName := strings.TrimSpace(ev.JobName)
+		if jobName == "" {
+			jobName = "deploy-sweep"
+		}
+		for _, pr := range st.PriorUndeployedMergedPRNumbers(ev.PRNumber, ev.MergeSHA) {
+			prStatus := st.PRs[pr]
+			if prStatus == nil {
+				continue
+			}
+			prStatus.Deployed = true
+			prStatus.Deploying = false
+			prStatus.DeploySHA = ""
+			changed = true
+			fwd := sweepDeploySuccessEvent(repo, pr, prStatus, jobName)
+			if err := h.prs.SendPR(ctx, prwire.PRHandlerDeploySuccess, fwd); err != nil {
+				return fmt.Errorf("sweep deploy success %s: %w", prwire.PRObjectKey(repo, pr), err)
+			}
+		}
+	}
 	if changed {
 		h.store.SaveRepo(st)
 	}
@@ -959,10 +979,68 @@ func (h *RepoHandlers) promoteImages(ctx context.Context, st *RepoState, ev Repo
 	out.Executed = true
 	st.MarkRepoEffect(out.Key)
 	h.store.SaveRepo(st)
-	if ev.PRNumber > 0 && len(sortedRequestNames(ev.KustomizationRequests)) > 0 {
-		return false, h.forward(ctx, prwire.PRHandlerKustomizationRequested, promotedRolloutEvent(st.Repo, ev), out)
+	hasKustomizations := len(sortedRequestNames(ev.KustomizationRequests)) > 0
+	var errs []error
+	if ev.PRNumber > 0 && hasKustomizations {
+		if err := h.forward(ctx, prwire.PRHandlerKustomizationRequested, promotedRolloutEvent(st.Repo, ev), out); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	return false, nil
+	for _, pr := range st.PriorUndeployedMergedPRNumbers(ev.PRNumber, usableHeadSHA(ev.HeadSHA)) {
+		prStatus := st.PRs[pr]
+		if prStatus == nil || prStatus.Deploying {
+			continue
+		}
+		if hasKustomizations {
+			fwd := PREvent{
+				Event:                 "kustomization_requested",
+				Repo:                  st.Repo,
+				PRNumber:              pr,
+				MergeSHA:              prStatus.MergeSHA,
+				Branch:                prStatus.Branch,
+				Jobs:                  cleanStrings(ev.Jobs),
+				KustomizationRequests: ev.KustomizationRequests,
+				Facts: []prwire.PRLifecycleEvent{{
+					Event:    "deploy_started",
+					Repo:     st.Repo,
+					PRNumber: pr,
+					Branch:   prStatus.Branch,
+					MergeSHA: prStatus.MergeSHA,
+				}},
+			}
+			if err := h.forward(ctx, prwire.PRHandlerKustomizationRequested, fwd, out); err != nil {
+				errs = append(errs, err)
+			}
+			continue
+		}
+		fwd := sweepDeploySuccessEvent(st.Repo, pr, prStatus, "image-promote")
+		if err := h.forward(ctx, prwire.PRHandlerDeploySuccess, fwd, out); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return false, errors.Join(errs...)
+}
+
+const eventDeploySuccess = "deploy_success"
+
+func sweepDeploySuccessEvent(repo string, pr int, prStatus *RepoPRStatus, jobName string) PREvent {
+	return PREvent{
+		Event:    eventDeploySuccess,
+		Repo:     repo,
+		PRNumber: pr,
+		MergeSHA: prStatus.MergeSHA,
+		Branch:   prStatus.Branch,
+		JobName:  jobName,
+		Sweep:    true,
+		Facts: []prwire.PRLifecycleEvent{{
+			Event:    eventDeploySuccess,
+			Repo:     repo,
+			PRNumber: pr,
+			Branch:   prStatus.Branch,
+			MergeSHA: prStatus.MergeSHA,
+			JobName:  jobName,
+		}},
+	}
 }
 
 // promotedRolloutEvent is the restate-owned PR rollout a promotion starts:

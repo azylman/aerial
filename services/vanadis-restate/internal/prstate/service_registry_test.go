@@ -410,7 +410,7 @@ func TestPRObjectService_DeploySuccessMergedStaleHead(t *testing.T) {
 			name:    "first record indexes the repaired head as deployed",
 			wantOut: DeployDispatchDecision{Disposition: DispositionApply, EffectKey: "azylman/aerial#2308@701c341c:gen0:deploy_dispatch:job=aerial-config", ShouldPublish: true},
 			wantSends: []sentCall{{service: prwire.RepoObjectServiceName, key: "azylman/aerial", method: prwire.RepoHandlerPRIndex, input: PRIndexEvent{
-				Repo: "azylman/aerial", PRNumber: 2308, Branch: "feat/x", HeadSHA: "701c341c", MergeSHA: "913c2325", Lifecycle: IndexDeployed,
+				Repo: "azylman/aerial", PRNumber: 2308, Branch: "feat/x", HeadSHA: "701c341c", MergeSHA: "913c2325", Lifecycle: IndexDeployed, JobName: "aerial-config",
 			}}},
 		},
 	}

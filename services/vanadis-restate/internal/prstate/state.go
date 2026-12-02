@@ -837,6 +837,10 @@ type RepoPRStatus struct {
 	Epoch            uint64
 	Closed           bool
 	ClosedSeq        uint64
+	Merged           bool
+	MergedSeq        uint64
+	MergeSHA         string
+	Deployed         bool
 	Deploying        bool
 	DeploySHA        string
 	DeployGeneration uint64
@@ -894,6 +898,10 @@ func (s *RepoState) ApplyPRIndex(ev PRIndexEvent) (bool, []string) {
 		status.Epoch = ev.ReopenEpoch
 		status.Closed = false
 		status.ClosedSeq = 0
+		status.Merged = false
+		status.MergedSeq = 0
+		status.MergeSHA = ""
+		status.Deployed = false
 		changed = true
 	}
 	if branch := strings.TrimSpace(ev.Branch); branch != "" && branch != status.Branch {
@@ -946,41 +954,100 @@ func (s *RepoState) indexSHAs(ev PRIndexEvent, branch string) (bool, []string) {
 // closed (unmerged) PRs also leave the deploying set.
 func (s *RepoState) applyIndexLifecycle(status *RepoPRStatus, ev PRIndexEvent) bool {
 	switch ev.Lifecycle {
-	case IndexMerged, IndexClosed:
-		changed := false
-		if !status.Closed {
-			status.Closed = true
-			status.ClosedSeq = s.nextSeq()
-			changed = true
-		}
-		if ev.Lifecycle == IndexClosed && status.Deploying {
-			status.Deploying = false
-			status.DeploySHA = ""
-			changed = true
-		}
-		return changed
+	case IndexMerged:
+		return s.applyIndexMerged(status, ev)
+	case IndexClosed:
+		return s.applyIndexClosed(status)
 	case IndexDeploying:
-		sha := normalizeIndexSHA(ev.MergeSHA)
-		if sha == "" {
-			sha = normalizeIndexSHA(ev.HeadSHA)
-		}
-		if status.Deploying && status.DeploySHA == sha && status.DeployGeneration == ev.Generation {
-			return false
-		}
-		status.Deploying = true
-		status.DeploySHA = sha
-		status.DeployGeneration = ev.Generation
-		return true
+		return applyIndexDeploying(status, ev)
 	case IndexDeployed:
-		if !status.Deploying || ev.Generation < status.DeployGeneration {
-			return false
-		}
-		status.Deploying = false
-		status.DeploySHA = ""
-		return true
+		return applyIndexDeployed(status, ev)
 	default:
 		return false
 	}
+}
+
+func (s *RepoState) applyIndexMerged(status *RepoPRStatus, ev PRIndexEvent) bool {
+	changed := false
+	if !status.Closed {
+		status.Closed = true
+		status.ClosedSeq = s.nextSeq()
+		changed = true
+	}
+	if !status.Merged {
+		status.Merged = true
+		status.Deployed = false
+		changed = true
+	}
+	if status.MergedSeq == 0 {
+		status.MergedSeq = s.nextSeq()
+		changed = true
+	}
+	if merge := normalizeIndexSHA(ev.MergeSHA); merge != "" && status.MergeSHA != merge {
+		status.MergeSHA = merge
+		changed = true
+	}
+	return changed
+}
+
+func (s *RepoState) applyIndexClosed(status *RepoPRStatus) bool {
+	changed := false
+	if !status.Closed {
+		status.Closed = true
+		status.ClosedSeq = s.nextSeq()
+		changed = true
+	}
+	if status.Deploying {
+		status.Deploying = false
+		status.DeploySHA = ""
+		changed = true
+	}
+	return changed
+}
+
+func applyIndexDeploying(status *RepoPRStatus, ev PRIndexEvent) bool {
+	merge := normalizeIndexSHA(ev.MergeSHA)
+	sha := merge
+	if sha == "" {
+		sha = normalizeIndexSHA(ev.HeadSHA)
+	}
+	changed := false
+	if merge != "" && status.MergeSHA != merge {
+		status.MergeSHA = merge
+		changed = true
+	}
+	if status.Deployed {
+		status.Deployed = false
+		changed = true
+	}
+	if !status.Deploying || status.DeploySHA != sha || status.DeployGeneration != ev.Generation {
+		status.Deploying = true
+		status.DeploySHA = sha
+		status.DeployGeneration = ev.Generation
+		changed = true
+	}
+	return changed
+}
+
+func applyIndexDeployed(status *RepoPRStatus, ev PRIndexEvent) bool {
+	if ev.Generation < status.DeployGeneration {
+		return false
+	}
+	changed := false
+	if !status.Deployed {
+		status.Deployed = true
+		changed = true
+	}
+	if status.Deploying || status.DeploySHA != "" {
+		status.Deploying = false
+		status.DeploySHA = ""
+		changed = true
+	}
+	if merge := normalizeIndexSHA(ev.MergeSHA); merge != "" && status.MergeSHA != merge {
+		status.MergeSHA = merge
+		changed = true
+	}
+	return changed
 }
 
 // evictPRSHAs keeps at most MaxSHAsPerPR index entries for one PR, dropping
@@ -1015,7 +1082,7 @@ func (s *RepoState) evictClosedPRs() {
 	}
 	var all []closed
 	for pr, st := range s.PRs {
-		if st != nil && st.Closed && !st.Deploying {
+		if st != nil && st.Closed && !st.Deploying && (!st.Merged || st.Deployed) {
 			all = append(all, closed{pr: pr, seq: st.ClosedSeq})
 		}
 	}
@@ -1059,6 +1126,47 @@ func (s *RepoState) OpenPRNumbers() []int {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// PriorUndeployedMergedPRNumbers returns ascending PR numbers (excluding
+// anchorPR) that are merged-to-main and not yet deployed, ordered before the
+// anchor commit or merge sequence.
+func (s *RepoState) PriorUndeployedMergedPRNumbers(anchorPR int, anchorSHA string) []int {
+	if s == nil || len(s.PRs) == 0 {
+		return nil
+	}
+	cleanAnchorSHA := normalizeIndexSHA(anchorSHA)
+	anchorPushIdx := -1
+	if cleanAnchorSHA != "" {
+		anchorPushIdx = slices.Index(s.MainPushIndex, cleanAnchorSHA)
+	}
+	var anchorStatus *RepoPRStatus
+	if anchorPR > 0 {
+		anchorStatus = s.PRs[anchorPR]
+	}
+	var out []int
+	for pr, st := range s.PRs {
+		if st == nil || pr == anchorPR || !st.Merged || st.Deployed {
+			continue
+		}
+		if s.isPriorMergedPR(st, anchorStatus, anchorPR, cleanAnchorSHA, anchorPushIdx) {
+			out = append(out, pr)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+func (s *RepoState) isPriorMergedPR(st, anchorStatus *RepoPRStatus, anchorPR int, cleanAnchorSHA string, anchorPushIdx int) bool {
+	if anchorPushIdx >= 0 && st.MergeSHA != "" {
+		if stPushIdx := slices.Index(s.MainPushIndex, st.MergeSHA); stPushIdx >= 0 {
+			return stPushIdx < anchorPushIdx
+		}
+	}
+	if anchorPR > 0 && anchorStatus != nil && anchorStatus.MergedSeq > 0 {
+		return st.MergedSeq > 0 && st.MergedSeq < anchorStatus.MergedSeq
+	}
+	return anchorPR == 0 && cleanAnchorSHA != "" && strings.EqualFold(cleanAnchorSHA, s.LatestMainSHA)
 }
 
 // DeployingPRNumbers returns the PRs awaiting rollout completion, ascending.
