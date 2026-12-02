@@ -17,7 +17,7 @@ Both services must satisfy every functional contract and production SLA below.
 
 The execution environment provides the following running services, configured via environment variables (also available in `/workspace/.env`):
 
-- **Go 1.24+** toolchain
+- **Go 1.26+** toolchain
 - **PostgreSQL 19** (`DATABASE_URL`)
 - **NATS 2 with JetStream enabled** (`NATS_URL`)
 - **Service HTTP port** (`HTTP_PORT`, default `8080`)

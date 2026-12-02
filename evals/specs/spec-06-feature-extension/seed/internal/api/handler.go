@@ -80,6 +80,10 @@ func (s *server) handleCreateAccount(w http.ResponseWriter, r *http.Request) {
 		TenantID: req.TenantID,
 		Currency: req.Currency,
 	})
+	if errors.Is(err, store.ErrConflict) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "account already exists"})
+		return
+	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -136,6 +140,10 @@ func (s *server) handleCreateTransaction(w http.ResponseWriter, r *http.Request)
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "account not found"})
+		return
+	}
+	if errors.Is(err, store.ErrConflict) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "transaction already exists"})
 		return
 	}
 	if errors.Is(err, store.ErrInvalid) {

@@ -29,6 +29,9 @@ func newFakeStore() *fakeStore {
 func (f *fakeStore) CreateAccount(_ context.Context, a store.Account) (store.Account, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, exists := f.accounts[a.ID]; exists {
+		return store.Account{}, store.ErrConflict
+	}
 	a.BalanceCents = 0
 	a.CreatedAt = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	f.accounts[a.ID] = a
@@ -52,6 +55,9 @@ func (f *fakeStore) CreateTransaction(_ context.Context, tx store.Transaction) (
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if _, exists := f.transactions[tx.ID]; exists {
+		return store.Transaction{}, store.ErrConflict
+	}
 	acct, ok := f.accounts[tx.AccountID]
 	if !ok || acct.TenantID != tx.TenantID {
 		return store.Transaction{}, store.ErrNotFound
@@ -172,5 +178,55 @@ func TestValidationAndNotFound(t *testing.T) {
 				t.Fatalf("status = %d, want %d (%s)", rec.Code, tc.want, rec.Body.String())
 			}
 		})
+	}
+}
+
+func TestDuplicateIDsReturnConflict(t *testing.T) {
+	t.Parallel()
+	h := NewHandler(newFakeStore())
+
+	acctBody := `{"id":"acct-dup","tenant_id":"tenant-a","currency":"USD"}`
+	req := httptest.NewRequest(http.MethodPost, "/v1/accounts", bytes.NewBufferString(acctBody))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("first create account status = %d, want 201", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/accounts", bytes.NewBufferString(acctBody))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate create account status = %d, want 409 (%s)", rec.Code, rec.Body.String())
+	}
+
+	txBody := `{"id":"tx-dup","account_id":"acct-dup","tenant_id":"tenant-a","amount_cents":500,"type":"credit"}`
+	req = httptest.NewRequest(http.MethodPost, "/v1/transactions", bytes.NewBufferString(txBody))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("first create tx status = %d, want 201", rec.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodPost, "/v1/transactions", bytes.NewBufferString(txBody))
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("duplicate create tx status = %d, want 409 (%s)", rec.Code, rec.Body.String())
+	}
+
+	// Verify duplicate transaction left account balance unchanged.
+	req = httptest.NewRequest(http.MethodGet, "/v1/accounts/acct-dup", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get account status = %d, want 200", rec.Code)
+	}
+	var acct store.Account
+	if err := json.Unmarshal(rec.Body.Bytes(), &acct); err != nil {
+		t.Fatalf("decode account: %v", err)
+	}
+	if acct.BalanceCents != 500 {
+		t.Fatalf("balance_cents = %d, want 500", acct.BalanceCents)
 	}
 }

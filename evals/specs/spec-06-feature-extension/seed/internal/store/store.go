@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -17,11 +18,14 @@ var schemaSQL string
 const (
 	TransactionTypeCredit = "credit"
 	TransactionTypeDebit  = "debit"
+
+	schemaAdvisoryLockID int64 = 765432109876543210
 )
 
 var (
 	ErrNotFound = errors.New("resource not found")
 	ErrInvalid  = errors.New("invalid input")
+	ErrConflict = errors.New("resource already exists")
 )
 
 // Account represents a tenant ledger account.
@@ -74,9 +78,28 @@ func (s *Store) Pool() *pgxpool.Pool {
 }
 
 // EnsureSchema initializes the accounts and transactions tables if they do not exist.
+// An advisory transaction lock serializes concurrent startup across replicas.
 func (s *Store) EnsureSchema(ctx context.Context) error {
-	_, err := s.pool.Exec(ctx, schemaSQL)
-	return err
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaAdvisoryLockID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, schemaSQL); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
 // CreateAccount inserts a new ledger account with a zero initial balance.
@@ -90,6 +113,9 @@ RETURNING id, tenant_id, currency, balance_cents, created_at
 	err := s.pool.QueryRow(ctx, q, a.ID, a.TenantID, a.Currency).Scan(
 		&out.ID, &out.TenantID, &out.Currency, &out.BalanceCents, &out.CreatedAt,
 	)
+	if isUniqueViolation(err) {
+		return Account{}, ErrConflict
+	}
 	if err != nil {
 		return Account{}, err
 	}
@@ -154,6 +180,9 @@ RETURNING id, account_id, tenant_id, amount_cents, type, created_at
 	err = tx.QueryRow(ctx, insertQ, txRecord.ID, txRecord.AccountID, txRecord.TenantID, txRecord.AmountCents, txRecord.Type).Scan(
 		&out.ID, &out.AccountID, &out.TenantID, &out.AmountCents, &out.Type, &out.CreatedAt,
 	)
+	if isUniqueViolation(err) {
+		return Transaction{}, ErrConflict
+	}
 	if err != nil {
 		return Transaction{}, err
 	}
