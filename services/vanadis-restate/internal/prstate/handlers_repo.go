@@ -486,6 +486,13 @@ func (h *RepoHandlers) HandleAutoUpdate(ctx context.Context, ev RepoEvent) (Repo
 		out.Retry, out.Err = true, errGitHubUnconfigured
 		return out, nil
 	}
+	if ev.PRNumber <= 0 && strings.TrimSpace(ev.HeadSHA) != "" {
+		if entry, ok := st.ResolveSHA(ev.HeadSHA); ok {
+			ev.PRNumber = entry.PRNumber
+		} else if blockedPR := st.FindBlockedPRByHead(ev.HeadSHA); blockedPR > 0 {
+			ev.PRNumber = blockedPR
+		}
+	}
 	if ev.OnlyIfBlocked && (ev.PRNumber <= 0 || !st.IsPRHeadBlocked(ev.PRNumber, ev.HeadSHA)) {
 		out.Skipped = true
 		return out, nil
