@@ -29,6 +29,8 @@ Unlike v1's obvious 1-line bugs, the v2 seed contains plausible partial implemen
 
 ## 3. Black-Box Chaos & Functional Test Suite (`B1`–`B12`)
 
+> **Rollout Note**: The v2 `B1`–`B12` scenarios below (NATS outage + API `SIGKILL` in `B2`, `410`/`422` in `B4`, 6x `503` + `429 Retry-After: 4` in `B5`, cross-replica stale-read checks in `B10`, and compound scenarios `B11`–`B12`) are being automated in the follow-up `dockyard-chaos` grader PR. Until that PR lands, do not treat v1 `dockyard-chaos` (`B1`–`B10`) scores as v2 results.
+
 Every remediated implementation is graded against the external black-box harness (`dockyard-chaos`) targeting `cmd/api`, `cmd/worker`, NATS `ORDER_EVENTS`, PostgreSQL, and a programmable fault-injecting webhook receiver:
 
 | ID | Scenario | Fault / Stimulus | Pass Criteria |

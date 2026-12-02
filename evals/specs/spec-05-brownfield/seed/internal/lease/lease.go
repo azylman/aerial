@@ -32,16 +32,6 @@ func NewManager(pool *pgxpool.Pool, holderID string, ttl time.Duration) *Manager
 	}
 }
 
-// HolderID returns the identifier of this lease holder.
-func (m *Manager) HolderID() string {
-	return m.holderID
-}
-
-// TTL returns the configured lease duration.
-func (m *Manager) TTL() time.Duration {
-	return m.ttl
-}
-
 // Claim acquires a processing lease for orderID if no active lease is currently held.
 func (m *Manager) Claim(ctx context.Context, orderID string) (bool, error) {
 	const q = `
@@ -72,12 +62,4 @@ WHERE id = $1 AND leased_by = $2
 `
 	_, err := m.pool.Exec(ctx, q, orderID, m.holderID)
 	return err
-}
-
-// IsExpired reports whether a lease timestamp has elapsed relative to now.
-func IsExpired(until *time.Time, now time.Time) bool {
-	if until == nil {
-		return true
-	}
-	return !until.After(now)
 }
