@@ -217,11 +217,24 @@ RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local
             BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} \
             /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
     rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
+    set -- /opt/bazel-cache/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-* && \
+    test -f "$1" && \
+    BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
+    test -x "${BAZEL_REAL}" && \
+    ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
+    test -x /usr/local/bin/bazel-real && \
     printf 'startup --output_user_root=/opt/bazel-install\ncommon --config=cluster\n' > /etc/bazel.bazelrc && \
     chmod 0644 /etc/bazel.bazelrc
 
 RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
     mkdir -p /data /root/.roborev /root/.claude/projects /root/.config/muse/sessions /root/.local/share /root/.docker/buildx/instances /home/ubuntu/.config /home/ubuntu/.local/share && \
+    chmod 0755 /root && \
+    chmod 0700 /root/.roborev /root/.claude /root/.config/muse && \
+    printf '{"hasCompletedOnboarding":true}\n' > /root/.claude.json && \
+    chmod 0600 /root/.claude.json && \
+    printf '{"schema_version":1}\n' > /root/.config/muse/settings.json && \
+    chmod 0600 /root/.config/muse/settings.json && \
+    ln -sfn /cache /data/cache && \
     ln -sfn /root/.roborev /home/ubuntu/.roborev && \
     ln -sfn /root/.claude /home/ubuntu/.claude && \
     ln -sfn /root/.claude.json /home/ubuntu/.claude.json && \
@@ -229,7 +242,23 @@ RUN (useradd -m -u 1000 runner 2>/dev/null || true) && \
     ln -sfn /root/.config/muse /home/ubuntu/.config/muse && \
     ln -sfn /root/.config/muse /root/.local/share/muse && \
     ln -sfn /root/.config/muse /home/ubuntu/.local/share/muse && \
-    chown -R 1000:1000 /data
+    chown -R 1000:1000 /root/.roborev /root/.claude /root/.claude.json /root/.config/muse /root/.docker /home/ubuntu /data && \
+    printf '%s\n' "${PATH}" > /actions-runner/.path && \
+    printf '%s\n' \
+        "GOCACHE=${GOCACHE}" \
+        "GOPATH=${GOPATH}" \
+        "GOMODCACHE=${GOMODCACHE}" \
+        "GOLANGCI_LINT_CACHE=${GOLANGCI_LINT_CACHE}" \
+        "GOFLAGS=${GOFLAGS}" \
+        "PIP_CACHE_DIR=${PIP_CACHE_DIR}" \
+        "RUSTUP_HOME=${RUSTUP_HOME}" \
+        "CARGO_HOME=${CARGO_HOME}" \
+        "CARGO_TARGET_DIR=${CARGO_TARGET_DIR}" \
+        "NPM_CONFIG_CACHE=${NPM_CONFIG_CACHE}" \
+        "BAZELISK_HOME=${BAZELISK_HOME}" \
+        > /actions-runner/.env && \
+    chown 1000:1000 /actions-runner/.path /actions-runner/.env && \
+    chmod 0600 /actions-runner/.path /actions-runner/.env
 
 WORKDIR /actions-runner
 

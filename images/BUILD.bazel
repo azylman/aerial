@@ -357,6 +357,16 @@ pkg_tar(
     mode = "0644",
 )
 
+pkg_tar(
+    name = "github_runner_user_configs_layer",
+    files = {
+        "//:services/github-runner/roborev-config.toml": "root/.roborev/config.toml",
+        "//:services/github-runner/claude-settings.json": "root/.claude/settings.json",
+    },
+    mode = "0600",
+    owner = "1000.1000",
+)
+
 oci_image(
     name = "github-runner",
     base = "@github_runner_base",
@@ -364,6 +374,7 @@ oci_image(
     tars = [
         ":github_runner_bins_layer",
         ":github_runner_configs_layer",
+        ":github_runner_user_configs_layer",
     ],
     workdir = "/actions-runner",
 )

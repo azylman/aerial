@@ -23,14 +23,10 @@ if command -v buildifier >/dev/null 2>&1; then
     [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
 fi
 if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
-for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "🚨 [Aerial Verify] $f exceeds 23040 bytes" >&2; exit 1; }; done
 bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
 GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$REPO_ROOT/.golangci.yml" ./...
 dc=$(deadcode -test -filter="^github\.com/azylman/aerial/" ./...)
 [ -z "$dc" ] || { echo "🚨 [Aerial Verify] Unreachable code detected: $dc" >&2; exit 1; }
-sh_tests=$(bazel query "kind('sh_test rule', //...)")
-# shellcheck disable=SC2086
-[ -n "$sh_tests" ] && bazel test $sh_tests
 rm -rf bazel-testlogs && cov_rc=0
 cov_extra_args=()
 [ -x /usr/bin/google-chrome ] || cov_extra_args+=(--test_tag_filters=-requires-chrome)

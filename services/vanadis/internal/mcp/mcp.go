@@ -76,6 +76,7 @@ type MCPCreateBuildOutput struct {
 	Tier         int    `json:"tier"`
 	ChunkCount   int    `json:"chunk_count"`
 	FirstChunkID string `json:"first_chunk_id"`
+	TurnAction   string `json:"turn_action"`
 }
 
 // MCPSinkBuildCardArgs defines arguments for sink_build_card tool.
@@ -982,6 +983,7 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 		Tier:         outTier,
 		ChunkCount:   len(chunks),
 		FirstChunkID: chunks[0].ID,
+		TurnAction:   "end_turn",
 	}, nil
 }
 
