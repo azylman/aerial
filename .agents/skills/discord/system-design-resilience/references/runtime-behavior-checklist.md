@@ -61,3 +61,12 @@ Every message must reach exactly one settlement, on every path including panics 
 - Run the service as separate OS processes (two replicas on different ports against the same Postgres/NATS) in your own smoke test, and exercise SIGTERM, SIGKILL, poison messages and a hung webhook receiver at least once before finishing. Unit tests of pure functions do not catch lifecycle bugs.
 - Check `/healthz` flips to 200 only after every component that serves traffic is actually running, and that a second replica starting against the same durable consumer name does not fail with "already bound" — use a shared named durable pull consumer (create-or-update, not create-exclusive) so replicas compete safely.
 - If a dependency (e.g. Restate) cannot be exercised end-to-end in your environment, do not make it load-bearing; prefer the design whose crash, drain, and retry behavior you have demonstrated.
+
+## 8. Requirement traceability and edge semantics
+
+- Before coding, list every numeric and behavioral requirement in the task (time limits, retry rules, ordering, "exactly once", terminal states) and map each to one mechanism and one test. A requirement with no test is assumed broken.
+- Time budgets compound: if the spec says "recovered within N seconds", sum lease/AckWait + scan interval + backoff + startup time; the sum must fit N with margin. Shorten the largest term, not the smallest.
+- Terminal states are sticky: once an entity is failed/archived/completed, late events, retries, and duplicate deliveries must not move it back. Enforce with a guarded `UPDATE ... WHERE state = <expected>` and test the late-arrival case.
+- Concurrent conflicting requests with the same idempotency key or same entity (create vs. create, cancel vs. complete) must produce one deterministic winner and a defined response for the loser (e.g. 409 vs. replay of the stored result), never a 500 or duplicate effect.
+- Startup must retry dependencies (DB, broker) with backoff instead of exiting or reporting ready early.
+- After your final code edit, re-run the full smoke test; late refactors are the most common source of regressions.
