@@ -81,15 +81,7 @@ func TestTarLayers(t *testing.T) {
 			tarRelPath: "images/github_runner_bins_layer.tar",
 			requiredEntries: []string{
 				"usr/local/bin/roborev",
-				"entrypoint.sh",
-			},
-		},
-		{
-			name:       "github runner configs layer",
-			tarRelPath: "images/github_runner_configs_layer.tar",
-			requiredEntries: []string{
-				"etc/roborev/config.toml",
-				"etc/claude-settings.json",
+				"usr/local/bin/runner-entrypoint",
 			},
 		},
 		{

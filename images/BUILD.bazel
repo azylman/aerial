@@ -343,18 +343,9 @@ pkg_tar(
     name = "github_runner_bins_layer",
     files = {
         "//:services/github-runner/roborev-wrapper.sh": "usr/local/bin/roborev",
-        "//:services/github-runner/entrypoint.sh": "entrypoint.sh",
+        "//services/github-runner/cmd/runner-entrypoint:runner-entrypoint": "usr/local/bin/runner-entrypoint",
     },
     mode = "0755",
-)
-
-pkg_tar(
-    name = "github_runner_configs_layer",
-    files = {
-        "//:services/github-runner/roborev-config.toml": "etc/roborev/config.toml",
-        "//:services/github-runner/claude-settings.json": "etc/claude-settings.json",
-    },
-    mode = "0644",
 )
 
 pkg_tar(
@@ -370,10 +361,9 @@ pkg_tar(
 oci_image(
     name = "github-runner",
     base = "@github_runner_base",
-    entrypoint = ["/entrypoint.sh"],
+    entrypoint = ["/usr/local/bin/runner-entrypoint"],
     tars = [
         ":github_runner_bins_layer",
-        ":github_runner_configs_layer",
         ":github_runner_user_configs_layer",
     ],
     workdir = "/actions-runner",
@@ -486,7 +476,6 @@ go_test(
         ":eri_restate_community_skills_layer",
         ":eri_restate_scripts_layer",
         ":github_runner_bins_layer",
-        ":github_runner_configs_layer",
         ":go_wrapper_named",
         ":infisical_mcp_entrypoint_layer",
         ":infisical_mcp_standby_layer",

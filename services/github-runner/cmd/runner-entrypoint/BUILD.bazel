@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "runner-entrypoint_lib",
+    srcs = ["main.go"],
+    importpath = "github.com/azylman/aerial/services/github-runner/cmd/runner-entrypoint",
+    visibility = ["//visibility:private"],
+)
+
+go_binary(
+    name = "runner-entrypoint",
+    embed = [":runner-entrypoint_lib"],
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "runner-entrypoint_test",
+    srcs = ["main_test.go"],
+    embed = [":runner-entrypoint_lib"],
+)
