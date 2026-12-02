@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -119,7 +120,8 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	}()
 
 	authEnv := githubAuthEnv(cfg.GitHubPAT)
-	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", cfg.BaseRef, cfg.RepoURL, scratchDir); err != nil {
+	baseRef, resolvedParentID := resolveBaseRefAndParentID(input, cfg.BaseRef)
+	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", baseRef, cfg.RepoURL, scratchDir); err != nil {
 		return ProposalOutput{}, fmt.Errorf("clone repository: %w", err)
 	}
 	if _, err = p.git.Run(ctx, scratchDir, nil, "checkout", "-b", branch); err != nil {
@@ -181,13 +183,20 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 
 	return ProposalOutput{
 		CandidateID:    candID,
-		ParentID:       strings.TrimSpace(meta.ParentID),
+		ParentID:       coalesceTrimmed(meta.ParentID, resolvedParentID),
 		Hypothesis:     strings.TrimSpace(meta.Hypothesis),
 		TargetFailures: meta.TargetFailures,
 		GitRef:         branch,
 		Diff:           diffText,
 		DiffSummary:    strings.TrimSpace(meta.DiffSummary),
 	}, nil
+}
+
+func coalesceTrimmed(primary, fallback string) string {
+	if trimmed := strings.TrimSpace(primary); trimmed != "" {
+		return trimmed
+	}
+	return strings.TrimSpace(fallback)
 }
 
 func (p *AgentProposer) resolvedConfig() ProposerConfig {
@@ -307,6 +316,93 @@ func validatePorcelainStatus(statusText, allowedPrefix string) error {
 	return nil
 }
 
+// SelectFrontierParent deterministically selects the highest-scoring accepted candidate
+// on the current Pareto frontier that has a non-empty GitRef.
+func SelectFrontierParent(records []CandidateRecord, frontier ParetoResult) (CandidateRecord, bool) {
+	if len(records) == 0 || len(frontier.FrontierIDs) == 0 {
+		return CandidateRecord{}, false
+	}
+	frontierSet := make(map[string]struct{}, len(frontier.FrontierIDs))
+	for _, id := range frontier.FrontierIDs {
+		frontierSet[id] = struct{}{}
+	}
+
+	var (
+		best  CandidateRecord
+		found bool
+	)
+	for _, rec := range records {
+		if !rec.Accepted || strings.TrimSpace(rec.GitRef) == "" {
+			continue
+		}
+		if _, inFrontier := frontierSet[rec.ID]; !inFrontier {
+			continue
+		}
+		if !found || isBetterFrontierParent(rec, best) {
+			best = rec
+			found = true
+		}
+	}
+	return best, found
+}
+
+func isBetterFrontierParent(a, b CandidateRecord) bool {
+	aPassed, aReplay, aSkill := summarizeCandidateScores(a.EngineScores)
+	bPassed, bReplay, bSkill := summarizeCandidateScores(b.EngineScores)
+	if aPassed != bPassed {
+		return aPassed > bPassed
+	}
+	if aReplay != bReplay {
+		return aReplay > bReplay
+	}
+	if aSkill != bSkill {
+		return aSkill > bSkill
+	}
+	if !a.CreatedAt.Equal(b.CreatedAt) {
+		return a.CreatedAt.After(b.CreatedAt)
+	}
+	return a.ID < b.ID
+}
+
+func summarizeCandidateScores(scores map[string]EngineScore) (passed, replayCount, skillCount int) {
+	for _, sc := range scores {
+		passed += sc.PassedCount
+		if sc.ReplayPassed {
+			replayCount++
+		}
+		if sc.SkillLoaded {
+			skillCount++
+		}
+	}
+	return passed, replayCount, skillCount
+}
+
+func resolveBaseRefAndParentID(input ProposalInput, fallbackBaseRef string) (baseRef, parentID string) {
+	parentID = strings.TrimSpace(input.ParentID)
+	parent, hasParent := SelectFrontierParent(input.Ledger, input.Frontier)
+	if parentID == "" && hasParent {
+		parentID = parent.ID
+	}
+	if ref := strings.TrimSpace(input.ParentGitRef); ref != "" {
+		return ref, parentID
+	}
+	if hasParent {
+		return strings.TrimSpace(parent.GitRef), parentID
+	}
+	return fallbackBaseRef, parentID
+}
+
+func resolvePromptParent(input ProposalInput) (CandidateRecord, bool) {
+	if pid := strings.TrimSpace(input.ParentID); pid != "" {
+		for _, rec := range input.Ledger {
+			if rec.ID == pid {
+				return rec, true
+			}
+		}
+	}
+	return SelectFrontierParent(input.Ledger, input.Frontier)
+}
+
 // BuildProposalPrompt constructs a concise, structured prompt for the coding agent proposer.
 func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	var b strings.Builder
@@ -319,6 +415,10 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	fmt.Fprintf(&b, "- Write general, reusable engineering guidance that addresses the root cause of failures.\n")
 	fmt.Fprintf(&b, "- Write a JSON metadata file `%s` in the repository root with fields: `hypothesis` (required string), `target_failures` (string array), `diff_summary` (string), and optional `parent_id` (string).\n\n", metaFilename)
 
+	if parent, ok := resolvePromptParent(input); ok {
+		writePromptActiveParent(&b, parent)
+	}
+
 	fmt.Fprintf(&b, "## Baseline Summary\n")
 	writePromptTrials(&b, input.BaselineSummary.Trials)
 
@@ -330,16 +430,56 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	if len(input.Ledger) > 0 {
 		fmt.Fprintf(&b, "## Prior Ledger History\n")
 		for _, rec := range input.Ledger {
-			status := "accepted"
-			if !rec.Accepted {
-				status = "rejected: " + rec.RejectionReason
-			}
-			fmt.Fprintf(&b, "- %s (%s): %s\n", rec.ID, status, rec.Hypothesis)
+			writePromptLedgerRecord(&b, rec)
 		}
 		fmt.Fprintf(&b, "\n")
 	}
 
 	return b.String()
+}
+
+func writePromptActiveParent(b *strings.Builder, parent CandidateRecord) {
+	fmt.Fprintf(b, "## Active Parent Candidate\n")
+	fmt.Fprintf(b, "The working tree is already checked out at parent branch `%s`. Build incrementally on its existing skill files and target its remaining failures.\n", strings.TrimSpace(parent.GitRef))
+	fmt.Fprintf(b, "- Parent ID: `%s`\n", parent.ID)
+	fmt.Fprintf(b, "- GitRef: `%s`\n", strings.TrimSpace(parent.GitRef))
+	if diffSummary := strings.TrimSpace(parent.DiffSummary); diffSummary != "" {
+		fmt.Fprintf(b, "- Diff Summary: %s\n", diffSummary)
+	}
+	engines := make([]string, 0, len(parent.EngineScores))
+	for eng := range parent.EngineScores {
+		engines = append(engines, eng)
+	}
+	slices.Sort(engines)
+	for _, eng := range engines {
+		sc := parent.EngineScores[eng]
+		fmt.Fprintf(b, "- Engine `%s`: %d/%d passed, skill_loaded=%t, replay_passed=%t\n",
+			eng, sc.PassedCount, sc.TotalScenarios, sc.SkillLoaded, sc.ReplayPassed)
+		if len(sc.FailedScenarioIDs) > 0 {
+			fmt.Fprintf(b, "  - Failed scenarios: %s\n", strings.Join(sc.FailedScenarioIDs, ", "))
+		}
+	}
+	fmt.Fprintf(b, "\n")
+}
+
+func writePromptLedgerRecord(b *strings.Builder, rec CandidateRecord) {
+	status := "accepted"
+	if !rec.Accepted {
+		status = "rejected: " + rec.RejectionReason
+	}
+	if len(rec.EngineScores) > 0 {
+		var passed, total int
+		for _, sc := range rec.EngineScores {
+			passed += sc.PassedCount
+			total += sc.TotalScenarios
+		}
+		status = fmt.Sprintf("%s, %d/%d passed", status, passed, total)
+	}
+	if diffSummary := strings.TrimSpace(rec.DiffSummary); diffSummary != "" {
+		fmt.Fprintf(b, "- %s (%s): %s [diff: %s]\n", rec.ID, status, rec.Hypothesis, diffSummary)
+		return
+	}
+	fmt.Fprintf(b, "- %s (%s): %s\n", rec.ID, status, rec.Hypothesis)
 }
 
 func writePromptTrials(b *strings.Builder, trials []TrialSummary) {

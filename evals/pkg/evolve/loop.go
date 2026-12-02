@@ -18,6 +18,8 @@ type ProposalInput struct {
 	SkillName       string            `json:"skill_name"`
 	Spec            string            `json:"spec"`
 	Engines         []string          `json:"engines"`
+	ParentID        string            `json:"parent_id,omitempty"`
+	ParentGitRef    string            `json:"parent_git_ref,omitempty"`
 	BaselineSummary RunGroupSummary   `json:"baseline_summary"`
 	Ledger          []CandidateRecord `json:"ledger,omitempty"`
 	Frontier        ParetoResult      `json:"frontier"`
@@ -182,10 +184,18 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 	}
 	currentFrontier := ComputeParetoFrontier(ledger.Records, engines)
 
+	var parentID, parentGitRef string
+	if parent, ok := SelectFrontierParent(ledger.Records, currentFrontier); ok {
+		parentID = parent.ID
+		parentGitRef = strings.TrimSpace(parent.GitRef)
+	}
+
 	proposal, err := r.proposer.Propose(ctx, ProposalInput{
 		SkillName:       cfg.SkillName,
 		Spec:            cfg.Spec,
 		Engines:         engines,
+		ParentID:        parentID,
+		ParentGitRef:    parentGitRef,
 		BaselineSummary: baseline,
 		Ledger:          ledger.Records,
 		Frontier:        currentFrontier,
