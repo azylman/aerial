@@ -1,13 +1,13 @@
 ---
 name: system-design-resilience
 description: >-
-  Use when designing, implementing, refactoring, or reviewing stateful services,
-  orchestrators, DAG or pipeline executors, HTTP APIs backed by Postgres/NATS/Restate,
-  background workers, live status projections, multi-replica distributed services,
-  durable workflows, event bridges, message queues, schedulers, webhook handlers,
-  Restate services/Virtual Objects, NATS JetStream consumers, retry/backoff loops,
-  idempotency keys, error classification, or crash-recovery paths — even when the
-  user does not explicitly mention Restate or NATS.
+  TRIGGER — read FIRST when designing, implementing, refactoring, or reviewing
+  stateful services, orchestrators, DAG or pipeline executors, HTTP APIs backed by
+  Postgres/NATS/Restate, background workers, live status projections, multi-replica
+  distributed services, durable workflows, event bridges, message queues, schedulers,
+  webhook handlers, Restate services/Virtual Objects, NATS JetStream consumers,
+  retry/backoff loops, idempotency keys, error classification, or crash-recovery
+  paths — even when the user does not explicitly mention Restate or NATS.
 ---
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
