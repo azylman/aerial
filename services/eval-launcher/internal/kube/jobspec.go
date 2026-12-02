@@ -260,6 +260,12 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 	if req.Model != "" {
 		evalArgs = append(evalArgs, "--model", req.Model)
 	}
+	if req.SeedDir != "" {
+		evalArgs = append(evalArgs, "--seed-dir", "/share/aerial/"+req.SeedDir)
+	}
+	if req.PromptFile != "" {
+		evalArgs = append(evalArgs, "--prompt-file", "/share/aerial/"+req.PromptFile)
+	}
 	if req.Skill != "" {
 		evalArgs = append(evalArgs, "--skill", req.Skill)
 	}
