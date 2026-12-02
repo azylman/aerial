@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 	runnerImage := fs.String("runner-image", "ghcr.io/azylman/aerial-eval-runner:latest", "Prebuilt eval-runner OCI image")
 	aerialRepoURL := fs.String("aerial-repo-url", "https://github.com/azylman/aerial.git", "Aerial git repository URL")
 	artifactsHostPath := fs.String("artifacts-host-path", "/var/lib/aerial/brain-data/eval-artifacts", "Host path for eval artifacts")
-	codexHostPath := fs.String("codex-host-path", "/var/lib/aerial/brain-data/codex", "Host path for codex auth directory")
+	codexHostPath := fs.String("codex-host-path", "/var/lib/aerial/codex-auth", "Host path for codex auth directory")
 	authSecretName := fs.String("auth-secret-name", "eval-runner-auth", "Kubernetes Secret name for engine auth and git-sync")
 	nodeHostname := fs.String("node-hostname", "", "Target node hostname for co-located eval Jobs")
 

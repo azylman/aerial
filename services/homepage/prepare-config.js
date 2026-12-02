@@ -1,7 +1,9 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawn, execFileSync } = require('child_process');
 const {
   mergeServices,
   mergeBookmarks,
@@ -199,12 +201,21 @@ function copyFallback(srcDir, dstDir, userDir) {
 }
 
 function run(dirs = {}) {
+  const useDefaultTargets = !dirs.targetDir && !process.env.TARGET_CONFIG_DIR;
+  if (useDefaultTargets) {
+    for (const dir of ['/config', '/app/config']) {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+      }
+    }
+  }
+
   const coreDir = dirs.coreDir || process.env.CORE_CONFIG_DIR || CORE_DIR;
   const userDir = dirs.userDir || process.env.USER_CONFIG_DIR || resolveDefaultUserDir();
   const targetDir = dirs.targetDir || process.env.TARGET_CONFIG_DIR || TARGET_DIR;
   const appConfigDir = dirs.appConfigDir !== undefined
     ? dirs.appConfigDir
-    : (!dirs.targetDir && !process.env.TARGET_CONFIG_DIR ? resolveDefaultAppConfigDir() : null);
+    : (useDefaultTargets ? resolveDefaultAppConfigDir() : null);
   const targetDirs = appConfigDir && appConfigDir !== targetDir
     ? [targetDir, appConfigDir]
     : [targetDir];
@@ -242,7 +253,7 @@ function run(dirs = {}) {
     for (const dir of targetDirs) {
       copyFallback(coreDir, dir, userDir);
     }
-    return;
+    return {};
   }
 
   for (const asset of composeThemeAssets(coreDir, userDir)) {
@@ -319,6 +330,7 @@ function run(dirs = {}) {
   }
 
   // Generate runtime.env from declarative service configuration if present
+  const runtimeEnv = {};
   try {
     const candidatePaths = dirs.candidatePaths || [
       process.env.CONFIG_PATH,
@@ -343,12 +355,11 @@ function run(dirs = {}) {
     }
 
     if (parsed && serviceConfigPath) {
-      const envLines = [];
-      if (parsed.port) envLines.push(`PORT=${escapeShellValue(parsed.port)}`);
-      if (parsed.allowed_hosts) envLines.push(`HOMEPAGE_ALLOWED_HOSTS=${escapeShellValue(parsed.allowed_hosts)}`);
-      if (parsed.log_level) envLines.push(`LOG_LEVEL=${escapeShellValue(parsed.log_level)}`);
+      if (parsed.port) runtimeEnv.PORT = String(parsed.port);
+      if (parsed.allowed_hosts) runtimeEnv.HOMEPAGE_ALLOWED_HOSTS = String(parsed.allowed_hosts);
+      if (parsed.log_level) runtimeEnv.LOG_LEVEL = String(parsed.log_level);
       if (parsed.node_tls_reject_unauthorized !== undefined) {
-        envLines.push(`NODE_TLS_REJECT_UNAUTHORIZED=${escapeShellValue(parsed.node_tls_reject_unauthorized)}`);
+        runtimeEnv.NODE_TLS_REJECT_UNAUTHORIZED = String(parsed.node_tls_reject_unauthorized);
       }
 
       const reservedKeys = new Set(['port', 'allowed_hosts', 'log_level', 'node_tls_reject_unauthorized']);
@@ -360,10 +371,11 @@ function run(dirs = {}) {
           continue;
         }
         if ((typeof v === 'string' && v !== '') || typeof v === 'number' || typeof v === 'boolean') {
-          envLines.push(`${varName}=${escapeShellValue(v)}`);
+          runtimeEnv[varName] = String(v);
         }
       }
 
+      const envLines = Object.entries(runtimeEnv).map(([k, v]) => `${k}=${escapeShellValue(v)}`);
       if (envLines.length > 0) {
         writeAtomic(targetDir, 'runtime.env', envLines.join('\n') + '\n');
         logEntries.push(`runtime.env: generated from ${serviceConfigPath}`);
@@ -380,12 +392,12 @@ function run(dirs = {}) {
   } catch (_) {}
 
   console.log(`[prepare-config] Configuration preparation complete.`);
+  return runtimeEnv;
 }
 
-if (require.main === module) {
+function runWithFallback(runFn = run) {
   try {
-    run();
-    process.exit(0);
+    return runFn() || {};
   } catch (fatalErr) {
     console.error(`[prepare-config] Fatal error during config preparation: ${fatalErr.message}`);
     console.error(`[prepare-config] Copying raw core configs to prevent container crash loop.`);
@@ -394,12 +406,80 @@ if (require.main === module) {
     if (appCfg && appCfg !== TARGET_DIR) {
       copyFallback(CORE_DIR, appCfg, USER_DIR);
     }
+    return {};
+  }
+}
+
+function launch(args = [], deps = {}) {
+  const {
+    runFn = run,
+    spawnFn = spawn,
+    execFileSyncFn = execFileSync,
+    getuidFn = process.getuid,
+    env = process.env,
+    onSignal = (sig, fn) => process.on(sig, fn),
+    exitFn = (code) => process.exit(code)
+  } = deps;
+
+  const runtimeEnv = runWithFallback(runFn);
+
+  if (typeof getuidFn === 'function' && getuidFn() === 0) {
+    try {
+      execFileSyncFn('chown', ['-R', 'node:node', '/config', '/app/config'], { stdio: 'ignore' });
+    } catch (_) {}
+  }
+
+  const childEnv = { ...env, ...runtimeEnv };
+  if (!childEnv.HOMEPAGE_ALLOWED_HOSTS) {
+    childEnv.HOMEPAGE_ALLOWED_HOSTS = '*';
+  }
+
+  const childArgs = args.length > 0 ? args : ['node', 'server.js'];
+  const child = spawnFn('/usr/local/bin/docker-entrypoint.sh', childArgs, {
+    stdio: 'inherit',
+    env: childEnv
+  });
+
+  for (const sig of ['SIGTERM', 'SIGINT']) {
+    onSignal(sig, () => {
+      try {
+        child.kill(sig);
+      } catch (_) {}
+    });
+  }
+
+  child.on('error', (err) => {
+    console.error(`[prepare-config] Failed to spawn docker-entrypoint.sh: ${err.message}`);
+    exitFn(1);
+  });
+
+  child.on('exit', (code, signal) => {
+    if (code !== null && code !== undefined) {
+      exitFn(code);
+    } else if (signal) {
+      const sigNum = (os.constants && os.constants.signals && os.constants.signals[signal]) || 0;
+      exitFn(sigNum ? 128 + sigNum : 1);
+    } else {
+      exitFn(0);
+    }
+  });
+
+  return child;
+}
+
+if (require.main === module) {
+  const cliArgs = process.argv.slice(2);
+  if (cliArgs[0] === '--exec') {
+    launch(cliArgs.slice(1));
+  } else {
+    runWithFallback();
     process.exit(0);
   }
 }
 
 module.exports = {
   run,
+  launch,
   resolveDefaultCoreDir,
   resolveDefaultUserDir,
   resolveDefaultAppConfigDir,

@@ -18,7 +18,6 @@ configMapGenerator:
   - name: homepage-core-scripts
     namespace: default
     files:
-      - ../services/homepage/entrypoint.sh
       - ../services/homepage/prepare-config.js
       - ../services/homepage/lib/merge.js
   - name: homepage-core-config
