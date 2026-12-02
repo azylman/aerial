@@ -3,7 +3,6 @@ load("//build:node_test.bzl", "node_test")
 filegroup(
     name = "configmap_sources",
     srcs = [
-        "entrypoint.sh",
         "lib/merge.js",
         "prepare-config.js",
     ] + glob(["config/*"]),
