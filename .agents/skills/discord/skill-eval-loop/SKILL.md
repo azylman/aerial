@@ -68,7 +68,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 - **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
 - **Eval spec (`-spec`, required)**: Relative spec path under `evals/specs/` (e.g., `spec04/eval.yaml`)
 - **Target skill (`-skill`, required)**: Target skill name under `.agents/skills/discord/<skill>/`
-- **Optional matrix selectors**: `-grader <grader-name>` (e.g., `pulse-chaos` or `forge-chaos`) and `-engines <csv>` (comma-separated engine list)
+- **Optional matrix selectors**: `-grader <grader-name>` (e.g., `pulse-chaos` or `forge-chaos`), `-engines <csv>` (comma-separated engine list), and brownfield flags `-seed-dir <path>` and `-prompt-file <path>` (both must include the `evals/specs/` prefix, e.g., `-seed-dir evals/specs/spec-06-feature-extension/seed -prompt-file evals/specs/spec-06-feature-extension/prompt.md`)
 
 ### Dedicated Baseline Symlink Directory
 

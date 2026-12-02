@@ -276,9 +276,8 @@ func TestLauncherClient_WaitRunRetriesClientTimeout(t *testing.T) {
 	}
 }
 
-func TestRunMatrix_ModelSerialization(t *testing.T) {
-	t.Parallel()
-
+func newBodyCaptureLauncherServer(t *testing.T) (*httptest.Server, func() []string) {
+	t.Helper()
 	var (
 		mu     sync.Mutex
 		bodies []string
@@ -301,7 +300,18 @@ func TestRunMatrix_ModelSerialization(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(LauncherRunStatus{ID: "r1", Phase: "Succeeded"})
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), bodies...)
+	}
+}
+
+func TestRunMatrix_ModelSerialization(t *testing.T) {
+	t.Parallel()
+
+	srv, getBodies := newBodyCaptureLauncherServer(t)
 
 	client := NewLauncherClient(srv.URL, srv.Client())
 	client.pollMin = time.Microsecond
@@ -315,9 +325,7 @@ func TestRunMatrix_ModelSerialization(t *testing.T) {
 		t.Fatalf("RunMatrix with model: %v", err)
 	}
 
-	mu.Lock()
-	got := append([]string(nil), bodies...)
-	mu.Unlock()
+	got := getBodies()
 	if len(got) != 1 {
 		t.Fatalf("expected 1 POST body, got %d", len(got))
 	}

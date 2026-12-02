@@ -934,3 +934,134 @@ func assertInitRetryGuardResult(
 		t.Fatalf("ledger agy score = %+v, want PassedCount=%d", ledger.Records, wantAgyPassed)
 	}
 }
+
+func TestRoundRunner_RunRound_BrownfieldForwarding(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		seedDir        string
+		promptFile     string
+		wantSeedDir    bool
+		wantPromptFile bool
+	}{
+		{
+			name:           "set_forwarded_on_initial_and_retry",
+			seedDir:        "evals/specs/06-ledgerline/seed",
+			promptFile:     "evals/specs/06-ledgerline/prompt.md",
+			wantSeedDir:    true,
+			wantPromptFile: true,
+		},
+		{
+			name:           "empty_omitted_on_initial_and_retry",
+			seedDir:        "",
+			promptFile:     "",
+			wantSeedDir:    false,
+			wantPromptFile: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tmp := t.TempDir()
+			artifactsRoot := filepath.Join(tmp, "artifacts")
+			ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+			writeInitFailureArtifactFixture(t, filepath.Join(artifactsRoot, "cand-r1-agy"), "agy")
+			writeTrialArtifactFixture(t, filepath.Join(artifactsRoot, "cand-r1-retry1-agy"), "agy", 5, 0, true)
+
+			var (
+				mu         sync.Mutex
+				postedByID = make(map[string]map[string]any)
+			)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodPost && r.URL.Path == "/runs":
+					var rawMap map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&rawMap); err != nil {
+						http.Error(w, err.Error(), http.StatusBadRequest)
+						return
+					}
+					runID, _ := rawMap["run_id"].(string)
+					eng, _ := rawMap["engine"].(string)
+					mu.Lock()
+					postedByID[runID] = rawMap
+					mu.Unlock()
+					w.WriteHeader(http.StatusCreated)
+					_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+						ID:           runID,
+						Phase:        "Succeeded",
+						ArtifactsDir: filepath.Join(artifactsRoot, runID, eng+"-treatment"),
+					})
+				case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/runs/"):
+					runID := strings.TrimPrefix(r.URL.Path, "/runs/")
+					eng := runID[strings.LastIndex(runID, "-")+1:]
+					w.WriteHeader(http.StatusOK)
+					_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+						ID:           runID,
+						Phase:        "Succeeded",
+						ArtifactsDir: filepath.Join(artifactsRoot, runID, eng+"-treatment"),
+					})
+				case r.Method == http.MethodDelete:
+					w.WriteHeader(http.StatusNoContent)
+				}
+			}))
+			defer srv.Close()
+
+			client := NewLauncherClient(srv.URL, srv.Client())
+			client.pollMin = time.Microsecond
+			client.pollMax = 2 * time.Microsecond
+
+			prop := &fakeProposer{
+				out: ProposalOutput{
+					CandidateID: "cand-r1",
+					Hypothesis:  "brownfield forwarding",
+					GitRef:      "eval/cand-r1",
+					Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n",
+				},
+			}
+
+			if _, err := NewRoundRunner(client, prop).RunRound(context.Background(), RoundConfig{
+				RunPrefix:    "cand-r1",
+				ArtifactsDir: artifactsRoot,
+				LedgerPath:   ledgerPath,
+				Spec:         "evals/specs/06-ledgerline/spec.md",
+				SkillName:    "demo",
+				SeedDir:      tc.seedDir,
+				PromptFile:   tc.promptFile,
+				Engines:      []string{"agy"},
+				Cleanup:      true,
+			}); err != nil {
+				t.Fatalf("RunRound: %v", err)
+			}
+
+			mu.Lock()
+			defer mu.Unlock()
+			assertBrownfieldPayloads(t, postedByID, tc.seedDir, tc.promptFile, tc.wantSeedDir, tc.wantPromptFile)
+		})
+	}
+}
+
+func assertBrownfieldPayloads(
+	t *testing.T,
+	postedByID map[string]map[string]any,
+	wantSeedDir, wantPromptFile string,
+	wantHasSeed, wantHasPrompt bool,
+) {
+	t.Helper()
+	for _, id := range []string{"cand-r1-agy", "cand-r1-retry1-agy"} {
+		reqMap, ok := postedByID[id]
+		if !ok {
+			t.Fatalf("missing POST /runs payload for %q (got keys=%v)", id, postedByID)
+		}
+		gotSeed, hasSeed := reqMap["seed_dir"]
+		if hasSeed != wantHasSeed || (wantHasSeed && gotSeed != wantSeedDir) {
+			t.Fatalf("%s: seed_dir = (%v, %v), want (%v, %q)", id, gotSeed, hasSeed, wantHasSeed, wantSeedDir)
+		}
+		gotPrompt, hasPrompt := reqMap["prompt_file"]
+		if hasPrompt != wantHasPrompt || (wantHasPrompt && gotPrompt != wantPromptFile) {
+			t.Fatalf("%s: prompt_file = (%v, %v), want (%v, %q)", id, gotPrompt, hasPrompt, wantHasPrompt, wantPromptFile)
+		}
+	}
+}
