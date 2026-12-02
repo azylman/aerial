@@ -195,6 +195,10 @@ func TestCurrentMetadataSnapshot(t *testing.T) {
 		{"rerun progress shows only current attempt", checks(tCheck(m1), tCheck(ok1), tCheck(failWorker), tCheck(retryRunning)), tRun(2, "in_progress", ""), true, prwire.BuildMetadataProgress, map[string]string{"worker": model.BuildResultRunning}, false},
 		{"final disagrees with newer result", checks(tCheck(m1), tCheck(ok1), tCheck(ok2), tCheck(retryRunning), tCheck(final2)), tRun(2, "completed", model.ConclusionSuccess), false, "", nil, true},
 		{"final claims missing transport", checks(tCheck(m1), tCheck(ok1), tCheck(final1)), tRun(1, "completed", model.ConclusionSuccess), false, "", nil, true},
+		{"single-job final without result records", checks(tCheck(m1), tCheck(final1)), tRun(1, "completed", model.ConclusionSuccess), true, prwire.BuildMetadataFinal, map[string]string{"engine": model.ConclusionSuccess, "worker": model.ConclusionSuccess}, false},
+		{"single-job final only", checks(tCheck(final1)), tRun(1, "completed", model.ConclusionSuccess), true, prwire.BuildMetadataFinal, map[string]string{"engine": model.ConclusionSuccess, "worker": model.ConclusionSuccess}, false},
+		{"direct final with zero source attempt", checks(tCheck(tFinalOf(m1, tImageResult("engine", model.ConclusionSuccess, true, 0), tImageResult("worker", model.ConclusionSuccess, true, 1)))), tRun(1, "completed", model.ConclusionSuccess), false, "", nil, true},
+		{"direct final with future source attempt", checks(tCheck(tFinalOf(m1, tImageResult("engine", model.ConclusionSuccess, true, 2), tImageResult("worker", model.ConclusionSuccess, true, 1)))), tRun(1, "completed", model.ConclusionSuccess), false, "", nil, true},
 		{"other run on same commit ignored", checks(tCheck(otherRun), tCheck(m1)), tRun(1, "in_progress", ""), true, prwire.BuildMetadataManifest, nil, false},
 		{"foreign app ignored", checks(withApp(tCheck(m1), 9)), tRun(1, "completed", model.ConclusionSuccess), false, "", nil, false},
 		{"conflicting replica", checks(tCheck(ok1), withText(tCheck(ok1), strings.Replace(tCheck(ok1).Output.Text, tDigest, strings.ReplaceAll(tDigest, "1", "2"), 1))), tRun(1, "in_progress", ""), false, "", nil, true},
@@ -276,6 +280,24 @@ func TestMetadataPublishable(t *testing.T) {
 				t.Fatalf("publishable=%v want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestSingleJobFinalMetadataPublishable(t *testing.T) {
+	t.Parallel()
+	m1 := tMeta(1, "engine", "worker")
+	final1 := tFinalOf(m1, tImageResult("engine", model.ConclusionSuccess, true, 1), tImageResult("worker", model.ConclusionSuccess, true, 1))
+	run := tRun(1, "completed", model.ConclusionSuccess)
+	records, err := CollectMetadataRecords(checks(tCheck(m1), tCheck(final1)), tRepo, run)
+	if err != nil {
+		t.Fatalf("CollectMetadataRecords: %v", err)
+	}
+	snapshot, found, err := CurrentMetadataSnapshot(records, run.RunAttempt)
+	if err != nil || !found {
+		t.Fatalf("CurrentMetadataSnapshot: found=%v err=%v", found, err)
+	}
+	if !MetadataPublishable(snapshot, run) {
+		t.Fatalf("expected single-job final snapshot to be publishable")
 	}
 }
 
