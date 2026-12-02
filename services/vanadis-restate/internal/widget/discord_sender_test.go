@@ -743,35 +743,6 @@ func TestDeleteStatusWidget(t *testing.T) {
 	}
 }
 
-func TestAccentColorAndStatusBadgeTable(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		status     string
-		expectHex  int
-		expectIcon string
-	}{
-		{"completed", 0xA6E3A1, "✅"},
-		{"deployed", 0xA6E3A1, "✅"},
-		{"failed", 0xF38BA8, "❌"},
-		{"ci_failed", 0xF38BA8, "❌"},
-		{"cancelled", 0xF9E2AF, "⏳"},
-		{"running", 0xCBA6F7, "🔨"},
-		{"pr_opened", 0xCBA6F7, "👀"},
-		{"merged", 0xCBA6F7, "🔀"},
-		{"synced", 0xCBA6F7, "🔄"},
-		{"deploying", 0xCBA6F7, "🚀"},
-		{"pending", 0xCBA6F7, "⏳"},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.status, func(t *testing.T) {
-			t.Parallel()
-			assert.Equal(t, tc.expectHex, AccentColor(tc.status))
-			assert.Equal(t, tc.expectIcon, statusBadge(tc.status))
-		})
-	}
-}
-
 func TestFormatChunkRuntimeSuffix(t *testing.T) {
 	t.Parallel()
 	started := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
@@ -927,21 +898,21 @@ func TestCollapseCompletedWidgetChunks(t *testing.T) {
 			name:          "twelve chunks with seven merged keeps last two done",
 			chunks:        collapseFixture(12, 7, "merged"),
 			wantIDs:       []string{"c05", "c06", "c07", "c08", "c09", "c10", "c11"},
-			wantSummary:   "✅ ***5/12** earlier chunks completed and merged*",
+			wantSummary:   "***5/12** earlier chunks completed and merged*",
 			wantCollapsed: 5,
 		},
 		{
 			name:          "twenty two chunks with nineteen done collapses seventeen",
 			chunks:        collapseFixture(22, 19, "completed"),
 			wantIDs:       []string{"c17", "c18", "c19", "c20", "c21"},
-			wantSummary:   "✅ ***17/22** earlier chunks completed and merged*",
+			wantSummary:   "***17/22** earlier chunks completed and merged*",
 			wantCollapsed: 17,
 		},
 		{
 			name:          "cancelled chunks count as done",
 			chunks:        collapseFixture(11, 4, "cancelled"),
 			wantIDs:       []string{"c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10"},
-			wantSummary:   "✅ ***2/11** earlier chunks completed and merged*",
+			wantSummary:   "***2/11** earlier chunks completed and merged*",
 			wantCollapsed: 2,
 		},
 		{
@@ -1088,6 +1059,7 @@ func TestNewDiscordWidgetDelivererTokens(t *testing.T) {
 			d, err := NewDiscordWidgetDeliverer(tc.agent, tc.token, "example-owner", tc.environ, tc.configPath)
 			require.NoError(t, err)
 			assert.NotNil(t, d)
+			assert.NotNil(t, d.emojiCache)
 			assert.Equal(t, tc.wantConfigPath, d.configPath)
 			if !tc.hasSession {
 				assert.Nil(t, d.session)

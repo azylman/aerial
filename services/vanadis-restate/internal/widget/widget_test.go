@@ -35,14 +35,14 @@ func TestFormatChunkActiveStep(t *testing.T) {
 		{"merged with failing check is empty", model.VanadisChunk{ID: "c-fail", Status: "merged", CIChecks: map[string]string{"lint": "passed", "test": "failure"}}, "", nil, nil},
 		{"merged with kustomizations but not deploying skips rollout", model.VanadisChunk{ID: "c-kust", Status: "merged", RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": "healthy"}}}, "", nil, nil},
 		{"deploying with blank rollout candidates deploys", model.VanadisChunk{ID: "c-dep", Status: "deploying", RolloutState: &prwire.PRRolloutState{ExpectedJobs: []string{"", "  "}}}, "", []string{"Deploying to cluster"}, nil},
-		{"case-insensitive duplicate build services dedupe", model.VanadisChunk{ID: "c-dupe", Status: "merged", CIChecks: map[string]string{"Build & Push Images (Eri)": "passed", "Build and Push Images (ERI)": "passed", "lint": ""}}, "", []string{"`ERI`: 🔄 starting"}, nil},
-		{"deploying with kustomizations", model.VanadisChunk{ID: "c-kust2", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": statusDeployed}}}, flux, []string{"✅ rolled out"}, nil},
+		{"case-insensitive duplicate build services dedupe", model.VanadisChunk{ID: "c-dupe", Status: "merged", CIChecks: map[string]string{"Build & Push Images (Eri)": "passed", "Build and Push Images (ERI)": "passed", "lint": ""}}, "", []string{"`ERI` · starting"}, nil},
+		{"deploying with kustomizations", model.VanadisChunk{ID: "c-kust2", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{KustomizationStatuses: map[string]string{"k1": statusDeployed}}}, flux, []string{" · rolled out"}, nil},
 		{"deploying with jobs", model.VanadisChunk{ID: "c-jobs", Status: statusDeploying, RolloutState: &prwire.PRRolloutState{
 			ExpectedJobs: []string{"svc-a", "svc-b", "svc-c", "svc-d"}, StartedJobs: []string{"svc-b", "svc-c"}, DeployedJobs: []string{"svc-a"},
 			JobStates: map[string]string{"svc-c": "verifying_health"},
-		}}, "", []string{"`svc-a`: ✅ healthy", "`svc-b`: 🔄 starting", "`svc-c`: 🔄 verifying health", "`svc-d`: ⏳ building image"}, nil},
+		}}, "", []string{"`svc-a` · healthy", "`svc-b` · starting", "`svc-c` · verifying health", "`svc-d` · building image"}, nil},
 		{"merged with container image builds", model.VanadisChunk{ID: "c-images", Status: statusMerged, CIChecks: map[string]string{"build-check-1": "passed", "build-check-2": "passed"}}, "", []string{"Building container images (2/2 completed)"}, nil},
-		{"merged with matched build job service", model.VanadisChunk{ID: "c-svc", Status: statusMerged, CIChecks: map[string]string{"Build & Push Images (eri)": "passed"}}, "", []string{"`eri`: 🔄 starting"}, nil},
+		{"merged with matched build job service", model.VanadisChunk{ID: "c-svc", Status: statusMerged, CIChecks: map[string]string{"Build & Push Images (eri)": "passed"}}, "", []string{"`eri` · starting"}, nil},
 		{"open with merge queue pos 1 and all passed", model.VanadisChunk{ID: "c-mq1", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "passed", "_merge_queue": "1/3"}}, "", []string{"Updating branch with main (#1 of 3)"}, nil},
 		{"open with merge queue pos 2 and all passed", model.VanadisChunk{ID: "c-mq2", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "passed", "_merge_queue": "2/3"}}, "", []string{"Waiting in merge queue (#2 of 3)"}, nil},
 		{"open with merge queue and pending checks", model.VanadisChunk{ID: "c-mq-pend", Status: "open", CIChecks: map[string]string{"lint": "passed", "test": "pending", "_merge_queue": "2/4"}}, "", []string{"Waiting on CI (1/2 passed · #2 of 4 in merge queue)"}, nil},
@@ -145,8 +145,8 @@ func TestFormatKustomizationRolloutStatus(t *testing.T) {
 	}{
 		{"merged is not a rollout", statusMerged, map[string]string{"kust": "healthy"}, "", false, nil},
 		{"deploying lists each kustomization", statusDeploying, map[string]string{"k1": statusDeployed, "k2": "progressing"}, flux, true, []string{
-			"[`k1`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k1): ✅ rolled out",
-			"[`k2`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k2): 🔄 rolling out",
+			"[`k1`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k1) · rolled out",
+			"[`k2`](https://flux.example.com/c/main/flux/kustomize/kustomizations/flux-system/k2) · rolling out",
 		}},
 	}
 	for _, tc := range tests {
@@ -501,26 +501,69 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps || !req.PruneMissingSteps {
 		t.Fatalf("unexpected card metadata: %+v", req)
 	}
+	assert.Equal(t, "### Normalized Cards", req.Header)
+	assert.Equal(t, progresscard.ColorActive, req.AccentColor)
 	wantSteps := []struct {
 		key   string
 		pos   int
 		stage string
+		badge string
 	}{
-		{key: "chunk:c1", pos: 1000, stage: "done"},
-		{key: "chunk:c2", pos: 1001, stage: "in_progress"},
-		{key: "chunk:c4", pos: 1003, stage: "failed"},
-		{key: "chunk:c3", pos: 1002, stage: "pending"},
+		{key: "chunk:c1", pos: 1000, stage: "done", badge: progresscard.BadgeDone},
+		{key: "chunk:c2", pos: 1001, stage: "in_progress", badge: progresscard.BadgeActive},
+		{key: "chunk:c4", pos: 1003, stage: "failed", badge: progresscard.BadgeFailed},
+		{key: "chunk:c3", pos: 1002, stage: "pending", badge: progresscard.BadgeQueued},
 	}
 	if len(req.Steps) != len(wantSteps) {
 		t.Fatalf("len(Steps) = %d, want %d", len(req.Steps), len(wantSteps))
 	}
 	for i, want := range wantSteps {
 		got := req.Steps[i]
-		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage {
-			t.Errorf("step[%d] = (%q, %d, %q), want (%q, %d, %q)", i, got.StepKey, got.Position, got.Stage, want.key, want.pos, want.stage)
+		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage || got.Badge != want.badge {
+			t.Errorf("step[%d] = (%q, %d, %q, %q), want (%q, %d, %q, %q)", i, got.StepKey, got.Position, got.Stage, got.Badge, want.key, want.pos, want.stage, want.badge)
 		}
 	}
 	if req.Steps[0].LinkLabel != "PR #101 ↗" {
 		t.Errorf("step[0].LinkLabel = %q, want PR #101 ↗", req.Steps[0].LinkLabel)
 	}
+
+	deployBuild := build
+	deployBuild.Status = "deploying"
+	deployReq := BuildUpsertCardRequest("azylman", deployBuild, chunks, "", now)
+	assert.Equal(t, progresscard.ColorDeploying, deployReq.AccentColor)
+}
+
+func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
+	t.Parallel()
+	const flux = "https://flux.example.com"
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	jobs := []string{"eri", "eri-restate", "haro", "coven", "vanadis", "vanadis-restate", "vanadis-nats", "synapse", "console", "docs", "agentsview"}
+	chunk := model.VanadisChunk{
+		ID:     "c-multi",
+		Mode:   "pr",
+		Repo:   "aerial",
+		Title:  "Roll out services",
+		Status: statusDeploying,
+		RolloutState: &prwire.PRRolloutState{
+			ExpectedJobs: jobs,
+			StartedJobs:  []string{"vanadis-restate"},
+			DeployedJobs: []string{"eri", "haro"},
+			JobStates:    map[string]string{"vanadis-restate": "verifying_health"},
+		},
+	}
+	wChunk := BuildStatusWidgetChunk(chunk, flux)
+	comps, err := BuildStatusWidgetComponents("azylman", ericlient.StatusWidgetRequest{
+		ID:     "build-multi-svc",
+		Title:  "Multi-Service Deploy",
+		Status: statusDeploying,
+		Chunks: []ericlient.StatusWidgetChunk{wChunk},
+	}, now)
+	require.NoError(t, err)
+	fullText := extractTestComponentsText(comps)
+	for _, svc := range jobs {
+		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
+	}
+	assert.NotContains(t, fullText, "✅")
+	assert.NotContains(t, fullText, "🔄")
+	assert.NotContains(t, fullText, "⏳")
 }

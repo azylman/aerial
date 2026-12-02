@@ -1,7 +1,12 @@
 package widget
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/ericlient"
 )
 
@@ -101,7 +107,7 @@ var buildStatusWidgetCases = []struct {
 			Chunks:    collapseFixture(15, 9, "merged"),
 		},
 		expectBanner:  false,
-		expectSummary: "✅ ***7/15** earlier chunks completed and merged*",
+		expectSummary: "***7/15** earlier chunks completed and merged*",
 	},
 	{
 		name:           "today's 18 chunk card renders unfolded",
@@ -111,7 +117,7 @@ var buildStatusWidgetCases = []struct {
 	{
 		name:           "today's 22 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-22", Title: "Twenty Two", Status: "running", Chunks: collapseFixture(22, 19, "completed")},
-		expectSummary:  "✅ ***17/22** earlier chunks completed and merged*",
+		expectSummary:  "***17/22** earlier chunks completed and merged*",
 		wantComponents: 12,
 	},
 	{
@@ -122,7 +128,7 @@ var buildStatusWidgetCases = []struct {
 			stageFixture("run", 1, "running", 0, "Run"),
 			stageFixture("pend", 34, "pending", 0, "Pending"),
 		)},
-		expectSummary:  "✅ ***4/44** earlier chunks completed and merged*",
+		expectSummary:  "***4/44** earlier chunks completed and merged*",
 		wantComponents: 40,
 		wantFolds:      []string{"○ *+18 more pending chunks*"},
 	},
@@ -145,7 +151,7 @@ var buildStatusWidgetCases = []struct {
 			stageFixture("run", 45, "running", 0, "Run"),
 			stageFixture("pend", 5, "pending", 0, "Pending"),
 		)},
-		expectSummary:  "✅ ***1/53** earlier chunks completed and merged*",
+		expectSummary:  "***1/53** earlier chunks completed and merged*",
 		wantComponents: 40,
 		wantFolds:      []string{"▸ *+15 more active chunks*", "✓ *+2 more completed chunks*", "○ *+5 more pending chunks*"},
 	},
@@ -226,6 +232,196 @@ func TestBuildStatusWidgetComponentsTable(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing.T) {
+	t.Parallel()
+	emojis := progresscard.NewEmojiSet(map[string]string{
+		progresscard.BadgeDone:   "<:ae_done:101>",
+		progresscard.BadgeDeploy: "<:ae_deploy:102>",
+		progresscard.BadgePR:     "<:ae_pr:103>",
+	})
+	req := ericlient.StatusWidgetRequest{
+		ID:     "build-deploy-emojis",
+		Title:  "Deploy Card",
+		Status: "deploying",
+		Chunks: []ericlient.StatusWidgetChunk{
+			{ID: "c1", Title: "Merged chunk", Status: "completed", Repo: "aerial"},
+			{ID: "c2", Title: "Deploying chunk", Status: "deploying", Repo: "aerial", ActiveStep: "`eri` · starting\n`haro` · healthy"},
+			{ID: "c3", Title: "Open PR", Status: "pr_opened", Repo: "aerial", PRNumber: 77},
+		},
+	}
+
+	comps, err := BuildStatusWidgetComponents("azylman", req, widgetTestNow, emojis)
+	require.NoError(t, err)
+	require.Len(t, comps, 1)
+
+	container, ok := comps[0].(*discordgo.Container)
+	require.True(t, ok)
+	require.NotNil(t, container.AccentColor)
+	assert.Equal(t, progresscard.ColorDeploying, *container.AccentColor)
+
+	fullText := extractTestComponentsText(comps)
+	assert.Contains(t, fullText, "### Deploy Card")
+	assert.NotContains(t, fullText, "🛠️")
+	assert.Contains(t, fullText, "<:ae_done:101>")
+	assert.Contains(t, fullText, "<:ae_deploy:102>")
+	assert.Contains(t, fullText, "<:ae_pr:103>")
+	assert.Contains(t, fullText, "-# `eri` · starting")
+	assert.Contains(t, fullText, "-# `haro` · healthy")
+}
+
+func TestAccentColorAndStatusBadgeTable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		status     string
+		expectHex  int
+		expectIcon string
+	}{
+		{"completed", 0xA6E3A1, progresscard.BadgeDone},
+		{"deployed", 0xA6E3A1, progresscard.BadgeDone},
+		{"failed", 0xF38BA8, progresscard.BadgeFailed},
+		{"ci_failed", 0xF38BA8, progresscard.BadgeFailed},
+		{"cancelled", 0xF9E2AF, progresscard.BadgeQueued},
+		{"running", 0xCBA6F7, progresscard.BadgeActive},
+		{"coding", 0xCBA6F7, progresscard.BadgeActive},
+		{"pr_opened", 0xCBA6F7, progresscard.BadgePR},
+		{"open", 0xCBA6F7, progresscard.BadgePR},
+		{"merged", 0xCBA6F7, progresscard.BadgeDeploy},
+		{"synced", 0x89B4FA, progresscard.BadgeDeploy},
+		{"deploying", 0x89B4FA, progresscard.BadgeDeploy},
+		{"pending", 0xCBA6F7, progresscard.BadgeQueued},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.status, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.expectHex, AccentColor(tc.status))
+			assert.Equal(t, tc.expectIcon, statusBadge(tc.status))
+		})
+	}
+}
+
+func TestBuildWidgetHeaderTextTable(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		req  ericlient.StatusWidgetRequest
+		want string
+	}{
+		{
+			name: "build with title omits legacy wrench",
+			req:  ericlient.StatusWidgetRequest{ID: "build-123", Title: "Option E Cards"},
+			want: "### Option E Cards",
+		},
+		{
+			name: "build without title uses default",
+			req:  ericlient.StatusWidgetRequest{ID: "build-123"},
+			want: "### Vanadis Build",
+		},
+		{
+			name: "single pr with number omits legacy wrench",
+			req: ericlient.StatusWidgetRequest{
+				ID:     "pr-1",
+				Title:  "Fix bug",
+				Chunks: []ericlient.StatusWidgetChunk{{Repo: "aerial", PRNumber: 42}},
+			},
+			want: "### Pull Request #42 · `aerial`\nFix bug",
+		},
+		{
+			name: "single pr without number omits legacy wrench",
+			req: ericlient.StatusWidgetRequest{
+				ID:     "pr-2",
+				Title:  "Draft PR",
+				Chunks: []ericlient.StatusWidgetChunk{{Repo: "mirrormere"}},
+			},
+			want: "### Pull Request · `mirrormere`\nDraft PR",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, buildWidgetHeaderText(tc.req))
+		})
+	}
+}
+
+type emojiRewriteTransport struct {
+	target *url.URL
+	base   http.RoundTripper
+}
+
+func (rt *emojiRewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	cloned := req.Clone(req.Context())
+	cloned.URL.Scheme = rt.target.Scheme
+	cloned.URL.Host = rt.target.Host
+	cloned.Host = rt.target.Host
+	return rt.base.RoundTrip(cloned)
+}
+
+func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/@me"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]string{"id": "9876543210"}))
+		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/9876543210/emojis"):
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"items": []map[string]string{
+					{"id": "11", "name": "ae_done"},
+					{"id": "22", "name": "ae_active"},
+					{"id": "33", "name": "ae_pr"},
+					{"id": "44", "name": "ae_deploy"},
+					{"id": "55", "name": "ae_failed"},
+					{"id": "66", "name": "ae_queued"},
+				},
+			}))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):
+			var body map[string]any
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"id":         "msg-emoji-1",
+				"channel_id": "chan-emoji",
+			}))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	target, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	sess, err := discordgo.New("Bot fake-emoji-token")
+	require.NoError(t, err)
+	sess.Client = &http.Client{
+		Transport: &emojiRewriteTransport{target: target, base: srv.Client().Transport},
+	}
+
+	d, err := NewDiscordWidgetDeliverer("aerial", "fake-emoji-token", "azylman", nil, "")
+	require.NoError(t, err)
+	d.session = sess
+	d.agentSenders["aerial"] = sess
+
+	msgID, err := d.DeliverStatusWidget(context.Background(), ericlient.StatusWidgetRequest{
+		ID:        "build-emoji",
+		ChannelID: "chan-emoji",
+		Title:     "Emoji Build",
+		Status:    "deploying",
+		Chunks: []ericlient.StatusWidgetChunk{
+			{ID: "c1", Title: "Done step", Status: "completed", Repo: "aerial"},
+			{ID: "c2", Title: "Deploy step", Status: "deploying", Repo: "aerial"},
+		},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "msg-emoji-1", msgID)
+
+	resolved := d.emojiCache.Resolve(context.Background(), "aerial", sess)
+	require.NotNil(t, resolved)
+	assert.Equal(t, "<:ae_done:11>", resolved.Glyph(progresscard.BadgeDone))
+	assert.Equal(t, "<:ae_deploy:44>", resolved.Glyph(progresscard.BadgeDeploy))
 }
 
 // countTestComponents returns the Discord component total (nested children and
