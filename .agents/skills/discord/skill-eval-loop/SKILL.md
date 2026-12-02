@@ -40,7 +40,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
         "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r1-result.json",
         "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 1"
       ],
-      "instructions": "Run round 1 with /usr/local/bin/eval-evolve run-round (redirect stdout to /data/eval-artifacts/<suite>-r1-result.json and stderr to /data/eval-artifacts/<suite>-r1.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+      "instructions": "Run round 1 with /usr/local/bin/eval-evolve run-round (-launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 -artifacts-dir /data/eval-artifacts -baseline-dir /data/eval-artifacts/<suite>-baseline -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl -spec <relative-spec-path> -skill <skill-name> -run-prefix <suite>-r1 -proposer-cmd \"...\" -cleanup=true -timeout 1800; redirect stdout to /data/eval-artifacts/<suite>-r1-result.json and stderr to /data/eval-artifacts/<suite>-r1.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
     },
     {
       "id": "round-2",
@@ -52,7 +52,7 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
         "eval-evolve run-round exits 0 and writes /data/eval-artifacts/<suite>-r2-result.json",
         "eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl succeeds and reflects round 2"
       ],
-      "instructions": "Run round 2 with /usr/local/bin/eval-evolve run-round (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
+      "instructions": "Run round 2 with /usr/local/bin/eval-evolve run-round using the same -launcher-url, -artifacts-dir, -baseline-dir, -ledger, -spec, -skill, -proposer-cmd, -cleanup=true, and -timeout 1800 flags with -run-prefix <suite>-r2 (redirect stdout to /data/eval-artifacts/<suite>-r2-result.json and stderr to /data/eval-artifacts/<suite>-r2.stderr.log), then verify the ledger with /usr/local/bin/eval-evolve frontier -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl and call complete_chunk with a concise summary."
     }
   ]
 }
@@ -63,9 +63,12 @@ Inline execution in a Discord turn is only acceptable for quick read-only inspec
 ## 2. Exact `eval-evolve run-round` Contract
 
 - **Binary**: `/usr/local/bin/eval-evolve`
-- **Launcher URL**: `http://eval-launcher.aerial.svc.cluster.local:8080`
-- **Artifacts root**: `/data/eval-artifacts`
-- **Ledger path**: `-ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl`
+- **Launcher URL (`-launcher-url`, required)**: `http://eval-launcher.aerial.svc.cluster.local:8080`
+- **Artifacts root (`-artifacts-dir`)**: `/data/eval-artifacts`
+- **Ledger path (`-ledger`, required)**: `/data/eval-artifacts/<suite>-evolve-ledger.jsonl`
+- **Eval spec (`-spec`, required)**: Relative spec path under `evals/specs/` (e.g., `spec04/eval.yaml`)
+- **Target skill (`-skill`, required)**: Target skill name under `.agents/skills/discord/<skill>/`
+- **Optional matrix selectors**: `-grader <grader-name>` (e.g., `pulse-chaos` or `forge-chaos`) and `-engines <csv>` (comma-separated engine list)
 
 ### Dedicated Baseline Symlink Directory
 
@@ -91,10 +94,12 @@ Always pass `-repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.
 
 ```bash
 /usr/local/bin/eval-evolve run-round \
-  -launcher http://eval-launcher.aerial.svc.cluster.local:8080 \
+  -launcher-url http://eval-launcher.aerial.svc.cluster.local:8080 \
   -artifacts-dir /data/eval-artifacts \
   -baseline-dir /data/eval-artifacts/<suite>-baseline \
   -ledger /data/eval-artifacts/<suite>-evolve-ledger.jsonl \
+  -spec <relative-spec-path> \
+  -skill <skill-name> \
   -run-prefix <suite>-r1 \
   -proposer-cmd "/usr/local/bin/eval-evolve propose -engine claude -repo-url http://127.0.0.1:4028/internal/github-git/<owner>/<repo>.git" \
   -cleanup=true \
