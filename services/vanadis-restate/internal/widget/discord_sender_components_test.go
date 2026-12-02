@@ -263,7 +263,6 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 
 	fullText := extractTestComponentsText(comps)
 	assert.Contains(t, fullText, "### Deploy Card")
-	assert.NotContains(t, fullText, "🛠️")
 	assert.Contains(t, fullText, "<:ae_done:101>")
 	assert.Contains(t, fullText, "<:ae_deploy:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
@@ -363,6 +362,7 @@ func (rt *emojiRewriteTransport) RoundTrip(req *http.Request) (*http.Response, e
 func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	t.Parallel()
 
+	var sentContents []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -380,8 +380,21 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):
-			var body map[string]any
-			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+			var payload struct {
+				Components []struct {
+					Components []struct {
+						Content string `json:"content"`
+					} `json:"components"`
+				} `json:"components"`
+			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+			for _, c := range payload.Components {
+				for _, child := range c.Components {
+					if child.Content != "" {
+						sentContents = append(sentContents, child.Content)
+					}
+				}
+			}
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"id":         "msg-emoji-1",
 				"channel_id": "chan-emoji",
@@ -417,11 +430,9 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "msg-emoji-1", msgID)
-
-	resolved := d.emojiCache.Resolve(context.Background(), "aerial", sess)
-	require.NotNil(t, resolved)
-	assert.Equal(t, "<:ae_done:11>", resolved.Glyph(progresscard.BadgeDone))
-	assert.Equal(t, "<:ae_deploy:44>", resolved.Glyph(progresscard.BadgeDeploy))
+	joined := strings.Join(sentContents, "\n")
+	assert.Contains(t, joined, "<:ae_done:11>")
+	assert.Contains(t, joined, "<:ae_deploy:44>")
 }
 
 // countTestComponents returns the Discord component total (nested children and

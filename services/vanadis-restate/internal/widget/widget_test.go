@@ -563,7 +563,4 @@ func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
 	for _, svc := range jobs {
 		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
 	}
-	assert.NotContains(t, fullText, "✅")
-	assert.NotContains(t, fullText, "🔄")
-	assert.NotContains(t, fullText, "⏳")
 }

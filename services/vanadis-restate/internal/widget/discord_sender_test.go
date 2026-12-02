@@ -1059,7 +1059,6 @@ func TestNewDiscordWidgetDelivererTokens(t *testing.T) {
 			d, err := NewDiscordWidgetDeliverer(tc.agent, tc.token, "example-owner", tc.environ, tc.configPath)
 			require.NoError(t, err)
 			assert.NotNil(t, d)
-			assert.NotNil(t, d.emojiCache)
 			assert.Equal(t, tc.wantConfigPath, d.configPath)
 			if !tc.hasSession {
 				assert.Nil(t, d.session)
