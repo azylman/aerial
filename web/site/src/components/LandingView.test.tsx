@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRouteHash } from '../App';
 import { HANDBOOK_CHAPTERS } from '../data/chapters';
-import { ComparisonMatrix, DIMENSIONS } from './ComparisonMatrix';
+import { AERIAL_LOOP_STAGES, CATEGORY_BOUNDARIES, ComparisonMatrix } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
   FAQ_ITEMS,
@@ -162,27 +162,41 @@ describe('ComparisonMatrix Component', () => {
     cleanup();
   });
 
-  it('renders the static category comparison matrix without competitor cards or filter controls', () => {
+  it('renders the 3 category boundary cards, Aerial closed-loop stages, and footer without legacy table or filter controls', () => {
     render(<ComparisonMatrix />);
 
-    const table = screen.getByTestId('comparison-table');
-    expect(within(table).getByText('Homelab & PaaS')).toBeTruthy();
-    expect(within(table).getByText('Software Factories')).toBeTruthy();
-    expect(within(table).getByText('AI Agents')).toBeTruthy();
-    expect(within(table).getByText('AERIAL (Closed-Loop)')).toBeTruthy();
+    const grid = screen.getByTestId('comparison-category-grid');
+    expect(CATEGORY_BOUNDARIES).toHaveLength(3);
+    for (const cat of CATEGORY_BOUNDARIES) {
+      const card = within(grid).getByTestId(`comparison-category-${cat.id}`);
+      expect(within(card).getByRole('heading', { level: 3, name: cat.name })).toBeTruthy();
+      expect(card.textContent).toContain(cat.examples);
+      expect(card.textContent).toContain(`Great at: ${cat.greatAt}`);
+      expect(card.textContent).toContain(`Stops at: ${cat.stopsAt}`);
+      expect(card.textContent).toContain('Keep if:');
+      expect(card.textContent).toContain(cat.keepIf);
+    }
 
+    const loopCard = screen.getByTestId('comparison-aerial-loop');
+    expect(loopCard.textContent).toContain('AERIAL · CLOSED-LOOP');
+    expect(loopCard.textContent).toContain('One self-hosted platform for everyday tasks and live infrastructure');
+    expect(AERIAL_LOOP_STAGES).toHaveLength(4);
+    for (const stage of AERIAL_LOOP_STAGES) {
+      const stageEl = within(loopCard).getByTestId(`comparison-loop-stage-${stage.step}`);
+      expect(stageEl.textContent).toContain(String(stage.step));
+      expect(stageEl.textContent).toContain(stage.title);
+      expect(stageEl.textContent).toContain(stage.detail);
+    }
+
+    const footer = screen.getByTestId('comparison-aerial-footer');
+    expect(footer.textContent).toContain(
+      'Self-hosted on k3s · Crash-safe durable state · Read-only mounts & secret scanning',
+    );
+
+    expect(screen.queryByTestId('comparison-table')).toBeNull();
     expect(screen.queryByTestId('competitor-cards')).toBeNull();
     expect(screen.queryByTestId('comp-search-input')).toBeNull();
     expect(screen.queryByTestId('view-matrix-btn')).toBeNull();
-
-    for (const [idx, dim] of DIMENSIONS.entries()) {
-      const row = screen.getByTestId(`matrix-row-${idx}`);
-      expect(row.textContent).toContain(dim.dimension);
-      expect(row.textContent).toContain(dim.homelab);
-      expect(row.textContent).toContain(dim.factory);
-      expect(row.textContent).toContain(dim.agent);
-      expect(row.textContent).toContain(dim.aerial);
-    }
   });
 });
 
