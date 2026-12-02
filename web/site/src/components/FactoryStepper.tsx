@@ -21,7 +21,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
       'Out-of-scope findings park back into the task list without losing lineage across sessions.',
     ],
     guardrails: [
-      'Atomic claims in PostgreSQL 19 prevent two workers from editing the same task.',
+      'Atomic claims prevent two workers from editing the same task.',
       'Backlog state and dependency links survive daemon restarts and session rotations.',
     ],
   },
@@ -48,7 +48,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
     whatHappens: [
       'Large features fan out into dependency-ordered pull requests across multiple repositories.',
       'Restate virtual objects coordinate parallel worker agents and allow live steering mid-build.',
-      'NATS JetStream routes pull request events so downstream chunks start as soon as upstream PRs merge.',
+      'Pull request events automatically start downstream chunks as soon as upstream PRs merge.',
     ],
     guardrails: [
       'Durable RocksDB state machines prevent duplicate chunk runs across pod restarts.',
@@ -76,7 +76,7 @@ export const FACTORY_STAGES: readonly FactoryStage[] = [
     subtitle: 'Automatic deployment on merge or autonomous branch repair',
     component: 'Webhooks + Flux CD + Restate',
     whatHappens: [
-      'Merged pull requests update image tags and trigger an immediate Flux CD cluster rollout.',
+      'Merged pull requests update image tags and trigger an immediate cluster rollout.',
       'When CI or review fails, webhooks wake a worker with the failure logs and file coordinates.',
       'The worker patches the branch in an isolated worktree and pushes a verified fix automatically.',
     ],
