@@ -113,6 +113,20 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 ---
 
+## 5b. Runtime Behavior Checklist (Technology-Agnostic)
+
+Correct primitives still fail in production through lifecycle bugs. Design and test each of these explicitly, and prefer the simplest design whose behavior you can verify with a hermetic test over a more elaborate one you cannot:
+
+- **Shutdown drains**: On SIGTERM, stop accepting new work, finish or hand back in-flight work within a bounded grace period, flush/ack, then exit. A `Close()` that only cancels a context, or a loop that never observes shutdown, drops work. Test: start work, signal shutdown, assert in-flight work completed or was released and the call returns.
+- **Terminal errors are never retried**: Classify at the boundary; validation, not-found, and deterministic failures stop retries immediately (no backoff loop). Only transient errors retry, with capped exponential backoff plus jitter.
+- **Every message reaches a settled state**: Each consumed message ends in exactly one of ack, nack-with-delay, or terminate/dead-letter. Poison messages (undecodable, repeatedly failing) must be terminated or dead-lettered after a bounded delivery count, never left unacked or redelivered forever. Test the malformed-payload path.
+- **Fast crash recovery**: Lease, ack-wait, and heartbeat timeouts bound how long a crashed worker's work stays invisible. Keep them short relative to handler time (extend with progress heartbeats), and verify a killed worker's item is picked up again within that bound.
+- **No head-of-line blocking**: Never serialize unrelated keys behind one global lock or one slow handler. Scope locks, mutexes, and virtual-object keys to the smallest entity; run slow I/O outside the lock; bound concurrency per key, not globally.
+- **Projections converge**: Coalesced or lossy signals must trigger a re-read of durable state and apply up to the latest watermark, so the final state equals the state after processing every event regardless of drops, duplicates, or reordering. Test by delivering events out of order and duplicated, then asserting the final projection.
+- **Make claims testable**: For each guarantee above, name the test (fake clock, injected failure, killed consumer) that proves it before declaring the design done.
+
+---
+
 ## 6. Rationalizations & Red Flags
 
 | Rationalization | Reality |
@@ -144,5 +158,6 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Exclusive Virtual Object handlers never hold locks across sleeps, backoffs, or slow/retrying outbound HTTP I/O (offload outbound I/O to a stateless `Service` via `ServiceSend` with a fencing token and outbound `Idempotency-Key`; report terminal outbound failures `400`/`404`/`412` back to the owning Virtual Object via `ObjectSend` with the fencing token and deterministic `Idempotency-Key`; schedule 429 `Retry-After` via `ServiceSend` + `WithDelay` using a monotonic ordinal Restate key and unchanged outbound HTTP `Idempotency-Key`) and form zero synchronous call cycles.
 - [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
+- [ ] Runtime behavior (section 5b) verified by tests: shutdown drains in-flight work, terminal errors are not retried, poison messages are terminated/dead-lettered, crash recovery is bounded, no global lock causes head-of-line blocking, coalesced projections converge under duplicate/out-of-order delivery.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
