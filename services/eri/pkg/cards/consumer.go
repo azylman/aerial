@@ -74,6 +74,22 @@ func NewSessionClient(s *discordgo.Session) DiscordClient {
 	return &sessionClient{Session: s}
 }
 
+func (c *sessionClient) Application(appID string) (*discordgo.Application, error) {
+	if c.Session == nil {
+		return nil, errors.New("cards: nil discordgo session")
+	}
+	endpoint := discordgo.EndpointApplication(appID)
+	resp, err := c.RequestWithBucketID("GET", endpoint, nil, endpoint, discordgo.WithRetryOnRatelimit(false))
+	if err != nil {
+		return nil, err
+	}
+	var app discordgo.Application
+	if err := json.Unmarshal(resp, &app); err != nil {
+		return nil, err
+	}
+	return &app, nil
+}
+
 func (c *sessionClient) ChannelMessageSendIdempotent(channelID string, data *discordgo.MessageSend, nonce string, enforceNonce bool, options ...discordgo.RequestOption) (*discordgo.Message, error) {
 	payload := idempotentMessageSend{
 		Components:      data.Components,
@@ -107,6 +123,7 @@ type ConsumerConfig struct {
 	Store             Store
 	Bus               pubsub.Bus
 	Discord           DiscordClient
+	EmojiCache        *progresscard.EmojiCache
 	ChannelPace       time.Duration
 	SinkCheckInterval time.Duration
 	Now               func() time.Time
@@ -119,6 +136,7 @@ type Consumer struct {
 	store             Store
 	bus               pubsub.Bus
 	discord           DiscordClient
+	emojiCache        *progresscard.EmojiCache
 	pace              time.Duration
 	sinkCheckInterval time.Duration
 	now               func() time.Time
@@ -152,11 +170,16 @@ func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 	if nowFn == nil {
 		nowFn = time.Now
 	}
+	emojiCache := cfg.EmojiCache
+	if emojiCache == nil {
+		emojiCache = progresscard.NewEmojiCache()
+	}
 	return &Consumer{
 		agent:             normalizeAgent(cfg.Agent),
 		store:             cfg.Store,
 		bus:               cfg.Bus,
 		discord:           cfg.Discord,
+		emojiCache:        emojiCache,
 		pace:              pace,
 		sinkCheckInterval: sinkCheckInterval,
 		now:               nowFn,
@@ -258,7 +281,11 @@ func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error 
 		return msg.NakWithDelay(c.pace)
 	}
 
-	components := RenderBundle(bundle, c.now())
+	var emojis *progresscard.EmojiSet
+	if provider, ok := c.discord.(progresscard.ApplicationEmojiClient); ok && c.emojiCache != nil {
+		emojis = c.emojiCache.Resolve(ctx, c.agent, provider)
+	}
+	components := RenderBundle(bundle, c.now(), emojis)
 	if err := c.deliver(ctx, bundle.Card, components); err != nil {
 		return handleDeliveryError(msg, cardKey, err)
 	}
@@ -266,11 +293,15 @@ func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error 
 }
 
 // RenderBundle converts a normalized CardWithSteps into Discord Components V2.
-func RenderBundle(bundle *CardWithSteps, now time.Time) []discordgo.MessageComponent {
+func RenderBundle(bundle *CardWithSteps, now time.Time, emojis ...*progresscard.EmojiSet) []discordgo.MessageComponent {
 	card := bundle.Card
 	accent := card.AccentColor
 	if accent == 0 {
 		accent = progresscard.ColorActive
+	}
+	var emojiSet *progresscard.EmojiSet
+	if len(emojis) > 0 {
+		emojiSet = emojis[0]
 	}
 	pc := progresscard.Card{
 		AccentColor: accent,
@@ -278,6 +309,7 @@ func RenderBundle(bundle *CardWithSteps, now time.Time) []discordgo.MessageCompo
 		Banner:      card.Banner,
 		Summary:     card.Summary,
 		Now:         now,
+		Emojis:      emojiSet,
 		Steps:       make([]progresscard.Step, 0, len(bundle.Steps)),
 	}
 	if card.StartedAt != nil {
