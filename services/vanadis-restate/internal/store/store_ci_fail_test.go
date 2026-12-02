@@ -409,26 +409,29 @@ func TestPostgresVanadisStore_RecordPRCheckStatus_RecoveryAndSiblings(t *testing
 func TestPostgresVanadisStore_ResetPRCheckState(t *testing.T) {
 	t.Parallel()
 	failedCI := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "ci_failed", Banner: "CI failed", CIChecks: map[string]string{"lint": "failed"}}
-	syncWithMQ := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "ci_failed", Banner: "CI failed", CIChecks: map[string]string{"lint": "failed", "_merge_queue": "2/3"}}
+	syncWithMQ := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "ci_failed", Banner: "CI failed", CIChecks: map[string]string{"lint": "failed", "_merge_queue": "2/3"}, DeployRemediationCount: 2}
 	merged := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "merged", Banner: "merged", HeadSHA: "sha-1", MergeSHA: "merge-sha-1", CIChecks: map[string]string{"build": "passed"}}
-	mergedWithMQ := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "merged", Banner: "merged", HeadSHA: "sha-1", MergeSHA: "merge-sha-1", CIChecks: map[string]string{"build": "passed", "_merge_queue": "1/2"}}
+	mergedWithMQ := model.VanadisChunk{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", PRNumber: 12, Status: "merged", Banner: "merged", HeadSHA: "sha-1", MergeSHA: "merge-sha-1", CIChecks: map[string]string{"build": "passed", "_merge_queue": "1/2"}, DeployRemediationCount: 2}
 	tests := []struct {
-		name                 string
-		chunkID, headSHA     string
-		mergeSHA, sabotage   string
-		chunk                model.VanadisChunk
-		nilDB                bool
-		wantErr, wantSkipped bool
-		wantStatus           string
-		wantHead, wantMerge  string
-		wantChecks           map[string]string
+		name                   string
+		chunkID, headSHA       string
+		mergeSHA, sabotage     string
+		chunk                  model.VanadisChunk
+		nilDB                  bool
+		wantErr, wantSkipped   bool
+		wantStatus             string
+		wantHead, wantMerge    string
+		wantChecks             map[string]string
+		wantDeployRemediations int
 	}{
 		{name: "nil database", chunkID: "c1", headSHA: "sha-1", nilDB: true, wantErr: true},
 		{name: "empty chunk id", chunkID: "", headSHA: "sha-1", chunk: failedCI, wantErr: true},
 		{name: "reset sync check state", chunkID: "c1", headSHA: "sha-2", chunk: failedCI, wantStatus: "pr_opened", wantHead: "sha-2"},
-		{name: "reset sync check state preserves merge queue", chunkID: "c1", headSHA: "sha-2", chunk: syncWithMQ, wantStatus: "pr_opened", wantHead: "sha-2", wantChecks: map[string]string{"_merge_queue": "2/3"}},
+		{name: "reset sync check state preserves merge queue and deploy remediations", chunkID: "c1", headSHA: "sha-2", chunk: syncWithMQ, wantStatus: "pr_opened", wantHead: "sha-2", wantChecks: map[string]string{"_merge_queue": "2/3"}, wantDeployRemediations: 2},
+		{name: "reset sync check state with empty head preserves deploy remediations", chunkID: "c1", headSHA: "", chunk: syncWithMQ, wantStatus: "pr_opened", wantDeployRemediations: 2},
 		{name: "reset merge check state", chunkID: "c1", headSHA: "sha-2", mergeSHA: "merge-sha-1", chunk: merged, wantStatus: "merged", wantHead: "sha-2", wantMerge: "merge-sha-1", wantChecks: map[string]string{"build": "passed"}},
-		{name: "reset merge check state strips merge queue", chunkID: "c1", headSHA: "sha-2", mergeSHA: "merge-sha-1", chunk: mergedWithMQ, wantStatus: "merged", wantHead: "sha-2", wantMerge: "merge-sha-1", wantChecks: map[string]string{"build": "passed"}},
+		{name: "reset merge check state strips merge queue and preserves deploy remediations", chunkID: "c1", headSHA: "sha-2", mergeSHA: "merge-sha-1", chunk: mergedWithMQ, wantStatus: "merged", wantHead: "sha-2", wantMerge: "merge-sha-1", wantChecks: map[string]string{"build": "passed"}, wantDeployRemediations: 2},
+		{name: "reset merge check state on new merge sha preserves deploy remediations", chunkID: "c1", headSHA: "sha-2", mergeSHA: "merge-sha-2", chunk: mergedWithMQ, wantStatus: "merged", wantHead: "sha-2", wantMerge: "merge-sha-2", wantDeployRemediations: 2},
 		{name: "rejected sync check state", chunkID: "c1", headSHA: "sha-2", chunk: cfChunk("deploying"), wantErr: true, wantSkipped: true},
 		{name: "rejected merge check state", chunkID: "c1", headSHA: "sha-2", mergeSHA: "merge-sha-1", chunk: cfChunk("completed"), wantErr: true, wantSkipped: true},
 		{name: "sync check state failure", chunkID: "c1", headSHA: "sha-2", chunk: failedCI, sabotage: cfFailChunkWrite, wantErr: true},
@@ -461,6 +464,7 @@ func TestPostgresVanadisStore_ResetPRCheckState(t *testing.T) {
 			assert.Equal(t, tc.wantHead, got.HeadSHA)
 			assert.Equal(t, tc.wantMerge, got.MergeSHA)
 			assert.Equal(t, tc.wantChecks, got.CIChecks)
+			assert.Equal(t, tc.wantDeployRemediations, got.DeployRemediationCount)
 			assert.Empty(t, got.Banner)
 		})
 	}

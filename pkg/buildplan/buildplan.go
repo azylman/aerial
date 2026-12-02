@@ -129,33 +129,34 @@ func MarshalPrepSteps(steps []progresscard.Step) []byte {
 
 // VanadisChunk represents an individual ordered task chunk within a VanadisBuild.
 type VanadisChunk struct {
-	ID                 string                 `json:"id"`
-	BuildID            string                 `json:"build_id"`
-	ChunkIndex         int                    `json:"chunk_index"`
-	Mode               string                 `json:"mode"`
-	Repo               string                 `json:"repo,omitempty"`
-	Title              string                 `json:"title"`
-	Instructions       string                 `json:"instructions"`
-	TargetFiles        []string               `json:"target_files"`
-	TargetSymbols      []string               `json:"target_symbols"`
-	Effort             string                 `json:"effort"`
-	AcceptanceCriteria []string               `json:"acceptance_criteria"`
-	Status             string                 `json:"status"`
-	ActiveStep         string                 `json:"active_step,omitempty"`
-	PRNumber           int                    `json:"pr_number,omitempty"`
-	StallNudges        int                    `json:"stall_nudges,omitempty"`
-	DependsOn          []string               `json:"depends_on"`
-	CIFailCount        int                    `json:"ci_fail_count"`
-	CIChecks           map[string]string      `json:"ci_checks,omitempty"`
-	HeadSHA            string                 `json:"head_sha,omitempty"`
-	RemediatedSHA      string                 `json:"remediated_sha,omitempty"`
-	MergeSHA           string                 `json:"merge_sha,omitempty"`
-	RolloutState       *prwire.PRRolloutState `json:"rollout_state,omitempty"`
-	Banner             string                 `json:"banner,omitempty"`
-	StartedAt          time.Time              `json:"started_at,omitempty"`
-	CompletedAt        time.Time              `json:"completed_at,omitempty"`
-	CreatedAt          time.Time              `json:"created_at"`
-	UpdatedAt          time.Time              `json:"updated_at"`
+	ID                     string                 `json:"id"`
+	BuildID                string                 `json:"build_id"`
+	ChunkIndex             int                    `json:"chunk_index"`
+	Mode                   string                 `json:"mode"`
+	Repo                   string                 `json:"repo,omitempty"`
+	Title                  string                 `json:"title"`
+	Instructions           string                 `json:"instructions"`
+	TargetFiles            []string               `json:"target_files"`
+	TargetSymbols          []string               `json:"target_symbols"`
+	Effort                 string                 `json:"effort"`
+	AcceptanceCriteria     []string               `json:"acceptance_criteria"`
+	Status                 string                 `json:"status"`
+	ActiveStep             string                 `json:"active_step,omitempty"`
+	PRNumber               int                    `json:"pr_number,omitempty"`
+	StallNudges            int                    `json:"stall_nudges,omitempty"`
+	DependsOn              []string               `json:"depends_on"`
+	CIFailCount            int                    `json:"ci_fail_count"`
+	DeployRemediationCount int                    `json:"deploy_remediation_count,omitempty"`
+	CIChecks               map[string]string      `json:"ci_checks,omitempty"`
+	HeadSHA                string                 `json:"head_sha,omitempty"`
+	RemediatedSHA          string                 `json:"remediated_sha,omitempty"`
+	MergeSHA               string                 `json:"merge_sha,omitempty"`
+	RolloutState           *prwire.PRRolloutState `json:"rollout_state,omitempty"`
+	Banner                 string                 `json:"banner,omitempty"`
+	StartedAt              time.Time              `json:"started_at,omitempty"`
+	CompletedAt            time.Time              `json:"completed_at,omitempty"`
+	CreatedAt              time.Time              `json:"created_at"`
+	UpdatedAt              time.Time              `json:"updated_at"`
 }
 
 // Mode and effort vocabulary for the canonical normalization helpers below.
@@ -396,6 +397,11 @@ func ApplyRawChunkCIChecks(c *VanadisChunk, rawCIChecks []byte) {
 	c.HeadSHA = strings.TrimSpace(checks["_head_sha"])
 	c.RemediatedSHA = strings.TrimSpace(checks["_remediated_sha"])
 	c.MergeSHA = strings.TrimSpace(checks["_merge_sha"])
+	if rawCount := strings.TrimSpace(checks["_deploy_remediations"]); rawCount != "" {
+		if n, err := strconv.Atoi(rawCount); err == nil && n > 0 {
+			c.DeployRemediationCount = n
+		}
+	}
 	mergeQueue := strings.TrimSpace(checks["_merge_queue"])
 	for k := range checks {
 		if strings.HasPrefix(k, "_") {

@@ -110,31 +110,33 @@ func TestScanBuild(t *testing.T) {
 func TestApplyRawChunkCIChecks(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name       string
-		raw        string
-		wantHead   string
-		wantMerge  string
-		wantRemed  string
-		wantChecks map[string]string
+		name                   string
+		raw                    string
+		wantHead               string
+		wantMerge              string
+		wantRemed              string
+		wantDeployRemediations int
+		wantChecks             map[string]string
 	}{
 		{name: "empty", raw: ""},
 		{name: "null", raw: "null"},
 		{name: "empty object", raw: "{}"},
 		{name: "invalid json", raw: "{oops"},
-		{name: "full", raw: `{"_head_sha":"h","_merge_sha":"m","_remediated_sha":"r","lint":"passed"}`, wantHead: "h", wantMerge: "m", wantRemed: "r", wantChecks: map[string]string{"lint": "passed"}},
+		{name: "full", raw: `{"_head_sha":"h","_merge_sha":"m","_remediated_sha":"r","_deploy_remediations":"2","lint":"passed"}`, wantHead: "h", wantMerge: "m", wantRemed: "r", wantDeployRemediations: 2, wantChecks: map[string]string{"lint": "passed"}},
 		{name: "internal only", raw: `{"_head_sha":"h"}`, wantHead: "h"},
 		{name: "merge queue preserved", raw: `{"_head_sha":"h","_merge_queue":"2/3","lint":"passed"}`, wantHead: "h", wantChecks: map[string]string{"lint": "passed", "_merge_queue": "2/3"}},
 		{name: "merge queue trimmed and preserved", raw: `{"_head_sha":"h","_merge_queue":" 1/2 ","_remediated_sha":"r"}`, wantHead: "h", wantRemed: "r", wantChecks: map[string]string{"_merge_queue": "1/2"}},
 		{name: "empty merge queue stripped", raw: `{"_head_sha":"h","_merge_queue":"   "}`, wantHead: "h"},
 		{name: "merge queue only", raw: `{"_merge_queue":"1/2"}`, wantChecks: map[string]string{"_merge_queue": "1/2"}},
+		{name: "deploy remediations non-positive ignored", raw: `{"_deploy_remediations":"0"}`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var c model.VanadisChunk
 			ApplyRawChunkCIChecks(&c, []byte(tc.raw))
-			if c.HeadSHA != tc.wantHead || c.MergeSHA != tc.wantMerge || c.RemediatedSHA != tc.wantRemed {
-				t.Errorf("ApplyRawChunkCIChecks(%q) SHAs = %q/%q/%q", tc.raw, c.HeadSHA, c.MergeSHA, c.RemediatedSHA)
+			if c.HeadSHA != tc.wantHead || c.MergeSHA != tc.wantMerge || c.RemediatedSHA != tc.wantRemed || c.DeployRemediationCount != tc.wantDeployRemediations {
+				t.Errorf("ApplyRawChunkCIChecks(%q) SHAs/remediations = %q/%q/%q/%d", tc.raw, c.HeadSHA, c.MergeSHA, c.RemediatedSHA, c.DeployRemediationCount)
 			}
 			if len(c.CIChecks) != len(tc.wantChecks) {
 				t.Errorf("ApplyRawChunkCIChecks(%q) checks = %v", tc.raw, c.CIChecks)

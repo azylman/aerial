@@ -334,10 +334,11 @@ func TestResolveChunkRef(t *testing.T) {
 func TestApplyRawChunkCIChecks(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name       string
-		raw        []byte
-		wantHead   string
-		wantChecks map[string]string
+		name                   string
+		raw                    []byte
+		wantHead               string
+		wantDeployRemediations int
+		wantChecks             map[string]string
 	}{
 		{name: "empty raw", raw: nil},
 		{name: "json null", raw: []byte("null")},
@@ -348,6 +349,30 @@ func TestApplyRawChunkCIChecks(t *testing.T) {
 			wantHead:   "h1",
 			wantChecks: map[string]string{"_merge_queue": "q1", "unit-tests": "success"},
 		},
+		{
+			name:                   "positive deploy remediations parsed and stripped",
+			raw:                    []byte(`{"_head_sha":"h1","_deploy_remediations":"2","unit-tests":"success"}`),
+			wantHead:               "h1",
+			wantDeployRemediations: 2,
+			wantChecks:             map[string]string{"unit-tests": "success"},
+		},
+		{
+			name:                   "trimmed deploy remediations parsed",
+			raw:                    []byte(`{"_deploy_remediations":" 3 "}`),
+			wantDeployRemediations: 3,
+		},
+		{
+			name: "zero deploy remediations ignored",
+			raw:  []byte(`{"_deploy_remediations":"0"}`),
+		},
+		{
+			name: "negative deploy remediations ignored",
+			raw:  []byte(`{"_deploy_remediations":"-1"}`),
+		},
+		{
+			name: "non-numeric deploy remediations ignored",
+			raw:  []byte(`{"_deploy_remediations":"abc"}`),
+		},
 		{name: "malformed json ignored", raw: []byte(`{invalid`)},
 	}
 	for _, tc := range tests {
@@ -357,6 +382,9 @@ func TestApplyRawChunkCIChecks(t *testing.T) {
 			ApplyRawChunkCIChecks(&c, tc.raw)
 			if c.HeadSHA != tc.wantHead {
 				t.Errorf("HeadSHA = %q, want %q", c.HeadSHA, tc.wantHead)
+			}
+			if c.DeployRemediationCount != tc.wantDeployRemediations {
+				t.Errorf("DeployRemediationCount = %d, want %d", c.DeployRemediationCount, tc.wantDeployRemediations)
 			}
 			if !reflect.DeepEqual(c.CIChecks, tc.wantChecks) {
 				t.Errorf("CIChecks = %v, want %v", c.CIChecks, tc.wantChecks)

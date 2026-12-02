@@ -71,7 +71,7 @@ func (s *Store) recoverFailedPR(ctx context.Context, id, head string) error {
 
 	const reset = `UPDATE vanadis_chunks SET status = 'pr_opened',
  ci_fail_count = CASE WHEN status = 'failed' THEN 0 ELSE ci_fail_count END,
- ci_checks = jsonb_build_object('_head_sha', $2::text),
+ ci_checks = jsonb_strip_nulls(jsonb_build_object('_head_sha', $2::text, '_deploy_remediations', NULLIF(ci_checks->>'_deploy_remediations', ''))),
  banner = '', completed_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
 	if _, err = tx.Exec(ctx, reset, id, head); err != nil {
 		return err
