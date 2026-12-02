@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -664,5 +665,272 @@ func TestRoundRunner_RunRound_BaselinePrefix(t *testing.T) {
 	}
 	if got := prop.last.BaselineSummary.EngineScores["claude"].PassedCount; got != 7 {
 		t.Fatalf("expected baseline claude PassedCount=7 from prefix dir, got %d", got)
+	}
+}
+
+func writeInitFailureArtifactFixture(t *testing.T, runDir, engine string) {
+	t.Helper()
+	trialDir := filepath.Join(runDir, engine+"-treatment")
+	if err := os.MkdirAll(trialDir, 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", trialDir, err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "trial-result.json"),
+		[]byte(`{"engine":"`+engine+`","mode":"treatment","duration_ms":100,"skill_loaded":false}`), 0o644); err != nil {
+		t.Fatalf("write trial-result: %v", err)
+	}
+	grade := GradeReport{
+		Spec:        "evals/specs/demo.md",
+		Passed:      false,
+		PassedCount: 0,
+		FailedCount: 1,
+		Scenarios: []ScenarioResult{
+			{ID: "INIT", Name: "init", Passed: false, Detail: "upstream 404"},
+		},
+	}
+	raw, err := json.Marshal(grade)
+	if err != nil {
+		t.Fatalf("marshal grade: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(trialDir, "grade.json"), raw, 0o644); err != nil {
+		t.Fatalf("write grade: %v", err)
+	}
+}
+
+func TestEnginesNeedingRetry(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		engines []string
+		scores  map[string]EngineScore
+		want    []string
+	}{
+		{
+			name:    "missing_and_zero_total_flagged",
+			engines: []string{"agy", "claude", "codex"},
+			scores: map[string]EngineScore{
+				"claude": {Engine: "claude", TotalScenarios: 0},
+				"codex":  {Engine: "codex", PassedCount: 9, FailedCount: 3, TotalScenarios: 12, FailedScenarioIDs: []string{"D1", "D2", "D3"}},
+			},
+			want: []string{"agy", "claude"},
+		},
+		{
+			name:    "init_flake_flagged_normal_failure_not_flagged",
+			engines: []string{"agy", "claude"},
+			scores: map[string]EngineScore{
+				"agy":    {Engine: "agy", PassedCount: 0, FailedCount: 1, TotalScenarios: 1, FailedScenarioIDs: []string{"INIT"}},
+				"claude": {Engine: "claude", PassedCount: 9, FailedCount: 3, TotalScenarios: 12, FailedScenarioIDs: []string{"D1", "D2", "D3"}},
+			},
+			want: []string{"agy"},
+		},
+		{
+			name:    "healthy_engines_not_flagged",
+			engines: []string{"agy", "claude"},
+			scores: map[string]EngineScore{
+				"agy":    {Engine: "agy", PassedCount: 12, FailedCount: 0, TotalScenarios: 12},
+				"claude": {Engine: "claude", PassedCount: 11, FailedCount: 1, TotalScenarios: 12, FailedScenarioIDs: []string{"D9"}},
+			},
+			want: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := enginesNeedingRetry(tc.engines, tc.scores)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("enginesNeedingRetry() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func newRetryTestLauncherServer(t *testing.T, artifactsRoot string) (*httptest.Server, func() []string) {
+	t.Helper()
+	var (
+		mu          sync.Mutex
+		launchedIDs []string
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/runs":
+			var req LauncherRunRequest
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			mu.Lock()
+			launchedIDs = append(launchedIDs, req.ID)
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           req.ID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(artifactsRoot, req.ID, req.Engine+"-treatment"),
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/runs/"):
+			runID := strings.TrimPrefix(r.URL.Path, "/runs/")
+			eng := runID[strings.LastIndex(runID, "-")+1:]
+			w.WriteHeader(http.StatusOK)
+			_ = json.NewEncoder(w).Encode(LauncherRunStatus{
+				ID:           runID,
+				Phase:        "Succeeded",
+				ArtifactsDir: filepath.Join(artifactsRoot, runID, eng+"-treatment"),
+			})
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), launchedIDs...)
+	}
+}
+
+func TestRoundRunner_RunRound_InitRetryGuard(t *testing.T) {
+	t.Parallel()
+
+	type trialFixture struct {
+		runID  string
+		engine string
+		isInit bool
+		passed int
+		failed int
+		replay bool
+	}
+
+	tests := []struct {
+		name             string
+		fixtures         []trialFixture
+		wantLaunchedIDs  []string
+		wantAgyPassed    int
+		wantAgyFailed    int
+		wantClaudePassed int
+		wantAgyDirSubstr string
+	}{
+		{
+			name: "init_flake_retried_once_and_recovered_sibling_not_retried",
+			fixtures: []trialFixture{
+				{runID: "cand-r1-agy", engine: "agy", isInit: true},
+				{runID: "cand-r1-claude", engine: "claude", passed: 10, failed: 2, replay: true},
+				{runID: "cand-r1-retry1-agy", engine: "agy", passed: 11, failed: 1, replay: true},
+			},
+			wantLaunchedIDs:  []string{"cand-r1-agy", "cand-r1-claude", "cand-r1-retry1-agy"},
+			wantAgyPassed:    11,
+			wantAgyFailed:    1,
+			wantClaudePassed: 10,
+			wantAgyDirSubstr: "cand-r1-retry1-agy",
+		},
+		{
+			name: "persistent_init_flake_capped_at_one_retry",
+			fixtures: []trialFixture{
+				{runID: "cand-r1-agy", engine: "agy", isInit: true},
+				{runID: "cand-r1-claude", engine: "claude", passed: 10, failed: 2, replay: true},
+				{runID: "cand-r1-retry1-agy", engine: "agy", isInit: true},
+			},
+			wantLaunchedIDs:  []string{"cand-r1-agy", "cand-r1-claude", "cand-r1-retry1-agy"},
+			wantAgyPassed:    0,
+			wantAgyFailed:    1,
+			wantClaudePassed: 10,
+			wantAgyDirSubstr: "cand-r1-agy",
+		},
+		{
+			name: "normal_non_init_failure_not_retried",
+			fixtures: []trialFixture{
+				{runID: "cand-r1-agy", engine: "agy", passed: 9, failed: 3, replay: false},
+				{runID: "cand-r1-claude", engine: "claude", passed: 10, failed: 2, replay: true},
+			},
+			wantLaunchedIDs:  []string{"cand-r1-agy", "cand-r1-claude"},
+			wantAgyPassed:    9,
+			wantAgyFailed:    3,
+			wantClaudePassed: 10,
+			wantAgyDirSubstr: "cand-r1-agy",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			tmp := t.TempDir()
+			artifactsRoot := filepath.Join(tmp, "artifacts")
+			ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+			for _, f := range tc.fixtures {
+				runDir := filepath.Join(artifactsRoot, f.runID)
+				if f.isInit {
+					writeInitFailureArtifactFixture(t, runDir, f.engine)
+				} else {
+					writeTrialArtifactFixture(t, runDir, f.engine, f.passed, f.failed, f.replay)
+				}
+			}
+
+			srv, getLaunched := newRetryTestLauncherServer(t, artifactsRoot)
+			client := NewLauncherClient(srv.URL, srv.Client())
+			client.pollMin = time.Microsecond
+			client.pollMax = 2 * time.Microsecond
+
+			prop := &fakeProposer{
+				out: ProposalOutput{
+					CandidateID: "cand-r1",
+					Hypothesis:  "retry guard test",
+					GitRef:      "eval/cand-r1",
+					Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n",
+				},
+			}
+
+			res, err := NewRoundRunner(client, prop).RunRound(context.Background(), RoundConfig{
+				RunPrefix:    "cand-r1",
+				ArtifactsDir: artifactsRoot,
+				LedgerPath:   ledgerPath,
+				Spec:         "evals/specs/demo.md",
+				SkillName:    "demo",
+				Engines:      []string{"agy", "claude"},
+				Cleanup:      true,
+			})
+			if err != nil {
+				t.Fatalf("RunRound: %v", err)
+			}
+			assertInitRetryGuardResult(t, res, getLaunched(), ledgerPath, tc.wantLaunchedIDs, tc.wantAgyPassed, tc.wantAgyFailed, tc.wantClaudePassed, tc.wantAgyDirSubstr)
+		})
+	}
+}
+
+func assertInitRetryGuardResult(
+	t *testing.T,
+	res RoundResult,
+	gotIDs []string,
+	ledgerPath string,
+	wantLaunchedIDs []string,
+	wantAgyPassed, wantAgyFailed, wantClaudePassed int,
+	wantAgyDirSubstr string,
+) {
+	t.Helper()
+	if !res.Candidate.Accepted {
+		t.Fatalf("expected accepted candidate, got %+v", res.Candidate)
+	}
+	slices.Sort(gotIDs)
+	wantIDs := append([]string(nil), wantLaunchedIDs...)
+	slices.Sort(wantIDs)
+	if !slices.Equal(gotIDs, wantIDs) {
+		t.Fatalf("launched run IDs = %v, want %v", gotIDs, wantIDs)
+	}
+	agyScore := res.Candidate.EngineScores["agy"]
+	if agyScore.PassedCount != wantAgyPassed || agyScore.FailedCount != wantAgyFailed {
+		t.Fatalf("agy score = %d passed / %d failed, want %d passed / %d failed", agyScore.PassedCount, agyScore.FailedCount, wantAgyPassed, wantAgyFailed)
+	}
+	if claudeScore := res.Candidate.EngineScores["claude"]; claudeScore.PassedCount != wantClaudePassed {
+		t.Fatalf("claude PassedCount = %d, want %d", claudeScore.PassedCount, wantClaudePassed)
+	}
+	if !strings.Contains(res.Matrix.ArtifactDirs["agy"], wantAgyDirSubstr) {
+		t.Fatalf("Matrix.ArtifactDirs[agy] = %q, want substring %q", res.Matrix.ArtifactDirs["agy"], wantAgyDirSubstr)
+	}
+	ledger, err := LoadLedger(ledgerPath)
+	if err != nil {
+		t.Fatalf("LoadLedger: %v", err)
+	}
+	if len(ledger.Records) != 1 || ledger.Records[0].EngineScores["agy"].PassedCount != wantAgyPassed {
+		t.Fatalf("ledger agy score = %+v, want PassedCount=%d", ledger.Records, wantAgyPassed)
 	}
 }

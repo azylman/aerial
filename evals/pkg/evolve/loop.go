@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -266,6 +267,10 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		return RoundResult{}, fmt.Errorf("load candidate artifacts: %w", err)
 	}
 
+	if err := r.retryFlakedEngines(ctx, cfg, runPrefix, proposal.GitRef, engines, engineScores, &matrixRes); err != nil {
+		return RoundResult{}, err
+	}
+
 	missingEngines := findMissingGradedEngines(engines, engineScores)
 	accepted := len(missingEngines) == 0
 	rejectionReason := ""
@@ -336,6 +341,100 @@ func findMissingGradedEngines(engines []string, scores map[string]EngineScore) [
 		}
 	}
 	return missing
+}
+
+func (r *RoundRunner) retryFlakedEngines(
+	ctx context.Context,
+	cfg RoundConfig,
+	runPrefix, gitRef string,
+	engines []string,
+	engineScores map[string]EngineScore,
+	matrixRes *MatrixResult,
+) error {
+	retryEngines := enginesNeedingRetry(engines, engineScores)
+	if len(retryEngines) == 0 {
+		return nil
+	}
+	retryRes, err := RunMatrix(ctx, r.launcher, MatrixConfig{
+		RunPrefix:      runPrefix + "-retry1",
+		Engines:        retryEngines,
+		Mode:           cfg.Mode,
+		Model:          cfg.Model,
+		Spec:           cfg.Spec,
+		Skill:          cfg.SkillName,
+		GitRef:         gitRef,
+		Grader:         cfg.Grader,
+		TimeoutSeconds: cfg.TimeoutSeconds,
+		MaxConcurrency: cfg.MaxConcurrency,
+		Cleanup:        cfg.Cleanup,
+	})
+	if err != nil {
+		return fmt.Errorf("retry evaluation matrix: %w", err)
+	}
+	retryScores, err := loadCandidateEngineScores(cfg.ArtifactsDir, retryEngines, retryRes.ArtifactDirs, cfg.MaxTranscriptBytes)
+	if err != nil {
+		return fmt.Errorf("load retried candidate artifacts: %w", err)
+	}
+	mergeRetryResults(retryEngines, engineScores, retryScores, matrixRes, retryRes)
+	return nil
+}
+
+func isInitOrMissingScore(sc EngineScore, ok bool) bool {
+	if !ok || sc.TotalScenarios <= 0 {
+		return true
+	}
+	return sc.TotalScenarios <= 1 && sc.PassedCount == 0 && slices.Equal(sc.FailedScenarioIDs, []string{"INIT"})
+}
+
+func enginesNeedingRetry(engines []string, scores map[string]EngineScore) []string {
+	var retry []string
+	for _, eng := range engines {
+		sc, ok := scores[eng]
+		if isInitOrMissingScore(sc, ok) {
+			retry = append(retry, eng)
+		}
+	}
+	return retry
+}
+
+func shouldUseRetryScore(initial EngineScore, hasInitial bool, retried EngineScore, hasRetried bool) bool {
+	if !hasRetried {
+		return false
+	}
+	if !hasInitial {
+		return true
+	}
+	initFlaked := isInitOrMissingScore(initial, true)
+	retryFlaked := isInitOrMissingScore(retried, true)
+	if initFlaked && !retryFlaked {
+		return true
+	}
+	if !initFlaked && retryFlaked {
+		return false
+	}
+	return retried.PassedCount > initial.PassedCount || retried.TotalScenarios > initial.TotalScenarios
+}
+
+func mergeRetryResults(retryEngines []string, engineScores, retryScores map[string]EngineScore, matrixRes *MatrixResult, retryRes MatrixResult) {
+	for _, eng := range retryEngines {
+		initScore, hasInit := engineScores[eng]
+		retryScore, hasRetry := retryScores[eng]
+		if shouldUseRetryScore(initScore, hasInit, retryScore, hasRetry) {
+			engineScores[eng] = retryScore
+			if dir := retryRes.ArtifactDirs[eng]; dir != "" {
+				matrixRes.ArtifactDirs[eng] = dir
+			}
+			if st, ok := retryRes.Statuses[eng]; ok {
+				matrixRes.Statuses[eng] = st
+			}
+		}
+	}
+	for eng, msg := range retryRes.CleanupErrors {
+		if matrixRes.CleanupErrors == nil {
+			matrixRes.CleanupErrors = make(map[string]string)
+		}
+		matrixRes.CleanupErrors[eng] = msg
+	}
 }
 
 func resolveEngineArtifactDir(artifactsRoot, returnedDir string) string {
