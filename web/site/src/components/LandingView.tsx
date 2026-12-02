@@ -10,6 +10,13 @@ import { useCopyToClipboard } from '../useCopyToClipboard';
 
 export interface PillarSpecRow { id: string; capability: string; tech: string; detail: string }
 export interface PillarCard { id: string; title: string; description: string; specs: readonly PillarSpecRow[] }
+export interface WorksWithGroup { id: string; label: string; items: readonly string[] }
+
+export const WORKS_WITH_GROUPS: readonly WorksWithGroup[] = [
+  { id: 'harnesses', label: 'Harnesses', items: ['Claude Code', 'OpenAI Codex', 'Google Antigravity', 'Muse Code'] },
+  { id: 'models', label: 'Models', items: ['Claude', 'GPT', 'Gemini', 'Muse'] },
+  { id: 'runtime', label: 'Runs On', items: ['Single-node or multi-node Kubernetes', 'Apache-2.0'] },
+] as const;
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
   { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative Kubernetes foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
@@ -57,9 +64,56 @@ export {
 export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
 export const HERO_INSTALL_LABEL = './scripts/quickstart.sh';
 
-export function LandingView() {
+interface InstallPillProps {
+  pillTestId: string;
+  copyBtnTestId: string;
+  className?: string;
+  badge?: string;
+  jumpHref?: string;
+  jumpTestId?: string;
+}
+
+function InstallPill({
+  pillTestId,
+  copyBtnTestId,
+  className = '',
+  badge,
+  jumpHref,
+  jumpTestId,
+}: InstallPillProps) {
   const { copy, isCopied, isFailed } = useCopyToClipboard();
 
+  return (
+    <div className={`hero-install-pill ${className}`.trim()} data-testid={pillTestId}>
+      {badge && <span className="install-pill-badge">{badge}</span>}
+      <span className="install-pill-prompt" aria-hidden="true">
+        $
+      </span>
+      <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
+        {HERO_INSTALL_LABEL}
+      </code>
+      <div className="install-pill-actions">
+        <button
+          type="button"
+          className={`install-copy-btn ${isCopied() ? 'copied' : ''} ${isFailed() ? 'failed' : ''}`}
+          onClick={() => copy(HERO_INSTALL_COMMAND)}
+          aria-label="Copy bootstrap command"
+          data-testid={copyBtnTestId}
+        >
+          <span aria-hidden="true">{isCopied() ? '✓' : isFailed() ? '⚠️' : '📋'}</span>
+          <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
+        </button>
+        {jumpHref && (
+          <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
+            Full Guide ↓
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function LandingView() {
   return (
     <section className="landing-view" data-testid="landing-view">
       {/* Hero Section */}
@@ -76,28 +130,13 @@ export function LandingView() {
         </p>
 
         {/* Quick-Install Terminal Pill */}
-        <div className="hero-install-pill" data-testid="hero-install-pill">
-          <span className="install-pill-badge">One-Line Install</span>
-          <span className="install-pill-prompt" aria-hidden="true">
-            $
-          </span>
-          <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>{HERO_INSTALL_LABEL}</code>
-          <div className="install-pill-actions">
-            <button
-              type="button"
-              className={`install-copy-btn ${isCopied() ? 'copied' : ''} ${isFailed() ? 'failed' : ''}`}
-              onClick={() => copy(HERO_INSTALL_COMMAND)}
-              aria-label="Copy bootstrap command"
-              data-testid="hero-install-copy-btn"
-            >
-              <span aria-hidden="true">{isCopied() ? '✓' : isFailed() ? '⚠️' : '📋'}</span>
-              <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
-            </button>
-            <a href="#quickstart" className="install-guide-link" data-testid="hero-install-jump">
-              Full Guide ↓
-            </a>
-          </div>
-        </div>
+        <InstallPill
+          pillTestId="hero-install-pill"
+          copyBtnTestId="hero-install-copy-btn"
+          badge="One-Line Install"
+          jumpHref="#quickstart"
+          jumpTestId="hero-install-jump"
+        />
 
         <div className="hero-actions">
           <a
@@ -139,6 +178,27 @@ export function LandingView() {
         ))}
       </div>
 
+      {/* Works With Compatibility Strip */}
+      <div
+        className="works-with-strip"
+        data-testid="works-with-strip"
+        role="group"
+        aria-label="Supported harnesses, models, and runtime"
+      >
+        {WORKS_WITH_GROUPS.map((group) => (
+          <div key={group.id} className="works-with-group" data-testid={`works-with-group-${group.id}`}>
+            <span className="works-with-label">{group.label}</span>
+            <div className="works-with-items">
+              {group.items.map((item) => (
+                <span key={item} className="works-with-item">
+                  {item}
+                </span>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+
       {/* Interactive Use-Case Gallery */}
       <section className="landing-section" id="use-cases" data-testid="section-use-cases">
         <UseCaseGallery />
@@ -173,6 +233,35 @@ export function LandingView() {
       <section className="landing-section" id="faq" data-testid="section-faq">
         <FaqSection />
       </section>
+
+      {/* Closing Bottom CTA Band */}
+      <div className="bottom-cta" data-testid="bottom-cta">
+        <h2 className="bottom-cta-title">Ready to run it on your own cluster?</h2>
+        <p className="bottom-cta-subtitle">
+          Bootstrap a self-hosted Kubernetes instance with one script, or explore the architecture handbook first.
+        </p>
+
+        <InstallPill
+          pillTestId="bottom-install-pill"
+          copyBtnTestId="bottom-install-copy-btn"
+          className="bottom-cta-pill"
+        />
+
+        <div className="bottom-cta-actions">
+          <a
+            href="https://github.com/azylman/aerial"
+            className="btn-primary"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="bottom-cta-github"
+          >
+            View on GitHub ↗
+          </a>
+          <a href="#/docs" className="btn-secondary" data-testid="bottom-cta-handbook">
+            Read the Handbook →
+          </a>
+        </div>
+      </div>
     </section>
   );
 }

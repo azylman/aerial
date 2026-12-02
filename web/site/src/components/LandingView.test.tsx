@@ -11,6 +11,7 @@ import {
   SKILL_EVAL_STAGES,
   SKILL_EVAL_SUITES,
   SkillEvalSection,
+  WORKS_WITH_GROUPS,
 } from './LandingView';
 import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
@@ -26,9 +27,24 @@ describe('LandingView Component', () => {
     expect(screen.queryByTestId('hero-cta-quickstart')).toBeNull();
     const handbookCta = screen.getByTestId('hero-cta-handbook');
     expect(handbookCta.getAttribute('href')).toBe('#/docs');
-    expect(screen.queryByTestId('bottom-cta')).toBeNull();
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
-    expect(screen.queryByTestId('integration-strip')).toBeNull();
+
+    const worksWithStrip = screen.getByTestId('works-with-strip');
+    for (const group of WORKS_WITH_GROUPS) {
+      const groupEl = within(worksWithStrip).getByTestId(`works-with-group-${group.id}`);
+      expect(groupEl.textContent).toContain(group.label);
+      for (const item of group.items) {
+        expect(groupEl.textContent).toContain(item);
+      }
+    }
+
+    const bottomCta = screen.getByTestId('bottom-cta');
+    const bottomGithub = within(bottomCta).getByTestId('bottom-cta-github');
+    expect(bottomGithub.getAttribute('href')).toBe('https://github.com/azylman/aerial');
+    expect(bottomGithub.getAttribute('target')).toBe('_blank');
+    expect(bottomGithub.getAttribute('rel')).toBe('noopener noreferrer');
+    const bottomHandbook = within(bottomCta).getByTestId('bottom-cta-handbook');
+    expect(bottomHandbook.getAttribute('href')).toBe('#/docs');
     const pillarGrid = screen.getByTestId('pillar-cards');
     expect(PILLAR_CARDS).toHaveLength(3);
     for (const pillar of PILLAR_CARDS) {
@@ -61,8 +77,9 @@ describe('LandingView Component', () => {
       'faq',
     ]);
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
-    expect(docsLinks).toHaveLength(1);
+    expect(docsLinks).toHaveLength(2);
     expect(docsLinks[0]).toBe(handbookCta);
+    expect(docsLinks[1]).toBe(bottomHandbook);
   });
 });
 
@@ -393,6 +410,35 @@ describe('LandingView Hero Quick-Install Pill', () => {
     });
 
     expect(copyBtn.textContent).toContain('Copy failed');
+  });
+});
+
+describe('LandingView Bottom CTA Quick-Install Pill', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('copies fresh-host install command from bottom CTA and updates button label', async () => {
+    const writeTextMock = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: writeTextMock,
+      },
+    });
+
+    render(<LandingView />);
+
+    const copyBtn = screen.getByTestId('bottom-install-copy-btn');
+    expect(copyBtn.textContent).toContain('Copy');
+
+    await act(async () => {
+      fireEvent.click(copyBtn);
+    });
+
+    expect(writeTextMock).toHaveBeenCalledWith(
+      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
+    );
+    expect(copyBtn.textContent).toContain('Copied!');
   });
 });
 
