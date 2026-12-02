@@ -42,7 +42,12 @@ describe('LandingView Component', () => {
         expect(row.textContent).toContain(spec.detail);
       }
     }
-    expect(within(pillarGrid).getByTestId('pillar-card-platform').textContent).toContain('Kubernetes (k3s)');
+    const heroText = screen.getByTestId('landing-hero').textContent ?? '';
+    expect(heroText).toContain('Self-Hosted on Kubernetes');
+    expect(heroText).not.toContain('Kubernetes (k3s)');
+    const platformCardText = within(pillarGrid).getByTestId('pillar-card-platform').textContent ?? '';
+    expect(platformCardText).toContain('Declarative Kubernetes foundation');
+    expect(platformCardText).not.toContain('(k3s)');
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
@@ -233,7 +238,7 @@ describe('ComparisonMatrix Component', () => {
 
     const footer = screen.getByTestId('comparison-aerial-footer');
     expect(footer.textContent).toContain(
-      'Self-hosted on k3s · Crash-safe durable state · Read-only mounts & secret scanning',
+      'Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts & secret scanning',
     );
 
     expect(screen.queryByTestId('comparison-table')).toBeNull();
@@ -486,6 +491,9 @@ describe('FaqSection Component', () => {
 
     // First item is expanded by default
     const firstBtn = screen.getByTestId(`faq-btn-${FAQ_ITEMS[0]!.id}`);
+    expect(firstBtn.textContent).toContain(
+      'Why does Aerial use Kubernetes and Restate instead of a single Docker container and SQLite?',
+    );
     expect(firstBtn.getAttribute('aria-expanded')).toBe('true');
     expect(screen.getByTestId(`faq-answer-${FAQ_ITEMS[0]!.id}`)).toBeTruthy();
     expect(screen.getByTestId(`faq-answer-${FAQ_ITEMS[0]!.id}`).textContent).toContain(FAQ_ITEMS[0]!.answer);

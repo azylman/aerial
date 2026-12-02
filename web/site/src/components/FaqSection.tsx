@@ -11,7 +11,7 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
   {
     id: 'why-k3s-restate',
     category: 'Architecture',
-    question: 'Why does Aerial use k3s and Restate instead of a single Docker container and SQLite?',
+    question: 'Why does Aerial use Kubernetes and Restate instead of a single Docker container and SQLite?',
     answer:
       'Standard Docker setups lose execution state during process crashes or daemon restarts. Restate provides durable virtual objects and execution logs backed by RocksDB. Kubernetes orchestrates decoupled microservices and provides declarative Gateway API routing. PostgreSQL with vector index extensions delivers robust concurrent multi-session memory storage. This architecture ensures high availability and safe autonomous operation.',
   },

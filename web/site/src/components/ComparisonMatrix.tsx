@@ -175,7 +175,7 @@ export function ComparisonMatrix() {
         </ol>
 
         <div className="comparison-aerial-footer" data-testid="comparison-aerial-footer">
-          Self-hosted on k3s · Crash-safe durable state · Read-only mounts &amp; secret scanning
+          Self-hosted on Kubernetes · Crash-safe durable state · Read-only mounts &amp; secret scanning
         </div>
       </section>
     </div>
