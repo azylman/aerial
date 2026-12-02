@@ -95,12 +95,9 @@ export function LandingView() {
         </div>
 
         <div className="hero-actions">
-          <a href="#/docs/overview" className="btn-primary" data-testid="hero-cta-handbook">
-            Read the Handbook
-          </a>
           <a
             href="https://github.com/azylman/aerial"
-            className="btn-secondary"
+            className="btn-primary"
             target="_blank"
             rel="noopener noreferrer"
             data-testid="hero-cta-github"
@@ -163,25 +160,6 @@ export function LandingView() {
       <section className="landing-section" id="faq" data-testid="section-faq">
         <FaqSection />
       </section>
-
-      {/* Bottom CTA Banner */}
-      <div className="bottom-cta-banner" data-testid="bottom-cta">
-        <div className="cta-banner-content">
-          <h2 className="cta-title">Dive Deeper into the Architecture</h2>
-          <p className="cta-desc">
-            Explore the complete 7-chapter architectural specification and living runbooks covering Two-Repo GitOps,
-            Restate durable execution, defense-in-depth security guardrails, and custom SKILL.md authoring.
-          </p>
-          <div className="cta-actions">
-            <a href="#/docs/overview" className="btn-primary">
-              Explore Ch. 1: Overview & Philosophy →
-            </a>
-            <a href="#/docs/application-platform" className="btn-secondary">
-              Ch. 3: Application Platform →
-            </a>
-          </div>
-        </div>
-      </div>
     </section>
   );
 }

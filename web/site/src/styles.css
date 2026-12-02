@@ -1634,25 +1634,6 @@ a:hover {
   line-height: 1.45;
 }
 
-.security-card-link {
-  margin-top: auto;
-  padding-top: 0.35rem;
-  font-size: 0.8125rem;
-  font-weight: 600;
-  color: var(--ae-accent);
-  text-decoration: none;
-  align-self: flex-start;
-}
-
-.security-card-link:hover {
-  text-decoration: underline;
-}
-
-.security-footer-cta {
-  display: flex;
-  justify-content: flex-start;
-}
-
 /* --------------------------------------------------------------------------
    4. ComparisonMatrix Styles
    -------------------------------------------------------------------------- */
@@ -1737,6 +1718,18 @@ a:hover {
 .setup-checklist li::marker {
   color: var(--ae-accent);
   font-weight: 700;
+}
+
+.setup-checklist a,
+.notes-list a {
+  color: var(--ae-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.setup-checklist a:hover,
+.notes-list a:hover {
+  opacity: 0.85;
 }
 
 .terminal-step-card {
@@ -1887,48 +1880,12 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------------
-   6. Bottom CTA Banner
-   -------------------------------------------------------------------------- */
-.bottom-cta-banner {
-  margin-top: 5rem;
-  padding: 3.5rem 2rem;
-  background: linear-gradient(135deg, rgb(var(--ae-accent-rgb) / 0.15), rgb(var(--ae-info-rgb) / 0.15));
-  border: 1px solid var(--ae-accent);
-  border-radius: 1rem;
-  text-align: center;
-}
-
-.cta-title {
-  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
-  font-weight: 800;
-  color: var(--ae-ink);
-  margin-bottom: 1rem;
-}
-
-.cta-desc {
-  font-size: 1.125rem;
-  color: var(--ae-ink-muted);
-  max-width: 680px;
-  margin: 0 auto 2rem;
-  line-height: 1.6;
-}
-
-.cta-actions {
-  display: flex;
-  gap: 1rem;
-  justify-content: center;
-  flex-wrap: wrap;
-}
-
-/* --------------------------------------------------------------------------
-   7. FAQ Section Styles
+   6. FAQ Section Styles
    -------------------------------------------------------------------------- */
 .faq-section {
   display: flex;
   flex-direction: column;
   gap: 2rem;
-  max-width: 960px;
-  margin: 0 auto;
 }
 
 .faq-list {

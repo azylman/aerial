@@ -1,7 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parseRouteHash } from '../App';
-import { HANDBOOK_CHAPTERS } from '../data/chapters';
 import { ComparisonMatrix, DIMENSIONS } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
@@ -10,6 +8,7 @@ import {
   HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
+  SECURITY_PILLARS,
   SecuritySection,
 } from './LandingView';
 import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
@@ -24,7 +23,8 @@ describe('LandingView Component', () => {
     render(<LandingView />);
 
     expect(screen.queryByTestId('hero-cta-quickstart')).toBeNull();
-    expect(screen.getByTestId('hero-cta-handbook')).toBeTruthy();
+    expect(screen.queryByTestId('hero-cta-handbook')).toBeNull();
+    expect(screen.queryByTestId('bottom-cta')).toBeNull();
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
     expect(screen.queryByTestId('integration-strip')).toBeNull();
     const pillarGrid = screen.getByTestId('pillar-cards');
@@ -47,6 +47,8 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
+    const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
+    expect(docsLinks).toHaveLength(0);
   });
 });
 
@@ -136,25 +138,18 @@ describe('SecuritySection Component', () => {
     cleanup();
   });
 
-  it('resolves all rendered card links and handbook CTA to valid handbook chapters and sections', () => {
+  it('renders all 4 security pillar cards without handbook links', () => {
     render(<SecuritySection />);
 
-    const cardLinks = screen.getAllByRole('link', { name: /Read specification/i });
-    expect(cardLinks.length).toBeGreaterThan(0);
-
-    for (const link of cardLinks) {
-      const route = parseRouteHash(link.getAttribute('href') ?? '');
-      expect(route.view).toBe('docs');
-      const chapter = HANDBOOK_CHAPTERS.find((ch) => ch.id === route.chapterId);
-      expect(chapter).toBeDefined();
-      expect(route.sectionId).toBeDefined();
-      expect(chapter?.sections.some((sec) => sec.id === route.sectionId)).toBe(true);
+    expect(SECURITY_PILLARS).toHaveLength(4);
+    for (const pillar of SECURITY_PILLARS) {
+      const card = screen.getByTestId(`security-card-${pillar.id}`);
+      expect(card.textContent).toContain(pillar.title);
+      expect(card.textContent).toContain(pillar.summary);
     }
 
-    const cta = screen.getByTestId('security-handbook-cta');
-    const ctaRoute = parseRouteHash(cta.getAttribute('href') ?? '');
-    expect(ctaRoute.view).toBe('docs');
-    expect(HANDBOOK_CHAPTERS.some((ch) => ch.id === ctaRoute.chapterId)).toBe(true);
+    expect(screen.queryByTestId('security-handbook-cta')).toBeNull();
+    expect(screen.queryAllByRole('link', { name: /Read specification/i })).toHaveLength(0);
   });
 });
 
@@ -214,6 +209,31 @@ describe('QuickstartSteps Component', () => {
     expect(screen.getByTestId('step-card-3')).toBeTruthy();
     expect(screen.queryByTestId('copy-btn-1')).toBeNull();
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
+
+    // Real clickable external links in the setup guide
+    const step1 = screen.getByTestId('step-card-1');
+    expect(within(step1).getByRole('link', { name: /Personal access tokens/i }).getAttribute('href')).toBe(
+      'https://github.com/settings/tokens',
+    );
+    expect(within(step1).getByRole('link', { name: 'Classic token' }).getAttribute('href')).toBe(
+      'https://github.com/settings/tokens/new',
+    );
+    expect(within(step1).getByRole('link', { name: 'Fine-grained token' }).getAttribute('href')).toBe(
+      'https://github.com/settings/personal-access-tokens/new',
+    );
+    expect(within(step1).getByRole('link', { name: 'azylman/aerial-config-example' }).getAttribute('href')).toBe(
+      'https://github.com/azylman/aerial-config-example',
+    );
+
+    const step2 = screen.getByTestId('step-card-2');
+    expect(within(step2).getByRole('link', { name: 'Discord Developer Portal' }).getAttribute('href')).toBe(
+      'https://discord.com/developers/applications',
+    );
+
+    const step3 = screen.getByTestId('step-card-3');
+    expect(within(step3).getByRole('link', { name: 'scripts/quickstart.sh' }).getAttribute('href')).toBe(
+      'https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh',
+    );
 
     // Click copy button on Step 3 (bootstrap command)
     const copyBtn3 = screen.getByTestId('copy-btn-3');

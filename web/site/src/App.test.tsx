@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App, parseRouteHash, useAerialTheme } from './App';
+import { App, parseRouteHash, resolveActiveLandingSection, useAerialTheme } from './App';
 import {
   applyTheme,
   readStoredTheme,
@@ -248,8 +248,7 @@ describe('App component', () => {
     expect(select.value).toBe('overview');
 
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
-    const handbookTab = within(nav).getByRole('link', { name: 'Handbook' });
-    expect(handbookTab.getAttribute('href')).toBe('#/docs/overview');
+    expect(within(nav).queryByRole('link', { name: 'Handbook' })).toBeNull();
   });
 
   it('handles chapter jump dropdown selection', () => {
@@ -366,5 +365,142 @@ describe('App component', () => {
 
     fireEvent.click(screen.getByLabelText(/Switch to dark theme/i));
     expect(screen.getByLabelText(/Switch to light theme/i).textContent).toBe('☀️');
+  });
+
+  it('updates active navbar tab when scrolling up after jumping to FAQ and supports repeat clicks', () => {
+    const scrollIntoViewSpy = vi.fn();
+    const scrollToSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    const originalScrollTo = window.scrollTo;
+    Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
+      scrollIntoViewSpy(this, ...args);
+    };
+    window.scrollTo = scrollToSpy;
+
+    const sectionTops: Record<string, number> = {
+      'use-cases': 500,
+      'software-factory': 1200,
+      comparison: 1900,
+      quickstart: 2600,
+      faq: 3300,
+    };
+
+    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = sectionTops[this.id] ?? 9999;
+      return {
+        top,
+        bottom: top + 500,
+        left: 0,
+        right: 1000,
+        width: 1000,
+        height: 500,
+        x: 0,
+        y: top,
+        toJSON: () => ({}),
+      };
+    });
+
+    try {
+      render(<App />);
+      const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
+      const overviewLink = within(nav).getByRole('link', { name: 'Overview' });
+      const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
+      const comparisonLink = within(nav).getByTestId('nav-link-comparison');
+      const faqLink = within(nav).getByTestId('nav-link-faq');
+
+      // Jump to FAQ via hash
+      act(() => {
+        window.location.hash = '#faq';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      expect(faqLink.classList.contains('active')).toBe(true);
+      expect(overviewLink.classList.contains('active')).toBe(false);
+
+      // Scroll up to Comparison
+      sectionTops['use-cases'] = -1500;
+      sectionTops['software-factory'] = -800;
+      sectionTops.comparison = 80;
+      sectionTops.quickstart = 700;
+      sectionTops.faq = 1400;
+      act(() => {
+        window.dispatchEvent(new Event('scroll'));
+      });
+      expect(comparisonLink.classList.contains('active')).toBe(true);
+      expect(faqLink.classList.contains('active')).toBe(false);
+
+      // Scroll up to top (above Use Cases) -> Overview becomes active again
+      sectionTops['use-cases'] = 500;
+      sectionTops['software-factory'] = 1200;
+      sectionTops.comparison = 1900;
+      sectionTops.quickstart = 2600;
+      sectionTops.faq = 3300;
+      act(() => {
+        window.dispatchEvent(new Event('scroll'));
+      });
+      expect(overviewLink.classList.contains('active')).toBe(true);
+      expect(comparisonLink.classList.contains('active')).toBe(false);
+
+      // Clicking FAQ again while hash is still #faq scrolls to FAQ and activates it
+      scrollIntoViewSpy.mockClear();
+      fireEvent.click(faqLink);
+      expect(faqLink.classList.contains('active')).toBe(true);
+      expect(scrollIntoViewSpy).toHaveBeenCalledWith(screen.getByTestId('section-faq'), { behavior: 'smooth' });
+
+      // Clicking Overview scrolls back to top and activates Overview
+      scrollToSpy.mockClear();
+      fireEvent.click(overviewLink);
+      expect(overviewLink.classList.contains('active')).toBe(true);
+      expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
+
+      // Clicking Use Cases from landing activates it, and clicking while in docs view is a no-op until hashchange
+      fireEvent.click(useCasesLink);
+      expect(useCasesLink.classList.contains('active')).toBe(true);
+
+      act(() => {
+        window.location.hash = '#/docs/overview';
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      fireEvent.click(faqLink);
+      expect(screen.getByTestId('handbook-view')).toBeTruthy();
+    } finally {
+      rectSpy.mockRestore();
+      window.scrollTo = originalScrollTo;
+      if (originalScrollIntoView) {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      } else {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
+  });
+});
+
+describe('resolveActiveLandingSection', () => {
+  const sections = [
+    { id: 'use-cases', top: 400 },
+    { id: 'software-factory', top: 1000 },
+    { id: 'comparison', top: 1600 },
+    { id: 'quickstart', top: 2200 },
+    { id: 'faq', top: 2800 },
+  ];
+
+  it('returns undefined when empty or when above the first section', () => {
+    expect(resolveActiveLandingSection([])).toBeUndefined();
+    expect(resolveActiveLandingSection(sections)).toBeUndefined();
+  });
+
+  it('returns the last section whose top is at or above the offset', () => {
+    const scrolled = [
+      { id: 'use-cases', top: -800 },
+      { id: 'software-factory', top: -200 },
+      { id: 'comparison', top: 100 },
+      { id: 'quickstart', top: 700 },
+      { id: 'faq', top: 1300 },
+    ];
+    expect(resolveActiveLandingSection(scrolled)).toBe('comparison');
+    expect(resolveActiveLandingSection(scrolled, { offsetPx: 50 })).toBe('software-factory');
+  });
+
+  it('selects the last section when scrolled to the bottom of the page', () => {
+    expect(resolveActiveLandingSection(sections, { atBottom: true })).toBe('faq');
   });
 });

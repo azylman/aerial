@@ -105,14 +105,48 @@ export function useHashRoute(): RouteState {
   return route;
 }
 
+export const LANDING_NAV_SECTIONS = [
+  'use-cases',
+  'software-factory',
+  'comparison',
+  'quickstart',
+  'faq',
+] as const;
+
+export const SCROLL_SPY_OFFSET_PX = 120;
+
+export function resolveActiveLandingSection(
+  sectionTops: readonly { id: string; top: number }[],
+  options: { offsetPx?: number; atBottom?: boolean } = {},
+): string | undefined {
+  if (sectionTops.length === 0) {
+    return undefined;
+  }
+  if (options.atBottom) {
+    return sectionTops[sectionTops.length - 1]!.id;
+  }
+  const offsetPx = options.offsetPx ?? SCROLL_SPY_OFFSET_PX;
+  let active: string | undefined;
+  for (const { id, top } of sectionTops) {
+    if (top <= offsetPx) {
+      active = id;
+    } else {
+      break;
+    }
+  }
+  return active;
+}
+
 export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
+  const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
 
   const activeChapterId = route.chapterId || 'overview';
   const currentChapter = CHAPTERS.find((ch) => ch.id === activeChapterId) || CHAPTERS[0]!;
 
   useEffect(() => {
+    setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
     if (route.sectionId) {
       const target =
         document.getElementById(route.sectionId) ||
@@ -127,6 +161,50 @@ export function App() {
     window.scrollTo(0, 0);
   }, [route.view, route.chapterId, route.sectionId]);
 
+  useEffect(() => {
+    if (route.view !== 'landing') {
+      return;
+    }
+
+    const updateActiveSection = () => {
+      const sectionTops: { id: string; top: number }[] = [];
+      for (const id of LANDING_NAV_SECTIONS) {
+        const el = document.getElementById(id);
+        if (el) {
+          sectionTops.push({ id, top: el.getBoundingClientRect().top });
+        }
+      }
+      const scrollHeight = document.documentElement.scrollHeight;
+      const atBottom =
+        scrollHeight > window.innerHeight &&
+        window.scrollY > 0 &&
+        window.innerHeight + window.scrollY >= scrollHeight - 2;
+      setActiveSection(resolveActiveLandingSection(sectionTops, { atBottom }));
+    };
+
+    window.addEventListener('scroll', updateActiveSection, { passive: true });
+    window.addEventListener('resize', updateActiveSection, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', updateActiveSection);
+      window.removeEventListener('resize', updateActiveSection);
+    };
+  }, [route.view]);
+
+  const handleLandingNavClick = (sectionId?: string) => {
+    if (route.view !== 'landing') {
+      return;
+    }
+    setActiveSection(sectionId);
+    if (!sectionId) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    const target = document.getElementById(sectionId);
+    if (target && typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ behavior: 'smooth' });
+    }
+  };
+
   const handleChapterJump = (event: ChangeEvent<HTMLSelectElement>) => {
     window.location.hash = `#/docs/${event.target.value}`;
   };
@@ -136,7 +214,7 @@ export function App() {
       {/* Top Navigation Bar */}
       <header className="site-navbar" role="banner">
         <div className={`navbar-container ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
-          <a href="#/" className="navbar-brand" aria-label="Aerial Home">
+          <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
               XVX
             </span>
@@ -147,52 +225,51 @@ export function App() {
           <nav className="navbar-nav" aria-label="Main Navigation">
             <a
               href="#/"
-              className={`nav-tab ${route.view === 'landing' && !route.sectionId ? 'active' : ''}`}
-              aria-current={route.view === 'landing' && !route.sectionId ? 'page' : undefined}
+              className={`nav-tab ${route.view === 'landing' && !activeSection ? 'active' : ''}`}
+              aria-current={route.view === 'landing' && !activeSection ? 'page' : undefined}
+              onClick={() => handleLandingNavClick()}
             >
               Overview
             </a>
             <a
               href="#use-cases"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'use-cases' ? 'active' : ''}`}
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'use-cases' ? 'active' : ''}`}
               data-testid="nav-link-use-cases"
+              onClick={() => handleLandingNavClick('use-cases')}
             >
               Use Cases
             </a>
             <a
               href="#software-factory"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'software-factory' ? 'active' : ''}`}
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'software-factory' ? 'active' : ''}`}
               data-testid="nav-link-factory"
+              onClick={() => handleLandingNavClick('software-factory')}
             >
               Pipeline
             </a>
             <a
               href="#comparison"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'comparison' ? 'active' : ''}`}
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
               data-testid="nav-link-comparison"
+              onClick={() => handleLandingNavClick('comparison')}
             >
               Comparison
             </a>
             <a
               href="#quickstart"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'quickstart' ? 'active' : ''}`}
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'quickstart' ? 'active' : ''}`}
               data-testid="nav-link-quickstart"
+              onClick={() => handleLandingNavClick('quickstart')}
             >
               Quickstart
             </a>
             <a
               href="#faq"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && route.sectionId === 'faq' ? 'active' : ''}`}
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'faq' ? 'active' : ''}`}
               data-testid="nav-link-faq"
+              onClick={() => handleLandingNavClick('faq')}
             >
               FAQ
-            </a>
-            <a
-              href={`#/docs/${currentChapter.id}`}
-              className={`nav-tab ${route.view === 'docs' ? 'active' : ''}`}
-              aria-current={route.view === 'docs' ? 'page' : undefined}
-            >
-              Handbook
             </a>
 
             <div className={`chapter-jump-container ${route.view === 'landing' ? 'landing-hidden' : ''}`}>
@@ -254,8 +331,7 @@ export function App() {
         <div className="footer-content">
           <p>AERIAL // Autonomous AI Personal Assistant — Inspired by XVX-016 Gundam Aerial</p>
           <div className="footer-links">
-            <a href="#/">Overview</a>
-            <a href="#/docs/overview">Handbook</a>
+            <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
             <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>
