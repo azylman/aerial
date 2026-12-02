@@ -23,14 +23,13 @@ if command -v buildifier >/dev/null 2>&1; then
     [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
 fi
 if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
+"$REPO_ROOT/scripts/sync-go-deadcode-targets.sh" --check
 bazel run //scripts/code-health -- -root "$REPO_ROOT" -baseline "$REPO_ROOT/.code-health-baseline.json"
-GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-4}" --allow-parallel-runners --config "$REPO_ROOT/.golangci.yml" ./...
-dc=$(deadcode -test -filter="^github\.com/azylman/aerial/" ./...)
-[ -z "$dc" ] || { echo "🚨 [Aerial Verify] Unreachable code detected: $dc" >&2; exit 1; }
+bazel test --keep_going --test_tag_filters=go-lint //...
 rm -rf bazel-testlogs && cov_rc=0
-cov_extra_args=()
-[ -x /usr/bin/google-chrome ] || cov_extra_args+=(--test_tag_filters=-requires-chrome)
-bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" "${cov_extra_args[@]}" //... || cov_rc=1
+cov_tag_filters="-go-lint"
+[ -x /usr/bin/google-chrome ] || cov_tag_filters="${cov_tag_filters},-requires-chrome"
+bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" --test_tag_filters="$cov_tag_filters" //... || cov_rc=1
 cov_files=$(find bazel-testlogs/ -name "coverage.dat"); [ -n "$cov_files" ] || { echo "🚨 [Aerial Verify] No coverage files produced." >&2; exit 1; }
 # shellcheck disable=SC2086
 awk -v mode=full -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files
