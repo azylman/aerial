@@ -61,3 +61,15 @@ Every message must reach exactly one settlement, on every path including panics 
 - Run the service as separate OS processes (two replicas on different ports against the same Postgres/NATS) in your own smoke test, and exercise SIGTERM, SIGKILL, poison messages and a hung webhook receiver at least once before finishing. Unit tests of pure functions do not catch lifecycle bugs.
 - Check `/healthz` flips to 200 only after every component that serves traffic is actually running, and that a second replica starting against the same durable consumer name does not fail with "already bound" — use a shared named durable pull consumer (create-or-update, not create-exclusive) so replicas compete safely.
 - If a dependency (e.g. Restate) cannot be exercised end-to-end in your environment, do not make it load-bearing; prefer the design whose crash, drain, and retry behavior you have demonstrated.
+
+## 8. Requirement traceability & API contract edges
+
+Resilient plumbing still fails if the observable contract is off. Before finishing:
+
+- Write a numbered list of every explicit requirement in the task (status codes, field names, limits, timings, ordering, terminal states). Map each to a named test or smoke step; unmapped requirements are unfinished work.
+- Idempotent create/submit: same key + same body returns the original result (same status and id, no second side effect); same key + different body is a conflict; concurrent duplicates yield exactly one entity. Test with parallel requests.
+- Validate input at the edge (400/422) before any durable write; unknown ids return 404; stale/fenced updates return the specified conflict code, not a generic 500.
+- Cancel/update races: cancelling a finished entity is a no-op with a defined response; cancel during an in-flight delivery must prevent further sends and must not be overwritten by a late completion.
+- Terminal states are absorbing: once done/failed/cancelled, later events, retries, or redeliveries must not move the entity out of it.
+- Restart persistence: everything above must still hold after a SIGKILL and restart with the same database.
+- Prefer a small, running, tested implementation that meets every listed requirement over a larger design that leaves any of them unverified; state plainly in the final answer which items were exercised live and which were not.

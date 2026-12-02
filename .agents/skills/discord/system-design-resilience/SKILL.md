@@ -4,8 +4,10 @@ description: >-
   Use when designing, implementing, refactoring, or reviewing stateful services,
   durable workflows, event bridges, message queues, schedulers, webhook handlers,
   Restate services/Virtual Objects, NATS JetStream consumers, retry/backoff loops,
-  idempotency keys, error classification, or crash-recovery paths — even when the
-  user does not explicitly mention Restate or NATS.
+  idempotency keys, error classification, outbox/webhook delivery, graceful
+  shutdown, poison-message handling, or crash-recovery paths — even when the
+  user does not explicitly mention Restate or NATS. Always read
+  references/runtime-behavior-checklist.md before coding.
 ---
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
@@ -148,5 +150,6 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
 - [ ] Runtime behavior checklist exercised against live processes: SIGTERM drain within a few seconds, SIGKILL recovery within the stated SLA, terminal 4xx never retried, retriable errors retried across restarts, poison JetStream messages `Term`ed (`NumAckPending == 0`), no global lock or worker causing head-of-line blocking, coalesced projections converge to the final state.
+- [ ] Every explicit task requirement is mapped to a test or live smoke step (idempotent create semantics, validation/404/conflict codes, cancel races, absorbing terminal states, persistence across SIGKILL); final answer states what was exercised live.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
