@@ -621,6 +621,42 @@ func TestRunSuiteInitFailure(t *testing.T) {
 	require.Equal(t, "INIT", report.Scenarios[0].ID)
 }
 
+func TestRunSuiteF5UsesRetryScenarioTimeout(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var remaining []time.Duration
+	probeStarter := func(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
+		dl, ok := ctx.Deadline()
+		require.True(t, ok, "scenario context should have a deadline")
+		mu.Lock()
+		remaining = append(remaining, time.Until(dl))
+		mu.Unlock()
+		return nil, errors.New("probe stop")
+	}
+
+	RunSuite(t.Context(), SuiteConfig{
+		BinaryPath:   "/fake/ledgerline",
+		DatabaseURL:  "postgres://fake",
+		NATSURL:      "nats://127.0.0.1:4222",
+		StartProcess: probeStarter,
+		Publisher:    &fakeEventPublisher{},
+		Scale: ScaleConfig{
+			ScenarioTimeout:      2 * time.Second,
+			RetryScenarioTimeout: 10 * time.Second,
+		},
+	})
+
+	require.Len(t, remaining, 10)
+	for i, rem := range remaining {
+		if i == 4 {
+			require.Greater(t, rem, 5*time.Second, "F5 should use RetryScenarioTimeout")
+		} else {
+			require.LessOrEqual(t, rem, 2*time.Second, "non-F5 scenario %d should use ScenarioTimeout", i+1)
+		}
+	}
+}
+
 func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
