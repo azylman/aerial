@@ -45,6 +45,7 @@ var (
 		"pulse-chaos":    {},
 		"forge-chaos":    {},
 		"crucible-chaos": {},
+		"dockyard-chaos": {},
 	}
 )
 
@@ -55,6 +56,8 @@ type RunRequest struct {
 	Mode           string `json:"mode"`
 	Model          string `json:"model,omitempty"`
 	Spec           string `json:"spec"`
+	SeedDir        string `json:"seed_dir,omitempty"`
+	PromptFile     string `json:"prompt_file,omitempty"`
 	Skill          string `json:"skill,omitempty"`
 	GitRef         string `json:"git_ref,omitempty"`
 	Grader         string `json:"grader,omitempty"`
@@ -116,6 +119,16 @@ func (r RunRequest) Validate() error {
 	if err := validateSpec(r.Spec); err != nil {
 		return err
 	}
+	if r.SeedDir != "" {
+		if err := validateSpecRelativePath("seed_dir", r.SeedDir); err != nil {
+			return err
+		}
+	}
+	if r.PromptFile != "" {
+		if err := validateSpecRelativePath("prompt_file", r.PromptFile); err != nil {
+			return err
+		}
+	}
 	if r.Skill != "" {
 		if !skillPattern.MatchString(r.Skill) || strings.Contains(r.Skill, "..") {
 			return fmt.Errorf("invalid skill %q: must be a plain directory name", r.Skill)
@@ -125,7 +138,7 @@ func (r RunRequest) Validate() error {
 		return err
 	}
 	if _, ok := validGraders[r.Grader]; !ok {
-		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, or crucible-chaos", r.Grader)
+		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, crucible-chaos, or dockyard-chaos", r.Grader)
 	}
 	if r.TimeoutSeconds < MinTimeoutSeconds || r.TimeoutSeconds > MaxTimeoutSeconds {
 		return fmt.Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)
@@ -137,18 +150,22 @@ func validateSpec(spec string) error {
 	if spec == "" {
 		return errors.New("spec is required")
 	}
-	if strings.HasPrefix(spec, "/") || strings.Contains(spec, "\\") {
-		return fmt.Errorf("invalid spec %q: must be a relative path under %s", spec, specPrefix)
+	return validateSpecRelativePath("spec", spec)
+}
+
+func validateSpecRelativePath(field, value string) error {
+	if strings.HasPrefix(value, "/") || strings.Contains(value, "\\") {
+		return fmt.Errorf("invalid %s %q: must be a relative path under %s", field, value, specPrefix)
 	}
-	if !specPattern.MatchString(spec) {
-		return fmt.Errorf("invalid spec %q: contains disallowed characters", spec)
+	if !specPattern.MatchString(value) {
+		return fmt.Errorf("invalid %s %q: contains disallowed characters", field, value)
 	}
-	if strings.Contains(spec, "..") {
-		return fmt.Errorf("invalid spec %q: path traversal is not allowed", spec)
+	if strings.Contains(value, "..") {
+		return fmt.Errorf("invalid %s %q: path traversal is not allowed", field, value)
 	}
-	cleaned := path.Clean(spec)
-	if cleaned != spec || !strings.HasPrefix(cleaned, specPrefix) || len(cleaned) <= len(specPrefix) {
-		return fmt.Errorf("invalid spec %q: must be a clean relative path under %s", spec, specPrefix)
+	cleaned := path.Clean(value)
+	if cleaned != value || !strings.HasPrefix(cleaned, specPrefix) || len(cleaned) <= len(specPrefix) {
+		return fmt.Errorf("invalid %s %q: must be a clean relative path under %s", field, value, specPrefix)
 	}
 	return nil
 }

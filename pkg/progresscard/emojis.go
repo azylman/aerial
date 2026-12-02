@@ -29,12 +29,12 @@ type emojiSpec struct {
 }
 
 var emojiSpecs = []emojiSpec{
-	{badge: BadgeDone, name: "ae_done", assetPath: "assets/ae_done.png", unicodeGlyph: "✓"},
-	{badge: BadgeActive, name: "ae_active", assetPath: "assets/ae_active.png", unicodeGlyph: "▸"},
-	{badge: BadgePR, name: "ae_pr", assetPath: "assets/ae_pr.png", unicodeGlyph: "⑂"},
-	{badge: BadgeDeploy, name: "ae_deploy_v2", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
-	{badge: BadgeFailed, name: "ae_failed", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
-	{badge: BadgeQueued, name: "ae_queued", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
+	{badge: BadgeDone, name: "ae_done_v2", assetPath: "assets/ae_done.png", unicodeGlyph: "✓"},
+	{badge: BadgeActive, name: "ae_active_v2", assetPath: "assets/ae_active.png", unicodeGlyph: "▸"},
+	{badge: BadgePR, name: "ae_pr_v2", assetPath: "assets/ae_pr.png", unicodeGlyph: "⑂"},
+	{badge: BadgeDeploy, name: "ae_deploy_v3", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
+	{badge: BadgeFailed, name: "ae_failed_v2", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
+	{badge: BadgeQueued, name: "ae_queued_v2", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
 }
 
 // DefaultGlyph returns the clean Unicode fallback glyph for a canonical badge key.

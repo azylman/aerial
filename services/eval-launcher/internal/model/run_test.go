@@ -80,6 +80,19 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 3600,
 			},
 		},
+		{
+			name: "claude with dockyard-chaos seed_dir and prompt_file",
+			req: model.RunRequest{
+				RunID:          "run-2026-07",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/spec-05-brownfield/requirements.md",
+				SeedDir:        "evals/specs/spec-05-brownfield/seed",
+				PromptFile:     "evals/specs/spec-05-brownfield/prompt.md",
+				Grader:         "dockyard-chaos",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -138,6 +151,30 @@ func TestRunRequestValidate_Invalid(t *testing.T) {
 		{
 			name: "spec shell metacharacter",
 			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/pulse/$(whoami).md", TimeoutSeconds: 600},
+		},
+		{
+			name: "seed_dir leading slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", SeedDir: "/evals/specs/spec-05-brownfield/seed", TimeoutSeconds: 600},
+		},
+		{
+			name: "seed_dir traversal",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", SeedDir: "evals/specs/../../etc", TimeoutSeconds: 600},
+		},
+		{
+			name: "seed_dir outside evals/specs",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", SeedDir: "evals/other/seed", TimeoutSeconds: 600},
+		},
+		{
+			name: "prompt_file leading slash",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", PromptFile: "/evals/specs/spec-05-brownfield/prompt.md", TimeoutSeconds: 600},
+		},
+		{
+			name: "prompt_file traversal",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", PromptFile: "evals/specs/../../etc/passwd", TimeoutSeconds: 600},
+		},
+		{
+			name: "prompt_file outside evals/specs",
+			req:  model.RunRequest{RunID: "run-01", Engine: "claude", Mode: "treatment", Spec: "evals/specs/spec-05-brownfield/requirements.md", PromptFile: "evals/other/prompt.md", TimeoutSeconds: 600},
 		},
 		{
 			name: "skill with slash",
