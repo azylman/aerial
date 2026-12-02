@@ -70,3 +70,12 @@ Every message must reach exactly one settlement, on every path including panics 
 - Concurrent conflicting requests with the same idempotency key or same entity (create vs. create, cancel vs. complete) must produce one deterministic winner and a defined response for the loser (e.g. 409 vs. replay of the stored result), never a 500 or duplicate effect.
 - Startup must retry dependencies (DB, broker) with backoff instead of exiting or reporting ready early.
 - After your final code edit, re-run the full smoke test; late refactors are the most common source of regressions.
+
+## 9. Closing the last gaps (common residual failures)
+
+- **Spec-literal numbers and names**: copy endpoints, header names, status codes, field names, env/flag names, and limits verbatim from the task. Grep your code for each one before finishing; a near-miss (wrong path, 200 vs 201/202, wrong JSON key) fails silently.
+- **Every blocking call gets a timeout**: HTTP clients, DB queries, broker fetches, and lock acquisition. A hung dependency must degrade one request or row, never the whole process or shutdown.
+- **Shutdown order**: stop accepting new work (fail readiness, close listeners) -> let in-flight handlers and deliveries finish under a bounded deadline -> flush/settle in-flight messages -> close broker and DB. Messages still in flight at the deadline are released for redelivery (Nak) rather than dropped.
+- **Duplicate-safe writes**: turn unique-violation and serialization-failure errors into the defined idempotent outcome (replay stored result or deterministic conflict code) and retry serialization failures a bounded number of times.
+- **Idempotent consumers**: apply events with a guard on stored sequence/version so redelivery and out-of-order arrival are no-ops, and test by replaying the same stream twice.
+- **Smoke-test the failure you fear most first**: if one requirement feels hardest (crash SLA, exactly-once, convergence), script that test before the happy path and keep it in the final run.
