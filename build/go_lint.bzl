@@ -38,14 +38,15 @@ _go_srcs_aspect = aspect(
 
 def _cache_setup_lines():
     return [
+        'REAL_HOME=$(getent passwd "$(id -u)" 2>/dev/null | cut -d: -f6 || true)',
         "if [ -d /data/cache/go/pkg/mod ]; then",
         "  export GOMODCACHE=/data/cache/go/pkg/mod",
         "  export GOCACHE=/data/cache/go-build",
         "  export GOLANGCI_LINT_CACHE=/data/cache/golangci-lint",
-        'elif [ -d "${HOME:-/nonexistent}/go/pkg/mod" ]; then',
-        '  export GOMODCACHE="${HOME}/go/pkg/mod"',
-        '  export GOCACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/go-build"',
-        '  export GOLANGCI_LINT_CACHE="${XDG_CACHE_HOME:-${HOME}/.cache}/golangci-lint"',
+        'elif [ -n "${REAL_HOME}" ] && [ -d "${REAL_HOME}/go/pkg/mod" ]; then',
+        '  export GOMODCACHE="${REAL_HOME}/go/pkg/mod"',
+        '  export GOCACHE="${REAL_HOME}/.cache/go-build"',
+        '  export GOLANGCI_LINT_CACHE="${REAL_HOME}/.cache/golangci-lint"',
         "else",
         '  export GOMODCACHE="${TEST_TMPDIR}/gomodcache"',
         '  export GOCACHE="${TEST_TMPDIR}/gocache"',
@@ -71,7 +72,9 @@ def _go_lint_test_impl(ctx):
         'cp -rL "${TEST_SRCDIR}/${TEST_WORKSPACE:-_main}" "${SRC}"',
         'cd "${SRC}"',
     ] + _cache_setup_lines() + [
-        'exec env GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency "${AERIAL_LINT_CONCURRENCY:-2}" --allow-parallel-runners --config .golangci.yml ' + _shell_quote(ctx.attr.pkg),
+        "exec env GOTOOLCHAIN=" + _shell_quote(ctx.attr.gotoolchain) +
+        " golangci-lint run --concurrency " + str(ctx.attr.concurrency) +
+        " --allow-parallel-runners --config .golangci.yml " + _shell_quote(ctx.attr.pkg),
     ]
 
     ctx.actions.write(
@@ -86,7 +89,7 @@ def _go_lint_test_impl(ctx):
         if GoSrcsInfo in t
     ]
     runfiles = ctx.runfiles(
-        files = [ctx.file._go_mod, ctx.file._go_sum, ctx.file._golangci_yml],
+        files = [ctx.file._go_mod, ctx.file._go_sum, ctx.file._golangci_yml, ctx.file._tool_versions],
         transitive_files = depset(transitive = transitive_srcs),
     )
     return [DefaultInfo(executable = runner, runfiles = runfiles)]
@@ -95,6 +98,8 @@ _go_lint_test = rule(
     implementation = _go_lint_test_impl,
     test = True,
     attrs = {
+        "concurrency": attr.int(default = 2),
+        "gotoolchain": attr.string(default = "go1.27.3"),
         "pkg": attr.string(mandatory = True),
         "targets": attr.label_list(
             mandatory = True,
@@ -112,23 +117,31 @@ _go_lint_test = rule(
             default = Label("//:.golangci.yml"),
             allow_single_file = True,
         ),
+        "_tool_versions": attr.label(
+            default = Label("@go_lint_tools//:tool_versions.txt"),
+            allow_single_file = True,
+        ),
     },
 )
 
-def go_lint_test(name, targets, pkg, tags = []):
+def go_lint_test(name, targets, pkg, concurrency = 2, gotoolchain = "go1.27.3", tags = []):
     """Defines a cached Bazel test running golangci-lint on a single Go package.
 
     Args:
         name: Name of the test target.
         targets: Go targets whose transitive repo-local sources are linted.
         pkg: Go package pattern relative to the module root (e.g. "./pkg/foo").
+        concurrency: Max internal golangci-lint workers for this target.
+        gotoolchain: Go toolchain version passed via GOTOOLCHAIN.
         tags: Additional Bazel tags.
     """
     _go_lint_test(
         name = name,
         targets = targets,
         pkg = pkg,
-        tags = _merge_tags(tags, ["no-sandbox", "go-lint"]),
+        concurrency = concurrency,
+        gotoolchain = gotoolchain,
+        tags = _merge_tags(tags, ["no-sandbox", "go-lint", "resources:memory:2048"]),
     )
 
 def _go_deadcode_test_impl(ctx):
@@ -170,7 +183,7 @@ def _go_deadcode_test_impl(ctx):
         if GoSrcsInfo in t
     ]
     runfiles = ctx.runfiles(
-        files = [ctx.file._go_mod, ctx.file._go_sum],
+        files = [ctx.file._go_mod, ctx.file._go_sum, ctx.file._tool_versions],
         transitive_files = depset(transitive = transitive_srcs),
     )
     return [DefaultInfo(executable = runner, runfiles = runfiles)]
@@ -191,6 +204,10 @@ _go_deadcode_test = rule(
             default = Label("//:go.sum"),
             allow_single_file = True,
         ),
+        "_tool_versions": attr.label(
+            default = Label("@go_lint_tools//:tool_versions.txt"),
+            allow_single_file = True,
+        ),
     },
 )
 
@@ -206,5 +223,5 @@ def go_deadcode_test(name, targets, tags = []):
         name = name,
         targets = targets,
         size = "large",
-        tags = _merge_tags(tags, ["no-sandbox", "go-lint"]),
+        tags = _merge_tags(tags, ["no-sandbox", "go-lint", "resources:memory:5120"]),
     )

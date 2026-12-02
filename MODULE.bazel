@@ -114,6 +114,10 @@ http_archive = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "ht
 
 http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
 
+go_lint_tools_repo = use_repo_rule("//build:go_lint_tools.bzl", "go_lint_tools_repo")
+
+go_lint_tools_repo(name = "go_lint_tools")
+
 http_file(
     name = "atlas_linux_amd64",
     downloaded_file_path = "atlas",
