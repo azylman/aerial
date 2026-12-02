@@ -51,6 +51,21 @@ describe('parseRouteHash', () => {
       chapterId: 'multimodal-agent',
       sectionId: 'stateless-ingress',
     });
+    expect(parseRouteHash('#/docs/multimodal-agent/section-stateless-ingress')).toEqual({
+      view: 'docs',
+      chapterId: 'multimodal-agent',
+      sectionId: 'stateless-ingress',
+    });
+    expect(parseRouteHash('#section-nonexistent-anchor')).toEqual({
+      view: 'docs',
+      chapterId: 'overview',
+      sectionId: 'nonexistent-anchor',
+    });
+    expect(parseRouteHash('#/docs/multimodal-agent#other-anchor')).toEqual({
+      view: 'docs',
+      chapterId: 'multimodal-agent',
+      sectionId: undefined,
+    });
   });
 });
 
