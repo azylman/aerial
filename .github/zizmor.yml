@@ -20,23 +20,4 @@ rules:
       - docker-publish.yml
   dependabot-cooldown:
     ignore:
-      - dependabot.yml:3
-      - dependabot.yml:20
-      - dependabot.yml:38
-      - dependabot.yml:56
-  dangerous-triggers:
-    ignore:
-      - dependabot-auto-merge.yml:4
-  bot-conditions:
-    ignore:
-      - dependabot-auto-merge.yml:19
-      - docker-publish.yml:105
-      - docker-publish.yml:123
-  self-repository:
-    ignore:
-      - docker-publish.yml:34
-      - docker-publish.yml:66
-      - docker-publish.yml:95
-      - docker-publish.yml:280
-      - docker-publish.yml:369
-      - pages.yml:32
+      - dependabot.yml
