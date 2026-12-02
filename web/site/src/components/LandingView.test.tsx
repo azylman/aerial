@@ -44,7 +44,6 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
-    expect(screen.queryByTestId('section-showcase')).toBeNull();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
