@@ -365,8 +365,8 @@ func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) 
 	}
 	last := events[len(events)-1]
 	prev := events[len(events)-2]
-	if prev != "checklist_upsert:🏁 Run checks" {
-		t.Errorf("expected checklist finalized as 🏁 Run checks before reply, got %v", events)
+	if prev != "checklist_upsert:Run checks" {
+		t.Errorf("expected checklist finalized as Run checks before reply, got %v", events)
 	}
 	if last != "reply:All done!" {
 		t.Errorf("expected final reply last, got %v", events)
@@ -394,8 +394,8 @@ func TestDeliverSuccessAndFinalize_EmptyResponseFinalizesChecklistAsError(t *tes
 		t.Fatalf("deliverSuccessAndFinalize = (%v, %q), want (false, non-empty)", ok, failReason)
 	}
 	last, ok := client.lastUpsert()
-	if !ok || last.Header != "### ❌ Run checks" {
-		t.Fatalf("expected empty-response checklist header ### ❌ Run checks, got %+v", last)
+	if !ok || last.Header != "### Run checks" {
+		t.Fatalf("expected empty-response checklist header ### Run checks, got %+v", last)
 	}
 }
 

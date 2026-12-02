@@ -279,7 +279,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 		BadgeDone:   "<:ae_done:101>",
 		BadgeActive: "<:ae_active:102>",
 		BadgePR:     "<:ae_pr:103>",
-		BadgeDeploy: "<:ae_deploy:104>",
+		BadgeDeploy: "<:ae_deploy_v2:104>",
 		BadgeFailed: "<:ae_failed:105>",
 		BadgeQueued: "<:ae_queued:106>",
 	})
