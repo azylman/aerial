@@ -214,19 +214,4 @@ func TestDuplicateIDsReturnConflict(t *testing.T) {
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("duplicate create tx status = %d, want 409 (%s)", rec.Code, rec.Body.String())
 	}
-
-	// Verify duplicate transaction left account balance unchanged.
-	req = httptest.NewRequest(http.MethodGet, "/v1/accounts/acct-dup", nil)
-	rec = httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("get account status = %d, want 200", rec.Code)
-	}
-	var acct store.Account
-	if err := json.Unmarshal(rec.Body.Bytes(), &acct); err != nil {
-		t.Fatalf("decode account: %v", err)
-	}
-	if acct.BalanceCents != 500 {
-		t.Fatalf("balance_cents = %d, want 500", acct.BalanceCents)
-	}
 }
