@@ -32,7 +32,7 @@ var emojiSpecs = []emojiSpec{
 	{badge: BadgeDone, name: "ae_done", assetPath: "assets/ae_done.png", unicodeGlyph: "✓"},
 	{badge: BadgeActive, name: "ae_active", assetPath: "assets/ae_active.png", unicodeGlyph: "▸"},
 	{badge: BadgePR, name: "ae_pr", assetPath: "assets/ae_pr.png", unicodeGlyph: "⑂"},
-	{badge: BadgeDeploy, name: "ae_deploy", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↑"},
+	{badge: BadgeDeploy, name: "ae_deploy_v2", assetPath: "assets/ae_deploy.png", unicodeGlyph: "↓"},
 	{badge: BadgeFailed, name: "ae_failed", assetPath: "assets/ae_failed.png", unicodeGlyph: "✕"},
 	{badge: BadgeQueued, name: "ae_queued", assetPath: "assets/ae_queued.png", unicodeGlyph: "○"},
 }
@@ -47,7 +47,7 @@ func DefaultGlyph(badge string) string {
 	case BadgePR:
 		return "⑂"
 	case BadgeDeploy:
-		return "↑"
+		return "↓"
 	case BadgeFailed:
 		return "✕"
 	default:

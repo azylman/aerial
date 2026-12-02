@@ -452,28 +452,23 @@ func (u *ChecklistUpdater) buildUpsertCardRequestLocked(replaceSteps bool) cardw
 	}
 
 	customTitle := capChecklistRunes(strings.Join(strings.Fields(delivery.RedactOutbound(u.title)), " "), MaxChecklistTitleRunes)
-	emoji := "⚡"
-	fallback := "Working..."
+	title := "Working..."
 	color := progresscard.ColorActive
 	if u.finalized {
 		switch {
 		case allCompleted:
-			emoji = "✅"
-			fallback = "Done"
+			title = "Done"
 			color = progresscard.ColorDone
 		case u.outcome == ChecklistOutcomeError:
-			emoji = "❌"
-			fallback = "Interrupted"
+			title = "Interrupted"
 			color = progresscard.ColorError
 		default:
-			emoji = "🏁"
-			fallback = "Finished"
+			title = "Finished"
 			color = progresscard.ColorWarning
 		}
 	}
-	title := emoji + " " + fallback
 	if customTitle != "" {
-		title = emoji + " " + customTitle
+		title = customTitle
 	}
 
 	now := time.Now()

@@ -1,6 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App, parseRouteHash, resolveActiveLandingSection, useAerialTheme } from './App';
+import {
+  App,
+  parseRouteHash,
+  resolveActiveLandingSection,
+  syncLandingSectionHash,
+  useAerialTheme,
+} from './App';
 import {
   applyTheme,
   readStoredTheme,
@@ -505,5 +511,32 @@ describe('resolveActiveLandingSection', () => {
 
   it('selects the last section when scrolled to the bottom of the page', () => {
     expect(resolveActiveLandingSection(sections, { atBottom: true })).toBe('faq');
+  });
+});
+
+describe('syncLandingSectionHash', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  });
+
+  it('updates and clears window.location.hash via replaceState without redundant writes', () => {
+    const replaceSpy = vi.spyOn(window.history, 'replaceState');
+    try {
+      syncLandingSectionHash(undefined);
+      expect(replaceSpy).not.toHaveBeenCalled();
+
+      syncLandingSectionHash('comparison');
+      expect(window.location.hash).toBe('#comparison');
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+
+      syncLandingSectionHash('comparison');
+      expect(replaceSpy).toHaveBeenCalledTimes(1);
+
+      syncLandingSectionHash(undefined);
+      expect(window.location.hash).toBe('');
+      expect(replaceSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      replaceSpy.mockRestore();
+    }
   });
 });
