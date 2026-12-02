@@ -135,6 +135,7 @@ func TestBuildLiveConnectConfig(t *testing.T) {
 	if len(cfg.Tools) == 0 || len(cfg.Tools[0].FunctionDeclarations) != 4 {
 		t.Errorf("expected 4 tool declarations, got %d", len(cfg.Tools[0].FunctionDeclarations))
 	}
+	assertConsultMemoryTool(t, cfg)
 	if cfg.InputAudioTranscription == nil || cfg.OutputAudioTranscription == nil {
 		t.Error("expected InputAudioTranscription and OutputAudioTranscription enabled in config")
 	}
@@ -165,6 +166,34 @@ func TestBuildLiveConnectConfig(t *testing.T) {
 	}
 	if cfgCustomVoice.SpeechConfig.LanguageCode != "es-US" {
 		t.Errorf("custom languageCode = %q, want es-US", cfgCustomVoice.SpeechConfig.LanguageCode)
+	}
+}
+
+func assertConsultMemoryTool(t *testing.T, cfg *genai.LiveConnectConfig) {
+	t.Helper()
+	var consultMemoryTool *genai.FunctionDeclaration
+	for _, fn := range cfg.Tools[0].FunctionDeclarations {
+		if fn.Name == "consult_memory" {
+			consultMemoryTool = fn
+			break
+		}
+	}
+	if consultMemoryTool == nil {
+		t.Fatal("expected consult_memory tool declaration")
+	}
+	for _, want := range []string{"broad, recall-oriented", "subject's name", "semantic synonyms"} {
+		if !strings.Contains(consultMemoryTool.Description, want) {
+			t.Errorf("consult_memory Description = %q, want substring %q", consultMemoryTool.Description, want)
+		}
+	}
+	argQuerySchema := consultMemoryTool.Parameters.Properties[ArgQuery]
+	if argQuerySchema == nil {
+		t.Fatal("expected consult_memory query parameter schema")
+	}
+	for _, want := range []string{"Broad, recall-oriented", "subject's name", "semantic synonyms"} {
+		if !strings.Contains(argQuerySchema.Description, want) {
+			t.Errorf("consult_memory query Description = %q, want substring %q", argQuerySchema.Description, want)
+		}
 	}
 }
 
@@ -512,8 +541,8 @@ func assertMemoryCall(t *testing.T, args map[string]any, hdr http.Header, wantNo
 		}
 		return
 	}
-	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(5) {
-		t.Fatalf("memory_search args = %v, want query %q limit 5", args, strings.TrimSpace(query))
+	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(10) {
+		t.Fatalf("memory_search args = %v, want query %q limit 10", args, strings.TrimSpace(query))
 	}
 	if bearerToken != "" {
 		if gotAuth := hdr.Get("Authorization"); gotAuth != "Bearer "+bearerToken {

@@ -134,7 +134,7 @@ func BuildSystemPrompt(brief CallBrief, mode CallMode, ownerInstructions []strin
 	sb.WriteString("Speak like a warm, natural human on a live phone call—use a relaxed conversational cadence, natural contractions (like \"I'm\", \"we're\", \"I'd\"), expressive intonation, and everyday phrasing rather than stiff or scripted readback. Keep spoken turns brief (1-2 short sentences) suited for real-time telephone conversation, and never recite the task brief verbatim; open with a friendly, casual hook and let the other person respond before sharing extra details.\n\n")
 
 	if brief.Language != "" {
-		fmt.Fprintf(&sb, "SPOKEN LANGUAGE: %s\n\n", brief.Language)
+		fmt.Fprintf(&sb, "SPOKEN LANGUAGE: %s (STRICT LANGUAGE LOCK: Always respond strictly in %s. If noisy or narrowband telephone audio sounds garbled or appears transcribed in another language, never switch languages—politely ask the caller to repeat themselves in %s.)\n\n", brief.Language, brief.Language, brief.Language)
 	}
 
 	if brief.Identity.Introduction != "" {
@@ -175,7 +175,7 @@ func BuildSystemPrompt(brief CallBrief, mode CallMode, ownerInstructions []strin
 
 	sb.WriteString("DTMF & PHONE TREES: When navigating interactive voice response (IVR) phone menus, call the 'send_dtmf' tool with the exact key sequence needed.\n\n")
 
-	sb.WriteString("MANDATORY TOOL LOOKUP (NO GUESSING): Never guess, assume, or default to 'no' or 'none' when asked about any detail not explicitly stated in TASK OBJECTIVE, BACKGROUND CONTEXT, or PERMITTED DISCLOSURES. If the task is strictly for a specific date or time and does not authorize alternative dates, politely decline other dates directly without calling 'consult_calendar'; only call 'consult_calendar' when the brief allows date/time flexibility or requires checking schedule availability before confirming a proposed slot. Before answering any question about household details, addresses, preferences, restrictions, or background facts not listed above, you MUST call 'consult_memory' first and answer strictly from the returned facts using the neutral or third-person framing rule above.\n\n")
+	sb.WriteString("MANDATORY TOOL LOOKUP (NO GUESSING): Never guess, assume, or default to 'no' or 'none' when asked about any detail not explicitly stated in TASK OBJECTIVE, BACKGROUND CONTEXT, or PERMITTED DISCLOSURES. If the task is strictly for a specific date or time and does not authorize alternative dates, politely decline other dates directly without calling 'consult_calendar'; only call 'consult_calendar' when the brief allows date/time flexibility or requires checking schedule availability before confirming a proposed slot. Before answering any question about household details, addresses, preferences, restrictions, or background facts not listed above, you MUST call 'consult_memory' first and answer strictly from the returned facts using the neutral or third-person framing rule above. When calling 'consult_memory', include the subject's name (if known from the brief) plus broader category synonyms rather than a narrow verbatim phrase; if the initial lookup returns no relevant facts, run one broader follow-up query before concluding no relevant detail applies.\n\n")
 
 	if brief.SuccessCriteria != "" {
 		fmt.Fprintf(&sb, "SUCCESS CRITERIA (CONFIRM BEFORE ENDING):\n%s\n\n", brief.SuccessCriteria)
