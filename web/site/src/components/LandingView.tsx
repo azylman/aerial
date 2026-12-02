@@ -3,7 +3,7 @@ import { GlassBoxShowcase } from './GlassBoxShowcase';
 import { FactoryStepper } from './FactoryStepper';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
-import { QuickstartSteps } from './QuickstartSteps';
+import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { UseCaseGallery, USE_CASE_SCENARIOS } from './UseCaseGallery';
 import { FaqSection, FAQ_ITEMS, type FaqItem } from './FaqSection';
 import { useCopyToClipboard } from '../useCopyToClipboard';
@@ -52,8 +52,7 @@ export {
   type FaqItem,
 };
 
-export const HERO_INSTALL_COMMAND =
-  'GITHUB_PAT="your-github-pat" DISCORD_BOT_TOKEN="your-discord-bot-token" bash -c "$(curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh)"';
+export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
 
 export function LandingView() {
   const { copy, isCopied, isFailed } = useCopyToClipboard();
@@ -92,7 +91,7 @@ export function LandingView() {
               <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
             </button>
             <a href="#quickstart" className="install-guide-link" data-testid="hero-install-jump">
-              3-Step Guide ↓
+              Full Guide ↓
             </a>
           </div>
         </div>
