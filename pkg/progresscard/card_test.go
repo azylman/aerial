@@ -459,7 +459,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 				"Transient alert",
 				"2 earlier chunks completed",
 				"<:ae_done:101> Inspect context · *2m 15s*",
-				fmt.Sprintf("<:ae_pr:103> **Second step** `aerial`\n-# \u2800\u2800\u2800Running tests\n-# \u2800\u2800\u2800Checking lint · started <t:%d:R>", started.Add(4*time.Minute).Unix()),
+				fmt.Sprintf("<:ae_pr:103> **Second step** `aerial`\n-# Running tests\n-# Checking lint · started <t:%d:R>", started.Add(4*time.Minute).Unix()),
 				"<:ae_queued:106> Third step · *Queued*",
 				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
