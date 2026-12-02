@@ -947,8 +947,8 @@ func TestRoundRunner_RunRound_BrownfieldForwarding(t *testing.T) {
 	}{
 		{
 			name:           "set_forwarded_on_initial_and_retry",
-			seedDir:        "06-ledgerline/seed",
-			promptFile:     "06-ledgerline/prompt.md",
+			seedDir:        "evals/specs/06-ledgerline/seed",
+			promptFile:     "evals/specs/06-ledgerline/prompt.md",
 			wantSeedDir:    true,
 			wantPromptFile: true,
 		},
@@ -1026,7 +1026,7 @@ func TestRoundRunner_RunRound_BrownfieldForwarding(t *testing.T) {
 				RunPrefix:    "cand-r1",
 				ArtifactsDir: artifactsRoot,
 				LedgerPath:   ledgerPath,
-				Spec:         "06-ledgerline/spec.md",
+				Spec:         "evals/specs/06-ledgerline/spec.md",
 				SkillName:    "demo",
 				SeedDir:      tc.seedDir,
 				PromptFile:   tc.promptFile,

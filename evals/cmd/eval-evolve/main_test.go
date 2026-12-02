@@ -470,10 +470,10 @@ func TestRun_RunRound_BrownfieldFlags(t *testing.T) {
 	}{
 		{
 			name:           "with_seed_dir_and_prompt_file",
-			extraFlags:     []string{"-seed-dir", "06-ledgerline/seed", "-prompt-file", "06-ledgerline/prompt.md"},
-			wantSeedDir:    "06-ledgerline/seed",
+			extraFlags:     []string{"-seed-dir", "evals/specs/06-ledgerline/seed", "-prompt-file", "evals/specs/06-ledgerline/prompt.md"},
+			wantSeedDir:    "evals/specs/06-ledgerline/seed",
 			wantHasSeed:    true,
-			wantPromptFile: "06-ledgerline/prompt.md",
+			wantPromptFile: "evals/specs/06-ledgerline/prompt.md",
 			wantHasPrompt:  true,
 		},
 		{
@@ -498,7 +498,7 @@ func TestRun_RunRound_BrownfieldFlags(t *testing.T) {
 				"-launcher-url", srv.URL,
 				"-artifacts-dir", candDir,
 				"-ledger", filepath.Join(tmp, "ledger.jsonl"),
-				"-spec", "06-ledgerline/spec.md",
+				"-spec", "evals/specs/06-ledgerline/spec.md",
 				"-skill", "demo",
 				"-engines", "agy",
 				"-proposer-cmd", "fake-proposer",
