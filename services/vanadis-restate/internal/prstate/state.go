@@ -711,6 +711,22 @@ func (s *RepoState) IsPRHeadBlocked(prNumber int, headSHA string) bool {
 	return s.BlockedHeads[prNumber] == head
 }
 
+// FindBlockedPRByHead returns the lowest PR number whose recorded blocked
+// head matches headSHA, or 0 if none match.
+func (s *RepoState) FindBlockedPRByHead(headSHA string) int {
+	head := normalizeIndexSHA(headSHA)
+	if s == nil || head == "" || len(s.BlockedHeads) == 0 {
+		return 0
+	}
+	best := 0
+	for pr, blockedHead := range s.BlockedHeads {
+		if pr > 0 && blockedHead == head && (best == 0 || pr < best) {
+			best = pr
+		}
+	}
+	return best
+}
+
 // RecordPRQueuePosition records the last broadcast merge queue position for prNumber.
 // Returns true only when the stored headSHA@pos value for prNumber changed.
 func (s *RepoState) RecordPRQueuePosition(prNumber int, headSHA, pos string) bool {

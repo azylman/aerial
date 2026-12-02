@@ -403,7 +403,7 @@ func (s *RouterServer) sendOwnedCheckPassed(ctx context.Context, res *ResolvedGi
 	if gateTrigger {
 		return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", res.CheckName, false)
 	}
-	if res.Event == ghEventCheckRun && action == ghStatusCompleted && res.Conclusion == conclusionSuccess && res.PRNumber > 0 && !model.IsBuildMetadataCheck(res.CheckName) {
+	if res.Event == ghEventCheckRun && action == ghStatusCompleted && res.Conclusion == conclusionSuccess && !model.IsBuildMetadataCheck(res.CheckName) {
 		return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", res.CheckName, true)
 	}
 	return nil

@@ -609,6 +609,12 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 			wantPaths: []string{ownedOtherR + "HandleCheckRunBySHA/send"}, wantBodies: []string{`"sha":"` + ownedHead + `","handler":"HandleCheckFailed"`},
 		},
 		{
+			name: "sha-only check success rides the repo sha route and triggers only-if-blocked auto-update", wantBusEvent: "github:ci_passed", event: ghEventCheckRun,
+			body:       checkRunPayload("Analyze (go)", "completed", "success", false),
+			wantPaths:  []string{ownedOtherR + "HandleCheckRunBySHA/send", ownedOtherR + "HandleAutoUpdate/send"},
+			wantBodies: []string{`"sha":"` + ownedHead + `","handler":"HandleCheckPassed"`, `"only_if_blocked":true`},
+		},
+		{
 			name: "gate aggregator failure sends nothing", wantPRNumber: 42, wantBusEvent: "github:ci_failed", event: ghEventCheckRun,
 			body: checkRunPayload("CI Gate", "completed", "failure", true),
 		},

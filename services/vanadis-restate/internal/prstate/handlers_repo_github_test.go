@@ -296,6 +296,21 @@ func storedRepoEffects(t *testing.T, store *MemRepoStore) []string {
 func TestRepoHandlersHandleAutoUpdateOnlyIfBlocked(t *testing.T) {
 	t.Parallel()
 	defaultPolicy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
+	blockedUpdateCase := func(name string, evPR int, shaIndex map[string]SHAIndexEntry) autoUpdateTestCase {
+		return autoUpdateTestCase{
+			name: name,
+			ev:   RepoEvent{Repo: "azylman/aerial", PRNumber: evPR, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: defaultPolicy, OnlyIfBlocked: true},
+			seed: &RepoState{Repo: "azylman/aerial", SHAIndex: shaIndex, BlockedHeads: map[int]string{9: "h9"}},
+			gh:   &fakeGitHub{prs: []GitHubPR{openGitHubPR(9, "bot", "h9")}, updates: map[int]updateResult{9: {outcome: UpdateBranchUpdated}}},
+			wantOutcome: RepoEffectOutcome{
+				Key:      EffectKey{Repo: "azylman/aerial", PRNumber: evPR, HeadSHA: "h9", Kind: prwire.EffectGitHubAutoUpdate, CheckName: "Analyze (go)"},
+				Executed: true,
+				Updates:  []BranchUpdate{{PRNumber: 9, HeadSHA: "h9", Outcome: UpdateBranchUpdated}},
+			},
+			wantCalls:   []string{"list azylman/aerial", "checks h9", "update 9"},
+			wantEffects: []string{fmt.Sprintf("azylman/aerial#%d@h9:gen0:github_auto_update:check=analyze (go)", evPR)},
+		}
+	}
 	tests := []autoUpdateTestCase{
 		{
 			name: "skips non-blocked pr without github calls or committing effect",
@@ -306,19 +321,18 @@ func TestRepoHandlersHandleAutoUpdateOnlyIfBlocked(t *testing.T) {
 				Skipped: true,
 			},
 		},
+		blockedUpdateCase("runs cascade, clears blocked flag, and updates branch for blocked pr", 9, nil),
 		{
-			name: "runs cascade, clears blocked flag, and updates branch for blocked pr",
-			ev:   RepoEvent{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: defaultPolicy, OnlyIfBlocked: true},
-			seed: &RepoState{Repo: "azylman/aerial", BlockedHeads: map[int]string{9: "h9"}},
-			gh:   &fakeGitHub{prs: []GitHubPR{openGitHubPR(9, "bot", "h9")}, updates: map[int]updateResult{9: {outcome: UpdateBranchUpdated}}},
+			name: "skips sha-only event for non-blocked head without github calls or committing effect",
+			ev:   RepoEvent{Repo: "azylman/aerial", PRNumber: 0, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: defaultPolicy, OnlyIfBlocked: true},
+			gh:   &fakeGitHub{},
 			wantOutcome: RepoEffectOutcome{
-				Key:      EffectKey{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", Kind: prwire.EffectGitHubAutoUpdate, CheckName: "Analyze (go)"},
-				Executed: true,
-				Updates:  []BranchUpdate{{PRNumber: 9, HeadSHA: "h9", Outcome: UpdateBranchUpdated}},
+				Key:     EffectKey{Repo: "azylman/aerial", PRNumber: 0, HeadSHA: "h9", Kind: prwire.EffectGitHubAutoUpdate, CheckName: "Analyze (go)"},
+				Skipped: true,
 			},
-			wantCalls:   []string{"list azylman/aerial", "checks h9", "update 9"},
-			wantEffects: []string{"azylman/aerial#9@h9:gen0:github_auto_update:check=analyze (go)"},
 		},
+		blockedUpdateCase("resolves sha-only event via blocked heads, clears blocked flag, and updates branch", 0, nil),
+		blockedUpdateCase("resolves sha-only event via sha index, clears blocked flag, and updates branch", 0, map[string]SHAIndexEntry{"h9": {PRNumber: 9}}),
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
