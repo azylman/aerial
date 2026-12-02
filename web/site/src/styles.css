@@ -1551,6 +1551,169 @@ a:hover {
 }
 
 /* --------------------------------------------------------------------------
+   3a. SkillEvalSection Styles
+   -------------------------------------------------------------------------- */
+.skill-eval-section-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.skill-eval-stages-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 768px) {
+  .skill-eval-stages-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.skill-eval-stage-card {
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.skill-eval-stage-card:hover {
+  border-color: rgb(var(--ae-accent-rgb) / 0.55);
+}
+
+.skill-eval-card-top {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.skill-eval-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 0.55rem;
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.35);
+  background-color: rgb(var(--ae-accent-rgb) / 0.12);
+  color: var(--ae-accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.skill-eval-card-headings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.skill-eval-card-badge {
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  color: var(--ae-accent);
+}
+
+.skill-eval-card-title {
+  font-size: 1.0625rem;
+  font-weight: 800;
+  color: var(--ae-ink);
+  line-height: 1.25;
+}
+
+.skill-eval-card-summary {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ae-ink);
+  line-height: 1.45;
+}
+
+.skill-eval-suites-strip {
+  background-color: var(--ae-surface);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.75rem;
+  padding: 1.25rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.skill-eval-suites-eyebrow {
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ae-accent);
+}
+
+.skill-eval-suites-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+@media (max-width: 768px) {
+  .skill-eval-suites-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.skill-eval-suite-card {
+  background-color: var(--ae-canvas);
+  border: 1px solid var(--ae-border);
+  border-radius: 0.6rem;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.skill-eval-suite-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.skill-eval-suite-spec {
+  font-size: 0.875rem;
+  font-weight: 800;
+  color: var(--ae-ink);
+}
+
+.skill-eval-suite-scenarios {
+  font-size: 0.72rem;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 700;
+  color: var(--ae-accent);
+  background-color: rgb(var(--ae-accent-rgb) / 0.12);
+  border: 1px solid rgb(var(--ae-accent-rgb) / 0.3);
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  white-space: nowrap;
+}
+
+.skill-eval-suite-runner {
+  font-size: 0.75rem;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--ae-muted);
+}
+
+.skill-eval-suite-desc {
+  font-size: 0.8125rem;
+  color: var(--ae-muted);
+  line-height: 1.45;
+}
+
+/* --------------------------------------------------------------------------
    3b. SecuritySection Styles
    -------------------------------------------------------------------------- */
 .security-section-container {

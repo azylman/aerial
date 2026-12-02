@@ -8,6 +8,9 @@ import {
   LandingView,
   PILLAR_CARDS,
   SecuritySection,
+  SKILL_EVAL_STAGES,
+  SKILL_EVAL_SUITES,
+  SkillEvalSection,
 } from './LandingView';
 import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
 import { USE_CASE_SCENARIOS, UseCaseGallery } from './UseCaseGallery';
@@ -41,6 +44,7 @@ describe('LandingView Component', () => {
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
+    expect(within(screen.getByTestId('section-skill-refinement')).getByTestId('skill-eval-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
@@ -128,6 +132,41 @@ describe('FactoryStepper Component', () => {
 
     fireEvent.click(toggleBtn);
     expect(screen.queryByTestId('remediation-banner')).toBeNull();
+  });
+});
+
+describe('SkillEvalSection Component', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders all 4 refinement stages, 3 chaos suites, and zero handbook links', () => {
+    render(<SkillEvalSection />);
+
+    expect(SKILL_EVAL_STAGES).toHaveLength(4);
+    for (const stage of SKILL_EVAL_STAGES) {
+      const card = screen.getByTestId(`skill-eval-stage-${stage.id}`);
+      expect(within(card).getByRole('heading', { level: 3, name: stage.title })).toBeTruthy();
+      expect(card.textContent).toContain(stage.badge);
+      expect(card.textContent).toContain(stage.summary);
+      for (const bullet of stage.bullets) {
+        expect(card.textContent).toContain(bullet);
+      }
+    }
+
+    const suitesStrip = screen.getByTestId('skill-eval-suites');
+    expect(SKILL_EVAL_SUITES).toHaveLength(3);
+    for (const suite of SKILL_EVAL_SUITES) {
+      const card = within(suitesStrip).getByTestId(`skill-eval-suite-${suite.id}`);
+      expect(card.textContent).toContain(suite.spec);
+      expect(card.textContent).toContain(suite.name);
+      expect(card.textContent).toContain(suite.runner);
+      expect(card.textContent).toContain(suite.scenarios);
+      expect(card.textContent).toContain(suite.description);
+    }
+
+    const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
+    expect(docsLinks).toHaveLength(0);
   });
 });
 
@@ -351,7 +390,7 @@ describe('UseCaseGallery Component', () => {
     cleanup();
   });
 
-  it('renders all 5 scenario tabs and updates thread card, 5 checklist steps, tags, badges, and reply on click', () => {
+  it('renders all 6 scenario tabs and updates thread card, 5 checklist steps, tags, badges, and reply on click', () => {
     render(<UseCaseGallery />);
 
     expect(USE_CASE_SCENARIOS.map((s) => s.id)).toEqual([
@@ -360,6 +399,7 @@ describe('UseCaseGallery Component', () => {
       'self-modify-agent',
       'ship-homelab-app',
       'triage-auto-fix',
+      'refine-skill-evals',
     ]);
 
     for (const scenario of USE_CASE_SCENARIOS) {
