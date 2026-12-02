@@ -18,7 +18,7 @@ func resolveRESTModel(cfg *config.Config) string {
 	if cfg != nil && cfg.GeminiFallbackModel != "" && !strings.Contains(cfg.GeminiFallbackModel, "live") {
 		return cfg.GeminiFallbackModel
 	}
-	return "gemini-2.5-flash"
+	return "gemini-3.5-flash-lite"
 }
 
 func (r *Reporter) newGeminiClient(ctx context.Context, cfg *config.Config) (*genai.Client, error) {
