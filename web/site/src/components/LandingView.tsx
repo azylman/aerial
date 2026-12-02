@@ -12,7 +12,7 @@ export interface PillarSpecRow { id: string; capability: string; tech: string; d
 export interface PillarCard { id: string; title: string; description: string; specs: readonly PillarSpecRow[] }
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
-  { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative Kubernetes (k3s) foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
+  { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative Kubernetes foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
     { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
     { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Automatic deployment on merge & in-memory secret syncing' },
@@ -67,7 +67,7 @@ export function LandingView() {
         <div className="hero-tag">
           <span>XVX-016 Gundam Aerial</span>
           <span>•</span>
-          <span>Self-Hosted on Kubernetes (k3s)</span>
+          <span>Self-Hosted on Kubernetes</span>
         </div>
         <h1 className="hero-title">Homelab Application Platform, Software Factory & AI Agent</h1>
         <p className="hero-subtitle">

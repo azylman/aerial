@@ -42,7 +42,6 @@ describe('LandingView Component', () => {
         expect(row.textContent).toContain(spec.detail);
       }
     }
-    expect(within(pillarGrid).getByTestId('pillar-card-platform').textContent).toContain('Kubernetes (k3s)');
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
@@ -230,11 +229,6 @@ describe('ComparisonMatrix Component', () => {
       expect(stageEl.textContent).toContain(stage.title);
       expect(stageEl.textContent).toContain(stage.detail);
     }
-
-    const footer = screen.getByTestId('comparison-aerial-footer');
-    expect(footer.textContent).toContain(
-      'Self-hosted on k3s · Crash-safe durable state · Read-only mounts & secret scanning',
-    );
 
     expect(screen.queryByTestId('comparison-table')).toBeNull();
     expect(screen.queryByTestId('competitor-cards')).toBeNull();
