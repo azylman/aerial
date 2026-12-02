@@ -721,7 +721,7 @@ func (sr *suiteRunner) runB12(ctx context.Context) (string, int, error) {
 				baseURL = rep2.baseURL
 			}
 			ord, createErr := sr.createOrder(ctx, baseURL, createOrderReq{
-				TenantID:    fmt.Sprintf("b12-tenant-%d", idx%5),
+				TenantID:    fmt.Sprintf("b12-tenant-%d", idx),
 				CallbackURL: sr.cb.URL() + fmt.Sprintf("/b12/order-%d", idx),
 				Payload:     map[string]any{"lease": idx},
 			})

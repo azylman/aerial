@@ -18,6 +18,7 @@ import (
 // It allows scenarios to sever and restore NATS connectivity on the same loopback port.
 type NATSProxy struct {
 	upstreamAddr string
+	userInfo     *url.Userinfo
 	listener     net.Listener
 	addr         string
 
@@ -36,7 +37,7 @@ func NewNATSProxy(upstreamURL string) (*NATSProxy, error) {
 }
 
 func newNATSProxy(ctx context.Context, upstreamURL string) (*NATSProxy, error) {
-	upstreamAddr, err := parseNATSUpstreamAddr(upstreamURL)
+	upstreamAddr, userInfo, err := parseNATSUpstreamAddr(upstreamURL)
 	if err != nil {
 		return nil, err
 	}
@@ -47,6 +48,7 @@ func newNATSProxy(ctx context.Context, upstreamURL string) (*NATSProxy, error) {
 	}
 	p := &NATSProxy{
 		upstreamAddr: upstreamAddr,
+		userInfo:     userInfo,
 		listener:     ln,
 		addr:         ln.Addr().String(),
 		conns:        make(map[net.Conn]struct{}),
@@ -57,28 +59,33 @@ func newNATSProxy(ctx context.Context, upstreamURL string) (*NATSProxy, error) {
 	return p, nil
 }
 
-func parseNATSUpstreamAddr(raw string) (string, error) {
+func parseNATSUpstreamAddr(raw string) (string, *url.Userinfo, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return "", errors.New("empty upstream NATS URL")
+		return "", nil, errors.New("empty upstream NATS URL")
 	}
 	if !strings.Contains(trimmed, "://") {
 		trimmed = "nats://" + trimmed
 	}
 	u, err := url.Parse(trimmed)
 	if err != nil || u.Host == "" {
-		return "", fmt.Errorf("invalid upstream NATS URL %q", raw)
+		return "", nil, fmt.Errorf("invalid upstream NATS URL %q", raw)
 	}
 	host := u.Host
 	if _, _, splitErr := net.SplitHostPort(host); splitErr != nil {
 		host = net.JoinHostPort(host, "4222")
 	}
-	return host, nil
+	return host, u.User, nil
 }
 
-// URL returns the loopback NATS URL clients should connect to.
+// URL returns the loopback NATS URL clients should connect to, preserving any upstream credentials.
 func (p *NATSProxy) URL() string {
-	return "nats://" + p.addr
+	u := url.URL{
+		Scheme: "nats",
+		User:   p.userInfo,
+		Host:   p.addr,
+	}
+	return u.String()
 }
 
 // Disconnect drops all active proxied TCP connections and immediately rejects new ones.

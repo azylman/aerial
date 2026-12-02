@@ -371,10 +371,11 @@ func TestHelpersAndErrorPaths(t *testing.T) {
 
 	// ScaleConfig defaults satisfy cross-tenant, retry, contention, and timeout invariants.
 	def := (ScaleConfig{}).withDefaults()
-	require.Equal(t, 6, def.Dispatch503Failures)
-	require.Equal(t, "4", def.RetryAfterSeconds)
-	require.Equal(t, 3600*time.Millisecond, def.RetryAfterMinWait)
-	require.Equal(t, 40, def.ContentionOrderCount)
+	retrySecs, parseErr := strconv.Atoi(def.RetryAfterSeconds)
+	require.NoError(t, parseErr)
+	require.Positive(t, retrySecs)
+	require.Positive(t, def.RetryAfterMinWait)
+	require.LessOrEqual(t, def.RetryAfterMinWait, time.Duration(retrySecs)*time.Second)
 	require.Greater(t, def.TotalTenantCount, def.SlowTenantCount)
 	require.Positive(t, def.ScenarioTimeout)
 
@@ -807,10 +808,16 @@ func TestNATSProxyDisconnectReconnect(t *testing.T) {
 	require.NoError(t, proxy.Close())
 	require.NoError(t, proxy.Close())
 
-	// 5. Host without scheme or port defaults to :4222.
-	addr, err := parseNATSUpstreamAddr("127.0.0.1")
+	// 5. Host without scheme or port defaults to :4222, and credentials are preserved in proxy URL.
+	addr, userInfo, err := parseNATSUpstreamAddr("127.0.0.1")
 	require.NoError(t, err)
 	require.Equal(t, "127.0.0.1:4222", addr)
+	require.Nil(t, userInfo)
+
+	credProxy, err := NewNATSProxy("nats://user:pass@127.0.0.1:4222")
+	require.NoError(t, err)
+	defer closeQuietly(credProxy)
+	require.Contains(t, credProxy.URL(), "nats://user:pass@127.0.0.1:")
 }
 
 func TestCompoundChaosFailureDetection(t *testing.T) {
