@@ -6,7 +6,6 @@ export interface SecurityPillar {
   badge: string;
   summary: string;
   bullets: readonly string[];
-  handbookHref: string;
 }
 
 export const SECURITY_PILLARS: readonly SecurityPillar[] = [
@@ -20,7 +19,6 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
       'Fail-closed packfile scanning unpacks blobs and deltas on every git push and inspects API writes for secrets before egress.',
       'Container registry token requests are restricted to pull-only repository scopes.',
     ],
-    handbookHref: '#/docs/security-guardrails#section-github-push-proxy',
   },
   {
     id: 'readonly-hook-guard',
@@ -32,7 +30,6 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
       'A compiled Go pre-tool hook intercepts every tool call before execution to block hazardous commands and credential reads.',
       'Enforces durable scheduling by blocking ephemeral local background timers.',
     ],
-    handbookHref: '#/docs/security-guardrails#section-hook-guard',
   },
   {
     id: 'subprocess-redaction',
@@ -44,7 +41,6 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
       'OpenTelemetry trace collectors and log pipelines redact registered secrets and encoded variants automatically.',
       'No plaintext tokens are written to disk, shell history, or git configuration files.',
     ],
-    handbookHref: '#/docs/security-guardrails#section-credential-sanitization',
   },
   {
     id: 'scoped-rbac-payments',
@@ -56,7 +52,6 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
       'Multi-user chat turns carry verified admin flags so non-admin users cannot trigger system mutations.',
       'Web errands use scoped 1Password logins and approval-gated single-use Stripe virtual cards.',
     ],
-    handbookHref: '#/docs/security-guardrails#section-rbac-privilege',
   },
 ];
 
@@ -119,18 +114,8 @@ export function SecuritySection() {
                 <li key={bullet}>{bullet}</li>
               ))}
             </ul>
-
-            <a href={pillar.handbookHref} className="security-card-link">
-              Read specification →
-            </a>
           </article>
         ))}
-      </div>
-
-      <div className="security-footer-cta">
-        <a href="#/docs/security-guardrails" className="btn-secondary" data-testid="security-handbook-cta">
-          Explore Ch. 6: Security &amp; Defense-in-Depth →
-        </a>
       </div>
     </div>
   );

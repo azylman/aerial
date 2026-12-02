@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { useCopyToClipboard } from '../useCopyToClipboard';
 
 export interface SetupGuideStep {
@@ -5,9 +6,9 @@ export interface SetupGuideStep {
   title: string;
   badge: string;
   summary: string;
-  checklist?: readonly string[];
+  checklist?: readonly ReactNode[];
   command?: string;
-  notes: readonly string[];
+  notes: readonly ReactNode[];
 }
 
 export const QUICKSTART_COMMAND =
@@ -21,12 +22,35 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     summary:
       'Generate a GitHub token so the bootstrap script can create your private configuration repository and register Flux CD deploy keys.',
     checklist: [
-      'Open GitHub Settings → Developer settings → Personal access tokens.',
-      'Create a Classic token with the repo scope, or a Fine-grained token with Repository access set to All repositories and Administration (read/write), Contents (read/write), and Metadata (read-only).',
+      <>
+        Open{' '}
+        <a href="https://github.com/settings/tokens" target="_blank" rel="noopener noreferrer">
+          GitHub Settings → Developer settings → Personal access tokens
+        </a>
+        .
+      </>,
+      <>
+        Create a{' '}
+        <a href="https://github.com/settings/tokens/new" target="_blank" rel="noopener noreferrer">
+          Classic token
+        </a>{' '}
+        with the <code>repo</code> scope, or a{' '}
+        <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">
+          Fine-grained token
+        </a>{' '}
+        with Repository access set to All repositories and Administration (read/write), Contents (read/write), and
+        Metadata (read-only).
+      </>,
       'Copy the generated token to provide as GITHUB_PAT when running the bootstrap script.',
     ],
     notes: [
-      'The script uses the token in memory to generate your private configuration repository from azylman/aerial-config-example.',
+      <>
+        The script uses the token in memory to generate your private configuration repository from{' '}
+        <a href="https://github.com/azylman/aerial-config-example" target="_blank" rel="noopener noreferrer">
+          azylman/aerial-config-example
+        </a>
+        .
+      </>,
       'Credentials are synced into in-cluster Infisical and never written in plaintext to .git/config.',
     ],
   },
@@ -37,7 +61,13 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     summary:
       'Register a Discord application, enable message content access, and invite the bot to the server where you want to talk to Aerial.',
     checklist: [
-      'Open the Discord Developer Portal (discord.com/developers/applications), create a New Application, and open the Bot tab.',
+      <>
+        Open the{' '}
+        <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">
+          Discord Developer Portal
+        </a>
+        , create a New Application, and open the Bot tab.
+      </>,
       'Click Reset Token and copy the bot token to provide as DISCORD_BOT_TOKEN.',
       'Under Privileged Gateway Intents, enable Message Content Intent (and Server Members Intent if you use role policies).',
       'Open OAuth2 → URL Generator, select the bot scope, and grant Send Messages, Read Message History, Create Public Threads, Send Messages in Threads, Manage Threads, Attach Files, and Add Reactions.',
@@ -55,7 +85,18 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       'Run the single bootstrap command on a fresh Linux host. The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your shell.',
     command: QUICKSTART_COMMAND,
     notes: [
-      'Installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and the Flux CLI if missing.',
+      <>
+        Inspect{' '}
+        <a
+          href="https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          scripts/quickstart.sh
+        </a>{' '}
+        before running: installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and
+        the Flux CLI if missing.
+      </>,
       'Generates your private configuration repository, seeds Secret/aerial-bootstrap-secrets, and bootstraps Flux CD.',
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       'Waits for the agent execution worker to become ready and launches interactive CLI authentication.',
@@ -153,9 +194,8 @@ export function QuickstartSteps() {
         </div>
         <div className="callout-text">
           <strong>Ready to scale to a multi-node cluster?</strong> Layer declarative patches in{' '}
-          <code>aerial-config/k8s/cluster-overrides.yaml</code> to enable high-availability PostgreSQL clusters.
-          Pin GPU inference sidecars to compute nodes without altering base manifests, or read the full{' '}
-          <a href="#/docs/getting-started">Getting Started & Two-Repo GitOps handbook chapter</a>.
+          <code>aerial-config/k8s/cluster-overrides.yaml</code> to enable high-availability PostgreSQL clusters and
+          pin GPU inference sidecars to compute nodes without altering base manifests.
         </div>
       </div>
     </div>
