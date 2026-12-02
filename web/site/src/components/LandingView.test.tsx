@@ -44,12 +44,22 @@ describe('LandingView Component', () => {
     }
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
+    expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-factory')).getByTestId('factory-stepper')).toBeTruthy();
     expect(within(screen.getByTestId('section-skill-refinement')).getByTestId('skill-eval-section')).toBeTruthy();
     expect(within(screen.getByTestId('section-security')).getByTestId('security-section')).toBeTruthy();
-    expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
+    const sectionOrder = Array.from(document.querySelectorAll('.landing-section')).map((el) => el.id);
+    expect(sectionOrder).toEqual([
+      'use-cases',
+      'comparison',
+      'software-factory',
+      'skill-refinement',
+      'security',
+      'quickstart',
+      'faq',
+    ]);
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
     expect(docsLinks).toHaveLength(1);
     expect(docsLinks[0]).toBe(handbookCta);

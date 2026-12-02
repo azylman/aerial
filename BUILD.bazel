@@ -5,6 +5,7 @@ load("@gazelle//:def.bzl", "gazelle")
 # gazelle:exclude node_modules
 # gazelle:exclude .git
 # gazelle:exclude evals/specs/spec-05-brownfield/seed
+# gazelle:exclude evals/specs/spec-06-feature-extension/seed
 # gazelle:map_kind go_test go_test //build:go_test.bzl
 # gazelle:build_tags restateintegration
 

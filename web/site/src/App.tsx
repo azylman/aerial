@@ -25,11 +25,11 @@ export const CHAPTERS: readonly ChapterInfo[] = HANDBOOK_CHAPTERS;
 
 export const LANDING_SECTIONS = [
   'use-cases',
+  'comparison',
   'software-factory',
   'skill-refinement',
   'security',
   'observability',
-  'comparison',
   'quickstart',
   'faq',
 ] as const;
@@ -108,8 +108,10 @@ export function useHashRoute(): RouteState {
 
 export const LANDING_NAV_SECTIONS = [
   'use-cases',
-  'software-factory',
   'comparison',
+  'software-factory',
+  'skill-refinement',
+  'security',
   'quickstart',
   'faq',
 ] as const;
@@ -252,6 +254,14 @@ export function App() {
               Use Cases
             </a>
             <a
+              href="#comparison"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
+              data-testid="nav-link-comparison"
+              onClick={() => handleLandingNavClick('comparison')}
+            >
+              Comparison
+            </a>
+            <a
               href="#software-factory"
               className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'software-factory' ? 'active' : ''}`}
               data-testid="nav-link-factory"
@@ -260,12 +270,20 @@ export function App() {
               Pipeline
             </a>
             <a
-              href="#comparison"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
-              data-testid="nav-link-comparison"
-              onClick={() => handleLandingNavClick('comparison')}
+              href="#skill-refinement"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'skill-refinement' ? 'active' : ''}`}
+              data-testid="nav-link-rrsi"
+              onClick={() => handleLandingNavClick('skill-refinement')}
             >
-              Comparison
+              RRSI
+            </a>
+            <a
+              href="#security"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'security' ? 'active' : ''}`}
+              data-testid="nav-link-security"
+              onClick={() => handleLandingNavClick('security')}
+            >
+              Security
             </a>
             <a
               href="#quickstart"
