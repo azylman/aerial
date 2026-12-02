@@ -79,3 +79,12 @@ Every message must reach exactly one settlement, on every path including panics 
 - **Duplicate-safe writes**: turn unique-violation and serialization-failure errors into the defined idempotent outcome (replay stored result or deterministic conflict code) and retry serialization failures a bounded number of times.
 - **Idempotent consumers**: apply events with a guard on stored sequence/version so redelivery and out-of-order arrival are no-ops, and test by replaying the same stream twice.
 - **Smoke-test the failure you fear most first**: if one requirement feels hardest (crash SLA, exactly-once, convergence), script that test before the happy path and keep it in the final run.
+
+## 10. Final pass before declaring done
+
+- **Write a requirement -> code -> test table** in your scratchpad: one row per sentence of the task that states a behavior, number, or limit. Any row without a test or a verified command output is unfinished.
+- **Concurrent first-writers**: when two requests with the same key race, exactly one performs the side effect; the other waits for or replays the stored result. Prove it with a test that fires N parallel identical requests and counts side effects.
+- **Terminal states are sticky**: once a record is delivered/failed/cancelled, later retries, late acks, and replays must not move it. Test by replaying an old event after the terminal transition.
+- **Retry budgets are bounded and visible**: cap attempts and total elapsed time, use jittered backoff, and persist the attempt count so a restart does not reset it. Retry only transient errors (timeouts, 5xx, 429 honoring Retry-After); terminal errors (4xx other than 408/429) settle immediately.
+- **Startup tolerance**: dependencies (DB, broker, receiver) may be down at boot; retry connections with backoff instead of exiting, and report not-ready until connected.
+- **Run the whole suite and a real start/stop once more after your last edit**; late edits are the most common source of regressions.
