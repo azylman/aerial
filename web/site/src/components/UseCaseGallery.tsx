@@ -5,6 +5,7 @@ export interface UseCaseStep {
   tag?: string;
   repo?: string;
   prLabel?: string;
+  duration?: string;
   detail?: string;
 }
 
@@ -18,7 +19,6 @@ export interface UseCaseScenario {
   category: string;
   prompt: string;
   steps: readonly UseCaseStep[];
-  quote: string;
   stackBadges: readonly string[];
   reply: string;
 }
@@ -37,26 +37,30 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     steps: [
       {
         text: 'Register a silent daily morning check for the permit portal in Postgres.',
-        detail: 'scheduled · 4s',
+        duration: '4s',
+        detail: 'scheduled',
       },
       {
         text: 'Open the municipal portal in a headless browser session and check review status.',
-        detail: 'portal checked · 19s',
+        duration: '19s',
+        detail: 'portal checked',
       },
       {
         text: 'Place an outbound phone call to the permit desk when status shifts to Corrections Needed.',
-        detail: 'call completed · 1m 12s',
+        duration: '1m 12s',
+        detail: 'call completed',
       },
       {
         text: 'Save the permit reference number, call notes, and Friday resubmission deadline.',
-        detail: 'notes saved · 8s',
+        duration: '8s',
+        detail: 'notes saved',
       },
       {
         text: 'Schedule a Thursday follow-up reminder so corrections stay ahead of the deadline.',
-        detail: 'reminder armed · 5s',
+        duration: '5s',
+        detail: 'reminder armed',
       },
     ],
-    quote: 'Call wrapped — permit desk confirmed they only need the updated site plan sheet.',
     stackBadges: ['Kernel', 'Twilio', 'Durable Watch', 'pgvector + Dreaming'],
     reply:
       "Called the permit desk after your status changed to Corrections Needed — they only need the updated site plan sheet. Saved the permit reference and call notes, and scheduled a Thursday reminder ahead of Friday's deadline.",
@@ -74,27 +78,31 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     steps: [
       {
         text: 'Sign in to the roaster account using credentials from the encrypted vault.',
-        detail: 'session authenticated · 11s',
+        duration: '11s',
+        detail: 'session authenticated',
       },
       {
         text: 'Add 2 lb of your usual espresso beans to the shopping cart.',
-        detail: 'cart updated · 9s',
+        duration: '9s',
+        detail: 'cart updated',
       },
       {
         text: 'Post the $42.50 order total in Discord and wait for your confirmation.',
         tag: 'approved',
-        detail: 'user approved · 38s',
+        duration: '38s',
+        detail: 'user approved',
       },
       {
         text: 'Issue a single-use virtual card locked to the $42.50 checkout total.',
-        detail: 'single-use card issued · 6s',
+        duration: '6s',
+        detail: 'single-use card issued',
       },
       {
         text: 'Complete the checkout and save the order number and tracking link.',
-        detail: 'order #4819 placed · 18s',
+        duration: '18s',
+        detail: 'order #4819 placed',
       },
     ],
-    quote: 'Approval received — completing checkout with the single-use card.',
     stackBadges: ['Kernel', '1Password', 'Stripe Virtual Card'],
     reply:
       'Order #4819 is placed for $42.50 using a single-use virtual card, and the tracking link is saved for delivery updates.',
@@ -113,32 +121,36 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       {
         text: 'Update the #ops channel wake rule in the configuration repository.',
         repo: 'aerial-config',
-        detail: 'wake policy updated · 12s',
+        duration: '12s',
+        detail: 'wake policy updated',
       },
       {
         text: 'Run local schema validation and open a pull request with the policy change.',
         repo: 'aerial-config',
         prLabel: 'PR #412 ↗',
-        detail: 'schema valid · PR opened · 24s',
+        duration: '24s',
+        detail: 'schema valid · PR opened',
       },
       {
         text: 'Fix the missing threaded-alert fallback flagged during automated code review.',
         repo: 'aerial-config',
         tag: 'auto-fixed',
-        detail: 'review finding patched · 31s',
+        duration: '31s',
+        detail: 'review finding patched',
       },
       {
         text: 'Merge the pull request once CI checks and the code review panel turn green.',
         repo: 'aerial-config',
         prLabel: 'PR #412 ↗',
-        detail: 'checks green · merged · 49s',
+        duration: '49s',
+        detail: 'checks green · merged',
       },
       {
         text: 'Live-reload the updated wake policy across the cluster via Flux CD.',
-        detail: 'Flux CD synced · 18s',
+        duration: '18s',
+        detail: 'Flux CD synced',
       },
     ],
-    quote: 'Review finding patched and CI is green — Flux CD synced the new policy.',
     stackBadges: ['GitOps PR', 'roborev', 'GitHub Actions', 'Flux CD'],
     reply:
       'Updated #ops to stay silent unless mentioned or triggered by a production alert. Patched the threaded-alert fallback caught in review and rolled out the policy with a zero-restart Flux CD reload.',
@@ -156,34 +168,38 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     steps: [
       {
         text: 'Split the backend API, Postgres 19 schema, and dark-mode UI across parallel workers.',
-        detail: '3 parallel workers · 18s',
+        duration: '18s',
+        detail: '3 parallel workers',
       },
       {
         text: 'Run pre-PR audits and open pull requests for each component.',
         repo: 'aerial',
         prLabel: 'PR #418 ↗',
-        detail: 'pre-PR audits passed · 1m 14s',
+        duration: '1m 14s',
+        detail: 'pre-PR audits passed',
       },
       {
         text: 'Patch a migration ordering failure caught in CI and re-verify the build.',
         repo: 'aerial',
         tag: 'auto-fixed',
-        detail: 'migration order fixed · 1m 32s',
+        duration: '1m 32s',
+        detail: 'migration order fixed',
       },
       {
         text: 'Build and publish the container image after code review passes.',
         repo: 'aerial',
         prLabel: 'PR #419 ↗',
-        detail: 'merged & image built · 2m 20s',
+        duration: '2m 20s',
+        detail: 'merged & image built',
       },
       {
         text: 'Wire OpenTelemetry metrics and expose the service on the LAN gateway.',
         repo: 'aerial-config',
         prLabel: 'PR #420 ↗',
-        detail: 'merged & synced · 1m 18s',
+        duration: '1m 18s',
+        detail: 'merged & synced',
       },
     ],
-    quote: 'All 3 pull requests merged — Flux CD reconciled the new service.',
     stackBadges: ['Restate DAG', 'Postgres 19', 'roborev', 'Flux CD'],
     reply:
       'Your bookmark tracker is live on the LAN gateway with full-text search, Postgres 19 storage, and a dark-mode UI. All 3 pull requests merged and Grafana metrics are streaming.',
@@ -201,30 +217,34 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     steps: [
       {
         text: 'Query metrics, logs, and traces over MCP around the midnight backup window.',
-        detail: 'telemetry queried · 14s',
+        duration: '14s',
+        detail: 'telemetry queried',
       },
       {
         text: 'Correlate backup table locks with connection pool saturation in active requests.',
-        detail: 'root cause isolated · 22s',
+        duration: '22s',
+        detail: 'root cause isolated',
       },
       {
         text: 'Write a regression test reproducing the connection pool timeout.',
         repo: 'aerial',
-        detail: 'regression test added · 36s',
+        duration: '36s',
+        detail: 'regression test added',
       },
       {
         text: 'Isolate backup connections in a pull request and pass automated code review.',
         repo: 'aerial',
         tag: 'verified',
         prLabel: 'PR #425 ↗',
-        detail: 'review green · merged · 1m 12s',
+        duration: '1m 12s',
+        detail: 'review green · merged',
       },
       {
         text: 'Roll out the patched service via Flux CD and verify latency recovers.',
-        detail: 'Flux CD rolled out · p95 < 400ms · 44s',
+        duration: '44s',
+        detail: 'Flux CD rolled out · p95 < 400ms',
       },
     ],
-    quote: 'Patched build deployed — voice p95 latency dropped back under 400ms.',
     stackBadges: ['Victoria Stack + MCP', 'OpenTelemetry', 'roborev', 'Flux CD'],
     reply:
       'Midnight backup table locks were saturating the shared connection pool and stalling voice turns. Isolated backup queries onto a dedicated pool, verified the fix with a regression test, and voice p95 latency is back under 400ms.',
@@ -242,30 +262,34 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     steps: [
       {
         text: 'Spin up clean-room A/B sandboxes with fresh disposable Postgres, NATS, and Restate instances.',
-        detail: 'sandboxes provisioned · 42s',
+        duration: '42s',
+        detail: 'sandboxes provisioned',
       },
       {
         text: 'Compile each generated service and run black-box chaos suites across Pulse, Forge, and Crucible.',
-        detail: '3 chaos suites passed · 2m 48s',
+        duration: '2m 48s',
+        detail: '3 chaos suites passed',
       },
       {
         text: 'Cluster cross-engine failures into concrete gaps and draft a focused skill update on an isolated branch.',
         repo: 'aerial',
-        detail: 'skill branch drafted · 1m 10s',
+        duration: '1m 10s',
+        detail: 'skill branch drafted',
       },
       {
         text: 'Re-benchmark the candidate across Claude Code, Codex, Google Antigravity, and Muse Code.',
         tag: 'verified',
-        detail: '4 engines benchmarked · 2m 54s',
+        duration: '2m 54s',
+        detail: '4 engines benchmarked',
       },
       {
         text: 'Confirm it advances the multi-engine Pareto frontier and open a pull request with trial artifacts.',
         repo: 'aerial',
         prLabel: 'PR #431 ↗',
-        detail: 'Pareto frontier advanced · 41s',
+        duration: '41s',
+        detail: 'Pareto frontier advanced',
       },
     ],
-    quote: '3-round sweep complete — candidate advanced the multi-engine Pareto frontier with zero regressions.',
     stackBadges: ['RRSI', 'Chaos Suites', '4 Engines', 'GitOps PR'],
     reply:
       'Completed the 3-round RRSI eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
@@ -387,9 +411,14 @@ export function UseCaseGallery() {
                 <span className="usecase-agent-badge">AGENT</span>
               </div>
               <div className="usecase-embed-card">
-                <div className="usecase-embed-title-row">
-                  <CircleCheckIcon className="usecase-embed-header-icon" />
-                  <span className="usecase-embed-title">{activeScenario.cardTitle}</span>
+                <div className="usecase-embed-header">
+                  <div className="usecase-embed-title-row">
+                    <CircleCheckIcon className="usecase-embed-header-icon" />
+                    <span className="usecase-embed-title">{activeScenario.cardTitle}</span>
+                  </div>
+                  <div className="usecase-embed-status">
+                    Done · {activeScenario.steps.length} of {activeScenario.steps.length} completed
+                  </div>
                 </div>
 
                 <ul className="usecase-checklist">
@@ -413,6 +442,9 @@ export function UseCaseGallery() {
                           {step.tag ? (
                             <span className="usecase-step-tag">{step.tag}</span>
                           ) : null}
+                          {step.duration ? (
+                            <span className="usecase-step-duration"> · {step.duration}</span>
+                          ) : null}
                         </span>
                         {step.prLabel ? (
                           <span className="usecase-step-pr">{step.prLabel}</span>
@@ -425,15 +457,8 @@ export function UseCaseGallery() {
                   ))}
                 </ul>
 
-                <blockquote className="usecase-embed-quote">
-                  {activeScenario.quote}
-                </blockquote>
-
                 <div className="usecase-embed-footer">
-                  <span className="usecase-embed-count">
-                    {activeScenario.steps.length} of {activeScenario.steps.length} done · Duration{' '}
-                    {activeScenario.duration}
-                  </span>
+                  <span className="usecase-embed-count">Duration {activeScenario.duration}</span>
                   <div className="usecase-embed-badges">
                     {activeScenario.stackBadges.map((badge, idx) => (
                       <span key={idx} className="usecase-stack-badge">

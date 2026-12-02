@@ -1104,12 +1104,24 @@ a:hover {
   gap: 0.9rem;
 }
 
+.usecase-embed-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-bottom: 0.65rem;
+  border-bottom: 1px solid var(--ae-border);
+}
+
 .usecase-embed-title-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  padding-bottom: 0.65rem;
-  border-bottom: 1px solid var(--ae-border);
+}
+
+.usecase-embed-status {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.75rem;
+  color: var(--ae-ink-muted);
 }
 
 .usecase-embed-header-icon {
@@ -1227,21 +1239,17 @@ a:hover {
   white-space: nowrap;
 }
 
+.usecase-step-duration {
+  font-style: italic;
+  color: var(--ae-ink-muted);
+  white-space: nowrap;
+}
+
 .usecase-step-subline {
-  padding-left: 1.55rem;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.75rem;
   line-height: 1.4;
   color: var(--ae-ink-muted);
-}
-
-.usecase-embed-quote {
-  margin: 0;
-  padding: 0.45rem 0.85rem;
-  border-left: 3px solid var(--ae-border);
-  color: var(--ae-ink-muted);
-  font-size: 0.84375rem;
-  line-height: 1.5;
 }
 
 .usecase-embed-footer {
