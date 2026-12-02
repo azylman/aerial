@@ -227,7 +227,7 @@ func runDeliverReportCase(t *testing.T, tc deliverReportCase) {
 			delete(recordings, id)
 		}),
 	}
-	cfg := &config.Config{BrainURL: srv.URL, GeminiAPIKey: "k", GeminiFallbackModel: "gemini-2.5-flash", DefaultDiscordChannel: "prospera"}
+	cfg := &config.Config{BrainURL: srv.URL, GeminiAPIKey: "k", GeminiFallbackModel: "gemini-3.5-flash-lite", DefaultDiscordChannel: "prospera"}
 	obj := NewProsperaReport(NewReporter(fakes.StaticConfig{Cfg: cfg}, st, &fakes.FakeTwilio{}, opts...))
 	req := DeliverReportRequest{CallID: tc.reqCallID}
 
@@ -380,7 +380,7 @@ func runDeliverReportFaultCase(t *testing.T, tc deliverReportFaultCase) {
 	if tc.nilStore {
 		reporterStore = nil
 	}
-	cfg := &config.Config{BrainURL: srv.URL, GeminiAPIKey: "k", GeminiFallbackModel: "gemini-2.5-flash", DefaultDiscordChannel: "prospera"}
+	cfg := &config.Config{BrainURL: srv.URL, GeminiAPIKey: "k", GeminiFallbackModel: "gemini-3.5-flash-lite", DefaultDiscordChannel: "prospera"}
 	obj := NewProsperaReport(NewReporter(fakes.StaticConfig{Cfg: cfg}, reporterStore, &fakes.FakeTwilio{}, opts...))
 	req := DeliverReportRequest{}
 
