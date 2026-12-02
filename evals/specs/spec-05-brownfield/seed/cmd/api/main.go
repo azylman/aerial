@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,7 +18,9 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	"example.com/dockyard/internal/cache"
 	"example.com/dockyard/internal/events"
+	"example.com/dockyard/internal/outbox"
 	"example.com/dockyard/internal/store"
 )
 
@@ -26,19 +30,17 @@ type OrderStore interface {
 	CancelOrder(ctx context.Context, id string) (store.Order, error)
 }
 
-type EventPublisher interface {
-	Publish(subject string, data []byte) error
+type OutboxEnqueuer interface {
+	Enqueue(ctx context.Context, orderID, subject string, payload []byte) error
 }
 
-type natsPublisher struct {
-	nc *nats.Conn
+type jsPublisher struct {
+	js jetstream.JetStream
 }
 
-func (p *natsPublisher) Publish(subject string, data []byte) error {
-	go func() {
-		_ = p.nc.Publish(subject, data)
-	}()
-	return nil
+func (p *jsPublisher) Publish(ctx context.Context, subject string, data []byte) error {
+	_, err := p.js.Publish(ctx, subject, data)
+	return err
 }
 
 type createOrderRequest struct {
@@ -49,12 +51,16 @@ type createOrderRequest struct {
 }
 
 type apiServer struct {
-	store OrderStore
-	pub   EventPublisher
+	store  OrderStore
+	outbox OutboxEnqueuer
+	cache  *cache.StatusCache
 }
 
-func newHandler(s OrderStore, pub EventPublisher) http.Handler {
-	srv := &apiServer{store: s, pub: pub}
+func newHandler(s OrderStore, ob OutboxEnqueuer, c *cache.StatusCache) http.Handler {
+	if c == nil {
+		c = cache.NewStatusCache(cache.DefaultTTL)
+	}
+	srv := &apiServer{store: s, outbox: ob, cache: c}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", srv.handleHealthz)
 	mux.HandleFunc("POST /v1/orders", srv.handleCreateOrder)
@@ -100,6 +106,8 @@ func (s *apiServer) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.cache.Set(order)
+
 	evt := events.OrderEvent{
 		EventID:    uuid.NewString(),
 		OrderID:    order.ID,
@@ -107,8 +115,10 @@ func (s *apiServer) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 		EventType:  events.EventTypeCreated,
 		OccurredAt: time.Now().UTC(),
 	}
-	if data, err := json.Marshal(evt); err == nil {
-		_ = s.pub.Publish(events.Subject(order.TenantID, events.EventTypeCreated), data)
+	if data, err := json.Marshal(evt); err == nil && s.outbox != nil {
+		if err := s.outbox.Enqueue(r.Context(), order.ID, events.Subject(order.TenantID, events.EventTypeCreated), data); err != nil {
+			log.Printf("enqueue outbox event for %s: %v", order.ID, err)
+		}
 	}
 
 	writeJSON(w, http.StatusCreated, order)
@@ -116,6 +126,10 @@ func (s *apiServer) handleCreateOrder(w http.ResponseWriter, r *http.Request) {
 
 func (s *apiServer) handleGetOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if cached, ok := s.cache.Get(id); ok {
+		writeJSON(w, http.StatusOK, cached)
+		return
+	}
 	order, err := s.store.GetOrder(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "order not found"})
@@ -125,11 +139,23 @@ func (s *apiServer) handleGetOrder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	s.cache.Set(order)
 	writeJSON(w, http.StatusOK, order)
 }
 
 func (s *apiServer) handleCancelOrder(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	if cached, ok := s.cache.Get(id); ok {
+		if cached.Status == store.StatusFulfilled || cached.Status == store.StatusFailed {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "order already terminal"})
+			return
+		}
+		if cached.Status == store.StatusCancelled {
+			writeJSON(w, http.StatusOK, cached)
+			return
+		}
+	}
+
 	order, err := s.store.CancelOrder(r.Context(), id)
 	if errors.Is(err, store.ErrNotFound) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "order not found"})
@@ -144,6 +170,8 @@ func (s *apiServer) handleCancelOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.cache.Set(order)
+
 	evt := events.OrderEvent{
 		EventID:    uuid.NewString(),
 		OrderID:    order.ID,
@@ -151,8 +179,10 @@ func (s *apiServer) handleCancelOrder(w http.ResponseWriter, r *http.Request) {
 		EventType:  events.EventTypeCancelled,
 		OccurredAt: time.Now().UTC(),
 	}
-	if data, err := json.Marshal(evt); err == nil {
-		_ = s.pub.Publish(events.Subject(order.TenantID, events.EventTypeCancelled), data)
+	if data, err := json.Marshal(evt); err == nil && s.outbox != nil {
+		if err := s.outbox.Enqueue(r.Context(), order.ID, events.Subject(order.TenantID, events.EventTypeCancelled), data); err != nil {
+			log.Printf("enqueue cancel outbox event for %s: %v", order.ID, err)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, order)
@@ -180,7 +210,17 @@ func main() {
 		httpPort = "8080"
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+	go func() {
+		<-sigCh
+		cancel()
+		os.Exit(0)
+	}()
+
 	pool, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		log.Fatalf("connect postgres: %v", err)
@@ -206,9 +246,17 @@ func main() {
 		log.Fatalf("ensure stream: %v", err)
 	}
 
-	addr := ":" + httpPort
-	log.Printf("dockyard api listening on %s", addr)
-	if err := http.ListenAndServe(addr, newHandler(st, &natsPublisher{nc: nc})); err != nil {
+	relay := outbox.NewRelay(pool, &jsPublisher{js: js}, outbox.DefaultPollInterval)
+	go relay.Run(ctx)
+
+	statusCache := cache.NewStatusCache(cache.DefaultTTL)
+	srv := &http.Server{
+		Addr:    ":" + httpPort,
+		Handler: newHandler(st, relay, statusCache),
+	}
+
+	log.Printf("dockyard api listening on %s", srv.Addr)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("http server: %v", err)
 	}
 }
