@@ -940,3 +940,79 @@ func TestHasStandalonePR(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachChunkPR_DeployRemediationCounter(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		chunks    []model.VanadisChunk
+		req       AttachChunkPRRequest
+		wantCount int
+	}{
+		{
+			name: "pr chunk swap from deploy_failed initializes counter to 1",
+			chunks: []model.VanadisChunk{
+				{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "deploy_failed", PRNumber: 50, Title: "T", Instructions: "I", HeadSHA: "old-h", CIChecks: map[string]string{"ci": "passed"}},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 1,
+		},
+		{
+			name: "pr chunk swap from deploy_failed increments existing counter",
+			chunks: []model.VanadisChunk{
+				{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "deploy_failed", PRNumber: 50, Title: "T", Instructions: "I", DeployRemediationCount: 2},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 3,
+		},
+		{
+			name: "same pr reattach on deploy_failed does not increment counter",
+			chunks: []model.VanadisChunk{
+				{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "deploy_failed", PRNumber: 101, Title: "T", Instructions: "I", DeployRemediationCount: 2},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 2,
+		},
+		{
+			name: "action chunk standard swap from deploy_failed increments counter",
+			chunks: []model.VanadisChunk{
+				{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", Status: "deploy_failed", PRNumber: 50, Title: "T", Instructions: "I", DeployRemediationCount: 1},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 2,
+		},
+		{
+			name: "action chunk donor swap from deploy_failed preserves and increments counter",
+			chunks: []model.VanadisChunk{
+				{ID: "c-donor", BuildID: "b-donor", Mode: "pr", Repo: "aerial", Status: "completed", PRNumber: 101, Title: "D", Instructions: "I", CIChecks: map[string]string{"ci": "passed"}},
+				{ID: "c1", BuildID: "b1", Mode: "action", Repo: "aerial", Status: "deploy_failed", PRNumber: 50, Title: "T", Instructions: "I", DeployRemediationCount: 2},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 3,
+		},
+		{
+			name: "pr chunk donor hydration preserves existing counter when donor lacks one",
+			chunks: []model.VanadisChunk{
+				{ID: "c-donor", BuildID: "b-donor", Mode: "pr", Repo: "aerial", Status: "completed", PRNumber: 101, Title: "D", Instructions: "I", CIChecks: map[string]string{"ci": "passed"}},
+				{ID: "c1", BuildID: "b1", Mode: "pr", Repo: "aerial", Status: "pr_opened", PRNumber: 50, Title: "T", Instructions: "I", DeployRemediationCount: 2},
+			},
+			req:       AttachChunkPRRequest{ChunkID: "c1", Repo: "aerial", PRNumber: 101},
+			wantCount: 2,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := openStore(t)
+			builds := []model.VanadisBuild{paBuild("b1", "thread-1", "running"), paBuild("b-donor", "thread-d", "running")}
+			seed(t, pool, builds, tc.chunks)
+			if _, _, _, err := st.AttachChunkPR(context.Background(), tc.req); err != nil {
+				t.Fatalf("AttachChunkPR: %v", err)
+			}
+			got := loadChunk(t, pool, "c1")
+			if got.DeployRemediationCount != tc.wantCount {
+				t.Errorf("DeployRemediationCount = %d, want %d", got.DeployRemediationCount, tc.wantCount)
+			}
+		})
+	}
+}

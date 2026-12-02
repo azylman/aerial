@@ -170,10 +170,13 @@ func TestPostgresVanadisStore_PRRecoveryHeadUpdates(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", PRNumber: 12, Status: "failed", HeadSHA: "h1"}, {ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", PRNumber: 13, Status: "failed", HeadSHA: "h1"}}
+			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", PRNumber: 12, Status: "failed", HeadSHA: "h1", DeployRemediationCount: 2}, {ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", PRNumber: 13, Status: "failed", HeadSHA: "h1"}}
 			st, pool := rcOpen(t, "failed", chunks, "")
 			if err := st.recoverFailedPR(rcVerified(true), "c1", "h2"); err != nil {
 				t.Fatal(err)
+			}
+			if got := loadChunk(t, pool, "c1").DeployRemediationCount; got != 2 {
+				t.Fatalf("DeployRemediationCount after recovery = %d, want 2", got)
 			}
 			rcSetStatus(t, pool, "c1", tc.nextStatus)
 			err := st.recoverFailedPR(rcVerified(true), "c1", "h3")

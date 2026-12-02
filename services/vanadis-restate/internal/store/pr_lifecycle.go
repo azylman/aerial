@@ -518,7 +518,7 @@ func (s *Store) ResetPRCheckState(ctx context.Context, chunkID, headSHA, mergeSH
 SET ci_checks = CASE
         WHEN COALESCE(ci_checks->>'_merge_sha', '') = $3
             THEN jsonb_strip_nulls((COALESCE(ci_checks, '{}'::jsonb) - '_merge_queue') || jsonb_build_object('_head_sha', COALESCE(NULLIF($2::text, ''), NULLIF(ci_checks->>'_head_sha', '')), '_merge_sha', NULLIF($3::text, '')))
-        ELSE jsonb_strip_nulls(jsonb_build_object('_head_sha', COALESCE(NULLIF($2::text, ''), NULLIF(ci_checks->>'_head_sha', '')), '_merge_sha', NULLIF($3::text, '')))
+        ELSE jsonb_strip_nulls(jsonb_build_object('_head_sha', COALESCE(NULLIF($2::text, ''), NULLIF(ci_checks->>'_head_sha', '')), '_merge_sha', NULLIF($3::text, ''), '_deploy_remediations', NULLIF(ci_checks->>'_deploy_remediations', '')))
     END,
     banner = '',
     updated_at = CURRENT_TIMESTAMP
@@ -535,8 +535,8 @@ WHERE id = $1 AND status NOT IN ('completed', 'cancelled') AND (status != 'faile
 	const syncQ = `UPDATE vanadis_chunks AS c
 SET ci_checks = CASE
         WHEN $2 != '' AND LOWER(COALESCE(c.ci_checks->>'_head_sha', '')) = LOWER($2) THEN c.ci_checks - '_merge_sha'
-        WHEN $2 != '' THEN jsonb_strip_nulls(jsonb_build_object('_head_sha', $2::text, '_merge_queue', NULLIF(c.ci_checks->>'_merge_queue', '')))
-        ELSE '{}'::jsonb
+        WHEN $2 != '' THEN jsonb_strip_nulls(jsonb_build_object('_head_sha', $2::text, '_merge_queue', NULLIF(c.ci_checks->>'_merge_queue', ''), '_deploy_remediations', NULLIF(c.ci_checks->>'_deploy_remediations', '')))
+        ELSE jsonb_strip_nulls(jsonb_build_object('_deploy_remediations', NULLIF(c.ci_checks->>'_deploy_remediations', '')))
     END,
     banner = '',
     status = CASE WHEN c.status IN ('ci_failed', 'conflict') THEN 'pr_opened' ELSE c.status END,

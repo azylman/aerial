@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -161,6 +162,9 @@ func seedChunk(t *testing.T, pool *pgxpool.Pool, c model.VanadisChunk) {
 		if v != "" {
 			checks[k] = v
 		}
+	}
+	if c.DeployRemediationCount > 0 {
+		checks["_deploy_remediations"] = strconv.Itoa(c.DeployRemediationCount)
 	}
 	rawChecks, err := json.Marshal(checks)
 	if err != nil {
