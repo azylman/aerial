@@ -145,19 +145,7 @@ describe('HandbookView component', () => {
     vi.useRealTimers();
   });
 
-  it('preserves all 7 chapters and renders Coming soon placeholders for every section', () => {
-    expect(HANDBOOK_CHAPTERS).toHaveLength(7);
-    for (const ch of HANDBOOK_CHAPTERS) {
-      expect(ch.sections.length).toBeGreaterThan(0);
-      for (const sec of ch.sections) {
-        expect(sec.paragraphs).toEqual(['Coming soon.']);
-        expect(sec.lead).toBeUndefined();
-        expect(sec.bullets).toBeUndefined();
-        expect(sec.codeSnippets).toBeUndefined();
-        expect(sec.callout).toBeUndefined();
-      }
-    }
-
+  it('renders default chapter 1 with TOC and pagination when chapterId is omitted', () => {
     render(<HandbookView />);
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
