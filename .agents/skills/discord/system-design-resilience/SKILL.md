@@ -19,6 +19,8 @@ Load only the reference matching the subsystem you are designing or modifying:
 - **NATS JetStream & Core NATS** (streams, pull consumers, settlement, recovery, dedup): read [`references/nats-jetstream.md`](references/nats-jetstream.md)
 - **Restate Go SDK & Virtual Objects** (replay determinism, `restate.Run`, lock hygiene, 409/412 codes, timeouts, versioning): read [`references/restate-workflows.md`](references/restate-workflows.md)
 
+- **Webhook delivery, graceful SIGTERM drain, retry timing, error-class matrix, poison-message settlement, multi-replica locking, and crash-recovery SLAs** (applies even without Restate): read [`references/delivery-and-lifecycle.md`](references/delivery-and-lifecycle.md). Always read it when building a multi-replica service with an outbox, a JetStream consumer, or timeouts, and exercise those behaviors against the real binary before finishing.
+
 ---
 
 ## 1. Primitive Selection Matrix
