@@ -61,3 +61,14 @@ Every message must reach exactly one settlement, on every path including panics 
 - Run the service as separate OS processes (two replicas on different ports against the same Postgres/NATS) in your own smoke test, and exercise SIGTERM, SIGKILL, poison messages and a hung webhook receiver at least once before finishing. Unit tests of pure functions do not catch lifecycle bugs.
 - Check `/healthz` flips to 200 only after every component that serves traffic is actually running, and that a second replica starting against the same durable consumer name does not fail with "already bound" — use a shared named durable pull consumer (create-or-update, not create-exclusive) so replicas compete safely.
 - If a dependency (e.g. Restate) cannot be exercised end-to-end in your environment, do not make it load-bearing; prefer the design whose crash, drain, and retry behavior you have demonstrated.
+
+## 8. Requirement-to-behavior traceability (final pass)
+
+Most remaining failures are requirements that were read but never mapped to a mechanism or a test.
+
+- Before coding, extract every concrete number, status code, field name, ordering rule, and "must/never" sentence from the task into a list (e.g. "exits in N seconds", "recovers in N seconds", "terminal code X is attempted once", "canary completes in N seconds"). Beside each, write the exact code path that enforces it and the test that proves it. Any line without both is unfinished.
+- Budgets compound: a recovery SLA must exceed neither lease length + scan interval + one attempt timeout; choose each component at a fraction of the SLA (rule of thumb: sum of worst cases <= half the SLA).
+- Idempotent re-submission and concurrent conflicting mutations (duplicate create with same key, cancel racing a transition, update with stale version) must return the documented status and leave state unchanged; test both orderings.
+- Cancellation/terminal states are sticky: late events, retries, or redelivered messages for a finished entity must be acked and ignored, never resurrect it or emit another effect.
+- Errors during startup (missing stream, DB not ready, migration lag) must retry with backoff while reporting not-ready, not crash-loop or silently run half-initialized.
+- Re-run the full smoke test after the last code edit; a fix for one item commonly regresses another (e.g. a shorter AckWait breaks slow handlers that lack heartbeats).
