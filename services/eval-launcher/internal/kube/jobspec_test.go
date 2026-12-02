@@ -344,3 +344,54 @@ func TestBuildEvalJob_ValidationErrors(t *testing.T) {
 		t.Fatalf("expected error for codex with empty CodexHostPath")
 	}
 }
+
+func TestBuildEvalJob_SeedDirAndPromptFile(t *testing.T) {
+	t.Parallel()
+
+	t.Run("omitted when empty", func(t *testing.T) {
+		t.Parallel()
+		job, err := kube.BuildEvalJob(testTemplateConfig(), claudeGraderRequest())
+		if err != nil {
+			t.Fatalf("BuildEvalJob() error: %v", err)
+		}
+		args := job.Spec.Template.Spec.Containers[0].Args
+		if slices.Contains(args, "--seed-dir") {
+			t.Fatalf("did not expect --seed-dir when SeedDir is empty: %v", args)
+		}
+		if slices.Contains(args, "--prompt-file") {
+			t.Fatalf("did not expect --prompt-file when PromptFile is empty: %v", args)
+		}
+	})
+
+	t.Run("emitted with /share/aerial prefix when set", func(t *testing.T) {
+		t.Parallel()
+		req := model.RunRequest{
+			RunID:          "dockyard-claude-01",
+			Engine:         "claude",
+			Mode:           "treatment",
+			Spec:           "evals/specs/spec-05-brownfield/requirements.md",
+			SeedDir:        "evals/specs/spec-05-brownfield/seed",
+			PromptFile:     "evals/specs/spec-05-brownfield/prompt.md",
+			Grader:         "dockyard-chaos",
+			TimeoutSeconds: 1800,
+		}
+		job, err := kube.BuildEvalJob(testTemplateConfig(), req)
+		if err != nil {
+			t.Fatalf("BuildEvalJob() error: %v", err)
+		}
+		args := job.Spec.Template.Spec.Containers[0].Args
+		assertFlagValue(t, args, "--seed-dir", "/share/aerial/evals/specs/spec-05-brownfield/seed")
+		assertFlagValue(t, args, "--prompt-file", "/share/aerial/evals/specs/spec-05-brownfield/prompt.md")
+	})
+}
+
+func assertFlagValue(t *testing.T, args []string, flag, want string) {
+	t.Helper()
+	idx := slices.Index(args, flag)
+	if idx < 0 || idx+1 >= len(args) {
+		t.Fatalf("expected %s %s in args, got %v", flag, want, args)
+	}
+	if args[idx+1] != want {
+		t.Fatalf("%s = %q, want %q", flag, args[idx+1], want)
+	}
+}
