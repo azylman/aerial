@@ -1618,6 +1618,17 @@ a:hover {
   gap: 1.75rem;
 }
 
+.skill-eval-rrsi-link {
+  color: var(--ae-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+}
+
+.skill-eval-rrsi-link:hover {
+  opacity: 0.85;
+}
+
 .skill-eval-stages-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

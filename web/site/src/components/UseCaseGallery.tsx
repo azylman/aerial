@@ -231,14 +231,14 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
   },
   {
     id: 'refine-skill-evals',
-    pill: 'Refine a Skill with Chaos Evals',
+    pill: 'Evolve a Skill with RRSI',
     kind: 'platform',
-    channel: '#dev · Skill Eval Refinement Loop',
-    cardTitle: 'Skill Eval Refinement Loop',
+    channel: '#dev · RRSI Skill Evolution Loop',
+    cardTitle: 'RRSI Skill Evolution Loop',
     duration: '8m 15s',
     category: 'Cross-Pillar · Agent + Factory + Platform',
     prompt:
-      'Run a 3-round eval sweep to tighten our system design skill across all 4 engines and open a PR if a candidate wins.',
+      'Run a 3-round RRSI eval sweep to evolve our system design skill across all 4 engines and open a PR if a candidate wins.',
     steps: [
       {
         text: 'Spin up clean-room A/B sandboxes with fresh disposable Postgres, NATS, and Restate instances.',
@@ -266,9 +266,9 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
       },
     ],
     quote: '3-round sweep complete — candidate advanced the multi-engine Pareto frontier with zero regressions.',
-    stackBadges: ['Clean-Room A/B', 'Chaos Suites', '4 Engines', 'GitOps PR'],
+    stackBadges: ['RRSI', 'Chaos Suites', '4 Engines', 'GitOps PR'],
     reply:
-      'Completed the 3-round chaos eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
+      'Completed the 3-round RRSI eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
   },
 ];
 

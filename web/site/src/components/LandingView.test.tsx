@@ -164,6 +164,11 @@ describe('SkillEvalSection Component', () => {
       expect(card.textContent).toContain(suite.description);
     }
 
+    const rrsiLink = screen.getByTestId('skill-eval-rrsi-link');
+    expect(rrsiLink.getAttribute('href')).toBe('https://github.com/google-research/rrsi');
+    expect(rrsiLink.getAttribute('target')).toBe('_blank');
+    expect(rrsiLink.getAttribute('rel')).toBe('noopener noreferrer');
+
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
     expect(docsLinks).toHaveLength(0);
   });

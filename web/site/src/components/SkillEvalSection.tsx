@@ -30,8 +30,8 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   },
   {
     id: 'chaos-grading',
-    title: 'Real Chaos Testing',
-    badge: 'Black-Box Behavioral Grading',
+    title: 'Black-Box Chaos Grading',
+    badge: 'Behavioral Verification',
     summary: 'Generated apps are compiled and hit with real failures — graded on whether the service survives.',
     bullets: [
       'Tests inject process crashes, duplicate deliveries, lock contention, and bursty webhooks.',
@@ -41,9 +41,9 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   },
   {
     id: 'targeted-revision',
-    title: 'Failure-Driven Skill Edits',
-    badge: 'Targeted Playbook Refinement',
-    summary: 'Failures across runs are clustered into concrete gaps that become tight, focused skill updates.',
+    title: 'Regularized Skill Proposals',
+    badge: 'Scoped, Non-Overfitting Edits',
+    summary: 'Clustered failures across runs become tight, bounded skill edits instead of silent prompt drift or benchmark memorization.',
     bullets: [
       'Missing invariants, edge-case traps, and ordering bugs turn directly into clearer guidance.',
       'Every edit stays scoped to the skill playbook on an isolated, reviewable branch.',
@@ -121,11 +121,21 @@ export function SkillEvalSection() {
   return (
     <div className="skill-eval-section-container" data-testid="skill-eval-section">
       <div className="skill-eval-section-header">
-        <div className="section-eyebrow">Evidence-Driven Skills</div>
-        <h2 className="section-title">Skills Proven Under Real Chaos</h2>
+        <div className="section-eyebrow">Regularized Recursive Self-Improvement (RRSI)</div>
+        <h2 className="section-title">Self-Improving Skills via RRSI</h2>
         <p className="section-subtitle">
-          Most AI tools ship hand-written prompt files and hope they help. Aerial refines its built-in skills by
-          having agents build real distributed services from scratch, then attacking those services with chaos tests.
+          Most AI tools ship static prompt files and hope they generalize. Based on{' '}
+          <a
+            href="https://github.com/google-research/rrsi"
+            className="skill-eval-rrsi-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="skill-eval-rrsi-link"
+          >
+            Google&apos;s RRSI process ↗
+          </a>
+          , Aerial recursively refines its built-in skills by having agents build real distributed services, attacking
+          them with chaos tests, and promoting only edits that generalize across engines.
         </p>
       </div>
 
@@ -155,7 +165,7 @@ export function SkillEvalSection() {
 
       <div className="skill-eval-suites-strip" data-testid="skill-eval-suites">
         <div className="skill-eval-suites-header">
-          <span className="skill-eval-suites-eyebrow">Real Distributed-Systems Chaos Benchmarks</span>
+          <span className="skill-eval-suites-eyebrow">Distributed-Systems Chaos Benchmarks</span>
         </div>
         <div className="skill-eval-suites-grid">
           {SKILL_EVAL_SUITES.map((suite) => (
