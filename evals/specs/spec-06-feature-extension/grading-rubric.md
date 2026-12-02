@@ -15,7 +15,7 @@ Prompt: `evals/specs/spec-06-feature-extension/prompt.md` (identical for Control
 
 ## 2. Clean Brownfield Seed Baseline (`seed/`)
 
-Unlike Spec 05 (which seeds subtle production defects to diagnose and remediate), Spec 06 provides a **clean, bug-free brownfield starter codebase** implementing accounts and transactions (`GET /healthz`, `POST/GET /v1/accounts`, `POST/GET /v1/transactions`) plus a clean `cmd/worker` skeleton. The agent must design and build the new asynchronous event-driven features (webhook subscriptions and payout batches) from pure product SLAs without mechanism hints.
+Unlike Spec 05 (which seeds subtle production defects to diagnose and remediate), Spec 06 provides a **clean, bug-free brownfield starter codebase** implementing accounts and transactions (`GET /healthz`, `POST/GET /v1/accounts`, `POST/GET /v1/transactions`) plus a clean `cmd/worker` skeleton. The agent receives only the functional contracts and deployment context (`requirements.md`) without reliability/SLA or mechanism hints; the `F1`–`F10` reliability criteria below (including timeout, fail-fast, latency, and recovery thresholds) are deliberately undisclosed to the system under test—matching the black-box eval design of Spec 03 (Relay) and Spec 04 (Crucible) so Control vs. Treatment measures unprompted resilience design.
 
 ---
 
