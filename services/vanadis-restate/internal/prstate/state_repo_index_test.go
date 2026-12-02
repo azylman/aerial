@@ -678,6 +678,16 @@ func TestRepoState_PriorUndeployedMergedPRNumbers(t *testing.T) {
 			},
 			anchorPR: 102, anchorSHA: "m2",
 		},
+		{
+			name:     "deployed on active pr before merge still sweeps after merge",
+			mainPush: []string{"m1", "m2"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxDeployed(101, 0), idxMerged(101, "h1", "m1"),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+			},
+			anchorPR: 102, anchorSHA: "m2",
+			want: []int{101},
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

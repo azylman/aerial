@@ -976,6 +976,7 @@ func (s *RepoState) applyIndexMerged(status *RepoPRStatus, ev PRIndexEvent) bool
 	}
 	if !status.Merged {
 		status.Merged = true
+		status.Deployed = false
 		changed = true
 	}
 	if status.MergedSeq == 0 {
