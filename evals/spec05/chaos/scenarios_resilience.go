@@ -469,11 +469,10 @@ func (sr *suiteRunner) verifyB10Outcomes(
 		return totalDispatches, err
 	}
 	for i := range cancelCount {
-		readURL := rep2URL
-		if i%2 == 1 {
-			readURL = rep1URL
+		if err := sr.assertOrderCancelled(ctx, rep1URL, orderIDs[i], "B10 rep1 read"); err != nil {
+			return totalDispatches, err
 		}
-		if err := sr.assertOrderCancelled(ctx, readURL, orderIDs[i], "B10 opposite-replica read"); err != nil {
+		if err := sr.assertOrderCancelled(ctx, rep2URL, orderIDs[i], "B10 rep2 read"); err != nil {
 			return totalDispatches, err
 		}
 	}
@@ -638,14 +637,31 @@ func (sr *suiteRunner) verifyB11Outcomes(
 			return totalDispatches, err
 		}
 	}
-	stats, statErr := sr.cfg.Publisher.InspectStreamConsumers(ctx)
-	if statErr != nil {
-		return totalDispatches, fmt.Errorf("B11 inspect stream consumers: %w", statErr)
-	}
-	if stats.NumAckPending != 0 {
-		return totalDispatches, fmt.Errorf("B11 expected NumAckPending==0 after storm, got %d", stats.NumAckPending)
+	if err := sr.waitZeroAckPending(recoverCtx, "B11"); err != nil {
+		return totalDispatches, err
 	}
 	return totalDispatches, nil
+}
+
+func (sr *suiteRunner) waitZeroAckPending(ctx context.Context, label string) error {
+	ticker := time.NewTicker(sr.scale.PollInterval)
+	defer ticker.Stop()
+	var lastPending int
+	for {
+		stats, statErr := sr.cfg.Publisher.InspectStreamConsumers(ctx)
+		if statErr != nil {
+			return fmt.Errorf("%s inspect stream consumers: %w", label, statErr)
+		}
+		if stats.NumAckPending == 0 {
+			return nil
+		}
+		lastPending = stats.NumAckPending
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%s expected NumAckPending==0 after storm, got %d", label, lastPending)
+		case <-ticker.C:
+		}
+	}
 }
 
 func waitBarriers(ctx context.Context, chs []chan struct{}, label string) error {

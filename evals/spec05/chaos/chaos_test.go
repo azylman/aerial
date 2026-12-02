@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -783,17 +784,12 @@ func TestNATSProxyDisconnectReconnect(t *testing.T) {
 
 	// 2. Disconnect drops active connection and rejects new connections immediately.
 	proxy.Disconnect()
-	require.NoError(t, conn1.SetReadDeadline(time.Now().Add(time.Second)))
-	_, err = conn1.Read(buf)
-	require.Error(t, err)
+	requireNonTimeoutReadErr(t, conn1)
 
 	conn2, err := net.DialTimeout("tcp", proxyAddr, time.Second)
-	if err == nil {
-		require.NoError(t, conn2.SetReadDeadline(time.Now().Add(time.Second)))
-		_, readErr := conn2.Read(buf)
-		require.Error(t, readErr)
-		closeQuietly(conn2)
-	}
+	require.NoError(t, err)
+	defer closeQuietly(conn2)
+	requireNonTimeoutReadErr(t, conn2)
 
 	// 3. Reconnect resumes proxying on the same loopback port.
 	proxy.Reconnect()
@@ -850,7 +846,7 @@ func TestCompoundChaosFailureDetection(t *testing.T) {
 			return startFakeReplica(ctx, storeB11), nil
 		},
 		Scale: ScaleConfig{
-			CrashRecoveryMaxWait: 3 * time.Second,
+			CrashRecoveryMaxWait: 300 * time.Millisecond,
 			QuietWindow:          10 * time.Millisecond,
 			PollInterval:         5 * time.Millisecond,
 		},
@@ -888,7 +884,7 @@ func TestCompoundChaosFailureDetection(t *testing.T) {
 	}))
 	defer mismatchSrv.Close()
 	_, err = srB11Pending.verifyB10Outcomes(t.Context(), mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
-	require.ErrorContains(t, err, "B10 opposite-replica read")
+	require.ErrorContains(t, err, "B10 rep1 read")
 	_, err = srB11Pending.verifyB10Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0"}, 1)
 	require.Error(t, err)
 	_, err = srB11Pending.verifyB10Outcomes(cancelledCtx, mismatchSrv.URL, mismatchSrv.URL, []string{"ord-0", "ord-1"}, 1)
@@ -945,17 +941,24 @@ func TestCompoundChaosFailureDetection(t *testing.T) {
 		require.ErrorContains(t, err, "rep2 spawn boom")
 	}
 
-	// NATSProxy handles unreachable upstream cleanly on dial.
+	// NATSProxy handles unreachable upstream cleanly on dial by closing the client connection immediately.
 	unreachableProxy, err := NewNATSProxy("nats://127.0.0.1:1")
 	require.NoError(t, err)
 	defer closeQuietly(unreachableProxy)
 	c, err := net.DialTimeout("tcp", strings.TrimPrefix(unreachableProxy.URL(), "nats://"), time.Second)
-	if err == nil {
-		require.NoError(t, c.SetReadDeadline(time.Now().Add(time.Second)))
-		buf := make([]byte, 1)
-		_, readErr := c.Read(buf)
-		require.Error(t, readErr)
-		closeQuietly(c)
+	require.NoError(t, err)
+	defer closeQuietly(c)
+	requireNonTimeoutReadErr(t, c)
+}
+
+func requireNonTimeoutReadErr(t *testing.T, conn net.Conn) {
+	t.Helper()
+	require.NoError(t, conn.SetReadDeadline(time.Now().Add(time.Second)))
+	buf := make([]byte, 1)
+	_, err := conn.Read(buf)
+	require.Error(t, err)
+	if ne, ok := errors.AsType[net.Error](err); ok {
+		require.Falsef(t, ne.Timeout(), "expected immediate close/reset, got read timeout: %v", err)
 	}
 }
 
