@@ -383,3 +383,152 @@ func TestRepoHandlersHandleImagePromotionLoadFailure(t *testing.T) {
 		})
 	}
 }
+
+func TestRepoHandlersHandleImagePromotion_Sweep(t *testing.T) {
+	t.Parallel()
+	seedMergedRepo := func(deploying101 bool) *RepoState {
+		st := NewRepoState("azylman/aerial")
+		st.RecordMainPushSHA("m1")
+		st.RecordMainPushSHA("s1")
+		st.RecordMainPushSHA("m9")
+		st.ApplyPRIndex(idxActive(101, "h1", "feat-1", 0))
+		st.ApplyPRIndex(idxMerged(101, "h1", "m1"))
+		if deploying101 {
+			st.ApplyPRIndex(idxDeploying(101, "m1", 1))
+		}
+		st.ApplyPRIndex(idxActive(102, "h2", "feat-2", 0))
+		st.ApplyPRIndex(idxClosed(102, "h2"))
+		st.ApplyPRIndex(idxActive(7, "h7", "feat", 0))
+		st.ApplyPRIndex(idxMerged(7, "h7", "s1"))
+		st.ApplyPRIndex(idxActive(109, "h9", "feat-9", 0))
+		st.ApplyPRIndex(idxMerged(109, "h9", "m9"))
+		return st
+	}
+	rolloutForward7 := sentPR{handler: prwire.PRHandlerKustomizationRequested, ev: PREvent{
+		Event: "kustomization_requested", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: "s1", Branch: "feat", TargetID: "t9", Jobs: []string{"eri"},
+		KustomizationRequests: promotionRequests, Facts: []prwire.PRLifecycleEvent{promotionStarted},
+	}}
+	sweepKustForward101 := sentPR{handler: prwire.PRHandlerKustomizationRequested, ev: PREvent{
+		Event: "kustomization_requested", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Branch: "feat-1", Jobs: []string{"eri"},
+		KustomizationRequests: promotionRequests,
+		Facts:                 []prwire.PRLifecycleEvent{{Event: "deploy_started", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-1", MergeSHA: "m1"}},
+	}}
+	sweepImageOnly101 := sentPR{handler: prwire.PRHandlerDeploySuccess, ev: PREvent{
+		Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Branch: "feat-1", JobName: "image-promote", Sweep: true,
+		Facts: []prwire.PRLifecycleEvent{{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-1", MergeSHA: "m1", JobName: "image-promote"}},
+	}}
+	imageOnlyEv := RepoEvent{
+		Repo: "azylman/aerial", HeadSHA: "s1", PRNumber: 7, Branch: "feat", TargetID: "t9", Images: []string{"eri"},
+	}
+	tests := []struct {
+		name     string
+		ev       RepoEvent
+		seed     *RepoState
+		wantSent []sentPR
+	}{
+		{
+			name:     "kustomization promotion sweeps earlier undeployed merged pr and skips closed and later prs",
+			ev:       prPromotion(),
+			seed:     seedMergedRepo(false),
+			wantSent: []sentPR{rolloutForward7, sweepKustForward101},
+		},
+		{
+			name:     "kustomization promotion skips earlier pr already deploying",
+			ev:       prPromotion(),
+			seed:     seedMergedRepo(true),
+			wantSent: []sentPR{rolloutForward7},
+		},
+		{
+			name:     "image-only promotion sweeps earlier undeployed merged pr as deploy success",
+			ev:       imageOnlyEv,
+			seed:     seedMergedRepo(false),
+			wantSent: []sentPR{sweepImageOnly101},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			store.SaveRepo(tc.seed)
+			prs := &fakePRSender{}
+			h := testRepoHandlers(t, store, prs, nil).WithKube(&fakeKube{})
+			_, err := h.HandleImagePromotion(context.Background(), tc.ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantSent, prs.calls)
+		})
+	}
+}
+
+func TestRepoHandlersHandlePRIndex_DeploySweep(t *testing.T) {
+	t.Parallel()
+	seedRepo := func() *RepoState {
+		st := NewRepoState("azylman/aerial")
+		st.RecordMainPushSHA("m1")
+		st.RecordMainPushSHA("m2")
+		st.RecordMainPushSHA("m3")
+		st.ApplyPRIndex(idxActive(101, "h1", "feat-1", 0))
+		st.ApplyPRIndex(idxMerged(101, "h1", "m1"))
+		st.ApplyPRIndex(idxDeploying(101, "m1", 1))
+		st.ApplyPRIndex(idxActive(102, "h2", "feat-2", 0))
+		st.ApplyPRIndex(idxClosed(102, "h2"))
+		st.ApplyPRIndex(idxActive(103, "h3", "feat-3", 0))
+		st.ApplyPRIndex(idxMerged(103, "h3", "m2"))
+		st.ApplyPRIndex(idxActive(104, "h4", "feat-4", 0))
+		st.ApplyPRIndex(idxMerged(104, "h4", "m3"))
+		return st
+	}
+	wantSweep := func(job string) []sentPR {
+		return []sentPR{{
+			handler: prwire.PRHandlerDeploySuccess,
+			ev: PREvent{
+				Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Branch: "feat-1", JobName: job, Sweep: true,
+				Facts: []prwire.PRLifecycleEvent{{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-1", MergeSHA: "m1", JobName: job}},
+			},
+		}}
+	}
+	tests := []struct {
+		name          string
+		ev            PRIndexEvent
+		wantSent      []sentPR
+		want101Deploy bool
+		want101Active bool
+	}{
+		{
+			name:          "deployed index sweeps earlier merged pr and skips closed and later prs",
+			ev:            PRIndexEvent{Repo: "azylman/aerial", PRNumber: 103, MergeSHA: "m2", Lifecycle: IndexDeployed, JobName: "core"},
+			wantSent:      wantSweep("core"),
+			want101Deploy: true,
+		},
+		{
+			name:          "empty job name defaults to deploy-sweep",
+			ev:            PRIndexEvent{Repo: "azylman/aerial", PRNumber: 103, MergeSHA: "m2", Lifecycle: IndexDeployed},
+			wantSent:      wantSweep("deploy-sweep"),
+			want101Deploy: true,
+		},
+		{
+			name:          "git-sync deploy never triggers sweep",
+			ev:            PRIndexEvent{Repo: "azylman/aerial", PRNumber: 103, MergeSHA: "m2", Lifecycle: IndexDeployed, JobName: "git-sync"},
+			want101Active: true,
+		},
+		{
+			name:          "from-sweep index never triggers recursive sweep",
+			ev:            PRIndexEvent{Repo: "azylman/aerial", PRNumber: 103, MergeSHA: "m2", Lifecycle: IndexDeployed, JobName: "core", FromSweep: true},
+			want101Active: true,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			store.SaveRepo(seedRepo())
+			prs := &fakePRSender{}
+			h := testRepoHandlers(t, store, prs, nil)
+			require.NoError(t, h.HandlePRIndex(context.Background(), tc.ev))
+			require.Equal(t, tc.wantSent, prs.calls)
+			st101, ok := loadRepoForTest(t, store).PRStatus(101)
+			require.True(t, ok)
+			require.Equal(t, tc.want101Deploy, st101.Deployed)
+			require.Equal(t, tc.want101Active, st101.Deploying)
+		})
+	}
+}

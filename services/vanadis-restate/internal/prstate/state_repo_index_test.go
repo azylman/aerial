@@ -87,7 +87,8 @@ func TestRepoState_ApplyPRIndex(t *testing.T) {
 		{name: "duplicate deploying changes nothing", seed: []PRIndexEvent{idxDeploying(101, "m1", 1)}, ev: idxDeploying(101, "m1", 1), probeSHA: "m1", wantOpen: []int{101}, wantDeploying: []int{101}, wantPR: 101},
 		{name: "deployed clears deploying", seed: []PRIndexEvent{idxDeploying(101, "m1", 1)}, ev: idxDeployed(101, 1), probeSHA: "m1", wantChanged: true, wantOpen: []int{101}, wantPR: 101},
 		{name: "older generation deployed ignored", seed: []PRIndexEvent{idxDeploying(101, "m1", 2)}, ev: idxDeployed(101, 1), probeSHA: "m1", wantOpen: []int{101}, wantDeploying: []int{101}, wantPR: 101},
-		{name: "deployed without deploying changes nothing", seed: []PRIndexEvent{idxActive(101, "h1", "", 0)}, ev: idxDeployed(101, 1), probeSHA: "h1", wantOpen: []int{101}, wantPR: 101},
+		{name: "deployed without deploying marks deployed", seed: []PRIndexEvent{idxActive(101, "h1", "", 0)}, ev: idxDeployed(101, 1), probeSHA: "h1", wantChanged: true, wantOpen: []int{101}, wantPR: 101},
+		{name: "duplicate deployed changes nothing", seed: []PRIndexEvent{idxActive(101, "h1", "", 0), idxDeployed(101, 1)}, ev: idxDeployed(101, 1), probeSHA: "h1", wantOpen: []int{101}, wantPR: 101},
 		{name: "close drops deploying", seed: []PRIndexEvent{idxDeploying(101, "m1", 1)}, ev: idxClosed(101, ""), probeSHA: "m1", wantChanged: true, wantPR: 101},
 		{name: "repeat close keeps first close", seed: []PRIndexEvent{idxActive(101, "h1", "", 0), idxClosed(101, "h1")}, ev: idxClosed(101, "h1"), probeSHA: "h1", wantPR: 101},
 		{name: "newest claim wins shared sha", seed: []PRIndexEvent{idxActive(101, "s1", "old", 0)}, ev: idxActive(102, "s1", "new", 0), probeSHA: "s1", wantChanged: true, wantOpen: []int{101, 102}, wantPR: 102, wantBranch: "new"},
@@ -197,7 +198,7 @@ func TestRepoState_PRStatus(t *testing.T) {
 		want     RepoPRStatus
 		wantOK   bool
 	}{
-		{name: "deploying status reported", seed: []PRIndexEvent{idxActive(101, "h1", "feat", 0), idxMerged(101, "h1", "m1"), idxDeploying(101, "M1", 3)}, pr: 101, want: RepoPRStatus{Branch: "feat", Closed: true, ClosedSeq: 2, Deploying: true, DeploySHA: "m1", DeployGeneration: 3}, wantOK: true},
+		{name: "deploying status reported", seed: []PRIndexEvent{idxActive(101, "h1", "feat", 0), idxMerged(101, "h1", "m1"), idxDeploying(101, "M1", 3)}, pr: 101, want: RepoPRStatus{Branch: "feat", Closed: true, ClosedSeq: 2, Merged: true, MergedSeq: 3, MergeSHA: "m1", Deploying: true, DeploySHA: "m1", DeployGeneration: 3}, wantOK: true},
 		{name: "unknown pr misses", seed: []PRIndexEvent{idxActive(101, "h1", "feat", 0)}, pr: 102},
 		{name: "nil state misses", nilState: true, pr: 101},
 	}
@@ -609,5 +610,115 @@ func TestRepoState_BlockedHeads(t *testing.T) {
 				t.Fatalf("st.HasPRQueuePosition(%d) = true, want false after mark", tc.seedPR)
 			}
 		})
+	}
+}
+
+func TestRepoState_PriorUndeployedMergedPRNumbers(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		nilState  bool
+		mainPush  []string
+		seed      []PRIndexEvent
+		anchorPR  int
+		anchorSHA string
+		want      []int
+	}{
+		{name: "nil state returns nil", nilState: true, anchorPR: 102, anchorSHA: "m2"},
+		{
+			name:     "main push order selects earlier undeployed merged prs only",
+			mainPush: []string{"m1", "m2", "m3"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxMerged(101, "h1", "m1"),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+				idxActive(103, "h3", "feat-3", 0), idxMerged(103, "h3", "m3"),
+				idxActive(104, "h4", "feat-4", 0), idxClosed(104, "h4"),
+			},
+			anchorPR: 102, anchorSHA: "m2",
+			want: []int{101},
+		},
+		{
+			name:     "already deployed pr is excluded",
+			mainPush: []string{"m1", "m2", "m3"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxMerged(101, "h1", "m1"), idxDeployed(101, 0),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+				idxActive(103, "h3", "feat-3", 0), idxMerged(103, "h3", "m3"),
+			},
+			anchorPR: 103, anchorSHA: "m3",
+			want: []int{102},
+		},
+		{
+			name: "merged seq fallback orders when main push index misses shas",
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxMerged(101, "h1", "m1"),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+				idxActive(103, "h3", "feat-3", 0), idxMerged(103, "h3", "m3"),
+			},
+			anchorPR: 102, anchorSHA: "m2",
+			want: []int{101},
+		},
+		{
+			name:     "direct main commit matching latest main sha selects all undeployed merged prs",
+			mainPush: []string{"m1", "direct"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxMerged(101, "h1", "m1"),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+				idxActive(103, "h3", "feat-3", 0), idxClosed(103, "h3"),
+			},
+			anchorPR: 0, anchorSHA: "direct",
+			want: []int{101, 102},
+		},
+		{
+			name:     "reopened pr clears merged status and is excluded",
+			mainPush: []string{"m1", "m2"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxMerged(101, "h1", "m1"), idxActive(101, "h1b", "feat-1", 1),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+			},
+			anchorPR: 102, anchorSHA: "m2",
+		},
+		{
+			name:     "deployed on active pr before merge still sweeps after merge",
+			mainPush: []string{"m1", "m2"},
+			seed: []PRIndexEvent{
+				idxActive(101, "h1", "feat-1", 0), idxDeployed(101, 0), idxMerged(101, "h1", "m1"),
+				idxActive(102, "h2", "feat-2", 0), idxMerged(102, "h2", "m2"),
+			},
+			anchorPR: 102, anchorSHA: "m2",
+			want: []int{101},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var st *RepoState
+			if !tc.nilState {
+				st = seededRepoState(tc.seed, nil)
+				for _, sha := range tc.mainPush {
+					st.RecordMainPushSHA(sha)
+				}
+			}
+			got := st.PriorUndeployedMergedPRNumbers(tc.anchorPR, tc.anchorSHA)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("PriorUndeployedMergedPRNumbers(%d, %q) = %v, want %v", tc.anchorPR, tc.anchorSHA, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestRepoState_EvictClosedPRsProtectsUndeployedMerged(t *testing.T) {
+	t.Parallel()
+	closed := closedPRs(2, MaxClosedPRsIndexed+5)
+	seed := make([]PRIndexEvent, 0, 2+len(closed))
+	seed = append(seed,
+		idxActive(1, "h1", "feat-1", 0),
+		idxMerged(1, "h1", "m1"),
+	)
+	seed = append(seed, closed...)
+	st := seededRepoState(seed, nil)
+	got, ok := st.PRStatus(1)
+	if !ok || !got.Merged || got.Deployed {
+		t.Fatalf("PRStatus(1) = (%+v, %v), want merged undeployed PR preserved", got, ok)
 	}
 }

@@ -347,7 +347,7 @@ func TestPRObjectServiceHandleDeploySuccess(t *testing.T) {
 	ev := func() PREvent {
 		return PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", JobName: "eri", Facts: []prwire.PRLifecycleEvent{deployFact()}}
 	}
-	indexed := []sentCall{{service: "RepoObject", key: "azylman/aerial", method: prwire.RepoHandlerPRIndex, input: PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Lifecycle: IndexDeployed}}}
+	indexed := []sentCall{{service: "RepoObject", key: "azylman/aerial", method: prwire.RepoHandlerPRIndex, input: PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "h1", MergeSHA: "m1", Lifecycle: IndexDeployed, JobName: "eri"}}}
 	applied := DeployDispatchDecision{Disposition: DispositionApply, ShouldPublish: true, EffectKey: "azylman/aerial#101@:gen0:deploy_dispatch:job=eri"}
 	tests := []struct {
 		name           string
