@@ -522,7 +522,13 @@ func (d *StreamingDaemon) deliverResultToSink(activeTurn *TurnContext, raw map[s
 		}
 	}
 
-	res := &TurnResult{ConversationID: d.SessionID(), Response: respStr, Stderr: errMsg, Duration: time.Since(activeTurn.CreatedAt)}
+	res := &TurnResult{
+		ConversationID: d.SessionID(),
+		Response:       respStr,
+		Stderr:         errMsg,
+		ResultHadError: strings.EqualFold(status, statusUpperError),
+		Duration:       time.Since(activeTurn.CreatedAt),
+	}
 	populateUsage(res, raw)
 	d.fillStreamUsage(activeTurn, res)
 	d.completePendingAgySubagents(activeTurn)

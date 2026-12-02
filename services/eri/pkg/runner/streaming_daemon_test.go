@@ -809,3 +809,106 @@ func TestExtractResponseStringAndPopulateUsage(t *testing.T) {
 		t.Errorf("CacheCreationTokens = %d, want 20", resClaude.Usage.CacheCreationTokens)
 	}
 }
+
+func TestDeliverResultToSink_PurgedBufferErrorPropagation(t *testing.T) {
+	t.Parallel()
+	usageMap := map[string]any{
+		"input_tokens":  float64(80),
+		"output_tokens": float64(20),
+		"total_tokens":  float64(100),
+	}
+	wantUsage := AgyUsage{InputTokens: 80, OutputTokens: 20, TotalTokens: 100}
+
+	tests := []struct {
+		name        string
+		events      []purgeEvent
+		raw         map[string]any
+		wantResp    string
+		wantErr     string
+		wantTurnErr bool
+		wantUsage   AgyUsage
+	}{
+		{
+			name:   "pre-tool text purged then ERROR with stale pre-tool response fails with TurnError",
+			events: []purgeEvent{purgeDelta("Checking logs..."), purgeToolCall(), purgeToolDone("run_command", "DONE")},
+			raw: map[string]any{
+				"result": map[string]any{
+					"response": "Checking logs...",
+					"status":   "ERROR",
+					"error":    "404 model not found",
+					"usage":    usageMap,
+				},
+			},
+			wantErr:     "404 model not found",
+			wantTurnErr: true,
+			wantUsage:   wantUsage,
+		},
+		{
+			name:   "pre-tool text purged then OK returns empty response with nil error",
+			events: []purgeEvent{purgeDelta("Spawning subagent..."), purgeToolCall(), purgeToolDone("invoke_subagent", "DONE")},
+			raw: map[string]any{
+				"result": map[string]any{
+					"response": "Spawning subagent...",
+					"status":   "OK",
+					"usage":    usageMap,
+				},
+			},
+			wantResp: "",
+		},
+		{
+			name: "post-tool text with ERROR still succeeds",
+			events: []purgeEvent{
+				purgeDelta("Checking logs..."),
+				purgeToolCall(),
+				purgeToolDone("run_command", "DONE"),
+				purgeDelta("Here is the final answer."),
+			},
+			raw: map[string]any{
+				"result": map[string]any{
+					"response": "Checking logs... Here is the final answer.",
+					"status":   "ERROR",
+					"error":    "trailing stream error",
+					"usage":    usageMap,
+				},
+			},
+			wantResp: "Here is the final answer.",
+		},
+		{
+			name: "non-purged substantive response with ERROR still succeeds",
+			raw: map[string]any{
+				"result": map[string]any{
+					"response": "Direct substantive response.",
+					"status":   "ERROR",
+					"error":    "trailing stream error",
+					"usage":    usageMap,
+				},
+			},
+			wantResp: "Direct substantive response.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			d := &StreamingDaemon{cfg: DaemonConfig{Model: "test-model"}, sessionID: "sess-purged"}
+			sink := NewBufferingTurnSink(BufferingTurnSinkConfig{})
+			replayPurgeEvents(sink, tc.events)
+			turn := &TurnContext{TurnID: "t1", Sink: sink, CreatedAt: time.Now()}
+
+			d.deliverResultToSink(turn, tc.raw)
+			res, err := sink.Wait(context.Background())
+
+			if tc.wantErr != "" {
+				assertPurgedTurnError(t, res, err, tc.wantErr, tc.wantTurnErr, tc.wantUsage)
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if res == nil || res.Response != tc.wantResp {
+				t.Fatalf("res = %+v, want response %q", res, tc.wantResp)
+			}
+		})
+	}
+}

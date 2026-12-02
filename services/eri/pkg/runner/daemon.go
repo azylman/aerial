@@ -116,6 +116,7 @@ type TurnResult struct {
 	Stderr         string
 	Usage          AgyUsage
 	IsYieldTrap    bool
+	ResultHadError bool
 	Duration       time.Duration
 }
 

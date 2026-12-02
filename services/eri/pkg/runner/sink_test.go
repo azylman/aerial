@@ -382,3 +382,144 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 		}
 	})
 }
+
+func replayPurgeEvents(sink *BufferingTurnSink, events []purgeEvent) {
+	for _, ev := range events {
+		switch ev.kind {
+		case "delta":
+			sink.OnTextDelta(ev.text)
+		case "toolCall":
+			sink.OnToolCall(ToolCall{Name: ev.text, Command: "bash"})
+		case "toolDone":
+			sink.OnToolCompleted(ToolCall{Name: ev.text}, "native", 10*time.Millisecond, ev.status)
+		}
+	}
+}
+
+func assertPurgedTurnError(t *testing.T, res *TurnResult, err error, wantErr string, wantTurnErr bool, wantUsage AgyUsage) {
+	t.Helper()
+	if res != nil {
+		t.Fatalf("expected nil result on error, got %+v", res)
+	}
+	if err == nil || err.Error() != wantErr {
+		t.Fatalf("err = %v, want %q", err, wantErr)
+	}
+	gotUsage, ok := UsageFromError(err)
+	if ok != wantTurnErr || gotUsage != wantUsage {
+		t.Errorf("UsageFromError = (%+v, %v), want (%+v, %v)", gotUsage, ok, wantUsage, wantTurnErr)
+	}
+}
+
+func TestBufferingTurnSink_PurgedResultErrorPropagation(t *testing.T) {
+	t.Parallel()
+	usage := AgyUsage{InputTokens: 120, OutputTokens: 30, TotalTokens: 150}
+
+	tests := []struct {
+		name        string
+		events      []purgeEvent
+		result      *TurnResult
+		wantResp    string
+		wantErr     string
+		wantUsage   AgyUsage
+		wantTurnErr bool
+	}{
+		{
+			name:   "purged buffer with ResultHadError fails with TurnError and preserves usage",
+			events: []purgeEvent{purgeDelta("Checking status..."), purgeToolCall(), purgeToolDone("run_command", "DONE")},
+			result: &TurnResult{
+				Response:       "Checking status...",
+				Stderr:         "404 model not found",
+				Usage:          usage,
+				ResultHadError: true,
+			},
+			wantErr:     "404 model not found",
+			wantUsage:   usage,
+			wantTurnErr: true,
+		},
+		{
+			name:   "purged buffer with ResultHadError and empty stderr uses fallback error",
+			events: []purgeEvent{purgeDelta("Checking status..."), purgeToolDone("run_command", "DONE")},
+			result: &TurnResult{
+				Response:       "Checking status...",
+				Stderr:         "   ",
+				ResultHadError: true,
+			},
+			wantErr: "daemon execution failed",
+		},
+		{
+			name:   "purged buffer with ResultHadError false returns empty response and nil error",
+			events: []purgeEvent{purgeDelta("Spawning subagent..."), purgeToolCall(), purgeToolDone("invoke_subagent", "DONE")},
+			result: &TurnResult{
+				Response:       "Spawning subagent...",
+				ResultHadError: false,
+			},
+			wantResp: "",
+		},
+		{
+			name: "post-tool text with ResultHadError still succeeds",
+			events: []purgeEvent{
+				purgeDelta("Checking status..."),
+				purgeToolCall(),
+				purgeToolDone("run_command", "DONE"),
+				purgeDelta("Final answer after tool."),
+			},
+			result: &TurnResult{
+				Response:       "Checking status... Final answer after tool.",
+				Stderr:         "non-fatal warning",
+				Usage:          usage,
+				ResultHadError: true,
+			},
+			wantResp: "Final answer after tool.",
+		},
+		{
+			name:   "non-purged substantive response with ResultHadError still succeeds",
+			events: nil,
+			result: &TurnResult{
+				Response:       "Substantive direct response.",
+				Stderr:         "non-fatal warning",
+				Usage:          usage,
+				ResultHadError: true,
+			},
+			wantResp: "Substantive direct response.",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var hookErr error
+			var completedRes *TurnResult
+			sink := NewBufferingTurnSink(BufferingTurnSinkConfig{
+				OnError:    func(err error) { hookErr = err },
+				OnComplete: func(res *TurnResult) { completedRes = res },
+			})
+			replayPurgeEvents(sink, tc.events)
+			sink.OnResult(tc.result)
+			res, err := sink.Wait(context.Background())
+
+			if tc.wantErr != "" {
+				assertPurgedTurnError(t, res, err, tc.wantErr, tc.wantTurnErr, tc.wantUsage)
+				if hookErr == nil || hookErr.Error() != tc.wantErr {
+					t.Errorf("OnError hook = %v, want %q", hookErr, tc.wantErr)
+				}
+				if completedRes != nil {
+					t.Errorf("expected OnComplete not to fire, got %+v", completedRes)
+				}
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if hookErr != nil {
+				t.Errorf("unexpected OnError hook: %v", hookErr)
+			}
+			if res == nil || res.Response != tc.wantResp {
+				t.Fatalf("res = %+v, want response %q", res, tc.wantResp)
+			}
+			if completedRes == nil || completedRes.Response != tc.wantResp {
+				t.Errorf("OnComplete = %+v, want response %q", completedRes, tc.wantResp)
+			}
+		})
+	}
+}
