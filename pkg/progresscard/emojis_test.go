@@ -52,7 +52,7 @@ func TestEmojiSet_GlyphFallback(t *testing.T) {
 	assert.Equal(t, "✓", nilSet.Glyph(BadgeDone))
 	assert.Equal(t, "▸", nilSet.Glyph(BadgeActive))
 	assert.Equal(t, "⑂", nilSet.Glyph(BadgePR))
-	assert.Equal(t, "↑", nilSet.Glyph(BadgeDeploy))
+	assert.Equal(t, "↓", nilSet.Glyph(BadgeDeploy))
 	assert.Equal(t, "✕", nilSet.Glyph(BadgeFailed))
 	assert.Equal(t, "○", nilSet.Glyph(BadgeQueued))
 	assert.Equal(t, "○", nilSet.Glyph("unknown"))
@@ -108,7 +108,7 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 	assert.Equal(t, "<:ae_done:1001>", set.Glyph(BadgeDone))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v2:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued:"))
 	assert.Equal(t, int32(1), appCalls.Load())
@@ -143,7 +143,7 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 					{"id": "1", "name": "ae_done"},
 					{"id": "2", "name": "ae_active"},
 					{"id": "3", "name": "ae_pr"},
-					{"id": "4", "name": "ae_deploy"},
+					{"id": "4", "name": "ae_deploy_v2"},
 					{"id": "5", "name": "ae_failed"},
 					{"id": "6", "name": "ae_queued"},
 				},

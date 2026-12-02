@@ -238,7 +238,7 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	t.Parallel()
 	emojis := progresscard.NewEmojiSet(map[string]string{
 		progresscard.BadgeDone:   "<:ae_done:101>",
-		progresscard.BadgeDeploy: "<:ae_deploy:102>",
+		progresscard.BadgeDeploy: "<:ae_deploy_v2:102>",
 		progresscard.BadgePR:     "<:ae_pr:103>",
 	})
 	req := ericlient.StatusWidgetRequest{
@@ -264,7 +264,7 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	fullText := extractTestComponentsText(comps)
 	assert.Contains(t, fullText, "### Deploy Card")
 	assert.Contains(t, fullText, "<:ae_done:101>")
-	assert.Contains(t, fullText, "<:ae_deploy:102>")
+	assert.Contains(t, fullText, "<:ae_deploy_v2:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
 	assert.Contains(t, fullText, "-# `eri` · starting")
 	assert.Contains(t, fullText, "-# `haro` · healthy")
@@ -374,7 +374,7 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 					{"id": "11", "name": "ae_done"},
 					{"id": "22", "name": "ae_active"},
 					{"id": "33", "name": "ae_pr"},
-					{"id": "44", "name": "ae_deploy"},
+					{"id": "44", "name": "ae_deploy_v2"},
 					{"id": "55", "name": "ae_failed"},
 					{"id": "66", "name": "ae_queued"},
 				},
@@ -432,7 +432,7 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	assert.Equal(t, "msg-emoji-1", msgID)
 	joined := strings.Join(sentContents, "\n")
 	assert.Contains(t, joined, "<:ae_done:11>")
-	assert.Contains(t, joined, "<:ae_deploy:44>")
+	assert.Contains(t, joined, "<:ae_deploy_v2:44>")
 }
 
 // countTestComponents returns the Discord component total (nested children and
