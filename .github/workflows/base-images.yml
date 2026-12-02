@@ -6,11 +6,6 @@ on:
     paths:
       - 'images/base/**'
       - '.github/workflows/base-images.yml'
-  pull_request:
-    branches: [ main ]
-    paths:
-      - 'images/base/**'
-      - '.github/workflows/base-images.yml'
   schedule:
     - cron: '0 4 * * 0'
   workflow_dispatch:
