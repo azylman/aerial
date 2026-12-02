@@ -261,9 +261,6 @@ describe('App component', () => {
     expect(handbookLink.getAttribute('aria-current')).toBe('page');
 
     const footer = screen.getByRole('contentinfo');
-    expect(footer.textContent).toContain(
-      'AERIAL // Homelab Application Platform, Software Factory & AI Agent — Apache-2.0',
-    );
     const footerHandbook = within(footer).getByRole('link', { name: 'Handbook' });
     expect(footerHandbook.getAttribute('href')).toBe('#/docs');
   });

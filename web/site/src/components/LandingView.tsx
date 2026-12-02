@@ -64,10 +64,56 @@ export {
 export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
 export const HERO_INSTALL_LABEL = './scripts/quickstart.sh';
 
-export function LandingView() {
-  const { copy, isCopied, isFailed } = useCopyToClipboard();
-  const bottomCopy = useCopyToClipboard();
+interface InstallPillProps {
+  pillTestId: string;
+  copyBtnTestId: string;
+  className?: string;
+  badge?: string;
+  jumpHref?: string;
+  jumpTestId?: string;
+}
 
+function InstallPill({
+  pillTestId,
+  copyBtnTestId,
+  className = '',
+  badge,
+  jumpHref,
+  jumpTestId,
+}: InstallPillProps) {
+  const { copy, isCopied, isFailed } = useCopyToClipboard();
+
+  return (
+    <div className={`hero-install-pill ${className}`.trim()} data-testid={pillTestId}>
+      {badge && <span className="install-pill-badge">{badge}</span>}
+      <span className="install-pill-prompt" aria-hidden="true">
+        $
+      </span>
+      <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
+        {HERO_INSTALL_LABEL}
+      </code>
+      <div className="install-pill-actions">
+        <button
+          type="button"
+          className={`install-copy-btn ${isCopied() ? 'copied' : ''} ${isFailed() ? 'failed' : ''}`}
+          onClick={() => copy(HERO_INSTALL_COMMAND)}
+          aria-label="Copy bootstrap command"
+          data-testid={copyBtnTestId}
+        >
+          <span aria-hidden="true">{isCopied() ? '✓' : isFailed() ? '⚠️' : '📋'}</span>
+          <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
+        </button>
+        {jumpHref && (
+          <a href={jumpHref} className="install-guide-link" data-testid={jumpTestId}>
+            Full Guide ↓
+          </a>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function LandingView() {
   return (
     <section className="landing-view" data-testid="landing-view">
       {/* Hero Section */}
@@ -84,28 +130,13 @@ export function LandingView() {
         </p>
 
         {/* Quick-Install Terminal Pill */}
-        <div className="hero-install-pill" data-testid="hero-install-pill">
-          <span className="install-pill-badge">One-Line Install</span>
-          <span className="install-pill-prompt" aria-hidden="true">
-            $
-          </span>
-          <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>{HERO_INSTALL_LABEL}</code>
-          <div className="install-pill-actions">
-            <button
-              type="button"
-              className={`install-copy-btn ${isCopied() ? 'copied' : ''} ${isFailed() ? 'failed' : ''}`}
-              onClick={() => copy(HERO_INSTALL_COMMAND)}
-              aria-label="Copy bootstrap command"
-              data-testid="hero-install-copy-btn"
-            >
-              <span aria-hidden="true">{isCopied() ? '✓' : isFailed() ? '⚠️' : '📋'}</span>
-              <span>{isCopied() ? 'Copied!' : isFailed() ? 'Copy failed' : 'Copy'}</span>
-            </button>
-            <a href="#quickstart" className="install-guide-link" data-testid="hero-install-jump">
-              Full Guide ↓
-            </a>
-          </div>
-        </div>
+        <InstallPill
+          pillTestId="hero-install-pill"
+          copyBtnTestId="hero-install-copy-btn"
+          badge="One-Line Install"
+          jumpHref="#quickstart"
+          jumpTestId="hero-install-jump"
+        />
 
         <div className="hero-actions">
           <a
@@ -151,6 +182,7 @@ export function LandingView() {
       <div
         className="works-with-strip"
         data-testid="works-with-strip"
+        role="group"
         aria-label="Supported harnesses, models, and runtime"
       >
         {WORKS_WITH_GROUPS.map((group) => (
@@ -209,26 +241,11 @@ export function LandingView() {
           Bootstrap a self-hosted Kubernetes instance with one script, or explore the architecture handbook first.
         </p>
 
-        <div className="hero-install-pill bottom-cta-pill" data-testid="bottom-install-pill">
-          <span className="install-pill-prompt" aria-hidden="true">
-            $
-          </span>
-          <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>
-            {HERO_INSTALL_LABEL}
-          </code>
-          <div className="install-pill-actions">
-            <button
-              type="button"
-              className={`install-copy-btn ${bottomCopy.isCopied() ? 'copied' : ''} ${bottomCopy.isFailed() ? 'failed' : ''}`}
-              onClick={() => bottomCopy.copy(HERO_INSTALL_COMMAND)}
-              aria-label="Copy bootstrap command"
-              data-testid="bottom-install-copy-btn"
-            >
-              <span aria-hidden="true">{bottomCopy.isCopied() ? '✓' : bottomCopy.isFailed() ? '⚠️' : '📋'}</span>
-              <span>{bottomCopy.isCopied() ? 'Copied!' : bottomCopy.isFailed() ? 'Copy failed' : 'Copy'}</span>
-            </button>
-          </div>
-        </div>
+        <InstallPill
+          pillTestId="bottom-install-pill"
+          copyBtnTestId="bottom-install-copy-btn"
+          className="bottom-cta-pill"
+        />
 
         <div className="bottom-cta-actions">
           <a

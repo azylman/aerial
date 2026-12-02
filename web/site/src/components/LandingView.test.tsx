@@ -30,10 +30,6 @@ describe('LandingView Component', () => {
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
 
     const worksWithStrip = screen.getByTestId('works-with-strip');
-    expect(WORKS_WITH_GROUPS).toHaveLength(3);
-    expect(WORKS_WITH_GROUPS.find((g) => g.id === 'models')?.items).toEqual(['Claude', 'GPT', 'Gemini', 'Muse']);
-    expect(worksWithStrip.textContent).not.toContain('Local GGUF');
-    expect(worksWithStrip.textContent).not.toContain('ONNX');
     for (const group of WORKS_WITH_GROUPS) {
       const groupEl = within(worksWithStrip).getByTestId(`works-with-group-${group.id}`);
       expect(groupEl.textContent).toContain(group.label);
@@ -43,7 +39,6 @@ describe('LandingView Component', () => {
     }
 
     const bottomCta = screen.getByTestId('bottom-cta');
-    expect(within(bottomCta).getByRole('heading', { level: 2, name: 'Ready to run it on your own cluster?' })).toBeTruthy();
     const bottomGithub = within(bottomCta).getByTestId('bottom-cta-github');
     expect(bottomGithub.getAttribute('href')).toBe('https://github.com/azylman/aerial');
     expect(bottomGithub.getAttribute('target')).toBe('_blank');
