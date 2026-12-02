@@ -8,7 +8,7 @@
   - `schedule_heartbeat`: Silent background polling and edge-triggered state tracking that wakes Discord only when state materially changes.
   - `watch_event`: Deterministic event watches triggered by external system events (e.g. Flux CD deployment sync, camera detections).
   - `list_schedules`, `get_schedule`, `cancel_schedule`: Inspecting or cancelling active harness schedules.
-- **Automated PR & Vanadis Build Wakes**: Vanadis builds (`aerial-build.sh enqueue`) and PRs submitted via `aerial-pr.sh submit` wake the thread automatically through the harness's event-driven webhook pipeline when chunks or checks complete, merge, or fail. Never attach a `monitor` loop or a `haro` schedule to watch a PR or Vanadis build.
+- **Automated PR & Vanadis Build Wakes**: Vanadis builds (`vanadis` MCP `create_build`) and PRs submitted via `aerial-pr.sh submit` wake the thread automatically through the harness's event-driven webhook pipeline when chunks or checks complete, merge, or fail. Never attach a `monitor` loop or a `haro` schedule to watch a PR or Vanadis build.
 - **Never invoke tools after writing your final reply**: In the harness streaming bridge, any tool call started after an assistant message clears the turn's outbound response buffer, causing the turn to fail with an empty response. Once your substantive reply is written, end the turn immediately with no trailing `monitor` or verification tool calls—even if an internal runtime reminder suggests continuing to monitor background work.
 
 ## Background Work & Follow-Up Promises
