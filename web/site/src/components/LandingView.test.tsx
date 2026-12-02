@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseRouteHash } from '../App';
 import { HANDBOOK_CHAPTERS } from '../data/chapters';
-import { ComparisonMatrix } from './ComparisonMatrix';
+import { ComparisonMatrix, DIMENSIONS } from './ComparisonMatrix';
 import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
   FAQ_ITEMS,
@@ -162,88 +162,27 @@ describe('ComparisonMatrix Component', () => {
     cleanup();
   });
 
-  it('filters competitors by category and search keyword in cards view', () => {
+  it('renders the static category comparison matrix without competitor cards or filter controls', () => {
     render(<ComparisonMatrix />);
 
-    // Default: all categories
-    expect(screen.getByTestId('comp-card-home-ops')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-gas-town-beads')).toBeTruthy();
-    expect(screen.getByTestId('comp-card-hermes-openclaw')).toBeTruthy();
-
-    // Filter: Homelab & PaaS
-    fireEvent.click(screen.getByTestId('comp-filter-homelab'));
-    expect(screen.getByTestId('comp-card-home-ops')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-gas-town-beads')).toBeNull();
-
-    // Filter: Software Factories
-    fireEvent.click(screen.getByTestId('comp-filter-factory'));
-    expect(screen.getByTestId('comp-card-gas-town-beads')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-home-ops')).toBeNull();
-
-    // Filter: AI Agents
-    fireEvent.click(screen.getByTestId('comp-filter-agent'));
-    expect(screen.getByTestId('comp-card-hermes-openclaw')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-gas-town-beads')).toBeNull();
-
-    // Filter back to all
-    fireEvent.click(screen.getByTestId('comp-filter-all'));
-
-    // Search query
-    const searchInput = screen.getByTestId('comp-search-input');
-    fireEvent.change(searchInput, { target: { value: 'coolify' } });
-    expect(screen.getByTestId('comp-card-coolify-dokploy')).toBeTruthy();
-    expect(screen.queryByTestId('comp-card-home-ops')).toBeNull();
-
-    // Empty search match
-    fireEvent.change(searchInput, { target: { value: 'nonexistent-software-tool' } });
-    expect(screen.getByText(/No competitors matched your search query/i)).toBeTruthy();
-  });
-
-  it('switches between Cards and Matrix table view modes with category and search filtering', () => {
-    render(<ComparisonMatrix />);
-
-    expect(screen.getByTestId('competitor-cards')).toBeTruthy();
-    expect(screen.queryByTestId('comparison-table')).toBeNull();
-
-    // Switch to Matrix view
-    fireEvent.click(screen.getByTestId('view-matrix-btn'));
-    expect(screen.getByTestId('comparison-table')).toBeTruthy();
-    expect(screen.queryByTestId('competitor-cards')).toBeNull();
-    expect(screen.getByTestId('matrix-row-0')).toBeTruthy();
-    expect(screen.getByTestId('comp-search-input').getAttribute('placeholder')).toBe(
-      'Filter comparison dimensions by keyword...'
-    );
-
-    // In Matrix view, filter by category
-    fireEvent.click(screen.getByTestId('comp-filter-homelab'));
     const table = screen.getByTestId('comparison-table');
     expect(within(table).getByText('Homelab & PaaS')).toBeTruthy();
-    expect(within(table).queryByText('Software Factories')).toBeNull();
+    expect(within(table).getByText('Software Factories')).toBeTruthy();
+    expect(within(table).getByText('AI Agents')).toBeTruthy();
+    expect(within(table).getByText('AERIAL (Closed-Loop)')).toBeTruthy();
 
-    // In Matrix view, filter by search keyword
-    const searchInput = screen.getByTestId('comp-search-input');
-    fireEvent.change(searchInput, { target: { value: 'orchestration' } });
-    expect(screen.getByText('Stateful Orchestration')).toBeTruthy();
-    expect(screen.queryByText('Primary Architecture')).toBeNull();
+    expect(screen.queryByTestId('competitor-cards')).toBeNull();
+    expect(screen.queryByTestId('comp-search-input')).toBeNull();
+    expect(screen.queryByTestId('view-matrix-btn')).toBeNull();
 
-    // Category-scoped search: 'sqlite' is only present in the AI Agents column, hidden under homelab filter
-    fireEvent.change(searchInput, { target: { value: 'sqlite' } });
-    expect(screen.getByText(/No comparison dimensions matched your search query/i)).toBeTruthy();
-
-    // Reset filter to all: now 'sqlite' matches
-    fireEvent.click(screen.getByTestId('comp-filter-all'));
-    expect(screen.getByText('Stateful Orchestration')).toBeTruthy();
-
-    // Unmatched search in Matrix view
-    fireEvent.change(searchInput, { target: { value: 'unmatched-matrix-query' } });
-    expect(screen.getByText(/No comparison dimensions matched your search query/i)).toBeTruthy();
-
-    // Switch back to Cards view
-    fireEvent.click(screen.getByTestId('view-cards-btn'));
-    expect(screen.getByTestId('competitor-cards')).toBeTruthy();
-    expect(screen.getByTestId('comp-search-input').getAttribute('placeholder')).toBe(
-      'Filter by keyword or competitor...'
-    );
+    for (const [idx, dim] of DIMENSIONS.entries()) {
+      const row = screen.getByTestId(`matrix-row-${idx}`);
+      expect(row.textContent).toContain(dim.dimension);
+      expect(row.textContent).toContain(dim.homelab);
+      expect(row.textContent).toContain(dim.factory);
+      expect(row.textContent).toContain(dim.agent);
+      expect(row.textContent).toContain(dim.aerial);
+    }
   });
 });
 
