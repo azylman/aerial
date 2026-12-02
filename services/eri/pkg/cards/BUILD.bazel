@@ -33,6 +33,7 @@ go_test(
     deps = [
         "//pkg/cardwire",
         "//pkg/pgtest",
+        "//pkg/progresscard",
         "//pkg/pubsub",
         "//services/eri/pkg/db",
         "@com_github_bwmarrin_discordgo//:go_default_library",

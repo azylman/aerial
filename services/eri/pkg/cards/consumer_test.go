@@ -17,6 +17,7 @@ import (
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
+	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -1320,5 +1321,146 @@ func TestConsumer_AgentMismatchAck(t *testing.T) {
 	}
 	if len(disc.sends) != 0 {
 		t.Fatalf("sends after mismatch = %d, want 0", len(disc.sends))
+	}
+}
+
+func jsonTestResponse(r *http.Request, status int, retryAfter, body string) *http.Response {
+	hdr := make(http.Header)
+	hdr.Set("Content-Type", "application/json")
+	if retryAfter != "" {
+		hdr.Set("Retry-After", retryAfter)
+	}
+	return &http.Response{
+		StatusCode: status,
+		Header:     hdr,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Request:    r,
+	}
+}
+
+func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, sentPayload *string) http.RoundTripper {
+	t.Helper()
+	return roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		path := r.URL.Path
+		switch {
+		case strings.HasSuffix(path, "/applications/@me"):
+			if emojiRateLimit {
+				return jsonTestResponse(r, http.StatusTooManyRequests, "2.5", `{"message":"You are being rate limited.","retry_after":2.5,"global":false}`), nil
+			}
+			return jsonTestResponse(r, http.StatusOK, "", `{"id":"app-123","name":"aerial"}`), nil
+		case strings.HasSuffix(path, "/applications/app-123/emojis"):
+			return jsonTestResponse(r, http.StatusOK, "", `{"items":[
+				{"id":"e1","name":"ae_done"},
+				{"id":"e2","name":"ae_active"},
+				{"id":"e3","name":"ae_pr"},
+				{"id":"e4","name":"ae_deploy"},
+				{"id":"e5","name":"ae_failed"},
+				{"id":"e6","name":"ae_queued"}
+			]}`), nil
+		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.Contains(path, "/messages"):
+			bodyBytes, readErr := io.ReadAll(r.Body)
+			if readErr != nil {
+				t.Errorf("io.ReadAll(%s): %v", r.Method, readErr)
+			}
+			mu.Lock()
+			*sentPayload = string(bodyBytes)
+			mu.Unlock()
+			return jsonTestResponse(r, http.StatusOK, "", `{"id":"msg-emoji-1"}`), nil
+		default:
+			return jsonTestResponse(r, http.StatusNotFound, "", `{"message":"not found"}`), nil
+		}
+	})
+}
+
+func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		emojiRateLimit bool
+		wantSubstrings []string
+	}{
+		{
+			name:           "CustomEmojisResolved",
+			emojiRateLimit: false,
+			wantSubstrings: []string{"<:ae_done:e1> Step 1", "<:ae_active:e2> **Step 2**"},
+		},
+		{
+			name:           "Emoji429FastUnicodeFallback",
+			emojiRateLimit: true,
+			wantSubstrings: []string{"✓ Step 1", "▸ **Step 2**"},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			store := newTestCardStore(t)
+			bus := pubsub.NewMemoryBus()
+			t.Cleanup(func() { _ = bus.Close() })
+
+			var mu sync.Mutex
+			var sentPayload string
+
+			dg, err := discordgo.New("Bot test-token")
+			if err != nil {
+				t.Fatalf("discordgo.New: %v", err)
+			}
+			dg.Client = &http.Client{
+				Transport: newEmojiTestTransport(t, tc.emojiRateLimit, &mu, &sentPayload),
+			}
+
+			consumer, err := NewConsumer(ConsumerConfig{
+				Agent:       "aerial",
+				Store:       store,
+				Bus:         bus,
+				Discord:     NewSessionClient(dg),
+				EmojiCache:  progresscard.NewEmojiCache(),
+				ChannelPace: -1,
+			})
+			if err != nil {
+				t.Fatalf("NewConsumer failed: %v", err)
+			}
+
+			cardKey := "turn:emoji-" + tc.name
+			if _, upsertErr := store.UpsertCard(ctx, cardKey, cardwire.UpsertCardRequest{
+				Agent:     "aerial",
+				ChannelID: "ch-emoji",
+				Header:    "### Emoji Card",
+				Steps: []cardwire.UpsertCardStep{
+					{StepKey: "s1", Position: 1, Stage: cardwire.CardStageDone, Label: "Step 1"},
+					{StepKey: "s2", Position: 2, Stage: cardwire.CardStageInProgress, Label: "Step 2"},
+				},
+			}); upsertErr != nil {
+				t.Fatalf("UpsertCard failed: %v", upsertErr)
+			}
+
+			raw, err := json.Marshal(CardSyncPoke{CardKey: cardKey, Agent: "aerial"})
+			if err != nil {
+				t.Fatalf("marshal poke: %v", err)
+			}
+			msg := &fakeMsg{data: raw, subject: CardSyncSubject("aerial", cardKey)}
+			start := time.Now()
+			if handleErr := consumer.handleMessage(ctx, msg); handleErr != nil {
+				t.Fatalf("handleMessage failed: %v", handleErr)
+			}
+			elapsed := time.Since(start)
+			if elapsed >= 1*time.Second {
+				t.Fatalf("handleMessage blocked for %v; expected prompt return", elapsed)
+			}
+			if !msg.acked {
+				t.Fatal("expected message to be acked")
+			}
+
+			mu.Lock()
+			got := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(sentPayload)
+			mu.Unlock()
+			for _, want := range tc.wantSubstrings {
+				if !strings.Contains(got, want) {
+					t.Errorf("rendered payload missing %q; got:\n%s", want, got)
+				}
+			}
+		})
 	}
 }
