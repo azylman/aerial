@@ -17,6 +17,7 @@ import (
 	restateServer "github.com/restatedev/sdk-go/server"
 
 	"github.com/azylman/aerial/pkg/httpkit"
+	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -209,7 +210,11 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	}
 
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
-	consultClient := gemini.NewHTTPContextConsultClient(cfg.GoogleMCPURL, cfg.CovenURL)
+	covenHTTPClient := tracing.Client(&http.Client{
+		Timeout:   10 * time.Second,
+		Transport: k8sauth.NewServiceAccountTransport(http.DefaultTransport, ""),
+	})
+	consultClient := gemini.NewHTTPContextConsultClient(cfg.GoogleMCPURL, cfg.CovenURL, gemini.WithCovenHTTPClient(covenHTTPClient))
 	defer httpkit.CloseWarn(consultClient, "prospera consult client on shutdown")
 	sessionMgr := mediastream.NewCallSessionManager(cfgSrc, st, twilioClient, consultClient, tokenMgr,
 		mediastream.WithSessionFactory(newProsperaMediaSession))

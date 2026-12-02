@@ -109,6 +109,9 @@ export function LandingView() {
           >
             GitHub Repository ↗
           </a>
+          <a href="#/docs" className="btn-secondary" data-testid="hero-cta-handbook">
+            Read the Handbook →
+          </a>
         </div>
       </div>
 

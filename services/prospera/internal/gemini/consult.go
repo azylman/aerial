@@ -2,10 +2,9 @@ package gemini
 
 import (
 	"context"
-	"fmt"
-	"io"
+	"encoding/json"
+	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -22,12 +21,23 @@ type ContextConsultClient interface {
 // ConsultOption configures HTTPContextConsultClient.
 type ConsultOption func(*HTTPContextConsultClient)
 
+// WithCovenHTTPClient configures a custom HTTP client for Coven MCP requests.
+func WithCovenHTTPClient(hc *http.Client) ConsultOption {
+	return func(c *HTTPContextConsultClient) {
+		if hc != nil {
+			c.covenHTTPClient = hc
+		}
+	}
+}
+
 // HTTPContextConsultClient implements ContextConsultClient over HTTP.
 type HTTPContextConsultClient struct {
-	googleMCPURL string
-	covenURL     string
-	httpClient   *http.Client
-	mcp          *mcpclient.Client
+	googleMCPURL    string
+	covenURL        string
+	httpClient      *http.Client
+	covenHTTPClient *http.Client
+	mcp             *mcpclient.Client
+	covenMCP        *mcpclient.Client
 }
 
 // NewHTTPContextConsultClient initializes an HTTPContextConsultClient.
@@ -41,6 +51,17 @@ func NewHTTPContextConsultClient(googleMCPURL, covenURL string, opts ...ConsultO
 		opt(c)
 	}
 	c.mcp = mcpclient.NewClient(c.googleMCPURL, "prospera", c.httpClient)
+	if c.covenURL != "" {
+		covenMCPURL := c.covenURL
+		if !strings.HasSuffix(covenMCPURL, "/mcp") {
+			covenMCPURL += "/mcp"
+		}
+		covenClient := c.covenHTTPClient
+		if covenClient == nil {
+			covenClient = c.httpClient
+		}
+		c.covenMCP = mcpclient.NewClient(covenMCPURL, "prospera", covenClient)
+	}
 	return c
 }
 
@@ -69,45 +90,64 @@ func (c *HTTPContextConsultClient) ConsultCalendar(ctx context.Context, _ string
 	return text, nil
 }
 
-// Close ends the cached google-mcp session, if any.
+// Close ends the cached MCP sessions, if any.
 func (c *HTTPContextConsultClient) Close() error {
-	if c == nil || c.mcp == nil {
+	if c == nil {
 		return nil
 	}
-	return c.mcp.Close()
+	var errs []error
+	if c.mcp != nil {
+		errs = append(errs, c.mcp.Close())
+	}
+	if c.covenMCP != nil {
+		errs = append(errs, c.covenMCP.Close())
+	}
+	return errors.Join(errs...)
 }
 
-// ConsultMemory queries Coven context/memory for background facts.
+const noMemoryContextMsg = "No relevant memory context found."
+
+// ConsultMemory queries Coven over Streamable HTTP MCP for background facts.
 func (c *HTTPContextConsultClient) ConsultMemory(ctx context.Context, query string) (string, error) {
-	if c.covenURL == "" {
+	if c.covenURL == "" || c.covenMCP == nil {
 		return "Memory consultation unavailable (no Coven configured)", nil
 	}
 
-	endpoint := fmt.Sprintf("%s/context?q=%s", c.covenURL, url.QueryEscape(query))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
+	q := strings.TrimSpace(query)
+	if q == "" {
+		return noMemoryContextMsg, nil
+	}
+
+	text, err := c.covenMCP.CallTool(ctx, "memory_search", map[string]any{
+		"query": q,
+		"limit": 5,
+	})
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", "text/plain")
 
-	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("coven consult request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("coven consult returned status %d", resp.StatusCode)
+	trimmed := strings.TrimSpace(text)
+	if trimmed == "" {
+		return noMemoryContextMsg, nil
 	}
 
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return "", fmt.Errorf("read coven response: %w", err)
+	var payload struct {
+		Facts []struct {
+			FactText string `json:"fact_text"`
+		} `json:"facts"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &payload); err == nil {
+		lines := make([]string, 0, len(payload.Facts))
+		for _, f := range payload.Facts {
+			if ft := strings.TrimSpace(f.FactText); ft != "" {
+				lines = append(lines, ft)
+			}
+		}
+		if len(lines) == 0 {
+			return noMemoryContextMsg, nil
+		}
+		return strings.Join(lines, "\n"), nil
 	}
 
-	text := strings.TrimSpace(string(raw))
-	if text == "" {
-		return "No relevant memory context found.", nil
-	}
-	return text, nil
+	return trimmed, nil
 }
