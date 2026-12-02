@@ -255,7 +255,14 @@ describe('App component', () => {
     expect(select.value).toBe('overview');
 
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
-    expect(within(nav).queryByRole('link', { name: 'Handbook' })).toBeNull();
+    const handbookLink = within(nav).getByTestId('nav-link-handbook');
+    expect(handbookLink.getAttribute('href')).toBe('#/docs');
+    expect(handbookLink.classList.contains('active')).toBe(true);
+    expect(handbookLink.getAttribute('aria-current')).toBe('page');
+
+    const footer = screen.getByRole('contentinfo');
+    const footerHandbook = within(footer).getByRole('link', { name: 'Handbook' });
+    expect(footerHandbook.getAttribute('href')).toBe('#/docs');
   });
 
   it('handles chapter jump dropdown selection', () => {

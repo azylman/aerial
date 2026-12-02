@@ -283,6 +283,14 @@ export function App() {
             >
               FAQ
             </a>
+            <a
+              href="#/docs"
+              className={`nav-tab ${route.view === 'docs' ? 'active' : ''}`}
+              aria-current={route.view === 'docs' ? 'page' : undefined}
+              data-testid="nav-link-handbook"
+            >
+              Handbook
+            </a>
 
             <div className={`chapter-jump-container ${route.view === 'landing' ? 'landing-hidden' : ''}`}>
               <select
@@ -344,6 +352,7 @@ export function App() {
           <p>AERIAL // Autonomous AI Personal Assistant — Inspired by XVX-016 Gundam Aerial</p>
           <div className="footer-links">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
+            <a href="#/docs">Handbook</a>
             <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>
