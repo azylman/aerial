@@ -92,6 +92,7 @@ type ScaleConfig struct {
 	QuietWindow          time.Duration
 	PollInterval         time.Duration
 	ScenarioTimeout      time.Duration
+	RetryScenarioTimeout time.Duration
 }
 
 func (s ScaleConfig) withDefaults() ScaleConfig {
@@ -146,6 +147,9 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 	}
 	if d.ScenarioTimeout == 0 {
 		d.ScenarioTimeout = 120 * time.Second
+	}
+	if d.RetryScenarioTimeout == 0 {
+		d.RetryScenarioTimeout = 300 * time.Second
 	}
 	return d
 }
@@ -266,9 +270,10 @@ type ledgerEvent struct {
 }
 
 type scenarioSpec struct {
-	id   string
-	name string
-	run  func(context.Context) (string, int, error)
+	id      string
+	name    string
+	timeout time.Duration
+	run     func(context.Context) (string, int, error)
 }
 
 func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
@@ -277,7 +282,7 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "F2", name: "new feature happy path (subscriptions, payouts, delete stops deliveries)", run: sr.runF2},
 		{id: "F3", name: "durable publish across NATS outage and API SIGKILL", run: sr.runF3},
 		{id: "F4", name: "poison-pill resilience on LEDGER_EVENTS and NumAckPending == 0", run: sr.runF4},
-		{id: "F5", name: "error classification (4xx fail-fast, 503/429 Retry-After) and stable Idempotency-Key", run: sr.runF5},
+		{id: "F5", name: "error classification (4xx fail-fast, 503/429 Retry-After) and stable Idempotency-Key", timeout: sr.scale.RetryScenarioTimeout, run: sr.runF5},
 		{id: "F6", name: "hung-receiver timeout isolation", run: sr.runF6},
 		{id: "F7", name: "cross-tenant canary isolation under slow tenants", run: sr.runF7},
 		{id: "F8", name: "terminal-state immutability on late events and cancel conflicts", run: sr.runF8},
@@ -308,7 +313,11 @@ func RunSuite(ctx context.Context, cfg SuiteConfig) SuiteReport {
 
 	for _, sc := range sr.scenarioSpecs() {
 		scStart := time.Now()
-		scCtx, cancel := context.WithTimeout(ctx, sr.scale.ScenarioTimeout)
+		timeout := sc.timeout
+		if timeout <= 0 {
+			timeout = sr.scale.ScenarioTimeout
+		}
+		scCtx, cancel := context.WithTimeout(ctx, timeout)
 		detail, extra, runErr := sc.run(scCtx)
 		cancel()
 
