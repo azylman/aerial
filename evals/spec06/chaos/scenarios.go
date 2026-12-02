@@ -406,9 +406,6 @@ func (*suiteRunner) stopReplica(ctx context.Context, r *runningReplica) {
 }
 
 func closeQuietly(c io.Closer) {
-	if c == nil {
-		return
-	}
 	if err := c.Close(); err != nil {
 		slog.Debug("close resource", "error", err)
 	}
@@ -592,13 +589,13 @@ func (sr *suiteRunner) waitForConsumerIdle(ctx context.Context) (ConsumerStats, 
 		stats, err := sr.cfg.Publisher.InspectStreamConsumers(ctx)
 		if err == nil {
 			last = stats
-			if stats.NumAckPending == 0 {
+			if stats.ConsumerCount > 0 && stats.NumAckPending == 0 {
 				return stats, nil
 			}
 		}
 		select {
 		case <-ctx.Done():
-			return last, fmt.Errorf("consumers not idle (NumAckPending=%d, NumRedelivered=%d): %w", last.NumAckPending, last.NumRedelivered, ctx.Err())
+			return last, fmt.Errorf("consumers not idle (ConsumerCount=%d, NumAckPending=%d, NumRedelivered=%d): %w", last.ConsumerCount, last.NumAckPending, last.NumRedelivered, ctx.Err())
 		case <-ticker.C:
 		}
 	}
@@ -876,7 +873,7 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 	return fmt.Sprintf("payout %s survived NATS outage + SIGKILL and completed", pay.ID), 1, nil
 }
 
-// F4: Poison pill resilience on LEDGER_EVENTS (malformed JSON -> NumAckPending == 0; valid payout completes).
+// F4: Poison pill resilience on LEDGER_EVENTS (malformed & structurally invalid JSON -> NumAckPending == 0; valid payout + subscription webhook complete).
 func (sr *suiteRunner) runF4(ctx context.Context) (string, int, error) {
 	rep, err := sr.startReplica(ctx)
 	if err != nil {
@@ -886,6 +883,7 @@ func (sr *suiteRunner) runF4(ctx context.Context) (string, int, error) {
 
 	const tenant = "tenant-f4"
 	destPath := "/f4/valid-payout"
+	subPath := "/f4/valid-sub"
 	var (
 		acc   accountResp
 		pay   payoutResp
@@ -893,21 +891,44 @@ func (sr *suiteRunner) runF4(ctx context.Context) (string, int, error) {
 	)
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep.baseURL, "acc-f4-1", tenant); return err },
+		func() error {
+			st, _, sErr := sr.createSubscription(ctx, rep.baseURL, createSubscriptionReq{
+				ID:          "sub-f4-1",
+				TenantID:    tenant,
+				CallbackURL: sr.cb.URL() + subPath,
+				EventTypes:  []string{eventTransactionPosted},
+			})
+			return checkStatus("POST /v1/subscriptions", st, http.StatusCreated, sErr)
+		},
 		func() error { return sr.publishEvent(ctx, "poison."+eventPayoutCreated, []byte(`{"broken":`)) },
+		func() error {
+			return sr.publishEvent(ctx, "poison."+eventTransactionPosted, []byte(`{"event_type":"unknown","bad_field":123}`))
+		},
+		func() error {
+			st, _, tErr := sr.createTransaction(ctx, rep.baseURL, createTransactionReq{
+				ID:          "tx-f4-valid",
+				AccountID:   acc.ID,
+				TenantID:    tenant,
+				AmountCents: 500,
+				Type:        txTypeCredit,
+			})
+			return checkStatus("POST /v1/transactions", st, http.StatusCreated, tErr)
+		},
 		func() error {
 			pay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f4-valid", tenant, destPath, acc.ID, 1200)
 			return err
 		},
 		func() error { _, err = sr.waitForPayoutStatus(ctx, rep.baseURL, pay.ID, statusCompleted); return err },
+		func() error { _, err = sr.cb.WaitForDispatches(ctx, subPath, 1); return err },
 		func() error { stats, err = sr.waitForConsumerIdle(ctx); return err },
 	)
 	if err != nil {
 		return "", 0, err
 	}
-	return fmt.Sprintf("poison pill terminated cleanly (NumAckPending=%d, valid payout=%s completed)", stats.NumAckPending, pay.ID), 1, nil
+	return fmt.Sprintf("poison pills terminated cleanly (Consumers=%d, NumAckPending=%d, valid payout=%s + sub webhook completed)", stats.ConsumerCount, stats.NumAckPending, pay.ID), 2, nil
 }
 
-// F5: Error classification & stable Idempotency-Key (4xx fail-fast in 1 attempt; 5x 503 + 429 Retry-After: 4 -> completed).
+// F5: Error classification & stable Idempotency-Key (4xx fail-fast in 1 attempt; 6x 503 + 429 Retry-After: 4 -> completed).
 func (sr *suiteRunner) runF5(ctx context.Context) (string, int, error) {
 	rep, err := sr.startReplica(ctx)
 	if err != nil {

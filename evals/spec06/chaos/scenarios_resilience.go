@@ -78,8 +78,11 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 				tenant := fmt.Sprintf("tenant-f7-%02d", i)
 				accID := fmt.Sprintf("acc-f7-%02d", i)
 				path := fmt.Sprintf("/f7/t-%02d", i)
+				subPath := fmt.Sprintf("/f7/t-%02d-sub", i)
 				if i < slowTenants {
-					sr.cb.SetRule(path, FaultRule{Delays: []time.Duration{sr.scale.SlowCallbackDelay}, StatusSequence: []int{http.StatusOK}})
+					slowRule := FaultRule{Delays: []time.Duration{sr.scale.SlowCallbackDelay}, StatusSequence: []int{http.StatusOK}}
+					sr.cb.SetRule(path, slowRule)
+					sr.cb.SetRule(subPath, slowRule)
 				}
 				if sErr := runSteps(
 					func() error { _, aErr := sr.mustCreateAccount(ctx, rep.baseURL, accID, tenant); return aErr },
@@ -90,7 +93,7 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 						st, _, subErr := sr.createSubscription(ctx, rep.baseURL, createSubscriptionReq{
 							ID:          fmt.Sprintf("sub-f7-%02d", i),
 							TenantID:    tenant,
-							CallbackURL: sr.cb.URL() + path,
+							CallbackURL: sr.cb.URL() + subPath,
 							EventTypes:  []string{eventTransactionPosted},
 						})
 						return checkStatus("create slow sub", st, http.StatusCreated, subErr)
@@ -289,7 +292,7 @@ func (sr *suiteRunner) verifyF8CompletedConflict(ctx context.Context, baseURL, t
 	return st, err
 }
 
-// F9: SIGKILL crash recovery (6 concurrent in-flight payouts across 2 replicas -> all complete <=15s with identical Idempotency-Key) + SIGTERM graceful drain.
+// F9: SIGKILL crash recovery (10 concurrent in-flight payouts across 2 replicas -> all complete <=15s with identical Idempotency-Key) + SIGTERM graceful drain.
 func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	rep1, err := sr.startReplica(ctx)
 	if err != nil {

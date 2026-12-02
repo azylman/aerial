@@ -20,12 +20,6 @@ type EventPublisher = spec04.EventPublisher
 
 // NewNATSEventPublisher constructs an EventPublisher targeting streamName/subjectPrefix on natsURL.
 func NewNATSEventPublisher(natsURL, streamName, subjectPrefix string) EventPublisher {
-	if streamName == "" {
-		streamName = ledgerEventsStream
-	}
-	if subjectPrefix == "" {
-		subjectPrefix = ledgerEventsSubjectPrefix
-	}
 	return spec04.NewNATSEventPublisher(natsURL, streamName, subjectPrefix)
 }
 

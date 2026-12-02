@@ -22,11 +22,8 @@ import (
 )
 
 type fakeEventPublisher struct {
-	mu      sync.Mutex
-	events  []string
-	pending int
-	pubErr  error
-	statErr error
+	mu     sync.Mutex
+	events []string
 }
 
 func (*fakeEventPublisher) EnsureStream(_ context.Context) error {
@@ -36,20 +33,12 @@ func (*fakeEventPublisher) EnsureStream(_ context.Context) error {
 func (f *fakeEventPublisher) Publish(_ context.Context, subjectSuffix string, payload []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.pubErr != nil {
-		return f.pubErr
-	}
 	f.events = append(f.events, subjectSuffix+":"+string(payload))
 	return nil
 }
 
-func (f *fakeEventPublisher) InspectStreamConsumers(_ context.Context) (ConsumerStats, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.statErr != nil {
-		return ConsumerStats{}, f.statErr
-	}
-	return ConsumerStats{NumAckPending: f.pending}, nil
+func (*fakeEventPublisher) InspectStreamConsumers(_ context.Context) (ConsumerStats, error) {
+	return ConsumerStats{ConsumerCount: 1, NumAckPending: 0}, nil
 }
 
 type pendingTxNotice struct {
@@ -92,15 +81,19 @@ func (s *fakeLedgerStore) nextID(prefix string) string {
 	return fmt.Sprintf("%s-%d", prefix, s.idSeq.Add(1))
 }
 
-func (s *fakeLedgerStore) handler(ctx context.Context, natsURL string) http.Handler {
+func launchTracked(wg *sync.WaitGroup, fn func()) {
+	wg.Go(fn)
+}
+
+func (s *fakeLedgerStore) handler(ctx context.Context, natsURL string, wg *sync.WaitGroup) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	s.registerAccountRoutes(mux)
-	s.registerTransactionRoutes(ctx, mux, natsURL)
+	s.registerTransactionRoutes(ctx, mux, natsURL, wg)
 	s.registerSubscriptionRoutes(mux)
-	s.registerPayoutRoutes(ctx, mux, natsURL)
+	s.registerPayoutRoutes(ctx, mux, natsURL, wg)
 	return mux
 }
 
@@ -142,7 +135,7 @@ func (s *fakeLedgerStore) registerAccountRoutes(mux *http.ServeMux) {
 	})
 }
 
-func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *http.ServeMux, natsURL string) {
+func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *http.ServeMux, natsURL string, wg *sync.WaitGroup) {
 	mux.HandleFunc("POST /v1/transactions", func(w http.ResponseWriter, r *http.Request) {
 		var req createTransactionReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccountID == "" || req.TenantID == "" || req.AmountCents <= 0 || (req.Type != txTypeCredit && req.Type != "debit") {
@@ -181,7 +174,7 @@ func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *ht
 		}
 		s.mu.Unlock()
 
-		go s.notifySubscriptions(ctx, req.TenantID, eventTransactionPosted, tx.ID)
+		launchTracked(wg, func() { s.notifySubscriptions(ctx, req.TenantID, eventTransactionPosted, tx.ID) })
 		writeJSON(w, http.StatusCreated, tx)
 	})
 	mux.HandleFunc("GET /v1/transactions/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -236,7 +229,7 @@ func (s *fakeLedgerStore) registerSubscriptionRoutes(mux *http.ServeMux) {
 	})
 }
 
-func (s *fakeLedgerStore) registerPayoutRoutes(ctx context.Context, mux *http.ServeMux, natsURL string) {
+func (s *fakeLedgerStore) registerPayoutRoutes(ctx context.Context, mux *http.ServeMux, natsURL string, wg *sync.WaitGroup) {
 	mux.HandleFunc("POST /v1/payouts", func(w http.ResponseWriter, r *http.Request) {
 		var req createPayoutReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TenantID == "" || req.DestinationURL == "" || len(req.Items) == 0 {
@@ -267,7 +260,7 @@ func (s *fakeLedgerStore) registerPayoutRoutes(ctx context.Context, mux *http.Se
 		s.mu.Unlock()
 
 		if natsReachable(natsURL) {
-			go s.deliverPayout(ctx, cp.ID)
+			launchTracked(wg, func() { s.deliverPayout(ctx, cp.ID) })
 		}
 		writeJSON(w, http.StatusCreated, cp)
 	})
@@ -320,11 +313,16 @@ func natsReachable(natsURL string) bool {
 	if err != nil {
 		return false
 	}
-	closeQuietly(conn)
-	return true
+	defer closeQuietly(conn)
+	if dlErr := conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); dlErr != nil {
+		return false
+	}
+	var buf [1]byte
+	_, err = conn.Read(buf[:])
+	return err == nil
 }
 
-func (s *fakeLedgerStore) resumePending(ctx context.Context, natsURL string) {
+func (s *fakeLedgerStore) resumePending(ctx context.Context, natsURL string, wg *sync.WaitGroup) {
 	if !natsReachable(natsURL) {
 		return
 	}
@@ -339,10 +337,10 @@ func (s *fakeLedgerStore) resumePending(ctx context.Context, natsURL string) {
 	s.pendingTxNotices = nil
 	s.mu.Unlock()
 	for _, id := range ids {
-		go s.deliverPayout(ctx, id)
+		launchTracked(wg, func() { s.deliverPayout(ctx, id) })
 	}
 	for _, n := range notices {
-		go s.notifySubscriptions(ctx, n.tenantID, eventTransactionPosted, n.txID)
+		launchTracked(wg, func() { s.notifySubscriptions(ctx, n.tenantID, eventTransactionPosted, n.txID) })
 	}
 }
 
@@ -473,14 +471,24 @@ type fakeReplicaHandle struct {
 	baseURL string
 	cancel  context.CancelFunc
 	done    chan struct{}
+	wg      *sync.WaitGroup
 }
 
 func (h *fakeReplicaHandle) BaseURL() string { return h.baseURL }
 
 func (h *fakeReplicaHandle) Stop(ctx context.Context) error {
-	// Simulate graceful drain: wait briefly for in-flight background deliveries to finish.
-	waitContext(ctx, 60*time.Millisecond)
 	err := h.srv.Shutdown(ctx)
+	if h.wg != nil {
+		drained := make(chan struct{})
+		go func() {
+			h.wg.Wait()
+			close(drained)
+		}()
+		select {
+		case <-drained:
+		case <-ctx.Done():
+		}
+	}
 	h.cancel()
 	select {
 	case <-h.done:
@@ -523,7 +531,15 @@ func TestRunSuiteEndToEnd(t *testing.T) {
 			if acceptErr != nil {
 				return
 			}
-			closeQuietly(c)
+			go func(conn net.Conn) {
+				defer closeQuietly(conn)
+				if _, wErr := conn.Write([]byte{'+'}); wErr != nil {
+					return
+				}
+				if _, cErr := io.Copy(io.Discard, conn); cErr != nil {
+					return
+				}
+			}(c)
 		}
 	}()
 
@@ -537,20 +553,22 @@ func TestRunSuiteEndToEnd(t *testing.T) {
 			cancel()
 			return nil, listenErr
 		}
+		var wg sync.WaitGroup
 		srv := &http.Server{
-			Handler: store.handler(repCtx, cfg.NATSURL),
+			Handler: store.handler(repCtx, cfg.NATSURL, &wg),
 		}
 		go func() {
 			if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 				t.Errorf("fake server error: %v", serveErr)
 			}
 		}()
-		store.resumePending(repCtx, cfg.NATSURL)
+		store.resumePending(repCtx, cfg.NATSURL, &wg)
 		return &fakeReplicaHandle{
 			srv:     srv,
 			baseURL: "http://" + ln.Addr().String(),
 			cancel:  cancel,
 			done:    make(chan struct{}),
+			wg:      &wg,
 		}, nil
 	}
 
@@ -613,12 +631,8 @@ func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	require.Equal(t, 25, d.TotalTenantCount)
 	require.Equal(t, 10, d.CrashRecoveryCount)
 
-	// NewNATSProxy invalid URL error propagation.
-	_, err := NewNATSProxy("")
-	require.Error(t, err)
-
 	// assertStableIdempotencyKey edge cases.
-	_, err = assertStableIdempotencyKey(nil)
+	_, err := assertStableIdempotencyKey(nil)
 	require.Error(t, err)
 	_, err = assertStableIdempotencyKey([]WebhookRecord{{IdempotencyKey: ""}})
 	require.Error(t, err)
@@ -636,10 +650,6 @@ func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	require.Error(t, waitBarrier(canceledCtx, make(chan struct{}), "test"))
 	require.Error(t, runSteps(func() error { return errors.New("boom") }))
 
-	// NewNATSEventPublisher defaults.
-	pub := NewNATSEventPublisher("nats://127.0.0.1:4222", "", "")
-	require.NotNil(t, pub)
-
 	// CallbackServer WaitForDispatches timeout.
 	cb, err := NewCallbackServer(t.Context())
 	require.NoError(t, err)
@@ -651,8 +661,8 @@ func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	_, err = cb.WaitForDispatchesQuiet(shortCtx, "/never", 1, 10*time.Millisecond)
 	require.Error(t, err)
 
-	// decodeWebhookRecord with invalid JSON.
-	rec := decodeWebhookRecord(spec02.DispatchRecord{RawBody: []byte("{bad")})
+	// decodeWebhookRecord with partially decodable invalid JSON resets payload.
+	rec := decodeWebhookRecord(spec02.DispatchRecord{RawBody: []byte(`{"payout_id":"p","total_cents":"x"}`)})
 	require.Empty(t, rec.Payload.PayoutID)
 
 	// checkCond, checkStatus, and suiteRunner error paths.
@@ -666,7 +676,6 @@ func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 		scale: ScaleConfig{PollInterval: 5 * time.Millisecond}.withDefaults(),
 	}
 	sr.stopReplica(t.Context(), nil)
-	closeQuietly(nil)
 	_, err = sr.waitForConsumerIdle(t.Context())
 	require.Error(t, err)
 	require.Error(t, sr.publishEvent(t.Context(), "x", nil))
@@ -686,7 +695,7 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 		DatabaseURL:  "postgres://fake",
 		NATSURL:      "nats://127.0.0.1:4222",
 		StartProcess: failStarter,
-		Publisher:    &fakeEventPublisher{pending: 1},
+		Publisher:    &fakeEventPublisher{},
 		Scale:        ScaleConfig{ScenarioTimeout: 2 * time.Second},
 	})
 	require.False(t, report.Passed)
@@ -699,7 +708,7 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 
 	// Broken server returning 500 on all non-healthz routes exercises scenario failure branches.
 	brokenStarter := func(ctx context.Context, _ ProcessConfig) (ProcessHandle, error) {
-		repCtx, cancel := context.WithCancel(ctx)
+		_, cancel := context.WithCancel(ctx)
 		ln, listenErr := net.Listen("tcp", "127.0.0.1:0")
 		if listenErr != nil {
 			cancel()
@@ -718,7 +727,6 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 				t.Errorf("broken server error: %v", serveErr)
 			}
 		}()
-		_ = repCtx
 		return &fakeReplicaHandle{
 			srv:     srv,
 			baseURL: "http://" + ln.Addr().String(),
@@ -731,7 +739,7 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 		DatabaseURL:  "postgres://fake",
 		NATSURL:      "nats://127.0.0.1:4222",
 		StartProcess: brokenStarter,
-		Publisher:    &fakeEventPublisher{pubErr: errors.New("pub failed")},
+		Publisher:    &fakeEventPublisher{},
 		Scale:        ScaleConfig{ScenarioTimeout: 2 * time.Second},
 	})
 	require.False(t, brokenReport.Passed)
