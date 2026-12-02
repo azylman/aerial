@@ -1702,8 +1702,8 @@ a:hover {
 }
 
 .skill-eval-suite-runner {
-  font-size: 0.75rem;
-  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.8125rem;
+  font-weight: 600;
   color: var(--ae-muted);
 }
 
