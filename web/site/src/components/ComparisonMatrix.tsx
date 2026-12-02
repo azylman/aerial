@@ -1,60 +1,65 @@
-export interface DimensionComparison {
-  dimension: string;
-  homelab: string;
-  factory: string;
-  agent: string;
-  aerial: string;
+export interface CategoryBoundary {
+  id: string;
+  name: string;
+  examples: string;
+  greatAt: string;
+  stopsAt: string;
+  keepIf: string;
 }
 
-export const DIMENSIONS: readonly DimensionComparison[] = [
+export interface AerialLoopStage {
+  step: number;
+  title: string;
+  detail: string;
+}
+
+export const CATEGORY_BOUNDARIES: readonly CategoryBoundary[] = [
   {
-    dimension: 'Primary Architecture',
-    homelab: 'Declarative GitOps or container app dashboards',
-    factory: 'Multi-CLI sandboxes, agent task boards, or standalone CI triage runners',
-    agent: 'Chat daemon or long-polling desktop service',
-    aerial: 'Unified k3s GitOps platform + durable execution + always-on chat, voice, and phone agents',
+    id: 'homelab',
+    name: 'Homelab & GitOps',
+    examples: 'k3s · Flux · Grafana',
+    greatAt: 'Running clusters & alerts',
+    stopsAt: 'No autonomous agents or triage',
+    keepIf: 'Manual-only infra',
   },
   {
-    dimension: 'Stateful Orchestration',
-    homelab: 'Kubernetes controllers or Docker Swarm',
-    factory: 'In-process runners, Docker sandboxes, or app-level ticket stores',
-    agent: 'Local SQLite or filesystem session files',
-    aerial: 'Crash-safe durable virtual objects + persistent event streaming across cluster nodes',
+    id: 'runners',
+    name: 'Coding Agent Runners',
+    examples: 'CLI sandboxes · CI bots',
+    greatAt: 'Single-repo PR drafts',
+    stopsAt: 'Live deploys & ongoing ops',
+    keepIf: 'Ad-hoc PR generation',
   },
   {
-    dimension: 'Delivery & Backlog',
-    homelab: 'Manual human commits and pull request reviews',
-    factory: 'Issue graphs, shared agent boards, or SOP workflow graphs',
-    agent: 'Conversational chat reminders or simple tasks',
-    aerial: 'Shared task graph with atomic agent claims and hybrid semantic search',
+    id: 'agents',
+    name: 'Personal AI Agents',
+    examples: 'Chat daemons · local bots',
+    greatAt: 'Chat & local scripts',
+    stopsAt: 'No deployment target (local files only)',
+    keepIf: 'Lightweight desktop bot',
+  },
+];
+
+export const AERIAL_LOOP_STAGES: readonly AerialLoopStage[] = [
+  {
+    step: 1,
+    title: 'Assist & Remember',
+    detail: 'Chat, voice, phone & long-term memory',
   },
   {
-    dimension: 'Multi-PR Workflows',
-    homelab: 'Manual multi-repository coordination',
-    factory: 'Single-PR delivery loops or manual multi-repo rollout coordination',
-    agent: 'Subagents without cross-repository coordination',
-    aerial: 'Durable DAG pipelines coordinating parallel workers and cross-repo PR rollouts',
+    step: 2,
+    title: 'Automate & Run',
+    detail: 'Web errands, schedules & event watches',
   },
   {
-    dimension: 'Deployment & Self-Healing',
-    homelab: 'GitOps sync alerts with manual triage',
-    factory: 'Stops at the PR or point-tool CI triage without live cluster GitOps',
-    agent: 'No built-in Kubernetes delivery',
-    aerial: 'Push GitOps with immediate cluster rollouts and autonomous CI remediation',
+    step: 3,
+    title: 'Build & Ship',
+    detail: 'Multi-repo PR DAGs, GitOps & CI auto-fix',
   },
   {
-    dimension: 'Observability',
-    homelab: 'Cluster Grafana and Prometheus monitoring',
-    factory: 'Command-line logs or local task inspectors',
-    agent: 'Chat logs or terminal output',
-    aerial: 'Unified metrics, logs, traces, and agent transcripts queryable by both humans and agents',
-  },
-  {
-    dimension: 'Security & Guardrails',
-    homelab: 'Standard Linux and Kubernetes access controls',
-    factory: 'Container sandboxes or workspace boundaries',
-    agent: 'Direct tool execution or prompt-only guardrails',
-    aerial: 'Loopback git push proxy with secret scanning, read-only mounts, env scrubbing, and pre-tool hooks',
+    step: 4,
+    title: 'Observe & Guard',
+    detail: 'Unified telemetry, push proxy & secret scan',
   },
 ];
 
@@ -62,37 +67,117 @@ export function ComparisonMatrix() {
   return (
     <div className="comparison-container" data-testid="comparison-matrix">
       <div className="comparison-header">
-        <div className="section-eyebrow">Market Positioning</div>
-        <h2 className="section-title">Why Aerial &amp; How It Compares</h2>
+        <div className="section-eyebrow">Why One Platform</div>
+        <h2 className="section-title">Other tools stop halfway. Aerial closes the loop.</h2>
         <p className="section-subtitle">
-          GitOps platforms lack autonomous coding agents. Standalone coding agents lack production clusters. Aerial unifies
-          platform infrastructure, software delivery, and autonomous agents.
+          Most setups duct-tape a cluster, a coding agent, and a personal assistant—leaving you to bridge the gaps.
         </p>
       </div>
 
-      <div className="matrix-table-wrapper" data-testid="comparison-table">
-        <div className="matrix-grid">
-          <div className="matrix-row matrix-header-row">
-            <div className="matrix-cell cell-dimension">Capability Dimension</div>
-            <div className="matrix-cell cell-competitor">Homelab &amp; PaaS</div>
-            <div className="matrix-cell cell-competitor">Software Factories</div>
-            <div className="matrix-cell cell-competitor">AI Agents</div>
-            <div className="matrix-cell cell-aerial">AERIAL (Closed-Loop)</div>
-          </div>
+      <div className="comparison-category-grid" data-testid="comparison-category-grid">
+        {CATEGORY_BOUNDARIES.map((cat) => (
+          <article key={cat.id} className="comparison-category-card" data-testid={`comparison-category-${cat.id}`}>
+            <header className="comparison-category-header">
+              <h3 className="comparison-category-title">{cat.name}</h3>
+              <p className="comparison-category-examples">{cat.examples}</p>
+            </header>
 
-          {DIMENSIONS.map((dim, idx) => (
-            <div key={dim.dimension} className="matrix-row" data-testid={`matrix-row-${idx}`}>
-              <div className="matrix-cell cell-dimension">
-                <strong>{dim.dimension}</strong>
+            <div className="comparison-category-rows">
+              <div className="comparison-category-row">
+                <svg
+                  className="comparison-row-icon comparison-row-icon-ok"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.75" />
+                  <path
+                    d="M6.75 10.25L9 12.5L13.5 7.75"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+                <p className="comparison-row-text">
+                  <strong>Great at:</strong> {cat.greatAt}
+                </p>
               </div>
-              <div className="matrix-cell cell-competitor">{dim.homelab}</div>
-              <div className="matrix-cell cell-competitor">{dim.factory}</div>
-              <div className="matrix-cell cell-competitor">{dim.agent}</div>
-              <div className="matrix-cell cell-aerial highlight-aerial">{dim.aerial}</div>
+
+              <div className="comparison-category-row">
+                <svg
+                  className="comparison-row-icon comparison-row-icon-warn"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <circle cx="10" cy="10" r="8" stroke="currentColor" strokeWidth="1.75" />
+                  <path d="M5.5 14.5L14.5 5.5" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" />
+                </svg>
+                <p className="comparison-row-text">
+                  <strong>Stops at:</strong> {cat.stopsAt}
+                </p>
+              </div>
+
+              <div className="comparison-category-row comparison-category-row-keep">
+                <span className="comparison-keep-badge">Keep if:</span>
+                <span className="comparison-keep-text">{cat.keepIf}</span>
+              </div>
             </div>
-          ))}
-        </div>
+          </article>
+        ))}
       </div>
+
+      <div className="comparison-connector" aria-hidden="true">
+        <svg className="comparison-connector-desktop" viewBox="0 0 900 44" preserveAspectRatio="none">
+          <path d="M 150 0 V 18 Q 150 24 156 24 H 444 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M 450 0 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M 750 0 V 18 Q 750 24 744 24 H 456 Q 450 24 450 30 V 40" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M 444 34 L 450 41 L 456 34" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        <svg className="comparison-connector-mobile" viewBox="0 0 24 32">
+          <path d="M 12 0 V 27" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M 7 22 L 12 28 L 17 22" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </div>
+
+      <section className="comparison-aerial-loop" data-testid="comparison-aerial-loop">
+        <div className="comparison-aerial-header">
+          <span className="comparison-aerial-pill">AERIAL · CLOSED-LOOP</span>
+          <h3 className="comparison-aerial-headline">One self-hosted platform for everyday tasks and live infrastructure</h3>
+        </div>
+
+        <ol className="comparison-loop-stages">
+          {AERIAL_LOOP_STAGES.map((stage, idx) => (
+            <li key={stage.step} className="comparison-loop-stage" data-testid={`comparison-loop-stage-${stage.step}`}>
+              <div className="comparison-stage-card">
+                <span className="comparison-stage-badge" aria-hidden="true">
+                  {stage.step}
+                </span>
+                <div className="comparison-stage-body">
+                  <div className="comparison-stage-title">{stage.title}</div>
+                  <p className="comparison-stage-detail">{stage.detail}</p>
+                </div>
+              </div>
+              {idx < AERIAL_LOOP_STAGES.length - 1 && (
+                <svg className="comparison-stage-arrow" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                  <path
+                    d="M4 10H15M15 10L10.5 5.5M15 10L10.5 14.5"
+                    stroke="currentColor"
+                    strokeWidth="1.75"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              )}
+            </li>
+          ))}
+        </ol>
+
+        <div className="comparison-aerial-footer" data-testid="comparison-aerial-footer">
+          Self-hosted on k3s · Crash-safe durable state · Read-only mounts &amp; secret scanning
+        </div>
+      </section>
     </div>
   );
 }
