@@ -1,14 +1,18 @@
 ---
 name: system-design-resilience
 description: >-
-  Use when designing, implementing, refactoring, or reviewing stateful services,
-  durable workflows, event bridges, message queues, schedulers, webhook handlers,
-  Restate services/Virtual Objects, NATS JetStream consumers, retry/backoff loops,
-  idempotency keys, error classification, or crash-recovery paths — even when the
-  user does not explicitly mention Restate or NATS.
+  TRIGGER — read FIRST when designing, implementing, refactoring, or reviewing
+  stateful services, orchestrators, DAG or pipeline executors, HTTP APIs backed by
+  Postgres/NATS/Restate, background workers, live status projections, multi-replica
+  distributed services, durable workflows, event bridges, message queues, schedulers,
+  webhook handlers, Restate services/Virtual Objects, NATS JetStream consumers,
+  retry/backoff loops, idempotency keys, error classification, or crash-recovery
+  paths — even when the user does not explicitly mention Restate or NATS.
 ---
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
+
+**Load first, then code:** read `references/runtime-behavior-checklist.md` before writing any service code, and re-check its pre-finish verification checklist against your finished work.
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
@@ -17,11 +21,14 @@ Design distributed services so crashes, network partitions, duplicate deliveries
 Load only the reference matching the subsystem you are designing or modifying:
 
 - **NATS JetStream & Core NATS** (streams, pull consumers, settlement, recovery, dedup): read [`references/nats-jetstream.md`](references/nats-jetstream.md)
+- **Runtime behavior under chaos** (SIGTERM drain, SIGKILL recovery SLA, error-classification matrix, JetStream Ack/Term/Nak settlement, per-key isolation, coalesced-projection convergence, live verification): read [`references/runtime-behavior-checklist.md`](references/runtime-behavior-checklist.md) — load this for **every** service with a consumer, outbox, or timer, regardless of backing technology
 - **Restate Go SDK & Virtual Objects** (replay determinism, `restate.Run`, lock hygiene, 409/412 codes, timeouts, versioning): read [`references/restate-workflows.md`](references/restate-workflows.md)
 
 ---
 
 ## 1. Primitive Selection Matrix
+
+> **Verifiability beats purity (non-Restate projects only).** The patterns below assume Restate is available and exercised end-to-end. In projects that do **not** use or mandate Restate, a simpler design (Postgres transactions + transactional outbox + durable JetStream pull consumer, with per-key locking and durable deadlines) that demonstrably survives SIGTERM, SIGKILL, poison messages, and flapping receivers is better than a Restate design you could not run. **In Aerial (or any platform where Restate is mandated), Virtual Objects and delayed sends remain required**—never substitute Postgres claim queues, advisory locks, or polling tickers; if a disposable Restate environment is unavailable to exercise locally, report that gap rather than changing the architecture. See the runtime behavior checklist.
 
 Choose the right primitive from the start. Every primitive owns a distinct boundary; mixing responsibilities creates dual-write drift.
 
@@ -144,5 +151,7 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Exclusive Virtual Object handlers never hold locks across sleeps, backoffs, or slow/retrying outbound HTTP I/O (offload outbound I/O to a stateless `Service` via `ServiceSend` with a fencing token and outbound `Idempotency-Key`; report terminal outbound failures `400`/`404`/`412` back to the owning Virtual Object via `ObjectSend` with the fencing token and deterministic `Idempotency-Key`; schedule 429 `Retry-After` via `ServiceSend` + `WithDelay` using a monotonic ordinal Restate key and unchanged outbound HTTP `Idempotency-Key`) and form zero synchronous call cycles.
 - [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
+- [ ] Runtime behavior checklist exercised against live processes (strictly against **confirmed disposable/ephemeral** Postgres, NATS, and stubbed receivers—never shared or production endpoints; `.env` presence alone does not confirm isolation; if isolation cannot be confirmed, skip the live tests and report why): SIGTERM drain within a few seconds, SIGKILL recovery within the stated SLA, terminal 4xx never retried, retriable errors retried across restarts, poison JetStream messages `Term`ed (`NumAckPending == 0`), no global lock or worker causing head-of-line blocking, coalesced projections converge to the final state.
+- [ ] Every stated requirement is mapped to a mechanism and a test; time budgets sum within the SLA; terminal states are sticky against late events; conflicting concurrent requests have a deterministic winner; full smoke test re-run after the final edit (checklist section 8).
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
