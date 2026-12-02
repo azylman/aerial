@@ -11,19 +11,19 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
     id: 'is-it-free',
     question: 'Is Aerial free and open source?',
     answer:
-      'Yes, Aerial is open-source software under the Apache-2.0 license and runs self-hosted on your own hardware. You pay only for the cloud LLM APIs or subscriptions you choose to connect, or run local models at zero API cost.',
+      'Yes, Aerial is open-source software under the Apache-2.0 license and runs self-hosted on your own hardware. Agent turns require a cloud API key or subscription for one of the supported harnesses, while local GGUF and ONNX models handle auxiliary tasks like speech, ambient triage, and embeddings.',
   },
   {
     id: 'single-node-requirements',
     question: 'Do I need a multi-node Kubernetes cluster or a GPU to start?',
     answer:
-      'No, a single Linux mini-PC or VPS runs the full stack via the single-node k3s bootstrap script in minutes. A dedicated GPU is optional and only accelerates local speech recognition, voice synthesis, and local model inference.',
+      'No, a single Linux mini-PC or VPS runs the full stack via the single-node k3s bootstrap script in minutes. A dedicated GPU is optional and only accelerates auxiliary local speech recognition, voice synthesis, ambient triage, and embeddings.',
   },
   {
     id: 'bring-your-own-llms',
     question: 'Can I use my existing Claude, OpenAI, or Gemini subscriptions or local models?',
     answer:
-      'Yes, Aerial runs pluggable agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—across Anthropic, OpenAI, and Google Cloud providers. You configure preferred models, reasoning tiers, and local GGUF or ONNX models in your private configuration repository.',
+      'Aerial runs pluggable cloud-backed agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—using your Anthropic, OpenAI, or Google API keys or subscriptions. You configure preferred models and reasoning tiers in your private configuration repository, while local GGUF and ONNX models handle auxiliary speech, ambient triage, and embedding tasks.',
   },
   {
     id: 'agent-safety',
