@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -307,6 +308,118 @@ func (*Provisioner) seedAndLinkAuth(srcPath, canonicalDir string, symlinkFn func
 	return nil
 }
 
+func (p *Provisioner) resolveCodexAuthDir() string {
+	if p.dataDir != "" {
+		sharedDir := filepath.Join(p.dataDir, "codex-auth")
+		if fi, err := os.Stat(sharedDir); err == nil && fi.IsDir() {
+			return sharedDir
+		}
+	}
+	return p.resolveCanonicalDir("codex", ".codex")
+}
+
+func parseCodexAuthRefresh(data []byte) (time.Time, bool) {
+	var doc struct {
+		LastRefresh string `json:"last_refresh"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		return time.Time{}, false
+	}
+	raw := strings.TrimSpace(doc.LastRefresh)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t, true
+}
+
+func writeCodexAuthAtomic(dstPath string, data []byte) error {
+	dir := filepath.Dir(dstPath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return fmt.Errorf("create codex auth dir %s: %w", dir, err)
+	}
+	tmpFile, err := os.CreateTemp(dir, ".auth.json.tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp codex auth in %s: %w", dir, err)
+	}
+	tmpPath := tmpFile.Name()
+	cleanupTmp := true
+	defer func() {
+		if cleanupTmp {
+			ignore(os.Remove(tmpPath))
+		}
+	}()
+	if err := tmpFile.Chmod(0o600); err != nil {
+		return errors.Join(fmt.Errorf("chmod temp codex auth: %w", err), tmpFile.Close())
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		return errors.Join(fmt.Errorf("write temp codex auth: %w", err), tmpFile.Close())
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("close temp codex auth: %w", err)
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return fmt.Errorf("rename promoted codex auth to %s: %w", dstPath, err)
+	}
+	cleanupTmp = false
+	return nil
+}
+
+// PromoteNewerCodexAuth atomically promotes the newest regular-file candidate auth.json
+// whose RFC3339 last_refresh timestamp is strictly newer than canonicalAuthPath.
+func PromoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) error {
+	return promoteNewerCodexAuth(canonicalAuthPath, candidatePaths...)
+}
+
+func promoteNewerCodexAuth(canonicalAuthPath string, candidatePaths ...string) error {
+	cleanCanonical := filepath.Clean(canonicalAuthPath)
+
+	var canonicalTime time.Time
+	var hasCanonical bool
+	if canonicalData, err := os.ReadFile(cleanCanonical); err == nil {
+		canonicalTime, hasCanonical = parseCodexAuthRefresh(canonicalData)
+	}
+
+	var bestTime time.Time
+	var bestData []byte
+	var hasBest bool
+	for _, candidate := range candidatePaths {
+		if strings.TrimSpace(candidate) == "" {
+			continue
+		}
+		cleanCand := filepath.Clean(candidate)
+		if cleanCand == cleanCanonical {
+			continue
+		}
+		fi, err := os.Lstat(cleanCand)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		data, err := os.ReadFile(cleanCand)
+		if err != nil {
+			continue
+		}
+		candTime, ok := parseCodexAuthRefresh(data)
+		if !ok {
+			continue
+		}
+		if !hasBest {
+			if !hasCanonical || candTime.After(canonicalTime) {
+				bestTime, bestData, hasBest = candTime, data, true
+			}
+		} else if candTime.After(bestTime) {
+			bestTime, bestData = candTime, data
+		}
+	}
+	if !hasBest {
+		return nil
+	}
+	return writeCodexAuthAtomic(cleanCanonical, bestData)
+}
+
 func (p *Provisioner) provisionCodexAuthState() error {
 	if p == nil || p.homeDir == "" {
 		return nil
@@ -316,7 +429,19 @@ func (p *Provisioner) provisionCodexAuthState() error {
 	srcPath := p.codexAuthSourcePath
 	p.mu.Unlock()
 
-	return p.seedAndLinkAuth(srcPath, p.resolveCanonicalDir("codex", ".codex"), p.symlinkCodexAuthToRuntimes)
+	canonicalDir := p.resolveCodexAuthDir()
+	destAuthPath := filepath.Join(canonicalDir, "auth.json")
+	candidates := []string{filepath.Join(p.homeDir, ".codex", "auth.json")}
+	if p.dataDir != "" {
+		for _, target := range allRuntimeTargets {
+			candidates = append(candidates, filepath.Join(p.runtimeHomeDir(target), ".codex", "auth.json"))
+		}
+	}
+	if err := promoteNewerCodexAuth(destAuthPath, candidates...); err != nil {
+		return err
+	}
+
+	return p.seedAndLinkAuth(srcPath, canonicalDir, p.symlinkCodexAuthToRuntimes)
 }
 
 func (p *Provisioner) symlinkMuseAuthToRuntimes(destAuthPath string) {

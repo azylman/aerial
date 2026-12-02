@@ -5,8 +5,9 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const { EventEmitter } = require('events');
 const prepareConfig = require('../prepare-config');
-const { run, resolveDefaultCoreDir, resolveDefaultUserDir, resolveDefaultAppConfigDir, copyFallback, composeParts, resolveThemeAsset } = prepareConfig;
+const { run, launch, resolveDefaultCoreDir, resolveDefaultUserDir, resolveDefaultAppConfigDir, copyFallback, composeParts, resolveThemeAsset } = prepareConfig;
 
 const stubJsonYaml = { load: (str) => JSON.parse(str), dump: (obj) => JSON.stringify(obj) };
 
@@ -109,7 +110,23 @@ test('prepare-config: run generates runtime.env with generic HOMEPAGE_VAR_<KEY> 
   fs.writeFileSync(configFile, JSON.stringify(mockConfig), 'utf8');
 
   try {
-    run({ coreDir, userDir, targetDir, yaml: stubJsonYaml, candidatePaths: [configFile] });
+    const runtimeEnv = run({ coreDir, userDir, targetDir, yaml: stubJsonYaml, candidatePaths: [configFile] });
+
+    assert.deepEqual(runtimeEnv, {
+      PORT: '3005',
+      HOMEPAGE_ALLOWED_HOSTS: 'aerial.lan',
+      LOG_LEVEL: 'debug',
+      NODE_TLS_REJECT_UNAUTHORIZED: '0',
+      HOMEPAGE_VAR_UNIFI_URL: 'https://unifi.lan:8443',
+      HOMEPAGE_VAR_UNIFI_USER: 'aerial-bot',
+      HOMEPAGE_VAR_QNAP_USER: 'qnap-admin',
+      HOMEPAGE_VAR_CUSTOM_TOKEN: 'my-secret-key',
+      HOMEPAGE_VAR_REFRESH_SECONDS: '15',
+      HOMEPAGE_VAR_ENABLE_FEATURE: 'true',
+      HOMEPAGE_VAR_DISABLE_FEATURE: 'false',
+      HOMEPAGE_VAR_SHELL_SYNTAX_TOKEN: 'abc$HOME $(whoami) `id`',
+      HOMEPAGE_VAR_QUOTE_TOKEN: "it's \"tricky\""
+    });
 
     const envPath = path.join(targetDir, 'runtime.env');
     assert.ok(fs.existsSync(envPath), 'runtime.env should be generated');
@@ -356,4 +373,79 @@ test('prepare-config: run copies extra user yaml/yml/js files to appConfigDir wi
   } finally {
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
+});
+
+test('prepare-config: launch merges runtime env, chowns as root, forwards signals, and propagates exit code', () => {
+  const spawnCalls = [];
+  const chownCalls = [];
+  const signalHandlers = {};
+  const killedSignals = [];
+  const exitCodes = [];
+
+  const fakeChild = new EventEmitter();
+  fakeChild.kill = (sig) => killedSignals.push(sig);
+
+  launch([], {
+    runFn: () => ({ PORT: '3001', HOMEPAGE_VAR_DEMO: 'yes' }),
+    getuidFn: () => 0,
+    execFileSyncFn: (cmd, args, opts) => chownCalls.push({ cmd, args, opts }),
+    env: { EXISTING: '1' },
+    spawnFn: (cmd, args, opts) => {
+      spawnCalls.push({ cmd, args, opts });
+      return fakeChild;
+    },
+    onSignal: (sig, fn) => { signalHandlers[sig] = fn; },
+    exitFn: (code) => exitCodes.push(code)
+  });
+
+  assert.equal(chownCalls.length, 1);
+  assert.deepEqual(chownCalls[0].cmd, 'chown');
+  assert.deepEqual(chownCalls[0].args, ['-R', 'node:node', '/config', '/app/config']);
+
+  assert.equal(spawnCalls.length, 1);
+  assert.equal(spawnCalls[0].cmd, '/usr/local/bin/docker-entrypoint.sh');
+  assert.deepEqual(spawnCalls[0].args, ['node', 'server.js']);
+  assert.equal(spawnCalls[0].opts.stdio, 'inherit');
+  assert.deepEqual(spawnCalls[0].opts.env, {
+    EXISTING: '1',
+    PORT: '3001',
+    HOMEPAGE_VAR_DEMO: 'yes',
+    HOMEPAGE_ALLOWED_HOSTS: '*'
+  });
+
+  signalHandlers.SIGTERM();
+  signalHandlers.SIGINT();
+  assert.deepEqual(killedSignals, ['SIGTERM', 'SIGINT']);
+
+  fakeChild.emit('exit', 42, null);
+  assert.deepEqual(exitCodes, [42]);
+});
+
+test('prepare-config: launch skips chown when non-root, preserves allowed hosts, and passes custom args', () => {
+  const spawnCalls = [];
+  const chownCalls = [];
+  const exitCodes = [];
+
+  const fakeChild = new EventEmitter();
+  fakeChild.kill = () => {};
+
+  launch(['custom-cmd', '--flag'], {
+    runFn: () => ({ HOMEPAGE_ALLOWED_HOSTS: 'aerial.lan' }),
+    getuidFn: () => 1000,
+    execFileSyncFn: () => chownCalls.push(true),
+    env: { HOMEPAGE_ALLOWED_HOSTS: '*' },
+    spawnFn: (cmd, args, opts) => {
+      spawnCalls.push({ cmd, args, opts });
+      return fakeChild;
+    },
+    onSignal: () => {},
+    exitFn: (code) => exitCodes.push(code)
+  });
+
+  assert.equal(chownCalls.length, 0);
+  assert.deepEqual(spawnCalls[0].args, ['custom-cmd', '--flag']);
+  assert.equal(spawnCalls[0].opts.env.HOMEPAGE_ALLOWED_HOSTS, 'aerial.lan');
+
+  fakeChild.emit('error', new Error('ENOENT'));
+  assert.deepEqual(exitCodes, [1]);
 });
