@@ -70,3 +70,8 @@ Every message must reach exactly one settlement, on every path including panics 
 - Concurrent conflicting requests with the same idempotency key or same entity (create vs. create, cancel vs. complete) must produce one deterministic winner and a defined response for the loser (e.g. 409 vs. replay of the stored result), never a 500 or duplicate effect.
 - Startup must retry dependencies (DB, broker) with backoff instead of exiting or reporting ready early.
 - After your final code edit, re-run the full smoke test; late refactors are the most common source of regressions.
+- Idempotent writes must be atomic with their dedupe record: insert the idempotency key and the effect in one transaction (or a unique constraint with `ON CONFLICT`), never check-then-insert. A retry after a crash between the two steps must not duplicate or lose the effect.
+- Persist the decision before performing the side effect, and record completion after; on restart, resume rows left in an intermediate state (e.g. `sending`, `claimed`) once their lease expires instead of leaving them stuck.
+- Every external call needs an explicit timeout shorter than the lease/lock it runs under; every loop needs a bounded retry count or deadline plus a defined terminal outcome.
+- Validate untrusted inputs at the edge and return the specified status code for each class (malformed 400, unknown 404, conflict 409, transient 503); an unhandled panic or generic 500 for a client-caused error is a bug.
+- Write each requirement's test so it fails against the naive implementation; if it would pass without your mechanism, the test proves nothing.
