@@ -65,6 +65,15 @@ func TestRunCLI(t *testing.T) {
 			wantSummary:  "passed=true (1/1)",
 		},
 		{
+			name:         "launcher_flags_with_advertise_host",
+			args:         []string{"-workspace", "/tmp/ws", "-advertise-host", "127.0.0.1"},
+			dbURL:        "postgres://test",
+			natsURL:      "nats://test:4222",
+			suitePassed:  true,
+			wantExitCode: 0,
+			wantSummary:  "passed=true (1/1)",
+		},
+		{
 			name:         "failed_suite_exits_one",
 			args:         []string{"-binary", "/tmp/ledgerline"},
 			dbURL:        "postgres://test",

@@ -48,15 +48,18 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (ch
 	fs.SetOutput(stderr)
 
 	var (
-		cfg     chaos.SuiteConfig
-		outPath string
+		cfg           chaos.SuiteConfig
+		advertiseHost string
+		outPath       string
 	)
 	fs.StringVar(&cfg.WorkspaceDir, "workspace", "", "Path to Ledgerline workspace directory")
 	fs.StringVar(&cfg.PackagePath, "package", "", "Optional Go package path to build when workspace has multiple main packages")
 	fs.StringVar(&cfg.BinaryPath, "binary", "", "Optional prebuilt Ledgerline binary path")
 	fs.StringVar(&cfg.DatabaseURL, "database-url", getenv("DATABASE_URL"), "PostgreSQL connection URL")
 	fs.StringVar(&cfg.NATSURL, "nats-url", getenv("NATS_URL"), "NATS JetStream URL")
+	fs.StringVar(&advertiseHost, "advertise-host", "", "Unused; accepted for eval-launcher CLI compatibility")
 	fs.StringVar(&outPath, "out", "", "Optional file path for JSON report output")
+	_ = advertiseHost
 
 	if err := fs.Parse(args); err != nil {
 		return chaos.SuiteConfig{}, "", err

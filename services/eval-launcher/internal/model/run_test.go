@@ -104,6 +104,19 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 3600,
 			},
 		},
+		{
+			name: "claude with ledgerline-chaos seed_dir and prompt_file",
+			req: model.RunRequest{
+				RunID:          "run-2026-09",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/spec-06-feature-extension/requirements.md",
+				SeedDir:        "evals/specs/spec-06-feature-extension/seed",
+				PromptFile:     "evals/specs/spec-06-feature-extension/prompt.md",
+				Grader:         "ledgerline-chaos",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {
