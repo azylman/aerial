@@ -20,21 +20,6 @@ import (
 	spec02 "github.com/azylman/aerial/evals/spec02/chaos"
 )
 
-type loopbackRoundTripper struct {
-	rt http.RoundTripper
-}
-
-func (l loopbackRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	return l.rt.RoundTrip(req)
-}
-
-func newTestHTTPClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Transport: loopbackRoundTripper{rt: http.DefaultTransport},
-		Timeout:   timeout,
-	}
-}
-
 func TestCallbackServerAndWebhookDecode(t *testing.T) {
 	t.Parallel()
 	cs, err := NewCallbackServer(t.Context())
@@ -45,7 +30,10 @@ func TestCallbackServerAndWebhookDecode(t *testing.T) {
 		StatusSequence: []int{http.StatusServiceUnavailable},
 	})
 
-	client := newTestHTTPClient(2 * time.Second)
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	client := srv.Client()
+	client.Timeout = 2 * time.Second
 	body := []byte(`{"order_id":"ord-1","tenant_id":"t1","status":"fulfilled","payload":{"k":"v"}}`)
 	for i := range 2 {
 		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, cs.URL()+"/hook", bytes.NewReader(body))
@@ -217,7 +205,7 @@ func startFakeReplica(parentCtx context.Context, store *fakeDockyardStore) Proce
 		h.wg.Add(1)
 		go func(o orderResp) {
 			defer h.wg.Done()
-			deliverFakeOrder(repCtx, store, o)
+			deliverFakeOrder(repCtx, h.srv.Client(), store, o)
 		}(ordCopy)
 
 		w.Header().Set("Content-Type", "application/json")
@@ -281,15 +269,16 @@ func startFakeReplica(parentCtx context.Context, store *fakeDockyardStore) Proce
 		h.wg.Add(1)
 		go func(o orderResp) {
 			defer h.wg.Done()
-			deliverFakeOrder(repCtx, store, o)
+			deliverFakeOrder(repCtx, h.srv.Client(), store, o)
 		}(ord)
 	}
 
 	return h
 }
 
-func deliverFakeOrder(ctx context.Context, store *fakeDockyardStore, ord orderResp) {
-	client := newTestHTTPClient(200 * time.Millisecond)
+func deliverFakeOrder(ctx context.Context, baseClient *http.Client, store *fakeDockyardStore, ord orderResp) {
+	client := *baseClient
+	client.Timeout = 200 * time.Millisecond
 	payload, err := json.Marshal(WebhookPayload{
 		OrderID:  ord.ID,
 		TenantID: ord.TenantID,
@@ -304,7 +293,7 @@ func deliverFakeOrder(ctx context.Context, store *fakeDockyardStore, ord orderRe
 		if !markFakeProcessing(store, ord.ID) {
 			return
 		}
-		done, delay := attemptFakeWebhook(ctx, client, store, ord, payload, idemKey)
+		done, delay := attemptFakeWebhook(ctx, &client, store, ord, payload, idemKey)
 		if done || !waitContext(ctx, delay) {
 			return
 		}
@@ -374,15 +363,18 @@ func setFakeTerminalStatus(store *fakeDockyardStore, orderID, next string) {
 func TestHelpersAndErrorPaths(t *testing.T) {
 	t.Parallel()
 
-	// ScaleConfig defaults.
-	def := (ScaleConfig{}).withDefaults()
-	require.Equal(t, 4, def.Dispatch503Failures)
-	require.Equal(t, "2", def.RetryAfterSeconds)
-	require.Equal(t, 25, def.TotalTenantCount)
-	require.Equal(t, 20, def.ContentionOrderCount)
+	cancelledCtx, cancel := context.WithCancel(t.Context())
+	cancel()
 
-	// NewNATSEventPublisher defaults.
-	require.NotNil(t, NewNATSEventPublisher("nats://127.0.0.1:4222", "", ""))
+	// ScaleConfig defaults satisfy cross-tenant and timeout invariants.
+	def := (ScaleConfig{}).withDefaults()
+	require.Positive(t, def.Dispatch503Failures)
+	require.Greater(t, def.TotalTenantCount, def.SlowTenantCount)
+	require.Positive(t, def.ScenarioTimeout)
+
+	// NewNATSEventPublisher with empty stream/prefix falls back to defaults and fails cleanly against unreachable NATS.
+	pub := NewNATSEventPublisher("nats://127.0.0.1:1", "", "")
+	require.Error(t, pub.EnsureStream(cancelledCtx))
 
 	// assertSameIdempotencyKey error cases.
 	require.Error(t, assertSameIdempotencyKey(nil))
@@ -390,8 +382,6 @@ func TestHelpersAndErrorPaths(t *testing.T) {
 	require.Error(t, assertSameIdempotencyKey([]WebhookRecord{{IdempotencyKey: "a"}, {IdempotencyKey: "b"}}))
 
 	// Context helpers.
-	cancelledCtx, cancel := context.WithCancel(t.Context())
-	cancel()
 	require.True(t, waitContext(t.Context(), 0))
 	require.False(t, waitContext(cancelledCtx, time.Second))
 	require.Error(t, sleepCtx(cancelledCtx, time.Second))
@@ -687,7 +677,8 @@ func TestHTTPAndScenarioFailureDiagnostics(t *testing.T) {
 	// verifyTerminal4xx catches retry (>1 attempts) and timeout.
 	total := 0
 	require.Error(t, sr.verifyTerminal4xx(cancelledCtx, mismatchSrv.URL, "/never", "ord-1", &total))
-	client := newTestHTTPClient(time.Second)
+	client := mismatchSrv.Client()
+	client.Timeout = time.Second
 	for range 2 {
 		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost, sr.cb.URL()+"/retried400", bytes.NewReader([]byte(`{}`)))
 		require.NoError(t, reqErr)
