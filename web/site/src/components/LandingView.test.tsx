@@ -143,6 +143,10 @@ describe('SkillEvalSection Component', () => {
   it('renders all 4 refinement stages, 3 chaos suites, and zero handbook links', () => {
     render(<SkillEvalSection />);
 
+    const section = screen.getByTestId('skill-eval-section');
+    expect(section.textContent).toContain('built-in framework that evolves skills through clean-room A/B evals');
+    expect(section.textContent).toContain('harden built-in skills like system design');
+
     expect(SKILL_EVAL_STAGES).toHaveLength(4);
     for (const stage of SKILL_EVAL_STAGES) {
       const card = screen.getByTestId(`skill-eval-stage-${stage.id}`);
@@ -155,6 +159,7 @@ describe('SkillEvalSection Component', () => {
     }
 
     const suitesStrip = screen.getByTestId('skill-eval-suites');
+    expect(suitesStrip.textContent).toContain('In Practice · Built-In System Design Skill Benchmarks');
     expect(SKILL_EVAL_SUITES).toHaveLength(3);
     for (const suite of SKILL_EVAL_SUITES) {
       const card = within(suitesStrip).getByTestId(`skill-eval-suite-${suite.id}`);
