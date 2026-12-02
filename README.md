@@ -46,7 +46,7 @@ Aerial boots out-of-the-box on a single vanilla `k3s` node with no custom node l
 
 ### 3. Run the Quickstart Bootstrap Script
 
-Run the single bootstrap command on a fresh Linux host (4+ vCPU, 8+ GB RAM). The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your environment:
+Run the single bootstrap command on a fresh Linux host. The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your environment:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash

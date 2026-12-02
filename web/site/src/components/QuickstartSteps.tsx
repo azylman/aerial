@@ -52,7 +52,7 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
     title: 'Run the Quickstart Bootstrap Script',
     badge: 'Automated Bootstrap',
     summary:
-      'Run the single bootstrap command on a fresh Linux host (4+ vCPU, 8+ GB RAM). The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your shell.',
+      'Run the single bootstrap command on a fresh Linux host. The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your shell.',
     command: QUICKSTART_COMMAND,
     notes: [
       'Installs single-node k3s (with Traefik disabled so NGINX Gateway Fabric handles ingress) and the Flux CLI if missing.',
