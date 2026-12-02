@@ -1,7 +1,65 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { filterChapters, HANDBOOK_CHAPTERS } from '../data/chapters';
+import { filterChapters, HANDBOOK_CHAPTERS, type HandbookChapter } from '../data/chapters';
 import { HandbookView } from './HandbookView';
+
+const FIXTURE_CHAPTERS: readonly HandbookChapter[] = [
+  {
+    id: 'overview',
+    number: 1,
+    title: 'Fixture Overview',
+    summary: 'Synthetic overview summary for rich rendering and filter coverage.',
+    sections: [
+      {
+        id: 'closed-loop-thesis',
+        title: 'Synthetic Thesis Section',
+        lead: 'Synthetic lead paragraph for testing.',
+        paragraphs: ['Synthetic body paragraph mentioning single-service ownership.'],
+        bullets: ['Hermetic verification bullet item'],
+        codeSnippets: [
+          {
+            language: 'bash',
+            caption: 'Hermetic staged verification workflow',
+            code: './scripts/verify.sh --staged',
+          },
+          {
+            code: 'echo fallback-lang',
+          },
+        ],
+        callout: {
+          type: 'important',
+          title: 'Synthetic Callout Title',
+          text: 'Synthetic callout body text for search and rendering.',
+        },
+      },
+    ],
+  },
+  {
+    id: 'getting-started',
+    number: 2,
+    title: 'Fixture Getting Started',
+    summary: 'Second synthetic chapter for pagination and search fallback.',
+    sections: [
+      {
+        id: 'infisical-secrets',
+        title: 'Infisical Machine Identity',
+        paragraphs: ['Second chapter body text.'],
+        codeSnippets: [
+          {
+            language: 'yaml',
+            caption: 'CoreDNS rewrite configuration',
+            code: 'kind: ConfigMap',
+          },
+        ],
+        callout: {
+          type: 'tip',
+          title: 'Resource Adoption Safeguard',
+          text: 'Prevent Flux kustomize-controller from deleting active workloads.',
+        },
+      },
+    ],
+  },
+];
 
 describe('filterChapters helper', () => {
   it('returns all chapters when query is empty or whitespace', () => {
@@ -39,48 +97,41 @@ describe('filterChapters helper', () => {
   });
 
   it('matches section by title, lead, paragraphs, and bullets', () => {
-    // Section title
-    const bySectionTitle = filterChapters(HANDBOOK_CHAPTERS, 'Infisical Machine Identity');
-    expect(bySectionTitle.length).toBeGreaterThan(0);
-    expect(bySectionTitle.some((c) => c.id === 'getting-started')).toBe(true);
+    const bySectionTitle = filterChapters(FIXTURE_CHAPTERS, 'Infisical Machine Identity');
+    expect(bySectionTitle).toHaveLength(1);
+    expect(bySectionTitle[0]!.id).toBe('getting-started');
 
-    // Section lead
-    const bySectionLead = filterChapters(HANDBOOK_CHAPTERS, 'Open-loop chatbots generate text');
-    expect(bySectionLead.length).toBeGreaterThan(0);
+    const bySectionLead = filterChapters(FIXTURE_CHAPTERS, 'Synthetic lead paragraph');
+    expect(bySectionLead).toHaveLength(1);
     expect(bySectionLead[0]!.id).toBe('overview');
 
-    // Section paragraph
-    const byParagraph = filterChapters(HANDBOOK_CHAPTERS, 'Single-Service Table Ownership');
-    expect(byParagraph.length).toBeGreaterThan(0);
-    expect(byParagraph.some((c) => c.id === 'application-platform')).toBe(true);
+    const byParagraph = filterChapters(FIXTURE_CHAPTERS, 'single-service ownership');
+    expect(byParagraph).toHaveLength(1);
+    expect(byParagraph[0]!.id).toBe('overview');
 
-    // Section bullets
-    const byBullet = filterChapters(HANDBOOK_CHAPTERS, 'Hermetic Verification');
-    expect(byBullet.length).toBeGreaterThan(0);
+    const byBullet = filterChapters(FIXTURE_CHAPTERS, 'Hermetic verification bullet');
+    expect(byBullet).toHaveLength(1);
     expect(byBullet[0]!.id).toBe('overview');
   });
 
   it('matches section by code snippet code and caption', () => {
-    // Code snippet content
-    const byCode = filterChapters(HANDBOOK_CHAPTERS, 'verify.sh --staged');
-    expect(byCode.length).toBeGreaterThan(0);
+    const byCode = filterChapters(FIXTURE_CHAPTERS, 'verify.sh --staged');
+    expect(byCode).toHaveLength(1);
+    expect(byCode[0]!.id).toBe('overview');
 
-    // Code snippet caption
-    const byCaption = filterChapters(HANDBOOK_CHAPTERS, 'CoreDNS rewrite configuration');
-    expect(byCaption.length).toBeGreaterThan(0);
-    expect(byCaption[0]!.id).toBe('application-platform');
+    const byCaption = filterChapters(FIXTURE_CHAPTERS, 'CoreDNS rewrite configuration');
+    expect(byCaption).toHaveLength(1);
+    expect(byCaption[0]!.id).toBe('getting-started');
   });
 
   it('matches section by callout title and text', () => {
-    // Callout title
-    const byCalloutTitle = filterChapters(HANDBOOK_CHAPTERS, 'Adversarial Multi-Agent Review Panel');
-    expect(byCalloutTitle.length).toBeGreaterThan(0);
-    expect(byCalloutTitle[0]!.id).toBe('software-factory');
+    const byCalloutTitle = filterChapters(FIXTURE_CHAPTERS, 'Synthetic Callout Title');
+    expect(byCalloutTitle).toHaveLength(1);
+    expect(byCalloutTitle[0]!.id).toBe('overview');
 
-    // Callout text
-    const byCalloutText = filterChapters(HANDBOOK_CHAPTERS, 'prevent Flux kustomize-controller');
-    expect(byCalloutText.length).toBeGreaterThan(0);
-    expect(byCalloutText.some((c) => c.id === 'getting-started')).toBe(true);
+    const byCalloutText = filterChapters(FIXTURE_CHAPTERS, 'prevent Flux kustomize-controller');
+    expect(byCalloutText).toHaveLength(1);
+    expect(byCalloutText[0]!.id).toBe('getting-started');
   });
 });
 
@@ -94,21 +145,19 @@ describe('HandbookView component', () => {
     vi.useRealTimers();
   });
 
-  it('renders default chapter 1 when chapterId is not provided or unknown', () => {
+  it('renders default chapter 1 with TOC and pagination when chapterId is omitted', () => {
     render(<HandbookView />);
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
     expect(screen.getByText('CHAPTER 1')).toBeTruthy();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview & Why Aerial');
 
-    // Section table of contents exists
     const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
     expect(within(toc).getByText('The Closed-Loop Thesis')).toBeTruthy();
 
-    // Callout in Chapter 1
-    expect(screen.getByTestId('callout-closed-loop-thesis')).toBeTruthy();
+    const firstSection = screen.getByTestId('section-closed-loop-thesis');
+    expect(firstSection.textContent).toContain('Coming soon.');
 
-    // First chapter has no previous button
     expect(screen.queryByTestId('prev-chapter-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-chapter-btn');
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started');
@@ -122,7 +171,6 @@ describe('HandbookView component', () => {
       'The Self-Hosted Application Platform'
     );
 
-    // Both prev and next buttons exist for middle chapters with destination hrefs
     const prevBtn = screen.getByTestId('prev-chapter-btn');
     const nextBtn = screen.getByTestId('next-chapter-btn');
     expect(prevBtn.getAttribute('href')).toBe('#/docs/getting-started');
@@ -135,12 +183,10 @@ describe('HandbookView component', () => {
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
 
-    // Displays software factory chapter from search
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'The Autonomous Software Factory'
     );
 
-    // Changing chapterId to a non-matching chapter clears search and renders that chapter
     rerender(<HandbookView chapterId="getting-started" />);
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
@@ -155,16 +201,13 @@ describe('HandbookView component', () => {
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
 
-    // Displays software factory chapter from search fallback
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'The Autonomous Software Factory'
     );
 
-    // Clicking Previous points to chapter 3 (application-platform, the routed chapter)
     const prevBtn = screen.getByTestId('prev-chapter-btn');
     fireEvent.click(prevBtn);
 
-    // Search query is cleared and chapter 3 is shown
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'The Self-Hosted Application Platform'
     );
@@ -177,19 +220,14 @@ describe('HandbookView component', () => {
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
 
-    // Shows search result count
     expect(screen.getByTestId('search-results-count').textContent).toContain('1 chapter matches');
-
-    // Displays software factory chapter
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'The Autonomous Software Factory'
     );
 
-    // Also test search matching multiple chapters
     fireEvent.change(searchInput, { target: { value: 'GitOps' } });
     expect(screen.getByTestId('search-results-count').textContent).toContain('chapters match');
 
-    // Clear search button appears and resets search
     const clearBtn = screen.getByTestId('handbook-clear-search-btn');
     fireEvent.click(clearBtn);
 
@@ -210,6 +248,16 @@ describe('HandbookView component', () => {
     expect(screen.queryByTestId('handbook-nav-list')).toBeNull();
   });
 
+  it('renders rich section elements (lead, bullets, code snippets, callout) with custom chapters', () => {
+    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
+
+    expect(screen.getByText('Synthetic lead paragraph for testing.')).toBeTruthy();
+    expect(screen.getByText('Hermetic verification bullet item')).toBeTruthy();
+    expect(screen.getByTestId('code-block-closed-loop-thesis-0')).toBeTruthy();
+    expect(screen.getByTestId('code-block-closed-loop-thesis-1').textContent).toContain('bash');
+    expect(screen.getByTestId('callout-closed-loop-thesis')).toBeTruthy();
+  });
+
   it('handles code copying successfully and restores state after timeout', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
@@ -218,7 +266,7 @@ describe('HandbookView component', () => {
       },
     });
 
-    render(<HandbookView chapterId="overview" />);
+    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
     expect(copyBtn.textContent).toContain('Copy Code');
@@ -233,26 +281,22 @@ describe('HandbookView component', () => {
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
     expect(copyBtn.classList.contains('copied')).toBe(true);
 
-    // Advance 1500ms (timer 1 has 1000ms remaining)
     act(() => {
       vi.advanceTimersByTime(1500);
     });
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
 
-    // Trigger second copy while timeout is active to cover timeout reset
     await act(async () => {
       fireEvent.click(copyBtn);
     });
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
 
-    // Advance another 1500ms (3000ms since first click; ensures timer 1 was cleared and did not reset state)
     act(() => {
       vi.advanceTimersByTime(1500);
     });
     expect(copyBtn.textContent).toContain('Copied to Clipboard!');
     expect(copyBtn.classList.contains('copied')).toBe(true);
 
-    // Fast forward past the second timer's deadline
     act(() => {
       vi.advanceTimersByTime(1100);
     });
@@ -269,7 +313,7 @@ describe('HandbookView component', () => {
       },
     });
 
-    render(<HandbookView chapterId="overview" />);
+    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
 
@@ -295,7 +339,7 @@ describe('HandbookView component', () => {
       writable: true,
     });
 
-    render(<HandbookView chapterId="overview" />);
+    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
 
@@ -320,13 +364,11 @@ describe('HandbookView component', () => {
       targetSection.scrollIntoView = scrollSpy;
     }
 
-    // 1. Plain left-click: prevents default and calls smooth scrollIntoView
     const plainClick = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
     tocLink.dispatchEvent(plainClick);
     expect(plainClick.defaultPrevented).toBe(true);
     expect(scrollSpy).toHaveBeenCalledWith({ behavior: 'smooth' });
 
-    // 2. Modified click with metaKey: allows default browser tab/window opening
     scrollSpy.mockClear();
     const metaClick = new MouseEvent('click', {
       bubbles: true,
@@ -338,7 +380,6 @@ describe('HandbookView component', () => {
     expect(metaClick.defaultPrevented).toBe(false);
     expect(scrollSpy).not.toHaveBeenCalled();
 
-    // 3. Modified click with ctrlKey: allows default browser tab/window opening
     const ctrlClick = new MouseEvent('click', {
       bubbles: true,
       cancelable: true,
@@ -349,7 +390,6 @@ describe('HandbookView component', () => {
     expect(ctrlClick.defaultPrevented).toBe(false);
     expect(scrollSpy).not.toHaveBeenCalled();
 
-    // 4. Auxiliary click (e.g. middle-click button === 1): allows default navigation
     const middleClick = new MouseEvent('click', {
       bubbles: true,
       cancelable: true,
@@ -359,7 +399,6 @@ describe('HandbookView component', () => {
     expect(middleClick.defaultPrevented).toBe(false);
     expect(scrollSpy).not.toHaveBeenCalled();
 
-    // 5. Plain left-click when target element is absent or lacks scrollIntoView
     const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValueOnce(null);
     const missingTargetClick = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
     tocLink.dispatchEvent(missingTargetClick);
@@ -367,4 +406,3 @@ describe('HandbookView component', () => {
     getByIdSpy.mockRestore();
   });
 });
-

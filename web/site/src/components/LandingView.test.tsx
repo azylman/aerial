@@ -24,7 +24,8 @@ describe('LandingView Component', () => {
     render(<LandingView />);
 
     expect(screen.queryByTestId('hero-cta-quickstart')).toBeNull();
-    expect(screen.queryByTestId('hero-cta-handbook')).toBeNull();
+    const handbookCta = screen.getByTestId('hero-cta-handbook');
+    expect(handbookCta.getAttribute('href')).toBe('#/docs');
     expect(screen.queryByTestId('bottom-cta')).toBeNull();
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
     expect(screen.queryByTestId('integration-strip')).toBeNull();
@@ -50,7 +51,8 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
-    expect(docsLinks).toHaveLength(0);
+    expect(docsLinks).toHaveLength(1);
+    expect(docsLinks[0]).toBe(handbookCta);
   });
 });
 
@@ -426,6 +428,7 @@ describe('UseCaseGallery Component', () => {
       expect(panel.textContent).toContain(scenario.category);
       expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
 
+      expect(panel.textContent).toContain('Done · 5 of 5 completed');
       expect(scenario.steps).toHaveLength(5);
       scenario.steps.forEach((step, idx) => {
         const stepEl = screen.getByTestId(`usecase-step-${idx}`);
@@ -439,13 +442,17 @@ describe('UseCaseGallery Component', () => {
         if (step.prLabel) {
           expect(stepEl.textContent).toContain(step.prLabel);
         }
+        if (step.duration) {
+          expect(stepEl.textContent).toContain(step.duration);
+        }
         if (step.detail) {
           expect(stepEl.textContent).toContain(step.detail);
         }
       });
 
-      expect(panel.textContent).toContain(scenario.quote);
-      expect(panel.textContent).toContain(`5 of 5 done · Duration ${scenario.duration}`);
+      expect(panel.querySelector('.usecase-embed-quote')).toBeNull();
+      expect(panel.textContent).toContain(`Duration ${scenario.duration}`);
+      expect(panel.textContent).not.toContain('5 of 5 done');
       for (const badge of scenario.stackBadges) {
         expect(panel.textContent).toContain(badge);
       }
