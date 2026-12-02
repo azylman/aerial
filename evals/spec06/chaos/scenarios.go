@@ -97,7 +97,7 @@ type ScaleConfig struct {
 func (s ScaleConfig) withDefaults() ScaleConfig {
 	d := s
 	if d.Dispatch503Failures == 0 {
-		d.Dispatch503Failures = 5
+		d.Dispatch503Failures = 6
 	}
 	if d.RetryAfterSeconds == "" {
 		d.RetryAfterSeconds = "4"
@@ -124,7 +124,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.SlowTenantCount = 5
 	}
 	if d.CrashRecoveryCount == 0 {
-		d.CrashRecoveryCount = 6
+		d.CrashRecoveryCount = 10
 	}
 	if d.CrashRecoveryMaxWait == 0 {
 		d.CrashRecoveryMaxWait = 15 * time.Second
@@ -259,9 +259,9 @@ type payoutResp struct {
 
 type ledgerEvent struct {
 	EventID    string `json:"event_id"`
-	PayoutID   string `json:"payout_id,omitempty"`
 	TenantID   string `json:"tenant_id"`
 	EventType  string `json:"event_type"`
+	ResourceID string `json:"resource_id,omitempty"`
 	OccurredAt string `json:"occurred_at"`
 }
 

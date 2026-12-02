@@ -186,9 +186,9 @@ func (sr *suiteRunner) verifyF8CancelRace(ctx context.Context, baseURL, tenant, 
 			releaseOnce()
 			latePayload, mErr := json.Marshal(ledgerEvent{
 				EventID:    "evt-f8-late",
-				PayoutID:   racePay.ID,
 				TenantID:   tenant,
 				EventType:  eventPayoutCompleted,
+				ResourceID: racePay.ID,
 				OccurredAt: time.Now().UTC().Format(time.RFC3339),
 			})
 			return runSteps(
@@ -264,8 +264,11 @@ func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep1.baseURL, "acc-f9-1", tenant); return err },
 		func() error {
-			recoveryDur, rep1, err = sr.verifyF9KillRecovery(ctx, rep1, rep2, tenant, acc.ID)
-			rep2 = nil
+			var nextRep1 *runningReplica
+			recoveryDur, nextRep1, err = sr.verifyF9KillRecovery(ctx, rep1, rep2, tenant, acc.ID)
+			if err == nil {
+				rep1, rep2 = nextRep1, nil
+			}
 			return err
 		},
 		func() error {
@@ -382,14 +385,37 @@ func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, rep *runningRe
 		},
 		func() error { return waitBarrier(ctx, drainEntered, "drain in-flight webhook") },
 		func() error {
+			var drainFiveXX atomic.Int64
 			go func() {
+				if st, _, gErr := sr.getPayout(ctx, rep.baseURL, drainPay.ID); gErr == nil && st >= 500 {
+					drainFiveXX.Add(1)
+				}
 				if waitContext(ctx, sr.scale.DrainReleaseDelay) {
 					releaseOnce()
 				}
 			}()
 			drainCtx, drainCancel := context.WithTimeout(ctx, sr.scale.DrainTimeout)
 			defer drainCancel()
-			return rep.handle.Stop(drainCtx)
+			if stopErr := rep.handle.Stop(drainCtx); stopErr != nil {
+				return stopErr
+			}
+			if cErr := checkCond(drainCtx.Err() == nil, "SIGTERM drain exceeded timeout %v", sr.scale.DrainTimeout); cErr != nil {
+				return cErr
+			}
+			return checkCond(drainFiveXX.Load() == 0, "SIGTERM drain returned %d HTTP 5xx responses", drainFiveXX.Load())
+		},
+		func() error {
+			attempts := sr.cb.Attempts(drainPath)
+			dispatches := sr.cb.Dispatches(drainPath)
+			return runSteps(
+				func() error { return checkCond(len(attempts) >= 1, "drain delivery had 0 attempts before shutdown") },
+				func() error {
+					return checkCond(attempts[0].CancelledAt.IsZero(), "drain delivery was cancelled instead of drained")
+				},
+				func() error {
+					return checkCond(len(dispatches) >= 1, "drain delivery did not complete before shutdown")
+				},
+			)
 		},
 		func() error { restarted, err = sr.startReplica(ctx); return err },
 		func() error {
@@ -418,9 +444,10 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 
 	const tenant = "tenant-f10"
 	var (
-		acc       accountResp
-		payoutIDs []string
-		stats     ConsumerStats
+		acc          accountResp
+		payoutIDs    []string
+		cancelledIDs map[string]bool
+		stats        ConsumerStats
 	)
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep1.baseURL, "acc-f10-1", tenant); return err },
@@ -433,15 +460,26 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 			return nil
 		},
 		func() error {
-			var fiveXX int64
-			payoutIDs, fiveXX = sr.runF10StormWorkload(ctx, rep1.baseURL, rep2.baseURL, tenant, acc.ID)
-			return checkCond(fiveXX == 0, "compound storm observed %d HTTP 5xx responses, want 0", fiveXX)
+			var errCount int64
+			payoutIDs, cancelledIDs, errCount = sr.runF10StormWorkload(ctx, rep1.baseURL, rep2.baseURL, tenant, acc.ID)
+			return runSteps(
+				func() error {
+					return checkCond(errCount == 0, "compound storm observed %d failed/5xx requests, want 0", errCount)
+				},
+				func() error {
+					return checkCond(len(payoutIDs) == sr.scale.StormPayoutCount, "storm created %d payouts, want %d", len(payoutIDs), sr.scale.StormPayoutCount)
+				},
+			)
 		},
 		func() error { kErr := rep2.handle.Kill(); rep2 = nil; return kErr },
 		func() error { rep2, err = sr.startReplica(ctx); return err },
 		func() error {
 			for _, pid := range payoutIDs {
-				p1, wErr := sr.waitForPayoutStatus(ctx, rep1.baseURL, pid, statusCompleted, statusCancelled)
+				wantStatus := statusCompleted
+				if cancelledIDs[pid] {
+					wantStatus = statusCancelled
+				}
+				p1, wErr := sr.waitForPayoutStatus(ctx, rep1.baseURL, pid, wantStatus)
 				if wErr != nil {
 					return wErr
 				}
@@ -462,16 +500,17 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 	if err != nil {
 		return "", 0, err
 	}
-	return fmt.Sprintf("2-replica compound storm passed (%d payouts, 0 5xx, NumAckPending=%d)", len(payoutIDs), stats.NumAckPending), len(payoutIDs), nil
+	return fmt.Sprintf("2-replica compound storm passed (%d payouts, 0 errors, NumAckPending=%d)", len(payoutIDs), stats.NumAckPending), len(payoutIDs), nil
 }
 
-func (sr *suiteRunner) runF10StormWorkload(ctx context.Context, base1, base2, tenant, accID string) ([]string, int64) {
+func (sr *suiteRunner) runF10StormWorkload(ctx context.Context, base1, base2, tenant, accID string) ([]string, map[string]bool, int64) {
 	n := sr.scale.StormPayoutCount
 	var (
-		fiveXXCount atomic.Int64
-		wg          sync.WaitGroup
-		mu          sync.Mutex
-		payoutIDs   = make([]string, 0, n)
+		errCount     atomic.Int64
+		wg           sync.WaitGroup
+		mu           sync.Mutex
+		payoutIDs    = make([]string, 0, n)
+		cancelledIDs = make(map[string]bool)
 	)
 	for i := range n {
 		wg.Add(1)
@@ -488,8 +527,8 @@ func (sr *suiteRunner) runF10StormWorkload(ctx context.Context, base1, base2, te
 				AmountCents: 100,
 				Type:        txTypeCredit,
 			})
-			if txErr != nil || txSt >= 500 {
-				fiveXXCount.Add(1)
+			if txErr != nil || txSt != http.StatusCreated {
+				errCount.Add(1)
 			}
 
 			path := fmt.Sprintf("/f10/p-%d", idx)
@@ -504,23 +543,28 @@ func (sr *suiteRunner) runF10StormWorkload(ctx context.Context, base1, base2, te
 				DestinationURL: sr.cb.URL() + path,
 				Items:          []payoutItemReq{{AccountID: accID, AmountCents: 50}},
 			})
-			if pErr != nil || pSt >= 500 {
-				fiveXXCount.Add(1)
+			if pErr != nil || pSt != http.StatusCreated {
+				errCount.Add(1)
 				return
 			}
-			if pSt == http.StatusCreated {
-				mu.Lock()
-				payoutIDs = append(payoutIDs, pay.ID)
-				mu.Unlock()
-				if idx%5 == 0 {
-					cSt, _, cErr := sr.cancelPayout(ctx, base2, pay.ID)
-					if cErr != nil || cSt >= 500 {
-						fiveXXCount.Add(1)
-					}
+			mu.Lock()
+			payoutIDs = append(payoutIDs, pay.ID)
+			mu.Unlock()
+			if idx%5 == 0 {
+				cSt, _, cErr := sr.cancelPayout(ctx, base2, pay.ID)
+				switch {
+				case cErr != nil:
+					errCount.Add(1)
+				case cSt == http.StatusOK:
+					mu.Lock()
+					cancelledIDs[pay.ID] = true
+					mu.Unlock()
+				case cSt != http.StatusConflict && cSt != http.StatusPreconditionFailed:
+					errCount.Add(1)
 				}
 			}
 		}(i)
 	}
 	wg.Wait()
-	return payoutIDs, fiveXXCount.Load()
+	return payoutIDs, cancelledIDs, errCount.Load()
 }
