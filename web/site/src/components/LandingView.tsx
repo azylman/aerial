@@ -144,6 +144,11 @@ export function LandingView() {
         <UseCaseGallery />
       </section>
 
+      {/* Filterable Competitor Comparison Matrix */}
+      <section className="landing-section" id="comparison" data-testid="section-comparison">
+        <ComparisonMatrix />
+      </section>
+
       {/* Interactive Factory Stepper */}
       <section className="landing-section" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
@@ -157,11 +162,6 @@ export function LandingView() {
       {/* Security & Defense-in-Depth */}
       <section className="landing-section" id="security" data-testid="section-security">
         <SecuritySection />
-      </section>
-
-      {/* Filterable Competitor Comparison Matrix */}
-      <section className="landing-section" id="comparison" data-testid="section-comparison">
-        <ComparisonMatrix />
       </section>
 
       {/* Single-Node k3s Quickstart */}
