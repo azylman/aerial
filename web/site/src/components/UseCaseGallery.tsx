@@ -126,18 +126,18 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     channel: '#dev · Skill Eval Refinement Loop',
     category: 'Cross-Pillar · Agent + Factory + Platform',
     prompt:
-      'Run a 3-round chaos eval sweep to tighten our system-design-resilience SKILL.md across all 4 engines and open a PR if a candidate advances the Pareto frontier.',
+      'Run a 3-round eval sweep to tighten our system design skill across all 4 engines and open a PR if a candidate wins.',
     steps: [
-      { text: 'Launch sterile bubblewrap control and treatment sandboxes with ephemeral Postgres, NATS, and Restate sidecars.' },
-      { text: 'Compile each workspace and run deterministic black-box chaos graders across Pulse, Forge, and Crucible.' },
-      { text: 'Analyze cross-engine failure modes and draft a targeted SKILL.md revision on an isolated eval/* branch.' },
-      { text: 'Re-run the candidate across Claude Code, Codex, Google Antigravity, and Muse Code to confirm zero regressions.', tag: 'verified' },
-      { text: 'Record the updated multi-engine Pareto frontier and open a pull request for the winning skill revision.' },
+      { text: 'Spin up clean-room A/B sandboxes with fresh disposable Postgres, NATS, and Restate instances.' },
+      { text: 'Compile each generated service and run black-box chaos suites across Pulse, Forge, and Crucible.' },
+      { text: 'Cluster cross-engine failures into concrete gaps and draft a focused skill update on an isolated branch.' },
+      { text: 'Re-benchmark the candidate across Claude Code, Codex, Google Antigravity, and Muse Code.', tag: 'verified' },
+      { text: 'Confirm it advances the multi-engine Pareto frontier and open a pull request with trial artifacts.' },
     ],
     quote: '3-round sweep complete — candidate advanced the multi-engine Pareto frontier with zero regressions.',
-    stackBadges: ['bubblewrap', 'Chaos Graders', 'Restate DAG', '4 Engines'],
+    stackBadges: ['Clean-Room A/B', 'Chaos Suites', '4 Engines', 'GitOps PR'],
     reply:
-      'Completed the 3-round chaos eval sweep across all 4 engines. The revised system-design-resilience SKILL.md advanced the Pareto frontier without regressing peer engines, and the skill PR is ready for your review.',
+      'Completed the 3-round chaos eval sweep across all 4 engines. The updated system design skill advanced the Pareto frontier without regressing peer engines, and the pull request is ready for your review.',
   },
 ];
 

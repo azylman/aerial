@@ -158,9 +158,8 @@ describe('SkillEvalSection Component', () => {
     expect(SKILL_EVAL_SUITES).toHaveLength(3);
     for (const suite of SKILL_EVAL_SUITES) {
       const card = within(suitesStrip).getByTestId(`skill-eval-suite-${suite.id}`);
-      expect(card.textContent).toContain(suite.spec);
       expect(card.textContent).toContain(suite.name);
-      expect(card.textContent).toContain(suite.runner);
+      expect(card.textContent).toContain(suite.subtitle);
       expect(card.textContent).toContain(suite.scenarios);
       expect(card.textContent).toContain(suite.description);
     }
