@@ -427,6 +427,7 @@ func TestMCP_Tools(t *testing.T) {
 		{"create_build", "empty chunks", `{"thread_id":"1234567890","objective":"test obj","chunks":[]}`, true, "invalid vanadis build input", fxSeeded},
 		{"create_build", "invalid chunk instructions", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"title":"c1","instructions":"","depends_on":[]}]}`, true, "instructions are required", fxSeeded},
 		{"create_build", "valid create", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"status":"accepted"`, fxSeeded},
+		{"create_build", "valid create returns end_turn", `{"thread_id":"1234567890","objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"turn_action":"end_turn"`, fxSeeded},
 		{"create_build", "custom id and tier", `{"id":"build-custom-1","thread_id":"1234567890","tier":3,"objective":"test obj","chunks":[{"repo":"aerial","title":"c1","instructions":"i1","depends_on":[]}]}`, false, `"build_id":"build-custom-1"`, fxSeeded},
 
 		{"cancel_build", "nil store", `{"build_id":"build-mcp-1"}`, true, "vanadis store not configured", fxNilStore},

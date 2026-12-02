@@ -217,7 +217,9 @@ RUN BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} /usr/local
             BAZELISK_HOME=/opt/bazel-cache USE_BAZEL_VERSION=${BAZEL_VERSION} \
             /usr/local/bin/bazelisk --nosystem_rc --output_user_root=/opt/bazel-install --output_base=/tmp/bazel-init-out shutdown) && \
     rm -rf /tmp/bazel-init-ws /tmp/bazel-init-out && \
-    BAZEL_REAL="$(find /opt/bazel-cache/downloads -type f -name bazel -perm -u+x | head -n1)" && \
+    set -- /opt/bazel-cache/downloads/metadata/bazelbuild/bazel-${BAZEL_VERSION}-* && \
+    test -f "$1" && \
+    BAZEL_REAL="/opt/bazel-cache/downloads/sha256/$(cat "$1")/bin/bazel" && \
     test -x "${BAZEL_REAL}" && \
     ln -sfn "${BAZEL_REAL}" /usr/local/bin/bazel-real && \
     test -x /usr/local/bin/bazel-real && \

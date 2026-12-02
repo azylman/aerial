@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
+
+const maxRuleMarkdownBytes int64 = 23040
 
 var (
 	ddlRegex        = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+TABLE\b`)
@@ -196,5 +199,35 @@ func checkDependabotCoverage(absRoot string) []string {
 		violations = append(violations, fmt.Sprintf(".github/dependabot.yml: grouping mismatch (package-ecosystems=%d, version-updates=%d, security-updates=%d)", ecoCount, verCount, secCount))
 	}
 
+	return violations
+}
+
+func isRuleSizeTarget(rel string) bool {
+	if rel == "GEMINI.md" || rel == "AGENTS.md" {
+		return true
+	}
+	for _, pat := range []string{"rules/*/*.md", "rules/*/*/*.md"} {
+		if ok, err := path.Match(pat, rel); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
+func checkRuleMarkdownSize(absRoot string, targets []string) []string {
+	var violations []string
+	for _, rel := range targets {
+		if !isRuleSizeTarget(rel) {
+			continue
+		}
+		full := filepath.Join(absRoot, filepath.FromSlash(rel))
+		info, err := os.Stat(full)
+		if err != nil || info.IsDir() {
+			continue
+		}
+		if info.Size() > maxRuleMarkdownBytes {
+			violations = append(violations, fmt.Sprintf("%s: %d bytes exceeds %d-byte rule/markdown limit", rel, info.Size(), maxRuleMarkdownBytes))
+		}
+	}
 	return violations
 }

@@ -25,7 +25,6 @@ filegroup(
 filegroup(
     name = "runtime_scripts",
     srcs = [
-        "scripts/aerial-build.sh",
         "scripts/aerial-pr.sh",
         "scripts/atlas-diff.sh",
         "scripts/lib/coverage-gate.awk",
