@@ -35,7 +35,7 @@ jobs:
         run: bazel test //web/site:typecheck_test //web/site:site_test
 
       - name: Build Static Site
-        run: bazel build //web/site:dist
+        run: bazel build --remote_download_toplevel //web/site:dist
 
       - name: Upload Pages Artifact
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
