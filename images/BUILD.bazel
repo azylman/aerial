@@ -316,6 +316,7 @@ pkg_tar(
         "//evals/spec03/cmd/relay-chaos:relay-chaos": "usr/local/bin/relay-chaos",
         "//evals/spec04/cmd/crucible-chaos:crucible-chaos": "usr/local/bin/crucible-chaos",
         "//evals/spec05/cmd/dockyard-chaos:dockyard-chaos": "usr/local/bin/dockyard-chaos",
+        "//evals/spec06/cmd/ledgerline-chaos:ledgerline-chaos": "usr/local/bin/ledgerline-chaos",
     },
     mode = "0755",
 )

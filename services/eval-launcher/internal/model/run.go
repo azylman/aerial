@@ -41,12 +41,13 @@ var (
 	}
 
 	validGraders = map[string]struct{}{
-		"":               {},
-		"pulse-chaos":    {},
-		"forge-chaos":    {},
-		"relay-chaos":    {},
-		"crucible-chaos": {},
-		"dockyard-chaos": {},
+		"":                 {},
+		"pulse-chaos":      {},
+		"forge-chaos":      {},
+		"relay-chaos":      {},
+		"crucible-chaos":   {},
+		"dockyard-chaos":   {},
+		"ledgerline-chaos": {},
 	}
 )
 
@@ -139,7 +140,7 @@ func (r RunRequest) Validate() error {
 		return err
 	}
 	if _, ok := validGraders[r.Grader]; !ok {
-		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, or dockyard-chaos", r.Grader)
+		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, dockyard-chaos, or ledgerline-chaos", r.Grader)
 	}
 	if r.TimeoutSeconds < MinTimeoutSeconds || r.TimeoutSeconds > MaxTimeoutSeconds {
 		return fmt.Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)
