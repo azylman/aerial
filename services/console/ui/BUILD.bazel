@@ -22,6 +22,7 @@ filegroup(
 
 js_library(
     name = "ui_srcs_js",
+    srcs = [":ui_srcs"],
     data = [":ui_srcs"],
 )
 
