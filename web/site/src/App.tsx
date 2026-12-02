@@ -26,6 +26,7 @@ export const CHAPTERS: readonly ChapterInfo[] = HANDBOOK_CHAPTERS;
 export const LANDING_SECTIONS = [
   'use-cases',
   'software-factory',
+  'skill-refinement',
   'security',
   'observability',
   'comparison',

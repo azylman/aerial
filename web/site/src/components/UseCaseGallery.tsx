@@ -119,6 +119,26 @@ export const USE_CASE_SCENARIOS: readonly UseCaseScenario[] = [
     reply:
       'Midnight backup table locks were saturating the shared connection pool and stalling voice turns. Isolated backup queries onto a dedicated pool, verified the fix with a regression test, and voice p95 latency is back under 400ms.',
   },
+  {
+    id: 'refine-skill-evals',
+    pill: 'Refine a Skill with Chaos Evals',
+    kind: 'platform',
+    channel: '#dev · Skill Eval Refinement Loop',
+    category: 'Cross-Pillar · Agent + Factory + Platform',
+    prompt:
+      'Run a 3-round chaos eval sweep to tighten our system-design-resilience SKILL.md across all 4 engines and open a PR if a candidate advances the Pareto frontier.',
+    steps: [
+      { text: 'Launch sterile bubblewrap control and treatment sandboxes with ephemeral Postgres, NATS, and Restate sidecars.' },
+      { text: 'Compile each workspace and run deterministic black-box chaos graders across Pulse, Forge, and Crucible.' },
+      { text: 'Analyze cross-engine failure modes and draft a targeted SKILL.md revision on an isolated eval/* branch.' },
+      { text: 'Re-run the candidate across Claude Code, Codex, Google Antigravity, and Muse Code to confirm zero regressions.', tag: 'verified' },
+      { text: 'Record the updated multi-engine Pareto frontier and open a pull request for the winning skill revision.' },
+    ],
+    quote: '3-round sweep complete — candidate advanced the multi-engine Pareto frontier with zero regressions.',
+    stackBadges: ['bubblewrap', 'Chaos Graders', 'Restate DAG', '4 Engines'],
+    reply:
+      'Completed the 3-round chaos eval sweep across all 4 engines. The revised system-design-resilience SKILL.md advanced the Pareto frontier without regressing peer engines, and the skill PR is ready for your review.',
+  },
 ];
 
 const DEFAULT_SCENARIO: UseCaseScenario = USE_CASE_SCENARIOS[0]!;
@@ -139,7 +159,7 @@ export function UseCaseGallery() {
           autonomous code delivery, cross-repository releases, and incident triage.
         </p>
 
-        {/* Compact 5-pill scenario selector */}
+        {/* Compact 6-pill scenario selector */}
         <div className="usecase-tabs" role="tablist" aria-label="Use cases navigation">
           {USE_CASE_SCENARIOS.map((scenario) => {
             const isSelected = activeScenario.id === scenario.id;

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { FactoryStepper } from './FactoryStepper';
+import { SkillEvalSection, SKILL_EVAL_STAGES, SKILL_EVAL_SUITES } from './SkillEvalSection';
 import { SecuritySection, SECURITY_PILLARS } from './SecuritySection';
 import { ComparisonMatrix } from './ComparisonMatrix';
 import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
@@ -39,6 +40,9 @@ const PILLAR_ICONS: Readonly<Record<string, ReactNode>> = {
 
 export {
   FactoryStepper,
+  SkillEvalSection,
+  SKILL_EVAL_STAGES,
+  SKILL_EVAL_SUITES,
   SecuritySection,
   SECURITY_PILLARS,
   ComparisonMatrix,
@@ -140,6 +144,11 @@ export function LandingView() {
       {/* Interactive Factory Stepper */}
       <section className="landing-section" id="software-factory" data-testid="section-factory">
         <FactoryStepper />
+      </section>
+
+      {/* Chaos-Benchmarked Skill Refinement */}
+      <section className="landing-section" id="skill-refinement" data-testid="section-skill-refinement">
+        <SkillEvalSection />
       </section>
 
       {/* Security & Defense-in-Depth */}
