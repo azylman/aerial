@@ -109,6 +109,7 @@ export function useHashRoute(): RouteState {
 export const LANDING_NAV_SECTIONS = [
   'use-cases',
   'software-factory',
+  'skill-refinement',
   'comparison',
   'quickstart',
   'faq',
@@ -258,6 +259,14 @@ export function App() {
               onClick={() => handleLandingNavClick('software-factory')}
             >
               Pipeline
+            </a>
+            <a
+              href="#skill-refinement"
+              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'skill-refinement' ? 'active' : ''}`}
+              data-testid="nav-link-rrsi"
+              onClick={() => handleLandingNavClick('skill-refinement')}
+            >
+              RRSI
             </a>
             <a
               href="#comparison"
