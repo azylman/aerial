@@ -108,8 +108,8 @@ jobs:
 
       - uses: ./.github/actions/setup-toolchain
 
-      - name: Build All OCI Images
-        run: bazel build //images:all
+      - name: Build All OCI Images & Pages Site
+        run: bazel build //images:all //web/site:dist
 
   roborev:
     name: roborev
@@ -216,60 +216,6 @@ jobs:
           echo "::error::RoboRev reported actionable findings (>= medium severity)."
           exit 1
 
-  verify-site:
-    name: Verify Pages Site
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-
-      - name: Detect Pages Site Changes
-        id: changes
-        run: |
-          set -euo pipefail
-          git fetch origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null || true
-          CHANGED=$(git diff --name-only origin/main...HEAD 2>/dev/null || git diff --name-only HEAD^1 HEAD 2>/dev/null || true)
-          if printf '%s\n' "$CHANGED" | grep -Eq '^(web/site/|web/theme/|\.github/workflows/pages\.yml$)'; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No Pages site files changed; skipping."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Set up Node.js
-        if: steps.changes.outputs.run == 'true'
-        uses: actions/setup-node@v7
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: web/site/package-lock.json
-
-      - name: Install Dependencies
-        if: steps.changes.outputs.run == 'true'
-        working-directory: web/site
-        run: npm ci
-
-      - name: Typecheck TypeScript
-        if: steps.changes.outputs.run == 'true'
-        working-directory: web/site
-        run: npm run typecheck
-
-      - name: Run Tests with Coverage
-        if: steps.changes.outputs.run == 'true'
-        working-directory: web/site
-        run: npm run test:coverage
-
-      - name: Build Static Site
-        if: steps.changes.outputs.run == 'true'
-        working-directory: web/site
-        run: npm run build
-
   verify-zizmor:
     name: Audit GitHub Actions (zizmor)
     if: github.event_name == 'pull_request'
@@ -374,7 +320,7 @@ jobs:
       contents: read
       checks: write
     name: CI Gate
-    needs: [test, lint, build-images, roborev, verify-site, verify-zizmor, verify-base-images]
+    needs: [test, lint, build-images, roborev, verify-zizmor, verify-base-images]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     env:

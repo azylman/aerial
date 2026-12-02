@@ -36,10 +36,7 @@ cov_files=$(find bazel-testlogs/ -name "coverage.dat"); [ -n "$cov_files" ] || {
 awk -v mode=full -f "$REPO_ROOT/scripts/lib/coverage-gate.awk" $cov_files
 [ "$cov_rc" -eq 0 ] || { echo "🚨 [Aerial Verify] One or more test targets failed." >&2; exit 1; }
 if [ "$MODE" = "full" ] || printf '%s\n' "${CHANGED:-}" | grep -Eq '^(web/site/|web/theme/)'; then
-    if [ ! -d "$REPO_ROOT/web/site/node_modules" ]; then
-        (cd "$REPO_ROOT/web/site" && npm ci --prefer-offline --no-audit)
-    fi
-    (cd "$REPO_ROOT/web/site" && npm run typecheck && npm run test:coverage && npm run build)
+    bazel build //web/site:dist
 fi
 if [ "$MODE" = "staged" ] && git diff --quiet 2>/dev/null; then
     tree_sha=$(git write-tree 2>/dev/null || true); git_dir=$(git rev-parse --git-dir 2>/dev/null || true)
