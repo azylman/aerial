@@ -24,7 +24,8 @@ describe('LandingView Component', () => {
     render(<LandingView />);
 
     expect(screen.queryByTestId('hero-cta-quickstart')).toBeNull();
-    expect(screen.queryByTestId('hero-cta-handbook')).toBeNull();
+    const handbookCta = screen.getByTestId('hero-cta-handbook');
+    expect(handbookCta.getAttribute('href')).toBe('#/docs');
     expect(screen.queryByTestId('bottom-cta')).toBeNull();
     expect(screen.getByTestId('hero-cta-github')).toBeTruthy();
     expect(screen.queryByTestId('integration-strip')).toBeNull();
@@ -50,7 +51,8 @@ describe('LandingView Component', () => {
     expect(within(screen.getByTestId('section-quickstart')).getByTestId('quickstart-steps')).toBeTruthy();
     expect(within(screen.getByTestId('section-faq')).getByTestId('faq-section')).toBeTruthy();
     const docsLinks = Array.from(document.querySelectorAll('a[href^="#/docs"]'));
-    expect(docsLinks).toHaveLength(0);
+    expect(docsLinks).toHaveLength(1);
+    expect(docsLinks[0]).toBe(handbookCta);
   });
 });
 
