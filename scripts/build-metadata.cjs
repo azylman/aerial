@@ -143,13 +143,12 @@ async function main(env=process.env, argv=process.argv.slice(2), sleep=(ms => ne
     requireValid(run.id === base.run_id && run.run_attempt === base.run_attempt && run.run_number === base.run_number && run.path === base.workflow_path && run.event === base.event && run.repository?.full_name === base.repository && run.head_sha === (event.pull_request?.head.sha || base.execution_sha), 'Workflow identity changed');
     const suite = await api(`/repos/${base.repository}/check-suites/${run.check_suite_id}`);
     requireValid(Number.isSafeInteger(suite.app?.id), 'Missing Actions app identity');
-    // GitHub's Checks API can lag briefly between POST /check-runs and
-    // GET /commits/{sha}/check-runs when manifest and final run back-to-back.
+    // GitHub's Checks API can lag briefly between POST/PATCH /check-runs and
+    // GET /commits/{sha}/check-runs when manifest, result, and final run back-to-back.
     const retryDelaysMs = [500, 1000, 2000, 4000, 8000];
-    let checks;
     const manifests = new Map();
     for (let attempt = 0; ; attempt++) {
-      checks = await listChecks(api,base.repository,base.source_sha);
+      const checks = await listChecks(api,base.repository,base.source_sha);
       manifests.clear();
       // The final record must belong to a run whose selection was published.
       for (const check of checks) {
@@ -159,30 +158,36 @@ async function main(env=process.env, argv=process.argv.slice(2), sleep=(ms => ne
         requireValid(!manifests.has(manifest.run_attempt) || manifests.get(manifest.run_attempt) === raw, 'Conflicting duplicate manifest');
         manifests.set(manifest.run_attempt,raw);
       }
-      if (manifests.size > 0 || attempt >= retryDelaysMs.length) break;
+      if (manifests.size > 0) {
+        const records = [];
+        const replicas = new Map();
+        for (const check of checks) {
+          if (check.name !== 'build-metadata-result' || check.app?.id !== suite.app?.id || check.head_sha !== base.source_sha) continue;
+          // Other runs on this commit are unrelated. Our external ID is immutable.
+          if (!check.external_id?.startsWith(prefix)) continue;
+          const {raw,metadata:r} = transportPayload(check.output);
+          requireValid(check.external_id === externalID(r) && check.status === 'completed' && check.conclusion === 'neutral','Invalid transport');
+          // Validate every replica before collapsing it. IDs and creation times may
+          // change when GitHub clones retained jobs after the aggregate completed.
+          aggregate(base,[r],env.MATRIX_RESULT);
+          const identity = JSON.stringify([check.external_id,check.name,check.app.id,check.head_sha,check.status,check.conclusion]);
+          if (replicas.has(identity)) {
+            requireValid(replicas.get(identity) === raw, 'Conflicting result replicas');
+            continue;
+          }
+          replicas.set(identity,raw);
+          records.push(r);
+        }
+        metadata = aggregate(base,records,env.MATRIX_RESULT);
+        const hasFailed = metadata.results.some(r => r.state === 'failure' || r.state === 'cancelled');
+        const hasPending = metadata.results.some(r => r.state === 'running');
+        if (!hasPending || hasFailed || attempt >= retryDelaysMs.length) break;
+      } else if (attempt >= retryDelaysMs.length) {
+        break;
+      }
       await sleep(retryDelaysMs[attempt]);
     }
     requireValid(manifests.size > 0, 'Missing current manifest');
-    const records = [];
-    const replicas = new Map();
-    for (const check of checks) {
-      if (check.name !== 'build-metadata-result' || check.app?.id !== suite.app?.id || check.head_sha !== base.source_sha) continue;
-      // Other runs on this commit are unrelated. Our external ID is immutable.
-      if (!check.external_id?.startsWith(prefix)) continue;
-      const {raw,metadata:r} = transportPayload(check.output);
-      requireValid(check.external_id === externalID(r) && check.status === 'completed' && check.conclusion === 'neutral','Invalid transport');
-      // Validate every replica before collapsing it. IDs and creation times may
-      // change when GitHub clones retained jobs after the aggregate completed.
-      aggregate(base,[r],env.MATRIX_RESULT);
-      const identity = JSON.stringify([check.external_id,check.name,check.app.id,check.head_sha,check.status,check.conclusion]);
-      if (replicas.has(identity)) {
-        requireValid(replicas.get(identity) === raw, 'Conflicting result replicas');
-        continue;
-      }
-      replicas.set(identity,raw);
-      records.push(r);
-    }
-    metadata = aggregate(base,records,env.MATRIX_RESULT);
     requireValid(metadata.results.every(r => r.state === 'success'), 'Incomplete or failed matrix results');
     const needs = JSON.parse(env.NEEDS_JSON);
     requireValid(Object.values(needs).every(n => ['success','skipped'].includes(n.result)), 'Upstream failure');

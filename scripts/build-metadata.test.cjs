@@ -144,6 +144,47 @@ test('publisher final retries when manifest lags in Checks API', async () => {
     assert.equal(JSON.parse(published.output.text).kind,'final');
   } finally {global.fetch=savedFetch;fs.rmSync(dir,{recursive:true,force:true});}
 });
+test('publisher final retries when patched result lags in running state and fails fast on failure', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(),'metadata-result-retry-'));
+  const eventPath = path.join(dir,'event.json');
+  fs.writeFileSync(eventPath,'{}');
+  const savedFetch = global.fetch;
+  try {
+    const selected = [{service:'api',image_name:'aerial-api'}];
+    const env = {GITHUB_EVENT_PATH:eventPath,GITHUB_REPOSITORY:'owner/repo',GITHUB_WORKFLOW_REF:'owner/repo/.github/workflows/ci.yml@refs/heads/main',GITHUB_RUN_ID:'1',GITHUB_RUN_NUMBER:'2',GITHUB_RUN_ATTEMPT:'1',GITHUB_EVENT_NAME:'push',GITHUB_SHA:'a'.repeat(40),MATRIX_JSON:JSON.stringify(selected),HAS_BUILDS:'true',MATRIX_RESULT:'success',NEEDS_JSON:'{}'};
+    const manifest = {version:1,kind:'manifest',repository:'owner/repo',workflow_path:'.github/workflows/ci.yml',run_id:1,run_number:2,run_attempt:1,event:'push',source_sha:'a'.repeat(40),execution_sha:'a'.repeat(40),pr_number:null,selected};
+    const mkResult = (state,pushed) => ({...manifest,kind:'result',service:'api',image_name:'aerial-api',state,pushed,source_attempt:1});
+    const manifestCheck = {id:1,name:'build-metadata',app:{id:123},head_sha:env.GITHUB_SHA,external_id:m.externalID(manifest),status:'completed',conclusion:'neutral',output:{text:JSON.stringify(manifest),summary:'Build metadata v1: manifest'}};
+    let listCalls = 0;
+    let published;
+    const sleeps = [];
+    global.fetch = async (url,options) => {
+      if (options.method === 'POST') { published = JSON.parse(options.body); return {ok:true,json:async()=>({id:42})}; }
+      if (url.includes('/actions/runs/')) return {ok:true,json:async()=>({id:1,run_attempt:1,run_number:2,path:'.github/workflows/ci.yml',event:'push',repository:{full_name:'owner/repo'},head_sha:env.GITHUB_SHA,check_suite_id:7})};
+      if (url.includes('/check-suites/')) return {ok:true,json:async()=>({app:{id:123}})};
+      listCalls++;
+      const res = listCalls < 3 ? mkResult('running',false) : mkResult('success',true);
+      return {ok:true,json:async()=>({check_runs:[manifestCheck,{id:2,name:'build-metadata-result',app:{id:123},head_sha:env.GITHUB_SHA,external_id:m.externalID(res),status:'completed',conclusion:'neutral',output:{text:JSON.stringify(res),summary:'Build metadata v1: result'}}]})};
+    };
+    await m.main(env,['final'],async ms => { sleeps.push(ms); });
+    assert.equal(listCalls,3);
+    assert.deepEqual(sleeps,[500,1000]);
+    assert.equal(JSON.parse(published.output.text).results[0].state,'success');
+
+    let failListCalls = 0;
+    const failSleeps = [];
+    global.fetch = async (url) => {
+      if (url.includes('/actions/runs/')) return {ok:true,json:async()=>({id:1,run_attempt:1,run_number:2,path:'.github/workflows/ci.yml',event:'push',repository:{full_name:'owner/repo'},head_sha:env.GITHUB_SHA,check_suite_id:7})};
+      if (url.includes('/check-suites/')) return {ok:true,json:async()=>({app:{id:123}})};
+      failListCalls++;
+      const res = mkResult('failure',false);
+      return {ok:true,json:async()=>({check_runs:[manifestCheck,{id:2,name:'build-metadata-result',app:{id:123},head_sha:env.GITHUB_SHA,external_id:m.externalID(res),status:'completed',conclusion:'neutral',output:{text:JSON.stringify(res),summary:'Build metadata v1: result'}}]})};
+    };
+    await assert.rejects(m.main(env,['final'],async ms => { failSleeps.push(ms); }),/Incomplete or failed matrix results/);
+    assert.equal(failListCalls,1);
+    assert.deepEqual(failSleeps,[]);
+  } finally {global.fetch=savedFetch;fs.rmSync(dir,{recursive:true,force:true});}
+});
 // Serves the running record the publisher wrote back as its own check run,
 // so result mode binds to exactly what running mode published.
 const serviceAPI = (state,fault) => async (url,options) => {
