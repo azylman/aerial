@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 unset OPENAI_API_KEY || true
-for p in /root/.roborev/claude-oauth-token /local/claude-oauth-token /secrets/claude-oauth-token; do
-  [ -s "$p" ] && export CLAUDE_CODE_OAUTH_TOKEN="$(tr -d '\r\n' < "$p")" && break
-done
 run_real() { env -u GITHUB_PAT -u GH_TOKEN -u GITHUB_TOKEN /usr/local/bin/roborev.real "$@"; }
 if [[ "${1:-}" == "ci" && "${2:-}" == "review" ]]; then
   shift 2
