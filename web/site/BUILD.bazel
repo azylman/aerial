@@ -1,0 +1,65 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@site_npm//:defs.bzl", "npm_link_all_packages")
+load("@site_npm//web/site:typescript/package_json.bzl", tsc_bin = "bin")
+load("@site_npm//web/site:vite/package_json.bzl", vite_bin = "bin")
+load("@site_npm//web/site:vitest/package_json.bzl", vitest_bin = "bin")
+
+npm_link_all_packages(name = "node_modules")
+
+filegroup(
+    name = "site_srcs",
+    srcs = glob(
+        ["**"],
+        exclude = [
+            "BUILD.bazel",
+            "node_modules/**",
+            "dist/**",
+            "coverage/**",
+        ],
+    ),
+    visibility = ["//visibility:public"],
+)
+
+js_library(
+    name = "site_srcs_js",
+    srcs = [":site_srcs"],
+    data = [":site_srcs"],
+)
+
+tsc_bin.tsc_test(
+    name = "typecheck_test",
+    args = ["--noEmit"],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":site_srcs_js",
+        "//web/theme:theme_js",
+    ],
+)
+
+vitest_bin.vitest_test(
+    name = "site_test",
+    args = [
+        "run",
+        "--coverage",
+    ],
+    chdir = package_name(),
+    data = [
+        ":node_modules",
+        ":site_srcs_js",
+        "//web/theme:theme_js",
+    ],
+)
+
+vite_bin.vite(
+    name = "dist",
+    srcs = [
+        ":node_modules",
+        ":site_srcs_js",
+        "//web/theme:theme_js",
+    ],
+    args = ["build"],
+    chdir = package_name(),
+    out_dirs = ["dist"],
+    visibility = ["//visibility:public"],
+)

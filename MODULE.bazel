@@ -23,7 +23,18 @@ npm.npm_translate_lock(
         "scheduler": ["services/console/ui"],
     },
 )
-use_repo(npm, "console_ui_npm")
+npm.npm_translate_lock(
+    name = "site_npm",
+    data = [
+        "//web/site:package.json",
+        "//web/site:pnpm-workspace.yaml",
+    ],
+    pnpm_lock = "//web/site:pnpm-lock.yaml",
+    public_hoist_packages = {
+        "scheduler": ["web/site"],
+    },
+)
+use_repo(npm, "console_ui_npm", "site_npm")
 
 go_sdk = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
 go_sdk.from_file(go_mod = "//:go.mod")
