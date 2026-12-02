@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)" && cd "$REPO_ROOT"
-export PATH="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin:$HOME/go/bin:${GOPATH:-$HOME/go}/bin:$PATH"
+export PATH="$(go env GOPATH 2>/dev/null || echo "$HOME/go")/bin:$PATH"
 MODE="full"
 for arg in "$@"; do
     case "$arg" in
@@ -15,7 +15,7 @@ if [ "$MODE" = "staged" ]; then
     [ -z "$CHANGED" ] && { echo "✅ [Aerial Verify] Nothing staged."; exit 0; }
     for f in $CHANGED; do case "$f" in *.go) [ -f "$f" ] && gofmt -w "$f" && git add "$f" ;; esac; done
 fi
-unf=$(gofmt -l . 2>/dev/null | grep -v -E '(^|/)vendor/' || true)
+unf=$(gofmt -l . 2>/dev/null || true)
 [ -z "$unf" ] || { echo "🚨 [Aerial Verify] Unformatted Go files: $unf" >&2; exit 1; }
 if command -v buildifier >/dev/null 2>&1; then
     bzl=$(git ls-files '*.bazel' '*.bzl' 2>/dev/null || true)
