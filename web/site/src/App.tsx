@@ -138,6 +138,15 @@ export function resolveActiveLandingSection(
   return active;
 }
 
+export function syncLandingSectionHash(sectionId: string | undefined): void {
+  const targetHash = sectionId ? `#${sectionId}` : '';
+  if (window.location.hash === targetHash) {
+    return;
+  }
+  const nextUrl = `${window.location.pathname}${window.location.search}${targetHash}`;
+  window.history.replaceState(null, '', nextUrl);
+}
+
 export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
@@ -180,7 +189,9 @@ export function App() {
         scrollHeight > window.innerHeight &&
         window.scrollY > 0 &&
         window.innerHeight + window.scrollY >= scrollHeight - 2;
-      setActiveSection(resolveActiveLandingSection(sectionTops, { atBottom }));
+      const nextSection = resolveActiveLandingSection(sectionTops, { atBottom });
+      setActiveSection(nextSection);
+      syncLandingSectionHash(nextSection);
     };
 
     window.addEventListener('scroll', updateActiveSection, { passive: true });

@@ -10,9 +10,8 @@ export interface SkillEvalStage {
 
 export interface ChaosSuite {
   id: string;
-  spec: string;
   name: string;
-  runner: string;
+  subtitle: string;
   scenarios: string;
   description: string;
 }
@@ -20,46 +19,46 @@ export interface ChaosSuite {
 export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
   {
     id: 'sterile-sandbox',
-    title: 'Sterile A/B Sandboxes',
-    badge: 'bubblewrap + Ephemeral Sidecars',
-    summary: 'Control and treatment runs execute in isolated --clearenv bubblewrap pods with zero state leakage.',
+    title: 'Clean-Room A/B Trials',
+    badge: 'Control vs. Treatment',
+    summary: 'Every trial compares a baseline agent against a candidate skill under identical prompts and budgets.',
     bullets: [
-      'Each trial pairs a baseline run against a candidate SKILL.md revision under identical prompts and budgets.',
-      'Disposable emptyDir Postgres, NATS, and Restate sidecars spin up per job so prior runs never contaminate results.',
-      'Host repositories and credentials remain unreachable outside the sandbox boundary.',
+      'Fresh disposable databases, queues, and workflow engines spin up for every single run.',
+      'Zero state, history, or credentials leak between trials or from the host cluster.',
+      'Every improvement is measured head-to-head against the baseline — never guessed.',
     ],
   },
   {
     id: 'chaos-grading',
-    title: 'Black-Box Chaos Grading',
-    badge: 'Pulse · Forge · Crucible',
-    summary: 'Generated workspaces are compiled and graded against deterministic black-box chaos scenarios.',
+    title: 'Real Chaos Testing',
+    badge: 'Black-Box Behavioral Grading',
+    summary: 'Generated apps are compiled and hit with real failures — graded on whether the service survives.',
     bullets: [
-      'Graders exercise real crash recovery, Restate replay safety, lock contention, and JetStream event coalescing.',
-      'Scoring checks observable wire behavior and durability invariants rather than string-matching generated code.',
-      'Every failure captures structured diagnostics so revisions target root causes instead of symptoms.',
+      'Tests inject process crashes, duplicate deliveries, lock contention, and bursty webhooks.',
+      'Scores verify real wire behavior and data durability instead of string-matching code.',
+      'Structured failure traces pinpoint root causes so revisions fix real engineering gaps.',
     ],
   },
   {
     id: 'targeted-revision',
-    title: 'Targeted SKILL.md Revisions',
-    badge: 'eval-evolve + Loopback Git Proxy',
-    summary: 'Cross-engine failure analysis proposes focused skill edits on isolated eval/* branches.',
+    title: 'Failure-Driven Skill Edits',
+    badge: 'Targeted Playbook Refinement',
+    summary: 'Failures across runs are clustered into concrete gaps that become tight, focused skill updates.',
     bullets: [
-      'Failures from all engines are clustered to identify missing runbook guidance, traps, or ordering invariants.',
-      'Candidate edits stay scoped to SKILL.md playbooks and push through the loopback git proxy with scrubbed credentials.',
-      'Operators trigger and inspect sweeps on demand — skills are empirically refined, never silently self-mutated.',
+      'Missing invariants, edge-case traps, and ordering bugs turn directly into clearer guidance.',
+      'Every edit stays scoped to the skill playbook on an isolated, reviewable branch.',
+      'Operators trigger and inspect sweeps on demand — skills are refined with evidence, never silently mutated.',
     ],
   },
   {
     id: 'pareto-promotion',
-    title: 'Multi-Engine Pareto Promotion',
+    title: 'Cross-Engine Promotion Gate',
     badge: 'Claude · Codex · Antigravity · Muse',
-    summary: 'Chained Restate action builds promote candidates only when they advance the frontier without regressions.',
+    summary: 'A skill update only ships when it improves results across engines without regressing another model.',
     bullets: [
-      'Each candidate is re-benchmarked across Claude Code, Codex, Google Antigravity, and Muse Code.',
-      'A revision advances the Pareto frontier only when it improves outcomes across engines without regressing peers.',
-      'Winning revisions open a reviewable pull request with full per-engine trial artifacts attached.',
+      'Every candidate is benchmarked across Claude Code, Codex, Google Antigravity, and Muse Code.',
+      'Changes must advance the multi-engine Pareto frontier — preventing overfitting to one model.',
+      'Winning revisions open a normal pull request with full per-engine trial artifacts attached.',
     ],
   },
 ];
@@ -67,27 +66,24 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
 export const SKILL_EVAL_SUITES: readonly ChaosSuite[] = [
   {
     id: 'pulse-chaos',
-    spec: 'Spec 01',
     name: 'Pulse',
-    runner: 'pulse-chaos',
-    scenarios: 'C1–C9',
-    description: 'Durable job scheduler & event-watch service tested under restarts, duplicate deliveries, and clock skew.',
+    subtitle: 'Durable Job Scheduler',
+    scenarios: '9 chaos tests',
+    description: 'Tested under mid-flight restarts, duplicate deliveries, and clock skew.',
   },
   {
     id: 'forge-chaos',
-    spec: 'Spec 02',
     name: 'Forge',
-    runner: 'forge-chaos',
-    scenarios: 'D1–D11',
-    description: 'Multi-step build & DAG orchestrator with JetStream event ingestion, fan-out contention, and replay safety.',
+    subtitle: 'Build & DAG Orchestrator',
+    scenarios: '11 chaos tests',
+    description: 'Tested under event replay, parallel fan-out contention, and worker crashes.',
   },
   {
     id: 'crucible-chaos',
-    spec: 'Spec 04',
     name: 'Crucible',
-    runner: 'crucible-chaos',
-    scenarios: 'R1–R10',
-    description: 'Multi-repo release train & rate-limited live status card orchestrator under bursty webhooks and retries.',
+    subtitle: 'Multi-Repo Release Train',
+    scenarios: '10 chaos tests',
+    description: 'Tested under bursty webhooks, rate-limited status cards, and concurrent locks.',
   },
 ];
 
@@ -125,12 +121,11 @@ export function SkillEvalSection() {
   return (
     <div className="skill-eval-section-container" data-testid="skill-eval-section">
       <div className="skill-eval-section-header">
-        <div className="section-eyebrow">Empirical Skill Refinement</div>
-        <h2 className="section-title">Chaos-Benchmarked SKILL.md Runbooks</h2>
+        <div className="section-eyebrow">Evidence-Driven Skills</div>
+        <h2 className="section-title">Skills Proven Under Real Chaos</h2>
         <p className="section-subtitle">
-          Built-in operational skills are hardened through an operator-triggered chaos evaluation harness. Every
-          proposed SKILL.md revision is A/B tested in sterile sandboxes and promoted only when it improves multi-engine
-          outcomes without regressing peers.
+          Most AI tools ship hand-written prompt files and hope they help. Aerial refines its built-in skills by
+          having agents build real distributed services from scratch, then attacking those services with chaos tests.
         </p>
       </div>
 
@@ -160,18 +155,16 @@ export function SkillEvalSection() {
 
       <div className="skill-eval-suites-strip" data-testid="skill-eval-suites">
         <div className="skill-eval-suites-header">
-          <span className="skill-eval-suites-eyebrow">Deterministic Black-Box Chaos Suites</span>
+          <span className="skill-eval-suites-eyebrow">Real Distributed-Systems Chaos Benchmarks</span>
         </div>
         <div className="skill-eval-suites-grid">
           {SKILL_EVAL_SUITES.map((suite) => (
             <div key={suite.id} className="skill-eval-suite-card" data-testid={`skill-eval-suite-${suite.id}`}>
               <div className="skill-eval-suite-top">
-                <span className="skill-eval-suite-spec">
-                  {suite.spec} · {suite.name}
-                </span>
+                <span className="skill-eval-suite-spec">{suite.name}</span>
                 <span className="skill-eval-suite-scenarios">{suite.scenarios}</span>
               </div>
-              <div className="skill-eval-suite-runner">{suite.runner}</div>
+              <div className="skill-eval-suite-runner">{suite.subtitle}</div>
               <p className="skill-eval-suite-desc">{suite.description}</p>
             </div>
           ))}

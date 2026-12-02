@@ -428,8 +428,9 @@ describe('App component', () => {
       });
       expect(comparisonLink.classList.contains('active')).toBe(true);
       expect(faqLink.classList.contains('active')).toBe(false);
+      expect(window.location.hash).toBe('#comparison');
 
-      // Scroll up to top (above Use Cases) -> Overview becomes active again
+      // Scroll up to top (above Use Cases) -> Overview becomes active again and clears hash
       sectionTops['use-cases'] = 500;
       sectionTops['software-factory'] = 1200;
       sectionTops.comparison = 1900;
@@ -440,6 +441,7 @@ describe('App component', () => {
       });
       expect(overviewLink.classList.contains('active')).toBe(true);
       expect(comparisonLink.classList.contains('active')).toBe(false);
+      expect(window.location.hash).toBe('');
 
       // Clicking FAQ again while hash is still #faq scrolls to FAQ and activates it
       scrollIntoViewSpy.mockClear();
