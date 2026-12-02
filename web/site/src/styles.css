@@ -2417,20 +2417,6 @@ a:hover {
   background-color: var(--ae-surface-elevated);
 }
 
-.faq-category-pill {
-  font-size: 0.6875rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0.2rem 0.55rem;
-  border-radius: 9999px;
-  background-color: var(--ae-surface-elevated);
-  border: 1px solid var(--ae-border);
-  color: var(--ae-accent);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
 .faq-question-text {
   flex: 1;
   font-size: 1.05rem;

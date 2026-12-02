@@ -4,49 +4,49 @@ export interface FaqItem {
   id: string;
   question: string;
   answer: string;
-  category: string;
 }
 
 export const FAQ_ITEMS: readonly FaqItem[] = [
   {
-    id: 'why-k3s-restate',
-    category: 'Architecture',
-    question: 'Why does Aerial use k3s and Restate instead of a single Docker container and SQLite?',
+    id: 'is-it-free',
+    question: 'Is Aerial free and open source?',
     answer:
-      'Standard Docker setups lose execution state during process crashes or daemon restarts. Restate provides durable virtual objects and execution logs backed by RocksDB. Kubernetes orchestrates decoupled microservices and provides declarative Gateway API routing. PostgreSQL with vector index extensions delivers robust concurrent multi-session memory storage. This architecture ensures high availability and safe autonomous operation.',
+      'Yes, Aerial is open-source software under the Apache-2.0 license and runs self-hosted on your own hardware. You pay only for the cloud LLM APIs or subscriptions you choose to connect, or run local models at zero API cost.',
   },
   {
-    id: 'hardware-requirements',
-    category: 'Self-Hosting',
-    question: 'Can I run Aerial on a single mini-PC or Linux VPS without a dedicated GPU?',
+    id: 'single-node-requirements',
+    question: 'Do I need a multi-node Kubernetes cluster or a GPU to start?',
     answer:
-      'Yes, you can run Aerial on a single x86_64 or ARM64 Linux host with a lightweight footprint when running a single agent with GitHub-hosted CI runners. A dedicated GPU is optional for speech recognition and local neural voice synthesis. Aerial connects to external API providers for speech synthesis when local acceleration is unavailable. The single-node k3s bootstrap script configures the entire stack in minutes.',
+      'No, a single Linux mini-PC or VPS runs the full stack via the single-node k3s bootstrap script in minutes. A dedicated GPU is optional and only accelerates local speech recognition, voice synthesis, and local model inference.',
   },
   {
-    id: 'two-repo-privacy',
-    category: 'Security & GitOps',
-    question: 'How does the Two-Repo GitOps model keep personal data and secrets out of the engine repository?',
+    id: 'bring-your-own-llms',
+    question: 'Can I use my existing Claude, OpenAI, or Gemini subscriptions or local models?',
     answer:
-      'The architecture splits code across an open-source engine repository and a private user configuration repository. The public repository contains only generic services, platform manifests, and domain-agnostic skills. The private repository holds personal personas, private device identifiers, local rules, and custom integrations. Infisical holds credentials and External Secrets Operator syncs them into scoped Kubernetes Secrets, keeping keys out of version control.',
+      'Yes, Aerial runs pluggable agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—across Anthropic, OpenAI, and Google Cloud providers. You configure preferred models, reasoning tiers, and local GGUF or ONNX models in your private configuration repository.',
   },
   {
-    id: 'supported-engines',
-    category: 'AI Engines',
-    question: 'Which coding CLI engines and LLM providers work with Aerial?',
+    id: 'agent-safety',
+    question: 'How do you keep autonomous agents from breaking the cluster or leaking secrets?',
     answer:
-      'Aerial runs pluggable agent CLI execution engines including Claude Code, Codex CLI, Google Antigravity, and Muse Code. The platform routes model calls to Anthropic, OpenAI, and Google Cloud providers. You can configure preferred models and per-channel reasoning tiers in your user configuration repository. Local ONNX and GGUF inference run speech processing and ambient triage tasks on premises.',
+      'Agents work exclusively inside ephemeral scratch clones with read-only mounts for live repository state. An independent multi-agent code review panel and automated CI checks verify every pull request before Flux CD deploys changes. Infisical and External Secrets Operator inject credentials into scoped Kubernetes Secrets, keeping secrets out of Git and agent workspaces.',
   },
   {
-    id: 'self-healing-safety',
-    category: 'Software Factory',
-    question: 'How does Aerial prevent autonomous code changes from breaking the live cluster?',
+    id: 'why-kubernetes-restate',
+    question: 'Why Kubernetes and Restate instead of Docker Compose and SQLite?',
     answer:
-      'Autonomous workflows execute exclusively inside ephemeral scratch workspaces isolated from the live system. An adversarial multi-agent review panel inspects every proposed change across code quality and security. Local verification scripts run strict unit tests and regression checks before creating pull requests. Flux CD synchronizes container images and manifests only after all automated continuous integration checks pass.',
+      'Docker Compose loses in-flight multi-step workflows when processes crash or restart, whereas Restate provides durable execution backed by RocksDB. Kubernetes isolates decoupled services with declarative Gateway API routing and clean rollouts. PostgreSQL with pgvector handles concurrent multi-session memory storage without single-writer lock contention.',
+  },
+  {
+    id: 'bring-your-own-repos',
+    question: 'Can I point Aerial at my own repositories and private configuration?',
+    answer:
+      'Yes, the Two-Repo GitOps model separates the public open-source engine from your private configuration repository holding personas, rules, and cluster manifests. You can connect any additional repositories for agents to inspect, build, and ship pull requests.',
   },
 ] as const;
 
 export function FaqSection() {
-  const [expandedId, setExpandedId] = useState<string | null>('why-k3s-restate');
+  const [expandedId, setExpandedId] = useState<string | null>(FAQ_ITEMS[0]!.id);
 
   const toggleItem = (id: string) => {
     setExpandedId((prev) => (prev === id ? null : id));
@@ -79,7 +79,6 @@ export function FaqSection() {
                 aria-controls={`faq-answer-${item.id}`}
                 data-testid={`faq-btn-${item.id}`}
               >
-                <span className="faq-category-pill">{item.category}</span>
                 <span className="faq-question-text">{item.question}</span>
                 <span className="faq-chevron" aria-hidden="true">
                   {isExpanded ? '▲' : '▼'}
