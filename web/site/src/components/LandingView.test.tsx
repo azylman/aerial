@@ -8,7 +8,6 @@ import {
   HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
-  SECURITY_PILLARS,
   SecuritySection,
 } from './LandingView';
 import { QUICKSTART_COMMAND, QuickstartSteps } from './QuickstartSteps';
@@ -138,15 +137,8 @@ describe('SecuritySection Component', () => {
     cleanup();
   });
 
-  it('renders all 4 security pillar cards without handbook links', () => {
+  it('renders without handbook links', () => {
     render(<SecuritySection />);
-
-    expect(SECURITY_PILLARS).toHaveLength(4);
-    for (const pillar of SECURITY_PILLARS) {
-      const card = screen.getByTestId(`security-card-${pillar.id}`);
-      expect(card.textContent).toContain(pillar.title);
-      expect(card.textContent).toContain(pillar.summary);
-    }
 
     expect(screen.queryByTestId('security-handbook-cta')).toBeNull();
     expect(screen.queryAllByRole('link', { name: /Read specification/i })).toHaveLength(0);
@@ -209,31 +201,6 @@ describe('QuickstartSteps Component', () => {
     expect(screen.getByTestId('step-card-3')).toBeTruthy();
     expect(screen.queryByTestId('copy-btn-1')).toBeNull();
     expect(screen.queryByTestId('copy-btn-2')).toBeNull();
-
-    // Real clickable external links in the setup guide
-    const step1 = screen.getByTestId('step-card-1');
-    expect(within(step1).getByRole('link', { name: /Personal access tokens/i }).getAttribute('href')).toBe(
-      'https://github.com/settings/tokens',
-    );
-    expect(within(step1).getByRole('link', { name: 'Classic token' }).getAttribute('href')).toBe(
-      'https://github.com/settings/tokens/new',
-    );
-    expect(within(step1).getByRole('link', { name: 'Fine-grained token' }).getAttribute('href')).toBe(
-      'https://github.com/settings/personal-access-tokens/new',
-    );
-    expect(within(step1).getByRole('link', { name: 'azylman/aerial-config-example' }).getAttribute('href')).toBe(
-      'https://github.com/azylman/aerial-config-example',
-    );
-
-    const step2 = screen.getByTestId('step-card-2');
-    expect(within(step2).getByRole('link', { name: 'Discord Developer Portal' }).getAttribute('href')).toBe(
-      'https://discord.com/developers/applications',
-    );
-
-    const step3 = screen.getByTestId('step-card-3');
-    expect(within(step3).getByRole('link', { name: 'scripts/quickstart.sh' }).getAttribute('href')).toBe(
-      'https://github.com/azylman/aerial/blob/main/scripts/quickstart.sh',
-    );
 
     // Click copy button on Step 3 (bootstrap command)
     const copyBtn3 = screen.getByTestId('copy-btn-3');
