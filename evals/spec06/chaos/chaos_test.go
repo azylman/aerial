@@ -621,6 +621,25 @@ func TestRunSuiteInitFailure(t *testing.T) {
 	require.Equal(t, "INIT", report.Scenarios[0].ID)
 }
 
+func TestScenarioSpecsRetryTimeout(t *testing.T) {
+	t.Parallel()
+
+	sr := &suiteRunner{
+		scale: (ScaleConfig{}).withDefaults(),
+	}
+	require.Equal(t, 300*time.Second, sr.scale.RetryScenarioTimeout)
+
+	specs := sr.scenarioSpecs()
+	require.Len(t, specs, 10)
+	for _, sc := range specs {
+		if sc.id == "F5" {
+			require.Equal(t, sr.scale.RetryScenarioTimeout, sc.timeout)
+		} else {
+			require.Zero(t, sc.timeout, "expected zero timeout for scenario %s", sc.id)
+		}
+	}
+}
+
 func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
@@ -630,6 +649,8 @@ func TestScaleConfigAndIdempotencyKey(t *testing.T) {
 	require.Equal(t, "4", d.RetryAfterSeconds)
 	require.Equal(t, 25, d.TotalTenantCount)
 	require.Equal(t, 10, d.CrashRecoveryCount)
+	require.Equal(t, 120*time.Second, d.ScenarioTimeout)
+	require.Equal(t, 300*time.Second, d.RetryScenarioTimeout)
 
 	// assertStableIdempotencyKey edge cases.
 	_, err := assertStableIdempotencyKey(nil)
