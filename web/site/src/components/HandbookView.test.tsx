@@ -358,6 +358,13 @@ describe('HandbookView component', () => {
     tocLink.dispatchEvent(middleClick);
     expect(middleClick.defaultPrevented).toBe(false);
     expect(scrollSpy).not.toHaveBeenCalled();
+
+    // 5. Plain left-click when target element is absent or lacks scrollIntoView
+    const getByIdSpy = vi.spyOn(document, 'getElementById').mockReturnValueOnce(null);
+    const missingTargetClick = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+    tocLink.dispatchEvent(missingTargetClick);
+    expect(missingTargetClick.defaultPrevented).toBe(true);
+    getByIdSpy.mockRestore();
   });
 });
 

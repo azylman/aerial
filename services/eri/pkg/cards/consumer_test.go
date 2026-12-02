@@ -1353,7 +1353,7 @@ func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, se
 				{"id":"e1","name":"ae_done"},
 				{"id":"e2","name":"ae_active"},
 				{"id":"e3","name":"ae_pr"},
-				{"id":"e4","name":"ae_deploy"},
+				{"id":"e4","name":"ae_deploy_v2"},
 				{"id":"e5","name":"ae_failed"},
 				{"id":"e6","name":"ae_queued"}
 			]}`), nil

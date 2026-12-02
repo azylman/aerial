@@ -8,13 +8,6 @@ on:
       - 'web/site/**'
       - 'web/theme/**'
       - '.github/workflows/pages.yml'
-  pull_request:
-    branches:
-      - main
-    paths:
-      - 'web/site/**'
-      - 'web/theme/**'
-      - '.github/workflows/pages.yml'
   workflow_dispatch:
 
 permissions:
