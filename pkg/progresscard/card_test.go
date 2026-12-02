@@ -125,6 +125,11 @@ func TestNormalizeHeader(t *testing.T) {
 		{name: "heading with check", in: "### ✅ Done", want: "### Done"},
 		{name: "heading with cross", in: "### ❌ Failed", want: "### Failed"},
 		{name: "heading with flag", in: "## 🏁 Finished", want: "## Finished"},
+		{name: "heading with custom emoji", in: "### <:ae_active_v2:123456> Build Title", want: "### Build Title"},
+		{name: "heading with animated custom emoji", in: "### <a:ae_spin:999> Build Title", want: "### Build Title"},
+		{name: "heading with unicode fallback glyph", in: "### ▸ Build Title", want: "### Build Title"},
+		{name: "heading with deploy down arrow", in: "### ↓ Deploying", want: "### Deploying"},
+		{name: "heading with check glyph", in: "### ✓ Completed", want: "### Completed"},
 		{name: "plain text with wrench", in: "🛠️ Build", want: "Build"},
 		{name: "already clean", in: "### Option E Build", want: "### Option E Build"},
 	}
@@ -133,6 +138,116 @@ func TestNormalizeHeader(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, NormalizeHeader(tc.in))
+		})
+	}
+}
+
+func TestFormatHeader_IdempotentWithNormalizeHeader(t *testing.T) {
+	t.Parallel()
+
+	customEmojis := NewEmojiSet(map[string]string{
+		BadgeDone:   "<:ae_done_v2:101>",
+		BadgeActive: "<:ae_active_v2:102>",
+		BadgeDeploy: "<:ae_deploy_v3:104>",
+		BadgeFailed: "<:ae_failed_v2:105>",
+	})
+
+	tests := []struct {
+		name     string
+		card     Card
+		want     string
+		wantNorm string
+	}{
+		{
+			name:     "active with custom emoji",
+			card:     Card{Header: "### Build Title", AccentColor: ColorActive, Emojis: customEmojis, Steps: []Step{{Stage: StageInProgress, Label: "Run"}}},
+			want:     "### <:ae_active_v2:102> Build Title",
+			wantNorm: "### Build Title",
+		},
+		{
+			name:     "deploying with custom emoji",
+			card:     Card{Header: "### Deploy Title", AccentColor: ColorDeploying, Emojis: customEmojis},
+			want:     "### <:ae_deploy_v3:104> Deploy Title",
+			wantNorm: "### Deploy Title",
+		},
+		{
+			name:     "finalized done with unicode fallback",
+			card:     Card{Header: "### Done Title", Finalized: true},
+			want:     "### ✓ Done Title",
+			wantNorm: "### Done Title",
+		},
+		{
+			name:     "finalized failed with custom emoji",
+			card:     Card{Header: "### Failed Title", Finalized: true, AccentColor: ColorError, Emojis: customEmojis},
+			want:     "### <:ae_failed_v2:105> Failed Title",
+			wantNorm: "### Failed Title",
+		},
+		{
+			name:     "plain header without hashes",
+			card:     Card{Header: "Plain Title", AccentColor: ColorActive},
+			want:     "▸ Plain Title",
+			wantNorm: "Plain Title",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := formatHeader(tc.card)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.wantNorm, NormalizeHeader(got))
+		})
+	}
+}
+
+func TestCleanSubLines_StripsLegacyEmojisAndBrailleIndent(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{
+			name: "strips legacy cartoon emojis and braille blanks",
+			in: []string{
+				"-# \u2800\u2800\u2800⚡ Executing `go test`...",
+				"💭 Thinking...",
+				"✍️ Generating response...",
+				"✅ eri deployed\n🔄 vanadis rolling out\n⏳ haro queued",
+				"❌ build failed",
+				"🚀 deploying",
+				"🔨 building",
+				"🛠️ configuring",
+				"👀 in review",
+				"⚠️ retrying",
+			},
+			want: []string{
+				"Executing `go test`...",
+				"Thinking...",
+				"Generating response...",
+				"eri deployed",
+				"vanadis rolling out",
+				"haro queued",
+				"build failed",
+				"deploying",
+				"building",
+				"configuring",
+				"in review",
+				"retrying",
+			},
+		},
+		{
+			name: "drops empty lines after stripping",
+			in:   []string{"-# \u2800\u2800\u2800⚡   ", "   "},
+			want: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.Equal(t, tc.want, cleanSubLines(tc.in))
 		})
 	}
 }
@@ -304,7 +419,7 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         0,
 			wantColor:      ColorActive,
-			wantTexts:      []string{"### Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
+			wantTexts:      []string{"### ▸ Working", fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())},
 			wantSeparators: 1,
 			wantSectionIdx: -1,
 		},
@@ -337,18 +452,18 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			},
 			wantID:         900101,
 			wantColor:      ColorDone,
-			wantSeparators: 2,
+			wantSeparators: 4,
 			wantTexts: []string{
-				"### Full Card",
+				"### <:ae_active:102> Full Card",
 				"-# In progress · 3 of 5 done",
 				"Transient alert",
 				"2 earlier chunks completed",
 				"<:ae_done:101> Inspect context · *2m 15s*",
-				fmt.Sprintf("<:ae_pr:103> **Second step** `aerial`\n-# Running tests\n-# Checking lint · started <t:%d:R>", started.Add(4*time.Minute).Unix()),
+				fmt.Sprintf("<:ae_pr:103> **Second step** `aerial`\n-# \u2800\u2800\u2800Running tests\n-# \u2800\u2800\u2800Checking lint · started <t:%d:R>", started.Add(4*time.Minute).Unix()),
 				"<:ae_queued:106> Third step · *Queued*",
-				fmt.Sprintf("-# 3 of 5 done · Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
+				fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", started.Unix(), now.Unix()),
 			},
-			wantSectionIdx: 6,
+			wantSectionIdx: 7,
 			wantLinkLabel:  "PR #42 ↗",
 			wantLinkURL:    "https://github.com/azylman/aerial/pull/42",
 		},
@@ -369,10 +484,10 @@ func TestRender_AssemblyAndSections(t *testing.T) {
 			wantColor:      ColorError,
 			wantSeparators: 2,
 			wantTexts: []string{
-				"### Interrupted",
+				"### ✕ Interrupted",
 				"-# Done · 0 of 1 completed · 1 failed",
 				"✕ **Deploy failed** · *1m 30s*",
-				fmt.Sprintf("-# 0 of 1 done · Started <t:%d:R> · Duration 10m", started.Unix()),
+				fmt.Sprintf("-# Started <t:%d:R> · Duration 10m", started.Unix()),
 			},
 			wantSectionIdx: -1,
 		},
@@ -478,9 +593,20 @@ func TestRender_OverflowFolding(t *testing.T) {
 				Steps:       runePrioritySteps,
 				Now:         now,
 			},
-			wantComponents: 8,
+			wantComponents: 9,
 			maxRunes:       MaxTextRunes,
 			wantFolds:      []string{"✓ *+1 more completed chunks*"},
+		},
+		{
+			name: "near component cap omits inter-row separators without folding steps",
+			card: Card{
+				AccentColor: ColorActive,
+				Header:      "### Near Cap",
+				Steps:       makeTestSteps(StagePending, 20, "Pend"),
+				Now:         now,
+			},
+			wantComponents: 26,
+			maxRunes:       MaxTextRunes,
 		},
 		{
 			name: "oversized header folds every step and stops safely",

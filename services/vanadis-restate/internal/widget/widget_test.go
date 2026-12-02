@@ -476,7 +476,8 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	assert.Equal(t, "✓ Inspect schema", texts[3])
 	assert.Equal(t, "✓ Author plan", texts[4])
 	assert.Contains(t, texts[5], "Chunk 1")
-	assert.Contains(t, texts[len(texts)-1], "2 of 3 done")
+	assert.Contains(t, texts[1], "2 of 3 done")
+	assert.NotContains(t, texts[len(texts)-1], "2 of 3 done")
 }
 
 func TestBuildUpsertCardRequest(t *testing.T) {
@@ -561,6 +562,9 @@ func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
 	require.NoError(t, err)
 	fullText := extractTestComponentsText(comps)
 	for _, svc := range jobs {
-		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
+		assert.Contains(t, fullText, fmt.Sprintf("-# \u2800\u2800\u2800[`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
+	}
+	for _, legacy := range []string{"✅", "🔄", "⏳"} {
+		assert.NotContains(t, fullText, legacy)
 	}
 }

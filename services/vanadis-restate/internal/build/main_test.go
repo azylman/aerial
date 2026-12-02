@@ -1005,7 +1005,7 @@ func TestBuildObject_Create_ClaimChecklistHandoff(t *testing.T) {
 				assert.Contains(t, joined, "✓ Inspect · *30s*")
 				assert.Contains(t, joined, "✓ Author plan")
 				assert.Contains(t, joined, "✓ Enqueue")
-				assert.Contains(t, joined, "4 of 4 done")
+				assert.Contains(t, joined, "4 of 4 completed")
 			}
 		})
 	}

@@ -200,28 +200,62 @@ func AccentColorForStatus(status string) int {
 	}
 }
 
-var legacyHeaderPrefixes = []string{"🛠️", "🛠", "⚡", "✅", "❌", "🏁"}
+var legacyHeaderPrefixes = []string{"🛠️", "🛠", "⚡", "✅", "❌", "🏁", "✓", "▸", "⑂", "↓", "↑", "✕", "○"}
 
-// NormalizeHeader strips leading legacy cartoon emojis after an optional markdown heading prefix
-// (e.g. "### 🛠️ Build" -> "### Build") while preserving the heading prefix.
+func stripCustomDiscordEmojiPrefix(s string) (string, bool) {
+	var bodyStart int
+	switch {
+	case strings.HasPrefix(s, "<:"):
+		bodyStart = 2
+	case strings.HasPrefix(s, "<a:"):
+		bodyStart = 3
+	default:
+		return s, false
+	}
+	closeIdx := strings.IndexByte(s[bodyStart:], '>')
+	if closeIdx <= 0 {
+		return s, false
+	}
+	inner := s[bodyStart : bodyStart+closeIdx]
+	colonIdx := strings.IndexByte(inner, ':')
+	if colonIdx <= 0 || colonIdx == len(inner)-1 {
+		return s, false
+	}
+	id := inner[colonIdx+1:]
+	for i := range len(id) {
+		if id[i] < '0' || id[i] > '9' {
+			return s, false
+		}
+	}
+	return strings.TrimSpace(s[bodyStart+closeIdx+1:]), true
+}
+
+func splitHeadingPrefix(trimmed string) (string, string) {
+	if strings.HasPrefix(trimmed, "#") {
+		hashes := 0
+		for hashes < len(trimmed) && trimmed[hashes] == '#' {
+			hashes++
+		}
+		if hashes < len(trimmed) && trimmed[hashes] == ' ' {
+			return trimmed[:hashes+1], strings.TrimSpace(trimmed[hashes+1:])
+		}
+	}
+	return "", trimmed
+}
+
+// NormalizeHeader strips leading legacy cartoon emojis, custom Discord emojis, and fallback status glyphs
+// after an optional markdown heading prefix (e.g. "### 🛠️ Build" -> "### Build") while preserving the heading prefix.
 func NormalizeHeader(header string) string {
 	trimmed := strings.TrimSpace(header)
 	if trimmed == "" {
 		return ""
 	}
-	headingPrefix := ""
-	rest := trimmed
-	if strings.HasPrefix(rest, "#") {
-		hashes := 0
-		for hashes < len(rest) && rest[hashes] == '#' {
-			hashes++
-		}
-		if hashes < len(rest) && rest[hashes] == ' ' {
-			headingPrefix = rest[:hashes+1]
-			rest = strings.TrimSpace(rest[hashes+1:])
-		}
-	}
+	headingPrefix, rest := splitHeadingPrefix(trimmed)
 	for {
+		if after, ok := stripCustomDiscordEmojiPrefix(rest); ok {
+			rest = after
+			continue
+		}
 		matched := false
 		for _, emoji := range legacyHeaderPrefixes {
 			if after, ok := strings.CutPrefix(rest, emoji); ok {
@@ -241,6 +275,42 @@ func NormalizeHeader(header string) string {
 		return headingPrefix + rest
 	}
 	return rest
+}
+
+func headerBadge(card Card) string {
+	if card.Finalized {
+		if countStageSteps(card.Steps, StageFailed) > 0 || card.AccentColor == ColorError {
+			return BadgeFailed
+		}
+		return BadgeDone
+	}
+	switch {
+	case card.AccentColor == ColorError:
+		return BadgeFailed
+	case card.AccentColor == ColorDeploying:
+		return BadgeDeploy
+	case countStageSteps(card.Steps, StageInProgress) > 0:
+		return BadgeActive
+	case countStageSteps(card.Steps, StageFailed) > 0:
+		return BadgeFailed
+	case len(card.Steps) > 0 && countStageSteps(card.Steps, StageDone) == len(card.Steps):
+		return BadgeDone
+	default:
+		return BadgeActive
+	}
+}
+
+func formatHeader(card Card) string {
+	normalized := NormalizeHeader(card.Header)
+	if normalized == "" {
+		return ""
+	}
+	glyph := card.Emojis.Glyph(headerBadge(card))
+	headingPrefix, title := splitHeadingPrefix(normalized)
+	if headingPrefix != "" {
+		return headingPrefix + glyph + " " + title
+	}
+	return glyph + " " + title
 }
 
 // FormatDuration formats a duration into a concise human-readable string
@@ -284,6 +354,11 @@ func normalizeStage(s Stage) Stage {
 	}
 }
 
+var legacySubLinePrefixes = []string{
+	"-#", "↳", "\u2800",
+	"⚡", "💭", "✍️", "✍", "✅", "🔄", "⏳", "❌", "🚀", "🔨", "🛠️", "🛠", "👀", "⚠️", "⚠",
+}
+
 func cleanSubLines(subLines []string) []string {
 	if len(subLines) == 0 {
 		return nil
@@ -297,15 +372,17 @@ func cleanSubLines(subLines []string) []string {
 		for rawLine := range strings.SplitSeq(trimmed, "\n") {
 			line := strings.TrimSpace(rawLine)
 			for {
-				if after, ok := strings.CutPrefix(line, "-#"); ok {
-					line = strings.TrimSpace(after)
-					continue
+				matched := false
+				for _, prefix := range legacySubLinePrefixes {
+					if after, ok := strings.CutPrefix(line, prefix); ok {
+						line = strings.TrimSpace(after)
+						matched = true
+						break
+					}
 				}
-				if after, ok := strings.CutPrefix(line, "↳"); ok {
-					line = strings.TrimSpace(after)
-					continue
+				if !matched {
+					break
 				}
-				break
 			}
 			if line == "" {
 				continue
@@ -365,7 +442,7 @@ func formatStepText(step Step, emojis *EmojiSet) string {
 		return line1.String()
 	}
 	for _, sl := range subLines {
-		line1.WriteString("\n-# ")
+		line1.WriteString("\n-# \u2800\u2800\u2800")
 		line1.WriteString(sl)
 	}
 	return line1.String()
@@ -559,23 +636,17 @@ func formatFooter(card Card) string {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	doneCount := card.CollapsedDoneCount + countStageSteps(card.Steps, StageDone)
-	totalCount := card.CollapsedDoneCount + len(card.Steps)
-	progressPrefix := ""
-	if totalCount > 0 {
-		progressPrefix = fmt.Sprintf("%d of %d done · ", doneCount, totalCount)
-	}
 	if !card.StartedAt.IsZero() {
 		if card.Finalized {
 			end := card.CompletedAt
 			if end.IsZero() {
 				end = now
 			}
-			return fmt.Sprintf("-# %sStarted <t:%d:R> · Duration %s", progressPrefix, card.StartedAt.Unix(), FormatDuration(end.Sub(card.StartedAt)))
+			return fmt.Sprintf("-# Started <t:%d:R> · Duration %s", card.StartedAt.Unix(), FormatDuration(end.Sub(card.StartedAt)))
 		}
-		return fmt.Sprintf("-# %sStarted <t:%d:R> · Updated <t:%d:R>", progressPrefix, card.StartedAt.Unix(), now.Unix())
+		return fmt.Sprintf("-# Started <t:%d:R> · Updated <t:%d:R>", card.StartedAt.Unix(), now.Unix())
 	}
-	return fmt.Sprintf("-# %sUpdated <t:%d:R>", progressPrefix, now.Unix())
+	return fmt.Sprintf("-# Updated <t:%d:R>", now.Unix())
 }
 
 func newSeparator() *discordgo.Separator {
@@ -587,10 +658,25 @@ func newSeparator() *discordgo.Separator {
 	}
 }
 
+func appendFittedRows(dst, fitted []discordgo.MessageComponent, fixedComponents int) []discordgo.MessageComponent {
+	totalComponents := fixedComponents
+	for _, comp := range fitted {
+		totalComponents += componentCount(comp)
+	}
+	interRowSep := len(fitted) > 1 && totalComponents+(len(fitted)-1) <= MaxComponents
+	for i, comp := range fitted {
+		if i > 0 && interRowSep {
+			dst = append(dst, newSeparator())
+		}
+		dst = append(dst, comp)
+	}
+	return dst
+}
+
 // Render builds a single Discord Components V2 Container component from card.
 func Render(card Card) []discordgo.MessageComponent {
 	var prefix []discordgo.MessageComponent
-	if h := NormalizeHeader(card.Header); h != "" {
+	if h := formatHeader(card); h != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: h})
 	}
 	if st := formatStatusSummary(card); st != "" {
@@ -629,13 +715,13 @@ func Render(card Card) []discordgo.MessageComponent {
 	fixedRunes := textRunes(prefix) + textRunes(suffix)
 	fitted := fitRows(rows, fixedComponents, fixedRunes, card.Emojis)
 
-	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)+len(suffix)+sepCount)
+	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)*2+len(suffix)+sepCount)
 	containerComponents = append(containerComponents, prefix...)
 	if len(fitted) > 0 {
 		if len(prefix) > 0 {
 			containerComponents = append(containerComponents, newSeparator())
 		}
-		containerComponents = append(containerComponents, fitted...)
+		containerComponents = appendFittedRows(containerComponents, fitted, fixedComponents)
 		if len(suffix) > 0 {
 			containerComponents = append(containerComponents, newSeparator())
 		}

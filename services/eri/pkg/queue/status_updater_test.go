@@ -31,25 +31,25 @@ func TestFormatToolStatus(t *testing.T) {
 		elapsed               time.Duration
 		expected              string
 	}{
-		{"view_file", "", 1200 * time.Millisecond, "⚡ Running `view_file`... (1.2s)"},
-		{"mcp_docker_list_containers", "", 2500 * time.Millisecond, "⚡ Running `docker_list_containers`... (2.5s)"},
-		{"call_mcp_tool_github_create_pr", "", 3100 * time.Millisecond, "⚡ Calling `github_create_pr`... (3.1s)"},
-		{"call_mcp_tool_get_me", "get_me", 500 * time.Millisecond, "⚡ Calling `get_me`... (0.5s)"},
-		{"", "", 500 * time.Millisecond, "⚡ Running `tool`... (0.5s)"},
-		{"run_command", "git", 1200 * time.Millisecond, "⚡ Executing `git`... (1.2s)"},
-		{"run_command", "docker-compose", 2500 * time.Millisecond, "⚡ Executing `docker-compose`... (2.5s)"},
-		{"run_command", "verify.sh", 800 * time.Millisecond, "⚡ Executing `verify.sh`... (0.8s)"},
-		{"run_command", "", 500 * time.Millisecond, "⚡ Executing `command`... (0.5s)"},
-		{"mcp_run_command", "go", 1500 * time.Millisecond, "⚡ Executing `go`... (1.5s)"},
-		{"edit_file", "main.go", 1200 * time.Millisecond, "⚡ Editing `main.go`... (1.2s)"},
-		{"edit_file", "/path/to/server.go", 1200 * time.Millisecond, "⚡ Editing `server.go`... (1.2s)"},
-		{"replace_file_content", "config.yaml", 900 * time.Millisecond, "⚡ Editing `config.yaml`... (0.9s)"},
-		{"write_file", "main.go", 1200 * time.Millisecond, "⚡ Writing `main.go`... (1.2s)"},
-		{"read_file", "README.md", 700 * time.Millisecond, "⚡ Reading `README.md`... (0.7s)"},
-		{"view_file", "schema.sql", 1200 * time.Millisecond, "⚡ Reading `schema.sql`... (1.2s)"},
-		{"call_mcp_tool", "discord_search_messages", 2000 * time.Millisecond, "⚡ Calling `discord_search_messages`... (2.0s)"},
-		{"grep_search", "status_message_id", 1500 * time.Millisecond, "⚡ Searching `status_message_id`... (1.5s)"},
-		{"invoke_subagent", "Codebase Researcher", 2200 * time.Millisecond, "⚡ Spawning `Codebase Researcher`... (2.2s)"},
+		{"view_file", "", 1200 * time.Millisecond, "Running `view_file`... (1.2s)"},
+		{"mcp_docker_list_containers", "", 2500 * time.Millisecond, "Running `docker_list_containers`... (2.5s)"},
+		{"call_mcp_tool_github_create_pr", "", 3100 * time.Millisecond, "Calling `github_create_pr`... (3.1s)"},
+		{"call_mcp_tool_get_me", "get_me", 500 * time.Millisecond, "Calling `get_me`... (0.5s)"},
+		{"", "", 500 * time.Millisecond, "Running `tool`... (0.5s)"},
+		{"run_command", "git", 1200 * time.Millisecond, "Executing `git`... (1.2s)"},
+		{"run_command", "docker-compose", 2500 * time.Millisecond, "Executing `docker-compose`... (2.5s)"},
+		{"run_command", "verify.sh", 800 * time.Millisecond, "Executing `verify.sh`... (0.8s)"},
+		{"run_command", "", 500 * time.Millisecond, "Executing `command`... (0.5s)"},
+		{"mcp_run_command", "go", 1500 * time.Millisecond, "Executing `go`... (1.5s)"},
+		{"edit_file", "main.go", 1200 * time.Millisecond, "Editing `main.go`... (1.2s)"},
+		{"edit_file", "/path/to/server.go", 1200 * time.Millisecond, "Editing `server.go`... (1.2s)"},
+		{"replace_file_content", "config.yaml", 900 * time.Millisecond, "Editing `config.yaml`... (0.9s)"},
+		{"write_file", "main.go", 1200 * time.Millisecond, "Writing `main.go`... (1.2s)"},
+		{"read_file", "README.md", 700 * time.Millisecond, "Reading `README.md`... (0.7s)"},
+		{"view_file", "schema.sql", 1200 * time.Millisecond, "Reading `schema.sql`... (1.2s)"},
+		{"call_mcp_tool", "discord_search_messages", 2000 * time.Millisecond, "Calling `discord_search_messages`... (2.0s)"},
+		{"grep_search", "status_message_id", 1500 * time.Millisecond, "Searching `status_message_id`... (1.5s)"},
+		{"invoke_subagent", "Codebase Researcher", 2200 * time.Millisecond, "Spawning `Codebase Researcher`... (2.2s)"},
 	}
 	for _, tt := range tests {
 		if got := FormatToolStatus(tt.toolName, tt.commandName, tt.elapsed); got != tt.expected {
@@ -65,7 +65,7 @@ func TestFormatToolActivity(t *testing.T) {
 		toolName, commandName string
 		expected              string
 	}{
-		{name: "long command truncated to 28 runes", toolName: "run_command", commandName: "123456789012345678901234567890", expected: "⚡ Executing `1234567890123456789012345678`..."},
+		{name: "long command truncated to 28 runes", toolName: "run_command", commandName: "123456789012345678901234567890", expected: "Executing `1234567890123456789012345678`..."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -540,7 +540,7 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 	if last == nil {
 		t.Fatalf("expected flushed text after tool step, got nil")
 	}
-	assertDualStatusLines(t, *last, "Quick reply answer", "⚡ Reading `main.go`...")
+	assertDualStatusLines(t, *last, "Quick reply answer", "Reading `main.go`...")
 
 	// Clearing statusLine falls back to single-line default status text.
 	hClear := newStatusUpdaterHarness()
@@ -586,7 +586,7 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "run_command", ToolDetail: "go test"})
 	select {
 	case got := <-ch:
-		if got.prose != "Running verification" || got.tool != "⚡ Executing `go test`..." {
+		if got.prose != "Running verification" || got.tool != "Executing `go test`..." {
 			t.Fatalf("after tool start: got %+v", got)
 		}
 	case <-time.After(time.Second):
@@ -598,7 +598,7 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	u.mu.Lock()
 	latchedProse, latchedTool := u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if latchedProse != "Running verification" || latchedTool != "⚡ Executing `go test`..." {
+	if latchedProse != "Running verification" || latchedTool != "Executing `go test`..." {
 		t.Fatalf("immediately after tool done: got prose=%q tool=%q", latchedProse, latchedTool)
 	}
 	select {
@@ -658,7 +658,7 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "⚡ Reading `b.go`..." {
+	if gotProse != "Checking parallel tools" || gotTool != "Reading `b.go`..." {
 		t.Fatalf("after first same-name tool done: got prose=%q tool=%q", gotProse, gotTool)
 	}
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolCallID: "c2", ToolName: "read_file"})
@@ -670,14 +670,14 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "⚡ Calling `list_issues`..." {
+	if gotProse != "Checking parallel tools" || gotTool != "Calling `list_issues`..." {
 		t.Fatalf("after out-of-order MCP tool done: got prose=%q tool=%q", gotProse, gotTool)
 	}
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "list_issues"})
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "⚡ Calling `list_issues`..." {
+	if gotProse != "Checking parallel tools" || gotTool != "Calling `list_issues`..." {
 		t.Fatalf("immediately after all parallel tools done (latched): got prose=%q tool=%q", gotProse, gotTool)
 	}
 	u.mu.Lock()

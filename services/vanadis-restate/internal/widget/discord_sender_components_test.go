@@ -118,7 +118,7 @@ var buildStatusWidgetCases = []struct {
 		name:           "today's 22 chunk card renders unfolded",
 		req:            ericlient.StatusWidgetRequest{ID: "build-22", Title: "Twenty Two", Status: "running", Chunks: collapseFixture(22, 19, "completed")},
 		expectSummary:  "***17/22** earlier chunks completed and merged*",
-		wantComponents: 12,
+		wantComponents: 16,
 	},
 	{
 		name: "44 chunk build folds pending rows to fit 40 components",
@@ -167,20 +167,20 @@ var buildStatusWidgetCases = []struct {
 			stageFixture("done", 1, "completed", 0, strings.Repeat("d", 3000)),
 			stageFixture("run", 1, "running", 0, strings.Repeat("r", 3000)),
 		)},
-		wantComponents: 8,
+		wantComponents: 9,
 		wantFolds:      []string{"✓ *+1 more completed chunks*"},
 	},
 	{
 		name:           "long active titles fold the last active row",
 		req:            ericlient.StatusWidgetRequest{ID: "build-long-run", Title: "Long", Status: "running", Chunks: stageFixture("run", 2, "running", 0, strings.Repeat("r", 3000))},
-		wantComponents: 8,
+		wantComponents: 9,
 		wantFolds:      []string{"▸ *+1 more active chunks*"},
 	},
 	{
 		name:           "oversized header folds every row and stops",
 		req:            ericlient.StatusWidgetRequest{ID: "build-huge", Title: strings.Repeat("h", 5000), Status: "running", Chunks: stageFixture("pend", 1, "pending", 0, "Pending")},
 		wantComponents: 7,
-		wantRunes:      5099,
+		wantRunes:      5087,
 		wantFolds:      []string{"○ *+1 more pending chunks*"},
 	},
 }
@@ -262,12 +262,12 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	assert.Equal(t, progresscard.ColorDeploying, *container.AccentColor)
 
 	fullText := extractTestComponentsText(comps)
-	assert.Contains(t, fullText, "### Deploy Card")
+	assert.Contains(t, fullText, "### <:ae_deploy_v2:102> Deploy Card")
 	assert.Contains(t, fullText, "<:ae_done:101>")
 	assert.Contains(t, fullText, "<:ae_deploy_v2:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
-	assert.Contains(t, fullText, "-# `eri` · starting")
-	assert.Contains(t, fullText, "-# `haro` · healthy")
+	assert.Contains(t, fullText, "-# \u2800\u2800\u2800`eri` · starting")
+	assert.Contains(t, fullText, "-# \u2800\u2800\u2800`haro` · healthy")
 }
 
 func TestAccentColorAndStatusBadgeTable(t *testing.T) {
@@ -371,12 +371,12 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 		case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/applications/9876543210/emojis"):
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"items": []map[string]string{
-					{"id": "11", "name": "ae_done"},
-					{"id": "22", "name": "ae_active"},
-					{"id": "33", "name": "ae_pr"},
-					{"id": "44", "name": "ae_deploy_v2"},
-					{"id": "55", "name": "ae_failed"},
-					{"id": "66", "name": "ae_queued"},
+					{"id": "11", "name": "ae_done_v2"},
+					{"id": "22", "name": "ae_active_v2"},
+					{"id": "33", "name": "ae_pr_v2"},
+					{"id": "44", "name": "ae_deploy_v3"},
+					{"id": "55", "name": "ae_failed_v2"},
+					{"id": "66", "name": "ae_queued_v2"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/channels/chan-emoji/messages"):
@@ -431,8 +431,8 @@ func TestDelivererDeliverStatusWidget_CustomEmojis(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "msg-emoji-1", msgID)
 	joined := strings.Join(sentContents, "\n")
-	assert.Contains(t, joined, "<:ae_done:11>")
-	assert.Contains(t, joined, "<:ae_deploy_v2:44>")
+	assert.Contains(t, joined, "<:ae_done_v2:11>")
+	assert.Contains(t, joined, "<:ae_deploy_v3:44>")
 }
 
 // countTestComponents returns the Discord component total (nested children and
