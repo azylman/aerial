@@ -245,6 +245,9 @@ func assertProposerInput(t *testing.T, in ProposalInput) {
 	if len(in.Frontier.FrontierIDs) != 1 || in.Frontier.FrontierIDs[0] != "base" {
 		t.Fatalf("expected base in proposer input frontier, got %+v", in.Frontier)
 	}
+	if in.ParentID != "base" || in.ParentGitRef != "eval/base" {
+		t.Fatalf("expected ParentID=base ParentGitRef=eval/base, got ParentID=%q ParentGitRef=%q", in.ParentID, in.ParentGitRef)
+	}
 }
 
 func TestRoundRunner_RunRound_RRSIRejectionSkipsMatrix(t *testing.T) {

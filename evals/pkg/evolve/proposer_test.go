@@ -137,6 +137,232 @@ func TestBuildProposalPrompt(t *testing.T) {
 	if !strings.Contains(emptyPrompt, "No baseline trials provided.") {
 		t.Errorf("expected empty baseline note in prompt: %s", emptyPrompt)
 	}
+	if strings.Contains(emptyPrompt, "## Active Parent Candidate") {
+		t.Errorf("unexpected active parent section when no parent is present: %s", emptyPrompt)
+	}
+}
+
+func TestBuildProposalPrompt_WithActiveParentAndLedgerScores(t *testing.T) {
+	t.Parallel()
+
+	input := ProposalInput{
+		SkillName: "resilience",
+		Frontier:  ParetoResult{FrontierIDs: []string{"cand-200"}},
+		Ledger: []CandidateRecord{
+			{
+				ID:          "cand-200",
+				GitRef:      "eval/cand-200",
+				Hypothesis:  "add durable retry guidance",
+				DiffSummary: "added retry checklist to SKILL.md",
+				Accepted:    true,
+				EngineScores: map[string]EngineScore{
+					"claude": {Engine: "claude", PassedCount: 8, TotalScenarios: 10, SkillLoaded: true, ReplayPassed: true, FailedScenarioIDs: []string{"C4", "D9"}},
+					"agy":    {Engine: "agy", PassedCount: 9, TotalScenarios: 10, SkillLoaded: true, ReplayPassed: false, FailedScenarioIDs: []string{"D9"}},
+				},
+			},
+		},
+	}
+
+	prompt := BuildProposalPrompt(input, proposalMetaFile)
+	parentIdx := strings.Index(prompt, "## Active Parent Candidate")
+	baselineIdx := strings.Index(prompt, "## Baseline Summary")
+	if parentIdx < 0 || baselineIdx < 0 || parentIdx >= baselineIdx {
+		t.Fatalf("expected ## Active Parent Candidate before ## Baseline Summary:\n%s", prompt)
+	}
+
+	agyIdx := strings.Index(prompt, "- Engine `agy`: 9/10 passed, skill_loaded=true, replay_passed=false")
+	claudeIdx := strings.Index(prompt, "- Engine `claude`: 8/10 passed, skill_loaded=true, replay_passed=true")
+	if agyIdx < 0 || claudeIdx < 0 || agyIdx >= claudeIdx {
+		t.Fatalf("expected sorted per-engine parent scores:\n%s", prompt)
+	}
+
+	for _, want := range []string{
+		"Parent ID: `cand-200`",
+		"GitRef: `eval/cand-200`",
+		"Diff Summary: added retry checklist to SKILL.md",
+		"already checked out at parent branch `eval/cand-200`",
+		"Failed scenarios: D9",
+		"Failed scenarios: C4, D9",
+		"cand-200 (accepted, 17/20 passed): add durable retry guidance [diff: added retry checklist to SKILL.md]",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+}
+
+func TestSelectFrontierParent(t *testing.T) {
+	t.Parallel()
+
+	t1 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	t2 := t1.Add(time.Hour)
+
+	tests := []struct {
+		name     string
+		records  []CandidateRecord
+		frontier ParetoResult
+		wantID   string
+		wantOK   bool
+	}{
+		{
+			name:   "empty_frontier",
+			wantOK: false,
+		},
+		{
+			name: "skips_rejected_missing_git_ref_and_non_frontier",
+			records: []CandidateRecord{
+				{ID: "c1", GitRef: "eval/c1", Accepted: false, EngineScores: map[string]EngineScore{"agy": {PassedCount: 10}}},
+				{ID: "c2", GitRef: "   ", Accepted: true, EngineScores: map[string]EngineScore{"agy": {PassedCount: 10}}},
+				{ID: "c3", GitRef: "eval/c3", Accepted: true, EngineScores: map[string]EngineScore{"agy": {PassedCount: 10}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"c1", "c2"}},
+			wantOK:   false,
+		},
+		{
+			name: "highest_total_passed_wins",
+			records: []CandidateRecord{
+				{ID: "c1", GitRef: "eval/c1", Accepted: true, CreatedAt: t2, EngineScores: map[string]EngineScore{"agy": {PassedCount: 7}, "claude": {PassedCount: 7}}},
+				{ID: "c2", GitRef: "eval/c2", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8}, "claude": {PassedCount: 7}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"c1", "c2"}},
+			wantID:   "c2",
+			wantOK:   true,
+		},
+		{
+			name: "tie_breaker_replay_passed_count",
+			records: []CandidateRecord{
+				{ID: "r1", GitRef: "eval/r1", Accepted: true, CreatedAt: t2, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8, ReplayPassed: true}, "claude": {PassedCount: 8, ReplayPassed: false}}},
+				{ID: "r2", GitRef: "eval/r2", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8, ReplayPassed: true}, "claude": {PassedCount: 8, ReplayPassed: true}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"r1", "r2"}},
+			wantID:   "r2",
+			wantOK:   true,
+		},
+		{
+			name: "tie_breaker_skill_loaded_count",
+			records: []CandidateRecord{
+				{ID: "s1", GitRef: "eval/s1", Accepted: true, CreatedAt: t2, EngineScores: map[string]EngineScore{"agy": {PassedCount: 9, SkillLoaded: false}}},
+				{ID: "s2", GitRef: "eval/s2", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 9, SkillLoaded: true}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"s1", "s2"}},
+			wantID:   "s2",
+			wantOK:   true,
+		},
+		{
+			name: "tie_breaker_newest_created_at",
+			records: []CandidateRecord{
+				{ID: "c1", GitRef: "eval/c1", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8}}},
+				{ID: "c2", GitRef: "eval/c2", Accepted: true, CreatedAt: t2, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"c1", "c2"}},
+			wantID:   "c2",
+			wantOK:   true,
+		},
+		{
+			name: "tie_breaker_lexicographically_smallest_id",
+			records: []CandidateRecord{
+				{ID: "cand-b", GitRef: "eval/b", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8}}},
+				{ID: "cand-a", GitRef: "eval/a", Accepted: true, CreatedAt: t1, EngineScores: map[string]EngineScore{"agy": {PassedCount: 8}}},
+			},
+			frontier: ParetoResult{FrontierIDs: []string{"cand-b", "cand-a"}},
+			wantID:   "cand-a",
+			wantOK:   true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, ok := SelectFrontierParent(tc.records, tc.frontier)
+			if ok != tc.wantOK {
+				t.Fatalf("SelectFrontierParent() ok=%t, want %t (got=%+v)", ok, tc.wantOK, got)
+			}
+			if ok && got.ID != tc.wantID {
+				t.Fatalf("SelectFrontierParent() ID=%q, want %q", got.ID, tc.wantID)
+			}
+		})
+	}
+}
+
+func TestAgentProposer_ParentBranchResolution(t *testing.T) {
+	t.Parallel()
+
+	cleanDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean rule.\n"
+
+	tests := []struct {
+		name          string
+		cfgBaseRef    string
+		input         ProposalInput
+		wantCloneRef  string
+		wantOutParent string
+	}{
+		{
+			name:          "explicit_parent_git_ref_wins",
+			cfgBaseRef:    "main",
+			input:         ProposalInput{SkillName: "demo", ParentID: "cand-explicit", ParentGitRef: "eval/cand-explicit"},
+			wantCloneRef:  "eval/cand-explicit",
+			wantOutParent: "cand-explicit",
+		},
+		{
+			name:       "frontier_parent_from_ledger",
+			cfgBaseRef: "main",
+			input: ProposalInput{
+				SkillName: "demo",
+				Frontier:  ParetoResult{FrontierIDs: []string{"cand-frontier"}},
+				Ledger: []CandidateRecord{
+					{ID: "cand-frontier", GitRef: "eval/cand-frontier", Accepted: true, EngineScores: map[string]EngineScore{"agy": {PassedCount: 9}}},
+				},
+			},
+			wantCloneRef:  "eval/cand-frontier",
+			wantOutParent: "cand-frontier",
+		},
+		{
+			name:          "empty_frontier_falls_back_to_base_ref",
+			cfgBaseRef:    "release/v1",
+			input:         ProposalInput{SkillName: "demo"},
+			wantCloneRef:  "release/v1",
+			wantOutParent: "",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			git := &fakeGitRunner{
+				statusOut: " M .agents/skills/discord/demo/SKILL.md\n",
+				diffOut:   cleanDiff,
+			}
+			agent := &fakeAgentRunner{
+				writeMeta: true,
+				metaJSON:  `{"hypothesis":"incremental fix"}`,
+			}
+			p := NewAgentProposerWithRunners(ProposerConfig{BaseRef: tc.cfgBaseRef}, git, agent)
+			out, err := p.Propose(context.Background(), tc.input)
+			if err != nil {
+				t.Fatalf("Propose: %v", err)
+			}
+			if out.ParentID != tc.wantOutParent {
+				t.Fatalf("ParentID=%q, want %q", out.ParentID, tc.wantOutParent)
+			}
+			if clonedBranch := clonedBranchFromCalls(git.calls); clonedBranch != tc.wantCloneRef {
+				t.Fatalf("cloned --branch %q, want %q", clonedBranch, tc.wantCloneRef)
+			}
+		})
+	}
+}
+
+func clonedBranchFromCalls(calls []fakeGitCall) string {
+	for _, c := range calls {
+		if gitSubcommand(c.args) != "clone" {
+			continue
+		}
+		for i := range len(c.args) - 1 {
+			if c.args[i] == "--branch" {
+				return c.args[i+1]
+			}
+		}
+	}
+	return ""
 }
 
 func TestBuildAgentCommand(t *testing.T) {
