@@ -12,7 +12,7 @@ export interface PillarSpecRow { id: string; capability: string; tech: string; d
 export interface PillarCard { id: string; title: string; description: string; specs: readonly PillarSpecRow[] }
 
 export const PILLAR_CARDS: readonly PillarCard[] = [
-  { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative cluster foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
+  { id: 'platform', title: 'Homelab Application Platform', description: 'Declarative Kubernetes (k3s) foundation for stateful apps, durable workflows, and unified telemetry.', specs: [
     { id: 'storage-search', capability: 'Storage & Search', tech: 'Postgres 19 + pgvector', detail: 'App data, session state & hybrid semantic search' },
     { id: 'workflows-events', capability: 'Workflows & Events', tech: 'Restate + NATS', detail: 'Crash-safe task replay, work queues & webhook fan-out' },
     { id: 'gitops-secrets', capability: 'GitOps & Secrets', tech: 'Flux CD + Infisical', detail: 'Automatic deployment on merge & in-memory secret syncing' },

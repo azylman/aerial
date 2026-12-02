@@ -42,6 +42,7 @@ describe('LandingView Component', () => {
         expect(row.textContent).toContain(spec.detail);
       }
     }
+    expect(within(pillarGrid).getByTestId('pillar-card-platform').textContent).toContain('Kubernetes (k3s)');
 
     expect(within(screen.getByTestId('section-use-cases')).getByTestId('use-case-gallery')).toBeTruthy();
     expect(within(screen.getByTestId('section-comparison')).getByTestId('comparison-matrix')).toBeTruthy();
