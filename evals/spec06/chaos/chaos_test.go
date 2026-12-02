@@ -52,15 +52,21 @@ func (f *fakeEventPublisher) InspectStreamConsumers(_ context.Context) (Consumer
 	return ConsumerStats{NumAckPending: f.pending}, nil
 }
 
+type pendingTxNotice struct {
+	tenantID string
+	txID     string
+}
+
 type fakeLedgerStore struct {
-	mu           sync.Mutex
-	accounts     map[string]*accountResp
-	transactions map[string]*transactionResp
-	subs         map[string]*subscriptionResp
-	payouts      map[string]*payoutResp
-	payoutKeys   map[string]string
-	client       *http.Client
-	idSeq        atomic.Int64
+	mu               sync.Mutex
+	accounts         map[string]*accountResp
+	transactions     map[string]*transactionResp
+	subs             map[string]*subscriptionResp
+	payouts          map[string]*payoutResp
+	payoutKeys       map[string]string
+	pendingTxNotices []pendingTxNotice
+	client           *http.Client
+	idSeq            atomic.Int64
 }
 
 type testRoundTripper struct {
@@ -92,7 +98,7 @@ func (s *fakeLedgerStore) handler(ctx context.Context, natsURL string) http.Hand
 		w.WriteHeader(http.StatusOK)
 	})
 	s.registerAccountRoutes(mux)
-	s.registerTransactionRoutes(ctx, mux)
+	s.registerTransactionRoutes(ctx, mux, natsURL)
 	s.registerSubscriptionRoutes(mux)
 	s.registerPayoutRoutes(ctx, mux, natsURL)
 	return mux
@@ -136,7 +142,7 @@ func (s *fakeLedgerStore) registerAccountRoutes(mux *http.ServeMux) {
 	})
 }
 
-func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *http.ServeMux) {
+func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *http.ServeMux, natsURL string) {
 	mux.HandleFunc("POST /v1/transactions", func(w http.ResponseWriter, r *http.Request) {
 		var req createTransactionReq
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccountID == "" || req.TenantID == "" || req.AmountCents <= 0 || (req.Type != txTypeCredit && req.Type != "debit") {
@@ -167,6 +173,12 @@ func (s *fakeLedgerStore) registerTransactionRoutes(ctx context.Context, mux *ht
 			CreatedAt:   time.Now().UTC().Format(time.RFC3339),
 		}
 		s.transactions[tx.ID] = tx
+		if !natsReachable(natsURL) {
+			s.pendingTxNotices = append(s.pendingTxNotices, pendingTxNotice{tenantID: req.TenantID, txID: tx.ID})
+			s.mu.Unlock()
+			writeJSON(w, http.StatusCreated, tx)
+			return
+		}
 		s.mu.Unlock()
 
 		go s.notifySubscriptions(ctx, req.TenantID, eventTransactionPosted, tx.ID)
@@ -323,9 +335,14 @@ func (s *fakeLedgerStore) resumePending(ctx context.Context, natsURL string) {
 			ids = append(ids, id)
 		}
 	}
+	notices := s.pendingTxNotices
+	s.pendingTxNotices = nil
 	s.mu.Unlock()
 	for _, id := range ids {
 		go s.deliverPayout(ctx, id)
+	}
+	for _, n := range notices {
+		go s.notifySubscriptions(ctx, n.tenantID, eventTransactionPosted, n.txID)
 	}
 }
 

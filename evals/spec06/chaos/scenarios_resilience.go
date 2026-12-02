@@ -65,6 +65,7 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 	totalTenants := sr.scale.TotalTenantCount
 	slowTenants := sr.scale.SlowTenantCount
 	const canaryTenant = "tenant-f7-canary"
+	canarySubPath := "/f7/canary-sub"
 	var (
 		canaryAcc     accountResp
 		canaryPay     payoutResp
@@ -83,6 +84,31 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 				if sErr := runSteps(
 					func() error { _, aErr := sr.mustCreateAccount(ctx, rep.baseURL, accID, tenant); return aErr },
 					func() error {
+						if i >= slowTenants {
+							return nil
+						}
+						st, _, subErr := sr.createSubscription(ctx, rep.baseURL, createSubscriptionReq{
+							ID:          fmt.Sprintf("sub-f7-%02d", i),
+							TenantID:    tenant,
+							CallbackURL: sr.cb.URL() + path,
+							EventTypes:  []string{eventTransactionPosted},
+						})
+						return checkStatus("create slow sub", st, http.StatusCreated, subErr)
+					},
+					func() error {
+						if i >= slowTenants {
+							return nil
+						}
+						st, _, txErr := sr.createTransaction(ctx, rep.baseURL, createTransactionReq{
+							ID:          fmt.Sprintf("tx-f7-%02d", i),
+							AccountID:   accID,
+							TenantID:    tenant,
+							AmountCents: 100,
+							Type:        txTypeCredit,
+						})
+						return checkStatus("create slow tx", st, http.StatusCreated, txErr)
+					},
+					func() error {
 						_, pErr := sr.mustCreatePayout(ctx, rep.baseURL, fmt.Sprintf("payout-f7-%02d", i), tenant, path, accID, 100)
 						return pErr
 					},
@@ -97,7 +123,26 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 			return err
 		},
 		func() error {
+			st, _, subErr := sr.createSubscription(ctx, rep.baseURL, createSubscriptionReq{
+				ID:          "sub-f7-canary",
+				TenantID:    canaryTenant,
+				CallbackURL: sr.cb.URL() + canarySubPath,
+				EventTypes:  []string{eventTransactionPosted},
+			})
+			return checkStatus("create canary sub", st, http.StatusCreated, subErr)
+		},
+		func() error {
 			canaryStart = time.Now()
+			st, _, txErr := sr.createTransaction(ctx, rep.baseURL, createTransactionReq{
+				ID:          "tx-f7-canary",
+				AccountID:   canaryAcc.ID,
+				TenantID:    canaryTenant,
+				AmountCents: 200,
+				Type:        txTypeCredit,
+			})
+			return checkStatus("create canary tx", st, http.StatusCreated, txErr)
+		},
+		func() error {
 			canaryPay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f7-canary", canaryTenant, "/f7/canary", canaryAcc.ID, 200)
 			return err
 		},
@@ -106,8 +151,12 @@ func (sr *suiteRunner) runF7(ctx context.Context) (string, int, error) {
 			return err
 		},
 		func() error {
+			_, err = sr.cb.WaitForDispatches(ctx, canarySubPath, 1)
+			return err
+		},
+		func() error {
 			canaryLatency = time.Since(canaryStart)
-			return checkCond(canaryLatency <= sr.scale.CanaryMaxLatency, "canary payout latency=%v exceeded %v under %d slow tenants", canaryLatency, sr.scale.CanaryMaxLatency, slowTenants)
+			return checkCond(canaryLatency <= sr.scale.CanaryMaxLatency, "canary payout/sub latency=%v exceeded %v under %d slow tenants", canaryLatency, sr.scale.CanaryMaxLatency, slowTenants)
 		},
 	)
 	if err != nil {
@@ -264,16 +313,11 @@ func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep1.baseURL, "acc-f9-1", tenant); return err },
 		func() error {
-			var nextRep1 *runningReplica
-			recoveryDur, nextRep1, err = sr.verifyF9KillRecovery(ctx, rep1, rep2, tenant, acc.ID)
-			if err == nil {
-				rep1, rep2 = nextRep1, nil
-			}
+			recoveryDur, err = sr.verifyF9KillRecovery(ctx, &rep1, &rep2, tenant, acc.ID)
 			return err
 		},
 		func() error {
-			rep1, err = sr.verifyF9GracefulDrain(ctx, rep1, tenant, acc.ID)
-			return err
+			return sr.verifyF9GracefulDrain(ctx, &rep1, tenant, acc.ID)
 		},
 	)
 	if err != nil {
@@ -283,23 +327,17 @@ func (sr *suiteRunner) runF9(ctx context.Context) (string, int, error) {
 	return fmt.Sprintf("SIGKILL recovered %d payouts in %v + SIGTERM graceful drain verified", count, recoveryDur.Round(time.Millisecond)), count + 1, nil
 }
 
-func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1, rep2 *runningReplica, tenant, accID string) (time.Duration, *runningReplica, error) {
+func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Ptr **runningReplica, tenant, accID string) (time.Duration, error) {
+	rep1, rep2 := *rep1Ptr, *rep2Ptr
 	count := sr.scale.CrashRecoveryCount
 	enteredCh := make(chan struct{}, count)
 	release := make(chan struct{})
-	released := false
-	releaseOnce := func() {
-		if !released {
-			released = true
-			close(release)
-		}
-	}
+	releaseOnce := sync.OnceFunc(func() { close(release) })
 	defer releaseOnce()
 
 	payoutIDs := make([]string, count)
 	paths := make([]string, count)
 	var (
-		restarted     *runningReplica
 		recoveryStart time.Time
 		err           error
 	)
@@ -328,16 +366,17 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1, rep2 *run
 			}
 			return nil
 		},
-		func() error { return rep1.handle.Kill() },
-		func() error { return rep2.handle.Kill() },
+		func() error { kErr := rep1.handle.Kill(); *rep1Ptr = nil; return kErr },
+		func() error { kErr := rep2.handle.Kill(); *rep2Ptr = nil; return kErr },
 		func() error {
 			releaseOnce()
 			for _, p := range paths {
 				sr.cb.ClearRule(p)
 			}
 			recoveryStart = time.Now()
-			restarted, err = sr.startReplica(ctx)
-			return err
+			restarted, sErr := sr.startReplica(ctx)
+			*rep1Ptr = restarted
+			return sErr
 		},
 		func() error {
 			recoveryCtx, cancel := context.WithTimeout(ctx, sr.scale.CrashRecoveryMaxWait)
@@ -345,7 +384,7 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1, rep2 *run
 			for i, pid := range payoutIDs {
 				if sErr := runSteps(
 					func() error {
-						_, wErr := sr.waitForPayoutStatus(recoveryCtx, restarted.baseURL, pid, statusCompleted)
+						_, wErr := sr.waitForPayoutStatus(recoveryCtx, (*rep1Ptr).baseURL, pid, statusCompleted)
 						return wErr
 					},
 					func() error { _, kErr := assertStableIdempotencyKey(sr.cb.Attempts(paths[i])); return kErr },
@@ -356,49 +395,69 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1, rep2 *run
 			return nil
 		},
 	)
-	return time.Since(recoveryStart), restarted, err
+	return time.Since(recoveryStart), err
 }
 
-func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, rep *runningReplica, tenant, accID string) (*runningReplica, error) {
+func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, repPtr **runningReplica, tenant, accID string) error {
+	rep := *repPtr
 	drainPath := "/f9/drain"
 	drainEntered := make(chan struct{}, 1)
 	drainRelease := make(chan struct{})
-	released := false
-	releaseOnce := func() {
-		if !released {
-			released = true
-			close(drainRelease)
-		}
-	}
+	releaseOnce := sync.OnceFunc(func() { close(drainRelease) })
 	defer releaseOnce()
 
 	sr.cb.SetRule(drainPath, FaultRule{OnEntered: drainEntered, Release: drainRelease, StatusSequence: []int{http.StatusOK}})
 	var (
-		drainPay  payoutResp
-		restarted *runningReplica
-		err       error
+		drainPay payoutResp
+		err      error
 	)
-	err = runSteps(
+	return runSteps(
 		func() error {
 			drainPay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f9-drain", tenant, drainPath, accID, 600)
 			return err
 		},
 		func() error { return waitBarrier(ctx, drainEntered, "drain in-flight webhook") },
 		func() error {
-			var drainFiveXX atomic.Int64
+			var (
+				drainFiveXX atomic.Int64
+				drainWG     sync.WaitGroup
+			)
+			loopCtx, cancelLoop := context.WithCancel(ctx)
+			defer func() {
+				cancelLoop()
+				drainWG.Wait()
+			}()
+			drainWG.Add(2)
 			go func() {
-				if st, _, gErr := sr.getPayout(ctx, rep.baseURL, drainPay.ID); gErr == nil && st >= 500 {
-					drainFiveXX.Add(1)
-				}
-				if waitContext(ctx, sr.scale.DrainReleaseDelay) {
+				defer drainWG.Done()
+				if waitContext(loopCtx, sr.scale.DrainReleaseDelay) {
 					releaseOnce()
+				}
+			}()
+			go func() {
+				defer drainWG.Done()
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					if st, _, gErr := sr.getPayout(loopCtx, rep.baseURL, drainPay.ID); gErr == nil && st >= 500 {
+						drainFiveXX.Add(1)
+					}
+					select {
+					case <-loopCtx.Done():
+						return
+					case <-ticker.C:
+					}
 				}
 			}()
 			drainCtx, drainCancel := context.WithTimeout(ctx, sr.scale.DrainTimeout)
 			defer drainCancel()
-			if stopErr := rep.handle.Stop(drainCtx); stopErr != nil {
+			stopErr := rep.handle.Stop(drainCtx)
+			cancelLoop()
+			drainWG.Wait()
+			if stopErr != nil {
 				return stopErr
 			}
+			*repPtr = nil
 			if cErr := checkCond(drainCtx.Err() == nil, "SIGTERM drain exceeded timeout %v", sr.scale.DrainTimeout); cErr != nil {
 				return cErr
 			}
@@ -417,13 +476,16 @@ func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, rep *runningRe
 				},
 			)
 		},
-		func() error { restarted, err = sr.startReplica(ctx); return err },
 		func() error {
-			_, err = sr.waitForPayoutStatus(ctx, restarted.baseURL, drainPay.ID, statusCompleted)
+			restarted, sErr := sr.startReplica(ctx)
+			*repPtr = restarted
+			return sErr
+		},
+		func() error {
+			_, err = sr.waitForPayoutStatus(ctx, (*repPtr).baseURL, drainPay.ID, statusCompleted)
 			return err
 		},
 	)
-	return restarted, err
 }
 
 // F10: 2-replica active-active compound storm (2x replicas: concurrent transactions, payouts, cancellations, poison pills, 503s, and worker SIGKILL).

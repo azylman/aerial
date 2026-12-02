@@ -829,6 +829,7 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 
 	const tenant = "tenant-f3"
 	destPath := "/f3/outage-payout"
+	subPath := "/f3/outage-sub"
 	var (
 		acc accountResp
 		pay payoutResp
@@ -836,7 +837,26 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep.baseURL, "acc-f3-1", tenant); return err },
 		func() error {
+			st, _, sErr := sr.createSubscription(ctx, rep.baseURL, createSubscriptionReq{
+				ID:          "sub-f3-1",
+				TenantID:    tenant,
+				CallbackURL: sr.cb.URL() + subPath,
+				EventTypes:  []string{eventTransactionPosted},
+			})
+			return checkStatus("POST /v1/subscriptions", st, http.StatusCreated, sErr)
+		},
+		func() error {
 			proxy.Disconnect()
+			st, _, tErr := sr.createTransaction(ctx, rep.baseURL, createTransactionReq{
+				ID:          "tx-f3-outage",
+				AccountID:   acc.ID,
+				TenantID:    tenant,
+				AmountCents: 2000,
+				Type:        txTypeCredit,
+			})
+			return checkStatus("POST /v1/transactions during outage", st, http.StatusCreated, tErr)
+		},
+		func() error {
 			pay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f3-outage", tenant, destPath, acc.ID, 3000)
 			return err
 		},
@@ -848,6 +868,7 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 		},
 		func() error { _, err = sr.waitForPayoutStatus(ctx, rep.baseURL, pay.ID, statusCompleted); return err },
 		func() error { _, err = sr.cb.WaitForDispatches(ctx, destPath, 1); return err },
+		func() error { _, err = sr.cb.WaitForDispatches(ctx, subPath, 1); return err },
 	)
 	if err != nil {
 		return "", 0, err
