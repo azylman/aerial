@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -233,6 +234,18 @@ func (s *BufferingTurnSink) OnResult(res *TurnResult) {
 			res = &TurnResult{Response: accumulated}
 		case strings.TrimSpace(accumulated) != "":
 			res.Response = accumulated
+		case purged && res.ResultHadError:
+			errMsg := strings.TrimSpace(res.Stderr)
+			if errMsg == "" {
+				errMsg = "daemon execution failed"
+			}
+			err := errors.New(errMsg)
+			if res.Usage != (AgyUsage{}) {
+				err = &TurnError{Err: err, Usage: res.Usage}
+			}
+			runHook(s.cfg.OnError, err)
+			s.errCh <- err
+			return
 		case purged:
 			res.Response = ""
 		}
