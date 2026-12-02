@@ -468,13 +468,19 @@ data:
         ],
         codeSnippets: [
           {
-            language: 'bash',
-            caption: 'Enqueue a multi-chunk build plan',
-            code: `# Enqueue a multi-chunk build plan across repositories
-scripts/aerial-build.sh enqueue /path/to/build-plan.json
-
-# Check live build status
-scripts/aerial-build.sh status <build-id>`,
+            language: 'json',
+            caption: 'Enqueue a multi-chunk build plan via Vanadis MCP',
+            code: `{
+  "tool": "create_build",
+  "arguments": {
+    "thread_id": "<discord-thread-id>",
+    "objective": "Ship upstream endpoint and downstream config",
+    "chunks": [
+      { "id": "chunk-1", "repo": "azylman/aerial", "title": "Add API Endpoint", "depends_on": [], "instructions": "..." },
+      { "id": "chunk-2", "repo": "azylman/aerial-config", "title": "Enable Config", "depends_on": ["chunk-1"], "instructions": "..." }
+    ]
+  }
+}`,
           },
         ],
       },

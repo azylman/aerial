@@ -929,16 +929,11 @@ func isTerminalSubmitSingle(seg string) bool {
 	if len(fields) < 2 {
 		return false
 	}
-	switch filepath.Base(fields[0]) {
-	case "aerial-pr.sh":
+	if filepath.Base(fields[0]) == "aerial-pr.sh" {
 		for _, arg := range fields[1:] {
 			if arg == "submit" || arg == "override-roborev" {
 				return true
 			}
-		}
-	case "aerial-build.sh":
-		if slices.Contains(fields[1:], "enqueue") {
-			return true
 		}
 	}
 	return false
