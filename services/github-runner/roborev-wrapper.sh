@@ -4,22 +4,18 @@ unset OPENAI_API_KEY || true
 run_real() { env -u GITHUB_PAT -u GH_TOKEN -u GITHUB_TOKEN /usr/local/bin/roborev.real "$@"; }
 if [[ "${1:-}" == "ci" && "${2:-}" == "review" ]]; then
   shift 2
-  min_sev="" ref=""
+  min_sev=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --min-severity) min_sev="${2:-}"; shift 2 ;;
       --min-severity=*) min_sev="${1#*=}"; shift ;;
-      --ref) ref="${2:-}"; shift 2 ;;
-      --ref=*) ref="${1#*=}"; shift ;;
       *) shift ;;
     esac
   done
   branch="${GITHUB_HEAD_REF:-}" base_ref="${GITHUB_BASE_REF:-}" base_sha="" head_sha=""
   if [[ -n "${GITHUB_EVENT_PATH:-}" && -f "${GITHUB_EVENT_PATH}" ]]; then
-    branch="${branch:-$(jq -r '.pull_request.head.ref // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)}"
-    base_ref="${base_ref:-$(jq -r '.pull_request.base.ref // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)}"
-    base_sha=$(jq -r '.pull_request.base.sha // .before // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)
-    head_sha=$(jq -r '.pull_request.head.sha // .after // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)
+    base_sha=$(jq -r '.pull_request.base.sha // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)
+    head_sha=$(jq -r '.pull_request.head.sha // empty' "${GITHUB_EVENT_PATH}" 2>/dev/null || true)
   fi
   [ -n "${base_ref}" ] && r_sha=$(git rev-parse --verify -q "origin/${base_ref}" 2>/dev/null || true) && [ -n "${r_sha}" ] && base_sha="${r_sha}"
   head_sha="${head_sha:-$(git rev-parse HEAD 2>/dev/null || true)}"
@@ -31,13 +27,7 @@ if [[ "${1:-}" == "ci" && "${2:-}" == "review" ]]; then
     for _ in $(seq 1 10); do ROBOREV_SYNC_BRANCH="${branch:-__none__}" run_real sync now >/dev/null 2>&1 && break || sleep 1; done
   fi
   args=(review --wait)
-  (git show origin/main:.roborev.toml 2>/dev/null || cat .roborev.toml 2>/dev/null || true) | grep -qE 'review_types[[:space:]]*=[[:space:]]*\[[[:space:]]*"default"[[:space:]]*\]' && args+=(--panel none)
-  if [ -z "${ref}" ] && [ -n "${branch}" ] && [ -n "${base_sha}" ]; then
-    args+=(--branch="${branch}" --base="${base_sha}")
-  else
-    [ -z "${ref}" ] && [ -n "${base_sha}" ] && [ -n "${head_sha}" ] && ref="$(git merge-base "${base_sha}" "${head_sha}" 2>/dev/null || echo "${base_sha}")..${head_sha}"
-    [ -n "${ref}" ] && args+=("${ref}")
-  fi
+  [ -n "${branch}" ] && [ -n "${base_sha}" ] && args+=(--branch="${branch}" --base="${base_sha}")
   [ -n "${min_sev}" ] && args+=(--min-severity "${min_sev}")
   raw=$(mktemp) body=$(mktemp)
   trap 'rm -f "${raw}" "${body}"' EXIT
