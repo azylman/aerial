@@ -330,7 +330,7 @@ describe('QuickstartSteps Component', () => {
     cleanup();
   });
 
-  it('switches steps, copies command to clipboard, and cancels pending timeout on re-copy', async () => {
+  it('renders full setup guide with PAT, Discord bot, and copyable bootstrap script', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -341,14 +341,22 @@ describe('QuickstartSteps Component', () => {
     render(<QuickstartSteps />);
 
     expect(screen.getByTestId('step-card-1')).toBeTruthy();
+    expect(screen.getByTestId('step-checklist-1').textContent).toContain('Personal access tokens');
+    expect(screen.getByTestId('step-card-2')).toBeTruthy();
+    expect(screen.getByTestId('step-checklist-2').textContent).toContain('Discord Developer Portal');
+    expect(screen.getByTestId('step-card-3')).toBeTruthy();
+    expect(screen.queryByTestId('copy-btn-1')).toBeNull();
+    expect(screen.queryByTestId('copy-btn-2')).toBeNull();
 
-    // Click copy button on Step 1
-    const copyBtn1 = screen.getByTestId('copy-btn-1');
+    // Click copy button on Step 3 (bootstrap command)
+    const copyBtn3 = screen.getByTestId('copy-btn-3');
     await act(async () => {
-      fireEvent.click(copyBtn1);
+      fireEvent.click(copyBtn3);
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith(expect.stringContaining('curl -sfL https://get.k3s.io'));
+    expect(writeTextMock).toHaveBeenCalledWith(
+      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash'
+    );
     expect(screen.getByText('Copied to Clipboard!')).toBeTruthy();
 
     // Click copy again after 2000ms (resets timer for full 2500ms)
@@ -356,7 +364,7 @@ describe('QuickstartSteps Component', () => {
       vi.advanceTimersByTime(2000);
     });
     await act(async () => {
-      fireEvent.click(copyBtn1);
+      fireEvent.click(copyBtn3);
     });
 
     // 1000ms later (3000ms after first click), should STILL be copied
@@ -370,11 +378,6 @@ describe('QuickstartSteps Component', () => {
       vi.advanceTimersByTime(1500);
     });
     expect(screen.getByText('Copy Command')).toBeTruthy();
-
-    // Switch to Step 2
-    fireEvent.click(screen.getByTestId('quick-tab-2'));
-    expect(screen.getByTestId('step-card-2')).toBeTruthy();
-    expect(screen.queryByTestId('step-card-1')).toBeNull();
   });
 
   it('handles clipboard failure gracefully and cleans up timer on unmount', async () => {
@@ -387,7 +390,7 @@ describe('QuickstartSteps Component', () => {
 
     const { unmount } = render(<QuickstartSteps />);
 
-    const copyBtn = screen.getByTestId('copy-btn-1');
+    const copyBtn = screen.getByTestId('copy-btn-3');
     await act(async () => {
       fireEvent.click(copyBtn);
     });
@@ -421,14 +424,17 @@ describe('LandingView Hero Quick-Install Pill', () => {
     cleanup();
   });
 
-  it('renders quick-install pill with bootstrap command, copy button, and anchor jump', () => {
+  it('renders quick-install pill with bootstrap command without env vars, copy button, and full guide jump', () => {
     render(<LandingView />);
 
     const pill = screen.getByTestId('hero-install-pill');
     expect(pill.textContent).toContain(HERO_INSTALL_COMMAND);
+    expect(HERO_INSTALL_COMMAND).not.toContain('GITHUB_PAT');
+    expect(HERO_INSTALL_COMMAND).not.toContain('DISCORD_BOT_TOKEN');
 
     const jumpLink = screen.getByTestId('hero-install-jump');
     expect(jumpLink.getAttribute('href')).toBe('#quickstart');
+    expect(jumpLink.textContent).toContain('Full Guide');
   });
 
   it('copies hero install command to clipboard and updates button label', async () => {

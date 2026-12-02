@@ -2615,42 +2615,26 @@ a:hover {
   gap: 1.5rem;
 }
 
-.quickstart-nav {
+.terminal-steps-list {
   display: flex;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-  margin-bottom: 1rem;
+  flex-direction: column;
+  gap: 1.25rem;
 }
 
-.quick-step-nav-btn {
-  display: inline-flex;
-  align-items: center;
+.setup-checklist {
+  margin: 0;
+  padding-left: 1.35rem;
+  display: flex;
+  flex-direction: column;
   gap: 0.5rem;
-  padding: 0.5rem 1rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--ae-border);
-  background-color: var(--ae-surface);
+  font-size: 0.9375rem;
   color: var(--ae-ink);
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.15s ease;
+  line-height: 1.55;
 }
 
-.quick-step-nav-btn:hover {
-  border-color: var(--ae-accent);
-  background-color: var(--ae-surface-elevated);
-}
-
-.quick-step-nav-btn.active {
-  background-color: var(--ae-accent);
-  color: var(--ae-canvas);
-  border-color: var(--ae-accent);
-}
-
-.step-badge-num {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.8125rem;
+.setup-checklist li::marker {
+  color: var(--ae-accent);
+  font-weight: 700;
 }
 
 .terminal-step-card {

@@ -32,60 +32,27 @@ Where standard GitOps homelabs stop at cluster infrastructure, standalone coding
 
 Aerial boots out-of-the-box on a single vanilla `k3s` node with no custom node labels or hardware affinity required, and scales cleanly to multi-node clusters via declarative Flux patches.
 
-### One-Command Quickstart
+### 1. Create a GitHub Personal Access Token
+1. Open **GitHub Settings → Developer settings → Personal access tokens**.
+2. Create a **Classic** token with the `repo` scope (or a **Fine-grained** token with **Repository access** set to **All repositories** and **Administration** read/write, **Contents** read/write, and **Metadata** read-only).
+3. Copy the token (`GITHUB_PAT`) — the bootstrap script uses it in memory to generate your private configuration repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example) and register Flux CD deploy keys.
 
-Bootstrap a single-node `k3s` cluster, generate your private `aerial-config` repository from the template, seed secrets, install Flux CD, and launch agent authentication with a single command:
+### 2. Create & Invite a Discord Bot
+1. Open the [**Discord Developer Portal**](https://discord.com/developers/applications), click **New Application**, and open the **Bot** tab.
+2. Click **Reset Token** and copy the bot token (`DISCORD_BOT_TOKEN`).
+3. Under **Privileged Gateway Intents**, enable **Message Content Intent** (and **Server Members Intent** if you use role-based policies).
+4. Open **OAuth2 → URL Generator**, select the `bot` scope, and grant **Send Messages**, **Read Message History**, **Create Public Threads**, **Send Messages in Threads**, **Manage Threads**, **Attach Files**, and **Add Reactions**.
+5. Open the generated invite URL to add the bot to your Discord server, and copy your Discord User ID (with Developer Mode enabled) for `admin_users` in `config.yaml`.
 
-```bash
-set -o pipefail; curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | \
-  GITHUB_PAT="your-github-pat" DISCORD_BOT_TOKEN="your-discord-bot-token" bash
-```
+### 3. Run the Quickstart Bootstrap Script
 
-The script automatically resolves your GitHub username, creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example) if missing, installs `k3s` and `flux` if absent from PATH, seeds `Secret/aerial-bootstrap-secrets`, bootstraps Flux CD, waits for `eri-restate`, and connects to the agent authentication CLI.
-
-To run the installation manually step-by-step instead, follow the three phases below:
-
-### Step 1: Install Single-Node k3s
-Install vanilla `k3s` with Traefik disabled (**NGINX Gateway Fabric** handles ingress routing) and user-accessible kubeconfig:
-
-```bash
-curl -sfL https://get.k3s.io | sh -s - --disable traefik --write-kubeconfig ~/.kube/config --write-kubeconfig-mode 600
-```
-
-### Step 2: Fork Configuration, Seed Bootstrap Secrets & Bootstrap Flux CD
-1. Fork [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example) to create your private `aerial-config` repository (e.g. `your-username/my-aerial-config`).
-2. Customize `config.yaml` with your Discord administrator ID (`admin_users`) and persona rules.
-3. Seed the bootstrap credentials secret and bootstrap Flux CD:
+Run the single bootstrap command on a fresh Linux host (4+ vCPU, 8+ GB RAM). The script prompts securely for your GitHub PAT and Discord Bot Token if they are not already exported in your environment:
 
 ```bash
-export GITHUB_PAT="your-github-pat"
-export DISCORD_BOT_TOKEN="your-discord-bot-token"
-
-kubectl create secret generic aerial-bootstrap-secrets \
-  --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" \
-  --from-literal=GITHUB_PAT="$GITHUB_PAT"
-
-curl -s https://fluxcd.io/install.sh | sudo bash
-GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github \
-  --owner=your-username \
-  --repository=my-aerial-config \
-  --branch=main \
-  --path=k8s \
-  --personal
+curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash
 ```
 
-In-cluster `Job/infisical-bootstrap` and **External Secrets Operator** automatically initialize Infisical, derive `AERIAL_CONFIG_REPO_URL` from `GitRepository/flux-system`, create `Secret/infisical-universal-auth`, and sync application and generated credentials into Infisical without requiring the Infisical CLI or `jq` on the host. External Secrets Operator automatically generates database, Infisical, VictoriaMetrics, NATS, and GitHub webhook (`GITHUB_WEBHOOK_SECRET`) credentials and syncs them into Infisical via `PushSecret`.
-
-### Step 3: Authenticate Agent CLI & Verify Rollout
-1. Authenticate your preferred execution engine (for example, `agy` via Google OAuth) in the execution worker pod:
-   ```bash
-   kubectl exec -it $(kubectl get pod -l app.kubernetes.io/name=eri-restate -o name | head -n1) -c eri-restate -- agy
-   ```
-2. Verify all pods and Flux Kustomizations are healthy:
-   ```bash
-   kubectl get pods -o wide
-   flux get kustomizations
-   ```
+The script automatically resolves your GitHub username, creates your private `aerial-config` repository from [**`azylman/aerial-config-example`**](https://github.com/azylman/aerial-config-example) if missing, installs `k3s` (with Traefik disabled so **NGINX Gateway Fabric** handles ingress) and `flux` if absent from `PATH`, seeds `Secret/aerial-bootstrap-secrets`, bootstraps Flux CD, waits for the execution worker pod, and connects to the agent authentication CLI. In-cluster `Job/infisical-bootstrap` and **External Secrets Operator** automatically initialize Infisical, derive `AERIAL_CONFIG_REPO_URL` from `GitRepository/flux-system`, create `Secret/infisical-universal-auth`, sync credentials into Infisical, and delete `Secret/aerial-bootstrap-secrets`.
 
 ### Scaling to Multi-Node Clusters (`aerial-config` Overlays)
 Base manifests in `aerial/k8s/` use portable single-node defaults (single-instance PostgreSQL, no `nodeSelector` constraints, HTTP-only routes). To scale across a multi-node homelab without forking base manifests, layer Flux Kustomization `spec.patches` in `aerial-config/k8s/cluster-overrides.yaml`:

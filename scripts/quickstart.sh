@@ -9,7 +9,7 @@ Idempotently verifies/creates the private aerial-config repository,
 installs k3s and Flux CLI if missing, seeds bootstrap secrets,
 bootstraps Flux CD, and launches agy authentication in eri-restate.
 
-Required: GITHUB_PAT, DISCORD_BOT_TOKEN
+Required: GITHUB_PAT, DISCORD_BOT_TOKEN (read from env or prompted interactively on a TTY)
 Optional: GITHUB_OWNER, AERIAL_CONFIG_REPO (aerial-config), AERIAL_TEMPLATE_REPO (azylman/aerial-config-example)
           KUBECONFIG (~/.kube/config), GITHUB_API_URL, K3S_INSTALL_URL, FLUX_INSTALL_URL
           AERIAL_WAIT_TIMEOUT (15m), AERIAL_SKIP_TTY_EXEC (0), AERIAL_POLL_SLEEP (1)
@@ -18,6 +18,14 @@ EOF
 }
 
 for a in "$@"; do case "$a" in -h|--help) usage; exit 0;; esac; done
+if [ -z "${GITHUB_PAT:-}" ] && (: </dev/tty) 2>/dev/null; then
+  read -rsp "GitHub Personal Access Token (GITHUB_PAT): " GITHUB_PAT </dev/tty || true
+  echo >&2
+fi
+if [ -z "${DISCORD_BOT_TOKEN:-}" ] && (: </dev/tty) 2>/dev/null; then
+  read -rsp "Discord Bot Token (DISCORD_BOT_TOKEN): " DISCORD_BOT_TOKEN </dev/tty || true
+  echo >&2
+fi
 [ -z "${GITHUB_PAT:-}" ] && { echo "ERROR: GITHUB_PAT environment variable is required" >&2; exit 1; }
 [ -z "${DISCORD_BOT_TOKEN:-}" ] && { echo "ERROR: DISCORD_BOT_TOKEN environment variable is required" >&2; exit 1; }
 GITHUB_API_URL="${GITHUB_API_URL:-https://api.github.com}"; AERIAL_CONFIG_REPO="${AERIAL_CONFIG_REPO:-aerial-config}"
