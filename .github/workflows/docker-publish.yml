@@ -31,7 +31,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Test Build Metadata Publisher
         run: node --test scripts/build-metadata.test.cjs
@@ -63,7 +63,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Lint & Verify Monorepo Code Health
         run: |
@@ -92,14 +92,14 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Build All OCI Images & Pages Site
         run: bazel build //images:all //web/site:dist
 
   roborev:
     name: roborev
-    if: >
+    if: > # zizmor: ignore[bot-conditions]
       github.repository == 'azylman/aerial' &&
       github.event_name == 'pull_request' &&
       (github.actor == 'azylman' || github.actor == 'dependabot[bot]' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') &&
@@ -120,7 +120,7 @@ jobs:
 
       - name: Fetch Dependabot Metadata
         id: metadata
-        if: github.actor == 'dependabot[bot]'
+        if: github.actor == 'dependabot[bot]' # zizmor: ignore[bot-conditions]
         uses: dependabot/fetch-metadata@v3
 
       - name: Run Independent RoboRev Review Gate
@@ -277,7 +277,7 @@ jobs:
 
       - name: Set up Persistent Local Buildx Builder
         if: steps.changes.outputs.run == 'true' && runner.environment == 'self-hosted'
-        uses: ./.github/actions/setup-buildx-builder
+        uses: $/.github/actions/setup-buildx-builder
 
       - name: Set up Docker Buildx (Hosted Runner)
         if: steps.changes.outputs.run == 'true' && runner.environment != 'self-hosted'
@@ -366,7 +366,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v7
 
-      - uses: ./.github/actions/setup-toolchain
+      - uses: $/.github/actions/setup-toolchain
 
       - name: Lowercase Repository Owner
         id: repo_owner
