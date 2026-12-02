@@ -14,10 +14,12 @@ func TestDispatcherSendSuccess(t *testing.T) {
 	t.Parallel()
 
 	var got WebhookPayload
+	var gotKey string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			t.Errorf("method = %s, want POST", r.Method)
 		}
+		gotKey = r.Header.Get("Idempotency-Key")
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
 			t.Errorf("decode body: %v", err)
 		}
@@ -34,6 +36,9 @@ func TestDispatcherSendSuccess(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)
+	}
+	if gotKey == "" {
+		t.Fatalf("expected non-empty Idempotency-Key header")
 	}
 	if got.OrderID != "ord-1" || got.TenantID != "tenant-a" || got.Status != store.StatusFulfilled {
 		t.Fatalf("unexpected webhook payload: %+v", got)

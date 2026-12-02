@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/dockyard/internal/cache"
 	"example.com/dockyard/internal/store"
 )
 
@@ -58,12 +59,12 @@ func (m *memStore) CancelOrder(_ context.Context, id string) (store.Order, error
 	return o, nil
 }
 
-type noopPublisher struct {
+type noopOutbox struct {
 	mu       sync.Mutex
 	subjects []string
 }
 
-func (p *noopPublisher) Publish(subject string, _ []byte) error {
+func (p *noopOutbox) Enqueue(_ context.Context, _, subject string, _ []byte) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.subjects = append(p.subjects, subject)
@@ -74,8 +75,8 @@ func TestAPIHappyPath(t *testing.T) {
 	t.Parallel()
 
 	ms := newMemStore()
-	pub := &noopPublisher{}
-	h := newHandler(ms, pub)
+	ob := &noopOutbox{}
+	h := newHandler(ms, ob, cache.NewStatusCache(cache.DefaultTTL))
 
 	// Health check
 	rec := httptest.NewRecorder()

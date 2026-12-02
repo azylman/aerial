@@ -327,64 +327,198 @@ func TestHTTPContextConsultClient_Close(t *testing.T) {
 	}
 }
 
+// newMemoryMCPServer serves coven's memory_search tool at /mcp from an
+// in-process go-sdk streamable server. It records the last call arguments and
+// the last HTTP request headers.
+func newMemoryMCPServer(t *testing.T, parts []string, fail bool, gotArgs *atomic.Value, gotHeader *atomic.Value) string {
+	t.Helper()
+	srv := mcp.NewServer(&mcp.Implementation{Name: "fake-coven-mcp", Version: "1.0"}, nil)
+	srv.AddTool(&mcp.Tool{Name: "memory_search", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		var args map[string]any
+		if len(req.Params.Arguments) > 0 {
+			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
+				t.Errorf("json.Unmarshal arguments: %v", err)
+			}
+		}
+		if gotArgs != nil {
+			gotArgs.Store(args)
+		}
+		content := make([]mcp.Content, 0, len(parts))
+		for _, p := range parts {
+			content = append(content, &mcp.TextContent{Text: p})
+		}
+		return &mcp.CallToolResult{IsError: fail, Content: content}, nil
+	})
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, nil)
+	mux := http.NewServeMux()
+	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
+		if gotHeader != nil {
+			gotHeader.Store(r.Header.Clone())
+		}
+		mcpHandler.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(mux)
+	t.Cleanup(ts.Close)
+	return ts.URL
+}
+
+type bearerRoundTripper struct {
+	base  http.RoundTripper
+	token string
+}
+
+func (b bearerRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", "Bearer "+b.token)
+	return b.base.RoundTrip(clone)
+}
+
 func TestHTTPContextConsultClient_ConsultMemory(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name         string
-		overrideURL  string
-		statusCode   int
-		respBody     string
-		truncateBody bool
-		wantSubstr   string
-		wantErr      bool
+		name        string
+		urlMode     string
+		query       string
+		parts       []string
+		fail        bool
+		bearerToken string
+		wantText    string
+		wantErr     string
+		wantNoCall  bool
 	}{
-		{name: "memory success", statusCode: http.StatusOK, respBody: "Fact 1: User prefers coffee\nFact 2: Office on 3rd floor", wantSubstr: "User prefers coffee"},
-		{name: "memory 500 error", statusCode: http.StatusInternalServerError, respBody: "internal error", wantErr: true},
-		{name: "memory empty body", statusCode: http.StatusOK, respBody: "   ", wantSubstr: "No relevant"},
-		{name: "memory network error", overrideURL: "http://127.0.0.1:1", wantErr: true},
-		{name: "memory request creation error", overrideURL: ":\x7f", wantErr: true},
-		{name: "memory empty url returns unavailable", overrideURL: "none", wantSubstr: "unavailable"},
-		{name: "memory truncated body read error", statusCode: http.StatusOK, respBody: `{"partial`, truncateBody: true, wantErr: true},
+		{
+			name:     "extracts and joins json facts",
+			query:    "  coffee preference  ",
+			parts:    []string{`{"facts":[{"fact_text":"User prefers coffee"},{"fact_text":"Office on 3rd floor"}],"count":2}`},
+			wantText: "User prefers coffee\nOffice on 3rd floor",
+		},
+		{
+			name:     "url already ending in /mcp works without duplicating path",
+			urlMode:  "with_mcp_suffix",
+			query:    "dentist",
+			parts:    []string{`{"facts":[{"fact_text":"Dentist is Dr. Lee"}],"count":1}`},
+			wantText: "Dentist is Dr. Lee",
+		},
+		{
+			name:     "empty facts json falls back",
+			query:    "unknown",
+			parts:    []string{`{"facts":[],"count":0}`},
+			wantText: "No relevant memory context found.",
+		},
+		{
+			name:     "non-json text returned trimmed directly",
+			query:    "raw",
+			parts:    []string{"  Plain memory note  "},
+			wantText: "Plain memory note",
+		},
+		{
+			name:       "blank query skips request",
+			query:      "   ",
+			wantText:   "No relevant memory context found.",
+			wantNoCall: true,
+		},
+		{
+			name:    "isError tool result is propagated",
+			query:   "dentist",
+			parts:   []string{"forbidden"},
+			fail:    true,
+			wantErr: "tool returned error: forbidden",
+		},
+		{
+			name:       "closed endpoint fails session init",
+			urlMode:    "closed",
+			query:      "dentist",
+			wantErr:    "session init failed",
+			wantNoCall: true,
+		},
+		{
+			name:       "empty url returns unavailable",
+			urlMode:    "none",
+			query:      "dentist",
+			wantText:   "Memory consultation unavailable (no Coven configured)",
+			wantNoCall: true,
+		},
+		{
+			name:        "WithCovenHTTPClient injects bearer header",
+			query:       "auth check",
+			parts:       []string{`{"facts":[{"fact_text":"Authorized fact"}],"count":1}`},
+			bearerToken: "sa-test-token",
+			wantText:    "Authorized fact",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			memURL := tc.overrideURL
-			if tc.overrideURL == "none" {
+			var gotArgs, gotHeader atomic.Value
+			memURL := newMemoryMCPServer(t, tc.parts, tc.fail, &gotArgs, &gotHeader)
+			switch tc.urlMode {
+			case "none":
 				memURL = ""
-			} else if memURL == "" {
-				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Content-Type", "text/plain")
-					if tc.truncateBody {
-						w.Header().Set("Content-Length", "100")
-					}
-					if tc.statusCode != 0 {
-						w.WriteHeader(tc.statusCode)
-					}
-					_, _ = w.Write([]byte(tc.respBody))
-				}))
-				t.Cleanup(server.Close)
-				memURL = server.URL
+			case "closed":
+				dead := httptest.NewServer(http.NotFoundHandler())
+				dead.Close()
+				memURL = dead.URL
+			case "with_mcp_suffix":
+				memURL += "/mcp"
 			}
 
-			client := NewHTTPContextConsultClient("", memURL)
-			ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+			var opts []ConsultOption
+			if tc.bearerToken != "" {
+				opts = append(opts, WithCovenHTTPClient(&http.Client{
+					Timeout:   5 * time.Second,
+					Transport: bearerRoundTripper{base: http.DefaultTransport, token: tc.bearerToken},
+				}))
+			}
+
+			client := NewHTTPContextConsultClient("", memURL, opts...)
+			t.Cleanup(func() {
+				if err := client.Close(); err != nil {
+					t.Errorf("Close() err = %v", err)
+				}
+			})
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 
-			res, err := client.ConsultMemory(ctx, "q")
-			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+			res, err := client.ConsultMemory(ctx, tc.query)
+			assertMemoryResult(t, res, err, tc.wantText, tc.wantErr)
+			if tc.wantErr != "" {
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if tc.wantSubstr != "" && !strings.Contains(res, tc.wantSubstr) {
-				t.Fatalf("result %q does not contain %q", res, tc.wantSubstr)
-			}
+			args, _ := gotArgs.Load().(map[string]any)
+			hdr, _ := gotHeader.Load().(http.Header)
+			assertMemoryCall(t, args, hdr, tc.wantNoCall, tc.query, tc.bearerToken)
 		})
+	}
+}
+
+func assertMemoryResult(t *testing.T, res string, err error, wantText, wantErr string) {
+	t.Helper()
+	if wantErr != "" {
+		if err == nil || !strings.Contains(err.Error(), wantErr) {
+			t.Fatalf("ConsultMemory() err = %v, want containing %q", err, wantErr)
+		}
+		return
+	}
+	if err != nil || res != wantText {
+		t.Fatalf("ConsultMemory() = (%q, %v), want %q", res, err, wantText)
+	}
+}
+
+func assertMemoryCall(t *testing.T, args map[string]any, hdr http.Header, wantNoCall bool, query, bearerToken string) {
+	t.Helper()
+	if wantNoCall {
+		if args != nil {
+			t.Fatalf("memory_search called with %v, want no call", args)
+		}
+		return
+	}
+	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(5) {
+		t.Fatalf("memory_search args = %v, want query %q limit 5", args, strings.TrimSpace(query))
+	}
+	if bearerToken != "" {
+		if gotAuth := hdr.Get("Authorization"); gotAuth != "Bearer "+bearerToken {
+			t.Fatalf("Authorization header = %q, want %q", gotAuth, "Bearer "+bearerToken)
+		}
 	}
 }
 
@@ -404,17 +538,15 @@ func TestNewHTTPContextConsultClient_TraceHeaders(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var got http.Header
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				got = r.Header.Clone()
-				_, _ = w.Write([]byte("remembered"))
-			}))
-			t.Cleanup(srv.Close)
+			var gotHeader atomic.Value
+			srvURL := newMemoryMCPServer(t, []string{`{"facts":[{"fact_text":"remembered"}],"count":1}`}, false, nil, &gotHeader)
 			ctx, parentTraceID := fakes.TraceCaller(tc.withParent)
-			client := NewHTTPContextConsultClient("", "", withTestCovenURL(srv.URL))
+			client := NewHTTPContextConsultClient("", "", withTestCovenURL(srvURL))
+			t.Cleanup(func() { _ = client.Close() })
 			if _, err := client.ConsultMemory(ctx, "dentist"); err != nil {
 				t.Fatalf("ConsultMemory: %v", err)
 			}
+			got, _ := gotHeader.Load().(http.Header)
 			id := fakes.HeaderTraceID(got)
 			if id == "" || (id == parentTraceID) != tc.withParent {
 				t.Errorf("traceparent %q, caller trace %q, want continues=%v", got.Get("Traceparent"), parentTraceID, tc.withParent)
