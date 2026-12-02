@@ -293,6 +293,54 @@ func storedRepoEffects(t *testing.T, store *MemRepoStore) []string {
 	return st.RepoEffects
 }
 
+func TestRepoHandlersHandleAutoUpdateOnlyIfBlocked(t *testing.T) {
+	t.Parallel()
+	defaultPolicy := &AutoUpdatePolicy{Authors: []string{"bot"}, DefaultOwner: true}
+	tests := []autoUpdateTestCase{
+		{
+			name: "skips non-blocked pr without github calls or committing effect",
+			ev:   RepoEvent{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: defaultPolicy, OnlyIfBlocked: true},
+			gh:   &fakeGitHub{},
+			wantOutcome: RepoEffectOutcome{
+				Key:     EffectKey{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", Kind: prwire.EffectGitHubAutoUpdate, CheckName: "Analyze (go)"},
+				Skipped: true,
+			},
+		},
+		{
+			name: "runs cascade, clears blocked flag, and updates branch for blocked pr",
+			ev:   RepoEvent{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", CheckName: "Analyze (go)", AutoUpdate: defaultPolicy, OnlyIfBlocked: true},
+			seed: &RepoState{Repo: "azylman/aerial", BlockedHeads: map[int]string{9: "h9"}},
+			gh:   &fakeGitHub{prs: []GitHubPR{openGitHubPR(9, "bot", "h9")}, updates: map[int]updateResult{9: {outcome: UpdateBranchUpdated}}},
+			wantOutcome: RepoEffectOutcome{
+				Key:      EffectKey{Repo: "azylman/aerial", PRNumber: 9, HeadSHA: "h9", Kind: prwire.EffectGitHubAutoUpdate, CheckName: "Analyze (go)"},
+				Executed: true,
+				Updates:  []BranchUpdate{{PRNumber: 9, HeadSHA: "h9", Outcome: UpdateBranchUpdated}},
+			},
+			wantCalls:   []string{"list azylman/aerial", "checks h9", "update 9"},
+			wantEffects: []string{"azylman/aerial#9@h9:gen0:github_auto_update:check=analyze (go)"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemRepoStore()
+			if tc.seed != nil {
+				store.SaveRepo(tc.seed)
+			}
+			prs := &fakePRSender{}
+			h := testRepoHandlers(t, store, prs, nil).WithGitHub(tc.gh)
+			out, err := h.HandleAutoUpdate(context.Background(), tc.ev)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantOutcome, out)
+			require.Equal(t, tc.wantCalls, tc.gh.Calls())
+			require.Equal(t, tc.wantEffects, storedRepoEffects(t, store))
+			st, err := store.LoadRepo("azylman/aerial")
+			require.NoError(t, err)
+			require.False(t, st.IsPRHeadBlocked(9, "h9"))
+		})
+	}
+}
+
 func TestRepoHandlersHandleAutoUpdateForwardFailure(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

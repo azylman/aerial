@@ -401,7 +401,10 @@ func (s *RouterServer) sendOwnedCheckPassed(ctx context.Context, res *ResolvedGi
 		return err
 	}
 	if gateTrigger {
-		return s.sendOwnedAutoUpdate(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", res.CheckName)
+		return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", res.CheckName, false)
+	}
+	if res.Event == ghEventCheckRun && action == ghStatusCompleted && res.Conclusion == conclusionSuccess && res.PRNumber > 0 && !model.IsBuildMetadataCheck(res.CheckName) {
+		return s.sendOwnedAutoUpdateRequest(ctx, res.Repo, res.PRNumber, res.HeadSHA, "", res.CheckName, true)
 	}
 	return nil
 }
@@ -418,9 +421,13 @@ func ownedGateSuccessTrigger(res *ResolvedGitHubEvent, action string) bool {
 // push, a CI failure or a gate success) to RepoObject with the rendered
 // policy; RepoObject runs the cascade and its update-branch calls.
 func (s *RouterServer) sendOwnedAutoUpdate(ctx context.Context, repo string, prNumber int, headSHA, mainSHA, checkName string) error {
+	return s.sendOwnedAutoUpdateRequest(ctx, repo, prNumber, headSHA, mainSHA, checkName, false)
+}
+
+func (s *RouterServer) sendOwnedAutoUpdateRequest(ctx context.Context, repo string, prNumber int, headSHA, mainSHA, checkName string, onlyIfBlocked bool) error {
 	normRepo := strings.TrimSpace(repo)
 	return s.sendOwnedRepo(ctx, prwire.RepoHandlerAutoUpdate, prwire.RepoEvent{
-		Repo: normRepo, PRNumber: prNumber, HeadSHA: headSHA, MainSHA: mainSHA, CheckName: checkName, AutoUpdate: s.autoUpdatePolicy(normRepo),
+		Repo: normRepo, PRNumber: prNumber, HeadSHA: headSHA, MainSHA: mainSHA, CheckName: checkName, AutoUpdate: s.autoUpdatePolicy(normRepo), OnlyIfBlocked: onlyIfBlocked,
 	})
 }
 
