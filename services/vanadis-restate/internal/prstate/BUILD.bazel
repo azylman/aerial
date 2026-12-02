@@ -76,6 +76,7 @@ go_test(
         "//pkg/githubapitest",
         "//pkg/prwire",
         "//pkg/pubsub",
+        "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//server:go_default_library",
         "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
