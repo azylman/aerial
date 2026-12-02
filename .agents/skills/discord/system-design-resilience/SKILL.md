@@ -113,6 +113,20 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 ---
 
+## 5b. Runtime Lifecycle Behavior (Technology-Agnostic)
+
+Correct primitives are not enough; the running process must behave correctly at every lifecycle edge. Check each item against the code that actually executes, not the design doc:
+
+- **Graceful shutdown drains**: On SIGTERM, stop accepting new work, let in-flight handlers finish within a bounded grace period, settle (ack/nak/term) or release every held message/lease, then exit. A shutdown path that only cancels a context or never waits for workers is a bug. Test it: start work, signal, assert in-flight work completes or is cleanly returned.
+- **Retry only retriable errors**: Terminal errors (validation, not found, stale/conflict, permanent downstream rejections) must stop retrying immediately. Unbounded retry on a terminal error is a hot loop. Retriable errors need capped exponential backoff with jitter.
+- **Every message gets exactly one settlement**: Ack on success, nak with delay on retriable failure, terminate/dead-letter on terminal or poison input (undecodable payloads, exceeded max deliveries). Never leave a message unsettled or let a panic skip settlement (use defer/recover). Poison messages must not block the queue or redeliver forever.
+- **Fast crash recovery**: Lease, ack-wait, and heartbeat timeouts must be short enough that a crashed worker's items are reclaimed in seconds-to-low-minutes, not hours; extend leases with heartbeats during long work rather than using one huge timeout. On startup, resume or reclaim orphaned in-flight state.
+- **No global locks for per-key work**: Serialize per entity key (keyed lock, keyed actor, partitioned consumer), never with one process-wide mutex or single-slot queue that lets one slow key stall all others (head-of-line blocking). Don't hold any lock across network I/O.
+- **Projections must converge**: When many updates coalesce into one derived view or external sync, always re-read durable truth at apply time, track `requested` vs `applied` watermarks, and re-run if the watermark advanced during apply. The final state must equal the latest truth regardless of dropped, duplicated, or reordered signals. A failed apply must leave the request pending, not marked applied.
+- **Verifiability first**: Prefer the simplest design whose behavior you can exercise in a hermetic test (fake clock, in-process broker, ephemeral DB). If a design needs infrastructure you cannot run or observe, reduce it or state exactly what remains unverified. Write the lifecycle tests above (shutdown, terminal error, poison message, crash/restart, concurrent keys, out-of-order signals) before declaring done.
+
+---
+
 ## 6. Rationalizations & Red Flags
 
 | Rationalization | Reality |
@@ -144,5 +158,6 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Exclusive Virtual Object handlers never hold locks across sleeps, backoffs, or slow/retrying outbound HTTP I/O (offload outbound I/O to a stateless `Service` via `ServiceSend` with a fencing token and outbound `Idempotency-Key`; report terminal outbound failures `400`/`404`/`412` back to the owning Virtual Object via `ObjectSend` with the fencing token and deterministic `Idempotency-Key`; schedule 429 `Retry-After` via `ServiceSend` + `WithDelay` using a monotonic ordinal Restate key and unchanged outbound HTTP `Idempotency-Key`) and form zero synchronous call cycles.
 - [ ] 100% of JetStream publishes synchronously await `PubAck` (zero fire-and-forget); coalesced streams (`MaxMsgsPerSubject: 1`, `DiscardOld`) carry signal-only pokes backed by durable state + monotonic sequence watermarks.
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
+- [ ] Runtime lifecycle verified (section 5b): shutdown drains in-flight work, terminal errors never retry, every message is settled exactly once (poison terminated), crash recovery is fast, per-key work has no global lock, projections converge to latest truth.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
