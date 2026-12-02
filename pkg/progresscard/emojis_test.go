@@ -1,8 +1,11 @@
 package progresscard
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -52,7 +55,7 @@ func TestEmojiSet_GlyphFallback(t *testing.T) {
 	assert.Equal(t, "✓", nilSet.Glyph(BadgeDone))
 	assert.Equal(t, "▸", nilSet.Glyph(BadgeActive))
 	assert.Equal(t, "⑂", nilSet.Glyph(BadgePR))
-	assert.Equal(t, "↑", nilSet.Glyph(BadgeDeploy))
+	assert.Equal(t, "↓", nilSet.Glyph(BadgeDeploy))
 	assert.Equal(t, "✕", nilSet.Glyph(BadgeFailed))
 	assert.Equal(t, "○", nilSet.Glyph(BadgeQueued))
 	assert.Equal(t, "○", nilSet.Glyph("unknown"))
@@ -108,7 +111,7 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 	assert.Equal(t, "<:ae_done:1001>", set.Glyph(BadgeDone))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v2:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued:"))
 	assert.Equal(t, int32(1), appCalls.Load())
@@ -143,7 +146,7 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 					{"id": "1", "name": "ae_done"},
 					{"id": "2", "name": "ae_active"},
 					{"id": "3", "name": "ae_pr"},
-					{"id": "4", "name": "ae_deploy"},
+					{"id": "4", "name": "ae_deploy_v2"},
 					{"id": "5", "name": "ae_failed"},
 					{"id": "6", "name": "ae_queued"},
 				},
@@ -215,4 +218,32 @@ func TestEmojiCache_RateLimitFailsFastWithBackoff(t *testing.T) {
 	mu.Unlock()
 	assert.Nil(t, cache.Resolve(context.Background(), "bot-429", sess))
 	assert.Equal(t, int32(2), listCalls.Load())
+}
+
+func TestEmojiAssets_DeployIconIsDownArrowPNG(t *testing.T) {
+	t.Parallel()
+
+	raw, err := emojiAssets.ReadFile("assets/ae_deploy.png")
+	require.NoError(t, err)
+
+	img, err := png.Decode(bytes.NewReader(raw))
+	require.NoError(t, err)
+	assert.Equal(t, image.Rect(0, 0, 128, 128), img.Bounds())
+
+	var topAlpha, botAlpha int
+	for y := range 128 {
+		for x := range 128 {
+			_, _, _, a := img.At(x, y).RGBA()
+			if a == 0 {
+				continue
+			}
+			if y < 64 {
+				topAlpha++
+			} else {
+				botAlpha++
+			}
+		}
+	}
+	assert.Greater(t, topAlpha, 0)
+	assert.Greater(t, botAlpha, topAlpha, "down-arrow head should place more opaque pixels in the lower half")
 }
