@@ -13,6 +13,7 @@ go_library(
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
         "//pkg/httpkit",
+        "//pkg/k8sauth",
         "//pkg/mcpkit/server",
         "//pkg/pubsub",
         "//pkg/restatekit",
