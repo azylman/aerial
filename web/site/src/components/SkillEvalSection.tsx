@@ -21,21 +21,21 @@ export const SKILL_EVAL_STAGES: readonly SkillEvalStage[] = [
     id: 'sterile-sandbox',
     title: 'Clean-Room A/B Trials',
     badge: 'Control vs. Treatment',
-    summary: 'Every trial compares a baseline agent against a candidate skill under identical prompts and budgets.',
+    summary: 'Every trial compares a baseline agent against a candidate skill under identical prompts, sandboxes, and budgets.',
     bullets: [
-      'Fresh disposable databases, queues, and workflow engines spin up for every single run.',
+      'Fresh isolated workspaces and disposable dependencies spin up for every single run.',
       'Zero state, history, or credentials leak between trials or from the host cluster.',
       'Every improvement is measured head-to-head against the baseline — never guessed.',
     ],
   },
   {
     id: 'chaos-grading',
-    title: 'Black-Box Chaos Grading',
+    title: 'Black-Box Behavioral Grading',
     badge: 'Behavioral Verification',
-    summary: 'Generated apps are compiled and hit with real failures — graded on whether the service survives.',
+    summary: 'Outputs are executed and tested against real end-to-end checks — graded on whether the work holds up.',
     bullets: [
-      'Tests inject process crashes, duplicate deliveries, lock contention, and bursty webhooks.',
-      'Scores verify real wire behavior and data durability instead of string-matching code.',
+      'Domain eval suites verify runtime behavior, edge cases, and failure resilience instead of string-matching code.',
+      'Each skill brings its own reproducible scenarios, from API correctness to fault injection.',
       'Structured failure traces pinpoint root causes so revisions fix real engineering gaps.',
     ],
   },
@@ -134,8 +134,9 @@ export function SkillEvalSection() {
           >
             Google&apos;s RRSI process ↗
           </a>
-          , Aerial recursively refines its built-in skills by having agents build real distributed services, attacking
-          them with chaos tests, and promoting only edits that generalize across engines.
+          , Aerial includes a built-in framework that evolves skills through clean-room A/B evals, turns failure
+          traces into bounded edits, and promotes only changes that generalize across engines — the same loop used to
+          harden built-in skills like system design.
         </p>
       </div>
 
@@ -165,7 +166,7 @@ export function SkillEvalSection() {
 
       <div className="skill-eval-suites-strip" data-testid="skill-eval-suites">
         <div className="skill-eval-suites-header">
-          <span className="skill-eval-suites-eyebrow">Distributed-Systems Chaos Benchmarks</span>
+          <span className="skill-eval-suites-eyebrow">In Practice · Built-In System Design Skill Benchmarks</span>
         </div>
         <div className="skill-eval-suites-grid">
           {SKILL_EVAL_SUITES.map((suite) => (

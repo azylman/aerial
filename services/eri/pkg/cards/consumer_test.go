@@ -292,8 +292,8 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 		t.Fatalf("sends = %d, want 1", len(disc.sends))
 	}
 	rendered := disc.renderedText[0]
-	proseIdx := strings.Index(rendered, "-# \u2800\u2800\u2800Updating schema and consumer")
-	toolIdx := strings.Index(rendered, "-# \u2800\u2800\u2800go test ./services/eri/pkg/cards/...")
+	proseIdx := strings.Index(rendered, "-# Updating schema and consumer")
+	toolIdx := strings.Index(rendered, "-# go test ./services/eri/pkg/cards/...")
 	if proseIdx < 0 || toolIdx < 0 || proseIdx >= toolIdx {
 		t.Fatalf("expected prose_line before tool_line in rendered card, got:\n%s", rendered)
 	}

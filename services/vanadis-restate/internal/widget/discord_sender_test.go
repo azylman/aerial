@@ -767,7 +767,7 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Repo: "aerial-config", PRNumber: 7, Title: "Verify live", Status: "running", StartedAt: started},
 			wantStage:      progresscard.StageInProgress,
 			wantTag:        "aerial-config",
-			wantTextSubstr: "▸ **Verify live** `aerial-config`\n-# \u2800\u2800\u2800started <t:1795082400:R>",
+			wantTextSubstr: "▸ **Verify live** `aerial-config`\n-# started <t:1795082400:R>",
 		},
 		{
 			name:           "pr chunk without repo defaults to aerial tag",

@@ -2733,6 +2733,7 @@ spec:
       labels:
         app.kubernetes.io/name: prospera
     spec:
+      serviceAccountName: prospera
       containers:
         - env:
             - name: POD_NAME

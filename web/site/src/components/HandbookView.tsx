@@ -13,9 +13,10 @@ export type { ChapterCallout, ChapterSection, CodeSnippet, HandbookChapter };
 
 export interface HandbookViewProps {
   readonly chapterId?: string | undefined;
+  readonly chapters?: readonly HandbookChapter[] | undefined;
 }
 
-export function HandbookView({ chapterId }: HandbookViewProps) {
+export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: HandbookViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyFailedKey, setCopyFailedKey] = useState<string | null>(null);
@@ -82,10 +83,10 @@ export function HandbookView({ chapterId }: HandbookViewProps) {
     }
   };
 
-  const filteredChapters = filterChapters(HANDBOOK_CHAPTERS, searchQuery);
+  const filteredChapters = filterChapters(chapters, searchQuery);
 
   const activeChapterId = chapterId || 'overview';
-  const matchedChapter = HANDBOOK_CHAPTERS.find((ch) => ch.id === activeChapterId) || HANDBOOK_CHAPTERS[0]!;
+  const matchedChapter = chapters.find((ch) => ch.id === activeChapterId) || chapters[0]!;
 
   // If a search query is active, display matching sections of the active chapter if present,
   // or fall back to the first matching chapter in filtered list.
@@ -93,9 +94,9 @@ export function HandbookView({ chapterId }: HandbookViewProps) {
   const displayChapter = activeFiltered || (filteredChapters.length > 0 ? filteredChapters[0]! : matchedChapter);
 
   // Pagination based on canonical full chapter list
-  const canonicalIndex = HANDBOOK_CHAPTERS.findIndex((ch) => ch.id === displayChapter.id);
-  const prevChapter = canonicalIndex > 0 ? HANDBOOK_CHAPTERS[canonicalIndex - 1] : null;
-  const nextChapter = canonicalIndex < HANDBOOK_CHAPTERS.length - 1 ? HANDBOOK_CHAPTERS[canonicalIndex + 1] : null;
+  const canonicalIndex = chapters.findIndex((ch) => ch.id === displayChapter.id);
+  const prevChapter = canonicalIndex > 0 ? chapters[canonicalIndex - 1] : null;
+  const nextChapter = canonicalIndex < chapters.length - 1 ? chapters[canonicalIndex + 1] : null;
 
   return (
     <section className="handbook-view" data-testid="handbook-view">
