@@ -417,6 +417,7 @@ describe('UseCaseGallery Component', () => {
 
       const panel = screen.getByTestId('usecase-active-panel');
       expect(panel.textContent).toContain(scenario.channel);
+      expect(panel.textContent).toContain(scenario.cardTitle);
       expect(panel.textContent).toContain(scenario.category);
       expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
 
@@ -427,10 +428,19 @@ describe('UseCaseGallery Component', () => {
         if (step.tag) {
           expect(stepEl.textContent).toContain(step.tag);
         }
+        if (step.repo) {
+          expect(stepEl.textContent).toContain(step.repo);
+        }
+        if (step.prLabel) {
+          expect(stepEl.textContent).toContain(step.prLabel);
+        }
+        if (step.detail) {
+          expect(stepEl.textContent).toContain(step.detail);
+        }
       });
 
       expect(panel.textContent).toContain(scenario.quote);
-      expect(panel.textContent).toContain('5 of 5 done');
+      expect(panel.textContent).toContain(`5 of 5 done · Duration ${scenario.duration}`);
       for (const badge of scenario.stackBadges) {
         expect(panel.textContent).toContain(badge);
       }
