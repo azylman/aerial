@@ -10,15 +10,26 @@ import (
 	"github.com/bwmarrin/discordgo"
 )
 
-// Shared Discord Components V2 accent palette and per-message limits.
+// Shared Discord Components V2 Catppuccin Mocha accent palette and per-message limits.
 const (
-	ColorActive  = 0xA855F7
-	ColorDone    = 0x10B981
-	ColorWarning = 0xF59E0B
-	ColorError   = 0xEF4444
+	ColorActive    = 0xCBA6F7
+	ColorDeploying = 0x89B4FA
+	ColorDone      = 0xA6E3A1
+	ColorWarning   = 0xF9E2AF
+	ColorError     = 0xF38BA8
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
+)
+
+// Canonical 6-state semantic badge keys.
+const (
+	BadgeDone   = "done"
+	BadgeActive = "active"
+	BadgePR     = "pr"
+	BadgeDeploy = "deploy"
+	BadgeFailed = "failed"
+	BadgeQueued = "queued"
 )
 
 // Stage ranks a step for priority-based overflow folding when a card exceeds
@@ -56,13 +67,13 @@ func (s *Stage) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "done":
+	case BadgeDone:
 		*s = StageDone
 	case "in_progress":
 		*s = StageInProgress
 	case "pending":
 		*s = StagePending
-	case "failed":
+	case BadgeFailed:
 		*s = StageFailed
 	default:
 		return fmt.Errorf("unknown progresscard stage %q", raw)
@@ -122,6 +133,114 @@ type Card struct {
 	CompletedAt        time.Time
 	Now                time.Time
 	Finalized          bool
+	Emojis             *EmojiSet
+}
+
+// NormalizeBadge maps canonical badge keys and legacy cartoon emojis to one of the 6 canonical badge constants.
+func NormalizeBadge(raw string, stage Stage) string {
+	trimmed := strings.TrimSpace(raw)
+	switch strings.ToLower(trimmed) {
+	case BadgeDone, "✅":
+		return BadgeDone
+	case BadgeActive, "⚡", "🔨":
+		return BadgeActive
+	case BadgePR, "👀":
+		return BadgePR
+	case BadgeDeploy, "🔀", "🔄", "🚀":
+		return BadgeDeploy
+	case BadgeFailed, "❌":
+		return BadgeFailed
+	case BadgeQueued, "⏳":
+		return BadgeQueued
+	default:
+		switch normalizeStage(stage) {
+		case StageDone:
+			return BadgeDone
+		case StageInProgress:
+			return BadgeActive
+		case StageFailed:
+			return BadgeFailed
+		default:
+			return BadgeQueued
+		}
+	}
+}
+
+// BadgeForStatus maps a Vanadis or checklist status string to a canonical 6-state badge key.
+func BadgeForStatus(status string) string {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "done", "deployed", "completed", "success", "green":
+		return BadgeDone
+	case "deploying", "synced", "merging", "merged":
+		return BadgeDeploy
+	case "pr", "pr_open", "review", "in_review", "waiting_ci", "ci_pending":
+		return BadgePR
+	case "failed", "ci_failed", "deploy_failed", "conflict", "closed", "error", "cancelled_error":
+		return BadgeFailed
+	case "active", "running", "in_progress", "remediating", "working":
+		return BadgeActive
+	default:
+		return BadgeQueued
+	}
+}
+
+// AccentColorForStatus maps a Vanadis or checklist status string to a Catppuccin Mocha accent color.
+func AccentColorForStatus(status string) int {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "deploying", "synced":
+		return ColorDeploying
+	case "deployed", "completed", "success", "green":
+		return ColorDone
+	case "failed", "ci_failed", "deploy_failed", "conflict", "closed", "error", "cancelled_error":
+		return ColorError
+	case "paused", "stalled", "cancelled":
+		return ColorWarning
+	default:
+		return ColorActive
+	}
+}
+
+var legacyHeaderPrefixes = []string{"🛠️", "🛠", "⚡", "✅", "❌", "🏁"}
+
+// NormalizeHeader strips leading legacy cartoon emojis after an optional markdown heading prefix
+// (e.g. "### 🛠️ Build" -> "### Build") while preserving the heading prefix.
+func NormalizeHeader(header string) string {
+	trimmed := strings.TrimSpace(header)
+	if trimmed == "" {
+		return ""
+	}
+	headingPrefix := ""
+	rest := trimmed
+	if strings.HasPrefix(rest, "#") {
+		hashes := 0
+		for hashes < len(rest) && rest[hashes] == '#' {
+			hashes++
+		}
+		if hashes < len(rest) && rest[hashes] == ' ' {
+			headingPrefix = rest[:hashes+1]
+			rest = strings.TrimSpace(rest[hashes+1:])
+		}
+	}
+	for {
+		matched := false
+		for _, emoji := range legacyHeaderPrefixes {
+			if after, ok := strings.CutPrefix(rest, emoji); ok {
+				rest = strings.TrimSpace(after)
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			break
+		}
+	}
+	if headingPrefix != "" {
+		if rest == "" {
+			return strings.TrimSpace(headingPrefix)
+		}
+		return headingPrefix + rest
+	}
+	return rest
 }
 
 // FormatDuration formats a duration into a concise human-readable string
@@ -165,40 +284,11 @@ func normalizeStage(s Stage) Stage {
 	}
 }
 
-func defaultBadge(stage Stage) string {
-	switch normalizeStage(stage) {
-	case StageDone:
-		return "✅"
-	case StageInProgress:
-		return "⚡"
-	case StageFailed:
-		return "❌"
-	default:
-		return "⏳"
-	}
-}
-
-func formatStepRuntimeSuffix(stage Stage, startedAt, completedAt time.Time) string {
-	switch normalizeStage(stage) {
-	case StageInProgress:
-		if !startedAt.IsZero() {
-			return fmt.Sprintf(" *(started <t:%d:R>)*", startedAt.Unix())
-		}
-	case StageDone, StageFailed:
-		if !startedAt.IsZero() && !completedAt.IsZero() {
-			return fmt.Sprintf(" *(%s)*", FormatDuration(completedAt.Sub(startedAt)))
-		}
-	case StagePending:
-		return ""
-	}
-	return ""
-}
-
-func formatStepSubLines(subLines []string) string {
+func cleanSubLines(subLines []string) []string {
 	if len(subLines) == 0 {
-		return ""
+		return nil
 	}
-	var b strings.Builder
+	var out []string
 	for _, rawBlock := range subLines {
 		trimmed := strings.TrimSpace(rawBlock)
 		if trimmed == "" {
@@ -220,35 +310,70 @@ func formatStepSubLines(subLines []string) string {
 			if line == "" {
 				continue
 			}
-			b.WriteString("\n-# ↳ ")
-			b.WriteString(line)
+			out = append(out, line)
 		}
 	}
-	return b.String()
+	return out
 }
 
-func formatStepText(step Step) string {
+func formatStepText(step Step, emojis *EmojiSet) string {
 	stage := normalizeStage(step.Stage)
-	badge := strings.TrimSpace(step.Badge)
-	if badge == "" {
-		badge = defaultBadge(stage)
-	}
+	glyph := emojis.Glyph(NormalizeBadge(step.Badge, stage))
 	label := strings.TrimSpace(step.Label)
 	tag := strings.TrimSpace(step.Tag)
-	var text string
-	if tag != "" {
-		text = fmt.Sprintf("%s **`%s`**: %s", badge, tag, label)
-	} else {
-		text = fmt.Sprintf("%s %s", badge, label)
+	subLines := cleanSubLines(step.SubLines)
+
+	var line1 strings.Builder
+	line1.WriteString(glyph)
+	if label != "" {
+		line1.WriteByte(' ')
+		if stage == StageInProgress || stage == StageFailed {
+			line1.WriteString("**")
+			line1.WriteString(label)
+			line1.WriteString("**")
+		} else {
+			line1.WriteString(label)
+		}
 	}
-	text += formatStepRuntimeSuffix(stage, step.StartedAt, step.CompletedAt)
-	text += formatStepSubLines(step.SubLines)
-	return text
+	if tag != "" {
+		line1.WriteString(" `")
+		line1.WriteString(tag)
+		line1.WriteByte('`')
+	}
+	switch stage {
+	case StageDone, StageFailed:
+		if !step.StartedAt.IsZero() && !step.CompletedAt.IsZero() {
+			fmt.Fprintf(&line1, " · *%s*", FormatDuration(step.CompletedAt.Sub(step.StartedAt)))
+		}
+	case StagePending:
+		if len(subLines) == 0 {
+			line1.WriteString(" · *Queued*")
+		}
+	case StageInProgress:
+	}
+
+	if stage == StageInProgress && !step.StartedAt.IsZero() {
+		startedFragment := fmt.Sprintf("started <t:%d:R>", step.StartedAt.Unix())
+		if len(subLines) > 0 {
+			subLines[len(subLines)-1] = subLines[len(subLines)-1] + " · " + startedFragment
+		} else {
+			subLines = []string{startedFragment}
+		}
+	}
+
+	if len(subLines) == 0 {
+		return line1.String()
+	}
+	for _, sl := range subLines {
+		line1.WriteString("\n-# ")
+		line1.WriteString(sl)
+	}
+	return line1.String()
 }
 
-func renderStep(step Step) renderedRow {
+func renderStep(step Step, emojis *EmojiSet) renderedRow {
 	stage := normalizeStage(step.Stage)
-	text := formatStepText(step)
+	text := formatStepText(step, emojis)
 	if step.LinkURL != "" {
 		return renderedRow{
 			stage: stage,
@@ -299,20 +424,21 @@ func textRunes(comps []discordgo.MessageComponent) int {
 	return n
 }
 
-func foldText(stage Stage, n int) string {
+func foldText(emojis *EmojiSet, stage Stage, n int) string {
+	glyph := emojis.Glyph(NormalizeBadge("", stage))
 	switch stage {
 	case StageInProgress:
-		return fmt.Sprintf("🔨 *+%d more active chunks*", n)
+		return fmt.Sprintf("%s *+%d more active chunks*", glyph, n)
 	case StageFailed:
-		return fmt.Sprintf("❌ *+%d more failed chunks*", n)
+		return fmt.Sprintf("%s *+%d more failed chunks*", glyph, n)
 	case StageDone:
-		return fmt.Sprintf("✅ *+%d more completed chunks*", n)
+		return fmt.Sprintf("%s *+%d more completed chunks*", glyph, n)
 	default:
-		return fmt.Sprintf("⏳ *+%d more pending chunks*", n)
+		return fmt.Sprintf("%s *+%d more pending chunks*", glyph, n)
 	}
 }
 
-func assembleRows(rows []renderedRow, keep []bool) []discordgo.MessageComponent {
+func assembleRows(rows []renderedRow, keep []bool, emojis *EmojiSet) []discordgo.MessageComponent {
 	var dropped [StageFailed + 1]int
 	last := make(map[Stage]int, len(stagePriority))
 	for i, r := range rows {
@@ -327,7 +453,7 @@ func assembleRows(rows []renderedRow, keep []bool) []discordgo.MessageComponent 
 			out = append(out, r.component)
 		}
 		if last[r.stage] == i && dropped[r.stage] > 0 {
-			out = append(out, &discordgo.TextDisplay{Content: foldText(r.stage, dropped[r.stage])})
+			out = append(out, &discordgo.TextDisplay{Content: foldText(emojis, r.stage, dropped[r.stage])})
 		}
 	}
 	return out
@@ -345,7 +471,7 @@ func dropLastRow(rows []renderedRow, keep []bool) bool {
 	return false
 }
 
-func fitRows(rows []renderedRow, fixedComponents, fixedRunes int) []discordgo.MessageComponent {
+func fitRows(rows []renderedRow, fixedComponents, fixedRunes int, emojis *EmojiSet) []discordgo.MessageComponent {
 	if len(rows) == 0 {
 		return nil
 	}
@@ -392,21 +518,40 @@ func fitRows(rows []renderedRow, fixedComponents, fixedRunes int) []discordgo.Me
 		}
 	}
 
-	out := assembleRows(rows, keep)
+	out := assembleRows(rows, keep, emojis)
 	for fixedRunes+textRunes(out) > MaxTextRunes && dropLastRow(rows, keep) {
-		out = assembleRows(rows, keep)
+		out = assembleRows(rows, keep, emojis)
 	}
 	return out
 }
 
-func countDoneSteps(steps []Step) int {
+func countStageSteps(steps []Step, want Stage) int {
 	n := 0
 	for _, s := range steps {
-		if normalizeStage(s.Stage) == StageDone {
+		if normalizeStage(s.Stage) == want {
 			n++
 		}
 	}
 	return n
+}
+
+func formatStatusSummary(card Card) string {
+	doneCount := card.CollapsedDoneCount + countStageSteps(card.Steps, StageDone)
+	totalCount := card.CollapsedDoneCount + len(card.Steps)
+	if totalCount == 0 {
+		return ""
+	}
+	failedCount := countStageSteps(card.Steps, StageFailed)
+	var line string
+	if card.Finalized {
+		line = fmt.Sprintf("-# Done · %d of %d completed", doneCount, totalCount)
+	} else {
+		line = fmt.Sprintf("-# In progress · %d of %d done", doneCount, totalCount)
+	}
+	if failedCount > 0 {
+		line += fmt.Sprintf(" · %d failed", failedCount)
+	}
+	return line
 }
 
 func formatFooter(card Card) string {
@@ -414,7 +559,7 @@ func formatFooter(card Card) string {
 	if now.IsZero() {
 		now = time.Now()
 	}
-	doneCount := card.CollapsedDoneCount + countDoneSteps(card.Steps)
+	doneCount := card.CollapsedDoneCount + countStageSteps(card.Steps, StageDone)
 	totalCount := card.CollapsedDoneCount + len(card.Steps)
 	progressPrefix := ""
 	if totalCount > 0 {
@@ -433,11 +578,23 @@ func formatFooter(card Card) string {
 	return fmt.Sprintf("-# %sUpdated <t:%d:R>", progressPrefix, now.Unix())
 }
 
+func newSeparator() *discordgo.Separator {
+	divider := true
+	spacing := discordgo.SeparatorSpacingSizeSmall
+	return &discordgo.Separator{
+		Divider: &divider,
+		Spacing: &spacing,
+	}
+}
+
 // Render builds a single Discord Components V2 Container component from card.
 func Render(card Card) []discordgo.MessageComponent {
 	var prefix []discordgo.MessageComponent
-	if h := strings.TrimSpace(card.Header); h != "" {
+	if h := NormalizeHeader(card.Header); h != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: h})
+	}
+	if st := formatStatusSummary(card); st != "" {
+		prefix = append(prefix, &discordgo.TextDisplay{Content: st})
 	}
 	if b := strings.TrimSpace(card.Banner); b != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: b})
@@ -453,16 +610,38 @@ func Render(card Card) []discordgo.MessageComponent {
 
 	rows := make([]renderedRow, 0, len(card.Steps))
 	for _, step := range card.Steps {
-		rows = append(rows, renderStep(step))
+		rows = append(rows, renderStep(step, card.Emojis))
 	}
 
-	fixedComponents := 1 + len(prefix) + len(suffix)
-	fixedRunes := textRunes(prefix) + textRunes(suffix)
-	fitted := fitRows(rows, fixedComponents, fixedRunes)
+	sepCount := 0
+	if len(rows) > 0 {
+		if len(prefix) > 0 {
+			sepCount++
+		}
+		if len(suffix) > 0 {
+			sepCount++
+		}
+	} else if len(prefix) > 0 && len(suffix) > 0 {
+		sepCount = 1
+	}
 
-	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)+len(suffix))
+	fixedComponents := 1 + len(prefix) + len(suffix) + sepCount
+	fixedRunes := textRunes(prefix) + textRunes(suffix)
+	fitted := fitRows(rows, fixedComponents, fixedRunes, card.Emojis)
+
+	containerComponents := make([]discordgo.MessageComponent, 0, len(prefix)+len(fitted)+len(suffix)+sepCount)
 	containerComponents = append(containerComponents, prefix...)
-	containerComponents = append(containerComponents, fitted...)
+	if len(fitted) > 0 {
+		if len(prefix) > 0 {
+			containerComponents = append(containerComponents, newSeparator())
+		}
+		containerComponents = append(containerComponents, fitted...)
+		if len(suffix) > 0 {
+			containerComponents = append(containerComponents, newSeparator())
+		}
+	} else if len(prefix) > 0 && len(suffix) > 0 {
+		containerComponents = append(containerComponents, newSeparator())
+	}
 	containerComponents = append(containerComponents, suffix...)
 
 	color := card.AccentColor

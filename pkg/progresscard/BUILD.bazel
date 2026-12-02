@@ -3,15 +3,32 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "progresscard",
-    srcs = ["card.go"],
+    srcs = [
+        "card.go",
+        "emojis.go",
+    ],
+    embedsrcs = [
+        "assets/ae_active.png",
+        "assets/ae_deploy.png",
+        "assets/ae_done.png",
+        "assets/ae_failed.png",
+        "assets/ae_pr.png",
+        "assets/ae_queued.png",
+    ],
     importpath = "github.com/azylman/aerial/pkg/progresscard",
     visibility = ["//visibility:public"],
-    deps = ["@com_github_bwmarrin_discordgo//:go_default_library"],
+    deps = [
+        "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@org_golang_x_sync//singleflight:go_default_library",
+    ],
 )
 
 go_test(
     name = "progresscard_test",
-    srcs = ["card_test.go"],
+    srcs = [
+        "card_test.go",
+        "emojis_test.go",
+    ],
     embed = [":progresscard"],
     deps = [
         "@com_github_bwmarrin_discordgo//:go_default_library",
