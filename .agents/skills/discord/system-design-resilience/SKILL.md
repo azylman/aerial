@@ -10,7 +10,7 @@ description: >-
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
 
-**Load first, then code:** read `references/runtime-behavior-checklist.md` before writing any service code, and re-check its sections 8-9 against your finished work.
+**Load first, then code:** read `references/runtime-behavior-checklist.md` before writing any service code, and re-check its sections 8-10 against your finished work.
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 

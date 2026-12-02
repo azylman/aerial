@@ -79,3 +79,12 @@ Every message must reach exactly one settlement, on every path including panics 
 - **Duplicate-safe writes**: turn unique-violation and serialization-failure errors into the defined idempotent outcome (replay stored result or deterministic conflict code) and retry serialization failures a bounded number of times.
 - **Idempotent consumers**: apply events with a guard on stored sequence/version so redelivery and out-of-order arrival are no-ops, and test by replaying the same stream twice.
 - **Smoke-test the failure you fear most first**: if one requirement feels hardest (crash SLA, exactly-once, convergence), script that test before the happy path and keep it in the final run.
+
+## 10. Pre-finish audit (last pass before declaring done)
+
+- **Re-read the task line by line** and write a short table in your notes: requirement -> code location -> test that exercises it. Any row with no test is unfinished.
+- **Retry budget vs. stated deadlines**: sum worst-case attempts x backoff x per-attempt timeout; it must fit inside any stated delivery, recovery, or shutdown window. Cap backoff and add jitter.
+- **Terminal vs. transient**: classify each failure once, in one function, with a unit test per class (4xx other than 408/429 terminal; 5xx, timeouts, network errors transient; 429 honors Retry-After). Terminal means stop retrying and record the final state; never leave a row pending.
+- **Per-item failure never blocks the batch**: one poison item or slow receiver is settled/parked on its own while others proceed; test with a mixed batch.
+- **Status transitions are monotonic**: a terminal state (delivered, failed, cancelled) is never overwritten by a late retry, duplicate, or redelivery; enforce in the UPDATE predicate (`WHERE status = 'pending'`) and test it.
+- **Run the whole test suite and the build one last time after your final edit**; fix regressions caused by late refactors before reporting.
