@@ -120,7 +120,7 @@ func (c *HTTPContextConsultClient) ConsultMemory(ctx context.Context, query stri
 
 	text, err := c.covenMCP.CallTool(ctx, "memory_search", map[string]any{
 		"query": q,
-		"limit": 5,
+		"limit": 10,
 	})
 	if err != nil {
 		return "", err
