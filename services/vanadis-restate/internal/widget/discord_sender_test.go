@@ -767,7 +767,7 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Repo: "aerial-config", PRNumber: 7, Title: "Verify live", Status: "running", StartedAt: started},
 			wantStage:      progresscard.StageInProgress,
 			wantTag:        "aerial-config",
-			wantTextSubstr: "▸ **Verify live** `aerial-config`\n-# started <t:1795082400:R>",
+			wantTextSubstr: "▸ **Verify live** `aerial-config`\n-# \u2800\u2800\u2800started <t:1795082400:R>",
 		},
 		{
 			name:           "pr chunk without repo defaults to aerial tag",
@@ -986,19 +986,19 @@ func TestBuildStatusWidgetComponents_FooterTable(t *testing.T) {
 		reject string
 	}{
 		{"zero started at with no chunks returns updated only", widgetReq("running"), "-# Updated <t:1795086000:R>", "done ·"},
-		{"running build shows 0 of 1 done with started and updated", timedWidgetReq(widgetReq("running", "running"), start, end), "-# 0 of 1 done · " + updatedSuffix, "Duration"},
-		{"completed build shows 1 of 1 done with duration footer", timedWidgetReq(widgetReq("completed", "completed"), start, end), "-# 1 of 1 done · " + durationSuffix, "Updated"},
-		{"failed build with terminal chunks shows 0 of 1 done with duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "-# 0 of 1 done · " + durationSuffix, "Updated"},
+		{"running build shows started and updated without duplicate count", timedWidgetReq(widgetReq("running", "running"), start, end), "-# " + updatedSuffix, "Duration"},
+		{"completed build shows duration footer without duplicate count", timedWidgetReq(widgetReq("completed", "completed"), start, end), "-# " + durationSuffix, "Updated"},
+		{"failed build with terminal chunks shows duration footer", timedWidgetReq(widgetReq("failed", "failed"), start, end), "-# " + durationSuffix, "Updated"},
 		{
-			"failed build with running chunk shows 0 of 2 done with started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
-			"-# 0 of 2 done · " + updatedSuffix, "Duration",
+			"failed build with running chunk shows started and updated", timedWidgetReq(widgetReq("failed", "failed", "running"), start, end),
+			"-# " + updatedSuffix, "Duration",
 		},
 		{
-			"partial progress build shows 1 of 2 done with started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
-			"-# 1 of 2 done · " + updatedSuffix, "Duration",
+			"partial progress build shows started and updated", timedWidgetReq(widgetReq("running", "completed", "running"), start, end),
+			"-# " + updatedSuffix, "Duration",
 		},
 		{
-			"prep steps included in both done and total counts",
+			"prep steps included in header status summary and not duplicated in footer",
 			func() ericlient.StatusWidgetRequest {
 				r := timedWidgetReq(widgetReq("running", "completed", "running"), start, end)
 				r.PrepSteps = []progresscard.Step{
@@ -1007,16 +1007,16 @@ func TestBuildStatusWidgetComponents_FooterTable(t *testing.T) {
 				}
 				return r
 			}(),
-			"-# 3 of 4 done · " + updatedSuffix, "Duration",
+			"-# " + updatedSuffix, "done ·",
 		},
 		{
-			"collapsed build footer counts collapsed done chunks in totals",
+			"collapsed build footer omits duplicate count",
 			func() ericlient.StatusWidgetRequest {
 				r := timedWidgetReq(widgetReq("running"), start, end)
 				r.Chunks = collapseFixture(12, 7, "merged")
 				return r
 			}(),
-			"-# 7 of 12 done · " + updatedSuffix, "Duration",
+			"-# " + updatedSuffix, "done ·",
 		},
 	}
 

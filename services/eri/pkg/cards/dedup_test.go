@@ -251,7 +251,7 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 	if len(disc.edits) != 1 || disc.edits[0].ID != firstMsg.ID {
 		t.Fatalf("edits = %+v, want 1 edit targeting %q", disc.edits, firstMsg.ID)
 	}
-	if got := extractContainerText(*disc.edits[0].Components); !strings.Contains(got, "### Completed") {
+	if got := extractContainerText(*disc.edits[0].Components); !strings.Contains(got, "### ✓ Completed") {
 		t.Fatalf("edited content = %q, want finalized header", got)
 	}
 }

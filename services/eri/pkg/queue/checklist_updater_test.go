@@ -370,7 +370,7 @@ func TestDispatchSubjectStartIndicators_DirectEriPatchWhenCardKeyPresent(t *test
 	require.NotNil(t, livePatch.req.ProseLine)
 	require.NotNil(t, livePatch.req.ToolLine)
 	assert.Equal(t, "Running tests", *livePatch.req.ProseLine)
-	assert.Equal(t, "⚡ Executing `go test`...", *livePatch.req.ToolLine)
+	assert.Equal(t, "Executing `go test`...", *livePatch.req.ToolLine)
 
 	stop()
 

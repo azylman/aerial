@@ -288,20 +288,20 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 
 	// Normal tool call sets fallbackStatusLine while preserving existing prose statusLine.
 	sink.OnToolCall(runner.ToolCall{Name: "edit_file", Command: "/repo/app.go"})
-	assertState("after OnToolCall", "Checking logs", "⚡ Editing `app.go`...", false)
+	assertState("after OnToolCall", "Checking logs", "Editing `app.go`...", false)
 
 	// Tool completion latches fallbackStatusLine with a non-zero latch deadline while preserving prose statusLine.
 	sink.OnToolCompleted(runner.ToolCall{Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
-	assertState("after OnToolCompleted", "Checking logs", "⚡ Editing `app.go`...", true)
+	assertState("after OnToolCompleted", "Checking logs", "Editing `app.go`...", true)
 
 	// Parallel same-name calls match by call ID so completing the first keeps the second active.
 	sink.OnToolCall(runner.ToolCall{ID: "r1", Name: "read_file", Command: "/repo/a.go"})
 	sink.OnToolCall(runner.ToolCall{ID: "r2", Name: "read_file", Command: "/repo/b.go"})
 	sink.OnToolCompleted(runner.ToolCall{Name: "mcp_checklist_progress_checklist"}, "checklist", 5*time.Millisecond, "ok")
 	sink.OnToolCompleted(runner.ToolCall{ID: "r1", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
-	assertState("after first same-name parallel tool", "Checking logs", "⚡ Reading `b.go`...", false)
+	assertState("after first same-name parallel tool", "Checking logs", "Reading `b.go`...", false)
 	sink.OnToolCompleted(runner.ToolCall{ID: "r2", Name: "read_file"}, "native", 10*time.Millisecond, "ok")
-	assertState("after final same-name parallel tool", "Checking logs", "⚡ Reading `b.go`...", true)
+	assertState("after final same-name parallel tool", "Checking logs", "Reading `b.go`...", true)
 
 	// MCP call completing under its canonical name does not evict a later native tool,
 	// and a completion for a pre-activation tool does not evict unrelated active tools.
@@ -309,14 +309,14 @@ func TestDiscordTurnSink_ChecklistUpdater(t *testing.T) {
 	sink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "go test"})
 	sink.OnToolCompleted(runner.ToolCall{Name: "get_me"}, "github", 10*time.Millisecond, "ok")
 	sink.OnToolCompleted(runner.ToolCall{ID: "pre-1", Name: "edit_file"}, "native", 10*time.Millisecond, "ok")
-	assertState("after MCP + pre-activation completion", "Checking logs", "⚡ Executing `go test`...", false)
+	assertState("after MCP + pre-activation completion", "Checking logs", "Executing `go test`...", false)
 	sink.OnToolCompleted(runner.ToolCall{Name: "run_command"}, "native", 10*time.Millisecond, "ok")
-	assertState("after run_command completed", "Checking logs", "⚡ Executing `go test`...", true)
+	assertState("after run_command completed", "Checking logs", "Executing `go test`...", true)
 
 	// Newer prose replaces the previous statusLine once committed by a tool call.
 	sink.OnTextDelta("Running unit tests")
 	sink.OnToolCall(runner.ToolCall{Name: "run_command", Command: "go test ./..."})
-	assertState("after newer prose + tool call", "Running unit tests", "⚡ Executing `go test ./...`...", false)
+	assertState("after newer prose + tool call", "Running unit tests", "Executing `go test ./...`...", false)
 }
 
 func TestDeliverSuccessAndFinalize_FlushesChecklistBeforeDelivery(t *testing.T) {
