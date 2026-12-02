@@ -313,6 +313,7 @@ pkg_tar(
         "//evals/cmd/eval-runner:eval-runner": "usr/local/bin/eval-runner",
         "//evals/spec01/cmd/pulse-chaos:pulse-chaos": "usr/local/bin/pulse-chaos",
         "//evals/spec02/cmd/forge-chaos:forge-chaos": "usr/local/bin/forge-chaos",
+        "//evals/spec03/cmd/relay-chaos:relay-chaos": "usr/local/bin/relay-chaos",
         "//evals/spec04/cmd/crucible-chaos:crucible-chaos": "usr/local/bin/crucible-chaos",
         "//evals/spec05/cmd/dockyard-chaos:dockyard-chaos": "usr/local/bin/dockyard-chaos",
     },

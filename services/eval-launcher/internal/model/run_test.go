@@ -93,6 +93,17 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 3600,
 			},
 		},
+		{
+			name: "claude with relay-chaos",
+			req: model.RunRequest{
+				RunID:          "run-2026-08",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/spec-03-queue-coordinator/requirements.md",
+				Grader:         "relay-chaos",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {

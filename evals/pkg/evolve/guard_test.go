@@ -75,6 +75,17 @@ func TestValidateSkillDiff(t *testing.T) {
 			},
 		},
 		{
+			name: "forbidden_relay_tokens_and_q_scenario_id",
+			diff: "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+Test relay-chaos on spec-03-queue-coordinator with QUEUE_EVENTS for Q7.\n",
+			cfg:  DiffGuardConfig{SkillName: "system-design-resilience"},
+			wantRules: []string{
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+				"scenario_id_leak",
+			},
+		},
+		{
 			name:      "custom_forbidden_token_preserves_defaults",
 			diff:      "--- a/.agents/skills/discord/my-skill/SKILL.md\n+++ b/.agents/skills/discord/my-skill/SKILL.md\n+Use SecretBenchmarkToken and forge-chaos here.\n",
 			cfg:       DiffGuardConfig{SkillName: "my-skill", ForbiddenTokens: []string{"secretbenchmarktoken", "forge-chaos", ""}},
