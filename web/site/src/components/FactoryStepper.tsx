@@ -152,9 +152,8 @@ export function FactoryStepper() {
         <div className="section-eyebrow">Under the Hood · Software Factory</div>
         <h2 className="section-title">The Autonomous Software Factory</h2>
         <p className="section-subtitle">
-          Every code change, homelab app, or bug fix from the workflows above moves through the same five-stage
-          pipeline — from a shared task list to live Flux CD deployment, with automatic branch repair when CI or review
-          fails.
+          Every code change from the workflows above moves through the same five-stage pipeline — from a shared task
+          list to live Flux CD deployment, with automatic branch repair when CI or review fails.
         </p>
 
         <div className="stepper-mode-controls">
