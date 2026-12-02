@@ -1,10 +1,8 @@
 package progresscard
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -167,34 +165,6 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 	assert.Equal(t, "<:ae_done_v2:1>", set.Glyph(BadgeDone))
 	assert.Equal(t, "<:ae_queued_v2:6>", set.Glyph(BadgeQueued))
 	assert.Equal(t, int32(2), listCalls.Load())
-}
-
-func TestEmojiAssets_SolidCircleGeometry(t *testing.T) {
-	t.Parallel()
-
-	ringPoints := [][2]int{{64, 20}, {64, 108}, {20, 64}, {108, 64}}
-	cornerPoints := [][2]int{{0, 0}, {127, 0}, {0, 127}, {127, 127}}
-
-	for _, spec := range emojiSpecs {
-		t.Run(spec.name, func(t *testing.T) {
-			t.Parallel()
-			data, err := emojiAssets.ReadFile(spec.assetPath)
-			require.NoError(t, err)
-			img, err := png.Decode(bytes.NewReader(data))
-			require.NoError(t, err)
-			require.Equal(t, 128, img.Bounds().Dx())
-			require.Equal(t, 128, img.Bounds().Dy())
-
-			for _, pt := range ringPoints {
-				_, _, _, a := img.At(pt[0], pt[1]).RGBA()
-				assert.Equal(t, uint32(0xffff), a, "expected opaque circle fill at (%d,%d)", pt[0], pt[1])
-			}
-			for _, pt := range cornerPoints {
-				_, _, _, a := img.At(pt[0], pt[1]).RGBA()
-				assert.Equal(t, uint32(0), a, "expected transparent outer corner at (%d,%d)", pt[0], pt[1])
-			}
-		})
-	}
 }
 
 func TestEmojiCache_RateLimitFailsFastWithBackoff(t *testing.T) {

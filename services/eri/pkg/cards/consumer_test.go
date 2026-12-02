@@ -1464,3 +1464,25 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 		})
 	}
 }
+
+func TestSessionClient_ApplicationErrors(t *testing.T) {
+	t.Parallel()
+
+	if _, err := (&sessionClient{}).Application("@me"); err == nil {
+		t.Error("expected error for nil discordgo session")
+	}
+
+	dg, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	dg.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return jsonTestResponse(r, http.StatusOK, "", `{invalid`), nil
+		}),
+	}
+	sc := &sessionClient{Session: dg}
+	if _, err := sc.Application("@me"); err == nil {
+		t.Error("expected JSON unmarshal error from Application")
+	}
+}
