@@ -113,6 +113,19 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 ---
 
+## 5b. Runtime Lifecycle Behaviors (Technology-Agnostic, Must Be Testable)
+
+Design choices fail in production through lifecycle bugs more often than through wrong primitives. For any long-running consumer, worker, or projection, implement and test each behavior below with a deterministic test (fake clock, injected failures, in-process broker) — prefer the simplest design whose behavior you can actually exercise over a more elaborate one you cannot verify.
+
+- **Graceful shutdown drains**: On SIGTERM/context cancel, stop accepting new work, let in-flight handlers finish (bounded by a drain timeout), flush acks/outbox, then exit. Test: start a slow handler, cancel, assert the handler completed and was acked before `Run` returned; assert no new message is fetched after cancel.
+- **Terminal errors are not retried**: Classify errors (validation, malformed payload, 4xx not-found/precondition) as terminal and stop immediately; only transient errors back off and retry. Test: a terminal error yields exactly one handler invocation.
+- **Poison messages always get settled**: Every delivered message ends in ack, term, or a dead-letter/park record, including after max deliveries and undecodable payloads. Never leave a message unacked to be redelivered forever. Test: feed an undecodable payload and assert it is terminated/parked and the consumer keeps progressing.
+- **Fast crash recovery**: Keep ack-wait, lease, and heartbeat durations short relative to handler time (heartbeat while working) so a killed worker's messages are redelivered within seconds, not minutes. Recovery on startup must resume from durable state without a full rescan. Test: kill a worker mid-message and assert redelivery within the configured bound.
+- **No head-of-line blocking**: Never hold a global or shared lock/queue slot across slow I/O. Serialize per key (entity), not globally, so one slow or failing key does not stall others. Test: block key A's handler, assert key B still completes.
+- **Projections converge**: Coalesced or derived state must be recomputed from durable source state using a monotonic watermark (`requested_seq > applied_seq`), so duplicates, reordering, and dropped pokes still converge to the same final result. Test: replay events duplicated and out of order and assert the final projection equals the in-order result.
+
+---
+
 ## 6. Rationalizations & Red Flags
 
 | Rationalization | Reality |
@@ -146,3 +159,4 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
+- [ ] Runtime lifecycle (section 5b) covered by tests: shutdown drains in-flight work, terminal errors are not retried, poison messages are settled, crash redelivery is bounded, locks are per-key not global, and projections converge under duplicate/out-of-order input.
