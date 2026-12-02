@@ -361,6 +361,9 @@ func writeCodexAuthAtomic(dstPath string, data []byte) error {
 	if err := tmpFile.Close(); err != nil {
 		return fmt.Errorf("close temp codex auth: %w", err)
 	}
+	if getEuid() == 0 {
+		ignore(chownPath(tmpPath, 1000, 1000))
+	}
 	if err := os.Rename(tmpPath, dstPath); err != nil {
 		return fmt.Errorf("rename promoted codex auth to %s: %w", dstPath, err)
 	}
@@ -686,6 +689,7 @@ func (p *Provisioner) chownProvisionedPaths() {
 			filepath.Join(p.dataDir, "conversations"),
 			filepath.Join(p.dataDir, "claude"),
 			filepath.Join(p.dataDir, "codex"),
+			filepath.Join(p.dataDir, "codex-auth"),
 			filepath.Join(p.dataDir, "muse"),
 			filepath.Join(p.dataDir, "voice-sessions"),
 		} {

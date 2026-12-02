@@ -299,15 +299,25 @@ func slicesContainsSelection(selected []prwire.BuildSelection, service, image st
 	return false
 }
 
-// CurrentMetadataSnapshot projects records onto the run's current attempt. A
-// final for that attempt must agree with the newest result record of every
-// service. Without one, only current-attempt results are shown so inherited or
+// CurrentMetadataSnapshot projects records onto the run's current attempt. When
+// per-service result records exist, a final for that attempt must agree with the
+// newest result record of every service; when none exist (single-job publisher),
+// a provenance-validated final with valid source attempts is accepted directly.
+// Without a final, only current-attempt results are shown so inherited or
 // superseded successes never read as current progress.
 func CurrentMetadataSnapshot(rs MetadataRecords, attempt int) (prwire.BuildMetadata, bool, error) {
 	if rs.Identity == nil {
 		return prwire.BuildMetadata{}, false, nil
 	}
 	if final, ok := rs.Snapshots[attempt]; ok && final.Kind == prwire.BuildMetadataFinal {
+		if len(rs.Results) == 0 {
+			for _, result := range final.Results {
+				if result.SourceAttempt <= 0 || result.SourceAttempt > attempt {
+					return final, false, fmt.Errorf("final result for %q has invalid source_attempt %d", result.Service, result.SourceAttempt)
+				}
+			}
+			return final, true, nil
+		}
 		for _, result := range final.Results {
 			newest, found := rs.NewestResult(result.Service, attempt)
 			if !found || newest.RunAttempt != result.SourceAttempt || newest.State != result.State || newest.Pushed != result.Pushed ||

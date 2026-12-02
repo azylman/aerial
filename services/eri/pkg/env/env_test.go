@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -282,38 +283,29 @@ func assertChownPaths(t *testing.T, chowned []string) {
 	if len(chowned) == 0 {
 		t.Errorf("expected chownPath to be called when getEuid returns 0")
 	}
-	var foundRtHome, foundBrain, foundCodex, foundAtomicTmp, foundRtConfigParent bool
-	for _, cp := range chowned {
-		if strings.Contains(cp, filepath.Join("runtimes", "discord")) {
-			foundRtHome = true
-		}
-		if strings.Contains(cp, "brain") {
-			foundBrain = true
-		}
-		if strings.Contains(cp, ".codex") || strings.Contains(cp, "codex") {
-			foundCodex = true
-		}
-		if strings.Contains(cp, ".settings.json.tmp.") {
-			foundAtomicTmp = true
-		}
-		if strings.HasSuffix(cp, filepath.Join("runtimes", "ephemeral", ".config")) {
-			foundRtConfigParent = true
-		}
+	required := []struct {
+		desc   string
+		substr string
+		suffix string
+	}{
+		{desc: "runtime home directory", substr: filepath.Join("runtimes", "discord")},
+		{desc: "brain storage", substr: "brain"},
+		{desc: "codex directory", substr: "codex"},
+		{desc: "codex-auth directory", suffix: string(filepath.Separator) + "codex-auth"},
+		{desc: "promoted codex auth temp file before rename", substr: ".auth.json.tmp-"},
+		{desc: "writeAtomic temp file before rename", substr: ".settings.json.tmp."},
+		{desc: "runtime .config parent directory", suffix: filepath.Join("runtimes", "ephemeral", ".config")},
 	}
-	if !foundRtHome {
-		t.Errorf("expected runtime home directory to be chowned")
-	}
-	if !foundBrain {
-		t.Errorf("expected brain storage to be chowned")
-	}
-	if !foundCodex {
-		t.Errorf("expected codex directory to be chowned")
-	}
-	if !foundAtomicTmp {
-		t.Errorf("expected writeAtomic temp file to be chowned before rename")
-	}
-	if !foundRtConfigParent {
-		t.Errorf("expected runtime .config parent directory to be chowned")
+	for _, req := range required {
+		found := slices.ContainsFunc(chowned, func(cp string) bool {
+			if req.suffix != "" {
+				return strings.HasSuffix(cp, req.suffix)
+			}
+			return strings.Contains(cp, req.substr)
+		})
+		if !found {
+			t.Errorf("expected %s to be chowned", req.desc)
+		}
 	}
 	for _, cp := range chowned {
 		if strings.Contains(cp, "target-skill") || strings.Contains(cp, "symlink-test") {
@@ -459,6 +451,8 @@ func runSyncCase(t *testing.T, tc syncCase) {
 			t.Fatalf("Symlink: %v", err)
 		}
 		writeTestFile(t, filepath.Join(p.dataDir, "cache", "go-build", "artifact.bin"), "bin")
+		writeTestFile(t, filepath.Join(p.dataDir, "codex-auth", "auth.json"), `{"last_refresh":"2026-12-01T00:00:00Z"}`)
+		writeTestFile(t, filepath.Join(p.homeDir, ".codex", "auth.json"), `{"last_refresh":"2026-12-01T01:00:00Z"}`)
 	}
 
 	injectSyncFailure(t, tc, p)
