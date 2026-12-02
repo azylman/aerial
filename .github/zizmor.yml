@@ -30,12 +30,11 @@ rules:
   bot-conditions:
     ignore:
       - dependabot-auto-merge.yml:19
-      - docker-publish.yml:180
-      - docker-publish.yml:198
+      - docker-publish.yml:119
+      - docker-publish.yml:137
   self-repository:
     ignore:
       - docker-publish.yml:34
       - docker-publish.yml:66
       - docker-publish.yml:109
-      - docker-publish.yml:135
-      - docker-publish.yml:345
+      - docker-publish.yml:284

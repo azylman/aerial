@@ -22,13 +22,31 @@ if (!existsSync(join(DIST, 'index.html'))) {
 }
 
 const work = mkdtempSync(join(tmpdir(), 'console-e2e-'));
-cpSync(join(CONSOLE_DIR, 'static'), join(work, 'static'), { recursive: true });
-cpSync(DIST, join(work, 'static'), { recursive: true });
+cpSync(join(CONSOLE_DIR, 'static'), join(work, 'static'), { recursive: true, dereference: true });
+cpSync(DIST, join(work, 'static'), { recursive: true, dereference: true });
+
+function resolveConsoleBin(raw: string): string {
+  const candidates = [raw, resolve(UI_DIR, '..', '..', '..', raw)];
+  for (const envKey of ['TEST_SRCDIR', 'RUNFILES_DIR'] as const) {
+    const base = process.env[envKey];
+    if (base) {
+      candidates.push(resolve(base, raw), resolve(base, '_main', raw));
+    }
+  }
+  for (const candidate of candidates) {
+    if (existsSync(candidate)) {
+      return resolve(candidate);
+    }
+  }
+  return resolve(raw);
+}
 
 let bin = process.env['CONSOLE_E2E_BIN'] ?? '';
 if (bin === '') {
   bin = join(work, 'aerial-console');
   execFileSync('go', ['build', '-o', bin, '.'], { cwd: CONSOLE_DIR, stdio: 'inherit' });
+} else {
+  bin = resolveConsoleBin(bin);
 }
 
 const DEAD = 'http://127.0.0.1:9';
