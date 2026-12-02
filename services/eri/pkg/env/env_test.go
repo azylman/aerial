@@ -291,7 +291,8 @@ func assertChownPaths(t *testing.T, chowned []string) {
 		{desc: "runtime home directory", substr: filepath.Join("runtimes", "discord")},
 		{desc: "brain storage", substr: "brain"},
 		{desc: "codex directory", substr: "codex"},
-		{desc: "codex-auth directory", substr: "codex-auth"},
+		{desc: "codex-auth directory", suffix: string(filepath.Separator) + "codex-auth"},
+		{desc: "promoted codex auth temp file before rename", substr: ".auth.json.tmp-"},
 		{desc: "writeAtomic temp file before rename", substr: ".settings.json.tmp."},
 		{desc: "runtime .config parent directory", suffix: filepath.Join("runtimes", "ephemeral", ".config")},
 	}
