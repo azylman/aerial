@@ -5,7 +5,6 @@ import { FACTORY_STAGES, FactoryStepper } from './FactoryStepper';
 import {
   FAQ_ITEMS,
   FaqSection,
-  HERO_INSTALL_COMMAND,
   LandingView,
   PILLAR_CARDS,
   SecuritySection,
@@ -276,17 +275,22 @@ describe('LandingView Hero Quick-Install Pill', () => {
     cleanup();
   });
 
-  it('renders quick-install pill with bootstrap command without env vars, copy button, and full guide jump', () => {
+  it('renders quick-install pill with compact label, copy button, and full guide jump', () => {
     render(<LandingView />);
 
     const pill = screen.getByTestId('hero-install-pill');
-    expect(pill.textContent).toContain(HERO_INSTALL_COMMAND);
+    expect(pill.textContent).toContain('./scripts/quickstart.sh');
+    expect(pill.textContent).not.toContain('curl');
+    const codeEl = pill.querySelector('code');
+    expect(codeEl?.getAttribute('title')).toBe(
+      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
+    );
 
     const jumpLink = screen.getByTestId('hero-install-jump');
     expect(jumpLink.getAttribute('href')).toBe('#quickstart');
   });
 
-  it('copies hero install command to clipboard and updates button label', async () => {
+  it('copies fresh-host hero install command to clipboard and updates button label', async () => {
     const writeTextMock = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
       clipboard: {
@@ -303,7 +307,9 @@ describe('LandingView Hero Quick-Install Pill', () => {
       fireEvent.click(copyBtn);
     });
 
-    expect(writeTextMock).toHaveBeenCalledWith(HERO_INSTALL_COMMAND);
+    expect(writeTextMock).toHaveBeenCalledWith(
+      'curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash',
+    );
     expect(copyBtn.textContent).toContain('Copied!');
   });
 

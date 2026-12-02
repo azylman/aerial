@@ -51,6 +51,7 @@ export {
 };
 
 export const HERO_INSTALL_COMMAND = QUICKSTART_COMMAND;
+export const HERO_INSTALL_LABEL = './scripts/quickstart.sh';
 
 export function LandingView() {
   const { copy, isCopied, isFailed } = useCopyToClipboard();
@@ -76,7 +77,7 @@ export function LandingView() {
           <span className="install-pill-prompt" aria-hidden="true">
             $
           </span>
-          <code className="install-pill-code">{HERO_INSTALL_COMMAND}</code>
+          <code className="install-pill-code" title={HERO_INSTALL_COMMAND}>{HERO_INSTALL_LABEL}</code>
           <div className="install-pill-actions">
             <button
               type="button"
