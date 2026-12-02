@@ -113,6 +113,19 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 ---
 
+## 5b. Runtime Lifecycle Behaviors (Technology-Agnostic, Must Be Testable)
+
+Choosing the right primitive is not enough; the running code must exhibit these behaviors, each provable by a fast test with fake clocks/brokers. Design so they are verifiable (inject clocks, brokers, and stores; expose a `Run(ctx)`/`Shutdown(ctx)` entry point), and prefer the simplest architecture you can actually test over a larger one you cannot.
+
+- **Graceful shutdown drains**: On SIGTERM/context cancel, stop accepting new work, let in-flight handlers finish (bounded by a drain deadline), ack/settle what completed, then return. `Run` must not return while workers are still running, and must not block forever when a handler hangs. Test: cancel mid-handler, assert handler completes and `Run` returns within the deadline.
+- **Terminal errors never retry**: Classify at the boundary; validation/not-found/conflict/poison-payload errors stop retrying immediately. Test: a terminal error produces exactly one attempt.
+- **Every message ends settled**: Each delivery must end in exactly one of ack, nak-with-delay, or term (dead-letter). Undecodable/poison messages are terminated (and recorded), never left unacked or redelivered forever. Bound redeliveries (`MaxDeliver`) with a dead-letter path. Test: poison message is settled once and the next message still flows.
+- **Fast crash recovery**: Lease/ack-wait/heartbeat intervals must be short relative to the recovery SLO, with progress heartbeats for long work, so a dead worker's items are reclaimed in seconds, not at the default timeout. Test: simulate a worker death and assert reclaim within the stated bound.
+- **No head-of-line blocking**: Never hold a global or shared lock across I/O, sleeps, or slow callbacks. Lock per key/entity, and keep one slow or failing key from stalling others. Test: one blocked key while a second key completes.
+- **Coalesced/projection state converges**: Derived state fed by coalesced or lossy signals must be recomputed from durable source state using monotonic watermarks (`requested_seq > applied_seq`), looping until caught up, so bursts and dropped signals still end at the latest state. Test: N rapid updates produce a final state equal to the last one.
+
+---
+
 ## 6. Rationalizations & Red Flags
 
 | Rationalization | Reality |
@@ -146,3 +159,4 @@ Before declaring any resilient service design or implementation complete, verify
 - [ ] Every JetStream consumer is a named durable pull consumer with `PullMaxMessages(1)`, `AckExplicit`, `InProgress` heartbeats, and `WorkQueue` `DeliverAll` recovery.
 - [ ] Fault-injection tests cover duplicate delivery, mid-step crash/replay, and race detection (`go test -race`); Restate handler changes pass an **always-replay** test (`RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`).
 - [ ] Cross-boundary integration check passes (when isolation is confirmed): run an end-to-end integration test across real component and protocol boundaries (HTTP front door -> Restate ingress -> Restate worker / JetStream bridge, exercising create/submit -> async event/delivery -> cancel/query) rather than stopping at unit tests that mock each component's outbound client in isolation. Run this strictly against **confirmed disposable/ephemeral backing services** (such as a disposable `restate-server` child process via `services/eri/pkg/restatetest` under the `restateintegration` build tag with a `restate-server` binary, in-process embedded NATS, ephemeral Postgres, or a workspace-provided disposable test stack—`.env` presence alone does not confirm isolation), **never** against shared or production cluster endpoints. Stub or disable every real outbound integration before running, and stop temporary processes and deregister test deployments afterward; if isolation cannot be confirmed or no disposable stack is available, skip the live check and report why.
+- [ ] Runtime lifecycle (section 5b) verified by tests: shutdown drains in-flight work within a deadline, terminal errors make one attempt, every delivery (including poison) is acked/naked/termed, crash recovery is bounded by short lease/heartbeat settings, no global lock spans I/O, and coalesced projections converge to the latest durable state.
