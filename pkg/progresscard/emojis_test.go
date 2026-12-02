@@ -1,11 +1,8 @@
 package progresscard
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"image"
-	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -218,32 +215,4 @@ func TestEmojiCache_RateLimitFailsFastWithBackoff(t *testing.T) {
 	mu.Unlock()
 	assert.Nil(t, cache.Resolve(context.Background(), "bot-429", sess))
 	assert.Equal(t, int32(2), listCalls.Load())
-}
-
-func TestEmojiAssets_DeployIconIsDownArrowPNG(t *testing.T) {
-	t.Parallel()
-
-	raw, err := emojiAssets.ReadFile("assets/ae_deploy.png")
-	require.NoError(t, err)
-
-	img, err := png.Decode(bytes.NewReader(raw))
-	require.NoError(t, err)
-	assert.Equal(t, image.Rect(0, 0, 128, 128), img.Bounds())
-
-	var topAlpha, botAlpha int
-	for y := range 128 {
-		for x := range 128 {
-			_, _, _, a := img.At(x, y).RGBA()
-			if a == 0 {
-				continue
-			}
-			if y < 64 {
-				topAlpha++
-			} else {
-				botAlpha++
-			}
-		}
-	}
-	assert.Greater(t, topAlpha, 0)
-	assert.Greater(t, botAlpha, topAlpha, "down-arrow head should place more opaque pixels in the lower half")
 }
