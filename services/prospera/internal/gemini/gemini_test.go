@@ -512,8 +512,8 @@ func assertMemoryCall(t *testing.T, args map[string]any, hdr http.Header, wantNo
 		}
 		return
 	}
-	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(5) {
-		t.Fatalf("memory_search args = %v, want query %q limit 5", args, strings.TrimSpace(query))
+	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(10) {
+		t.Fatalf("memory_search args = %v, want query %q limit 10", args, strings.TrimSpace(query))
 	}
 	if bearerToken != "" {
 		if gotAuth := hdr.Get("Authorization"); gotAuth != "Bearer "+bearerToken {

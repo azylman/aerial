@@ -260,6 +260,8 @@ func TestBuildSystemPrompt(t *testing.T) {
 				"Reserve a table",
 				"Anniversary dinner",
 				"SPOKEN LANGUAGE: en-US",
+				"STRICT LANGUAGE LOCK: Always respond strictly in en-US",
+				"never switch languages—politely ask the caller to repeat themselves in en-US",
 				"IDENTITY INTRODUCTION: Hello, this is Prospera",
 				"AI IDENTITY DISCLOSURE POLICY: volunteer",
 				"PERMITTED DISCLOSURES:",

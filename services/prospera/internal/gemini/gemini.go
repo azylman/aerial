@@ -85,13 +85,13 @@ func BuildLiveConnectConfig(model, systemPrompt string, opts ...string) *genai.L
 				},
 				{
 					Name:        "consult_memory",
-					Description: "Consult the owner's long-term memory for dietary restrictions, allergies, preferences, family/household details, or addresses. MUST be called whenever asked about any detail not explicitly provided in the call brief—never assume 'none' without checking.",
+					Description: "Consult the owner's long-term memory for personal or household facts, preferences, restrictions, or details not explicitly provided in the call brief. MUST be called whenever asked about any detail not in the brief—never assume 'none' without checking. Craft broad, recall-oriented queries that include the subject's name (when present in the call brief) alongside general category keywords and semantic synonyms for the underlying topic rather than a narrow literal phrase from the question.",
 					Parameters: &genai.Schema{
 						Type: genai.TypeObject,
 						Properties: map[string]*genai.Schema{
 							ArgQuery: {
 								Type:        genai.TypeString,
-								Description: "Subject or question to look up in memory",
+								Description: "Broad, recall-oriented search query combining the subject's name (when present in the call brief) with general category keywords and semantic synonyms for the topic, rather than a narrow verbatim phrase",
 							},
 						},
 						Required: []string{ArgQuery},
