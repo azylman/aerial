@@ -57,7 +57,7 @@ func ResolveDeployDispatchDecision(s *PRState, ev PREvent) (DeployDispatchDecisi
 	}
 	key := s.EffectKeyFor(prwire.EffectDeployDispatch, ev.HeadSHA, ev.JobName, "")
 	out := DeployDispatchDecision{Disposition: DispositionApply, EffectKey: key.String()}
-	if !s.DeploySuccessDue(ev.JobName) {
+	if !ev.Sweep && !s.DeploySuccessDue(ev.JobName) {
 		return out, nil
 	}
 	if s.WasEffectDispatched(key) {

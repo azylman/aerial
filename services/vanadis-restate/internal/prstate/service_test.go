@@ -505,10 +505,10 @@ func TestPRObjectService_IndexSends(t *testing.T) {
 		{name: "close indexes closed without merge sha", got: svc.HandleClosed(restate.WithMockContext(closedMc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", MergeSHA: "m1"}), sends: closedRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", Lifecycle: IndexClosed})}},
 		{name: "reopen indexes the new epoch", got: svc.HandleReopened(restate.WithMockContext(reopenMc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", ReopenEpoch: 1}), sends: reopenRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", ReopenEpoch: 1, Lifecycle: IndexActive})}},
 		{name: "kustomization request indexes deploying", got: svc.HandleKustomizationRequested(restate.WithMockContext(kustMc), PREvent{Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "abc123"}), sends: kustRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", MergeSHA: "abc123", Generation: 1, Lifecycle: IndexDeploying})}},
-		{name: "recorded deploy success indexes deployed", got: deployErr, sends: deployRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", MergeSHA: "m1", Lifecycle: IndexDeployed})}},
+		{name: "recorded deploy success indexes deployed", got: deployErr, sends: deployRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", MergeSHA: "m1", Lifecycle: IndexDeployed, JobName: "eri"})}},
 		{name: "deduped deploy success sends nothing", got: dedupErr, sends: dedupRec.sends},
 		{name: "merged kustomization request indexes deploying with stored merge sha", got: svc.HandleKustomizationRequested(restate.WithMockContext(mergedKustMc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", Jobs: []string{"eri"}}), sends: mergedKustRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", MergeSHA: "m1", Generation: 1, Lifecycle: IndexDeploying})}},
-		{name: "merged recorded deploy success indexes deployed", got: mergedDeployErr, sends: mergedDeployRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", MergeSHA: "m1", Lifecycle: IndexDeployed})}},
+		{name: "merged recorded deploy success indexes deployed", got: mergedDeployErr, sends: mergedDeployRec.sends, wantSends: []sentCall{prIndexSend(PRIndexEvent{Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-a", HeadSHA: "abc123", MergeSHA: "m1", Lifecycle: IndexDeployed, JobName: "eri"})}},
 		{name: "closed kustomization request sends nothing", got: svc.HandleKustomizationRequested(restate.WithMockContext(closedKustMc), PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123"}), sends: closedKustRec.sends},
 	}
 	for _, tc := range tests {
@@ -757,6 +757,61 @@ func TestPRObjectService_HandleSelfRegistered(t *testing.T) {
 				require.Equal(t, tc.wantAgent, rec.saved.Agent)
 			}
 			require.Equal(t, tc.wantSends, rec.sends.snapshot())
+		})
+	}
+}
+
+func TestPRObjectService_HandleDeploySuccess_Sweep(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name         string
+		startStatus  string
+		startBanner  string
+		wantDeployed []string
+	}{
+		{
+			name:         "multi-kustomization deploying pr swept to deployed",
+			startStatus:  RegistryStatusDeploying,
+			wantDeployed: []string{"apps", "core"},
+		},
+		{
+			name:         "deploy_failed pr swept to deployed and clears banner",
+			startStatus:  RegistryStatusDeployFailed,
+			startBanner:  "flux timed out",
+			wantDeployed: []string{"apps", "core"},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st := NewPRState("azylman/aerial", 101)
+			st.HeadSHA = "h1"
+			st.MergeSHA = "m1"
+			st.Branch = "feat-1"
+			st.Status = tc.startStatus
+			st.Banner = tc.startBanner
+			st.Terminal = TerminalMerged
+			st.DeploySuccessPending = true
+			st.KustomizationRequests = map[string]KustomizationRequest{
+				"core": {Namespace: "flux-system", RequestedAt: "t1"},
+				"apps": {Namespace: "flux-system", RequestedAt: "t1"},
+			}
+			mc, rec := newStateMock(t, st)
+			got, err := NewPRObjectService().HandleDeploySuccess(restate.WithMockContext(mc), PREvent{
+				Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 101, MergeSHA: "m1", Branch: "feat-1", JobName: "core", Sweep: true,
+			})
+			require.NoError(t, err)
+			require.Equal(t, DispositionApply, got.Disposition)
+			require.True(t, got.ShouldPublish)
+			require.True(t, rec.setCalled)
+			require.Equal(t, RegistryStatusDeployed, rec.saved.Status)
+			require.Empty(t, rec.saved.Banner)
+			require.False(t, rec.saved.DeploySuccessPending)
+			require.Equal(t, tc.wantDeployed, rec.saved.DeployedKustomizations)
+			assertSends(t, rec.sends.snapshot(), []sentCall{prIndexSend(PRIndexEvent{
+				Repo: "azylman/aerial", PRNumber: 101, Branch: "feat-1", HeadSHA: "h1", MergeSHA: "m1",
+				Lifecycle: IndexDeployed, JobName: "core", FromSweep: true,
+			})})
 		})
 	}
 }

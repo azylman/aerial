@@ -501,6 +501,10 @@ func sendPRIndex(ctx restate.ObjectContext, st *PRState, ev PREvent, lifecycle s
 			idx.MergeSHA = merge
 		}
 	}
+	if lifecycle == IndexDeployed {
+		idx.JobName = strings.TrimSpace(ev.JobName)
+		idx.FromSweep = ev.Sweep
+	}
 	if idx.Branch == "" {
 		idx.Branch = st.Branch
 	}
@@ -976,7 +980,14 @@ func (s *PRObjectService) commitDeploySuccess(ctx restate.ObjectContext, st *PRS
 	// Only a watcher-tracked rollout flips the row: it records the completed
 	// Kustomization and clears deploy_success_pending, while direct alert and
 	// sync deploys never touch the registry status.
-	if len(st.KustomizationRequests) > 0 {
+	if ev.Sweep {
+		if len(st.KustomizationRequests) > 0 {
+			st.MarkKustomizationsDeployed(sortedRequestNames(st.KustomizationRequests))
+		}
+		st.Status = RegistryStatusDeployed
+		st.Banner = ""
+		st.DeploySuccessPending = false
+	} else if len(st.KustomizationRequests) > 0 {
 		st.MarkKustomizationsDeployed([]string{ev.JobName})
 		if st.Status == RegistryStatusDeployed {
 			st.AckDeploySuccess()

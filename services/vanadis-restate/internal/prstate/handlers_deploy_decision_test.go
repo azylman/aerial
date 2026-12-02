@@ -165,3 +165,88 @@ func assertDeployPublishedState(t *testing.T, s *PRState, evHead, evJob string, 
 		t.Fatalf("HeadSHA = %q, want %q", s.HeadSHA, wantHead)
 	}
 }
+
+func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name              string
+		terminal          TerminalState
+		status            string
+		recordDispatch    bool
+		sweep             bool
+		evMerge           string
+		wantDisposition   EventDisposition
+		wantShouldPublish bool
+		wantDeduped       bool
+	}{
+		{
+			name:              "non-sweep waits on remaining kustomizations",
+			terminal:          TerminalMerged,
+			status:            RegistryStatusDeploying,
+			sweep:             false,
+			evMerge:           "m1",
+			wantDisposition:   DispositionApply,
+			wantShouldPublish: false,
+		},
+		{
+			name:              "sweep bypasses partial kustomization wait",
+			terminal:          TerminalMerged,
+			status:            RegistryStatusDeploying,
+			sweep:             true,
+			evMerge:           "m1",
+			wantDisposition:   DispositionApply,
+			wantShouldPublish: true,
+		},
+		{
+			name:            "sweep still enforces deploy dispatch dedup",
+			terminal:        TerminalMerged,
+			status:          RegistryStatusDeploying,
+			recordDispatch:  true,
+			sweep:           true,
+			evMerge:         "m1",
+			wantDisposition: DispositionApply,
+			wantDeduped:     true,
+		},
+		{
+			name:            "sweep still absorbs closed-unmerged pr",
+			terminal:        TerminalClosed,
+			status:          RegistryStatusClosed,
+			sweep:           true,
+			evMerge:         "m1",
+			wantDisposition: DispositionAbsorbTerminal,
+		},
+		{
+			name:            "sweep still drops stale merge sha",
+			terminal:        TerminalMerged,
+			status:          RegistryStatusDeploying,
+			sweep:           true,
+			evMerge:         "m9",
+			wantDisposition: DispositionDropStale,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s := NewPRState("azylman/aerial", 7)
+			s.HeadSHA = "h1"
+			s.MergeSHA = "m1"
+			s.Status = tc.status
+			s.MarkTerminal(tc.terminal)
+			s.KustomizationRequests = map[string]KustomizationRequest{
+				"core": {Namespace: "flux-system", RequestedAt: "t1"},
+				"apps": {Namespace: "flux-system", RequestedAt: "t1"},
+			}
+			if tc.recordDispatch {
+				s.MarkEffectDispatched(s.EffectKeyFor(prwire.EffectDeployDispatch, "", "core", ""))
+			}
+			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, MergeSHA: tc.evMerge, JobName: "core", Sweep: tc.sweep}
+			got, err := ResolveDeployDispatchDecision(s, ev)
+			if err != nil {
+				t.Fatalf("ResolveDeployDispatchDecision err = %v, want nil", err)
+			}
+			if got.Disposition != tc.wantDisposition || got.ShouldPublish != tc.wantShouldPublish || got.Deduped != tc.wantDeduped {
+				t.Fatalf("got = %+v, want disposition=%q shouldPublish=%v deduped=%v", got, tc.wantDisposition, tc.wantShouldPublish, tc.wantDeduped)
+			}
+		})
+	}
+}
