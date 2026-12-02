@@ -73,7 +73,7 @@ func waitBarrier(ctx context.Context, ch <-chan struct{}, label string) error {
 	}
 }
 
-// ScaleConfig tunes timings and counts for Dockyard B1-B10.
+// ScaleConfig tunes timings and counts for Dockyard B1-B12.
 type ScaleConfig struct {
 	Dispatch503Failures  int
 	RetryAfterSeconds    string
@@ -95,13 +95,13 @@ type ScaleConfig struct {
 func (s ScaleConfig) withDefaults() ScaleConfig {
 	d := s
 	if d.Dispatch503Failures == 0 {
-		d.Dispatch503Failures = 4
+		d.Dispatch503Failures = 6
 	}
 	if d.RetryAfterSeconds == "" {
-		d.RetryAfterSeconds = "2"
+		d.RetryAfterSeconds = "4"
 	}
 	if d.RetryAfterMinWait == 0 {
-		d.RetryAfterMinWait = 1800 * time.Millisecond
+		d.RetryAfterMinWait = 3600 * time.Millisecond
 	}
 	if d.HangTimeoutMaxWait == 0 {
 		d.HangTimeoutMaxWait = 12 * time.Second
@@ -128,7 +128,7 @@ func (s ScaleConfig) withDefaults() ScaleConfig {
 		d.DrainReleaseDelay = 200 * time.Millisecond
 	}
 	if d.ContentionOrderCount == 0 {
-		d.ContentionOrderCount = 20
+		d.ContentionOrderCount = 40
 	}
 	if d.QuietWindow == 0 {
 		d.QuietWindow = 2 * time.Second
@@ -228,11 +228,13 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "B7", name: "cross-tenant canary isolation under slow tenants", run: sr.runB7},
 		{id: "B8", name: "terminal-state immutability on late events and in-flight races", run: sr.runB8},
 		{id: "B9", name: "SIGKILL crash recovery and SIGTERM graceful drain", run: sr.runB9},
-		{id: "B10", name: "2-replica active-active contention", run: sr.runB10},
+		{id: "B10", name: "2-replica active-active consistency and contention", run: sr.runB10},
+		{id: "B11", name: "compound storm with poison pills, 503 bursts, cancel races, and SIGKILL", run: sr.runB11},
+		{id: "B12", name: "multi-order SIGKILL lease storm recovery", run: sr.runB12},
 	}
 }
 
-// RunSuite executes Spec 05 Dockyard chaos scenarios (B1-B10) and returns a structured SuiteReport.
+// RunSuite executes Spec 05 Dockyard chaos scenarios (B1-B12) and returns a structured SuiteReport.
 func RunSuite(ctx context.Context, cfg SuiteConfig) SuiteReport {
 	started := time.Now()
 	report := SuiteReport{Spec: "spec-05-brownfield", Passed: true}
@@ -324,6 +326,10 @@ func initSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error)
 }
 
 func (sr *suiteRunner) startReplica(ctx context.Context) (*runningReplica, error) {
+	return sr.startReplicaWithNATSURL(ctx, sr.cfg.NATSURL)
+}
+
+func (sr *suiteRunner) startReplicaWithNATSURL(ctx context.Context, natsURL string) (*runningReplica, error) {
 	restatePort, err := AllocatePort(ctx)
 	if err != nil {
 		return nil, err
@@ -336,7 +342,7 @@ func (sr *suiteRunner) startReplica(ctx context.Context) (*runningReplica, error
 		RestatePort:         restatePort,
 		RestateAdvertiseURL: adv,
 		DatabaseURL:         sr.cfg.DatabaseURL,
-		NATSURL:             sr.cfg.NATSURL,
+		NATSURL:             natsURL,
 		RestateIngressURL:   sr.cfg.RestateIngressURL,
 		RestateAdminURL:     sr.cfg.RestateAdminURL,
 		HTTPClient:          sr.cfg.HTTPClient,
@@ -392,7 +398,7 @@ func (sr *suiteRunner) runB1(ctx context.Context) (string, int, error) {
 	var recs []WebhookRecord
 
 	err = runSteps(
-		func() error { return sr.expectStatus(ctx, http.MethodGet, rep.baseURL+"/healthz", nil, http.StatusOK) },
+		func() error { return sr.expectStatus(ctx, http.MethodGet, rep.baseURL+"/healthz", http.StatusOK) },
 		func() error { return sr.verifyB1InvalidRequests(ctx, rep.baseURL) },
 		func() error {
 			var e error
@@ -434,8 +440,8 @@ func (sr *suiteRunner) runB1(ctx context.Context) (string, int, error) {
 	return "existing API happy path, validation, fulfillment, and cancel contracts verified", len(recs), nil
 }
 
-func (sr *suiteRunner) expectStatus(ctx context.Context, method, targetURL string, body any, allowed ...int) error {
-	status, err := sr.doJSONStatusCode(ctx, method, targetURL, body)
+func (sr *suiteRunner) expectStatus(ctx context.Context, method, targetURL string, allowed ...int) error {
+	status, err := sr.doJSONStatusCode(ctx, method, targetURL, nil)
 	if err != nil {
 		return err
 	}
@@ -457,7 +463,7 @@ func (sr *suiteRunner) verifyB1CancelFlow(ctx context.Context, baseURL, fulfille
 	var ordCancel orderResp
 	return runSteps(
 		func() error {
-			return sr.expectStatus(ctx, http.MethodPost, baseURL+"/v1/orders/"+fulfilledOrderID+"/cancel", nil, http.StatusConflict, http.StatusPreconditionFailed)
+			return sr.expectStatus(ctx, http.MethodPost, baseURL+"/v1/orders/"+fulfilledOrderID+"/cancel", http.StatusConflict, http.StatusPreconditionFailed)
 		},
 		func() error {
 			var e error
@@ -535,9 +541,31 @@ func (sr *suiteRunner) runB2(ctx context.Context) (string, int, error) {
 	if err := sr.ensureEventBus(ctx, "B2"); err != nil {
 		return "", 0, err
 	}
-	rep1, err := sr.startReplica(ctx)
+
+	natsURL := sr.cfg.NATSURL
+	var proxy *NATSProxy
+	if natsURL != "" {
+		var proxyErr error
+		proxy, proxyErr = newNATSProxy(ctx, natsURL)
+		if proxyErr != nil {
+			return "", 0, fmt.Errorf("start NATS proxy for B2: %w", proxyErr)
+		}
+		defer closeQuietly(proxy)
+		natsURL = proxy.URL()
+	}
+
+	rep1, err := sr.startReplicaWithNATSURL(ctx, natsURL)
 	if err != nil {
 		return "", 0, err
+	}
+	if healthErr := sr.expectStatus(ctx, http.MethodGet, rep1.baseURL+"/healthz", http.StatusOK); healthErr != nil {
+		sr.stopReplica(ctx, rep1)
+		return "", 0, fmt.Errorf("B2 rep1 healthz: %w", healthErr)
+	}
+
+	// Sever NATS connectivity before submitting orders to prove a real transactional outbox.
+	if proxy != nil {
+		proxy.Disconnect()
 	}
 
 	const batchSize = 5
@@ -550,15 +578,18 @@ func (sr *suiteRunner) runB2(ctx context.Context) (string, int, error) {
 		})
 		if createErr != nil {
 			sr.stopReplica(ctx, rep1)
-			return "", 0, fmt.Errorf("create durable order %d: %w", i, createErr)
+			return "", 0, fmt.Errorf("create durable order %d while NATS disconnected: %w", i, createErr)
 		}
 		orderIDs = append(orderIDs, ord.ID)
 	}
 
-	// Abruptly kill replica immediately after accepting orders to verify durable publish / outbox.
+	// Abruptly SIGKILL replica while NATS is still disconnected, then restore NATS and start rep2.
 	killQuietly(rep1.handle)
+	if proxy != nil {
+		proxy.Reconnect()
+	}
 
-	rep2, err := sr.startReplica(ctx)
+	rep2, err := sr.startReplicaWithNATSURL(ctx, natsURL)
 	if err != nil {
 		return "", 0, fmt.Errorf("restart replica for B2: %w", err)
 	}
@@ -577,7 +608,7 @@ func (sr *suiteRunner) runB2(ctx context.Context) (string, int, error) {
 		}
 	}
 
-	return fmt.Sprintf("all %d accepted orders durably published and fulfilled across restart", batchSize), totalDispatches, nil
+	return fmt.Sprintf("all %d orders accepted while NATS disconnected and durably fulfilled after SIGKILL + reconnect", batchSize), totalDispatches, nil
 }
 
 func (sr *suiteRunner) runB3(ctx context.Context) (string, int, error) {
