@@ -831,6 +831,68 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 	}
 }
 
+func TestBuildWidgetChunkStep_DeployRemediation(t *testing.T) {
+	t.Parallel()
+	started := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
+	completed := started.Add(15 * time.Minute)
+
+	tests := []struct {
+		name          string
+		chunk         ericlient.StatusWidgetChunk
+		wantStage     progresscard.Stage
+		wantStarted   time.Time
+		wantCompleted time.Time
+		wantSubLines  []string
+		wantLinkLabel string
+	}{
+		{
+			name:          "deploy_failed without remediation count uses plain PR link",
+			chunk:         ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Deploy fix", Status: "deploy_failed", PRNumber: 42, ActiveStep: "Deployment failed — remediation in progress", StartedAt: started},
+			wantStage:     progresscard.StageFailed,
+			wantStarted:   started,
+			wantSubLines:  []string{"Deployment failed — remediation in progress"},
+			wantLinkLabel: "PR #42 ↗",
+		},
+		{
+			name:          "deploy_failed with remediation count includes fix attempt label",
+			chunk:         ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Deploy fix", Status: "deploy_failed", PRNumber: 42, DeployRemediationCount: 2, ActiveStep: "Patching probe", StartedAt: started},
+			wantStage:     progresscard.StageFailed,
+			wantStarted:   started,
+			wantSubLines:  []string{"Patching probe"},
+			wantLinkLabel: "PR #42 ↗ (fix #2)",
+		},
+		{
+			name:          "running repair PR with remediation count keeps fix attempt label",
+			chunk:         ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Deploy fix", Status: "running", PRNumber: 99, DeployRemediationCount: 1, StartedAt: started},
+			wantStage:     progresscard.StageInProgress,
+			wantStarted:   started,
+			wantLinkLabel: "PR #99 ↗ (fix #1)",
+		},
+		{
+			name:          "completed PR with remediation count keeps fix attempt label and duration",
+			chunk:         ericlient.StatusWidgetChunk{Mode: "pr", Repo: "aerial", Title: "Deploy fix", Status: "completed", PRNumber: 99, DeployRemediationCount: 3, StartedAt: started, CompletedAt: completed},
+			wantStage:     progresscard.StageDone,
+			wantStarted:   started,
+			wantCompleted: completed,
+			wantLinkLabel: "PR #99 ↗ (fix #3)",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			step := buildWidgetChunkStep("example-owner", tc.chunk)
+			assert.Equal(t, tc.wantStage, step.Stage)
+			assert.Equal(t, tc.wantStarted, step.StartedAt)
+			assert.Equal(t, tc.wantCompleted, step.CompletedAt)
+			assert.Equal(t, tc.wantSubLines, step.SubLines)
+			assert.Equal(t, tc.wantLinkLabel, step.LinkLabel)
+		})
+	}
+	assert.False(t, isChunkTerminal("deploy_failed"))
+	assert.True(t, isChunkActiveForRuntime("deploy_failed"))
+}
+
 // collapseFixture builds total chunks whose first done entries carry doneStatus and the rest run.
 func collapseFixture(total, done int, doneStatus string) []ericlient.StatusWidgetChunk {
 	chunks := make([]ericlient.StatusWidgetChunk, 0, total)

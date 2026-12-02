@@ -294,17 +294,18 @@ func BuildStatusWidgetChunk(c model.VanadisChunk, deployUIURL ...string) ericlie
 		activeStep = strings.TrimSpace(c.ActiveStep)
 	}
 	return ericlient.StatusWidgetChunk{
-		ID:          c.ID,
-		Index:       c.ChunkIndex,
-		Mode:        c.Mode,
-		Repo:        chunkRepo,
-		Title:       c.Title,
-		Status:      chunkStatus,
-		ActiveStep:  activeStep,
-		PRNumber:    c.PRNumber,
-		StartedAt:   c.StartedAt,
-		CompletedAt: c.CompletedAt,
-		UpdatedAt:   c.UpdatedAt,
+		ID:                     c.ID,
+		Index:                  c.ChunkIndex,
+		Mode:                   c.Mode,
+		Repo:                   chunkRepo,
+		Title:                  c.Title,
+		Status:                 chunkStatus,
+		ActiveStep:             activeStep,
+		PRNumber:               c.PRNumber,
+		DeployRemediationCount: c.DeployRemediationCount,
+		StartedAt:              c.StartedAt,
+		CompletedAt:            c.CompletedAt,
+		UpdatedAt:              c.UpdatedAt,
 	}
 }
 
@@ -565,7 +566,7 @@ func resolveCandidateJobs(rs *prwire.PRRolloutState, checkJobs []string) []strin
 }
 
 func formatRecoverableFailureStep(cleanStatus, banner, activeStep string) (string, bool) {
-	if cleanStatus != statusCIFailed && cleanStatus != statusConflict {
+	if cleanStatus != statusCIFailed && cleanStatus != statusConflict && cleanStatus != statusDeployFailed {
 		return "", false
 	}
 	base := "Remediation in progress"

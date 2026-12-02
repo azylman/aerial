@@ -1079,7 +1079,7 @@ func collapseCompletedWidgetChunks(chunks []ericlient.StatusWidgetChunk) ([]eric
 func isChunkTerminal(status string) bool {
 	norm := strings.ToLower(strings.TrimSpace(status))
 	switch norm {
-	case statusDeployed, statusCompleted, dispatchStatusSuccess, statusFailed, statusDeployFailed, statusClosed, statusError, statusCancelled, statusMerged, statusSynced:
+	case statusDeployed, statusCompleted, dispatchStatusSuccess, statusFailed, statusClosed, statusError, statusCancelled, statusMerged, statusSynced:
 		return true
 	default:
 		return false
@@ -1104,7 +1104,7 @@ func widgetRowStage(status string) progresscard.Stage {
 
 func isChunkActiveForRuntime(status string) bool {
 	switch strings.ToLower(strings.TrimSpace(status)) {
-	case statusRunning, statusCoding, statusPROpened, statusOpen, statusDeploying, statusCIFailed, statusConflict:
+	case statusRunning, statusCoding, statusPROpened, statusOpen, statusDeploying, statusCIFailed, statusConflict, statusDeployFailed:
 		return true
 	default:
 		return false
@@ -1150,6 +1150,9 @@ func buildWidgetChunkStep(owner string, c ericlient.StatusWidgetChunk) progressc
 	}
 	if c.PRNumber > 0 && fullRepo != "" {
 		step.LinkLabel = fmt.Sprintf("PR #%d ↗", c.PRNumber)
+		if c.DeployRemediationCount > 0 {
+			step.LinkLabel = fmt.Sprintf("PR #%d ↗ (fix #%d)", c.PRNumber, c.DeployRemediationCount)
+		}
 		step.LinkURL = fmt.Sprintf("https://github.com/%s/pull/%d", fullRepo, c.PRNumber)
 	}
 	return step

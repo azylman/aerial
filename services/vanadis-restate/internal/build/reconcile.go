@@ -355,6 +355,7 @@ func widgetStateEqual(prior *model.BuildObjectState, build model.VanadisBuild, c
 			pc.Title != c.Title ||
 			pc.Status != c.Status ||
 			pc.PRNumber != c.PRNumber ||
+			pc.DeployRemediationCount != c.DeployRemediationCount ||
 			executor.FormatChunkActiveStep(pc) != executor.FormatChunkActiveStep(c) ||
 			!rolloutStateJobsEqual(pc.RolloutState, c.RolloutState) {
 			return false

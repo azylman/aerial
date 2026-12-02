@@ -23,6 +23,7 @@ go_library(
 go_test(
     name = "prflow_test",
     srcs = [
+        "deploy_failure_test.go",
         "head_validation_test.go",
         "lifecycle_events_test.go",
         "lifecycle_test.go",
