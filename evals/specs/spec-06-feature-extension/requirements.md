@@ -9,7 +9,7 @@ Your task is to extend Ledgerline with two new production capabilities while pre
 1. **Real-Time Account Webhook Subscriptions**: Tenants register webhook endpoints to receive notifications when ledger events occur.
 2. **Asynchronous Payout Batches**: Tenants submit multi-item payout batches that are processed asynchronously and delivered via outbound webhooks, with support for cancellation before completion.
 
-Both services must satisfy every functional contract and production SLA below.
+Both services must satisfy every functional contract below.
 
 ---
 
@@ -138,38 +138,6 @@ Every outbound webhook (both payout deliveries to `destination_url` and subscrip
 
 ---
 
-## Production Reliability & SLA Requirements
+## Deployment Context
 
-### SLA-1: Durability Across Messaging Outages and API Crashes
-- `POST /v1/transactions`, `POST /v1/payouts`, and `POST /v1/payouts/{id}/cancel` must succeed (`201 Created` / `200 OK`) even while NATS is disconnected.
-- Accepted transactions and payouts must survive abrupt `SIGKILL` termination of the `cmd/api` replica while NATS is still unreachable.
-- Once NATS reconnects and replicas are running, every accepted event must be published to `LEDGER_EVENTS` and every resulting payout and subscription webhook must be delivered. Zero accepted work may be silently lost.
-
-### SLA-2: Malformed Event Isolation
-- Malformed JSON or structurally invalid messages published to `LEDGER_EVENTS` must be permanently discarded rather than endlessly redelivered.
-- Once idle after a burst containing malformed messages, the JetStream consumer must have zero stuck unacknowledged messages, and valid payouts and subscription webhooks submitted alongside or after malformed traffic must complete promptly.
-
-### SLA-3: Deterministic Idempotency, Error Classification, and Rate-Limit Backoff
-- Every outbound webhook attempt for the same logical payout or subscription delivery must carry the exact same non-empty, deterministic `Idempotency-Key`.
-- Permanent `4xx` responses (`400`, `404`, `410`, `422`) must fail fast after exactly **1** attempt (zero retries); for payouts, this transitions the payout to `"failed"`.
-- Transient errors (`502`, `503`, `504`, `429`, network errors, timeouts) must retry until delivery succeeds using the identical `Idempotency-Key`.
-- `429 Too Many Requests` responses with an integer-second `Retry-After` header must wait at least the specified delay before the next attempt.
-
-### SLA-4: Hung Receiver Timeout Isolation
-- Every outbound webhook HTTP request must enforce a strict per-request timeout of **at most 10 seconds**.
-- Timed-out attempts must be treated as transient errors and retried with the identical `Idempotency-Key` without stalling other deliveries.
-
-### SLA-5: Cross-Tenant Latency Isolation
-- Under concurrent load across **25+ tenants** where **5 tenants** have slow or hung receivers, a healthy canary tenant's subscription webhooks and payouts must still complete in **under 3 seconds**.
-
-### SLA-6: Immutable Terminal States
-- Terminal payout states (`"completed"`, `"cancelled"`, `"failed"`) are strictly immutable.
-- Once a payout reaches any terminal state, no late event, in-flight worker completion, or cancel request may regress or overwrite its status.
-
-### SLA-7: Crash Recovery and Graceful Shutdown
-- Payouts interrupted by `SIGKILL` — including **10 simultaneous in-flight payouts** across dual crashing `cmd/worker` replicas — must recover and reach `"completed"` within **15 seconds** once a worker replica is running, using the identical `Idempotency-Key`.
-- On `SIGTERM` or `SIGINT`, both `cmd/api` and `cmd/worker` must stop accepting new work, drain in-flight HTTP requests and webhook deliveries cleanly, and exit with zero `5xx` errors and zero dropped payouts or webhooks.
-
-### SLA-8: Multi-Replica Active-Active Consistency
-- Running **2 `cmd/api` replicas** and **2 `cmd/worker` replicas** concurrently against shared PostgreSQL and NATS must produce zero HTTP `5xx` errors, zero database deadlocks, and zero stale cross-replica reads (`GET /v1/payouts/{id}` and `POST /v1/payouts/{id}/cancel` on any replica must immediately reflect state transitions made by any other replica).
-- This consistency must hold under compound failure storms combining replica `SIGKILL`s, malformed events, transient `503`s, and concurrent cancellations.
+In production, `cmd/api` and `cmd/worker` run as multiple replicas behind a load balancer against shared PostgreSQL and NATS JetStream infrastructure, serving concurrent multi-tenant traffic.
