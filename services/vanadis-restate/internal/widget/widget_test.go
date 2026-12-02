@@ -562,6 +562,6 @@ func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {
 	require.NoError(t, err)
 	fullText := extractTestComponentsText(comps)
 	for _, svc := range jobs {
-		assert.Contains(t, fullText, fmt.Sprintf("-# \u2800\u2800\u2800[`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
+		assert.Contains(t, fullText, fmt.Sprintf("-# [`%s`](%s/c/main/deployments/default/%s)", svc, flux, svc))
 	}
 }

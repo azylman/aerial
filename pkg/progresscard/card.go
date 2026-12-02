@@ -442,7 +442,7 @@ func formatStepText(step Step, emojis *EmojiSet) string {
 		return line1.String()
 	}
 	for _, sl := range subLines {
-		line1.WriteString("\n-# \u2800\u2800\u2800")
+		line1.WriteString("\n-# ")
 		line1.WriteString(sl)
 	}
 	return line1.String()
