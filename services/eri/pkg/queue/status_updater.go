@@ -38,7 +38,7 @@ const verbExecuting = "Executing"
 const fallbackToolLabel = "tool"
 
 // thinkingStatusLine is shown on dual-line cards during thinking/responding gaps once any latched tool expires.
-const thinkingStatusLine = "💭 Thinking..."
+const thinkingStatusLine = "Thinking..."
 
 const (
 	DefaultStatusTickerInterval     = 1500 * time.Millisecond
@@ -145,11 +145,11 @@ func FormatToolActivity(toolName, commandName string) string {
 		if cmd == "" {
 			cmd = "command"
 		}
-		text = fmt.Sprintf("⚡ Executing `%s`...", cmd)
+		text = fmt.Sprintf("Executing `%s`...", cmd)
 	case cmd != "":
-		text = fmt.Sprintf("⚡ %s `%s`...", verb, cmd)
+		text = fmt.Sprintf("%s `%s`...", verb, cmd)
 	default:
-		text = fmt.Sprintf("⚡ Running `%s`...", clean)
+		text = fmt.Sprintf("Running `%s`...", clean)
 	}
 
 	return truncateRunes(text, MaxStatusTextLength)
@@ -434,19 +434,19 @@ func (u *StatusUpdater) currentActivityText() string {
 		fallthrough
 	case phaseResponding:
 		sec := max(time.Since(u.turnStart).Seconds(), 0.1)
-		return fmt.Sprintf("✍️ Generating response... (%.1fs)", sec)
+		return fmt.Sprintf("Generating response... (%.1fs)", sec)
 	case phaseThinking:
 		if u.activeTool == "" && u.lastCompletedTool != "" && time.Since(u.lastCompletedAt) < u.toolLatchDuration {
 			return FormatToolStatus(u.lastCompletedTool, u.lastCompletedCommand, u.lastCompletedElapsed)
 		}
 		sec := max(time.Since(u.turnStart).Seconds(), 0.1)
-		return fmt.Sprintf("💭 Thinking... (%.1fs)", sec)
+		return fmt.Sprintf("Thinking... (%.1fs)", sec)
 	default:
 		if u.lastCompletedTool != "" && time.Since(u.lastCompletedAt) < u.toolLatchDuration {
 			return FormatToolStatus(u.lastCompletedTool, u.lastCompletedCommand, u.lastCompletedElapsed)
 		}
 		sec := max(time.Since(u.turnStart).Seconds(), 0.1)
-		return fmt.Sprintf("⚡ Aerial is cooking... (%.1fs)", sec)
+		return fmt.Sprintf("Aerial is cooking... (%.1fs)", sec)
 	}
 }
 

@@ -292,8 +292,8 @@ func TestConsumer_DualLineRenderAndSinkRepost(t *testing.T) {
 		t.Fatalf("sends = %d, want 1", len(disc.sends))
 	}
 	rendered := disc.renderedText[0]
-	proseIdx := strings.Index(rendered, "-# Updating schema and consumer")
-	toolIdx := strings.Index(rendered, "-# go test ./services/eri/pkg/cards/...")
+	proseIdx := strings.Index(rendered, "-# \u2800\u2800\u2800Updating schema and consumer")
+	toolIdx := strings.Index(rendered, "-# \u2800\u2800\u2800go test ./services/eri/pkg/cards/...")
 	if proseIdx < 0 || toolIdx < 0 || proseIdx >= toolIdx {
 		t.Fatalf("expected prose_line before tool_line in rendered card, got:\n%s", rendered)
 	}
@@ -724,7 +724,7 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 	if gotEdit.ID != "existing-1" || gotEdit.Channel != "555" || gotEdit.Flags != discordgo.MessageFlagsIsComponentsV2 {
 		t.Fatalf("edit = (ID=%q, Channel=%q, Flags=%d), want (existing-1, 555, %d)", gotEdit.ID, gotEdit.Channel, gotEdit.Flags, discordgo.MessageFlagsIsComponentsV2)
 	}
-	if gotEdit.Components == nil || !strings.Contains(extractContainerText(*gotEdit.Components), "### Edit") {
+	if gotEdit.Components == nil || !strings.Contains(extractContainerText(*gotEdit.Components), "### ▸ Edit") {
 		t.Fatalf("edit components missing card header: %+v", gotEdit.Components)
 	}
 
@@ -1269,8 +1269,8 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 		t.Fatal("timed out waiting for miorine card delivery")
 	}
 
-	assertSingleSendContains(t, discAerial, "### Aerial Card")
-	assertSingleSendContains(t, discMiorine, "### Miorine Card")
+	assertSingleSendContains(t, discAerial, "### ▸ Aerial Card")
+	assertSingleSendContains(t, discMiorine, "### ▸ Miorine Card")
 }
 
 func assertSingleSendContains(t *testing.T, disc *fakeDiscord, wantSubstr string) {
@@ -1350,12 +1350,12 @@ func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, se
 			return jsonTestResponse(r, http.StatusOK, "", `{"id":"app-123","name":"aerial"}`), nil
 		case strings.HasSuffix(path, "/applications/app-123/emojis"):
 			return jsonTestResponse(r, http.StatusOK, "", `{"items":[
-				{"id":"e1","name":"ae_done"},
-				{"id":"e2","name":"ae_active"},
-				{"id":"e3","name":"ae_pr"},
-				{"id":"e4","name":"ae_deploy_v2"},
-				{"id":"e5","name":"ae_failed"},
-				{"id":"e6","name":"ae_queued"}
+				{"id":"e1","name":"ae_done_v2"},
+				{"id":"e2","name":"ae_active_v2"},
+				{"id":"e3","name":"ae_pr_v2"},
+				{"id":"e4","name":"ae_deploy_v3"},
+				{"id":"e5","name":"ae_failed_v2"},
+				{"id":"e6","name":"ae_queued_v2"}
 			]}`), nil
 		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.Contains(path, "/messages"):
 			bodyBytes, readErr := io.ReadAll(r.Body)
@@ -1383,7 +1383,7 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 		{
 			name:           "CustomEmojisResolved",
 			emojiRateLimit: false,
-			wantSubstrings: []string{"<:ae_done:e1> Step 1", "<:ae_active:e2> **Step 2**"},
+			wantSubstrings: []string{"<:ae_done_v2:e1> Step 1", "<:ae_active_v2:e2> **Step 2**"},
 		},
 		{
 			name:           "Emoji429FastUnicodeFallback",
@@ -1462,5 +1462,27 @@ func TestConsumer_ApplicationEmojiInjectionAnd429Fallback(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSessionClient_ApplicationErrors(t *testing.T) {
+	t.Parallel()
+
+	if _, err := (&sessionClient{}).Application("@me"); err == nil {
+		t.Error("expected error for nil discordgo session")
+	}
+
+	dg, err := discordgo.New("Bot test-token")
+	if err != nil {
+		t.Fatalf("discordgo.New: %v", err)
+	}
+	dg.Client = &http.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return jsonTestResponse(r, http.StatusOK, "", `{invalid`), nil
+		}),
+	}
+	sc := &sessionClient{Session: dg}
+	if _, err := sc.Application("@me"); err == nil {
+		t.Error("expected JSON unmarshal error from Application")
 	}
 }

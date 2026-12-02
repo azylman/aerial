@@ -79,7 +79,7 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 			listCalls.Add(1)
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"items": []map[string]string{
-					{"id": "1001", "name": "ae_done"},
+					{"id": "1001", "name": "ae_done_v2"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/1234567890/emojis"):
@@ -105,12 +105,12 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 
 	set := cache.Resolve(context.Background(), "aerial", sess)
 	require.NotNil(t, set)
-	assert.Equal(t, "<:ae_done:1001>", set.Glyph(BadgeDone))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v2:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued:"))
+	assert.Equal(t, "<:ae_done_v2:1001>", set.Glyph(BadgeDone))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeActive), "<:ae_active_v2:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr_v2:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v3:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v2:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v2:"))
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
 	assert.Equal(t, int32(5), createCalls.Load())
@@ -140,12 +140,12 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 			// Second list returns all 6 emojis created by a racing pod.
 			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
 				"items": []map[string]string{
-					{"id": "1", "name": "ae_done"},
-					{"id": "2", "name": "ae_active"},
-					{"id": "3", "name": "ae_pr"},
-					{"id": "4", "name": "ae_deploy_v2"},
-					{"id": "5", "name": "ae_failed"},
-					{"id": "6", "name": "ae_queued"},
+					{"id": "1", "name": "ae_done_v2"},
+					{"id": "2", "name": "ae_active_v2"},
+					{"id": "3", "name": "ae_pr_v2"},
+					{"id": "4", "name": "ae_deploy_v3"},
+					{"id": "5", "name": "ae_failed_v2"},
+					{"id": "6", "name": "ae_queued_v2"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/555/emojis"):
@@ -162,8 +162,8 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 
 	set := cache.Resolve(context.Background(), "bot-race", sess)
 	require.NotNil(t, set)
-	assert.Equal(t, "<:ae_done:1>", set.Glyph(BadgeDone))
-	assert.Equal(t, "<:ae_queued:6>", set.Glyph(BadgeQueued))
+	assert.Equal(t, "<:ae_done_v2:1>", set.Glyph(BadgeDone))
+	assert.Equal(t, "<:ae_queued_v2:6>", set.Glyph(BadgeQueued))
 	assert.Equal(t, int32(2), listCalls.Load())
 }
 
