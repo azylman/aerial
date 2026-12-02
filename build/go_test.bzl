@@ -1,6 +1,7 @@
 """Macro wrapping rules_go go_test to inject standard Aerial testdata fixtures."""
 
 load("@rules_go//go:def.bzl", _go_test = "go_test")
+load("//build:go_lint.bzl", "go_lint_test")
 
 def go_test(name, data = [], **kwargs):
     """Defines a Go test target with standard repository fixtures and testdata.
@@ -72,8 +73,25 @@ def go_test(name, data = [], **kwargs):
     if restate_env != None and "env" not in kwargs:
         kwargs["env"] = restate_env
 
+    vis = [v for v in kwargs.get("visibility", []) if v != "//visibility:private"]
+    if "//visibility:public" not in vis and "//:__pkg__" not in vis:
+        vis.append("//:__pkg__")
+    kwargs["visibility"] = vis
+
     _go_test(
         name = name,
         data = all_data,
         **kwargs
+    )
+
+    lint_targets = [":" + name]
+    for rule_name, rule_attrs in native.existing_rules().items():
+        if rule_attrs.get("kind") == "go_library":
+            lint_targets.append(":" + rule_name)
+
+    lint_pkg = "./" + pkg if pkg else "."
+    go_lint_test(
+        name = name + "_lint",
+        targets = lint_targets,
+        pkg = lint_pkg,
     )

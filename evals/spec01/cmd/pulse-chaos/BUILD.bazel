@@ -1,4 +1,5 @@
-load("@rules_go//go:def.bzl", "go_binary", "go_library")
+load("@rules_go//go:def.bzl", "go_binary")
+load("//build:go_library.bzl", "go_library")
 load("//build:go_test.bzl", "go_test")
 
 go_library(

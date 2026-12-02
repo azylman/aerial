@@ -39,11 +39,11 @@ jobs:
       - name: Run Bazel Tests & Coverage Gate
         run: |
           set -euo pipefail
-          sh_tests=$(bazel query "kind('sh_test rule', //...)")
+          sh_tests=$(bazel query "kind('sh_test rule', //...) - attr(tags, 'go-lint', //...)")
           # shellcheck disable=SC2086
           [ -n "$sh_tests" ] && bazel test $sh_tests
           rm -rf bazel-testlogs && cov_rc=0
-          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" //... || cov_rc=1
+          bazel coverage --keep_going --instrumentation_filter="^//(services|mcp|pkg|scripts|images|evals)[/:]" --test_tag_filters=-go-lint //... || cov_rc=1
           cov_files=$(find bazel-testlogs/ -name "coverage.dat")
           [ -n "$cov_files" ] || { echo "::error::No coverage files produced." >&2; exit 1; }
           # shellcheck disable=SC2086
@@ -77,26 +77,12 @@ jobs:
             [ -n "$bzl" ] && buildifier -mode=check -lint=warn $bzl
           fi
           if command -v gazelle >/dev/null 2>&1; then gazelle -mode=diff; else bazel run //:gazelle -- -mode=diff; fi
+          ./scripts/sync-go-deadcode-targets.sh --check
           for f in rules/*/*.md rules/*/*/*.md GEMINI.md AGENTS.md; do
             [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 23040 ] && { echo "::error::$f exceeds 23040 bytes" >&2; exit 1; }
           done
           bazel run //scripts/code-health -- -root "$PWD" -baseline "$PWD/.code-health-baseline.json"
-          GOTOOLCHAIN="${GOTOOLCHAIN:-go1.27.3}" golangci-lint run --concurrency 4 --allow-parallel-runners --config .golangci.yml ./... &
-          lint_pid=$!
-          dc_file=$(mktemp)
-          trap 'rm -f "$dc_file"' EXIT
-          deadcode -test -filter="^github\.com/azylman/aerial/" ./... >"$dc_file" &
-          dc_pid=$!
-          lint_rc=0
-          wait "$lint_pid" || lint_rc=$?
-          dc_rc=0
-          wait "$dc_pid" || dc_rc=$?
-          if [ -s "$dc_file" ]; then
-            dc=$(cat "$dc_file")
-            echo "::error::Unreachable code detected: $dc" >&2
-            dc_rc=1
-          fi
-          [ "$lint_rc" -eq 0 ] && [ "$dc_rc" -eq 0 ]
+          bazel test --keep_going --test_tag_filters=go-lint //...
 
   build-images:
     name: Build Container Images

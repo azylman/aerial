@@ -1,5 +1,9 @@
 exports_files(
     [
+        "go_deadcode_targets.bzl",
+        "go_library.bzl",
+        "go_lint.bzl",
+        "go_lint_tools.bzl",
         "go_test.bzl",
         "node_test.bzl",
         "oci.bzl",
