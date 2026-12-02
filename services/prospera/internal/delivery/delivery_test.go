@@ -281,7 +281,7 @@ func runVoicemailRecordingGuardCase(t *testing.T, tc voicemailRecordingGuardCase
 		BrainURL:              "http://brain.local",
 		WhisperURL:            "http://voice.local",
 		GeminiAPIKey:          "test-key",
-		GeminiFallbackModel:   "gemini-2.5-flash",
+		GeminiFallbackModel:   "gemini-3.5-flash-lite",
 		DefaultDiscordChannel: "prospera",
 	}
 
@@ -456,7 +456,7 @@ func runProcessVoicemailRecordingCase(t *testing.T, tc voicemailRecordingTestCas
 		BrainURL:              srv.URL,
 		WhisperURL:            srv.URL,
 		GeminiAPIKey:          "test-key",
-		GeminiFallbackModel:   "gemini-2.5-flash",
+		GeminiFallbackModel:   "gemini-3.5-flash-lite",
 		DefaultDiscordChannel: "prospera",
 	}
 
@@ -675,7 +675,7 @@ func runTranscriptionBranchCase(t *testing.T, tc transcriptionBranchTestCase) {
 	}
 	cfg := &config.Config{
 		GeminiAPIKey:        "test-key",
-		GeminiFallbackModel: "gemini-2.5-flash",
+		GeminiFallbackModel: "gemini-3.5-flash-lite",
 		WhisperURL:          whisperURL,
 	}
 	rep := NewReporter(fakes.StaticConfig{Cfg: cfg}, nil, &fakes.FakeTwilio{}, WithReporterHTTPClient(httpClient), WithReporterGeminiBaseURL(geminiBaseURL))
@@ -877,6 +877,28 @@ func TestNewReporter_TraceHeaders(t *testing.T) {
 				if v, ok := got[path]; !ok || v != "" {
 					t.Errorf("%s reached=%v traceparent=%q, want reached with no traceparent", path, ok, v)
 				}
+			}
+		})
+	}
+}
+
+func TestResolveRESTModel(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		cfg  *config.Config
+		want string
+	}{
+		{name: "nil config falls back to default", cfg: nil, want: "gemini-3.5-flash-lite"},
+		{name: "empty model falls back to default", cfg: &config.Config{}, want: "gemini-3.5-flash-lite"},
+		{name: "live model falls back to default", cfg: &config.Config{GeminiFallbackModel: "gemini-live-2.5-flash"}, want: "gemini-3.5-flash-lite"},
+		{name: "explicit non-live model is preserved", cfg: &config.Config{GeminiFallbackModel: "gemini-3.5-flash-lite"}, want: "gemini-3.5-flash-lite"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := resolveRESTModel(tc.cfg); got != tc.want {
+				t.Fatalf("resolveRESTModel() = %q, want %q", got, tc.want)
 			}
 		})
 	}

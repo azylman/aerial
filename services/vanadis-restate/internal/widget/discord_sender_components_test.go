@@ -266,8 +266,8 @@ func TestBuildStatusWidgetComponents_DeployingSapphireAndCustomEmojis(t *testing
 	assert.Contains(t, fullText, "<:ae_done:101>")
 	assert.Contains(t, fullText, "<:ae_deploy_v2:102>")
 	assert.Contains(t, fullText, "<:ae_pr:103>")
-	assert.Contains(t, fullText, "-# \u2800\u2800\u2800`eri` · starting")
-	assert.Contains(t, fullText, "-# \u2800\u2800\u2800`haro` · healthy")
+	assert.Contains(t, fullText, "-# `eri` · starting")
+	assert.Contains(t, fullText, "-# `haro` · healthy")
 }
 
 func TestAccentColorAndStatusBadgeTable(t *testing.T) {
