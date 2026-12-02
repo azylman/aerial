@@ -1,4 +1,6 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@console_ui_npm//:defs.bzl", "npm_link_all_packages")
+load("@console_ui_npm//services/console/ui:@playwright/test/package_json.bzl", playwright_bin = "bin")
 load("@console_ui_npm//services/console/ui:typescript/package_json.bzl", tsc_bin = "bin")
 load("@console_ui_npm//services/console/ui:vite/package_json.bzl", vite_bin = "bin")
 load("@console_ui_npm//services/console/ui:vitest/package_json.bzl", vitest_bin = "bin")
@@ -18,13 +20,19 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
+js_library(
+    name = "ui_srcs_js",
+    srcs = [":ui_srcs"],
+    data = [":ui_srcs"],
+)
+
 tsc_bin.tsc_test(
     name = "typecheck_test",
     args = ["--noEmit"],
     chdir = package_name(),
     data = [
         ":node_modules",
-        ":ui_srcs",
+        ":ui_srcs_js",
         "//web/theme:theme_js",
     ],
 )
@@ -39,7 +47,7 @@ tsc_bin.tsc_test(
     chdir = package_name(),
     data = [
         ":node_modules",
-        ":ui_srcs",
+        ":ui_srcs_js",
         "//web/theme:theme_js",
     ],
 )
@@ -53,7 +61,7 @@ vitest_bin.vitest_test(
     chdir = package_name(),
     data = [
         ":node_modules",
-        ":ui_srcs",
+        ":ui_srcs_js",
         "//web/theme:theme_js",
     ],
 )
@@ -62,11 +70,30 @@ vite_bin.vite(
     name = "dist",
     srcs = [
         ":node_modules",
-        ":ui_srcs",
+        ":ui_srcs_js",
         "//web/theme:theme_js",
     ],
     args = ["build"],
     chdir = package_name(),
     out_dirs = ["dist"],
     visibility = ["//visibility:public"],
+)
+
+playwright_bin.playwright_test(
+    name = "e2e_test",
+    args = ["test"],
+    chdir = package_name(),
+    data = [
+        ":dist",
+        ":node_modules",
+        ":ui_srcs_js",
+        "//services/console",
+        "//services/console/static:static_js",
+        "//web/theme:theme_js",
+    ],
+    env = {
+        "CONSOLE_E2E_BIN": "$(rootpath //services/console:console)",
+        "PLAYWRIGHT_CHROME_PATH": "/usr/bin/google-chrome",
+    },
+    tags = ["requires-chrome"],
 )
