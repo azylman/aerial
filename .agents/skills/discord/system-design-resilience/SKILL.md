@@ -17,6 +17,13 @@ description: >-
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
+## Decide Before Coding
+
+Record both answers in the design document before writing code:
+
+1. **Is a Restate runtime provisioned?** Check the whole environment: process variables, `.env` and other config files, compose or deployment manifests, and the task text. A list of variables that processes receive, in a task or README, does not by itself rule out a runtime configured elsewhere. If Restate endpoints are present, use Restate (section 1) and read them from configuration; "the requirements do not mention it" is not a reason to skip it. Using it includes registering the worker deployment (runtime checklist section 2): unregistered services never run. If an explicit requirement forbids it, say so and follow the requirement.
+2. **Who consumes each stream?** If the service is asked to react to events on a stream, a named durable consumer on that stream must drive the reaction. Publishing to the stream while creating the follow-up work directly from database writes leaves it with no consumer (runtime checklist section 4). Restate does not change this: a JetStream bridge consumes and forwards to Restate ingress.
+
 ## On-Demand Reference Runbooks
 
 Load only the reference matching the subsystem you are designing or modifying:
@@ -135,6 +142,8 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | "Running the Restate worker inside the same process/deployment as the HTTP API server is simpler." | On deploys, `RestateDeployment` keeps old worker revisions alive to gracefully drain pinned in-flight invocations. Co-locating HTTP ingress with the Restate worker stalls stateless rollouts, serves mixed HTTP versions during drains, or kills draining work. Split them into separate processes/deployments communicating over Restate ingress. |
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
 | "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
+| "The processes are only promised database and broker variables, so the Restate settings in the environment are not for us." | A partial variable list is not a prohibition. Check what is actually configured and reachable; when Restate is provisioned, build on it and register the worker. |
+| "Delivery rows are written in the same transaction as the state change, so nothing needs to consume the stream." | When the task is to react to stream events, this ignores events from other producers and leaves poison-message handling absent. Consume with a named durable consumer. |
 | "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
 | "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
 | "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |

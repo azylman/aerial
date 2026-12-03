@@ -21,6 +21,14 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Persist deadlines and next-attempt times as absolute timestamps in durable storage; never rely on in-memory timers alone. Timer wake-ups are only a latency optimization over a durable scan.
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
+- Also test the case where the killed process is **not** restarted and a sibling replica is running: new and in-flight work must still finish. An entity stuck in its initial state means nothing picked the work up; trace which component was supposed to, rather than lengthening timeouts.
+
+**Restate registration and replica loss.** Restate calls workers at the URI registered for a deployment, so a healthy sibling helps only if that URI reaches it.
+
+- Under a `RestateDeployment`, the operator manages registration; do not add self-registration.
+- Without an operator, make registration an explicit startup step against the admin API (e.g. `RESTATE_ADMIN_URL`), retry while the runtime is unavailable, and report ready only once the services are registered. Re-running it for an unchanged revision must be harmless.
+- Each code revision gets its own URI, shared only by replicas of that revision (a load balancer or service name). Never repoint or force-overwrite an older revision's URI during a rollout: its pinned invocations still need the old code. If registration is rejected because handlers changed, deploy at a new URI. Forced re-registration is for disposable development environments only.
+- A URI naming a single process is a single point of failure. If no shared address is available, state that limitation in the design document and test what happens when the registered process dies.
 
 ## 3. Error classification matrix for outbound delivery
 
@@ -53,6 +61,9 @@ Every message must reach exactly one settlement, on every path including panics 
 - Outbound I/O never runs while a DB transaction or key lock is held.
 - Outbox/dispatch workers (**only when no Restate runtime is provisioned**; when Restate is provisioned, offload outbound I/O to a stateless `Service` via `ServiceSend` instead of DB claim loops): claim batches with `FOR UPDATE SKIP LOCKED` and deliver concurrently with a bounded worker pool; a slow or failing receiver must only delay its own rows (per-row `next_attempt_at`, not a shared sleep).
 - A bounded pool alone does not isolate: a few hung receivers fill every slot. In DB or broker dispatchers, enforce a **small in-flight cap per tenant and per destination** (e.g. 2-4) when claiming, keep the global pool far larger than that cap times the number of slow tenants you expect, and claim only what can start immediately.
+- Do the capacity arithmetic: slow destinations can hold up to (their number) x (per-destination cap) x (independent delivery kinds sharing the pool) slots. The pool must exceed that with clear headroom, or a healthy request waits for a timeout. Count a tenant's different URLs separately, and raise the assumed number of slow destinations above what you expect.
+- Apply the caps inside the claim selection, so rows for saturated destinations are skipped instead of filling the batch ahead of healthy ones. Wake the dispatcher when new work is committed or a slot frees.
+- A serial consumer (`PullMaxMessages(1)`) must only record or hand off work; performing outbound I/O in its handler puts every tenant behind the slowest one.
 - Never wait for a whole claimed batch to finish before claiming again; refill each slot as it frees. Keep the idle poll interval well under the latency target.
 - Apply the same rule to every stage (consumer fan-out, relay, dispatcher), not only the final HTTP call.
 - Preserve per-entity ordering only where required (e.g. status snapshots per release), by keying ordering on that entity rather than globally.
