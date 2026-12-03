@@ -22,5 +22,9 @@ All database schema modifications across `aerial` and `aerial-sidecars` use decl
   ./scripts/verify.sh --staged
   go test -race ./services/eri/pkg/db/...
   ```
-- `./scripts/verify.sh --staged` automatically validates `checkNoImperativeDDL` (run through `scripts/code-health`) and verifies migration directory checksums via `atlas migrate validate`.
+- `./scripts/verify.sh --staged` runs `checkNoImperativeDDL` (through `scripts/code-health`) but does **not** check migration checksums. `atlas-diff.sh` runs `atlas migrate validate` after generating a diff; if you edit a migration `.sql` file afterwards, rerun `atlas migrate hash` (above), then validate it yourself against a throwaway PostgreSQL 19 + pgvector dev database (never production):
+  ```bash
+  (cd services/eri && atlas migrate validate --env local --var dev_url="$ATLAS_DEV_URL")
+  ```
+- Commit `schema.sql`, the new migration file, and `migrations/atlas.sum` together.
 - Cluster-wide schema rollout executes automatically via the standalone `db-migrate` Kubernetes `Job` (`k8s/core-services.yaml`) whenever `TAG_AERIAL_MIGRATOR` or `TAG_AERIAL_SIDECAR_MIGRATOR` updates.
