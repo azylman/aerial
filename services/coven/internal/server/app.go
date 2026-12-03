@@ -18,6 +18,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
 	restateserver "github.com/restatedev/sdk-go/server"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -27,6 +28,8 @@ import (
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
+
+const errDomain = "coven.server"
 
 var newCovenBusFn = func(ctx context.Context, busURL string) (pubsub.Bus, error) {
 	return pubsub.NewJetStreamBus(ctx, busURL)
@@ -269,7 +272,7 @@ func startRestateServer(ctx context.Context, cfg *config.Config, thread *CovenTh
 	restateSrv := NewRestateServer(thread, dreamer)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("create restate handler: %w", err)
+		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "create restate handler")
 	}
 
 	restatePort := strings.TrimSpace(cfg.RestatePort)
@@ -428,7 +431,7 @@ func shutdownCovenServers(ctx context.Context, httpServer, restateHTTPServer *ht
 // RunApp bootstraps the coven MCP HTTP server with graceful shutdown.
 func RunApp(ctx context.Context, cfg *config.Config) error {
 	if cfg == nil {
-		return fmt.Errorf("app: config cannot be nil")
+		return oops.In(errDomain).Errorf("app: config cannot be nil")
 	}
 	if err := validateRestateIngress(cfg.RestateIngressURL); err != nil {
 		return err

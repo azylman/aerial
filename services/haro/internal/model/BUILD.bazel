@@ -13,6 +13,7 @@ go_library(
         "//pkg/agent",
         "//pkg/eriwire",
         "@com_github_robfig_cron_v3//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -23,4 +24,8 @@ go_test(
         "model_test.go",
     ],
     embed = [":model"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

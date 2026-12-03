@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -123,7 +124,7 @@ Requirements:
 func ExtractThreadFacts(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, threadID string, agent ...string) error {
 	trimmed := strings.TrimSpace(threadID)
 	if s == nil || llmFunc == nil || trimmed == "" {
-		return errors.New("extract thread facts: invalid arguments (nil s, nil llmFunc, or empty threadID)")
+		return oops.In(errDomain).New("extract thread facts: invalid arguments (nil s, nil llmFunc, or empty threadID)")
 	}
 	targetAgent := ""
 	if len(agent) > 0 {
@@ -278,7 +279,7 @@ func resolveThreadTurnWatermark(ctx context.Context, s store.Store, threadID str
 		var err error
 		maxRowID, err = s.GetMaxMessageRowID(ctx, threadID, agent...)
 		if err != nil {
-			return 0, fmt.Errorf("failed to get max message rowid for thread %s: %w", threadID, err)
+			return 0, oops.In(errDomain).With("thread_id", threadID).Wrapf(err, "failed to get max message rowid for thread %s", threadID)
 		}
 	}
 	return maxRowID, nil
@@ -287,12 +288,12 @@ func resolveThreadTurnWatermark(ctx context.Context, s store.Store, threadID str
 func buildFactExtractionPrompt(ctx context.Context, s store.Store, threadID, transcript string, agent ...string) (string, error) {
 	priorSummary, priorTurns, ctxErr := s.GetThreadContextBeforeWatermark(ctx, threadID, 2, agent...)
 	if ctxErr != nil {
-		return "", fmt.Errorf("failed to get thread context before watermark: %w", ctxErr)
+		return "", oops.In(errDomain).Wrapf(ctxErr, "failed to get thread context before watermark")
 	}
 
 	retrievedFacts, toolCalls, trajErr := s.GetThreadTrajectoryContext(ctx, threadID, agent...)
 	if trajErr != nil {
-		return "", fmt.Errorf("failed to get thread trajectory context: %w", trajErr)
+		return "", oops.In(errDomain).Wrapf(trajErr, "failed to get thread trajectory context")
 	}
 	loadedSkills := store.ExtractLoadedSkillsFromCalls(toolCalls)
 
@@ -352,7 +353,7 @@ func reinforceExtractedFactIDs(ctx context.Context, s store.Store, ids []int64) 
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("failed to reinforce trajectory fact %d: %w", rid, err)
+			return oops.In(errDomain).With("fact_id", rid).Wrapf(err, "failed to reinforce trajectory fact %d", rid)
 		}
 		RecordFactStored("reinforced")
 	}
@@ -369,11 +370,11 @@ func stageSingleProceduralCandidate(ctx context.Context, s store.Store, client s
 	emb, err := client.GenerateEmbedding(ctx, FormatProceduralCandidateEmbeddingText(item), false, 1)
 	if err != nil {
 		slog.WarnContext(ctx, "[Memory] failed to generate embedding for procedural candidate", "trigger", item.Trigger, "error", err)
-		return pendingExisting, fmt.Errorf("failed to generate embedding for candidate %q: %w", item.Trigger, err)
+		return pendingExisting, oops.In(errDomain).Wrapf(err, "failed to generate embedding for candidate %q", item.Trigger)
 	}
 	if len(emb) != store.ExpectedEmbeddingDim {
 		slog.WarnContext(ctx, "[Memory] procedural candidate embedding dimension mismatch", "got", len(emb), "want", store.ExpectedEmbeddingDim)
-		return pendingExisting, fmt.Errorf("procedural candidate embedding dimension mismatch: got %d, want %d", len(emb), store.ExpectedEmbeddingDim)
+		return pendingExisting, oops.In(errDomain).Errorf("procedural candidate embedding dimension mismatch: got %d, want %d", len(emb), store.ExpectedEmbeddingDim)
 	}
 
 	trimmedLoadedSkill := strings.TrimSpace(item.LoadedSkill)
@@ -415,7 +416,7 @@ func stageSingleProceduralCandidate(ctx context.Context, s store.Store, client s
 	newID, err := s.InsertProceduralCandidate(ctx, cand)
 	if err != nil {
 		slog.WarnContext(ctx, "[Memory] failed to insert procedural candidate", "trigger", cand.Trigger, "error", err)
-		return pendingExisting, fmt.Errorf("failed to insert procedural candidate %q: %w", cand.Trigger, err)
+		return pendingExisting, oops.In(errDomain).Wrapf(err, "failed to insert procedural candidate %q", cand.Trigger)
 	}
 	cand.ID = newID
 	return append(pendingExisting, cand), nil
@@ -432,7 +433,7 @@ func stageProceduralCandidates(ctx context.Context, s store.Store, client store.
 	pendingExisting, err := s.GetPendingProceduralCandidates(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "[Memory] failed to get pending procedural candidates", "error", err)
-		return fmt.Errorf("failed to get pending procedural candidates: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to get pending procedural candidates")
 	}
 
 	for _, item := range procCandidates {
@@ -451,13 +452,13 @@ func handleEmptyUnextractedTurns(ctx context.Context, s store.Store, threadID st
 	}
 	maxRowID, maxErr := s.GetMaxMessageRowID(ctx, threadID, agent...)
 	if maxErr != nil {
-		return fmt.Errorf("failed to get max message rowid for thread %s: %w", threadID, maxErr)
+		return oops.In(errDomain).With("thread_id", threadID).Wrapf(maxErr, "failed to get max message rowid for thread %s", threadID)
 	}
 	if maxRowID <= 0 {
 		return nil
 	}
 	if err := s.UpdateConversationFactWatermark(ctx, threadID, maxRowID, agent...); err != nil {
-		return fmt.Errorf("failed to update conversation fact watermark for empty turns: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update conversation fact watermark for empty turns")
 	}
 	return nil
 }
@@ -500,7 +501,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 	if strings.TrimSpace(transcript) == "" {
 		slog.InfoContext(ctx, "[Memory] empty extractable turns, marking watermark", "thread_id", threadID)
 		if err := s.UpdateConversationFactWatermark(ctx, threadID, maxRowID, agent); err != nil {
-			return "", false, fmt.Errorf("failed to update conversation fact watermark for empty transcript: %w", err)
+			return "", false, oops.In(errDomain).Wrapf(err, "failed to update conversation fact watermark for empty transcript")
 		}
 		return "", true, nil
 	}
@@ -515,7 +516,7 @@ func prepareTurnBatchPrompt(ctx context.Context, s store.Store, threadID string,
 func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string, batchSize int) (extractBatch, error) {
 	watermark, _, err := s.GetConversationFactWatermark(ctx, threadID, agent)
 	if err != nil {
-		return extractBatch{}, fmt.Errorf("failed to get conversation fact watermark: %w", err)
+		return extractBatch{}, oops.In(errDomain).Wrapf(err, "failed to get conversation fact watermark")
 	}
 	turns, nextBatchSize, err := fetchUnextractedTurnsWithRetry(ctx, s, threadID, agent, batchSize, trace.SpanFromContext(ctx))
 	if err != nil {
@@ -549,7 +550,7 @@ func loadExtractBatch(ctx context.Context, s store.Store, threadID, agent string
 func callExtractLLM(ctx context.Context, llmFunc LLMClientFunc, prompt string) (extractAnswer, error) {
 	resp, err := llmFunc(ctx, prompt)
 	if err != nil {
-		return extractAnswer{}, fmt.Errorf("LLM fact extraction call failed: %w", err)
+		return extractAnswer{}, oops.In(errDomain).Wrapf(err, "LLM fact extraction call failed")
 	}
 	return validateExtractAnswer(resp), nil
 }
@@ -574,10 +575,10 @@ func applyExtractedPayload(ctx context.Context, s store.Store, client store.Olla
 		}
 	}
 	if err := stageProceduralCandidates(ctx, s, client, threadID, payload.ProceduralCandidates, agent); err != nil {
-		return fmt.Errorf("failed to stage procedural candidates: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to stage procedural candidates")
 	}
 	if err := s.UpdateConversationFactWatermark(ctx, threadID, maxRowID, agent); err != nil {
-		return fmt.Errorf("failed to update conversation fact watermark: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update conversation fact watermark")
 	}
 	return nil
 }
@@ -599,7 +600,7 @@ func fetchUnextractedTurnsWithRetry(ctx context.Context, s store.Store, threadID
 			return nil, newBatch, nil
 		}
 		span.SetStatus(codes.Error, "get unextracted turns failed")
-		return nil, 0, fmt.Errorf("failed to get unextracted turns for thread %s: %w", threadID, err)
+		return nil, 0, oops.In(errDomain).With("thread_id", threadID).Wrapf(err, "failed to get unextracted turns for thread %s", threadID)
 	}
 	return turns, batchSize, nil
 }
@@ -609,11 +610,11 @@ func fetchUnextractedTurnsWithRetry(ctx context.Context, s store.Store, threadID
 // an error to its caller instead of tracking attempts.
 func processThreadFacts(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, threadID string, agent ...string) error {
 	if s == nil {
-		return fmt.Errorf("database is nil")
+		return oops.In(errDomain).Errorf("database is nil")
 	}
 	trimmed := strings.TrimSpace(threadID)
 	if trimmed == "" {
-		return fmt.Errorf("threadID cannot be empty")
+		return oops.In(errDomain).Errorf("threadID cannot be empty")
 	}
 
 	targetAgent := ""
@@ -647,7 +648,7 @@ func processThreadFacts(ctx context.Context, s store.Store, client store.OllamaC
 		keyCtx := withLLMKey(ctx, extractLLMKey(targetAgent, trimmed, batch.Watermark, 0))
 		ans, err := callExtractLLM(keyCtx, llmFunc, batch.Prompt)
 		if err == nil && ans.Rejected != "" {
-			err = fmt.Errorf("failed to parse extracted facts JSON: %s", ans.Rejected)
+			err = oops.In(errDomain).Errorf("failed to parse extracted facts JSON: %s", ans.Rejected)
 		}
 		if err == nil {
 			err = applyExtractedPayload(keyCtx, s, client, llmFunc, trimmed, targetAgent, ans.Payload, batch.MaxRowID)
@@ -717,12 +718,12 @@ func formatExtractableTurns(turns []store.Message) string {
 func parseFactsJSON(raw string) (*ExtractedFactsPayload, error) {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {
-		return nil, fmt.Errorf("empty raw facts payload")
+		return nil, oops.In(errDomain).Errorf("empty raw facts payload")
 	}
 
 	firstBrace := strings.Index(clean, "{")
 	if firstBrace == -1 {
-		return nil, fmt.Errorf("no json object found in raw output")
+		return nil, oops.In(errDomain).Errorf("no json object found in raw output")
 	}
 
 	var payload ExtractedFactsPayload
@@ -959,7 +960,7 @@ func buildConsolidationPrompt(clique []store.ScoredFactWithEmbedding) string {
 // Runs up to MaxConsolidationPasses passes until convergence.
 func ConsolidateFactClusters(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc) (int, error) {
 	if s == nil || client == nil || llmFunc == nil {
-		return 0, fmt.Errorf("nil s, ollama client, or llmFunc")
+		return 0, oops.In(errDomain).Errorf("nil s, ollama client, or llmFunc")
 	}
 
 	watermarkFactID, _, err := s.GetConversationFactWatermark(ctx, DreamingWatermarkThreadID)
@@ -976,7 +977,7 @@ func ConsolidateFactClusters(ctx context.Context, s store.Store, client store.Ol
 	for range MaxConsolidationPasses {
 		allFacts, err := s.GetAllFactsWithEmbeddings(ctx)
 		if err != nil {
-			return totalConsolidated, fmt.Errorf("failed to get facts with embeddings: %w", err)
+			return totalConsolidated, oops.In(errDomain).Wrapf(err, "failed to get facts with embeddings")
 		}
 		maxFactID = maxFactIDFromSlice(allFacts, maxFactID)
 		if len(allFacts) == 0 {
@@ -1175,7 +1176,7 @@ func consolidateSingleFactClique(ctx context.Context, s store.Store, client stor
 		}
 
 		if len(insertedIDs) == 0 {
-			return errors.New("no consolidated facts inserted")
+			return oops.In(errDomain).New("no consolidated facts inserted")
 		}
 
 		if failed := deleteConsolidatedSources(wCtx, txStore, clique); failed {

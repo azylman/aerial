@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 )
 
@@ -37,14 +40,11 @@ func TestNewDB(t *testing.T) {
 			var n int
 			err := db.QueryRowContext(context.Background(), `SELECT COUNT(*) FROM cron_schedules`).Scan(&n)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("query err = %v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "query err")
 				return
 			}
-			if err != nil || n != 0 {
-				t.Fatalf("SELECT COUNT(*) FROM cron_schedules = (%d, %v), want (0, nil)", n, err)
-			}
+			require.NoError(t, err, "SELECT COUNT(*) FROM cron_schedules")
+			require.Equal(t, 0, n, "SELECT COUNT(*) FROM cron_schedules")
 		})
 	}
 }
@@ -75,12 +75,8 @@ func TestOpenDB(t *testing.T) {
 			t.Parallel()
 			rec := &fatalRecorder{TB: t}
 			db := openDB(rec, tc.dsn)
-			if (db == nil) != tc.wantNil {
-				t.Errorf("openDB returned db=%v, wantNil=%v", db, tc.wantNil)
-			}
-			if !strings.HasPrefix(rec.fatal, tc.wantFatal) {
-				t.Errorf("Fatalf message = %q, want prefix %q", rec.fatal, tc.wantFatal)
-			}
+			assert.Equal(t, tc.wantNil, db == nil, "openDB returned db=%v, wantNil=%v", db, tc.wantNil)
+			assert.True(t, strings.HasPrefix(rec.fatal, tc.wantFatal), "Fatalf message = %q, want prefix %q", rec.fatal, tc.wantFatal)
 		})
 	}
 }

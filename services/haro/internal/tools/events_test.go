@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -36,9 +38,7 @@ func TestGetMapString(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := getMapString(tc.args, tc.keys...); got != tc.want {
-				t.Errorf("getMapString() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, getMapString(tc.args, tc.keys...), "getMapString()")
 		})
 	}
 }
@@ -67,11 +67,9 @@ func TestGetMapBool(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			valPtr, found := getMapBool(tc.args, tc.key)
-			if found != tc.wantFound {
-				t.Fatalf("getMapBool() found = %v, want %v", found, tc.wantFound)
-			}
-			if found && (valPtr == nil || *valPtr != tc.wantVal) {
-				t.Errorf("getMapBool() val = %v, want %v", valPtr, tc.wantVal)
+			require.Equal(t, tc.wantFound, found, "getMapBool() found")
+			if found && assert.NotNil(t, valPtr, "getMapBool() val") {
+				assert.Equal(t, tc.wantVal, *valPtr, "getMapBool() val")
 			}
 		})
 	}
@@ -189,27 +187,24 @@ func TestHandleWatchEvent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := HandleWatchEvent(ctx, db, tc.args, tc.extraSources...)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleWatchEvent() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "HandleWatchEvent()")
+			} else {
+				require.NoError(t, err, "HandleWatchEvent()")
 			}
 			if tc.wantNoTarget != "" {
 				var count int
-				if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM event_triggers WHERE target = $1", tc.wantNoTarget).Scan(&count); err != nil {
-					t.Fatalf("failed to count event triggers: %v", err)
-				}
-				if count != 0 {
-					t.Errorf("event triggers for %q = %d, want 0 after race cleanup", tc.wantNoTarget, count)
-				}
+				require.NoError(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM event_triggers WHERE target = $1", tc.wantNoTarget).Scan(&count), "failed to count event triggers")
+				assert.Zero(t, count, "event triggers for %q, want 0 after race cleanup", tc.wantNoTarget)
 			}
 			if tc.wantErr {
 				return
 			}
-			if res == nil || len(res.Content) == 0 {
-				t.Fatalf("expected non-empty CallToolResult")
-			}
+			require.NotNil(t, res, "expected non-empty CallToolResult")
+			require.NotEmpty(t, res.Content, "expected non-empty CallToolResult")
 			txt, isTxt := res.Content[0].(*mcp.TextContent)
-			if tc.wantPersistent && (!isTxt || !strings.Contains(txt.Text, `"persistent":true`)) {
-				t.Errorf("expected persistent:true in output, got %v", res.Content[0])
+			if tc.wantPersistent && assert.True(t, isTxt, "expected text content, got %v", res.Content[0]) {
+				assert.Contains(t, txt.Text, `"persistent":true`, "expected persistent:true in output")
 			}
 		})
 	}
@@ -218,9 +213,7 @@ func TestHandleWatchEvent(t *testing.T) {
 func seedWatchTriggers(ctx context.Context, t *testing.T, db *sql.DB, triggers ...model.EventTrigger) {
 	t.Helper()
 	for _, trig := range triggers {
-		if err := store.InsertEventTrigger(ctx, db, trig); err != nil {
-			t.Fatalf("InsertEventTrigger(%s) err = %v", trig.ID, err)
-		}
+		require.NoError(t, store.InsertEventTrigger(ctx, db, trig), "InsertEventTrigger(%s)", trig.ID)
 	}
 }
 
@@ -244,26 +237,17 @@ func TestHandleListEventWatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := HandleListEventWatches(ctx, db, tc.args)
-			if err != nil {
-				t.Fatalf("HandleListEventWatches failed: %v", err)
-			}
-			if res == nil || len(res.Content) == 0 {
-				t.Fatalf("expected non-empty CallToolResult")
-			}
+			require.NoError(t, err, "HandleListEventWatches")
+			require.NotNil(t, res, "expected non-empty CallToolResult")
+			require.NotEmpty(t, res.Content, "expected non-empty CallToolResult")
 			text, ok := res.Content[0].(*mcp.TextContent)
-			if !ok {
-				t.Fatalf("expected *mcp.TextContent")
-			}
+			require.True(t, ok, "expected *mcp.TextContent")
 			var out struct {
 				EventWatches []model.EventTrigger `json:"event_watches"`
 				Count        int                  `json:"count"`
 			}
-			if err := json.Unmarshal([]byte(text.Text), &out); err != nil {
-				t.Fatalf("failed to unmarshal output: %v", err)
-			}
-			if len(out.EventWatches) != tc.wantCount {
-				t.Errorf("got %d event watches, want %d", len(out.EventWatches), tc.wantCount)
-			}
+			require.NoError(t, json.Unmarshal([]byte(text.Text), &out), "failed to unmarshal output")
+			assert.Len(t, out.EventWatches, tc.wantCount, "event watches")
 		})
 	}
 }
@@ -290,12 +274,13 @@ func TestHandleCancelEventWatch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := HandleCancelEventWatch(ctx, db, tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleCancelEventWatch err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "HandleCancelEventWatch")
+				return
 			}
-			if !tc.wantErr && (res == nil || len(res.Content) == 0) {
-				t.Fatalf("expected non-empty CallToolResult")
-			}
+			require.NoError(t, err, "HandleCancelEventWatch")
+			require.NotNil(t, res, "expected non-empty CallToolResult")
+			require.NotEmpty(t, res.Content, "expected non-empty CallToolResult")
 		})
 	}
 }
@@ -343,13 +328,9 @@ func TestArgs_ToMap_Table(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if len(tc.got) != len(tc.want) {
-				t.Fatalf("ToMap() = %v (len %d), want %d entries", tc.got, len(tc.got), len(tc.want))
-			}
+			require.Len(t, tc.got, len(tc.want), "ToMap() = %v", tc.got)
 			for k, want := range tc.want {
-				if got := tc.got[k]; got != want {
-					t.Errorf("ToMap()[%q] = %v, want %v", k, got, want)
-				}
+				assert.Equal(t, want, tc.got[k], "ToMap()[%q]", k)
 			}
 		})
 	}
@@ -410,17 +391,15 @@ func TestHeartbeatTools_HandleScheduleHeartbeat(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := HandleScheduleHeartbeat(ctx, db, tc.defaultTZ, tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleScheduleHeartbeat() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if !tc.wantErr {
-				if res == nil || len(res.Content) == 0 {
-					t.Fatalf("expected non-empty CallToolResult content")
-				}
+			if tc.wantErr {
+				require.Error(t, err, "HandleScheduleHeartbeat()")
+			} else {
+				require.NoError(t, err, "HandleScheduleHeartbeat()")
+				require.NotNil(t, res, "expected non-empty CallToolResult content")
+				require.NotEmpty(t, res.Content, "expected non-empty CallToolResult content")
 				textContent, ok := res.Content[0].(*mcp.TextContent)
-				if !ok || textContent.Text == "" {
-					t.Fatalf("expected TextContent, got %+v", res.Content[0])
-				}
+				require.True(t, ok, "expected TextContent, got %+v", res.Content[0])
+				require.NotEmpty(t, textContent.Text, "expected TextContent, got %+v", res.Content[0])
 			}
 		})
 	}
@@ -437,28 +416,18 @@ func TestHeartbeatTools_HandleUpdateHeartbeat(t *testing.T) {
 		"prompt":     "Original Prompt",
 		"effort":     "low",
 	})
-	if err != nil {
-		t.Fatalf("failed to seed heartbeat: %v", err)
-	}
+	require.NoError(t, err, "failed to seed heartbeat")
 	var seedMap map[string]any
 	tc, ok := seedRes.Content[0].(*mcp.TextContent)
-	if !ok {
-		t.Fatalf("seed result content is %T, want *mcp.TextContent", seedRes.Content[0])
-	}
-	if err := json.Unmarshal([]byte(tc.Text), &seedMap); err != nil {
-		t.Fatalf("unmarshal seed map failed: %v", err)
-	}
+	require.True(t, ok, "seed result content is %T, want *mcp.TextContent", seedRes.Content[0])
+	require.NoError(t, json.Unmarshal([]byte(tc.Text), &seedMap), "unmarshal seed map")
 	hbID, ok := seedMap["schedule_id"].(string)
-	if !ok {
-		t.Fatalf("schedule_id is %T, want string", seedMap["schedule_id"])
-	}
+	require.True(t, ok, "schedule_id is %T, want string", seedMap["schedule_id"])
 
 	// Seed a heartbeat with a stored cron expression that no longer parses,
 	// bypassing tool validation via direct insert.
 	badCronHB := model.HeartbeatSchedule{ID: "hb-bad-cron", TargetID: "1562847268833337377", CronExpr: "bad cron", Prompt: "p", Timezone: "UTC", Effort: "low", NextRunAt: time.Now().UTC(), Enabled: true, CreatedAt: time.Now().UTC()}
-	if err := store.InsertHeartbeatSchedule(ctx, db, badCronHB); err != nil {
-		t.Fatalf("failed to seed bad-cron heartbeat: %v", err)
-	}
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, badCronHB), "failed to seed bad-cron heartbeat")
 
 	tests := []struct {
 		name    string
@@ -499,13 +468,12 @@ func TestHeartbeatTools_HandleUpdateHeartbeat(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := HandleUpdateHeartbeat(ctx, db, tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleUpdateHeartbeat() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if !tc.wantErr {
-				if res == nil || len(res.Content) == 0 {
-					t.Fatalf("expected non-empty CallToolResult content")
-				}
+			if tc.wantErr {
+				require.Error(t, err, "HandleUpdateHeartbeat()")
+			} else {
+				require.NoError(t, err, "HandleUpdateHeartbeat()")
+				require.NotNil(t, res, "expected non-empty CallToolResult content")
+				require.NotEmpty(t, res.Content, "expected non-empty CallToolResult content")
 			}
 		})
 	}
@@ -530,26 +498,17 @@ func TestHeartbeatTools_RestateArming(t *testing.T) {
 		"cron_expr":  "*/15 * * * *",
 		"prompt":     "Check heartbeat restate",
 	}, srv.URL)
-	if err != nil || res == nil {
-		t.Fatalf("HandleScheduleHeartbeat error: %v", err)
-	}
+	require.NoError(t, err, "HandleScheduleHeartbeat")
+	require.NotNil(t, res, "HandleScheduleHeartbeat result")
 
 	var parsed map[string]any
 	txtContent, ok := res.Content[0].(*mcp.TextContent)
-	if !ok {
-		t.Fatal("expected *mcp.TextContent")
-	}
-	if uErr := json.Unmarshal([]byte(txtContent.Text), &parsed); uErr != nil {
-		t.Fatalf("unmarshal text content: %v", uErr)
-	}
+	require.True(t, ok, "expected *mcp.TextContent")
+	require.NoError(t, json.Unmarshal([]byte(txtContent.Text), &parsed), "unmarshal text content")
 	hbID, ok := parsed["schedule_id"].(string)
-	if !ok {
-		t.Fatal("expected schedule_id to be string")
-	}
+	require.True(t, ok, "expected schedule_id to be string")
 	nextRunAt, ok := parsed["next_run_at"].(string)
-	if !ok {
-		t.Fatal("expected next_run_at to be string")
-	}
+	require.True(t, ok, "expected next_run_at to be string")
 
 	// 2. Update heartbeat enabled=true with restateIngressURL
 	_, err = HandleUpdateHeartbeat(ctx, db, map[string]any{
@@ -557,18 +516,14 @@ func TestHeartbeatTools_RestateArming(t *testing.T) {
 		"prompt":  "Updated heartbeat",
 		"enabled": true,
 	}, srv.URL)
-	if err != nil {
-		t.Fatalf("HandleUpdateHeartbeat error: %v", err)
-	}
+	require.NoError(t, err, "HandleUpdateHeartbeat")
 
 	// 3. Update heartbeat enabled=false with restateIngressURL
 	_, err = HandleUpdateHeartbeat(ctx, db, map[string]any{
 		"id":      hbID,
 		"enabled": false,
 	}, srv.URL)
-	if err != nil {
-		t.Fatalf("HandleUpdateHeartbeat error: %v", err)
-	}
+	require.NoError(t, err, "HandleUpdateHeartbeat")
 
 	tick := utcTick(t, nextRunAt)
 	want := []string{
@@ -576,7 +531,5 @@ func TestHeartbeatTools_RestateArming(t *testing.T) {
 		"/HaroSchedule/" + hbID + "/Arm/send key=haro:arm:heartbeat:" + hbID + ":" + tick,
 		"/HaroSchedule/" + hbID + "/Cancel/send key=haro:cancel:" + hbID + ":" + tick,
 	}
-	if strings.Join(captured, "\n") != strings.Join(want, "\n") {
-		t.Errorf("ingress requests =\n%s\nwant\n%s", strings.Join(captured, "\n"), strings.Join(want, "\n"))
-	}
+	assert.Equal(t, strings.Join(want, "\n"), strings.Join(captured, "\n"), "ingress requests")
 }
