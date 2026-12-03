@@ -1,13 +1,14 @@
 ---
 name: system-design-resilience
 description: >-
-  TRIGGER — read FIRST when designing, implementing, refactoring, or reviewing
+  TRIGGER — read FIRST when designing, implementing, refactoring, reviewing,
+  answering architecture questions, proposing fixes, or comparing design options for
   stateful services, orchestrators, DAG or pipeline executors, HTTP APIs backed by
   Postgres/NATS/Restate, background workers, live status projections, multi-replica
   distributed services, durable workflows, event bridges, message queues, schedulers,
   webhook handlers, Restate services/Virtual Objects, NATS JetStream consumers,
   retry/backoff loops, idempotency keys, error classification, or crash-recovery
-  paths — even when the user does not explicitly mention Restate or NATS.
+  paths — even before writing code or when the user does not explicitly mention Restate or NATS.
 ---
 
 # Resilient System Design (Restate, NATS JetStream & Crash Recovery)
@@ -67,7 +68,7 @@ Each pattern below failed in production and was replaced by Restate or JetStream
 - **Holding an exclusive Virtual Object lock across slow or retrying outbound HTTP/webhook I/O** — blocks concurrent `Cancel`, `Update`, and `Get` handlers on the same key just like `restate.Sleep`. Transition state and offload slow or unreliable outbound I/O to a stateless Restate `Service` via async `ServiceSend` with a monotonic generation/version fencing token and deterministic `Idempotency-Key` so the Virtual Object releases its key lock immediately.
 - **Pre-ingress DB "pending" tracking rows before calling Restate** — creates dual-write drift before the workflow even starts. Forward directly to Restate ingress with an `Idempotency-Key`.
 - **Fire-and-forget NATS JetStream publishes** — detaching a goroutine or ignoring `PubAck` silently drops notifications and defeats NATS as a protective buffer against external APIs. 100% of JetStream publishes MUST synchronously await `PubAck` and surface broker errors as retriable. This governs whichever component publishes (relay or journaled step); it does not mean a public request waits on the broker (see section 3).
-- **Mutable payloads or one-shot flags in `DiscardOld` coalesced streams** — overwriting a pending message clobbers earlier deltas/flags (e.g. `ForceSink: true`). Keep coalesced subjects signal-only and persist monotonic sequence watermarks (`requested_seq > applied_seq`) in durable state.
+- **State payloads or multi-type commands in `DiscardOld` coalesced streams** — never put *any* state payload (including full snapshots, mutable deltas, partial patches, or one-shot flags like `ForceSink: true`) or distinct command messages (e.g. `sink` or `repost` alongside updates) on a `DiscardOld` subject. Coalesced subjects are strictly stateless wakeup pokes over already-committed durable truth—never a write transport for a consumer—because overwriting an unconsumed message clobbers commands/deltas and invites out-of-order overwrite races. Persist monotonic sequence watermarks (`requested_seq > applied_seq`) in durable state instead.
 - **Unbounded coalescing loops inside `restate.Run` or routing high-frequency UI ticks through Restate** — traps invocations past caller timeouts and bloats RocksDB journals. Persist view state in Postgres and synchronously publish a signal-only NATS poke; when a Restate workflow itself emits a notification, still journal that NATS publish inside `restate.Run` (never emit unjournaled side effects) so NATS serves as the durable protective layer against external APIs.
 
 ---
@@ -140,7 +141,8 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | "Returning `restate.TerminalError` from an async `ServiceSend` handler is enough to fail the workflow." | `ServiceSend` is fire-and-forget from the caller's perspective, so a `TerminalError` inside the stateless `Service` is invisible to the Virtual Object and strands the entity in `running` forever. On terminal outbound failures (`400`/`404`/`412`), explicitly report the failure back to the owning Virtual Object via `ObjectSend` with the fencing token / `dispatch_id` and a deterministic `Idempotency-Key`. |
 | "Unit tests with mocks are enough; always-replay tests are overkill." | Non-determinism (`map` iteration, `time.Now()`, unjournaled steps) only surfaces on replay. Always-replay catches `RT0016` before production. |
 | "This NATS notification is best-effort, so I'll fire-and-forget in a goroutine." | NATS exists to shield callers from external APIs. 100% of JetStream publishes must synchronously await `PubAck` and return a retriable error on failure (for post-commit HTTP mutations, record the intent in a transactional outbox or one-way `ServiceSend` and let that publisher await `PubAck` and retry instead of failing the HTTP response). |
-| "I'll put the delta payload or a boolean flag in a `MaxMsgsPerSubject: 1` stream." | `DiscardOld` overwrites pending messages and clobbers earlier deltas/flags. Use signal-only pokes backed by durable state and monotonic sequence watermarks (`requested_seq > applied_seq`). |
+| "I'll put the full snapshot, delta payload, or a boolean flag in a `MaxMsgsPerSubject: 1` stream so bursts collapse for free and the consumer can persist it." | Using a coalesced stream as a write transport destroys read-latest-DB-truth, clobbers earlier deltas/flags, and re-introduces out-of-order overwrite races. Use signal-only wakeup pokes over already-committed durable truth with monotonic sequence watermarks (`requested_seq > applied_seq`). |
+| "I'll put a second command message type like `sink` or `repost` on the same `MaxMsgsPerSubject: 1` subject." | `DiscardOld` overwrites by subject regardless of message type—the very next update immediately clobbers the unconsumed `sink`/`repost` command. Persist the command/intent in durable state (advancing `requested_seq`) and publish only a stateless wakeup poke. |
 
 ---
 
