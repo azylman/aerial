@@ -466,25 +466,6 @@ func (p *UnifiedProcessPool) checkExistingDaemonForCreateLocked(targetKey, trimm
 	return nil, d, trimmedSess, false
 }
 
-func ensureRuntimeDirs(home string) (string, error) {
-	geminiDir := filepath.Join(home, ".gemini")
-	if err := os.MkdirAll(geminiDir, 0o755); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "failed to create runtime home directory %q", geminiDir)
-	}
-	turnEnvDir := filepath.Join(geminiDir, "turn_env")
-	if err := os.MkdirAll(turnEnvDir, 0o755); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "failed to create turn env directory %q", turnEnvDir)
-	}
-	if getEuid() == 0 {
-		for _, dir := range []string{home, geminiDir, turnEnvDir} {
-			if err := os.Chown(dir, 1000, 1000); err != nil {
-				log.Printf("[UnifiedProcessPool] Warning: failed chowning runtime dir %q: %v", dir, err)
-			}
-		}
-	}
-	return turnEnvDir, nil
-}
-
 // buildDaemonConfig resolves the daemon's config. traceEnv is the daemon.spawn span's
 // env-carrier propagation state (TraceCarrierEnv); inherited TRACEPARENT/TRACESTATE/BAGGAGE
 // are always replaced by it so a daemon never starts under a stale context.
