@@ -58,7 +58,8 @@ func NewAgentCriticWithRunner(cfg CriticConfig, agent AgentRunner) *AgentCritic 
 }
 
 // Review runs the configured agent CLI on BuildCriticPrompt in an isolated empty
-// temporary directory with tools disabled and parses its JSON verdict.
+// temporary directory (disabling tools via --tools "" on Claude, and enabling
+// --sandbox --mode plan on agy) and parses its JSON verdict.
 func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict CriticVerdict, err error) {
 	if c.agent == nil {
 		return CriticVerdict{}, errors.New("agent runner is required")
@@ -91,7 +92,7 @@ func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict Cr
 }
 
 func buildCriticCommand(engine, model string) (string, []string, error) {
-	return buildCLICommand(engine, model, []string{"-p", "--tools", ""})
+	return buildCLICommand(engine, model, []string{"-p", "--tools", ""}, []string{"-p", "--sandbox", "--mode", "plan"})
 }
 
 // BuildCriticPrompt constructs the semantic review prompt for the pre-eval Critic.

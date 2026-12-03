@@ -343,10 +343,10 @@ func (p *AgentProposer) resolvedConfig() ProposerConfig {
 }
 
 func buildAgentCommand(engine, model string) (string, []string, error) {
-	return buildCLICommand(engine, model, []string{"-p", "--dangerously-skip-permissions"})
+	return buildCLICommand(engine, model, []string{"-p", "--dangerously-skip-permissions"}, []string{"-p"})
 }
 
-func buildCLICommand(engine, model string, claudeBaseArgs []string) (string, []string, error) {
+func buildCLICommand(engine, model string, claudeBaseArgs, agyBaseArgs []string) (string, []string, error) {
 	eng := strings.ToLower(strings.TrimSpace(engine))
 	model = strings.TrimSpace(model)
 	switch eng {
@@ -357,7 +357,7 @@ func buildCLICommand(engine, model string, claudeBaseArgs []string) (string, []s
 		}
 		return engineClaude, args, nil
 	case engineAgy:
-		args := []string{"-p"}
+		args := append([]string(nil), agyBaseArgs...)
 		if model != "" {
 			args = append(args, "--model", model)
 		}

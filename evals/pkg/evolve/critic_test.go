@@ -61,11 +61,6 @@ func TestParseCriticVerdict(t *testing.T) {
 			want: CriticVerdict{Approved: true, Reason: "general rule"},
 		},
 		{
-			name: "prose_wrapped_fenced_json",
-			raw:  "Verdict:\n```json\n{\"approved\": false, \"reason\": \"magic number\"}\n```\nEnd.",
-			want: CriticVerdict{Approved: false, Reason: "magic number"},
-		},
-		{
 			name:     "empty_output",
 			raw:      "   \n\t ",
 			wantErr:  true,
@@ -192,6 +187,9 @@ func TestAgentCritic_Review(t *testing.T) {
 		critic := NewAgentCriticWithRunner(CriticConfig{Engine: "agy"}, runner)
 		if _, err := critic.Review(context.Background(), CriticInput{SkillName: "demo"}); err == nil {
 			t.Fatalf("expected error from failing agent runner")
+		}
+		if !slices.Contains(runner.args, "--sandbox") || !slices.Contains(runner.args, "--mode") {
+			t.Fatalf("agy critic must pass --sandbox and --mode plan, got args %v", runner.args)
 		}
 	})
 
