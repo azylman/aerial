@@ -21,6 +21,7 @@ export interface RouteState {
 }
 
 export const LANDING_SECTIONS = [
+  'intro',
   'use-cases',
   'comparison',
   'software-factory',
@@ -135,10 +136,11 @@ export const LANDING_NAV_SECTIONS = [
 ] as const;
 
 const LANDING_SUBBAR_LINKS: readonly {
-  readonly id: (typeof LANDING_NAV_SECTIONS)[number];
+  readonly id: 'intro' | (typeof LANDING_NAV_SECTIONS)[number];
   readonly label: string;
   readonly testId: string;
 }[] = [
+  { id: 'intro', label: 'Intro', testId: 'nav-link-intro' },
   { id: 'use-cases', label: 'Use Cases', testId: 'nav-link-use-cases' },
   { id: 'comparison', label: 'Comparison', testId: 'nav-link-comparison' },
   { id: 'software-factory', label: 'Pipeline', testId: 'nav-link-factory' },
@@ -230,7 +232,7 @@ export function App() {
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
-    if (route.sectionId) {
+    if (route.sectionId && route.sectionId !== 'intro') {
       const target =
         document.getElementById(route.sectionId) ||
         document.getElementById(`section-${route.sectionId}`);
@@ -351,7 +353,7 @@ export function App() {
               aria-current={route.view === 'docs' ? 'page' : undefined}
               data-testid="nav-link-handbook"
             >
-              Handbook
+              Docs
             </a>
           </nav>
 
@@ -360,7 +362,7 @@ export function App() {
               type="button"
               className="action-btn navbar-search-btn"
               onClick={() => setIsSearchOpen(true)}
-              aria-label="Search handbook"
+              aria-label="Search docs"
               data-testid="navbar-search-btn"
             >
               <svg
@@ -408,20 +410,26 @@ export function App() {
           <div ref={subbarRef} className="navbar-subbar-inner">
             {route.view === 'landing' ? (
               <nav className="subbar-nav" aria-label="Overview sections">
-                {LANDING_SUBBAR_LINKS.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`#${item.id}`}
-                    className={`subbar-tab ${activeSection === item.id ? 'active' : ''}`}
-                    data-testid={item.testId}
-                    onClick={() => handleLandingNavClick(item.id)}
-                  >
-                    {item.label}
-                  </a>
-                ))}
+                {LANDING_SUBBAR_LINKS.map((item) => {
+                  const isIntro = item.id === 'intro';
+                  const isActive = isIntro
+                    ? !activeSection || activeSection === 'intro'
+                    : activeSection === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={isIntro ? '#/' : `#${item.id}`}
+                      className={`subbar-tab ${isActive ? 'active' : ''}`}
+                      data-testid={item.testId}
+                      onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
+                    >
+                      {item.label}
+                    </a>
+                  );
+                })}
               </nav>
             ) : (
-              <nav className="subbar-nav" aria-label="Handbook sections">
+              <nav className="subbar-nav" aria-label="Docs sections">
                 {HANDBOOK_CATEGORIES.map((cat) => {
                   const isActive = cat.id === activeCategoryId;
                   return (
@@ -461,7 +469,7 @@ export function App() {
           <p>AERIAL // Homelab Application Platform, Software Factory &amp; AI Agent — Apache-2.0</p>
           <div className="footer-links">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
-            <a href="#/docs">Handbook</a>
+            <a href="#/docs">Docs</a>
             <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>

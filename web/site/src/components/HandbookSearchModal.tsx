@@ -128,7 +128,7 @@ export function HandbookSearchModal({
 
   const hasQuery = tokens.length > 0;
   const statusText = !hasQuery
-    ? 'Type to search across all Handbook pages.'
+    ? 'Type to search across all Docs pages.'
     : results.length === 0
       ? `No results for "${query.trim()}"`
       : results.length === 1
@@ -146,7 +146,7 @@ export function HandbookSearchModal({
         className="handbook-search-dialog"
         role="dialog"
         aria-modal="true"
-        aria-label="Search handbook"
+        aria-label="Search docs"
         data-testid="handbook-search-dialog"
       >
         <div className="handbook-search-header">
@@ -169,8 +169,8 @@ export function HandbookSearchModal({
             ref={inputRef}
             type="search"
             className="handbook-search-palette-input"
-            placeholder="Search Handbook pages, commands, or concepts..."
-            aria-label="Search handbook query"
+            placeholder="Search Docs pages, commands, or concepts..."
+            aria-label="Search docs query"
             data-testid="handbook-search-palette-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -200,7 +200,7 @@ export function HandbookSearchModal({
           {!hasQuery ? (
             <div className="handbook-search-initial" data-testid="handbook-search-initial">
               <p>
-                Search across all 30 Handbook pages by topic, command, config key, or service
+                Search across all 30 Docs pages by topic, command, config key, or service
                 concept.
               </p>
               <p className="handbook-search-tips">
@@ -209,7 +209,7 @@ export function HandbookSearchModal({
             </div>
           ) : results.length === 0 ? (
             <div className="handbook-search-empty" data-testid="handbook-search-empty">
-              <p>No matching Handbook sections found.</p>
+              <p>No matching Docs sections found.</p>
               <p className="handbook-search-tips">
                 Try fewer keywords or a broader technical term.
               </p>
@@ -218,7 +218,7 @@ export function HandbookSearchModal({
             <ul
               className="handbook-search-results"
               role="listbox"
-              aria-label="Handbook search results"
+              aria-label="Docs search results"
               data-testid="handbook-search-results"
             >
               {results.map((hit, idx) => {
