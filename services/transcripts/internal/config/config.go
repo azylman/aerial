@@ -1,11 +1,11 @@
 package config
 
 import (
-	"fmt"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -13,6 +13,8 @@ import (
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
+
+const errDomain = "transcripts.config"
 
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/transcripts.yaml"
@@ -90,7 +92,7 @@ func ResolveConfigPath(fallbackPath string) string {
 func LoadConfig(path string) (*Config, error) {
 	dbURL, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	return LoadConfigFile(path, dbURL)
 }
@@ -100,11 +102,11 @@ func LoadConfig(path string) (*Config, error) {
 func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
-		return nil, fmt.Errorf("config: path cannot be empty")
+		return nil, oops.In(errDomain).Errorf("config: path cannot be empty")
 	}
 	data, err := os.ReadFile(cleanPath)
 	if err != nil {
-		return nil, fmt.Errorf("config: failed to read %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 	var ycfg struct {
 		Port        string         `yaml:"port"`
@@ -124,7 +126,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		Summarizer SummarizerConfig `yaml:"summarizer"`
 	}
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
-		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
 	}
 	port := strings.TrimSpace(ycfg.Port)
 	if port == "" {
@@ -136,15 +138,15 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	}
 	auth := ycfg.Auth
 	if err = k8sauth.ApplyEnvOverride(&auth, os.Getenv); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	envDB, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	databaseURL := strutil.FirstNonEmpty(dbURL, envDB, ycfg.DatabaseURL)
 	if databaseURL == "" {
-		return nil, fmt.Errorf("config: database connection string is required")
+		return nil, oops.In(errDomain).Errorf("config: database connection string is required")
 	}
 	natsURL := strutil.FirstNonEmpty(os.Getenv("NATS_URL"), ycfg.NATSURL)
 	summarizer := ycfg.Summarizer.WithDefaults()
