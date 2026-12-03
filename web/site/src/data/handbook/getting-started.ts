@@ -219,26 +219,24 @@ kubectl get externalsecrets -A`,
         {
           id: 'cli-harness-auth',
           title: 'Authenticating Agent CLI Harnesses',
-          lead: 'Authenticate one or more of the four supported agent CLI harnesses inside the durable execution worker pod.',
+          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical or interactive Google Antigravity login.',
           paragraphs: [
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (agy), Claude Code (claude), OpenAI Codex (codex), and Muse Code (muse).',
-            'Each harness stores OAuth or session credentials on persistent volume storage mounted inside the execution worker pod. Select the active harness with the engine key in config.yaml.',
+            'Claude Code, OpenAI Codex, and Muse Code read credentials synced from Infisical by External Secrets Operator. Google Antigravity supports interactive login inside the execution worker pod or an Infisical-synced OAuth token.',
           ],
           bullets: [
-            'Find the running durable execution worker pod name with kubectl get pods.',
-            'Open an interactive shell for your chosen CLI binary inside the execution worker pod.',
-            'Complete the provider OAuth login flow in your browser when the CLI prints an authorization URL.',
+            'Store CLAUDE_CODE_OAUTH_TOKEN in Infisical to authenticate Claude Code turns.',
+            'Store CODEX_AUTH_JSON in Infisical to authenticate OpenAI Codex turns.',
+            'Store MUSE_AUTH_JSON in Infisical to authenticate Muse Code turns.',
+            'Authenticate Google Antigravity interactively inside the execution worker pod or store ANTIGRAVITY_OAUTH_TOKEN in Infisical.',
             'Set the engine field in aerial-config/config.yaml to agy, claude, codex, or muse.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Authenticate a CLI harness inside the execution worker pod',
+              caption: 'Run interactive Google Antigravity authentication inside the execution worker pod',
               code: `# Replace <execution-worker-pod> with the running execution worker pod name
-kubectl exec -it <execution-worker-pod> -- agy
-kubectl exec -it <execution-worker-pod> -- claude
-kubectl exec -it <execution-worker-pod> -- codex
-kubectl exec -it <execution-worker-pod> -- muse`,
+kubectl exec -it <execution-worker-pod> -- agy`,
             },
           ],
         },
@@ -255,7 +253,7 @@ kubectl exec -it <execution-worker-pod> -- muse`,
           title: 'File Discovery and Safe Reload',
           lead: 'Services load config.yaml from your private configuration repository and reload changes live.',
           paragraphs: [
-            'A git-sync sidecar mounts your private configuration repository read-only at /share/aerial-config. Services read /share/aerial-config/config.yaml on startup and on every configuration update.',
+            'A git-sync sidecar continuously syncs your private configuration repository into /share/aerial-config. Services read /share/aerial-config/config.yaml on startup and on every configuration update.',
             'If a commit introduces invalid YAML syntax, the runtime rejects the broken file and keeps the Last Known Good Configuration in memory. The runtime posts a diagnostic alert to system_channel.',
           ],
           callout: {
@@ -339,6 +337,8 @@ mcp_servers:
   discord:
     github:
       server_url: http://github-mcp.aerial/mcp
+      headers:
+        Authorization: "Bearer \${GITHUB_PAT}"
   voice: {}
   ephemeral: {}`,
             },
@@ -391,17 +391,19 @@ kubectl get pods -A`,
         },
         {
           id: 'verify-readonly-isolation',
-          title: 'Verify Read-Only Workspace Isolation',
-          lead: 'Confirm that live repository mounts block direct writes and force changes through scratch clones.',
+          title: 'Verify Workspace Isolation and Scratch Clones',
+          lead: 'Confirm that pre-tool hooks and git-sync protect live checkouts and route edits through scratch clones.',
           paragraphs: [
-            'Aerial mounts /share/aerial and /share/aerial-config strictly read-only inside the execution container. Direct edits to either directory fail at the kernel boundary with a read-only filesystem error.',
-            'All repository edits happen inside ephemeral scratch clones initialized with scripts/aerial-pr.sh init. Pre-tool hooks also block unsafe mutations before execution.',
+            'Aerial protects live checkouts in /share/aerial and /share/aerial-config with compiled pre-tool hook interceptors and continuous git-sync reconciliation. Pre-tool hooks block direct edits to live checkouts, and git-sync replaces live files from Git.',
+            'The agent runs scripts/aerial-pr.sh inside the execution worker pod through its local GitHub proxy. Set AERIAL_REPO_URL_OVERRIDE when initializing a scratch clone for your own GitHub owner.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Initialize an isolated scratch clone for a change',
-              code: `/share/aerial/scripts/aerial-pr.sh init aerial-config`,
+              caption: 'Initialize a scratch clone inside the execution worker pod',
+              code: `# Run inside the execution worker pod
+AERIAL_REPO_URL_OVERRIDE="https://github.com/<your-owner>/aerial-config.git" \\
+  /share/aerial/scripts/aerial-pr.sh init aerial-config`,
             },
           ],
         },
