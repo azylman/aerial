@@ -47,25 +47,27 @@ if [ "$repo_status" = "404" ]; then
   done
   [ "$ready" -eq 1 ] || { echo "ERROR: Timed out waiting for repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO to initialize from template" >&2; exit 1; }
   echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO initialized successfully."
-  vanadis_url="https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO/contents/services/vanadis/vanadis.yaml"
-  vanadis_raw=$(curl -sS -w "\n%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" 2>/dev/null || true)
-  if [ "$(printf '%s\n' "$vanadis_raw" | tail -n1)" = "200" ]; then
-    vanadis_json=$(printf '%s\n' "$vanadis_raw" | sed '$d')
-    vanadis_sha=$(printf '%s' "$vanadis_json" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
-    vanadis_content=$(printf '%s' "$vanadis_json" | tr -d '\n\r' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/\\n//g' | base64 -d 2>/dev/null || true)
-    if [ -n "$vanadis_sha" ] && printf '%s' "$vanadis_content" | grep -q 'your-github-username'; then
-      vanadis_updated=$(printf '%s\n' "$vanadis_content" | sed "s/your-github-username/$GITHUB_OWNER/g")
-      if ! printf '%s\n' "$vanadis_updated" | grep -q 'github_credential:'; then
-        if printf '%s\n' "$vanadis_updated" | grep -q '^[[:space:]]*vanadis_restate:'; then vanadis_updated=$(printf '%s\n' "$vanadis_updated" | awk '/^[[:space:]]*vanadis_restate:/{print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH) "  "; print indent "github_credential: pat"; next}1')
-        else vanadis_updated=$(printf '%s\nvanadis_restate:\n  github_credential: pat\n' "$vanadis_updated"); fi
-      fi
-      vanadis_updated_b64=$(printf '%s\n' "$vanadis_updated" | base64 | tr -d '\n\r')
-      curl -fsS -X PUT -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" -d "{\"message\":\"chore: configure vanadis github_owner\",\"content\":\"$vanadis_updated_b64\",\"sha\":\"$vanadis_sha\",\"branch\":\"main\"}" >/dev/null
-    fi
-  fi
 elif [ "$repo_status" = "200" ]; then echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO exists."
 else echo "ERROR: Unexpected HTTP status ${repo_status:-failed} checking https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO" >&2; exit 1; fi
-ensure_kubeconfig_readable() { [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && [ ! -r "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1 && sudo chown "$(id -u):$(id -g)" "$KUBECONFIG" || true; }
+vanadis_url="https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO/contents/services/vanadis/vanadis.yaml"
+vanadis_raw=$(curl -sS -w "\n%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" 2>/dev/null || true)
+vanadis_code=$(printf '%s\n' "$vanadis_raw" | tail -n1)
+if [ "$vanadis_code" = "200" ]; then
+  vanadis_json=$(printf '%s\n' "$vanadis_raw" | sed '$d')
+  vanadis_sha=$(printf '%s' "$vanadis_json" | sed -n 's/.*"sha"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+  vanadis_content=$(printf '%s' "$vanadis_json" | tr -d '\n\r' | sed -n 's/.*"content"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed 's/\\n//g' | base64 -d 2>/dev/null || true)
+  [ -n "$vanadis_sha" ] && [ -n "$vanadis_content" ] || { echo "ERROR: Failed to decode services/vanadis/vanadis.yaml from $GITHUB_OWNER/$AERIAL_CONFIG_REPO" >&2; exit 1; }
+  if printf '%s' "$vanadis_content" | grep -q 'your-github-username'; then
+    vanadis_updated=$(printf '%s\n' "$vanadis_content" | sed "s/your-github-username/$GITHUB_OWNER/g")
+    if ! printf '%s\n' "$vanadis_updated" | grep -q 'github_credential:'; then
+      if printf '%s\n' "$vanadis_updated" | grep -q '^[[:space:]]*vanadis_restate:'; then vanadis_updated=$(printf '%s\n' "$vanadis_updated" | awk '/^[[:space:]]*vanadis_restate:/{print; match($0, /^[[:space:]]*/); indent=substr($0, 1, RLENGTH) "  "; print indent "github_credential: pat"; next}1')
+      else vanadis_updated=$(printf '%s\nvanadis_restate:\n  github_credential: pat\n' "$vanadis_updated"); fi
+    fi
+    vanadis_updated_b64=$(printf '%s\n' "$vanadis_updated" | base64 | tr -d '\n\r')
+    curl -fsS -X PUT -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "$vanadis_url" -d "{\"message\":\"chore: configure vanadis github_owner\",\"content\":\"$vanadis_updated_b64\",\"sha\":\"$vanadis_sha\",\"branch\":\"main\"}" >/dev/null
+  fi
+elif [ "$vanadis_code" != "404" ]; then echo "ERROR: Unexpected HTTP status ${vanadis_code:-failed} fetching $vanadis_url" >&2; exit 1; fi
+ensure_kubeconfig_readable() { if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && [ ! -r "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1; then sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"; fi; }
 
 if ! command -v k3s >/dev/null 2>&1; then
   echo "k3s not found. Installing single-node k3s..."; mkdir -p "$(dirname "$KUBECONFIG")"

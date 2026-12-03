@@ -8,7 +8,7 @@ norm_repo() { local r="${1##*/}"; r="${r%.git}"; echo "${r:-aerial}"; }
 parse_repo_spec() { local s="${1%.git}"; if [[ "$s" =~ ^([^/]+)/([^/]+)$ ]]; then REPO_OWNER="${BASH_REMATCH[1]}"; OWNER_EXP=1; REPO_NAME="$(norm_repo "${BASH_REMATCH[2]}")"; else REPO_NAME="$(norm_repo "$s")"; fi; }
 resolve_owner() {
   [ "$OWNER_EXP" = "1" ] && [ -n "$REPO_OWNER" ] && return 0; [ -n "${AERIAL_REPO_OWNER:-}" ] && { REPO_OWNER="$AERIAL_REPO_OWNER"; return 0; }
-  local o u; o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' /share/aerial-config/services/vanadis/vanadis.yaml 2>/dev/null | head -n 1 | tr -d "\"'")
+  local o="" u; [ -r /share/aerial-config/services/vanadis/vanadis.yaml ] && o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' /share/aerial-config/services/vanadis/vanadis.yaml | head -n 1 | tr -d "\"'") || o=""
   [ -n "$o" ] && [ "$o" != "your-github-username" ] && { REPO_OWNER="$o"; return 0; }
   u=$(git -c safe.directory='*' -C /share/aerial-config remote get-url origin 2>/dev/null || true); u="${u%.git}"
   [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
