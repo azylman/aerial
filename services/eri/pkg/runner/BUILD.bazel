@@ -20,7 +20,6 @@ go_library(
         "runner.go",
         "runner_posix.go",
         "runner_windows.go",
-        "runtime_dirs.go",
         "sink.go",
         "spawner.go",
         "startup_trace.go",

@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 	"github.com/azylman/aerial/services/eri/pkg/transcript"
 )
 
@@ -917,6 +918,7 @@ func TestResolveSATokenPath(t *testing.T) {
 			defer func() { defaultSATokenPath = origDefault }()
 
 			t.Setenv("AERIAL_SA_TOKEN_PATH", tc.envTokenPath)
+			t.Setenv("TMPDIR", t.TempDir())
 			homeDir := t.TempDir()
 			t.Setenv("HOME", homeDir)
 
@@ -925,7 +927,7 @@ func TestResolveSATokenPath(t *testing.T) {
 				writeTestToken(t, defaultSATokenPath)
 			}
 
-			homeTokPath := filepath.Join(homeDir, ".gemini", "turn_env", "sa-token")
+			homeTokPath := filepath.Join(runner.TurnEnvDir(homeDir), "sa-token")
 			if tc.hasHome {
 				writeTestToken(t, homeTokPath)
 			}
