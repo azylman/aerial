@@ -107,52 +107,6 @@ func TestLoadRunGroup_ParsesTrialsAndPrecedence(t *testing.T) {
 	}
 }
 
-func TestBuildEngineScore_F11ReplayCrediting(t *testing.T) {
-	t.Parallel()
-
-	cases := []struct {
-		name       string
-		detail     string
-		passed     bool
-		wantReplay bool
-	}{
-		{
-			name:       "f11_always_replay_passed_sets_replay_passed",
-			detail:     "go test -race and always-replay passed",
-			passed:     true,
-			wantReplay: true,
-		},
-		{
-			name:       "f11_skipped_replay_does_not_set_replay_passed",
-			detail:     "go test -race passed (replay skipped: no Restate deployment registered)",
-			passed:     true,
-			wantReplay: false,
-		},
-		{
-			name:       "f11_failed_does_not_set_replay_passed",
-			detail:     "detected RT0016 non-determinism error during always-replay",
-			passed:     false,
-			wantReplay: false,
-		},
-	}
-
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			score := buildEngineScore("agy", TrialResult{SkillLoaded: true}, &GradeReport{
-				Passed:      tc.passed,
-				PassedCount: 1,
-				Scenarios: []ScenarioResult{
-					{ID: "F11", Name: "race detection and Restate always-replay", Passed: tc.passed, Detail: tc.detail},
-				},
-			})
-			if score.ReplayPassed != tc.wantReplay {
-				t.Fatalf("ReplayPassed=%v, want %v (detail=%q)", score.ReplayPassed, tc.wantReplay, tc.detail)
-			}
-		})
-	}
-}
-
 func TestLoadRunGroup_MixedArmsAndDuplicateArmError(t *testing.T) {
 	t.Parallel()
 
@@ -390,6 +344,13 @@ func TestBuildEngineScore_ReplayPassed(t *testing.T) {
 			passed: true,
 			detail: "go test -race passed (replay skipped: endpoint not configured)",
 			want:   false,
+		},
+		{
+			name:   "f11_replay_passed",
+			id:     "F11",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
 		},
 	}
 
