@@ -27,8 +27,9 @@ const (
 
 // serverInstructions is sent on initialize so clients that defer tool schemas
 // still learn how the browser tools fit together.
-const serverInstructions = `All tools drive one shared browser page; amazon_* tools navigate it away.
+const serverInstructions = `All tools drive one shared browser session; amazon_* tools navigate it away.
 - Flow: browser_navigate, then browser_get_content (cheap text), then browser_click / browser_type. Use browser_screenshot (large image) only when layout matters.
+- Prefer in-page browser_click or browser_back over repeated cold browser_navigate calls; use browser_list_tabs and browser_switch_tab when links open new tabs.
 - browser_navigate only waits a short fixed settle delay, not for page load; confirm with browser_get_content before acting.
 - browser_evaluate rejects fetch(, XMLHttpRequest and .click(; use browser_click for clicks.
 - amazon_add_to_cart changes a real Amazon cart; no tool checks out.`
@@ -95,6 +96,17 @@ type ScreenshotArgs struct {
 	Format string `json:"format,omitempty" jsonschema:"Image format: png (default), jpeg or webp."`
 }
 
+// ListTabsArgs are the (empty) browser_list_tabs arguments.
+type ListTabsArgs struct{}
+
+// SwitchTabArgs are the browser_switch_tab arguments.
+type SwitchTabArgs struct {
+	TargetID string `json:"target_id" jsonschema:"CDP page target ID returned by browser_list_tabs."`
+}
+
+// BackArgs are the (empty) browser_back arguments.
+type BackArgs struct{}
+
 // AmazonSearchArgs are the amazon_search arguments.
 type AmazonSearchArgs struct {
 	Query      string `json:"query"                jsonschema:"Search keywords or product description."`
@@ -142,6 +154,21 @@ func (s *Server) registerTools(srv *mcp.Server) {
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args ScreenshotArgs) (*mcp.CallToolResult, any, error) {
 		return s.toolBrowserScreenshot(ctx, args), nil, nil
 	})
+	mcpserver.AddTextTool(srv, &mcp.Tool{
+		Name:        "browser_list_tabs",
+		Description: "List open browser page targets and the currently active target ID.",
+		InputSchema: mcpserver.InputSchema[ListTabsArgs](),
+	}, s.toolBrowserListTabs)
+	mcpserver.AddTextTool(srv, &mcp.Tool{
+		Name:        "browser_switch_tab",
+		Description: "Switch the active browser target to another open page tab by target_id.",
+		InputSchema: mcpserver.InputSchema[SwitchTabArgs](),
+	}, s.toolBrowserSwitchTab)
+	mcpserver.AddTextTool(srv, &mcp.Tool{
+		Name:        "browser_back",
+		Description: "Navigate the active browser page back one entry in session history.",
+		InputSchema: mcpserver.InputSchema[BackArgs](),
+	}, s.toolBrowserBack)
 	mcpserver.AddTextTool(srv, &mcp.Tool{
 		Name:        "amazon_search",
 		Description: "Search Amazon and return structured product results (title, ASIN, price, prime eligibility, rating, URL).",
@@ -227,6 +254,63 @@ func (s *Server) toolBrowserGetContent(ctx context.Context, args GetContentArgs)
 	return config.SanitizePII(string(outBytes)), false
 }
 
+func (s *Server) toolBrowserListTabs(ctx context.Context, _ ListTabsArgs) (string, bool) {
+	targets, err := s.client.ListPageTargets(ctx)
+	if err != nil {
+		return fmt.Sprintf("Failed to list tabs: %v", err), true
+	}
+	type tabSummary struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
+		URL   string `json:"url"`
+	}
+	tabs := make([]tabSummary, 0, len(targets))
+	for _, t := range targets {
+		tabs = append(tabs, tabSummary{
+			ID:    t.ID,
+			Title: t.Title,
+			URL:   t.URL,
+		})
+	}
+	out, err := json.Marshal(map[string]any{
+		"active_target_id": s.client.ActiveTargetID(),
+		"tabs":             tabs,
+	})
+	if err != nil {
+		return fmt.Sprintf("Failed to encode tabs result: %v", err), true
+	}
+	return config.SanitizePII(string(out)), false
+}
+
+func (s *Server) toolBrowserSwitchTab(ctx context.Context, args SwitchTabArgs) (string, bool) {
+	targetID := strings.TrimSpace(args.TargetID)
+	if targetID == "" {
+		return "Argument 'target_id' is required", true
+	}
+	target, err := s.client.SwitchTarget(ctx, targetID)
+	if err != nil {
+		return fmt.Sprintf("Failed to switch tab: %v", err), true
+	}
+	out, err := json.Marshal(map[string]any{
+		"switched": true,
+		"id":       target.ID,
+		"title":    target.Title,
+		"url":      target.URL,
+	})
+	if err != nil {
+		return fmt.Sprintf("Failed to encode switch result: %v", err), true
+	}
+	return config.SanitizePII(string(out)), false
+}
+
+func (s *Server) toolBrowserBack(ctx context.Context, _ BackArgs) (string, bool) {
+	prevURL, err := s.client.GoBack(ctx)
+	if err != nil {
+		return fmt.Sprintf("Back navigation failed: %v", err), true
+	}
+	return "Navigated back to " + config.SanitizePII(prevURL), false
+}
+
 func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, bool) {
 	if strings.TrimSpace(args.Selector) == "" {
 		return "Argument 'selector' is required", true
@@ -243,6 +327,14 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		return "Element not found for selector: " + args.Selector, true
 	}
 
+	var beforeIDs map[string]struct{}
+	if targets, listErr := s.client.ListPageTargets(ctx); listErr == nil {
+		beforeIDs = make(map[string]struct{}, len(targets))
+		for _, t := range targets {
+			beforeIDs[t.ID] = struct{}{}
+		}
+	}
+
 	if cr.HasRect {
 		jx, jy := config.JitterCoord(cr.X, cr.Y, cr.Width, cr.Height)
 		if err = s.client.DispatchTrustedClick(ctx, jx, jy); err != nil {
@@ -250,16 +342,45 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		}
 	}
 
-	out, err := json.Marshal(map[string]any{
+	resp := map[string]any{
 		"clicked":        true,
 		resultKeyTrusted: cr.HasRect,
 		"tag":            cr.Tag,
 		"text":           cr.Text,
-	})
+	}
+
+	if switched := s.followNewTabAfterClick(ctx, beforeIDs); switched != nil {
+		resp["switched_target_id"] = switched.ID
+		resp["switched_url"] = config.SanitizePII(switched.URL)
+	}
+
+	out, err := json.Marshal(resp)
 	if err != nil {
 		return fmt.Sprintf("Failed to encode click result: %v", err), true
 	}
-	return string(out), false
+	return config.SanitizePII(string(out)), false
+}
+
+func (s *Server) followNewTabAfterClick(ctx context.Context, beforeIDs map[string]struct{}) *TargetInfo {
+	if beforeIDs == nil {
+		return nil
+	}
+	s.client.waitSettleBestEffort(ctx)
+	afterTargets, err := s.client.ListPageTargets(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, t := range afterTargets {
+		if _, existed := beforeIDs[t.ID]; existed {
+			continue
+		}
+		switched, swErr := s.client.SwitchTarget(ctx, t.ID)
+		if swErr != nil {
+			return nil
+		}
+		return switched
+	}
+	return nil
 }
 
 func (s *Server) toolBrowserType(ctx context.Context, args TypeArgs) (string, bool) {

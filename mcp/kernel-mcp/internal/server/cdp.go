@@ -21,12 +21,14 @@ import (
 const (
 	cdpParamType   = "type"
 	cdpParamButton = "button"
+	targetTypePage = "page"
 )
 
 // TargetInfo represents a CDP target returned from /json/list.
 type TargetInfo struct {
 	ID                   string `json:"id"`
 	Type                 string `json:"type"`
+	Title                string `json:"title"`
 	URL                  string `json:"url"`
 	WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
 }
@@ -59,8 +61,10 @@ type CDPClient struct {
 	stateMu sync.Mutex
 
 	activeConn        *websocket.Conn
+	activeTargetID    string
 	activeSessionID   string
 	lastNavHost       string
+	lastNavAt         time.Time
 	isolatedContextID int
 	inFlight          int
 	idleTimer         *time.Timer
@@ -82,49 +86,101 @@ func NewCDPClient(cfg *config.Config) *CDPClient {
 	}
 }
 
-// getActivePageTarget queries /json/list on the CDP host and returns target ID and WS URL.
-func (c *CDPClient) getActivePageTarget(ctx context.Context) (string, string, error) {
+// ActiveTargetID returns the currently tracked CDP page target ID.
+func (c *CDPClient) ActiveTargetID() string {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	return c.activeTargetID
+}
+
+// listTargets queries /json/list on the CDP host and returns all raw targets and the resolved host.
+func (c *CDPClient) listTargets(ctx context.Context) ([]TargetInfo, string, error) {
 	if c.cfg == nil || strings.TrimSpace(c.cfg.CDPHost) == "" {
-		return "", "", errors.New("cdp host is not configured")
+		return nil, "", errors.New("cdp host is not configured")
 	}
 	resolvedHost := config.ResolveCDPHost(ctx, c.cfg.CDPHost, net.DefaultResolver.LookupHost)
 	listURL := fmt.Sprintf("http://%s/json/list", net.JoinHostPort(resolvedHost, c.cfg.CDPPort))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, http.NoBody)
 	if err != nil {
-		return "", "", fmt.Errorf("create cdp list request error: %w", err)
+		return nil, "", fmt.Errorf("create cdp list request error: %w", err)
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", "", fmt.Errorf("cdp target query failed for %s: %w", listURL, err)
+		return nil, "", fmt.Errorf("cdp target query failed for %s: %w", listURL, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return "", "", fmt.Errorf("cdp target query returned status %d", resp.StatusCode)
+		return nil, "", fmt.Errorf("cdp target query returned status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", "", fmt.Errorf("read cdp target body: %w", err)
+		return nil, "", fmt.Errorf("read cdp target body: %w", err)
 	}
 
 	var targets []TargetInfo
 	if err := json.Unmarshal(body, &targets); err != nil {
-		return "", "", fmt.Errorf("parse cdp target response: %w", err)
+		return nil, "", fmt.Errorf("parse cdp target response: %w", err)
+	}
+	return targets, resolvedHost, nil
+}
+
+// ListPageTargets queries /json/list and returns page targets, preferring non-chrome:// pages when present.
+func (c *CDPClient) ListPageTargets(ctx context.Context) ([]TargetInfo, error) {
+	targets, _, err := c.listTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var nonChrome, allPages []TargetInfo
+	for _, t := range targets {
+		if t.Type != targetTypePage {
+			continue
+		}
+		allPages = append(allPages, t)
+		if t.URL != "" && !strings.HasPrefix(t.URL, "chrome://") {
+			nonChrome = append(nonChrome, t)
+		}
+	}
+	if len(nonChrome) > 0 {
+		return nonChrome, nil
+	}
+	return allPages, nil
+}
+
+// getActivePageTarget queries /json/list on the CDP host and returns target ID and WS URL.
+func (c *CDPClient) getActivePageTarget(ctx context.Context) (string, string, error) {
+	targets, resolvedHost, err := c.listTargets(ctx)
+	if err != nil {
+		return "", "", err
 	}
 
+	c.stateMu.Lock()
+	preferredID := c.activeTargetID
+	c.stateMu.Unlock()
+
 	var selected *TargetInfo
-	for i := range targets {
-		if targets[i].Type == "page" && targets[i].URL != "" && !strings.HasPrefix(targets[i].URL, "chrome://") {
-			selected = &targets[i]
-			break
+	if preferredID != "" {
+		for i := range targets {
+			if targets[i].Type == targetTypePage && targets[i].ID == preferredID {
+				selected = &targets[i]
+				break
+			}
 		}
 	}
 	if selected == nil {
 		for i := range targets {
-			if targets[i].Type == "page" {
+			if targets[i].Type == targetTypePage && targets[i].URL != "" && !strings.HasPrefix(targets[i].URL, "chrome://") {
+				selected = &targets[i]
+				break
+			}
+		}
+	}
+	if selected == nil {
+		for i := range targets {
+			if targets[i].Type == targetTypePage {
 				selected = &targets[i]
 				break
 			}
@@ -133,6 +189,10 @@ func (c *CDPClient) getActivePageTarget(ctx context.Context) (string, string, er
 	if selected == nil {
 		return "", "", errors.New("no open page target found in browser")
 	}
+
+	c.stateMu.Lock()
+	c.activeTargetID = selected.ID
+	c.stateMu.Unlock()
 
 	wsURL := config.RewriteWSUrl(selected.WebSocketDebuggerURL, resolvedHost, c.cfg.CDPPort)
 	return selected.ID, wsURL, nil
@@ -217,6 +277,7 @@ func (c *CDPClient) detachIdle(ctx context.Context, conn *websocket.Conn) {
 	}
 	sessID := c.activeSessionID
 	c.activeConn = nil
+	c.activeTargetID = ""
 	c.activeSessionID = ""
 	c.lastNavHost = ""
 	c.isolatedContextID = 0
@@ -243,6 +304,7 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	c.stateMu.Lock()
 	if c.activeConn == conn {
 		c.activeConn = nil
+		c.activeTargetID = ""
 		c.activeSessionID = ""
 		c.lastNavHost = ""
 		c.isolatedContextID = 0
@@ -582,12 +644,103 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 	return evalRes.Result.Value, nil
 }
 
-// Navigate tells CDP to navigate to url with per-host pacing and waits for settle delay.
+// SwitchTarget switches the active CDP connection to targetID if it exists as a page target.
+func (c *CDPClient) SwitchTarget(ctx context.Context, targetID string) (*TargetInfo, error) {
+	targets, _, err := c.listTargets(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found *TargetInfo
+	for i := range targets {
+		if targets[i].ID == targetID && targets[i].Type == targetTypePage {
+			found = &targets[i]
+			break
+		}
+	}
+	if found == nil {
+		return nil, fmt.Errorf("page target %q not found", targetID)
+	}
+
+	c.stateMu.Lock()
+	sameActive := c.activeConn != nil && c.activeTargetID == targetID
+	c.stateMu.Unlock()
+
+	if !sameActive {
+		if closeErr := c.Close(); closeErr != nil {
+			// Best-effort close of the previous target WebSocket before reconnecting.
+			_ = closeErr
+		}
+		c.stateMu.Lock()
+		c.activeTargetID = targetID
+		c.isolatedContextID = 0
+		c.stateMu.Unlock()
+
+		if err := c.EnsureConnection(ctx); err != nil {
+			return nil, err
+		}
+	}
+
+	if _, err := c.SendCDP(ctx, "Page.bringToFront", nil); err != nil {
+		// Best-effort bringToFront.
+		_ = err
+	}
+	return found, nil
+}
+
+// GoBack navigates the active page back one entry in session history and returns the target URL.
+func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
+	raw, err := c.SendCDP(ctx, "Page.getNavigationHistory", nil)
+	if err != nil {
+		return "", fmt.Errorf("Page.getNavigationHistory: %w", err)
+	}
+	var hist struct {
+		CurrentIndex int `json:"currentIndex"`
+		Entries      []struct {
+			ID  int    `json:"id"`
+			URL string `json:"url"`
+		} `json:"entries"`
+	}
+	if err := json.Unmarshal(raw, &hist); err != nil {
+		return "", fmt.Errorf("unmarshal navigation history: %w", err)
+	}
+	if hist.CurrentIndex <= 0 || hist.CurrentIndex >= len(hist.Entries) {
+		return "", errors.New("no previous history entry")
+	}
+
+	target := hist.Entries[hist.CurrentIndex-1]
+	if _, err := c.SendCDP(ctx, "Page.navigateToHistoryEntry", map[string]any{
+		"entryId": target.ID,
+	}); err != nil {
+		return "", fmt.Errorf("Page.navigateToHistoryEntry: %w", err)
+	}
+
+	c.stateMu.Lock()
+	c.isolatedContextID = 0
+	c.stateMu.Unlock()
+
+	if err := c.WaitSettle(ctx); err != nil {
+		return "", err
+	}
+	return target.URL, nil
+}
+
+// Navigate tells CDP to navigate to url with pacing and waits for settle delay.
 func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 	host, _ := config.ParseURLHostPort(destURL)
 	c.stateMu.Lock()
 	sameHost := host != "" && c.lastNavHost == host
+	lastNavAt := c.lastNavAt
 	c.stateMu.Unlock()
+
+	if c.cfg != nil && c.cfg.MinNavInterval > 0 && !lastNavAt.IsZero() {
+		if remaining := c.cfg.MinNavInterval - time.Since(lastNavAt); remaining > 0 {
+			select {
+			case <-time.After(remaining):
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+	}
 	if sameHost {
 		c.waitSettleBestEffort(ctx)
 	}
@@ -600,6 +753,7 @@ func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 
 	c.stateMu.Lock()
 	c.lastNavHost = host
+	c.lastNavAt = time.Now()
 	c.isolatedContextID = 0
 	c.stateMu.Unlock()
 
@@ -660,6 +814,7 @@ func (c *CDPClient) Close() error {
 	c.stateMu.Lock()
 	conn := c.activeConn
 	c.activeConn = nil
+	c.activeTargetID = ""
 	c.activeSessionID = ""
 	c.lastNavHost = ""
 	c.isolatedContextID = 0

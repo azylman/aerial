@@ -38,6 +38,16 @@ type fakeCDPEval struct {
 	value     any
 }
 
+type fakeNavEntry struct {
+	ID  int    `json:"id"`
+	URL string `json:"url"`
+}
+
+type fakeNavHistory struct {
+	CurrentIndex int            `json:"currentIndex"`
+	Entries      []fakeNavEntry `json:"entries"`
+}
+
 // fakeCDPOptions configures one fake CDP endpoint. Every failure is keyed on the
 // request (CDP method, mouse event type, evaluated expression), never on call order.
 type fakeCDPOptions struct {
@@ -47,6 +57,9 @@ type fakeCDPOptions struct {
 	emptyTargets   bool
 	includeChrome  bool
 	onlyChrome     bool
+	extraTargets   []TargetInfo
+	openTabOnClick *TargetInfo
+	navHistory     *fakeNavHistory
 	detachOnMethod string
 	withholdMethod string
 	// faults maps "Method" or "Input.dispatchMouseEvent/<type>" to an error reply.
@@ -56,6 +69,7 @@ type fakeCDPOptions struct {
 	screenshotData string
 	staleContextID int
 	idleTimeout    time.Duration
+	minNavInterval time.Duration
 	gateMethod     string
 }
 
@@ -97,6 +111,7 @@ type fakeCDPServer struct {
 	releaseCh         chan struct{}
 	nextContextID     int
 	lastEvalContextID int
+	dynamicTargets    []TargetInfo
 }
 
 func (s *fakeCDPServer) getAttachedTarget() string {
@@ -128,9 +143,25 @@ func (s *fakeCDPServer) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	if !s.opts.onlyChrome && !s.opts.emptyTargets {
 		targets = append(targets, TargetInfo{
-			ID: "page-target-1", Type: "page", URL: "https://example.com", WebSocketDebuggerURL: "ws://" + r.Host + "/devtools/page/page-target-1",
+			ID: "page-target-1", Type: "page", Title: "Example Home", URL: "https://example.com", WebSocketDebuggerURL: "ws://" + r.Host + "/devtools/page/page-target-1",
 		})
 	}
+	for _, extra := range s.opts.extraTargets {
+		tCopy := extra
+		if tCopy.WebSocketDebuggerURL == "" {
+			tCopy.WebSocketDebuggerURL = "ws://" + r.Host + "/devtools/page/" + tCopy.ID
+		}
+		targets = append(targets, tCopy)
+	}
+	s.wsMu.Lock()
+	for _, dyn := range s.dynamicTargets {
+		tCopy := dyn
+		if tCopy.WebSocketDebuggerURL == "" {
+			tCopy.WebSocketDebuggerURL = "ws://" + r.Host + "/devtools/page/" + tCopy.ID
+		}
+		targets = append(targets, tCopy)
+	}
+	s.wsMu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(targets)
 }
@@ -215,16 +246,46 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		}
 		return s.evalReply(req.ID, p.Expression)
 	case "Page.captureScreenshot":
-		if p.Format == "fail-unmarshal" {
-			return json.RawMessage(`{"id":` + strconv.FormatInt(req.ID, 10) + `,"result":"not-a-json-object"}`)
-		}
-		data := "dGVzdC1zY3JlZW5zaG90"
-		if s.opts.screenshotData != "" {
-			data = s.opts.screenshotData
-		}
-		return map[string]any{"id": req.ID, "result": map[string]any{"data": data}}
+		return s.screenshotReply(req.ID, p.Format)
+	case "Page.getNavigationHistory":
+		return s.navHistoryReply(req.ID)
+	case "Input.dispatchMouseEvent":
+		s.handleFakeMouseEvent(p)
 	}
 	return map[string]any{"id": req.ID, "result": map[string]any{}}
+}
+
+func (s *fakeCDPServer) screenshotReply(id int64, format string) any {
+	if format == "fail-unmarshal" {
+		return json.RawMessage(`{"id":` + strconv.FormatInt(id, 10) + `,"result":"not-a-json-object"}`)
+	}
+	data := "dGVzdC1zY3JlZW5zaG90"
+	if s.opts.screenshotData != "" {
+		data = s.opts.screenshotData
+	}
+	return map[string]any{"id": id, "result": map[string]any{"data": data}}
+}
+
+func (s *fakeCDPServer) navHistoryReply(id int64) any {
+	hist := s.opts.navHistory
+	if hist == nil {
+		hist = &fakeNavHistory{
+			CurrentIndex: 1,
+			Entries: []fakeNavEntry{
+				{ID: 1, URL: "https://example.com/prev"},
+				{ID: 2, URL: "https://example.com/current"},
+			},
+		}
+	}
+	return map[string]any{"id": id, "result": hist}
+}
+
+func (s *fakeCDPServer) handleFakeMouseEvent(p fakeCDPParams) {
+	if p.Type == "mouseReleased" && s.opts.openTabOnClick != nil {
+		s.wsMu.Lock()
+		s.dynamicTargets = append(s.dynamicTargets, *s.opts.openTabOnClick)
+		s.wsMu.Unlock()
+	}
 }
 
 func (s *fakeCDPServer) evalReply(id int64, expr string) any {
@@ -322,11 +383,12 @@ func startFakeCDPServer(t *testing.T, opts fakeCDPOptions) (*fakeCDPServer, *con
 		t.Fatalf("parse fake cdp url: %v", err)
 	}
 	cfg := &config.Config{
-		Port:        "4018",
-		CDPHost:     u.Hostname(),
-		CDPPort:     u.Port(),
-		SettleDelay: time.Millisecond,
-		IdleTimeout: opts.idleTimeout,
+		Port:           "4018",
+		CDPHost:        u.Hostname(),
+		CDPPort:        u.Port(),
+		SettleDelay:    time.Millisecond,
+		IdleTimeout:    opts.idleTimeout,
+		MinNavInterval: opts.minNavInterval,
 	}
 	if opts.emptyHost {
 		cfg.CDPHost = ""
@@ -776,4 +838,185 @@ func TestCDPClient_SendCDPDirectWriteError(t *testing.T) {
 	_ = conn.UnderlyingConn().Close()
 	_, err := client.sendCDPDirect(ctx, conn, "Page.enable", nil, "")
 	checkCDPErr(t, "sendCDPDirect", err, "write cdp payload")
+}
+
+func TestCDPClient_ListPageTargets(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		opts    fakeCDPOptions
+		wantIDs []string
+		wantErr string
+	}{
+		{
+			name:    "prefers non-chrome pages",
+			opts:    fakeCDPOptions{includeChrome: true, extraTargets: []TargetInfo{{ID: "bg-1", Type: "background_page", URL: "https://bg"}}},
+			wantIDs: []string{"page-target-1"},
+		},
+		{
+			name:    "falls back to chrome pages when only chrome exists",
+			opts:    fakeCDPOptions{onlyChrome: true},
+			wantIDs: []string{"chrome-target"},
+		},
+		{
+			name:    "returns multiple page tabs",
+			opts:    fakeCDPOptions{extraTargets: []TargetInfo{{ID: "page-target-2", Type: "page", Title: "Popup", URL: "https://example.com/popup"}}},
+			wantIDs: []string{"page-target-1", "page-target-2"},
+		},
+		{
+			name:    "returns error on list failure",
+			opts:    fakeCDPOptions{failList: true},
+			wantErr: "cdp target query returned status 500",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, client, ctx := startCDPClient(t, tc.opts)
+			got, err := client.ListPageTargets(ctx)
+			checkCDPErr(t, "ListPageTargets", err, tc.wantErr)
+			if tc.wantErr != "" {
+				return
+			}
+			gotIDs := make([]string, 0, len(got))
+			for _, target := range got {
+				gotIDs = append(gotIDs, target.ID)
+			}
+			if !slices.Equal(gotIDs, tc.wantIDs) {
+				t.Fatalf("ListPageTargets IDs = %v, want %v", gotIDs, tc.wantIDs)
+			}
+		})
+	}
+}
+
+func TestCDPClient_SwitchTarget(t *testing.T) {
+	t.Parallel()
+	opts := fakeCDPOptions{
+		extraTargets: []TargetInfo{
+			{ID: "page-target-2", Type: "page", Title: "Second Tab", URL: "https://example.com/two"},
+			{ID: "worker-1", Type: "service_worker", URL: "https://example.com/sw.js"},
+		},
+	}
+	tests := []struct {
+		name     string
+		opts     fakeCDPOptions
+		targetID string
+		wantURL  string
+		wantErr  string
+	}{
+		{"switches to valid page target", opts, "page-target-2", "https://example.com/two", ""},
+		{"no-op switch when already on target", opts, "page-target-1", "https://example.com", ""},
+		{
+			"best-effort bringToFront ignores error",
+			fakeCDPOptions{
+				extraTargets: opts.extraTargets,
+				faults:       map[string]fakeCDPFault{"Page.bringToFront": {-32000, "bring failed"}},
+			},
+			"page-target-2", "https://example.com/two", "",
+		},
+		{"rejects unknown target", opts, "missing-tab", "", `page target "missing-tab" not found`},
+		{"rejects non-page target", opts, "worker-1", "", `page target "worker-1" not found`},
+		{"returns error on list failure", fakeCDPOptions{failList: true}, "page-target-2", "", "cdp target query returned status 500"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, client, ctx := startCDPClient(t, tc.opts)
+			if !tc.opts.failList {
+				checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), "")
+			}
+			got, err := client.SwitchTarget(ctx, tc.targetID)
+			checkCDPErr(t, "SwitchTarget", err, tc.wantErr)
+			if tc.wantErr != "" {
+				return
+			}
+			if got.URL != tc.wantURL {
+				t.Fatalf("SwitchTarget URL = %q, want %q", got.URL, tc.wantURL)
+			}
+			if client.ActiveTargetID() != tc.targetID || srv.getAttachedTarget() != tc.targetID {
+				t.Fatalf("active target = (%q, attached %q), want %q", client.ActiveTargetID(), srv.getAttachedTarget(), tc.targetID)
+			}
+		})
+	}
+}
+
+func TestCDPClient_GoBack(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		opts    fakeCDPOptions
+		wantURL string
+		wantErr string
+	}{
+		{
+			name:    "navigates to previous history entry",
+			opts:    fakeCDPOptions{},
+			wantURL: "https://example.com/prev",
+		},
+		{
+			name: "returns error at index 0",
+			opts: fakeCDPOptions{navHistory: &fakeNavHistory{
+				CurrentIndex: 0,
+				Entries:      []fakeNavEntry{{ID: 1, URL: "https://example.com/start"}},
+			}},
+			wantErr: "no previous history entry",
+		},
+		{
+			name:    "returns error when getNavigationHistory fails",
+			opts:    fakeCDPFailOn("Page.getNavigationHistory"),
+			wantErr: "Page.getNavigationHistory",
+		},
+		{
+			name:    "returns error when navigateToHistoryEntry fails",
+			opts:    fakeCDPFailOn("Page.navigateToHistoryEntry"),
+			wantErr: "Page.navigateToHistoryEntry",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, client, ctx := startCDPClient(t, tc.opts)
+			got, err := client.GoBack(ctx)
+			checkCDPErr(t, "GoBack", err, tc.wantErr)
+			if got != tc.wantURL {
+				t.Fatalf("GoBack = %q, want %q", got, tc.wantURL)
+			}
+		})
+	}
+}
+
+func TestCDPClient_NavigatePacing(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		interval  time.Duration
+		cancelCtx bool
+		wantErr   string
+	}{
+		{"enforces minimum navigation interval", 25 * time.Millisecond, false, ""},
+		{"honors context cancellation during pacing wait", 500 * time.Millisecond, true, "context canceled"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, client, ctx := startCDPClient(t, fakeCDPOptions{minNavInterval: tc.interval})
+			firstStart := time.Now()
+			checkCDPErr(t, "first Navigate", client.Navigate(ctx, "https://example.com/1"), "")
+
+			navCtx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			if tc.cancelCtx {
+				cancel()
+			}
+			err := client.Navigate(navCtx, "https://other.example/2")
+			checkCDPErr(t, "second Navigate", err, tc.wantErr)
+			if tc.wantErr == "" && time.Since(firstStart) < tc.interval {
+				t.Fatalf("total elapsed across two Navigations = %v, want >= %v", time.Since(firstStart), tc.interval)
+			}
+		})
+	}
 }
