@@ -6,9 +6,11 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type analyzeTestCase struct {
@@ -29,33 +31,27 @@ func runAnalyzeTestFileCase(t *testing.T, tc analyzeTestCase) {
 	}
 	filePath := filepath.Join(dir, filepath.FromSlash(rel))
 	if !tc.missingFile {
-		if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		if err := os.WriteFile(filePath, []byte(tc.content), 0o644); err != nil {
-			t.Fatalf("write file: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0o755), "mkdir")
+		require.NoError(t, os.WriteFile(filePath, []byte(tc.content), 0o644), "write file")
 	} else {
 		filePath = filepath.Join(dir, "does_not_exist_test.go")
 		rel = "does_not_exist_test.go"
 	}
 
 	fm, violations, err := analyzeTestFile(filePath, rel, defaultRules())
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("analyzeTestFile() error = %v, wantErr = %v", err, tc.wantErr)
-	}
-	if !tc.wantErr && fm.Lines < 0 {
-		t.Errorf("expected non-negative lines, got %d", fm.Lines)
+	if tc.wantErr {
+		require.Error(t, err, "analyzeTestFile()")
+	} else {
+		require.NoError(t, err, "analyzeTestFile()")
+		assert.GreaterOrEqual(t, fm.Lines, 0, "lines")
 	}
 	if len(tc.wantViolations) > 0 {
 		joined := strings.Join(violations, "\n")
 		for _, wv := range tc.wantViolations {
-			if !strings.Contains(joined, wv) {
-				t.Errorf("violations output does not contain expected snippet %q; got:\n%s", wv, joined)
-			}
+			assert.Contains(t, joined, wv, "violations output")
 		}
-	} else if len(violations) > 0 && !tc.wantErr {
-		t.Errorf("expected 0 violations, got %d: %v", len(violations), violations)
+	} else if !tc.wantErr {
+		assert.Empty(t, violations)
 	}
 }
 
@@ -386,9 +382,7 @@ func TestIsGoBuiltin(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isGoBuiltin(tc.sym); got != tc.want {
-				t.Errorf("isGoBuiltin(%q) = %v, want %v", tc.sym, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isGoBuiltin(tc.sym), "isGoBuiltin(%q)")
 		})
 	}
 }
@@ -414,9 +408,7 @@ func TestJaccardSimilarity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := jaccardSimilarity(tc.a, tc.b)
-			if diff := got - tc.want; diff > 1e-6 || diff < -1e-6 {
-				t.Errorf("jaccardSimilarity() = %f, want %f", got, tc.want)
-			}
+			assert.InDelta(t, tc.want, got, 1e-6, "jaccardSimilarity()")
 		})
 	}
 }
@@ -471,12 +463,12 @@ func TestCollectTestTargets(t *testing.T) {
 			}
 
 			got, err := collectTestTargets(dir, explicitArgs)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("collectTestTargets() error = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "collectTestTargets()")
+			} else {
+				require.NoError(t, err, "collectTestTargets()")
 			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("collectTestTargets() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "collectTestTargets()")
 		})
 	}
 }
@@ -526,9 +518,7 @@ func Control(ch chan int) int {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := buildCloneTokens(firstFuncBody(t, tc.src)); !slices.Equal(got, tc.wantTokens) {
-				t.Errorf("buildCloneTokens() = %v, want %v", got, tc.wantTokens)
-			}
+			assert.Equal(t, tc.wantTokens, buildCloneTokens(firstFuncBody(t, tc.src)), "buildCloneTokens()")
 		})
 	}
 }
@@ -546,33 +536,27 @@ func TestBuildScopedCloneTokens(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := buildScopedCloneTokens(firstFuncBody(t, tc.src)); !slices.Equal(got, tc.wantTokens) {
-				t.Errorf("buildScopedCloneTokens() = %v, want %v", got, tc.wantTokens)
-			}
+			assert.Equal(t, tc.wantTokens, buildScopedCloneTokens(firstFuncBody(t, tc.src)), "buildScopedCloneTokens()")
 		})
 	}
 }
 
 func TestBuildScopedCloneTokensNilBody(t *testing.T) {
 	t.Parallel()
-	if got := buildScopedCloneTokens(nil); got != nil {
-		t.Fatalf("buildScopedCloneTokens(nil) = %v, want nil", got)
-	}
+	require.Nil(t, buildScopedCloneTokens(nil), "buildScopedCloneTokens(nil)")
 }
 
 // firstFuncBody parses src and returns the body of its first function declaration.
 func firstFuncBody(t *testing.T, src string) *ast.BlockStmt {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "sample.go", src, 0)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	require.NoError(t, err, "parse")
 	for _, decl := range f.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
 			return fn.Body
 		}
 	}
-	t.Fatal("no function body found")
+	require.FailNow(t, "no function body found")
 	return nil
 }
 
@@ -595,9 +579,7 @@ func TestFormatFieldType(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := formatFieldType(tc.expr); got != tc.want {
-				t.Errorf("formatFieldType() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, formatFieldType(tc.expr), "formatFieldType()")
 		})
 	}
 }
@@ -624,9 +606,7 @@ func TestEditSimilarity(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := editSimilarity(tc.a, tc.b)
-			if diff := got - tc.want; diff > 1e-6 || diff < -1e-6 {
-				t.Errorf("editSimilarity() = %f, want %f", got, tc.want)
-			}
+			assert.InDelta(t, tc.want, got, 1e-6, "editSimilarity()")
 		})
 	}
 }
@@ -648,9 +628,7 @@ func TestIsCleanupCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			call := findFirstCallExpr(t, tc.src)
-			if got := isCleanupCall(call); got != tc.want {
-				t.Errorf("isCleanupCall() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, isCleanupCall(call), "isCleanupCall()")
 		})
 	}
 }
@@ -687,9 +665,7 @@ func TestIsNonExemptBlankCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			lhs, rhs := findFirstAssignExprs(t, tc.src)
-			if got := isNonExemptBlankCall(lhs, rhs); got != tc.want {
-				t.Errorf("isNonExemptBlankCall() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, isNonExemptBlankCall(lhs, rhs), "isNonExemptBlankCall()")
 		})
 	}
 }
@@ -715,12 +691,8 @@ func TestCountTestBlankCallAssigns(t *testing.T) {
 			t.Parallel()
 			fset := token.NewFileSet()
 			f, err := parser.ParseFile(fset, "p_test.go", tc.src, 0)
-			if err != nil {
-				t.Fatalf("parse: %v", err)
-			}
-			if got := countTestBlankCallAssigns(f); got != tc.want {
-				t.Errorf("countTestBlankCallAssigns() = %d, want %d", got, tc.want)
-			}
+			require.NoError(t, err, "parse")
+			assert.Equal(t, tc.want, countTestBlankCallAssigns(f), "countTestBlankCallAssigns()")
 		})
 	}
 }
@@ -728,9 +700,7 @@ func TestCountTestBlankCallAssigns(t *testing.T) {
 func findFirstCallExpr(t *testing.T, src string) *ast.CallExpr {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	require.NoError(t, err, "parse")
 	var found *ast.CallExpr
 	ast.Inspect(f, func(n ast.Node) bool {
 		if found != nil {
@@ -742,18 +712,14 @@ func findFirstCallExpr(t *testing.T, src string) *ast.CallExpr {
 		}
 		return true
 	})
-	if found == nil {
-		t.Fatal("no call expression found")
-	}
+	require.NotNil(t, found, "no call expression found")
 	return found
 }
 
 func findFirstAssignExprs(t *testing.T, src string) (ast.Expr, ast.Expr) {
 	t.Helper()
 	f, err := parser.ParseFile(token.NewFileSet(), "p.go", src, 0)
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
+	require.NoError(t, err, "parse")
 	var lhs, rhs ast.Expr
 	ast.Inspect(f, func(n ast.Node) bool {
 		if lhs != nil {
@@ -773,8 +739,7 @@ func findFirstAssignExprs(t *testing.T, src string) (ast.Expr, ast.Expr) {
 		}
 		return true
 	})
-	if lhs == nil || rhs == nil {
-		t.Fatal("no assign expressions found")
-	}
+	require.NotNil(t, lhs, "no assign expressions found")
+	require.NotNil(t, rhs, "no assign expressions found")
 	return lhs, rhs
 }

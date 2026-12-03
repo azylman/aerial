@@ -420,7 +420,7 @@ func TestStartSummarizerLoopEnabled_SeededSweepDrains(t *testing.T) {
 	select {
 	case <-llmHit:
 	case <-time.After(15 * time.Second):
-		t.Fatal("timed out waiting for the loop sweep to reach the llm")
+		require.FailNow(t, "timed out waiting for the loop sweep to reach the llm")
 	}
 	// stop blocks on the loop's done channel, so returning proves the sweep
 	// goroutine exited instead of leaking.

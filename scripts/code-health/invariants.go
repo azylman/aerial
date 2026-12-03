@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -214,6 +219,214 @@ func checkRuleMarkdownSize(absRoot string, targets []string) []string {
 		if info.Size() > maxRuleMarkdownBytes {
 			violations = append(violations, fmt.Sprintf("%s: %d bytes exceeds %d-byte rule/markdown limit", rel, info.Size(), maxRuleMarkdownBytes))
 		}
+	}
+	return violations
+}
+
+// isEvalsPath reports whether rel lives under evals/, whose seed modules are
+// out of scope for the testify/oops contracts.
+func isEvalsPath(rel string) bool {
+	return rel == "evals" || strings.HasPrefix(rel, "evals/")
+}
+
+// parseContractFile parses rel for the testify/oops invariants, returning nil
+// for unreadable, unparsable or generated files.
+func parseContractFile(absRoot, rel string) (*token.FileSet, *ast.File) {
+	if isEvalsPath(rel) {
+		return nil, nil
+	}
+	src, err := os.ReadFile(filepath.Join(absRoot, filepath.FromSlash(rel)))
+	if err != nil || isGeneratedSource(src) {
+		return nil, nil
+	}
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, rel, src, parser.SkipObjectResolution)
+	if err != nil {
+		return nil, nil
+	}
+	return fset, f
+}
+
+// importNames maps the local name of each imported package path in f.
+func importNames(f *ast.File) map[string]string {
+	names := make(map[string]string)
+	for _, imp := range f.Imports {
+		p, err := strconv.Unquote(imp.Path.Value)
+		if err != nil {
+			continue
+		}
+		name := path.Base(p)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		names[name] = p
+	}
+	return names
+}
+
+// selectorCall returns the package-qualified callee of call ("pkg", "Fn").
+func selectorCall(call *ast.CallExpr) (string, string, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", "", false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", "", false
+	}
+	return x.Name, sel.Sel.Name, true
+}
+
+// checkNoStdlibErrors flags fmt.Errorf anywhere and errors.New inside function
+// bodies in non-test Go files; package-level sentinels stay stdlib.
+func checkNoStdlibErrors(absRoot string, targets []string) []string {
+	var violations []string
+	for _, rel := range targets {
+		if strings.HasSuffix(rel, "_test.go") || !strings.HasSuffix(rel, ".go") {
+			continue
+		}
+		fset, f := parseContractFile(absRoot, rel)
+		if f == nil {
+			continue
+		}
+		imports := importNames(f)
+		depth := 0
+		var stack []ast.Node
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n == nil {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				switch top.(type) {
+				case *ast.FuncDecl, *ast.FuncLit:
+					depth--
+				}
+				return true
+			}
+			stack = append(stack, n)
+			switch node := n.(type) {
+			case *ast.FuncDecl, *ast.FuncLit:
+				depth++
+			case *ast.CallExpr:
+				pkg, fn, ok := selectorCall(node)
+				if !ok {
+					break
+				}
+				line := fset.Position(node.Pos()).Line
+				switch {
+				case imports[pkg] == "fmt" && fn == "Errorf":
+					violations = append(violations, fmt.Sprintf("%s:%d: fmt.Errorf is banned in production code; use oops.In(errDomain).Wrapf(err, ...) for a trailing \": %%w\", otherwise oops.In(errDomain).Errorf(...)", rel, line))
+				case imports[pkg] == "errors" && fn == "New" && depth > 0:
+					violations = append(violations, fmt.Sprintf("%s:%d: errors.New inside a function is banned; use oops.In(errDomain).New(...) (package-level sentinels may stay stdlib)", rel, line))
+				}
+			}
+			return true
+		})
+	}
+	return violations
+}
+
+// testingParamTypes are the parameter types whose Fatal/Error methods must be
+// replaced by require/assert.
+var testingParamTypes = map[string]bool{"T": true, "B": true, "F": true, "TB": true}
+
+// isTestingType reports whether typ is *testing.T, *testing.B, *testing.F or
+// testing.TB for the file's local name of the testing package.
+func isTestingType(typ ast.Expr, testingPkg string) bool {
+	star, isPtr := typ.(*ast.StarExpr)
+	if isPtr {
+		typ = star.X
+	}
+	sel, ok := typ.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok || pkg.Name != testingPkg || !testingParamTypes[sel.Sel.Name] {
+		return false
+	}
+	return isPtr != (sel.Sel.Name == "TB")
+}
+
+// funcScope maps every receiver and parameter name declared by a function to
+// whether it is a testing handle, so inner declarations shadow outer ones.
+func funcScope(recv *ast.FieldList, ft *ast.FuncType, testingPkg string) map[string]bool {
+	names := make(map[string]bool)
+	for _, list := range []*ast.FieldList{recv, ft.Params} {
+		if list == nil {
+			continue
+		}
+		for _, field := range list.List {
+			isT := isTestingType(field.Type, testingPkg)
+			for _, n := range field.Names {
+				names[n.Name] = isT
+			}
+		}
+	}
+	return names
+}
+
+// isTestingHandle resolves name through the enclosing function scopes,
+// innermost first.
+func isTestingHandle(scopes []map[string]bool, name string) bool {
+	for _, scope := range slices.Backward(scopes) {
+		if isT, ok := scope[name]; ok {
+			return isT
+		}
+	}
+	return false
+}
+
+var bannedTestingMethods = map[string]bool{"Fatal": true, "Fatalf": true, "Error": true, "Errorf": true}
+
+// checkTestifyAssertions flags Fatal/Fatalf/Error/Errorf calls on a testing
+// parameter of the enclosing function or closure (closures see outer
+// parameters unless they redeclare the name) in _test.go files.
+func checkTestifyAssertions(absRoot string, testTargets []string) []string {
+	var violations []string
+	for _, rel := range testTargets {
+		if !strings.HasSuffix(rel, "_test.go") {
+			continue
+		}
+		fset, f := parseContractFile(absRoot, rel)
+		if f == nil {
+			continue
+		}
+		testingPkg := ""
+		for name, p := range importNames(f) {
+			if p == "testing" {
+				testingPkg = name
+			}
+		}
+		if testingPkg == "" {
+			continue
+		}
+		var scopes []map[string]bool
+		var stack []ast.Node
+		ast.Inspect(f, func(n ast.Node) bool {
+			if n == nil {
+				top := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				switch top.(type) {
+				case *ast.FuncDecl, *ast.FuncLit:
+					scopes = scopes[:len(scopes)-1]
+				}
+				return true
+			}
+			stack = append(stack, n)
+			switch node := n.(type) {
+			case *ast.FuncDecl:
+				scopes = append(scopes, funcScope(node.Recv, node.Type, testingPkg))
+			case *ast.FuncLit:
+				scopes = append(scopes, funcScope(nil, node.Type, testingPkg))
+			case *ast.CallExpr:
+				recv, method, ok := selectorCall(node)
+				if !ok || !bannedTestingMethods[method] || !isTestingHandle(scopes, recv) {
+					break
+				}
+				violations = append(violations, fmt.Sprintf("%s:%d: %s.%s is banned; use require.<Specific> for Fatal/Fatalf and assert.<Specific> for Error/Errorf (testify)", rel, fset.Position(node.Pos()).Line, recv, method))
+			}
+			return true
+		})
 	}
 	return violations
 }

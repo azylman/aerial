@@ -1,9 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCheckNoImperativeDDL(t *testing.T) {
@@ -116,9 +121,7 @@ func TestCheckNoImperativeDDL(t *testing.T) {
 				writeTestFile(t, dir, tc.relPath, tc.content)
 			}
 
-			if v := checkNoImperativeDDL(dir, []string{tc.relPath}); len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
-			}
+			require.Len(t, checkNoImperativeDDL(dir, []string{tc.relPath}), tc.expectCount)
 		})
 	}
 }
@@ -128,15 +131,9 @@ func TestCheckSynapseZeroVanadis(t *testing.T) {
 	dir := t.TempDir()
 	pClean := filepath.Join(dir, "services", "synapse", "internal", "clean.go")
 	pDirty := filepath.Join(dir, "services", "synapse", "internal", "dirty.go")
-	if err := os.MkdirAll(filepath.Dir(pClean), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pClean, []byte("package internal\n\nfunc Clean() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(pDirty, []byte("package internal\n\n// calls vanadis\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(pClean), 0o755))
+	require.NoError(t, os.WriteFile(pClean, []byte("package internal\n\nfunc Clean() {}\n"), 0o644))
+	require.NoError(t, os.WriteFile(pDirty, []byte("package internal\n\n// calls vanadis\n"), 0o644))
 
 	tests := []struct {
 		name        string
@@ -169,9 +166,7 @@ func TestCheckSynapseZeroVanadis(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			v := checkSynapseZeroVanadis(dir, tc.targets)
-			if len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
-			}
+			require.Len(t, v, tc.expectCount)
 		})
 	}
 }
@@ -214,15 +209,11 @@ func TestCheckUTF8BOM(t *testing.T) {
 					content = append([]byte{0xef, 0xbb, 0xbf}, content...)
 				}
 				fullPath := filepath.Join(dir, "file.go")
-				if err := os.WriteFile(fullPath, content, 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(fullPath, content, 0o644))
 			}
 
 			v := checkUTF8BOM(dir, []string{"file.go"})
-			if len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
-			}
+			require.Len(t, v, tc.expectCount)
 		})
 	}
 }
@@ -230,12 +221,8 @@ func TestCheckUTF8BOM(t *testing.T) {
 func writeTestFile(t *testing.T, dir, rel, content string) {
 	t.Helper()
 	full := filepath.Join(dir, rel)
-	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+	require.NoError(t, os.WriteFile(full, []byte(content), 0o644))
 }
 
 func TestCheckNoMainInTests(t *testing.T) {
@@ -285,9 +272,7 @@ func TestCheckNoMainInTests(t *testing.T) {
 				writeTestFile(t, dir, tc.rel, tc.content)
 			}
 
-			if v := checkNoMainInTests(dir, []string{tc.rel}); len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
-			}
+			require.Len(t, checkNoMainInTests(dir, []string{tc.rel}), tc.expectCount)
 		})
 	}
 }
@@ -350,25 +335,17 @@ func TestCheckRenovateConfig(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			if tc.writeRenovate {
-				if err := os.WriteFile(filepath.Join(dir, "renovate.json"), []byte(tc.renovate), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "renovate.json"), []byte(tc.renovate), 0o644))
 			}
 
 			for _, m := range tc.manifests {
 				mPath := filepath.Join(dir, m)
-				if err := os.MkdirAll(filepath.Dir(mPath), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(mPath, []byte("{}"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.MkdirAll(filepath.Dir(mPath), 0o755))
+				require.NoError(t, os.WriteFile(mPath, []byte("{}"), 0o644))
 			}
 
 			v := checkRenovateConfig(dir)
-			if len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
-			}
+			require.Len(t, v, tc.expectCount)
 		})
 	}
 }
@@ -477,8 +454,198 @@ func TestCheckRuleMarkdownSize(t *testing.T) {
 			}
 
 			v := checkRuleMarkdownSize(dir, []string{tc.relPath})
-			if len(v) != tc.expectCount {
-				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
+			require.Len(t, v, tc.expectCount)
+		})
+	}
+}
+
+func TestCheckNoStdlibErrors(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		rel       string
+		content   string
+		writeFile bool
+		wantLines []int
+	}{
+		{
+			name:      "package_sentinel_allowed",
+			rel:       "pkg/store/errors.go",
+			content:   "package store\n\nimport \"errors\"\n\nvar ErrNotFound = errors.New(\"not found\")\n",
+			writeFile: true,
+		},
+		{
+			name:      "errors_new_in_func_banned",
+			rel:       "pkg/store/load.go",
+			content:   "package store\n\nimport \"errors\"\n\nfunc Load() error {\n\treturn errors.New(\"boom\")\n}\n",
+			writeFile: true,
+			wantLines: []int{6},
+		},
+		{
+			name:      "fmt_errorf_in_closure_banned",
+			rel:       "pkg/store/closure.go",
+			content:   "package store\n\nimport \"fmt\"\n\nvar wrap = func(err error) error {\n\treturn fmt.Errorf(\"wrap: %w\", err)\n}\n",
+			writeFile: true,
+			wantLines: []int{6},
+		},
+		{
+			name:      "errors_new_in_package_closure_banned",
+			rel:       "pkg/store/lazy.go",
+			content:   "package store\n\nimport \"errors\"\n\nvar mk = func() error { return errors.New(\"x\") }\n",
+			writeFile: true,
+			wantLines: []int{5},
+		},
+		{
+			name:      "fmt_errorf_at_package_level_banned",
+			rel:       "pkg/store/init.go",
+			content:   "package store\n\nimport \"fmt\"\n\nvar errInit = fmt.Errorf(\"init %d\", 1)\n",
+			writeFile: true,
+			wantLines: []int{5},
+		},
+		{
+			name:      "aliased_errors_import_banned",
+			rel:       "pkg/store/alias.go",
+			content:   "package store\n\nimport stderrors \"errors\"\n\nfunc F() error { return stderrors.New(\"x\") }\n",
+			writeFile: true,
+			wantLines: []int{5},
+		},
+		{
+			name:      "third_party_errors_package_allowed",
+			rel:       "pkg/store/third.go",
+			content:   "package store\n\nimport \"github.com/pkg/errors\"\n\nfunc F() error { return errors.New(\"x\") }\n",
+			writeFile: true,
+		},
+		{
+			name:      "oops_allowed",
+			rel:       "pkg/store/oops.go",
+			content:   "package store\n\nimport \"github.com/samber/oops\"\n\nfunc F(err error) error { return oops.In(\"store\").Wrapf(err, \"load\") }\n",
+			writeFile: true,
+		},
+		{
+			name:      "test_file_exempt",
+			rel:       "pkg/store/load_test.go",
+			content:   "package store\n\nimport \"fmt\"\n\nfunc f() error { return fmt.Errorf(\"fixture\") }\n",
+			writeFile: true,
+		},
+		{
+			name:      "evals_exempt",
+			rel:       "evals/specs/seed/main.go",
+			content:   "package main\n\nimport \"fmt\"\n\nfunc f() error { return fmt.Errorf(\"x\") }\n",
+			writeFile: true,
+		},
+		{
+			name:      "generated_exempt",
+			rel:       "pkg/store/gen.go",
+			content:   "// Code generated by tool; DO NOT EDIT.\n\npackage store\n\nimport \"fmt\"\n\nfunc f() error { return fmt.Errorf(\"x\") }\n",
+			writeFile: true,
+		},
+		{
+			name:      "unparsable_skipped",
+			rel:       "pkg/store/broken.go",
+			content:   "package store\n\nfunc {\n",
+			writeFile: true,
+		},
+		{
+			name: "nonexistent_file_skipped",
+			rel:  "pkg/store/missing.go",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			if tc.writeFile {
+				writeTestFile(t, dir, tc.rel, tc.content)
+			}
+			v := checkNoStdlibErrors(dir, []string{tc.rel})
+			require.Len(t, v, len(tc.wantLines), "violations: %v", v)
+			for i, line := range tc.wantLines {
+				assert.True(t, strings.HasPrefix(v[i], fmt.Sprintf("%s:%d: ", tc.rel, line)), "violation[%d] = %q", i, v[i])
+				assert.Contains(t, v[i], "oops.In(errDomain)")
+			}
+		})
+	}
+}
+
+func TestCheckTestifyAssertions(t *testing.T) {
+	t.Parallel()
+	const header = "package pkg\n\nimport \"testing\"\n\n"
+	tests := []struct {
+		name      string
+		rel       string
+		content   string
+		wantLines []int
+	}{
+		{
+			name:      "fatalf_in_helper",
+			rel:       "pkg/helper_test.go",
+			content:   header + "func mustLoad(t *testing.T) {\n\tt.Helper()\n\tt.Fatalf(\"load: %v\", 1)\n}\n",
+			wantLines: []int{7},
+		},
+		{
+			name:      "errorf_in_subtest_closure",
+			rel:       "pkg/sub_test.go",
+			content:   header + "func TestX(t *testing.T) {\n\tt.Run(\"a\", func(t *testing.T) {\n\t\tt.Errorf(\"bad\")\n\t})\n}\n",
+			wantLines: []int{7},
+		},
+		{
+			name:      "outer_t_in_goroutine_closure",
+			rel:       "pkg/go_test.go",
+			content:   header + "func TestX(t *testing.T) {\n\tgo func() {\n\t\tt.Error(\"bad\")\n\t}()\n}\n",
+			wantLines: []int{7},
+		},
+		{
+			name:      "tb_b_and_f_params",
+			rel:       "pkg/kinds_test.go",
+			content:   header + "func h(tb testing.TB) { tb.Fatal(\"x\") }\n\nfunc BenchmarkX(b *testing.B) { b.Fatalf(\"x\") }\n\nfunc FuzzX(f *testing.F) { f.Error(\"x\") }\n",
+			wantLines: []int{5, 7, 9},
+		},
+		{
+			name:    "log_skip_cleanup_allowed",
+			rel:     "pkg/log_test.go",
+			content: header + "func TestX(t *testing.T) {\n\tt.Log(\"x\")\n\tt.Logf(\"%d\", 1)\n\tt.Cleanup(func() {})\n\tt.Skip(\"x\")\n}\n",
+		},
+		{
+			name:    "non_testing_receiver_named_t_allowed",
+			rel:     "pkg/recv_test.go",
+			content: header + "type thing struct{}\n\nfunc (t thing) Errorf(string, ...any) {}\n\nfunc (t thing) use() { t.Errorf(\"x\") }\n",
+		},
+		{
+			name:    "closure_param_shadows_outer_t",
+			rel:     "pkg/shadow_test.go",
+			content: header + "type fake struct{}\n\nfunc (fake) Fatal(...any) {}\n\nfunc TestX(t *testing.T) {\n\tfunc(t fake) { t.Fatal(\"x\") }(fake{})\n}\n",
+		},
+		{
+			name:    "value_testing_t_is_not_a_handle",
+			rel:     "pkg/value_test.go",
+			content: header + "func h(t testing.T) { t.Fatal(\"x\") }\n",
+		},
+		{
+			name:    "no_testing_import_skipped",
+			rel:     "pkg/plain_test.go",
+			content: "package pkg\n\ntype T struct{}\n\nfunc (T) Fatal() {}\n\nfunc h(t *T) { t.Fatal() }\n",
+		},
+		{
+			name:    "non_test_file_skipped",
+			rel:     "pkg/plain.go",
+			content: header + "func h(t *testing.T) { t.Fatal(\"x\") }\n",
+		},
+		{
+			name:    "evals_exempt",
+			rel:     "evals/specs/seed/x_test.go",
+			content: header + "func TestX(t *testing.T) { t.Fatal(\"x\") }\n",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			writeTestFile(t, dir, tc.rel, tc.content)
+			v := checkTestifyAssertions(dir, []string{tc.rel})
+			require.Len(t, v, len(tc.wantLines), "violations: %v", v)
+			for i, line := range tc.wantLines {
+				assert.True(t, strings.HasPrefix(v[i], fmt.Sprintf("%s:%d: ", tc.rel, line)), "violation[%d] = %q", i, v[i])
+				assert.Contains(t, v[i], "testify")
 			}
 		})
 	}

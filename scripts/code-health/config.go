@@ -3,14 +3,16 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
-// Test hygiene rule IDs that a repo config may switch off via
-// disabled_test_rules. Every rule is on by default.
+// Hygiene rule IDs that a repo config may switch off via
+// disabled_test_rules. Every rule is on by default; stdlib-errors and
+// testify-assertions let repos not yet on oops/testify opt out.
 const (
 	ruleHTTPDefaultClient = "http-default-client"
 	ruleHTTPClientLiteral = "http-client-literal"
@@ -18,6 +20,8 @@ const (
 	ruleSyscallKill       = "syscall-kill"
 	ruleReservedPort      = "reserved-port"
 	ruleBlankErrorDiscard = "blank-error-discard"
+	ruleStdlibErrors      = "stdlib-errors"
+	ruleTestifyAssertions = "testify-assertions"
 )
 
 var knownTestRules = map[string]bool{
@@ -27,6 +31,8 @@ var knownTestRules = map[string]bool{
 	ruleSyscallKill:       true,
 	ruleReservedPort:      true,
 	ruleBlankErrorDiscard: true,
+	ruleStdlibErrors:      true,
+	ruleTestifyAssertions: true,
 }
 
 // defaultBannedTestFilenameSuffixes rejects catch-all test filenames that
@@ -88,10 +94,10 @@ func loadRules(p string) (rules, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&fc); err != nil {
-		return r, fmt.Errorf("parse %s: %w", p, err)
+		return r, oops.In(errDomain).Wrapf(err, "parse %s", p)
 	}
 	if fc.MaxFileLines < 0 || fc.MaxDepth < 0 || fc.MaxTestTableFields < 0 {
-		return r, fmt.Errorf("parse %s: thresholds must not be negative", p)
+		return r, oops.In(errDomain).Errorf("parse %s: thresholds must not be negative", p)
 	}
 	if fc.MaxFileLines > 0 {
 		r.maxFileLines = fc.MaxFileLines
@@ -108,14 +114,14 @@ func loadRules(p string) (rules, error) {
 	r.bannedClosureFieldPrefixes = fc.BannedClosureFieldPrefixes
 	for _, id := range fc.DisabledTestRules {
 		if !knownTestRules[id] {
-			return r, fmt.Errorf("parse %s: unknown test rule %q", p, id)
+			return r, oops.In(errDomain).Errorf("parse %s: unknown test rule %q", p, id)
 		}
 		r.disabledTestRules[id] = true
 	}
 	for _, dir := range append(append([]string{}, fc.Generated...), fc.Skipped...) {
 		clean := path.Clean(strings.Trim(strings.TrimSpace(dir), "/"))
 		if clean == "." || clean == "" || strings.HasPrefix(clean, "..") {
-			return r, fmt.Errorf("parse %s: invalid skipped directory %q", p, dir)
+			return r, oops.In(errDomain).Errorf("parse %s: invalid skipped directory %q", p, dir)
 		}
 		r.skippedDirs = append(r.skippedDirs, clean)
 	}

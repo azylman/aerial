@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func buildLargeGoSource(fileLines, funcLines int) string {
@@ -669,14 +672,12 @@ func runTestRunCase(t *testing.T, tc testRunCase) {
 
 	var stdout, stderr bytes.Buffer
 	code := run(args, &stdout, &stderr)
-	if code != tc.wantCode {
-		t.Fatalf("run() code = %d, want %d (stdout=%q, stderr=%q)", code, tc.wantCode, stdout.String(), stderr.String())
+	require.Equal(t, tc.wantCode, code, "run() code (stdout=%q, stderr=%q)", stdout.String(), stderr.String())
+	if tc.wantOut != "" {
+		assert.Contains(t, stdout.String(), tc.wantOut, "stdout")
 	}
-	if tc.wantOut != "" && !strings.Contains(stdout.String(), tc.wantOut) {
-		t.Errorf("stdout %q does not contain %q", stdout.String(), tc.wantOut)
-	}
-	if tc.wantErr != "" && !strings.Contains(stderr.String(), tc.wantErr) {
-		t.Errorf("stderr %q does not contain %q", stderr.String(), tc.wantErr)
+	if tc.wantErr != "" {
+		assert.Contains(t, stderr.String(), tc.wantErr, "stderr")
 	}
 	verifyBaselineFiles(t, basePath, tc.wantBaselineFiles)
 	verifyBaselineBlankAssigns(t, basePath, tc.wantBaselineBlankAssigns)
@@ -688,12 +689,8 @@ func setupTestFiles(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for rel, content := range files {
 		full := filepath.Join(dir, filepath.FromSlash(rel))
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatalf("mkdir: %v", err)
-		}
-		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-			t.Fatalf("write file: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755), "mkdir")
+		require.NoError(t, os.WriteFile(full, []byte(content), 0o644), "write file")
 	}
 }
 
@@ -704,9 +701,7 @@ func setupBaseline(t *testing.T, dir string, readOnlyBase bool, baselineJSON str
 		return dir
 	}
 	if baselineJSON != "" {
-		if err := os.WriteFile(basePath, []byte(baselineJSON), 0o644); err != nil {
-			t.Fatalf("write baseline: %v", err)
-		}
+		require.NoError(t, os.WriteFile(basePath, []byte(baselineJSON), 0o644), "write baseline")
 	}
 	return basePath
 }
@@ -730,16 +725,10 @@ func verifyBaselineFiles(t *testing.T, basePath string, wantBaselineFiles map[st
 		return
 	}
 	base, err := loadBaseline(basePath)
-	if err != nil {
-		t.Fatalf("load written baseline: %v", err)
-	}
-	if len(base.Files) != len(wantBaselineFiles) {
-		t.Errorf("baseline files count = %d, want %d: %v", len(base.Files), len(wantBaselineFiles), base.Files)
-	}
+	require.NoError(t, err, "load written baseline")
+	assert.Len(t, base.Files, len(wantBaselineFiles), "baseline files")
 	for k, wantLines := range wantBaselineFiles {
-		if gotLines := base.Files[k].Lines; gotLines != wantLines {
-			t.Errorf("baseline file %q lines = %d, want %d", k, gotLines, wantLines)
-		}
+		assert.Equal(t, wantLines, base.Files[k].Lines, "baseline file %q lines", k)
 	}
 }
 
@@ -749,13 +738,9 @@ func verifyBaselineBlankAssigns(t *testing.T, basePath string, wantBaselineBlank
 		return
 	}
 	base, err := loadBaseline(basePath)
-	if err != nil {
-		t.Fatalf("load written baseline: %v", err)
-	}
+	require.NoError(t, err, "load written baseline")
 	for k, wantBlank := range wantBaselineBlankAssigns {
-		if gotBlank := base.Files[k].BlankAssigns; gotBlank != wantBlank {
-			t.Errorf("baseline file %q blank_assigns = %d, want %d", k, gotBlank, wantBlank)
-		}
+		assert.Equal(t, wantBlank, base.Files[k].BlankAssigns, "baseline file %q blank_assigns", k)
 	}
 }
 
@@ -765,16 +750,10 @@ func verifyBaselineRootFiles(t *testing.T, basePath string, wantBaselineRootFile
 		return
 	}
 	base, err := loadBaseline(basePath)
-	if err != nil {
-		t.Fatalf("load written baseline: %v", err)
-	}
-	if len(base.RootFiles) != len(wantBaselineRootFiles) {
-		t.Errorf("baseline root files count = %d, want %d: %v", len(base.RootFiles), len(wantBaselineRootFiles), base.RootFiles)
-	}
+	require.NoError(t, err, "load written baseline")
+	assert.Len(t, base.RootFiles, len(wantBaselineRootFiles), "baseline root files")
 	for k, wantCount := range wantBaselineRootFiles {
-		if gotCount := base.RootFiles[k]; gotCount != wantCount {
-			t.Errorf("baseline root_files[%q] = %d, want %d", k, gotCount, wantCount)
-		}
+		assert.Equal(t, wantCount, base.RootFiles[k], "baseline root_files[%q]", k)
 	}
 }
 
@@ -793,9 +772,7 @@ func TestExprName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := exprName(tc.expr); got != tc.want {
-				t.Errorf("exprName() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, exprName(tc.expr), "exprName()")
 		})
 	}
 }

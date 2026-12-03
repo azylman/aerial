@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {
@@ -17,9 +19,8 @@ func runGit(t *testing.T, dir string, args ...string) {
 		"GIT_COMMITTER_NAME=test",
 		"GIT_COMMITTER_EMAIL=test@example.com",
 	)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
-	}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "git %v failed\n%s", args, string(out))
 }
 
 func TestCheckCNPGImmutability(t *testing.T) {
@@ -146,27 +147,19 @@ spec:
 			dir := t.TempDir()
 			runGit(t, dir, "init", "-b", "main")
 			k8sDir := filepath.Join(dir, "k8s")
-			if err := os.MkdirAll(k8sDir, 0o755); err != nil {
-				t.Fatalf("mkdir k8s: %v", err)
-			}
+			require.NoError(t, os.MkdirAll(k8sDir, 0o755), "mkdir k8s")
 			manifest := filepath.Join(k8sDir, "postgres.yaml")
-			if err := os.WriteFile(manifest, []byte(tc.baseYAML), 0o644); err != nil {
-				t.Fatalf("write base yaml: %v", err)
-			}
+			require.NoError(t, os.WriteFile(manifest, []byte(tc.baseYAML), 0o644), "write base yaml")
 			runGit(t, dir, "add", ".")
 			runGit(t, dir, "commit", "-m", "base")
 			runGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 
-			if err := os.WriteFile(manifest, []byte(tc.headYAML), 0o644); err != nil {
-				t.Fatalf("write head yaml: %v", err)
-			}
+			require.NoError(t, os.WriteFile(manifest, []byte(tc.headYAML), 0o644), "write head yaml")
 
 			got := checkCNPGImmutability(dir)
-			if len(got) != tc.wantViolations {
-				t.Fatalf("checkCNPGImmutability() returned %d violations (%v), want %d", len(got), got, tc.wantViolations)
-			}
-			if tc.wantSubstr != "" && !strings.Contains(got[0], tc.wantSubstr) {
-				t.Fatalf("violation %q does not contain %q", got[0], tc.wantSubstr)
+			require.Len(t, got, tc.wantViolations)
+			if tc.wantSubstr != "" {
+				require.Contains(t, got[0], tc.wantSubstr)
 			}
 		})
 	}
@@ -177,9 +170,7 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-b", "main")
 	k8sDir := filepath.Join(dir, "k8s")
-	if err := os.MkdirAll(k8sDir, 0o755); err != nil {
-		t.Fatalf("mkdir k8s: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(k8sDir, 0o755), "mkdir k8s")
 	baseYAML := strings.Join([]string{
 		"apiVersion: postgresql.cnpg.io/v1\nkind: Cluster\nmetadata:\n  name: ignored",
 		"apiVersion: postgresql.cnpg.io/v1\nkind: Database\nspec:\n  cluster:\n    name: no-meta",
@@ -198,32 +189,24 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 		{kind: "Database", namespace: "ns-b", name: "b-db"}:         "pg-1",
 		{kind: "ScheduledBackup", namespace: "ns-a", name: "z-bak"}: "pg-1",
 	}
-	if len(parsed) != len(wantParsed) {
-		t.Fatalf("parseCNPGResources() returned %d entries (%v), want %d", len(parsed), parsed, len(wantParsed))
-	}
+	require.Len(t, parsed, len(wantParsed))
 	for k, wantCluster := range wantParsed {
-		if gotCluster, ok := parsed[k]; !ok || gotCluster != wantCluster {
-			t.Fatalf("parsed[%v] = (%q, %v), want (%q, true)", k, gotCluster, ok, wantCluster)
-		}
+		gotCluster, ok := parsed[k]
+		require.True(t, ok, "parsed[%v] missing", k)
+		require.Equal(t, wantCluster, gotCluster, "parsed[%v]", k)
 	}
 
 	manifest := filepath.Join(k8sDir, "postgres.yaml")
-	if err := os.WriteFile(manifest, []byte(baseYAML), 0o644); err != nil {
-		t.Fatalf("write base: %v", err)
-	}
+	require.NoError(t, os.WriteFile(manifest, []byte(baseYAML), 0o644), "write base")
 	runGit(t, dir, "add", ".")
 	runGit(t, dir, "commit", "-m", "base")
 	runGit(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
 
 	headYAML := strings.ReplaceAll(baseYAML, "pg-1", "pg-2")
-	if err := os.WriteFile(manifest, []byte(headYAML), 0o644); err != nil {
-		t.Fatalf("write head: %v", err)
-	}
+	require.NoError(t, os.WriteFile(manifest, []byte(headYAML), 0o644), "write head")
 	// Also write a brand-new file not in origin/main to cover git show miss.
 	newManifest := filepath.Join(k8sDir, "new.yaml")
-	if err := os.WriteFile(newManifest, []byte("apiVersion: postgresql.cnpg.io/v1\nkind: Database\nmetadata:\n  name: brand-new\nspec:\n  cluster:\n    name: pg-2\n"), 0o644); err != nil {
-		t.Fatalf("write new: %v", err)
-	}
+	require.NoError(t, os.WriteFile(newManifest, []byte("apiVersion: postgresql.cnpg.io/v1\nkind: Database\nmetadata:\n  name: brand-new\nspec:\n  cluster:\n    name: pg-2\n"), 0o644), "write new")
 
 	got := checkCNPGImmutability(dir)
 	wantOrder := []string{
@@ -232,25 +215,17 @@ func TestParseCNPGResourcesIncompleteAndSort(t *testing.T) {
 		"Database 'ns-b/b-db'",
 		"ScheduledBackup 'ns-a/z-bak'",
 	}
-	if len(got) != len(wantOrder) {
-		t.Fatalf("expected %d violations, got %d: %v", len(wantOrder), len(got), got)
-	}
+	require.Len(t, got, len(wantOrder))
 	for i, wantSub := range wantOrder {
-		if !strings.Contains(got[i], wantSub) {
-			t.Fatalf("violation[%d] = %q, want substring %q", i, got[i], wantSub)
-		}
+		require.Contains(t, got[i], wantSub, "violation[%d]", i)
 	}
 
 	// Empty k8s dir with origin/main present returns nil.
 	emptyDir := t.TempDir()
 	runGit(t, emptyDir, "init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(emptyDir, "README.md"), []byte("hi\n"), 0o644); err != nil {
-		t.Fatalf("write readme: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(emptyDir, "README.md"), []byte("hi\n"), 0o644), "write readme")
 	runGit(t, emptyDir, "add", ".")
 	runGit(t, emptyDir, "commit", "-m", "init")
 	runGit(t, emptyDir, "update-ref", "refs/remotes/origin/main", "HEAD")
-	if got := checkCNPGImmutability(emptyDir); len(got) != 0 {
-		t.Fatalf("expected nil violations without k8s yaml, got %v", got)
-	}
+	require.Empty(t, checkCNPGImmutability(emptyDir))
 }
