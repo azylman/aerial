@@ -504,3 +504,15 @@ describe('HandbookView component', () => {
     getByIdSpy.mockRestore();
   });
 });
+
+describe('handbook content integrity', () => {
+  it('has unique category and page IDs', () => {
+    const categoryIds = HANDBOOK_CATEGORIES.map((category) => category.id);
+    expect(new Set(categoryIds).size).toBe(categoryIds.length);
+
+    const pageIds = HANDBOOK_CATEGORIES.flatMap((category) => category.pages).map(
+      (page) => page.id
+    );
+    expect(new Set(pageIds).size).toBe(pageIds.length);
+  });
+});
