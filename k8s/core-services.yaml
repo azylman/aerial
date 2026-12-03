@@ -163,11 +163,11 @@ spec:
             periodSeconds: 5
           resources:
             limits:
-              cpu: "6"
-              memory: 16Gi
+              cpu: "1"
+              memory: 1Gi
             requests:
-              cpu: 500m
-              memory: 2Gi
+              cpu: 50m
+              memory: 128Mi
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -480,8 +480,8 @@ spec:
               cpu: "6"
               memory: 16Gi
             requests:
-              cpu: 500m
-              memory: 2Gi
+              cpu: 250m
+              memory: 1Gi
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -1565,7 +1565,7 @@ spec:
               cpu: "1"
               memory: 1Gi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 128Mi
           volumeMounts:
             - mountPath: /tmp
@@ -2660,7 +2660,7 @@ spec:
               cpu: "1"
               memory: 1536Mi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 512Mi
 ---
 apiVersion: v1
@@ -3230,7 +3230,7 @@ spec:
             limits:
               memory: 1Gi
             requests:
-              cpu: 100m
+              cpu: 25m
               memory: 64Mi
           volumeMounts:
             - mountPath: /data/jetstream
@@ -3472,8 +3472,8 @@ spec:
               cpu: 1000m
               memory: 2Gi
             requests:
-              cpu: 100m
-              memory: 512Mi
+              cpu: 25m
+              memory: 128Mi
           volumeMounts:
             - mountPath: /var/run/secrets/kubernetes.io/serviceaccount
               name: kube-api-access
@@ -3660,7 +3660,7 @@ spec:
             periodSeconds: 5
           resources:
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 64Mi
             limits:
               cpu: 500m
