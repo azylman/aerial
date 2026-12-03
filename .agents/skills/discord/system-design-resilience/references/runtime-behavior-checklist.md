@@ -17,10 +17,51 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 ## 2. Crash recovery within a tight SLA (SIGKILL)
 
 - In non-Restate architectures, any "claimed" or "leased" work must have a short lease (seconds, not minutes) and a recovery path that runs at startup **and** periodically on every replica; do not rely on a single long ticker or on a minutes-long AckWait/lease. Do not size a lease to cover the longest possible request; keep it short and **renew it by heartbeat** while the owner is alive, so a dead owner's work is reclaimed within seconds. (In Aerial/Restate services, rely on Virtual Object durability and delayed self-sends rather than DB leases or periodic sweep loops.)
+- Default values when the task states none: lease 5s, heartbeat every 1s, due-work scan every 500ms, per-attempt timeout 5s, drain deadline 8s, `AckWait` 5s. A 30s or 60s lease or `AckWait` means a killed replica's work looks stuck.
+- Walk every crash point and name what resumes it: after the state commit but before publish; after publish but before marking it published; after the consumer records work but before `Ack`; after claim but before send; after send but before recording the result; after recording a delivery but before the parent entity's transition (commit those two together). A step with no named resume path strands the entity as pending.
 - On startup, before declaring ready, re-scan durable state for: dispatches/outbox rows not yet delivered, steps with deadlines already passed, and rows whose lease is stale. Resume them immediately.
 - Persist deadlines and next-attempt times as absolute timestamps in durable storage; never rely on in-memory timers alone. Timer wake-ups are only a latency optimization over a durable scan.
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
+
+### Dispatcher shape for crash recovery and drain (non-Restate projects only)
+
+Claim one row per free slot, with a fencing token:
+
+```sql
+UPDATE deliveries
+SET lease_token = gen_random_uuid(), lease_until = now() + interval '5 seconds'
+WHERE id = (
+  SELECT id FROM deliveries
+  WHERE status = 'pending' AND next_attempt_at <= now()
+    AND (lease_until IS NULL OR lease_until < now())  -- reclaims dead owners
+    AND tenant_id <> ALL($1::text[])                  -- tenants already at their in-flight cap
+  ORDER BY next_attempt_at
+  FOR UPDATE SKIP LOCKED LIMIT 1)
+RETURNING *;
+```
+
+```go
+// intake is cancelled by SIGTERM; work outlives it until the drain deadline.
+func (d *Dispatcher) Run(intake context.Context) {
+	work, cancelWork := context.WithCancel(context.WithoutCancel(intake))
+	defer cancelWork()
+	stop := context.AfterFunc(intake, func() { time.AfterFunc(drainDeadline, cancelWork) })
+	defer stop()
+	var inFlight sync.WaitGroup
+	defer inFlight.Wait() // main waits for Run to return before closing pools
+	for intake.Err() == nil {
+		job, ok := d.claimWhenSlotFree(intake, work) // waits on intake; claim query uses work plus a timeout
+		if ok {
+			inFlight.Go(func() { d.deliver(work, job) }) // heartbeats the lease; frees the slot
+		}
+	}
+}
+```
+
+- Heartbeat and result writes match on `id` and `lease_token`, so a stale owner cannot overwrite the new owner's result.
+- Record results with a fresh bounded context (`context.WithTimeout(context.WithoutCancel(work), 2*time.Second)`), so a response that arrives near the deadline is still saved.
+- If the drain deadline cancels an attempt, clear its lease (same fresh context) and leave it `pending`. Shutdown is never a delivery failure.
 
 ## 3. Error classification matrix for outbound delivery
 
@@ -69,6 +110,8 @@ Every message must reach exactly one settlement, on every path including panics 
 ## 7. Verify what you built
 
 - Broker outage: stop the disposable broker, call every mutating endpoint, and assert each responds promptly with its normal success status. Kill the API process, restore the broker, and assert every accepted event is still published.
+- Combined faults: passing each fault alone is not enough. With two replicas and one backlog, mix poison messages, hung and 503/429 receivers, and cancellations; SIGKILL one replica, restart it, then SIGTERM the other. Assert every entity reaches its expected terminal state, and the consumer ends with `NumPending`, `NumAckPending`, and `NumRedelivered` all 0.
+- A failing or unfinished live check means the work is not done: fix it and rerun rather than listing it as a known limit.
 - Run the service as separate OS processes (two replicas on different ports against the same **disposable/ephemeral** Postgres and NATS, with real outbound integrations stubbed) in your own smoke test, and exercise SIGTERM, SIGKILL, poison messages and a hung webhook receiver at least once before finishing. Unit tests of pure functions do not catch lifecycle bugs. If disposable backing services cannot be confirmed, skip the live smoke test and report why.
 - Check `/healthz` flips to 200 only after every component that serves traffic is actually running, and that a second replica starting against the same durable consumer name does not fail with "already bound" — use a shared named durable pull consumer (create-or-update, not create-exclusive) so replicas compete safely.
 - In non-Restate projects, if a dependency cannot be exercised end-to-end in your environment, do not make it load-bearing; prefer the design whose crash, drain, and retry behavior you have demonstrated. In Aerial or any Restate-mandated platform, keep Restate and report if a disposable Restate environment is unavailable rather than switching architectures.
