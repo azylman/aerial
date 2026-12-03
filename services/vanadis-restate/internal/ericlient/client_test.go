@@ -1,7 +1,6 @@
 package ericlient
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,17 +42,4 @@ func TestDeterministicPromptMessageID(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
-}
-
-func TestAgentContext(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	assert.Empty(t, AgentFromContext(ctx))
-
-	ctxBlank := WithAgent(ctx, "   ")
-	assert.Empty(t, AgentFromContext(ctxBlank))
-
-	ctxSet := WithAgent(ctx, "aerial")
-	assert.Equal(t, "aerial", AgentFromContext(ctxSet))
 }

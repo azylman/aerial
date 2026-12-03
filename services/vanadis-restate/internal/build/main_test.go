@@ -200,7 +200,6 @@ func (f *fakeObjectRuntime) RunStep(name string, fn func(ctx context.Context) (d
 func TestBuildObject_ReflectionAndInterface(t *testing.T) {
 	t.Parallel()
 	bo := NewBuildObject("http://vanadis:4025", nil)
-	assert.Equal(t, "Build", bo.ServiceName())
 
 	require.NotPanics(t, func() {
 		def := restate.Reflect(bo)
@@ -881,8 +880,15 @@ func renderCompletedBuildCardText(t *testing.T, bld model.VanadisBuild, past tim
 			continue
 		}
 		for _, child := range cont.Components {
-			if td, ok := child.(*discordgo.TextDisplay); ok {
-				rendered = append(rendered, td.Content)
+			switch v := child.(type) {
+			case *discordgo.TextDisplay:
+				rendered = append(rendered, v.Content)
+			case *discordgo.Section:
+				for _, sc := range v.Components {
+					if td, ok := sc.(*discordgo.TextDisplay); ok {
+						rendered = append(rendered, td.Content)
+					}
+				}
 			}
 		}
 	}

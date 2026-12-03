@@ -20,6 +20,10 @@ const (
 
 	MaxComponents = 40
 	MaxTextRunes  = 4000
+
+	// DefaultBrandThumbnailURL is the canonical Hybrid XVX V-Fin-in-Tile PNG
+	// displayed in the top-right header section of Discord progress and build cards.
+	DefaultBrandThumbnailURL = "https://azylman.github.io/aerial/icon-192.png"
 )
 
 // Canonical 6-state semantic badge keys.
@@ -125,6 +129,7 @@ type Card struct {
 	ContainerID        int
 	AccentColor        int
 	Header             string
+	ThumbnailURL       string
 	Banner             string
 	Summary            string
 	Steps              []Step
@@ -277,40 +282,8 @@ func NormalizeHeader(header string) string {
 	return rest
 }
 
-func headerBadge(card Card) string {
-	if card.Finalized {
-		if countStageSteps(card.Steps, StageFailed) > 0 || card.AccentColor == ColorError {
-			return BadgeFailed
-		}
-		return BadgeDone
-	}
-	switch {
-	case card.AccentColor == ColorError:
-		return BadgeFailed
-	case card.AccentColor == ColorDeploying:
-		return BadgeDeploy
-	case countStageSteps(card.Steps, StageInProgress) > 0:
-		return BadgeActive
-	case countStageSteps(card.Steps, StageFailed) > 0:
-		return BadgeFailed
-	case len(card.Steps) > 0 && countStageSteps(card.Steps, StageDone) == len(card.Steps):
-		return BadgeDone
-	default:
-		return BadgeActive
-	}
-}
-
 func formatHeader(card Card) string {
-	normalized := NormalizeHeader(card.Header)
-	if normalized == "" {
-		return ""
-	}
-	glyph := card.Emojis.Glyph(headerBadge(card))
-	headingPrefix, title := splitHeadingPrefix(normalized)
-	if headingPrefix != "" {
-		return headingPrefix + glyph + " " + title
-	}
-	return glyph + " " + title
+	return NormalizeHeader(card.Header)
 }
 
 // FormatDuration formats a duration into a concise human-readable string
@@ -422,11 +395,7 @@ func formatStepText(step Step, emojis *EmojiSet) string {
 		if !step.StartedAt.IsZero() && !step.CompletedAt.IsZero() {
 			fmt.Fprintf(&line1, " · *%s*", FormatDuration(step.CompletedAt.Sub(step.StartedAt)))
 		}
-	case StagePending:
-		if len(subLines) == 0 {
-			line1.WriteString(" · *Queued*")
-		}
-	case StageInProgress:
+	case StagePending, StageInProgress:
 	}
 
 	if stage == StageInProgress && !step.StartedAt.IsZero() {
@@ -673,14 +642,28 @@ func appendFittedRows(dst, fitted []discordgo.MessageComponent, fixedComponents 
 	return dst
 }
 
-// Render builds a single Discord Components V2 Container component from card.
-func Render(card Card) []discordgo.MessageComponent {
+func buildPrefix(card Card) []discordgo.MessageComponent {
 	var prefix []discordgo.MessageComponent
+	var headerComps []discordgo.MessageComponent
 	if h := formatHeader(card); h != "" {
-		prefix = append(prefix, &discordgo.TextDisplay{Content: h})
+		headerComps = append(headerComps, &discordgo.TextDisplay{Content: h})
 	}
 	if st := formatStatusSummary(card); st != "" {
-		prefix = append(prefix, &discordgo.TextDisplay{Content: st})
+		headerComps = append(headerComps, &discordgo.TextDisplay{Content: st})
+	}
+	if len(headerComps) > 0 {
+		thumbURL := strings.TrimSpace(card.ThumbnailURL)
+		if thumbURL == "" {
+			thumbURL = DefaultBrandThumbnailURL
+		}
+		desc := "Aerial"
+		prefix = append(prefix, &discordgo.Section{
+			Components: headerComps,
+			Accessory: &discordgo.Thumbnail{
+				Media:       discordgo.UnfurledMediaItem{URL: thumbURL},
+				Description: &desc,
+			},
+		})
 	}
 	if b := strings.TrimSpace(card.Banner); b != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: b})
@@ -688,6 +671,20 @@ func Render(card Card) []discordgo.MessageComponent {
 	if s := strings.TrimSpace(card.Summary); s != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: s})
 	}
+	return prefix
+}
+
+func sumComponentCount(comps []discordgo.MessageComponent) int {
+	total := 0
+	for _, c := range comps {
+		total += componentCount(c)
+	}
+	return total
+}
+
+// Render builds a single Discord Components V2 Container component from card.
+func Render(card Card) []discordgo.MessageComponent {
+	prefix := buildPrefix(card)
 
 	var suffix []discordgo.MessageComponent
 	if f := formatFooter(card); f != "" {
@@ -711,7 +708,7 @@ func Render(card Card) []discordgo.MessageComponent {
 		sepCount = 1
 	}
 
-	fixedComponents := 1 + len(prefix) + len(suffix) + sepCount
+	fixedComponents := 1 + sepCount + sumComponentCount(prefix) + sumComponentCount(suffix)
 	fixedRunes := textRunes(prefix) + textRunes(suffix)
 	fitted := fitRows(rows, fixedComponents, fixedRunes, card.Emojis)
 

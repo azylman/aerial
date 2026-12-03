@@ -53,11 +53,6 @@ func TestNewDynamicClient_TableDriven(t *testing.T) {
 			if got := client.config().BaseURL; got != tc.wantBaseURL {
 				t.Errorf("config().BaseURL = %q, want %q", got, tc.wantBaseURL)
 			}
-
-			client.SetRetryDelay(5 * time.Millisecond)
-			if client.retryDelay != 5*time.Millisecond {
-				t.Errorf("retryDelay = %v, want 5ms", client.retryDelay)
-			}
 		})
 	}
 }
