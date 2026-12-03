@@ -105,7 +105,7 @@ func LoadRunGroup(dir string, maxTranscriptBytes int) (RunGroupSummary, error) {
 		EngineScores: make(map[string]EngineScore),
 	}
 	seenArms := make(map[string]struct{})
-	if err := appendTrialsFromDir(dir, maxTranscriptBytes, &summary, seenArms); err != nil {
+	if err := appendTrialsFromDir(dir, 0, maxTranscriptBytes, &summary, seenArms); err != nil {
 		return RunGroupSummary{}, err
 	}
 
@@ -139,10 +139,10 @@ func LoadRunGroupByPrefix(rootDir, runPrefix string, maxTranscriptBytes int) (Ru
 	seenArms := make(map[string]struct{})
 	prefix := runPrefix + "-"
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasPrefix(entry.Name(), prefix) {
+		if !isDirOrSymlinkDir(rootDir, entry) || strings.HasPrefix(entry.Name(), ".") || !strings.HasPrefix(entry.Name(), prefix) {
 			continue
 		}
-		if err := appendTrialsFromDir(filepath.Join(rootDir, entry.Name()), maxTranscriptBytes, &summary, seenArms); err != nil {
+		if err := appendTrialsFromDir(filepath.Join(rootDir, entry.Name()), 1, maxTranscriptBytes, &summary, seenArms); err != nil {
 			return RunGroupSummary{}, err
 		}
 	}
@@ -151,22 +151,54 @@ func LoadRunGroupByPrefix(rootDir, runPrefix string, maxTranscriptBytes int) (Ru
 	return summary, nil
 }
 
-func appendTrialsFromDir(dir string, maxTranscriptBytes int, summary *RunGroupSummary, seenArms map[string]struct{}) error {
+func isDirOrSymlinkDir(parentDir string, entry os.DirEntry) bool {
+	if entry.IsDir() {
+		return true
+	}
+	if entry.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(parentDir, entry.Name()))
+	return err == nil && info.IsDir()
+}
+
+func hasTrialArtifacts(dir string) bool {
+	for _, name := range []string{"trial-result.json", "grade.json", "chaos-report.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+func appendTrialsFromDir(dir string, depth, maxTranscriptBytes int, summary *RunGroupSummary, seenArms map[string]struct{}) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("read run group dir %q: %w", dir, err)
 	}
 
 	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+		if !isDirOrSymlinkDir(dir, entry) || strings.HasPrefix(entry.Name(), ".") {
 			continue
 		}
+		childPath := filepath.Join(dir, entry.Name())
 		dirEngine, dirMode, ok := splitTrialDirName(entry.Name())
+
+		if !hasTrialArtifacts(childPath) && depth == 0 {
+			before := len(summary.Trials)
+			if err := appendTrialsFromDir(childPath, depth+1, maxTranscriptBytes, summary, seenArms); err != nil {
+				return err
+			}
+			if len(summary.Trials) > before {
+				continue
+			}
+		}
+
 		if !ok {
 			continue
 		}
 
-		trial, err := loadTrialDir(filepath.Join(dir, entry.Name()), entry.Name(), dirEngine, dirMode, maxTranscriptBytes)
+		trial, err := loadTrialDir(childPath, entry.Name(), dirEngine, dirMode, maxTranscriptBytes)
 		if err != nil {
 			return err
 		}
