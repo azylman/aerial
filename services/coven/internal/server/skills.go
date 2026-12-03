@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -104,7 +105,7 @@ func cleanOuterCodeFences(raw string) string {
 func ParseSkillFrontmatter(raw string) (name, description, body string, err error) {
 	cleaned := cleanOuterCodeFences(raw)
 	if !strings.HasPrefix(cleaned, "---") {
-		return "", "", "", fmt.Errorf("missing frontmatter opening delimiter")
+		return "", "", "", oops.In(errDomain).Errorf("missing frontmatter opening delimiter")
 	}
 
 	rest := cleaned[3:]
@@ -114,7 +115,7 @@ func ParseSkillFrontmatter(raw string) (name, description, body string, err erro
 	case strings.HasPrefix(rest, "\n"):
 		rest = rest[1:]
 	default:
-		return "", "", "", fmt.Errorf("invalid frontmatter opening delimiter")
+		return "", "", "", oops.In(errDomain).Errorf("invalid frontmatter opening delimiter")
 	}
 
 	var fmContent string
@@ -145,7 +146,7 @@ func ParseSkillFrontmatter(raw string) (name, description, body string, err erro
 	}
 
 	if closingIdx == -1 {
-		return "", "", "", fmt.Errorf("missing frontmatter closing delimiter")
+		return "", "", "", oops.In(errDomain).Errorf("missing frontmatter closing delimiter")
 	}
 
 	var fm struct {
@@ -153,13 +154,13 @@ func ParseSkillFrontmatter(raw string) (name, description, body string, err erro
 		Description string `yaml:"description"`
 	}
 	if err := yaml.Unmarshal([]byte(fmContent), &fm); err != nil {
-		return "", "", "", fmt.Errorf("invalid frontmatter yaml: %w", err)
+		return "", "", "", oops.In(errDomain).Wrapf(err, "invalid frontmatter yaml")
 	}
 
 	name = strings.TrimSpace(fm.Name)
 	description = strings.TrimSpace(fm.Description)
 	if name == "" || description == "" {
-		return "", "", "", fmt.Errorf("frontmatter name and description must be non-empty")
+		return "", "", "", oops.In(errDomain).Errorf("frontmatter name and description must be non-empty")
 	}
 
 	return name, description, body, nil
@@ -178,7 +179,7 @@ func ScanCustomSkills(ctx context.Context, customSkillsDir string, ollama store.
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, fmt.Errorf("failed to read custom skills domain %s: %w", domain, err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to read custom skills domain %s", domain)
 		}
 
 		for _, entry := range entries {
@@ -191,19 +192,19 @@ func ScanCustomSkills(ctx context.Context, customSkillsDir string, ollama store.
 				if os.IsNotExist(err) {
 					continue
 				}
-				return nil, fmt.Errorf("failed to read skill file %s: %w", skillPath, err)
+				return nil, oops.In(errDomain).Wrapf(err, "failed to read skill file %s", skillPath)
 			}
 
 			name, desc, _, err := ParseSkillFrontmatter(string(data))
 			if err != nil {
-				return nil, fmt.Errorf("failed to parse frontmatter in %s: %w", skillPath, err)
+				return nil, oops.In(errDomain).Wrapf(err, "failed to parse frontmatter in %s", skillPath)
 			}
 
 			var emb []float32
 			if ollama != nil {
 				vec, err := ollama.GenerateEmbedding(ctx, name+": "+desc, false, 1)
 				if err != nil {
-					return nil, fmt.Errorf("failed to generate embedding for skill %s: %w", name, err)
+					return nil, oops.In(errDomain).With("skill", name).Wrapf(err, "failed to generate embedding for skill %s", name)
 				}
 				emb = vec
 			}
@@ -418,45 +419,45 @@ func ValidateCompiledSkillMarkdown(action, domain, rawMarkdown string, target *D
 
 	parsedName, desc, _, err := ParseSkillFrontmatter(cleanedMarkdown)
 	if err != nil {
-		return "", "", "", fmt.Errorf("invalid skill markdown frontmatter: %w", err)
+		return "", "", "", oops.In(errDomain).Wrapf(err, "invalid skill markdown frontmatter")
 	}
 	name = parsedName
 
 	if !validSkillNameRegex.MatchString(name) {
-		return "", "", "", fmt.Errorf("invalid skill name %q: must match ^[a-z0-9-]+$", name)
+		return "", "", "", oops.In(errDomain).With("skill", name).Errorf("invalid skill name %q: must match ^[a-z0-9-]+$", name)
 	}
 
 	if len(desc) < 20 || len(desc) > 500 {
-		return "", "", "", fmt.Errorf("skill description length %d out of bounds [20, 500]", len(desc))
+		return "", "", "", oops.In(errDomain).Errorf("skill description length %d out of bounds [20, 500]", len(desc))
 	}
 
 	if len(cleanedMarkdown) < 100 || len(cleanedMarkdown) > 16384 {
-		return "", "", "", fmt.Errorf("skill markdown length %d out of bounds [100, 16384]", len(cleanedMarkdown))
+		return "", "", "", oops.In(errDomain).Errorf("skill markdown length %d out of bounds [100, 16384]", len(cleanedMarkdown))
 	}
 
 	if _, blocked := store.BlockedCoreSkills[name]; blocked {
-		return "", "", "", fmt.Errorf("skill name %q is a blocked core skill", name)
+		return "", "", "", oops.In(errDomain).With("skill", name).Errorf("skill name %q is a blocked core skill", name)
 	}
 
 	act := strings.ToUpper(strings.TrimSpace(action))
 	switch act {
 	case actionEdit:
 		if target == nil {
-			return "", "", "", fmt.Errorf("target skill required for EDIT action")
+			return "", "", "", oops.In(errDomain).Errorf("target skill required for EDIT action")
 		}
 		if name != target.Name {
-			return "", "", "", fmt.Errorf("edited skill name %q does not match target %q", name, target.Name)
+			return "", "", "", oops.In(errDomain).With("skill", name).Errorf("edited skill name %q does not match target %q", name, target.Name)
 		}
 		minLen := int(float64(len(target.RawContent)) * 0.70)
 		if len(cleanedMarkdown) < minLen {
-			return "", "", "", fmt.Errorf("edited skill markdown shrunk by >30%% (%d bytes < %d bytes minimum)", len(cleanedMarkdown), minLen)
+			return "", "", "", oops.In(errDomain).Errorf("edited skill markdown shrunk by >30%% (%d bytes < %d bytes minimum)", len(cleanedMarkdown), minLen)
 		}
 		relPath = target.RelPath
 
 	case "CREATE":
 		for _, s := range existingSkills {
 			if s.Name == name {
-				return "", "", "", fmt.Errorf("skill name %q collides with existing skill", name)
+				return "", "", "", oops.In(errDomain).With("skill", name).Errorf("skill name %q collides with existing skill", name)
 			}
 		}
 		normDomain := strings.ToLower(strings.TrimSpace(domain))
@@ -466,7 +467,7 @@ func ValidateCompiledSkillMarkdown(action, domain, rawMarkdown string, target *D
 		relPath = fmt.Sprintf("custom-skills/%s/%s/SKILL.md", normDomain, name)
 
 	default:
-		return "", "", "", fmt.Errorf("unsupported action %q: must be EDIT or CREATE", action)
+		return "", "", "", oops.In(errDomain).Errorf("unsupported action %q: must be EDIT or CREATE", action)
 	}
 
 	return name, relPath, cleanedMarkdown, nil

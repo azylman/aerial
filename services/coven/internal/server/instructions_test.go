@@ -3,10 +3,11 @@ package server
 import (
 	"context"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
@@ -31,18 +32,13 @@ func TestServerInstructions(t *testing.T) {
 				HTTPClient:           ts.Client(),
 				DisableStandaloneSSE: true,
 			}, nil)
-			if err != nil {
-				t.Fatalf("Connect: %v", err)
-			}
+			require.NoError(t, err, "Connect")
 			defer session.Close()
 
 			got := session.InitializeResult().Instructions
-			if got == "" || len(got) > 1024 {
-				t.Fatalf("instructions length = %d, want 1..1024", len(got))
-			}
-			if !strings.Contains(got, tc.wantTool) {
-				t.Errorf("instructions missing tool name %q: %q", tc.wantTool, got)
-			}
+			require.NotEmpty(t, got, "instructions")
+			require.LessOrEqual(t, len(got), 1024, "instructions length")
+			assert.Contains(t, got, tc.wantTool, "instructions missing tool name")
 		})
 	}
 }
