@@ -139,6 +139,14 @@ func TestPRFact(t *testing.T) {
 			want: prwire.PRLifecycleEvent{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "dependabot/go/x", HeadSHA: "h2", TargetID: testTarget, Status: "conflict", Quiet: true, OccurredAt: at},
 		},
 		{
+			name: "conflict on a renovate branch is quiet", event: FactEventConflict, branch: "renovate/go-minor", head: " h2 ",
+			want: prwire.PRLifecycleEvent{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "renovate/go-minor", HeadSHA: "h2", TargetID: testTarget, Status: "conflict", Quiet: true, OccurredAt: at},
+		},
+		{
+			name: "conflict on a refs/heads renovate branch is quiet", event: FactEventConflict, branch: "refs/heads/renovate/go-minor", head: " h2 ",
+			want: prwire.PRLifecycleEvent{Event: "conflict", Repo: "azylman/aerial", PRNumber: 101, Branch: "refs/heads/renovate/go-minor", HeadSHA: "h2", TargetID: testTarget, Status: "conflict", Quiet: true, OccurredAt: at},
+		},
+		{
 			name: "empty branch falls back to the stored branch", event: FactEventClosedUnmerged, head: "h1",
 			want: prwire.PRLifecycleEvent{Event: "closed_unmerged", Repo: "azylman/aerial", PRNumber: 101, Branch: "stored-branch", HeadSHA: "h1", TargetID: testTarget, Status: "closed_unmerged", OccurredAt: at},
 		},

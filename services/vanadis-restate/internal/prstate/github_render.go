@@ -129,9 +129,10 @@ func collaboratorConflictDM(policy *AutoUpdatePolicy, repo string, pr GitHubPR) 
 	}, true
 }
 
-// isDependabotBranch reports a dependabot branch; its facts publish quiet.
+// isDependabotBranch reports an automated dependency branch (Renovate or Dependabot); its facts publish quiet.
 func isDependabotBranch(branch string) bool {
-	return strings.HasPrefix(strings.TrimSpace(branch), "dependabot/")
+	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	return strings.HasPrefix(trimmed, "renovate/") || strings.HasPrefix(trimmed, "dependabot/")
 }
 
 // prFact renders one lifecycle fact for st, matching synapse conflictFact
