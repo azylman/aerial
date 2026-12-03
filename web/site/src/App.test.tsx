@@ -85,6 +85,18 @@ describe('parseRouteHash', () => {
       pageId: 'ingress-and-sessions',
       sectionId: 'ingress-and-sessions',
     });
+    expect(parseRouteHash('#/docs/software-factory#section-tiered-review')).toEqual({
+      view: 'docs',
+      categoryId: 'software-factory',
+      pageId: 'tiered-review',
+      sectionId: 'tiered-review',
+    });
+    expect(parseRouteHash('#/docs/overview#section-tiered-review')).toEqual({
+      view: 'docs',
+      categoryId: 'overview',
+      pageId: 'closed-loop-thesis',
+      sectionId: 'tiered-review',
+    });
     expect(parseRouteHash('#section-nonexistent-anchor')).toEqual({
       view: 'docs',
       categoryId: 'overview',

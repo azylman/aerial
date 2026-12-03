@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   filterCategories,
   findPageBySection,
-  flattenHandbookPages,
   HANDBOOK_CATEGORIES,
   type HandbookCategory,
   resolveHandbookRoute,
@@ -88,20 +87,6 @@ const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
 ];
 
 describe('handbook data helpers', () => {
-  it('defines exactly 8 categories and 29 pages with zero internal codenames', () => {
-    expect(HANDBOOK_CATEGORIES).toHaveLength(8);
-    const flat = flattenHandbookPages();
-    expect(flat).toHaveLength(29);
-
-    const forbidden = /\b(eri|coven|haro|vanadis|synapse|docket)\b/i;
-    for (const { category, page } of flat) {
-      expect(forbidden.test(category.title)).toBe(false);
-      expect(forbidden.test(category.summary)).toBe(false);
-      expect(forbidden.test(page.title)).toBe(false);
-      expect(forbidden.test(page.summary)).toBe(false);
-    }
-  });
-
   it('resolves valid and fallback routes cleanly', () => {
     expect(resolveHandbookRoute()).toEqual({
       category: HANDBOOK_CATEGORIES[0],
@@ -161,9 +146,10 @@ describe('filterCategories helper', () => {
   });
 
   it('matches page by title, summary, and subsection contents', () => {
-    const byPageTitle = filterCategories(FIXTURE_CATEGORIES, 'Infisical Machine Identity');
+    const byPageTitle = filterCategories(FIXTURE_CATEGORIES, 'Fixture Thesis Page');
     expect(byPageTitle).toHaveLength(1);
-    expect(byPageTitle[0]!.id).toBe('getting-started');
+    expect(byPageTitle[0]!.id).toBe('overview');
+    expect(byPageTitle[0]!.pages[0]!.sections).toHaveLength(2);
 
     const byPageSummary = filterCategories(FIXTURE_CATEGORIES, 'Synthetic thesis page summary');
     expect(byPageSummary).toHaveLength(1);

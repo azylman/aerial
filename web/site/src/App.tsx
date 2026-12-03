@@ -82,11 +82,18 @@ export function parseRouteHash(hash: string): RouteState {
 
   const parts = pathPart.split('/').filter(Boolean);
   if (parts[0] === 'docs') {
-    const rawCategoryId = parts[1];
+    let rawCategoryId = parts[1];
     let rawPageId = parts[2];
     if (!sectionId && rawPageId?.startsWith('section-')) {
       sectionId = rawPageId.replace(/^section-/, '');
-      rawPageId = findPageBySection(sectionId)?.pageId;
+      rawPageId = undefined;
+    }
+    if (sectionId && !rawPageId) {
+      const found = findPageBySection(sectionId);
+      if (found && (!rawCategoryId || found.categoryId === rawCategoryId)) {
+        rawCategoryId = found.categoryId;
+        rawPageId = found.pageId;
+      }
     }
     const resolved = resolveHandbookRoute(rawCategoryId, rawPageId);
     return {
