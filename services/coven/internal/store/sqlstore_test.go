@@ -508,19 +508,44 @@ func TestSQLStore_FindDuplicateFact(t *testing.T) {
 
 // sqlstoreRankingFacts against query angleEmbedding(0) + text "kayak" (vector
 // rank = list order; FTS rank: the double-kayak fact first). Expected scores
-// = 60*(0.7/(60+vrank) + 0.3/(60+trank)) * (1+0.15*ln(1+count)) * (1+days/14)^-0.35:
+// = 10*(0.7/(10+vrank) + 0.3/(10+trank)) * (1+0.05*ln(1+count)) * (0.90+0.10*(1+days/30)^-0.35):
 //
-//	matcha (vector-only, vr1, count 1):       0.6885246*1.1039721            = 0.760112
-//	double kayak (vr2 + tr1, count 1):        0.9725013*1.1039721            = 1.073614
-//	sushi (vector-only, vr3, count 10):       0.6666667*1.3596842            = 0.906456
-//	sails kayak (vr4 + tr2, count 1, 14 d):   0.9465726*1.1039721*0.7845840  = 0.819882
-//	tea (vector-only, vr5 at 90°, count 1):   0.6461538*1.1039721            = 0.713336
+//	matcha (vector-only, vr1, count 1):       0.6363636*1.0346574            = 0.658418
+//	double kayak (vr2 + tr1, count 1):        0.8560606*1.0346574            = 0.885729
+//	sushi (vector-only, vr3, count 10):       0.5384615*1.1198948            = 0.603020
+//	sails kayak (vr4 + tr2, count 1, 14 d):   0.7500000*1.0346574*0.9874518  = 0.766256
+//	tea (vector-only, vr5 at 90°, count 1):   0.4666667*1.0346574            = 0.482840
 var sqlstoreRankingFacts = []sqlstoreFact{
 	{text: "User drinks matcha", deg: 0},
 	{text: "User owns a kayak and a spare kayak", deg: 10},
 	{text: "User likes sushi", deg: 20, count: 10},
 	{text: "User sails a kayak", deg: 30, ageDays: 14},
 	{text: "User brews tea", deg: 90},
+}
+
+func TestBuildOrTSQuery(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		input string
+		want  string
+	}{
+		{name: "Empty", input: "", want: ""},
+		{name: "WhitespaceOnly", input: "   \t\n ", want: ""},
+		{name: "PunctuationAndStopwordsOnly", input: "the, and! of? a / to", want: ""},
+		{name: "DropsSingleCharAndStopwords", input: "I need a coffee and an espresso", want: "coffee | espresso"},
+		{name: "LowercasesSanitizesAndDeduplicates", input: "Alex's Espresso, ESPRESSO-grinder & Grinder!", want: "alex | espresso | grinder"},
+		{name: "PreservesAlphanumericTokens", input: "k3s node24 upgrade", want: "k3s | node24 | upgrade"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := BuildOrTSQuery(tc.input); got != tc.want {
+				t.Errorf("BuildOrTSQuery(%q) = %q, want %q", tc.input, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestSQLStore_SearchCandidateFacts(t *testing.T) {
@@ -542,24 +567,62 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 		{name: "EmptyQueryReturnsNil", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "   "},
 		{name: "QueryError", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", sabotage: sabotageFactSearch, wantErr: true},
 		{name: "HybridRankingWithBoostAndDecayDefaults", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", limit: -1, minScore: -1, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 1.073614},
-			{"User likes sushi", 0.906456},
-			{"User sails a kayak", 0.819882},
-			{"User drinks matcha", 0.760112},
-			{"User brews tea", 0.713336},
+			{"User owns a kayak and a spare kayak", 0.885729},
+			{"User sails a kayak", 0.766256},
+			{"User drinks matcha", 0.658418},
+			{"User likes sushi", 0.603020},
+			{"User brews tea", 0.482840},
 		}},
-		{name: "MinScoreCutoff", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", minScore: 0.75, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 1.073614},
-			{"User likes sushi", 0.906456},
-			{"User sails a kayak", 0.819882},
-			{"User drinks matcha", 0.760112},
+		{name: "MinScoreCutoff", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", minScore: 0.65, want: []sqlstoreScored{
+			{"User owns a kayak and a spare kayak", 0.885729},
+			{"User sails a kayak", 0.766256},
+			{"User drinks matcha", 0.658418},
 		}},
 		// limit 2: vector hits {matcha, double kayak}, text hits {double kayak,
-		// sails kayak}; sails kayak is text-only: 60*0.3/62*1.1039721*0.784584 = 0.251465.
+		// sails kayak}; sails kayak is text-only: 10*0.3/12*1.0346574*0.9874518 = 0.255419.
 		{name: "CandidateLimitTruncates", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", limit: 2, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 1.073614},
-			{"User drinks matcha", 0.760112},
+			{"User owns a kayak and a spare kayak", 0.885729},
+			{"User drinks matcha", 0.658418},
 		}},
+		{
+			name: "OldHighRelevanceOutranksFreshLowRelevance",
+			facts: []sqlstoreFact{
+				{text: "User owns a blue kayak", deg: 0, ageDays: 36, count: 1},
+				{text: "User ate lunch today", deg: 80, ageDays: 0, count: 1},
+			},
+			emb:   angleEmbedding(0),
+			query: "kayak",
+			want: []sqlstoreScored{
+				{"User owns a blue kayak", 0.917914},
+				{"User ate lunch today", 0.603550},
+			},
+		},
+		{
+			name: "MultiWordOrQueryRanksMultiTokenAboveSingleToken",
+			facts: []sqlstoreFact{
+				{text: "User owns an espresso grinder", deg: 10},
+				{text: "User drinks espresso daily", deg: 20},
+				{text: "User prefers tea", deg: 30},
+			},
+			emb:   angleEmbedding(0),
+			query: "Alex favorite espresso grinder",
+			want: []sqlstoreScored{
+				{"User owns an espresso grinder", 0.940598},
+				{"User drinks espresso daily", 0.862214},
+				{"User prefers tea", 0.557123},
+			},
+		},
+		{
+			name: "PunctuationAndStopwordsOnlySkipsFTS",
+			facts: []sqlstoreFact{
+				{text: "User drinks matcha", deg: 0},
+			},
+			emb:   angleEmbedding(0),
+			query: "the, and! of? a",
+			want: []sqlstoreScored{
+				{"User drinks matcha", 0.658418},
+			},
+		},
 	}
 
 	for _, tc := range tests {

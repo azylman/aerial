@@ -189,10 +189,10 @@ func toolFactTexts(facts []store.Fact) []string {
 func TestToolHandler_MemorySearch(t *testing.T) {
 	t.Parallel()
 	// Seeded facts: "User lives in Metropolis" (dim 0) and "User works in tech"
-	// (dim 1); the query embedding is dim 0. Real hybrid RRF (k=60, 0.70 dense /
-	// 0.30 sparse, x60) at reinforce_count 1 and age ~0:
-	//   query "Metropolis": Metropolis = (0.70/61 + 0.30/61)*60 ≈ 0.98, tech = 0.70/62*60 ≈ 0.68.
-	//   query "tech":       tech = (0.70/62 + 0.30/61)*60 ≈ 0.97, Metropolis = 0.70/61*60 ≈ 0.69.
+	// (dim 1); the query embedding is dim 0. Real hybrid RRF (k=10, 0.70 dense /
+	// 0.30 sparse, x10) at reinforce_count 1 and age ~0:
+	//   query "Metropolis": Metropolis = (0.70/11 + 0.30/11)*10*1.035 ≈ 0.94, tech = 0.70/12*10*1.035 ≈ 0.60.
+	//   query "tech":       tech = (0.70/12 + 0.30/11)*10*1.035 ≈ 0.89, Metropolis = 0.70/11*10*1.035 ≈ 0.66.
 	// Both clear the 0.20 floor, so the FTS hit decides the order.
 	tests := []struct {
 		name      string
@@ -242,6 +242,36 @@ func TestToolHandler_MemorySearch(t *testing.T) {
 				t.Errorf("expected empty out.Context on MemorySearchOutput, got %q", out.Context)
 			}
 		})
+	}
+}
+
+func TestToolHandler_MemorySearch_MMRLambdaPreservesSecondRelevantFact(t *testing.T) {
+	t.Parallel()
+	db := newTestDB(t)
+	s := store.NewSQLStore(db)
+	// Fact 2 has cosine similarity 0.85 with Fact 1 and matches "Metropolis" via FTS.
+	// With lambda=0.85, Fact 2 (0.85*0.862 - 0.15*0.85 = 0.605) beats unrelated Fact 3
+	// (0.85*0.557 = 0.474); at the old lambda=0.70, Fact 3 (0.390) would have beat Fact 2 (0.349).
+	emb2 := make([]float32, store.ExpectedEmbeddingDim)
+	emb2[0] = 0.85
+	emb2[1] = 0.5267827
+	if _, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0)); err != nil {
+		t.Fatalf("seed 1: %v", err)
+	}
+	if _, err := s.InsertFact(context.Background(), "User owns a home in Metropolis", emb2); err != nil {
+		t.Fatalf("seed 2: %v", err)
+	}
+	if _, err := s.InsertFact(context.Background(), "User likes hiking", testEmbeddingAt(2, 1.0)); err != nil {
+		t.Fatalf("seed 3: %v", err)
+	}
+	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
+	out, err := handler.MemorySearch(context.Background(), MemorySearchArgs{Query: "Metropolis", Limit: 2})
+	if err != nil {
+		t.Fatalf("MemorySearch() err = %v", err)
+	}
+	want := []string{"User lives in Metropolis", "User owns a home in Metropolis"}
+	if got := toolFactTexts(out.Facts); !slices.Equal(got, want) {
+		t.Errorf("facts = %q, want %q", got, want)
 	}
 }
 

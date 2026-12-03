@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // register pgx stdlib driver for database/sql
 	"github.com/pgvector/pgvector-go"
@@ -21,7 +23,7 @@ var ErrFactNotFound = errors.New("fact not found")
 const (
 	DefaultDenseWeight    = 0.70
 	DefaultSparseWeight   = 0.30
-	DefaultRRFK           = 60.0
+	DefaultRRFK           = 10.0
 	DefaultMinScore       = 0.20
 	DefaultMaxFacts       = 10
 	DefaultCandidateLimit = 30
@@ -386,7 +388,44 @@ func (s *SQLStore) FindDuplicateFact(ctx context.Context, embedding []float32, m
 	return nil, sim, nil
 }
 
-// SearchCandidateFacts performs Hybrid RRF retrieval over stored facts with read-time power-law activation scoring.
+var ftsStopwords = map[string]struct{}{
+	"a": {}, "an": {}, "the": {}, "and": {}, "or": {}, "for": {}, "of": {}, "to": {},
+	"in": {}, "on": {}, "at": {}, "is": {}, "are": {}, "was": {}, "were": {}, "be": {},
+	"been": {}, "with": {}, "by": {}, "from": {}, "about": {}, "any": {}, "do": {},
+	"does": {}, "did": {}, "have": {}, "has": {}, "had": {}, "need": {}, "needs": {},
+	"their": {}, "his": {}, "her": {}, "my": {}, "our": {}, "your": {}, "this": {}, "that": {},
+}
+
+// BuildOrTSQuery normalizes queryText into a PostgreSQL to_tsquery('simple', ...)
+// expression of OR-joined alphanumeric tokens, dropping 1-char tokens and common
+// English stopwords while preserving first-seen order. Returns "" if no valid tokens remain.
+func BuildOrTSQuery(queryText string) string {
+	lower := strings.ToLower(queryText)
+	rawTokens := strings.FieldsFunc(lower, func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+	if len(rawTokens) == 0 {
+		return ""
+	}
+	seen := make(map[string]struct{}, len(rawTokens))
+	tokens := make([]string, 0, len(rawTokens))
+	for _, tok := range rawTokens {
+		if utf8.RuneCountInString(tok) <= 1 {
+			continue
+		}
+		if _, stop := ftsStopwords[tok]; stop {
+			continue
+		}
+		if _, dup := seen[tok]; dup {
+			continue
+		}
+		seen[tok] = struct{}{}
+		tokens = append(tokens, tok)
+	}
+	return strings.Join(tokens, " | ")
+}
+
+// SearchCandidateFacts performs Hybrid RRF retrieval over stored facts with bounded reinforcement and recency tie-breakers.
 func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
@@ -402,6 +441,8 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 		minScore = DefaultMinScore
 	}
 
+	tsQuery := BuildOrTSQuery(queryText)
+
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
@@ -410,9 +451,10 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 	FROM facts
 	ORDER BY embedding <=> $1 LIMIT $2
 ), text_hits AS (
-	SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank_cd(fts_tokens, websearch_to_tsquery('simple', $3)) DESC) AS rank
+	SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank(fts_tokens, to_tsquery('simple', $3)) DESC) AS rank
 	FROM facts
-	WHERE fts_tokens @@ websearch_to_tsquery('simple', $3)
+	WHERE $3 <> '' AND fts_tokens @@ to_tsquery('simple', $3)
+	ORDER BY ts_rank(fts_tokens, to_tsquery('simple', $3)) DESC
 	LIMIT $2
 ), rrf AS (
 	SELECT f.id, f.fact_text, f.created_at,
@@ -420,8 +462,8 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 	       COALESCE(f.reinforce_count, 1) AS reinforce_count,
 	       f.embedding,
 	       ((COALESCE($4::float8 / ($6::float8 + v.rank::float8), 0.0) + COALESCE($5::float8 / ($6::float8 + t.rank::float8), 0.0)) * $6::float8)
-	       * (1.0 + 0.15 * LN(1.0 + COALESCE(f.reinforce_count, 1)::float8))
-	       * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(f.last_reinforced_at, f.created_at))) / 86400.0) / 14.0, -0.35) AS score
+	       * (1.0 + 0.05 * LN(1.0 + COALESCE(f.reinforce_count, 1)::float8))
+	       * (0.90 + 0.10 * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(f.last_reinforced_at, f.created_at))) / 86400.0) / 30.0, -0.35)) AS score
 	FROM vector_hits v FULL OUTER JOIN text_hits t ON v.id = t.id JOIN facts f ON f.id = COALESCE(v.id, t.id)
 )
 SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, embedding, score
@@ -429,7 +471,7 @@ FROM rrf
 WHERE score >= $7
 ORDER BY score DESC LIMIT $2;`
 
-	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, queryText, DefaultDenseWeight, DefaultSparseWeight, DefaultRRFK, minScore)
+	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, tsQuery, DefaultDenseWeight, DefaultSparseWeight, DefaultRRFK, minScore)
 	if err != nil {
 		return nil, fmt.Errorf("candidate search failed: %w", err)
 	}

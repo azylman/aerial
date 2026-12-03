@@ -127,7 +127,7 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 		return MemorySearchOutput{Facts: []store.Fact{}}, fmt.Errorf("failed to search candidate facts: %w", err)
 	}
 
-	scored := MMRSelect(candidates, 0.70, limit)
+	scored := MMRSelect(candidates, 0.85, limit)
 	facts := make([]store.Fact, len(scored))
 	for i, s := range scored {
 		facts[i] = s.Fact
