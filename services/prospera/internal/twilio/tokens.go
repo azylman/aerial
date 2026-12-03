@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // ValidateTwilioSignature validates Twilio request authenticity via RFC 2104 HMAC-SHA1.
@@ -75,7 +77,7 @@ func (m *StreamTokenManager) Issue(callID string, ttl time.Duration) (string, er
 		readRand = m.randFn
 	}
 	if _, err := readRand(b); err != nil {
-		return "", fmt.Errorf("stream token: generate random bytes: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "stream token: generate random bytes")
 	}
 	token := hex.EncodeToString(b)
 

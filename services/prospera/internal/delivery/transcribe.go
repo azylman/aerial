@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"mime/multipart"
 	"net/http"
 	"strings"
 
+	"github.com/samber/oops"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -23,7 +23,7 @@ func resolveRESTModel(cfg *config.Config) string {
 
 func (r *Reporter) newGeminiClient(ctx context.Context, cfg *config.Config) (*genai.Client, error) {
 	if cfg == nil || strings.TrimSpace(cfg.GeminiAPIKey) == "" {
-		return nil, fmt.Errorf("reporter: gemini api key not configured")
+		return nil, oops.In(errDomain).Errorf("reporter: gemini api key not configured")
 	}
 	return genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey:     cfg.GeminiAPIKey,
@@ -44,12 +44,12 @@ func (r *Reporter) generateGeminiSummary(ctx context.Context, cfg *config.Config
 
 	resp, err := client.Models.GenerateContent(ctx, resolveRESTModel(cfg), genai.Text(prompt), &genai.GenerateContentConfig{})
 	if err != nil {
-		return "", fmt.Errorf("reporter: generate gemini summary: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "reporter: generate gemini summary")
 	}
 
 	text := resp.Text()
 	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("reporter: no text in gemini candidate")
+		return "", oops.In(errDomain).Errorf("reporter: no text in gemini candidate")
 	}
 	return text, nil
 }
@@ -71,7 +71,7 @@ func (r *Reporter) transcribeAudio(ctx context.Context, cfg *config.Config, audi
 		}
 	}
 
-	return "", fmt.Errorf("reporter: all transcription backends failed")
+	return "", oops.In(errDomain).Errorf("reporter: all transcription backends failed")
 }
 
 func (r *Reporter) transcribeViaWhisper(ctx context.Context, cfg *config.Config, audioBytes []byte) (string, error) {
@@ -106,7 +106,7 @@ func (r *Reporter) transcribeViaWhisper(ctx context.Context, cfg *config.Config,
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("whisper returned status %d", resp.StatusCode)
+		return "", oops.In(errDomain).Errorf("whisper returned status %d", resp.StatusCode)
 	}
 
 	var res struct {
@@ -131,12 +131,12 @@ func (r *Reporter) transcribeViaGeminiFlash(ctx context.Context, cfg *config.Con
 
 	resp, err := client.Models.GenerateContent(ctx, resolveRESTModel(cfg), []*genai.Content{content}, &genai.GenerateContentConfig{})
 	if err != nil {
-		return "", fmt.Errorf("reporter: transcribe via gemini flash: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "reporter: transcribe via gemini flash")
 	}
 
 	text := resp.Text()
 	if strings.TrimSpace(text) == "" {
-		return "", fmt.Errorf("gemini returned no transcription text")
+		return "", oops.In(errDomain).Errorf("gemini returned no transcription text")
 	}
 	return text, nil
 }

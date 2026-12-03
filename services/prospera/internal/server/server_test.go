@@ -13,6 +13,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -71,21 +73,17 @@ func TestTwilioVoiceWebhook_ThreeTierInbound(t *testing.T) {
 	mux := server.Routes()
 
 	// Pre-populate outbound call dialed 3 days ago for Tier 2 test
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-out-prior", Direction: "outbound", FromNumber: cfg.TwilioFromNumber, ToNumber: "+15105550222",
 		State: "completed", ReportStatus: "delivered", StartedAt: time.Now().UTC().Add(-72 * time.Hour), UpdatedAt: time.Now().UTC().Add(-72 * time.Hour),
 		Brief: model.CallBrief{Task: "Dentist appointment confirmation"},
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall(call-out-prior): %v", err)
-	}
+	}, 5), "CreateOutboundCall(call-out-prior)")
 
 	// Pre-populate an outbound call waiting for connect
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-out-active", ProviderCallSID: "CA-out-123", Direction: "outbound", FromNumber: cfg.TwilioFromNumber,
 		ToNumber: "+15105550333", State: "initiated", ReportStatus: "pending", StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall(call-out-active): %v", err)
-	}
+	}, 5), "CreateOutboundCall(call-out-active)")
 
 	tests := []threeTierInboundTestCase{
 		{
@@ -173,12 +171,10 @@ func runThreeTierInboundCase(t *testing.T, tc threeTierInboundTestCase, cfg *con
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != tc.wantCode {
-		t.Fatalf("status code = %d, want %d (body: %s)", rec.Code, tc.wantCode, rec.Body.String())
-	}
+	require.Equal(t, tc.wantCode, rec.Code, "status code")
 
-	if tc.wantBodySub != "" && !strings.Contains(rec.Body.String(), tc.wantBodySub) {
-		t.Fatalf("response body %q does not contain %q", rec.Body.String(), tc.wantBodySub)
+	if tc.wantBodySub != "" {
+		require.Contains(t, rec.Body.String(), tc.wantBodySub, "response body")
 	}
 
 	assertThreeTierCall(t, tc, store)
@@ -189,34 +185,21 @@ func assertThreeTierCall(t *testing.T, tc threeTierInboundTestCase, store *fakes
 	switch tc.wantCallTier {
 	case "tier1":
 		c, err := store.GetCallByProviderSID(context.Background(), "CA-in-tier1")
-		if err != nil || c == nil {
-			t.Fatalf("tier1 call not found in store: %v", err)
-		}
-		if !strings.Contains(c.Brief.Task, "Greet the caller professionally") {
-			t.Fatalf("tier1 Task = %q, want default receptionist greeting", c.Brief.Task)
-		}
-		if c.Brief.Approvals == "" {
-			t.Fatal("tier1 Approvals should be set to model.DefaultApprovalFirewall")
-		}
+		require.NoError(t, err, "tier1 call not found in store")
+		require.NotNil(t, c, "tier1 call not found in store")
+		require.Contains(t, c.Brief.Task, "Greet the caller professionally", "tier1 Task")
+		require.NotEmpty(t, c.Brief.Approvals, "tier1 Approvals should be set to model.DefaultApprovalFirewall")
 	case "tier2":
 		c, err := store.GetCallByProviderSID(context.Background(), "CA-in-tier2")
-		if err != nil || c == nil {
-			t.Fatalf("tier2 call not found in store: %v", err)
-		}
-		if c.CallbackOfCallID != "call-out-prior" {
-			t.Fatalf("tier2 CallbackOfCallID = %q, want 'call-out-prior'", c.CallbackOfCallID)
-		}
-		if !strings.Contains(c.Brief.Context, "Dentist appointment confirmation") {
-			t.Fatalf("tier2 Context = %q, want prior call task in context", c.Brief.Context)
-		}
+		require.NoError(t, err, "tier2 call not found in store")
+		require.NotNil(t, c, "tier2 call not found in store")
+		require.Equal(t, "call-out-prior", c.CallbackOfCallID, "tier2 CallbackOfCallID")
+		require.Contains(t, c.Brief.Context, "Dentist appointment confirmation", "tier2 Context")
 	case "tier3":
 		c, err := store.GetCallByProviderSID(context.Background(), "CA-in-tier3")
-		if err != nil || c == nil {
-			t.Fatalf("tier3 call not found in store: %v", err)
-		}
-		if c.ReportStatus != "awaiting_recording" {
-			t.Fatalf("tier3 ReportStatus = %q, want 'awaiting_recording'", c.ReportStatus)
-		}
+		require.NoError(t, err, "tier3 call not found in store")
+		require.NotNil(t, c, "tier3 call not found in store")
+		require.Equal(t, "awaiting_recording", c.ReportStatus, "tier3 ReportStatus")
 	}
 }
 
@@ -229,13 +212,11 @@ func TestTwilioStatusAndVoicemailOrder(t *testing.T) {
 	// Tier 3 inbound call created in awaiting_recording status
 	callID := "call-vm-ordering-test"
 	providerSID := "CA-ordering-123"
-	if err := store.CreateInboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateInboundCall(context.Background(), model.VoiceCall{
 		CallID: callID, ProviderCallSID: providerSID, Direction: "inbound", FromNumber: "+15105550999",
 		ToNumber: cfg.TwilioFromNumber, State: "in-progress", ReportStatus: "awaiting_recording",
 		StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("CreateInboundCall: %v", err)
-	}
+	}), "CreateInboundCall")
 
 	// Step 1: /status webhook arrives first with CallStatus=completed
 	statusForm := url.Values{
@@ -252,22 +233,14 @@ func TestTwilioStatusAndVoicemailOrder(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("/status returned %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "/status")
 	server.Wait()
 
 	callAfterStatus, err := store.GetCall(context.Background(), callID)
-	if err != nil {
-		t.Fatalf("GetCall: %v", err)
-	}
-	if callAfterStatus.State != "completed" {
-		t.Fatalf("call state = %s, want completed", callAfterStatus.State)
-	}
+	require.NoError(t, err, "GetCall")
+	require.Equal(t, "completed", callAfterStatus.State, "call state")
 	// Crucial check: ReportStatus MUST STILL BE awaiting_recording!
-	if callAfterStatus.ReportStatus != "awaiting_recording" {
-		t.Fatalf("ReportStatus was overwritten to %s, should remain awaiting_recording", callAfterStatus.ReportStatus)
-	}
+	require.Equal(t, "awaiting_recording", callAfterStatus.ReportStatus, "ReportStatus was overwritten to")
 
 	// Step 2: /voicemail webhook arrives with recording URL
 	vmForm := url.Values{
@@ -284,9 +257,7 @@ func TestTwilioStatusAndVoicemailOrder(t *testing.T) {
 	recVM := httptest.NewRecorder()
 	mux.ServeHTTP(recVM, reqVM)
 
-	if recVM.Code != http.StatusOK {
-		t.Fatalf("/voicemail returned %d, want 200", recVM.Code)
-	}
+	require.Equal(t, http.StatusOK, recVM.Code, "/voicemail")
 	server.Wait()
 }
 
@@ -296,12 +267,10 @@ func TestTwilioWebhook_AMD(t *testing.T) {
 	server, store, cfg := setupTestServer()
 	mux := server.Routes()
 
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-amd-test", ProviderCallSID: "CA-amd-1", Direction: "outbound",
 		FromNumber: cfg.TwilioFromNumber, ToNumber: "+15105550888", State: "in-progress",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	form := url.Values{
 		"CallSid":    []string{"CA-amd-1"},
@@ -318,17 +287,11 @@ func TestTwilioWebhook_AMD(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("amd returned %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "amd")
 
 	c, err := store.GetCall(context.Background(), "call-amd-test")
-	if err != nil {
-		t.Fatalf("GetCall: %v", err)
-	}
-	if c.AnsweredBy != "machine_start" {
-		t.Fatalf("answered by = %s, want machine_start", c.AnsweredBy)
-	}
+	require.NoError(t, err, "GetCall")
+	require.Equal(t, "machine_start", c.AnsweredBy, "answered by")
 }
 
 func TestTwilioWebhook_SMS(t *testing.T) {
@@ -337,11 +300,9 @@ func TestTwilioWebhook_SMS(t *testing.T) {
 	server, store, cfg := setupTestServer()
 	mux := server.Routes()
 
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-prior-sms", Direction: "outbound", FromNumber: cfg.TwilioFromNumber, ToNumber: "+15105550888",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	form := url.Values{
 		"MessageSid": []string{"SM-test-1"},
@@ -362,20 +323,13 @@ func TestTwilioWebhook_SMS(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("sms returned %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "sms")
 
 	msgs, err := store.ListVoiceMessages(context.Background(), 10)
-	if err != nil {
-		t.Fatalf("ListVoiceMessages: %v", err)
-	}
-	if len(msgs) == 0 || msgs[0].MessageSID != "SM-test-1" {
-		t.Fatalf("expected saved message SM-test-1, got %v", msgs)
-	}
-	if msgs[0].RelatedCallID != "call-prior-sms" {
-		t.Fatalf("expected related call ID 'call-prior-sms', got %q", msgs[0].RelatedCallID)
-	}
+	require.NoError(t, err, "ListVoiceMessages")
+	require.NotEmpty(t, msgs, "expected saved message SM-test-1")
+	require.Equal(t, "SM-test-1", msgs[0].MessageSID, "saved message SID")
+	require.Equal(t, "call-prior-sms", msgs[0].RelatedCallID, "expected related call ID 'call-prior-sms'")
 }
 
 func TestToWSS(t *testing.T) {
@@ -391,9 +345,7 @@ func TestToWSS(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.input, func(t *testing.T) {
 			t.Parallel()
-			if got := toWSS(tc.input); got != tc.want {
-				t.Fatalf("toWSS(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			require.Equal(t, tc.want, toWSS(tc.input), "toWSS(%q)", tc.input)
 		})
 	}
 }
@@ -401,9 +353,7 @@ func TestToWSS(t *testing.T) {
 func TestNewServer_NilConfigPanics(t *testing.T) {
 	t.Parallel()
 	defer func() {
-		if r := recover(); r == nil {
-			t.Fatal("expected panic on nil config")
-		}
+		require.NotNil(t, recover(), "expected panic on nil config")
 	}()
 	NewServer(nil, nil, nil, nil, nil, nil)
 }
@@ -414,9 +364,7 @@ func TestServer_StreamHandlerWithoutSessionManager(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/api/webhooks/twilio/stream/tok", http.NoBody)
 	srv.handleTwilioStream(rec, req)
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("status = %d, want 503", rec.Code)
-	}
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code, "status")
 }
 
 func TestServer_RouteGuards(t *testing.T) {
@@ -426,13 +374,11 @@ func TestServer_RouteGuards(t *testing.T) {
 	mux := server.Routes()
 	t.Cleanup(server.Wait)
 
-	if err := store.CreateInboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateInboundCall(context.Background(), model.VoiceCall{
 		CallID:          "call-vm-by-sid",
 		ProviderCallSID: "CA-vm-sid-1",
 		ReportStatus:    "awaiting_recording",
-	}); err != nil {
-		t.Fatalf("CreateInboundCall: %v", err)
-	}
+	}), "CreateInboundCall")
 
 	tests := []struct {
 		name       string
@@ -499,11 +445,9 @@ func TestServer_RouteGuards(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("%s status = %d, want %d", tc.name, rec.Code, tc.wantStatus)
-			}
-			if tc.wantBody != "" && !strings.Contains(rec.Body.String(), tc.wantBody) {
-				t.Fatalf("%s body = %q, want substring %q", tc.name, rec.Body.String(), tc.wantBody)
+			require.Equal(t, tc.wantStatus, rec.Code, "%s status", tc.name)
+			if tc.wantBody != "" {
+				require.Contains(t, rec.Body.String(), tc.wantBody, "%s body", tc.name)
 			}
 		})
 	}
@@ -543,9 +487,7 @@ func TestWebhooks_InvalidRequests(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("%s status = %d, want %d", tc.name, rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "%s status", tc.name)
 		})
 	}
 }
@@ -566,9 +508,7 @@ func TestIsTerminalState(t *testing.T) {
 		{"queued", false},
 	}
 	for _, tc := range tests {
-		if got := isTerminalState(tc.state); got != tc.want {
-			t.Errorf("isTerminalState(%q) = %v, want %v", tc.state, got, tc.want)
-		}
+		assert.Equal(t, tc.want, isTerminalState(tc.state), "isTerminalState(%q)", tc.state)
 	}
 }
 
@@ -589,9 +529,7 @@ func TestServer_VoicemailVariations(t *testing.T) {
 	req.Header.Set("X-Twilio-Signature", sig)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("voicemail with call_id in form returned %d", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "voicemail with call_id in form")
 	server.Wait()
 
 	// 2. empty call_id and no CallSid
@@ -604,9 +542,7 @@ func TestServer_VoicemailVariations(t *testing.T) {
 	reqEmpty.Header.Set("X-Twilio-Signature", sigEmpty)
 	recEmpty := httptest.NewRecorder()
 	mux.ServeHTTP(recEmpty, reqEmpty)
-	if recEmpty.Code != http.StatusOK {
-		t.Fatalf("voicemail with empty call_id returned %d", recEmpty.Code)
-	}
+	require.Equal(t, http.StatusOK, recEmpty.Code, "voicemail with empty call_id")
 	server.Wait()
 }
 
@@ -631,12 +567,8 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	reqTier1.Header.Set("X-Twilio-Signature", sigTier1)
 	recTier1 := httptest.NewRecorder()
 	mux.ServeHTTP(recTier1, reqTier1)
-	if recTier1.Code != http.StatusOK {
-		t.Fatalf("voice tier1 returned %d, want 200", recTier1.Code)
-	}
-	if !strings.Contains(recTier1.Body.String(), "<Connect>") {
-		t.Errorf("expected <Connect> in response body, got %s", recTier1.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recTier1.Code, "voice tier1")
+	assert.Contains(t, recTier1.Body.String(), "<Connect>", "expected <Connect> in response body")
 
 	// 1b. Voice webhook with store error on tier 2 (covers find recent call error falling back to voicemail recording)
 	formTier2 := url.Values{
@@ -650,12 +582,8 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	reqTier2.Header.Set("X-Twilio-Signature", sigTier2)
 	recTier2 := httptest.NewRecorder()
 	mux.ServeHTTP(recTier2, reqTier2)
-	if recTier2.Code != http.StatusOK {
-		t.Fatalf("voice tier2 returned %d, want 200", recTier2.Code)
-	}
-	if !strings.Contains(recTier2.Body.String(), "<Record") {
-		t.Errorf("expected <Record> fallback in response body, got %s", recTier2.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recTier2.Code, "voice tier2")
+	assert.Contains(t, recTier2.Body.String(), "<Record", "expected <Record> fallback in response body")
 
 	// 1c. Voice webhook with store error on tier 3
 	form := url.Values{
@@ -669,25 +597,19 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	req.Header.Set("X-Twilio-Signature", sig)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("voice returned %d, want 200", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "<Record") {
-		t.Errorf("expected <Record> in response body, got %s", rec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "voice")
+	assert.Contains(t, rec.Body.String(), "<Record", "expected <Record> in response body")
 
 	// Reset OpErr and configure specific error hooks for state update and message save.
 	store.OpErr = nil
 	store.UpdateStateErr = errors.New("update state failed")
 	store.SaveErr = errors.New("save message failed")
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:          "call-store-err",
 		ProviderCallSID: "CA-store-err",
 		Direction:       "outbound",
 		State:           "in-progress",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall failed: %v", err)
-	}
+	}, 5), "CreateOutboundCall failed")
 
 	// 2. AMD webhook with store error
 	amdForm := url.Values{
@@ -701,12 +623,8 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	reqAMD.Header.Set("X-Twilio-Signature", sigAMD)
 	recAMD := httptest.NewRecorder()
 	mux.ServeHTTP(recAMD, reqAMD)
-	if recAMD.Code != http.StatusOK {
-		t.Fatalf("amd returned %d, want 200", recAMD.Code)
-	}
-	if !strings.Contains(recAMD.Body.String(), "<Response/>") {
-		t.Errorf("expected <Response/> in amd response, got %s", recAMD.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recAMD.Code, "amd")
+	assert.Contains(t, recAMD.Body.String(), "<Response/>", "expected <Response/> in amd response")
 
 	// 3. Status webhook with store error
 	statForm := url.Values{
@@ -720,12 +638,8 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	reqStat.Header.Set("X-Twilio-Signature", sigStat)
 	recStat := httptest.NewRecorder()
 	mux.ServeHTTP(recStat, reqStat)
-	if recStat.Code != http.StatusOK {
-		t.Fatalf("status returned %d, want 200", recStat.Code)
-	}
-	if !strings.Contains(recStat.Body.String(), "<Response/>") {
-		t.Errorf("expected <Response/> in status response, got %s", recStat.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recStat.Code, "status")
+	assert.Contains(t, recStat.Body.String(), "<Response/>", "expected <Response/> in status response")
 	server.Wait()
 
 	// 4. SMS webhook with store error
@@ -742,20 +656,14 @@ func TestServer_StoreErrorsInHandlers(t *testing.T) {
 	reqSMS.Header.Set("X-Twilio-Signature", sigSMS)
 	recSMS := httptest.NewRecorder()
 	mux.ServeHTTP(recSMS, reqSMS)
-	if recSMS.Code != http.StatusOK {
-		t.Fatalf("sms returned %d, want 200", recSMS.Code)
-	}
-	if !strings.Contains(recSMS.Body.String(), "<Response/>") {
-		t.Errorf("expected <Response/> in sms response, got %s", recSMS.Body.String())
-	}
+	require.Equal(t, http.StatusOK, recSMS.Code, "sms")
+	assert.Contains(t, recSMS.Body.String(), "<Response/>", "expected <Response/> in sms response")
 }
 
 func TestServer_InboundVoiceRouting_ZeroWindow(t *testing.T) {
 	t.Parallel()
 	server, store, defaultCfg := setupTestServer()
-	if defaultCfg == nil {
-		t.Fatal("setupTestServer returned nil config")
-	}
+	require.NotNil(t, defaultCfg, "setupTestServer returned nil config")
 	cfg := &config.Config{
 		Port:                  "4019",
 		TwilioAuthToken:       "secret-token-123",
@@ -770,7 +678,7 @@ func TestServer_InboundVoiceRouting_ZeroWindow(t *testing.T) {
 	// Seed an outbound call placed 48 hours ago to caller +15105550333.
 	// With CallbackWindowMinutes == 0, webhooks.go falls back to the default 7-day (10080 min) window.
 	// Because 48 hours is well within 7 days, this call is matched, yielding <Connect>.
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:       "call-out-prior-zero",
 		Direction:    "outbound",
 		FromNumber:   cfg.TwilioFromNumber,
@@ -780,9 +688,7 @@ func TestServer_InboundVoiceRouting_ZeroWindow(t *testing.T) {
 		StartedAt:    time.Now().UTC().Add(-48 * time.Hour),
 		UpdatedAt:    time.Now().UTC().Add(-48 * time.Hour),
 		Brief:        model.CallBrief{Task: "Verify zero window fallback"},
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall failed: %v", err)
-	}
+	}, 5), "CreateOutboundCall failed")
 
 	vURL := cfg.PublicWebhookBaseURL + "/api/webhooks/twilio/voice"
 	form := url.Values{
@@ -796,15 +702,9 @@ func TestServer_InboundVoiceRouting_ZeroWindow(t *testing.T) {
 	req.Header.Set("X-Twilio-Signature", sig)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
-		t.Fatalf("voice zero window returned %d, want 200", rec.Code)
-	}
-	if !strings.Contains(rec.Body.String(), "<Connect>") {
-		t.Errorf("expected <Connect> stream response with default window fallback, got %s", rec.Body.String())
-	}
-	if gotWin := store.GetLastRecentWindow(); gotWin != 10080*time.Minute {
-		t.Errorf("expected default callback window 10080m, got %v", gotWin)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "voice zero window")
+	assert.Contains(t, rec.Body.String(), "<Connect>", "expected <Connect> stream response with default window fallback")
+	assert.Equal(t, 10080*time.Minute, store.GetLastRecentWindow(), "expected default callback window 10080m")
 }
 
 func TestServer_TokenIssueFailures(t *testing.T) {
@@ -817,13 +717,11 @@ func TestServer_TokenIssueFailures(t *testing.T) {
 	mux := server.Routes()
 
 	// 1. Outbound connect token issue failure -> 500
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:          "call-out-err",
 		ProviderCallSID: "CA-out-err",
 		Direction:       "outbound",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 	formOut := url.Values{
 		"CallSid":   []string{"CA-out-err"},
 		"Direction": []string{"outbound-api"},
@@ -835,9 +733,7 @@ func TestServer_TokenIssueFailures(t *testing.T) {
 	reqOut.Header.Set("X-Twilio-Signature", sigOut)
 	recOut := httptest.NewRecorder()
 	mux.ServeHTTP(recOut, reqOut)
-	if recOut.Code != http.StatusInternalServerError {
-		t.Fatalf("outbound token fail returned %d, want 500", recOut.Code)
-	}
+	require.Equal(t, http.StatusInternalServerError, recOut.Code, "outbound token fail")
 
 	// 2. Inbound connect token issue failure -> 500
 	formIn := url.Values{
@@ -851,9 +747,7 @@ func TestServer_TokenIssueFailures(t *testing.T) {
 	reqIn.Header.Set("X-Twilio-Signature", sigIn)
 	recIn := httptest.NewRecorder()
 	mux.ServeHTTP(recIn, reqIn)
-	if recIn.Code != http.StatusInternalServerError {
-		t.Fatalf("inbound token fail returned %d, want 500", recIn.Code)
-	}
+	require.Equal(t, http.StatusInternalServerError, recIn.Code, "inbound token fail")
 }
 
 func TestServer_UnnormalizedPhonesAndReporterErrors(t *testing.T) {
@@ -879,9 +773,7 @@ func TestServer_UnnormalizedPhonesAndReporterErrors(t *testing.T) {
 	reqSMS.Header.Set("X-Twilio-Signature", sigSMS)
 	recSMS := httptest.NewRecorder()
 	mux.ServeHTTP(recSMS, reqSMS)
-	if recSMS.Code != http.StatusOK {
-		t.Fatalf("sms returned %d, want 200", recSMS.Code)
-	}
+	require.Equal(t, http.StatusOK, recSMS.Code, "sms")
 
 	// 2. Inbound voice call hits unnormalized allow from
 	voiceForm := url.Values{
@@ -896,21 +788,17 @@ func TestServer_UnnormalizedPhonesAndReporterErrors(t *testing.T) {
 	reqV.Header.Set("X-Twilio-Signature", sigV)
 	recV := httptest.NewRecorder()
 	mux.ServeHTTP(recV, reqV)
-	if recV.Code != http.StatusOK {
-		t.Fatalf("voice returned %d, want 200", recV.Code)
-	}
+	require.Equal(t, http.StatusOK, recV.Code, "voice")
 
 	// 3. Status completed with failing reporter
 	serverFailRep, storeFail, cfgFail := setupTestServer()
 	serverFailRep.reporter = delivery.NewReporter(fakes.StaticConfig{Cfg: &config.Config{BrainURL: ""}}, storeFail, nil)
 	muxFail := serverFailRep.Routes()
-	if err := storeFail.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, storeFail.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:          "call-stat-failrep",
 		ProviderCallSID: "CA-stat-failrep",
 		ReportStatus:    "pending",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 	statForm := url.Values{
 		"CallSid":    []string{"CA-stat-failrep"},
 		"CallStatus": []string{"completed"},
@@ -922,9 +810,7 @@ func TestServer_UnnormalizedPhonesAndReporterErrors(t *testing.T) {
 	reqStat.Header.Set("X-Twilio-Signature", sigStat)
 	recStat := httptest.NewRecorder()
 	muxFail.ServeHTTP(recStat, reqStat)
-	if recStat.Code != http.StatusOK {
-		t.Fatalf("status returned %d, want 200", recStat.Code)
-	}
+	require.Equal(t, http.StatusOK, recStat.Code, "status")
 	serverFailRep.Wait()
 }
 
@@ -949,12 +835,10 @@ func TestTwilioVoiceWebhook_CallIDResolutionAndNotFound(t *testing.T) {
 	mux := server.Routes()
 
 	// 1. Unbound outbound call arrives before BindProviderCallSID commits.
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-out-unbound", Direction: "outbound", FromNumber: cfg.TwilioFromNumber, ToNumber: "+15105550777",
 		State: "initiated", StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	form := url.Values{
 		"CallSid":   []string{"CA-fast-arrival"},
@@ -970,25 +854,19 @@ func TestTwilioVoiceWebhook_CallIDResolutionAndNotFound(t *testing.T) {
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("unbound voice webhook code = %d, want 200 (body: %s)", rec.Code, rec.Body.String())
-	}
-	if !strings.Contains(rec.Body.String(), "<Connect>") {
-		t.Fatalf("unbound voice response %q missing <Connect>", rec.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "unbound voice webhook code")
+	require.Contains(t, rec.Body.String(), "<Connect>", "unbound voice response")
 
 	boundCall, err := store.GetCall(context.Background(), "call-out-unbound")
-	if err != nil || boundCall == nil || boundCall.ProviderCallSID != "CA-fast-arrival" {
-		t.Fatalf("call was not bound to CA-fast-arrival: %+v, err: %v", boundCall, err)
-	}
+	require.NoError(t, err, "GetCall call-out-unbound")
+	require.NotNil(t, boundCall, "call-out-unbound not found")
+	require.Equal(t, "CA-fast-arrival", boundCall.ProviderCallSID, "call was not bound to CA-fast-arrival")
 
 	// 1b. Unbound outbound call with call_id in form body
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-out-unbound-form", Direction: "outbound", FromNumber: cfg.TwilioFromNumber, ToNumber: "+15105550778",
 		State: "initiated", StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	formB := url.Values{
 		"CallSid":   []string{"CA-fast-arrival-form"},
@@ -1005,9 +883,7 @@ func TestTwilioVoiceWebhook_CallIDResolutionAndNotFound(t *testing.T) {
 	recB := httptest.NewRecorder()
 	mux.ServeHTTP(recB, reqB)
 
-	if recB.Code != http.StatusOK {
-		t.Fatalf("unbound form voice webhook code = %d, want 200", recB.Code)
-	}
+	require.Equal(t, http.StatusOK, recB.Code, "unbound form voice webhook code")
 
 	// 2. Outbound connect with unknown / missing call returns 404
 	formNotFound := url.Values{
@@ -1024,9 +900,7 @@ func TestTwilioVoiceWebhook_CallIDResolutionAndNotFound(t *testing.T) {
 	recNotFound := httptest.NewRecorder()
 	mux.ServeHTTP(recNotFound, reqNotFound)
 
-	if recNotFound.Code != http.StatusNotFound {
-		t.Fatalf("unknown outbound connect code = %d, want 404", recNotFound.Code)
-	}
+	require.Equal(t, http.StatusNotFound, recNotFound.Code, "unknown outbound connect code")
 }
 
 func TestTwilioStatusAndAMD_CallIDResolution(t *testing.T) {
@@ -1036,12 +910,10 @@ func TestTwilioStatusAndAMD_CallIDResolution(t *testing.T) {
 	mux := server.Routes()
 
 	// 1. Status webhook with unbound SID resolves by call_id query param
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-unbound-stat", Direction: "outbound", State: "initiated",
 		StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	statForm := url.Values{
 		"CallSid":    []string{"CA-stat-unbound"},
@@ -1057,25 +929,19 @@ func TestTwilioStatusAndAMD_CallIDResolution(t *testing.T) {
 	recStat := httptest.NewRecorder()
 	mux.ServeHTTP(recStat, reqStat)
 
-	if recStat.Code != http.StatusOK {
-		t.Fatalf("status webhook with call_id code = %d, want 200", recStat.Code)
-	}
+	require.Equal(t, http.StatusOK, recStat.Code, "status webhook with call_id code")
 
 	boundStatCall, statErr := store.GetCall(context.Background(), "call-unbound-stat")
-	if statErr != nil || boundStatCall == nil || boundStatCall.ProviderCallSID != "CA-stat-unbound" {
-		t.Fatalf("status call not bound to CA-stat-unbound: %+v, err: %v", boundStatCall, statErr)
-	}
-	if boundStatCall.State != "in-progress" {
-		t.Fatalf("status call state = %q, want in-progress", boundStatCall.State)
-	}
+	require.NoError(t, statErr, "GetCall call-unbound-stat")
+	require.NotNil(t, boundStatCall, "call-unbound-stat not found")
+	require.Equal(t, "CA-stat-unbound", boundStatCall.ProviderCallSID, "status call not bound to CA-stat-unbound")
+	require.Equal(t, "in-progress", boundStatCall.State, "status call state")
 
 	// 2. AMD webhook with unbound SID resolves by call_id query param
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-unbound-amd", Direction: "outbound", State: "in-progress",
 		StartedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	sess := mediastream.NewMediaStreamSession(mediastream.MediaStreamSessionConfig{
 		CallID: "call-unbound-amd",
@@ -1096,17 +962,13 @@ func TestTwilioStatusAndAMD_CallIDResolution(t *testing.T) {
 	recAMD := httptest.NewRecorder()
 	mux.ServeHTTP(recAMD, reqAMD)
 
-	if recAMD.Code != http.StatusOK {
-		t.Fatalf("amd webhook with call_id code = %d, want 200", recAMD.Code)
-	}
+	require.Equal(t, http.StatusOK, recAMD.Code, "amd webhook with call_id code")
 
 	boundAMDCall, amdErr := store.GetCall(context.Background(), "call-unbound-amd")
-	if amdErr != nil || boundAMDCall == nil || boundAMDCall.ProviderCallSID != "CA-amd-unbound" {
-		t.Fatalf("amd call not bound to CA-amd-unbound: %+v, err: %v", boundAMDCall, amdErr)
-	}
-	if boundAMDCall.AnsweredBy != "human" {
-		t.Fatalf("amd call AnsweredBy = %q, want human", boundAMDCall.AnsweredBy)
-	}
+	require.NoError(t, amdErr, "GetCall call-unbound-amd")
+	require.NotNil(t, boundAMDCall, "call-unbound-amd not found")
+	require.Equal(t, "CA-amd-unbound", boundAMDCall.ProviderCallSID, "amd call not bound to CA-amd-unbound")
+	require.Equal(t, "human", boundAMDCall.AnsweredBy, "amd call AnsweredBy")
 }
 
 func TestServer_ReloadEndpointSwapsLiveConfig(t *testing.T) {
@@ -1144,25 +1006,17 @@ func TestServer_ReloadEndpointSwapsLiveConfig(t *testing.T) {
 			req.RemoteAddr = "127.0.0.1:5555"
 			rec := httptest.NewRecorder()
 			server.Routes().ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), tc.wantStatus) {
-				t.Fatalf("reload = %d %s, want 200 containing %s", rec.Code, rec.Body.String(), tc.wantStatus)
-			}
+			require.Equal(t, http.StatusOK, rec.Code, "reload status (body %s)", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.wantStatus, "reload body")
 
-			if _, err := server.toolHandler.SendSMS(context.Background(), tools.SendSMSArgs{To: "+15105550199", Body: "hi"}); err != nil {
-				t.Fatalf("SendSMS() error = %v", err)
-			}
-			if twilioMock.LastSendSMSFrom != tc.wantSMSFrom {
-				t.Errorf("SMS from = %q, want %q", twilioMock.LastSendSMSFrom, tc.wantSMSFrom)
-			}
+			_, err := server.toolHandler.SendSMS(context.Background(), tools.SendSMSArgs{To: "+15105550199", Body: "hi"})
+			require.NoError(t, err, "SendSMS()")
+			assert.Equal(t, tc.wantSMSFrom, twilioMock.LastSendSMSFrom, "SMS from")
 			select {
 			case <-cfgSrc.RestartRequested():
-				if !tc.wantRestarts {
-					t.Error("restart requested unexpectedly")
-				}
+				assert.True(t, tc.wantRestarts, "restart requested unexpectedly")
 			default:
-				if tc.wantRestarts {
-					t.Error("restart not requested")
-				}
+				assert.False(t, tc.wantRestarts, "restart not requested")
 			}
 		})
 	}
@@ -1203,31 +1057,23 @@ func TestServer_RoutesMediaStreamUpgrade(t *testing.T) {
 			if tc.validToken {
 				var issueErr error
 				token, issueErr = tokenMgr.Issue("call-upgrade", 30*time.Second)
-				if issueErr != nil {
-					t.Fatalf("tokenMgr.Issue: %v", issueErr)
-				}
+				require.NoError(t, issueErr, "tokenMgr.Issue")
 			}
 			conn, resp, dialErr := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/api/webhooks/twilio/stream/"+token, nil)
-			if (dialErr != nil) != !tc.validToken {
-				t.Fatalf("Dial() error = %v, wantErr = %v", dialErr, !tc.validToken)
-			}
+			require.Equal(t, tc.validToken, dialErr == nil, "Dial() err = %v", dialErr)
 			if conn != nil {
 				_ = conn.Close()
 			}
-			if resp == nil {
-				t.Fatal("no handshake response")
-			}
+			require.NotNil(t, resp, "no handshake response")
 			_ = resp.Body.Close()
-			if resp.StatusCode != tc.wantStatus {
-				t.Errorf("handshake status = %d, want %d", resp.StatusCode, tc.wantStatus)
-			}
+			assert.Equal(t, tc.wantStatus, resp.StatusCode, "handshake status")
 			if !tc.validToken {
 				return
 			}
 			select {
 			case <-built:
 			case <-time.After(5 * time.Second):
-				t.Fatal("upgraded stream never built a prospera media session")
+				require.FailNow(t, "upgraded stream never built a prospera media session")
 			}
 		})
 	}
@@ -1257,18 +1103,13 @@ func TestServerInstructions(t *testing.T) {
 				HTTPClient:           ts.Client(),
 				DisableStandaloneSSE: true,
 			}, nil)
-			if err != nil {
-				t.Fatalf("Connect: %v", err)
-			}
+			require.NoError(t, err, "Connect")
 			defer session.Close()
 
 			got := session.InitializeResult().Instructions
-			if got == "" || len(got) > 1024 {
-				t.Fatalf("instructions length = %d, want 1..1024", len(got))
-			}
-			if !strings.Contains(got, tc.wantTool) {
-				t.Errorf("instructions missing tool name %q: %q", tc.wantTool, got)
-			}
+			require.NotEmpty(t, got, "instructions")
+			require.LessOrEqual(t, len(got), 1024, "instructions length")
+			assert.Contains(t, got, tc.wantTool, "instructions missing tool name")
 		})
 	}
 }
@@ -1336,12 +1177,10 @@ func runTriggerPostCallReportTest(t *testing.T, tc triggerPostCallReportTestCase
 	}
 	st := fakes.NewFakeStore()
 	if strings.TrimSpace(tc.callID) != "" {
-		if err := st.CreateOutboundCall(context.Background(), model.VoiceCall{
+		require.NoError(t, st.CreateOutboundCall(context.Background(), model.VoiceCall{
 			CallID:       tc.callID,
 			ReportStatus: "pending",
-		}, 5); err != nil {
-			t.Fatalf("CreateOutboundCall: %v", err)
-		}
+		}, 5), "CreateOutboundCall")
 	}
 	var rep *delivery.Reporter
 	if !tc.noReporter {
@@ -1350,9 +1189,7 @@ func runTriggerPostCallReportTest(t *testing.T, tc triggerPostCallReportTestCase
 	server := NewServer(newTestConfigSource(cfg), st, &fakes.FakeTwilio{}, nil, nil, rep, WithServerHTTPClient(srv.Client()))
 
 	err := server.triggerPostCallReport(context.Background(), tc.callID)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("triggerPostCallReport err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "triggerPostCallReport err = %v", err)
 	server.Wait()
 
 	mu.Lock()
@@ -1361,23 +1198,19 @@ func runTriggerPostCallReportTest(t *testing.T, tc triggerPostCallReportTestCase
 	key := receivedKey
 	mu.Unlock()
 
-	if gotIngress != tc.wantIngress {
-		t.Errorf("calledIngress = %v, want %v", gotIngress, tc.wantIngress)
+	assert.Equal(t, tc.wantIngress, gotIngress, "calledIngress")
+	if tc.wantPath != "" {
+		assert.Equal(t, tc.wantPath, path, "path")
 	}
-	if tc.wantPath != "" && path != tc.wantPath {
-		t.Errorf("path = %q, want %q", path, tc.wantPath)
-	}
-	if tc.wantKey != "" && key != tc.wantKey {
-		t.Errorf("key = %q, want %q", key, tc.wantKey)
+	if tc.wantKey != "" {
+		assert.Equal(t, tc.wantKey, key, "key")
 	}
 
 	// Only the ProsperaReport object delivers; triggering never posts directly.
 	call, err := st.GetCall(context.Background(), tc.callID)
-	if err != nil {
-		t.Fatalf("GetCall: %v", err)
-	}
-	if call != nil && call.ReportStatus != "pending" {
-		t.Errorf("call report status = %q, want pending", call.ReportStatus)
+	require.NoError(t, err, "GetCall")
+	if call != nil {
+		assert.Equal(t, "pending", call.ReportStatus, "call report status")
 	}
 }
 
@@ -1413,21 +1246,15 @@ func TestServer_HangupActiveSessions(t *testing.T) {
 
 	// 2. Active sessions have hangup initiated
 	server, _, cfg := setupTestServer()
-	if cfg == nil {
-		t.Fatal("setupTestServer returned nil config")
-	}
+	require.NotNil(t, cfg, "setupTestServer returned nil config")
 	server.Drain(nil)
 	server.Drain(context.Background())
 
 	sess := &stubSession{}
 	server.sessionMgr.RegisterSession("call-hangup-1", sess)
-	if server.sessionMgr.ActiveCount() != 1 {
-		t.Fatalf("active count = %d, want 1", server.sessionMgr.ActiveCount())
-	}
+	require.Equal(t, 1, server.sessionMgr.ActiveCount(), "active count")
 	server.HangupActiveSessions()
-	if sess.hangupCount() != 1 {
-		t.Fatalf("hangup count = %d, want 1", sess.hangupCount())
-	}
+	require.Equal(t, 1, sess.hangupCount(), "hangup count")
 }
 
 func TestServer_ResolveAndBindCall(t *testing.T) {
@@ -1455,18 +1282,14 @@ func TestServer_ResolveAndBindCall(t *testing.T) {
 					fake.BindErr = errors.New(tc.bindErr)
 				}
 				if tc.callID != "" {
-					if err := fake.CreateOutboundCall(context.Background(), model.VoiceCall{CallID: tc.callID}, 5); err != nil {
-						t.Fatalf("CreateOutboundCall: %v", err)
-					}
+					require.NoError(t, fake.CreateOutboundCall(context.Background(), model.VoiceCall{CallID: tc.callID}, 5), "CreateOutboundCall")
 				}
 				st = fake
 			}
 			server := NewServer(newTestConfigSource(&config.Config{}), st, nil, nil, nil, nil)
 			req := httptest.NewRequest(http.MethodGet, "/?call_id="+tc.callID, http.NoBody)
 			call := server.resolveAndBindCall(context.Background(), req, tc.sid)
-			if (call != nil) != tc.wantFound {
-				t.Fatalf("resolveAndBindCall() found = %v, want %v", call != nil, tc.wantFound)
-			}
+			require.Equal(t, tc.wantFound, call != nil, "resolveAndBindCall() found")
 		})
 	}
 }

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -61,9 +63,7 @@ func setupMockReporterServer(t *testing.T) (*Server, *fakes.FakeStore, *httptest
 		DefaultResponseBody: `{"invocationId":"test-inv","status":"Accepted"}`,
 	})
 	server, store, cfg := setupTestServer()
-	if cfg == nil {
-		t.Fatal("setupTestServer returned nil config")
-	}
+	require.NotNil(t, cfg, "setupTestServer returned nil config")
 	twilioMock := &fakes.FakeTwilio{
 		AudioData:   []byte("test-audio"),
 		ContentType: "audio/wav",
@@ -83,15 +83,11 @@ func assertJobMsgOutcome(t *testing.T, pubMsg pubsub.Message, wantTermed, wantNa
 
 func assertJobMsgSettlement(t *testing.T, msg *pubsubtest.Message, wantTermed, wantNaked bool, wantNakDelay time.Duration) {
 	t.Helper()
-	if msg.Termed() != wantTermed {
-		t.Errorf("termed = %v, want %v", msg.Termed(), wantTermed)
-	}
+	assert.Equal(t, wantTermed, msg.Termed(), "termed")
 	nakDelay, naked := msg.NakDelay()
-	if naked != wantNaked {
-		t.Errorf("naked = %v, want %v", naked, wantNaked)
-	}
-	if wantNakDelay > 0 && nakDelay != wantNakDelay {
-		t.Errorf("nakDelay = %v, want %v", nakDelay, wantNakDelay)
+	assert.Equal(t, wantNaked, naked, "naked")
+	if wantNakDelay > 0 {
+		assert.Equal(t, wantNakDelay, nakDelay, "nakDelay")
 	}
 }
 
@@ -106,12 +102,8 @@ func assertConsumerHandlers(t *testing.T, bus pubsub.Bus) {
 		cBus.mu.Lock()
 		h := cBus.handlers[subj]
 		cBus.mu.Unlock()
-		if h == nil {
-			t.Fatalf("missing handler for %s", subj)
-		}
-		if hErr := h(context.Background(), nil); hErr == nil {
-			t.Errorf("expected error invoking handler with nil msg on %s", subj)
-		}
+		require.NotNil(t, h, "missing handler for %s", subj)
+		assert.Error(t, h(context.Background(), nil), "expected error invoking handler with nil msg on %s", subj)
 	}
 }
 
@@ -170,9 +162,7 @@ func TestServer_StartJobConsumers(t *testing.T) {
 			if !tc.nilServer {
 				var cfg *config.Config
 				server, _, cfg = setupTestServer()
-				if cfg == nil {
-					t.Fatal("setupTestServer returned nil config")
-				}
+				require.NotNil(t, cfg, "setupTestServer returned nil config")
 			}
 			var bus pubsub.Bus
 			switch tc.busKind {
@@ -189,17 +179,15 @@ func TestServer_StartJobConsumers(t *testing.T) {
 			case "fail_sms":
 				bus = &failConsumeQueueBus{Bus: pubsub.NewMemoryBus(), failSubject: pubsub.SubjectProsperaSMSJob}
 			default:
-				t.Fatalf("unknown busKind %q", tc.busKind)
+				require.FailNow(t, "unknown busKind", "%q", tc.busKind)
 			}
 			server.SetEventBus(bus)
-			if tc.nilServer && server.EventBus() != nil {
-				t.Fatalf("server.EventBus() = %v, want nil", server.EventBus())
+			if tc.nilServer {
+				require.Nil(t, server.EventBus(), "server.EventBus()")
 			}
 
 			err := server.StartJobConsumers(context.Background())
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("StartJobConsumers() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "StartJobConsumers() err = %v", err)
 			if tc.assertHandlers {
 				assertConsumerHandlers(t, bus)
 			}
@@ -235,9 +223,7 @@ func runJobHandlerCases(t *testing.T, tests []jobHandlerTestCase, handle func(*S
 			}
 
 			err := handle(server, context.Background(), tc.msg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("handler err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "handler err = %v", err)
 			assertJobMsgOutcome(t, tc.msg, tc.wantTermed, tc.wantNaked, tc.wantNakDelay)
 		})
 	}
@@ -335,12 +321,10 @@ func runHandleReportJobTest(t *testing.T, tc handleReportJobTestCase) {
 		DefaultDiscordChannel: "prospera",
 	}
 	st := fakes.NewFakeStore()
-	if err := st.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, st.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:       tc.callID,
 		ReportStatus: "pending",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	rep := delivery.NewReporter(fakes.StaticConfig{Cfg: cfg}, st, &fakes.FakeTwilio{})
 	server := NewServer(newTestConfigSource(cfg), st, &fakes.FakeTwilio{}, nil, nil, rep, WithServerHTTPClient(srv.Client()))
@@ -349,9 +333,7 @@ func runHandleReportJobTest(t *testing.T, tc handleReportJobTestCase) {
 		Payload: []byte(`{"call_id":"` + tc.callID + `"}`),
 	}
 	err := server.HandleReportJob(context.Background(), msg)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("HandleReportJob() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "HandleReportJob() err = %v", err)
 
 	gotIngress := false
 	for _, req := range recorded {
@@ -360,17 +342,11 @@ func runHandleReportJobTest(t *testing.T, tc handleReportJobTestCase) {
 			break
 		}
 	}
-	if gotIngress != tc.wantIngress {
-		t.Errorf("calledIngress = %v, want %v", gotIngress, tc.wantIngress)
-	}
+	assert.Equal(t, tc.wantIngress, gotIngress, "calledIngress")
 
 	call, err := st.GetCall(context.Background(), tc.callID)
-	if err != nil {
-		t.Fatalf("GetCall: %v", err)
-	}
-	if call.ReportStatus != "pending" {
-		t.Errorf("call report status = %q, want pending", call.ReportStatus)
-	}
+	require.NoError(t, err, "GetCall")
+	assert.Equal(t, "pending", call.ReportStatus, "call report status")
 }
 
 func TestServer_HandleReportJob_RestateIngress(t *testing.T) {
@@ -407,9 +383,7 @@ func seedVoicemailCalls(t *testing.T, store *fakes.FakeStore) {
 		{CallID: "call-vm-retry", ReportStatus: "failed"},
 	}
 	for _, c := range calls {
-		if err := store.CreateInboundCall(context.Background(), c); err != nil {
-			t.Fatalf("CreateInboundCall(%s): %v", c.CallID, err)
-		}
+		require.NoError(t, store.CreateInboundCall(context.Background(), c), "CreateInboundCall(%s)", c.CallID)
 	}
 }
 
@@ -525,15 +499,12 @@ func TestServer_HandleVoicemailJob(t *testing.T) {
 			}
 
 			err := server.HandleVoicemailJob(context.Background(), pubMsg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleVoicemailJob() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "HandleVoicemailJob() err = %v", err)
 			assertJobMsgOutcome(t, pubMsg, tc.wantTermed, tc.wantNaked, tc.wantNakDelay)
 			if tc.checkCallID != "" {
 				call, getErr := store.GetCall(context.Background(), tc.checkCallID)
-				if getErr != nil || call.ReportStatus != "delivered" {
-					t.Fatalf("call.ReportStatus = %q, want delivered (err=%v)", call.ReportStatus, getErr)
-				}
+				require.NoError(t, getErr, "GetCall")
+				require.Equal(t, "delivered", call.ReportStatus, "call.ReportStatus")
 			}
 		})
 	}
@@ -620,15 +591,13 @@ func triggerTwilioWebhooks(t *testing.T, server *Server, store *fakes.FakeStore,
 
 	// 1. Status webhook trigger post call report
 	callID := "call-bus-report-" + suffix
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:          callID,
 		ProviderCallSID: "CA-" + callID,
 		Direction:       "outbound",
 		State:           "in-progress",
 		ReportStatus:    "pending",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	statusForm := url.Values{
 		"CallSid":    []string{"CA-" + callID},
@@ -641,19 +610,15 @@ func triggerTwilioWebhooks(t *testing.T, server *Server, store *fakes.FakeStore,
 	reqStat.Header.Set("X-Twilio-Signature", sig)
 	recStat := httptest.NewRecorder()
 	mux.ServeHTTP(recStat, reqStat)
-	if recStat.Code != http.StatusOK {
-		t.Fatalf("status webhook returned %d", recStat.Code)
-	}
+	require.Equal(t, http.StatusOK, recStat.Code, "status webhook")
 
 	// 2. Voicemail webhook
 	vmCallID := "call-bus-vm-" + suffix
-	if err := store.CreateInboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateInboundCall(context.Background(), model.VoiceCall{
 		CallID:          vmCallID,
 		ProviderCallSID: "CA-" + vmCallID,
 		ReportStatus:    "awaiting_recording",
-	}); err != nil {
-		t.Fatalf("CreateInboundCall: %v", err)
-	}
+	}), "CreateInboundCall")
 	vmForm := url.Values{
 		"CallSid":      []string{"CA-" + vmCallID},
 		"RecordingSid": []string{"RE-" + vmCallID},
@@ -666,9 +631,7 @@ func triggerTwilioWebhooks(t *testing.T, server *Server, store *fakes.FakeStore,
 	reqVM.Header.Set("X-Twilio-Signature", sigVM)
 	recVM := httptest.NewRecorder()
 	mux.ServeHTTP(recVM, reqVM)
-	if recVM.Code != http.StatusOK {
-		t.Fatalf("voicemail webhook returned %d", recVM.Code)
-	}
+	require.Equal(t, http.StatusOK, recVM.Code, "voicemail webhook")
 
 	// 3. SMS webhook
 	smsID := "SM-" + suffix
@@ -685,9 +648,7 @@ func triggerTwilioWebhooks(t *testing.T, server *Server, store *fakes.FakeStore,
 	reqSMS.Header.Set("X-Twilio-Signature", sigSMS)
 	recSMS := httptest.NewRecorder()
 	mux.ServeHTTP(recSMS, reqSMS)
-	if recSMS.Code != http.StatusOK {
-		t.Fatalf("sms webhook returned %d", recSMS.Code)
-	}
+	require.Equal(t, http.StatusOK, recSMS.Code, "sms webhook")
 
 	server.Wait()
 	return callID, vmCallID, smsID
@@ -698,35 +659,29 @@ func TestServer_Webhooks_PublishToEventBus(t *testing.T) {
 	server, store, cfg := setupTestServer()
 	recordBus := newRecordPublishBus()
 	server.SetEventBus(recordBus)
-	if err := pubsub.EnsureCoreStreams(context.Background(), recordBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(context.Background(), recordBus), "EnsureCoreStreams")
 
 	callID, vmCallID, smsID := triggerTwilioWebhooks(t, server, store, cfg, "pub")
 
 	reportMsgs := recordBus.publishedJobs(pubsub.SubjectProsperaReportJob)
-	if len(reportMsgs) != 1 {
-		t.Fatalf("got %d report jobs published, want 1", len(reportMsgs))
-	}
-	if rArgs, ok := reportMsgs[0].(ProsperaReportJobArgs); !ok || rArgs.CallID != callID {
-		t.Fatalf("published report job = %+v, want callID %s", reportMsgs[0], callID)
-	}
+	require.Len(t, reportMsgs, 1)
+	rArgs, ok := reportMsgs[0].(ProsperaReportJobArgs)
+	require.True(t, ok, "published report job = %+v", reportMsgs[0])
+	require.Equal(t, callID, rArgs.CallID, "published report job callID")
 
 	vmMsgs := recordBus.publishedJobs(pubsub.SubjectProsperaVoicemailJob)
-	if len(vmMsgs) != 1 {
-		t.Fatalf("got %d voicemail jobs published, want 1", len(vmMsgs))
-	}
-	if vmArgs, ok := vmMsgs[0].(ProsperaVoicemailJobArgs); !ok || vmArgs.CallID != vmCallID || vmArgs.RecordingURL != "https://api.twilio.com/rec.wav" {
-		t.Fatalf("published voicemail job = %+v, want callID %s", vmMsgs[0], vmCallID)
-	}
+	require.Len(t, vmMsgs, 1)
+	vmArgs, ok := vmMsgs[0].(ProsperaVoicemailJobArgs)
+	require.True(t, ok, "published voicemail job = %+v", vmMsgs[0])
+	require.Equal(t, vmCallID, vmArgs.CallID, "published voicemail job callID")
+	require.Equal(t, "https://api.twilio.com/rec.wav", vmArgs.RecordingURL, "published voicemail job RecordingURL")
 
 	smsMsgs := recordBus.publishedJobs(pubsub.SubjectProsperaSMSJob)
-	if len(smsMsgs) != 1 {
-		t.Fatalf("got %d sms jobs published, want 1", len(smsMsgs))
-	}
-	if sArgs, ok := smsMsgs[0].(ProsperaSMSJobArgs); !ok || sArgs.MessageSID != smsID || sArgs.Body != "sms bus test" {
-		t.Fatalf("published sms job = %+v, want MessageSID %s", smsMsgs[0], smsID)
-	}
+	require.Len(t, smsMsgs, 1)
+	sArgs, ok := smsMsgs[0].(ProsperaSMSJobArgs)
+	require.True(t, ok, "published sms job = %+v", smsMsgs[0])
+	require.Equal(t, smsID, sArgs.MessageSID, "published sms job MessageSID")
+	require.Equal(t, "sms bus test", sArgs.Body, "published sms job Body")
 }
 
 func TestServer_Webhooks_FallbackToBackgroundGoroutine(t *testing.T) {
@@ -752,19 +707,16 @@ func TestServer_Webhooks_FallbackToBackgroundGoroutine(t *testing.T) {
 
 	repCall, repErr := store.GetCall(context.Background(), callID)
 	// Reports never fall back to in-process delivery: only ProsperaReport posts them.
-	if repErr != nil || repCall.ReportStatus != "pending" {
-		t.Fatalf("fallback report call status = %q, want pending (err=%v)", repCall.ReportStatus, repErr)
-	}
+	require.NoError(t, repErr, "fallback report GetCall")
+	require.Equal(t, "pending", repCall.ReportStatus, "fallback report call status")
 
 	vmCall, vmErr := store.GetCall(context.Background(), vmCallID)
-	if vmErr != nil || vmCall.ReportStatus != "delivered" {
-		t.Fatalf("fallback vm call status = %q, want delivered (err=%v)", vmCall.ReportStatus, vmErr)
-	}
+	require.NoError(t, vmErr, "fallback vm GetCall")
+	require.Equal(t, "delivered", vmCall.ReportStatus, "fallback vm call status")
 
 	msgs, lErr := store.ListVoiceMessages(context.Background(), 10)
-	if lErr != nil || len(msgs) == 0 {
-		t.Fatalf("fallback voice messages empty or error: %v", lErr)
-	}
+	require.NoError(t, lErr, "fallback ListVoiceMessages")
+	require.NotEmpty(t, msgs, "fallback voice messages")
 	var found *model.VoiceMessage
 	for i := range msgs {
 		if msgs[i].MessageSID == smsID {
@@ -772,9 +724,9 @@ func TestServer_Webhooks_FallbackToBackgroundGoroutine(t *testing.T) {
 			break
 		}
 	}
-	if found == nil || !found.DiscordDelivered || found.Body != "sms bus test" {
-		t.Fatalf("fallback voice message not delivered: %+v", found)
-	}
+	require.NotNil(t, found, "fallback voice message not found")
+	require.True(t, found.DiscordDelivered, "fallback voice message not delivered: %+v", found)
+	require.Equal(t, "sms bus test", found.Body, "fallback voice message body")
 }
 
 func TestNakOrDropJob(t *testing.T) {
@@ -834,9 +786,7 @@ func TestNakOrDropJob(t *testing.T) {
 				pubMsg = msg
 			}
 			err := nakOrDropJob(context.Background(), pubMsg, "test", "id1", errors.New("underlying error"))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("nakOrDropJob() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "nakOrDropJob() err = %v", err)
 			if msg != nil {
 				assertJobMsgSettlement(t, msg, tc.wantTermed, tc.wantNaked, tc.wantNakDelay)
 			}
@@ -890,9 +840,7 @@ func TestRunApp_Validation(t *testing.T) {
 				cfgSrc = newTestConfigSource(tc.cfg)
 			}
 			err := RunApp(context.Background(), cfgSrc)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RunApp() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "RunApp() err = %v", err)
 		})
 	}
 }
@@ -912,9 +860,7 @@ func TestRunApp_Lifecycle(t *testing.T) {
 	defer func() { newProsperaBusFn = origBusFn }()
 
 	natsLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve loopback port: %v", err)
-	}
+	require.NoError(t, err, "reserve loopback port")
 	closedNATSAddr := natsLn.Addr().String()
 	_ = natsLn.Close()
 
@@ -933,11 +879,9 @@ func TestRunApp_Lifecycle(t *testing.T) {
 
 	select {
 	case err := <-appDone:
-		if err != nil {
-			t.Fatalf("RunApp() shutdown error = %v", err)
-		}
+		require.NoError(t, err, "RunApp() shutdown")
 	case <-time.After(5 * time.Second):
-		t.Fatal("RunApp() did not shut down within timeout")
+		require.FailNow(t, "RunApp() did not shut down within timeout")
 	}
 }
 
@@ -959,14 +903,12 @@ func TestRunApp_TranscriptBatcher(t *testing.T) {
 	// Test flush with active session
 	sess := mediastream.NewMediaStreamSession(mediastream.MediaStreamSessionConfig{CallID: "call-batch-test"})
 	sessionMgr.RegisterSession("call-batch-test", sess)
-	if err := store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-batch-test",
 		Transcript: []model.TranscriptTurn{
 			{Role: "user", Text: "Batch turn"},
 		},
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	flushActiveSessions(context.Background(), sessionMgr, reporter)
 
@@ -1005,11 +947,9 @@ func TestRoutes_HealthAndDebug(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("%s %s status = %d, want %d", tc.method, tc.path, rec.Code, tc.wantStatus)
-			}
-			if tc.wantBody != "" && !bytes.Contains(rec.Body.Bytes(), []byte(tc.wantBody)) {
-				t.Fatalf("body %s missing %s", rec.Body.String(), tc.wantBody)
+			require.Equal(t, tc.wantStatus, rec.Code, "%s %s status", tc.method, tc.path)
+			if tc.wantBody != "" {
+				require.Contains(t, rec.Body.String(), tc.wantBody, "body")
 			}
 		})
 	}
@@ -1063,12 +1003,10 @@ func startShutdownTestServer(t *testing.T, blockHTTP bool) (*http.Server, string
 		}
 	})}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
+	require.NoError(t, err, "listen")
 	go func() {
-		if err := httpSrv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			t.Errorf("Serve: %v", err)
+		if err := httpSrv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			assert.NoError(t, err, "Serve")
 		}
 	}()
 	t.Cleanup(func() {
@@ -1099,16 +1037,15 @@ func runShutdownAppCase(t *testing.T, tc shutdownAppTestCase) {
 			defer close(clientDone)
 			resp, postErr := http.Post(addr, "text/plain", strings.NewReader("x"))
 			if postErr == nil && resp != nil && resp.Body != nil {
-				if _, copyErr := io.Copy(io.Discard, resp.Body); copyErr != nil {
-					t.Errorf("io.Copy: %v", copyErr)
-				}
+				_, copyErr := io.Copy(io.Discard, resp.Body)
+				assert.NoError(t, copyErr, "io.Copy")
 				_ = resp.Body.Close()
 			}
 		}()
 		select {
 		case <-entered:
 		case <-time.After(5 * time.Second):
-			t.Fatal("handler never went in-flight")
+			require.FailNow(t, "handler never went in-flight")
 		}
 	} else {
 		close(clientDone)
@@ -1119,26 +1056,16 @@ func runShutdownAppCase(t *testing.T, tc shutdownAppTestCase) {
 	start := time.Now()
 	err := shutdownApp(ctx, httpSrv, server)
 	elapsed := time.Since(start)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("shutdownApp() err = %v, wantErr = %v", err, tc.wantErr)
-	}
-	if elapsed < 150*time.Millisecond {
-		t.Fatalf("shutdownApp returned in %v, want at least 150ms of drain window", elapsed)
-	}
-	if elapsed > 5*time.Second {
-		t.Fatalf("shutdownApp returned in %v, want return within the documented bound", elapsed)
-	}
-	if got := mgr.ActiveCount(); got != 1 {
-		t.Fatalf("ActiveCount = %d, want 1 (session still live after drain deadline)", got)
-	}
-	if got := sess.hangupCount(); got != 1 {
-		t.Fatalf("hangupCount = %d, want 1 (leftover session deliberately hung up)", got)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "shutdownApp() err = %v", err)
+	require.GreaterOrEqual(t, elapsed, 150*time.Millisecond, "shutdownApp return time, want at least 150ms of drain window")
+	require.LessOrEqual(t, elapsed, 5*time.Second, "shutdownApp return time, want return within the documented bound")
+	require.Equal(t, 1, mgr.ActiveCount(), "ActiveCount (session still live after drain deadline)")
+	require.Equal(t, 1, sess.hangupCount(), "hangupCount (leftover session deliberately hung up)")
 
 	closeRelease()
 	select {
 	case <-clientDone:
 	case <-time.After(5 * time.Second):
-		t.Fatal("client request goroutine did not finish")
+		require.FailNow(t, "client request goroutine did not finish")
 	}
 }
