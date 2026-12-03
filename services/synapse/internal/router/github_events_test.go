@@ -689,6 +689,35 @@ func restateOwnedCheckCases() []restateOwnedGitHubCase {
 	}
 }
 
+func TestOwnedCIFailedFact_Quiet(t *testing.T) {
+	t.Parallel()
+	srv := &RouterServer{}
+	tests := []struct {
+		name      string
+		branch    string
+		wantQuiet bool
+	}{
+		{name: "renovate branch emits non-quiet ci_failed fact", branch: "renovate/go-minor", wantQuiet: false},
+		{name: "renovate refs/heads branch emits non-quiet ci_failed fact", branch: "refs/heads/renovate/go-minor", wantQuiet: false},
+		{name: "dependabot branch stays quiet", branch: "dependabot/go/x", wantQuiet: true},
+		{name: "feature branch stays non-quiet", branch: "feat/x", wantQuiet: false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res := &ResolvedGitHubEvent{
+				Repo:      "azylman/aerial",
+				PRNumber:  42,
+				Branch:    tc.branch,
+				HeadSHA:   ownedHead,
+				CheckName: "test",
+			}
+			fact := srv.ownedCIFailedFact(context.Background(), res, "check failed", "https://ci/run")
+			assert.Equal(t, tc.wantQuiet, fact.Quiet)
+		})
+	}
+}
+
 func restateOwnedPushCases() []restateOwnedGitHubCase {
 	return []restateOwnedGitHubCase{
 		{

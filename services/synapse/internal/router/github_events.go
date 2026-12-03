@@ -464,6 +464,9 @@ func (s *RouterServer) ownedCIFailedFact(ctx context.Context, res *ResolvedGitHu
 		}
 	}
 	fact := ownedFact(res, prCIFailed, prCIFailed)
+	if isRenovateBranch(res.Branch) {
+		fact.Quiet = false
+	}
 	fact.CheckName = res.CheckName
 	fact.CheckState = statusFailed
 	fact.CheckURL = checkURL
