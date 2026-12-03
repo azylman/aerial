@@ -43,69 +43,69 @@ describe('parseRouteHash', () => {
   it('parses docs hashes correctly', () => {
     expect(parseRouteHash('#/docs')).toEqual({
       view: 'docs',
-      categoryId: 'overview',
+      categoryId: 'getting-started',
       pageId: 'closed-loop-thesis',
       sectionId: undefined,
     });
     expect(parseRouteHash('#/docs/')).toEqual({
       view: 'docs',
-      categoryId: 'overview',
+      categoryId: 'getting-started',
       pageId: 'closed-loop-thesis',
       sectionId: undefined,
     });
-    expect(parseRouteHash('#/docs/software-factory')).toEqual({
+    expect(parseRouteHash('#/docs/architecture')).toEqual({
       view: 'docs',
-      categoryId: 'software-factory',
-      pageId: 'task-graph',
+      categoryId: 'architecture',
+      pageId: 'two-repo-gitops',
       sectionId: undefined,
     });
-    expect(parseRouteHash('#/docs/software-factory/tiered-review')).toEqual({
+    expect(parseRouteHash('#/docs/architecture/tiered-review')).toEqual({
       view: 'docs',
-      categoryId: 'software-factory',
+      categoryId: 'architecture',
       pageId: 'tiered-review',
       sectionId: undefined,
     });
     expect(parseRouteHash('#section-ingress-and-sessions')).toEqual({
       view: 'docs',
-      categoryId: 'multimodal-agent',
+      categoryId: 'architecture',
       pageId: 'ingress-and-sessions',
       sectionId: 'ingress-and-sessions',
     });
     expect(
-      parseRouteHash('#/docs/multimodal-agent/ingress-and-sessions#section-ingress-and-sessions')
+      parseRouteHash('#/docs/architecture/ingress-and-sessions#section-ingress-and-sessions')
     ).toEqual({
       view: 'docs',
-      categoryId: 'multimodal-agent',
+      categoryId: 'architecture',
       pageId: 'ingress-and-sessions',
       sectionId: 'ingress-and-sessions',
     });
-    expect(parseRouteHash('#/docs/multimodal-agent/section-ingress-and-sessions')).toEqual({
+    expect(parseRouteHash('#/docs/architecture/section-ingress-and-sessions')).toEqual({
       view: 'docs',
-      categoryId: 'multimodal-agent',
+      categoryId: 'architecture',
       pageId: 'ingress-and-sessions',
       sectionId: 'ingress-and-sessions',
     });
-    expect(parseRouteHash('#/docs/software-factory#section-tiered-review')).toEqual({
+    expect(parseRouteHash('#/docs/architecture#section-tiered-review')).toEqual({
       view: 'docs',
-      categoryId: 'software-factory',
+      categoryId: 'architecture',
       pageId: 'tiered-review',
       sectionId: 'tiered-review',
     });
-    expect(parseRouteHash('#/docs/overview#section-tiered-review')).toEqual({
+    expect(parseRouteHash('#/docs/getting-started#section-tiered-review')).toEqual({
       view: 'docs',
-      categoryId: 'overview',
+      categoryId: 'getting-started',
       pageId: 'closed-loop-thesis',
       sectionId: 'tiered-review',
     });
     expect(parseRouteHash('#section-nonexistent-anchor')).toEqual({
       view: 'docs',
-      categoryId: 'overview',
+      categoryId: 'getting-started',
       pageId: 'closed-loop-thesis',
       sectionId: 'nonexistent-anchor',
     });
-    expect(parseRouteHash('#/docs/multimodal-agent/cognitive-memory#other-anchor')).toEqual({
+    expect(parseRouteHash('#/docs/architecture/cognitive-memory#other-anchor')).toEqual({
       view: 'docs',
-      categoryId: 'multimodal-agent',
+      categoryId: 'architecture',
       pageId: 'cognitive-memory',
       sectionId: undefined,
     });
@@ -229,7 +229,7 @@ describe('App component', () => {
 
     scrollSpy.mockClear();
     act(() => {
-      window.location.hash = '#/docs/overview';
+      window.location.hash = '#/docs/getting-started';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
     expect(scrollSpy).toHaveBeenCalledWith(0, 0);
@@ -239,12 +239,12 @@ describe('App component', () => {
     render(<App />);
 
     act(() => {
-      window.location.hash = '#/docs/overview';
+      window.location.hash = '#/docs/getting-started';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );
@@ -253,28 +253,30 @@ describe('App component', () => {
     expect(screen.queryByLabelText('Previous page')).toBeNull();
     const nextBtn = screen.getByLabelText('Next page');
     expect(nextBtn).toBeTruthy();
-    expect(nextBtn.getAttribute('href')).toBe('#/docs/overview/two-repo-gitops');
+    expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
 
-    // Switch to Category 4 (software-factory / tiered-review)
+    // Switch to Category 5 (architecture / tiered-review)
     act(() => {
-      window.location.hash = '#/docs/software-factory/tiered-review';
+      window.location.hash = '#/docs/architecture/tiered-review';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('4. SOFTWARE FACTORY');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe(
+      '5. ARCHITECTURE DEEP-DIVE'
+    );
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Tiered Complexity & Code Review Panel'
     );
     expect(screen.getByLabelText('Previous page')).toBeTruthy();
     expect(screen.getByLabelText('Next page')).toBeTruthy();
 
-    // Switch to last page (operations / troubleshooting)
+    // Switch to last page (reference / tools-cli-reference)
     act(() => {
-      window.location.hash = '#/docs/operations/troubleshooting';
+      window.location.hash = '#/docs/reference/tools-cli-reference';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('8. DAY-2 OPERATIONS');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('6. REFERENCE');
     expect(screen.getByLabelText('Previous page')).toBeTruthy();
     expect(screen.queryByLabelText('Next page')).toBeNull();
   });
@@ -288,14 +290,14 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );
 
     const select = screen.getByLabelText('Handbook quick-jump') as HTMLSelectElement;
-    expect(select.value).toBe('overview/closed-loop-thesis');
-    expect(select.querySelectorAll('optgroup')).toHaveLength(8);
+    expect(select.value).toBe('getting-started/closed-loop-thesis');
+    expect(select.querySelectorAll('optgroup')).toHaveLength(6);
 
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
     const handbookLink = within(nav).getByTestId('nav-link-handbook');
@@ -312,8 +314,8 @@ describe('App component', () => {
     render(<App />);
 
     const select = screen.getByLabelText('Handbook quick-jump');
-    fireEvent.change(select, { target: { value: 'application-platform/event-backbone' } });
-    expect(window.location.hash).toBe('#/docs/application-platform/event-backbone');
+    fireEvent.change(select, { target: { value: 'architecture/event-backbone' } });
+    expect(window.location.hash).toBe('#/docs/architecture/event-backbone');
   });
 
   it('opens owning page and scrolls to section when navigating directly to a section hash', () => {
@@ -333,7 +335,7 @@ describe('App component', () => {
 
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
       expect(screen.getByTestId('handbook-category-badge').textContent).toBe(
-        '5. MULTIMODAL AI AGENT'
+        '5. ARCHITECTURE DEEP-DIVE'
       );
       expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
         'Stateless Ingress & Durable Sessions'
@@ -605,7 +607,7 @@ describe('App component', () => {
       expect(scrollIntoViewSpy).toHaveBeenCalledWith(screen.getByTestId('section-security'), { behavior: 'smooth' });
 
       act(() => {
-        window.location.hash = '#/docs/overview';
+        window.location.hash = '#/docs/getting-started';
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
       fireEvent.click(faqLink);

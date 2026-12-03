@@ -92,12 +92,12 @@ describe('handbook data helpers', () => {
       category: HANDBOOK_CATEGORIES[0],
       page: HANDBOOK_CATEGORIES[0]!.pages[0],
     });
-    expect(resolveHandbookRoute('software-factory')).toEqual({
-      category: HANDBOOK_CATEGORIES[3],
-      page: HANDBOOK_CATEGORIES[3]!.pages[0],
+    expect(resolveHandbookRoute('architecture')).toEqual({
+      category: HANDBOOK_CATEGORIES[4],
+      page: HANDBOOK_CATEGORIES[4]!.pages[0],
     });
-    expect(resolveHandbookRoute('software-factory', 'tiered-review').page.id).toBe('tiered-review');
-    expect(resolveHandbookRoute('software-factory', 'missing-page').page.id).toBe('task-graph');
+    expect(resolveHandbookRoute('architecture', 'tiered-review').page.id).toBe('tiered-review');
+    expect(resolveHandbookRoute('architecture', 'missing-page').page.id).toBe('two-repo-gitops');
     expect(resolveHandbookRoute('missing-category', 'missing-page').page.id).toBe(
       'closed-loop-thesis'
     );
@@ -105,7 +105,7 @@ describe('handbook data helpers', () => {
 
   it('finds pages by page id or subsection id', () => {
     expect(findPageBySection('tiered-review')).toEqual({
-      categoryId: 'software-factory',
+      categoryId: 'architecture',
       pageId: 'tiered-review',
     });
     expect(findPageBySection('second-subsection', FIXTURE_CATEGORIES)).toEqual({
@@ -126,11 +126,11 @@ describe('filterCategories helper', () => {
     const byTitle = filterCategories(HANDBOOK_CATEGORIES, 'Day-2 Operations');
     expect(byTitle).toHaveLength(1);
     expect(byTitle[0]!.id).toBe('operations');
-    expect(byTitle[0]!.pages).toHaveLength(3);
+    expect(byTitle[0]!.pages).toHaveLength(4);
 
-    const bySummary = filterCategories(HANDBOOK_CATEGORIES, 'two-repository GitOps philosophy');
+    const bySummary = filterCategories(HANDBOOK_CATEGORIES, 'bootstrap a k3s cluster');
     expect(bySummary).toHaveLength(1);
-    expect(bySummary[0]!.id).toBe('overview');
+    expect(bySummary[0]!.id).toBe('getting-started');
 
     const cat1 = filterCategories(HANDBOOK_CATEGORIES, 'category 1');
     expect(cat1).toHaveLength(1);
@@ -201,17 +201,17 @@ describe('HandbookView component', () => {
     vi.useRealTimers();
   });
 
-  it('renders 2-level sidebar with 8 categories and default first page when props are omitted', () => {
+  it('renders 2-level sidebar with 6 categories and default first page when props are omitted', () => {
     render(<HandbookView />);
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. GETTING STARTED');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
       'Architecture & Closed-Loop Thesis'
     );
 
     const sidebar = screen.getByTestId('handbook-nav-list');
-    expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(8);
+    expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(6);
     expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(29);
 
     // Single placeholder subsection matching page title hides redundant On This Page TOC
@@ -222,20 +222,22 @@ describe('HandbookView component', () => {
 
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
-    expect(nextBtn.getAttribute('href')).toBe('#/docs/overview/two-repo-gitops');
-  });
-
-  it('supports cross-category linear Prev/Next pagination', () => {
-    render(<HandbookView categoryId="overview" pageId="two-repo-gitops" />);
-
-    const prevBtn = screen.getByTestId('prev-page-btn');
-    const nextBtn = screen.getByTestId('next-page-btn');
-    expect(prevBtn.getAttribute('href')).toBe('#/docs/overview/closed-loop-thesis');
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
   });
 
+  it('supports cross-category linear Prev/Next pagination', () => {
+    render(<HandbookView categoryId="getting-started" pageId="first-hour" />);
+
+    const prevBtn = screen.getByTestId('prev-page-btn');
+    const nextBtn = screen.getByTestId('next-page-btn');
+    expect(prevBtn.getAttribute('href')).toBe('#/docs/getting-started/configuration');
+    expect(nextBtn.getAttribute('href')).toBe('#/docs/using-and-customizing/multi-engine-cli');
+  });
+
   it('clears active search and displays routed page when categoryId or pageId changes', () => {
-    const { rerender } = render(<HandbookView categoryId="overview" pageId="closed-loop-thesis" />);
+    const { rerender } = render(
+      <HandbookView categoryId="getting-started" pageId="closed-loop-thesis" />
+    );
 
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
@@ -251,7 +253,7 @@ describe('HandbookView component', () => {
   });
 
   it('clears active search when a pagination link is clicked', () => {
-    render(<HandbookView categoryId="application-platform" pageId="gateway-routing" />);
+    render(<HandbookView categoryId="architecture" pageId="gateway-routing" />);
 
     const searchInput = screen.getByTestId('handbook-search-input');
     fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
