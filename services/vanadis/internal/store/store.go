@@ -7,16 +7,18 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
+
+const errDomain = "vanadis.store"
 
 const jsonNull = "null"
 
@@ -83,7 +85,7 @@ func ScanChunks(rows pgx.Rows) ([]model.VanadisChunk, error) {
 			&rawRolloutState, &c.Banner,
 			&startedAt, &completedAt, &c.CreatedAt, &c.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan vanadis chunk: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan vanadis chunk")
 		}
 		if startedAt.Valid {
 			c.StartedAt = startedAt.Time
@@ -99,7 +101,7 @@ func ScanChunks(rows pgx.Rows) ([]model.VanadisChunk, error) {
 		chunks = append(chunks, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating vanadis chunks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "error iterating vanadis chunks")
 	}
 	return chunks, nil
 }
@@ -117,11 +119,11 @@ func applyChunkRolloutState(c *model.VanadisChunk, raw []byte) {
 // GetBuild retrieves a VanadisBuild and its ordered VanadisChunks by buildID.
 func (s *PostgresVanadisStore) GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, nil, errors.New("database connection is nil")
+		return nil, nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID = strings.TrimSpace(buildID)
 	if buildID == "" {
-		return nil, nil, errors.New("build id cannot be empty")
+		return nil, nil, oops.In(errDomain).New("build id cannot be empty")
 	}
 	const buildQuery = `SELECT ` + BuildColumns + ` FROM vanadis_builds WHERE id = $1;`
 	b, err := ScanBuild(s.db.QueryRow(ctx, buildQuery, buildID))
@@ -129,12 +131,12 @@ func (s *PostgresVanadisStore) GetBuild(ctx context.Context, buildID string) (*m
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, model.ErrBuildNotFound
 		}
-		return nil, nil, fmt.Errorf("query build %s: %w", buildID, err)
+		return nil, nil, oops.In(errDomain).With("build_id", buildID).Wrapf(err, "query build %s", buildID)
 	}
 	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
 	rows, err := s.db.Query(ctx, chunksQuery, buildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("query chunks for build %s: %w", buildID, err)
+		return nil, nil, oops.In(errDomain).With("build_id", buildID).Wrapf(err, "query chunks for build %s", buildID)
 	}
 	defer rows.Close()
 	chunks, err := ScanChunks(rows)
@@ -147,7 +149,7 @@ func (s *PostgresVanadisStore) GetBuild(ctx context.Context, buildID string) (*m
 // ListBuilds queries recent Vanadis builds with their ordered chunks, summarized as VanadisBuildEntry items.
 func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]model.VanadisBuildEntry, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	if limit <= 0 || limit > 100 {
 		limit = 50
@@ -155,7 +157,7 @@ func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]mod
 	const buildQuery = `SELECT ` + BuildColumns + ` FROM vanadis_builds ORDER BY created_at DESC, id DESC LIMIT $1;`
 	rows, err := s.db.Query(ctx, buildQuery, limit)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query vanadis builds: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query vanadis builds")
 	}
 	defer rows.Close()
 	var builds []model.VanadisBuild
@@ -163,13 +165,13 @@ func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]mod
 	for rows.Next() {
 		b, scanBuildErr := ScanBuild(rows)
 		if scanBuildErr != nil {
-			return nil, fmt.Errorf("failed to scan vanadis build: %w", scanBuildErr)
+			return nil, oops.In(errDomain).Wrapf(scanBuildErr, "failed to scan vanadis build")
 		}
 		builds = append(builds, b)
 		buildIDs = append(buildIDs, b.ID)
 	}
 	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating vanadis builds: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "error iterating vanadis builds")
 	}
 	if len(builds) == 0 {
 		return []model.VanadisBuildEntry{}, nil
@@ -177,7 +179,7 @@ func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]mod
 	const chunksQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = ANY($1) ORDER BY build_id, chunk_index ASC;`
 	cRows, err := s.db.Query(ctx, chunksQuery, buildIDs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query vanadis chunks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query vanadis chunks")
 	}
 	defer cRows.Close()
 	allChunks, err := ScanChunks(cRows)
@@ -198,16 +200,16 @@ func (s *PostgresVanadisStore) ListBuilds(ctx context.Context, limit int) ([]mod
 // GetChunk retrieves a VanadisChunk and its parent VanadisBuild by chunkID.
 func (s *PostgresVanadisStore) GetChunk(ctx context.Context, chunkID string) (*model.VanadisChunk, *model.VanadisBuild, error) {
 	if s == nil || s.db == nil {
-		return nil, nil, errors.New("database connection is nil")
+		return nil, nil, oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return nil, nil, errors.New("chunk id cannot be empty")
+		return nil, nil, oops.In(errDomain).New("chunk id cannot be empty")
 	}
 	const chunkQuery = `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1;`
 	rows, err := s.db.Query(ctx, chunkQuery, chunkID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("query chunk %s: %w", chunkID, err)
+		return nil, nil, oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "query chunk %s", chunkID)
 	}
 	defer rows.Close()
 	chunks, err := ScanChunks(rows)
@@ -224,7 +226,7 @@ func (s *PostgresVanadisStore) GetChunk(ctx context.Context, chunkID string) (*m
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, model.ErrBuildNotFound
 		}
-		return nil, nil, fmt.Errorf("query build %s for chunk %s: %w", c.BuildID, chunkID, err)
+		return nil, nil, oops.In(errDomain).With("build_id", c.BuildID, "chunk_id", chunkID).Wrapf(err, "query build %s for chunk %s", c.BuildID, chunkID)
 	}
 	return &c, &b, nil
 }
@@ -233,7 +235,7 @@ func (s *PostgresVanadisStore) GetChunk(ctx context.Context, chunkID string) (*m
 // before waiting on the Restate build lock.
 func (s *PostgresVanadisStore) PreRecordChunkPR(ctx context.Context, chunkID, repo string, prNumber int) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	repo = strings.TrimSpace(repo)
@@ -242,7 +244,7 @@ func (s *PostgresVanadisStore) PreRecordChunkPR(ctx context.Context, chunkID, re
 	}
 	const updateQuery = `UPDATE vanadis_chunks AS c SET pr_number = $1, status = 'pr_opened', updated_at = CURRENT_TIMESTAMP FROM vanadis_builds AS b WHERE c.id = $2 AND b.id = c.build_id AND c.mode = 'pr' AND COALESCE(c.pr_number, 0) = 0 AND c.status IN ('running', 'coding') AND b.status IN ('running', 'failed') AND ($3 = '' OR c.repo = $3 OR c.repo LIKE '%/' || $3 OR $3 LIKE '%/' || c.repo);`
 	if _, err := s.db.Exec(ctx, updateQuery, prNumber, chunkID, repo); err != nil {
-		return fmt.Errorf("prerecord chunk pr %s (#%d): %w", chunkID, prNumber, err)
+		return oops.In(errDomain).With("chunk_id", chunkID, "pr_number", prNumber).Wrapf(err, "prerecord chunk pr %s (#%d)", chunkID, prNumber)
 	}
 	return nil
 }
