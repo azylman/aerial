@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	restatesdk "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -60,9 +62,7 @@ func newDispatchRecordingServer(t *testing.T, status int, body string) (*httptes
 	rec := &dispatchRecording{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reqBody, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read request body: %v", err)
-		}
+		assert.NoError(t, err, "read request body")
 		rec.mu.Lock()
 		rec.last = dispatchRequest{path: r.URL.Path, idempotency: r.Header.Get("Idempotency-Key"), contentType: r.Header.Get("Content-Type"), body: reqBody}
 		rec.mu.Unlock()
@@ -101,14 +101,14 @@ func newTargetDispatcher(t *testing.T, target dispatcherTarget, status int, body
 
 func assertDispatchRecording(t *testing.T, rec dispatchRequest, wantPath, wantIdempotency string) {
 	t.Helper()
-	if wantPath != "" && rec.path != wantPath {
-		t.Errorf("path = %q, want %q", rec.path, wantPath)
+	if wantPath != "" {
+		assert.Equal(t, wantPath, rec.path, "path")
 	}
-	if wantIdempotency != "" && rec.idempotency != wantIdempotency {
-		t.Errorf("Idempotency-Key = %q, want %q", rec.idempotency, wantIdempotency)
+	if wantIdempotency != "" {
+		assert.Equal(t, wantIdempotency, rec.idempotency, "Idempotency-Key")
 	}
-	if rec.path != "" && rec.contentType != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", rec.contentType)
+	if rec.path != "" {
+		assert.Equal(t, "application/json", rec.contentType, "Content-Type")
 	}
 }
 
@@ -123,14 +123,10 @@ func terminalCode(err error) int {
 func assertDispatchErr(t *testing.T, err error, wantErr string) bool {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err, "unexpected")
 		return false
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("err = %v, want error containing %q", err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr)
 	return true
 }
 
@@ -224,22 +220,16 @@ func TestHTTPPromptDispatcherDispatchPrompt(t *testing.T) {
 			resp, err := disp.DispatchPrompt(context.Background(), tc.req)
 			got := rec.snapshot()
 			assertDispatchRecording(t, got, tc.wantPath, tc.wantIdempotency)
-			if code := terminalCode(err); code != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d (err %v)", code, tc.wantCode, err)
-			}
+			assert.Equal(t, tc.wantCode, terminalCode(err), "terminal code (err %v)", err)
 			if assertDispatchErr(t, err, tc.wantErr) {
 				return
 			}
-			if resp.Status != tc.wantStatus || resp.ChannelID != tc.wantChannelID {
-				t.Errorf("resp = %+v, want status %q channel %q", resp, tc.wantStatus, tc.wantChannelID)
-			}
+			assert.Equal(t, tc.wantStatus, resp.Status, "resp = %+v", resp)
+			assert.Equal(t, tc.wantChannelID, resp.ChannelID, "resp = %+v", resp)
 			var sent PromptDispatchRequest
-			if err := json.Unmarshal(got.body, &sent); err != nil {
-				t.Fatalf("decode sent body: %v", err)
-			}
-			if sent.ChannelID != resp.ChannelID || sent.MessageID != resp.MessageID {
-				t.Errorf("sent ids = %q/%q, want response ids %q/%q", sent.ChannelID, sent.MessageID, resp.ChannelID, resp.MessageID)
-			}
+			require.NoError(t, json.Unmarshal(got.body, &sent), "decode sent body")
+			assert.Equal(t, resp.ChannelID, sent.ChannelID, "sent channel id")
+			assert.Equal(t, resp.MessageID, sent.MessageID, "sent message id")
 		})
 	}
 }
@@ -314,26 +304,19 @@ func TestHTTPPromptDispatcherDispatch(t *testing.T) {
 			disp, rec := newTargetDispatcher(t, tc.target, tc.status, tc.body)
 			resp, err := disp.Dispatch(context.Background(), tc.req)
 			assertDispatchRecording(t, rec.snapshot(), tc.wantPath, tc.wantIdempotency)
-			if code := terminalCode(err); code != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d (err %v)", code, tc.wantCode, err)
-			}
+			assert.Equal(t, tc.wantCode, terminalCode(err), "terminal code (err %v)", err)
 			if assertDispatchErr(t, err, tc.wantErr) {
 				return
 			}
-			if resp.Status != tc.wantStatus {
-				t.Errorf("resp.Status = %q, want %q", resp.Status, tc.wantStatus)
-			}
-			if tc.wantDispatchID != "" && resp.DispatchID != tc.wantDispatchID {
-				t.Errorf("resp.DispatchID = %q, want %q", resp.DispatchID, tc.wantDispatchID)
+			assert.Equal(t, tc.wantStatus, resp.Status)
+			if tc.wantDispatchID != "" {
+				assert.Equal(t, tc.wantDispatchID, resp.DispatchID, "resp.DispatchID")
 			}
 			if tc.req.VanadisBuildID != "" {
 				var sentReq eriwire.BrainDispatchRequest
-				if err := json.Unmarshal(rec.snapshot().body, &sentReq); err != nil {
-					t.Fatalf("decode sent body: %v", err)
-				}
-				if sentReq.VanadisBuildID != tc.req.VanadisBuildID || sentReq.VanadisChunkID != tc.req.VanadisChunkID {
-					t.Errorf("sent vanadis fields = %q/%q, want %q/%q", sentReq.VanadisBuildID, sentReq.VanadisChunkID, tc.req.VanadisBuildID, tc.req.VanadisChunkID)
-				}
+				require.NoError(t, json.Unmarshal(rec.snapshot().body, &sentReq), "decode sent body")
+				assert.Equal(t, tc.req.VanadisBuildID, sentReq.VanadisBuildID, "sent vanadis build id")
+				assert.Equal(t, tc.req.VanadisChunkID, sentReq.VanadisChunkID, "sent vanadis chunk id")
 			}
 		})
 	}
@@ -361,14 +344,13 @@ func TestNewHTTPPromptDispatcher(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			defer func() {
-				if r := recover(); (r != nil) != tc.wantPanic {
-					t.Errorf("recover() = %v, wantPanic %v", r, tc.wantPanic)
-				}
+				r := recover()
+				assert.Equal(t, tc.wantPanic, r != nil, "recover() = %v, wantPanic %v", r, tc.wantPanic)
 			}()
 			d := NewHTTPPromptDispatcher(tc.brainURL, tc.restateOpts...)
-			if d.brainURL != tc.wantBrain || d.restateURL != tc.wantRestate || d.agentName != tc.wantAgent {
-				t.Errorf("dispatcher = {%q %q %q}, want {%q %q %q}", d.brainURL, d.restateURL, d.agentName, tc.wantBrain, tc.wantRestate, tc.wantAgent)
-			}
+			assert.Equal(t, tc.wantBrain, d.brainURL, "brainURL")
+			assert.Equal(t, tc.wantRestate, d.restateURL, "restateURL")
+			assert.Equal(t, tc.wantAgent, d.agentName, "agentName")
 		})
 	}
 }
@@ -386,12 +368,8 @@ func TestServiceNameHelpers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run("agent_"+tc.agent, func(t *testing.T) {
 			t.Parallel()
-			if got := ThreadSessionServiceName(tc.agent); got != tc.wantThread {
-				t.Errorf("ThreadSessionServiceName(%q) = %q, want %q", tc.agent, got, tc.wantThread)
-			}
-			if got := DispatchSessionServiceName(tc.agent); got != tc.wantDispatch {
-				t.Errorf("DispatchSessionServiceName(%q) = %q, want %q", tc.agent, got, tc.wantDispatch)
-			}
+			assert.Equal(t, tc.wantThread, ThreadSessionServiceName(tc.agent), "ThreadSessionServiceName(%q)", tc.agent)
+			assert.Equal(t, tc.wantDispatch, DispatchSessionServiceName(tc.agent), "DispatchSessionServiceName(%q)", tc.agent)
 		})
 	}
 }
@@ -411,11 +389,9 @@ func TestRestateRequestError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := restateRequestError("dispatch", tc.err)
-			if got.Error() != tc.wantErr {
-				t.Errorf("restateRequestError() = %q, want %q", got.Error(), tc.wantErr)
-			}
-			if !errors.Is(got, tc.err) && !strings.HasPrefix(tc.wantErr, "restate ") {
-				t.Errorf("restateRequestError() does not wrap %v", tc.err)
+			assert.Equal(t, tc.wantErr, got.Error())
+			if !strings.HasPrefix(tc.wantErr, "restate ") {
+				assert.ErrorIs(t, got, tc.err, "restateRequestError() does not wrap %v", tc.err)
 			}
 		})
 	}
@@ -453,17 +429,16 @@ func findSpanBySpanID(spanID trace.SpanID) sdktrace.ReadOnlySpan {
 
 func assertSpanStatusAndAttrs(t *testing.T, span sdktrace.ReadOnlySpan, tc traceFireTestCase) {
 	t.Helper()
-	if span.Status().Code != tc.wantStatus || (tc.wantStatus == codes.Error && span.Status().Description != "dispatch failed") {
-		t.Errorf("status = %+v, want %v with generic description", span.Status(), tc.wantStatus)
+	assert.Equal(t, tc.wantStatus, span.Status().Code, "status = %+v", span.Status())
+	if tc.wantStatus == codes.Error {
+		assert.Equal(t, "dispatch failed", span.Status().Description, "want generic description")
 	}
 	attrs := map[string]string{}
 	for _, kv := range span.Attributes() {
 		attrs[string(kv.Key)] = kv.Value.String()
 	}
 	want := map[string]string{"haro.schedule.type": tc.scheduleType, "haro.schedule.id": tc.scheduleID}
-	if len(attrs) != len(want) || attrs["haro.schedule.type"] != want["haro.schedule.type"] || attrs["haro.schedule.id"] != want["haro.schedule.id"] {
-		t.Errorf("attributes = %v, want exactly %v", attrs, want)
-	}
+	assert.Equal(t, want, attrs, "attributes")
 }
 
 func runTraceFireCase(t *testing.T, tc traceFireTestCase) {
@@ -478,19 +453,13 @@ func runTraceFireCase(t *testing.T, tc traceFireTestCase) {
 		dispatchSC = trace.SpanContextFromContext(ctx)
 		return eriwire.DispatchEnqueueResponse{}, tc.dispatchErr
 	})
-	if !errors.Is(err, tc.dispatchErr) {
-		t.Fatalf("TraceFire err = %v, want %v", err, tc.dispatchErr)
-	}
+	require.ErrorIs(t, err, tc.dispatchErr)
 	span := findSpanBySpanID(dispatchSC.SpanID())
-	if span == nil {
-		t.Fatal("fire span was not recorded")
-	}
-	if span.Name() != "haro.fire "+tc.scheduleType || span.SpanKind() != trace.SpanKindProducer {
-		t.Errorf("span = %q kind %v", span.Name(), span.SpanKind())
-	}
-	if (span.SpanContext().TraceID().String() == parentTraceID) != tc.withParent {
-		t.Errorf("trace id = %s, parent %s, want continues=%v", span.SpanContext().TraceID(), parentTraceID, tc.withParent)
-	}
+	require.NotNil(t, span, "fire span was not recorded")
+	assert.Equal(t, "haro.fire "+tc.scheduleType, span.Name(), "span name")
+	assert.Equal(t, trace.SpanKindProducer, span.SpanKind(), "span kind")
+
+	assert.Equal(t, tc.withParent, span.SpanContext().TraceID().String() == parentTraceID, "trace id = %s, parent %s, want continues=%v", span.SpanContext().TraceID(), parentTraceID, tc.withParent)
 	assertSpanStatusAndAttrs(t, span, tc)
 }
 
