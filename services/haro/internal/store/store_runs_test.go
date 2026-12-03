@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/haro/internal/model"
 )
@@ -13,20 +15,15 @@ import (
 func verifyScheduleRun(ctx context.Context, t *testing.T, db *sql.DB, id, wantEffort, wantStatus string, wantEcho bool) {
 	t.Helper()
 	got, err := getRunByID(ctx, db, id)
-	if err != nil {
-		t.Fatalf("getRunByID err = %v", err)
-	}
-	if got.Effort != wantEffort {
-		t.Errorf("Effort = %q, want %q", got.Effort, wantEffort)
-	}
-	if got.Status != wantStatus {
-		t.Errorf("Status = %q, want %q", got.Status, wantStatus)
-	}
-	if got.StartedAt.IsZero() {
-		t.Error("StartedAt is zero, want defaulted")
-	}
-	if wantEcho && (got.MessageID != "m" || got.Status != "completed" || got.DurationMs != 42 || got.Model != "m1") {
-		t.Errorf("getRunByID = %+v, want echoed fields", got)
+	require.NoError(t, err, "getRunByID")
+	assert.Equal(t, wantEffort, got.Effort, "Effort")
+	assert.Equal(t, wantStatus, got.Status, "Status")
+	assert.False(t, got.StartedAt.IsZero(), "StartedAt is zero, want defaulted")
+	if wantEcho {
+		assert.Equal(t, "m", got.MessageID, "getRunByID MessageID")
+		assert.Equal(t, "completed", got.Status, "getRunByID Status")
+		assert.EqualValues(t, 42, got.DurationMs, "getRunByID DurationMs")
+		assert.Equal(t, "m1", got.Model, "getRunByID Model")
 	}
 }
 
@@ -57,22 +54,14 @@ func TestCreateScheduleRun(t *testing.T) {
 				database = nil
 			}
 			if tc.seedRow.ID != "" && database != nil {
-				if err := CreateScheduleRun(ctx, database, tc.seedRow); err != nil {
-					t.Fatalf("seed CreateScheduleRun err = %v", err)
-				}
+				require.NoError(t, CreateScheduleRun(ctx, database, tc.seedRow), "seed CreateScheduleRun")
 			}
-			if err := CreateScheduleRun(ctx, database, tc.row); err != nil {
-				if tc.wantErr == "" {
-					t.Fatalf("CreateScheduleRun err = %v", err)
-				}
-				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("CreateScheduleRun err = %v, want %q", err, tc.wantErr)
-				}
+			err := CreateScheduleRun(ctx, database, tc.row)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr, "CreateScheduleRun")
 				return
 			}
-			if tc.wantErr != "" {
-				t.Fatalf("CreateScheduleRun err = nil, want %q", tc.wantErr)
-			}
+			require.NoError(t, err, "CreateScheduleRun")
 			verifyScheduleRun(ctx, t, db, tc.row.ID, tc.wantEffort, tc.wantStatus, tc.wantEcho)
 		})
 	}
@@ -114,9 +103,7 @@ func TestGetScheduleRunByDispatchID(t *testing.T) {
 			ctx := context.Background()
 			db := openStoreTestDB(t)
 			for _, r := range seed {
-				if err := CreateScheduleRun(ctx, db, r); err != nil {
-					t.Fatalf("CreateScheduleRun(%s): %v", r.ID, err)
-				}
+				require.NoError(t, CreateScheduleRun(ctx, db, r), "CreateScheduleRun(%s)", r.ID)
 			}
 			database := db
 			if tc.nilDB {
@@ -127,17 +114,12 @@ func TestGetScheduleRunByDispatchID(t *testing.T) {
 			}
 			got, err := GetScheduleRunByDispatchID(ctx, database, tc.dispatchID)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("GetScheduleRunByDispatchID err = %v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "GetScheduleRunByDispatchID")
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetScheduleRunByDispatchID err = %v", err)
-			}
-			if got.ID != tc.wantID || got.Status != tc.wantStatus {
-				t.Errorf("got run %s/%s, want %s/%s", got.ID, got.Status, tc.wantID, tc.wantStatus)
-			}
+			require.NoError(t, err, "GetScheduleRunByDispatchID")
+			assert.Equal(t, tc.wantID, got.ID, "run ID")
+			assert.Equal(t, tc.wantStatus, got.Status, "run Status")
 		})
 	}
 }
@@ -179,17 +161,11 @@ func TestHasRunningHeartbeatRun(t *testing.T) {
 			}
 			got, err := HasRunningHeartbeatRun(ctx, database, tc.scheduleID, now.Add(-tc.since))
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("HasRunningHeartbeatRun err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "HasRunningHeartbeatRun")
 				return
 			}
-			if err != nil {
-				t.Fatalf("HasRunningHeartbeatRun err = %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("HasRunningHeartbeatRun = %v, want %v", got, tc.want)
-			}
+			require.NoError(t, err, "HasRunningHeartbeatRun")
+			assert.Equal(t, tc.want, got, "HasRunningHeartbeatRun")
 		})
 	}
 }
@@ -202,14 +178,11 @@ func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, now time.Time
 func verifyOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, completed time.Time) {
 	t.Helper()
 	got, err := getRunByID(ctx, db, "r-1")
-	if err != nil {
-		t.Fatalf("getRunByID err = %v", err)
-	}
-	if got.Status != "completed" || got.DurationMs != 60000 {
-		t.Errorf("getRunByID = %+v, want completed/60000", got)
-	}
-	if got.CompletedAt == nil || !got.CompletedAt.Equal(completed) {
-		t.Errorf("CompletedAt = %v, want %v", got.CompletedAt, completed)
+	require.NoError(t, err, "getRunByID")
+	assert.Equal(t, "completed", got.Status, "getRunByID Status")
+	assert.EqualValues(t, 60000, got.DurationMs, "getRunByID DurationMs")
+	if assert.NotNil(t, got.CompletedAt, "CompletedAt") {
+		assert.True(t, got.CompletedAt.Equal(completed), "CompletedAt = %v, want %v", got.CompletedAt, completed)
 	}
 }
 
@@ -243,14 +216,10 @@ func TestUpdateScheduleRunOutcome(t *testing.T) {
 			completed := now.Add(time.Minute)
 			err := UpdateScheduleRunOutcome(ctx, database, tc.id, "completed", "", completed, 60000)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("UpdateScheduleRunOutcome err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "UpdateScheduleRunOutcome")
 				return
 			}
-			if err != nil {
-				t.Fatalf("UpdateScheduleRunOutcome err = %v", err)
-			}
+			require.NoError(t, err, "UpdateScheduleRunOutcome")
 			verifyOutcomeRun(ctx, t, db, completed)
 		})
 	}
@@ -287,17 +256,11 @@ func TestPruneScheduleRuns(t *testing.T) {
 			}
 			pruned, err := PruneScheduleRuns(ctx, database, tc.maxCount, tc.maxAge, now)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("PruneScheduleRuns err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "PruneScheduleRuns")
 				return
 			}
-			if err != nil {
-				t.Fatalf("PruneScheduleRuns err = %v", err)
-			}
-			if pruned != tc.wantCount {
-				t.Errorf("PruneScheduleRuns pruned = %d, want %d", pruned, tc.wantCount)
-			}
+			require.NoError(t, err, "PruneScheduleRuns")
+			assert.Equal(t, tc.wantCount, pruned, "PruneScheduleRuns pruned")
 			verifyPruneKept(ctx, t, db, tc.wantKept)
 		})
 	}
@@ -313,9 +276,8 @@ func seedPruneRuns(ctx context.Context, t *testing.T, db *sql.DB, now time.Time)
 func verifyPruneKept(ctx context.Context, t *testing.T, db *sql.DB, wantKept []string) {
 	t.Helper()
 	for _, id := range wantKept {
-		if _, err := getRunByID(ctx, db, id); err != nil {
-			t.Errorf("getRunByID(%q) err = %v, want kept", id, err)
-		}
+		_, err := getRunByID(ctx, db, id)
+		assert.NoError(t, err, "getRunByID(%q), want kept", id)
 	}
 }
 
@@ -332,20 +294,15 @@ func seedSummaryDB(ctx context.Context, t *testing.T, db *sql.DB, now, nextRun t
 
 func verifySummaryMetrics(t *testing.T, got model.ScheduleSummaryMetrics, wantActive, wantRuns int, wantSuccess float64, nextRun time.Time, wantNextRunNil bool) {
 	t.Helper()
-	if got.TotalActive != wantActive || got.CronCount+got.HeartbeatCount+got.OneShotCount != wantActive {
-		t.Errorf("counts = %+v, want total active %d", got, wantActive)
+	assert.Equal(t, wantActive, got.TotalActive, "TotalActive")
+	assert.Equal(t, wantActive, got.CronCount+got.HeartbeatCount+got.OneShotCount, "cron+heartbeat+one-shot counts")
+	assert.Equal(t, wantRuns, got.TotalRuns24h, "TotalRuns24h")
+	assert.Equal(t, wantSuccess, got.SuccessRate24h, "SuccessRate24h")
+	if wantNextRunNil {
+		assert.Nil(t, got.NextRunAt, "NextRunAt")
 	}
-	if got.TotalRuns24h != wantRuns {
-		t.Errorf("TotalRuns24h = %d, want %d", got.TotalRuns24h, wantRuns)
-	}
-	if got.SuccessRate24h != wantSuccess {
-		t.Errorf("SuccessRate24h = %v, want %v", got.SuccessRate24h, wantSuccess)
-	}
-	if wantNextRunNil && got.NextRunAt != nil {
-		t.Errorf("NextRunAt = %v, want nil", got.NextRunAt)
-	}
-	if !wantNextRunNil && wantActive > 0 && (got.NextRunAt == nil || !got.NextRunAt.Equal(nextRun)) {
-		t.Errorf("NextRunAt = %v, want %v", got.NextRunAt, nextRun)
+	if !wantNextRunNil && wantActive > 0 && assert.NotNil(t, got.NextRunAt, "NextRunAt") {
+		assert.True(t, got.NextRunAt.Equal(nextRun), "NextRunAt = %v, want %v", got.NextRunAt, nextRun)
 	}
 }
 
@@ -371,9 +328,7 @@ func TestGetScheduleSummaryMetrics(t *testing.T) {
 				seedSummaryDB(ctx, t, db, now, nextRun)
 			}
 			got, err := GetScheduleSummaryMetrics(ctx, db)
-			if err != nil {
-				t.Fatalf("GetScheduleSummaryMetrics err = %v", err)
-			}
+			require.NoError(t, err, "GetScheduleSummaryMetrics")
 			verifySummaryMetrics(t, got, tc.wantActive, tc.wantRuns, tc.wantSuccess, nextRun, tc.wantNextRunNil)
 		})
 	}
@@ -401,14 +356,11 @@ func TestGetScheduleSummaryMetricsErrors(t *testing.T) {
 				database = nil
 			}
 			if tc.dropTable != "" {
-				if _, err := db.ExecContext(ctx, `DROP TABLE `+tc.dropTable); err != nil {
-					t.Fatalf("drop table err = %v", err)
-				}
+				_, err := db.ExecContext(ctx, `DROP TABLE `+tc.dropTable)
+				require.NoError(t, err, "drop table")
 			}
 			_, err := GetScheduleSummaryMetrics(ctx, database)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("GetScheduleSummaryMetrics err = %v, want %q", err, tc.wantErr)
-			}
+			assert.ErrorContains(t, err, tc.wantErr, "GetScheduleSummaryMetrics")
 		})
 	}
 }
@@ -451,22 +403,14 @@ func TestGetScheduleRunsPaginated(t *testing.T) {
 			}
 			got, total, err := GetScheduleRunsPaginated(ctx, database, tc.limit, tc.offset, tc.scheduleID, tc.status)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("GetScheduleRunsPaginated err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "GetScheduleRunsPaginated")
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetScheduleRunsPaginated err = %v", err)
-			}
-			if total != tc.wantTotal {
-				t.Errorf("total = %d, want %d", total, tc.wantTotal)
-			}
-			if len(got) != tc.wantCount {
-				t.Fatalf("count = %d, want %d", len(got), tc.wantCount)
-			}
-			if tc.wantFirstID != "" && got[0].ID != tc.wantFirstID {
-				t.Errorf("first ID = %q, want %q", got[0].ID, tc.wantFirstID)
+			require.NoError(t, err, "GetScheduleRunsPaginated")
+			assert.Equal(t, tc.wantTotal, total, "total")
+			require.Len(t, got, tc.wantCount, "count")
+			if tc.wantFirstID != "" {
+				assert.Equal(t, tc.wantFirstID, got[0].ID, "first ID")
 			}
 		})
 	}
