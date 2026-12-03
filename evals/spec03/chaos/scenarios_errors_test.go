@@ -208,7 +208,7 @@ func TestScenarioFailurePaths(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, msg, "replay skipped")
 
-		// Replay endpoint returns 0 deployments -> pass when raceRan.
+		// Replay endpoint returns 0 deployments -> fail even when raceRan.
 		zeroAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"deployments": []any{}})
 		}))
@@ -218,9 +218,28 @@ func TestScenarioFailurePaths(t *testing.T) {
 		sr.cfg.StartProcess = func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
 			return &failingHandle{url: zeroAdmin.URL}, nil
 		}
+		_, _, err = sr.runQ9(t.Context())
+		require.ErrorContains(t, err, "no Restate deployment registered on always-replay server")
+
+		// Replay endpoint has deployment, but workspace built only 1 binary -> fail process separation.
+		oneDepAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]any{"deployments": []any{map[string]any{"id": "dp-1"}}})
+		}))
+		defer oneDepAdmin.Close()
+		sr.cfg.RestateReplayAdminURL = oneDepAdmin.URL
+		sr.cfg.RestateReplayIngressURL = oneDepAdmin.URL
+		_, _, err = sr.runQ9(t.Context())
+		require.ErrorContains(t, err, "process separation required")
+
+		// Replay endpoint has deployment and workspace built 2 binaries -> pass.
+		state := newFakeRelayState(t)
+		sr.binaries = []string{"/bin/fake-api", "/bin/fake-worker"}
+		sr.cfg.StartProcess = func(_ context.Context, _ ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: httptest.NewServer(state.handler())}, nil
+		}
 		msg, _, err = sr.runQ9(t.Context())
 		require.NoError(t, err)
-		require.Contains(t, msg, "no Restate deployment")
+		require.Contains(t, msg, "always-replay passed")
 	})
 
 	t.Run("http_500_server_fails_scenarios", func(t *testing.T) {
@@ -282,7 +301,7 @@ func TestScenarioFailurePaths(t *testing.T) {
 				ScenarioTimeout:   5 * time.Second,
 			}.withDefaults(),
 			cb:       cs,
-			binaries: []string{"/bin/fake"},
+			binaries: []string{"/bin/fake-api", "/bin/fake-worker"},
 		}
 		_, _, err = sr.runQ9(t.Context())
 		require.ErrorContains(t, err, "RT0016")
@@ -640,7 +659,7 @@ func TestQ5Q6Q9FailurePaths(t *testing.T) {
 		binaries: []string{"/bin/fake"},
 	}
 	_, _, err = srQ9Zero.runQ9(t.Context())
-	require.ErrorContains(t, err, "WorkspaceDir not configured")
+	require.ErrorContains(t, err, "no Restate deployment registered on always-replay server")
 
 	oneAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"deployments": []any{map[string]any{"id": "d1"}}})

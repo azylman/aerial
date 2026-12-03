@@ -479,7 +479,11 @@ func (h *RepoHandlers) HandleAutoUpdate(ctx context.Context, ev RepoEvent) (Repo
 		return out, err
 	}
 	if ev.AutoUpdate == nil || len(ev.AutoUpdate.Authors) == 0 {
-		out.Unconfigured = true
+		if ev.AutoUpdate == nil {
+			out.Unconfigured = true
+		} else {
+			out.Skipped = true
+		}
 		st.MarkRepoEffect(out.Key)
 		h.store.SaveRepo(st)
 		return out, nil

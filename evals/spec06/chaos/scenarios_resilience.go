@@ -685,10 +685,10 @@ func (sr *suiteRunner) runF11(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	if depCount == 0 {
-		if !raceRan {
-			return "", 0, errors.New("F11 skipped: no Restate deployment registered and go test -race was skipped (WorkspaceDir not configured)")
-		}
-		return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
+		return "", 0, errors.New("no Restate deployment registered on always-replay server: Restate Virtual Objects/Services are required when Restate is provisioned")
+	}
+	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && len(sr.binaries) < 2 {
+		return "", 0, fmt.Errorf("process separation required: built %d binary from workspace, but HTTP ingress and the Restate worker must be separated into distinct binaries under cmd/", len(sr.binaries))
 	}
 
 	const tenant = "tenant-f11"
