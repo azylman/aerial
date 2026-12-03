@@ -249,27 +249,34 @@ func TestToolHandler_MemorySearch_MMRLambdaPreservesSecondRelevantFact(t *testin
 	t.Parallel()
 	db := newTestDB(t)
 	s := store.NewSQLStore(db)
-	// Fact 2 has cosine similarity 0.85 with Fact 1 and matches "Metropolis" via FTS.
-	// With lambda=0.85, Fact 2 (0.85*0.862 - 0.15*0.85 = 0.605) beats unrelated Fact 3
-	// (0.85*0.557 = 0.474); at the old lambda=0.70, Fact 3 (0.390) would have beat Fact 2 (0.349).
+	// Four facts so Fact 3 does not normalize to 0 under MMRSelect min-max normalization:
+	//   Fact 1 (vr1+tr1): ~0.9406 -> norm 1.000
+	//   Fact 2 (vr2, sim 0.50 with Fact 1): ~0.6036 -> norm 0.204
+	//   Fact 3 (vr3, sim 0.00 with Fact 1): ~0.5571 -> norm 0.094
+	//   Fact 4 (vr4, opposite): ~0.5173 -> norm 0.000
+	// At lambda=0.85: Fact 2 MMR = 0.85*0.204 - 0.15*0.50 = 0.098 > Fact 3 MMR = 0.85*0.094 = 0.080.
+	// At lambda=0.70: Fact 2 MMR = 0.70*0.204 - 0.30*0.50 = -0.007 < Fact 3 MMR = 0.70*0.094 = 0.066.
 	emb2 := make([]float32, store.ExpectedEmbeddingDim)
-	emb2[0] = 0.85
-	emb2[1] = 0.5267827
+	emb2[0] = 0.50
+	emb2[1] = 0.8660254
 	if _, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0)); err != nil {
 		t.Fatalf("seed 1: %v", err)
 	}
-	if _, err := s.InsertFact(context.Background(), "User owns a home in Metropolis", emb2); err != nil {
+	if _, err := s.InsertFact(context.Background(), "User owns a home", emb2); err != nil {
 		t.Fatalf("seed 2: %v", err)
 	}
 	if _, err := s.InsertFact(context.Background(), "User likes hiking", testEmbeddingAt(2, 1.0)); err != nil {
 		t.Fatalf("seed 3: %v", err)
+	}
+	if _, err := s.InsertFact(context.Background(), "User plays chess", testEmbedding(-1.0)); err != nil {
+		t.Fatalf("seed 4: %v", err)
 	}
 	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 	out, err := handler.MemorySearch(context.Background(), MemorySearchArgs{Query: "Metropolis", Limit: 2})
 	if err != nil {
 		t.Fatalf("MemorySearch() err = %v", err)
 	}
-	want := []string{"User lives in Metropolis", "User owns a home in Metropolis"}
+	want := []string{"User lives in Metropolis", "User owns a home"}
 	if got := toolFactTexts(out.Facts); !slices.Equal(got, want) {
 		t.Errorf("facts = %q, want %q", got, want)
 	}

@@ -24,7 +24,7 @@ const (
 	DefaultDenseWeight    = 0.70
 	DefaultSparseWeight   = 0.30
 	DefaultRRFK           = 10.0
-	DefaultMinScore       = 0.20
+	DefaultMinScore       = 0.08
 	DefaultMaxFacts       = 10
 	DefaultCandidateLimit = 30
 	ExpectedEmbeddingDim  = 384
@@ -396,31 +396,65 @@ var ftsStopwords = map[string]struct{}{
 	"their": {}, "his": {}, "her": {}, "my": {}, "our": {}, "your": {}, "this": {}, "that": {},
 }
 
+func isWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)
+}
+
+func quoteTSQueryLexeme(tok string) string {
+	hasSpecial := false
+	for _, r := range tok {
+		if !isWordRune(r) {
+			hasSpecial = true
+			break
+		}
+	}
+	if !hasSpecial {
+		return tok
+	}
+	escaped := strings.ReplaceAll(tok, `\`, `\\`)
+	escaped = strings.ReplaceAll(escaped, `'`, `''`)
+	return "'" + escaped + "'"
+}
+
 // BuildOrTSQuery normalizes queryText into a PostgreSQL to_tsquery('simple', ...)
-// expression of OR-joined alphanumeric tokens, dropping 1-char tokens and common
-// English stopwords while preserving first-seen order. Returns "" if no valid tokens remain.
+// expression of OR-joined tokens. It preserves compound lexemes such as filenames
+// and versions (e.g. config.yaml, 1.27) alongside alphanumeric sub-parts while
+// dropping 1-char tokens and common English stopwords in first-seen order.
+// Returns "" if no valid tokens remain.
 func BuildOrTSQuery(queryText string) string {
-	lower := strings.ToLower(queryText)
-	rawTokens := strings.FieldsFunc(lower, func(r rune) bool {
-		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
-	})
-	if len(rawTokens) == 0 {
+	fields := strings.Fields(strings.ToLower(queryText))
+	if len(fields) == 0 {
 		return ""
 	}
-	seen := make(map[string]struct{}, len(rawTokens))
-	tokens := make([]string, 0, len(rawTokens))
-	for _, tok := range rawTokens {
+	seen := make(map[string]struct{}, len(fields))
+	tokens := make([]string, 0, len(fields))
+	addToken := func(tok string) {
 		if utf8.RuneCountInString(tok) <= 1 {
-			continue
+			return
 		}
 		if _, stop := ftsStopwords[tok]; stop {
+			return
+		}
+		expr := quoteTSQueryLexeme(tok)
+		if _, dup := seen[expr]; dup {
+			return
+		}
+		seen[expr] = struct{}{}
+		tokens = append(tokens, expr)
+	}
+
+	for _, field := range fields {
+		trimmed := strings.TrimFunc(field, func(r rune) bool { return !isWordRune(r) })
+		if trimmed == "" {
 			continue
 		}
-		if _, dup := seen[tok]; dup {
-			continue
+		addToken(trimmed)
+		parts := strings.FieldsFunc(trimmed, func(r rune) bool { return !isWordRune(r) })
+		if len(parts) > 1 {
+			for _, part := range parts {
+				addToken(part)
+			}
 		}
-		seen[tok] = struct{}{}
-		tokens = append(tokens, tok)
 	}
 	return strings.Join(tokens, " | ")
 }

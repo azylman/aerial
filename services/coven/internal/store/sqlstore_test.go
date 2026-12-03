@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -534,7 +535,9 @@ func TestBuildOrTSQuery(t *testing.T) {
 		{name: "WhitespaceOnly", input: "   \t\n ", want: ""},
 		{name: "PunctuationAndStopwordsOnly", input: "the, and! of? a / to", want: ""},
 		{name: "DropsSingleCharAndStopwords", input: "I need a coffee and an espresso", want: "coffee | espresso"},
-		{name: "LowercasesSanitizesAndDeduplicates", input: "Alex's Espresso, ESPRESSO-grinder & Grinder!", want: "alex | espresso | grinder"},
+		{name: "LowercasesSanitizesAndDeduplicates", input: "Alex's Espresso, ESPRESSO-grinder & Grinder!", want: "'alex''s' | alex | espresso | 'espresso-grinder' | grinder"},
+		{name: "PreservesFilenamesAndVersions", input: "Check config.yaml for Go 1.27!", want: "check | 'config.yaml' | config | yaml | go | '1.27' | 27"},
+		{name: "PreservesCombiningMarks", input: "cafe\u0301 latte", want: "cafe\u0301 | latte"},
 		{name: "PreservesAlphanumericTokens", input: "k3s node24 upgrade", want: "k3s | node24 | upgrade"},
 	}
 
@@ -623,6 +626,19 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 				{"User drinks matcha", 0.658418},
 			},
 		},
+		{
+			name: "ExactFilenameAndVersionMatchFTS",
+			facts: []sqlstoreFact{
+				{text: "Cluster uses config.yaml on Go 1.27", deg: 10},
+				{text: "User prefers tea", deg: 0},
+			},
+			emb:   angleEmbedding(0),
+			query: "config.yaml 1.27",
+			want: []sqlstoreScored{
+				{"Cluster uses config.yaml on Go 1.27", 0.885729},
+				{"User prefers tea", 0.658418},
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -642,6 +658,38 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 			}
 			assertScoredTexts(t, texts, scores, tc.want)
 		})
+	}
+}
+
+func TestSQLStore_SearchCandidateFacts_KeywordOnlyBeyondRankFiveSurvives(t *testing.T) {
+	t.Parallel()
+	// Seed 31 vector-closer facts (deg 0..30) where the first 5 also match "espresso",
+	// plus a 6th keyword-only fact at deg 90 (outside vector top 30, text rank 6).
+	// Its score (~0.194) would be dropped by the old 0.20 floor but survives DefaultMinScore=0.08.
+	facts := make([]sqlstoreFact, 0, 32)
+	for i := range 31 {
+		text := fmt.Sprintf("Unrelated note %d", i)
+		if i < 5 {
+			text = "Keyword note " + strings.Repeat("espresso ", 6-i) + fmt.Sprintf("top%d", i)
+		}
+		facts = append(facts, sqlstoreFact{text: text, deg: float64(i)})
+	}
+	facts = append(facts, sqlstoreFact{text: "Keyword note espresso rank6only", deg: 90})
+
+	store := sqlstoreTestStore(t, false, "", facts...)
+	results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "espresso", 30, 0)
+	if err != nil {
+		t.Fatalf("SearchCandidateFacts() err = %v", err)
+	}
+	foundRank6 := false
+	for _, r := range results {
+		if strings.Contains(r.Fact.FactText, "rank6only") {
+			foundRank6 = true
+			break
+		}
+	}
+	if !foundRank6 {
+		t.Errorf("expected rank-6 keyword-only fact (rank6only) to survive DefaultMinScore, got %d results", len(results))
 	}
 }
 
