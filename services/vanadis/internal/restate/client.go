@@ -5,7 +5,6 @@ package restate
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"net/http"
 	"net/url"
@@ -14,6 +13,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -21,6 +21,8 @@ import (
 	"github.com/azylman/aerial/services/vanadis/internal/config"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
+
+const errDomain = "vanadis.restate"
 
 // Client proxies synchronous commands to Restate ingress.
 type Client struct {
@@ -49,7 +51,7 @@ func (c *Client) IngressURL() string {
 func (c *Client) sdkClient() (*ingress.Client, error) {
 	ingressURL := c.IngressURL()
 	if ingressURL == "" {
-		return nil, errors.New("restate ingress URL not configured")
+		return nil, oops.In(errDomain).New("restate ingress URL not configured")
 	}
 	return ingress.NewClient(ingressURL, ingress.WithHttpClient(tracing.Client(c.httpClient))), nil
 }
@@ -62,16 +64,16 @@ func MapRestateError(statusCode int, msg string) error {
 	}
 	switch statusCode {
 	case http.StatusBadRequest:
-		return fmt.Errorf("%w: %s", model.ErrInvalidBuildInput, cleanMsg)
+		return oops.In(errDomain).Errorf("%w: %s", model.ErrInvalidBuildInput, cleanMsg)
 	case http.StatusNotFound:
 		if strings.Contains(strings.ToLower(cleanMsg), "chunk") {
-			return fmt.Errorf("%w: %s", model.ErrChunkNotFound, cleanMsg)
+			return oops.In(errDomain).Errorf("%w: %s", model.ErrChunkNotFound, cleanMsg)
 		}
-		return fmt.Errorf("%w: %s", model.ErrBuildNotFound, cleanMsg)
+		return oops.In(errDomain).Errorf("%w: %s", model.ErrBuildNotFound, cleanMsg)
 	case http.StatusConflict, http.StatusPreconditionFailed:
-		return fmt.Errorf("%w: %s", model.ErrBuildConflict, cleanMsg)
+		return oops.In(errDomain).Errorf("%w: %s", model.ErrBuildConflict, cleanMsg)
 	default:
-		return fmt.Errorf("restate ingress error (%d): %s", statusCode, cleanMsg)
+		return oops.In(errDomain).Errorf("restate ingress error (%d): %s", statusCode, cleanMsg)
 	}
 }
 
@@ -114,7 +116,7 @@ func callIngress[Resp any](
 		return zero, MapRestateError(int(ie.Code()), strutil.FirstNonEmpty(ie.Message(), ie.Error()))
 	}
 	if err != nil {
-		return zero, fmt.Errorf("call restate ingress %s: %w", label, restateCallError(parent, err))
+		return zero, oops.In(errDomain).Wrapf(restateCallError(parent, err), "call restate ingress %s", label)
 	}
 	return resp, nil
 }
@@ -167,16 +169,16 @@ func (c *Client) CallRetryAction(ctx context.Context, buildService, buildID stri
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		switch int(ie.Code()) {
 		case http.StatusBadRequest:
-			return zero, fmt.Errorf("%w: retry rejected", model.ErrInvalidBuildInput)
+			return zero, oops.In(errDomain).Errorf("%w: retry rejected", model.ErrInvalidBuildInput)
 		case http.StatusNotFound:
 			return zero, model.ErrBuildNotFound
 		case http.StatusConflict:
 			return zero, model.ErrBuildConflict
 		}
-		return zero, fmt.Errorf("durable retry returned HTTP %d", int(ie.Code()))
+		return zero, oops.In(errDomain).Errorf("durable retry returned HTTP %d", int(ie.Code()))
 	}
 	if err != nil {
-		return zero, fmt.Errorf("durable retry request: %w", restateCallError(parent, err))
+		return zero, oops.In(errDomain).Wrapf(restateCallError(parent, err), "durable retry request")
 	}
 	return resp, nil
 }

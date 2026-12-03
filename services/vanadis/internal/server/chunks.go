@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -205,7 +207,7 @@ func (s *VanadisServer) steerChunk(w http.ResponseWriter, r *http.Request, build
 	cleanChunkRef := strings.TrimSpace(chunkRef)
 	cleanPrompt := strings.TrimSpace(prompt)
 	if err := model.ValidateSteerChunkInput(build.ID, cleanChunkRef, cleanPrompt); err != nil {
-		writeStoreErr(r.Context(), w, fmt.Errorf("%w: %w", ErrInvalidBuildInput, err))
+		writeStoreErr(r.Context(), w, oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err))
 		return
 	}
 
@@ -277,7 +279,7 @@ func (s *VanadisServer) handleSteerChunk(w http.ResponseWriter, r *http.Request)
 	}
 
 	if targetBuildID == "" {
-		writeStoreErr(r.Context(), w, fmt.Errorf("%w: build id is required", ErrInvalidBuildInput))
+		writeStoreErr(r.Context(), w, oops.In(errDomain).Errorf("%w: build id is required", ErrInvalidBuildInput))
 		return
 	}
 
