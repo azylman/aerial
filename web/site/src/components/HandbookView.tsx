@@ -2,6 +2,7 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
   type ChapterCallout,
   type CodeSnippet,
+  type DiataxisRelation,
   filterCategories,
   type FlatHandbookPage,
   flattenHandbookPages,
@@ -9,6 +10,7 @@ import {
   type HandbookCategory,
   type HandbookPage,
   type HandbookSubsection,
+  type RelatedHandbookLink,
   resolveHandbookRoute,
 } from '../data/chapters';
 
@@ -16,11 +18,26 @@ export { filterCategories, flattenHandbookPages, HANDBOOK_CATEGORIES, resolveHan
 export type {
   ChapterCallout,
   CodeSnippet,
+  DiataxisRelation,
   FlatHandbookPage,
   HandbookCategory,
   HandbookPage,
   HandbookSubsection,
+  RelatedHandbookLink,
 };
+
+function isPreActionCallout(callout: ChapterCallout): boolean {
+  return callout.type === 'warning' || callout.type === 'important';
+}
+
+function renderCallout(sectionId: string, callout: ChapterCallout) {
+  return (
+    <div className={`handbook-callout callout-${callout.type}`} data-testid={`callout-${sectionId}`}>
+      <div className="callout-title">{callout.title}</div>
+      <div className="callout-text">{callout.text}</div>
+    </div>
+  );
+}
 
 export interface HandbookViewProps {
   readonly categoryId?: string | undefined;
@@ -256,6 +273,18 @@ export function HandbookView({
                     <p key={idx}>{p}</p>
                   ))}
 
+                  {sec.callout &&
+                    isPreActionCallout(sec.callout) &&
+                    renderCallout(sec.id, sec.callout)}
+
+                  {sec.steps && sec.steps.length > 0 && (
+                    <ol className="section-steps">
+                      {sec.steps.map((step, idx) => (
+                        <li key={idx}>{step}</li>
+                      ))}
+                    </ol>
+                  )}
+
                   {sec.bullets && sec.bullets.length > 0 && (
                     <ul className="section-bullets">
                       {sec.bullets.map((bullet, idx) => (
@@ -311,19 +340,42 @@ export function HandbookView({
                     </div>
                   )}
 
-                  {sec.callout && (
-                    <div
-                      className={`handbook-callout callout-${sec.callout.type}`}
-                      data-testid={`callout-${sec.id}`}
-                    >
-                      <div className="callout-title">{sec.callout.title}</div>
-                      <div className="callout-text">{sec.callout.text}</div>
-                    </div>
-                  )}
+                  {sec.callout &&
+                    !isPreActionCallout(sec.callout) &&
+                    renderCallout(sec.id, sec.callout)}
                 </section>
               ))}
             </div>
           </div>
+
+          {displayPage.relatedPages && displayPage.relatedPages.length > 0 && (
+            <nav
+              className="handbook-related"
+              aria-label="Related handbook pages"
+              data-testid="handbook-related"
+            >
+              <div className="handbook-related-title">Related Pages</div>
+              <ul className="handbook-related-list">
+                {displayPage.relatedPages.map((link) => (
+                  <li key={`${link.categoryId}/${link.pageId}`}>
+                    <a
+                      href={`#/docs/${link.categoryId}/${link.pageId}`}
+                      className="handbook-related-link"
+                      onClick={handleClearSearch}
+                      data-testid={`related-link-${link.categoryId}-${link.pageId}`}
+                    >
+                      <span>{link.label}</span>
+                      {link.relation && (
+                        <span className={`handbook-relation-badge relation-${link.relation}`}>
+                          {link.relation}
+                        </span>
+                      )}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+          )}
 
           {/* Linear Prev/Next Page Pagination */}
           <nav className="chapter-nav-buttons" aria-label="Page pagination">

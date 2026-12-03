@@ -26,6 +26,7 @@ const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
             title: 'Synthetic Thesis Section',
             lead: 'Synthetic lead paragraph for testing.',
             paragraphs: ['Synthetic body paragraph mentioning single-service ownership.'],
+            steps: ['Run staged verification before submitting.'],
             bullets: ['Hermetic verification bullet item'],
             codeSnippets: [
               {
@@ -47,6 +48,25 @@ const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
             id: 'second-subsection',
             title: 'Second Subsection',
             paragraphs: ['Additional details for TOC rendering.'],
+            steps: ['Confirm cluster state before rotating credentials.'],
+            callout: {
+              type: 'warning',
+              title: 'Pre-Action Warning',
+              text: 'Do not rotate credentials during an active rollout.',
+            },
+          },
+        ],
+        relatedPages: [
+          {
+            categoryId: 'getting-started',
+            pageId: 'secrets-and-auth',
+            label: 'Infisical Machine Identity',
+            relation: 'how-to',
+          },
+          {
+            categoryId: 'overview',
+            pageId: 'closed-loop-thesis',
+            label: 'Self Reference Without Badge',
           },
         ],
       },
@@ -166,6 +186,10 @@ describe('filterCategories helper', () => {
     const byParagraph = filterCategories(FIXTURE_CATEGORIES, 'single-service ownership');
     expect(byParagraph).toHaveLength(1);
     expect(byParagraph[0]!.id).toBe('overview');
+
+    const byStep = filterCategories(FIXTURE_CATEGORIES, 'staged verification before submitting');
+    expect(byStep).toHaveLength(1);
+    expect(byStep[0]!.id).toBe('overview');
 
     const byBullet = filterCategories(FIXTURE_CATEGORIES, 'Hermetic verification bullet');
     expect(byBullet).toHaveLength(1);
@@ -326,10 +350,93 @@ describe('HandbookView component', () => {
     expect(within(toc).getByText('Second Subsection')).toBeTruthy();
 
     expect(screen.getByText('Synthetic lead paragraph for testing.')).toBeTruthy();
+    expect(screen.getByText('Run staged verification before submitting.')).toBeTruthy();
     expect(screen.getByText('Hermetic verification bullet item')).toBeTruthy();
     expect(screen.getByTestId('code-block-closed-loop-thesis-0')).toBeTruthy();
     expect(screen.getByTestId('code-block-closed-loop-thesis-1').textContent).toContain('bash');
     expect(screen.getByTestId('callout-closed-loop-thesis')).toBeTruthy();
+  });
+
+  it('places warning and important callouts before steps/bullets/code and keeps tip/note after code', () => {
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
+
+    const importantSection = screen.getByTestId('section-closed-loop-thesis');
+    const importantCallout = screen.getByTestId('callout-closed-loop-thesis');
+    const importantSteps = importantSection.querySelector('ol.section-steps');
+    const importantBullets = importantSection.querySelector('ul.section-bullets');
+    const importantCode = screen.getByTestId('code-block-closed-loop-thesis-0');
+
+    expect(importantSteps).toBeTruthy();
+    expect(importantBullets).toBeTruthy();
+    expect(
+      importantCallout.compareDocumentPosition(importantSteps!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      importantSteps!.compareDocumentPosition(importantBullets!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      importantBullets!.compareDocumentPosition(importantCode) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    const warningSection = screen.getByTestId('section-second-subsection');
+    const warningCallout = screen.getByTestId('callout-second-subsection');
+    const warningSteps = warningSection.querySelector('ol.section-steps');
+    expect(warningSteps).toBeTruthy();
+    expect(
+      warningCallout.compareDocumentPosition(warningSteps!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+
+    cleanup();
+
+    render(
+      <HandbookView
+        categoryId="getting-started"
+        pageId="secrets-and-auth"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
+
+    const tipCode = screen.getByTestId('code-block-secrets-and-auth-0');
+    const tipCallout = screen.getByTestId('callout-secrets-and-auth');
+    expect(
+      tipCode.compareDocumentPosition(tipCallout) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
+  it('renders related pages with optional relation badge and clears search on click', () => {
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
+
+    const relatedNav = screen.getByTestId('handbook-related');
+    const withBadge = within(relatedNav).getByTestId(
+      'related-link-getting-started-secrets-and-auth'
+    );
+    expect(withBadge.getAttribute('href')).toBe('#/docs/getting-started/secrets-and-auth');
+    expect(withBadge.textContent).toContain('Infisical Machine Identity');
+    expect(withBadge.querySelector('.handbook-relation-badge')?.textContent).toBe('how-to');
+
+    const withoutBadge = within(relatedNav).getByTestId(
+      'related-link-overview-closed-loop-thesis'
+    );
+    expect(withoutBadge.querySelector('.handbook-relation-badge')).toBeNull();
+
+    const searchInput = screen.getByTestId('handbook-search-input');
+    fireEvent.change(searchInput, { target: { value: 'single-service' } });
+    expect(screen.getByTestId('handbook-clear-search-btn')).toBeTruthy();
+
+    fireEvent.click(withBadge);
+    expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
   });
 
   it('handles code copying successfully and restores state after timeout', async () => {
@@ -514,5 +621,21 @@ describe('handbook content integrity', () => {
       (page) => page.id
     );
     expect(new Set(pageIds).size).toBe(pageIds.length);
+  });
+
+  it('resolves every relatedPages link to an existing category and page ID', () => {
+    const validPages = new Set(
+      HANDBOOK_CATEGORIES.flatMap((category) =>
+        category.pages.map((page) => `${category.id}/${page.id}`)
+      )
+    );
+
+    for (const category of HANDBOOK_CATEGORIES) {
+      for (const page of category.pages) {
+        for (const link of page.relatedPages ?? []) {
+          expect(validPages.has(`${link.categoryId}/${link.pageId}`)).toBe(true);
+        }
+      }
+    }
   });
 });
