@@ -9,10 +9,13 @@ import (
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
+
+const errDomain = "vanadis.mcp"
 
 const chunkModeAction = "action"
 
@@ -29,10 +32,10 @@ var ErrRetryIngressUnavailable = errors.New("durable Restate ingress is required
 
 func validateRetryActionRequest(req RetryActionChunkRequest) error {
 	if strings.TrimSpace(req.BuildID) == "" || strings.TrimSpace(req.ChunkID) == "" || strings.TrimSpace(req.ExpectedDispatchID) == "" || strings.TrimSpace(req.Reason) == "" {
-		return fmt.Errorf("%w: build_id, chunk_id, expected_dispatch_id and reason are required", model.ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: build_id, chunk_id, expected_dispatch_id and reason are required", model.ErrInvalidBuildInput)
 	}
 	if (req.ExpectedInstructions == nil) != (req.ReplacementInstructions == nil) || (req.ExpectedInstructions != nil && (strings.TrimSpace(*req.ExpectedInstructions) == "" || strings.TrimSpace(*req.ReplacementInstructions) == "")) {
-		return fmt.Errorf("%w: expected_instructions and replacement_instructions must be paired and nonblank", model.ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: expected_instructions and replacement_instructions must be paired and nonblank", model.ErrInvalidBuildInput)
 	}
 	return nil
 }
@@ -65,7 +68,7 @@ func (h *Handler) RetryActionChunk(ctx context.Context, req RetryActionChunkRequ
 		return nil, err
 	}
 	if !result.Accepted || result.BuildID != req.BuildID || result.ChunkID != req.ChunkID || result.DispatchID == "" {
-		return nil, errors.New("invalid durable retry acknowledgement")
+		return nil, oops.In(errDomain).New("invalid durable retry acknowledgement")
 	}
 	return &result, nil
 }
@@ -85,7 +88,7 @@ func (h *Handler) registerRetryActionTool(server *mcp.Server) {
 // The authoritative transaction rechecks these conditions under locks.
 func (h *Handler) ValidateRetryEligibility(ctx context.Context, req RetryActionChunkRequest) error {
 	if h.Store == nil {
-		return errors.New("vanadis store not configured")
+		return oops.In(errDomain).New("vanadis store not configured")
 	}
 	b, chunks, err := h.Store.GetBuild(ctx, req.BuildID)
 	if err != nil {

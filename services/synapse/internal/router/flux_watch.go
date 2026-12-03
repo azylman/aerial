@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/synapse/internal/flux"
@@ -195,15 +197,15 @@ type kustomizationRolloutState struct {
 func (s *RouterServer) loadKustomizationRollout(ctx context.Context, obs kustomizationObservation) (kustomizationRolloutState, error) {
 	workloads, err := s.dispatcher.ListKustomizationWorkloads(ctx, obs.Ref)
 	if err != nil {
-		return kustomizationRolloutState{}, fmt.Errorf("list workloads of %s/%s: %w", obs.Ref.Namespace, obs.Ref.Name, err)
+		return kustomizationRolloutState{}, oops.In(errDomain).Wrapf(err, "list workloads of %s/%s", obs.Ref.Namespace, obs.Ref.Name)
 	}
 	configMaps, err := s.dispatcher.ListKustomizationConfigMaps(ctx, obs.Ref)
 	if err != nil {
-		return kustomizationRolloutState{}, fmt.Errorf("list configmaps of %s/%s: %w", obs.Ref.Namespace, obs.Ref.Name, err)
+		return kustomizationRolloutState{}, oops.In(errDomain).Wrapf(err, "list configmaps of %s/%s", obs.Ref.Namespace, obs.Ref.Name)
 	}
 	sourceRepo, err := s.dispatcher.ResolveFluxSourceRepo(ctx, FluxInvolvedObject{Kind: obs.SourceRef.Kind, Name: obs.SourceRef.Name, Namespace: obs.SourceRef.Namespace})
 	if err != nil {
-		return kustomizationRolloutState{}, fmt.Errorf("resolve source of %s/%s: %w", obs.Ref.Namespace, obs.Ref.Name, err)
+		return kustomizationRolloutState{}, oops.In(errDomain).Wrapf(err, "resolve source of %s/%s", obs.Ref.Namespace, obs.Ref.Name)
 	}
 	return kustomizationRolloutState{Workloads: workloads, ConfigMaps: configMaps, SourceRepo: sourceRepo}, nil
 }
@@ -224,7 +226,7 @@ func (s *RouterServer) gateKustomizationRequest(ctx context.Context, pr Deployin
 		applied := flux.CleanRevisionSHA(obs.LastAppliedRevision)
 		live, err := s.revisionIncludes(ctx, pr.Repo, applied, commitSHA)
 		if err != nil {
-			return fmt.Errorf("check applied revision of %s for %s#%d: %w", name, pr.Repo, pr.PRNumber, err)
+			return oops.In(errDomain).With("kustomization", name, "repo", pr.Repo, "pr", pr.PRNumber).Wrapf(err, "check applied revision of %s for %s#%d", name, pr.Repo, pr.PRNumber)
 		}
 		if !live {
 			slog.InfoContext(ctx, "[synapse] [flux-watch] waiting for kustomization to apply commit", "kustomization", name, "commit", commitSHA, "repo", pr.Repo, "pr", pr.PRNumber, "applied", applied)
@@ -233,7 +235,7 @@ func (s *RouterServer) gateKustomizationRequest(ctx context.Context, pr Deployin
 	}
 	since, err := s.commitTime(ctx, pr.Repo, commitSHA)
 	if err != nil {
-		return fmt.Errorf("resolve merge time of %s#%d: %w", pr.Repo, pr.PRNumber, err)
+		return oops.In(errDomain).With("repo", pr.Repo, "pr", pr.PRNumber).Wrapf(err, "resolve merge time of %s#%d", pr.Repo, pr.PRNumber)
 	}
 	includedCommits, err := s.includedWorkloadCommits(ctx, pr, commitSHA, state.Workloads)
 	if err != nil {
@@ -276,7 +278,7 @@ func (s *RouterServer) includedWorkloadCommits(ctx context.Context, pr Deploying
 	for _, tag := range candidates {
 		live, err := s.revisionIncludes(ctx, pr.Repo, tag, commitSHA)
 		if err != nil {
-			return nil, fmt.Errorf("check workload image revision %s of %s for %s#%d: %w", tag, pr.Repo, pr.Repo, pr.PRNumber, err)
+			return nil, oops.In(errDomain).With("repo", pr.Repo, "pr", pr.PRNumber).Wrapf(err, "check workload image revision %s of %s for %s#%d", tag, pr.Repo, pr.Repo, pr.PRNumber)
 		}
 		if live {
 			included = append(included, tag)
@@ -298,10 +300,10 @@ func (s *RouterServer) commitTime(ctx context.Context, repo, sha string) (time.T
 		} `json:"committer"`
 	}
 	if err := s.getGitHubJSON(ctx, "/repos/"+repo+"/git/commits/"+url.PathEscape(sha), 1<<20, &commit); err != nil {
-		return time.Time{}, fmt.Errorf("get commit %s: %w", sha, err)
+		return time.Time{}, oops.In(errDomain).With("sha", sha).Wrapf(err, "get commit %s", sha)
 	}
 	if commit.Committer.Date.IsZero() {
-		return time.Time{}, fmt.Errorf("commit %s has no committer date", sha)
+		return time.Time{}, oops.In(errDomain).With("sha", sha).Errorf("commit %s has no committer date", sha)
 	}
 	s.gitHistory.StoreCommitTime(key, commit.Committer.Date)
 	return commit.Committer.Date, nil
@@ -326,7 +328,7 @@ func (s *RouterServer) revisionIncludes(ctx context.Context, repo, revision, com
 	}
 	path := "/repos/" + repo + "/compare/" + url.PathEscape(commit) + "..." + url.PathEscape(revision) + "?per_page=1"
 	if err := s.getGitHubJSON(ctx, path, 16<<20, &comparison); err != nil {
-		return false, fmt.Errorf("compare %s...%s: %w", commit, revision, err)
+		return false, oops.In(errDomain).Wrapf(err, "compare %s...%s", commit, revision)
 	}
 	verdict := comparison.Status == "identical" || comparison.Status == "ahead"
 	s.gitHistory.StoreIncludesVerdict(key, verdict)
@@ -339,7 +341,7 @@ func (s *RouterServer) failKustomizationRollout(ctx context.Context, pr Deployin
 	// PRObject applies deploy_failed and publishes the carried fact.
 	evt := DeployEvent{Repo: pr.Repo, PRNumber: pr.PRNumber, JobName: name, CommitSHA: strutil.FirstNonEmpty(pr.MergeSHA, pr.HeadSHA), TargetID: pr.TargetID, Details: reason}
 	if err := s.sendOwnedDeployFailed(ctx, evt, pr.Branch); err != nil {
-		return fmt.Errorf("report %s failure for %s#%d: %w", name, pr.Repo, pr.PRNumber, err)
+		return oops.In(errDomain).With("kustomization", name, "repo", pr.Repo, "pr", pr.PRNumber).Wrapf(err, "report %s failure for %s#%d", name, pr.Repo, pr.PRNumber)
 	}
 	return nil
 }

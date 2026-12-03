@@ -9,6 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
@@ -78,9 +81,7 @@ func runMainSignalCase(t *testing.T, tc runAppMainSignalTestCase) {
 	loads := 0
 	loadConfigFn = func(_ string, getenv func(string) string) (*config.Config, error) {
 		loads++
-		if got := getenv("PROSPERA_STACK"); got != "alpha" {
-			t.Errorf("loadConfigFn getenv(PROSPERA_STACK) = %q, want alpha", got)
-		}
+		assert.Equal(t, "alpha", getenv("PROSPERA_STACK"), "loadConfigFn getenv(PROSPERA_STACK)")
 		if loads > 1 && tc.reloadCfg != nil {
 			return tc.reloadCfg, nil
 		}
@@ -94,9 +95,7 @@ func runMainSignalCase(t *testing.T, tc runAppMainSignalTestCase) {
 		}
 		var reloadErr error
 		gotStatus, reloadErr = cfgSrc.Reload()
-		if reloadErr != nil {
-			t.Errorf("cfgSrc.Reload() error: %v", reloadErr)
-		}
+		assert.NoError(t, reloadErr, "cfgSrc.Reload()")
 		if !tc.wantCanceled {
 			canceled = ctx.Err() != nil
 			return tc.runErr
@@ -112,15 +111,9 @@ func runMainSignalCase(t *testing.T, tc runAppMainSignalTestCase) {
 	env := map[string]string{"PROSPERA_STACK": "alpha"}
 	runMain(func(key string) string { return env[key] }, filepath.Join(t.TempDir(), "missing-tracing.yaml"))
 
-	if exited != tc.wantExit {
-		t.Errorf("runMain() exited = %v, want %v", exited, tc.wantExit)
-	}
-	if gotStatus != tc.wantStatus {
-		t.Errorf("reload status = %q, want %q", gotStatus, tc.wantStatus)
-	}
-	if canceled != tc.wantCanceled {
-		t.Errorf("run context canceled = %v, want %v", canceled, tc.wantCanceled)
-	}
+	assert.Equal(t, tc.wantExit, exited, "runMain() exited")
+	assert.Equal(t, tc.wantStatus, gotStatus, "reload status")
+	assert.Equal(t, tc.wantCanceled, canceled, "run context canceled")
 }
 
 // TestMainEntry_ConfigErrorExits drives main() itself; the config load fails
@@ -136,7 +129,5 @@ func TestMainEntry_ConfigErrorExits(t *testing.T) {
 
 	main()
 
-	if exitMsg != "failed to load config: bad config" {
-		t.Fatalf("exit message = %q, want %q", exitMsg, "failed to load config: bad config")
-	}
+	require.Equal(t, "failed to load config: bad config", exitMsg, "exit message")
 }

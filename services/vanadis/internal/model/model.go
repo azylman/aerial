@@ -8,10 +8,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/strutil"
 )
+
+const errDomain = "vanadis.model"
 
 type (
 	// VanadisBuild represents a multi-chunk autonomous engineering build run.
@@ -144,15 +148,15 @@ func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChu
 	for i, c := range rawChunks {
 		title, instructions := strings.TrimSpace(c.Title), strings.TrimSpace(c.Instructions)
 		if title == "" || instructions == "" {
-			return nil, fmt.Errorf("chunk[%d] title and instructions are required", i)
+			return nil, oops.In(errDomain).Errorf("chunk[%d] title and instructions are required", i)
 		}
 		chunkID := strutil.FirstNonEmpty(c.ID, fmt.Sprintf("%s-chunk-%d", buildID, i+1))
 		if !buildplan.IsValidVanadisChunkID(chunkID) {
-			return nil, fmt.Errorf("chunks[%d].id must be 1..120 characters of [a-zA-Z0-9_-]", i)
+			return nil, oops.In(errDomain).Errorf("chunks[%d].id must be 1..120 characters of [a-zA-Z0-9_-]", i)
 		}
 		mode, err := buildplan.NormalizeChunkMode(c.Mode)
 		if err != nil {
-			return nil, fmt.Errorf("chunk[%d] %w", i, err)
+			return nil, oops.In(errDomain).Errorf("chunk[%d] %w", i, err)
 		}
 		if valErr := buildplan.ValidateChunkModeAndRepo(i, c.Mode, c.Repo, c.TargetFiles, c.TargetSymbols); valErr != nil {
 			return nil, valErr
@@ -163,7 +167,7 @@ func ParseCreateBuildChunks(buildID string, now time.Time, rawChunks []CreateChu
 		}
 		effort, err := buildplan.NormalizeChunkEffort(c.Effort)
 		if err != nil {
-			return nil, fmt.Errorf("chunk[%d] invalid effort: %w", i, err)
+			return nil, oops.In(errDomain).Wrapf(err, "chunk[%d] invalid effort", i)
 		}
 		chunks[i] = VanadisChunk{
 			ID: chunkID, BuildID: buildID, ChunkIndex: i, Mode: mode,

@@ -1,10 +1,14 @@
 package audio
 
 import (
-	"fmt"
 	"math"
 	"strings"
+
+	"github.com/samber/oops"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.audio"
 
 // dtmfFrequencies maps valid DTMF characters to their low and high group frequencies (Hz).
 var dtmfFrequencies = map[rune][2]float64{
@@ -66,7 +70,7 @@ func SynthesizeDTMFMuLaw(sequence string) ([]byte, error) {
 
 			freqs, ok := dtmfFrequencies[normalized]
 			if !ok {
-				return nil, fmt.Errorf("unsupported DTMF character: %q", ch)
+				return nil, oops.In(errDomain).Errorf("unsupported DTMF character: %q", ch)
 			}
 
 			tonePCM := make([]int16, toneSamples)

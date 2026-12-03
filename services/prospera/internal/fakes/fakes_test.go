@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/propagation"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -234,9 +236,7 @@ func TestFakes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := fakesScript(tc.store, tc.twilio, tc.failTo)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("script log mismatch\n got: %q\nwant: %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "script log mismatch")
 		})
 	}
 }
@@ -256,9 +256,7 @@ func TestTwilioSignature(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TwilioSignature("token-a", hook, tc.form); got != tc.want {
-				t.Errorf("TwilioSignature() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, TwilioSignature("token-a", hook, tc.form), "TwilioSignature()")
 		})
 	}
 }
@@ -297,22 +295,15 @@ func TestNewStubUpstreamServer(t *testing.T) {
 			}
 			srv := NewStubUpstreamServer(t, cfg)
 			resp, err := srv.Client().Post(srv.URL+tc.path, "application/json", strings.NewReader(`{"hello":"world"}`))
-			if err != nil {
-				t.Fatalf("POST %s: %v", tc.path, err)
-			}
+			require.NoError(t, err, "POST %s", tc.path)
 			defer resp.Body.Close()
-			if resp.StatusCode != tc.wantStatus {
-				t.Errorf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
-			}
+			assert.Equal(t, tc.wantStatus, resp.StatusCode, "status")
 			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("ReadAll: %v", err)
-			}
-			if string(body) != tc.wantBody {
-				t.Errorf("body = %q, want %q", string(body), tc.wantBody)
-			}
-			if !onRequestCalled || len(recorded) != 1 || string(recorded[0].Body) != `{"hello":"world"}` {
-				t.Errorf("recorded request mismatch: called=%v, recorded=%+v", onRequestCalled, recorded)
+			require.NoError(t, err, "ReadAll")
+			assert.Equal(t, tc.wantBody, string(body), "body")
+			assert.True(t, onRequestCalled, "OnRequest called")
+			if assert.Len(t, recorded, 1, "recorded requests") {
+				assert.Equal(t, `{"hello":"world"}`, string(recorded[0].Body), "recorded request body")
 			}
 		})
 	}
