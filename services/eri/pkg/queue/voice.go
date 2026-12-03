@@ -3,13 +3,13 @@ package queue
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -19,18 +19,18 @@ import (
 
 func (p *WorkerPool) checkVoiceTurnReady(ctx context.Context, sessionID string) (string, error) {
 	if p == nil {
-		return "", fmt.Errorf("worker pool is uninitialized")
+		return "", oops.In(errDomain).Errorf("worker pool is uninitialized")
 	}
 	p.mu.Lock()
 	stopped := p.stopped
 	p.mu.Unlock()
 	if stopped {
-		return "", fmt.Errorf("brain is shutting down")
+		return "", oops.In(errDomain).Errorf("brain is shutting down")
 	}
 
 	select {
 	case <-p.ctx.Done():
-		return "", fmt.Errorf("brain is shutting down")
+		return "", oops.In(errDomain).Errorf("brain is shutting down")
 	case <-ctx.Done():
 		return "", ctx.Err()
 	default:
@@ -38,7 +38,7 @@ func (p *WorkerPool) checkVoiceTurnReady(ctx context.Context, sessionID string) 
 
 	deviceKey := strings.TrimSpace(sessionID)
 	if deviceKey == "" {
-		return "", fmt.Errorf("queue: session_id is required for voice turn routing")
+		return "", oops.In(errDomain).Errorf("queue: session_id is required for voice turn routing")
 	}
 	return deviceKey, nil
 }
@@ -102,7 +102,7 @@ func finalizeVoiceTurnOutcome(ctx context.Context, outcome runner.TurnOutcome, t
 	if ctx.Err() != nil {
 		return "", activeSession, ctx.Err()
 	}
-	return "", activeSession, fmt.Errorf("%s", outcome.ErrorDetail)
+	return "", activeSession, oops.In(errDomain).Errorf("%s", outcome.ErrorDetail)
 }
 
 func (p *WorkerPool) persistVoiceTurnSession(ctx context.Context, deviceKey, convID string) {
@@ -180,7 +180,7 @@ func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID str
 
 	procPool := p.resolveVoiceAgentPool()
 	if procPool == nil {
-		return "", deviceKey, fmt.Errorf("voice daemon pool unavailable")
+		return "", deviceKey, oops.In(errDomain).Errorf("voice daemon pool unavailable")
 	}
 
 	nodeInstructions := config.LoadScopeInstructions(deviceKey)
@@ -200,7 +200,7 @@ func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID str
 	lease, lErr := procPool.AcquireLease(spanCtx, deviceKey)
 	if lErr != nil {
 		metrics.RecordRunnerExecution(outcomeError, model, "voice", time.Since(start))
-		return "", deviceKey, fmt.Errorf("failed to acquire voice daemon: %w", lErr)
+		return "", deviceKey, oops.In(errDomain).Wrapf(lErr, "failed to acquire voice daemon")
 	}
 	defer func() {
 		if relErr := lease.Release(); relErr != nil {
@@ -218,7 +218,7 @@ func (p *WorkerPool) ExecuteVoiceTurn(ctx context.Context, prompt, sessionID str
 	turnCtx.SessionID = activeSession
 	turnRes, turnErr := lease.Execute(spanCtx, turnCtx)
 	if turnErr != nil && !errors.Is(turnErr, context.Canceled) && !errors.Is(turnErr, context.DeadlineExceeded) {
-		turnErr = fmt.Errorf("failed sending turn to voice daemon: %w", turnErr)
+		turnErr = oops.In(errDomain).Wrapf(turnErr, "failed sending turn to voice daemon")
 	}
 
 	outcome := runner.NewTurnResolver().Resolve(ctx, turnRes, turnErr, activeSession)
