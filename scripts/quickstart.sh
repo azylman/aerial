@@ -11,7 +11,7 @@ bootstraps Flux CD, and launches agy authentication in eri-restate.
 
 Required: GITHUB_PAT, DISCORD_BOT_TOKEN (read from env or prompted interactively on a TTY)
 Optional: GITHUB_OWNER, AERIAL_CONFIG_REPO (aerial-config), AERIAL_TEMPLATE_REPO (azylman/aerial-config-example)
-          KUBECONFIG (~/.kube/config), AERIAL_WAIT_TIMEOUT (15m)
+          KUBECONFIG (~/.kube/config), AERIAL_WAIT_TIMEOUT (15m), AERIAL_POD_CREATE_TIMEOUT_SECONDS (600)
 Options:  -h, --help
 EOF
 }
@@ -30,6 +30,7 @@ fi
 AERIAL_CONFIG_REPO="${AERIAL_CONFIG_REPO:-aerial-config}"
 AERIAL_TEMPLATE_REPO="${AERIAL_TEMPLATE_REPO:-azylman/aerial-config-example}"; KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 export KUBECONFIG; AERIAL_WAIT_TIMEOUT="${AERIAL_WAIT_TIMEOUT:-15m}"
+AERIAL_POD_CREATE_TIMEOUT_SECONDS="${AERIAL_POD_CREATE_TIMEOUT_SECONDS:-600}"
 if [ -z "${GITHUB_OWNER:-}" ]; then
   user_json=$(curl -fsS -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/user" 2>/dev/null || true)
   [ -z "$user_json" ] && { echo "ERROR: Failed to fetch authenticated user from https://api.github.com/user" >&2; exit 1; }
@@ -39,6 +40,7 @@ fi
 [[ "$GITHUB_OWNER" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid GITHUB_OWNER '$GITHUB_OWNER'. Must match ^[A-Za-z0-9._-]+$" >&2; exit 1; }
 [[ "$AERIAL_CONFIG_REPO" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid AERIAL_CONFIG_REPO '$AERIAL_CONFIG_REPO'. Must match ^[A-Za-z0-9._-]+$" >&2; exit 1; }
 [[ "$AERIAL_TEMPLATE_REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || { echo "ERROR: Invalid AERIAL_TEMPLATE_REPO '$AERIAL_TEMPLATE_REPO'. Must match ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$" >&2; exit 1; }
+[[ "$AERIAL_POD_CREATE_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]] || { echo "ERROR: Invalid AERIAL_POD_CREATE_TIMEOUT_SECONDS '$AERIAL_POD_CREATE_TIMEOUT_SECONDS'. Must be a positive integer" >&2; exit 1; }
 repo_status=$(curl -sS -o /dev/null -w "%{http_code}" -H "Authorization: token $GITHUB_PAT" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$GITHUB_OWNER/$AERIAL_CONFIG_REPO" 2>/dev/null || true)
 if [ "$repo_status" = "404" ]; then
   echo "Repository $GITHUB_OWNER/$AERIAL_CONFIG_REPO not found. Generating from template $AERIAL_TEMPLATE_REPO..."
@@ -67,13 +69,16 @@ fi
 echo "Seeding bootstrap secrets..."
 kubectl create secret generic aerial-bootstrap-secrets --from-literal=DISCORD_BOT_TOKEN="$DISCORD_BOT_TOKEN" --from-literal=GITHUB_PAT="$GITHUB_PAT" --dry-run=client -o yaml | kubectl apply -f -
 echo "Bootstrapping Flux CD on $GITHUB_OWNER/$AERIAL_CONFIG_REPO..."
-GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=k8s --personal
+GITHUB_TOKEN="$GITHUB_PAT" flux bootstrap github --owner="$GITHUB_OWNER" --repository="$AERIAL_CONFIG_REPO" --branch=main --path=clusters/default --personal
 echo "Waiting for eri-restate pod to be created..."; pod_name=""
-for ((i=1; i<=60; i++)); do
+deadline=$(( $(date +%s) + AERIAL_POD_CREATE_TIMEOUT_SECONDS ))
+while :; do
   pod_name=$(kubectl get pod -l app.kubernetes.io/name=eri-restate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
-  [ -n "$pod_name" ] && break; sleep 1
+  [ -n "$pod_name" ] && break
+  [ "$(date +%s)" -ge "$deadline" ] && break
+  sleep 5
 done
-[ -n "$pod_name" ] || { echo "ERROR: Timed out waiting for eri-restate pod to be created by Flux" >&2; exit 1; }
+[ -n "$pod_name" ] || { echo "ERROR: Timed out after ${AERIAL_POD_CREATE_TIMEOUT_SECONDS}s waiting for eri-restate pod to be created by Flux" >&2; exit 1; }
 echo "Waiting for eri-restate pod ($pod_name) to become ready..."
 kubectl wait --for=condition=Ready "pod/$pod_name" --timeout="$AERIAL_WAIT_TIMEOUT"
 if (: </dev/tty) 2>/dev/null; then
