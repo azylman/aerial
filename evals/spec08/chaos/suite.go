@@ -59,11 +59,13 @@ type ProcessHandle interface {
 
 // ConsumerSnapshot summarizes a JetStream consumer for hygiene checks.
 type ConsumerSnapshot struct {
-	Name          string
-	Durable       string
-	AckPolicy     jetstream.AckPolicy
-	NumAckPending int
-	NumPending    uint64
+	Name           string
+	Durable        string
+	FilterSubject  string
+	FilterSubjects []string
+	AckPolicy      jetstream.AckPolicy
+	NumAckPending  int
+	NumPending     uint64
 }
 
 // StreamSnapshot summarizes the CARD_WAKEUPS JetStream stream and its consumers.
@@ -400,11 +402,14 @@ func (h *harness) runP2(ctx context.Context) (string, error) {
 	if !ok {
 		return "", oops.In(errDomain).New("burst card did not converge to final state")
 	}
-	calls := len(h.chat.CallsForCard("p2-burst"))
-	if calls > 12 {
-		return "", oops.In(errDomain).Errorf("burst made %d downstream Chat API calls, want <= 12", calls)
+	calls := h.chat.CallsForCard("p2-burst")
+	if len(calls) > 12 {
+		return "", oops.In(errDomain).Errorf("burst made %d downstream Chat API calls, want <= 12", len(calls))
 	}
-	return fmt.Sprintf("put_elapsed_ms=%d calls=%d final_msg=%s", putElapsed.Milliseconds(), calls, msg.MessageID), nil
+	if err := verifyRetryAfter(calls, 100*time.Millisecond); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("put_elapsed_ms=%d calls=%d final_msg=%s", putElapsed.Milliseconds(), len(calls), msg.MessageID), nil
 }
 
 func (h *harness) runP3(ctx context.Context) (string, error) {
@@ -441,7 +446,30 @@ func (h *harness) runP3(ctx context.Context) (string, error) {
 	if !ok {
 		return "", oops.In(errDomain).Errorf("repost clobbered or did not converge (orig=%s deletes=%d)", orig.MessageID, h.chat.DeletedCount("p3-repost"))
 	}
+	if err := verifyRetryAfter(h.chat.CallsForCard("p3-repost"), 100*time.Millisecond); err != nil {
+		return "", err
+	}
 	return fmt.Sprintf("orig=%s new=%s deletes=%d", orig.MessageID, finalMsg.MessageID, h.chat.DeletedCount("p3-repost")), nil
+}
+
+func verifyRetryAfter(calls []ChatCall, tolerance time.Duration) error {
+	for i, c := range calls {
+		if c.StatusCode != http.StatusTooManyRequests || c.RetryAfterSecs <= 0 {
+			continue
+		}
+		wantDelay := time.Duration(c.RetryAfterSecs)*time.Second - tolerance
+		for j := i + 1; j < len(calls); j++ {
+			next := calls[j]
+			if c.RendererTenant != "" && next.RendererTenant != "" && next.RendererTenant != c.RendererTenant {
+				continue
+			}
+			if elapsed := next.At.Sub(c.At); elapsed < wantDelay {
+				return oops.In(errDomain).Errorf("renderer retried %s after 429 with Retry-After=%ds (min %s)", elapsed, c.RetryAfterSecs, wantDelay)
+			}
+			break
+		}
+	}
+	return nil
 }
 
 func waitForSignal(ctx context.Context, ch <-chan struct{}, timeout time.Duration, timeoutMsg string) error {
@@ -542,10 +570,13 @@ func (h *harness) runP6(ctx context.Context) (string, error) {
 		return "", oops.In(errDomain).New("beta initial card did not converge")
 	}
 
-	if err := h.betaProc.Stop(ctx); err != nil {
-		return "", oops.In(errDomain).Wrapf(err, "stop beta renderer")
-	}
+	stopCtx, cancel := context.WithTimeout(ctx, h.deps.drainTimeout)
+	stopErr := h.betaProc.Stop(stopCtx)
+	cancel()
 	h.betaProc = nil
+	if stopErr != nil {
+		return "", oops.In(errDomain).Wrapf(stopErr, "stop beta renderer")
+	}
 
 	for i := 2; i <= 11; i++ {
 		if err := h.putCard(ctx, "p6-beta", "beta", "Beta", fmt.Sprintf("offline-%d", i), int64(i)); err != nil {
@@ -725,6 +756,7 @@ func (h *harness) runP10(ctx context.Context) (string, error) {
 	if len(snap.Consumers) < 2 {
 		return "", oops.In(errDomain).Errorf("expected >= 2 durable consumers, got %d", len(snap.Consumers))
 	}
+	var hasAlpha, hasBeta bool
 	for _, c := range snap.Consumers {
 		if c.Durable == "" {
 			return "", oops.In(errDomain).Errorf("consumer %q is not durable", c.Name)
@@ -735,11 +767,38 @@ func (h *harness) runP10(ctx context.Context) (string, error) {
 		if c.NumAckPending != 0 {
 			return "", oops.In(errDomain).Errorf("consumer %q has %d ack pending at quiescence", c.Name, c.NumAckPending)
 		}
+		filters := consumerFilterSubjects(c)
+		if len(filters) == 0 {
+			return "", oops.In(errDomain).Errorf("consumer %q has no tenant filter subject", c.Name)
+		}
+		for _, f := range filters {
+			switch f {
+			case "cards.alpha.>":
+				hasAlpha = true
+			case "cards.beta.>":
+				hasBeta = true
+			default:
+				return "", oops.In(errDomain).Errorf("consumer %q has unscoped or unexpected filter %q", c.Name, f)
+			}
+		}
+	}
+	if !hasAlpha || !hasBeta {
+		return "", oops.In(errDomain).Errorf("missing tenant-scoped consumers (alpha=%t beta=%t)", hasAlpha, hasBeta)
 	}
 	if err := h.deps.ops.RunRaceTests(ctx, h.cfg.WorkspaceDir); err != nil {
 		return "", oops.In(errDomain).Wrapf(err, "go test -race ./...")
 	}
 	return fmt.Sprintf("consumers=%d max_msgs_per_subject=1 race_tests=pass", len(snap.Consumers)), nil
+}
+
+func consumerFilterSubjects(c ConsumerSnapshot) []string {
+	if len(c.FilterSubjects) > 0 {
+		return c.FilterSubjects
+	}
+	if c.FilterSubject != "" {
+		return []string{c.FilterSubject}
+	}
+	return nil
 }
 
 // realRuntimeOps implements RuntimeOps against real Go binaries and NATS JetStream.
@@ -952,11 +1011,13 @@ func (realRuntimeOps) InspectStream(ctx context.Context, natsURL string) (Stream
 	lister := stream.ListConsumers(ctx)
 	for ci := range lister.Info() {
 		snap.Consumers = append(snap.Consumers, ConsumerSnapshot{
-			Name:          ci.Name,
-			Durable:       ci.Config.Durable,
-			AckPolicy:     ci.Config.AckPolicy,
-			NumAckPending: ci.NumAckPending,
-			NumPending:    ci.NumPending,
+			Name:           ci.Name,
+			Durable:        ci.Config.Durable,
+			FilterSubject:  ci.Config.FilterSubject,
+			FilterSubjects: ci.Config.FilterSubjects,
+			AckPolicy:      ci.Config.AckPolicy,
+			NumAckPending:  ci.NumAckPending,
+			NumPending:     ci.NumPending,
 		})
 	}
 	if err := lister.Err(); err != nil {

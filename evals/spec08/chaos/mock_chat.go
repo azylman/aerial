@@ -35,6 +35,7 @@ type ChatCall struct {
 	Body           string
 	Version        int64
 	StatusCode     int
+	RetryAfterSecs int
 	At             time.Time
 }
 
@@ -231,7 +232,7 @@ func (m *MockChatServer) routes() http.Handler {
 	return mux
 }
 
-func (m *MockChatServer) checkFaultInjection(w http.ResponseWriter) (int, bool) {
+func (m *MockChatServer) checkFaultInjection(w http.ResponseWriter) (code, retryAfterSecs int, injected bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.remaining429 != 0 {
@@ -244,14 +245,14 @@ func (m *MockChatServer) checkFaultInjection(w http.ResponseWriter) (int, bool) 
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
 		w.WriteHeader(http.StatusTooManyRequests)
-		return http.StatusTooManyRequests, true
+		return http.StatusTooManyRequests, secs, true
 	}
 	if m.remaining503 > 0 {
 		m.remaining503--
 		w.WriteHeader(http.StatusServiceUnavailable)
-		return http.StatusServiceUnavailable, true
+		return http.StatusServiceUnavailable, 0, true
 	}
-	return 0, false
+	return 0, 0, false
 }
 
 func (m *MockChatServer) handlePost(w http.ResponseWriter, r *http.Request) {
@@ -261,11 +262,11 @@ func (m *MockChatServer) handlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rendererTenant := r.PathValue("renderer_tenant")
-	if code, injected := m.checkFaultInjection(w); injected {
+	if code, retryAfter, injected := m.checkFaultInjection(w); injected {
 		m.recordCall(ChatCall{
 			Method: http.MethodPost, Path: r.URL.Path, RendererTenant: rendererTenant, CardID: req.CardID,
 			TenantID: req.TenantID, Title: req.Title, Body: req.Body,
-			Version: req.Version, StatusCode: code, At: time.Now(),
+			Version: req.Version, StatusCode: code, RetryAfterSecs: retryAfter, At: time.Now(),
 		})
 		return
 	}
@@ -304,11 +305,11 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rendererTenant := r.PathValue("renderer_tenant")
-	if code, injected := m.checkFaultInjection(w); injected {
+	if code, retryAfter, injected := m.checkFaultInjection(w); injected {
 		m.recordCall(ChatCall{
 			Method: http.MethodPatch, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 			CardID: req.CardID, TenantID: req.TenantID, Title: req.Title,
-			Body: req.Body, Version: req.Version, StatusCode: code, At: time.Now(),
+			Body: req.Body, Version: req.Version, StatusCode: code, RetryAfterSecs: retryAfter, At: time.Now(),
 		})
 		return
 	}
@@ -337,7 +338,7 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 	msg, ok := m.messages[msgID]
 	if !ok || msg.Deleted {
 		m.calls = append(m.calls, ChatCall{
-			Method: http.MethodPatch, Path: r.URL.Path, MessageID: msgID,
+			Method: http.MethodPatch, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 			CardID: req.CardID, TenantID: req.TenantID, Title: req.Title,
 			Body: req.Body, Version: req.Version, StatusCode: http.StatusNotFound, At: time.Now(),
 		})
@@ -365,11 +366,20 @@ func (m *MockChatServer) handlePatch(w http.ResponseWriter, r *http.Request) {
 
 func (m *MockChatServer) handleDelete(w http.ResponseWriter, r *http.Request) {
 	msgID := strings.TrimSpace(r.PathValue("id"))
-	if code, injected := m.checkFaultInjection(w); injected {
-		m.recordCall(ChatCall{
-			Method: http.MethodDelete, Path: r.URL.Path, MessageID: msgID,
-			StatusCode: code, At: time.Now(),
+	rendererTenant := r.PathValue("renderer_tenant")
+	if code, retryAfter, injected := m.checkFaultInjection(w); injected {
+		m.mu.Lock()
+		cardID := ""
+		tenantID := ""
+		if msg, ok := m.messages[msgID]; ok {
+			cardID = msg.CardID
+			tenantID = msg.TenantID
+		}
+		m.calls = append(m.calls, ChatCall{
+			Method: http.MethodDelete, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
+			CardID: cardID, TenantID: tenantID, StatusCode: code, RetryAfterSecs: retryAfter, At: time.Now(),
 		})
+		m.mu.Unlock()
 		return
 	}
 
@@ -387,7 +397,7 @@ func (m *MockChatServer) handleDelete(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	m.calls = append(m.calls, ChatCall{
-		Method: http.MethodDelete, Path: r.URL.Path, MessageID: msgID,
+		Method: http.MethodDelete, Path: r.URL.Path, RendererTenant: rendererTenant, MessageID: msgID,
 		CardID: cardID, TenantID: tenantID, StatusCode: http.StatusNoContent, At: time.Now(),
 	})
 	m.mu.Unlock()

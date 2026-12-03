@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -103,8 +105,8 @@ func newFakeBeaconRuntime() *fakeBeaconRuntime {
 			MaxMsgsPerSubject: 1,
 			Discard:           jetstream.DiscardOld,
 			Consumers: []ConsumerSnapshot{
-				{Name: "renderer-alpha", Durable: "renderer-alpha", AckPolicy: jetstream.AckExplicitPolicy, NumAckPending: 0},
-				{Name: "renderer-beta", Durable: "renderer-beta", AckPolicy: jetstream.AckExplicitPolicy, NumAckPending: 0},
+				{Name: "renderer-alpha", Durable: "renderer-alpha", FilterSubject: "cards.alpha.>", AckPolicy: jetstream.AckExplicitPolicy, NumAckPending: 0},
+				{Name: "renderer-beta", Durable: "renderer-beta", FilterSubject: "cards.beta.>", AckPolicy: jetstream.AckExplicitPolicy, NumAckPending: 0},
 			},
 		},
 	}
@@ -211,17 +213,13 @@ func (f *fakeBeaconRuntime) StartRenderer(ctx context.Context, _, _, tenantID, _
 	return proc, nil
 }
 
-type testRoundTripper struct {
-	base http.RoundTripper
-}
-
-func (rt testRoundTripper) RoundTrip(r *http.Request) (*http.Response, error) {
-	return rt.base.RoundTrip(r)
-}
-
 func (f *fakeBeaconRuntime) runFakeRenderer(ctx context.Context, proc *fakeProcHandle, tenantID, chatURL string, done chan struct{}) {
 	defer close(done)
-	client := &http.Client{Timeout: 5 * time.Second, Transport: testRoundTripper{base: http.DefaultTransport}}
+	if f.srv == nil {
+		<-ctx.Done()
+		return
+	}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: f.srv.Client().Transport}
 	ch := f.wakeups[tenantID]
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -260,7 +258,7 @@ func (f *fakeBeaconRuntime) syncOneCard(ctx context.Context, proc *fakeProcHandl
 		}
 		reqCtx := context.WithoutCancel(ctx)
 		if snap.RepostRequested > snap.RepostApplied && snap.MessageID != "" {
-			if !f.deleteForRepost(reqCtx, client, chatURL, id, snap) {
+			if !f.deleteForRepost(ctx, reqCtx, client, chatURL, id, snap) {
 				return
 			}
 			continue
@@ -297,7 +295,20 @@ func (f *fakeBeaconRuntime) cardNeedsMoreWork(id string, snap fakeCardState) boo
 	return cur != nil && (cur.Version != snap.Version || cur.RepostRequested > cur.RepostApplied)
 }
 
-func (f *fakeBeaconRuntime) deleteForRepost(reqCtx context.Context, client *http.Client, chatURL, id string, snap fakeCardState) bool {
+func waitRetryAfter(ctx context.Context, header string) {
+	secs, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || secs <= 0 {
+		secs = 1
+	}
+	t := time.NewTimer(time.Duration(secs) * time.Second)
+	select {
+	case <-t.C:
+	case <-ctx.Done():
+		t.Stop()
+	}
+}
+
+func (f *fakeBeaconRuntime) deleteForRepost(ctx, reqCtx context.Context, client *http.Client, chatURL, id string, snap fakeCardState) bool {
 	delReq, err := http.NewRequestWithContext(reqCtx, http.MethodDelete, fmt.Sprintf("%s/messages/%s", chatURL, snap.MessageID), http.NoBody)
 	if err != nil {
 		return false
@@ -309,7 +320,11 @@ func (f *fakeBeaconRuntime) deleteForRepost(reqCtx context.Context, client *http
 	if err := resp.Body.Close(); err != nil {
 		return false
 	}
-	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusServiceUnavailable {
+	if resp.StatusCode == http.StatusTooManyRequests {
+		waitRetryAfter(ctx, resp.Header.Get("Retry-After"))
+		return false
+	}
+	if resp.StatusCode == http.StatusServiceUnavailable {
 		return false
 	}
 	f.mu.Lock()
@@ -357,12 +372,7 @@ func (f *fakeBeaconRuntime) upsertCard(ctx, reqCtx context.Context, client *http
 		return false
 	}
 	if resp.StatusCode == http.StatusTooManyRequests {
-		t := time.NewTimer(60 * time.Millisecond)
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-		}
+		waitRetryAfter(ctx, resp.Header.Get("Retry-After"))
 		return false
 	}
 	if resp.StatusCode == http.StatusServiceUnavailable {
@@ -403,7 +413,7 @@ func testSuiteDeps(ops RuntimeOps) *suiteDeps {
 	return &suiteDeps{
 		ops:             ops,
 		pollInterval:    5 * time.Millisecond,
-		convergeTimeout: 500 * time.Millisecond,
+		convergeTimeout: 5 * time.Second,
 		holdDuration:    20 * time.Millisecond,
 		drainTimeout:    500 * time.Millisecond,
 	}
@@ -531,13 +541,49 @@ func TestRunP10_ValidationFailures(t *testing.T) {
 			wantErr: "ack pending",
 		},
 		{
-			name: "race_test_failure",
+			name: "missing_filter_subject",
 			snap: StreamSnapshot{
 				MaxMsgsPerSubject: 1,
 				Discard:           jetstream.DiscardOld,
 				Consumers: []ConsumerSnapshot{
 					{Name: "c1", Durable: "c1", AckPolicy: jetstream.AckExplicitPolicy},
-					{Name: "c2", Durable: "c2", AckPolicy: jetstream.AckExplicitPolicy},
+					{Name: "c2", Durable: "c2", FilterSubject: "cards.beta.>", AckPolicy: jetstream.AckExplicitPolicy},
+				},
+			},
+			wantErr: "no tenant filter subject",
+		},
+		{
+			name: "unscoped_filter_subject",
+			snap: StreamSnapshot{
+				MaxMsgsPerSubject: 1,
+				Discard:           jetstream.DiscardOld,
+				Consumers: []ConsumerSnapshot{
+					{Name: "c1", Durable: "c1", FilterSubject: "cards.>", AckPolicy: jetstream.AckExplicitPolicy},
+					{Name: "c2", Durable: "c2", FilterSubject: "cards.beta.>", AckPolicy: jetstream.AckExplicitPolicy},
+				},
+			},
+			wantErr: "unscoped or unexpected filter",
+		},
+		{
+			name: "missing_beta_consumer",
+			snap: StreamSnapshot{
+				MaxMsgsPerSubject: 1,
+				Discard:           jetstream.DiscardOld,
+				Consumers: []ConsumerSnapshot{
+					{Name: "c1", Durable: "c1", FilterSubject: "cards.alpha.>", AckPolicy: jetstream.AckExplicitPolicy},
+					{Name: "c2", Durable: "c2", FilterSubject: "cards.alpha.>", AckPolicy: jetstream.AckExplicitPolicy},
+				},
+			},
+			wantErr: "missing tenant-scoped consumers",
+		},
+		{
+			name: "race_test_failure",
+			snap: StreamSnapshot{
+				MaxMsgsPerSubject: 1,
+				Discard:           jetstream.DiscardOld,
+				Consumers: []ConsumerSnapshot{
+					{Name: "c1", Durable: "c1", FilterSubject: "cards.alpha.>", AckPolicy: jetstream.AckExplicitPolicy},
+					{Name: "c2", Durable: "c2", FilterSubjects: []string{"cards.beta.>"}, AckPolicy: jetstream.AckExplicitPolicy},
 				},
 			},
 			raceErr: errors.New("data race detected"),
@@ -560,167 +606,6 @@ func TestRunP10_ValidationFailures(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
-}
-
-func TestMockChatServer_ContractsAndFaults(t *testing.T) {
-	t.Parallel()
-	srv := NewMockChatServer()
-	defer srv.Close()
-	client := srv.srv.Client()
-
-	// Invalid JSON returns 400.
-	resp, err := client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString("{bad"))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-
-	// Rate limit 429 with Retry-After, then 503.
-	srv.SetRateLimit(2, 1)
-	srv.SetTransient503(1)
-	payload := `{"card_id":"c1","tenant_id":"alpha","title":"T","body":"B","version":2}`
-	resp, err = client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(payload))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-	require.Equal(t, "2", resp.Header.Get("Retry-After"))
-	require.NoError(t, resp.Body.Close())
-
-	resp, err = client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(payload))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-
-	// Normal POST succeeds and sets version 2; older POST increments regression.
-	resp, err = client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(payload))
-	require.NoError(t, err)
-	require.Equal(t, http.StatusCreated, resp.StatusCode)
-	var postOut struct {
-		MessageID string `json:"message_id"`
-	}
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&postOut))
-	require.NoError(t, resp.Body.Close())
-
-	oldPost := `{"card_id":"c1","tenant_id":"alpha","title":"T","body":"old","version":1}`
-	// PATCH with older version increments regression counter.
-	regReq, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+postOut.MessageID, bytes.NewBufferString(oldPost))
-	require.NoError(t, err)
-	resp, err = client.Do(regReq)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-	require.Equal(t, 1, srv.Regressions("c1"))
-
-	// POST with older version on another card increments regression counter.
-	for _, body := range []string{
-		`{"card_id":"c-reg","tenant_id":"alpha","title":"T","body":"v2","version":2}`,
-		`{"card_id":"c-reg","tenant_id":"alpha","title":"T","body":"v1","version":1}`,
-	} {
-		r, pErr := client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(body))
-		require.NoError(t, pErr)
-		require.Equal(t, http.StatusCreated, r.StatusCode)
-		require.NoError(t, r.Body.Close())
-	}
-	require.Equal(t, 1, srv.Regressions("c-reg"))
-
-	// Aborted held PATCH increments AbortedPatchCount.
-	entered, release := srv.ArmPatchHold("c1")
-	defer release()
-	cancelCtx, cancel := context.WithCancel(t.Context())
-	doneCh := make(chan struct{})
-	go func() {
-		defer close(doneCh)
-		req, reqErr := http.NewRequestWithContext(cancelCtx, http.MethodPatch, srv.URL()+"/messages/"+postOut.MessageID, bytes.NewBufferString(`{"card_id":"c1","tenant_id":"alpha","title":"T","body":"held","version":3}`))
-		if reqErr != nil {
-			return
-		}
-		r, rErr := client.Do(req)
-		if rErr == nil {
-			if closeErr := r.Body.Close(); closeErr != nil {
-				return
-			}
-		}
-	}()
-	<-entered
-	cancel()
-	<-doneCh
-	require.Eventually(t, func() bool {
-		return srv.AbortedPatchCount() == 1
-	}, time.Second, 5*time.Millisecond)
-
-	// DELETE removes active message; subsequent PATCH returns 404.
-	delReq, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL()+"/messages/"+postOut.MessageID, http.NoBody)
-	require.NoError(t, err)
-	resp, err = client.Do(delReq)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusNoContent, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-	_, active := srv.ActiveMessage("c1")
-	require.False(t, active)
-
-	patchDeleted, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+postOut.MessageID, bytes.NewBufferString(payload))
-	require.NoError(t, err)
-	resp, err = client.Do(patchDeleted)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusNotFound, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-
-	// Invalid JSON on PATCH returns 400; 429 on PATCH and DELETE return 429.
-	badPatch, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+postOut.MessageID, bytes.NewBufferString("{bad"))
-	require.NoError(t, err)
-	resp, err = client.Do(badPatch)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-
-	srv.SetRateLimit(0, 2)
-	rlPatch, err := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+postOut.MessageID, bytes.NewBufferString(payload))
-	require.NoError(t, err)
-	resp, err = client.Do(rlPatch)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-	require.Equal(t, "1", resp.Header.Get("Retry-After"))
-	require.NoError(t, resp.Body.Close())
-
-	rlDel, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, srv.URL()+"/messages/"+postOut.MessageID, http.NoBody)
-	require.NoError(t, err)
-	resp, err = client.Do(rlDel)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
-	require.NoError(t, resp.Body.Close())
-
-	// Reset releases an in-flight armed PATCH hold cleanly without cancellation and clears calls.
-	resetPost, err := client.Post(srv.URL()+"/messages", "application/json", bytes.NewBufferString(`{"card_id":"c-reset","tenant_id":"alpha","title":"T","body":"v1","version":1}`))
-	require.NoError(t, err)
-	var resetOut struct {
-		MessageID string `json:"message_id"`
-	}
-	require.NoError(t, json.NewDecoder(resetPost.Body).Decode(&resetOut))
-	require.NoError(t, resetPost.Body.Close())
-
-	enteredReset, releaseReset := srv.ArmPatchHold("c-reset")
-	defer releaseReset()
-	patchStatusCh := make(chan int, 1)
-	go func() {
-		req, rErr := http.NewRequestWithContext(t.Context(), http.MethodPatch, srv.URL()+"/messages/"+resetOut.MessageID, bytes.NewBufferString(`{"card_id":"c-reset","tenant_id":"alpha","title":"T","body":"v2","version":2}`))
-		if rErr != nil {
-			patchStatusCh <- 0
-			return
-		}
-		r, dErr := client.Do(req)
-		if dErr != nil {
-			patchStatusCh <- 0
-			return
-		}
-		code := r.StatusCode
-		if cErr := r.Body.Close(); cErr != nil {
-			patchStatusCh <- 0
-			return
-		}
-		patchStatusCh <- code
-	}()
-	<-enteredReset
-	srv.Reset()
-	require.Equal(t, http.StatusNotFound, <-patchStatusCh)
-	require.Empty(t, srv.CallsForCard("c1"))
 }
 
 func TestRealRuntimeOps_JetStreamPublishAndInspect(t *testing.T) {
@@ -766,6 +651,7 @@ func TestRealRuntimeOps_JetStreamPublishAndInspect(t *testing.T) {
 	require.Equal(t, jetstream.DiscardOld, snap.Discard)
 	require.Len(t, snap.Consumers, 1)
 	require.Equal(t, "renderer-alpha", snap.Consumers[0].Durable)
+	require.Equal(t, "cards.alpha.>", snap.Consumers[0].FilterSubject)
 
 	require.Error(t, ops.PublishWakeup(t.Context(), "nats://127.0.0.1:1", "cards.alpha.c1", nil))
 	_, err = ops.InspectStream(t.Context(), "nats://127.0.0.1:1")
@@ -779,9 +665,13 @@ func TestRealRuntimeOps_JetStreamPublishAndInspect(t *testing.T) {
 
 func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 	t.Parallel()
-	defaults := defaultSuiteDeps()
-	require.Positive(t, defaults.pollInterval)
-	require.Positive(t, defaults.convergeTimeout)
+	// Cover nil-deps defaultSuiteDeps wiring hermetically via an already-cancelled context (no subprocess spawned).
+	preCancelled, preCancel := context.WithCancel(t.Context())
+	preCancel()
+	nilDepsRep := RunSuite(preCancelled, SuiteConfig{WorkspaceDir: t.TempDir()})
+	require.False(t, nilDepsRep.Passed)
+	require.Len(t, nilDepsRep.Scenarios, 1)
+	require.Equal(t, "SETUP", nilDepsRep.Scenarios[0].ID)
 
 	var (
 		cmdDirs  []string
@@ -880,7 +770,7 @@ func TestRealRuntimeOps_BuildStartAndRace(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
 	_, _, err = ops.StartControlPlane(cancelCtx, "/fake/ws", cpBin, "postgres://db", "nats://n")
-	require.Error(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 
 	// Command and process failure paths.
 	failOps := realRuntimeOps{
@@ -937,11 +827,13 @@ func TestRunSuite_ControlPlaneErrorsFailAllScenarios(t *testing.T) {
 	require.ErrorContains(t, err, "status 500")
 
 	for _, fn := range []func(context.Context) (string, error){
-		h.runP1, h.runP2, h.runP3, h.runP4, h.runP5, h.runP6, h.runP7, h.runP8, h.runP9, h.runP10,
+		h.runP1, h.runP2, h.runP3, h.runP4, h.runP5, h.runP6, h.runP7, h.runP8, h.runP9,
 	} {
 		_, scErr := fn(t.Context())
-		require.Error(t, scErr)
+		require.ErrorContains(t, scErr, "status 500")
 	}
+	_, p10Err := h.runP10(t.Context())
+	require.ErrorContains(t, p10Err, "no stream")
 }
 
 func TestRunSuite_NoRendererConvergenceFails(t *testing.T) {
@@ -1045,11 +937,25 @@ func TestHarness_ScenarioAssertionFailures(t *testing.T) {
 	_, err := h.runP1(t.Context())
 	require.ErrorContains(t, err, "beta card did not converge")
 
-	// P1 cross-tenant bleed.
-	postMsg("p1-alpha", "beta", "alpha-v1", 1)
+	// P1 cross-tenant bleed via RendererTenant mismatch (payload tenant_id is alpha, but sent through beta's renderer URL).
+	h.chat.Reset()
+	bleedBody, err := json.Marshal(chatUpsertPayload{CardID: "p1-alpha", TenantID: "alpha", Title: "T", Body: "alpha-v1", Version: 1})
+	require.NoError(t, err)
+	bleedResp, err := h.chat.srv.Client().Post(h.chat.TenantURL("beta")+"/messages", "application/json", bytes.NewReader(bleedBody))
+	require.NoError(t, err)
+	require.NoError(t, bleedResp.Body.Close())
 	postMsg("p1-beta", "beta", "beta-v1", 1)
 	_, err = h.runP1(t.Context())
 	require.ErrorContains(t, err, "cross-tenant bleed")
+
+	// P2 Retry-After violation (immediate retry after 429).
+	h.chat.Reset()
+	h.chat.SetRateLimit(1, 1)
+	postMsg("p2-burst", "alpha", "burst-1", 1)
+	postMsg("p2-burst", "alpha", "burst-30", 30)
+	_, err = h.runP2(t.Context())
+	require.ErrorContains(t, err, "Retry-After")
+	h.chat.Reset()
 
 	// P2 too many downstream calls.
 	for i := 1; i <= 13; i++ {
@@ -1308,31 +1214,36 @@ func TestHarness_MidRenderAndDrainFailures(t *testing.T) {
 	require.ErrorContains(t, err, "p9 restart boom")
 	rt.startAlphaEr = nil
 	triggerPatch = nil
-
-	// Cancelled waitUntil returns false.
-	cancelCtx, cancel := context.WithCancel(t.Context())
-	cancel()
-	require.False(t, h.waitUntil(cancelCtx, time.Second, func() bool { return false }))
 }
 
 func TestOSProcessHandle_StopAndKill(t *testing.T) {
 	t.Parallel()
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	cancel()
-	badURLH := &harness{cpURL: "://bad"}
+	badURLH := &harness{cpURL: "://bad", deps: &suiteDeps{pollInterval: 2 * time.Millisecond}}
 	require.Error(t, badURLH.putCard(t.Context(), "c", "a", "t", "b", 1))
 	require.Error(t, waitForSignal(cancelCtx, make(chan struct{}), time.Second, "timeout"))
 	require.ErrorContains(t, waitForSignal(t.Context(), make(chan struct{}), 5*time.Millisecond, "signal timed out"), "signal timed out")
 	require.Error(t, sleepCtx(cancelCtx, time.Second))
 
+	// Cancelled waitUntil returns false even when cond would become true on a subsequent poll.
+	waitCalls := 0
+	require.False(t, badURLH.waitUntil(cancelCtx, time.Second, func() bool {
+		waitCalls++
+		return waitCalls > 1
+	}))
+	require.Equal(t, 1, waitCalls)
+
 	closedDone := make(chan struct{})
 	close(closedDone)
+	var gotSig os.Signal
 	osH := &osProcessHandle{
-		signal: func(os.Signal) error { return nil },
+		signal: func(sig os.Signal) error { gotSig = sig; return nil },
 		kill:   func() error { return nil },
 		done:   closedDone,
 	}
 	require.NoError(t, osH.Stop(t.Context()))
+	require.Equal(t, syscall.SIGTERM, gotSig)
 	require.NoError(t, osH.Kill())
 
 	errOSH := &osProcessHandle{
@@ -1345,12 +1256,21 @@ func TestOSProcessHandle_StopAndKill(t *testing.T) {
 	killQuiet(errOSH)
 
 	unclosed := make(chan struct{})
+	var timeoutSig os.Signal
+	killCalled := false
 	timeoutOSH := &osProcessHandle{
-		signal: func(os.Signal) error { return nil },
-		kill:   func() error { close(unclosed); return nil },
+		signal: func(sig os.Signal) error { timeoutSig = sig; return nil },
+		kill:   func() error { killCalled = true; close(unclosed); return nil },
 		done:   unclosed,
 	}
 	require.ErrorIs(t, timeoutOSH.Stop(cancelCtx), context.Canceled)
+	require.Equal(t, syscall.SIGTERM, timeoutSig)
+	require.True(t, killCalled)
+	select {
+	case <-unclosed:
+	default:
+		t.Fatal("expected kill escalation to close unclosed")
+	}
 
 	killQuiet(nil)
 	stopQuiet(t.Context(), nil)

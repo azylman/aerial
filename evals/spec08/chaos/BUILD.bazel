@@ -19,7 +19,10 @@ go_library(
 
 go_test(
     name = "chaos_test",
-    srcs = ["suite_test.go"],
+    srcs = [
+        "mock_chat_test.go",
+        "suite_test.go",
+    ],
     embed = [":chaos"],
     deps = [
         "@com_github_nats_io_nats_go//:go_default_library",
