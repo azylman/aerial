@@ -37,9 +37,7 @@ func (f *failingPublishBus) Publish(_ context.Context, _, _ string, _ any) error
 func mustMarshalJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal: %v", err)
-	}
+	require.NoError(t, err, "json.Marshal")
 	return b
 }
 
@@ -53,17 +51,13 @@ func doCardRequest(t *testing.T, mux *http.ServeMux, method, path string, body [
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != wantStatus {
-		t.Fatalf("%s %s status = %d, want %d; body=%s", method, path, rec.Code, wantStatus, rec.Body.String())
-	}
+	require.Equal(t, wantStatus, rec.Code, "%s %s status (body: %s)", method, path, rec.Body.String())
 }
 
 func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	t.Parallel()
 	database, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test db: %v", err)
-	}
+	require.NoError(t, err, "open test db")
 	t.Cleanup(func() { _ = database.Close() })
 
 	cardStore := cards.NewSQLStore(database)
@@ -87,9 +81,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 		pokeCh <- receivedPoke{subject: msg.Subject(), poke: poke}
 		return msg.Ack()
 	})
-	if err != nil {
-		t.Fatalf("subscribe memBus: %v", err)
-	}
+	require.NoError(t, err, "subscribe memBus")
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
 
 	wantSubject := cardwire.CardSyncSubject("aerial", "turn:abc")
@@ -97,14 +89,12 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 		t.Helper()
 		select {
 		case got := <-pokeCh:
-			if got.subject != wantSubject {
-				t.Fatalf("%s poke subject = %q, want %q", label, got.subject, wantSubject)
-			}
-			if got.poke.CardKey != "turn:abc" || got.poke.ChannelID != "123456" || got.poke.Source != wantSource {
-				t.Fatalf("%s poke = %+v, want (card_key=turn:abc, channel_id=123456, source=%q)", label, got.poke, wantSource)
-			}
+			require.Equal(t, wantSubject, got.subject, "%s poke subject", label)
+			require.Equal(t, "turn:abc", got.poke.CardKey, "%s poke card_key", label)
+			require.Equal(t, "123456", got.poke.ChannelID, "%s poke channel_id", label)
+			require.Equal(t, wantSource, got.poke.Source, "%s poke source", label)
 		case <-time.After(2 * time.Second):
-			t.Fatalf("%s timed out waiting for CardSyncPoke", label)
+			require.FailNow(t, label+" timed out waiting for CardSyncPoke")
 		}
 	}
 
@@ -141,15 +131,14 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	expectPoke("POST sink", "")
 
 	bundle, err := cardStore.GetCardWithSteps(context.Background(), "turn:abc")
-	if err != nil {
-		t.Fatalf("GetCardWithSteps: %v", err)
-	}
-	if bundle.Card.Header != "### Turn Card" || bundle.Card.ChannelID != "123456" || bundle.Card.SinkRequestedSeq != 1 {
-		t.Fatalf("stored card = %+v, want header=### Turn Card channel=123456 sink_seq=1", bundle.Card)
-	}
-	if len(bundle.Steps) != 2 || bundle.Steps[0].StepKey != "prep:0" || bundle.Steps[1].StepKey != "chunk:c1" || bundle.Steps[1].ProseLine != "Running tests" {
-		t.Fatalf("stored steps = %+v, want prep:0 and chunk:c1 with prose_line=Running tests", bundle.Steps)
-	}
+	require.NoError(t, err, "GetCardWithSteps")
+	require.Equal(t, "### Turn Card", bundle.Card.Header, "stored card header")
+	require.Equal(t, "123456", bundle.Card.ChannelID, "stored card channel")
+	require.EqualValues(t, 1, bundle.Card.SinkRequestedSeq, "stored card sink_seq")
+	require.Len(t, bundle.Steps, 2, "stored steps")
+	require.Equal(t, "prep:0", bundle.Steps[0].StepKey, "stored steps[0]")
+	require.Equal(t, "chunk:c1", bundle.Steps[1].StepKey, "stored steps[1]")
+	require.Equal(t, "Running tests", bundle.Steps[1].ProseLine, "stored steps[1] prose_line")
 
 	// 5. Publish failure must return 503 Service Unavailable (zero fire-and-forget).
 	activeBus = &failingPublishBus{Bus: memBus, err: errors.New("nats down")}
@@ -179,16 +168,12 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(`{}`))
 		rec := httptest.NewRecorder()
 		nilMux.ServeHTTP(rec, req)
-		if rec.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s %s with nil store = %d, want 503", tc.method, tc.path, rec.Code)
-		}
+		assert.Equal(t, http.StatusServiceUnavailable, rec.Code, "%s %s with nil store", tc.method, tc.path)
 	}
 
 	// Real store with nil bus + bad JSON + validation errors + 404s.
 	database, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test db: %v", err)
-	}
+	require.NoError(t, err, "open test db")
 	t.Cleanup(func() { _ = database.Close() })
 	cardStore := cards.NewSQLStore(database)
 	mux := http.NewServeMux()
@@ -215,15 +200,11 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 		req := httptest.NewRequest(tc.method, tc.path, bytes.NewBufferString(tc.body))
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
-		if rec.Code != tc.want {
-			t.Errorf("%s %s (%s) = %d, want %d; body=%s", tc.method, tc.path, tc.body, rec.Code, tc.want, rec.Body.String())
-		}
+		assert.Equal(t, tc.want, rec.Code, "%s %s (%s) (body: %s)", tc.method, tc.path, tc.body, rec.Body.String())
 	}
 
 	// normalizeRoute covers /internal/cards/
-	if got := normalizeRoute("/internal/cards/turn:123"); got != "/internal/cards" {
-		t.Errorf("normalizeRoute = %q, want /internal/cards", got)
-	}
+	assert.Equal(t, "/internal/cards", normalizeRoute("/internal/cards/turn:123"), "normalizeRoute")
 
 	// startCardConsumer with a valid SQL-backed store and bus, but a nil *discordgo.Session,
 	// must NOT subscribe (guards against typed-nil DiscordClient interface).
@@ -236,9 +217,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	recBus.mu.Lock()
 	subsAfterNil := recBus.subCount
 	recBus.mu.Unlock()
-	if subsAfterNil != 0 {
-		t.Fatalf("subCount with nil discord session = %d, want 0", subsAfterNil)
-	}
+	require.Equal(t, 0, subsAfterNil, "subCount with nil discord session")
 
 	// With a non-nil session, startCardConsumer subscribes once with agent-scoped wildcard/durable and stop() unsubscribes once.
 	stopLive := startCardConsumer(ctx, dbStore, recBus, &discordgo.Session{}, "miorine")
@@ -247,19 +226,14 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	lastSubj := recBus.lastSubject
 	lastDur := recBus.lastDurable
 	recBus.mu.Unlock()
-	if subsAfterLive != 1 {
-		t.Fatalf("subCount with live session = %d, want 1", subsAfterLive)
-	}
-	if lastSubj != cardwire.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
-		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, cardwire.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
-	}
+	require.Equal(t, 1, subsAfterLive, "subCount with live session")
+	require.Equal(t, cardwire.CardSyncWildcard("miorine"), lastSubj, "startCardConsumer subject")
+	require.Equal(t, cards.ConsumerNameForAgent("miorine"), lastDur, "startCardConsumer durable")
 	stopLive()
 	recBus.mu.Lock()
 	unsubsAfterStop := recBus.unsubCount
 	recBus.mu.Unlock()
-	if unsubsAfterStop != 1 {
-		t.Fatalf("unsubCount after stop() = %d, want 1", unsubsAfterStop)
-	}
+	require.Equal(t, 1, unsubsAfterStop, "unsubCount after stop()")
 }
 
 type recordingSubscribeSub struct {

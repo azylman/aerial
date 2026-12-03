@@ -3,6 +3,8 @@ package guard
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestNewTraceAnnouncement(t *testing.T) {
@@ -30,9 +32,8 @@ func TestNewTraceAnnouncement(t *testing.T) {
 			}
 			payload := Payload{ConversationID: "conv-1", ToolCall: ToolCall{Name: toolName, Args: json.RawMessage(tc.args)}}
 			got, ok := NewTraceAnnouncement(payload, "d1")
-			if got != tc.want || ok != tc.wantOK {
-				t.Errorf("NewTraceAnnouncement = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
-			}
+			assert.Equal(t, tc.want, got, "NewTraceAnnouncement announcement")
+			assert.Equal(t, tc.wantOK, ok, "NewTraceAnnouncement ok")
 		})
 	}
 }

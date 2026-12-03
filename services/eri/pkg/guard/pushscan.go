@@ -7,7 +7,6 @@ import (
 	"crypto/sha1" //nolint:gosec // git object IDs are SHA-1 by protocol, not a security primitive here.
 	"encoding/binary"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -16,6 +15,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -146,7 +147,7 @@ func ParseReceivePackRequest(body []byte) (*ReceivePackRequest, error) {
 		}
 		parts := strings.SplitN(line, " ", 3)
 		if len(parts) != 3 {
-			return nil, fmt.Errorf("malformed receive-pack command %q", line)
+			return nil, oops.In(errDomain).Errorf("malformed receive-pack command %q", line)
 		}
 		req.Commands = append(req.Commands, RefCommand{Old: parts[0], New: parts[1], Ref: parts[2]})
 	}
@@ -168,17 +169,17 @@ func ParseReceivePackRequest(body []byte) (*ReceivePackRequest, error) {
 
 func readPktLine(body []byte, pos int) (line string, next int, flush bool, err error) {
 	if pos+4 > len(body) {
-		return "", pos, false, errors.New("truncated pkt-line header")
+		return "", pos, false, oops.In(errDomain).New("truncated pkt-line header")
 	}
 	n, err := strconv.ParseUint(string(body[pos:pos+4]), 16, 16)
 	if err != nil {
-		return "", pos, false, fmt.Errorf("invalid pkt-line length: %w", err)
+		return "", pos, false, oops.In(errDomain).Wrapf(err, "invalid pkt-line length")
 	}
 	if n == 0 {
 		return "", pos + 4, true, nil
 	}
 	if n < 4 || pos+int(n) > len(body) {
-		return "", pos, false, fmt.Errorf("pkt-line length %d out of range", n)
+		return "", pos, false, oops.In(errDomain).Errorf("pkt-line length %d out of range", n)
 	}
 	return string(body[pos+4 : pos+int(n)]), pos + int(n), false, nil
 }
@@ -198,14 +199,14 @@ func parsePack(pack []byte) ([]packObject, error) {
 		return nil, nil
 	}
 	if len(pack) < 12 || string(pack[:4]) != "PACK" {
-		return nil, errors.New("missing PACK header")
+		return nil, oops.In(errDomain).New("missing PACK header")
 	}
 	if v := binary.BigEndian.Uint32(pack[4:8]); v != 2 && v != 3 {
-		return nil, fmt.Errorf("unsupported pack version %d", v)
+		return nil, oops.In(errDomain).Errorf("unsupported pack version %d", v)
 	}
 	count := binary.BigEndian.Uint32(pack[8:12])
 	if count > maxPackObjects {
-		return nil, fmt.Errorf("pack declares %d objects (limit %d)", count, maxPackObjects)
+		return nil, oops.In(errDomain).Errorf("pack declares %d objects (limit %d)", count, maxPackObjects)
 	}
 	r := bytes.NewReader(pack)
 	if _, err := r.Seek(12, io.SeekStart); err != nil {
@@ -220,7 +221,7 @@ func parsePack(pack []byte) ([]packObject, error) {
 		}
 		inflated += int64(len(obj.data))
 		if inflated > maxInflatedPackBytes {
-			return nil, errors.New("pack inflates past the scan limit")
+			return nil, oops.In(errDomain).New("pack inflates past the scan limit")
 		}
 		objs = append(objs, obj)
 	}
@@ -231,30 +232,30 @@ func readPackObject(r *bytes.Reader, packLen int64) (packObject, error) {
 	offset := packLen - int64(r.Len())
 	c, err := r.ReadByte()
 	if err != nil {
-		return packObject{}, fmt.Errorf("read object header: %w", err)
+		return packObject{}, oops.In(errDomain).Wrapf(err, "read object header")
 	}
 	obj := packObject{offset: offset, kind: int(c>>4) & 7}
 	size := uint64(c & 0x0f)
 	shift := uint(4)
 	for c&0x80 != 0 {
 		if c, err = r.ReadByte(); err != nil {
-			return packObject{}, fmt.Errorf("read object size: %w", err)
+			return packObject{}, oops.In(errDomain).Wrapf(err, "read object size")
 		}
 		size |= uint64(c&0x7f) << shift
 		shift += 7
 		if shift > 63 {
-			return packObject{}, errors.New("object size overflow")
+			return packObject{}, oops.In(errDomain).New("object size overflow")
 		}
 	}
 	if baseErr := readDeltaBase(r, &obj); baseErr != nil {
 		return packObject{}, baseErr
 	}
 	if size > maxInflatedPackBytes {
-		return packObject{}, fmt.Errorf("object at offset %d declares %d bytes", offset, size)
+		return packObject{}, oops.In(errDomain).Errorf("object at offset %d declares %d bytes", offset, size)
 	}
 	data, err := inflateObject(r, size)
 	if err != nil {
-		return packObject{}, fmt.Errorf("inflate object at offset %d: %w", offset, err)
+		return packObject{}, oops.In(errDomain).Wrapf(err, "inflate object at offset %d", offset)
 	}
 	obj.data = data
 	if name := literalTypeName(obj.kind); name != "" {
@@ -268,28 +269,28 @@ func readDeltaBase(r *bytes.Reader, obj *packObject) error {
 	case packOfsDelta:
 		c, err := r.ReadByte()
 		if err != nil {
-			return fmt.Errorf("read delta offset: %w", err)
+			return oops.In(errDomain).Wrapf(err, "read delta offset")
 		}
 		off := int64(c & 0x7f)
 		for c&0x80 != 0 {
 			if c, err = r.ReadByte(); err != nil {
-				return fmt.Errorf("read delta offset: %w", err)
+				return oops.In(errDomain).Wrapf(err, "read delta offset")
 			}
 			off = ((off + 1) << 7) | int64(c&0x7f)
 		}
 		obj.baseOffset = obj.offset - off
 		if off <= 0 || obj.baseOffset < 12 {
-			return fmt.Errorf("invalid delta base offset at %d", obj.offset)
+			return oops.In(errDomain).Errorf("invalid delta base offset at %d", obj.offset)
 		}
 	case packRefDelta:
 		var sha [20]byte
 		if _, err := io.ReadFull(r, sha[:]); err != nil {
-			return fmt.Errorf("read delta base id: %w", err)
+			return oops.In(errDomain).Wrapf(err, "read delta base id")
 		}
 		obj.baseSHA = hex.EncodeToString(sha[:])
 	case packCommit, packTree, packBlob, packTag:
 	default:
-		return fmt.Errorf("unknown pack object type %d at offset %d", obj.kind, obj.offset)
+		return oops.In(errDomain).Errorf("unknown pack object type %d at offset %d", obj.kind, obj.offset)
 	}
 	return nil
 }
@@ -307,7 +308,7 @@ func inflateObject(r *bytes.Reader, size uint64) ([]byte, error) {
 		return nil, err
 	}
 	if uint64(len(data)) != size {
-		return nil, fmt.Errorf("inflated %d bytes, header declared %d", len(data), size)
+		return nil, oops.In(errDomain).Errorf("inflated %d bytes, header declared %d", len(data), size)
 	}
 	return data, nil
 }
@@ -353,17 +354,17 @@ func deltaInsertRuns(delta []byte) ([][]byte, error) {
 			}
 			pos += bitsSet(op & 0x7f)
 		case op == 0:
-			return nil, errors.New("reserved delta opcode 0")
+			return nil, oops.In(errDomain).New("reserved delta opcode 0")
 		default:
 			if pos+int(op) > len(delta) {
-				return nil, errors.New("truncated delta insert")
+				return nil, oops.In(errDomain).New("truncated delta insert")
 			}
 			cur = append(cur, delta[pos:pos+int(op)]...)
 			pos += int(op)
 		}
 	}
 	if pos > len(delta) {
-		return nil, errors.New("truncated delta copy")
+		return nil, oops.In(errDomain).New("truncated delta copy")
 	}
 	if len(cur) > 0 {
 		runs = append(runs, cur)
@@ -384,7 +385,7 @@ func readDeltaVarint(delta []byte, pos int) (uint64, int, error) {
 	shift := uint(0)
 	for {
 		if pos >= len(delta) || shift > 63 {
-			return 0, pos, errors.New("truncated delta size")
+			return 0, pos, oops.In(errDomain).New("truncated delta size")
 		}
 		c := delta[pos]
 		pos++
@@ -412,14 +413,14 @@ func applyDelta(base, delta []byte) ([]byte, error) {
 		return nil, err
 	}
 	if baseSize != uint64(len(base)) {
-		return nil, fmt.Errorf("delta base size %d, have %d", baseSize, len(base))
+		return nil, oops.In(errDomain).Errorf("delta base size %d, have %d", baseSize, len(base))
 	}
 	resultSize, pos, err := readDeltaVarint(delta, pos)
 	if err != nil {
 		return nil, err
 	}
 	if resultSize > maxInflatedPackBytes {
-		return nil, errors.New("delta result too large")
+		return nil, oops.In(errDomain).New("delta result too large")
 	}
 	out := make([]byte, 0, resultSize)
 	for pos < len(delta) {
@@ -427,7 +428,7 @@ func applyDelta(base, delta []byte) ([]byte, error) {
 		pos++
 		if op&0x80 == 0 {
 			if op == 0 || pos+int(op) > len(delta) {
-				return nil, errors.New("invalid delta insert")
+				return nil, oops.In(errDomain).New("invalid delta insert")
 			}
 			out = append(out, delta[pos:pos+int(op)]...)
 			pos += int(op)
@@ -438,12 +439,12 @@ func applyDelta(base, delta []byte) ([]byte, error) {
 			return nil, err
 		}
 		if off+size > uint64(len(base)) {
-			return nil, errors.New("delta copy out of range")
+			return nil, oops.In(errDomain).New("delta copy out of range")
 		}
 		out = append(out, base[off:off+size]...)
 	}
 	if uint64(len(out)) != resultSize {
-		return nil, fmt.Errorf("delta produced %d bytes, want %d", len(out), resultSize)
+		return nil, oops.In(errDomain).Errorf("delta produced %d bytes, want %d", len(out), resultSize)
 	}
 	return out, nil
 }
@@ -454,7 +455,7 @@ func readCopyOp(delta []byte, pos int, op byte) (off, size uint64, next int, err
 			continue
 		}
 		if pos >= len(delta) {
-			return 0, 0, pos, errors.New("truncated delta copy")
+			return 0, 0, pos, oops.In(errDomain).New("truncated delta copy")
 		}
 		if i < 4 {
 			off |= uint64(delta[pos]) << (8 * i)
@@ -531,7 +532,7 @@ func parseTree(data []byte) ([]treeEntry, error) {
 		sp := bytes.IndexByte(data, ' ')
 		nul := bytes.IndexByte(data, 0)
 		if sp < 0 || nul < sp || nul+21 > len(data) {
-			return nil, errors.New("malformed tree object")
+			return nil, oops.In(errDomain).New("malformed tree object")
 		}
 		entries = append(entries, treeEntry{
 			mode: string(data[:sp]),
@@ -560,7 +561,7 @@ func scanObjectRaw(i int, obj packObject, rules []PatternRule) ([]pushHit, error
 	if obj.kind == packOfsDelta || obj.kind == packRefDelta {
 		runs, err := deltaInsertRuns(obj.data)
 		if err != nil {
-			return nil, fmt.Errorf("delta at offset %d: %w", obj.offset, err)
+			return nil, oops.In(errDomain).Wrapf(err, "delta at offset %d", obj.offset)
 		}
 		var hits []pushHit
 		for _, run := range runs {
@@ -654,7 +655,7 @@ func hasHygieneCandidates(objs []packObject) bool {
 func ScanReceivePackContext(ctx context.Context, body io.Reader, policy PushScanPolicy, fetch ObjectFetcher) ([]Violation, error) {
 	raw, err := io.ReadAll(body)
 	if err != nil {
-		return nil, fmt.Errorf("read receive-pack body: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "read receive-pack body")
 	}
 	req, err := ParseReceivePackRequest(raw)
 	if err != nil {
@@ -771,7 +772,7 @@ func (r *packResolver) resolve(i, depth int) (resolvedObject, error) {
 		return ro, nil
 	}
 	if r.inProgress[i] || depth > maxDeltaDepth {
-		return resolvedObject{}, errors.New("delta chain too deep or cyclic")
+		return resolvedObject{}, oops.In(errDomain).New("delta chain too deep or cyclic")
 	}
 	r.inProgress[i] = true
 	defer delete(r.inProgress, i)
@@ -794,7 +795,7 @@ func (r *packResolver) deltaBase(obj packObject, depth int) (resolvedObject, err
 	if obj.kind == packOfsDelta {
 		j, ok := r.byOffset[obj.baseOffset]
 		if !ok {
-			return resolvedObject{}, fmt.Errorf("no object at delta base offset %d", obj.baseOffset)
+			return resolvedObject{}, oops.In(errDomain).Errorf("no object at delta base offset %d", obj.baseOffset)
 		}
 		return r.resolve(j, depth+1)
 	}
@@ -820,11 +821,11 @@ func (r *packResolver) fetchExternal(sha string) (resolvedObject, error) {
 		return ro, nil
 	}
 	if r.fetch == nil {
-		return resolvedObject{}, errors.New("no object fetcher for external delta base")
+		return resolvedObject{}, oops.In(errDomain).New("no object fetcher for external delta base")
 	}
 	typ, data, err := r.fetch.Fetch(r.ctx, r.policy.Owner, r.policy.Repo, sha)
 	if err != nil {
-		return resolvedObject{}, fmt.Errorf("fetch delta base %s: %w", sha, err)
+		return resolvedObject{}, oops.In(errDomain).Wrapf(err, "fetch delta base %s", sha)
 	}
 	ro := resolvedObject{typ: typ, data: data, sha: sha}
 	r.external[sha] = ro

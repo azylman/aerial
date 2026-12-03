@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+const errDomain = "eri.guard"
+
 // Tool names the guards inspect.
 const (
 	toolBash               = "bash"

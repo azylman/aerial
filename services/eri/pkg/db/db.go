@@ -3,13 +3,13 @@ package db
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"io"
 	"strings"
 	"time"
 
 	// Register pgx stdlib driver for database/sql.
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -20,14 +20,14 @@ import (
 // New establishes a database connection pool using the DatabaseURL from cfg.
 func New(cfg *config.Config) (*sql.DB, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("db: config cannot be nil")
+		return nil, oops.In(errDomain).New("db: config cannot be nil")
 	}
 	cur := cfg.Current()
 	if cur == nil {
-		return nil, fmt.Errorf("db: config snapshot is nil")
+		return nil, oops.In(errDomain).New("db: config snapshot is nil")
 	}
 	if strings.TrimSpace(cur.DatabaseURL) == "" {
-		return nil, fmt.Errorf("db: database URL cannot be empty")
+		return nil, oops.In(errDomain).New("db: database URL cannot be empty")
 	}
 	return Open(cur.DatabaseURL)
 }
@@ -36,14 +36,14 @@ func New(cfg *config.Config) (*sql.DB, error) {
 func Open(dsn string) (*sql.DB, error) {
 	dsn = strings.TrimSpace(dsn)
 	if dsn == "" {
-		return nil, fmt.Errorf("database_url is required (PostgreSQL DSN expected)")
+		return nil, oops.In(errDomain).New("database_url is required (PostgreSQL DSN expected)")
 	}
 	if !strings.HasPrefix(dsn, "postgres://") && !strings.HasPrefix(dsn, "postgresql://") {
-		return nil, fmt.Errorf("unsupported database DSN scheme in %q: only postgres:// and postgresql:// are supported in production", dsn)
+		return nil, oops.In(errDomain).Errorf("unsupported database DSN scheme in %q: only postgres:// and postgresql:// are supported in production", dsn)
 	}
 	db, err := pgutil.OpenTracedPgxDB(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open postgres database: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to open postgres database")
 	}
 	db.SetMaxOpenConns(25)
 	db.SetMaxIdleConns(5)
@@ -52,7 +52,7 @@ func Open(dsn string) (*sql.DB, error) {
 	defer cancel()
 	if err := db.PingContext(ctx); err != nil {
 		closeWarn(db, "database on ping failure")
-		return nil, fmt.Errorf("failed to ping postgres database: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to ping postgres database")
 	}
 	metrics.RegisterDBStats(db)
 	return db, nil

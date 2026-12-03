@@ -9,6 +9,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
@@ -36,30 +39,18 @@ type capturedProxyReq struct {
 
 func assertProxiedRequest(t *testing.T, tc proxyTestCase, captured []capturedProxyReq) {
 	t.Helper()
-	if len(captured) == 0 {
-		t.Fatalf("expected request to be proxied to upstream, but upstream received 0 requests")
-	}
+	require.NotEmpty(t, captured, "expected request to be proxied to upstream, but upstream received 0 requests")
 	for i := range captured {
-		if len(captured) <= i {
-			t.Fatalf("guard failed: captured index out of bounds: len=%d, i=%d", len(captured), i)
-		}
+		require.Greater(t, len(captured), i, "guard failed: captured index out of bounds")
 		req := captured[i]
-		if req.path != tc.expectedUpstream {
-			t.Errorf("expected upstream path %q, got %q", tc.expectedUpstream, req.path)
-		}
-		if req.query != tc.expectedQuery {
-			t.Errorf("expected upstream query %q, got %q", tc.expectedQuery, req.query)
-		}
-		if req.headers.Get("X-Custom-Header") != "proxy-test-val" {
-			t.Errorf("expected X-Custom-Header to be forwarded, got %q", req.headers.Get("X-Custom-Header"))
-		}
-		if gotAuth := req.headers.Get("Authorization"); gotAuth == "Bearer secret-token" || gotAuth == "" {
-			t.Errorf("expected caller Authorization header to be replaced with SA bearer token, got %q", gotAuth)
-		}
+		assert.Equal(t, tc.expectedUpstream, req.path, "expected upstream path %q", tc.expectedUpstream)
+		assert.Equal(t, tc.expectedQuery, req.query, "expected upstream query %q", tc.expectedQuery)
+		assert.Equal(t, "proxy-test-val", req.headers.Get("X-Custom-Header"), "expected X-Custom-Header to be forwarded")
+		gotAuth := req.headers.Get("Authorization")
+		assert.NotEqual(t, "Bearer secret-token", gotAuth, "expected caller Authorization header to be replaced with SA bearer token")
+		assert.NotEmpty(t, gotAuth, "expected caller Authorization header to be replaced with SA bearer token")
 		for _, stripped := range []string{"Proxy-Authorization", "Cookie", "Set-Cookie", "X-Api-Key"} {
-			if req.headers.Get(stripped) != "" {
-				t.Errorf("expected %s header to be stripped, got %q", stripped, req.headers.Get(stripped))
-			}
+			assert.Empty(t, req.headers.Get(stripped), "expected %s header to be stripped", stripped)
 		}
 	}
 }
@@ -67,12 +58,8 @@ func assertProxiedRequest(t *testing.T, tc proxyTestCase, captured []capturedPro
 func assertBadGatewayError(t *testing.T, body []byte) {
 	t.Helper()
 	var errResp map[string]string
-	if err := json.Unmarshal(body, &errResp); err != nil {
-		t.Fatalf("expected JSON error response, got error: %v", err)
-	}
-	if !strings.Contains(errResp["error"], "Upstream proxy error") {
-		t.Errorf("expected error message to contain 'Upstream proxy error', got: %v", errResp["error"])
-	}
+	require.NoError(t, json.Unmarshal(body, &errResp), "expected JSON error response")
+	assert.Contains(t, errResp["error"], "Upstream proxy error", "expected error message to contain 'Upstream proxy error'")
 }
 
 func executeProxyTest(t *testing.T, tc proxyTestCase) {
@@ -124,9 +111,7 @@ func executeProxyTest(t *testing.T, tc proxyTestCase) {
 
 	mux.ServeHTTP(rec, req)
 
-	if rec.Code != tc.expectedStatus {
-		t.Fatalf("expected status %d, got %d (body: %s)", tc.expectedStatus, rec.Code, rec.Body.String())
-	}
+	require.Equal(t, tc.expectedStatus, rec.Code, "expected status %d (body: %s)", tc.expectedStatus, rec.Body.String())
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -137,9 +122,7 @@ func executeProxyTest(t *testing.T, tc proxyTestCase) {
 	case strings.HasPrefix(targetIndexerURL, "http://127.0.0.1:0"):
 		assertBadGatewayError(t, rec.Body.Bytes())
 	default:
-		if len(captured) > 0 {
-			t.Fatalf("expected request to NOT be proxied, but upstream received %d requests", len(captured))
-		}
+		require.Empty(t, captured, "expected request to NOT be proxied")
 	}
 }
 
@@ -397,9 +380,7 @@ func TestResolveTranscriptsIndexerURL(t *testing.T) {
 			}
 
 			got := resolveTranscriptsIndexerURL(cfg, pool)
-			if got != tc.expectedURL {
-				t.Errorf("expected URL %q, got %q", tc.expectedURL, got)
-			}
+			assert.Equal(t, tc.expectedURL, got, "expected URL %q", tc.expectedURL)
 		})
 	}
 }

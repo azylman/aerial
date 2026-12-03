@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -248,20 +250,14 @@ func TestScanReceivePack(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := ScanReceivePackContext(context.Background(), bytes.NewReader(tc.body), tc.policy, tc.fetch)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err, "unexpected error")
 			for i := range got {
 				got[i].Pattern = ""
 			}
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Fatalf("violations = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "violations")
 		})
 	}
 }
@@ -433,16 +429,14 @@ func TestParseReceivePackRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, err := ParseReceivePackRequest([]byte(tc.body))
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err, "unexpected error")
 			refs := make([]string, len(req.Commands))
 			for i, c := range req.Commands {
 				refs[i] = c.Ref
 			}
-			if strings.Join(refs, ",") != tc.wantRefs || strings.Join(req.Capabilities, ",") != tc.wantCaps || string(req.Pack) != tc.wantPack {
-				t.Fatalf("got refs=%v caps=%v pack=%q", refs, req.Capabilities, req.Pack)
-			}
+			require.Equal(t, tc.wantRefs, strings.Join(refs, ","), "refs")
+			require.Equal(t, tc.wantCaps, strings.Join(req.Capabilities, ","), "caps")
+			require.Equal(t, tc.wantPack, string(req.Pack), "pack")
 		})
 	}
 }
@@ -477,9 +471,7 @@ func TestScanPayload(t *testing.T) {
 			for i := range got {
 				got[i].Pattern = ""
 			}
-			if fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Fatalf("violations = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "violations")
 		})
 	}
 }
@@ -508,12 +500,12 @@ func TestApplyDelta(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := applyDelta([]byte(tc.base), tc.delta)
-			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
 			}
-			if string(got) != tc.want {
-				t.Fatalf("got %d bytes, want %d", len(got), len(tc.want))
-			}
+			require.Equal(t, tc.want, string(got))
 		})
 	}
 }
@@ -534,12 +526,12 @@ func TestDeltaInsertRuns(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			runs, err := deltaInsertRuns(tc.delta)
-			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
 			}
-			if tc.wantErr == "" && fmt.Sprintf("%s", runs) != tc.want {
-				t.Fatalf("runs = %s, want %s", runs, tc.want)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, fmt.Sprintf("%s", runs), "runs")
 		})
 	}
 }
@@ -557,9 +549,7 @@ func TestTreeNames(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := treeNames([]byte(tc.data)); got != tc.want {
-				t.Fatalf("treeNames = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, treeNames([]byte(tc.data)), "treeNames")
 		})
 	}
 }
@@ -577,9 +567,7 @@ func TestIsZeroOID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isZeroOID(tc.oid); got != tc.want {
-				t.Fatalf("isZeroOID(%q) = %v, want %v", tc.oid, got, tc.want)
-			}
+			require.Equal(t, tc.want, isZeroOID(tc.oid), "isZeroOID(%q)", tc.oid)
 		})
 	}
 }

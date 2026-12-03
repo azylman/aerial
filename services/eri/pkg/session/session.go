@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // DefaultMinSessionTurns defines the engine-wide minimum turns before eligible for routine session rotation.
@@ -870,7 +872,7 @@ func getLastStepIndex(filePath string) (int, error) {
 		return -1, err
 	}
 	if fi.IsDir() {
-		return -1, fmt.Errorf("path %s is a directory, not a file", filePath)
+		return -1, oops.In(errDomain).Errorf("path %s is a directory, not a file", filePath)
 	}
 	if fi.Size() == 0 {
 		return -1, nil

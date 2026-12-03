@@ -3,13 +3,13 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
 	mcpclient "github.com/azylman/aerial/pkg/mcpkit/client"
@@ -115,7 +115,7 @@ func (d *DefaultDispatcher) Prime(ctx context.Context) error {
 // just-in-time tool discovery if the route has not yet been primed.
 func (d *DefaultDispatcher) Execute(ctx context.Context, name string, args map[string]any) (string, error) {
 	if !d.isAllowed(name) {
-		return "", fmt.Errorf("tool %q is not allowed", name)
+		return "", oops.In(errDomain).Errorf("tool %q is not allowed", name)
 	}
 
 	d.mu.RLock()
@@ -126,7 +126,7 @@ func (d *DefaultDispatcher) Execute(ctx context.Context, name string, args map[s
 		client = d.discoverTool(ctx, name)
 	}
 	if client == nil {
-		return "", fmt.Errorf("unknown tool %q", name)
+		return "", oops.In(errDomain).Errorf("unknown tool %q", name)
 	}
 	return client.CallTool(ctx, name, args)
 }

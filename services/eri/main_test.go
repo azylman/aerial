@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
 	"github.com/azylman/aerial/services/eri/internal/server"
@@ -41,17 +43,13 @@ func TestMainEntrypoint(t *testing.T) {
 
 	execMain := main
 	execMain()
-	if fatalMsg != "" {
-		t.Errorf("unexpected fatal message: %s", fatalMsg)
-	}
+	assert.Empty(t, fatalMsg, "unexpected fatal message")
 
 	runAppFn = func(context.Context, *config.Config, ...server.BrainAppOption) error {
 		return errors.New("startup failure")
 	}
 	execMain()
-	if fatalMsg != "Server failed: %v" {
-		t.Errorf("fatalf format = %q, want Server failed: %%v", fatalMsg)
-	}
+	assert.Equal(t, "Server failed: %v", fatalMsg, "fatalf format")
 }
 
 type runMainTestCase struct {
@@ -68,15 +66,9 @@ type runMainTestCase struct {
 func verifyHydratedConfig(t *testing.T, cfg *config.Config) {
 	t.Helper()
 	cur := cfg.Current()
-	if cur.GeminiHomeDir == "" {
-		t.Errorf("expected GeminiHomeDir to be hydrated")
-	}
-	if cur.DataDir == "" {
-		t.Errorf("expected DataDir to be hydrated")
-	}
-	if cur.Port != "8080" {
-		t.Errorf("expected Port 8080, got %q", cur.Port)
-	}
+	assert.NotEmpty(t, cur.GeminiHomeDir, "expected GeminiHomeDir to be hydrated")
+	assert.NotEmpty(t, cur.DataDir, "expected DataDir to be hydrated")
+	assert.Equal(t, "8080", cur.Port)
 }
 
 func assertRunMainCase(t *testing.T, tc runMainTestCase, tracingPath string) {
@@ -104,25 +96,21 @@ func assertRunMainCase(t *testing.T, tc runMainTestCase, tracingPath string) {
 	var capturedCfg *config.Config
 	runApp := func(c context.Context, cfg *config.Config, opts ...server.BrainAppOption) error {
 		capturedCfg = cfg
-		if tc.cancelCtx && c.Err() == nil {
-			t.Errorf("expected canceled context inside runApp")
+		if tc.cancelCtx {
+			assert.Error(t, c.Err(), "expected canceled context inside runApp")
 		}
 		return tc.runAppErr
 	}
 
 	err := runMain(ctx, loadCfg, runApp, tracingPath)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error, got nil")
-		}
-		if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-			t.Errorf("got error %v, want %v", err, tc.wantErrIs)
+		require.Error(t, err)
+		if tc.wantErrIs != nil {
+			assert.ErrorIs(t, err, tc.wantErrIs)
 		}
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err)
 	if tc.wantHydrated && capturedCfg != nil {
 		verifyHydratedConfig(t, capturedCfg)
 	}

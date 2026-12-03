@@ -10,11 +10,14 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 )
+
+const errDomain = "eri.delivery"
 
 const MaxDiscordMessageLength = 2000
 
@@ -312,7 +315,7 @@ func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks [
 			Reference: ref,
 		}
 		if _, sendErr := s.ChannelMessageSendComplex(channelID, msg); sendErr != nil {
-			return fmt.Errorf("failed to send attachments: %w", sendErr)
+			return oops.In(errDomain).Wrapf(sendErr, "failed to send attachments")
 		}
 		return nil
 	}
@@ -332,7 +335,7 @@ func sendChunkedDiscordMessages(s *discordgo.Session, channelID string, chunks [
 		}
 
 		if _, sendErr := s.ChannelMessageSendComplex(channelID, msg); sendErr != nil {
-			return fmt.Errorf("failed to send message chunk %d: %w", i, sendErr)
+			return oops.In(errDomain).Wrapf(sendErr, "failed to send message chunk %d", i)
 		}
 	}
 	return nil
@@ -361,10 +364,10 @@ func SendMessageWithAttachments(s *discordgo.Session, channelID, text string, at
 	}()
 
 	if s == nil {
-		return fmt.Errorf("discord session is nil")
+		return oops.In(errDomain).Errorf("discord session is nil")
 	}
 	if channelID == "" {
-		return fmt.Errorf("channelID cannot be empty")
+		return oops.In(errDomain).Errorf("channelID cannot be empty")
 	}
 
 	text = RedactOutbound(text)
@@ -457,12 +460,12 @@ func findChannelViaREST(s *discordgo.Session, trimmed string) (string, bool) {
 // ResolveChannelByNameOrID resolves a channel name (e.g. "aerial-dev" or "#aerial-dev") or snowflake ID to a channel ID.
 func ResolveChannelByNameOrID(s *discordgo.Session, nameOrID string) (string, error) {
 	if s == nil {
-		return "", fmt.Errorf("discord session is nil")
+		return "", oops.In(errDomain).Errorf("discord session is nil")
 	}
 	trimmed := strings.TrimSpace(nameOrID)
 	trimmed = strings.TrimPrefix(trimmed, "#")
 	if trimmed == "" {
-		return "", fmt.Errorf("channel name or ID cannot be empty")
+		return "", oops.In(errDomain).Errorf("channel name or ID cannot be empty")
 	}
 
 	if discordutil.IsSnowflake(trimmed) {
@@ -477,17 +480,17 @@ func ResolveChannelByNameOrID(s *discordgo.Session, nameOrID string) (string, er
 		return id, nil
 	}
 
-	return "", fmt.Errorf("channel %q not found in any connected guild", nameOrID)
+	return "", oops.In(errDomain).Errorf("channel %q not found in any connected guild", nameOrID)
 }
 
 // SendSystemAlert resolves the target channel by name or ID and delivers an alert message formatted with markdown warnings.
 func SendSystemAlert(s *discordgo.Session, channelNameOrID, title, alertBody string) error {
 	if s == nil {
-		return fmt.Errorf("discord session is nil")
+		return oops.In(errDomain).Errorf("discord session is nil")
 	}
 	resolvedID, err := ResolveChannelByNameOrID(s, channelNameOrID)
 	if err != nil {
-		return fmt.Errorf("failed to resolve system alert channel %q: %w", channelNameOrID, err)
+		return oops.In(errDomain).Wrapf(err, "failed to resolve system alert channel %q", channelNameOrID)
 	}
 
 	formatted := fmt.Sprintf("⚠️ **Aerial System Alert: %s**\n\n%s", strings.TrimSpace(title), strings.TrimSpace(alertBody))
@@ -497,18 +500,18 @@ func SendSystemAlert(s *discordgo.Session, channelNameOrID, title, alertBody str
 // EditMessage edits an existing message in the specified channel or thread.
 func EditMessage(s *discordgo.Session, channelID, messageID, text string) error {
 	if s == nil {
-		return fmt.Errorf("discord session is nil")
+		return oops.In(errDomain).Errorf("discord session is nil")
 	}
 	if channelID == "" {
-		return fmt.Errorf("channelID cannot be empty")
+		return oops.In(errDomain).Errorf("channelID cannot be empty")
 	}
 	if messageID == "" {
-		return fmt.Errorf("messageID cannot be empty")
+		return oops.In(errDomain).Errorf("messageID cannot be empty")
 	}
 	text = RedactOutbound(text)
 	trimmed := strings.TrimSpace(FormatDiscordLatex(text))
 	if trimmed == "" {
-		return fmt.Errorf("text cannot be empty")
+		return oops.In(errDomain).Errorf("text cannot be empty")
 	}
 	if len([]rune(trimmed)) > MaxDiscordMessageLength {
 		trimmed = string([]rune(trimmed)[:MaxDiscordMessageLength])
@@ -524,10 +527,10 @@ func EditMessage(s *discordgo.Session, channelID, messageID, text string) error 
 // SendSingleMessage posts one redacted message without chunking and returns its message ID.
 func SendSingleMessage(s *discordgo.Session, channelID, text string) (string, error) {
 	if s == nil {
-		return "", fmt.Errorf("discord session is nil")
+		return "", oops.In(errDomain).Errorf("discord session is nil")
 	}
 	if channelID == "" {
-		return "", fmt.Errorf("channelID cannot be empty")
+		return "", oops.In(errDomain).Errorf("channelID cannot be empty")
 	}
 	msg, err := s.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{Content: RedactOutbound(text), Flags: discordgo.MessageFlagsSuppressEmbeds})
 	if err != nil {
@@ -539,7 +542,7 @@ func SendSingleMessage(s *discordgo.Session, channelID, text string) (string, er
 // StartMessageThread creates a thread anchored on messageID with a redacted title.
 func StartMessageThread(s *discordgo.Session, channelID, messageID, title string) (*discordgo.Channel, error) {
 	if s == nil {
-		return nil, fmt.Errorf("discord session is nil")
+		return nil, oops.In(errDomain).Errorf("discord session is nil")
 	}
 	return s.MessageThreadStart(channelID, messageID, RedactOutbound(title), 1440)
 }
@@ -547,7 +550,7 @@ func StartMessageThread(s *discordgo.Session, channelID, messageID, title string
 // StartThread creates a standalone public thread in channelID with a redacted title.
 func StartThread(s *discordgo.Session, channelID, title string) (*discordgo.Channel, error) {
 	if s == nil {
-		return nil, fmt.Errorf("discord session is nil")
+		return nil, oops.In(errDomain).Errorf("discord session is nil")
 	}
 	return s.ThreadStart(channelID, RedactOutbound(title), discordgo.ChannelTypeGuildPublicThread, 1440)
 }
@@ -555,13 +558,13 @@ func StartThread(s *discordgo.Session, channelID, title string) (*discordgo.Chan
 // DeleteMessage deletes an existing message in the specified channel or thread.
 func DeleteMessage(s *discordgo.Session, channelID, messageID string) error {
 	if s == nil {
-		return fmt.Errorf("discord session is nil")
+		return oops.In(errDomain).Errorf("discord session is nil")
 	}
 	if channelID == "" {
-		return fmt.Errorf("channelID cannot be empty")
+		return oops.In(errDomain).Errorf("channelID cannot be empty")
 	}
 	if messageID == "" {
-		return fmt.Errorf("messageID cannot be empty")
+		return oops.In(errDomain).Errorf("messageID cannot be empty")
 	}
 
 	return s.ChannelMessageDelete(channelID, messageID)

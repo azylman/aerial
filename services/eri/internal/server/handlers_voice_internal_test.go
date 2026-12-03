@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/internal/restateclient"
@@ -93,14 +95,12 @@ func TestHandleVoiceAsk_Validation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			w := runHTTP(handler, tc.method, "/voice/ask", tc.body, "Accept", tc.accept)
-			if w.Code != tc.wantStatus {
-				t.Fatalf("got status %d, want %d (body: %s)", w.Code, tc.wantStatus, w.Body.String())
+			require.Equal(t, tc.wantStatus, w.Code, "response (body: %s)", w.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, w.Body.String(), tc.wantSubstr)
 			}
-			if tc.wantSubstr != "" && !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Errorf("expected substring %q in body, got: %s", tc.wantSubstr, w.Body.String())
-			}
-			if tc.method != http.MethodPost && w.Header().Get("Allow") != "POST" {
-				t.Errorf("expected Allow: POST header, got %q", w.Header().Get("Allow"))
+			if tc.method != http.MethodPost {
+				assert.Equal(t, "POST", w.Header().Get("Allow"), "expected Allow: POST header")
 			}
 		})
 	}
@@ -110,9 +110,7 @@ func TestHandleVoiceAsk_Validation(t *testing.T) {
 		reqSSE.Header.Set("Accept", "text/event-stream")
 		nonFlusher := &mockHTTPResponseWriter{}
 		handler(nonFlusher, reqSSE)
-		if nonFlusher.code != http.StatusInternalServerError {
-			t.Errorf("expected 500 for non-flusher SSE, got %d", nonFlusher.code)
-		}
+		assert.Equal(t, http.StatusInternalServerError, nonFlusher.code, "expected 500 for non-flusher SSE")
 	})
 }
 
@@ -122,18 +120,13 @@ func seedVoiceTestSession(t *testing.T, store *db.SQLStore, sessionID, seedSessi
 		return
 	}
 	threadKey := "voice-" + strings.TrimSpace(sessionID)
-	if err := store.SaveSessionID(context.Background(), threadKey, seedSession); err != nil {
-		t.Fatalf("SaveSessionID seed failed: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), threadKey, seedSession), "SaveSessionID seed failed")
 	for range seedTurnCount {
-		if _, err := store.IncrementSessionTurnCount(context.Background(), threadKey); err != nil {
-			t.Fatalf("IncrementSessionTurnCount seed failed: %v", err)
-		}
+		_, err := store.IncrementSessionTurnCount(context.Background(), threadKey)
+		require.NoError(t, err, "IncrementSessionTurnCount seed failed")
 	}
 	if rotateToSession != "" {
-		if err := store.RotateSessionID(context.Background(), threadKey, rotateToSession); err != nil {
-			t.Fatalf("RotateSessionID seed failed: %v", err)
-		}
+		require.NoError(t, store.RotateSessionID(context.Background(), threadKey, rotateToSession), "RotateSessionID seed failed")
 	}
 }
 
@@ -217,13 +210,11 @@ func TestPersistVoiceConversationID(t *testing.T) {
 			}
 			threadKey := "voice-" + strings.TrimSpace(tc.sessionID)
 			got, err := store.GetSessionID(context.Background(), threadKey)
-			if err != nil || got != tc.wantSession {
-				t.Fatalf("GetSessionID = %q, err = %v, want %q", got, err, tc.wantSession)
-			}
+			require.NoError(t, err, "GetSessionID")
+			require.Equal(t, tc.wantSession, got, "GetSessionID")
 			gotCount, err := store.GetSessionTurnCount(context.Background(), threadKey)
-			if err != nil || gotCount != tc.wantTurnCount {
-				t.Fatalf("GetSessionTurnCount = %d, err = %v, want %d", gotCount, err, tc.wantTurnCount)
-			}
+			require.NoError(t, err, "GetSessionTurnCount")
+			require.Equal(t, tc.wantTurnCount, gotCount, "GetSessionTurnCount")
 		})
 	}
 }
@@ -324,11 +315,9 @@ channels:
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Errorf("body %q does not contain wantSubstr %q", rec.Body.String(), tc.wantSubstr)
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body: %s)", rec.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantSubstr)
 			}
 		})
 	}
@@ -414,9 +403,7 @@ func TestHandleInternalDiscordInteraction(t *testing.T) {
 			pool := newTestWorkerPool(store)
 			if tc.hasPoolSession {
 				sess, err := discordgo.New("Bot fake-token")
-				if err != nil {
-					t.Fatalf("failed to create discord session: %v", err)
-				}
+				require.NoError(t, err, "failed to create discord session")
 				pool.SetDiscordSession(sess)
 			}
 			handler := handleInternalDiscordInteraction(store, pool)
@@ -429,11 +416,9 @@ func TestHandleInternalDiscordInteraction(t *testing.T) {
 			rec := httptest.NewRecorder()
 			handler(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Errorf("body %q does not contain wantSubstr %q", rec.Body.String(), tc.wantSubstr)
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body: %s)", rec.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantSubstr)
 			}
 		})
 	}
@@ -644,15 +629,9 @@ func TestStreamRestateVoiceEvents(t *testing.T) {
 			req := VoiceAskRequest{Prompt: "test buffered voice", NodeID: "kiosk-1"}
 			streamRestateVoiceEvents(ctx, nil, client, bus, req, "kiosk-1", onStatus, onSentence, emitSSE)
 
-			if strings.Join(statuses, ",") != strings.Join(tc.wantStatuses, ",") {
-				t.Fatalf("statuses = %+v, want %+v", statuses, tc.wantStatuses)
-			}
-			if strings.Join(sentences, ",") != strings.Join(tc.wantSentences, ",") {
-				t.Fatalf("sentences = %+v, want %+v", sentences, tc.wantSentences)
-			}
-			if strings.Join(sseEvents, ",") != strings.Join(tc.wantSSE, ",") {
-				t.Fatalf("sseEvents = %+v, want %+v", sseEvents, tc.wantSSE)
-			}
+			require.Equal(t, strings.Join(tc.wantStatuses, ","), strings.Join(statuses, ","), "statuses")
+			require.Equal(t, strings.Join(tc.wantSentences, ","), strings.Join(sentences, ","), "sentences")
+			require.Equal(t, strings.Join(tc.wantSSE, ","), strings.Join(sseEvents, ","), "sseEvents")
 		})
 	}
 }
@@ -660,9 +639,7 @@ func TestStreamRestateVoiceEvents(t *testing.T) {
 func TestResolveVoiceEventBus_NilPool(t *testing.T) {
 	t.Parallel()
 
-	if bus := resolveVoiceEventBus(nil); bus != nil {
-		t.Fatalf("resolveVoiceEventBus(nil) = %v, want nil", bus)
-	}
+	require.Nil(t, resolveVoiceEventBus(nil), "resolveVoiceEventBus(nil)")
 }
 
 func TestDrainVoiceEvents(t *testing.T) {
@@ -675,7 +652,5 @@ func TestDrainVoiceEvents(t *testing.T) {
 	drainVoiceEvents(ch, func(ev queue.VoiceStreamEvent) {
 		received = append(received, ev.Event)
 	})
-	if len(received) != 2 || received[0] != "sentence" || received[1] != "reply" {
-		t.Fatalf("unexpected drained events: %+v", received)
-	}
+	require.Equal(t, []string{"sentence", "reply"}, received, "unexpected drained events")
 }

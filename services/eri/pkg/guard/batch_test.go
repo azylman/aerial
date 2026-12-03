@@ -4,11 +4,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type batchHookInput struct {
@@ -55,27 +57,18 @@ func runCheckBatchStepCase(t *testing.T, tc checkBatchTestCase, now time.Time) {
 		}
 	}
 
-	if lastDec == nil {
-		t.Fatalf("no decisions returned")
+	require.NotNil(t, lastDec, "no decisions returned")
+	require.Equal(t, tc.wantLastDecision, lastDec.Decision, "decision (reason: %s)", lastDec.Reason)
+	if tc.wantReasonSubstr != "" {
+		require.Contains(t, lastDec.Reason, tc.wantReasonSubstr, "reason")
 	}
-	if lastDec.Decision != tc.wantLastDecision {
-		t.Fatalf("got decision=%q, want %q (reason: %s)", lastDec.Decision, tc.wantLastDecision, lastDec.Reason)
-	}
-	if tc.wantReasonSubstr != "" && !strings.Contains(lastDec.Reason, tc.wantReasonSubstr) {
-		t.Fatalf("expected reason containing %q, got %q", tc.wantReasonSubstr, lastDec.Reason)
-	}
-	if strings.Contains(lastDec.Reason, " -v ") {
-		t.Fatalf("unexpected -v recommendation in reason: %q", lastDec.Reason)
-	}
+	require.NotContains(t, lastDec.Reason, " -v ", "unexpected -v recommendation in reason")
 	gotOverwrite, _ := lastDec.Overwrite["CommandLine"].(string)
-	if gotOverwrite != tc.wantOverwriteCmd {
-		t.Fatalf("Overwrite[CommandLine] = %q, want %q", gotOverwrite, tc.wantOverwriteCmd)
-	}
+	require.Equal(t, tc.wantOverwriteCmd, gotOverwrite, "Overwrite[CommandLine]")
 	gotStart, _ := lastDec.Overwrite["StartLine"].(int)
 	gotEnd, _ := lastDec.Overwrite["EndLine"].(int)
-	if gotStart != tc.wantOverwriteStart || gotEnd != tc.wantOverwriteEnd {
-		t.Fatalf("Overwrite[StartLine,EndLine] = (%d, %d), want (%d, %d)", gotStart, gotEnd, tc.wantOverwriteStart, tc.wantOverwriteEnd)
-	}
+	require.Equal(t, tc.wantOverwriteStart, gotStart, "Overwrite[StartLine]")
+	require.Equal(t, tc.wantOverwriteEnd, gotEnd, "Overwrite[EndLine]")
 }
 
 func TestCheckBatchWithDir_RecoversCorruptState(t *testing.T) {
@@ -84,13 +77,9 @@ func TestCheckBatchWithDir_RecoversCorruptState(t *testing.T) {
 	dir := t.TempDir()
 	convID := "corrupted-session"
 	statePath := filepath.Join(dir, fmt.Sprintf("state-%s.json", sanitizeID(convID)))
-	if err := os.WriteFile(statePath, []byte("{invalid-json-data"), 0o600); err != nil {
-		t.Fatalf("failed to write corrupted state: %v", err)
-	}
+	require.NoError(t, os.WriteFile(statePath, []byte("{invalid-json-data"), 0o600), "failed to write corrupted state")
 	dec := CheckBatchWithDir(Payload{ConversationID: convID, StepIdx: 1, ToolCall: ToolCall{Name: "view_file"}}, ToolArgs{TargetFile: "/tmp/foo.txt"}, dir, now, mapEnv(nil))
-	if dec.Decision != DecisionAllow {
-		t.Fatalf("expected allow after corrupt state recovery, got: %v", dec)
-	}
+	require.Equal(t, DecisionAllow, dec.Decision, "expected allow after corrupt state recovery, got: %v", dec)
 }
 
 func TestCheckBatchWithDir_Concurrent(t *testing.T) {
@@ -103,9 +92,8 @@ func TestCheckBatchWithDir_Concurrent(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			p := Payload{ConversationID: "concurrent-session", StepIdx: idx + 1, ToolCall: ToolCall{Name: "view_file"}}
-			if d := CheckBatchWithDir(p, ToolArgs{TargetFile: fmt.Sprintf("/tmp/concurrent_%d.go", idx)}, dir, now, mapEnv(nil)); d == nil {
-				t.Errorf("got nil decision in concurrent call")
-			}
+			d := CheckBatchWithDir(p, ToolArgs{TargetFile: fmt.Sprintf("/tmp/concurrent_%d.go", idx)}, dir, now, mapEnv(nil))
+			assert.NotNil(t, d, "got nil decision in concurrent call")
 		}(i)
 	}
 	wg.Wait()
@@ -118,13 +106,11 @@ func TestCheckBatchWithDir_TruncatesRecords(t *testing.T) {
 	const session = "trunc-session"
 	for i := range 35 {
 		p := Payload{ConversationID: session, StepIdx: i + 1, ToolCall: ToolCall{Name: "run_command"}}
-		if d := CheckBatchWithDir(p, ToolArgs{CommandLine: fmt.Sprintf("echo rec-%d && true", i)}, dir, now, mapEnv(nil)); d.Decision != DecisionAllow {
-			t.Fatalf("call %d expected allow, got %v", i, d)
-		}
+		d := CheckBatchWithDir(p, ToolArgs{CommandLine: fmt.Sprintf("echo rec-%d && true", i)}, dir, now, mapEnv(nil))
+		require.Equal(t, DecisionAllow, d.Decision, "call %d expected allow, got %v", i, d)
 	}
-	if st := loadState(dir, session, now); len(st.Records) > DefaultMaxRecords {
-		t.Fatalf("records length = %d, want <= %d", len(st.Records), DefaultMaxRecords)
-	}
+	st := loadState(dir, session, now)
+	require.LessOrEqual(t, len(st.Records), DefaultMaxRecords, "records length")
 }
 
 func TestCheckBatchWithDir_Directories(t *testing.T) {
@@ -144,9 +130,9 @@ func TestCheckBatchWithDir_Directories(t *testing.T) {
 			if dir == "" {
 				dir = t.TempDir()
 			}
-			if d := CheckBatchWithDir(tc.payload, ToolArgs{TargetFile: "/tmp/fresh.txt"}, dir, time.Now(), mapEnv(nil)); d == nil || d.Decision != DecisionAllow {
-				t.Fatalf("CheckBatchWithDir(%q) = %v, want allow", dir, d)
-			}
+			d := CheckBatchWithDir(tc.payload, ToolArgs{TargetFile: "/tmp/fresh.txt"}, dir, time.Now(), mapEnv(nil))
+			require.NotNil(t, d, "CheckBatchWithDir(%q)", dir)
+			require.Equal(t, DecisionAllow, d.Decision, "CheckBatchWithDir(%q) = %v, want allow", dir, d)
 		})
 	}
 }
@@ -164,9 +150,7 @@ func TestGetBatchDir(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := GetBatchDir(mapEnv(tc.env)); got != tc.want {
-				t.Fatalf("GetBatchDir() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, GetBatchDir(mapEnv(tc.env)), "GetBatchDir()")
 		})
 	}
 }
@@ -187,9 +171,7 @@ func TestMinAnchorReadLines(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := minAnchorReadLines(mapEnv(tc.env)); got != tc.want {
-				t.Fatalf("minAnchorReadLines() = %d, want %d", got, tc.want)
-			}
+			require.Equal(t, tc.want, minAnchorReadLines(mapEnv(tc.env)), "minAnchorReadLines()")
 		})
 	}
 }
@@ -211,9 +193,7 @@ func TestNormalizeBatchTargetEnv(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := normalizeBatchTarget(tc.path, mapEnv(tc.env)); got != tc.want {
-				t.Fatalf("normalizeBatchTarget(%q) = %q, want %q", tc.path, got, tc.want)
-			}
+			require.Equal(t, tc.want, normalizeBatchTarget(tc.path, mapEnv(tc.env)), "normalizeBatchTarget(%q)", tc.path)
 		})
 	}
 }
@@ -224,30 +204,18 @@ func TestPruneStateFiles(t *testing.T) {
 	gcDir := t.TempDir()
 	oldFile := filepath.Join(gcDir, "state-old-session.json")
 	newFile := filepath.Join(gcDir, "state-new-session.json")
-	if err := os.WriteFile(oldFile, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(newFile, []byte("{}"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(oldFile, []byte("{}"), 0o600))
+	require.NoError(t, os.WriteFile(newFile, []byte("{}"), 0o600))
 	oldTime := now.Add(-3 * time.Hour)
-	if err := os.Chtimes(oldFile, oldTime, oldTime); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(gcDir, "subdir"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(gcDir, "ignore.txt"), []byte("txt"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Chtimes(oldFile, oldTime, oldTime))
+	require.NoError(t, os.Mkdir(filepath.Join(gcDir, "subdir"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(gcDir, "ignore.txt"), []byte("txt"), 0o600))
 
 	pruneStateFiles(gcDir, now)
-	if _, err := os.Stat(oldFile); !os.IsNotExist(err) {
-		t.Fatalf("expected old file to be pruned")
-	}
-	if _, err := os.Stat(newFile); err != nil {
-		t.Fatalf("expected new file to remain")
-	}
+	_, err := os.Stat(oldFile)
+	require.ErrorIs(t, err, os.ErrNotExist, "expected old file to be pruned")
+	_, err = os.Stat(newFile)
+	require.NoError(t, err, "expected new file to remain")
 	opportunisticGC(gcDir, now)
 }
 
@@ -255,36 +223,22 @@ func TestCheckBatchWithDir_InvocationGrouping(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	invDir := t.TempDir()
-	if resp := RecordPreInvocationWithDir(Payload{ConversationID: "inv-s", InvocationNum: 1}, invDir, now); resp == nil {
-		t.Fatal("expected non-nil response")
-	}
+	require.NotNil(t, RecordPreInvocationWithDir(Payload{ConversationID: "inv-s", InvocationNum: 1}, invDir, now), "expected non-nil response")
 	for i := range 4 {
-		if d := CheckBatchWithDir(Payload{ConversationID: "inv-s", StepIdx: 10 + i, ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/same_turn.go"}, invDir, now.Add(time.Duration(i*3)*time.Second), mapEnv(nil)); d.Decision != DecisionAllow {
-			t.Fatalf("parallel edit %d in same invocationNum=1 should be allowed, got: %+v", i, d)
-		}
+		d := CheckBatchWithDir(Payload{ConversationID: "inv-s", StepIdx: 10 + i, ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/same_turn.go"}, invDir, now.Add(time.Duration(i*3)*time.Second), mapEnv(nil))
+		require.Equal(t, DecisionAllow, d.Decision, "parallel edit %d in same invocationNum=1 should be allowed, got: %+v", i, d)
 	}
 	for i := 1; i <= 3; i++ {
-		if resp := RecordPreInvocationWithDir(Payload{ConversationID: "post-s", InvocationNum: i}, invDir, now.Add(time.Duration(i*2)*time.Second)); resp == nil {
-			t.Fatal("expected non-nil response")
-		}
-		if d := CheckBatchWithDir(Payload{ConversationID: "post-s", StepIdx: i, ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now.Add(time.Duration(i*2)*time.Second), mapEnv(nil)); d.Decision != DecisionAllow {
-			t.Fatalf("turn %d expected allow after rolling back turn 2 failed edit, got: %+v", i, d)
-		}
+		require.NotNil(t, RecordPreInvocationWithDir(Payload{ConversationID: "post-s", InvocationNum: i}, invDir, now.Add(time.Duration(i*2)*time.Second)), "expected non-nil response")
+		d := CheckBatchWithDir(Payload{ConversationID: "post-s", StepIdx: i, ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now.Add(time.Duration(i*2)*time.Second), mapEnv(nil))
+		require.Equal(t, DecisionAllow, d.Decision, "turn %d expected allow after rolling back turn 2 failed edit, got: %+v", i, d)
 		if i == 2 {
-			if resp := RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 2, Error: "not found", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)); resp == nil {
-				t.Fatal("expected non-nil response")
-			}
+			require.NotNil(t, RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 2, Error: "not found", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)), "expected non-nil response")
 		}
 	}
-	if resp := RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 99, Error: "failed", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)); resp == nil {
-		t.Fatal("expected non-nil response")
-	}
-	if resp := RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 3, Error: "", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)); resp == nil {
-		t.Fatal("expected non-nil response")
-	}
-	if resp := RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 4, Error: "", ToolCall: ToolCall{Name: "run_command"}}, ToolArgs{CommandLine: "scripts/aerial-pr.sh submit /data/scratch/x 'feat: test'"}, invDir, now, mapEnv(nil)); resp == nil {
-		t.Fatal("expected non-nil response")
-	}
+	require.NotNil(t, RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 99, Error: "failed", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)), "expected non-nil response")
+	require.NotNil(t, RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 3, Error: "", ToolCall: ToolCall{Name: "edit_file"}}, ToolArgs{TargetFile: "/tmp/rb.go"}, invDir, now, mapEnv(nil)), "expected non-nil response")
+	require.NotNil(t, RecordPostBatchWithDir(Payload{ConversationID: "post-s", StepIdx: 4, Error: "", ToolCall: ToolCall{Name: "run_command"}}, ToolArgs{CommandLine: "scripts/aerial-pr.sh submit /data/scratch/x 'feat: test'"}, invDir, now, mapEnv(nil)), "expected non-nil response")
 }
 
 func TestCheckBatch(t *testing.T) {
@@ -395,9 +349,7 @@ func checkBatchUnscopedAndStripVerbose(t *testing.T) {
 	for _, tc := range unscopedTests {
 		t.Run("unscoped_"+tc.cmd, func(t *testing.T) {
 			t.Parallel()
-			if got := isUnscopedTest(tc.cmd); got != tc.want {
-				t.Fatalf("isUnscopedTest(%q) = %v, want %v", tc.cmd, got, tc.want)
-			}
+			require.Equal(t, tc.want, isUnscopedTest(tc.cmd), "isUnscopedTest(%q)", tc.cmd)
 		})
 	}
 
@@ -433,9 +385,7 @@ func checkBatchUnscopedAndStripVerbose(t *testing.T) {
 	for _, tc := range stripVerboseTests {
 		t.Run("strip_verbose_"+tc.cmd, func(t *testing.T) {
 			t.Parallel()
-			if got := stripGoTestVerbose(tc.cmd); got != tc.want {
-				t.Fatalf("stripGoTestVerbose(%q) = %q, want %q", tc.cmd, got, tc.want)
-			}
+			require.Equal(t, tc.want, stripGoTestVerbose(tc.cmd), "stripGoTestVerbose(%q)", tc.cmd)
 		})
 	}
 }
@@ -457,9 +407,7 @@ func checkBatchMutationAndCategory(t *testing.T) {
 	for _, tc := range gitMutationTests {
 		t.Run("git_mutation_"+tc.cmd, func(t *testing.T) {
 			t.Parallel()
-			if got := isUnbatchedGitMutation(tc.cmd); got != tc.want {
-				t.Fatalf("isUnbatchedGitMutation(%q) = %v, want %v", tc.cmd, got, tc.want)
-			}
+			require.Equal(t, tc.want, isUnbatchedGitMutation(tc.cmd), "isUnbatchedGitMutation(%q)", tc.cmd)
 		})
 	}
 
@@ -487,9 +435,8 @@ func checkBatchMutationAndCategory(t *testing.T) {
 		t.Run("category_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			cat, tgt := categorizeInvocation(tc.tool, tc.args, mapEnv(nil))
-			if cat != tc.wantCat || tgt != tc.wantTgt {
-				t.Fatalf("categorizeInvocation = (%q, %q), want (%q, %q)", cat, tgt, tc.wantCat, tc.wantTgt)
-			}
+			require.Equal(t, tc.wantCat, cat, "categorizeInvocation category")
+			require.Equal(t, tc.wantTgt, tgt, "categorizeInvocation target")
 		})
 	}
 
@@ -506,9 +453,7 @@ func checkBatchMutationAndCategory(t *testing.T) {
 	for _, tc := range sanitizeTests {
 		t.Run("sanitize_"+tc.input, func(t *testing.T) {
 			t.Parallel()
-			if got := sanitizeID(tc.input); got != tc.want {
-				t.Fatalf("sanitizeID(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			require.Equal(t, tc.want, sanitizeID(tc.input), "sanitizeID(%q)", tc.input)
 		})
 	}
 }
@@ -517,12 +462,8 @@ func checkBatchSubmitAndStat(t *testing.T) {
 	t.Helper()
 	// Step grouping and timestamp check
 	rec := ToolInvocation{Timestamp: 100, StepIdx: 0}
-	if !isSameStep(rec, 0, 99) {
-		t.Fatalf("expected true for within 1s diff")
-	}
-	if isSameStep(rec, 0, 50) {
-		t.Fatalf("expected false for diff > 1s")
-	}
+	require.True(t, isSameStep(rec, 0, 99), "expected true for within 1s diff")
+	require.False(t, isSameStep(rec, 0, 50), "expected false for diff > 1s")
 
 	// Filtering helpers
 	list := []ToolInvocation{
@@ -532,9 +473,9 @@ func checkBatchSubmitAndStat(t *testing.T) {
 		{Category: "edit", Target: "a.go", StepIdx: 4, Timestamp: 400},
 	}
 	afterRemove := removeTargetInvocations(list, "read", "a.go")
-	if len(afterRemove) != 2 || afterRemove[0].Target != "b.go" || afterRemove[1].Category != "edit" {
-		t.Fatalf("removeTargetInvocations failed: %+v", afterRemove)
-	}
+	require.Len(t, afterRemove, 2, "removeTargetInvocations failed: %+v", afterRemove)
+	require.Equal(t, "b.go", afterRemove[0].Target, "removeTargetInvocations failed: %+v", afterRemove)
+	require.Equal(t, "edit", afterRemove[1].Category, "removeTargetInvocations failed: %+v", afterRemove)
 
 	submitTests := []struct {
 		cmd  string
@@ -551,9 +492,7 @@ func checkBatchSubmitAndStat(t *testing.T) {
 	for _, tc := range submitTests {
 		t.Run("submit_"+tc.cmd, func(t *testing.T) {
 			t.Parallel()
-			if got := isTerminalSubmitCommand(tc.cmd); got != tc.want {
-				t.Fatalf("isTerminalSubmitCommand(%q) = %v, want %v", tc.cmd, got, tc.want)
-			}
+			require.Equal(t, tc.want, isTerminalSubmitCommand(tc.cmd), "isTerminalSubmitCommand(%q)", tc.cmd)
 		})
 	}
 
@@ -575,21 +514,17 @@ func checkBatchSubmitAndStat(t *testing.T) {
 		t.Run("stat_"+tc.name, func(t *testing.T) {
 			t.Parallel()
 			ppid, pgrp, ok := parseProcStatPPIDAndPGRP(tc.stat)
-			if ok != tc.wantOK || ppid != tc.wantPPID || pgrp != tc.wantPGRP {
-				t.Fatalf("parseProcStatPPIDAndPGRP(%q) = (%d, %d, %v), want (%d, %d, %v)", tc.stat, ppid, pgrp, ok, tc.wantPPID, tc.wantPGRP, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, ok, "parseProcStatPPIDAndPGRP(%q) ok", tc.stat)
+			require.Equal(t, tc.wantPPID, ppid, "parseProcStatPPIDAndPGRP(%q) ppid", tc.stat)
+			require.Equal(t, tc.wantPGRP, pgrp, "parseProcStatPPIDAndPGRP(%q) pgrp", tc.stat)
 		})
 	}
 }
 
 func checkBatchReapOrphans(t *testing.T) {
 	t.Helper()
-	if got := resolveProcDir(DefaultBatchDir); got != "/proc" {
-		t.Fatalf("resolveProcDir(DefaultBatchDir) = %q, want /proc", got)
-	}
-	if got := resolveProcDir("/tmp/custom"); got != "/tmp/custom/proc" {
-		t.Fatalf("resolveProcDir(/tmp/custom) = %q, want /tmp/custom/proc", got)
-	}
+	require.Equal(t, "/proc", resolveProcDir(DefaultBatchDir), "resolveProcDir(DefaultBatchDir)")
+	require.Equal(t, "/tmp/custom/proc", resolveProcDir("/tmp/custom"), "resolveProcDir(/tmp/custom)")
 
 	fakeProc := filepath.Join(t.TempDir(), "proc")
 	for _, entry := range []struct {
@@ -607,13 +542,9 @@ func checkBatchReapOrphans(t *testing.T) {
 		{"1600", ""},
 	} {
 		dirPath := filepath.Join(fakeProc, entry.dir)
-		if err := os.MkdirAll(dirPath, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.MkdirAll(dirPath, 0o755))
 		if entry.stat != "" {
-			if err := os.WriteFile(filepath.Join(dirPath, "stat"), []byte(entry.stat), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.WriteFile(filepath.Join(dirPath, "stat"), []byte(entry.stat), 0o600))
 		}
 	}
 
@@ -631,9 +562,7 @@ func checkBatchReapOrphans(t *testing.T) {
 	reapOrphanedChildProcessGroups(fakeProc, 209, 1500, nil)
 	reapOrphanedChildProcessGroups(filepath.Join(fakeProc, "nonexistent"), 209, 1500, mockSig)
 	reapOrphanedChildProcessGroups(fakeProc, 209, 1500, mockSig)
-	if len(signaled) != 2 || signaled[0] != -1425 || signaled[1] != -1426 {
-		t.Fatalf("signaled = %v, want [-1425 -1426]", signaled)
-	}
+	require.Equal(t, []int{-1425, -1426}, signaled, "signaled")
 }
 
 func TestBatchHelpers(t *testing.T) {

@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/env"
@@ -117,29 +119,22 @@ func buildOTelTestRequestBody(tc otelLogProxyTestCase) io.Reader {
 
 func assertCapturedRecord(t *testing.T, rec capturedRecord, tc otelLogProxyTestCase) {
 	t.Helper()
-	if rec.Level != tc.wantLevel {
-		t.Errorf("level = %v, want %v", rec.Level, tc.wantLevel)
-	}
-	if tc.wantMsgContains != "" && !strings.Contains(rec.Message, tc.wantMsgContains) {
-		t.Errorf("msg = %q, want containing %q", rec.Message, tc.wantMsgContains)
+	assert.Equal(t, tc.wantLevel, rec.Level, "level")
+	if tc.wantMsgContains != "" {
+		assert.Contains(t, rec.Message, tc.wantMsgContains, "msg")
 	}
 	for k, wantVal := range tc.wantAttrs {
 		gotVal, ok := rec.Attrs[k]
-		if !ok {
-			t.Errorf("missing attr %q", k)
+		if !assert.True(t, ok, "missing attr %q", k) {
 			continue
 		}
-		if fmt.Sprint(gotVal) != fmt.Sprint(wantVal) {
-			t.Errorf("attr %q = %v, want %v", k, gotVal, wantVal)
-		}
+		assert.Equal(t, fmt.Sprint(wantVal), fmt.Sprint(gotVal), "attr %q", k)
 	}
 	for _, k := range tc.omittedAttrs {
-		if v, ok := rec.Attrs[k]; ok {
-			t.Errorf("expected attr %q to be omitted, but found %v", k, v)
-		}
+		assert.NotContains(t, rec.Attrs, k, "expected attr %q to be omitted", k)
 	}
-	if tc.wantSpanHex != "" && rec.SpanCtx.TraceID().String() != tc.wantSpanHex {
-		t.Errorf("span traceId = %q, want %q", rec.SpanCtx.TraceID().String(), tc.wantSpanHex)
+	if tc.wantSpanHex != "" {
+		assert.Equal(t, tc.wantSpanHex, rec.SpanCtx.TraceID().String(), "span traceId")
 	}
 }
 
@@ -485,17 +480,13 @@ func TestOTelLogProxy_FilteringAndScrubbing(t *testing.T) {
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
 
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", w.Code, tc.wantStatus, w.Body.String())
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "body: %s", w.Body.String())
 			if tc.wantStatus != http.StatusOK {
 				return
 			}
 
 			records := handler.snapshot()
-			if len(records) != tc.wantRecordCount {
-				t.Fatalf("record count = %d, want %d", len(records), tc.wantRecordCount)
-			}
+			require.Len(t, records, tc.wantRecordCount, "record count")
 			if tc.wantRecordCount > 0 {
 				assertCapturedRecord(t, records[0], tc)
 			}
@@ -514,7 +505,5 @@ func TestOTelLogProxy_DefaultsAndNilTurns(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, req)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d", w.Code)
-	}
+	require.Equal(t, http.StatusOK, w.Code)
 }

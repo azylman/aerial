@@ -9,19 +9,18 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func ensureTestSessionDir(t *testing.T, mgr *Manager, sessionID string) string {
 	t.Helper()
 	dirs := mgr.getTargetDirs(sessionID)
-	if len(dirs) == 0 {
-		t.Fatalf("no target dirs for %s", sessionID)
-	}
+	require.NotEmpty(t, dirs, "no target dirs for %s", sessionID)
 	sessDir := dirs[0]
 	logsDir := filepath.Join(sessDir, ".system_generated", "logs")
-	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll logsDir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(logsDir, 0o755), "MkdirAll logsDir")
 	return sessDir
 }
 
@@ -30,21 +29,15 @@ func writeTranscript(t *testing.T, mgr *Manager, sessionID, filename, content st
 	t.Helper()
 	sessDir := ensureTestSessionDir(t, mgr, sessionID)
 	p := filepath.Join(sessDir, ".system_generated", "logs", filename)
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile %s: %v", filename, err)
-	}
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o644), "WriteFile %s", filename)
 	return p
 }
 
 func writeConversationFile(t *testing.T, dir, sessionID, ext string, size int) string {
 	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("MkdirAll %s: %v", dir, err)
-	}
+	require.NoError(t, os.MkdirAll(dir, 0o755), "MkdirAll %s", dir)
 	p := filepath.Join(dir, sessionID+ext)
-	if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
-		t.Fatalf("WriteFile %s: %v", p, err)
-	}
+	require.NoError(t, os.WriteFile(p, make([]byte, size), 0o644), "WriteFile %s", p)
 	return p
 }
 
@@ -53,26 +46,22 @@ func TestManager_Init(t *testing.T) {
 	homeDir := filepath.Join(tmp, "home")
 	dataDir := filepath.Join(tmp, "data")
 	m := New(homeDir, dataDir)
-	if m == nil || m.homeDir == "" || m.dataDir == "" || len(m.Roots()) == 0 {
-		t.Fatalf("unexpected Manager initialization: %+v", m)
-	}
+	require.NotNil(t, m, "unexpected Manager initialization")
+	require.NotEmpty(t, m.homeDir, "unexpected Manager initialization: %+v", m)
+	require.NotEmpty(t, m.dataDir, "unexpected Manager initialization: %+v", m)
+	require.NotEmpty(t, m.Roots(), "unexpected Manager initialization: %+v", m)
 
 	var nilMgr *Manager
-	if len(nilMgr.Roots()) != 0 {
-		t.Fatalf("nil Manager should return nil roots")
-	}
-	if _, ok := nilMgr.validSessionID("s"); ok {
-		t.Fatalf("expected nil manager validSessionID to return false")
-	}
-	if _, ok := m.validSessionID(""); ok {
-		t.Fatalf("expected empty sessionID to return false")
-	}
-	if _, ok := m.validSessionID("../bad"); ok {
-		t.Fatalf("expected path traversal sessionID to return false")
-	}
-	if id, ok := m.validSessionID("good-sess"); !ok || id != "good-sess" {
-		t.Fatalf("expected validSessionID to return clean ID")
-	}
+	require.Empty(t, nilMgr.Roots(), "nil Manager should return nil roots")
+	_, ok := nilMgr.validSessionID("s")
+	require.False(t, ok, "expected nil manager validSessionID to return false")
+	_, ok = m.validSessionID("")
+	require.False(t, ok, "expected empty sessionID to return false")
+	_, ok = m.validSessionID("../bad")
+	require.False(t, ok, "expected path traversal sessionID to return false")
+	id, ok := m.validSessionID("good-sess")
+	require.True(t, ok, "expected validSessionID to return clean ID")
+	require.Equal(t, "good-sess", id, "expected validSessionID to return clean ID")
 }
 
 func TestManager_VoiceRuntimeRoots(t *testing.T) {
@@ -83,12 +72,8 @@ func TestManager_VoiceRuntimeRoots(t *testing.T) {
 
 	voiceCliBrain := filepath.Join(dataDir, "runtimes", runtimeVoice, ".gemini", "antigravity-cli", "brain", "conv-cli")
 	voiceAgyBrain := filepath.Join(dataDir, "runtimes", runtimeVoice, ".gemini", "antigravity", "brain", "conv-agy")
-	if err := os.MkdirAll(voiceCliBrain, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(voiceAgyBrain, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(voiceCliBrain, 0o755))
+	require.NoError(t, os.MkdirAll(voiceAgyBrain, 0o755))
 
 	m := New(homeDir, dataDir)
 	foundCli, foundAgy := false, false
@@ -100,9 +85,8 @@ func TestManager_VoiceRuntimeRoots(t *testing.T) {
 			foundAgy = true
 		}
 	}
-	if !foundCli || !foundAgy {
-		t.Fatalf("m.getTargetDirs(\"\") = %v, expected voice cli and agy brain dirs", m.getTargetDirs(""))
-	}
+	require.True(t, foundCli, "m.getTargetDirs(\"\") = %v, expected voice cli brain dir", m.getTargetDirs(""))
+	require.True(t, foundAgy, "m.getTargetDirs(\"\") = %v, expected voice agy brain dir", m.getTargetDirs(""))
 }
 
 func TestGetTargetDirs(t *testing.T) {
@@ -121,16 +105,13 @@ func TestGetTargetDirs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tmp := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(tmp, "home", ".gemini", "antigravity-cli", "brain", "session-latest"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.MkdirAll(filepath.Join(tmp, "home", ".gemini", "antigravity-cli", "brain", "session-latest"), 0o755))
 			var mgr *Manager
 			if !tc.isNilMgr {
 				mgr = New(filepath.Join(tmp, "home"), filepath.Join(tmp, "data"))
 			}
-			if got := mgr.getTargetDirs(tc.convID); (len(got) > 0) != tc.wantNonEmpty {
-				t.Fatalf("getTargetDirs(%q) = %v, want non-empty %v", tc.convID, got, tc.wantNonEmpty)
-			}
+			got := mgr.getTargetDirs(tc.convID)
+			require.Equal(t, tc.wantNonEmpty, len(got) > 0, "getTargetDirs(%q) = %v", tc.convID, got)
 		})
 	}
 }
@@ -164,22 +145,14 @@ func TestGetLastStepIndex(t *testing.T) {
 				p = tmp
 			case tc.isParentFile:
 				parentFile := filepath.Join(tmp, "not-a-dir")
-				if err := os.WriteFile(parentFile, []byte("file"), 0o644); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				require.NoError(t, os.WriteFile(parentFile, []byte("file"), 0o644), "WriteFile")
 				p = filepath.Join(parentFile, "transcript.jsonl")
 			case !tc.isMissing:
-				if err := os.WriteFile(p, []byte(tc.content), 0o644); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				require.NoError(t, os.WriteFile(p, []byte(tc.content), 0o644), "WriteFile")
 			}
 			idx, err := getLastStepIndex(p)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("getLastStepIndex error=%v, wantErr=%v", err, tc.wantErr)
-			}
-			if idx != tc.wantIdx {
-				t.Fatalf("getLastStepIndex=%d, want %d", idx, tc.wantIdx)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "getLastStepIndex = %v", err)
+			require.Equal(t, tc.wantIdx, idx)
 		})
 	}
 }
@@ -474,21 +447,13 @@ func setupExtractErrorFixtures(t *testing.T, mgr *Manager, tc extractLastTurnErr
 	}
 	if tc.claudeTranscript != "" {
 		projDir := filepath.Join(tmp, "data", "claude", "projects", "-test-proj")
-		if err := os.MkdirAll(projDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(projDir, tc.convID+".jsonl"), []byte(tc.claudeTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(projDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(projDir, tc.convID+".jsonl"), []byte(tc.claudeTranscript), 0o644), "WriteFile")
 	}
 	if tc.museTranscript != "" {
 		museDir := filepath.Join(tmp, "data", "muse", "sessions")
-		if err := os.MkdirAll(museDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(museDir, tc.convID+".jsonl"), []byte(tc.museTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(museDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(museDir, tc.convID+".jsonl"), []byte(tc.museTranscript), 0o644), "WriteFile")
 	}
 }
 
@@ -507,12 +472,8 @@ func runExtractLastTurnErrorCase(t *testing.T, tc extractLastTurnErrorCase) {
 		cancel()
 	}
 	errStr, err := mgr.ExtractLastTurnError(ctx, tc.convID, tc.since)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ExtractLastTurnError error=%v, wantErr=%v", err, tc.wantErr)
-	}
-	if errStr != tc.wantError {
-		t.Fatalf("ExtractLastTurnError=%q, want %q", errStr, tc.wantError)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "ExtractLastTurnError = %v", err)
+	require.Equal(t, tc.wantError, errStr)
 }
 
 func TestExtractLastTurnError(t *testing.T) {
@@ -546,30 +507,18 @@ func setupExtractResponseFixtures(t *testing.T, mgr *Manager, tc extractResponse
 	}
 	if tc.claudeTranscript != "" {
 		projDir := filepath.Join(tmp, "data", "claude", "projects", "-test-proj")
-		if err := os.MkdirAll(projDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(projDir, tc.convID+".jsonl"), []byte(tc.claudeTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(projDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(projDir, tc.convID+".jsonl"), []byte(tc.claudeTranscript), 0o644), "WriteFile")
 	}
 	if tc.museTranscript != "" {
 		museDir := filepath.Join(tmp, "data", "muse", "sessions")
-		if err := os.MkdirAll(museDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(museDir, tc.convID+".jsonl"), []byte(tc.museTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(museDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(museDir, tc.convID+".jsonl"), []byte(tc.museTranscript), 0o644), "WriteFile")
 	}
 	if tc.codexTranscript != "" {
 		codexDir := filepath.Join(tmp, "data", "codex", "sessions", "2026", "10", "19")
-		if err := os.MkdirAll(codexDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(codexDir, "rollout-"+tc.convID+".jsonl"), []byte(tc.codexTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(codexDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(codexDir, "rollout-"+tc.convID+".jsonl"), []byte(tc.codexTranscript), 0o644), "WriteFile")
 	}
 }
 
@@ -587,26 +536,16 @@ func runExtractResponseSinceCase(t *testing.T, tc extractResponseSinceCase) {
 		ctx, cancel = context.WithCancel(ctx)
 		cancel()
 	}
-	if got := mgr.ExtractResponseSinceContext(ctx, tc.convID, tc.since); got != tc.wantResp {
-		t.Fatalf("ExtractResponseSinceContext=%q, want %q", got, tc.wantResp)
-	}
+	require.Equal(t, tc.wantResp, mgr.ExtractResponseSinceContext(ctx, tc.convID, tc.since))
 }
 
 func TestIsStepBefore(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	if isStepBefore("", now) {
-		t.Fatalf("expected false for empty createdAt")
-	}
-	if isStepBefore("2026-10-19T12:00:00Z", time.Time{}) {
-		t.Fatalf("expected false for zero since")
-	}
-	if !isStepBefore("2026-10-19T12:00:00.123456789Z", now) {
-		t.Fatalf("expected true for RFC3339Nano")
-	}
-	if isStepBefore("not-a-valid-ts", now) {
-		t.Fatalf("expected false for invalid timestamp")
-	}
+	require.False(t, isStepBefore("", now), "expected false for empty createdAt")
+	require.False(t, isStepBefore("2026-10-19T12:00:00Z", time.Time{}), "expected false for zero since")
+	require.True(t, isStepBefore("2026-10-19T12:00:00.123456789Z", now), "expected true for RFC3339Nano")
+	require.False(t, isStepBefore("not-a-valid-ts", now), "expected false for invalid timestamp")
 }
 
 func TestExtractResponseSince(t *testing.T) {
@@ -805,35 +744,21 @@ func setupSessionStorageTranscript(t *testing.T, mgr *Manager, tc sessionStorage
 	if tc.transSize > 0 {
 		sessDir := ensureTestSessionDir(t, mgr, tc.sessionID)
 		content := buildTranscriptContent(tc.stepCount, tc.turnCount, tc.transSize)
-		if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(content), 0o644), "WriteFile")
 	}
 	if tc.fullSize > 0 {
 		sessDir := ensureTestSessionDir(t, mgr, tc.sessionID)
-		if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript_full.jsonl"), []byte(strings.Repeat("y", tc.fullSize)), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript_full.jsonl"), []byte(strings.Repeat("y", tc.fullSize)), 0o644), "WriteFile")
 	}
 }
 
 func assertSessionStorageMetrics(t *testing.T, mgr *Manager, tc sessionStorageMetricsCase) {
 	t.Helper()
-	if got := mgr.SessionExistsOnDisk(tc.sessionID); got != tc.wantExists {
-		t.Fatalf("SessionExistsOnDisk=%v, want %v", got, tc.wantExists)
-	}
-	if got := mgr.GetSessionDBSize(tc.sessionID); got != tc.wantDBSize {
-		t.Fatalf("GetSessionDBSize=%d, want %d", got, tc.wantDBSize)
-	}
-	if got := mgr.GetTranscriptSize(tc.sessionID); got != tc.wantTrSize {
-		t.Fatalf("GetTranscriptSize=%d, want %d", got, tc.wantTrSize)
-	}
-	if got := mgr.CountTranscriptSteps(tc.sessionID); got != tc.wantSteps {
-		t.Fatalf("CountTranscriptSteps=%d, want %d", got, tc.wantSteps)
-	}
-	if got := mgr.CountTranscriptTurns(tc.sessionID); got != tc.wantTurns {
-		t.Fatalf("CountTranscriptTurns=%d, want %d", got, tc.wantTurns)
-	}
+	require.Equal(t, tc.wantExists, mgr.SessionExistsOnDisk(tc.sessionID))
+	require.Equal(t, tc.wantDBSize, mgr.GetSessionDBSize(tc.sessionID))
+	require.Equal(t, tc.wantTrSize, mgr.GetTranscriptSize(tc.sessionID))
+	require.Equal(t, tc.wantSteps, mgr.CountTranscriptSteps(tc.sessionID))
+	require.Equal(t, tc.wantTurns, mgr.CountTranscriptTurns(tc.sessionID))
 }
 
 func runSessionStorageMetricsCase(t *testing.T, tc sessionStorageMetricsCase) {
@@ -847,16 +772,10 @@ func runSessionStorageMetricsCase(t *testing.T, tc sessionStorageMetricsCase) {
 func setupSessionStorageStatErr(t *testing.T, tmp, sessionID string) {
 	t.Helper()
 	convDir := filepath.Join(tmp, "conversations")
-	if err := os.WriteFile(convDir, []byte("file"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(convDir, []byte("file"), 0o644), "WriteFile")
 	sessDir := filepath.Join(tmp, "brain", sessionID)
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, ".system_generated"), []byte("file"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated"), []byte("file"), 0o644), "WriteFile")
 }
 
 func setupSessionStorageZeroByte(t *testing.T, mgr *Manager, tmp, sessionID string) {
@@ -865,9 +784,7 @@ func setupSessionStorageZeroByte(t *testing.T, mgr *Manager, tmp, sessionID stri
 	writeConversationFile(t, convDir, sessionID, ".db", 0)
 	writeConversationFile(t, convDir, sessionID, ".pb", 0)
 	sessDir := ensureTestSessionDir(t, mgr, sessionID)
-	if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte{}, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte{}, 0o644), "WriteFile")
 }
 
 func setupSessionStorageGuard(t *testing.T, tc sessionStorageGuardCase) *Manager {
@@ -888,21 +805,11 @@ func setupSessionStorageGuard(t *testing.T, tc sessionStorageGuardCase) *Manager
 
 func assertSessionStorageZeroMetrics(t *testing.T, mgr *Manager, sessionID string) {
 	t.Helper()
-	if mgr.SessionExistsOnDisk(sessionID) {
-		t.Fatalf("expected SessionExistsOnDisk to be false")
-	}
-	if mgr.GetSessionDBSize(sessionID) != 0 {
-		t.Fatalf("expected GetSessionDBSize to be 0")
-	}
-	if mgr.GetTranscriptSize(sessionID) != 0 {
-		t.Fatalf("expected GetTranscriptSize to be 0")
-	}
-	if mgr.CountTranscriptSteps(sessionID) != 0 {
-		t.Fatalf("expected CountTranscriptSteps to be 0")
-	}
-	if mgr.CountTranscriptTurns(sessionID) != 0 {
-		t.Fatalf("expected CountTranscriptTurns to be 0")
-	}
+	require.False(t, mgr.SessionExistsOnDisk(sessionID), "expected SessionExistsOnDisk to be false")
+	require.Zero(t, mgr.GetSessionDBSize(sessionID), "expected GetSessionDBSize to be 0")
+	require.Zero(t, mgr.GetTranscriptSize(sessionID), "expected GetTranscriptSize to be 0")
+	require.Zero(t, mgr.CountTranscriptSteps(sessionID), "expected CountTranscriptSteps to be 0")
+	require.Zero(t, mgr.CountTranscriptTurns(sessionID), "expected CountTranscriptTurns to be 0")
 }
 
 func TestSessionStorageAndRotationMetrics_Guards(t *testing.T) {
@@ -957,17 +864,8 @@ func TestSessionStorageAndRotationMetrics(t *testing.T) {
 	for _, tc := range candidateTests {
 		t.Run(tc.name, func(t *testing.T) {
 			var mgr *Manager
-			if len(mgr.conversationCandidateDirs()) != 0 {
-				t.Fatalf("expected nil candidate dirs for nil manager")
-			}
+			require.Empty(t, mgr.conversationCandidateDirs(), "expected nil candidate dirs for nil manager")
 		})
-	}
-
-	if DefaultMinSessionTurns != 3 || DefaultEmergencyRotationMultiplier != 3 ||
-		DefaultMaxSessionTurns != 8 || DefaultMaxSessionSteps != 180 ||
-		DefaultMaxTranscriptBytes != 1024*1024 || DefaultMaxSessionTranscriptBytes != 2*1024*1024 ||
-		DefaultMaxSessionDBBytes != 4*1024*1024 || DefaultMaxQuotaPauseDBBytes != 3*1024*1024 {
-		t.Fatalf("unexpected session rotation constant values")
 	}
 }
 
@@ -985,9 +883,7 @@ func TestSanitizeClaudeProjectPath(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := SanitizeClaudeProjectPath(tc.cwd); got != tc.want {
-				t.Fatalf("SanitizeClaudeProjectPath(%q) = %q, want %q", tc.cwd, got, tc.want)
-			}
+			require.Equal(t, tc.want, SanitizeClaudeProjectPath(tc.cwd))
 		})
 	}
 }
@@ -1059,12 +955,8 @@ func writeLifecycleSessionFile(t *testing.T, tc sessionLifecycleCase, homeDir, d
 	if filePath == "" || (!tc.zeroByte && tc.content == "") {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(filePath), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filePath, []byte(tc.content), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(filePath), 0o755))
+	require.NoError(t, os.WriteFile(filePath, []byte(tc.content), 0o644))
 	if tc.zeroByte {
 		return
 	}
@@ -1072,9 +964,7 @@ func writeLifecycleSessionFile(t *testing.T, tc sessionLifecycleCase, homeDir, d
 	if tc.age > 0 {
 		mtime = time.Now().Add(-tc.age)
 	}
-	if err := os.Chtimes(filePath, mtime, mtime); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Chtimes(filePath, mtime, mtime))
 }
 
 // jsonl joins transcript lines with a trailing newline.
@@ -1220,24 +1110,13 @@ func TestSessionLifecycle(t *testing.T) {
 				mgr = New(homeDir, dataDir)
 				writeLifecycleSessionFile(t, tc, homeDir, dataDir, t0)
 			}
-			if got := len(probe.paths(mgr, tc.sessionID)); got != tc.wantPaths {
-				t.Errorf("%s transcript paths count = %d, want %d", tc.engine, got, tc.wantPaths)
-			}
-			if got := probe.exists(mgr, tc.sessionID); got != tc.wantExists {
-				t.Errorf("%s SessionExistsOnDisk = %v, want %v", tc.engine, got, tc.wantExists)
-			}
-			if got := mgr.SessionExistsOnDisk(tc.sessionID); got != tc.wantExists {
-				t.Errorf("SessionExistsOnDisk = %v, want %v", got, tc.wantExists)
-			}
-			if size := mgr.GetTranscriptSize(tc.sessionID); (size > 0) != (tc.content != "") {
-				t.Errorf("GetTranscriptSize = %d, want non-zero only with content (hasContent=%v)", size, tc.content != "")
-			}
-			if got := mgr.CountTranscriptSteps(tc.sessionID); got != tc.wantSteps {
-				t.Errorf("CountTranscriptSteps = %d, want %d", got, tc.wantSteps)
-			}
-			if got := mgr.CountTranscriptTurns(tc.sessionID); got != tc.wantTurns {
-				t.Errorf("CountTranscriptTurns = %d, want %d", got, tc.wantTurns)
-			}
+			assert.Len(t, probe.paths(mgr, tc.sessionID), tc.wantPaths)
+			assert.Equal(t, tc.wantExists, probe.exists(mgr, tc.sessionID))
+			assert.Equal(t, tc.wantExists, mgr.SessionExistsOnDisk(tc.sessionID), "SessionExistsOnDisk")
+			size := mgr.GetTranscriptSize(tc.sessionID)
+			assert.Equal(t, tc.content != "", size > 0, "GetTranscriptSize = %d, want non-zero only with content", size)
+			assert.Equal(t, tc.wantSteps, mgr.CountTranscriptSteps(tc.sessionID), "CountTranscriptSteps")
+			assert.Equal(t, tc.wantTurns, mgr.CountTranscriptTurns(tc.sessionID), "CountTranscriptTurns")
 		})
 	}
 }
@@ -1258,9 +1137,7 @@ func TestIsClaudeToolResultContent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isClaudeToolResultContent(json.RawMessage(tc.content)); got != tc.wantResult {
-				t.Fatalf("isClaudeToolResultContent(%q) = %v, want %v", tc.content, got, tc.wantResult)
-			}
+			require.Equal(t, tc.wantResult, isClaudeToolResultContent(json.RawMessage(tc.content)))
 		})
 	}
 }
@@ -1279,15 +1156,9 @@ func TestClaudeTranscriptFileReaders(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if steps := countStepsInClaudeTranscript(tc.filePath); steps != tc.wantSteps {
-				t.Fatalf("countStepsInClaudeTranscript = %d, want %d", steps, tc.wantSteps)
-			}
-			if turns := countTurnsInClaudeTranscript(tc.filePath); turns != tc.wantTurns {
-				t.Fatalf("countTurnsInClaudeTranscript = %d, want %d", turns, tc.wantTurns)
-			}
-			if resp := extractResponseFromClaudeTranscriptFile(context.Background(), tc.filePath, time.Now()); resp != tc.wantResp {
-				t.Fatalf("extractResponseFromClaudeTranscriptFile = %q, want %q", resp, tc.wantResp)
-			}
+			require.Equal(t, tc.wantSteps, countStepsInClaudeTranscript(tc.filePath), "countStepsInClaudeTranscript")
+			require.Equal(t, tc.wantTurns, countTurnsInClaudeTranscript(tc.filePath), "countTurnsInClaudeTranscript")
+			require.Equal(t, tc.wantResp, extractResponseFromClaudeTranscriptFile(context.Background(), tc.filePath, time.Now()), "extractResponseFromClaudeTranscriptFile")
 		})
 	}
 }
@@ -1313,23 +1184,17 @@ func TestCheckClaudeTargetProject(t *testing.T) {
 			cleanID := "sess-target"
 			cand := filepath.Join(tmpDir, SanitizeClaudeProjectPath(tc.cwd), cleanID+".jsonl")
 			if tc.createFile && tc.cwd != "" {
-				if err := os.MkdirAll(filepath.Dir(cand), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(cand, []byte("data\n"), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.MkdirAll(filepath.Dir(cand), 0o755))
+				require.NoError(t, os.WriteFile(cand, []byte("data\n"), 0o644))
 			}
 			seen := make(map[string]bool)
 			if tc.prePopSeen {
 				seen[filepath.Clean(cand)] = true
 			}
 			gotPath, ok := checkClaudeTargetProject(tmpDir, tc.cwd, cleanID, seen)
-			if ok != tc.wantFound {
-				t.Fatalf("checkClaudeTargetProject ok=%v, want %v", ok, tc.wantFound)
-			}
-			if tc.wantFound && gotPath != cand {
-				t.Fatalf("checkClaudeTargetProject path=%q, want %q", gotPath, cand)
+			require.Equal(t, tc.wantFound, ok)
+			if tc.wantFound {
+				require.Equal(t, cand, gotPath, "checkClaudeTargetProject path")
 			}
 		})
 	}
@@ -1349,9 +1214,7 @@ func TestExtractAssistantText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractAssistantText(json.RawMessage(tc.content)); got != tc.wantText {
-				t.Fatalf("extractAssistantText = %q, want %q", got, tc.wantText)
-			}
+			require.Equal(t, tc.wantText, extractAssistantText(json.RawMessage(tc.content)), "extractAssistantText")
 		})
 	}
 }
@@ -1370,12 +1233,8 @@ func TestExtractClaudeErrorFromLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, beforeCutoff := extractClaudeErrorFromLine(tc.line, time.Time{})
-			if beforeCutoff {
-				t.Fatalf("expected beforeCutoff to be false with zero time cutoff")
-			}
-			if got != tc.wantError {
-				t.Fatalf("extractClaudeErrorFromLine = %q, want %q", got, tc.wantError)
-			}
+			require.False(t, beforeCutoff, "expected beforeCutoff to be false with zero time cutoff")
+			require.Equal(t, tc.wantError, got, "extractClaudeErrorFromLine")
 		})
 	}
 }

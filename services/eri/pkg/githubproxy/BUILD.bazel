@@ -14,6 +14,7 @@ go_library(
         "//pkg/sanitizer",
         "//services/eri/pkg/config",
         "//services/eri/pkg/guard",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -24,5 +25,7 @@ go_test(
     deps = [
         "//pkg/sanitizer",
         "//services/eri/pkg/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

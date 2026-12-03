@@ -2,9 +2,11 @@ package db
 
 import (
 	"context"
-	"errors"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestResolveAgentName(t *testing.T) {
@@ -37,10 +39,7 @@ func TestResolveAgentName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("AGENT_NAME", tc.envVal)
-			got := ResolveAgentName(tc.candidate)
-			if got != tc.want {
-				t.Errorf("ResolveAgentName(%q) with env=%q: got %q, want %q", tc.candidate, tc.envVal, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveAgentName(tc.candidate), "ResolveAgentName(%q) with env=%q", tc.candidate, tc.envVal)
 		})
 	}
 }
@@ -48,12 +47,10 @@ func TestResolveAgentName(t *testing.T) {
 func assertIsolatedMessageContent(ctx context.Context, t *testing.T, s Store, msgID, wantContent, wantAgent string) {
 	t.Helper()
 	msg, err := s.GetMessage(ctx, msgID)
-	if err != nil || msg == nil {
-		t.Fatalf("GetMessage(%q) failed: %v", msgID, err)
-	}
-	if msg.Content != wantContent || msg.Agent != wantAgent {
-		t.Errorf("message %q mismatch: got content %q agent %q, want %q / %q", msgID, msg.Content, msg.Agent, wantContent, wantAgent)
-	}
+	require.NoError(t, err, "GetMessage(%q)", msgID)
+	require.NotNil(t, msg, "GetMessage(%q)", msgID)
+	assert.Equal(t, wantContent, msg.Content, "message %q content", msgID)
+	assert.Equal(t, wantAgent, msg.Agent, "message %q agent", msgID)
 }
 
 func TestStore_MultiAgentIsolation_Messages(t *testing.T) {
@@ -84,41 +81,35 @@ func TestStore_MultiAgentIsolation_Messages(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := storeAlpha.InsertMessage(ctx, Message{
+			require.NoError(t, storeAlpha.InsertMessage(ctx, Message{
 				ID:        tc.sharedMsgID,
 				ThreadID:  tc.threadID,
 				Content:   tc.alphaContent,
 				Status:    StatusPending,
 				CreatedAt: time.Now().UTC(),
-			}); err != nil {
-				t.Fatalf("storeAlpha.InsertMessage failed: %v", err)
-			}
+			}), "storeAlpha.InsertMessage")
 
-			if err := storeAlpha.InsertMessage(ctx, Message{
+			require.NoError(t, storeAlpha.InsertMessage(ctx, Message{
 				ID:        tc.alphaOnlyID,
 				ThreadID:  tc.threadID,
 				Content:   "Alpha only message",
 				Status:    StatusPending,
 				CreatedAt: time.Now().UTC(),
-			}); err != nil {
-				t.Fatalf("storeAlpha.InsertMessage alpha-only failed: %v", err)
-			}
-			if existsAlpha, err := storeAlpha.MessageExists(ctx, tc.alphaOnlyID); err != nil || !existsAlpha {
-				t.Fatalf("storeAlpha.MessageExists alpha-only: got (%v, %v), want (true, nil)", existsAlpha, err)
-			}
-			if existsBeta, err := storeBeta.MessageExists(ctx, tc.alphaOnlyID); err != nil || existsBeta {
-				t.Fatalf("storeBeta.MessageExists alpha-only: got (%v, %v), want (false, nil)", existsBeta, err)
-			}
+			}), "storeAlpha.InsertMessage alpha-only")
+			existsAlpha, err := storeAlpha.MessageExists(ctx, tc.alphaOnlyID)
+			require.NoError(t, err, "storeAlpha.MessageExists alpha-only")
+			require.True(t, existsAlpha, "storeAlpha.MessageExists alpha-only")
+			existsBeta, err := storeBeta.MessageExists(ctx, tc.alphaOnlyID)
+			require.NoError(t, err, "storeBeta.MessageExists alpha-only")
+			require.False(t, existsBeta, "storeBeta.MessageExists alpha-only")
 
-			if err := storeBeta.InsertMessage(ctx, Message{
+			require.NoError(t, storeBeta.InsertMessage(ctx, Message{
 				ID:        tc.sharedMsgID,
 				ThreadID:  tc.threadID,
 				Content:   tc.betaContent,
 				Status:    StatusPending,
 				CreatedAt: time.Now().UTC(),
-			}); err != nil {
-				t.Fatalf("storeBeta.InsertMessage failed: %v", err)
-			}
+			}), "storeBeta.InsertMessage")
 
 			assertIsolatedMessageContent(ctx, t, storeAlpha, tc.sharedMsgID, tc.alphaContent, "agent-alpha")
 			assertIsolatedMessageContent(ctx, t, storeBeta, tc.sharedMsgID, tc.betaContent, "agent-beta")
@@ -154,37 +145,25 @@ func TestStore_MultiAgentIsolation_Sessions(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if saveErr := storeAlpha.SaveSessionID(ctx, tc.threadID, tc.alphaConvID); saveErr != nil {
-				t.Fatalf("storeAlpha.SaveSessionID failed: %v", saveErr)
-			}
-			if saveErr := storeBeta.SaveSessionID(ctx, tc.threadID, tc.betaConvID); saveErr != nil {
-				t.Fatalf("storeBeta.SaveSessionID failed: %v", saveErr)
-			}
+			require.NoError(t, storeAlpha.SaveSessionID(ctx, tc.threadID, tc.alphaConvID), "storeAlpha.SaveSessionID")
+			require.NoError(t, storeBeta.SaveSessionID(ctx, tc.threadID, tc.betaConvID), "storeBeta.SaveSessionID")
 
 			sessA, getErrA := storeAlpha.GetSessionID(ctx, tc.threadID)
-			if getErrA != nil || sessA != tc.alphaConvID {
-				t.Errorf("storeAlpha.GetSessionID = %q (err: %v), want %q", sessA, getErrA, tc.alphaConvID)
-			}
+			assert.NoError(t, getErrA, "storeAlpha.GetSessionID")
+			assert.Equal(t, tc.alphaConvID, sessA, "storeAlpha.GetSessionID")
 			sessB, getErrB := storeBeta.GetSessionID(ctx, tc.threadID)
-			if getErrB != nil || sessB != tc.betaConvID {
-				t.Errorf("storeBeta.GetSessionID = %q (err: %v), want %q", sessB, getErrB, tc.betaConvID)
-			}
+			assert.NoError(t, getErrB, "storeBeta.GetSessionID")
+			assert.Equal(t, tc.betaConvID, sessB, "storeBeta.GetSessionID")
 
-			if sumErr := storeAlpha.SaveThreadSummary(ctx, tc.threadID, tc.alphaSummary, "msg-1"); sumErr != nil {
-				t.Fatalf("storeAlpha.SaveThreadSummary failed: %v", sumErr)
-			}
-			if sumErr := storeBeta.SaveThreadSummary(ctx, tc.threadID, tc.betaSummary, "msg-1"); sumErr != nil {
-				t.Fatalf("storeBeta.SaveThreadSummary failed: %v", sumErr)
-			}
+			require.NoError(t, storeAlpha.SaveThreadSummary(ctx, tc.threadID, tc.alphaSummary, "msg-1"), "storeAlpha.SaveThreadSummary")
+			require.NoError(t, storeBeta.SaveThreadSummary(ctx, tc.threadID, tc.betaSummary, "msg-1"), "storeBeta.SaveThreadSummary")
 
 			sumA, _, getSumErrA := storeAlpha.GetThreadSummary(ctx, tc.threadID)
-			if getSumErrA != nil || sumA != tc.alphaSummary {
-				t.Errorf("storeAlpha.GetThreadSummary = %q, want %q", sumA, tc.alphaSummary)
-			}
+			assert.NoError(t, getSumErrA, "storeAlpha.GetThreadSummary")
+			assert.Equal(t, tc.alphaSummary, sumA, "storeAlpha.GetThreadSummary")
 			sumB, _, getSumErrB := storeBeta.GetThreadSummary(ctx, tc.threadID)
-			if getSumErrB != nil || sumB != tc.betaSummary {
-				t.Errorf("storeBeta.GetThreadSummary = %q, want %q", sumB, tc.betaSummary)
-			}
+			assert.NoError(t, getSumErrB, "storeBeta.GetThreadSummary")
+			assert.Equal(t, tc.betaSummary, sumB, "storeBeta.GetThreadSummary")
 		})
 	}
 }
@@ -218,24 +197,20 @@ func TestStore_MultiAgentIsolation_TurnCounts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			for range tc.alphaSteps {
-				if _, incErr := storeAlpha.IncrementSessionTurnCount(ctx, tc.threadID); incErr != nil {
-					t.Fatalf("storeAlpha increment failed: %v", incErr)
-				}
+				_, incErr := storeAlpha.IncrementSessionTurnCount(ctx, tc.threadID)
+				require.NoError(t, incErr, "storeAlpha increment")
 			}
 			for range tc.betaSteps {
-				if _, incErr := storeBeta.IncrementSessionTurnCount(ctx, tc.threadID); incErr != nil {
-					t.Fatalf("storeBeta increment failed: %v", incErr)
-				}
+				_, incErr := storeBeta.IncrementSessionTurnCount(ctx, tc.threadID)
+				require.NoError(t, incErr, "storeBeta increment")
 			}
 
 			countA, errA := storeAlpha.GetSessionTurnCount(ctx, tc.threadID)
-			if errA != nil || countA != tc.wantAlphaTurn {
-				t.Errorf("storeAlpha turn count = %d (err: %v), want %d", countA, errA, tc.wantAlphaTurn)
-			}
+			assert.NoError(t, errA, "storeAlpha turn count")
+			assert.Equal(t, tc.wantAlphaTurn, countA, "storeAlpha turn count")
 			countB, errB := storeBeta.GetSessionTurnCount(ctx, tc.threadID)
-			if errB != nil || countB != tc.wantBetaTurn {
-				t.Errorf("storeBeta turn count = %d (err: %v), want %d", countB, errB, tc.wantBetaTurn)
-			}
+			assert.NoError(t, errB, "storeBeta turn count")
+			assert.Equal(t, tc.wantBetaTurn, countB, "storeBeta turn count")
 		})
 	}
 }
@@ -255,29 +230,25 @@ func TestStore_MultiAgentIsolation_Records(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := storeAlpha.InsertMessage(ctx, Message{ID: tc.msgID, ThreadID: tc.threadID, Status: StatusProcessing}); err != nil {
-				t.Fatalf("InsertMessage: %v", err)
-			}
-			if ids, err := storeBeta.FailMessagesIfActive(ctx, []string{tc.msgID}, "x"); err != nil || len(ids) != 0 {
-				t.Errorf("beta FailMessagesIfActive = (%v, %v), want none", ids, err)
-			}
-			if ids, err := storeBeta.RequeueProcessingMessages(ctx, []string{tc.msgID}, "x"); err != nil || len(ids) != 0 {
-				t.Errorf("beta RequeueProcessingMessages = (%v, %v), want none", ids, err)
-			}
-			if _, err := storeBeta.BeginMessageAttempt(ctx, tc.msgID, 1); !errors.Is(err, ErrRecordNotFound) {
-				t.Errorf("beta BeginMessageAttempt err = %v, want ErrRecordNotFound", err)
-			}
-			if msgs, err := storeBeta.GetMessagesByID(ctx, []string{tc.msgID}); err != nil || len(msgs) != 0 {
-				t.Errorf("beta GetMessagesByID = (%v, %v), want none", msgs, err)
-			}
+			require.NoError(t, storeAlpha.InsertMessage(ctx, Message{ID: tc.msgID, ThreadID: tc.threadID, Status: StatusProcessing}), "InsertMessage")
+			ids, err := storeBeta.FailMessagesIfActive(ctx, []string{tc.msgID}, "x")
+			assert.NoError(t, err, "beta FailMessagesIfActive")
+			assert.Empty(t, ids, "beta FailMessagesIfActive")
+			ids, err = storeBeta.RequeueProcessingMessages(ctx, []string{tc.msgID}, "x")
+			assert.NoError(t, err, "beta RequeueProcessingMessages")
+			assert.Empty(t, ids, "beta RequeueProcessingMessages")
+			_, err = storeBeta.BeginMessageAttempt(ctx, tc.msgID, 1)
+			assert.ErrorIs(t, err, ErrRecordNotFound, "beta BeginMessageAttempt")
+			msgs, err := storeBeta.GetMessagesByID(ctx, []string{tc.msgID})
+			assert.NoError(t, err, "beta GetMessagesByID")
+			assert.Empty(t, msgs, "beta GetMessagesByID")
 			assertIsolatedMessageContent(ctx, t, storeAlpha, tc.msgID, "", "agent-alpha")
 			msg, err := storeAlpha.GetMessage(ctx, tc.msgID)
-			if err != nil || msg == nil {
-				t.Fatalf("storeAlpha.GetMessage(%q) = (%v, %v), want non-nil and nil error", tc.msgID, msg, err)
-			}
-			if msg.Status != StatusProcessing || msg.RetryCount != 0 || msg.RestartCount != 0 {
-				t.Errorf("alpha row changed: status %s retry %d restart %d", msg.Status, msg.RetryCount, msg.RestartCount)
-			}
+			require.NoError(t, err, "storeAlpha.GetMessage(%q)", tc.msgID)
+			require.NotNil(t, msg, "storeAlpha.GetMessage(%q)", tc.msgID)
+			assert.Equal(t, StatusProcessing, msg.Status, "alpha row changed status")
+			assert.Equal(t, 0, msg.RetryCount, "alpha row changed retry")
+			assert.Equal(t, 0, msg.RestartCount, "alpha row changed restart")
 		})
 	}
 }

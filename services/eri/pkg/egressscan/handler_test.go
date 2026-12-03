@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -107,19 +110,12 @@ func TestHandler(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if got := strings.TrimSpace(rec.Body.String()); got != tc.wantBody {
-				t.Errorf("body = %s, want %s", got, tc.wantBody)
-			}
-			if got := strings.Count(logs.String(), "[egress-scan]"); got != tc.wantLogLines {
-				t.Errorf("egress-scan log lines = %d, want %d", got, tc.wantLogLines)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body %s)", rec.Body.String())
+			assert.Equal(t, tc.wantBody, strings.TrimSpace(rec.Body.String()), "body")
+			assert.Equal(t, tc.wantLogLines, strings.Count(logs.String(), "[egress-scan]"), "egress-scan log lines")
 			for _, raw := range []string{poolSecret, fakePAT} {
-				if strings.Contains(rec.Body.String(), raw) || strings.Contains(logs.String(), raw) {
-					t.Fatalf("raw value leaked into response or log")
-				}
+				leaked := strings.Contains(rec.Body.String(), raw) || strings.Contains(logs.String(), raw)
+				require.False(t, leaked, "raw value leaked into response or log")
 			}
 		})
 	}
