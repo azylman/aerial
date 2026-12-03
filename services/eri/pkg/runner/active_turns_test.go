@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -78,32 +80,31 @@ func TestActiveTurnRegistry(t *testing.T) {
 func assertActiveTurnRegistry(t *testing.T, r *ActiveTurnRegistry, tc activeTurnRegistryCase) {
 	t.Helper()
 	sc, ok := r.Get(tc.get)
-	if ok != (tc.wantSpan != 0) || (ok && !sc.Equal(testTurnSpan(tc.wantSpan))) {
-		t.Errorf("Get(%q) = %v, %v; want span %d", tc.get, sc.SpanID(), ok, tc.wantSpan)
+	if assert.Equal(t, tc.wantSpan != 0, ok, "Get(%q) ok", tc.get) && ok {
+		assert.True(t, sc.Equal(testTurnSpan(tc.wantSpan)), "Get(%q) = %v; want span %d", tc.get, sc.SpanID(), tc.wantSpan)
 	}
 	turn, turnSC, turnOK := r.Turn(tc.get)
-	if turnOK != (tc.wantSpan != 0) || (turnOK && !turnSC.Equal(testTurnSpan(tc.wantSpan))) {
-		t.Errorf("Turn(%q) span = %v, %v; want span %d", tc.get, turnSC.SpanID(), turnOK, tc.wantSpan)
+	if assert.Equal(t, tc.wantSpan != 0, turnOK, "Turn(%q) ok", tc.get) && turnOK {
+		assert.True(t, turnSC.Equal(testTurnSpan(tc.wantSpan)), "Turn(%q) span = %v; want span %d", tc.get, turnSC.SpanID(), tc.wantSpan)
 	}
-	if turnOK && turn.DaemonID != tc.get {
-		t.Errorf("Turn(%q) daemon = %q; want %q", tc.get, turn.DaemonID, tc.get)
+	if turnOK {
+		assert.Equal(t, tc.get, turn.DaemonID, "Turn(%q) daemon", tc.get)
 	}
 	tool, ok := r.ToolSpan(context.Background(), tc.get, "github", "get_me", "toolu_1")
-	if ok != (tc.wantToolSpan != 0) || (ok && !tool.Equal(testTurnSpan(tc.wantToolSpan))) {
-		t.Errorf("ToolSpan(%q) = %v, %v; want span %d", tc.get, tool.SpanID(), ok, tc.wantToolSpan)
+	if assert.Equal(t, tc.wantToolSpan != 0, ok, "ToolSpan(%q) ok", tc.get) && ok {
+		assert.True(t, tool.Equal(testTurnSpan(tc.wantToolSpan)), "ToolSpan(%q) = %v; want span %d", tc.get, tool.SpanID(), tc.wantToolSpan)
 	}
 	sole, ok := r.SoleDaemonInTarget(tc.target)
-	if sole != tc.wantSole || ok != (tc.wantSole != "") {
-		t.Errorf("SoleDaemonInTarget(%q) = %q, %v; want %q", tc.target, sole, ok, tc.wantSole)
-	}
+	assert.Equal(t, tc.wantSole, sole, "SoleDaemonInTarget(%q)", tc.target)
+	assert.Equal(t, tc.wantSole != "", ok, "SoleDaemonInTarget(%q) ok", tc.target)
 	id, target, ok := r.DaemonByConversation(tc.conversation)
-	if id != tc.wantConvID || target != tc.wantTarget || ok != (tc.wantConvID != "") {
-		t.Errorf("DaemonByConversation(%q) = %q, %q, %v; want %q, %q", tc.conversation, id, target, ok, tc.wantConvID, tc.wantTarget)
-	}
+	assert.Equal(t, tc.wantConvID, id, "DaemonByConversation(%q) id", tc.conversation)
+	assert.Equal(t, tc.wantTarget, target, "DaemonByConversation(%q) target", tc.conversation)
+	assert.Equal(t, tc.wantConvID != "", ok, "DaemonByConversation(%q) ok", tc.conversation)
 	if tc.wantConvID != "" {
-		if got, ok := r.Target(tc.wantConvID); !ok || got != tc.wantTarget {
-			t.Errorf("Target(%q) = %q, %v; want %q", tc.wantConvID, got, ok, tc.wantTarget)
-		}
+		got, ok := r.Target(tc.wantConvID)
+		assert.True(t, ok, "Target(%q) ok", tc.wantConvID)
+		assert.Equal(t, tc.wantTarget, got, "Target(%q)", tc.wantConvID)
 	}
 }
 
@@ -113,9 +114,8 @@ func TestActiveTurnRegistry_NoOpTracer(t *testing.T) {
 
 	// Empty turn without TurnID/Agent/Span is ignored.
 	r.Set(ActiveTurn{DaemonID: "d-empty", Target: "discord"}, trace.SpanContext{})
-	if _, _, ok := r.Turn("d-empty"); ok {
-		t.Errorf("expected d-empty to be ignored")
-	}
+	_, _, ok := r.Turn("d-empty")
+	assert.False(t, ok, "expected d-empty to be ignored")
 
 	// Turn with Agent or TurnID is stored even with invalid SpanContext.
 	t1 := ActiveTurn{
@@ -128,32 +128,29 @@ func TestActiveTurnRegistry_NoOpTracer(t *testing.T) {
 	r.Set(t1, trace.SpanContext{})
 
 	// Get returns false because SpanContext is not valid.
-	if sc, ok := r.Get("d-noop"); ok || sc.IsValid() {
-		t.Errorf("Get(d-noop) = %v, %v; want false", sc, ok)
-	}
+	sc, ok := r.Get("d-noop")
+	assert.False(t, ok, "Get(d-noop) ok")
+	assert.False(t, sc.IsValid(), "Get(d-noop) sc.IsValid()")
 
 	// Turn returns the turn info and ok=true even though sc is invalid.
 	gotTurn, gotSC, ok := r.Turn("d-noop")
-	if !ok {
-		t.Fatalf("Turn(d-noop) ok = false, want true")
-	}
-	if gotTurn.Agent != "eri" || gotTurn.TurnID != "turn-123" || gotTurn.ConversationID != "conv-noop" {
-		t.Errorf("Turn(d-noop) = %+v, want %+v", gotTurn, t1)
-	}
-	if gotSC.IsValid() {
-		t.Errorf("Turn(d-noop) sc.IsValid() = true, want false")
-	}
+	require.True(t, ok, "Turn(d-noop) ok")
+	assert.Equal(t, "eri", gotTurn.Agent, "Turn(d-noop) Agent")
+	assert.Equal(t, "turn-123", gotTurn.TurnID, "Turn(d-noop) TurnID")
+	assert.Equal(t, "conv-noop", gotTurn.ConversationID, "Turn(d-noop) ConversationID")
+	assert.False(t, gotSC.IsValid(), "Turn(d-noop) sc.IsValid()")
 
 	// Target, SoleDaemonInTarget, DaemonByConversation all resolve.
-	if target, ok := r.Target("d-noop"); !ok || target != "discord" {
-		t.Errorf("Target(d-noop) = %q, %v; want discord, true", target, ok)
-	}
-	if sole, ok := r.SoleDaemonInTarget("discord"); !ok || sole != "d-noop" {
-		t.Errorf("SoleDaemonInTarget(discord) = %q, %v; want d-noop, true", sole, ok)
-	}
-	if daemonID, target, ok := r.DaemonByConversation("conv-noop"); !ok || daemonID != "d-noop" || target != "discord" {
-		t.Errorf("DaemonByConversation(conv-noop) = %q, %q, %v; want d-noop, discord, true", daemonID, target, ok)
-	}
+	target, ok := r.Target("d-noop")
+	assert.True(t, ok, "Target(d-noop) ok")
+	assert.Equal(t, "discord", target, "Target(d-noop)")
+	sole, ok := r.SoleDaemonInTarget("discord")
+	assert.True(t, ok, "SoleDaemonInTarget(discord) ok")
+	assert.Equal(t, "d-noop", sole, "SoleDaemonInTarget(discord)")
+	daemonID, convTarget, ok := r.DaemonByConversation("conv-noop")
+	assert.True(t, ok, "DaemonByConversation(conv-noop) ok")
+	assert.Equal(t, "d-noop", daemonID, "DaemonByConversation(conv-noop) daemon")
+	assert.Equal(t, "discord", convTarget, "DaemonByConversation(conv-noop) target")
 }
 
 type fixedChecklistHandler struct {
@@ -218,21 +215,16 @@ func assertChecklistHandlerCase(t *testing.T, r *ActiveTurnRegistry, queryDaemon
 	gotDaemon := r.ChecklistHandler(queryDaemon)
 	gotTurn := r.ChecklistHandlerByTurnID(queryTurnID)
 	if wantID == "" {
-		if gotDaemon != nil {
-			t.Errorf("ChecklistHandler(%q) = %v, want nil", queryDaemon, gotDaemon)
-		}
-		if gotTurn != nil {
-			t.Errorf("ChecklistHandlerByTurnID(%q) = %v, want nil", queryTurnID, gotTurn)
-		}
+		assert.Nil(t, gotDaemon, "ChecklistHandler(%q)", queryDaemon)
+		assert.Nil(t, gotTurn, "ChecklistHandlerByTurnID(%q)", queryTurnID)
 		return
 	}
-	if gotDaemon == nil || gotTurn == nil {
-		t.Fatalf("expected non-nil handlers: daemon=%v, turn=%v", gotDaemon, gotTurn)
-	}
-	if res, err := gotDaemon.HandleChecklist(ChecklistInput{}); err != nil || res != wantID {
-		t.Errorf("ChecklistHandler.HandleChecklist() = (%q, %v), want (%q, nil)", res, err, wantID)
-	}
-	if res, err := gotTurn.HandleChecklist(ChecklistInput{}); err != nil || res != wantID {
-		t.Errorf("ChecklistHandlerByTurnID.HandleChecklist() = (%q, %v), want (%q, nil)", res, err, wantID)
-	}
+	require.NotNil(t, gotDaemon, "ChecklistHandler(%q)", queryDaemon)
+	require.NotNil(t, gotTurn, "ChecklistHandlerByTurnID(%q)", queryTurnID)
+	res, err := gotDaemon.HandleChecklist(ChecklistInput{})
+	assert.NoError(t, err, "ChecklistHandler.HandleChecklist()")
+	assert.Equal(t, wantID, res, "ChecklistHandler.HandleChecklist()")
+	res, err = gotTurn.HandleChecklist(ChecklistInput{})
+	assert.NoError(t, err, "ChecklistHandlerByTurnID.HandleChecklist()")
+	assert.Equal(t, wantID, res, "ChecklistHandlerByTurnID.HandleChecklist()")
 }

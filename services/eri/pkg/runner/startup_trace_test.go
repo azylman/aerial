@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -35,12 +37,9 @@ func checkStartupSpanAttributes(t *testing.T, s sdktrace.ReadOnlySpan, tc startu
 	for _, kv := range s.Attributes() {
 		have[kv.Key] = kv.Value
 	}
-	if have[attrAgentEngine] != attribute.StringValue(tc.wantEngine) || have[attrDaemonAttempts] != attribute.IntValue(tc.wantAttempts) {
-		t.Errorf("daemon.spawn attrs = %v, want engine %s attempts %d", s.Attributes(), tc.wantEngine, tc.wantAttempts)
-	}
-	if (s.Status().Code == codes.Error) != tc.wantSpawnErr {
-		t.Errorf("daemon.spawn status = %v, want error %v", s.Status(), tc.wantSpawnErr)
-	}
+	assert.Equal(t, attribute.StringValue(tc.wantEngine), have[attrAgentEngine], "daemon.spawn engine attr")
+	assert.Equal(t, attribute.IntValue(tc.wantAttempts), have[attrDaemonAttempts], "daemon.spawn attempts attr")
+	assert.Equal(t, tc.wantSpawnErr, s.Status().Code == codes.Error, "daemon.spawn status = %v", s.Status())
 }
 
 func runStartupSpansCase(t *testing.T, tc startupSpanTestCase, idx int) {
@@ -60,13 +59,13 @@ func runStartupSpansCase(t *testing.T, tc startupSpanTestCase, idx int) {
 	defer pool.Close()
 
 	lease, err := pool.AcquireLease(ctx, fmt.Sprintf("startup-%d", idx))
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("AcquireLease err = %v, want error %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "AcquireLease")
+	} else {
+		require.NoError(t, err, "AcquireLease")
 	}
 	if lease != nil {
-		if err := lease.Release(); err != nil {
-			t.Fatalf("lease.Release: %v", err)
-		}
+		require.NoError(t, lease.Release(), "lease.Release")
 	}
 	if turn != nil {
 		turn.End()
@@ -78,15 +77,11 @@ func runStartupSpansCase(t *testing.T, tc startupSpanTestCase, idx int) {
 			continue
 		}
 		got = append(got, s.Name())
-		if s.Parent().SpanID() != turn.SpanContext().SpanID() {
-			t.Errorf("span %q parent = %v, want the turn span", s.Name(), s.Parent().SpanID())
-		}
+		assert.Equal(t, turn.SpanContext().SpanID(), s.Parent().SpanID(), "span %q parent, want the turn span", s.Name())
 		checkStartupSpanAttributes(t, s, tc)
 	}
 	slices.Sort(got)
-	if fmt.Sprint(got) != fmt.Sprint(tc.wantSpans) {
-		t.Errorf("spans = %v, want %v", got, tc.wantSpans)
-	}
+	assert.Equal(t, tc.wantSpans, got, "spans")
 }
 
 func TestUnifiedProcessPool_StartupSpans(t *testing.T) {
@@ -138,8 +133,10 @@ func TestStreamingDaemon_RecordDaemonInit(t *testing.T) {
 			for _, ev := range events {
 				got = append(got, ev.Name)
 			}
-			if fmt.Sprint(got) != fmt.Sprint(tc.wantEvents) {
-				t.Errorf("turn events = %v, want %v", got, tc.wantEvents)
+			if len(tc.wantEvents) == 0 {
+				assert.Empty(t, got, "turn events")
+			} else {
+				assert.Equal(t, tc.wantEvents, got, "turn events")
 			}
 		})
 	}
