@@ -276,7 +276,7 @@ describe('HandbookView component', () => {
     fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Shared Task Graph & DAG Queue'
+      'Observability (Metrics, Logs & Traces)'
     );
 
     rerender(<HandbookView categoryId="getting-started" pageId="first-hour" />);
@@ -292,7 +292,7 @@ describe('HandbookView component', () => {
     fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Shared Task Graph & DAG Queue'
+      'Observability (Metrics, Logs & Traces)'
     );
 
     const prevBtn = screen.getByTestId('prev-page-btn');

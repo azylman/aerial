@@ -34,6 +34,24 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
           },
         },
         {
+          id: 'built-in-web-dashboards',
+          title: 'Built-In Web Dashboards',
+          lead: 'Inspect live agent turns, build pipelines, workflows, and telemetry through built-in LAN web interfaces.',
+          paragraphs: [
+            'The LAN gateway HTTPRoute (aerial-lan-http-route in k8s/gateways-and-networkpolicies.yaml) exposes core operational web interfaces on standard HTTP paths out of the box.',
+            'Additional cluster management interfaces run in the base manifests and are accessible via kubectl port-forward or a LAN gateway overlay in your private config repository.',
+          ],
+          bullets: [
+            '/: Homepage service discovery portal for cluster links and health status.',
+            '/console/: Operator Console for live agent turns, multi-PR build pipelines, schedules, and semantic memory.',
+            '/agentsview/: AgentsView session transcripts, subagent trees, and tool-call timelines.',
+            '/grafana/: Grafana dashboards over VictoriaMetrics, VictoriaLogs, and VictoriaTraces.',
+            '/restate/: Restate UI for durable workflow journals and invocation state.',
+            '/docs/: In-cluster Docs portal serving architecture guides and runbooks.',
+            'Additional cluster UIs (via kubectl port-forward or LAN overlay): Headlamp (read-only Kubernetes & Flux CD cluster UI), Vikunja (shared multi-agent task board), and Infisical (secret management and rotation UI).',
+          ],
+        },
+        {
           id: 'metrics-and-alerting',
           title: 'Metrics Scraping and Anomaly Alerts',
           lead: 'Declarative scrape rules and alert rules monitor every cluster service.',
@@ -41,7 +59,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
             'The VictoriaMetrics operator discovers metrics endpoints automatically. Add a VMServiceScrape or VMStaticScrape manifest to monitor a new workload.',
             'The alert evaluator checks VMRule manifests such as aerial-observability-rules on a fixed interval. Alert rules detect stalled queues, database errors, and ingestion drops.',
           ],
-          bullets: [
+          steps: [
             'Run kubectl get vmservicescrape,vmstaticscrape to list active scrape targets.',
             'Run kubectl get vmrule to inspect loaded alert rule groups.',
             'Open Grafana on the LAN gateway to view the provisioned system dashboards.',
@@ -62,7 +80,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
             'Fluent Bit tails container logs and systemd journal entries on every node. The DaemonSet enriches each line with Kubernetes namespace and container metadata.',
             'Services emit OpenTelemetry spans over OTLP to the OpenTelemetry Collector. Operators correlate slow turns across the ingress service, execution engine, and database.',
           ],
-          bullets: [
+          steps: [
             'Filter VictoriaLogs queries by kubernetes.container_name and kubernetes.namespace_name.',
             'Search VictoriaTraces by service name, operation name, or minimum span duration.',
             'Correlate a trace ID from a service log line to inspect its full span waterfall.',
@@ -88,6 +106,32 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
             'Use victorialogs MCP tools (query, stats_query, hits) to search structured container logs.',
             'Use victoriatraces MCP tools (services, traces, trace) to inspect distributed request timings.',
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'architecture',
+          pageId: 'gateway-routing',
+          label: 'Gateway Routing & Service Discovery',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'secret-redaction',
+          label: 'Secret Scrubbing & Telemetry Redaction',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'troubleshooting',
+          label: 'Troubleshooting & Recovery',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -119,7 +163,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
             'Label each joined k3s agent node with its hardware tier. Add taints to dedicated nodes so general workloads do not schedule onto them.',
             'Verify node labels and taints before you commit placement patches to the private config repository.',
           ],
-          bullets: [
+          steps: [
             'Run kubectl label node to assign compute-tier and storage-tier labels.',
             'Run kubectl taint node to reserve a kiosk node for display workloads.',
             'Run kubectl get nodes --show-labels to confirm all labels.',
@@ -171,11 +215,31 @@ spec:
           paragraphs: [
             'After Flux reconciles the overlay, check pod placement across every node. Confirm that persistent volumes bind on the storage node.',
           ],
-          bullets: [
+          steps: [
             'Run kubectl get pods -o wide to inspect the assigned node for each pod.',
             'Run kubectl get pvc to confirm all persistent volume claims show Bound status.',
             'Run kubectl describe pod <name> if a pod stays Pending due to an unmatched selector or taint.',
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'cluster-bootstrap',
+          label: 'Prerequisites & Cluster Bootstrap',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'two-repo-gitops',
+          label: 'Two-Repo GitOps Philosophy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'gateway-routing',
+          label: 'Gateway Routing & Service Discovery',
+          relation: 'explanation',
         },
       ],
     },
@@ -193,7 +257,7 @@ spec:
             'Every service upgrade flows through Git. CI builds and pushes container images, updates the image tag ConfigMap, and triggers Flux reconciliation.',
             'Kubernetes performs a rolling update for each Deployment. Readiness probes verify the new pod before Kubernetes terminates the old pod.',
           ],
-          bullets: [
+          steps: [
             'Check flux get kustomizations to confirm the latest commit reconciled.',
             'Run kubectl rollout status deployment/<name> to watch a live rollout.',
             'Revert the Git commit to roll back a bad release cleanly.',
@@ -216,7 +280,7 @@ kubectl get deployments -n default`,
             'The postgres-19 Cluster manifest includes a ScheduledBackup resource named postgres-19-nightly-backup. Single-node installs suspend this schedule by default.',
             'To enable off-cluster backups, configure barmanObjectStore in your private overlay and set suspend to false. CloudNativePG archives WAL files continuously for point-in-time recovery.',
           ],
-          bullets: [
+          steps: [
             'Configure S3-compatible object storage credentials in Infisical and sync them with External Secrets.',
             'Patch postgres-19-nightly-backup to set spec.suspend: false.',
             'Run kubectl get backup,scheduledbackup to verify completed snapshots.',
@@ -248,7 +312,7 @@ spec:
             'Aerial services reload config.yaml dynamically from the read-only git-sync mount. If a commit introduces a syntax error, the reloader rejects the broken file.',
             'The service retains its Last Known Good Configuration (LKGC) in memory and continues serving traffic. The ingress service posts a diagnostic alert to the configured system channel.',
           ],
-          bullets: [
+          steps: [
             'Check the system channel alert to identify the exact YAML line and parse error.',
             'Fix the syntax error in your private config repository and push a new commit.',
             'Verify that the service logs a clean configuration reload after git-sync pulls the fix.',
@@ -258,6 +322,26 @@ spec:
             title: 'Cold Restarts Require Valid Config',
             text: 'LKGC protects running pods against bad reloads. A pod that restarts while config.yaml is broken cannot load an initial snapshot until you fix the file.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'architecture',
+          pageId: 'ci-cd-gitops',
+          label: 'Declarative Migrations, CI & GitOps Deploy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'state-and-durability',
+          label: 'PostgreSQL 19 & Restate Durable Execution',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -275,7 +359,7 @@ spec:
             'Flux CD reconciles GitRepository sources and Kustomization manifests on a fixed loop. A YAML error, missing secret, or network failure pauses reconciliation.',
             'Inspect the Flux status conditions to pinpoint whether the failure occurred at Git fetch or manifest apply.',
           ],
-          bullets: [
+          steps: [
             'Run flux get all -A to list unhealthy sources and Kustomizations.',
             'Run flux logs --level=error to read the exact reconciliation error.',
             'Run flux reconcile source git <source-name> for whichever source flux get all -A reports as unhealthy.',
@@ -297,7 +381,7 @@ flux logs --level=error --since=15m`,
             'Pods in CrashLoopBackOff, ImagePullBackOff, or Pending state surface clear reasons in Kubernetes events. Check events before restarting workloads.',
             'Always inspect the previous container log when a pod restarts repeatedly.',
           ],
-          bullets: [
+          steps: [
             'Run kubectl get pods -A to spot pods that are not Ready.',
             'Run kubectl get events --sort-by=.lastTimestamp -n default to view recent failures.',
             'Run kubectl logs <pod-name> --previous to read the crash stack trace.',
@@ -319,7 +403,7 @@ kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimes
             'When an agent turn fails, times out, or produces no reply, trace the request across logs and distributed traces. Do not guess from symptoms alone.',
             'Check the Discord gateway service first to confirm message receipt. Then inspect the stateless ingress service and durable execution engine logs for errors.',
           ],
-          bullets: [
+          steps: [
             'Search VictoriaLogs for the channel or thread identifier during the turn window.',
             'Inspect VictoriaTraces to find which span stalled or returned an error status.',
             'Check VictoriaMetrics alerts for Restate workflow retries or NATS consumer lag.',
@@ -338,7 +422,7 @@ kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimes
             'Most Aerial services connect to the postgres-19-rw service with client-certificate TLS. A few password-authenticated workloads, such as Grafana, connect through the postgres ClusterIP service.',
             'Connection refusals or TLS errors indicate a primary failover, exhausted connection pool, missing client certificate Secret, or stale ExternalSecret.',
           ],
-          bullets: [
+          steps: [
             'Run kubectl get cluster postgres-19 to confirm Healthy status and the current primary pod.',
             'Run kubectl get secrets -n default to verify the postgres-19 CA and client certificate Secrets exist.',
             'Run kubectl get externalsecret -n default to verify password-based database secrets show SecretSynced.',
@@ -353,6 +437,32 @@ kubectl get secrets -n default | grep postgres-19
 kubectl get externalsecret -n default`,
             },
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'operations',
+          pageId: 'observability',
+          label: 'Observability (Metrics, Logs & Traces)',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'event-backbone',
+          label: 'NATS JetStream Event Backbone',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'state-and-durability',
+          label: 'PostgreSQL 19 & Restate Durable Execution',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },

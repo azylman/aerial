@@ -69,19 +69,31 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             },
           ],
         },
+      ],
+      relatedPages: [
         {
-          id: 'glass-box-operations',
-          title: 'Glass-Box Observability',
-          lead: 'Every platform service, build pipeline, and agent turn exposes live state through built-in web interfaces.',
-          paragraphs: [
-            'Operators do not inspect opaque background daemons through raw terminal logs. Aerial exposes dedicated web views for turns, builds, metrics, logs, and traces.',
-            'The LAN gateway routes core web interfaces on standard HTTP paths out of the box. You can inspect active turns, Restate journals, and Grafana dashboards from any LAN browser.',
-          ],
-          bullets: [
-            'Operator console: displays active turns, multi-PR build progress, schedules, and memory facts.',
-            'Session inspector: displays full conversation transcripts, subagent trees, and tool call timelines.',
-            'Telemetry stack: collects metrics in VictoriaMetrics, logs in VictoriaLogs, and traces in VictoriaTraces.',
-          ],
+          categoryId: 'architecture',
+          pageId: 'two-repo-gitops',
+          label: 'Two-Repo GitOps Philosophy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'state-and-durability',
+          label: 'PostgreSQL 19 & Restate Durable Execution',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'observability',
+          label: 'Observability (Metrics, Logs & Traces)',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -99,11 +111,11 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             'Prepare a Linux host with outbound internet access, curl, and root or sudo privileges. Size compute, memory, and disk capacity for the workloads you plan to run.',
             'Create two tokens before you run the quickstart script. The script uses both tokens in memory and does not write plaintext tokens to Git configuration files.',
           ],
-          bullets: [
+          steps: [
             'Create a GitHub Personal Access Token (GITHUB_PAT) with repo scope, or a fine-grained token with Administration, Contents, and Metadata permissions.',
             'Create a Discord application in the Discord Developer Portal and copy the bot token (DISCORD_BOT_TOKEN).',
             'Enable Message Content Intent under Privileged Gateway Intents on the Discord Bot tab.',
-            'Invite the bot to your Discord server. Grant permissions to read history, send messages, manage threads, attach files, and add reactions.',
+            'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, attach files, and add reactions.',
           ],
         },
         {
@@ -143,7 +155,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
             'Execute the quickstart script on your Linux host. The script checks whether each prerequisite exists before installing or creating resources.',
             'The script disables Traefik during k3s installation so NGINX Gateway Fabric owns LAN and edge ingress routing.',
           ],
-          bullets: [
+          steps: [
             'Run the quickstart script command shown below.',
             'Verify that the script creates your private aerial-config repository from azylman/aerial-config-example if the repository does not exist.',
             'Wait for the script to install k3s and the Flux CLI if either binary is missing from PATH.',
@@ -171,6 +183,26 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
             'Configure barmanObjectStore on Cluster/postgres-19 and set spec.suspend to false on ScheduledBackup/postgres-19-nightly-backup.',
             'Patch Gateway/lan-gateway with TLS listeners and custom domain HTTPRoute rules.',
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'architecture',
+          pageId: 'two-repo-gitops',
+          label: 'Two-Repo GitOps Philosophy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'multi-node-scaling',
+          label: 'Multi-Node Scaling (cluster-overrides.yaml)',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -224,7 +256,7 @@ kubectl get externalsecrets -A`,
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (agy), Claude Code (claude), OpenAI Codex (codex), and Muse Code (muse).',
             'External Secrets Operator syncs harness credentials from Infisical into mounted files under /local. You must also declare credential_sources in config.yaml so the execution worker loads each mounted file or marks unused harnesses disabled.',
           ],
-          bullets: [
+          steps: [
             'Store ANTIGRAVITY_OAUTH_TOKEN in Infisical and set credential_sources.oauth.path to /local/antigravity-oauth-token.',
             'Store CLAUDE_CODE_OAUTH_TOKEN in Infisical to authenticate Claude Code turns.',
             'Store CODEX_AUTH_JSON in Infisical and set credential_sources.codex.path to /local/codex-auth.json.',
@@ -245,6 +277,26 @@ kubectl get externalsecrets -A`,
     disabled: true`,
             },
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'security',
+          pageId: 'secret-redaction',
+          label: 'Secret Scrubbing & Telemetry Redaction',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'github-push-proxy',
+          label: 'Loopback GitHub Egress & Git Push Proxy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -353,6 +405,32 @@ mcp_servers:
           ],
         },
       ],
+      relatedPages: [
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
+        },
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'mcp-and-webhooks',
+          label: 'Custom MCP Servers & Channel Webhooks',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'upgrades-backups-lkgc',
+          label: 'Upgrades, Backups & LKGC Fallback',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'hook-guard-rbac',
+          label: 'Pre-Tool hook-guard & Admin RBAC',
+          relation: 'explanation',
+        },
+      ],
     },
     {
       id: 'first-hour',
@@ -367,7 +445,7 @@ mcp_servers:
           paragraphs: [
             'Run the three verification commands below from your cluster host. Resolve any failing ExternalSecret or CrashLoopBackOff pod before testing Discord interaction.',
           ],
-          bullets: [
+          steps: [
             'Check that all Flux Kustomizations report Ready equals True.',
             'Check that all ExternalSecret resources report SecretSynced.',
             'Check that PostgreSQL, NATS JetStream, Restate, and the ingress and worker pods report Running and Ready.',
@@ -390,7 +468,7 @@ kubectl get pods -A`,
             'Open a Discord channel configured in config.yaml and mention the bot with a short read-only question. Confirm that the bot displays a typing indicator and posts a reply.',
             'Open the operator console in your browser to inspect the completed turn, active thread state, and tool call trace.',
           ],
-          bullets: [
+          steps: [
             'Add your Discord user ID to admin_users in aerial-config/config.yaml if you have not added it yet.',
             'Send a message asking the agent to check cluster pod health.',
             'Confirm that the agent queries Kubernetes through MCP and replies in Discord.',
@@ -423,7 +501,7 @@ AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<you
             'Ask the agent in Discord to make a small edit to your private configuration repository. For example, add a channel description or update a persona rule.',
             'The agent creates a scratch clone, runs ./scripts/verify.sh --staged, and opens a pull request via ./scripts/aerial-pr.sh submit.',
           ],
-          bullets: [
+          steps: [
             'Watch GitHub Actions CI and automated code review checks run on the pull request.',
             'Confirm that green checks merge the pull request automatically.',
             'Watch GitHub push webhooks trigger Flux CD reconciliation onto the cluster.',
@@ -434,6 +512,32 @@ AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<you
             title: 'Next Step',
             text: 'Continue to Using & Customizing to author custom SKILL.md runbooks, channel policies, and persistent schedules.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'security',
+          pageId: 'read-only-workspaces',
+          label: 'Read-Only Mounts & Scratch Workspaces',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'ci-cd-gitops',
+          label: 'Declarative Migrations, CI & GitOps Deploy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'authoring-skills',
+          label: 'Authoring SKILL.md Runbooks',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
