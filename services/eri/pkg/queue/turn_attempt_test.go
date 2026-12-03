@@ -58,13 +58,9 @@ func TestClassifyAttempt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := classifyAttempt(tc.in)
-			if got != tc.want {
-				t.Errorf("classifyAttempt(%+v) = %d, want %d", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "classifyAttempt(%+v) = %d, want %d", tc.in, got, tc.want)
 			if got == classTimeout {
-				if reason := timeoutReason(tc.in); reason != tc.wantReason {
-					t.Errorf("timeoutReason(%+v) = %q, want %q", tc.in, reason, tc.wantReason)
-				}
+				assert.Equal(t, tc.wantReason, timeoutReason(tc.in), "timeoutReason(%+v)", tc.in)
 			}
 		})
 	}
@@ -88,9 +84,7 @@ func TestRecordedOutcome(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := recordedOutcome(tc.statuses, tc.failedErrs); got != tc.want {
-				t.Errorf("recordedOutcome(%v, %v) = %s, want %s", tc.statuses, tc.failedErrs, got, tc.want)
-			}
+			assert.Equal(t, tc.want, recordedOutcome(tc.statuses, tc.failedErrs), "recordedOutcome(%v, %v)", tc.statuses, tc.failedErrs)
 		})
 	}
 }
@@ -175,35 +169,29 @@ func assertAttemptErr(t *testing.T, err error, wantCode int) {
 	t.Helper()
 	switch {
 	case wantCode == -1:
-		if err == nil || restate.IsTerminalError(err) {
-			t.Errorf("err = %v, want a retryable error", err)
-		}
+		assert.Error(t, err)
+		assert.False(t, restate.IsTerminalError(err), "err = %v, want a retryable error", err)
 	case wantCode == codeCanceled:
-		if !errors.Is(err, context.Canceled) || restate.IsTerminalError(err) {
-			t.Errorf("err = %v, want retryable context.Canceled", err)
-		}
+		assert.ErrorIs(t, err, context.Canceled, "err = %v, want retryable context.Canceled", err)
+		assert.False(t, restate.IsTerminalError(err), "err = %v, want retryable context.Canceled", err)
 	case wantCode != 0:
-		if te := restate.AsTerminalError(err); te == nil || int(te.Code()) != wantCode {
-			t.Errorf("err = %v, want terminal code %d", err, wantCode)
+		if te := restate.AsTerminalError(err); assert.NotNil(t, te, "err = %v, want terminal code %d", err, wantCode) {
+			assert.Equal(t, wantCode, int(te.Code()), "err = %v, want terminal code %d", err, wantCode)
 		}
-	case err != nil:
-		t.Errorf("err = %v, want nil", err)
+	default:
+		assert.NoError(t, err)
 	}
 }
 
 func assertNotices(t *testing.T, got []string, want []string, wantAbsent string) {
 	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("deliveries = %q, want %d matching %q", got, len(want), want)
-	}
+	require.Len(t, got, len(want), "deliveries = %q, want %d matching %q", got, len(want), want)
 	for i, sub := range want {
-		if !strings.Contains(got[i], sub) {
-			t.Errorf("delivery %d = %q, want it to contain %q", i, got[i], sub)
-		}
+		assert.Contains(t, got[i], sub, "delivery %d = %q, want it to contain %q", i, got[i], sub)
 	}
 	for _, n := range got {
-		if wantAbsent != "" && strings.Contains(n, wantAbsent) {
-			t.Errorf("delivery %q contains %q", n, wantAbsent)
+		if wantAbsent != "" {
+			assert.NotContains(t, n, wantAbsent)
 		}
 	}
 }
@@ -289,16 +277,15 @@ func runBurstGuardCase(t *testing.T, tc burstGuardCase) {
 	kinds, last, err := seq.kinds, seq.last, seq.err
 	assertAttemptErr(t, err, tc.wantCode)
 	wantKinds := []string{tc.wantKind}
-	if strings.Join(kinds, ",") != strings.Join(wantKinds, ",") || (tc.wantReason != "" && last.Reason != tc.wantReason) {
-		t.Errorf("kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, wantKinds, tc.wantReason)
+	assert.Equal(t, strings.Join(wantKinds, ","), strings.Join(kinds, ","), "kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, wantKinds, tc.wantReason)
+	if tc.wantReason != "" {
+		assert.Equal(t, tc.wantReason, last.Reason, "kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, wantKinds, tc.wantReason)
 	}
 	wantCalls := 0
 	if len(tc.scripts) > 0 && tc.wantKind == AttemptKindSuccess {
 		wantCalls = len(tc.scripts)
 	}
-	if got := sr.callCount(); got != wantCalls {
-		t.Errorf("agent runs = %d, want %d", got, wantCalls)
-	}
+	assert.Equal(t, wantCalls, sr.callCount())
 	assertRows(t, store, tc.wantRows)
 	assertNotices(t, notices.all(), tc.wantNotices, "")
 }
@@ -421,15 +408,14 @@ func runBurstAttemptCase(t *testing.T, tc burstAttemptCase) {
 	seq := runAttemptSequence(ctx, t, pool, store, in, max(tc.runs, 1), false)
 	kinds, backoffs, last, err := seq.kinds, seq.backoffs, seq.last, seq.err
 	assertAttemptErr(t, err, tc.wantCode)
-	if strings.Join(kinds, ",") != strings.Join(tc.wantKinds, ",") || (tc.wantReason != "" && last.Reason != tc.wantReason) {
-		t.Errorf("kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, tc.wantKinds, tc.wantReason)
+	assert.Equal(t, strings.Join(tc.wantKinds, ","), strings.Join(kinds, ","), "kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, tc.wantKinds, tc.wantReason)
+	if tc.wantReason != "" {
+		assert.Equal(t, tc.wantReason, last.Reason, "kinds = %v (last reason %q), want %v (reason %q)", kinds, last.Reason, tc.wantKinds, tc.wantReason)
 	}
-	if tc.wantBackoff != nil && fmt.Sprint(backoffs) != fmt.Sprint(tc.wantBackoff) {
-		t.Errorf("backoffs = %v, want %v", backoffs, tc.wantBackoff)
+	if tc.wantBackoff != nil {
+		assert.Equal(t, fmt.Sprint(tc.wantBackoff), fmt.Sprint(backoffs), "backoffs = %v, want %v", backoffs, tc.wantBackoff)
 	}
-	if got := sr.callCount(); got != tc.wantCalls {
-		t.Errorf("agent runs = %d, want %d", got, tc.wantCalls)
-	}
+	assert.Equal(t, tc.wantCalls, sr.callCount())
 	assertRows(t, store, tc.wantRows)
 	assertNotices(t, notices.all(), tc.wantNotices, "")
 }
@@ -492,9 +478,7 @@ func runAttemptSequence(ctx context.Context, t *testing.T, pool *WorkerPool, sto
 func runBehindOrphan(ctx context.Context, t *testing.T, pool *WorkerPool, store db.Store, in AttemptInput) (AttemptResult, error) {
 	t.Helper()
 	release, ok := pool.Turns().Begin(ctx, in.TurnID, &turnExecution{})
-	if !ok {
-		t.Fatal("orphan Begin refused")
-	}
+	require.True(t, ok, "orphan Begin refused")
 	type out struct {
 		res AttemptResult
 		err error
@@ -505,9 +489,7 @@ func runBehindOrphan(ctx context.Context, t *testing.T, pool *WorkerPool, store 
 		done <- out{res, err}
 	}()
 	for _, id := range in.IDs {
-		if err := store.UpdateMessageCompleted(ctx, id, "orphan reply", ""); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, store.UpdateMessageCompleted(ctx, id, "orphan reply", ""))
 	}
 	release()
 	o := <-done
@@ -562,28 +544,22 @@ func runDispatchGuardCase(t *testing.T, tc dispatchGuardCase) {
 	if !tc.noStore && !tc.closeDB {
 		var err error
 		d, err = store.GetDispatch(context.Background(), "d1")
-		if err != nil {
-			t.Fatalf("GetDispatch failed: %v", err)
-		}
+		require.NoError(t, err, "GetDispatch failed")
 	}
 	var status string
 	var retry int
 	if d != nil {
 		status, retry = d.Status, d.RetryCount
 	}
-	if got.Kind != tc.wantKind || status != tc.wantStatus || retry != tc.wantRetry {
-		t.Errorf("kind = %s, dispatch = %+v; want kind %s status %s retry %d", got.Kind, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
-	}
+	assert.Equal(t, tc.wantKind, got.Kind, "kind = %s, dispatch = %+v; want kind %s status %s retry %d", got.Kind, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
+	assert.Equal(t, tc.wantStatus, status, "kind = %s, dispatch = %+v; want kind %s status %s retry %d", got.Kind, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
+	assert.Equal(t, tc.wantRetry, retry, "kind = %s, dispatch = %+v; want kind %s status %s retry %d", got.Kind, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
 	wantCalls := 0
 	if len(tc.scripts) > 0 && tc.wantKind == AttemptKindSuccess {
 		wantCalls = len(tc.scripts)
 	}
-	if c := sr.callCount(); c != wantCalls {
-		t.Errorf("agent runs = %d, want %d", c, wantCalls)
-	}
-	if n := notices.all(); len(n) != 0 {
-		t.Errorf("dispatch deliveries = %q, want none", n)
-	}
+	assert.Equal(t, wantCalls, sr.callCount())
+	assert.Empty(t, notices.all())
 }
 
 func TestRunDispatchAttempt(t *testing.T) {
@@ -640,9 +616,7 @@ func runDispatchAttemptCase(t *testing.T, tc dispatchAttemptCase) {
 	ctx := context.Background()
 	if tc.heldTurn {
 		release, ok := pool.Turns().Begin(ctx, "turn-d", &turnExecution{})
-		if !ok {
-			t.Fatal("expected turn begin to succeed")
-		}
+		require.True(t, ok, "expected turn begin to succeed")
 		defer release()
 		cctx, cancel := context.WithCancel(ctx)
 		cancel()
@@ -652,24 +626,18 @@ func runDispatchAttemptCase(t *testing.T, tc dispatchAttemptCase) {
 	assertAttemptErr(t, err, tc.wantCode)
 	for _, id := range ids {
 		d, err := store.GetDispatch(context.Background(), id)
-		if err != nil {
-			t.Fatalf("GetDispatch(%s) failed: %v", id, err)
-		}
+		require.NoError(t, err, "GetDispatch(%s) failed", id)
 		var status string
 		var retry int
 		if d != nil {
 			status, retry = d.Status, d.RetryCount
 		}
-		if got.Kind != tc.wantKind || status != tc.wantStatus || retry != tc.wantRetry {
-			t.Errorf("kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
-		}
+		assert.Equal(t, tc.wantKind, got.Kind, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
+		assert.Equal(t, tc.wantStatus, status, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
+		assert.Equal(t, tc.wantRetry, retry, "kind = %s, dispatch(%s) = %+v; want kind %s status %s retry %d", got.Kind, id, d, tc.wantKind, tc.wantStatus, tc.wantRetry)
 	}
-	if c := sr.callCount(); c != tc.wantCalls {
-		t.Errorf("agent runs = %d, want %d", c, tc.wantCalls)
-	}
-	if n := notices.all(); len(n) != 0 {
-		t.Errorf("dispatch deliveries = %q, want none", n)
-	}
+	assert.Equal(t, tc.wantCalls, sr.callCount())
+	assert.Empty(t, notices.all())
 }
 
 func TestRunDispatchAttempt_ReplayReconcilesPendingExtraDispatch(t *testing.T) {
@@ -720,9 +688,8 @@ func TestInspectSuccess(t *testing.T) {
 			te := &turnExecution{pool: NewWorkerPool(WorkerPoolConfig{}), threadID: "thread-steps", currentSessionID: tc.session, isEphemeral: true}
 			st := attemptOutcomeState{stdout: tc.reply, resp: &runner.AgyResponse{ConversationID: tc.convID, Response: tc.reply}}
 			gotErr, gotYield := te.inspectSuccess(st)
-			if gotErr != tc.wantErr || gotYield != tc.wantYield {
-				t.Errorf("inspectSuccess = (%q, %v), want (%q, %v)", gotErr, gotYield, tc.wantErr, tc.wantYield)
-			}
+			assert.Equal(t, tc.wantErr, gotErr, "inspectSuccess = (%q, %v), want (%q, %v)", gotErr, gotYield, tc.wantErr, tc.wantYield)
+			assert.Equal(t, tc.wantYield, gotYield, "inspectSuccess = (%q, %v), want (%q, %v)", gotErr, gotYield, tc.wantErr, tc.wantYield)
 		})
 	}
 }

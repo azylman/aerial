@@ -4,7 +4,6 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"log/slog"
@@ -18,6 +17,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
 
@@ -74,7 +74,7 @@ func ResolvePoolKey(ephemeral *bool, effort string) (PoolKey, error) {
 		isEphem = *ephemeral
 	}
 	if isEphem && eff == config.EffortHigh {
-		return PoolKey{Ephemeral: true, Effort: config.EffortHigh}, errors.New("ephemeral: true cannot be combined with high effort")
+		return PoolKey{Ephemeral: true, Effort: config.EffortHigh}, oops.In(errDomain).New("ephemeral: true cannot be combined with high effort")
 	}
 	return PoolKey{Ephemeral: isEphem, Effort: eff}, nil
 }
@@ -655,18 +655,18 @@ func (p *WorkerPool) ResolveChannelID(nameOrID string) (string, error) {
 		return trimmed, nil
 	}
 	if p == nil {
-		return "", errors.New("worker pool is nil")
+		return "", oops.In(errDomain).New("worker pool is nil")
 	}
 	return delivery.ResolveChannelByNameOrID(p.DiscordSession(), nameOrID)
 }
 
 func (p *WorkerPool) DeliverDirect(channelID, text string) error {
 	if p == nil {
-		return errors.New("worker pool is nil")
+		return oops.In(errDomain).New("worker pool is nil")
 	}
 	sess := p.DiscordSession()
 	if sess == nil && p.cfg.DeliveryFunc == nil {
-		return errors.New("discord session is not connected")
+		return oops.In(errDomain).New("discord session is not connected")
 	}
 	if p.cfg.DeliveryFunc != nil {
 		return p.cfg.DeliveryFunc(sess, channelID, text)
@@ -680,13 +680,13 @@ func (p *WorkerPool) DeliverDirectWithAttachments(channelID, text string, attach
 		return p.DeliverDirect(channelID, text)
 	}
 	if p == nil {
-		return errors.New("worker pool is nil")
+		return oops.In(errDomain).New("worker pool is nil")
 	}
 	if p.cfg.DeliveryWithAttachmentsFunc != nil {
 		return p.cfg.DeliveryWithAttachmentsFunc(p.DiscordSession(), channelID, text, attachments)
 	}
 	if p.DiscordSession() == nil {
-		return errors.New("discord session is not connected")
+		return oops.In(errDomain).New("discord session is not connected")
 	}
 	return delivery.SendMessageWithAttachments(p.DiscordSession(), channelID, text, attachments)
 }

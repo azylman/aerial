@@ -19,6 +19,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
@@ -37,13 +39,9 @@ func TestWorker_PoolDaemonAccessors(t *testing.T) {
 	pool := NewWorkerPool(WorkerPoolConfig{ProcessPool: procPool})
 	defer pool.Stop()
 
-	if pool.ProcessPool() == nil {
-		t.Errorf("expected non-nil ProcessPool")
-	}
+	assert.NotNil(t, pool.ProcessPool(), "expected non-nil ProcessPool")
 	var nilPool *WorkerPool
-	if nilPool.ProcessPool() != nil {
-		t.Errorf("expected nil ProcessPool for nil WorkerPool")
-	}
+	assert.Nil(t, nilPool.ProcessPool(), "expected nil ProcessPool for nil WorkerPool")
 }
 
 func TestWorker_PassesSessionIDToAgentPool(t *testing.T) {
@@ -89,32 +87,22 @@ func TestWorker_PassesSessionIDToAgentPool(t *testing.T) {
 
 	ctx := context.Background()
 	expectedSessID := "a1111111-2222-3333-4444-555555555555"
-	if err := store.SaveSessionID(ctx, "thread-with-sess", expectedSessID); err != nil {
-		t.Fatalf("SaveSessionID: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(ctx, "thread-with-sess", expectedSessID), "SaveSessionID")
 	for _, m := range []db.Message{
 		{ID: "msg-with-sess", ThreadID: "thread-with-sess", Content: "Resume turn", Status: db.StatusPending, CreatedAt: time.Now()},
 		{ID: "msg-fresh", ThreadID: "thread-fresh", Content: "First turn", Status: db.StatusPending, CreatedAt: time.Now()},
 	} {
-		if err := store.InsertMessage(ctx, m); err != nil {
-			t.Fatalf("InsertMessage: %v", err)
-		}
-		if lt := runLiveBurst(ctx, pool, m.ThreadID, "turn-"+m.ID, m.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-			t.Fatalf("turn %s = (%s, %v), want completed", m.ID, lt.outcome, lt.err)
-		}
+		require.NoError(t, store.InsertMessage(ctx, m), "InsertMessage")
+		lt := runLiveBurst(ctx, pool, m.ThreadID, "turn-"+m.ID, m.ID)
+		require.NoError(t, lt.err, "turn %s", m.ID)
+		require.Equal(t, OutcomeCompleted, lt.outcome, "turn %s", m.ID)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(capturedConfigs) != 2 {
-		t.Fatalf("expected 2 daemon spawns, got %d", len(capturedConfigs))
-	}
-	if capturedConfigs[0].SessionID != expectedSessID {
-		t.Errorf("expected DaemonConfig.SessionID %q, got %q", expectedSessID, capturedConfigs[0].SessionID)
-	}
-	if capturedConfigs[1].SessionID != "" {
-		t.Errorf("expected DaemonConfig.SessionID empty, got %q", capturedConfigs[1].SessionID)
-	}
+	require.Len(t, capturedConfigs, 2)
+	assert.Equal(t, expectedSessID, capturedConfigs[0].SessionID)
+	assert.Empty(t, capturedConfigs[1].SessionID)
 }
 
 func TestWorker_PersistentDaemonExecutionErrors(t *testing.T) {
@@ -133,9 +121,7 @@ func TestWorker_PersistentDaemonExecutionErrors(t *testing.T) {
 			binPath := tc.agyBin
 			if tc.script != "" {
 				binPath = filepath.Join(t.TempDir(), "mock_err.sh")
-				if err := os.WriteFile(binPath, []byte(tc.script), 0o755); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				require.NoError(t, os.WriteFile(binPath, []byte(tc.script), 0o755), "WriteFile")
 			}
 			cfg := newTestConfig(func(d *config.ConfigData) { d.AgyBin, d.DataDir = binPath, tempData })
 			pool := New(cfg, WorkerPoolConfig{
@@ -145,18 +131,15 @@ func TestWorker_PersistentDaemonExecutionErrors(t *testing.T) {
 			defer pool.Stop()
 
 			ctx := context.Background()
-			if err := store.SaveSessionID(ctx, tc.threadID, tc.sessID); err != nil {
-				t.Fatalf("SaveSessionID: %v", err)
-			}
+			require.NoError(t, store.SaveSessionID(ctx, tc.threadID, tc.sessID), "SaveSessionID")
 			msg := db.Message{ID: "msg-" + tc.threadID, ThreadID: tc.threadID, Content: "fail", Status: db.StatusPending, CreatedAt: time.Now()}
-			if err := store.InsertMessage(ctx, msg); err != nil {
-				t.Fatalf("InsertMessage: %v", err)
-			}
+			require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
 			lt := runLiveBurst(ctx, pool, tc.threadID, "turn-1", msg.ID)
 			row, getErr := store.GetMessage(ctx, msg.ID)
-			if lt.err != nil || getErr != nil || row == nil || row.Status != db.StatusFailed {
-				t.Fatalf("turn = (%s, %v), row = %+v, getErr = %v; want the row FAILED", lt.outcome, lt.err, row, getErr)
-			}
+			require.NoError(t, lt.err, "turn = (%s, %v), row = %+v, getErr = %v; want the row FAILED", lt.outcome, lt.err, row, getErr)
+			require.NoError(t, getErr, "turn = (%s, %v), row = %+v, getErr = %v; want the row FAILED", lt.outcome, lt.err, row, getErr)
+			require.NotNil(t, row, "turn = (%s, %v), row = %+v, getErr = %v; want the row FAILED", lt.outcome, lt.err, row, getErr)
+			require.Equal(t, db.StatusFailed, row.Status, "turn = (%s, %v), row = %+v, getErr = %v; want the row FAILED", lt.outcome, lt.err, row, getErr)
 		})
 	}
 }
@@ -179,8 +162,8 @@ func assertPersistentQuotaChecks(t *testing.T, tc persistentDaemonTurnCase, stor
 	t.Helper()
 	if tc.checkQuotaDbError {
 		dbMsg, err := store.GetMessage(context.Background(), msgID)
-		if err != nil || dbMsg == nil || !strings.Contains(dbMsg.ErrorMessage, "[QUOTA_PAUSED") {
-			t.Errorf("expected [QUOTA_PAUSED], got msg=%v, err=%v", dbMsg, err)
+		if assert.NoError(t, err) && assert.NotNil(t, dbMsg) {
+			assert.Contains(t, dbMsg.ErrorMessage, "[QUOTA_PAUSED", "expected [QUOTA_PAUSED], got msg=%v", dbMsg)
 		}
 	}
 	if tc.checkQuotaSchedule {
@@ -192,9 +175,7 @@ func assertPersistentQuotaChecks(t *testing.T, tc persistentDaemonTurnCase, stor
 				break
 			}
 		}
-		if !found {
-			t.Errorf("expected one-shot retry with [QUOTA_RETRY]")
-		}
+		assert.True(t, found, "expected one-shot retry with [QUOTA_RETRY]")
 	}
 }
 
@@ -203,35 +184,33 @@ func assertPersistentMetrics(t *testing.T, tc persistentDaemonTurnCase, pool *Wo
 	if !tc.checkMetrics {
 		return
 	}
-	if pool.ProcessPool() == nil {
-		t.Errorf("expected daemon for %s", tc.threadID)
-	} else if _, ok := pool.ProcessPool().Get(tc.threadID); !ok {
-		t.Errorf("expected daemon for %s", tc.threadID)
+	if assert.NotNil(t, pool.ProcessPool(), "expected daemon for %s", tc.threadID) {
+		_, ok := pool.ProcessPool().Get(tc.threadID)
+		assert.True(t, ok, "expected daemon for %s", tc.threadID)
 	}
 	rec := httptest.NewRecorder()
 	metrics.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/metrics", nil))
 	b := rec.Body.String()
-	if !strings.Contains(b, `source="discord"`) || !strings.Contains(b, `aerial_brain_runner_executions_total{`) || !strings.Contains(b, `aerial_brain_runner_duration_seconds_bucket{`) {
-		t.Errorf("metrics missing expected discord labels")
-	}
+	assert.Contains(t, b, `source="discord"`, "metrics missing expected discord labels")
+	assert.Contains(t, b, `aerial_brain_runner_executions_total{`, "metrics missing expected discord labels")
+	assert.Contains(t, b, `aerial_brain_runner_duration_seconds_bucket{`, "metrics missing expected discord labels")
 }
 
 func assertPersistentDaemonTurnChecks(t *testing.T, tc persistentDaemonTurnCase, pool *WorkerPool, store db.Store, deliveredText, msgID string, getOneShots func(string) []oneShotScheduleRequest) {
 	t.Helper()
 	assertPersistentMetrics(t, tc, pool)
-	if tc.wantDeliveredSubstr != "" && !strings.Contains(deliveredText, tc.wantDeliveredSubstr) {
-		t.Errorf("delivered text = %q, want substr %q", deliveredText, tc.wantDeliveredSubstr)
+	if tc.wantDeliveredSubstr != "" {
+		assert.Contains(t, deliveredText, tc.wantDeliveredSubstr)
 	}
 	if tc.wantSavedSession != "" {
 		s, err := store.GetSessionID(context.Background(), tc.threadID)
-		if err != nil || s != tc.wantSavedSession {
-			t.Errorf("saved session = %q (err=%v), want %q", s, err, tc.wantSavedSession)
-		}
+		assert.NoError(t, err, "GetSessionID")
+		assert.Equal(t, tc.wantSavedSession, s, "saved session")
 	}
 	if tc.expectSessionReject != "" {
 		s, err := store.GetSessionID(context.Background(), tc.threadID)
-		if err == nil && s == tc.expectSessionReject {
-			t.Fatalf("security violation: latched foreign session %q", tc.expectSessionReject)
+		if err == nil {
+			require.NotEqual(t, tc.expectSessionReject, s)
 		}
 	}
 	assertPersistentQuotaChecks(t, tc, store, msgID, getOneShots)
@@ -246,31 +225,21 @@ func runPersistentDaemonTurnCase(t *testing.T, tc persistentDaemonTurnCase) {
 
 	cfg := newTestConfig(func(d *config.ConfigData) { d.DataDir = tempData })
 	if tc.presetSessionInDB != "" {
-		if err := store.SaveSessionID(context.Background(), tc.threadID, tc.presetSessionInDB); err != nil {
-			t.Fatalf("SaveSessionID: %v", err)
-		}
+		require.NoError(t, store.SaveSessionID(context.Background(), tc.threadID, tc.presetSessionInDB), "SaveSessionID")
 	}
 	if tc.transcriptContent != "" {
 		sessDir := filepath.Join(tempData, "brain", tc.daemonUUID, ".system_generated", "logs")
-		if err := os.MkdirAll(sessDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
 		// Stamp transcript steps when the file is written, not when the table literal is built:
 		// parallel subtests can wait well past the worker's 10s transcript cutoff for a slot.
 		content := strings.ReplaceAll(tc.transcriptContent, transcriptWrittenAtToken, time.Now().UTC().Format(time.RFC3339Nano))
-		if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(content), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(content), 0o644), "WriteFile")
 	}
 	if tc.foreignDiskUUID != "" {
 		brainDir := filepath.Join(tempData, "brain", tc.foreignDiskUUID)
-		if err := os.MkdirAll(brainDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(brainDir, 0o755), "MkdirAll")
 		ft := time.Now().Add(5 * time.Second)
-		if err := os.Chtimes(brainDir, ft, ft); err != nil {
-			t.Fatalf("Chtimes: %v", err)
-		}
+		require.NoError(t, os.Chtimes(brainDir, ft, ft), "Chtimes")
 	}
 
 	var deliveryMu sync.Mutex
@@ -291,14 +260,13 @@ func runPersistentDaemonTurnCase(t *testing.T, tc persistentDaemonTurnCase) {
 	ctx := context.Background()
 	msgID := "msg-" + tc.threadID
 	msg := db.Message{ID: msgID, ThreadID: tc.threadID, Content: "run turn", Status: db.StatusPending, CreatedAt: time.Now()}
-	if err := store.InsertMessage(ctx, msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
 	lt := runLiveBurst(ctx, pool, tc.threadID, "turn-1", msgID)
 	row, getErr := store.GetMessage(ctx, msgID)
-	if lt.err != nil || getErr != nil || row == nil || row.Status != tc.expectedFinalStatus {
-		t.Fatalf("turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, tc.expectedFinalStatus)
-	}
+	require.NoError(t, lt.err, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, tc.expectedFinalStatus)
+	require.NoError(t, getErr, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, tc.expectedFinalStatus)
+	require.NotNil(t, row, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, tc.expectedFinalStatus)
+	require.Equal(t, tc.expectedFinalStatus, row.Status, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, tc.expectedFinalStatus)
 
 	deliveryMu.Lock()
 	delivered := deliveredText
@@ -366,21 +334,15 @@ func TestWorkerPool_TransientRetry_RotatesBloatedSession(t *testing.T) {
 	tmpHome, tempData := t.TempDir(), t.TempDir()
 	validUUID := "c4444444-5555-6666-7777-888888888888"
 	sessDir := filepath.Join(tempData, "brain", validUUID, ".system_generated", "logs")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
 	transcriptFile := filepath.Join(sessDir, "transcript.jsonl")
-	if err := os.WriteFile(transcriptFile, []byte(fmt.Sprintf(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"hello"}
+	require.NoError(t, os.WriteFile(transcriptFile, []byte(fmt.Sprintf(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"hello"}
 {"step_index":100,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"working...","created_at":%q}
-`, time.Now().UTC().Format(time.RFC3339))), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+`, time.Now().UTC().Format(time.RFC3339))), 0o644), "WriteFile")
 
 	cfg := newTestConfig(func(d *config.ConfigData) { d.DataDir = tempData })
 	threadID := "thread-transient-bloat-rotation"
-	if err := store.SaveSessionID(context.Background(), threadID, validUUID); err != nil {
-		t.Fatalf("SaveSessionID: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), threadID, validUUID), "SaveSessionID")
 
 	var sessionsSeen []string
 	var mu sync.Mutex
@@ -409,21 +371,19 @@ func TestWorkerPool_TransientRetry_RotatesBloatedSession(t *testing.T) {
 	defer pool.Stop()
 
 	msg := db.Message{ID: "msg-transient-bloated", ThreadID: threadID, Content: "run transient test", Status: db.StatusPending, CreatedAt: time.Now()}
-	if err := store.InsertMessage(context.Background(), msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage")
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(sessionsSeen) != 2 || sessionsSeen[0] != validUUID || sessionsSeen[1] != validUUID {
-		t.Errorf("expected attempts to preserve session ID %q across retry, got: %v", validUUID, sessionsSeen)
-	}
-	if prevSess, err := store.GetPreviousSessionID(context.Background(), threadID); err != nil || prevSess != "" {
-		t.Errorf("expected previous session ID empty, got %q (err=%v)", prevSess, err)
-	}
+	assert.Len(t, sessionsSeen, 2, "expected attempts to preserve session ID %q across retry, got: %v", validUUID, sessionsSeen)
+	assert.Equal(t, validUUID, sessionsSeen[0], "expected attempts to preserve session ID %q across retry, got: %v", validUUID, sessionsSeen)
+	assert.Equal(t, validUUID, sessionsSeen[1], "expected attempts to preserve session ID %q across retry, got: %v", validUUID, sessionsSeen)
+	prevSess, err := store.GetPreviousSessionID(context.Background(), threadID)
+	assert.NoError(t, err, "GetPreviousSessionID")
+	assert.Empty(t, prevSess, "expected previous session ID empty")
 }
 
 func TestWorker_DualPoolRouting(t *testing.T) {
@@ -484,21 +444,13 @@ func TestWorker_DualPoolRouting(t *testing.T) {
 			ctx := context.Background()
 			threadID := "thread-" + strings.ToLower(tt.name)
 			msg := db.Message{ID: "msg-" + strings.ToLower(tt.name), ThreadID: threadID, Content: "run task", Effort: tt.effort, Status: db.StatusPending, CreatedAt: time.Now()}
-			if err := store.InsertMessage(ctx, msg); err != nil {
-				t.Fatalf("InsertMessage: %v", err)
-			}
-			if lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-				t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-			}
-			if p := int(primarySpawnCount.Load()); p != tt.wantPrimaryCount {
-				t.Errorf("primarySpawnCount = %d, want %d", p, tt.wantPrimaryCount)
-			}
-			if l := int(lowSpawnCount.Load()); l != tt.wantLowCount {
-				t.Errorf("lowSpawnCount = %d, want %d", l, tt.wantLowCount)
-			}
-			if m := int(medSpawnCount.Load()); m != tt.wantMedCount {
-				t.Errorf("medSpawnCount = %d, want %d", m, tt.wantMedCount)
-			}
+			require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
+			lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID)
+			require.NoError(t, lt.err, "turn")
+			require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
+			assert.Equal(t, tt.wantPrimaryCount, int(primarySpawnCount.Load()))
+			assert.Equal(t, tt.wantLowCount, int(lowSpawnCount.Load()))
+			assert.Equal(t, tt.wantMedCount, int(medSpawnCount.Load()))
 		})
 	}
 }
@@ -565,26 +517,19 @@ func TestWorker_EphemeralLowEffortPool_SkipsColdStartContextAndRotates(t *testin
 
 	threadID := "1560318118792790111"
 	ctx := context.Background()
-	if err := store.SaveSessionID(ctx, threadID, prevSessUUID); err != nil {
-		t.Fatalf("SaveSessionID: %v", err)
-	}
-	if err := store.RotateSessionID(ctx, threadID, primarySessUUID); err != nil {
-		t.Fatalf("RotateSessionID: %v", err)
-	}
-	if err := store.SaveThreadSummary(ctx, threadID, "Cached summary that must not be injected", "hist-1"); err != nil {
-		t.Fatalf("SaveThreadSummary: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(ctx, threadID, prevSessUUID), "SaveSessionID")
+	require.NoError(t, store.RotateSessionID(ctx, threadID, primarySessUUID), "RotateSessionID")
+	require.NoError(t, store.SaveThreadSummary(ctx, threadID, "Cached summary that must not be injected", "hist-1"), "SaveThreadSummary")
 
 	for _, d := range []db.Dispatch{
 		{ID: "msg-ephem-1", Source: "vanadis", Prompt: "execute vanadis chunk 1", Effort: "low", Status: db.StatusPending, CreatedAt: time.Now(), UpdatedAt: time.Now()},
 		{ID: "msg-ephem-2", Source: "vanadis", Prompt: "execute vanadis chunk 2", Effort: "low", Status: db.StatusPending, CreatedAt: time.Now(), UpdatedAt: time.Now()},
 	} {
-		if _, err := store.InsertDispatch(ctx, d); err != nil {
-			t.Fatalf("InsertDispatch: %v", err)
-		}
-		if lt := runLiveDispatch(ctx, pool, "dispatch-"+d.ID, "turn-"+d.ID, d.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-			t.Fatalf("dispatch %s = (%s, %v), want completed", d.ID, lt.outcome, lt.err)
-		}
+		_, err := store.InsertDispatch(ctx, d)
+		require.NoError(t, err, "InsertDispatch")
+		lt := runLiveDispatch(ctx, pool, "dispatch-"+d.ID, "turn-"+d.ID, d.ID)
+		require.NoError(t, lt.err, "dispatch %s", d.ID)
+		require.Equal(t, OutcomeCompleted, lt.outcome, "dispatch %s", d.ID)
 	}
 
 	// Snapshot under mu: releasing turn 2's lease rotates the worker daemon asynchronously,
@@ -597,31 +542,22 @@ func TestWorker_EphemeralLowEffortPool_SkipsColdStartContextAndRotates(t *testin
 
 func assertEphemeralTurnPrompts(ctx context.Context, t *testing.T, prompts []string, spawns int, store db.Store, threadID, primarySessUUID, prevSessUUID string) {
 	t.Helper()
-	if len(prompts) != 2 {
-		t.Fatalf("expected 2 captured prompts, got %d", len(prompts))
-	}
+	require.Len(t, prompts, 2)
 	for i, p := range prompts {
-		if strings.Contains(p, "<THREAD_SUMMARY>") || strings.Contains(p, "Cached summary that must not be injected") {
-			t.Errorf("turn %d prompt unexpectedly contained <THREAD_SUMMARY>", i+1)
-		}
-		if strings.Contains(p, "<CHANNEL_HISTORY>") || strings.Contains(p, "prior chat history should not be injected") {
-			t.Errorf("turn %d prompt unexpectedly contained <CHANNEL_HISTORY>", i+1)
-		}
-		if strings.Contains(p, "<PREVIOUS_SESSION>") || strings.Contains(p, prevSessUUID) {
-			t.Errorf("turn %d prompt unexpectedly contained <PREVIOUS_SESSION>", i+1)
-		}
+		assert.NotContains(t, p, "<THREAD_SUMMARY>", "turn %d prompt unexpectedly contained <THREAD_SUMMARY>", i+1)
+		assert.NotContains(t, p, "Cached summary that must not be injected", "turn %d prompt unexpectedly contained <THREAD_SUMMARY>", i+1)
+		assert.NotContains(t, p, "<CHANNEL_HISTORY>", "turn %d prompt unexpectedly contained <CHANNEL_HISTORY>", i+1)
+		assert.NotContains(t, p, "prior chat history should not be injected", "turn %d prompt unexpectedly contained <CHANNEL_HISTORY>", i+1)
+		assert.NotContains(t, p, "<PREVIOUS_SESSION>", "turn %d prompt unexpectedly contained <PREVIOUS_SESSION>", i+1)
+		assert.NotContains(t, p, prevSessUUID, "turn %d prompt unexpectedly contained <PREVIOUS_SESSION>", i+1)
 	}
-	if spawns < 2 {
-		t.Errorf("expected worker daemon rotation (spawns >= 2), got %d", spawns)
-	}
+	assert.GreaterOrEqual(t, spawns, 2)
 	currentSess, err := store.GetSessionID(ctx, threadID)
-	if err != nil || currentSess != primarySessUUID {
-		t.Errorf("expected primary session %s untouched, got %s", primarySessUUID, currentSess)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, primarySessUUID, currentSess, "expected primary session %s untouched, got %s", primarySessUUID, currentSess)
 	turnCount, err := store.GetSessionTurnCount(ctx, threadID)
-	if err != nil || turnCount != 0 {
-		t.Errorf("expected primary session turn count 0, got %d", turnCount)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, 0, turnCount, "expected primary session turn count 0, got %d", turnCount)
 }
 
 type mockAcquireLeaseFailPool struct {
@@ -657,30 +593,24 @@ func TestWorker_EphemeralHighEffort_FailsBurst(t *testing.T) {
 
 	threadID := "1560318118792790999"
 	ctx := context.Background()
-	if err := store.SaveSessionID(ctx, threadID, primarySessUUID); err != nil {
-		t.Fatalf("SaveSessionID: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(ctx, threadID, primarySessUUID), "SaveSessionID")
 
 	msg := db.Message{
 		ID: "msg-ephem-high-fail", ThreadID: threadID, Content: "execute turn with failing lease",
 		Effort: "high", Status: db.StatusPending, CreatedAt: time.Now(),
 	}
-	if err := store.InsertMessage(ctx, msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
 	lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID)
 	row, getErr := store.GetMessage(ctx, msg.ID)
-	if lt.err != nil || getErr != nil || row == nil || row.Status != db.StatusFailed {
-		t.Fatalf("turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, db.StatusFailed)
-	}
+	require.NoError(t, lt.err, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, db.StatusFailed)
+	require.NoError(t, getErr, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, db.StatusFailed)
+	require.NotNil(t, row, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, db.StatusFailed)
+	require.Equal(t, db.StatusFailed, row.Status, "turn = (%s, %v), row = %+v, getErr = %v; want status %s", lt.outcome, lt.err, row, getErr, db.StatusFailed)
 
-	if got := spawned.Load(); got != 0 {
-		t.Errorf("expected 0 spawns on primaryPool, got %d", got)
-	}
+	assert.Equal(t, int32(0), spawned.Load())
 	currentSess, err := store.GetSessionID(ctx, threadID)
-	if err != nil || currentSess != primarySessUUID {
-		t.Errorf("expected primary session %s untouched, got %s", primarySessUUID, currentSess)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, primarySessUUID, currentSess, "expected primary session %s untouched, got %s", primarySessUUID, currentSess)
 }
 
 type statefulResumeCase struct {
@@ -767,39 +697,29 @@ func runStatefulResumeCase(t *testing.T, tc statefulResumeCase) {
 
 	threadID := "1560318118792790888-" + tc.effort
 	ctx := context.Background()
-	if err := store.SaveSessionID(ctx, threadID, existingSessUUID); err != nil {
-		t.Fatalf("SaveSessionID: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(ctx, threadID, existingSessUUID), "SaveSessionID")
 
 	msg := db.Message{
 		ID: "msg-stateful-" + tc.effort, ThreadID: threadID, Content: "execute persistent " + tc.effort,
 		Effort: tc.effort, Status: db.StatusPending, CreatedAt: time.Now(),
 	}
-	if err := store.InsertMessage(ctx, msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
-	if lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("stateful %s turn = (%s, %v), want completed", tc.effort, lt.outcome, lt.err)
-	}
+	require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
+	lt := runLiveBurst(ctx, pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "stateful %s turn", tc.effort)
+	require.Equal(t, OutcomeCompleted, lt.outcome, "stateful %s turn", tc.effort)
 	pool.Stop()
 
-	if got := ephemSpawns.Load(); got != 0 {
-		t.Errorf("expected 0 spawns on ephemeral pools, got %d", got)
-	}
+	assert.Equal(t, int32(0), ephemSpawns.Load())
 	mu.Lock()
 	gotSpawned := spawnedSessionID
 	mu.Unlock()
-	if gotSpawned != existingSessUUID {
-		t.Errorf("expected spawner to receive existing session %s, got %s", existingSessUUID, gotSpawned)
-	}
+	assert.Equal(t, existingSessUUID, gotSpawned)
 	currentSess, err := store.GetSessionID(ctx, threadID)
-	if err != nil || currentSess != rotatedSessUUID {
-		t.Errorf("expected rotated session %s persisted in DB, got %s (err=%v)", rotatedSessUUID, currentSess, err)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, rotatedSessUUID, currentSess, "expected rotated session %s persisted in DB, got %s (err=%v)", rotatedSessUUID, currentSess, err)
 	turnCount, err := store.GetSessionTurnCount(ctx, threadID)
-	if err != nil || turnCount != 1 {
-		t.Errorf("expected session turn count 1 in DB, got %d (err=%v)", turnCount, err)
-	}
+	assert.NoError(t, err)
+	assert.Equal(t, 1, turnCount, "expected session turn count 1 in DB, got %d (err=%v)", turnCount, err)
 }
 
 func TestWorker_StatefulLowAndMediumPools_ResumeAndPersistSessions(t *testing.T) {
@@ -896,15 +816,9 @@ func TestWorker_ResolveExecutionPool_EphemeralRouting_TableDriven(t *testing.T) 
 			}
 
 			activePool, poolKey, err := te.resolveExecutionPool()
-			if err != nil {
-				t.Fatalf("resolveExecutionPool() unexpected error: %v", err)
-			}
-			if activePool != tc.wantPool {
-				t.Errorf("activePool = %v, want %v", activePool, tc.wantPool)
-			}
-			if poolKey != tc.wantPoolKey {
-				t.Errorf("poolKey = %+v, want %+v", poolKey, tc.wantPoolKey)
-			}
+			require.NoError(t, err, "resolveExecutionPool()")
+			assert.Same(t, tc.wantPool, activePool)
+			assert.Equal(t, tc.wantPoolKey, poolKey)
 		})
 	}
 }
@@ -958,12 +872,8 @@ func TestWorker_ResolveTurnPolicy_ParentChannelFallback_TableDriven(t *testing.T
 					},
 				},
 			}
-			if !te.resolveTurnPolicy() {
-				t.Fatal("expected resolveTurnPolicy to return true")
-			}
-			if te.effectiveName != tc.wantEffectiveName {
-				t.Errorf("te.effectiveName = %q, want %q", te.effectiveName, tc.wantEffectiveName)
-			}
+			require.True(t, te.resolveTurnPolicy(), "expected resolveTurnPolicy to return true")
+			assert.Equal(t, tc.wantEffectiveName, te.effectiveName)
 		})
 	}
 }
@@ -1037,16 +947,12 @@ func TestWorker_EvaluateAmbientWake_HTTPAndSilent_TableDriven(t *testing.T) {
 				burst:    burst,
 			}
 
-			if gotExit := te.evaluateAmbientWake(); gotExit != !tc.wantSkipClass {
-				t.Errorf("evaluateAmbientWake() = %v, want %v", gotExit, !tc.wantSkipClass)
-			}
+			assert.Equal(t, !tc.wantSkipClass, te.evaluateAmbientWake())
 			defer te.stopIndicators()
 			if tc.wantSkipClass {
-				if te.wakeInfos != nil {
-					t.Errorf("expected ambient wake to be skipped, but wakeInfos was populated: %v", te.wakeInfos)
-				}
-			} else if te.wakeInfos == nil {
-				t.Errorf("expected ambient wake to be evaluated, but wakeInfos was nil")
+				assert.Nil(t, te.wakeInfos)
+			} else {
+				assert.NotNil(t, te.wakeInfos, "expected ambient wake to be evaluated, but wakeInfos was nil")
 			}
 		})
 	}
@@ -1095,9 +1001,7 @@ func newTurnCompletedTracker(t *testing.T, bus pubsub.Bus, topic, subID string) 
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("failed to subscribe to memory bus: %v", err)
-	}
+	require.NoError(t, err, "failed to subscribe to memory bus")
 	return tracker
 }
 
@@ -1107,7 +1011,7 @@ func (tr *turnCompletedTracker) waitForFirst(t *testing.T) turnCompletedDelivery
 	case d := <-tr.eventsChan:
 		return d
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for turn completed event")
+		require.FailNow(t, "timed out waiting for turn completed event")
 		return turnCompletedDelivery{}
 	}
 }
@@ -1122,49 +1026,23 @@ func assertPublishTurnCompletedScenario(t *testing.T, tc publishTurnCompletedCas
 
 	err := pool.publishTurnCompleted(context.Background(), tc.sessionID, tc.conversationID, tc.source, tc.status, tc.durationMs, tc.usage)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error containing %q, got nil", tc.errContains)
-		}
-		if !strings.Contains(err.Error(), tc.errContains) {
-			t.Fatalf("expected error containing %q, got: %v", tc.errContains, err)
-		}
+		require.Error(t, err, "expected error containing %q, got nil", tc.errContains)
+		require.Contains(t, err.Error(), tc.errContains, "expected error containing %q, got: %v", tc.errContains, err)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err)
 
 	gotMsg := tracker.waitForFirst(t)
-	if gotMsg.subject != tc.wantSubject {
-		t.Errorf("subject = %q, want %q", gotMsg.subject, tc.wantSubject)
-	}
-	if gotMsg.event.SessionID != strings.TrimSpace(tc.sessionID) {
-		t.Errorf("event.SessionID = %q, want %q", gotMsg.event.SessionID, tc.sessionID)
-	}
-	if gotMsg.event.ConversationID != strings.TrimSpace(tc.conversationID) {
-		t.Errorf("event.ConversationID = %q, want %q", gotMsg.event.ConversationID, tc.conversationID)
-	}
-	if gotMsg.event.Source != tc.wantSource {
-		t.Errorf("event.Source = %q, want %q", gotMsg.event.Source, tc.wantSource)
-	}
-	if gotMsg.event.Status != tc.wantStatus {
-		t.Errorf("event.Status = %q, want %q", gotMsg.event.Status, tc.wantStatus)
-	}
-	if gotMsg.event.DurationMs != tc.wantDurationMs {
-		t.Errorf("event.DurationMs = %d, want %d", gotMsg.event.DurationMs, tc.wantDurationMs)
-	}
-	if gotMsg.event.InputTokens != tc.wantInputTok {
-		t.Errorf("event.InputTokens = %d, want %d", gotMsg.event.InputTokens, tc.wantInputTok)
-	}
-	if gotMsg.event.OutputTokens != tc.wantOutputTok {
-		t.Errorf("event.OutputTokens = %d, want %d", gotMsg.event.OutputTokens, tc.wantOutputTok)
-	}
-	if gotMsg.event.TotalTokens != tc.wantTotalTok {
-		t.Errorf("event.TotalTokens = %d, want %d", gotMsg.event.TotalTokens, tc.wantTotalTok)
-	}
-	if gotMsg.event.CompletedAt.IsZero() {
-		t.Errorf("expected non-zero CompletedAt")
-	}
+	assert.Equal(t, tc.wantSubject, gotMsg.subject)
+	assert.Equal(t, gotMsg.event.SessionID, strings.TrimSpace(tc.sessionID), "event.SessionID = %q, want %q", gotMsg.event.SessionID, tc.sessionID)
+	assert.Equal(t, gotMsg.event.ConversationID, strings.TrimSpace(tc.conversationID), "event.ConversationID = %q, want %q", gotMsg.event.ConversationID, tc.conversationID)
+	assert.Equal(t, tc.wantSource, gotMsg.event.Source)
+	assert.Equal(t, tc.wantStatus, gotMsg.event.Status)
+	assert.Equal(t, tc.wantDurationMs, gotMsg.event.DurationMs)
+	assert.Equal(t, tc.wantInputTok, gotMsg.event.InputTokens)
+	assert.Equal(t, tc.wantOutputTok, gotMsg.event.OutputTokens)
+	assert.Equal(t, tc.wantTotalTok, gotMsg.event.TotalTokens)
+	assert.False(t, gotMsg.event.CompletedAt.IsZero(), "expected non-zero CompletedAt")
 }
 
 func TestWorkerPool_PublishTurnCompleted_Scenarios(t *testing.T) {
@@ -1255,33 +1133,21 @@ func TestWorkerPool_ProcessInteractiveTurn_PublishesTurnCompleted(t *testing.T) 
 		Status:    db.StatusPending,
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := insertMessage(store, msg); err != nil {
-		t.Fatalf("insertMessage: %v", err)
-	}
+	require.NoError(t, insertMessage(store, msg), "insertMessage")
 
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
+
+	require.NoError(t, lt.err, "turn")
+
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
 	gotMsg := tracker.waitForFirst(t)
-	if gotMsg.subject != "aerial.turn.completed" {
-		t.Errorf("subject = %q, want %q", gotMsg.subject, "aerial.turn.completed")
-	}
-	if gotMsg.event.SessionID != expectedSessID {
-		t.Errorf("event.SessionID = %q, want %q", gotMsg.event.SessionID, expectedSessID)
-	}
-	if gotMsg.event.ConversationID != threadID {
-		t.Errorf("event.ConversationID = %q, want %q", gotMsg.event.ConversationID, threadID)
-	}
-	if gotMsg.event.Source != "discord" {
-		t.Errorf("event.Source = %q, want %q", gotMsg.event.Source, "discord")
-	}
-	if gotMsg.event.Status != "success" {
-		t.Errorf("event.Status = %q, want %q", gotMsg.event.Status, "success")
-	}
-	if gotMsg.event.CompletedAt.IsZero() {
-		t.Errorf("expected non-zero CompletedAt")
-	}
+	assert.Equal(t, "aerial.turn.completed", gotMsg.subject)
+	assert.Equal(t, expectedSessID, gotMsg.event.SessionID)
+	assert.Equal(t, gotMsg.event.ConversationID, threadID)
+	assert.Equal(t, "discord", gotMsg.event.Source)
+	assert.Equal(t, "success", gotMsg.event.Status)
+	assert.False(t, gotMsg.event.CompletedAt.IsZero(), "expected non-zero CompletedAt")
 }
 
 func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
@@ -1289,9 +1155,7 @@ func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
 	ctx := context.Background()
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
-	if err := pubsub.EnsureCoreStreams(ctx, memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 
 	done := make(chan struct{}, 1)
 	var gotArgs pubsub.HaroOneShotJobArgs
@@ -1307,9 +1171,7 @@ func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
+	require.NoError(t, err, "Subscribe")
 
 	pool := &WorkerPool{
 		eventBus: memBus,
@@ -1326,34 +1188,20 @@ func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
 		Effort:   "high",
 		RunAt:    runAt,
 	}
-	if err := te.createOneShotSchedule(schedReq); err != nil {
-		t.Fatalf("createOneShotSchedule: %v", err)
-	}
+	require.NoError(t, te.createOneShotSchedule(schedReq), "createOneShotSchedule")
 
 	select {
 	case <-done:
 	case <-time.After(time.Second):
-		t.Fatal("timeout waiting for haro one shot job message")
+		require.FailNow(t, "timeout waiting for haro one shot job message")
 	}
 
-	if gotSubject != pubsub.SubjectHaroOneShotJob {
-		t.Errorf("subject = %q, want %q", gotSubject, pubsub.SubjectHaroOneShotJob)
-	}
-	if gotArgs.ID != "retry-task-123" {
-		t.Errorf("args.ID = %q, want %q", gotArgs.ID, "retry-task-123")
-	}
-	if gotArgs.ThreadID != "thread-456" {
-		t.Errorf("args.ThreadID = %q, want %q", gotArgs.ThreadID, "thread-456")
-	}
-	if gotArgs.Prompt != "retry prompt" {
-		t.Errorf("args.Prompt = %q, want %q", gotArgs.Prompt, "retry prompt")
-	}
-	if gotArgs.Effort != "high" {
-		t.Errorf("args.Effort = %q, want %q", gotArgs.Effort, "high")
-	}
-	if !gotArgs.RunAt.Equal(runAt) {
-		t.Errorf("args.RunAt = %v, want %v", gotArgs.RunAt, runAt)
-	}
+	assert.Equal(t, pubsub.SubjectHaroOneShotJob, gotSubject)
+	assert.Equal(t, "retry-task-123", gotArgs.ID)
+	assert.Equal(t, "thread-456", gotArgs.ThreadID)
+	assert.Equal(t, "retry prompt", gotArgs.Prompt)
+	assert.Equal(t, "high", gotArgs.Effort)
+	assert.True(t, gotArgs.RunAt.Equal(runAt), "args.RunAt = %v, want %v", gotArgs.RunAt, runAt)
 }
 
 // wallClockResetIn renders a Claude-style "3:04 PM" reset clock d from now in
@@ -1362,9 +1210,7 @@ func TestTurnExecution_CreateOneShotSchedule_JetStream(t *testing.T) {
 func wallClockResetIn(t *testing.T, d time.Duration) string {
 	t.Helper()
 	loc, err := time.LoadLocation("America/Los_Angeles")
-	if err != nil {
-		t.Fatalf("load location: %v", err)
-	}
+	require.NoError(t, err, "load location")
 	return time.Now().Add(d).In(loc).Format("3:04 PM")
 }
 
@@ -1374,12 +1220,8 @@ func TestWorkerPool_EvaluateIngressWake(t *testing.T) {
 	// 1. Nil pool returns true, ""
 	var nilPool *WorkerPool
 	should, reason := nilPool.EvaluateIngressWake(context.Background(), "th-1", db.Message{})
-	if !should {
-		t.Errorf("nilPool: should = false, want true")
-	}
-	if reason != "" {
-		t.Errorf("nilPool: reason = %q, want empty", reason)
-	}
+	assert.True(t, should, "nilPool: should = false, want true")
+	assert.Empty(t, reason)
 
 	// 2. Ignored channel returns false, "[IGNORE]" and invokes OnMessageCompleted
 	var completedMsgID string
@@ -1395,25 +1237,16 @@ func TestWorkerPool_EvaluateIngressWake(t *testing.T) {
 	})
 	msgIgnored := db.Message{ID: "msg-ign-1", ThreadID: "th-ignored", Content: "ignore this"}
 	should, reason = poolIgnored.EvaluateIngressWake(context.Background(), "th-ignored", msgIgnored)
-	if should {
-		t.Errorf("poolIgnored: should = true, want false")
-	}
-	if reason != "[IGNORE]" {
-		t.Errorf("poolIgnored: reason = %q, want [IGNORE]", reason)
-	}
-	if completedMsgID != "msg-ign-1" || completedStatus != db.StatusCompleted {
-		t.Errorf("poolIgnored: completed = (%s, %s), want (msg-ign-1, completed)", completedMsgID, completedStatus)
-	}
+	assert.False(t, should, "poolIgnored: should = true, want false")
+	assert.Equal(t, "[IGNORE]", reason)
+	assert.Equal(t, "msg-ign-1", completedMsgID, "poolIgnored: completed = (%s, %s), want (msg-ign-1, completed)", completedMsgID, completedStatus)
+	assert.Equal(t, db.StatusCompleted, completedStatus, "poolIgnored: completed = (%s, %s), want (msg-ign-1, completed)", completedMsgID, completedStatus)
 
 	// 3. HTTP client burst skips ambient check and returns true, ""
 	msgHTTP := db.Message{ID: "msg-http-1", AuthorID: httpClientAuthorID, Content: "prompt"}
 	should, reason = poolIgnored.EvaluateIngressWake(context.Background(), "th-ignored", msgHTTP)
-	if !should {
-		t.Errorf("msgHTTP: should = false, want true")
-	}
-	if reason != "" {
-		t.Errorf("msgHTTP: reason = %q, want empty", reason)
-	}
+	assert.True(t, should, "msgHTTP: should = false, want true")
+	assert.Empty(t, reason)
 
 	// 4. Channel-mode ambient message (score < threshold) returns false, "[AMBIENT ...]"
 	clsAmbient := classifier.New(nil)
@@ -1437,15 +1270,9 @@ func TestWorkerPool_EvaluateIngressWake(t *testing.T) {
 	})
 	msgAmbient := db.Message{ID: "msg-amb-1", ThreadID: "th-channel", Content: "how is everyone doing"}
 	should, reason = poolAmbient.EvaluateIngressWake(context.Background(), "th-channel", msgAmbient)
-	if should {
-		t.Errorf("poolAmbient: should = true, want false")
-	}
-	if !strings.Contains(reason, "[AMBIENT score=0.15/0.75") {
-		t.Errorf("poolAmbient: reason = %q, want to contain [AMBIENT score=0.15/0.75", reason)
-	}
-	if completedAmbientID != "msg-amb-1" {
-		t.Errorf("poolAmbient: completedMsgID = %q, want msg-amb-1", completedAmbientID)
-	}
+	assert.False(t, should, "poolAmbient: should = true, want false")
+	assert.Contains(t, reason, "[AMBIENT score=0.15/0.75")
+	assert.Equal(t, "msg-amb-1", completedAmbientID)
 
 	// 5. Channel-mode wake message (score >= threshold) returns true, ""
 	clsWake := classifier.New(nil)
@@ -1464,10 +1291,6 @@ func TestWorkerPool_EvaluateIngressWake(t *testing.T) {
 	})
 	msgWake := db.Message{ID: "msg-wake-1", ThreadID: "th-channel", Content: "can you fix this error"}
 	should, reason = poolWake.EvaluateIngressWake(context.Background(), "th-channel", msgWake)
-	if !should {
-		t.Errorf("poolWake: should = false, want true")
-	}
-	if reason != "" {
-		t.Errorf("poolWake: reason = %q, want empty", reason)
-	}
+	assert.True(t, should, "poolWake: should = false, want true")
+	assert.Empty(t, reason)
 }
