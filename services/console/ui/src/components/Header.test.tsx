@@ -6,7 +6,7 @@ import { useConsoleStore } from '../store/store';
 import { Header } from './Header';
 
 // Every Icon render is recorded as "name:size", which pins down exactly which components
-// re-rendered: the brand badge is the only 18px icon, tab buttons render 14px icons.
+// re-rendered: tab buttons and theme toggle render 14px icons (the brand badge uses an inline SVG).
 const iconRenders = vi.hoisted((): string[] => []);
 vi.mock('./Icon', () => ({
   Icon: ({ name, size = 14 }: { name: string; size?: number }) => {
