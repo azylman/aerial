@@ -344,6 +344,11 @@ func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) 
 	return found, nil
 }
 
+func isAutomatedDepBranch(branch string) bool {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	return strings.HasPrefix(trimmed, "renovate/") || strings.HasPrefix(trimmed, "dependabot/")
+}
+
 func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest) (string, string, string, error) {
 	repo := buildplan.TrimRepo(req.Repo)
 	if repo == "" {
@@ -385,18 +390,19 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 	prepSteps := buildplan.SanitizePrepSteps(req.PrepSteps)
 	prepStepsJSON := buildplan.MarshalPrepSteps(prepSteps)
 	build := model.VanadisBuild{
-		ID:              buildID,
-		Agent:           NormalizeRunnerAgent(req.Agent),
-		ThreadID:        threadID,
-		Tier:            0,
-		Title:           title,
-		Objective:       title,
-		Status:          statusRunning,
-		StatusMessageID: statusMessageID,
-		PrepSteps:       prepSteps,
-		Quiet:           req.Quiet,
-		CreatedAt:       createdAt,
-		UpdatedAt:       now,
+		ID:                     buildID,
+		Agent:                  NormalizeRunnerAgent(req.Agent),
+		ThreadID:               threadID,
+		Tier:                   0,
+		Title:                  title,
+		Objective:              title,
+		Status:                 statusRunning,
+		StatusMessageID:        statusMessageID,
+		PrepSteps:              prepSteps,
+		Quiet:                  req.Quiet,
+		SuppressCompletionWake: req.SuppressCompletionWake || isAutomatedDepBranch(req.Branch),
+		CreatedAt:              createdAt,
+		UpdatedAt:              now,
 	}
 	chunk := model.VanadisChunk{
 		ID:           chunkID,
@@ -418,8 +424,8 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 	if cardKey == "" {
 		cardKey = "build:" + buildID
 	}
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);`
-	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, cardKey, prepStepsJSON, build.Quiet, createdAt, now); err != nil {
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, suppress_completion_wake, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15);`
+	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, cardKey, prepStepsJSON, build.Quiet, build.SuppressCompletionWake, createdAt, now); err != nil {
 		return "", "", "", oops.In(errDomain).With("build_id", buildID).Wrapf(err, "insert standalone build %s", buildID)
 	}
 	if err := InsertBuildChunk(ctx, tx, buildID, chunk, InsertChunkSQL); err != nil {

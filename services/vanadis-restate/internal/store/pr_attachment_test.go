@@ -941,3 +941,54 @@ func TestAttachChunkPR_DeployRemediationCounter(t *testing.T) {
 		})
 	}
 }
+
+func TestAttachStandalonePR_SuppressCompletionWake(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		req      AttachChunkPRRequest
+		wantFlag bool
+	}{
+		{
+			name:     "renovate branch sets suppress_completion_wake",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 201, Branch: "renovate/go-mod", TargetID: "channel-dev"},
+			wantFlag: true,
+		},
+		{
+			name:     "renovate refs heads branch sets suppress_completion_wake",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 202, Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
+			wantFlag: true,
+		},
+		{
+			name:     "dependabot branch sets suppress_completion_wake",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 203, Branch: "dependabot/go-mod", TargetID: "channel-dev"},
+			wantFlag: true,
+		},
+		{
+			name:     "dependabot refs heads branch sets suppress_completion_wake",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 204, Branch: "refs/heads/dependabot/npm_and_yarn/foo", TargetID: "channel-dev"},
+			wantFlag: true,
+		},
+		{
+			name:     "explicit request flag sets suppress_completion_wake on normal branch",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 205, Branch: "feat/normal", TargetID: "channel-dev", SuppressCompletionWake: true},
+			wantFlag: true,
+		},
+		{
+			name:     "normal branch defaults suppress_completion_wake to false",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 206, Branch: "feat/normal", TargetID: "channel-dev"},
+			wantFlag: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			st, pool := openStore(t)
+			buildID, _, _, err := st.AttachChunkPR(context.Background(), tc.req)
+			require.NoError(t, err, "AttachChunkPR")
+			got := loadBuild(t, pool, buildID)
+			assert.Equal(t, tc.wantFlag, got.SuppressCompletionWake, "SuppressCompletionWake")
+			assert.Equal(t, tc.req.Quiet, got.Quiet, "Quiet")
+		})
+	}
+}

@@ -26,22 +26,23 @@ const errDomain = "pkg.buildplan"
 
 // VanadisBuild represents a multi-chunk engineering build run.
 type VanadisBuild struct {
-	ID               string              `json:"id"`
-	Agent            string              `json:"agent,omitempty"`
-	ThreadID         string              `json:"thread_id"`
-	OriginalThreadID string              `json:"original_thread_id,omitempty"`
-	Tier             int                 `json:"tier"`
-	Title            string              `json:"title"`
-	Objective        string              `json:"objective"`
-	SharedContext    string              `json:"shared_context,omitempty"`
-	Status           string              `json:"status"`
-	StatusMessageID  string              `json:"status_message_id,omitempty"`
-	CardKey          string              `json:"card_key,omitempty"`
-	SinkRequestedSeq int64               `json:"sink_requested_seq,omitempty"`
-	PrepSteps        []progresscard.Step `json:"prep_steps,omitempty"`
-	Quiet            bool                `json:"quiet"`
-	CreatedAt        time.Time           `json:"created_at"`
-	UpdatedAt        time.Time           `json:"updated_at"`
+	ID                     string              `json:"id"`
+	Agent                  string              `json:"agent,omitempty"`
+	ThreadID               string              `json:"thread_id"`
+	OriginalThreadID       string              `json:"original_thread_id,omitempty"`
+	Tier                   int                 `json:"tier"`
+	Title                  string              `json:"title"`
+	Objective              string              `json:"objective"`
+	SharedContext          string              `json:"shared_context,omitempty"`
+	Status                 string              `json:"status"`
+	StatusMessageID        string              `json:"status_message_id,omitempty"`
+	CardKey                string              `json:"card_key,omitempty"`
+	SinkRequestedSeq       int64               `json:"sink_requested_seq,omitempty"`
+	PrepSteps              []progresscard.Step `json:"prep_steps,omitempty"`
+	Quiet                  bool                `json:"quiet"`
+	SuppressCompletionWake bool                `json:"suppress_completion_wake,omitempty"`
+	CreatedAt              time.Time           `json:"created_at"`
+	UpdatedAt              time.Time           `json:"updated_at"`
 }
 
 const (
@@ -349,18 +350,19 @@ type FailChunkResponse struct {
 
 // AttachChunkPRRequest represents the payload for POST /chunks/attach-pr.
 type AttachChunkPRRequest struct {
-	ChunkID         string              `json:"chunk_id,omitempty"`
-	PRNumber        int                 `json:"pr_number"`
-	Repo            string              `json:"repo"`
-	Branch          string              `json:"branch,omitempty"`
-	Title           string              `json:"title,omitempty"`
-	TargetID        string              `json:"target_id,omitempty"`
-	Quiet           bool                `json:"quiet,omitempty"`
-	Agent           string              `json:"agent,omitempty"`
-	StatusMessageID string              `json:"status_message_id,omitempty"`
-	CardKey         string              `json:"card_key,omitempty"`
-	PrepSteps       []progresscard.Step `json:"prep_steps,omitempty"`
-	StartedAt       time.Time           `json:"started_at,omitempty"`
+	ChunkID                string              `json:"chunk_id,omitempty"`
+	PRNumber               int                 `json:"pr_number"`
+	Repo                   string              `json:"repo"`
+	Branch                 string              `json:"branch,omitempty"`
+	Title                  string              `json:"title,omitempty"`
+	TargetID               string              `json:"target_id,omitempty"`
+	Quiet                  bool                `json:"quiet,omitempty"`
+	SuppressCompletionWake bool                `json:"suppress_completion_wake,omitempty"`
+	Agent                  string              `json:"agent,omitempty"`
+	StatusMessageID        string              `json:"status_message_id,omitempty"`
+	CardKey                string              `json:"card_key,omitempty"`
+	PrepSteps              []progresscard.Step `json:"prep_steps,omitempty"`
+	StartedAt              time.Time           `json:"started_at,omitempty"`
 }
 
 // AttachChunkPRResponse represents the result of attaching a PR to a chunk or standalone build.
