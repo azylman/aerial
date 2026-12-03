@@ -1,9 +1,9 @@
 package config
 
 import (
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,17 +28,11 @@ func TestConfigData_UnmarshalTurnSettings(t *testing.T) {
 			var cfg ConfigData
 			err := yaml.Unmarshal([]byte(tc.yaml), &cfg)
 			if tc.errContains != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.errContains) {
-					t.Fatalf("expected error containing %q, got: %v", tc.errContains, err)
-				}
+				require.ErrorContains(t, err, tc.errContains, "expected error containing %q, got: %v", tc.errContains, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got := cfg.TurnTimeout(); got != tc.wantTurnTimeout {
-				t.Fatalf("cfg.TurnTimeout() = %d, want %d", got, tc.wantTurnTimeout)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.Equal(t, tc.wantTurnTimeout, cfg.TurnTimeout(), "cfg.TurnTimeout()")
 		})
 	}
 }

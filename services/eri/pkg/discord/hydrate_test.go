@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -13,6 +12,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)
@@ -84,44 +85,32 @@ func runHydrateRoundTrip(req *http.Request, tc hydrateRESTCase) (*http.Response,
 func TestHydrateSessionREST_Guards(t *testing.T) {
 	t.Parallel()
 
-	if err := HydrateSessionREST(context.Background(), nil, HydrateOptions{}); err != nil {
-		t.Fatalf("HydrateSessionREST(nil) error = %v", err)
-	}
+	require.NoError(t, HydrateSessionREST(context.Background(), nil, HydrateOptions{}), "HydrateSessionREST(nil) error")
 
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	sCanceled, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
-	if hErr := HydrateSessionREST(canceledCtx, sCanceled, HydrateOptions{}); !errors.Is(hErr, context.Canceled) {
-		t.Fatalf("HydrateSessionREST(canceled) = %v, want context.Canceled", hErr)
-	}
+	require.NoError(t, err, "discordgo.New() error")
+	require.ErrorIs(t, HydrateSessionREST(canceledCtx, sCanceled, HydrateOptions{}), context.Canceled, "HydrateSessionREST(canceled)")
 
 	sNilState, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	sNilState.State = nil
 	sNilState.Client = &http.Client{
 		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			return runHydrateRoundTrip(req, hydrateRESTCase{userStatus: http.StatusOK, userBody: `{"id":"bot-nil-state"}`, guildsStatus: http.StatusOK, guildsBody: `[]`})
 		}),
 	}
-	if err := HydrateSessionREST(context.Background(), sNilState, HydrateOptions{}); err != nil {
-		t.Fatalf("HydrateSessionREST(nil state) error = %v", err)
-	}
-	if sNilState.State == nil || sNilState.State.User == nil || sNilState.State.User.ID != "bot-nil-state" {
-		t.Fatalf("expected auto-initialized State.User, got %+v", sNilState.State)
-	}
+	require.NoError(t, HydrateSessionREST(context.Background(), sNilState, HydrateOptions{}), "HydrateSessionREST(nil state) error")
+	require.NotNil(t, sNilState.State, "expected auto-initialized State")
+	require.NotNil(t, sNilState.State.User, "expected auto-initialized State.User")
+	require.Equal(t, "bot-nil-state", sNilState.State.User.ID, "expected auto-initialized State.User")
 }
 
 func assertHydrateRESTCase(t *testing.T, tc hydrateRESTCase) {
 	t.Helper()
 	s, err := discordgo.New("Bot " + tc.token)
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	s.StateEnabled = true
 	s.State = discordgo.NewState()
 	s.Client = &http.Client{
@@ -146,46 +135,36 @@ func assertHydrateRESTCase(t *testing.T, tc hydrateRESTCase) {
 	}
 
 	err = HydrateSessionREST(context.Background(), s, opts)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("HydrateSessionREST() error = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "HydrateSessionREST()")
+	} else {
+		require.NoError(t, err, "HydrateSessionREST()")
 	}
 	if tc.wantGuildID != "" {
-		if _, gErr := s.State.Guild(tc.wantGuildID); gErr != nil {
-			t.Errorf("expected guild %s in state: %v", tc.wantGuildID, gErr)
-		}
+		_, gErr := s.State.Guild(tc.wantGuildID)
+		assert.NoError(t, gErr, "expected guild %s in state", tc.wantGuildID)
 	}
 	for _, chID := range []string{tc.wantChanID, tc.wantThreadID} {
 		if chID == "" {
 			continue
 		}
-		if !slices.Contains(seenChannels, chID) {
-			t.Errorf("expected OnChannel(%s), got %v", chID, seenChannels)
-		}
-		if _, cErr := s.State.Channel(chID); cErr != nil {
-			t.Errorf("expected channel %s in state: %v", chID, cErr)
-		}
+		assert.Contains(t, seenChannels, chID, "expected OnChannel(%s)", chID)
+		_, cErr := s.State.Channel(chID)
+		assert.NoError(t, cErr, "expected channel %s in state", chID)
 	}
 	if tc.wantRoleID != "" {
-		if _, rErr := s.State.Role(tc.wantGuildID, tc.wantRoleID); rErr != nil {
-			t.Errorf("expected role %s in state: %v", tc.wantRoleID, rErr)
-		}
-		if !slices.Contains(seenGuilds, "bot-hydrate-1:"+tc.wantGuildID) {
-			t.Errorf("expected OnGuild for %s, got %v", tc.wantGuildID, seenGuilds)
-		}
+		_, rErr := s.State.Role(tc.wantGuildID, tc.wantRoleID)
+		assert.NoError(t, rErr, "expected role %s in state", tc.wantRoleID)
+		assert.Contains(t, seenGuilds, "bot-hydrate-1:"+tc.wantGuildID, "expected OnGuild for %s", tc.wantGuildID)
 	}
 	if tc.wantGuildID == "" && !tc.wantErr {
 		// EmptyToken short-circuits before hydration and EmptyGuildIDSkipped
 		// exercises the ug==nil/ug.ID=="" skip branch: empty/null guilds must
 		// be skipped, never recorded in state or surfaced via callbacks.
-		if len(seenGuilds) != 0 {
-			t.Errorf("expected OnGuild never to fire for skipped guilds, got %v", seenGuilds)
-		}
-		if len(seenChannels) != 0 {
-			t.Errorf("expected no OnChannel calls for skipped guilds, got %v", seenChannels)
-		}
-		if _, gErr := s.State.Guild(""); !errors.Is(gErr, discordgo.ErrStateNotFound) {
-			t.Errorf("expected no empty-ID guild in state, got err = %v", gErr)
-		}
+		assert.Empty(t, seenGuilds)
+		assert.Empty(t, seenChannels)
+		_, gErr := s.State.Guild("")
+		assert.ErrorIs(t, gErr, discordgo.ErrStateNotFound, "expected no empty-ID guild in state")
 	}
 }
 
@@ -213,9 +192,7 @@ func TestHydrateSessionREST_UnknownGuildStateErrorsAndNilContext(t *testing.T) {
 	t.Parallel()
 
 	s, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	s.State = discordgo.NewState()
 	s.Client = &http.Client{
 		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -227,9 +204,7 @@ func TestHydrateSessionREST_UnknownGuildStateErrorsAndNilContext(t *testing.T) {
 	hydrateGuildRoles(context.Background(), s, "g-unknown", "[test] ")
 	hydrateGuildChannels(context.Background(), s, "g-unknown", func(*discordgo.Channel) { chCount++ }, "[test] ")
 	hydrateGuildThreads(context.Background(), s, "g-unknown", func(*discordgo.Channel) { chCount++ }, "[test] ")
-	if chCount != 2 {
-		t.Errorf("expected 2 OnChannel calls even when state insert fails, got %d", chCount)
-	}
+	assert.Equal(t, 2, chCount, "expected 2 OnChannel calls even when state insert fails")
 }
 
 func TestHydrateSessionREST_CancelMidGuildLoop(t *testing.T) {
@@ -237,9 +212,7 @@ func TestHydrateSessionREST_CancelMidGuildLoop(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	s, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	s.Client = &http.Client{
 		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			if strings.Contains(req.URL.Path, "/users/@me/guilds") {
@@ -249,9 +222,7 @@ func TestHydrateSessionREST_CancelMidGuildLoop(t *testing.T) {
 			return jsonHTTPResponse(http.StatusOK, `{"id":"bot-1"}`), nil
 		}),
 	}
-	if err := HydrateSessionREST(ctx, s, HydrateOptions{}); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected context.Canceled, got %v", err)
-	}
+	require.ErrorIs(t, HydrateSessionREST(ctx, s, HydrateOptions{}), context.Canceled)
 }
 
 func TestSyncBotMemberRoles(t *testing.T) {
@@ -273,9 +244,7 @@ func TestSyncBotMemberRoles(t *testing.T) {
 	}
 
 	s := &discordgo.Session{State: discordgo.NewState()}
-	if err := s.State.GuildAdd(&discordgo.Guild{ID: "guild-1"}); err != nil {
-		t.Fatalf("GuildAdd error = %v", err)
-	}
+	require.NoError(t, s.State.GuildAdd(&discordgo.Guild{ID: "guild-1"}), "GuildAdd error")
 
 	SyncBotMemberRoles(context.Background(), nil, "guild-1", "bot-1", opts)
 	SyncBotMemberRoles(context.Background(), s, "", "bot-1", opts)
@@ -283,54 +252,42 @@ func TestSyncBotMemberRoles(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	SyncBotMemberRoles(canceledCtx, s, "guild-1", "bot-1", opts)
-	if got := fetchCalls.Load(); got != 0 {
-		t.Fatalf("expected 0 fetch calls for invalid/canceled args, got %d", got)
-	}
+	require.Equal(t, int32(0), fetchCalls.Load(), "expected 0 fetch calls for invalid/canceled args")
 
 	shouldFail.Store(true)
 	SyncBotMemberRoles(context.Background(), s, "guild-1", "bot-1", opts)
-	if got := fetchCalls.Load(); got != 1 {
-		t.Fatalf("expected 1 fetch call on failure, got %d", got)
-	}
+	require.Equal(t, int32(1), fetchCalls.Load(), "expected 1 fetch call on failure")
 
 	shouldFail.Store(false)
 	SyncBotMemberRoles(context.Background(), s, "guild-1", "bot-1", opts)
-	if got := fetchCalls.Load(); got != 2 {
-		t.Fatalf("expected 2 fetch calls total, got %d", got)
-	}
+	require.Equal(t, int32(2), fetchCalls.Load(), "expected 2 fetch calls total")
 
 	m, err := s.State.Member("guild-1", "bot-1")
-	if err != nil || len(m.Roles) != 1 || m.Roles[0] != "mock-role-robot-123" || m.GuildID != "guild-1" {
-		t.Fatalf("unexpected cached member: %+v, err=%v", m, err)
-	}
+	require.NoError(t, err, "cached member")
+	require.Equal(t, []string{"mock-role-robot-123"}, m.Roles, "cached member roles")
+	require.Equal(t, "guild-1", m.GuildID, "cached member guild")
 
 	// Subsequent call hits state cache.
 	SyncBotMemberRoles(context.Background(), s, "guild-1", "bot-1", opts)
-	if got := fetchCalls.Load(); got != 2 {
-		t.Fatalf("expected cached hit without fetch, got %d", got)
-	}
+	require.Equal(t, int32(2), fetchCalls.Load(), "expected cached hit without fetch")
 
 	// Unknown guild logs warning without panic.
 	SyncBotMemberRoles(context.Background(), s, "guild-not-in-state", "bot-1", opts)
 
 	// Default REST MemberFetcher with nil ctx.
 	restSess, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	restSess.State = discordgo.NewState()
-	if err := restSess.State.GuildAdd(&discordgo.Guild{ID: "guild-rest"}); err != nil {
-		t.Fatalf("GuildAdd error = %v", err)
-	}
+	require.NoError(t, restSess.State.GuildAdd(&discordgo.Guild{ID: "guild-rest"}), "GuildAdd error")
 	restSess.Client = &http.Client{
 		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 			return jsonHTTPResponse(http.StatusOK, `{"user":{"id":"bot-rest"},"roles":["role-rest-1"]}`), nil
 		}),
 	}
 	SyncBotMemberRoles(context.Background(), restSess, "guild-rest", "bot-rest", HydrateOptions{})
-	if rm, rErr := restSess.State.Member("guild-rest", "bot-rest"); rErr != nil || !slices.Equal(rm.Roles, []string{"role-rest-1"}) {
-		t.Fatalf("expected REST-fetched member in state, got %+v (err=%v)", rm, rErr)
-	}
+	rm, rErr := restSess.State.Member("guild-rest", "bot-rest")
+	require.NoError(t, rErr, "expected REST-fetched member in state")
+	require.Equal(t, []string{"role-rest-1"}, rm.Roles, "expected REST-fetched member in state")
 }
 
 func TestOpenSessionWithRetry_ShortCircuits(t *testing.T) {
@@ -350,9 +307,7 @@ func TestOpenSessionWithRetry_ShortCircuits(t *testing.T) {
 
 	OpenSessionWithRetry(canceledCtx, s, opts)()
 	OpenSessionWithRetry(context.Background(), nil, opts)()
-	if got := called.Load(); got != 0 {
-		t.Fatalf("expected 0 HydrateFunc calls on short-circuit, got %d", got)
-	}
+	require.Equal(t, int32(0), called.Load(), "expected 0 HydrateFunc calls on short-circuit")
 }
 
 func TestOpenSessionWithRetry_RetriesAndStops(t *testing.T) {
@@ -377,21 +332,17 @@ func TestOpenSessionWithRetry_RetriesAndStops(t *testing.T) {
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for retry loop")
+		require.FailNow(t, "timed out waiting for retry loop")
 	}
 	stop()
-	if got := attempts.Load(); got != 3 {
-		t.Fatalf("attempts = %d, want 3", got)
-	}
+	require.Equal(t, int32(3), attempts.Load(), "attempts")
 }
 
 func TestOpenSessionWithRetry_DefaultHydrator(t *testing.T) {
 	t.Parallel()
 
 	s, err := discordgo.New("Bot mock-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() error = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New() error")
 	guildsRequested := make(chan struct{})
 	var once sync.Once
 	s.Client = &http.Client{
@@ -410,12 +361,12 @@ func TestOpenSessionWithRetry_DefaultHydrator(t *testing.T) {
 	select {
 	case <-guildsRequested:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for default hydrator")
+		require.FailNow(t, "timed out waiting for default hydrator")
 	}
 	stop()
-	if s.State == nil || s.State.User == nil || s.State.User.ID != "bot-default-1" {
-		t.Fatalf("expected default hydrator to populate State.User, got %+v", s.State)
-	}
+	require.NotNil(t, s.State, "expected default hydrator to populate State")
+	require.NotNil(t, s.State.User, "expected default hydrator to populate State.User")
+	require.Equal(t, "bot-default-1", s.State.User.ID, "expected default hydrator to populate State.User")
 }
 
 func TestOpenSessionWithRetry_StopCancelsBackoff(t *testing.T) {
@@ -434,7 +385,7 @@ func TestOpenSessionWithRetry_StopCancelsBackoff(t *testing.T) {
 	select {
 	case <-firstAttempt:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for initial hydration attempt")
+		require.FailNow(t, "timed out waiting for initial hydration attempt")
 	}
 
 	stopped := make(chan struct{})
@@ -445,6 +396,6 @@ func TestOpenSessionWithRetry_StopCancelsBackoff(t *testing.T) {
 	select {
 	case <-stopped:
 	case <-time.After(500 * time.Millisecond):
-		t.Fatal("stop() did not cancel 10s backoff promptly")
+		require.FailNow(t, "stop() did not cancel 10s backoff promptly")
 	}
 }

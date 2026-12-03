@@ -1,12 +1,14 @@
 package interactions
 
 import (
-	"fmt"
 	"log"
 	"sync"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 )
+
+const errDomain = "eri.interactions"
 
 // Slash-command option names, also used as channel setting keys.
 const (
@@ -79,16 +81,16 @@ func CommandDefinitions() []*discordgo.ApplicationCommand {
 // RegisterGuildCommands registers or bulk-overwrites slash commands for a specific guild.
 func RegisterGuildCommands(s *discordgo.Session, appID, guildID string) ([]*discordgo.ApplicationCommand, error) {
 	if s == nil || s.Ratelimiter == nil {
-		return nil, fmt.Errorf("nil or uninitialized discord session")
+		return nil, oops.In(errDomain).Errorf("nil or uninitialized discord session")
 	}
 	if appID == "" {
 		if s.State == nil || s.State.User == nil || s.State.User.ID == "" {
-			return nil, fmt.Errorf("empty appID and session state user is empty")
+			return nil, oops.In(errDomain).Errorf("empty appID and session state user is empty")
 		}
 		appID = s.State.User.ID
 	}
 	if guildID == "" {
-		return nil, fmt.Errorf("empty guildID")
+		return nil, oops.In(errDomain).Errorf("empty guildID")
 	}
 
 	cmds := CommandDefinitions()

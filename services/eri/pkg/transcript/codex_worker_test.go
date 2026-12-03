@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractCodexSessionID_TableDriven(t *testing.T) {
@@ -14,30 +17,20 @@ func TestExtractCodexSessionID_TableDriven(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	fileWithID := filepath.Join(tmpDir, "meta_id.jsonl")
-	if err := os.WriteFile(fileWithID, []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess_from_id\"}}\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fileWithID, []byte("{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess_from_id\"}}\n"), 0o644), "WriteFile")
 
 	fileWithSessionID := filepath.Join(tmpDir, "meta_sess_id.jsonl")
-	if err := os.WriteFile(fileWithSessionID, []byte("\n{\"type\":\"session_meta\",\"payload\":{\"session_id\":\"sess_from_session_id\"}}\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fileWithSessionID, []byte("\n{\"type\":\"session_meta\",\"payload\":{\"session_id\":\"sess_from_session_id\"}}\n"), 0o644), "WriteFile")
 
 	fileOther := filepath.Join(tmpDir, "meta_other.jsonl")
-	if err := os.WriteFile(fileOther, []byte("{\"type\":\"response_item\"}\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fileOther, []byte("{\"type\":\"response_item\"}\n"), 0o644), "WriteFile")
 
 	fileEmpty := filepath.Join(tmpDir, "empty.jsonl")
-	if err := os.WriteFile(fileEmpty, []byte("\n\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fileEmpty, []byte("\n\n"), 0o644), "WriteFile")
 
 	fileLargeMeta := filepath.Join(tmpDir, "large_meta.jsonl")
 	largeLine := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"id\":\"sess_large_meta_id\"},\"instructions\":%q}\n", strings.Repeat("x", 80*1024))
-	if err := os.WriteFile(fileLargeMeta, []byte(largeLine), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fileLargeMeta, []byte(largeLine), 0o644), "WriteFile")
 
 	tests := []struct {
 		name     string
@@ -60,9 +53,7 @@ func TestExtractCodexSessionID_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := extractCodexSessionID(tc.path, tc.filename)
-			if got != tc.want {
-				t.Errorf("extractCodexSessionID(%q, %q) = %q, want %q", tc.path, tc.filename, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "extractCodexSessionID(%q, %q)", tc.path, tc.filename)
 		})
 	}
 }
@@ -229,11 +220,9 @@ func TestParseCodexEntry_TableDriven(t *testing.T) {
 			t.Parallel()
 			st := &transcriptScanState{firstParsedStep: -1}
 			handled := st.parseCodexEntry(tc.env)
-			if handled != tc.wantHandled {
-				t.Fatalf("parseCodexEntry() handled = %v, want %v", handled, tc.wantHandled)
-			}
-			if tc.wantType == "" && len(st.parsedSteps) != 0 {
-				t.Fatalf("expected 0 parsed steps, got %d", len(st.parsedSteps))
+			require.Equal(t, tc.wantHandled, handled, "parseCodexEntry() handled")
+			if tc.wantType == "" {
+				require.Empty(t, st.parsedSteps, "expected 0 parsed steps")
 			}
 			if handled && len(st.parsedSteps) > 0 {
 				assertParsedCodexStep(t, st.parsedSteps[0], tc.wantType, tc.wantStatus, tc.wantTool, tc.wantCallID, tc.wantContent, tc.wantThink)
@@ -244,23 +233,23 @@ func TestParseCodexEntry_TableDriven(t *testing.T) {
 
 func assertParsedCodexStep(t *testing.T, step rawTranscriptStep, wantType, wantStatus, wantTool, wantCallID, wantContent, wantThink string) {
 	t.Helper()
-	if wantType != "" && step.Type != wantType {
-		t.Errorf("step.Type = %q, want %q", step.Type, wantType)
+	if wantType != "" {
+		assert.Equal(t, wantType, step.Type, "step.Type")
 	}
-	if wantStatus != "" && step.Status != wantStatus {
-		t.Errorf("step.Status = %q, want %q", step.Status, wantStatus)
+	if wantStatus != "" {
+		assert.Equal(t, wantStatus, step.Status, "step.Status")
 	}
-	if wantTool != "" && step.ToolName != wantTool {
-		t.Errorf("step.ToolName = %q, want %q", step.ToolName, wantTool)
+	if wantTool != "" {
+		assert.Equal(t, wantTool, step.ToolName, "step.ToolName")
 	}
-	if wantCallID != "" && step.ToolCallID != wantCallID && (len(step.ToolCalls) == 0 || step.ToolCalls[0].ID != wantCallID) {
-		t.Errorf("step callID = %q (toolCalls: %+v), want %q", step.ToolCallID, step.ToolCalls, wantCallID)
+	if wantCallID != "" && step.ToolCallID != wantCallID {
+		assert.True(t, len(step.ToolCalls) > 0 && step.ToolCalls[0].ID == wantCallID, "step callID = %q (toolCalls: %+v), want %q", step.ToolCallID, step.ToolCalls, wantCallID)
 	}
-	if wantContent != "" && step.Content != wantContent {
-		t.Errorf("step.Content = %q, want %q", step.Content, wantContent)
+	if wantContent != "" {
+		assert.Equal(t, wantContent, step.Content, "step.Content")
 	}
-	if wantThink != "" && step.Thinking != wantThink {
-		t.Errorf("step.Thinking = %q, want %q", step.Thinking, wantThink)
+	if wantThink != "" {
+		assert.Equal(t, wantThink, step.Thinking, "step.Thinking")
 	}
 }
 
@@ -284,9 +273,7 @@ func TestIsUUID_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isUUID(tc.in); got != tc.want {
-				t.Errorf("isUUID(%q) = %v, want %v", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isUUID(tc.in), "isUUID(%q)", tc.in)
 		})
 	}
 }
@@ -307,9 +294,7 @@ func TestExtractOutputText_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractOutputText(tc.raw, tc.fallback); got != tc.want {
-				t.Errorf("extractOutputText(%s, %q) = %q, want %q", string(tc.raw), tc.fallback, got, tc.want)
-			}
+			assert.Equal(t, tc.want, extractOutputText(tc.raw, tc.fallback), "extractOutputText(%s, %q)", string(tc.raw), tc.fallback)
 		})
 	}
 }

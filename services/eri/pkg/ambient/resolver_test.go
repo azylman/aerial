@@ -619,14 +619,14 @@ func TestResolver_CreateProvider_DoChan_TimeoutAndSharedPriming(t *testing.T) {
 	select {
 	case <-toolStarted:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for tool to start")
+		require.FailNow(t, "timed out waiting for tool to start")
 	}
 
 	fastCancel()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for canceled caller to return")
+		require.FailNow(t, "timed out waiting for canceled caller to return")
 	}
 	require.ErrorIs(t, fastErr, context.Canceled)
 

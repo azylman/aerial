@@ -3,8 +3,9 @@ package bootstrap
 import (
 	"database/sql"
 	"errors"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -44,20 +45,16 @@ func TestInitDefaultStores(t *testing.T) {
 			})
 			store, txStore, cleanup, err := InitDefaultStores(open, cfg, cfg.Current(), "")
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
-				}
-				if store != nil || txStore != nil || cleanup != nil {
-					t.Fatalf("expected nil results on error")
-				}
+				require.ErrorContains(t, err, tc.wantErr, "err = %v, want containing %q", err, tc.wantErr)
+				require.Nil(t, store, "expected nil results on error")
+				require.Nil(t, txStore, "expected nil results on error")
+				require.Nil(t, cleanup, "expected nil results on error")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if store == nil || txStore == nil || cleanup == nil {
-				t.Fatalf("expected store, transcript store and cleanup")
-			}
+			require.NoError(t, err, "unexpected error")
+			require.NotNil(t, store, "expected store, transcript store and cleanup")
+			require.NotNil(t, txStore, "expected store, transcript store and cleanup")
+			require.NotNil(t, cleanup, "expected store, transcript store and cleanup")
 			cleanup()
 		})
 	}

@@ -15,5 +15,8 @@ go_test(
         "notifier_test.go",
     ],
     embed = [":notifier"],
-    deps = ["@org_uber_go_goleak//:go_default_library"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
 )

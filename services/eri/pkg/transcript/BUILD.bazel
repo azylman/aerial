@@ -18,6 +18,7 @@ go_library(
         "//pkg/transcriptwire",
         "//services/eri/pkg/db",
         "//services/eri/pkg/enginefmt",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -37,6 +38,8 @@ go_test(
         "//pkg/pgtest",
         "//pkg/transcriptwire",
         "//services/eri/pkg/enginefmt",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

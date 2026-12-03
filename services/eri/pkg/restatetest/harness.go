@@ -26,6 +26,8 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/restatekit"
 )
@@ -153,20 +155,14 @@ func Start(t testing.TB, defs ...restate.ServiceDefinition) *Harness {
 func StartWithOptions(t testing.TB, opts Options, defs ...restate.ServiceDefinition) *Harness {
 	t.Helper()
 	bin := resolveRestateServerBin()
-	if bin == "" {
-		t.Fatal("restatetest: restate-server binary not found (set -restate-server-bin, RESTATE_SERVER_BIN, or run via bazel test with @restate_server_linux_amd64)")
-	}
+	require.NotEmpty(t, bin, "restatetest: restate-server binary not found (set -restate-server-bin, RESTATE_SERVER_BIN, or run via bazel test with @restate_server_linux_amd64)")
 	ports := freePorts(t, 5)
 	base := t.TempDir()
 	cfgPath := filepath.Join(base, "restate.toml")
-	if err := os.WriteFile(cfgPath, []byte(serverConfig(filepath.Join(base, "data"), ports)), 0o600); err != nil {
-		t.Fatalf("restatetest: write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(cfgPath, []byte(serverConfig(filepath.Join(base, "data"), ports)), 0o600), "restatetest: write config")
 	logPath := filepath.Join(base, "restate-server.log")
 	logFile, err := os.Create(logPath)
-	if err != nil {
-		t.Fatalf("restatetest: create log: %v", err)
-	}
+	require.NoError(t, err, "restatetest: create log")
 	procCtx, killProc := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(procCtx, bin, "-c", cfgPath, "--no-logo", "--log-disable-ansi-codes", "true")
 	cmd.Stdout = logFile
@@ -176,7 +172,7 @@ func StartWithOptions(t testing.TB, opts Options, defs ...restate.ServiceDefinit
 	}
 	if err := cmd.Start(); err != nil {
 		killProc()
-		t.Fatalf("restatetest: start restate-server: %v", err)
+		require.NoError(t, err, "restatetest: start restate-server")
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
@@ -225,9 +221,9 @@ func (h *Harness) waitReady(exited <-chan error) {
 		}
 		select {
 		case err := <-exited:
-			h.t.Fatalf("restatetest: restate-server exited before becoming ready: %v", err)
+			require.FailNowf(h.t, "restatetest: restate-server exited before becoming ready", "exit: %v", err)
 		case <-ctx.Done():
-			h.t.Fatal("restatetest: restate-server not ready before deadline")
+			require.FailNow(h.t, "restatetest: restate-server not ready before deadline")
 		case <-ticker.C:
 		}
 	}
@@ -259,9 +255,7 @@ func (h *Harness) endpointHandler(defs ...restate.ServiceDefinition) http.Handle
 		rs = rs.Bind(d)
 	}
 	handler, err := rs.Handler()
-	if err != nil {
-		h.t.Fatalf("restatetest: endpoint handler: %v", err)
-	}
+	require.NoError(h.t, err, "restatetest: endpoint handler")
 	return handler
 }
 
@@ -275,8 +269,8 @@ func (h *Harness) serve(addr string, handler http.Handler) *servedEndpoint {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			h.t.Errorf("restatetest: endpoint serve: %v", err)
+		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+			assert.NoError(h.t, err, "restatetest: endpoint serve")
 		}
 	}()
 	return &servedEndpoint{srv: srv, done: done}
@@ -312,7 +306,7 @@ func (h *Harness) listen(addr string) net.Listener {
 		}
 		select {
 		case <-ctx.Done():
-			h.t.Fatalf("restatetest: listen on %s: %v", addr, err)
+			require.NoError(h.t, err, "restatetest: listen on %s", addr)
 		case <-ticker.C:
 		}
 	}
@@ -389,7 +383,7 @@ func (h *Harness) WaitDownAttempts(n int64, timeout time.Duration) {
 		select {
 		case <-h.downHit:
 		case <-deadline.C:
-			h.t.Fatalf("restatetest: only %d of %d attempts reached the stopped endpoint after %s", h.downAttempts.Load(), n, timeout)
+			require.FailNowf(h.t, "restatetest: stopped endpoint not reached", "only %d of %d attempts reached the stopped endpoint after %s", h.downAttempts.Load(), n, timeout)
 		}
 	}
 }
@@ -409,9 +403,7 @@ func (h *Harness) AddDeployment(defs ...restate.ServiceDefinition) {
 
 func (h *Harness) register(addr string) {
 	h.t.Helper()
-	if err := restatekit.RegisterDeployment(context.Background(), h.client, h.AdminURL, "http://"+addr); err != nil {
-		h.t.Fatalf("restatetest: register deployment: %v", err)
-	}
+	require.NoError(h.t, restatekit.RegisterDeployment(context.Background(), h.client, h.AdminURL, "http://"+addr), "restatetest: register deployment")
 }
 
 // mustJSON marshals v; nil yields an empty body (no-input handlers).
@@ -421,18 +413,14 @@ func (h *Harness) mustJSON(v any) []byte {
 		return nil
 	}
 	b, err := json.Marshal(v)
-	if err != nil {
-		h.t.Fatalf("restatetest: marshal %T: %v", v, err)
-	}
+	require.NoError(h.t, err, "restatetest: marshal %T", v)
 	return b
 }
 
 func (h *Harness) post(targetURL string, body []byte, headers map[string]string) (int, []byte) {
 	h.t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, targetURL, bytes.NewReader(body))
-	if err != nil {
-		h.t.Fatalf("restatetest: build request: %v", err)
-	}
+	require.NoError(h.t, err, "restatetest: build request")
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -445,14 +433,10 @@ func (h *Harness) post(targetURL string, body []byte, headers map[string]string)
 func (h *Harness) roundTrip(client *http.Client, req *http.Request) (int, []byte) {
 	h.t.Helper()
 	resp, err := client.Do(req)
-	if err != nil {
-		h.t.Fatalf("restatetest: %s %s: %v", req.Method, req.URL, err)
-	}
+	require.NoError(h.t, err, "restatetest: %s %s", req.Method, req.URL)
 	defer h.closeBody(resp)
 	out, err := io.ReadAll(resp.Body)
-	if err != nil {
-		h.t.Fatalf("restatetest: read %s %s: %v", req.Method, req.URL, err)
-	}
+	require.NoError(h.t, err, "restatetest: read %s %s", req.Method, req.URL)
 	return resp.StatusCode, out
 }
 
@@ -472,12 +456,8 @@ func (h *Harness) Send(service, key, handler string, input any) string {
 	} else {
 		resp, err = ingress.ObjectSend[any](h.ingress, url.PathEscape(service), url.PathEscape(key), handler).Send(context.Background(), input)
 	}
-	if err != nil {
-		h.t.Fatalf("restatetest: send %s/%s: %v", service, handler, err)
-	}
-	if resp.Id() == "" {
-		h.t.Fatalf("restatetest: send %s/%s: empty invocation ID", service, handler)
-	}
+	require.NoError(h.t, err, "restatetest: send %s/%s", service, handler)
+	require.NotEmpty(h.t, resp.Id(), "restatetest: send %s/%s: empty invocation ID", service, handler)
 	return resp.Id()
 }
 
@@ -504,9 +484,7 @@ func (h *Harness) Call(service, key, handler string, input, out any) int {
 	if err != nil {
 		return h.handleCallErr(service, handler, err)
 	}
-	if err := json.Unmarshal(raw, out); err != nil {
-		h.t.Fatalf("restatetest: call %s/%s: decode %s: %v", service, handler, raw, err)
-	}
+	require.NoError(h.t, json.Unmarshal(raw, out), "restatetest: call %s/%s: decode %s", service, handler, raw)
 	return http.StatusOK
 }
 
@@ -530,7 +508,7 @@ func (h *Harness) handleCallErr(service, handler string, err error) int {
 		h.t.Logf("restatetest: call %s/%s: status %d: %s", service, handler, int(ie.Code()), ie.Message())
 		return int(ie.Code())
 	}
-	h.t.Fatalf("restatetest: call %s/%s: %v", service, handler, err)
+	require.NoError(h.t, err, "restatetest: call %s/%s", service, handler)
 	return 0
 }
 
@@ -546,9 +524,7 @@ func (h *Harness) Attach(invocationID string) AttachResult {
 	h.t.Helper()
 	attachURL := h.IngressURL + "/restate/invocation/" + invocationID + "/attach"
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, attachURL, http.NoBody)
-	if err != nil {
-		h.t.Fatalf("restatetest: build attach request: %v", err)
-	}
+	require.NoError(h.t, err, "restatetest: build attach request")
 	status, out := h.roundTrip(&http.Client{Timeout: readyTimeout}, req)
 	return AttachResult{Status: status, Body: string(out)}
 }
@@ -557,24 +533,18 @@ func (h *Harness) Attach(invocationID string) AttachResult {
 func (h *Harness) Query(sql string) []map[string]any {
 	h.t.Helper()
 	status, out := h.post(h.AdminURL+"/query", h.mustJSON(map[string]string{"query": sql}), map[string]string{"Accept": "application/json"})
-	if status/100 != 2 {
-		h.t.Fatalf("restatetest: query %q: status %d: %s", sql, status, out)
-	}
+	require.Equal(h.t, 2, status/100, "restatetest: query %q: status %d: %s", sql, status, out)
 	var res struct {
 		Rows []map[string]any `json:"rows"`
 	}
-	if err := json.Unmarshal(out, &res); err != nil {
-		h.t.Fatalf("restatetest: query %q: decode %s: %v", sql, out, err)
-	}
+	require.NoError(h.t, json.Unmarshal(out, &res), "restatetest: query %q: decode %s", sql, out)
 	return res.Rows
 }
 
 // Eventually polls cond with a context-deadline ticker until it returns true.
 func (h *Harness) Eventually(what string, timeout time.Duration, cond func() bool) {
 	h.t.Helper()
-	if !WaitFor(timeout, cond) {
-		h.t.Fatalf("restatetest: timed out after %s waiting for %s", timeout, what)
-	}
+	require.True(h.t, WaitFor(timeout, cond), "restatetest: timed out after %s waiting for %s", timeout, what)
 }
 
 // WaitFor polls cond until it returns true or timeout elapses.
@@ -602,20 +572,14 @@ func freePorts(t testing.TB, n int) []int {
 	var lc net.ListenConfig
 	for range n {
 		ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("restatetest: free port: %v", err)
-		}
+		require.NoError(t, err, "restatetest: free port")
 		listeners = append(listeners, ln)
 		addr, ok := ln.Addr().(*net.TCPAddr)
-		if !ok {
-			t.Fatalf("restatetest: unexpected listener address %v", ln.Addr())
-		}
+		require.True(t, ok, "restatetest: unexpected listener address %v", ln.Addr())
 		ports = append(ports, addr.Port)
 	}
 	for _, ln := range listeners {
-		if err := ln.Close(); err != nil {
-			t.Fatalf("restatetest: release free port: %v", err)
-		}
+		require.NoError(t, ln.Close(), "restatetest: release free port")
 	}
 	return ports
 }
