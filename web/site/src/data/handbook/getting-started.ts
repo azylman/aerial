@@ -410,8 +410,8 @@ mcp_servers:
     kubernetes:
       server_url: http://kubernetes-mcp.aerial/mcp
   discord:
-    github:
-      server_url: http://github-mcp.aerial/mcp
+    victoriametrics:
+      server_url: http://victoriametrics-mcp.aerial/mcp
   voice: {}
   ephemeral: {}`,
             },
