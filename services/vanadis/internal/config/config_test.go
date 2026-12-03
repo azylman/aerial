@@ -3,8 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var configEnvKeys = []string{
@@ -24,9 +26,7 @@ func clearConfigEnv(t *testing.T) {
 func writeTempYAML(t *testing.T, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "vanadis.yaml")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		t.Fatalf("write temp yaml: %v", err)
-	}
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600), "write temp yaml")
 	return p
 }
 
@@ -67,24 +67,15 @@ func setupConfigPaths(t *testing.T, fallbackYAML, configYAML, configPath string)
 
 func checkLoadedConfig(t *testing.T, got Config, tc loadConfigCase, wantConfigPath string) {
 	t.Helper()
-	if got.Port != tc.wantPort || got.PostgresURL != tc.wantPostgres {
-		t.Errorf("port/postgres = %q/%q, want %q/%q", got.Port, got.PostgresURL, tc.wantPort, tc.wantPostgres)
-	}
-	if got.BrainURL != tc.wantBrain || got.EriURL != tc.wantEri {
-		t.Errorf("brain/eri = %q/%q, want %q/%q", got.BrainURL, got.EriURL, tc.wantBrain, tc.wantEri)
-	}
-	if got.NATSURL != tc.wantNATS {
-		t.Errorf("NATSURL = %q, want %q", got.NATSURL, tc.wantNATS)
-	}
-	if got.GitHubAPIURL != tc.wantGitHubAPI || got.GitHubToken != tc.wantGitHubTok {
-		t.Errorf("github api/token = %q/%q, want %q/%q", got.GitHubAPIURL, got.GitHubToken, tc.wantGitHubAPI, tc.wantGitHubTok)
-	}
-	if got.DeployUIURL != tc.wantDeployUI {
-		t.Errorf("DeployUIURL = %q, want %q", got.DeployUIURL, tc.wantDeployUI)
-	}
-	if got.ConfigPath != wantConfigPath {
-		t.Errorf("ConfigPath = %q, want %q", got.ConfigPath, wantConfigPath)
-	}
+	assert.Equal(t, tc.wantPort, got.Port, "Port")
+	assert.Equal(t, tc.wantPostgres, got.PostgresURL, "PostgresURL")
+	assert.Equal(t, tc.wantBrain, got.BrainURL, "BrainURL")
+	assert.Equal(t, tc.wantEri, got.EriURL, "EriURL")
+	assert.Equal(t, tc.wantNATS, got.NATSURL, "NATSURL")
+	assert.Equal(t, tc.wantGitHubAPI, got.GitHubAPIURL, "GitHubAPIURL")
+	assert.Equal(t, tc.wantGitHubTok, got.GitHubToken, "GitHubToken")
+	assert.Equal(t, tc.wantDeployUI, got.DeployUIURL, "DeployUIURL")
+	assert.Equal(t, wantConfigPath, got.ConfigPath, "ConfigPath")
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -125,9 +116,7 @@ func TestLoadConfig(t *testing.T) {
 			}
 			configPath := setupConfigPaths(t, tc.fallbackYAML, tc.configYAML, tc.configPath)
 			got, err := LoadConfig(configPath)
-			if err != nil {
-				t.Fatalf("LoadConfig() unexpected error: %v", err)
-			}
+			require.NoError(t, err, "LoadConfig()")
 			checkLoadedConfig(t, got, tc, configPath)
 		})
 	}
@@ -136,9 +125,8 @@ func TestLoadConfig(t *testing.T) {
 		clearConfigEnv(t)
 		t.Setenv("POSTGRES_HOST", "postgres")
 		configPath := setupConfigPaths(t, fileYAML, "", "missing.yaml")
-		if _, err := LoadConfig(configPath); err == nil || !strings.Contains(err.Error(), "POSTGRES_PASSWORD") {
-			t.Fatalf("LoadConfig() err = %v, want POSTGRES_PASSWORD error", err)
-		}
+		_, err := LoadConfig(configPath)
+		require.ErrorContains(t, err, "POSTGRES_PASSWORD", "LoadConfig()")
 	})
 }
 
@@ -171,12 +159,9 @@ func TestLoadConfigFromEnv(t *testing.T) {
 				t.Setenv("CONFIG_PATH", writeTempYAML(t, tc.configYAML))
 			}
 			got, err := LoadConfigFromEnv()
-			if err != nil {
-				t.Fatalf("LoadConfigFromEnv() unexpected error: %v", err)
-			}
-			if got.Port != tc.wantPort || got.PostgresURL != tc.wantPostgres {
-				t.Errorf("port/postgres = %q/%q, want %q/%q", got.Port, got.PostgresURL, tc.wantPort, tc.wantPostgres)
-			}
+			require.NoError(t, err, "LoadConfigFromEnv()")
+			assert.Equal(t, tc.wantPort, got.Port, "Port")
+			assert.Equal(t, tc.wantPostgres, got.PostgresURL, "PostgresURL")
 		})
 	}
 }
@@ -218,15 +203,9 @@ func TestLoadRestateConfig(t *testing.T) {
 				t.Setenv(k, v)
 			}
 			got := LoadRestateConfig(setupConfigPaths(t, tc.fallbackYAML, tc.configYAML, ""))
-			if got.Enabled != tc.wantEnabled {
-				t.Errorf("Enabled = %v, want %v", got.Enabled, tc.wantEnabled)
-			}
-			if got.RestateIngressURL != tc.wantURL {
-				t.Errorf("RestateIngressURL = %q, want %q", got.RestateIngressURL, tc.wantURL)
-			}
-			if got.AgentName != tc.wantAgent {
-				t.Errorf("AgentName = %q, want %q", got.AgentName, tc.wantAgent)
-			}
+			assert.Equal(t, tc.wantEnabled, got.Enabled, "Enabled")
+			assert.Equal(t, tc.wantURL, got.RestateIngressURL, "RestateIngressURL")
+			assert.Equal(t, tc.wantAgent, got.AgentName, "AgentName")
 		})
 	}
 }

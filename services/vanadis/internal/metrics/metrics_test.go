@@ -6,11 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/vanadis/internal/model"
@@ -29,9 +30,7 @@ func scrapeMetrics(t *testing.T) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	promhttp.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("metrics handler status = %d, want %d", rec.Code, http.StatusOK)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "metrics handler status")
 	return rec.Body.String()
 }
 
@@ -97,9 +96,7 @@ func TestCollectBuildMetrics(t *testing.T) {
 			CollectBuildMetrics(tc.entries)
 			body := scrapeMetrics(t)
 			for _, want := range tc.want {
-				if !strings.Contains(body, want) {
-					t.Errorf("metrics exposition missing %q\nbody:\n%s", want, body)
-				}
+				assert.Contains(t, body, want, "metrics exposition")
 			}
 		})
 	}
@@ -164,14 +161,10 @@ func TestCollectQueueMetrics(t *testing.T) {
 				q = rec
 			}
 			CollectQueueMetrics(context.Background(), q)
-			if !slices.Equal(rec.calls, tc.wantCalls) {
-				t.Errorf("ConsumerStats calls = %v, want %v", rec.calls, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantCalls, rec.calls, "ConsumerStats calls")
 			body := scrapeMetrics(t)
 			for _, want := range tc.want {
-				if !strings.Contains(body, want) {
-					t.Errorf("metrics exposition missing %q\nbody:\n%s", want, body)
-				}
+				assert.Contains(t, body, want, "metrics exposition")
 			}
 		})
 	}
@@ -190,9 +183,8 @@ func buildTotalValue(t *testing.T, status string) float64 {
 			continue
 		}
 		var got float64
-		if _, err := fmt.Sscanf(strings.TrimPrefix(line, key+" "), "%f", &got); err != nil {
-			t.Fatalf("unparsable exposition line %q: %v", line, err)
-		}
+		_, err := fmt.Sscanf(strings.TrimPrefix(line, key+" "), "%f", &got)
+		require.NoError(t, err, "unparsable exposition line %q", line)
 		return got
 	}
 	return 0
@@ -206,9 +198,7 @@ func TestRecordBuildTotal(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := buildTotalValue(t, tc.status)
 			RecordBuildTotal(tc.status)
-			if got := buildTotalValue(t, tc.status); got-before != 1 {
-				t.Errorf("RecordBuildTotal(%q) delta = %v, want 1", tc.status, got-before)
-			}
+			assert.InDelta(t, 1, buildTotalValue(t, tc.status)-before, 0, "RecordBuildTotal(%q) delta", tc.status)
 		})
 	}
 }

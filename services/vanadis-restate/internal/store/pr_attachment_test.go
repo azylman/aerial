@@ -2,12 +2,13 @@ package store
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -101,20 +102,16 @@ func TestFirstAttachmentRecovery(t *testing.T) {
 			_, _, _, err := st.AttachChunkPR(context.Background(), attachRequest("c1", "aerial"))
 			if tc.wantConflict {
 				assertStoreErr(t, err, ErrBuildConflict, false)
-				if got := loadChunk(t, pool, "c1"); got.Status != "failed" || got.PRNumber != 0 {
-					t.Fatalf("rejected attachment stored status=%s pr=%d, want failed/0", got.Status, got.PRNumber)
-				}
+				rejected := loadChunk(t, pool, "c1")
+				require.Equal(t, "failed", rejected.Status, "rejected attachment stored status")
+				require.Equal(t, 0, rejected.PRNumber, "rejected attachment stored pr")
 				return
 			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := loadChunk(t, pool, "c1"); got.Status != "pr_opened" || got.PRNumber != 101 {
-				t.Fatalf("stored status=%s pr=%d, want pr_opened/101", got.Status, got.PRNumber)
-			}
-			if got := loadBuild(t, pool, "b1"); got.Status != "running" {
-				t.Fatalf("parent status = %s, want running", got.Status)
-			}
+			require.NoError(t, err)
+			stored := loadChunk(t, pool, "c1")
+			require.Equal(t, "pr_opened", stored.Status, "stored status")
+			require.Equal(t, 101, stored.PRNumber, "stored pr")
+			require.Equal(t, "running", loadBuild(t, pool, "b1").Status, "parent status")
 		})
 	}
 }
@@ -136,9 +133,11 @@ func checkDeployFailedReset(t *testing.T, status, wantStatus string, previous in
 	if wantStatus != "pr_opened" || status != "deploy_failed" || previous == 101 {
 		return
 	}
-	if got.Banner != "" || !got.CompletedAt.IsZero() || got.RolloutState != nil || len(got.CIChecks) != 0 {
-		t.Fatalf("deploy_failed re-attach did not clear prior state: banner=%q completed_at=%v rollout=%v checks=%v", got.Banner, got.CompletedAt, got.RolloutState, got.CIChecks)
-	}
+	const msg = "deploy_failed re-attach did not clear prior state"
+	require.Empty(t, got.Banner, msg)
+	require.True(t, got.CompletedAt.IsZero(), "%s: completed_at=%v", msg, got.CompletedAt)
+	require.Nil(t, got.RolloutState, msg)
+	require.Empty(t, got.CIChecks, msg)
 }
 
 // Real rows drive selection, the recovery rule and the SQL status CASE;
@@ -193,24 +192,19 @@ func TestAttachmentSelectionAndErrors(t *testing.T) {
 			st, pool := paFixture{builds: []model.VanadisBuild{paBuild("b1", "thread-1", tc.parent)}, chunks: chunks, sabotage: tc.sabotage}.open(t)
 			b, c, th, err := st.AttachChunkPR(context.Background(), attachRequest("selected", "aerial"))
 			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
-				if got := loadChunk(t, pool, "selected"); got.Status != tc.status || got.PRNumber != tc.previous {
-					t.Fatalf("failed attachment stored status=%s pr=%d, want %s/%d", got.Status, got.PRNumber, tc.status, tc.previous)
-				}
-				if got := loadBuild(t, pool, "b1"); got.Status != tc.parent {
-					t.Fatalf("failed attachment parent = %s, want %s", got.Status, tc.parent)
-				}
+				failedChunk := loadChunk(t, pool, "selected")
+				require.Equal(t, tc.status, failedChunk.Status, "failed attachment stored status")
+				require.Equal(t, tc.previous, failedChunk.PRNumber, "failed attachment stored pr")
+				require.Equal(t, tc.parent, loadBuild(t, pool, "b1").Status, "failed attachment parent")
 				return
 			}
-			if b != "b1" || c != "selected" || th != "thread-1" {
-				t.Fatalf("attachment = %q %q %q", b, c, th)
-			}
+			require.Equal(t, "b1", b, "attachment build")
+			require.Equal(t, "selected", c, "attachment chunk")
+			require.Equal(t, "thread-1", th, "attachment thread")
 			gotChunk := loadChunk(t, pool, "selected")
-			if gotChunk.Status != tc.wantStatus || gotChunk.PRNumber != 101 {
-				t.Fatalf("stored status=%s pr=%d, want %s/101", gotChunk.Status, gotChunk.PRNumber, tc.wantStatus)
-			}
-			if got := loadBuild(t, pool, "b1"); got.Status != tc.wantParent {
-				t.Fatalf("parent status = %s, want %s", got.Status, tc.wantParent)
-			}
+			require.Equal(t, tc.wantStatus, gotChunk.Status, "stored status")
+			require.Equal(t, 101, gotChunk.PRNumber, "stored pr")
+			require.Equal(t, tc.wantParent, loadBuild(t, pool, "b1").Status, "parent status")
 			checkDeployFailedReset(t, tc.status, tc.wantStatus, tc.previous, gotChunk)
 		})
 	}
@@ -242,9 +236,7 @@ func TestFirstWorkerFailure(t *testing.T) {
 			} else {
 				got = firstWorkerFailure(chunk)
 			}
-			if got != tc.want {
-				t.Fatalf("eligible = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "eligible")
 		})
 	}
 }
@@ -345,20 +337,19 @@ func TestPostgresVanadisStore_AttachChunkPR(t *testing.T) {
 			}
 			got := attachResult{bID, cID, threadID}
 			if tc.wantNewBuild {
-				if !strings.HasPrefix(bID, "build-") || cID != bID+"-chunk-1" {
-					t.Errorf("AttachChunkPR minted build %q chunk %q, want build-* with chunk <build>-chunk-1", bID, cID)
-				}
-				if b := loadBuild(t, pool, bID); b.ThreadID != tc.want.ThreadID || b.Title != "Bump foo" || b.Status != "running" {
-					t.Errorf("stored standalone build = %+v", b)
-				}
+				assert.True(t, strings.HasPrefix(bID, "build-"), "AttachChunkPR minted build %q, want build-*", bID)
+				assert.Equal(t, bID+"-chunk-1", cID, "AttachChunkPR minted chunk, want <build>-chunk-1")
+				b := loadBuild(t, pool, bID)
+				assert.Equal(t, tc.want.ThreadID, b.ThreadID, "stored standalone build ThreadID")
+				assert.Equal(t, "Bump foo", b.Title, "stored standalone build Title")
+				assert.Equal(t, "running", b.Status, "stored standalone build Status")
 				got.BuildID, got.ChunkID = "", ""
 			}
-			if got != tc.want {
-				t.Errorf("AttachChunkPR = %+v, want %+v", got, tc.want)
-			}
-			if c := loadChunk(t, pool, cID); c.Repo != tc.wantRepo || c.Status != tc.wantStatus || c.PRNumber != 101 {
-				t.Errorf("stored chunk repo=%q status=%q pr=%d, want %q/%q/101", c.Repo, c.Status, c.PRNumber, tc.wantRepo, tc.wantStatus)
-			}
+			assert.Equal(t, tc.want, got, "AttachChunkPR")
+			c := loadChunk(t, pool, cID)
+			assert.Equal(t, tc.wantRepo, c.Repo, "stored chunk repo")
+			assert.Equal(t, tc.wantStatus, c.Status, "stored chunk status")
+			assert.Equal(t, 101, c.PRNumber, "stored chunk pr")
 		})
 	}
 }
@@ -404,12 +395,8 @@ func TestAttachStandalonePR_RecordsOwner(t *testing.T) {
 			st, pool := openStore(t)
 			req := AttachChunkPRRequest{Repo: "aerial", PRNumber: 9, Agent: tc.agent}
 			buildID, _, _, err := st.AttachChunkPR(context.Background(), req)
-			if err != nil {
-				t.Fatalf("AttachChunkPR: %v", err)
-			}
-			if got := loadBuild(t, pool, buildID).Agent; got != tc.wantAgent {
-				t.Errorf("stored agent = %q; want %q", got, tc.wantAgent)
-			}
+			require.NoError(t, err, "AttachChunkPR")
+			assert.Equal(t, tc.wantAgent, loadBuild(t, pool, buildID).Agent, "stored agent")
 		})
 	}
 }
@@ -465,34 +452,17 @@ func initPRHydrationFixture(tc donorHydrationPRCase, stamp time.Time, donorCIChe
 
 func checkPRHydratedChunkFields(t *testing.T, got model.VanadisChunk, tc donorHydrationPRCase, donorCIChecks map[string]string) {
 	t.Helper()
-	if got.Status != tc.wantStatus {
-		t.Errorf("status = %q, want %q", got.Status, tc.wantStatus)
-	}
-	if got.Banner != tc.wantBanner {
-		t.Errorf("banner = %q, want %q", got.Banner, tc.wantBanner)
-	}
-	if got.PRNumber != 101 {
-		t.Errorf("pr_number = %d, want 101", got.PRNumber)
-	}
+	assert.Equal(t, tc.wantStatus, got.Status, "status")
+	assert.Equal(t, tc.wantBanner, got.Banner, "banner")
+	assert.Equal(t, 101, got.PRNumber, "pr_number")
 	if tc.wantJobs != nil {
-		if got.RolloutState == nil {
-			t.Fatalf("expected rollout_state, got nil")
-		}
-		if !reflect.DeepEqual(tc.wantJobs, got.RolloutState.ExpectedJobs) {
-			t.Errorf("jobs = %v, want %v", got.RolloutState.ExpectedJobs, tc.wantJobs)
-		}
-		if !reflect.DeepEqual(donorCIChecks, got.CIChecks) {
-			t.Errorf("ci_checks = %v, want %v", got.CIChecks, donorCIChecks)
-		}
-	} else if len(got.CIChecks) != 0 {
-		t.Errorf("expected empty ci_checks, got %v", got.CIChecks)
+		require.NotNil(t, got.RolloutState, "expected rollout_state")
+		assert.Equal(t, tc.wantJobs, got.RolloutState.ExpectedJobs, "jobs")
+		assert.Equal(t, donorCIChecks, got.CIChecks, "ci_checks")
+	} else {
+		assert.Empty(t, got.CIChecks, "expected empty ci_checks")
 	}
-	if tc.wantCompletedAt && got.CompletedAt.IsZero() {
-		t.Errorf("expected completed_at to be set, was zero")
-	}
-	if !tc.wantCompletedAt && !got.CompletedAt.IsZero() {
-		t.Errorf("expected completed_at to be zero, was %v", got.CompletedAt)
-	}
+	assert.Equal(t, tc.wantCompletedAt, !got.CompletedAt.IsZero(), "completed_at set, was %v", got.CompletedAt)
 }
 
 func checkHydratedBuild(t *testing.T, pool *pgxpool.Pool, wantStatus string) {
@@ -501,9 +471,7 @@ func checkHydratedBuild(t *testing.T, pool *pgxpool.Pool, wantStatus string) {
 		return
 	}
 	gotBuild := loadBuild(t, pool, "b-target")
-	if gotBuild.Status != wantStatus {
-		t.Errorf("parent build status = %q, want %q", gotBuild.Status, wantStatus)
-	}
+	assert.Equal(t, wantStatus, gotBuild.Status, "parent build status")
 }
 
 func donorHydrationPRCases() []donorHydrationPRCase {
@@ -663,40 +631,21 @@ func initActionHydrationFixture(tc donorHydrationActionCase, stamp time.Time, do
 
 func checkActionHydratedChunkFields(t *testing.T, got model.VanadisChunk, tc donorHydrationActionCase, donorCIChecks map[string]string) {
 	t.Helper()
-	if got.Status != tc.wantStatus {
-		t.Errorf("status = %q, want %q", got.Status, tc.wantStatus)
-	}
-	if got.Banner != "" {
-		t.Errorf("banner = %q, want empty", got.Banner)
-	}
-	if got.PRNumber != 101 {
-		t.Errorf("pr_number = %d, want 101", got.PRNumber)
-	}
+	assert.Equal(t, tc.wantStatus, got.Status, "status")
+	assert.Empty(t, got.Banner, "banner")
+	assert.Equal(t, 101, got.PRNumber, "pr_number")
 	if tc.wantJobs != nil {
-		if got.RolloutState == nil {
-			t.Fatalf("expected rollout_state, got nil")
-		}
-		if !reflect.DeepEqual(tc.wantJobs, got.RolloutState.ExpectedJobs) {
-			t.Errorf("jobs = %v, want %v", got.RolloutState.ExpectedJobs, tc.wantJobs)
-		}
+		require.NotNil(t, got.RolloutState, "expected rollout_state")
+		assert.Equal(t, tc.wantJobs, got.RolloutState.ExpectedJobs, "jobs")
 	}
-	if tc.wantEmptyEvidence && got.RolloutState != nil {
-		t.Errorf("expected nil rollout_state, got %v", got.RolloutState)
+	if tc.wantEmptyEvidence {
+		assert.Nil(t, got.RolloutState, "expected nil rollout_state")
+		assert.Empty(t, got.CIChecks, "expected empty ci_checks")
 	}
 	if tc.wantCIChecks {
-		if !reflect.DeepEqual(donorCIChecks, got.CIChecks) {
-			t.Errorf("ci_checks = %v, want %v", got.CIChecks, donorCIChecks)
-		}
+		assert.Equal(t, donorCIChecks, got.CIChecks, "ci_checks")
 	}
-	if tc.wantEmptyEvidence && len(got.CIChecks) != 0 {
-		t.Errorf("expected empty ci_checks, got %v", got.CIChecks)
-	}
-	if tc.wantCompletedAt && got.CompletedAt.IsZero() {
-		t.Errorf("expected completed_at to be set, was zero")
-	}
-	if !tc.wantCompletedAt && !got.CompletedAt.IsZero() {
-		t.Errorf("expected completed_at to be zero, was %v", got.CompletedAt)
-	}
+	assert.Equal(t, tc.wantCompletedAt, !got.CompletedAt.IsZero(), "completed_at set, was %v", got.CompletedAt)
 }
 
 func donorHydrationActionCases() []donorHydrationActionCase {
@@ -769,12 +718,10 @@ func TestAttachPRToChunk_DonorHydrationPR(t *testing.T) {
 			fix, req := initPRHydrationFixture(tc, stamp, donorCIChecks, donorRollout)
 			st, pool := fix.open(t)
 			bID, cID, thID, err := st.AttachChunkPR(context.Background(), req)
-			if err != nil {
-				t.Fatalf("AttachChunkPR failed: %v", err)
-			}
-			if bID != "b-target" || cID != "c-target" || thID != "thread-target" {
-				t.Fatalf("AttachChunkPR returned (%q, %q, %q), want (b-target, c-target, thread-target)", bID, cID, thID)
-			}
+			require.NoError(t, err, "AttachChunkPR failed")
+			require.Equal(t, "b-target", bID, "AttachChunkPR build")
+			require.Equal(t, "c-target", cID, "AttachChunkPR chunk")
+			require.Equal(t, "thread-target", thID, "AttachChunkPR thread")
 
 			got := loadChunk(t, pool, "c-target")
 			checkPRHydratedChunkFields(t, got, tc, donorCIChecks)
@@ -794,12 +741,10 @@ func TestAttachPRToChunk_DonorHydrationAction(t *testing.T) {
 			fix, req := initActionHydrationFixture(tc, stamp, donorCIChecks, donorRollout)
 			st, pool := fix.open(t)
 			bID, cID, thID, err := st.AttachChunkPR(context.Background(), req)
-			if err != nil {
-				t.Fatalf("AttachChunkPR failed: %v", err)
-			}
-			if bID != "b-target" || cID != "c-target" || thID != "thread-target" {
-				t.Fatalf("AttachChunkPR returned (%q, %q, %q), want (b-target, c-target, thread-target)", bID, cID, thID)
-			}
+			require.NoError(t, err, "AttachChunkPR failed")
+			require.Equal(t, "b-target", bID, "AttachChunkPR build")
+			require.Equal(t, "c-target", cID, "AttachChunkPR chunk")
+			require.Equal(t, "thread-target", thID, "AttachChunkPR thread")
 
 			got := loadChunk(t, pool, "c-target")
 			checkActionHydratedChunkFields(t, got, tc, donorCIChecks)
@@ -862,28 +807,18 @@ func TestAttachStandalonePR_HandoffFields(t *testing.T) {
 			before := time.Now().UTC().Truncate(time.Microsecond)
 			buildID, chunkID, threadID, err := st.AttachChunkPR(context.Background(), tc.req)
 			after := time.Now().UTC()
-			if err != nil {
-				t.Fatalf("AttachChunkPR failed: %v", err)
-			}
-			if buildID == "" || chunkID == "" || threadID != "1576669280727077000" {
-				t.Fatalf("unexpected ids: build=%q chunk=%q thread=%q", buildID, chunkID, threadID)
-			}
+			require.NoError(t, err, "AttachChunkPR failed")
+			require.NotEmpty(t, buildID, "build id")
+			require.NotEmpty(t, chunkID, "chunk id")
+			require.Equal(t, "1576669280727077000", threadID, "thread id")
 			bld, _, err := st.GetBuild(context.Background(), buildID)
-			if err != nil {
-				t.Fatalf("GetBuild failed: %v", err)
-			}
-			if bld.StatusMessageID != tc.wantMsgID {
-				t.Fatalf("StatusMessageID = %q, want %q", bld.StatusMessageID, tc.wantMsgID)
-			}
-			if !reflect.DeepEqual(bld.PrepSteps, tc.wantPrepSteps) {
-				t.Fatalf("PrepSteps = %v, want %v", bld.PrepSteps, tc.wantPrepSteps)
-			}
+			require.NoError(t, err, "GetBuild failed")
+			require.Equal(t, tc.wantMsgID, bld.StatusMessageID, "StatusMessageID")
+			require.Equal(t, tc.wantPrepSteps, bld.PrepSteps, "PrepSteps")
 			if !tc.wantExactStart.IsZero() {
-				if !bld.CreatedAt.Equal(tc.wantExactStart) {
-					t.Fatalf("CreatedAt = %v, want %v", bld.CreatedAt, tc.wantExactStart)
-				}
-			} else if bld.CreatedAt.Before(before) || bld.CreatedAt.After(after) {
-				t.Fatalf("CreatedAt = %v, want clamped within [%v, %v]", bld.CreatedAt, before, after)
+				require.True(t, bld.CreatedAt.Equal(tc.wantExactStart), "CreatedAt = %v, want %v", bld.CreatedAt, tc.wantExactStart)
+			} else {
+				require.WithinRange(t, bld.CreatedAt, before, after, "CreatedAt clamped")
 			}
 			_ = pool
 		})
@@ -926,17 +861,11 @@ func TestHasStandalonePR(t *testing.T) {
 			st := tc.fix.store(t)
 			got, err := st.HasStandalonePR(context.Background(), tc.repo, tc.prNumber)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("HasStandalonePR = %v, want %v", got, tc.want)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.Equal(t, tc.want, got, "HasStandalonePR")
 		})
 	}
 }
@@ -1006,13 +935,9 @@ func TestAttachChunkPR_DeployRemediationCounter(t *testing.T) {
 			st, pool := openStore(t)
 			builds := []model.VanadisBuild{paBuild("b1", "thread-1", "running"), paBuild("b-donor", "thread-d", "running")}
 			seed(t, pool, builds, tc.chunks)
-			if _, _, _, err := st.AttachChunkPR(context.Background(), tc.req); err != nil {
-				t.Fatalf("AttachChunkPR: %v", err)
-			}
-			got := loadChunk(t, pool, "c1")
-			if got.DeployRemediationCount != tc.wantCount {
-				t.Errorf("DeployRemediationCount = %d, want %d", got.DeployRemediationCount, tc.wantCount)
-			}
+			_, _, _, err := st.AttachChunkPR(context.Background(), tc.req)
+			require.NoError(t, err, "AttachChunkPR")
+			assert.Equal(t, tc.wantCount, loadChunk(t, pool, "c1").DeployRemediationCount, "DeployRemediationCount")
 		})
 	}
 }

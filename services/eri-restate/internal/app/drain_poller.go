@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -11,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -188,17 +189,17 @@ func parseDrainDeployments(body []byte) ([]deploymentInfo, error) {
 	}
 	if err := json.Unmarshal(body, &wrapped); err != nil {
 		if arrErr := json.Unmarshal(body, &raw); arrErr != nil {
-			return nil, fmt.Errorf("decode deployments: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "decode deployments")
 		}
 	} else if wrapped.Deployments != nil {
 		raw = wrapped.Deployments
 	} else if arrErr := json.Unmarshal(body, &raw); arrErr != nil {
-		return nil, fmt.Errorf("decode deployments: no deployments key")
+		return nil, oops.In(errDomain).Errorf("decode deployments: no deployments key")
 	}
 	deps := make([]deploymentInfo, 0, len(raw))
 	for _, d := range raw {
 		if strings.TrimSpace(d.ID) == "" {
-			return nil, fmt.Errorf("decode deployments: deployment missing id")
+			return nil, oops.In(errDomain).Errorf("decode deployments: deployment missing id")
 		}
 		set := make(map[string]bool, len(d.Services))
 		for _, s := range d.Services {
@@ -230,7 +231,7 @@ func fetchDrainDeployments(ctx context.Context, baseURL string, timeout time.Dur
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("list deployments: unexpected status %d", resp.StatusCode)
+		return nil, oops.In(errDomain).Errorf("list deployments: unexpected status %d", resp.StatusCode)
 	}
 	return parseDrainDeployments(body)
 }

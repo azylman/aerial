@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -29,18 +30,18 @@ var ErrChunkNotFound = errors.New("vanadis chunk not found")
 
 func (s *Store) UpdateBuild(ctx context.Context, buildID string, req UpdateBuildRequest) (*model.VanadisBuild, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID = strings.TrimSpace(buildID)
 	title := strings.TrimSpace(req.Title)
 	obj := strings.TrimSpace(req.Objective)
 	sharedCtx := strings.TrimSpace(req.SharedContext)
 	if buildID == "" || (title == "" && obj == "" && sharedCtx == "") {
-		return nil, fmt.Errorf("%w: build id and at least one non-empty field (title, objective, shared_context) are required", ErrInvalidBuildInput)
+		return nil, oops.In(errDomain).Errorf("%w: build id and at least one non-empty field (title, objective, shared_context) are required", ErrInvalidBuildInput)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin update build tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin update build tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -54,25 +55,25 @@ func (s *Store) UpdateBuild(ctx context.Context, buildID string, req UpdateBuild
 		if errors.Is(checkErr, pgx.ErrNoRows) {
 			return nil, ErrBuildNotFound
 		}
-		return nil, fmt.Errorf("check build status: %w", checkErr)
+		return nil, oops.In(errDomain).Wrapf(checkErr, "check build status")
 	}
 	if currentStatus != statusRunning && currentStatus != statusFailed {
-		return nil, fmt.Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, currentStatus)
+		return nil, oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, currentStatus)
 	}
 
 	const updateQ = `UPDATE vanadis_builds SET title = CASE WHEN $2 != '' THEN $2 ELSE title END, objective = CASE WHEN $3 != '' THEN $3 ELSE objective END, shared_context = CASE WHEN $4 != '' THEN $4 ELSE shared_context END, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
 	if _, execErr := tx.Exec(ctx, updateQ, buildID, title, obj, sharedCtx); execErr != nil {
-		return nil, fmt.Errorf("update build %s: %w", buildID, execErr)
+		return nil, oops.In(errDomain).With("build_id", buildID).Wrapf(execErr, "update build %s", buildID)
 	}
 
 	fetchQ := `SELECT ` + BuildColumns + ` FROM vanadis_builds WHERE id = $1;`
 	updated, err := ScanBuild(tx.QueryRow(ctx, fetchQ, buildID))
 	if err != nil {
-		return nil, fmt.Errorf("fetch updated build: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "fetch updated build")
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit update build tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit update build tx")
 	}
 	return &updated, nil
 }
@@ -80,7 +81,7 @@ func (s *Store) UpdateBuild(ctx context.Context, buildID string, req UpdateBuild
 func validateUpdateChunkInput(buildID, chunkRef string, req UpdateChunkRequest) (string, error) {
 	normEffort, err := buildplan.ValidateUpdateChunkInput(buildID, chunkRef, req)
 	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrInvalidBuildInput, err)
+		return "", oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
 	}
 	return normEffort, nil
 }
@@ -88,20 +89,20 @@ func validateUpdateChunkInput(buildID, chunkRef string, req UpdateChunkRequest) 
 func applyChunkModeUpdates(chunk *model.VanadisChunk, req UpdateChunkRequest, effectiveMode, effectiveRepo string) error {
 	if effectiveMode == "pr" {
 		if effectiveRepo == "" {
-			return fmt.Errorf("%w: repo is required for pr mode", ErrInvalidBuildInput)
+			return oops.In(errDomain).Errorf("%w: repo is required for pr mode", ErrInvalidBuildInput)
 		}
 		chunk.Mode = effectiveMode
 		chunk.Repo = effectiveRepo
 		return nil
 	}
 	if strings.TrimSpace(req.Repo) != "" {
-		return fmt.Errorf("%w: action chunk must have empty repo", ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: action chunk must have empty repo", ErrInvalidBuildInput)
 	}
 	if len(req.TargetFiles) > 0 {
-		return fmt.Errorf("%w: action chunk must not specify target_files", ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: action chunk must not specify target_files", ErrInvalidBuildInput)
 	}
 	if len(req.TargetSymbols) > 0 {
-		return fmt.Errorf("%w: action chunk must not specify target_symbols", ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: action chunk must not specify target_symbols", ErrInvalidBuildInput)
 	}
 	chunk.Mode = effectiveMode
 	chunk.Repo = ""
@@ -121,7 +122,7 @@ func applyChunkUpdates(chunk *model.VanadisChunk, req UpdateChunkRequest, normEf
 	}
 	normMode, modeErr := buildplan.NormalizeChunkMode(effectiveMode)
 	if modeErr != nil {
-		return fmt.Errorf("%w: %w", ErrInvalidBuildInput, modeErr)
+		return oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, modeErr)
 	}
 	if err := applyChunkModeUpdates(chunk, req, normMode, effectiveRepo); err != nil {
 		return err
@@ -149,7 +150,7 @@ func applyChunkUpdates(chunk *model.VanadisChunk, req UpdateChunkRequest, normEf
 
 func (s *Store) UpdateChunk(ctx context.Context, buildID, chunkRef string, req UpdateChunkRequest) (*model.VanadisChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID, chunkRef = strings.TrimSpace(buildID), strings.TrimSpace(chunkRef)
 	normEffort, err := validateUpdateChunkInput(buildID, chunkRef, req)
@@ -159,7 +160,7 @@ func (s *Store) UpdateChunk(ctx context.Context, buildID, chunkRef string, req U
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin update chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin update chunk tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -173,15 +174,15 @@ func (s *Store) UpdateChunk(ctx context.Context, buildID, chunkRef string, req U
 		if errors.Is(bErr, pgx.ErrNoRows) {
 			return nil, ErrBuildNotFound
 		}
-		return nil, fmt.Errorf("lock build for update chunk: %w", bErr)
+		return nil, oops.In(errDomain).Wrapf(bErr, "lock build for update chunk")
 	}
 	if buildStatus != statusRunning && buildStatus != statusFailed {
-		return nil, fmt.Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
+		return nil, oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
 	}
 
 	cRows, err := tx.Query(ctx, SelectChunksForUpdateSQL, buildID)
 	if err != nil {
-		return nil, fmt.Errorf("lock chunks for update: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "lock chunks for update")
 	}
 	existingChunks, err := ScanChunks(cRows)
 	cRows.Close()
@@ -195,7 +196,7 @@ func (s *Store) UpdateChunk(ctx context.Context, buildID, chunkRef string, req U
 	}
 	targetChunk := existingChunks[targetIdx]
 	if targetChunk.Status != statusPending {
-		return nil, fmt.Errorf("%w: chunk %s has status %q (must be pending)", ErrBuildConflict, targetChunk.ID, targetChunk.Status)
+		return nil, oops.In(errDomain).With("chunk_id", targetChunk.ID).Errorf("%w: chunk %s has status %q (must be pending)", ErrBuildConflict, targetChunk.ID, targetChunk.Status)
 	}
 
 	updatedCandidate := targetChunk
@@ -212,31 +213,31 @@ func (s *Store) UpdateChunk(ctx context.Context, buildID, chunkRef string, req U
 	const updQ = `UPDATE vanadis_chunks SET mode = $3, repo = $4, title = $5, instructions = $6, target_files = $7, target_symbols = $8, effort = $9, depends_on = $10, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND build_id = $2;`
 	_, err = tx.Exec(ctx, updQ, updatedCandidate.ID, buildID, updatedCandidate.Mode, updatedCandidate.Repo, updatedCandidate.Title, updatedCandidate.Instructions, buildplan.NonNilSlice(updatedCandidate.TargetFiles), buildplan.NonNilSlice(updatedCandidate.TargetSymbols), updatedCandidate.Effort, buildplan.NonNilSlice(updatedCandidate.DependsOn))
 	if err != nil {
-		return nil, fmt.Errorf("execute update chunk %s: %w", updatedCandidate.ID, err)
+		return nil, oops.In(errDomain).With("chunk_id", updatedCandidate.ID).Wrapf(err, "execute update chunk %s", updatedCandidate.ID)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit update chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit update chunk tx")
 	}
 	return &updatedCandidate, nil
 }
 
 func validateAppendChunksInputs(buildID string, inputs []CreateChunkInput) error {
 	if buildID == "" || len(inputs) == 0 {
-		return fmt.Errorf("%w: build id and at least one chunk are required", ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: build id and at least one chunk are required", ErrInvalidBuildInput)
 	}
 	for i, inp := range inputs {
 		if strings.TrimSpace(inp.Title) == "" || strings.TrimSpace(inp.Instructions) == "" {
-			return fmt.Errorf("%w: chunk[%d] title and instructions cannot be empty", ErrInvalidBuildInput, i)
+			return oops.In(errDomain).Errorf("%w: chunk[%d] title and instructions cannot be empty", ErrInvalidBuildInput, i)
 		}
 		if id := strings.TrimSpace(inp.ID); id != "" && !buildplan.IsValidVanadisChunkID(id) {
-			return fmt.Errorf("%w: chunk[%d] invalid id %q", ErrInvalidBuildInput, i, id)
+			return oops.In(errDomain).With("chunk_id", id).Errorf("%w: chunk[%d] invalid id %q", ErrInvalidBuildInput, i, id)
 		}
 		if err := buildplan.ValidateChunkModeAndRepo(i, inp.Mode, inp.Repo, inp.TargetFiles, inp.TargetSymbols); err != nil {
-			return fmt.Errorf("%w: %w", ErrInvalidBuildInput, err)
+			return oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
 		}
 		if _, err := buildplan.NormalizeChunkEffort(inp.Effort); err != nil {
-			return fmt.Errorf("%w: chunk[%d] %w", ErrInvalidBuildInput, i, err)
+			return oops.In(errDomain).Errorf("%w: chunk[%d] %w", ErrInvalidBuildInput, i, err)
 		}
 	}
 	return nil
@@ -250,7 +251,7 @@ func buildAppendedChunks(buildID string, existingIDs map[string]bool, startIndex
 			cid = fmt.Sprintf("%s-chunk-%d", buildID, startIndex+i+1)
 		}
 		if existingIDs[cid] {
-			return nil, fmt.Errorf("%w: duplicate chunk id %q in build %s", ErrBuildConflict, cid, buildID)
+			return nil, oops.In(errDomain).With("chunk_id", cid, "build_id", buildID).Errorf("%w: duplicate chunk id %q in build %s", ErrBuildConflict, cid, buildID)
 		}
 		existingIDs[cid] = true
 		cMode, err := buildplan.NormalizeChunkMode(inp.Mode)
@@ -288,7 +289,7 @@ func buildAppendedChunks(buildID string, existingIDs map[string]bool, startIndex
 
 func (s *Store) AppendChunks(ctx context.Context, buildID string, inputs []CreateChunkInput) ([]model.VanadisChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID = strings.TrimSpace(buildID)
 	if err := validateAppendChunksInputs(buildID, inputs); err != nil {
@@ -297,7 +298,7 @@ func (s *Store) AppendChunks(ctx context.Context, buildID string, inputs []Creat
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin append chunks tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin append chunks tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -311,15 +312,15 @@ func (s *Store) AppendChunks(ctx context.Context, buildID string, inputs []Creat
 		if errors.Is(bErr, pgx.ErrNoRows) {
 			return nil, ErrBuildNotFound
 		}
-		return nil, fmt.Errorf("lock build for append chunks: %w", bErr)
+		return nil, oops.In(errDomain).Wrapf(bErr, "lock build for append chunks")
 	}
 	if buildStatus != statusRunning && buildStatus != statusFailed {
-		return nil, fmt.Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
+		return nil, oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
 	}
 
 	cRows, err := tx.Query(ctx, SelectChunksForUpdateSQL, buildID)
 	if err != nil {
-		return nil, fmt.Errorf("lock chunks for append: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "lock chunks for append")
 	}
 	existingChunks, err := ScanChunks(cRows)
 	cRows.Close()
@@ -349,23 +350,23 @@ func (s *Store) AppendChunks(ctx context.Context, buildID string, inputs []Creat
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit append chunks tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit append chunks tx")
 	}
 	return validatedNew, nil
 }
 
 func (s *Store) RemoveChunk(ctx context.Context, buildID, chunkRef string) (*model.VanadisChunk, []model.VanadisChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, nil, errors.New("database connection is nil")
+		return nil, nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID, chunkRef = strings.TrimSpace(buildID), strings.TrimSpace(chunkRef)
 	if buildID == "" || chunkRef == "" {
-		return nil, nil, fmt.Errorf("%w: build id and chunk ref are required", ErrInvalidBuildInput)
+		return nil, nil, oops.In(errDomain).Errorf("%w: build id and chunk ref are required", ErrInvalidBuildInput)
 	}
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("begin remove chunk tx: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "begin remove chunk tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -384,10 +385,10 @@ func (s *Store) RemoveChunk(ctx context.Context, buildID, chunkRef string) (*mod
 	}
 	removed := existingChunks[targetIdx]
 	if removed.Status != statusPending {
-		return nil, nil, fmt.Errorf("%w: chunk %s has status %q (must be pending)", ErrBuildConflict, removed.ID, removed.Status)
+		return nil, nil, oops.In(errDomain).With("chunk_id", removed.ID).Errorf("%w: chunk %s has status %q (must be pending)", ErrBuildConflict, removed.ID, removed.Status)
 	}
 	if len(existingChunks) <= 1 {
-		return nil, nil, fmt.Errorf("%w: cannot remove the only chunk of build %s", ErrBuildConflict, buildID)
+		return nil, nil, oops.In(errDomain).With("build_id", buildID).Errorf("%w: cannot remove the only chunk of build %s", ErrBuildConflict, buildID)
 	}
 
 	remaining := make([]model.VanadisChunk, 0, len(existingChunks)-1)
@@ -398,12 +399,12 @@ func (s *Store) RemoveChunk(ctx context.Context, buildID, chunkRef string) (*mod
 
 	validatedRemaining, err := buildplan.NormalizeAndValidateBuildDAG(remaining)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w: removing chunk causes invalid DAG: %w", ErrBuildConflict, err)
+		return nil, nil, oops.In(errDomain).Errorf("%w: removing chunk causes invalid DAG: %w", ErrBuildConflict, err)
 	}
 
 	delTag, err := tx.Exec(ctx, `DELETE FROM vanadis_chunks WHERE id = $1 AND build_id = $2;`, removed.ID, buildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("delete chunk %s: %w", removed.ID, err)
+		return nil, nil, oops.In(errDomain).With("chunk_id", removed.ID).Wrapf(err, "delete chunk %s", removed.ID)
 	}
 	if delTag.RowsAffected() == 0 {
 		return nil, nil, ErrChunkNotFound
@@ -414,7 +415,7 @@ func (s *Store) RemoveChunk(ctx context.Context, buildID, chunkRef string) (*mod
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, fmt.Errorf("commit remove chunk tx: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "commit remove chunk tx")
 	}
 	return &removed, validatedRemaining, nil
 }
@@ -423,15 +424,15 @@ func (s *Store) RemoveChunk(ctx context.Context, buildID, chunkRef string) (*mod
 func (s *Store) SteerChunk(ctx context.Context, buildID, chunkRef string, req SteerChunkRequest) (*SteerChunkResult, error) {
 	buildID, chunkRef = strings.TrimSpace(buildID), strings.TrimSpace(chunkRef)
 	if err := buildplan.ValidateSteerChunkInput(buildID, chunkRef, req.Prompt); err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidBuildInput, err)
+		return nil, oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
 	}
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin steer chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin steer chunk tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -450,17 +451,17 @@ func (s *Store) SteerChunk(ctx context.Context, buildID, chunkRef string, req St
 	}
 	target := existingChunks[targetIdx]
 	if target.Status != statusPending && target.Status != statusRunning {
-		return nil, fmt.Errorf("%w: cannot steer chunk %s with status %q (must be pending or running)", ErrBuildConflict, target.ID, target.Status)
+		return nil, oops.In(errDomain).With("chunk_id", target.ID).Errorf("%w: cannot steer chunk %s with status %q (must be pending or running)", ErrBuildConflict, target.ID, target.Status)
 	}
 
 	updatedInstructions := target.Instructions + "\n\n### [Operator Steering]\n" + strings.TrimSpace(req.Prompt)
 	const updQ = `UPDATE vanadis_chunks SET instructions = $3, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND build_id = $2;`
 	if _, err := tx.Exec(ctx, updQ, target.ID, buildID, updatedInstructions); err != nil {
-		return nil, fmt.Errorf("execute steer chunk %s: %w", target.ID, err)
+		return nil, oops.In(errDomain).With("chunk_id", target.ID).Wrapf(err, "execute steer chunk %s", target.ID)
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit steer chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit steer chunk tx")
 	}
 	return &SteerChunkResult{
 		Accepted:     true,
@@ -478,15 +479,15 @@ func lockBuildAndChunks(ctx context.Context, tx pgx.Tx, buildID string) ([]model
 		if errors.Is(bErr, pgx.ErrNoRows) {
 			return nil, ErrBuildNotFound
 		}
-		return nil, fmt.Errorf("lock build: %w", bErr)
+		return nil, oops.In(errDomain).Wrapf(bErr, "lock build")
 	}
 	if buildStatus != statusRunning && buildStatus != statusFailed {
-		return nil, fmt.Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
+		return nil, oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %s has status %q (must be running or failed)", ErrBuildConflict, buildID, buildStatus)
 	}
 
 	cRows, err := tx.Query(ctx, SelectChunksForUpdateSQL, buildID)
 	if err != nil {
-		return nil, fmt.Errorf("lock chunks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "lock chunks")
 	}
 	chunks, err := ScanChunks(cRows)
 	cRows.Close()
@@ -498,7 +499,7 @@ func reindexRemainingChunks(ctx context.Context, tx pgx.Tx, buildID string, chun
 	for i := range chunks {
 		chunks[i].ChunkIndex = i
 		if _, err := tx.Exec(ctx, updQ, chunks[i].ID, buildID, i, buildplan.NonNilSlice(chunks[i].DependsOn)); err != nil {
-			return fmt.Errorf("reindex chunk %s: %w", chunks[i].ID, err)
+			return oops.In(errDomain).With("chunk_id", chunks[i].ID).Wrapf(err, "reindex chunk %s", chunks[i].ID)
 		}
 	}
 	return nil

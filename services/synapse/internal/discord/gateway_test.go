@@ -5,12 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
@@ -100,9 +100,8 @@ func (*zeroCallTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func assertRootTraceparent(ctx context.Context, t *testing.T, tp string) {
 	t.Helper()
 	sc := trace.SpanContextFromContext(tracing.ContextWithTraceparent(ctx, tp))
-	if !sc.IsValid() || !sc.IsSampled() {
-		t.Errorf("job traceparent = %q, want a valid sampled trace context", tp)
-	}
+	assert.True(t, sc.IsValid(), "job traceparent = %q, want a valid sampled trace context", tp)
+	assert.True(t, sc.IsSampled(), "job traceparent = %q, want a valid sampled trace context", tp)
 }
 
 func TestMain(m *testing.M) {
@@ -128,16 +127,12 @@ func gatewayServer(bots map[string]config.BotConfig) *testIngressServer {
 
 func TestDefaultGatewayOpener(t *testing.T) {
 	sess, err := discordgo.New("Bot dummy")
-	if err != nil {
-		t.Fatalf("discordgo.New() err = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New()")
 	sess.Client = &http.Client{Transport: &zeroCallTransport{}}
 	gatewayOpenerMu.RLock()
 	opener := gatewayOpener
 	gatewayOpenerMu.RUnlock()
-	if err := opener(sess); err == nil || !strings.Contains(err.Error(), "unexpected outbound HTTP call") {
-		t.Errorf("default opener err = %v, want the blocked REST gateway lookup error", err)
-	}
+	assert.ErrorContains(t, opener(sess), "unexpected outbound HTTP call", "default opener err, want the blocked REST gateway lookup error")
 }
 
 func TestStartDiscordGateway(t *testing.T) {
@@ -187,12 +182,8 @@ func TestStartDiscordGateway(t *testing.T) {
 			var openedTokens []string
 			cleanup := SetGatewayOpenerForTest(func(dg *discordgo.Session) error {
 				openedTokens = append(openedTokens, dg.Token)
-				if dg.Identify.Intents != wantIntents {
-					t.Errorf("Intents = %v, want %v", dg.Identify.Intents, wantIntents)
-				}
-				if dg.SyncEvents {
-					t.Errorf("SyncEvents = true, want false")
-				}
+				assert.Equal(t, wantIntents, dg.Identify.Intents, "Intents")
+				assert.False(t, dg.SyncEvents, "SyncEvents = true, want false")
 				if dg.Token == tc.failToken {
 					return errRefused
 				}
@@ -201,15 +192,9 @@ func TestStartDiscordGateway(t *testing.T) {
 			t.Cleanup(cleanup)
 
 			stopFn, err := StartDiscordGateway(ctx, tc.srv)
-			if gotErr := errString(err); gotErr != tc.wantErr {
-				t.Fatalf("StartDiscordGateway() err = %q, want %q", gotErr, tc.wantErr)
-			}
-			if !slices.Equal(openedTokens, tc.wantTokens) {
-				t.Errorf("openedTokens = %v, want %v", openedTokens, tc.wantTokens)
-			}
-			if gotLatency := tc.srv != nil && tc.srv.latencyFn != nil; gotLatency != tc.wantLatency {
-				t.Errorf("latency fn set = %v, want %v", gotLatency, tc.wantLatency)
-			}
+			require.Equal(t, tc.wantErr, errString(err), "StartDiscordGateway()")
+			assert.True(t, slices.Equal(openedTokens, tc.wantTokens), "openedTokens")
+			assert.Equal(t, tc.wantLatency, tc.srv != nil && tc.srv.latencyFn != nil, "latency fn set")
 			if stopFn != nil {
 				stopFn()
 				stopFn() // idempotent
@@ -292,38 +277,30 @@ func runGatewayMessageCreateCase(ctx context.Context, t *testing.T, tc gatewayMe
 	}
 
 	session, err := discordgo.New("Bot dummy-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() err = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New()")
 	if tc.botUserID != "" {
 		session.State.User = &discordgo.User{ID: tc.botUserID}
 	}
 	if tc.hasRolesInState {
-		if err := session.State.GuildAdd(&discordgo.Guild{
+		require.NoError(t, session.State.GuildAdd(&discordgo.Guild{
 			ID: "guild-1",
 			Roles: []*discordgo.Role{
 				{ID: "role-a", Name: "AdminRole"},
 				{ID: "role-b", Name: "ReviewerRole"},
 			},
-		}); err != nil {
-			t.Fatalf("session.State.GuildAdd() err = %v", err)
-		}
+		}), "session.State.GuildAdd()")
 	}
 
 	mc := buildGatewayMessage(tc)
 	NewDiscordGatewayMessageCreateHandlerForAgent(ctx, srv, "")(session, mc)
 
 	if tc.hasBus {
-		if len(bus.insertedJobs) != tc.wantEnqueued {
-			t.Errorf("insertedJobs = %d, want %d", len(bus.insertedJobs), tc.wantEnqueued)
-		}
+		assert.Len(t, bus.insertedJobs, tc.wantEnqueued, "insertedJobs")
 		for _, tp := range bus.publishedTraceparents {
 			assertRootTraceparent(ctx, t, tp)
 		}
 	} else if !tc.nilServer {
-		if len(testSrv.processedIngress) != tc.wantProcessed {
-			t.Errorf("processedIngress = %d, want %d", len(testSrv.processedIngress), tc.wantProcessed)
-		}
+		assert.Len(t, testSrv.processedIngress, tc.wantProcessed, "processedIngress")
 	}
 }
 
@@ -403,16 +380,12 @@ func runGatewayInteractionCreateCase(ctx context.Context, t *testing.T, tc gatew
 	NewDiscordGatewayInteractionCreateHandlerForAgent(ctx, srv, "")(nil, ic)
 
 	if tc.hasBus {
-		if len(bus.insertedJobs) != tc.wantEnqueued {
-			t.Errorf("insertedJobs = %d, want %d", len(bus.insertedJobs), tc.wantEnqueued)
-		}
+		assert.Len(t, bus.insertedJobs, tc.wantEnqueued, "insertedJobs")
 		for _, tp := range bus.publishedTraceparents {
 			assertRootTraceparent(ctx, t, tp)
 		}
 	} else if !tc.nilServer {
-		if len(testSrv.processedInteractions) != tc.wantProcessed {
-			t.Errorf("processedInteractions = %d, want %d", len(testSrv.processedInteractions), tc.wantProcessed)
-		}
+		assert.Len(t, testSrv.processedInteractions, tc.wantProcessed, "processedInteractions")
 	}
 }
 
@@ -461,9 +434,7 @@ func TestHandleGatewayReady(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			sess, err := discordgo.New("Bot dummy")
-			if err != nil {
-				t.Fatalf("discordgo.New: %v", err)
-			}
+			require.NoError(t, err, "discordgo.New")
 			sess.Client = &http.Client{Transport: &mockDiscordTransport{}}
 			if tc.stateUser != "" {
 				sess.State.User = &discordgo.User{ID: tc.stateUser}
@@ -476,8 +447,8 @@ func TestHandleGatewayReady(t *testing.T) {
 
 			sess.State.RLock()
 			defer sess.State.RUnlock()
-			if sess.State.User == nil || sess.State.User.ID != tc.wantUser {
-				t.Errorf("User = %v, want %s", sess.State.User, tc.wantUser)
+			if assert.NotNil(t, sess.State.User, "User") {
+				assert.Equal(t, tc.wantUser, sess.State.User.ID, "User")
 			}
 		})
 	}
@@ -500,9 +471,7 @@ func TestSessionBotUserID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SessionBotUserID(tc.session); got != tc.want {
-				t.Errorf("SessionBotUserID() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, SessionBotUserID(tc.session), "SessionBotUserID()")
 		})
 	}
 }
@@ -525,9 +494,7 @@ func TestDiscordSnowflakeFromTime(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := DiscordSnowflakeFromTime(tc.input); got != tc.want {
-				t.Errorf("DiscordSnowflakeFromTime(%v) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, DiscordSnowflakeFromTime(tc.input), "DiscordSnowflakeFromTime(%v)", tc.input)
 		})
 	}
 }
@@ -556,9 +523,7 @@ func TestCompareDiscordSnowflakes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CompareDiscordSnowflakes(tc.a, tc.b)
-			if got != tc.want {
-				t.Errorf("CompareDiscordSnowflakes(%q, %q) = %d, want %d", tc.a, tc.b, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "CompareDiscordSnowflakes(%q, %q)", tc.a, tc.b)
 		})
 	}
 }
@@ -584,9 +549,7 @@ func TestMaxDiscordSnowflake(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := MaxDiscordSnowflake(tc.a, tc.b)
-			if got != tc.want {
-				t.Errorf("MaxDiscordSnowflake(%q, %q) = %q, want %q", tc.a, tc.b, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "MaxDiscordSnowflake(%q, %q)", tc.a, tc.b)
 		})
 	}
 }

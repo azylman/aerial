@@ -17,12 +17,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -50,24 +50,24 @@ func (s *Store) CompletePRDeployment(ctx context.Context, chunkID string, rollou
 // matches no row reports ErrPRTransitionSkipped.
 func (s *Store) execDeployTransition(ctx context.Context, chunkID string, rolloutState *prwire.PRRolloutState, opLabel, query string, args ...any) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return errors.New("chunk_id cannot be empty")
+		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	var evidence any
 	if rolloutState != nil {
 		data, err := json.Marshal(rolloutState)
 		if err != nil {
-			return fmt.Errorf("marshal rollout state: %w", err)
+			return oops.In(errDomain).Wrapf(err, "marshal rollout state")
 		}
 		evidence = data
 	}
 	params := append(append([]any{evidence}, args...), chunkID)
 	tag, err := s.db.Exec(ctx, query, params...)
 	if err != nil {
-		return fmt.Errorf("%s: %w", opLabel, err)
+		return oops.In(errDomain).Wrapf(err, "%s", opLabel)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrPRTransitionSkipped
@@ -279,7 +279,7 @@ func CrossBuildDeploymentSweepIDs(owner string, deploying model.VanadisChunk, ca
 // other builds superseded by the deploying chunk's landed commit.
 func (s *Store) SweepEarlierDeploymentsAcrossBuilds(ctx context.Context, deploying model.VanadisChunk) ([]SweptChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	if strings.TrimSpace(deploying.BuildID) == "" || strings.TrimSpace(deploying.ID) == "" {
 		return nil, nil
@@ -290,19 +290,19 @@ func (s *Store) SweepEarlierDeploymentsAcrossBuilds(ctx context.Context, deployi
 	}
 	rows, err := s.db.Query(ctx, `SELECT c.id, c.build_id, c.chunk_index, c.mode, c.repo, c.title, c.instructions, c.target_files, c.target_symbols, COALESCE(c.effort, 'medium'), c.acceptance_criteria, c.status, COALESCE(c.pr_number, 0), COALESCE(c.stall_nudges, 0), c.depends_on, c.ci_fail_count, c.ci_checks, c.rollout_state, c.banner, c.started_at, c.completed_at, c.created_at, c.updated_at FROM vanadis_chunks AS c JOIN vanadis_builds AS b ON b.id = c.build_id WHERE c.build_id != $1 AND c.mode = 'pr' AND COALESCE(c.pr_number, 0) > 0 AND c.status IN ('merged', 'synced', 'deploying', 'deploy_failed') AND c.repo = ANY($2) AND b.status NOT IN ('cancelled', 'completed') ORDER BY c.build_id ASC, c.chunk_index ASC;`, deploying.BuildID, repos)
 	if err != nil {
-		return nil, fmt.Errorf("query cross-build sweep candidates: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "query cross-build sweep candidates")
 	}
 	defer rows.Close()
 	var candidates []model.VanadisChunk
 	for rows.Next() {
 		c, err := scanChunkRow(rows)
 		if err != nil {
-			return nil, fmt.Errorf("scan cross-build sweep candidates: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "scan cross-build sweep candidates")
 		}
 		candidates = append(candidates, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate cross-build sweep candidates: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "iterate cross-build sweep candidates")
 	}
 	return CrossBuildDeploymentSweepIDs(s.gitHubOwner, deploying, candidates), nil
 }
@@ -376,14 +376,14 @@ func sameDeployRepo(owner string, a, b string) bool {
 // the sweep skips it instead of completing unprovable chunks.
 func (s *Store) UpdatePRLifecycleStatus(ctx context.Context, chunkID, status string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	if strings.TrimSpace(chunkID) == "" {
-		return errors.New("chunk_id cannot be empty")
+		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	tag, err := s.db.Exec(ctx, `WITH reopened_build AS (UPDATE vanadis_builds AS rb SET status = 'running', updated_at = CURRENT_TIMESTAMP FROM vanadis_chunks AS target WHERE target.id = $2 AND rb.id = target.build_id AND rb.status = 'failed' AND target.mode = 'pr' AND COALESCE(target.pr_number, 0) > 0 AND target.status = 'failed' AND $1 IN ('merged', 'deploying') AND NOT EXISTS (SELECT 1 FROM vanadis_chunks AS s WHERE s.build_id = target.build_id AND s.id != target.id AND s.status IN ('failed', 'cancelled'))) UPDATE vanadis_chunks SET status = $1, banner = CASE WHEN status IN ('failed', 'conflict', 'ci_failed') OR $1 IN ('merged', 'synced', 'deploying', 'deployed', 'pr_opened') THEN '' ELSE banner END, completed_at = CASE WHEN $1 = 'merged' THEN COALESCE(completed_at, CURRENT_TIMESTAMP) WHEN $1 IN ('deploying', 'synced', 'deploy_failed') THEN completed_at ELSE NULL END, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND status NOT IN ('completed', 'failed', 'cancelled') OR (id = $2 AND $1 IN ('merged', 'deploying') AND mode = 'pr' AND COALESCE(pr_number, 0) > 0 AND status = 'failed');`, status, strings.TrimSpace(chunkID))
 	if err != nil {
-		return fmt.Errorf("update pr lifecycle status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "update pr lifecycle status")
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrPRTransitionSkipped
@@ -393,13 +393,13 @@ func (s *Store) UpdatePRLifecycleStatus(ctx context.Context, chunkID, status str
 
 func (s *Store) RecordPRCheckStatus(ctx context.Context, chunkID, headSHA, checkName, checkState string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	id := strings.TrimSpace(chunkID)
 	name := strings.TrimSpace(checkName)
 	sha := strings.TrimSpace(headSHA)
 	if id == "" || name == "" {
-		return errors.New("chunk_id and check_name cannot be empty")
+		return oops.In(errDomain).New("chunk_id and check_name cannot be empty")
 	}
 	const q = `WITH reopened_build AS (
     UPDATE vanadis_builds AS rb
@@ -495,7 +495,7 @@ WHERE c.id = $3
 	tag, err := s.db.Exec(ctx, q, name, strings.TrimSpace(checkState), id, sha)
 	switch {
 	case err != nil:
-		return fmt.Errorf("record pr check status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "record pr check status")
 	case tag.RowsAffected() == 0:
 		return ErrPRTransitionSkipped
 	default:
@@ -505,11 +505,11 @@ WHERE c.id = $3
 
 func (s *Store) ResetPRCheckState(ctx context.Context, chunkID, headSHA, mergeSHA string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	id := strings.TrimSpace(chunkID)
 	if id == "" {
-		return errors.New("chunk_id cannot be empty")
+		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	cleanHead := strings.TrimSpace(headSHA)
 	cleanMerge := strings.TrimSpace(mergeSHA)
@@ -525,7 +525,7 @@ SET ci_checks = CASE
 WHERE id = $1 AND status NOT IN ('completed', 'cancelled') AND (status != 'failed' OR (mode = 'pr' AND COALESCE(pr_number, 0) > 0));`
 		tag, err := s.db.Exec(ctx, mergeQ, id, cleanHead, cleanMerge)
 		if err != nil {
-			return fmt.Errorf("reset merge check state: %w", err)
+			return oops.In(errDomain).Wrapf(err, "reset merge check state")
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrPRTransitionSkipped
@@ -550,7 +550,7 @@ WHERE c.id = $1
   AND ($3::boolean OR $2 = '' OR COALESCE(c.ci_checks->>'_head_sha', '') = '' OR LOWER(c.ci_checks->>'_head_sha') = LOWER($2));`
 	tag, err := s.db.Exec(ctx, syncQ, id, cleanHead, PrHeadVerifiedFromContext(ctx))
 	if err != nil {
-		return fmt.Errorf("reset pr check state: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reset pr check state")
 	}
 	if tag.RowsAffected() == 0 {
 		return s.recoverFailedPR(ctx, id, cleanHead)
@@ -560,11 +560,11 @@ WHERE c.id = $1
 
 func (s *Store) IncrementChunkCIFailCount(ctx context.Context, chunkID, banner string, headSHA ...string) (int, error) {
 	if s == nil || s.db == nil {
-		return 0, errors.New("database connection is nil")
+		return 0, oops.In(errDomain).New("database connection is nil")
 	}
 	id := strings.TrimSpace(chunkID)
 	if id == "" {
-		return 0, errors.New("chunk_id cannot be empty")
+		return 0, oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	var cleanSHA string
 	if len(headSHA) > 0 {
@@ -585,7 +585,7 @@ RETURNING ci_fail_count;`
 		return 0, ErrPRTransitionSkipped
 	}
 	if err != nil {
-		return 0, fmt.Errorf("increment chunk ci fail count: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "increment chunk ci fail count")
 	}
 	return failCount, nil
 }

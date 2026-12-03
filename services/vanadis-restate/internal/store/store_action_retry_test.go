@@ -3,12 +3,13 @@ package store
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -101,14 +102,13 @@ func TestPostgresVanadisStore_RetryActionChunk(t *testing.T) {
 				req = *tc.request
 			}
 			got, err := st.RetryActionChunk(context.Background(), req)
-			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-				t.Fatalf("err=%v want=%v", err, tc.wantErrIs)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs)
 			}
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("result=%+v err=%v wantErr=%v", got, err, tc.wantErr)
-			}
-			if !tc.wantErr && (got == nil || *got != (RetryActionChunkResult{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-1", Accepted: true})) {
-				t.Fatalf("result=%+v", got)
+			require.Equal(t, tc.wantErr, err != nil, "result=%+v err=%v", got, err)
+			if !tc.wantErr {
+				require.NotNil(t, got, "result")
+				require.Equal(t, RetryActionChunkResult{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-1", Accepted: true}, *got, "result")
 			}
 		})
 	}
@@ -136,9 +136,9 @@ func rtAssertStored(t *testing.T, pool *pgxpool.Pool, wantStatus string, wantGen
 	if wantStatus == "" || t.Failed() {
 		return
 	}
-	if c := loadChunk(t, pool, "c1"); c.Status != wantStatus || c.StallNudges != wantGeneration {
-		t.Errorf("stored c1 = %s/%d, want %s/%d", c.Status, c.StallNudges, wantStatus, wantGeneration)
-	}
+	c := loadChunk(t, pool, "c1")
+	assert.Equal(t, wantStatus, c.Status, "stored c1 status")
+	assert.Equal(t, wantGeneration, c.StallNudges, "stored c1 generation")
 }
 
 func TestPostgresVanadisStore_RetryActionChunkTransactions(t *testing.T) {
@@ -186,28 +186,20 @@ func TestPostgresVanadisStore_RetryActionChunkTransactions(t *testing.T) {
 			st := New(pool, testOwner)
 			req := RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry", ExpectedInstructions: tc.expectedInstructions, ReplacementInstructions: tc.replacementInstructions}
 			for err := range retryConcurrentRequests(st, req, tc.concurrent) {
-				if (err != nil) != tc.wantErr {
-					t.Fatalf("err=%v wantErr=%v", err, tc.wantErr)
-				}
+				require.Equal(t, tc.wantErr, err != nil, "err=%v", err)
 			}
 			if tc.replayChanged {
 				req.ExpectedInstructions, req.ReplacementInstructions = new("different"), new("ignored")
 				result, err := st.RetryActionChunk(context.Background(), req)
-				if err != nil || !validRetryResult(result) {
-					t.Fatalf("replay=%+v err=%v", result, err)
-				}
+				require.NoError(t, err, "replay")
+				require.True(t, validRetryResult(result), "replay=%+v", result)
 			}
 			current := loadChunk(t, pool, "c1")
-			if current.Status != tc.wantStatus || current.StallNudges != tc.wantGeneration {
-				t.Fatalf("status=%s generation=%d", current.Status, current.StallNudges)
-			}
-			if current.Instructions != cmp.Or(tc.wantInstructions, "verify") {
-				t.Fatalf("instructions=%q", current.Instructions)
-			}
+			require.Equal(t, tc.wantStatus, current.Status, "status")
+			require.Equal(t, tc.wantGeneration, current.StallNudges, "generation")
+			require.Equal(t, cmp.Or(tc.wantInstructions, "verify"), current.Instructions, "instructions")
 			wantParent := map[string]string{"pending": "running", "failed": "failed"}[tc.wantStatus]
-			if buildStatus := loadBuild(t, pool, "b1").Status; buildStatus != wantParent {
-				t.Fatalf("parent=%s", buildStatus)
-			}
+			require.Equal(t, wantParent, loadBuild(t, pool, "b1").Status, "parent")
 		})
 	}
 }
@@ -233,16 +225,15 @@ func TestPostgresVanadisStore_RetryPRChunkFields(t *testing.T) {
 		ReplacementInstructions: new("new pr"),
 	}
 	got, err := st.RetryActionChunk(context.Background(), req)
-	if err != nil || !validRetryResult(got) {
-		t.Fatalf("RetryActionChunk() = %+v, err = %v", got, err)
-	}
+	require.NoError(t, err, "RetryActionChunk()")
+	require.True(t, validRetryResult(got), "RetryActionChunk() = %+v", got)
 	c := loadChunk(t, pool, "c1")
-	if c.Status != "pending" || c.StallNudges != 1 || c.Repo != "aerial" || c.PRNumber != 0 || c.Instructions != "new pr" {
-		t.Fatalf("stored c1 = %+v, want status=pending gen=1 repo=aerial pr=0 instructions=\"new pr\"", c)
-	}
-	if b := loadBuild(t, pool, "b1"); b.Status != "running" {
-		t.Fatalf("build status = %s, want running", b.Status)
-	}
+	require.Equal(t, "pending", c.Status, "stored c1 status")
+	require.Equal(t, 1, c.StallNudges, "stored c1 generation")
+	require.Equal(t, "aerial", c.Repo, "stored c1 repo")
+	require.Equal(t, 0, c.PRNumber, "stored c1 pr")
+	require.Equal(t, "new pr", c.Instructions, "stored c1 instructions")
+	require.Equal(t, "running", loadBuild(t, pool, "b1").Status, "build status")
 }
 
 func retryConcurrentRequests(st *Store, req RetryActionChunkRequest, concurrent int) <-chan error {

@@ -11,9 +11,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.buildmeta"
 
 // BuildMetadataActionsAppID is GitHub's official Actions app, verified against
 // each producer run's authoritative check-suite API. Transport checks created by
@@ -89,17 +93,17 @@ func MetadataWorkflowPath(repo string) string {
 func ValidateMetadataRunIdentity(r MetadataWorkflowRun, repo string, id int64) error {
 	switch {
 	case r.ID != id || r.Repository.FullName != repo:
-		return fmt.Errorf("workflow run identity mismatch")
+		return oops.In(errDomain).Errorf("workflow run identity mismatch")
 	case r.Path != MetadataWorkflowPath(repo):
-		return fmt.Errorf("unexpected producer workflow %q", r.Path)
+		return oops.In(errDomain).Errorf("unexpected producer workflow %q", r.Path)
 	case r.RunAttempt < 1 || r.RunNumber < 1 || !model.MetadataSHA.MatchString(r.HeadSHA):
-		return fmt.Errorf("invalid workflow run identity")
+		return oops.In(errDomain).Errorf("invalid workflow run identity")
 	case r.Event == model.GHEventPullRequest:
 		return nil
 	case model.IsMainBuildEvent(r.Event) && r.HeadBranch == DefaultMainBranch:
 		return nil
 	default:
-		return fmt.Errorf("unexpected producer event %q on %q", r.Event, r.HeadBranch)
+		return oops.In(errDomain).Errorf("unexpected producer event %q on %q", r.Event, r.HeadBranch)
 	}
 }
 
@@ -150,7 +154,7 @@ func (rs *MetadataRecords) Add(m prwire.BuildMetadata) error {
 		identity := m
 		rs.Identity = &identity
 	} else if !SameMetadataIdentity(*rs.Identity, m) {
-		return fmt.Errorf("conflicting immutable build metadata")
+		return oops.In(errDomain).Errorf("conflicting immutable build metadata")
 	}
 	switch m.Kind {
 	case prwire.BuildMetadataResult:
@@ -182,21 +186,21 @@ func CollectMetadataRecords(checks []model.GitHubMetadataCheck, repo string, r M
 		}
 		claimedRepo, runID, ok := ParseMetadataExternalRun(c.ExternalID)
 		if !ok || claimedRepo != repo {
-			return rs, fmt.Errorf("unattributable build metadata check %d", c.ID)
+			return rs, oops.In(errDomain).Errorf("unattributable build metadata check %d", c.ID)
 		}
 		if runID != r.ID {
 			continue
 		}
 		m, err := model.ParseBuildMetadata([]byte(c.Output.Text))
 		if err != nil {
-			return rs, fmt.Errorf("malformed build metadata check %d: %w", c.ID, err)
+			return rs, oops.In(errDomain).Wrapf(err, "malformed build metadata check %d", c.ID)
 		}
 		if err = ValidateMetadataProvenance(c, m, repo, r); err != nil {
-			return rs, fmt.Errorf("build metadata check %d: %w", c.ID, err)
+			return rs, oops.In(errDomain).Wrapf(err, "build metadata check %d", c.ID)
 		}
 		if raw, seen := raws[c.ExternalID]; seen {
 			if raw != c.Output.Text {
-				return rs, fmt.Errorf("conflicting build metadata replicas for %s", c.ExternalID)
+				return rs, oops.In(errDomain).Errorf("conflicting build metadata replicas for %s", c.ExternalID)
 			}
 			continue
 		}
@@ -218,7 +222,7 @@ func ValidateMetadataProvenance(c model.GitHubMetadataCheck, m prwire.BuildMetad
 	for _, sel := range m.Selected {
 		_, image, workload := prwire.ResolveImageTag(repo, sel.Service)
 		if workload != sel.Service || image != sel.ImageName {
-			return fmt.Errorf("service %q does not map to image %q", sel.Service, sel.ImageName)
+			return oops.In(errDomain).Errorf("service %q does not map to image %q", sel.Service, sel.ImageName)
 		}
 	}
 	return ValidateMetadataImages(m)
@@ -233,11 +237,11 @@ func ValidateMetadataTransport(c model.GitHubMetadataCheck, m prwire.BuildMetada
 	}
 	switch {
 	case c.ID <= 0 || c.Name != name || c.ExternalID != MetadataExternalID(m):
-		return fmt.Errorf("transport identity mismatch")
+		return oops.In(errDomain).Errorf("transport identity mismatch")
 	case c.Status != statusCompleted || c.Conclusion != "neutral":
-		return fmt.Errorf("transport check is not a completed neutral record")
+		return oops.In(errDomain).Errorf("transport check is not a completed neutral record")
 	case c.HeadSHA != r.HeadSHA:
-		return fmt.Errorf("source revision mismatch")
+		return oops.In(errDomain).Errorf("source revision mismatch")
 	}
 	return nil
 }
@@ -246,13 +250,13 @@ func ValidateMetadataTransport(c model.GitHubMetadataCheck, m prwire.BuildMetada
 func ValidateMetadataRevisions(m prwire.BuildMetadata, repo string, r MetadataWorkflowRun) error {
 	switch {
 	case m.SourceSHA != r.HeadSHA:
-		return fmt.Errorf("source revision mismatch")
+		return oops.In(errDomain).Errorf("source revision mismatch")
 	case m.Repository != repo || m.RunID != r.ID || m.RunNumber != r.RunNumber || m.RunAttempt > r.RunAttempt || m.WorkflowPath != r.Path || m.Event != r.Event:
-		return fmt.Errorf("workflow run identity mismatch")
+		return oops.In(errDomain).Errorf("workflow run identity mismatch")
 	case r.Event == model.GHEventPullRequest && (m.PRNumber == nil || m.ExecutionSHA == m.SourceSHA):
-		return fmt.Errorf("invalid pull request identity")
+		return oops.In(errDomain).Errorf("invalid pull request identity")
 	case r.Event != model.GHEventPullRequest && (m.PRNumber != nil || m.ExecutionSHA != m.SourceSHA):
-		return fmt.Errorf("invalid branch build identity")
+		return oops.In(errDomain).Errorf("invalid branch build identity")
 	}
 	return nil
 }
@@ -262,24 +266,24 @@ func ValidateMetadataImages(m prwire.BuildMetadata) error {
 	results := m.Results
 	if m.Kind == prwire.BuildMetadataResult {
 		if !slicesContainsSelection(m.Selected, m.Service, m.ImageName) || m.SourceAttempt != m.RunAttempt {
-			return fmt.Errorf("result outside selection or attempt")
+			return oops.In(errDomain).Errorf("result outside selection or attempt")
 		}
 		results = []prwire.BuildResult{{Service: m.Service, ImageName: m.ImageName, State: m.State, Pushed: m.Pushed, ImageRefs: m.ImageRefs, Digest: m.Digest}}
 	}
 	owner := MetadataOwner(m.Repository)
 	for _, result := range results {
 		if result.Pushed && len(result.ImageRefs) == 0 {
-			return fmt.Errorf("pushed result %q has no image reference", result.Service)
+			return oops.In(errDomain).Errorf("pushed result %q has no image reference", result.Service)
 		}
 		prefix := "ghcr.io/" + owner + "/" + result.ImageName + ":"
 		for _, ref := range result.ImageRefs {
 			tag, ok := strings.CutPrefix(ref, prefix)
 			if !ok || !model.MetadataSHA.MatchString(strings.TrimPrefix(tag, "tree-")) {
-				return fmt.Errorf("invalid image reference %q", ref)
+				return oops.In(errDomain).Errorf("invalid image reference %q", ref)
 			}
 		}
 		if result.Digest != "" && !MetadataDigest.MatchString(result.Digest) {
-			return fmt.Errorf("invalid image digest for %q", result.Service)
+			return oops.In(errDomain).Errorf("invalid image digest for %q", result.Service)
 		}
 	}
 	return nil
@@ -313,7 +317,7 @@ func CurrentMetadataSnapshot(rs MetadataRecords, attempt int) (prwire.BuildMetad
 		if len(rs.Results) == 0 {
 			for _, result := range final.Results {
 				if result.SourceAttempt <= 0 || result.SourceAttempt > attempt {
-					return final, false, fmt.Errorf("final result for %q has invalid source_attempt %d", result.Service, result.SourceAttempt)
+					return final, false, oops.In(errDomain).Errorf("final result for %q has invalid source_attempt %d", result.Service, result.SourceAttempt)
 				}
 			}
 			return final, true, nil
@@ -322,7 +326,7 @@ func CurrentMetadataSnapshot(rs MetadataRecords, attempt int) (prwire.BuildMetad
 			newest, found := rs.NewestResult(result.Service, attempt)
 			if !found || newest.RunAttempt != result.SourceAttempt || newest.State != result.State || newest.Pushed != result.Pushed ||
 				!reflect.DeepEqual(newest.ImageRefs, result.ImageRefs) || newest.Digest != result.Digest {
-				return final, false, fmt.Errorf("final result for %q disagrees with its transport record", result.Service)
+				return final, false, oops.In(errDomain).Errorf("final result for %q disagrees with its transport record", result.Service)
 			}
 		}
 		return final, true, nil
@@ -392,10 +396,10 @@ func NewConsumer(gh GitHubGetter, registry PRMetadataRegistry) *Consumer {
 func (c *Consumer) fetchMetadataRun(ctx context.Context, repo string, id int64) (MetadataWorkflowRun, error) {
 	var r MetadataWorkflowRun
 	if id <= 0 || MetadataWorkflowPath(repo) == "" {
-		return r, fmt.Errorf("unsupported producer run")
+		return r, oops.In(errDomain).Errorf("unsupported producer run")
 	}
 	if c.gh == nil {
-		return r, fmt.Errorf("github client not initialized")
+		return r, oops.In(errDomain).Errorf("github client not initialized")
 	}
 	err := c.gh.GetGitHubJSON(ctx, fmt.Sprintf("/repos/%s/actions/runs/%d", repo, id), 2<<20, &r)
 	return r, err
@@ -403,7 +407,7 @@ func (c *Consumer) fetchMetadataRun(ctx context.Context, repo string, id int64) 
 
 func (c *Consumer) listCommitCheckRuns(ctx context.Context, repo, sha string) ([]model.GitHubMetadataCheck, error) {
 	if c.gh == nil {
-		return nil, fmt.Errorf("github client not initialized")
+		return nil, oops.In(errDomain).Errorf("github client not initialized")
 	}
 	var all []model.GitHubMetadataCheck
 	for page := 1; page <= MaxMetadataListPages; page++ {
@@ -417,13 +421,13 @@ func (c *Consumer) listCommitCheckRuns(ctx context.Context, repo, sha string) ([
 			return all, nil
 		}
 	}
-	return nil, fmt.Errorf("check run listing exceeds %d pages", MaxMetadataListPages)
+	return nil, oops.In(errDomain).Errorf("check run listing exceeds %d pages", MaxMetadataListPages)
 }
 
 func (c *Consumer) newestMetadataRun(ctx context.Context, repo, sha string, pullRequest bool) (MetadataWorkflowRun, bool, error) {
 	var newest MetadataWorkflowRun
 	if c.gh == nil {
-		return newest, false, fmt.Errorf("github client not initialized")
+		return newest, false, oops.In(errDomain).Errorf("github client not initialized")
 	}
 	for page := 1; page <= MaxMetadataListPages; page++ {
 		var runs struct {
@@ -444,7 +448,7 @@ func (c *Consumer) newestMetadataRun(ctx context.Context, repo, sha string, pull
 			return newest, newest.ID != 0, nil
 		}
 	}
-	return newest, false, fmt.Errorf("workflow run listing exceeds %d pages", MaxMetadataListPages)
+	return newest, false, oops.In(errDomain).Errorf("workflow run listing exceeds %d pages", MaxMetadataListPages)
 }
 
 func (c *Consumer) recordPRBuildSnapshot(ctx context.Context, repo string, prNum int, m prwire.BuildMetadata) {
@@ -461,15 +465,15 @@ func (c *Consumer) recordPRBuildSnapshot(ctx context.Context, repo string, prNum
 func (c *Consumer) ValidateMetadataExecution(ctx context.Context, repo string, r MetadataWorkflowRun, executionSHA string) error {
 	if r.Event != model.GHEventPullRequest {
 		if executionSHA != r.HeadSHA {
-			return fmt.Errorf("branch execution revision mismatch")
+			return oops.In(errDomain).Errorf("branch execution revision mismatch")
 		}
 		return nil
 	}
 	if executionSHA == r.HeadSHA || !model.MetadataSHA.MatchString(executionSHA) {
-		return fmt.Errorf("PR execution is not a merge revision")
+		return oops.In(errDomain).Errorf("PR execution is not a merge revision")
 	}
 	if c.gh == nil {
-		return fmt.Errorf("github client not initialized")
+		return oops.In(errDomain).Errorf("github client not initialized")
 	}
 	var commit struct {
 		SHA     string `json:"sha"`
@@ -481,7 +485,7 @@ func (c *Consumer) ValidateMetadataExecution(ctx context.Context, repo string, r
 		return err
 	}
 	if commit.SHA != executionSHA || len(commit.Parents) != 2 || commit.Parents[1].SHA != r.HeadSHA {
-		return fmt.Errorf("execution revision is not bound to the PR head")
+		return oops.In(errDomain).Errorf("execution revision is not bound to the PR head")
 	}
 	return nil
 }
@@ -534,20 +538,20 @@ func (c *Consumer) ResolveWorkflowRunImages(ctx context.Context, repo string, ev
 	case r.Event == model.GHEventPullRequest:
 		return nil, ErrNotImageWorkflow
 	case ev.Attempt < 1:
-		return nil, fmt.Errorf("workflow run webhook lacks its attempt")
+		return nil, oops.In(errDomain).Errorf("workflow run webhook lacks its attempt")
 	case r.RunAttempt > ev.Attempt:
 		return nil, ErrStaleWorkflowEvent
 	case r.RunAttempt != ev.Attempt || r.HeadSHA != ev.HeadSHA:
-		return nil, fmt.Errorf("workflow run API disagrees with webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
+		return nil, oops.In(errDomain).Errorf("workflow run API disagrees with webhook (attempt %d/%d)", r.RunAttempt, ev.Attempt)
 	case r.Status != statusCompleted || r.Conclusion != model.ConclusionSuccess:
-		return nil, fmt.Errorf("workflow run has not succeeded (%s/%s)", r.Status, r.Conclusion)
+		return nil, oops.In(errDomain).Errorf("workflow run has not succeeded (%s/%s)", r.Status, r.Conclusion)
 	}
 	m, _, err := c.ResolveRunMetadata(ctx, repo, r)
 	if err != nil {
 		return nil, err
 	}
 	if !MetadataPublishable(m, r) {
-		return nil, fmt.Errorf("build metadata for run %d attempt %d is not publishable", r.ID, r.RunAttempt)
+		return nil, oops.In(errDomain).Errorf("build metadata for run %d attempt %d is not publishable", r.ID, r.RunAttempt)
 	}
 	c.recordPRBuildSnapshot(ctx, repo, prNum, m)
 	owner := MetadataOwner(repo)
@@ -590,7 +594,7 @@ func (c *Consumer) RefreshPRBuildMetadata(ctx context.Context, repo string, pr i
 		return false, err
 	}
 	if pullRequest && (m.PRNumber == nil || *m.PRNumber != pr) {
-		return false, fmt.Errorf("build metadata PR identity mismatch")
+		return false, oops.In(errDomain).Errorf("build metadata PR identity mismatch")
 	}
 	return c.registry.RecordPRBuildMetadata(ctx, repo, pr, m)
 }

@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -72,8 +75,9 @@ func TestPostgresVanadisStore_LookupPRChunk(t *testing.T) {
 			t.Parallel()
 			st := bmOpenStore(t, tc.db)
 			route, chunkID, err := st.LookupPRChunk(context.Background(), tc.repo, tc.pr)
-			if !assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) && (route != tc.wantRoute || chunkID != tc.wantChunk) {
-				t.Errorf("LookupPRChunk = (%+v, %q), want (%+v, %q)", route, chunkID, tc.wantRoute, tc.wantChunk)
+			if !assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
+				assert.Equal(t, tc.wantRoute, route, "LookupPRChunk route")
+				assert.Equal(t, tc.wantChunk, chunkID, "LookupPRChunk chunk")
 			}
 		})
 	}
@@ -176,13 +180,9 @@ func TestPostgresVanadisStore_LookupPRBuildRoutes(t *testing.T) {
 			st := bmOpenStore(t, tc.db)
 			routes, err := st.LookupPRBuildRoutes(context.Background(), tc.repo, tc.pr)
 			if !assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
-				if len(routes) != len(tc.wantRoutes) {
-					t.Fatalf("LookupPRBuildRoutes = %+v, want %+v", routes, tc.wantRoutes)
-				}
+				require.Len(t, routes, len(tc.wantRoutes), "LookupPRBuildRoutes = %+v, want %+v", routes, tc.wantRoutes)
 				for i := range routes {
-					if routes[i] != tc.wantRoutes[i] {
-						t.Errorf("routes[%d] = %+v, want %+v", i, routes[i], tc.wantRoutes[i])
-					}
+					assert.Equal(t, tc.wantRoutes[i], routes[i], "routes[%d]", i)
 				}
 			}
 		})
@@ -210,8 +210,8 @@ func TestPostgresVanadisStore_LookupChunkBuildID(t *testing.T) {
 			t.Parallel()
 			st := bmOpenStore(t, tc.db)
 			route, err := st.LookupChunkBuildID(context.Background(), tc.chunkID)
-			if !assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) && route != tc.wantRoute {
-				t.Errorf("LookupChunkBuildID = %+v, want %+v", route, tc.wantRoute)
+			if !assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
+				assert.Equal(t, tc.wantRoute, route, "LookupChunkBuildID")
 			}
 		})
 	}
@@ -246,9 +246,7 @@ func TestPostgresVanadisStore_GetChunkByPR(t *testing.T) {
 			if assertStoreErr(t, err, nil, tc.wantErr) {
 				return
 			}
-			if *got != tc.want {
-				t.Errorf("GetChunkByPR = %+v, want %+v", *got, tc.want)
-			}
+			assert.Equal(t, tc.want, *got, "GetChunkByPR")
 		})
 	}
 }
@@ -332,16 +330,14 @@ func TestPostgresVanadisStore_UpdateChunkBannerAndStatus(t *testing.T) {
 			if tc.wantStatus == "" {
 				return
 			}
-			if c := loadChunk(t, pool, "c1"); c.Status != tc.wantStatus || c.Banner != tc.wantBanner {
-				t.Errorf("stored status/banner = %q/%q, want %q/%q", c.Status, c.Banner, tc.wantStatus, tc.wantBanner)
-			} else if tc.wantCompletedAtNil && !c.CompletedAt.IsZero() {
-				t.Errorf("stored completed_at = %v, want zero", c.CompletedAt)
+			c := loadChunk(t, pool, "c1")
+			assert.Equal(t, tc.wantStatus, c.Status, "stored status")
+			assert.Equal(t, tc.wantBanner, c.Banner, "stored banner")
+			if tc.wantCompletedAtNil {
+				assert.True(t, c.CompletedAt.IsZero(), "stored completed_at = %v, want zero", c.CompletedAt)
 			}
 			if tc.wantBuildStatus != "" {
-				b := loadBuild(t, pool, "b1")
-				if b.Status != tc.wantBuildStatus {
-					t.Errorf("stored build status = %q, want %q", b.Status, tc.wantBuildStatus)
-				}
+				assert.Equal(t, tc.wantBuildStatus, loadBuild(t, pool, "b1").Status, "stored build status")
 			}
 		})
 	}
@@ -352,12 +348,10 @@ func TestPostgresVanadisStore_UpdateChunkBannerAndStatus(t *testing.T) {
 func TestPostgresVanadisStore_FailChunkCancelledBuild(t *testing.T) {
 	t.Parallel()
 	st, pool := bmOpen(t, bmFixture{builds: bmBuilds("cancelled"), chunks: mutateChunks(ch("c1", "action", "running"))})
-	if _, _, failed, err := st.FailChunk(context.Background(), "c1", "reason", ""); err != nil || failed {
-		t.Errorf("FailChunk on cancelled build: failed=%v, err=%v", failed, err)
-	}
-	if c := loadChunk(t, pool, "c1"); c.Status != "running" {
-		t.Errorf("stored status = %q, want running", c.Status)
-	}
+	_, _, failed, err := st.FailChunk(context.Background(), "c1", "reason", "")
+	assert.NoError(t, err, "FailChunk on cancelled build")
+	assert.False(t, failed, "FailChunk on cancelled build: failed")
+	assert.Equal(t, "running", loadChunk(t, pool, "c1").Status, "stored status")
 }
 
 func TestPostgresVanadisStore_RecordPRRolloutState(t *testing.T) {
@@ -436,17 +430,15 @@ func TestPostgresVanadisStore_RecordPRRolloutState(t *testing.T) {
 			if c.RolloutState != nil {
 				jobs = c.RolloutState.ExpectedJobs
 			}
-			if c.Status != tc.wantStatus || len(jobs) != len(tc.wantJobs) || (len(jobs) > 0 && jobs[0] != tc.wantJobs[0]) {
-				t.Errorf("stored status/jobs = %q/%v, want %q/%v", c.Status, jobs, tc.wantStatus, tc.wantJobs)
+			assert.Equal(t, tc.wantStatus, c.Status, "stored status")
+			if assert.Len(t, jobs, len(tc.wantJobs), "stored jobs = %v, want %v", jobs, tc.wantJobs) && len(jobs) > 0 {
+				assert.Equal(t, tc.wantJobs[0], jobs[0], "stored jobs[0]")
 			}
-			if tc.checkBanner && c.Banner != tc.wantBanner {
-				t.Errorf("stored banner = %q, want %q", c.Banner, tc.wantBanner)
+			if tc.checkBanner {
+				assert.Equal(t, tc.wantBanner, c.Banner, "stored banner")
 			}
 			if tc.wantBuildStatus != "" {
-				b := loadBuild(t, pool, "b1")
-				if b.Status != tc.wantBuildStatus {
-					t.Errorf("stored build status = %q, want %q", b.Status, tc.wantBuildStatus)
-				}
+				assert.Equal(t, tc.wantBuildStatus, loadBuild(t, pool, "b1").Status, "stored build status")
 			}
 		})
 	}

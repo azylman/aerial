@@ -22,5 +22,7 @@ go_test(
         "//pkg/pubsubtest",
         "//services/vanadis/internal/model",
         "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

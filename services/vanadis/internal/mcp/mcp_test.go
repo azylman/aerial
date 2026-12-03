@@ -9,10 +9,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
@@ -48,26 +49,16 @@ func TestMCP_HTTPTransport(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, err := http.NewRequest(tc.method, ts.URL+"/", strings.NewReader(tc.body))
-			if err != nil {
-				t.Fatalf("failed to create request: %v", err)
-			}
+			require.NoError(t, err, "failed to create request")
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := ts.Client().Do(req)
-			if err != nil {
-				t.Fatalf("request failed: %v", err)
-			}
+			require.NoError(t, err, "request failed")
 			defer resp.Body.Close()
 			bodyBytes, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("failed to read response body: %v", err)
-			}
-			if resp.StatusCode != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", resp.StatusCode, tc.wantStatus, string(bodyBytes))
-			}
+			require.NoError(t, err, "failed to read response body")
+			require.Equal(t, tc.wantStatus, resp.StatusCode, "status (body: %s)", string(bodyBytes))
 			for _, wantSubstr := range tc.wantSubstrs {
-				if !strings.Contains(string(bodyBytes), wantSubstr) {
-					t.Fatalf("body %q does not contain expected substring %q", string(bodyBytes), wantSubstr)
-				}
+				require.Contains(t, string(bodyBytes), wantSubstr)
 			}
 			// Any response that carries server instructions must keep them
 			// within the 1..1024 characters clients reliably accept.
@@ -77,9 +68,9 @@ func TestMCP_HTTPTransport(t *testing.T) {
 				} `json:"result"`
 			}
 			if json.Unmarshal(bodyBytes, &rpc) == nil && rpc.Result.Instructions != nil {
-				if n := len(*rpc.Result.Instructions); n == 0 || n > 1024 {
-					t.Fatalf("instructions length = %d, want 1..1024", n)
-				}
+				n := len(*rpc.Result.Instructions)
+				require.Positive(t, n, "instructions length")
+				require.LessOrEqual(t, n, 1024, "instructions length")
 			}
 		})
 	}
@@ -473,37 +464,26 @@ func assertMCPToolResult(t *testing.T, respBytes []byte, wantToolErr bool, wantS
 			Message string `json:"message"`
 		} `json:"error"`
 	}
-	if err := json.Unmarshal(respBytes, &rpcResp); err != nil {
-		t.Fatalf("failed to decode JSON-RPC response: %v, raw: %s", err, string(respBytes))
-	}
+	require.NoError(t, json.Unmarshal(respBytes, &rpcResp), "failed to decode JSON-RPC response, raw: %s", string(respBytes))
 	var toolResult struct {
 		IsError bool `json:"isError"`
 	}
 	if len(rpcResp.Result) > 0 {
-		if err := json.Unmarshal(rpcResp.Result, &toolResult); err != nil {
-			t.Fatalf("failed to decode tool result: %v, raw: %s", err, string(rpcResp.Result))
-		}
+		require.NoError(t, json.Unmarshal(rpcResp.Result, &toolResult), "failed to decode tool result, raw: %s", string(rpcResp.Result))
 	}
 
 	if wantToolErr {
-		isErr := toolResult.IsError || rpcResp.Error != nil
-		if !isErr {
-			t.Fatalf("expected tool or RPC error, got success response: %s", string(respBytes))
-		}
-		if wantSubstr != "" && !strings.Contains(string(respBytes), wantSubstr) {
-			t.Fatalf("response %s does not contain expected error substring %q", string(respBytes), wantSubstr)
+		require.True(t, toolResult.IsError || rpcResp.Error != nil, "expected tool or RPC error, got success response: %s", string(respBytes))
+		if wantSubstr != "" {
+			require.Contains(t, string(respBytes), wantSubstr, "expected error substring")
 		}
 		return
 	}
 
-	if rpcResp.Error != nil {
-		t.Fatalf("unexpected RPC error: %+v", rpcResp.Error)
-	}
-	if toolResult.IsError {
-		t.Fatalf("unexpected tool error in result: %s", string(rpcResp.Result))
-	}
-	if wantSubstr != "" && !strings.Contains(string(respBytes), wantSubstr) {
-		t.Fatalf("response %s does not contain expected substring %q", string(respBytes), wantSubstr)
+	require.Nil(t, rpcResp.Error, "unexpected RPC error")
+	require.False(t, toolResult.IsError, "unexpected tool error in result: %s", string(rpcResp.Result))
+	if wantSubstr != "" {
+		require.Contains(t, string(respBytes), wantSubstr)
 	}
 }
 
@@ -523,18 +503,12 @@ func TestToMCPChunkBriefs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ToMCPChunkBriefs(tc.chunks)
-			if len(got) != tc.wantLen {
-				t.Fatalf("len = %d, want %d", len(got), tc.wantLen)
-			}
+			require.Len(t, got, tc.wantLen)
 			b, err := json.Marshal(got)
-			if err != nil {
-				t.Fatalf("failed to marshal briefs: %v", err)
-			}
-			if !strings.Contains(string(b), tc.wantJSON) {
-				t.Fatalf("expected %q in JSON, got %s", tc.wantJSON, string(b))
-			}
-			if tc.wantLen > 0 && (got[0].DependsOn == nil) != (tc.wantDepends == nil) {
-				t.Fatalf("DependsOn nil = %v, want nil = %v", got[0].DependsOn == nil, tc.wantDepends == nil)
+			require.NoError(t, err, "failed to marshal briefs")
+			require.Contains(t, string(b), tc.wantJSON)
+			if tc.wantLen > 0 {
+				require.Equal(t, tc.wantDepends == nil, got[0].DependsOn == nil, "DependsOn nil")
 			}
 		})
 	}
@@ -564,9 +538,7 @@ func (f *retryIngressFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 
 func mustUnmarshal(t *testing.T, data []byte, v any) {
 	t.Helper()
-	if err := json.Unmarshal(data, v); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(data, v), "unmarshal")
 }
 
 func TestRetryActionIntake(t *testing.T) {
@@ -626,27 +598,26 @@ func TestRetryActionIntake(t *testing.T) {
 			} else {
 				res, err = h.RetryActionChunk(context.Background(), req)
 			}
-			if (err != nil) != (tc.wantStatus != 200) {
-				t.Fatalf("err=%v, wantStatus=%d", err, tc.wantStatus)
+			if tc.wantStatus == 200 {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err, "wantStatus=%d", tc.wantStatus)
 			}
-			if (tc.wantStatus == 400 || tc.name == "instruction mismatch") && f.key != "" {
-				t.Fatal("rejected request consumed durable key")
+			if tc.wantStatus == 400 || tc.name == "instruction mismatch" {
+				require.Empty(t, f.key, "rejected request consumed durable key")
 			}
 			if tc.wantStatus != 200 {
 				return
 			}
-			if f.path != "/Build/b1/RetryActionChunk" || f.key == "" {
-				t.Fatalf("durable path=%s key=%s", f.path, f.key)
-			}
+			require.Equal(t, "/Build/b1/RetryActionChunk", f.path, "durable path")
+			require.NotEmpty(t, f.key, "durable key")
 			var sent RetryActionChunkRequest
 			mustUnmarshal(t, []byte(tc.body), &sent)
-			if !reflect.DeepEqual(f.request, sent) {
-				t.Fatal("correction not forwarded")
-			}
+			require.Equal(t, sent, f.request, "correction not forwarded")
 			wantDispatch := cmp.Or(tc.wantDispatch, "vanadis-c1-turn-1")
-			if res == nil || !res.Accepted || res.DispatchID != wantDispatch {
-				t.Fatalf("result=%+v err=%v", res, err)
-			}
+			require.NotNil(t, res)
+			require.True(t, res.Accepted, "result=%+v", res)
+			require.Equal(t, wantDispatch, res.DispatchID)
 		})
 	}
 }
@@ -668,8 +639,10 @@ func TestRetryActionIdempotencyKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			a := retryActionIdempotencyKey(RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry"})
-			if (a == retryActionIdempotencyKey(tc.req)) != tc.equal {
-				t.Fatal("idempotency identity mismatch")
+			if tc.equal {
+				require.Equal(t, a, retryActionIdempotencyKey(tc.req), "idempotency identity mismatch")
+			} else {
+				require.NotEqual(t, a, retryActionIdempotencyKey(tc.req), "idempotency identity mismatch")
 			}
 		})
 	}
@@ -698,9 +671,8 @@ func TestRetryActionMCP(t *testing.T) {
 			r.Header.Set("Accept", "application/json, text/event-stream")
 			rec := httptest.NewRecorder()
 			h.NewHTTPHandler()(rec, r)
-			if rec.Code != 200 || !strings.Contains(rec.Body.String(), tc.want) {
-				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-			}
+			require.Equal(t, 200, rec.Code, "body=%s", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.want)
 		})
 	}
 }
@@ -736,17 +708,13 @@ func TestRetryPrematureRequest(t *testing.T) {
 			st := &retryReadFixture{status: tc.initial}
 			h := &Handler{Store: st, Restate: restate.NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client()), RestateEnabled: true}
 			req := RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry"}
-			if _, err := h.RetryActionChunk(context.Background(), req); !errors.Is(err, model.ErrBuildConflict) {
-				t.Fatalf("premature error=%v", err)
-			}
-			if f.key != "" {
-				t.Fatal("premature request consumed durable key")
-			}
+			_, err := h.RetryActionChunk(context.Background(), req)
+			require.ErrorIs(t, err, model.ErrBuildConflict, "premature error")
+			require.Empty(t, f.key, "premature request consumed durable key")
 			st.status = "failed"
 			got, err := h.RetryActionChunk(context.Background(), req)
-			if err != nil || !got.Accepted {
-				t.Fatalf("eligible retry=%+v error=%v", got, err)
-			}
+			require.NoError(t, err, "eligible retry")
+			require.True(t, got.Accepted, "eligible retry=%+v", got)
 		})
 	}
 }
@@ -820,14 +788,16 @@ func TestRetryEligibility(t *testing.T) {
 				h = &Handler{}
 			}
 			err := h.ValidateRetryEligibility(context.Background(), RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: cmp.Or(tc.identity, "vanadis-c1-turn-0"), Reason: "retry"})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("error=%v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-				t.Fatalf("err = %v, want %v", err, tc.wantErrIs)
+			if tc.wantErrIs != nil {
+				require.ErrorIs(t, err, tc.wantErrIs)
 			}
-			if tc.wantSub != "" && !strings.Contains(err.Error(), tc.wantSub) {
-				t.Fatalf("err %q does not contain %q", err.Error(), tc.wantSub)
+			if tc.wantSub != "" {
+				require.ErrorContains(t, err, tc.wantSub)
 			}
 		})
 	}

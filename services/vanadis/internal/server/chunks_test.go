@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
@@ -98,16 +101,13 @@ func assertJSONFields(t *testing.T, body []byte, wantStatus string, wantPresent 
 		return
 	}
 	var res map[string]any
-	if err := json.Unmarshal(body, &res); err != nil {
-		t.Fatalf("decode response %s: %v", body, err)
-	}
-	if wantStatus != "" && res["status"] != wantStatus {
-		t.Errorf("status = %v, want %q (response %+v)", res["status"], wantStatus, res)
+	require.NoError(t, json.Unmarshal(body, &res), "decode response %s", body)
+	if wantStatus != "" {
+		assert.Equal(t, wantStatus, res["status"], "response %+v", res)
 	}
 	for _, key := range wantPresent {
-		if v, ok := res[key]; !ok || v == nil || v == "" {
-			t.Errorf("response field %q missing or empty: %+v", key, res)
-		}
+		assert.NotNil(t, res[key], "response field %q missing: %+v", key, res)
+		assert.NotEqual(t, "", res[key], "response field %q empty: %+v", key, res)
 	}
 }
 
@@ -135,9 +135,7 @@ func TestVanadisServer_HandleChunkByID(t *testing.T) {
 				store = setupTestStoreWithBuild()
 			}
 			rec := serveChunkRequest(NewVanadisServer(Config{}, RestateConfig{}, store, nil), tc.method, tc.path, "", false)
-			if rec.Code != tc.wantCode {
-				t.Fatalf("got status %d, want %d: %s", rec.Code, tc.wantCode, rec.Body.String())
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "body: %s", rec.Body.String())
 			assertJSONFields(t, rec.Body.Bytes(), "", tc.wantPresent)
 		})
 	}
@@ -334,9 +332,7 @@ func TestVanadisServer_HandleAttachChunkPR(t *testing.T) {
 				srv.restateCfg.RestateIngressURL = restateSrv.URL
 			}
 			rec := serveChunkRequest(srv, tc.method, "/chunks/attach-pr", tc.body, tc.errBody)
-			if rec.Code != tc.wantCode {
-				t.Fatalf("got status %d, want %d: %s", rec.Code, tc.wantCode, rec.Body.String())
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "body: %s", rec.Body.String())
 			assertJSONFields(t, rec.Body.Bytes(), tc.wantStatus, tc.wantPresent)
 		})
 	}
@@ -360,12 +356,12 @@ func TestResolveAttachCallerAgent(t *testing.T) {
 			t.Parallel()
 			srv := NewVanadisServer(Config{}, RestateConfig{}, nil, nil)
 			got, err := srv.resolveAttachCallerAgent(context.Background(), tc.requested)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if got != tc.want {
-				t.Fatalf("agent = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "agent")
 		})
 	}
 }

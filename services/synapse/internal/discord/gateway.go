@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"log/slog"
 	"reflect"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -23,6 +23,8 @@ import (
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.discord"
 
 const discordEpochMillis int64 = 1420070400000
 
@@ -205,7 +207,7 @@ func StartDiscordGateway(ctx context.Context, server IngressServer) (func(), err
 		dg, err := discordgo.New(botToken)
 		if err != nil {
 			cleanupAll()
-			return nil, fmt.Errorf("create discordgo session for agent %q: %w", agent, err)
+			return nil, oops.In(errDomain).With("agent", agent).Wrapf(err, "create discordgo session for agent %q", agent)
 		}
 
 		dg.Identify.Intents = discordgo.IntentsGuilds | discordgo.IntentsGuildMessages | discordgo.IntentsDirectMessages | discordgo.IntentMessageContent
@@ -218,7 +220,7 @@ func StartDiscordGateway(ctx context.Context, server IngressServer) (func(), err
 		sessions = append(sessions, dg)
 		if err := opener(dg); err != nil {
 			cleanupAll()
-			return nil, fmt.Errorf("open discord gateway for agent %q: %w", agent, err)
+			return nil, oops.In(errDomain).With("agent", agent).Wrapf(err, "open discord gateway for agent %q", agent)
 		}
 		log.Printf("[synapse] [discord] Discord Gateway for agent %q connected successfully", agent)
 

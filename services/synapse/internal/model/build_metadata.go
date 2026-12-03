@@ -3,13 +3,16 @@ package model
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"io"
 	"regexp"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
+
+const errDomain = "synapse.model"
 
 const (
 	BuildMetadataCheckName       = "build-metadata"
@@ -53,7 +56,7 @@ func ValidWorkflowPath(path string) bool {
 func ParseBuildMetadata(raw []byte) (prwire.BuildMetadata, error) {
 	var m prwire.BuildMetadata
 	if len(raw) == 0 || len(raw) > 65536 {
-		return m, fmt.Errorf("invalid metadata size")
+		return m, oops.In(errDomain).Errorf("invalid metadata size")
 	}
 	if err := rejectDuplicateMetadataKeys(json.NewDecoder(bytes.NewReader(raw))); err != nil {
 		return m, err
@@ -64,10 +67,10 @@ func ParseBuildMetadata(raw []byte) (prwire.BuildMetadata, error) {
 		return m, err
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
-		return m, fmt.Errorf("trailing metadata")
+		return m, oops.In(errDomain).Errorf("trailing metadata")
 	}
 	if !validBuildMetadataIdentity(m) || m.Kind == prwire.BuildMetadataProgress {
-		return m, fmt.Errorf("invalid metadata identity")
+		return m, oops.In(errDomain).Errorf("invalid metadata identity")
 	}
 	if err := validateBuildMetadataResults(m); err != nil {
 		return m, err
@@ -96,30 +99,30 @@ func validBuildMetadataSource(m prwire.BuildMetadata) bool {
 
 func validateBuildMetadataResults(m prwire.BuildMetadata) error {
 	if m.Selected == nil {
-		return fmt.Errorf("missing selected services")
+		return oops.In(errDomain).Errorf("missing selected services")
 	}
 	if !validBuildMetadataTransport(m) {
-		return fmt.Errorf("invalid transport result")
+		return oops.In(errDomain).Errorf("invalid transport result")
 	}
 	if m.Kind == prwire.BuildMetadataManifest && len(m.Results) > 0 {
-		return fmt.Errorf("manifest contains results")
+		return oops.In(errDomain).Errorf("manifest contains results")
 	}
 	selected := map[string]string{}
 	for _, s := range m.Selected {
 		if !MetadataName.MatchString(s.Service) || !MetadataName.MatchString(s.ImageName) || selected[s.Service] != "" {
-			return fmt.Errorf("invalid selection")
+			return oops.In(errDomain).Errorf("invalid selection")
 		}
 		selected[s.Service] = s.ImageName
 	}
 	seen := map[string]bool{}
 	for _, r := range m.Results {
 		if seen[r.Service] || selected[r.Service] != r.ImageName || r.ImageName == "" || r.SourceAttempt < 1 || r.SourceAttempt > m.RunAttempt || !validBuildResultState(r.State) || (r.Pushed && r.State != ConclusionSuccess) {
-			return fmt.Errorf("invalid result")
+			return oops.In(errDomain).Errorf("invalid result")
 		}
 		seen[r.Service] = true
 	}
 	if m.Kind == prwire.BuildMetadataFinal && len(m.Results) != len(m.Selected) {
-		return fmt.Errorf("incomplete final results")
+		return oops.In(errDomain).Errorf("incomplete final results")
 	}
 	return nil
 }
@@ -148,7 +151,7 @@ func rejectDuplicateMetadataKeys(dec *json.Decoder) error {
 			}
 			name, ok := key.(string)
 			if !ok || name != strings.ToLower(name) || seen[name] {
-				return fmt.Errorf("duplicate metadata key")
+				return oops.In(errDomain).Errorf("duplicate metadata key")
 			}
 			seen[name] = true
 			if err := rejectDuplicateMetadataKeys(dec); err != nil {
@@ -162,7 +165,7 @@ func rejectDuplicateMetadataKeys(dec *json.Decoder) error {
 			}
 		}
 	default:
-		return fmt.Errorf("unexpected JSON delimiter")
+		return oops.In(errDomain).Errorf("unexpected JSON delimiter")
 	}
 	_, closeErr := dec.Token()
 	return closeErr

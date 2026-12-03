@@ -14,6 +14,7 @@ go_library(
         "//pkg/discordutil",
         "//pkg/prwire",
         "@com_github_bwmarrin_discordgo//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -25,5 +26,9 @@ go_test(
         "model_test.go",
     ],
     embed = [":model"],
-    deps = ["//pkg/prwire"],
+    deps = [
+        "//pkg/prwire",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )
