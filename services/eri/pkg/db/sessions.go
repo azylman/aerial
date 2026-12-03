@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // DiscordSessionID normalizes a raw numeric Discord snowflake into 'discord-<id>'
@@ -81,7 +82,7 @@ func (s *SQLStore) IncrementSessionTurnCount(ctx context.Context, sessionKey str
 	}
 	sessionKey = DiscordSessionID(sessionKey)
 	if sessionKey == "" {
-		return 0, fmt.Errorf("session key cannot be empty")
+		return 0, oops.In(errDomain).New("session key cannot be empty")
 	}
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -97,7 +98,7 @@ func (s *SQLStore) IncrementSessionTurnCount(ctx context.Context, sessionKey str
 func (s *SQLStore) RotateSessionID(ctx context.Context, sessionKey, newSessionID string) error {
 	sessionKey = DiscordSessionID(sessionKey)
 	if sessionKey == "" {
-		return fmt.Errorf("session key cannot be empty")
+		return oops.In(errDomain).New("session key cannot be empty")
 	}
 	agent := s.effectiveAgent()
 	query := `INSERT INTO sessions (agent, session_id, conversation_id, previous_conversation_id, turn_count, created_at, updated_at) VALUES ($1, $2, $3, '', 0, $4, $5) ON CONFLICT(agent, session_id) DO UPDATE SET previous_conversation_id = CASE WHEN sessions.conversation_id != '' AND sessions.conversation_id != EXCLUDED.conversation_id THEN sessions.conversation_id ELSE sessions.previous_conversation_id END, conversation_id = EXCLUDED.conversation_id, turn_count = 0, created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at;`

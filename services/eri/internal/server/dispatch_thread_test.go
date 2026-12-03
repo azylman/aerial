@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -37,9 +39,7 @@ func TestDeriveThreadTitle_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := DeriveThreadTitle(tt.content); got != tt.want {
-				t.Errorf("DeriveThreadTitle() = %q, want %q", got, tt.want)
-			}
+			assert.Equal(t, tt.want, DeriveThreadTitle(tt.content), "DeriveThreadTitle()")
 		})
 	}
 }
@@ -63,9 +63,7 @@ func TestIsThreadAlreadyExistsError_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsThreadAlreadyExistsError(tt.err); got != tt.want {
-				t.Errorf("IsThreadAlreadyExistsError() = %v, want %v", got, tt.want)
-			}
+			assert.Equal(t, tt.want, IsThreadAlreadyExistsError(tt.err), "IsThreadAlreadyExistsError()")
 		})
 	}
 }
@@ -86,9 +84,7 @@ func TestResolveGuildID_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ResolveGuildID(tt.msgID, tt.cachedID, tt.channelID); got != tt.want {
-				t.Errorf("ResolveGuildID() = %q, want %q", got, tt.want)
-			}
+			assert.Equal(t, tt.want, ResolveGuildID(tt.msgID, tt.cachedID, tt.channelID), "ResolveGuildID()")
 		})
 	}
 }
@@ -119,8 +115,10 @@ func TestValidateDispatchRequest(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validateDispatchRequest(tc.req)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("validateDispatchRequest() error = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "validateDispatchRequest()")
+			} else {
+				require.NoError(t, err, "validateDispatchRequest()")
 			}
 		})
 	}
@@ -142,8 +140,10 @@ func TestValidatePromptEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := validatePromptEffort(tc.effort)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("validatePromptEffort(%q) error = %v, wantErr = %v", tc.effort, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "validatePromptEffort(%q)", tc.effort)
+			} else {
+				require.NoError(t, err, "validatePromptEffort(%q)", tc.effort)
 			}
 		})
 	}
@@ -162,9 +162,7 @@ func TestResolveNewThreadTitle(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := resolveNewThreadTitle(context.Background(), tc.content, "msg-1", false); got != tc.want {
-				t.Errorf("resolveNewThreadTitle(%q) = %q, want %q", tc.content, got, tc.want)
-			}
+			assert.Equal(t, tc.want, resolveNewThreadTitle(context.Background(), tc.content, "msg-1", false), "resolveNewThreadTitle(%q)", tc.content)
 		})
 	}
 }

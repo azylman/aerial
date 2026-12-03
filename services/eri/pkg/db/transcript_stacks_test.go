@@ -1,8 +1,10 @@
 package db
 
 import (
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestResolveTranscriptStack(t *testing.T) {
@@ -29,14 +31,11 @@ func TestResolveTranscriptStack(t *testing.T) {
 			t.Parallel()
 			got, err := ResolveTranscriptStack(tc.databaseURL, tc.configuredStack)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil || got != tc.want {
-				t.Fatalf("got %q err=%v, want %q", got, err, tc.want)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

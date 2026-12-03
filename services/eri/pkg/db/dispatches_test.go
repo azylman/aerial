@@ -3,6 +3,9 @@ package db
 import (
 	"context"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type dispatchPersistenceCase struct {
@@ -15,26 +18,15 @@ type dispatchPersistenceCase struct {
 
 func runDispatchPersistenceCase(ctx context.Context, t *testing.T, store Store, tc dispatchPersistenceCase) {
 	t.Helper()
-	if _, err := store.InsertDispatch(ctx, tc.dispatch); err != nil {
-		t.Fatalf("InsertDispatch failed: %v", err)
-	}
+	_, err := store.InsertDispatch(ctx, tc.dispatch)
+	require.NoError(t, err, "InsertDispatch")
 
 	got, err := store.GetDispatch(ctx, tc.dispatch.ID)
-	if err != nil {
-		t.Fatalf("GetDispatch failed: %v", err)
-	}
-	if got == nil {
-		t.Fatalf("GetDispatch returned nil for id %q", tc.dispatch.ID)
-	}
-	if got.TargetID != tc.wantTargetID {
-		t.Errorf("GetDispatch TargetID = %q, want %q", got.TargetID, tc.wantTargetID)
-	}
-	if got.VanadisChunkID != tc.wantVanadisChunkID {
-		t.Errorf("GetDispatch VanadisChunkID = %q, want %q", got.VanadisChunkID, tc.wantVanadisChunkID)
-	}
-	if got.TurnID != tc.wantTurnID {
-		t.Errorf("GetDispatch TurnID = %q, want %q", got.TurnID, tc.wantTurnID)
-	}
+	require.NoError(t, err, "GetDispatch")
+	require.NotNil(t, got, "GetDispatch returned nil for id %q", tc.dispatch.ID)
+	assert.Equal(t, tc.wantTargetID, got.TargetID, "GetDispatch TargetID")
+	assert.Equal(t, tc.wantVanadisChunkID, got.VanadisChunkID, "GetDispatch VanadisChunkID")
+	assert.Equal(t, tc.wantTurnID, got.TurnID, "GetDispatch TurnID")
 }
 
 func TestDispatchPersistence_TargetAndChunkID(t *testing.T) {
@@ -81,19 +73,11 @@ func TestInsertDispatch_IdempotentDuplicate(t *testing.T) {
 	}
 
 	inserted, err := store.InsertDispatch(ctx, d)
-	if err != nil {
-		t.Fatalf("first InsertDispatch failed: %v", err)
-	}
-	if !inserted {
-		t.Fatalf("first InsertDispatch returned inserted=false, want true")
-	}
+	require.NoError(t, err, "first InsertDispatch")
+	require.True(t, inserted, "first InsertDispatch returned inserted=false, want true")
 
 	// Re-inserting the same dispatch ID must succeed idempotently (ON CONFLICT DO NOTHING) and report inserted=false
 	insertedAgain, err := store.InsertDispatch(ctx, d)
-	if err != nil {
-		t.Fatalf("second InsertDispatch with duplicate ID failed: %v", err)
-	}
-	if insertedAgain {
-		t.Fatalf("second InsertDispatch returned inserted=true, want false")
-	}
+	require.NoError(t, err, "second InsertDispatch with duplicate ID")
+	require.False(t, insertedAgain, "second InsertDispatch returned inserted=true, want false")
 }

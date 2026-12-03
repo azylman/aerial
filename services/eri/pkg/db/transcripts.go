@@ -2,11 +2,12 @@ package db
 
 import (
 	"context"
-	"fmt"
 	"net/url"
 	"path"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/metrics"
 )
@@ -27,13 +28,13 @@ func ResolveTranscriptStack(databaseURL, configuredStack string) (string, error)
 	}
 	databaseURL = strings.TrimSpace(databaseURL)
 	if databaseURL == "" {
-		return "", fmt.Errorf("transcripts: database URL cannot be empty")
+		return "", oops.In(errDomain).New("transcripts: database URL cannot be empty")
 	}
 	var dbName string
 	if strings.Contains(databaseURL, "://") {
 		u, err := url.Parse(databaseURL)
 		if err != nil {
-			return "", fmt.Errorf("transcripts: parse database URL: %w", err)
+			return "", oops.In(errDomain).Wrapf(err, "transcripts: parse database URL")
 		}
 		dbName = strings.TrimPrefix(u.Path, "/")
 		if dbName != "" {
@@ -47,7 +48,7 @@ func ResolveTranscriptStack(databaseURL, configuredStack string) (string, error)
 		dbName = strings.TrimSuffix(path.Base(trimmed), ".db")
 	}
 	if dbName == "" {
-		return "", fmt.Errorf("transcripts: cannot derive stack from database URL without a database name; set transcripts.stack")
+		return "", oops.In(errDomain).New("transcripts: cannot derive stack from database URL without a database name; set transcripts.stack")
 	}
 	return dbName, nil
 }
@@ -78,7 +79,7 @@ func (s *SQLTranscriptStore) checkWriter() error {
 		return err
 	}
 	if s.stack == "" {
-		return fmt.Errorf("transcript store stack cannot be empty for stack-scoped writes")
+		return oops.In(errDomain).New("transcript store stack cannot be empty for stack-scoped writes")
 	}
 	return nil
 }
@@ -106,7 +107,7 @@ SELECT previous_conversation_id, 0 AS allowed FROM sessions WHERE previous_conve
 
 	rows, err := s.db.QueryContext(queryCtx, query)
 	if err != nil {
-		return nil, fmt.Errorf("query known turn session ids: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "query known turn session ids")
 	}
 	defer rows.Close()
 
@@ -117,7 +118,7 @@ SELECT previous_conversation_id, 0 AS allowed FROM sessions WHERE previous_conve
 			allowed int
 		)
 		if err := rows.Scan(&convID, &allowed); err != nil {
-			return nil, fmt.Errorf("scan known turn session id: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "scan known turn session id")
 		}
 		if !hasAnyRow {
 			hasAnyRow = true
@@ -130,7 +131,7 @@ SELECT previous_conversation_id, 0 AS allowed FROM sessions WHERE previous_conve
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate known turn session ids: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "iterate known turn session ids")
 	}
 	if !hasAnyRow {
 		return nil, nil //nolint:nilnil // nil map signifies empty turn tables across all turn sources
