@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -71,12 +74,12 @@ func TestParseRunAtWithTimezone(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := ParseRunAtWithTimezone(tc.input, tc.tz, baseTime)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ParseRunAtWithTimezone(%q, %q) err = %v, wantErr = %v", tc.input, tc.tz, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ParseRunAtWithTimezone(%q, %q)", tc.input, tc.tz)
+				return
 			}
-			if !tc.wantErr && !got.Equal(tc.want) {
-				t.Fatalf("ParseRunAtWithTimezone(%q, %q) = %v, want %v", tc.input, tc.tz, got, tc.want)
-			}
+			require.NoError(t, err, "ParseRunAtWithTimezone(%q, %q)", tc.input, tc.tz)
+			require.True(t, got.Equal(tc.want), "ParseRunAtWithTimezone(%q, %q) = %v, want %v", tc.input, tc.tz, got, tc.want)
 		})
 	}
 }
@@ -99,9 +102,7 @@ func TestResolveTimezone_Table(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := resolveTimezone(tc.tz, tc.fallback); got != tc.want {
-				t.Errorf("resolveTimezone(%q, %q) = %q, want %q", tc.tz, tc.fallback, got, tc.want)
-			}
+			assert.Equal(t, tc.want, resolveTimezone(tc.tz, tc.fallback), "resolveTimezone(%q, %q)", tc.tz, tc.fallback)
 		})
 	}
 }
@@ -124,18 +125,15 @@ func TestNewToolHandler_Table(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			defer func() {
-				if r := recover(); (r != nil) != tc.wantPanic {
-					t.Errorf("recover() = %v, wantPanic %v", r, tc.wantPanic)
-				}
+				r := recover()
+				assert.Equal(t, tc.wantPanic, r != nil, "recover() = %v, wantPanic %v", r, tc.wantPanic)
 			}()
 			var db *sql.DB
 			if tc.cfg != nil {
 				db = openToolsTestDB(t)
 			}
 			NewToolHandler(tc.cfg, db)
-			if got := store.GetVanadisURL(); got != tc.wantVanadis {
-				t.Errorf("VanadisURL = %q, want %q", got, tc.wantVanadis)
-			}
+			assert.Equal(t, tc.wantVanadis, store.GetVanadisURL(), "VanadisURL")
 		})
 	}
 }
@@ -170,9 +168,7 @@ func TestFormatSchedulesSummary_Table(t *testing.T) {
 			t.Parallel()
 			got := FormatSchedulesSummary(tc.out)
 			for _, want := range tc.contains {
-				if !strings.Contains(got, want) {
-					t.Errorf("FormatSchedulesSummary() = %q, want substring %q", got, want)
-				}
+				assert.Contains(t, got, want, "FormatSchedulesSummary()")
 			}
 		})
 	}
@@ -197,22 +193,18 @@ func pickToolHandler(open, closed *ToolHandler, closedDB bool) *ToolHandler {
 func assertScheduleCreated(t *testing.T, status, effort string, err error, wantErr, wantEffort string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("expected error containing %q, got %v", wantErr, err)
-		}
+		require.ErrorContains(t, err, wantErr, "expected")
 		return
 	}
-	if err != nil || status != "success" || effort != wantEffort {
-		t.Fatalf("status %q effort %q err %v; want success with effort %q", status, effort, err, wantEffort)
-	}
+	require.NoError(t, err)
+	require.Equal(t, "success", status, "status")
+	require.Equal(t, wantEffort, effort, "effort")
 }
 
 func TestToolHandler_ScheduleRecurring(t *testing.T) {
 	closed := newClosedToolHandler(t)
 	h, db := newMemoryToolHandler(t)
-	if db == nil {
-		t.Fatal("expected non-nil db")
-	}
+	require.NotNil(t, db, "expected non-nil db")
 	ctx := context.Background()
 	tests := []struct {
 		name       string
@@ -255,9 +247,7 @@ func TestToolHandler_ScheduleRecurring(t *testing.T) {
 func TestToolHandler_ScheduleOnce(t *testing.T) {
 	closed := newClosedToolHandler(t)
 	h, db := newMemoryToolHandler(t)
-	if db == nil {
-		t.Fatal("expected non-nil db")
-	}
+	require.NotNil(t, db, "expected non-nil db")
 	ctx := context.Background()
 	tests := []struct {
 		name       string
@@ -294,28 +284,23 @@ func seedToolSchedules(t *testing.T, db *sql.DB) {
 	t.Helper()
 	now := time.Now().UTC()
 	sZero := model.OneShotSchedule{ID: "s-zero", ThreadID: "t-zero", Prompt: "p", RunAt: now.Add(time.Hour)}
-	if err := store.InsertOneShotSchedule(nil, db, sZero); err != nil {
-		t.Fatalf("InsertOneShotSchedule nil ctx error: %v", err)
-	}
+	require.NoError(t, store.InsertOneShotSchedule(nil, db, sZero), "InsertOneShotSchedule nil ctx")
 	listZero, err := store.ListOneShotSchedules(context.Background(), db, "t-zero")
-	if err != nil || len(listZero) != 1 || listZero[0].CreatedAt.IsZero() {
-		t.Fatalf("expected non-zero CreatedAt, got %+v, err: %v", listZero, err)
-	}
+	require.NoError(t, err, "ListOneShotSchedules")
+	require.Len(t, listZero, 1, "ListOneShotSchedules")
+	require.False(t, listZero[0].CreatedAt.IsZero(), "expected non-zero CreatedAt, got %+v", listZero)
 	for _, stmt := range []string{
 		"INSERT INTO cron_schedules (id, target_id, title_prefix, cron_expr, prompt, timezone, next_run_at, enabled, created_at, effort) VALUES ('c-empty', 'ch-raw', '', '0 0 * * *', 'p', 'UTC', $1, TRUE, $2, '')",
 		"INSERT INTO one_shot_schedules (id, thread_id, prompt, run_at, created_at, effort) VALUES ('o-empty', 'ch-raw', 'p', $1, $2, '')",
 	} {
-		if _, err := db.Exec(stmt, now, now); err != nil {
-			t.Fatalf("raw insert err = %v", err)
-		}
+		_, err := db.Exec(stmt, now, now)
+		require.NoError(t, err, "raw insert")
 	}
 	for _, hb := range []model.HeartbeatSchedule{
 		{ID: "hb-list", TargetID: "ch-hb-list", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true},
 		{ID: "hb-get", TargetID: "ch-hb-get", CronExpr: "0 0 * * *", Prompt: "hb-p", NextRunAt: now, Enabled: true},
 	} {
-		if err := store.InsertHeartbeatSchedule(context.Background(), db, hb); err != nil {
-			t.Fatalf("InsertHeartbeatSchedule err = %v", err)
-		}
+		require.NoError(t, store.InsertHeartbeatSchedule(context.Background(), db, hb), "InsertHeartbeatSchedule")
 	}
 }
 
@@ -343,14 +328,13 @@ func TestToolHandler_ListSchedules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := pickToolHandler(h, closed, tc.closedDB).ListSchedules(ctx, tc.args)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "expected")
 				return
 			}
-			if err != nil || len(out.Recurring) != tc.wantRecurring || len(out.OneShot) != tc.wantOneShot || len(out.Heartbeats) != tc.wantHeartbeats {
-				t.Fatalf("ListSchedules = %+v, err: %v; want %d recurring, %d one-shot, %d heartbeats", out, err, tc.wantRecurring, tc.wantOneShot, tc.wantHeartbeats)
-			}
+			require.NoError(t, err, "ListSchedules")
+			require.Len(t, out.Recurring, tc.wantRecurring, "ListSchedules recurring")
+			require.Len(t, out.OneShot, tc.wantOneShot, "ListSchedules one-shot")
+			require.Len(t, out.Heartbeats, tc.wantHeartbeats, "ListSchedules heartbeats")
 			assertListedWithoutPrompts(t, out, tc.wantEffort)
 		})
 	}
@@ -360,23 +344,21 @@ func TestToolHandler_ListSchedules(t *testing.T) {
 // reports it on every recurring and one-shot row.
 func assertListedWithoutPrompts(t *testing.T, out ListSchedulesOutput, wantEffort string) {
 	t.Helper()
-	if strings.Contains(out.Summary, "Prompt:") {
-		t.Errorf("summary includes prompts: %q", out.Summary)
-	}
+	assert.NotContains(t, out.Summary, "Prompt:", "summary includes prompts")
 	for _, r := range out.Recurring {
-		if r.Prompt != "" || (wantEffort != "" && r.Effort != wantEffort) {
-			t.Errorf("recurring %+v, want no prompt and effort %q", r, wantEffort)
+		assert.Empty(t, r.Prompt, "recurring %+v, want no prompt", r)
+		if wantEffort != "" {
+			assert.Equal(t, wantEffort, r.Effort, "recurring %+v effort", r)
 		}
 	}
 	for _, o := range out.OneShot {
-		if o.Prompt != "" || (wantEffort != "" && o.Effort != wantEffort) {
-			t.Errorf("one-shot %+v, want no prompt and effort %q", o, wantEffort)
+		assert.Empty(t, o.Prompt, "one-shot %+v, want no prompt", o)
+		if wantEffort != "" {
+			assert.Equal(t, wantEffort, o.Effort, "one-shot %+v effort", o)
 		}
 	}
 	for _, hb := range out.Heartbeats {
-		if hb.Prompt != "" {
-			t.Errorf("heartbeat %+v, want no prompt", hb)
-		}
+		assert.Empty(t, hb.Prompt, "heartbeat %+v, want no prompt", hb)
 	}
 }
 
@@ -404,14 +386,11 @@ func TestToolHandler_GetSchedule(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := pickToolHandler(h, closed, tc.closedDB).GetSchedule(ctx, GetScheduleArgs{ScheduleID: tc.id})
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "expected")
 				return
 			}
-			if err != nil || out.Type != tc.wantType {
-				t.Fatalf("GetSchedule = %+v, err: %v; want type %q", out, err, tc.wantType)
-			}
+			require.NoError(t, err, "GetSchedule")
+			require.Equal(t, tc.wantType, out.Type, "GetSchedule type")
 			var prompt string
 			switch {
 			case out.Recurring != nil:
@@ -421,9 +400,7 @@ func TestToolHandler_GetSchedule(t *testing.T) {
 			case out.Heartbeat != nil:
 				prompt = out.Heartbeat.Prompt
 			}
-			if prompt != tc.wantPrompt {
-				t.Errorf("prompt = %q, want %q", prompt, tc.wantPrompt)
-			}
+			assert.Equal(t, tc.wantPrompt, prompt, "prompt")
 		})
 	}
 }
@@ -438,9 +415,7 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 		{ID: "c1", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "America/Los_Angeles", NextRunAt: now, Enabled: true, Effort: "medium"},
 		{ID: "c-tokyo", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "Asia/Tokyo", NextRunAt: now, Enabled: true, Effort: "medium"},
 	} {
-		if err := store.InsertCronSchedule(ctx, db, c); err != nil {
-			t.Fatalf("InsertCronSchedule %s error: %v", c.ID, err)
-		}
+		require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule %s", c.ID)
 	}
 
 	// Rows run sequentially and share the seeded schedules: later c-tokyo rows depend on the timezone stored by earlier ones.
@@ -470,16 +445,13 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := pickToolHandler(h, closed, tc.closedDB).UpdateCronSchedule(ctx, tc.args)
 			if tc.wantErrMsg != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrMsg) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErrMsg, err)
-				}
+				require.ErrorContains(t, err, tc.wantErrMsg, "expected")
 				return
 			}
-			if err != nil || out.Status != "success" {
-				t.Fatalf("UpdateCronSchedule = %+v, err: %v", out, err)
-			}
-			if tc.wantEffort != "" && out.Effort != tc.wantEffort {
-				t.Errorf("Effort = %q, want %q", out.Effort, tc.wantEffort)
+			require.NoError(t, err, "UpdateCronSchedule")
+			require.Equal(t, "success", out.Status, "UpdateCronSchedule = %+v", out)
+			if tc.wantEffort != "" {
+				assert.Equal(t, tc.wantEffort, out.Effort, "Effort")
 			}
 			assertNextRunClock(t, out.NextRunAt, tc.wantTZ, tc.wantClock)
 		})
@@ -491,25 +463,16 @@ func TestToolHandler_UpdateCronSchedule(t *testing.T) {
 func assertNextRunClock(t *testing.T, nextRunAt, wantTZ, wantClock string) {
 	t.Helper()
 	if wantClock == "" {
-		if nextRunAt != "" {
-			t.Fatalf("expected no next_run_at, got %q", nextRunAt)
-		}
+		require.Empty(t, nextRunAt, "expected no next_run_at")
 		return
 	}
 	got, err := time.Parse(time.RFC3339, nextRunAt)
-	if err != nil {
-		t.Fatalf("parse next_run_at %q: %v", nextRunAt, err)
-	}
+	require.NoError(t, err, "parse next_run_at %q", nextRunAt)
 	loc, err := time.LoadLocation(wantTZ)
-	if err != nil {
-		t.Fatalf("LoadLocation %q: %v", wantTZ, err)
-	}
-	if clock := got.In(loc).Format("15:04"); clock != wantClock {
-		t.Fatalf("next_run_at %s in %s = %s, want %s", nextRunAt, wantTZ, clock, wantClock)
-	}
-	if d := time.Until(got); d <= 0 || d > 25*time.Hour {
-		t.Fatalf("next_run_at %s not within the next day", nextRunAt)
-	}
+	require.NoError(t, err, "LoadLocation %q", wantTZ)
+	require.Equal(t, wantClock, got.In(loc).Format("15:04"), "next_run_at %s in %s", nextRunAt, wantTZ)
+	d := time.Until(got)
+	require.True(t, d > 0 && d <= 25*time.Hour, "next_run_at %s not within the next day", nextRunAt)
 }
 
 func TestToolHandler_CancelSchedule(t *testing.T) {
@@ -519,13 +482,9 @@ func TestToolHandler_CancelSchedule(t *testing.T) {
 
 	now := time.Now().UTC()
 	c := model.CronSchedule{ID: "c1", TargetID: "t1", CronExpr: "0 0 * * *", Prompt: "prompt", Timezone: "America/Los_Angeles", NextRunAt: now, Enabled: true, Effort: "medium"}
-	if err := store.InsertCronSchedule(ctx, db, c); err != nil {
-		t.Fatalf("InsertCronSchedule error: %v", err)
-	}
+	require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule")
 	s := model.OneShotSchedule{ID: "s1", ThreadID: "t1", Prompt: "prompt", RunAt: now, Effort: "medium"}
-	if err := store.InsertOneShotSchedule(ctx, db, s); err != nil {
-		t.Fatalf("InsertOneShotSchedule error: %v", err)
-	}
+	require.NoError(t, store.InsertOneShotSchedule(ctx, db, s), "InsertOneShotSchedule")
 
 	tests := []struct {
 		name       string
@@ -543,14 +502,11 @@ func TestToolHandler_CancelSchedule(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out, err := pickToolHandler(h, closed, tc.closedDB).CancelSchedule(ctx, CancelScheduleArgs{ScheduleID: tc.id})
 			if tc.wantErrMsg != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrMsg) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErrMsg, err)
-				}
+				require.ErrorContains(t, err, tc.wantErrMsg, "expected")
 				return
 			}
-			if err != nil || out.Status != "success" {
-				t.Fatalf("CancelSchedule %s = %+v, err: %v", tc.id, out, err)
-			}
+			require.NoError(t, err, "CancelSchedule %s", tc.id)
+			require.Equal(t, "success", out.Status, "CancelSchedule %s = %+v", tc.id, out)
 		})
 	}
 }
@@ -582,9 +538,8 @@ func TestToolHandler_RestateArmingAndCancelling(t *testing.T) {
 		CronExpression: "0 * * * *",
 		Prompt:         "Prompt recurring",
 	})
-	if err != nil || recOut.ScheduleID == "" {
-		t.Fatalf("ScheduleRecurring error: %v", err)
-	}
+	require.NoError(t, err, "ScheduleRecurring")
+	require.NotEmpty(t, recOut.ScheduleID, "ScheduleRecurring schedule ID")
 
 	// 2. ScheduleOnce arms
 	onceOut, err := h.ScheduleOnce(ctx, ScheduleOnceArgs{
@@ -592,9 +547,8 @@ func TestToolHandler_RestateArmingAndCancelling(t *testing.T) {
 		Prompt:   "Prompt once",
 		RunAt:    "2099-01-01T10:00:00Z",
 	})
-	if err != nil || onceOut.ScheduleID == "" {
-		t.Fatalf("ScheduleOnce error: %v", err)
-	}
+	require.NoError(t, err, "ScheduleOnce")
+	require.NotEmpty(t, onceOut.ScheduleID, "ScheduleOnce schedule ID")
 
 	// 3. UpdateCronSchedule (enabled) arms
 	newExpr := "*/10 * * * *"
@@ -602,35 +556,30 @@ func TestToolHandler_RestateArmingAndCancelling(t *testing.T) {
 		ScheduleID:     recOut.ScheduleID,
 		CronExpression: &newExpr,
 	})
-	if err != nil || upOut.Status != "success" {
-		t.Fatalf("UpdateCronSchedule error: %v", err)
-	}
+	require.NoError(t, err, "UpdateCronSchedule")
+	require.Equal(t, "success", upOut.Status, "UpdateCronSchedule status")
 
 	// 4. UpdateCronSchedule on disabled schedule cancels, keyed by its armed tick
-	if insErr := store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
 		ID:        "c-disabled-1",
 		TargetID:  "100000000000000001",
 		CronExpr:  "0 * * * *",
 		Prompt:    "Disabled prompt",
 		NextRunAt: time.Date(2099, 1, 1, 10, 0, 0, 0, time.UTC),
 		Enabled:   false,
-	}); insErr != nil {
-		t.Fatalf("InsertCronSchedule failed: %v", insErr)
-	}
+	}), "InsertCronSchedule failed")
 	newPrompt := "Still disabled"
 	upDisOut, err := h.UpdateCronSchedule(ctx, UpdateCronScheduleArgs{
 		ScheduleID: "c-disabled-1",
 		Prompt:     &newPrompt,
 	})
-	if err != nil || upDisOut.Status != "success" {
-		t.Fatalf("UpdateCronSchedule disabled error: %v", err)
-	}
+	require.NoError(t, err, "UpdateCronSchedule disabled")
+	require.Equal(t, "success", upDisOut.Status, "UpdateCronSchedule disabled status")
 
 	// 5. CancelSchedule cancels, keyed by the deleted schedule alone
 	canOut, err := h.CancelSchedule(ctx, CancelScheduleArgs{ScheduleID: recOut.ScheduleID})
-	if err != nil || canOut.Status != "success" {
-		t.Fatalf("CancelSchedule error: %v", err)
-	}
+	require.NoError(t, err, "CancelSchedule")
+	require.Equal(t, "success", canOut.Status, "CancelSchedule status")
 
 	want := []string{
 		"/HaroSchedule/" + recOut.ScheduleID + "/Arm/send key=haro:arm:cron:" + recOut.ScheduleID + ":" + utcTick(t, recOut.NextRunAt),
@@ -639,18 +588,14 @@ func TestToolHandler_RestateArmingAndCancelling(t *testing.T) {
 		"/HaroSchedule/c-disabled-1/Cancel/send key=haro:cancel:c-disabled-1:2099-01-01T10:00:00Z",
 		"/HaroSchedule/" + recOut.ScheduleID + "/Cancel/send key=haro:cancel:" + recOut.ScheduleID,
 	}
-	if strings.Join(captured, "\n") != strings.Join(want, "\n") {
-		t.Errorf("ingress requests =\n%s\nwant\n%s", strings.Join(captured, "\n"), strings.Join(want, "\n"))
-	}
+	assert.Equal(t, strings.Join(want, "\n"), strings.Join(captured, "\n"), "ingress requests")
 }
 
 // utcTick renders a tool-reported RFC3339 due tick the way ingress keys carry it (UTC).
 func utcTick(t *testing.T, reported string) string {
 	t.Helper()
 	tick, err := time.Parse(time.RFC3339, reported)
-	if err != nil {
-		t.Fatalf("parse reported tick %q: %v", reported, err)
-	}
+	require.NoError(t, err, "parse reported tick %q", reported)
 	return tick.UTC().Format(time.RFC3339)
 }
 
@@ -687,16 +632,16 @@ func TestToolHandler_ArmScheduleTick(t *testing.T) {
 				cfg.RestateIngressURL = ""
 			}
 			err := NewToolHandler(cfg, nil).ArmScheduleTick(context.Background(), model.ScheduleTypeOneShot, tc.id, due)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ArmScheduleTick err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ArmScheduleTick")
+			} else {
+				require.NoError(t, err, "ArmScheduleTick")
 			}
 			want := []string(nil)
 			if tc.wantRequest != "" {
 				want = []string{tc.wantRequest}
 			}
-			if strings.Join(got, "|") != strings.Join(want, "|") {
-				t.Errorf("requests = %v, want %v", got, want)
-			}
+			assert.Equal(t, strings.Join(want, "|"), strings.Join(got, "|"), "requests")
 		})
 	}
 }

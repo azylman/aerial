@@ -1,7 +1,6 @@
 package model
 
 import (
-	"fmt"
 	"strings"
 	"time"
 	// tzdata embeds the IANA timezone database so time.LoadLocation resolves
@@ -9,6 +8,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/robfig/cron/v3"
+	"github.com/samber/oops"
 )
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
@@ -17,15 +17,15 @@ var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month 
 func CalculateNextCronRun(cronExpr, timezone string, from time.Time) (time.Time, error) {
 	sched, err := cronParser.Parse(cronExpr)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid cron expression %q: %w", cronExpr, err)
+		return time.Time{}, oops.In(errDomain).Wrapf(err, "invalid cron expression %q", cronExpr)
 	}
 	tzTrimmed := strings.TrimSpace(timezone)
 	if tzTrimmed == "" {
-		return time.Time{}, fmt.Errorf("timezone cannot be empty")
+		return time.Time{}, oops.In(errDomain).Errorf("timezone cannot be empty")
 	}
 	loc, err := time.LoadLocation(tzTrimmed)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid timezone %q: %w", tzTrimmed, err)
+		return time.Time{}, oops.In(errDomain).Wrapf(err, "invalid timezone %q", tzTrimmed)
 	}
 	return sched.Next(from.In(loc)).UTC(), nil
 }

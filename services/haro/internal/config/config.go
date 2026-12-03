@@ -1,10 +1,10 @@
 package config
 
 import (
-	"fmt"
 	"os"
 	"strings"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -13,6 +13,8 @@ import (
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/pkg/strutil"
 )
+
+const errDomain = "haro.config"
 
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/haro.yaml"
@@ -58,7 +60,7 @@ type Config struct {
 func LoadConfig(path string) (*Config, error) {
 	dbURL, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	return LoadConfigFile(path, dbURL)
 }
@@ -68,11 +70,11 @@ func LoadConfig(path string) (*Config, error) {
 func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
-		return nil, fmt.Errorf("config: path cannot be empty")
+		return nil, oops.In(errDomain).Errorf("config: path cannot be empty")
 	}
 	data, err := os.ReadFile(cleanPath)
 	if err != nil {
-		return nil, fmt.Errorf("config: failed to read %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 
 	var ycfg struct {
@@ -91,17 +93,17 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		Auth                k8sauth.Config `yaml:"auth"`
 	}
 	if unmarshalErr := yaml.Unmarshal(data, &ycfg); unmarshalErr != nil {
-		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, unmarshalErr)
+		return nil, oops.In(errDomain).Wrapf(unmarshalErr, "config: failed to parse YAML from %s", cleanPath)
 	}
 
 	port := strings.TrimSpace(ycfg.Port)
 	if port == "" {
-		return nil, fmt.Errorf("config: port is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
 
 	tz := strings.TrimSpace(ycfg.Timezone)
 	if tz == "" {
-		return nil, fmt.Errorf("config: timezone is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: timezone is required in %s", cleanPath)
 	}
 
 	cleanDB := strings.TrimSpace(dbURL)
@@ -109,11 +111,11 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 		var dsnErr error
 		cleanDB, dsnErr = pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 		if dsnErr != nil {
-			return nil, fmt.Errorf("config: %w", dsnErr)
+			return nil, oops.In(errDomain).Wrapf(dsnErr, "config")
 		}
 	}
 	if cleanDB == "" {
-		return nil, fmt.Errorf("config: database connection string is required")
+		return nil, oops.In(errDomain).Errorf("config: database connection string is required")
 	}
 
 	eriURL := os.Getenv("ERI_URL")
@@ -122,7 +124,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	}
 	eriURL = strings.TrimSpace(eriURL)
 	if eriURL == "" {
-		return nil, fmt.Errorf("config: eri_url is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
 	eriURL = strings.TrimRight(eriURL, "/")
 
@@ -132,7 +134,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	}
 	vanadisURL = strings.TrimSpace(vanadisURL)
 	if vanadisURL == "" {
-		return nil, fmt.Errorf("config: vanadis_url is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: vanadis_url is required in %s", cleanPath)
 	}
 	vanadisURL = strings.TrimRight(vanadisURL, "/")
 
@@ -145,7 +147,7 @@ func LoadConfigFile(path string, dbURL string) (*Config, error) {
 	agentName := resolveEnvOrDefault("AGENT_NAME", ycfg.AgentName, "aerial")
 	authCfg := ycfg.Auth
 	if err := k8sauth.ApplyEnvOverride(&authCfg, os.Getenv); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 
 	cfg := &Config{

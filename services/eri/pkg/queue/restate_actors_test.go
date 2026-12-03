@@ -87,4 +87,30 @@ func TestDeriveDeterministicIDs(t *testing.T) {
 
 	assert.NotEmpty(t, deriveDeterministicMessageID(nil, "th-1"))
 	assert.NotEmpty(t, deriveDeterministicDispatchID(nil, "sess-1"))
+
+	mc, state := setupActorMockContext(t, "thread-key", "")
+	require.NotNil(t, state)
+	ctx := restate.WithMockContext(mc)
+
+	firstMessage := deriveDeterministicMessageID(ctx, "th-1")
+	require.NotEmpty(t, firstMessage)
+	assert.Equal(t, firstMessage, deriveDeterministicMessageID(ctx, "th-1"))
+
+	otherThread := deriveDeterministicMessageID(ctx, "th-2")
+	require.NotEmpty(t, otherThread)
+	assert.NotEqual(t, firstMessage, otherThread)
+
+	firstDispatch := deriveDeterministicDispatchID(ctx, "sess-1")
+	require.NotEmpty(t, firstDispatch)
+	assert.Equal(t, firstDispatch, deriveDeterministicDispatchID(ctx, "sess-1"))
+
+	otherSession := deriveDeterministicDispatchID(ctx, "sess-2")
+	require.NotEmpty(t, otherSession)
+	assert.NotEqual(t, firstDispatch, otherSession)
+
+	assert.NotEqual(t, firstMessage, deriveDeterministicDispatchID(ctx, "th-1"))
+
+	otherReq := mocks.NewMockContext(t)
+	otherReq.On("Request").Return(&restate.Request{ID: "inv-turn-456"}).Maybe()
+	assert.NotEqual(t, firstMessage, deriveDeterministicMessageID(restate.WithMockContext(otherReq), "th-1"))
 }

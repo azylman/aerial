@@ -11,6 +11,8 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatetest"
@@ -39,24 +41,20 @@ func verifyEventWatchOutcome(ctx context.Context, t *testing.T, db *sql.DB, tc e
 	t.Helper()
 	if !tc.nilDispatcher && disp != nil {
 		fDisp, ok := disp.(*fakeDispatcher)
-		if !ok {
-			t.Fatal("expected *fakeDispatcher")
-		}
-		if tc.wantDispatched && len(fDisp.dispatched) == 0 {
-			t.Error("expected prompt dispatch, got none")
-		}
-		if !tc.wantDispatched && len(fDisp.dispatched) > 0 {
-			t.Errorf("expected no prompt dispatch, got %d", len(fDisp.dispatched))
+		require.True(t, ok, "expected *fakeDispatcher")
+		if tc.wantDispatched {
+			assert.NotEmpty(t, fDisp.dispatched, "expected prompt dispatch, got none")
+		} else {
+			assert.Empty(t, fDisp.dispatched, "expected no prompt dispatch")
 		}
 	}
 
 	if tc.seedTrigger {
 		_, getErr := store.GetEventTrigger(ctx, db, triggerID)
-		if tc.wantDeleted && getErr == nil {
-			t.Error("expected trigger to be deleted, still found")
-		}
-		if !tc.wantDeleted && getErr != nil {
-			t.Errorf("expected trigger to exist, got err: %v", getErr)
+		if tc.wantDeleted {
+			assert.Error(t, getErr, "expected trigger to be deleted, still found")
+		} else {
+			assert.NoError(t, getErr, "expected trigger to exist")
 		}
 	}
 }
@@ -70,7 +68,7 @@ func seedEventWatchTriggerForTest(ctx context.Context, t *testing.T, db *sql.DB,
 	if !tc.seedTrigger {
 		return
 	}
-	if err := store.InsertEventTrigger(ctx, db, model.EventTrigger{
+	require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
 		ID:         triggerID,
 		ChannelID:  "100000000000000001",
 		Source:     "flux",
@@ -78,14 +76,11 @@ func seedEventWatchTriggerForTest(ctx context.Context, t *testing.T, db *sql.DB,
 		EventType:  "sync_success",
 		Prompt:     "Deploy finished",
 		Persistent: tc.persistent,
-	}); err != nil {
-		t.Fatalf("InsertEventTrigger failed: %v", err)
-	}
+	}), "InsertEventTrigger failed")
 	if tc.preConsume {
 		consumed, cErr := store.ConsumeEventTrigger(ctx, db, triggerID, now)
-		if cErr != nil || !consumed {
-			t.Fatalf("ConsumeEventTrigger setup failed: consumed=%v, err=%v", consumed, cErr)
-		}
+		require.NoError(t, cErr, "ConsumeEventTrigger setup failed")
+		require.True(t, consumed, "ConsumeEventTrigger setup failed: consumed=false")
 	}
 }
 
@@ -193,19 +188,14 @@ func TestHaroEventWatch_Fire(t *testing.T) {
 				EventID:       "ev-1",
 			})
 
-			if tc.wantErr && err == nil {
-				t.Fatal("expected error, got nil")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got := restatetest.TerminalCode(err); got != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d (err %v)", got, tc.wantCode, err)
-			}
+			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err), "terminal code (err %v)", err)
 
-			if got := h.ClearedAll(); got != tc.wantCleared {
-				t.Errorf("state cleared = %v, want %v", got, tc.wantCleared)
-			}
+			assert.Equal(t, tc.wantCleared, h.ClearedAll())
 			verifyEventWatchOutcome(ctx, t, db, tc, triggerID, disp)
 		})
 	}
@@ -231,7 +221,7 @@ func seedExternalEventTriggersForTest(ctx context.Context, t *testing.T, db *sql
 		return
 	}
 	if tc.seedTrigger {
-		if err := store.InsertEventTrigger(ctx, db, model.EventTrigger{
+		require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
 			ID:        "trig-ext-" + tc.name,
 			ChannelID: "100000000000000001",
 			Source:    tc.source,
@@ -239,12 +229,10 @@ func seedExternalEventTriggersForTest(ctx context.Context, t *testing.T, db *sql
 			EventType: "sync_success",
 			Prompt:    "Prompt",
 			CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("InsertEventTrigger failed: %v", err)
-		}
+		}), "InsertEventTrigger failed")
 	}
 	for i := range tc.triggerCount {
-		if err := store.InsertEventTrigger(ctx, db, model.EventTrigger{
+		require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
 			ID:        fmt.Sprintf("trig-ext-%s-%d", tc.name, i),
 			ChannelID: "100000000000000001",
 			Source:    tc.source,
@@ -252,9 +240,7 @@ func seedExternalEventTriggersForTest(ctx context.Context, t *testing.T, db *sql
 			EventType: "sync_success",
 			Prompt:    "Prompt",
 			CreatedAt: now,
-		}); err != nil {
-			t.Fatalf("InsertEventTrigger failed: %v", err)
-		}
+		}), "InsertEventTrigger failed")
 	}
 }
 
@@ -330,17 +316,16 @@ func TestHandleExternalEvent(t *testing.T) {
 				ingressURL = ""
 			}
 			err := HandleExternalEvent(ctx, db, ingressURL, ev, srv.Client())
-			if tc.wantErr && err == nil {
-				t.Fatal("expected error, got nil")
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if tc.triggerCount > 0 {
+				assert.Equal(t, tc.triggerCount, called, "called")
 			}
-			if tc.triggerCount > 0 && called != tc.triggerCount {
-				t.Errorf("called = %d, want %d", called, tc.triggerCount)
-			}
-			if tc.wantRequest != "" && lastRequest != tc.wantRequest {
-				t.Errorf("ingress request = %q, want %q", lastRequest, tc.wantRequest)
+			if tc.wantRequest != "" {
+				assert.Equal(t, tc.wantRequest, lastRequest, "ingress request")
 			}
 		})
 	}

@@ -17,5 +17,9 @@ go_test(
     name = "testutil_test",
     srcs = ["testutil_test.go"],
     embed = [":testutil"],
-    deps = ["//pkg/pgtest"],
+    deps = [
+        "//pkg/pgtest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

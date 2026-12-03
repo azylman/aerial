@@ -3,13 +3,14 @@ package store_test
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"os"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/prospera/internal/model"
@@ -25,11 +26,10 @@ func TestMain(m *testing.M) {
 // (callback_of_call_id, related_call_id) can reference.
 func seedEndedCall(t *testing.T, db *sql.DB, callID string) {
 	t.Helper()
-	if _, err := db.ExecContext(context.Background(),
+	_, err := db.ExecContext(context.Background(),
 		`INSERT INTO voice_calls (call_id, direction, state, from_number, to_number, ended_at)
-		VALUES ($1, 'outbound', 'completed', '+15105550100', '+15105550198', NOW())`, callID); err != nil {
-		t.Fatalf("seed call %s: %v", callID, err)
-	}
+		VALUES ($1, 'outbound', 'completed', '+15105550100', '+15105550198', NOW())`, callID)
+	require.NoError(t, err, "seed call %s", callID)
 }
 
 func TestPGStore_CallLifecycle(t *testing.T) {
@@ -75,141 +75,86 @@ func testLifecycleCreateAndFetch(ctx context.Context, t *testing.T, st *store.PG
 		UpdatedAt:         now,
 	}
 
-	if err := st.CreateOutboundCall(ctx, call, 5); err != nil {
-		t.Fatalf("CreateOutboundCall() error = %v", err)
-	}
+	require.NoError(t, st.CreateOutboundCall(ctx, call, 5), "CreateOutboundCall()")
 
 	fetched, err := st.GetCall(ctx, "call-123")
-	if err != nil {
-		t.Fatalf("GetCall() error = %v", err)
-	}
-	if fetched.CallID != "call-123" || fetched.State != "initiated" || fetched.Brief.Task != "Test errand" {
-		t.Errorf("GetCall() returned unexpected call: %+v", fetched)
-	}
-	if fetched.CallbackOfCallID != "call-orig" || fetched.DiscordThreadID != "thread-123" {
-		t.Errorf("expected optional fields populated: %+v", fetched)
-	}
+	require.NoError(t, err, "GetCall()")
+	assert.Equal(t, "call-123", fetched.CallID, "GetCall() CallID")
+	assert.Equal(t, "initiated", fetched.State, "GetCall() State")
+	assert.Equal(t, "Test errand", fetched.Brief.Task, "GetCall() Brief.Task")
+	assert.Equal(t, "call-orig", fetched.CallbackOfCallID, "expected optional fields populated")
+	assert.Equal(t, "thread-123", fetched.DiscordThreadID, "expected optional fields populated")
 
 	// Non-existent call
 	_, err = st.GetCall(ctx, "non-existent")
-	if !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("GetCall(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	assert.ErrorIs(t, err, store.ErrCallNotFound, "GetCall(non-existent)")
 }
 
 func testLifecycleBindProviderSID(ctx context.Context, t *testing.T, st *store.PGStore) {
 	t.Helper()
-	if err := st.BindProviderCallSID(ctx, "call-123", "CA111222333"); err != nil {
-		t.Fatalf("BindProviderCallSID() error = %v", err)
-	}
-	if err := st.BindProviderCallSID(ctx, "non-existent", "CA999"); !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("BindProviderCallSID(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	require.NoError(t, st.BindProviderCallSID(ctx, "call-123", "CA111222333"), "BindProviderCallSID()")
+	assert.ErrorIs(t, st.BindProviderCallSID(ctx, "non-existent", "CA999"), store.ErrCallNotFound, "BindProviderCallSID(non-existent)")
 
 	fetchedBySID, err := st.GetCallByProviderSID(ctx, "CA111222333")
-	if err != nil {
-		t.Fatalf("GetCallByProviderSID() error = %v", err)
-	}
-	if fetchedBySID.CallID != "call-123" {
-		t.Errorf("GetCallByProviderSID() CallID = %q, want call-123", fetchedBySID.CallID)
-	}
+	require.NoError(t, err, "GetCallByProviderSID()")
+	assert.Equal(t, "call-123", fetchedBySID.CallID, "GetCallByProviderSID() CallID")
 
 	_, err = st.GetCallByProviderSID(ctx, "CA_nonexistent")
-	if !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("GetCallByProviderSID(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	assert.ErrorIs(t, err, store.ErrCallNotFound, "GetCallByProviderSID(non-existent)")
 }
 
 func testLifecycleUpdateStateAndTurns(ctx context.Context, t *testing.T, st *store.PGStore) {
 	t.Helper()
-	if err := st.UpdateCallState(ctx, "call-123", "ringing", "", ""); err != nil {
-		t.Fatalf("UpdateCallState(ringing) error = %v", err)
-	}
+	require.NoError(t, st.UpdateCallState(ctx, "call-123", "ringing", "", ""), "UpdateCallState(ringing)")
 
-	if err := st.UpdateCallState(ctx, "call-123", "in-progress", "", "human"); err != nil {
-		t.Fatalf("UpdateCallState(in-progress) error = %v", err)
-	}
+	require.NoError(t, st.UpdateCallState(ctx, "call-123", "in-progress", "", "human"), "UpdateCallState(in-progress)")
 	updatedCall, getErr := st.GetCall(ctx, "call-123")
-	if getErr != nil {
-		t.Fatalf("GetCall(call-123) error = %v", getErr)
-	}
-	if updatedCall.State != "in-progress" || updatedCall.AnsweredBy != "human" || updatedCall.AnsweredAt == nil {
-		t.Errorf("expected in-progress call with answered_by=human, got: %+v", updatedCall)
-	}
+	require.NoError(t, getErr, "GetCall(call-123)")
+	assert.Equal(t, "in-progress", updatedCall.State, "updated call State")
+	assert.Equal(t, "human", updatedCall.AnsweredBy, "updated call AnsweredBy")
+	assert.NotNil(t, updatedCall.AnsweredAt, "updated call AnsweredAt")
 
 	turn1 := model.TranscriptTurn{Role: "model", Text: "Hello, this is Prospera", Timestamp: time.Now().UTC()}
 	turn2 := model.TranscriptTurn{Role: "user", Text: "Hi, how can I help?", Timestamp: time.Now().UTC()}
-	if err := st.AppendTranscriptTurn(ctx, "call-123", turn1); err != nil {
-		t.Fatalf("AppendTranscriptTurn(turn1) error = %v", err)
-	}
-	if err := st.AppendTranscriptTurn(ctx, "call-123", turn2); err != nil {
-		t.Fatalf("AppendTranscriptTurn(turn2) error = %v", err)
-	}
-	if err := st.AppendTranscriptTurn(ctx, "non-existent", turn1); !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("AppendTranscriptTurn(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	require.NoError(t, st.AppendTranscriptTurn(ctx, "call-123", turn1), "AppendTranscriptTurn(turn1)")
+	require.NoError(t, st.AppendTranscriptTurn(ctx, "call-123", turn2), "AppendTranscriptTurn(turn2)")
+	assert.ErrorIs(t, st.AppendTranscriptTurn(ctx, "non-existent", turn1), store.ErrCallNotFound, "AppendTranscriptTurn(non-existent)")
 
 	withTurns, getErr := st.GetCall(ctx, "call-123")
-	if getErr != nil {
-		t.Fatalf("GetCall(call-123) error = %v", getErr)
-	}
-	if len(withTurns.Transcript) < 2 {
-		t.Errorf("unexpected transcript turns: %+v", withTurns.Transcript)
-	}
+	require.NoError(t, getErr, "GetCall(call-123)")
+	assert.GreaterOrEqual(t, len(withTurns.Transcript), 2, "unexpected transcript turns: %+v", withTurns.Transcript)
 
 	advanced, err := st.AdvanceLiveTranscriptCursor(ctx, "call-123", 0, 2)
-	if err != nil || !advanced {
-		t.Fatalf("AdvanceLiveTranscriptCursor(0 -> 2) err = %v, advanced = %v", err, advanced)
-	}
+	require.NoError(t, err, "AdvanceLiveTranscriptCursor(0 -> 2)")
+	require.True(t, advanced, "AdvanceLiveTranscriptCursor(0 -> 2)")
 	staleAdvance, err := st.AdvanceLiveTranscriptCursor(ctx, "call-123", 0, 3)
-	if err != nil || staleAdvance {
-		t.Fatalf("stale AdvanceLiveTranscriptCursor should return false, got advanced=%v, err=%v", staleAdvance, err)
-	}
+	require.NoError(t, err, "stale AdvanceLiveTranscriptCursor")
+	require.False(t, staleAdvance, "stale AdvanceLiveTranscriptCursor should return false")
 }
 
 func testLifecycleInstructionsAndCompletion(ctx context.Context, t *testing.T, st *store.PGStore) {
 	t.Helper()
 	instr := model.OwnerInstruction{Instruction: "Ask about reservations", Mode: "guidance", CreatedAt: time.Now().UTC()}
-	if err := st.AppendOwnerInstruction(ctx, "call-123", instr); err != nil {
-		t.Fatalf("AppendOwnerInstruction() error = %v", err)
-	}
-	if err := st.AppendOwnerInstruction(ctx, "non-existent", instr); !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("AppendOwnerInstruction(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	require.NoError(t, st.AppendOwnerInstruction(ctx, "call-123", instr), "AppendOwnerInstruction()")
+	assert.ErrorIs(t, st.AppendOwnerInstruction(ctx, "non-existent", instr), store.ErrCallNotFound, "AppendOwnerInstruction(non-existent)")
 
-	if err := st.SetVoicemailRecording(ctx, "call-123", "https://api.twilio.com/recordings/RE123"); err != nil {
-		t.Fatalf("SetVoicemailRecording() error = %v", err)
-	}
-	if err := st.SetVoicemailRecording(ctx, "non-existent", "https://url"); !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("SetVoicemailRecording(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	require.NoError(t, st.SetVoicemailRecording(ctx, "call-123", "https://api.twilio.com/recordings/RE123"), "SetVoicemailRecording()")
+	assert.ErrorIs(t, st.SetVoicemailRecording(ctx, "non-existent", "https://url"), store.ErrCallNotFound, "SetVoicemailRecording(non-existent)")
 
-	if err := st.UpdateCallState(ctx, "call-123", "failed", "network_error", ""); err != nil {
-		t.Fatalf("UpdateCallState(failed) error = %v", err)
-	}
+	require.NoError(t, st.UpdateCallState(ctx, "call-123", "failed", "network_error", ""), "UpdateCallState(failed)")
 
-	if err := st.UpdateCallState(ctx, "call-123", "completed", "completed_normally", ""); err != nil {
-		t.Fatalf("UpdateCallState(completed) error = %v", err)
-	}
-	if err := st.UpdateCallState(ctx, "non-existent", "completed", "", ""); !errors.Is(err, store.ErrCallNotFound) {
-		t.Errorf("UpdateCallState(non-existent) err = %v, want ErrCallNotFound", err)
-	}
+	require.NoError(t, st.UpdateCallState(ctx, "call-123", "completed", "completed_normally", ""), "UpdateCallState(completed)")
+	assert.ErrorIs(t, st.UpdateCallState(ctx, "non-existent", "completed", "", ""), store.ErrCallNotFound, "UpdateCallState(non-existent)")
 
 	endedCall, getErr := st.GetCall(ctx, "call-123")
-	if getErr != nil {
-		t.Fatalf("GetCall(call-123) error = %v", getErr)
-	}
-	if endedCall.State != "completed" || endedCall.EndedAt == nil || endedCall.VoicemailRecordingURL != "https://api.twilio.com/recordings/RE123" {
-		t.Errorf("unexpected ended call: %+v", endedCall)
-	}
+	require.NoError(t, getErr, "GetCall(call-123)")
+	assert.Equal(t, "completed", endedCall.State, "ended call State")
+	assert.NotNil(t, endedCall.EndedAt, "ended call EndedAt")
+	assert.Equal(t, "https://api.twilio.com/recordings/RE123", endedCall.VoicemailRecordingURL, "ended call VoicemailRecordingURL")
 
 	list, err := st.ListCalls(ctx, 0)
-	if err != nil {
-		t.Fatalf("ListCalls() error = %v", err)
-	}
-	if len(list) != 2 {
-		t.Errorf("len(list) = %d, want 2 (call-123 and its seeded call-orig)", len(list))
-	}
+	require.NoError(t, err, "ListCalls()")
+	assert.Len(t, list, 2, "call-123 and its seeded call-orig")
 }
 
 func TestPGStore_DefaultTimestampsAndEmptySlices(t *testing.T) {
@@ -225,20 +170,13 @@ func TestPGStore_DefaultTimestampsAndEmptySlices(t *testing.T) {
 		ToNumber:   "+15105550199",
 	}
 
-	if err := st.CreateInboundCall(ctx, call); err != nil {
-		t.Fatalf("CreateInboundCall() error = %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, call), "CreateInboundCall()")
 
 	fetched, err := st.GetCall(ctx, "call-zero-times")
-	if err != nil {
-		t.Fatalf("GetCall() error = %v", err)
-	}
-	if fetched.StartedAt.IsZero() || fetched.UpdatedAt.IsZero() {
-		t.Errorf("expected non-zero default timestamps: %+v", fetched)
-	}
-	if fetched.ReportStatus != "pending" {
-		t.Errorf("expected default report_status='pending', got %q", fetched.ReportStatus)
-	}
+	require.NoError(t, err, "GetCall()")
+	assert.False(t, fetched.StartedAt.IsZero(), "expected non-zero default StartedAt")
+	assert.False(t, fetched.UpdatedAt.IsZero(), "expected non-zero default UpdatedAt")
+	assert.Equal(t, "pending", fetched.ReportStatus, "expected default report_status")
 }
 
 func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
@@ -255,9 +193,7 @@ func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	if err := st.CreateOutboundCall(ctx, call1, 1); err != nil {
-		t.Fatalf("first CreateOutboundCall failed: %v", err)
-	}
+	require.NoError(t, st.CreateOutboundCall(ctx, call1, 1), "first CreateOutboundCall")
 
 	call2 := model.VoiceCall{
 		CallID:     "call-out-2",
@@ -268,9 +204,7 @@ func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	if err := st.CreateOutboundCall(ctx, call2, 1); !errors.Is(err, store.ErrMaxConcurrentCalls) {
-		t.Errorf("CreateOutboundCall over limit err = %v, want ErrMaxConcurrentCalls", err)
-	}
+	assert.ErrorIs(t, st.CreateOutboundCall(ctx, call2, 1), store.ErrMaxConcurrentCalls, "CreateOutboundCall over limit")
 
 	callDup := model.VoiceCall{
 		CallID:     "call-out-dup",
@@ -281,9 +215,7 @@ func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	if err := st.CreateOutboundCall(ctx, callDup, 10); !errors.Is(err, store.ErrDuplicateActiveDest) {
-		t.Errorf("CreateOutboundCall duplicate dest err = %v, want ErrDuplicateActiveDest", err)
-	}
+	assert.ErrorIs(t, st.CreateOutboundCall(ctx, callDup, 10), store.ErrDuplicateActiveDest, "CreateOutboundCall duplicate dest")
 
 	inbound := model.VoiceCall{
 		CallID:     "call-in-1",
@@ -294,13 +226,9 @@ func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	if err := st.CreateInboundCall(ctx, inbound); err != nil {
-		t.Fatalf("CreateInboundCall failed: %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, inbound), "CreateInboundCall")
 
-	if err := st.UpdateCallState(ctx, "call-out-1", "completed", "done", ""); err != nil {
-		t.Fatalf("UpdateCallState failed: %v", err)
-	}
+	require.NoError(t, st.UpdateCallState(ctx, "call-out-1", "completed", "done", ""), "UpdateCallState")
 	callNew := model.VoiceCall{
 		CallID:     "call-out-3",
 		Direction:  "outbound",
@@ -310,9 +238,7 @@ func TestPGStore_ConcurrencyAndDuplicates(t *testing.T) {
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
 	}
-	if err := st.CreateOutboundCall(ctx, callNew, 5); err != nil {
-		t.Fatalf("CreateOutboundCall after completion failed: %v", err)
-	}
+	require.NoError(t, st.CreateOutboundCall(ctx, callNew, 5), "CreateOutboundCall after completion")
 }
 
 func TestPGStore_FindRecentOutboundCall(t *testing.T) {
@@ -341,36 +267,22 @@ func TestPGStore_FindRecentOutboundCall(t *testing.T) {
 		UpdatedAt:  now.Add(-240 * time.Hour),
 	}
 
-	if err := st.CreateInboundCall(ctx, c1); err != nil {
-		t.Fatalf("CreateInboundCall(c1) error = %v", err)
-	}
-	if err := st.CreateInboundCall(ctx, c2); err != nil {
-		t.Fatalf("CreateInboundCall(c2) error = %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, c1), "CreateInboundCall(c1)")
+	require.NoError(t, st.CreateInboundCall(ctx, c2), "CreateInboundCall(c2)")
 
 	found, err := st.FindRecentOutboundCall(ctx, "+15105550111", 168*time.Hour)
-	if err != nil {
-		t.Fatalf("FindRecentOutboundCall error = %v", err)
-	}
-	if found == nil || found.CallID != "recent-call" {
-		t.Errorf("expected recent-call, got %+v", found)
+	require.NoError(t, err, "FindRecentOutboundCall")
+	if assert.NotNil(t, found, "expected recent-call") {
+		assert.Equal(t, "recent-call", found.CallID)
 	}
 
 	notFound, err := st.FindRecentOutboundCall(ctx, "+15105550222", 168*time.Hour)
-	if err != nil {
-		t.Fatalf("FindRecentOutboundCall error = %v", err)
-	}
-	if notFound != nil {
-		t.Errorf("expected nil for 10-day old call, got %+v", notFound)
-	}
+	require.NoError(t, err, "FindRecentOutboundCall")
+	assert.Nil(t, notFound, "expected nil for 10-day old call")
 
 	unknown, err := st.FindRecentOutboundCall(ctx, "+15105550999", 168*time.Hour)
-	if err != nil {
-		t.Fatalf("FindRecentOutboundCall error = %v", err)
-	}
-	if unknown != nil {
-		t.Errorf("expected nil for unknown number, got %+v", unknown)
-	}
+	require.NoError(t, err, "FindRecentOutboundCall")
+	assert.Nil(t, unknown, "expected nil for unknown number")
 }
 
 func TestPGStore_TransitionReportStatus(t *testing.T) {
@@ -388,14 +300,11 @@ func TestPGStore_TransitionReportStatus(t *testing.T) {
 		StartedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
 	}
-	if err := st.CreateInboundCall(ctx, call); err != nil {
-		t.Fatalf("CreateInboundCall(call) error = %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, call), "CreateInboundCall(call)")
 
 	ok, transErr := st.TransitionReportStatus(ctx, "call-status-test", []string{"pending"}, "processing", "")
-	if transErr != nil || !ok {
-		t.Fatalf("TransitionReportStatus(pending -> processing) ok=%v, err=%v", ok, transErr)
-	}
+	require.NoError(t, transErr, "TransitionReportStatus(pending -> processing)")
+	require.True(t, ok, "TransitionReportStatus(pending -> processing)")
 
 	callVM := model.VoiceCall{
 		CallID:       "call-vm-test",
@@ -407,26 +316,19 @@ func TestPGStore_TransitionReportStatus(t *testing.T) {
 		StartedAt:    time.Now().UTC(),
 		UpdatedAt:    time.Now().UTC(),
 	}
-	if err := st.CreateInboundCall(ctx, callVM); err != nil {
-		t.Fatalf("CreateInboundCall(callVM) error = %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, callVM), "CreateInboundCall(callVM)")
 
 	blocked, transErr := st.TransitionReportStatus(ctx, "call-vm-test", []string{"pending"}, "processing", "")
-	if transErr != nil || blocked {
-		t.Fatalf("expected blocked transition when awaiting_recording, got ok=%v, err=%v", blocked, transErr)
-	}
+	require.NoError(t, transErr, "blocked TransitionReportStatus")
+	require.False(t, blocked, "expected blocked transition when awaiting_recording")
 
 	uncondOk, transErr := st.TransitionReportStatus(ctx, "call-vm-test", nil, "delivered", "voicemail received")
-	if transErr != nil || !uncondOk {
-		t.Fatalf("unconditional transition failed: ok=%v, err=%v", uncondOk, transErr)
-	}
+	require.NoError(t, transErr, "unconditional transition")
+	require.True(t, uncondOk, "unconditional transition")
 	vmCall, getErr := st.GetCall(ctx, "call-vm-test")
-	if getErr != nil {
-		t.Fatalf("GetCall(call-vm-test) error = %v", getErr)
-	}
-	if vmCall.ReportStatus != "delivered" || vmCall.ReportSummary != "voicemail received" {
-		t.Errorf("unexpected call after unconditional transition: %+v", vmCall)
-	}
+	require.NoError(t, getErr, "GetCall(call-vm-test)")
+	assert.Equal(t, "delivered", vmCall.ReportStatus, "ReportStatus after unconditional transition")
+	assert.Equal(t, "voicemail received", vmCall.ReportSummary, "ReportSummary after unconditional transition")
 }
 
 func TestPGStore_ListUnfinishedReportCalls(t *testing.T) {
@@ -438,12 +340,8 @@ func TestPGStore_ListUnfinishedReportCalls(t *testing.T) {
 
 	// Initial empty check
 	calls, listErr := st.ListUnfinishedReportCalls(ctx, 0)
-	if listErr != nil {
-		t.Fatalf("ListUnfinishedReportCalls() initial error = %v", listErr)
-	}
-	if len(calls) != 0 {
-		t.Fatalf("expected 0 calls, got %d", len(calls))
-	}
+	require.NoError(t, listErr, "ListUnfinishedReportCalls() initial")
+	require.Empty(t, calls)
 
 	ended := now
 	cPending := model.VoiceCall{
@@ -491,27 +389,18 @@ func TestPGStore_ListUnfinishedReportCalls(t *testing.T) {
 	}
 
 	for _, c := range []model.VoiceCall{cPending, cProcessing, cDelivered, cActive} {
-		if err := st.CreateInboundCall(ctx, c); err != nil {
-			t.Fatalf("CreateInboundCall(%s) error = %v", c.CallID, err)
-		}
+		require.NoError(t, st.CreateInboundCall(ctx, c), "CreateInboundCall(%s)", c.CallID)
 	}
 
 	calls, listErr = st.ListUnfinishedReportCalls(ctx, 10)
-	if listErr != nil {
-		t.Fatalf("ListUnfinishedReportCalls() error = %v", listErr)
-	}
-	if len(calls) != 2 {
-		t.Fatalf("expected 2 unfinished calls, got %d", len(calls))
-	}
-	if calls[0].CallID != "call-pending" || calls[1].CallID != "call-processing" {
-		t.Fatalf("unexpected calls order: %s, %s", calls[0].CallID, calls[1].CallID)
-	}
+	require.NoError(t, listErr, "ListUnfinishedReportCalls()")
+	require.Len(t, calls, 2, "unfinished calls")
+	require.Equal(t, []string{"call-pending", "call-processing"}, []string{calls[0].CallID, calls[1].CallID}, "calls order")
 
 	// Limit test
 	limited, limitErr := st.ListUnfinishedReportCalls(ctx, 1)
-	if limitErr != nil || len(limited) != 1 {
-		t.Fatalf("ListUnfinishedReportCalls(limit=1) len=%d, err=%v", len(limited), limitErr)
-	}
+	require.NoError(t, limitErr, "ListUnfinishedReportCalls(limit=1)")
+	require.Len(t, limited, 1, "ListUnfinishedReportCalls(limit=1)")
 }
 
 func TestPGStore_ReconcileOrphanedCalls(t *testing.T) {
@@ -574,9 +463,7 @@ func TestPGStore_ReconcileOrphanedCalls(t *testing.T) {
 	}
 
 	for _, c := range []model.VoiceCall{c1, c2, c3, cErr, c4} {
-		if err := st.CreateInboundCall(ctx, c); err != nil {
-			t.Fatalf("CreateInboundCall(%s) error = %v", c.CallID, err)
-		}
+		require.NoError(t, st.CreateInboundCall(ctx, c), "CreateInboundCall(%s)", c.CallID)
 	}
 
 	checkActive := func(_ context.Context, providerSID string) (bool, error) {
@@ -590,36 +477,24 @@ func TestPGStore_ReconcileOrphanedCalls(t *testing.T) {
 	}
 
 	reconciled, err := st.ReconcileOrphanedCalls(ctx, checkActive)
-	if err != nil {
-		t.Fatalf("ReconcileOrphanedCalls error = %v", err)
-	}
-	if reconciled != 2 {
-		t.Errorf("reconciled = %d, want 2", reconciled)
-	}
+	require.NoError(t, err, "ReconcileOrphanedCalls")
+	assert.Equal(t, 2, reconciled, "reconciled")
 
 	rec1, err := st.GetCall(ctx, "orphan-no-sid")
-	if err != nil {
-		t.Fatalf("GetCall(orphan-no-sid) error = %v", err)
-	}
-	if rec1.State != "failed" || rec1.EndReason != "orphan_no_provider_sid" || rec1.EndedAt == nil {
-		t.Errorf("unexpected reconciled c1: %+v", rec1)
-	}
+	require.NoError(t, err, "GetCall(orphan-no-sid)")
+	assert.Equal(t, "failed", rec1.State, "reconciled c1 State")
+	assert.Equal(t, "orphan_no_provider_sid", rec1.EndReason, "reconciled c1 EndReason")
+	assert.NotNil(t, rec1.EndedAt, "reconciled c1 EndedAt")
 
 	rec3, err := st.GetCall(ctx, "inactive-call")
-	if err != nil {
-		t.Fatalf("GetCall(inactive-call) error = %v", err)
-	}
-	if rec3.State != "completed" || rec3.EndReason != "reconciled_orphan" || rec3.EndedAt == nil {
-		t.Errorf("unexpected reconciled c3: %+v", rec3)
-	}
+	require.NoError(t, err, "GetCall(inactive-call)")
+	assert.Equal(t, "completed", rec3.State, "reconciled c3 State")
+	assert.Equal(t, "reconciled_orphan", rec3.EndReason, "reconciled c3 EndReason")
+	assert.NotNil(t, rec3.EndedAt, "reconciled c3 EndedAt")
 
 	act2, err := st.GetCall(ctx, "active-call")
-	if err != nil {
-		t.Fatalf("GetCall(active-call) error = %v", err)
-	}
-	if act2.EndedAt != nil {
-		t.Errorf("active call c2 should not be ended: %+v", act2)
-	}
+	require.NoError(t, err, "GetCall(active-call)")
+	assert.Nil(t, act2.EndedAt, "active call c2 should not be ended")
 }
 
 func TestPGStore_VoiceMessages(t *testing.T) {
@@ -639,14 +514,12 @@ func TestPGStore_VoiceMessages(t *testing.T) {
 	}
 
 	inserted, err := st.SaveVoiceMessage(ctx, msg)
-	if err != nil || !inserted {
-		t.Fatalf("SaveVoiceMessage(new) inserted = %v, err = %v", inserted, err)
-	}
+	require.NoError(t, err, "SaveVoiceMessage(new)")
+	require.True(t, inserted, "SaveVoiceMessage(new) inserted")
 
 	dupInserted, err := st.SaveVoiceMessage(ctx, msg)
-	if err != nil || dupInserted {
-		t.Fatalf("SaveVoiceMessage(duplicate) dupInserted = %v, err = %v", dupInserted, err)
-	}
+	require.NoError(t, err, "SaveVoiceMessage(duplicate)")
+	require.False(t, dupInserted, "SaveVoiceMessage(duplicate) dupInserted")
 
 	// Message with empty media and zero created at
 	msgZero := model.VoiceMessage{
@@ -656,47 +529,32 @@ func TestPGStore_VoiceMessages(t *testing.T) {
 		ToNumber:   "+15105550199",
 		Body:       "reminder",
 	}
-	if _, err = st.SaveVoiceMessage(ctx, msgZero); err != nil {
-		t.Fatalf("SaveVoiceMessage(msgZero) error = %v", err)
-	}
+	_, err = st.SaveVoiceMessage(ctx, msgZero)
+	require.NoError(t, err, "SaveVoiceMessage(msgZero)")
 
 	msgs, listErr := st.ListVoiceMessages(ctx, 0)
-	if listErr != nil {
-		t.Fatalf("ListVoiceMessages() error = %v", listErr)
-	}
-	if len(msgs) != 2 {
-		t.Errorf("len(msgs) = %d, want 2", len(msgs))
-	}
+	require.NoError(t, listErr, "ListVoiceMessages()")
+	assert.Len(t, msgs, 2)
 
-	if err := st.MarkVoiceMessageDelivered(ctx, "SM123456"); err != nil {
-		t.Fatalf("MarkVoiceMessageDelivered error = %v", err)
-	}
-	if err := st.MarkVoiceMessageDelivered(ctx, "non-existent"); !errors.Is(err, store.ErrMessageNotFound) {
-		t.Errorf("MarkVoiceMessageDelivered(non-existent) err = %v, want ErrMessageNotFound", err)
-	}
+	require.NoError(t, st.MarkVoiceMessageDelivered(ctx, "SM123456"), "MarkVoiceMessageDelivered")
+	assert.ErrorIs(t, st.MarkVoiceMessageDelivered(ctx, "non-existent"), store.ErrMessageNotFound, "MarkVoiceMessageDelivered(non-existent)")
 
 	msgsAfter, afterErr := st.ListVoiceMessages(ctx, 10)
-	if afterErr != nil {
-		t.Fatalf("ListVoiceMessages error = %v", afterErr)
-	}
+	require.NoError(t, afterErr, "ListVoiceMessages")
 	var foundSM bool
 	for _, m := range msgsAfter {
 		if m.MessageSID == "SM123456" && m.DiscordDelivered {
 			foundSM = true
 		}
 	}
-	if !foundSM {
-		t.Errorf("expected SM123456 to be marked delivered: %+v", msgsAfter)
-	}
+	assert.True(t, foundSM, "expected SM123456 to be marked delivered: %+v", msgsAfter)
 }
 
 func TestPGStore_DatabaseErrors(t *testing.T) {
 	t.Parallel()
 	db := testutil.OpenTestDB(t)
 	st := store.NewPGStore(db)
-	if err := st.Close(); err != nil {
-		t.Fatalf("Close() error = %v", err)
-	}
+	require.NoError(t, st.Close(), "Close()")
 	ctx := context.Background()
 
 	_, getErr := st.GetCall(ctx, "id")
@@ -734,9 +592,7 @@ func TestPGStore_DatabaseErrors(t *testing.T) {
 		{op: "ListVoiceMessages", err: listMsgErr},
 	}
 	for _, r := range results {
-		if r.err == nil || !strings.Contains(r.err.Error(), "sql: database is closed") {
-			t.Errorf("%s on closed handle err = %v, want sql: database is closed", r.op, r.err)
-		}
+		assert.ErrorContains(t, r.err, "sql: database is closed", "%s on closed handle", r.op)
 	}
 }
 
@@ -757,8 +613,10 @@ func TestOpenDB(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, err := store.OpenDB(context.Background(), tc.url)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("OpenDB(%q) err = %v, wantErr = %v", tc.url, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "OpenDB(%q)", tc.url)
+			} else {
+				require.NoError(t, err, "OpenDB(%q)", tc.url)
 			}
 			if db != nil {
 				_ = db.Close()
@@ -782,23 +640,14 @@ func TestPGStore_EmptyJSONDefaults(t *testing.T) {
 		StartedAt:  now,
 		UpdatedAt:  now,
 	}
-	if err := st.CreateInboundCall(ctx, call); err != nil {
-		t.Fatalf("CreateInboundCall() error = %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, call), "CreateInboundCall()")
 
 	fetched, err := st.GetCall(ctx, "call-empty-json")
-	if err != nil {
-		t.Fatalf("GetCall() error = %v", err)
-	}
-	if fetched.OwnerInstructions == nil {
-		t.Errorf("expected non-nil owner instructions, got nil")
-	}
-	if fetched.Transcript == nil {
-		t.Errorf("expected non-nil transcript, got nil")
-	}
-	if len(fetched.OwnerInstructions) != 0 || len(fetched.Transcript) != 0 {
-		t.Errorf("expected empty slices, got %+v / %+v", fetched.OwnerInstructions, fetched.Transcript)
-	}
+	require.NoError(t, err, "GetCall()")
+	assert.NotNil(t, fetched.OwnerInstructions, "expected non-nil owner instructions")
+	assert.NotNil(t, fetched.Transcript, "expected non-nil transcript")
+	assert.Empty(t, fetched.OwnerInstructions, "expected empty owner instructions")
+	assert.Empty(t, fetched.Transcript, "expected empty transcript")
 }
 
 func TestPGStore_SaveVoiceMessage_Concurrent(t *testing.T) {
@@ -821,8 +670,7 @@ func TestPGStore_SaveVoiceMessage_Concurrent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			ins, err := st.SaveVoiceMessage(ctx, concurMsg)
-			if err != nil {
-				t.Errorf("SaveVoiceMessage(concur) error = %v", err)
+			if !assert.NoError(t, err, "SaveVoiceMessage(concur)") {
 				return
 			}
 			if ins {
@@ -831,9 +679,7 @@ func TestPGStore_SaveVoiceMessage_Concurrent(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if insertedCount != 1 {
-		t.Fatalf("expected exactly 1 insert to succeed, got %d", insertedCount)
-	}
+	require.Equal(t, int64(1), insertedCount, "expected exactly 1 insert to succeed")
 }
 
 func TestPGStore_MissingCallErrorsAndFullFields(t *testing.T) {
@@ -861,47 +707,29 @@ func TestPGStore_MissingCallErrorsAndFullFields(t *testing.T) {
 		AnsweredAt:            &now,
 		EndedAt:               &now,
 	}
-	if err := st.CreateInboundCall(ctx, callFull); err != nil {
-		t.Fatalf("CreateInboundCall(callFull) err: %v", err)
-	}
+	require.NoError(t, st.CreateInboundCall(ctx, callFull), "CreateInboundCall(callFull)")
 
 	fetched, err := st.GetCall(ctx, "call-full-fields")
-	if err != nil {
-		t.Fatalf("GetCall err: %v", err)
-	}
-	if fetched.AnsweredBy != "human" || fetched.VoicemailRecordingURL != "https://rec.wav" || fetched.ReportSummary != "summary text" {
-		t.Fatalf("unexpected fetched call fields: %+v", fetched)
-	}
+	require.NoError(t, err, "GetCall")
+	require.Equal(t, "human", fetched.AnsweredBy, "fetched AnsweredBy")
+	require.Equal(t, "https://rec.wav", fetched.VoicemailRecordingURL, "fetched VoicemailRecordingURL")
+	require.Equal(t, "summary text", fetched.ReportSummary, "fetched ReportSummary")
 
 	// Missing call operations
 	missingID := "call-missing-999"
-	if err := st.AppendTranscriptTurn(ctx, missingID, model.TranscriptTurn{Role: "user", Text: "hi"}); !errors.Is(err, store.ErrCallNotFound) {
-		t.Fatalf("AppendTranscriptTurn missing call: %v, want ErrCallNotFound", err)
-	}
-	if err := st.AppendOwnerInstruction(ctx, missingID, model.OwnerInstruction{Instruction: "say hi"}); !errors.Is(err, store.ErrCallNotFound) {
-		t.Fatalf("AppendOwnerInstruction missing call: %v, want ErrCallNotFound", err)
-	}
-	if err := st.SetVoicemailRecording(ctx, missingID, "http://rec"); !errors.Is(err, store.ErrCallNotFound) {
-		t.Fatalf("SetVoicemailRecording missing call: %v, want ErrCallNotFound", err)
-	}
-	if ok, err := st.AdvanceLiveTranscriptCursor(ctx, missingID, 0, 1); err != nil || ok {
-		t.Fatalf("AdvanceLiveTranscriptCursor missing call: ok=%v, err=%v", ok, err)
-	}
-	if err := st.BindProviderCallSID(ctx, missingID, "CA-123"); !errors.Is(err, store.ErrCallNotFound) {
-		t.Fatalf("BindProviderCallSID missing call: %v, want ErrCallNotFound", err)
-	}
-	if err := st.UpdateCallState(ctx, missingID, "completed", "", ""); !errors.Is(err, store.ErrCallNotFound) {
-		t.Fatalf("UpdateCallState missing call: %v, want ErrCallNotFound", err)
-	}
+	require.ErrorIs(t, st.AppendTranscriptTurn(ctx, missingID, model.TranscriptTurn{Role: "user", Text: "hi"}), store.ErrCallNotFound, "AppendTranscriptTurn missing call")
+	require.ErrorIs(t, st.AppendOwnerInstruction(ctx, missingID, model.OwnerInstruction{Instruction: "say hi"}), store.ErrCallNotFound, "AppendOwnerInstruction missing call")
+	require.ErrorIs(t, st.SetVoicemailRecording(ctx, missingID, "http://rec"), store.ErrCallNotFound, "SetVoicemailRecording missing call")
+	ok, err := st.AdvanceLiveTranscriptCursor(ctx, missingID, 0, 1)
+	require.NoError(t, err, "AdvanceLiveTranscriptCursor missing call")
+	require.False(t, ok, "AdvanceLiveTranscriptCursor missing call")
+	require.ErrorIs(t, st.BindProviderCallSID(ctx, missingID, "CA-123"), store.ErrCallNotFound, "BindProviderCallSID missing call")
+	require.ErrorIs(t, st.UpdateCallState(ctx, missingID, "completed", "", ""), store.ErrCallNotFound, "UpdateCallState missing call")
 
-	if err := st.CreateInboundCall(ctx, callFull); err == nil {
-		t.Fatal("expected error inserting duplicate CallID in CreateInboundCall")
-	}
+	require.Error(t, st.CreateInboundCall(ctx, callFull), "expected error inserting duplicate CallID in CreateInboundCall")
 	callFullDupOut := callFull
 	callFullDupOut.ToNumber = "+15105550998"
-	if err := st.CreateOutboundCall(ctx, callFullDupOut, 5); err == nil {
-		t.Fatal("expected error inserting duplicate CallID in CreateOutboundCall")
-	}
+	require.Error(t, st.CreateOutboundCall(ctx, callFullDupOut, 5), "expected error inserting duplicate CallID in CreateOutboundCall")
 }
 
 // TestPGStore_SabotagedCallRows: JSONB only stores valid JSON, so corruption
@@ -931,12 +759,9 @@ func TestPGStore_SabotagedCallRows(t *testing.T) {
 			db := testutil.OpenTestDB(t)
 			st := store.NewPGStore(db)
 			seed := model.VoiceCall{CallID: "corr-1", Direction: "inbound", State: "ringing", FromNumber: "+15105550100", ToNumber: "+15105550199"}
-			if err := st.CreateInboundCall(ctx, seed); err != nil {
-				t.Fatalf("CreateInboundCall() error = %v", err)
-			}
-			if _, err := db.ExecContext(ctx, tc.sabotageSQL); err != nil {
-				t.Fatalf("sabotage %q: %v", tc.sabotageSQL, err)
-			}
+			require.NoError(t, st.CreateInboundCall(ctx, seed), "CreateInboundCall()")
+			_, err := db.ExecContext(ctx, tc.sabotageSQL)
+			require.NoError(t, err, "sabotage %q", tc.sabotageSQL)
 
 			fetched, err := st.GetCall(ctx, "corr-1")
 			assertErrContains(t, "GetCall", err, tc.wantGetErr)
@@ -944,8 +769,9 @@ func TestPGStore_SabotagedCallRows(t *testing.T) {
 			assertErrContains(t, "ListCalls", err, tc.wantListErr)
 			err = st.AppendOwnerInstruction(ctx, "corr-1", model.OwnerInstruction{Instruction: "hi"})
 			assertErrContains(t, "AppendOwnerInstruction", err, tc.wantAppendErr)
-			if tc.wantGetErr == "" && (fetched.Transcript == nil || fetched.OwnerInstructions == nil) {
-				t.Errorf("GetCall() slices = %v / %v, want non-nil", fetched.Transcript, fetched.OwnerInstructions)
+			if tc.wantGetErr == "" {
+				assert.NotNil(t, fetched.Transcript, "GetCall() Transcript")
+				assert.NotNil(t, fetched.OwnerInstructions, "GetCall() OwnerInstructions")
 			}
 		})
 	}
@@ -970,20 +796,19 @@ func TestPGStore_CorruptMessageJSON(t *testing.T) {
 			seedEndedCall(t, db, "corr-1")
 			st := store.NewPGStore(db)
 			msg := model.VoiceMessage{MessageSID: "SM_CORR", Direction: "inbound", FromNumber: "+15105550199", ToNumber: "+15105550100", Body: "corruption probe", RelatedCallID: "corr-1"}
-			if _, err := st.SaveVoiceMessage(ctx, msg); err != nil {
-				t.Fatalf("SaveVoiceMessage() error = %v", err)
-			}
-			if _, err := db.ExecContext(ctx, tc.sabotageSQL); err != nil {
-				t.Fatalf("sabotage %q: %v", tc.sabotageSQL, err)
-			}
+			_, err := st.SaveVoiceMessage(ctx, msg)
+			require.NoError(t, err, "SaveVoiceMessage()")
+			_, err = db.ExecContext(ctx, tc.sabotageSQL)
+			require.NoError(t, err, "sabotage %q", tc.sabotageSQL)
 
 			msgs, err := st.ListVoiceMessages(ctx, 10)
 			assertErrContains(t, "ListVoiceMessages", err, tc.wantErr)
 			if tc.wantErr != "" {
 				return
 			}
-			if len(msgs) != 1 || msgs[0].MediaURLs == nil || msgs[0].RelatedCallID != "corr-1" {
-				t.Errorf("ListVoiceMessages() = %+v, want one message with non-nil media and related call corr-1", msgs)
+			if assert.Len(t, msgs, 1, "ListVoiceMessages()") {
+				assert.NotNil(t, msgs[0].MediaURLs, "ListVoiceMessages() MediaURLs")
+				assert.Equal(t, "corr-1", msgs[0].RelatedCallID, "ListVoiceMessages() RelatedCallID")
 			}
 		})
 	}
@@ -993,14 +818,10 @@ func TestPGStore_CorruptMessageJSON(t *testing.T) {
 func assertErrContains(t *testing.T, op string, err error, want string) {
 	t.Helper()
 	if want == "" {
-		if err != nil {
-			t.Errorf("%s error = %v, want nil", op, err)
-		}
+		assert.NoError(t, err, "%s", op)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Errorf("%s error = %v, want containing %q", op, err, want)
-	}
+	assert.ErrorContains(t, err, want, "%s", op)
 }
 
 // rejectCommitSQL installs a deferred constraint trigger in the test's own
@@ -1018,9 +839,8 @@ func TestPGStore_CommitErrors(t *testing.T) {
 	ctx := context.Background()
 	db := testutil.OpenTestDB(t)
 	st := store.NewPGStore(db)
-	if _, err := db.ExecContext(ctx, rejectCommitSQL); err != nil {
-		t.Fatalf("install commit trigger: %v", err)
-	}
+	_, err := db.ExecContext(ctx, rejectCommitSQL)
+	require.NoError(t, err, "install commit trigger")
 
 	outbound := model.VoiceCall{CallID: "commit-out", Direction: "outbound", State: "initiated", FromNumber: "+15105550100", ToNumber: "+15105550199"}
 	assertErrContains(t, "CreateOutboundCall", st.CreateOutboundCall(ctx, outbound, 5), "store: commit tx")
@@ -1028,9 +848,8 @@ func TestPGStore_CommitErrors(t *testing.T) {
 	assertErrContains(t, "CreateInboundCall", st.CreateInboundCall(ctx, inbound), "store: commit tx")
 
 	calls, err := st.ListCalls(ctx, 10)
-	if err != nil || len(calls) != 0 {
-		t.Errorf("ListCalls() after rejected commits = %d calls, err = %v; want 0, nil", len(calls), err)
-	}
+	assert.NoError(t, err, "ListCalls() after rejected commits")
+	assert.Empty(t, calls, "ListCalls() after rejected commits")
 }
 
 // failOnSecondRowSQL swaps each table for a view whose key column raises on
@@ -1072,23 +891,19 @@ func TestPGStore_IterationErrors(t *testing.T) {
 		{CallID: "fault-next-1", Direction: "inbound", State: "ringing", FromNumber: "+15105550100", ToNumber: "+15105550199", StartedAt: now},
 		{CallID: "fault-next-2", Direction: "inbound", State: "ringing", FromNumber: "+15105550101", ToNumber: "+15105550199", StartedAt: now.Add(-time.Minute)},
 	} {
-		if err := st.CreateInboundCall(ctx, c); err != nil {
-			t.Fatalf("CreateInboundCall(%s) error = %v", c.CallID, err)
-		}
+		require.NoError(t, st.CreateInboundCall(ctx, c), "CreateInboundCall(%s)", c.CallID)
 	}
 	for _, m := range []model.VoiceMessage{
 		{MessageSID: "FAULT_NEXT_1", Direction: "inbound", FromNumber: "+15105550199", ToNumber: "+15105550100", Body: "first", CreatedAt: now},
 		{MessageSID: "FAULT_NEXT_2", Direction: "inbound", FromNumber: "+15105550199", ToNumber: "+15105550100", Body: "second", CreatedAt: now.Add(-time.Minute)},
 	} {
-		if _, err := st.SaveVoiceMessage(ctx, m); err != nil {
-			t.Fatalf("SaveVoiceMessage(%s) error = %v", m.MessageSID, err)
-		}
+		_, err := st.SaveVoiceMessage(ctx, m)
+		require.NoError(t, err, "SaveVoiceMessage(%s)", m.MessageSID)
 	}
-	if _, err := db.ExecContext(ctx, failOnSecondRowSQL); err != nil {
-		t.Fatalf("install failing views: %v", err)
-	}
+	_, err := db.ExecContext(ctx, failOnSecondRowSQL)
+	require.NoError(t, err, "install failing views")
 
-	_, err := st.ListCalls(ctx, 10)
+	_, err = st.ListCalls(ctx, 10)
 	assertErrContains(t, "ListCalls", err, "store: iterate calls")
 	_, err = st.ListVoiceMessages(ctx, 10)
 	assertErrContains(t, "ListVoiceMessages", err, "store: iterate voice messages")

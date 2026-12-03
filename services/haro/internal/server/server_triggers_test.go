@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/haro/internal/config"
@@ -41,9 +44,7 @@ func TestServer_ScheduleRoutesDispatchViaMCP(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			server.handleMCP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("handleMCP path %s got status %d, want %d", tc.path, rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "handleMCP path %s got status %d, want %d", tc.path, rec.Code, tc.wantStatus)
 		})
 	}
 }
@@ -53,44 +54,36 @@ func TestServer_Metrics_Table(t *testing.T) {
 	defer ts.Close()
 
 	ctx := context.Background()
-	if err := store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{
 		ID:        "m-cron-1",
 		TargetID:  "chan-1",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "daily",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("InsertCronSchedule failed: %v", err)
-	}
-	if err := store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{
+	}), "InsertCronSchedule failed")
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{
 		ID:        "m-hb-1",
 		TargetID:  "chan-2",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "heartbeat",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-	}
-	if err := store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{
+	}), "InsertHeartbeatSchedule failed")
+	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{
 		ID:       "m-once-1",
 		ThreadID: "chan-3",
 		Prompt:   "once",
 		RunAt:    time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("InsertOneShotSchedule failed: %v", err)
-	}
-	if err := store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{
+	}), "InsertOneShotSchedule failed")
+	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{
 		ID:        "m-trig-1",
 		ChannelID: "chan-4",
 		Source:    "github",
 		Target:    "repo",
 		EventType: "push",
 		Prompt:    "p",
-	}); err != nil {
-		t.Fatalf("InsertEventTrigger failed: %v", err)
-	}
+	}), "InsertEventTrigger failed")
 
 	metrics.RecordScheduleRun("cron", "completed")
 	metrics.RecordScheduleRun("one_shot", "stale")
@@ -148,14 +141,10 @@ func TestServer_Metrics_Table(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(tc.method, tc.url, http.NoBody)
 			tc.server.handleMetrics(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("handleMetrics() status = %d, want %d", rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code)
 			body := rec.Body.String()
 			for _, sub := range tc.wantSubstrings {
-				if !strings.Contains(body, sub) {
-					t.Errorf("expected body to contain %q, body:\n%s", sub, body)
-				}
+				assert.Contains(t, body, sub)
 			}
 		})
 	}
@@ -183,26 +172,20 @@ func TestHandleOneShotJob_Scenarios(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if gotErr := HandleOneShotJob(ctx, tc.server, tc.db, tc.msg); (gotErr != nil) != tc.wantErr {
-				t.Errorf("HandleOneShotJob() err = %v, wantErr %v", gotErr, tc.wantErr)
-			}
+			gotErr := HandleOneShotJob(ctx, tc.server, tc.db, tc.msg)
+			assert.Equal(t, tc.wantErr, gotErr != nil, "HandleOneShotJob() err = %v, wantErr %v", gotErr, tc.wantErr)
 		})
 	}
 
 	sched, err := store.GetOneShotSchedule(ctx, db, "os-valid-1")
-	if err != nil {
-		t.Fatalf("GetOneShotSchedule failed: %v", err)
-	}
-	if sched.Prompt != "p1" || sched.ThreadID != "th-1" {
-		t.Errorf("unexpected schedule: %+v", sched)
-	}
+	require.NoError(t, err, "GetOneShotSchedule failed")
+	assert.Equal(t, "p1", sched.Prompt, "unexpected schedule: %+v", sched)
+	assert.Equal(t, "th-1", sched.ThreadID, "unexpected schedule: %+v", sched)
 
 	toolHandler := tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, db)
 	srv := NewServer(toolHandler)
 	msgWithServer := &pubsubtest.Message{Payload: []byte(fmt.Sprintf(`{"thread_id":"th-2","prompt":"p2","run_at":%q}`, now.Format(time.RFC3339)))}
-	if err := HandleOneShotJob(ctx, srv, nil, msgWithServer); err != nil {
-		t.Fatalf("HandleOneShotJob with server failed: %v", err)
-	}
+	require.NoError(t, HandleOneShotJob(ctx, srv, nil, msgWithServer), "HandleOneShotJob with server failed")
 }
 
 func TestHandleOneShotJob_ArmsSchedule(t *testing.T) {
@@ -258,17 +241,13 @@ func TestHandleOneShotJob_ArmsSchedule(t *testing.T) {
 			for range tc.deliveries {
 				err = HandleOneShotJob(context.Background(), srv, nil, &pubsubtest.Message{Payload: []byte(tc.payload)})
 			}
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleOneShotJob() err = %v, wantErr %v", err, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "HandleOneShotJob() err = %v, wantErr %v", err, tc.wantErr)
+			require.Len(t, requests, tc.deliveries)
+			if tc.wantRequest != "" {
+				assert.Equal(t, tc.wantRequest, requests[0], "arm request")
 			}
-			if len(requests) != tc.deliveries {
-				t.Fatalf("arm requests = %v, want %d", requests, tc.deliveries)
-			}
-			if tc.wantRequest != "" && requests[0] != tc.wantRequest {
-				t.Errorf("arm request = %q, want %q", requests[0], tc.wantRequest)
-			}
-			if tc.wantSameArms && requests[0] != requests[1] {
-				t.Errorf("redelivered arm = %q, want %q", requests[1], requests[0])
+			if tc.wantSameArms {
+				assert.Equal(t, requests[0], requests[1], "redelivered arm")
 			}
 		})
 	}
@@ -288,9 +267,8 @@ func TestHandleOneShotJob_ClosedDB(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := HandleOneShotJob(ctx, nil, closedDB, tc.msg); (err != nil) != tc.wantErr {
-				t.Errorf("HandleOneShotJob() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			err := HandleOneShotJob(ctx, nil, closedDB, tc.msg)
+			assert.Equal(t, tc.wantErr, err != nil, "HandleOneShotJob() err = %v, wantErr %v", err, tc.wantErr)
 		})
 	}
 }

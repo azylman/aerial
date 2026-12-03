@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -33,9 +36,7 @@ func TestMain_Execution(t *testing.T) {
 	t.Cleanup(func() { runAppFn, exitFn, configPath = oldRun, oldExit, oldPath })
 
 	testCfg := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(testCfg, []byte("port: \"4005\"\ntimezone: \"America/Los_Angeles\"\neri_url: \"http://127.0.0.1:59484\"\nvanadis_url: \"http://127.0.0.1:59485\"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(testCfg, []byte("port: \"4005\"\ntimezone: \"America/Los_Angeles\"\neri_url: \"http://127.0.0.1:59484\"\nvanadis_url: \"http://127.0.0.1:59485\"\n"), 0o644))
 	configPath = testCfg
 	t.Setenv("CONFIG_PATH", testCfg)
 	t.Setenv("DATABASE_URL", "postgres://user:pass@localhost:5432/db")
@@ -48,12 +49,8 @@ func TestMain_Execution(t *testing.T) {
 		return nil
 	}
 	main()
-	if gotPort != "4005" {
-		t.Errorf("runAppFn cfg.Port = %q, want %q", gotPort, "4005")
-	}
-	if exitCalled {
-		t.Error("exitFn called on clean run")
-	}
+	assert.Equal(t, "4005", gotPort)
+	assert.False(t, exitCalled, "exitFn called on clean run")
 }
 
 func TestRunApp_Lifecycle(t *testing.T) {
@@ -61,11 +58,12 @@ func TestRunApp_Lifecycle(t *testing.T) {
 	dsn := pgtest.NewDSN(t)
 	port := freeLoopbackPort(t)
 
+	restatePort := freeLoopbackPort(t)
 	errCh := make(chan error, 1)
 	go func() {
 		errCh <- RunApp(ctx, &config.Config{
 			Port:        port,
-			RestatePort: freeLoopbackPort(t),
+			RestatePort: restatePort,
 			DatabaseURL: dsn,
 			EriURL:      "http://127.0.0.1:59484",
 			VanadisURL:  "http://127.0.0.1:59485",
@@ -83,19 +81,16 @@ func TestRunApp_Lifecycle(t *testing.T) {
 		}
 		<-time.After(20 * time.Millisecond)
 	}
-	if resp == nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("health check failed, status: %v", resp)
-	}
+	require.NotNil(t, resp, "health check failed")
+	require.Equal(t, http.StatusOK, resp.StatusCode, "health check failed, status: %v", resp)
 	_ = resp.Body.Close()
 
 	cancel()
 	select {
 	case err := <-errCh:
-		if err != nil {
-			t.Errorf("unexpected error from RunApp shutdown: %v", err)
-		}
+		assert.NoError(t, err, "unexpected error from RunApp shutdown")
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for RunApp shutdown")
+		require.FailNow(t, "timed out waiting for RunApp shutdown")
 	}
 
 	// A cancelled context makes store.OpenDB give up after its first
@@ -118,9 +113,7 @@ func TestRunApp_Lifecycle(t *testing.T) {
 		if tc.cancelled {
 			runCtx = cancelledCtx
 		}
-		if err := RunApp(runCtx, tc.cfg); err == nil {
-			t.Errorf("%s: expected error running app with %v", tc.name, tc.cfg)
-		}
+		assert.Error(t, RunApp(runCtx, tc.cfg), "%s: expected error running app with %v", tc.name, tc.cfg)
 	}
 }
 
@@ -144,9 +137,7 @@ func TestRunApp_TickerFailurePropagated(t *testing.T) {
 		NATSURL:     "nats://fault-bus",
 		RestatePort: "invalid-port-name",
 	})
-	if err == nil {
-		t.Fatal("expected RunApp to return error when Restate server cannot start, got nil")
-	}
+	require.Error(t, err, "expected RunApp to return error when Restate server cannot start, got nil")
 }
 
 // freeLoopbackPort returns a port the kernel just handed out on 127.0.0.1:0;
@@ -154,28 +145,23 @@ func TestRunApp_TickerFailurePropagated(t *testing.T) {
 func freeLoopbackPort(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen 127.0.0.1:0: %v", err)
-	}
+	require.NoError(t, err, "listen 127.0.0.1:0")
 	_, port, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatalf("split host port: %v", err)
-	}
+	require.NoError(t, err, "split host port")
 	_ = ln.Close()
 	return port
 }
 
 func TestNewBusFn_FastFailure(t *testing.T) {
-	if _, err := newBusFn(context.Background(), "://bad-url"); err == nil {
-		t.Error("expected error connecting bus to malformed url")
-	}
+	_, err := newBusFn(context.Background(), "://bad-url")
+	assert.Error(t, err, "expected error connecting bus to malformed url")
 }
 
 func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 	db := testutil.NewDB(t)
 	ctx := context.Background()
 
-	if err := store.InsertEventTrigger(ctx, db, model.EventTrigger{
+	require.NoError(t, store.InsertEventTrigger(ctx, db, model.EventTrigger{
 		ID:        "trig-restate-1",
 		ChannelID: "100000000000000001",
 		Source:    "flux",
@@ -183,9 +169,7 @@ func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 		EventType: "sync_success",
 		Prompt:    "Deploy succeeded",
 		Effort:    "low",
-	}); err != nil {
-		t.Fatalf("InsertEventTrigger failed: %v", err)
-	}
+	}), "InsertEventTrigger failed")
 
 	var capturedPath string
 	var capturedKey string
@@ -203,17 +187,13 @@ func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
 
-	if err := pubsub.EnsureCoreStreams(ctx, memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 
 	wrapped := &pubsubtest.FaultBus{Bus: memBus, Handled: make(chan error, 1)}
 	bus := initHaroJetStreamWithFactory(ctx, s, db, "nats://mock", func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return wrapped, nil
 	}, srv.URL)
-	if bus == nil {
-		t.Fatal("expected non-nil bus")
-	}
+	require.NotNil(t, bus, "expected non-nil bus")
 
 	ev := pubsub.ExternalEvent{
 		EventID:       "ev-restate-1",
@@ -222,20 +202,14 @@ func TestHaro_EventsConsumerIntegration_RestateIngress(t *testing.T) {
 		Targets:       []string{"aerial"},
 		ContextHeader: "Deployment update",
 	}
-	if err := memBus.Publish(ctx, "aerial.events.flux.sync_success", "ev-1", ev); err != nil {
-		t.Fatalf("Publish: %v", err)
-	}
+	require.NoError(t, memBus.Publish(ctx, "aerial.events.flux.sync_success", "ev-1", ev), "Publish")
 
 	awaitBusHandled(t, wrapped.Handled, "event delivery")
 
 	wantPath := "/HaroEventWatch/trig-restate-1/Fire/send"
-	if capturedPath != wantPath {
-		t.Errorf("capturedPath = %q, want %q", capturedPath, wantPath)
-	}
+	assert.Equal(t, wantPath, capturedPath)
 	wantKey := "haro:event:trig-restate-1:ev-restate-1"
-	if capturedKey != wantKey {
-		t.Errorf("capturedKey = %q, want %q", capturedKey, wantKey)
-	}
+	assert.Equal(t, wantKey, capturedKey)
 }
 
 // awaitBusHandled waits for one handler result reported by a pubsubtest.FaultBus
@@ -244,11 +218,9 @@ func awaitBusHandled(t *testing.T, handled <-chan error, what string) {
 	t.Helper()
 	select {
 	case err := <-handled:
-		if err != nil {
-			t.Fatalf("%s handler error = %v", what, err)
-		}
+		require.NoError(t, err, "%s handler error", what)
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out waiting for %s", what)
+		require.FailNow(t, "timed out waiting for "+what)
 	}
 }
 
@@ -268,9 +240,7 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		NextRunAt:   now,
 		Enabled:     true,
 	}
-	if err := store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-	}
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
 
 	run := model.ScheduleRun{
 		ID:           "run-bus-1",
@@ -284,24 +254,18 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		Status:       "running",
 		StartedAt:    now,
 	}
-	if err := store.CreateScheduleRun(ctx, db, run); err != nil {
-		t.Fatalf("CreateScheduleRun failed: %v", err)
-	}
+	require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
 
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
 
-	if err := pubsub.EnsureCoreStreams(ctx, memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 
 	wrapped := &pubsubtest.FaultBus{Bus: memBus, Handled: make(chan error, 1)}
 	bus := initHaroJetStreamWithFactory(ctx, nil, db, "nats://mock", func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return wrapped, nil
 	})
-	if bus == nil {
-		t.Fatal("expected non-nil bus from initHaroJetStreamWithFactory")
-	}
+	require.NotNil(t, bus, "expected non-nil bus from initHaroJetStreamWithFactory")
 
 	ev := pubsub.DispatchOutcomeEvent{
 		DispatchID:  "heartbeat:hb-bus-1:2026-11-22T10:00:00Z",
@@ -310,26 +274,18 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		CompletedAt: now.Add(3 * time.Second),
 		DurationMs:  3000,
 	}
-	if err := memBus.Publish(ctx, "aerial.dispatch.completed", "run-bus-1", ev); err != nil {
-		t.Fatalf("Publish: %v", err)
-	}
+	require.NoError(t, memBus.Publish(ctx, "aerial.dispatch.completed", "run-bus-1", ev), "Publish")
 
 	awaitBusHandled(t, wrapped.Handled, "message delivery")
 
 	updatedRun, err := store.GetScheduleRunByDispatchID(ctx, db, "heartbeat:hb-bus-1:2026-11-22T10:00:00Z")
-	if err != nil {
-		t.Fatalf("GetScheduleRunByDispatchID failed: %v", err)
-	}
-	if updatedRun.Status != "completed" {
-		t.Errorf("updatedRun.Status = %q, want completed", updatedRun.Status)
-	}
+	require.NoError(t, err, "GetScheduleRunByDispatchID failed")
+	assert.Equal(t, "completed", updatedRun.Status)
 
 	updatedHB, err := store.GetHeartbeatSchedule(ctx, db, "hb-bus-1")
-	if err != nil {
-		t.Fatalf("GetHeartbeatSchedule failed: %v", err)
-	}
-	if updatedHB.LastCompletedAt == nil || !updatedHB.LastCompletedAt.Equal(now) {
-		t.Errorf("updatedHB.LastCompletedAt = %v, want %v", updatedHB.LastCompletedAt, now)
+	require.NoError(t, err, "GetHeartbeatSchedule failed")
+	if assert.NotNil(t, updatedHB.LastCompletedAt, "updatedHB.LastCompletedAt") {
+		assert.True(t, updatedHB.LastCompletedAt.Equal(now), "updatedHB.LastCompletedAt = %v, want %v", updatedHB.LastCompletedAt, now)
 	}
 
 	// Verify haro-oneshot consumer consumes from SubjectHaroOneShotJob
@@ -340,17 +296,12 @@ func TestHaro_MemoryBusIntegration(t *testing.T) {
 		Effort:   "high",
 		RunAt:    now.Add(10 * time.Minute),
 	}
-	if err = memBus.Publish(ctx, pubsub.SubjectHaroOneShotJob, "os-bus-integration", oneShotJob); err != nil {
-		t.Fatalf("Publish one-shot: %v", err)
-	}
+	require.NoError(t, memBus.Publish(ctx, pubsub.SubjectHaroOneShotJob, "os-bus-integration", oneShotJob), "Publish one-shot")
 	awaitBusHandled(t, wrapped.Handled, "one-shot delivery")
 	osSched, err := store.GetOneShotSchedule(ctx, db, "os-bus-integration")
-	if err != nil {
-		t.Fatalf("GetOneShotSchedule failed: %v", err)
-	}
-	if osSched.Prompt != "bus oneshot prompt" || osSched.Effort != "high" {
-		t.Errorf("unexpected oneshot schedule: %+v", osSched)
-	}
+	require.NoError(t, err, "GetOneShotSchedule failed")
+	assert.Equal(t, "bus oneshot prompt", osSched.Prompt, "unexpected oneshot schedule: %+v", osSched)
+	assert.Equal(t, "high", osSched.Effort, "unexpected oneshot schedule: %+v", osSched)
 }
 
 func TestInitHaroJetStreamWithFactory(t *testing.T) {
@@ -388,9 +339,7 @@ func TestInitHaroJetStreamWithFactory(t *testing.T) {
 				return fb, nil
 			}
 			bus := initHaroJetStreamWithFactory(t.Context(), srv, db, tc.natsURL, factory)
-			if gotNil := bus == nil; gotNil != tc.wantNilBus {
-				t.Errorf("bus == nil is %v, want %v", gotNil, tc.wantNilBus)
-			}
+			assert.Equal(t, tc.wantNilBus, bus == nil)
 		})
 	}
 }
@@ -401,15 +350,14 @@ func TestInitHaroJetStream_DeliveryGuards(t *testing.T) {
 	closedDB := testutil.NewClosedDB(t)
 	serverClosed := server.NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, closedDB))
 	captureBus := &handlerCaptureBus{Bus: memBus}
-	if bus := initHaroJetStreamWithFactory(t.Context(), serverClosed, closedDB, "nats://mock", func(context.Context, string) (pubsub.Bus, error) {
+	bus := initHaroJetStreamWithFactory(t.Context(), serverClosed, closedDB, "nats://mock", func(context.Context, string) (pubsub.Bus, error) {
 		return captureBus, nil
-	}); bus == nil || captureBus.captured == nil {
-		t.Fatal("expected captured subscribe handler")
-	}
+	})
+	require.NotNil(t, bus, "expected captured subscribe handler")
+	require.NotNil(t, captureBus.captured, "expected captured subscribe handler")
+
 	evBytes, err := json.Marshal(pubsub.ExternalEvent{EventID: "ev-retry-test", Source: "camera", EventType: "motion", Targets: []string{"driveway"}})
-	if err != nil {
-		t.Fatalf("marshal event: %v", err)
-	}
+	require.NoError(t, err, "marshal event")
 
 	tests := []struct {
 		name         string
@@ -428,9 +376,7 @@ func TestInitHaroJetStream_DeliveryGuards(t *testing.T) {
 			if err != nil {
 				gotErr = err.Error()
 			}
-			if gotErr != tc.wantErr {
-				t.Errorf("handler error = %q, want %q", gotErr, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantErr, gotErr)
 		})
 	}
 }

@@ -3,8 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -13,15 +15,9 @@ func TestResolveConfigPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	validLocal, emptyLocal, nonExistent := filepath.Join(tmpDir, "valid.yaml"), filepath.Join(tmpDir, "empty.yaml"), filepath.Join(tmpDir, "missing.yaml")
 	fallbackFile := filepath.Join(tmpDir, "haro.yaml")
-	if err := os.WriteFile(validLocal, []byte("port: '4004'\n"), 0o644); err != nil {
-		t.Fatalf("write valid.yaml: %v", err)
-	}
-	if err := os.WriteFile(emptyLocal, []byte{}, 0o644); err != nil {
-		t.Fatalf("write empty.yaml: %v", err)
-	}
-	if err := os.WriteFile(fallbackFile, []byte("port: '4004'\n"), 0o644); err != nil {
-		t.Fatalf("write haro.yaml: %v", err)
-	}
+	require.NoError(t, os.WriteFile(validLocal, []byte("port: '4004'\n"), 0o644), "write valid.yaml")
+	require.NoError(t, os.WriteFile(emptyLocal, []byte{}, 0o644), "write empty.yaml")
+	require.NoError(t, os.WriteFile(fallbackFile, []byte("port: '4004'\n"), 0o644), "write haro.yaml")
 
 	fallback := "/config/haro.yaml"
 	tests := []struct {
@@ -47,9 +43,7 @@ func TestResolveConfigPath(t *testing.T) {
 				localConfigPath = oldLocal
 			}()
 
-			if got := ResolveConfigPath(tc.fallbackPath); got != tc.want {
-				t.Errorf("ResolveConfigPath(%q) = %q, want %q", tc.fallbackPath, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveConfigPath(tc.fallbackPath), "ResolveConfigPath(%q)", tc.fallbackPath)
 		})
 	}
 }
@@ -58,21 +52,11 @@ func TestLoadConfigFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	validPath, noPortPath, noTZPath, malformedPath := filepath.Join(tmpDir, "valid.yaml"), filepath.Join(tmpDir, "no_port.yaml"), filepath.Join(tmpDir, "no_tz.yaml"), filepath.Join(tmpDir, "malformed.yaml")
 	extraPath := filepath.Join(tmpDir, "extra.yaml")
-	if err := os.WriteFile(validPath, []byte("port: '4005'\ntimezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644); err != nil {
-		t.Fatalf("write valid.yaml: %v", err)
-	}
-	if err := os.WriteFile(extraPath, []byte("port: '4005'\ntimezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\nextra_event_sources:\n  - ' Custom_Source '\n  - ''\n  - 'custom_source'\n"), 0o644); err != nil {
-		t.Fatalf("write extra.yaml: %v", err)
-	}
-	if err := os.WriteFile(noPortPath, []byte("timezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644); err != nil {
-		t.Fatalf("write no_port.yaml: %v", err)
-	}
-	if err := os.WriteFile(noTZPath, []byte("port: '4005'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644); err != nil {
-		t.Fatalf("write no_tz.yaml: %v", err)
-	}
-	if err := os.WriteFile(malformedPath, []byte("port: [unclosed"), 0o644); err != nil {
-		t.Fatalf("write malformed.yaml: %v", err)
-	}
+	require.NoError(t, os.WriteFile(validPath, []byte("port: '4005'\ntimezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644), "write valid.yaml")
+	require.NoError(t, os.WriteFile(extraPath, []byte("port: '4005'\ntimezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\nextra_event_sources:\n  - ' Custom_Source '\n  - ''\n  - 'custom_source'\n"), 0o644), "write extra.yaml")
+	require.NoError(t, os.WriteFile(noPortPath, []byte("timezone: 'America/Chicago'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644), "write no_port.yaml")
+	require.NoError(t, os.WriteFile(noTZPath, []byte("port: '4005'\neri_url: 'http://eri:8080'\nvanadis_url: 'http://vanadis:8080'\n"), 0o644), "write no_tz.yaml")
+	require.NoError(t, os.WriteFile(malformedPath, []byte("port: [unclosed"), 0o644), "write malformed.yaml")
 
 	tests := []struct {
 		name        string
@@ -113,11 +97,13 @@ func TestLoadConfigFile(t *testing.T) {
 			t.Setenv("K8S_AUTH_ENABLED", tc.envAuth)
 
 			cfg, err := LoadConfigFile(tc.path, tc.dbURL)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("LoadConfigFile() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if !tc.wantErr && (cfg.Port != tc.wantPort || cfg.Timezone != tc.wantTZ || cfg.DatabaseURL != tc.wantDB || len(cfg.ExtraEventSources) != tc.wantSources || cfg.Auth.Enabled != tc.wantAuth) {
-				t.Fatalf("unexpected config: %+v", cfg)
+			require.Equal(t, tc.wantErr, err != nil, "LoadConfigFile() err = %v, wantErr = %v", err, tc.wantErr)
+			if !tc.wantErr {
+				require.Equal(t, tc.wantPort, cfg.Port, "unexpected config: %+v", cfg)
+				require.Equal(t, tc.wantTZ, cfg.Timezone, "unexpected config: %+v", cfg)
+				require.Equal(t, tc.wantDB, cfg.DatabaseURL, "unexpected config: %+v", cfg)
+				require.Len(t, cfg.ExtraEventSources, tc.wantSources, "unexpected config: %+v", cfg)
+				require.Equal(t, tc.wantAuth, cfg.Auth.Enabled, "unexpected config: %+v", cfg)
 			}
 		})
 	}
@@ -138,9 +124,7 @@ func writeTestConfigs(t *testing.T, tmpDir string) (pathWithBoth, pathWithoutEri
 		{pathWithoutVanadis, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8080'\n"},
 		{pathWithRestate, "port: '4005'\ntimezone: 'UTC'\neri_url: 'http://yaml.eri:8088/'\nvanadis_url: 'http://yaml.vanadis:4025/'\nrestate_url: 'http://yaml.restate:8080/'\nagent_name: 'agent-alpha'\n"},
 	} {
-		if err := os.WriteFile(f.path, []byte(f.content), 0o644); err != nil {
-			t.Fatalf("write %s: %v", f.path, err)
-		}
+		require.NoError(t, os.WriteFile(f.path, []byte(f.content), 0o644), "write %s", f.path)
 	}
 	return
 }
@@ -260,12 +244,15 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 			t.Setenv("POSTGRES_DB", "")
 
 			cfg, err := LoadConfig(tc.path)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("LoadConfig() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if !tc.wantErr && (cfg.EriURL != tc.wantEriURL || cfg.VanadisURL != tc.wantVanadisURL || cfg.RestateURL != tc.wantRestateURL || cfg.RestatePort != tc.wantRestatePort || cfg.RestateAdminURL != tc.wantRestateAdmin || cfg.RestateAdvertiseURL != tc.wantRestateAdv || cfg.AgentName != tc.wantAgentName) {
-				t.Errorf("cfg.EriURL = %q (want %q), cfg.VanadisURL = %q (want %q), cfg.RestateURL = %q (want %q), cfg.RestatePort = %q (want %q), cfg.RestateAdminURL = %q (want %q), cfg.RestateAdvertiseURL = %q (want %q), cfg.AgentName = %q (want %q)",
-					cfg.EriURL, tc.wantEriURL, cfg.VanadisURL, tc.wantVanadisURL, cfg.RestateURL, tc.wantRestateURL, cfg.RestatePort, tc.wantRestatePort, cfg.RestateAdminURL, tc.wantRestateAdmin, cfg.RestateAdvertiseURL, tc.wantRestateAdv, cfg.AgentName, tc.wantAgentName)
+			require.Equal(t, tc.wantErr, err != nil, "LoadConfig() err = %v, wantErr = %v", err, tc.wantErr)
+			if !tc.wantErr {
+				assert.Equal(t, tc.wantEriURL, cfg.EriURL, "cfg.EriURL")
+				assert.Equal(t, tc.wantVanadisURL, cfg.VanadisURL, "cfg.VanadisURL")
+				assert.Equal(t, tc.wantRestateURL, cfg.RestateURL, "cfg.RestateURL")
+				assert.Equal(t, tc.wantRestatePort, cfg.RestatePort, "cfg.RestatePort")
+				assert.Equal(t, tc.wantRestateAdmin, cfg.RestateAdminURL, "cfg.RestateAdminURL")
+				assert.Equal(t, tc.wantRestateAdv, cfg.RestateAdvertiseURL, "cfg.RestateAdvertiseURL")
+				assert.Equal(t, tc.wantAgentName, cfg.AgentName, "cfg.AgentName")
 			}
 		})
 	}
@@ -274,12 +261,8 @@ func TestLoadConfig_URLResolution(t *testing.T) {
 func TestRegisterConfigTokens_TableDriven(t *testing.T) {
 	tempDir := t.TempDir()
 	secretsDir := filepath.Join(tempDir, "shared_secrets")
-	if err := os.MkdirAll(secretsDir, 0o755); err != nil {
-		t.Fatalf("failed to create secrets dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secretsDir, "DISCORD_TOKEN"), []byte("shared_bot_token_secret"), 0o600); err != nil {
-		t.Fatalf("write DISCORD_TOKEN: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(secretsDir, 0o755), "failed to create secrets dir")
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "DISCORD_TOKEN"), []byte("shared_bot_token_secret"), 0o600), "write DISCORD_TOKEN")
 
 	oldPath := sanitizer.DefaultSharedSecretsPath
 	sanitizer.DefaultSharedSecretsPath = secretsDir
@@ -338,9 +321,7 @@ func TestRegisterConfigTokens_TableDriven(t *testing.T) {
 			got := sanitizer.SanitizeString(tc.input)
 
 			for _, redacted := range tc.shouldRedact {
-				if strings.Contains(got, redacted) {
-					t.Errorf("expected %q to be redacted from %q", redacted, got)
-				}
+				assert.NotContains(t, got, redacted)
 			}
 		})
 	}
