@@ -4,15 +4,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 const (
+	errDomain = "pkg.ollama"
+
 	DefaultModel  = "bge-small-en-v1.5"
 	DefaultNumCtx = 512
 )
@@ -89,7 +91,7 @@ type embeddingResponse struct {
 func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery bool, maxRetries int) ([]float32, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return nil, fmt.Errorf("text cannot be empty")
+		return nil, oops.In(errDomain).Errorf("text cannot be empty")
 	}
 	if maxRetries <= 0 {
 		maxRetries = 3
@@ -97,7 +99,7 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 
 	cfg := c.config()
 	if cfg.BaseURL == "" {
-		return nil, errors.New("ollama base URL is not configured")
+		return nil, oops.In(errDomain).New("ollama base URL is not configured")
 	}
 	prompt := text
 	if isQuery && cfg.QueryPrefix != "" {
@@ -112,7 +114,7 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal embedding request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal embedding request")
 	}
 
 	totalAttempts := maxRetries + 1
@@ -143,14 +145,14 @@ func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery boo
 		}
 	}
 
-	return nil, fmt.Errorf("failed after %d attempts: %w", totalAttempts, lastErr)
+	return nil, oops.In(errDomain).Wrapf(lastErr, "failed after %d attempts", totalAttempts)
 }
 
 func (c *Client) doRequest(ctx context.Context, baseURL string, body []byte) ([]float32, error, error) {
 	url := baseURL + "/api/embeddings"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create request: %w", err), nil
+		return nil, oops.In(errDomain).Wrapf(err, "failed to create request"), nil
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -161,31 +163,31 @@ func (c *Client) doRequest(ctx context.Context, baseURL string, body []byte) ([]
 
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("request error: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "request error")
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to read response: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "failed to read response")
 	}
 
 	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-		return nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes)), nil
+		return nil, oops.In(errDomain).Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes)), nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, fmt.Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes))
+		return nil, nil, oops.In(errDomain).Errorf("ollama HTTP %d: %s", resp.StatusCode, string(respBytes))
 	}
 
 	var parsed embeddingResponse
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
-		return nil, nil, fmt.Errorf("failed to parse JSON: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "failed to parse JSON")
 	}
 	if parsed.Error != "" {
-		return nil, nil, fmt.Errorf("ollama error: %s", parsed.Error)
+		return nil, nil, oops.In(errDomain).Errorf("ollama error: %s", parsed.Error)
 	}
 	if len(parsed.Embedding) == 0 {
-		return nil, nil, fmt.Errorf("empty embedding returned")
+		return nil, nil, oops.In(errDomain).Errorf("empty embedding returned")
 	}
 
 	return parsed.Embedding, nil, nil
