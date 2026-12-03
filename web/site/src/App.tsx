@@ -2,6 +2,7 @@ import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
+import { HandbookSearchModal } from './components/HandbookSearchModal';
 import {
   HANDBOOK_CATEGORIES,
   findPageBySection,
@@ -198,9 +199,34 @@ export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
   const subbarRef = useRef<HTMLDivElement | null>(null);
   const activeCategoryId = route.categoryId ?? HANDBOOK_CATEGORIES[0]!.id;
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+
+  useEffect(() => {
+    const editableTags = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+    const isEditableElement = (el: EventTarget | null): boolean =>
+      el instanceof HTMLElement && (editableTags.has(el.tagName) || el.isContentEditable);
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableElement(e.target)) {
+        e.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
@@ -330,6 +356,32 @@ export function App() {
           </nav>
 
           <div className="navbar-actions">
+            <button
+              type="button"
+              className="action-btn navbar-search-btn"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Search handbook"
+              data-testid="navbar-search-btn"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Search</span>
+              <kbd className="search-shortcut-badge" aria-hidden="true">
+                {isMac ? '⌘K' : 'Ctrl K'}
+              </kbd>
+            </button>
             <a
               href="https://github.com/azylman/aerial"
               className="action-btn"
@@ -416,6 +468,8 @@ export function App() {
           </div>
         </div>
       </footer>
+
+      <HandbookSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );
 }

@@ -727,6 +727,56 @@ describe('App component', () => {
       }
     }
   });
+
+  it('opens and toggles handbook search modal via navbar button, Cmd/Ctrl+K, and / shortcut', () => {
+    render(<App />);
+
+    const searchBtn = screen.getByTestId('navbar-search-btn');
+    expect(searchBtn.getAttribute('aria-label')).toBe('Search handbook');
+    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+
+    // Open via navbar button
+    fireEvent.click(searchBtn);
+    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+
+    // Close via Cmd+K toggle
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+
+    // Open via Ctrl+K toggle
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+
+    // Close via Escape
+    fireEvent.keyDown(screen.getByTestId('handbook-search-dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+
+    // "/" shortcut does NOT open when focused inside an input
+    const tempInput = document.createElement('input');
+    document.body.appendChild(tempInput);
+    tempInput.focus();
+    fireEvent.keyDown(tempInput, { key: '/' });
+    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+    tempInput.remove();
+
+    // "/" shortcut opens when not in an editable element
+    fireEvent.keyDown(window, { key: '/' });
+    expect(screen.getByRole('dialog', { name: 'Search handbook' })).toBeTruthy();
+
+    // Closing via the close button closes the modal
+    fireEvent.click(screen.getByTestId('handbook-search-close'));
+    expect(screen.queryByRole('dialog', { name: 'Search handbook' })).toBeNull();
+  });
+
+  it('shows Mac shortcut badge when running on macOS platform', () => {
+    const platformSpy = vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    try {
+      render(<App />);
+      expect(screen.getByTestId('navbar-search-btn').textContent).toContain('⌘K');
+    } finally {
+      platformSpy.mockRestore();
+    }
+  });
 });
 
 describe('resolveActiveLandingSection', () => {
