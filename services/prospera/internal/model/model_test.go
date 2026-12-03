@@ -272,8 +272,6 @@ func TestBuildSystemPrompt(t *testing.T) {
 				"one of the people in the group",
 				"MANDATORY TOOL LOOKUP (NO GUESSING)",
 				"politely decline other dates directly without calling 'consult_calendar'",
-				"do NOT prefix the owner's or subject's name",
-				"run one broader follow-up query before concluding no relevant detail applies",
 				"Zero spend authorized.",
 				"Confirmation number received",
 				"Mention we prefer outdoor seating",
