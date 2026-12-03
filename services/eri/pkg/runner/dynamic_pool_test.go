@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
 
@@ -162,9 +165,7 @@ func (f *swappablePoolFactory) factory() (AgentPool, string, error) {
 
 func assertDynamicVoicePoolModel(t *testing.T, p *DynamicVoicePool, want string) {
 	t.Helper()
-	if got := p.Model(); got != want {
-		t.Errorf("Model() = %q, want %q", got, want)
-	}
+	assert.Equal(t, want, p.Model(), "Model()")
 }
 
 func TestDynamicVoicePool_DelegationAndSafety(t *testing.T) {
@@ -175,10 +176,11 @@ func TestDynamicVoicePool_DelegationAndSafety(t *testing.T) {
 	nilPool.UpdatePrewarmedTargets([]string{"t"})
 	nilPool.MarkDirty()
 	_, lErr := nilPool.AcquireLease(ctx, "k")
-	if nilPool.Initialize(ctx) == nil || lErr == nil ||
-		nilPool.Close() != nil || nilPool.Fingerprint() != "" || nilPool.CurrentPool() != nil {
-		t.Error("unexpected nilPool safety behavior")
-	}
+	assert.Error(t, nilPool.Initialize(ctx), "nilPool.Initialize")
+	assert.Error(t, lErr, "nilPool.AcquireLease")
+	assert.NoError(t, nilPool.Close(), "nilPool.Close")
+	assert.Empty(t, nilPool.Fingerprint(), "nilPool.Fingerprint")
+	assert.Nil(t, nilPool.CurrentPool(), "nilPool.CurrentPool")
 	assertDynamicVoicePoolModel(t, nilPool, "")
 
 	mock1 := newMockVoicePool("gemini-2.5-flash")
@@ -190,19 +192,21 @@ func TestDynamicVoicePool_DelegationAndSafety(t *testing.T) {
 	targets := append([]string(nil), mock1.prewarmedTargets...)
 	mock1.mu.Unlock()
 
-	if dyn.Fingerprint() != "fp-1" || dyn.Initialize(ctx) != nil || atomic.LoadInt32(&mock1.initCalled) != 1 ||
-		len(targets) != 2 || targets[0] != "kiosk-kitchen" || targets[1] != "kiosk-living-room" ||
-		err != nil || lease.SessionID() != "kiosk-kitchen" {
-		t.Fatalf("unexpected delegation/passthrough behavior")
-	}
+	require.Equal(t, "fp-1", dyn.Fingerprint())
+	require.NoError(t, dyn.Initialize(ctx))
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock1.initCalled), "initCalled")
+	require.Equal(t, []string{"kiosk-kitchen", "kiosk-living-room"}, targets, "prewarmed targets")
+	require.NoError(t, err, "AcquireLease")
+	require.Equal(t, "kiosk-kitchen", lease.SessionID())
 	assertDynamicVoicePoolModel(t, dyn, "gemini-2.5-flash")
 
 	dyn.Close()
 	dyn.MarkDirty()
 	_, clErr := dyn.AcquireLease(ctx, "k")
-	if atomic.LoadInt32(&mock1.closeCalled) != 1 || dyn.Close() != nil || dyn.Initialize(ctx) == nil || clErr == nil {
-		t.Error("expected error on closed dynamic pool methods")
-	}
+	assert.Equal(t, int32(1), atomic.LoadInt32(&mock1.closeCalled), "closeCalled")
+	assert.NoError(t, dyn.Close(), "second Close")
+	assert.Error(t, dyn.Initialize(ctx), "Initialize on closed pool")
+	assert.Error(t, clErr, "AcquireLease on closed pool")
 	assertDynamicVoicePoolModel(t, dyn, "")
 
 	fakeL := &fakeSessionLease{sessID: "lease-123"}
@@ -214,9 +218,8 @@ func TestDynamicVoicePool_DelegationAndSafety(t *testing.T) {
 	}()
 
 	lease2, leaseErr2 := dynLeased.AcquireLease(ctx, "k")
-	if leaseErr2 != nil || lease2 != fakeL {
-		t.Errorf("unexpected leased: (%v, %v)", leaseErr2, lease2)
-	}
+	assert.NoError(t, leaseErr2)
+	assert.Same(t, fakeL, lease2)
 }
 
 func TestDynamicVoicePool_MarkDirtyAndReload(t *testing.T) {
@@ -239,10 +242,12 @@ func TestDynamicVoicePool_MarkDirtyAndReload(t *testing.T) {
 	sf.set(nil, "", errors.New("cannot create pool"))
 	dyn.MarkDirty()
 
-	if atomic.LoadInt32(&mock1.markDirtyCalled) != 1 || atomic.LoadInt32(&mock2.initCalled) != 1 || atomic.LoadInt32(&mock1.closeCalled) != 1 ||
-		dyn.CurrentPool() != mockGood || dyn.Fingerprint() != "fp-good" || atomic.LoadInt32(&mockFailing.closeCalled) != 1 {
-		t.Fatalf("unexpected counts or LKGP retention failure")
-	}
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock1.markDirtyCalled), "mock1 markDirtyCalled")
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock2.initCalled), "mock2 initCalled")
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock1.closeCalled), "mock1 closeCalled")
+	require.Same(t, mockGood, dyn.CurrentPool(), "LKGP retained")
+	require.Equal(t, "fp-good", dyn.Fingerprint())
+	require.Equal(t, int32(1), atomic.LoadInt32(&mockFailing.closeCalled), "mockFailing closeCalled")
 
 	dynErr := NewDynamicVoicePool(func() (AgentPool, string, error) { return nil, "", errors.New("factory init fail") })
 	ctx := context.Background()
@@ -264,10 +269,12 @@ func TestDynamicVoicePool_MarkDirtyAndReload(t *testing.T) {
 	dynCloseRace = NewDynamicVoicePoolWithInitial(mockNoFac, "fp-old", func() (AgentPool, string, error) { return mockInitBlock, "fp-new", nil })
 	dynCloseRace.MarkDirty()
 
-	if dynErr.CurrentPool() != nil || geErr == nil || dynErr.Initialize(ctx) == nil ||
-		atomic.LoadInt32(&mockNoFac.markDirtyCalled) != 1 || dNil.Fingerprint() != "fp-old" || dErr.Fingerprint() != "fp-old" {
-		t.Errorf("unexpected edge reload behavior")
-	}
+	assert.Nil(t, dynErr.CurrentPool())
+	assert.Error(t, geErr, "AcquireLease with failing factory")
+	assert.Error(t, dynErr.Initialize(ctx), "Initialize with failing factory")
+	assert.Equal(t, int32(1), atomic.LoadInt32(&mockNoFac.markDirtyCalled), "mockNoFac markDirtyCalled")
+	assert.Equal(t, "fp-old", dNil.Fingerprint(), "nil candidate keeps old fingerprint")
+	assert.Equal(t, "fp-old", dErr.Fingerprint(), "failing candidate keeps old fingerprint")
 }
 
 func TestDynamicVoicePool_ConcurrentAccessDuringReload(t *testing.T) {
@@ -290,8 +297,8 @@ func TestDynamicVoicePool_ConcurrentAccessDuringReload(t *testing.T) {
 		go func(wID int) {
 			defer wg.Done()
 			for j := range numIterations {
-				if l, err := dyn.AcquireLease(ctx, fmt.Sprintf("t-%d", (wID+j)%5)); err != nil || l == nil {
-					t.Errorf("worker %d AcquireLease error: %v", wID, err)
+				l, err := dyn.AcquireLease(ctx, fmt.Sprintf("t-%d", (wID+j)%5))
+				if !assert.NoError(t, err, "worker %d AcquireLease", wID) || !assert.NotNil(t, l, "worker %d lease", wID) {
 					return
 				}
 			}
@@ -331,9 +338,7 @@ func TestDynamicVoicePool_SerializedReloadsAndDrain(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if maxConc > 1 {
-		t.Fatalf("expected serialized reloads (max 1), got %d concurrent reloads", maxConc)
-	}
+	require.LessOrEqual(t, maxConc, int32(1), "expected serialized reloads")
 
 	mock1, mock2 := newMockVoicePool("model-v1"), newMockVoicePool("model-v2")
 	mock1.closeGate = make(chan struct{})
@@ -351,9 +356,9 @@ func TestDynamicVoicePool_SerializedReloadsAndDrain(t *testing.T) {
 	runtime.Gosched()
 	close(mock1.closeGate)
 
-	if err := <-closeDone; err != nil || atomic.LoadInt32(&mock1.closeCalled) != 1 || atomic.LoadInt32(&mock2.closeCalled) != 1 {
-		t.Fatalf("unexpected Close outcome: err=%v, c1=%d, c2=%d", err, mock1.closeCalled, mock2.closeCalled)
-	}
+	require.NoError(t, <-closeDone, "Close")
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock1.closeCalled), "mock1 closeCalled")
+	require.Equal(t, int32(1), atomic.LoadInt32(&mock2.closeCalled), "mock2 closeCalled")
 }
 
 type mockConfigurableVoicePool struct {
@@ -458,11 +463,10 @@ func TestDynamicVoicePool_Underlying(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := tc.pool.Underlying()
-			if tc.wantFound && got == nil {
-				t.Fatalf("expected non-nil Underlying, got nil")
-			}
-			if !tc.wantFound && got != nil {
-				t.Fatalf("expected nil Underlying, got %v", got)
+			if tc.wantFound {
+				require.NotNil(t, got, "Underlying")
+			} else {
+				require.Nil(t, got, "Underlying")
 			}
 		})
 	}
@@ -489,22 +493,17 @@ func TestDynamicVoicePool_WiringAndPropagations(t *testing.T) {
 	dyn.UpdateModel("gemini-3.8-flash-low")
 	dyn.UpdateEngine("gemini_api", "/bin/claude")
 
-	if !initialPool.rescuerSet || !initialPool.managerSet || !initialPool.callbacksSet {
-		t.Fatalf("expected initial pool to have rescuer, manager, and callbacks set")
-	}
-	if initialPool.modelUpdated != "gemini-3.8-flash-low" {
-		t.Fatalf("expected initial pool modelUpdated = %q, got %q", "gemini-3.8-flash-low", initialPool.modelUpdated)
-	}
-	if initialPool.engineUpdated != "gemini_api" {
-		t.Fatalf("expected initial pool engineUpdated = %q, got %q", "gemini_api", initialPool.engineUpdated)
-	}
+	require.True(t, initialPool.rescuerSet, "initial pool rescuer set")
+	require.True(t, initialPool.managerSet, "initial pool manager set")
+	require.True(t, initialPool.callbacksSet, "initial pool callbacks set")
+	require.Equal(t, "gemini-3.8-flash-low", initialPool.modelUpdated, "initial pool modelUpdated")
+	require.Equal(t, "gemini_api", initialPool.engineUpdated, "initial pool engineUpdated")
 
 	// Swap factory to return candidatePool with new fingerprint, then MarkDirty()
 	sf.set(candidatePool, "fp-2", nil)
 	dyn.MarkDirty()
 
-	if !candidatePool.initHadRescuer || !candidatePool.initHadManager || !candidatePool.initHadCallbacks {
-		t.Fatalf("expected candidate pool to receive dependencies before Initialize: rescuer=%v manager=%v callbacks=%v",
-			candidatePool.initHadRescuer, candidatePool.initHadManager, candidatePool.initHadCallbacks)
-	}
+	require.True(t, candidatePool.initHadRescuer, "candidate pool rescuer before Initialize")
+	require.True(t, candidatePool.initHadManager, "candidate pool manager before Initialize")
+	require.True(t, candidatePool.initHadCallbacks, "candidate pool callbacks before Initialize")
 }
