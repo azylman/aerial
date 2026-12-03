@@ -83,9 +83,8 @@ func TestFlow_CanFallbackThreadRepoLookup(t *testing.T) {
 	}{
 		{name: "empty target id", event: prwire.PRLifecycleEvent{Branch: "main"}, want: false},
 		{name: "quiet event", event: prwire.PRLifecycleEvent{TargetID: "th-1", Quiet: true}, want: false},
-		{name: "dependabot branch", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "refs/heads/dependabot/npm/foo-1"}, want: false},
-		{name: "renovate branch", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "refs/heads/renovate/go-minor"}, want: false},
-		{name: "threaded event", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "main"}, want: true},
+		{name: "quiet renovate branch", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "refs/heads/renovate/go-minor", Quiet: true}, want: false},
+		{name: "non-quiet threaded event", event: prwire.PRLifecycleEvent{TargetID: "th-1", Branch: "main"}, want: true},
 		{name: "threaded event without branch", event: prwire.PRLifecycleEvent{TargetID: "th-1"}, want: true},
 	}
 	for _, tc := range tests {

@@ -697,8 +697,8 @@ func TestOwnedCIFailedFact_Quiet(t *testing.T) {
 		branch    string
 		wantQuiet bool
 	}{
-		{name: "renovate branch emits non-quiet ci_failed fact", branch: "renovate/go-minor", wantQuiet: false},
-		{name: "renovate refs/heads branch emits non-quiet ci_failed fact", branch: "refs/heads/renovate/go-minor", wantQuiet: false},
+		{name: "renovate branch stays quiet", branch: "renovate/go-minor", wantQuiet: true},
+		{name: "renovate refs/heads branch stays quiet", branch: "refs/heads/renovate/go-minor", wantQuiet: true},
 		{name: "dependabot branch stays quiet", branch: "dependabot/go/x", wantQuiet: true},
 		{name: "feature branch stays non-quiet", branch: "feat/x", wantQuiet: false},
 	}

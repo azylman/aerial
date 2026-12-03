@@ -694,7 +694,7 @@ func (b *BuildObject) refreshFailedPRWidget(ctx context.Context, buildID string)
 		slog.WarnContext(ctx, "[vanadis-restate] recovery widget read warning", "error", err)
 		return
 	}
-	if build == nil || build.Status != statusFailed {
+	if build == nil || build.Status != statusFailed || shouldSkipWidgetSync(*build) {
 		return
 	}
 	if _, err = b.executor.SyncBuildWidget(ctx, b.store, *build, chunks, "Build failed"); err != nil {

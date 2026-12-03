@@ -344,11 +344,6 @@ func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) 
 	return found, nil
 }
 
-func isAutomatedDepBranch(branch string) bool {
-	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
-	return strings.HasPrefix(trimmed, "renovate/") || strings.HasPrefix(trimmed, "dependabot/")
-}
-
 func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest) (string, string, string, error) {
 	repo := buildplan.TrimRepo(req.Repo)
 	if repo == "" {
@@ -400,7 +395,7 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 		StatusMessageID:        statusMessageID,
 		PrepSteps:              prepSteps,
 		Quiet:                  req.Quiet,
-		SuppressCompletionWake: req.SuppressCompletionWake || isAutomatedDepBranch(req.Branch),
+		SuppressCompletionWake: req.SuppressCompletionWake || req.Quiet,
 		CreatedAt:              createdAt,
 		UpdatedAt:              now,
 	}
