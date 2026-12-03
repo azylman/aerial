@@ -4,11 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -53,30 +54,23 @@ func TestInsertBuildChunkCases(t *testing.T) {
 			mustExec(t, pool, tc.setup)
 			ctx := context.Background()
 			tx, err := pool.Begin(ctx)
-			if err != nil {
-				t.Fatalf("begin: %v", err)
-			}
+			require.NoError(t, err, "begin")
 			defer func() { _ = tx.Rollback(ctx) }()
 			err = InsertBuildChunk(ctx, tx, "b1", tc.chunk, InsertChunkSQL)
 			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
-				if tc.wantErrIs == nil && errors.Is(err, ErrBuildConflict) {
-					t.Errorf("err = %v, want a non-conflict failure", err)
+				if tc.wantErrIs == nil {
+					assert.NotErrorIs(t, err, ErrBuildConflict, "want a non-conflict failure")
 				}
-				if !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("err = %v, want containing %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub)
 				return
 			}
-			if err := tx.Commit(ctx); err != nil {
-				t.Fatalf("commit: %v", err)
-			}
+			require.NoError(t, tx.Commit(ctx), "commit")
 			got := loadChunk(t, pool, tc.chunk.ID)
-			if got.BuildID != "b1" || got.Status != tc.wantStatus || got.PRNumber != tc.chunk.PRNumber {
-				t.Errorf("stored chunk = %+v, want build b1 status %q pr %d", got, tc.wantStatus, tc.chunk.PRNumber)
-			}
-			if !got.StartedAt.IsZero() != tc.wantStarted || !got.CompletedAt.IsZero() != tc.wantCompleted {
-				t.Errorf("stored started=%v completed=%v, want started %v completed %v", got.StartedAt, got.CompletedAt, tc.wantStarted, tc.wantCompleted)
-			}
+			assert.Equal(t, "b1", got.BuildID, "stored chunk build")
+			assert.Equal(t, tc.wantStatus, got.Status, "stored chunk status")
+			assert.Equal(t, tc.chunk.PRNumber, got.PRNumber, "stored chunk pr")
+			assert.Equal(t, tc.wantStarted, !got.StartedAt.IsZero(), "stored started = %v", got.StartedAt)
+			assert.Equal(t, tc.wantCompleted, !got.CompletedAt.IsZero(), "stored completed = %v", got.CompletedAt)
 		})
 	}
 }
@@ -100,9 +94,7 @@ func TestKnownCreationConflictCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := knownCreationConflict(tc.err, tc.constraints...); got != tc.want {
-				t.Errorf("knownCreationConflict(%v) = %v, want %v", tc.err, got, tc.want)
-			}
+			assert.Equal(t, tc.want, knownCreationConflict(tc.err, tc.constraints...), "knownCreationConflict(%v)", tc.err)
 		})
 	}
 }
@@ -150,9 +142,7 @@ func TestSameBuildCreationCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := sameBuildCreation(tc.a, tc.ac, tc.b, tc.bc); got != tc.want {
-				t.Errorf("sameBuildCreation = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, sameBuildCreation(tc.a, tc.ac, tc.b, tc.bc), "sameBuildCreation")
 		})
 	}
 }
@@ -176,9 +166,7 @@ func TestMarshalJSONBOrEmptyCases(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := string(marshalJSONBOrEmpty(tc.input)); got != tc.want {
-				t.Errorf("marshalJSONBOrEmpty = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, string(marshalJSONBOrEmpty(tc.input)), "marshalJSONBOrEmpty")
 		})
 	}
 }

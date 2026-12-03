@@ -18,10 +18,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -39,7 +39,7 @@ type chunkPRMatch struct {
 
 func (s *Store) GetChunkByPR(ctx context.Context, repo string, prNumber int) (*VanadisChunkPRLookup, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	if len(candidates) == 0 || prNumber <= 0 {
@@ -60,7 +60,7 @@ func (s *Store) GetChunkByPR(ctx context.Context, repo string, prNumber int) (*V
 // LookupPRChunk resolves the build route and chunk that own a repo PR.
 func (s *Store) LookupPRChunk(ctx context.Context, repo string, prNumber int) (BuildRoute, string, error) {
 	if s == nil || s.db == nil {
-		return BuildRoute{}, "", errors.New("database connection is nil")
+		return BuildRoute{}, "", oops.In(errDomain).New("database connection is nil")
 	}
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	if len(candidates) == 0 || prNumber <= 0 {
@@ -80,7 +80,7 @@ func (s *Store) LookupPRChunk(ctx context.Context, repo string, prNumber int) (B
 // or falls back to the most recent non-cancelled build route.
 func (s *Store) LookupPRBuildRoutes(ctx context.Context, repo string, prNumber int) ([]BuildRoute, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	if len(candidates) == 0 || prNumber <= 0 {
@@ -95,7 +95,7 @@ func (s *Store) LookupPRBuildRoutes(ctx context.Context, repo string, prNumber i
 		ORDER BY c.build_id ASC;`
 	rows, err := s.db.Query(ctx, activeQ, candidates, prNumber)
 	if err != nil {
-		return nil, fmt.Errorf("lookup active pr build routes for candidates %v #%d: %w", candidates, prNumber, err)
+		return nil, oops.In(errDomain).With("pr_number", prNumber).Wrapf(err, "lookup active pr build routes for candidates %v #%d", candidates, prNumber)
 	}
 	defer rows.Close()
 
@@ -103,12 +103,12 @@ func (s *Store) LookupPRBuildRoutes(ctx context.Context, repo string, prNumber i
 	for rows.Next() {
 		var r BuildRoute
 		if scanErr := rows.Scan(&r.BuildID); scanErr != nil {
-			return nil, fmt.Errorf("scan active pr build route: %w", scanErr)
+			return nil, oops.In(errDomain).Wrapf(scanErr, "scan active pr build route")
 		}
 		routes = append(routes, r)
 	}
 	if rowsErr := rows.Err(); rowsErr != nil {
-		return nil, fmt.Errorf("iterate active pr build routes: %w", rowsErr)
+		return nil, oops.In(errDomain).Wrapf(rowsErr, "iterate active pr build routes")
 	}
 	if len(routes) > 0 {
 		return routes, nil
@@ -127,7 +127,7 @@ func (s *Store) LookupPRBuildRoutes(ctx context.Context, repo string, prNumber i
 		return nil, ErrChunkNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("lookup fallback pr build route for candidates %v #%d: %w", candidates, prNumber, err)
+		return nil, oops.In(errDomain).With("pr_number", prNumber).Wrapf(err, "lookup fallback pr build route for candidates %v #%d", candidates, prNumber)
 	}
 	return []BuildRoute{fallback}, nil
 }
@@ -135,11 +135,11 @@ func (s *Store) LookupPRBuildRoutes(ctx context.Context, repo string, prNumber i
 // LookupChunkBuildID resolves the build route that owns a chunk.
 func (s *Store) LookupChunkBuildID(ctx context.Context, chunkID string) (BuildRoute, error) {
 	if s == nil || s.db == nil {
-		return BuildRoute{}, errors.New("database connection is nil")
+		return BuildRoute{}, oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return BuildRoute{}, errors.New("chunk id cannot be empty")
+		return BuildRoute{}, oops.In(errDomain).New("chunk id cannot be empty")
 	}
 	var route BuildRoute
 	err := s.db.QueryRow(ctx, `SELECT c.build_id FROM vanadis_chunks c WHERE c.id = $1;`, chunkID).Scan(&route.BuildID)
@@ -147,7 +147,7 @@ func (s *Store) LookupChunkBuildID(ctx context.Context, chunkID string) (BuildRo
 		if errors.Is(err, pgx.ErrNoRows) {
 			return BuildRoute{}, ErrChunkNotFound
 		}
-		return BuildRoute{}, fmt.Errorf("lookup chunk build id: %w", err)
+		return BuildRoute{}, oops.In(errDomain).Wrapf(err, "lookup chunk build id")
 	}
 	return route, nil
 }
@@ -160,7 +160,7 @@ func (s *Store) findChunkPRMatch(ctx context.Context, candidates []string, prNum
 		return chunkPRMatch{}, false, nil
 	}
 	if err != nil {
-		return chunkPRMatch{}, false, fmt.Errorf("query chunk by pr candidates %v #%d: %w", candidates, prNumber, err)
+		return chunkPRMatch{}, false, oops.In(errDomain).With("pr_number", prNumber).Wrapf(err, "query chunk by pr candidates %v #%d", candidates, prNumber)
 	}
 	return m, true, nil
 }
@@ -206,18 +206,18 @@ WHERE id = $3;`
 
 func (s *Store) RecordPRRolloutState(ctx context.Context, chunkID, status string, rolloutState *prwire.PRRolloutState) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return errors.New("chunk_id cannot be empty")
+		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	var rolloutBytes []byte
 	var err error
 	if rolloutState != nil {
 		rolloutBytes, err = json.Marshal(rolloutState)
 		if err != nil {
-			return fmt.Errorf("marshal rollout state: %w", err)
+			return oops.In(errDomain).Wrapf(err, "marshal rollout state")
 		}
 	} else {
 		rolloutBytes = []byte("{}")
@@ -226,7 +226,7 @@ func (s *Store) RecordPRRolloutState(ctx context.Context, chunkID, status string
 	tag, err := s.db.Exec(ctx, recordPRRolloutStateQ, rolloutBytes, strings.TrimSpace(status), chunkID)
 	switch {
 	case err != nil:
-		return fmt.Errorf("record pr rollout state: %w", err)
+		return oops.In(errDomain).Wrapf(err, "record pr rollout state")
 	case tag.RowsAffected() == 0:
 		return ErrChunkNotFound
 	default:
@@ -267,16 +267,16 @@ WHERE c.id = $3
 
 func (s *Store) UpdateChunkBannerAndStatus(ctx context.Context, chunkID, status, banner string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	id := strings.TrimSpace(chunkID)
 	if id == "" {
-		return errors.New("chunk_id cannot be empty")
+		return oops.In(errDomain).New("chunk_id cannot be empty")
 	}
 	tag, err := s.db.Exec(ctx, updateChunkBannerAndStatusQ, strings.TrimSpace(status), strings.TrimSpace(banner), id)
 	switch {
 	case err != nil:
-		return fmt.Errorf("update chunk banner and status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "update chunk banner and status")
 	case tag.RowsAffected() == 0:
 		return ErrPRTransitionSkipped
 	default:
