@@ -112,7 +112,7 @@ export const Header = memo(function Header() {
                   <stop offset="0%" stopColor="#181825" />
                   <stop offset="100%" stopColor="#1e1e2e" />
                 </linearGradient>
-                <linearGradient id="aerial-tile-accent" x1="20" y1="14" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+                <linearGradient id="aerial-tile-accent" x1="8" y1="0" x2="120" y2="0" gradientUnits="userSpaceOnUse">
                   <stop offset="0%" stopColor="#cba6f7" />
                   <stop offset="100%" stopColor="#89b4fa" />
                 </linearGradient>
@@ -127,13 +127,12 @@ export const Header = memo(function Header() {
                 stroke="#313244"
                 strokeWidth="1.5"
               />
-              <rect x="40" y="14" width="48" height="4" rx="2" fill="url(#aerial-tile-accent)" />
-              <g transform="translate(12, 24) scale(0.8125)" fill="url(#aerial-tile-accent)">
-                <polygon points="10,24 23,24 43,72 30,72" />
-                <polygon points="30,24 43,24 23,72 10,72" />
-                <polygon points="45,16 57,16 64,52 71,16 83,16 64,80" />
-                <polygon points="85,24 98,24 118,72 105,72" />
-                <polygon points="105,24 118,24 98,72 85,72" />
+              <rect x="42" y="12" width="44" height="3.5" rx="1.75" fill="url(#aerial-tile-accent)" />
+              <g transform="translate(6, 24) scale(0.90625)" fill="url(#aerial-tile-accent)">
+                <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50" />
+                <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50" />
+                <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5" />
+                <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5" />
               </g>
             </svg>
           </div>
