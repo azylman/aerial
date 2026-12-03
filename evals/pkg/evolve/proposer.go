@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -197,7 +198,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 
 	authEnv := githubAuthEnv(cfg.GitHubPAT)
 	baseRef, resolvedParentID := resolveBaseRefAndParentID(input, cfg.BaseRef)
-	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", baseRef, cfg.RepoURL, scratchDir); err != nil {
+	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "20", "--single-branch", "--branch", baseRef, cfg.RepoURL, scratchDir); err != nil {
 		return ProposalOutput{}, fmt.Errorf("clone repository: %w", err)
 	}
 	if _, err = p.git.Run(ctx, scratchDir, nil, "checkout", "-b", branch); err != nil {
@@ -256,6 +257,15 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 	skillBytes, err := measureSkillDirBytes(filepath.Join(scratchDir, allowedPrefix))
 	if err != nil {
 		return ProposalOutput{}, fmt.Errorf("measure skill directory bytes: %w", err)
+	}
+
+	// Refresh baseRef immediately before pushing so git push has the server's
+	// current advertised tip and its ancestry back to the cloned commit,
+	// preventing whole-tree packing if baseRef advanced while the agent ran.
+	if _, fetchErr := p.git.Run(ctx, scratchDir, authEnv, "fetch", "--no-tags", "origin", baseRef); fetchErr != nil {
+		// Best-effort: if baseRef was deleted meanwhile, proceed with the push
+		// (transient auth/network errors will still surface on push).
+		slog.WarnContext(ctx, "best-effort baseRef fetch before candidate push failed", "base_ref", baseRef, "error", fetchErr)
 	}
 
 	if _, err = p.git.Run(ctx, scratchDir, authEnv, "push", "origin", branch); err != nil {
