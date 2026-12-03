@@ -1,4 +1,5 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -332,7 +333,14 @@ export function App() {
         <div className="navbar-container">
           <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
-              XVX
+              <img
+                className="brand-mark-svg"
+                src={aerialTileSvg}
+                alt=""
+                width={32}
+                height={32}
+                aria-hidden="true"
+              />
             </span>
             <span className="brand-name">AERIAL</span>
             <span className="brand-pill">v2.0</span>
