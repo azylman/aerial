@@ -3,11 +3,11 @@ package metrics
 import (
 	"context"
 	"errors"
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -105,21 +105,15 @@ func TestCollectJetStreamQueueMetrics(t *testing.T) {
 				q = tc.stats
 			}
 			err := CollectJetStreamQueueMetrics(ctx, q, NewDiscordRouting(tc.bots, tc.defaultAgent))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("CollectJetStreamQueueMetrics() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if tc.wantSubstr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantSubstr)) {
-				t.Errorf("err = %v, want substr %q", err, tc.wantSubstr)
+			require.Equal(t, tc.wantErr, (err != nil), "CollectJetStreamQueueMetrics()")
+			if tc.wantSubstr != "" {
+				assert.ErrorContains(t, err, tc.wantSubstr)
 			}
 			for labels, want := range tc.wantDepth {
-				if got := testutil.ToFloat64(QueueDepth.WithLabelValues(labels[0], labels[1])); got != want {
-					t.Errorf("QueueDepth%v = %v, want %v", labels, got, want)
-				}
+				assert.Equal(t, want, testutil.ToFloat64(QueueDepth.WithLabelValues(labels[0], labels[1])), "QueueDepth%v", labels)
 			}
 			for labels, want := range tc.wantAgentDepth {
-				if got := testutil.ToFloat64(DiscordAgentQueueDepth.WithLabelValues(labels[0], labels[1], labels[2])); got != want {
-					t.Errorf("DiscordAgentQueueDepth%v = %v, want %v", labels, got, want)
-				}
+				assert.Equal(t, want, testutil.ToFloat64(DiscordAgentQueueDepth.WithLabelValues(labels[0], labels[1], labels[2])), "DiscordAgentQueueDepth%v", labels)
 			}
 		})
 	}
@@ -128,26 +122,18 @@ func TestCollectJetStreamQueueMetrics(t *testing.T) {
 func TestRecordJobHelpers(t *testing.T) {
 	RecordJobEnqueued("", "", "")
 	RecordJobEnqueued("default", "test_kind", "success")
-	if v := testutil.ToFloat64(JobsEnqueuedTotal.WithLabelValues("default", "unknown", "unknown")); v < 1 {
-		t.Errorf("JobsEnqueuedTotal default/unknown/unknown = %v, want >= 1", v)
-	}
+	assert.GreaterOrEqual(t, testutil.ToFloat64(JobsEnqueuedTotal.WithLabelValues("default", "unknown", "unknown")), 1.0, "JobsEnqueuedTotal default/unknown/unknown")
 
 	RecordJobRetry("", "", "")
 	RecordJobRetry("default", "test_kind", "error")
-	if v := testutil.ToFloat64(JobRetriesTotal.WithLabelValues("default", "unknown", "unknown")); v < 1 {
-		t.Errorf("JobRetriesTotal default/unknown/unknown = %v, want >= 1", v)
-	}
+	assert.GreaterOrEqual(t, testutil.ToFloat64(JobRetriesTotal.WithLabelValues("default", "unknown", "unknown")), 1.0, "JobRetriesTotal default/unknown/unknown")
 
 	RecordJobDropped("", "", "")
 	RecordJobDropped("default", "test_kind", "cancelled")
-	if v := testutil.ToFloat64(JobsDroppedTotal.WithLabelValues("default", "unknown", "unknown")); v < 1 {
-		t.Errorf("JobsDroppedTotal default/unknown/unknown = %v, want >= 1", v)
-	}
+	assert.GreaterOrEqual(t, testutil.ToFloat64(JobsDroppedTotal.WithLabelValues("default", "unknown", "unknown")), 1.0, "JobsDroppedTotal default/unknown/unknown")
 
 	SetDiscordGatewayLatency(0.42)
-	if v := testutil.ToFloat64(DiscordGatewayLatencySeconds); v != 0.42 {
-		t.Errorf("DiscordGatewayLatencySeconds = %v, want 0.42", v)
-	}
+	assert.Equal(t, 0.42, testutil.ToFloat64(DiscordGatewayLatencySeconds), "DiscordGatewayLatencySeconds")
 }
 
 func TestNormalizeJobArgs(t *testing.T) {
@@ -178,9 +164,7 @@ func TestNormalizeJobArgs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := NormalizeJobArgs(tc.in)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("NormalizeJobArgs(%v) = %v, want %v", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeJobArgs(%v)", tc.in)
 		})
 	}
 }
@@ -205,9 +189,8 @@ func TestResolveJobQueueAndKind(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			q, k := ResolveJobQueueAndKind(tc.in)
-			if q != tc.wantQueue || k != tc.wantKind {
-				t.Errorf("ResolveJobQueueAndKind() = (%q, %q), want (%q, %q)", q, k, tc.wantQueue, tc.wantKind)
-			}
+			assert.Equal(t, tc.wantQueue, q, "ResolveJobQueueAndKind() queue")
+			assert.Equal(t, tc.wantKind, k, "ResolveJobQueueAndKind() kind")
 		})
 	}
 }
@@ -319,9 +302,8 @@ func TestResolveJetStreamJobCoords(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			subj, msgID := ResolveJetStreamJobCoords(tc.in, NewDiscordRouting(tc.bots, tc.defaultAgent))
-			if subj != tc.wantSubject || msgID != tc.wantMsgID {
-				t.Errorf("ResolveJetStreamJobCoords() = (%q, %q), want (%q, %q)", subj, msgID, tc.wantSubject, tc.wantMsgID)
-			}
+			assert.Equal(t, tc.wantSubject, subj, "ResolveJetStreamJobCoords() subject")
+			assert.Equal(t, tc.wantMsgID, msgID, "ResolveJetStreamJobCoords() msgID")
 		})
 	}
 }
@@ -387,9 +369,7 @@ func TestDiscordAgentNames(t *testing.T) {
 				DiscordInteractionDurable(tc.agent),
 			}
 			want := []string{tc.wantSanitized, tc.wantIngressSubject, tc.wantIxSubject, tc.wantIngressDurable, tc.wantIxDurable}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("names(%q) = %q, want %q", tc.agent, got, want)
-			}
+			assert.Equal(t, want, got, "names(%q)", tc.agent)
 		})
 	}
 }
@@ -442,12 +422,8 @@ func TestNewDiscordRouting(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := NewDiscordRouting(tc.bots, tc.defaultAgent)
-			if got := r.Agents(); !reflect.DeepEqual(got, tc.wantAgents) {
-				t.Errorf("Agents() = %q, want %q", got, tc.wantAgents)
-			}
-			if got := r.Resolve(tc.resolve); got != tc.wantResolved {
-				t.Errorf("Resolve(%q) = %q, want %q", tc.resolve, got, tc.wantResolved)
-			}
+			assert.Equal(t, tc.wantAgents, r.Agents(), "Agents()")
+			assert.Equal(t, tc.wantResolved, r.Resolve(tc.resolve), "Resolve(%q)", tc.resolve)
 		})
 	}
 }
@@ -467,12 +443,8 @@ func TestSetGitHubCredentialConfigured(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			SetGitHubCredentialConfigured(tc.credential)
-			if got := testutil.ToFloat64(GitHubCredentialConfigured.WithLabelValues("app")); got != tc.wantApp {
-				t.Errorf("app = %v, want %v", got, tc.wantApp)
-			}
-			if got := testutil.ToFloat64(GitHubCredentialConfigured.WithLabelValues("pat")); got != tc.wantPAT {
-				t.Errorf("pat = %v, want %v", got, tc.wantPAT)
-			}
+			assert.Equal(t, tc.wantApp, testutil.ToFloat64(GitHubCredentialConfigured.WithLabelValues("app")), "app")
+			assert.Equal(t, tc.wantPAT, testutil.ToFloat64(GitHubCredentialConfigured.WithLabelValues("pat")), "pat")
 		})
 	}
 }
@@ -496,15 +468,9 @@ func TestGitHubAuthMetrics(t *testing.T) {
 			m.IncRequest(tc.source)
 			m.SetRateLimitRemaining(tc.source, tc.remaining)
 			m.IncTokenMint(tc.mintResult)
-			if got := testutil.ToFloat64(GitHubRequestsBySource.WithLabelValues(tc.source)); got != tc.wantRequests {
-				t.Errorf("requests = %v, want %v", got, tc.wantRequests)
-			}
-			if got := testutil.ToFloat64(GitHubRateLimitRemaining.WithLabelValues(tc.source)); got != tc.wantRemaining {
-				t.Errorf("remaining = %v, want %v", got, tc.wantRemaining)
-			}
-			if got := testutil.ToFloat64(GitHubTokenMints.WithLabelValues(tc.mintResult)); got != tc.wantMints {
-				t.Errorf("mints = %v, want %v", got, tc.wantMints)
-			}
+			assert.Equal(t, tc.wantRequests, testutil.ToFloat64(GitHubRequestsBySource.WithLabelValues(tc.source)), "requests")
+			assert.Equal(t, tc.wantRemaining, testutil.ToFloat64(GitHubRateLimitRemaining.WithLabelValues(tc.source)), "remaining")
+			assert.Equal(t, tc.wantMints, testutil.ToFloat64(GitHubTokenMints.WithLabelValues(tc.mintResult)), "mints")
 		})
 	}
 }
@@ -530,9 +496,8 @@ func TestRecordRestateSend(t *testing.T) {
 			counter := RestateSendsTotal.WithLabelValues(tc.wantHandler, tc.wantStatus)
 			before := testutil.ToFloat64(counter)
 			RecordRestateSend(tc.handler, tc.status)
-			if got, want := testutil.ToFloat64(counter), before+1; got != want {
-				t.Errorf("restate sends = %v, want %v", got, want)
-			}
+			got, want := testutil.ToFloat64(counter), before+1
+			assert.Equal(t, want, got, "restate sends")
 		})
 	}
 }
@@ -559,9 +524,7 @@ func TestBucketGitHubIngressEvent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := BucketGitHubIngressEvent(tc.event); got != tc.want {
-				t.Errorf("BucketGitHubIngressEvent(%q) = %q, want %q", tc.event, got, tc.want)
-			}
+			assert.Equal(t, tc.want, BucketGitHubIngressEvent(tc.event), "BucketGitHubIngressEvent(%q)", tc.event)
 		})
 	}
 }
@@ -592,9 +555,8 @@ func TestRecordGitHubIngress(t *testing.T) {
 			counter := GitHubIngressTotal.WithLabelValues(tc.wantEvent, tc.wantOutcome)
 			before := testutil.ToFloat64(counter)
 			RecordGitHubIngress(tc.event, tc.outcome)
-			if got, want := testutil.ToFloat64(counter), before+1; got != want {
-				t.Errorf("github ingress = %v, want %v", got, want)
-			}
+			got, want := testutil.ToFloat64(counter), before+1
+			assert.Equal(t, want, got, "github ingress")
 		})
 	}
 }

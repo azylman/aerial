@@ -5,14 +5,17 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.github"
 
 // VerifySignature validates a GitHub webhook HMAC-SHA256 signature header against secret and body.
 func VerifySignature(secret, signatureHeader string, body []byte) bool {
@@ -74,7 +77,7 @@ func (c *Client) NewRequest(ctx context.Context, method, path string, body io.Re
 func (c *Client) GetJSON(ctx context.Context, path string, maxBytes int64, out any) error {
 	req, err := c.NewRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return fmt.Errorf("create github api request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create github api request")
 	}
 	client := http.DefaultClient
 	if c != nil && c.HTTPClient != nil {

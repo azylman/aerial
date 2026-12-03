@@ -2,17 +2,19 @@ package metrics
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"slices"
 	"strings"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.metrics"
 
 const (
 	unknownLabel = "unknown"
@@ -393,7 +395,7 @@ func CollectJetStreamQueueMetrics(ctx context.Context, q ConsumerStatsQuerier, r
 		pending, inFlight, err := q.ConsumerStats(ctx, target.stream, target.consumer)
 		if err != nil {
 			if firstErr == nil {
-				firstErr = fmt.Errorf("consumer stats %s/%s: %w", target.stream, target.consumer, err)
+				firstErr = oops.In(errDomain).Wrapf(err, "consumer stats %s/%s", target.stream, target.consumer)
 			}
 			log.Printf("[synapse] [metrics] warning querying consumer stats for %s/%s: %v", target.stream, target.consumer, err)
 			continue

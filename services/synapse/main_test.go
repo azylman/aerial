@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/config"
@@ -44,12 +46,8 @@ func TestMain_ExitPaths(t *testing.T) {
 			fatalfFn = func(format string, v ...any) { fatal = fmt.Sprintf(format, v...) }
 
 			main()
-			if fatal != tc.wantFatal {
-				t.Errorf("fatalf = %q, want %q", fatal, tc.wantFatal)
-			}
-			if flushed != tc.wantFlush {
-				t.Errorf("tracing flushed = %v, want %v", flushed, tc.wantFlush)
-			}
+			assert.Equal(t, tc.wantFatal, fatal, "fatalf")
+			assert.Equal(t, tc.wantFlush, flushed, "tracing flushed")
 		})
 	}
 }

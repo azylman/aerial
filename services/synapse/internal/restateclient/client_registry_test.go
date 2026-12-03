@@ -9,11 +9,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -22,6 +23,23 @@ type registryCall struct {
 	path  string
 	body  string
 	idKey string
+}
+
+// registryFixture records the calls a registry test server received; url is
+// empty when the client should stay unconfigured.
+type registryFixture struct {
+	url   string
+	mu    sync.Mutex
+	calls []registryCall
+}
+
+func startRegistry(t *testing.T, unconfigured bool, status int, body string) *registryFixture {
+	t.Helper()
+	f := &registryFixture{}
+	if !unconfigured {
+		f.url = newRegistryServer(t, status, body, &f.calls, &f.mu)
+	}
+	return f
 }
 
 func newRegistryServer(t *testing.T, status int, body string, calls *[]registryCall, mu *sync.Mutex) string {
@@ -47,25 +65,32 @@ func newRegistryServer(t *testing.T, status int, body string, calls *[]registryC
 
 func assertErrSub(t *testing.T, op string, err error, wantSub string) {
 	t.Helper()
-	if wantSub == "" && err != nil {
-		t.Fatalf("%s() = %v, want nil", op, err)
+	if wantSub == "" {
+		require.NoError(t, err, "%s()", op)
+	} else {
+		require.ErrorContains(t, err, wantSub, "%s()", op)
 	}
-	if wantSub != "" && (err == nil || !strings.Contains(err.Error(), wantSub)) {
-		t.Fatalf("%s() = %v, want error containing %q", op, err, wantSub)
-	}
+}
+
+// checkRegistryRead asserts a read call's error substring and decoded response.
+func checkRegistryRead[T any](t *testing.T, op string, want, got T, err error, wantSub string) {
+	t.Helper()
+	assertErrSub(t, op, err, wantSub)
+	require.Equal(t, want, got, "%s()", op)
 }
 
 // assertRegistryCall checks the call count and that the first call hit
 // wantPath with no Idempotency-Key and a body containing wantBodySub.
-func assertRegistryCall(t *testing.T, calls []registryCall, mu *sync.Mutex, wantCalls int, wantPath, wantBodySub string) {
+func assertRegistryCall(t *testing.T, reg *registryFixture, wantCalls int, wantPath, wantBodySub string) {
 	t.Helper()
-	mu.Lock()
-	defer mu.Unlock()
-	if len(calls) != wantCalls {
-		t.Fatalf("calls = %d, want %d", len(calls), wantCalls)
-	}
-	if wantCalls > 0 && (calls[0].path != wantPath || calls[0].idKey != "" || !strings.Contains(calls[0].body, wantBodySub)) {
-		t.Fatalf("call = %+v, want path %q, no idempotency key, body containing %q", calls[0], wantPath, wantBodySub)
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+	calls := reg.calls
+	require.Len(t, calls, wantCalls, "calls")
+	if wantCalls > 0 {
+		require.Equal(t, wantPath, calls[0].path, "call")
+		require.Empty(t, calls[0].idKey, "call")
+		require.Contains(t, calls[0].body, wantBodySub, "call")
 	}
 }
 
@@ -94,21 +119,14 @@ func TestClientRegister(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).Register(t.Context(), tc.req)
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).Register(t.Context(), tc.req)
 			assertErrSub(t, "Register", err, tc.wantErrSub)
-			if tc.wantErrSub != "" && IsTerminal(err) != tc.wantTerminal {
-				t.Fatalf("IsTerminal = %v, want %v", IsTerminal(err), tc.wantTerminal)
+			if tc.wantErrSub != "" {
+				require.Equal(t, tc.wantTerminal, IsTerminal(err), "IsTerminal")
 			}
-			if got != tc.want {
-				t.Fatalf("Register() = %+v, want %+v", got, tc.want)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, tc.wantPath, tc.wantBodySub)
+			require.Equal(t, tc.want, got, "Register()")
+			assertRegistryCall(t, reg, tc.wantCalls, tc.wantPath, tc.wantBodySub)
 		})
 	}
 }
@@ -136,21 +154,21 @@ func TestClientGetBuildLifecycle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).GetBuildLifecycle(t.Context(), tc.repo, tc.pr)
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).GetBuildLifecycle(t.Context(), tc.repo, tc.pr)
 			assertErrSub(t, "GetBuildLifecycle", err, tc.wantErrSub)
-			if got.Found != tc.want.Found || got.Status != tc.want.Status || got.HeadSHA != tc.want.HeadSHA || got.MergeSHA != tc.want.MergeSHA || got.Started != tc.want.Started || got.HasBuildMetadata != tc.want.HasBuildMetadata {
-				t.Fatalf("GetBuildLifecycle() = %+v, want %+v", got, tc.want)
+			require.Equal(t, tc.want.Found, got.Found, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.Status, got.Status, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.HeadSHA, got.HeadSHA, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.MergeSHA, got.MergeSHA, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.Started, got.Started, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.HasBuildMetadata, got.HasBuildMetadata, "GetBuildLifecycle()")
+			require.Equal(t, tc.want.BuildMetadata == nil, got.BuildMetadata == nil, "BuildMetadata")
+			if got.BuildMetadata != nil {
+				require.Equal(t, tc.want.BuildMetadata.RunID, got.BuildMetadata.RunID, "BuildMetadata.RunID")
+				require.Equal(t, tc.want.BuildMetadata.SourceSHA, got.BuildMetadata.SourceSHA, "BuildMetadata.SourceSHA")
 			}
-			if (got.BuildMetadata == nil) != (tc.want.BuildMetadata == nil) || (got.BuildMetadata != nil && (got.BuildMetadata.RunID != tc.want.BuildMetadata.RunID || got.BuildMetadata.SourceSHA != tc.want.BuildMetadata.SourceSHA)) {
-				t.Fatalf("BuildMetadata = %+v, want %+v", got.BuildMetadata, tc.want.BuildMetadata)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetBuildLifecycle", "{}")
+			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetBuildLifecycle", "{}")
 		})
 	}
 }
@@ -180,18 +198,12 @@ func TestClientRetryReadiness(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).RetryReadiness(t.Context(), tc.repo, tc.pr, req)
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).RetryReadiness(t.Context(), tc.repo, tc.pr, req)
 			assertErrSub(t, "RetryReadiness", err, tc.wantErrSub)
-			if got.Status != tc.wantStatus || len(got.Requests) != tc.wantRequests {
-				t.Fatalf("RetryReadiness() = %+v, want status %d with %d requests", got, tc.wantStatus, tc.wantRequests)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, "/PRObject/acme%2Faerial%237/RetryReadiness", wantBody)
+			require.Equal(t, tc.wantStatus, got.Status, "RetryReadiness()")
+			require.Len(t, got.Requests, tc.wantRequests, "RetryReadiness()")
+			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/RetryReadiness", wantBody)
 		})
 	}
 }
@@ -227,13 +239,10 @@ func TestIdempotencyPayload(t *testing.T) {
 			t.Parallel()
 			keyA, errA := json.Marshal(idempotencyPayload(tc.a))
 			keyB, errB := json.Marshal(idempotencyPayload(tc.b))
-			if errA != nil || errB != nil {
-				t.Fatalf("marshal errors = %v, %v", errA, errB)
-			}
+			require.NoError(t, errA, "marshal a")
+			require.NoError(t, errB, "marshal b")
 			same := SendIdempotencyKey("id", "HandleKustomizationRequested", keyA) == SendIdempotencyKey("id", "HandleKustomizationRequested", keyB)
-			if same != tc.wantSame {
-				t.Fatalf("same key = %v, want %v", same, tc.wantSame)
-			}
+			require.Equal(t, tc.wantSame, same, "same key")
 		})
 	}
 }
@@ -265,24 +274,20 @@ func TestClientSendSHAEvent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, "", &calls, &mu)
-			}
-			err := NewClient(baseURL, testOwner, "", "", nil).SendSHAEvent(t.Context(), tc.handler, tc.ev)
+			reg := startRegistry(t, tc.unconfigured, tc.status, "")
+			err := NewClient(reg.url, testOwner, "", "", nil).SendSHAEvent(t.Context(), tc.handler, tc.ev)
 			assertErrSub(t, "SendSHAEvent", err, tc.wantErrSub)
-			if tc.wantErrSub != "" && IsTerminal(err) != tc.wantTerminal {
-				t.Fatalf("IsTerminal = %v, want %v", IsTerminal(err), tc.wantTerminal)
+			if tc.wantErrSub != "" {
+				require.Equal(t, tc.wantTerminal, IsTerminal(err), "IsTerminal")
 			}
-			mu.Lock()
-			defer mu.Unlock()
-			if len(calls) != tc.wantCalls {
-				t.Fatalf("calls = %d, want %d", len(calls), tc.wantCalls)
-			}
-			if tc.wantCalls > 0 && (calls[0].path != tc.wantPath || calls[0].idKey == "" || !strings.Contains(calls[0].body, tc.wantBodySub)) {
-				t.Fatalf("call = %+v, want path %q, an idempotency key, body containing %q", calls[0], tc.wantPath, tc.wantBodySub)
+			reg.mu.Lock()
+			defer reg.mu.Unlock()
+			calls := reg.calls
+			require.Len(t, calls, tc.wantCalls, "calls")
+			if tc.wantCalls > 0 {
+				require.Equal(t, tc.wantPath, calls[0].path, "call")
+				require.NotEmpty(t, calls[0].idKey, "call")
+				require.Contains(t, calls[0].body, tc.wantBodySub, "call")
 			}
 		})
 	}
@@ -310,18 +315,10 @@ func TestClientResolvePRBySHA(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).ResolvePRBySHA(t.Context(), tc.repo, tc.sha)
-			assertErrSub(t, "ResolvePRBySHA", err, tc.wantErrSub)
-			if got != tc.want {
-				t.Fatalf("ResolvePRBySHA() = %+v, want %+v", got, tc.want)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, "/RepoObject/acme%2Faerial/ResolvePRBySHA", `"sha":"abc"`)
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).ResolvePRBySHA(t.Context(), tc.repo, tc.sha)
+			checkRegistryRead(t, "ResolvePRBySHA", tc.want, got, err, tc.wantErrSub)
+			assertRegistryCall(t, reg, tc.wantCalls, "/RepoObject/acme%2Faerial/ResolvePRBySHA", `"sha":"abc"`)
 		})
 	}
 }
@@ -354,18 +351,10 @@ func TestClientGetDeployView(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).GetDeployView(t.Context(), tc.repo, tc.pr)
-			assertErrSub(t, "GetDeployView", err, tc.wantErrSub)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("GetDeployView() = %+v, want %+v", got, tc.want)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetDeployView", "{}")
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).GetDeployView(t.Context(), tc.repo, tc.pr)
+			checkRegistryRead(t, "GetDeployView", tc.want, got, err, tc.wantErrSub)
+			assertRegistryCall(t, reg, tc.wantCalls, "/PRObject/acme%2Faerial%237/GetDeployView", "{}")
 		})
 	}
 }
@@ -389,18 +378,10 @@ func TestClientListRollouts(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			var calls []registryCall
-			var mu sync.Mutex
-			baseURL := ""
-			if !tc.unconfigured {
-				baseURL = newRegistryServer(t, tc.status, tc.body, &calls, &mu)
-			}
-			got, err := NewClient(baseURL, testOwner, "", "", nil).ListRollouts(t.Context())
-			assertErrSub(t, "ListRollouts", err, tc.wantErrSub)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("ListRollouts() = %+v, want %+v", got, tc.want)
-			}
-			assertRegistryCall(t, calls, &mu, tc.wantCalls, "/RepoObject/_rollouts/ListRollouts", "{}")
+			reg := startRegistry(t, tc.unconfigured, tc.status, tc.body)
+			got, err := NewClient(reg.url, testOwner, "", "", nil).ListRollouts(t.Context())
+			checkRegistryRead(t, "ListRollouts", tc.want, got, err, tc.wantErrSub)
+			assertRegistryCall(t, reg, tc.wantCalls, "/RepoObject/_rollouts/ListRollouts", "{}")
 		})
 	}
 }
