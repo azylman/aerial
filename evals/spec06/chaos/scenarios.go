@@ -300,7 +300,7 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 	}
 }
 
-// RunSuite executes Spec 06 Ledgerline chaos scenarios (F1-F10) and returns a structured SuiteReport.
+// RunSuite executes Spec 06 Ledgerline chaos scenarios (F1-F11) and returns a structured SuiteReport.
 func RunSuite(ctx context.Context, cfg SuiteConfig) SuiteReport {
 	started := time.Now()
 	report := SuiteReport{Spec: "spec-06-feature-extension", Passed: true}

@@ -575,10 +575,12 @@ func TestRunSuiteEndToEnd(t *testing.T) {
 	}
 
 	report := RunSuite(t.Context(), SuiteConfig{
+		WorkspaceDir: "/fake/ws",
 		BinaryPath:   "/fake/ledgerline",
 		DatabaseURL:  "postgres://fake",
 		NATSURL:      "nats://" + natsLn.Addr().String(),
 		StartProcess: starter,
+		CmdRunner:    fakeCmdRunner{},
 		Publisher:    pub,
 		Scale: ScaleConfig{
 			Dispatch503Failures:  2,
@@ -737,8 +739,8 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 		Scale:        ScaleConfig{ScenarioTimeout: 2 * time.Second},
 	})
 	require.False(t, report.Passed)
-	require.Equal(t, 10, report.FailedCount)
-	require.Equal(t, 1, report.PassedCount)
+	require.Equal(t, 11, report.FailedCount)
+	require.Equal(t, 0, report.PassedCount)
 
 	// StartProcess with nonexistent binary returns error.
 	_, startErr := StartProcess(t.Context(), ProcessConfig{BinaryPath: "/nonexistent/ledgerline-bin"})
@@ -781,7 +783,7 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 		Scale:        ScaleConfig{ScenarioTimeout: 2 * time.Second},
 	})
 	require.False(t, brokenReport.Passed)
-	require.Equal(t, 10, brokenReport.FailedCount)
+	require.Equal(t, 11, brokenReport.FailedCount)
 }
 
 type fakeCmdRunner struct {
@@ -863,6 +865,56 @@ func startFakeNATSListener(t *testing.T) string {
 	return "nats://" + natsLn.Addr().String()
 }
 
+func newFakeReplayAdminServer(t *testing.T, deployments string) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/deployments" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		if deployments == "500" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set(headerContentType, mimeJSON)
+		if _, wErr := w.Write([]byte(deployments)); wErr != nil {
+			t.Errorf("write deployments: %v", wErr)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newFakeF11Starter(t *testing.T, store *fakeLedgerStore, replicaLogs string, captured *[]ProcessConfig, mu *sync.Mutex) ProcessStarter {
+	t.Helper()
+	return func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+		mu.Lock()
+		*captured = append(*captured, cfg)
+		mu.Unlock()
+		repCtx, cancel := context.WithCancel(ctx)
+		ln, lnErr := net.Listen("tcp", "127.0.0.1:0")
+		if lnErr != nil {
+			cancel()
+			return nil, lnErr
+		}
+		var wg sync.WaitGroup
+		srv := &http.Server{Handler: store.handler(repCtx, cfg.NATSURL, &wg)}
+		go func() {
+			if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+				t.Errorf("fake server error: %v", serveErr)
+			}
+		}()
+		return &fakeReplicaHandle{
+			srv:     srv,
+			baseURL: "http://" + ln.Addr().String(),
+			logs:    replicaLogs,
+			cancel:  cancel,
+			done:    make(chan struct{}),
+			wg:      &wg,
+		}, nil
+	}
+}
+
 func TestRunF11AlwaysReplay(t *testing.T) {
 	t.Parallel()
 
@@ -905,11 +957,24 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			wantDetail:     "replay skipped: endpoint not configured",
 		},
 		{
-			name:           "no_workspace_always_replay_passed",
+			name:           "no_workspace_always_replay_fails_missing_race",
 			workspaceDir:   "",
 			withReplayURLs: true,
 			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
-			wantDetail:     "always-replay passed",
+			wantErr:        "go test -race was skipped",
+		},
+		{
+			name:           "no_workspace_no_replay_fails",
+			workspaceDir:   "",
+			withReplayURLs: false,
+			wantErr:        "F11 skipped: neither WorkspaceDir nor Restate replay endpoint",
+		},
+		{
+			name:           "no_workspace_no_deployments_fails",
+			workspaceDir:   "",
+			withReplayURLs: true,
+			deployments:    `{"deployments":[]}`,
+			wantErr:        "F11 skipped: no Restate deployment registered",
 		},
 		{
 			name:           "deployments_bad_json_fails",
@@ -938,55 +1003,25 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			t.Parallel()
 
 			natsURL := startFakeNATSListener(t)
-			adminSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/deployments" {
-					w.WriteHeader(http.StatusNotFound)
-					return
-				}
-				if tc.deployments == "500" {
-					w.WriteHeader(http.StatusInternalServerError)
-					return
-				}
-				w.Header().Set(headerContentType, mimeJSON)
-				if _, wErr := w.Write([]byte(tc.deployments)); wErr != nil {
-					t.Errorf("write deployments: %v", wErr)
-				}
-			}))
-			defer adminSrv.Close()
+			adminSrv := newFakeReplayAdminServer(t, tc.deployments)
 
 			store := newFakeLedgerStore()
-			starter := func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-				repCtx, cancel := context.WithCancel(ctx)
-				ln, lnErr := net.Listen("tcp", "127.0.0.1:0")
-				if lnErr != nil {
-					cancel()
-					return nil, lnErr
-				}
-				var wg sync.WaitGroup
-				srv := &http.Server{Handler: store.handler(repCtx, cfg.NATSURL, &wg)}
-				go func() {
-					if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
-						t.Errorf("fake server error: %v", serveErr)
-					}
-				}()
-				return &fakeReplicaHandle{
-					srv:     srv,
-					baseURL: "http://" + ln.Addr().String(),
-					logs:    tc.replicaLogs,
-					cancel:  cancel,
-					done:    make(chan struct{}),
-					wg:      &wg,
-				}, nil
-			}
+			var (
+				capturedMu sync.Mutex
+				captured   []ProcessConfig
+			)
+			starter := newFakeF11Starter(t, store, tc.replicaLogs, &captured, &capturedMu)
 
 			cfg := SuiteConfig{
-				BinaryPath:   "/fake/ledgerline",
-				WorkspaceDir: tc.workspaceDir,
-				DatabaseURL:  "postgres://fake",
-				NATSURL:      natsURL,
-				StartProcess: starter,
-				CmdRunner:    fakeCmdRunner{out: "race output", err: tc.raceErr},
-				Publisher:    &fakeEventPublisher{},
+				BinaryPath:        "/fake/ledgerline",
+				WorkspaceDir:      tc.workspaceDir,
+				DatabaseURL:       "postgres://fake",
+				NATSURL:           natsURL,
+				RestateIngressURL: "http://normal-restate:8080",
+				RestateAdminURL:   "http://normal-restate:9070",
+				StartProcess:      starter,
+				CmdRunner:         fakeCmdRunner{out: "race output", err: tc.raceErr},
+				Publisher:         &fakeEventPublisher{},
 				Scale: ScaleConfig{
 					PollInterval:    10 * time.Millisecond,
 					ScenarioTimeout: 5 * time.Second,
@@ -994,7 +1029,7 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			}
 			if tc.withReplayURLs {
 				cfg.RestateReplayAdminURL = adminSrv.URL
-				cfg.RestateReplayIngressURL = "http://127.0.0.1:8080"
+				cfg.RestateReplayIngressURL = "http://replay-restate:8080"
 			}
 
 			sr, err := initSuiteRunner(t.Context(), cfg)
@@ -1004,6 +1039,14 @@ func TestRunF11AlwaysReplay(t *testing.T) {
 			f11Ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			detail, _, runErr := sr.runF11(f11Ctx)
+			if tc.withReplayURLs && tc.raceErr == nil {
+				capturedMu.Lock()
+				got := append([]ProcessConfig(nil), captured...)
+				capturedMu.Unlock()
+				require.Len(t, got, 1, "expected replay replica to be started")
+				require.Equal(t, cfg.RestateReplayIngressURL, got[0].RestateIngressURL)
+				require.Equal(t, cfg.RestateReplayAdminURL, got[0].RestateAdminURL)
+			}
 			if tc.wantErr != "" {
 				require.Error(t, runErr)
 				require.Contains(t, runErr.Error(), tc.wantErr)

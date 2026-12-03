@@ -663,10 +663,10 @@ func (sr *suiteRunner) runF11(ctx context.Context) (string, int, error) {
 	}
 
 	if sr.cfg.RestateReplayAdminURL == "" || sr.cfg.RestateReplayIngressURL == "" {
-		if raceRan {
-			return "go test -race passed (replay skipped: endpoint not configured)", 0, nil
+		if !raceRan {
+			return "", 0, errors.New("F11 skipped: neither WorkspaceDir nor Restate replay endpoint is configured")
 		}
-		return "replay skipped: endpoint not configured", 0, nil
+		return "go test -race passed (replay skipped: endpoint not configured)", 0, nil
 	}
 
 	restatePort, err := spec02.AllocatePort(ctx)
@@ -685,10 +685,10 @@ func (sr *suiteRunner) runF11(ctx context.Context) (string, int, error) {
 		return "", 0, err
 	}
 	if depCount == 0 {
-		if raceRan {
-			return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
+		if !raceRan {
+			return "", 0, errors.New("F11 skipped: no Restate deployment registered and go test -race was skipped (WorkspaceDir not configured)")
 		}
-		return "replay skipped: no Restate deployment registered", 0, nil
+		return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
 	}
 
 	const tenant = "tenant-f11"
@@ -712,10 +712,10 @@ func (sr *suiteRunner) runF11(ctx context.Context) (string, int, error) {
 	if strings.Contains(rep.handle.Logs(), "RT0016") {
 		return "", 1, errors.New("detected RT0016 non-determinism error during always-replay")
 	}
-	if raceRan {
-		return "go test -race and always-replay passed", 1, nil
+	if !raceRan {
+		return "", 1, errors.New("always-replay passed, but go test -race was skipped: WorkspaceDir not configured")
 	}
-	return "always-replay passed (go test -race skipped: workspace not configured)", 1, nil
+	return "go test -race and always-replay passed", 1, nil
 }
 
 func (sr *suiteRunner) countReplayDeployments(ctx context.Context, adminURL string) (int, error) {
