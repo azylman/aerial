@@ -504,3 +504,80 @@ describe('HandbookView component', () => {
     getByIdSpy.mockRestore();
   });
 });
+
+describe('handbook content integrity', () => {
+  const INTERNAL_CODENAME_RE = /\b(eri|coven|haro|vanadis|synapse|pjev|senses|prospera)\b/i;
+
+  function collectHandbookStrings(categories: readonly HandbookCategory[]): string[] {
+    const texts: string[] = [];
+    for (const category of categories) {
+      texts.push(category.title, category.summary);
+      for (const page of category.pages) {
+        texts.push(page.title, page.summary);
+        for (const section of page.sections) {
+          texts.push(section.title);
+          if (section.lead !== undefined) {
+            texts.push(section.lead);
+          }
+          texts.push(...section.paragraphs);
+          if (section.bullets) {
+            texts.push(...section.bullets);
+          }
+          if (section.callout) {
+            texts.push(section.callout.title, section.callout.text);
+          }
+          if (section.codeSnippets) {
+            for (const snippet of section.codeSnippets) {
+              texts.push(snippet.code);
+              if (snippet.caption !== undefined) {
+                texts.push(snippet.caption);
+              }
+            }
+          }
+        }
+      }
+    }
+    return texts;
+  }
+
+  it('contains 6 categories and 29 pages with unique IDs', () => {
+    expect(HANDBOOK_CATEGORIES).toHaveLength(6);
+
+    const categoryIds = HANDBOOK_CATEGORIES.map((category) => category.id);
+    expect(new Set(categoryIds).size).toBe(6);
+
+    const pages = HANDBOOK_CATEGORIES.flatMap((category) => category.pages);
+    expect(pages).toHaveLength(29);
+
+    const pageIds = pages.map((page) => page.id);
+    expect(new Set(pageIds).size).toBe(29);
+  });
+
+  it('has at least 2 subsections per page and at least 1 non-empty paragraph per subsection', () => {
+    for (const category of HANDBOOK_CATEGORIES) {
+      for (const page of category.pages) {
+        expect(page.sections.length, `${category.id}/${page.id} sections`).toBeGreaterThanOrEqual(2);
+        for (const section of page.sections) {
+          expect(
+            section.paragraphs.length,
+            `${category.id}/${page.id}#${section.id} paragraphs`
+          ).toBeGreaterThanOrEqual(1);
+          for (const paragraph of section.paragraphs) {
+            expect(
+              paragraph.trim().length,
+              `${category.id}/${page.id}#${section.id} non-empty paragraph`
+            ).toBeGreaterThan(0);
+          }
+        }
+      }
+    }
+  });
+
+  it('contains zero placeholder "Coming soon." strings or internal service codenames', () => {
+    const texts = collectHandbookStrings(HANDBOOK_CATEGORIES);
+    for (const text of texts) {
+      expect(text).not.toContain('Coming soon.');
+      expect(text).not.toMatch(INTERNAL_CODENAME_RE);
+    }
+  });
+});

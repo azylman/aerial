@@ -39,18 +39,3 @@ export interface FlatHandbookPage {
   readonly category: HandbookCategory;
   readonly page: HandbookPage;
 }
-
-export function skeletonPage(id: string, title: string, summary: string): HandbookPage {
-  return {
-    id,
-    title,
-    summary,
-    sections: [
-      {
-        id,
-        title,
-        paragraphs: ['Coming soon.'],
-      },
-    ],
-  };
-}
