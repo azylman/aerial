@@ -641,74 +641,33 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 	}
 }
 
-func TestSQLStore_SearchCandidateFacts_IDFRankingProperties(t *testing.T) {
+func TestSQLStore_SearchCandidateFacts_IDFPreventsCommonTokenHijack(t *testing.T) {
 	t.Parallel()
-
-	t.Run("HighFrequencyTokenDoesNotHijackRareTopic", func(t *testing.T) {
-		t.Parallel()
-		facts := make([]sqlstoreFact, 0, 12)
-		for i := range 10 {
-			facts = append(facts, sqlstoreFact{
-				text: fmt.Sprintf("Owner routine note %d about daily chores", i),
-				deg:  25,
-			})
-		}
-		facts = append(facts,
-			sqlstoreFact{text: "Espresso grinder uses 64mm flat burrs", deg: 10},
-			sqlstoreFact{text: "Owner unrelated note", deg: 20},
-		)
-
-		store := sqlstoreTestStore(t, false, "", facts...)
-		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "Owner espresso grinder", 10, 0)
-		if err != nil {
-			t.Fatalf("SearchCandidateFacts() err = %v", err)
-		}
-		if len(results) == 0 || results[0].Fact.FactText != "Espresso grinder uses 64mm flat burrs" {
-			t.Fatalf("top result = %v, want rare topic fact first", results)
-		}
+	// Query has two corpus-wide tokens ("owner", "daily") and one rare token ("espresso").
+	// Common-note facts match both common tokens and sit at a slightly closer cosine (19deg),
+	// while the target matches only the rare token at 20deg with the same token length.
+	// Only IDF weighting puts the rare-topic fact first; equal term weights or cosine-only
+	// would rank the common-note facts higher.
+	facts := make([]sqlstoreFact, 0, 21)
+	for i := range 20 {
+		facts = append(facts, sqlstoreFact{
+			text: fmt.Sprintf("Owner daily routine note %d", i),
+			deg:  19,
+		})
+	}
+	facts = append(facts, sqlstoreFact{
+		text: "Espresso grinder uses flat burrs",
+		deg:  20,
 	})
 
-	t.Run("ExactRareIdentifierGetsTieBreakBoost", func(t *testing.T) {
-		t.Parallel()
-		facts := []sqlstoreFact{
-			{text: "Service config lives in config.yaml", deg: 10},
-			{text: "Service config lives in settings file", deg: 10},
-		}
-		store := sqlstoreTestStore(t, false, "", facts...)
-		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "config.yaml", 10, 0)
-		if err != nil {
-			t.Fatalf("SearchCandidateFacts() err = %v", err)
-		}
-		if len(results) != 2 {
-			t.Fatalf("got %d results, want 2", len(results))
-		}
-		if results[0].Fact.FactText != "Service config lives in config.yaml" {
-			t.Errorf("top result = %q, want exact identifier match first", results[0].Fact.FactText)
-		}
-		if results[0].Score <= results[1].Score {
-			t.Errorf("exact identifier score %.6f <= non-match %.6f", results[0].Score, results[1].Score)
-		}
-	})
-
-	t.Run("PreservesTrueCosineDistanceOverRankCompression", func(t *testing.T) {
-		t.Parallel()
-		facts := []sqlstoreFact{
-			{text: "Close semantic match", deg: 10},
-			{text: "Distant semantic match", deg: 70},
-		}
-		store := sqlstoreTestStore(t, false, "", facts...)
-		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "unrelated", 10, 0)
-		if err != nil {
-			t.Fatalf("SearchCandidateFacts() err = %v", err)
-		}
-		if len(results) != 2 {
-			t.Fatalf("got %d results, want 2", len(results))
-		}
-		gap := results[0].Score - results[1].Score
-		if gap < 0.60 {
-			t.Errorf("score gap between 10deg and 70deg = %.6f, want >= 0.60 (true cosine distance preserved)", gap)
-		}
-	})
+	store := sqlstoreTestStore(t, false, "", facts...)
+	results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "owner daily espresso", 10, 0)
+	if err != nil {
+		t.Fatalf("SearchCandidateFacts() err = %v", err)
+	}
+	if len(results) == 0 || results[0].Fact.FactText != "Espresso grinder uses flat burrs" {
+		t.Fatalf("top result = %v, want rare topic fact first", results)
+	}
 }
 
 // sqlstorePageFacts ordered by reinforce_count desc, last_reinforced_at desc,

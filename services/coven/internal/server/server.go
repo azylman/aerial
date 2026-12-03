@@ -92,7 +92,7 @@ func (s *Server) authEnabled() bool {
 func (s *Server) registerTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name:        "memory_search",
-		Description: "Perform hybrid RRF and MMR diversity search over persisted semantic facts.",
+		Description: "Perform cosine similarity + IDF-BM25 hybrid search with MMR diversity re-ranking over persisted semantic facts.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args MemorySearchArgs) (*mcp.CallToolResult, MemorySearchOutput, error) {
 		if s.authEnabled() {
 			caller, _ := k8sauth.CallerFromContext(ctx)
