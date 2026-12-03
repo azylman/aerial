@@ -203,10 +203,10 @@ admin_users:
             'Override policies for specific channels by Discord channel ID or normalized channel name (lowercased, without a leading #). Any field omitted on a specific channel inherits its value from channels.default.',
           ],
           bullets: [
-            'mode (string): Channel interaction mode. Canonical values: threads, channel, ignore, disabled (also accepts thread, classifier, mention). Default on channels.default: threads.',
+            'mode (string): Channel interaction mode. Canonical values: threads, channel, ignore, disabled (also accepts thread, classifier, mention). Required on channels.default with no default; specific channels may omit mode to inherit from channels.default.',
             'effort (string): Reasoning effort tier for the channel. Supported values: low, medium, high. Default: high.',
             'wake_mode (string): Controls when the assistant wakes. Canonical values: mention (aliases: mentions, direct), classifier (alias: ambient), all (alias: always). When omitted, mode derives the wake mode (threads -> all, channel/classifier -> classifier, mention -> mention, ignore/disabled -> ignore).',
-            'ignore_bots (boolean): Ignores messages authored by bots when true. Default on channels.default: true.',
+            'ignore_bots (boolean): Ignores messages authored by bots when true. Omitting ignore_bots from a configured channels.default leaves bots allowed (false); set ignore_bots: true explicitly to ignore bot messages.',
             'ambient_wake_threshold (float): Classifier confidence threshold between 0.0 and 1.0. Defaults to 0.50 for channel or classifier mode and 0.0 otherwise.',
             'no_progress_cards (boolean): Disables live Discord progress checklist cards in the channel when true. Default: false.',
           ],
@@ -285,14 +285,14 @@ admin_users:
           lead: 'The top-level mcp_servers map attaches external Model Context Protocol servers to specific runtime targets.',
           paragraphs: [
             'Group each server under one of four supported target categories: common, discord, voice, or ephemeral. Config loading rejects any unrecognized category name.',
-            'Each server entry supports either Streamable HTTP (server_url and optional headers) or stdio subprocess execution (command, optional args, and optional env).',
+            'Each server entry supports either Streamable HTTP (serverUrl and optional headers) or stdio subprocess execution (command, optional args, and optional env).',
           ],
           bullets: [
-            'mcp_servers.common: Servers attached to all runtime targets.',
+            'mcp_servers.common: Servers attached to Discord and voice targets only. Ephemeral runs do not inherit common servers; list any server needed by ephemeral runs under mcp_servers.ephemeral.',
             'mcp_servers.discord: Servers attached only to Discord turns.',
             'mcp_servers.voice: Servers attached only to voice sessions.',
             'mcp_servers.ephemeral: Servers attached to ephemeral or background worker runs.',
-            'HTTP server fields: server_url (endpoint URL) and headers (key-value map of HTTP headers).',
+            'HTTP server fields: serverUrl (endpoint URL) and headers (key-value map of HTTP headers).',
             'Stdio server fields: command (executable), args (list of arguments), and env (key-value map of environment variables).',
           ],
           codeSnippets: [
@@ -302,7 +302,7 @@ admin_users:
               code: `mcp_servers:
   common:
     docs_search:
-      server_url: https://mcp.internal.example/docs
+      serverUrl: https://mcp.internal.example/docs
       headers:
         Authorization: "Bearer \${DOCS_MCP_TOKEN}"
   discord:
