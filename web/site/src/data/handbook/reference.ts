@@ -18,7 +18,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
           title: 'Repository Helper Scripts',
           lead: 'Use these four shell scripts in scripts/ to bootstrap clusters, submit pull requests, verify changes, and generate database migrations.',
           paragraphs: [
-            'Every script in scripts/ runs with strict Bash error handling and prints usage instructions when you pass --help.',
+            'The quickstart.sh, verify.sh, and atlas-diff.sh scripts print usage instructions when you pass --help. The aerial-pr.sh script prints its usage line when you run it with no command.',
             'Run scripts/aerial-pr.sh to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
           ],
           bullets: [
@@ -26,16 +26,17 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
             'Run ./scripts/aerial-pr.sh init <repo> to create an isolated scratch clone on a new feature branch.',
             'Run ./scripts/aerial-pr.sh submit <scratch_dir> "<title>" to verify staged files, commit, push, and open a pull request.',
             'Run ./scripts/aerial-pr.sh override-roborev <pr_number> "<rebuttal>" to record a technical override comment and rerun failed review jobs.',
-            'Run ./scripts/verify.sh --staged to format staged Go files, check Bazel files, run linters, enforce test coverage, and build the documentation bundle.',
+            'Run ./scripts/verify.sh --staged to format staged Go files, check Bazel files, run linters, enforce test coverage, and build the documentation bundle when you stage web/site/ or web/theme/ files. Run ./scripts/verify.sh without --staged to always build the documentation bundle.',
             'Run ./scripts/atlas-diff.sh <migration_name> [target_dir] to diff declarative schema.sql changes against a temporary PostgreSQL 19 instance and validate migrations.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Initialize a scratch workspace, verify staged changes, and submit a pull request',
-              code: `./scripts/aerial-pr.sh init aerial
-./scripts/verify.sh --staged
-./scripts/aerial-pr.sh submit /data/scratch/aerial-scratch.XXXXXX "docs(site): update reference page"`,
+              caption: 'Initialize a scratch workspace, edit files, and submit a pull request',
+              code: `SCRATCH_DIR=$(./scripts/aerial-pr.sh init aerial | jq -r .scratch_dir)
+# Edit files inside "$SCRATCH_DIR"
+printf '## Summary\nUpdate the reference handbook page.\n' > /tmp/pr-body.md
+./scripts/aerial-pr.sh submit "$SCRATCH_DIR" "docs(site): update reference page" --body-file /tmp/pr-body.md`,
             },
             {
               language: 'bash',
