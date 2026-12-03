@@ -12,6 +12,8 @@ export interface HandbookSearchModalProps {
   readonly searchIndex?: readonly HandbookSearchDocument[];
 }
 
+const FOCUSABLE_SELECTOR = 'input, button, a[href], [tabindex]:not([tabindex="-1"])';
+
 export function HandbookSearchModal({
   isOpen,
   onClose,
@@ -19,7 +21,10 @@ export function HandbookSearchModal({
 }: HandbookSearchModalProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
+  const scrollPendingRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const tokens = useMemo(() => tokenizeSearchQuery(query), [query]);
@@ -39,14 +44,50 @@ export function HandbookSearchModal({
     setActiveIndex(0);
     inputRef.current?.focus();
 
+    const handleWindowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(
+          dialogRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR),
+        );
+        const first = focusables[0]!;
+        const last = focusables[focusables.length - 1]!;
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleWindowKeyDown);
     return () => {
+      window.removeEventListener('keydown', handleWindowKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [isOpen]);
+  }, [isOpen, onClose]);
 
   useEffect(() => {
     setActiveIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    if (!scrollPendingRef.current) {
+      return;
+    }
+    scrollPendingRef.current = false;
+    const activeItem = itemRefs.current[activeIndex];
+    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
+      activeItem.scrollIntoView({ block: 'nearest' });
+    }
+  }, [activeIndex]);
 
   if (!isOpen) {
     return null;
@@ -63,22 +104,18 @@ export function HandbookSearchModal({
     }
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onClose();
-      return;
-    }
-
+  const handleInputKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (results.length === 0) {
       return;
     }
 
     if (e.key === 'ArrowDown') {
       e.preventDefault();
+      scrollPendingRef.current = true;
       setActiveIndex((prev) => (prev + 1) % results.length);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
+      scrollPendingRef.current = true;
       setActiveIndex((prev) => (prev - 1 + results.length) % results.length);
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -100,9 +137,9 @@ export function HandbookSearchModal({
       className="handbook-search-backdrop"
       data-testid="handbook-search-backdrop"
       onClick={handleBackdropClick}
-      onKeyDown={handleKeyDown}
     >
       <div
+        ref={dialogRef}
         className="handbook-search-dialog"
         role="dialog"
         aria-modal="true"
@@ -128,12 +165,13 @@ export function HandbookSearchModal({
           <input
             ref={inputRef}
             type="search"
-            className="handbook-search-input"
+            className="handbook-search-palette-input"
             placeholder="Search Handbook pages, commands, or concepts..."
             aria-label="Search handbook query"
-            data-testid="handbook-search-input"
+            data-testid="handbook-search-palette-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleInputKeyDown}
           />
           <button
             type="button"
@@ -185,6 +223,9 @@ export function HandbookSearchModal({
                 return (
                   <li
                     key={`${hit.categoryId}/${hit.pageId}#${hit.sectionId}`}
+                    ref={(el) => {
+                      itemRefs.current[idx] = el;
+                    }}
                     role="option"
                     aria-selected={isActive}
                     className={`handbook-search-item ${isActive ? 'active' : ''}`}
@@ -194,6 +235,7 @@ export function HandbookSearchModal({
                     <a
                       href={hit.href}
                       className="handbook-search-link"
+                      onFocus={() => setActiveIndex(idx)}
                       onClick={(e) => {
                         e.preventDefault();
                         navigateToHit(hit);

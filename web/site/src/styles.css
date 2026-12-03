@@ -3069,7 +3069,7 @@ summary:focus-visible,
   flex-shrink: 0;
 }
 
-.handbook-search-input {
+.handbook-search-palette-input {
   flex: 1;
   min-width: 0;
   border: none;
@@ -3080,7 +3080,7 @@ summary:focus-visible,
   outline: none;
 }
 
-.handbook-search-input::placeholder {
+.handbook-search-palette-input::placeholder {
   color: var(--ae-ink-muted);
 }
 

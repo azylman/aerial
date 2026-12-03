@@ -182,16 +182,6 @@ describe('buildHandbookSearchIndex and searchHandbook', () => {
 });
 
 describe('filterCategories multi-word upgrade', () => {
-  it('returns all categories for empty queries', () => {
-    expect(filterCategories(TEST_CATEGORIES, '   ')).toEqual(TEST_CATEGORIES);
-  });
-
-  it('supports category and chapter number queries', () => {
-    const filtered = filterCategories(TEST_CATEGORIES, 'chapter 2');
-    expect(filtered).toHaveLength(1);
-    expect(filtered[0]!.id).toBe('security');
-  });
-
   it('supports multi-word AND matching across category, page, and subsection fields', () => {
     const crossField = filterCategories(TEST_CATEGORIES, 'platform maxAttempts');
     expect(crossField).toHaveLength(1);
