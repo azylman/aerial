@@ -45,18 +45,24 @@ type GitHubUser struct {
 	Login string `json:"login"`
 }
 
+// GitHubAutoMerge is the pull request auto-merge configuration when enabled.
+type GitHubAutoMerge struct {
+	MergeMethod string `json:"merge_method,omitempty"`
+}
+
 // GitHubPR is the pull request subset the GitHub effects read.
 type GitHubPR struct {
-	Number         int         `json:"number"`
-	State          string      `json:"state"`
-	Title          string      `json:"title"`
-	Body           string      `json:"body"`
-	Head           GitHubPRRef `json:"head"`
-	Draft          bool        `json:"draft"`
-	Merged         bool        `json:"merged"`
-	Mergeable      *bool       `json:"mergeable,omitempty"`
-	MergeableState string      `json:"mergeable_state,omitempty"`
-	User           GitHubUser  `json:"user"`
+	Number         int              `json:"number"`
+	State          string           `json:"state"`
+	Title          string           `json:"title"`
+	Body           string           `json:"body"`
+	Head           GitHubPRRef      `json:"head"`
+	Draft          bool             `json:"draft"`
+	Merged         bool             `json:"merged"`
+	Mergeable      *bool            `json:"mergeable,omitempty"`
+	MergeableState string           `json:"mergeable_state,omitempty"`
+	AutoMerge      *GitHubAutoMerge `json:"auto_merge,omitempty"`
+	User           GitHubUser       `json:"user"`
 }
 
 // GitHubError is one failed GitHub call. Status is 0 for transport errors.
