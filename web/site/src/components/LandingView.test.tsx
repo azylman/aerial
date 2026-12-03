@@ -496,11 +496,9 @@ describe('UseCaseGallery Component', () => {
         if (step.duration) {
           expect(stepEl.textContent).toContain(step.duration);
         }
-        if (step.detail) {
-          expect(stepEl.textContent).toContain(step.detail);
-        }
       });
 
+      expect(panel.querySelector('.usecase-step-subline')).toBeNull();
       expect(panel.querySelector('.usecase-embed-quote')).toBeNull();
       expect(panel.textContent).toContain(`Duration ${scenario.duration}`);
       expect(panel.textContent).not.toContain('5 of 5 done');
