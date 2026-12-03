@@ -20,15 +20,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
 )
 
+const errDomain = "haro.store"
+
 // OpenDB opens the scheduler database from cfg.
 func OpenDB(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("config cannot be nil")
+		return nil, oops.In(errDomain).Errorf("config cannot be nil")
 	}
 	return pgutil.OpenSQL(ctx, cfg.DatabaseURL, pgutil.SQLOptions{
 		MaxOpenConns:    10,
@@ -43,7 +47,7 @@ func normCtxAndDB(ctx context.Context, database *sql.DB) (context.Context, error
 		ctx = context.Background()
 	}
 	if database == nil {
-		return nil, fmt.Errorf("database is nil")
+		return nil, oops.In(errDomain).Errorf("database is nil")
 	}
 	return ctx, nil
 }
@@ -225,13 +229,13 @@ func getScheduleByID[T any](ctx context.Context, database *sql.DB, id, label, qu
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, fmt.Errorf("schedule_id cannot be empty")
+		return nil, oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
 	row := database.QueryRowContext(ctx, query, id)
 	item, err := scanFn(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("%s schedule %q not found: %w", label, id, sql.ErrNoRows)
+			return nil, oops.In(errDomain).With("schedule_id", id).Wrapf(sql.ErrNoRows, "%s schedule %q not found", label, id)
 		}
 		return nil, err
 	}
@@ -263,7 +267,7 @@ func execScheduleUpdate(ctx context.Context, database *sql.DB, label, id, query 
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return fmt.Errorf("schedule_id cannot be empty")
+		return oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
 	res, err := database.ExecContext(ctx, query, args...)
 	if err != nil {
@@ -271,10 +275,10 @@ func execScheduleUpdate(ctx context.Context, database *sql.DB, label, id, query 
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to determine rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to determine rows affected")
 	}
 	if rowsAffected == 0 {
-		return fmt.Errorf("%s schedule %q not found: %w", label, id, sql.ErrNoRows)
+		return oops.In(errDomain).With("schedule_id", id).Wrapf(sql.ErrNoRows, "%s schedule %q not found", label, id)
 	}
 	return nil
 }
@@ -297,7 +301,7 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, effort
 		return err
 	}
 	if id = strings.TrimSpace(id); id == "" {
-		return fmt.Errorf("schedule_id cannot be empty")
+		return oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
 
 	var sets []string
@@ -336,10 +340,10 @@ func UpdateCronSchedule(ctx context.Context, database *sql.DB, id string, effort
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to determine rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to determine rows affected")
 	}
 	if rowsAffected == 0 {
-		return fmt.Errorf("cron schedule %q not found", id)
+		return oops.In(errDomain).With("schedule_id", id).Errorf("cron schedule %q not found", id)
 	}
 	return nil
 }
@@ -388,7 +392,7 @@ func AdvanceHeartbeatLastCompletedAt(ctx context.Context, database *sql.DB, id s
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return fmt.Errorf("schedule_id cannot be empty")
+		return oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
 	query := `UPDATE heartbeat_schedules SET last_completed_at = GREATEST(COALESCE(last_completed_at, $1), $1) WHERE id = $2`
 	return execScheduleUpdate(ctx, database, model.ScheduleTypeHeartbeat, id, query, completedAt, id)
@@ -401,15 +405,15 @@ func deleteByID(ctx context.Context, database *sql.DB, query, emptyErrMsg, errPr
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return false, fmt.Errorf("%s", emptyErrMsg)
+		return false, oops.In(errDomain).Errorf("%s", emptyErrMsg)
 	}
 	res, err := database.ExecContext(ctx, query, id)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", errPrefix, err)
+		return false, oops.In(errDomain).Wrapf(err, "%s", errPrefix)
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("%s: failed to determine rows affected: %w", errPrefix, err)
+		return false, oops.In(errDomain).Wrapf(err, "%s: failed to determine rows affected", errPrefix)
 	}
 	return rowsAffected > 0, nil
 }
@@ -426,7 +430,7 @@ func CreateScheduleRun(ctx context.Context, database *sql.DB, r model.ScheduleRu
 		return err
 	}
 	if strings.TrimSpace(r.ID) == "" {
-		return fmt.Errorf("run id cannot be empty")
+		return oops.In(errDomain).Errorf("run id cannot be empty")
 	}
 	if r.StartedAt.IsZero() {
 		r.StartedAt = time.Now().UTC()
@@ -503,7 +507,7 @@ func getScheduleRunWhere(ctx context.Context, database *sql.DB, label, key, quer
 	}
 	key = strings.TrimSpace(key)
 	if key == "" {
-		return nil, fmt.Errorf("%s cannot be empty", label)
+		return nil, oops.In(errDomain).Errorf("%s cannot be empty", label)
 	}
 	var r model.ScheduleRun
 	var completedAt sql.NullTime
@@ -511,7 +515,7 @@ func getScheduleRunWhere(ctx context.Context, database *sql.DB, label, key, quer
 	err = row.Scan(&r.ID, &r.Agent, &r.ScheduleID, &r.ScheduleType, &r.MessageID, &r.TargetID, &r.ThreadID, &r.Title, &r.Prompt, &r.Status, &r.StartedAt, &completedAt, &r.DurationMs, &r.Error, &r.Effort, &r.Model)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, fmt.Errorf("schedule run %q not found: %w", key, sql.ErrNoRows)
+			return nil, oops.In(errDomain).Wrapf(sql.ErrNoRows, "schedule run %q not found", key)
 		}
 		return nil, err
 	}
@@ -531,7 +535,7 @@ func GetScheduleAgent(ctx context.Context, database *sql.DB, id string) (string,
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return "", fmt.Errorf("schedule_id cannot be empty")
+		return "", oops.In(errDomain).Errorf("schedule_id cannot be empty")
 	}
 	for _, tbl := range []string{"cron_schedules", "one_shot_schedules", "heartbeat_schedules", "event_triggers"} {
 		query := fmt.Sprintf("SELECT agent FROM %s WHERE id = $1", tbl)
@@ -544,7 +548,7 @@ func GetScheduleAgent(ctx context.Context, database *sql.DB, id string) (string,
 			return "", err
 		}
 	}
-	return "", fmt.Errorf("schedule %q not found: %w", id, sql.ErrNoRows)
+	return "", oops.In(errDomain).With("schedule_id", id).Wrapf(sql.ErrNoRows, "schedule %q not found", id)
 }
 
 // UpdateScheduleRunOutcome records the terminal outcome of a schedule run.
@@ -608,7 +612,7 @@ func compute24hRunMetrics(ctx context.Context, database *sql.DB, agent ...string
 		rows, err = database.QueryContext(ctx, query, cutoff)
 	}
 	if err != nil {
-		return 0, 0, fmt.Errorf("failed to query schedule runs for 24h metrics: %w", err)
+		return 0, 0, oops.In(errDomain).Wrapf(err, "failed to query schedule runs for 24h metrics")
 	}
 	defer rows.Close()
 
@@ -617,7 +621,7 @@ func compute24hRunMetrics(ctx context.Context, database *sql.DB, agent ...string
 	for rows.Next() {
 		var status string
 		if err := rows.Scan(&status); err != nil {
-			return 0, 0, fmt.Errorf("failed to scan schedule run status: %w", err)
+			return 0, 0, oops.In(errDomain).Wrapf(err, "failed to scan schedule run status")
 		}
 		totalRuns++
 		normStatus := strings.ToLower(strings.TrimSpace(status))
@@ -626,7 +630,7 @@ func compute24hRunMetrics(ctx context.Context, database *sql.DB, agent ...string
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return 0, 0, fmt.Errorf("error iterating schedule runs: %w", err)
+		return 0, 0, oops.In(errDomain).Wrapf(err, "error iterating schedule runs")
 	}
 
 	rate := 0.0
@@ -650,15 +654,15 @@ func GetScheduleSummaryMetrics(ctx context.Context, database *sql.DB, agent ...s
 
 	crons, err := ListCronSchedules(ctx, database, "", agentFilter)
 	if err != nil {
-		return model.ScheduleSummaryMetrics{}, fmt.Errorf("failed to list cron schedules: %w", err)
+		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list cron schedules")
 	}
 	heartbeats, err := ListHeartbeatSchedules(ctx, database, "", agentFilter)
 	if err != nil {
-		return model.ScheduleSummaryMetrics{}, fmt.Errorf("failed to list heartbeat schedules: %w", err)
+		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list heartbeat schedules")
 	}
 	oneshots, err := ListOneShotSchedules(ctx, database, "", agentFilter)
 	if err != nil {
-		return model.ScheduleSummaryMetrics{}, fmt.Errorf("failed to list one-shot schedules: %w", err)
+		return model.ScheduleSummaryMetrics{}, oops.In(errDomain).Wrapf(err, "failed to list one-shot schedules")
 	}
 
 	totalRuns, successRate, err := compute24hRunMetrics(ctx, database, agentFilter)
@@ -716,7 +720,7 @@ func GetScheduleRunsPaginated(ctx context.Context, database *sql.DB, limit, offs
 	countQuery := "SELECT COUNT(*) FROM schedule_runs" + whereClause
 	var total int
 	if err = database.QueryRowContext(ctx, countQuery, filterArgs...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("failed to count schedule runs: %w", err)
+		return nil, 0, oops.In(errDomain).Wrapf(err, "failed to count schedule runs")
 	}
 
 	selectArgs := make([]any, len(filterArgs), len(filterArgs)+2)
@@ -729,7 +733,7 @@ func GetScheduleRunsPaginated(ctx context.Context, database *sql.DB, limit, offs
 
 	rows, err := database.QueryContext(ctx, selectQuery, selectArgs...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to query schedule runs: %w", err)
+		return nil, 0, oops.In(errDomain).Wrapf(err, "failed to query schedule runs")
 	}
 	defer rows.Close()
 
@@ -753,7 +757,7 @@ func GetScheduleRunsPaginated(ctx context.Context, database *sql.DB, limit, offs
 			&r.Status,
 			&r.Error,
 		); err != nil {
-			return nil, 0, fmt.Errorf("failed to scan schedule run: %w", err)
+			return nil, 0, oops.In(errDomain).Wrapf(err, "failed to scan schedule run")
 		}
 		r.Agent = model.NormalizeAgent(r.Agent)
 		if completedAt.Valid {
@@ -763,7 +767,7 @@ func GetScheduleRunsPaginated(ctx context.Context, database *sql.DB, limit, offs
 		runs = append(runs, r)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("error iterating schedule runs: %w", err)
+		return nil, 0, oops.In(errDomain).Wrapf(err, "error iterating schedule runs")
 	}
 
 	return runs, total, nil

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -47,7 +49,7 @@ func ValidateLiveEventTarget(ctx context.Context, database *sql.DB, source, targ
 	}
 	target = strings.TrimSpace(target)
 	if target == "" {
-		return fmt.Errorf("target cannot be empty")
+		return oops.In(errDomain).Errorf("target cannot be empty")
 	}
 	baseURL := strings.TrimSpace(GetVanadisURL())
 	switch source {
@@ -59,7 +61,7 @@ func ValidateLiveEventTarget(ctx context.Context, database *sql.DB, source, targ
 
 func validateVanadisTarget(ctx context.Context, baseURL, source, target string) error {
 	if baseURL == "" {
-		return fmt.Errorf("vanadis URL is not configured")
+		return oops.In(errDomain).Errorf("vanadis URL is not configured")
 	}
 	pathPrefix := "builds"
 	terminalStates := map[string]bool{
@@ -76,7 +78,7 @@ func validateVanadisTarget(ctx context.Context, baseURL, source, target string) 
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/%s/%s", baseURL, pathPrefix, url.PathEscape(target)), http.NoBody)
 	if err != nil {
-		return fmt.Errorf("create %s request: %w", entityName, err)
+		return oops.In(errDomain).Wrapf(err, "create %s request", entityName)
 	}
 	vanadisMu.RLock()
 	ts := vanadisTokenSource
@@ -88,14 +90,14 @@ func validateVanadisTarget(ctx context.Context, baseURL, source, target string) 
 	}
 	resp, err := vanadisClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("failed to query %s %q: %w", entityName, target, err)
+		return oops.In(errDomain).With("target", target).Wrapf(err, "failed to query %s %q", entityName, target)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return fmt.Errorf("%s %q not found", entityName, target)
+		return oops.In(errDomain).With("target", target).Errorf("%s %q not found", entityName, target)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("failed to query %s %q: HTTP %d", entityName, target, resp.StatusCode)
+		return oops.In(errDomain).With("target", target).Errorf("failed to query %s %q: HTTP %d", entityName, target, resp.StatusCode)
 	}
 	var res struct {
 		Build struct {
@@ -107,7 +109,7 @@ func validateVanadisTarget(ctx context.Context, baseURL, source, target string) 
 		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
-		return fmt.Errorf("failed to decode %s %q response: %w", entityName, target, err)
+		return oops.In(errDomain).With("target", target).Wrapf(err, "failed to decode %s %q response", entityName, target)
 	}
 	var status string
 	if source == model.SourceVanadisChunk {
@@ -116,7 +118,7 @@ func validateVanadisTarget(ctx context.Context, baseURL, source, target string) 
 		status = strutil.FirstNonEmpty(res.Build.Status, res.Status)
 	}
 	if terminalStates[strings.ToLower(strings.TrimSpace(status))] {
-		return fmt.Errorf("%s %q is already in terminal state %q", entityName, target, status)
+		return oops.In(errDomain).With("target", target).Errorf("%s %q is already in terminal state %q", entityName, target, status)
 	}
 	return nil
 }
@@ -229,14 +231,14 @@ func GetEventTrigger(ctx context.Context, database *sql.DB, id string) (*model.E
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, fmt.Errorf("id cannot be empty")
+		return nil, oops.In(errDomain).Errorf("id cannot be empty")
 	}
 	const query = `SELECT id, agent, channel_id, source, target, event_type, prompt, COALESCE(NULLIF(effort, ''), 'medium'), created_at, updated_at, persistent FROM event_triggers WHERE id = $1`
 	var trig model.EventTrigger
 	var updatedAt sql.NullTime
 	if scanErr := database.QueryRowContext(ctx, query, id).Scan(&trig.ID, &trig.Agent, &trig.ChannelID, &trig.Source, &trig.Target, &trig.EventType, &trig.Prompt, &trig.Effort, &trig.CreatedAt, &updatedAt, &trig.Persistent); scanErr != nil {
 		if errors.Is(scanErr, sql.ErrNoRows) {
-			return nil, fmt.Errorf("event watch %q not found: %w", id, sql.ErrNoRows)
+			return nil, oops.In(errDomain).With("watch_id", id).Wrapf(sql.ErrNoRows, "event watch %q not found", id)
 		}
 		return nil, scanErr
 	}
@@ -293,7 +295,7 @@ func ConsumeEventTrigger(ctx context.Context, database *sql.DB, id string, now .
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return false, errors.New("id cannot be empty")
+		return false, oops.In(errDomain).New("id cannot be empty")
 	}
 
 	res, dErr := database.ExecContext(ctx, "DELETE FROM event_triggers WHERE id = $1 AND persistent = FALSE", id)
