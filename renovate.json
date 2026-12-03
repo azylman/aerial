@@ -6,13 +6,14 @@
   ],
   "timezone": "America/Los_Angeles",
   "schedule": [
-    "after 6am on saturday"
+    "at any time"
   ],
   "minimumReleaseAge": "5 days",
   "vulnerabilityAlerts": {
     "enabled": true,
     "minimumReleaseAge": "0 days"
   },
+  "automerge": true,
   "platformAutomerge": true,
   "automergeType": "pr",
   "automergeStrategy": "squash",
@@ -111,24 +112,6 @@
         ],
         "executionMode": "branch"
       }
-    },
-    {
-      "description": "Automerge non-major updates",
-      "matchUpdateTypes": [
-        "minor",
-        "patch",
-        "digest",
-        "pin",
-        "pinDigest"
-      ],
-      "automerge": true
-    },
-    {
-      "description": "Require manual review for major updates",
-      "matchUpdateTypes": [
-        "major"
-      ],
-      "automerge": false
     },
     {
       "description": "Group non-major Go and toolchain updates",
@@ -340,8 +323,7 @@
         "pin",
         "pinDigest"
       ],
-      "groupName": "coupled kubernetes images",
-      "automerge": false
+      "groupName": "coupled kubernetes images"
     },
     {
       "description": "Group major coupled Kubernetes images for manual review across MODULE.bazel, jobspec.go, and evals",
@@ -357,8 +339,7 @@
       "matchUpdateTypes": [
         "major"
       ],
-      "groupName": "coupled kubernetes images (major)",
-      "automerge": false
+      "groupName": "coupled kubernetes images (major)"
     }
   ]
 }
