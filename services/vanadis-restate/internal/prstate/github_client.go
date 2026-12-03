@@ -293,15 +293,22 @@ func (c *GitHubClient) HeadChecksBlocked(ctx context.Context, repo, sha string) 
 }
 
 // checkRunsBlocked dedupes runs to the newest per canonical name (skipping
-// build-metadata and dependabot runs) and reports whether any non-gate,
-// non-cancelled failure, pending gate aggregator, pending RoboRev review, or
-// remaining pending non-gate check blocks branch auto-updates. A completed
-// "success" gate aggregator overrides remaining pending non-RoboRev, non-gate
-// checks (such as stuck third-party summary runs), while cancelled runs alone
-// do not block branch updates so interrupted PRs can re-sync with main.
+// build-metadata and dependabot runs) and reports whether an empty run set,
+// any non-gate non-cancelled failure, pending gate aggregator, pending RoboRev
+// review, or remaining pending non-gate check blocks branch auto-updates. When
+// no non-ignored check runs exist yet (for example right after a push before
+// GitHub registers workflow runs), it fails closed so auto-update does not
+// race newly starting CI. A completed "success" gate aggregator overrides
+// remaining pending non-RoboRev, non-gate checks (such as stuck third-party
+// summary runs), while cancelled runs alone do not block branch updates so
+// interrupted PRs can re-sync with main.
 func checkRunsBlocked(runs []gitHubCheckRun) bool {
+	deduped := dedupeLatestCheckRuns(runs)
+	if len(deduped) == 0 {
+		return true
+	}
 	var gatePassed, gatePending, pendingRoboRev, pendingNonGate bool
-	for _, cr := range dedupeLatestCheckRuns(runs) {
+	for _, cr := range deduped {
 		status := strings.TrimSpace(cr.Status)
 		conclusion := strings.TrimSpace(cr.Conclusion)
 		if strings.EqualFold(status, "completed") && strings.EqualFold(conclusion, "cancelled") {

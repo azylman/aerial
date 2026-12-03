@@ -362,9 +362,15 @@ func TestGitHubClientHeadChecksBlocked(t *testing.T) {
 			name: "newest rerun of a check wins", sha: "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"failure"},{"id":2,"name":"test","status":"completed","conclusion":"success"},{"id":0,"name":"Test","status":"completed","conclusion":"failure"}]}`}}},
 		},
+		{name: "empty check runs block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[]}`}}}, want: true},
 		{
-			name: "build metadata, dependabot, and nameless runs are ignored", sha: "h1",
+			name: "only ignored check runs block", sha: "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"build-metadata","status":"queued"},{"id":2,"name":"build-metadata-result","status":"queued"},{"id":3,"name":"x","status":"queued","app":{"slug":"dependabot"}},{"id":4,"name":" ","status":"queued"}]}`}}},
+			want:   true,
+		},
+		{
+			name: "build metadata, dependabot, and nameless runs are ignored alongside passing check", sha: "h1",
+			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"build-metadata","status":"queued"},{"id":2,"name":"build-metadata-result","status":"queued"},{"id":3,"name":"x","status":"queued","app":{"slug":"dependabot"}},{"id":4,"name":" ","status":"queued"},{"id":5,"name":"lint","status":"completed","conclusion":"success"}]}`}}},
 		},
 		{name: "missing commit does not block", sha: "h1"},
 		{name: "read failure blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: true},
