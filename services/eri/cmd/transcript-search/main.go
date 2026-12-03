@@ -17,6 +17,7 @@ import (
 	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/db"
+	"github.com/azylman/aerial/services/eri/pkg/runner"
 	"github.com/azylman/aerial/services/eri/pkg/transcript"
 )
 
@@ -325,7 +326,7 @@ func resolveSATokenPath() string {
 		return defaultSATokenPath
 	}
 	if home := os.Getenv("HOME"); home != "" {
-		candidate := filepath.Join(home, ".gemini", "turn_env", "sa-token")
+		candidate := filepath.Join(runner.TurnEnvDir(home), "sa-token")
 		if isReadableFile(candidate) {
 			return candidate
 		}

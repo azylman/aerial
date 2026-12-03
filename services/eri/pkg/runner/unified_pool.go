@@ -466,6 +466,11 @@ func (p *UnifiedProcessPool) checkExistingDaemonForCreateLocked(targetKey, trimm
 	return nil, d, trimmedSess, false
 }
 
+// TurnEnvDir returns the per-home directory under os.TempDir() used for turn_env scripts and synced SA tokens.
+func TurnEnvDir(home string) string {
+	return filepath.Join(os.TempDir(), "aerial-turn-env", SanitizeDaemonTargetKey(home))
+}
+
 // buildDaemonConfig resolves the daemon's config. traceEnv is the daemon.spawn span's
 // env-carrier propagation state (TraceCarrierEnv); inherited TRACEPARENT/TRACESTATE/BAGGAGE
 // are always replaced by it so a daemon never starts under a stale context.
@@ -498,7 +503,7 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 	}
 	var turnEnvFile string
 	if home := strings.TrimSpace(cfg.GeminiHomeDir); home != "" {
-		turnEnvDir := filepath.Join(os.TempDir(), "aerial-turn-env", SanitizeDaemonTargetKey(home))
+		turnEnvDir := TurnEnvDir(home)
 		if err := os.MkdirAll(turnEnvDir, 0o755); err != nil {
 			return DaemonConfig{}, oops.In(errDomain).Wrapf(err, "failed to create turn env directory %q", turnEnvDir)
 		}

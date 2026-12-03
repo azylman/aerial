@@ -824,8 +824,9 @@ func prepareGeminiHomeTarget(t *testing.T, tc geminiHomeDirCase) string {
 
 func assertGeminiHomeEnvSanitized(t *testing.T, targetHome string, capturedEnv []string, daemon *StreamingDaemon) {
 	t.Helper()
+	require.NoDirExists(t, targetHome, "buildDaemonConfig must not create <home>")
 	require.NoDirExists(t, filepath.Join(targetHome, ".gemini"), "expected .gemini not to be created by buildDaemonConfig")
-	turnEnvDir := filepath.Join(os.TempDir(), "aerial-turn-env", SanitizeDaemonTargetKey(targetHome))
+	turnEnvDir := TurnEnvDir(targetHome)
 	require.DirExists(t, turnEnvDir, "expected turn_env dir to exist")
 	envStr := strings.Join(capturedEnv, "\n")
 	expectedTurnEnv := filepath.Join(turnEnvDir, "kiosk.sh")
@@ -1370,22 +1371,4 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestBuildDaemonConfig_DoesNotCreateGeminiDir(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("TMPDIR", tmpDir)
-	home := filepath.Join(tmpDir, "voice")
-
-	pool := NewUnifiedProcessPool(PoolConfig{GeminiHomeDir: home}, &MockDaemonSpawner{})
-	defer pool.Close()
-
-	cfg, err := pool.buildDaemonConfig("voice-1", "", nil, nil)
-	require.NoError(t, err)
-
-	assert.NoDirExists(t, filepath.Join(home, ".gemini"), "buildDaemonConfig must not create <home>/.gemini")
-	assert.NoDirExists(t, home, "buildDaemonConfig must not create <home>")
-	wantTurnEnvDir := filepath.Join(tmpDir, "aerial-turn-env", SanitizeDaemonTargetKey(home))
-	assert.DirExists(t, wantTurnEnvDir)
-	assert.Equal(t, filepath.Join(wantTurnEnvDir, "voice-1.sh"), cfg.TurnEnvFile)
 }
