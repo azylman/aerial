@@ -613,7 +613,7 @@ spec:
             - -ec
             - |
               umask 077
-              chown 1000:1000 /data /data/cache /data/codex-auth 2>/dev/null || true
+              chown 1000:1000 /data /data/cache /data/codex-auth /data/runtimes 2>/dev/null || true
               install -d -o 1000 -g 1000 -m 0700 /data/ssh
               key=/data/ssh/id_ed25519
               if [ -s /ssh-secret/id_ed25519 ]; then
@@ -658,6 +658,8 @@ spec:
               name: ci-cache
             - mountPath: /data/codex-auth
               name: codex-auth-dir
+            - mountPath: /data/runtimes
+              name: runtime-homes
             - mountPath: /data/ssh
               name: ssh-state
             - mountPath: /share

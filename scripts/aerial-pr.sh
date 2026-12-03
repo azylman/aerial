@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
-REPO_OWNER="azylman" REPO_NAME="aerial" REPO_EXP=0 DEFAULT_BRANCH="main"
+REPO_OWNER="" REPO_NAME="aerial" REPO_EXP=0 OWNER_EXP=0 DEFAULT_BRANCH="main"
 PROXY="http://127.0.0.1:4028" GITHUB_API="${GITHUB_API_URL:-$PROXY/internal/github-api}"
 export GIT_TERMINAL_PROMPT=0
 die() { echo "ERROR: $*" >&2; exit 1; }
 norm_repo() { local r="${1##*/}"; r="${r%.git}"; echo "${r:-aerial}"; }
-parse_remote() { local u; u=$(git remote get-url origin 2>/dev/null || true); u="${u%.git}"; if [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]]; then REPO_OWNER="${BASH_REMATCH[2]}"; [ "$REPO_EXP" = "0" ] && REPO_NAME="$(norm_repo "${BASH_REMATCH[3]}")" || true; fi; }
+parse_repo_spec() { local s="${1%.git}"; if [[ "$s" =~ ^([^/]+)/([^/]+)$ ]]; then REPO_OWNER="${BASH_REMATCH[1]}"; OWNER_EXP=1; REPO_NAME="$(norm_repo "${BASH_REMATCH[2]}")"; else REPO_NAME="$(norm_repo "$s")"; fi; }
+resolve_owner() {
+  [ "$OWNER_EXP" = "1" ] && [ -n "$REPO_OWNER" ] && return 0; [ -n "${AERIAL_REPO_OWNER:-}" ] && { REPO_OWNER="$AERIAL_REPO_OWNER"; return 0; }
+  local o="" u; [ -r /share/aerial-config/services/vanadis/vanadis.yaml ] && o=$(sed -n 's/^[[:space:]]*github_owner:[[:space:]]*\([^#[:space:]]*\).*/\1/p' /share/aerial-config/services/vanadis/vanadis.yaml | head -n 1 | tr -d "\"'") || o=""
+  [ -n "$o" ] && [ "$o" != "your-github-username" ] && { REPO_OWNER="$o"; return 0; }
+  u=$(git -c safe.directory='*' -C /share/aerial-config remote get-url origin 2>/dev/null || true); u="${u%.git}"
+  [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]] && REPO_OWNER="${BASH_REMATCH[2]}" || REPO_OWNER="azylman"
+}
+parse_remote() { local u; u=$(git remote get-url origin 2>/dev/null || true); u="${u%.git}"; if [[ "$u" =~ (github\.com|/internal/github-git)[:/]([^/]+)/([^/]+)$ ]]; then [ "$OWNER_EXP" = "0" ] && REPO_OWNER="${BASH_REMATCH[2]}" || true; [ "$REPO_EXP" = "0" ] && REPO_NAME="$(norm_repo "${BASH_REMATCH[3]}")" || true; fi; }
 gh_call() { curl -s --connect-timeout 3 -m 15 -w "\n%{http_code}" -H "Accept: application/vnd.github.v3+json" "$@"; }
 get_v() { if [ "$1" = "$2" ]; then [ "$3" -ge 2 ] || die "$1 requires value"; echo "$4"; else echo "${1#*=}"; fi; }
 is_ok() { [[ "${1:-}" =~ ^[0-9]+$ ]] && [ "$1" -ge 200 ] && [ "$1" -lt 300 ]; }
@@ -14,7 +22,7 @@ CMD="" OPT_BR="" OPT_BFILE="" ARGS=() CHUNK="${AERIAL_VANADIS_CHUNK_ID:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     init|submit|override-roborev) [ -z "$CMD" ] && CMD="$1" || ARGS+=("$1"); shift ;;
-    --repo|-r|--repo=*) REPO_EXP=1; REPO_NAME="$(norm_repo "$(get_v "$1" "${1%%=*}" $# "${2:-}")")"; [ "$1" = "${1%%=*}" ] && shift 2 || shift ;;
+    --repo|-r|--repo=*) REPO_EXP=1; parse_repo_spec "$(get_v "$1" "${1%%=*}" $# "${2:-}")"; [ "$1" = "${1%%=*}" ] && shift 2 || shift ;;
     --branch|--branch=*) OPT_BR="$(get_v "$1" "${1%%=*}" $# "${2:-}")"; [ "$1" = "${1%%=*}" ] && shift 2 || shift ;;
     --body-file|--body-file=*) OPT_BFILE="$(get_v "$1" "${1%%=*}" $# "${2:-}")"; [ "$1" = "${1%%=*}" ] && shift 2 || shift ;;
     --vanadis-chunk|--vanadis-chunk=*) CHUNK="$(get_v "$1" "${1%%=*}" $# "${2:-}")"; [ "$1" = "${1%%=*}" ] && shift 2 || shift ;;
@@ -25,7 +33,7 @@ done
 
 if [ "$CMD" = "init" ]; then
   [ -n "$OPT_BFILE" ] && die "--body-file only for submit"
-  BR="$OPT_BR"; [ -n "${ARGS[0]:-}" ] && [ "$REPO_EXP" = "0" ] && REPO_NAME="$(norm_repo "${ARGS[0]}")"
+  BR="$OPT_BR"; [ -n "${ARGS[0]:-}" ] && [ "$REPO_EXP" = "0" ] && parse_repo_spec "${ARGS[0]}"; resolve_owner
   r_url="${AERIAL_REPO_URL_OVERRIDE:-$PROXY/internal/github-git/${REPO_OWNER}/${REPO_NAME}.git}"
   base="${AERIAL_SCRATCH_BASE_DIR:-/data/scratch}"; [ ! -w "$base" ] && base="${TMPDIR:-/tmp}"; mkdir -p "$base"
   find "$base" -maxdepth 1 -type d -name '*-scratch.*' -mmin +1440 -exec rm -rf {} + 2>/dev/null || true
@@ -49,7 +57,7 @@ elif [ "$CMD" = "submit" ]; then
   if [ -n "$BFILE" ]; then r_file="$BFILE"; [ ! -f "$r_file" ] && [ -f "$s_dir/$r_file" ] && r_file="$s_dir/$r_file"; [ -r "$r_file" ] || die "body file not found: $BFILE"; BODY="$(cat "$r_file")"
   elif [ -s "$s_dir/PR_DESCRIPTION.md" ]; then BODY="$(cat "$s_dir/PR_DESCRIPTION.md")"; fi
   trap 'if [ $? -eq 0 ]; then [ -f "$s_dir/MODULE.bazel" ] && command -v bazel >/dev/null 2>&1 && (cd "$s_dir" && bazel shutdown >/dev/null 2>&1 || true); rm -rf "$s_dir"; fi' EXIT INT TERM
-  cd "$s_dir"; git config user.name "Aerial"; git config user.email "aerial@noreply.github.com"; parse_remote
+  cd "$s_dir"; git config user.name "Aerial"; git config user.email "aerial@noreply.github.com"; resolve_owner; parse_remote
   cur_b=$(git rev-parse --abbrev-ref HEAD); enc_b=$(jq -rn --arg b "$cur_b" '$b|@uri'); ex_pr="" b_from_ex=0
   [ -n "$cur_b" ] && [ "$cur_b" != "$DEFAULT_BRANCH" ] && ex_pr=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls?state=open&head=$REPO_OWNER:$enc_b" | sed '$d' | jq -c '.[0] // empty' 2>/dev/null || true)
   [ -n "$ex_pr" ] && { [ -z "$BODY" ] && { BODY=$(echo "$ex_pr" | jq -r 'if ((.body // "") | test("\\S")) then .body else (.title // "Automated update") end'); b_from_ex=1; }; [ -z "$msg" ] && msg=$(echo "$ex_pr" | jq -r '.title // empty'); }
@@ -61,8 +69,7 @@ elif [ "$CMD" = "submit" ]; then
   [ -n "$t_sha" ] && ! git diff --quiet "$t_sha" HEAD 2>/dev/null && has_c=1
   [ -z "$t_sha" ] && [ "$(git rev-parse HEAD 2>/dev/null)" != "$(git rev-parse "$DEFAULT_BRANCH" 2>/dev/null || true)" ] && has_c=1
   git diff --cached --quiet && [ "$has_c" -eq 0 ] && { jq -n --arg s no_changes --arg m "No modifications detected in scratch directory." '{status:$s,message:$m}'; exit 0; }
-  if [ -f .git/.aerial-verified-tree ] && git diff --quiet 2>/dev/null && [ "$(git write-tree 2>/dev/null)" = "$(cat .git/.aerial-verified-tree 2>/dev/null)" ]; then
-    echo "⚡ Skipping duplicate pre-flight verification (staged tree already verified)." >&2
+  if [ -f .git/.aerial-verified-tree ] && git diff --quiet 2>/dev/null && [ "$(git write-tree 2>/dev/null)" = "$(cat .git/.aerial-verified-tree 2>/dev/null)" ]; then echo "⚡ Skipping duplicate pre-flight verification (staged tree already verified)." >&2
   elif [ -f scripts/verify.sh ]; then chmod +x scripts/verify.sh && ./scripts/verify.sh --staged >&2 || die "Pre-flight verification failed"; fi
   title="${msg:-feat($REPO_NAME): automated update by Aerial}"; title=$(printf "%s\n" "$title" | awk 'NF{print;exit}' | cut -c 1-256); c_msg="$title"
   [ "$b_from_ex" = "0" ] && [[ "$msg" != *"$BODY"* ]] && c_msg=$(printf "%s\n\n%s" "$title" "$BODY")
@@ -78,7 +85,7 @@ elif [ "$CMD" = "submit" ]; then
 elif [ "$CMD" = "override-roborev" ]; then
   [ -n "$OPT_BR" ] && die "--branch only for init"; [ -n "$OPT_BFILE" ] && die "--body-file only for submit"
   pr="${ARGS[0]:-}" reb="${ARGS[1]:-}"; [[ "$pr" =~ ^[0-9]+$ ]] && [ -n "${reb//[[:space:]]/}" ] || die "numeric PR number and rebuttal required"
-  parse_remote; raw=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls/$pr"); code=$(echo "$raw" | tail -n1); resp=$(echo "$raw" | sed '$d')
+  resolve_owner; parse_remote; raw=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/pulls/$pr"); code=$(echo "$raw" | tail -n1); resp=$(echo "$raw" | sed '$d')
   is_ok "$code" || die "Query PR failed (HTTP $code)"; [ "$(echo "$resp" | jq -r .state)" = "closed" ] && die "PR #$pr is closed"
   h_sha=$(echo "$resp" | jq -r '.head.sha // empty'); short_sha="${h_sha:0:7}"; pr_url=$(echo "$resp" | jq -r '.html_url // empty'); [ -n "$h_sha" ] || die "Could not resolve head SHA"
   comments=$(gh_call -X GET "$GITHUB_API/repos/$REPO_OWNER/$REPO_NAME/issues/$pr/comments?per_page=100" | sed '$d')
