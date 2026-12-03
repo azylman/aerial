@@ -985,8 +985,8 @@ func TestBuildTranscriptSteps(t *testing.T) {
 	steps := BuildTranscriptSteps(call)
 	want := []transcriptwire.TranscriptStep{
 		{StepIndex: 1, Source: "USER_EXPLICIT", Type: "USER_INPUT", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Hi"},
-		{StepIndex: 2, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Thinking: "Plan next step"},
-		{StepIndex: 3, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_calendar", ToolCalls: []transcriptwire.TranscriptToolCall{{Name: "consult_calendar", Args: json.RawMessage(`{"query":"fri"}`), ID: "tc-1"}}},
+		{StepIndex: 2, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Plan next step", Thinking: "Plan next step"},
+		{StepIndex: 3, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: `{"query":"fri"}`, ToolName: "consult_calendar", ToolCalls: []transcriptwire.TranscriptToolCall{{Name: "consult_calendar", Args: json.RawMessage(`{"query":"fri"}`), ID: "tc-1"}}},
 		{StepIndex: 4, Source: "SYSTEM", Type: "TOOL_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_calendar", Content: "Free at 2pm"},
 		{StepIndex: 5, Source: "SYSTEM", Type: "TOOL_RESPONSE", Status: "ERROR", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_memory", Content: "timeout"},
 		{StepIndex: 6, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Friday at 2pm works."},
@@ -1084,8 +1084,6 @@ func TestReporter_PublishCallTranscript(t *testing.T) {
 
 func TestReporter_PublishCallTranscript_Fallbacks(t *testing.T) {
 	t.Parallel()
-	var nilReporter *Reporter
-	nilReporter.SetEventBus(&recordingBus{})
 
 	updated := time.Date(2026, 12, 2, 19, 0, 0, 0, time.UTC)
 	inboundCall := &model.VoiceCall{

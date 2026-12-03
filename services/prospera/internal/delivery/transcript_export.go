@@ -56,15 +56,17 @@ func BuildTranscriptSteps(call *model.VoiceCall) []transcriptwire.TranscriptStep
 		case model.RoleThought:
 			step.Source = stepSourceModel
 			step.Type = stepTypePlannerResponse
-			if turn.Thinking != "" {
-				step.Thinking = turn.Thinking
-			} else {
-				step.Thinking = turn.Text
+			thought := turn.Thinking
+			if thought == "" {
+				thought = turn.Text
 			}
+			step.Thinking = thought
+			step.Content = thought
 		case model.RoleToolCall:
 			step.Source = stepSourceModel
 			step.Type = stepTypePlannerResponse
 			step.ToolName = turn.ToolName
+			step.Content = string(turn.ToolArgs)
 			step.ToolCalls = []transcriptwire.TranscriptToolCall{
 				{
 					Name: turn.ToolName,

@@ -418,12 +418,12 @@ func TestBuildPostCallSummaryPrompt(t *testing.T) {
 					{Role: "user", Text: "What time is the appointment?"},
 					{Role: RoleThought, Thinking: "Let me check the calendar."},
 					{Role: RoleToolCall, ToolCallID: "tc-1", ToolName: "consult_calendar", ToolArgs: []byte(`{"query":"appointment"}`)},
-					{Role: RoleToolResult, ToolCallID: "tc-1", ToolName: "consult_calendar", Text: "3pm tomorrow"},
+					{Role: RoleToolResult, ToolCallID: "tc-1", ToolName: "consult_calendar", Text: "slot available"},
 					{Role: "assistant", Text: "It is at 3pm tomorrow."},
 				},
 			},
 			wantSub:    "[assistant]: It is at 3pm tomorrow.",
-			wantNotSub: "consult_calendar",
+			wantNotSub: "[tool_result]",
 		},
 	}
 	for _, tc := range tests {

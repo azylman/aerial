@@ -71,9 +71,6 @@ func WithReporterEventBus(bus pubsub.Bus) ReporterOption {
 
 // SetEventBus attaches or replaces the NATS event bus used for transcript export.
 func (r *Reporter) SetEventBus(bus pubsub.Bus) {
-	if r == nil {
-		return
-	}
 	r.bus = bus
 }
 
@@ -501,14 +498,14 @@ func (p *ProsperaReport) DeliverReport(ctx restate.ObjectContext, req DeliverRep
 	}, restate.WithName("mark-delivered")); stepErr != nil {
 		return stepErr
 	}
-	if _, stepErr := runStep(ctx, "publish-call-transcript", func(c context.Context) (struct{}, error) {
-		return struct{}{}, p.reporter.PublishCallTranscript(c, call)
+	if _, stepErr := runStep(ctx, "delete-recording", func(context.Context) (struct{}, error) {
+		p.reporter.deleteRecording(callID)
+		return struct{}{}, nil
 	}); stepErr != nil {
 		return stepErr
 	}
-	_, err = runStep(ctx, "delete-recording", func(context.Context) (struct{}, error) {
-		p.reporter.deleteRecording(callID)
-		return struct{}{}, nil
+	_, err = runStep(ctx, "publish-call-transcript", func(c context.Context) (struct{}, error) {
+		return struct{}{}, p.reporter.PublishCallTranscript(c, call)
 	})
 	return err
 }
