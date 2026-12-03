@@ -48,18 +48,20 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (ch
 	fs.SetOutput(stderr)
 
 	var (
-		cfg           chaos.SuiteConfig
-		advertiseHost string
-		outPath       string
+		cfg     chaos.SuiteConfig
+		outPath string
 	)
 	fs.StringVar(&cfg.WorkspaceDir, "workspace", "", "Path to Ledgerline workspace directory")
 	fs.StringVar(&cfg.PackagePath, "package", "", "Optional Go package path to build when workspace has multiple main packages")
 	fs.StringVar(&cfg.BinaryPath, "binary", "", "Optional prebuilt Ledgerline binary path")
 	fs.StringVar(&cfg.DatabaseURL, "database-url", getenv("DATABASE_URL"), "PostgreSQL connection URL")
 	fs.StringVar(&cfg.NATSURL, "nats-url", getenv("NATS_URL"), "NATS JetStream URL")
-	fs.StringVar(&advertiseHost, "advertise-host", "", "Unused; accepted for eval-launcher CLI compatibility")
+	fs.StringVar(&cfg.RestateIngressURL, "restate-ingress-url", getenv("RESTATE_INGRESS_URL"), "Restate ingress URL")
+	fs.StringVar(&cfg.RestateAdminURL, "restate-admin-url", getenv("RESTATE_ADMIN_URL"), "Restate admin URL")
+	fs.StringVar(&cfg.RestateReplayIngressURL, "restate-replay-ingress-url", getenv("RESTATE_REPLAY_INGRESS_URL"), "Restate always-replay ingress URL")
+	fs.StringVar(&cfg.RestateReplayAdminURL, "restate-replay-admin-url", getenv("RESTATE_REPLAY_ADMIN_URL"), "Restate always-replay admin URL")
+	fs.StringVar(&cfg.AdvertiseHost, "advertise-host", getenv("LEDGERLINE_ADVERTISE_HOST"), "Host/IP advertised to Restate")
 	fs.StringVar(&outPath, "out", "", "Optional file path for JSON report output")
-	_ = advertiseHost
 
 	if err := fs.Parse(args); err != nil {
 		return chaos.SuiteConfig{}, "", err

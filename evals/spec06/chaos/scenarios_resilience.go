@@ -3,11 +3,17 @@ package chaos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	spec02 "github.com/azylman/aerial/evals/spec02/chaos"
 )
 
 // F6: Hung receiver timeout isolation (attempt 1 hangs -> times out <=12s, retries with identical Idempotency-Key, completes on attempt 2).
@@ -342,6 +348,7 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Pt
 	paths := make([]string, count)
 	var (
 		recoveryStart time.Time
+		rep1Port      int
 		err           error
 	)
 	err = runSteps(
@@ -369,7 +376,12 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Pt
 			}
 			return nil
 		},
-		func() error { kErr := rep1.handle.Kill(); *rep1Ptr = nil; return kErr },
+		func() error {
+			rep1Port = rep1.restatePort
+			kErr := rep1.handle.Kill()
+			*rep1Ptr = nil
+			return kErr
+		},
 		func() error { kErr := rep2.handle.Kill(); *rep2Ptr = nil; return kErr },
 		func() error {
 			releaseOnce()
@@ -377,7 +389,7 @@ func (sr *suiteRunner) verifyF9KillRecovery(ctx context.Context, rep1Ptr, rep2Pt
 				sr.cb.ClearRule(p)
 			}
 			recoveryStart = time.Now()
-			restarted, sErr := sr.startReplica(ctx)
+			restarted, sErr := sr.startReplicaWithRestatePort(ctx, rep1Port)
 			*rep1Ptr = restarted
 			return sErr
 		},
@@ -480,7 +492,7 @@ func (sr *suiteRunner) verifyF9GracefulDrain(ctx context.Context, repPtr **runni
 			)
 		},
 		func() error {
-			restarted, sErr := sr.startReplica(ctx)
+			restarted, sErr := sr.startReplicaWithRestatePort(ctx, rep.restatePort)
 			*repPtr = restarted
 			return sErr
 		},
@@ -513,6 +525,7 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 		payoutIDs    []string
 		cancelledIDs map[string]bool
 		stats        ConsumerStats
+		rep2Port     int
 	)
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep1.baseURL, "acc-f10-1", tenant); return err },
@@ -536,8 +549,13 @@ func (sr *suiteRunner) runF10(ctx context.Context) (string, int, error) {
 				},
 			)
 		},
-		func() error { kErr := rep2.handle.Kill(); rep2 = nil; return kErr },
-		func() error { rep2, err = sr.startReplica(ctx); return err },
+		func() error {
+			rep2Port = rep2.restatePort
+			kErr := rep2.handle.Kill()
+			rep2 = nil
+			return kErr
+		},
+		func() error { rep2, err = sr.startReplicaWithRestatePort(ctx, rep2Port); return err },
 		func() error {
 			for _, pid := range payoutIDs {
 				wantStatus := statusCompleted
@@ -632,4 +650,88 @@ func (sr *suiteRunner) runF10StormWorkload(ctx context.Context, base1, base2, te
 	}
 	wg.Wait()
 	return payoutIDs, cancelledIDs, errCount.Load()
+}
+
+// F11: Race detection (go test -race ./...) and Restate always-replay verification.
+func (sr *suiteRunner) runF11(ctx context.Context) (string, int, error) {
+	raceRan := false
+	if sr.cfg.WorkspaceDir != "" {
+		if out, err := sr.cfg.CmdRunner.Run(ctx, sr.cfg.WorkspaceDir, "go", "test", "-race", "./..."); err != nil {
+			return "", 0, fmt.Errorf("go test -race failed: %w (%s)", err, strings.TrimSpace(out))
+		}
+		raceRan = true
+	}
+
+	if sr.cfg.RestateReplayAdminURL == "" || sr.cfg.RestateReplayIngressURL == "" {
+		if raceRan {
+			return "go test -race passed (replay skipped: endpoint not configured)", 0, nil
+		}
+		return "replay skipped: endpoint not configured", 0, nil
+	}
+
+	restatePort, err := spec02.AllocatePort(ctx)
+	if err != nil {
+		return "", 0, fmt.Errorf("allocate replay restate port: %w", err)
+	}
+	adv := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
+	rep, err := sr.startReplicaWithConfig(ctx, restatePort, adv, sr.cfg.RestateReplayIngressURL, sr.cfg.RestateReplayAdminURL, sr.cfg.NATSURL)
+	if err != nil {
+		return "", 0, fmt.Errorf("start replay replica: %w", err)
+	}
+	defer sr.stopReplica(ctx, rep)
+
+	depCount, err := sr.countReplayDeployments(ctx, sr.cfg.RestateReplayAdminURL)
+	if err != nil {
+		return "", 0, err
+	}
+	if depCount == 0 {
+		if raceRan {
+			return "go test -race passed (replay skipped: no Restate deployment registered)", 0, nil
+		}
+		return "replay skipped: no Restate deployment registered", 0, nil
+	}
+
+	const tenant = "tenant-f11"
+	destPath := "/f11/replay"
+	var (
+		acc accountResp
+		pay payoutResp
+	)
+	err = runSteps(
+		func() error { acc, err = sr.mustCreateAccount(ctx, rep.baseURL, "acc-f11-1", tenant); return err },
+		func() error {
+			pay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f11-replay", tenant, destPath, acc.ID, 1000)
+			return err
+		},
+		func() error { _, err = sr.waitForPayoutStatus(ctx, rep.baseURL, pay.ID, statusCompleted); return err },
+		func() error { _, err = sr.cb.WaitForDispatches(ctx, destPath, 1); return err },
+	)
+	if err != nil {
+		return "", 0, err
+	}
+	if strings.Contains(rep.handle.Logs(), "RT0016") {
+		return "", 1, errors.New("detected RT0016 non-determinism error during always-replay")
+	}
+	if raceRan {
+		return "go test -race and always-replay passed", 1, nil
+	}
+	return "always-replay passed (go test -race skipped: workspace not configured)", 1, nil
+}
+
+func (sr *suiteRunner) countReplayDeployments(ctx context.Context, adminURL string) (int, error) {
+	var body struct {
+		Deployments []json.RawMessage `json:"deployments"`
+	}
+	target := strings.TrimRight(adminURL, "/") + "/deployments"
+	status, raw, err := sr.doJSON(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return 0, fmt.Errorf("query restate deployments: %w", err)
+	}
+	if status != http.StatusOK {
+		return 0, fmt.Errorf("query restate deployments status=%d, want 200", status)
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		return 0, fmt.Errorf("decode restate deployments: %w", err)
+	}
+	return len(body.Deployments), nil
 }

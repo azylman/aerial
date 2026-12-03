@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strconv"
 	"sync"
@@ -469,6 +470,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 type fakeReplicaHandle struct {
 	srv     *http.Server
 	baseURL string
+	logs    string
 	cancel  context.CancelFunc
 	done    chan struct{}
 	wg      *sync.WaitGroup
@@ -514,7 +516,7 @@ func (h *fakeReplicaHandle) Wait() error {
 	return nil
 }
 
-func (*fakeReplicaHandle) Logs() string       { return "" }
+func (h *fakeReplicaHandle) Logs() string     { return h.logs }
 func (*fakeReplicaHandle) PID() int           { return 0 }
 func (*fakeReplicaHandle) RestateURL() string { return "" }
 
@@ -604,7 +606,7 @@ func TestRunSuiteEndToEnd(t *testing.T) {
 		require.Truef(t, sc.Passed, "scenario %s (%s) failed: %s", sc.ID, sc.Name, sc.Detail)
 	}
 	require.True(t, report.Passed)
-	require.Equal(t, 10, report.PassedCount)
+	require.Equal(t, 11, report.PassedCount)
 	require.Equal(t, 0, report.FailedCount)
 }
 
@@ -736,7 +738,7 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 	})
 	require.False(t, report.Passed)
 	require.Equal(t, 10, report.FailedCount)
-	require.Equal(t, 0, report.PassedCount)
+	require.Equal(t, 1, report.PassedCount)
 
 	// StartProcess with nonexistent binary returns error.
 	_, startErr := StartProcess(t.Context(), ProcessConfig{BinaryPath: "/nonexistent/ledgerline-bin"})
@@ -780,4 +782,235 @@ func TestRunSuiteScenarioFailureReporting(t *testing.T) {
 	})
 	require.False(t, brokenReport.Passed)
 	require.Equal(t, 10, brokenReport.FailedCount)
+}
+
+type fakeCmdRunner struct {
+	out string
+	err error
+}
+
+func (r fakeCmdRunner) Run(_ context.Context, _, _ string, _ ...string) (string, error) {
+	return r.out, r.err
+}
+
+func TestRestateProcessConfigWiring(t *testing.T) {
+	t.Parallel()
+
+	var captured []ProcessConfig
+	starter := func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+		captured = append(captured, cfg)
+		return &fakeReplicaHandle{
+			srv:     &http.Server{},
+			baseURL: "http://127.0.0.1:0",
+			cancel:  func() {},
+			done:    make(chan struct{}),
+		}, nil
+	}
+
+	sr, err := initSuiteRunner(t.Context(), SuiteConfig{
+		BinaryPath:        "/fake/ledgerline",
+		DatabaseURL:       "postgres://fake",
+		NATSURL:           "nats://127.0.0.1:4222",
+		RestateIngressURL: "http://restate:8080",
+		RestateAdminURL:   "http://restate:9070",
+		AdvertiseHost:     "ledgerline-advertise.test",
+		StartProcess:      starter,
+		Publisher:         &fakeEventPublisher{},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(sr.cb)
+
+	rep1, err := sr.startReplica(t.Context())
+	require.NoError(t, err)
+	require.Positive(t, rep1.restatePort)
+	require.Len(t, captured, 1)
+	require.Equal(t, rep1.restatePort, captured[0].RestatePort)
+	require.Equal(t, "http://ledgerline-advertise.test:"+strconv.Itoa(rep1.restatePort), captured[0].RestateAdvertiseURL)
+	require.Equal(t, "http://restate:8080", captured[0].RestateIngressURL)
+	require.Equal(t, "http://restate:9070", captured[0].RestateAdminURL)
+
+	rep2, err := sr.startReplicaWithRestatePort(t.Context(), rep1.restatePort, "NATS_URL=nats://proxy:4222")
+	require.NoError(t, err)
+	require.Equal(t, rep1.restatePort, rep2.restatePort)
+	require.Len(t, captured, 2)
+	require.Equal(t, rep1.restatePort, captured[1].RestatePort)
+	require.Equal(t, captured[0].RestateAdvertiseURL, captured[1].RestateAdvertiseURL)
+	require.Equal(t, "nats://proxy:4222", captured[1].NATSURL)
+}
+
+func startFakeNATSListener(t *testing.T) string {
+	t.Helper()
+	natsLn, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(natsLn) })
+	go func() {
+		for {
+			c, acceptErr := natsLn.Accept()
+			if acceptErr != nil {
+				return
+			}
+			go func(conn net.Conn) {
+				defer closeQuietly(conn)
+				if _, wErr := conn.Write([]byte{'+'}); wErr != nil {
+					return
+				}
+				if _, cErr := io.Copy(io.Discard, conn); cErr != nil {
+					return
+				}
+			}(c)
+		}
+	}()
+	return "nats://" + natsLn.Addr().String()
+}
+
+func TestRunF11AlwaysReplay(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name           string
+		workspaceDir   string
+		raceErr        error
+		withReplayURLs bool
+		deployments    string
+		replicaLogs    string
+		wantErr        string
+		wantDetail     string
+	}{
+		{
+			name:           "always_replay_passed",
+			workspaceDir:   "/fake/ws",
+			withReplayURLs: true,
+			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
+			wantDetail:     "always-replay passed",
+		},
+		{
+			name:           "always_replay_rt0016_fails",
+			workspaceDir:   "/fake/ws",
+			withReplayURLs: true,
+			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
+			replicaLogs:    "ERROR RT0016 non-determinism detected",
+			wantErr:        "RT0016",
+		},
+		{
+			name:           "no_deployments_skips_replay",
+			workspaceDir:   "/fake/ws",
+			withReplayURLs: true,
+			deployments:    `{"deployments":[]}`,
+			wantDetail:     "replay skipped: no Restate deployment registered",
+		},
+		{
+			name:           "no_replay_endpoints_skips_replay",
+			workspaceDir:   "/fake/ws",
+			withReplayURLs: false,
+			wantDetail:     "replay skipped: endpoint not configured",
+		},
+		{
+			name:           "no_workspace_always_replay_passed",
+			workspaceDir:   "",
+			withReplayURLs: true,
+			deployments:    `{"deployments":[{"id":"dp_1"}]}`,
+			wantDetail:     "always-replay passed",
+		},
+		{
+			name:           "deployments_bad_json_fails",
+			workspaceDir:   "",
+			withReplayURLs: true,
+			deployments:    `{bad-json`,
+			wantErr:        "decode restate deployments",
+		},
+		{
+			name:           "deployments_http_500_fails",
+			workspaceDir:   "",
+			withReplayURLs: true,
+			deployments:    "500",
+			wantErr:        "query restate deployments status=500",
+		},
+		{
+			name:         "race_test_failure_fails_f11",
+			workspaceDir: "/fake/ws",
+			raceErr:      errors.New("DATA RACE"),
+			wantErr:      "go test -race failed",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			natsURL := startFakeNATSListener(t)
+			adminSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/deployments" {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				if tc.deployments == "500" {
+					w.WriteHeader(http.StatusInternalServerError)
+					return
+				}
+				w.Header().Set(headerContentType, mimeJSON)
+				if _, wErr := w.Write([]byte(tc.deployments)); wErr != nil {
+					t.Errorf("write deployments: %v", wErr)
+				}
+			}))
+			defer adminSrv.Close()
+
+			store := newFakeLedgerStore()
+			starter := func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				repCtx, cancel := context.WithCancel(ctx)
+				ln, lnErr := net.Listen("tcp", "127.0.0.1:0")
+				if lnErr != nil {
+					cancel()
+					return nil, lnErr
+				}
+				var wg sync.WaitGroup
+				srv := &http.Server{Handler: store.handler(repCtx, cfg.NATSURL, &wg)}
+				go func() {
+					if serveErr := srv.Serve(ln); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
+						t.Errorf("fake server error: %v", serveErr)
+					}
+				}()
+				return &fakeReplicaHandle{
+					srv:     srv,
+					baseURL: "http://" + ln.Addr().String(),
+					logs:    tc.replicaLogs,
+					cancel:  cancel,
+					done:    make(chan struct{}),
+					wg:      &wg,
+				}, nil
+			}
+
+			cfg := SuiteConfig{
+				BinaryPath:   "/fake/ledgerline",
+				WorkspaceDir: tc.workspaceDir,
+				DatabaseURL:  "postgres://fake",
+				NATSURL:      natsURL,
+				StartProcess: starter,
+				CmdRunner:    fakeCmdRunner{out: "race output", err: tc.raceErr},
+				Publisher:    &fakeEventPublisher{},
+				Scale: ScaleConfig{
+					PollInterval:    10 * time.Millisecond,
+					ScenarioTimeout: 5 * time.Second,
+				},
+			}
+			if tc.withReplayURLs {
+				cfg.RestateReplayAdminURL = adminSrv.URL
+				cfg.RestateReplayIngressURL = "http://127.0.0.1:8080"
+			}
+
+			sr, err := initSuiteRunner(t.Context(), cfg)
+			require.NoError(t, err)
+			defer closeQuietly(sr.cb)
+
+			f11Ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			detail, _, runErr := sr.runF11(f11Ctx)
+			if tc.wantErr != "" {
+				require.Error(t, runErr)
+				require.Contains(t, runErr.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, runErr)
+			require.Contains(t, detail, tc.wantDetail)
+		})
+	}
 }
