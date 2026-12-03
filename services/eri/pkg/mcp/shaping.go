@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/itchyny/gojq"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/env"
 )
@@ -283,7 +284,7 @@ func applyFilterToResultMap(ctx context.Context, respRoot map[string]any, rawReq
 		v, ok := iter.Next()
 		cancel()
 		if !ok {
-			return fmt.Errorf("filter returned no output")
+			return oops.In(errDomain).Errorf("filter returned no output")
 		}
 		if err, isErr := v.(error); isErr {
 			return err

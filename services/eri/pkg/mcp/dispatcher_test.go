@@ -4,11 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -72,14 +73,11 @@ func closedServerURL() string {
 func assertExecuteResult(t *testing.T, got string, err error, wantText, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("Execute() err = %v, want containing %q", err, wantErr)
-		}
+		require.ErrorContains(t, err, wantErr, "Execute()")
 		return
 	}
-	if err != nil || got != wantText {
-		t.Fatalf("Execute() = (%q, %v), want %q", got, err, wantText)
-	}
+	require.NoError(t, err, "Execute()")
+	require.Equal(t, wantText, got, "Execute()")
 }
 
 func TestDefaultDispatcher_Execute(t *testing.T) {
@@ -165,23 +163,18 @@ func TestDefaultDispatcher_Execute(t *testing.T) {
 
 			d := mcp.NewDispatcher(servers, srvA.Client(), tc.allowedTools)
 			t.Cleanup(func() {
-				if err := d.Close(); err != nil {
-					t.Errorf("Close() err = %v", err)
-				}
+				assert.NoError(t, d.Close(), "Close()")
 			})
 
 			if tc.prime {
-				if err := d.Prime(ctx); err != nil {
-					t.Fatalf("Prime() err = %v", err)
-				}
+				require.NoError(t, d.Prime(ctx), "Prime()")
 			}
 
 			got, err := d.Execute(ctx, tc.tool, tc.args)
 			assertExecuteResult(t, got, err, tc.wantText, tc.wantErr)
 			if tc.wantAuth != "" {
-				if gotAuth, _ := srvA.lastAuth.Load().(string); gotAuth != tc.wantAuth {
-					t.Errorf("Authorization header = %q, want %q", gotAuth, tc.wantAuth)
-				}
+				gotAuth, _ := srvA.lastAuth.Load().(string)
+				assert.Equal(t, tc.wantAuth, gotAuth, "Authorization header")
 			}
 		})
 	}
@@ -210,11 +203,8 @@ func TestDefaultDispatcher_OTelTracePropagation(t *testing.T) {
 	defer span.End()
 
 	got, err := d.Execute(ctx, "traced", nil)
-	if err != nil || got != "traced-ok" {
-		t.Fatalf("Execute() = (%q, %v), want traced-ok", got, err)
-	}
+	require.NoError(t, err, "Execute()")
+	require.Equal(t, "traced-ok", got, "Execute()")
 	tpHeader, _ := srv.lastTraceID.Load().(string)
-	if !strings.Contains(tpHeader, wantTraceID) {
-		t.Fatalf("Traceparent header = %q, want containing trace ID %q", tpHeader, wantTraceID)
-	}
+	require.Contains(t, tpHeader, wantTraceID, "Traceparent header")
 }

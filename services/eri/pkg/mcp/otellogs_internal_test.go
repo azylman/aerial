@@ -3,6 +3,9 @@ package mcp
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestOtlpAnyValue_AsString(t *testing.T) {
@@ -28,9 +31,7 @@ func TestOtlpAnyValue_AsString(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := tc.val.AsString()
-			if got != tc.want {
-				t.Errorf("AsString() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "AsString()")
 		})
 	}
 }
@@ -63,9 +64,8 @@ func TestOtlpAnyValue_AsScalar(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotVal, gotType := tc.val.AsScalar()
-			if gotType != tc.wantType || gotVal != tc.wantVal {
-				t.Errorf("AsScalar() = (%v, %q), want (%v, %q)", gotVal, gotType, tc.wantVal, tc.wantType)
-			}
+			assert.Equal(t, tc.wantType, gotType, "AsScalar() type")
+			assert.Equal(t, tc.wantVal, gotVal, "AsScalar() value")
 		})
 	}
 }
@@ -89,14 +89,12 @@ func TestOtlpAnyValue_UnmarshalJSON(t *testing.T) {
 			t.Parallel()
 			var val otlpAnyValue
 			err := val.UnmarshalJSON([]byte(tc.data))
-			if (err != nil) != tc.wantErrBool {
-				t.Fatalf("UnmarshalJSON error = %v, wantErr = %v", err, tc.wantErrBool)
+			require.Equal(t, tc.wantErrBool, err != nil, "UnmarshalJSON error = %v", err)
+			if tc.wantString != "" && assert.NotNil(t, val.StringValue, "StringValue") {
+				assert.Equal(t, tc.wantString, *val.StringValue, "StringValue")
 			}
-			if tc.wantString != "" && (val.StringValue == nil || *val.StringValue != tc.wantString) {
-				t.Errorf("StringValue = %v, want %q", val.StringValue, tc.wantString)
-			}
-			if tc.wantHasInt && val.IntValue == nil {
-				t.Errorf("expected IntValue to be non-nil")
+			if tc.wantHasInt {
+				assert.NotNil(t, val.IntValue, "expected IntValue to be non-nil")
 			}
 		})
 	}
@@ -155,9 +153,7 @@ func TestInferEngine(t *testing.T) {
 			t.Parallel()
 			rec := &otlpLogRecord{Attributes: tc.recordAttrs}
 			got := inferEngine(rec, tc.resAttrs, tc.scopeName, tc.rawEventName)
-			if got != tc.want {
-				t.Errorf("inferEngine() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "inferEngine()")
 		})
 	}
 }
@@ -182,9 +178,7 @@ func TestExtractRecordMessage(t *testing.T) {
 			t.Parallel()
 			rec := &otlpLogRecord{Body: tc.body}
 			got := extractRecordMessage(rec, tc.rawEventName)
-			if got != tc.want {
-				t.Errorf("extractRecordMessage() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "extractRecordMessage()")
 		})
 	}
 }
