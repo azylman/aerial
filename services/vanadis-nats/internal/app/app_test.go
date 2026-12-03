@@ -132,7 +132,7 @@ func TestRunApp(t *testing.T) {
 				assert.NoError(t, err)
 			} else {
 				require.Error(t, err)
-				assert.Contains(t, err.Error(), tc.wantErrMsg)
+				assert.ErrorContains(t, err, tc.wantErrMsg)
 			}
 		})
 	}

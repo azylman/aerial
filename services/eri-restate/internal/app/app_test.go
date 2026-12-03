@@ -467,7 +467,7 @@ func TestPrewarmProcessPoolsSequentially(t *testing.T) {
 	select {
 	case <-pool2.initRan:
 	case <-time.After(2 * time.Second):
-		t.Fatal("pre-warming did not finish")
+		require.FailNow(t, "pre-warming did not finish")
 	}
 }
 
@@ -608,8 +608,7 @@ func TestRunApp_CanceledContext(t *testing.T) {
 		WithAppConfig(appCfgBadDB),
 		WithDaemonSpawner(&dummySpawner{}),
 	)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to initialize database")
+	assert.ErrorContains(t, err, "failed to initialize database")
 }
 
 type dummySpawner struct{}
@@ -683,9 +682,7 @@ func TestStartUsagePoller(t *testing.T) {
 				if tc.proveDiscordHome {
 					script := filepath.Join(t.TempDir(), "mock-muse.sh")
 					scriptBody := "#!/bin/sh\nprintf 'HOME=%s\\nMUSE_AUTH_PATH=%s\\n' \"$HOME\" \"$MUSE_AUTH_PATH\" > \"" + recordFile + "\"\necho '{\"allowance\":{\"window\":{\"resetsAtMs\":1795037083000,\"usedPercent\":25}}}'\n"
-					if err := os.WriteFile(script, []byte(scriptBody), 0o755); err != nil {
-						t.Fatal(err)
-					}
+					require.NoError(t, os.WriteFile(script, []byte(scriptBody), 0o755))
 					cur.MuseBin = script
 				}
 			}
@@ -780,7 +777,7 @@ func TestRunApp_ConfigLoadError(t *testing.T) {
 
 	err := RunApp(t.Context(), cfg, WithStore(newTestStore(t), nil))
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to load configuration")
+	assert.ErrorContains(t, err, "failed to load configuration")
 }
 
 func TestRunApp_ListenFailures(t *testing.T) {
@@ -810,8 +807,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		AgentName:   "aerial-test",
 	}
 	err := RunApp(ctx, cfgInvalidRestate, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "listen on restate port")
+	assert.ErrorContains(t, err, "listen on restate port")
 
 	// Invalid HealthPort
 	cfgInvalidHealth := Config{
@@ -820,8 +816,7 @@ func TestRunApp_ListenFailures(t *testing.T) {
 		AgentName:   "aerial-test",
 	}
 	err = RunApp(ctx, cfgInvalidHealth, WithStore(fakeStore, nil), WithAppConfig(appCfg), WithDaemonSpawner(&dummySpawner{}), WithBazelDownloaderConfigPath(""))
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "listen on health port")
+	assert.ErrorContains(t, err, "listen on health port")
 }
 
 func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
@@ -841,7 +836,7 @@ func TestRunApp_DefaultDatabaseInitializationAndShutdown(t *testing.T) {
 
 		err := RunApp(t.Context(), cfg, WithAppConfig(appCfg), WithBazelDownloaderConfigPath(""))
 		require.Error(t, err)
-		assert.Contains(t, err.Error(), "failed to initialize database")
+		assert.ErrorContains(t, err, "failed to initialize database")
 	})
 
 	t.Run("GracefulShutdownWithDefaultStore", func(t *testing.T) {
@@ -1219,7 +1214,7 @@ func runPrewarmTestCase(t *testing.T, nilResolver, cancelCtx, hasAmbient bool) {
 		select {
 		case <-toolCalled:
 		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for PrewarmAmbientResolver to invoke ambient tool")
+			require.FailNow(t, "timed out waiting for PrewarmAmbientResolver to invoke ambient tool")
 		}
 	}
 	stopPrewarm()
