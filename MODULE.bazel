@@ -70,25 +70,25 @@ oci.pull(
 )
 oci.pull(
     name = "eri_restate_base",
-    digest = "sha256:d1b3f95bb1ce39c1b6a92518682b11b8d83c9cbddbb4259464f4eb7b851368af",
+    digest = "sha256:f0bb3ccc94016cb1e527a0480c6c76194eb9899a686f2a4e567c3ba48cff73ff",
     image = "ghcr.io/azylman/aerial-eri-restate-base",
     platforms = ["linux/amd64"],
 )
 oci.pull(
     name = "github_runner_base",
-    digest = "sha256:596ea14bd0500c09c6c7ae3fe9e36e05167695dadeb6a457695d63c3ed347975",
+    digest = "sha256:c70e7106b5c778f7408bffaa87427f62eb11a56d543f92e67b29f829a90330b5",
     image = "ghcr.io/azylman/aerial-github-runner-base",
     platforms = ["linux/amd64"],
 )
 oci.pull(
     name = "discord_mcp_base",
-    digest = "sha256:efcff7a68d2f014f07edc5bd2d06e07a18d80ad2995194c7ddb9118b4d7e1442",
+    digest = "sha256:6bb6a2a90453818ba2c4c701db65f49a3c5e9d80cea2bb9f07fb65d9ae049499",
     image = "ghcr.io/azylman/aerial-discord-mcp-base",
     platforms = ["linux/amd64"],
 )
 oci.pull(
     name = "infisical_mcp_base",
-    digest = "sha256:46f17018d16c8a0d900aa567224a86c1d38ef1f0bca9e6b3c1137cf07a94617c",
+    digest = "sha256:611465dd4774a450842f634df7546fae1bae6f5d596e27c7b0c0723e5bd34c19",
     image = "ghcr.io/azylman/aerial-infisical-mcp-base",
     platforms = ["linux/amd64"],
 )
