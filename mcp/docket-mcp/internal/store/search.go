@@ -3,14 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/pgvector/pgvector-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
+
+const errDomain = "docket-mcp.store"
 
 // DBTX specifies the database interface required by SQLTaskStore.
 type DBTX interface {
@@ -50,7 +52,7 @@ func (s *SQLTaskStore) UpdateTaskEmbedding(ctx context.Context, taskID int64, em
 	query := `UPDATE tasks SET embedding = $1 WHERE id = $2;`
 	_, err := s.db.ExecContext(ctx, query, vec, taskID)
 	if err != nil {
-		return fmt.Errorf("failed to update task embedding: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update task embedding")
 	}
 	return nil
 }
@@ -63,14 +65,14 @@ func (s *SQLTaskStore) UpdateTaskEmbeddingAndResolution(ctx context.Context, tas
 		query := `UPDATE tasks SET embedding = $1, resolution = $2 WHERE id = $3;`
 		_, err := s.db.ExecContext(ctx, query, vec, trimmedRes, taskID)
 		if err != nil {
-			return fmt.Errorf("failed to update task embedding: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to update task embedding")
 		}
 		return nil
 	}
 	query := `UPDATE tasks SET resolution = $1 WHERE id = $2;`
 	_, err := s.db.ExecContext(ctx, query, trimmedRes, taskID)
 	if err != nil {
-		return fmt.Errorf("failed to update task resolution: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update task resolution")
 	}
 	return nil
 }
@@ -84,7 +86,7 @@ func (s *SQLTaskStore) UpdateTaskResolutionBatch(ctx context.Context, taskIDs []
 	query := `UPDATE tasks SET resolution = $1, claimed_by_agent = '', claimed_by_turn_id = '', claimed_at = NULL WHERE id = ANY($2);`
 	_, err := s.db.ExecContext(ctx, query, trimmedRes, taskIDs)
 	if err != nil {
-		return fmt.Errorf("failed to batch update task resolutions: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to batch update task resolutions")
 	}
 	return nil
 }
@@ -93,7 +95,7 @@ func (s *SQLTaskStore) UpdateTaskResolutionBatch(ctx context.Context, taskIDs []
 func (s *SQLTaskStore) FetchTaskResolutions(ctx context.Context, taskIDs []int64) (map[int64]string, error) {
 	meta, err := s.FetchTaskMeta(ctx, taskIDs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch task resolutions: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to fetch task resolutions")
 	}
 	result := make(map[int64]string, len(meta))
 	for id, m := range meta {
@@ -111,7 +113,7 @@ func (s *SQLTaskStore) FetchTaskMeta(ctx context.Context, taskIDs []int64) (map[
 	query := `SELECT id, COALESCE(resolution, ''), COALESCE(claimed_by_agent, ''), COALESCE(claimed_by_turn_id, ''), claimed_at FROM tasks WHERE id = ANY($1);`
 	rows, err := s.db.QueryContext(ctx, query, taskIDs)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch task meta: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to fetch task meta")
 	}
 	defer rows.Close()
 
@@ -120,7 +122,7 @@ func (s *SQLTaskStore) FetchTaskMeta(ctx context.Context, taskIDs []int64) (map[
 		var res, agent, turnID string
 		var claimedAt *time.Time
 		if err := rows.Scan(&id, &res, &agent, &turnID, &claimedAt); err != nil {
-			return nil, fmt.Errorf("failed to scan task meta: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan task meta")
 		}
 		result[id] = config.TaskMeta{
 			Resolution:      res,
@@ -137,11 +139,11 @@ func (s *SQLTaskStore) ClaimTask(ctx context.Context, taskID int64, agent, turnI
 	query := `UPDATE tasks SET claimed_by_agent = $2, claimed_by_turn_id = $3, claimed_at = $4 WHERE id = $1 AND done = false AND COALESCE(claimed_by_agent, '') = '' AND COALESCE(claimed_by_turn_id, '') = '';`
 	res, err := s.db.ExecContext(ctx, query, taskID, agent, turnID, claimedAt)
 	if err != nil {
-		return false, fmt.Errorf("failed to claim task: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "failed to claim task")
 	}
 	tag, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("failed to get rows affected: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "failed to get rows affected")
 	}
 	return tag > 0, nil
 }
@@ -151,7 +153,7 @@ func (s *SQLTaskStore) UnclaimTask(ctx context.Context, taskID int64) error {
 	query := `UPDATE tasks SET claimed_by_agent = '', claimed_by_turn_id = '', claimed_at = NULL WHERE id = $1;`
 	_, err := s.db.ExecContext(ctx, query, taskID)
 	if err != nil {
-		return fmt.Errorf("failed to unclaim task: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to unclaim task")
 	}
 	return nil
 }
@@ -212,7 +214,7 @@ LIMIT $2;`
 
 	rows, err := s.db.QueryContext(ctx, query, vecArg, limit, strings.TrimSpace(queryText), filter, hasVector)
 	if err != nil {
-		return nil, fmt.Errorf("hybrid rrf search failed: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "hybrid rrf search failed")
 	}
 	defer rows.Close()
 
@@ -227,7 +229,7 @@ LIMIT $2;`
 		var claimedByTurnID string
 		var claimedAt *time.Time
 		if err := rows.Scan(&id, &title, &done, &res, &score, &claimedByAgent, &claimedByTurnID, &claimedAt); err != nil {
-			return nil, fmt.Errorf("failed to scan scored task row: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan scored task row")
 		}
 		status := config.ResolveTaskStatus(done, res)
 		results = append(results, config.ScoredTaskSummary{
