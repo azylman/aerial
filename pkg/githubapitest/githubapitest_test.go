@@ -3,9 +3,11 @@ package githubapitest_test
 import (
 	"io"
 	"net/http"
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/githubapitest"
 )
@@ -45,20 +47,12 @@ func TestServer(t *testing.T) {
 			for range tc.calls {
 				got = append(got, doRequest(t, api, tc.method, tc.path))
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("replies = %+v, want %+v", got, tc.want)
-			}
-			if err := api.Err(); err != nil {
-				t.Errorf("Err() = %v, want nil", err)
-			}
+			assert.Equal(t, tc.want, got, "replies")
+			assert.NoError(t, api.Err(), "Err()")
 			reqs := api.Requests()
-			if len(reqs) != tc.calls {
-				t.Fatalf("Requests() len = %d, want %d", len(reqs), tc.calls)
-			}
+			require.Len(t, reqs, tc.calls, "Requests()")
 			wantReq := githubapitest.Request{Method: tc.method, Path: tc.path, Auth: "Bearer tok", Accept: "application/vnd.github+json", ContentType: "application/json", Body: "{}"}
-			if reqs[0] != wantReq {
-				t.Errorf("Requests()[0] = %+v, want %+v", reqs[0], wantReq)
-			}
+			assert.Equal(t, wantReq, reqs[0], "Requests()[0]")
 		})
 	}
 }
@@ -68,9 +62,7 @@ func TestServerDoesNotMutateRoutes(t *testing.T) {
 	routes := map[string][]githubapitest.Response{"GET /x": {{Status: 500}, {Status: 200}}}
 	api := githubapitest.New(t, routes)
 	doRequest(t, api, "GET", "/x")
-	if len(routes["GET /x"]) != 2 {
-		t.Errorf("caller routes mutated: %+v", routes)
-	}
+	assert.Len(t, routes["GET /x"], 2, "caller routes mutated: %+v", routes)
 }
 
 func TestServerClose(t *testing.T) {
@@ -81,27 +73,21 @@ func TestServerClose(t *testing.T) {
 	resp, err := http.Get(url + "/x")
 	if err == nil {
 		_ = resp.Body.Close()
-		t.Fatal("GET after Close succeeded, want connection error")
 	}
+	require.Error(t, err, "GET after Close succeeded, want connection error")
 }
 
 func doRequest(t *testing.T, api *githubapitest.Server, method, path string) reply {
 	t.Helper()
 	req, err := http.NewRequest(method, api.URL()+path, strings.NewReader("{}"))
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	require.NoError(t, err, "NewRequest")
 	req.Header.Set("Authorization", "Bearer tok")
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := api.Client().Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	require.NoError(t, err, "Do")
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	require.NoError(t, err, "ReadAll")
 	return reply{Status: resp.StatusCode, Body: string(body), Remaining: resp.Header.Get("X-Ratelimit-Remaining"), RetryAfter: resp.Header.Get("Retry-After")}
 }
