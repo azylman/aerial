@@ -4,6 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStreamingDaemon_WatchdogRescue(t *testing.T) {
@@ -52,9 +55,7 @@ func TestStreamingDaemon_WatchdogRescue(t *testing.T) {
 			Sink:      sink,
 			CreatedAt: time.Now().Add(-20 * time.Millisecond),
 		}
-		if err := h.daemon.Send(turn.Prompt, turn); err != nil {
-			t.Fatalf("%s: send failed: %v", tc.name, err)
-		}
+		require.NoError(t, h.daemon.Send(turn.Prompt, turn), "%s: send failed", tc.name)
 		if tc.startTool {
 			h.daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"RUNNING","type":"tool_call","step_index":1,"tool_name":"stalled_tool"}}`)
 		}
@@ -62,7 +63,7 @@ func TestStreamingDaemon_WatchdogRescue(t *testing.T) {
 			select {
 			case <-rescuerChecked:
 			case <-time.After(500 * time.Millisecond):
-				t.Fatalf("%s: timed out waiting for rescuer check", tc.name)
+				require.FailNow(t, "timed out waiting for rescuer check", tc.name)
 			}
 			_ = h.outW.Close()
 		}
@@ -71,32 +72,23 @@ func TestStreamingDaemon_WatchdogRescue(t *testing.T) {
 			sink.mu.Lock()
 			details := sink.completedToolDetails
 			sink.mu.Unlock()
-			if len(details) == 0 || details[0].ToolName != "stalled_tool" || details[0].Status != "aborted" {
-				t.Errorf("%s: expected stalled_tool aborted, got %+v", tc.name, details)
+			if assert.NotEmpty(t, details, "%s: expected stalled_tool aborted", tc.name) {
+				assert.Equal(t, "stalled_tool", details[0].ToolName, "%s: details %+v", tc.name, details)
+				assert.Equal(t, "aborted", details[0].Status, "%s: details %+v", tc.name, details)
 			}
 		}
 		if tc.wantResp != "" {
-			if !h.daemon.IsDirty() {
-				t.Errorf("%s: expected daemon to be dirty after watchdog rescue", tc.name)
-			}
-			if h.daemon.TurnCount() != 1 {
-				t.Errorf("%s: expected turn count 1, got %d", tc.name, h.daemon.TurnCount())
-			}
-			if h.daemon.State() != StateClosed {
-				t.Errorf("%s: expected StateClosed, got %s", tc.name, h.daemon.State())
-			}
+			assert.True(t, h.daemon.IsDirty(), "%s: expected daemon to be dirty after watchdog rescue", tc.name)
+			assert.Equal(t, 1, h.daemon.TurnCount(), "%s: expected turn count 1", tc.name)
+			assert.Equal(t, StateClosed, h.daemon.State(), "%s: expected StateClosed", tc.name)
 		}
 	}
 }
 
 func TestStreamingDaemon_RescueContextFallbacks(t *testing.T) {
 	d := &StreamingDaemon{sessionID: "sess-res"}
-	if got := d.rescueTranscript(nil); got != "" {
-		t.Errorf("expected empty string for nil turn, got %q", got)
-	}
-	if got := d.rescueTerminalTurn(nil); got != "" {
-		t.Errorf("expected empty string for nil turn, got %q", got)
-	}
+	assert.Empty(t, d.rescueTranscript(nil), "expected empty string for nil turn")
+	assert.Empty(t, d.rescueTerminalTurn(nil), "expected empty string for nil turn")
 
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -108,51 +100,37 @@ func TestStreamingDaemon_RescueContextFallbacks(t *testing.T) {
 		return "recovered"
 	}
 
-	if got := d.rescueTranscript(&TurnContext{Ctx: canceledCtx}); got != "" {
-		t.Errorf("expected empty string for canceled context, got %q", got)
-	}
-	if got := d.rescueTerminalTurn(&TurnContext{Ctx: canceledCtx}); got != "" {
-		t.Errorf("expected empty string for canceled context, got %q", got)
-	}
+	assert.Empty(t, d.rescueTranscript(&TurnContext{Ctx: canceledCtx}), "expected empty string for canceled context")
+	assert.Empty(t, d.rescueTerminalTurn(&TurnContext{Ctx: canceledCtx}), "expected empty string for canceled context")
 
 	dEmpty := &StreamingDaemon{}
-	if got := dEmpty.rescueTranscript(&TurnContext{}); got != "" {
-		t.Errorf("expected empty string for empty session ID, got %q", got)
-	}
-	if got := dEmpty.rescueTerminalTurn(&TurnContext{}); got != "" {
-		t.Errorf("expected empty string for empty session ID, got %q", got)
-	}
+	assert.Empty(t, dEmpty.rescueTranscript(&TurnContext{}), "expected empty string for empty session ID")
+	assert.Empty(t, dEmpty.rescueTerminalTurn(&TurnContext{}), "expected empty string for empty session ID")
 }
 
 func TestStreamingDaemon_WatchdogConditions(t *testing.T) {
 	d := &StreamingDaemon{sessionID: "sess-branches"}
 	d.closed.Store(true)
 	d.checkWatchdog(time.Millisecond)
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected closed daemon to skip watchdog without mutating state")
-	}
+	require.False(t, d.IsDirty(), "expected closed daemon to skip watchdog without mutating state")
+	require.Zero(t, d.TurnCount(), "expected closed daemon to skip watchdog without mutating state")
 
 	d.closed.Store(false)
 	d.lastStdoutNano.Store(time.Now().UnixNano())
 	d.checkWatchdog(time.Hour)
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected recent stdout to skip watchdog without mutating state")
-	}
+	require.False(t, d.IsDirty(), "expected recent stdout to skip watchdog without mutating state")
+	require.Zero(t, d.TurnCount(), "expected recent stdout to skip watchdog without mutating state")
 
 	d.lastStdoutNano.Store(time.Now().Add(-2 * time.Hour).UnixNano())
 	d.checkWatchdog(time.Hour)
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected empty inflight to skip watchdog without mutating state")
-	}
+	require.False(t, d.IsDirty(), "expected empty inflight to skip watchdog without mutating state")
+	require.Zero(t, d.TurnCount(), "expected empty inflight to skip watchdog without mutating state")
 
 	enqueueInflightTurn(d, "turn-nil-sink", nil)
 	d.checkWatchdog(time.Hour)
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected turn with nil sink to skip watchdog without mutating state")
-	}
-	if len(d.inflight) != 1 {
-		t.Fatalf("expected inflight queue to remain intact with nil sink, got %d", len(d.inflight))
-	}
+	require.False(t, d.IsDirty(), "expected turn with nil sink to skip watchdog without mutating state")
+	require.Zero(t, d.TurnCount(), "expected turn with nil sink to skip watchdog without mutating state")
+	require.Len(t, d.inflight, 1, "expected inflight queue to remain intact with nil sink")
 
 	d.inflightMu.Lock()
 	d.inflight = nil
@@ -167,26 +145,17 @@ func TestStreamingDaemon_WatchdogConditions(t *testing.T) {
 	sink.mu.Lock()
 	called := sink.result != nil
 	sink.mu.Unlock()
-	if called {
-		t.Fatalf("expected sink.OnResult NOT called for [Tool Call Requested] prefix")
-	}
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected [Tool Call Requested] to skip rescue without marking dirty")
-	}
-	if len(d.inflight) != 1 {
-		t.Fatalf("expected inflight queue to remain intact when tool call requested, got %d", len(d.inflight))
-	}
+	require.False(t, called, "expected sink.OnResult NOT called for [Tool Call Requested] prefix")
+	require.False(t, d.IsDirty(), "expected [Tool Call Requested] to skip rescue without marking dirty")
+	require.Zero(t, d.TurnCount(), "expected [Tool Call Requested] to skip rescue without marking dirty")
+	require.Len(t, d.inflight, 1, "expected inflight queue to remain intact when tool call requested")
 
 	otherTurn := &TurnContext{TurnID: "turn-other"}
 	d.rescueWedgedTurn(otherTurn, "substantive response")
-	if d.IsDirty() || d.TurnCount() != 0 {
-		t.Fatalf("expected non-matching turn to not be rescued")
-	}
-	if len(d.inflight) != 1 || d.inflight[0].TurnID != "turn-tool-req" {
-		t.Fatalf("expected inflight turn-tool-req untouched by rescueWedgedTurn for other turn")
-	}
+	require.False(t, d.IsDirty(), "expected non-matching turn to not be rescued")
+	require.Zero(t, d.TurnCount(), "expected non-matching turn to not be rescued")
+	require.Len(t, d.inflight, 1, "expected inflight turn-tool-req untouched by rescueWedgedTurn for other turn")
+	require.Equal(t, "turn-tool-req", d.inflight[0].TurnID, "expected inflight turn-tool-req untouched by rescueWedgedTurn for other turn")
 
-	if got := d.drainInFlightToolsLocked(); got != nil {
-		t.Errorf("expected nil from drainInFlightToolsLocked on empty map")
-	}
+	assert.Nil(t, d.drainInFlightToolsLocked(), "expected nil from drainInFlightToolsLocked on empty map")
 }

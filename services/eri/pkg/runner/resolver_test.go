@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestTurnResolver_Resolve(t *testing.T) {
@@ -39,8 +41,18 @@ func TestTurnResolver_Resolve(t *testing.T) {
 		if tc.wantSessionID != "" {
 			expectedSessionID = tc.wantSessionID
 		}
-		if outcome.IsSuccess != tc.wantSuccess || outcome.IsTransient != tc.wantTransient || outcome.IsSessionCorruption != tc.wantCorruption || (tc.wantDetail != "" && outcome.ErrorDetail != tc.wantDetail) || (tc.wantTotalTokens != 0 && outcome.Usage.TotalTokens != tc.wantTotalTokens) || outcome.SessionID != expectedSessionID || (tc.res != nil && outcome.IsSuccess && outcome.Response != tc.res.Response) {
-			t.Errorf("%s: outcome mismatch = %+v", tc.name, outcome)
+		assert.Equal(t, tc.wantSuccess, outcome.IsSuccess, "%s: IsSuccess", tc.name)
+		assert.Equal(t, tc.wantTransient, outcome.IsTransient, "%s: IsTransient", tc.name)
+		assert.Equal(t, tc.wantCorruption, outcome.IsSessionCorruption, "%s: IsSessionCorruption", tc.name)
+		if tc.wantDetail != "" {
+			assert.Equal(t, tc.wantDetail, outcome.ErrorDetail, "%s: ErrorDetail", tc.name)
+		}
+		if tc.wantTotalTokens != 0 {
+			assert.Equal(t, tc.wantTotalTokens, outcome.Usage.TotalTokens, "%s: TotalTokens", tc.name)
+		}
+		assert.Equal(t, expectedSessionID, outcome.SessionID, "%s: SessionID", tc.name)
+		if tc.res != nil && outcome.IsSuccess {
+			assert.Equal(t, tc.res.Response, outcome.Response, "%s: Response", tc.name)
 		}
 	}
 }

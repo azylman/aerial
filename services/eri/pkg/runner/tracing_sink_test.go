@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -73,19 +75,20 @@ func driveTracingTurnSinkEvents(sink *TracingTurnSink, tc tracingTurnSinkCase, t
 
 func assertTracingSpanProperties(t *testing.T, s sdktrace.ReadOnlySpan, w wantSpan, parentName, noLeakOf string, i int) {
 	t.Helper()
-	if s.Name() != w.name || parentName != w.parent {
-		t.Errorf("span %d = %q (parent %q), want %q (parent %q)", i, s.Name(), parentName, w.name, w.parent)
-	}
-	if s.Status().Code != w.code || (w.desc != "" && s.Status().Description != w.desc) {
-		t.Errorf("span %q status = %v %q, want %v %q", w.name, s.Status().Code, s.Status().Description, w.code, w.desc)
+	assert.Equal(t, w.name, s.Name(), "span %d name", i)
+	assert.Equal(t, w.parent, parentName, "span %d (%q) parent", i, s.Name())
+	assert.Equal(t, w.code, s.Status().Code, "span %q status code", w.name)
+	if w.desc != "" {
+		assert.Equal(t, w.desc, s.Status().Description, "span %q status description", w.name)
 	}
 	have := map[attribute.Key]attribute.Value{}
 	for _, kv := range s.Attributes() {
 		have[kv.Key] = kv.Value
 	}
 	for _, kv := range w.attrs {
-		if v, ok := have[kv.Key]; !ok || v != kv.Value {
-			t.Errorf("span %q attr %s = %v, want %v", w.name, kv.Key, v.String(), kv.Value.String())
+		v, ok := have[kv.Key]
+		if assert.True(t, ok, "span %q missing attr %s", w.name, kv.Key) {
+			assert.Equal(t, kv.Value, v, "span %q attr %s = %v, want %v", w.name, kv.Key, v.String(), kv.Value.String())
 		}
 	}
 	if noLeakOf != "" {
@@ -94,9 +97,7 @@ func assertTracingSpanProperties(t *testing.T, s sdktrace.ReadOnlySpan, w wantSp
 		for _, kv := range s.Attributes() {
 			dump.WriteString(" " + kv.Value.String())
 		}
-		if strings.Contains(dump.String(), noLeakOf) {
-			t.Errorf("span %q leaked %q: %s", w.name, noLeakOf, dump.String())
-		}
+		assert.NotContains(t, dump.String(), noLeakOf, "span %q leaked", w.name)
 	}
 }
 
@@ -107,9 +108,7 @@ func assertTracingTurnSpans(t *testing.T, tc tracingTurnSinkCase, ended []sdktra
 		names[s.SpanContext().SpanID().String()] = s.Name()
 	}
 	got := ended[:len(ended)-1] // drop the root "turn" span
-	if len(got) != len(tc.want) {
-		t.Fatalf("ended %d spans, want %d: %v", len(got), len(tc.want), spanNames(got))
-	}
+	require.Len(t, got, len(tc.want), "ended spans: %v", spanNames(got))
 	for i, w := range tc.want {
 		assertTracingSpanProperties(t, got[i], w, names[got[i].Parent().SpanID().String()], tc.noLeakOf, i)
 	}
@@ -121,9 +120,8 @@ func assertInnerTurnSinkState(t *testing.T, tc tracingTurnSinkCase, inner *mockT
 	forwarded := len(inner.calls) + len(inner.completions)
 	passthrough := inner.started && inner.thinking == 1 && len(inner.stepStarts) == 1 && len(inner.activatedSkills) == 1 && len(inner.deltas) == 1
 	inner.mu.Unlock()
-	if forwarded != tc.innerOK || !passthrough {
-		t.Errorf("inner sink got %d tool callbacks (passthrough=%v), want %d", forwarded, passthrough, tc.innerOK)
-	}
+	assert.Equal(t, tc.innerOK, forwarded, "inner sink tool callbacks")
+	assert.True(t, passthrough, "inner sink passthrough")
 }
 
 func runTracingTurnSinkCase(t *testing.T, tc tracingTurnSinkCase) {
@@ -136,8 +134,8 @@ func runTracingTurnSinkCase(t *testing.T, tc tracingTurnSinkCase) {
 	sink := NewTracingTurnSink(turnCtx, inner)
 	driveTracingTurnSinkEvents(sink, tc, turn)
 
-	if use, ok := sink.Usage(context.Background()); !ok || use != tc.wantUse {
-		t.Errorf("Usage() = %+v, %t; want %+v, true", use, ok, tc.wantUse)
+	if use, ok := sink.Usage(context.Background()); assert.True(t, ok, "Usage() ok") {
+		assert.Equal(t, tc.wantUse, use, "Usage()")
 	}
 
 	assertTracingTurnSpans(t, tc, rec.Ended())
@@ -296,9 +294,7 @@ func TestProviderForModel(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ProviderForModel(tc.model); got != tc.want {
-				t.Errorf("ProviderForModel(%q) = %q, want %q", tc.model, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ProviderForModel(tc.model), "ProviderForModel(%q)", tc.model)
 		})
 	}
 }
@@ -418,18 +414,14 @@ func TestTracingTurnSink_ClaimToolSpan(t *testing.T) {
 			got := make([]trace.SpanContext, len(tc.claims))
 			for i, c := range tc.claims[:len(tc.claims)-1] {
 				sc, ok := sink.ClaimToolSpan(context.Background(), c.server, c.tool, c.callID)
-				if ok != (c.want != "") {
-					t.Fatalf("ClaimToolSpan(%s, %s, %s) ok = %v, want %v", c.server, c.tool, c.callID, ok, c.want != "")
-				}
+				require.Equal(t, c.want != "", ok, "ClaimToolSpan(%s, %s, %s) ok", c.server, c.tool, c.callID)
 				got[i] = sc
 			}
 			last := tc.claims[len(tc.claims)-1]
 			done := make(chan trace.SpanContext, 1)
 			go func() {
 				sc, ok := sink.ClaimToolSpan(context.Background(), last.server, last.tool, last.callID)
-				if ok != (last.want != "") {
-					t.Errorf("ClaimToolSpan(%s, %s, %s) ok = %v, want %v", last.server, last.tool, last.callID, ok, last.want != "")
-				}
+				assert.Equal(t, last.want != "", ok, "ClaimToolSpan(%s, %s, %s) ok", last.server, last.tool, last.callID)
 				done <- sc
 			}()
 			if tc.openLater != nil {
@@ -458,11 +450,10 @@ func assertClaimedToolSpans(t *testing.T, ended []sdktrace.ReadOnlySpan, claims 
 		}
 	}
 	for i, c := range claims {
-		switch {
-		case c.want == "" && got[i].IsValid():
-			t.Errorf("claim %d (%s/%s %q) = span %v, want none", i, c.server, c.tool, c.callID, got[i].SpanID())
-		case c.want != "" && got[i].SpanID() != byCallID[c.want]:
-			t.Errorf("claim %d (%s/%s %q) = span %v, want the %s span %v", i, c.server, c.tool, c.callID, got[i].SpanID(), c.want, byCallID[c.want])
+		if c.want == "" {
+			assert.False(t, got[i].IsValid(), "claim %d (%s/%s %q) = span %v, want none", i, c.server, c.tool, c.callID, got[i].SpanID())
+		} else {
+			assert.Equal(t, byCallID[c.want], got[i].SpanID(), "claim %d (%s/%s %q), want the %s span", i, c.server, c.tool, c.callID, c.want)
 		}
 	}
 }

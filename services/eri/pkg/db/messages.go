@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/pgutil"
 )
 
@@ -119,7 +121,7 @@ func (s *SQLStore) InsertMessage(ctx context.Context, msg Message) (err error) {
 		return checkDBErr
 	}
 	if msg.ID == "" {
-		return fmt.Errorf("message id cannot be empty")
+		return oops.In(errDomain).New("message id cannot be empty")
 	}
 	agent := strings.TrimSpace(msg.Agent)
 	if agent == "" {
@@ -222,7 +224,7 @@ func (s *SQLStore) execMessageUpdate(ctx context.Context, id, query string, args
 		return err
 	}
 	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("message id cannot be empty")
+		return oops.In(errDomain).New("message id cannot be empty")
 	}
 	return s.execWithTimeout(ctx, query, args...)
 }
@@ -297,18 +299,19 @@ func (s *SQLStore) ClaimPendingMessage(ctx context.Context, id string, turnID ..
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 	tid := firstNonEmpty(turnID)
+	errs := oops.In(errDomain).With("message_id", id)
 	var claimedID string
 	err = s.db.QueryRowContext(queryCtx, `UPDATE messages SET status = 'PROCESSING', turn_id = CASE WHEN $3 <> '' THEN $3 ELSE turn_id END, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND id = $2 AND status = 'PENDING' RETURNING id;`, s.effectiveAgent(), id, tid).Scan(&claimedID)
 	if err == nil {
 		return true, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("failed claiming pending message %s: %w", id, err)
+		return false, errs.Wrapf(err, "failed claiming pending message %s", id)
 	}
 	if tid != "" {
 		_, backfillErr := s.db.ExecContext(queryCtx, `UPDATE messages SET turn_id = $3, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND id = $2 AND status = 'PROCESSING' AND (turn_id = '' OR turn_id IS NULL);`, s.effectiveAgent(), id, tid)
 		if backfillErr != nil {
-			return false, fmt.Errorf("failed backfilling turn_id for processing message %s: %w", id, backfillErr)
+			return false, errs.Wrapf(backfillErr, "failed backfilling turn_id for processing message %s", id)
 		}
 	}
 	return false, nil
@@ -326,11 +329,11 @@ func (s *SQLStore) GetRecentThreadMessages(ctx context.Context, threadID string,
 	defer cancel()
 	rows, queryErr := s.db.QueryContext(queryCtx, fmt.Sprintf("SELECT %s FROM (SELECT %s FROM messages WHERE agent = $1 AND thread_id = $2 ORDER BY created_at DESC LIMIT $3) recent ORDER BY created_at ASC", messageSelectCols, messageSelectCols), s.effectiveAgent(), threadID, limit)
 	if queryErr != nil {
-		return nil, fmt.Errorf("failed to query recent thread messages: %w", queryErr)
+		return nil, oops.In(errDomain).Wrapf(queryErr, "failed to query recent thread messages")
 	}
 	msgs, err = scanMessages(rows, false)
 	if err != nil {
-		return nil, fmt.Errorf("failed to scan recent message: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to scan recent message")
 	}
 	return msgs, nil
 }

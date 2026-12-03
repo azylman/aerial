@@ -2,12 +2,13 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"io"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type museResumeCase struct {
@@ -52,25 +53,16 @@ func runMuseResumeCase(t *testing.T, tc museResumeCase) {
 	t.Helper()
 	daemon, err := startMuseHandshake(tc)
 	if tc.wantTyped {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub)
 		var resumeErr *MuseResumeError
-		if !errors.As(err, &resumeErr) {
-			t.Fatalf("expected *MuseResumeError, got %T: %v", err, err)
-		}
-		if resumeErr.Code != tc.wantCode || !strings.Contains(resumeErr.Message, tc.resumeMsg) {
-			t.Errorf("MuseResumeError = %+v, want code %d message containing %q", resumeErr, tc.wantCode, tc.resumeMsg)
-		}
+		require.ErrorAs(t, err, &resumeErr)
+		assert.Equal(t, tc.wantCode, resumeErr.Code, "MuseResumeError = %+v", resumeErr)
+		assert.Contains(t, resumeErr.Message, tc.resumeMsg, "MuseResumeError = %+v", resumeErr)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected handshake error: %v", err)
-	}
+	require.NoError(t, err, "unexpected handshake error")
 	defer daemon.Close()
-	if daemon.SessionID() != tc.wantSession {
-		t.Errorf("expected fresh session %q, got %q", tc.wantSession, daemon.SessionID())
-	}
+	assert.Equal(t, tc.wantSession, daemon.SessionID(), "expected fresh session")
 }
 
 func TestStreamingDaemon_Muse_ResumeRetryable_Suite(t *testing.T) {

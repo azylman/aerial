@@ -6,6 +6,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func envValue(env []string, key string) string {
@@ -50,37 +53,25 @@ func TestUnifiedProcessPool_LeaseActiveTurnMatchesDaemonEnv(t *testing.T) {
 				pool = NewInterchangeablePool(first, InterchangeablePoolConfig{WorkerCount: 1, KeyPrefix: "discord:worker"})
 			}
 			lease, err := pool.AcquireLease(context.Background(), "discord-1")
-			if err != nil {
-				t.Fatalf("AcquireLease: %v", err)
-			}
+			require.NoError(t, err, "AcquireLease")
 			turn := requireType[ActiveTurnOwner](t, lease).ActiveTurn()
-			if err = lease.Release(); err != nil {
-				t.Fatalf("lease.Release: %v", err)
-			}
+			require.NoError(t, lease.Release(), "lease.Release")
 			other, err := second.AcquireLease(context.Background(), "discord-1")
-			if err != nil {
-				t.Fatalf("AcquireLease second pool: %v", err)
-			}
+			require.NoError(t, err, "AcquireLease second pool")
 			otherTurn := requireType[ActiveTurnOwner](t, other).ActiveTurn()
-			if err = other.Release(); err != nil {
-				t.Fatalf("other.Release: %v", err)
-			}
+			require.NoError(t, other.Release(), "other.Release")
 
-			if turn.Target != "discord" || turn.DaemonID == "" || turn.DaemonID == otherTurn.DaemonID {
-				t.Errorf("turns = %+v, %+v; want discord target and distinct daemon ids", turn, otherTurn)
-			}
+			assert.Equal(t, "discord", turn.Target, "turns = %+v, %+v", turn, otherTurn)
+			assert.NotEmpty(t, turn.DaemonID, "turns = %+v, %+v", turn, otherTurn)
+			assert.NotEqual(t, otherTurn.DaemonID, turn.DaemonID, "want distinct daemon ids")
 			mu.Lock()
 			defer mu.Unlock()
 			wantID := ""
 			if tc.proxyPort != "" {
 				wantID = turn.DaemonID
 			}
-			if got := envValue(firstEnv, "ERI_DAEMON_ID"); got != wantID {
-				t.Errorf("ERI_DAEMON_ID = %q, want %q", got, wantID)
-			}
-			if got := envValue(firstEnv, "ERI_HOOK_ENDPOINT"); got != tc.wantHookEnv {
-				t.Errorf("ERI_HOOK_ENDPOINT = %q, want %q", got, tc.wantHookEnv)
-			}
+			assert.Equal(t, wantID, envValue(firstEnv, "ERI_DAEMON_ID"), "ERI_DAEMON_ID")
+			assert.Equal(t, tc.wantHookEnv, envValue(firstEnv, "ERI_HOOK_ENDPOINT"), "ERI_HOOK_ENDPOINT")
 		})
 	}
 }

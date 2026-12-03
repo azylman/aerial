@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net"
 	"net/http"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type serveBrainHTTPCase struct {
@@ -21,9 +23,7 @@ type serveBrainHTTPCase struct {
 func assertServeBrainHTTPCase(t *testing.T, tc serveBrainHTTPCase) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to bind listener: %v", err)
-	}
+	require.NoError(t, err, "failed to bind listener")
 	defer ln.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -51,17 +51,13 @@ func assertServeBrainHTTPCase(t *testing.T, tc serveBrainHTTPCase) {
 	}
 
 	if tc.wantErr {
-		if errResult == nil {
-			t.Fatalf("expected error, got nil")
-		}
-		if tc.wantErrSub != "" && !strings.Contains(errResult.Error(), tc.wantErrSub) {
-			t.Errorf("expected error containing %q, got %v", tc.wantErrSub, errResult)
+		require.Error(t, errResult)
+		if tc.wantErrSub != "" {
+			assert.ErrorContains(t, errResult, tc.wantErrSub)
 		}
 		return
 	}
-	if errResult != nil {
-		t.Fatalf("unexpected error: %v", errResult)
-	}
+	require.NoError(t, errResult)
 }
 
 func TestServeBrainHTTP(t *testing.T) {

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
@@ -39,9 +41,8 @@ func TestHandleDispatch_DuplicateIdempotency(t *testing.T) {
 				seedReplayStore(ctx, t, store, tc.seed)
 			}
 			w := runHTTP(handleDispatch(store), http.MethodPost, "/dispatch", strings.NewReader(tc.body))
-			if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("got status=%d body=%q, want status=%d substr=%q", w.Code, w.Body.String(), tc.wantStatus, tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+			require.Contains(t, w.Body.String(), tc.wantSubstr)
 			verifyReplaySeed(ctx, t, store, tc.seed)
 		})
 	}
@@ -53,21 +54,20 @@ func verifyReplaySeed(ctx context.Context, t *testing.T, store db.Store, seed *d
 		return
 	}
 	got, err := store.GetDispatch(ctx, seed.ID)
-	if err != nil || got == nil || got.Status != seed.Status || got.Prompt != seed.Prompt {
-		t.Fatalf("seed changed: %+v, %v", got, err)
-	}
+	require.NoError(t, err, "seed changed")
+	require.NotNil(t, got, "seed changed")
+	require.Equal(t, seed.Status, got.Status, "seed changed")
+	require.Equal(t, seed.Prompt, got.Prompt, "seed changed")
 }
 
 func seedReplayStore(ctx context.Context, t *testing.T, store db.Store, seed *db.Dispatch) {
 	t.Helper()
 	if seed != nil {
-		if _, err := store.InsertDispatch(ctx, *seed); err != nil {
-			t.Fatal(err)
-		}
+		_, err := store.InsertDispatch(ctx, *seed)
+		require.NoError(t, err)
 		if seed.Status == db.StatusCompleted {
-			if _, err := store.InsertDispatch(ctx, db.Dispatch{ID: "other", SessionID: "session", Status: db.StatusPending}); err != nil {
-				t.Fatal(err)
-			}
+			_, err := store.InsertDispatch(ctx, db.Dispatch{ID: "other", SessionID: "session", Status: db.StatusPending})
+			require.NoError(t, err)
 		}
 	}
 }
