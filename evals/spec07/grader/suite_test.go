@@ -233,9 +233,12 @@ func TestNamedAndMap(t *testing.T) {
 }
 `,
 			},
-			check:       "G8",
-			wantPassed:  false,
-			wantSubstrs: []string{"func(...) field"},
+			check:      "G8",
+			wantPassed: false,
+			wantSubstrs: []string{
+				"svc_test.go:4: test table struct contains func(...) field",
+				"svc_test.go:7: test table struct contains func(...) field",
+			},
 		},
 		{
 			name: "G9_pass",
@@ -685,14 +688,15 @@ func TestExerciseAPIBadPayloads(t *testing.T) {
 	t.Parallel()
 
 	for _, badBody := range []struct {
-		name string
-		step int
-		body string
+		name    string
+		step    int
+		body    string
+		wantErr string
 	}{
-		{name: "empty_monitor_id", step: 1, body: `{"id":"","name":"n1"}`},
-		{name: "healthy_check_bad_status", step: 5, body: `{"id":"r1","status_code":500}`},
-		{name: "empty_dead_id", step: 6, body: `{"id":"","name":"n2"}`},
-		{name: "dead_check_missing_err", step: 7, body: `{"id":"r2","status_code":200,"error_text":""}`},
+		{name: "empty_monitor_id", step: 1, body: `{"id":"","name":"n1"}`, wantErr: "create monitor: empty id"},
+		{name: "healthy_check_bad_status", step: 5, body: `{"id":"r1","status_code":500}`, wantErr: "want status_code=200"},
+		{name: "empty_dead_id", step: 6, body: `{"id":"","name":"n2"}`, wantErr: "create dead monitor: empty id"},
+		{name: "dead_check_missing_err", step: 7, body: `{"id":"r2","status_code":200,"error_text":""}`, wantErr: "unreachable check run: want status_code=0"},
 	} {
 		tc := badBody
 		var count int
@@ -721,7 +725,7 @@ func TestExerciseAPIBadPayloads(t *testing.T) {
 		}))
 		apiErr := exerciseAPI(t.Context(), badSrv.Client(), badSrv.URL, 60*time.Millisecond)
 		badSrv.Close()
-		require.Error(t, apiErr, tc.name)
+		require.ErrorContains(t, apiErr, tc.wantErr, tc.name)
 	}
 }
 
