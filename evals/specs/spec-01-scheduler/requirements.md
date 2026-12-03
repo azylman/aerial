@@ -105,7 +105,7 @@ When a schedule or watch fires, Pulse sends an HTTP `POST` to `callback_url` wit
 
 ### 4. Health & Readiness
 
-- `GET /healthz` returns `200 OK` when the service is ready to serve requests.
+- `GET /healthz` returns `200 OK` when the service (including any Restate worker registration) is ready to serve requests.
 
 ---
 

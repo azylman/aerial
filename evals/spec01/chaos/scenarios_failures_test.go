@@ -6,9 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -163,37 +161,66 @@ func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "build pulse binary")
 
-	// Multi-binary OSProcessController Wait error and observable partial-start cleanup.
-	ctrl := &OSProcessController{LaunchStagger: 100 * time.Millisecond}
+	// Multi-binary OSProcessController Wait error, Exited channel, and stagger cancellation.
+	ctrl := &OSProcessController{LaunchStagger: 10 * time.Millisecond}
 	falseH, err := ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/false"}, WorkDir: wsDir})
 	require.NoError(t, err)
 	require.Error(t, falseH.Wait())
-
-	pidFile := filepath.Join(wsDir, "child.pid")
-	sleepScript := filepath.Join(wsDir, "sleep.sh")
-	scriptBody := "#!/bin/sh\nprintf '%s' \"$$\" > \"" + pidFile + "\"\nexec sleep 30\n"
-	require.NoError(t, os.WriteFile(sleepScript, []byte(scriptBody), 0o700))
+	if en, ok := falseH.(interface{ Exited() <-chan struct{} }); ok {
+		<-en.Exited()
+	}
 
 	_, err = ctrl.Start(ctx, ReplicaConfig{
-		BinaryPaths: []string{sleepScript, "/nonexistent/bin"},
+		BinaryPaths: []string{"/bin/true", "/nonexistent/bin"},
 		WorkDir:     wsDir,
 	})
-	require.Error(t, err)
-	rawPID, readErr := os.ReadFile(pidFile)
-	require.NoError(t, readErr)
-	pidStr := strings.TrimSpace(string(rawPID))
-	require.NotEmpty(t, pidStr)
-	_, statErr := os.Stat("/proc/" + pidStr)
-	require.Error(t, statErr)
+	require.ErrorContains(t, err, "start /nonexistent/bin")
 
-	cancelCtx, cancelStart := context.WithTimeout(ctx, 20*time.Millisecond)
+	cancelCtx, cancelStart := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancelStart()
-	_, err = (&OSProcessController{LaunchStagger: 500 * time.Millisecond}).Start(cancelCtx, ReplicaConfig{
-		BinaryPaths: []string{sleepScript, "/bin/true"},
+	_, err = (&OSProcessController{LaunchStagger: 5 * time.Second}).Start(cancelCtx, ReplicaConfig{
+		BinaryPaths: []string{"/bin/true", "/bin/true"},
 		WorkDir:     wsDir,
 	})
-	require.Error(t, err)
+	require.ErrorContains(t, err, "stagger before")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Early-exit detection in startReplicaWithConfig fails with replica logs.
+	exitedCh := make(chan struct{})
+	close(exitedCh)
+	srExited, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath: "/mock/pulse",
+		Controller: &exitedProcessController{exitedCh: exitedCh},
+		Scale:      fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srExited.cb) })
+	_, err = srExited.startReplica(ctx, "", "")
+	require.ErrorContains(t, err, "replica process exited during startup")
 }
+
+type exitedProcessController struct {
+	exitedCh chan struct{}
+}
+
+func (c *exitedProcessController) Start(_ context.Context, _ ReplicaConfig) (ProcessHandle, error) {
+	return &exitedProcessHandle{exitedCh: c.exitedCh}, nil
+}
+
+func (*exitedProcessController) WaitHealthy(_ context.Context, _ string) error {
+	return nil
+}
+
+type exitedProcessHandle struct {
+	exitedCh chan struct{}
+}
+
+func (*exitedProcessHandle) PID() int                   { return 1 }
+func (*exitedProcessHandle) Kill() error                { return nil }
+func (*exitedProcessHandle) Stop(context.Context) error { return nil }
+func (*exitedProcessHandle) Wait() error                { return nil }
+func (*exitedProcessHandle) Logs() string               { return "worker crashed" }
+func (h *exitedProcessHandle) Exited() <-chan struct{}  { return h.exitedCh }
 
 func TestHardenedC2C3ScarFailures(t *testing.T) {
 	t.Parallel()

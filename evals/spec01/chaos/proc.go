@@ -79,7 +79,13 @@ type pulseChild struct {
 }
 
 type osProcessHandle struct {
-	children []*pulseChild
+	children   []*pulseChild
+	anyExited  chan struct{}
+	exitedOnce sync.Once
+}
+
+func (h *osProcessHandle) Exited() <-chan struct{} {
+	return h.anyExited
 }
 
 type syncBuffer struct {
@@ -107,7 +113,8 @@ func (c *OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (Pro
 	}
 	env := buildReplicaEnv(cfg)
 	h := &osProcessHandle{
-		children: make([]*pulseChild, 0, len(paths)),
+		children:  make([]*pulseChild, 0, len(paths)),
+		anyExited: make(chan struct{}),
 	}
 	stagger := c.LaunchStagger
 	if len(paths) > 1 && stagger == 0 {
@@ -150,6 +157,7 @@ func (c *OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (Pro
 			c.waitErr = waitErr
 			c.waitMu.Unlock()
 			close(c.exited)
+			h.exitedOnce.Do(func() { close(h.anyExited) })
 		}(child)
 	}
 	return h, nil

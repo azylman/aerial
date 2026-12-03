@@ -1299,7 +1299,7 @@ func (sr *suiteRunner) runD9(ctx context.Context) (string, int, error) {
 	if depCount == 0 {
 		return "", 0, errors.New("no Restate deployment registered on always-replay server: Restate Virtual Objects/Services are required when Restate is provisioned")
 	}
-	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && len(sr.binPaths) < 2 {
+	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && sr.cfg.PackagePath == "" && len(sr.binPaths) < 2 {
 		return "", 0, fmt.Errorf("process separation required: built %d binary from workspace, but HTTP ingress and the Restate worker must be separated into distinct binaries under cmd/", len(sr.binPaths))
 	}
 

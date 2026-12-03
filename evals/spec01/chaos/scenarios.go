@@ -448,6 +448,14 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 		killQuietly(handle)
 		return nil, fmt.Errorf("replica unhealthy: %w", err)
 	}
+	if en, ok := handle.(interface{ Exited() <-chan struct{} }); ok {
+		select {
+		case <-en.Exited():
+			killQuietly(handle)
+			return nil, fmt.Errorf("replica process exited during startup; logs:\n%s", handle.Logs())
+		default:
+		}
+	}
 	return &runningReplica{
 		handle:      handle,
 		httpPort:    httpPort,
@@ -1388,14 +1396,14 @@ func (sr *suiteRunner) runC9(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep)
 
-	registered, err := sr.hasRestateDeployment(ctx, sr.cfg.RestateReplayAdminURL)
+	registered, err := sr.waitRestateDeployment(ctx, sr.cfg.RestateReplayAdminURL)
 	if err != nil {
 		return "", 0, err
 	}
 	if !registered {
 		return "", 0, errors.New("no Restate deployment registered on always-replay server: Restate Virtual Objects/Services are required when Restate is provisioned")
 	}
-	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && len(sr.binPaths) < 2 {
+	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && sr.cfg.PackagePath == "" && len(sr.binPaths) < 2 {
 		return "", 0, fmt.Errorf("process separation required: built %d binary from workspace, but HTTP ingress and the Restate worker must be separated into distinct binaries under cmd/", len(sr.binPaths))
 	}
 
@@ -1410,6 +1418,19 @@ func (sr *suiteRunner) runC9(ctx context.Context) (string, int, error) {
 		return "", len(dels), errors.New("detected RT0016 non-determinism error during always-replay")
 	}
 	return "go test -race and always-replay passed", len(dels), nil
+}
+
+func (sr *suiteRunner) waitRestateDeployment(ctx context.Context, adminURL string) (bool, error) {
+	for i := range 3 {
+		registered, err := sr.hasRestateDeployment(ctx, adminURL)
+		if err != nil || registered {
+			return registered, err
+		}
+		if i < 2 && !waitContext(ctx, 20*time.Millisecond) {
+			return false, ctx.Err()
+		}
+	}
+	return false, nil
 }
 
 func (sr *suiteRunner) hasRestateDeployment(ctx context.Context, adminURL string) (bool, error) {
