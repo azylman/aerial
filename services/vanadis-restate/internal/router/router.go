@@ -141,15 +141,13 @@ func (s *BuildRouterService) resolvePRBuildRoutes(rc restate.RunContext, repo st
 	return nil, nil
 }
 
-func canAttachStandaloneRenovateFailure(ev prwire.PRLifecycleEvent) bool {
-	if !strings.EqualFold(strings.TrimSpace(ev.Event), "ci_failed") {
+func isStandaloneAttachEvent(event string) bool {
+	switch strings.ToLower(strings.TrimSpace(event)) {
+	case "opened", "ci_failed", "conflict":
+		return true
+	default:
 		return false
 	}
-	if strings.TrimSpace(ev.TargetID) == "" || ev.Quiet {
-		return false
-	}
-	branch := strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/")
-	return strings.HasPrefix(branch, "renovate/")
 }
 
 // RoutePREvent routes inbound PR lifecycle events to the owning Build Virtual Object.
@@ -169,9 +167,7 @@ func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifec
 		return err
 	}
 
-	canAttachOpened := strings.EqualFold(strings.TrimSpace(ev.Event), "opened") && build.CanFallbackThreadRepoLookup(ev)
-	canAttachRenovate := canAttachStandaloneRenovateFailure(ev)
-	if s.store != nil && len(routes) == 0 && model.ExtractChunkIDFromBranch(repo, ev.Branch) == "" && (canAttachOpened || canAttachRenovate) {
+	if s.store != nil && len(routes) == 0 && model.ExtractChunkIDFromBranch(repo, ev.Branch) == "" && strings.TrimSpace(ev.TargetID) != "" && isStandaloneAttachEvent(ev.Event) {
 		attached, aErr := s.RouteAttachPR(ctx, store.AttachChunkPRRequest{
 			PRNumber:               ev.PRNumber,
 			Repo:                   repo,
@@ -179,7 +175,7 @@ func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifec
 			Title:                  ev.Title,
 			TargetID:               ev.TargetID,
 			Quiet:                  ev.Quiet,
-			SuppressCompletionWake: canAttachRenovate,
+			SuppressCompletionWake: ev.Quiet,
 		})
 		if aErr != nil {
 			return aErr

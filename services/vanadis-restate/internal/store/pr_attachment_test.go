@@ -950,23 +950,8 @@ func TestAttachStandalonePR_SuppressCompletionWake(t *testing.T) {
 		wantFlag bool
 	}{
 		{
-			name:     "renovate branch sets suppress_completion_wake",
-			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 201, Branch: "renovate/go-mod", TargetID: "channel-dev"},
-			wantFlag: true,
-		},
-		{
-			name:     "renovate refs heads branch sets suppress_completion_wake",
-			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 202, Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
-			wantFlag: true,
-		},
-		{
-			name:     "dependabot branch sets suppress_completion_wake",
-			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 203, Branch: "dependabot/go-mod", TargetID: "channel-dev"},
-			wantFlag: true,
-		},
-		{
-			name:     "dependabot refs heads branch sets suppress_completion_wake",
-			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 204, Branch: "refs/heads/dependabot/npm_and_yarn/foo", TargetID: "channel-dev"},
+			name:     "quiet request sets suppress_completion_wake",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 201, Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
 			wantFlag: true,
 		},
 		{
@@ -975,8 +960,8 @@ func TestAttachStandalonePR_SuppressCompletionWake(t *testing.T) {
 			wantFlag: true,
 		},
 		{
-			name:     "normal branch defaults suppress_completion_wake to false",
-			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 206, Branch: "feat/normal", TargetID: "channel-dev"},
+			name:     "non-quiet branch defaults suppress_completion_wake to false",
+			req:      AttachChunkPRRequest{Repo: "aerial", PRNumber: 206, Branch: "renovate/go-mod", TargetID: "channel-dev"},
 			wantFlag: false,
 		},
 	}

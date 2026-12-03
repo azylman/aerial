@@ -195,6 +195,7 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 		wantBuildID                string
 		wantBuildIDs               []string
 		wantBuildPrefix            string
+		wantQuiet                  bool
 		wantSuppressCompletionWake bool
 		wantErr                    bool
 		wantMetric                 float64
@@ -245,12 +246,12 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildPrefix: "build-",
 		},
 		{
-			name: "dependabot guard exclusion", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 104, Event: "opened", Branch: "refs/heads/dependabot/npm_and_yarn/foo", TargetID: "thread-123"},
-			db: thread,
-		},
-		{
-			name: "quiet guard exclusion", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 105, Event: "opened", Branch: "feat/something", TargetID: "thread-123", Quiet: true},
-			db: thread,
+			name:                       "quiet pr opened creates and routes to standalone build",
+			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 105, Event: "opened", Branch: "renovate/go-mod", TargetID: "thread-123", Quiet: true},
+			db:                         thread,
+			wantBuildPrefix:            "build-",
+			wantQuiet:                  true,
+			wantSuppressCompletionWake: true,
 		},
 		{
 			name: "unmatched no-op routing", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 106, Event: "opened", Branch: "feat/something"},
@@ -263,37 +264,29 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildPrefix: "build-",
 		},
 		{
-			name:                       "renovate pr ci_failed creates and routes to new standalone build",
-			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev"},
+			name:                       "in-flight quiet pr ci_failed creates and routes to standalone build",
+			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
 			db:                         &dbFixture{},
 			wantBuildPrefix:            "build-",
+			wantQuiet:                  true,
 			wantSuppressCompletionWake: true,
 		},
 		{
-			name:                       "renovate refs heads pr ci_failed creates and routes to new standalone build",
-			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "ci_failed", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
+			name:                       "in-flight quiet pr conflict creates and routes to standalone build",
+			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "conflict", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev", Quiet: true},
 			db:                         &dbFixture{},
 			wantBuildPrefix:            "build-",
+			wantQuiet:                  true,
 			wantSuppressCompletionWake: true,
 		},
 		{
-			name: "renovate pr opened stays excluded",
-			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 113, Event: "opened", Branch: "renovate/go-mod", TargetID: "thread-123"},
-			db:   thread,
-		},
-		{
-			name: "renovate pr ci_failed with quiet true stays excluded",
-			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 114, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
+			name: "pr ci_failed with empty target id stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 115, Event: "ci_failed", Branch: "renovate/go-mod", Quiet: true},
 			db:   &dbFixture{},
 		},
 		{
-			name: "renovate pr ci_failed with empty target id stays excluded",
-			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 115, Event: "ci_failed", Branch: "renovate/go-mod"},
-			db:   &dbFixture{},
-		},
-		{
-			name: "dependabot pr ci_failed stays excluded",
-			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 116, Event: "ci_failed", Branch: "dependabot/go-mod", TargetID: "channel-dev"},
+			name: "synchronize event does not auto-attach standalone build",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 116, Event: "synchronize", Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
 			db:   &dbFixture{},
 		},
 		{
@@ -314,6 +307,7 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			switch {
 			case tc.wantBuildPrefix != "":
 				assert.True(t, strings.HasPrefix(inv.lastPRBuildID, tc.wantBuildPrefix))
+				assert.Equal(t, tc.wantQuiet, inv.lastAttachReq.Quiet)
 				assert.Equal(t, tc.wantSuppressCompletionWake, inv.lastAttachReq.SuppressCompletionWake)
 			case len(tc.wantBuildIDs) > 0:
 				assert.Equal(t, tc.wantBuildIDs, inv.prBuildIDs)

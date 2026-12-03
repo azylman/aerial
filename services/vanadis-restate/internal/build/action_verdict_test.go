@@ -74,7 +74,7 @@ func TestBuildObject_CompleteChunk(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			st := &fakeStore{builds: []model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: tc.buildStatus, Quiet: true}}, chunks: slices.Clone(tc.chunks), errs: verdictFaults(tc.getBuildFailFrom, tc.completeErr), failFrom: map[string]int{"GetBuild": tc.getBuildFailFrom}}
+			st := &fakeStore{builds: []model.VanadisBuild{{ID: "b1", ThreadID: "th-1", Status: tc.buildStatus, StatusMessageID: "w1", Quiet: true}}, chunks: slices.Clone(tc.chunks), errs: verdictFaults(tc.getBuildFailFrom, tc.completeErr), failFrom: map[string]int{"GetBuild": tc.getBuildFailFrom}}
 			widgetSyncs := 0
 			eri := &mockEriClient{widgetFn: func(_ context.Context, _ executor.StatusWidgetRequest) (string, error) {
 				widgetSyncs++

@@ -191,6 +191,80 @@ func TestBuildObject_LifecycleTransitionsAndFailures(t *testing.T) {
 	require.Error(t, err)
 }
 
+func TestBuildObject_QuietWidgetSync(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name            string
+		quiet           bool
+		statusMessageID string
+		wantWidgetSync  bool
+	}{
+		{name: "quiet without card suppresses widget sync", quiet: true, statusMessageID: "", wantWidgetSync: false},
+		{name: "quiet with existing card preserves widget sync", quiet: true, statusMessageID: "123456789012345678", wantWidgetSync: true},
+		{name: "non-quiet without card syncs widget", quiet: false, statusMessageID: "", wantWidgetSync: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var widgetCalls atomic.Int32
+			eri := &mockEriClient{
+				widgetFn: func(context.Context, executor.StatusWidgetRequest) (string, error) {
+					widgetCalls.Add(1)
+					return "123456789012345678", nil
+				},
+			}
+			bld := model.VanadisBuild{
+				ID:              "b-quiet",
+				Status:          statusRunning,
+				ThreadID:        "th-1",
+				Quiet:           tc.quiet,
+				StatusMessageID: tc.statusMessageID,
+			}
+			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b-quiet", Mode: "pr", Repo: "azylman/aerial", PRNumber: 42, Status: "pr_opened"}}
+			st := &fakeStore{builds: []model.VanadisBuild{bld}, chunks: chunks}
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
+
+			synced := bo.syncWidgetIfNeeded(context.Background(), bld, chunks, false)
+			assert.True(t, synced)
+			wantPerCall := int32(0)
+			if tc.wantWidgetSync {
+				wantPerCall = 1
+			}
+			assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "syncWidgetIfNeeded")
+
+			termSynced, err := bo.notifyBuildTerminal(context.Background(), &bld, chunks, statusCompleted, "", "", "", "")
+			require.NoError(t, err)
+			assert.True(t, termSynced)
+			assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "notifyBuildTerminal")
+
+			ctx := makeObjectMockContext(t, "b-quiet")
+			_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
+				bo.handlePREventType(rc, "b-quiet", "c1", "ci_failed", prwire.PRLifecycleEvent{
+					Event:    "ci_failed",
+					Repo:     "azylman/aerial",
+					PRNumber: 42,
+					HeadSHA:  "abc1234",
+					Details:  "unit tests failed",
+					Quiet:    tc.quiet,
+				})
+				assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "ci_failed")
+
+				bo.handlePREventType(rc, "b-quiet", "c1", "conflict", prwire.PRLifecycleEvent{
+					Event:    "conflict",
+					Repo:     "azylman/aerial",
+					PRNumber: 42,
+					HeadSHA:  "abc1234",
+					Quiet:    tc.quiet,
+				})
+				assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "conflict")
+				return true, nil
+			})
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestDeploymentMutationPersistence(t *testing.T) {
 	t.Parallel()
 	readFailure := `ALTER TABLE vanadis_builds RENAME COLUMN tier TO tier_x;`
@@ -428,11 +502,11 @@ func TestActionCompletionContinuation(t *testing.T) {
 		{name: "final deployment delivers terminal event", action: "chunk_deploy_success", buildStatus: "completed", chunkID: "c1", chunks: cks(done(1)), identities: []string{turn1, "vanadis-c1-turn-0", turn1}, wantEvents: 1, wantPrompts: []string{completedPrompt}, wantWidget: true},
 		{name: "final mutation delivers terminal event", action: "action_completed", buildStatus: "completed", chunkID: "c1", chunks: cks(done(1)), identities: []string{turn1, turn1}, wantEvents: 1, wantPrompts: []string{completedPrompt}, wantWidget: true},
 		{name: "stale completed generation suppressed", action: "chunk_deploy_success", buildStatus: "completed", chunkID: "c1", chunks: cks(done(1)), identities: []string{"vanadis-c1-turn-0"}},
-		{name: "quiet final deployment preserves event and widget", action: "chunk_deploy_success", buildStatus: "completed", chunkID: "c1", chunks: cks(done(1)), quiet: true, identities: []string{turn1}, wantEvents: 1, wantWidget: true},
+		{name: "quiet final deployment preserves event without new widget", action: "chunk_deploy_success", buildStatus: "completed", chunkID: "c1", chunks: cks(done(1)), quiet: true, identities: []string{turn1}, wantEvents: 1, wantWidget: false},
 		{name: "padded final action completion", action: "action_completed", buildStatus: "completed", chunkID: " c1 ", chunks: cks(done(1)), identities: []string{turn1}, wantEvents: 1, wantPrompts: []string{completedPrompt}, wantWidget: true},
 		{name: "padded final deployment completion", action: "chunk_deploy_success", buildStatus: "completed", chunkID: " c1 ", chunks: cks(done(1)), identities: []string{turn1}, wantEvents: 1, wantPrompts: []string{completedPrompt}, wantWidget: true},
 		{name: "mixed build completion redelivered after reconcile", action: "action_completed", startStatus: "running", buildStatus: "completed", chunkID: "c1", chunks: cks(done(0), donePR), identities: []string{""}, wantEvents: 1, wantPrompts: []string{completedPrompt}, wantWidget: true},
-		{name: "quiet mixed build completion redelivered after reconcile", action: "action_completed", startStatus: "running", buildStatus: "completed", chunkID: "c1", chunks: cks(done(0), donePR), quiet: true, identities: []string{""}, wantEvents: 1, wantWidget: true},
+		{name: "quiet mixed build completion redelivered after reconcile", action: "action_completed", startStatus: "running", buildStatus: "completed", chunkID: "c1", chunks: cks(done(0), donePR), quiet: true, identities: []string{""}, wantEvents: 1, wantWidget: false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

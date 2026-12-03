@@ -15,9 +15,5 @@ import (
 // CanFallbackThreadRepoLookup reports whether a PR event without a branch
 // chunk ID may fall back to thread-and-repo matching for unattached chunks.
 func CanFallbackThreadRepoLookup(ev prwire.PRLifecycleEvent) bool {
-	if strings.TrimSpace(ev.TargetID) == "" || ev.Quiet {
-		return false
-	}
-	branch := strings.TrimPrefix(strings.TrimSpace(ev.Branch), "refs/heads/")
-	return !strings.HasPrefix(branch, "renovate/") && !strings.HasPrefix(branch, "dependabot/")
+	return strings.TrimSpace(ev.TargetID) != "" && !ev.Quiet
 }

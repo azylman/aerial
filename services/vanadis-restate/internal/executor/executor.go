@@ -441,6 +441,9 @@ func (e *Executor) SyncBuildWidget(ctx context.Context, _ store.VanadisStore, bu
 	if e == nil || e.EriClient == nil {
 		return "", nil
 	}
+	if build.Quiet && strings.TrimSpace(build.StatusMessageID) == "" {
+		return "", nil
+	}
 	cardKey := ResolveBuildCardKey(build)
 	if cardKey == "" {
 		return "", nil
