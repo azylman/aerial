@@ -11,7 +11,7 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Test: hold a receiver response for a few seconds, send SIGTERM mid-request, and assert the receiver sees the request complete and the success is persisted.
 - Total drain budget must be short (a few seconds). Every long-lived loop (consumer, outbox worker, sweeper, timers) must select on the shutdown context; no loop may block on an un-cancellable call (`time.Sleep`, DB query without context, `Fetch` without `MaxWait`, HTTP request without context and timeout).
 - Use `Fetch(..., MaxWait(short))` or a cancellable `Messages()` iterator and call `Stop()`/`Drain()` on shutdown; never wait for a pull that can only return when a message arrives.
-- Un-acked in-flight messages must be released (Nak or let AckWait expire quickly) so the sibling replica takes over immediately.
+- Un-acked messages still in flight at the drain deadline must be released (Nak or let AckWait expire quickly) so the sibling replica takes over immediately.
 - Test: start 2 replicas, send SIGTERM to one while traffic flows, assert it exits within the budget and the other keeps serving with no lost or stuck work.
 
 ## 2. Crash recovery within a tight SLA (SIGKILL)
