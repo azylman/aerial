@@ -439,29 +439,42 @@ func TestAgentProposer_SuccessAndAuthHeader(t *testing.T) {
 
 func assertProposerGitCalls(t *testing.T, calls []fakeGitCall, wantEnvVal, wantBranch string) {
 	t.Helper()
-	var sawCloneAuth, sawPushAuth, sawCommit bool
-	for _, c := range calls {
-		sub := gitSubcommand(c.args)
-		if sub == "config" {
-			t.Fatalf("git config must never be invoked to persist credentials: %v", c.args)
-		}
-		for _, arg := range c.args {
-			if strings.Contains(arg, "AUTHORIZATION") || strings.Contains(arg, "ghp_secret_test_token") {
-				t.Fatalf("credentials must not appear in git argv: %v", c.args)
+	var sawCloneAuth, sawCommit bool
+	fetchIdx, pushIdx := -1, -1
+	for i, c := range calls {
+		assertNoGitCredentialLeak(t, c)
+		switch gitSubcommand(c.args) {
+		case "clone":
+			sawCloneAuth = sawCloneAuth || slices.Contains(c.env, wantEnvVal)
+		case "fetch":
+			if slices.Contains(c.env, wantEnvVal) && slices.Contains(c.args, "main") {
+				fetchIdx = i
 			}
-		}
-		if sub == "clone" && slices.Contains(c.env, wantEnvVal) {
-			sawCloneAuth = true
-		}
-		if sub == "push" && slices.Contains(c.env, wantEnvVal) && slices.Contains(c.args, wantBranch) {
-			sawPushAuth = true
-		}
-		if sub == "commit" && slices.Contains(c.args, "user.name=Aerial Evolve") {
-			sawCommit = true
+		case "push":
+			if slices.Contains(c.env, wantEnvVal) && slices.Contains(c.args, wantBranch) {
+				pushIdx = i
+			}
+		case "commit":
+			sawCommit = sawCommit || slices.Contains(c.args, "user.name=Aerial Evolve")
 		}
 	}
-	if !sawCloneAuth || !sawPushAuth || !sawCommit {
-		t.Fatalf("missing expected git calls: cloneAuth=%t pushAuth=%t commit=%t calls=%+v", sawCloneAuth, sawPushAuth, sawCommit, calls)
+	if !sawCloneAuth || fetchIdx < 0 || pushIdx < 0 || !sawCommit {
+		t.Fatalf("missing expected git calls: cloneAuth=%t fetchIdx=%d pushIdx=%d commit=%t calls=%+v", sawCloneAuth, fetchIdx, pushIdx, sawCommit, calls)
+	}
+	if fetchIdx >= pushIdx {
+		t.Fatalf("expected git fetch before git push: fetchIdx=%d pushIdx=%d", fetchIdx, pushIdx)
+	}
+}
+
+func assertNoGitCredentialLeak(t *testing.T, c fakeGitCall) {
+	t.Helper()
+	if gitSubcommand(c.args) == "config" {
+		t.Fatalf("git config must never be invoked to persist credentials: %v", c.args)
+	}
+	for _, arg := range c.args {
+		if strings.Contains(arg, "AUTHORIZATION") || strings.Contains(arg, "ghp_secret_test_token") {
+			t.Fatalf("credentials must not appear in git argv: %v", c.args)
+		}
 	}
 }
 
@@ -602,6 +615,21 @@ func TestAgentProposer_ErrorPaths(t *testing.T) {
 			if _, err := p.Propose(context.Background(), ProposalInput{SkillName: "demo"}); err == nil {
 				t.Fatalf("expected error when git %s fails", failStep)
 			}
+		}
+	})
+
+	t.Run("fetch_failure_is_best_effort", func(t *testing.T) {
+		t.Parallel()
+		cleanDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Clean.\n"
+		git := &fakeGitRunner{
+			statusOut: " M .agents/skills/discord/demo/SKILL.md\n",
+			diffOut:   cleanDiff,
+			failOn:    "fetch",
+		}
+		agent := &fakeAgentRunner{writeMeta: true, metaJSON: `{"hypothesis":"test"}`}
+		p := NewAgentProposerWithRunners(ProposerConfig{}, git, agent)
+		if _, err := p.Propose(context.Background(), ProposalInput{SkillName: "demo"}); err != nil {
+			t.Fatalf("expected Propose to succeed when pre-push fetch fails, got %v", err)
 		}
 	})
 
