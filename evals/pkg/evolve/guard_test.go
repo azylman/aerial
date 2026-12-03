@@ -271,6 +271,20 @@ func TestValidateSkillDiff_CrucibleTokensAndScenarioIDs(t *testing.T) {
 				"forbidden_token",
 			},
 		},
+		{
+			name:      "anvil_scenario_ids_rejected",
+			diff:      "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+Handle G1 healthz.\n+Handle G10 shutdown.\n",
+			wantRules: []string{"scenario_id_leak", "scenario_id_leak"},
+		},
+		{
+			name: "anvil_forbidden_tokens",
+			diff: "--- a/.agents/skills/discord/system-design-resilience/SKILL.md\n+++ b/.agents/skills/discord/system-design-resilience/SKILL.md\n+anvil-grader spec-07-go-service check_runs\n",
+			wantRules: []string{
+				"forbidden_token",
+				"forbidden_token",
+				"forbidden_token",
+			},
+		},
 	}
 
 	cfg := DiffGuardConfig{SkillName: "system-design-resilience"}

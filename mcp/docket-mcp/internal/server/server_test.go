@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -19,6 +18,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/store"
@@ -521,19 +522,11 @@ func TestServer_HTTPRoutesTable(t *testing.T) {
 			w := httptest.NewRecorder()
 			env.mux.ServeHTTP(w, httptest.NewRequest(tc.method, tc.target, http.NoBody))
 
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
-			if tc.wantSubstr != "" && !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body = %q, want substring %q", w.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status")
+			require.Contains(t, w.Body.String(), tc.wantSubstr, "body")
 			if tc.wantCacheControl != "" {
-				if got := w.Header().Get("Cache-Control"); got != tc.wantCacheControl {
-					t.Fatalf("Cache-Control = %q, want %q", got, tc.wantCacheControl)
-				}
-				if got := w.Header().Get("Content-Type"); got != "application/json" {
-					t.Fatalf("Content-Type = %q, want application/json", got)
-				}
+				require.Equal(t, tc.wantCacheControl, w.Header().Get("Cache-Control"), "Cache-Control")
+				require.Equal(t, "application/json", w.Header().Get("Content-Type"), "Content-Type")
 			}
 		})
 	}
@@ -594,12 +587,8 @@ func TestServer_RESTUpstreamErrorsTable(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.target, http.NoBody)
 			rec := httptest.NewRecorder()
 			tc.mux.ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body = %q, want substring %q", rec.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body: %s)", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.wantSubstr, "body")
 		})
 	}
 }
@@ -643,9 +632,7 @@ func callToolWithHeaders(t *testing.T, handler http.Handler, name, args string, 
 	body := `{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":` + strconv.Quote(name) + `,"arguments":` + args + `}}`
 	w := postMCPWithHeaders(t, handler, "/mcp", body, headers)
 	var resp toolCallResponse
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unexpected response %q (status %d, err %v)", w.Body.String(), w.Code, err)
-	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), "unexpected response %q (status %d)", w.Body.String(), w.Code)
 	return resp
 }
 
@@ -673,21 +660,14 @@ func TestServerInstructions(t *testing.T) {
 				HTTPClient:           ts.Client(),
 				DisableStandaloneSSE: true,
 			}, nil)
-			if err != nil {
-				t.Fatalf("Connect: %v", err)
-			}
+			require.NoError(t, err, "Connect")
 			defer func() { _ = session.Close() }()
 
-			if got := session.InitializeResult().ServerInfo.Name; got != tc.wantServerName {
-				t.Errorf("server name = %q, want %q", got, tc.wantServerName)
-			}
+			assert.Equal(t, tc.wantServerName, session.InitializeResult().ServerInfo.Name, "server name")
 			got := session.InitializeResult().Instructions
-			if got == "" || len(got) > 1024 {
-				t.Fatalf("instructions length = %d, want 1..1024", len(got))
-			}
-			if !strings.Contains(got, tc.wantTool) {
-				t.Errorf("instructions missing %q: %q", tc.wantTool, got)
-			}
+			require.NotEmpty(t, got, "instructions")
+			require.LessOrEqual(t, len(got), 1024, "instructions length")
+			assert.Contains(t, got, tc.wantTool, "instructions")
 		})
 	}
 }
@@ -711,9 +691,7 @@ func TestServer_ToolsListSchema(t *testing.T) {
 			} `json:"tools"`
 		} `json:"result"`
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("decode tools/list %q: %v", w.Body.String(), err)
-	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), "decode tools/list %q", w.Body.String())
 	enums := make(map[string]string)
 	defaults := make(map[string]any)
 	for _, tool := range resp.Result.Tools {
@@ -726,22 +704,16 @@ func TestServer_ToolsListSchema(t *testing.T) {
 			}
 		}
 	}
-	if len(resp.Result.Tools) != 11 {
-		t.Fatalf("tools/list returned %d tools, want 11", len(resp.Result.Tools))
-	}
+	require.Len(t, resp.Result.Tools, 11, "tools/list")
 	wantEnums := map[string]string{
 		"list.status":      "open,completed,wont_do,all",
 		"search.status":    "open,completed,wont_do,all",
 		"link.type":        "parent,blocks,related",
 		"close.resolution": "completed,wont_do",
 	}
-	if !maps.Equal(enums, wantEnums) {
-		t.Errorf("enums = %v, want %v", enums, wantEnums)
-	}
+	assert.Equal(t, wantEnums, enums, "enums")
 	wantDefaults := map[string]any{"list.status": "open", "search.status": "open", "search.limit": float64(10), "link.remove": false}
-	if !maps.Equal(defaults, wantDefaults) {
-		t.Errorf("defaults = %v, want %v", defaults, wantDefaults)
-	}
+	assert.Equal(t, wantDefaults, defaults, "defaults")
 }
 
 func TestServer_ToolsExecutionTable(t *testing.T) {
@@ -865,21 +837,14 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 				state = env.state
 			}
 			resp := callTool(t, mux, tc.toolName, tc.args)
-			if resp.Error != nil || len(resp.Result.Content) != 1 {
-				t.Fatalf("unexpected response %+v", resp)
-			}
+			require.Nil(t, resp.Error, "unexpected response %+v", resp)
+			require.Len(t, resp.Result.Content, 1, "unexpected response %+v", resp)
 			text := resp.Result.Content[0].Text
-			if !strings.Contains(text, tc.wantSubstr) {
-				t.Fatalf("result = %q, want substring %q", text, tc.wantSubstr)
-			}
-			if resp.Result.IsError != tc.wantError {
-				t.Fatalf("isError = %v, want %v (result %q)", resp.Result.IsError, tc.wantError, text)
-			}
+			require.Contains(t, text, tc.wantSubstr, "result")
+			require.Equal(t, tc.wantError, resp.Result.IsError, "isError (result %q)", text)
 			state.mu.Lock()
 			defer state.mu.Unlock()
-			if !slices.Equal(state.recordedRelations, tc.wantRelations) {
-				t.Fatalf("recorded relations = %+v, want %+v", state.recordedRelations, tc.wantRelations)
-			}
+			require.Equal(t, tc.wantRelations, state.recordedRelations, "recorded relations")
 		})
 	}
 }
@@ -926,16 +891,11 @@ func TestServer_ClaimAndFilterTable(t *testing.T) {
 				mux = env.mux
 			}
 			resp := callTool(t, mux, tc.toolName, tc.args)
-			if resp.Error != nil || len(resp.Result.Content) != 1 {
-				t.Fatalf("unexpected response %+v", resp)
-			}
+			require.Nil(t, resp.Error, "unexpected response %+v", resp)
+			require.Len(t, resp.Result.Content, 1, "unexpected response %+v", resp)
 			text := resp.Result.Content[0].Text
-			if !strings.Contains(text, tc.wantSubstr) {
-				t.Fatalf("result = %q, want substring %q", text, tc.wantSubstr)
-			}
-			if resp.Result.IsError != tc.wantError {
-				t.Fatalf("isError = %v, want %v (result %q)", resp.Result.IsError, tc.wantError, text)
-			}
+			require.Contains(t, text, tc.wantSubstr, "result")
+			require.Equal(t, tc.wantError, resp.Result.IsError, "isError (result %q)", text)
 		})
 	}
 }
@@ -949,23 +909,18 @@ func TestServer_ClaimWithHeaders(t *testing.T) {
 		"X-Aerial-Turn-Id": "turn-test-456",
 	}
 	resp := callToolWithHeaders(t, env.mux, "claim", `{"id":4}`, headers)
-	if resp.Result.IsError || len(resp.Result.Content) != 1 {
-		t.Fatalf("unexpected error response: %+v", resp)
-	}
+	require.False(t, resp.Result.IsError, "unexpected error response: %+v", resp)
+	require.Len(t, resp.Result.Content, 1, "unexpected error response: %+v", resp)
 	text := resp.Result.Content[0].Text
-	if !strings.Contains(text, `"claimed_by_agent":"eri-runner"`) || !strings.Contains(text, `"claimed_by_turn_id":"turn-test-456"`) {
-		t.Fatalf("claim response missing header values: %s", text)
-	}
+	require.Contains(t, text, `"claimed_by_agent":"eri-runner"`, "claim response missing header values")
+	require.Contains(t, text, `"claimed_by_turn_id":"turn-test-456"`, "claim response missing header values")
 	taskStore, ok := env.srv.store.(*memoryTaskStore)
-	if !ok {
-		t.Fatalf("srv.store = %T, want *memoryTaskStore", env.srv.store)
-	}
+	require.True(t, ok, "srv.store = %T, want *memoryTaskStore", env.srv.store)
 	taskStore.mu.Lock()
 	claim := taskStore.claims[4]
 	taskStore.mu.Unlock()
-	if claim.agent != "eri-runner" || claim.turnID != "turn-test-456" {
-		t.Fatalf("store claim = %+v, want agent eri-runner, turn turn-test-456", claim)
-	}
+	require.Equal(t, "eri-runner", claim.agent, "store claim agent")
+	require.Equal(t, "turn-test-456", claim.turnID, "store claim turn")
 }
 
 func TestServer_ClaimAlreadyClaimed(t *testing.T) {
@@ -973,27 +928,17 @@ func TestServer_ClaimAlreadyClaimed(t *testing.T) {
 
 	env := setupTestEnvironment(t)
 	resp1 := callTool(t, env.mux, "claim", `{"id":4,"agent":"eri-1","turn_id":"turn-1"}`)
-	if resp1.Result.IsError {
-		t.Fatalf("first claim failed: %+v", resp1)
-	}
+	require.False(t, resp1.Result.IsError, "first claim failed: %+v", resp1)
 
 	resp2 := callTool(t, env.mux, "claim", `{"id":4,"agent":"eri-2","turn_id":"turn-2"}`)
-	if !resp2.Result.IsError {
-		t.Fatalf("second claim succeeded, want error: %+v", resp2)
-	}
-	if !strings.Contains(resp2.Result.Content[0].Text, "already claimed") {
-		t.Fatalf("unexpected error text: %s", resp2.Result.Content[0].Text)
-	}
+	require.True(t, resp2.Result.IsError, "second claim succeeded, want error: %+v", resp2)
+	require.Contains(t, resp2.Result.Content[0].Text, "already claimed")
 
 	respUnclaim := callTool(t, env.mux, "unclaim", `{"id":4}`)
-	if respUnclaim.Result.IsError {
-		t.Fatalf("unclaim failed: %+v", respUnclaim)
-	}
+	require.False(t, respUnclaim.Result.IsError, "unclaim failed: %+v", respUnclaim)
 
 	resp3 := callTool(t, env.mux, "claim", `{"id":4,"agent":"eri-2","turn_id":"turn-2"}`)
-	if resp3.Result.IsError {
-		t.Fatalf("third claim after unclaim failed: %+v", resp3)
-	}
+	require.False(t, resp3.Result.IsError, "third claim after unclaim failed: %+v", resp3)
 }
 
 type testConnector struct {
@@ -1058,8 +1003,10 @@ func TestRunServer_Execution(t *testing.T) {
 			if errors.Is(err, http.ErrServerClosed) || errors.Is(err, context.Canceled) {
 				err = nil
 			}
-			if got := errText(err); !strings.Contains(got, tc.wantErr) || (tc.wantErr == "") != (err == nil) {
-				t.Fatalf("runServer err = %v, want substring %q", err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err, "runServer")
+			} else {
+				require.ErrorContains(t, err, tc.wantErr, "runServer")
 			}
 		})
 	}
@@ -1069,14 +1016,10 @@ func closeTestServer(t *testing.T, updateErr error) (*Server, *vikunjaNodeSource
 	t.Helper()
 	env := setupTestEnvironment(t)
 	taskStore, ok := env.srv.store.(*memoryTaskStore)
-	if !ok {
-		t.Fatalf("store = %T, want *memoryTaskStore", env.srv.store)
-	}
+	require.True(t, ok, "store = %T, want *memoryTaskStore", env.srv.store)
 	taskStore.updateErr = updateErr
 	src, err := env.srv.newNodeSource(context.Background())
-	if err != nil {
-		t.Fatalf("newNodeSource = %v", err)
-	}
+	require.NoError(t, err, "newNodeSource")
 	return env.srv, src
 }
 
@@ -1097,9 +1040,7 @@ func TestServer_CloseCompleted_Errors(t *testing.T) {
 			t.Parallel()
 			srv, src := closeTestServer(t, tc.updateErr)
 			err := srv.closeCompleted(context.Background(), src, tc.taskID, "reason", time.Now().UTC())
-			if got := errText(err); got != tc.wantErr {
-				t.Fatalf("closeCompleted err = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "closeCompleted err")
 		})
 	}
 }
@@ -1123,9 +1064,7 @@ func TestServer_CloseWontDo_Errors(t *testing.T) {
 			t.Parallel()
 			srv, src := closeTestServer(t, tc.updateErr)
 			err := srv.closeWontDo(context.Background(), src, tc.taskID, "reason", tc.openSubIDs, time.Now().UTC())
-			if got := errText(err); got != tc.wantErr {
-				t.Fatalf("closeWontDo err = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errText(err), "closeWontDo err")
 		})
 	}
 }
@@ -1172,13 +1111,9 @@ func TestServer_WireCreateRelations_Errors(t *testing.T) {
 			t.Parallel()
 			env := setupTestEnvironment(t)
 			src, err := env.srv.newNodeSource(context.Background())
-			if err != nil {
-				t.Fatalf("newNodeSource = %v", err)
-			}
+			require.NoError(t, err, "newNodeSource")
 			env.srv.wireCreateRelations(context.Background(), src, tc.taskGlobalID, tc.parentID, tc.blocks, tc.blockedBy, tc.related)
-			if !slices.Equal(env.state.recordedRelations, tc.wantRelations) {
-				t.Fatalf("recorded relations = %+v, want %+v", env.state.recordedRelations, tc.wantRelations)
-			}
+			require.Equal(t, tc.wantRelations, env.state.recordedRelations, "recorded relations")
 		})
 	}
 }
@@ -1188,102 +1123,76 @@ func TestServer_CreateEmbeddingFailureLogged(t *testing.T) {
 
 	env := setupTestEnvironment(t)
 	taskStore, ok := env.srv.store.(*memoryTaskStore)
-	if !ok {
-		t.Fatalf("store = %T, want *memoryTaskStore", env.srv.store)
-	}
+	require.True(t, ok, "store = %T, want *memoryTaskStore", env.srv.store)
 	taskStore.updateErr = errors.New("embedding db failed")
 	got, isErr := env.srv.toolCreate(context.Background(), CreateArgs{Title: "Created Despite Embedding Failure"})
-	if isErr || !strings.Contains(got, `"title":"Created Despite Embedding Failure"`) {
-		t.Fatalf("toolCreate = %q, %v; want summary despite embedding store failure", got, isErr)
-	}
+	require.False(t, isErr, "toolCreate = %q; want summary despite embedding store failure", got)
+	require.Contains(t, got, `"title":"Created Despite Embedding Failure"`, "toolCreate; want summary despite embedding store failure")
 	taskStore.mu.Lock()
 	calls := taskStore.embeddingResolutionCalls
 	taskStore.mu.Unlock()
-	if calls != 1 {
-		t.Fatalf("UpdateTaskEmbeddingAndResolution calls = %d, want 1 (embedding path reached)", calls)
-	}
+	require.Equal(t, 1, calls, "UpdateTaskEmbeddingAndResolution calls (embedding path reached)")
 }
 
 func TestFindTopParentID(t *testing.T) {
 	t.Parallel()
 	env := setupTestEnvironment(t)
 	src, err := env.srv.newNodeSource(context.Background())
-	if err != nil {
-		t.Fatalf("newNodeSource: %v", err)
-	}
-	if got := findTopParentID(context.Background(), src, 1, nil); got != 1 {
-		t.Fatalf("findTopParentID(nil) = %d, want 1", got)
-	}
+	require.NoError(t, err, "newNodeSource")
+	require.Equal(t, int64(1), findTopParentID(context.Background(), src, 1, nil), "findTopParentID(nil)")
 }
 
 func TestVikunjaNodeSource_Methods(t *testing.T) {
 	t.Parallel()
 	env := setupTestEnvironment(t)
 	src, err := env.srv.newNodeSource(context.Background())
-	if err != nil {
-		t.Fatalf("newNodeSource: %v", err)
-	}
+	require.NoError(t, err, "newNodeSource")
 
 	_, err = src.ResolveGlobalID(context.Background(), 60)
-	if err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Fatalf("ResolveGlobalID(60) = %v, want not found", err)
-	}
+	require.ErrorContains(t, err, "not found", "ResolveGlobalID(60)")
 
 	_, err = src.ResolveGlobalID(context.Background(), 888)
-	if err == nil {
-		t.Fatalf("ResolveGlobalID(888) expected error, got nil")
-	}
+	require.Error(t, err, "ResolveGlobalID(888)")
 
 	_, err = src.GetTask(context.Background(), 888)
-	if err == nil {
-		t.Fatalf("GetTask(888) expected error, got nil")
-	}
+	require.Error(t, err, "GetTask(888)")
 
 	task60, err := src.GetTask(context.Background(), 60)
-	if err != nil || task60.ID != 60 {
-		t.Fatalf("GetTask(60) = %+v, %v", task60, err)
-	}
+	require.NoError(t, err, "GetTask(60)")
+	require.Equal(t, int64(60), task60.ID, "GetTask(60)")
 
 	// GetTask via globalToDisplay mapping
 	task317, err := src.GetTask(context.Background(), 1000349)
-	if err != nil || task317.ID != 1000349 {
-		t.Fatalf("GetTask(1000349) = %+v, %v", task317, err)
-	}
+	require.NoError(t, err, "GetTask(1000349)")
+	require.Equal(t, int64(1000349), task317.ID, "GetTask(1000349)")
 
 	// ResolveGlobalID when not in displayToGlobal cache
 	delete(src.displayToGlobal, 75)
 	global75, err := src.ResolveGlobalID(context.Background(), 75)
-	if err != nil || global75 != 75 {
-		t.Fatalf("ResolveGlobalID(75) = %d, %v, want 75", global75, err)
-	}
+	require.NoError(t, err, "ResolveGlobalID(75)")
+	require.Equal(t, int64(75), global75, "ResolveGlobalID(75)")
 }
 
 func TestServer_ClaimStoreError(t *testing.T) {
 	t.Parallel()
 	env := setupTestEnvironment(t)
 	taskStore, ok := env.srv.store.(*memoryTaskStore)
-	if !ok {
-		t.Fatalf("srv.store = %T, want *memoryTaskStore", env.srv.store)
-	}
+	require.True(t, ok, "srv.store = %T, want *memoryTaskStore", env.srv.store)
 	taskStore.claimErr = errors.New("db claim error")
 	resp := callTool(t, env.mux, "claim", `{"id":4,"agent":"eri"}`)
-	if !resp.Result.IsError || !strings.Contains(resp.Result.Content[0].Text, "db claim error") {
-		t.Fatalf("expected claim db error, got %+v", resp)
-	}
+	require.True(t, resp.Result.IsError, "expected claim db error, got %+v", resp)
+	require.Contains(t, resp.Result.Content[0].Text, "db claim error")
 }
 
 func TestServer_UnclaimStoreError(t *testing.T) {
 	t.Parallel()
 	env := setupTestEnvironment(t)
 	taskStore, ok := env.srv.store.(*memoryTaskStore)
-	if !ok {
-		t.Fatalf("srv.store = %T, want *memoryTaskStore", env.srv.store)
-	}
+	require.True(t, ok, "srv.store = %T, want *memoryTaskStore", env.srv.store)
 	taskStore.unclaimErr = errors.New("db unclaim error")
 	resp := callTool(t, env.mux, "unclaim", `{"id":4}`)
-	if !resp.Result.IsError || !strings.Contains(resp.Result.Content[0].Text, "db unclaim error") {
-		t.Fatalf("expected unclaim db error, got %+v", resp)
-	}
+	require.True(t, resp.Result.IsError, "expected unclaim db error, got %+v", resp)
+	require.Contains(t, resp.Result.Content[0].Text, "db unclaim error")
 }
 
 func errText(err error) string {
