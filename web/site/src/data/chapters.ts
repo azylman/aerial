@@ -1,254 +1,40 @@
-export interface CodeSnippet {
-  readonly language?: string;
-  readonly code: string;
-  readonly caption?: string;
-}
+import { ARCHITECTURE_FACTORY_AGENT_PAGES } from './handbook/architecture-factory-agent';
+import { ARCHITECTURE_PLATFORM_PAGES } from './handbook/architecture-platform';
+import { GETTING_STARTED_CATEGORY } from './handbook/getting-started';
+import { OPERATIONS_CATEGORY } from './handbook/operations';
+import { REFERENCE_CATEGORY } from './handbook/reference';
+import { SECURITY_CATEGORY } from './handbook/security';
+import type {
+  FlatHandbookPage,
+  HandbookCategory,
+  HandbookPage,
+  HandbookSubsection,
+} from './handbook/types';
+import { USING_AND_CUSTOMIZING_CATEGORY } from './handbook/using-and-customizing';
 
-export interface ChapterCallout {
-  readonly type: 'note' | 'tip' | 'warning' | 'important';
-  readonly title: string;
-  readonly text: string;
-}
-
-export interface HandbookSubsection {
-  readonly id: string;
-  readonly title: string;
-  readonly lead?: string;
-  readonly paragraphs: readonly string[];
-  readonly bullets?: readonly string[];
-  readonly codeSnippets?: readonly CodeSnippet[];
-  readonly callout?: ChapterCallout;
-}
-
-export interface HandbookPage {
-  readonly id: string;
-  readonly title: string;
-  readonly summary: string;
-  readonly sections: readonly HandbookSubsection[];
-}
-
-export interface HandbookCategory {
-  readonly id: string;
-  readonly number: number;
-  readonly title: string;
-  readonly summary: string;
-  readonly pages: readonly HandbookPage[];
-}
-
-export interface FlatHandbookPage {
-  readonly category: HandbookCategory;
-  readonly page: HandbookPage;
-}
-
-function skeletonPage(id: string, title: string, summary: string): HandbookPage {
-  return {
-    id,
-    title,
-    summary,
-    sections: [
-      {
-        id,
-        title,
-        paragraphs: ['Coming soon.'],
-      },
-    ],
-  };
-}
+export type {
+  ChapterCallout,
+  CodeSnippet,
+  FlatHandbookPage,
+  HandbookCategory,
+  HandbookPage,
+  HandbookSubsection,
+} from './handbook/types';
 
 export const HANDBOOK_CATEGORIES: readonly HandbookCategory[] = [
-  {
-    id: 'getting-started',
-    number: 1,
-    title: 'Getting Started',
-    summary: 'Understand the closed-loop thesis, bootstrap a k3s cluster, wire secrets, configure config.yaml, and complete your first hour.',
-    pages: [
-      skeletonPage(
-        'closed-loop-thesis',
-        'Architecture & Closed-Loop Thesis',
-        'How Aerial unifies a self-hosted application platform, autonomous software factory, and multimodal AI agent into one closed loop.'
-      ),
-      skeletonPage(
-        'cluster-bootstrap',
-        'Prerequisites & Cluster Bootstrap',
-        'Hardware prerequisites, single-node k3s installation, and initial Flux CD reconciliation.'
-      ),
-      skeletonPage(
-        'secrets-and-auth',
-        'Infisical Secrets & CLI Auth',
-        'Provisioning Infisical machine identities, External Secrets syncing, and authenticating agent CLIs.'
-      ),
-      skeletonPage(
-        'configuration',
-        'Configuration Reference (config.yaml)',
-        'Declarative service settings, model selection, channel wake modes, and MCP server registration.'
-      ),
-      skeletonPage(
-        'first-hour',
-        'First-Hour Walkthrough',
-        'Verifying cluster health, sending your first Discord turn, and shipping your first automated pull request.'
-      ),
-    ],
-  },
-  {
-    id: 'using-and-customizing',
-    number: 2,
-    title: 'Using & Customizing',
-    summary: 'Switch CLI engines, use voice and browser tools, author and evolve skills, and connect custom MCP servers or webhooks.',
-    pages: [
-      skeletonPage(
-        'multi-engine-cli',
-        'Multi-Engine CLI & Hot-Swapping',
-        'Running and switching between CLI coding engines dynamically without losing conversation continuity.'
-      ),
-      skeletonPage(
-        'multimodal-io',
-        'Scheduling, Voice, Phone & Browser',
-        'Persistent cron and event watches, local CUDA speech synthesis and recognition, PSTN calls, and browser automation.'
-      ),
-      skeletonPage(
-        'authoring-skills',
-        'Authoring SKILL.md Runbooks',
-        'Structuring progressive-disclosure skills, references, and domain workflows in your config repository.'
-      ),
-      skeletonPage(
-        'rrsi-skill-evolution',
-        'Evolving Skills with RRSI',
-        'Benchmarking, mutating, and promoting higher-performing agent skills through closed-loop evaluation.'
-      ),
-      skeletonPage(
-        'mcp-and-webhooks',
-        'Custom MCP Servers & Channel Webhooks',
-        'Connecting Streamable HTTP MCP servers and configuring on_wake, pre_turn, and post_turn hooks.'
-      ),
-    ],
-  },
-  {
-    id: 'operations',
-    number: 3,
-    title: 'Day-2 Operations',
-    summary: 'Monitor unified telemetry, scale across heterogeneous nodes, run upgrades and backups with LKGC fallback, and troubleshoot issues.',
-    pages: [
-      skeletonPage(
-        'observability',
-        'Observability (Metrics, Logs & Traces)',
-        'Unified telemetry with VictoriaMetrics, VictoriaLogs, VictoriaTraces, OpenTelemetry, and Grafana.'
-      ),
-      skeletonPage(
-        'multi-node-scaling',
-        'Multi-Node Scaling (cluster-overrides.yaml)',
-        'Expanding from a single node to dedicated storage, GPU compute, and kiosk nodes via declarative overrides.'
-      ),
-      skeletonPage(
-        'upgrades-backups-lkgc',
-        'Upgrades, Backups & LKGC Fallback',
-        'Safe rolling upgrades, PostgreSQL backup strategies, and Last Known Good Configuration recovery.'
-      ),
-      skeletonPage(
-        'troubleshooting',
-        'Troubleshooting & Recovery',
-        'Diagnosing failed turns, stalled reconciliations, and service degradations with logs, metrics, and traces.'
-      ),
-    ],
-  },
-  {
-    id: 'security',
-    number: 4,
-    title: 'Security & Guardrails',
-    summary: 'Read-only mounts, fail-closed GitHub push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
-    pages: [
-      skeletonPage(
-        'read-only-workspaces',
-        'Read-Only Mounts & Scratch Workspaces',
-        'Enforcing immutable mounted repositories and isolating all mutations inside ephemeral scratch clones.'
-      ),
-      skeletonPage(
-        'github-push-proxy',
-        'Loopback GitHub Egress & Git Push Proxy',
-        'Scanning outbound pushes for leaked credentials and mediating GitHub API access over loopback.'
-      ),
-      skeletonPage(
-        'secret-redaction',
-        'Secret Scrubbing & Telemetry Redaction',
-        'Stripping sensitive tokens from child environments, logs, GitOps output, and OpenTelemetry spans.'
-      ),
-      skeletonPage(
-        'hook-guard-rbac',
-        'Pre-Tool hook-guard & Admin RBAC',
-        'Compiled Go pre-tool interception combined with multi-user admin privilege boundary enforcement.'
-      ),
-    ],
-  },
+  GETTING_STARTED_CATEGORY,
+  USING_AND_CUSTOMIZING_CATEGORY,
+  OPERATIONS_CATEGORY,
+  SECURITY_CATEGORY,
   {
     id: 'architecture',
     number: 5,
     title: 'Architecture Deep-Dive',
-    summary: 'Explore two-repo GitOps, gateway routing, durable workflows, NATS JetStream, task graphs, autonomous CI/CD, and hybrid memory.',
-    pages: [
-      skeletonPage(
-        'two-repo-gitops',
-        'Two-Repo GitOps Philosophy',
-        'Separating the generic open-source engine repository from private user configuration, rules, and cluster manifests.'
-      ),
-      skeletonPage(
-        'gateway-routing',
-        'Gateway Routing & Service Discovery',
-        'NGINX Gateway Fabric routing, CoreDNS internal resolution, and LAN versus edge ingress separation.'
-      ),
-      skeletonPage(
-        'state-and-durability',
-        'PostgreSQL 19 & Restate Durable Execution',
-        'CloudNativePG PostgreSQL 19 with pgvector paired with Restate durable workflows and virtual objects.'
-      ),
-      skeletonPage(
-        'event-backbone',
-        'NATS JetStream Event Backbone',
-        'Durable cluster streams, consumer reconciliation, and decoupled event-driven service communication.'
-      ),
-      skeletonPage(
-        'task-graph',
-        'Shared Task Graph & DAG Queue',
-        'Dependency-aware backlog tracking, ready queues, and semantic task search backed by Vikunja.'
-      ),
-      skeletonPage(
-        'tiered-review',
-        'Tiered Complexity & Code Review Panel',
-        'Routing changes across Tiers 0 to 3 with automated multi-agent plan and diff review panels.'
-      ),
-      skeletonPage(
-        'multi-pr-orchestration',
-        'Multi-PR Cross-Repo Orchestration',
-        'Coordinating ordered multi-chunk builds across engine, configuration, and sidecar repositories.'
-      ),
-      skeletonPage(
-        'ci-cd-gitops',
-        'Declarative Migrations, CI & GitOps Deploy',
-        'Declarative Atlas schema migrations, GitHub Actions verification, and push-triggered Flux CD rollouts.'
-      ),
-      skeletonPage(
-        'ingress-and-sessions',
-        'Stateless Ingress & Durable Sessions',
-        'Handling Discord, voice, and prompt ingress with crash-resilient Restate thread and dispatch sessions.'
-      ),
-      skeletonPage(
-        'cognitive-memory',
-        'Hybrid RRF Memory & Dreaming',
-        'Reciprocal Rank Fusion semantic recall, memory reinforcement, and periodic dreaming consolidation.'
-      ),
-    ],
+    summary:
+      'Explore two-repo GitOps, gateway routing, durable workflows, NATS JetStream, task graphs, autonomous CI/CD, and hybrid memory.',
+    pages: [...ARCHITECTURE_PLATFORM_PAGES, ...ARCHITECTURE_FACTORY_AGENT_PAGES],
   },
-  {
-    id: 'reference',
-    number: 6,
-    title: 'Reference',
-    summary: 'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.',
-    pages: [
-      skeletonPage(
-        'tools-cli-reference',
-        'Built-in Tools, MCPs & CLI Reference',
-        'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.'
-      ),
-    ],
-  },
+  REFERENCE_CATEGORY,
 ];
 
 /**
