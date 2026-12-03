@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -28,19 +30,11 @@ type sharedAssetsCase struct {
 func setupPreexistingSessionSymlinks(t *testing.T, homeDir, tmpData string) (string, string) {
 	t.Helper()
 	cliBrain := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain")
-	if err := os.MkdirAll(filepath.Dir(cliBrain), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.Symlink(filepath.Join(tmpData, "brain"), cliBrain); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(cliBrain), 0o755), "MkdirAll")
+	require.NoError(t, os.Symlink(filepath.Join(tmpData, "brain"), cliBrain), "Symlink")
 	codexSessions := filepath.Join(homeDir, ".codex", "sessions")
-	if err := os.MkdirAll(filepath.Dir(codexSessions), 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.Symlink(filepath.Join(tmpData, "codex", "sessions"), codexSessions); err != nil {
-		t.Fatalf("Symlink: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(codexSessions), 0o755), "MkdirAll")
+	require.NoError(t, os.Symlink(filepath.Join(tmpData, "codex", "sessions"), codexSessions), "Symlink")
 	return cliBrain, codexSessions
 }
 
@@ -57,9 +51,8 @@ func assertEphemeralStorageIsolated(t *testing.T, p *Provisioner, tmpData string
 		{ephCodexSessions, "codex sessions"},
 	} {
 		fi, err := os.Lstat(dir.path)
-		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
-			t.Fatalf("expected %s %s to be isolated directory, got fi=%v err=%v", TargetEphemeral, dir.label, fi, err)
-		}
+		require.NoError(t, err, "expected %s %s to be isolated directory", TargetEphemeral, dir.label)
+		require.True(t, fi.Mode()&os.ModeSymlink == 0 && fi.IsDir(), "expected %s %s to be isolated directory, got fi=%v", TargetEphemeral, dir.label, fi)
 	}
 }
 
@@ -80,13 +73,11 @@ func assertVoiceStorageIsolated(t *testing.T, p *Provisioner, tmpData string) {
 	}
 	for _, tc := range targets {
 		fi, err := os.Lstat(tc.symlinkPath)
-		if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-			t.Fatalf("expected %s %s to be symlink, got fi=%v err=%v", TargetVoice, tc.label, fi, err)
-		}
+		require.NoError(t, err, "expected %s %s to be symlink", TargetVoice, tc.label)
+		require.NotZero(t, fi.Mode()&os.ModeSymlink, "expected %s %s to be symlink, got fi=%v", TargetVoice, tc.label, fi)
 		linkTarget, err := os.Readlink(tc.symlinkPath)
-		if err != nil || filepath.Clean(linkTarget) != filepath.Clean(tc.wantDst) {
-			t.Fatalf("expected %s %s to link to %s, got %s (err=%v)", TargetVoice, tc.label, tc.wantDst, linkTarget, err)
-		}
+		require.NoError(t, err, "expected %s %s to link to %s", TargetVoice, tc.label, tc.wantDst)
+		require.Equal(t, filepath.Clean(tc.wantDst), filepath.Clean(linkTarget), "expected %s %s link target", TargetVoice, tc.label)
 	}
 }
 
@@ -139,12 +130,8 @@ func runProvisionRuntimeSharedAssetsCase(t *testing.T, tc sharedAssetsCase) {
 	}
 	if tc.existingSymlink {
 		targetCliBrain := filepath.Join(runtimeGemini, "antigravity-cli", "brain")
-		if err := os.MkdirAll(filepath.Dir(targetCliBrain), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.Symlink(t.TempDir(), targetCliBrain); err != nil {
-			t.Fatalf("Symlink: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(targetCliBrain), 0o755), "MkdirAll")
+		require.NoError(t, os.Symlink(t.TempDir(), targetCliBrain), "Symlink")
 	}
 
 	p.provisionRuntimeSharedAssets(runtimeHome)
@@ -157,21 +144,20 @@ func runProvisionRuntimeSharedAssetsCase(t *testing.T, tc sharedAssetsCase) {
 	}
 
 	settingsDst := filepath.Join(runtimeGemini, "antigravity-cli", "settings.json")
-	if data, err := os.ReadFile(settingsDst); err != nil || !strings.Contains(string(data), "test") {
-		t.Fatalf("settings.json missing or incorrect in runtime: %v", err)
-	}
+	settingsData, err := os.ReadFile(settingsDst)
+	require.NoError(t, err, "settings.json missing or incorrect in runtime")
+	require.Contains(t, string(settingsData), "test", "settings.json missing or incorrect in runtime")
 
 	tokenDst := filepath.Join(runtimeGemini, "antigravity-cli", "antigravity-oauth-token")
-	if _, err := os.Lstat(tokenDst); err != nil {
-		t.Fatalf("shared token asset missing: %v", err)
-	}
+	_, err = os.Lstat(tokenDst)
+	require.NoError(t, err, "shared token asset missing")
 
 	if tc.existingDirFiles && !tc.emptyDataDir {
 		migratedFile := filepath.Join(tmpData, "brain", "migrated_turn.jsonl")
-		if data, err := os.ReadFile(migratedFile); err != nil {
-			t.Fatalf("failed migrating directory contents to canonical brain: %v", err)
-		} else if tc.destinationExists && string(data) != "canon copy" {
-			t.Fatalf("expected canon copy preserved: %s", string(data))
+		data, err := os.ReadFile(migratedFile)
+		require.NoError(t, err, "failed migrating directory contents to canonical brain")
+		if tc.destinationExists {
+			require.Equal(t, "canon copy", string(data), "expected canon copy preserved")
 		}
 	}
 }
@@ -222,8 +208,8 @@ func TestLinkOrCopyAsset(t *testing.T) {
 			}
 			dst := filepath.Join(tmpHome, tc.dst)
 			newDisabledProvisioner(t, tmpHome, "").linkOrCopyAsset(src, dst)
-			if fi, err := os.Lstat(dst); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-				t.Errorf("linkOrCopyAsset() linked %s despite the blocked destination", dst)
+			if fi, err := os.Lstat(dst); err == nil {
+				assert.Zero(t, fi.Mode()&os.ModeSymlink, "linkOrCopyAsset() linked %s despite the blocked destination", dst)
 			}
 		})
 	}
@@ -328,76 +314,48 @@ func TestEnsureTargetMcpConfig(t *testing.T) {
 			if tc.emptyDir {
 				targetDir = ""
 			}
-			if err := p.EnsureTargetMcpConfig(targetDir, json.RawMessage(tc.raw)); err != nil {
-				t.Fatalf("EnsureTargetMcpConfig() error = %v", err)
-			}
+			require.NoError(t, p.EnsureTargetMcpConfig(targetDir, json.RawMessage(tc.raw)), "EnsureTargetMcpConfig()")
 			data, err := os.ReadFile(filepath.Join(tmpHome, "config", "mcp_config.json"))
 			if tc.wantWritten == "" {
-				if !os.IsNotExist(err) {
-					t.Errorf("expected no mcp_config.json, got %q, err=%v", string(data), err)
-				}
+				assert.True(t, os.IsNotExist(err), "expected no mcp_config.json, got %q, err=%v", string(data), err)
 				return
 			}
-			if !strings.Contains(string(data), tc.wantWritten) {
-				t.Errorf("mcp_config.json = %q, %v; want substring %s", string(data), err, tc.wantWritten)
-			}
+			assert.Contains(t, string(data), tc.wantWritten, "mcp_config.json (read err=%v)", err)
 		})
 	}
 }
 
 func assertTargetStandardServers(t *testing.T, tc mcpProvisioningCase, servers map[string]any) {
 	t.Helper()
-	if (servers["scheduler"] != nil) != tc.wantScheduler {
-		t.Errorf("scheduler presence = %v, want %v", servers["scheduler"] != nil, tc.wantScheduler)
-	}
+	assert.Equal(t, tc.wantScheduler, servers["scheduler"] != nil, "scheduler presence")
 	if tc.wantScheduler && servers["scheduler"] != nil {
 		if sMap, ok := servers["scheduler"].(map[string]any); ok {
-			if sMap["serverUrl"] != "http://haro.aerial/mcp" {
-				t.Errorf("scheduler serverUrl = %v, want http://haro.aerial/mcp", sMap["serverUrl"])
-			}
+			assert.Equal(t, "http://haro.aerial/mcp", sMap["serverUrl"], "scheduler serverUrl")
 		}
 	}
-	if (servers["memory"] != nil) != tc.wantScheduler {
-		t.Errorf("memory presence = %v, want %v", servers["memory"] != nil, tc.wantScheduler)
-	}
-	if (servers["discord"] != nil) != tc.wantDiscord {
-		t.Errorf("discord presence = %v, want %v", servers["discord"] != nil, tc.wantDiscord)
-	}
-	if (servers["vanadis"] != nil) != tc.wantDiscord {
-		t.Errorf("vanadis presence = %v, want %v", servers["vanadis"] != nil, tc.wantDiscord)
-	}
+	assert.Equal(t, tc.wantScheduler, servers["memory"] != nil, "memory presence")
+	assert.Equal(t, tc.wantDiscord, servers["discord"] != nil, "discord presence")
+	assert.Equal(t, tc.wantDiscord, servers["vanadis"] != nil, "vanadis presence")
 	if tc.wantDiscord && servers["vanadis"] != nil {
-		if vMap, ok := servers["vanadis"].(map[string]any); ok {
-			if vMap["serverUrl"] != "http://vanadis.aerial/mcp" {
-				t.Errorf("vanadis serverUrl = %v, want http://vanadis.aerial/mcp", vMap["serverUrl"])
-			}
-		} else {
-			t.Errorf("expected servers[\"vanadis\"] to be map[string]interface{}, got %T", servers["vanadis"])
+		if vMap, ok := servers["vanadis"].(map[string]any); assert.True(t, ok, "expected servers[\"vanadis\"] to be map[string]interface{}, got %T", servers["vanadis"]) {
+			assert.Equal(t, "http://vanadis.aerial/mcp", vMap["serverUrl"], "vanadis serverUrl")
 		}
 	}
-	if (servers["github"] != nil) != tc.wantGitHub {
-		t.Errorf("github presence = %v, want %v", servers["github"] != nil, tc.wantGitHub)
-	}
+	assert.Equal(t, tc.wantGitHub, servers["github"] != nil, "github presence")
 }
 
 func assertTargetCustomServers(t *testing.T, tc mcpProvisioningCase, servers map[string]any) {
 	t.Helper()
 	for name, want := range tc.wantURL {
 		srv, _ := servers[name].(map[string]any)
-		if srv["serverUrl"] != want {
-			t.Errorf("%s serverUrl = %v, want %q", name, srv["serverUrl"], want)
-		}
+		assert.Equal(t, want, srv["serverUrl"], "%s serverUrl", name)
 		assertMCPHeaders(t, name, srv, tc.wantHeaders[name])
 	}
 	for _, name := range tc.wantPresent {
-		if servers[name] == nil {
-			t.Errorf("expected server %q in %s config: %+v", name, tc.target, servers)
-		}
+		assert.NotNil(t, servers[name], "expected server %q in %s config: %+v", name, tc.target, servers)
 	}
 	for _, name := range tc.wantAbsent {
-		if servers[name] != nil {
-			t.Errorf("expected server %q to be absent in %s config: %+v", name, tc.target, servers)
-		}
+		assert.Nil(t, servers[name], "expected server %q to be absent in %s config: %+v", name, tc.target, servers)
 	}
 }
 
@@ -409,38 +367,26 @@ func assertTargetMCPServers(t *testing.T, tc mcpProvisioningCase, servers map[st
 
 func assertClaudeMCPServers(t *testing.T, tc mcpProvisioningCase, p *Provisioner, cfg *config.Config) {
 	t.Helper()
-	if err := p.SyncMCP(context.Background(), cfg); err != nil {
-		t.Fatalf("SyncMCP failed: %v", err)
-	}
+	require.NoError(t, p.SyncMCP(context.Background(), cfg), "SyncMCP failed")
 	cData, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(tc.target), ".claude", "mcp_config.json"))
-	if err != nil {
-		t.Fatalf("reading claude mcp config: %v", err)
-	}
+	require.NoError(t, err, "reading claude mcp config")
 	var cParsed map[string]map[string]any
-	if err := json.Unmarshal(cData, &cParsed); err != nil {
-		t.Fatalf("parsing claude mcp config: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(cData, &cParsed), "parsing claude mcp config")
 	cServers := cParsed["mcpServers"]
 	if tc.wantScheduler {
 		sMap, _ := cServers["scheduler"].(map[string]any)
-		if sMap["type"] != "http" || sMap["url"] != "http://haro.aerial/mcp" {
-			t.Errorf("claude scheduler config mismatch: %+v", sMap)
-		}
+		assert.Equal(t, "http", sMap["type"], "claude scheduler config mismatch: %+v", sMap)
+		assert.Equal(t, "http://haro.aerial/mcp", sMap["url"], "claude scheduler config mismatch: %+v", sMap)
 	}
 	for name, want := range tc.wantURL {
 		srv, _ := cServers[name].(map[string]any)
-		if srv["type"] != "http" || srv["url"] != want {
-			t.Errorf("claude %s = %+v, want type http url %q", name, srv, want)
-		}
-		if _, has := srv["serverUrl"]; has {
-			t.Errorf("claude %s retains serverUrl: %+v", name, srv)
-		}
+		assert.Equal(t, "http", srv["type"], "claude %s type", name)
+		assert.Equal(t, want, srv["url"], "claude %s url", name)
+		assert.NotContains(t, srv, "serverUrl", "claude %s retains serverUrl", name)
 		assertMCPHeaders(t, "claude "+name, srv, tc.wantHeaders[name])
 	}
 	for _, name := range tc.wantAbsent {
-		if cServers[name] != nil {
-			t.Errorf("expected server %q to be absent in claude %s config: %+v", name, tc.target, cServers)
-		}
+		assert.Nil(t, cServers[name], "expected server %q to be absent in claude %s config: %+v", name, tc.target, cServers)
 	}
 }
 
@@ -454,9 +400,7 @@ func runMCPProvisioningCase(t *testing.T, tc mcpProvisioningCase) {
 
 	raw := p.LoadTargetMCPConfig(cfg, tc.target)
 	var parsed map[string]map[string]any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		t.Fatalf("failed parsing MCP config: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(raw, &parsed), "failed parsing MCP config")
 	assertTargetMCPServers(t, tc, parsed["mcpServers"])
 	assertClaudeMCPServers(t, tc, p, cfg)
 }
@@ -481,17 +425,13 @@ func runMCPFallbacksAndErrorsCase(t *testing.T, tc mcpFallbacksAndErrorsCase) {
 		writeTestFile(t, filepath.Join(tmpData, rel), "blocker")
 	}
 	if tc.wantSyncErr {
-		if err := p.SyncMCP(context.Background(), cfg); err == nil {
-			t.Fatalf("expected SyncMCP error with blocker %s", tc.blocker)
-		}
+		require.Error(t, p.SyncMCP(context.Background(), cfg), "expected SyncMCP error with blocker %s", tc.blocker)
 		return
 	}
 
 	raw := p.LoadTargetMCPConfig(cfg, tc.target)
 	var parsed map[string]map[string]any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		t.Fatalf("failed parsing MCP config: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(raw, &parsed), "failed parsing MCP config")
 	servers := parsed["mcpServers"]
 	provCase := mcpProvisioningCase{
 		target:        tc.target,
@@ -501,12 +441,10 @@ func runMCPFallbacksAndErrorsCase(t *testing.T, tc mcpFallbacksAndErrorsCase) {
 	}
 	assertTargetStandardServers(t, provCase, servers)
 	for _, name := range tc.wantPresent {
-		if servers[name] == nil {
-			t.Errorf("expected server %q in %s config: %+v", name, tc.target, servers)
-		}
+		assert.NotNil(t, servers[name], "expected server %q in %s config: %+v", name, tc.target, servers)
 	}
-	if tc.wantEmpty && len(servers) != 0 {
-		t.Errorf("expected empty servers when marshal fails on invalid raw JSON, got %v", servers)
+	if tc.wantEmpty {
+		assert.Empty(t, servers, "expected empty servers when marshal fails on invalid raw JSON")
 	}
 	assertClaudeMCPServers(t, provCase, p, cfg)
 }
@@ -585,27 +523,19 @@ func assertVoiceAllowedPresent(t *testing.T, servers map[string]any, wantPresent
 	t.Helper()
 	for _, name := range wantPresent {
 		entry, ok := servers[name].(map[string]any)
-		if !ok {
-			t.Fatalf("expected server %q to be present", name)
-		}
+		require.True(t, ok, "expected server %q to be present", name)
 		if want, ok := wantTools[name]; ok {
 			got, _ := entry["enabledTools"].([]string)
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("server %q enabledTools = %v, want %v", name, entry["enabledTools"], want)
-			}
+			assert.Equal(t, want, got, "server %q enabledTools = %v", name, entry["enabledTools"])
 		}
-		if _, has := entry["enabled_tools"]; has {
-			t.Errorf("server %q retained enabled_tools key", name)
-		}
+		assert.NotContains(t, entry, "enabled_tools", "server %q retained enabled_tools key", name)
 	}
 }
 
 func assertVoiceAllowedAbsent(t *testing.T, servers map[string]any, wantAbsent []string) {
 	t.Helper()
 	for _, name := range wantAbsent {
-		if servers[name] != nil {
-			t.Errorf("expected server %q to be absent, got %v", name, servers[name])
-		}
+		assert.Nil(t, servers[name], "expected server %q to be absent", name)
 	}
 }
 
@@ -700,14 +630,10 @@ func assertMCPHeaders(t *testing.T, name string, srv map[string]any, want map[st
 	t.Helper()
 	got, has := srv["headers"]
 	if want == nil {
-		if has {
-			t.Errorf("%s headers = %+v, want no headers key", name, got)
-		}
+		assert.False(t, has, "%s headers = %+v, want no headers key", name, got)
 		return
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("%s headers = %+v, want %+v", name, got, want)
-	}
+	assert.Equal(t, want, got, "%s headers", name)
 }
 
 type skillsProvisioningCase struct {
@@ -776,25 +702,18 @@ func TestSweepOrphanedSymlinks(t *testing.T) {
 			writeTestFile(t, filepath.Join(validSrc, "file.txt"), "ok")
 			validLink := filepath.Join(tmpTarget, "valid")
 			brokenLink := filepath.Join(tmpTarget, "broken")
-			if err := os.Symlink(validSrc, validLink); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Symlink(filepath.Join(t.TempDir(), "nonexistent"), brokenLink); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.Symlink(validSrc, validLink))
+			require.NoError(t, os.Symlink(filepath.Join(t.TempDir(), "nonexistent"), brokenLink))
 			plainFile := writeTestFile(t, filepath.Join(tmpTarget, "regular.txt"), "keep")
 
 			sweepOrphanedSymlinks([]string{filepath.Join(tmpTarget, "missing_dir"), tmpTarget})
 
-			if _, err := os.Lstat(brokenLink); os.IsNotExist(err) != tc.wantBrokenGone {
-				t.Errorf("broken symlink removed = %v, want %v", os.IsNotExist(err), tc.wantBrokenGone)
-			}
-			if _, err := os.Lstat(validLink); err != nil {
-				t.Errorf("valid symlink was improperly removed: %v", err)
-			}
-			if _, err := os.Stat(plainFile); err != nil {
-				t.Errorf("plain file was improperly removed: %v", err)
-			}
+			_, err := os.Lstat(brokenLink)
+			assert.Equal(t, tc.wantBrokenGone, os.IsNotExist(err), "broken symlink removed")
+			_, err = os.Lstat(validLink)
+			assert.NoError(t, err, "valid symlink was improperly removed")
+			_, err = os.Stat(plainFile)
+			assert.NoError(t, err, "plain file was improperly removed")
 		})
 	}
 }
@@ -803,17 +722,11 @@ func assertSkillTargetRules(t *testing.T, target RuleTarget, superpowers bool, f
 	t.Helper()
 	switch target {
 	case TargetDiscord:
-		if !found["custom-skill"] || !found["discord-skill"] || (superpowers != found["brainstorming"]) || found["voice-skill"] {
-			t.Errorf("unexpected skills for discord target: %v", found)
-		}
+		assert.True(t, found["custom-skill"] && found["discord-skill"] && superpowers == found["brainstorming"] && !found["voice-skill"], "unexpected skills for discord target: %v", found)
 	case TargetVoice:
-		if !found["custom-skill"] || !found["voice-skill"] || found["discord-skill"] || found["brainstorming"] {
-			t.Errorf("unexpected skills for voice target: %v", found)
-		}
+		assert.True(t, found["custom-skill"] && found["voice-skill"] && !found["discord-skill"] && !found["brainstorming"], "unexpected skills for voice target: %v", found)
 	case TargetEphemeral:
-		if !found["eph-skill"] || found["custom-skill"] || found["discord-skill"] || found["voice-skill"] || found["brainstorming"] {
-			t.Errorf("unexpected skills for ephemeral target: %v", found)
-		}
+		assert.True(t, found["eph-skill"] && !found["custom-skill"] && !found["discord-skill"] && !found["voice-skill"] && !found["brainstorming"], "unexpected skills for ephemeral target: %v", found)
 	}
 }
 
@@ -822,25 +735,22 @@ func assertSkillEntries(t *testing.T, tc skillsProvisioningCase, installed int, 
 	if tc.blockTarget {
 		return
 	}
-	if tc.wantLinked && installed == 0 && tc.target != TargetEphemeral {
-		t.Fatalf("expected installed skills > 0 for target %s", tc.target)
+	if tc.wantLinked && tc.target != TargetEphemeral {
+		require.NotZero(t, installed, "expected installed skills > 0 for target %s", tc.target)
 	}
 	found := make(map[string]bool)
 	entries, err := os.ReadDir(targetSkillsDir)
-	if err != nil {
-		t.Fatalf("ReadDir(%s): %v", targetSkillsDir, err)
-	}
+	require.NoError(t, err, "ReadDir(%s)", targetSkillsDir)
 	for _, e := range entries {
 		found[e.Name()] = true
 	}
 	for _, name := range tc.wantAbsent {
-		if found[name] {
-			t.Errorf("expected %s absent from target skills dir: %v", name, found)
-		}
+		assert.False(t, found[name], "expected %s absent from target skills dir: %v", name, found)
 	}
 	for _, name := range tc.wantSymlink {
-		if fi, err := os.Lstat(filepath.Join(targetSkillsDir, name)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-			t.Errorf("expected %s to be a symlink: fi=%v err=%v", name, fi, err)
+		fi, err := os.Lstat(filepath.Join(targetSkillsDir, name))
+		if assert.NoError(t, err, "expected %s to be a symlink", name) {
+			assert.NotZero(t, fi.Mode()&os.ModeSymlink, "expected %s to be a symlink: fi=%v", name, fi)
 		}
 	}
 	if tc.wantLinked {
@@ -877,26 +787,18 @@ func runSkillsProvisioningCase(t *testing.T, tc skillsProvisioningCase) {
 		writeTestFile(t, targetSkillsDir, "file blocker")
 	}
 	if tc.legacySymlinkDir {
-		if err := os.MkdirAll(filepath.Dir(targetSkillsDir), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.Symlink(t.TempDir(), targetSkillsDir); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(targetSkillsDir), 0o755))
+		require.NoError(t, os.Symlink(t.TempDir(), targetSkillsDir))
 	}
 	for rel, content := range tc.targetFiles {
 		writeTestFile(t, filepath.Join(targetSkillsDir, rel), content)
 	}
 	for _, rel := range tc.homeDirs {
-		if err := os.MkdirAll(filepath.Join(tmpHome, rel), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Join(tmpHome, rel), 0o755))
 	}
 	installSkillFaults(t, tc.symlinkFail, tc.renameFail, tc.removeAllErr)
 
-	if err := p.SyncSkills(); err != nil {
-		t.Fatalf("SyncSkills failed: %v", err)
-	}
+	require.NoError(t, p.SyncSkills(), "SyncSkills failed")
 	installed := p.LinkTargetSkills(targetSkillsDir, tc.target)
 	assertSkillEntries(t, tc, installed, targetSkillsDir)
 }
@@ -966,35 +868,21 @@ func assertRuntimeHooksOutputs(t *testing.T, tc syncHooksCase, tmpHome, tmpData 
 	t.Helper()
 	for _, target := range allRuntimeTargets {
 		rtHooksJSON := filepath.Join(tmpData, "runtimes", string(target), ".gemini", "config", "hooks.json")
-		if _, err := os.Stat(rtHooksJSON); err != nil {
-			t.Errorf("expected hooks.json in runtime %s: %v", target, err)
-		}
+		assert.FileExists(t, rtHooksJSON, "expected hooks.json in runtime %s", target)
 		rtClaudeSettings := filepath.Join(tmpData, "runtimes", string(target), ".claude", "settings.json")
-		if _, err := os.Stat(rtClaudeSettings); err != nil {
-			t.Errorf("expected settings.json in claude runtime %s: %v", target, err)
-		}
+		assert.FileExists(t, rtClaudeSettings, "expected settings.json in claude runtime %s", target)
 		rtCodexHooks := filepath.Join(tmpData, "runtimes", string(target), ".codex", "hooks.json")
-		if _, err := os.Stat(rtCodexHooks); err != nil {
-			t.Errorf("expected hooks.json in codex runtime %s: %v", target, err)
-		}
+		assert.FileExists(t, rtCodexHooks, "expected hooks.json in codex runtime %s", target)
 		rtMuseSettings := filepath.Join(tmpData, "runtimes", string(target), ".config", "muse", "settings.json")
-		if _, err := os.Stat(rtMuseSettings); err != nil {
-			t.Errorf("expected settings.json in muse runtime %s: %v", target, err)
-		}
+		assert.FileExists(t, rtMuseSettings, "expected settings.json in muse runtime %s", target)
 	}
 	primaryClaudeSettings := filepath.Join(tmpHome, ".claude", "settings.json")
-	if _, err := os.Stat(primaryClaudeSettings); err != nil {
-		t.Errorf("expected settings.json in primary claude home: %v", err)
-	}
+	assert.FileExists(t, primaryClaudeSettings, "expected settings.json in primary claude home")
 	primaryMuseSettings := filepath.Join(tmpHome, ".config", "muse", "settings.json")
-	if _, err := os.Stat(primaryMuseSettings); err != nil {
-		t.Errorf("expected settings.json in primary muse home: %v", err)
-	}
+	assert.FileExists(t, primaryMuseSettings, "expected settings.json in primary muse home")
 	if !tc.blockCodexDir {
 		primaryCodexHooks := filepath.Join(tmpHome, ".codex", "hooks.json")
-		if _, err := os.Stat(primaryCodexHooks); err != nil {
-			t.Errorf("expected hooks.json in primary codex home: %v", err)
-		}
+		assert.FileExists(t, primaryCodexHooks, "expected hooks.json in primary codex home")
 	}
 }
 
@@ -1002,15 +890,9 @@ func assertCustomHooksOutputs(t *testing.T, p *Provisioner, tmpHome string) {
 	t.Helper()
 	scriptPath := filepath.Join(tmpHome, ".gemini", "config", "hooks", "custom_guard.py")
 	fi, err := os.Stat(scriptPath)
-	if err != nil {
-		t.Fatalf("expected copied script at %s: %v", scriptPath, err)
-	}
-	if fi.Mode().Perm()&0o111 == 0 {
-		t.Errorf("expected executable script permissions, got %v", fi.Mode().Perm())
-	}
-	if err := p.SyncHooks(); err != nil {
-		t.Errorf("second SyncHooks call failed: %v", err)
-	}
+	require.NoError(t, err, "expected copied script at %s", scriptPath)
+	assert.NotZero(t, fi.Mode().Perm()&0o111, "expected executable script permissions, got %v", fi.Mode().Perm())
+	assert.NoError(t, p.SyncHooks(), "second SyncHooks call failed")
 }
 
 func assertSyncHooksOutputs(t *testing.T, tc syncHooksCase, p *Provisioner, tmpHome, tmpData string) {
@@ -1027,16 +909,12 @@ func runSyncHooksCase(t *testing.T, tc syncHooksCase) {
 	t.Helper()
 	if tc.nilProv {
 		var pNil *Provisioner
-		if err := pNil.SyncHooks(); err != nil {
-			t.Fatalf("expected nil error on nil provisioner, got: %v", err)
-		}
+		require.NoError(t, pNil.SyncHooks(), "expected nil error on nil provisioner")
 		return
 	}
 	if tc.emptyHome {
 		pEmpty := newDisabledProvisioner(t, "", "")
-		if err := pEmpty.SyncHooks(); err != nil {
-			t.Fatalf("expected nil error on empty homeDir, got: %v", err)
-		}
+		require.NoError(t, pEmpty.SyncHooks(), "expected nil error on empty homeDir")
 		return
 	}
 
@@ -1068,21 +946,15 @@ func runSyncHooksCase(t *testing.T, tc syncHooksCase) {
 		origPaths := DefaultHooksSearchPaths
 		defer func() { DefaultHooksSearchPaths = origPaths }()
 		DefaultHooksSearchPaths = []string{sourceDir}
-		if err := os.MkdirAll(filepath.Join(sourceDir, "subfolder"), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.Symlink(filepath.Join(sourceDir, "nonexistent"), filepath.Join(sourceDir, "broken.sh")); err != nil {
-			t.Fatalf("Symlink: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Join(sourceDir, "subfolder"), 0o755), "MkdirAll")
+		require.NoError(t, os.Symlink(filepath.Join(sourceDir, "nonexistent"), filepath.Join(sourceDir, "broken.sh")), "Symlink")
 		p.SetHooksDir("")
 	}
 	if tc.hooksDirIsFile {
 		p.SetHooksDir(writeTestFile(t, filepath.Join(tmpHome, "file.txt"), "not a dir"))
 	}
 
-	if err := p.SyncHooks(); err != nil {
-		t.Fatalf("SyncHooks failed: %v", err)
-	}
+	require.NoError(t, p.SyncHooks(), "SyncHooks failed")
 
 	assertSyncHooksOutputs(t, tc, p, tmpHome, tmpData)
 }
@@ -1161,14 +1033,12 @@ func resolveAuthSHA(sha, source string) string {
 func assertAuthStateOutput(t *testing.T, tc authStateCase, layout authEngineLayout, canonicalDir, tmpHome, tmpData string, p *Provisioner) {
 	t.Helper()
 	data, rErr := os.ReadFile(filepath.Join(canonicalDir, "auth.json"))
-	if rErr != nil || string(data) != tc.wantAuth {
-		t.Fatalf("auth.json = %q, %v; want %q", string(data), rErr, tc.wantAuth)
-	}
+	require.NoError(t, rErr, "read auth.json")
+	require.Equal(t, tc.wantAuth, string(data), "auth.json")
 	wantSHA := resolveAuthSHA(tc.wantSHA, tc.source)
 	shaData, sErr := os.ReadFile(filepath.Join(canonicalDir, ".auth.seed-sha256"))
-	if sErr != nil || strings.TrimSpace(string(shaData)) != wantSHA {
-		t.Fatalf(".auth.seed-sha256 = %q, %v; want %q", string(shaData), sErr, wantSHA)
-	}
+	require.NoError(t, sErr, "read .auth.seed-sha256")
+	require.Equal(t, wantSHA, strings.TrimSpace(string(shaData)), ".auth.seed-sha256")
 	if tmpData == "" {
 		return
 	}
@@ -1177,9 +1047,9 @@ func assertAuthStateOutput(t *testing.T, tc authStateCase, layout authEngineLayo
 		links = append(links, filepath.Join(p.runtimeHomeDir(target), layout.homeSub, "auth.json"))
 	}
 	for _, link := range links {
-		if fi, lErr := os.Lstat(link); lErr != nil || fi.Mode()&os.ModeSymlink == 0 {
-			t.Fatalf("expected %s auth symlink at %s: %v", tc.engine, link, lErr)
-		}
+		fi, lErr := os.Lstat(link)
+		require.NoError(t, lErr, "expected %s auth symlink at %s", tc.engine, link)
+		require.NotZero(t, fi.Mode()&os.ModeSymlink, "expected %s auth symlink at %s", tc.engine, link)
 	}
 }
 
@@ -1191,9 +1061,7 @@ func runAuthStateCase(t *testing.T, tc authStateCase) {
 		if tc.emptyHome {
 			p = newDisabledProvisioner(t, "", "")
 		}
-		if err := provisionEngineAuth(p, tc.engine); err != nil {
-			t.Fatalf("provision %s auth: expected nil error, got %v", tc.engine, err)
-		}
+		require.NoError(t, provisionEngineAuth(p, tc.engine), "provision %s auth: expected nil error", tc.engine)
 		return
 	}
 
@@ -1221,9 +1089,7 @@ func runAuthStateCase(t *testing.T, tc authStateCase) {
 	}
 
 	err := provisionEngineAuth(p, tc.engine)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("provision %s auth error = %v, wantErr %v", tc.engine, err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "provision %s auth error = %v", tc.engine, err)
 	if !tc.wantErr && tc.wantAuth != "" {
 		assertAuthStateOutput(t, tc, layout, canonicalDir, tmpHome, tmpData, p)
 	}
@@ -1389,15 +1255,13 @@ func TestPruneAgyLogDirs(t *testing.T) {
 
 			for _, rel := range tc.wantRemoved {
 				full := filepath.Join(baseDir, rel)
-				if _, err := os.Lstat(full); !os.IsNotExist(err) {
-					t.Errorf("expected %s to be removed, but it exists", rel)
-				}
+				_, err := os.Lstat(full)
+				assert.True(t, os.IsNotExist(err), "expected %s to be removed, but it exists", rel)
 			}
 			for _, rel := range tc.wantPreserved {
 				full := filepath.Join(baseDir, rel)
-				if _, err := os.Lstat(full); err != nil {
-					t.Errorf("expected %s to be preserved, got err: %v", rel, err)
-				}
+				_, err := os.Lstat(full)
+				assert.NoError(t, err, "expected %s to be preserved", rel)
 			}
 		})
 	}
@@ -1406,38 +1270,26 @@ func TestPruneAgyLogDirs(t *testing.T) {
 func TestResolveCodexAuthDir(t *testing.T) {
 	t.Parallel()
 	homeDir, dataDir := t.TempDir(), t.TempDir()
-	if got, want := newDisabledProvisioner(t, homeDir, "").resolveCodexAuthDir(), filepath.Join(homeDir, ".codex"); got != want {
-		t.Fatalf("resolveCodexAuthDir() without dataDir = %q, want %q", got, want)
-	}
+	require.Equal(t, filepath.Join(homeDir, ".codex"), newDisabledProvisioner(t, homeDir, "").resolveCodexAuthDir(), "resolveCodexAuthDir() without dataDir")
 	p := newDisabledProvisioner(t, homeDir, dataDir)
-	if got, want := p.resolveCodexAuthDir(), filepath.Join(dataDir, "codex"); got != want {
-		t.Fatalf("resolveCodexAuthDir() fallback = %q, want %q", got, want)
-	}
+	require.Equal(t, filepath.Join(dataDir, "codex"), p.resolveCodexAuthDir(), "resolveCodexAuthDir() fallback")
 	sharedDir := filepath.Join(dataDir, "codex-auth")
-	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
-		t.Fatalf("mkdir codex-auth: %v", err)
-	}
-	if got := p.resolveCodexAuthDir(); got != sharedDir {
-		t.Fatalf("resolveCodexAuthDir() with codex-auth = %q, want %q", got, sharedDir)
-	}
+	require.NoError(t, os.MkdirAll(sharedDir, 0o755), "mkdir codex-auth")
+	require.Equal(t, sharedDir, p.resolveCodexAuthDir(), "resolveCodexAuthDir() with codex-auth")
 }
 
 func TestProvisionCodexAuthStatePromotesNewerRegularFile(t *testing.T) {
 	t.Parallel()
 	homeDir, dataDir := t.TempDir(), t.TempDir()
 	sharedDir := filepath.Join(dataDir, "codex-auth")
-	if err := os.MkdirAll(sharedDir, 0o755); err != nil {
-		t.Fatalf("mkdir codex-auth: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sharedDir, 0o755), "mkdir codex-auth")
 	seedPayload := `{"last_refresh":"2026-12-01T10:00:00Z","rev":"seed"}`
 	refreshedPayload := `{"last_refresh":"2026-12-01T11:00:00Z","rev":"refreshed"}`
 	olderPayload := `{"last_refresh":"2026-12-01T09:00:00Z","rev":"older"}`
 
 	p := newDisabledProvisioner(t, homeDir, dataDir)
 	p.SetCodexAuthSourcePath(writeTestFile(t, filepath.Join(homeDir, "source-codex-auth.json"), seedPayload))
-	if err := p.provisionCodexAuthState(); err != nil {
-		t.Fatalf("initial provisionCodexAuthState() error = %v", err)
-	}
+	require.NoError(t, p.provisionCodexAuthState(), "initial provisionCodexAuthState()")
 
 	// Simulate codex replacing runtime symlink with a newer regular file and primary with an older file.
 	discordAuth := filepath.Join(p.runtimeHomeDir("discord"), ".codex", "auth.json")
@@ -1447,15 +1299,13 @@ func TestProvisionCodexAuthStatePromotesNewerRegularFile(t *testing.T) {
 	writeTestFile(t, discordAuth, refreshedPayload)
 	writeTestFile(t, primaryAuth, olderPayload)
 
-	if err := p.provisionCodexAuthState(); err != nil {
-		t.Fatalf("re-provisionCodexAuthState() error = %v", err)
-	}
-	if got, err := os.ReadFile(filepath.Join(sharedDir, "auth.json")); err != nil || string(got) != refreshedPayload {
-		t.Fatalf("canonical auth.json = %q, %v; want %q", string(got), err, refreshedPayload)
-	}
-	if fi, err := os.Lstat(discordAuth); err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Fatalf("expected discord auth.json to be re-symlinked, err = %v", err)
-	}
+	require.NoError(t, p.provisionCodexAuthState(), "re-provisionCodexAuthState()")
+	got, err := os.ReadFile(filepath.Join(sharedDir, "auth.json"))
+	require.NoError(t, err, "read canonical auth.json")
+	require.Equal(t, refreshedPayload, string(got), "canonical auth.json")
+	fi, err := os.Lstat(discordAuth)
+	require.NoError(t, err, "expected discord auth.json to be re-symlinked")
+	require.NotZero(t, fi.Mode()&os.ModeSymlink, "expected discord auth.json to be re-symlinked")
 }
 
 func TestPromoteNewerCodexAuthIgnoresOlderAndSymlinks(t *testing.T) {
@@ -1468,13 +1318,9 @@ func TestPromoteNewerCodexAuthIgnoresOlderAndSymlinks(t *testing.T) {
 	olderPath := writeTestFile(t, filepath.Join(dir, "older.json"), `{"last_refresh":"2026-12-01T11:00:00Z","rev":"older"}`)
 	newerTarget := writeTestFile(t, filepath.Join(dir, "newer-target.json"), `{"last_refresh":"2026-12-01T13:00:00Z","rev":"symlink-target"}`)
 	symlinkPath := filepath.Join(dir, "symlink.json")
-	if err := os.Symlink(newerTarget, symlinkPath); err != nil {
-		t.Fatalf("symlink candidate: %v", err)
-	}
-	if err := promoteNewerCodexAuth(canonicalAuth, olderPath, symlinkPath); err != nil {
-		t.Fatalf("promoteNewerCodexAuth() error = %v", err)
-	}
-	if got, err := os.ReadFile(canonicalAuth); err != nil || string(got) != canonicalPayload {
-		t.Fatalf("canonical auth.json = %q, %v; want %q", string(got), err, canonicalPayload)
-	}
+	require.NoError(t, os.Symlink(newerTarget, symlinkPath), "symlink candidate")
+	require.NoError(t, promoteNewerCodexAuth(canonicalAuth, olderPath, symlinkPath), "promoteNewerCodexAuth()")
+	got, err := os.ReadFile(canonicalAuth)
+	require.NoError(t, err, "read canonical auth.json")
+	require.Equal(t, canonicalPayload, string(got), "canonical auth.json")
 }
