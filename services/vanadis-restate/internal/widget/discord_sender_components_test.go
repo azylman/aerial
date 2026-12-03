@@ -30,7 +30,6 @@ var widgetTestStarted = widgetTestNow.Add(-10 * time.Minute)
 var buildStatusWidgetCases = []struct {
 	name           string
 	req            ericlient.StatusWidgetRequest
-	expectBanner   bool
 	expectSummary  string
 	expectTextSub  string
 	forbidTextSubs []string
@@ -52,7 +51,6 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c1", Title: "Step 1", Status: "running", PRNumber: 100, Repo: "aerial"},
 			},
 		},
-		expectBanner:  false,
 		expectTextSub: "Add widget",
 	},
 	{
@@ -69,7 +67,6 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c3", Title: "Cancelled step", Status: "cancelled", ActiveStep: "cancelled subline suppressed"},
 			},
 		},
-		expectBanner:   false,
 		expectTextSub:  "-# CI check failed: go test timeout",
 		forbidTextSubs: []string{"should be suppressed", "cancelled subline suppressed"},
 	},
@@ -85,7 +82,6 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c2", Title: "Chunk 2", Status: "completed"},
 			},
 		},
-		expectBanner:  false,
 		expectTextSub: "Multi-chunk build",
 	},
 	{
@@ -113,7 +109,6 @@ var buildStatusWidgetCases = []struct {
 				},
 			},
 		},
-		expectBanner:  false,
 		expectTextSub: "✓ Action chunk · *15m*",
 	},
 	{
@@ -125,7 +120,6 @@ var buildStatusWidgetCases = []struct {
 			StartedAt: widgetTestStarted,
 			Chunks:    collapseFixture(15, 9, "merged"),
 		},
-		expectBanner:  false,
 		expectSummary: "***7/15** earlier chunks completed and merged*",
 	},
 	{
@@ -221,9 +215,7 @@ func TestBuildStatusWidgetComponentsTable(t *testing.T) {
 			assert.NotEmpty(t, container.Components)
 
 			fullText := extractTestComponentsText(comps)
-			if tc.expectBanner {
-				assert.Contains(t, fullText, tc.req.Banner)
-			} else if tc.req.Banner != "" {
+			if tc.req.Banner != "" {
 				assert.NotContains(t, fullText, tc.req.Banner)
 			}
 			if tc.expectSummary != "" {

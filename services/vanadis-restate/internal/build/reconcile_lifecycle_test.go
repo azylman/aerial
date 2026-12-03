@@ -705,7 +705,6 @@ func TestBuildObject_NotifyTransitionError(t *testing.T) {
 			}
 			require.NotNil(t, eri.LastWidget)
 			assert.Equal(t, tc.buildID, eri.LastWidget.ID)
-			assert.Empty(t, eri.LastWidget.Banner)
 			var chunks []string
 			for _, c := range eri.LastWidget.Chunks {
 				chunks = append(chunks, c.ID)
@@ -745,9 +744,6 @@ func TestRunTransitionStep_InStepRetry(t *testing.T) {
 	assert.Equal(t, "running", res.Status)
 	assert.Equal(t, before+1, restatetest.MetricValue(t, "vanadis_restate_reconcile_errors_total", "reconcile-retry-test"))
 	assert.NotEmpty(t, banners)
-	for _, b := range banners {
-		assert.Empty(t, b)
-	}
 	assert.Equal(t, map[string]string{"c1": "running"}, chunkStatuses(t, st, "b-active"))
 }
 

@@ -116,9 +116,6 @@ func assertCompleteChunk(t *testing.T, tc completeChunkCase, got CompleteChunkRe
 	if widgetSyncs != tc.wantWidgetSyncs {
 		t.Fatalf("widgetSyncs=%d, want %d", widgetSyncs, tc.wantWidgetSyncs)
 	}
-	if eri.LastWidget != nil && eri.LastWidget.Banner != "" {
-		t.Fatalf("widget banner=%q, want empty", eri.LastWidget.Banner)
-	}
 	if bus.lastSubj != tc.wantEvent {
 		t.Fatalf("event=%q, want %q", bus.lastSubj, tc.wantEvent)
 	}

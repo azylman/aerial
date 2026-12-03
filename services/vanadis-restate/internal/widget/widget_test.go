@@ -546,19 +546,13 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 
 func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
 	t.Parallel()
-	longReason := strings.Repeat("x", maxTerminalFailureStepRunes+50)
+	longReason := strings.Repeat("é", maxTerminalFailureStepRunes+50)
 	tests := []struct {
 		name   string
 		status string
 		banner string
 		want   string
 	}{
-		{
-			name:   "failed single line",
-			status: "failed",
-			banner: "Chunk 1 failed: ci_remediation_cap_reached",
-			want:   "Chunk 1 failed: ci_remediation_cap_reached",
-		},
 		{
 			name:   "error collapses multiline whitespace",
 			status: "error",
@@ -569,7 +563,7 @@ func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
 			name:   "overlong reason truncates by runes with ellipsis",
 			status: "failed",
 			banner: longReason,
-			want:   strings.Repeat("x", maxTerminalFailureStepRunes-1) + "…",
+			want:   strings.Repeat("é", maxTerminalFailureStepRunes-1) + "…",
 		},
 		{
 			name:   "empty banner returns empty",

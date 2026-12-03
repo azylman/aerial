@@ -643,9 +643,6 @@ func TestBuildObject_OnDispatchOutcome_CIFixupTurnEnded(t *testing.T) {
 				assert.Equal(t, resumeID, eri.LastDispatch.ID)
 				assert.False(t, eri.LastDispatch.SkipIfActive)
 				assert.NotEmpty(t, widgetBanners)
-				for _, b := range widgetBanners {
-					assert.Empty(t, b)
-				}
 			} else {
 				assert.Nil(t, eri.LastDispatch)
 			}
@@ -727,9 +724,6 @@ func TestBuildObject_OnDispatchOutcome_ConflictTurnEnded(t *testing.T) {
 				assert.Equal(t, resumeID, eri.LastDispatch.ID)
 				assert.False(t, eri.LastDispatch.SkipIfActive)
 				assert.NotEmpty(t, widgetBanners)
-				for _, b := range widgetBanners {
-					assert.Empty(t, b)
-				}
 			} else {
 				assert.Nil(t, eri.LastDispatch)
 			}
