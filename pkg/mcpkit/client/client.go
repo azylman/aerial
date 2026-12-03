@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -13,7 +12,10 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.client"
 
 // ClientOption configures a Client constructed by NewClient.
 type ClientOption func(*Client)
@@ -114,7 +116,7 @@ func (c *Client) session(ctx context.Context) (*mcp.ClientSession, error) {
 	transport := &mcp.StreamableClientTransport{Endpoint: c.endpoint, HTTPClient: c.httpClient, MaxRetries: -1, DisableStandaloneSSE: true}
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
-		return nil, fmt.Errorf("session init failed: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "session init failed")
 	}
 	c.cached = session
 	return session, nil
@@ -161,7 +163,7 @@ func (c *Client) listTools(ctx context.Context) ([]*mcp.Tool, error) {
 	var tools []*mcp.Tool
 	for tool, iterErr := range session.Tools(ctx, nil) {
 		if iterErr != nil {
-			listErr := fmt.Errorf("failed to list tools: %w", iterErr)
+			listErr := oops.In(errDomain).Wrapf(iterErr, "failed to list tools")
 			if isCallerCancel(ctx, iterErr) {
 				return nil, listErr
 			}
@@ -211,7 +213,7 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 	}
 	res, err := session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
-		callErr := fmt.Errorf("failed to call tool %s: %w", tool, err)
+		callErr := oops.In(errDomain).With("tool", tool).Wrapf(err, "failed to call tool %s", tool)
 		if isCallerCancel(ctx, err) {
 			return "", callErr
 		}
@@ -231,7 +233,7 @@ func (c *Client) callTool(ctx context.Context, tool string, args map[string]any)
 	}
 	text := strings.Join(parts, "\n")
 	if res.IsError {
-		return "", fmt.Errorf("tool returned error: %s", text)
+		return "", oops.In(errDomain).Errorf("tool returned error: %s", text)
 	}
 	return text, nil
 }

@@ -13,10 +13,13 @@ import (
 	"os"
 	"strings"
 
+	"github.com/samber/oops"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.uber.org/goleak"
 )
+
+const errDomain = "pkg.hermetictest"
 
 // reservedPorts are the ports live Aerial daemons listen on; a test dialing one
 // on loopback would talk to a real process on a dev host or pod.
@@ -35,14 +38,14 @@ type Transport struct {
 // RoundTrip implements http.RoundTripper.
 func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req == nil || req.URL == nil {
-		return nil, errors.New("hermetic test guard: nil request or URL")
+		return nil, oops.In(errDomain).New("hermetic test guard: nil request or URL")
 	}
 	host := req.URL.Hostname()
 	if host != "127.0.0.1" && host != "::1" && host != "localhost" {
-		return nil, fmt.Errorf("hermetic test guard: blocked non-loopback HTTP call to %s", req.URL.Host)
+		return nil, oops.In(errDomain).Errorf("hermetic test guard: blocked non-loopback HTTP call to %s", req.URL.Host)
 	}
 	if port := req.URL.Port(); reservedPorts[port] {
-		return nil, fmt.Errorf("hermetic test guard: blocked dial to live daemon port %s on %s", port, host)
+		return nil, oops.In(errDomain).Errorf("hermetic test guard: blocked dial to live daemon port %s on %s", port, host)
 	}
 	return t.base().RoundTrip(req)
 }
