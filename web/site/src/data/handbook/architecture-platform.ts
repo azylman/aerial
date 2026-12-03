@@ -15,18 +15,15 @@ export const ARCHITECTURE_PLATFORM_PAGES: readonly HandbookPage[] = [
           'The open-source engine repository (`azylman/aerial`) holds Go services, shared libraries, base rules, built-in skills, and cluster manifests. Every file in `azylman/aerial` stays domain-agnostic and free of personal data.',
           'The private configuration repository (`aerial-config`) holds `config.yaml`, persona rules, channel instructions, custom skills, and environment overlays. Flux CD and `git-sync` reconcile both repositories into the cluster.',
         ],
+        diagram: {
+          id: 'two-repo-gitops',
+          caption:
+            'Two-repository GitOps flow from `azylman/aerial` and `aerial-config` through Flux CD and `git-sync` into cluster workloads.',
+        },
         bullets: [
           'Store reusable service code, schemas, and base manifests in `azylman/aerial`.',
           'Store user settings, persona overrides, and private overlays in `aerial-config`.',
           'Keep secrets out of both repositories by syncing credentials through Infisical and External Secrets Operator.',
-        ],
-        codeSnippets: [
-          {
-            language: 'text',
-            caption: 'Repository ownership split across the cluster',
-            code: `azylman/aerial/        # Generic engine services, pkg/, rules/, k8s/
-aerial-config/         # Private config.yaml, rules/, channels/, custom-skills/, k8s/`,
-          },
         ],
       },
       {
@@ -51,11 +48,21 @@ aerial-config/         # Private config.yaml, rules/, channels/, custom-skills/,
           'Channel instructions in `aerial-config/channels/` take top priority for active Discord channels and threads. User rules in `aerial-config/rules/` override base engine rules in `azylman/aerial/rules/`.',
           'Custom skills in `aerial-config/custom-skills/` shadow built-in skills that share the same name. This hierarchy lets operators customize behavior without forking the engine repository.',
         ],
-        bullets: [
-          '1. Channel instructions (`aerial-config/channels/<channel>.md`) govern the active channel or thread.',
-          '2. Engine-specific Discord rules (`aerial-config/rules/discord/<engine>/` and `azylman/aerial/rules/discord/<engine>/`) supersede generic defaults in shared `rules/discord/`.',
-          '3. User persona and identity rules (`aerial-config/rules/`) override base system rules.',
-          '4. Base system rules (`azylman/aerial/rules/`) enforce core platform invariants.',
+        tables: [
+          {
+            caption: 'Instruction and skill precedence from highest to lowest',
+            headers: ['Priority', 'Scope', 'Source Path'],
+            rows: [
+              ['1 (Highest)', 'Channel instructions', '`aerial-config/channels/<channel>.md`'],
+              [
+                '2',
+                'Engine-specific Discord rules',
+                '`aerial-config/rules/discord/<engine>/` and `azylman/aerial/rules/discord/<engine>/`',
+              ],
+              ['3', 'User persona and identity rules', '`aerial-config/rules/`'],
+              ['4 (Base)', 'Core platform invariants', '`azylman/aerial/rules/`'],
+            ],
+          },
         ],
       },
     ],
@@ -100,6 +107,11 @@ aerial-config/         # Private config.yaml, rules/, channels/, custom-skills/,
           'NGINX Gateway Fabric manages two `Gateway` resources in `k8s/gateways-and-networkpolicies.yaml`: `lan-gateway` and `edge-gateway`. Both `NginxProxy` resources configure an OpenTelemetry exporter, and `ObservabilityPolicy/gateway-tracing` enables tracing on `aerial-lan-http-route` and `aerial-lan-http-redirect-route`. The manifests do not attach a tracing policy to `edge-gateway`.',
           '`lan-gateway` serves internal dashboards, documentation, and observability tools on the local network. `edge-gateway` exposes only authenticated webhook routes through a `ClusterIP` service behind the external tunnel.',
         ],
+        diagram: {
+          id: 'gateway-topology',
+          caption:
+            'Traffic isolation between `edge-gateway` webhook ingress, `lan-gateway` operator UIs, and `CoreDNS` `.aerial` service discovery.',
+        },
         codeSnippets: [
           {
             language: 'yaml',
@@ -226,6 +238,11 @@ rewrite stop {
           'The Restate operator runs a `RestateCluster` in the `restate-green` namespace. Durable execution services register Restate workflows and virtual objects to track threads, dispatches, schedules, memory pipelines, and build DAGs.',
           'When a worker pod restarts mid-execution, Restate replays completed journaled steps and resumes from the last unfinished side effect. Virtual objects serialize concurrent updates per key without external distributed locks.',
         ],
+        diagram: {
+          id: 'restate-nats-flow',
+          caption:
+            'Durable execution flow linking stateless ingress, Restate virtual objects, NATS JetStream, and PostgreSQL 19.',
+        },
         callout: {
           type: 'tip',
           title: 'Separate State Roles Clearly',
@@ -273,6 +290,19 @@ rewrite stop {
         paragraphs: [
           'Services publish and consume messages through the shared `pkg/pubsub` package. Startup reconciliation provisions four core streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, and `AERIAL_TRANSCRIPTS`. `pkg/pubsub/contracts.go` also declares `VISION_JOBS` as a stream name, though `EnsureCoreStreams` does not provision it.',
           'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, snooze, or terminate messages through the `pubsub.Message` interface.',
+        ],
+        tables: [
+          {
+            caption: 'Core JetStream streams declared in pkg/pubsub/contracts.go',
+            headers: ['Stream Name', 'Provisioned at Startup', 'Primary Role'],
+            rows: [
+              ['`AERIAL_EVENTS`', 'Yes (`EnsureCoreStreams`)', 'Domain lifecycle facts such as turn and pull request events.'],
+              ['`AERIAL_JOBS`', 'Yes (`EnsureCoreStreams`)', 'Asynchronous background work-queue jobs.'],
+              ['`AERIAL_COALESCED`', 'Yes (`EnsureCoreStreams`)', 'Coalesced event batches awaiting downstream processing.'],
+              ['`AERIAL_TRANSCRIPTS`', 'Yes (`EnsureCoreStreams`)', 'Agent execution step and transcript ingestion events.'],
+              ['`VISION_JOBS`', 'Declared only', 'Camera vision processing jobs declared in `pkg/pubsub/contracts.go`.'],
+            ],
+          },
         ],
         codeSnippets: [
           {
