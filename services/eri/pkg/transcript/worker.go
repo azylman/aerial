@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/eri/pkg/enginefmt"
 )
 
@@ -928,7 +930,7 @@ func scanSessionTranscriptFile(transcriptPath string, stats *SyncStats) (transcr
 
 	f, err := os.Open(transcriptPath)
 	if err != nil {
-		return st, fmt.Errorf("open transcript: %w", err)
+		return st, oops.In(errDomain).Wrapf(err, "open transcript")
 	}
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {

@@ -3,11 +3,12 @@ package transcript
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
@@ -48,19 +49,19 @@ func (c *IndexerClient) Watermark(ctx context.Context, stack, sessionID string) 
 		"&session_id=" + url.QueryEscape(strings.TrimSpace(sessionID))
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
 	if err != nil {
-		return -1, fmt.Errorf("build indexer watermark request: %w", err)
+		return -1, oops.In(errDomain).Wrapf(err, "build indexer watermark request")
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return -1, fmt.Errorf("fetch indexer watermark: %w", err)
+		return -1, oops.In(errDomain).Wrapf(err, "fetch indexer watermark")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return -1, fmt.Errorf("indexer watermark status %d", resp.StatusCode)
+		return -1, oops.In(errDomain).Errorf("indexer watermark status %d", resp.StatusCode)
 	}
 	var out watermarkResponse
 	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return -1, fmt.Errorf("decode indexer watermark: %w", err)
+		return -1, oops.In(errDomain).Wrapf(err, "decode indexer watermark")
 	}
 	return out.LastIndexedStep, nil
 }

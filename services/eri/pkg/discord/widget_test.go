@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
 )
 
 type extractComponentsTestCase struct {
@@ -228,9 +229,7 @@ func TestExtractMessageComponentsText(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ExtractMessageComponentsText(tc.components)
-			if got != tc.want {
-				t.Errorf("ExtractMessageComponentsText() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ExtractMessageComponentsText()")
 		})
 	}
 }

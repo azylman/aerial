@@ -8,12 +8,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -151,9 +154,7 @@ func seedStatusFixtures(t testing.TB, store *db.SQLStore, active bool) {
 	t.Helper()
 	ctx, now := context.Background(), time.Now().UTC()
 	if active {
-		if err := store.InsertMessage(ctx, db.Message{ID: "task-12345", Status: db.StatusProcessing, CreatedAt: now.Add(-45 * time.Second)}); err != nil {
-			t.Fatalf("seed active message: %v", err)
-		}
+		require.NoError(t, store.InsertMessage(ctx, db.Message{ID: "task-12345", Status: db.StatusProcessing, CreatedAt: now.Add(-45 * time.Second)}), "seed active message")
 	}
 }
 
@@ -163,9 +164,9 @@ func TestCommandDefinitions(t *testing.T) {
 	t.Parallel()
 	seen := make(map[string]bool)
 	for _, c := range CommandDefinitions() {
-		if c.Name == "" || c.Description == "" || seen[c.Name] {
-			t.Errorf("command %q: want a unique non-empty name and a description (got %q)", c.Name, c.Description)
-		}
+		assert.NotEmpty(t, c.Name, "command %q: want a non-empty name", c.Name)
+		assert.NotEmpty(t, c.Description, "command %q: want a description", c.Name)
+		assert.False(t, seen[c.Name], "command %q: want a unique name", c.Name)
 		seen[c.Name] = true
 	}
 }
@@ -194,9 +195,7 @@ func TestGetBoolOption(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := getBoolOption(helperSampleOpts, tc.key, tc.def); got != tc.want {
-				t.Errorf("getBoolOption(%s) = %v, want %v", tc.key, got, tc.want)
-			}
+			assert.Equal(t, tc.want, getBoolOption(helperSampleOpts, tc.key, tc.def), "getBoolOption(%s)", tc.key)
 		})
 	}
 }
@@ -215,9 +214,7 @@ func TestGetStringOption(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := getStringOption(helperSampleOpts, tc.key, tc.def); got != tc.want {
-				t.Errorf("getStringOption(%s) = %q, want %q", tc.key, got, tc.want)
-			}
+			assert.Equal(t, tc.want, getStringOption(helperSampleOpts, tc.key, tc.def), "getStringOption(%s)", tc.key)
 		})
 	}
 }
@@ -242,9 +239,7 @@ func TestGetChannelOption(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := getChannelOption(tc.options, tc.key, "fallback"); got != tc.want {
-				t.Errorf("getChannelOption(%s) = %q, want %q", tc.key, got, tc.want)
-			}
+			assert.Equal(t, tc.want, getChannelOption(tc.options, tc.key, "fallback"), "getChannelOption(%s)", tc.key)
 		})
 	}
 }
@@ -262,9 +257,7 @@ func TestHasOption(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := hasOption(helperSampleOpts, tc.key); got != tc.want {
-				t.Errorf("hasOption(%s) = %v, want %v", tc.key, got, tc.want)
-			}
+			assert.Equal(t, tc.want, hasOption(helperSampleOpts, tc.key), "hasOption(%s)", tc.key)
 		})
 	}
 }
@@ -283,9 +276,7 @@ func TestTruncateRunes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := truncateRunes(tc.in, tc.max); got != tc.want {
-				t.Errorf("truncateRunes(%q, %d) = %q, want %q", tc.in, tc.max, got, tc.want)
-			}
+			assert.Equal(t, tc.want, truncateRunes(tc.in, tc.max), "truncateRunes(%q, %d)", tc.in, tc.max)
 		})
 	}
 }
@@ -306,9 +297,7 @@ func TestFormatRelativeDuration(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := formatRelativeDuration(tc.in); got != tc.want {
-				t.Errorf("formatRelativeDuration(%v) = %q, want %q", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, formatRelativeDuration(tc.in), "formatRelativeDuration(%v)", tc.in)
 		})
 	}
 }
@@ -328,9 +317,7 @@ func TestFormatRelativeTime(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := formatRelativeTime(tc.in); got != tc.want {
-				t.Errorf("formatRelativeTime(%v) = %q, want %q", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, formatRelativeTime(tc.in), "formatRelativeTime(%v)", tc.in)
 		})
 	}
 }
@@ -382,23 +369,17 @@ func TestRouter_AuthAndDispatch(t *testing.T) {
 					poolCalled = true
 					return mockPool
 				}
-				if got := router.getConfig(); got != cfg || !cfgCalled {
-					t.Fatalf("expected getConfig to invoke ConfigProvider")
-				}
-				if got := router.getPool(); got != mockPool || !poolCalled {
-					t.Fatalf("expected getPool to invoke PoolProvider")
-				}
+				require.Same(t, cfg, router.getConfig(), "expected getConfig to invoke ConfigProvider")
+				require.True(t, cfgCalled, "expected getConfig to invoke ConfigProvider")
+				require.Same(t, mockPool, router.getPool(), "expected getPool to invoke PoolProvider")
+				require.True(t, poolCalled, "expected getPool to invoke PoolProvider")
 			}
 			router.Handle(t.Context(), session, tc.interaction)
 
 			reqs := transport.Requests()
-			if len(reqs) != tc.wantRequests {
-				t.Fatalf("expected %d requests, got %d", tc.wantRequests, len(reqs))
-			}
+			require.Len(t, reqs, tc.wantRequests)
 			if tc.wantSubstr != "" && len(reqs) > 0 {
-				if !strings.Contains(string(reqs[0].Body), tc.wantSubstr) {
-					t.Errorf("expected response to contain %q, got: %s", tc.wantSubstr, string(reqs[0].Body))
-				}
+				assert.Contains(t, string(reqs[0].Body), tc.wantSubstr, "expected response to contain %q, got: %s", tc.wantSubstr, string(reqs[0].Body))
 			}
 		})
 	}
@@ -500,14 +481,10 @@ func runHandleStatusCase(t *testing.T, tc statusTestCase, memSrvURL string) {
 	router.Handle(t.Context(), session, mkCmd("int-status", "chan-1", "admin-123", "status"))
 
 	reqs := transport.Requests()
-	if len(reqs) != 1 {
-		t.Fatalf("expected 1 request, got %d", len(reqs))
-	}
+	require.Len(t, reqs, 1)
 	body := string(reqs[0].Body)
 	for _, want := range tc.wantSubstrs {
-		if !strings.Contains(body, want) {
-			t.Errorf("expected response to contain %q, got: %s", want, body)
-		}
+		assert.Contains(t, body, want, "expected response to contain %q, got: %s", want, body)
 	}
 }
 
@@ -576,19 +553,13 @@ func TestRouter_HandleQuota(t *testing.T) {
 			}
 			router.Handle(t.Context(), session, mkCmd("int-quota", "chan-1", "admin-123", "quota"))
 			reqs := transport.Requests()
-			if len(reqs) != 1 {
-				t.Fatalf("expected 1 request, got %d", len(reqs))
-			}
+			require.Len(t, reqs, 1)
 			body := string(reqs[0].Body)
 			for _, absent := range tc.absentSubstrs {
-				if strings.Contains(body, absent) {
-					t.Errorf("unexpected %q in %s", absent, body)
-				}
+				assert.NotContains(t, body, absent, "unexpected %q in %s", absent, body)
 			}
 			for _, want := range tc.wantSubstrs {
-				if !strings.Contains(body, want) {
-					t.Errorf("expected response to contain %q, got: %s", want, body)
-				}
+				assert.Contains(t, body, want, "expected response to contain %q, got: %s", want, body)
 			}
 		})
 	}
@@ -664,27 +635,22 @@ func interruptProvider(fake *fakeTurnCanceller, noProvider, providerNil bool) Tu
 func assertInterruptResponses(t *testing.T, reqs []capturedRequest, wantDeferred bool, wantContent string) {
 	t.Helper()
 	if !wantDeferred {
-		if len(reqs) != 1 || !strings.Contains(string(reqs[0].Body), wantContent) {
-			t.Fatalf("expected one response containing %q, got %+v", wantContent, reqs)
-		}
+		require.Len(t, reqs, 1, "expected one response containing %q", wantContent)
+		require.Contains(t, string(reqs[0].Body), wantContent, "expected one response containing %q", wantContent)
 		return
 	}
-	if len(reqs) != 2 {
-		t.Fatalf("expected deferred response plus edit, got %d requests", len(reqs))
-	}
+	require.Len(t, reqs, 2)
 	var deferred discordgo.InteractionResponse
-	if err := json.Unmarshal(reqs[0].Body, &deferred); err != nil {
-		t.Fatalf("decode deferred response: %v", err)
-	}
-	if deferred.Type != discordgo.InteractionResponseDeferredChannelMessageWithSource || deferred.Data == nil || deferred.Data.Flags != discordgo.MessageFlagsEphemeral {
-		t.Errorf("expected deferred ephemeral response, got %s", reqs[0].Body)
+	require.NoError(t, json.Unmarshal(reqs[0].Body, &deferred), "decode deferred response")
+	assert.Equal(t, discordgo.InteractionResponseDeferredChannelMessageWithSource, deferred.Type, "expected deferred ephemeral response, got %s", reqs[0].Body)
+	if assert.NotNil(t, deferred.Data, "expected deferred ephemeral response, got %s", reqs[0].Body) {
+		assert.Equal(t, discordgo.MessageFlagsEphemeral, deferred.Data.Flags, "expected deferred ephemeral response, got %s", reqs[0].Body)
 	}
 	var edit discordgo.WebhookEdit
-	if err := json.Unmarshal(reqs[1].Body, &edit); err != nil {
-		t.Fatalf("decode edit: %v", err)
-	}
-	if reqs[1].Method != http.MethodPatch || edit.Content == nil || *edit.Content != wantContent {
-		t.Errorf("expected PATCH edit %q, got %s %s", wantContent, reqs[1].Method, reqs[1].Body)
+	require.NoError(t, json.Unmarshal(reqs[1].Body, &edit), "decode edit")
+	assert.Equal(t, http.MethodPatch, reqs[1].Method, "expected PATCH edit %q, got %s", wantContent, reqs[1].Body)
+	if assert.NotNil(t, edit.Content, "expected PATCH edit %q, got %s", wantContent, reqs[1].Body) {
+		assert.Equal(t, wantContent, *edit.Content, "expected PATCH edit content")
 	}
 }
 
@@ -692,13 +658,10 @@ func assertCancelCalls(t *testing.T, fake *fakeTurnCanceller, wantCalls int, wan
 	t.Helper()
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.threadIDs) != wantCalls {
-		t.Fatalf("expected %d cancel calls, got %d", wantCalls, len(fake.threadIDs))
-	}
+	require.Len(t, fake.threadIDs, wantCalls)
 	for idx := range fake.threadIDs {
-		if fake.threadIDs[idx] != wantThreadID || fake.reasons[idx] != wantReason {
-			t.Errorf("cancel call %d: got thread %q reason %q", idx, fake.threadIDs[idx], fake.reasons[idx])
-		}
+		assert.Equal(t, wantThreadID, fake.threadIDs[idx], "cancel call %d: thread", idx)
+		assert.Equal(t, wantReason, fake.reasons[idx], "cancel call %d: reason", idx)
 	}
 }
 
@@ -736,11 +699,11 @@ func handleDeployProgressTest(t *testing.T, router *Router, session *discordgo.S
 		return "sha", nil
 	}
 	router.trackDeployProgress(t.Context(), session, interaction, tc.testMutateKey, "chan-1", tc.testMutateVal)
-	if tc.testMutateKey == "mode" && captured.Mode != tc.testMutateVal {
-		t.Errorf("expected Mode %q, got %q", tc.testMutateVal, captured.Mode)
+	if tc.testMutateKey == "mode" {
+		assert.Equal(t, tc.testMutateVal, captured.Mode, "Mode")
 	}
-	if tc.testMutateKey == "ignore_bots" && (captured.IgnoreBots == nil || !*captured.IgnoreBots) {
-		t.Errorf("expected IgnoreBots true")
+	if tc.testMutateKey == "ignore_bots" && assert.NotNil(t, captured.IgnoreBots, "expected IgnoreBots true") {
+		assert.True(t, *captured.IgnoreBots, "expected IgnoreBots true")
 	}
 }
 
@@ -765,27 +728,16 @@ func runConfigMutationCase(t *testing.T, tc configMutationTestCase) {
 
 	reqs := transport.Requests()
 	for _, want := range tc.wantSubstrs {
-		var found bool
-		for _, req := range reqs {
-			if strings.Contains(string(req.Body), want) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected request body to contain %q", want)
-		}
+		assert.True(t, slices.ContainsFunc(reqs, func(req capturedRequest) bool {
+			return strings.Contains(string(req.Body), want)
+		}), "expected request body to contain %q", want)
 	}
 
 	if tc.wantModeVal != "" {
-		if pol := cfg.ResolveChannelPolicy("chan-1", ""); pol.Mode != tc.wantModeVal {
-			t.Errorf("expected mode %q, got %q", tc.wantModeVal, pol.Mode)
-		}
+		assert.Equal(t, tc.wantModeVal, cfg.ResolveChannelPolicy("chan-1", "").Mode, "mode")
 	}
 	if tc.wantIgnoreBots != nil {
-		if pol := cfg.ResolveChannelPolicy("chan-2", ""); pol.IsBotIgnored() != *tc.wantIgnoreBots {
-			t.Errorf("expected ignore_bots %v, got %v", *tc.wantIgnoreBots, pol.IsBotIgnored())
-		}
+		assert.Equal(t, *tc.wantIgnoreBots, cfg.ResolveChannelPolicy("chan-2", "").IsBotIgnored(), "ignore_bots")
 	}
 }
 
@@ -862,15 +814,15 @@ func TestRegisterGuildCommands(t *testing.T) {
 			transport := &mockTransport{respCode: tc.httpStatus}
 			session := newSyncSession(transport, tc.nilSession, tc.bareSession, tc.noStateUser)
 			_, err := RegisterGuildCommands(session, tc.appID, tc.guildID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RegisterGuildCommands() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "RegisterGuildCommands()")
+			} else {
+				require.NoError(t, err, "RegisterGuildCommands()")
 			}
 			reqs := transport.Requests()
-			if len(reqs) != tc.wantRequests {
-				t.Fatalf("expected %d requests, got %d", tc.wantRequests, len(reqs))
-			}
-			if tc.wantMethod != "" && reqs[0].Method != tc.wantMethod {
-				t.Errorf("expected method %s, got %s", tc.wantMethod, reqs[0].Method)
+			require.Len(t, reqs, tc.wantRequests)
+			if tc.wantMethod != "" {
+				assert.Equal(t, tc.wantMethod, reqs[0].Method, "method")
 			}
 		})
 	}
@@ -896,21 +848,20 @@ func TestRegisterGuildCommandsOnce(t *testing.T) {
 			transport := &mockTransport{respCode: tc.httpStatus}
 			session := newMockDiscordSession(transport)
 			_, err := RegisterGuildCommandsOnce(session, "app-123", tc.guildID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RegisterGuildCommandsOnce() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "RegisterGuildCommandsOnce()")
+			} else {
+				require.NoError(t, err, "RegisterGuildCommandsOnce()")
 			}
 			for i, want := range tc.wantRequests {
 				if i == 2 {
 					ResetRegisteredGuilds()
 				}
 				if i > 0 {
-					if _, err := RegisterGuildCommandsOnce(session, "app-123", tc.guildID); err != nil {
-						t.Fatalf("call %d: RegisterGuildCommandsOnce() failed: %v", i+1, err)
-					}
+					_, err := RegisterGuildCommandsOnce(session, "app-123", tc.guildID)
+					require.NoError(t, err, "call %d: RegisterGuildCommandsOnce()", i+1)
 				}
-				if got := len(transport.Requests()); got != want {
-					t.Errorf("after call %d: %d requests, want %d", i+1, got, want)
-				}
+				assert.Len(t, transport.Requests(), want, "after call %d", i+1)
 			}
 		})
 	}

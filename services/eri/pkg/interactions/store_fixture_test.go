@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -13,9 +15,7 @@ import (
 func newTestDB(t testing.TB) *sql.DB {
 	t.Helper()
 	database, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = database.Close() })
 	return database
 }

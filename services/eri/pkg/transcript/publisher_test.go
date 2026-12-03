@@ -5,9 +5,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/transcriptwire"
 )
@@ -53,13 +55,9 @@ func publishedFirstSteps(batches []transcriptwire.TranscriptStepBatch) []int {
 func assertFirstStepsEqual(t *testing.T, got []transcriptwire.TranscriptStepBatch, want []int) {
 	t.Helper()
 	steps := publishedFirstSteps(got)
-	if len(steps) != len(want) {
-		t.Fatalf("published %v, want order %v", steps, want)
-	}
+	require.Len(t, steps, len(want))
 	for i := range steps {
-		if steps[i] != want[i] {
-			t.Fatalf("published %v, want order %v", steps, want)
-		}
+		require.Equal(t, want[i], steps[i], "published %v, want order %v", steps, want)
 	}
 }
 
@@ -97,12 +95,8 @@ func TestPublisher_EnqueueCoalesces(t *testing.T) {
 			gotCount := len(p.queues[tc.session])
 			gotSessions := len(p.order)
 			p.mu.Unlock()
-			if gotCount != tc.want {
-				t.Errorf("PendingCount(%q) = %d, want %d", tc.session, gotCount, tc.want)
-			}
-			if gotSessions != tc.sessions {
-				t.Errorf("PendingSessions len = %d, want %d", gotSessions, tc.sessions)
-			}
+			assert.Equal(t, tc.want, gotCount, "PendingCount(%q)", tc.session)
+			assert.Equal(t, tc.sessions, gotSessions, "PendingSessions len")
 		})
 	}
 }
@@ -136,16 +130,13 @@ func TestPublisher_DrainStrictOrderAndChainAbandon(t *testing.T) {
 			}
 			p.Enqueue(tc.batches...)
 			err := p.Drain(context.Background())
-			if tc.wantErr && err == nil {
-				t.Fatalf("expected error, got nil")
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
 			assertFirstStepsEqual(t, rec.published, tc.wantOrder)
-			if pending := countPending(p); pending != tc.wantPending {
-				t.Errorf("pending = %d, want %d", pending, tc.wantPending)
-			}
+			assert.Equal(t, tc.wantPending, countPending(p), "pending")
 		})
 	}
 }
@@ -173,19 +164,13 @@ func TestPublisher_DrainEnqueueDuringDrainKeepsSingleOrderEntry(t *testing.T) {
 	<-started
 	p.Enqueue(testBatch("s1", 1, 1, true))
 	close(release)
-	if err := <-done; err == nil {
-		t.Fatalf("expected Drain error from s1 failure, got nil")
-	}
+	require.Error(t, <-done, "expected Drain error from s1 failure")
 	p.mu.Lock()
 	gotSessions := append([]string(nil), p.order...)
 	gotCount := len(p.queues["s1"])
 	p.mu.Unlock()
-	if len(gotSessions) != 1 || gotSessions[0] != "s1" {
-		t.Errorf("PendingSessions = %q, want exactly [s1]", gotSessions)
-	}
-	if gotCount != 1 {
-		t.Errorf("PendingCount(s1) = %d, want 1", gotCount)
-	}
+	assert.Equal(t, []string{"s1"}, gotSessions, "PendingSessions")
+	assert.Equal(t, 1, gotCount, "PendingCount(s1)")
 }
 
 // TestPublisher_DrainFailureKeepsBatchesEnqueuedDuringFlight covers an Enqueue
@@ -214,22 +199,14 @@ func TestPublisher_DrainFailureKeepsBatchesEnqueuedDuringFlight(t *testing.T) {
 	<-started
 	p.Enqueue(testBatch("s1", 1, 1, true))
 	close(release)
-	if err := <-done; err == nil {
-		t.Fatalf("expected Drain error from s1 failure, got nil")
-	}
+	require.Error(t, <-done, "expected Drain error from s1 failure")
 	p.mu.Lock()
 	gotSessions := append([]string(nil), p.order...)
 	gotCount := len(p.queues["s1"])
 	p.mu.Unlock()
-	if len(gotSessions) != 1 || gotSessions[0] != "s1" {
-		t.Fatalf("PendingSessions = %q, want exactly [s1]", gotSessions)
-	}
-	if gotCount != 1 {
-		t.Fatalf("PendingCount(s1) = %d, want 1", gotCount)
-	}
-	if err := p.Drain(context.Background()); err != nil {
-		t.Fatalf("second Drain failed: %v", err)
-	}
+	require.Equal(t, []string{"s1"}, gotSessions, "PendingSessions")
+	require.Equal(t, 1, gotCount, "PendingCount(s1)")
+	require.NoError(t, p.Drain(context.Background()), "second Drain failed")
 	assertEnvelopesEqual(t, published, []publishedEnvelope{{first: 1, last: 1, final: true}})
 }
 
@@ -253,13 +230,9 @@ func publishedEnvelopes(batches []transcriptwire.TranscriptStepBatch) []publishe
 func assertEnvelopesEqual(t *testing.T, got []transcriptwire.TranscriptStepBatch, want []publishedEnvelope) {
 	t.Helper()
 	envelopes := publishedEnvelopes(got)
-	if len(envelopes) != len(want) {
-		t.Fatalf("published envelopes %v, want %v", envelopes, want)
-	}
+	require.Len(t, envelopes, len(want))
 	for i := range envelopes {
-		if envelopes[i] != want[i] {
-			t.Fatalf("published envelopes %v, want %v", envelopes, want)
-		}
+		require.Equal(t, want[i], envelopes[i], "published envelopes %v, want %v", envelopes, want)
 	}
 }
 
@@ -267,18 +240,14 @@ func TestPublisher_BuildSessionBatches(t *testing.T) {
 	t.Parallel()
 	brainDir := t.TempDir()
 	sessDir := filepath.Join(brainDir, "sess-1")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("mkdir sessDir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "mkdir sessDir")
 	transcriptContent := `{"step_index":0,"type":"USER_INPUT","content":"Hello world"}
 {"step_index":1,"type":"PLANNER_RESPONSE","tool_name":"bash","content":"echo hi"}
 {"step_index":2,"type":"TOOL","tool_name":"bash","content":"hi"}
 {"step_index":3,"type":"PLANNER_RESPONSE","tool_name":"custom","tool_calls":[{"name":"custom","args":{"q":"test"}}]}
 {"step_index":4,"type":"TOOL","tool_name":"trivial","content":"   "}
 `
-	if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(transcriptContent), 0o644); err != nil {
-		t.Fatalf("write transcript: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(transcriptContent), 0o644), "write transcript")
 
 	tests := []struct {
 		name         string
@@ -353,29 +322,15 @@ func TestPublisher_BuildSessionBatches(t *testing.T) {
 			p := NewPublisher("aerial", nil)
 			batches, err := p.BuildSessionBatches(tc.params)
 			if tc.wantErrSub != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("BuildSessionBatches() err = %v, want substring %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub, "BuildSessionBatches()")
 				return
 			}
-			if err != nil {
-				t.Fatalf("BuildSessionBatches() unexpected err = %v", err)
-			}
-			if len(batches) != tc.wantBatches {
-				t.Fatalf("batches len = %d, want %d", len(batches), tc.wantBatches)
-			}
-			if batches[0].Reset != tc.wantReset {
-				t.Errorf("batch Reset = %v, want %v", batches[0].Reset, tc.wantReset)
-			}
-			if batches[0].BaseStep != tc.wantBaseStep {
-				t.Errorf("batch BaseStep = %d, want %d", batches[0].BaseStep, tc.wantBaseStep)
-			}
-			if batches[0].FirstStep != tc.wantFirst {
-				t.Errorf("batch FirstStep = %d, want %d", batches[0].FirstStep, tc.wantFirst)
-			}
-			if batches[0].LastStep != tc.wantLast {
-				t.Errorf("batch LastStep = %d, want %d", batches[0].LastStep, tc.wantLast)
-			}
+			require.NoError(t, err, "BuildSessionBatches() unexpected err")
+			require.Len(t, batches, tc.wantBatches, "batches len")
+			assert.Equal(t, tc.wantReset, batches[0].Reset, "batch Reset")
+			assert.Equal(t, tc.wantBaseStep, batches[0].BaseStep, "batch BaseStep")
+			assert.Equal(t, tc.wantFirst, batches[0].FirstStep, "batch FirstStep")
+			assert.Equal(t, tc.wantLast, batches[0].LastStep, "batch LastStep")
 		})
 	}
 }
@@ -399,26 +354,14 @@ func setupVoiceRuntimeTestDirs(t *testing.T) string {
 	ephClaudeDir := filepath.Join(dataDir, "runtimes", "ephemeral", ".claude", "projects", "proj-eph")
 
 	for _, d := range []string{brainDir, voiceAgyDir, voiceClaudeDir, voiceCodexDir, voiceMuseDir, ephClaudeDir} {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatalf("MkdirAll(%s): %v", d, err)
-		}
+		require.NoError(t, os.MkdirAll(d, 0o755), "MkdirAll(%s)", d)
 	}
 
-	if err := os.WriteFile(filepath.Join(voiceAgyDir, "transcript.jsonl"), []byte(`{"step_index":0,"type":"USER_INPUT","content":"Voice agy"}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(voiceClaudeDir, "s-voice-claude.jsonl"), []byte(`{"type":"user","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Voice claude"}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(voiceCodexDir, "rollout-s-voice-codex.jsonl"), []byte(`{"type":"session_meta","payload":{"id":"s-voice-codex"}}`+"\n"+`{"type":"response_item","timestamp":"2026-11-25T10:00:01Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Voice codex"}]}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(voiceMuseDir, "s-voice-muse.jsonl"), []byte(`{"recorded_at":1000,"payload_type":"message","payload":{"role":"user","content":"Voice muse"}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(ephClaudeDir, "s-eph-claude.jsonl"), []byte(`{"type":"user","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Ephemeral claude"}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(voiceAgyDir, "transcript.jsonl"), []byte(`{"step_index":0,"type":"USER_INPUT","content":"Voice agy"}`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(voiceClaudeDir, "s-voice-claude.jsonl"), []byte(`{"type":"user","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Voice claude"}}`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(voiceCodexDir, "rollout-s-voice-codex.jsonl"), []byte(`{"type":"session_meta","payload":{"id":"s-voice-codex"}}`+"\n"+`{"type":"response_item","timestamp":"2026-11-25T10:00:01Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Voice codex"}]}}`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(voiceMuseDir, "s-voice-muse.jsonl"), []byte(`{"recorded_at":1000,"payload_type":"message","payload":{"role":"user","content":"Voice muse"}}`+"\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(ephClaudeDir, "s-eph-claude.jsonl"), []byte(`{"type":"user","timestamp":"2026-11-25T10:00:00Z","message":{"role":"user","content":"Ephemeral claude"}}`+"\n"), 0o644))
 	return brainDir
 }
 
@@ -431,20 +374,12 @@ func runVoiceRuntimeBatchCase(t *testing.T, brainDir string, tc voiceRuntimeBatc
 		Watermark: -1,
 	})
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("BuildSessionBatches() err = %v, want substring %q", err, tc.wantErrSub)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub, "BuildSessionBatches()")
 		return
 	}
-	if err != nil {
-		t.Fatalf("BuildSessionBatches() err = %v", err)
-	}
-	if len(batches) == 0 {
-		t.Fatalf("expected at least 1 batch, got 0")
-	}
-	if batches[0].Engine != tc.wantEngine {
-		t.Errorf("batch Engine = %q, want %q", batches[0].Engine, tc.wantEngine)
-	}
+	require.NoError(t, err, "BuildSessionBatches() err")
+	require.NotEmpty(t, batches, "expected at least 1 batch")
+	assert.Equal(t, tc.wantEngine, batches[0].Engine, "batch Engine")
 }
 
 func TestPublisher_BuildSessionBatches_VoiceRuntimeEngines(t *testing.T) {

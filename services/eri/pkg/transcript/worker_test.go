@@ -2,12 +2,13 @@ package transcript
 
 import (
 	"encoding/json"
-	"maps"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestParseTranscriptTimestamp(t *testing.T) {
@@ -25,9 +26,7 @@ func TestParseTranscriptTimestamp(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parseTranscriptTimestamp(tc.rawTime, fallback)
-			if !got.Equal(tc.wantTime) {
-				t.Fatalf("parseTranscriptTimestamp(%q) = %v, want %v", tc.rawTime, got, tc.wantTime)
-			}
+			require.True(t, got.Equal(tc.wantTime), "parseTranscriptTimestamp(%q) = %v, want %v", tc.rawTime, got, tc.wantTime)
 		})
 	}
 }
@@ -44,9 +43,7 @@ func TestExtractClaudeBlockText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := extractClaudeBlockText(json.RawMessage(tc.raw))
-			if got != tc.wantStr {
-				t.Fatalf("extractClaudeBlockText(%q) = %q, want %q", tc.raw, got, tc.wantStr)
-			}
+			require.Equal(t, tc.wantStr, got, "extractClaudeBlockText(%q)", tc.raw)
 		})
 	}
 }
@@ -75,25 +72,19 @@ func TestFindTranscriptFile_PathResolution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tmp := t.TempDir()
 			brainDir := filepath.Join(tmp, "root", "sub1", "sub2", "brain")
-			if err := os.MkdirAll(brainDir, 0o755); err != nil {
-				t.Fatalf("MkdirAll(brainDir): %v", err)
-			}
+			require.NoError(t, os.MkdirAll(brainDir, 0o755), "MkdirAll(brainDir)")
 
 			if tc.relPath != "" {
 				fullPath := filepath.Join(brainDir, tc.relPath)
-				if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
-					t.Fatalf("MkdirAll: %v", err)
-				}
-				if err := os.WriteFile(fullPath, []byte("content"), 0o644); err != nil {
-					t.Fatalf("WriteFile: %v", err)
-				}
+				require.NoError(t, os.MkdirAll(filepath.Dir(fullPath), 0o755), "MkdirAll")
+				require.NoError(t, os.WriteFile(fullPath, []byte("content"), 0o644), "WriteFile")
 			}
 
 			got := FindTranscriptFile(brainDir, tc.sessionID)
-			if tc.wantFound && got == "" {
-				t.Fatalf("expected to find transcript file for %q", tc.sessionID)
-			} else if !tc.wantFound && got != "" {
-				t.Fatalf("expected not to find transcript file, got %q", got)
+			if tc.wantFound {
+				require.NotEmpty(t, got, "expected to find transcript file for %q", tc.sessionID)
+			} else {
+				require.Empty(t, got, "expected not to find transcript file")
 			}
 		})
 	}
@@ -113,9 +104,7 @@ func TestFindTranscriptFile_VoiceAndPlainRoots(t *testing.T) {
 
 	dirs := []string{plainBrain, voiceAgyDir, voiceClaudeDir, voiceCodexDir, voiceMuseDir, ephClaudeDir}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.MkdirAll(d, 0o755))
 	}
 
 	files := map[string]string{
@@ -126,9 +115,7 @@ func TestFindTranscriptFile_VoiceAndPlainRoots(t *testing.T) {
 		filepath.Join(ephClaudeDir, "s-v-eph.jsonl"):            `{"type":"user","message":{"role":"user","content":"eph"}}`,
 	}
 	for p, content := range files {
-		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(p, []byte(content), 0o644))
 	}
 
 	cases := []struct {
@@ -151,10 +138,10 @@ func TestFindTranscriptFile_VoiceAndPlainRoots(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := FindTranscriptFile(tc.brainDir, tc.sessionID)
-			if tc.wantFound && got == "" {
-				t.Fatalf("expected to find transcript file for %q from %q", tc.sessionID, tc.brainDir)
-			} else if !tc.wantFound && got != "" {
-				t.Fatalf("expected not to find transcript file for %q from %q, got %q", tc.sessionID, tc.brainDir, got)
+			if tc.wantFound {
+				require.NotEmpty(t, got, "expected to find transcript file for %q from %q", tc.sessionID, tc.brainDir)
+			} else {
+				require.Empty(t, got, "expected not to find transcript file for %q from %q", tc.sessionID, tc.brainDir)
 			}
 		})
 	}
@@ -177,9 +164,7 @@ func TestEngineForPath(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := engineForPath(tc.brainDir, tc.path); got != tc.want {
-				t.Errorf("engineForPath(%q, %q) = %q, want %q", tc.brainDir, tc.path, got, tc.want)
-			}
+			assert.Equal(t, tc.want, engineForPath(tc.brainDir, tc.path), "engineForPath(%q, %q)", tc.brainDir, tc.path)
 		})
 	}
 }
@@ -249,25 +234,25 @@ not-json
 			t.Parallel()
 			path := filepath.Join(t.TempDir(), "transcript.jsonl")
 			if !tc.missing {
-				if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(path, []byte(tc.content), 0o644))
 			}
 			var stats SyncStats
 			st, err := scanSessionTranscriptFile(path, &stats)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("scanSessionTranscriptFile() err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "scanSessionTranscriptFile()")
+			} else {
+				require.NoError(t, err, "scanSessionTranscriptFile()")
 			}
 			got := make([]string, 0, len(st.parsedSteps))
 			for _, s := range st.parsedSteps {
 				got = append(got, s.Type+"|"+s.Status+"|"+s.ToolName+"|"+s.Content+"|"+s.Thinking)
 			}
-			if !slices.Equal(got, tc.wantSteps) {
-				t.Errorf("steps = %q, want %q", got, tc.wantSteps)
+			if len(tc.wantSteps) == 0 {
+				assert.Empty(t, got, "steps")
+			} else {
+				assert.Equal(t, tc.wantSteps, got, "steps")
 			}
-			if stats.Errors != tc.wantErrors {
-				t.Errorf("stats.Errors = %d, want %d", stats.Errors, tc.wantErrors)
-			}
+			assert.Equal(t, tc.wantErrors, stats.Errors, "stats.Errors")
 		})
 	}
 }
@@ -323,16 +308,12 @@ func TestDiscoverSessions(t *testing.T) {
 			brainDir := filepath.Join(root, "x", "y", "brain")
 			for rel, content := range tc.files {
 				full := filepath.Join(root, rel)
-				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.MkdirAll(filepath.Dir(full), 0o755))
+				require.NoError(t, os.WriteFile(full, []byte(content), 0o644))
 			}
 			entries, err := os.ReadDir(brainDir)
-			if err != nil && !os.IsNotExist(err) {
-				t.Fatalf("ReadDir(%s): %v", brainDir, err)
+			if !os.IsNotExist(err) {
+				require.NoError(t, err, "ReadDir(%s)", brainDir)
 			}
 			var claudeDir string
 			var dirs []string
@@ -344,9 +325,7 @@ func TestDiscoverSessions(t *testing.T) {
 			for id, s := range discoverSessions(brainDir, entries, claudeDir, dirs...) {
 				got[id] = s.engine
 			}
-			if !maps.Equal(got, tc.want) {
-				t.Errorf("discoverSessions() engines = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "discoverSessions() engines")
 		})
 	}
 }
