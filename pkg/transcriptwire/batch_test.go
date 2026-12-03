@@ -5,6 +5,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func testBatchBase() TranscriptStepBatch {
@@ -39,25 +42,18 @@ type splitBatchWant struct {
 // step-0 prompt ride the first batch only, no step keeps thinking, and steps fit the byte budget.
 func assertSplitBatch(t *testing.T, i int, b, base TranscriptStepBatch, want splitBatchWant, reset, prompt bool) {
 	t.Helper()
-	if got := (splitBatchWant{b.FirstStep, b.LastStep, len(b.Steps), b.Final}); got != want {
-		t.Errorf("batch %d = %+v, want %+v", i, got, want)
-	}
-	if b.Stack != base.Stack || b.SessionID != base.SessionID || !b.FileMtime.Equal(base.FileMtime) {
-		t.Errorf("batch %d lost envelope: %+v", i, b)
-	}
-	if b.Reset != (i == 0 && reset) || (b.Step0Prompt != "") != (i == 0 && prompt) {
-		t.Errorf("batch %d reset=%v prompt=%v, want first batch only reset=%v prompt=%v", i, b.Reset, b.Step0Prompt != "", reset, prompt)
-	}
+	assert.Equal(t, want, splitBatchWant{b.FirstStep, b.LastStep, len(b.Steps), b.Final}, "batch %d", i)
+	assert.Equal(t, base.Stack, b.Stack, "batch %d lost envelope", i)
+	assert.Equal(t, base.SessionID, b.SessionID, "batch %d lost envelope", i)
+	assert.True(t, base.FileMtime.Equal(b.FileMtime), "batch %d lost envelope: mtime %v", i, b.FileMtime)
+	assert.Equal(t, i == 0 && reset, b.Reset, "batch %d reset: first batch only", i)
+	assert.Equal(t, i == 0 && prompt, b.Step0Prompt != "", "batch %d prompt: first batch only", i)
 	size := 0
 	for _, s := range b.Steps {
 		size += stepBytes(s)
-		if s.Thinking != "" {
-			t.Errorf("batch %d step %d kept %d chars of thinking", i, s.StepIndex, len(s.Thinking))
-		}
+		assert.Empty(t, s.Thinking, "batch %d step %d kept thinking", i, s.StepIndex)
 	}
-	if size > MaxBatchBytes {
-		t.Errorf("batch %d encoded steps = %d bytes, want within %d", i, size, MaxBatchBytes)
-	}
+	assert.LessOrEqual(t, size, MaxBatchBytes, "batch %d encoded steps bytes", i)
 }
 
 func TestSplitStepBatches(t *testing.T) {
@@ -111,9 +107,7 @@ func TestSplitStepBatches(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SplitStepBatches(tc.base, tc.steps)
-			if len(got) != len(tc.want) {
-				t.Fatalf("batch count = %d, want %d", len(got), len(tc.want))
-			}
+			require.Len(t, got, len(tc.want), "batch count")
 			for i, b := range got {
 				assertSplitBatch(t, i, b, tc.base, tc.want[i], tc.wantReset, tc.wantPrompt)
 			}
@@ -121,9 +115,8 @@ func TestSplitStepBatches(t *testing.T) {
 				return
 			}
 			st := got[0].Steps[0]
-			if !strings.HasSuffix(st.Content, tc.wantSuffix0) || len(st.ToolCalls) != tc.wantCalls0 {
-				t.Errorf("step 0 content %.40q... calls %d, want suffix %q calls %d", st.Content, len(st.ToolCalls), tc.wantSuffix0, tc.wantCalls0)
-			}
+			assert.True(t, strings.HasSuffix(st.Content, tc.wantSuffix0), "step 0 content %.40q..., want suffix %q", st.Content, tc.wantSuffix0)
+			assert.Len(t, st.ToolCalls, tc.wantCalls0, "step 0 calls")
 		})
 	}
 }
@@ -171,13 +164,9 @@ func TestMsgID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := MsgID(tc.first)
-			if got != tc.wantFirst {
-				t.Errorf("MsgID = %q, want %q", got, tc.wantFirst)
-			}
+			assert.Equal(t, tc.wantFirst, got, "MsgID")
 			again := MsgID(tc.second)
-			if (again == got) != tc.wantEqual {
-				t.Errorf("second MsgID %q equal = %v, want equal = %v", again, again == got, tc.wantEqual)
-			}
+			assert.Equal(t, tc.wantEqual, again == got, "second MsgID %q equal", again)
 		})
 	}
 }
@@ -199,9 +188,7 @@ func TestEffectiveAgent_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.batch.EffectiveAgent(); got != tc.wantAgent {
-				t.Errorf("EffectiveAgent() = %q, want %q", got, tc.wantAgent)
-			}
+			assert.Equal(t, tc.wantAgent, tc.batch.EffectiveAgent(), "EffectiveAgent()")
 		})
 	}
 }

@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -109,9 +111,7 @@ func seedOutcomeHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, schedul
 		CronExpr: "*/5 * * * *", Prompt: "prompt", Timezone: "UTC",
 		NextRunAt: now, Enabled: true,
 	}
-	if err := store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-	}
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
 }
 
 func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, runID, dispatchID, scheduleType, scheduleID, status string, startedAt time.Time) {
@@ -127,9 +127,7 @@ func seedOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, runID, dispat
 		TargetID: "1234567890", ThreadID: "thread-" + scheduleID,
 		Title: "Run Title", Prompt: "Run Prompt", Status: status, StartedAt: startedAt,
 	}
-	if err := store.CreateScheduleRun(ctx, db, run); err != nil {
-		t.Fatalf("CreateScheduleRun failed: %v", err)
-	}
+	require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
 }
 
 func runDispatchOutcomeGuardCase(t *testing.T, tc dispatchOutcomeGuardCase, now time.Time) {
@@ -153,21 +151,17 @@ func runDispatchOutcomeGuardCase(t *testing.T, tc dispatchOutcomeGuardCase, now 
 	if !tc.nilDatabase && !tc.closeDatabase && tc.sabotageSQL != "" {
 		seedOutcomeHeartbeat(ctx, t, db, model.ScheduleTypeHeartbeat, "hb-upd-fail", now)
 		seedOutcomeRun(ctx, t, db, "run-upd-fail", "", model.ScheduleTypeHeartbeat, "hb-upd-fail", "running", now)
-		if _, err := db.ExecContext(ctx, tc.sabotageSQL); err != nil {
-			t.Fatalf("sabotage SQL failed: %v", err)
-		}
+		_, err := db.ExecContext(ctx, tc.sabotageSQL)
+		require.NoError(t, err, "sabotage SQL failed")
 	}
 
 	err := HandleDispatchOutcome(ctx, database, msg)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("HandleDispatchOutcome() error = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "HandleDispatchOutcome() error = %v, wantErr = %v", err, tc.wantErr)
 	if tc.nilDatabase || tc.nilMessage || tc.closeDatabase {
 		return
 	}
-	if _, got := om.NakDelay(); got != tc.wantNaked {
-		t.Errorf("msg naked = %v, want %v (calls %v)", got, tc.wantNaked, om.Calls())
-	}
+	_, naked := om.NakDelay()
+	assert.Equal(t, tc.wantNaked, naked, "msg naked (calls %v)", om.Calls())
 }
 
 func runDispatchOutcomeCase(t *testing.T, tc dispatchOutcomeTestCase, now time.Time) {
@@ -185,12 +179,9 @@ func runDispatchOutcomeCase(t *testing.T, tc dispatchOutcomeTestCase, now time.T
 	seedOutcomeRun(ctx, t, db, tc.seedRunID, tc.seedDispatchID, tc.seedScheduleType, tc.seedScheduleID, tc.seedRunStatus, now)
 
 	err := HandleDispatchOutcome(ctx, db, om)
-	if err != nil {
-		t.Fatalf("HandleDispatchOutcome() error = %v", err)
-	}
-	if _, got := om.NakDelay(); got != tc.wantNaked {
-		t.Errorf("msg naked = %v, want %v (calls %v)", got, tc.wantNaked, om.Calls())
-	}
+	require.NoError(t, err, "HandleDispatchOutcome()")
+	_, naked := om.NakDelay()
+	assert.Equal(t, tc.wantNaked, naked, "msg naked (calls %v)", om.Calls())
 
 	assertOutcomeRun(ctx, t, db, tc)
 	assertOutcomeWatermark(ctx, t, db, tc)
@@ -205,9 +196,7 @@ func outcomePayload(t *testing.T, raw string, event *pubsub.DispatchOutcomeEvent
 		return nil
 	}
 	payload, err := json.Marshal(event)
-	if err != nil {
-		t.Fatalf("Marshal event: %v", err)
-	}
+	require.NoError(t, err, "Marshal event")
 	return payload
 }
 
@@ -217,20 +206,19 @@ func assertOutcomeRun(ctx context.Context, t *testing.T, db *sql.DB, tc dispatch
 		return
 	}
 	run, err := store.GetScheduleRunByDispatchID(ctx, db, cmp.Or(tc.seedDispatchID, tc.seedRunID))
-	if err != nil {
-		t.Fatalf("GetScheduleRunByDispatchID failed: %v", err)
+	require.NoError(t, err, "GetScheduleRunByDispatchID failed")
+	assert.Equal(t, tc.wantRunStatus, run.Status)
+	if tc.wantRunError != "" {
+		assert.Equal(t, tc.wantRunError, run.Error, "run.Error")
 	}
-	if run.Status != tc.wantRunStatus {
-		t.Errorf("run.Status = %q, want %q", run.Status, tc.wantRunStatus)
+	if tc.wantDurationMs >= 0 {
+		assert.Equal(t, tc.wantDurationMs, run.DurationMs, "run.DurationMs")
 	}
-	if tc.wantRunError != "" && run.Error != tc.wantRunError {
-		t.Errorf("run.Error = %q, want %q", run.Error, tc.wantRunError)
-	}
-	if tc.wantDurationMs >= 0 && run.DurationMs != tc.wantDurationMs {
-		t.Errorf("run.DurationMs = %d, want %d", run.DurationMs, tc.wantDurationMs)
-	}
-	if tc.wantCheckCalculated && (run.CompletedAt == nil || run.CompletedAt.IsZero() || run.DurationMs <= 0) {
-		t.Errorf("expected derived completedAt and positive duration, got %+v", run)
+	if tc.wantCheckCalculated {
+		if assert.NotNil(t, run.CompletedAt, "expected derived completedAt, got %+v", run) {
+			assert.False(t, run.CompletedAt.IsZero(), "expected derived completedAt, got %+v", run)
+		}
+		assert.Positive(t, run.DurationMs, "expected positive duration, got %+v", run)
 	}
 }
 
@@ -240,14 +228,11 @@ func assertOutcomeWatermark(ctx context.Context, t *testing.T, db *sql.DB, tc di
 		return
 	}
 	hb, err := store.GetHeartbeatSchedule(ctx, db, tc.seedScheduleID)
-	if err != nil {
-		t.Fatalf("GetHeartbeatSchedule failed: %v", err)
-	}
-	switch {
-	case tc.wantWatermarkTime == nil && hb.LastCompletedAt != nil:
-		t.Errorf("expected hb.LastCompletedAt = nil, got %v", hb.LastCompletedAt)
-	case tc.wantWatermarkTime != nil && (hb.LastCompletedAt == nil || !hb.LastCompletedAt.Equal(*tc.wantWatermarkTime)):
-		t.Errorf("hb.LastCompletedAt = %v, want %v", hb.LastCompletedAt, tc.wantWatermarkTime)
+	require.NoError(t, err, "GetHeartbeatSchedule failed")
+	if tc.wantWatermarkTime == nil {
+		assert.Nil(t, hb.LastCompletedAt, "hb.LastCompletedAt")
+	} else if assert.NotNil(t, hb.LastCompletedAt, "hb.LastCompletedAt") {
+		assert.True(t, hb.LastCompletedAt.Equal(*tc.wantWatermarkTime), "hb.LastCompletedAt = %v, want %v", hb.LastCompletedAt, tc.wantWatermarkTime)
 	}
 }
 
@@ -421,28 +406,18 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 			s := NewHaroSchedule(db, disp)
 
 			fireHeartbeatAt(t, s, tc.scheduleID, due1, fired1)
-			if len(disp.dispatchedRequests) != 1 {
-				t.Fatalf("first fire dispatched %d requests, want 1", len(disp.dispatchedRequests))
-			}
-			if got := disp.dispatchedRequests[0].ID; got != tc.wantDispatchID {
-				t.Errorf("dispatch ID = %q, want %q", got, tc.wantDispatchID)
-			}
+			require.Len(t, disp.dispatchedRequests, 1)
+			assert.Equal(t, tc.wantDispatchID, disp.dispatchedRequests[0].ID)
 			assertWatermark(t, disp.dispatchedRequests[0].Prompt, tc.wantFirstMark)
 
 			deliverLifecycleOutcome(ctx, t, db, tc.wantDispatchID, tc.outcomeStatus, fired1)
 			run, err := store.GetScheduleRunByDispatchID(ctx, db, tc.wantDispatchID)
-			if err != nil {
-				t.Fatalf("GetScheduleRunByDispatchID: %v", err)
-			}
-			if run.Status != tc.wantRunStatus {
-				t.Errorf("run status = %q, want %q", run.Status, tc.wantRunStatus)
-			}
+			require.NoError(t, err, "GetScheduleRunByDispatchID")
+			assert.Equal(t, tc.wantRunStatus, run.Status)
 
 			fireHeartbeatAt(t, s, tc.scheduleID, due2, fired2)
 			gotSecond := len(disp.dispatchedRequests) == 2
-			if gotSecond != tc.wantSecondDispatch {
-				t.Fatalf("second fire dispatched = %v, want %v", gotSecond, tc.wantSecondDispatch)
-			}
+			require.Equal(t, tc.wantSecondDispatch, gotSecond)
 			if gotSecond {
 				assertWatermark(t, disp.dispatchedRequests[1].Prompt, tc.wantSecondMark)
 			}
@@ -452,18 +427,14 @@ func TestHeartbeatRunLifecycle(t *testing.T) {
 
 func seedLifecycleHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, scheduleID string, due time.Time, watermark *time.Time) {
 	t.Helper()
-	if err := store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
 		ID: scheduleID, TargetID: "100000000000000003", CronExpr: "*/5 * * * *",
 		Prompt: "Prompt heartbeat", Timezone: "UTC", NextRunAt: due, Enabled: true,
-	}); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule: %v", err)
-	}
+	}), "InsertHeartbeatSchedule")
 	if watermark == nil {
 		return
 	}
-	if err := store.AdvanceHeartbeatLastCompletedAt(ctx, db, scheduleID, *watermark); err != nil {
-		t.Fatalf("AdvanceHeartbeatLastCompletedAt: %v", err)
-	}
+	require.NoError(t, store.AdvanceHeartbeatLastCompletedAt(ctx, db, scheduleID, *watermark), "AdvanceHeartbeatLastCompletedAt")
 }
 
 // deliverLifecycleOutcome feeds eri's dispatch outcome for dispatchID through HandleDispatchOutcome; empty status delivers nothing.
@@ -473,23 +444,16 @@ func deliverLifecycleOutcome(ctx context.Context, t *testing.T, db *sql.DB, disp
 		return
 	}
 	payload, err := json.Marshal(pubsub.DispatchOutcomeEvent{DispatchID: dispatchID, Source: "heartbeat", Status: status, StartedAt: startedAt, CompletedAt: startedAt.Add(30 * time.Second), DurationMs: 30000})
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
+	require.NoError(t, err, "Marshal")
 	msg := &pubsubtest.Message{Payload: payload, Subj: "aerial.dispatch." + status, Delivered: 1}
-	if err := HandleDispatchOutcome(ctx, db, msg); err != nil {
-		t.Fatalf("HandleDispatchOutcome: %v", err)
-	}
-	if _, naked := msg.NakDelay(); naked {
-		t.Fatal("outcome was nakked, want resolved")
-	}
+	require.NoError(t, HandleDispatchOutcome(ctx, db, msg), "HandleDispatchOutcome")
+	_, naked := msg.NakDelay()
+	require.False(t, naked, "outcome was nakked, want resolved")
 }
 
 func assertWatermark(t *testing.T, prompt, wantMark string) {
 	t.Helper()
-	if !strings.Contains(prompt, "Last Successful Check Started At: "+wantMark) {
-		t.Errorf("prompt watermark missing %q", wantMark)
-	}
+	assert.Contains(t, prompt, "Last Successful Check Started At: "+wantMark, "prompt watermark missing %q", wantMark)
 }
 
 func TestCalculateOutcomeTiming(t *testing.T) {
@@ -534,17 +498,15 @@ func TestCalculateOutcomeTiming(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			completedAt, durationMs, startedAt := calculateOutcomeTiming(tc.event, tc.runStartedAt)
-			if tc.wantCompletedSet && completedAt.IsZero() {
-				t.Error("expected non-zero completedAt")
+			if tc.wantCompletedSet {
+				assert.False(t, completedAt.IsZero(), "expected non-zero completedAt")
 			}
-			if durationMs != tc.wantDurationMs {
-				t.Errorf("durationMs = %d, want %d", durationMs, tc.wantDurationMs)
+			assert.Equal(t, tc.wantDurationMs, durationMs)
+			if tc.wantStartedAtRun {
+				assert.True(t, startedAt.Equal(tc.runStartedAt), "startedAt = %v, want run start %v", startedAt, tc.runStartedAt)
 			}
-			if tc.wantStartedAtRun && !startedAt.Equal(tc.runStartedAt) {
-				t.Errorf("startedAt = %v, want run start %v", startedAt, tc.runStartedAt)
-			}
-			if !tc.wantStartedAtRun && !tc.event.StartedAt.IsZero() && !startedAt.Equal(tc.event.StartedAt) {
-				t.Errorf("startedAt = %v, want event start %v", startedAt, tc.event.StartedAt)
+			if !tc.wantStartedAtRun && !tc.event.StartedAt.IsZero() {
+				assert.True(t, startedAt.Equal(tc.event.StartedAt), "startedAt = %v, want event start %v", startedAt, tc.event.StartedAt)
 			}
 		})
 	}
@@ -581,9 +543,7 @@ func TestAdvanceHeartbeatWatermark(t *testing.T) {
 					CronExpr: "*/5 * * * *", Prompt: "p", Timezone: "UTC",
 					NextRunAt: now, Enabled: true,
 				}
-				if err := store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
-					t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-				}
+				require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
 			}
 			run := &model.ScheduleRun{ScheduleID: tc.scheduleID, ScheduleType: tc.scheduleType}
 			advanceHeartbeatWatermark(ctx, db, run, tc.status, tc.startedAt)
@@ -591,14 +551,11 @@ func TestAdvanceHeartbeatWatermark(t *testing.T) {
 				return
 			}
 			loaded, err := store.GetHeartbeatSchedule(ctx, db, tc.scheduleID)
-			if err != nil {
-				t.Fatalf("GetHeartbeatSchedule failed: %v", err)
-			}
-			switch {
-			case tc.wantWatermark == nil && loaded.LastCompletedAt != nil:
-				t.Errorf("expected LastCompletedAt = nil, got %v", loaded.LastCompletedAt)
-			case tc.wantWatermark != nil && (loaded.LastCompletedAt == nil || !loaded.LastCompletedAt.Equal(*tc.wantWatermark)):
-				t.Errorf("LastCompletedAt = %v, want %v", loaded.LastCompletedAt, tc.wantWatermark)
+			require.NoError(t, err, "GetHeartbeatSchedule failed")
+			if tc.wantWatermark == nil {
+				assert.Nil(t, loaded.LastCompletedAt, "LastCompletedAt")
+			} else if assert.NotNil(t, loaded.LastCompletedAt, "LastCompletedAt") {
+				assert.True(t, loaded.LastCompletedAt.Equal(*tc.wantWatermark), "LastCompletedAt = %v, want %v", loaded.LastCompletedAt, tc.wantWatermark)
 			}
 		})
 	}

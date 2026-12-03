@@ -4,9 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -16,6 +14,8 @@ import (
 	"time"
 
 	"github.com/pgvector/pgvector-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/coven/internal/config"
@@ -59,9 +59,7 @@ func seedSQLStoreFacts(t *testing.T, store *SQLStore, facts ...sqlstoreFact) []i
 	ids := make([]int64, 0, len(facts))
 	for _, f := range facts {
 		id, err := store.InsertFact(context.Background(), f.text, angleEmbedding(f.deg))
-		if err != nil {
-			t.Fatalf("seed fact %q: %v", f.text, err)
-		}
+		require.NoError(t, err, "seed fact %q", f.text)
 		execSQL(t, store.DB(), `UPDATE facts SET reinforce_count = $1, last_reinforced_at = $2 WHERE id = $3`, max(f.count, 1), ref.AddDate(0, 0, -f.ageDays), id)
 		ids = append(ids, id)
 	}
@@ -83,23 +81,22 @@ func sqlstoreTestStore(t *testing.T, nilDB bool, sabotage string, facts ...sqlst
 
 func assertSQLStoreErr(t *testing.T, err error, wantErr bool, wantIs error) {
 	t.Helper()
-	if (err != nil) != (wantErr || wantIs != nil) {
-		t.Fatalf("err = %v, wantErr = %v (want %v)", err, wantErr, wantIs)
-	}
-	if wantIs != nil && !errors.Is(err, wantIs) {
-		t.Fatalf("err = %v, want errors.Is %v", err, wantIs)
+	switch {
+	case wantIs != nil:
+		require.ErrorIs(t, err, wantIs)
+	case wantErr:
+		require.Error(t, err)
+	default:
+		require.NoError(t, err)
 	}
 }
 
 func assertScoredTexts(t *testing.T, gotTexts []string, gotScores []float64, want []sqlstoreScored) {
 	t.Helper()
-	if len(gotTexts) != len(want) {
-		t.Fatalf("results = %q (scores %v), want %v", gotTexts, gotScores, want)
-	}
+	require.Len(t, gotTexts, len(want), "results = %q (scores %v), want %v", gotTexts, gotScores, want)
 	for i, w := range want {
-		if gotTexts[i] != w.text || math.Abs(gotScores[i]-w.score) > sqlstoreScoreTolerance {
-			t.Errorf("result[%d] = (%q, %.6f), want (%q, %.6f)", i, gotTexts[i], gotScores[i], w.text, w.score)
-		}
+		assert.Equal(t, w.text, gotTexts[i], "result[%d] text", i)
+		assert.InDelta(t, w.score, gotScores[i], sqlstoreScoreTolerance, "result[%d] score (%q)", i, gotTexts[i])
 	}
 }
 
@@ -123,23 +120,19 @@ func TestSQLStore_ConstructorsAndSetters(t *testing.T) {
 			t.Parallel()
 			db := newTestDB(t)
 			store := NewSQLStore(db)
-			wantDB := DBTX(db)
 			if tc.nilStore {
 				store = nil
-				wantDB = nil
 			}
 			store.SetStack(tc.setStack)
 			ic := NewIndexerClient("http://transcripts", "test", nil)
 			store.SetIndexerClient(ic)
-			if got := store.effectiveStack(); got != tc.wantStack {
-				t.Errorf("effectiveStack() = %q, want %q", got, tc.wantStack)
+			assert.Equal(t, tc.wantStack, store.effectiveStack(), "effectiveStack()")
+			if tc.nilStore {
+				assert.Nil(t, store.DB(), "DB()")
+				return
 			}
-			if got := store.DB(); got != wantDB {
-				t.Errorf("DB() = %v, want %v", got, wantDB)
-			}
-			if !tc.nilStore && store.indexerClient != ic {
-				t.Errorf("indexerClient = %v, want %v", store.indexerClient, ic)
-			}
+			assert.Same(t, db, store.DB(), "DB()")
+			assert.Same(t, ic, store.indexerClient, "indexerClient")
 		})
 	}
 }
@@ -151,33 +144,22 @@ func TestSQLStore_WithPinnedConn(t *testing.T) {
 
 	// nil receiver
 	var nilStore *SQLStore
-	if got := nilStore.WithPinnedConn(nil); got != nil {
-		t.Errorf("nilStore.WithPinnedConn(nil) = %v, want nil", got)
-	}
+	assert.Nil(t, nilStore.WithPinnedConn(nil), "nilStore.WithPinnedConn(nil)")
 
 	// with nil conn
-	if got := s.WithPinnedConn(nil); got != s {
-		t.Errorf("s.WithPinnedConn(nil) = %v, want %v", got, s)
-	}
+	assert.Same(t, s, s.WithPinnedConn(nil), "s.WithPinnedConn(nil)")
 
 	// with real pinned conn
 	conn, err := db.Conn(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	t.Cleanup(func() { _ = conn.Close() })
 
 	withConn := s.WithPinnedConn(conn)
-	if withConn == nil || withConn == s {
-		t.Fatalf("expected non-nil cloned store")
-	}
+	require.NotNil(t, withConn, "expected non-nil cloned store")
+	require.NotSame(t, s, withConn, "expected cloned store")
 	sqlStore, ok := withConn.(*SQLStore)
-	if !ok {
-		t.Fatalf("expected *SQLStore, got %T", withConn)
-	}
-	if sqlStore.DB() != conn {
-		t.Errorf("DB() = %v, want %v", sqlStore.DB(), conn)
-	}
+	require.True(t, ok, "expected *SQLStore, got %T", withConn)
+	assert.Same(t, conn, sqlStore.DB(), "DB()")
 }
 
 // sqlstoreHandle builds the DBTX fixture for TestSQLStore_Conn.
@@ -189,16 +171,12 @@ func sqlstoreHandle(t *testing.T, kind string) (DBTX, *sql.Conn) {
 		return db, nil
 	case "conn":
 		conn, err := db.Conn(context.Background())
-		if err != nil {
-			t.Fatalf("pin conn: %v", err)
-		}
+		require.NoError(t, err, "pin conn")
 		t.Cleanup(func() { _ = conn.Close() })
 		return conn, conn
 	case "tx":
 		tx, err := db.BeginTx(context.Background(), nil)
-		if err != nil {
-			t.Fatalf("begin: %v", err)
-		}
+		require.NoError(t, err, "begin")
 		t.Cleanup(func() { _ = tx.Rollback() })
 		return tx, nil
 	}
@@ -234,18 +212,14 @@ func TestSQLStore_Conn(t *testing.T) {
 			conn, err := store.Conn(ctx)
 			assertSQLStoreErr(t, err, tc.wantErr, tc.wantIs)
 			if err != nil {
-				if conn != nil {
-					t.Errorf("Conn() = %v on error, want nil", conn)
-				}
+				assert.Nil(t, conn, "Conn() on error")
 				return
 			}
-			if tc.wantSame != (conn == pinned) {
-				t.Errorf("Conn() same as pinned = %v, want %v", conn == pinned, tc.wantSame)
-			}
+			assert.Equal(t, tc.wantSame, conn == pinned, "Conn() same as pinned")
 			var one int
-			if err := conn.QueryRowContext(ctx, `SELECT 1`).Scan(&one); err != nil || one != 1 {
-				t.Errorf("pinned conn SELECT 1 = (%d, %v), want (1, nil)", one, err)
-			}
+			err = conn.QueryRowContext(ctx, `SELECT 1`).Scan(&one)
+			assert.NoError(t, err, "pinned conn SELECT 1")
+			assert.Equal(t, 1, one, "pinned conn SELECT 1")
 			if !tc.wantSame {
 				_ = conn.Close()
 			}
@@ -293,12 +267,12 @@ func TestSQLStore_InsertFact(t *testing.T) {
 			var text, agent string
 			var count int
 			var sameTimes bool
-			if err := store.DB().QueryRowContext(ctx, `SELECT fact_text, reinforce_count, source_agent, created_at = last_reinforced_at FROM facts WHERE id = $1`, id).Scan(&text, &count, &agent, &sameTimes); err != nil {
-				t.Fatalf("read back fact %d: %v", id, err)
-			}
-			if text != tc.wantText || count != 1 || agent != tc.wantAgent || !sameTimes {
-				t.Errorf("row = (%q, %d, %q, sameTimes=%v), want (%q, 1, %q, true)", text, count, agent, sameTimes, tc.wantText, tc.wantAgent)
-			}
+			err = store.DB().QueryRowContext(ctx, `SELECT fact_text, reinforce_count, source_agent, created_at = last_reinforced_at FROM facts WHERE id = $1`, id).Scan(&text, &count, &agent, &sameTimes)
+			require.NoError(t, err, "read back fact %d", id)
+			assert.Equal(t, tc.wantText, text, "fact_text")
+			assert.Equal(t, 1, count, "reinforce_count")
+			assert.Equal(t, tc.wantAgent, agent, "source_agent")
+			assert.True(t, sameTimes, "created_at = last_reinforced_at")
 		})
 	}
 }
@@ -338,9 +312,7 @@ func TestSQLStore_UpdateFact(t *testing.T) {
 			}
 			store := newTestStore(t)
 			seeded, err := store.InsertFact(ctx, "User drinks coffee", testEmbeddingAt(0, 1))
-			if err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			require.NoError(t, err, "seed")
 			execSQL(t, store.DB(), tc.sabotage)
 			id := tc.id
 			if id == 0 {
@@ -350,16 +322,15 @@ func TestSQLStore_UpdateFact(t *testing.T) {
 			var text string
 			var count int
 			var simToNew float64
-			if err := store.DB().QueryRowContext(ctx, `SELECT fact_text, reinforce_count, 1 - (embedding <=> $2) FROM facts WHERE id = $1`, seeded, pgvector.NewVector(testEmbeddingAt(5, 1))).Scan(&text, &count, &simToNew); err != nil {
-				t.Fatalf("read back: %v", err)
-			}
+			err = store.DB().QueryRowContext(ctx, `SELECT fact_text, reinforce_count, 1 - (embedding <=> $2) FROM facts WHERE id = $1`, seeded, pgvector.NewVector(testEmbeddingAt(5, 1))).Scan(&text, &count, &simToNew)
+			require.NoError(t, err, "read back")
 			wantSim := 0.0
 			if tc.wantCount == 2 {
 				wantSim = 1
 			}
-			if text != tc.wantText || count != tc.wantCount || math.Abs(simToNew-wantSim) > sqlstoreScoreTolerance {
-				t.Errorf("row = (%q, %d, sim %.3f), want (%q, %d, sim %.0f)", text, count, simToNew, tc.wantText, tc.wantCount, wantSim)
-			}
+			assert.Equal(t, tc.wantText, text, "fact_text")
+			assert.Equal(t, tc.wantCount, count, "reinforce_count")
+			assert.InDelta(t, wantSim, simToNew, sqlstoreScoreTolerance, "similarity to new embedding")
 		})
 	}
 }
@@ -400,12 +371,10 @@ func TestSQLStore_ReinforceFact(t *testing.T) {
 			assertSQLStoreErr(t, store.ReinforceFact(ctx, id), tc.wantErr, tc.wantIs)
 			var count int
 			var fresh bool
-			if err := store.DB().QueryRowContext(ctx, `SELECT reinforce_count, last_reinforced_at > now() - interval '1 day' FROM facts WHERE id = $1`, seeded).Scan(&count, &fresh); err != nil {
-				t.Fatalf("read back: %v", err)
-			}
-			if count != tc.wantCount || fresh != tc.wantReinforced {
-				t.Errorf("row = (count %d, reinforced today %v), want (%d, %v)", count, fresh, tc.wantCount, tc.wantReinforced)
-			}
+			err := store.DB().QueryRowContext(ctx, `SELECT reinforce_count, last_reinforced_at > now() - interval '1 day' FROM facts WHERE id = $1`, seeded).Scan(&count, &fresh)
+			require.NoError(t, err, "read back")
+			assert.Equal(t, tc.wantCount, count, "reinforce_count")
+			assert.Equal(t, tc.wantReinforced, fresh, "reinforced today")
 		})
 	}
 }
@@ -444,12 +413,9 @@ func TestSQLStore_DeleteFact(t *testing.T) {
 			}
 			assertSQLStoreErr(t, store.DeleteFact(ctx, id), tc.wantErr, tc.wantIs)
 			var left int
-			if err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM facts`).Scan(&left); err != nil {
-				t.Fatalf("count: %v", err)
-			}
-			if left != tc.wantLeft {
-				t.Errorf("facts left = %d, want %d", left, tc.wantLeft)
-			}
+			err := store.DB().QueryRowContext(ctx, `SELECT count(*) FROM facts`).Scan(&left)
+			require.NoError(t, err, "count")
+			assert.Equal(t, tc.wantLeft, left, "facts left")
 		})
 	}
 }
@@ -490,19 +456,15 @@ func TestSQLStore_FindDuplicateFact(t *testing.T) {
 			store := sqlstoreTestStore(t, tc.nilDB, tc.sabotage, tc.facts...)
 			dup, sim, err := store.FindDuplicateFact(context.Background(), tc.emb, tc.minSim)
 			assertSQLStoreErr(t, err, tc.wantErr, nil)
-			if math.Abs(sim-tc.wantSim) > sqlstoreScoreTolerance {
-				t.Errorf("sim = %.6f, want %.6f", sim, tc.wantSim)
-			}
+			assert.InDelta(t, tc.wantSim, sim, sqlstoreScoreTolerance, "sim")
 			gotText := ""
 			if dup != nil {
 				gotText = dup.FactText
-				if dup.ReinforceCount != tc.wantCount || dup.CreatedAt.IsZero() || dup.LastReinforcedAt.IsZero() {
-					t.Errorf("dup = %+v, want count %d and non-zero timestamps", dup, tc.wantCount)
-				}
+				assert.Equal(t, tc.wantCount, dup.ReinforceCount, "dup reinforce count")
+				assert.False(t, dup.CreatedAt.IsZero(), "dup CreatedAt should be non-zero")
+				assert.False(t, dup.LastReinforcedAt.IsZero(), "dup LastReinforcedAt should be non-zero")
 			}
-			if gotText != tc.wantText {
-				t.Errorf("dup text = %q, want %q", gotText, tc.wantText)
-			}
+			assert.Equal(t, tc.wantText, gotText, "dup text")
 		})
 	}
 }
@@ -539,12 +501,8 @@ func TestExtractQueryLexemes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ExtractQueryLexemes(tc.input)
-			if got == nil {
-				t.Fatalf("ExtractQueryLexemes(%q) returned nil slice, want non-nil", tc.input)
-			}
-			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
-				t.Errorf("ExtractQueryLexemes(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			require.NotNil(t, got, "ExtractQueryLexemes(%q) returned nil slice", tc.input)
+			assert.Equal(t, tc.want, got, "ExtractQueryLexemes(%q)", tc.input)
 		})
 	}
 }
@@ -632,9 +590,8 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 			for _, r := range results {
 				texts = append(texts, r.Fact.FactText)
 				scores = append(scores, r.Score)
-				if len(r.Embedding) != ExpectedEmbeddingDim || r.Fact.CreatedAt.IsZero() {
-					t.Errorf("result %q embedding dim %d created %v, want %d and non-zero", r.Fact.FactText, len(r.Embedding), r.Fact.CreatedAt, ExpectedEmbeddingDim)
-				}
+				assert.Len(t, r.Embedding, ExpectedEmbeddingDim, "result %q embedding dim", r.Fact.FactText)
+				assert.False(t, r.Fact.CreatedAt.IsZero(), "result %q CreatedAt should be non-zero", r.Fact.FactText)
 			}
 			assertScoredTexts(t, texts, scores, tc.want)
 		})
@@ -662,12 +619,9 @@ func TestSQLStore_SearchCandidateFacts_IDFPreventsCommonTokenHijack(t *testing.T
 
 	store := sqlstoreTestStore(t, false, "", facts...)
 	results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "owner daily espresso", 10, 0)
-	if err != nil {
-		t.Fatalf("SearchCandidateFacts() err = %v", err)
-	}
-	if len(results) == 0 || results[0].Fact.FactText != "Espresso grinder uses flat burrs" {
-		t.Fatalf("top result = %v, want rare topic fact first", results)
-	}
+	require.NoError(t, err, "SearchCandidateFacts()")
+	require.NotEmpty(t, results, "want rare topic fact first")
+	require.Equal(t, "Espresso grinder uses flat burrs", results[0].Fact.FactText, "top result, want rare topic fact first")
 }
 
 // sqlstorePageFacts ordered by reinforce_count desc, last_reinforced_at desc,
@@ -720,9 +674,12 @@ func TestSQLStore_GetFactsPaginated(t *testing.T) {
 			for _, f := range res.Facts {
 				texts = append(texts, f.FactText)
 			}
-			if res.Total != tc.wantTotal || res.Limit != tc.wantLimit || res.Offset != tc.wantOffset || res.Status != "ok" || strings.Join(texts, "|") != strings.Join(tc.wantTexts, "|") || res.Facts == nil {
-				t.Errorf("result = total %d limit %d offset %d status %q facts %q, want total %d limit %d offset %d status ok facts %q", res.Total, res.Limit, res.Offset, res.Status, texts, tc.wantTotal, tc.wantLimit, tc.wantOffset, tc.wantTexts)
-			}
+			assert.Equal(t, tc.wantTotal, res.Total, "total")
+			assert.Equal(t, tc.wantLimit, res.Limit, "limit")
+			assert.Equal(t, tc.wantOffset, res.Offset, "offset")
+			assert.Equal(t, "ok", res.Status, "status")
+			assert.Equal(t, tc.wantTexts, texts, "facts")
+			assert.NotNil(t, res.Facts, "facts slice")
 		})
 	}
 }
@@ -744,9 +701,7 @@ func TestIsExtractableAdminTurn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsExtractableAdminTurn(tc.msg); got != tc.want {
-				t.Fatalf("IsExtractableAdminTurn() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, IsExtractableAdminTurn(tc.msg), "IsExtractableAdminTurn()")
 		})
 	}
 }
@@ -814,13 +769,11 @@ func TestSQLStore_GetUnextractedAdminTurns(t *testing.T) {
 			got := make([]string, 0, len(turns))
 			for _, m := range turns {
 				got = append(got, strings.Join([]string{m.ID, strconv.FormatInt(m.RowID, 10), m.ThreadID, m.Content, m.ResponseText, m.CreatedAt.Format(time.RFC3339)}, "|"))
-				if m.Status != "COMPLETED" || !m.IsAdmin || !m.UpdatedAt.Equal(m.CreatedAt) {
-					t.Errorf("turn %s status %q admin %v updated %v, want COMPLETED admin updated=created", m.ID, m.Status, m.IsAdmin, m.UpdatedAt)
-				}
+				assert.Equal(t, "COMPLETED", m.Status, "turn %s status", m.ID)
+				assert.True(t, m.IsAdmin, "turn %s admin", m.ID)
+				assert.True(t, m.UpdatedAt.Equal(m.CreatedAt), "turn %s updated %v, want updated=created", m.ID, m.UpdatedAt)
 			}
-			if strings.Join(got, "\n") != strings.Join(tc.want, "\n") {
-				t.Errorf("turns = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, strings.Join(tc.want, "\n"), strings.Join(got, "\n"), "turns")
 		})
 	}
 }
@@ -860,9 +813,7 @@ func TestSQLStore_GetMaxMessageRowID(t *testing.T) {
 			}
 			id, err := store.GetMaxMessageRowID(context.Background(), tc.threadID, tc.agent...)
 			assertSQLStoreErr(t, err, tc.wantErr, nil)
-			if id != tc.wantID {
-				t.Errorf("GetMaxMessageRowID() = %d, want %d", id, tc.wantID)
-			}
+			assert.Equal(t, tc.wantID, id, "GetMaxMessageRowID()")
 		})
 	}
 }
@@ -904,28 +855,18 @@ func TestSQLStore_UpdateConversationFactWatermark(t *testing.T) {
 				return
 			}
 			rows, err := store.DB().QueryContext(ctx, `SELECT agent, thread_id, last_extracted_rowid, fact_extracted_at IS NOT NULL FROM extraction_watermarks ORDER BY agent, thread_id`)
-			if err != nil {
-				t.Fatalf("read watermarks: %v", err)
-			}
+			require.NoError(t, err, "read watermarks")
 			defer rows.Close()
 			got := []sqlstoreWatermark{}
 			for rows.Next() {
 				var w sqlstoreWatermark
-				if err := rows.Scan(&w.agent, &w.thread, &w.rowID, &w.extracted); err != nil {
-					t.Fatalf("scan: %v", err)
-				}
+				require.NoError(t, rows.Scan(&w.agent, &w.thread, &w.rowID, &w.extracted), "scan")
 				got = append(got, w)
 			}
-			if err := rows.Err(); err != nil {
-				t.Fatalf("read watermarks: %v", err)
-			}
-			if len(got) != len(tc.want) {
-				t.Fatalf("watermarks = %+v, want %+v", got, tc.want)
-			}
+			require.NoError(t, rows.Err(), "read watermarks")
+			require.Len(t, got, len(tc.want), "watermarks = %+v, want %+v", got, tc.want)
 			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("watermark[%d] = %+v, want %+v", i, got[i], tc.want[i])
-				}
+				assert.Equal(t, tc.want[i], got[i], "watermark[%d]", i)
 			}
 		})
 	}
@@ -998,11 +939,16 @@ func TestFactTime_Scan(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ft := FactTime{Time: time.Unix(1, 0), Valid: true}
-			if err := ft.Scan(tc.input); (err != nil) != tc.wantErr {
-				t.Fatalf("FactTime.Scan() err = %v, wantErr %v", err, tc.wantErr)
+			err := ft.Scan(tc.input)
+			if tc.wantErr {
+				require.Error(t, err, "FactTime.Scan()")
+			} else {
+				require.NoError(t, err, "FactTime.Scan()")
 			}
-			if ft.Valid != tc.wantValid || !ft.Time.Equal(tc.wantTime) || (tc.wantValid && ft.Time.Location() != time.UTC) {
-				t.Errorf("FactTime.Scan() = %+v, want {Time:%v Valid:%v}", ft, tc.wantTime, tc.wantValid)
+			assert.Equal(t, tc.wantValid, ft.Valid, "FactTime.Scan() Valid")
+			assert.True(t, ft.Time.Equal(tc.wantTime), "FactTime.Scan() = %+v, want Time %v", ft, tc.wantTime)
+			if tc.wantValid {
+				assert.Same(t, time.UTC, ft.Time.Location(), "FactTime.Scan() location")
 			}
 		})
 	}
@@ -1011,13 +957,9 @@ func TestFactTime_Scan(t *testing.T) {
 func TestEscapeSQLLikeAndHelpers(t *testing.T) {
 	ctx, cancel := withTimeout(nil, 1*time.Second)
 	defer cancel()
-	if ctx == nil {
-		t.Fatal("expected non-nil context from withTimeout(nil)")
-	}
+	require.NotNil(t, ctx, "expected non-nil context from withTimeout(nil)")
 
-	if got := EscapeSQLLike("a%b_c\\d"); got != "a\\%b\\_c\\\\d" {
-		t.Errorf("EscapeSQLLike() = %q", got)
-	}
+	assert.Equal(t, "a\\%b\\_c\\\\d", EscapeSQLLike("a%b_c\\d"), "EscapeSQLLike()")
 }
 
 func TestOpenDB(t *testing.T) {
@@ -1038,8 +980,10 @@ func TestOpenDB(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, err := OpenDB(t.Context(), tc.cfg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("OpenDB() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "OpenDB()")
+			} else {
+				require.NoError(t, err, "OpenDB()")
 			}
 			if db != nil {
 				_ = db.Close()
@@ -1082,9 +1026,9 @@ func TestNewOllamaClient(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			c := NewOllamaClient(tc.cfg)
-			if c.baseURL != tc.wantURL || c.model != tc.wantModel || c.numCtx != tc.wantCtx {
-				t.Errorf("NewOllamaClient() = %+v, want url=%q model=%q ctx=%d", c, tc.wantURL, tc.wantModel, tc.wantCtx)
-			}
+			assert.Equal(t, tc.wantURL, c.baseURL, "NewOllamaClient() url")
+			assert.Equal(t, tc.wantModel, c.model, "NewOllamaClient() model")
+			assert.Equal(t, tc.wantCtx, c.numCtx, "NewOllamaClient() ctx")
 		})
 	}
 }
@@ -1129,19 +1073,16 @@ func TestOllamaClient_GenerateEmbedding(t *testing.T) {
 			mu.Unlock()
 			client := NewOllamaClient(&config.OllamaConfig{BaseURL: tc.baseURL, QueryPrefix: tc.prefix})
 			vec, err := client.GenerateEmbedding(context.Background(), tc.input, tc.isQuery, 0)
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
-			}
-			if gotErr != tc.wantErr {
-				t.Fatalf("GenerateEmbedding() err = %q, want %q", gotErr, tc.wantErr)
+			if tc.wantErr != "" {
+				require.EqualError(t, err, tc.wantErr, "GenerateEmbedding()")
+			} else {
+				require.NoError(t, err, "GenerateEmbedding()")
 			}
 			mu.Lock()
 			prompt := gotPrompt
 			mu.Unlock()
-			if len(vec) != tc.wantVecLen || prompt != tc.wantPrompt {
-				t.Errorf("GenerateEmbedding() len = %d prompt = %q, want len %d prompt %q", len(vec), prompt, tc.wantVecLen, tc.wantPrompt)
-			}
+			assert.Len(t, vec, tc.wantVecLen, "GenerateEmbedding() len")
+			assert.Equal(t, tc.wantPrompt, prompt, "GenerateEmbedding() prompt")
 		})
 	}
 }

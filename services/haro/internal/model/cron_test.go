@@ -3,6 +3,8 @@ package model
 import (
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestCalculateNextCronRun(t *testing.T) {
@@ -25,11 +27,9 @@ func TestCalculateNextCronRun(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := CalculateNextCronRun(tc.expr, tc.tz, baseTime)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("CalculateNextCronRun() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if !tc.wantErr && !got.Equal(tc.want) {
-				t.Fatalf("CalculateNextCronRun() = %v, want %v", got, tc.want)
+			require.Equal(t, tc.wantErr, err != nil, "CalculateNextCronRun() err = %v, wantErr = %v", err, tc.wantErr)
+			if !tc.wantErr {
+				require.True(t, got.Equal(tc.want), "CalculateNextCronRun() = %v, want %v", got, tc.want)
 			}
 		})
 	}

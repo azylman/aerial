@@ -17,7 +17,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"log"
 	"net/http"
 	"strconv"
@@ -28,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -41,6 +41,8 @@ import (
 	"github.com/azylman/aerial/services/haro/internal/store"
 	"github.com/azylman/aerial/services/haro/internal/tools"
 )
+
+const errDomain = "haro.server"
 
 type cacheEntry struct {
 	expiresAt time.Time
@@ -575,14 +577,14 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 // HandleOneShotJob ingests a durable HaroOneShotJobArgs and inserts it idempotently into the database.
 func HandleOneShotJob(ctx context.Context, server *Server, database *sql.DB, msg pubsub.Message) error {
 	if msg == nil {
-		return errors.New("message cannot be nil")
+		return oops.In(errDomain).New("message cannot be nil")
 	}
 	dbHandle := database
 	if dbHandle == nil && server != nil && server.handler != nil {
 		dbHandle = server.handler.DB
 	}
 	if dbHandle == nil {
-		return errors.New("database not initialized")
+		return oops.In(errDomain).New("database not initialized")
 	}
 
 	var args struct {

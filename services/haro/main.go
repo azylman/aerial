@@ -5,12 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -23,6 +24,8 @@ import (
 	"github.com/azylman/aerial/services/haro/internal/ticker"
 	"github.com/azylman/aerial/services/haro/internal/tools"
 )
+
+const errDomain = "haro.main"
 
 // RunApp bootstraps the scheduler MCP HTTP server with graceful shutdown.
 var (
@@ -90,16 +93,16 @@ func initHaroJetStreamWithFactory(ctx context.Context, srv *server.Server, datab
 
 func RunApp(ctx context.Context, cfg *config.Config) error {
 	if cfg == nil {
-		return fmt.Errorf("app: config cannot be nil")
+		return oops.In(errDomain).Errorf("app: config cannot be nil")
 	}
 	config.RegisterConfigTokens(cfg)
 	port := strings.TrimSpace(cfg.Port)
 	if port == "" {
-		return fmt.Errorf("app: port cannot be empty")
+		return oops.In(errDomain).Errorf("app: port cannot be empty")
 	}
 	eriURL := strings.TrimSpace(cfg.EriURL)
 	if eriURL == "" {
-		return fmt.Errorf("app: eri URL cannot be empty")
+		return oops.In(errDomain).Errorf("app: eri URL cannot be empty")
 	}
 
 	database, err := store.OpenDB(ctx, cfg)

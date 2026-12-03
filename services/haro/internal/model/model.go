@@ -12,9 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/eriwire"
 )
+
+const errDomain = "haro.model"
 
 // Schedule types shared by the schedule tables, metrics labels and run records.
 const (
@@ -237,7 +241,7 @@ func NormalizeEffort(effort string) (string, error) {
 	}
 	norm := eriwire.ParseEffort(effort, "")
 	if norm == "" {
-		return "", fmt.Errorf("invalid effort tier %q: expected 'low', 'medium', or 'high'", effort)
+		return "", oops.In(errDomain).Errorf("invalid effort tier %q: expected 'low', 'medium', or 'high'", effort)
 	}
 	return norm, nil
 }
@@ -257,48 +261,48 @@ var (
 
 func validateVanadisBuild(target, eventType, normEventType string) (string, error) {
 	if normEventType != StatusCompleted && normEventType != StatusFailed {
-		return "", fmt.Errorf("invalid event_type %q for vanadis_build: expected 'completed' or 'failed'", eventType)
+		return "", oops.In(errDomain).Errorf("invalid event_type %q for vanadis_build: expected 'completed' or 'failed'", eventType)
 	}
 	if !reVanadisBuild.MatchString(target) || strings.Contains(target, "-chunk-") {
-		return "", fmt.Errorf("invalid target %q for vanadis_build: must match '^build-[a-z0-9-]+$' and not contain '-chunk-'", target)
+		return "", oops.In(errDomain).Errorf("invalid target %q for vanadis_build: must match '^build-[a-z0-9-]+$' and not contain '-chunk-'", target)
 	}
 	return target, nil
 }
 
 func validateVanadisChunk(target, eventType, normEventType string) (string, error) {
 	if normEventType != StatusMerged && normEventType != StatusCompleted && normEventType != StatusFailed {
-		return "", fmt.Errorf("invalid event_type %q for vanadis_chunk: expected 'merged', 'completed', or 'failed'", eventType)
+		return "", oops.In(errDomain).Errorf("invalid event_type %q for vanadis_chunk: expected 'merged', 'completed', or 'failed'", eventType)
 	}
 	if !reVanadisChunk.MatchString(target) {
-		return "", fmt.Errorf("invalid target %q for vanadis_chunk: must match '^[a-zA-Z0-9_-]{1,120}$'", target)
+		return "", oops.In(errDomain).Errorf("invalid target %q for vanadis_chunk: must match '^[a-zA-Z0-9_-]{1,120}$'", target)
 	}
 	return target, nil
 }
 
 func validateFlux(target, eventType, normEventType string) (string, error) {
 	if normEventType != "sync_success" && normEventType != "sync_failed" {
-		return "", fmt.Errorf("invalid event_type %q for flux: expected 'sync_success' or 'sync_failed'", eventType)
+		return "", oops.In(errDomain).Errorf("invalid event_type %q for flux: expected 'sync_success' or 'sync_failed'", eventType)
 	}
 	repo := target
 	if !strings.Contains(repo, "/") {
 		repo = "azylman/" + repo
 	}
 	if !managedEventRepos[repo] {
-		return "", fmt.Errorf("invalid target %q for flux: repo %q not in managed allowlist", target, repo)
+		return "", oops.In(errDomain).Errorf("invalid target %q for flux: repo %q not in managed allowlist", target, repo)
 	}
 	return repo, nil
 }
 
 func validateGithub(target, eventType, normEventType string) (string, error) {
 	if normEventType != "pr_merged" && normEventType != "ci_passed" && normEventType != "ci_failed" {
-		return "", fmt.Errorf("invalid event_type %q for github: expected 'pr_merged', 'ci_passed', or 'ci_failed'", eventType)
+		return "", oops.In(errDomain).Errorf("invalid event_type %q for github: expected 'pr_merged', 'ci_passed', or 'ci_failed'", eventType)
 	}
 	repoPart, branchPart, hasBranch := strings.Cut(target, ":")
 	if !strings.Contains(repoPart, "/") {
 		repoPart = "azylman/" + repoPart
 	}
 	if !managedEventRepos[repoPart] {
-		return "", fmt.Errorf("invalid target %q for github: repo %q not in managed allowlist", target, repoPart)
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: repo %q not in managed allowlist", target, repoPart)
 	}
 	if !hasBranch {
 		return repoPart, nil
@@ -307,13 +311,13 @@ func validateGithub(target, eventType, normEventType string) (string, error) {
 	branchPart = strings.TrimPrefix(branchPart, "refs/heads/")
 	branchPart = strings.TrimSpace(branchPart)
 	if branchPart == "" {
-		return "", fmt.Errorf("invalid target %q for github: branch cannot be empty", target)
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: branch cannot be empty", target)
 	}
 	if strings.HasPrefix(branchPart, "#") || reAllDigits.MatchString(branchPart) {
-		return "", fmt.Errorf("invalid target %q for github: PR numbers are not allowed as branch target", target)
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: PR numbers are not allowed as branch target", target)
 	}
 	if reHexSHA.MatchString(branchPart) {
-		return "", fmt.Errorf("invalid target %q for github: 40-character commit SHAs are not allowed as branch target", target)
+		return "", oops.In(errDomain).Errorf("invalid target %q for github: 40-character commit SHAs are not allowed as branch target", target)
 	}
 	return repoPart + ":" + branchPart, nil
 }
@@ -338,7 +342,7 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 	normTarget = strings.TrimSpace(target)
 
 	if normTarget == "" {
-		return "", "", "", fmt.Errorf("target cannot be empty")
+		return "", "", "", oops.In(errDomain).Errorf("target cannot be empty")
 	}
 
 	switch normSource {
@@ -359,10 +363,10 @@ func ValidateEventWatchSpec(source, target, eventType string, extraSources ...st
 			}
 		}
 		if !allowedExtra {
-			return "", "", "", fmt.Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', or 'github'", source)
+			return "", "", "", oops.In(errDomain).Errorf("invalid source %q: expected 'vanadis_build', 'vanadis_chunk', 'flux', or 'github'", source)
 		}
 		if normEventType == "" {
-			return "", "", "", fmt.Errorf("event_type cannot be empty for source %q", normSource)
+			return "", "", "", oops.In(errDomain).Errorf("event_type cannot be empty for source %q", normSource)
 		}
 	}
 

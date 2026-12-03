@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,9 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/x/mocks"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restatetest"
@@ -49,7 +50,7 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 	}
 	switch seedType {
 	case "cron":
-		if err := store.InsertCronSchedule(ctx, db, model.CronSchedule{
+		require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
 			ID:        scheduleID,
 			TargetID:  "100000000000000001",
 			CronExpr:  cronExpr,
@@ -57,23 +58,19 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 			Timezone:  "UTC",
 			NextRunAt: runAt,
 			Enabled:   enabled,
-		}); err != nil {
-			t.Fatalf("InsertCronSchedule failed: %v", err)
-		}
+		}), "InsertCronSchedule failed")
 	case "oneshot":
-		if err := store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
+		require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
 			ID:       scheduleID,
 			ThreadID: "100000000000000002",
 			Prompt:   "Remind me",
 			RunAt:    runAt,
-		}); err != nil {
-			t.Fatalf("InsertOneShotSchedule failed: %v", err)
-		}
+		}), "InsertOneShotSchedule failed")
 	case "heartbeat":
 		if !invalidCron {
 			cronExpr = "*/5 * * * *"
 		}
-		if err := store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
+		require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
 			ID:        scheduleID,
 			TargetID:  "100000000000000003",
 			CronExpr:  cronExpr,
@@ -81,11 +78,9 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 			Timezone:  "UTC",
 			NextRunAt: runAt,
 			Enabled:   enabled,
-		}); err != nil {
-			t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-		}
+		}), "InsertHeartbeatSchedule failed")
 		if hasActiveHB {
-			if err := store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+			require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
 				ID:           "run-active-" + scheduleID,
 				ScheduleID:   scheduleID,
 				ScheduleType: model.ScheduleTypeHeartbeat,
@@ -93,9 +88,7 @@ func seedSchedule(ctx context.Context, t *testing.T, db *sql.DB, seedType, sched
 				ThreadID:     "thread-active",
 				Status:       "running",
 				StartedAt:    runAt.Add(-2 * time.Minute),
-			}); err != nil {
-				t.Fatalf("CreateScheduleRun failed: %v", err)
-			}
+			}), "CreateScheduleRun failed")
 		}
 	}
 }
@@ -204,23 +197,20 @@ func TestHaroSchedule_Arm(t *testing.T) {
 			}
 
 			_, err := s.Arm(h.ObjCtx, ArmRequest{ScheduleType: tc.scheduleType})
-			if got := restatetest.TerminalCode(err); got != tc.wantCode || (err != nil && tc.wantCode == 0) {
-				t.Fatalf("Arm err = %v, want terminal code %d", err, tc.wantCode)
+			require.Equal(t, tc.wantCode, restatetest.TerminalCode(err), "Arm err = %v, want terminal code %d", err, tc.wantCode)
+			if tc.wantCode == 0 {
+				require.NoError(t, err, "Arm")
 			}
 
 			wantKeys := 0
 			if tc.wantArmed {
 				wantKeys = 1
 			}
-			if got := fireKeys(h.Client); len(got) != wantKeys {
-				t.Errorf("Fire sends = %v, want %d", got, wantKeys)
-			}
+			assert.Len(t, fireKeys(h.Client), wantKeys)
 			if tc.wantCode == http.StatusPreconditionFailed {
 				h.Context.AssertCalled(t, "Set", "gen", int64(1))
 			}
-			if got := h.ClearedAll(); got != (tc.wantCode == http.StatusNotFound) {
-				t.Errorf("state cleared = %v, want %v", got, tc.wantCode == http.StatusNotFound)
-			}
+			assert.Equal(t, tc.wantCode == http.StatusNotFound, h.ClearedAll(), "state cleared")
 		})
 	}
 }
@@ -232,7 +222,7 @@ func TestHaroSchedule_Arm_Idempotent(t *testing.T) {
 	scheduleID := "arm-idempotent"
 	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC)
 
-	if err := store.InsertCronSchedule(ctx, db, model.CronSchedule{
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{
 		ID:        scheduleID,
 		TargetID:  "100000000000000001",
 		CronExpr:  "0 * * * *",
@@ -240,9 +230,7 @@ func TestHaroSchedule_Arm_Idempotent(t *testing.T) {
 		Timezone:  "UTC",
 		NextRunAt: now.Add(time.Hour),
 		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("InsertCronSchedule failed: %v", err)
-	}
+	}), "InsertCronSchedule failed")
 
 	h := restatetest.NewObjectHarness(t, scheduleID)
 
@@ -253,14 +241,11 @@ func TestHaroSchedule_Arm_Idempotent(t *testing.T) {
 	// same key, so Restate dedupes a pending Fire and re-creates a lost one. The
 	// generation is never bumped, so the pending Fire stays valid.
 	for range 2 {
-		if _, err := s.Arm(h.ObjCtx, ArmRequest{ScheduleType: model.ScheduleTypeCron}); err != nil {
-			t.Fatalf("Arm err: %v", err)
-		}
+		_, err := s.Arm(h.ObjCtx, ArmRequest{ScheduleType: model.ScheduleTypeCron})
+		require.NoError(t, err, "Arm")
 	}
 	want := []string{"haro:fire:arm-idempotent:0:2026-11-22T11:00:00Z", "haro:fire:arm-idempotent:0:2026-11-22T11:00:00Z"}
-	if got := fireKeys(h.Client); !reflect.DeepEqual(got, want) {
-		t.Errorf("Fire keys = %v, want %v", got, want)
-	}
+	assert.Equal(t, want, fireKeys(h.Client), "Fire keys")
 	h.Context.AssertNotCalled(t, "Set", "gen", mock.Anything)
 }
 
@@ -271,18 +256,16 @@ func TestHaroSchedule_LoadScheduleRow(t *testing.T) {
 	// nil DB returns Found: false
 	s := NewHaroSchedule(nil, nil)
 	row, err := s.loadScheduleRow(ctx, "any", "cron")
-	if err != nil || row.Found {
-		t.Errorf("expected found: false, nil err, got %v, %v", row.Found, err)
-	}
+	assert.NoError(t, err)
+	assert.False(t, row.Found, "expected found: false")
 
 	// closed DB returns DB error for each distinct schedule type branch
 	db := openTickerTestDB(t)
 	_ = db.Close()
 	s2 := NewHaroSchedule(db, nil)
 	for _, schedType := range []string{"cron", "one_shot", "heartbeat"} {
-		if _, err := s2.loadScheduleRow(ctx, "any", schedType); err == nil {
-			t.Errorf("expected error on closed db for %s, got nil", schedType)
-		}
+		_, err := s2.loadScheduleRow(ctx, "any", schedType)
+		assert.Error(t, err, "expected error on closed db for %s", schedType)
 	}
 }
 
@@ -294,12 +277,10 @@ func TestHaroSchedule_ArmAndFire_ContextErrors(t *testing.T) {
 	objCtx := restate.WithMockContext(mc)
 
 	s := NewHaroSchedule(nil, nil)
-	if _, err := s.Arm(objCtx, ArmRequest{ScheduleType: "cron"}); err == nil {
-		t.Error("expected error from Arm on Get failure")
-	}
-	if _, err := s.Fire(objCtx, FireRequest{Generation: 1}); err == nil {
-		t.Error("expected error from Fire on Get failure")
-	}
+	_, armErr := s.Arm(objCtx, ArmRequest{ScheduleType: "cron"})
+	assert.Error(t, armErr, "expected error from Arm on Get failure")
+	_, fireErr := s.Fire(objCtx, FireRequest{Generation: 1})
+	assert.Error(t, fireErr, "expected error from Fire on Get failure")
 }
 
 func TestHaroSchedule_Cancel(t *testing.T) {
@@ -307,17 +288,16 @@ func TestHaroSchedule_Cancel(t *testing.T) {
 	h := restatetest.NewObjectHarness(t, "cancel-test-1", restatetest.WithInitialState("gen", int64(5)))
 	restate.Set(h.ObjCtx, "armed_due_at", "2026-11-22T11:00:00Z")
 
-	if _, err := NewHaroSchedule(nil, nil).Cancel(h.ObjCtx, struct{}{}); err != nil {
-		t.Fatalf("Cancel unexpected err: %v", err)
-	}
+	_, err := NewHaroSchedule(nil, nil).Cancel(h.ObjCtx, struct{}{})
+	require.NoError(t, err, "Cancel unexpected err")
 	gen, genErr := restate.Get[int64](h.ObjCtx, "gen")
 	armed, armedErr := restate.Get[string](h.ObjCtx, "armed_due_at")
-	if genErr != nil || armedErr != nil || gen != 0 || armed != "" || !h.ClearedAll() {
-		t.Errorf("after Cancel gen=%d armed=%q cleared=%v (errs %v, %v); want all state cleared", gen, armed, h.ClearedAll(), genErr, armedErr)
-	}
-	if keys := fireKeys(h.Client); len(keys) != 0 {
-		t.Errorf("Cancel sent Fire %v, want none", keys)
-	}
+	assert.NoError(t, genErr, "get gen after Cancel")
+	assert.NoError(t, armedErr, "get armed_due_at after Cancel")
+	assert.Equal(t, int64(0), gen, "gen after Cancel")
+	assert.Empty(t, armed, "armed_due_at after Cancel")
+	assert.True(t, h.ClearedAll(), "want all state cleared after Cancel")
+	assert.Len(t, fireKeys(h.Client), 0)
 }
 
 // TestHaroSchedule_CancelThenFire runs Cancel (which clears all state), an
@@ -347,9 +327,7 @@ func TestHaroSchedule_CancelThenFire(t *testing.T) {
 			t.Parallel()
 			db := openTickerTestDB(t)
 			if tc.seed != "" {
-				if err := store.InsertCronSchedule(context.Background(), db, model.CronSchedule{ID: tc.id, TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Hourly check", Timezone: "UTC", NextRunAt: tick, Enabled: tc.seed == "enabled"}); err != nil {
-					t.Fatalf("InsertCronSchedule failed: %v", err)
-				}
+				require.NoError(t, store.InsertCronSchedule(context.Background(), db, model.CronSchedule{ID: tc.id, TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Hourly check", Timezone: "UTC", NextRunAt: tick, Enabled: tc.seed == "enabled"}), "InsertCronSchedule failed")
 			}
 			h := restatetest.NewObjectHarness(t, tc.id, restatetest.WithInitialState("gen", tc.initialGen))
 			restate.Set(h.ObjCtx, "armed_due_at", tc.fireDue.Format(time.RFC3339Nano))
@@ -358,24 +336,19 @@ func TestHaroSchedule_CancelThenFire(t *testing.T) {
 			s := NewHaroSchedule(db, disp)
 			s.nowFn = func() time.Time { return tc.fireDue }
 
-			if _, err := s.Cancel(h.ObjCtx, struct{}{}); err != nil {
-				t.Fatalf("Cancel err: %v", err)
-			}
+			_, cancelErr := s.Cancel(h.ObjCtx, struct{}{})
+			require.NoError(t, cancelErr, "Cancel")
 			if tc.rearm {
-				if _, err := s.Arm(h.ObjCtx, ArmRequest{ScheduleType: model.ScheduleTypeCron}); err != nil {
-					t.Fatalf("Arm err: %v", err)
-				}
+				_, armErr := s.Arm(h.ObjCtx, ArmRequest{ScheduleType: model.ScheduleTypeCron})
+				require.NoError(t, armErr, "Arm")
 			}
 			_, err := s.Fire(h.ObjCtx, FireRequest{Generation: tc.initialGen, ScheduleType: model.ScheduleTypeCron, DueAt: tc.fireDue})
-			if got := restatetest.TerminalCode(err); got != tc.wantCode || (err != nil && tc.wantCode == 0) {
-				t.Fatalf("Fire err = %v, want terminal code %d", err, tc.wantCode)
+			require.Equal(t, tc.wantCode, restatetest.TerminalCode(err), "Fire err = %v, want terminal code %d", err, tc.wantCode)
+			if tc.wantCode == 0 {
+				require.NoError(t, err, "Fire")
 			}
-			if len(disp.dispatched) != tc.wantDispatched {
-				t.Errorf("dispatched %d prompts, want %d", len(disp.dispatched), tc.wantDispatched)
-			}
-			if got := fireKeys(h.Client); !reflect.DeepEqual(got, tc.wantFireKeys) {
-				t.Errorf("Fire keys = %v, want %v", got, tc.wantFireKeys)
-			}
+			assert.Len(t, disp.dispatched, tc.wantDispatched)
+			assert.Equal(t, tc.wantFireKeys, fireKeys(h.Client), "Fire keys")
 		})
 	}
 }
@@ -408,12 +381,8 @@ func TestHaroSchedule_RecordRunStep(t *testing.T) {
 			loaded := ScheduleRow{ScheduleType: model.ScheduleTypeCron, TargetID: "100000000000000001"}
 			runID := deterministicScheduleRunID(model.ScheduleTypeCron, "rec-"+tc.name, now)
 			err := s.recordRunStep(rc, loaded, model.ScheduleTypeCron, "rec-"+tc.name, runID, dispRes, now)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("recordRunStep err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := restatetest.TerminalCode(err); got != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d", got, tc.wantCode)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "recordRunStep err = %v, wantErr %v", err, tc.wantErr)
+			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err))
 		})
 	}
 }
@@ -445,15 +414,9 @@ func TestHaroSchedule_FinalizeStep(t *testing.T) {
 			rc := restatetest.NewRunContext(context.Background())
 			loaded := ScheduleRow{ScheduleType: tc.schedType, CronExpr: "0 * * * *", Timezone: "UTC"}
 			res, err := s.finalizeStep(rc, loaded, tc.schedType, "missing-"+tc.name, time.Date(2026, 11, 22, 10, 0, 0, 0, time.UTC))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("finalizeStep err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := restatetest.TerminalCode(err); got != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d", got, tc.wantCode)
-			}
-			if res.IsOneShot != tc.wantOneShot {
-				t.Errorf("IsOneShot = %v, want %v", res.IsOneShot, tc.wantOneShot)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "finalizeStep err = %v, wantErr %v", err, tc.wantErr)
+			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err))
+			assert.Equal(t, tc.wantOneShot, res.IsOneShot)
 		})
 	}
 }
@@ -501,15 +464,12 @@ func verifyDispatches(t *testing.T, wantDispatched bool, disp dispatch.PromptDis
 		return
 	}
 	fDisp, ok := disp.(*fakeDispatcher)
-	if !ok {
-		t.Fatal("expected *fakeDispatcher")
-	}
+	require.True(t, ok, "expected *fakeDispatcher")
 	dispatchedCount := len(fDisp.dispatched) + len(fDisp.dispatchedRequests)
-	if wantDispatched && dispatchedCount == 0 {
-		t.Error("expected prompt dispatch, got none")
-	}
-	if !wantDispatched && dispatchedCount > 0 {
-		t.Errorf("expected no prompt dispatch, got %d", dispatchedCount)
+	if wantDispatched {
+		assert.NotZero(t, dispatchedCount, "expected prompt dispatch, got none")
+	} else {
+		assert.Zero(t, dispatchedCount, "expected no prompt dispatch")
 	}
 }
 
@@ -678,28 +638,22 @@ func runFireSkipCase(t *testing.T, tc fireSkipCase, now time.Time) {
 
 func assertSkipOutcome(ctx context.Context, t *testing.T, tc fireSkipCase, err error, h *restatetest.ObjectHarness, db *sql.DB, scheduleID string, disp dispatch.PromptDispatcher, gen int64) {
 	t.Helper()
-	if tc.wantErr && err == nil {
-		t.Fatal("expected error, got nil")
+	if tc.wantErr {
+		require.Error(t, err)
+	} else {
+		require.NoError(t, err)
 	}
-	if !tc.wantErr && err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if got := restatetest.TerminalCode(err); got != tc.wantCode {
-		t.Errorf("terminal code = %d, want %d (err %v)", got, tc.wantCode, err)
-	}
+	assert.Equal(t, tc.wantCode, restatetest.TerminalCode(err), "terminal code (err %v)", err)
 
 	verifyDispatches(t, tc.wantDispatched, disp)
 
 	if tc.disabled {
 		h.Context.AssertCalled(t, "Set", "gen", gen+1)
 	}
-	if got := h.ClearedAll(); got != tc.wantCleared {
-		t.Errorf("state cleared = %v, want %v", got, tc.wantCleared)
-	}
+	assert.Equal(t, tc.wantCleared, h.ClearedAll())
 	if tc.scheduleType == model.ScheduleTypeOneShot && tc.stale {
-		if _, getErr := store.GetOneShotSchedule(ctx, db, scheduleID); getErr == nil {
-			t.Error("expected one-shot schedule to be deleted, still found")
-		}
+		_, getErr := store.GetOneShotSchedule(ctx, db, scheduleID)
+		assert.Error(t, getErr, "expected one-shot schedule to be deleted, still found")
 	}
 }
 
@@ -797,20 +751,17 @@ func runFireFailureCase(t *testing.T, tc fireFailureCase, now time.Time) {
 
 func assertFailureOutcome(ctx context.Context, t *testing.T, tc fireFailureCase, err error, h *restatetest.ObjectHarness, db *sql.DB, scheduleID string, disp dispatch.PromptDispatcher) {
 	t.Helper()
-	if tc.wantErr && err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if !tc.wantErr && err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	if tc.wantErr {
+		require.Error(t, err)
+	} else {
+		require.NoError(t, err)
 	}
 
 	verifyDispatches(t, tc.wantDispatched, disp)
 
-	if got := h.ClearedAll(); got != tc.wantCleared {
-		t.Errorf("state cleared = %v, want %v", got, tc.wantCleared)
-	}
-	if tc.wantRearmed && len(fireKeys(h.Client)) != 1 {
-		t.Errorf("expected next Fire to be armed, got %v", fireKeys(h.Client))
+	assert.Equal(t, tc.wantCleared, h.ClearedAll())
+	if tc.wantRearmed {
+		assert.Len(t, fireKeys(h.Client), 1, "expected next Fire to be armed")
 	}
 
 	assertFailureTerminal(ctx, t, tc, db, scheduleID)
@@ -823,17 +774,12 @@ func assertFailureTerminal(ctx context.Context, t *testing.T, tc fireFailureCase
 	}
 	if tc.scheduleType == model.ScheduleTypeCron || tc.scheduleType == model.ScheduleTypeOneShot {
 		run, runErr := store.GetScheduleRunByDispatchID(ctx, db, deterministicScheduleRunID(tc.scheduleType, scheduleID, time.Date(2026, 11, 22, 9, 59, 0, 0, time.UTC)))
-		if runErr != nil {
-			t.Fatalf("expected recorded run: %v", runErr)
-		}
-		if run.Status != model.StatusFailed {
-			t.Errorf("run status = %q, want %q", run.Status, model.StatusFailed)
-		}
+		require.NoError(t, runErr, "expected recorded run")
+		assert.Equal(t, model.StatusFailed, run.Status)
 	}
 	if tc.scheduleType == model.ScheduleTypeOneShot {
-		if _, getErr := store.GetOneShotSchedule(ctx, db, scheduleID); getErr == nil {
-			t.Error("expected one-shot schedule to be deleted, still found")
-		}
+		_, getErr := store.GetOneShotSchedule(ctx, db, scheduleID)
+		assert.Error(t, getErr, "expected one-shot schedule to be deleted, still found")
 	}
 }
 
@@ -918,26 +864,19 @@ func runFireSuccessCase(t *testing.T, tc fireSuccessCase, now time.Time) {
 
 func assertSuccessOutcome(ctx context.Context, t *testing.T, tc fireSuccessCase, err error, h *restatetest.ObjectHarness, db *sql.DB, scheduleID string, disp dispatch.PromptDispatcher) {
 	t.Helper()
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err, "unexpected")
 
 	verifyDispatches(t, !tc.superseded, disp)
 
-	if got := h.ClearedAll(); got != tc.wantCleared {
-		t.Errorf("state cleared = %v, want %v", got, tc.wantCleared)
-	}
+	assert.Equal(t, tc.wantCleared, h.ClearedAll())
 
 	if tc.wantDeleted && tc.scheduleType == model.ScheduleTypeOneShot {
-		if _, getErr := store.GetOneShotSchedule(ctx, db, scheduleID); getErr == nil {
-			t.Error("expected one-shot schedule to be deleted, still found")
-		}
+		_, getErr := store.GetOneShotSchedule(ctx, db, scheduleID)
+		assert.Error(t, getErr, "expected one-shot schedule to be deleted, still found")
 	}
 
 	if !tc.superseded && (tc.scheduleType == model.ScheduleTypeCron || tc.scheduleType == model.ScheduleTypeHeartbeat) {
-		if len(fireKeys(h.Client)) == 0 {
-			t.Error("expected next Fire to be armed, got none")
-		}
+		assert.NotEqual(t, 0, len(fireKeys(h.Client)), "expected next Fire to be armed, got none")
 	}
 }
 
@@ -951,20 +890,14 @@ func TestBackfillActiveSchedules(t *testing.T) {
 		{ID: "c-backfill-1", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Cron prompt", NextRunAt: now.Add(time.Hour), Enabled: true},
 		{ID: "c-backfill-disabled", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Cron prompt disabled", NextRunAt: now.Add(time.Hour), Enabled: false},
 	} {
-		if err := store.InsertCronSchedule(ctx, db, c); err != nil {
-			t.Fatalf("InsertCronSchedule failed: %v", err)
-		}
+		require.NoError(t, store.InsertCronSchedule(ctx, db, c), "InsertCronSchedule failed")
 	}
-	if err := store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{ID: "o-backfill-1", ThreadID: "100000000000000002", Prompt: "OneShot prompt", RunAt: now.Add(time.Hour)}); err != nil {
-		t.Fatalf("InsertOneShotSchedule failed: %v", err)
-	}
+	require.NoError(t, store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{ID: "o-backfill-1", ThreadID: "100000000000000002", Prompt: "OneShot prompt", RunAt: now.Add(time.Hour)}), "InsertOneShotSchedule failed")
 	for _, hb := range []model.HeartbeatSchedule{
 		{ID: "hb-backfill-1", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat prompt", NextRunAt: now.Add(time.Hour), Enabled: true},
 		{ID: "hb-backfill-disabled", TargetID: "100000000000000003", CronExpr: "*/5 * * * *", Prompt: "Heartbeat disabled", NextRunAt: now.Add(time.Hour), Enabled: false},
 	} {
-		if err := store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
-			t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-		}
+		require.NoError(t, store.InsertHeartbeatSchedule(ctx, db, hb), "InsertHeartbeatSchedule failed")
 	}
 
 	called := 0
@@ -980,12 +913,8 @@ func TestBackfillActiveSchedules(t *testing.T) {
 	tk.httpClient = srv.Client()
 
 	err := tk.BackfillActiveSchedules(ctx)
-	if err != nil {
-		t.Fatalf("BackfillActiveSchedules err: %v", err)
-	}
-	if called != 3 {
-		t.Errorf("expected 3 arm calls, got %d", called)
-	}
+	require.NoError(t, err, "BackfillActiveSchedules")
+	assert.Equal(t, 3, called)
 
 	// Post failure branch folded from TestBackfillActiveSchedules_PostErrors
 	var failHits atomic.Int64
@@ -998,18 +927,12 @@ func TestBackfillActiveSchedules(t *testing.T) {
 	failTk := NewTicker(db, nil)
 	failTk.SetRestateConfig("9080", failSrv.URL, "", "")
 	failTk.httpClient = failSrv.Client()
-	if err := failTk.BackfillActiveSchedules(ctx); err == nil {
-		t.Fatal("expected error on post failure, got nil")
-	}
-	if got := failHits.Load(); got != 3 {
-		t.Errorf("expected 3 post attempts, got %d", got)
-	}
+	require.Error(t, failTk.BackfillActiveSchedules(ctx), "expected error on post failure, got nil")
+	assert.Equal(t, int64(3), failHits.Load())
 
 	// Failure branch on closed DB
 	_ = db.Close()
-	if err := tk.BackfillActiveSchedules(ctx); err == nil {
-		t.Error("expected error on closed db")
-	}
+	assert.Error(t, tk.BackfillActiveSchedules(ctx), "expected error on closed db")
 }
 
 func TestTicker_StartRestateServer_Error(t *testing.T) {
@@ -1018,9 +941,7 @@ func TestTicker_StartRestateServer_Error(t *testing.T) {
 	tk := NewTicker(db, &fakeDispatcher{})
 
 	_, err := tk.startRestateServer(context.Background(), "invalid-port-name")
-	if err == nil {
-		t.Error("expected listen error on invalid port, got nil")
-	}
+	assert.Error(t, err, "expected listen error on invalid port, got nil")
 }
 
 // fireHeartbeatAt runs one HaroSchedule.Fire for a heartbeat due at dueAt with the clock at now.
@@ -1028,13 +949,10 @@ func fireHeartbeatAt(t *testing.T, s *HaroSchedule, scheduleID string, dueAt, no
 	t.Helper()
 	h := restatetest.NewObjectHarness(t, scheduleID, restatetest.WithInitialState("gen", int64(1)))
 	s.nowFn = func() time.Time { return now }
-	if _, err := s.Fire(h.ObjCtx, FireRequest{Generation: 1, ScheduleType: model.ScheduleTypeHeartbeat, DueAt: dueAt}); err != nil {
-		t.Fatalf("Fire(%s) error = %v", dueAt.Format(time.RFC3339), err)
-	}
+	_, err := s.Fire(h.ObjCtx, FireRequest{Generation: 1, ScheduleType: model.ScheduleTypeHeartbeat, DueAt: dueAt})
+	require.NoError(t, err, "Fire(%s)", dueAt.Format(time.RFC3339))
 	// Every heartbeat tick, dispatched or skipped, re-arms the next Fire.
-	if len(fireKeys(h.Client)) != 1 {
-		t.Fatalf("Fire(%s) re-armed %v, want exactly one next Fire", dueAt.Format(time.RFC3339), fireKeys(h.Client))
-	}
+	require.Len(t, fireKeys(h.Client), 1, "Fire(%s) re-armed %v, want exactly one next Fire", dueAt.Format(time.RFC3339), fireKeys(h.Client))
 }
 
 func TestTicker_Start(t *testing.T) {
@@ -1087,11 +1005,10 @@ func TestTicker_Start(t *testing.T) {
 				cancel()
 			}
 			err := <-done
-			if tc.wantErr == "" && err != nil {
-				t.Fatalf("Start err = %v, want nil", err)
-			}
-			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("Start err = %v, want %q", err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err, "Start")
+			} else {
+				require.ErrorContains(t, err, tc.wantErr, "Start")
 			}
 		})
 	}
@@ -1183,15 +1100,14 @@ func TestTicker_ArmOnStartup(t *testing.T) {
 				tk.startupBackoff = time.Hour
 			}
 
-			if err := tk.armOnStartup(ctx, serverErr); !errMatches(err, tc.wantErr) {
-				t.Fatalf("armOnStartup err = %v, want %q", err, tc.wantErr)
+			err := tk.armOnStartup(ctx, serverErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err, "armOnStartup")
+			} else {
+				require.ErrorContains(t, err, tc.wantErr, "armOnStartup")
 			}
-			if got := stub.regAttempts.Load(); got != tc.wantRegAttempts {
-				t.Errorf("registration attempts = %d, want %d", got, tc.wantRegAttempts)
-			}
-			if got := stub.armPosts.Load(); got != tc.wantArmPosts {
-				t.Errorf("arm posts = %d, want %d", got, tc.wantArmPosts)
-			}
+			assert.Equal(t, tc.wantRegAttempts, stub.regAttempts.Load())
+			assert.Equal(t, tc.wantArmPosts, stub.armPosts.Load())
 			assertStartupPrune(t, db, tc.wantPruned)
 		})
 	}
@@ -1205,20 +1121,15 @@ func seedStartupRows(ctx context.Context, t *testing.T, db *sql.DB, now time.Tim
 		if sabotageSQL == "" {
 			return
 		}
-		if _, err := db.ExecContext(ctx, sabotageSQL); err != nil {
-			t.Fatalf("sabotage SQL: %v", err)
-		}
+		_, err := db.ExecContext(ctx, sabotageSQL)
+		require.NoError(t, err, "sabotage SQL")
 	}()
-	if err := store.InsertCronSchedule(ctx, db, model.CronSchedule{ID: "c-startup", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Prompt", Timezone: "UTC", NextRunAt: now.Add(time.Hour), Enabled: true}); err != nil {
-		t.Fatalf("InsertCronSchedule failed: %v", err)
-	}
+	require.NoError(t, store.InsertCronSchedule(ctx, db, model.CronSchedule{ID: "c-startup", TargetID: "100000000000000001", CronExpr: "0 * * * *", Prompt: "Prompt", Timezone: "UTC", NextRunAt: now.Add(time.Hour), Enabled: true}), "InsertCronSchedule failed")
 	for _, run := range []model.ScheduleRun{
 		{ID: "run-old", ScheduleID: "c-startup", ScheduleType: model.ScheduleTypeCron, MessageID: "msg-old", Status: model.StatusCompleted, StartedAt: now.Add(-40 * 24 * time.Hour)},
 		{ID: "run-new", ScheduleID: "c-startup", ScheduleType: model.ScheduleTypeCron, MessageID: "msg-new", Status: model.StatusCompleted, StartedAt: now.Add(-time.Hour)},
 	} {
-		if err := store.CreateScheduleRun(ctx, db, run); err != nil {
-			t.Fatalf("CreateScheduleRun failed: %v", err)
-		}
+		require.NoError(t, store.CreateScheduleRun(ctx, db, run), "CreateScheduleRun failed")
 	}
 }
 
@@ -1226,12 +1137,9 @@ func seedStartupRows(ctx context.Context, t *testing.T, db *sql.DB, now time.Tim
 func assertStartupPrune(t *testing.T, db *sql.DB, wantPruned bool) {
 	t.Helper()
 	_, oldErr := store.GetScheduleRunByDispatchID(context.Background(), db, "msg-old")
-	if pruned := oldErr != nil; pruned != wantPruned {
-		t.Errorf("old run pruned = %v, want %v (lookup err %v)", pruned, wantPruned, oldErr)
-	}
-	if _, newErr := store.GetScheduleRunByDispatchID(context.Background(), db, "msg-new"); newErr != nil {
-		t.Errorf("recent run lookup err = %v, want kept", newErr)
-	}
+	assert.Equal(t, wantPruned, oldErr != nil, "old run pruned (lookup err %v)", oldErr)
+	_, newErr := store.GetScheduleRunByDispatchID(context.Background(), db, "msg-new")
+	assert.NoError(t, newErr, "recent run lookup, want kept")
 }
 
 // reportOnce sends err on ch unless a value is already pending.
@@ -1240,12 +1148,4 @@ func reportOnce(ch chan<- error, err error) {
 	case ch <- err:
 	default:
 	}
-}
-
-// errMatches reports whether err is nil when want is empty, or contains want otherwise.
-func errMatches(err error, want string) bool {
-	if want == "" {
-		return err == nil
-	}
-	return err != nil && strings.Contains(err.Error(), want)
 }
