@@ -778,7 +778,7 @@ func (s *RouterServer) dependabotCIHealRegistration(ctx context.Context, res *Re
 	}
 	if !isSameRepoHead(qualifiedRepo, fetched.Head) ||
 		!isDependabotBranch(fetched.Head.Ref) ||
-		!strings.EqualFold(strings.TrimSpace(fetched.User.Login), "dependabot[bot]") {
+		!isAutomatedDepAuthorForBranch(fetched.Head.Ref, fetched.User.Login) {
 		return prSelfRegistration{}, false, nil
 	}
 	reg, ok := newSelfRegistration(s.systemChannelTarget(), "", "")

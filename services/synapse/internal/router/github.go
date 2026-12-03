@@ -554,14 +554,26 @@ func (s *RouterServer) isTrustedRoboRevCommentAuthor(login string) bool {
 }
 
 func isDependabotBranch(branch string) bool {
-	return strings.HasPrefix(strings.TrimSpace(branch), "dependabot/")
+	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	return strings.HasPrefix(trimmed, "renovate/") || strings.HasPrefix(trimmed, "dependabot/")
+}
+
+func isAutomatedDepAuthorForBranch(branch, login string) bool {
+	trimmed := strings.TrimPrefix(strings.TrimSpace(branch), "refs/heads/")
+	switch {
+	case strings.HasPrefix(trimmed, "renovate/"):
+		return strings.EqualFold(strings.TrimSpace(login), "aerial-synapse[bot]")
+	case strings.HasPrefix(trimmed, "dependabot/"):
+		return strings.EqualFold(strings.TrimSpace(login), "dependabot[bot]")
+	default:
+		return false
+	}
 }
 
 func isDependabotPR(p GitHubPullRequestPayload) bool {
 	return isSameRepoHead(p.Repository.FullName, p.PullRequest.Head) &&
-		isDependabotBranch(p.PullRequest.Head.Ref) &&
-		(strings.EqualFold(strings.TrimSpace(p.PullRequest.User.Login), "dependabot[bot]") ||
-			strings.EqualFold(strings.TrimSpace(p.Sender.Login), "dependabot[bot]"))
+		(isAutomatedDepAuthorForBranch(p.PullRequest.Head.Ref, p.PullRequest.User.Login) ||
+			isAutomatedDepAuthorForBranch(p.PullRequest.Head.Ref, p.Sender.Login))
 }
 
 func isMainBranch(branch string) bool {

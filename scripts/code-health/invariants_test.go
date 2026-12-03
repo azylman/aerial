@@ -292,92 +292,56 @@ func TestCheckNoMainInTests(t *testing.T) {
 	}
 }
 
-func TestCheckDependabotManifests(t *testing.T) {
+func TestCheckRenovateConfig(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name            string
-		writeDependabot bool
-		dependabot      string
-		manifests       []string
-		expectCount     int
+		name          string
+		writeRenovate bool
+		renovate      string
+		manifests     []string
+		expectCount   int
 	}{
 		{
-			name:            "covered",
-			writeDependabot: true,
-			dependabot: `version: 2
-updates:
-  - package-ecosystem: "gomod"
-    directory: "/"
-    groups:
-      v:
-        applies-to: version-updates
-      s:
-        applies-to: security-updates
-  - package-ecosystem: "npm"
-    directory: "/services/console/ui"
-    groups:
-      v:
-        applies-to: version-updates
-      s:
-        applies-to: security-updates
-`,
-			manifests:   []string{"go.mod", "services/console/ui/package.json"},
-			expectCount: 0,
+			name:          "valid_config",
+			writeRenovate: true,
+			renovate:      `{"extends":["config:recommended"]}`,
+			manifests:     []string{"go.mod", "services/console/ui/package.json"},
+			expectCount:   0,
 		},
 		{
-			name:            "missing_manifest_dir",
-			writeDependabot: true,
-			dependabot: `version: 2
-updates:
-  - package-ecosystem: "gomod"
-    directory: "/"
-    groups:
-      v:
-        applies-to: version-updates
-      s:
-        applies-to: security-updates
-  - package-ecosystem: "npm"
-    directory: "/services/console/ui-other"
-    groups:
-      v:
-        applies-to: version-updates
-      s:
-        applies-to: security-updates
-`,
-			manifests:   []string{"go.mod", "services/console/ui/package.json"},
-			expectCount: 1,
+			name:          "renovate_file_missing",
+			writeRenovate: false,
+			renovate:      "",
+			manifests:     []string{"go.mod"},
+			expectCount:   1,
 		},
 		{
-			name:            "grouping_mismatch",
-			writeDependabot: true,
-			dependabot: `version: 2
-updates:
-  - package-ecosystem: "gomod"
-    directory: "/"
-`,
-			manifests:   []string{"go.mod"},
-			expectCount: 1,
+			name:          "invalid_json",
+			writeRenovate: true,
+			renovate:      `{"extends": [`,
+			manifests:     []string{"go.mod"},
+			expectCount:   1,
 		},
 		{
-			name:            "dependabot_file_missing",
-			writeDependabot: false,
-			dependabot:      "",
-			manifests:       []string{"go.mod"},
-			expectCount:     1,
+			name:          "empty_object",
+			writeRenovate: true,
+			renovate:      `{}`,
+			manifests:     []string{"go.mod"},
+			expectCount:   1,
 		},
 		{
-			name:            "no_manifests",
-			writeDependabot: true,
-			dependabot:      "version: 2\n",
-			manifests:       nil,
-			expectCount:     0,
+			name:          "null_config",
+			writeRenovate: true,
+			renovate:      `null`,
+			manifests:     []string{"go.mod"},
+			expectCount:   1,
 		},
 		{
-			name:            "no_ecosystems",
-			writeDependabot: true,
-			dependabot:      "version: 2\nupdates:\n  - directory: \"/\"\n",
-			manifests:       []string{"go.mod"},
-			expectCount:     1,
+			name:          "no_manifests",
+			writeRenovate: false,
+			renovate:      "",
+			manifests:     nil,
+			expectCount:   0,
 		},
 	}
 
@@ -385,12 +349,8 @@ updates:
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			if tc.writeDependabot {
-				dotGithub := filepath.Join(dir, ".github")
-				if err := os.MkdirAll(dotGithub, 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(filepath.Join(dotGithub, "dependabot.yml"), []byte(tc.dependabot), 0o644); err != nil {
+			if tc.writeRenovate {
+				if err := os.WriteFile(filepath.Join(dir, "renovate.json"), []byte(tc.renovate), 0o644); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -405,7 +365,7 @@ updates:
 				}
 			}
 
-			v := checkDependabotCoverage(dir)
+			v := checkRenovateConfig(dir)
 			if len(v) != tc.expectCount {
 				t.Fatalf("expected %d violations, got %d: %v", tc.expectCount, len(v), v)
 			}
