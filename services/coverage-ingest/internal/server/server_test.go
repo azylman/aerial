@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net"
@@ -12,7 +13,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
@@ -58,13 +59,10 @@ func buildTar(t *testing.T, entries ...tarEntry) []byte {
 		if typ == 0 {
 			typ = tar.TypeReg
 		}
-		if err := tw.WriteHeader(&tar.Header{Name: e.name, Typeflag: typ, Mode: 0o600, Size: size, Linkname: "x"}); err != nil {
-			t.Fatalf("write header: %v", err)
-		}
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: e.name, Typeflag: typ, Mode: 0o600, Size: size, Linkname: "x"}), "write header")
 		if e.size == 0 && e.body != "" {
-			if _, err := tw.Write([]byte(e.body)); err != nil {
-				t.Fatalf("write body: %v", err)
-			}
+			_, err := tw.Write([]byte(e.body))
+			require.NoError(t, err, "write body")
 		}
 	}
 	_ = tw.Close()
@@ -218,9 +216,7 @@ func writeConfigAtomic(t *testing.T, path, body string) {
 	t.Helper()
 	tmp := path + ".tmp"
 	writeFile(t, tmp, body)
-	if err := os.Rename(tmp, path); err != nil {
-		t.Fatalf("rename config: %v", err)
-	}
+	require.NoError(t, os.Rename(tmp, path), "rename config")
 }
 
 func waitHits(t *testing.T, hits <-chan string, path string, n int) {
@@ -234,7 +230,7 @@ func waitHits(t *testing.T, hits <-chan string, path string, n int) {
 				n--
 			}
 		case <-timeout.C:
-			t.Fatalf("timed out waiting for %d more pulls of %s", n, path)
+			require.FailNow(t, fmt.Sprintf("timed out waiting for %d more pulls of %s", n, path))
 		}
 	}
 }
@@ -242,35 +238,25 @@ func waitHits(t *testing.T, hits <-chan string, path string, n int) {
 func freeAddr(t *testing.T) string {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
+	require.NoError(t, err, "listen")
 	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatalf("close listener: %v", err)
-	}
+	require.NoError(t, ln.Close(), "close listener")
 	return addr
 }
 
 func assertErrContains(t *testing.T, err error, want string) {
 	t.Helper()
 	if want == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want it to contain %q", err, want)
-	}
+	require.ErrorContains(t, err, want)
 }
 
 func listDir(t *testing.T, dir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read dir: %v", err)
-	}
+	require.NoError(t, err, "read dir")
 	names := make([]string, 0, len(entries))
 	for _, e := range entries {
 		names = append(names, e.Name())
@@ -280,9 +266,7 @@ func listDir(t *testing.T, dir string) []string {
 
 func writeFile(t *testing.T, path, body string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o600), "write %s", path)
 }
 
 func TestIngest(t *testing.T) {
@@ -391,23 +375,15 @@ func TestIngest(t *testing.T) {
 			runner := &fakeRunner{out: []byte(tc.runnerOut), err: tc.runnerErr}
 			store := &fakeStore{errs: tc.storeErrs}
 			err := NewServer(cfg, srv.Client(), runner, store).Ingest(context.Background(), cfg)
-			if len(tc.wantErrs) == 0 && err != nil {
-				t.Fatalf("Ingest error = %v, want nil", err)
+			if len(tc.wantErrs) == 0 {
+				require.NoError(t, err, "Ingest")
 			}
 			for _, want := range tc.wantErrs {
-				if err == nil || !strings.Contains(err.Error(), want) {
-					t.Fatalf("Ingest error = %v, want it to contain %q", err, want)
-				}
+				require.ErrorContains(t, err, want, "Ingest")
 			}
-			if !slices.Equal(runner.dirCounts, tc.wantDirCounts) {
-				t.Fatalf("covdata dir counts = %v, want %v", runner.dirCounts, tc.wantDirCounts)
-			}
-			if !reflect.DeepEqual(runner.fileSets, tc.wantFileSets) {
-				t.Fatalf("covdata inputs = %v, want %v", runner.fileSets, tc.wantFileSets)
-			}
-			if !reflect.DeepEqual(store.upserts, tc.wantUpserts) {
-				t.Fatalf("upserts = %+v, want %+v", store.upserts, tc.wantUpserts)
-			}
+			require.Equal(t, tc.wantDirCounts, runner.dirCounts, "covdata dir counts")
+			require.Equal(t, tc.wantFileSets, runner.fileSets, "covdata inputs")
+			require.Equal(t, tc.wantUpserts, store.upserts, "upserts")
 		})
 	}
 }
@@ -447,11 +423,13 @@ func TestFetchTargetErrors(t *testing.T) {
 			dir := filepath.Join(t.TempDir(), tc.dir)
 			err := fetchTarget(context.Background(), client, cfg, config.Target{Service: "eri", URL: url}, dir)
 			assertErrContains(t, err, tc.wantErr)
-			if got := errors.Is(err, syscall.ECONNREFUSED); got != tc.wantRefused {
-				t.Fatalf("errors.Is(%v, ECONNREFUSED) = %v, want %v", err, got, tc.wantRefused)
+			if tc.wantRefused {
+				require.ErrorIs(t, err, syscall.ECONNREFUSED)
+			} else {
+				require.NotErrorIs(t, err, syscall.ECONNREFUSED)
 			}
-			if tc.wantFiles != nil && !slices.Equal(listDir(t, dir), tc.wantFiles) {
-				t.Fatalf("extracted = %v, want %v", listDir(t, dir), tc.wantFiles)
+			if tc.wantFiles != nil {
+				require.Equal(t, tc.wantFiles, listDir(t, dir), "extracted")
 			}
 		})
 	}
@@ -516,23 +494,13 @@ func TestHandler(t *testing.T) {
 				body = io.MultiReader(body)
 			}
 			req, err := http.NewRequest(tc.method, srv.URL+tc.path, body)
-			if err != nil {
-				t.Fatalf("new request: %v", err)
-			}
+			require.NoError(t, err, "new request")
 			resp, err := srv.Client().Do(req)
-			if err != nil {
-				t.Fatalf("do: %v", err)
-			}
+			require.NoError(t, err, "do")
 			_ = resp.Body.Close()
-			if resp.StatusCode != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
-			}
-			if !reflect.DeepEqual(runner.fileSets, tc.wantFileSets) {
-				t.Fatalf("covdata inputs = %v, want %v", runner.fileSets, tc.wantFileSets)
-			}
-			if !reflect.DeepEqual(store.upserts, tc.wantUpserts) {
-				t.Fatalf("upserts = %+v, want %+v", store.upserts, tc.wantUpserts)
-			}
+			require.Equal(t, tc.wantStatus, resp.StatusCode, "status")
+			require.Equal(t, tc.wantFileSets, runner.fileSets, "covdata inputs")
+			require.Equal(t, tc.wantUpserts, store.upserts, "upserts")
 		})
 	}
 }
@@ -554,9 +522,7 @@ func TestHandlerEnvFailures(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodPost, "/v1/coverage/photos-sync", bytes.NewReader(archive))
 			NewServer(cfg, nil, &fakeRunner{out: []byte(sampleReport)}, &fakeStore{}).Handler().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status")
 		})
 	}
 }
@@ -590,9 +556,7 @@ func TestPullLoop(t *testing.T) {
 			initial := "targets:\n  - service: a\n    url: " + srv.URL + "/a\npull_interval: 5ms\n"
 			writeConfigAtomic(t, path, initial)
 			cfg, err := config.ParseConfig([]byte(initial))
-			if err != nil {
-				t.Fatalf("parse initial config: %v", err)
-			}
+			require.NoError(t, err, "parse initial config")
 			store := &fakeStore{upserts: map[string][]config.CoverageRow{"dashboard": sampleRows}}
 			s := NewServer(cfg, srv.Client(), &fakeRunner{out: []byte(sampleReport)}, store)
 			ctx, cancel := context.WithCancel(context.Background())
@@ -604,21 +568,15 @@ func TestPullLoop(t *testing.T) {
 			waitHits(t, hits, "/a", 1)
 			writeConfigAtomic(t, path, strings.ReplaceAll(tc.reload, "{srv}", srv.URL))
 			waitHits(t, hits, tc.wantPath, 2)
-			if err := store.UpsertService(ctx, "retired", sampleRows); err != nil {
-				t.Fatalf("seed retired: %v", err)
-			}
+			require.NoError(t, store.UpsertService(ctx, "retired", sampleRows), "seed retired")
 			waitHits(t, hits, tc.wantPath, 2)
 			cancel()
 			<-done
-			if got := store.services(); !reflect.DeepEqual(got, tc.wantServices) {
-				t.Fatalf("services = %v, want %v", got, tc.wantServices)
-			}
+			require.Equal(t, tc.wantServices, store.services(), "services")
 			store.mu.Lock()
 			defer store.mu.Unlock()
 			for _, svc := range tc.wantServices {
-				if !reflect.DeepEqual(store.upserts[svc], sampleRows) {
-					t.Fatalf("upserts[%s] = %+v, want %+v", svc, store.upserts[svc], sampleRows)
-				}
+				require.Equal(t, sampleRows, store.upserts[svc], "upserts[%s]", svc)
 			}
 		})
 	}
@@ -642,9 +600,7 @@ func TestPruneRetired(t *testing.T) {
 			row := []config.CoverageRow{{File: "a.go", Function: "F", Percent: 50}}
 			store := &fakeStore{pruneErr: tc.pruneErr, upserts: map[string][]config.CoverageRow{"dashboard": row, "eri": row, "hangar": row, "photos-sync": row}}
 			NewServer(tc.cfg, nil, &fakeRunner{}, store).pruneRetired(context.Background())
-			if got := store.services(); !reflect.DeepEqual(got, tc.wantServices) {
-				t.Fatalf("services = %v, want %v", got, tc.wantServices)
-			}
+			require.Equal(t, tc.wantServices, store.services(), "services")
 		})
 	}
 }
@@ -676,9 +632,7 @@ func TestIngestService(t *testing.T) {
 			}
 			err := s.ingestService(ctx, "photos-sync", []string{t.TempDir()})
 			assertErrContains(t, err, tc.wantErr)
-			if !reflect.DeepEqual(store.upserts, tc.wantUpserts) {
-				t.Fatalf("upserts = %+v, want %+v", store.upserts, tc.wantUpserts)
-			}
+			require.Equal(t, tc.wantUpserts, store.upserts, "upserts")
 		})
 	}
 }
@@ -704,11 +658,10 @@ func TestRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var stderr bytes.Buffer
-			if code := Run(context.Background(), tc.args, &stderr); code != tc.wantCode {
-				t.Fatalf("exit code = %d, want %d (stderr %q)", code, tc.wantCode, stderr.String())
-			}
-			if tc.wantStderr != "" && !strings.Contains(stderr.String(), tc.wantStderr) {
-				t.Fatalf("stderr = %q, want it to contain %q", stderr.String(), tc.wantStderr)
+			code := Run(context.Background(), tc.args, &stderr)
+			require.Equal(t, tc.wantCode, code, "exit code (stderr %q)", stderr.String())
+			if tc.wantStderr != "" {
+				require.Contains(t, stderr.String(), tc.wantStderr, "stderr")
 			}
 		})
 	}
@@ -731,11 +684,10 @@ func TestRunEnvFailures(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(tc.envKey, tc.envVal)
 			var stderr bytes.Buffer
-			if code := Run(context.Background(), []string{"-config", cfgPath}, &stderr); code != tc.wantCode {
-				t.Fatalf("exit code = %d, want %d (stderr %q)", code, tc.wantCode, stderr.String())
-			}
-			if tc.wantStderr != "" && !strings.Contains(stderr.String(), tc.wantStderr) {
-				t.Fatalf("stderr = %q, want it to contain %q", stderr.String(), tc.wantStderr)
+			code := Run(context.Background(), []string{"-config", cfgPath}, &stderr)
+			require.Equal(t, tc.wantCode, code, "exit code (stderr %q)", stderr.String())
+			if tc.wantStderr != "" {
+				require.Contains(t, stderr.String(), tc.wantStderr, "stderr")
 			}
 		})
 	}
@@ -777,17 +729,11 @@ func TestRunServes(t *testing.T) {
 			}()
 			waitHits(t, hits, "/missing", tc.wantPulls)
 			resp, err := http.Get("http://" + addr + "/health")
-			if err != nil {
-				t.Fatalf("health: %v", err)
-			}
+			require.NoError(t, err, "health")
 			_ = resp.Body.Close()
-			if resp.StatusCode != tc.wantHealth {
-				t.Fatalf("health status = %d, want %d", resp.StatusCode, tc.wantHealth)
-			}
+			require.Equal(t, tc.wantHealth, resp.StatusCode, "health status")
 			cancel()
-			if got := <-code; got != tc.wantExitCode {
-				t.Fatalf("exit code = %d, want %d", got, tc.wantExitCode)
-			}
+			require.Equal(t, tc.wantExitCode, <-code, "exit code")
 		})
 	}
 }

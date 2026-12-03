@@ -4,14 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"os/exec"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
 )
+
+const errDomain = "coverage-ingest.store"
 
 // CovdataRunner produces a `go tool covdata func` report over merged coverage dirs.
 type CovdataRunner interface {
@@ -35,7 +37,7 @@ func (e ExecCovdata) Func(ctx context.Context, dirs []string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("covdata func: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return nil, oops.In(errDomain).Errorf("covdata func: %w: %s", err, strings.TrimSpace(stderr.String()))
 	}
 	return out, nil
 }
@@ -93,7 +95,7 @@ func (s PostgresStore) UpsertService(ctx context.Context, service string, rows [
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin %s: %w", service, err)
+		return oops.In(errDomain).With("service", service).Wrapf(err, "begin %s", service)
 	}
 	defer func() {
 		if err != nil {
@@ -101,13 +103,13 @@ func (s PostgresStore) UpsertService(ctx context.Context, service string, rows [
 		}
 	}()
 	if _, err = tx.Exec(ctx, upsertCoverageSQL, service, files, funcs, pcts); err != nil {
-		return fmt.Errorf("upsert %s: %w", service, err)
+		return oops.In(errDomain).With("service", service).Wrapf(err, "upsert %s", service)
 	}
 	if _, err = tx.Exec(ctx, deleteAbsentSQL, service, files, funcs); err != nil {
-		return fmt.Errorf("prune %s: %w", service, err)
+		return oops.In(errDomain).With("service", service).Wrapf(err, "prune %s", service)
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return fmt.Errorf("commit %s: %w", service, err)
+		return oops.In(errDomain).With("service", service).Wrapf(err, "commit %s", service)
 	}
 	return nil
 }
@@ -123,11 +125,11 @@ SELECT service, count(*) FROM pruned GROUP BY service ORDER BY service`
 // keep set is refused.
 func (s PostgresStore) PruneServices(ctx context.Context, keep []string) (pruned map[string]int64, err error) {
 	if len(keep) == 0 {
-		return nil, errors.New("prune: refusing empty keep set")
+		return nil, oops.In(errDomain).New("prune: refusing empty keep set")
 	}
 	tx, err := s.DB.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin prune: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin prune")
 	}
 	defer func() {
 		if err != nil {
@@ -136,7 +138,7 @@ func (s PostgresStore) PruneServices(ctx context.Context, keep []string) (pruned
 	}()
 	rows, err := tx.Query(ctx, pruneServicesSQL, keep)
 	if err != nil {
-		return nil, fmt.Errorf("prune: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "prune")
 	}
 	pruned = map[string]int64{}
 	for rows.Next() {
@@ -144,16 +146,16 @@ func (s PostgresStore) PruneServices(ctx context.Context, keep []string) (pruned
 		var n int64
 		if err = rows.Scan(&service, &n); err != nil {
 			rows.Close()
-			return nil, fmt.Errorf("prune scan: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "prune scan")
 		}
 		pruned[service] = n
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
-		return nil, fmt.Errorf("prune rows: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "prune rows")
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit prune: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit prune")
 	}
 	return pruned, nil
 }
