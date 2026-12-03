@@ -9,7 +9,7 @@ Load this skill alongside the pinned community Go skills (`golang-code-style`, `
 
 ## Completion Gate (Run Before Reporting Any Go Work Done)
 
-Applies to every new or changed service, including standalone modules. A feature is unfinished until its package has tests, so write each package's `_test.go` and run `go test` on it before starting the next package. Get this gate passing before smoke runs and design notes. After the last code edit, run it from the module root; fix what it reports and rerun until it prints `GATE PASS`:
+Applies to every new or changed service, including standalone modules. Tests are part of the deliverable even when the request only describes runtime behavior. Work bottom-up (`model`, `config`, `store`, clients, `service`/`ticker`, `server`, `main`): write one package, write its `internal/<pkg>/<pkg>_test.go`, get `go test -cover ./internal/<pkg>` to compile and reach 95%, then start the next. A single root `main_test.go` end-to-end suite earns the `internal/*` packages nothing, and written first it fails with `[setup failed]`; write it last. Get this gate passing before smoke runs and design notes. After the last code edit, run it from the module root; fix what it reports and rerun until it prints `GATE PASS`:
 
 ```bash
 bash <<'EOF'
@@ -25,7 +25,7 @@ awk -v t="$total" 'BEGIN{exit !(t>=95)}' || bad "total ${total}% below 95%"
 none "sleep or shared HTTP client in tests" grep -rnE 'time\.Sleep|http\.DefaultClient|http\.(Get|Head|Post|PostForm)\(|new\(http\.Client\)' --include='*_test.go' .
 none "http.Client without Transport" sh -c "grep -rnE 'http\.Client\{' --include='*_test.go' . | grep -v 'Transport:'"
 none "DDL in Go source" grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.go' --exclude='*_test.go' --exclude-dir=pgtest .
-none "DB test file without t.Parallel" sh -c "grep -rlE 'pgtest\.NewDSN' --include='*_test.go' . | xargs -r grep -L 't\.Parallel()'"
+none "test file without t.Parallel" sh -c "grep -rlE '^func Test.*[*]testing[.]T[)]' --include='*_test.go' --exclude-dir=pgtest . | xargs -r grep -L 't[.]Parallel()'"
 [ $fail = 0 ] && echo "GATE PASS (total ${total}%)"
 EOF
 # layering: check each internal import against L0 -> L3
@@ -34,6 +34,21 @@ go list -f '{{.ImportPath}} -> {{join .Imports " "}}' ./...
 
 - **Pass bar**: `GATE PASS` (total and every package >= 95%) and every import strictly downward. `0.0%`, `[setup failed]` (often a test importing a package not yet written) or `FAIL` means not done. Fix it by adding code or tests, never by only describing the gap. Report the gate's last line with your result.
 - **Where the missing coverage usually is**: `model`/`config` (table tests of every validation branch), `store` (its own `_test.go` with `pgtest`: each method's success, not-found, conflict, and closed-pool error), `service`/`ticker`/`server` (each error return, driven through the consumer interface or a closed store), and `package main` (`run` with a bad env, an unreachable DB, an occupied port, and a clean cancel).
+- **Store test starting point** (`internal/store/store_test.go`; adapt names, and use the same `TestMain` in every package that touches the DB):
+
+```go
+func TestMain(m *testing.M) { os.Exit(pgtest.Main(m)) }
+
+func TestStore_ClosedPool(t *testing.T) {
+	t.Parallel()
+	st, err := store.Open(t.Context(), pgtest.NewDSN(t))
+	require.NoError(t, err)
+	st.Close()
+	_, err = st.List(t.Context())
+	assert.Error(t, err)
+}
+```
+
 - **Safe test client**, including in `main_test.go` (a `Timeout` alone is not enough):
 
 ```go
