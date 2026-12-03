@@ -50,6 +50,7 @@ var (
 		"crucible-chaos":   {},
 		"dockyard-chaos":   {},
 		"ledgerline-chaos": {},
+		"anvil-grader":     {},
 	}
 )
 
@@ -142,7 +143,7 @@ func (r RunRequest) Validate() error {
 		return err
 	}
 	if _, ok := validGraders[r.Grader]; !ok {
-		return oops.In(errDomain).Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, dockyard-chaos, or ledgerline-chaos", r.Grader)
+		return oops.In(errDomain).Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, dockyard-chaos, ledgerline-chaos, or anvil-grader", r.Grader)
 	}
 	if r.TimeoutSeconds < MinTimeoutSeconds || r.TimeoutSeconds > MaxTimeoutSeconds {
 		return oops.In(errDomain).Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)

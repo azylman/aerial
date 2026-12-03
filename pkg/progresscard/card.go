@@ -665,9 +665,6 @@ func buildPrefix(card Card) []discordgo.MessageComponent {
 			},
 		})
 	}
-	if b := strings.TrimSpace(card.Banner); b != "" {
-		prefix = append(prefix, &discordgo.TextDisplay{Content: b})
-	}
 	if s := strings.TrimSpace(card.Summary); s != "" {
 		prefix = append(prefix, &discordgo.TextDisplay{Content: s})
 	}

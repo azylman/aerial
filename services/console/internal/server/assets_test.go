@@ -7,9 +7,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type errorFS struct{}
@@ -31,13 +33,9 @@ var builtConsoleFS = fstest.MapFS{
 func TestAssetRegistry_ServeHTTP(t *testing.T) {
 	t.Parallel()
 	builtReg, err := NewAssetRegistry(builtConsoleFS)
-	if err != nil {
-		t.Fatalf("failed to create AssetRegistry: %v", err)
-	}
+	require.NoError(t, err, "failed to create AssetRegistry")
 	emptyReg, err := NewAssetRegistry(fstest.MapFS{})
-	if err != nil {
-		t.Fatalf("failed to create empty AssetRegistry: %v", err)
-	}
+	require.NoError(t, err, "failed to create empty AssetRegistry")
 
 	tests := []struct {
 		name            string
@@ -79,40 +77,24 @@ func TestAssetRegistry_ServeHTTP(t *testing.T) {
 			rec := httptest.NewRecorder()
 			tc.reg.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantCode {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.wantCode)
-			}
-			if got := rec.Header().Get("Content-Type"); got != tc.wantContentType {
-				t.Errorf("Content-Type = %q, want %q", got, tc.wantContentType)
-			}
-			if got := rec.Header().Get("Cache-Control"); got != tc.wantCache {
-				t.Errorf("Cache-Control = %q, want %q", got, tc.wantCache)
-			}
-			if got := rec.Header().Get("ETag"); got != tc.wantETag {
-				t.Errorf("ETag = %q, want %q", got, tc.wantETag)
-			}
-			if got := rec.Body.String(); got != tc.wantBody {
-				t.Errorf("body = %q, want %q", got, tc.wantBody)
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "status")
+			assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"), "Content-Type")
+			assert.Equal(t, tc.wantCache, rec.Header().Get("Cache-Control"), "Cache-Control")
+			assert.Equal(t, tc.wantETag, rec.Header().Get("ETag"), "ETag")
+			assert.Equal(t, tc.wantBody, rec.Body.String(), "body")
 		})
 	}
 }
 
 func TestAssetRegistry_Reload(t *testing.T) {
 	initialDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(initialDir, "index.html"), []byte("<h1>Initial</h1>"), 0o644); err != nil {
-		t.Fatalf("failed to create initial index.html: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(initialDir, "index.html"), []byte("<h1>Initial</h1>"), 0o644), "failed to create initial index.html")
 
 	reg, err := NewAssetRegistry(os.DirFS(initialDir))
-	if err != nil {
-		t.Fatalf("NewAssetRegistry failed: %v", err)
-	}
+	require.NoError(t, err, "NewAssetRegistry failed")
 
 	updatedDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(updatedDir, "index.html"), []byte("<h1>Reloaded</h1>"), 0o644); err != nil {
-		t.Fatalf("failed to create updated index.html: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(updatedDir, "index.html"), []byte("<h1>Reloaded</h1>"), 0o644), "failed to create updated index.html")
 
 	tests := []struct {
 		name          string
@@ -137,20 +119,18 @@ func TestAssetRegistry_Reload(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			err := reg.Reload(tc.fsys)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("Reload() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "Reload()")
+			} else {
+				require.NoError(t, err, "Reload()")
 			}
 
 			req := httptest.NewRequest(http.MethodGet, "/", http.NoBody)
 			rec := httptest.NewRecorder()
 			reg.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("ServeHTTP status = %d, want %d", rec.Code, http.StatusOK)
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantBodyMatch) {
-				t.Errorf("expected body to contain %q, got: %s", tc.wantBodyMatch, rec.Body.String())
-			}
+			require.Equal(t, http.StatusOK, rec.Code, "ServeHTTP status")
+			assert.Contains(t, rec.Body.String(), tc.wantBodyMatch, "expected body to contain %q, got: %s", tc.wantBodyMatch, rec.Body.String())
 		})
 	}
 }

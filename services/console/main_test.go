@@ -5,6 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/console/internal/config"
 )
 
@@ -73,11 +76,9 @@ func TestMain_Execution(t *testing.T) {
 
 			main()
 
-			if exitCalled != tc.wantExit {
-				t.Fatalf("exitCalled = %v, want %v (msg: %s)", exitCalled, tc.wantExit, exitMsg)
-			}
-			if tc.wantErrSub != "" && exitMsg != tc.wantErrSub+": %v" {
-				t.Errorf("exitMsg format = %q, want prefix %q", exitMsg, tc.wantErrSub)
+			require.Equal(t, tc.wantExit, exitCalled, "exitCalled (msg: %s)", exitMsg)
+			if tc.wantErrSub != "" {
+				assert.Equal(t, tc.wantErrSub+": %v", exitMsg, "exitMsg format")
 			}
 		})
 	}

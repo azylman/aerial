@@ -119,6 +119,19 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 3600,
 			},
 		},
+		{
+			name: "claude with anvil-grader seed_dir and prompt_file",
+			req: model.RunRequest{
+				RunID:          "run-2026-10",
+				Engine:         "claude",
+				Mode:           "control",
+				Spec:           "evals/specs/spec-07-go-service/requirements.md",
+				SeedDir:        "evals/specs/spec-07-go-service/seed",
+				PromptFile:     "evals/specs/spec-07-go-service/prompt.md",
+				Grader:         "anvil-grader",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {
