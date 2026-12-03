@@ -16,10 +16,11 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 
 ## 2. Crash recovery within a tight SLA (SIGKILL)
 
-- In non-Restate architectures, any "claimed" or "leased" work must have a short lease (seconds, not minutes) and a recovery path that runs at startup **and** periodically on every replica; do not rely on a single long ticker or on a minutes-long AckWait/lease. Do not size a lease to cover the longest possible request; keep it short and **renew it by heartbeat** while the owner is alive, so a dead owner's work is reclaimed within seconds. (In Aerial/Restate services, rely on Virtual Object durability and delayed self-sends rather than DB leases or periodic sweep loops.)
+- In non-Restate architectures, any "claimed" or "leased" work must have a short lease (seconds, not minutes) and a recovery path that runs at startup **and** periodically on every replica; do not rely on a single long ticker or on a minutes-long AckWait/lease. Do not size a lease to cover the longest possible request; keep it short and **renew it by heartbeat** while the owner is alive, so a dead owner's work is reclaimed within seconds. When the task states no recovery time, default to a lease of about 5s, renewed about every 1.5s, with a recovery scan every 1s; a 30s or 60s lease is too long. Every claim needs this expiry, including claims on a parent entity or an outbox row, not only on delivery rows: one `processing` flag or longer outer claim leaves work `pending` after the inner lease has expired. (In Aerial/Restate services, rely on Virtual Object durability and delayed self-sends rather than DB leases or periodic sweep loops.)
 - On startup, before declaring ready, re-scan durable state for: dispatches/outbox rows not yet delivered, steps with deadlines already passed, and rows whose lease is stale. Resume them immediately.
 - Persist deadlines and next-attempt times as absolute timestamps in durable storage; never rely on in-memory timers alone. Timer wake-ups are only a latency optimization over a durable scan.
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
+- Test: SIGKILL the owner while a receiver is still holding its request, so the claim is live at the moment of death; a kill while idle proves nothing. The surviving or restarted replica must finish that entity without manual cleanup.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
 
 ## 3. Error classification matrix for outbound delivery
@@ -80,6 +81,7 @@ Every message must reach exactly one settlement, on every path including panics 
 - Terminal states are sticky: once an entity is failed/archived/completed, late events, retries, and duplicate deliveries must not move it back. Enforce with a guarded `UPDATE ... WHERE state = <expected>` and test the late-arrival case.
 - Concurrent conflicting requests with the same idempotency key or same entity (create vs. create, cancel vs. complete) must produce one deterministic winner and a defined response for the loser (e.g. `412` for Restate domain conflicts—never `409`, which is reserved for Restate invocation cancellation; `409` is only for non-Restate public HTTP APIs—vs. replay of the stored result), never a 500 or duplicate effect.
 - Startup must retry dependencies (DB, broker) with backoff instead of exiting or reporting ready early.
+- Run the faults together as well as one at a time: with two replicas and a backlog that includes poison messages and slow or failing receivers, SIGKILL one replica and SIGTERM the other, restart them, then assert every entity reaches its expected terminal state, the durable consumer still exists, and `NumPending` and `NumAckPending` are 0.
 - After your final code edit, re-run the full smoke test; late refactors are the most common source of regressions.
 
 ## 9. Closing the last gaps (common residual failures)
