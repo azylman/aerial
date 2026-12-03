@@ -188,12 +188,11 @@ func toolFactTexts(facts []store.Fact) []string {
 
 func TestToolHandler_MemorySearch(t *testing.T) {
 	t.Parallel()
-	// Seeded facts: "User lives in Metropolis" (dim 0) and "User works in tech"
-	// (dim 1); the query embedding is dim 0. Real hybrid RRF (k=10, 0.70 dense /
-	// 0.30 sparse, x10) at reinforce_count 1 and age ~0:
-	//   query "Metropolis": Metropolis = (0.70/11 + 0.30/11)*10*1.035 ≈ 0.94, tech = 0.70/12*10*1.035 ≈ 0.60.
-	//   query "tech":       tech = (0.70/12 + 0.30/11)*10*1.035 ≈ 0.89, Metropolis = 0.70/11*10*1.035 ≈ 0.66.
-	// Both clear the 0.20 floor, so the FTS hit decides the order.
+	// Seeded facts: "User lives in Metropolis" (dim 0, cos=1.0) and "User works in tech"
+	// (near-collinear, cos=0.999); the query embedding is dim 0. Both clear DefaultMinScore=0.08,
+	// and the gentle IDF-BM25 boost (+0.05*bm25/(bm25+6)) breaks the close cosine tie.
+	techEmb := testEmbedding(0.999)
+	techEmb[1] = 0.04471
 	tests := []struct {
 		name      string
 		args      MemorySearchArgs
@@ -219,7 +218,7 @@ func TestToolHandler_MemorySearch(t *testing.T) {
 			if _, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0)); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
-			if _, err := s.InsertFact(context.Background(), "User works in tech", testEmbeddingAt(1, 1.0)); err != nil {
+			if _, err := s.InsertFact(context.Background(), "User works in tech", techEmb); err != nil {
 				t.Fatalf("seed: %v", err)
 			}
 			execSQL(t, db, tc.sabotage)

@@ -92,7 +92,7 @@ func (h *ToolHandler) Extract(ctx context.Context, threadID string) error {
 	return ExtractThreadFacts(ctx, h.store, h.ollama, h.llmClient, threadID)
 }
 
-// MemorySearch executes semantic search with 70/30 Hybrid RRF and MMR diversity re-ranking.
+// MemorySearch executes semantic search with cosine similarity, saturating IDF-BM25 sparse boost, and MMR diversity re-ranking.
 func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (MemorySearchOutput, error) {
 	start := time.Now()
 	query := strings.TrimSpace(args.Query)
