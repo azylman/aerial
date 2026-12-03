@@ -17,6 +17,15 @@ description: >-
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
+## Settle Before Writing Code
+
+Record each answer in the design document:
+
+1. **Is a Restate runtime provisioned?** Check the process environment, env files, and stack manifests for Restate endpoints. A task's list of variables each process receives, or its silence about Restate, is not by itself a prohibition. If endpoints exist and nothing explicitly forbids using them, build on Restate (section 1), load those settings the way the stack supplies them, and verify a worker registers and completes an invocation.
+2. **Who consumes each event stream?** If the service must react to events on a stream, a named durable pull consumer has to exist on it, with Restate or without. Publishing to the stream while driving reactions only from database rows or direct calls leaves other producers' events and poison messages unhandled.
+3. **Can one slow destination delay others?** Bound in-flight calls per tenant and destination, and size total capacity from those bounds (runtime checklist section 5).
+4. **What resumes work after a killed process?** Name the mechanism and its worst-case delay, then prove it with SIGKILL.
+
 ## On-Demand Reference Runbooks
 
 Load only the reference matching the subsystem you are designing or modifying:
@@ -136,6 +145,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
 | "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
 | "Push consumers are simpler for event listeners on JetStream." | Push prefetches up to 1,000 msgs whose `AckWait` expires while serial handlers run, causing redelivery storms. Use pull with `PullMaxMessages(1)`. |
+| "The requirements don't mention Restate (or list only database and broker variables), so Postgres queues are what was asked for." | Silence is not an exclusion. A provisioned runtime is the platform choice unless the task explicitly forbids it. |
 | "All SQLSTATE class `42` errors are permanent bugs." | `42703` and `42P01` happen during rolling upgrades ahead of migrations. Keep them retryable so `Idempotency-Key` doesn't seal a permanent 500. |
 | "I'll use `restate.Sleep` inside this Virtual Object handler to back off." | Sleeping holds the exclusive lock and blocks `Cancel`, status queries, and amendments. Return and use `ObjectSend` + `WithDelay`. |
 | "I'll call this external webhook inside the Virtual Object handler—`restate.Run` will retry it." | Slow or retrying outbound HTTP I/O holds the exclusive key lock and blocks `Cancel`, `Update`, and `Get` just like `restate.Sleep`. Offload outbound I/O to a stateless `Service` via `ServiceSend` with a monotonic generation/version fencing token and deterministic `Idempotency-Key`. |

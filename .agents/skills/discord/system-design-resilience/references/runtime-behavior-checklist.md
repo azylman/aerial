@@ -21,6 +21,8 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Persist deadlines and next-attempt times as absolute timestamps in durable storage; never rely on in-memory timers alone. Timer wake-ups are only a latency optimization over a durable scan.
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
+- **Restate workers must come back where Restate expects them**: pinned invocations are retried against the deployment URI they started on. A restarted worker of the same revision must serve that same URI (configured address and port, never ephemeral), and replicas of one revision should share it so a surviving replica can take over. Changed handler code gets its own revision URI; never point an old revision's URI at it. Startup registration must succeed when the deployment is already registered, or the restarted worker never becomes ready.
+- Test with Restate: SIGKILL the worker while an invocation is mid-call, including the replica that performed registration, and assert the entity reaches its terminal state within the SLA. Retry backoff accumulated while the endpoint was down counts against that SLA; inspect the invocation's last failure if it stays pending.
 
 ## 3. Error classification matrix for outbound delivery
 
@@ -53,6 +55,8 @@ Every message must reach exactly one settlement, on every path including panics 
 - Outbound I/O never runs while a DB transaction or key lock is held.
 - Outbox/dispatch workers (**only when no Restate runtime is provisioned**; when Restate is provisioned, offload outbound I/O to a stateless `Service` via `ServiceSend` instead of DB claim loops): claim batches with `FOR UPDATE SKIP LOCKED` and deliver concurrently with a bounded worker pool; a slow or failing receiver must only delay its own rows (per-row `next_attempt_at`, not a shared sleep).
 - A bounded pool alone does not isolate: a few hung receivers fill every slot. In DB or broker dispatchers, enforce a **small in-flight cap per tenant and per destination** (e.g. 2-4) when claiming, keep the global pool far larger than that cap times the number of slow tenants you expect, and claim only what can start immediately.
+- Size from the worst case: slow destinations x per-destination cap, summed over every delivery kind sharing the pool, must stay well below total slots. A healthy request must never wait for a slow one to time out. A serial consumer must only hand work off, never perform the slow call itself.
+- Treat the latency target as a hard bound with margin: add up poll interval, queue handoffs, and consumer pickup, and measure under the slow load. Narrowly missing it is still a failure.
 - Never wait for a whole claimed batch to finish before claiming again; refill each slot as it frees. Keep the idle poll interval well under the latency target.
 - Apply the same rule to every stage (consumer fan-out, relay, dispatcher), not only the final HTTP call.
 - Preserve per-entity ordering only where required (e.g. status snapshots per release), by keying ordering on that entity rather than globally.
