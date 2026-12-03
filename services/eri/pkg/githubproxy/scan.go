@@ -17,11 +17,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/guard"
 )
+
+const errDomain = "eri.githubproxy"
 
 const (
 	maxScanBodyBytes = 256 << 20
@@ -129,7 +133,7 @@ func (f apiFetcher) Fetch(ctx context.Context, owner, repo, sha string) (string,
 	for _, e := range tree.Tree {
 		id, err := hex.DecodeString(e.SHA)
 		if err != nil || len(id) != 20 {
-			return "", nil, fmt.Errorf("tree entry %q has invalid sha", e.Path)
+			return "", nil, oops.In(errDomain).Errorf("tree entry %q has invalid sha", e.Path)
 		}
 		raw.WriteString(strings.TrimPrefix(e.Mode, "0") + " " + e.Path + "\x00")
 		raw.Write(id)
@@ -144,24 +148,24 @@ func readScanBody(r *http.Request) (original, decoded []byte, err error) {
 		return nil, nil, err
 	}
 	if len(original) > maxScanBodyBytes {
-		return nil, nil, errors.New("request body exceeds the secret scan limit")
+		return nil, nil, oops.In(errDomain).New("request body exceeds the secret scan limit")
 	}
 	if !strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
 		return original, original, nil
 	}
 	zr, err := gzip.NewReader(bytes.NewReader(original))
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode gzip body: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "decode gzip body")
 	}
 	decoded, err = io.ReadAll(io.LimitReader(zr, maxScanBodyBytes+1))
 	if closeErr := zr.Close(); err == nil {
 		err = closeErr
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode gzip body: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "decode gzip body")
 	}
 	if len(decoded) > maxScanBodyBytes {
-		return nil, nil, errors.New("request body exceeds the secret scan limit")
+		return nil, nil, oops.In(errDomain).New("request body exceeds the secret scan limit")
 	}
 	return original, decoded, nil
 }

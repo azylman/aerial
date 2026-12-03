@@ -5,12 +5,13 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -150,24 +151,24 @@ func NewHTTPEgressScanner() *HTTPEgressScanner {
 func (s *HTTPEgressScanner) Scan(ctx context.Context, req EgressScanRequest) (EgressScanResult, error) {
 	body, err := json.Marshal(req)
 	if err != nil {
-		return EgressScanResult{}, fmt.Errorf("encode egress scan request: %w", err)
+		return EgressScanResult{}, oops.In(errDomain).Wrapf(err, "encode egress scan request")
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
 	if err != nil {
-		return EgressScanResult{}, fmt.Errorf("build egress scan request: %w", err)
+		return EgressScanResult{}, oops.In(errDomain).Wrapf(err, "build egress scan request")
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	resp, err := s.Client.Do(httpReq)
 	if err != nil {
-		return EgressScanResult{}, fmt.Errorf("egress scan request failed: %w", err)
+		return EgressScanResult{}, oops.In(errDomain).Wrapf(err, "egress scan request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return EgressScanResult{}, fmt.Errorf("egress scan returned HTTP %d", resp.StatusCode)
+		return EgressScanResult{}, oops.In(errDomain).Errorf("egress scan returned HTTP %d", resp.StatusCode)
 	}
 	var result EgressScanResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxEgressResponseBytes)).Decode(&result); err != nil {
-		return EgressScanResult{}, fmt.Errorf("decode egress scan response: %w", err)
+		return EgressScanResult{}, oops.In(errDomain).Wrapf(err, "decode egress scan response")
 	}
 	return result, nil
 }

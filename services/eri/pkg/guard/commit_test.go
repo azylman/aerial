@@ -10,9 +10,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -47,11 +48,9 @@ func TestParsePatternPayload(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rules := parsePatternPayload([]byte(tc.input))
-			if len(rules) != tc.wantLen {
-				t.Fatalf("parsePatternPayload(%s) len = %d, want %d", tc.name, len(rules), tc.wantLen)
-			}
-			if tc.wantCat0 != "" && rules[0].Category != tc.wantCat0 {
-				t.Fatalf("rules[0].Category = %q, want %q", rules[0].Category, tc.wantCat0)
+			require.Len(t, rules, tc.wantLen, "parsePatternPayload(%s)", tc.name)
+			if tc.wantCat0 != "" {
+				require.Equal(t, tc.wantCat0, rules[0].Category, "rules[0].Category")
 			}
 		})
 	}
@@ -75,19 +74,13 @@ func TestLoadCustomPatterns(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
 			dir := filepath.Join(home, ".gemini", "config")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.content), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			require.NoError(t, os.WriteFile(filepath.Join(dir, tc.file), []byte(tc.content), 0o600))
 			homeDir, env := home, map[string]string{}
 			if tc.homeFromEnv {
 				homeDir, env = "", map[string]string{"HOME": home}
 			}
-			if got := LoadCustomPatterns(homeDir, mapEnv(env)); len(got) != tc.want {
-				t.Fatalf("LoadCustomPatterns() = %d rules, want %d", len(got), tc.want)
-			}
+			require.Len(t, LoadCustomPatterns(homeDir, mapEnv(env)), tc.want, "LoadCustomPatterns()")
 		})
 	}
 }
@@ -95,18 +88,12 @@ func TestLoadCustomPatterns(t *testing.T) {
 func TestGetActivePatterns(t *testing.T) {
 	t.Parallel()
 	base := GetActivePatterns(mapEnv(nil))
-	if len(base) != len(BuiltinPatterns) {
-		t.Fatalf("GetActivePatterns(nil) = %d rules, want %d", len(base), len(BuiltinPatterns))
-	}
+	require.Len(t, base, len(BuiltinPatterns), "GetActivePatterns(nil)")
 
 	got := GetActivePatterns(mapEnv(map[string]string{"AERIAL_COMMIT_GUARD_PATTERNS": `env_pat_\d+`}))
-	if len(got) != len(BuiltinPatterns)+1 {
-		t.Fatalf("GetActivePatterns(with env) = %d rules, want %d", len(got), len(BuiltinPatterns)+1)
-	}
+	require.Len(t, got, len(BuiltinPatterns)+1, "GetActivePatterns(with env)")
 	last := got[len(got)-1]
-	if !last.Regex.MatchString("id=env_pat_42") {
-		t.Fatalf("custom pattern %q did not match expected input", last.Regex.String())
-	}
+	require.True(t, last.Regex.MatchString("id=env_pat_42"), "custom pattern %q did not match expected input", last.Regex.String())
 }
 
 // fakeEgressScanner blocks calls to blockServer (and blockTool when set) whose arguments contain
@@ -202,14 +189,12 @@ func TestCheckOutboundSecrets(t *testing.T) {
 				scanner = *tc.scanner
 			}
 			dec := CheckOutboundSecrets(tc.tool, raw, args, scanner)
-			if (dec.Decision == DecisionDeny) != tc.wantDeny {
-				t.Fatalf("decision = %v (reason %q), wantDeny %v", dec.Decision, dec.Reason, tc.wantDeny)
+			require.Equal(t, tc.wantDeny, dec.Decision == DecisionDeny, "decision = %v (reason %q)", dec.Decision, dec.Reason)
+			if tc.wantReason != "" {
+				require.Contains(t, dec.Reason, tc.wantReason, "reason")
 			}
-			if tc.wantReason != "" && !strings.Contains(dec.Reason, tc.wantReason) {
-				t.Fatalf("expected %q in reason, got %q", tc.wantReason, dec.Reason)
-			}
-			if tc.wantNotReason != "" && strings.Contains(dec.Reason, tc.wantNotReason) {
-				t.Fatalf("reason leaks %q: %q", tc.wantNotReason, dec.Reason)
+			if tc.wantNotReason != "" {
+				require.NotContains(t, dec.Reason, tc.wantNotReason, "reason leaks")
 			}
 		})
 	}
@@ -241,17 +226,11 @@ func TestHTTPEgressScannerScan(t *testing.T) {
 			scanner := &HTTPEgressScanner{URL: url, Client: srv.Client()}
 			got, err := scanner.Scan(context.Background(), EgressScanRequest{Server: "docket", Tool: "create", Arguments: json.RawMessage(`{"body":"x"}`)})
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("Scan error = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "Scan error")
 				return
 			}
-			if err != nil {
-				t.Fatalf("Scan error = %v", err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("Scan = %+v, want %+v", got, tc.want)
-			}
+			require.NoError(t, err, "Scan error")
+			require.Equal(t, tc.want, got, "Scan")
 		})
 	}
 }

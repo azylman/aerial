@@ -19,6 +19,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgproto3"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/sanitizer"
@@ -51,23 +53,17 @@ func prepareStartSocketPath(t *testing.T, tc startValidationCase) string {
 	sockPath := filepath.Join(dir, DefaultSocketName)
 	if tc.badParent {
 		blocker := filepath.Join(dir, "file")
-		if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600), "WriteFile")
 		sockPath = filepath.Join(blocker, "sub", DefaultSocketName)
 	}
 	if tc.tooLongPath {
 		sockPath = filepath.Join(dir, strings.Repeat("a", 120), DefaultSocketName)
 	}
 	if tc.staleFile {
-		if err := os.WriteFile(sockPath, []byte("stale"), 0o600); err != nil {
-			t.Fatalf("WriteFile stale: %v", err)
-		}
+		require.NoError(t, os.WriteFile(sockPath, []byte("stale"), 0o600), "WriteFile stale")
 	}
 	if tc.staleNonEmptyDir {
-		if err := os.MkdirAll(filepath.Join(sockPath, "nested"), 0o755); err != nil {
-			t.Fatalf("MkdirAll stale dir: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Join(sockPath, "nested"), 0o755), "MkdirAll stale dir")
 	}
 	return sockPath
 }
@@ -104,25 +100,18 @@ func runStartValidationCase(t *testing.T, tc startValidationCase) {
 	})
 
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("Start() err = %v, want substring %q", err, tc.wantErrSub)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub, "Start()")
 		return
 	}
-	if err != nil {
-		t.Fatalf("Start() unexpected error: %v", err)
-	}
+	require.NoError(t, err, "Start() unexpected error")
 	if tc.cancelCtx {
 		cancel()
 	}
 	defer stop()
 
-	if gotMode != tc.wantMode {
-		t.Errorf("chmod mode = %o, want %o", gotMode, tc.wantMode)
-	}
-	if gotChownUID != tc.wantChownUID || gotChownGID != tc.wantChownGID {
-		t.Errorf("chown = (%d, %d), want (%d, %d)", gotChownUID, gotChownGID, tc.wantChownUID, tc.wantChownGID)
-	}
+	assert.Equal(t, tc.wantMode, gotMode, "chmod mode")
+	assert.Equal(t, tc.wantChownUID, gotChownUID, "chown uid")
+	assert.Equal(t, tc.wantChownGID, gotChownGID, "chown gid")
 }
 
 func TestStartValidationAndPermissions(t *testing.T) {
@@ -196,25 +185,16 @@ func TestReadStartupMessage(t *testing.T) {
 			t.Parallel()
 			r := bytes.NewReader(tc.raw)
 			msg, frame, err := readStartupMessage(r)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("readStartupMessage() err = %v, wantErr %v", err, tc.wantErr)
-			}
 			if tc.wantErr {
+				require.Error(t, err, "readStartupMessage()")
 				return
 			}
-			if gotType := fmt.Sprintf("%T", msg); gotType != tc.wantType {
-				t.Errorf("msg type = %s, want %s", gotType, tc.wantType)
-			}
-			if len(frame) == 0 {
-				t.Errorf("expected non-empty raw frame")
-			}
+			require.NoError(t, err, "readStartupMessage()")
+			assert.Equal(t, tc.wantType, fmt.Sprintf("%T", msg), "msg type")
+			assert.NotEmpty(t, frame, "expected non-empty raw frame")
 			trail, rErr := io.ReadAll(r)
-			if rErr != nil {
-				t.Fatalf("ReadAll: %v", rErr)
-			}
-			if string(trail) != tc.wantTrail {
-				t.Errorf("trailing bytes = %q, want %q", string(trail), tc.wantTrail)
-			}
+			require.NoError(t, rErr, "ReadAll")
+			assert.Equal(t, tc.wantTrail, string(trail), "trailing bytes")
 		})
 	}
 }
@@ -261,17 +241,16 @@ func assertConnectErr(t *testing.T, conn *pgx.Conn, err error, tc proxyConnCase)
 		if cErr := conn.Close(t.Context()); cErr != nil {
 			t.Logf("Close: %v", cErr)
 		}
-		t.Fatalf("expected connection error with code %s, got nil", tc.wantErrCode)
+		require.FailNow(t, fmt.Sprintf("expected connection error with code %s, got nil", tc.wantErrCode))
 	}
 	pgErr, ok := errors.AsType[*pgconn.PgError](err)
-	if !ok || pgErr.Code != tc.wantErrCode {
-		t.Fatalf("Connect error = %v (pgErr=%+v), want code %s", err, pgErr, tc.wantErrCode)
+	require.True(t, ok, "Connect error = %v, want *pgconn.PgError", err)
+	require.Equal(t, tc.wantErrCode, pgErr.Code, "Connect error = %v code", err)
+	if tc.wantErrSub != "" {
+		assert.Contains(t, pgErr.Message, tc.wantErrSub, "pgErr.Message")
 	}
-	if tc.wantErrSub != "" && !strings.Contains(pgErr.Message, tc.wantErrSub) {
-		t.Errorf("pgErr.Message = %q, want substring %q", pgErr.Message, tc.wantErrSub)
-	}
-	if tc.wantOmitSub != "" && strings.Contains(err.Error(), tc.wantOmitSub) {
-		t.Errorf("Connect error leaked secret %q: %v", tc.wantOmitSub, err)
+	if tc.wantOmitSub != "" {
+		assert.NotContains(t, err.Error(), tc.wantOmitSub, "Connect error leaked secret")
 	}
 }
 
@@ -297,9 +276,7 @@ func runProxyConnCase(t *testing.T, tc proxyConnCase) {
 		SocketPath: filepath.Join(sockDir, DefaultSocketName),
 		DSNFunc:    func() string { return upstream },
 	})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	require.NoError(t, err, "Start")
 	defer stop()
 
 	clientDB := resolveUpstreamDB(tc.clientDB, upstream)
@@ -311,9 +288,7 @@ func runProxyConnCase(t *testing.T, tc proxyConnCase) {
 		assertConnectErr(t, conn, err, tc)
 		return
 	}
-	if err != nil {
-		t.Fatalf("pgx.Connect: %v", err)
-	}
+	require.NoError(t, err, "pgx.Connect")
 	defer func() {
 		if cErr := conn.Close(t.Context()); cErr != nil {
 			t.Logf("Close: %v", cErr)
@@ -321,12 +296,8 @@ func runProxyConnCase(t *testing.T, tc proxyConnCase) {
 	}()
 
 	var got string
-	if err := conn.QueryRow(t.Context(), tc.query).Scan(&got); err != nil {
-		t.Fatalf("QueryRow(%q): %v", tc.query, err)
-	}
-	if got != wantVal {
-		t.Errorf("QueryRow(%q) = %q, want %q", tc.query, got, wantVal)
-	}
+	require.NoError(t, conn.QueryRow(t.Context(), tc.query).Scan(&got), "QueryRow(%q)", tc.query)
+	assert.Equal(t, wantVal, got, "QueryRow(%q)", tc.query)
 }
 
 func TestProxyConnections(t *testing.T) {
@@ -415,26 +386,21 @@ func TestProxyPipelinedQueryAndCancel(t *testing.T) {
 		SocketPath: sockPath,
 		DSNFunc:    func() string { return upstream },
 	})
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	require.NoError(t, err, "Start")
 	defer stop()
 
 	// 1. Send GSSRequest + StartupMessage + pipelined SimpleQuery + Terminate in raw frames
 	rawConn, err := (&net.Dialer{}).DialContext(t.Context(), "unix", sockPath)
-	if err != nil {
-		t.Fatalf("Dial unix: %v", err)
-	}
+	require.NoError(t, err, "Dial unix")
 	defer closeQuietly(rawConn)
 
 	gssFrame := mustEncodeStartup(&pgproto3.GSSEncRequest{})
-	if _, wErr := rawConn.Write(gssFrame); wErr != nil {
-		t.Fatalf("Write GSSEncRequest: %v", wErr)
-	}
+	_, wErr := rawConn.Write(gssFrame)
+	require.NoError(t, wErr, "Write GSSEncRequest")
 	var gssResp [1]byte
-	if _, rErr := io.ReadFull(rawConn, gssResp[:]); rErr != nil || gssResp[0] != 'N' {
-		t.Fatalf("GSSEncRequest response = %q (err=%v), want 'N'", gssResp, rErr)
-	}
+	_, rErr := io.ReadFull(rawConn, gssResp[:])
+	require.NoError(t, rErr, "GSSEncRequest response")
+	require.Equal(t, byte('N'), gssResp[0], "GSSEncRequest response")
 
 	msgs := []pgproto3.FrontendMessage{
 		&pgproto3.StartupMessage{
@@ -449,32 +415,23 @@ func TestProxyPipelinedQueryAndCancel(t *testing.T) {
 		pipelined = append(pipelined, mustEncodeStartup(msg)...)
 	}
 
-	if _, wErr := rawConn.Write(pipelined); wErr != nil {
-		t.Fatalf("Write pipelined startup+query: %v", wErr)
-	}
+	_, wErr = rawConn.Write(pipelined)
+	require.NoError(t, wErr, "Write pipelined startup+query")
 	allResp, err := io.ReadAll(rawConn)
-	if err != nil {
-		t.Fatalf("ReadAll pipelined response: %v", err)
-	}
-	if !bytes.Contains(allResp, []byte("pipelined_ok")) {
-		t.Fatalf("pipelined response did not contain 'pipelined_ok': %q", string(allResp))
-	}
+	require.NoError(t, err, "ReadAll pipelined response")
+	require.Contains(t, string(allResp), "pipelined_ok", "pipelined response")
 
 	// 2. Test CancelRequest forwarding through the proxy
 	cDSN := proxyClientDSN(sockDir, "ubuntu", "ubuntu", "disable", "")
 	pgConn, err := pgconn.Connect(t.Context(), cDSN)
-	if err != nil {
-		t.Fatalf("pgconn.Connect: %v", err)
-	}
+	require.NoError(t, err, "pgconn.Connect")
 	defer func() {
 		if cErr := pgConn.Close(t.Context()); cErr != nil {
 			t.Logf("Close: %v", cErr)
 		}
 	}()
 
-	if cErr := pgConn.CancelRequest(t.Context()); cErr != nil {
-		t.Fatalf("pgConn.CancelRequest through proxy: %v", cErr)
-	}
+	require.NoError(t, pgConn.CancelRequest(t.Context()), "pgConn.CancelRequest through proxy")
 
 	// 3. Truncated startup frame and double SSLRequest close cleanly
 	for _, payload := range [][]byte{
@@ -482,18 +439,12 @@ func TestProxyPipelinedQueryAndCancel(t *testing.T) {
 		append(mustEncodeStartup(&pgproto3.SSLRequest{}), mustEncodeStartup(&pgproto3.SSLRequest{})...),
 	} {
 		c, dErr := (&net.Dialer{}).DialContext(t.Context(), "unix", sockPath)
-		if dErr != nil {
-			t.Fatalf("Dial unix: %v", dErr)
-		}
-		if _, wErr := c.Write(payload); wErr != nil {
-			t.Fatalf("Write payload: %v", wErr)
-		}
-		if _, rErr := io.ReadAll(c); rErr != nil {
-			t.Fatalf("ReadAll payload response: %v", rErr)
-		}
-		if cErr := c.Close(); cErr != nil {
-			t.Fatalf("Close payload conn: %v", cErr)
-		}
+		require.NoError(t, dErr, "Dial unix")
+		_, wErr := c.Write(payload)
+		require.NoError(t, wErr, "Write payload")
+		_, rErr := io.ReadAll(c)
+		require.NoError(t, rErr, "ReadAll payload response")
+		require.NoError(t, c.Close(), "Close payload conn")
 	}
 }
 
@@ -501,9 +452,7 @@ func TestProxyHandleCancelRequest(t *testing.T) {
 	t.Parallel()
 
 	fakeUpstream, lErr := net.Listen("tcp", "127.0.0.1:0")
-	if lErr != nil {
-		t.Fatalf("Listen fake upstream: %v", lErr)
-	}
+	require.NoError(t, lErr, "Listen fake upstream")
 	defer closeQuietly(fakeUpstream)
 
 	cancelFrame := mustEncodeStartup(&pgproto3.CancelRequest{ProcessID: 1, SecretKey: []byte{1, 2, 3, 4}})
@@ -526,11 +475,9 @@ func TestProxyHandleCancelRequest(t *testing.T) {
 
 	select {
 	case got := <-receivedCancel:
-		if !bytes.Equal(got, cancelFrame) {
-			t.Fatalf("handleCancelRequest forwarded %v, want %v", got, cancelFrame)
-		}
+		require.Equal(t, cancelFrame, got, "handleCancelRequest forwarded")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for cancel frame to arrive at fake upstream")
+		require.FailNow(t, "timed out waiting for cancel frame to arrive at fake upstream")
 	}
 
 	for _, dsn := range []string{"", "postgres://127.0.0.1:1/aerial?sslmode=disable&connect_timeout=1"} {
@@ -546,14 +493,10 @@ func TestWriteConnectError(t *testing.T) {
 
 	frontend := pgproto3.NewFrontend(bytes.NewReader(buf.Bytes()), io.Discard)
 	msg, err := frontend.Receive()
-	if err != nil {
-		t.Fatalf("frontend.Receive: %v", err)
-	}
+	require.NoError(t, err, "frontend.Receive")
 	errResp, ok := msg.(*pgproto3.ErrorResponse)
-	if !ok {
-		t.Fatalf("msg = %T, want *pgproto3.ErrorResponse", msg)
-	}
-	if errResp.Severity != "FATAL" || errResp.Code != "28P01" || !strings.Contains(errResp.Message, "auth failed") {
-		t.Errorf("ErrorResponse = %+v, want Severity=FATAL, Code=28P01, Message containing auth failed", errResp)
-	}
+	require.True(t, ok, "msg = %T, want *pgproto3.ErrorResponse", msg)
+	assert.Equal(t, "FATAL", errResp.Severity, "ErrorResponse severity")
+	assert.Equal(t, "28P01", errResp.Code, "ErrorResponse code")
+	assert.Contains(t, errResp.Message, "auth failed", "ErrorResponse message")
 }

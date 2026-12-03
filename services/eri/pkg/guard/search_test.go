@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/require"
 )
 
 type fakeSQLCatalogConn struct {
@@ -274,22 +275,18 @@ func runCheckSearchCase(t *testing.T, tc searchTestCase) {
 		args = ToolArgs{ServerName: tc.server, ToolName: tc.cmd, Arguments: json.RawMessage(tc.cwd)}
 	}
 	d := CheckSearchWithSQL(tool, args, nil)
-	if tc.wantDeny && d.Decision != DecisionDeny {
-		t.Fatalf("cmd %q: expected deny, got %v", tc.cmd, d)
+	wantDecision := DecisionAllow
+	if tc.wantDeny {
+		wantDecision = DecisionDeny
 	}
-	if !tc.wantDeny && d.Decision != DecisionAllow {
-		t.Fatalf("cmd %q: expected allow, got deny: %v", tc.cmd, d)
-	}
+	require.Equal(t, wantDecision, d.Decision, "cmd %q: decision %v", tc.cmd, d)
 	if tc.wantOverwriteSub == "" {
-		if d.Overwrite != nil {
-			t.Fatalf("cmd %q: unexpected Overwrite: %v", tc.cmd, d.Overwrite)
-		}
+		require.Nil(t, d.Overwrite, "cmd %q: unexpected Overwrite", tc.cmd)
 		return
 	}
 	rawOverwrite, err := json.Marshal(d.Overwrite["Arguments"])
-	if err != nil || !strings.Contains(string(rawOverwrite), tc.wantOverwriteSub) {
-		t.Fatalf("cmd %q: Overwrite[Arguments] = %s (err=%v), want substring %q", tc.cmd, rawOverwrite, err, tc.wantOverwriteSub)
-	}
+	require.NoError(t, err, "cmd %q: marshal Overwrite[Arguments]", tc.cmd)
+	require.Contains(t, string(rawOverwrite), tc.wantOverwriteSub, "cmd %q: Overwrite[Arguments]", tc.cmd)
 }
 
 func TestCheckSearch(t *testing.T) {
@@ -519,19 +516,16 @@ func runPsqlGuardCase(t *testing.T, tc psqlTestCase) {
 		},
 	}
 	d := CheckSearchWithSQL("run_command", ToolArgs{CommandLine: tc.cmd}, desc)
-	if tc.wantDeny && d.Decision != DecisionDeny {
-		t.Fatalf("expected deny, got %+v", d)
+	wantDecision := DecisionAllow
+	if tc.wantDeny {
+		wantDecision = DecisionDeny
 	}
-	if !tc.wantDeny && d.Decision != DecisionAllow {
-		t.Fatalf("expected allow, got %+v", d)
-	}
-	if tc.wantReasonSub != "" && !strings.Contains(d.Reason, tc.wantReasonSub) {
-		t.Fatalf("reason %q missing %q", d.Reason, tc.wantReasonSub)
+	require.Equal(t, wantDecision, d.Decision, "decision %+v", d)
+	if tc.wantReasonSub != "" {
+		require.Contains(t, d.Reason, tc.wantReasonSub, "reason")
 	}
 	gotOverwrite, _ := d.Overwrite["CommandLine"].(string)
-	if gotOverwrite != tc.wantOverwrite {
-		t.Fatalf("Overwrite[CommandLine] = %q, want %q", gotOverwrite, tc.wantOverwrite)
-	}
+	require.Equal(t, tc.wantOverwrite, gotOverwrite, "Overwrite[CommandLine]")
 }
 
 func TestPsqlGuard(t *testing.T) {
@@ -563,9 +557,7 @@ func TestPsqlGuard(t *testing.T) {
 func TestDefaultSQLDescriber(t *testing.T) {
 	t.Parallel()
 	sockDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(sockDir, ".s.PGSQL.5432"), []byte("x"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(sockDir, ".s.PGSQL.5432"), []byte("x"), 0o600), "WriteFile")
 	tests := []struct {
 		name        string
 		databaseURL string
@@ -582,16 +574,14 @@ func TestDefaultSQLDescriber(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			desc := DefaultSQLDescriber(mapEnv(map[string]string{"DATABASE_URL": tc.databaseURL, "PGHOST": tc.pgHost}))
-			if (desc == nil) != tc.wantNil {
-				t.Fatalf("DefaultSQLDescriber(%q, %q) nil = %v, want %v", tc.databaseURL, tc.pgHost, desc == nil, tc.wantNil)
-			}
+			require.Equal(t, tc.wantNil, desc == nil, "DefaultSQLDescriber(%q, %q) nil", tc.databaseURL, tc.pgHost)
 			if desc == nil {
 				return
 			}
 			// A refused connection fails open: no statement info and no error.
-			if info, err := desc.Describe(context.Background(), "SELECT 1"); info != nil || err != nil {
-				t.Fatalf("Describe on refused loopback DSN = (%v, %v), want (nil, nil)", info, err)
-			}
+			info, err := desc.Describe(context.Background(), "SELECT 1")
+			require.NoError(t, err, "Describe on refused loopback DSN")
+			require.Nil(t, info, "Describe on refused loopback DSN")
 		})
 	}
 }
