@@ -21,13 +21,12 @@ import (
 var ErrFactNotFound = errors.New("fact not found")
 
 const (
-	DefaultDenseWeight    = 0.70
-	DefaultSparseWeight   = 0.30
-	DefaultRRFK           = 10.0
-	DefaultMinScore       = 0.08
-	DefaultMaxFacts       = 10
-	DefaultCandidateLimit = 30
-	ExpectedEmbeddingDim  = 384
+	DefaultSparseBoost     = 0.05
+	DefaultBM25SaturationK = 6.0
+	DefaultMinScore        = 0.08
+	DefaultMaxFacts        = 10
+	DefaultCandidateLimit  = 30
+	ExpectedEmbeddingDim   = 384
 )
 
 // Fact represents a stored piece of semantic knowledge.
@@ -416,15 +415,15 @@ func quoteTSQueryLexeme(tok string) string {
 	return "'" + escaped + "'"
 }
 
-// BuildOrTSQuery normalizes queryText into a PostgreSQL to_tsquery('simple', ...)
-// expression of OR-joined tokens. It preserves compound lexemes such as filenames
-// and versions (e.g. config.yaml, 1.27) alongside alphanumeric sub-parts while
-// dropping 1-char tokens and common English stopwords in first-seen order.
-// Returns "" if no valid tokens remain.
-func BuildOrTSQuery(queryText string) string {
+// ExtractQueryLexemes normalizes queryText into deduplicated, safely quoted
+// PostgreSQL to_tsquery('simple', ...) lexemes. It preserves compound lexemes
+// such as filenames, paths, emails, and versions (e.g. config.yaml, internal/llm,
+// 1.27) alongside alphanumeric sub-parts while dropping 1-char tokens and common
+// English stopwords in first-seen order. Always returns a non-nil slice.
+func ExtractQueryLexemes(queryText string) []string {
 	fields := strings.Fields(strings.ToLower(queryText))
 	if len(fields) == 0 {
-		return ""
+		return []string{}
 	}
 	seen := make(map[string]struct{}, len(fields))
 	tokens := make([]string, 0, len(fields))
@@ -456,10 +455,12 @@ func BuildOrTSQuery(queryText string) string {
 			}
 		}
 	}
-	return strings.Join(tokens, " | ")
+	return tokens
 }
 
-// SearchCandidateFacts performs Hybrid RRF retrieval over stored facts with bounded reinforcement and recency tie-breakers.
+// SearchCandidateFacts performs hybrid retrieval over stored facts using raw cosine
+// similarity plus a gentle saturating IDF-BM25 sparse boost and bounded reinforcement
+// and recency tie-breakers.
 func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32, queryText string, candidateLimit int, minScore float64) ([]ScoredFactWithEmbedding, error) {
 	if err := s.checkDB(); err != nil {
 		return nil, err
@@ -475,37 +476,61 @@ func (s *SQLStore) SearchCandidateFacts(ctx context.Context, embedding []float32
 		minScore = DefaultMinScore
 	}
 
-	tsQuery := BuildOrTSQuery(queryText)
+	lexemes := ExtractQueryLexemes(queryText)
 
 	queryCtx, cancel := withTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	query := `WITH vector_hits AS (
-	SELECT id, ROW_NUMBER() OVER (ORDER BY embedding <=> $1) AS rank
+	query := `WITH corpus_stats AS (
+	SELECT GREATEST(COUNT(*)::float8, 1.0) AS total_docs,
+	       GREATEST(COALESCE(AVG(GREATEST(1, length(fts_tokens))::float8), 1.0), 1.0) AS avg_len
 	FROM facts
-	ORDER BY embedding <=> $1 LIMIT $2
-), text_hits AS (
-	SELECT id, ROW_NUMBER() OVER (ORDER BY ts_rank(fts_tokens, to_tsquery('simple', $3)) DESC) AS rank
-	FROM facts
-	WHERE $3 <> '' AND fts_tokens @@ to_tsquery('simple', $3)
-	ORDER BY ts_rank(fts_tokens, to_tsquery('simple', $3)) DESC
+), query_terms AS (
+	SELECT DISTINCT to_tsquery('simple', lexeme) AS tsq
+	FROM unnest($3::text[]) AS u(lexeme)
+), term_idf AS (
+	SELECT q.tsq,
+	       LN((cs.total_docs + 1.0) / (COUNT(f.id)::float8 + 1.0)) AS idf
+	FROM query_terms q
+	CROSS JOIN corpus_stats cs
+	LEFT JOIN facts f ON f.fts_tokens @@ q.tsq
+	GROUP BY q.tsq, cs.total_docs
+), sparse_hits AS (
+	SELECT f.id,
+	       SUM(t.idf) / (0.25 + 0.75 * GREATEST(1, length(f.fts_tokens))::float8 / cs.avg_len) AS bm25
+	FROM facts f
+	JOIN term_idf t ON f.fts_tokens @@ t.tsq
+	CROSS JOIN corpus_stats cs
+	GROUP BY f.id, f.fts_tokens, cs.avg_len
+	ORDER BY bm25 DESC
 	LIMIT $2
-), rrf AS (
+), dense_hits AS (
+	SELECT id
+	FROM facts
+	ORDER BY embedding <=> $1
+	LIMIT $2
+), candidate_ids AS (
+	SELECT id FROM dense_hits
+	UNION
+	SELECT id FROM sparse_hits
+), scored AS (
 	SELECT f.id, f.fact_text, f.created_at,
 	       COALESCE(f.last_reinforced_at, f.created_at) AS last_reinforced_at,
 	       COALESCE(f.reinforce_count, 1) AS reinforce_count,
 	       f.embedding,
-	       ((COALESCE($4::float8 / ($6::float8 + v.rank::float8), 0.0) + COALESCE($5::float8 / ($6::float8 + t.rank::float8), 0.0)) * $6::float8)
+	       (GREATEST(0.0, (1.0 - (f.embedding <=> $1))::float8) + $4::float8 * (COALESCE(b.bm25, 0.0) / (COALESCE(b.bm25, 0.0) + $5::float8)))
 	       * (1.0 + 0.05 * LN(1.0 + COALESCE(f.reinforce_count, 1)::float8))
 	       * (0.90 + 0.10 * POWER(1.0 + GREATEST(0.0, EXTRACT(EPOCH FROM (NOW() - COALESCE(f.last_reinforced_at, f.created_at))) / 86400.0) / 30.0, -0.35)) AS score
-	FROM vector_hits v FULL OUTER JOIN text_hits t ON v.id = t.id JOIN facts f ON f.id = COALESCE(v.id, t.id)
+	FROM candidate_ids c
+	JOIN facts f ON f.id = c.id
+	LEFT JOIN sparse_hits b ON b.id = f.id
 )
 SELECT id, fact_text, created_at, last_reinforced_at, reinforce_count, embedding, score
-FROM rrf
-WHERE score >= $7
+FROM scored
+WHERE score >= $6
 ORDER BY score DESC LIMIT $2;`
 
-	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, tsQuery, DefaultDenseWeight, DefaultSparseWeight, DefaultRRFK, minScore)
+	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, lexemes, DefaultSparseBoost, DefaultBM25SaturationK, minScore)
 	if err != nil {
 		return nil, fmt.Errorf("candidate search failed: %w", err)
 	}

@@ -507,15 +507,9 @@ func TestSQLStore_FindDuplicateFact(t *testing.T) {
 	}
 }
 
-// sqlstoreRankingFacts against query angleEmbedding(0) + text "kayak" (vector
-// rank = list order; FTS rank: the double-kayak fact first). Expected scores
-// = 10*(0.7/(10+vrank) + 0.3/(10+trank)) * (1+0.05*ln(1+count)) * (0.90+0.10*(1+days/30)^-0.35):
-//
-//	matcha (vector-only, vr1, count 1):       0.6363636*1.0346574            = 0.658418
-//	double kayak (vr2 + tr1, count 1):        0.8560606*1.0346574            = 0.885729
-//	sushi (vector-only, vr3, count 10):       0.5384615*1.1198948            = 0.603020
-//	sails kayak (vr4 + tr2, count 1, 14 d):   0.7500000*1.0346574*0.9874518  = 0.766256
-//	tea (vector-only, vr5 at 90°, count 1):   0.4666667*1.0346574            = 0.482840
+// sqlstoreRankingFacts against query angleEmbedding(0) + text "kayak".
+// Expected score = (GREATEST(0, cos(deg)) + 0.05 * bm25/(bm25+6)) * (1+0.05*ln(1+count)) * (0.90+0.10*(1+days/30)^-0.35).
+// Tea at 90° has cos=0 and bm25=0 so it is filtered out by DefaultMinScore=0.08.
 var sqlstoreRankingFacts = []sqlstoreFact{
 	{text: "User drinks matcha", deg: 0},
 	{text: "User owns a kayak and a spare kayak", deg: 10},
@@ -524,28 +518,32 @@ var sqlstoreRankingFacts = []sqlstoreFact{
 	{text: "User brews tea", deg: 90},
 }
 
-func TestBuildOrTSQuery(t *testing.T) {
+func TestExtractQueryLexemes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
 		input string
-		want  string
+		want  []string
 	}{
-		{name: "Empty", input: "", want: ""},
-		{name: "WhitespaceOnly", input: "   \t\n ", want: ""},
-		{name: "PunctuationAndStopwordsOnly", input: "the, and! of? a / to", want: ""},
-		{name: "DropsSingleCharAndStopwords", input: "I need a coffee and an espresso", want: "coffee | espresso"},
-		{name: "LowercasesSanitizesAndDeduplicates", input: "Alex's Espresso, ESPRESSO-grinder & Grinder!", want: "'alex''s' | alex | espresso | 'espresso-grinder' | grinder"},
-		{name: "PreservesFilenamesAndVersions", input: "Check config.yaml for Go 1.27!", want: "check | 'config.yaml' | config | yaml | go | '1.27' | 27"},
-		{name: "PreservesCombiningMarks", input: "cafe\u0301 latte", want: "cafe\u0301 | latte"},
-		{name: "PreservesAlphanumericTokens", input: "k3s node24 upgrade", want: "k3s | node24 | upgrade"},
+		{name: "Empty", input: "", want: []string{}},
+		{name: "WhitespaceOnly", input: "   \t\n ", want: []string{}},
+		{name: "PunctuationAndStopwordsOnly", input: "the, and! of? a / to", want: []string{}},
+		{name: "DropsSingleCharAndStopwords", input: "I need a coffee and an espresso", want: []string{"coffee", "espresso"}},
+		{name: "LowercasesSanitizesAndDeduplicates", input: "Owner's Espresso, ESPRESSO-grinder & Grinder!", want: []string{"'owner''s'", "owner", "espresso", "'espresso-grinder'", "grinder"}},
+		{name: "PreservesFilenamesPathsAndVersions", input: "Check config.yaml internal/llm for Go 1.27!", want: []string{"check", "'config.yaml'", "config", "yaml", "'internal/llm'", "internal", "llm", "go", "'1.27'", "27"}},
+		{name: "PreservesCombiningMarks", input: "cafe\u0301 latte", want: []string{"cafe\u0301", "latte"}},
+		{name: "PreservesAlphanumericTokens", input: "k3s node24 upgrade", want: []string{"k3s", "node24", "upgrade"}},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := BuildOrTSQuery(tc.input); got != tc.want {
-				t.Errorf("BuildOrTSQuery(%q) = %q, want %q", tc.input, got, tc.want)
+			got := ExtractQueryLexemes(tc.input)
+			if got == nil {
+				t.Fatalf("ExtractQueryLexemes(%q) returned nil slice, want non-nil", tc.input)
+			}
+			if strings.Join(got, "|") != strings.Join(tc.want, "|") {
+				t.Errorf("ExtractQueryLexemes(%q) = %q, want %q", tc.input, got, tc.want)
 			}
 		})
 	}
@@ -570,22 +568,19 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 		{name: "EmptyQueryReturnsNil", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "   "},
 		{name: "QueryError", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", sabotage: sabotageFactSearch, wantErr: true},
 		{name: "HybridRankingWithBoostAndDecayDefaults", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", limit: -1, minScore: -1, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 0.885729},
-			{"User sails a kayak", 0.766256},
-			{"User drinks matcha", 0.658418},
-			{"User likes sushi", 0.603020},
-			{"User brews tea", 0.482840},
+			{"User likes sushi", 1.052357},
+			{"User drinks matcha", 1.034657},
+			{"User owns a kayak and a spare kayak", 1.022795},
+			{"User sails a kayak", 0.889905},
 		}},
-		{name: "MinScoreCutoff", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", minScore: 0.65, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 0.885729},
-			{"User sails a kayak", 0.766256},
-			{"User drinks matcha", 0.658418},
+		{name: "MinScoreCutoff", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", minScore: 1.0, want: []sqlstoreScored{
+			{"User likes sushi", 1.052357},
+			{"User drinks matcha", 1.034657},
+			{"User owns a kayak and a spare kayak", 1.022795},
 		}},
-		// limit 2: vector hits {matcha, double kayak}, text hits {double kayak,
-		// sails kayak}; sails kayak is text-only: 10*0.3/12*1.0346574*0.9874518 = 0.255419.
 		{name: "CandidateLimitTruncates", facts: sqlstoreRankingFacts, emb: angleEmbedding(0), query: "kayak", limit: 2, want: []sqlstoreScored{
-			{"User owns a kayak and a spare kayak", 0.885729},
-			{"User drinks matcha", 0.658418},
+			{"User drinks matcha", 1.034657},
+			{"User owns a kayak and a spare kayak", 1.022795},
 		}},
 		{
 			name: "OldHighRelevanceOutranksFreshLowRelevance",
@@ -596,23 +591,8 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 			emb:   angleEmbedding(0),
 			query: "kayak",
 			want: []sqlstoreScored{
-				{"User owns a blue kayak", 0.917914},
-				{"User ate lunch today", 0.603550},
-			},
-		},
-		{
-			name: "MultiWordOrQueryRanksMultiTokenAboveSingleToken",
-			facts: []sqlstoreFact{
-				{text: "User owns an espresso grinder", deg: 10},
-				{text: "User drinks espresso daily", deg: 20},
-				{text: "User prefers tea", deg: 30},
-			},
-			emb:   angleEmbedding(0),
-			query: "Alex favorite espresso grinder",
-			want: []sqlstoreScored{
-				{"User owns an espresso grinder", 0.940598},
-				{"User drinks espresso daily", 0.862214},
-				{"User prefers tea", 0.557123},
+				{"User owns a blue kayak", 1.012670},
+				{"User ate lunch today", 0.179667},
 			},
 		},
 		{
@@ -623,20 +603,20 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 			emb:   angleEmbedding(0),
 			query: "the, and! of? a",
 			want: []sqlstoreScored{
-				{"User drinks matcha", 0.658418},
+				{"User drinks matcha", 1.034657},
 			},
 		},
 		{
-			name: "ExactFilenameAndVersionMatchFTS",
+			name: "PunctuationPathsAndEmailsExecuteCleanly",
 			facts: []sqlstoreFact{
-				{text: "Cluster uses config.yaml on Go 1.27", deg: 10},
+				{text: "Cluster uses config.yaml in internal/llm with bot@example.com on Go 1.27", deg: 0},
 				{text: "User prefers tea", deg: 0},
 			},
 			emb:   angleEmbedding(0),
-			query: "config.yaml 1.27",
+			query: "config.yaml internal/llm bot@example.com 1.27",
 			want: []sqlstoreScored{
-				{"Cluster uses config.yaml on Go 1.27", 0.885729},
-				{"User prefers tea", 0.658418},
+				{"Cluster uses config.yaml in internal/llm with bot@example.com on Go 1.27", 1.043010},
+				{"User prefers tea", 1.034657},
 			},
 		},
 	}
@@ -661,36 +641,74 @@ func TestSQLStore_SearchCandidateFacts(t *testing.T) {
 	}
 }
 
-func TestSQLStore_SearchCandidateFacts_KeywordOnlyBeyondRankFiveSurvives(t *testing.T) {
+func TestSQLStore_SearchCandidateFacts_IDFRankingProperties(t *testing.T) {
 	t.Parallel()
-	// Seed 31 vector-closer facts (deg 0..30) where the first 5 also match "espresso",
-	// plus a 6th keyword-only fact at deg 90 (outside vector top 30, text rank 6).
-	// Its score (~0.194) would be dropped by the old 0.20 floor but survives DefaultMinScore=0.08.
-	facts := make([]sqlstoreFact, 0, 32)
-	for i := range 31 {
-		text := fmt.Sprintf("Unrelated note %d", i)
-		if i < 5 {
-			text = "Keyword note " + strings.Repeat("espresso ", 6-i) + fmt.Sprintf("top%d", i)
-		}
-		facts = append(facts, sqlstoreFact{text: text, deg: float64(i)})
-	}
-	facts = append(facts, sqlstoreFact{text: "Keyword note espresso rank6only", deg: 90})
 
-	store := sqlstoreTestStore(t, false, "", facts...)
-	results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "espresso", 30, 0)
-	if err != nil {
-		t.Fatalf("SearchCandidateFacts() err = %v", err)
-	}
-	foundRank6 := false
-	for _, r := range results {
-		if strings.Contains(r.Fact.FactText, "rank6only") {
-			foundRank6 = true
-			break
+	t.Run("HighFrequencyTokenDoesNotHijackRareTopic", func(t *testing.T) {
+		t.Parallel()
+		facts := make([]sqlstoreFact, 0, 12)
+		for i := range 10 {
+			facts = append(facts, sqlstoreFact{
+				text: fmt.Sprintf("Owner routine note %d about daily chores", i),
+				deg:  25,
+			})
 		}
-	}
-	if !foundRank6 {
-		t.Errorf("expected rank-6 keyword-only fact (rank6only) to survive DefaultMinScore, got %d results", len(results))
-	}
+		facts = append(facts,
+			sqlstoreFact{text: "Espresso grinder uses 64mm flat burrs", deg: 10},
+			sqlstoreFact{text: "Owner unrelated note", deg: 20},
+		)
+
+		store := sqlstoreTestStore(t, false, "", facts...)
+		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "Owner espresso grinder", 10, 0)
+		if err != nil {
+			t.Fatalf("SearchCandidateFacts() err = %v", err)
+		}
+		if len(results) == 0 || results[0].Fact.FactText != "Espresso grinder uses 64mm flat burrs" {
+			t.Fatalf("top result = %v, want rare topic fact first", results)
+		}
+	})
+
+	t.Run("ExactRareIdentifierGetsTieBreakBoost", func(t *testing.T) {
+		t.Parallel()
+		facts := []sqlstoreFact{
+			{text: "Service config lives in config.yaml", deg: 10},
+			{text: "Service config lives in settings file", deg: 10},
+		}
+		store := sqlstoreTestStore(t, false, "", facts...)
+		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "config.yaml", 10, 0)
+		if err != nil {
+			t.Fatalf("SearchCandidateFacts() err = %v", err)
+		}
+		if len(results) != 2 {
+			t.Fatalf("got %d results, want 2", len(results))
+		}
+		if results[0].Fact.FactText != "Service config lives in config.yaml" {
+			t.Errorf("top result = %q, want exact identifier match first", results[0].Fact.FactText)
+		}
+		if results[0].Score <= results[1].Score {
+			t.Errorf("exact identifier score %.6f <= non-match %.6f", results[0].Score, results[1].Score)
+		}
+	})
+
+	t.Run("PreservesTrueCosineDistanceOverRankCompression", func(t *testing.T) {
+		t.Parallel()
+		facts := []sqlstoreFact{
+			{text: "Close semantic match", deg: 10},
+			{text: "Distant semantic match", deg: 70},
+		}
+		store := sqlstoreTestStore(t, false, "", facts...)
+		results, err := store.SearchCandidateFacts(context.Background(), angleEmbedding(0), "unrelated", 10, 0)
+		if err != nil {
+			t.Fatalf("SearchCandidateFacts() err = %v", err)
+		}
+		if len(results) != 2 {
+			t.Fatalf("got %d results, want 2", len(results))
+		}
+		gap := results[0].Score - results[1].Score
+		if gap < 0.60 {
+			t.Errorf("score gap between 10deg and 70deg = %.6f, want >= 0.60 (true cosine distance preserved)", gap)
+		}
+	})
 }
 
 // sqlstorePageFacts ordered by reinforce_count desc, last_reinforced_at desc,
