@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/enginefmt"
 )
@@ -344,35 +346,25 @@ func parseMuseEntryTestCases() []parseMuseEntryTestCase {
 func assertParsedMuseStep(t *testing.T, st *transcriptScanState, tc parseMuseEntryTestCase) {
 	t.Helper()
 	if tc.wantType == "" {
-		if len(st.parsedSteps) != 0 {
-			t.Fatalf("[%s] expected 0 recorded steps, got %d", tc.name, len(st.parsedSteps))
-		}
+		require.Len(t, st.parsedSteps, 0)
 		return
 	}
-	if len(st.parsedSteps) != 1 {
-		t.Fatalf("[%s] expected 1 recorded step, got %d", tc.name, len(st.parsedSteps))
-	}
+	require.Len(t, st.parsedSteps, 1)
 	step := st.parsedSteps[0]
-	if step.Type != tc.wantType {
-		t.Errorf("[%s] step.Type = %q, want %q", tc.name, step.Type, tc.wantType)
-	}
-	if step.Status != tc.wantStatus {
-		t.Errorf("[%s] step.Status = %q, want %q", tc.name, step.Status, tc.wantStatus)
-	}
-	if tc.wantTool != "" && step.ToolName != tc.wantTool {
-		t.Errorf("[%s] step.ToolName = %q, want %q", tc.name, step.ToolName, tc.wantTool)
+	assert.Equal(t, tc.wantType, step.Type, "[%s] step.Type", tc.name)
+	assert.Equal(t, tc.wantStatus, step.Status, "[%s] step.Status", tc.name)
+	if tc.wantTool != "" {
+		assert.Equal(t, tc.wantTool, step.ToolName, "[%s] step.ToolName", tc.name)
 	}
 	if tc.wantCallID != "" && step.ToolCallID != tc.wantCallID {
-		if len(step.ToolCalls) == 0 || step.ToolCalls[0].ID != tc.wantCallID {
-			t.Errorf("[%s] step.ToolCallID = %q, want %q", tc.name, step.ToolCallID, tc.wantCallID)
-		}
+		assert.True(t, len(step.ToolCalls) > 0 && step.ToolCalls[0].ID == tc.wantCallID, "[%s] step.ToolCallID = %q, want %q", tc.name, step.ToolCallID, tc.wantCallID)
 	}
-	if tc.wantContent != "" && step.Content != tc.wantContent {
-		t.Errorf("[%s] step.Content = %q, want %q", tc.name, step.Content, tc.wantContent)
+	if tc.wantContent != "" {
+		assert.Equal(t, tc.wantContent, step.Content, "[%s] step.Content", tc.name)
 	}
 	if tc.wantArgs != "" {
-		if len(step.ToolCalls) == 0 || !strings.Contains(string(step.ToolCalls[0].Args), tc.wantArgs) {
-			t.Errorf("[%s] step.ToolCalls[0].Args = %s, want to contain %q", tc.name, string(step.ToolCalls[0].Args), tc.wantArgs)
+		if assert.NotEmpty(t, step.ToolCalls, "[%s] step.ToolCalls", tc.name) {
+			assert.Contains(t, string(step.ToolCalls[0].Args), tc.wantArgs, "[%s] step.ToolCalls[0].Args", tc.name)
 		}
 	}
 }
@@ -385,9 +377,7 @@ func TestParseMuseEntry(t *testing.T) {
 			t.Parallel()
 			st := &transcriptScanState{firstParsedStep: -1, maxStepIndex: -1}
 			handled := st.parseMuseEntry(tc.env)
-			if handled != tc.wantHandled {
-				t.Fatalf("parseMuseEntry handled = %v, want %v", handled, tc.wantHandled)
-			}
+			require.Equal(t, tc.wantHandled, handled, "parseMuseEntry handled")
 			if !tc.wantHandled {
 				return
 			}
@@ -401,33 +391,23 @@ func TestDiscoverMuseSessions(t *testing.T) {
 	tmp := t.TempDir()
 
 	museDir1 := filepath.Join(tmp, "muse", "sessions")
-	if err := os.MkdirAll(filepath.Join(museDir1, "sess-1"), 0o755); err != nil {
-		t.Fatalf("MkdirAll(sess-1): %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(museDir1, "sess-1", "session.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(sess-1): %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(museDir1, "sess-1"), 0o755), "MkdirAll(sess-1)")
+	require.NoError(t, os.WriteFile(filepath.Join(museDir1, "sess-1", "session.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644), "WriteFile(sess-1)")
 
-	if err := os.WriteFile(filepath.Join(museDir1, "sess-2.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(sess-2): %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(museDir1, "sess-2.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644), "WriteFile(sess-2)")
 
 	// Hidden file should be skipped
-	if err := os.WriteFile(filepath.Join(museDir1, ".hidden.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(.hidden): %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(museDir1, ".hidden.jsonl"), []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644), "WriteFile(.hidden)")
 
 	discovered := make(map[string]discoveredSession)
 	discoverMuseSessions([]string{museDir1}, discovered)
 
-	if len(discovered) != 2 {
-		t.Fatalf("discoverMuseSessions found %d sessions, want 2", len(discovered))
+	require.Len(t, discovered, 2)
+	if assert.Contains(t, discovered, "sess-1") {
+		assert.Equal(t, EngineMuse, discovered["sess-1"].engine, "sess-1 engine")
 	}
-	if s, ok := discovered["sess-1"]; !ok || s.engine != EngineMuse {
-		t.Errorf("sess-1 missing or wrong engine: %+v", s)
-	}
-	if s, ok := discovered["sess-2"]; !ok || s.engine != EngineMuse {
-		t.Errorf("sess-2 missing or wrong engine: %+v", s)
+	if assert.Contains(t, discovered, "sess-2") {
+		assert.Equal(t, EngineMuse, discovered["sess-2"].engine, "sess-2 engine")
 	}
 }
 
@@ -447,9 +427,7 @@ func TestIsSkippedRuntimeDir(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isSkippedRuntimeDir(tc.dir); got != tc.want {
-				t.Errorf("isSkippedRuntimeDir(%q) = %v, want %v", tc.dir, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isSkippedRuntimeDir(tc.dir), "isSkippedRuntimeDir(%q)", tc.dir)
 		})
 	}
 }
@@ -475,30 +453,20 @@ func TestFindTranscriptFile_Muse(t *testing.T) {
 	}
 
 	brainDir := filepath.Join(tmp, "brain")
-	if err := os.MkdirAll(brainDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(brainDir): %v", err)
-	}
+	require.NoError(t, os.MkdirAll(brainDir, 0o755), "MkdirAll(brainDir)")
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			fullPath := filepath.Join(tmp, tc.relPath)
-			if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
-				t.Fatalf("MkdirAll(%s): %v", filepath.Dir(fullPath), err)
-			}
-			if err := os.WriteFile(fullPath, []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644); err != nil {
-				t.Fatalf("WriteFile(%s): %v", fullPath, err)
-			}
+			require.NoError(t, os.MkdirAll(filepath.Dir(fullPath), 0o755), "MkdirAll(%s)", filepath.Dir(fullPath))
+			require.NoError(t, os.WriteFile(fullPath, []byte(`{"payload_type":"runtime.session"}`+"\n"), 0o644), "WriteFile(%s)", fullPath)
 
 			gotPath := findTranscriptFile(brainDir, tc.sessionID)
 			if tc.wantFound {
-				if gotPath != fullPath {
-					t.Fatalf("findTranscriptFile(%q) = %q, want %q", tc.sessionID, gotPath, fullPath)
-				}
+				require.Equal(t, fullPath, gotPath, "findTranscriptFile(%q)", tc.sessionID)
 			} else {
-				if gotPath != "" {
-					t.Fatalf("findTranscriptFile(%q) = %q, want empty", tc.sessionID, gotPath)
-				}
+				require.Empty(t, gotPath, "findTranscriptFile(%q)", tc.sessionID)
 			}
 		})
 	}
@@ -521,9 +489,7 @@ func TestEngineForPath_Muse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := engineForPath("/data/brain", tc.path)
-			if got != tc.want {
-				t.Fatalf("engineForPath(%q) = %q, want %q", tc.path, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "engineForPath(%q)", tc.path)
 		})
 	}
 }

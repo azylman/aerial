@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -54,14 +56,14 @@ func validateChannelPolicy(name string, p *ChannelPolicy, isDefault bool, target
 		m := strings.ToLower(strings.TrimSpace(p.Mode))
 		if m != channelModeThread && m != channelModeThreads && m != channelModeClassifier && m != channelModeMention && m != channelModeIgnore && m != channelModeChannel && m != channelModeDisabled {
 			log.Printf("[Config] Validation error: %s mode must be 'threads', 'channel', 'ignore', or 'disabled' (or 'thread', 'classifier', 'mention'), got %q in %s.", prefix, p.Mode, targetPath)
-			return fmt.Errorf("%s mode must be 'threads', 'channel', 'ignore', or 'disabled', got %q", prefix, p.Mode)
+			return oops.In(errDomain).Errorf("%s mode must be 'threads', 'channel', 'ignore', or 'disabled', got %q", prefix, p.Mode)
 		}
 		p.Mode = m
 	}
 	if p.AmbientWakeThreshold != nil {
 		if *p.AmbientWakeThreshold < 0.0 || *p.AmbientWakeThreshold > 1.0 {
 			log.Printf("[Config] Validation error: %s ambient_wake_threshold must be between 0.0 and 1.0, got %f in %s.", prefix, *p.AmbientWakeThreshold, targetPath)
-			return fmt.Errorf("%s ambient_wake_threshold must be between 0.0 and 1.0, got %f", prefix, *p.AmbientWakeThreshold)
+			return oops.In(errDomain).Errorf("%s ambient_wake_threshold must be between 0.0 and 1.0, got %f", prefix, *p.AmbientWakeThreshold)
 		}
 	}
 	if p.WakeMode != "" {
@@ -70,7 +72,7 @@ func validateChannelPolicy(name string, p *ChannelPolicy, isDefault bool, target
 			p.WakeMode = p.GetWakeMode()
 		default:
 			log.Printf("[Config] Validation error: %s wake_mode must be 'mention', 'classifier', or 'all', got %q in %s.", prefix, p.WakeMode, targetPath)
-			return fmt.Errorf("%s wake_mode must be 'mention', 'classifier', or 'all', got %q", prefix, p.WakeMode)
+			return oops.In(errDomain).Errorf("%s wake_mode must be 'mention', 'classifier', or 'all', got %q", prefix, p.WakeMode)
 		}
 	}
 	if p.Effort != "" {
@@ -88,7 +90,7 @@ func validateChannelEffort(prefix string, p *ChannelPolicy, targetPath string) e
 		return nil
 	default:
 		log.Printf("[Config] Validation error: %s effort must be 'low', 'medium', or 'high', got %q in %s.", prefix, p.Effort, targetPath)
-		return fmt.Errorf("%s effort must be 'low', 'medium', or 'high', got %q", prefix, p.Effort)
+		return oops.In(errDomain).Errorf("%s effort must be 'low', 'medium', or 'high', got %q", prefix, p.Effort)
 	}
 }
 
@@ -107,18 +109,18 @@ func validateChannels(parsed *ConfigData, targetPath string) error {
 		pLower := strings.ToLower(strings.TrimSpace(parsed.ClassifierProtocol))
 		if pLower != "systemone" && pLower != "ollama" {
 			log.Printf("[Config] Validation error: classifier_protocol must be 'systemone' or 'ollama', got %q in %s.", parsed.ClassifierProtocol, targetPath)
-			return fmt.Errorf("classifier_protocol must be 'systemone' or 'ollama', got %q", parsed.ClassifierProtocol)
+			return oops.In(errDomain).Errorf("classifier_protocol must be 'systemone' or 'ollama', got %q", parsed.ClassifierProtocol)
 		}
 		if pLower == "systemone" && strings.TrimSpace(parsed.ClassifierURL) == "" {
 			log.Printf("[Config] Validation error: classifier_url is required when classifier_protocol is 'systemone' in %s.", targetPath)
-			return fmt.Errorf("classifier_url is required when classifier_protocol is 'systemone'")
+			return oops.In(errDomain).Errorf("classifier_url is required when classifier_protocol is 'systemone'")
 		}
 		parsed.ClassifierProtocol = pLower
 	}
 
 	if parsed.Channels == nil {
 		log.Printf("[Config] Validation error: channels.default is required in %s.", targetPath)
-		return fmt.Errorf("channels.default is required")
+		return oops.In(errDomain).Errorf("channels.default is required")
 	}
 
 	defPolicy, hasDefault := parsed.Channels[defaultChannelKey]
@@ -134,7 +136,7 @@ func validateChannels(parsed *ConfigData, targetPath string) error {
 
 	if !hasDefault {
 		log.Printf("[Config] Validation error: channels.default is required in %s.", targetPath)
-		return fmt.Errorf("channels.default is required")
+		return oops.In(errDomain).Errorf("channels.default is required")
 	}
 
 	if err := validateChannelPolicy(defaultChannelKey, &defPolicy, true, targetPath); err != nil {
@@ -161,16 +163,16 @@ func validateWebhookEndpoint(channelName, hookName string, ep *WebhookEndpoint, 
 	rawURL := strings.TrimSpace(ep.URL)
 	if rawURL == "" {
 		log.Printf("[Config] Validation error: channel %q %s webhook url is required in %s.", channelName, hookName, targetPath)
-		return fmt.Errorf("channel %q %s webhook url is required", channelName, hookName)
+		return oops.In(errDomain).Errorf("channel %q %s webhook url is required", channelName, hookName)
 	}
 	parsedURL, err := url.ParseRequestURI(rawURL)
 	if err != nil || (parsedURL.Scheme != "http" && parsedURL.Scheme != "https") || parsedURL.Host == "" {
 		log.Printf("[Config] Validation error: channel %q %s webhook url must be a valid http or https URL, got %q in %s.", channelName, hookName, ep.URL, targetPath)
-		return fmt.Errorf("channel %q %s webhook url must be a valid http or https URL, got %q", channelName, hookName, ep.URL)
+		return oops.In(errDomain).Errorf("channel %q %s webhook url must be a valid http or https URL, got %q", channelName, hookName, ep.URL)
 	}
 	if ep.TimeoutMs < 0 {
 		log.Printf("[Config] Validation error: channel %q %s webhook timeout_ms cannot be negative, got %d in %s.", channelName, hookName, ep.TimeoutMs, targetPath)
-		return fmt.Errorf("channel %q %s webhook timeout_ms cannot be negative, got %d", channelName, hookName, ep.TimeoutMs)
+		return oops.In(errDomain).Errorf("channel %q %s webhook timeout_ms cannot be negative, got %d", channelName, hookName, ep.TimeoutMs)
 	}
 	return nil
 }

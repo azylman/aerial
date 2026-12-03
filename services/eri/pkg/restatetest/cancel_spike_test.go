@@ -13,6 +13,8 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // The cancel spike proves the TurnRunner cancel design against a real Restate
@@ -326,30 +328,22 @@ func runCancelSpikeCase(t *testing.T, tc cancelSpikeCase) {
 	turnID := tc.wantOnDone[0].TurnID
 
 	var runnerID string
-	if st := h.Call(spikeCoordinator, key, "Start", turnID, &runnerID); st != 200 {
-		t.Fatalf("Start status = %d", st)
-	}
+	require.Equal(t, 200, h.Call(spikeCoordinator, key, "Start", turnID, &runnerID), "Start status")
 	h.Eventually("run-1 work registered", spikeWait, func() bool { return env.reg.Alive(turnID) })
 
-	if st := h.Call(spikeCoordinator, key, "Cancel", nil, nil); st != 200 {
-		t.Fatalf("Cancel status = %d", st)
-	}
+	require.Equal(t, 200, h.Call(spikeCoordinator, key, "Cancel", nil, nil), "Cancel status")
 	if tc.stopTurnCrashes > 0 {
 		select {
 		case <-env.stopEnteredSig:
 		case <-time.After(spikeWait):
-			t.Fatal("stop-turn never entered")
+			require.FailNow(t, "stop-turn never entered")
 		}
 		h.RestartEndpoint(spikeDefs(env)...)
 	}
 
 	res := h.Attach(runnerID)
-	if res.Status != tc.wantAttachStatus {
-		t.Errorf("runner attach status = %d (%s), want %d", res.Status, res.Body, tc.wantAttachStatus)
-	}
-	if env.reg.Alive(turnID) {
-		t.Errorf("work handle still alive after stop-turn completed")
-	}
+	assert.Equal(t, tc.wantAttachStatus, res.Status, "runner attach status (%s)", res.Body)
+	assert.False(t, env.reg.Alive(turnID), "work handle still alive after stop-turn completed")
 	var st spikeStatus
 	h.Eventually("an OnDone delivery", spikeWait, func() bool {
 		st = spikeStatus{}
@@ -360,19 +354,11 @@ func runCancelSpikeCase(t *testing.T, tc cancelSpikeCase) {
 		return len(rows) == 1 && fmt.Sprint(rows[0]["n"]) == "0"
 	})
 	st = spikeStatus{}
-	if code := h.Call(spikeCoordinator, key, "Status", nil, &st); code != 200 {
-		t.Fatalf("Status status = %d", code)
-	}
+	require.Equal(t, 200, h.Call(spikeCoordinator, key, "Status", nil, &st), "Status status")
 	t.Logf("runner invocation: %v", h.Query("SELECT target, status, completion_result, completion_failure FROM sys_invocation WHERE id = '"+runnerID+"'"))
-	if got := env.stopCompleted.Load(); got != tc.wantStopTurnRuns {
-		t.Errorf("stop-turn completions = %d, want %d", got, tc.wantStopTurnRuns)
-	}
-	if fmt.Sprint(st.Done) != fmt.Sprint(tc.wantOnDone) {
-		t.Errorf("OnDone deliveries = %v, want %v", st.Done, tc.wantOnDone)
-	}
-	if env.reg.Alive(turnID) {
-		t.Errorf("work handle alive at end of case")
-	}
+	assert.Equal(t, tc.wantStopTurnRuns, env.stopCompleted.Load(), "stop-turn completions")
+	assert.Equal(t, fmt.Sprint(tc.wantOnDone), fmt.Sprint(st.Done), "OnDone deliveries")
+	assert.False(t, env.reg.Alive(turnID), "work handle alive at end of case")
 	t.Logf("observations: runner attempts=%d, run-1 closure entries=%d (re-entered on replay=%t), stop-turn entries=%d, stop-turn killed=%d",
 		env.attempts.Load(), env.runEntries.Load(), env.runEntries.Load() > 1, env.stopEntries.Load(), env.stopKilled.Load())
 	for _, n := range env.observations() {

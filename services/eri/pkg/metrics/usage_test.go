@@ -8,10 +8,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const claudeUsageFixture = `{"five_hour":{"utilization":56.0,"resets_at":"2026-11-09T19:59:59.859729+00:00"},"seven_day":{"utilization":19.0,"resets_at":"2026-11-14T02:59:59.859753+00:00"},"seven_day_opus":null,"seven_day_sonnet":null,"extra_usage":{"is_enabled":false}}`
@@ -42,29 +43,30 @@ func TestClaudeUsageToGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := ClaudeUsageToGroups([]byte(tc.payload))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ClaudeUsageToGroups() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ClaudeUsageToGroups()")
+			} else {
+				require.NoError(t, err, "ClaudeUsageToGroups()")
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ClaudeUsageToGroups() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ClaudeUsageToGroups()")
 		})
 	}
 }
 
 func testRecordUsageMetricEndpoint(t *testing.T, recordFn func([]byte) error, payload, wantCheck string, wantErr bool) {
 	t.Helper()
-	if err := recordFn([]byte(payload)); (err != nil) != wantErr {
-		t.Fatalf("recordFn() error = %v, wantErr %v", err, wantErr)
+	err := recordFn([]byte(payload))
+	if wantErr {
+		require.Error(t, err, "recordFn()")
+	} else {
+		require.NoError(t, err, "recordFn()")
 	}
 	if wantCheck == "" {
 		return
 	}
 	rec := httptest.NewRecorder()
 	Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	if !strings.Contains(rec.Body.String(), wantCheck) {
-		t.Errorf("missing %q in:\n%s", wantCheck, rec.Body.String())
-	}
+	assert.Contains(t, rec.Body.String(), wantCheck, "missing %q in:\n%s", wantCheck, rec.Body.String())
 }
 
 func TestRecordClaudeUsageJSON(t *testing.T) {
@@ -135,18 +137,16 @@ func TestNewClaudeUsageRunner(t *testing.T) {
 			srv, seen := newUsageEndpoint(t, "/api/oauth/usage", tc.status, tc.body)
 			out, err := NewClaudeUsageRunner(srv.Client(), cmp.Or(tc.baseURL, srv.URL), token)(context.Background())
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) || strings.Contains(err.Error(), token) {
-					t.Fatalf("error = %v, want %q without token", err, tc.wantErr)
-				}
-			} else if err != nil || string(out) != tc.wantBody {
-				t.Fatalf("got (%q, %v), want %q", out, err, tc.wantBody)
+				require.ErrorContains(t, err, tc.wantErr)
+				require.NotContains(t, err.Error(), token, "error must not leak the token")
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.wantBody, string(out))
 			}
 			h := usageEndpointHeader(seen)
-			if h.Get("Authorization") != tc.wantAuth {
-				t.Errorf("Authorization = %q, want %q", h.Get("Authorization"), tc.wantAuth)
-			}
-			if tc.wantAuth != "" && h.Get("Anthropic-Beta") != "oauth-2025-04-20" {
-				t.Errorf("anthropic-beta = %q, want oauth-2025-04-20", h.Get("Anthropic-Beta"))
+			assert.Equal(t, tc.wantAuth, h.Get("Authorization"), "Authorization")
+			if tc.wantAuth != "" {
+				assert.Equal(t, "oauth-2025-04-20", h.Get("Anthropic-Beta"), "anthropic-beta")
 			}
 		})
 	}
@@ -167,12 +167,8 @@ func TestDefaultUsageRunners(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := DefaultClaudeUsageRunner(tc.credential, tc.isTest); (got == nil) != tc.wantNil {
-				t.Errorf("DefaultClaudeUsageRunner(%q, %v) nil = %v, want %v", tc.credential, tc.isTest, got == nil, tc.wantNil)
-			}
-			if got := DefaultCodexUsageRunner(tc.credential, tc.isTest); (got == nil) != tc.wantNil {
-				t.Errorf("DefaultCodexUsageRunner(%q, %v) nil = %v, want %v", tc.credential, tc.isTest, got == nil, tc.wantNil)
-			}
+			assert.Equal(t, tc.wantNil, DefaultClaudeUsageRunner(tc.credential, tc.isTest) == nil, "DefaultClaudeUsageRunner(%q, %v) nil", tc.credential, tc.isTest)
+			assert.Equal(t, tc.wantNil, DefaultCodexUsageRunner(tc.credential, tc.isTest) == nil, "DefaultCodexUsageRunner(%q, %v) nil", tc.credential, tc.isTest)
 		})
 	}
 }
@@ -219,12 +215,12 @@ func TestCodexUsageToGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := CodexUsageToGroups([]byte(tc.payload))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("CodexUsageToGroups() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "CodexUsageToGroups()")
+			} else {
+				require.NoError(t, err, "CodexUsageToGroups()")
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("CodexUsageToGroups() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "CodexUsageToGroups()")
 		})
 	}
 }
@@ -258,24 +254,21 @@ func TestRecordCodexUsageJSON(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for i, payload := range tc.payloads {
 				wantErr := tc.wantErr && i == len(tc.payloads)-1
-				if err := RecordCodexUsageJSON([]byte(payload)); (err != nil) != wantErr {
-					t.Fatalf("record error = %v, wantErr %v", err, wantErr)
+				err := RecordCodexUsageJSON([]byte(payload))
+				if wantErr {
+					require.Error(t, err, "record")
+				} else {
+					require.NoError(t, err, "record")
 				}
 			}
-			if got := LatestQuotaSnapshot().Groups; !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("latest = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, LatestQuotaSnapshot().Groups, "latest")
 			rec := httptest.NewRecorder()
 			Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
 			for _, want := range tc.present {
-				if !strings.Contains(rec.Body.String(), want) {
-					t.Errorf("missing %q", want)
-				}
+				assert.Contains(t, rec.Body.String(), want, "missing %q", want)
 			}
 			for _, absent := range tc.absent {
-				if strings.Contains(rec.Body.String(), absent) {
-					t.Errorf("stale %q", absent)
-				}
+				assert.NotContains(t, rec.Body.String(), absent, "stale %q", absent)
 			}
 		})
 	}
@@ -288,9 +281,7 @@ func TestNewCodexUsageRunner(t *testing.T) {
 	tmp := t.TempDir()
 	writeAuth := func(name, content string) string {
 		path := filepath.Join(tmp, name)
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 		return path
 	}
 	authPath := writeAuth("auth.json", `{"tokens":{"access_token":"`+token+`","account_id":"`+accountID+`"}}`)
@@ -323,18 +314,15 @@ func TestNewCodexUsageRunner(t *testing.T) {
 			srv, seen := newUsageEndpoint(t, "/wham/usage", tc.status, tc.body)
 			out, err := NewCodexUsageRunner(srv.Client(), cmp.Or(tc.baseURL, srv.URL), tc.authPath)(context.Background())
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("error = %v, want substring %q", err, tc.wantErr)
-				}
-			} else if err != nil || string(out) != tc.wantBody {
-				t.Fatalf("got (%q, %v), want %q", out, err, tc.wantBody)
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+				require.Equal(t, tc.wantBody, string(out))
 			}
 			h := usageEndpointHeader(seen)
-			if h.Get("Authorization") != tc.wantAuth {
-				t.Errorf("Authorization = %q, want %q", h.Get("Authorization"), tc.wantAuth)
-			}
-			if tc.wantAuth != "" && h.Get("Chatgpt-Account-Id") != accountID {
-				t.Errorf("Chatgpt-Account-Id = %q, want %q", h.Get("Chatgpt-Account-Id"), accountID)
+			assert.Equal(t, tc.wantAuth, h.Get("Authorization"), "Authorization")
+			if tc.wantAuth != "" {
+				assert.Equal(t, accountID, h.Get("Chatgpt-Account-Id"), "Chatgpt-Account-Id")
 			}
 		})
 	}
@@ -353,18 +341,19 @@ func TestRecordUsageJSON(t *testing.T) {
 		{"empty", `{"status":"SUCCESS","command":{"data":{"groups":[]}}}`, "", true},
 	}
 	for _, tc := range tests {
-		if err := RecordUsageJSON([]byte(tc.payload)); (err != nil) != tc.wantErr {
-			t.Fatalf("%s: RecordUsageJSON() error = %v, wantErr %v", tc.name, err, tc.wantErr)
+		err := RecordUsageJSON([]byte(tc.payload))
+		if tc.wantErr {
+			require.Error(t, err, "%s: RecordUsageJSON()", tc.name)
+		} else {
+			require.NoError(t, err, "%s: RecordUsageJSON()", tc.name)
 		}
 		if tc.wantCheck != "" {
 			rec := httptest.NewRecorder()
 			Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-			if !strings.Contains(rec.Body.String(), tc.wantCheck) {
-				t.Errorf("%s: missing %q in:\n%s", tc.name, tc.wantCheck, rec.Body.String())
-			}
-			if snap := LatestQuotaSnapshot(); len(snap.Groups) == 0 || snap.UpdatedAt.IsZero() {
-				t.Errorf("%s: expected LatestQuotaSnapshot() to be populated, got %+v", tc.name, snap)
-			}
+			assert.Contains(t, rec.Body.String(), tc.wantCheck, "%s: missing %q in:\n%s", tc.name, tc.wantCheck, rec.Body.String())
+			snap := LatestQuotaSnapshot()
+			assert.NotEmpty(t, snap.Groups, "%s: expected LatestQuotaSnapshot() to be populated", tc.name)
+			assert.False(t, snap.UpdatedAt.IsZero(), "%s: expected LatestQuotaSnapshot() to be populated", tc.name)
 		}
 	}
 }
@@ -377,22 +366,15 @@ func TestStartUsagePollerAndRunner(t *testing.T) {
 	argsFile := filepath.Join(dir, "args.txt")
 	payload := `{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"G","buckets":[{"id":"b1","window":"5h","remaining_fraction":0.75}]}]}}}`
 	scriptBody := fmt.Sprintf("#!/bin/sh\necho \"$@\" > %q\necho '%s'\n", argsFile, payload)
-	if err := os.WriteFile(script, []byte(scriptBody), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := NewAgyUsageRunner(script, dir, []string{"HOME=/old", "FOO=bar"})(context.Background()); err != nil || !strings.Contains(string(out), `"b1"`) {
-		t.Fatalf("NewAgyUsageRunner failed: err=%v, out=%s", err, string(out))
-	}
+	require.NoError(t, os.WriteFile(script, []byte(scriptBody), 0o755))
+	out, err := NewAgyUsageRunner(script, dir, []string{"HOME=/old", "FOO=bar"})(context.Background())
+	require.NoError(t, err, "NewAgyUsageRunner")
+	require.Contains(t, string(out), `"b1"`, "NewAgyUsageRunner output")
 	capturedArgs, err := os.ReadFile(argsFile)
-	if err != nil {
-		t.Fatalf("failed reading captured args: %v", err)
-	}
-	if !strings.Contains(string(capturedArgs), "--log-file "+os.DevNull) {
-		t.Fatalf("expected --log-file %s in args: %s", os.DevNull, string(capturedArgs))
-	}
-	if DefaultUsageRunner("", "", nil, true) != nil || DefaultUsageRunner("", "", nil, false) == nil {
-		t.Fatal("unexpected DefaultUsageRunner test airgapping behavior")
-	}
+	require.NoError(t, err, "failed reading captured args")
+	require.Contains(t, string(capturedArgs), "--log-file "+os.DevNull, "expected --log-file %s in args: %s", os.DevNull, string(capturedArgs))
+	require.Nil(t, DefaultUsageRunner("", "", nil, true), "unexpected DefaultUsageRunner test airgapping behavior")
+	require.NotNil(t, DefaultUsageRunner("", "", nil, false), "unexpected DefaultUsageRunner test airgapping behavior")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	calls := make(chan int, 4)
@@ -444,17 +426,15 @@ func TestMuseUsageToGroups(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := MuseUsageToGroups([]byte(tc.payload))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MuseUsageToGroups() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "MuseUsageToGroups()")
+			} else {
+				require.NoError(t, err, "MuseUsageToGroups()")
 			}
 			for _, wantSub := range tc.wantErrContains {
-				if err == nil || !strings.Contains(err.Error(), wantSub) {
-					t.Errorf("MuseUsageToGroups() error = %v, want substring %q", err, wantSub)
-				}
+				assert.ErrorContains(t, err, wantSub, "MuseUsageToGroups()")
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("MuseUsageToGroups() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "MuseUsageToGroups()")
 		})
 	}
 }
@@ -501,13 +481,9 @@ func checkMuseRunnerHomeEnv(t *testing.T, dir, out string) {
 		"XDG_DATA_HOME=" + filepath.Join(dir, ".local", "share"),
 		"MUSE_AUTH_PATH=" + filepath.Join(dir, ".config", "muse", "auth.json"),
 	} {
-		if !strings.Contains(out, check) {
-			t.Errorf("NewMuseUsageRunner output missing expected env %q; got output:\n%s", check, out)
-		}
+		assert.Contains(t, out, check, "NewMuseUsageRunner output missing expected env %q; got output:\n%s", check, out)
 	}
-	if strings.Contains(out, "/old") {
-		t.Errorf("NewMuseUsageRunner output contains leaked old env; got output:\n%s", out)
-	}
+	assert.NotContains(t, out, "/old", "NewMuseUsageRunner output contains leaked old env; got output:\n%s", out)
 }
 
 func TestMuseUsageRunner(t *testing.T) {
@@ -526,9 +502,7 @@ func TestMuseUsageRunner(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
 			script := filepath.Join(dir, "mock-muse.sh")
-			if err := os.WriteFile(script, []byte(mockMuseScriptBody(tc.failStderr)), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.WriteFile(script, []byte(mockMuseScriptBody(tc.failStderr)), 0o755))
 			baseEnv := []string{
 				"HOME=/old",
 				"XDG_CONFIG_HOME=/old/config",
@@ -537,25 +511,21 @@ func TestMuseUsageRunner(t *testing.T) {
 				"FOO=bar",
 			}
 			out, err := NewMuseUsageRunner(script, dir, baseEnv)(context.Background())
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("NewMuseUsageRunner() error = %v, wantErr %v (out=%s)", err, tc.wantErr, string(out))
+			if tc.wantErr {
+				require.Error(t, err, "NewMuseUsageRunner() (out=%s)", string(out))
+			} else {
+				require.NoError(t, err, "NewMuseUsageRunner() (out=%s)", string(out))
 			}
-			if tc.wantErrContains != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErrContains)) {
-				t.Errorf("NewMuseUsageRunner() error = %v, want substring %q", err, tc.wantErrContains)
+			if tc.wantErrContains != "" {
+				assert.ErrorContains(t, err, tc.wantErrContains, "NewMuseUsageRunner()")
 			}
 			if tc.wantErr {
 				return
 			}
-			if !strings.Contains(string(out), `"Muse Code Power Usage"`) {
-				t.Fatalf("NewMuseUsageRunner failed: err=%v, out=%s", err, string(out))
-			}
+			require.Contains(t, string(out), `"Muse Code Power Usage"`, "NewMuseUsageRunner failed: err=%v, out=%s", err, string(out))
 			checkMuseRunnerHomeEnv(t, dir, string(out))
 		})
 	}
-	if got := DefaultMuseUsageRunner("", "", nil, true); got != nil {
-		t.Error("DefaultMuseUsageRunner in test mode = non-nil, want nil")
-	}
-	if got := DefaultMuseUsageRunner("", "", nil, false); got == nil {
-		t.Error("DefaultMuseUsageRunner outside test mode = nil, want non-nil")
-	}
+	assert.Nil(t, DefaultMuseUsageRunner("", "", nil, true), "DefaultMuseUsageRunner in test mode")
+	assert.NotNil(t, DefaultMuseUsageRunner("", "", nil, false), "DefaultMuseUsageRunner outside test mode")
 }

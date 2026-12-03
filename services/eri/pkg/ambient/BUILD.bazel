@@ -4,6 +4,7 @@ load("//build:go_test.bzl", "go_test")
 go_library(
     name = "ambient",
     srcs = [
+        "errdomain.go",
         "provider.go",
         "resolver.go",
     ],
@@ -12,6 +13,7 @@ go_library(
     deps = [
         "//services/eri/pkg/config",
         "//services/eri/pkg/mcp",
+        "@com_github_samber_oops//:go_default_library",
         "@org_golang_x_sync//errgroup:go_default_library",
         "@org_golang_x_sync//singleflight:go_default_library",
     ],

@@ -2,6 +2,8 @@ package transcript
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 type cleanPromptCase struct {
@@ -35,9 +37,7 @@ func TestCleanPromptEnvelope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CleanPromptEnvelope(tc.raw)
-			if got != tc.want {
-				t.Errorf("CleanPromptEnvelope(%q) = %q, want %q", tc.raw, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "CleanPromptEnvelope(%q)", tc.raw)
 		})
 	}
 }
@@ -67,9 +67,7 @@ func TestCleanSessionSummary(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CleanSessionSummary(tc.raw, tc.maxRunes)
-			if got != tc.want {
-				t.Errorf("CleanSessionSummary(%q, %d) = %q, want %q", tc.raw, tc.maxRunes, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "CleanSessionSummary(%q, %d)", tc.raw, tc.maxRunes)
 		})
 	}
 }
@@ -101,9 +99,7 @@ func TestClipContent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ClipContent(tc.content, tc.headLimit, tc.tailLimit)
-			if got != tc.want {
-				t.Errorf("ClipContent(%q, %d, %d) = %q, want %q", tc.content, tc.headLimit, tc.tailLimit, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ClipContent(%q, %d, %d)", tc.content, tc.headLimit, tc.tailLimit)
 		})
 	}
 }
@@ -140,9 +136,7 @@ func TestIsSubstantiveStep(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := IsSubstantiveStep(tc.stepType, tc.toolName, tc.content)
-			if got != tc.want {
-				t.Errorf("IsSubstantiveStep(%q, %q, %q) = %v, want %v", tc.stepType, tc.toolName, tc.content, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "IsSubstantiveStep(%q, %q, %q)", tc.stepType, tc.toolName, tc.content)
 		})
 	}
 }

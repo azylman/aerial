@@ -12,4 +12,5 @@ go_test(
     name = "enginefmt_test",
     srcs = ["enginefmt_test.go"],
     embed = [":enginefmt"],
+    deps = ["@com_github_stretchr_testify//require:go_default_library"],
 )

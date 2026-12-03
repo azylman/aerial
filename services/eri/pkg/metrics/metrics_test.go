@@ -3,7 +3,6 @@ package metrics
 import (
 	"database/sql"
 	"fmt"
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +13,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestMetricsRegistryAndHandler(t *testing.T) {
@@ -61,9 +62,7 @@ func TestMetricsRegistryAndHandler(t *testing.T) {
 
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status")
 
 	body := rec.Body.String()
 	expectedMetrics := []string{
@@ -111,17 +110,13 @@ func TestMetricsRegistryAndHandler(t *testing.T) {
 	}
 
 	for _, m := range expectedMetrics {
-		if !strings.Contains(body, m) {
-			t.Errorf("expected metrics output to contain %q, but it was missing", m)
-		}
+		assert.Contains(t, body, m, "expected metrics output to contain %q, but it was missing", m)
 	}
 
 	for _, mode := range []string{"sse", "json"} {
 		for _, status := range []string{"success", "error"} {
 			expectedCount := fmt.Sprintf(`aerial_brain_voice_ttfr_duration_seconds_count{mode="%s",status="%s"}`, mode, status)
-			if !strings.Contains(body, expectedCount) {
-				t.Errorf("expected metrics output to contain %q, but it was missing", expectedCount)
-			}
+			assert.Contains(t, body, expectedCount, "expected metrics output to contain %q, but it was missing", expectedCount)
 		}
 	}
 }
@@ -150,9 +145,7 @@ func TestMetrics_DefaultFallbacks(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status")
 
 	body := rec.Body.String()
 	// Fallback series: empty status/model/source/decision/op/endpoint/hook/phase labels
@@ -176,9 +169,7 @@ func TestMetrics_DefaultFallbacks(t *testing.T) {
 	}
 
 	for _, m := range expectedFallbacks {
-		if !strings.Contains(body, m) {
-			t.Errorf("expected metrics output to contain fallback series %q, but it was missing", m)
-		}
+		assert.Contains(t, body, m, "expected metrics output to contain fallback series %q, but it was missing", m)
 	}
 }
 
@@ -192,12 +183,8 @@ func TestRecordTokens_AutoCalculatesTotalWhenZero(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 
 	body := rec.Body.String()
-	if !strings.Contains(body, `aerial_brain_tokens_total{channel="test-chan",model="gemini-test-model",type="total"} 270`) {
-		t.Errorf("expected total tokens metric of 270, got body: %s", body)
-	}
-	if !strings.Contains(body, `aerial_brain_tokens_total{channel="test-chan",model="gemini-test-model",type="input"} 120`) {
-		t.Errorf("expected input tokens metric of 120, got body: %s", body)
-	}
+	assert.Contains(t, body, `aerial_brain_tokens_total{channel="test-chan",model="gemini-test-model",type="total"} 270`, "expected total tokens metric of 270, got body: %s", body)
+	assert.Contains(t, body, `aerial_brain_tokens_total{channel="test-chan",model="gemini-test-model",type="input"} 120`, "expected input tokens metric of 120, got body: %s", body)
 }
 
 func TestSanitizeChannelLabel(t *testing.T) {
@@ -224,9 +211,7 @@ func TestSanitizeChannelLabel(t *testing.T) {
 	}
 
 	for idx, c := range cases {
-		if got := SanitizeChannelLabel(c.input); got != c.expected {
-			t.Errorf("case %d: SanitizeChannelLabel(%q) = %q, expected %q", idx, c.input, got, c.expected)
-		}
+		assert.Equal(t, c.expected, SanitizeChannelLabel(c.input), "case %d: SanitizeChannelLabel(%q)", idx, c.input)
 	}
 }
 
@@ -245,9 +230,7 @@ func TestRecordTurnTimeout(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := testutil.ToFloat64(TurnTimeoutsTotal.WithLabelValues(tc.wantSeries))
 			RecordTurnTimeout(tc.reason)
-			if got := testutil.ToFloat64(TurnTimeoutsTotal.WithLabelValues(tc.wantSeries)) - before; got != 1 {
-				t.Errorf("aerial_brain_turn_timeouts_total{reason=%q} delta = %v, want 1", tc.wantSeries, got)
-			}
+			assert.Equal(t, 1.0, testutil.ToFloat64(TurnTimeoutsTotal.WithLabelValues(tc.wantSeries))-before, "aerial_brain_turn_timeouts_total{reason=%q} delta", tc.wantSeries)
 		})
 	}
 }
@@ -275,12 +258,8 @@ func TestRecordVoiceTTFR(t *testing.T) {
 			RecordVoiceTTFR(tc.mode, tc.status, tc.duration)
 			countAfter, sumAfter := voiceTTFRSnapshot(t, tc.wantMode, tc.wantStatus)
 
-			if got := countAfter - countBefore; got != 1 {
-				t.Errorf("sample count delta = %d, want 1", got)
-			}
-			if got := sumAfter - sumBefore; math.Abs(got-tc.wantSum) > 1e-9 {
-				t.Errorf("sample sum delta = %v, want %v", got, tc.wantSum)
-			}
+			assert.Equal(t, uint64(1), countAfter-countBefore, "sample count delta")
+			assert.InDelta(t, tc.wantSum, sumAfter-sumBefore, 1e-9, "sample sum delta")
 		})
 	}
 }
@@ -289,17 +268,11 @@ func TestRecordVoiceTTFR(t *testing.T) {
 func voiceTTFRSnapshot(t *testing.T, mode, status string) (uint64, float64) {
 	t.Helper()
 	obs, err := VoiceTTFRDurationSeconds.GetMetricWithLabelValues(mode, status)
-	if err != nil {
-		t.Fatalf("voice TTFR series %s/%s: %v", mode, status, err)
-	}
+	require.NoError(t, err, "voice TTFR series %s/%s", mode, status)
 	hist, ok := obs.(prometheus.Metric)
-	if !ok {
-		t.Fatalf("voice TTFR observer is %T, want prometheus.Metric", obs)
-	}
+	require.True(t, ok, "voice TTFR observer is %T, want prometheus.Metric", obs)
 	m := &dto.Metric{}
-	if err := hist.Write(m); err != nil {
-		t.Fatalf("write voice TTFR series %s/%s: %v", mode, status, err)
-	}
+	require.NoError(t, hist.Write(m), "write voice TTFR series %s/%s", mode, status)
 	return m.GetHistogram().GetSampleCount(), m.GetHistogram().GetSampleSum()
 }
 
@@ -316,35 +289,25 @@ func TestRecordToolAndSkillExecution(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("expected status 200, got %d", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status")
 
 	body := rec.Body.String()
-	if !strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="native",status="ok",tool="run_command"}`) &&
-		!strings.Contains(body, `aerial_brain_tool_calls_total{tool="run_command",mcp_server="native",status="ok"}`) {
-		t.Errorf("expected tool_calls_total for run_command, got:\n%s", body)
-	}
-	if !strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="github",status="error",tool="create_pull_request"}`) &&
-		!strings.Contains(body, `aerial_brain_tool_calls_total{tool="create_pull_request",mcp_server="github",status="error"}`) {
-		t.Errorf("expected tool_calls_total for create_pull_request, got:\n%s", body)
-	}
-	if !strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="native",status="ok",tool="unknown"}`) &&
-		!strings.Contains(body, `aerial_brain_tool_calls_total{tool="unknown",mcp_server="native",status="ok"}`) {
-		t.Errorf("expected tool_calls_total for unknown fallback, got:\n%s", body)
-	}
+	assert.True(t, strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="native",status="ok",tool="run_command"}`) ||
+		strings.Contains(body, `aerial_brain_tool_calls_total{tool="run_command",mcp_server="native",status="ok"}`),
+		"expected tool_calls_total for run_command, got:\n%s", body)
+	assert.True(t, strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="github",status="error",tool="create_pull_request"}`) ||
+		strings.Contains(body, `aerial_brain_tool_calls_total{tool="create_pull_request",mcp_server="github",status="error"}`),
+		"expected tool_calls_total for create_pull_request, got:\n%s", body)
+	assert.True(t, strings.Contains(body, `aerial_brain_tool_calls_total{mcp_server="native",status="ok",tool="unknown"}`) ||
+		strings.Contains(body, `aerial_brain_tool_calls_total{tool="unknown",mcp_server="native",status="ok"}`),
+		"expected tool_calls_total for unknown fallback, got:\n%s", body)
 
-	if !strings.Contains(body, `aerial_brain_tool_duration_seconds_bucket{mcp_server="native",tool="run_command",le="0.25"}`) &&
-		!strings.Contains(body, `aerial_brain_tool_duration_seconds_bucket{tool="run_command",mcp_server="native",le="0.25"}`) {
-		t.Errorf("expected tool_duration_seconds_bucket le=0.25, got:\n%s", body)
-	}
+	assert.True(t, strings.Contains(body, `aerial_brain_tool_duration_seconds_bucket{mcp_server="native",tool="run_command",le="0.25"}`) ||
+		strings.Contains(body, `aerial_brain_tool_duration_seconds_bucket{tool="run_command",mcp_server="native",le="0.25"}`),
+		"expected tool_duration_seconds_bucket le=0.25, got:\n%s", body)
 
-	if !strings.Contains(body, `aerial_brain_skill_invocations_total{skill="self-improvement",source="discord"}`) {
-		t.Errorf("expected skill_invocations_total for self-improvement, got:\n%s", body)
-	}
-	if !strings.Contains(body, `aerial_brain_skill_invocations_total{skill="unknown",source="unknown"}`) {
-		t.Errorf("expected skill_invocations_total for unknown fallback, got:\n%s", body)
-	}
+	assert.Contains(t, body, `aerial_brain_skill_invocations_total{skill="self-improvement",source="discord"}`, "expected skill_invocations_total for self-improvement, got:\n%s", body)
+	assert.Contains(t, body, `aerial_brain_skill_invocations_total{skill="unknown",source="unknown"}`, "expected skill_invocations_total for unknown fallback, got:\n%s", body)
 }
 
 func TestNormalizeRotationReason(t *testing.T) {
@@ -372,8 +335,6 @@ func TestNormalizeRotationReason(t *testing.T) {
 
 	for _, tt := range tests {
 		got := NormalizeRotationReason(tt.input)
-		if got != tt.expected {
-			t.Errorf("NormalizeRotationReason(%q) = %q; want %q", tt.input, got, tt.expected)
-		}
+		assert.Equal(t, tt.expected, got, "NormalizeRotationReason(%q)", tt.input)
 	}
 }

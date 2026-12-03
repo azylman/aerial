@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -18,7 +17,10 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/oops"
 )
+
+const errDomain = "eri.metrics"
 
 var (
 	UsageQuotaRemainingFraction = prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -86,7 +88,7 @@ func RecordUsageJSON(raw []byte) error {
 		return err
 	}
 	if len(resp.Command.Data.Groups) == 0 {
-		return errors.New("usage payload contains no quota groups")
+		return oops.In(errDomain).New("usage payload contains no quota groups")
 	}
 	recordQuotaGroups(resp.Command.Data.Groups)
 	return nil
@@ -162,7 +164,7 @@ func ClaudeUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		})
 	}
 	if len(buckets) == 0 {
-		return nil, errors.New("claude usage payload contains no quota windows")
+		return nil, oops.In(errDomain).New("claude usage payload contains no quota windows")
 	}
 	return []QuotaGroup{{Name: "Claude", Buckets: buckets}}, nil
 }
@@ -204,7 +206,7 @@ func NewClaudeUsageRunner(client *http.Client, baseURL, token string) UsageRunne
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, fmt.Errorf("claude usage endpoint returned HTTP %d", resp.StatusCode)
+			return nil, oops.In(errDomain).Errorf("claude usage endpoint returned HTTP %d", resp.StatusCode)
 		}
 		return io.ReadAll(io.LimitReader(resp.Body, claudeUsageMaxBody))
 	}
@@ -242,7 +244,7 @@ func CodexUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		return nil, err
 	}
 	if resp.RateLimit == nil {
-		return nil, errors.New("codex usage payload contains no rate_limit object")
+		return nil, oops.In(errDomain).New("codex usage payload contains no rate_limit object")
 	}
 	var buckets []QuotaBucket
 	for _, duration := range []int{604800, 18000} {
@@ -256,7 +258,7 @@ func CodexUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 				continue
 			}
 			if found {
-				return nil, errors.New("codex usage payload contains duplicate quota durations")
+				return nil, oops.In(errDomain).New("codex usage payload contains duplicate quota durations")
 			}
 			found = true
 			reset := ""
@@ -270,7 +272,7 @@ func CodexUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		}
 	}
 	if len(buckets) == 0 {
-		return nil, errors.New("codex usage payload contains no quota windows")
+		return nil, oops.In(errDomain).New("codex usage payload contains no quota windows")
 	}
 	return []QuotaGroup{{Name: "Codex", Buckets: buckets}}, nil
 }
@@ -299,15 +301,15 @@ func NewCodexUsageRunner(client *http.Client, baseURL, authFilePath string) Usag
 	return func(ctx context.Context) ([]byte, error) {
 		data, err := os.ReadFile(authFilePath)
 		if err != nil {
-			return nil, fmt.Errorf("read codex auth file: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "read codex auth file")
 		}
 		var auth codexAuthFile
 		if uErr := json.Unmarshal(data, &auth); uErr != nil {
-			return nil, fmt.Errorf("unmarshal codex auth: %w", uErr)
+			return nil, oops.In(errDomain).Wrapf(uErr, "unmarshal codex auth")
 		}
 		accessToken := strings.TrimSpace(auth.Tokens.AccessToken)
 		if accessToken == "" {
-			return nil, fmt.Errorf("codex auth file %s has no access token", authFilePath)
+			return nil, oops.In(errDomain).Errorf("codex auth file %s has no access token", authFilePath)
 		}
 		accountID := strings.TrimSpace(auth.Tokens.AccountID)
 
@@ -327,7 +329,7 @@ func NewCodexUsageRunner(client *http.Client, baseURL, authFilePath string) Usag
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, fmt.Errorf("codex usage endpoint returned HTTP %d", resp.StatusCode)
+			return nil, oops.In(errDomain).Errorf("codex usage endpoint returned HTTP %d", resp.StatusCode)
 		}
 		return io.ReadAll(io.LimitReader(resp.Body, codexUsageMaxBody))
 	}
@@ -381,7 +383,7 @@ func museAllowanceMissingError(resp museUsageResponse) error {
 	if len(details) > 0 {
 		msg += " (" + strings.Join(details, ", ") + ")"
 	}
-	return errors.New(msg)
+	return oops.In(errDomain).New(msg)
 }
 
 // MuseUsageToGroups maps a `muse usage --json` payload onto the shared QuotaGroup contract.
@@ -418,7 +420,7 @@ func MuseUsageToGroups(raw []byte) ([]QuotaGroup, error) {
 		})
 	}
 	if len(buckets) == 0 {
-		return nil, errors.New("muse usage payload contains no quota windows")
+		return nil, oops.In(errDomain).New("muse usage payload contains no quota windows")
 	}
 	return []QuotaGroup{{Name: "Muse", Buckets: buckets}}, nil
 }
@@ -502,9 +504,9 @@ func newExecUsageRunner(bin, defaultBin, homeDir string, baseEnv []string, args 
 				// exit status. Only the trimmed, length-bounded stderr text is
 				// included: never env, tokens, or auth file contents.
 				if trimmed := truncateUsageDiagnostic(stderr.String()); trimmed != "" {
-					return nil, fmt.Errorf("usage command %q failed: %w (stderr: %s)", resolved, err, trimmed)
+					return nil, oops.In(errDomain).Errorf("usage command %q failed: %w (stderr: %s)", resolved, err, trimmed)
 				}
-				return nil, fmt.Errorf("usage command %q failed: %w", resolved, err)
+				return nil, oops.In(errDomain).Wrapf(err, "usage command %q failed", resolved)
 			}
 			return out, nil
 		}
