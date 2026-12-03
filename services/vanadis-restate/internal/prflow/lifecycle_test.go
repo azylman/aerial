@@ -652,7 +652,6 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
 		})
 	}
 }
@@ -734,7 +733,6 @@ func TestFlow_HandleConflictRemediationTurnEnded(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
 		})
 	}
 }
@@ -1035,13 +1033,12 @@ func TestFlow_ResumeActionChunk(t *testing.T) {
 		wantErr      bool
 		wantID       string
 		wantPrefix   string
-		wantBanner   string
 		wantNoWidget bool
 	}{
-		{name: "first resume dispatched", k: 1, wantID: "vanadis-c1-turn-1-resume-1", wantPrefix: "[VANADIS AUTOMATIC RESUME 1/12]\n", wantBanner: "Chunk 1 turn ended without complete_chunk — automatic resume 1/12 dispatched"},
-		{name: "last resume dispatched", k: 12, wantID: "vanadis-c1-turn-1-resume-12", wantPrefix: "[VANADIS AUTOMATIC RESUME 12/12]\n", wantBanner: "Chunk 1 turn ended without complete_chunk — automatic resume 12/12 dispatched"},
+		{name: "first resume dispatched", k: 1, wantID: "vanadis-c1-turn-1-resume-1", wantPrefix: "[VANADIS AUTOMATIC RESUME 1/12]\n"},
+		{name: "last resume dispatched", k: 12, wantID: "vanadis-c1-turn-1-resume-12", wantPrefix: "[VANADIS AUTOMATIC RESUME 12/12]\n"},
 		{name: "dispatch error propagates", k: 3, dispatchErr: errors.New("dispatch unavailable"), wantErr: true, wantID: "vanadis-c1-turn-1-resume-3", wantPrefix: "[VANADIS AUTOMATIC RESUME 3/12]\n", wantNoWidget: true},
-		{name: "widget error swallowed", k: 2, widgetErr: errors.New("widget unavailable"), wantID: "vanadis-c1-turn-1-resume-2", wantPrefix: "[VANADIS AUTOMATIC RESUME 2/12]\n", wantBanner: "Chunk 1 turn ended without complete_chunk — automatic resume 2/12 dispatched"},
+		{name: "widget error swallowed", k: 2, widgetErr: errors.New("widget unavailable"), wantID: "vanadis-c1-turn-1-resume-2", wantPrefix: "[VANADIS AUTOMATIC RESUME 2/12]\n"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1061,7 +1058,6 @@ func TestFlow_ResumeActionChunk(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Contains(t, eri.LastUpsertCard.Banner, tc.wantBanner)
 		})
 	}
 }

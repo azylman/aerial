@@ -4,14 +4,14 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
 )
@@ -29,9 +29,7 @@ func TestCovdataArgs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := covdataArgs(tc.dirs); !slices.Equal(got, tc.want) {
-				t.Fatalf("args = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, covdataArgs(tc.dirs), "args")
 		})
 	}
 }
@@ -50,9 +48,7 @@ func TestExecCovdataFunc(t *testing.T) {
 			t.Parallel()
 			out, err := ExecCovdata{GoBin: tc.goBin}.Func(context.Background(), []string{t.TempDir()})
 			assertErrContains(t, err, tc.wantErr)
-			if out != nil {
-				t.Fatalf("out = %q, want nil", out)
-			}
+			require.Nil(t, out, "out")
 		})
 	}
 }
@@ -217,12 +213,9 @@ func TestPostgresStoreUpsertService(t *testing.T) {
 			tx := &fakeTx{execErrs: tc.execErrs, commitErr: tc.commitErr}
 			err := PostgresStore{DB: fakeBeginner{tx: tx, beginErr: tc.beginErr}}.UpsertService(context.Background(), "eri", tc.rows)
 			assertErrContains(t, err, tc.wantErr)
-			if !reflect.DeepEqual(tx.execs, tc.wantExecs) {
-				t.Fatalf("execs = %+v, want %+v", tx.execs, tc.wantExecs)
-			}
-			if tx.committed != tc.wantCommitted || tx.rolledBack != tc.wantRolledBack {
-				t.Fatalf("committed=%v rolledBack=%v, want %v/%v", tx.committed, tx.rolledBack, tc.wantCommitted, tc.wantRolledBack)
-			}
+			require.Equal(t, tc.wantExecs, tx.execs, "execs")
+			assert.Equal(t, tc.wantCommitted, tx.committed, "committed")
+			assert.Equal(t, tc.wantRolledBack, tx.rolledBack, "rolledBack")
 		})
 	}
 }
@@ -262,15 +255,10 @@ func TestPostgresStorePruneServices(t *testing.T) {
 			tx := &fakeTx{queryRows: tc.queryRows, queryErr: tc.queryErr, scanErr: tc.scanErr, rowsErr: tc.rowsErr, commitErr: tc.commitErr}
 			got, err := PostgresStore{DB: fakeBeginner{tx: tx, beginErr: tc.beginErr}}.PruneServices(context.Background(), tc.keep)
 			assertErrContains(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("pruned = %v, want %v", got, tc.want)
-			}
-			if !reflect.DeepEqual(tx.execs, tc.wantExecs) {
-				t.Fatalf("execs = %+v, want %+v", tx.execs, tc.wantExecs)
-			}
-			if tx.committed != tc.wantCommitted || tx.rolledBack != tc.wantRolledBack {
-				t.Fatalf("committed=%v rolledBack=%v, want %v/%v", tx.committed, tx.rolledBack, tc.wantCommitted, tc.wantRolledBack)
-			}
+			require.Equal(t, tc.want, got, "pruned")
+			require.Equal(t, tc.wantExecs, tx.execs, "execs")
+			assert.Equal(t, tc.wantCommitted, tx.committed, "committed")
+			assert.Equal(t, tc.wantRolledBack, tx.rolledBack, "rolledBack")
 		})
 	}
 }
@@ -278,12 +266,8 @@ func TestPostgresStorePruneServices(t *testing.T) {
 func assertErrContains(t *testing.T, err error, want string) {
 	t.Helper()
 	if want == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("error = %v, want it to contain %q", err, want)
-	}
+	require.ErrorContains(t, err, want)
 }

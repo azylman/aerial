@@ -28,5 +28,6 @@ go_test(
     deps = [
         "//pkg/progresscard",
         "//pkg/prwire",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

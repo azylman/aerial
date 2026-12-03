@@ -5,13 +5,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -68,15 +72,15 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 
 	var activeBus pubsub.Bus = memBus
 	mux := http.NewServeMux()
-	registerCardRoutes(mux, cardStore, func() pubsub.Bus { return activeBus })
+	registerCardRoutes(mux, cardStore, func() pubsub.Bus { return activeBus }, "aerial")
 
 	type receivedPoke struct {
 		subject string
-		poke    cards.CardSyncPoke
+		poke    cardwire.CardSyncPoke
 	}
 	pokeCh := make(chan receivedPoke, 8)
-	sub, err := memBus.Subscribe(context.Background(), cards.CardSyncWildcard("aerial"), "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
-		var poke cards.CardSyncPoke
+	sub, err := memBus.Subscribe(context.Background(), cardwire.CardSyncWildcard("aerial"), "test-card-handlers", func(_ context.Context, msg pubsub.Message) error {
+		var poke cardwire.CardSyncPoke
 		if unmarshalErr := json.Unmarshal(msg.Data(), &poke); unmarshalErr != nil {
 			return unmarshalErr
 		}
@@ -88,7 +92,7 @@ func TestCardHandlers_EndToEndAndPublishFailure503(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sub.Unsubscribe() })
 
-	wantSubject := cards.CardSyncSubject("aerial", "turn:abc")
+	wantSubject := cardwire.CardSyncSubject("aerial", "turn:abc")
 	expectPoke := func(label, wantSource string) {
 		t.Helper()
 		select {
@@ -162,7 +166,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 
 	// nil store returns 503 on all 4 endpoints.
 	nilMux := http.NewServeMux()
-	registerCardRoutes(nilMux, nil, nil)
+	registerCardRoutes(nilMux, nil, nil, "aerial")
 	for _, tc := range []struct {
 		method string
 		path   string
@@ -188,7 +192,7 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	t.Cleanup(func() { _ = database.Close() })
 	cardStore := cards.NewSQLStore(database)
 	mux := http.NewServeMux()
-	registerCardRoutes(mux, cardStore, func() pubsub.Bus { return nil })
+	registerCardRoutes(mux, cardStore, func() pubsub.Bus { return nil }, "aerial")
 
 	for _, tc := range []struct {
 		method string
@@ -246,8 +250,8 @@ func TestCardHandlers_ValidationAndUnavailableDeps(t *testing.T) {
 	if subsAfterLive != 1 {
 		t.Fatalf("subCount with live session = %d, want 1", subsAfterLive)
 	}
-	if lastSubj != cards.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
-		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, cards.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
+	if lastSubj != cardwire.CardSyncWildcard("miorine") || lastDur != cards.ConsumerNameForAgent("miorine") {
+		t.Fatalf("startCardConsumer subscribed (%q, %q), want (%q, %q)", lastSubj, lastDur, cardwire.CardSyncWildcard("miorine"), cards.ConsumerNameForAgent("miorine"))
 	}
 	stopLive()
 	recBus.mu.Lock()
@@ -292,4 +296,99 @@ func (b *recordingSubscribeBus) Subscribe(ctx context.Context, subject, durable 
 	b.lastDurable = durable
 	b.mu.Unlock()
 	return &recordingSubscribeSub{inner: sub, mu: &b.mu, unsubCount: &b.unsubCount}, nil
+}
+
+// ownSubjectBus records published subjects and rejects any subject outside
+// allowedPrefix, the way NATS rejects a publish outside eri's own card subjects.
+type ownSubjectBus struct {
+	pubsub.Bus
+
+	allowedPrefix string
+	mu            sync.Mutex
+	subjects      []string
+}
+
+func (b *ownSubjectBus) Publish(_ context.Context, subject, _ string, _ any) error {
+	if !strings.HasPrefix(subject, b.allowedPrefix) {
+		return errors.New("permissions violation for publish to " + subject)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.subjects = append(b.subjects, subject)
+	return nil
+}
+
+func (b *ownSubjectBus) published() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]string(nil), b.subjects...)
+}
+
+func TestCardHandlers_PublishesOnlyOwnAgentCards(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		cardAgent     string
+		wantAgent     string
+		wantPublished []string
+	}{
+		{
+			name:      "own agent card publishes on every write",
+			cardAgent: "aerial",
+			wantAgent: "aerial",
+			wantPublished: []string{
+				"aerial.coalesced.cards.aerial.build_x",
+				"aerial.coalesced.cards.aerial.build_x",
+				"aerial.coalesced.cards.aerial.build_x",
+				"aerial.coalesced.cards.aerial.build_x",
+			},
+		},
+		{name: "foreign agent card saves without publishing", cardAgent: "miorine", wantAgent: "miorine", wantPublished: nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			database, err := db.Open(pgtest.NewDSN(t))
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = database.Close() })
+			cardStore := cards.NewSQLStore(database)
+			bus := &ownSubjectBus{allowedPrefix: "aerial.coalesced.cards.aerial."}
+			mux := http.NewServeMux()
+			registerCardRoutes(mux, cardStore, func() pubsub.Bus { return bus }, "Aerial")
+
+			prose := "Running tests"
+			requests := []struct {
+				method string
+				path   string
+				body   []byte
+			}{
+				{http.MethodPut, "/internal/cards/build:x", mustMarshalJSON(t, cardwire.UpsertCardRequest{Agent: tc.cardAgent, ChannelID: "123456", Header: "Build"})},
+				{http.MethodPut, "/internal/cards/build:x/steps/chunk:c1", mustMarshalJSON(t, cardwire.UpsertCardStepRequest{Position: 1, Stage: "pending", Label: "Chunk 1"})},
+				{http.MethodPatch, "/internal/cards/build:x/steps/chunk:c1", mustMarshalJSON(t, cardwire.PatchCardStepRequest{ProseLine: &prose})},
+				{http.MethodPost, "/internal/cards/build:x/sink", nil},
+			}
+			for _, req := range requests {
+				var body io.Reader = http.NoBody
+				if req.body != nil {
+					body = bytes.NewReader(req.body)
+				}
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(req.method, req.path, body))
+				require.Equal(t, http.StatusOK, rec.Code, "%s %s body=%s", req.method, req.path, rec.Body.String())
+				var resp struct {
+					Agent   string `json:"agent"`
+					CardKey string `json:"card_key"`
+				}
+				require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+				assert.Equal(t, tc.wantAgent, resp.Agent, "%s %s response agent", req.method, req.path)
+				assert.Equal(t, "build:x", resp.CardKey)
+			}
+			assert.Equal(t, tc.wantPublished, bus.published())
+
+			bundle, err := cardStore.GetCardWithSteps(context.Background(), "build:x")
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAgent, bundle.Card.Agent)
+			assert.Equal(t, int64(1), bundle.Card.SinkRequestedSeq)
+		})
+	}
 }

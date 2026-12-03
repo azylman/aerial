@@ -27,6 +27,7 @@ go_library(
         "//services/transcripts/internal/store",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -49,6 +50,8 @@ go_test(
         "//services/transcripts/internal/config",
         "//services/transcripts/internal/store",
         "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@io_opentelemetry_go_otel//:go_default_library",
         "@io_opentelemetry_go_otel_sdk//trace:go_default_library",
         "@io_opentelemetry_go_otel_sdk//trace/tracetest:go_default_library",
