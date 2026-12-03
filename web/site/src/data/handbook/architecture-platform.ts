@@ -53,7 +53,7 @@ aerial-config/         # Private config.yaml, rules/, channels/, custom-skills/,
         ],
         bullets: [
           '1. Channel instructions (`aerial-config/channels/<channel>.md`) govern the active channel or thread.',
-          '2. Engine-specific user rules override generic shared defaults.',
+          '2. Engine-specific Discord rules (`aerial-config/rules/discord/<engine>/` and `azylman/aerial/rules/discord/<engine>/`) supersede generic defaults in shared `rules/discord/`.',
           '3. User persona and identity rules (`aerial-config/rules/`) override base system rules.',
           '4. Base system rules (`azylman/aerial/rules/`) enforce core platform invariants.',
         ],
@@ -71,7 +71,7 @@ aerial-config/         # Private config.yaml, rules/, channels/, custom-skills/,
         title: 'LAN Gateway Versus Edge Gateway',
         lead: 'Aerial isolates internal operator dashboards from external webhook traffic with two separate Gateways.',
         paragraphs: [
-          'NGINX Gateway Fabric manages two `Gateway` resources in `k8s/gateways-and-networkpolicies.yaml`: `lan-gateway` and `edge-gateway`. Both gateways export OpenTelemetry traces to the cluster collector.',
+          'NGINX Gateway Fabric manages two `Gateway` resources in `k8s/gateways-and-networkpolicies.yaml`: `lan-gateway` and `edge-gateway`. Both `NginxProxy` resources configure an OpenTelemetry exporter, and `ObservabilityPolicy/gateway-tracing` enables tracing on `aerial-lan-http-route` and `aerial-lan-http-redirect-route`. The manifests do not attach a tracing policy to `edge-gateway`.',
           '`lan-gateway` serves internal dashboards, documentation, and observability tools on the local network. `edge-gateway` exposes only authenticated webhook routes through a `ClusterIP` service behind the external tunnel.',
         ],
         codeSnippets: [
@@ -197,21 +197,20 @@ rewrite stop {
       {
         id: 'jetstream-streams',
         title: 'Durable Cluster Streams',
-        lead: 'NATS JetStream persists domain events and background jobs across five core streams.',
+        lead: 'NATS JetStream persists domain events and background jobs across four core streams.',
         paragraphs: [
-          'Services publish and consume messages through the shared `pkg/pubsub` package. `pkg/pubsub/contracts.go` defines five cluster streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, `AERIAL_TRANSCRIPTS`, and `VISION_JOBS`.',
+          'Services publish and consume messages through the shared `pkg/pubsub` package. Startup reconciliation provisions four core streams: `AERIAL_EVENTS`, `AERIAL_JOBS`, `AERIAL_COALESCED`, and `AERIAL_TRANSCRIPTS`. `pkg/pubsub/contracts.go` also declares `VISION_JOBS` as a stream name, though `EnsureCoreStreams` does not provision it.',
           'Publishers attach a `Nats-Msg-Id` header so JetStream deduplicates retried publishes. Consumers acknowledge, negatively acknowledge with delay, snooze, or terminate messages through the `pubsub.Message` interface.',
         ],
         codeSnippets: [
           {
             language: 'go',
-            caption: 'Core JetStream stream constants in pkg/pubsub/contracts.go',
+            caption: 'Core JetStream stream constants provisioned by EnsureCoreStreams',
             code: `const (
     StreamAerialEvents      = "AERIAL_EVENTS"
     StreamAerialJobs        = "AERIAL_JOBS"
     StreamAerialCoalesced   = "AERIAL_COALESCED"
     StreamAerialTranscripts = "AERIAL_TRANSCRIPTS"
-    StreamVisionJobs        = "VISION_JOBS"
 )`,
           },
         ],
@@ -219,9 +218,9 @@ rewrite stop {
       {
         id: 'startup-reconciliation',
         title: 'Programmatic Stream and Consumer Reconciliation',
-        lead: 'Services reconcile JetStream streams and durable consumers automatically during startup.',
+        lead: 'Selected NATS-using services reconcile core JetStream streams and durable consumers during startup.',
         paragraphs: [
-          'Every service calls `Bus.EnsureCoreStreams(ctx)` when booting. This call creates missing streams and updates retention or subject settings to match `pkg/pubsub` declarations.',
+          'Selected NATS-using services call `Bus.EnsureCoreStreams(ctx)` when booting. This call creates missing core streams and raises retention limits on existing streams without reducing current `MaxAge` or `MaxBytes` values.',
           'Consumers register durable subscriptions via `Bus.Subscribe` or work-queue consumers via `Bus.ConsumeQueue`. Because reconciliation runs in code, cluster upgrades apply stream changes without manual NATS CLI steps.',
         ],
       },
