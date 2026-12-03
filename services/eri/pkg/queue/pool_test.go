@@ -1,10 +1,14 @@
 package queue
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -13,9 +17,20 @@ import (
 )
 
 func TestLogInterruptWarning(t *testing.T) {
-	t.Parallel()
+	// Not parallel: redirects process-global std log output to capture it.
+	var buf bytes.Buffer
+	prev := log.Writer()
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(prev) })
+
 	logInterruptWarning("test-op-nil", nil)
+	assert.Empty(t, buf.String())
+
+	buf.Reset()
 	logInterruptWarning("test-op-err", errors.New("simulated interrupt warning"))
+	out := buf.String()
+	assert.Contains(t, out, "test-op-err")
+	assert.Contains(t, out, "simulated interrupt warning")
 }
 
 type mockModelUpdatingPool struct {
