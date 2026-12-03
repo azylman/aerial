@@ -7,6 +7,7 @@ import {
   syncLandingSectionHash,
   useAerialTheme,
 } from './App';
+import { HANDBOOK_CATEGORIES } from './data/chapters';
 import {
   applyTheme,
   readStoredTheme,
@@ -409,31 +410,35 @@ describe('App component', () => {
     try {
       render(<App />);
 
-      const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
+      const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
+      const topTabs = within(mainNav).getAllByRole('link');
+      expect(topTabs.map((link) => link.textContent)).toEqual(['Overview', 'Handbook']);
 
-      // Check all 7 section links exist in navbar in exact order and target real landing sections
-      const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
+      const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
+
+      // Check all 7 section links exist in sub-bar in exact order and target real landing sections
+      const useCasesLink = within(subNav).getByTestId('nav-link-use-cases');
       expect(useCasesLink.getAttribute('href')).toBe('#use-cases');
 
-      const compLink = within(nav).getByTestId('nav-link-comparison');
+      const compLink = within(subNav).getByTestId('nav-link-comparison');
       expect(compLink.getAttribute('href')).toBe('#comparison');
 
-      const factoryLink = within(nav).getByTestId('nav-link-factory');
+      const factoryLink = within(subNav).getByTestId('nav-link-factory');
       expect(factoryLink.getAttribute('href')).toBe('#software-factory');
 
-      const rrsiLink = within(nav).getByTestId('nav-link-rrsi');
+      const rrsiLink = within(subNav).getByTestId('nav-link-rrsi');
       expect(rrsiLink.getAttribute('href')).toBe('#skill-refinement');
 
-      const securityLink = within(nav).getByTestId('nav-link-security');
+      const securityLink = within(subNav).getByTestId('nav-link-security');
       expect(securityLink.getAttribute('href')).toBe('#security');
 
-      const quickLink = within(nav).getByTestId('nav-link-quickstart');
+      const quickLink = within(subNav).getByTestId('nav-link-quickstart');
       expect(quickLink.getAttribute('href')).toBe('#quickstart');
 
-      const faqLink = within(nav).getByTestId('nav-link-faq');
+      const faqLink = within(subNav).getByTestId('nav-link-faq');
       expect(faqLink.getAttribute('href')).toBe('#faq');
 
-      const sectionLinks = nav.querySelectorAll<HTMLAnchorElement>('.nav-section-link');
+      const sectionLinks = subNav.querySelectorAll<HTMLAnchorElement>('.subbar-tab');
       expect(sectionLinks).toHaveLength(7);
       expect(Array.from(sectionLinks).map((link) => link.getAttribute('href'))).toEqual([
         '#use-cases',
@@ -553,11 +558,12 @@ describe('App component', () => {
       render(<App />);
       const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
       const overviewLink = within(nav).getByRole('link', { name: 'Overview' });
-      const useCasesLink = within(nav).getByTestId('nav-link-use-cases');
-      const comparisonLink = within(nav).getByTestId('nav-link-comparison');
-      const rrsiLink = within(nav).getByTestId('nav-link-rrsi');
-      const securityLink = within(nav).getByTestId('nav-link-security');
-      const faqLink = within(nav).getByTestId('nav-link-faq');
+      const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
+      const useCasesLink = within(subNav).getByTestId('nav-link-use-cases');
+      const comparisonLink = within(subNav).getByTestId('nav-link-comparison');
+      const rrsiLink = within(subNav).getByTestId('nav-link-rrsi');
+      const securityLink = within(subNav).getByTestId('nav-link-security');
+      const faqLink = within(subNav).getByTestId('nav-link-faq');
 
       // Jump to FAQ via hash
       act(() => {
@@ -565,7 +571,7 @@ describe('App component', () => {
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
       expect(faqLink.classList.contains('active')).toBe(true);
-      expect(overviewLink.classList.contains('active')).toBe(false);
+      expect(overviewLink.classList.contains('active')).toBe(true);
 
       // Scroll up to Security
       sectionTops['use-cases'] = -1800;
@@ -657,8 +663,8 @@ describe('App component', () => {
         window.location.hash = '#/docs/getting-started';
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
-      fireEvent.click(faqLink);
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
+      expect(screen.queryByRole('navigation', { name: 'Overview sections' })).toBeNull();
     } finally {
       rectSpy.mockRestore();
       window.scrollTo = originalScrollTo;
@@ -666,6 +672,49 @@ describe('App component', () => {
         Element.prototype.scrollIntoView = originalScrollIntoView;
       } else {
         delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
+  });
+
+  it('renders consistent 2-tab top bar and contextual 6-category handbook sub-bar on docs routes', () => {
+    render(<App />);
+
+    // Landing route: 2 top tabs + 7 Overview sub-bar links
+    const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
+    expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Overview',
+      'Handbook',
+    ]);
+    expect(within(mainNav).getByRole('link', { name: 'Overview' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('navigation', { name: 'Overview sections' })).toBeTruthy();
+
+    // Navigate to #/docs/reference/config-reference
+    act(() => {
+      window.location.hash = '#/docs/reference/config-reference';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    // Top bar still has strictly 2 tabs
+    expect(within(mainNav).getAllByRole('link').map((l) => l.textContent)).toEqual([
+      'Overview',
+      'Handbook',
+    ]);
+    expect(within(mainNav).getByRole('link', { name: 'Handbook' }).getAttribute('aria-current')).toBe('page');
+
+    // Sub-bar switches to all 6 HANDBOOK_CATEGORIES tabs
+    const handbookSubNav = screen.getByRole('navigation', { name: 'Handbook sections' });
+    const catLinks = handbookSubNav.querySelectorAll<HTMLAnchorElement>('.subbar-tab');
+    expect(catLinks).toHaveLength(HANDBOOK_CATEGORIES.length);
+
+    for (const cat of HANDBOOK_CATEGORIES) {
+      const link = within(handbookSubNav).getByTestId(`subbar-cat-${cat.id}`);
+      expect(link.getAttribute('href')).toBe(`#/docs/${cat.id}/${cat.pages[0]!.id}`);
+      if (cat.id === 'reference') {
+        expect(link.classList.contains('active')).toBe(true);
+        expect(link.getAttribute('aria-current')).toBe('page');
+      } else {
+        expect(link.classList.contains('active')).toBe(false);
+        expect(link.getAttribute('aria-current')).toBeNull();
       }
     }
   });

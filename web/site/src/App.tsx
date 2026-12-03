@@ -3,6 +3,7 @@ import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
 import {
+  HANDBOOK_CATEGORIES,
   findPageBySection,
   resolveHandbookRoute,
 } from './data/chapters';
@@ -132,6 +133,20 @@ export const LANDING_NAV_SECTIONS = [
   'faq',
 ] as const;
 
+const LANDING_SUBBAR_LINKS: readonly {
+  readonly id: (typeof LANDING_NAV_SECTIONS)[number];
+  readonly label: string;
+  readonly testId: string;
+}[] = [
+  { id: 'use-cases', label: 'Use Cases', testId: 'nav-link-use-cases' },
+  { id: 'comparison', label: 'Comparison', testId: 'nav-link-comparison' },
+  { id: 'software-factory', label: 'Pipeline', testId: 'nav-link-factory' },
+  { id: 'skill-refinement', label: 'RRSI', testId: 'nav-link-rrsi' },
+  { id: 'security', label: 'Security', testId: 'nav-link-security' },
+  { id: 'quickstart', label: 'Quickstart', testId: 'nav-link-quickstart' },
+  { id: 'faq', label: 'FAQ', testId: 'nav-link-faq' },
+];
+
 export const SCROLL_SPY_OFFSET_PX = 120;
 
 export function resolveActiveLandingSection(
@@ -243,6 +258,8 @@ export function App() {
     }
   };
 
+  const activeCategoryId = route.categoryId ?? HANDBOOK_CATEGORIES[0]!.id;
+
   return (
     <div className="site-shell" data-testid="site-shell">
       <a href="#main-content" className="skip-link" onClick={handleSkipToMain}>
@@ -262,67 +279,11 @@ export function App() {
           <nav className="navbar-nav" aria-label="Main Navigation">
             <a
               href="#/"
-              className={`nav-tab ${route.view === 'landing' && !activeSection ? 'active' : ''}`}
-              aria-current={route.view === 'landing' && !activeSection ? 'page' : undefined}
+              className={`nav-tab ${route.view === 'landing' ? 'active' : ''}`}
+              aria-current={route.view === 'landing' ? 'page' : undefined}
               onClick={() => handleLandingNavClick()}
             >
               Overview
-            </a>
-            <a
-              href="#use-cases"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'use-cases' ? 'active' : ''}`}
-              data-testid="nav-link-use-cases"
-              onClick={() => handleLandingNavClick('use-cases')}
-            >
-              Use Cases
-            </a>
-            <a
-              href="#comparison"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'comparison' ? 'active' : ''}`}
-              data-testid="nav-link-comparison"
-              onClick={() => handleLandingNavClick('comparison')}
-            >
-              Comparison
-            </a>
-            <a
-              href="#software-factory"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'software-factory' ? 'active' : ''}`}
-              data-testid="nav-link-factory"
-              onClick={() => handleLandingNavClick('software-factory')}
-            >
-              Pipeline
-            </a>
-            <a
-              href="#skill-refinement"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'skill-refinement' ? 'active' : ''}`}
-              data-testid="nav-link-rrsi"
-              onClick={() => handleLandingNavClick('skill-refinement')}
-            >
-              RRSI
-            </a>
-            <a
-              href="#security"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'security' ? 'active' : ''}`}
-              data-testid="nav-link-security"
-              onClick={() => handleLandingNavClick('security')}
-            >
-              Security
-            </a>
-            <a
-              href="#quickstart"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'quickstart' ? 'active' : ''}`}
-              data-testid="nav-link-quickstart"
-              onClick={() => handleLandingNavClick('quickstart')}
-            >
-              Quickstart
-            </a>
-            <a
-              href="#faq"
-              className={`nav-tab nav-section-link ${route.view === 'landing' && activeSection === 'faq' ? 'active' : ''}`}
-              data-testid="nav-link-faq"
-              onClick={() => handleLandingNavClick('faq')}
-            >
-              FAQ
             </a>
             <a
               href="#/docs"
@@ -353,6 +314,44 @@ export function App() {
             >
               {theme === 'dark' ? '☀️' : '🌙'}
             </button>
+          </div>
+        </div>
+
+        {/* Contextual Sub-Bar */}
+        <div className="navbar-subbar">
+          <div className={`navbar-subbar-inner ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
+            {route.view === 'landing' ? (
+              <nav className="subbar-nav" aria-label="Overview sections">
+                {LANDING_SUBBAR_LINKS.map((item) => (
+                  <a
+                    key={item.id}
+                    href={`#${item.id}`}
+                    className={`subbar-tab ${activeSection === item.id ? 'active' : ''}`}
+                    data-testid={item.testId}
+                    onClick={() => handleLandingNavClick(item.id)}
+                  >
+                    {item.label}
+                  </a>
+                ))}
+              </nav>
+            ) : (
+              <nav className="subbar-nav" aria-label="Handbook sections">
+                {HANDBOOK_CATEGORIES.map((cat) => {
+                  const isActive = cat.id === activeCategoryId;
+                  return (
+                    <a
+                      key={cat.id}
+                      href={`#/docs/${cat.id}/${cat.pages[0]!.id}`}
+                      className={`subbar-tab ${isActive ? 'active' : ''}`}
+                      aria-current={isActive ? 'page' : undefined}
+                      data-testid={`subbar-cat-${cat.id}`}
+                    >
+                      {cat.title}
+                    </a>
+                  );
+                })}
+              </nav>
+            )}
           </div>
         </div>
       </header>
