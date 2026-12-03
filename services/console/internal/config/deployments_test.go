@@ -2,11 +2,13 @@ package config
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 var (
@@ -274,9 +276,7 @@ func runMergeClusterDeploymentsCase(t *testing.T, tt mergeClusterTestCase, defau
 	if expectedCount == 0 && len(tt.wantList) > 0 {
 		expectedCount = len(tt.wantList)
 	}
-	if len(deps) != expectedCount {
-		t.Fatalf("expected %d deployments, got %d: %+v", expectedCount, len(deps), deps)
-	}
+	require.Len(t, deps, expectedCount, "deployments: %+v", deps)
 	for i, want := range tt.wantList {
 		if i >= len(deps) {
 			break
@@ -290,35 +290,35 @@ func runMergeClusterDeploymentsCase(t *testing.T, tt mergeClusterTestCase, defau
 
 func assertMergeClusterDeploymentItem(t *testing.T, i int, got DeploymentStatus, want wantDep) {
 	t.Helper()
-	if want.ID != "" && got.ID != want.ID {
-		t.Errorf("dep[%d].ID = %q, want %q", i, got.ID, want.ID)
+	if want.ID != "" {
+		assert.Equal(t, want.ID, got.ID, "dep[%d].ID", i)
 	}
-	if want.Service != "" && got.Service != want.Service {
-		t.Errorf("dep[%d].Service = %q, want %q", i, got.Service, want.Service)
+	if want.Service != "" {
+		assert.Equal(t, want.Service, got.Service, "dep[%d].Service", i)
 	}
-	if want.Repository != "" && got.Repository != want.Repository {
-		t.Errorf("dep[%d].Repository = %q, want %q", i, got.Repository, want.Repository)
+	if want.Repository != "" {
+		assert.Equal(t, want.Repository, got.Repository, "dep[%d].Repository", i)
 	}
-	if want.Commit != "" && got.Commit != want.Commit {
-		t.Errorf("dep[%d].Commit = %q, want %q", i, got.Commit, want.Commit)
+	if want.Commit != "" {
+		assert.Equal(t, want.Commit, got.Commit, "dep[%d].Commit", i)
 	}
-	if want.Stage != "" && got.Stage != want.Stage {
-		t.Errorf("dep[%d].Stage = %q, want %q", i, got.Stage, want.Stage)
+	if want.Stage != "" {
+		assert.Equal(t, want.Stage, got.Stage, "dep[%d].Stage", i)
 	}
-	if want.Progress != 0 && got.Progress != want.Progress {
-		t.Errorf("dep[%d].Progress = %d, want %d", i, got.Progress, want.Progress)
+	if want.Progress != 0 {
+		assert.Equal(t, want.Progress, got.Progress, "dep[%d].Progress", i)
 	}
-	if want.CommitMsgSubstr != "" && !strings.Contains(got.CommitMsg, want.CommitMsgSubstr) {
-		t.Errorf("dep[%d].CommitMsg = %q, want containing %q", i, got.CommitMsg, want.CommitMsgSubstr)
+	if want.CommitMsgSubstr != "" {
+		assert.Contains(t, got.CommitMsg, want.CommitMsgSubstr, "dep[%d].CommitMsg", i)
 	}
-	if want.HTMLURL != "" && got.HTMLURL != want.HTMLURL {
-		t.Errorf("dep[%d].HTMLURL = %q, want %q", i, got.HTMLURL, want.HTMLURL)
+	if want.HTMLURL != "" {
+		assert.Equal(t, want.HTMLURL, got.HTMLURL, "dep[%d].HTMLURL", i)
 	}
 	assertMergeClusterDeploymentSteps(t, i, got, want)
 	assertMergeClusterDeploymentChips(t, i, got, want)
 	if want.CheckCommitTime != nil {
-		if got.CommitTime == nil || !got.CommitTime.Equal(*want.CheckCommitTime) {
-			t.Errorf("dep[%d].CommitTime = %v, want %v", i, got.CommitTime, *want.CheckCommitTime)
+		if assert.NotNil(t, got.CommitTime, "dep[%d].CommitTime", i) {
+			assert.WithinDuration(t, *want.CheckCommitTime, *got.CommitTime, 0, "dep[%d].CommitTime", i)
 		}
 	}
 }
@@ -326,55 +326,29 @@ func assertMergeClusterDeploymentItem(t *testing.T, i int, got DeploymentStatus,
 func assertMergeClusterDeploymentSteps(t *testing.T, i int, got DeploymentStatus, want wantDep) {
 	t.Helper()
 	if len(want.StepStatuses) > 0 {
-		if len(got.Steps) != len(want.StepStatuses) {
-			t.Errorf("dep[%d].Steps len = %d, want %d", i, len(got.Steps), len(want.StepStatuses))
-		} else {
+		if assert.Len(t, got.Steps, len(want.StepStatuses), "dep[%d].Steps", i) {
 			for sIdx, expStatus := range want.StepStatuses {
-				if got.Steps[sIdx].Status != expStatus {
-					t.Errorf("dep[%d].Steps[%d].Status = %q, want %q", i, sIdx, got.Steps[sIdx].Status, expStatus)
-				}
+				assert.Equal(t, expStatus, got.Steps[sIdx].Status, "dep[%d].Steps[%d].Status", i, sIdx)
 			}
 		}
 	}
 	for sIdx, expStatus := range want.StepStatusMap {
-		if sIdx < len(got.Steps) {
-			if got.Steps[sIdx].Status != expStatus {
-				t.Errorf("dep[%d].Steps[%d].Status = %q, want %q", i, sIdx, got.Steps[sIdx].Status, expStatus)
-			}
-		} else {
-			t.Errorf("dep[%d].Steps has len %d, cannot check index %d", i, len(got.Steps), sIdx)
+		if assert.Less(t, sIdx, len(got.Steps), "dep[%d].Steps has len %d, cannot check index %d", i, len(got.Steps), sIdx) {
+			assert.Equal(t, expStatus, got.Steps[sIdx].Status, "dep[%d].Steps[%d].Status", i, sIdx)
 		}
 	}
 }
 
 func assertMergeClusterDeploymentChips(t *testing.T, i int, got DeploymentStatus, want wantDep) {
 	t.Helper()
-	if want.MatrixJobCount > 0 && len(got.MatrixJobs) != want.MatrixJobCount {
-		t.Errorf("dep[%d].MatrixJobs count = %d, want %d", i, len(got.MatrixJobs), want.MatrixJobCount)
+	if want.MatrixJobCount > 0 {
+		assert.Len(t, got.MatrixJobs, want.MatrixJobCount, "dep[%d].MatrixJobs", i)
 	}
 	if want.HasContainerChip {
-		found := false
-		for _, c := range got.MatrixJobs {
-			if c.Type == "container" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("dep[%d] expected container chip, got %+v", i, got.MatrixJobs)
-		}
+		assert.True(t, slices.ContainsFunc(got.MatrixJobs, func(c MatrixJobChip) bool { return c.Type == "container" }), "dep[%d] expected container chip, got %+v", i, got.MatrixJobs)
 	}
 	if want.HasCIChip {
-		found := false
-		for _, c := range got.MatrixJobs {
-			if c.Type == "ci" {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("dep[%d] expected CI chip, got %+v", i, got.MatrixJobs)
-		}
+		assert.True(t, slices.ContainsFunc(got.MatrixJobs, func(c MatrixJobChip) bool { return c.Type == "ci" }), "dep[%d] expected CI chip, got %+v", i, got.MatrixJobs)
 	}
 }
 
@@ -382,13 +356,9 @@ func assertMergeClusterDeploymentRepeats(t *testing.T, tt mergeClusterTestCase, 
 	t.Helper()
 	for iter := range tt.wantRepeats {
 		iterDeps := MergeClusterDeployments(tt.runs, tt.jobs, tt.containers, tt.currentCommit, ref)
-		if len(iterDeps) != len(tt.wantList) {
-			t.Fatalf("iteration %d: expected %d deployments, got %d", iter, len(tt.wantList), len(iterDeps))
-		}
+		require.Len(t, iterDeps, len(tt.wantList), "iteration %d", iter)
 		for idx, want := range tt.wantList {
-			if iterDeps[idx].Stage != want.Stage {
-				t.Fatalf("iteration %d at index %d: expected stage %q, got %q", iter, idx, want.Stage, iterDeps[idx].Stage)
-			}
+			require.Equal(t, want.Stage, iterDeps[idx].Stage, "iteration %d at index %d: stage", iter, idx)
 		}
 	}
 }
@@ -465,9 +435,7 @@ func TestPipelineKey_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := pipelineKey(tc.run); got != tc.want {
-				t.Errorf("pipelineKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, pipelineKey(tc.run), "pipelineKey()")
 		})
 	}
 }
@@ -486,9 +454,7 @@ func TestPRPipelineCardID_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := prPipelineCardID(tc.repo, tc.branch); got != tc.want {
-				t.Errorf("prPipelineCardID() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, prPipelineCardID(tc.repo, tc.branch), "prPipelineCardID()")
 		})
 	}
 }
@@ -521,9 +487,7 @@ func TestImageCommitSHA(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := imageCommitSHA(tc.image); got != tc.want {
-				t.Errorf("imageCommitSHA(%q) = %q, want %q", tc.image, got, tc.want)
-			}
+			assert.Equal(t, tc.want, imageCommitSHA(tc.image), "imageCommitSHA(%q)", tc.image)
 		})
 	}
 }
@@ -545,9 +509,7 @@ func TestImageName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := imageName(tc.image); got != tc.want {
-				t.Errorf("imageName(%q) = %q, want %q", tc.image, got, tc.want)
-			}
+			assert.Equal(t, tc.want, imageName(tc.image), "imageName(%q)", tc.image)
 		})
 	}
 }
@@ -572,9 +534,7 @@ func TestBuiltImages(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := builtImages(tc.run, tc.jobs); !slices.Equal(got, tc.want) {
-				t.Errorf("builtImages() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, builtImages(tc.run, tc.jobs), "builtImages()")
 		})
 	}
 }
@@ -685,16 +645,11 @@ func TestSynthesizeContainersFromServices(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := synthesizeContainersFromServices([]ServiceStatus{tc.svc}, now)
-			if len(got) != 1 {
-				t.Fatalf("expected 1 container, got %d", len(got))
-			}
+			require.Len(t, got, 1)
 			c := got[0]
-			if c.State != tc.wantState || c.Created != tc.wantCreated {
-				t.Errorf("state/created = %q/%d, want %q/%d", c.State, c.Created, tc.wantState, tc.wantCreated)
-			}
-			if !maps.Equal(c.Labels, tc.wantLabels) {
-				t.Errorf("labels = %v, want %v", c.Labels, tc.wantLabels)
-			}
+			assert.Equal(t, tc.wantState, c.State, "state")
+			assert.Equal(t, tc.wantCreated, c.Created, "created")
+			assert.Equal(t, tc.wantLabels, c.Labels, "labels")
 		})
 	}
 }

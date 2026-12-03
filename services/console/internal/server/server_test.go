@@ -21,6 +21,8 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/httpkittest"
@@ -209,9 +211,7 @@ func runStatusTasksCase(t *testing.T, tc statusTasksTestCase, mockServerURL stri
 	cfgFile := ""
 	if tc.yamlContent != "" {
 		cfgFile = filepath.Join(t.TempDir(), "config.yaml")
-		if err := os.WriteFile(cfgFile, []byte(tc.yamlContent), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(cfgFile, []byte(tc.yamlContent), 0o644))
 	}
 
 	brainURL := statusMockURL(mockServerURL, tc.brainPath)
@@ -243,17 +243,13 @@ func runStatusTasksCase(t *testing.T, tc statusTasksTestCase, mockServerURL stri
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 
-	if rr.Code != tc.wantCode {
-		t.Fatalf("expected status %d, got %d", tc.wantCode, rr.Code)
-	}
+	require.Equal(t, tc.wantCode, rr.Code, "status")
 	if tc.wantCode != http.StatusOK {
 		return
 	}
 
 	var resp ClusterResponse
-	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp), "failed to decode response")
 
 	assertTasksResponse(t, tc, resp)
 }
@@ -261,21 +257,14 @@ func runStatusTasksCase(t *testing.T, tc statusTasksTestCase, mockServerURL stri
 func assertTasksResponse(t *testing.T, tc statusTasksTestCase, resp ClusterResponse) {
 	t.Helper()
 	if len(tc.wantConfiguredAgents) > 0 {
-		if len(resp.ConfiguredAgents) != len(tc.wantConfiguredAgents) {
-			t.Fatalf("expected %d configured agents, got %d: %+v", len(tc.wantConfiguredAgents), len(resp.ConfiguredAgents), resp.ConfiguredAgents)
-		}
+		require.Len(t, resp.ConfiguredAgents, len(tc.wantConfiguredAgents))
 		for i, a := range tc.wantConfiguredAgents {
-			if resp.ConfiguredAgents[i] != a {
-				t.Errorf("expected configured agent %d to be %q, got %q", i, a, resp.ConfiguredAgents[i])
-			}
+			assert.Equal(t, a, resp.ConfiguredAgents[i], "configured agent %d", i)
 		}
 	}
-	if resp.ActiveTasks == nil {
-		t.Fatalf("expected non-nil ActiveTasks, got null")
-	}
-	if resp.ActiveTasksCount != tc.wantTasks || len(resp.ActiveTasks) != tc.wantTasks {
-		t.Fatalf("expected %d active tasks, got %d: %+v", tc.wantTasks, resp.ActiveTasksCount, resp.ActiveTasks)
-	}
+	require.NotNil(t, resp.ActiveTasks, "expected non-nil ActiveTasks, got null")
+	require.Equal(t, tc.wantTasks, resp.ActiveTasksCount, "active tasks count: %+v", resp.ActiveTasks)
+	require.Len(t, resp.ActiveTasks, tc.wantTasks)
 	if len(resp.ActiveTasks) == 0 {
 		return
 	}
@@ -284,9 +273,9 @@ func assertTasksResponse(t *testing.T, tc statusTasksTestCase, resp ClusterRespo
 	if tc.wantTaskID != "" {
 		expectedID = tc.wantTaskID
 	}
-	if task.ID != expectedID || task.TriggerType != "discord" || task.Status != "PROCESSING" {
-		t.Errorf("unexpected task contents: %+v", task)
-	}
+	assert.Equal(t, expectedID, task.ID, "task ID")
+	assert.Equal(t, "discord", task.TriggerType, "task TriggerType")
+	assert.Equal(t, "PROCESSING", task.Status, "task Status")
 }
 
 func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string) {
@@ -301,9 +290,7 @@ func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string)
 	}
 
 	if tc.yamlContent != "" {
-		if err := os.WriteFile(filepath.Join(t.TempDir(), "config.yaml"), []byte(tc.yamlContent), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(t.TempDir(), "config.yaml"), []byte(tc.yamlContent), 0o644))
 	}
 
 	kubeAPIServer := statusMockURL(k8sURL, tc.k8sPath)
@@ -319,71 +306,49 @@ func runStatusClusterCase(t *testing.T, tc statusClusterTestCase, k8sURL string)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 
-	if rr.Code != tc.wantCode {
-		t.Fatalf("expected status %d, got %d", tc.wantCode, rr.Code)
-	}
+	require.Equal(t, tc.wantCode, rr.Code, "status")
 	if tc.wantCode != http.StatusOK {
 		return
 	}
 
 	var resp ClusterResponse
-	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp), "failed to decode response")
 
 	assertClusterResponse(t, tc, resp)
 }
 
 func assertClusterResponse(t *testing.T, tc statusClusterTestCase, resp ClusterResponse) {
 	t.Helper()
-	if tc.wantClusterStatus != "" && resp.ClusterStatus != tc.wantClusterStatus {
-		t.Errorf("expected ClusterStatus %q, got %q", tc.wantClusterStatus, resp.ClusterStatus)
+	if tc.wantClusterStatus != "" {
+		assert.Equal(t, tc.wantClusterStatus, resp.ClusterStatus, "ClusterStatus")
 	}
-	if tc.wantOngoingDeploy != "" && resp.OngoingDeploy != tc.wantOngoingDeploy {
-		t.Errorf("expected OngoingDeploy %q, got %q", tc.wantOngoingDeploy, resp.OngoingDeploy)
+	if tc.wantOngoingDeploy != "" {
+		assert.Equal(t, tc.wantOngoingDeploy, resp.OngoingDeploy, "OngoingDeploy")
 	}
-	if tc.wantIsDeploying != resp.IsDeploying {
-		t.Errorf("expected IsDeploying %v, got %v", tc.wantIsDeploying, resp.IsDeploying)
-	}
+	assert.Equal(t, tc.wantIsDeploying, resp.IsDeploying, "IsDeploying")
 	if tc.wantDeploys > 0 {
-		if len(resp.Deployments) != tc.wantDeploys {
-			t.Fatalf("expected %d deployments, got %d", tc.wantDeploys, len(resp.Deployments))
-		}
+		require.Len(t, resp.Deployments, tc.wantDeploys)
 		stages := map[string]string{}
 		for _, d := range resp.Deployments {
 			stages[d.Commit] = d.Stage
 		}
-		if stages["bbbbbbb"] != "building" {
-			t.Errorf("expected commit bbbbbbb building, got %q", stages["bbbbbbb"])
-		}
+		assert.Equal(t, "building", stages["bbbbbbb"], "commit bbbbbbb stage")
 	}
-	if tc.wantMinServices > 0 && len(resp.Services) < tc.wantMinServices {
-		t.Errorf("expected at least %d services, got %d", tc.wantMinServices, len(resp.Services))
+	if tc.wantMinServices > 0 {
+		assert.GreaterOrEqual(t, len(resp.Services), tc.wantMinServices, "services count")
 	}
 	for _, svc := range resp.Services {
-		if svc.UptimeSeconds < 0 {
-			t.Errorf("service %s has negative uptime: %d", svc.Name, svc.UptimeSeconds)
-		}
+		assert.GreaterOrEqual(t, svc.UptimeSeconds, int64(0), "service %s has negative uptime", svc.Name)
 	}
 	if tc.wantServiceName != "" {
-		found := false
-		for _, s := range resp.Services {
-			if s.Name == tc.wantServiceName {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("expected service %q, got services: %+v", tc.wantServiceName, resp.Services)
-		}
+		found := slices.ContainsFunc(resp.Services, func(s ServiceStatus) bool { return s.Name == tc.wantServiceName })
+		assert.True(t, found, "expected service %q, got services: %+v", tc.wantServiceName, resp.Services)
 	}
 }
 
 func TestResolveStaticDir(t *testing.T) {
 	tempDirWithIndex := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tempDirWithIndex, "index.html"), []byte("ok"), 0o644); err != nil {
-		t.Fatalf("failed to create test index.html: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(tempDirWithIndex, "index.html"), []byte("ok"), 0o644), "failed to create test index.html")
 
 	tempDirWithoutIndex := t.TempDir()
 
@@ -401,9 +366,7 @@ func TestResolveStaticDir(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := resolveStaticDir(tc.candidates...)
-			if got != tc.wantDir {
-				t.Errorf("resolveStaticDir(%v) = %q, want %q", tc.candidates, got, tc.wantDir)
-			}
+			assert.Equal(t, tc.wantDir, got, "resolveStaticDir(%v)", tc.candidates)
 		})
 	}
 }
@@ -411,27 +374,19 @@ func TestResolveStaticDir(t *testing.T) {
 func TestConsoleServerLifecycle(t *testing.T) {
 	// 1. Bad port errors
 	errBadPort := RunConsoleServer(context.Background(), ConsoleConfig{Port: "bad-port-string"})
-	if errBadPort == nil {
-		t.Errorf("expected error on bad port in RunConsoleServer")
-	}
+	assert.Error(t, errBadPort, "expected error on bad port in RunConsoleServer")
 
 	errFatal := RunConsoleServer(context.Background(), ConsoleConfig{Port: "-1"})
-	if errFatal == nil {
-		t.Errorf("expected fatal error on invalid port -1")
-	}
+	assert.Error(t, errFatal, "expected fatal error on invalid port -1")
 
 	// 2. Successful server startup with TCP probe and graceful shutdown via cancellation
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen failed: %v", err)
-	}
+	require.NoError(t, err, "listen failed")
 	addr, ok := l.Addr().(*net.TCPAddr)
-	if !ok {
-		t.Fatalf("listener address is %T, want *net.TCPAddr", l.Addr())
-	}
+	require.True(t, ok, "listener address is %T, want *net.TCPAddr", l.Addr())
 	port := strconv.Itoa(addr.Port)
 	_ = l.Close()
 
@@ -478,9 +433,7 @@ func TestConsoleServerLifecycle(t *testing.T) {
 		}
 		runtime.Gosched()
 	}
-	if !started {
-		t.Fatalf("server failed to start on %s within deadline", probeAddr)
-	}
+	require.True(t, started, "server failed to start on %s within deadline", probeAddr)
 
 	// Send SIGHUP via injected signal channel to exercise static asset reload
 	capturedSighup := <-sighupReady
@@ -488,24 +441,18 @@ func TestConsoleServerLifecycle(t *testing.T) {
 
 	// Verify server remains responsive after SIGHUP
 	resp, err := http.Get("http://" + probeAddr + "/health")
-	if err != nil {
-		t.Errorf("server health check failed after SIGHUP: %v", err)
-	} else {
+	if assert.NoError(t, err, "server health check failed after SIGHUP") {
 		_ = resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("expected 200 OK after SIGHUP, got %d", resp.StatusCode)
-		}
+		assert.Equal(t, http.StatusOK, resp.StatusCode, "status after SIGHUP")
 	}
 
 	cancel()
 
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Errorf("RunConsoleServer returned error: %v", err)
-		}
+		assert.NoError(t, err, "RunConsoleServer returned error")
 	case <-time.After(2 * time.Second):
-		t.Fatal("RunConsoleServer did not shut down in time")
+		require.FailNow(t, "RunConsoleServer did not shut down in time")
 	}
 }
 
@@ -563,22 +510,16 @@ func TestFetchActiveTasksFromBrain_Extended(t *testing.T) {
 			}
 			tasks, err := fetchActiveTasksFromBrain(context.Background(), tc.brainURL)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			require.NoError(t, err, "unexpected error")
+			assert.Len(t, tasks, tc.wantTasks)
+			if tc.wantSummary != "" && assert.NotEmpty(t, tasks) {
+				assert.Equal(t, tc.wantSummary, tasks[0].Summary, "expected task summary to fallback to prompt")
 			}
-			if len(tasks) != tc.wantTasks {
-				t.Errorf("expected %d tasks, got %d", tc.wantTasks, len(tasks))
-			}
-			if tc.wantSummary != "" && (len(tasks) == 0 || tasks[0].Summary != tc.wantSummary) {
-				t.Errorf("expected task summary to fallback to prompt, got %+v", tasks)
-			}
-			if tc.wantPrompt != "" && (len(tasks) == 0 || tasks[0].Prompt != tc.wantPrompt) {
-				t.Errorf("expected task prompt %q, got %+v", tc.wantPrompt, tasks)
+			if tc.wantPrompt != "" && assert.NotEmpty(t, tasks) {
+				assert.Equal(t, tc.wantPrompt, tasks[0].Prompt, "task prompt")
 			}
 		})
 	}
@@ -635,12 +576,8 @@ func TestDrainAndClose(t *testing.T) {
 			t.Parallel()
 
 			drainAndClose(tc.body, tc.name)
-			if got := tc.body.r.Len(); got != tc.wantRemaining {
-				t.Errorf("unread bytes after drainAndClose = %d, want %d", got, tc.wantRemaining)
-			}
-			if !tc.body.closed {
-				t.Error("drainAndClose did not close the body")
-			}
+			assert.Equal(t, tc.wantRemaining, tc.body.r.Len(), "unread bytes after drainAndClose")
+			assert.True(t, tc.body.closed, "drainAndClose did not close the body")
 		})
 	}
 }
@@ -666,28 +603,19 @@ func TestWriteJSON(t *testing.T) {
 			req.Header.Set("Accept-Encoding", tc.acceptEncoding)
 			rr := httptest.NewRecorder()
 			writeJSON(rr, req, tc.status, tc.data)
-			if rr.Code != tc.wantCode {
-				t.Errorf("code = %d, want %d", rr.Code, tc.wantCode)
-			}
-			if got := rr.Header().Get("Content-Type"); got != tc.wantType {
-				t.Errorf("Content-Type = %q, want %q", got, tc.wantType)
-			}
-			if got := rr.Header().Get("Content-Encoding"); got != tc.wantEncoding {
-				t.Fatalf("Content-Encoding = %q, want %q", got, tc.wantEncoding)
-			}
+			assert.Equal(t, tc.wantCode, rr.Code, "code")
+			assert.Equal(t, tc.wantType, rr.Header().Get("Content-Type"), "Content-Type")
+			require.Equal(t, tc.wantEncoding, rr.Header().Get("Content-Encoding"), "Content-Encoding")
 			var body io.Reader = rr.Body
 			if tc.wantEncoding == "gzip" {
 				gz, err := gzip.NewReader(rr.Body)
-				if err != nil {
-					t.Fatalf("gzip.NewReader: %v", err)
-				}
+				require.NoError(t, err, "gzip.NewReader")
 				defer gz.Close()
 				body = gz
 			}
 			got, err := io.ReadAll(body)
-			if err != nil || string(got) != tc.wantBody {
-				t.Errorf("body = %q (err=%v), want %q", got, err, tc.wantBody)
-			}
+			assert.NoError(t, err, "read body")
+			assert.Equal(t, tc.wantBody, string(got), "body")
 		})
 	}
 }
@@ -695,8 +623,9 @@ func TestWriteJSON(t *testing.T) {
 // assertTraceparentTrace fails unless traceparent is a W3C header carrying traceID.
 func assertTraceparentTrace(t *testing.T, traceparent, traceID string) {
 	t.Helper()
-	if parts := strings.Split(traceparent, "-"); len(parts) != 4 || parts[1] != traceID {
-		t.Errorf("upstream traceparent = %q, want trace %s", traceparent, traceID)
+	parts := strings.Split(traceparent, "-")
+	if assert.Len(t, parts, 4, "upstream traceparent = %q", traceparent) {
+		assert.Equal(t, traceID, parts[1], "upstream traceparent = %q trace", traceparent)
 	}
 }
 
@@ -731,7 +660,7 @@ func TestSetupConsoleMux_Tracing(t *testing.T) {
 			case got := <-upstreamTraceparent:
 				assertTraceparentTrace(t, got, tc.traceID)
 			default:
-				t.Fatal("handler made no upstream call")
+				require.FailNow(t, "handler made no upstream call")
 			}
 			var server trace.SpanKind
 			for _, s := range spanRecorder.Ended() {
@@ -739,9 +668,7 @@ func TestSetupConsoleMux_Tracing(t *testing.T) {
 					server = s.SpanKind()
 				}
 			}
-			if server != trace.SpanKindServer {
-				t.Errorf("no server span %q in trace %s", tc.wantSpan, tc.traceID)
-			}
+			assert.Equal(t, trace.SpanKindServer, server, "no server span %q in trace %s", tc.wantSpan, tc.traceID)
 		})
 	}
 }
@@ -754,18 +681,12 @@ func doStaticRoutingRequest(t *testing.T, client *http.Client, method, url strin
 		method = http.MethodGet
 	}
 	req, err := http.NewRequest(method, url, http.NoBody)
-	if err != nil {
-		t.Fatalf("NewRequest failed: %v", err)
-	}
+	require.NoError(t, err, "NewRequest failed")
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s failed: %v", method, url, err)
-	}
+	require.NoError(t, err, "%s %s failed", method, url)
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read body failed: %v", err)
-	}
+	require.NoError(t, err, "read body failed")
 	return resp.StatusCode, resp.Header, body
 }
 
@@ -774,9 +695,7 @@ func TestSetupConsoleMux_StaticRouting(t *testing.T) {
 		"index.html":          {Data: []byte(`<div id="root"></div>`)},
 		"assets/index-Zz9.js": {Data: []byte(`export{}`)},
 	})
-	if err != nil {
-		t.Fatalf("NewAssetRegistry failed: %v", err)
-	}
+	require.NoError(t, err, "NewAssetRegistry failed")
 	ts := httptest.NewServer(SetupConsoleMux(ConsoleConfig{}, reg))
 	defer ts.Close()
 	client := ts.Client()
@@ -807,22 +726,14 @@ func TestSetupConsoleMux_StaticRouting(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			status, header, body := doStaticRoutingRequest(t, client, tc.method, ts.URL+tc.path)
-			if status != tc.wantCode {
-				t.Fatalf("GET %s status = %d, want %d", tc.path, status, tc.wantCode)
+			require.Equal(t, tc.wantCode, status, "GET %s status", tc.path)
+			assert.Equal(t, tc.wantLocation, header.Get("Location"), "Location")
+			if tc.wantCache != "" {
+				assert.Equal(t, tc.wantCache, header.Get("Cache-Control"), "Cache-Control")
 			}
-			if got := header.Get("Location"); got != tc.wantLocation {
-				t.Errorf("Location = %q, want %q", got, tc.wantLocation)
-			}
-			if tc.wantCache != "" && header.Get("Cache-Control") != tc.wantCache {
-				t.Errorf("Cache-Control = %q, want %q", header.Get("Cache-Control"), tc.wantCache)
-			}
-			if !strings.Contains(string(body), tc.wantBodySubstr) {
-				t.Errorf("body = %q, want substring %q", body, tc.wantBodySubstr)
-			}
+			assert.Contains(t, string(body), tc.wantBodySubstr, "body")
 			for k, v := range tc.wantHeaders {
-				if got := header.Get(k); got != v {
-					t.Errorf("header %s = %q, want %q", k, got, v)
-				}
+				assert.Equal(t, v, header.Get(k), "header %s", k)
 			}
 		})
 	}
@@ -843,9 +754,8 @@ func TestCoverageFlushEndpoint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			rr := httptest.NewRecorder()
 			h.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
-			if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "application/x-tar" {
-				t.Errorf("GET %s = %d %q, want 200 \"application/x-tar\"", tc.path, rr.Code, rr.Header().Get("Content-Type"))
-			}
+			assert.Equal(t, http.StatusOK, rr.Code, "GET %s status", tc.path)
+			assert.Equal(t, "application/x-tar", rr.Header().Get("Content-Type"), "GET %s Content-Type", tc.path)
 		})
 	}
 }
@@ -872,12 +782,8 @@ func TestCachedDiscoveredAgents_TableDriven(t *testing.T) {
 				c.set(tc.initial, now)
 			}
 			got, ok := c.get(tc.queryTime)
-			if ok != tc.wantHit {
-				t.Fatalf("c.get() ok = %v, want %v", ok, tc.wantHit)
-			}
-			if len(got) != tc.wantCount {
-				t.Fatalf("c.get() len = %d, want %d", len(got), tc.wantCount)
-			}
+			require.Equal(t, tc.wantHit, ok, "c.get() ok")
+			require.Len(t, got, tc.wantCount, "c.get() len")
 		})
 	}
 }
@@ -938,20 +844,14 @@ func TestFetchUpstreamDiscoveredAgents_TableDriven(t *testing.T) {
 			t.Parallel()
 			cache := &cachedDiscoveredAgents{ttl: 30 * time.Second}
 			got := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), cache, tc.haroURL, tc.vanadisURL, now)
-			if len(got) != tc.wantCount {
-				t.Fatalf("fetchUpstreamDiscoveredAgentsWithCache() count = %d, want %d: %v", len(got), tc.wantCount, got)
-			}
+			require.Len(t, got, tc.wantCount)
 			for _, want := range tc.wantAgents {
-				if !slices.Contains(got, want) {
-					t.Errorf("expected agent %q in results %v", want, got)
-				}
+				assert.Contains(t, got, want, "agent results")
 			}
 
 			if tc.wantCount > 0 {
 				cachedGot := fetchUpstreamDiscoveredAgentsWithCache(context.Background(), cache, "http://invalid-server-that-should-not-be-called:9999", "http://invalid-server-that-should-not-be-called:9999", now.Add(5*time.Second))
-				if len(cachedGot) != tc.wantCount {
-					t.Fatalf("cached call count = %d, want %d", len(cachedGot), tc.wantCount)
-				}
+				require.Len(t, cachedGot, tc.wantCount, "cached call count")
 			}
 		})
 	}
@@ -981,13 +881,9 @@ func TestDiscoverConfiguredAgents_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := discoverConfiguredAgents(context.Background(), tc.tasks, tc.haroURL, tc.vanadisURL, now)
-			if len(got) != len(tc.want) {
-				t.Fatalf("discoverConfiguredAgents() len = %d, want %d: %v", len(got), len(tc.want), got)
-			}
+			require.Len(t, got, len(tc.want))
 			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("discoverConfiguredAgents()[%d] = %q, want %q", i, got[i], tc.want[i])
-				}
+				assert.Equal(t, tc.want[i], got[i], "discoverConfiguredAgents()[%d]", i)
 			}
 		})
 	}
@@ -1053,18 +949,15 @@ func TestFetchActiveTasksFromAgents_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := fetchActiveTasksFromAgents(context.Background(), tc.targets)
-			if got == nil {
-				t.Fatal("expected non-nil slice")
-			}
+			require.NotNil(t, got, "expected non-nil slice")
 			ids := make([]string, 0, len(got))
 			agents := make([]string, 0, len(got))
 			for _, task := range got {
 				ids = append(ids, task.ID)
 				agents = append(agents, task.Agent)
 			}
-			if !slices.Equal(ids, tc.wantIDs) || !slices.Equal(agents, tc.wantAgent) {
-				t.Errorf("got ids=%v agents=%v, want ids=%v agents=%v", ids, agents, tc.wantIDs, tc.wantAgent)
-			}
+			assert.Equal(t, tc.wantIDs, ids, "ids")
+			assert.Equal(t, tc.wantAgent, agents, "agents")
 		})
 	}
 }

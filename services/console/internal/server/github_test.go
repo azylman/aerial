@@ -10,12 +10,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -111,14 +113,22 @@ type pollerRun struct {
 	MergedFromBranch string
 }
 
+// pollerSnapshot projects the snapshot onto pollerRun rows and per-run job counts; empty
+// results come back nil so they compare equal to an unset want field.
 func pollerSnapshot(p *GitHubPoller) ([]pollerRun, map[int64]int) {
 	runs, jobs := p.GetSnapshot()
-	got := make([]pollerRun, 0, len(runs))
+	var got []pollerRun
+	if len(runs) > 0 {
+		got = make([]pollerRun, 0, len(runs))
+	}
 	for _, r := range runs {
 		got = append(got, pollerRun{r.ID, r.Repository, r.Event, r.MergedFromBranch})
 	}
-	counts := make(map[int64]int, len(jobs))
+	var counts map[int64]int
 	for id, js := range jobs {
+		if counts == nil {
+			counts = make(map[int64]int, len(jobs))
+		}
 		counts[id] = len(js)
 	}
 	return got, counts
@@ -137,12 +147,16 @@ func seedPollerStaleCaches(p *GitHubPoller, jobID int64, repo string) {
 	}
 }
 
-// pollerCacheState returns a copy of the job ETags and whether repo still has cached runs or a runs ETag.
+// pollerCacheState returns a copy of the job ETags (nil when empty) and whether repo still
+// has cached runs or a runs ETag.
 func pollerCacheState(p *GitHubPoller, repo string) (map[int64]string, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	_, runs := p.cachedRunsByRepo[repo]
 	_, etag := p.runsETagMap[repo]
+	if len(p.jobsETagMap) == 0 {
+		return nil, runs || etag
+	}
 	return maps.Clone(p.jobsETagMap), runs || etag
 }
 
@@ -268,27 +282,15 @@ func TestGitHubPoller_pollOnce(t *testing.T) {
 			ctx := pollerTestContext(t, tc.cancelCtx)
 
 			for poll := 1; poll <= 2; poll++ {
-				if got := p.pollOnce(ctx); got != tc.wantActive {
-					t.Errorf("poll %d: pollOnce() = %v, want %v", poll, got, tc.wantActive)
-				}
+				assert.Equal(t, tc.wantActive, p.pollOnce(ctx), "poll %d: pollOnce()", poll)
 				runs, jobs := pollerSnapshot(p)
-				if !slices.Equal(runs, tc.wantRuns) {
-					t.Errorf("poll %d: runs = %+v, want %+v", poll, runs, tc.wantRuns)
-				}
-				if !maps.Equal(jobs, tc.wantJobs) {
-					t.Errorf("poll %d: job counts = %v, want %v", poll, jobs, tc.wantJobs)
-				}
+				assert.Equal(t, tc.wantRuns, runs, "poll %d: runs", poll)
+				assert.Equal(t, tc.wantJobs, jobs, "poll %d: job counts", poll)
 			}
 			gotETags, staleCached := pollerCacheState(p, tc.staleRepo)
-			if !maps.Equal(gotETags, tc.wantETags) {
-				t.Errorf("job ETags = %v, want %v", gotETags, tc.wantETags)
-			}
-			if staleCached {
-				t.Errorf("removed repo %q still has cached runs or a runs ETag", tc.staleRepo)
-			}
-			if got := gh.recorded(); !slices.Equal(got, tc.wantCalls) {
-				t.Errorf("calls = %q, want %q", got, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantETags, gotETags, "job ETags")
+			assert.False(t, staleCached, "removed repo %q still has cached runs or a runs ETag", tc.staleRepo)
+			assert.Equal(t, tc.wantCalls, gh.recorded(), "calls")
 		})
 	}
 }
@@ -349,18 +351,13 @@ func TestGitHubPoller_fetchJobsForRun(t *testing.T) {
 
 			p.fetchJobsForRun(pollerTestContext(t, tc.cancelCtx), 100, tc.repoArg)
 
-			if _, jobs := pollerSnapshot(p); !maps.Equal(jobs, tc.wantJobs) {
-				t.Errorf("job counts = %v, want %v", jobs, tc.wantJobs)
-			}
+			_, jobs := pollerSnapshot(p)
+			assert.Equal(t, tc.wantJobs, jobs, "job counts")
 			p.mu.RLock()
 			gotETag := p.jobsETagMap[100]
 			p.mu.RUnlock()
-			if gotETag != tc.wantETag {
-				t.Errorf("job ETag = %q, want %q", gotETag, tc.wantETag)
-			}
-			if got := gh.recorded(); !slices.Equal(got, tc.wantCalls) {
-				t.Errorf("calls = %q, want %q", got, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantETag, gotETag, "job ETag")
+			assert.Equal(t, tc.wantCalls, gh.recorded(), "calls")
 		})
 	}
 }
@@ -380,13 +377,12 @@ func TestGitHubPoller_IdleWithoutRepos(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tc.poller.Start(t.Context()) // returns without starting a loop; goleak in TestMain enforces it
-			if tc.poller.pollOnce(t.Context()) {
-				t.Error("pollOnce() = true, want false")
-			}
+			assert.False(t, tc.poller.pollOnce(t.Context()), "pollOnce()")
 			runs, jobs := tc.poller.GetSnapshot()
-			if len(runs) != 0 || len(jobs) != 0 || (runs == nil) != tc.wantNilSnapshot || (jobs == nil) != tc.wantNilSnapshot {
-				t.Errorf("GetSnapshot() = %v, %v; want empty (nil: %v)", runs, jobs, tc.wantNilSnapshot)
-			}
+			assert.Empty(t, runs, "GetSnapshot() runs")
+			assert.Empty(t, jobs, "GetSnapshot() jobs")
+			assert.Equal(t, tc.wantNilSnapshot, runs == nil, "GetSnapshot() runs nil")
+			assert.Equal(t, tc.wantNilSnapshot, jobs == nil, "GetSnapshot() jobs nil")
 		})
 	}
 }
@@ -428,12 +424,12 @@ func TestGitHubPoller_StartStopTickerLoop(t *testing.T) {
 				select {
 				case <-polled:
 				case <-time.After(2 * time.Second):
-					t.Fatalf("timed out waiting for %d polls, got %d", tc.wantPolls, pollCount.Load())
+					require.FailNow(t, "timed out waiting for polls", "want %d, got %d", tc.wantPolls, pollCount.Load())
 				}
 			}
 			close(p.stopCh)
-			if tc.wantPolls == 0 && pollCount.Load() != 0 {
-				t.Errorf("polls = %d, want 0", pollCount.Load())
+			if tc.wantPolls == 0 {
+				assert.Zero(t, pollCount.Load(), "polls")
 			}
 		})
 	}
@@ -507,35 +503,26 @@ func TestGitHubPoller_MultiRepoFanout(t *testing.T) {
 	poller.apiBaseURL = mockGH.URL
 
 	hasActive := poller.pollOnce(ctx)
-	if !hasActive {
-		t.Errorf("expected hasActive=true because aerial-sidecars is in_progress")
-	}
+	assert.True(t, hasActive, "expected hasActive=true because aerial-sidecars is in_progress")
 
 	runs, jobs := poller.GetSnapshot()
-	if len(runs) != 2 {
-		t.Fatalf("expected 2 runs across both repos, got %d: %+v", len(runs), runs)
-	}
+	require.Len(t, runs, 2)
 
-	if runs[0].ID != runIDSidecars || runs[0].Repository != "acme/aerial-sidecars" {
-		t.Errorf("expected first run to be active sidecars run %d with repo acme/aerial-sidecars, got %+v", runIDSidecars, runs[0])
-	}
-	if runs[1].ID != runIDAerial || runs[1].Repository != "acme/aerial" {
-		t.Errorf("expected second run to be aerial run %d with repo acme/aerial, got %+v", runIDAerial, runs[1])
-	}
+	assert.Equal(t, runIDSidecars, runs[0].ID, "first run should be the active sidecars run")
+	assert.Equal(t, "acme/aerial-sidecars", runs[0].Repository, "first run repo")
+	assert.Equal(t, runIDAerial, runs[1].ID, "second run should be the aerial run")
+	assert.Equal(t, "acme/aerial", runs[1].Repository, "second run repo")
 
-	if len(jobs[runIDAerial]) != 1 || len(jobs[runIDSidecars]) != 1 {
-		t.Errorf("expected jobs for both repos to be preserved")
-	}
+	assert.Len(t, jobs[runIDAerial], 1, "aerial jobs preserved")
+	assert.Len(t, jobs[runIDSidecars], 1, "sidecars jobs preserved")
 
 	hasActive2 := poller.pollOnce(ctx)
-	if !hasActive2 {
-		t.Errorf("expected hasActive2=true on 304 because sidecars is still in_progress")
-	}
+	assert.True(t, hasActive2, "expected hasActive2=true on 304 because sidecars is still in_progress")
 
 	runs2, jobs2 := poller.GetSnapshot()
-	if len(runs2) != 2 || len(jobs2[runIDAerial]) != 1 || len(jobs2[runIDSidecars]) != 1 {
-		t.Errorf("expected runs and jobs to persist after 304 poll")
-	}
+	assert.Len(t, runs2, 2, "runs persist after 304 poll")
+	assert.Len(t, jobs2[runIDAerial], 1, "aerial jobs persist after 304 poll")
+	assert.Len(t, jobs2[runIDSidecars], 1, "sidecars jobs persist after 304 poll")
 }
 
 func handleMockRunsEndpoint(w http.ResponseWriter, r *http.Request, etag string, run GitHubRun) {
@@ -560,9 +547,7 @@ console:
   github_repos:
     - "acme/aerial"
 `
-	if err := os.WriteFile(cfgFile, []byte(initialYaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(cfgFile, []byte(initialYaml), 0o644))
 
 	callCountAerial := 0
 	callCountSidecars := 0
@@ -590,9 +575,8 @@ console:
 	poller.configPath = cfgFile
 
 	poller.pollOnce(ctx)
-	if callCountAerial != 1 || callCountSidecars != 0 {
-		t.Fatalf("expected 1 aerial call, 0 sidecars calls; got aerial=%d, sidecars=%d", callCountAerial, callCountSidecars)
-	}
+	require.Equal(t, 1, callCountAerial, "aerial calls")
+	require.Equal(t, 0, callCountSidecars, "sidecars calls")
 
 	updatedYaml := `
 console:
@@ -600,14 +584,11 @@ console:
     - "acme/aerial"
     - "acme/aerial-sidecars"
 `
-	if err := os.WriteFile(cfgFile, []byte(updatedYaml), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(cfgFile, []byte(updatedYaml), 0o644))
 
 	poller.pollOnce(ctx)
-	if callCountAerial != 2 || callCountSidecars != 1 {
-		t.Fatalf("expected 2 aerial calls, 1 sidecars call; got aerial=%d, sidecars=%d", callCountAerial, callCountSidecars)
-	}
+	require.Equal(t, 2, callCountAerial, "aerial calls")
+	require.Equal(t, 1, callCountSidecars, "sidecars calls")
 }
 
 func TestGitHubPoller_getActiveRepos(t *testing.T) {
@@ -629,9 +610,7 @@ func TestGitHubPoller_getActiveRepos(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.poller.getActiveRepos(); !slices.Equal(got, tc.want) {
-				t.Errorf("getActiveRepos() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.poller.getActiveRepos(), "getActiveRepos()")
 		})
 	}
 }
@@ -657,12 +636,12 @@ func TestParseMergedPullHeadRef_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := parseMergedPullHeadRef([]byte(tc.body))
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("parseMergedPullHeadRef() err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "parseMergedPullHeadRef()")
+			} else {
+				require.NoError(t, err, "parseMergedPullHeadRef()")
 			}
-			if got != tc.want {
-				t.Errorf("parseMergedPullHeadRef() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "parseMergedPullHeadRef()")
 		})
 	}
 }
@@ -670,9 +649,7 @@ func TestParseMergedPullHeadRef_TableDriven(t *testing.T) {
 func makeBuildMetaCheckRun(t *testing.T, appID int64, extID string, meta prwire.BuildMetadata) githubCheckRun {
 	t.Helper()
 	raw, err := json.Marshal(meta)
-	if err != nil {
-		t.Fatalf("marshal build metadata: %v", err)
-	}
+	require.NoError(t, err, "marshal build metadata")
 	var cr githubCheckRun
 	cr.Name = buildMetadataCheckName
 	cr.Status = "completed"
@@ -778,18 +755,12 @@ func TestParseBuildMetadataCheckRuns(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, found := parseBuildMetadataCheckRuns(repo, run, tc.checkRuns)
-			if found != tc.wantFound {
-				t.Fatalf("found = %v, want %v", found, tc.wantFound)
-			}
+			require.Equal(t, tc.wantFound, found, "found")
 			if !found {
 				return
 			}
-			if got.isFinal != tc.wantFinal {
-				t.Errorf("isFinal = %v, want %v", got.isFinal, tc.wantFinal)
-			}
-			if !slices.Equal(got.images, tc.wantImages) {
-				t.Errorf("images = %v, want %v", got.images, tc.wantImages)
-			}
+			assert.Equal(t, tc.wantFinal, got.isFinal, "isFinal")
+			assert.Equal(t, tc.wantImages, got.images, "images")
 		})
 	}
 }
@@ -810,9 +781,7 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 
 	marshalCheckRuns := func(cr githubCheckRun) string {
 		raw, err := json.Marshal(githubCheckRunsResponse{CheckRuns: []githubCheckRun{cr}})
-		if err != nil {
-			t.Fatalf("marshal check runs: %v", err)
-		}
+		require.NoError(t, err, "marshal check runs")
 		return string(raw)
 	}
 
@@ -844,23 +813,22 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 		p.pollOnce(t.Context())
 
 		runs, jobs := p.GetSnapshot()
-		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-eri"}) || len(jobs) != 1 {
-			t.Fatalf("snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-eri] and 1 job entry", runs, jobs)
-		}
+		require.Len(t, runs, 1, "snapshot runs")
+		require.True(t, runs[0].HasBuildMetadata, "snapshot HasBuildMetadata")
+		require.Equal(t, []string{"aerial-eri"}, runs[0].BuiltImages, "snapshot BuiltImages")
+		require.Len(t, jobs, 1, "snapshot jobs")
 		// Mutating returned BuiltImages must not affect cached state.
 		runs[0].BuiltImages[0] = "mutated"
 		runsAgain, jobsAgain := p.GetSnapshot()
-		if !slices.Equal(runsAgain[0].BuiltImages, []string{"aerial-eri"}) || len(jobsAgain) != 1 {
-			t.Errorf("GetSnapshot aliased BuiltImages: got %v (jobs=%d)", runsAgain[0].BuiltImages, len(jobsAgain))
-		}
+		assert.Equal(t, []string{"aerial-eri"}, runsAgain[0].BuiltImages, "GetSnapshot aliased BuiltImages")
+		assert.Len(t, jobsAgain, 1, "GetSnapshot jobs")
 
 		p.mu.RLock()
 		_, staleMeta := p.buildMetaByRunID[9999]
 		_, staleETag := p.checkRunsETagByRunID[9999]
 		p.mu.RUnlock()
-		if staleMeta || staleETag {
-			t.Errorf("stale build-metadata caches were not pruned: staleMeta=%v staleETag=%v", staleMeta, staleETag)
-		}
+		assert.False(t, staleMeta, "stale build-metadata cache was not pruned")
+		assert.False(t, staleETag, "stale check-runs ETag cache was not pruned")
 
 		wantCalls := []string{
 			runsURI + " 200",
@@ -871,9 +839,7 @@ func TestGitHubPoller_BuildMetadataCachingAndPruning(t *testing.T) {
 			runsURI + " 200",
 			jobsURI + " 200",
 		}
-		if got := gh.recorded(); !slices.Equal(got, wantCalls) {
-			t.Errorf("calls = %q, want %q", got, wantCalls)
-		}
+		assert.Equal(t, wantCalls, gh.recorded(), "calls")
 	})
 }
 
@@ -893,9 +859,7 @@ func TestGitHubPoller_BuildMetadataSameSHAAndRecovery(t *testing.T) {
 			Results:    []prwire.BuildResult{{Service: "eri", ImageName: "aerial-eri", State: "success", Pushed: true}},
 		}),
 	}})
-	if err != nil {
-		t.Fatalf("marshal check runs: %v", err)
-	}
+	require.NoError(t, err, "marshal check runs")
 	finalBody := string(rawFinal)
 
 	t.Run("second run on same SHA still resolves metadata when first run has none", func(t *testing.T) {
@@ -918,18 +882,16 @@ func TestGitHubPoller_BuildMetadataSameSHAAndRecovery(t *testing.T) {
 		p.pollOnce(t.Context())
 
 		runs, jobs := p.GetSnapshot()
-		if len(runs) != 2 || len(jobs) != 2 {
-			t.Fatalf("expected 2 runs and 2 job entries, got runs=%d jobs=%d", len(runs), len(jobs))
-		}
+		require.Len(t, runs, 2)
+		require.Len(t, jobs, 2)
 		var cdRun GitHubRun
 		for _, r := range runs {
 			if r.ID == 9200 {
 				cdRun = r
 			}
 		}
-		if !cdRun.HasBuildMetadata || !slices.Equal(cdRun.BuiltImages, []string{"aerial-eri"}) {
-			t.Fatalf("Continuous Delivery run = %+v, want HasBuildMetadata=true BuiltImages=[aerial-eri]", cdRun)
-		}
+		require.True(t, cdRun.HasBuildMetadata, "Continuous Delivery run = %+v", cdRun)
+		require.Equal(t, []string{"aerial-eri"}, cdRun.BuiltImages, "Continuous Delivery run BuiltImages")
 	})
 
 	t.Run("transient runs failure prunes ETag with metadata so recovery re-fetches", func(t *testing.T) {
@@ -955,9 +917,10 @@ func TestGitHubPoller_BuildMetadataSameSHAAndRecovery(t *testing.T) {
 		p.pollOnce(t.Context())
 
 		runs, jobs := p.GetSnapshot()
-		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-eri"}) || len(jobs) != 1 {
-			t.Fatalf("recovered snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-eri] and 1 job entry", runs, jobs)
-		}
+		require.Len(t, runs, 1, "recovered snapshot runs")
+		require.True(t, runs[0].HasBuildMetadata, "recovered snapshot HasBuildMetadata")
+		require.Equal(t, []string{"aerial-eri"}, runs[0].BuiltImages, "recovered snapshot BuiltImages")
+		require.Len(t, jobs, 1, "recovered snapshot jobs")
 	})
 }
 
@@ -983,9 +946,7 @@ func TestGitHubPoller_BuildMetadataManifestRetry(t *testing.T) {
 			Selected:   []prwire.BuildSelection{{Service: "synapse", ImageName: "aerial-synapse"}},
 		}),
 	}})
-	if err != nil {
-		t.Fatalf("marshal check runs: %v", err)
-	}
+	require.NoError(t, err, "marshal check runs")
 	manifestBody := string(rawManifest)
 
 	t.Run("manifest retries on runs 304 and reuses check-runs ETag", func(t *testing.T) {
@@ -1002,9 +963,10 @@ func TestGitHubPoller_BuildMetadataManifestRetry(t *testing.T) {
 		p.pollOnce(t.Context())
 
 		runs, jobs := p.GetSnapshot()
-		if len(runs) != 1 || !runs[0].HasBuildMetadata || !slices.Equal(runs[0].BuiltImages, []string{"aerial-synapse"}) || len(jobs) != 1 {
-			t.Fatalf("snapshot runs=%+v jobs=%v, want HasBuildMetadata=true BuiltImages=[aerial-synapse] and 1 job entry", runs, jobs)
-		}
+		require.Len(t, runs, 1, "snapshot runs")
+		require.True(t, runs[0].HasBuildMetadata, "snapshot HasBuildMetadata")
+		require.Equal(t, []string{"aerial-synapse"}, runs[0].BuiltImages, "snapshot BuiltImages")
+		require.Len(t, jobs, 1, "snapshot jobs")
 		wantCalls := []string{
 			runsURI + " 200",
 			pullsURI + " 200",
@@ -1013,8 +975,6 @@ func TestGitHubPoller_BuildMetadataManifestRetry(t *testing.T) {
 			runsURI + " 304",
 			checkRunsURI + " 304",
 		}
-		if got := gh.recorded(); !slices.Equal(got, wantCalls) {
-			t.Errorf("calls = %q, want %q", got, wantCalls)
-		}
+		assert.Equal(t, wantCalls, gh.recorded(), "calls")
 	})
 }

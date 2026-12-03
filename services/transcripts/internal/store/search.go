@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // SessionResult is one indexed session in the read API.
@@ -64,7 +66,7 @@ func collectReadRows[T any](ctx context.Context, s *Store, op, query string, sca
 	defer cancel()
 	rows, err := s.db.QueryContext(queryCtx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", op, err)
+		return nil, oops.In(errDomain).Wrapf(err, "%s", op)
 	}
 	defer rows.Close()
 	var out []T
@@ -82,7 +84,7 @@ func scanSessionResult(r *sql.Rows) (SessionResult, error) {
 	var out SessionResult
 	var lastMtime sql.NullTime
 	if err := r.Scan(&out.Stack, &out.SessionID, &out.Engine, &out.ThreadID, &out.LastIndexedStep, &lastMtime, &out.IsSettled); err != nil {
-		return SessionResult{}, fmt.Errorf("scan session result: %w", err)
+		return SessionResult{}, oops.In(errDomain).Wrapf(err, "scan session result")
 	}
 	out.Agent = out.Stack
 	out.LastMtime = lastMtime.Time
@@ -92,7 +94,7 @@ func scanSessionResult(r *sql.Rows) (SessionResult, error) {
 func scanStepResult(r *sql.Rows) (StepResult, error) {
 	var out StepResult
 	if err := r.Scan(&out.Stack, &out.SessionID, &out.Engine, &out.StepIndex, &out.StepType, &out.ToolName, &out.ToolKind, &out.Content, &out.CreatedAt); err != nil {
-		return StepResult{}, fmt.Errorf("scan step result: %w", err)
+		return StepResult{}, oops.In(errDomain).Wrapf(err, "scan step result")
 	}
 	out.Agent = out.Stack
 	return out, nil
@@ -101,7 +103,7 @@ func scanStepResult(r *sql.Rows) (StepResult, error) {
 func scanStackStat(r *sql.Rows) (StackStats, error) {
 	var out StackStats
 	if err := r.Scan(&out.Stack, &out.Sessions, &out.Steps); err != nil {
-		return StackStats{}, fmt.Errorf("scan transcript stats: %w", err)
+		return StackStats{}, oops.In(errDomain).Wrapf(err, "scan transcript stats")
 	}
 	out.Agent = out.Stack
 	return out, nil
@@ -111,7 +113,7 @@ func scanSessionWatermark(r *sql.Rows) (SessionWatermark, error) {
 	var out SessionWatermark
 	var lastMtime sql.NullTime
 	if err := r.Scan(&out.Stack, &out.SessionID, &out.LastIndexedStep, &lastMtime); err != nil {
-		return SessionWatermark{}, fmt.Errorf("scan watermark: %w", err)
+		return SessionWatermark{}, oops.In(errDomain).Wrapf(err, "scan watermark")
 	}
 	out.Agent = out.Stack
 	out.LastMtime = lastMtime.Time
@@ -294,7 +296,7 @@ func (s *Store) GetThreadTrajectory(ctx context.Context, stack, threadID string,
 		 ORDER BY t.created_at DESC LIMIT $3`,
 		threadID, stack, limit)
 	if err != nil {
-		return nil, nil, fmt.Errorf("get thread trajectory: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "get thread trajectory")
 	}
 	defer rows.Close()
 
@@ -305,7 +307,7 @@ func (s *Store) GetThreadTrajectory(ctx context.Context, stack, threadID string,
 	for rows.Next() {
 		var stepType, toolName, content string
 		if err := rows.Scan(&stepType, &toolName, &content); err != nil {
-			return nil, nil, fmt.Errorf("scan thread trajectory row: %w", err)
+			return nil, nil, oops.In(errDomain).Wrapf(err, "scan thread trajectory row")
 		}
 		retrievedFacts = append(retrievedFacts, extractRetrievedFacts(content, seenFacts)...)
 		if strings.ToUpper(strings.TrimSpace(stepType)) != "USER_INPUT" {
@@ -315,7 +317,7 @@ func (s *Store) GetThreadTrajectory(ctx context.Context, stack, threadID string,
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, fmt.Errorf("thread trajectory rows: %w", err)
+		return nil, nil, oops.In(errDomain).Wrapf(err, "thread trajectory rows")
 	}
 	return retrievedFacts, toolCalls, nil
 }
@@ -340,7 +342,7 @@ func (s *Store) GetWatermark(ctx context.Context, stack, sessionID string) (int,
 		return -1, nil
 	}
 	if err != nil {
-		return -1, fmt.Errorf("get watermark: %w", err)
+		return -1, oops.In(errDomain).Wrapf(err, "get watermark")
 	}
 	return lastStep, nil
 }

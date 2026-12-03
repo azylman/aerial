@@ -6,14 +6,27 @@ go_library(
     srcs = [
         "cards.go",
         "handoff.go",
+        "poke.go",
     ],
     importpath = "github.com/azylman/aerial/pkg/cardwire",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/progresscard"],
+    deps = [
+        "//pkg/agent",
+        "//pkg/progresscard",
+        "//pkg/pubsub",
+    ],
 )
 
 go_test(
     name = "cardwire_test",
-    srcs = ["cards_test.go"],
+    srcs = [
+        "cards_test.go",
+        "poke_test.go",
+    ],
     embed = [":cardwire"],
+    deps = [
+        "//pkg/pubsub",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

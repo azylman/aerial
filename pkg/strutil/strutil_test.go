@@ -1,6 +1,10 @@
 package strutil
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestFirstNonEmpty(t *testing.T) {
 	t.Parallel()
@@ -21,9 +25,7 @@ func TestFirstNonEmpty(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FirstNonEmpty(tc.vals...); got != tc.want {
-				t.Errorf("FirstNonEmpty(%q) = %q, want %q", tc.vals, got, tc.want)
-			}
+			assert.Equal(t, tc.want, FirstNonEmpty(tc.vals...), "FirstNonEmpty(%q)", tc.vals)
 		})
 	}
 }
@@ -49,9 +51,7 @@ func TestTruncateRunes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TruncateRunes(tc.s, tc.maxRunes); got != tc.want {
-				t.Errorf("TruncateRunes(%q, %d) = %q, want %q", tc.s, tc.maxRunes, got, tc.want)
-			}
+			assert.Equal(t, tc.want, TruncateRunes(tc.s, tc.maxRunes), "TruncateRunes(%q, %d)", tc.s, tc.maxRunes)
 		})
 	}
 }

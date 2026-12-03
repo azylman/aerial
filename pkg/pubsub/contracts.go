@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/strutil"
 )
@@ -121,7 +122,7 @@ type HealthChecker interface {
 // EnsureCoreStreams ensures the four core streams exist with their specified topologies.
 func EnsureCoreStreams(ctx context.Context, bus Bus) error {
 	if bus == nil {
-		return errors.New("pubsub: bus is nil")
+		return oops.In(errDomain).New("pubsub: bus is nil")
 	}
 	return bus.EnsureCoreStreams(ctx)
 }

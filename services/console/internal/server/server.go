@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"log/slog"
@@ -21,11 +20,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/console/internal/config"
 )
+
+// errDomain is the oops domain for errors raised by this package.
+const errDomain = "console.server"
 
 type (
 	ServiceStatus               = config.ServiceStatus
@@ -302,7 +306,7 @@ func fetchActiveTasksFromBrain(ctx context.Context, brainURL string, agent ...st
 	defer drainAndClose(resp.Body, "brain tasks response body")
 
 	if resp.StatusCode != http.StatusOK {
-		return []ActiveTaskStatus{}, fmt.Errorf("brain returned HTTP %d", resp.StatusCode)
+		return []ActiveTaskStatus{}, oops.In(errDomain).Errorf("brain returned HTTP %d", resp.StatusCode)
 	}
 
 	var apiResp BrainTasksAPIResponse
@@ -633,7 +637,7 @@ func RunConsoleServer(ctx context.Context, cfg ConsoleConfig) error {
 
 	assetReg, err := NewAssetRegistry(os.DirFS(staticDir))
 	if err != nil {
-		return fmt.Errorf("failed to initialize asset registry: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to initialize asset registry")
 	}
 
 	sighupCh := make(chan os.Signal, 1)
@@ -692,6 +696,6 @@ func RunConsoleServer(ctx context.Context, cfg ConsoleConfig) error {
 		defer shutdownCancel()
 		return srv.Shutdown(shutdownCtx)
 	case err := <-serverErr:
-		return fmt.Errorf("server fatal error: %w", err)
+		return oops.In(errDomain).Wrapf(err, "server fatal error")
 	}
 }

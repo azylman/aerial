@@ -1,8 +1,11 @@
-package cards
+package cardwire
 
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 )
@@ -15,12 +18,8 @@ func TestCardSyncPoke_JSONWireFormat(t *testing.T) {
 	}
 	wantJSON := `{"card_key":"build:b-1","agent":"aerial","channel_id":"ch-1","build_id":"b-1","legacy_message_id":"m-1","source":"vanadis"}`
 	b, err := json.Marshal(poke)
-	if err != nil {
-		t.Fatalf("Marshal(CardSyncPoke): %v", err)
-	}
-	if string(b) != wantJSON {
-		t.Errorf("CardSyncPoke wire JSON mismatch:\ngot:  %s\nwant: %s", string(b), wantJSON)
-	}
+	require.NoError(t, err)
+	assert.JSONEq(t, wantJSON, string(b))
 }
 
 func TestCardSyncSubject(t *testing.T) {
@@ -70,15 +69,9 @@ func TestCardSyncSubject(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CardSyncSubject(tc.agentName, tc.cardKey)
-			if got != tc.wantSubj {
-				t.Errorf("CardSyncSubject(%q, %q) = %q, want %q", tc.agentName, tc.cardKey, got, tc.wantSubj)
-			}
-			if gotWildcard := CardSyncWildcard(tc.agentName); gotWildcard != tc.wantWildcard {
-				t.Errorf("CardSyncWildcard(%q) = %q, want %q", tc.agentName, gotWildcard, tc.wantWildcard)
-			}
-			if gotSpan := pubsub.SpanSubject(got); gotSpan != tc.wantSpan {
-				t.Errorf("SpanSubject(%q) = %q, want %q", got, gotSpan, tc.wantSpan)
-			}
+			assert.Equal(t, tc.wantSubj, got)
+			assert.Equal(t, tc.wantWildcard, CardSyncWildcard(tc.agentName))
+			assert.Equal(t, tc.wantSpan, pubsub.SpanSubject(got))
 		})
 	}
 }
