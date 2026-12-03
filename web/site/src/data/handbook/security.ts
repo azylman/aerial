@@ -5,38 +5,34 @@ export const SECURITY_CATEGORY: HandbookCategory = {
   number: 4,
   title: 'Security & Guardrails',
   summary:
-    'Read-only mounts, fail-closed GitHub push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
+    'Protected repository mounts, loopback GitHub push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
   pages: [
     {
       id: 'read-only-workspaces',
       title: 'Read-Only Mounts & Scratch Workspaces',
       summary:
-        'Enforce immutable mounted repositories and isolate all agent edits inside ephemeral scratch clones.',
+        'Protect live synced repositories under `/share/` and isolate all agent edits inside ephemeral scratch clones.',
       sections: [
         {
-          id: 'kernel-ro-mounts',
-          title: 'Kernel-Enforced Read-Only Mounts',
-          lead: 'Kubernetes mounts live repository directories as read-only volumes inside the execution pod.',
+          id: 'shared-repo-protection',
+          title: 'Protected Shared Repository Mounts',
+          lead: 'Background git-sync containers mirror live repositories into `/share/` while pre-tool hooks block direct edits.',
           paragraphs: [
-            'The cluster mounts `/share/aerial` and `/share/aerial-config` with `readOnly: true` in the pod manifest. A background git-sync container updates these directories from the remote default branch.',
-            'The Linux kernel enforces this read-only boundary on every process inside the container. Any direct file write or local git mutation under `/share/` fails immediately with `EROFS: Read-only file system`.',
+            'The execution pod mounts the shared `share` volume at `/share`. Dedicated `git-sync` init containers mirror the core repository to `/share/aerial` and the configuration repository to `/share/aerial-config` from the remote default branch.',
+            'To protect these synced trees from accidental mutation, `hook-guard share` intercepts file-write and shell commands targeting `/share/` and denies them before execution. Agents treat `/share/` as read-only reference trees and never edit files there.',
           ],
           bullets: [
-            'Mount `/share/aerial` and `/share/aerial-config` with `readOnly: true` in every agent container.',
-            'Block direct commits, rebases, and file edits inside the live mounted directories.',
-            'Rely on the kernel boundary even if a shell command bypasses higher-level hooks.',
+            'Mount the shared `share` volume at `/share` in the execution pod.',
+            'Use `git-sync` containers to keep `/share/aerial` and `/share/aerial-config` synchronized with `main`.',
+            'Enforce write protection on `/share/` through the `hook-guard share` pre-tool hook.',
           ],
           codeSnippets: [
             {
               language: 'yaml',
-              caption: 'Read-only repository volume mounts in the execution pod spec',
+              caption: 'Shared repository volume mount in the execution pod spec',
               code: `volumeMounts:
-  - name: aerial-repo
-    mountPath: /share/aerial
-    readOnly: true
-  - name: aerial-config-repo
-    mountPath: /share/aerial-config
-    readOnly: true`,
+  - mountPath: /share
+    name: share`,
             },
           ],
         },
@@ -111,22 +107,22 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           ],
         },
         {
-          id: 'fail-closed-push-scan',
-          title: 'Fail-Closed Outbound Secret Scanning',
-          lead: 'The proxy inspects every outbound git packfile and API write body before forwarding traffic.',
+          id: 'outbound-push-scan',
+          title: 'Outbound Git Push and API Scanning',
+          lead: 'The proxy inspects outbound git packfiles and API write bodies before forwarding traffic.',
           paragraphs: [
-            'When an agent pushes commits, `GitHandler` scans the outbound packfile with `scanGitPush` for registered secret values and credential patterns. When an agent writes to the GitHub API, `APIHandler` scans the request body with `scanAPIWrite`.',
-            'If a scan detects a secret or encounters a scanner error, the proxy fails closed and rejects the request. No unverified payload reaches `https://github.com` or `https://api.github.com`.',
+            'When an agent pushes commits, `GitHandler` scans the outbound packfile with `scanGitPush` against the registered secret pool in memory. When an agent writes to the GitHub API, `APIHandler` scans the request body with `scanAPIWrite`.',
+            'Registered-value matching depends on the active secret pool loaded in memory, and the proxy returns HTTP 503 only when the GitHub PAT is not configured. Regex credential pattern rules apply only to public-repository pushes and writes; non-repository API paths such as GraphQL use registered-value matching only.',
           ],
           bullets: [
-            'Scan every outbound git push packfile before forwarding bytes to GitHub.',
-            'Scan every outbound GitHub REST API write payload for leaked tokens.',
-            'Reject the request immediately if a secret matches or if the secret pool fails to load.',
+            'Scan every outbound git push packfile against registered secret values before forwarding to GitHub.',
+            'Apply credential regex pattern rules on pushes and API writes targeting public repositories.',
+            'Reject any matched outbound payload before it reaches `https://github.com` or `https://api.github.com`.',
           ],
           callout: {
-            type: 'warning',
-            title: 'Fail-Closed Enforcement',
-            text: 'If the proxy cannot load the active secret pool, it blocks outbound writes with HTTP 503 instead of passing traffic unscanned.',
+            type: 'note',
+            title: 'Public Repository Pattern Rules',
+            text: 'Registered secret values are checked across all repository pushes and API writes, while regex credential pattern rules activate specifically for public repositories.',
           },
         },
         {
@@ -238,16 +234,16 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           id: 'compiled-hook-guard',
           title: 'Compiled Go Pre-Tool Interception',
-          lead: 'The `hook-guard` binary inspects tool calls before execution and blocks unsafe actions.',
+          lead: 'The `hook-guard` binary inspects tool calls before execution and returns a JSON decision.',
           paragraphs: [
             'The execution engine registers `hook-guard` in `scripts/hooks/hooks.json` for `PreInvocation`, `PreToolUse`, and `PostToolUse` events. Because `hook-guard` is a compiled Go binary, it evaluates rules in milliseconds with zero shell-script overhead.',
-            'Each guard mode targets a specific operational risk. The hook exits non-zero to deny a tool call and returns a clear reason to the agent.',
+            'To deny a tool call, `hook-guard` exits with status `0` and writes a JSON deny decision to stdout. Unexpected internal errors fail open by printing an allow decision and exiting with status `1`.',
           ],
           bullets: [
             'Run `hook-guard share` to block file writes targeting `/share/` mounts.',
             'Run `hook-guard schedule` to block ephemeral CLI timers in favor of the persistent scheduler.',
             'Run `hook-guard search` to block unbounded recursive scans across large directories.',
-            'Run `hook-guard commit` to enforce safe commit and submission boundaries.',
+            'Run `hook-guard commit` to scan outbound MCP tool arguments for leaked secrets.',
           ],
           codeSnippets: [
             {
@@ -288,15 +284,15 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         },
         {
           id: 'discord-admin-rbac',
-          title: 'Discord Admin RBAC Enforcement',
+          title: 'Discord Admin RBAC Policy',
           lead: 'The ingress layer resolves every Discord sender against the `admin_users` allowlist.',
           paragraphs: [
-            'Every inbound Discord message carries an `is_admin` boolean flag resolved from `admin_users` in `config.yaml`. Standard users can hold conversations and run read-only queries.',
-            'Only verified administrators with `is_admin: true` can modify repositories, alter persistent schedules, or change cluster infrastructure. Non-admin requests for privileged actions fail immediately.',
+            'The ingress layer resolves each Discord sender against `admin_users` in `config.yaml` and injects an `is_admin` boolean flag into the turn prompt. Standard users can hold conversations and run read-only queries.',
+            'System security rules in `rules/discord/05-security.md` instruct the agent to reject repository, schedule, and infrastructure mutations whenever `is_admin` is `false`. Pair this policy boundary with scoped Kubernetes RBAC for defense in depth.',
           ],
           bullets: [
             'Add trusted operator Discord user IDs to `admin_users` in `config.yaml`.',
-            'Reject infrastructure, configuration, and schedule mutations when `is_admin` is `false`.',
+            'Verify that `is_admin` is `true` before approving privileged configuration or infrastructure actions.',
             'Audit `admin_users` whenever household or team membership changes.',
           ],
           codeSnippets: [
