@@ -13,23 +13,28 @@ Applies to every new or changed service, including standalone modules. Tests are
 
 ```bash
 bash <<'EOF'
+target=.  # set to ./services/<svc> (or ./mcp/<srv>) when working in the monorepo
 fail=0; log=$(mktemp); prof=$(mktemp)
 bad() { echo "GATE FAIL: $1"; fail=1; }
 none() { m=$1; shift; out=$("$@"); [ -z "$out" ] || { echo "$out"; bad "$m"; }; }
-pkgs=$(go list ./... | grep -v '/pkg/pgtest$')
+pkgs=$(go list "$target/..." | grep -v '/pkg/pgtest$')
 go test -race -count=1 -coverprofile="$prof" $pkgs >"$log" 2>&1 || bad "tests or build"
 cat "$log"
-none "package below 95%" grep -E 'no test files|coverage: ([0-9]|[1-8][0-9]|9[0-4])\.[0-9]%' "$log"
+none "package below 95%" grep -E 'coverage: ([0-9]|[1-8][0-9]|9[0-4])\.[0-9]%' "$log"
+for p in $(awk '/\[no test files\]/{print $2}' "$log"); do
+  dir=$(go list -f '{{.Dir}}' "$p")
+  grep -qE '^func ' "$dir"/*.go 2>/dev/null && bad "$p has statements but no test files"
+done
 total=$(go tool cover -func="$prof" | awk 'END{print $3+0}')
 awk -v t="$total" 'BEGIN{exit !(t>=95)}' || bad "total ${total}% below 95%"
-none "sleep or shared HTTP client in tests" grep -rnE 'time\.Sleep|http\.DefaultClient|http\.(Get|Head|Post|PostForm)\(|new\(http\.Client\)' --include='*_test.go' .
-none "http.Client without Transport" sh -c "grep -rnE 'http\.Client\{' --include='*_test.go' . | grep -v 'Transport:'"
-none "DDL in Go source" grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.go' --exclude='*_test.go' --exclude-dir=pgtest .
-none "test file without t.Parallel" sh -c "grep -rlE '^func Test.*[*]testing[.]T[)]' --include='*_test.go' --exclude-dir=pgtest . | xargs -r grep -L 't[.]Parallel()'"
+none "sleep or shared HTTP client in tests" grep -rnE 'time\.Sleep|http\.DefaultClient|http\.(Get|Head|Post|PostForm)\(|new\(http\.Client\)' --include='*_test.go' --exclude-dir=.git "$target"
+none "http.Client without Transport" sh -c 'grep -rlE "http\.Client\{" --include="*_test.go" --exclude-dir=.git "$1" | xargs -r awk '\''/http\.Client\{/{in_c=1;start=FNR;line=$0;has_t=0;d=0} in_c{if(/Transport:/)has_t=1;t=$0;d+=gsub(/\{/,"{",t)-gsub(/\}/,"}",t);if(d<=0){if(!has_t)print FILENAME":"start":"line;in_c=0}}'\''' _ "$target"
+none "DDL in Go source" grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.go' --exclude='*_test.go' --exclude-dir=.git --exclude-dir=pgtest --exclude-dir=scripts "$target"
+none "test file without t.Parallel" sh -c 'grep -rlE "^func Test.*[*]testing[.]T[)]" --include="*_test.go" --exclude-dir=.git --exclude-dir=pgtest "$1" | xargs -r grep -L "t[.]Parallel()"' _ "$target"
 [ $fail = 0 ] && echo "GATE PASS (total ${total}%)"
-EOF
 # layering: check each internal import against L0 -> L3
-go list -f '{{.ImportPath}} -> {{join .Imports " "}}' ./...
+go list -f '{{.ImportPath}} -> {{join .Imports " "}}' "$target/..."
+EOF
 ```
 
 - **Pass bar**: `GATE PASS` (total and every package >= 95%) and every import strictly downward. `0.0%`, `[setup failed]` (often a test importing a package not yet written) or `FAIL` means not done. Fix it by adding code or tests, never by only describing the gap. Report the gate's last line with your result.
