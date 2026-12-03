@@ -2,8 +2,11 @@ package cards
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/bwmarrin/discordgo"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 )
@@ -244,5 +247,111 @@ func TestSQLStore_UpsertCardPruneMissingSteps(t *testing.T) {
 	}
 	if len(gotEmpty.Steps) != 0 {
 		t.Fatalf("len(Steps) = %d, want 0 after empty prune", len(gotEmpty.Steps))
+	}
+}
+
+func TestSQLStore_FailedStepPreservesErrorAndRenders(t *testing.T) {
+	t.Parallel()
+	store := newTestCardStore(t)
+	ctx := context.Background()
+
+	_, err := store.UpsertCard(ctx, "build:fail-err-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Build",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageInProgress,
+				Label:     "Chunk 1",
+				ProseLine: "Running tests",
+				ToolLine:  "⚡ Executing `go test`...",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard in_progress: %v", err)
+	}
+
+	// Transitioning to failed preserves incoming error prose_line and clears tool_line.
+	_, err = store.UpsertCard(ctx, "build:fail-err-1", cardwire.UpsertCardRequest{
+		Agent:     "aerial",
+		ChannelID: "ch-1",
+		Header:    "### Build",
+		Steps: []cardwire.UpsertCardStep{
+			{
+				StepKey:   "chunk:c1",
+				Position:  1000,
+				Stage:     cardwire.CardStageFailed,
+				Label:     "Chunk 1",
+				ProseLine: "Chunk 1 failed: ci_remediation_cap_reached",
+				ToolLine:  "stale tool should be cleared",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpsertCard failed: %v", err)
+	}
+
+	// Late PATCH on terminal failed row must not overwrite error prose_line or tool_line.
+	lateProse := "Late prose update"
+	lateTool := "⚡ Late tool..."
+	if _, err = store.PatchStep(ctx, "build:fail-err-1", "chunk:c1", cardwire.PatchCardStepRequest{
+		ProseLine: &lateProse,
+		ToolLine:  &lateTool,
+	}); err != nil {
+		t.Fatalf("PatchStep after failed: %v", err)
+	}
+
+	got, err := store.GetCardWithSteps(ctx, "build:fail-err-1")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps after failed: %v", err)
+	}
+	if len(got.Steps) != 1 {
+		t.Fatalf("expected 1 step, got %d", len(got.Steps))
+	}
+	if got.Steps[0].ProseLine != "Chunk 1 failed: ci_remediation_cap_reached" || got.Steps[0].ToolLine != "" {
+		t.Fatalf("failed step lines = (%q, %q), want error prose and empty tool", got.Steps[0].ProseLine, got.Steps[0].ToolLine)
+	}
+
+	// RenderBundle must include the failed step's error as a -# subline.
+	comps := RenderBundle(got, time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC))
+	var texts []string
+	var collect func([]discordgo.MessageComponent)
+	collect = func(cs []discordgo.MessageComponent) {
+		for _, c := range cs {
+			switch v := c.(type) {
+			case *discordgo.TextDisplay:
+				texts = append(texts, v.Content)
+			case *discordgo.Section:
+				collect(v.Components)
+			case *discordgo.Container:
+				collect(v.Components)
+			}
+		}
+	}
+	collect(comps)
+	joined := strings.Join(texts, "\n")
+	if !strings.Contains(joined, "-# Chunk 1 failed: ci_remediation_cap_reached") {
+		t.Fatalf("rendered bundle missing failed chunk error subline:\n%s", joined)
+	}
+
+	// Transitioning a failed step with empty prose_line clears any prior error line.
+	_, err = store.UpsertStep(ctx, "build:fail-err-1", "chunk:c1", cardwire.UpsertCardStepRequest{
+		Position:  1000,
+		Stage:     cardwire.CardStageFailed,
+		Label:     "Chunk 1",
+		ProseLine: "",
+	})
+	if err != nil {
+		t.Fatalf("UpsertStep failed empty: %v", err)
+	}
+	gotCleared, err := store.GetCardWithSteps(ctx, "build:fail-err-1")
+	if err != nil {
+		t.Fatalf("GetCardWithSteps after empty failed: %v", err)
+	}
+	if gotCleared.Steps[0].ProseLine != "" || gotCleared.Steps[0].ToolLine != "" {
+		t.Fatalf("empty failed step lines = (%q, %q), want both empty", gotCleared.Steps[0].ProseLine, gotCleared.Steps[0].ToolLine)
 	}
 }

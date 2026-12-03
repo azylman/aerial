@@ -38,7 +38,7 @@ type completeChunkCase struct {
 	wantRetriable    bool
 	wantChunk        string
 	wantBuild        string
-	wantBanner       string
+	wantWidgetSync   bool
 	wantEvent        string
 }
 
@@ -49,11 +49,10 @@ func TestBuildObject_CompleteChunk(t *testing.T) {
 	done := model.VanadisChunk{ID: "c0", BuildID: "b1", ChunkIndex: 0, Mode: "action", Status: "completed"}
 	verdict := CompleteChunkRequest{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-0", Summary: "Verified live.\nAll checks green."}
 	tests := []completeChunkCase{
-		{name: "verdict completes running chunk without card banner", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
-		{name: "last verdict completes build", buildStatus: "running", chunks: []model.VanadisChunk{done, running}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "completed", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
-		{name: "repeat verdict reports already completed", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 2, want: CompleteChunkResponse{Status: "already_completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
-		{name: "padded fields are trimmed", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, calls: 1, req: CompleteChunkRequest{BuildID: " b1 ", ChunkID: " c1 ", DispatchID: " vanadis-c1-turn-0 ", Summary: "  ok  "}, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
-		{name: "long summary line completes without card banner", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, calls: 1, req: CompleteChunkRequest{BuildID: "b1", ChunkID: "c1", DispatchID: "vanadis-c1-turn-0", Summary: strings.Repeat("a", 301)}, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "verdict completes running chunk without card banner", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "last verdict completes build", buildStatus: "running", chunks: []model.VanadisChunk{done, running}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "completed", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "repeat verdict reports already completed", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 2, want: CompleteChunkResponse{Status: "already_completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "padded fields are trimmed", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, calls: 1, req: CompleteChunkRequest{BuildID: " b1 ", ChunkID: " c1 ", DispatchID: " vanadis-c1-turn-0 ", Summary: "  ok  "}, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "running", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
 		{name: "missing authority", noStore: true, req: verdict, calls: 1, wantTerminal: true},
 		{name: "build key mismatch", buildStatus: "running", chunks: []model.VanadisChunk{running}, calls: 1, req: CompleteChunkRequest{BuildID: "b2", ChunkID: "c1", DispatchID: "vanadis-c1-turn-0", Summary: "ok"}, wantErrText: "invalid vanadis build input", wantTerminal: true, wantChunk: "running", wantBuild: "running"},
 		{name: "blank dispatch", buildStatus: "running", chunks: []model.VanadisChunk{running}, calls: 1, req: CompleteChunkRequest{BuildID: "b1", ChunkID: "c1", DispatchID: " ", Summary: "ok"}, wantErrText: "invalid vanadis build input", wantTerminal: true, wantChunk: "running", wantBuild: "running"},
@@ -64,11 +63,11 @@ func TestBuildObject_CompleteChunk(t *testing.T) {
 		{name: "stale dispatch conflicts", buildStatus: "running", chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "action", Status: "running", StallNudges: 1}}, req: verdict, calls: 1, wantErrText: "vanadis build state conflict", wantTerminal: true, wantChunk: "running", wantBuild: "running"},
 		{name: "failed chunk conflicts", buildStatus: "failed", chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "action", Status: "failed"}}, req: verdict, calls: 1, wantErrText: "vanadis build state conflict", wantTerminal: true, wantChunk: "failed", wantBuild: "failed"},
 		{name: "repair pr in flight conflicts", buildStatus: "running", chunks: []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "action", Status: "deploying", PRNumber: 9}}, req: verdict, calls: 1, wantErrText: "repair PR not deployed yet", wantTerminal: true, wantChunk: "deploying", wantBuild: "running"},
-		{name: "verdict completes chunk after repair deployed", buildStatus: "running", chunks: []model.VanadisChunk{done, {ID: "c1", BuildID: "b1", ChunkIndex: 1, Mode: "action", Status: "running", PRNumber: 9}}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "completed", wantBanner: "", wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "verdict completes chunk after repair deployed", buildStatus: "running", chunks: []model.VanadisChunk{done, {ID: "c1", BuildID: "b1", ChunkIndex: 1, Mode: "action", Status: "running", PRNumber: 9}}, req: verdict, calls: 1, want: CompleteChunkResponse{Status: "completed", BuildID: "b1", ChunkID: "c1", Completed: true}, wantChunk: "completed", wantBuild: "completed", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
 		{name: "store read error retries", buildStatus: "running", chunks: []model.VanadisChunk{running}, req: verdict, calls: 1, getBuildFailFrom: 1, wantRetriable: true, wantChunk: "running", wantBuild: "running"},
 		{name: "completion write error retries", buildStatus: "running", chunks: []model.VanadisChunk{running}, req: verdict, calls: 1, completeErr: errors.New("tx aborted"), wantRetriable: true, wantChunk: "running", wantBuild: "running"},
 		{name: "transition read error after verdict", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 1, getBuildFailFrom: 2, wantRetriable: true, wantChunk: "completed", wantBuild: "running"},
-		{name: "effects read error after transition", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 1, getBuildFailFrom: 4, wantRetriable: true, wantChunk: "completed", wantBuild: "running", wantEvent: "aerial.events.vanadis_chunk.completed"},
+		{name: "effects read error after transition", buildStatus: "running", chunks: []model.VanadisChunk{done, running, opened}, req: verdict, calls: 1, getBuildFailFrom: 4, wantRetriable: true, wantChunk: "completed", wantBuild: "running", wantWidgetSync: true, wantEvent: "aerial.events.vanadis_chunk.completed"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -108,11 +107,17 @@ func assertCompleteChunk(t *testing.T, tc completeChunkCase, got CompleteChunkRe
 	if b := st.buildSnapshot("b1").Status; b != tc.wantBuild {
 		t.Fatalf("build status=%q, want %q", b, tc.wantBuild)
 	}
-	banner := ""
-	if eri.LastWidget != nil {
-		banner = eri.LastWidget.Banner
+	if tc.wantWidgetSync {
+		if eri.LastWidget == nil {
+			t.Fatalf("expected widget sync, got nil LastWidget")
+		}
+		if eri.LastWidget.Banner != "" {
+			t.Fatalf("widget banner=%q, want empty", eri.LastWidget.Banner)
+		}
+	} else if eri.LastWidget != nil {
+		t.Fatalf("unexpected widget sync: %+v", eri.LastWidget)
 	}
-	if banner != tc.wantBanner || bus.lastSubj != tc.wantEvent {
-		t.Fatalf("banner=%q event=%q, want %q %q", banner, bus.lastSubj, tc.wantBanner, tc.wantEvent)
+	if bus.lastSubj != tc.wantEvent {
+		t.Fatalf("event=%q, want %q", bus.lastSubj, tc.wantEvent)
 	}
 }

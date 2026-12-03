@@ -28,11 +28,12 @@ var widgetTestNow = time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 var widgetTestStarted = widgetTestNow.Add(-10 * time.Minute)
 
 var buildStatusWidgetCases = []struct {
-	name          string
-	req           ericlient.StatusWidgetRequest
-	expectBanner  bool
-	expectSummary string
-	expectTextSub string
+	name           string
+	req            ericlient.StatusWidgetRequest
+	expectBanner   bool
+	expectSummary  string
+	expectTextSub  string
+	forbidTextSubs []string
 	// wantComponents and wantRunes pin exact totals when non-zero; otherwise
 	// the card must only stay within Discord's 40-component and 4000-rune limits.
 	wantComponents int
@@ -68,8 +69,9 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c3", Title: "Cancelled step", Status: "cancelled", ActiveStep: "cancelled subline suppressed"},
 			},
 		},
-		expectBanner:  false,
-		expectTextSub: "-# CI check failed: go test timeout",
+		expectBanner:   false,
+		expectTextSub:  "-# CI check failed: go test timeout",
+		forbidTextSubs: []string{"should be suppressed", "cancelled subline suppressed"},
 	},
 	{
 		name: "multi-chunk completed build without banner",
@@ -229,6 +231,9 @@ func TestBuildStatusWidgetComponentsTable(t *testing.T) {
 			}
 			if tc.expectTextSub != "" {
 				assert.Contains(t, fullText, tc.expectTextSub)
+			}
+			for _, forbidden := range tc.forbidTextSubs {
+				assert.NotContains(t, fullText, forbidden)
 			}
 
 			gotComponents, gotRunes := countTestComponents(comps)
