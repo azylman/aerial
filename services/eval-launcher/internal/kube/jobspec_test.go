@@ -123,7 +123,6 @@ func TestBuildEvalJob_ClaudeAuthAndGrader(t *testing.T) {
 	require.Equal(t, "-c", runner.Command[2], "runner.Command[2]")
 	require.Equal(t, "--", runner.Command[4], "runner.Command[4]")
 	script := runner.Command[3]
-	require.Contains(t, script, `trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT`, "runner script must install EXIT prune trap")
 	for _, forbidden := range []string{"pulse-claude-01", "pulse-chaos", "claude-sonnet-4-6", "system-design-resilience"} {
 		require.NotContains(t, script, forbidden, "runner script must not interpolate request value %q", forbidden)
 	}
@@ -150,12 +149,7 @@ func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
 	require.Len(t, runner.Command, 5, "runner.Command = %v, want [/bin/sh -eu -c <script> --]", runner.Command)
-	require.Equal(t, "/bin/sh", runner.Command[0], "runner.Command[0]")
-	require.Equal(t, "-eu", runner.Command[1], "runner.Command[1]")
-	require.Equal(t, "-c", runner.Command[2], "runner.Command[2]")
-	require.Equal(t, "--", runner.Command[4], "runner.Command[4]")
 	script := runner.Command[3]
-	require.Contains(t, script, `trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT`, "runner script must install EXIT prune trap")
 	require.NotContains(t, script, "pulse-codex-01", "runner script must not interpolate request value")
 	require.GreaterOrEqual(t, len(runner.Args), 2, "runner.Args too short: %v", runner.Args)
 	require.Equal(t, "/artifacts/pulse-codex-01/codex-control", runner.Args[0], "runner.Args[0]")

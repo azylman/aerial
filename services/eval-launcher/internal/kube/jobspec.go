@@ -279,15 +279,21 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 	}
 
 	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
+	const runnerShellHeader = `child=""; interrupted=0; ` +
+		`on_sig() { interrupted=1; if [ -n "$child" ]; then kill -"$1" "$child" 2>/dev/null || true; fi; }; ` +
+		`run_child() { [ "$interrupted" -eq 0 ] || return 143; "$@" & child="$!"; while ! wait "$child"; do rc=$?; if kill -0 "$child" 2>/dev/null; then continue; fi; child=""; return "$rc"; done; child=""; [ "$interrupted" -eq 0 ] || return 143; return 0; }; ` +
+		`trap 'on_sig TERM' TERM; trap 'on_sig INT' INT; ` +
+		`trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; `
+
 	if req.Grader == "" {
-		script := `out_dir="$1"; shift 1; trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; /usr/local/bin/eval-runner "$@"`
+		script := `out_dir="$1"; shift 1; ` + runnerShellHeader + `run_child /usr/local/bin/eval-runner "$@"`
 		args := make([]string, 0, len(evalArgs)+1)
 		args = append(args, outDir)
 		args = append(args, evalArgs...)
 		return shCommand(script), args
 	}
 
-	script := `out_dir="$1"; grader="$2"; shift 2; trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
+	script := `out_dir="$1"; grader="$2"; shift 2; ` + runnerShellHeader + `run_child /usr/local/bin/eval-runner "$@"; run_child "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
 	args := make([]string, 0, len(evalArgs)+2)
 	args = append(args, outDir, req.Grader)
 	args = append(args, evalArgs...)
