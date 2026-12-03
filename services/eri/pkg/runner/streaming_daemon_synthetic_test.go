@@ -2,10 +2,12 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"io"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStreamingDaemon_Claude_SyntheticReplies(t *testing.T) {
@@ -64,12 +66,9 @@ func TestStreamingDaemon_Claude_SyntheticReplies(t *testing.T) {
 			waitAndAssertSinkResult(t, tc.name, sink, tc.wantResp, "", tc.wantErrSubstr)
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
-			if gotQuota := sink.err != nil && IsQuotaPause(sink.err.Error(), ""); gotQuota != tc.wantQuota {
-				t.Errorf("IsQuotaPause(%v) = %v, want %v", sink.err, gotQuota, tc.wantQuota)
-			}
-			if sink.err != nil && IsCapacityBlip(sink.err.Error(), "") {
-				t.Errorf("IsCapacityBlip(%v) = true, want false", sink.err)
-			}
+			gotQuota := sink.err != nil && IsQuotaPause(sink.err.Error(), "")
+			assert.Equal(t, tc.wantQuota, gotQuota, "IsQuotaPause(%v)", sink.err)
+			assert.False(t, sink.err != nil && IsCapacityBlip(sink.err.Error(), ""), "IsCapacityBlip(%v)", sink.err)
 		})
 	}
 }
@@ -94,12 +93,9 @@ func TestStreamingDaemon_TranscriptRescue_Cancellation(t *testing.T) {
 			}
 			entered, proceed := make(chan struct{}), make(chan struct{})
 			d := &StreamingDaemon{sessionID: "session", cfg: DaemonConfig{TranscriptRescuer: func(scanCtx context.Context, _ string, _ time.Time) string {
-				if scanCtx.Value(contextKey{}) != "parent" {
-					t.Error("parent value lost")
-				}
-				if deadline, ok := scanCtx.Deadline(); !ok || deadline.IsZero() {
-					t.Error("parent deadline lost")
-				}
+				assert.Equal(t, "parent", scanCtx.Value(contextKey{}), "parent value lost")
+				deadline, ok := scanCtx.Deadline()
+				assert.True(t, ok && !deadline.IsZero(), "parent deadline lost")
 				close(entered)
 				<-proceed
 				return "A substantive recovered answer."
@@ -114,14 +110,10 @@ func TestStreamingDaemon_TranscriptRescue_Cancellation(t *testing.T) {
 				}
 				close(proceed)
 			}
-			if got := <-done; got != tc.want {
-				t.Fatalf("EOF rescue = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, <-done, "EOF rescue")
 			// The result path must enforce the same cancellation boundary.
 			if tc.preCancel {
-				if d.tryRescueTurnOnResult(turn, nil, "", "") {
-					t.Fatal("result rescued canceled turn")
-				}
+				require.False(t, d.tryRescueTurnOnResult(turn, nil, "", ""), "result rescued canceled turn")
 			}
 		})
 	}
@@ -154,16 +146,10 @@ func TestStreamingDaemon_StartupBudgetDuringHandshake(t *testing.T) {
 		return inW, &cancelOnRead{ReadCloser: outR, cancel: cancel}, nil, handle, nil
 	}}
 	_, err := StartStreamingDaemon(lifetime, startup, DaemonConfig{Timeout: time.Hour}, spawner)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("startup error = %v", err)
-	}
+	require.ErrorIs(t, err, context.Canceled, "startup error")
 	handle.mu.Lock()
 	killed := handle.killed
 	handle.mu.Unlock()
-	if !killed {
-		t.Fatal("incomplete startup process was not terminated")
-	}
-	if lifetime.Err() != nil {
-		t.Fatal("startup cancellation reached process lifetime")
-	}
+	require.True(t, killed, "incomplete startup process was not terminated")
+	require.NoError(t, lifetime.Err(), "startup cancellation reached process lifetime")
 }

@@ -2,6 +2,9 @@ package runner
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type interchangeableDrainCase struct {
@@ -21,9 +24,7 @@ func runInterchangeableDrainCase(t *testing.T, tc interchangeableDrainCase) {
 	defer pool.Close()
 
 	pool.BeginDrain()
-	if pool.Draining() != tc.wantDraining {
-		t.Errorf("Draining() = %v, want %v", pool.Draining(), tc.wantDraining)
-	}
+	assert.Equal(t, tc.wantDraining, pool.Draining(), "Draining()")
 }
 
 func TestInterchangeablePool_BeginDrain_Suite(t *testing.T) {
@@ -62,23 +63,15 @@ func runDynamicDrainCase(t *testing.T, tc dynamicDrainCase) {
 	defer pool.Close()
 
 	pool.BeginDrain()
-	if !pool.Draining() {
-		t.Fatalf("expected wrapper to report draining after BeginDrain")
-	}
-	if initial.Draining() != tc.wantActiveDrained {
-		t.Errorf("active pool Draining() = %v, want %v", initial.Draining(), tc.wantActiveDrained)
-	}
+	require.True(t, pool.Draining(), "expected wrapper to report draining after BeginDrain")
+	assert.Equal(t, tc.wantActiveDrained, initial.Draining(), "active pool Draining()")
 
 	pool.MarkDirty()
 	if tc.wantNewDrained {
 		active, err := pool.activePool()
-		if err != nil {
-			t.Fatalf("activePool failed: %v", err)
-		}
+		require.NoError(t, err, "activePool failed")
 		d, ok := active.(interface{ Draining() bool })
-		if !ok || !d.Draining() {
-			t.Errorf("expected adopted candidate pool to be draining")
-		}
+		assert.True(t, ok && d.Draining(), "expected adopted candidate pool to be draining")
 	}
 }
 

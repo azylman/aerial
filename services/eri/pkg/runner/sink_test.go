@@ -3,9 +3,11 @@ package runner
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func (s *BufferingTurnSink) AccumulatedText() string {
@@ -25,48 +27,43 @@ func TestThrowawayTurnSink(t *testing.T) {
 	s.OnResult(&TurnResult{Response: "res"})
 	s.OnResult(&TurnResult{Response: "dup"})
 	s.OnError(errors.New("ign"))
-	if res, err := s.ResultContext(context.Background()); err != nil || res != "res" {
-		t.Fatalf("Result = (%q, %v)", res, err)
-	}
+	res, err := s.ResultContext(context.Background())
+	require.NoError(t, err, "Result")
+	require.Equal(t, "res", res, "Result")
 
 	sNil := NewThrowawayTurnSink()
 	sNil.OnResult(nil)
-	if res, err := sNil.ResultContext(context.Background()); err != nil || res != "" {
-		t.Fatalf("nil TurnResult = (%q, %v)", res, err)
-	}
+	res, err = sNil.ResultContext(context.Background())
+	require.NoError(t, err, "nil TurnResult")
+	require.Empty(t, res, "nil TurnResult")
 
 	sErr, expErr := NewThrowawayTurnSink(), errors.New("boom")
 	sErr.OnError(expErr)
 	sErr.OnError(errors.New("dup"))
 	sErr.OnResult(&TurnResult{Response: "ign"})
-	if _, err := sErr.ResultContext(context.Background()); !errors.Is(err, expErr) {
-		t.Fatalf("expected error %v, got %v", expErr, err)
-	}
+	_, err = sErr.ResultContext(context.Background())
+	require.ErrorIs(t, err, expErr)
 
 	ctxCancel, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := NewThrowawayTurnSink().ResultContext(ctxCancel); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected Canceled, got %v", err)
-	}
+	_, err = NewThrowawayTurnSink().ResultContext(ctxCancel)
+	require.ErrorIs(t, err, context.Canceled)
 	ctxTimeout, cancelT := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancelT()
-	if _, err := NewThrowawayTurnSink().ResultContext(ctxTimeout); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected DeadlineExceeded, got %v", err)
-	}
+	_, err = NewThrowawayTurnSink().ResultContext(ctxTimeout)
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 
 	// Exercise ctxErr checks when both ctx.Done() and resCh/errCh are concurrently available
 	for range 50 {
 		resCh := make(chan string, 1)
 		resCh <- "ready"
-		if _, err := selectContext(ctxCancel, resCh, nil, ""); err == nil {
-			t.Fatal("expected error on canceled context")
-		}
+		_, err := selectContext(ctxCancel, resCh, nil, "")
+		require.Error(t, err, "expected error on canceled context")
 
 		errCh := make(chan error, 1)
 		errCh <- errors.New("ready")
-		if _, err := selectContext(ctxCancel, nil, errCh, ""); err == nil {
-			t.Fatal("expected error on canceled context")
-		}
+		_, err = selectContext(ctxCancel, nil, errCh, "")
+		require.Error(t, err, "expected error on canceled context")
 	}
 }
 
@@ -86,9 +83,7 @@ func TestIsSubstantiveResponse(t *testing.T) {
 		{"Turn is aborted because model did not make any tool calls or return any response text", false},
 		{"prefix Turn is aborted because model did not make any tool calls or return any response text suffix", false},
 	} {
-		if got := IsSubstantiveResponse(tc.in); got != tc.want {
-			t.Errorf("IsSubstantiveResponse(%q) = %v, want %v", tc.in, got, tc.want)
-		}
+		assert.Equal(t, tc.want, IsSubstantiveResponse(tc.in), "IsSubstantiveResponse(%q)", tc.in)
 	}
 }
 
@@ -113,21 +108,25 @@ func TestBufferingTurnSink_LifecycleAndHooks(t *testing.T) {
 	sink.OnSkillActivated("self-improvement", "discord")
 	sink.OnTextDelta("Hello ")
 	sink.OnTextDelta("world!")
-	if !started || !thinking || toolName != "bash" || cmdName != "echo test" || completedTool != "bash" || mcp != "native" || dur != 50*time.Millisecond || status != "ok" || skill != "self-improvement" || source != "discord" {
-		t.Fatalf("hook callbacks missing or mismatched")
-	}
-	if sink.AccumulatedText() != "Hello world!" {
-		t.Errorf("accumulated = %q", sink.AccumulatedText())
-	}
+	require.True(t, started, "OnTurnStarted hook")
+	require.True(t, thinking, "OnThinking hook")
+	require.Equal(t, "bash", toolName, "OnToolCall tool name")
+	require.Equal(t, "echo test", cmdName, "OnToolCall command name")
+	require.Equal(t, "bash", completedTool, "OnToolCompleted tool name")
+	require.Equal(t, "native", mcp, "OnToolCompleted MCP server")
+	require.Equal(t, 50*time.Millisecond, dur, "OnToolCompleted duration")
+	require.Equal(t, "ok", status, "OnToolCompleted status")
+	require.Equal(t, "self-improvement", skill, "OnSkillActivated skill")
+	require.Equal(t, "discord", source, "OnSkillActivated source")
+	assert.Equal(t, "Hello world!", sink.AccumulatedText(), "accumulated")
 	sink.MarkEmitted()
-	if !sink.EmittedAny() {
-		t.Errorf("MarkEmitted failed")
-	}
+	assert.True(t, sink.EmittedAny(), "MarkEmitted failed")
 	sink.OnResult(&TurnResult{Response: "Explicit response"})
 	res, err := sink.Wait(context.Background())
-	if err != nil || res.Response != "Hello world!" || completedRes == nil || completedRes.Response != "Hello world!" {
-		t.Fatalf("Wait or OnComplete mismatch: (%v, %v)", res, err)
-	}
+	require.NoError(t, err, "Wait")
+	require.Equal(t, "Hello world!", res.Response, "Wait response")
+	require.NotNil(t, completedRes, "OnComplete result")
+	require.Equal(t, "Hello world!", completedRes.Response, "OnComplete response")
 	nilSink := NewBufferingTurnSink(BufferingTurnSinkConfig{})
 	nilSink.OnToolCompleted(ToolCall{Name: "bash"}, "native", 10*time.Millisecond, "ok")
 	nilSink.OnSkillActivated("self-improvement", "discord")
@@ -153,8 +152,8 @@ func TestBufferingTurnSink_OnResultPrecedence(t *testing.T) {
 		}
 		sink.OnResult(tc.incoming)
 		res, err := sink.Wait(context.Background())
-		if err != nil || res == nil || res.Response != tc.wantResp {
-			t.Errorf("OnResultPrecedence = (%v, %v), want %q", res, err, tc.wantResp)
+		if assert.NoError(t, err, "OnResultPrecedence") && assert.NotNil(t, res, "OnResultPrecedence") {
+			assert.Equal(t, tc.wantResp, res.Response, "OnResultPrecedence")
 		}
 	}
 }
@@ -220,18 +219,15 @@ func TestBufferingTurnSink_PurgesBufferOnReset(t *testing.T) {
 				}
 			}
 			if tc.res == "" {
-				if got := sink.AccumulatedText(); got != tc.want {
-					t.Errorf("accum = %q, want %q", got, tc.want)
-				}
+				assert.Equal(t, tc.want, sink.AccumulatedText(), "accum")
 			} else {
 				sink.OnResult(&TurnResult{Response: tc.res})
-				if res, err := sink.Wait(context.Background()); err != nil || res.Response != tc.want {
-					t.Errorf("response = (%v, %v), want %q", res, err, tc.want)
+				res, err := sink.Wait(context.Background())
+				if assert.NoError(t, err, "response") {
+					assert.Equal(t, tc.want, res.Response, "response")
 				}
 			}
-			if !reflect.DeepEqual(hooks, tc.wantHooks) {
-				t.Errorf("hooks = %v, want %v", hooks, tc.wantHooks)
-			}
+			assert.Equal(t, tc.wantHooks, hooks, "hooks")
 		})
 	}
 }
@@ -262,11 +258,17 @@ func TestBufferingTurnSink_ErrorAndDeltaRescue(t *testing.T) {
 		sink.OnError(tc.inErr)
 		res, err := sink.Wait(context.Background())
 		if tc.wantErr != nil {
-			if res != nil || !errors.Is(err, tc.wantErr) || (tc.disableRescue && !errors.Is(hookErr, tc.wantErr)) {
-				t.Errorf("expected error %v, got res=%v, err=%v, hookErr=%v", tc.wantErr, res, err, hookErr)
+			assert.Nil(t, res, "expected nil result on error")
+			assert.ErrorIs(t, err, tc.wantErr)
+			if tc.disableRescue {
+				assert.ErrorIs(t, hookErr, tc.wantErr, "OnError hook")
 			}
-		} else if err != nil || res == nil || res.Response != tc.wantResp || res.Usage.TotalTokens != tc.wantTokens || completedRes == nil || completedRes.Response != tc.wantResp {
-			t.Errorf("expected rescued response %q, got res=%v, err=%v, completed=%v", tc.wantResp, res, err, completedRes)
+		} else if assert.NoError(t, err, "expected rescued response") && assert.NotNil(t, res, "expected rescued response") {
+			assert.Equal(t, tc.wantResp, res.Response, "rescued response")
+			assert.Equal(t, tc.wantTokens, res.Usage.TotalTokens, "rescued response tokens")
+			if assert.NotNil(t, completedRes, "OnComplete result") {
+				assert.Equal(t, tc.wantResp, completedRes.Response, "OnComplete response")
+			}
 		}
 	}
 }
@@ -277,12 +279,10 @@ func TestBufferingTurnSink_WaitContextCancelled(t *testing.T) {
 	cancel()
 	ctxTimeout, cancelT := context.WithTimeout(context.Background(), 10*time.Millisecond)
 	defer cancelT()
-	if _, err := NewBufferingTurnSink(BufferingTurnSinkConfig{}).Wait(ctxCancel); !errors.Is(err, context.Canceled) {
-		t.Errorf("expected Canceled, got %v", err)
-	}
-	if _, err := NewBufferingTurnSink(BufferingTurnSinkConfig{}).Wait(ctxTimeout); !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("expected DeadlineExceeded, got %v", err)
-	}
+	_, err := NewBufferingTurnSink(BufferingTurnSinkConfig{}).Wait(ctxCancel)
+	assert.ErrorIs(t, err, context.Canceled)
+	_, err = NewBufferingTurnSink(BufferingTurnSinkConfig{}).Wait(ctxTimeout)
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
 }
 
 func TestBufferingTurnSink_OnStepText(t *testing.T) {
@@ -306,9 +306,7 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 		})
 		sink.OnTextDelta("  Checking ")
 		sink.OnTextDelta("logs.  ")
-		if len(stepTexts) != 0 {
-			t.Fatalf("streamed deltas must not fire OnStepText, got %#v", stepTexts)
-		}
+		require.Empty(t, stepTexts, "streamed deltas must not fire OnStepText")
 		sink.OnToolCall(ToolCall{Name: "read_file", Command: "app.log"})
 		// Empty/whitespace-only buffer on subsequent tool call must not fire OnStepText.
 		sink.OnTextDelta("   \n\t ")
@@ -318,13 +316,9 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 		sink.OnResult(&TurnResult{Response: "All good!"})
 
 		wantStep := []string{"Checking logs."}
-		if !reflect.DeepEqual(stepTexts, wantStep) {
-			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, wantStep)
-		}
+		assert.Equal(t, wantStep, stepTexts, "OnStepText calls")
 		wantOrder := []string{"step:Checking logs.", "tool:read_file", "event:read_file", "tool:grep_search", "event:grep_search"}
-		if !reflect.DeepEqual(order, wantOrder) {
-			t.Errorf("callback order = %#v, want %#v", order, wantOrder)
-		}
+		assert.Equal(t, wantOrder, order, "callback order")
 	})
 
 	t.Run("subagent tool calls do not flush or reset parent text", func(t *testing.T) {
@@ -337,16 +331,12 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 		})
 		sink.OnTextDelta("Investigating ")
 		sink.OnToolCall(ToolCall{Name: "read_file", ParentID: "subagent-1"})
-		if len(stepTexts) != 0 {
-			t.Fatalf("subagent tool call must not fire OnStepText, got %#v", stepTexts)
-		}
+		require.Empty(t, stepTexts, "subagent tool call must not fire OnStepText")
 		sink.OnTextDelta("cluster state.")
 		sink.OnToolCall(ToolCall{Name: "run_command", Command: "kubectl get pods"})
 
 		want := []string{"Investigating cluster state."}
-		if !reflect.DeepEqual(stepTexts, want) {
-			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, want)
-		}
+		assert.Equal(t, want, stepTexts, "OnStepText calls")
 	})
 
 	t.Run("preserves pending prose across OnStepStarted until parent OnToolCall", func(t *testing.T) {
@@ -361,25 +351,17 @@ func TestBufferingTurnSink_OnStepText(t *testing.T) {
 		sink.OnTextDelta("cluster logs")
 		sink.OnStepStarted(2)
 		sink.OnToolCall(ToolCall{Name: "read_file", ParentID: "sub-1"})
-		if len(stepTexts) != 0 {
-			t.Fatalf("subagent tool call after step boundary must not fire OnStepText, got %#v", stepTexts)
-		}
+		require.Empty(t, stepTexts, "subagent tool call after step boundary must not fire OnStepText")
 		sink.OnToolCall(ToolCall{Name: "run_command", Command: "kubectl logs"})
 		sink.OnToolCompleted(ToolCall{Name: "run_command"}, "native", 10*time.Millisecond, "ok")
 		sink.OnTextDelta("Final answer")
 		sink.OnResult(&TurnResult{Response: "Final answer"})
 
 		res, err := sink.Wait(context.Background())
-		if err != nil {
-			t.Fatalf("Wait error: %v", err)
-		}
-		if res.Response != "Final answer" {
-			t.Errorf("final response = %q, want %q", res.Response, "Final answer")
-		}
+		require.NoError(t, err, "Wait error")
+		assert.Equal(t, "Final answer", res.Response, "final response")
 		want := []string{"Checking cluster logs"}
-		if !reflect.DeepEqual(stepTexts, want) {
-			t.Errorf("OnStepText calls = %#v, want %#v", stepTexts, want)
-		}
+		assert.Equal(t, want, stepTexts, "OnStepText calls")
 	})
 }
 
@@ -398,16 +380,11 @@ func replayPurgeEvents(sink *BufferingTurnSink, events []purgeEvent) {
 
 func assertPurgedTurnError(t *testing.T, res *TurnResult, err error, wantErr string, wantTurnErr bool, wantUsage AgyUsage) {
 	t.Helper()
-	if res != nil {
-		t.Fatalf("expected nil result on error, got %+v", res)
-	}
-	if err == nil || err.Error() != wantErr {
-		t.Fatalf("err = %v, want %q", err, wantErr)
-	}
+	require.Nil(t, res, "expected nil result on error")
+	require.EqualError(t, err, wantErr)
 	gotUsage, ok := UsageFromError(err)
-	if ok != wantTurnErr || gotUsage != wantUsage {
-		t.Errorf("UsageFromError = (%+v, %v), want (%+v, %v)", gotUsage, ok, wantUsage, wantTurnErr)
-	}
+	assert.Equal(t, wantTurnErr, ok, "UsageFromError ok")
+	assert.Equal(t, wantUsage, gotUsage, "UsageFromError usage")
 }
 
 func TestBufferingTurnSink_PurgedResultErrorPropagation(t *testing.T) {
@@ -499,26 +476,17 @@ func TestBufferingTurnSink_PurgedResultErrorPropagation(t *testing.T) {
 
 			if tc.wantErr != "" {
 				assertPurgedTurnError(t, res, err, tc.wantErr, tc.wantTurnErr, tc.wantUsage)
-				if hookErr == nil || hookErr.Error() != tc.wantErr {
-					t.Errorf("OnError hook = %v, want %q", hookErr, tc.wantErr)
-				}
-				if completedRes != nil {
-					t.Errorf("expected OnComplete not to fire, got %+v", completedRes)
-				}
+				assert.EqualError(t, hookErr, tc.wantErr, "OnError hook")
+				assert.Nil(t, completedRes, "expected OnComplete not to fire")
 				return
 			}
 
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if hookErr != nil {
-				t.Errorf("unexpected OnError hook: %v", hookErr)
-			}
-			if res == nil || res.Response != tc.wantResp {
-				t.Fatalf("res = %+v, want response %q", res, tc.wantResp)
-			}
-			if completedRes == nil || completedRes.Response != tc.wantResp {
-				t.Errorf("OnComplete = %+v, want response %q", completedRes, tc.wantResp)
+			require.NoError(t, err, "unexpected error")
+			assert.NoError(t, hookErr, "unexpected OnError hook")
+			require.NotNil(t, res)
+			require.Equal(t, tc.wantResp, res.Response, "res")
+			if assert.NotNil(t, completedRes, "OnComplete") {
+				assert.Equal(t, tc.wantResp, completedRes.Response, "OnComplete")
 			}
 		})
 	}
