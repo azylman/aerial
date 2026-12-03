@@ -601,8 +601,9 @@ func TestLoadRunGroup_DoesNotDescendIntoTrialSubdirs(t *testing.T) {
 
 	trialRoot := t.TempDir()
 	mustWriteFile(t, filepath.Join(trialRoot, "grade.json"), `{"passed_count":9,"failed_count":1}`)
-	mustMkdirAll(t, filepath.Join(trialRoot, "workspace", "foo-bar"))
-	mustMkdirAll(t, filepath.Join(trialRoot, "share", "foo-bar"))
+	mustMkdirAll(t, filepath.Join(trialRoot, "workspace", "foo-control"))
+	mustWriteFile(t, filepath.Join(trialRoot, "workspace", "foo-control", "grade.json"), `{"passed_count":1,"failed_count":9}`)
+	mustMkdirAll(t, filepath.Join(trialRoot, "share", "foo-treatment"))
 
 	summary, err := LoadRunGroup(trialRoot, 0)
 	if err != nil {
