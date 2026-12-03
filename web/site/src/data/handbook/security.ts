@@ -45,8 +45,8 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The script also prunes stale scratch directories older than 24 hours on startup. Agents perform all edits, builds, and tests inside the scratch directory.',
           ],
           steps: [
-            'Run `./scripts/aerial-pr.sh init <repo>` before editing any repository file.',
-            'Pass `--branch <name>` when continuing work on an existing feature branch.',
+            'Run `./scripts/aerial-pr.sh init <REPO>` before editing any repository file.',
+            'Pass `--branch <NAME>` when continuing work on an existing feature branch.',
             'Keep all code edits and build artifacts inside the returned `scratch_dir` path.',
           ],
           codeSnippets: [
@@ -68,7 +68,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           steps: [
             'Write a clear summary in `PR_DESCRIPTION.md` at the root of the scratch directory.',
             'Run `./scripts/verify.sh --staged` locally before submitting the branch.',
-            'Run `./scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"` to push and open the Pull Request.',
+            'Run `./scripts/aerial-pr.sh submit <SCRATCH_DIR> "<COMMIT_MSG>"` to push and open the Pull Request.',
           ],
           callout: {
             type: 'important',
@@ -134,7 +134,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
               language: 'bash',
               caption: 'Inspect the loopback remote URL configured by scripts/aerial-pr.sh init',
               code: `git -C "$SCRATCH_DIR" remote get-url origin
-# http://127.0.0.1:<loopback-port>/internal/github-git/<owner>/<repo>.git`,
+# http://127.0.0.1:<LOOPBACK_PORT>/internal/github-git/<OWNER>/<REPO>.git`,
             },
           ],
         },

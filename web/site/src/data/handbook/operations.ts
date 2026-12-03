@@ -79,6 +79,8 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               code: `kubectl get vmservicescrape,vmstaticscrape,vmrule -n default`,
             },
           ],
+          checkpoint:
+            'All `VMServiceScrape`, `VMStaticScrape`, and `VMRule` objects appear in `default`, and Grafana displays live series from VictoriaMetrics.',
         },
         {
           id: 'logs-and-traces',
@@ -100,6 +102,8 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
               code: `kubernetes.namespace_name:="default" AND (level:="error" OR "ERROR") | stats by (kubernetes.container_name) count()`,
             },
           ],
+          checkpoint:
+            'VictoriaLogs returns container counts for matching log lines, and VictoriaTraces displays the correlated span waterfall.',
         },
         {
           id: 'agent-mcp-telemetry',
@@ -191,6 +195,8 @@ kubectl label node gpu-node compute-tier=gpu
 kubectl taint node kiosk-node role=kiosk:NoSchedule`,
             },
           ],
+          checkpoint:
+            '`kubectl get nodes --show-labels` displays `compute-tier` and `storage-tier` labels, and `kubectl describe node kiosk-node` shows the `role=kiosk:NoSchedule` taint.',
         },
         {
           id: 'declarative-cluster-overrides',
@@ -232,8 +238,10 @@ spec:
           steps: [
             'Run `kubectl get pods -o wide` to inspect the assigned node for each pod.',
             'Run `kubectl get pvc` to confirm all persistent volume claims show `Bound` status.',
-            'Run `kubectl describe pod <name>` if a pod stays `Pending` due to an unmatched selector or taint.',
+            'Run `kubectl describe pod <POD_NAME>` if a pod stays `Pending` due to an unmatched selector or taint.',
           ],
+          checkpoint:
+            'Every pod runs on its intended hardware-tier node and all persistent volume claims report `Bound`.',
         },
       ],
       relatedPages: [
@@ -273,7 +281,7 @@ spec:
           ],
           steps: [
             'Check `flux get kustomizations` to confirm the latest commit reconciled.',
-            'Run `kubectl rollout status deployment/<name>` to watch a live rollout.',
+            'Run `kubectl rollout status deployment/<DEPLOYMENT_NAME>` to watch a live rollout.',
             'Revert the Git commit to roll back a bad release cleanly.',
           ],
           codeSnippets: [
@@ -285,6 +293,8 @@ flux reconcile kustomization flux-system --with-source
 kubectl get deployments -n default`,
             },
           ],
+          checkpoint:
+            'Both Flux Kustomizations report `Ready=True`, and `kubectl rollout status` completes without failed pods.',
         },
         {
           id: 'postgres-backups-pitr',
@@ -312,6 +322,8 @@ spec:
   suspend: false`,
             },
           ],
+          checkpoint:
+            '`kubectl get scheduledbackup` shows `postgres-19-nightly-backup` active, and `kubectl get backup` lists completed snapshots.',
           callout: {
             type: 'important',
             title: 'Test Recovery Before an Outage',
@@ -331,6 +343,8 @@ spec:
             'Fix the syntax error in your private config repository and push a new commit.',
             'Verify that the service logs a clean configuration reload after `git-sync` pulls the fix.',
           ],
+          checkpoint:
+            'The service logs a clean `config.yaml` reload with no new parse alerts in `system_channel`.',
           callout: {
             type: 'warning',
             title: 'Cold Restarts Require Valid Config',
@@ -376,7 +390,7 @@ spec:
           steps: [
             'Run `flux get all -A` to list unhealthy sources and Kustomizations.',
             'Run `flux logs --level=error` to read the exact reconciliation error.',
-            'Run `flux reconcile source git <source-name>` for whichever source `flux get all -A` reports as unhealthy.',
+            'Run `flux reconcile source git <SOURCE_NAME>` for whichever source `flux get all -A` reports as unhealthy.',
           ],
           codeSnippets: [
             {
@@ -386,19 +400,21 @@ spec:
 flux logs --level=error --since=15m`,
             },
           ],
+          checkpoint:
+            '`flux get all -A` reports `Ready=True` for the reconciled source and Kustomization.',
         },
         {
           id: 'pod-health-and-events',
           title: 'Checking Pod Health and Cluster Events',
           lead: 'Use Kubernetes pod states and recent events to isolate crashes and scheduling blocks.',
           paragraphs: [
-            'Pods in CrashLoopBackOff, ImagePullBackOff, or Pending state surface clear reasons in Kubernetes events. Check events before restarting workloads.',
+            'Pods in `CrashLoopBackOff`, `ImagePullBackOff`, or `Pending` state surface clear reasons in Kubernetes events. Check events before restarting workloads.',
             'Always inspect the previous container log when a pod restarts repeatedly.',
           ],
           steps: [
             'Run `kubectl get pods -A` to spot pods that are not Ready.',
             'Run `kubectl get events --sort-by=.lastTimestamp -n default` to view recent failures.',
-            'Run `kubectl logs <pod-name> --previous` to read the crash stack trace.',
+            'Run `kubectl logs <POD_NAME> --previous` to read the crash stack trace.',
           ],
           codeSnippets: [
             {
@@ -408,6 +424,8 @@ flux logs --level=error --since=15m`,
 kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimestamp`,
             },
           ],
+          checkpoint:
+            'Unhealthy pods and their root-cause warning events or previous crash logs are identified.',
         },
         {
           id: 'failed-agent-turns',
@@ -451,6 +469,8 @@ kubectl get secrets -n default | grep postgres-19
 kubectl get externalsecret -n default`,
             },
           ],
+          checkpoint:
+            '`Cluster/postgres-19` reports `Healthy`, TLS certificate secrets exist, and database `ExternalSecret` objects report `SecretSynced`.',
         },
       ],
       relatedPages: [
