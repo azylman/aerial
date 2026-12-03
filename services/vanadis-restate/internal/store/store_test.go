@@ -2,11 +2,12 @@ package store
 
 import (
 	"context"
-	"reflect"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -37,9 +38,7 @@ func TestRepoMatchCandidates(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := RepoMatchCandidates(tc.owner, tc.repo)
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("RepoMatchCandidates(%q, %q) = %v, want %v", tc.owner, tc.repo, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "RepoMatchCandidates(%q, %q)", tc.owner, tc.repo)
 		})
 	}
 }
@@ -56,9 +55,7 @@ func TestCapChunkEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CapChunkEffort(tc.effort); got != tc.want {
-				t.Errorf("CapChunkEffort(%q) = %q, want %q", tc.effort, got, tc.want)
-			}
+			assert.Equal(t, tc.want, CapChunkEffort(tc.effort), "CapChunkEffort(%q)", tc.effort)
 		})
 	}
 }
@@ -90,19 +87,14 @@ func TestScanBuild(t *testing.T) {
 				row = pool.QueryRow(context.Background(), cgBuildSelect, tc.id)
 			}
 			got, err := ScanBuild(row)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ScanBuild err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ScanBuild err = %v", err)
 			if tc.wantErr {
 				return
 			}
-			if got.CreatedAt.IsZero() || got.UpdatedAt.IsZero() {
-				t.Errorf("ScanBuild timestamps = %v/%v, want stored defaults", got.CreatedAt, got.UpdatedAt)
-			}
+			assert.False(t, got.CreatedAt.IsZero(), "ScanBuild CreatedAt, want stored default")
+			assert.False(t, got.UpdatedAt.IsZero(), "ScanBuild UpdatedAt, want stored default")
 			got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ScanBuild = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ScanBuild")
 		})
 	}
 }
@@ -135,16 +127,13 @@ func TestApplyRawChunkCIChecks(t *testing.T) {
 			t.Parallel()
 			var c model.VanadisChunk
 			ApplyRawChunkCIChecks(&c, []byte(tc.raw))
-			if c.HeadSHA != tc.wantHead || c.MergeSHA != tc.wantMerge || c.RemediatedSHA != tc.wantRemed || c.DeployRemediationCount != tc.wantDeployRemediations {
-				t.Errorf("ApplyRawChunkCIChecks(%q) SHAs/remediations = %q/%q/%q/%d", tc.raw, c.HeadSHA, c.MergeSHA, c.RemediatedSHA, c.DeployRemediationCount)
-			}
-			if len(c.CIChecks) != len(tc.wantChecks) {
-				t.Errorf("ApplyRawChunkCIChecks(%q) checks = %v", tc.raw, c.CIChecks)
-			}
+			assert.Equal(t, tc.wantHead, c.HeadSHA, "ApplyRawChunkCIChecks(%q) HeadSHA", tc.raw)
+			assert.Equal(t, tc.wantMerge, c.MergeSHA, "ApplyRawChunkCIChecks(%q) MergeSHA", tc.raw)
+			assert.Equal(t, tc.wantRemed, c.RemediatedSHA, "ApplyRawChunkCIChecks(%q) RemediatedSHA", tc.raw)
+			assert.Equal(t, tc.wantDeployRemediations, c.DeployRemediationCount, "ApplyRawChunkCIChecks(%q) DeployRemediationCount", tc.raw)
+			assert.Len(t, c.CIChecks, len(tc.wantChecks), "ApplyRawChunkCIChecks(%q) checks = %v", tc.raw, c.CIChecks)
 			for k, v := range tc.wantChecks {
-				if c.CIChecks[k] != v {
-					t.Errorf("ApplyRawChunkCIChecks(%q) checks[%q] = %q, want %q", tc.raw, k, c.CIChecks[k], v)
-				}
+				assert.Equal(t, v, c.CIChecks[k], "ApplyRawChunkCIChecks(%q) checks[%q]", tc.raw, k)
 			}
 		})
 	}
@@ -201,22 +190,20 @@ func TestScanChunks(t *testing.T) {
 			seed(t, pool, []model.VanadisBuild{{ID: "b1", ThreadID: "t1"}}, tc.chunks)
 			mustExec(t, pool, tc.sabotage)
 			rows, err := pool.Query(context.Background(), cgChunkSelect)
-			if err != nil {
-				t.Fatalf("query chunks: %v", err)
-			}
+			require.NoError(t, err, "query chunks")
 			defer rows.Close()
 			got, err := ScanChunks(rows)
-			gotErr := errString(err)
-			if (tc.wantErr == "") != (gotErr == "") || !strings.HasPrefix(gotErr, tc.wantErr) {
-				t.Fatalf("ScanChunks err = %q, want prefix %q", gotErr, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err, "ScanChunks")
+			} else {
+				require.Error(t, err, "ScanChunks")
+				require.True(t, strings.HasPrefix(err.Error(), tc.wantErr), "ScanChunks err = %q, want prefix %q", err.Error(), tc.wantErr)
 			}
 			for i := range got {
 				got[i].StartedAt, got[i].CompletedAt = cgUTC(got[i].StartedAt), cgUTC(got[i].CompletedAt)
 				got[i].CreatedAt, got[i].UpdatedAt = cgUTC(got[i].CreatedAt), cgUTC(got[i].UpdatedAt)
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("ScanChunks = %#v\nwant %#v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ScanChunks")
 		})
 	}
 }
@@ -227,13 +214,6 @@ func cgUTC(ts time.Time) time.Time {
 		return time.Time{}
 	}
 	return ts.UTC()
-}
-
-func errString(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 func sweepChunk(id string, idx int, mode, repo, status string, completedAt time.Time) model.VanadisChunk {
@@ -295,9 +275,7 @@ func TestEarlierDeploymentSweepIDs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := EarlierDeploymentSweepIDs("example-org", tc.chunks, "deploying"); !slices.Equal(got, tc.want) {
-				t.Errorf("EarlierDeploymentSweepIDs = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, EarlierDeploymentSweepIDs("example-org", tc.chunks, "deploying"), "EarlierDeploymentSweepIDs")
 		})
 	}
 }
@@ -391,9 +369,7 @@ func TestCrossBuildDeploymentSweepIDs(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CrossBuildDeploymentSweepIDs("example-org", tc.deploying, tc.candidates); !slices.Equal(got, tc.want) {
-				t.Errorf("CrossBuildDeploymentSweepIDs = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, CrossBuildDeploymentSweepIDs("example-org", tc.deploying, tc.candidates), "CrossBuildDeploymentSweepIDs")
 		})
 	}
 }
@@ -441,16 +417,10 @@ func TestSweepEarlierDeploymentsAcrossBuilds(t *testing.T) {
 			seed(t, pool, []model.VanadisBuild{{ID: "b2", ThreadID: "t2"}, {ID: "b3", ThreadID: "t3"}}, tc.candidates)
 			mustExec(t, pool, tc.sabotage)
 			got, err := st.SweepEarlierDeploymentsAcrossBuilds(context.Background(), tc.deploying)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("SweepEarlierDeploymentsAcrossBuilds err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("SweepEarlierDeploymentsAcrossBuilds = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "SweepEarlierDeploymentsAcrossBuilds err = %v", err)
+			assert.Equal(t, tc.want, got, "SweepEarlierDeploymentsAcrossBuilds")
 			for id, want := range tc.wantStatuses {
-				if got := loadChunk(t, pool, id).Status; got != want {
-					t.Errorf("chunk %s status = %q, want %q", id, got, want)
-				}
+				assert.Equal(t, want, loadChunk(t, pool, id).Status, "chunk %s status", id)
 			}
 		})
 	}

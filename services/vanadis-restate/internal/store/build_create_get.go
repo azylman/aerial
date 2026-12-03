@@ -11,7 +11,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"reflect"
 	"slices"
@@ -20,6 +19,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -57,7 +57,7 @@ var (
 // identical creation commits as a no-op; a conflicting replay fails.
 func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	buildID, threadID, objective := strings.TrimSpace(build.ID), strings.TrimSpace(build.ThreadID), strings.TrimSpace(build.Objective)
 	if err := buildplan.ValidateCreateBuildInputs(buildID, threadID, objective, chunks); err != nil {
@@ -69,7 +69,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return fmt.Errorf("begin tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "begin tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -91,18 +91,18 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 	prepStepsJSON := buildplan.MarshalPrepSteps(build.PrepSteps)
 	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), strings.TrimSpace(build.CardKey), prepStepsJSON, build.Quiet, createdAt, now)
 	if err != nil {
-		return fmt.Errorf("failed to insert vanadis build: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to insert vanadis build")
 	}
 	if tag.RowsAffected() == 0 {
 		// ON CONFLICT waits for an ambiguous prior commit without aborting this
 		// transaction. Lock the build before comparing its complete chunk set.
 		existing, err := ScanBuild(tx.QueryRow(ctx, "SELECT "+BuildColumns+" FROM vanadis_builds WHERE id = $1 FOR UPDATE;", buildID))
 		if err != nil {
-			return fmt.Errorf("read existing build: %w", err)
+			return oops.In(errDomain).Wrapf(err, "read existing build")
 		}
 		rows, err := tx.Query(ctx, SelectChunksForUpdateSQL, buildID)
 		if err != nil {
-			return fmt.Errorf("read existing chunks: %w", err)
+			return oops.In(errDomain).Wrapf(err, "read existing chunks")
 		}
 		persisted, err := ScanChunks(rows)
 		rows.Close()
@@ -110,7 +110,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 			return err
 		}
 		if !sameBuildCreation(existing, persisted, build, normChunks) {
-			return fmt.Errorf("%w: build %q already exists with different creation data", ErrBuildConflict, buildID)
+			return oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %q already exists with different creation data", ErrBuildConflict, buildID)
 		}
 		return tx.Commit(ctx)
 	}
@@ -125,11 +125,11 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 // GetBuild loads a build and its chunks in index order.
 func (s *Store) GetBuild(ctx context.Context, buildID string) (*model.VanadisBuild, []model.VanadisChunk, error) {
 	if s == nil || s.db == nil {
-		return nil, nil, errors.New("database connection is nil")
+		return nil, nil, oops.In(errDomain).New("database connection is nil")
 	}
 	buildID = strings.TrimSpace(buildID)
 	if buildID == "" {
-		return nil, nil, errors.New("build id cannot be empty")
+		return nil, nil, oops.In(errDomain).New("build id cannot be empty")
 	}
 	bQ := `SELECT ` + BuildColumns + ` FROM vanadis_builds WHERE id = $1;`
 	row := s.db.QueryRow(ctx, bQ, buildID)
@@ -138,12 +138,12 @@ func (s *Store) GetBuild(ctx context.Context, buildID string) (*model.VanadisBui
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil, ErrBuildNotFound
 		}
-		return nil, nil, fmt.Errorf("query build %s: %w", buildID, err)
+		return nil, nil, oops.In(errDomain).With("build_id", buildID).Wrapf(err, "query build %s", buildID)
 	}
 	cQ := `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, COALESCE(effort, 'medium'), acceptance_criteria, status, COALESCE(pr_number, 0), COALESCE(stall_nudges, 0), depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
 	rows, err := s.db.Query(ctx, cQ, buildID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("query chunks for build %s: %w", buildID, err)
+		return nil, nil, oops.In(errDomain).With("build_id", buildID).Wrapf(err, "query chunks for build %s", buildID)
 	}
 	defer rows.Close()
 	chunks, err := ScanChunks(rows)
@@ -158,26 +158,26 @@ func (s *Store) GetBuild(ctx context.Context, buildID string) (*model.VanadisBui
 func InsertBuildChunk(ctx context.Context, tx pgx.Tx, buildID string, c model.VanadisChunk, cQ string) error {
 	cMode, err := buildplan.NormalizeChunkMode(c.Mode)
 	if err != nil {
-		return fmt.Errorf("chunk %s: %w", c.ID, err)
+		return oops.In(errDomain).With("chunk_id", c.ID).Wrapf(err, "chunk %s", c.ID)
 	}
 	cRepo := ""
 	if cMode == "pr" {
 		cRepo = buildplan.TrimRepo(c.Repo)
 		if cRepo == "" {
-			return fmt.Errorf("chunk %s: repo is required for pr mode", c.ID)
+			return oops.In(errDomain).With("chunk_id", c.ID).Errorf("chunk %s: repo is required for pr mode", c.ID)
 		}
 	} else {
 		if strings.TrimSpace(c.Repo) != "" {
-			return fmt.Errorf("chunk %s: action chunk must have empty repo", c.ID)
+			return oops.In(errDomain).With("chunk_id", c.ID).Errorf("chunk %s: action chunk must have empty repo", c.ID)
 		}
 		if len(c.TargetFiles) > 0 || len(c.TargetSymbols) > 0 {
-			return fmt.Errorf("chunk %s: action chunk must not specify target files or symbols", c.ID)
+			return oops.In(errDomain).With("chunk_id", c.ID).Errorf("chunk %s: action chunk must not specify target files or symbols", c.ID)
 		}
 	}
 	cStatus := strutil.FirstNonEmpty(strings.TrimSpace(c.Status), "pending")
 	cEffort, err := buildplan.NormalizeChunkEffort(c.Effort)
 	if err != nil {
-		return fmt.Errorf("chunk %s: %w", c.ID, err)
+		return oops.In(errDomain).With("chunk_id", c.ID).Wrapf(err, "chunk %s", c.ID)
 	}
 	var prNum, startedAt, completedAt any
 	if c.PRNumber > 0 {
@@ -204,9 +204,9 @@ func InsertBuildChunk(ctx context.Context, tx pgx.Tx, buildID string, c model.Va
 		strings.TrimSpace(c.Banner), startedAt, completedAt,
 	); err != nil {
 		if knownCreationConflict(err, "vanadis_chunks_pkey", "uq_vanadis_chunks_build_index") {
-			return fmt.Errorf("%w: chunk %q in build %q already exists", ErrBuildConflict, c.ID, buildID)
+			return oops.In(errDomain).With("chunk_id", c.ID, "build_id", buildID).Errorf("%w: chunk %q in build %q already exists", ErrBuildConflict, c.ID, buildID)
 		}
-		return fmt.Errorf("failed to insert vanadis chunk %s: %w", c.ID, err)
+		return oops.In(errDomain).With("chunk_id", c.ID).Wrapf(err, "failed to insert vanadis chunk %s", c.ID)
 	}
 	return nil
 }

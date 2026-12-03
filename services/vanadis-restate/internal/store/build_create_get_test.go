@@ -2,12 +2,13 @@ package store
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -68,21 +69,15 @@ func cgStore(t *testing.T, nilReceiver, nilDB bool) (*Store, *pgxpool.Pool) {
 func cgStoredChunkIDs(t *testing.T, pool *pgxpool.Pool, buildID string) []string {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `SELECT id FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index`, buildID)
-	if err != nil {
-		t.Fatalf("list chunks: %v", err)
-	}
+	require.NoError(t, err, "list chunks")
 	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			t.Fatalf("scan chunk id: %v", err)
-		}
+		require.NoError(t, rows.Scan(&id), "scan chunk id")
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate chunk ids: %v", err)
-	}
+	require.NoError(t, rows.Err(), "iterate chunk ids")
 	return ids
 }
 
@@ -90,9 +85,7 @@ func cgStoredChunkIDs(t *testing.T, pool *pgxpool.Pool, buildID string) []string
 func cgBuildExists(t *testing.T, pool *pgxpool.Pool, id string) bool {
 	t.Helper()
 	var exists bool
-	if err := pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM vanadis_builds WHERE id = $1)`, id).Scan(&exists); err != nil {
-		t.Fatalf("check build: %v", err)
-	}
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM vanadis_builds WHERE id = $1)`, id).Scan(&exists), "check build")
 	return exists
 }
 
@@ -158,12 +151,11 @@ func TestPostgresVanadisStore_BuildCRUD(t *testing.T) {
 				cgAssertCreateFailure(t, pool, err, tc.wantErrIs == nil, !tc.precreate && !tc.closed)
 				return
 			}
-			if got := loadBuild(t, pool, "b1"); got.Objective != tc.wantObjective || got.Title != "Build 1" || got.ThreadID != "th1" {
-				t.Errorf("stored build = %+v, want objective %q title Build 1 thread th1", got, tc.wantObjective)
-			}
-			if got := cgStoredChunkIDs(t, pool, "b1"); !slices.Equal(got, tc.wantChunks) {
-				t.Errorf("stored chunks = %v, want %v", got, tc.wantChunks)
-			}
+			stored := loadBuild(t, pool, "b1")
+			assert.Equal(t, tc.wantObjective, stored.Objective, "stored build objective")
+			assert.Equal(t, "Build 1", stored.Title, "stored build title")
+			assert.Equal(t, "th1", stored.ThreadID, "stored build thread")
+			assert.Equal(t, tc.wantChunks, cgStoredChunkIDs(t, pool, "b1"), "stored chunks")
 		})
 	}
 }
@@ -173,9 +165,7 @@ func TestPostgresVanadisStore_BuildCRUD(t *testing.T) {
 func cgArrange(t *testing.T, st *Store, pool *pgxpool.Pool, b model.VanadisBuild, chunks []model.VanadisChunk, precreate, collide bool, setup string, closed bool) {
 	t.Helper()
 	if precreate {
-		if err := st.CreateBuild(context.Background(), b, chunks); err != nil {
-			t.Fatalf("precreate: %v", err)
-		}
+		require.NoError(t, st.CreateBuild(context.Background(), b, chunks), "precreate")
 	}
 	if collide {
 		seed(t, pool, []model.VanadisBuild{cgOtherBuild}, []model.VanadisChunk{{ID: "c1", BuildID: "b0"}})
@@ -190,11 +180,11 @@ func cgArrange(t *testing.T, st *Store, pool *pgxpool.Pool, b model.VanadisBuild
 // be classified as a conflict, and a rolled-back creation leaves no b1.
 func cgAssertCreateFailure(t *testing.T, pool *pgxpool.Pool, err error, wantPlain, wantRolledBack bool) {
 	t.Helper()
-	if wantPlain && errors.Is(err, ErrBuildConflict) {
-		t.Errorf("err = %v, want a non-conflict failure", err)
+	if wantPlain {
+		assert.NotErrorIs(t, err, ErrBuildConflict, "want a non-conflict failure")
 	}
-	if wantRolledBack && cgBuildExists(t, pool, "b1") {
-		t.Error("failed creation left build b1 stored, want rolled back")
+	if wantRolledBack {
+		assert.False(t, cgBuildExists(t, pool, "b1"), "failed creation left build b1 stored, want rolled back")
 	}
 }
 
@@ -220,12 +210,8 @@ func TestPostgresVanadisStore_CreateBuildConflictAtomicity(t *testing.T) {
 			mustExec(t, pool, tc.setup)
 			err := st.CreateBuild(context.Background(), model.VanadisBuild{ID: "b1", ThreadID: "th1", Objective: "Obj"}, []model.VanadisChunk{{ID: "c1", Title: "Chunk", Instructions: "Work", Repo: "aerial", DependsOn: []string{}}})
 			assertStoreErr(t, err, ErrBuildConflict, false)
-			if cgBuildExists(t, pool, "b1") {
-				t.Fatal("build b1 is durable after the chunk conflict, want rolled back")
-			}
-			if got := cgStoredChunkIDs(t, pool, "b1"); got != nil {
-				t.Fatalf("chunks for b1 = %v, want none", got)
-			}
+			require.False(t, cgBuildExists(t, pool, "b1"), "build b1 is durable after the chunk conflict, want rolled back")
+			require.Nil(t, cgStoredChunkIDs(t, pool, "b1"), "chunks for b1, want none")
 		})
 	}
 }
@@ -279,18 +265,16 @@ func TestPostgresVanadisStore_GetBuild(t *testing.T) {
 			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
 				return
 			}
-			if b.ID != "b1" || b.ThreadID != "th1" || b.Title != "Build 1" || b.Status != "running" || b.Agent != "aerial" {
-				t.Errorf("GetBuild build = %+v", b)
-			}
-			if len(chunks) != 1 {
-				t.Fatalf("GetBuild chunks = %+v, want one", chunks)
-			}
+			assert.Equal(t, "b1", b.ID, "GetBuild build ID")
+			assert.Equal(t, "th1", b.ThreadID, "GetBuild build ThreadID")
+			assert.Equal(t, "Build 1", b.Title, "GetBuild build Title")
+			assert.Equal(t, "running", b.Status, "GetBuild build Status")
+			assert.Equal(t, "aerial", b.Agent, "GetBuild build Agent")
+			require.Len(t, chunks, 1, "GetBuild chunks")
 			got := chunks[0]
 			got.StartedAt, got.CompletedAt = got.StartedAt.UTC(), got.CompletedAt.UTC()
 			got.CreatedAt, got.UpdatedAt = time.Time{}, time.Time{}
-			if !cgChunkEqual(got, tc.wantChunk) {
-				t.Errorf("GetBuild chunk = %+v\nwant %+v", got, tc.wantChunk)
-			}
+			assert.True(t, cgChunkEqual(got, tc.wantChunk), "GetBuild chunk = %+v\nwant %+v", got, tc.wantChunk)
 		})
 	}
 }
@@ -341,27 +325,17 @@ func TestPostgresVanadisStore_CreateBuildHandoffFields(t *testing.T) {
 			t.Parallel()
 			st := openStoreOnly(t)
 			chunks := []model.VanadisChunk{{ID: "c1", BuildID: tc.build.ID, Repo: "aerial", Title: "Chunk 1", Instructions: "Inst 1", DependsOn: []string{}}}
-			if err := st.CreateBuild(context.Background(), tc.build, chunks); err != nil {
-				t.Fatalf("CreateBuild: %v", err)
-			}
+			require.NoError(t, st.CreateBuild(context.Background(), tc.build, chunks), "CreateBuild")
 			got, gotChunks, err := st.GetBuild(context.Background(), tc.build.ID)
-			if err != nil {
-				t.Fatalf("GetBuild: %v", err)
-			}
-			if len(gotChunks) != 1 {
-				t.Fatalf("GetBuild chunks = %d, want 1", len(gotChunks))
-			}
-			if !slices.EqualFunc(got.PrepSteps, tc.wantPrepSteps, func(a, b progresscard.Step) bool {
+			require.NoError(t, err, "GetBuild")
+			require.Len(t, gotChunks, 1, "GetBuild chunks")
+			assert.True(t, slices.EqualFunc(got.PrepSteps, tc.wantPrepSteps, func(a, b progresscard.Step) bool {
 				return a.Stage == b.Stage && a.Label == b.Label && a.Tag == b.Tag
-			}) {
-				t.Errorf("GetBuild PrepSteps = %v, want %v", got.PrepSteps, tc.wantPrepSteps)
-			}
+			}), "GetBuild PrepSteps = %v, want %v", got.PrepSteps, tc.wantPrepSteps)
 			if !tc.wantExactStart.IsZero() {
-				if !got.CreatedAt.UTC().Equal(tc.wantExactStart) {
-					t.Errorf("GetBuild CreatedAt = %v, want %v", got.CreatedAt.UTC(), tc.wantExactStart)
-				}
-			} else if got.CreatedAt.IsZero() {
-				t.Error("GetBuild CreatedAt is zero, want non-zero fallback")
+				assert.True(t, got.CreatedAt.UTC().Equal(tc.wantExactStart), "GetBuild CreatedAt = %v, want %v", got.CreatedAt.UTC(), tc.wantExactStart)
+			} else {
+				assert.False(t, got.CreatedAt.IsZero(), "GetBuild CreatedAt is zero, want non-zero fallback")
 			}
 		})
 	}

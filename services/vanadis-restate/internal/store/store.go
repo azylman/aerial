@@ -9,13 +9,12 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/buildplan"
@@ -23,6 +22,9 @@ import (
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
+
+// errDomain tags every oops error built in this package.
+const errDomain = "vanadis-restate.store"
 
 const (
 	chunkModeAction = "action"
@@ -185,7 +187,7 @@ func RepoMatchCandidates(owner, repo string) []string {
 // ScanBuild scans a single build row.
 func ScanBuild(s rowScanner) (model.VanadisBuild, error) {
 	if s == nil {
-		return model.VanadisBuild{}, errors.New("row scanner is nil")
+		return model.VanadisBuild{}, oops.In(errDomain).New("row scanner is nil")
 	}
 	var b model.VanadisBuild
 	var rawPrepSteps []byte
@@ -229,7 +231,7 @@ func ScanChunks(rows pgx.Rows) ([]model.VanadisChunk, error) {
 		chunks = append(chunks, c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("error iterating vanadis chunks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "error iterating vanadis chunks")
 	}
 	return chunks, nil
 }
@@ -249,7 +251,7 @@ func scanChunkRow(row rowScanner, extra ...any) (model.VanadisChunk, error) {
 		&startedAt, &completedAt, &c.CreatedAt, &c.UpdatedAt,
 	)
 	if err := row.Scan(append(dest, extra...)...); err != nil {
-		return model.VanadisChunk{}, fmt.Errorf("failed to scan vanadis chunk: %w", err)
+		return model.VanadisChunk{}, oops.In(errDomain).Wrapf(err, "failed to scan vanadis chunk")
 	}
 	if startedAt.Valid {
 		c.StartedAt = startedAt.Time
