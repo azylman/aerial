@@ -2,37 +2,80 @@ package store
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/stretchr/testify/assert"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
+	"github.com/azylman/aerial/pkg/pgtest"
+	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/services/coverage-ingest/internal/config"
 )
 
-func TestCovdataArgs(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name string
-		dirs []string
-		want []string
-	}{
-		{name: "single dir", dirs: []string{"/w/a"}, want: []string{"tool", "covdata", "func", "-i=/w/a"}},
-		{name: "merged dirs", dirs: []string{"/w/a", "/w/b", "/w/c"}, want: []string{"tool", "covdata", "func", "-i=/w/a,/w/b,/w/c"}},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			require.Equal(t, tc.want, covdataArgs(tc.dirs), "args")
-		})
+// TestMain runs the package against one throwaway Postgres server loaded from
+// the production schema; every test clones its own database.
+func TestMain(m *testing.M) {
+	os.Exit(pgtest.Main(m))
+}
+
+// openCoverageStore opens a private cloned database through the production
+// pool constructor (pgutil.NewPool, as Run does).
+func openCoverageStore(t *testing.T) (PostgresStore, *pgxpool.Pool) {
+	t.Helper()
+	pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 4, Ping: true})
+	require.NoError(t, err)
+	t.Cleanup(pool.Close)
+	return PostgresStore{DB: pool}, pool
+}
+
+// seedCoverage inserts seed through the production UpsertService path.
+func seedCoverage(t *testing.T, store PostgresStore, seed map[string][]config.CoverageRow) {
+	t.Helper()
+	for service, rows := range seed {
+		require.NoError(t, store.UpsertService(context.Background(), service, rows))
 	}
 }
+
+// loadCoverage reads back every row stored for service in file order.
+func loadCoverage(t *testing.T, pool *pgxpool.Pool, service string) []config.CoverageRow {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `SELECT file, function_name, coverage_percent FROM production_code_coverage WHERE service = $1 ORDER BY file`, service)
+	require.NoError(t, err)
+	defer rows.Close()
+	var out []config.CoverageRow
+	for rows.Next() {
+		var r config.CoverageRow
+		require.NoError(t, rows.Scan(&r.File, &r.Function, &r.Percent))
+		out = append(out, r)
+	}
+	require.NoError(t, rows.Err())
+	return out
+}
+
+// pgtestFailFunc raises on every row event so the triggering statement fails.
+const pgtestFailFunc = `CREATE OR REPLACE FUNCTION pgtest_fail() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+	RAISE EXCEPTION 'sabotaged % on %', TG_OP, TG_TABLE_NAME;
+END $$;`
+
+// failStatement makes every event on table fail immediately.
+func failStatement(table, event string) string {
+	return pgtestFailFunc + fmt.Sprintf(` CREATE TRIGGER pgtest_fail_%[1]s_%[2]s BEFORE %[2]s ON %[1]s FOR EACH ROW EXECUTE FUNCTION pgtest_fail();`, table, event)
+}
+
+// failCommit lets event succeed but fails the enclosing transaction's COMMIT
+// via a deferred constraint trigger.
+func failCommit(table, event string) string {
+	return pgtestFailFunc + fmt.Sprintf(` CREATE CONSTRAINT TRIGGER pgtest_commit_%[1]s_%[2]s AFTER %[2]s ON %[1]s DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pgtest_fail();`, table, event)
+}
+
+// dropServiceColumn breaks statement planning so tx.Query itself fails.
+const dropServiceColumn = `ALTER TABLE production_code_coverage DROP COLUMN service;`
 
 func TestExecCovdataFunc(t *testing.T) {
 	t.Parallel()
@@ -47,227 +90,175 @@ func TestExecCovdataFunc(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			out, err := ExecCovdata{GoBin: tc.goBin}.Func(context.Background(), []string{t.TempDir()})
-			assertErrContains(t, err, tc.wantErr)
-			require.Nil(t, out, "out")
+			require.ErrorContains(t, err, tc.wantErr)
+			require.Empty(t, out)
 		})
 	}
 }
 
-// fakeTx is a declarative pgx.Tx: Exec fails for statements whose SQL contains a key
-// of execErrs, and Commit returns commitErr. It records what reached the database.
-type fakeTx struct {
-	pgx.Tx
-
-	execErrs  map[string]error
-	commitErr error
-	// queryRows are the (service, count) rows Query returns; queryErr fails Query,
-	// scanErr fails every Scan and rowsErr is reported by Rows.Err.
-	queryRows []prunedRow
-	queryErr  error
-	scanErr   error
-	rowsErr   error
-
-	mu         sync.Mutex
-	execs      []recordedExec
-	committed  bool
-	rolledBack bool
-}
-
-type recordedExec struct {
-	kind string
-	args []any
-}
-
-func sqlKind(sql string) string {
-	if strings.HasPrefix(sql, "INSERT") {
-		return "upsert"
-	}
-	return "delete"
-}
-
-func (f *fakeTx) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	kind := sqlKind(sql)
-	f.execs = append(f.execs, recordedExec{kind: kind, args: args})
-	return pgconn.CommandTag{}, f.execErrs[kind]
-}
-
-// prunedRow is one (service, deleted count) row of the prune query.
-type prunedRow struct {
-	service string
-	count   int64
-}
-
-func (f *fakeTx) Query(_ context.Context, _ string, args ...any) (pgx.Rows, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.execs = append(f.execs, recordedExec{kind: "prune", args: args})
-	if f.queryErr != nil {
-		return nil, f.queryErr
-	}
-	return &fakeRows{rows: f.queryRows, scanErr: f.scanErr, err: f.rowsErr}, nil
-}
-
-// fakeRows iterates canned prune rows.
-type fakeRows struct {
-	pgx.Rows
-
-	rows    []prunedRow
-	next    int
-	scanErr error
-	err     error
-}
-
-func (r *fakeRows) Next() bool {
-	r.next++
-	return r.next <= len(r.rows)
-}
-
-func (r *fakeRows) Scan(dest ...any) error {
-	if r.scanErr != nil {
-		return r.scanErr
-	}
-	row := r.rows[r.next-1]
-	service, ok := dest[0].(*string)
-	if !ok {
-		return errors.New("scan: service dest is not *string")
-	}
-	count, ok := dest[1].(*int64)
-	if !ok {
-		return errors.New("scan: count dest is not *int64")
-	}
-	*service, *count = row.service, row.count
-	return nil
-}
-
-func (*fakeRows) Close() {}
-
-func (r *fakeRows) Err() error { return r.err }
-
-func (f *fakeTx) Commit(context.Context) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.commitErr == nil {
-		f.committed = true
-	}
-	return f.commitErr
-}
-
-func (f *fakeTx) Rollback(context.Context) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.rolledBack = true
-	return nil
-}
-
-type fakeBeginner struct {
-	tx       *fakeTx
-	beginErr error
-}
-
-func (b fakeBeginner) Begin(context.Context) (pgx.Tx, error) {
-	if b.beginErr != nil {
-		return nil, b.beginErr
-	}
-	return b.tx, nil
+// TestExecCovdataFunc_Argv proves the argv Func builds (the former covdataArgs
+// unit) by running a stub go binary that echoes each argument on its own line.
+func TestExecCovdataFunc_Argv(t *testing.T) {
+	t.Parallel()
+	stub := filepath.Join(t.TempDir(), "go")
+	require.NoError(t, os.WriteFile(stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\"\n"), 0o755))
+	out, err := ExecCovdata{GoBin: stub}.Func(context.Background(), []string{"/w/a", "/w/b"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"tool", "covdata", "func", "-i=/w/a,/w/b"}, strings.Split(strings.TrimSpace(string(out)), "\n"))
 }
 
 func TestPostgresStoreUpsertService(t *testing.T) {
 	t.Parallel()
 	twoRows := []config.CoverageRow{{File: "a.go", Function: "F", Percent: 50}, {File: "b.go", Function: "G", Percent: 0}}
-	wantArgs := []recordedExec{
-		{kind: "upsert", args: []any{"eri", []string{"a.go", "b.go"}, []string{"F", "G"}, []float32{50, 0}}},
-		{kind: "delete", args: []any{"eri", []string{"a.go", "b.go"}, []string{"F", "G"}}},
-	}
+	staleRow := []config.CoverageRow{{File: "stale.go", Function: "S", Percent: 5}}
 	tests := []struct {
-		name           string
-		rows           []config.CoverageRow
-		beginErr       error
-		execErrs       map[string]error
-		commitErr      error
-		wantErr        string
-		wantExecs      []recordedExec
-		wantCommitted  bool
-		wantRolledBack bool
+		name     string
+		rows     []config.CoverageRow
+		stale    []config.CoverageRow
+		sabotage string
+		wantErr  string
+		want     []config.CoverageRow
 	}{
-		{name: "upsert then prune", rows: twoRows, wantExecs: wantArgs, wantCommitted: true},
-		{name: "empty rows is a no-op", rows: nil},
-		{name: "begin fails", rows: twoRows, beginErr: errors.New("conn refused"), wantErr: "begin eri: conn refused"},
-		{
-			name: "upsert fails rolls back", rows: twoRows, execErrs: map[string]error{"upsert": errors.New("boom")},
-			wantErr: "upsert eri: boom", wantExecs: wantArgs[:1], wantRolledBack: true,
-		},
-		{
-			name: "prune fails rolls back", rows: twoRows, execErrs: map[string]error{"delete": errors.New("boom")},
-			wantErr: "prune eri: boom", wantExecs: wantArgs, wantRolledBack: true,
-		},
-		{
-			name: "commit fails rolls back", rows: twoRows, commitErr: errors.New("serialization"),
-			wantErr: "commit eri: serialization", wantExecs: wantArgs, wantRolledBack: true,
-		},
+		{name: "upsert lands rows", rows: twoRows, want: twoRows},
+		{name: "empty rows is a no-op", rows: nil, want: nil},
+		{name: "upsert fails rolls back", rows: twoRows, sabotage: failStatement("production_code_coverage", "INSERT"), wantErr: "upsert eri"},
+		{name: "prune fails rolls back", rows: twoRows, stale: staleRow, sabotage: failStatement("production_code_coverage", "DELETE"), wantErr: "prune eri", want: staleRow},
+		{name: "commit fails rolls back", rows: twoRows, sabotage: failCommit("production_code_coverage", "INSERT"), wantErr: "commit eri"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tx := &fakeTx{execErrs: tc.execErrs, commitErr: tc.commitErr}
-			err := PostgresStore{DB: fakeBeginner{tx: tx, beginErr: tc.beginErr}}.UpsertService(context.Background(), "eri", tc.rows)
-			assertErrContains(t, err, tc.wantErr)
-			require.Equal(t, tc.wantExecs, tx.execs, "execs")
-			assert.Equal(t, tc.wantCommitted, tx.committed, "committed")
-			assert.Equal(t, tc.wantRolledBack, tx.rolledBack, "rolledBack")
+			store, pool := openCoverageStore(t)
+			for _, r := range tc.stale {
+				_, err := pool.Exec(context.Background(), `INSERT INTO production_code_coverage (service, file, function_name, coverage_percent) VALUES ('eri', $1, $2, $3)`, r.File, r.Function, r.Percent)
+				require.NoError(t, err, "seed stale row")
+			}
+			if tc.sabotage != "" {
+				_, err := pool.Exec(context.Background(), tc.sabotage)
+				require.NoError(t, err, "apply sabotage")
+			}
+			err := store.UpsertService(context.Background(), "eri", tc.rows)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
+			}
+			require.Equal(t, tc.want, loadCoverage(t, pool, "eri"))
 		})
 	}
+}
+
+// TestPostgresStoreUpsertService_PrunesAbsent proves the real delete-absent
+// SQL: re-upserting a subset deletes retired functions, a 0% sample never
+// lowers the recorded percent, and other services are untouched.
+func TestPostgresStoreUpsertService_PrunesAbsent(t *testing.T) {
+	t.Parallel()
+	store, pool := openCoverageStore(t)
+	ctx := context.Background()
+	require.NoError(t, store.UpsertService(ctx, "eri", []config.CoverageRow{{File: "a.go", Function: "F", Percent: 50}, {File: "b.go", Function: "G", Percent: 10}}))
+	require.NoError(t, store.UpsertService(ctx, "hangar", []config.CoverageRow{{File: "h.go", Function: "H", Percent: 30}}))
+	require.NoError(t, store.UpsertService(ctx, "eri", []config.CoverageRow{{File: "a.go", Function: "F", Percent: 0}}))
+	require.Equal(t, []config.CoverageRow{{File: "a.go", Function: "F", Percent: 50}}, loadCoverage(t, pool, "eri"))
+	require.Equal(t, []config.CoverageRow{{File: "h.go", Function: "H", Percent: 30}}, loadCoverage(t, pool, "hangar"))
 }
 
 func TestPostgresStorePruneServices(t *testing.T) {
 	t.Parallel()
-	keep := []string{"eri"}
-	pruneExec := []recordedExec{{kind: "prune", args: []any{keep}}}
-	twoServices := []prunedRow{{service: "dashboard", count: 12}, {service: "hangar", count: 3}}
 	tests := []struct {
-		name           string
-		keep           []string
-		beginErr       error
-		queryRows      []prunedRow
-		queryErr       error
-		scanErr        error
-		rowsErr        error
-		commitErr      error
-		want           map[string]int64
-		wantErr        string
-		wantExecs      []recordedExec
-		wantCommitted  bool
-		wantRolledBack bool
+		name     string
+		seed     map[string][]config.CoverageRow
+		keep     []string
+		sabotage string
+		want     map[string]int64
+		wantErr  string
 	}{
-		{name: "prunes retired services", keep: keep, queryRows: twoServices, want: map[string]int64{"dashboard": 12, "hangar": 3}, wantExecs: pruneExec, wantCommitted: true},
-		{name: "nothing to prune", keep: keep, want: map[string]int64{}, wantExecs: pruneExec, wantCommitted: true},
-		{name: "empty keep set refused", keep: nil, wantErr: "refusing empty keep set"},
-		{name: "begin fails", keep: keep, beginErr: errors.New("conn refused"), wantErr: "begin prune: conn refused"},
-		{name: "query fails rolls back", keep: keep, queryErr: errors.New("boom"), wantErr: "prune: boom", wantExecs: pruneExec, wantRolledBack: true},
-		{name: "scan fails rolls back", keep: keep, queryRows: twoServices, scanErr: errors.New("bad type"), wantErr: "prune scan: bad type", wantExecs: pruneExec, wantRolledBack: true},
-		{name: "rows error rolls back", keep: keep, rowsErr: errors.New("conn reset"), wantErr: "prune rows: conn reset", wantExecs: pruneExec, wantRolledBack: true},
-		{name: "commit fails rolls back", keep: keep, queryRows: twoServices, commitErr: errors.New("serialization"), wantErr: "commit prune: serialization", wantExecs: pruneExec, wantRolledBack: true},
+		{
+			name: "prunes retired",
+			seed: map[string][]config.CoverageRow{
+				"eri":       {{File: "e.go", Function: "E", Percent: 80}},
+				"dashboard": {{File: "d1.go", Function: "D1", Percent: 10}, {File: "d2.go", Function: "D2", Percent: 20}},
+				"hangar":    {{File: "h.go", Function: "H", Percent: 30}},
+			},
+			keep: []string{"eri"},
+			want: map[string]int64{"dashboard": 2, "hangar": 1},
+		},
+		{
+			name: "nothing to prune",
+			seed: map[string][]config.CoverageRow{"eri": {{File: "e.go", Function: "E", Percent: 80}}},
+			keep: []string{"eri"},
+			want: map[string]int64{},
+		},
+		{
+			name:    "empty keep set refused",
+			seed:    map[string][]config.CoverageRow{"eri": {{File: "e.go", Function: "E", Percent: 80}}},
+			keep:    nil,
+			wantErr: "refusing empty keep set",
+		},
+		{
+			name:     "query fails rolls back",
+			seed:     map[string][]config.CoverageRow{"eri": {{File: "e.go", Function: "E", Percent: 80}}, "hangar": {{File: "h.go", Function: "H", Percent: 30}}},
+			keep:     []string{"eri"},
+			sabotage: dropServiceColumn,
+			wantErr:  "prune:",
+		},
+		{
+			name:     "prune rows fails rolls back",
+			seed:     map[string][]config.CoverageRow{"eri": {{File: "e.go", Function: "E", Percent: 80}}, "hangar": {{File: "h.go", Function: "H", Percent: 30}}},
+			keep:     []string{"eri"},
+			sabotage: failStatement("production_code_coverage", "DELETE"),
+			wantErr:  "prune rows",
+		},
+		{
+			name:     "commit fails rolls back",
+			seed:     map[string][]config.CoverageRow{"eri": {{File: "e.go", Function: "E", Percent: 80}}, "hangar": {{File: "h.go", Function: "H", Percent: 30}}},
+			keep:     []string{"eri"},
+			sabotage: failCommit("production_code_coverage", "DELETE"),
+			wantErr:  "commit prune",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			tx := &fakeTx{queryRows: tc.queryRows, queryErr: tc.queryErr, scanErr: tc.scanErr, rowsErr: tc.rowsErr, commitErr: tc.commitErr}
-			got, err := PostgresStore{DB: fakeBeginner{tx: tx, beginErr: tc.beginErr}}.PruneServices(context.Background(), tc.keep)
-			assertErrContains(t, err, tc.wantErr)
-			require.Equal(t, tc.want, got, "pruned")
-			require.Equal(t, tc.wantExecs, tx.execs, "execs")
-			assert.Equal(t, tc.wantCommitted, tx.committed, "committed")
-			assert.Equal(t, tc.wantRolledBack, tx.rolledBack, "rolledBack")
+			store, pool := openCoverageStore(t)
+			seedCoverage(t, store, tc.seed)
+			if tc.sabotage != "" {
+				_, err := pool.Exec(context.Background(), tc.sabotage)
+				require.NoError(t, err, "apply sabotage")
+			}
+			got, err := store.PruneServices(context.Background(), tc.keep)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				// count(*) touches no dropped column, so it proves rollback
+				// even when the sabotage removed service.
+				var total int
+				require.NoError(t, pool.QueryRow(context.Background(), `SELECT count(*) FROM production_code_coverage`).Scan(&total))
+				wantTotal := 0
+				for _, rows := range tc.seed {
+					wantTotal += len(rows)
+				}
+				require.Equal(t, wantTotal, total, "seed survives rollback")
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+			for service, rows := range tc.seed {
+				if slices.Contains(tc.keep, service) {
+					require.Equal(t, rows, loadCoverage(t, pool, service))
+				} else {
+					require.Empty(t, loadCoverage(t, pool, service))
+				}
+			}
 		})
 	}
 }
 
-func assertErrContains(t *testing.T, err error, want string) {
-	t.Helper()
-	if want == "" {
-		require.NoError(t, err)
-		return
-	}
-	require.ErrorContains(t, err, want)
+// TestPostgresStoreBeginFails proves both methods surface a dead pool through
+// their begin wrappers.
+func TestPostgresStoreBeginFails(t *testing.T) {
+	t.Parallel()
+	store, pool := openCoverageStore(t)
+	pool.Close()
+	require.ErrorContains(t, store.UpsertService(context.Background(), "eri", []config.CoverageRow{{File: "a.go", Function: "F", Percent: 50}}), "begin eri")
+	_, err := store.PruneServices(context.Background(), []string{"eri"})
+	require.ErrorContains(t, err, "begin prune")
 }
