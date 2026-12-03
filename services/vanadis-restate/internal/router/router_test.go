@@ -260,6 +260,38 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildPrefix: "build-",
 		},
 		{
+			name:            "renovate pr ci_failed creates and routes to new standalone build",
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev"},
+			db:              &dbFixture{},
+			wantBuildPrefix: "build-",
+		},
+		{
+			name:            "renovate refs heads pr ci_failed creates and routes to new standalone build",
+			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "ci_failed", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
+			db:              &dbFixture{},
+			wantBuildPrefix: "build-",
+		},
+		{
+			name: "renovate pr opened stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 113, Event: "opened", Branch: "renovate/go-mod", TargetID: "thread-123"},
+			db:   thread,
+		},
+		{
+			name: "renovate pr ci_failed with quiet true stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 114, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev", Quiet: true},
+			db:   &dbFixture{},
+		},
+		{
+			name: "renovate pr ci_failed with empty target id stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 115, Event: "ci_failed", Branch: "renovate/go-mod"},
+			db:   &dbFixture{},
+		},
+		{
+			name: "dependabot pr ci_failed stays excluded",
+			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 116, Event: "ci_failed", Branch: "dependabot/go-mod", TargetID: "channel-dev"},
+			db:   &dbFixture{},
+		},
+		{
 			// An integer chunk id cannot compare against the branch chunk id,
 			// while the PR lookup (no matching rows) still succeeds.
 			name: "branch-based lookup error propagates", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 107, Event: "opened", Branch: branchChunk},
