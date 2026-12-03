@@ -5,12 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -101,14 +101,10 @@ func TestRegisterDeployment(t *testing.T) {
 			}
 			err := RegisterDeployment(callCtx, client, adminURL, tc.advertiseURL)
 			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr {
-					t.Fatalf("RegisterDeployment() err = %v, want %q", err, tc.wantErr)
-				}
+				require.EqualError(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("RegisterDeployment() unexpected err = %v", err)
-			}
+			require.NoError(t, err)
 			assertTraceHeader(t, ingress.Calls(), tc.wantTraceID)
 		})
 	}
@@ -119,13 +115,8 @@ func assertTraceHeader(t *testing.T, calls []restateingresstest.Call, wantTraceI
 	if wantTraceID == "" {
 		return
 	}
-	if len(calls) != 1 {
-		t.Fatalf("ingress calls = %d, want 1", len(calls))
-	}
-	tp := calls[0].Header.Get("Traceparent")
-	if !strings.Contains(tp, wantTraceID) {
-		t.Errorf("Traceparent = %q, want trace ID %q", tp, wantTraceID)
-	}
+	require.Len(t, calls, 1)
+	assert.Contains(t, calls[0].Header.Get("Traceparent"), wantTraceID)
 }
 
 func TestRegisterDeploymentWithRetry(t *testing.T) {
@@ -187,24 +178,16 @@ func TestRegisterDeploymentWithRetry(t *testing.T) {
 				InitialBackoff: tc.initialBackoff,
 				MaxBackoff:     tc.maxBackoff,
 				OnError: func(cbErr error, nextBackoff time.Duration) {
-					if cbErr == nil || !strings.Contains(cbErr.Error(), "unavailable") {
-						t.Errorf("OnError err = %v, want unavailable", cbErr)
-					}
+					assert.ErrorContains(t, cbErr, "unavailable")
 					gotBackoffs = append(gotBackoffs, nextBackoff)
 					if tc.failuresBefore < 0 {
 						cancel()
 					}
 				},
 			})
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("RegisterDeploymentWithRetry() err = %v, want %v", err, tc.wantErr)
-			}
-			if got := attempts.Load(); got != tc.wantAttempts {
-				t.Errorf("attempts = %d, want %d", got, tc.wantAttempts)
-			}
-			if !slices.Equal(gotBackoffs, tc.wantBackoffs) {
-				t.Errorf("backoffs = %v, want %v", gotBackoffs, tc.wantBackoffs)
-			}
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.wantAttempts, attempts.Load())
+			assert.Equal(t, tc.wantBackoffs, gotBackoffs)
 		})
 	}
 }
@@ -233,18 +216,12 @@ func TestStartServer(t *testing.T) {
 			defer cancel()
 			ln, srv, errChan, err := StartServer(ctx, tt.addr, handler)
 			if tt.wantErr {
-				if err == nil {
-					t.Fatal("StartServer() expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("StartServer() err = %v", err)
-			}
+			require.NoError(t, err)
 			defer ln.Close()
-			if srv == nil {
-				t.Fatal("StartServer() srv is nil")
-			}
+			require.NotNil(t, srv)
 			cancel()
 			<-errChan
 		})
