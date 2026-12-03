@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestEnsureEngineHome_Suite(t *testing.T) {
@@ -69,9 +71,7 @@ func TestEnsureEngineHome_Suite(t *testing.T) {
 			tmp := t.TempDir()
 
 			if tc.blockingFile != "" {
-				if err := os.WriteFile(filepath.Join(tmp, tc.blockingFile), []byte("blocker"), 0o644); err != nil {
-					t.Fatalf("failed to create blocking file: %v", err)
-				}
+				require.NoError(t, os.WriteFile(filepath.Join(tmp, tc.blockingFile), []byte("blocker"), 0o644), "failed to create blocking file")
 			}
 
 			var resolvedDataDir string
@@ -88,9 +88,7 @@ func TestEnsureEngineHome_Suite(t *testing.T) {
 			}
 
 			err := p.EnsureEngineHome(resolvedRuntimeHome)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("EnsureEngineHome() error = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "EnsureEngineHome() error = %v", err)
 
 			if tc.wantLink {
 				assertCanonicalConfigSymlink(t, p, resolvedDataDir, resolvedRuntimeHome)
@@ -103,21 +101,13 @@ func assertCanonicalConfigSymlink(t *testing.T, p *Provisioner, dataDir, runtime
 	t.Helper()
 	rt := filepath.Base(runtimeHome)
 	expectedCanonical := filepath.Join(dataDir, "brain", rt, ".config")
-	if fi, err := os.Stat(expectedCanonical); err != nil || !fi.IsDir() {
-		t.Fatalf("expected canonical directory %q to exist and be dir: %v", expectedCanonical, err)
-	}
+	require.DirExists(t, expectedCanonical, "expected canonical directory to exist and be dir")
 
 	runtimeConfig := filepath.Join(runtimeHome, ".config")
 	linkDest, err := os.Readlink(runtimeConfig)
-	if err != nil {
-		t.Fatalf("expected %q to be a symlink: %v", runtimeConfig, err)
-	}
-	if filepath.Clean(linkDest) != filepath.Clean(expectedCanonical) {
-		t.Fatalf("symlink target = %q, want %q", linkDest, expectedCanonical)
-	}
+	require.NoError(t, err, "expected %q to be a symlink", runtimeConfig)
+	require.Equal(t, filepath.Clean(expectedCanonical), filepath.Clean(linkDest), "symlink target")
 
 	// Calling it again should be idempotent
-	if idempErr := p.EnsureEngineHome(runtimeHome); idempErr != nil {
-		t.Fatalf("idempotent EnsureEngineHome() error = %v", idempErr)
-	}
+	require.NoError(t, p.EnsureEngineHome(runtimeHome), "idempotent EnsureEngineHome()")
 }

@@ -1,9 +1,11 @@
 package runner
 
 import (
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractSessionID(t *testing.T) {
@@ -38,9 +40,7 @@ func TestExtractSessionID(t *testing.T) {
 		{name: "Logger Prefix With Braces Before JSON", input: `[2026-09-19 {thread-1}] {"event": "init", "conversation_id": "11111111-2222-3333-4444-555555555555"}`, wantUUID: "11111111-2222-3333-4444-555555555555"},
 		{name: "Embedded JSON Invalid UUID Followed By Text UUID", input: "raw stdout log: {\"event\": \"init\", \"conversation_id\": \"not-a-uuid\"}\nsubsequent text 11111111-2222-3333-4444-555555555555", wantUUID: "11111111-2222-3333-4444-555555555555"},
 	} {
-		if got := ExtractSessionID(tc.input, time.Now()); got != tc.wantUUID {
-			t.Errorf("%s: ExtractSessionID(%q) = %q, want %q", tc.name, tc.input, got, tc.wantUUID)
-		}
+		assert.Equal(t, tc.wantUUID, ExtractSessionID(tc.input, time.Now()), "%s: ExtractSessionID(%q)", tc.name, tc.input)
 	}
 }
 
@@ -58,9 +58,7 @@ func TestIsInactivityTimeout(t *testing.T) {
 		{name: "Empty strings"},
 		{name: "Watchdog in errDetail and inactivity in stderr", errDetail: "[watchdog]", stderr: "inactivity detected", want: true},
 	} {
-		if got := IsInactivityTimeout(tc.errDetail, tc.stderr); got != tc.want {
-			t.Errorf("%s: IsInactivityTimeout(%q, %q) = %v, want %v", tc.name, tc.errDetail, tc.stderr, got, tc.want)
-		}
+		assert.Equal(t, tc.want, IsInactivityTimeout(tc.errDetail, tc.stderr), "%s: IsInactivityTimeout(%q, %q)", tc.name, tc.errDetail, tc.stderr)
 	}
 }
 
@@ -92,21 +90,15 @@ func TestIsQuotaPause(t *testing.T) {
 		{name: "Claude synthetic resume placeholder", errDetail: "claude synthetic reply (error=none): No response requested."},
 		{name: "Claude synthetic model not found", errDetail: "claude synthetic reply (error=model_not_found): model not found"},
 	} {
-		if got := IsQuotaPause(tc.errDetail, tc.stderr); got != tc.want {
-			t.Errorf("%s: IsQuotaPause(%q, %q) = %v, want %v", tc.name, tc.errDetail, tc.stderr, got, tc.want)
-		}
+		assert.Equal(t, tc.want, IsQuotaPause(tc.errDetail, tc.stderr), "%s: IsQuotaPause(%q, %q)", tc.name, tc.errDetail, tc.stderr)
 	}
 }
 
 func TestExtractQuotaResetDuration(t *testing.T) {
 	locLA, err := time.LoadLocation("America/Los_Angeles")
-	if err != nil {
-		t.Fatalf("failed to load America/Los_Angeles: %v", err)
-	}
+	require.NoError(t, err, "failed to load America/Los_Angeles")
 	locNY, err := time.LoadLocation("America/New_York")
-	if err != nil {
-		t.Fatalf("failed to load America/New_York: %v", err)
-	}
+	require.NoError(t, err, "failed to load America/New_York")
 
 	for _, tc := range []struct {
 		name, errDetail, stderr string
@@ -201,9 +193,8 @@ func TestExtractQuotaResetDuration(t *testing.T) {
 		} else {
 			gotDur, gotExact = ExtractQuotaResetDuration(tc.errDetail, tc.stderr)
 		}
-		if gotDur != tc.wantDur || gotExact != tc.wantExact {
-			t.Errorf("%s: ExtractQuotaResetDuration() = (%v, %v), want (%v, %v)", tc.name, gotDur, gotExact, tc.wantDur, tc.wantExact)
-		}
+		assert.Equal(t, tc.wantDur, gotDur, "%s: ExtractQuotaResetDuration() duration", tc.name)
+		assert.Equal(t, tc.wantExact, gotExact, "%s: ExtractQuotaResetDuration() exact", tc.name)
 	}
 }
 
@@ -233,9 +224,7 @@ func TestIsCapacityBlip(t *testing.T) {
 		{name: "Unrelated generic error", errDetail: "execution failed with exit code 1"},
 		{name: "Empty inputs"},
 	} {
-		if got := IsCapacityBlip(tc.errDetail, tc.stderr); got != tc.want {
-			t.Errorf("%s: IsCapacityBlip(%q, %q) = %v, want %v", tc.name, tc.errDetail, tc.stderr, got, tc.want)
-		}
+		assert.Equal(t, tc.want, IsCapacityBlip(tc.errDetail, tc.stderr), "%s: IsCapacityBlip(%q, %q)", tc.name, tc.errDetail, tc.stderr)
 	}
 }
 
@@ -261,9 +250,8 @@ func TestIsYieldTrap(t *testing.T) {
 		{name: "Exit 1 with background abort notice in stdout ignored", exitCode: 1, stdout: "Turn is aborted because model did not make any tool calls or return any response text\n"},
 	} {
 		gotYield, gotCount := IsYieldTrap(tc.exitCode, tc.stdout, tc.stderr)
-		if gotYield != tc.wantYield || gotCount != tc.wantCount {
-			t.Errorf("%s: IsYieldTrap(%d) = (%v, %d); want (%v, %d)", tc.name, tc.exitCode, gotYield, gotCount, tc.wantYield, tc.wantCount)
-		}
+		assert.Equal(t, tc.wantYield, gotYield, "%s: IsYieldTrap(%d) yield", tc.name, tc.exitCode)
+		assert.Equal(t, tc.wantCount, gotCount, "%s: IsYieldTrap(%d) count", tc.name, tc.exitCode)
 	}
 }
 
@@ -309,9 +297,7 @@ func TestExtractCommandName(t *testing.T) {
 		{`curl -H "Auth...`, ""},
 		{"cat << 'EOF' > test.txt", "cat"},
 	} {
-		if got := ExtractCommandName(tc.input); got != tc.expected {
-			t.Errorf("ExtractCommandName(%q) = %q, want %q", tc.input, got, tc.expected)
-		}
+		assert.Equal(t, tc.expected, ExtractCommandName(tc.input), "ExtractCommandName(%q)", tc.input)
 	}
 }
 
@@ -342,9 +328,11 @@ func TestStepUpdateEvent_Resolvers(t *testing.T) {
 	} {
 		if tc.ev == nil {
 			var nilEv *StepUpdateEvent
-			if nilEv.ResolvedType() != "" || nilEv.ResolvedToolName() != "" || nilEv.ResolvedCommandName() != "" || nilEv.ResolvedCommandLine() != "" || nilEv.ResolvedToolDetail() != "" {
-				t.Errorf("%s: nil event returned non-empty string", tc.name)
-			}
+			assert.Empty(t, nilEv.ResolvedType(), "%s: nil event ResolvedType", tc.name)
+			assert.Empty(t, nilEv.ResolvedToolName(), "%s: nil event ResolvedToolName", tc.name)
+			assert.Empty(t, nilEv.ResolvedCommandName(), "%s: nil event ResolvedCommandName", tc.name)
+			assert.Empty(t, nilEv.ResolvedCommandLine(), "%s: nil event ResolvedCommandLine", tc.name)
+			assert.Empty(t, nilEv.ResolvedToolDetail(), "%s: nil event ResolvedToolDetail", tc.name)
 			continue
 		}
 		for _, check := range []struct{ got, want, field string }{
@@ -353,20 +341,14 @@ func TestStepUpdateEvent_Resolvers(t *testing.T) {
 			{tc.ev.ResolvedCommandName(), tc.wantCmdName, "CommandName"},
 			{tc.ev.ResolvedToolDetail(), tc.wantToolDetail, "ToolDetail"},
 		} {
-			if check.got != check.want {
-				t.Errorf("%s: %s = %q, want %q", tc.name, check.field, check.got, check.want)
-			}
+			assert.Equal(t, check.want, check.got, "%s: %s", tc.name, check.field)
 		}
 	}
 }
 
 func TestErrorAndWatchdogDetailHelpers(t *testing.T) {
-	if !isNonTransientError("fork/exec /bin/sh: permission denied") {
-		t.Errorf("expected true for fork/exec permission denied")
-	}
-	if isNonTransientError("unknown model key MODEL_PLACEHOLDER_M417: model not found") {
-		t.Errorf("expected false for MODEL_PLACEHOLDER_ model error")
-	}
+	assert.True(t, isNonTransientError("fork/exec /bin/sh: permission denied"), "expected true for fork/exec permission denied")
+	assert.False(t, isNonTransientError("unknown model key MODEL_PLACEHOLDER_M417: model not found"), "expected false for MODEL_PLACEHOLDER_ model error")
 }
 
 func TestTokenizeCommandLine(t *testing.T) {
@@ -378,21 +360,16 @@ func TestTokenizeCommandLine(t *testing.T) {
 		{"foo\\", nil, false}, {"\"a\\$b\\`c\\\"d\\\\e\\nf\\xg\"", []string{"a$b`c\"d\\e\\nf\\xg"}, true}, {"a\\ b\\tc\\\"d\\'e\\\\f\\xg", []string{"a b\\tc\"d'e\\f\\xg"}, true}, {"'unclosed", nil, false}, {`"unclosed`, nil, false}, {"", nil, true}, {"   \t\r\n  ", nil, true},
 	} {
 		got, ok := tokenizeCommandLine(tc.input)
-		if ok != tc.ok || !reflect.DeepEqual(got, tc.want) {
-			t.Errorf("tokenizeCommandLine(%q) = (%v, %v), want (%v, %v)", tc.input, got, ok, tc.want, tc.ok)
-		}
+		assert.Equal(t, tc.ok, ok, "tokenizeCommandLine(%q) ok", tc.input)
+		assert.Equal(t, tc.want, got, "tokenizeCommandLine(%q)", tc.input)
 	}
 }
 
 func TestIsPOSIXIdentifier(t *testing.T) {
 	for _, s := range []string{"foo", "Foo", "_bar", "_", "FOO_BAR_123", "a1"} {
-		if !isPOSIXIdentifier(s) {
-			t.Errorf("isPOSIXIdentifier(%q) = false, want true", s)
-		}
+		assert.True(t, isPOSIXIdentifier(s), "isPOSIXIdentifier(%q)", s)
 	}
 	for _, s := range []string{"", "1foo", "foo-bar", "foo bar", "foo@bar", "foo.bar", "foo/bar"} {
-		if isPOSIXIdentifier(s) {
-			t.Errorf("isPOSIXIdentifier(%q) = true, want false", s)
-		}
+		assert.False(t, isPOSIXIdentifier(s), "isPOSIXIdentifier(%q)", s)
 	}
 }

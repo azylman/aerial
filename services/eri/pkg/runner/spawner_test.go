@@ -9,11 +9,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // MockProcessHandle simulates a running process in tests.
@@ -142,27 +144,21 @@ func assertDefaultDaemonSpawnerEngine(t *testing.T, engine, customBin, defaultBi
 	}
 
 	inC, outC, errC, hC, errCSpawn := customSpawner.Spawn(context.Background(), cfgCustom)
-	if errCSpawn != nil || spawnedBin != customBin {
-		t.Errorf("expected %s, got %s (err: %v)", customBin, spawnedBin, errCSpawn)
-	}
+	assert.NoError(t, errCSpawn, "custom spawn")
+	assert.Equal(t, customBin, spawnedBin, "custom spawned bin")
 	closeQuietlyAll(inC, outC, errC)
 	if hC != nil {
-		if err := hC.Kill(); err != nil {
-			t.Errorf("hC.Kill: %v", err)
-		}
+		assert.NoError(t, hC.Kill(), "hC.Kill")
 	}
 
 	inCDef, outCDef, errCDef, hCDef, errCDefSpawn := customSpawner.Spawn(context.Background(), DaemonConfig{
 		Engine: engine,
 	})
-	if errCDefSpawn != nil || spawnedBin != defaultBin {
-		t.Errorf("expected default %s, got %s (err: %v)", defaultBin, spawnedBin, errCDefSpawn)
-	}
+	assert.NoError(t, errCDefSpawn, "default spawn")
+	assert.Equal(t, defaultBin, spawnedBin, "default spawned bin")
 	closeQuietlyAll(inCDef, outCDef, errCDef)
 	if hCDef != nil {
-		if err := hCDef.Kill(); err != nil {
-			t.Errorf("hCDef.Kill: %v", err)
-		}
+		assert.NoError(t, hCDef.Kill(), "hCDef.Kill")
 	}
 }
 
@@ -171,15 +167,12 @@ func TestOSProcessHandle_And_DefaultDaemonSpawner(t *testing.T) {
 	closeQuietly(errCloser{err: errors.New("simulated close error")})
 
 	for _, h := range []*OSProcessHandle{nil, {}} {
-		if h.Kill() != nil || h.Wait() != nil {
-			t.Errorf("handle check failed for %v", h)
-		}
+		assert.NoError(t, h.Kill(), "handle Kill failed for %v", h)
+		assert.NoError(t, h.Wait(), "handle Wait failed for %v", h)
 	}
 
 	handleNotStarted := &OSProcessHandle{cmd: exec.Command("dummy")}
-	if err := handleNotStarted.Wait(); err == nil {
-		t.Errorf("expected wait error for unstarted cmd")
-	}
+	assert.Error(t, handleNotStarted.Wait(), "expected wait error for unstarted cmd")
 
 	origKill := killProcessGroupFunc
 	defer func() { killProcessGroupFunc = origKill }()
@@ -189,31 +182,29 @@ func TestOSProcessHandle_And_DefaultDaemonSpawner(t *testing.T) {
 
 	cmdWithProc := &exec.Cmd{Process: &os.Process{Pid: 9876}}
 	handleWithProc := &OSProcessHandle{cmd: cmdWithProc}
-	if handleWithProc.Kill() != nil || killedCmd != cmdWithProc {
-		t.Errorf("handleWithProc failed")
-	}
+	assert.NoError(t, handleWithProc.Kill(), "handleWithProc Kill")
+	assert.Same(t, cmdWithProc, killedCmd, "handleWithProc killed cmd")
 
 	ConfigureProcessGroup(nil)
 	ConfigureProcessGroup(&exec.Cmd{})
 
 	for _, c := range []*exec.Cmd{nil, {}} {
-		if err := KillProcessGroup(c); err != nil {
-			t.Errorf("unexpected error: %v", err)
-		}
+		assert.NoError(t, KillProcessGroup(c), "unexpected error")
 	}
 
 	var killedCalled bool
 	killProcessGroupFunc = func(c *exec.Cmd) { killedCalled = true }
-	if err := KillProcessGroup(&exec.Cmd{Process: &os.Process{Pid: 111}}); err != nil || !killedCalled {
-		t.Errorf("KillProcessGroup with process failed")
-	}
+	assert.NoError(t, KillProcessGroup(&exec.Cmd{Process: &os.Process{Pid: 111}}), "KillProcessGroup with process")
+	assert.True(t, killedCalled, "KillProcessGroup with process did not kill")
 
 	stdin, stdout, stderr, dHandle, err := (&DefaultDaemonSpawner{}).Spawn(context.Background(), DaemonConfig{
 		AgyBin: "/nonexistent/binary/that/cannot/be/started/agy",
 	})
-	if err == nil || stdin != nil || stdout != nil || stderr != nil || dHandle != nil {
-		t.Errorf("expected all nil on spawn error")
-	}
+	assert.Error(t, err, "expected spawn error")
+	assert.Nil(t, stdin, "expected nil stdin on spawn error")
+	assert.Nil(t, stdout, "expected nil stdout on spawn error")
+	assert.Nil(t, stderr, "expected nil stderr on spawn error")
+	assert.Nil(t, dHandle, "expected nil handle on spawn error")
 
 	assertDefaultDaemonSpawnerEngine(t, engineCodex, "/custom/bin/codex", "codex")
 	assertDefaultDaemonSpawnerEngine(t, engineMuse, "/custom/bin/muse", "muse")
@@ -257,12 +248,8 @@ func TestDefaultDaemonSpawner_RetryAndTransientError(t *testing.T) {
 	tempDir := t.TempDir()
 	// A missing binary with a sibling .old backup and a non-executable binary both look like an
 	// in-progress binary replacement, so their spawn errors are transient.
-	if err := os.WriteFile(filepath.Join(tempDir, "missing-with-old.12345.old"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatalf("failed creating old backup: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tempDir, "non-exec-bin"), []byte("#!/bin/sh\nexit 0\n"), 0o644); err != nil {
-		t.Fatalf("failed creating non-executable bin: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "missing-with-old.12345.old"), []byte("#!/bin/sh\nexit 0\n"), 0o755), "failed creating old backup")
+	require.NoError(t, os.WriteFile(filepath.Join(tempDir, "non-exec-bin"), []byte("#!/bin/sh\nexit 0\n"), 0o644), "failed creating non-executable bin")
 	ms := time.Millisecond
 
 	tests := []struct {
@@ -291,37 +278,31 @@ func TestDefaultDaemonSpawner_RetryAndTransientError(t *testing.T) {
 			script := &retrySpawnScript{steps: tc.steps, cancel: cancel}
 			spawner := &DefaultDaemonSpawner{RetryDelays: tc.retryDelays, spawnOnceFn: script.spawn}
 			stdin, stdout, stderr, handle, err := spawner.Spawn(ctx, DaemonConfig{AgyBin: filepath.Join(tempDir, tc.bin)})
-			if script.attempts != tc.wantAttempts {
-				t.Errorf("attempts = %d, want %d", script.attempts, tc.wantAttempts)
-			}
+			assert.Equal(t, tc.wantAttempts, script.attempts, "attempts = %d, want %d", script.attempts, tc.wantAttempts)
 			if !tc.wantOK {
 				assertSpawnFailure(t, err, tc.wantErrSub, tc.wantCanceled)
 				return
 			}
-			if err != nil || stdin == nil || stdout == nil || stderr == nil || handle == nil {
-				t.Fatalf("expected success with valid pipes and handle, got err: %v", err)
-			}
+			require.NoError(t, err, "expected success")
+			require.NotNil(t, stdin, "expected valid stdin")
+			require.NotNil(t, stdout, "expected valid stdout")
+			require.NotNil(t, stderr, "expected valid stderr")
+			require.NotNil(t, handle, "expected valid handle")
 			closeQuietlyAll(stdin, stdout, stderr)
-			if err := handle.Kill(); err != nil {
-				t.Fatalf("handle.Kill: %v", err)
-			}
-			if err := handle.Wait(); err != nil {
-				t.Fatalf("handle.Wait: %v", err)
-			}
+			require.NoError(t, handle.Kill(), "handle.Kill")
+			require.NoError(t, handle.Wait(), "handle.Wait")
 		})
 	}
 }
 
 func assertSpawnFailure(t *testing.T, err error, expectSub string, assertCtx bool) {
 	t.Helper()
-	if err == nil {
-		t.Fatalf("expected error, got nil")
+	require.Error(t, err)
+	if expectSub != "" {
+		require.ErrorContains(t, err, expectSub)
 	}
-	if expectSub != "" && !strings.Contains(err.Error(), expectSub) {
-		t.Fatalf("expected error containing %q, got %v", expectSub, err)
-	}
-	if assertCtx && !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected errors.Is(err, context.Canceled), got %v", err)
+	if assertCtx {
+		require.ErrorIs(t, err, context.Canceled)
 	}
 }
 
@@ -330,72 +311,45 @@ func TestTransientBinarySpawnHelperFunctions(t *testing.T) {
 
 	// Relative path with Cwd check
 	cwdSubdir := filepath.Join(tempDir, "subproject")
-	if err := os.MkdirAll(cwdSubdir, 0o755); err != nil {
-		t.Fatalf("failed creating subdir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(cwdSubdir, 0o755), "failed creating subdir")
 	relBin := "./bin/custom-agy"
 	absRelTarget := filepath.Join(cwdSubdir, relBin)
-	if err := os.MkdirAll(filepath.Dir(absRelTarget), 0o755); err != nil {
-		t.Fatalf("failed creating target dir: %v", err)
-	}
-	if hasActiveBinaryReplacement(relBin, cwdSubdir) {
-		t.Errorf("expected false before file creation")
-	}
-	if err := os.WriteFile(absRelTarget+".123.old", []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("failed creating old backup in cwd: %v", err)
-	}
-	if !hasActiveBinaryReplacement(relBin, cwdSubdir) {
-		t.Errorf("expected true for relative bin with .old in Cwd")
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(absRelTarget), 0o755), "failed creating target dir")
+	assert.False(t, hasActiveBinaryReplacement(relBin, cwdSubdir), "expected false before file creation")
+	require.NoError(t, os.WriteFile(absRelTarget+".123.old", []byte("#!/bin/sh\n"), 0o755), "failed creating old backup in cwd")
+	assert.True(t, hasActiveBinaryReplacement(relBin, cwdSubdir), "expected true for relative bin with .old in Cwd")
 
 	// PATH lookup test for non-slash binary
 	binName := "test-custom-bin-unique"
 	origPath := os.Getenv("PATH")
 	t.Setenv("PATH", tempDir+":"+origPath)
 
-	if hasActiveBinaryReplacement(binName, "") {
-		t.Errorf("expected false when no file exists")
-	}
+	assert.False(t, hasActiveBinaryReplacement(binName, ""), "expected false when no file exists")
 
 	// Create non-executable in tempDir (which is in PATH)
 	targetInPath := filepath.Join(tempDir, binName)
-	if err := os.WriteFile(targetInPath, []byte("#!/bin/sh\n"), 0o644); err != nil {
-		t.Fatalf("failed creating target: %v", err)
-	}
+	require.NoError(t, os.WriteFile(targetInPath, []byte("#!/bin/sh\n"), 0o644), "failed creating target")
 
-	if !hasActiveBinaryReplacement(binName, "") {
-		t.Errorf("expected true for non-executable binary found in PATH")
-	}
+	assert.True(t, hasActiveBinaryReplacement(binName, ""), "expected true for non-executable binary found in PATH")
 
 	// Make executable
-	if err := os.Chmod(targetInPath, 0o755); err != nil {
-		t.Fatalf("failed chmod: %v", err)
-	}
-	if hasActiveBinaryReplacement(binName, "") {
-		t.Errorf("expected false for executable binary with no .old sibling")
-	}
+	require.NoError(t, os.Chmod(targetInPath, 0o755), "failed chmod")
+	assert.False(t, hasActiveBinaryReplacement(binName, ""), "expected false for executable binary with no .old sibling")
 
 	// Add .old sibling
 	oldPath := targetInPath + ".999.old"
-	if err := os.WriteFile(oldPath, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatalf("failed creating oldPath: %v", err)
-	}
-	if !hasActiveBinaryReplacement(binName, "") {
-		t.Errorf("expected true for binary with .old sibling in PATH")
-	}
+	require.NoError(t, os.WriteFile(oldPath, []byte("#!/bin/sh\n"), 0o755), "failed creating oldPath")
+	assert.True(t, hasActiveBinaryReplacement(binName, ""), "expected true for binary with .old sibling in PATH")
 
 	// Default delays fallback in Spawn
 	spawnerDefault := &DefaultDaemonSpawner{}
 	in, out, errR, ph, err := spawnerDefault.Spawn(t.Context(), DaemonConfig{
 		AgyBin: "/nonexistent/binary/that/never/exists",
 	})
-	if err == nil {
+	if !assert.Error(t, err, "expected spawn error with default spawner delays") {
 		closeQuietlyAll(in, out, errR)
 		if ph != nil {
-			if err := ph.Kill(); err != nil {
-				t.Errorf("ph.Kill: %v", err)
-			}
+			assert.NoError(t, ph.Kill(), "ph.Kill")
 		}
-		t.Errorf("expected spawn error with default spawner delays")
 	}
 }

@@ -3,9 +3,11 @@ package queue
 import (
 	"context"
 	"fmt"
-	"slices"
 	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestTurnRegistry(t *testing.T) {
@@ -40,21 +42,17 @@ func TestTurnRegistry(t *testing.T) {
 			}
 			gotOK, gotStop, execs := h.gotOK, h.gotStop, h.execs
 			closed := &h.closed
-			if !slices.Equal(gotOK, tc.wantOK) || !slices.Equal(gotStop, tc.wantStop) {
-				t.Errorf("Begin results = %v, Stop results = %v; want %v, %v", gotOK, gotStop, tc.wantOK, tc.wantStop)
-			}
-			if got := closed.Load(); got != tc.wantClosed {
-				t.Errorf("closeExec calls = %d, want %d", got, tc.wantClosed)
-			}
+			assert.Equal(t, tc.wantOK, gotOK, "Begin results")
+			assert.Equal(t, tc.wantStop, gotStop, "Stop results")
+			assert.Equal(t, tc.wantClosed, closed.Load())
 			if len(execs) == 0 {
 				return
 			}
 			first := execs[0]
-			if first.isInterrupted() != tc.wantInterrupted || (first.turnCtx.Err() != nil) != tc.wantInterrupted {
-				t.Errorf("first execution interrupted=%v ctxErr=%v, want interrupted=%v", first.isInterrupted(), first.turnCtx.Err(), tc.wantInterrupted)
-			}
-			if tc.wantInterrupted && first.getInterruptReason() != "operator stop" {
-				t.Errorf("interrupt reason = %q, want %q", first.getInterruptReason(), "operator stop")
+			assert.Equal(t, tc.wantInterrupted, first.isInterrupted(), "first execution interrupted")
+			assert.Equal(t, tc.wantInterrupted, first.turnCtx.Err() != nil, "first execution ctxErr=%v", first.turnCtx.Err())
+			if tc.wantInterrupted {
+				assert.Equal(t, "operator stop", first.getInterruptReason())
 			}
 		})
 	}
@@ -125,6 +123,6 @@ func (h *registryHarness) apply(op string) {
 			h.reg.Stop(fmt.Sprintf("other-%d", i), "flood")
 		}
 	default:
-		h.t.Fatalf("unknown op %q", op)
+		require.FailNow(h.t, fmt.Sprintf("unknown op %q", op))
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
@@ -348,7 +349,7 @@ func (te *turnExecution) acquireTurnLease() (poolErr, leaseErr error) {
 	te.activeSessionMu.Unlock()
 
 	if activePool == nil {
-		return fmt.Errorf("queue: no agent execution pool available for thread %s", te.threadID), nil
+		return oops.In(errDomain).With("thread_id", te.threadID).Errorf("queue: no agent execution pool available for thread %s", te.threadID), nil
 	}
 
 	// 2. Acquire exclusive session lease before prompt construction
@@ -393,16 +394,16 @@ func (te *turnExecution) acquireTurnLease() (poolErr, leaseErr error) {
 // publishTurnCompleted publishes a pubsub.TurnCompletedEvent to aerial.turn.completed on AERIAL_EVENTS.
 func (p *WorkerPool) publishTurnCompleted(ctx context.Context, sessionID, conversationID, source, status string, durationMs int64, usage *runner.TokenUsage) error {
 	if p == nil {
-		return errors.New("worker pool is nil")
+		return oops.In(errDomain).New("worker pool is nil")
 	}
 	bus := p.EventBus()
 	if bus == nil {
-		return errors.New("event bus is nil")
+		return oops.In(errDomain).New("event bus is nil")
 	}
 
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		return errors.New("empty session id")
+		return oops.In(errDomain).New("empty session id")
 	}
 
 	source = strings.TrimSpace(source)
@@ -900,7 +901,7 @@ func (te *turnExecution) executeLeaseAttemptCtx(runCtx context.Context, currentM
 	}
 
 	if te.lease == nil {
-		err := fmt.Errorf("queue: no agent execution pool available for thread %s", te.threadID)
+		err := oops.In(errDomain).With("thread_id", te.threadID).Errorf("queue: no agent execution pool available for thread %s", te.threadID)
 		outcome, stderr := te.resolveTurnOutcome(runCtx, nil, err)
 		return outcome, nil, stderr, err
 	}

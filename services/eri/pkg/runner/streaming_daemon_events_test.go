@@ -5,11 +5,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestStreamingDaemon_ToolCallIdentity(t *testing.T) {
@@ -96,20 +98,14 @@ func TestStreamingDaemon_ToolCallIdentity(t *testing.T) {
 			defer h.daemon.Close()
 			sink := newMockTurnSink()
 			turn := &TurnContext{TurnID: "identity", Prompt: "p", Sink: sink, CreatedAt: time.Now()}
-			if err := h.daemon.Send(turn.Prompt, turn); err != nil {
-				t.Fatalf("send failed: %v", err)
-			}
+			require.NoError(t, h.daemon.Send(turn.Prompt, turn), "send failed")
 			for _, line := range tc.lines {
 				h.daemon.dispatchNDJSONLine(line)
 			}
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
-			if !reflect.DeepEqual(sink.calls, tc.wantCalls) {
-				t.Errorf("calls = %+v, want %+v", sink.calls, tc.wantCalls)
-			}
-			if !reflect.DeepEqual(sink.completions, tc.wantCompletions) {
-				t.Errorf("completions = %+v, want %+v", sink.completions, tc.wantCompletions)
-			}
+			assert.Equal(t, tc.wantCalls, sink.calls, "calls")
+			assert.Equal(t, tc.wantCompletions, sink.completions, "completions")
 		})
 	}
 }
@@ -123,11 +119,9 @@ func TestStreamingDaemon_OnTurnFinishedCallback(t *testing.T) {
 	daemon.dispatchNDJSONLine(`{"event":"result","result":{"status":"SUCCESS","response":"done"}}`)
 	select {
 	case d := <-cbCalled:
-		if d != daemon {
-			t.Errorf("expected callback with daemon %p, got %p", daemon, d)
-		}
+		assert.Same(t, daemon, d, "expected callback with daemon")
 	case <-time.After(500 * time.Millisecond):
-		t.Fatal("timed out waiting for onTurnFinished callback")
+		require.FailNow(t, "timed out waiting for onTurnFinished callback")
 	}
 
 	var secondCbCalled atomic.Bool
@@ -135,18 +129,14 @@ func TestStreamingDaemon_OnTurnFinishedCallback(t *testing.T) {
 	enqueueInflightTurn(daemon, "t-1", newMockTurnSink())
 	enqueueInflightTurn(daemon, "t-2", newMockTurnSink())
 	daemon.dispatchNDJSONLine(`{"event":"result","result":{"status":"SUCCESS","response":"done-1"}}`)
-	if secondCbCalled.Load() {
-		t.Error("expected onTurnFinished NOT to be called when inflight turns remain")
-	}
+	assert.False(t, secondCbCalled.Load(), "expected onTurnFinished NOT to be called when inflight turns remain")
 }
 
 func TestStreamingDaemon_ToolAndSkillLifecycleEvents(t *testing.T) {
 	h := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000201"), "", true)
 	sink := newMockTurnSink()
 	turn := &TurnContext{TurnID: "turn-tools-1", Prompt: "run tool check", Sink: sink, CreatedAt: time.Now()}
-	if err := h.daemon.Send(turn.Prompt, turn); err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
+	require.NoError(t, h.daemon.Send(turn.Prompt, turn), "send failed")
 
 	events := `{"event":"step_update","step_update":{"state":"RUNNING","type":"tool_call","step_index":1,"tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"echo hello"}}}}` + "\n" +
 		`{"event":"step_update","step_update":{"state":"DONE","type":"tool_call","step_index":1,"tool_name":"run_command"}}` + "\n" +
@@ -175,9 +165,7 @@ func TestStreamingDaemon_ToolAndSkillLifecycleEvents(t *testing.T) {
 	waitAndAssertSinkResult(t, "ToolEvents", sink, "done", "", "")
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if len(sink.completedToolDetails) != 10 {
-		t.Fatalf("expected 10 completed tool records, got %d: %+v", len(sink.completedToolDetails), sink.completedToolDetails)
-	}
+	require.Len(t, sink.completedToolDetails, 10, "completed tool records")
 	expectedDetails := []mockCompletedTool{
 		{ToolName: "run_command", MCPServer: "native", Status: "ok"},
 		{ToolName: "get_me", MCPServer: "github", Status: "ok"},
@@ -192,17 +180,15 @@ func TestStreamingDaemon_ToolAndSkillLifecycleEvents(t *testing.T) {
 	}
 	for i, exp := range expectedDetails {
 		c := sink.completedToolDetails[i]
-		if c.ToolName != exp.ToolName || c.MCPServer != exp.MCPServer || c.Status != exp.Status {
-			t.Errorf("record %d: got %+v, want %+v", i, c, exp)
-		}
+		assert.Equal(t, exp.ToolName, c.ToolName, "record %d ToolName", i)
+		assert.Equal(t, exp.MCPServer, c.MCPServer, "record %d MCPServer", i)
+		assert.Equal(t, exp.Status, c.Status, "record %d Status", i)
 	}
 	wantSkills := []string{"home-assistant:discord", "incident-triage:discord", "self-improvement:discord"}
-	if len(sink.activatedSkills) != len(wantSkills) || strings.Join(sink.activatedSkills, ",") != strings.Join(wantSkills, ",") {
-		t.Errorf("unexpected skill activations: got %+v, want %+v", sink.activatedSkills, wantSkills)
-	}
+	assert.Equal(t, wantSkills, sink.activatedSkills, "skill activations")
 	for i, tc := range []string{"run_command:echo", "call_mcp_tool:get_me", "view_file:SKILL.md", "invoke_subagent:Researcher", "custom_step_tool:", "read_file:SKILL.md", "run_command:Read skill", "run_command:Search skill", "edit_file:SKILL.md", "manage_task:"} {
-		if len(sink.toolCalls) <= i || sink.toolCalls[i] != tc {
-			t.Errorf("expected tool call %d to be %q, got %v", i, tc, sink.toolCalls)
+		if assert.Greater(t, len(sink.toolCalls), i, "tool calls %v", sink.toolCalls) {
+			assert.Equal(t, tc, sink.toolCalls[i], "tool call %d", i)
 		}
 	}
 }
@@ -299,9 +285,7 @@ func TestExtractToolDetail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ExtractToolDetail(tc.toolName, tc.params, tc.fallbackCmd)
-			if got != tc.want {
-				t.Errorf("ExtractToolDetail(%q, %v, %q) = %q, want %q", tc.toolName, tc.params, tc.fallbackCmd, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ExtractToolDetail(%q, %v, %q)", tc.toolName, tc.params, tc.fallbackCmd)
 		})
 	}
 }
@@ -310,9 +294,7 @@ func TestStreamingDaemon_UnsanitizedCommandLineDoesNotLeak(t *testing.T) {
 	h := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000203"), "", true)
 	sink := newMockTurnSink()
 	turn := &TurnContext{TurnID: "turn-leak-check", Prompt: "run unsanitized command", Sink: sink, CreatedAt: time.Now()}
-	if err := h.daemon.Send(turn.Prompt, turn); err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
+	require.NoError(t, h.daemon.Send(turn.Prompt, turn), "send failed")
 
 	events := `{"event":"step_update","step_update":{"state":"RUNNING","type":"tool_call","step_index":1,"tool_name":"run_command","tool_info":{"parameters":{"CommandLine":"(cd /secret && cat token.txt)"}}}}` + "\n" +
 		`{"event":"step_update","step_update":{"state":"DONE","type":"tool_call","step_index":1,"tool_name":"run_command"}}` + "\n" +
@@ -322,28 +304,22 @@ func TestStreamingDaemon_UnsanitizedCommandLineDoesNotLeak(t *testing.T) {
 	waitAndAssertSinkResult(t, "UnsanitizedCommandNoLeak", sink, "done", "", "")
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if len(sink.toolCalls) != 1 {
-		t.Fatalf("expected 1 tool call, got %d: %+v", len(sink.toolCalls), sink.toolCalls)
-	}
-	if sink.toolCalls[0] != "run_command:" {
-		t.Errorf("expected tool call to be sanitized to 'run_command:', got %q", sink.toolCalls[0])
-	}
+	require.Len(t, sink.toolCalls, 1, "tool calls")
+	assert.Equal(t, "run_command:", sink.toolCalls[0], "expected tool call to be sanitized")
 }
 
 func TestStreamingDaemon_ToolDrainingOnUnexpectedEOF(t *testing.T) {
 	h := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000202"), "", true)
 	sink := newMockTurnSink()
-	if err := h.daemon.Send("run tool until crash", &TurnContext{TurnID: "turn-eof-1", Prompt: "run tool until crash", Sink: sink, CreatedAt: time.Now()}); err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
+	require.NoError(t, h.daemon.Send("run tool until crash", &TurnContext{TurnID: "turn-eof-1", Prompt: "run tool until crash", Sink: sink, CreatedAt: time.Now()}), "send failed")
 	_, _ = h.outW.Write([]byte("{\"event\":\"step_update\",\"step_update\":{\"state\":\"RUNNING\",\"type\":\"tool_call\",\"step_index\":10,\"tool_name\":\"long_job\",\"tool_info\":{\"parameters\":{}}}}\n"))
 	_ = h.outW.Close()
 	waitAndAssertSinkResult(t, "ToolDraining", sink, "", "", "unexpected EOF")
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
-	if len(sink.completedToolDetails) != 1 || sink.completedToolDetails[0].ToolName != "long_job" || sink.completedToolDetails[0].Status != "aborted" {
-		t.Fatalf("expected long_job aborted tool drained, got %+v", sink.completedToolDetails)
-	}
+	require.Len(t, sink.completedToolDetails, 1, "expected long_job aborted tool drained")
+	require.Equal(t, "long_job", sink.completedToolDetails[0].ToolName)
+	require.Equal(t, "aborted", sink.completedToolDetails[0].Status)
 }
 
 func TestStreamingDaemon_StepAwareDeltaPurging(t *testing.T) {
@@ -370,27 +346,20 @@ func TestStreamingDaemon_StepAwareDeltaPurging(t *testing.T) {
 	}
 	for i, s := range steps {
 		h.daemon.dispatchNDJSONLine(s.line)
-		if bufSink.AccumulatedText() != s.want {
-			t.Fatalf("step %d: got %q, want %q", i+1, bufSink.AccumulatedText(), s.want)
-		}
+		require.Equal(t, s.want, bufSink.AccumulatedText(), "step %d", i+1)
 	}
 	h.daemon.dispatchNDJSONLine(`{"event":"result","result":{"status":"SUCCESS","response":"Let me wait for task... All work completed! Ready to roll."}}`)
 	res, err := bufSink.Wait(context.Background())
-	if err != nil {
-		t.Fatalf("unexpected wait error: %v", err)
-	}
+	require.NoError(t, err, "unexpected wait error")
 	expected := "All work completed! Ready to roll."
-	if res.Response != expected {
-		t.Errorf("expected clean terminal deliverable %q, got %q", expected, res.Response)
-	}
+	assert.Equal(t, expected, res.Response, "expected clean terminal deliverable")
 	mockSink.mu.Lock()
 	stepStarts, completed := mockSink.stepStarts, mockSink.completedToolDetails
 	mockSink.mu.Unlock()
-	if len(stepStarts) != 3 || stepStarts[0] != 1 || stepStarts[1] != 2 || stepStarts[2] != 3 {
-		t.Errorf("unexpected step starts recorded: %v", stepStarts)
-	}
-	if len(completed) != 1 || completed[0].ToolName != "bg_daemon" || completed[0].Status != "aborted" {
-		t.Errorf("expected bg_daemon aborted completion without purging final response, got %+v", completed)
+	assert.Equal(t, []int{1, 2, 3}, stepStarts, "step starts recorded")
+	if assert.Len(t, completed, 1, "expected bg_daemon aborted completion without purging final response") {
+		assert.Equal(t, "bg_daemon", completed[0].ToolName)
+		assert.Equal(t, "aborted", completed[0].Status)
 	}
 }
 
@@ -418,40 +387,25 @@ func assertClaudeTurnSinkState(t *testing.T, sink *mockTurnSink) {
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 
-	if sink.thinking < 1 {
-		t.Errorf("expected OnThinking to be called, got %d", sink.thinking)
-	}
-	if strings.Join(sink.deltas, "") != "Thinking about it..." {
-		t.Errorf("unexpected deltas: %v", sink.deltas)
-	}
-	if len(sink.toolCalls) != 2 {
-		t.Fatalf("expected 2 tool calls, got %d: %v", len(sink.toolCalls), sink.toolCalls)
-	}
-	if sink.toolCalls[0] != "create_pull_request:" {
-		t.Errorf("expected toolCall[0] 'create_pull_request:', got %q", sink.toolCalls[0])
-	}
-	if sink.toolCalls[1] != "run_command:cat" {
-		t.Errorf("expected toolCall[1] 'run_command:cat', got %q", sink.toolCalls[1])
-	}
-	if len(sink.activatedSkills) != 1 || sink.activatedSkills[0] != "ha-operations:discord" {
-		t.Errorf("expected skill 'ha-operations:discord', got %v", sink.activatedSkills)
-	}
-	if len(sink.completedToolDetails) != 2 {
-		t.Fatalf("expected 2 completed tools, got %d: %+v", len(sink.completedToolDetails), sink.completedToolDetails)
-	}
-	if sink.completedToolDetails[0].ToolName != "create_pull_request" || sink.completedToolDetails[0].MCPServer != "github" || sink.completedToolDetails[0].Status != "ok" {
-		t.Errorf("unexpected completed tool 0: %+v", sink.completedToolDetails[0])
-	}
-	if sink.completedToolDetails[1].ToolName != "run_command" || sink.completedToolDetails[1].MCPServer != "native" || sink.completedToolDetails[1].Status != "error" {
-		t.Errorf("unexpected completed tool 1: %+v", sink.completedToolDetails[1])
-	}
-	if sink.result == nil {
-		t.Fatalf("expected non-nil result")
-	}
+	assert.GreaterOrEqual(t, sink.thinking, 1, "expected OnThinking to be called")
+	assert.Equal(t, "Thinking about it...", strings.Join(sink.deltas, ""), "deltas")
+	require.Len(t, sink.toolCalls, 2, "tool calls")
+	assert.Equal(t, "create_pull_request:", sink.toolCalls[0], "toolCall[0]")
+	assert.Equal(t, "run_command:cat", sink.toolCalls[1], "toolCall[1]")
+	assert.Equal(t, []string{"ha-operations:discord"}, sink.activatedSkills, "activated skills")
+	require.Len(t, sink.completedToolDetails, 2, "completed tools")
+	assert.Equal(t, "create_pull_request", sink.completedToolDetails[0].ToolName, "completed tool 0 ToolName")
+	assert.Equal(t, "github", sink.completedToolDetails[0].MCPServer, "completed tool 0 MCPServer")
+	assert.Equal(t, "ok", sink.completedToolDetails[0].Status, "completed tool 0 Status")
+	assert.Equal(t, "run_command", sink.completedToolDetails[1].ToolName, "completed tool 1 ToolName")
+	assert.Equal(t, "native", sink.completedToolDetails[1].MCPServer, "completed tool 1 MCPServer")
+	assert.Equal(t, "error", sink.completedToolDetails[1].Status, "completed tool 1 Status")
+	require.NotNil(t, sink.result, "expected non-nil result")
 	// input: 100 + 20 = 120, cache_read: 10, total: 120 + 50 = 170
-	if sink.result.Usage.InputTokens != 120 || sink.result.Usage.CacheReadTokens != 10 || sink.result.Usage.TotalTokens != 170 || sink.result.Usage.OutputTokens != 50 {
-		t.Errorf("unexpected usage in result: %+v", sink.result.Usage)
-	}
+	assert.Equal(t, 120, sink.result.Usage.InputTokens, "usage InputTokens")
+	assert.Equal(t, 10, sink.result.Usage.CacheReadTokens, "usage CacheReadTokens")
+	assert.Equal(t, 170, sink.result.Usage.TotalTokens, "usage TotalTokens")
+	assert.Equal(t, 50, sink.result.Usage.OutputTokens, "usage OutputTokens")
 }
 
 func TestStreamingDaemon_Claude_FullLifecycle(t *testing.T) {
@@ -465,12 +419,8 @@ func TestStreamingDaemon_Claude_FullLifecycle(t *testing.T) {
 	h := startTestStreamingDaemon(t, cfg, "", true)
 	defer h.daemon.Close()
 
-	if h.daemon.State() != StateReady {
-		t.Fatalf("expected StateReady on spawn, got %s", h.daemon.State())
-	}
-	if h.daemon.SessionID() != claudeSess {
-		t.Fatalf("expected session ID %s, got %s", claudeSess, h.daemon.SessionID())
-	}
+	require.Equal(t, StateReady, h.daemon.State(), "state on spawn")
+	require.Equal(t, claudeSess, h.daemon.SessionID(), "session ID")
 
 	sink := newMockTurnSink()
 	turn := &TurnContext{
@@ -479,14 +429,10 @@ func TestStreamingDaemon_Claude_FullLifecycle(t *testing.T) {
 		Sink:      sink,
 		CreatedAt: time.Now(),
 	}
-	if err := h.daemon.Send(turn.Prompt, turn); err != nil {
-		t.Fatalf("send failed: %v", err)
-	}
+	require.NoError(t, h.daemon.Send(turn.Prompt, turn), "send failed")
 
 	dispatchClaudeLifecycleEvents(h.daemon)
-	if h.daemon.SessionID() != "12345678-1234-5678-1234-567812345678" {
-		t.Errorf("expected latched session ID, got %s", h.daemon.SessionID())
-	}
+	assert.Equal(t, "12345678-1234-5678-1234-567812345678", h.daemon.SessionID(), "expected latched session ID")
 
 	waitAndAssertSinkResult(t, "ClaudeTurn", sink, "all done successfully", "", "")
 	assertClaudeTurnSinkState(t, sink)
@@ -537,16 +483,15 @@ func TestStreamingDaemon_Claude_ErrorHandling(t *testing.T) {
 
 	// Verify tailBuffer Write and String
 	tb := newTailBuffer(10)
-	if n, err := tb.Write([]byte("0123456789extra")); err != nil || n != 15 || tb.String() != "56789extra" {
-		t.Errorf("tailBuffer failed: %q %v", tb.String(), err)
-	}
+	n, err := tb.Write([]byte("0123456789extra"))
+	assert.NoError(t, err, "tailBuffer.Write")
+	assert.Equal(t, 15, n, "tailBuffer.Write n")
+	assert.Equal(t, "56789extra", tb.String(), "tailBuffer.String")
 
 	// Verify Startup with empty SessionID generates UUID
 	hGen := startTestStreamingDaemon(t, DaemonConfig{Engine: "claude"}, "", false)
 	defer hGen.daemon.Close()
-	if !IsValidUUID(hGen.daemon.SessionID()) {
-		t.Errorf("expected valid generated UUID, got %q", hGen.daemon.SessionID())
-	}
+	assert.True(t, IsValidUUID(hGen.daemon.SessionID()), "expected valid generated UUID, got %q", hGen.daemon.SessionID())
 
 	// Verify StartStreamingDaemon timeout with stderr tail diagnostics
 	mockErrSpawner := &MockDaemonSpawner{
@@ -564,9 +509,7 @@ func TestStreamingDaemon_Claude_ErrorHandling(t *testing.T) {
 		},
 	}
 	_, errStart := StartStreamingDaemon(context.Background(), context.Background(), DaemonConfig{Timeout: 50 * time.Millisecond}, mockErrSpawner)
-	if errStart == nil || !strings.Contains(errStart.Error(), "fatal startup error from binary") {
-		t.Errorf("expected stderr diagnostics in timeout error, got %v", errStart)
-	}
+	assert.ErrorContains(t, errStart, "fatal startup error from binary", "expected stderr diagnostics in timeout error")
 
 	// Verify tool_calls array in step_update
 	hToolCalls := startTestStreamingDaemon(t, cfgForSession("00000000-0000-0000-0000-000000000301"), "", true)
@@ -574,33 +517,21 @@ func TestStreamingDaemon_Claude_ErrorHandling(t *testing.T) {
 	sinkTC := newMockTurnSink()
 	enqueueInflightTurn(hToolCalls.daemon, "turn-tc", sinkTC)
 	hToolCalls.daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"type":"tool_call","state":"RUNNING","tool_calls":[{"name":"bash","args":{"command":"echo test"}}]}}`)
-	if len(sinkTC.toolCalls) != 1 || sinkTC.toolCalls[0] != "bash:echo" {
-		t.Errorf("expected tool_calls entry handled, got %v", sinkTC.toolCalls)
-	}
+	assert.Equal(t, []string{"bash:echo"}, sinkTC.toolCalls, "expected tool_calls entry handled")
 
 	// Verify formatEOFErr branches
 	dNilTail := &StreamingDaemon{}
-	if err := dNilTail.formatEOFErr(io.EOF); err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
-		t.Errorf("expected unexpected EOF, got %v", err)
-	}
+	assert.ErrorContains(t, dNilTail.formatEOFErr(io.EOF), "unexpected EOF")
 	dEmptyTail := &StreamingDaemon{stderrTail: newTailBuffer(10)}
-	if err := dEmptyTail.formatEOFErr(io.EOF); err == nil || !strings.Contains(err.Error(), "unexpected EOF") {
-		t.Errorf("expected unexpected EOF, got %v", err)
-	}
+	assert.ErrorContains(t, dEmptyTail.formatEOFErr(io.EOF), "unexpected EOF")
 	dWithTail := &StreamingDaemon{stderrTail: newTailBuffer(100)}
 	_, _ = dWithTail.stderrTail.Write([]byte("crash log"))
-	if err := dWithTail.formatEOFErr(io.EOF); err == nil || !strings.Contains(err.Error(), "crash log") {
-		t.Errorf("expected crash log, got %v", err)
-	}
+	assert.ErrorContains(t, dWithTail.formatEOFErr(io.EOF), "crash log")
 
 	// Verify recordToolStart unindexed duplicate
 	dTools := &StreamingDaemon{inFlightTools: make(map[int]inFlightToolCall)}
-	if !dTools.recordToolStart(-1, false, ToolCall{Name: "read_file"}, "native") {
-		t.Errorf("expected initial unindexed tool start true")
-	}
-	if dTools.recordToolStart(-1, false, ToolCall{Name: "read_file"}, "native") {
-		t.Errorf("expected duplicate unindexed tool start false")
-	}
+	assert.True(t, dTools.recordToolStart(-1, false, ToolCall{Name: "read_file"}, "native"), "expected initial unindexed tool start true")
+	assert.False(t, dTools.recordToolStart(-1, false, ToolCall{Name: "read_file"}, "native"), "expected duplicate unindexed tool start false")
 }
 
 func TestStreamingDaemon_TurnEnvFile(t *testing.T) {
@@ -624,12 +555,8 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 	t.Helper()
 	tempDir := t.TempDir()
 	envFile := filepath.Join(tempDir, "turn_env", "test-daemon.sh")
-	if err := os.MkdirAll(filepath.Dir(envFile), 0o755); err != nil {
-		t.Fatalf("failed creating turn_env dir: %v", err)
-	}
-	if err := os.WriteFile(envFile, []byte("legacy\n"), 0o600); err != nil {
-		t.Fatalf("failed pre-seeding 0600 turn env file: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(envFile), 0o755), "failed creating turn_env dir")
+	require.NoError(t, os.WriteFile(envFile, []byte("legacy\n"), 0o600), "failed pre-seeding 0600 turn env file")
 
 	cfg := DaemonConfig{
 		SessionID:   "00000000-0000-0000-0000-000000000305",
@@ -640,54 +567,37 @@ func runTurnEnvFileCase(t *testing.T, wantTokenEnv string) {
 
 	// Turn 1: explicit TargetID and VanadisChunkID
 	turn1 := &TurnContext{TurnID: "t1", TargetID: "discord-987654", VanadisChunkID: "build-abc-chunk-1", Prompt: "turn 1", Sink: newMockTurnSink(), CreatedAt: time.Now()}
-	if err := h.daemon.Send("turn 1", turn1); err != nil {
-		t.Fatalf("send turn 1 failed: %v", err)
-	}
+	require.NoError(t, h.daemon.Send("turn 1", turn1), "send turn 1 failed")
 
 	data1, err := os.ReadFile(envFile)
-	if err != nil {
-		t.Fatalf("failed reading turn env file: %v", err)
-	}
-	if info, statErr := os.Stat(envFile); statErr != nil {
-		t.Fatalf("failed stating turn env file: %v", statErr)
-	} else if gotPerm := info.Mode().Perm(); gotPerm != 0o644 {
-		t.Errorf("expected turn env file permissions 0644, got %04o", gotPerm)
-	}
+	require.NoError(t, err, "failed reading turn env file")
+	info, statErr := os.Stat(envFile)
+	require.NoError(t, statErr, "failed stating turn env file")
+	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm(), "turn env file permissions")
 	content1 := string(data1)
-	if !strings.Contains(content1, "unset BASH_ENV\n") ||
-		!strings.Contains(content1, "export AERIAL_TARGET_ID='987654'\n") ||
-		!strings.Contains(content1, "export AERIAL_VANADIS_CHUNK_ID='build-abc-chunk-1'\n") {
-		t.Errorf("unexpected turn 1 env file content:\n%s", content1)
-	}
+	assert.Contains(t, content1, "unset BASH_ENV\n", "turn 1 env file content")
+	assert.Contains(t, content1, "export AERIAL_TARGET_ID='987654'\n", "turn 1 env file content")
+	assert.Contains(t, content1, "export AERIAL_VANADIS_CHUNK_ID='build-abc-chunk-1'\n", "turn 1 env file content")
 	wantTokenLine := ""
 	if wantTokenEnv != "" {
 		wantTokenLine = wantTokenEnv + "'" + filepath.Join(tempDir, "turn_env", "sa-token") + "'\n"
 	}
-	if gotToken := strings.Contains(content1, "AERIAL_SA_TOKEN_PATH"); gotToken != (wantTokenLine != "") || !strings.Contains(content1, wantTokenLine) {
-		t.Errorf("turn env file SA token export = %v, want line %q:\n%s", gotToken, wantTokenLine, content1)
-	}
+	assert.Equal(t, wantTokenLine != "", strings.Contains(content1, "AERIAL_SA_TOKEN_PATH"), "turn env file SA token export:\n%s", content1)
+	assert.Contains(t, content1, wantTokenLine, "turn env file SA token export line")
 
 	// Turn 2: empty TargetID falls back to cfg.ThreadID, empty VanadisChunkID unsets
 	turn2 := &TurnContext{TurnID: "t2", Prompt: "turn 2", Sink: newMockTurnSink(), CreatedAt: time.Now()}
-	if err = h.daemon.Send("turn 2", turn2); err != nil {
-		t.Fatalf("send turn 2 failed: %v", err)
-	}
+	err = h.daemon.Send("turn 2", turn2)
+	require.NoError(t, err, "send turn 2 failed")
 
 	data2, err := os.ReadFile(envFile)
-	if err != nil {
-		t.Fatalf("failed reading turn env file for turn 2: %v", err)
-	}
+	require.NoError(t, err, "failed reading turn env file for turn 2")
 	content2 := string(data2)
-	if !strings.Contains(content2, "export AERIAL_TARGET_ID='fallback-123'\n") ||
-		!strings.Contains(content2, "unset AERIAL_VANADIS_CHUNK_ID\n") {
-		t.Errorf("unexpected turn 2 env file content:\n%s", content2)
-	}
+	assert.Contains(t, content2, "export AERIAL_TARGET_ID='fallback-123'\n", "turn 2 env file content")
+	assert.Contains(t, content2, "unset AERIAL_VANADIS_CHUNK_ID\n", "turn 2 env file content")
 
 	// Verify Close removes turn env file
-	if err := h.daemon.Close(); err != nil {
-		t.Fatalf("daemon close failed: %v", err)
-	}
-	if _, statErr := os.Stat(envFile); !os.IsNotExist(statErr) {
-		t.Errorf("expected turn env file to be removed after Close(), got stat error: %v", statErr)
-	}
+	require.NoError(t, h.daemon.Close(), "daemon close failed")
+	_, statErr = os.Stat(envFile)
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "expected turn env file to be removed after Close()")
 }

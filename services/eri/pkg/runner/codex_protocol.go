@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 func (d *StreamingDaemon) closeOnStartupError(reason string) {
@@ -100,7 +102,7 @@ func extractThreadID(resultRaw json.RawMessage) string {
 func (*StreamingDaemon) readHandshakeLine(ctx context.Context, reader *bufio.Reader, deadline time.Time) (string, error) {
 	rem := time.Until(deadline)
 	if rem <= 0 {
-		return "", errors.New("timeout")
+		return "", oops.In(errDomain).New("timeout")
 	}
 	timer := time.NewTimer(rem)
 	defer timer.Stop()
@@ -119,7 +121,7 @@ func (*StreamingDaemon) readHandshakeLine(ctx context.Context, reader *bufio.Rea
 	case <-ctx.Done():
 		return "", ctx.Err()
 	case <-timer.C:
-		return "", errors.New("timeout")
+		return "", oops.In(errDomain).New("timeout")
 	case res := <-ch:
 		return res.line, res.err
 	}
@@ -129,16 +131,16 @@ func (d *StreamingDaemon) sendJSONRPCRequest(req codexRPCRequest, stage string) 
 	data, err := json.Marshal(req)
 	if err != nil {
 		d.closeOnStartupError("marshal " + stage)
-		return fmt.Errorf("failed marshaling %s request: %w", stage, err)
+		return oops.In(errDomain).Wrapf(err, "failed marshaling %s request", stage)
 	}
 	data = append(data, '\n')
 	if d.stdin == nil {
 		d.closeOnStartupError("stdin closed")
-		return fmt.Errorf("failed writing %s request: daemon stdin closed", stage)
+		return oops.In(errDomain).Errorf("failed writing %s request: daemon stdin closed", stage)
 	}
 	if _, err := d.stdin.Write(data); err != nil {
 		d.closeOnStartupError("write " + stage)
-		return fmt.Errorf("failed writing %s request: %w", stage, err)
+		return oops.In(errDomain).Wrapf(err, "failed writing %s request", stage)
 	}
 	return nil
 }
@@ -177,7 +179,7 @@ func (d *StreamingDaemon) sendAndAwaitJSONRPC(ctx context.Context, reader *bufio
 	}
 	if resp.Error != nil {
 		d.closeOnStartupError(stage + " error")
-		return nil, fmt.Errorf("%s %s error: %s", protoName, stage, resp.Error.Message)
+		return nil, oops.In(errDomain).Errorf("%s %s error: %s", protoName, stage, resp.Error.Message)
 	}
 	return resp, nil
 }
@@ -290,7 +292,7 @@ func (d *StreamingDaemon) waitForCodexHandshake(ctx context.Context, reader *buf
 func (d *StreamingDaemon) handleHandshakeReadErr(ctx context.Context, readErr error) error {
 	if errors.Is(readErr, context.Canceled) || errors.Is(readErr, context.DeadlineExceeded) || ctx.Err() != nil {
 		d.closeOnStartupError("cancelled")
-		return fmt.Errorf("daemon startup cancelled: %w", ctx.Err())
+		return oops.In(errDomain).Wrapf(ctx.Err(), "daemon startup cancelled")
 	}
 	if readErr.Error() == "timeout" {
 		d.closeOnStartupError("timeout")
@@ -298,14 +300,14 @@ func (d *StreamingDaemon) handleHandshakeReadErr(ctx context.Context, readErr er
 		if tailText := strings.TrimSpace(d.stderrTail.String()); tailText != "" {
 			errMsg = fmt.Sprintf("%s: %s", errMsg, tailText)
 		}
-		return errors.New(errMsg)
+		return oops.In(errDomain).New(errMsg)
 	}
 	d.closeOnStartupError("read error")
 	errMsg := fmt.Sprintf("daemon stdout closed before init event: %v", readErr)
 	if tailText := strings.TrimSpace(d.stderrTail.String()); tailText != "" {
 		errMsg = fmt.Sprintf("%s: %s", errMsg, tailText)
 	}
-	return errors.New(errMsg)
+	return oops.In(errDomain).New(errMsg)
 }
 
 func marshalCodexTurnStart(threadID, payloadPrompt, model, effort string) ([]byte, error) {

@@ -17,6 +17,8 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -449,7 +451,7 @@ func (e *itEnv) pass(point string) bool {
 	select {
 	case <-g.release:
 	case <-time.After(itWait):
-		e.t.Errorf("gate %s never released", point)
+		assert.Fail(e.t, fmt.Sprintf("gate %s never released", point))
 	}
 	return true
 }
@@ -583,9 +585,7 @@ func (e *itEnv) seedRows(ids []string) {
 		})
 	}
 	sqlStore, ok := e.store.Store.(*db.SQLStore)
-	if !ok {
-		e.t.Fatalf("itStore wraps %T, want *db.SQLStore", e.store.Store)
-	}
+	require.True(e.t, ok, "itStore wraps %T, want *db.SQLStore", e.store.Store)
 	seedMessageRows(e.t, sqlStore, msgs)
 }
 
@@ -604,21 +604,15 @@ CREATE TRIGGER it_record_failed_write AFTER INSERT OR UPDATE OF status ON messag
 func (e *itEnv) failedWrites() []string {
 	e.t.Helper()
 	rows, err := e.sqlDB.QueryContext(context.Background(), "SELECT id FROM it_failed_writes ORDER BY id")
-	if err != nil {
-		e.t.Fatalf("query FAILED writes: %v", err)
-	}
+	require.NoError(e.t, err, "query FAILED writes")
 	defer func() { _ = rows.Close() }()
 	var ids []string
 	for rows.Next() {
 		var id string
-		if err := rows.Scan(&id); err != nil {
-			e.t.Fatalf("scan FAILED write: %v", err)
-		}
+		require.NoError(e.t, rows.Scan(&id), "scan FAILED write")
 		ids = append(ids, id)
 	}
-	if err := rows.Err(); err != nil {
-		e.t.Fatalf("read FAILED writes: %v", err)
-	}
+	require.NoError(e.t, rows.Err(), "read FAILED writes")
 	return ids
 }
 
@@ -628,16 +622,12 @@ func (e *itEnv) enqueue(id string, skip bool) {
 	if e.dispatch {
 		var resp eriwire.DispatchEnqueueResponse
 		req := eriwire.BrainDispatchRequest{ID: id, Source: "test", Prompt: "do " + id, SkipIfActive: skip}
-		if code := e.h.Call(e.service(), e.key(), HandlerEnqueue, req, &resp); code != 200 {
-			e.t.Fatalf("enqueue %s: status %d", id, code)
-		}
+		require.Equal(e.t, 200, e.h.Call(e.service(), e.key(), HandlerEnqueue, req, &resp), "enqueue %s: status", id)
 		status = resp.Status
 	} else {
 		var resp ThreadEnqueueResponse
 		msg := &db.Message{ID: id, ThreadID: itThreadKey, ChannelID: itThreadKey, AuthorID: "user-1", AuthorName: "user", Content: "hello " + id, CreatedAt: time.Now().UTC()}
-		if code := e.h.Call(e.service(), e.key(), HandlerEnqueue, ThreadEnqueueRequest{Message: msg, SkipIfActive: skip}, &resp); code != 200 {
-			e.t.Fatalf("enqueue %s: status %d", id, code)
-		}
+		require.Equal(e.t, 200, e.h.Call(e.service(), e.key(), HandlerEnqueue, ThreadEnqueueRequest{Message: msg, SkipIfActive: skip}, &resp), "enqueue %s: status", id)
 		status = resp.Status
 	}
 	e.mu.Lock()
@@ -648,9 +638,7 @@ func (e *itEnv) enqueue(id string, skip bool) {
 func (e *itEnv) status() CoordinatorStatus {
 	e.t.Helper()
 	var st CoordinatorStatus
-	if code := e.h.Call(e.service(), e.key(), HandlerStatus, nil, &st); code != 200 {
-		e.t.Fatalf("status: %d", code)
-	}
+	require.Equal(e.t, 200, e.h.Call(e.service(), e.key(), HandlerStatus, nil, &st))
 	return st
 }
 
@@ -682,7 +670,7 @@ func (e *itEnv) waitPoint(at string) {
 		select {
 		case <-e.gates[at].reached:
 		case <-time.After(itWait):
-			e.t.Fatalf("point %s never reached", at)
+			require.FailNow(e.t, fmt.Sprintf("point %s never reached", at))
 		}
 	case at == "waiting":
 		e.h.Eventually("a Waiting (rescheduled) active turn", itWait, func() bool {
@@ -691,7 +679,7 @@ func (e *itEnv) waitPoint(at string) {
 		})
 		e.assertRequeued()
 	default:
-		e.t.Fatalf("unknown point %q", at)
+		require.FailNow(e.t, fmt.Sprintf("unknown point %q", at))
 	}
 }
 
@@ -721,7 +709,7 @@ func (e *itEnv) do(st itStep) {
 			return s.Active != nil && s.Active.Waiting && containsAll(s.Pending, st.ids)
 		})
 	default:
-		e.t.Fatalf("unknown step action %q", st.do)
+		require.FailNow(e.t, fmt.Sprintf("unknown step action %q", st.do))
 	}
 }
 
@@ -738,9 +726,7 @@ func (e *itEnv) cancel() {
 	} else {
 		code = e.h.Call(e.service(), e.key(), HandlerCancelTurn, CancelTurnRequest{}, nil)
 	}
-	if code != 200 {
-		e.t.Fatalf("cancel: status %d", code)
-	}
+	require.Equal(e.t, 200, code)
 	e.h.Eventually("ClearPending to end the cancelled turn", itWait, func() bool {
 		st := e.status()
 		return st.Active == nil || st.Active.TurnID != prev
@@ -817,7 +803,7 @@ func (e *itEnv) awaitIdle(what string, cond func() bool) {
 	}
 	e.t.Logf("state keys: %v", e.stateKeys())
 	e.t.Logf("open invocations: %v", e.h.Query("SELECT id, target, status, last_failure FROM sys_invocation WHERE status <> 'completed'"))
-	e.t.Fatalf("timed out after %s waiting for %s", itWait, what)
+	require.FailNow(e.t, fmt.Sprintf("timed out after %s waiting for %s", itWait, what))
 }
 
 func (e *itEnv) stateKeys() []string {
@@ -833,34 +819,30 @@ func (e *itEnv) assertRequeued() {
 	e.t.Helper()
 	for id, retry := range e.wantRequeued {
 		got, ok := e.row(id)
-		if !ok || got.status != db.StatusPending || got.retry != retry {
-			e.t.Errorf("row %s while waiting = {%s retry=%d}, want {PENDING retry=%d}", id, got.status, got.retry, retry)
-		}
+		assert.True(e.t, ok, "row %s while waiting = {%s retry=%d}, want {PENDING retry=%d}", id, got.status, got.retry, retry)
+		assert.Equal(e.t, db.StatusPending, got.status, "row %s while waiting = {%s retry=%d}, want {PENDING retry=%d}", id, got.status, got.retry, retry)
+		assert.Equal(e.t, retry, got.retry, "row %s while waiting = {%s retry=%d}, want {PENDING retry=%d}", id, got.status, got.retry, retry)
 	}
 }
 
 func (e *itEnv) assertCase() {
 	e.t.Helper()
 	e.assertRows()
-	if keys := e.stateKeys(); len(keys) > 0 {
-		e.t.Errorf("coordinator state keys left: %v", keys)
-	}
+	assert.Empty(e.t, e.stateKeys(), "coordinator state keys left")
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.assertDone()
 	e.assertDeliveries()
 	e.assertAgent()
 	for id, want := range e.wantEnqueueStatus {
-		if got := e.enqueueStatus[id]; got != want {
-			e.t.Errorf("enqueue %s answered %q, want %q", id, got, want)
-		}
+		assert.Equal(e.t, want, e.enqueueStatus[id], "enqueue %s answered", id)
 	}
-	if published := e.publishedStatuses(); !slices.Equal(published, e.wantPublished) {
-		e.t.Errorf("published dispatch outcomes = %v, want %v", published, e.wantPublished)
+	if published := e.publishedStatuses(); len(published) != 0 || len(e.wantPublished) != 0 {
+		assert.Equal(e.t, e.wantPublished, published, "published dispatch outcomes")
 	}
 	e.store.assertFaults(e.t)
-	if failed := e.failedWrites(); e.wantNoFailWrite && len(failed) > 0 {
-		e.t.Errorf("rows %v were written FAILED, want no FAILED write", failed)
+	if e.wantNoFailWrite {
+		assert.Empty(e.t, e.failedWrites(), "rows were written FAILED, want no FAILED write")
 	}
 }
 
@@ -869,14 +851,16 @@ func (e *itEnv) assertRows() {
 	for id, want := range e.wantRows {
 		got, ok := e.row(id)
 		if want.status == "" {
-			if ok {
-				e.t.Errorf("row %s exists (%+v), want none", id, got)
-			}
+			assert.False(e.t, ok, "row %s exists (%+v), want none", id, got)
 			continue
 		}
-		if got.status != want.status || !strings.Contains(got.errSub, want.errSub) || (!e.dispatch && got.reply != want.reply) || got.retry != want.retry || got.restart != want.restart {
-			e.t.Errorf("row %s = %+v, want %+v", id, got, want)
+		assert.Equal(e.t, want.status, got.status, "row %s = %+v, want %+v", id, got, want)
+		assert.Contains(e.t, got.errSub, want.errSub, "row %s = %+v, want %+v", id, got, want)
+		if !e.dispatch {
+			assert.Equal(e.t, want.reply, got.reply, "row %s = %+v, want %+v", id, got, want)
 		}
+		assert.Equal(e.t, want.retry, got.retry, "row %s = %+v, want %+v", id, got, want)
+		assert.Equal(e.t, want.restart, got.restart, "row %s = %+v, want %+v", id, got, want)
 	}
 }
 
@@ -890,39 +874,29 @@ func (e *itEnv) assertDone() {
 		outcomes = append(outcomes, req.Outcome)
 		perTurn[req.TurnID]++
 	}
-	if !slices.Equal(outcomes, e.wantDone) {
-		e.t.Errorf("OnTurnDone outcomes = %v, want %v", outcomes, e.wantDone)
-	}
+	assert.Equal(e.t, e.wantDone, outcomes, "OnTurnDone outcomes")
 	for turn, n := range perTurn {
-		if n != 1 {
-			e.t.Errorf("turn %s reported OnTurnDone %d times, want once", turn, n)
-		}
+		assert.Equal(e.t, 1, n, "turn %s reported OnTurnDone %d times, want once", turn, n)
 	}
 }
 
 func (e *itEnv) assertDeliveries() {
 	e.t.Helper()
-	if len(e.delivered) != len(e.wantDelivered) {
-		e.t.Errorf("deliveries = %q, want %d matching %q", e.delivered, len(e.wantDelivered), e.wantDelivered)
+	if !assert.Len(e.t, e.delivered, len(e.wantDelivered), "deliveries = %q, want %d matching %q", e.delivered, len(e.wantDelivered), e.wantDelivered) {
 		return
 	}
 	for i, sub := range e.wantDelivered {
-		if !strings.Contains(e.delivered[i], sub) {
-			e.t.Errorf("delivery %d = %q, want it to contain %q", i, e.delivered[i], sub)
-		}
+		assert.Contains(e.t, e.delivered[i], sub, "delivery %d = %q, want it to contain %q", i, e.delivered[i], sub)
 	}
 }
 
 func (e *itEnv) assertAgent() {
 	e.t.Helper()
-	if e.agentCalls != e.wantAgentCalls || e.killed != e.wantKilled {
-		e.t.Errorf("agent runs = %d (killed %d), want %d (killed %d)", e.agentCalls, e.killed, e.wantAgentCalls, e.wantKilled)
-	}
-	if e.maxRunning > 1 {
-		e.t.Errorf("%d agent runs overlapped on one key, want at most 1", e.maxRunning)
-	}
-	if gap := e.wantMinHookGap; gap > 0 && (len(e.hookCalls) < 2 || e.hookCalls[1].Sub(e.hookCalls[0]) < gap) {
-		e.t.Errorf("pre_turn calls at %v, want the second at least %s after the first", e.hookCalls, gap)
+	assert.Equal(e.t, e.wantAgentCalls, e.agentCalls, "agent runs = %d (killed %d), want %d (killed %d)", e.agentCalls, e.killed, e.wantAgentCalls, e.wantKilled)
+	assert.Equal(e.t, e.wantKilled, e.killed, "agent runs = %d (killed %d), want %d (killed %d)", e.agentCalls, e.killed, e.wantAgentCalls, e.wantKilled)
+	assert.LessOrEqual(e.t, e.maxRunning, 1)
+	if gap := e.wantMinHookGap; gap > 0 && assert.GreaterOrEqual(e.t, len(e.hookCalls), 2, "pre_turn calls at %v, want the second at least %s after the first", e.hookCalls, gap) {
+		assert.GreaterOrEqual(e.t, e.hookCalls[1].Sub(e.hookCalls[0]), gap, "pre_turn calls at %v, want the second at least %s after the first", e.hookCalls, gap)
 	}
 }
 
@@ -988,9 +962,7 @@ func (s *itStore) assertFaults(t *testing.T) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, f := range s.faults {
-		if f.injected != f.count {
-			t.Errorf("fault %s/%s injected %d times, want %d", f.method, f.code, f.injected, f.count)
-		}
+		assert.Equal(t, f.count, f.injected, "fault %s/%s injected %d times, want %d", f.method, f.code, f.injected, f.count)
 	}
 }
 

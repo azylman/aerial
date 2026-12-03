@@ -9,6 +9,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -362,7 +363,7 @@ func applyPrepDecision(prep TurnPrep, t *turnProgress) (bool, error) {
 		t.outcome = OutcomeCompleted
 		return true, nil
 	default:
-		return true, restate.ToTerminalError(fmt.Errorf("queue: unknown prep decision %q", prep.Decision), restate.WithErrorCode(500))
+		return true, restate.ToTerminalError(oops.In(errDomain).Errorf("queue: unknown prep decision %q", prep.Decision), restate.WithErrorCode(500))
 	}
 }
 
@@ -429,7 +430,7 @@ func nextAttempt(in AttemptInput, res AttemptResult, maxAttempts int) (attemptAc
 		next.Resume, next.LastError = false, res.Reason
 		return actionRetry, next, "", nil
 	default:
-		return actionDone, in, "", restate.ToTerminalError(fmt.Errorf("queue: unexpected attempt kind %q", res.Kind), restate.WithErrorCode(500))
+		return actionDone, in, "", restate.ToTerminalError(oops.In(errDomain).Errorf("queue: unexpected attempt kind %q", res.Kind), restate.WithErrorCode(500))
 	}
 }
 
@@ -602,7 +603,7 @@ func safeCall[T any](fn func() (T, error)) (out T, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			var zero T
-			out, err = zero, restate.ToTerminalError(fmt.Errorf("turn runner panic: %v", r), restate.WithErrorCode(500))
+			out, err = zero, restate.ToTerminalError(oops.In(errDomain).Errorf("turn runner panic: %v", r), restate.WithErrorCode(500))
 		}
 	}()
 	return fn()
