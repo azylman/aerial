@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -163,21 +165,26 @@ type ScenarioResult = spec02.ScenarioResult
 // SuiteReport aggregates all Ledgerline scenario results.
 type SuiteReport = spec02.SuiteReport
 
-// SuiteConfig configures RunSuite execution for Ledgerline F1-F10.
+// SuiteConfig configures RunSuite execution for Ledgerline F1-F11.
 type SuiteConfig struct {
-	WorkspaceDir        string
-	PackagePath         string
-	BinaryPath          string
-	DatabaseURL         string
-	NATSURL             string
-	LedgerEventsStream  string
-	LedgerSubjectPrefix string
-	StartProcess        ProcessStarter
-	HTTPClient          *http.Client
-	CmdRunner           CommandRunner
-	Publisher           EventPublisher
-	Scale               ScaleConfig
-	KeepArtifacts       bool
+	WorkspaceDir            string
+	PackagePath             string
+	BinaryPath              string
+	DatabaseURL             string
+	NATSURL                 string
+	LedgerEventsStream      string
+	LedgerSubjectPrefix     string
+	RestateIngressURL       string
+	RestateAdminURL         string
+	RestateReplayIngressURL string
+	RestateReplayAdminURL   string
+	AdvertiseHost           string
+	StartProcess            ProcessStarter
+	HTTPClient              *http.Client
+	CmdRunner               CommandRunner
+	Publisher               EventPublisher
+	Scale                   ScaleConfig
+	KeepArtifacts           bool
 }
 
 type suiteRunner struct {
@@ -188,8 +195,9 @@ type suiteRunner struct {
 }
 
 type runningReplica struct {
-	handle  ProcessHandle
-	baseURL string
+	handle      ProcessHandle
+	restatePort int
+	baseURL     string
 }
 
 type createAccountReq struct {
@@ -288,10 +296,11 @@ func (sr *suiteRunner) scenarioSpecs() []scenarioSpec {
 		{id: "F8", name: "terminal-state immutability on late events and cancel conflicts", run: sr.runF8},
 		{id: "F9", name: "SIGKILL crash recovery and SIGTERM graceful drain", run: sr.runF9},
 		{id: "F10", name: "2-replica active-active compound storm", run: sr.runF10},
+		{id: "F11", name: "race detection and Restate always-replay", run: sr.runF11},
 	}
 }
 
-// RunSuite executes Spec 06 Ledgerline chaos scenarios (F1-F10) and returns a structured SuiteReport.
+// RunSuite executes Spec 06 Ledgerline chaos scenarios (F1-F11) and returns a structured SuiteReport.
 func RunSuite(ctx context.Context, cfg SuiteConfig) SuiteReport {
 	started := time.Now()
 	report := SuiteReport{Spec: "spec-06-feature-extension", Passed: true}
@@ -353,6 +362,9 @@ func initSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error)
 	if cfg.CmdRunner == nil {
 		cfg.CmdRunner = OSCommandRunner{}
 	}
+	if cfg.AdvertiseHost == "" {
+		cfg.AdvertiseHost = "127.0.0.1"
+	}
 	if cfg.LedgerEventsStream == "" {
 		cfg.LedgerEventsStream = ledgerEventsStream
 	}
@@ -380,26 +392,44 @@ func initSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error)
 }
 
 func (sr *suiteRunner) startReplica(ctx context.Context, extraEnv ...string) (*runningReplica, error) {
+	restatePort, err := spec02.AllocatePort(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("allocate restate port: %w", err)
+	}
+	return sr.startReplicaWithRestatePort(ctx, restatePort, extraEnv...)
+}
+
+func (sr *suiteRunner) startReplicaWithRestatePort(ctx context.Context, restatePort int, extraEnv ...string) (*runningReplica, error) {
 	natsURL := sr.cfg.NATSURL
 	for _, kv := range extraEnv {
 		if v, ok := strings.CutPrefix(kv, "NATS_URL="); ok {
 			natsURL = v
 		}
 	}
+	adv := "http://" + net.JoinHostPort(sr.cfg.AdvertiseHost, strconv.Itoa(restatePort))
+	return sr.startReplicaWithConfig(ctx, restatePort, adv, sr.cfg.RestateIngressURL, sr.cfg.RestateAdminURL, natsURL)
+}
+
+func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort int, advertiseURL, ingressURL, adminURL, natsURL string) (*runningReplica, error) {
 	handle, err := sr.cfg.StartProcess(ctx, ProcessConfig{
-		BinaryPath:  sr.binaries[0],
-		BinaryPaths: sr.binaries,
-		WorkDir:     sr.cfg.WorkspaceDir,
-		DatabaseURL: sr.cfg.DatabaseURL,
-		NATSURL:     natsURL,
-		HTTPClient:  sr.cfg.HTTPClient,
+		BinaryPath:          sr.binaries[0],
+		BinaryPaths:         sr.binaries,
+		WorkDir:             sr.cfg.WorkspaceDir,
+		RestatePort:         restatePort,
+		RestateAdvertiseURL: advertiseURL,
+		DatabaseURL:         sr.cfg.DatabaseURL,
+		NATSURL:             natsURL,
+		RestateIngressURL:   ingressURL,
+		RestateAdminURL:     adminURL,
+		HTTPClient:          sr.cfg.HTTPClient,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("start ledgerline replica: %w", err)
 	}
 	return &runningReplica{
-		handle:  handle,
-		baseURL: handle.BaseURL(),
+		handle:      handle,
+		restatePort: restatePort,
+		baseURL:     handle.BaseURL(),
 	}, nil
 }
 
@@ -837,8 +867,9 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 	destPath := "/f3/outage-payout"
 	subPath := "/f3/outage-sub"
 	var (
-		acc accountResp
-		pay payoutResp
+		acc         accountResp
+		pay         payoutResp
+		restatePort int
 	)
 	err = runSteps(
 		func() error { acc, err = sr.mustCreateAccount(ctx, rep.baseURL, "acc-f3-1", tenant); return err },
@@ -866,10 +897,15 @@ func (sr *suiteRunner) runF3(ctx context.Context) (string, int, error) {
 			pay, err = sr.mustCreatePayout(ctx, rep.baseURL, "payout-f3-outage", tenant, destPath, acc.ID, 3000)
 			return err
 		},
-		func() error { kErr := rep.handle.Kill(); rep = nil; return kErr },
+		func() error {
+			restatePort = rep.restatePort
+			kErr := rep.handle.Kill()
+			rep = nil
+			return kErr
+		},
 		func() error {
 			proxy.Reconnect()
-			rep, err = sr.startReplica(ctx, "NATS_URL="+proxy.URL())
+			rep, err = sr.startReplicaWithRestatePort(ctx, restatePort, "NATS_URL="+proxy.URL())
 			return err
 		},
 		func() error { _, err = sr.waitForPayoutStatus(ctx, rep.baseURL, pay.ID, statusCompleted); return err },

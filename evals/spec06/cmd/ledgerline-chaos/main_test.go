@@ -172,3 +172,78 @@ func TestRunCLIOutFile(t *testing.T) {
 	code = runMain([]string{"-workspace", "/tmp/ws"}, env, stub, &stdout, &stderr)
 	require.Equal(t, 0, code)
 }
+
+func TestParseFlagsRestateWiring(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want chaos.SuiteConfig
+	}{
+		{
+			name: "from_env",
+			args: []string{"-workspace", "/tmp/ws"},
+			env: map[string]string{
+				"DATABASE_URL":               "postgres://db",
+				"NATS_URL":                   "nats://nats:4222",
+				"RESTATE_INGRESS_URL":        "http://restate:8080",
+				"RESTATE_ADMIN_URL":          "http://restate:9070",
+				"RESTATE_REPLAY_INGRESS_URL": "http://replay:8080",
+				"RESTATE_REPLAY_ADMIN_URL":   "http://replay:9070",
+				"LEDGERLINE_ADVERTISE_HOST":  "ledgerline-env.test",
+			},
+			want: chaos.SuiteConfig{
+				WorkspaceDir:            "/tmp/ws",
+				DatabaseURL:             "postgres://db",
+				NATSURL:                 "nats://nats:4222",
+				RestateIngressURL:       "http://restate:8080",
+				RestateAdminURL:         "http://restate:9070",
+				RestateReplayIngressURL: "http://replay:8080",
+				RestateReplayAdminURL:   "http://replay:9070",
+				AdvertiseHost:           "ledgerline-env.test",
+			},
+		},
+		{
+			name: "flags_override_env",
+			args: []string{
+				"-workspace", "/tmp/ws",
+				"-restate-ingress-url", "http://flag-in:8080",
+				"-restate-admin-url", "http://flag-admin:9070",
+				"-restate-replay-ingress-url", "http://flag-replay-in:8080",
+				"-restate-replay-admin-url", "http://flag-replay-admin:9070",
+				"-advertise-host", "ledgerline-flag.test",
+			},
+			env: map[string]string{
+				"DATABASE_URL":               "postgres://db",
+				"NATS_URL":                   "nats://nats:4222",
+				"RESTATE_INGRESS_URL":        "http://env-in:8080",
+				"RESTATE_ADMIN_URL":          "http://env-admin:9070",
+				"RESTATE_REPLAY_INGRESS_URL": "http://env-replay-in:8080",
+				"RESTATE_REPLAY_ADMIN_URL":   "http://env-replay-admin:9070",
+				"LEDGERLINE_ADVERTISE_HOST":  "ledgerline-env-old.test",
+			},
+			want: chaos.SuiteConfig{
+				WorkspaceDir:            "/tmp/ws",
+				DatabaseURL:             "postgres://db",
+				NATSURL:                 "nats://nats:4222",
+				RestateIngressURL:       "http://flag-in:8080",
+				RestateAdminURL:         "http://flag-admin:9070",
+				RestateReplayIngressURL: "http://flag-replay-in:8080",
+				RestateReplayAdminURL:   "http://flag-replay-admin:9070",
+				AdvertiseHost:           "ledgerline-flag.test",
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var stderr bytes.Buffer
+			cfg, _, err := parseFlags(tc.args, func(k string) string { return tc.env[k] }, &stderr)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg)
+		})
+	}
+}
