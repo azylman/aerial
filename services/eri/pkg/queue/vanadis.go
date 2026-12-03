@@ -2,10 +2,11 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -22,7 +23,7 @@ func (p *WorkerPool) resolveRestateIngressURL() string {
 func (p *WorkerPool) publishDispatchOutcome(ctx context.Context, d db.Dispatch, status, errMsg string, startedAt, completedAt time.Time) error {
 	bus := p.EventBus()
 	if bus == nil {
-		return errors.New("event bus is nil")
+		return oops.In(errDomain).New("event bus is nil")
 	}
 
 	normStatus := strings.ToLower(strings.TrimSpace(status))
@@ -30,7 +31,7 @@ func (p *WorkerPool) publishDispatchOutcome(ctx context.Context, d db.Dispatch, 
 		normStatus = "completed"
 	}
 	if normStatus == "" {
-		return errors.New("empty dispatch outcome status")
+		return oops.In(errDomain).New("empty dispatch outcome status")
 	}
 
 	durMs := max(0, completedAt.Sub(startedAt).Milliseconds())

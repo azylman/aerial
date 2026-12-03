@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -28,12 +29,9 @@ func TestDispatchPromptAssembly(t *testing.T) {
 	}
 	res := AssembleDispatchPrompt(input)
 	want := "- progress_cards: disabled\n\n" + input.Dispatch.Prompt
-	if res != want {
-		t.Fatalf("AssembleDispatchPrompt() = %q, want %q", res, want)
-	}
-	if strings.Count(res, "<SYSTEM_DIRECTIVE>") != 1 || strings.Count(res, "</SYSTEM_DIRECTIVE>") != 1 {
-		t.Fatalf("expected exactly one SYSTEM_DIRECTIVE block in %q", res)
-	}
+	require.Equal(t, want, res, "AssembleDispatchPrompt()")
+	require.Equal(t, 1, strings.Count(res, "<SYSTEM_DIRECTIVE>"), "expected exactly one SYSTEM_DIRECTIVE block in %q", res)
+	require.Equal(t, 1, strings.Count(res, "</SYSTEM_DIRECTIVE>"), "expected exactly one SYSTEM_DIRECTIVE block in %q", res)
 }
 
 func TestFormatDispatchHistory(t *testing.T) {
@@ -52,9 +50,7 @@ func TestFormatDispatchHistory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := FormatDispatchHistory(tc.sessionID, tc.dispatches)
-			if got != "" {
-				t.Fatalf("expected empty string, got %q", got)
-			}
+			require.Equal(t, "", got, "expected empty string")
 		})
 	}
 }
@@ -148,9 +144,7 @@ func TestBuildDispatchPrompt(t *testing.T) {
 			}
 			got := te.buildDispatchPrompt(ctx)
 			root.End()
-			if got != tc.wantPrompt {
-				t.Errorf("buildDispatchPrompt() =\n%q\nwant\n%q", got, tc.wantPrompt)
-			}
+			assert.Equal(t, tc.wantPrompt, got, "buildDispatchPrompt() =\n")
 			assertPromptSpans(t, rec.Ended(), tc.wantSpans, tc.wantAbsent)
 		})
 	}
@@ -172,9 +166,8 @@ func TestResolveExecutionPool_NilReceiverAndMissingPool(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			p, k, err := tc.te.resolveExecutionPool()
-			if (p == nil) != tc.wantNil || err != nil {
-				t.Fatalf("unexpected pool or error: pool=%v, key=%+v, err=%v", p, k, err)
-			}
+			require.NoError(t, err, "resolveExecutionPool key=%+v", k)
+			require.Equal(t, tc.wantNil, p == nil, "unexpected pool: pool=%v, key=%+v", p, k)
 		})
 	}
 }
@@ -201,17 +194,17 @@ func TestMakeSessionCallbacks(t *testing.T) {
 			}
 			getRec, setRec := makeSessionCallbacks(store)
 			_, err := getRec(ctx, "session-test-key")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("getRec error mismatch: got %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "getRec")
+			} else {
+				require.NoError(t, err, "getRec")
 			}
 			if !tc.closeStore {
-				if err := setRec(ctx, "session-test-key", "prev-conv", "new-conv"); err != nil {
-					t.Fatalf("setRec unexpected error: %v", err)
-				}
+				require.NoError(t, setRec(ctx, "session-test-key", "prev-conv", "new-conv"), "setRec unexpected")
 				rec, err := getRec(ctx, "session-test-key")
-				if err != nil || rec.ActiveSessionID != "new-conv" || rec.TurnCount != 0 {
-					t.Fatalf("getRec after rotation = %+v, %v; want active session new-conv with 0 turns", rec, err)
-				}
+				require.NoError(t, err, "getRec after rotation")
+				require.Equal(t, "new-conv", rec.ActiveSessionID, "getRec after rotation = %+v", rec)
+				require.Equal(t, 0, rec.TurnCount, "getRec after rotation = %+v", rec)
 			}
 		})
 	}
@@ -262,12 +255,10 @@ func TestStreamingDaemonHelpers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if d := getStreamingDaemon(tc.pool, tc.threadID); (d != nil) != tc.wantDaemon {
-				t.Errorf("getStreamingDaemon() got %v, wantDaemon %v", d, tc.wantDaemon)
-			}
-			if s := daemonSessionID(tc.pool, tc.threadID); s != tc.wantSessID {
-				t.Errorf("daemonSessionID() got %q, want %q", s, tc.wantSessID)
-			}
+			d := getStreamingDaemon(tc.pool, tc.threadID)
+			assert.Equal(t, tc.wantDaemon, d != nil, "getStreamingDaemon() got %v", d)
+			s := daemonSessionID(tc.pool, tc.threadID)
+			assert.Equal(t, tc.wantSessID, s, "daemonSessionID()")
 		})
 	}
 }
@@ -305,13 +296,9 @@ func TestWorkerPool_ProcessPoolAccessors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			low := tc.pool.LowEffortProcessPool()
-			if (low == nil) != tc.wantLowNil {
-				t.Errorf("LowEffortProcessPool() nil = %v, want %v", low == nil, tc.wantLowNil)
-			}
+			assert.Equal(t, tc.wantLowNil, low == nil, "LowEffortProcessPool() nil")
 			med := tc.pool.MediumEffortProcessPool()
-			if (med == nil) != tc.wantMedNil {
-				t.Errorf("MediumEffortProcessPool() nil = %v, want %v", med == nil, tc.wantMedNil)
-			}
+			assert.Equal(t, tc.wantMedNil, med == nil, "MediumEffortProcessPool() nil")
 		})
 	}
 }
@@ -324,12 +311,8 @@ func TestExtractVerifiedDiskSessionID(t *testing.T) {
 	validSessID := "11111111-1111-1111-1111-111111111111"
 	missingSessID := "22222222-2222-2222-2222-222222222222"
 	sessDir, err := ensureTestSessionDir(sessMgr, validSessID)
-	if err != nil {
-		t.Fatalf("ensureTestSessionDir failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte("{\"step_index\":0}\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
+	require.NoError(t, err, "ensureTestSessionDir")
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte("{\"step_index\":0}\n"), 0o644), "WriteFile")
 
 	pool := &WorkerPool{sessionMgr: sessMgr}
 
@@ -350,9 +333,7 @@ func TestExtractVerifiedDiskSessionID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			te := &turnExecution{pool: tc.pool}
-			if got := te.extractVerifiedDiskSessionID(tc.stdout, tc.stderr); got != tc.want {
-				t.Fatalf("extractVerifiedDiskSessionID() got %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, te.extractVerifiedDiskSessionID(tc.stdout, tc.stderr), "extractVerifiedDiskSessionID()")
 		})
 	}
 }
@@ -402,19 +383,13 @@ func TestFinalizeVoiceTurnOutcome(t *testing.T) {
 
 			resp, _, err := finalizeVoiceTurnOutcome(ctx, tc.outcome, nil, "v-sess", "gemini", time.Now(), sink, det, sentenceCb)
 			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("expected error %v, got %v", tc.wantErrIs, err)
-				}
+				require.ErrorIs(t, err, tc.wantErrIs)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if resp != tc.wantResp {
-				t.Fatalf("got response %q, want %q", resp, tc.wantResp)
-			}
-			if tc.checkVoice && len(heardSentences) == 0 {
-				t.Fatalf("expected sentences to be detected")
+			require.NoError(t, err)
+			require.Equal(t, tc.wantResp, resp, "got response")
+			if tc.checkVoice {
+				require.NotEmpty(t, heardSentences, "expected sentences to be detected")
 			}
 		})
 	}
@@ -445,9 +420,7 @@ func TestProbeCandidateSessionID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			te := &turnExecution{threadID: tc.threadID, activePool: tc.activePool, currentSessionID: tc.currentSessionID}
-			if got := te.probeCandidateSessionID(tc.candidate, "", ""); got != tc.want {
-				t.Fatalf("probeCandidateSessionID() got %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, te.probeCandidateSessionID(tc.candidate, "", ""), "probeCandidateSessionID()")
 		})
 	}
 }
@@ -532,12 +505,8 @@ func TestTurnExecution_ResolveAttemptConfig(t *testing.T) {
 			defer te.pool.Stop()
 
 			cfg := te.resolveAttemptConfig(t.Context(), 0)
-			if cfg.model != tc.wantModel {
-				t.Fatalf("cfg.model = %q, want %q", cfg.model, tc.wantModel)
-			}
-			if got := attemptRunTimeout(cfg.timeoutMinutes); got != tc.wantRunTimeout {
-				t.Fatalf("attemptRunTimeout(cfg.timeoutMinutes) = %v, want %v", got, tc.wantRunTimeout)
-			}
+			require.Equal(t, tc.wantModel, cfg.model, "cfg.model")
+			require.Equal(t, tc.wantRunTimeout, attemptRunTimeout(cfg.timeoutMinutes), "attemptRunTimeout(cfg.timeoutMinutes)")
 		})
 	}
 }
@@ -591,9 +560,7 @@ func TestTurnExecution_HandleQuotaPause_Dispatch(t *testing.T) {
 
 			// Must not panic with index out of range
 			handled := te.handleQuotaPause(tc.errDetail, "", "test-model", "low", 1, 1)
-			if handled {
-				t.Fatalf("expected handleQuotaPause to return false on capacity exhaustion")
-			}
+			require.False(t, handled, "expected handleQuotaPause to return false on capacity exhaustion")
 		})
 	}
 }
@@ -625,9 +592,7 @@ func TestResolveDispatchEffort_Matrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := resolveDispatchEffort(tc.d, tc.isEphem)
-			if got != tc.wantEff {
-				t.Fatalf("got %q, want %q", got, tc.wantEff)
-			}
+			require.Equal(t, tc.wantEff, got)
 		})
 	}
 }
@@ -704,12 +669,8 @@ func TestExtractVanadisDispatchInfo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotChunk, gotBuild := extractVanadisDispatchInfo(tc.d)
-			if gotChunk != tc.wantChunkID {
-				t.Errorf("chunkID = %q, want %q", gotChunk, tc.wantChunkID)
-			}
-			if gotBuild != tc.wantBuildID {
-				t.Errorf("buildID = %q, want %q", gotBuild, tc.wantBuildID)
-			}
+			assert.Equal(t, tc.wantChunkID, gotChunk, "chunkID")
+			assert.Equal(t, tc.wantBuildID, gotBuild, "buildID")
 		})
 	}
 }
@@ -734,9 +695,7 @@ func TestExtractVanadisBuildID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractVanadisBuildID(tc.chunkID, tc.sessionID, tc.targetID); got != tc.want {
-				t.Errorf("extractVanadisBuildID(%q, %q, %q) = %q, want %q", tc.chunkID, tc.sessionID, tc.targetID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, extractVanadisBuildID(tc.chunkID, tc.sessionID, tc.targetID), "extractVanadisBuildID(%q, %q, %q)", tc.chunkID, tc.sessionID, tc.targetID)
 		})
 	}
 }

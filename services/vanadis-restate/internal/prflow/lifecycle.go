@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -18,6 +20,9 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
+
+// errDomain is the oops domain for errors raised by the prflow package.
+const errDomain = "vanadis-restate.prflow"
 
 // Frozen lifecycle vocabulary mirrored from internal/build/requests.go so wire
 // values (statuses, event names) stay byte-identical across the extraction.
@@ -172,7 +177,7 @@ func (f *Flow) NotifyChunkFailure(ctx context.Context, bld model.VanadisBuild, c
 	if f.Store != nil {
 		fetched, fetchedChunks, gErr := f.Store.GetBuild(ctx, bld.ID)
 		if gErr != nil {
-			return fmt.Errorf("get build %s for failure notification: %w", bld.ID, gErr)
+			return oops.In(errDomain).With("build_id", bld.ID).Wrapf(gErr, "get build %s for failure notification", bld.ID)
 		}
 		if fetched != nil {
 			buildObj = *fetched
@@ -234,7 +239,7 @@ func (f *Flow) resumeCapReachedNotificationIfEligible(ctx context.Context, build
 	}
 	_, chunk, err := f.LookupBuildChunk(ctx, buildID, chunkID)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", ErrPRTransitionSkipped, err)
+		return false, oops.In(errDomain).Errorf("%w: %w", ErrPRTransitionSkipped, err)
 	}
 	if head := strings.TrimSpace(ev.HeadSHA); head != "" && chunk.HeadSHA != "" && !strings.EqualFold(chunk.HeadSHA, head) {
 		return false, nil
@@ -1190,7 +1195,7 @@ func (f *Flow) ResumeActionChunk(ctx context.Context, bld *model.VanadisBuild, c
 	chunk := chunks[idx]
 	chunkPrompt, err := f.Exec.FormatChunkPrompt(*bld, chunks, idx)
 	if err != nil {
-		return fmt.Errorf("format chunk prompt: %w", err)
+		return oops.In(errDomain).Wrapf(err, "format chunk prompt")
 	}
 	chunk.Effort = store.CapChunkEffort(chunk.Effort)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would stall the chunk.
@@ -1210,7 +1215,7 @@ func (f *Flow) ResumeNoPRChunk(ctx context.Context, bld *model.VanadisBuild, chu
 	chunk := chunks[idx]
 	chunkPrompt, err := f.Exec.FormatChunkPrompt(*bld, chunks, idx)
 	if err != nil {
-		return fmt.Errorf("format chunk prompt: %w", err)
+		return oops.In(errDomain).Wrapf(err, "format chunk prompt")
 	}
 	chunk.Effort = store.CapChunkEffort(chunk.Effort)
 	// eri dedupes by dispatch ID, so never skip: a dropped resume would stall the chunk.

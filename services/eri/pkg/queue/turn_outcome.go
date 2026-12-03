@@ -15,6 +15,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -44,7 +45,7 @@ type oneShotScheduleRequest struct {
 
 func (te *turnExecution) createOneShotSchedule(s oneShotScheduleRequest) error {
 	if te == nil || te.pool == nil || te.pool.eventBus == nil {
-		return errors.New("event bus is nil")
+		return oops.In(errDomain).New("event bus is nil")
 	}
 
 	schedID := strings.TrimSpace(s.ID)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -98,25 +99,16 @@ func TestBuildObject_CompleteChunk(t *testing.T) {
 func assertCompleteChunk(t *testing.T, tc completeChunkCase, got CompleteChunkResponse, err error, st *fakeStore, eri *mockEriClient, bus *mockBusExecutor, widgetSyncs int) {
 	t.Helper()
 	wantErr := tc.wantTerminal || tc.wantRetriable
-	if (err != nil) != wantErr || got != tc.want {
-		t.Fatalf("got=%+v err=%v, want %+v (err=%v)", got, err, tc.want, wantErr)
+	require.Equal(t, wantErr, err != nil, "err=%v", err)
+	require.Equal(t, tc.want, got, "err=%v", err)
+	if err != nil {
+		require.Equal(t, tc.wantTerminal, restate.IsTerminalError(err), "terminal: %v", err)
 	}
-	if err != nil && restate.IsTerminalError(err) != tc.wantTerminal {
-		t.Fatalf("terminal=%v, want %v: %v", restate.IsTerminalError(err), tc.wantTerminal, err)
+	if tc.wantErrText != "" {
+		require.ErrorContains(t, err, tc.wantErrText)
 	}
-	if tc.wantErrText != "" && !strings.Contains(err.Error(), tc.wantErrText) {
-		t.Fatalf("err=%v, want %q", err, tc.wantErrText)
-	}
-	if c := st.chunkSnapshot("c1").Status; c != tc.wantChunk {
-		t.Fatalf("chunk status=%q, want %q", c, tc.wantChunk)
-	}
-	if b := st.buildSnapshot("b1").Status; b != tc.wantBuild {
-		t.Fatalf("build status=%q, want %q", b, tc.wantBuild)
-	}
-	if widgetSyncs != tc.wantWidgetSyncs {
-		t.Fatalf("widgetSyncs=%d, want %d", widgetSyncs, tc.wantWidgetSyncs)
-	}
-	if bus.lastSubj != tc.wantEvent {
-		t.Fatalf("event=%q, want %q", bus.lastSubj, tc.wantEvent)
-	}
+	require.Equal(t, tc.wantChunk, st.chunkSnapshot("c1").Status, "chunk status")
+	require.Equal(t, tc.wantBuild, st.buildSnapshot("b1").Status, "build status")
+	require.Equal(t, tc.wantWidgetSyncs, widgetSyncs, "widgetSyncs")
+	require.Equal(t, tc.wantEvent, bus.lastSubj, "event")
 }

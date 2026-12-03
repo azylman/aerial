@@ -10,6 +10,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -157,7 +158,7 @@ func (t *ThreadCoordinator) Enqueue(ctx restate.ObjectSharedContext, req ThreadE
 	key := restate.Key(ctx)
 	target := threadEnqueueTarget(key, req)
 	if target == "" {
-		return ThreadEnqueueResponse{}, restate.ToTerminalError(errors.New("thread_id or channel_id is required"), restate.WithErrorCode(400))
+		return ThreadEnqueueResponse{}, restate.ToTerminalError(oops.In(errDomain).New("thread_id or channel_id is required"), restate.WithErrorCode(400))
 	}
 
 	if req.Message == nil {
@@ -362,7 +363,7 @@ func (*ThreadCoordinator) RecordChecklist(ctx restate.ObjectContext, req cardwir
 	cardKey := strings.TrimSpace(req.CardKey)
 	msgID := strings.TrimSpace(req.MessageID)
 	if turnID == "" || (cardKey == "" && msgID == "") {
-		return restate.ToTerminalError(errors.New("turn_id and card_key or message_id are required"), restate.WithErrorCode(400))
+		return restate.ToTerminalError(oops.In(errDomain).New("turn_id and card_key or message_id are required"), restate.WithErrorCode(400))
 	}
 
 	active, err := restate.Get[*ActiveTurn](ctx, StateKeyActive)
@@ -454,7 +455,7 @@ func normalizeHandoffSteps(steps []progresscard.Step, fallbackItems []string) []
 func (t *ThreadCoordinator) ClaimChecklistHandoff(ctx restate.ObjectContext, req cardwire.ClaimChecklistHandoffRequest) (cardwire.ClaimChecklistHandoffResponse, error) {
 	buildID := strings.TrimSpace(req.BuildID)
 	if buildID == "" {
-		return cardwire.ClaimChecklistHandoffResponse{}, restate.ToTerminalError(errors.New("build_id is required"), restate.WithErrorCode(400))
+		return cardwire.ClaimChecklistHandoffResponse{}, restate.ToTerminalError(oops.In(errDomain).New("build_id is required"), restate.WithErrorCode(400))
 	}
 
 	handoff, err := restate.Get[*threadChecklistHandoff](ctx, StateKeyChecklistHandoff)

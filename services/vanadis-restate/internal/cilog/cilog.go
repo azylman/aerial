@@ -14,10 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 )
+
+const errDomain = "vanadis-restate.cilog"
 
 const (
 	maxRoboRevCommentRunes = 4000
@@ -132,7 +136,7 @@ func (c *Client) fetchCheckJobFailureLogsChecked(ctx context.Context, repo strin
 	defer resp.Body.Close()
 
 	if githubapi.IsRetryable(resp) {
-		return "", fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return "", oops.In(errDomain).Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", nil
@@ -211,7 +215,7 @@ func (c *Client) getJSONChecked(ctx context.Context, path string, maxBytes int64
 	defer resp.Body.Close()
 
 	if githubapi.IsRetryable(resp) {
-		return false, fmt.Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
+		return false, oops.In(errDomain).Errorf("github api error (%d): %s", resp.StatusCode, http.StatusText(resp.StatusCode))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return false, nil

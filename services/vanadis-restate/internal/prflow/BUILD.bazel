@@ -17,6 +17,7 @@ go_library(
         "//services/vanadis-restate/internal/executor",
         "//services/vanadis-restate/internal/model",
         "//services/vanadis-restate/internal/store",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 

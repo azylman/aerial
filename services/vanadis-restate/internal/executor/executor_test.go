@@ -378,18 +378,12 @@ func TestDispatchSilentWakePrompt_OccurrenceDistinguishesFailures(t *testing.T) 
 	ctx := context.Background()
 	dispatch := func(occurrence string) string {
 		t.Helper()
-		if err := exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1"}, "c1", "Deployment failed", occurrence); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, exec.DispatchSilentWakePrompt(ctx, model.VanadisBuild{ID: "b1", ThreadID: "th1"}, "c1", "Deployment failed", occurrence))
 		return eri.LastDispatch.ID
 	}
 	first := dispatch("2026-11-19T00:00:00Z")
-	if redelivered := dispatch("2026-11-19T00:00:00Z"); redelivered != first {
-		t.Errorf("redelivery ID = %q, want stable %q", redelivered, first)
-	}
-	if second := dispatch("2026-11-19T00:00:01Z"); second == first {
-		t.Errorf("distinct occurrence reused dispatch ID %q", second)
-	}
+	assert.Equal(t, first, dispatch("2026-11-19T00:00:00Z"), "redelivery ID must stay stable")
+	assert.NotEqual(t, first, dispatch("2026-11-19T00:00:01Z"), "distinct occurrence reused dispatch ID")
 }
 
 func TestExecuteLaunchChunk_Errors(t *testing.T) {
