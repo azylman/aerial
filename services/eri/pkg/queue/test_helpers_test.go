@@ -13,8 +13,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +20,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
@@ -76,9 +76,7 @@ func newMockHaroOneShotBus(t testing.TB) (pubsub.Bus, func(threadID string) []on
 	t.Cleanup(func() { _ = memBus.Close() })
 
 	ctx := context.Background()
-	if err := pubsub.EnsureCoreStreams(ctx, memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(ctx, memBus), "EnsureCoreStreams")
 
 	cond := sync.NewCond(&mu)
 
@@ -99,9 +97,7 @@ func newMockHaroOneShotBus(t testing.TB) (pubsub.Bus, func(threadID string) []on
 		mu.Unlock()
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
+	require.NoError(t, err, "Subscribe")
 
 	getter := func(threadID string) []oneShotScheduleRequest {
 		mu.Lock()
@@ -171,7 +167,7 @@ func waitForCompletion(t testing.TB, doneCh <-chan struct{}, timeout time.Durati
 	select {
 	case <-doneCh:
 	case <-time.After(timeout):
-		t.Fatalf("timed out waiting for completion: %s", msg)
+		require.FailNow(t, "timed out waiting for completion: "+msg)
 	}
 }
 
@@ -266,18 +262,14 @@ func execMockRunnerStep(step mockRunnerStep, tmpHome, sessionID string) (string,
 func assertContainsAll(t *testing.T, target string, subs []string, label string) {
 	t.Helper()
 	for _, s := range subs {
-		if !strings.Contains(target, s) {
-			t.Errorf("expected %s to contain %q, got: %s", label, s, target)
-		}
+		assert.Contains(t, target, s, "expected %s to contain", label)
 	}
 }
 
 func assertExcludesAll(t *testing.T, target string, subs []string, label string) {
 	t.Helper()
 	for _, s := range subs {
-		if strings.Contains(target, s) {
-			t.Errorf("expected %s NOT to contain %q, got: %s", label, s, target)
-		}
+		assert.NotContains(t, target, s, "expected %s NOT to contain", label)
 	}
 }
 
@@ -301,31 +293,19 @@ type workerTestCase struct {
 func seedWorkerSessionFiles(t *testing.T, tmpHome string, sessMgr *session.Manager, store *db.SQLStore, sqlDB *sql.DB, threadID, sessionID string, seedIdleAge time.Duration, seedTurnCount int) {
 	t.Helper()
 	sessDir, err := ensureTestSessionDir(sessMgr, sessionID)
-	if err != nil {
-		t.Fatalf("ensureTestSessionDir: %v", err)
-	}
+	require.NoError(t, err, "ensureTestSessionDir")
 	cliPbDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "conversations")
-	if err := os.MkdirAll(cliPbDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(cliPbDir, 0o755), "MkdirAll")
 	pbFile := filepath.Join(cliPbDir, sessionID+".pb")
-	if err := os.WriteFile(pbFile, []byte("mock-pb"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(pbFile, []byte("mock-pb"), 0o644), "WriteFile")
 	if seedIdleAge <= 0 {
 		return
 	}
 	idleTime := time.Now().UTC().Add(-seedIdleAge)
 	seedSessionInfo(t, store, sqlDB, db.SessionInfo{ThreadID: threadID, InternalSessionID: sessionID, TurnCount: seedTurnCount, CreatedAt: idleTime, UpdatedAt: idleTime})
-	if err := os.Chtimes(pbFile, idleTime, idleTime); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
-	if err := os.Chtimes(cliPbDir, idleTime, idleTime); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
-	if err := os.Chtimes(sessDir, idleTime, idleTime); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
+	require.NoError(t, os.Chtimes(pbFile, idleTime, idleTime), "Chtimes")
+	require.NoError(t, os.Chtimes(cliPbDir, idleTime, idleTime), "Chtimes")
+	require.NoError(t, os.Chtimes(sessDir, idleTime, idleTime), "Chtimes")
 }
 
 func seedWorkerTranscriptFiles(t *testing.T, tmpHome string, seedFiles map[string]string) {
@@ -333,14 +313,11 @@ func seedWorkerTranscriptFiles(t *testing.T, tmpHome string, seedFiles map[strin
 	tNow := time.Now().UTC()
 	for sessID, fileContent := range seedFiles {
 		sessDir := filepath.Join(tmpHome, ".gemini", "antigravity-cli", "brain", sessID, ".system_generated", "logs")
-		if err := os.MkdirAll(sessDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(strings.NewReplacer(
+		require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
+		err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(strings.NewReplacer(
 			"{{TS0}}", tNow.Format(time.RFC3339Nano), "{{TS1}}", tNow.Add(time.Second).Format(time.RFC3339Nano), "{{TS2}}", tNow.Add(2*time.Second).Format(time.RFC3339Nano),
-		).Replace(fileContent)), 0o600); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		).Replace(fileContent)), 0o600)
+		require.NoError(t, err, "WriteFile")
 	}
 }
 
@@ -356,9 +333,7 @@ func initWorkerTestSession(t *testing.T, tc workerTestCase, store *db.SQLStore, 
 		threadID = tc.messages[0].ThreadID
 	}
 	if tc.initialSessionID != "" {
-		if err := saveSessionID(store, threadID, tc.initialSessionID); err != nil {
-			t.Fatalf("saveSessionID: %v", err)
-		}
+		require.NoError(t, saveSessionID(store, threadID, tc.initialSessionID), "saveSessionID")
 		if sessMgr != nil && len(tc.seedTranscriptFiles) == 0 {
 			seedWorkerSessionFiles(t, tmpHome, sessMgr, store, sqlDB, threadID, tc.initialSessionID, tc.seedIdleAge, tc.seedTurnCount)
 		}
@@ -375,9 +350,7 @@ func setupWorkerTestPNG(t *testing.T, tc workerTestCase, steps []mockRunnerStep,
 	var imgBuf bytes.Buffer
 	_ = (&png.Encoder{CompressionLevel: tc.seedPNGLevel}).Encode(&imgBuf, tc.seedPNGImage)
 	testImgPath := filepath.Join(t.TempDir(), tc.seedPNGFilename)
-	if err := os.WriteFile(testImgPath, imgBuf.Bytes(), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(testImgPath, imgBuf.Bytes(), 0o600), "WriteFile")
 	for i := range steps {
 		steps[i].response = strings.ReplaceAll(steps[i].response, "{{IMAGE_PATH}}", testImgPath)
 	}
@@ -404,36 +377,30 @@ func runWorkerExecDispatches(tc workerTestCase, pool *WorkerPool, msgs []db.Mess
 
 func assertWorkerDeliveries(t *testing.T, tc workerTestCase, runnerCalls int, passedSessions, deliveredTexts, deliveredChannels []string, deliveredAttachments []*delivery.Attachment, wantDeliveredExcludes []string) {
 	t.Helper()
-	if tc.checkRunnerCalls && runnerCalls != tc.wantRunnerCalls {
-		t.Errorf("runnerCalls = %d, want %d", runnerCalls, tc.wantRunnerCalls)
+	if tc.checkRunnerCalls {
+		assert.Equal(t, tc.wantRunnerCalls, runnerCalls, "runnerCalls")
 	}
-	if len(tc.wantPassedSessions) > 0 && !reflect.DeepEqual(passedSessions, tc.wantPassedSessions) {
-		t.Errorf("passedSessions = %v, want %v", passedSessions, tc.wantPassedSessions)
+	if len(tc.wantPassedSessions) > 0 {
+		assert.Equal(t, tc.wantPassedSessions, passedSessions, "passedSessions")
 	}
-	if tc.checkDeliveryCalls && len(deliveredTexts) != tc.wantDeliveryCalls {
-		t.Errorf("deliveryCalls = %d, want %d", len(deliveredTexts), tc.wantDeliveryCalls)
+	if tc.checkDeliveryCalls {
+		assert.Len(t, deliveredTexts, tc.wantDeliveryCalls, "deliveryCalls")
 	}
-	if len(tc.wantDeliveredTexts) > 0 && !reflect.DeepEqual(deliveredTexts, tc.wantDeliveredTexts) {
-		t.Errorf("deliveredTexts = %v, want %v", deliveredTexts, tc.wantDeliveredTexts)
+	if len(tc.wantDeliveredTexts) > 0 {
+		assert.Equal(t, tc.wantDeliveredTexts, deliveredTexts, "deliveredTexts")
 	}
 	joinedDelivered := strings.Join(deliveredTexts, "\n")
 	assertContainsAll(t, joinedDelivered, tc.wantDeliveredSubstrings, "delivered text")
 	assertExcludesAll(t, joinedDelivered, wantDeliveredExcludes, "delivered text")
 
 	if len(tc.wantAttachments) > 0 {
-		if len(deliveredAttachments) != len(tc.wantAttachments) {
-			t.Fatalf("attachments len = %d, want %d", len(deliveredAttachments), len(tc.wantAttachments))
-		}
+		require.Len(t, deliveredAttachments, len(tc.wantAttachments), "attachments len")
 		for i, wantAtt := range tc.wantAttachments {
-			if deliveredAttachments[i].Filename != wantAtt.Filename {
-				t.Errorf("attachment[%d] filename = %q, want %q", i, deliveredAttachments[i].Filename, wantAtt.Filename)
-			}
+			assert.Equal(t, wantAtt.Filename, deliveredAttachments[i].Filename, "attachment[%d] filename", i)
 		}
 	}
 	for _, wantCh := range tc.wantDeliveredChannels {
-		if !slices.Contains(deliveredChannels, wantCh) {
-			t.Errorf("expected delivery to channel %q, got %v", wantCh, deliveredChannels)
-		}
+		assert.Contains(t, deliveredChannels, wantCh, "expected delivery to channel")
 	}
 }
 
@@ -441,23 +408,22 @@ func assertWorkerSavedMessages(t *testing.T, tc workerTestCase, store db.Store, 
 	t.Helper()
 	for _, m := range msgs {
 		dbMsg, err := getMessage(store, m.ID)
-		if err != nil || dbMsg == nil {
-			t.Fatalf("get message %s: %v", m.ID, err)
+		require.NoError(t, err, "get message %s", m.ID)
+		require.NotNil(t, dbMsg, "get message %s", m.ID)
+		if tc.wantStatus != "" {
+			assert.Equal(t, tc.wantStatus, dbMsg.Status, "message %s status", m.ID)
 		}
-		if tc.wantStatus != "" && dbMsg.Status != tc.wantStatus {
-			t.Errorf("message %s status = %s, want %s", m.ID, dbMsg.Status, tc.wantStatus)
+		if tc.wantRetryCount > 0 {
+			assert.Equal(t, tc.wantRetryCount, dbMsg.RetryCount, "message %s retryCount", m.ID)
 		}
-		if tc.wantRetryCount > 0 && dbMsg.RetryCount != tc.wantRetryCount {
-			t.Errorf("message %s retryCount = %d, want %d", m.ID, dbMsg.RetryCount, tc.wantRetryCount)
+		if tc.wantErrorContains != "" {
+			assert.Contains(t, dbMsg.ErrorMessage, tc.wantErrorContains, "message %s error", m.ID)
 		}
-		if tc.wantErrorContains != "" && !strings.Contains(dbMsg.ErrorMessage, tc.wantErrorContains) {
-			t.Errorf("message %s error = %q, want %q", m.ID, dbMsg.ErrorMessage, tc.wantErrorContains)
+		if tc.wantDBContent != "" {
+			assert.Equal(t, tc.wantDBContent, dbMsg.Content, "message %s content", m.ID)
 		}
-		if tc.wantDBContent != "" && dbMsg.Content != tc.wantDBContent {
-			t.Errorf("message %s content = %q, want %q", m.ID, dbMsg.Content, tc.wantDBContent)
-		}
-		if tc.wantResponseText != "" && dbMsg.ResponseText != tc.wantResponseText {
-			t.Errorf("message %s response = %q, want %q", m.ID, dbMsg.ResponseText, tc.wantResponseText)
+		if tc.wantResponseText != "" {
+			assert.Equal(t, tc.wantResponseText, dbMsg.ResponseText, "message %s response", m.ID)
 		}
 	}
 }
@@ -468,34 +434,22 @@ func assertWorkerPromptsAndState(t *testing.T, tc workerTestCase, store db.Store
 	assertExcludesAll(t, capturedPrompt, tc.wantPromptExcludes, "prompt")
 
 	for attemptIdx, subs := range tc.wantAttemptPromptContains {
-		if attemptIdx >= len(promptsSeen) {
-			t.Fatalf("expected attempt %d prompt, saw %d", attemptIdx, len(promptsSeen))
-		}
+		require.Less(t, attemptIdx, len(promptsSeen), "expected attempt %d prompt", attemptIdx)
 		assertContainsAll(t, promptsSeen[attemptIdx], subs, fmt.Sprintf("attempt %d prompt", attemptIdx))
 	}
 	for attemptIdx, subs := range tc.wantAttemptPromptExcludes {
-		if attemptIdx >= len(promptsSeen) {
-			t.Fatalf("expected attempt %d prompt, saw %d", attemptIdx, len(promptsSeen))
-		}
+		require.Less(t, attemptIdx, len(promptsSeen), "expected attempt %d prompt", attemptIdx)
 		assertExcludesAll(t, promptsSeen[attemptIdx], subs, fmt.Sprintf("attempt %d prompt", attemptIdx))
 	}
 	if tc.wantSavedSession != "" {
 		s, err := getSessionID(store, threadID)
-		if err != nil {
-			t.Fatalf("getSessionID: %v", err)
-		}
-		if s != tc.wantSavedSession {
-			t.Errorf("savedSession = %q, want %q", s, tc.wantSavedSession)
-		}
+		require.NoError(t, err, "getSessionID")
+		assert.Equal(t, tc.wantSavedSession, s, "savedSession")
 	}
 	if tc.checkTurnCount {
 		c, err := getSessionTurnCount(store, threadID)
-		if err != nil {
-			t.Fatalf("getSessionTurnCount: %v", err)
-		}
-		if c != tc.wantTurnCount {
-			t.Errorf("turnCount = %d, want %d", c, tc.wantTurnCount)
-		}
+		require.NoError(t, err, "getSessionTurnCount")
+		assert.Equal(t, tc.wantTurnCount, c, "turnCount")
 	}
 	assertWorkerSavedMessages(t, tc, store, msgs)
 }
@@ -557,9 +511,8 @@ func runWorkerTestCase(t *testing.T, tc workerTestCase) {
 
 	if tc.seedTurnCount > 0 && tc.seedIdleAge == 0 {
 		for range tc.seedTurnCount {
-			if _, err := incrementSessionTurnCount(store, threadID); err != nil {
-				t.Fatalf("incrementSessionTurnCount: %v", err)
-			}
+			_, err := incrementSessionTurnCount(store, threadID)
+			require.NoError(t, err, "incrementSessionTurnCount")
 		}
 	}
 
@@ -587,9 +540,7 @@ func runWorkerTestCase(t *testing.T, tc workerTestCase) {
 			m.CreatedAt = time.Now().UTC()
 		}
 		msgs[i] = m
-		if err := insertMessage(store, m); err != nil {
-			t.Fatalf("insert message %s: %v", m.ID, err)
-		}
+		require.NoError(t, insertMessage(store, m), "insert message %s", m.ID)
 	}
 
 	runWorkerExecDispatches(tc, pool, msgs)
@@ -623,13 +574,9 @@ func setupBurstChannelInstructions(t *testing.T, tmpDir string, instructions map
 		return
 	}
 	channelsDir := filepath.Join(tmpDir, "channels")
-	if err := os.MkdirAll(channelsDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(channelsDir, 0o755), "MkdirAll")
 	for fname, fileContent := range instructions {
-		if err := os.WriteFile(filepath.Join(channelsDir, fname), []byte(fileContent), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(channelsDir, fname), []byte(fileContent), 0o644), "WriteFile")
 	}
 	oldDirs := config.ChannelInstructionsDirs
 	config.ChannelInstructionsDirs = []string{channelsDir}
@@ -640,16 +587,10 @@ func seedBurstTranscripts(t *testing.T, tmpDir string, transcripts []string) {
 	t.Helper()
 	for _, sessID := range transcripts {
 		sessDir := filepath.Join(tmpDir, ".gemini", "antigravity-cli", "brain", sessID)
-		if err := os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Join(sessDir, ".system_generated", "logs"), 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl"), []byte(`{"step_index":0}`+"\n"), 0o644), "WriteFile")
 		past := time.Now().Add(-10 * time.Second)
-		if err := os.Chtimes(sessDir, past, past); err != nil {
-			t.Fatalf("Chtimes: %v", err)
-		}
+		require.NoError(t, os.Chtimes(sessDir, past, past), "Chtimes")
 	}
 }
 
@@ -665,31 +606,21 @@ func setupBurstTestEnv(t *testing.T, tc burstTestCase, tmpDir string, store *db.
 	var initialSessionID string
 	if tc.seedSession {
 		initialSessionID = uuid.New().String()
-		if err := saveSessionID(store, tc.channelID, initialSessionID); err != nil {
-			t.Fatalf("saveSessionID: %v", err)
-		}
-		if _, err := ensureTestSessionDir(sessMgr, initialSessionID); err != nil {
-			t.Fatalf("ensureTestSessionDir: %v", err)
-		}
+		require.NoError(t, saveSessionID(store, tc.channelID, initialSessionID), "saveSessionID")
+		_, err := ensureTestSessionDir(sessMgr, initialSessionID)
+		require.NoError(t, err, "ensureTestSessionDir")
 		cliPbDir := filepath.Join(tmpDir, ".gemini", "antigravity-cli", "conversations")
-		if err := os.MkdirAll(cliPbDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(cliPbDir, initialSessionID+".pb"), []byte("mock-pb"), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(cliPbDir, 0o755), "MkdirAll")
+		require.NoError(t, os.WriteFile(filepath.Join(cliPbDir, initialSessionID+".pb"), []byte("mock-pb"), 0o644), "WriteFile")
 	}
 	if tc.seedSessionID != "" {
 		initialSessionID = tc.seedSessionID
-		if err := saveSessionID(store, tc.channelID, tc.seedSessionID); err != nil {
-			t.Fatalf("saveSessionID: %v", err)
-		}
+		require.NoError(t, saveSessionID(store, tc.channelID, tc.seedSessionID), "saveSessionID")
 	}
 	seedBurstTranscripts(t, tmpDir, tc.seedTranscripts)
 	for range tc.seedTurnCount {
-		if _, err := incrementSessionTurnCount(store, tc.channelID); err != nil {
-			t.Fatalf("incrementSessionTurnCount: %v", err)
-		}
+		_, err := incrementSessionTurnCount(store, tc.channelID)
+		require.NoError(t, err, "incrementSessionTurnCount")
 	}
 	return initialSessionID
 }
@@ -697,72 +628,60 @@ func setupBurstTestEnv(t *testing.T, tc burstTestCase, tmpDir string, store *db.
 func assertBurstAlertAndOutputs(t *testing.T, tc burstTestCase, alertTitle, alertChannel, alertBody string, classifierCalls, runnerCalls, deliveryCalls, typingCalls int, passedSessions []string, deliveredText, passedSessID, initialSessionID string) {
 	t.Helper()
 	if tc.wantAlertTitle != "" {
-		if alertTitle != tc.wantAlertTitle {
-			t.Errorf("alertTitle = %q, want %q", alertTitle, tc.wantAlertTitle)
-		}
-		if tc.wantAlertChannel != "" && alertChannel != tc.wantAlertChannel {
-			t.Errorf("alertChannel = %q, want %q", alertChannel, tc.wantAlertChannel)
+		assert.Equal(t, tc.wantAlertTitle, alertTitle, "alertTitle")
+		if tc.wantAlertChannel != "" {
+			assert.Equal(t, tc.wantAlertChannel, alertChannel, "alertChannel")
 		}
 		assertContainsAll(t, alertBody, tc.wantAlertBodyContains, "alertBody")
 	}
-	if tc.checkClassifierCalls && classifierCalls != tc.wantClassifierCalls {
-		t.Errorf("classifierCalls = %d, want %d", classifierCalls, tc.wantClassifierCalls)
+	if tc.checkClassifierCalls {
+		assert.Equal(t, tc.wantClassifierCalls, classifierCalls, "classifierCalls")
 	}
-	if runnerCalls != tc.wantRunnerCalls {
-		t.Errorf("runnerCalls = %d, want %d", runnerCalls, tc.wantRunnerCalls)
+	assert.Equal(t, tc.wantRunnerCalls, runnerCalls, "runnerCalls")
+	if len(tc.wantPassedSessions) > 0 {
+		assert.Equal(t, tc.wantPassedSessions, passedSessions, "passedSessions")
 	}
-	if len(tc.wantPassedSessions) > 0 && !reflect.DeepEqual(passedSessions, tc.wantPassedSessions) {
-		t.Errorf("passedSessions = %v, want %v", passedSessions, tc.wantPassedSessions)
+	if tc.checkDeliveryCalls {
+		assert.Equal(t, tc.wantDeliveryCalls, deliveryCalls, "deliveryCalls")
 	}
-	if tc.checkDeliveryCalls && deliveryCalls != tc.wantDeliveryCalls {
-		t.Errorf("deliveryCalls = %d, want %d", deliveryCalls, tc.wantDeliveryCalls)
+	if tc.wantDeliveredText != "" {
+		assert.Equal(t, tc.wantDeliveredText, deliveredText, "deliveredText")
 	}
-	if tc.wantDeliveredText != "" && deliveredText != tc.wantDeliveredText {
-		t.Errorf("deliveredText = %q, want %q", deliveredText, tc.wantDeliveredText)
+	if tc.wantMinTypingCalls > 0 {
+		assert.GreaterOrEqual(t, typingCalls, tc.wantMinTypingCalls, "typingCalls")
 	}
-	if tc.wantMinTypingCalls > 0 && typingCalls < tc.wantMinTypingCalls {
-		t.Errorf("typingCalls = %d, want >= %d", typingCalls, tc.wantMinTypingCalls)
+	if tc.checkMaxTypingCalls {
+		assert.LessOrEqual(t, typingCalls, tc.wantMaxTypingCalls, "typingCalls")
 	}
-	if tc.checkMaxTypingCalls && typingCalls > tc.wantMaxTypingCalls {
-		t.Errorf("typingCalls = %d, want <= %d", typingCalls, tc.wantMaxTypingCalls)
-	}
-	if tc.wantPassedInitialSession && passedSessID != initialSessionID {
-		t.Errorf("passedSessID = %q, want %q", passedSessID, initialSessionID)
+	if tc.wantPassedInitialSession {
+		assert.Equal(t, initialSessionID, passedSessID, "passedSessID")
 	}
 }
 
 func assertBurstPrompts(t *testing.T, tc burstTestCase, receivedPrompt, capturedClassifierPrompt string, capturedPrompts []string) {
 	t.Helper()
-	if tc.wantPromptPrefix != "" && !strings.HasPrefix(receivedPrompt, tc.wantPromptPrefix) {
-		t.Errorf("prompt prefix missing %q", tc.wantPromptPrefix)
+	if tc.wantPromptPrefix != "" {
+		assert.True(t, strings.HasPrefix(receivedPrompt, tc.wantPromptPrefix), "prompt prefix missing")
 	}
 	if tc.wantSingleInstructionTagPerPrompt {
 		for i, p := range capturedPrompts {
-			if c := strings.Count(p, "<CHANNEL_INSTRUCTIONS>"); c != 1 {
-				t.Errorf("attempt %d: <CHANNEL_INSTRUCTIONS> = %d", i+1, c)
-			}
-			if c := strings.Count(p, "</CHANNEL_INSTRUCTIONS>"); c != 1 {
-				t.Errorf("attempt %d: </CHANNEL_INSTRUCTIONS> = %d", i+1, c)
-			}
+			assert.Equal(t, 1, strings.Count(p, "<CHANNEL_INSTRUCTIONS>"), "attempt %d: <CHANNEL_INSTRUCTIONS>", i+1)
+			assert.Equal(t, 1, strings.Count(p, "</CHANNEL_INSTRUCTIONS>"), "attempt %d: </CHANNEL_INSTRUCTIONS>", i+1)
 		}
 	}
 	assertContainsAll(t, receivedPrompt, tc.wantPromptContains, "runner prompt")
 	assertExcludesAll(t, receivedPrompt, tc.wantPromptExcludes, "runner prompt")
 
 	for turnIdx, subs := range tc.wantTurnPromptContains {
-		if turnIdx >= len(capturedPrompts) {
-			t.Fatalf("expected turn %d prompt, saw %d turns", turnIdx, len(capturedPrompts))
-		}
+		require.Less(t, turnIdx, len(capturedPrompts), "expected turn %d prompt", turnIdx)
 		assertContainsAll(t, capturedPrompts[turnIdx], subs, fmt.Sprintf("turn %d prompt", turnIdx))
 	}
 	for turnIdx, subs := range tc.wantTurnPromptExcludes {
-		if turnIdx >= len(capturedPrompts) {
-			t.Fatalf("expected turn %d prompt, saw %d turns", turnIdx, len(capturedPrompts))
-		}
+		require.Less(t, turnIdx, len(capturedPrompts), "expected turn %d prompt", turnIdx)
 		assertExcludesAll(t, capturedPrompts[turnIdx], subs, fmt.Sprintf("turn %d prompt", turnIdx))
 	}
-	if tc.wantClassifierPromptContains != "" && !strings.Contains(capturedClassifierPrompt, tc.wantClassifierPromptContains) {
-		t.Errorf("classifier prompt missing %q", tc.wantClassifierPromptContains)
+	if tc.wantClassifierPromptContains != "" {
+		assert.Contains(t, capturedClassifierPrompt, tc.wantClassifierPromptContains, "classifier prompt missing")
 	}
 }
 
@@ -770,44 +689,32 @@ func assertBurstState(t *testing.T, tc burstTestCase, store db.Store, tmpDir str
 	t.Helper()
 	if tc.checkSavedSession {
 		s, err := getSessionID(store, tc.channelID)
-		if err != nil {
-			t.Fatalf("getSessionID: %v", err)
-		}
-		if s != tc.wantSavedSession {
-			t.Errorf("savedSession = %q, want %q", s, tc.wantSavedSession)
-		}
+		require.NoError(t, err, "getSessionID")
+		assert.Equal(t, tc.wantSavedSession, s, "savedSession")
 	}
 	if tc.wantNoStubDir {
 		for _, root := range []string{"/data/brain/" + tc.channelID, filepath.Join(tmpDir, ".gemini", "antigravity-cli", "brain", tc.channelID), filepath.Join(tmpDir, ".gemini", "antigravity", "brain", tc.channelID)} {
-			if fi, err := os.Stat(root); err == nil {
-				t.Errorf("unexpected dir at %s (isDir=%t)", root, fi.IsDir())
-			}
+			assert.NoFileExists(t, root, "unexpected file at %s", root)
+			assert.NoDirExists(t, root, "unexpected dir at %s", root)
 		}
 	}
 	turnCount, err := getSessionTurnCount(store, tc.channelID)
-	if err != nil {
-		t.Fatalf("getSessionTurnCount: %v", err)
-	}
-	if turnCount != tc.wantTurnCount {
-		t.Errorf("turnCount = %d, want %d", turnCount, tc.wantTurnCount)
-	}
+	require.NoError(t, err, "getSessionTurnCount")
+	assert.Equal(t, tc.wantTurnCount, turnCount, "turnCount")
 	wantStatus := tc.wantFinalStatus
 	if wantStatus == "" {
 		wantStatus = db.StatusCompleted
 	}
 	for _, m := range burst {
 		saved, err := getMessage(store, m.ID)
-		if err != nil || saved == nil {
-			t.Fatalf("get message %s: %v", m.ID, err)
+		require.NoError(t, err, "get message %s", m.ID)
+		require.NotNil(t, saved, "get message %s", m.ID)
+		assert.Equal(t, wantStatus, saved.Status, "message %s status", m.ID)
+		if wantErr, ok := tc.wantMsgErrors[m.ID]; ok {
+			assert.Contains(t, saved.ErrorMessage, wantErr, "message %s error", m.ID)
 		}
-		if saved.Status != wantStatus {
-			t.Errorf("message %s status = %s, want %s", m.ID, saved.Status, wantStatus)
-		}
-		if wantErr, ok := tc.wantMsgErrors[m.ID]; ok && !strings.Contains(saved.ErrorMessage, wantErr) {
-			t.Errorf("message %s error = %q, want %q", m.ID, saved.ErrorMessage, wantErr)
-		}
-		if wantResp, ok := tc.wantMsgResponses[m.ID]; ok && saved.ResponseText != wantResp {
-			t.Errorf("message %s response = %q, want %q", m.ID, saved.ResponseText, wantResp)
+		if wantResp, ok := tc.wantMsgResponses[m.ID]; ok {
+			assert.Equal(t, wantResp, saved.ResponseText, "message %s response", m.ID)
 		}
 	}
 }
@@ -928,13 +835,9 @@ func runBurstTestCase(t *testing.T, tc burstTestCase) {
 
 	for i, m := range burst {
 		if tc.sequentialBursts && tc.rotateBeforeTurn > 0 && i+1 == tc.rotateBeforeTurn {
-			if err := store.RotateSessionID(context.Background(), tc.channelID, ""); err != nil {
-				t.Fatalf("RotateSessionID: %v", err)
-			}
+			require.NoError(t, store.RotateSessionID(context.Background(), tc.channelID, ""), "RotateSessionID")
 		}
-		if err := insertMessage(store, m); err != nil {
-			t.Fatalf("insertMessage: %v", err)
-		}
+		require.NoError(t, insertMessage(store, m), "insertMessage")
 		if tc.sequentialBursts {
 			runLiveBurst(context.Background(), pool, m.ThreadID, "turn-"+m.ID, m.ID)
 		}
@@ -951,7 +854,7 @@ func runBurstTestCase(t *testing.T, tc burstTestCase) {
 		select {
 		case <-alertReceived:
 		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for system alert")
+			require.FailNow(t, "timed out waiting for system alert")
 		}
 	}
 
@@ -964,9 +867,9 @@ func runBurstTestCase(t *testing.T, tc burstTestCase) {
 
 func TestWorkerPool_PreviousSessionFallback(t *testing.T) {
 	t.Parallel()
-	if prev, err := getPreviousSessionID(nil, ""); err != nil || prev != "" {
-		t.Errorf("expected empty previous session for nil store, got %q (err=%v)", prev, err)
-	}
+	prev, err := getPreviousSessionID(nil, "")
+	assert.NoError(t, err, "expected no error for nil store")
+	assert.Empty(t, prev, "expected empty previous session for nil store")
 }
 
 // newScriptedDaemonSpawner returns a mockDaemonSpawner that responds with pre-scripted events.

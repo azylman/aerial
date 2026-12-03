@@ -18,6 +18,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -59,15 +61,9 @@ func runEffortModelResolutionCase(t *testing.T, tt effortModelResolutionCase) {
 	t.Helper()
 	if tt.poolNil {
 		var nilPool *WorkerPool
-		if got := nilPool.LowEffortModel(); got != tt.wantLow {
-			t.Errorf("LowEffortModel() = %q, want %q", got, tt.wantLow)
-		}
-		if got := nilPool.MediumEffortModel(); got != tt.wantMed {
-			t.Errorf("MediumEffortModel() = %q, want %q", got, tt.wantMed)
-		}
-		if got := nilPool.VoiceModel(); got != tt.wantVoice {
-			t.Errorf("VoiceModel() = %q, want %q", got, tt.wantVoice)
-		}
+		assert.Equal(t, tt.wantLow, nilPool.LowEffortModel(), "LowEffortModel()")
+		assert.Equal(t, tt.wantMed, nilPool.MediumEffortModel(), "MediumEffortModel()")
+		assert.Equal(t, tt.wantVoice, nilPool.VoiceModel(), "VoiceModel()")
 		return
 	}
 	var appCfg *config.Config
@@ -89,15 +85,9 @@ func runEffortModelResolutionCase(t *testing.T, tt effortModelResolutionCase) {
 		cfg.VoiceProcessPool = &mockVoicePoolWithModel{model: tt.voicePoolModel}
 	}
 	p := New(appCfg, cfg)
-	if got := p.LowEffortModel(); got != tt.wantLow {
-		t.Errorf("LowEffortModel() = %q, want %q", got, tt.wantLow)
-	}
-	if got := p.MediumEffortModel(); got != tt.wantMed {
-		t.Errorf("MediumEffortModel() = %q, want %q", got, tt.wantMed)
-	}
-	if got := p.VoiceModel(); got != tt.wantVoice {
-		t.Errorf("VoiceModel() = %q, want %q", got, tt.wantVoice)
-	}
+	assert.Equal(t, tt.wantLow, p.LowEffortModel(), "LowEffortModel()")
+	assert.Equal(t, tt.wantMed, p.MediumEffortModel(), "MediumEffortModel()")
+	assert.Equal(t, tt.wantVoice, p.VoiceModel(), "VoiceModel()")
 }
 
 func TestWorkerPool_EffortModelResolution(t *testing.T) {
@@ -174,9 +164,7 @@ func assertVoiceTurnChatSpan(t *testing.T, ended []sdktrace.ReadOnlySpan, parent
 			hasChat = true
 		}
 	}
-	if hasChat != wantChatSpan {
-		t.Errorf("chat child span = %v, want %v", hasChat, wantChatSpan)
-	}
+	assert.Equal(t, wantChatSpan, hasChat, "chat child span")
 }
 
 type voiceGuardCase struct {
@@ -200,9 +188,7 @@ func assertVoiceGuardTurnStatus(t *testing.T, h *voiceTraceHarness, callerSpanID
 			turn = s
 		}
 	}
-	if turn == nil {
-		t.Fatalf("no invoke_agent span parented to caller span")
-	}
+	require.NotNil(t, turn, "no invoke_agent span parented to caller span")
 	attrs := map[string]string{}
 	for _, kv := range turn.Attributes() {
 		val := kv.Value.AsString()
@@ -211,9 +197,7 @@ func assertVoiceGuardTurnStatus(t *testing.T, h *voiceTraceHarness, callerSpanID
 		}
 		attrs[string(kv.Key)] = val
 	}
-	if attrs["aerial.turn.status"] != wantStatus {
-		t.Errorf("invoke_agent status = %q, want %q", attrs["aerial.turn.status"], wantStatus)
-	}
+	assert.Equal(t, wantStatus, attrs["aerial.turn.status"], "invoke_agent status")
 }
 
 func runVoiceGuardCase(t *testing.T, tc voiceGuardCase) {
@@ -247,21 +231,16 @@ func runVoiceGuardCase(t *testing.T, tc voiceGuardCase) {
 	_, _, err := pool.ExecuteVoiceTurn(ctx, "hello", tc.sessionID, nil, nil)
 	caller.End()
 
-	if _, ok := h.registry.SoleDaemonInTarget(voiceTestTarget); ok {
-		t.Errorf("voice daemon still registered after the turn")
-	}
+	_, ok := h.registry.SoleDaemonInTarget(voiceTestTarget)
+	assert.False(t, ok, "voice daemon still registered after the turn")
 
 	switch {
 	case tc.wantErrIs != nil:
-		if !errors.Is(err, tc.wantErrIs) {
-			t.Fatalf("expected error %v, got %v", tc.wantErrIs, err)
-		}
+		require.ErrorIs(t, err, tc.wantErrIs)
 	case tc.wantErrSub != "":
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-		}
-	case err != nil:
-		t.Fatalf("unexpected error: %v", err)
+		require.ErrorContains(t, err, tc.wantErrSub)
+	default:
+		require.NoError(t, err)
 	}
 
 	if tc.wantTurnStatus != "" {
@@ -353,20 +332,20 @@ func buildVoiceHookPool(tc voiceHookTurnCase, h *voiceTraceHarness, onRecordProm
 
 func assertVoiceHookOutputs(t *testing.T, tc voiceHookTurnCase, reply, convID, statusReceived, sentenceReceived, recordedPrompt string) {
 	t.Helper()
-	if tc.wantReply != "" && reply != tc.wantReply {
-		t.Errorf("reply = %q, want %q", reply, tc.wantReply)
+	if tc.wantReply != "" {
+		assert.Equal(t, tc.wantReply, reply, "reply")
 	}
-	if tc.wantConvID != "" && convID != tc.wantConvID {
-		t.Errorf("convID = %q, want %q", convID, tc.wantConvID)
+	if tc.wantConvID != "" {
+		assert.Equal(t, tc.wantConvID, convID, "convID")
 	}
-	if tc.wantPrompt != "" && recordedPrompt != tc.wantPrompt {
-		t.Errorf("recorded prompt = %q, want %q", recordedPrompt, tc.wantPrompt)
+	if tc.wantPrompt != "" {
+		assert.Equal(t, tc.wantPrompt, recordedPrompt, "recorded prompt")
 	}
-	if tc.wantStatusSub != "" && !strings.Contains(statusReceived, tc.wantStatusSub) {
-		t.Errorf("status = %q, want substring %q", statusReceived, tc.wantStatusSub)
+	if tc.wantStatusSub != "" {
+		assert.Contains(t, statusReceived, tc.wantStatusSub, "status")
 	}
-	if tc.wantSentenceSub != "" && sentenceReceived != tc.wantSentenceSub {
-		t.Errorf("sentence = %q, want %q", sentenceReceived, tc.wantSentenceSub)
+	if tc.wantSentenceSub != "" {
+		assert.Equal(t, tc.wantSentenceSub, sentenceReceived, "sentence")
 	}
 }
 
@@ -389,24 +368,17 @@ func runVoiceHookTurnCase(t *testing.T, tc voiceHookTurnCase) {
 
 	if tc.useVoiceHook {
 		for _, s := range h.rec.Ended() {
-			if s.Name() == "invoke_agent" && s.Parent().SpanID() == caller.SpanContext().SpanID() {
-				t.Errorf("custom voice runner opened an invoke_agent span")
-			}
+			assert.False(t, s.Name() == "invoke_agent" && s.Parent().SpanID() == caller.SpanContext().SpanID(), "custom voice runner opened an invoke_agent span")
 		}
 	}
-	if _, ok := h.registry.SoleDaemonInTarget(voiceTestTarget); ok {
-		t.Errorf("voice daemon still registered after the turn")
-	}
+	_, ok := h.registry.SoleDaemonInTarget(voiceTestTarget)
+	assert.False(t, ok, "voice daemon still registered after the turn")
 
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err)
 
 	assertVoiceHookOutputs(t, tc, reply, convID, statusReceived, sentenceReceived, recordedPrompt)
 }
@@ -462,9 +434,7 @@ func assertVoiceDaemonTurnSpan(t *testing.T, tc voiceDaemonTurnCase, h *voiceTra
 			turn = s
 		}
 	}
-	if turn == nil {
-		t.Fatalf("no invoke_agent span parented to the caller span")
-	}
+	require.NotNil(t, turn, "no invoke_agent span parented to the caller span")
 	attrs := map[string]string{}
 	for _, kv := range turn.Attributes() {
 		val := kv.Value.AsString()
@@ -473,9 +443,8 @@ func assertVoiceDaemonTurnSpan(t *testing.T, tc voiceDaemonTurnCase, h *voiceTra
 		}
 		attrs[string(kv.Key)] = val
 	}
-	if attrs["aerial.turn.trigger"] != "voice" || attrs["aerial.turn.status"] != tc.wantTurnStatus {
-		t.Errorf("invoke_agent trigger=%q status=%q, want voice/%q", attrs["aerial.turn.trigger"], attrs["aerial.turn.status"], tc.wantTurnStatus)
-	}
+	assert.Equal(t, "voice", attrs["aerial.turn.trigger"], "invoke_agent trigger")
+	assert.Equal(t, tc.wantTurnStatus, attrs["aerial.turn.status"], "invoke_agent status")
 
 	wantModel := "gemini-2.5-flash"
 	wantProvider := "gcp.gemini"
@@ -487,17 +456,11 @@ func assertVoiceDaemonTurnSpan(t *testing.T, tc voiceDaemonTurnCase, h *voiceTra
 		wantProvider = "anthropic"
 	}
 	if tc.wantTurnStatus == "success" {
-		if attrs["gen_ai.request.model"] != wantModel {
-			t.Errorf("invoke_agent model = %q, want %q", attrs["gen_ai.request.model"], wantModel)
-		}
-		if attrs["gen_ai.provider.name"] != wantProvider {
-			t.Errorf("invoke_agent provider = %q, want %q", attrs["gen_ai.provider.name"], wantProvider)
-		}
+		assert.Equal(t, wantModel, attrs["gen_ai.request.model"], "invoke_agent model")
+		assert.Equal(t, wantProvider, attrs["gen_ai.provider.name"], "invoke_agent provider")
 	}
 
-	if wantErr := tc.wantTurnStatus != "success"; wantErr != (turn.Status().Code == codes.Error) {
-		t.Errorf("invoke_agent span status = %v, want error=%v", turn.Status().Code, wantErr)
-	}
+	assert.Equal(t, tc.wantTurnStatus != "success", turn.Status().Code == codes.Error, "invoke_agent span status = %v, want error", turn.Status().Code)
 
 	assertVoiceTurnChatSpan(t, h.rec.Ended(), turn.SpanContext().SpanID(), tc.wantChatSpan)
 }
@@ -549,26 +512,19 @@ func runVoiceDaemonTurnCase(t *testing.T, tc voiceDaemonTurnCase) {
 	pool.MarkDirty()
 
 	wantRegistered := tc.spawnerErr == nil && !tc.closePipeImmediately
-	if wantRegistered != h.registered.Load() {
-		t.Errorf("registered during Execute = %v, want %v", h.registered.Load(), wantRegistered)
-	}
-	if _, ok := h.registry.SoleDaemonInTarget(voiceTestTarget); ok {
-		t.Errorf("voice daemon still registered after the turn")
-	}
+	assert.Equal(t, wantRegistered, h.registered.Load(), "registered during Execute")
+	_, ok := h.registry.SoleDaemonInTarget(voiceTestTarget)
+	assert.False(t, ok, "voice daemon still registered after the turn")
 
 	assertVoiceDaemonTurnSpan(t, tc, h, caller.SpanContext().SpanID())
 
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tc.wantReply != "" && reply != tc.wantReply {
-		t.Errorf("reply = %q, want %q", reply, tc.wantReply)
+	require.NoError(t, err)
+	if tc.wantReply != "" {
+		assert.Equal(t, tc.wantReply, reply, "reply")
 	}
 }
 
@@ -689,27 +645,22 @@ func setupVoiceSessionManager(t *testing.T, deviceKey string, cfg *voiceProcessP
 	t.Helper()
 	tempDir := t.TempDir()
 	logsDir := filepath.Join(tempDir, ".gemini", "antigravity-cli", "brain", deviceKey, ".system_generated", "logs")
-	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(logsDir, 0o755), "MkdirAll")
 	cfg.writeTranscriptLogsDir = logsDir
 	return session.New(tempDir, tempDir)
 }
 
 func assertVoiceProcessPoolMetrics(t *testing.T, pool *WorkerPool, prompt, wantReply, convID string) {
 	t.Helper()
-	if !runner.IsValidUUID(convID) {
-		t.Errorf("expected valid UUID convID, got %q", convID)
-	}
+	assert.True(t, runner.IsValidUUID(convID), "expected valid UUID convID, got %q", convID)
 	reply2, _, err2 := pool.ExecuteVoiceTurn(context.Background(), prompt, "sess-no-status", nil, nil)
-	if err2 != nil || reply2 != wantReply {
-		t.Errorf("unexpected nil onStatus error: %v, reply2=%q", err2, reply2)
-	}
+	assert.NoError(t, err2, "nil onStatus")
+	assert.Equal(t, wantReply, reply2, "nil onStatus reply")
 	rec := httptest.NewRecorder()
 	metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	if body := rec.Body.String(); !strings.Contains(body, `source="voice"`) || !strings.Contains(body, `channel="voice"`) {
-		t.Errorf("expected metrics to contain source=voice and channel=voice")
-	}
+	body := rec.Body.String()
+	assert.Contains(t, body, `source="voice"`, "expected metrics to contain source=voice")
+	assert.Contains(t, body, `channel="voice"`, "expected metrics to contain channel=voice")
 }
 
 func runVoiceProcessPoolCase(t *testing.T, tc voiceProcessPoolTestCase) {
@@ -754,26 +705,20 @@ func runVoiceProcessPoolCase(t *testing.T, tc voiceProcessPoolTestCase) {
 		func(s string) { statuses = append(statuses, s) },
 		func(s string) { sentences = append(sentences, s) },
 	)
-	if err != nil {
-		t.Fatalf("ExecuteVoiceTurn failed: %v", err)
+	require.NoError(t, err, "ExecuteVoiceTurn")
+	assert.Equal(t, tc.wantReply, reply, "reply")
+	if tc.wantConvID != "" {
+		assert.Equal(t, tc.wantConvID, convID, "convID")
 	}
-	if reply != tc.wantReply {
-		t.Errorf("reply = %q, want %q", reply, tc.wantReply)
+	if tc.wantSpawnedTarget != "" {
+		assert.Equal(t, tc.wantSpawnedTarget, spawnedTarget, "spawnedTarget")
 	}
-	if tc.wantConvID != "" && convID != tc.wantConvID {
-		t.Errorf("convID = %q, want %q", convID, tc.wantConvID)
-	}
-	if tc.wantSpawnedTarget != "" && spawnedTarget != tc.wantSpawnedTarget {
-		t.Errorf("spawnedTarget = %q, want %q", spawnedTarget, tc.wantSpawnedTarget)
-	}
-	if tc.wantMinStatuses > 0 && len(statuses) < tc.wantMinStatuses {
-		t.Errorf("got %d statuses, want at least %d", len(statuses), tc.wantMinStatuses)
+	if tc.wantMinStatuses > 0 {
+		assert.GreaterOrEqual(t, len(statuses), tc.wantMinStatuses, "statuses")
 	}
 	if tc.wantSentenceSub != "" {
 		joined := strings.Join(sentences, " ")
-		if !strings.Contains(joined, tc.wantSentenceSub) {
-			t.Errorf("sentences %q missing %q", joined, tc.wantSentenceSub)
-		}
+		assert.Contains(t, joined, tc.wantSentenceSub, "sentences")
 	}
 	if tc.trackMetrics {
 		assertVoiceProcessPoolMetrics(t, pool, tc.prompt, tc.wantReply, convID)
@@ -864,13 +809,11 @@ func TestWorkerPool_Stop_ProcessPoolCloseError(t *testing.T) {
 		},
 	}
 	procPool := runner.NewUnifiedProcessPool(runner.PoolConfig{DefaultModel: "gemini-2.5-flash"}, spawner)
-	if _, err := procPool.GetOrCreate(context.Background(), "kiosk", ""); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	_, err := procPool.GetOrCreate(context.Background(), "kiosk", "")
+	require.NoError(t, err, "GetOrCreate")
 	voiceProcPool := runner.NewUnifiedProcessPool(runner.PoolConfig{DefaultModel: "gemini-2.5-flash"}, spawner)
-	if _, err := voiceProcPool.GetOrCreate(context.Background(), "kiosk-voice", ""); err != nil {
-		t.Fatalf("GetOrCreate: %v", err)
-	}
+	_, err = voiceProcPool.GetOrCreate(context.Background(), "kiosk-voice", "")
+	require.NoError(t, err, "GetOrCreate")
 	pool := New(nil, WorkerPoolConfig{ProcessPool: procPool, VoiceProcessPool: voiceProcPool})
 	pool.Start()
 	pool.MarkDirty()
@@ -884,9 +827,7 @@ func TestTurnExecution_StoreDelegates(t *testing.T) {
 	_ = closedDB.Close()
 	memBus := pubsub.NewMemoryBus()
 	t.Cleanup(func() { _ = memBus.Close() })
-	if err := pubsub.EnsureCoreStreams(context.Background(), memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(context.Background(), memBus), "EnsureCoreStreams")
 
 	pFake := &WorkerPool{eventBus: memBus, cfg: WorkerPoolConfig{Store: fake, EventBus: memBus}}
 	pErr := &WorkerPool{cfg: WorkerPoolConfig{Store: &errQueueStore{Store: closedFake}}}
@@ -911,26 +852,37 @@ func TestTurnExecution_StoreDelegates(t *testing.T) {
 			tc.te.saveSessionID(t.Context(), threadID, "s1")
 			tc.te.rotateSessionID(threadID, "s2")
 			cnt, err := tc.te.incrementSessionTurnCount(threadID)
-			if (err != nil) != tc.wantErr || cnt != tc.wantCount {
-				t.Errorf("incrementSessionTurnCount() = (%d, %v), want (%d, err=%v)", cnt, err, tc.wantCount, tc.wantErr)
+			if tc.wantErr {
+				assert.Error(t, err, "incrementSessionTurnCount()")
+			} else {
+				assert.NoError(t, err, "incrementSessionTurnCount()")
 			}
-			if _, err := tc.te.getSessionID(threadID); (err != nil) != tc.wantErr {
-				t.Errorf("getSessionID() err = %v, wantErr = %v", err, tc.wantErr)
+			assert.Equal(t, tc.wantCount, cnt, "incrementSessionTurnCount()")
+			_, err = tc.te.getSessionID(threadID)
+			if tc.wantErr {
+				assert.Error(t, err, "getSessionID()")
+			} else {
+				assert.NoError(t, err, "getSessionID()")
 			}
-			if prev := tc.te.getPreviousSessionID(t.Context(), threadID); tc.wantErr && prev != "" {
-				t.Errorf("getPreviousSessionID() = %q, want empty on error", prev)
+			prev := tc.te.getPreviousSessionID(t.Context(), threadID)
+			if tc.wantErr {
+				assert.Empty(t, prev, "getPreviousSessionID() want empty on error")
 			}
 			schedErr := tc.te.createOneShotSchedule(oneShotScheduleRequest{ID: "os-" + tc.name, ThreadID: threadID, Prompt: "p", RunAt: time.Now().UTC()})
-			if (schedErr != nil) != tc.wantSchedErr {
-				t.Errorf("createOneShotSchedule() err = %v, wantSchedErr = %v", schedErr, tc.wantSchedErr)
+			if tc.wantSchedErr {
+				assert.Error(t, schedErr, "createOneShotSchedule()")
+			} else {
+				assert.NoError(t, schedErr, "createOneShotSchedule()")
 			}
 			tc.te.saveThreadSummary(t.Context(), threadID, "sum", "m1")
-			if sum, msgID := tc.te.getThreadSummary(t.Context(), threadID); tc.wantErr && (sum != "" || msgID != "") {
-				t.Errorf("getThreadSummary() = (%q, %q), want empty on error", sum, msgID)
+			sum, msgID := tc.te.getThreadSummary(t.Context(), threadID)
+			if tc.wantErr {
+				assert.Empty(t, sum, "getThreadSummary() want empty on error")
+				assert.Empty(t, msgID, "getThreadSummary() want empty on error")
 			}
-			if msgs, err := tc.te.getRecentThreadMessages(threadID, 10); err != nil || len(msgs) != 0 {
-				t.Errorf("getRecentThreadMessages() = (%v, %v), want empty/nil", msgs, err)
-			}
+			msgs, err := tc.te.getRecentThreadMessages(threadID, 10)
+			assert.NoError(t, err, "getRecentThreadMessages()")
+			assert.Empty(t, msgs, "getRecentThreadMessages()")
 		})
 	}
 }
@@ -951,33 +903,25 @@ func runSummarizeHistoryCase(t *testing.T, tc summarizeHistoryTestCase, dgHist *
 		}
 		msgs := []HistoryMessage{{ID: "m1", Content: "fresh", CreatedAt: now}}
 		sumRes, sumErr := SummarizeThreadHistoryWithGroup(ctx, nil, llm, "test-model", tc.threadID, msgs)
-		if sumErr != nil || !strings.Contains(sumRes, tc.wantSummarySub) {
-			t.Errorf("SummarizeThreadHistoryWithGroup() = (%q, %v), wantSub=%q", sumRes, sumErr, tc.wantSummarySub)
-		}
+		assert.NoError(t, sumErr, "SummarizeThreadHistoryWithGroup()")
+		assert.Contains(t, sumRes, tc.wantSummarySub, "SummarizeThreadHistoryWithGroup()")
 	}
 	recent, err := FetchRecentThreadHistory(ctx, dgHist, tc.threadID, tc.limit)
 	if tc.wantSnowflake {
-		if err != nil || len(recent) != 2 {
-			t.Errorf("FetchRecentThreadHistory() = (%v, %v), want (2 msgs, nil err)", len(recent), err)
-		}
+		assert.NoError(t, err, "FetchRecentThreadHistory()")
+		assert.Len(t, recent, 2, "FetchRecentThreadHistory()")
 	} else {
-		if err == nil {
-			t.Errorf("FetchRecentThreadHistory() expected error for non-snowflake threadID %q", tc.threadID)
-		}
+		assert.Error(t, err, "FetchRecentThreadHistory() expected error for non-snowflake threadID %q", tc.threadID)
 	}
-	if _, nilErr := FetchRecentThreadHistory(ctx, nil, "", tc.limit); nilErr == nil {
-		t.Error("FetchRecentThreadHistory(nil) expected error")
-	}
+	_, nilErr := FetchRecentThreadHistory(ctx, nil, "", tc.limit)
+	assert.Error(t, nilErr, "FetchRecentThreadHistory(nil) expected error")
 	fetcher := DefaultHistoryFetcher(dgHist)
 	fetched, fErr := fetcher(ctx, tc.threadID, tc.beforeID, tc.limit)
 	if tc.wantSnowflake {
-		if fErr != nil || len(fetched) != 2 {
-			t.Errorf("DefaultHistoryFetcher() = (%v, %v), want (2 msgs, nil err)", len(fetched), fErr)
-		}
+		assert.NoError(t, fErr, "DefaultHistoryFetcher()")
+		assert.Len(t, fetched, 2, "DefaultHistoryFetcher()")
 	} else {
-		if fErr == nil {
-			t.Errorf("DefaultHistoryFetcher() expected error for non-snowflake threadID %q", tc.threadID)
-		}
+		assert.Error(t, fErr, "DefaultHistoryFetcher() expected error for non-snowflake threadID %q", tc.threadID)
 	}
 }
 
@@ -985,14 +929,10 @@ func TestSummarizeAndHistoryHelpers(t *testing.T) {
 	t.Parallel()
 	fake := testStore(t)
 	now := time.Now().UTC()
-	if err := insertMessage(fake, db.Message{ID: "msg-fast-1", ThreadID: "thread-fast-1", AuthorID: "user-1", AuthorName: "Alice", Content: "Hello fast path", CreatedAt: now}); err != nil {
-		t.Fatalf("insertMessage: %v", err)
-	}
+	require.NoError(t, insertMessage(fake, db.Message{ID: "msg-fast-1", ThreadID: "thread-fast-1", AuthorID: "user-1", AuthorName: "Alice", Content: "Hello fast path", CreatedAt: now}), "insertMessage")
 
 	dgHist, err := discordgo.New("Bot test")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgHist.State = discordgo.NewState()
 	dgHist.State.User = &discordgo.User{ID: "bot-user-123", Username: "aerial", Bot: true}
 	dgHist.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -1025,15 +965,12 @@ func TestSummarizeAndHistoryHelpers(t *testing.T) {
 func assertSummarizeTurnResolution(t *testing.T, dgHist *discordgo.Session, fake db.Store) {
 	t.Helper()
 	teNil := &turnExecution{pool: &WorkerPool{}}
-	if disp, pCtx := teNil.resolveWebhookDispatcher(); disp == nil || pCtx == nil {
-		t.Errorf("resolveWebhookDispatcher() = (%v, %v), want non-nil", disp, pCtx)
-	}
-	if !teNil.resolveTurnPolicy() {
-		t.Error("expected resolveTurnPolicy to return true")
-	}
-	if _, _, _, err := teNil.executeLeaseAttemptCtx(t.Context(), "test-model", "prompt"); err == nil {
-		t.Fatal("expected error from executeLeaseAttemptCtx on nil pool")
-	}
+	disp, pCtx := teNil.resolveWebhookDispatcher()
+	assert.NotNil(t, disp, "resolveWebhookDispatcher() dispatcher")
+	assert.NotNil(t, pCtx, "resolveWebhookDispatcher() context")
+	assert.True(t, teNil.resolveTurnPolicy(), "expected resolveTurnPolicy to return true")
+	_, _, _, err := teNil.executeLeaseAttemptCtx(t.Context(), "test-model", "prompt")
+	require.Error(t, err, "expected error from executeLeaseAttemptCtx on nil pool")
 	teSumClassifier := &turnExecution{
 		pool: &WorkerPool{
 			cfg: WorkerPoolConfig{
@@ -1046,57 +983,40 @@ func assertSummarizeTurnResolution(t *testing.T, dgHist *discordgo.Session, fake
 		},
 		policy: config.ChannelPolicy{AmbientContext: &config.AmbientContextConfig{}},
 	}
-	if llmFn, model := teSumClassifier.resolveSummarizerLLMAndModel(t.Context()); llmFn == nil || model != "flash-low" {
-		t.Errorf("resolveSummarizerLLMAndModel() = (%v, %q), want non-nil/flash-low", llmFn, model)
-	}
-	if pCtx := teSumClassifier.resolveAmbientPromptContext(context.Background()); pCtx != "" {
-		t.Errorf("resolveAmbientPromptContext() = %q, want empty", pCtx)
-	}
-	if hist := teSumClassifier.fetchTurnHistory(context.Background(), 5); hist != nil {
-		t.Errorf("fetchTurnHistory() = %v, want nil", hist)
-	}
+	llmFn, model := teSumClassifier.resolveSummarizerLLMAndModel(t.Context())
+	assert.NotNil(t, llmFn, "resolveSummarizerLLMAndModel() llm")
+	assert.Equal(t, "flash-low", model, "resolveSummarizerLLMAndModel() model")
+	assert.Equal(t, "", teSumClassifier.resolveAmbientPromptContext(context.Background()), "resolveAmbientPromptContext()")
+	assert.Nil(t, teSumClassifier.fetchTurnHistory(context.Background(), 5), "fetchTurnHistory()")
 	teSnowflakeHist := &turnExecution{threadID: "123456789012345678", pool: &WorkerPool{cfg: WorkerPoolConfig{DiscordSession: dgHist, Store: fake}}}
-	if hist := teSnowflakeHist.fetchTurnHistory(context.Background(), 5); len(hist) == 0 {
-		t.Errorf("fetchTurnHistory() returned empty, want > 0")
-	}
-	if msgs, err := teSnowflakeHist.getRecentThreadMessages("123456789012345678", 5); err != nil || len(msgs) == 0 {
-		t.Errorf("getRecentThreadMessages() = (%v, %v), want non-empty", msgs, err)
-	}
-	if dbMsg := convertDiscordMessageToDBMessage(&discordgo.Message{ID: "non-num", WebhookID: "wh-1"}, "t-1"); dbMsg.AuthorName != "Webhook" {
-		t.Errorf("convertDiscordMessageToDBMessage().AuthorName = %q, want Webhook", dbMsg.AuthorName)
-	}
+	assert.NotEmpty(t, teSnowflakeHist.fetchTurnHistory(context.Background(), 5), "fetchTurnHistory() returned empty, want > 0")
+	recentMsgs, err := teSnowflakeHist.getRecentThreadMessages("123456789012345678", 5)
+	assert.NoError(t, err, "getRecentThreadMessages()")
+	assert.NotEmpty(t, recentMsgs, "getRecentThreadMessages()")
+	assert.Equal(t, "Webhook", convertDiscordMessageToDBMessage(&discordgo.Message{ID: "non-num", WebhookID: "wh-1"}, "t-1").AuthorName, "convertDiscordMessageToDBMessage().AuthorName")
 }
 
 func assertSummarizeTurnSessionAndDelivery(t *testing.T, fake db.Store, now time.Time) {
 	t.Helper()
 	teSess := &turnExecution{threadID: "t-pers", pool: &WorkerPool{cfg: WorkerPoolConfig{Store: fake}}}
-	if sess := teSess.probeCandidateSessionID("", "", ""); sess != "" {
-		t.Errorf("probeCandidateSessionID() = %q, want empty", sess)
-	}
+	assert.Equal(t, "", teSess.probeCandidateSessionID("", "", ""), "probeCandidateSessionID()")
 	teSess.currentSessionID = "sess-cur"
-	if sess := teSess.probeCandidateSessionID("", "", ""); sess != "sess-cur" {
-		t.Errorf("probeCandidateSessionID() = %q, want sess-cur", sess)
-	}
-	if s := teSess.resolveAndPersistSessionID("sess-1", "", "", true); s != "sess-1" {
-		t.Errorf("resolveAndPersistSessionID() = %q, want sess-1", s)
-	}
-	if s := teSess.resolveAndPersistSessionID("sess-1", "", "", false); s != "sess-1" {
-		t.Errorf("resolveAndPersistSessionID() = %q, want sess-1", s)
-	}
+	assert.Equal(t, "sess-cur", teSess.probeCandidateSessionID("", "", ""), "probeCandidateSessionID()")
+	s := teSess.resolveAndPersistSessionID("sess-1", "", "", true)
+	assert.Equal(t, "sess-1", s, "resolveAndPersistSessionID()")
+	s = teSess.resolveAndPersistSessionID("sess-1", "", "", false)
+	assert.Equal(t, "sess-1", s, "resolveAndPersistSessionID()")
 	teSess.isEphemeral = true
-	if s := teSess.resolveAndPersistSessionID("sess-2", "", "", true); s != "sess-2" {
-		t.Errorf("resolveAndPersistSessionID() = %q, want sess-2", s)
-	}
+	s = teSess.resolveAndPersistSessionID("sess-2", "", "", true)
+	assert.Equal(t, "sess-2", s, "resolveAndPersistSessionID()")
 	teFail := &turnExecution{threadID: "t-fail", pool: &WorkerPool{cfg: WorkerPoolConfig{NotifierFunc: func(b, k, d string) string { return d }, DeliveryFunc: func(s *discordgo.Session, c, txt string) error { return errors.New("err") }}}}
 	teFail.deliverFailureNotice("bin", "key", "err "+strings.Repeat("x", 400), "rate limit 429", "prefix: ", "lbl")
 	teFail.deliverFailureNotice("bin", "key", "simple", "", "", "lbl")
-	if ok, failReason := teFail.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "m", 1, 1); ok || failReason == "" {
-		t.Errorf("deliverSuccessAndFinalize() = (%v, %q), want false/non-empty", ok, failReason)
-	}
+	ok, failReason := teFail.deliverSuccessAndFinalize(&runner.AgyResponse{Response: "   "}, runner.TokenUsage{}, "m", 1, 1)
+	assert.False(t, ok, "deliverSuccessAndFinalize() ok")
+	assert.NotEmpty(t, failReason, "deliverSuccessAndFinalize() failReason")
 	teFail.deliverDiscordSuccess("hello", nil)
-	if err := teFail.createOneShotSchedule(oneShotScheduleRequest{ID: "os-bad", ThreadID: "t-fail", Prompt: "p", RunAt: now}); err == nil {
-		t.Error("createOneShotSchedule() expected error, got nil")
-	}
+	assert.Error(t, teFail.createOneShotSchedule(oneShotScheduleRequest{ID: "os-bad", ThreadID: "t-fail", Prompt: "p", RunAt: now}), "createOneShotSchedule()")
 }
 
 func TestWorkerPool_RunnerFallbackAdaptersAndLifecycle(t *testing.T) {
@@ -1137,20 +1057,15 @@ func TestWorkerPool_RunnerFallbackAdaptersAndLifecycle(t *testing.T) {
 			p := New(nil, tc.cfg)
 			if tc.wantOut != "" {
 				lease, err := p.AgentPool().AcquireLease(ctx, "t-adapter")
-				if err != nil {
-					t.Fatalf("AcquireLease failed: %v", err)
-				}
+				require.NoError(t, err, "AcquireLease")
 				res, execErr := lease.Execute(ctx, &runner.TurnContext{Prompt: "prompt", Ctx: ctx})
-				if err := lease.Release(); err != nil {
-					t.Errorf("Release() error: %v", err)
-				}
-				if execErr != nil || res == nil || res.Response != tc.wantOut {
-					t.Errorf("adapter output = %v, err = %v, want %q", res, execErr, tc.wantOut)
+				assert.NoError(t, lease.Release(), "Release()")
+				assert.NoError(t, execErr, "adapter output")
+				if assert.NotNil(t, res, "adapter output") {
+					assert.Equal(t, tc.wantOut, res.Response, "adapter output")
 				}
 			}
-			if p.Classifier() == nil {
-				t.Errorf("expected non-nil Classifier")
-			}
+			assert.NotNil(t, p.Classifier(), "expected non-nil Classifier")
 		})
 	}
 
@@ -1161,44 +1076,33 @@ func assertWorkerPoolLifecycleAndCallbacks(t *testing.T, fake db.Store) {
 	t.Helper()
 	ctx := context.Background()
 	var nilPool *WorkerPool
-	if err := nilPool.DeliverDirect("c", "t"); err == nil {
-		t.Error("nilPool.DeliverDirect expected error, got nil")
-	}
+	err := nilPool.DeliverDirect("c", "t")
+	assert.Error(t, err, "nilPool.DeliverDirect expected error, got nil")
 	pEmpty := &WorkerPool{}
-	if err := pEmpty.DeliverDirect("c", "t"); err == nil {
-		t.Error("pEmpty.DeliverDirect expected error, got nil")
-	}
+	err = pEmpty.DeliverDirect("c", "t")
+	assert.Error(t, err, "pEmpty.DeliverDirect expected error, got nil")
 
 	getRec, onRot := makeSessionCallbacks(fake)
-	if _, err := getRec(ctx, "t1"); err != nil {
-		t.Fatalf("getRec(t1): %v", err)
-	}
-	if err := onRot(ctx, "t1", "old", "new"); err != nil {
-		t.Errorf("onRot error: %v", err)
-	}
-	if rec, err := getRec(ctx, "discord:worker-0"); err != nil || rec.ActiveSessionID != "" {
-		t.Errorf("expected empty record for worker key with colon, got rec=%+v, err=%v", rec, err)
-	}
-	if err := onRot(ctx, "discord:worker-0", "old", "new"); err != nil {
-		t.Errorf("expected nil error on onRot for worker key with colon, got %v", err)
-	}
+	_, err = getRec(ctx, "t1")
+	require.NoError(t, err, "getRec(t1)")
+	assert.NoError(t, onRot(ctx, "t1", "old", "new"), "onRot")
+	workerRec, err := getRec(ctx, "discord:worker-0")
+	assert.NoError(t, err, "getRec(worker key with colon)")
+	assert.Empty(t, workerRec.ActiveSessionID, "expected empty record for worker key with colon, got rec=%+v", workerRec)
+	err = onRot(ctx, "discord:worker-0", "old", "new")
+	assert.NoError(t, err, "expected nil error on onRot for worker key with colon")
 	getRecErr, onRotErr := makeSessionCallbacks(&errQueueStore{Store: fake})
-	if _, err := getRecErr(ctx, "t1"); err != nil {
-		t.Fatalf("getRecErr: %v", err)
-	}
-	if err := onRotErr(ctx, "t1", "old", "new"); err == nil {
-		t.Error("onRotErr expected error, got nil")
-	}
-	if unwrapUnifiedPool(nil) != nil || unwrapUnifiedPool(&testRunnerAgentPool{}) != nil {
-		t.Errorf("expected nil from unwrapUnifiedPool")
-	}
+	_, err = getRecErr(ctx, "t1")
+	require.NoError(t, err, "getRecErr")
+	err = onRotErr(ctx, "t1", "old", "new")
+	assert.Error(t, err, "onRotErr expected error, got nil")
+	assert.Nil(t, unwrapUnifiedPool(nil), "expected nil from unwrapUnifiedPool(nil)")
+	assert.Nil(t, unwrapUnifiedPool(&testRunnerAgentPool{}), "expected nil from unwrapUnifiedPool(testRunnerAgentPool)")
 	upWrap := runner.NewUnifiedProcessPool(runner.PoolConfig{}, nil)
 	t.Cleanup(func() { _ = upWrap.Close() })
 	ipWrap := runner.NewInterchangeablePool(upWrap, runner.InterchangeablePoolConfig{WorkerCount: 1})
 	t.Cleanup(func() { _ = ipWrap.Close() })
-	if got := unwrapUnifiedPool(ipWrap); got != upWrap {
-		t.Errorf("expected unwrapUnifiedPool(ipWrap) = %p, want %p", got, upWrap)
-	}
+	assert.Equal(t, upWrap, unwrapUnifiedPool(ipWrap), "expected unwrapUnifiedPool(ipWrap)")
 	wrappedPools := map[PoolKey]runner.AgentPool{
 		{Ephemeral: false, Effort: config.EffortHigh}: ipWrap,
 	}
@@ -1208,9 +1112,7 @@ func assertWorkerPoolLifecycleAndCallbacks(t *testing.T, fake db.Store) {
 func TestStatusUpdater_GuardrailsAndRESTTransport(t *testing.T) {
 	t.Parallel()
 	s, err := discordgo.New("Bot dummy-token")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	s.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		u := req.URL.String()
 		switch {
@@ -1245,9 +1147,7 @@ func TestStatusUpdater_GuardrailsAndRESTTransport(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatToolStatus(tc.tool, tc.arg, tc.dur); !strings.Contains(got, tc.wantSubstr) {
-				t.Errorf("FormatToolStatus(%q, %q) = %q, want substring %q", tc.tool, tc.arg, got, tc.wantSubstr)
-			}
+			assert.Contains(t, FormatToolStatus(tc.tool, tc.arg, tc.dur), tc.wantSubstr, "FormatToolStatus(%q, %q)", tc.tool, tc.arg)
 		})
 	}
 
@@ -1279,28 +1179,19 @@ func TestStatusUpdater_GuardrailsAndRESTTransport(t *testing.T) {
 	uREST := NewStatusUpdater(s, "thread-rest-123", true)
 	t.Cleanup(uREST.Stop)
 	msgID, err := uREST.sendFunc("thread-rest-123", "hello")
-	if err != nil || msgID != "msg-created-123" {
-		t.Errorf("sendFunc() = (%q, %v), want msg-created-123", msgID, err)
-	}
-	if err := uREST.editFunc("thread-rest-123", msgID, "edited"); err != nil {
-		t.Errorf("editFunc() err = %v", err)
-	}
-	if err := uREST.deleteFunc("thread-rest-123", msgID); err != nil {
-		t.Errorf("deleteFunc() err = %v", err)
-	}
+	assert.NoError(t, err, "sendFunc()")
+	assert.Equal(t, "msg-created-123", msgID, "sendFunc()")
+	assert.NoError(t, uREST.editFunc("thread-rest-123", msgID, "edited"), "editFunc()")
+	assert.NoError(t, uREST.deleteFunc("thread-rest-123", msgID), "deleteFunc()")
 
 	up404 := NewStatusUpdater(nil, "thread-404", true)
 	t.Cleanup(up404.Stop)
 	up404.turnStart = time.Now().Add(10 * time.Second)
-	if txt := up404.currentStatusText(); txt == "" {
-		t.Error("expected non-empty status text")
-	}
+	assert.NotEqual(t, "", up404.currentStatusText(), "expected non-empty status text")
 	up404.phase, up404.dirty, up404.lastDelivered, up404.statusMessageID = "thinking", true, "old text", "msg-edit-404"
 	up404.editFunc = func(c, m, txt string) error { return errors.New("HTTP 404 Not Found, 10008 Unknown Message") }
 	up404.flush()
-	if up404.statusMessageID != "" {
-		t.Errorf("expected statusMessageID cleared on 404, got %q", up404.statusMessageID)
-	}
+	assert.Equal(t, "", up404.statusMessageID, "expected statusMessageID cleared on 404")
 }
 
 func TestChannelCacheAndMessageEffort(t *testing.T) {
@@ -1308,18 +1199,14 @@ func TestChannelCacheAndMessageEffort(t *testing.T) {
 	now := time.Now().UTC()
 
 	dgBot, err := discordgo.New("Bot dummy")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgBot.State.User = &discordgo.User{ID: "bot-1", Username: "AerialBot"}
 	guild1 := &discordgo.Guild{
 		ID:      "guild-1",
 		Roles:   []*discordgo.Role{nil, {ID: "role-aerial", Name: "aerial"}, {ID: "role-gundam", Name: "gundam"}, {ID: "role-username", Name: "AerialBot"}, {ID: "role-other", Name: "moderator"}},
 		Members: []*discordgo.Member{{User: &discordgo.User{ID: "bot-1"}, Roles: []string{"role-member-assigned", ""}}},
 	}
-	if err := dgBot.State.GuildAdd(guild1); err != nil {
-		t.Fatalf("GuildAdd: %v", err)
-	}
+	require.NoError(t, dgBot.State.GuildAdd(guild1), "GuildAdd")
 
 	tests := []struct {
 		name       string
@@ -1332,18 +1219,13 @@ func TestChannelCacheAndMessageEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := resolveMessageEffort(tc.msg); got != tc.wantEffort {
-				t.Errorf("resolveMessageEffort() = %q, want %q", got, tc.wantEffort)
-			}
+			assert.Equal(t, tc.wantEffort, resolveMessageEffort(tc.msg), "resolveMessageEffort()")
 		})
 	}
 
-	if roles := ResolveBotRoleIDs(dgBot, "", "bot-1"); len(roles) == 0 {
-		t.Errorf("expected non-empty roles")
-	}
-	if roles := ResolveBotRoleIDs(&discordgo.Session{}, "", ""); roles != nil {
-		t.Errorf("expected nil roles for nil State")
-	}
+	roles := ResolveBotRoleIDs(dgBot, "", "bot-1")
+	assert.NotEmpty(t, roles, "expected non-empty roles")
+	assert.Nil(t, ResolveBotRoleIDs(&discordgo.Session{}, "", ""), "expected nil roles for nil State")
 	CacheDiscordChannel(nil)
 	CacheDiscordChannel(&discordgo.Channel{})
 	CacheDiscordChannel(&discordgo.Channel{ID: "parent-ch", GuildID: "guild-parent"})
@@ -1351,20 +1233,14 @@ func TestChannelCacheAndMessageEffort(t *testing.T) {
 	InvalidateChannelCache("parent-ch")
 	InvalidateChannelCache("child-ch")
 
-	if tok := extractHeaderTokens("- mentions: [unclosed", "- mentions: ["); tok != nil {
-		t.Errorf("expected nil from unclosed extractHeaderTokens")
-	}
-	if layer := prependPromptLayer("", "lonely layer"); layer != "lonely layer" {
-		t.Errorf("prependPromptLayer() = %q", layer)
-	}
+	assert.Nil(t, extractHeaderTokens("- mentions: [unclosed", "- mentions: ["), "expected nil from unclosed extractHeaderTokens")
+	assert.Equal(t, "lonely layer", prependPromptLayer("", "lonely layer"), "prependPromptLayer()")
 	hist := FormatChannelHistory([]HistoryMessage{
 		{ID: "m1", AuthorName: "User[\n\rName]", Role: "", Content: "Hello world", CreatedAt: now},
 		{ID: "m2", AuthorName: "", Role: "Assistant", Content: "Aerial response", CreatedAt: now},
 		{ID: "m3", AuthorName: "", Role: "User", Content: "Anon user", CreatedAt: now},
 	})
-	if !strings.Contains(hist, "@UserName (User)") {
-		t.Errorf("expected sanitized author name in %q", hist)
-	}
+	assert.Contains(t, hist, "@UserName (User)", "expected sanitized author name in")
 }
 
 type burstPolicyCase struct {
@@ -1395,14 +1271,10 @@ func burstPolicyCases() []burstPolicyCase {
 func setupBurstPolicyCase(t *testing.T, tc burstPolicyCase) (*WorkerPool, db.Store, []db.Message) {
 	t.Helper()
 	fake := testStore(t)
-	if err := insertMessage(fake, tc.msg); err != nil {
-		t.Fatalf("insertMessage: %v", err)
-	}
+	require.NoError(t, insertMessage(fake, tc.msg), "insertMessage")
 	burst := []db.Message{tc.msg}
 	if tc.trailing != nil {
-		if err := insertMessage(fake, *tc.trailing); err != nil {
-			t.Fatalf("insertMessage: %v", err)
-		}
+		require.NoError(t, insertMessage(fake, *tc.trailing), "insertMessage")
 		burst = append(burst, *tc.trailing)
 	}
 	var store db.Store = fake
@@ -1431,8 +1303,10 @@ func assertBurstPolicyCase(t *testing.T, tc burstPolicyCase, store db.Store) {
 	if tc.wantMsgStatus == "" {
 		return
 	}
-	if gotMsg, err := getMessage(store, tc.msg.ID); err != nil || gotMsg == nil || gotMsg.Status != tc.wantMsgStatus {
-		t.Errorf("msg %s status = %v (err=%v), want %s", tc.msg.ID, gotMsg, err, tc.wantMsgStatus)
+	gotMsg, err := getMessage(store, tc.msg.ID)
+	assert.NoError(t, err, "getMessage(%s)", tc.msg.ID)
+	if assert.NotNil(t, gotMsg, "msg %s", tc.msg.ID) {
+		assert.Equal(t, tc.wantMsgStatus, gotMsg.Status, "msg %s status", tc.msg.ID)
 	}
 }
 
@@ -1446,9 +1320,8 @@ func TestWorkerPool_ProcessBurstFailuresAndPolicies(t *testing.T) {
 			for i, m := range burst {
 				ids[i] = m.ID
 			}
-			if lt := runLiveBurst(context.Background(), pool, tc.msg.ThreadID, "turn-1", ids...); lt.outcome == "" {
-				t.Error("empty outcome")
-			}
+			lt := runLiveBurst(context.Background(), pool, tc.msg.ThreadID, "turn-1", ids...)
+			assert.NotEmpty(t, lt.outcome, "empty outcome")
 			assertBurstPolicyCase(t, tc, store)
 		})
 	}

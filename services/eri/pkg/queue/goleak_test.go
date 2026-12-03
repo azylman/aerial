@@ -4,9 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -81,47 +81,29 @@ func (r pgtestRunner) Run() int {
 
 func TestHermeticTransport_BlocksNonLoopbackAndReservedPorts(t *testing.T) {
 	tr, ok := http.DefaultTransport.(*hermeticTestTransport)
-	if !ok {
-		t.Fatalf("expected http.DefaultTransport to be *hermeticTestTransport, got %T", http.DefaultTransport)
-	}
+	require.True(t, ok, "expected http.DefaultTransport to be *hermeticTestTransport, got %T", http.DefaultTransport)
 
 	resp, err := tr.RoundTrip(nil)
-	if err == nil {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-		t.Fatal("expected error on nil request")
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
 	}
+	require.Error(t, err, "expected error on nil request")
 
 	reqExternal, err := http.NewRequest(http.MethodGet, "http://example.com/test", http.NoBody)
-	if err != nil {
-		t.Fatalf("failed to build request: %v", err)
-	}
+	require.NoError(t, err, "failed to build request")
 	resp, err = tr.RoundTrip(reqExternal)
-	if err == nil {
-		if resp != nil && resp.Body != nil {
-			_ = resp.Body.Close()
-		}
-		t.Fatal("expected error on non-loopback request")
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
 	}
-	if !strings.Contains(err.Error(), "blocked non-loopback HTTP call") {
-		t.Fatalf("expected non-loopback block error, got %v", err)
-	}
+	require.ErrorContains(t, err, "blocked non-loopback HTTP call", "expected non-loopback block error")
 
 	for _, port := range []string{"8080", "8088", "4020", "8081", "8082", "8083", "8090", "8070", "9070"} {
 		reqReserved, err := http.NewRequest(http.MethodGet, "http://localhost:"+port+"/test", http.NoBody)
-		if err != nil {
-			t.Fatalf("failed to build request: %v", err)
-		}
+		require.NoError(t, err, "failed to build request")
 		resp, err = tr.RoundTrip(reqReserved)
-		if err == nil {
-			if resp != nil && resp.Body != nil {
-				_ = resp.Body.Close()
-			}
-			t.Fatalf("expected error on reserved port %s", port)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
 		}
-		if !strings.Contains(err.Error(), "blocked dial to live daemon port") {
-			t.Fatalf("expected port %s block error, got %v", port, err)
-		}
+		require.ErrorContains(t, err, "blocked dial to live daemon port", "expected port %s block error", port)
 	}
 }

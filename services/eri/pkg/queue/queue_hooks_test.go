@@ -19,6 +19,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
@@ -77,21 +78,19 @@ func TestProcessBurst_RecordsTokensTelemetry(t *testing.T) {
 				UpdatedAt:   t0,
 			}
 			require.NoError(t, insertMessage(store, msg))
-			if lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-				t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-			}
+			lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", msg.ID)
+			require.NoError(t, lt.err, "turn")
+			require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
 			for tokenType, want := range tc.wantDeltas {
 				got := testutil.ToFloat64(metrics.TokensTotal.WithLabelValues(tokenType, tc.model, tc.wantChannel)) - baseline[tokenType]
-				if got != want {
-					t.Errorf("tokens_total{type=%q,model=%q,channel=%q} delta = %v, want %v", tokenType, tc.model, tc.wantChannel, got, want)
-				}
+				assert.Equal(t, want, got, "tokens_total{type=%q,model=%q,channel=%q} delta = %v, want %v", tokenType, tc.model, tc.wantChannel, got, want)
 			}
 
 			rec := httptest.NewRecorder()
 			metrics.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-			if body := rec.Body.String(); tc.wantExcludes != "" && strings.Contains(body, tc.wantExcludes) {
-				t.Errorf("metrics body should not contain %q:\n%s", tc.wantExcludes, body)
+			if tc.wantExcludes != "" {
+				assert.NotContains(t, rec.Body.String(), tc.wantExcludes)
 			}
 		})
 	}
@@ -104,9 +103,7 @@ func TestThreadStatusQueueIntegration(t *testing.T) {
 	var finalDelivered atomic.Int32
 
 	sess, err := discordgo.New("Bot mock_token")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New failed")
 	sess.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		msgJSON := `{"id":"mock-status-msg-123","channel_id":"thread-status-test-123","content":"mock status"}`
 		return &http.Response{
@@ -138,13 +135,11 @@ func TestThreadStatusQueueIntegration(t *testing.T) {
 
 	msg := db.Message{ID: "msg-thread-1", ThreadID: threadID, AuthorID: "user-1", Content: "check my file", Status: db.StatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, insertMessage(store, msg))
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
-	if finalDelivered.Load() != 1 {
-		t.Errorf("Expected 1 final message delivered, got %d", finalDelivered.Load())
-	}
+	assert.Equal(t, int32(1), finalDelivered.Load())
 }
 
 func TestWorkerPool_HermeticByDefaultWithoutRetriever(t *testing.T) {
@@ -162,12 +157,10 @@ func TestWorkerPool_HermeticByDefaultWithoutRetriever(t *testing.T) {
 	})
 	msg := db.Message{ID: "msg-hermetic-1", ThreadID: "thread-hermetic-1", AuthorID: "user-1", Content: "Hermetic test without retriever", Status: db.StatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, insertMessage(store, msg))
-	if lt := runLiveBurst(context.Background(), poolWithDB, msg.ThreadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
-	if !runnerCalled {
-		t.Errorf("Expected runner to be called cleanly without error")
-	}
+	lt := runLiveBurst(context.Background(), poolWithDB, msg.ThreadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
+	assert.True(t, runnerCalled, "Expected runner to be called cleanly without error")
 }
 
 func TestIsRateLimitError_ExtendedKeywords(t *testing.T) {
@@ -194,9 +187,7 @@ func TestIsRateLimitError_ExtendedKeywords(t *testing.T) {
 		{errDetail: "", want: false},
 	}
 	for _, tt := range tests {
-		if got := isRateLimitError(tt.errDetail, tt.extra); got != tt.want {
-			t.Errorf("isRateLimitError(%q, %q) = %t, want %t", tt.errDetail, tt.extra, got, tt.want)
-		}
+		assert.Equal(t, tt.want, isRateLimitError(tt.errDetail, tt.extra), "isRateLimitError(%q, %q)", tt.errDetail, tt.extra)
 	}
 }
 
@@ -257,20 +248,18 @@ func TestWorkerPool_NotifierInvocationMatrix(t *testing.T) {
 
 			mu.Lock()
 			defer mu.Unlock()
-			if notifierCalled != tt.expectNotifierCalled {
-				t.Errorf("notifierCalled=%t, want %t", notifierCalled, tt.expectNotifierCalled)
+			assert.Equal(t, tt.expectNotifierCalled, notifierCalled)
+			if tt.expectedDescContains != "" {
+				assert.Contains(t, capturedDesc, tt.expectedDescContains)
 			}
-			if tt.expectedDescContains != "" && !strings.Contains(capturedDesc, tt.expectedDescContains) {
-				t.Errorf("desc missing %q", tt.expectedDescContains)
+			if tt.wantMaxDescLen > 0 {
+				assert.LessOrEqual(t, len([]rune(capturedDesc)), tt.wantMaxDescLen)
 			}
-			if tt.wantMaxDescLen > 0 && len([]rune(capturedDesc)) > tt.wantMaxDescLen {
-				t.Errorf("desc len %d > %d", len([]rune(capturedDesc)), tt.wantMaxDescLen)
+			if tt.expectDeliveredNotice != "" {
+				assert.Equal(t, tt.expectDeliveredNotice, deliveredNotif)
 			}
-			if tt.expectDeliveredNotice != "" && deliveredNotif != tt.expectDeliveredNotice {
-				t.Errorf("delivered notice=%q, want %q", deliveredNotif, tt.expectDeliveredNotice)
-			}
-			if tt.expectUnavailableMsg && deliveredNotif != notifier.ModelUnavailableMessage() {
-				t.Errorf("delivered=%q, want %q", deliveredNotif, notifier.ModelUnavailableMessage())
+			if tt.expectUnavailableMsg {
+				assert.Equal(t, notifier.ModelUnavailableMessage(), deliveredNotif)
 			}
 		})
 	}
@@ -360,27 +349,22 @@ type onWakeHookCase struct {
 
 func assertWakeHookExit(t *testing.T, tc onWakeHookCase, te *turnExecution, store db.Store) {
 	t.Helper()
-	if te.wakeIdx != -1 {
-		t.Errorf("wakeIdx=%d, want -1", te.wakeIdx)
-	}
+	assert.Equal(t, -1, te.wakeIdx)
 	saved, err := getMessage(store, tc.msgs[0].ID)
 	require.NoError(t, err)
-	if saved == nil || saved.Status != db.StatusCompleted {
-		t.Fatalf("saved msg = %+v", saved)
-	}
+	require.NotNil(t, saved)
+	require.Equal(t, db.StatusCompleted, saved.Status, "saved msg = %+v", saved)
 }
 
 func assertWakeHookNoExit(t *testing.T, tc onWakeHookCase, te *turnExecution, store db.Store) {
 	t.Helper()
-	if te.wakeIdx != 0 || len(te.wakeInfos) == 0 || !te.wakeInfos[0].IsWake {
-		t.Errorf("wakeIdx=%d wakeInfos=%+v", te.wakeIdx, te.wakeInfos)
-	}
+	assert.Equal(t, 0, te.wakeIdx, "wakeIdx=%d wakeInfos=%+v", te.wakeIdx, te.wakeInfos)
+	assert.NotEmpty(t, te.wakeInfos, "wakeIdx=%d wakeInfos=%+v", te.wakeIdx, te.wakeInfos)
+	assert.True(t, te.wakeInfos[0].IsWake, "wakeIdx=%d wakeInfos=%+v", te.wakeIdx, te.wakeInfos)
 	if tc.wantTurns > 0 {
 		turnCount, err := getSessionTurnCount(store, tc.msgs[0].ThreadID)
 		require.NoError(t, err)
-		if turnCount != tc.wantTurns {
-			t.Errorf("turnCount = %d, want %d", turnCount, tc.wantTurns)
-		}
+		assert.Equal(t, tc.wantTurns, turnCount)
 	}
 }
 
@@ -396,12 +380,13 @@ func assertWakeHookExecution(t *testing.T, tc onWakeHookCase, te *turnExecution,
 func runOnWakeHookCase(t *testing.T, tc onWakeHookCase) {
 	t.Helper()
 	got := runWakeHookEval(t, tc.hookResp, tc.hookErr, tc.timeoutAction, tc.classifierResp, tc.msgs, tc.isSched, tc.schedRunID)
-	if got.shouldExit != tc.wantExit || !got.hookCalled || got.classifierCalled != tc.wantClassifier {
-		t.Fatalf("%s: got exit=%v hook=%v classifier=%v (want exit=%v classifier=%v)", tc.name, got.shouldExit, got.hookCalled, got.classifierCalled, tc.wantExit, tc.wantClassifier)
-	}
+	require.Equal(t, tc.wantExit, got.shouldExit, "%s: got exit=%v hook=%v classifier=%v (want exit=%v classifier=%v)", tc.name, got.shouldExit, got.hookCalled, got.classifierCalled, tc.wantExit, tc.wantClassifier)
+	require.True(t, got.hookCalled, "%s: got exit=%v hook=%v classifier=%v (want exit=%v classifier=%v)", tc.name, got.shouldExit, got.hookCalled, got.classifierCalled, tc.wantExit, tc.wantClassifier)
+	require.Equal(t, tc.wantClassifier, got.classifierCalled, "%s: got exit=%v hook=%v classifier=%v (want exit=%v classifier=%v)", tc.name, got.shouldExit, got.hookCalled, got.classifierCalled, tc.wantExit, tc.wantClassifier)
 	assertWakeHookExecution(t, tc, got.te, got.store)
-	if got.capturedReq == nil || got.capturedReq.ChannelID == "" || got.capturedReq.Timestamp.IsZero() {
-		t.Errorf("capturedReq invalid: %+v", got.capturedReq)
+	if assert.NotNil(t, got.capturedReq, "capturedReq invalid") {
+		assert.NotEmpty(t, got.capturedReq.ChannelID, "capturedReq invalid: %+v", got.capturedReq)
+		assert.False(t, got.capturedReq.Timestamp.IsZero(), "capturedReq invalid: %+v", got.capturedReq)
 	}
 }
 
@@ -456,51 +441,41 @@ func TestOnWakeHook_FullProcessBurst(t *testing.T) {
 
 	msgDrop, msgWake := db.Message{ID: "msg-burst-drop", ThreadID: "chan-full-test", AuthorName: "user-foxtrot", Content: "drop message", Status: db.StatusPending, CreatedAt: now}, db.Message{ID: "msg-burst-wake", ThreadID: "chan-full-test", AuthorName: "user-golf", Content: "wake message", Status: db.StatusPending, CreatedAt: now.Add(time.Second)}
 	require.NoError(t, insertMessage(store, msgDrop))
-	if lt := runLiveBurst(context.Background(), pool, msgDrop.ThreadID, "turn-drop", msgDrop.ID); lt.err != nil {
-		t.Fatalf("drop turn err = %v", lt.err)
-	}
+	require.NoError(t, runLiveBurst(context.Background(), pool, msgDrop.ThreadID, "turn-drop", msgDrop.ID).err, "drop turn")
 	savedDrop, errDrop := getMessage(store, "msg-burst-drop")
 	require.NoError(t, errDrop)
-	if savedDrop == nil || savedDrop.Status != db.StatusCompleted || !strings.Contains(savedDrop.ErrorMessage, "[AMBIENT") {
-		t.Errorf("expected drop message completed as ambient, got %+v", savedDrop)
-	}
+	require.NotNil(t, savedDrop, "expected drop message completed as ambient")
+	assert.Equal(t, db.StatusCompleted, savedDrop.Status, "expected drop message completed as ambient, got %+v", savedDrop)
+	assert.Contains(t, savedDrop.ErrorMessage, "[AMBIENT", "expected drop message completed as ambient, got %+v", savedDrop)
 	require.NoError(t, insertMessage(store, msgWake))
-	if lt := runLiveBurst(context.Background(), pool, msgWake.ThreadID, "turn-wake", msgWake.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("wake turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, msgWake.ThreadID, "turn-wake", msgWake.ID)
+	require.NoError(t, lt.err, "wake turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "wake turn")
 	mu.Lock()
 	defer mu.Unlock()
-	if runnerCalls != 1 || deliveryCalls != 1 {
-		t.Errorf("runnerCalls=%d, deliveryCalls=%d, want 1, 1", runnerCalls, deliveryCalls)
-	}
+	assert.Equal(t, 1, runnerCalls, "runnerCalls=%d, deliveryCalls=%d, want 1, 1", runnerCalls, deliveryCalls)
+	assert.Equal(t, 1, deliveryCalls, "runnerCalls=%d, deliveryCalls=%d, want 1, 1", runnerCalls, deliveryCalls)
 	savedWake, errWake := getMessage(store, "msg-burst-wake")
 	require.NoError(t, errWake)
-	if savedWake == nil || savedWake.Status != db.StatusCompleted || savedWake.ResponseText != "Bot response" {
-		t.Errorf("expected wake message completed with response, got %+v", savedWake)
+	if assert.NotNil(t, savedWake, "expected wake message completed with response") {
+		assert.Equal(t, db.StatusCompleted, savedWake.Status, "expected wake message completed with response, got %+v", savedWake)
+		assert.Equal(t, "Bot response", savedWake.ResponseText, "expected wake message completed with response, got %+v", savedWake)
 	}
 }
 
 func TestOnWakeHook_AccessorsAndFallbacks(t *testing.T) {
 	t.Parallel()
 	var nilPool *WorkerPool
-	if nilPool.WebhookDispatcher() != nil {
-		t.Errorf("expected nil for nilPool.WebhookDispatcher")
-	}
+	assert.Nil(t, nilPool.WebhookDispatcher(), "expected nil for nilPool.WebhookDispatcher")
 	nilPool.SetWebhookDispatcher(nil)
 
 	poolDef := NewWorkerPool(WorkerPoolConfig{})
-	if poolDef.WebhookDispatcher() == nil {
-		t.Errorf("expected non-nil default dispatcher")
-	}
+	assert.NotNil(t, poolDef.WebhookDispatcher(), "expected non-nil default dispatcher")
 	mockDisp := &mockWebhookDispatcher{}
 	poolDef.SetWebhookDispatcher(mockDisp)
-	if poolDef.WebhookDispatcher() != mockDisp {
-		t.Errorf("expected mockDisp after SetWebhookDispatcher")
-	}
+	assert.Same(t, mockDisp, poolDef.WebhookDispatcher(), "expected mockDisp after SetWebhookDispatcher")
 	poolDef.SetWebhookDispatcher(nil)
-	if poolDef.WebhookDispatcher() == nil {
-		t.Errorf("expected non-nil default dispatcher after SetWebhookDispatcher(nil)")
-	}
+	assert.NotNil(t, poolDef.WebhookDispatcher(), "expected non-nil default dispatcher after SetWebhookDispatcher(nil)")
 
 	teNil := &turnExecution{pool: nil, burst: []db.Message{{ID: "m-nil"}}, policy: config.ChannelPolicy{Mode: "channel", Hooks: config.ChannelHooksConfig{OnWake: &config.WebhookEndpoint{URL: "http://sidecar.local/wake"}}}}
 	teNil.markAmbientBurst()
@@ -549,13 +524,9 @@ func runPreTurnHookBurst(t *testing.T, hookResps []*PreTurnResponse, hookErr err
 	msg := db.Message{ID: "msg-preturn-test", ThreadID: "chan-preturn", AuthorName: "user-alpha", Content: "test prompt for pre-turn", Status: db.StatusPending, RetryCount: initialRetry, CreatedAt: now}
 	require.NoError(t, insertMessage(store, msg))
 	lt := runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-1", msg.ID)
-	if lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
+	require.NoError(t, lt.err, "turn")
 	if rekick && lt.outcome == OutcomeReschedule {
-		if lt = runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-2", msg.ID); lt.err != nil {
-			t.Fatalf("rekicked turn err = %v", lt.err)
-		}
+		require.NoError(t, runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-2", msg.ID).err, "rekicked turn")
 	}
 
 	mu.Lock()
@@ -585,20 +556,18 @@ var preTurnHookCases = []preTurnHookCase{
 
 func assertPreTurnHookCase(t *testing.T, tc preTurnHookCase, hc, rc int, cp string, cr *PreTurnRequest, saved *db.Message) {
 	t.Helper()
-	if hc != tc.wantHookCalls || rc != tc.wantRunner {
-		t.Fatalf("%s: hookCalls=%d runnerCalls=%d", tc.name, hc, rc)
+	require.Equal(t, tc.wantHookCalls, hc, "%s: hookCalls=%d runnerCalls=%d", tc.name, hc, rc)
+	require.Equal(t, tc.wantRunner, rc, "%s: hookCalls=%d runnerCalls=%d", tc.name, hc, rc)
+	require.NotNil(t, saved, "%s: saved status=%+v, want %s", tc.name, saved, tc.wantStatus)
+	require.Equal(t, tc.wantStatus, saved.Status, "%s: saved status=%+v, want %s", tc.name, saved, tc.wantStatus)
+	if tc.wantErrSub != "" {
+		assert.Contains(t, saved.ErrorMessage, tc.wantErrSub, "%s: ErrorMessage=%q, want %q", tc.name, saved.ErrorMessage, tc.wantErrSub)
 	}
-	if saved == nil || saved.Status != tc.wantStatus {
-		t.Fatalf("%s: saved status=%+v, want %s", tc.name, saved, tc.wantStatus)
+	if tc.wantPromptSub != "" {
+		assert.Contains(t, cp, tc.wantPromptSub, "%s: prompt missing %q", tc.name, tc.wantPromptSub)
 	}
-	if tc.wantErrSub != "" && !strings.Contains(saved.ErrorMessage, tc.wantErrSub) {
-		t.Errorf("%s: ErrorMessage=%q, want %q", tc.name, saved.ErrorMessage, tc.wantErrSub)
-	}
-	if tc.wantPromptSub != "" && !strings.Contains(cp, tc.wantPromptSub) {
-		t.Errorf("%s: prompt missing %q", tc.name, tc.wantPromptSub)
-	}
-	if cr == nil || cr.Timestamp.IsZero() {
-		t.Errorf("%s: invalid captured request: %+v", tc.name, cr)
+	if assert.NotNil(t, cr, "%s: invalid captured request", tc.name) {
+		assert.False(t, cr.Timestamp.IsZero(), "%s: invalid captured request: %+v", tc.name, cr)
 	}
 }
 
@@ -615,13 +584,13 @@ func TestPreTurnHook_Lifecycle(t *testing.T) {
 
 func TestPreTurnHook_Helpers(t *testing.T) {
 	t.Parallel()
-	if reqNil := buildPreTurnRequest(nil); reqNil == nil || reqNil.Timestamp.IsZero() {
-		t.Errorf("expected valid from nil te")
+	if nilReq := buildPreTurnRequest(nil); assert.NotNil(t, nilReq, "expected valid from nil te") {
+		assert.False(t, nilReq.Timestamp.IsZero(), "expected valid from nil te")
 	}
 	msgA, msgB := db.Message{ID: "mA", RetryCount: 1, Content: "promptA"}, db.Message{ID: "mB", RetryCount: 3, Content: "promptB"}
-	if req := buildPreTurnRequest(&turnExecution{threadID: "t-fallback", burst: []db.Message{msgA, msgB}}); req.ChannelID != "t-fallback" || req.RetryCount != 3 {
-		t.Errorf("req = %+v", req)
-	}
+	req := buildPreTurnRequest(&turnExecution{threadID: "t-fallback", burst: []db.Message{msgA, msgB}})
+	assert.Equal(t, "t-fallback", req.ChannelID, "req = %+v", req)
+	assert.Equal(t, 3, req.RetryCount, "req = %+v", req)
 	teNoPool := &turnExecution{pool: nil, burst: []db.Message{msgA}}
 	teNoPool.abortBurst("test drop nil pool")
 
@@ -631,9 +600,7 @@ func TestPreTurnHook_Helpers(t *testing.T) {
 	schedMsg := db.Message{ID: "msg-sched-abort", ThreadID: "chan-sched", Status: db.StatusPending}
 	require.NoError(t, insertMessage(store, schedMsg))
 	(&turnExecution{pool: pool, burst: []db.Message{schedMsg}, threadID: "chan-sched"}).abortBurst("manual abort")
-	if completedStatus != db.StatusCompleted {
-		t.Errorf("completedStatus=%s, want COMPLETED", completedStatus)
-	}
+	assert.Equal(t, db.StatusCompleted, completedStatus)
 }
 
 func runPostTurnHookBurst(t *testing.T, preResp *PreTurnResponse, runnerStderr string, runnerErr error, runnerPanic string) (*PostTurnRequest, string) {
@@ -686,21 +653,14 @@ func runPostTurnHookBurst(t *testing.T, preResp *PreTurnResponse, runnerStderr s
 	})
 	defer pool.Stop()
 	msg := db.Message{ID: "msg-postturn-test", ThreadID: "chan-postturn-test", AuthorName: "user-alpha", Content: "run postturn test", Status: db.StatusPending, CreatedAt: time.Now().UTC()}
-	if err := insertMessage(store, msg); err != nil {
-		t.Fatalf("insert message: %v", err)
-	}
-	if lt := runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-1", msg.ID); lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
+	require.NoError(t, insertMessage(store, msg), "insert message")
+	require.NoError(t, runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-1", msg.ID).err, "turn")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if !postCalled || postReqReceived == nil {
-		t.Fatalf("expected post_turn hook to be called")
-	}
-	if postCallCount != 1 {
-		t.Fatalf("expected post_turn hook to be called exactly once, got %d", postCallCount)
-	}
+	require.True(t, postCalled, "expected post_turn hook to be called")
+	require.NotNil(t, postReqReceived, "expected post_turn hook to be called")
+	require.Equal(t, 1, postCallCount)
 	var msgStatus string
 	if dbMsg, err := store.GetMessage(context.Background(), msg.ID); err == nil && dbMsg != nil {
 		msgStatus = dbMsg.Status
@@ -750,23 +710,23 @@ func TestPostTurnHook_Lifecycle(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, msgStatus := runPostTurnHookBurst(t, tc.preResp, tc.runnerStderr, tc.runnerErr, tc.runnerPanic)
-			if req.ChannelID != "chan-postturn-test" || req.ThreadID != "chan-postturn-test" || req.DurationMs < 0 {
-				t.Errorf("postReq metadata: %+v", req)
+			assert.Equal(t, "chan-postturn-test", req.ChannelID, "postReq metadata: %+v", req)
+			assert.Equal(t, "chan-postturn-test", req.ThreadID, "postReq metadata: %+v", req)
+			assert.GreaterOrEqual(t, req.DurationMs, int64(0), "postReq metadata: %+v", req)
+			assert.Equal(t, tc.wantStatus, req.Status)
+			if tc.checkMeta {
+				assert.Equal(t, "Clean success response from runner", req.ResponseText, "payload mismatch: resp=%q usage=%+v meta=%+v", req.ResponseText, req.TokenUsage, req.Metadata)
+				assert.Equal(t, expectedUsage, req.TokenUsage, "payload mismatch: resp=%q usage=%+v meta=%+v", req.ResponseText, req.TokenUsage, req.Metadata)
+				assert.Equal(t, "lease-abc", req.Metadata["lease_id"], "payload mismatch: resp=%q usage=%+v meta=%+v", req.ResponseText, req.TokenUsage, req.Metadata)
 			}
-			if req.Status != tc.wantStatus {
-				t.Errorf("Status=%q, want %q", req.Status, tc.wantStatus)
+			if tc.wantErrSub != "" {
+				assert.Contains(t, req.Error, tc.wantErrSub)
 			}
-			if tc.checkMeta && (req.ResponseText != "Clean success response from runner" || req.TokenUsage != expectedUsage || req.Metadata["lease_id"] != "lease-abc") {
-				t.Errorf("payload mismatch: resp=%q usage=%+v meta=%+v", req.ResponseText, req.TokenUsage, req.Metadata)
+			if tc.wantMetaKey != "" {
+				assert.Equal(t, tc.wantMetaVal, req.Metadata[tc.wantMetaKey], "Metadata[%q]=%v, want %v", tc.wantMetaKey, req.Metadata[tc.wantMetaKey], tc.wantMetaVal)
 			}
-			if tc.wantErrSub != "" && !strings.Contains(req.Error, tc.wantErrSub) {
-				t.Errorf("Error=%q, want %q", req.Error, tc.wantErrSub)
-			}
-			if tc.wantMetaKey != "" && req.Metadata[tc.wantMetaKey] != tc.wantMetaVal {
-				t.Errorf("Metadata[%q]=%v, want %v", tc.wantMetaKey, req.Metadata[tc.wantMetaKey], tc.wantMetaVal)
-			}
-			if tc.wantMsgStatus != "" && msgStatus != tc.wantMsgStatus {
-				t.Errorf("Message status=%q, want %q", msgStatus, tc.wantMsgStatus)
+			if tc.wantMsgStatus != "" {
+				assert.Equal(t, tc.wantMsgStatus, msgStatus)
 			}
 		})
 	}
@@ -774,19 +734,17 @@ func TestPostTurnHook_Lifecycle(t *testing.T) {
 
 func TestPostTurnHook_Helpers(t *testing.T) {
 	t.Parallel()
-	if reqNil := buildPostTurnRequest(nil); reqNil == nil || reqNil.Timestamp.IsZero() {
-		t.Errorf("expected valid from nil te")
+	if nilReq := buildPostTurnRequest(nil); assert.NotNil(t, nilReq, "expected valid from nil te") {
+		assert.False(t, nilReq.Timestamp.IsZero(), "expected valid from nil te")
 	}
 	reqFallback := buildPostTurnRequest(&turnExecution{
 		threadID: "t-fallback", turnStatus: "success", turnResponseText: "fallback response",
 		execStart: time.Now().UTC().Add(-50 * time.Millisecond), hookMetadata: map[string]any{"key": "val"},
 	})
-	if reqFallback.ChannelID != "t-fallback" || reqFallback.DurationMs <= 0 || reqFallback.Metadata["key"] != "val" {
-		t.Errorf("reqFallback = %+v", reqFallback)
-	}
-	if reqEmpty := buildPostTurnRequest(&turnExecution{threadID: "t-empty"}); reqEmpty.Status != "failed" {
-		t.Errorf("default status failed, got %s", reqEmpty.Status)
-	}
+	assert.Equal(t, "t-fallback", reqFallback.ChannelID, "reqFallback = %+v", reqFallback)
+	assert.Greater(t, reqFallback.DurationMs, int64(0), "reqFallback = %+v", reqFallback)
+	assert.Equal(t, "val", reqFallback.Metadata["key"], "reqFallback = %+v", reqFallback)
+	assert.Equal(t, "failed", buildPostTurnRequest(&turnExecution{threadID: "t-empty"}).Status)
 
 	store := testStore(t)
 	var postHookFired bool
@@ -809,12 +767,8 @@ func TestPostTurnHook_Helpers(t *testing.T) {
 	})
 	msgDrop := db.Message{ID: "msg-preturn-dropped", ThreadID: "chan-preturn-dropped", AuthorName: "user-drop", Content: "drop me", Status: db.StatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, insertMessage(store, msgDrop))
-	if lt := runLiveBurst(context.Background(), pool, msgDrop.ThreadID, "turn-1", msgDrop.ID); lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
-	if postHookFired {
-		t.Errorf("post_turn hook must NOT fire when pre_turn dropped turn")
-	}
+	require.NoError(t, runLiveBurst(context.Background(), pool, msgDrop.ThreadID, "turn-1", msgDrop.ID).err, "turn")
+	assert.False(t, postHookFired, "post_turn hook must NOT fire when pre_turn dropped turn")
 
 	var postHookCompletedFired bool
 	poolCompleted := NewWorkerPool(WorkerPoolConfig{
@@ -832,15 +786,9 @@ func TestPostTurnHook_Helpers(t *testing.T) {
 		},
 	})
 	msgCompleted := db.Message{ID: "msg-already-completed", ThreadID: "chan-completed", Status: db.StatusCompleted, ResponseText: "done", CreatedAt: time.Now().UTC()}
-	if err := insertMessage(store, msgCompleted); err != nil {
-		t.Fatalf("insert message: %v", err)
-	}
-	if err := poolCompleted.FailBurstTurn(context.Background(), "turn-completed", []string{msgCompleted.ID}, "late error", map[string]string{"lease_id": "test"}); err != nil {
-		t.Fatalf("FailBurstTurn error: %v", err)
-	}
-	if postHookCompletedFired {
-		t.Errorf("post_turn hook must NOT fire when messages are already terminal")
-	}
+	require.NoError(t, insertMessage(store, msgCompleted), "insert message")
+	require.NoError(t, poolCompleted.FailBurstTurn(context.Background(), "turn-completed", []string{msgCompleted.ID}, "late error", map[string]string{"lease_id": "test"}), "FailBurstTurn")
+	assert.False(t, postHookCompletedFired, "post_turn hook must NOT fire when messages are already terminal")
 
 	var postHookReplayCount int
 	poolReplay := NewWorkerPool(WorkerPoolConfig{
@@ -858,21 +806,11 @@ func TestPostTurnHook_Helpers(t *testing.T) {
 		},
 	})
 	msgActive := db.Message{ID: "msg-replay-active", ThreadID: "chan-replay", Status: db.StatusProcessing, RetryCount: 1, CreatedAt: time.Now().UTC()}
-	if err := insertMessage(store, msgActive); err != nil {
-		t.Fatalf("insert message: %v", err)
-	}
-	if err := poolReplay.FailBurstTurn(context.Background(), "turn-replay", []string{msgActive.ID}, "runner panic", map[string]string{"lease_id": "test"}); err != nil {
-		t.Fatalf("FailBurstTurn error: %v", err)
-	}
-	if postHookReplayCount != 1 {
-		t.Fatalf("expected post_turn to fire once, got %d", postHookReplayCount)
-	}
-	if err := poolReplay.FailBurstTurn(context.Background(), "turn-replay", []string{msgActive.ID}, "runner panic", map[string]string{"lease_id": "test"}); err != nil {
-		t.Fatalf("FailBurstTurn error: %v", err)
-	}
-	if postHookReplayCount != 1 {
-		t.Errorf("post_turn hook must NOT fire again on replay, count = %d", postHookReplayCount)
-	}
+	require.NoError(t, insertMessage(store, msgActive), "insert message")
+	require.NoError(t, poolReplay.FailBurstTurn(context.Background(), "turn-replay", []string{msgActive.ID}, "runner panic", map[string]string{"lease_id": "test"}), "FailBurstTurn")
+	require.Equal(t, 1, postHookReplayCount)
+	require.NoError(t, poolReplay.FailBurstTurn(context.Background(), "turn-replay", []string{msgActive.ID}, "runner panic", map[string]string{"lease_id": "test"}), "FailBurstTurn")
+	assert.Equal(t, 1, postHookReplayCount)
 }
 
 func TestWorkerPool_MultiTurn_AlwaysDeliversFinalOutputText(t *testing.T) {
@@ -911,17 +849,17 @@ func TestWorkerPool_MultiTurn_AlwaysDeliversFinalOutputText(t *testing.T) {
 
 			msg := db.Message{ID: tc.msgID, ThreadID: tc.threadID, GuildID: "guild-1", AuthorID: "user-1", AuthorName: "User", Content: "Check", Status: db.StatusPending, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
 			require.NoError(t, insertMessage(store, msg))
-			if lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", tc.msgID); lt.err != nil || lt.outcome != OutcomeCompleted {
-				t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-			}
+			lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", tc.msgID)
+			require.NoError(t, lt.err, "turn")
+			require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
 			mu.Lock()
 			defer mu.Unlock()
-			if deliveredText != tc.runnerResponse {
-				t.Errorf("deliveredText = %q, want %q", deliveredText, tc.runnerResponse)
-			}
-			if dbMsg, err := getMessage(store, tc.msgID); err != nil || dbMsg == nil || dbMsg.Status != db.StatusCompleted || dbMsg.ResponseText != tc.runnerResponse {
-				t.Errorf("DB response mismatch: %+v (err %v)", dbMsg, err)
+			assert.Equal(t, tc.runnerResponse, deliveredText)
+			dbMsg, err := getMessage(store, tc.msgID)
+			if assert.NoError(t, err, "getMessage") && assert.NotNil(t, dbMsg, "DB response mismatch") {
+				assert.Equal(t, db.StatusCompleted, dbMsg.Status, "DB response mismatch: %+v", dbMsg)
+				assert.Equal(t, tc.runnerResponse, dbMsg.ResponseText, "DB response mismatch: %+v", dbMsg)
 			}
 		})
 	}
@@ -969,30 +907,21 @@ func runSessionRotationCase(t *testing.T, tc sessionRotationCase) {
 
 	sessionID := "sess-" + strings.ToLower(tc.name)
 	sessDir, err := ensureTestSessionDir(sessMgr, sessionID)
-	if err != nil {
-		t.Fatalf("ensureTestSessionDir failed: %v", err)
-	}
+	require.NoError(t, err, "ensureTestSessionDir failed")
 	tPath := filepath.Join(sessDir, ".system_generated", "logs", "transcript.jsonl")
 
 	if tc.saveInitialSession {
-		if err := saveSessionID(store, tc.threadID, sessionID); err != nil {
-			t.Fatalf("saveSessionID failed: %v", err)
-		}
+		require.NoError(t, saveSessionID(store, tc.threadID, sessionID), "saveSessionID failed")
 	}
 	for range tc.seedTurns {
-		if _, err := incrementSessionTurnCount(store, tc.threadID); err != nil {
-			t.Fatalf("incrementSessionTurnCount failed: %v", err)
-		}
+		_, err := incrementSessionTurnCount(store, tc.threadID)
+		require.NoError(t, err, "incrementSessionTurnCount failed")
 	}
 	if tc.preTranscriptSteps > 0 {
-		if err := os.WriteFile(tPath, []byte(fmt.Sprintf(`{"step_index": %d, "type": "PLANNER_RESPONSE"}`+"\n", tc.preTranscriptSteps)), 0o644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
+		require.NoError(t, os.WriteFile(tPath, []byte(fmt.Sprintf(`{"step_index": %d, "type": "PLANNER_RESPONSE"}`+"\n", tc.preTranscriptSteps)), 0o644), "WriteFile failed")
 	}
 	if tc.preTranscriptBytes > 0 {
-		if err := os.WriteFile(tPath, bytes.Repeat([]byte("A"), tc.preTranscriptBytes), 0o644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
+		require.NoError(t, os.WriteFile(tPath, bytes.Repeat([]byte("A"), tc.preTranscriptBytes), 0o644), "WriteFile failed")
 	}
 
 	var mu sync.Mutex
@@ -1013,29 +942,23 @@ func runSessionRotationCase(t *testing.T, tc sessionRotationCase) {
 	defer pool.Stop()
 	msg := db.Message{ID: "msg-rot-" + tc.name, ThreadID: tc.threadID, Content: "<@aerial> run", Status: db.StatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, insertMessage(store, msg))
-	if lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 
 	mu.Lock()
 	attCopy := append([]string(nil), attempts...)
 	mu.Unlock()
 	if tc.wantAttempts > 0 {
-		if len(attCopy) != tc.wantAttempts {
-			t.Fatalf("len(attempts) = %d (%v), want %d", len(attCopy), attCopy, tc.wantAttempts)
-		}
+		require.Len(t, attCopy, tc.wantAttempts)
 		for i, got := range attCopy {
-			if got != sessionID {
-				t.Errorf("attempts[%d] = %q, want %q", i, got, sessionID)
-			}
+			assert.Equal(t, sessionID, got, "attempts[%d] = %q, want %q", i, got, sessionID)
 		}
 	}
 	if tc.checkStoreSession {
 		curSess, err := getSessionID(store, tc.threadID)
 		require.NoError(t, err)
-		if curSess != sessionID {
-			t.Errorf("store session = %q, want %q", curSess, sessionID)
-		}
+		assert.Equal(t, sessionID, curSess)
 	}
 }
 
@@ -1077,9 +1000,7 @@ func TestWorkerPool_DeliverDirect(t *testing.T) {
 				if !tc.nilPool {
 					p = &WorkerPool{}
 				}
-				if err := p.DeliverDirect(tc.channelID, tc.text); err == nil || err.Error() != tc.expectErrContains {
-					t.Fatalf("expected error %q, got %v", tc.expectErrContains, err)
-				}
+				require.EqualError(t, p.DeliverDirect(tc.channelID, tc.text), tc.expectErrContains)
 				return
 			}
 			var gotChan, gotText string
@@ -1093,14 +1014,13 @@ func TestWorkerPool_DeliverDirect(t *testing.T) {
 			}}
 			err := p.DeliverDirect(tc.channelID, tc.text)
 			if tc.expectErr != nil {
-				if !errors.Is(err, tc.expectErr) {
-					t.Fatalf("expected error %v, got %v", tc.expectErr, err)
-				}
+				require.ErrorIs(t, err, tc.expectErr)
 				return
 			}
-			if err != nil || gotSess != dummySession || gotChan != tc.channelID || gotText != tc.text {
-				t.Fatalf("unexpected delivery: err=%v chan=%q text=%q", err, gotChan, gotText)
-			}
+			require.NoError(t, err, "unexpected delivery: err=%v chan=%q text=%q", err, gotChan, gotText)
+			require.Same(t, dummySession, gotSess, "unexpected delivery: err=%v chan=%q text=%q", err, gotChan, gotText)
+			require.Equal(t, tc.channelID, gotChan, "unexpected delivery: err=%v chan=%q text=%q", err, gotChan, gotText)
+			require.Equal(t, tc.text, gotText, "unexpected delivery: err=%v chan=%q text=%q", err, gotChan, gotText)
 		})
 	}
 }
@@ -1109,7 +1029,7 @@ func TestWorkerPool_DeliverDirect(t *testing.T) {
 // test unless it ends with want.
 func mustRunLiveBurst(t *testing.T, pool *WorkerPool, threadID, msgID string, want TurnOutcome) {
 	t.Helper()
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-"+msgID, msgID); lt.err != nil || lt.outcome != want {
-		t.Fatalf("turn %s = (%s, %v), want %s", msgID, lt.outcome, lt.err, want)
-	}
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-"+msgID, msgID)
+	require.NoError(t, lt.err, "turn %s", msgID)
+	require.Equal(t, want, lt.outcome, "turn %s", msgID)
 }

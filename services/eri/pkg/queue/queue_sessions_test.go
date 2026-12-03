@@ -10,6 +10,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -40,15 +42,12 @@ func TestWorkerPool_Accessors(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if (tc.pool.Store() == nil) != tc.wantStoreNil || (tc.pool.SummaryGroup() == nil) != tc.wantSummaryNil || (tc.pool.AgentPool() == nil) != tc.wantAgentPoolNil || (tc.pool.LLMFunc() == nil) != tc.wantLLMFuncNil {
-				t.Errorf("accessor mismatch: store=%v summary=%v agent=%v llm=%v", tc.pool.Store() == nil, tc.pool.SummaryGroup() == nil, tc.pool.AgentPool() == nil, tc.pool.LLMFunc() == nil)
-			}
-			if tc.pool.NATSURL() != tc.wantNATSURL {
-				t.Errorf("NATSURL() = %q, want %q", tc.pool.NATSURL(), tc.wantNATSURL)
-			}
-			if (tc.pool.AppConfig() == nil) != tc.wantAppCfgNil {
-				t.Errorf("AppConfig() nil = %v, want %v", tc.pool.AppConfig() == nil, tc.wantAppCfgNil)
-			}
+			assert.Equal(t, tc.wantStoreNil, tc.pool.Store() == nil, "Store() nil")
+			assert.Equal(t, tc.wantSummaryNil, tc.pool.SummaryGroup() == nil, "SummaryGroup() nil")
+			assert.Equal(t, tc.wantAgentPoolNil, tc.pool.AgentPool() == nil, "AgentPool() nil")
+			assert.Equal(t, tc.wantLLMFuncNil, tc.pool.LLMFunc() == nil, "LLMFunc() nil")
+			assert.Equal(t, tc.wantNATSURL, tc.pool.NATSURL(), "NATSURL()")
+			assert.Equal(t, tc.wantAppCfgNil, tc.pool.AppConfig() == nil, "AppConfig() nil")
 		})
 	}
 }
@@ -57,9 +56,7 @@ func TestWorkerPool_ClassifierAlertDebouncing(t *testing.T) {
 	t.Parallel()
 	appCfg := config.NewFromData(&config.ConfigData{SystemChannel: "alerts", APIKey: "k", AgyBin: "agy"})
 	dg, err := discordgo.New("Bot fake")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New failed")
 
 	tests := []struct {
 		name, model, rawOutput, endpoint, wantParseSubstr, wantSysSubstr string
@@ -94,15 +91,9 @@ func TestWorkerPool_ClassifierAlertDebouncing(t *testing.T) {
 
 			mu.Lock()
 			defer mu.Unlock()
-			if len(alerts) != 2 {
-				t.Fatalf("expected 2 debounced alerts, got %d", len(alerts))
-			}
-			if !strings.Contains(alerts[0], tc.wantParseSubstr) {
-				t.Errorf("parse alert missing %q", tc.wantParseSubstr)
-			}
-			if !strings.Contains(alerts[1], tc.wantSysSubstr) {
-				t.Errorf("sys alert missing %q", tc.wantSysSubstr)
-			}
+			require.Len(t, alerts, 2, "expected 2 debounced alerts")
+			assert.Contains(t, alerts[0], tc.wantParseSubstr, "parse alert missing")
+			assert.Contains(t, alerts[1], tc.wantSysSubstr, "sys alert missing")
 		})
 	}
 }
@@ -110,18 +101,15 @@ func TestWorkerPool_ClassifierAlertDebouncing(t *testing.T) {
 func TestWorkerPool_ResolveChannelID(t *testing.T) {
 	t.Parallel()
 	mockSess, err := discordgo.New("Bot fake-token")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New failed")
 	mockSess.State = discordgo.NewState()
-	if err := mockSess.State.GuildAdd(&discordgo.Guild{
+	err = mockSess.State.GuildAdd(&discordgo.Guild{
 		ID: "guild-1",
 		Channels: []*discordgo.Channel{
 			{ID: "1564150557705248879", Name: "prospera"},
 		},
-	}); err != nil {
-		t.Fatalf("GuildAdd failed: %v", err)
-	}
+	})
+	require.NoError(t, err, "GuildAdd failed")
 	pool := New(nil, WorkerPoolConfig{DiscordSession: mockSess})
 	nilSessPool := New(nil, WorkerPoolConfig{})
 
@@ -148,15 +136,11 @@ func TestWorkerPool_ResolveChannelID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := tc.pool.ResolveChannelID(tc.input)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ResolveChannelID(%q) error = %v, wantErr = %v", tc.input, err, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "ResolveChannelID(%q) error = %v", tc.input, err)
+			if tc.wantErrSub != "" {
+				require.ErrorContains(t, err, tc.wantErrSub, "ResolveChannelID(%q)", tc.input)
 			}
-			if tc.wantErrSub != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErrSub)) {
-				t.Fatalf("ResolveChannelID(%q) error = %v, want error containing %q", tc.input, err, tc.wantErrSub)
-			}
-			if got != tc.want {
-				t.Fatalf("ResolveChannelID(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ResolveChannelID(%q)", tc.input)
 		})
 	}
 }
@@ -209,11 +193,9 @@ func TestWorkerPool_DeliverDirectWithAttachments(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := tc.pool.DeliverDirectWithAttachments(tc.channelID, tc.text, tc.attachments)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("DeliverDirectWithAttachments error = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if tc.wantErrSub != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErrSub)) {
-				t.Fatalf("DeliverDirectWithAttachments error = %v, want error containing %q", err, tc.wantErrSub)
+			require.Equal(t, tc.wantErr, err != nil, "DeliverDirectWithAttachments error = %v", err)
+			if tc.wantErrSub != "" {
+				require.ErrorContains(t, err, tc.wantErrSub, "DeliverDirectWithAttachments")
 			}
 		})
 	}
@@ -235,11 +217,11 @@ func setupHeadlessWorkerPool(t *testing.T, tc dispatchExecutionHeadlessCase, sto
 		Store:    store,
 		EventBus: bus,
 		DeliveryFunc: func(s *discordgo.Session, c, text string) error {
-			t.Errorf("unexpected Discord DeliveryFunc call for headless dispatch")
+			assert.Fail(t, "unexpected Discord DeliveryFunc call for headless dispatch")
 			return nil
 		},
 		TypingFunc: func(s *discordgo.Session, c string) func() {
-			t.Errorf("unexpected Discord TypingFunc call for headless dispatch")
+			assert.Fail(t, "unexpected Discord TypingFunc call for headless dispatch")
 			return func() {}
 		},
 		RunnerWithOptionsFunc: func(ctx context.Context, agyBin, prompt, sID, apiKey, model string, opts runner.WatchdogOptions) (string, string, int, error) {
@@ -251,15 +233,10 @@ func setupHeadlessWorkerPool(t *testing.T, tc dispatchExecutionHeadlessCase, sto
 func assertHeadlessDispatchResult(t *testing.T, store db.Store, dispID string, tc dispatchExecutionHeadlessCase) {
 	t.Helper()
 	d, err := store.GetDispatch(context.Background(), dispID)
-	if err != nil || d == nil {
-		t.Fatalf("failed to fetch dispatch: %v", err)
-	}
-	if d.Status != tc.wantStatus {
-		t.Fatalf("dispatch %s status mismatch: got %s, want %s", dispID, d.Status, tc.wantStatus)
-	}
-	if d.ResponseText != tc.wantRespText {
-		t.Fatalf("response text mismatch: got %q, want %q", d.ResponseText, tc.wantRespText)
-	}
+	require.NoError(t, err, "failed to fetch dispatch")
+	require.NotNil(t, d, "failed to fetch dispatch")
+	require.Equal(t, tc.wantStatus, d.Status, "dispatch %s status mismatch", dispID)
+	require.Equal(t, tc.wantRespText, d.ResponseText, "response text mismatch")
 }
 
 func runDispatchExecutionHeadlessCase(t *testing.T, tc dispatchExecutionHeadlessCase) {
@@ -268,9 +245,7 @@ func runDispatchExecutionHeadlessCase(t *testing.T, tc dispatchExecutionHeadless
 
 	memBus := pubsub.NewMemoryBus()
 	defer memBus.Close()
-	if err := pubsub.EnsureCoreStreams(context.Background(), memBus); err != nil {
-		t.Fatalf("EnsureCoreStreams: %v", err)
-	}
+	require.NoError(t, pubsub.EnsureCoreStreams(context.Background(), memBus), "EnsureCoreStreams")
 
 	pool := setupHeadlessWorkerPool(t, tc, store, memBus)
 	defer pool.Stop()
@@ -285,9 +260,9 @@ func runDispatchExecutionHeadlessCase(t *testing.T, tc dispatchExecutionHeadless
 		UpdatedAt: time.Now().UTC(),
 	}
 	seedDispatchRows(t, store, []db.Dispatch{disp})
-	if lt := runLiveDispatch(context.Background(), pool, dispatchSessionKey(disp), "turn-1", disp.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveDispatch(context.Background(), pool, dispatchSessionKey(disp), "turn-1", disp.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn outcome")
 
 	assertHeadlessDispatchResult(t, store, disp.ID, tc)
 }
@@ -373,28 +348,22 @@ func TestDispatchExecution_ColdStartAndRotation(t *testing.T) {
 		UpdatedAt: time.Now().UTC(),
 	}
 	seedDispatchRows(t, store, []db.Dispatch{disp})
-	if lt := runLiveDispatch(ctx, pool, dispatchSessionKey(disp), "turn-1", disp.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	lt := runLiveDispatch(ctx, pool, dispatchSessionKey(disp), "turn-1", disp.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn outcome")
 
 	promptMu.Lock()
 	p := capturedPrompt
 	promptMu.Unlock()
 
-	if !strings.Contains(p, "<DISPATCH_HISTORY>") || !strings.Contains(p, "Recent runs for session heartbeat-rot:") {
-		t.Errorf("expected <DISPATCH_HISTORY> in cold-start dispatch prompt, got:\n%s", p)
-	}
-	if !strings.Contains(p, "<SYSTEM_DIRECTIVE>") || !strings.Contains(p, "This is a headless dispatch turn; your response will not be delivered to Discord.") {
-		t.Errorf("expected <SYSTEM_DIRECTIVE> in prompt, got:\n%s", p)
-	}
+	assert.Contains(t, p, "<DISPATCH_HISTORY>", "cold-start dispatch prompt")
+	assert.Contains(t, p, "Recent runs for session heartbeat-rot:", "cold-start dispatch prompt")
+	assert.Contains(t, p, "<SYSTEM_DIRECTIVE>")
+	assert.Contains(t, p, "This is a headless dispatch turn; your response will not be delivered to Discord.")
 
 	count, err := store.GetSessionTurnCount(ctx, "heartbeat-rot")
-	if err != nil {
-		t.Fatalf("GetSessionTurnCount: %v", err)
-	}
-	if count != 0 {
-		t.Fatalf("expected session turn count to be reset after rotation, but still > 0: %d", count)
-	}
+	require.NoError(t, err, "GetSessionTurnCount")
+	require.Equal(t, 0, count, "expected session turn count to be reset after rotation, but still > 0")
 }
 
 func TestDispatchExecution_RetriesAndFailure(t *testing.T) {
@@ -443,20 +412,15 @@ func TestDispatchExecution_RetriesAndFailure(t *testing.T) {
 			})
 			defer pool.Stop()
 
-			if lt := runLiveDispatch(ctx, pool, dispatchSessionKey(disp), "turn-1", disp.ID); lt.err != nil || lt.outcome != OutcomeFailed {
-				t.Fatalf("turn = (%s, %v), want failed", lt.outcome, lt.err)
-			}
+			lt := runLiveDispatch(ctx, pool, dispatchSessionKey(disp), "turn-1", disp.ID)
+			require.NoError(t, lt.err, "turn")
+			require.Equal(t, OutcomeFailed, lt.outcome, "turn outcome")
 
 			d, err := store.GetDispatch(ctx, disp.ID)
-			if err != nil || d == nil {
-				t.Fatalf("failed to get dispatch %s: %v", disp.ID, err)
-			}
-			if d.Status != tc.wantStatus {
-				t.Fatalf("dispatch %s did not reach status %s after retries, got %s", disp.ID, tc.wantStatus, d.Status)
-			}
-			if d.RetryCount < tc.wantMinRetries {
-				t.Fatalf("expected retry_count >= %d, got %d", tc.wantMinRetries, d.RetryCount)
-			}
+			require.NoError(t, err, "failed to get dispatch %s", disp.ID)
+			require.NotNil(t, d, "failed to get dispatch %s", disp.ID)
+			require.Equal(t, tc.wantStatus, d.Status, "dispatch %s did not reach status", disp.ID)
+			require.GreaterOrEqual(t, d.RetryCount, tc.wantMinRetries, "retry_count")
 		})
 	}
 }

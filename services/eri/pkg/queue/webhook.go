@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/codes"
 
 	"github.com/azylman/aerial/pkg/tracing"
@@ -111,7 +112,7 @@ func NewWebhookDispatcherWithClient(client *http.Client) *DefaultWebhookDispatch
 // dispatchWebhook is a generic helper that standardizes timestamp default, dispatching, and response unmarshaling.
 func dispatchWebhook[Req any, Resp any](ctx context.Context, d *DefaultWebhookDispatcher, hook string, endpoint *config.WebhookEndpoint, req *Req, getTS func(*Req) *time.Time, reqName string) (*Resp, error) {
 	if req == nil {
-		return nil, fmt.Errorf("%s is nil", reqName)
+		return nil, oops.In(errDomain).Errorf("%s is nil", reqName)
 	}
 	if ts := getTS(req); ts != nil && ts.IsZero() {
 		*ts = time.Now().UTC()
@@ -140,17 +141,17 @@ func (d *DefaultWebhookDispatcher) CallPostTurnHook(ctx context.Context, endpoin
 
 func validateWebhookDispatchArgs(d *DefaultWebhookDispatcher, endpoint *config.WebhookEndpoint, payload any) (string, error) {
 	if d == nil {
-		return "", fmt.Errorf("webhook dispatcher is nil")
+		return "", oops.In(errDomain).New("webhook dispatcher is nil")
 	}
 	if endpoint == nil {
-		return "", fmt.Errorf("webhook endpoint is nil")
+		return "", oops.In(errDomain).New("webhook endpoint is nil")
 	}
 	url := strings.TrimSpace(endpoint.URL)
 	if url == "" {
-		return "", fmt.Errorf("webhook endpoint url is empty")
+		return "", oops.In(errDomain).New("webhook endpoint url is empty")
 	}
 	if payload == nil {
-		return "", fmt.Errorf("webhook request payload is nil")
+		return "", oops.In(errDomain).New("webhook request payload is nil")
 	}
 	return url, nil
 }
@@ -172,19 +173,19 @@ func readAndDecodeWebhookResponse(httpResp *http.Response, respDest any) error {
 	if httpResp.StatusCode < 200 || httpResp.StatusCode >= 300 {
 		respBody, readErr := io.ReadAll(io.LimitReader(httpResp.Body, 2048))
 		if readErr != nil {
-			return fmt.Errorf("webhook endpoint returned status %d (failed to read body: %w)", httpResp.StatusCode, readErr)
+			return oops.In(errDomain).Errorf("webhook endpoint returned status %d (failed to read body: %w)", httpResp.StatusCode, readErr)
 		}
-		return fmt.Errorf("webhook endpoint returned status %d: %s", httpResp.StatusCode, string(respBody))
+		return oops.In(errDomain).Errorf("webhook endpoint returned status %d: %s", httpResp.StatusCode, string(respBody))
 	}
 
 	respBytes, err := io.ReadAll(io.LimitReader(httpResp.Body, 10*1024*1024))
 	if err != nil {
-		return fmt.Errorf("failed to read webhook response body: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to read webhook response body")
 	}
 
 	if respDest != nil {
 		if err := json.Unmarshal(respBytes, respDest); err != nil {
-			return fmt.Errorf("failed to unmarshal webhook response json: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to unmarshal webhook response json")
 		}
 	}
 
@@ -209,12 +210,12 @@ func (d *DefaultWebhookDispatcher) dispatch(ctx context.Context, hook string, en
 
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("failed to marshal webhook payload: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to marshal webhook payload")
 	}
 
 	httpReq, err := http.NewRequestWithContext(timeoutCtx, http.MethodPost, url, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return fmt.Errorf("failed to create http request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
 
 	httpReq.Header.Set("Content-Type", "application/json")
@@ -229,9 +230,9 @@ func (d *DefaultWebhookDispatcher) dispatch(ctx context.Context, hook string, en
 	httpResp, err := client.Do(httpReq)
 	if err != nil {
 		if errors.Is(timeoutCtx.Err(), context.DeadlineExceeded) {
-			return fmt.Errorf("webhook dispatch timed out after %v: %w", timeout, timeoutCtx.Err())
+			return oops.In(errDomain).Wrapf(timeoutCtx.Err(), "webhook dispatch timed out after %v", timeout)
 		}
-		return fmt.Errorf("webhook http request failed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "webhook http request failed")
 	}
 	defer func() {
 		if closeErr := httpResp.Body.Close(); closeErr != nil {
