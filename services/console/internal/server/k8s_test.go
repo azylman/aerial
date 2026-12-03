@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
@@ -163,14 +166,10 @@ func TestParseK8sClusterState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			services, err := ParseK8sClusterState([]byte(tc.deploymentsJSON), []byte(tc.podsJSON), tc.now)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("error = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err, "unexpected error")
 			assertParsedK8sServices(t, tc, services)
 		})
 	}
@@ -179,26 +178,22 @@ func TestParseK8sClusterState(t *testing.T) {
 // assertParsedK8sServices checks count, name ordering and every per-service expectation map.
 func assertParsedK8sServices(t *testing.T, tc parseK8sClusterStateTestCase, services []ServiceStatus) {
 	t.Helper()
-	if len(services) != tc.wantCount {
-		t.Fatalf("expected %d services, got %d", tc.wantCount, len(services))
-	}
+	require.Len(t, services, tc.wantCount)
 	for i := 1; i < len(services); i++ {
-		if services[i].Name < services[i-1].Name {
-			t.Errorf("services not sorted alphabetically: index %d (%q) < index %d (%q)", i, services[i].Name, i-1, services[i-1].Name)
-		}
+		assert.GreaterOrEqual(t, services[i].Name, services[i-1].Name, "services not sorted alphabetically at index %d", i)
 	}
 	for _, svc := range services {
-		if want, ok := tc.wantStatuses[svc.Name]; ok && svc.Status != want {
-			t.Errorf("service %q status = %q, want %q", svc.Name, svc.Status, want)
+		if want, ok := tc.wantStatuses[svc.Name]; ok {
+			assert.Equal(t, want, svc.Status, "service %q status", svc.Name)
 		}
-		if want, ok := tc.wantCommits[svc.Name]; ok && svc.Commit != want {
-			t.Errorf("service %q commit = %q, want %q", svc.Name, svc.Commit, want)
+		if want, ok := tc.wantCommits[svc.Name]; ok {
+			assert.Equal(t, want, svc.Commit, "service %q commit", svc.Name)
 		}
-		if want, ok := tc.wantImages[svc.Name]; ok && svc.Image != want {
-			t.Errorf("service %q image = %q, want %q", svc.Name, svc.Image, want)
+		if want, ok := tc.wantImages[svc.Name]; ok {
+			assert.Equal(t, want, svc.Image, "service %q image", svc.Name)
 		}
-		if want, ok := tc.wantUptimes[svc.Name]; ok && svc.UptimeSeconds != want {
-			t.Errorf("service %q uptime = %d, want %d", svc.Name, svc.UptimeSeconds, want)
+		if want, ok := tc.wantUptimes[svc.Name]; ok {
+			assert.Equal(t, want, svc.UptimeSeconds, "service %q uptime", svc.Name)
 		}
 	}
 }
@@ -249,9 +244,7 @@ func TestFetchK8sClusterState(t *testing.T) {
 
 	tempDir := t.TempDir()
 	tokenFile := filepath.Join(tempDir, "token")
-	if err := os.WriteFile(tokenFile, []byte("mock-k8s-bearer-token"), 0o600); err != nil {
-		t.Fatalf("failed to write token file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("mock-k8s-bearer-token"), 0o600), "failed to write token file")
 
 	caFile := writeTestCA(t, mockTLSServer)
 
@@ -362,9 +355,7 @@ func writeTestCA(t *testing.T, srv *httptest.Server) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "ca.crt")
 	pemBytes := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
-	if err := os.WriteFile(path, pemBytes, 0o600); err != nil {
-		t.Fatalf("write CA: %v", err)
-	}
+	require.NoError(t, os.WriteFile(path, pemBytes, 0o600), "write CA")
 	return path
 }
 
@@ -393,29 +384,20 @@ func runFetchK8sClusterStateCase(t *testing.T, tc fetchK8sClusterStateTestCase, 
 
 	services, err := fetchK8sClusterState(context.Background(), addr)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error, got nil")
-		}
-		if tc.wantErrSubstr != "" && !strings.Contains(err.Error(), tc.wantErrSubstr) {
-			t.Errorf("expected error containing %q, got: %v", tc.wantErrSubstr, err)
+		require.Error(t, err)
+		if tc.wantErrSubstr != "" {
+			assert.ErrorContains(t, err, tc.wantErrSubstr)
 		}
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(services) != tc.wantCount {
-		t.Fatalf("expected %d services, got %d", tc.wantCount, len(services))
-	}
+	require.NoError(t, err, "unexpected error")
+	require.Len(t, services, tc.wantCount)
 	if len(services) > 0 {
-		if services[0].Name != tc.wantName || services[0].Status != tc.wantStatus {
-			t.Errorf("unexpected service: %+v", services[0])
-		}
+		assert.Equal(t, tc.wantName, services[0].Name, "unexpected service: %+v", services[0])
+		assert.Equal(t, tc.wantStatus, services[0].Status, "unexpected service: %+v", services[0])
 	}
 	if tc.wantAuth != "" {
 		val, _ := k8sAPI.lastAuth.Load().(string)
-		if val != tc.wantAuth {
-			t.Errorf("expected Authorization header %q, got %q", tc.wantAuth, val)
-		}
+		assert.Equal(t, tc.wantAuth, val, "Authorization header")
 	}
 }

@@ -13,6 +13,7 @@ go_library(
         "//pkg/pgutil",
         "//services/coverage-ingest/internal/config",
         "//services/coverage-ingest/internal/store",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -22,6 +23,7 @@ go_test(
     embed = [":server"],
     deps = [
         "//services/coverage-ingest/internal/config",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

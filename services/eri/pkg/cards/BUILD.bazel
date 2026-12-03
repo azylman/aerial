@@ -5,7 +5,6 @@ go_library(
     name = "cards",
     srcs = [
         "consumer.go",
-        "poke.go",
         "store.go",
     ],
     importpath = "github.com/azylman/aerial/services/eri/pkg/cards",
@@ -16,6 +15,7 @@ go_library(
         "//pkg/progresscard",
         "//pkg/pubsub",
         "//pkg/strutil",
+        "//services/eri/pkg/delivery",
         "@com_github_bwmarrin_discordgo//:go_default_library",
     ],
 )
@@ -26,7 +26,6 @@ go_test(
         "autosink_test.go",
         "consumer_test.go",
         "dedup_test.go",
-        "poke_test.go",
         "store_test.go",
     ],
     embed = [":cards"],

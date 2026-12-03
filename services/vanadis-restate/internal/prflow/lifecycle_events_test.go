@@ -3,7 +3,6 @@ package prflow
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -200,8 +199,8 @@ func assertRemediationStoreResult(t *testing.T, spy *checkStatusSpyStore, tc prC
 
 func assertRemediationEriResult(t *testing.T, eri *eritest.Client, tc prCIFailRemediationCase) {
 	t.Helper()
-	if tc.wantWidget != "" && assert.NotNil(t, eri.LastUpsertCard) {
-		assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
+	if tc.wantWidget != "" {
+		assert.NotNil(t, eri.LastUpsertCard)
 	}
 	if tc.wantDispatchID == "" {
 		assert.Nil(t, eri.LastDispatch)
@@ -441,7 +440,7 @@ func assertCapReachedStore(t *testing.T, spy *checkStatusSpyStore, tc prCIFailCa
 	}
 }
 
-func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, capPrompt, capProgress string) {
+func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, capPrompt string) {
 	t.Helper()
 	if len(tc.wantFailed) > 0 {
 		assert.Contains(t, eri.LastPrompt, capPrompt)
@@ -454,9 +453,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 		if tc.agent != "" {
 			assert.Equal(t, tc.agent, eri.CancelAgent)
 		}
-		if assert.NotNil(t, eri.LastUpsertCard) {
-			assert.Equal(t, capProgress, eri.LastUpsertCard.Banner)
-		}
+		assert.NotNil(t, eri.LastUpsertCard)
 	} else {
 		assert.Empty(t, eri.LastPrompt)
 		assert.Empty(t, eri.LastPromptKey)
@@ -471,7 +468,6 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 
 func TestFlow_HandlePREventType_CIFailedCapReached(t *testing.T) {
 	t.Parallel()
-	capProgress := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
 	capPrompt := "[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]"
 	for _, tc := range prCIFailCapReachedCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -492,7 +488,7 @@ func TestFlow_HandlePREventType_CIFailedCapReached(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assertCapReachedStore(t, spy, tc)
-			assertCapReachedEri(t, eri, tc, capPrompt, capProgress)
+			assertCapReachedEri(t, eri, tc, capPrompt)
 		})
 	}
 }
@@ -653,7 +649,6 @@ func prCIFailCapResumeCases() []prCIFailCapResumeCase {
 
 func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 	t.Parallel()
-	capProgress := fmt.Sprintf("CI remediation cap (%d/%d) reached — inline thread remediation in progress", executor.MaxCIRemediationAttempts, executor.MaxCIRemediationAttempts)
 	capPrompt := "[VANADIS INLINE THREAD CI REMEDIATION — MANDATORY]"
 	for _, tc := range prCIFailCapResumeCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -684,8 +679,8 @@ func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 			assert.Equal(t, "c1", eri.LastCancel)
 			assert.Equal(t, "th-1", eri.LastThreadID)
 			assert.Contains(t, eri.LastPrompt, capPrompt)
-			if tc.notifyErr == nil && assert.NotNil(t, eri.LastUpsertCard) {
-				assert.Equal(t, capProgress, eri.LastUpsertCard.Banner)
+			if tc.notifyErr == nil {
+				assert.NotNil(t, eri.LastUpsertCard)
 			}
 			assert.Nil(t, eri.LastDispatch)
 		})

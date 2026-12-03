@@ -4,13 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -93,9 +94,9 @@ func fetchUpstreamJSON(ctx context.Context, client *http.Client, targetURL strin
 			Error string `json:"error"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&errPayload); err == nil && errPayload.Error != "" {
-			return resp.StatusCode, strings.TrimSpace(errPayload.Error), fmt.Errorf("upstream returned HTTP %d", resp.StatusCode)
+			return resp.StatusCode, strings.TrimSpace(errPayload.Error), oops.In(errDomain).Errorf("upstream returned HTTP %d", resp.StatusCode)
 		}
-		return resp.StatusCode, "", fmt.Errorf("upstream returned HTTP %d", resp.StatusCode)
+		return resp.StatusCode, "", oops.In(errDomain).Errorf("upstream returned HTTP %d", resp.StatusCode)
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(dest); err != nil {

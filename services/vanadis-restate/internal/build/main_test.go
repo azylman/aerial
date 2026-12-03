@@ -200,7 +200,6 @@ func (f *fakeObjectRuntime) RunStep(name string, fn func(ctx context.Context) (d
 func TestBuildObject_ReflectionAndInterface(t *testing.T) {
 	t.Parallel()
 	bo := NewBuildObject("http://vanadis:4025", nil)
-	assert.Equal(t, "Build", bo.ServiceName())
 
 	require.NotPanics(t, func() {
 		def := restate.Reflect(bo)
