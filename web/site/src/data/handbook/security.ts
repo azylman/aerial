@@ -21,6 +21,11 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The execution pod mounts the shared `share` volume at `/share`. Dedicated `git-sync` init containers mirror the core repository to `/share/aerial` and the configuration repository to `/share/aerial-config` from the remote default branch.',
             'To protect these synced trees from accidental mutation, `hook-guard share` intercepts file-write and shell commands targeting `/share/` and denies them before execution. Agents treat `/share/` as read-only reference trees and never edit files there.',
           ],
+          diagram: {
+            id: 'security-boundaries',
+            caption:
+              'Defense-in-depth boundary separating read-only `/share/` mounts, scratch workspaces, `hook-guard`, and loopback GitHub egress.',
+          },
           bullets: [
             'Mount the shared `share` volume at `/share` in the execution pod.',
             'Use `git-sync` containers to keep `/share/aerial` and `/share/aerial-config` synchronized with `main`.',
@@ -118,10 +123,16 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The proxy registers three internal routes behind `httpkit.LoopbackOnly`: `/internal/github-api/`, `/internal/github-git/`, and `/internal/github-ghcr-token`. External pods and network clients cannot reach these endpoints.',
             'Agent subprocesses never receive a raw GitHub Personal Access Token (PAT) in their environment. All git operations and Pull Request API calls route through the local loopback proxy.',
           ],
-          bullets: [
-            'Route Git smart-HTTP clone, fetch, and push traffic through `/internal/github-git/`.',
-            'Route GitHub REST API requests through `/internal/github-api/`.',
-            'Restrict `/internal/github-ghcr-token` to `GET` requests with `pull` scope on `ghcr.io`.',
+          tables: [
+            {
+              caption: 'Loopback-only GitHub egress routes',
+              headers: ['Route', 'Upstream Target', 'Scope'],
+              rows: [
+                ['`/internal/github-git/`', '`https://github.com`', 'Git smart-HTTP clone, fetch, and scanned push traffic.'],
+                ['`/internal/github-api/`', '`https://api.github.com`', 'GitHub REST API requests with write-body scanning.'],
+                ['`/internal/github-ghcr-token`', '`ghcr.io`', '`GET` requests restricted to `pull` scope.'],
+              ],
+            },
           ],
           codeSnippets: [
             {
@@ -305,11 +316,17 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The execution engine registers `hook-guard` in `scripts/hooks/hooks.json` for `PreInvocation`, `PreToolUse`, and `PostToolUse` events. Because `hook-guard` is a compiled Go binary, it evaluates rules in milliseconds with zero shell-script overhead.',
             'To deny a tool call, `hook-guard` exits with status `0` and writes a JSON deny decision to stdout. Unexpected internal errors fail open by printing an allow decision and exiting with status `1`.',
           ],
-          bullets: [
-            'Run `hook-guard share` to block file writes targeting `/share/` mounts.',
-            'Run `hook-guard schedule` to block ephemeral CLI timers in favor of the persistent scheduler.',
-            'Run `hook-guard search` to block unbounded recursive scans across large directories.',
-            'Run `hook-guard commit` to scan outbound MCP tool arguments for leaked secrets.',
+          tables: [
+            {
+              caption: 'Compiled hook-guard subcommands and enforcement boundaries',
+              headers: ['Subcommand', 'Guardrail Scope'],
+              rows: [
+                ['`hook-guard share`', 'Blocks file writes and shell mutations targeting `/share/` mounts.'],
+                ['`hook-guard schedule`', 'Blocks ephemeral CLI timers in favor of the persistent scheduler.'],
+                ['`hook-guard search`', 'Blocks unbounded recursive scans across large directories.'],
+                ['`hook-guard commit`', 'Scans outbound MCP tool arguments for leaked secrets.'],
+              ],
+            },
           ],
           codeSnippets: [
             {

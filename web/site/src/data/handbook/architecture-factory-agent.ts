@@ -27,7 +27,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'Agents query the ready queue to find unblocked work without scanning the full backlog.',
         paragraphs: [
           'The ready queue filters out closed items, claimed items, and items with open blockers. An agent picks the highest-priority ready task and claims ownership.',
-          'Semantic task search embeds task titles and descriptions in PostgreSQL 19 with pgvector. Agents find related prior work even when wording differs.',
+          'Semantic task search embeds task titles and descriptions in PostgreSQL 19 with `pgvector`. Agents find related prior work even when wording differs.',
         ],
         codeSnippets: [
           {
@@ -89,11 +89,21 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'Every engineering change maps to one of four complexity tiers. Small configuration edits move fast, while cross-service refactors pass stricter checks.',
           'An agent re-tiers a task upward immediately if implementation reveals hidden schema, API, or multi-repository impact.',
         ],
-        bullets: [
-          'Tier 0 covers tiny documentation or config edits up to five lines in one file.',
-          'Tier 1 covers focused bug fixes and small features within one service.',
-          'Tier 2 covers multi-file features, new endpoints, and cross-repository rollouts.',
-          'Tier 3 covers diffs over 200 lines, schema migrations, and breaking API changes. Tier 3 also covers service topology changes and core queue or runner logic changes. Tier 3 requires explicit human approval after plan review and before code authoring starts.',
+        tables: [
+          {
+            caption: 'Engineering complexity tiers and required review gates',
+            headers: ['Tier', 'Change Scope', 'Required Gates'],
+            rows: [
+              ['Tier 0', 'Documentation or config edits up to 5 lines in one file.', 'Local `./scripts/verify.sh --staged` and CI checks.'],
+              ['Tier 1', 'Focused bug fixes and small features within one service.', 'Local verification, CI checks, and `roborev`.'],
+              ['Tier 2', 'Multi-file features, new endpoints, and cross-repository rollouts.', 'Multi-agent plan review, CI checks, and `roborev`.'],
+              [
+                'Tier 3',
+                'Diffs over 200 lines, schema migrations, breaking APIs, or topology and runner changes.',
+                'Multi-agent plan review, explicit human approval before coding, CI checks, and `roborev`.',
+              ],
+            ],
+          },
         ],
       },
       {
@@ -102,7 +112,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'Independent reviewers check plans and diffs before pull requests merge.',
         paragraphs: [
           'For Tier 2 and Tier 3 work, a multi-agent review panel inspects the plan before code authoring starts. Separate reviewers check architecture, correctness, security, and test quality.',
-          'After pull request creation, roborev runs automated code review against the diff. The reviewer flags regressions, missing tests, and invariant violations before auto-merge runs.',
+          'After pull request creation, `roborev` runs automated code review against the diff. The reviewer flags regressions, missing tests, and invariant violations before auto-merge runs.',
         ],
         callout: {
           type: 'important',
@@ -146,6 +156,11 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'A single build spans the core engine repository, the user configuration repository, and peripheral sidecar repositories. Each chunk specifies its target repository, target files, and upstream chunk dependencies.',
           'Disjoint chunks with no shared dependencies run in parallel in isolated scratch workspaces. Dependent chunks wait automatically until their prerequisites finish.',
         ],
+        diagram: {
+          id: 'factory-pipeline',
+          caption:
+            'Autonomous software factory pipeline from DAG chunk execution through Bazel CI, `roborev`, and Flux CD rollout.',
+        },
         codeSnippets: [
           {
             language: 'json',
@@ -172,7 +187,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         title: 'Two-Milestone Unblocking',
         lead: 'The build orchestrator distinguishes code merge from live cluster deployment.',
         paragraphs: [
-          'Downstream PR chunks in any repository unblock as soon as the upstream pull request merges to main. This milestone lets follow-up code compile against merged types without waiting for cluster rollout.',
+          'Downstream PR chunks in any repository unblock as soon as the upstream pull request merges to `main`. This milestone lets follow-up code compile against merged types without waiting for cluster rollout.',
           'Action chunks wait until Flux CD reconciles the new container image and the upstream chunk completes. Insert an action chunk between an engine PR and a configuration PR when configuration requires live runtime deployment first.',
         ],
         bullets: [
@@ -220,7 +235,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         title: 'Declarative Atlas Schema Migrations',
         lead: 'Database tables evolve strictly through declarative schema files rather than runtime DDL.',
         paragraphs: [
-          'Each service owns its tables in schema.sql and never queries another service table directly. Atlas compares the desired schema against the migration history and generates versioned SQL files.',
+          'Each service owns its tables in `schema.sql` and never queries another service table directly. Atlas compares the desired schema against the migration history and generates versioned SQL files.',
           'Local verification blocks imperative DDL statements inside application code or startup hooks.',
         ],
         codeSnippets: [
@@ -237,10 +252,10 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'GitHub Actions verifies every pull request before GitOps deploys the new image.',
         paragraphs: [
           'GitHub Actions runs Bazel build and test targets with remote build caching. Cached test outputs keep feedback fast across Go, Rust, and TypeScript packages.',
-          'When all required checks and roborev pass, the repository merges the pull request automatically. A push webhook notifies Flux CD, which pulls the new container digest and rolls out updated pods.',
+          'When all required checks and `roborev` pass, the repository merges the pull request automatically. A push webhook notifies Flux CD, which pulls the new container digest and rolls out updated pods.',
         ],
         steps: [
-          'Run ./scripts/verify.sh --staged locally before pushing.',
+          'Run `./scripts/verify.sh --staged` locally before pushing.',
           'Verify all required GitHub Actions checks pass on the pull request.',
           'Let Flux CD reconcile cluster manifests automatically after merge.',
         ],
@@ -346,9 +361,14 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         title: 'Reciprocal Rank Fusion & Power-Law Recency',
         lead: 'The semantic memory service combines vector similarity and full-text search into one ranked result list.',
         paragraphs: [
-          'During recall, the semantic memory service runs a dense pgvector similarity search and a PostgreSQL full-text search in parallel. Reciprocal Rank Fusion merges both rankings without requiring manual score calibration.',
+          'During recall, the semantic memory service runs a dense `pgvector` similarity search and a PostgreSQL full-text search in parallel. Reciprocal Rank Fusion merges both rankings without requiring manual score calibration.',
           'Non-destructive power-law recency weighting boosts recent memories while keeping older high-relevance facts retrievable. The engine never deletes historical facts during ranking.',
         ],
+        diagram: {
+          id: 'cognitive-memory',
+          caption:
+            'Hybrid Reciprocal Rank Fusion recall combining `pgvector` similarity, full-text search, reinforcement, and clique dreaming.',
+        },
         bullets: [
           'Combine dense vector search with lexical full-text search via Reciprocal Rank Fusion.',
           'Apply power-law recency weighting so fresh context ranks higher without erasing old facts.',
