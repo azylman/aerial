@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
@@ -221,22 +223,20 @@ func TestUnifiedProcessPool_SingleflightPrewarming(t *testing.T) {
 	})
 	pool := NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: []string{"kiosk"}, DefaultModel: "gemini-2.5-pro", MaxIdle: 24 * time.Hour}, mock)
 	defer pool.Close()
-	if err := pool.Initialize(context.Background()); err != nil {
-		t.Fatalf("failed to initialize pool: %v", err)
-	}
+	require.NoError(t, pool.Initialize(context.Background()), "failed to initialize pool")
 	d1, err1 := pool.GetOrCreate(context.Background(), "kiosk", "")
 	d2, err2 := pool.GetOrCreate(context.Background(), "kiosk", "")
-	if err1 != nil || err2 != nil || d1 != d2 || spawnCount.Load() != 1 {
-		t.Fatalf("kiosk get failed: d1=%p d2=%p err1=%v err2=%v count=%d", d1, d2, err1, err2, spawnCount.Load())
-	}
+	require.NoError(t, err1, "kiosk get failed")
+	require.NoError(t, err2, "kiosk get failed")
+	require.Same(t, d1, d2, "kiosk get failed: d1=%p d2=%p", d1, d2)
+	require.Equal(t, int32(1), spawnCount.Load(), "kiosk spawn count")
 }
 
 func TestUnifiedProcessPool_Defaults(t *testing.T) {
 	pool := NewUnifiedProcessPool(PoolConfig{}, nil)
 	defer pool.Close()
-	if pool.spawner == nil || pool.cfg.MaxIdle != 15*time.Minute {
-		t.Errorf("unexpected defaults: spawner=%v MaxIdle=%v", pool.spawner, pool.cfg.MaxIdle)
-	}
+	assert.NotNil(t, pool.spawner, "unexpected default spawner")
+	assert.Equal(t, 15*time.Minute, pool.cfg.MaxIdle, "unexpected default MaxIdle")
 }
 
 type modelResolutionCase struct {
@@ -248,20 +248,17 @@ type modelResolutionCase struct {
 func assertDaemonSpawnCfg(t *testing.T, pool *UnifiedProcessPool, mock *MockSpawner, wantModel, wantEngine, wantBin string, step string) {
 	t.Helper()
 	daemon, err := pool.GetOrCreate(context.Background(), "target-1", "")
-	if err != nil || daemon == nil {
-		t.Fatalf("[%s] unexpected GetOrCreate result: daemon=%v err=%v", step, daemon, err)
-	}
+	require.NoError(t, err, "[%s] unexpected GetOrCreate result", step)
+	require.NotNil(t, daemon, "[%s] unexpected GetOrCreate result", step)
 	mock.mu.Lock()
 	spawnCfg := mock.lastSpawnCfg
 	mock.mu.Unlock()
-	if spawnCfg.Model != wantModel {
-		t.Fatalf("[%s] expected model %s, got %s", step, wantModel, spawnCfg.Model)
+	require.Equal(t, wantModel, spawnCfg.Model, "[%s] model", step)
+	if wantEngine != "" {
+		require.Equal(t, wantEngine, spawnCfg.Engine, "[%s] engine", step)
 	}
-	if wantEngine != "" && spawnCfg.Engine != wantEngine {
-		t.Fatalf("[%s] expected engine %s, got %s", step, wantEngine, spawnCfg.Engine)
-	}
-	if wantBin != "" && spawnCfg.ClaudeBin != wantBin {
-		t.Fatalf("[%s] expected bin %s, got %s", step, wantBin, spawnCfg.ClaudeBin)
+	if wantBin != "" {
+		require.Equal(t, wantBin, spawnCfg.ClaudeBin, "[%s] bin", step)
 	}
 }
 
@@ -276,11 +273,9 @@ func runModelResolutionCase(t *testing.T, tc modelResolutionCase) {
 	mock := NewMockSpawner()
 	pool := NewUnifiedProcessPool(PoolConfig{Model: tc.model, DefaultModel: tc.defaultModel, Engine: tc.engine}, mock)
 	defer pool.Close()
-	if got := pool.cfg.Model; got != tc.wantModel {
-		t.Fatalf("expected pool model %q, got %q", tc.wantModel, got)
-	}
-	if tc.wantEngine != "" && pool.cfg.Engine != tc.wantEngine {
-		t.Fatalf("expected pool engine %q, got %q", tc.wantEngine, pool.cfg.Engine)
+	require.Equal(t, tc.wantModel, pool.cfg.Model, "pool model")
+	if tc.wantEngine != "" {
+		require.Equal(t, tc.wantEngine, pool.cfg.Engine, "pool engine")
 	}
 	if tc.checkDaemon {
 		assertDaemonSpawnCfg(t, pool, mock, tc.wantModel, tc.wantEngine, "", "initial")
@@ -293,14 +288,12 @@ func runModelResolutionCase(t *testing.T, tc modelResolutionCase) {
 	}
 	pool.MarkDirty()
 	waitPoolBackground(pool)
-	if got := pool.cfg.Model; got != tc.wantUpdatedModel {
-		t.Fatalf("expected updated pool model %q, got %q", tc.wantUpdatedModel, got)
+	require.Equal(t, tc.wantUpdatedModel, pool.cfg.Model, "updated pool model")
+	if tc.wantUpdatedEngine != "" {
+		require.Equal(t, tc.wantUpdatedEngine, pool.cfg.Engine, "updated pool engine")
 	}
-	if tc.wantUpdatedEngine != "" && pool.cfg.Engine != tc.wantUpdatedEngine {
-		t.Fatalf("expected updated pool engine %q, got %q", tc.wantUpdatedEngine, pool.cfg.Engine)
-	}
-	if tc.wantUpdatedClaudeBin != "" && pool.cfg.ClaudeBin != tc.wantUpdatedClaudeBin {
-		t.Fatalf("expected updated claude bin %q, got %q", tc.wantUpdatedClaudeBin, pool.cfg.ClaudeBin)
+	if tc.wantUpdatedClaudeBin != "" {
+		require.Equal(t, tc.wantUpdatedClaudeBin, pool.cfg.ClaudeBin, "updated claude bin")
 	}
 	if tc.checkDaemon {
 		assertDaemonSpawnCfg(t, pool, mock, tc.wantUpdatedModel, tc.wantUpdatedEngine, tc.wantUpdatedClaudeBin, "updated")
@@ -326,9 +319,7 @@ func TestUnifiedProcessPool_ModelResolution(t *testing.T) {
 func TestUnifiedProcessPool_GetOrCreateAndReuse(t *testing.T) {
 	t.Parallel()
 	var nilPool *UnifiedProcessPool
-	if err := nilPool.Close(); err != nil {
-		t.Errorf("expected nil error from nilPool.Close()")
-	}
+	assert.NoError(t, nilPool.Close(), "expected nil error from nilPool.Close()")
 
 	var reuseSpawnCount atomic.Int32
 	reuseMock := newPipeMockSpawner(pipeMockSpawnerOpts{
@@ -340,20 +331,16 @@ func TestUnifiedProcessPool_GetOrCreateAndReuse(t *testing.T) {
 
 	ctx := context.Background()
 	d1, err := reusePool.GetOrCreate(ctx, "thread-1", "")
-	if err != nil {
-		t.Fatalf("first GetOrCreate failed: %v", err)
-	}
+	require.NoError(t, err, "first GetOrCreate failed")
 	d2, err := reusePool.GetOrCreate(ctx, "thread-1", "")
-	if err != nil || d1 != d2 || reuseSpawnCount.Load() != 1 {
-		t.Fatalf("reuse failed: d1=%p d2=%p count=%d", d1, d2, reuseSpawnCount.Load())
-	}
-	if err = d1.Close(); err != nil {
-		t.Fatalf("failed closing d1: %v", err)
-	}
+	require.NoError(t, err, "reuse failed")
+	require.Same(t, d1, d2, "reuse failed: d1=%p d2=%p", d1, d2)
+	require.Equal(t, int32(1), reuseSpawnCount.Load(), "reuse spawn count")
+	require.NoError(t, d1.Close(), "failed closing d1")
 	d3, err := reusePool.GetOrCreate(ctx, "thread-1", "")
-	if err != nil || d3 == d1 || reuseSpawnCount.Load() != 2 {
-		t.Fatalf("replacement failed: d1=%p d3=%p count=%d", d1, d3, reuseSpawnCount.Load())
-	}
+	require.NoError(t, err, "replacement failed")
+	require.NotSame(t, d1, d3, "replacement failed: d1=%p d3=%p", d1, d3)
+	require.Equal(t, int32(2), reuseSpawnCount.Load(), "replacement spawn count")
 
 	var multiSpawnCount atomic.Int32
 	multiMock := newPipeMockSpawner(pipeMockSpawnerOpts{
@@ -364,9 +351,10 @@ func TestUnifiedProcessPool_GetOrCreateAndReuse(t *testing.T) {
 
 	dAlpha, errAlpha := multiPool.GetOrCreate(ctx, "thread-alpha", "")
 	dVoice, errVoice := multiPool.GetOrCreate(ctx, "device-voice", "")
-	if errAlpha != nil || errVoice != nil || dAlpha == dVoice || multiSpawnCount.Load() != 2 {
-		t.Errorf("multiple targets failed: count=%d", multiSpawnCount.Load())
-	}
+	assert.NoError(t, errAlpha, "multiple targets failed")
+	assert.NoError(t, errVoice, "multiple targets failed")
+	assert.NotSame(t, dAlpha, dVoice, "multiple targets failed")
+	assert.Equal(t, int32(2), multiSpawnCount.Load(), "multiple targets spawn count")
 }
 
 func TestUnifiedProcessPool_SpawnCloseAndPrewarmErrors(t *testing.T) {
@@ -378,26 +366,21 @@ func TestUnifiedProcessPool_SpawnCloseAndPrewarmErrors(t *testing.T) {
 	}
 	spawnFailPool := NewUnifiedProcessPool(PoolConfig{}, spawnFailMock)
 	defer spawnFailPool.Close()
-	if _, err := spawnFailPool.GetOrCreate(context.Background(), "failed-target", ""); err == nil || !strings.Contains(err.Error(), "failed to start daemon") {
-		t.Errorf("expected failed to start daemon error, got %v", err)
-	}
+	_, err := spawnFailPool.GetOrCreate(context.Background(), "failed-target", "")
+	assert.ErrorContains(t, err, "failed to start daemon")
 
 	closedPool := NewUnifiedProcessPool(PoolConfig{}, newPipeMockSpawner(pipeMockSpawnerOpts{}))
-	if err := closedPool.Close(); err != nil || closedPool.Initialize(context.Background()) == nil {
-		t.Fatalf("expected close success and Initialize error on closed pool")
-	}
-	if _, err := closedPool.GetOrCreate(context.Background(), "any", ""); err == nil {
-		t.Error("expected error calling GetOrCreate on closed pool")
-	}
+	require.NoError(t, closedPool.Close(), "expected close success")
+	require.Error(t, closedPool.Initialize(context.Background()), "expected Initialize error on closed pool")
+	_, err = closedPool.GetOrCreate(context.Background(), "any", "")
+	assert.Error(t, err, "expected error calling GetOrCreate on closed pool")
 
 	closeErrPool := NewUnifiedProcessPool(PoolConfig{}, newPipeMockSpawner(pipeMockSpawnerOpts{pid: 600, killErr: errors.New("kill failed")}))
-	if _, err := closeErrPool.GetOrCreate(context.Background(), "error-target", ""); err != nil {
-		t.Fatalf("failed GetOrCreate: %v", err)
-	}
+	_, err = closeErrPool.GetOrCreate(context.Background(), "error-target", "")
+	require.NoError(t, err, "failed GetOrCreate")
 	err1 := closeErrPool.Close()
-	if err1 == nil || !strings.Contains(err1.Error(), "errors closing pool daemons") || closeErrPool.Close().Error() != err1.Error() {
-		t.Fatalf("expected idempotent close error, got %v", err1)
-	}
+	require.ErrorContains(t, err1, "errors closing pool daemons")
+	require.EqualError(t, closeErrPool.Close(), err1.Error(), "expected idempotent close error")
 
 	prewarmFailMock := &MockDaemonSpawner{
 		SpawnFn: func(ctx context.Context, cfg DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
@@ -406,9 +389,7 @@ func TestUnifiedProcessPool_SpawnCloseAndPrewarmErrors(t *testing.T) {
 	}
 	prewarmPool := NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: []string{"bad-prewarm"}}, prewarmFailMock)
 	defer prewarmPool.Close()
-	if err := prewarmPool.Initialize(context.Background()); err != nil {
-		t.Fatalf("unexpected Initialize error: %v", err)
-	}
+	require.NoError(t, prewarmPool.Initialize(context.Background()), "unexpected Initialize error")
 }
 
 func TestUnifiedProcessPool_CloseDuringSpawn(t *testing.T) {
@@ -430,9 +411,7 @@ func TestUnifiedProcessPool_CloseDuringSpawn(t *testing.T) {
 	<-spawnStarted
 	_ = pool.Close()
 	close(allowSpawn)
-	if err := <-errChan; err == nil || !strings.Contains(err.Error(), "process pool is closed") {
-		t.Fatalf("expected process pool closed error, got %v", err)
-	}
+	require.ErrorContains(t, <-errChan, "process pool is closed")
 }
 
 func TestUnifiedProcessPool_Initialize_Sequential(t *testing.T) {
@@ -453,14 +432,11 @@ func TestUnifiedProcessPool_Initialize_Sequential(t *testing.T) {
 	})
 	pool := NewUnifiedProcessPool(PoolConfig{PrewarmedTargets: []string{"seq-target-1", "seq-target-2", "seq-target-3"}}, mock)
 	defer pool.Close()
-	if err := pool.Initialize(context.Background()); err != nil {
-		t.Fatalf("unexpected Initialize error: %v", err)
-	}
+	require.NoError(t, pool.Initialize(context.Background()), "unexpected Initialize error")
 	mu.Lock()
 	defer mu.Unlock()
-	if maxConcurrentSpawns != 1 || len(order) != 3 || order[0] != "seq-target-1" || order[1] != "seq-target-2" || order[2] != "seq-target-3" {
-		t.Errorf("sequential initialization check failed: max=%d, order=%v", maxConcurrentSpawns, order)
-	}
+	assert.Equal(t, 1, maxConcurrentSpawns, "sequential initialization max concurrent spawns")
+	assert.Equal(t, []string{"seq-target-1", "seq-target-2", "seq-target-3"}, order, "sequential initialization order")
 }
 
 func TestUnifiedProcessPool_Initialize_ContextCancellation(t *testing.T) {
@@ -470,9 +446,7 @@ func TestUnifiedProcessPool_Initialize_ContextCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := pool.Initialize(ctx); !errors.Is(err, context.Canceled) {
-		t.Errorf("expected context.Canceled error, got %v", err)
-	}
+	assert.ErrorIs(t, pool.Initialize(ctx), context.Canceled)
 }
 
 func createTranscriptFixture(tmpDir, sessID string, steps, turns int, bBytes, dbBytes int64) {
@@ -561,11 +535,9 @@ func TestUnifiedProcessPool_ShouldRotate(t *testing.T) {
 			defer pool.Close()
 
 			gotRotate, gotReason := pool.ShouldRotate(tt.daemon)
-			if gotRotate != tt.wantRotate {
-				t.Fatalf("ShouldRotate() got %v, want %v (reason: %q)", gotRotate, tt.wantRotate, gotReason)
-			}
-			if tt.wantReasonSubstr != "" && !strings.Contains(gotReason, tt.wantReasonSubstr) {
-				t.Errorf("ShouldRotate() reason %q does not contain %q", gotReason, tt.wantReasonSubstr)
+			require.Equal(t, tt.wantRotate, gotRotate, "ShouldRotate() (reason: %q)", gotReason)
+			if tt.wantReasonSubstr != "" {
+				assert.Contains(t, gotReason, tt.wantReasonSubstr, "ShouldRotate() reason")
 			}
 		})
 	}
@@ -576,9 +548,7 @@ func TestUnifiedProcessPool_SetSessionManager(t *testing.T) {
 	defer pool.Close()
 	sm := session.New(t.TempDir(), t.TempDir())
 	pool.SetSessionManager(sm)
-	if pool.cfg.SessionManager != sm {
-		t.Fatalf("expected session manager to be updated")
-	}
+	require.Same(t, sm, pool.cfg.SessionManager, "expected session manager to be updated")
 	var nilPool *UnifiedProcessPool
 	nilPool.SetSessionManager(sm)
 }
@@ -595,12 +565,8 @@ func TestUnifiedProcessPool_WatchdogRescue(t *testing.T) {
 	defer pool.Close()
 
 	res, err := pool.ExecuteEphemeral(context.Background(), "target:watchdog", "stalled prompt")
-	if err != nil {
-		t.Fatalf("ExecuteEphemeral failed: %v", err)
-	}
-	if want := "Rescued turn from pool watchdog"; res != want {
-		t.Fatalf("got %q, want %q", res, want)
-	}
+	require.NoError(t, err, "ExecuteEphemeral failed")
+	require.Equal(t, "Rescued turn from pool watchdog", res)
 }
 
 func TestUnifiedProcessPool_GetOrCreate_PreflightRotationAndGuardrails(t *testing.T) {
@@ -619,21 +585,16 @@ func TestUnifiedProcessPool_GetOrCreate_PreflightRotationAndGuardrails(t *testin
 
 	ctx := context.Background()
 	d1, err := pool.GetOrCreate(ctx, "target-1", "")
-	if err != nil {
-		t.Fatalf("failed creating initial daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating initial daemon")
 	d1.mu.Lock()
 	d1.turnCount = DefaultMaxSessionTurns
 	d1.mu.Unlock()
 
 	d2, err := pool.GetOrCreate(ctx, "target-1", "")
-	if err != nil || d2 == d1 {
-		t.Fatalf("expected new daemon after pre-flight rotation, got d2=%v err=%v", d2, err)
-	}
+	require.NoError(t, err, "expected new daemon after pre-flight rotation")
+	require.NotSame(t, d1, d2, "expected new daemon after pre-flight rotation")
 	waitPoolBackground(pool)
-	if d1.State() != StateClosed {
-		t.Fatalf("expected old daemon to be closed, got %v", d1.State())
-	}
+	require.Equal(t, StateClosed, d1.State(), "expected old daemon to be closed")
 
 	guardTests := []struct {
 		name            string
@@ -654,9 +615,8 @@ func TestUnifiedProcessPool_GetOrCreate_PreflightRotationAndGuardrails(t *testin
 		t.Run(gt.name, func(t *testing.T) {
 			createTranscriptFixture(tmpDir, gt.sessID, gt.transcriptSteps, gt.transcriptTurns, gt.transcriptBytes, gt.sessionDBBytes)
 			d, err := pool.GetOrCreate(ctx, gt.target, gt.sessID)
-			if err != nil || d.SessionID() != gt.sessID {
-				t.Fatalf("failed GetOrCreate for oversized session %q: sess=%q err=%v", gt.name, d.SessionID(), err)
-			}
+			require.NoError(t, err, "failed GetOrCreate for oversized session %q", gt.name)
+			require.Equal(t, gt.sessID, d.SessionID(), "failed GetOrCreate for oversized session %q", gt.name)
 		})
 	}
 }
@@ -666,27 +626,22 @@ func TestUnifiedProcessPool_RotateDaemon(t *testing.T) {
 	defer pool.Close()
 	ctx := context.Background()
 	d1, err := pool.GetOrCreate(ctx, "target-session", "")
-	if err != nil {
-		t.Fatalf("failed creating daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating daemon")
 	d1.mu.Lock()
 	d1.turnCount, d1.stepCount = DefaultMaxSessionTurns, 185
 	d1.mu.Unlock()
 
 	d2, err := pool.RotateDaemon(ctx, "target-session", "compacted conversation history summary")
-	if err != nil || d2 == d1 || d1.State() != StateClosed || d2.TurnCount() != 0 {
-		t.Fatalf("rotate failed: d1=%v d2=%v err=%v", d1.State(), d2, err)
-	}
+	require.NoError(t, err, "rotate failed")
+	require.NotSame(t, d1, d2, "rotate failed")
+	require.Equal(t, StateClosed, d1.State(), "rotate failed: d1 state")
+	require.Zero(t, d2.TurnCount(), "rotate failed: d2 turn count")
 	d3, err := pool.RotateDaemon(ctx, "non-existent-target", "")
-	if err != nil || d3 == nil {
-		t.Fatalf("failed rotating non-existent target: d3=%v err=%v", d3, err)
-	}
-	if err := pool.Close(); err != nil {
-		t.Fatalf("failed closing pool: %v", err)
-	}
-	if _, errClosed := pool.RotateDaemon(ctx, "target-session", ""); errClosed == nil || !strings.Contains(errClosed.Error(), "process pool is closed") {
-		t.Errorf("expected error on closed pool rotation, got %v", errClosed)
-	}
+	require.NoError(t, err, "failed rotating non-existent target")
+	require.NotNil(t, d3, "failed rotating non-existent target")
+	require.NoError(t, pool.Close(), "failed closing pool")
+	_, errClosed := pool.RotateDaemon(ctx, "target-session", "")
+	assert.ErrorContains(t, errClosed, "process pool is closed", "expected error on closed pool rotation")
 }
 
 func TestUnifiedProcessPool_RotateDaemon_Errors(t *testing.T) {
@@ -696,46 +651,36 @@ func TestUnifiedProcessPool_RotateDaemon_Errors(t *testing.T) {
 	defer pool.Close()
 	ctx := context.Background()
 	d1, err := pool.GetOrCreate(ctx, "kill-err-target", "")
-	if err != nil {
-		t.Fatalf("failed creating initial daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating initial daemon")
 	d2, err := pool.RotateDaemon(ctx, "kill-err-target", "")
-	if err != nil || d2 == d1 {
-		t.Fatalf("expected RotateDaemon to succeed: err=%v", err)
-	}
+	require.NoError(t, err, "expected RotateDaemon to succeed")
+	require.NotSame(t, d1, d2, "expected RotateDaemon to return a new daemon")
 	failSpawn.Store(true)
-	if _, errFail := pool.RotateDaemon(ctx, "fail-spawn-target", ""); errFail == nil || !strings.Contains(errFail.Error(), "failed creating rotated daemon") {
-		t.Errorf("expected failed creating rotated daemon error, got %v", errFail)
-	}
+	_, errFail := pool.RotateDaemon(ctx, "fail-spawn-target", "")
+	assert.ErrorContains(t, errFail, "failed creating rotated daemon")
 }
 
 func TestUnifiedProcessPool_GetAndMarkDirty(t *testing.T) {
 	var nilPool *UnifiedProcessPool
-	if d, ok := nilPool.Get("kiosk"); ok || d != nil {
-		t.Errorf("expected false/nil from nil UnifiedProcessPool")
-	}
+	nilD, nilOK := nilPool.Get("kiosk")
+	assert.False(t, nilOK, "expected false from nil UnifiedProcessPool")
+	assert.Nil(t, nilD, "expected nil from nil UnifiedProcessPool")
 	nilPool.MarkDirty()
 
 	pool := NewUnifiedProcessPool(PoolConfig{}, newPipeMockSpawner(pipeMockSpawnerOpts{pid: 99, initSessID: "00000000-0000-0000-0000-000000000099"}))
 	defer pool.Close()
-	if _, ok := pool.Get("kiosk"); ok {
-		t.Errorf("expected false for unspawned target")
-	}
+	_, ok := pool.Get("kiosk")
+	assert.False(t, ok, "expected false for unspawned target")
 	d, err := pool.GetOrCreate(context.Background(), "kiosk", "")
-	if err != nil {
-		t.Fatalf("failed creating daemon: %v", err)
-	}
-	if got, ok := pool.Get("kiosk"); !ok || got != d {
-		t.Errorf("expected pool.Get to return daemon %p, got %p, ok=%v", d, got, ok)
-	}
+	require.NoError(t, err, "failed creating daemon")
+	got, ok := pool.Get("kiosk")
+	assert.True(t, ok, "expected pool.Get to find daemon")
+	assert.Same(t, d, got, "expected pool.Get to return daemon")
 	pool.MarkDirty()
-	if !d.IsDirty() {
-		t.Errorf("expected daemon dirty after pool.MarkDirty()")
-	}
+	assert.True(t, d.IsDirty(), "expected daemon dirty after pool.MarkDirty()")
 	_ = d.Close()
-	if _, ok := pool.Get("kiosk"); ok {
-		t.Errorf("expected false for closed daemon")
-	}
+	_, ok = pool.Get("kiosk")
+	assert.False(t, ok, "expected false for closed daemon")
 }
 
 func TestUnifiedProcessPool_TargetModelsIgnored(t *testing.T) {
@@ -750,9 +695,9 @@ func TestUnifiedProcessPool_TargetModelsIgnored(t *testing.T) {
 	}, mock)
 	defer pool.Close()
 	daemon, err := pool.GetOrCreate(context.Background(), "legacy-target", "")
-	if err != nil || daemon == nil || capturedModel != "primary-model" {
-		t.Fatalf("unexpected TargetModelsIgnored: err=%v model=%q", err, capturedModel)
-	}
+	require.NoError(t, err, "unexpected TargetModelsIgnored")
+	require.NotNil(t, daemon, "unexpected TargetModelsIgnored")
+	require.Equal(t, "primary-model", capturedModel, "unexpected TargetModelsIgnored")
 }
 
 type executeEphemeralCase struct {
@@ -806,20 +751,17 @@ func runExecuteEphemeralCase(t *testing.T, tt executeEphemeralCase) {
 
 	res, err := pool.ExecuteEphemeral(ctx, tt.targetKey, tt.prompt)
 	if tt.wantErr {
-		if err == nil {
-			t.Fatalf("expected error, got nil")
+		require.Error(t, err, "expected error, got nil")
+		if tt.wantErrIs != nil {
+			assert.ErrorIs(t, err, tt.wantErrIs)
 		}
-		if tt.wantErrIs != nil && !errors.Is(err, tt.wantErrIs) {
-			t.Errorf("expected error %v, got %v", tt.wantErrIs, err)
-		}
-		if tt.wantErrSub != "" && !strings.Contains(err.Error(), tt.wantErrSub) {
-			t.Errorf("expected error containing %q, got %v", tt.wantErrSub, err)
+		if tt.wantErrSub != "" {
+			assert.ErrorContains(t, err, tt.wantErrSub)
 		}
 		return
 	}
-	if err != nil || res != tt.wantRes {
-		t.Fatalf("unexpected ExecuteEphemeral: res=%q want=%q err=%v", res, tt.wantRes, err)
-	}
+	require.NoError(t, err, "unexpected ExecuteEphemeral")
+	require.Equal(t, tt.wantRes, res, "unexpected ExecuteEphemeral")
 }
 
 func TestUnifiedProcessPool_ExecuteEphemeral(t *testing.T) {
@@ -847,13 +789,12 @@ func TestUnifiedProcessPool_EphemeralLLMFunc(t *testing.T) {
 	pool := NewUnifiedProcessPool(PoolConfig{}, mock)
 	defer pool.Close()
 	llm := pool.EphemeralLLMFunc("target:classifier")
-	if res, err := llm(context.Background(), "any-model", "test prompt"); err != nil || res != "llm func reply" {
-		t.Fatalf("EphemeralLLMFunc failed: res=%q, err=%v", res, err)
-	}
+	res, err := llm(context.Background(), "any-model", "test prompt")
+	require.NoError(t, err, "EphemeralLLMFunc failed")
+	require.Equal(t, "llm func reply", res, "EphemeralLLMFunc failed")
 	var nilPool *UnifiedProcessPool
-	if _, err := nilPool.EphemeralLLMFunc("target")(context.Background(), "model", "prompt"); err == nil {
-		t.Fatalf("expected error from nil pool EphemeralLLMFunc")
-	}
+	_, err = nilPool.EphemeralLLMFunc("target")(context.Background(), "model", "prompt")
+	require.Error(t, err, "expected error from nil pool EphemeralLLMFunc")
 }
 
 type geminiHomeDirCase struct {
@@ -870,9 +811,7 @@ func prepareGeminiHomeTarget(t *testing.T, tc geminiHomeDirCase) string {
 	tmpDir := t.TempDir()
 	if tc.createBlocker {
 		targetHome := filepath.Join(tmpDir, "blocker-file")
-		if err := os.WriteFile(targetHome, []byte("blocker"), 0o644); err != nil {
-			t.Fatalf("failed to create blocker file: %v", err)
-		}
+		require.NoError(t, os.WriteFile(targetHome, []byte("blocker"), 0o644), "failed to create blocker file")
 		return targetHome
 	}
 	if tc.wantEnvSanitized {
@@ -883,17 +822,14 @@ func prepareGeminiHomeTarget(t *testing.T, tc geminiHomeDirCase) string {
 
 func assertGeminiHomeEnvSanitized(t *testing.T, targetHome string, capturedEnv []string, daemon *StreamingDaemon) {
 	t.Helper()
-	if info, statErr := os.Stat(filepath.Join(targetHome, ".gemini")); statErr != nil || !info.IsDir() {
-		t.Fatalf("expected .gemini to exist as directory")
-	}
+	require.DirExists(t, filepath.Join(targetHome, ".gemini"), "expected .gemini to exist as directory")
 	envStr := strings.Join(capturedEnv, "\n")
 	expectedTurnEnv := filepath.Join(targetHome, ".gemini", "turn_env", "kiosk.sh")
-	if !strings.Contains(envStr, "HOME="+targetHome) || !strings.Contains(envStr, "GEMINI_CLI_HOME="+targetHome) || !strings.Contains(envStr, "TZ=America/Los_Angeles") || !strings.Contains(envStr, "BASH_ENV="+expectedTurnEnv) {
-		t.Errorf("expected HOME, GEMINI_CLI_HOME, TZ, BASH_ENV in daemon env, got %s", envStr)
-	}
-	if daemon.cfg.TurnEnvFile != expectedTurnEnv {
-		t.Errorf("expected TurnEnvFile %q, got %q", expectedTurnEnv, daemon.cfg.TurnEnvFile)
-	}
+	assert.Contains(t, envStr, "HOME="+targetHome, "expected HOME in daemon env")
+	assert.Contains(t, envStr, "GEMINI_CLI_HOME="+targetHome, "expected GEMINI_CLI_HOME in daemon env")
+	assert.Contains(t, envStr, "TZ=America/Los_Angeles", "expected TZ in daemon env")
+	assert.Contains(t, envStr, "BASH_ENV="+expectedTurnEnv, "expected BASH_ENV in daemon env")
+	assert.Equal(t, expectedTurnEnv, daemon.cfg.TurnEnvFile, "TurnEnvFile")
 }
 
 func runGeminiHomeDirCase(t *testing.T, tc geminiHomeDirCase) {
@@ -913,14 +849,11 @@ func runGeminiHomeDirCase(t *testing.T, tc geminiHomeDirCase) {
 
 	daemon, err := pool.GetOrCreate(context.Background(), "kiosk", "")
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub)
 		return
 	}
-	if err != nil || daemon == nil {
-		t.Fatalf("unexpected GetOrCreate error: %v", err)
-	}
+	require.NoError(t, err, "unexpected GetOrCreate error")
+	require.NotNil(t, daemon, "unexpected GetOrCreate daemon")
 	if tc.wantEnvSanitized {
 		assertGeminiHomeEnvSanitized(t, targetHome, capturedEnv, daemon)
 	}
@@ -928,9 +861,7 @@ func runGeminiHomeDirCase(t *testing.T, tc geminiHomeDirCase) {
 	if tc.wantSATokenEnv {
 		wantTokenPath = filepath.Join(targetHome, ".gemini", "turn_env", "sa-token")
 	}
-	if got := envValue(capturedEnv, "AERIAL_SA_TOKEN_PATH"); got != wantTokenPath {
-		t.Errorf("AERIAL_SA_TOKEN_PATH = %q, want %q", got, wantTokenPath)
-	}
+	assert.Equal(t, wantTokenPath, envValue(capturedEnv, "AERIAL_SA_TOKEN_PATH"), "AERIAL_SA_TOKEN_PATH")
 }
 
 func TestUnifiedProcessPool_GeminiHomeDirInjection(t *testing.T) {
@@ -955,15 +886,13 @@ func TestUnifiedProcessPool_CloseConcurrentMultipleDaemons(t *testing.T) {
 	d1, err1 := pool.GetOrCreate(ctx, "target-a", "")
 	d2, err2 := pool.GetOrCreate(ctx, "target-b", "")
 	d3, err3 := pool.GetOrCreate(ctx, "target-c", "")
-	if err1 != nil || err2 != nil || err3 != nil {
-		t.Fatalf("failed creating daemons: %v, %v, %v", err1, err2, err3)
-	}
-	if err := pool.Close(); err != nil {
-		t.Fatalf("unexpected pool.Close() error: %v", err)
-	}
-	if d1.State() != StateClosed || d2.State() != StateClosed || d3.State() != StateClosed {
-		t.Errorf("expected all daemons to be closed, got d1=%v, d2=%v, d3=%v", d1.State(), d2.State(), d3.State())
-	}
+	require.NoError(t, err1, "failed creating daemons")
+	require.NoError(t, err2, "failed creating daemons")
+	require.NoError(t, err3, "failed creating daemons")
+	require.NoError(t, pool.Close(), "unexpected pool.Close() error")
+	assert.Equal(t, StateClosed, d1.State(), "expected d1 closed")
+	assert.Equal(t, StateClosed, d2.State(), "expected d2 closed")
+	assert.Equal(t, StateClosed, d3.State(), "expected d3 closed")
 }
 
 func TestUnifiedProcessPool_ConfigThreading(t *testing.T) {
@@ -992,15 +921,10 @@ func TestUnifiedProcessPool_ConfigThreading(t *testing.T) {
 			}, mock)
 			defer pool.Close()
 			d, err := pool.GetOrCreate(context.Background(), "t1", "")
-			if err != nil || d == nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if captured.Stack != tc.wantStack {
-				t.Errorf("captured.Stack = %q, want %q", captured.Stack, tc.wantStack)
-			}
-			if captured.Logger != tc.wantLogger {
-				t.Errorf("captured.Logger = %v, want %v", captured.Logger, tc.wantLogger)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.NotNil(t, d, "unexpected nil daemon")
+			assert.Equal(t, tc.wantStack, captured.Stack, "captured.Stack")
+			assert.Same(t, tc.wantLogger, captured.Logger, "captured.Logger")
 		})
 	}
 }
@@ -1032,27 +956,27 @@ func setupDirtyEvictionInitialDaemon(ctx context.Context, pool *UnifiedProcessPo
 func assertDirtyEvictionExpectations(t *testing.T, pool *UnifiedProcessPool, initialDaemon *StreamingDaemon, tc dirtyEvictionCase, spawnCount *atomic.Int32) {
 	t.Helper()
 	if initialDaemon != nil {
-		if tc.expectClosed && initialDaemon.State() != StateClosed {
-			t.Errorf("expected initial daemon closed, got %v", initialDaemon.State())
-		}
-		if !tc.expectClosed && initialDaemon.State() == StateClosed {
-			t.Errorf("expected initial daemon NOT closed")
+		if tc.expectClosed {
+			assert.Equal(t, StateClosed, initialDaemon.State(), "expected initial daemon closed")
+		} else {
+			assert.NotEqual(t, StateClosed, initialDaemon.State(), "expected initial daemon NOT closed")
 		}
 	}
 	if tc.expectEvicted {
-		if _, ok := pool.Get(tc.initialKey); ok {
-			t.Errorf("expected %q evicted", tc.initialKey)
-		}
+		_, ok := pool.Get(tc.initialKey)
+		assert.False(t, ok, "expected %q evicted", tc.initialKey)
 	}
 	if tc.expectRewarmed {
 		for _, target := range tc.prewarmed {
-			if d, ok := pool.Get(target); !ok || d == nil || d == initialDaemon || d.State() == StateClosed {
-				t.Errorf("expected prewarmed %q ready", target)
+			d, ok := pool.Get(target)
+			if assert.True(t, ok, "expected prewarmed %q ready", target) && assert.NotNil(t, d, "expected prewarmed %q ready", target) {
+				assert.NotSame(t, initialDaemon, d, "expected prewarmed %q replaced", target)
+				assert.NotEqual(t, StateClosed, d.State(), "expected prewarmed %q ready", target)
 			}
 		}
 	}
-	if tc.expectSpawns > 0 && int(spawnCount.Load()) != tc.expectSpawns {
-		t.Errorf("expected %d total spawns, got %d", tc.expectSpawns, spawnCount.Load())
+	if tc.expectSpawns > 0 {
+		assert.Equal(t, tc.expectSpawns, int(spawnCount.Load()), "total spawns")
 	}
 }
 
@@ -1077,9 +1001,7 @@ func runDirtyEvictionCase(t *testing.T, tc dirtyEvictionCase) {
 
 	ctx := context.Background()
 	initialDaemon, err := setupDirtyEvictionInitialDaemon(ctx, pool, tc)
-	if err != nil {
-		t.Fatalf("failed creating initial daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating initial daemon")
 
 	if len(tc.updatePre) > 0 {
 		pool.UpdatePrewarmedTargets(tc.updatePre)
@@ -1122,29 +1044,25 @@ func TestUnifiedProcessPool_InflightRotatedOnCompletion(t *testing.T) {
 	defer pool.Close()
 
 	d1, err := pool.GetOrCreate(context.Background(), "thread-inflight-rot", "")
-	if err != nil {
-		t.Fatalf("failed creating initial daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating initial daemon")
 	d1.inflight = append(d1.inflight, &TurnContext{TurnID: "t-inflight", Sink: newMockTurnSink(), CreatedAt: time.Now()})
 	pool.MarkDirty()
-	if d1.State() == StateClosed || !d1.IsDirty() {
-		t.Fatalf("expected in-flight daemon marked dirty and not closed")
-	}
+	require.NotEqual(t, StateClosed, d1.State(), "expected in-flight daemon not closed")
+	require.True(t, d1.IsDirty(), "expected in-flight daemon marked dirty")
 	d1.dispatchNDJSONLine(`{"event":"result","result":{"status":"SUCCESS","response":"finished"}}`)
-	if should, reason := pool.ShouldRotate(d1); !should || reason == "" {
-		t.Fatalf("expected dirty daemon to indicate rotation needed after turn completion: should=%v, reason=%q", should, reason)
-	}
+	should, reason := pool.ShouldRotate(d1)
+	require.True(t, should, "expected dirty daemon to indicate rotation needed after turn completion")
+	require.NotEmpty(t, reason, "expected rotation reason after turn completion")
 	rotatedSess, err := pool.RotateDaemon(context.Background(), "thread-inflight-rot", "")
-	if err != nil || rotatedSess == nil || rotatedSess == d1 || d1.State() != StateClosed || spawnCounter.Load() != 2 {
-		t.Fatalf("rotation failed: sess=%v err=%v d1State=%v count=%d", rotatedSess, err, d1.State(), spawnCounter.Load())
-	}
-	if got := (&unifiedSessionLease{sessionID: "fallback-id"}).SessionID(); got != "fallback-id" {
-		t.Fatalf("expected fallback session ID, got %q", got)
-	}
+	require.NoError(t, err, "rotation failed")
+	require.NotNil(t, rotatedSess, "rotation failed")
+	require.NotSame(t, d1, rotatedSess, "rotation failed")
+	require.Equal(t, StateClosed, d1.State(), "rotation failed: d1 state")
+	require.Equal(t, int32(2), spawnCounter.Load(), "rotation failed: spawn count")
+	require.Equal(t, "fallback-id", (&unifiedSessionLease{sessionID: "fallback-id"}).SessionID(), "expected fallback session ID")
 	_ = pool.Close()
-	if _, err := pool.RotateDaemon(context.Background(), "thread-inflight-rot", ""); err == nil {
-		t.Fatalf("expected RotateDaemon error on closed pool")
-	}
+	_, err = pool.RotateDaemon(context.Background(), "thread-inflight-rot", "")
+	require.Error(t, err, "expected RotateDaemon error on closed pool")
 }
 
 func TestUnifiedProcessPool_MarkDirty_SingleflightBarrier(t *testing.T) {
@@ -1172,21 +1090,20 @@ func TestUnifiedProcessPool_MarkDirty_SingleflightBarrier(t *testing.T) {
 	defer pool.Close()
 
 	d1, err := pool.GetOrCreate(context.Background(), "kiosk", "")
-	if err != nil || d1.InflightCount() != 0 {
-		t.Fatalf("failed creating initial daemon: %v", err)
-	}
+	require.NoError(t, err, "failed creating initial daemon")
+	require.Zero(t, d1.InflightCount(), "initial daemon inflight count")
 	for range 10 {
 		pool.MarkDirty()
 	}
 	close(spawnGate)
 	waitPoolBackground(pool)
 	d2, ok := pool.Get("kiosk")
-	if !ok || d2 == nil || d2 == d1 || d2.State() == StateClosed {
-		t.Fatalf("expected kiosk daemon replacement")
-	}
-	if maxConcurrentSpawns.Load() > 1 || totalSpawns.Load() != 2 {
-		t.Errorf("spawn concurrency check failed: max=%d total=%d", maxConcurrentSpawns.Load(), totalSpawns.Load())
-	}
+	require.True(t, ok, "expected kiosk daemon replacement")
+	require.NotNil(t, d2, "expected kiosk daemon replacement")
+	require.NotSame(t, d1, d2, "expected kiosk daemon replacement")
+	require.NotEqual(t, StateClosed, d2.State(), "expected kiosk daemon replacement")
+	assert.LessOrEqual(t, maxConcurrentSpawns.Load(), int32(1), "spawn concurrency check failed")
+	assert.Equal(t, int32(2), totalSpawns.Load(), "spawn concurrency check failed")
 }
 
 func TestUnifiedProcessPool_GetOrCreate_RejectsDirtyDaemon(t *testing.T) {
@@ -1220,24 +1137,21 @@ func TestUnifiedProcessPool_GetOrCreate_RejectsDirtyDaemon(t *testing.T) {
 
 			ctx := context.Background()
 			d1, err := pool.GetOrCreate(ctx, "thread-dirty-target", "")
-			if err != nil {
-				t.Fatalf("initial GetOrCreate failed: %v", err)
-			}
+			require.NoError(t, err, "initial GetOrCreate failed")
 			d1Ptr.Store(d1)
 
 			d1.MarkDirty()
 			d2, err := pool.GetOrCreate(ctx, "thread-dirty-target", "")
-			if err != nil || d2 == d1 || d2.IsDirty() {
-				t.Fatalf("second GetOrCreate failed: d1=%p d2=%p err=%v", d1, d2, err)
-			}
+			require.NoError(t, err, "second GetOrCreate failed")
+			require.NotSame(t, d1, d2, "second GetOrCreate failed")
+			require.False(t, d2.IsDirty(), "second GetOrCreate returned dirty daemon")
 
 			waitPoolBackground(pool)
-			if d1.State() != StateClosed || (tc.expectSpawns > 0 && int(spawnCounter.Load()) != tc.expectSpawns) {
-				t.Errorf("rejected dirty daemon check failed: d1State=%v spawns=%d", d1.State(), spawnCounter.Load())
+			assert.Equal(t, StateClosed, d1.State(), "rejected dirty daemon check failed: d1 state")
+			if tc.expectSpawns > 0 {
+				assert.Equal(t, tc.expectSpawns, int(spawnCounter.Load()), "rejected dirty daemon check failed: spawns")
 			}
-			if gotState, ok := d1StateDuringSpawn2.Load().(DaemonState); !ok || gotState != StateClosed {
-				t.Errorf("expected evicted daemon closed synchronously before spawning replacement, got state=%v", d1StateDuringSpawn2.Load())
-			}
+			assert.Equal(t, StateClosed, d1StateDuringSpawn2.Load(), "expected evicted daemon closed synchronously before spawning replacement")
 		})
 	}
 }
@@ -1254,13 +1168,9 @@ type prewarmedTargetsUpdateCase struct {
 func assertPrewarmedTargetsMatches(t *testing.T, pool *UnifiedProcessPool, expectedSlice []string) {
 	t.Helper()
 	targets := pool.PrewarmedTargets()
-	if len(targets) != len(expectedSlice) {
-		t.Fatalf("expected len %d, got %v", len(expectedSlice), targets)
-	}
+	require.Len(t, targets, len(expectedSlice))
 	for i, exp := range expectedSlice {
-		if targets[i] != exp {
-			t.Errorf("target[%d] expected %q, got %q", i, exp, targets[i])
-		}
+		assert.Equal(t, exp, targets[i], "target[%d]", i)
 	}
 }
 
@@ -1268,9 +1178,7 @@ func runPrewarmedTargetsUpdateCase(t *testing.T, tc prewarmedTargetsUpdateCase) 
 	t.Helper()
 	if tc.nilPool {
 		var p *UnifiedProcessPool
-		if got := p.PrewarmedTargets(); got != nil {
-			t.Errorf("expected nil, got %v", got)
-		}
+		assert.Nil(t, p.PrewarmedTargets(), "expected nil")
 		p.UpdatePrewarmedTargets(tc.update)
 		return
 	}
@@ -1278,22 +1186,16 @@ func runPrewarmedTargetsUpdateCase(t *testing.T, tc prewarmedTargetsUpdateCase) 
 	defer pool.Close()
 	if tc.mutateFirst {
 		targets := pool.PrewarmedTargets()
-		if len(targets) != len(tc.expectedSlice) {
-			t.Fatalf("unexpected len: %v", targets)
-		}
+		require.Len(t, targets, len(tc.expectedSlice))
 		targets[0] = "mutated"
-		if fresh := pool.PrewarmedTargets(); fresh[0] != tc.expectedSlice[0] {
-			t.Errorf("defensive copy violated: %q", fresh[0])
-		}
+		assert.Equal(t, tc.expectedSlice[0], pool.PrewarmedTargets()[0], "defensive copy violated")
 		return
 	}
 	pool.UpdatePrewarmedTargets(tc.update)
 	assertPrewarmedTargetsMatches(t, pool, tc.expectedSlice)
 	if tc.name == "UpdateFiltersWhitespaceAndEmpty" {
 		pool.UpdatePrewarmedTargets(nil)
-		if got := pool.PrewarmedTargets(); got != nil {
-			t.Errorf("expected nil targets, got %v", got)
-		}
+		assert.Nil(t, pool.PrewarmedTargets(), "expected nil targets")
 	}
 }
 
@@ -1319,25 +1221,17 @@ func TestUnifiedProcessPool_RegisterSpawnedDaemon_StateLifecycle(t *testing.T) {
 
 	d1 := &StreamingDaemon{state: StateReady}
 	d2 := &StreamingDaemon{state: StateReady}
-	if err := pool.registerSpawnedDaemon("target", d1); err != nil {
-		t.Fatalf("unexpected error registering d1: %v", err)
-	}
+	require.NoError(t, pool.registerSpawnedDaemon("target", d1), "unexpected error registering d1")
 
-	if err := pool.registerSpawnedDaemon("target", d2); err != nil {
-		t.Fatalf("unexpected error registering d2: %v", err)
-	}
+	require.NoError(t, pool.registerSpawnedDaemon("target", d2), "unexpected error registering d2")
 	pool.mu.RLock()
 	stored := pool.daemons["target"]
 	pool.mu.RUnlock()
-	if stored != d2 {
-		t.Errorf("expected d2 to be stored in pool.daemons, got %v", stored)
-	}
+	assert.Same(t, d2, stored, "expected d2 to be stored in pool.daemons")
 
 	_ = pool.Close()
 	d3 := &StreamingDaemon{state: StateReady}
-	if err := pool.registerSpawnedDaemon("target", d3); err == nil {
-		t.Errorf("expected error registering daemon on closed pool")
-	}
+	assert.Error(t, pool.registerSpawnedDaemon("target", d3), "expected error registering daemon on closed pool")
 }
 
 type idleReapingTestCase struct {
@@ -1441,9 +1335,7 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 				turnCount:      tc.turnCount,
 				cancelRotation: tc.cancelRotation,
 			}
-			if gotRotate := lease.ShouldRotate(); gotRotate != tc.wantRotate {
-				t.Errorf("ShouldRotate() = %v, want %v", gotRotate, tc.wantRotate)
-			}
+			assert.Equal(t, tc.wantRotate, lease.ShouldRotate(), "ShouldRotate()")
 
 			target := "target-test"
 			pool.mu.Lock()
@@ -1452,9 +1344,7 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 
 			if tc.isLocked {
 				tl, acquired := pool.tryAcquireTargetLock(target)
-				if !acquired {
-					t.Fatalf("failed to acquire target lock for test")
-				}
+				require.True(t, acquired, "failed to acquire target lock for test")
 				defer pool.releaseTargetLock(target, tl)
 			}
 			if tc.closeBeforeRun {
@@ -1468,11 +1358,11 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 			_, exists := pool.daemons[target]
 			pool.mu.RUnlock()
 
-			if tc.wantEvicted && exists {
-				t.Errorf("expected daemon %q to be evicted from pool", target)
+			if tc.wantEvicted {
+				assert.False(t, exists, "expected daemon %q to be evicted from pool", target)
 			}
-			if !tc.wantEvicted && !exists && !tc.closeBeforeRun {
-				t.Errorf("expected daemon %q to remain in pool", target)
+			if !tc.wantEvicted && !tc.closeBeforeRun {
+				assert.True(t, exists, "expected daemon %q to remain in pool", target)
 			}
 		})
 	}

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 type extractTerminalResponseCase struct {
@@ -29,34 +31,22 @@ func runExtractTerminalResponseCase(t *testing.T, tc extractTerminalResponseCase
 
 	sessDir := filepath.Join(tmp, "data", "brain", tc.convID)
 	logsDir := filepath.Join(sessDir, ".system_generated", "logs")
-	if err := os.MkdirAll(logsDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(logsDir, 0o755), "MkdirAll")
 
 	if tc.transcript != "" {
-		if err := os.WriteFile(filepath.Join(logsDir, "transcript.jsonl"), []byte(tc.transcript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(logsDir, "transcript.jsonl"), []byte(tc.transcript), 0o644), "WriteFile")
 	}
 	if tc.fullTranscript != "" {
-		if err := os.WriteFile(filepath.Join(logsDir, "transcript_full.jsonl"), []byte(tc.fullTranscript), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(logsDir, "transcript_full.jsonl"), []byte(tc.fullTranscript), 0o644), "WriteFile")
 	}
 
 	if tc.recentTaskLog {
 		tasksDir := filepath.Join(sessDir, ".system_generated", "tasks")
-		if err := os.MkdirAll(tasksDir, 0o755); err != nil {
-			t.Fatalf("MkdirAll: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(tasksDir, 0o755), "MkdirAll")
 		taskLog := filepath.Join(tasksDir, "task-1.log")
-		if err := os.WriteFile(taskLog, []byte("running"), 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
+		require.NoError(t, os.WriteFile(taskLog, []byte("running"), 0o644), "WriteFile")
 		modTime := time.Now().Add(-tc.taskLogAge)
-		if err := os.Chtimes(taskLog, modTime, modTime); err != nil {
-			t.Fatalf("Chtimes: %v", err)
-		}
+		require.NoError(t, os.Chtimes(taskLog, modTime, modTime), "Chtimes")
 	}
 
 	var got string
@@ -65,9 +55,7 @@ func runExtractTerminalResponseCase(t *testing.T, tc extractTerminalResponseCase
 	} else {
 		got = mgr.ExtractTerminalTurnResponse(context.Background(), tc.convID, tc.since, tc.minQuiescence)
 	}
-	if got != tc.wantResp {
-		t.Fatalf("[%s] ExtractTerminalTurnResponse=%q, want %q", tc.name, got, tc.wantResp)
-	}
+	require.Equal(t, tc.wantResp, got)
 }
 
 func TestExtractTerminalTurnResponse(t *testing.T) {

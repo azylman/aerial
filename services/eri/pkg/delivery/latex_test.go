@@ -1,6 +1,10 @@
 package delivery
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestFormatDiscordLatex(t *testing.T) {
 	t.Parallel()
@@ -74,9 +78,8 @@ func TestFormatDiscordLatex(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatDiscordLatex(tc.in); got != tc.want {
-				t.Errorf("FormatDiscordLatex(%q)\ngot:  %q\nwant: %q", tc.in, got, tc.want)
-			}
+			got := FormatDiscordLatex(tc.in)
+			assert.Equal(t, tc.want, got, "FormatDiscordLatex(%q)\ngot:  %q\nwant: %q", tc.in, got, tc.want)
 		})
 	}
 }

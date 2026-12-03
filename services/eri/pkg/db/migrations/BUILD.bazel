@@ -23,4 +23,5 @@ go_test(
         "@atlas_linux_amd64//file",
     ],
     env = {"ATLAS_BIN": "$(rootpath @atlas_linux_amd64//file)"},  # keep
+    deps = ["@com_github_stretchr_testify//require:go_default_library"],
 )

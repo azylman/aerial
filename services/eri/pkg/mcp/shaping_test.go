@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/itchyny/gojq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/env"
 	"github.com/azylman/aerial/services/eri/pkg/mcp"
@@ -22,16 +24,12 @@ func extractToolNames(t *testing.T, filtered []byte) []string {
 	var root map[string]any
 	if strings.HasPrefix(strings.TrimSpace(string(filtered)), "[") {
 		var batch []map[string]any
-		if err := json.Unmarshal(filtered, &batch); err != nil {
-			t.Fatalf("unmarshal batch: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(filtered, &batch), "unmarshal batch")
 		if len(batch) > 0 {
 			root = batch[0]
 		}
 	} else {
-		if err := json.Unmarshal(filtered, &root); err != nil {
-			t.Fatalf("unmarshal root: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(filtered, &root), "unmarshal root")
 	}
 	result, _ := root["result"].(map[string]any)
 	toolsList, _ := result["tools"].([]any)
@@ -126,9 +124,7 @@ func TestFilterToolsResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			filtered, err := mcp.FilterToolsResponse([]byte(tc.rawResp), tc.policy)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "err = %v", err)
 			if tc.wantErr {
 				return
 			}
@@ -136,23 +132,9 @@ func TestFilterToolsResponse(t *testing.T) {
 			if gotNames == nil {
 				gotNames = []string{}
 			}
-			if !stringsEqual(gotNames, tc.wantTools) {
-				t.Errorf("got tools %v, want %v", gotNames, tc.wantTools)
-			}
+			assert.Equal(t, tc.wantTools, gotNames, "tools")
 		})
 	}
-}
-
-func stringsEqual(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func TestInjectInstructions(t *testing.T) {
@@ -194,31 +176,23 @@ func TestInjectInstructions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			injected, err := mcp.InjectInstructions([]byte(tc.rawResp), tc.instructions)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "err = %v", err)
 			if tc.wantErr {
 				return
 			}
 			var root map[string]any
 			if strings.HasPrefix(strings.TrimSpace(string(injected)), "[") {
 				var batch []map[string]any
-				if err := json.Unmarshal(injected, &batch); err != nil {
-					t.Fatalf("unmarshal batch: %v", err)
-				}
+				require.NoError(t, json.Unmarshal(injected, &batch), "unmarshal batch")
 				if len(batch) > 0 {
 					root = batch[0]
 				}
 			} else {
-				if err := json.Unmarshal(injected, &root); err != nil {
-					t.Fatalf("unmarshal root: %v", err)
-				}
+				require.NoError(t, json.Unmarshal(injected, &root), "unmarshal root")
 			}
 			result, _ := root["result"].(map[string]any)
 			gotInst, _ := result["instructions"].(string)
-			if gotInst != tc.wantInst {
-				t.Errorf("got instructions %q, want %q", gotInst, tc.wantInst)
-			}
+			assert.Equal(t, tc.wantInst, gotInst)
 		})
 	}
 }
@@ -228,17 +202,13 @@ func extractFilteredContentText(t *testing.T, data []byte) string {
 	var root map[string]any
 	if strings.HasPrefix(strings.TrimSpace(string(data)), "[") {
 		var batch []map[string]any
-		if err := json.Unmarshal(data, &batch); err != nil {
-			t.Fatalf("unmarshal batch: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(data, &batch), "unmarshal batch")
 		if len(batch) == 0 {
 			return ""
 		}
 		root = batch[0]
 	} else {
-		if err := json.Unmarshal(data, &root); err != nil {
-			t.Fatalf("unmarshal filtered: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(data, &root), "unmarshal filtered")
 	}
 	result, _ := root["result"].(map[string]any)
 	content, _ := result["content"].([]any)
@@ -441,22 +411,16 @@ func TestApplyResponseFilter(t *testing.T) {
 				code = compileJQ(t, tc.jqQuery)
 			}
 			filtered, err := mcp.ApplyResponseFilter(context.Background(), []byte(tc.rawResp), []byte(tc.rawReq), code)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "err = %v", err)
 			if tc.wantErr {
 				return
 			}
 			if tc.wantRaw != "" || tc.wantText == "" {
-				if string(filtered) != tc.wantRaw {
-					t.Errorf("got raw %q, want %q", string(filtered), tc.wantRaw)
-				}
+				assert.Equal(t, tc.wantRaw, string(filtered))
 			}
 			if tc.wantText != "" {
 				gotText := extractFilteredContentText(t, filtered)
-				if gotText != tc.wantText {
-					t.Errorf("got text %q, want %q", gotText, tc.wantText)
-				}
+				assert.Equal(t, tc.wantText, gotText)
 			}
 		})
 	}
@@ -560,15 +524,11 @@ func TestShapeResponseBody(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			shaped, err := mcp.ShapeResponseBody(context.Background(), []byte(tc.respBody), tc.contentType, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
-			if err != nil {
-				t.Fatalf("ShapeResponseBody: %v", err)
-			}
+			require.NoError(t, err, "ShapeResponseBody")
 			s := string(shaped)
-			if !strings.Contains(s, tc.wantSub) {
-				t.Errorf("shaped missing substring %q, got: %s", tc.wantSub, s)
-			}
-			if tc.dontWantSub != "" && strings.Contains(s, tc.dontWantSub) {
-				t.Errorf("shaped unexpectedly contained %q, got: %s", tc.dontWantSub, s)
+			assert.Contains(t, s, tc.wantSub)
+			if tc.dontWantSub != "" {
+				assert.NotContains(t, s, tc.dontWantSub, "shaped")
 			}
 		})
 	}
@@ -578,12 +538,8 @@ func TestShapeSSEBody_ScannerError(t *testing.T) {
 	t.Parallel()
 	longLine := bytes.Repeat([]byte("a"), 17*1024*1024)
 	out, err := mcp.ShapeResponseBody(context.Background(), longLine, "text/event-stream", "tools/list", "", nil, env.ServerPolicy{})
-	if err == nil {
-		t.Fatalf("expected error for line exceeding max scan token size")
-	}
-	if len(out) != len(longLine) {
-		t.Errorf("expected out to equal longLine on error")
-	}
+	require.Error(t, err, "expected error for line exceeding max scan token size")
+	assert.Len(t, out, len(longLine), "expected out to equal longLine on error")
 }
 
 func TestBuildJSONRPCErrorResponse(t *testing.T) {
@@ -603,9 +559,7 @@ func TestBuildJSONRPCErrorResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := mcp.BuildJSONRPCErrorResponse(tc.reqID, tc.code, tc.msg)
-			if !strings.Contains(string(got), tc.wantSub) {
-				t.Errorf("got %s, want substring %s", string(got), tc.wantSub)
-			}
+			assert.Contains(t, string(got), tc.wantSub)
 		})
 	}
 }

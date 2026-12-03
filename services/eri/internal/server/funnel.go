@@ -2,13 +2,13 @@ package server
 
 import (
 	"context"
-	"errors"
 	"log"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -34,7 +34,7 @@ var (
 	funnelRetryBackoff      = 2 * time.Second
 	funnelMemberFetcher     = func(s *discordgo.Session, guildID, userID string) (*discordgo.Member, error) {
 		if s == nil {
-			return nil, errors.New("nil session")
+			return nil, oops.In(errDomain).New("nil session")
 		}
 		return s.GuildMember(guildID, userID)
 	}
@@ -543,7 +543,7 @@ func processFunnelMessageIngress(ctx context.Context, s *discordgo.Session, m *d
 
 	targetThreadID, _ := getOrCreateThreadID(ctx, s, m)
 	if strings.TrimSpace(targetThreadID) == "" {
-		return "", errors.New("target thread ID is empty")
+		return "", oops.In(errDomain).New("target thread ID is empty")
 	}
 	msg := buildFunnelMessage(ctx, s, m, targetThreadID, m.Timestamp, extraRoleNames)
 	idempotencyKey := "discord:" + m.ID

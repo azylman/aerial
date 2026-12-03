@@ -19,6 +19,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/eriwire"
@@ -393,17 +394,17 @@ func requirePostWithPool(w http.ResponseWriter, r *http.Request, pool *queue.Wor
 func parseDirectMessageAttachment(att DirectAttachmentPayload) (*delivery.Attachment, error) {
 	filename := strings.TrimSpace(att.Filename)
 	if filename == "" {
-		return nil, errors.New("Invalid attachment: 'filename' is required")
+		return nil, oops.In(errDomain).New("Invalid attachment: 'filename' is required")
 	}
 	data, err := base64.StdEncoding.DecodeString(att.ContentBase64)
 	if err != nil {
-		return nil, fmt.Errorf("Invalid attachment base64: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "Invalid attachment base64")
 	}
 	if len(data) == 0 {
-		return nil, errors.New("Invalid attachment: payload is empty")
+		return nil, oops.In(errDomain).New("Invalid attachment: payload is empty")
 	}
 	if int64(len(data)) > delivery.MaxAttachmentSizeBytes {
-		return nil, fmt.Errorf("Attachment %s exceeds maximum size of %d bytes", filename, delivery.MaxAttachmentSizeBytes)
+		return nil, oops.In(errDomain).Errorf("Attachment %s exceeds maximum size of %d bytes", filename, delivery.MaxAttachmentSizeBytes)
 	}
 	return &delivery.Attachment{
 		Filename:    filename,
@@ -414,7 +415,7 @@ func parseDirectMessageAttachment(att DirectAttachmentPayload) (*delivery.Attach
 
 func parseDirectMessageAttachments(raw []DirectAttachmentPayload) ([]*delivery.Attachment, error) {
 	if len(raw) > delivery.MaxAttachmentsPerMessage {
-		return nil, fmt.Errorf("Too many attachments: maximum is %d", delivery.MaxAttachmentsPerMessage)
+		return nil, oops.In(errDomain).Errorf("Too many attachments: maximum is %d", delivery.MaxAttachmentsPerMessage)
 	}
 	attachments := make([]*delivery.Attachment, 0, len(raw))
 	for _, item := range raw {

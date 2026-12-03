@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 )
 
 // fallbackImageBaseName names an image attachment whose URL has no usable file name.
@@ -43,10 +44,10 @@ var (
 		Timeout: 5 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if !isInternalAerialHTTPURL(req.URL.String()) {
-				return fmt.Errorf("%w: redirect target %q is not an allowed internal .aerial endpoint", ErrInvalidInternalAttachment, req.URL.String())
+				return oops.In(errDomain).Errorf("%w: redirect target %q is not an allowed internal .aerial endpoint", ErrInvalidInternalAttachment, req.URL.String())
 			}
 			if len(via) >= 10 {
-				return errors.New("stopped after 10 redirects")
+				return oops.In(errDomain).New("stopped after 10 redirects")
 			}
 			return nil
 		},
@@ -63,11 +64,11 @@ func internalFetchStatusError(status int) error {
 	case status == http.StatusOK:
 		return nil
 	case status == http.StatusRequestTimeout, status == http.StatusTooManyRequests:
-		return fmt.Errorf("unexpected http status %d", status)
+		return oops.In(errDomain).Errorf("unexpected http status %d", status)
 	case status >= 400 && status < 500:
-		return fmt.Errorf("%w: unexpected http status %d", ErrInvalidInternalAttachment, status)
+		return oops.In(errDomain).Errorf("%w: unexpected http status %d", ErrInvalidInternalAttachment, status)
 	default:
-		return fmt.Errorf("unexpected http status %d", status)
+		return oops.In(errDomain).Errorf("unexpected http status %d", status)
 	}
 }
 
@@ -515,7 +516,7 @@ func resolveSandboxedImagePath(rawPath, baseDir string) (string, error) {
 	// 1. Evaluate symlinks and get canonical path
 	canonicalPath, err := filepath.EvalSymlinks(targetPath)
 	if err != nil {
-		return "", fmt.Errorf("file resolution error: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "file resolution error")
 	}
 
 	// 2. Validate against allowed root directories
@@ -532,7 +533,7 @@ func resolveSandboxedImagePath(rawPath, baseDir string) (string, error) {
 	}
 
 	if !isAllowed {
-		return "", fmt.Errorf("access denied: path %q is outside allowed sandbox roots", rawPath)
+		return "", oops.In(errDomain).Errorf("access denied: path %q is outside allowed sandbox roots", rawPath)
 	}
 	return canonicalPath, nil
 }
@@ -589,7 +590,7 @@ func detectMediaMIMETypeBytes(data []byte, ext string) (string, error) {
 	}
 
 	if !strings.HasPrefix(mimeType, "image/") && !strings.HasPrefix(mimeType, "audio/") {
-		return "", fmt.Errorf("unsupported MIME type %q: only image/* and audio/* allowed", mimeType)
+		return "", oops.In(errDomain).Errorf("unsupported MIME type %q: only image/* and audio/* allowed", mimeType)
 	}
 	return mimeType, nil
 }
@@ -598,7 +599,7 @@ func detectMediaMIMEType(f *os.File, canonicalPath string) (string, error) {
 	header := make([]byte, 512)
 	n, err := f.Read(header)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("failed to read file header: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "failed to read file header")
 	}
 	return detectMediaMIMETypeBytes(header[:n], filepath.Ext(canonicalPath))
 }
@@ -608,7 +609,7 @@ func resolveInternalAttachmentFilename(u *url.URL, filename string) (string, err
 	if trimmed != "" {
 		clean := filepath.Base(trimmed)
 		if clean != trimmed || clean == "." || clean == ".." || clean == "/" || strings.ContainsAny(clean, "/\\\x00\r\n") {
-			return "", fmt.Errorf("%w: invalid filename %q", ErrInvalidInternalAttachment, filename)
+			return "", oops.In(errDomain).Errorf("%w: invalid filename %q", ErrInvalidInternalAttachment, filename)
 		}
 		return clean, nil
 	}
@@ -623,12 +624,12 @@ func resolveInternalAttachmentFilename(u *url.URL, filename string) (string, err
 // ResolveAndFetchInternalAttachment fetches and validates any file payload from an internal .aerial endpoint.
 func ResolveAndFetchInternalAttachment(ctx context.Context, rawURL, filename string) (*Attachment, error) {
 	if !isInternalAerialHTTPURL(rawURL) {
-		return nil, fmt.Errorf("%w: url %q is not an allowed internal .aerial endpoint", ErrInvalidInternalAttachment, rawURL)
+		return nil, oops.In(errDomain).Errorf("%w: url %q is not an allowed internal .aerial endpoint", ErrInvalidInternalAttachment, rawURL)
 	}
 
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid url: %w", ErrInvalidInternalAttachment, err)
+		return nil, oops.In(errDomain).Errorf("%w: invalid url: %w", ErrInvalidInternalAttachment, err)
 	}
 
 	targetFilename, err := resolveInternalAttachmentFilename(u, filename)
@@ -641,12 +642,12 @@ func ResolveAndFetchInternalAttachment(ctx context.Context, rawURL, filename str
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, http.NoBody)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create http request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
 
 	resp, err := internalMediaHTTPClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch internal media: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to fetch internal media")
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -658,14 +659,14 @@ func ResolveAndFetchInternalAttachment(ctx context.Context, rawURL, filename str
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, MaxAttachmentSizeBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read response body")
 	}
 
 	if len(data) == 0 {
-		return nil, fmt.Errorf("response body is empty (0 bytes)")
+		return nil, oops.In(errDomain).Errorf("response body is empty (0 bytes)")
 	}
 	if int64(len(data)) > MaxAttachmentSizeBytes {
-		return nil, fmt.Errorf("response size %d exceeds limit of %d bytes", len(data), MaxAttachmentSizeBytes)
+		return nil, oops.In(errDomain).Errorf("response size %d exceeds limit of %d bytes", len(data), MaxAttachmentSizeBytes)
 	}
 
 	mimeType := detectAttachmentMIMETypeBytes(data, filepath.Ext(targetFilename))
@@ -703,7 +704,7 @@ func ResolveAndValidateLocalImage(rawPath string, baseDir string) (*Attachment, 
 	// 3. Open file
 	f, err := os.Open(canonicalPath)
 	if err != nil {
-		return nil, fmt.Errorf("failed to open file: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to open file")
 	}
 	defer func() {
 		if closeErr := f.Close(); closeErr != nil {
@@ -714,15 +715,15 @@ func ResolveAndValidateLocalImage(rawPath string, baseDir string) (*Attachment, 
 	// 4. Verify regular file (reject sockets, pipes, devices)
 	stat, err := f.Stat()
 	if err != nil || !stat.Mode().IsRegular() {
-		return nil, fmt.Errorf("file is not a regular file")
+		return nil, oops.In(errDomain).Errorf("file is not a regular file")
 	}
 
 	// 5. Size check
 	if stat.Size() <= 0 {
-		return nil, fmt.Errorf("file is empty (0 bytes)")
+		return nil, oops.In(errDomain).Errorf("file is empty (0 bytes)")
 	}
 	if stat.Size() > MaxAttachmentSizeBytes {
-		return nil, fmt.Errorf("file size %d exceeds limit of %d bytes", stat.Size(), MaxAttachmentSizeBytes)
+		return nil, oops.In(errDomain).Errorf("file size %d exceeds limit of %d bytes", stat.Size(), MaxAttachmentSizeBytes)
 	}
 
 	// 6. Sniff MIME type using first 512 bytes
@@ -733,15 +734,15 @@ func ResolveAndValidateLocalImage(rawPath string, baseDir string) (*Attachment, 
 
 	// 7. Read full file data into memory buffer
 	if _, err = f.Seek(0, io.SeekStart); err != nil {
-		return nil, fmt.Errorf("failed to rewind file: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to rewind file")
 	}
 
 	data, err := io.ReadAll(io.LimitReader(f, MaxAttachmentSizeBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("failed to read file content: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read file content")
 	}
 	if int64(len(data)) > MaxAttachmentSizeBytes {
-		return nil, fmt.Errorf("file exceeded size limit during read")
+		return nil, oops.In(errDomain).Errorf("file exceeded size limit during read")
 	}
 
 	return &Attachment{

@@ -3,6 +3,9 @@ package mcp
 import (
 	"net/url"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIsClusterInternalHost(t *testing.T) {
@@ -35,9 +38,7 @@ func TestIsClusterInternalHost(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isClusterInternalHost(tc.host)
-			if got != tc.want {
-				t.Errorf("isClusterInternalHost(%q) = %v, want %v", tc.host, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "isClusterInternalHost(%q)", tc.host)
 		})
 	}
 }
@@ -84,14 +85,10 @@ func TestTraceProxy_ShouldInjectBearer(t *testing.T) {
 			if !tc.nilURL {
 				var err error
 				u, err = url.Parse(tc.rawURL)
-				if err != nil {
-					t.Fatalf("failed parsing url %q: %v", tc.rawURL, err)
-				}
+				require.NoError(t, err, "failed parsing url %q", tc.rawURL)
 			}
 			got := p.shouldInjectBearer(u)
-			if got != tc.want {
-				t.Errorf("shouldInjectBearer(%v) = %v, want %v", u, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }

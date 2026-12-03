@@ -15,6 +15,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func createTestPNG(t *testing.T, dir, filename string) string {
@@ -27,12 +30,10 @@ func createTestPNG(t *testing.T, dir, filename string) string {
 		}
 	}
 	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatalf("failed to encode test png: %v", err)
-	}
-	if err := os.WriteFile(imgPath, buf.Bytes(), 0o600); err != nil {
-		t.Fatalf("failed to write test png: %v", err)
-	}
+	err := png.Encode(&buf, img)
+	require.NoError(t, err, "failed to encode test png")
+	err = os.WriteFile(imgPath, buf.Bytes(), 0o600)
+	require.NoError(t, err, "failed to write test png")
 	return imgPath
 }
 
@@ -45,51 +46,34 @@ func TestExtractAndSanitizeMedia(t *testing.T) {
 
 	cleanText, attachments := ExtractAndSanitizeMedia(input, tempDir)
 
-	if len(attachments) != 2 {
-		t.Fatalf("Expected 2 attachments, got %d", len(attachments))
-	}
+	require.Len(t, attachments, 2, "Expected 2 attachments")
 
-	if attachments[0].Filename != "chart.png" {
-		t.Errorf("Expected attachment 0 filename chart.png, got %s", attachments[0].Filename)
-	}
-	if attachments[1].Filename != "arch.png" {
-		t.Errorf("Expected attachment 1 filename arch.png, got %s", attachments[1].Filename)
-	}
-	if attachments[0].ContentType != "image/png" {
-		t.Errorf("Expected image/png MIME, got %s", attachments[0].ContentType)
-	}
+	assert.Equal(t, "chart.png", attachments[0].Filename, "Expected attachment 0 filename chart.png")
+	assert.Equal(t, "arch.png", attachments[1].Filename, "Expected attachment 1 filename arch.png")
+	assert.Equal(t, "image/png", attachments[0].ContentType, "Expected image/png MIME")
 
 	// Verify clean text
-	if strings.Contains(cleanText, img1) || strings.Contains(cleanText, img2) {
-		t.Errorf("Cleaned text should not contain raw local filepaths")
-	}
-	if !strings.Contains(cleanText, "**Telemetry Chart**") {
-		t.Errorf("Expected caption **Telemetry Chart** in clean text")
-	}
-	if !strings.Contains(cleanText, "https://example.com/remote.png") {
-		t.Errorf("Remote URLs should be preserved in text")
-	}
-	if !strings.Contains(cleanText, "![Inside Code Block](not_an_image.png)") {
-		t.Errorf("Code block content should be untouched")
-	}
+	assert.NotContains(t, cleanText, img1, "Cleaned text should not contain raw local filepaths")
+	assert.NotContains(t, cleanText, img2, "Cleaned text should not contain raw local filepaths")
+	assert.Contains(t, cleanText, "**Telemetry Chart**", "Expected caption **Telemetry Chart** in clean text")
+	assert.Contains(t, cleanText, "https://example.com/remote.png", "Remote URLs should be preserved in text")
+	assert.Contains(t, cleanText, "![Inside Code Block](not_an_image.png)", "Code block content should be untouched")
 
 	// Empty string
-	if text, atts := ExtractAndSanitizeMedia("", tempDir); text != "" || len(atts) != 0 {
-		t.Errorf("expected empty text and nil atts for empty input")
-	}
+	text, atts := ExtractAndSanitizeMedia("", tempDir)
+	assert.Equal(t, "", text, "expected empty text and nil atts for empty input")
+	assert.Empty(t, atts, "expected empty text and nil atts for empty input")
 
 	// Image without alt text
 	imgNoAlt := createTestPNG(t, tempDir, "no_alt.png")
 	textNoAlt, attsNoAlt := ExtractAndSanitizeMedia("Check this:\n![]("+imgNoAlt+")", tempDir)
-	if len(attsNoAlt) != 1 || strings.Contains(textNoAlt, "no_alt.png") {
-		t.Errorf("unexpected output for image without alt text: %q", textNoAlt)
-	}
+	assert.Len(t, attsNoAlt, 1, "unexpected output for image without alt text")
+	assert.NotContains(t, textNoAlt, "no_alt.png", "unexpected output for image without alt text")
 
 	// Missing image without alt text
 	textMissing, attsMissing := ExtractAndSanitizeMedia("Check this:\n![]("+filepath.Join(tempDir, "missing_no_alt.png")+")", tempDir)
-	if len(attsMissing) != 0 || !strings.Contains(textMissing, "Image attachment unavailable: missing_no_alt.png") {
-		t.Errorf("unexpected output for missing image without alt: %q", textMissing)
-	}
+	assert.Empty(t, attsMissing, "unexpected output for missing image without alt")
+	assert.Contains(t, textMissing, "Image attachment unavailable: missing_no_alt.png", "unexpected output for missing image without alt")
 
 	// Exceed MaxAttachmentsPerMessage (10 attachments limit)
 	var sb strings.Builder
@@ -98,18 +82,14 @@ func TestExtractAndSanitizeMedia(t *testing.T) {
 		sb.WriteString("![img](" + imgPath + ")\n")
 	}
 	_, attsMany := ExtractAndSanitizeMedia(sb.String(), tempDir)
-	if len(attsMany) != MaxAttachmentsPerMessage {
-		t.Errorf("expected max %d attachments, got %d", MaxAttachmentsPerMessage, len(attsMany))
-	}
+	assert.Len(t, attsMany, MaxAttachmentsPerMessage, "expected max")
 }
 
 func TestCleanDuplicateBlankLines(t *testing.T) {
 	t.Parallel()
 
 	cleaned := cleanDuplicateBlankLines("line1\n\n\n\n\nline2")
-	if cleaned != "line1\n\nline2" {
-		t.Errorf("expected collapsed blank lines, got: %q", cleaned)
-	}
+	assert.Equal(t, "line1\n\nline2", cleaned, "expected collapsed blank lines")
 }
 
 func TestExtractMediaMissingFileGracefulDegradation(t *testing.T) {
@@ -118,13 +98,9 @@ func TestExtractMediaMissingFileGracefulDegradation(t *testing.T) {
 
 	cleanText, attachments := ExtractAndSanitizeMedia(input, tempDir)
 
-	if len(attachments) != 0 {
-		t.Fatalf("Expected 0 attachments for missing file, got %d", len(attachments))
-	}
+	require.Empty(t, attachments, "Expected 0 attachments for missing file")
 
-	if !strings.Contains(cleanText, "*(Image attachment unavailable: Missing Chart - missing.png)*") {
-		t.Errorf("Expected fallback indicator for missing image, got:\n%s", cleanText)
-	}
+	assert.Contains(t, cleanText, "*(Image attachment unavailable: Missing Chart - missing.png)*", "Expected fallback indicator for missing image")
 }
 
 func TestResolveAndValidateLocalImage_SecuritySandboxing(t *testing.T) {
@@ -132,14 +108,11 @@ func TestResolveAndValidateLocalImage_SecuritySandboxing(t *testing.T) {
 
 	// 1. Non-image file masquerading as png
 	fakeImg := filepath.Join(tempDir, "fake.png")
-	if err := os.WriteFile(fakeImg, []byte("NOT_A_PNG_HEADER_DATA_SECRET_KEY=12345"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	err := os.WriteFile(fakeImg, []byte("NOT_A_PNG_HEADER_DATA_SECRET_KEY=12345"), 0o600)
+	require.NoError(t, err, "WriteFile")
 
-	_, err := ResolveAndValidateLocalImage(fakeImg, tempDir)
-	if err == nil {
-		t.Errorf("Expected error for non-image file, got nil")
-	}
+	_, err = ResolveAndValidateLocalImage(fakeImg, tempDir)
+	assert.Error(t, err, "Expected error for non-image file, got nil")
 
 	// 2-3. Sandbox enforcement against a real, valid PNG outside the allowed
 	// roots. Both fixtures live under t.TempDir() (portable across OSes), and
@@ -159,43 +132,32 @@ func TestResolveAndValidateLocalImage_SecuritySandboxing(t *testing.T) {
 	}
 	AllowedAttachmentRoots = savedRoots
 
-	if absErr == nil || !strings.Contains(absErr.Error(), "access denied") {
-		t.Errorf("Expected access denied for absolute path outside roots, got %v", absErr)
-	}
-	if relErr != nil {
-		t.Fatalf("filepath.Rel: %v", relErr)
-	}
-	if travErr == nil || !strings.Contains(travErr.Error(), "access denied") {
-		t.Errorf("Expected access denied for traversal %q, got %v", traversal, travErr)
-	}
+	assert.ErrorContains(t, absErr, "access denied", "absolute path outside roots")
+	require.NoError(t, relErr, "filepath.Rel")
+	assert.ErrorContains(t, travErr, "access denied", "traversal %q", traversal)
 
 	// 4. Zero byte file
 	zeroFile := filepath.Join(tempDir, "zero.png")
-	if writeErr := os.WriteFile(zeroFile, []byte{}, 0o600); writeErr != nil {
-		t.Fatalf("WriteFile: %v", writeErr)
-	}
+	writeErr := os.WriteFile(zeroFile, []byte{}, 0o600)
+	require.NoError(t, writeErr, "WriteFile")
 	_, err = ResolveAndValidateLocalImage(zeroFile, tempDir)
-	if err == nil {
-		t.Errorf("Expected error for 0-byte file, got nil")
-	}
+	assert.Error(t, err, "Expected error for 0-byte file, got nil")
 
 	// 5. Directory passed instead of regular file
 	_, err = ResolveAndValidateLocalImage(tempDir, "")
-	if err == nil {
-		t.Errorf("Expected error when target is a directory, got nil")
-	}
+	assert.Error(t, err, "Expected error when target is a directory, got nil")
 
 	// 6. file:// URI prefix resolution
 	validImg := createTestPNG(t, tempDir, "uri_test.png")
 	att, err := ResolveAndValidateLocalImage("file://"+validImg, "")
-	if err != nil || att == nil || att.Filename != "uri_test.png" {
-		t.Errorf("failed to resolve file:// URI: %v, %+v", err, att)
+	if assert.NoError(t, err, "resolve file:// URI") && assert.NotNil(t, att, "resolve file:// URI") {
+		assert.Equal(t, "uri_test.png", att.Filename, "resolve file:// URI")
 	}
 
 	// 7. Relative path with baseDir
 	attRel, err := ResolveAndValidateLocalImage("uri_test.png", tempDir)
-	if err != nil || attRel == nil || attRel.Filename != "uri_test.png" {
-		t.Errorf("failed to resolve relative path with baseDir: %v, %+v", err, attRel)
+	if assert.NoError(t, err, "resolve relative path with baseDir") && assert.NotNil(t, attRel, "resolve relative path with baseDir") {
+		assert.Equal(t, "uri_test.png", attRel.Filename, "resolve relative path with baseDir")
 	}
 }
 
@@ -206,9 +168,9 @@ func TestToDiscordFile(t *testing.T) {
 		Data:        []byte("fake png bytes"),
 	}
 	df := att.ToDiscordFile()
-	if df.Name != "chart.png" || df.ContentType != "image/png" || df.Reader == nil {
-		t.Errorf("unexpected discordgo.File: %+v", df)
-	}
+	assert.Equal(t, "chart.png", df.Name)
+	assert.Equal(t, "image/png", df.ContentType)
+	assert.NotNil(t, df.Reader)
 }
 
 func TestSanitizeIntermediateStatus(t *testing.T) {
@@ -246,9 +208,8 @@ type sanitizedIntermediateStatusCase struct {
 func assertSanitizedIntermediateStatusCases(t *testing.T, cases []sanitizedIntermediateStatusCase) {
 	t.Helper()
 	for _, tc := range cases {
-		if got := SanitizeIntermediateStatus(tc.input); got != tc.want {
-			t.Errorf("[%s] SanitizeIntermediateStatus() = %q, want %q", tc.name, got, tc.want)
-		}
+		got := SanitizeIntermediateStatus(tc.input)
+		assert.Equal(t, tc.want, got, "[%s] SanitizeIntermediateStatus() = %q, want %q", tc.name, got, tc.want)
 	}
 }
 
@@ -280,9 +241,8 @@ func TestSanitizeIntermediateStatus_ComplexCodeFences(t *testing.T) {
 func TestAutoAttachNewMedia(t *testing.T) {
 	tempDir := t.TempDir()
 	scratchDir := filepath.Join(tempDir, "scratch")
-	if err := os.MkdirAll(scratchDir, 0o755); err != nil {
-		t.Fatalf("failed to create scratch dir: %v", err)
-	}
+	err := os.MkdirAll(scratchDir, 0o755)
+	require.NoError(t, err, "failed to create scratch dir")
 
 	sinceTime := time.Now().Add(-time.Second)
 
@@ -293,25 +253,17 @@ func TestAutoAttachNewMedia(t *testing.T) {
 
 	// Pre-existing attachment from text
 	preExistingAtt, err := ResolveAndValidateLocalImage(img1, tempDir)
-	if err != nil {
-		t.Fatalf("failed to resolve pre-existing image: %v", err)
-	}
+	require.NoError(t, err, "failed to resolve pre-existing image")
 	existing := []*Attachment{preExistingAtt}
 
 	// Run AutoAttachNewMedia
 	result := AutoAttachNewMedia(tempDir, sinceTime, existing)
 
 	// Expect img2 to be auto-attached, while img1 is deduplicated
-	if len(result) != 2 {
-		t.Fatalf("Expected 2 attachments (1 existing + 1 auto-attached), got %d", len(result))
-	}
+	require.Len(t, result, 2, "Expected 2 attachments (1 existing + 1 auto-attached)")
 
-	if result[0].Filename != "gen_1.png" {
-		t.Errorf("Expected attachment 0 filename gen_1.png, got %s", result[0].Filename)
-	}
-	if result[1].Filename != "gen_2.png" {
-		t.Errorf("Expected attachment 1 filename gen_2.png, got %s", result[1].Filename)
-	}
+	assert.Equal(t, "gen_1.png", result[0].Filename, "Expected attachment 0 filename gen_1.png")
+	assert.Equal(t, "gen_2.png", result[1].Filename, "Expected attachment 1 filename gen_2.png")
 }
 
 func TestResolveAndValidateLocalImage_MIMETypesAndEdges(t *testing.T) {
@@ -319,66 +271,52 @@ func TestResolveAndValidateLocalImage_MIMETypesAndEdges(t *testing.T) {
 
 	// Empty file
 	emptyFile := filepath.Join(tmpDir, "empty.png")
-	if err := os.WriteFile(emptyFile, []byte(""), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if _, err := ResolveAndValidateLocalImage(emptyFile, tmpDir); err == nil {
-		t.Error("expected error for empty file")
-	}
+	err := os.WriteFile(emptyFile, []byte(""), 0o644)
+	require.NoError(t, err, "WriteFile")
+	_, err = ResolveAndValidateLocalImage(emptyFile, tmpDir)
+	assert.Error(t, err, "expected error for empty file")
 
 	// Non-regular file (directory)
 	subDir := filepath.Join(tmpDir, "dir.png")
-	if err := os.MkdirAll(subDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if _, err := ResolveAndValidateLocalImage(subDir, tmpDir); err == nil {
-		t.Error("expected error for directory")
-	}
+	err = os.MkdirAll(subDir, 0o755)
+	require.NoError(t, err, "MkdirAll")
+	_, err = ResolveAndValidateLocalImage(subDir, tmpDir)
+	assert.Error(t, err, "expected error for directory")
 
 	// Octet stream extensions (.png, .jpg, .gif, .webp, audio files)
 	for _, ext := range []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".wav", ".mp3", ".ogg", ".m4a", ".flac"} {
 		f := filepath.Join(tmpDir, "sample"+ext)
-		if err := os.WriteFile(f, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644); err != nil {
-			t.Fatalf("WriteFile: %v", err)
-		}
-		att, err := ResolveAndValidateLocalImage(f, tmpDir)
-		if err != nil {
-			t.Errorf("unexpected error for %s: %v", ext, err)
-		}
-		if att == nil || (!strings.HasPrefix(att.ContentType, "image/") && !strings.HasPrefix(att.ContentType, "audio/")) {
-			t.Errorf("expected image/ or audio/ contentType for %s, got %+v", ext, att)
+		writeErr := os.WriteFile(f, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644)
+		require.NoError(t, writeErr, "WriteFile")
+		att, resolveErr := ResolveAndValidateLocalImage(f, tmpDir)
+		assert.NoError(t, resolveErr, "unexpected error for %s", ext)
+		if assert.NotNil(t, att, "attachment for %s", ext) {
+			assert.True(t, strings.HasPrefix(att.ContentType, "image/") || strings.HasPrefix(att.ContentType, "audio/"),
+				"expected image/ or audio/ contentType for %s, got %+v", ext, att)
 		}
 	}
 
 	// Octet stream unsupported extension (.bin)
 	unsupportedFile := filepath.Join(tmpDir, "sample.bin")
-	if err := os.WriteFile(unsupportedFile, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if _, err := ResolveAndValidateLocalImage(unsupportedFile, tmpDir); err == nil {
-		t.Error("expected error for unsupported bin MIME type")
-	}
+	err = os.WriteFile(unsupportedFile, []byte{0x00, 0x01, 0x02, 0x03, 0x04}, 0o644)
+	require.NoError(t, err, "WriteFile")
+	_, err = ResolveAndValidateLocalImage(unsupportedFile, tmpDir)
+	assert.Error(t, err, "expected error for unsupported bin MIME type")
 
 	// Oversized file > MaxAttachmentSizeBytes
 	bigFile := filepath.Join(tmpDir, "big.png")
 	bf, err := os.Create(bigFile)
-	if err != nil {
-		t.Fatalf("os.Create: %v", err)
-	}
-	if err := bf.Truncate(9 * 1024 * 1024); err != nil {
-		t.Fatalf("Truncate: %v", err)
-	}
-	if err := bf.Close(); err != nil {
-		t.Fatalf("Close: %v", err)
-	}
-	if _, err := ResolveAndValidateLocalImage(bigFile, tmpDir); err == nil {
-		t.Error("expected error for file exceeding max attachment size")
-	}
+	require.NoError(t, err, "os.Create")
+	err = bf.Truncate(9 * 1024 * 1024)
+	require.NoError(t, err, "Truncate")
+	err = bf.Close()
+	require.NoError(t, err, "Close")
+	_, err = ResolveAndValidateLocalImage(bigFile, tmpDir)
+	assert.Error(t, err, "expected error for file exceeding max attachment size")
 
 	// Relative path without baseDir
-	if _, err := ResolveAndValidateLocalImage("relative/path.png", ""); err == nil {
-		t.Error("expected error for relative path without baseDir")
-	}
+	_, err = ResolveAndValidateLocalImage("relative/path.png", "")
+	assert.Error(t, err, "expected error for relative path without baseDir")
 }
 
 func TestResolveAndValidateLocalImage_AudioAndHeaderSniffing(t *testing.T) {
@@ -447,32 +385,23 @@ func TestResolveAndValidateLocalImage_AudioAndHeaderSniffing(t *testing.T) {
 			t.Parallel()
 			tmpDir := t.TempDir()
 			filePath := filepath.Join(tmpDir, tc.filename)
-			if err := os.WriteFile(filePath, tc.headerData, 0o600); err != nil {
-				t.Fatalf("failed to write test file: %v", err)
-			}
+			err := os.WriteFile(filePath, tc.headerData, 0o600)
+			require.NoError(t, err, "failed to write test file")
 
 			att, err := ResolveAndValidateLocalImage(filePath, tmpDir)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if att.ContentType != tc.wantMIME {
-				t.Errorf("got ContentType %q, want %q", att.ContentType, tc.wantMIME)
-			}
+			require.NoError(t, err, "unexpected")
+			assert.Equal(t, tc.wantMIME, att.ContentType, "got ContentType")
 		})
 	}
 }
 
 func TestAutoAttachNewMedia_NilGuardsAndStatFilters(t *testing.T) {
 	// 1. Empty args
-	if res := AutoAttachNewMedia("", time.Time{}, nil); res != nil {
-		t.Errorf("expected nil for empty baseDir")
-	}
+	assert.Nil(t, AutoAttachNewMedia("", time.Time{}, nil), "expected nil for empty baseDir")
 
 	// 2. Already at limit
 	maxAtts := make([]*Attachment, 0, MaxAttachmentsPerMessage)
@@ -480,25 +409,18 @@ func TestAutoAttachNewMedia_NilGuardsAndStatFilters(t *testing.T) {
 		maxAtts = append(maxAtts, &Attachment{Filename: fmt.Sprintf("file%d.png", i)})
 	}
 	res := AutoAttachNewMedia("/tmp", time.Now(), maxAtts)
-	if len(res) != MaxAttachmentsPerMessage {
-		t.Errorf("expected existing attachments returned when at limit")
-	}
+	assert.Len(t, res, MaxAttachmentsPerMessage, "expected existing attachments returned when at limit")
 
 	// 3. Scan directory with hidden file and non-image file
 	tmpDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmpDir, ".hidden.png"), []byte("data"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "notes.txt"), []byte("data"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(tmpDir, "zero.png"), []byte(""), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	err := os.WriteFile(filepath.Join(tmpDir, ".hidden.png"), []byte("data"), 0o644)
+	require.NoError(t, err, "WriteFile")
+	err = os.WriteFile(filepath.Join(tmpDir, "notes.txt"), []byte("data"), 0o644)
+	require.NoError(t, err, "WriteFile")
+	err = os.WriteFile(filepath.Join(tmpDir, "zero.png"), []byte(""), 0o644)
+	require.NoError(t, err, "WriteFile")
 	res2 := AutoAttachNewMedia(tmpDir, time.Now().Add(-1*time.Minute), nil)
-	if len(res2) != 0 {
-		t.Errorf("expected 0 attachments for hidden, txt, and empty files, got %d", len(res2))
-	}
+	assert.Empty(t, res2, "expected 0 attachments for hidden, txt, and empty files")
 }
 
 func TestAutoAttachNewMedia_BreakLimitsAndErrors(t *testing.T) {
@@ -512,24 +434,19 @@ func TestAutoAttachNewMedia_BreakLimitsAndErrors(t *testing.T) {
 
 	// 2. Old image with ModTime before cutoff
 	oldFile := filepath.Join(tmpDir, "old.png")
-	if err := os.WriteFile(oldFile, []byte("pngdata"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	err := os.WriteFile(oldFile, []byte("pngdata"), 0o644)
+	require.NoError(t, err, "WriteFile")
 	oldTime := now.Add(-10 * time.Minute)
-	if err := os.Chtimes(oldFile, oldTime, oldTime); err != nil {
-		t.Fatalf("Chtimes: %v", err)
-	}
+	err = os.Chtimes(oldFile, oldTime, oldTime)
+	require.NoError(t, err, "Chtimes")
 
 	// 3. Corrupt image that fails ResolveAndValidateLocalImage
 	badImg := filepath.Join(tmpDir, "bad.png")
-	if err := os.WriteFile(badImg, []byte("not really a png"), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	err = os.WriteFile(badImg, []byte("not really a png"), 0o644)
+	require.NoError(t, err, "WriteFile")
 
 	res := AutoAttachNewMedia(tmpDir, now.Add(-5*time.Second), nil)
-	if len(res) != MaxAttachmentsPerMessage {
-		t.Errorf("expected %d attachments, got %d", MaxAttachmentsPerMessage, len(res))
-	}
+	assert.Len(t, res, MaxAttachmentsPerMessage, "expected")
 }
 
 func TestExtractAndSanitizeMedia_EdgePaths(t *testing.T) {
@@ -537,21 +454,13 @@ func TestExtractAndSanitizeMedia_EdgePaths(t *testing.T) {
 
 	// 1. Dot path: ![Alt](.)
 	out, media := ExtractAndSanitizeMedia("Here is: ![My Dot](.)", tmpDir)
-	if len(media) != 0 {
-		t.Fatalf("expected 0 attachments for dot path, got %d", len(media))
-	}
-	if !strings.Contains(out, "*(Image attachment unavailable: My Dot - image)*") {
-		t.Errorf("expected fallback with 'image' basename, got %s", out)
-	}
+	require.Empty(t, media, "expected 0 attachments for dot path")
+	assert.Contains(t, out, "*(Image attachment unavailable: My Dot - image)*", "expected fallback with 'image' basename")
 
 	// 2. Missing image without alt text: ![](/does/not/exist.png)
 	out2, media2 := ExtractAndSanitizeMedia("Here is: ![](/does/not/exist.png)", tmpDir)
-	if len(media2) != 0 {
-		t.Fatalf("expected 0 attachments for missing image, got %d", len(media2))
-	}
-	if !strings.Contains(out2, "*(Image attachment unavailable: exist.png)*") {
-		t.Errorf("expected fallback without alt text, got %s", out2)
-	}
+	require.Empty(t, media2, "expected 0 attachments for missing image")
+	assert.Contains(t, out2, "*(Image attachment unavailable: exist.png)*", "expected fallback without alt text")
 }
 
 type extractSanitizeMediaTestCase struct {
@@ -567,22 +476,16 @@ type extractSanitizeMediaTestCase struct {
 func runExtractSanitizeMediaCase(t *testing.T, tc extractSanitizeMediaTestCase) {
 	t.Helper()
 	cleanText, attachments := ExtractAndSanitizeMedia(tc.input, "")
-	if len(attachments) != tc.wantAttachments {
-		t.Fatalf("expected %d attachments, got %d", tc.wantAttachments, len(attachments))
-	}
+	require.Len(t, attachments, tc.wantAttachments, "expected")
 	if tc.wantAttachments > 0 {
-		if attachments[0].Filename != tc.wantAttachmentName {
-			t.Errorf("expected attachment name %q, got %q", tc.wantAttachmentName, attachments[0].Filename)
-		}
-		if attachments[0].ContentType != tc.wantContentType {
-			t.Errorf("expected content type %q, got %q", tc.wantContentType, attachments[0].ContentType)
-		}
+		assert.Equal(t, tc.wantAttachmentName, attachments[0].Filename, "expected attachment name")
+		assert.Equal(t, tc.wantContentType, attachments[0].ContentType, "expected content type")
 	}
-	if tc.wantTextContain != "" && !strings.Contains(cleanText, tc.wantTextContain) {
-		t.Errorf("expected cleanText to contain %q, got %q", tc.wantTextContain, cleanText)
+	if tc.wantTextContain != "" {
+		assert.Contains(t, cleanText, tc.wantTextContain, "cleanText")
 	}
-	if tc.wantTextNotContain != "" && strings.Contains(cleanText, tc.wantTextNotContain) {
-		t.Errorf("expected cleanText to not contain %q, got %q", tc.wantTextNotContain, cleanText)
+	if tc.wantTextNotContain != "" {
+		assert.NotContains(t, cleanText, tc.wantTextNotContain, "cleanText")
 	}
 }
 
@@ -590,9 +493,8 @@ func TestExtractAndSanitizeMedia_InternalAerialImages(t *testing.T) {
 	// Generate valid test PNG data
 	img := image.NewRGBA(image.Rect(0, 0, 5, 5))
 	var pngBuf bytes.Buffer
-	if err := png.Encode(&pngBuf, img); err != nil {
-		t.Fatalf("failed to encode png: %v", err)
-	}
+	err := png.Encode(&pngBuf, img)
+	require.NoError(t, err, "failed to encode png")
 	validPNGData := pngBuf.Bytes()
 
 	// Setup mock internal server
@@ -628,9 +530,7 @@ func TestExtractAndSanitizeMedia_InternalAerialImages(t *testing.T) {
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("failed to parse server url: %v", err)
-	}
+	require.NoError(t, err, "failed to parse server url")
 
 	// Register test server host in AllowedInternalHosts
 	serverHost := strings.ToLower(serverURL.Hostname())
@@ -723,34 +623,25 @@ func runResolveFetchInternalImageCase(t *testing.T, tc resolveFetchInternalImage
 	t.Helper()
 	att, err := ResolveAndFetchInternalAttachment(t.Context(), tc.rawURL, tc.filename)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error for %s, got nil", tc.rawURL)
+		require.Error(t, err, "expected error for %s, got nil", tc.rawURL)
+		if tc.wantErrSentinel != nil {
+			assert.ErrorIs(t, err, tc.wantErrSentinel)
 		}
-		if tc.wantErrSentinel != nil && !errors.Is(err, tc.wantErrSentinel) {
-			t.Errorf("expected error to wrap %v, got %v", tc.wantErrSentinel, err)
-		}
-		if tc.wantNotSentinel && errors.Is(err, ErrInvalidInternalAttachment) {
-			t.Errorf("expected retryable error, got invalid attachment: %v", err)
+		if tc.wantNotSentinel {
+			assert.NotErrorIs(t, err, ErrInvalidInternalAttachment, "expected retryable error")
 		}
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error for %s: %v", tc.rawURL, err)
-	}
-	if att.Filename != tc.wantFilename {
-		t.Errorf("expected filename %q, got %q", tc.wantFilename, att.Filename)
-	}
-	if att.ContentType != tc.wantContentType {
-		t.Errorf("expected content type %q, got %q", tc.wantContentType, att.ContentType)
-	}
+	require.NoError(t, err, "unexpected error for %s", tc.rawURL)
+	assert.Equal(t, tc.wantFilename, att.Filename, "expected filename")
+	assert.Equal(t, tc.wantContentType, att.ContentType, "expected content type")
 }
 
 func TestResolveAndFetchInternalImage_Validation(t *testing.T) {
 	img := image.NewRGBA(image.Rect(0, 0, 5, 5))
 	var pngBuf bytes.Buffer
-	if err := png.Encode(&pngBuf, img); err != nil {
-		t.Fatalf("failed to encode png: %v", err)
-	}
+	err := png.Encode(&pngBuf, img)
+	require.NoError(t, err, "failed to encode png")
 	validPNGData := pngBuf.Bytes()
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -782,9 +673,7 @@ func TestResolveAndFetchInternalImage_Validation(t *testing.T) {
 	defer server.Close()
 
 	serverURL, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatalf("failed to parse server url: %v", err)
-	}
+	require.NoError(t, err, "failed to parse server url")
 	serverHost := strings.ToLower(serverURL.Hostname())
 	AllowedInternalHosts[serverHost] = true
 	defer delete(AllowedInternalHosts, serverHost)
@@ -890,12 +779,11 @@ func TestResolveAndFetchInternalImage_Validation(t *testing.T) {
 	}
 
 	imgAtt, err := ResolveAndFetchInternalImage(server.URL + "/media/pic.png")
-	if err != nil || imgAtt.Filename != "pic.png" {
-		t.Errorf("ResolveAndFetchInternalImage failed on valid image: %v", err)
+	if assert.NoError(t, err, "ResolveAndFetchInternalImage failed on valid image") {
+		assert.Equal(t, "pic.png", imgAtt.Filename, "ResolveAndFetchInternalImage")
 	}
-	if _, err := ResolveAndFetchInternalImage(server.URL + "/media/data.json"); err == nil {
-		t.Errorf("expected ResolveAndFetchInternalImage to reject JSON payload")
-	}
+	_, err = ResolveAndFetchInternalImage(server.URL + "/media/data.json")
+	assert.Error(t, err, "expected ResolveAndFetchInternalImage to reject JSON payload")
 }
 
 func TestSanitizeIntermediateStatus_HarnessChatter(t *testing.T) {
@@ -948,12 +836,13 @@ func TestInternalFetchStatusError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := internalFetchStatusError(tc.status)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("internalFetchStatusError(%d) error = %v, wantErr %v", tc.status, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "internalFetchStatusError(%d)", tc.status)
+			} else {
+				require.NoError(t, err, "internalFetchStatusError(%d)", tc.status)
 			}
-			if got := errors.Is(err, ErrInvalidInternalAttachment); got != tc.wantTerminal {
-				t.Errorf("internalFetchStatusError(%d) terminal = %v, want %v", tc.status, got, tc.wantTerminal)
-			}
+			got := errors.Is(err, ErrInvalidInternalAttachment)
+			assert.Equal(t, tc.wantTerminal, got, "internalFetchStatusError(%d) terminal = %v, want %v", tc.status, got, tc.wantTerminal)
 		})
 	}
 }

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -15,6 +14,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/cardwire"
@@ -23,6 +23,8 @@ import (
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
+
+const errDomain = "eri.cards"
 
 const (
 	defaultChannelPace       = 1 * time.Second
@@ -77,7 +79,7 @@ func NewSessionClient(s *discordgo.Session) DiscordClient {
 
 func (c *sessionClient) Application(appID string) (*discordgo.Application, error) {
 	if c.Session == nil {
-		return nil, errors.New("cards: nil discordgo session")
+		return nil, oops.In(errDomain).New("cards: nil discordgo session")
 	}
 	endpoint := discordgo.EndpointApplication(appID)
 	resp, err := c.RequestWithBucketID("GET", endpoint, nil, endpoint, discordgo.WithRetryOnRatelimit(false))
@@ -151,13 +153,13 @@ type Consumer struct {
 // NewConsumer constructs a Consumer from cfg.
 func NewConsumer(cfg ConsumerConfig) (*Consumer, error) {
 	if cfg.Store == nil {
-		return nil, errors.New("cards: store is required")
+		return nil, oops.In(errDomain).New("cards: store is required")
 	}
 	if cfg.Bus == nil {
-		return nil, errors.New("cards: bus is required")
+		return nil, oops.In(errDomain).New("cards: bus is required")
 	}
 	if cfg.Discord == nil {
-		return nil, errors.New("cards: discord client is required")
+		return nil, oops.In(errDomain).New("cards: discord client is required")
 	}
 	pace := cfg.ChannelPace
 	if pace == 0 {
@@ -199,7 +201,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 	wildcard := cardwire.CardSyncWildcard(c.agent)
 	sub, err := c.bus.Subscribe(ctx, wildcard, ConsumerNameForAgent(c.agent), c.handleMessage)
 	if err != nil {
-		return fmt.Errorf("cards: subscribe %s: %w", wildcard, err)
+		return oops.In(errDomain).Wrapf(err, "cards: subscribe %s", wildcard)
 	}
 	c.sub = sub
 	return nil
@@ -493,7 +495,7 @@ func (c *Consumer) sendAndRecord(ctx context.Context, card CardRecord, component
 		return err
 	}
 	if msg == nil || strings.TrimSpace(msg.ID) == "" {
-		return errors.New("cards: discord send returned empty message id")
+		return oops.In(errDomain).New("cards: discord send returned empty message id")
 	}
 	if err = c.store.RecordDelivery(ctx, card.CardKey, msg.ID, card.SinkRequestedSeq); err != nil {
 		return err
