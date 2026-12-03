@@ -8,15 +8,15 @@ import (
 	"os/exec"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestConfigureSysProcAttr_Windows(t *testing.T) {
 	t.Parallel()
 	cmd := exec.Command("cmd.exe")
 	configureSysProcAttr(cmd)
-	if cmd.WaitDelay != 3*time.Second {
-		t.Errorf("expected WaitDelay=3s, got %v", cmd.WaitDelay)
-	}
+	assert.Equal(t, 3*time.Second, cmd.WaitDelay, "expected WaitDelay=3s")
 
 	killProcessGroup(nil)
 	killProcessGroup(&exec.Cmd{})
@@ -27,7 +27,5 @@ func TestConfigureSysProcAttr_Windows(t *testing.T) {
 		customKillCalled = true
 		return errors.New("simulated kill error")
 	})
-	if !customKillCalled {
-		t.Errorf("expected custom kill func called")
-	}
+	assert.True(t, customKillCalled, "expected custom kill func called")
 }

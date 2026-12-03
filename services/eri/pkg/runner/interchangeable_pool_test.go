@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -14,6 +13,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -122,19 +123,15 @@ func TestInterchangeablePool_InitializationAndConfig(t *testing.T) {
 		return orig(ctx, cfg)
 	}
 	pool := newTestInterchangeablePool(t, 3, "custom:worker", "test-model", mock)
-	if err := pool.Initialize(context.Background()); err != nil {
-		t.Fatalf("Initialize failed: %v", err)
-	}
+	require.NoError(t, pool.Initialize(context.Background()), "Initialize failed")
 	waitPoolBackground(pool.Underlying())
 	workers := pool.Workers()
-	if len(workers) != 3 || pool.AvailableCount() != 3 || spawns.Load() < 3 || workers[0] != "custom:worker-0" || workers[1] != "custom:worker-1" || workers[2] != "custom:worker-2" {
-		t.Fatalf("unexpected pool state or worker keys: %v", workers)
-	}
+	require.Equal(t, []string{"custom:worker-0", "custom:worker-1", "custom:worker-2"}, workers, "worker keys")
+	require.Equal(t, 3, pool.AvailableCount(), "available workers")
+	require.GreaterOrEqual(t, spawns.Load(), int32(3), "spawns")
 	defPool := newTestInterchangeablePool(t, 0, "", "", nil)
 	defWorkers := defPool.Workers()
-	if len(defWorkers) != 2 || defWorkers[0] != "ephemeral:worker-0" || defWorkers[1] != "ephemeral:worker-1" {
-		t.Fatalf("unexpected default worker keys: %v", defWorkers)
-	}
+	require.Equal(t, []string{"ephemeral:worker-0", "ephemeral:worker-1"}, defWorkers, "default worker keys")
 }
 
 func TestInterchangeablePool_LeaseAutoRotateAndRelease(t *testing.T) {
@@ -142,33 +139,24 @@ func TestInterchangeablePool_LeaseAutoRotateAndRelease(t *testing.T) {
 	ctx := context.Background()
 
 	l1, err1 := pool.AcquireLease(ctx, "target-1")
-	if err1 != nil {
-		t.Fatalf("AcquireLease l1: %v", err1)
-	}
+	require.NoError(t, err1, "AcquireLease l1")
 	res1, execErr1 := l1.Execute(ctx, &TurnContext{TurnID: "turn-1", Prompt: "hello 1", Ctx: ctx})
-	if execErr1 != nil {
-		t.Fatalf("l1.Execute: %v", execErr1)
-	}
-	if relErr1 := l1.Release(); relErr1 != nil {
-		t.Fatalf("l1.Release: %v", relErr1)
-	}
+	require.NoError(t, execErr1, "l1.Execute")
+	require.NoError(t, l1.Release(), "l1.Release")
 	pool.WaitBackground()
 	l2, err2 := pool.AcquireLease(ctx, "target-1")
-	if err2 != nil {
-		t.Fatalf("AcquireLease l2: %v", err2)
-	}
+	require.NoError(t, err2, "AcquireLease l2")
 	res2, execErr2 := l2.Execute(ctx, &TurnContext{TurnID: "turn-2", Prompt: "hello 2", Ctx: ctx})
-	if execErr2 != nil {
-		t.Fatalf("l2.Execute: %v", execErr2)
-	}
-	if relErr2 := l2.Release(); relErr2 != nil {
-		t.Fatalf("l2.Release: %v", relErr2)
-	}
+	require.NoError(t, execErr2, "l2.Execute")
+	require.NoError(t, l2.Release(), "l2.Release")
 	pool.WaitBackground()
 
-	if l1.SessionID() == "" || l2.SessionID() == "" || l1.SessionID() == l2.SessionID() || res1.Response != "response-to-1" || res2.Response != "response-to-2" || pool.AvailableCount() != 1 {
-		t.Fatalf("unexpected turn responses or availability: id=(%q, %q), res=(%v, %v)", l1.SessionID(), l2.SessionID(), res1, res2)
-	}
+	require.NotEmpty(t, l1.SessionID(), "l1 session ID")
+	require.NotEmpty(t, l2.SessionID(), "l2 session ID")
+	require.NotEqual(t, l1.SessionID(), l2.SessionID(), "auto-rotated session ID")
+	require.Equal(t, "response-to-1", res1.Response)
+	require.Equal(t, "response-to-2", res2.Response)
+	require.Equal(t, 1, pool.AvailableCount(), "available workers")
 
 	errMock := &MockDaemonSpawner{
 		SpawnFn: func(ctx context.Context, cfg DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, ProcessHandle, error) {
@@ -183,47 +171,35 @@ func TestInterchangeablePool_LeaseAutoRotateAndRelease(t *testing.T) {
 		},
 	}
 	errPool := newTestInterchangeablePool(t, 1, "", "", errMock)
-	if _, ephErr := errPool.ExecuteEphemeral(ctx, "target", "trigger write error"); ephErr == nil {
-		t.Fatal("expected write error")
-	}
+	_, ephErr := errPool.ExecuteEphemeral(ctx, "target", "trigger write error")
+	require.Error(t, ephErr, "expected write error")
 	errPool.WaitBackground()
 
 	lNilCtx, acqNilErr := pool.AcquireLease(ctx, "target-nil")
-	if acqNilErr != nil {
-		t.Fatalf("AcquireLease lNilCtx: %v", acqNilErr)
-	}
-	if _, nilExecErr := lNilCtx.Execute(ctx, nil); nilExecErr == nil {
-		t.Fatal("expected nil TurnContext error")
-	}
-	if relNilErr := lNilCtx.Release(); relNilErr != nil {
-		t.Fatalf("lNilCtx.Release: %v", relNilErr)
-	}
+	require.NoError(t, acqNilErr, "AcquireLease lNilCtx")
+	_, nilExecErr := lNilCtx.Execute(ctx, nil)
+	require.Error(t, nilExecErr, "expected nil TurnContext error")
+	require.NoError(t, lNilCtx.Release(), "lNilCtx.Release")
 	pool.WaitBackground()
 
-	if errPool.AvailableCount() != 1 || pool.AvailableCount() != 1 {
-		t.Errorf("expected workers released after send error and nil turnCtx")
-	}
+	assert.Equal(t, 1, errPool.AvailableCount(), "expected worker released after send error")
+	assert.Equal(t, 1, pool.AvailableCount(), "expected worker released after nil turnCtx")
 }
 
 func verifyOnDemandLease(ctx context.Context, t *testing.T, pool *InterchangeablePool, targetKey, workerKey, prompt string) {
 	t.Helper()
 	lease, err := pool.AcquireLease(ctx, targetKey)
-	if err != nil {
-		t.Fatalf("AcquireLease %s error: %v", targetKey, err)
-	}
-	if d, ok := pool.Underlying().Get(workerKey); !ok || d == nil {
-		t.Fatalf("expected on-demand worker %s active", workerKey)
-	}
-	if _, err := lease.Execute(ctx, &TurnContext{TurnID: "turn-" + targetKey, Prompt: prompt, Ctx: ctx}); err != nil {
-		t.Fatalf("lease %s Execute error: %v", targetKey, err)
-	}
-	if err := lease.Release(); err != nil {
-		t.Fatalf("lease %s Release: %v", targetKey, err)
-	}
+	require.NoError(t, err, "AcquireLease %s error", targetKey)
+	d, ok := pool.Underlying().Get(workerKey)
+	require.True(t, ok, "expected on-demand worker %s active", workerKey)
+	require.NotNil(t, d, "expected on-demand worker %s active", workerKey)
+	_, err = lease.Execute(ctx, &TurnContext{TurnID: "turn-" + targetKey, Prompt: prompt, Ctx: ctx})
+	require.NoError(t, err, "lease %s Execute error", targetKey)
+	require.NoError(t, lease.Release(), "lease %s Release", targetKey)
 	pool.WaitBackground()
-	if dAfter, ok := pool.Underlying().Get(workerKey); ok || dAfter != nil {
-		t.Fatalf("expected on-demand worker %s evicted", workerKey)
-	}
+	dAfter, ok := pool.Underlying().Get(workerKey)
+	require.False(t, ok, "expected on-demand worker %s evicted", workerKey)
+	require.Nil(t, dAfter, "expected on-demand worker %s evicted", workerKey)
 }
 
 func TestInterchangeablePool_ConcurrencyAndSaturation(t *testing.T) {
@@ -254,48 +230,33 @@ func TestInterchangeablePool_ConcurrencyAndSaturation(t *testing.T) {
 	mu.Unlock()
 
 	l1, err := pool.AcquireLease(ctx, "c1")
-	if err != nil {
-		t.Fatalf("l1 AcquireLease error: %v", err)
-	}
+	require.NoError(t, err, "l1 AcquireLease error")
 	l2, err := pool.AcquireLease(ctx, "c2")
-	if err != nil {
-		t.Fatalf("l2 AcquireLease error: %v", err)
-	}
+	require.NoError(t, err, "l2 AcquireLease error")
 
-	if pool.AvailableCount() != 0 {
-		t.Fatalf("expected 0 available, got %d", pool.AvailableCount())
-	}
+	require.Zero(t, pool.AvailableCount(), "available workers")
 
 	verifyOnDemandLease(ctx, t, pool, "c3", "ephemeral:worker-ondemand-1", "prompt-3")
 	verifyOnDemandLease(ctx, t, pool, "c4", "ephemeral:worker-ondemand-2", "custom-prompt")
 
 	close(b1)
-	if _, err := l1.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "prompt-1", Ctx: ctx}); err != nil {
-		t.Fatalf("l1.Execute: %v", err)
-	}
-	if err := l1.Release(); err != nil {
-		t.Fatalf("l1.Release: %v", err)
-	}
+	_, err = l1.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "prompt-1", Ctx: ctx})
+	require.NoError(t, err, "l1.Execute")
+	require.NoError(t, l1.Release(), "l1.Release")
 	close(b2)
-	if _, err := l2.Execute(ctx, &TurnContext{TurnID: "t2", Prompt: "prompt-2", Ctx: ctx}); err != nil {
-		t.Fatalf("l2.Execute: %v", err)
-	}
-	if err := l2.Release(); err != nil {
-		t.Fatalf("l2.Release: %v", err)
-	}
+	_, err = l2.Execute(ctx, &TurnContext{TurnID: "t2", Prompt: "prompt-2", Ctx: ctx})
+	require.NoError(t, err, "l2.Execute")
+	require.NoError(t, l2.Release(), "l2.Release")
 	pool.WaitBackground()
-	if pool.AvailableCount() != 2 {
-		t.Errorf("expected 2 available workers, got %d", pool.AvailableCount())
-	}
+	assert.Equal(t, 2, pool.AvailableCount(), "available workers")
 }
 
 func TestInterchangeablePool_ContextCancellation(t *testing.T) {
 	pool := newTestInterchangeablePool(t, 1, "", "", nil)
 	ctxCancelled, cancelTimeout := context.WithCancel(context.Background())
 	cancelTimeout()
-	if _, err2 := pool.AcquireLease(ctxCancelled, "c2"); !errors.Is(err2, context.Canceled) {
-		t.Errorf("expected canceled error, got: %v", err2)
-	}
+	_, err2 := pool.AcquireLease(ctxCancelled, "c2")
+	assert.ErrorIs(t, err2, context.Canceled)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	mockSlow := createTestSpawner(func(string) {
@@ -304,19 +265,12 @@ func TestInterchangeablePool_ContextCancellation(t *testing.T) {
 	})
 	poolSlow := newTestInterchangeablePool(t, 1, "", "", mockSlow)
 	lSlow, err := poolSlow.AcquireLease(ctx, "c-cancel")
-	if err != nil {
-		t.Fatalf("AcquireLease lSlow: %v", err)
-	}
-	if _, err := lSlow.Execute(ctx, &TurnContext{TurnID: "t-cancel", Prompt: "long running", Ctx: ctx}); err == nil {
-		t.Fatal("expected canceled error")
-	}
-	if err := lSlow.Release(); err != nil {
-		t.Fatalf("lSlow.Release: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease lSlow")
+	_, err = lSlow.Execute(ctx, &TurnContext{TurnID: "t-cancel", Prompt: "long running", Ctx: ctx})
+	require.Error(t, err, "expected canceled error")
+	require.NoError(t, lSlow.Release(), "lSlow.Release")
 	poolSlow.WaitBackground()
-	if poolSlow.AvailableCount() != 1 {
-		t.Errorf("expected worker returned after cancelled turn, got %d", poolSlow.AvailableCount())
-	}
+	assert.Equal(t, 1, poolSlow.AvailableCount(), "expected worker returned after cancelled turn")
 }
 
 func TestInterchangeablePool_BoundedOverflowAndQueueing(t *testing.T) {
@@ -337,49 +291,36 @@ func TestInterchangeablePool_BoundedOverflowAndQueueing(t *testing.T) {
 
 	// 1. Lease 1 takes the 1 prewarmed worker.
 	l1, err := pool.AcquireLease(ctx, "req-1")
-	if err != nil {
-		t.Fatalf("unexpected error acquiring l1: %v", err)
-	}
-	if isl1, ok := l1.(*interchangeableSessionLease); !ok || isl1.IsOverflow() {
-		t.Errorf("expected l1 to not be overflow")
+	require.NoError(t, err, "unexpected error acquiring l1")
+	if isl1, ok := l1.(*interchangeableSessionLease); assert.True(t, ok, "l1 type") {
+		assert.False(t, isl1.IsOverflow(), "expected l1 to not be overflow")
 	}
 
 	// 2. Lease 2 takes the 1 overflow slot.
 	l2, err := pool.AcquireLease(ctx, "req-2")
-	if err != nil {
-		t.Fatalf("unexpected error acquiring l2: %v", err)
-	}
-	if isl2, ok := l2.(*interchangeableSessionLease); !ok || !isl2.IsOverflow() {
-		t.Errorf("expected l2 to be overflow")
+	require.NoError(t, err, "unexpected error acquiring l2")
+	if isl2, ok := l2.(*interchangeableSessionLease); assert.True(t, ok, "l2 type") {
+		assert.True(t, isl2.IsOverflow(), "expected l2 to be overflow")
 	}
 
 	// 3. Lease 3 with timeout should block and fail with DeadlineExceeded because both slots are busy.
 	ctxTimeout, cancelTimeout := context.WithTimeout(ctx, 30*time.Millisecond)
 	defer cancelTimeout()
 	_, err = pool.AcquireLease(ctxTimeout, "req-3")
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected DeadlineExceeded for l3, got: %v", err)
-	}
+	require.ErrorIs(t, err, context.DeadlineExceeded, "l3")
 
 	// 4. Release overflow lease l2. Now an overflow slot opens up.
-	if err = l2.Release(); err != nil {
-		t.Fatalf("unexpected error releasing l2: %v", err)
-	}
+	err = l2.Release()
+	require.NoError(t, err, "unexpected error releasing l2")
 
 	// 5. Now lease 4 can successfully acquire the overflow slot.
 	l4, err := pool.AcquireLease(ctx, "req-4")
-	if err != nil {
-		t.Fatalf("unexpected error acquiring l4: %v", err)
+	require.NoError(t, err, "unexpected error acquiring l4")
+	if isl4, ok := l4.(*interchangeableSessionLease); assert.True(t, ok, "l4 type") {
+		assert.True(t, isl4.IsOverflow(), "expected l4 to be overflow")
 	}
-	if isl4, ok := l4.(*interchangeableSessionLease); !ok || !isl4.IsOverflow() {
-		t.Errorf("expected l4 to be overflow")
-	}
-	if err := l4.Release(); err != nil {
-		t.Fatalf("l4.Release: %v", err)
-	}
-	if err := l1.Release(); err != nil {
-		t.Fatalf("l1.Release: %v", err)
-	}
+	require.NoError(t, l4.Release(), "l4.Release")
+	require.NoError(t, l1.Release(), "l1.Release")
 	pool.WaitBackground()
 }
 
@@ -397,14 +338,10 @@ func TestInterchangeablePool_BoundedOverflow_ContextCancellation(t *testing.T) {
 
 	ctx := context.Background()
 	l1, err := pool.AcquireLease(ctx, "req-1")
-	if err != nil {
-		t.Fatalf("l1 error: %v", err)
-	}
+	require.NoError(t, err, "l1 error")
 	defer l1.Release()
 	l2, err := pool.AcquireLease(ctx, "req-2")
-	if err != nil {
-		t.Fatalf("l2 error: %v", err)
-	}
+	require.NoError(t, err, "l2 error")
 	defer l2.Release()
 
 	cancelCtx, cancel := context.WithCancel(context.Background())
@@ -418,11 +355,9 @@ func TestInterchangeablePool_BoundedOverflow_ContextCancellation(t *testing.T) {
 
 	select {
 	case err := <-doneCh:
-		if !errors.Is(err, context.Canceled) {
-			t.Fatalf("expected context.Canceled, got: %v", err)
-		}
+		require.ErrorIs(t, err, context.Canceled)
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for cancelled lease acquisition")
+		require.FailNow(t, "timed out waiting for cancelled lease acquisition")
 	}
 }
 
@@ -440,13 +375,9 @@ func TestInterchangeablePool_BoundedOverflow_WaitingForWorkerReturn(t *testing.T
 
 	ctx := context.Background()
 	l1, err := pool.AcquireLease(ctx, "req-1")
-	if err != nil {
-		t.Fatalf("l1: %v", err)
-	}
+	require.NoError(t, err, "l1")
 	l2, err := pool.AcquireLease(ctx, "req-2")
-	if err != nil {
-		t.Fatalf("l2: %v", err)
-	}
+	require.NoError(t, err, "l2")
 	defer l2.Release()
 
 	l3Ch := make(chan SessionLease, 1)
@@ -460,22 +391,18 @@ func TestInterchangeablePool_BoundedOverflow_WaitingForWorkerReturn(t *testing.T
 		l3Ch <- l
 	}()
 
-	if err := l1.Release(); err != nil {
-		t.Fatalf("l1.Release: %v", err)
-	}
+	require.NoError(t, l1.Release(), "l1.Release")
 
 	select {
 	case l3 := <-l3Ch:
-		if isl, ok := l3.(*interchangeableSessionLease); !ok || isl.IsOverflow() {
-			t.Errorf("expected l3 to acquire prewarmed worker, got overflow: %v", isl.IsOverflow())
+		if isl, ok := l3.(*interchangeableSessionLease); assert.True(t, ok, "l3 type") {
+			assert.False(t, isl.IsOverflow(), "expected l3 to acquire prewarmed worker, got overflow")
 		}
-		if err := l3.Release(); err != nil {
-			t.Fatalf("l3.Release: %v", err)
-		}
+		require.NoError(t, l3.Release(), "l3.Release")
 	case err := <-errCh:
-		t.Fatalf("unexpected error for l3: %v", err)
+		require.FailNow(t, "unexpected error for l3", "%v", err)
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for l3 to acquire returned prewarmed worker")
+		require.FailNow(t, "timed out waiting for l3 to acquire returned prewarmed worker")
 	}
 }
 
@@ -492,14 +419,10 @@ func TestInterchangeablePool_BoundedOverflow_PoolCloseWhileWaiting(t *testing.T)
 
 	ctx := context.Background()
 	l1, err := pool.AcquireLease(ctx, "req-1")
-	if err != nil {
-		t.Fatalf("l1: %v", err)
-	}
+	require.NoError(t, err, "l1")
 	defer l1.Release()
 	l2, err := pool.AcquireLease(ctx, "req-2")
-	if err != nil {
-		t.Fatalf("l2: %v", err)
-	}
+	require.NoError(t, err, "l2")
 	defer l2.Release()
 
 	errCh := make(chan error, 1)
@@ -512,11 +435,9 @@ func TestInterchangeablePool_BoundedOverflow_PoolCloseWhileWaiting(t *testing.T)
 
 	select {
 	case err := <-errCh:
-		if err == nil || !strings.Contains(err.Error(), "closed") {
-			t.Fatalf("expected closed error, got: %v", err)
-		}
+		require.ErrorContains(t, err, "closed")
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for pool close to unblock waiter")
+		require.FailNow(t, "timed out waiting for pool close to unblock waiter")
 	}
 }
 
@@ -524,12 +445,8 @@ func TestTurnError_Unwrap(t *testing.T) {
 	t.Parallel()
 	baseErr := errors.New("underlying error")
 	te := &TurnError{Err: baseErr, Usage: AgyUsage{InputTokens: 5}}
-	if !errors.Is(te, baseErr) {
-		t.Fatalf("expected errors.Is match")
-	}
-	if u := te.Unwrap(); !errors.Is(u, baseErr) {
-		t.Fatalf("expected Unwrap = %v", baseErr)
-	}
+	require.ErrorIs(t, te, baseErr)
+	require.ErrorIs(t, te.Unwrap(), baseErr, "Unwrap")
 }
 
 func checkInterchangeableNilPool(ctx context.Context, t *testing.T) {
@@ -545,37 +462,34 @@ func checkInterchangeableNilPool(ctx context.Context, t *testing.T) {
 	nilPool.WaitBackground()
 	nilPool.SetSessionManager(nil)
 	nilPool.returnWorker("ephemeral:worker-0")
-	if nilPool.Close() != nil || nilPool.Workers() != nil || nilPool.AvailableCount() != 0 || nilPool.Initialize(ctx) == nil || ngErr == nil || neErr == nil || nlErr == nil {
-		t.Error("unexpected nilPool accessor returns or missing errors")
-	}
+	assert.NoError(t, nilPool.Close(), "nilPool.Close")
+	assert.Nil(t, nilPool.Workers(), "nilPool.Workers")
+	assert.Zero(t, nilPool.AvailableCount(), "nilPool.AvailableCount")
+	assert.Error(t, nilPool.Initialize(ctx), "nilPool.Initialize")
+	assert.Error(t, ngErr, "nilPool.AcquireLease")
+	assert.Error(t, neErr, "nilPool.ExecuteEphemeral")
+	assert.Error(t, nlErr, "nilPool.EphemeralLLMFunc")
 }
 
 func checkInterchangeableClosedAndFailurePools(ctx context.Context, t *testing.T) {
 	t.Helper()
 	poolWaiting := newTestInterchangeablePool(t, 1, "", "", nil)
 	wLease, err := poolWaiting.AcquireLease(ctx, "t1")
-	if err != nil {
-		t.Fatalf("AcquireLease wLease: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease wLease")
 	wOverflowLease, err := poolWaiting.AcquireLease(ctx, "t2")
-	if err != nil {
-		t.Fatalf("AcquireLease wOverflowLease: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease wOverflowLease")
 	_ = poolWaiting.Close()
-	if err := wLease.Release(); err != nil {
-		t.Fatalf("wLease.Release: %v", err)
-	}
-	if err := wOverflowLease.Release(); err != nil {
-		t.Fatalf("wOverflowLease.Release: %v", err)
-	}
+	require.NoError(t, wLease.Release(), "wLease.Release")
+	require.NoError(t, wOverflowLease.Release(), "wOverflowLease.Release")
 	poolWaiting.evictOverflow("ephemeral:worker-ondemand-closed")
 	runtime.Gosched()
 
 	_, wgErr := poolWaiting.AcquireLease(ctx, "target")
 	_, weErr := poolWaiting.ExecuteEphemeral(ctx, "target", "prompt")
-	if wgErr == nil || !strings.Contains(wgErr.Error(), "closed") || poolWaiting.Close() != nil || poolWaiting.Initialize(ctx) == nil || weErr == nil {
-		t.Errorf("expected closed error on closed poolWaiting: wgErr=%v, weErr=%v", wgErr, weErr)
-	}
+	assert.ErrorContains(t, wgErr, "closed", "AcquireLease on closed poolWaiting")
+	assert.NoError(t, poolWaiting.Close(), "second Close")
+	assert.Error(t, poolWaiting.Initialize(ctx), "Initialize on closed poolWaiting")
+	assert.Error(t, weErr, "ExecuteEphemeral on closed poolWaiting")
 
 	poolNoUnderlying := NewInterchangeablePool(nil, InterchangeablePoolConfig{WorkerCount: 1})
 	defer poolNoUnderlying.Close()
@@ -585,9 +499,10 @@ func checkInterchangeableClosedAndFailurePools(ctx context.Context, t *testing.T
 	}}
 	failPool := newTestInterchangeablePool(t, 1, "", "", failSpawner)
 	_, fErr := failPool.AcquireLease(ctx, "t")
-	if poolNoUnderlying.Initialize(ctx) != nil || nuErr == nil || fErr == nil || failPool.AvailableCount() != 1 {
-		t.Errorf("expected underlying/spawner errors: nuErr=%v, fErr=%v, avail=%d", nuErr, fErr, failPool.AvailableCount())
-	}
+	assert.NoError(t, poolNoUnderlying.Initialize(ctx), "Initialize without underlying")
+	assert.Error(t, nuErr, "AcquireLease without underlying")
+	assert.Error(t, fErr, "AcquireLease with failing spawner")
+	assert.Equal(t, 1, failPool.AvailableCount(), "failPool available workers")
 }
 
 func TestInterchangeablePool_DelegationAndErrorGuards(t *testing.T) {
@@ -597,9 +512,10 @@ func TestInterchangeablePool_DelegationAndErrorGuards(t *testing.T) {
 
 	res, eErr := pool.ExecuteEphemeral(ctx, "any-target", "custom-prompt-1")
 	res2, lErr := pool.EphemeralLLMFunc("any-target")(ctx, "model", "custom-prompt-2")
-	if eErr != nil || res != "custom-result-ok" || lErr != nil || res2 != "custom-result-ok" {
-		t.Fatalf("unexpected ephemeral: res=(%q, %v), llm=(%q, %v)", res, eErr, res2, lErr)
-	}
+	require.NoError(t, eErr, "ExecuteEphemeral")
+	require.Equal(t, "custom-result-ok", res, "ExecuteEphemeral")
+	require.NoError(t, lErr, "EphemeralLLMFunc")
+	require.Equal(t, "custom-result-ok", res2, "EphemeralLLMFunc")
 	pool.WaitBackground()
 
 	pool.SetTranscriptRescuer(func(context.Context, string, time.Time) string { return "rescued" })
@@ -607,29 +523,20 @@ func TestInterchangeablePool_DelegationAndErrorGuards(t *testing.T) {
 	pool.UpdateEngine("claude", "/usr/bin/claude")
 	pool.MarkDirty()
 	pool.WaitBackground()
-	if underlying.cfg.Model != "claude-sonnet-5-5-low" {
-		t.Fatalf("expected underlying model updated to claude-sonnet-5-5-low, got %q", underlying.cfg.Model)
-	}
-	if underlying.cfg.Engine != "claude" || underlying.cfg.ClaudeBin != "/usr/bin/claude" {
-		t.Fatalf("expected underlying engine updated, got %q %q", underlying.cfg.Engine, underlying.cfg.ClaudeBin)
-	}
+	require.Equal(t, "claude-sonnet-5-5-low", underlying.cfg.Model, "underlying model")
+	require.Equal(t, "claude", underlying.cfg.Engine, "underlying engine")
+	require.Equal(t, "/usr/bin/claude", underlying.cfg.ClaudeBin, "underlying ClaudeBin")
 	lease, sErr := pool.AcquireLease(ctx, "any")
 	pool.SetSessionManager(nil)
-	if sErr != nil {
-		t.Fatalf("unexpected AcquireLease error: %v", sErr)
-	}
-	if err := lease.Release(); err != nil {
-		t.Fatalf("lease.Release: %v", err)
-	}
+	require.NoError(t, sErr, "unexpected AcquireLease error")
+	require.NoError(t, lease.Release(), "lease.Release")
 	pool.WaitBackground()
 
 	checkInterchangeableNilPool(ctx, t)
 	checkInterchangeableClosedAndFailurePools(ctx, t)
 
 	var nilDaemon *StreamingDaemon
-	if nilDaemon.SessionID() != "" {
-		t.Error("unexpected nil daemon SessionID")
-	}
+	assert.Empty(t, nilDaemon.SessionID(), "nil daemon SessionID")
 }
 
 func checkInterchangeableNilLease(ctx context.Context, t *testing.T) {
@@ -637,18 +544,20 @@ func checkInterchangeableNilLease(ctx context.Context, t *testing.T) {
 	var nilLease *interchangeableSessionLease
 	nilLease.MarkDirty()
 	_, nlExec := nilLease.Execute(ctx, nil)
-	if nilLease.SessionID() != "" || nilLease.TurnCount() != 0 || nilLease.PreviousSessionID() != "" || nilLease.IsCold() || !nilLease.IsEphemeral() || nlExec == nil || nilLease.Release() != nil {
-		t.Error("unexpected nilLease state")
-	}
+	assert.Empty(t, nilLease.SessionID(), "nilLease.SessionID")
+	assert.Zero(t, nilLease.TurnCount(), "nilLease.TurnCount")
+	assert.Empty(t, nilLease.PreviousSessionID(), "nilLease.PreviousSessionID")
+	assert.False(t, nilLease.IsCold(), "nilLease.IsCold")
+	assert.True(t, nilLease.IsEphemeral(), "nilLease.IsEphemeral")
+	assert.Error(t, nlExec, "nilLease.Execute")
+	assert.NoError(t, nilLease.Release(), "nilLease.Release")
 }
 
 func checkInterchangeableInvalidAcquires(ctx context.Context, t *testing.T) {
 	t.Helper()
 	var nilPool *InterchangeablePool
 	closedPool := newTestInterchangeablePool(t, 1, "", "", nil)
-	if err := closedPool.Initialize(ctx); err != nil {
-		t.Fatalf("Initialize: %v", err)
-	}
+	require.NoError(t, closedPool.Initialize(ctx), "Initialize")
 	_ = closedPool.Close()
 
 	poolCancelled := newTestInterchangeablePool(t, 1, "", "", nil)
@@ -666,48 +575,43 @@ func checkInterchangeableInvalidAcquires(ctx context.Context, t *testing.T) {
 		if name == "cancelled" {
 			c = ctxCancelled
 		}
-		if _, aErr := p.AcquireLease(c, "k"); aErr == nil {
-			t.Errorf("expected error from %s pool AcquireLease", name)
-		}
+		_, aErr := p.AcquireLease(c, "k")
+		assert.Error(t, aErr, "expected error from %s pool AcquireLease", name)
 	}
 }
 
 func TestInterchangeablePool_AcquireLeaseAndMetadata(t *testing.T) {
 	pool := newTestInterchangeablePool(t, 2, "", "", nil)
 	ctx := context.Background()
-	if err := pool.Initialize(ctx); err != nil {
-		t.Fatalf("Initialize error: %v", err)
-	}
+	require.NoError(t, pool.Initialize(ctx), "Initialize error")
 
 	lease, err := pool.AcquireLease(ctx, "target-key")
-	if err != nil {
-		t.Fatalf("AcquireLease error: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease error")
 	firstSessionID := lease.SessionID()
 	lease.MarkDirty()
-	if firstSessionID == "" || lease.PreviousSessionID() != "" || lease.IsCold() || !lease.IsEphemeral() || lease.TurnCount() < 0 {
-		t.Fatalf("unexpected lease metadata: id=%q, prev=%q, cold=%v, eph=%v", firstSessionID, lease.PreviousSessionID(), lease.IsCold(), lease.IsEphemeral())
-	}
+	require.NotEmpty(t, firstSessionID, "lease session ID")
+	require.Empty(t, lease.PreviousSessionID(), "lease PreviousSessionID")
+	require.False(t, lease.IsCold(), "lease IsCold")
+	require.True(t, lease.IsEphemeral(), "lease IsEphemeral")
+	require.GreaterOrEqual(t, lease.TurnCount(), 0, "lease TurnCount")
 
 	res, execErr := lease.Execute(ctx, &TurnContext{TurnID: "turn-1", Prompt: "custom-prompt", Ctx: ctx})
 	availBefore := pool.AvailableCount()
 	relErr1 := lease.Release()
 	pool.WaitBackground()
 	relErr2 := lease.Release()
-	if execErr != nil || res == nil || res.Response != "custom-result-ok" || relErr1 != nil || relErr2 != nil || pool.AvailableCount() != availBefore+1 {
-		t.Fatalf("unexpected Execute/Release: execErr=%v, res=%v, rel=(%v, %v), avail=%d", execErr, res, relErr1, relErr2, pool.AvailableCount())
-	}
+	require.NoError(t, execErr, "Execute")
+	require.NotNil(t, res, "Execute result")
+	require.Equal(t, "custom-result-ok", res.Response)
+	require.NoError(t, relErr1, "first Release")
+	require.NoError(t, relErr2, "second Release")
+	require.Equal(t, availBefore+1, pool.AvailableCount(), "available workers after Release")
 
 	leaseSum, sumErr := pool.AcquireLease(ctx, "target-key")
-	if sumErr != nil {
-		t.Fatalf("AcquireLease leaseSum: %v", sumErr)
-	}
-	if _, execSumErr := leaseSum.Execute(ctx, &TurnContext{TurnID: "turn-sum", Prompt: "custom-prompt", ThreadSummary: "should-be-stripped", Ctx: ctx}); execSumErr != nil {
-		t.Fatalf("leaseSum.Execute: %v", execSumErr)
-	}
-	if err := leaseSum.Release(); err != nil {
-		t.Fatalf("leaseSum.Release: %v", err)
-	}
+	require.NoError(t, sumErr, "AcquireLease leaseSum")
+	_, execSumErr := leaseSum.Execute(ctx, &TurnContext{TurnID: "turn-sum", Prompt: "custom-prompt", ThreadSummary: "should-be-stripped", Ctx: ctx})
+	require.NoError(t, execSumErr, "leaseSum.Execute")
+	require.NoError(t, leaseSum.Release(), "leaseSum.Release")
 	pool.WaitBackground()
 
 	verifyInterchangeableLeaseRotation(ctx, t, pool, firstSessionID)
@@ -719,23 +623,14 @@ func TestInterchangeablePool_AcquireLeaseAndMetadata(t *testing.T) {
 func verifyInterchangeableLeaseRotation(ctx context.Context, t *testing.T, pool *InterchangeablePool, firstSessionID string) {
 	t.Helper()
 	lease2, err := pool.AcquireLease(ctx, "target-key")
-	if err != nil {
-		t.Fatalf("AcquireLease lease2: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease lease2")
 	lease3, err := pool.AcquireLease(ctx, "target-key")
-	if err != nil {
-		t.Fatalf("AcquireLease lease3: %v", err)
-	}
-	if err := lease2.Release(); err != nil {
-		t.Fatalf("lease2.Release: %v", err)
-	}
-	if err := lease3.Release(); err != nil {
-		t.Fatalf("lease3.Release: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease lease3")
+	require.NoError(t, lease2.Release(), "lease2.Release")
+	require.NoError(t, lease3.Release(), "lease3.Release")
 	pool.WaitBackground()
-	if lease2.SessionID() == firstSessionID || lease3.SessionID() == firstSessionID {
-		t.Errorf("expected rotated session IDs: first=%q, l2=%q, l3=%q", firstSessionID, lease2.SessionID(), lease3.SessionID())
-	}
+	assert.NotEqual(t, firstSessionID, lease2.SessionID(), "expected rotated session ID for lease2")
+	assert.NotEqual(t, firstSessionID, lease3.SessionID(), "expected rotated session ID for lease3")
 }
 
 // replySpawner returns a spawner whose daemons announce a session and answer every prompt
@@ -874,14 +769,11 @@ func TestInterchangeablePool_ExecuteEphemeralSpans(t *testing.T) {
 			if err != nil {
 				gotErr = err.Error()
 			}
-			if resp != tc.wantResp || gotErr != tc.wantErr {
-				t.Fatalf("ExecuteEphemeral = (%q, %q), want (%q, %q)", resp, gotErr, tc.wantResp, tc.wantErr)
-			}
+			require.Equal(t, tc.wantResp, resp, "ExecuteEphemeral response")
+			require.Equal(t, tc.wantErr, gotErr, "ExecuteEphemeral error")
 			for tokenType, want := range tc.wantDeltas {
 				got := testutil.ToFloat64(metrics.TokensTotal.WithLabelValues(tokenType, "claude-sonnet-5-5", channelLabel)) - baseline[tokenType]
-				if got != want {
-					t.Errorf("tokens_total{type=%q,model=%q,channel=%q} delta = %v, want %v", tokenType, "claude-sonnet-5-5", channelLabel, got, want)
-				}
+				assert.Equal(t, want, got, "tokens_total{type=%q,model=%q,channel=%q} delta", tokenType, "claude-sonnet-5-5", channelLabel)
 			}
 			assertEphemeralSpans(t, rec.Ended(), caller.SpanContext().SpanID(), tc.wantSpans)
 		})
@@ -906,27 +798,15 @@ func assertEphemeralSpans(t *testing.T, ended []sdktrace.ReadOnlySpan, callerID 
 	for _, w := range want {
 		wantNames = append(wantNames, w.name)
 	}
-	if fmt.Sprint(sortedCopy(names)) != fmt.Sprint(sortedCopy(wantNames)) {
-		t.Fatalf("ended spans = %v, want %v", names, wantNames)
-	}
+	require.ElementsMatch(t, wantNames, names, "ended spans")
 	for _, w := range want {
 		s := got[w.name]
-		if s.Parent().SpanID() != ids[w.parent] {
-			t.Errorf("%s parent = %s, want %s (%s)", w.name, s.Parent().SpanID(), ids[w.parent], w.parent)
-		}
-		if gotAttrs, wantAttrs := attribute.NewSet(s.Attributes()...), attribute.NewSet(w.attrs...); !gotAttrs.Equals(&wantAttrs) {
-			t.Errorf("%s attrs = %v, want %v", w.name, gotAttrs.Encoded(attribute.DefaultEncoder()), wantAttrs.Encoded(attribute.DefaultEncoder()))
-		}
-		if s.Status().Code != w.statusCode || s.Status().Description != w.statusDesc {
-			t.Errorf("%s status = (%v, %q), want (%v, %q)", w.name, s.Status().Code, s.Status().Description, w.statusCode, w.statusDesc)
-		}
+		assert.Equal(t, ids[w.parent], s.Parent().SpanID(), "%s parent, want %s", w.name, w.parent)
+		gotAttrs, wantAttrs := attribute.NewSet(s.Attributes()...), attribute.NewSet(w.attrs...)
+		assert.True(t, gotAttrs.Equals(&wantAttrs), "%s attrs = %v, want %v", w.name, gotAttrs.Encoded(attribute.DefaultEncoder()), wantAttrs.Encoded(attribute.DefaultEncoder()))
+		assert.Equal(t, w.statusCode, s.Status().Code, "%s status code", w.name)
+		assert.Equal(t, w.statusDesc, s.Status().Description, "%s status description", w.name)
 	}
-}
-
-func sortedCopy(in []string) []string {
-	out := slices.Clone(in)
-	slices.Sort(out)
-	return out
 }
 
 func TestInterchangeablePool_Model(t *testing.T) {
@@ -941,9 +821,7 @@ func TestInterchangeablePool_Model(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.pool.Model(); got != tc.want {
-				t.Errorf("Model() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.pool.Model(), "Model()")
 		})
 	}
 }
@@ -951,16 +829,12 @@ func TestInterchangeablePool_Model(t *testing.T) {
 func TestInterchangeablePool_UnderlyingAndSessionCallbacks(t *testing.T) {
 	t.Parallel()
 	var nilPool *InterchangeablePool
-	if nilPool.Underlying() != nil {
-		t.Errorf("expected nil Underlying from nil pool")
-	}
+	assert.Nil(t, nilPool.Underlying(), "expected nil Underlying from nil pool")
 	nilPool.SetSessionCallbacks(nil, nil)
 
 	pool := newTestInterchangeablePool(t, 2, "test", "test-model", nil)
 	underlying := pool.Underlying()
-	if got := pool.Underlying(); got != underlying {
-		t.Errorf("Underlying() = %p, want %p", got, underlying)
-	}
+	assert.Same(t, underlying, pool.Underlying(), "Underlying()")
 
 	getFn := func(ctx context.Context, targetKey string) (SessionRecord, error) {
 		return SessionRecord{ActiveSessionID: "sess-123"}, nil
@@ -973,9 +847,8 @@ func TestInterchangeablePool_UnderlyingAndSessionCallbacks(t *testing.T) {
 	hasGet := underlying.cfg.GetSessionRecord != nil
 	hasRot := underlying.cfg.OnSessionRotated != nil
 	underlying.mu.Unlock()
-	if !hasGet || !hasRot {
-		t.Errorf("expected SetSessionCallbacks to configure underlying callbacks: get=%v rot=%v", hasGet, hasRot)
-	}
+	assert.True(t, hasGet, "expected SetSessionCallbacks to configure underlying get callback")
+	assert.True(t, hasRot, "expected SetSessionCallbacks to configure underlying rotated callback")
 }
 
 func TestInterchangeablePool_LeaseRelease_CancelsInnerRotation(t *testing.T) {
@@ -996,28 +869,18 @@ func TestInterchangeablePool_LeaseRelease_CancelsInnerRotation(t *testing.T) {
 
 	ctx := context.Background()
 	lease, err := pool.AcquireLease(ctx, "target-1")
-	if err != nil {
-		t.Fatalf("AcquireLease: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease")
 	initialSessID := lease.SessionID()
-	if _, execErr := lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p1", Ctx: ctx}); execErr != nil {
-		t.Fatalf("Execute: %v", execErr)
-	}
-	if relErr := lease.Release(); relErr != nil {
-		t.Fatalf("Release: %v", relErr)
-	}
+	_, execErr := lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p1", Ctx: ctx})
+	require.NoError(t, execErr, "Execute")
+	require.NoError(t, lease.Release(), "Release")
 	pool.WaitBackground()
 
-	if onSessionRotatedCalled.Load() {
-		t.Errorf("expected OnSessionRotated never to be called for interchangeable worker lease")
-	}
+	assert.False(t, onSessionRotatedCalled.Load(), "expected OnSessionRotated never to be called for interchangeable worker lease")
 
 	lease2, err := pool.AcquireLease(ctx, "target-2")
-	if err != nil {
-		t.Fatalf("AcquireLease 2: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease 2")
 	defer lease2.Release()
-	if lease2.SessionID() == "" || lease2.SessionID() == initialSessID {
-		t.Errorf("expected fresh rotated session ID from worker-release path, got %q (initial was %q)", lease2.SessionID(), initialSessID)
-	}
+	assert.NotEmpty(t, lease2.SessionID(), "expected fresh rotated session ID from worker-release path")
+	assert.NotEqual(t, initialSessID, lease2.SessionID(), "expected fresh rotated session ID from worker-release path")
 }

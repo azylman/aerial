@@ -10,13 +10,14 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"reflect"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -50,12 +51,8 @@ func (c *restateCapture) decodeLast(t *testing.T, out any) {
 	t.Helper()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if len(c.last) == 0 {
-		t.Fatal("restate ingress received no request")
-	}
-	if err := json.Unmarshal(c.last, out); err != nil {
-		t.Fatalf("decode restate request: %v", err)
-	}
+	require.NotEmpty(t, c.last, "restate ingress received no request")
+	require.NoError(t, json.Unmarshal(c.last, out), "decode restate request")
 }
 
 // installRestateCapture swaps the active Restate ingress client for one
@@ -96,31 +93,29 @@ type promptPayloadCase struct {
 func assertPromptPayloadCase(t *testing.T, capture *restateCapture, tc promptPayloadCase) {
 	t.Helper()
 	w := runHTTP(handlePrompt(tc.pool), http.MethodPost, "/prompt", strings.NewReader(tc.payload))
-	if w.Code != http.StatusAccepted {
-		t.Fatalf("got status=%d body=%q, want 202", w.Code, w.Body.String())
+	require.Equal(t, http.StatusAccepted, w.Code, "response (body: %s)", w.Body.String())
+	if tc.wantThreadID != "" {
+		assert.Contains(t, w.Body.String(), fmt.Sprintf(`"session_id":"%s"`, tc.wantThreadID), "response body missing session_id")
 	}
-	if tc.wantThreadID != "" && !strings.Contains(w.Body.String(), fmt.Sprintf(`"session_id":"%s"`, tc.wantThreadID)) {
-		t.Errorf("response body missing session_id %q: %s", tc.wantThreadID, w.Body.String())
-	}
-	if tc.wantChannelID != "" && !strings.Contains(w.Body.String(), fmt.Sprintf(`"channel_id":"%s"`, tc.wantChannelID)) {
-		t.Errorf("response body missing channel_id %q: %s", tc.wantChannelID, w.Body.String())
+	if tc.wantChannelID != "" {
+		assert.Contains(t, w.Body.String(), fmt.Sprintf(`"channel_id":"%s"`, tc.wantChannelID), "response body missing channel_id")
 	}
 	var got queue.ThreadEnqueueRequest
 	capture.decodeLast(t, &got)
-	if tc.msgID != "" && got.MessageID != tc.msgID {
-		t.Errorf("message_id=%q, want %q", got.MessageID, tc.msgID)
+	if tc.msgID != "" {
+		assert.Equal(t, tc.msgID, got.MessageID, "message_id")
 	}
-	if tc.wantChannelID != "" && got.ChannelID != tc.wantChannelID {
-		t.Errorf("channel_id=%q, want %q", got.ChannelID, tc.wantChannelID)
+	if tc.wantChannelID != "" {
+		assert.Equal(t, tc.wantChannelID, got.ChannelID, "channel_id")
 	}
-	if tc.wantContent != "" && got.Prompt != tc.wantContent {
-		t.Errorf("prompt=%q, want %q", got.Prompt, tc.wantContent)
+	if tc.wantContent != "" {
+		assert.Equal(t, tc.wantContent, got.Prompt, "prompt")
 	}
-	if tc.wantEffort != "" && got.Effort != tc.wantEffort {
-		t.Errorf("effort=%q, want %q", got.Effort, tc.wantEffort)
+	if tc.wantEffort != "" {
+		assert.Equal(t, tc.wantEffort, got.Effort, "effort")
 	}
-	if tc.wantModel != "" && got.Model != tc.wantModel {
-		t.Errorf("model=%q, want %q", got.Model, tc.wantModel)
+	if tc.wantModel != "" {
+		assert.Equal(t, tc.wantModel, got.Model, "model")
 	}
 }
 
@@ -132,9 +127,7 @@ func TestHandlePromptValidation(t *testing.T) {
 	defer pool.Stop()
 
 	mockSess, err := discordgo.New("Bot fake-token")
-	if err != nil {
-		t.Fatalf("failed to create discord session: %v", err)
-	}
+	require.NoError(t, err, "failed to create discord session")
 	mockSess.State = discordgo.NewState()
 	mockSess.State.GuildAdd(&discordgo.Guild{
 		ID: "guild-1",
@@ -175,9 +168,8 @@ func TestHandlePromptValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := runHTTP(handlePrompt(tc.pool), tc.method, "/prompt", tc.body)
-			if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("got status=%d body=%q, want status=%d substr=%q", w.Code, w.Body.String(), tc.wantStatus, tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+			require.Contains(t, w.Body.String(), tc.wantSubstr)
 		})
 	}
 
@@ -227,21 +219,14 @@ func TestHandleDispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := runHTTP(handleDispatch(store), tc.method, "/dispatch", strings.NewReader(tc.body))
-			if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("got status=%d body=%q, want status=%d substr=%q", w.Code, w.Body.String(), tc.wantStatus, tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+			require.Contains(t, w.Body.String(), tc.wantSubstr)
 			if tc.checkID != "" {
 				var d eriwire.BrainDispatchRequest
 				capture.decodeLast(t, &d)
-				if d.ID != tc.checkID {
-					t.Errorf("got id %q, want %q", d.ID, tc.checkID)
-				}
-				if d.TargetID != tc.wantTargetID {
-					t.Errorf("got target_id %q, want %q", d.TargetID, tc.wantTargetID)
-				}
-				if d.VanadisChunkID != tc.wantVanadisChunkID {
-					t.Errorf("got vanadis_chunk_id %q, want %q", d.VanadisChunkID, tc.wantVanadisChunkID)
-				}
+				assert.Equal(t, tc.checkID, d.ID)
+				assert.Equal(t, tc.wantTargetID, d.TargetID)
+				assert.Equal(t, tc.wantVanadisChunkID, d.VanadisChunkID)
 			}
 		})
 	}
@@ -270,17 +255,16 @@ func TestHandleCancelDispatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := runHTTP(handleCancelDispatch(), tc.method, "/dispatch/cancel", strings.NewReader(tc.body))
-			if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-				t.Fatalf("got status=%d body=%q, want status=%d substr=%q", w.Code, w.Body.String(), tc.wantStatus, tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+			require.Contains(t, w.Body.String(), tc.wantSubstr)
 			if tc.wantReason == "" {
 				return
 			}
 			var got queue.CancelDispatchControlRequest
 			capture.decodeLast(t, &got)
-			if got.DispatchID != tc.wantDispatchID || got.BuildID != tc.wantBuildID || got.Reason != tc.wantReason {
-				t.Errorf("got cancel request %+v, want dispatch_id=%q build_id=%q reason=%q", got, tc.wantDispatchID, tc.wantBuildID, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantDispatchID, got.DispatchID, "cancel request dispatch_id")
+			assert.Equal(t, tc.wantBuildID, got.BuildID, "cancel request build_id")
+			assert.Equal(t, tc.wantReason, got.Reason, "cancel request reason")
 		})
 	}
 }
@@ -297,9 +281,8 @@ type directMessageCase struct {
 func assertDirectMessageCase(t *testing.T, tc directMessageCase) {
 	t.Helper()
 	w := runHTTP(handleDirectMessage(tc.pool), tc.method, "/discord/message", tc.body)
-	if w.Code != tc.wantStatus || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-		t.Fatalf("got status=%d body=%q, want status=%d substr=%q", w.Code, w.Body.String(), tc.wantStatus, tc.wantSubstr)
-	}
+	require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+	require.Contains(t, w.Body.String(), tc.wantSubstr)
 }
 
 func runDirectMessageDeliveryCases(t *testing.T) {
@@ -313,26 +296,23 @@ func runDirectMessageDeliveryCases(t *testing.T) {
 	}))
 
 	w := runHTTP(handler, http.MethodPost, "/discord/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"Deploy succeeded!"}`))
-	if w.Code != http.StatusOK || capturedChannelID != "1542423172400291873" || capturedText != "Deploy succeeded!" {
-		t.Fatalf("unexpected delivery: code=%d, ch=%q, txt=%q", w.Code, capturedChannelID, capturedText)
-	}
+	require.Equal(t, http.StatusOK, w.Code, "unexpected delivery code")
+	require.Equal(t, "1542423172400291873", capturedChannelID, "unexpected delivery channel")
+	require.Equal(t, "Deploy succeeded!", capturedText, "unexpected delivery text")
 	var resp map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to unmarshal response: %v", err)
-	}
-	if resp["status"] != "sent" || resp["channel_id"] != "1542423172400291873" {
-		t.Fatalf("unexpected response body: %+v", resp)
-	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp), "failed to unmarshal response")
+	require.Equal(t, "sent", resp["status"], "unexpected response body")
+	require.Equal(t, "1542423172400291873", resp["channel_id"], "unexpected response body")
 
 	w2 := runHTTP(handler, http.MethodPost, "/discord/message", strings.NewReader(`{"thread_id":"1542423172400291874","text":"Deploy failed!"}`))
-	if w2.Code != http.StatusOK || capturedChannelID != "1542423172400291874" || capturedText != "Deploy failed!" {
-		t.Fatalf("unexpected fallback: code=%d, ch=%q, txt=%q", w2.Code, capturedChannelID, capturedText)
-	}
+	require.Equal(t, http.StatusOK, w2.Code, "unexpected fallback code")
+	require.Equal(t, "1542423172400291874", capturedChannelID, "unexpected fallback channel")
+	require.Equal(t, "Deploy failed!", capturedText, "unexpected fallback text")
 
 	w3 := runHTTP(handler, http.MethodPost, "/discord/message", strings.NewReader(`{"channel_id":"1542423172400291873","thread_id":"1542423172400291875","content":"Priority check"}`))
-	if w3.Code != http.StatusOK || capturedChannelID != "1542423172400291875" || capturedText != "Priority check" {
-		t.Fatalf("unexpected thread priority: code=%d, ch=%q, txt=%q", w3.Code, capturedChannelID, capturedText)
-	}
+	require.Equal(t, http.StatusOK, w3.Code, "unexpected thread priority code")
+	require.Equal(t, "1542423172400291875", capturedChannelID, "unexpected thread priority channel")
+	require.Equal(t, "Priority check", capturedText, "unexpected thread priority text")
 
 	var capturedAtts []*delivery.Attachment
 	attHandler := handleDirectMessage(queue.New(nil, queue.WorkerPoolConfig{
@@ -342,9 +322,10 @@ func runDirectMessageDeliveryCases(t *testing.T) {
 		},
 	}))
 	wAtt := runHTTP(attHandler, http.MethodPost, "/discord/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"Voicemail received","attachments":[{"filename":"test.wav","content_type":"audio/wav","content_base64":"UklGRg=="}]}`))
-	if wAtt.Code != http.StatusOK || len(capturedAtts) != 1 || capturedAtts[0].Filename != "test.wav" || string(capturedAtts[0].Data) != "RIFF" {
-		t.Fatalf("unexpected attachment delivery: code=%d, atts=%+v", wAtt.Code, capturedAtts)
-	}
+	require.Equal(t, http.StatusOK, wAtt.Code, "unexpected attachment delivery code")
+	require.Len(t, capturedAtts, 1, "unexpected attachment delivery")
+	require.Equal(t, "test.wav", capturedAtts[0].Filename, "unexpected attachment filename")
+	require.Equal(t, "RIFF", string(capturedAtts[0].Data), "unexpected attachment data")
 }
 
 func runDirectMessageMuxCases(t *testing.T) {
@@ -355,21 +336,15 @@ func runDirectMessageMuxCases(t *testing.T) {
 	mux := SetupBrainMux(nil, pool, "aerial")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/discord/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"test"}`)))
-	if w.Code != http.StatusOK {
-		t.Errorf("expected 200 for /discord/message, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusOK, w.Code, "expected 200 for /discord/message")
 	wInternal := httptest.NewRecorder()
 	mux.ServeHTTP(wInternal, httptest.NewRequest(http.MethodPost, "/internal/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"test"}`)))
-	if wInternal.Code != http.StatusNotFound {
-		t.Errorf("expected 404 for dropped /internal/message, got %d", wInternal.Code)
-	}
+	assert.Equal(t, http.StatusNotFound, wInternal.Code, "expected 404 for dropped /internal/message")
 }
 
 func TestHandleDirectMessage(t *testing.T) {
 	mockSess, err := discordgo.New("Bot fake-token")
-	if err != nil {
-		t.Fatalf("failed to create discord session: %v", err)
-	}
+	require.NoError(t, err, "failed to create discord session")
 	mockSess.State = discordgo.NewState()
 	mockSess.State.GuildAdd(&discordgo.Guild{
 		ID: "guild-1",
@@ -459,9 +434,7 @@ func runHandleTasksFilterCases(t *testing.T, handler http.HandlerFunc, now time.
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			rr := runHTTP(handler, http.MethodGet, tc.path, nil)
-			if rr.Code != http.StatusOK {
-				t.Fatalf("expected 200 OK, got %d: %s", rr.Code, rr.Body.String())
-			}
+			require.Equal(t, http.StatusOK, rr.Code, "expected 200 OK (body: %s)", rr.Body.String())
 		})
 	}
 }
@@ -487,25 +460,17 @@ func TestParseTasksFilter_Order(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			q, err := url.ParseQuery(tc.raw)
-			if err != nil {
-				t.Fatalf("ParseQuery(%q) failed: %v", tc.raw, err)
-			}
+			require.NoError(t, err, "ParseQuery(%q) failed", tc.raw)
 			filter, hasFilter := parseTasksFilter(q)
-			if filter.Order != tc.wantOrder {
-				t.Errorf("parseTasksFilter(%q).Order = %q, want %q", tc.raw, filter.Order, tc.wantOrder)
-			}
-			if hasFilter != tc.wantRange {
-				t.Errorf("parseTasksFilter(%q) hasFilter = %v, want %v", tc.raw, hasFilter, tc.wantRange)
-			}
+			assert.Equal(t, tc.wantOrder, filter.Order, "parseTasksFilter(%q).Order", tc.raw)
+			assert.Equal(t, tc.wantRange, hasFilter, "parseTasksFilter(%q) hasFilter", tc.raw)
 		})
 	}
 }
 
 func runHandleTasksErrorCases(t *testing.T, handler http.HandlerFunc) {
 	t.Helper()
-	if code := runHTTP(handler, http.MethodPost, "/tasks", nil).Code; code != http.StatusMethodNotAllowed {
-		t.Fatalf("expected 405 Method Not Allowed, got %d", code)
-	}
+	require.Equal(t, http.StatusMethodNotAllowed, runHTTP(handler, http.MethodPost, "/tasks", nil).Code, "expected 405 Method Not Allowed")
 
 	closedStore := newClosedTestStore(t)
 	for _, tc := range []struct {
@@ -517,9 +482,7 @@ func runHandleTasksErrorCases(t *testing.T, handler http.HandlerFunc) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if code := runHTTP(tc.handler, http.MethodGet, "/tasks", nil).Code; code != http.StatusInternalServerError {
-				t.Fatalf("got status=%d, want 500", code)
-			}
+			require.Equal(t, http.StatusInternalServerError, runHTTP(tc.handler, http.MethodGet, "/tasks", nil).Code)
 		})
 	}
 }
@@ -529,59 +492,46 @@ func TestHandleTasks(t *testing.T) {
 	store := newTestStore(t)
 	now := time.Now().UTC()
 	longPrompt := strings.Repeat("A", 600) + " plain-internal-detail"
-	if err := store.InsertMessage(context.Background(), db.Message{
+	require.NoError(t, store.InsertMessage(context.Background(), db.Message{
 		ID: "msg-test-task", ThreadID: "thread-1", AuthorID: "user-1",
 		AuthorName: "Tester",
 		Content:    "Internal prompt " + longPrompt,
 		Status:     db.StatusProcessing, CreatedAt: now, UpdatedAt: now,
-	}); err != nil {
-		t.Fatalf("failed to insert message: %v", err)
-	}
+	}), "failed to insert message")
 
 	handler := handleTasks(store)
 	rr := runHTTP(handler, http.MethodGet, "/tasks", nil)
-	if rr.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d: %s", rr.Code, rr.Body.String())
-	}
+	require.Equal(t, http.StatusOK, rr.Code, "expected 200 OK (body: %s)", rr.Body.String())
 
 	var resp struct {
 		Status string          `json:"status"`
 		Total  int             `json:"total"`
 		Tasks  []db.ActiveTask `json:"tasks"`
 	}
-	if err := json.NewDecoder(rr.Body).Decode(&resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if resp.Status != "ok" || resp.Total != 1 || len(resp.Tasks) != 1 {
-		t.Fatalf("unexpected response payload: %+v", resp)
-	}
+	require.NoError(t, json.NewDecoder(rr.Body).Decode(&resp), "failed to decode response")
+	require.Equal(t, "ok", resp.Status, "unexpected response payload")
+	require.Equal(t, 1, resp.Total, "unexpected response payload")
+	require.Len(t, resp.Tasks, 1, "unexpected response payload")
 
 	task := resp.Tasks[0]
-	if task.Prompt != "Internal prompt "+longPrompt || task.Summary == "" || task.AuthorName != "Tester" {
-		t.Errorf("internal task fields altered or summary empty: %+v", task)
-	}
-	if len(task.Prompt) < 600 {
-		t.Errorf("prompt unexpectedly truncated: len=%d, text=%s", len(task.Prompt), task.Prompt)
-	}
+	assert.Equal(t, "Internal prompt "+longPrompt, task.Prompt, "internal task prompt altered")
+	assert.NotEmpty(t, task.Summary, "internal task summary empty")
+	assert.Equal(t, "Tester", task.AuthorName, "internal task author altered")
+	assert.GreaterOrEqual(t, len(task.Prompt), 600, "prompt unexpectedly truncated")
 
-	if err := store.InsertMessage(context.Background(), db.Message{
+	require.NoError(t, store.InsertMessage(context.Background(), db.Message{
 		ID: "msg-test-task-2", ThreadID: "thread-2", AuthorID: "user-2", AuthorName: "Tester 2",
 		Content: "Second prompt", Status: db.StatusPending, CreatedAt: now.Add(time.Second), UpdatedAt: now.Add(time.Second),
-	}); err != nil {
-		t.Fatalf("failed to insert message: %v", err)
-	}
+	}), "failed to insert message")
 	rrCached := runHTTP(handler, http.MethodGet, "/tasks", nil)
 	var cachedResp struct {
 		Status string          `json:"status"`
 		Total  int             `json:"total"`
 		Tasks  []db.ActiveTask `json:"tasks"`
 	}
-	if err := json.NewDecoder(rrCached.Body).Decode(&cachedResp); err != nil {
-		t.Fatalf("failed to decode cached response: %v", err)
-	}
-	if cachedResp.Total != 1 || len(cachedResp.Tasks) != 1 {
-		t.Errorf("expected 1 cached task within 1s TTL, got %d", cachedResp.Total)
-	}
+	require.NoError(t, json.NewDecoder(rrCached.Body).Decode(&cachedResp), "failed to decode cached response")
+	assert.Equal(t, 1, cachedResp.Total, "expected 1 cached task within 1s TTL")
+	assert.Len(t, cachedResp.Tasks, 1, "expected 1 cached task within 1s TTL")
 
 	runHandleTasksFilterCases(t, handler, now)
 	runHandleTasksErrorCases(t, handler)
@@ -627,9 +577,7 @@ func TestNormalizeRoute(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.input, func(t *testing.T) {
 			t.Parallel()
-			if got := normalizeRoute(tt.input); got != tt.expected {
-				t.Errorf("normalizeRoute(%q) = %q; want %q", tt.input, got, tt.expected)
-			}
+			assert.Equal(t, tt.expected, normalizeRoute(tt.input), "normalizeRoute(%q)", tt.input)
 		})
 	}
 }
@@ -670,9 +618,7 @@ func TestMetricsMiddleware(t *testing.T) {
 			req.Method = tc.method
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, req)
-			if w.Code != tc.wantCode {
-				t.Fatalf("status = %d, want %d", w.Code, tc.wantCode)
-			}
+			require.Equal(t, tc.wantCode, w.Code, "status")
 		})
 	}
 }
@@ -704,9 +650,7 @@ func TestStatusRecorder_Flush(t *testing.T) {
 	rec := &mockFlusherRecorder{ResponseRecorder: httptest.NewRecorder()}
 	sr := &statusRecorder{ResponseWriter: rec, statusCode: http.StatusOK}
 	sr.Flush()
-	if !rec.flushed {
-		t.Errorf("Expected Flush() to be forwarded to underlying flusher")
-	}
+	assert.True(t, rec.flushed, "Expected Flush() to be forwarded to underlying flusher")
 
 	// Without flusher
 	plainRec := httptest.NewRecorder()
@@ -819,29 +763,18 @@ func TestHandleInternalLLM(t *testing.T) {
 				client = restateclient.NewRestateIngressClient(ts.URL, tc.agent, ts.Client())
 			}
 			w := runHTTP(handleInternalLLM(client), tc.method, "/internal/llm", strings.NewReader(tc.body), "Idempotency-Key", tc.callerKey)
-			if w.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body %s)", w.Code, tc.wantStatus, w.Body.String())
-			}
-			if !strings.Contains(w.Body.String(), tc.wantBody) {
-				t.Errorf("body %q does not contain %q", w.Body.String(), tc.wantBody)
-			}
+			require.Equal(t, tc.wantStatus, w.Code, "status (body: %s)", w.Body.String())
+			assert.Contains(t, w.Body.String(), tc.wantBody, "body %q does not contain %q", w.Body.String(), tc.wantBody)
 			if tc.wantReq == nil {
-				if len(seen) != 0 {
-					t.Fatalf("Restate ingress was called for a rejected request")
-				}
+				require.Empty(t, seen, "Restate ingress was called for a rejected request")
 				return
 			}
 			got := <-seen
-			if got.path != tc.wantPath {
-				t.Errorf("path = %q, want %q", got.path, tc.wantPath)
-			}
-			if !reflect.DeepEqual(got.req, *tc.wantReq) {
-				t.Errorf("forwarded request = %+v, want %+v", got.req, *tc.wantReq)
-			}
+			assert.Equal(t, tc.wantPath, got.path, "path")
+			assert.Equal(t, *tc.wantReq, got.req, "forwarded request")
 			wantKey := llmcall.IdempotencyKey(*tc.wantReq)
-			if got.hasKey != (wantKey != "") || got.idemKey != wantKey {
-				t.Errorf("Idempotency-Key = %q (present %v), want %q", got.idemKey, got.hasKey, wantKey)
-			}
+			assert.Equal(t, wantKey != "", got.hasKey, "Idempotency-Key present")
+			assert.Equal(t, wantKey, got.idemKey, "Idempotency-Key")
 		})
 	}
 }
@@ -852,30 +785,17 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 	pool := newTestWorkerPool(store)
 	mux := SetupBrainMux(store, pool, "aerial")
 
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/health", nil); w.Code != http.StatusOK {
-		t.Errorf("Expected 200 from /health, got %d", w.Code)
-	}
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/healthz", nil); w.Code != http.StatusOK {
-		t.Errorf("Expected 200 from /healthz, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/health", nil).Code, "Expected 200 from /health")
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/healthz", nil).Code, "Expected 200 from /healthz")
 	failedHealth := errWriteRecorder{httptest.NewRecorder()}
 	mux.ServeHTTP(failedHealth, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
-	if failedHealth.Code != http.StatusOK || failedHealth.Body.Len() != 0 {
-		t.Errorf("health with failing writer = %d %q, want 200 with no body", failedHealth.Code, failedHealth.Body.String())
-	}
+	assert.Equal(t, http.StatusOK, failedHealth.Code, "health with failing writer")
+	assert.Empty(t, failedHealth.Body.String(), "health with failing writer should have no body")
 
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/tasks", nil); w.Code != http.StatusOK {
-		t.Errorf("Expected 200 from /tasks, got %d", w.Code)
-	}
-	if w := runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch", strings.NewReader(`{"source":"heartbeat","prompt":"test"}`)); w.Code != http.StatusAccepted {
-		t.Errorf("Expected 202 from /dispatch, got %d", w.Code)
-	}
-	if w := runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch/cancel", strings.NewReader(`{"dispatch_id":"disp-1"}`)); w.Code != http.StatusOK {
-		t.Errorf("Expected 200 from /dispatch/cancel, got %d", w.Code)
-	}
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/transcripts", nil); w.Code != http.StatusNotFound {
-		t.Errorf("Expected 404 from deleted /transcripts, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/tasks", nil).Code, "Expected 200 from /tasks")
+	assert.Equal(t, http.StatusAccepted, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch", strings.NewReader(`{"source":"heartbeat","prompt":"test"}`)).Code, "Expected 202 from /dispatch")
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodPost, "/dispatch/cancel", strings.NewReader(`{"dispatch_id":"disp-1"}`)).Code, "Expected 200 from /dispatch/cancel")
+	assert.Equal(t, http.StatusNotFound, runHTTP(mux.ServeHTTP, http.MethodGet, "/transcripts", nil).Code, "Expected 404 from deleted /transcripts")
 
 	oldFn := httpkit.WriteCountersDirFn
 	defer func() { httpkit.WriteCountersDirFn = oldFn }()
@@ -892,19 +812,15 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 		return nil
 	}
 
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil); w.Code != http.StatusOK || !called || !metaCalled {
-		t.Errorf("expected 200 OK with mocks called, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil).Code, "expected 200 OK with mocks called")
+	assert.True(t, called, "expected flush mock called")
+	assert.True(t, metaCalled, "expected meta flush mock called")
 
 	httpkit.WriteMetaDirFn = func(dir string) error { return errors.New("simulated meta flush error") }
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil); w.Code != http.StatusOK {
-		t.Errorf("expected 200 OK when meta flush errors, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusOK, runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil).Code, "expected 200 OK when meta flush errors")
 
 	httpkit.WriteCountersDirFn = func(dir string) error { return errors.New("simulated flush error") }
-	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil); w.Code != http.StatusInternalServerError {
-		t.Errorf("expected 500 on flush error, got %d", w.Code)
-	}
+	assert.Equal(t, http.StatusInternalServerError, runHTTP(mux.ServeHTTP, http.MethodGet, "/debug/coverage/flush", nil).Code, "expected 500 on flush error")
 }
 
 func TestHandlePromptDispatch_RelaysRestateStatus(t *testing.T) {
@@ -934,9 +850,8 @@ func TestHandlePromptDispatch_RelaysRestateStatus(t *testing.T) {
 				}
 				w := httptest.NewRecorder()
 				h(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(tc.body)))
-				if w.Code != tc.wantCode || !strings.Contains(w.Body.String(), tc.wantSubstr) {
-					t.Fatalf("got %d %s", w.Code, w.Body.String())
-				}
+				require.Equal(t, tc.wantCode, w.Code, "status (body: %s)", w.Body.String())
+				require.Contains(t, w.Body.String(), tc.wantSubstr)
 			})
 		})
 	}

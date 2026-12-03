@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -34,21 +37,15 @@ func TestRequiredCredentialSources(t *testing.T) {
 				sources.Muse.Path = writeTestFile(t, filepath.Join(t.TempDir(), sources.Muse.Path), "test-token")
 			}
 			_, err := New(t.TempDir(), t.TempDir(), sources)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("error=%v wantErr=%v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "error=%v", err)
 			if tc.wantErr && err != nil {
-				if err.Error() == "" {
-					t.Errorf("expected non-empty error message")
-				}
+				assert.NotEmpty(t, err.Error(), "expected non-empty error message")
 				if credErr, ok := errors.AsType[*CredentialError](err); ok {
-					if credErr.Unwrap() == nil {
-						t.Errorf("expected non-nil unwrapped error")
-					}
+					assert.Error(t, credErr.Unwrap(), "expected non-nil unwrapped error")
 				}
 			}
-			if tc.wantCause != nil && !errors.Is(err, tc.wantCause) {
-				t.Errorf("error=%v does not preserve cause %v", err, tc.wantCause)
+			if tc.wantCause != nil {
+				assert.ErrorIs(t, err, tc.wantCause, "error does not preserve cause")
 			}
 		})
 	}
@@ -61,9 +58,7 @@ func disabledSources() config.CredentialSources {
 func newDisabledProvisioner(t *testing.T, home, data string) *Provisioner {
 	t.Helper()
 	p, err := New(home, data, disabledSources())
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	return p
 }
 
@@ -97,19 +92,11 @@ func TestSyncCredentialSnapshot(t *testing.T) {
 			})
 			routes := NewMCPProxyRoutes("1234")
 			p.WithMCPProxy(routes)
-			if err := p.Sync(t.Context(), cfg); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, p.Sync(t.Context(), cfg))
 			got, err := os.ReadFile(dest)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if string(got) != tc.want {
-				t.Fatalf("auth=%q want %q", got, tc.want)
-			}
-			if p.mcpProxy != routes {
-				t.Fatal("proxy routes replaced")
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, string(got), "auth")
+			require.Same(t, routes, p.mcpProxy, "proxy routes replaced")
 		})
 	}
 }

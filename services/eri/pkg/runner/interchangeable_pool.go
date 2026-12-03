@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -87,10 +88,10 @@ func NewInterchangeablePool(underlying *UnifiedProcessPool, cfg InterchangeableP
 
 func (p *InterchangeablePool) Initialize(ctx context.Context) error {
 	if p == nil {
-		return errors.New("interchangeable pool is nil")
+		return oops.In(errDomain).New("interchangeable pool is nil")
 	}
 	if p.closed.Load() {
-		return errors.New("interchangeable pool is closed")
+		return oops.In(errDomain).New("interchangeable pool is closed")
 	}
 	if p.underlying == nil {
 		return nil
@@ -100,7 +101,7 @@ func (p *InterchangeablePool) Initialize(ctx context.Context) error {
 
 func (p *InterchangeablePool) acquireWorkerSlot(ctx context.Context) (string, bool, error) {
 	if p.closed.Load() || (p.ctx != nil && p.ctx.Err() != nil) {
-		return "", false, errors.New("interchangeable pool is closed")
+		return "", false, oops.In(errDomain).New("interchangeable pool is closed")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", false, err
@@ -130,7 +131,7 @@ func (p *InterchangeablePool) acquireWorkerSlot(ctx context.Context) (string, bo
 	case <-ctx.Done():
 		return "", false, ctx.Err()
 	case <-poolDone:
-		return "", false, errors.New("interchangeable pool is closed")
+		return "", false, oops.In(errDomain).New("interchangeable pool is closed")
 	case key := <-p.available:
 		return key, false, nil
 	case p.overflowSem <- struct{}{}:
@@ -240,7 +241,7 @@ func (p *InterchangeablePool) Close() error {
 // nothing, so untraced callers never open stray root traces.
 func (p *InterchangeablePool) ExecuteEphemeral(ctx context.Context, targetKey, prompt string) (string, error) {
 	if p == nil {
-		return "", fmt.Errorf("interchangeable pool is nil")
+		return "", oops.In(errDomain).Errorf("interchangeable pool is nil")
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
@@ -262,7 +263,7 @@ func (p *InterchangeablePool) ExecuteEphemeral(ctx context.Context, targetKey, p
 func (p *InterchangeablePool) executeEphemeral(ctx context.Context, targetKey, prompt string) (*TurnResult, error) {
 	lease, err := p.AcquireLease(ctx, targetKey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to acquire leased session: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to acquire leased session")
 	}
 	res, err := lease.Execute(ctx, &TurnContext{
 		TurnID: uuid.New().String(), SessionID: lease.SessionID(),
@@ -295,7 +296,7 @@ func endEphemeralSpan(span trace.Span, model, targetKey string, res *TurnResult,
 func (p *InterchangeablePool) EphemeralLLMFunc(targetKey string) LLMFunc {
 	return func(ctx context.Context, model, prompt string) (string, error) {
 		if p == nil {
-			return "", fmt.Errorf("interchangeable pool is nil")
+			return "", oops.In(errDomain).Errorf("interchangeable pool is nil")
 		}
 		return p.ExecuteEphemeral(ctx, targetKey, prompt)
 	}
@@ -365,7 +366,7 @@ func (p *InterchangeablePool) returnWorker(workerKey string) {
 
 func (p *InterchangeablePool) AcquireLease(ctx context.Context, targetKey string) (SessionLease, error) {
 	if p == nil {
-		return nil, errors.New("interchangeable pool is uninitialized")
+		return nil, oops.In(errDomain).New("interchangeable pool is uninitialized")
 	}
 	workerKey, isOverflow, err := p.acquireWorkerSlot(ctx)
 	if err != nil {
@@ -377,7 +378,7 @@ func (p *InterchangeablePool) AcquireLease(ctx context.Context, targetKey string
 		} else {
 			p.returnWorker(workerKey)
 		}
-		return nil, errors.New("underlying pool is nil")
+		return nil, oops.In(errDomain).New("underlying pool is nil")
 	}
 	lease, err := p.underlying.AcquireLease(ctx, workerKey)
 	if err != nil {
@@ -442,7 +443,7 @@ func (l *interchangeableSessionLease) MarkDirty() {
 
 func (l *interchangeableSessionLease) Execute(ctx context.Context, turn *TurnContext) (*TurnResult, error) {
 	if l == nil || l.inner == nil {
-		return nil, errors.New("interchangeable session lease is uninitialized")
+		return nil, oops.In(errDomain).New("interchangeable session lease is uninitialized")
 	}
 	if turn != nil && turn.ThreadSummary != "" {
 		turnCopy := *turn

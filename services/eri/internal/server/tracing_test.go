@@ -6,10 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -43,21 +44,16 @@ func TestSetupTracing(t *testing.T) {
 			otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
 			path := filepath.Join(t.TempDir(), "tracing.yaml")
 			if tc.content != "" {
-				if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			}
 			withTracing, shutdown := SetupTracing(context.Background(), path)
 			shutdown()
 			var opts brainAppOptions
 			withTracing(&opts)
-			if opts.agentName != tc.wantAgent || opts.tracingEnabled != tc.wantProxy || opts.traceContent != tc.wantContent {
-				t.Errorf("agent name = %q, proxy = %v, content = %v; want %q, %v, %v",
-					opts.agentName, opts.tracingEnabled, opts.traceContent, tc.wantAgent, tc.wantProxy, tc.wantContent)
-			}
-			if fields := otel.GetTextMapPropagator().Fields(); !slices.Contains(fields, "traceparent") {
-				t.Errorf("propagator fields = %v, want traceparent", fields)
-			}
+			assert.Equal(t, tc.wantAgent, opts.agentName, "agent name")
+			assert.Equal(t, tc.wantProxy, opts.tracingEnabled, "proxy")
+			assert.Equal(t, tc.wantContent, opts.traceContent, "content")
+			assert.Contains(t, otel.GetTextMapPropagator().Fields(), "traceparent", "propagator fields")
 		})
 	}
 }
@@ -73,9 +69,7 @@ channels:
     mode: "threads"
 `)
 	shutdown, err := tracing.Setup(context.Background(), "eri", tracing.Config{})
-	if err != nil {
-		t.Fatalf("tracing.Setup: %v", err)
-	}
+	require.NoError(t, err, "tracing.Setup")
 	t.Cleanup(func() { _ = shutdown(context.Background()) })
 
 	const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
@@ -106,13 +100,11 @@ channels:
 			}
 			rec := httptest.NewRecorder()
 			tracing.Middleware("eri", metricsMiddleware(mux)).ServeHTTP(rec, req)
-			if rec.Code >= http.StatusBadRequest {
-				t.Fatalf("status = %d (body: %s)", rec.Code, rec.Body.String())
-			}
+			require.Less(t, rec.Code, http.StatusBadRequest, "status (body: %s)", rec.Body.String())
 			var got queue.ThreadEnqueueRequest
 			capture.decodeLast(t, &got)
-			if got.Message == nil || got.Message.Traceparent != tc.want {
-				t.Errorf("enqueued message = %+v, want traceparent %q", got.Message, tc.want)
+			if assert.NotNil(t, got.Message, "enqueued message") {
+				assert.Equal(t, tc.want, got.Message.Traceparent, "enqueued message traceparent")
 			}
 		})
 	}
@@ -128,9 +120,7 @@ channels:
     mode: "threads"
 `)
 	shutdown, err := tracing.Setup(context.Background(), "eri", tracing.Config{})
-	if err != nil {
-		t.Fatalf("tracing.Setup: %v", err)
-	}
+	require.NoError(t, err, "tracing.Setup")
 	t.Cleanup(func() { _ = shutdown(context.Background()) })
 
 	const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
@@ -161,14 +151,10 @@ channels:
 			}
 			rec := httptest.NewRecorder()
 			tracing.Middleware("eri", metricsMiddleware(mux)).ServeHTTP(rec, req)
-			if rec.Code >= http.StatusBadRequest {
-				t.Fatalf("status = %d (body: %s)", rec.Code, rec.Body.String())
-			}
+			require.Less(t, rec.Code, http.StatusBadRequest, "status (body: %s)", rec.Body.String())
 			var got queue.ThreadEnqueueRequest
 			capture.decodeLast(t, &got)
-			if got.Traceparent != tc.want {
-				t.Errorf("enqueued prompt traceparent = %q, want %q", got.Traceparent, tc.want)
-			}
+			assert.Equal(t, tc.want, got.Traceparent, "enqueued prompt traceparent")
 		})
 	}
 }
@@ -183,9 +169,7 @@ channels:
     mode: "threads"
 `)
 	shutdown, err := tracing.Setup(context.Background(), "eri", tracing.Config{})
-	if err != nil {
-		t.Fatalf("tracing.Setup: %v", err)
-	}
+	require.NoError(t, err, "tracing.Setup")
 	t.Cleanup(func() { _ = shutdown(context.Background()) })
 
 	const inbound = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
@@ -216,14 +200,10 @@ channels:
 			}
 			rec := httptest.NewRecorder()
 			tracing.Middleware("eri", metricsMiddleware(mux)).ServeHTTP(rec, req)
-			if rec.Code >= http.StatusBadRequest {
-				t.Fatalf("status = %d (body: %s)", rec.Code, rec.Body.String())
-			}
+			require.Less(t, rec.Code, http.StatusBadRequest, "status (body: %s)", rec.Body.String())
 			var got eriwire.BrainDispatchRequest
 			capture.decodeLast(t, &got)
-			if got.Traceparent != tc.want {
-				t.Errorf("enqueued dispatch traceparent = %q, want %q", got.Traceparent, tc.want)
-			}
+			assert.Equal(t, tc.want, got.Traceparent, "enqueued dispatch traceparent")
 		})
 	}
 }
@@ -250,18 +230,14 @@ func TestBrainHandler_ServerSpans(t *testing.T) {
 			mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 			w := httptest.NewRecorder()
 			brainHandler(mux).ServeHTTP(w, httptest.NewRequest(http.MethodPost, tc.path, http.NoBody))
-			if w.Code != http.StatusNoContent {
-				t.Errorf("status = %d, want 204", w.Code)
-			}
+			assert.Equal(t, http.StatusNoContent, w.Code, "status")
 			var serverSpans int
 			for _, s := range rec.Ended() {
 				if s.SpanKind() == trace.SpanKindServer {
 					serverSpans++
 				}
 			}
-			if serverSpans != tc.wantSpans {
-				t.Errorf("server spans = %d, want %d", serverSpans, tc.wantSpans)
-			}
+			assert.Equal(t, tc.wantSpans, serverSpans, "server spans")
 		})
 	}
 }

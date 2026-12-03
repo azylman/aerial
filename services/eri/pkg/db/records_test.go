@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Fixture row IDs and values referenced by several cases.
@@ -74,9 +76,7 @@ func newRecordStore(t *testing.T, sabotageSQL string, closeDB bool) *SQLStore {
 	seedDispatches(t, store, recordDispatches)
 	execSQL(t, database, sabotageSQL)
 	if closeDB {
-		if err := database.Close(); err != nil {
-			t.Fatalf("close test database: %v", err)
-		}
+		require.NoError(t, database.Close(), "close test database")
 	}
 	return store
 }
@@ -90,39 +90,35 @@ type recordState struct {
 func messageState(t *testing.T, s *SQLStore, id string) recordState {
 	t.Helper()
 	m, err := s.GetMessage(context.Background(), id)
-	if err != nil || m == nil {
-		t.Fatalf("GetMessage(%s): %v", id, err)
-	}
+	require.NoError(t, err, "GetMessage(%s)", id)
+	require.NotNil(t, m, "GetMessage(%s)", id)
 	return recordState{m.Status, m.ErrorMessage, m.RetryCount, m.RestartCount}
 }
 
 func dispatchState(t *testing.T, s *SQLStore, id string) recordState {
 	t.Helper()
 	d, err := s.GetDispatch(context.Background(), id)
-	if err != nil || d == nil {
-		t.Fatalf("GetDispatch(%s): %v", id, err)
-	}
+	require.NoError(t, err, "GetDispatch(%s)", id)
+	require.NotNil(t, d, "GetDispatch(%s)", id)
 	return recordState{d.Status, d.ErrorMessage, d.RetryCount, d.RestartCount}
 }
 
 func wantIDs(t *testing.T, op string, got, want []string) {
 	t.Helper()
-	if len(got) != len(want) || (len(want) > 0 && !slices.Equal(got, want)) {
-		t.Errorf("%s = %v, want %v", op, got, want)
+	if len(want) == 0 {
+		assert.Empty(t, got, op)
+		return
 	}
+	assert.Equal(t, want, got, op)
 }
 
 func wantErrContaining(t *testing.T, op string, err error, want string) bool {
 	t.Helper()
 	if want == "" {
-		if err != nil {
-			t.Fatalf("%s: unexpected error: %v", op, err)
-		}
+		require.NoError(t, err, op)
 		return false
 	}
-	if err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("%s error = %v, want containing %q", op, err, want)
-	}
+	require.ErrorContains(t, err, want, op)
 	return true
 }
 
@@ -201,9 +197,7 @@ func runRecordTransitions(t *testing.T, transition recordTransition, reason stri
 			}
 			slices.Sort(ids)
 			for _, id := range ids {
-				if st := state(t, s, id); st != tc.want[id] {
-					t.Errorf("row %s state = %+v, want %+v", id, st, tc.want[id])
-				}
+				assert.Equal(t, tc.want[id], state(t, s, id), "row %s state", id)
 			}
 		})
 	}
@@ -295,22 +289,14 @@ func TestRequeueProcessingMessages(t *testing.T) {
 	mustOK(t, s.UpdateMessageStatus(ctx, mProc, StatusProcessing, "", TurnTelemetry{TurnID: "turn-to-clear"}), "UpdateMessageStatus set turn_id")
 	gotBefore, err := s.GetMessage(ctx, mProc)
 	mustOK(t, err, "GetMessage before requeue")
-	if gotBefore.TurnID != "turn-to-clear" {
-		t.Fatalf("TurnID before requeue = %q, want turn-to-clear", gotBefore.TurnID)
-	}
+	require.Equal(t, "turn-to-clear", gotBefore.TurnID, "TurnID before requeue")
 	changed, err := s.RequeueProcessingMessages(ctx, []string{mProc}, "requeued")
 	mustOK(t, err, "RequeueProcessingMessages")
-	if len(changed) != 1 || changed[0] != mProc {
-		t.Fatalf("RequeueProcessingMessages changed = %v, want [%s]", changed, mProc)
-	}
+	require.Equal(t, []string{mProc}, changed, "RequeueProcessingMessages changed")
 	gotAfter, err := s.GetMessage(ctx, mProc)
 	mustOK(t, err, "GetMessage after requeue")
-	if gotAfter.Status != StatusPending {
-		t.Errorf("Status after requeue = %q, want PENDING", gotAfter.Status)
-	}
-	if gotAfter.TurnID != "" {
-		t.Errorf("TurnID after requeue = %q, want empty string", gotAfter.TurnID)
-	}
+	assert.Equal(t, StatusPending, gotAfter.Status, "Status after requeue")
+	assert.Empty(t, gotAfter.TurnID, "TurnID after requeue")
 }
 
 // beginAttemptCase is one row of a BeginMessageAttempt/BeginDispatchAttempt
@@ -340,9 +326,7 @@ func runConcurrentAttempts(t *testing.T, s *SQLStore, begin beginAttempt, id str
 		wg.Go(func() { results[i], errs[i] = begin(s, context.Background(), id, ord) })
 	}
 	wg.Wait()
-	if err := errors.Join(errs...); err != nil {
-		t.Fatalf("concurrent BeginAttempt: %v", err)
-	}
+	require.NoError(t, errors.Join(errs...), "concurrent BeginAttempt")
 	slices.SortFunc(results, func(a, b AttemptStart) int { return a.RestartCount - b.RestartCount })
 	return results
 }
@@ -360,22 +344,20 @@ func runBeginAttempts(t *testing.T, begin beginAttempt, state func(*testing.T, *
 					break
 				}
 			}
-			if tc.wantNotFound && !errors.Is(err, ErrRecordNotFound) {
-				t.Fatalf("BeginAttempt err = %v, want ErrRecordNotFound", err)
+			if tc.wantNotFound {
+				require.ErrorIs(t, err, ErrRecordNotFound, "BeginAttempt")
 			}
 			if wantErrContaining(t, "BeginAttempt", err, tc.wantErr) {
 				return
 			}
 			if len(tc.concurrent) > 0 {
-				if results := runConcurrentAttempts(t, s, begin, tc.id, tc.concurrent); !slices.Equal(results, tc.wantConcurrent) {
-					t.Errorf("concurrent BeginAttempt = %+v, want %+v", results, tc.wantConcurrent)
-				}
-			} else if got != tc.want {
-				t.Errorf("BeginAttempt = %+v, want %+v", got, tc.want)
+				assert.Equal(t, tc.wantConcurrent, runConcurrentAttempts(t, s, begin, tc.id, tc.concurrent), "concurrent BeginAttempt")
+			} else {
+				assert.Equal(t, tc.want, got, "BeginAttempt")
 			}
-			if st := state(t, s, tc.id); st.retry != tc.want.RetryCount || st.restart != tc.want.RestartCount {
-				t.Errorf("persisted retry/restart = %d/%d, want %d/%d", st.retry, st.restart, tc.want.RetryCount, tc.want.RestartCount)
-			}
+			st := state(t, s, tc.id)
+			assert.Equal(t, tc.want.RetryCount, st.retry, "persisted retry")
+			assert.Equal(t, tc.want.RestartCount, st.restart, "persisted restart")
 		})
 	}
 }

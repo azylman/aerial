@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -14,6 +13,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -115,7 +115,7 @@ func (r *maxBytesReadCloser) Read(p []byte) (int, error) {
 		var probe [1]byte
 		n, err := r.rc.Read(probe[:])
 		if n > 0 {
-			return 0, errors.New("restate llm response body exceeds 1MiB limit")
+			return 0, oops.In(errDomain).New("restate llm response body exceeds 1MiB limit")
 		}
 		return 0, err
 	}
@@ -193,7 +193,7 @@ func NewRestateIngressClient(ingressURL, agentName string, httpClient ...*http.C
 // Restate status is returned wrapping ingress.Error.
 func (c *RestateIngressClient) CompleteLLM(ctx context.Context, req llmcall.Request) (string, error) {
 	if c == nil || c.llmIngress == nil {
-		return "", errors.New("restate ingress client is nil")
+		return "", oops.In(errDomain).New("restate ingress client is nil")
 	}
 	var opts []ingress.RequestOption
 	if key := strings.TrimSpace(llmcall.IdempotencyKey(req)); key != "" {
@@ -204,12 +204,12 @@ func (c *RestateIngressClient) CompleteLLM(ctx context.Context, req llmcall.Requ
 	).Request(ctx, req, opts...)
 	if err != nil {
 		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
-			return "", fmt.Errorf("unmarshal restate llm response: %w", err)
+			return "", oops.In(errDomain).Wrapf(err, "unmarshal restate llm response")
 		}
 		if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-			return "", fmt.Errorf("unmarshal restate llm response: %w", err)
+			return "", oops.In(errDomain).Wrapf(err, "unmarshal restate llm response")
 		}
-		return "", fmt.Errorf("restate llm call: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "restate llm call")
 	}
 	return out.Response, nil
 }
@@ -239,21 +239,21 @@ func formatActorError(err error) error {
 		if msg == "" {
 			msg = ie.Error()
 		}
-		return fmt.Errorf("restate returned status %d: %s", int(ie.Code()), msg)
+		return oops.In(errDomain).Errorf("restate returned status %d: %s", int(ie.Code()), msg)
 	}
 	if _, ok := errors.AsType[*json.SyntaxError](err); ok {
-		return fmt.Errorf("unmarshal response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "unmarshal response")
 	}
 	if _, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
-		return fmt.Errorf("unmarshal response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "unmarshal response")
 	}
-	return fmt.Errorf("post restate request: %w", err)
+	return oops.In(errDomain).Wrapf(err, "post restate request")
 }
 
 func callObject[Req, Resp any](ctx context.Context, c *RestateIngressClient, service, key, handler string, req Req, idempotencyKey ...string) (Resp, error) {
 	var zero Resp
 	if c == nil || c.ingress == nil {
-		return zero, errors.New("restate ingress client is nil")
+		return zero, oops.In(errDomain).New("restate ingress client is nil")
 	}
 	resp, err := ingress.Object[Req, Resp](
 		c.ingress, url.PathEscape(service), url.PathEscape(key), handler,
@@ -295,7 +295,7 @@ func (c *RestateIngressClient) AskVoice(ctx context.Context, deviceKey string, r
 // CancelDispatchImmediate delivers cancellation to the unkeyed SessionManager service to preempt running dispatches without key queuing.
 func (c *RestateIngressClient) CancelDispatchImmediate(ctx context.Context, req queue.CancelDispatchControlRequest) (queue.CancelDispatchResponse, error) {
 	if c == nil || c.ingress == nil {
-		return queue.CancelDispatchResponse{}, errors.New("restate ingress client is nil")
+		return queue.CancelDispatchResponse{}, oops.In(errDomain).New("restate ingress client is nil")
 	}
 	svcName := url.PathEscape(eriwire.SessionManagerServiceName(c.agentName))
 	resp, err := ingress.Service[queue.CancelDispatchControlRequest, queue.CancelDispatchResponse](
