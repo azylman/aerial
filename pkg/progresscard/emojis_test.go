@@ -110,7 +110,7 @@ func TestEmojiCache_ProvisioningAndCaching(t *testing.T) {
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgePR), "<:ae_pr_v2:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeDeploy), "<:ae_deploy_v3:"))
 	assert.True(t, strings.HasPrefix(set.Glyph(BadgeFailed), "<:ae_failed_v2:"))
-	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v2:"))
+	assert.True(t, strings.HasPrefix(set.Glyph(BadgeQueued), "<:ae_queued_v3:"))
 	assert.Equal(t, int32(1), appCalls.Load())
 	assert.Equal(t, int32(1), listCalls.Load())
 	assert.Equal(t, int32(5), createCalls.Load())
@@ -145,7 +145,7 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 					{"id": "3", "name": "ae_pr_v2"},
 					{"id": "4", "name": "ae_deploy_v3"},
 					{"id": "5", "name": "ae_failed_v2"},
-					{"id": "6", "name": "ae_queued_v2"},
+					{"id": "6", "name": "ae_queued_v3"},
 				},
 			}))
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/applications/555/emojis"):
@@ -163,7 +163,7 @@ func TestEmojiCache_MultiPodCreateRaceRelistsOnce(t *testing.T) {
 	set := cache.Resolve(context.Background(), "bot-race", sess)
 	require.NotNil(t, set)
 	assert.Equal(t, "<:ae_done_v2:1>", set.Glyph(BadgeDone))
-	assert.Equal(t, "<:ae_queued_v2:6>", set.Glyph(BadgeQueued))
+	assert.Equal(t, "<:ae_queued_v3:6>", set.Glyph(BadgeQueued))
 	assert.Equal(t, int32(2), listCalls.Load())
 }
 
