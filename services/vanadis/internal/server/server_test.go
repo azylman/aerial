@@ -15,6 +15,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -31,29 +33,21 @@ func scrapeRootMetrics(t *testing.T) string {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	promhttp.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("metrics handler status = %d, want %d", rec.Code, http.StatusOK)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "metrics handler status")
 	return rec.Body.String()
 }
 
 func TestVanadisConsumerStatsQuerier(t *testing.T) {
 	t.Parallel()
 	var nilSrv *VanadisServer
-	if nilSrv.consumerStatsQuerier() != nil {
-		t.Errorf("expected nil for nil server")
-	}
+	assert.Nil(t, nilSrv.consumerStatsQuerier(), "expected nil for nil server")
 	nilSrv.collectQueueMetrics(context.Background())
 
 	srv := NewVanadisServer(Config{}, RestateConfig{}, nil, nil)
-	if srv.consumerStatsQuerier() != nil {
-		t.Errorf("expected nil when no stats or bus configured")
-	}
+	assert.Nil(t, srv.consumerStatsQuerier(), "expected nil when no stats or bus configured")
 	mockQ := &pubsubtest.ConsumerStats{}
 	srv.queueStats = mockQ
-	if srv.consumerStatsQuerier() != mockQ {
-		t.Errorf("expected queueStats override")
-	}
+	assert.Same(t, mockQ, srv.consumerStatsQuerier(), "expected queueStats override")
 }
 
 type fakeQueueStatsBus struct {
@@ -92,9 +86,7 @@ func TestInitQueueStats(t *testing.T) {
 				return tc.bus, nil
 			}
 			closeFn := initQueueStats(context.Background(), srv, tc.natsURL, newBus)
-			if got := srv.consumerStatsQuerier() != nil; got != tc.wantStats {
-				t.Errorf("queue stats configured = %v, want %v", got, tc.wantStats)
-			}
+			assert.Equal(t, tc.wantStats, srv.consumerStatsQuerier() != nil, "queue stats configured")
 			closeFn()
 		})
 	}
@@ -103,21 +95,16 @@ func TestInitQueueStats(t *testing.T) {
 func TestInitPostgresAndRunServer(t *testing.T) {
 	ctx := context.Background()
 	srv := NewVanadisServer(Config{}, RestateConfig{}, nil, nil)
-	if _, err := initPostgres(ctx, srv, "postgres://user:pass@invalid%xx/db"); err == nil {
-		t.Fatal("expected parse error")
-	}
+	_, err := initPostgres(ctx, srv, "postgres://user:pass@invalid%xx/db")
+	require.Error(t, err, "expected parse error")
 	cfg, err := pgxpool.ParseConfig("postgres://u:p@127.0.0.1:5432/db")
-	if err != nil {
-		t.Fatalf("pgxpool.ParseConfig failed: %v", err)
-	}
+	require.NoError(t, err, "pgxpool.ParseConfig")
 	cleanup, err := initPostgres(ctx, srv, cfg.ConnString())
-	if err != nil || cleanup == nil {
-		t.Fatalf("expected success from initPostgres, got err=%v", err)
-	}
+	require.NoError(t, err, "initPostgres")
+	require.NotNil(t, cleanup, "initPostgres cleanup")
 	cleanup(ctx)
-	if runServer(ctx, Config{Port: "-1", PostgresURL: cfg.ConnString()}, RestateConfig{}, nil) == nil || runServer(ctx, Config{Port: "0", PostgresURL: "postgres://user:pass@invalid%xx/db"}, RestateConfig{}, nil) == nil {
-		t.Fatal("expected error on invalid runServer configs")
-	}
+	require.Error(t, runServer(ctx, Config{Port: "-1", PostgresURL: cfg.ConnString()}, RestateConfig{}, nil), "invalid port")
+	require.Error(t, runServer(ctx, Config{Port: "0", PostgresURL: "postgres://user:pass@invalid%xx/db"}, RestateConfig{}, nil), "invalid postgres url")
 	runCtx, runCancel := context.WithCancel(context.Background())
 	ready, done := make(chan string, 1), make(chan error, 1)
 	go func() {
@@ -125,30 +112,24 @@ func TestInitPostgresAndRunServer(t *testing.T) {
 	}()
 	select {
 	case addr := <-ready:
-		if addr == "" {
-			t.Fatal("expected non-empty listen addr")
-		}
+		require.NotEmpty(t, addr, "listen addr")
 	case <-time.After(2 * time.Second):
-		t.Fatal("timeout waiting for server ready")
+		require.FailNow(t, "timeout waiting for server ready")
 	}
 	runCancel()
-	if err := <-done; err != nil {
-		t.Fatalf("unexpected runServer exit error: %v", err)
-	}
+	require.NoError(t, <-done, "runServer exit")
 	// RunApp resolves Restate config from CONFIG_PATH plus env overrides; pin
 	// both to hermetic values so the test never reads real config or pod env.
 	restateYAML := filepath.Join(t.TempDir(), "vanadis.yaml")
-	if err := os.WriteFile(restateYAML, []byte("enabled: false\n"), 0o600); err != nil {
-		t.Fatalf("write restate config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(restateYAML, []byte("enabled: false\n"), 0o600), "write restate config")
 	t.Setenv("CONFIG_PATH", restateYAML)
 	for _, key := range []string{"RESTATE_INGRESS_URL", "VANADIS_RESTATE_ENABLED", "RESTATE_ENABLED", "AGENT_NAME"} {
 		t.Setenv(key, "")
 	}
 	appCtx, appCancel := context.WithCancel(context.Background())
 	appCancel()
-	if err := RunApp(appCtx, Config{Port: "0"}); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		t.Fatalf("unexpected RunApp error: %v", err)
+	if err := RunApp(appCtx, Config{Port: "0"}); err != nil {
+		require.ErrorIs(t, err, http.ErrServerClosed, "RunApp")
 	}
 }
 
@@ -176,9 +157,8 @@ func TestCreateBuildTerminalResponses(t *testing.T) {
 			s.restateCfg.RestateIngressURL = upstream.URL
 			rec := httptest.NewRecorder()
 			s.handleCreateBuild(rec, httptest.NewRequest(http.MethodPost, "/builds", strings.NewReader(`{"id":"example","thread_id":"123456789012345678","objective":"test","chunks":[{"repo":"aerial","title":"test","instructions":"test","depends_on":[]}]}`)))
-			if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.want) {
-				t.Fatalf("response = %d %s", rec.Code, rec.Body.String())
-			}
+			require.Equal(t, tc.status, rec.Code, "body: %s", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.want)
 		})
 	}
 }
@@ -217,12 +197,10 @@ func TestRoutes_ServerSpanPropagatesToRestate(t *testing.T) {
 			req.Header.Set("Traceparent", tc.traceparent)
 			rec := httptest.NewRecorder()
 			srv.Routes().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantStatus, rec.Body.String())
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
 			parts := strings.Split(gotTP, "-")
-			if len(parts) != 4 || parts[1] != tc.wantTraceID {
-				t.Errorf("restate traceparent = %q, want trace id %s", gotTP, tc.wantTraceID)
+			if assert.Len(t, parts, 4, "restate traceparent %q", gotTP) {
+				assert.Equal(t, tc.wantTraceID, parts[1], "restate traceparent %q", gotTP)
 			}
 		})
 	}
@@ -256,30 +234,22 @@ func TestMCPHandlerReceivers(t *testing.T) {
 				srv.restateCfg = RestateConfig{Enabled: tc.enabled, RestateIngressURL: "http://restate.invalid"}
 			}
 			h := srv.mcpHandler()
-			if h == nil || h.Restate == nil {
-				t.Fatal("expected non-nil MCP handler and Restate client")
+			require.NotNil(t, h, "MCP handler")
+			require.NotNil(t, h.Restate, "MCP handler Restate client")
+			require.Equal(t, tc.wantStoreNil, h.Store == nil, "handler store nil")
+			if !tc.wantStoreNil {
+				require.Same(t, mem, h.Store, "handler does not propagate the live server store")
 			}
-			if (h.Store == nil) != tc.wantStoreNil {
-				t.Fatalf("handler store nil = %v, want nil = %v", h.Store == nil, tc.wantStoreNil)
-			}
-			if !tc.wantStoreNil && h.Store != VanadisStore(mem) {
-				t.Fatal("handler does not propagate the live server store")
-			}
-			if h.RestateEnabled != tc.wantEnabled {
-				t.Fatalf("handler RestateEnabled = %v, want %v", h.RestateEnabled, tc.wantEnabled)
-			}
-			if srv.restateClient() == nil {
-				t.Fatal("expected non-nil Restate client")
-			}
+			require.Equal(t, tc.wantEnabled, h.RestateEnabled, "handler RestateEnabled")
+			require.NotNil(t, srv.restateClient(), "Restate client")
 			if tc.nilServer {
 				reqBody := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"retry_action_chunk","arguments":{"build_id":"b1","chunk_id":"c1","expected_dispatch_id":"vanadis-c1-turn-0","reason":"retry"}}}`
 				r := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(reqBody))
 				r.Header.Set("Content-Type", "application/json")
 				w := httptest.NewRecorder()
 				h.NewHTTPHandler()(w, r)
-				if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "vanadis store not configured") {
-					t.Fatalf("nil-server retry status=%d body=%s, want store-unavailable tool error", w.Code, w.Body.String())
-				}
+				require.Equal(t, http.StatusOK, w.Code, "nil-server retry body: %s", w.Body.String())
+				require.Contains(t, w.Body.String(), "vanadis store not configured", "want store-unavailable tool error")
 			}
 		})
 	}
@@ -304,9 +274,7 @@ func TestMCPHandlerLiveDependencies(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	seeded := newMemoryVanadisStore()
-	if err := seeded.CreateBuild(context.Background(), storetest.Build("build-live", "1234567890", "Live Title", "Live Objective", "running"), []VanadisChunk{storetest.Chunk("chunk-1", "build-live", 0, "Chunk 1", "Inst 1", "medium", "pending")}); err != nil {
-		t.Fatalf("seed store: %v", err)
-	}
+	require.NoError(t, seeded.CreateBuild(context.Background(), storetest.Build("build-live", "1234567890", "Live Title", "Live Objective", "running"), []VanadisChunk{storetest.Chunk("chunk-1", "build-live", 0, "Chunk 1", "Inst 1", "medium", "pending")}), "seed store")
 	srv.SetStore(seeded)
 	srv.restateCfg = RestateConfig{Enabled: true, RestateIngressURL: ingress.URL}
 
@@ -324,20 +292,13 @@ func TestMCPHandlerLiveDependencies(t *testing.T) {
 			t.Parallel()
 			reqBody := `{"jsonrpc":"2.0","id":100,"method":"tools/call","params":{"name":"` + tc.tool + `","arguments":` + tc.args + `}}`
 			resp, err := ts.Client().Post(ts.URL+"/mcp", "application/json", strings.NewReader(reqBody))
-			if err != nil {
-				t.Fatalf("request failed: %v", err)
-			}
+			require.NoError(t, err, "request")
 			defer resp.Body.Close()
 			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("failed to read body: %v", err)
-			}
-			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.wantSubstr) {
-				t.Fatalf("status=%d body=%s, want substring %q", resp.StatusCode, string(body), tc.wantSubstr)
-			}
-			if strings.Contains(string(body), `"isError":true`) {
-				t.Fatalf("unexpected tool error: %s", string(body))
-			}
+			require.NoError(t, err, "read body")
+			require.Equal(t, http.StatusOK, resp.StatusCode, "body: %s", body)
+			require.Contains(t, string(body), tc.wantSubstr)
+			require.NotContains(t, string(body), `"isError":true`, "unexpected tool error")
 		})
 	}
 }
@@ -357,9 +318,7 @@ func TestCollectBuildMetrics(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			metrics.BuildsActive.WithLabelValues("running").Set(7)
 			tc.srv.collectBuildMetrics(context.Background())
-			if want, body := `vanadis_builds_active{queue_state="running"} 7`, scrapeRootMetrics(t); !strings.Contains(body, want) {
-				t.Errorf("metrics exposition missing %q\nbody:\n%s", want, body)
-			}
+			assert.Contains(t, scrapeRootMetrics(t), `vanadis_builds_active{queue_state="running"} 7`, "metrics exposition")
 		})
 	}
 }
@@ -592,12 +551,8 @@ func TestRoutes(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			SetupMux(srv).ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body %q missing %q", rec.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "body: %s", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.wantSubstr)
 		})
 	}
 }
@@ -639,12 +594,8 @@ func TestServerIngressIdempotencyKeys(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			srv.Routes().ServeHTTP(rec, req)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want %d: %s", rec.Code, http.StatusOK, rec.Body.String())
-			}
-			if capturedKey != tc.wantKey {
-				t.Fatalf("Idempotency-Key = %q, want %q", capturedKey, tc.wantKey)
-			}
+			require.Equal(t, http.StatusOK, rec.Code, "body: %s", rec.Body.String())
+			require.Equal(t, tc.wantKey, capturedKey, "Idempotency-Key")
 		})
 	}
 }

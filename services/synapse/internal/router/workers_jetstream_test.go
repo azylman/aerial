@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
@@ -24,15 +26,14 @@ func initTestJobBus(ctx context.Context, t *testing.T, busErr error, busReceived
 		_ = memBus.Close()
 		return memBus
 	}
-	if _, err := memBus.ConsumeQueue(ctx, "aerial.jobs.synapse.github", "test-watcher", func(_ context.Context, _ pubsub.Message) error {
+	_, err := memBus.ConsumeQueue(ctx, "aerial.jobs.synapse.github", "test-watcher", func(_ context.Context, _ pubsub.Message) error {
 		select {
 		case busReceived <- struct{}{}:
 		default:
 		}
 		return nil
-	}); err != nil {
-		t.Fatalf("ConsumeQueue: %v", err)
-	}
+	})
+	require.NoError(t, err, "ConsumeQueue")
 	return memBus
 }
 
@@ -86,14 +87,12 @@ func TestPublishJetStreamJob(t *testing.T) {
 			}
 
 			err := srv.publishJetStreamJob(ctx, tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("publishJetStreamJob() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "publishJetStreamJob() err = %v, wantErr = %v", err, tc.wantErr)
 			if tc.hasBus && tc.busErr == nil && !tc.wantErr {
 				select {
 				case <-busReceived:
 				case <-time.After(2 * time.Second):
-					t.Errorf("expected bus to receive published job")
+					assert.Fail(t, "expected bus to receive published job")
 				}
 			}
 		})
@@ -118,12 +117,8 @@ func jetstreamJobMsg(payload string, delivered uint64) *pubsubtest.Message {
 
 func assertJetstreamJobOutcome(t *testing.T, err error, msg *pubsubtest.Message, wantErr, wantTerm bool) {
 	t.Helper()
-	if (err != nil) != wantErr {
-		t.Fatalf("handler err = %v, wantErr = %v", err, wantErr)
-	}
-	if msg.Termed() != wantTerm {
-		t.Errorf("msg.Term() called = %v, want %v", msg.Termed(), wantTerm)
-	}
+	require.Equal(t, wantErr, err != nil, "handler err = %v, wantErr = %v", err, wantErr)
+	assert.Equal(t, wantTerm, msg.Termed())
 }
 
 const (
@@ -319,9 +314,7 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	srv.SetDispatcher(disp)
 	srv.SetEventBus(memBus)
 
-	if err := srv.StartJobConsumers(ctx); err != nil {
-		t.Fatalf("StartJobConsumers() error: %v", err)
-	}
+	require.NoError(t, srv.StartJobConsumers(ctx), "StartJobConsumers() error")
 
 	ghCh := make(chan struct{}, 1)
 	deployCh := make(chan struct{}, 1)
@@ -400,13 +393,11 @@ func TestStartJobConsumersAndPublishWiring(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if err := srv.publishJetStreamJob(ctx, tc.args); err != nil {
-			t.Fatalf("publish(%s) error: %v", tc.name, err)
-		}
+		require.NoError(t, srv.publishJetStreamJob(ctx, tc.args), "publish(%s) error", tc.name)
 		select {
 		case <-tc.signal:
 		case <-time.After(2 * time.Second):
-			t.Fatalf("timed out waiting for %s job consumer", tc.name)
+			require.FailNow(t, "timed out waiting for job consumer", tc.name)
 		}
 	}
 }
@@ -459,15 +450,11 @@ func TestJobConsumerSpecs(t *testing.T) {
 			srv := &RouterServer{}
 			var got []string
 			for _, spec := range srv.jobConsumerSpecs(discordRoutingFor(tc.cfg)) {
-				if spec.handler == nil {
-					t.Errorf("spec %s has nil handler", spec.queue)
-				}
+				assert.NotNil(t, spec.handler, "spec %s has nil handler", spec.queue)
 				got = append(got, spec.subject+" "+spec.queue)
 			}
 			want := append(slices.Clone(static), tc.wantAgent...)
-			if !slices.Equal(got, want) {
-				t.Errorf("jobConsumerSpecs() =\n%q\nwant\n%q", got, want)
-			}
+			assert.Equal(t, want, got)
 		})
 	}
 }
@@ -510,24 +497,16 @@ func TestInitSynapseJetStream(t *testing.T) {
 			}
 			srv := &RouterServer{}
 			stop, err := initSynapseJetStream(context.Background(), srv, tc.natsURL)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("initSynapseJetStream() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if called != tc.wantBusCalled {
-				t.Errorf("newBusFn called = %v, want %v", called, tc.wantBusCalled)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "initSynapseJetStream() err = %v, wantErr = %v", err, tc.wantErr)
+			assert.Equal(t, tc.wantBusCalled, called)
 			if tc.wantErr {
-				if stop != nil {
-					t.Error("expected nil stop func on error")
-				}
+				assert.Nil(t, stop, "expected nil stop func on error")
 				return
 			}
-			if stop == nil {
-				t.Fatal("expected non-nil stop func")
-			}
+			require.NotNil(t, stop, "expected non-nil stop func")
 			stop()
-			if tc.wantBusCalled && srv.EventBus() == nil {
-				t.Errorf("expected non-nil event bus on server")
+			if tc.wantBusCalled {
+				assert.NotNil(t, srv.EventBus(), "expected non-nil event bus on server")
 			}
 		})
 	}
@@ -559,15 +538,11 @@ func TestHandleJetStreamJobRestatePolicy(t *testing.T) {
 			t.Parallel()
 			msg := &pubsubtest.Message{Payload: []byte(`{}`), Subj: "aerial.jobs.synapse.github", Delivered: tc.numDelivered}
 			err := handleJetStreamJob(context.Background(), msg, maxDeliverGitHubWebhook, "github", func(struct{}) error { return tc.processErr })
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("handleJetStreamJob() err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if msg.Termed() != tc.wantTerm {
-				t.Errorf("termed = %v, want %v", msg.Termed(), tc.wantTerm)
-			}
-			if nakDelay, naked := msg.NakDelay(); naked != tc.wantNak || nakDelay != tc.wantNakDelay {
-				t.Errorf("nak = %v/%v, want %v/%v", naked, nakDelay, tc.wantNak, tc.wantNakDelay)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "handleJetStreamJob() err = %v, wantErr %v", err, tc.wantErr)
+			assert.Equal(t, tc.wantTerm, msg.Termed())
+			nakDelay, naked := msg.NakDelay()
+			assert.Equal(t, tc.wantNak, naked, "nak")
+			assert.Equal(t, tc.wantNakDelay, nakDelay, "nak delay")
 		})
 	}
 }
@@ -585,9 +560,7 @@ func TestEventIdentity(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := eventIdentity(tc.source, tc.id); got != "" {
-				t.Errorf("eventIdentity(%q, %q) = %q, want empty", tc.source, tc.id, got)
-			}
+			assert.Empty(t, eventIdentity(tc.source, tc.id), "eventIdentity(%q, %q)", tc.source, tc.id)
 		})
 	}
 }
@@ -599,9 +572,7 @@ func TestHandleGitHubJobDependabotVerificationFallback(t *testing.T) {
 		Delivery: "d-fallback",
 		Body:     workflowRunPayload("dependabot/go/x", "failure", true),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	tests := []struct {
 		name      string
 		delivered uint64
@@ -635,13 +606,10 @@ func TestHandleGitHubJobDependabotVerificationFallback(t *testing.T) {
 			srv := newTestRouter(cfg, gh.Client(), nil)
 			msg := &pubsubtest.Message{Payload: rawArgs, Subj: "aerial.jobs.synapse.github", Delivered: tc.delivered}
 			err := srv.HandleGitHubJob(context.Background(), msg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleGitHubJob() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "HandleGitHubJob() err = %v, wantErr %v", err, tc.wantErr)
 			paths, bodies := ingress.sends()
-			if !slices.Equal(paths, tc.wantPaths) || len(bodies) != len(tc.wantPaths) {
-				t.Errorf("sends = %v (%d bodies), want %v", paths, len(bodies), tc.wantPaths)
-			}
+			assert.Equal(t, tc.wantPaths, paths, "sends = %v (%d bodies), want %v", paths, len(bodies), tc.wantPaths)
+			assert.Len(t, bodies, len(tc.wantPaths), "sends = %v (%d bodies), want %v", paths, len(bodies), tc.wantPaths)
 		})
 	}
 }

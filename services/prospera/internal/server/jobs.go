@@ -3,11 +3,11 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/prospera/internal/model"
@@ -64,19 +64,19 @@ func (s *Server) StartJobConsumers(ctx context.Context) error {
 	if _, err := bus.ConsumeQueue(ctx, pubsub.SubjectProsperaReportJob, "prospera-report", func(msgCtx context.Context, msg pubsub.Message) error {
 		return s.HandleReportJob(msgCtx, msg)
 	}); err != nil {
-		return fmt.Errorf("subscribe prospera-report consumer: %w", err)
+		return oops.In(errDomain).Wrapf(err, "subscribe prospera-report consumer")
 	}
 
 	if _, err := bus.ConsumeQueue(ctx, pubsub.SubjectProsperaVoicemailJob, "prospera-voicemail", func(msgCtx context.Context, msg pubsub.Message) error {
 		return s.HandleVoicemailJob(msgCtx, msg)
 	}); err != nil {
-		return fmt.Errorf("subscribe prospera-voicemail consumer: %w", err)
+		return oops.In(errDomain).Wrapf(err, "subscribe prospera-voicemail consumer")
 	}
 
 	if _, err := bus.ConsumeQueue(ctx, pubsub.SubjectProsperaSMSJob, "prospera-sms", func(msgCtx context.Context, msg pubsub.Message) error {
 		return s.HandleSMSJob(msgCtx, msg)
 	}); err != nil {
-		return fmt.Errorf("subscribe prospera-sms consumer: %w", err)
+		return oops.In(errDomain).Wrapf(err, "subscribe prospera-sms consumer")
 	}
 
 	return nil
@@ -85,10 +85,10 @@ func (s *Server) StartJobConsumers(ctx context.Context) error {
 // HandleReportJob handles asynchronous post-call report delivery jobs from AERIAL_JOBS.
 func (s *Server) HandleReportJob(ctx context.Context, msg pubsub.Message) error {
 	if msg == nil {
-		return errors.New("message cannot be nil")
+		return oops.In(errDomain).New("message cannot be nil")
 	}
 	if s.reporter == nil {
-		return errors.New("reporter is nil")
+		return oops.In(errDomain).New("reporter is nil")
 	}
 	var args ProsperaReportJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
@@ -116,7 +116,7 @@ func (s *Server) HandleReportJob(ctx context.Context, msg pubsub.Message) error 
 // HandleVoicemailJob handles asynchronous voicemail processing jobs from AERIAL_JOBS.
 func (s *Server) HandleVoicemailJob(ctx context.Context, msg pubsub.Message) error {
 	if msg == nil {
-		return errors.New("message cannot be nil")
+		return oops.In(errDomain).New("message cannot be nil")
 	}
 	var args ProsperaVoicemailJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {
@@ -137,7 +137,7 @@ func (s *Server) HandleVoicemailJob(ctx context.Context, msg pubsub.Message) err
 	}
 
 	if s.reporter == nil {
-		return errors.New("reporter is nil")
+		return oops.In(errDomain).New("reporter is nil")
 	}
 
 	if err := s.reporter.ProcessVoicemailRecording(ctx, callID, recURL); err != nil {
@@ -149,10 +149,10 @@ func (s *Server) HandleVoicemailJob(ctx context.Context, msg pubsub.Message) err
 // HandleSMSJob handles asynchronous inbound SMS processing jobs from AERIAL_JOBS.
 func (s *Server) HandleSMSJob(ctx context.Context, msg pubsub.Message) error {
 	if msg == nil {
-		return errors.New("message cannot be nil")
+		return oops.In(errDomain).New("message cannot be nil")
 	}
 	if s.reporter == nil {
-		return errors.New("reporter is nil")
+		return oops.In(errDomain).New("reporter is nil")
 	}
 	var args ProsperaSMSJobArgs
 	if err := json.Unmarshal(msg.Data(), &args); err != nil {

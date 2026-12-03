@@ -13,6 +13,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -413,25 +415,19 @@ func TestGetBuild(t *testing.T) {
 			s := dbScript{bare: tc.bare, buildVals: buildVals(tc.build), buildErr: tc.buildErr, chunks: tc.chunks, chunksErr: tc.chunksErr, chunkScanErr: tc.scanErr, chunkRowsErr: tc.rowsErr}.open()
 			gotB, gotC, err := s.GetBuild(context.Background(), tc.buildID)
 			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("err = %v, want %v", err, tc.wantErrIs)
-				}
+				require.ErrorIs(t, err, tc.wantErrIs)
 				return
 			}
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if gotB.ID != tc.build.ID || len(gotC) != tc.wantChunks {
-				t.Errorf("GetBuild = build %q chunks %d, want build %q chunks %d", gotB.ID, len(gotC), tc.build.ID, tc.wantChunks)
-			}
-			if tc.wantNilMaps && len(gotC) > 0 && (gotC[0].CIChecks != nil || gotC[0].RolloutState != nil) {
-				t.Errorf("GetBuild chunk maps = %+v / %+v, want nil", gotC[0].CIChecks, gotC[0].RolloutState)
+			require.NoError(t, err)
+			assert.Equal(t, tc.build.ID, gotB.ID, "GetBuild build")
+			assert.Len(t, gotC, tc.wantChunks, "GetBuild chunks")
+			if tc.wantNilMaps && len(gotC) > 0 {
+				assert.Nil(t, gotC[0].CIChecks, "GetBuild chunk CIChecks")
+				assert.Nil(t, gotC[0].RolloutState, "GetBuild chunk RolloutState")
 			}
 		})
 	}
@@ -446,12 +442,8 @@ func TestGetBuild_PrepSteps(t *testing.T) {
 	}
 	s := dbScript{buildVals: buildVals(b), chunks: []model.VanadisChunk{storetest.Chunk("c-1", "b-1", 0, "T1", "I1", "medium", "")}}.open()
 	gotB, _, err := s.GetBuild(context.Background(), "b-1")
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if fmt.Sprint(gotB.PrepSteps) != fmt.Sprint(b.PrepSteps) {
-		t.Errorf("GetBuild PrepSteps = %v, want %v", gotB.PrepSteps, b.PrepSteps)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprint(b.PrepSteps), fmt.Sprint(gotB.PrepSteps), "GetBuild PrepSteps")
 }
 
 type listBuildsCase struct {
@@ -519,19 +511,13 @@ func runListBuildsCase(t *testing.T, tc listBuildsCase) {
 	captureBuildLimit(s, tc.wantLimit, &gotLimit)
 	got, err := s.ListBuilds(context.Background(), tc.limit)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
+		require.Error(t, err)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if len(got) != tc.wantTotal {
-		t.Fatalf("ListBuilds entries = %d, want %d", len(got), tc.wantTotal)
-	}
-	if tc.wantLimit != 0 && gotLimit != tc.wantLimit {
-		t.Errorf("ListBuilds limit = %v, want %d", gotLimit, tc.wantLimit)
+	require.NoError(t, err)
+	require.Len(t, got, tc.wantTotal, "ListBuilds entries")
+	if tc.wantLimit != 0 {
+		assert.Equal(t, tc.wantLimit, gotLimit, "ListBuilds limit")
 	}
 	checkQueueStates(t, got, tc.wantStates)
 }
@@ -539,9 +525,7 @@ func runListBuildsCase(t *testing.T, tc listBuildsCase) {
 func checkQueueStates(t *testing.T, got []model.VanadisBuildEntry, want []string) {
 	t.Helper()
 	for i := range want {
-		if got[i].QueueState != want[i] {
-			t.Errorf("entries[%d].QueueState = %q, want %q", i, got[i].QueueState, want[i])
-		}
+		assert.Equal(t, want[i], got[i].QueueState, "entries[%d].QueueState", i)
 	}
 }
 
@@ -582,23 +566,16 @@ func TestGetChunk(t *testing.T) {
 			s := dbScript{bare: tc.bare, buildVals: buildVals(tc.build), buildErr: tc.buildErr, chunks: tc.chunks, chunksErr: tc.queryErr, chunkScanErr: tc.scanErr, chunkRowsErr: tc.rowsErr}.open()
 			c, b, err := s.GetChunk(context.Background(), tc.chunkID)
 			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("err = %v, want %v", err, tc.wantErrIs)
-				}
+				require.ErrorIs(t, err, tc.wantErrIs)
 				return
 			}
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if c.ID != tc.wantChunk || b.ID != tc.wantBuild {
-				t.Errorf("GetChunk = chunk %q build %q, want chunk %q build %q", c.ID, b.ID, tc.wantChunk, tc.wantBuild)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantChunk, c.ID, "GetChunk chunk")
+			assert.Equal(t, tc.wantBuild, b.ID, "GetChunk build")
 		})
 	}
 }
@@ -620,30 +597,27 @@ type scanChunksCase struct {
 
 func assertScannedChunk(t *testing.T, tc scanChunksCase, got model.VanadisChunk, start, complete time.Time) {
 	t.Helper()
-	if got.Effort != tc.wantEffort {
-		t.Errorf("ScanChunks effort = %q, want %q", got.Effort, tc.wantEffort)
+	assert.Equal(t, tc.wantEffort, got.Effort, "ScanChunks effort")
+	if tc.wantChecks {
+		assert.NotNil(t, got.CIChecks, "ScanChunks CIChecks")
+		assert.NotNil(t, got.RolloutState, "ScanChunks RolloutState")
+		assert.True(t, got.StartedAt.Equal(start), "ScanChunks StartedAt = %v, want %v", got.StartedAt, start)
+		assert.True(t, got.CompletedAt.Equal(complete), "ScanChunks CompletedAt = %v, want %v", got.CompletedAt, complete)
 	}
-	if tc.wantChecks && (got.CIChecks == nil || got.RolloutState == nil || !got.StartedAt.Equal(start) || !got.CompletedAt.Equal(complete)) {
-		t.Errorf("ScanChunks decoded fields mismatch: %+v", got)
+	if tc.wantHeadSHA != "" {
+		assert.Equal(t, tc.wantHeadSHA, got.HeadSHA, "HeadSHA")
 	}
-	if tc.wantHeadSHA != "" && got.HeadSHA != tc.wantHeadSHA {
-		t.Errorf("HeadSHA = %q, want %q", got.HeadSHA, tc.wantHeadSHA)
+	if tc.wantRemedSHA != "" {
+		assert.Equal(t, tc.wantRemedSHA, got.RemediatedSHA, "RemediatedSHA")
 	}
-	if tc.wantRemedSHA != "" && got.RemediatedSHA != tc.wantRemedSHA {
-		t.Errorf("RemediatedSHA = %q, want %q", got.RemediatedSHA, tc.wantRemedSHA)
-	}
-	if tc.wantMergeSHA != "" && got.MergeSHA != tc.wantMergeSHA {
-		t.Errorf("MergeSHA = %q, want %q", got.MergeSHA, tc.wantMergeSHA)
+	if tc.wantMergeSHA != "" {
+		assert.Equal(t, tc.wantMergeSHA, got.MergeSHA, "MergeSHA")
 	}
 	for _, k := range tc.wantCheckKeys {
-		if _, ok := got.CIChecks[k]; !ok {
-			t.Errorf("expected CIChecks to contain %q: %+v", k, got.CIChecks)
-		}
+		assert.Contains(t, got.CIChecks, k, "expected CIChecks to contain %q", k)
 	}
 	for _, k := range tc.wantOmitKeys {
-		if _, ok := got.CIChecks[k]; ok {
-			t.Errorf("expected CIChecks to omit %q: %+v", k, got.CIChecks)
-		}
+		assert.NotContains(t, got.CIChecks, k, "expected CIChecks to omit %q", k)
 	}
 }
 
@@ -690,17 +664,11 @@ func TestScanChunks(t *testing.T) {
 			t.Parallel()
 			got, err := ScanChunks(&mockRows{items: tc.items, scanErr: tc.scanErr, rowsErr: tc.rowsErr})
 			if tc.scanErr != nil || tc.rowsErr != nil {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(got) != tc.wantTotal {
-				t.Fatalf("ScanChunks total = %d, want %d", len(got), tc.wantTotal)
-			}
+			require.NoError(t, err)
+			require.Len(t, got, tc.wantTotal, "ScanChunks total")
 			if tc.wantTotal > 0 {
 				assertScannedChunk(t, tc, got[0], start, complete)
 			}
@@ -722,12 +690,8 @@ type preRecordChunkPRCase struct {
 
 func assertPreRecordExec(t *testing.T, call execCall, prNumber int, chunkID, repo string) {
 	t.Helper()
-	if !strings.Contains(call.query, "UPDATE vanadis_chunks") {
-		t.Errorf("exec query %q missing UPDATE vanadis_chunks", call.query)
-	}
-	if len(call.args) != 3 || call.args[0] != prNumber || call.args[1] != strings.TrimSpace(chunkID) || call.args[2] != strings.TrimSpace(repo) {
-		t.Errorf("exec args = %v, want [%v %v %v]", call.args, prNumber, strings.TrimSpace(chunkID), strings.TrimSpace(repo))
-	}
+	assert.Contains(t, call.query, "UPDATE vanadis_chunks", "exec query")
+	assert.Equal(t, []any{prNumber, strings.TrimSpace(chunkID), strings.TrimSpace(repo)}, call.args, "exec args")
 }
 
 func TestPreRecordChunkPR(t *testing.T) {
@@ -748,18 +712,15 @@ func TestPreRecordChunkPR(t *testing.T) {
 			s := dbScript{bare: tc.bare, execErr: tc.execErr, recordedExec: &calls}.open()
 			err := s.PreRecordChunkPR(context.Background(), tc.chunkID, tc.repo, tc.prNumber)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
+				require.Error(t, err)
+				if tc.wantSubstr != "" {
+					require.ErrorContains(t, err, tc.wantSubstr)
 				}
-				if tc.wantSubstr != "" && !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("err %q does not contain %q", err.Error(), tc.wantSubstr)
-				}
-			} else if err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			} else {
+				require.NoError(t, err)
 			}
-			if len(calls) != tc.wantExecs {
-				t.Fatalf("exec calls = %d, want %d", len(calls), tc.wantExecs)
-			}
+			require.Len(t, calls, tc.wantExecs, "exec calls")
+
 			if tc.wantExecs > 0 {
 				assertPreRecordExec(t, calls[0], tc.prNumber, tc.chunkID, tc.repo)
 			}

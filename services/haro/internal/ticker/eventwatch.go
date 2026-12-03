@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
@@ -108,7 +109,7 @@ func (w *HaroEventWatch) Fire(ctx restate.ObjectContext, req EventWatchFireReque
 	// Step 2: dispatch-event
 	if _, err = restatekit.RunInSpan(ctx, "haro.eventwatch.handle", func(stepCtx context.Context, rc restate.RunContext) (restate.Void, error) {
 		if w.dispatcher == nil {
-			return restate.Void{}, errors.New("dispatcher not initialized")
+			return restate.Void{}, oops.In(errDomain).New("dispatcher not initialized")
 		}
 		prompt := model.FormatEventTriggerPrompt(req.ContextHeader, loaded.Prompt)
 		msgID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("event_watch:"+strings.TrimSpace(loaded.ID)+":"+strings.TrimSpace(req.EventID))).String()
@@ -162,14 +163,14 @@ func HandleExternalEvent(ctx context.Context, db *sql.DB, restateIngressURL stri
 		return nil
 	}
 	if db == nil {
-		return errors.New("database not initialized")
+		return oops.In(errDomain).New("database not initialized")
 	}
 	triggers, err := store.QueryMatchingEventTriggers(ctx, db, ev.Source, ev.Targets, ev.EventType)
 	if err != nil {
 		return err
 	}
 	if len(triggers) > 0 && strings.TrimSpace(restateIngressURL) == "" {
-		return errors.New("restate ingress URL not configured")
+		return oops.In(errDomain).New("restate ingress URL not configured")
 	}
 	httpClient := eventIngressClient
 	if len(client) > 0 && client[0] != nil {

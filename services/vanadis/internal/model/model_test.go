@@ -1,10 +1,12 @@
 package model
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func mkBuild(id, threadID, title, objective, status string) VanadisBuild {
@@ -33,9 +35,7 @@ func TestCapChunkEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CapChunkEffort(tc.effort); got != tc.want {
-				t.Errorf("CapChunkEffort(%q) = %q, want %q", tc.effort, got, tc.want)
-			}
+			assert.Equal(t, tc.want, CapChunkEffort(tc.effort), "CapChunkEffort(%q)", tc.effort)
 		})
 	}
 }
@@ -63,9 +63,7 @@ func TestClassifyAndSummarizeBuildEntry(t *testing.T) {
 	for _, tc := range classifyTests {
 		t.Run("classify_"+tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ClassifyBuildQueueState(tc.buildStatus, tc.chunks); got != tc.expected {
-				t.Errorf("ClassifyBuildQueueState(%q, chunks) = %q, want %q", tc.buildStatus, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, ClassifyBuildQueueState(tc.buildStatus, tc.chunks), "ClassifyBuildQueueState(%q, chunks)", tc.buildStatus)
 		})
 	}
 	b := mkBuild("b-sum", "100", "Title", "Obj", "running")
@@ -76,9 +74,14 @@ func TestClassifyAndSummarizeBuildEntry(t *testing.T) {
 	c2.StartedAt = time.Unix(1760000200, 0)
 	c2.CompletedAt = time.Unix(1760000300, 0)
 	entry := SummarizeBuildEntry(b, []VanadisChunk{c1, c2})
-	if entry.ID != "b-sum" || entry.TotalChunks != 2 || entry.QueueState != "running" || len(entry.Chunks) != 2 || !entry.Chunks[0].StartedAt.Equal(c1.StartedAt) || !entry.Chunks[1].CompletedAt.Equal(c2.CompletedAt) || entry.Chunks[0].Effort != "low" || entry.Chunks[1].Effort != "high" {
-		t.Fatalf("unexpected SummarizeBuildEntry result: %+v", entry)
-	}
+	require.Equal(t, "b-sum", entry.ID)
+	require.Equal(t, 2, entry.TotalChunks)
+	require.Equal(t, "running", entry.QueueState)
+	require.Len(t, entry.Chunks, 2)
+	require.True(t, entry.Chunks[0].StartedAt.Equal(c1.StartedAt), "chunk 0 StartedAt = %v", entry.Chunks[0].StartedAt)
+	require.True(t, entry.Chunks[1].CompletedAt.Equal(c2.CompletedAt), "chunk 1 CompletedAt = %v", entry.Chunks[1].CompletedAt)
+	require.Equal(t, "low", entry.Chunks[0].Effort)
+	require.Equal(t, "high", entry.Chunks[1].Effort)
 }
 
 func TestSummarizeBuildEntryCounts(t *testing.T) {
@@ -108,13 +111,13 @@ func TestSummarizeBuildEntryCounts(t *testing.T) {
 				chunks = append(chunks, c)
 			}
 			entry := SummarizeBuildEntry(b, chunks)
-			if entry.QueueState != tc.wantQueue || entry.CompletedChunks != tc.wantCompleted || entry.RunningChunks != tc.wantRunning || entry.PendingChunks != tc.wantPending || entry.FailedChunks != tc.wantFailed || entry.TotalChunks != tc.wantTotal {
-				t.Errorf("SummarizeBuildEntry() = %+v, want queue=%q completed=%d running=%d pending=%d failed=%d total=%d",
-					entry, tc.wantQueue, tc.wantCompleted, tc.wantRunning, tc.wantPending, tc.wantFailed, tc.wantTotal)
-			}
-			if entry.Chunks == nil {
-				t.Errorf("SummarizeBuildEntry().Chunks is nil, want non-nil")
-			}
+			assert.Equal(t, tc.wantQueue, entry.QueueState, "QueueState")
+			assert.Equal(t, tc.wantCompleted, entry.CompletedChunks, "CompletedChunks")
+			assert.Equal(t, tc.wantRunning, entry.RunningChunks, "RunningChunks")
+			assert.Equal(t, tc.wantPending, entry.PendingChunks, "PendingChunks")
+			assert.Equal(t, tc.wantFailed, entry.FailedChunks, "FailedChunks")
+			assert.Equal(t, tc.wantTotal, entry.TotalChunks, "TotalChunks")
+			assert.NotNil(t, entry.Chunks, "SummarizeBuildEntry().Chunks")
 		})
 	}
 }
@@ -135,27 +138,26 @@ type parseChunkCase struct {
 
 func checkParsedChunks(t *testing.T, got []VanadisChunk, tc parseChunkCase, now time.Time) {
 	t.Helper()
-	if len(got) != tc.wantCount {
-		t.Fatalf("ParseCreateBuildChunks() count = %d, want %d", len(got), tc.wantCount)
-	}
+	require.Len(t, got, tc.wantCount, "ParseCreateBuildChunks() count")
 	first := got[0]
-	if first.ID != tc.wantFirstID || first.Repo != tc.wantRepo || first.Effort != tc.wantEffort || first.Mode != tc.wantMode {
-		t.Errorf("first chunk = %+v, want id=%q repo=%q effort=%q mode=%q", first, tc.wantFirstID, tc.wantRepo, tc.wantEffort, tc.wantMode)
+	assert.Equal(t, tc.wantFirstID, first.ID, "first chunk ID")
+	assert.Equal(t, tc.wantRepo, first.Repo, "first chunk Repo")
+	assert.Equal(t, tc.wantEffort, first.Effort, "first chunk Effort")
+	assert.Equal(t, tc.wantMode, first.Mode, "first chunk Mode")
+	if len(tc.wantDepends) == 0 {
+		assert.Empty(t, first.DependsOn, "first chunk DependsOn")
+	} else {
+		assert.Equal(t, tc.wantDepends, first.DependsOn, "first chunk DependsOn")
 	}
-	if len(first.DependsOn) != len(tc.wantDepends) || (len(tc.wantDepends) > 0 && !slices.Equal(first.DependsOn, tc.wantDepends)) {
-		t.Errorf("first chunk DependsOn = %v, want %v", first.DependsOn, tc.wantDepends)
-	}
-	if first.Title != strings.TrimSpace(tc.raw[0].Title) || first.Instructions != strings.TrimSpace(tc.raw[0].Instructions) {
-		t.Errorf("first chunk title/instructions not trimmed: %+v", first)
-	}
-	if !first.CreatedAt.Equal(now) || !first.UpdatedAt.Equal(now) || !first.StartedAt.IsZero() {
-		t.Errorf("first chunk timestamps = %+v, want created/updated %v zero started", first, now)
-	}
-	if first.BuildID != tc.buildID || first.ChunkIndex != 0 {
-		t.Errorf("first chunk identity = %+v, want build %q index 0", first, tc.buildID)
-	}
-	if last := got[len(got)-1]; tc.wantLastDep != nil && !slices.Equal(last.DependsOn, tc.wantLastDep) {
-		t.Errorf("last chunk DependsOn = %v, want %v", last.DependsOn, tc.wantLastDep)
+	assert.Equal(t, strings.TrimSpace(tc.raw[0].Title), first.Title, "first chunk title not trimmed")
+	assert.Equal(t, strings.TrimSpace(tc.raw[0].Instructions), first.Instructions, "first chunk instructions not trimmed")
+	assert.True(t, first.CreatedAt.Equal(now), "first chunk CreatedAt = %v, want %v", first.CreatedAt, now)
+	assert.True(t, first.UpdatedAt.Equal(now), "first chunk UpdatedAt = %v, want %v", first.UpdatedAt, now)
+	assert.True(t, first.StartedAt.IsZero(), "first chunk StartedAt = %v, want zero", first.StartedAt)
+	assert.Equal(t, tc.buildID, first.BuildID, "first chunk BuildID")
+	assert.Equal(t, 0, first.ChunkIndex, "first chunk ChunkIndex")
+	if tc.wantLastDep != nil {
+		assert.Equal(t, tc.wantLastDep, got[len(got)-1].DependsOn, "last chunk DependsOn")
 	}
 }
 
@@ -292,14 +294,11 @@ func TestParseCreateBuildChunks(t *testing.T) {
 			t.Parallel()
 			got, err := ParseCreateBuildChunks(tc.buildID, now, tc.raw)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("ParseCreateBuildChunks() err = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "ParseCreateBuildChunks()")
 				return
 			}
-			if err != nil {
-				t.Fatalf("ParseCreateBuildChunks() unexpected err: %v", err)
-			}
+			require.NoError(t, err, "ParseCreateBuildChunks()")
+
 			checkParsedChunks(t, got, tc, now)
 		})
 	}

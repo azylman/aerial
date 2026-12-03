@@ -16,7 +16,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +23,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -55,29 +56,20 @@ type ghWebhookTestCase struct {
 
 func assertGitHubWebhookResponse(t *testing.T, tc ghWebhookTestCase, rec *httptest.ResponseRecorder, routes http.Handler) {
 	t.Helper()
-	if rec.Code != tc.wantStatus {
-		t.Fatalf("expected status %d, got %d", tc.wantStatus, rec.Code)
-	}
+	require.Equal(t, tc.wantStatus, rec.Code)
 	if tc.wantInserted > 0 && tc.bus != nil {
-		if len(tc.bus.insertedJobs) != tc.wantInserted {
-			t.Fatalf("expected %d inserted jobs, got %d", tc.wantInserted, len(tc.bus.insertedJobs))
-		}
+		require.Len(t, tc.bus.insertedJobs, tc.wantInserted)
 		var resp map[string]any
-		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-			t.Fatalf("failed to parse json response: %v", err)
-		}
-		if resp["status"] != "accepted" || resp["event"] != tc.headers["X-GitHub-Event"] || resp["delivery"] != tc.headers["X-GitHub-Delivery"] {
-			t.Errorf("unexpected response body: %+v", resp)
-		}
-		if tc.bus.insertedJobs[0].Event != tc.headers["X-GitHub-Event"] || tc.bus.insertedJobs[0].Delivery != tc.headers["X-GitHub-Delivery"] {
-			t.Errorf("unexpected inserted jobs: %+v", tc.bus.insertedJobs)
-		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "failed to parse json response")
+		assert.Equal(t, "accepted", resp["status"], "unexpected response body: %+v", resp)
+		assert.Equal(t, tc.headers["X-GitHub-Event"], resp["event"], "unexpected response body: %+v", resp)
+		assert.Equal(t, tc.headers["X-GitHub-Delivery"], resp["delivery"], "unexpected response body: %+v", resp)
+		assert.Equal(t, tc.headers["X-GitHub-Event"], tc.bus.insertedJobs[0].Event, "unexpected inserted jobs: %+v", tc.bus.insertedJobs)
+		assert.Equal(t, tc.headers["X-GitHub-Delivery"], tc.bus.insertedJobs[0].Delivery, "unexpected inserted jobs: %+v", tc.bus.insertedJobs)
 	}
 	if tc.wantMetricSubstr != "" {
 		recM := doHTTPRequest(routes, http.MethodGet, "/metrics", nil, nil)
-		if !strings.Contains(recM.Body.String(), tc.wantMetricSubstr) {
-			t.Errorf("expected /metrics to include %q, got:\n%s", tc.wantMetricSubstr, recM.Body.String())
-		}
+		assert.Contains(t, recM.Body.String(), tc.wantMetricSubstr)
 	}
 }
 
@@ -103,9 +95,7 @@ func runGitHubWebhookCase(t *testing.T, tc ghWebhookTestCase) {
 			default:
 			}
 		}
-		if err := srv.StartJobConsumers(context.Background()); err != nil {
-			t.Fatalf("StartJobConsumers() error: %v", err)
-		}
+		require.NoError(t, srv.StartJobConsumers(context.Background()), "StartJobConsumers() error")
 	}
 	routes := srv.Routes()
 	rec := doHTTPRequest(routes, http.MethodPost, tc.path, tc.body, tc.headers)
@@ -113,11 +103,9 @@ func runGitHubWebhookCase(t *testing.T, tc ghWebhookTestCase) {
 	if tc.hasBus && tc.wantStatus == http.StatusOK {
 		select {
 		case gotDel := <-busCh:
-			if gotDel != tc.headers["X-GitHub-Delivery"] {
-				t.Errorf("bus consumer delivery = %q, want %q", gotDel, tc.headers["X-GitHub-Delivery"])
-			}
+			assert.Equal(t, tc.headers["X-GitHub-Delivery"], gotDel)
 		case <-time.After(2 * time.Second):
-			t.Errorf("timed out waiting for synapse-github bus consumer")
+			assert.Fail(t, "timed out waiting for synapse-github bus consumer")
 		}
 	}
 }
@@ -217,9 +205,7 @@ func TestIsForeignBotEvent(t *testing.T) {
 				srv = newTestRouter(Config{Bots: tc.cfgBots, BotID: tc.cfgBotID}, nil, nil)
 			}
 			got := srv.isForeignBotEvent(tc.meta)
-			if got != tc.wantForeign {
-				t.Errorf("isForeignBotEvent() = %v, want %v", got, tc.wantForeign)
-			}
+			assert.Equal(t, tc.wantForeign, got)
 		})
 	}
 }
@@ -270,24 +256,14 @@ func TestRouterGitHubTransportCredential(t *testing.T) {
 			otherSrv := other.server(t)
 			srv := NewRouterServer(fixedConfig(Config{GitHubAPIURL: ghSrv.URL, GitHubToken: tc.pat}), nil, WithGitHubTokenSource(tc.src))
 			var out map[string]any
-			if err := srv.getGitHubJSON(context.Background(), "/repos/o/r", 1<<20, &out); err != nil {
-				t.Fatalf("getGitHubJSON: %v", err)
-			}
+			require.NoError(t, srv.getGitHubJSON(context.Background(), "/repos/o/r", 1<<20, &out), "getGitHubJSON")
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, otherSrv.URL+"/blob", http.NoBody)
-			if err != nil {
-				t.Fatalf("NewRequest: %v", err)
-			}
+			require.NoError(t, err, "NewRequest")
 			resp, err := srv.githubClient.Do(req)
-			if err != nil {
-				t.Fatalf("non-GitHub host request: %v", err)
-			}
+			require.NoError(t, err, "non-GitHub host request")
 			_ = resp.Body.Close()
-			if got := gh.headers(); len(got) != 1 || got[0] != tc.wantGitHub {
-				t.Errorf("GitHub Authorization = %q, want [%q]", got, tc.wantGitHub)
-			}
-			if got := other.headers(); len(got) != 1 || got[0] != "" {
-				t.Errorf("non-GitHub Authorization = %q, want [\"\"]", got)
-			}
+			assert.Equal(t, []string{tc.wantGitHub}, gh.headers(), "GitHub Authorization")
+			assert.Equal(t, []string{""}, other.headers(), "non-GitHub Authorization")
 		})
 	}
 }
@@ -295,9 +271,7 @@ func TestRouterGitHubTransportCredential(t *testing.T) {
 func testAppKeyPEM(t *testing.T) string {
 	t.Helper()
 	k, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatalf("GenerateKey: %v", err)
-	}
+	require.NoError(t, err, "GenerateKey")
 	return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(k)}))
 }
 
@@ -342,15 +316,10 @@ func TestNewGitHubTokenSource(t *testing.T) {
 			cfgSrc := fixedConfig(Config{GitHubAPIURL: mint.URL, GitHubToken: "pat-secret", GitHubCredential: tc.credential})
 			src := newGitHubTokenSource(cfgSrc, tc.env)
 			value, source, err := src.Token(context.Background())
-			if err != nil {
-				t.Fatalf("Token: %v", err)
-			}
-			if value != tc.wantValue || source != tc.wantSource {
-				t.Errorf("Token = (%q, %q), want (%q, %q)", value, source, tc.wantValue, tc.wantSource)
-			}
-			if got := testutil.ToFloat64(metrics.GitHubCredentialConfigured.WithLabelValues("app")); got != tc.wantAppG {
-				t.Errorf("github_credential_configured{credential=app} = %v, want %v", got, tc.wantAppG)
-			}
+			require.NoError(t, err, "Token")
+			assert.Equal(t, tc.wantValue, value, "Token = (%q, %q), want (%q, %q)", value, source, tc.wantValue, tc.wantSource)
+			assert.Equal(t, tc.wantSource, source, "Token = (%q, %q), want (%q, %q)", value, source, tc.wantValue, tc.wantSource)
+			assert.Equal(t, tc.wantAppG, testutil.ToFloat64(metrics.GitHubCredentialConfigured.WithLabelValues("app")))
 		})
 	}
 }
@@ -372,9 +341,9 @@ func TestConfigPATSource(t *testing.T) {
 			src := configPATSource{cfgSrc: tc.cfgSrc}
 			src.Invalidate("ignored")
 			value, source, err := src.Token(context.Background())
-			if err != nil || value != tc.want || source != githubauth.SourcePAT {
-				t.Errorf("Token = (%q, %q, %v), want (%q, pat, nil)", value, source, err, tc.want)
-			}
+			assert.NoError(t, err, "Token = (%q, %q, %v), want (%q, pat, nil)", value, source, err, tc.want)
+			assert.Equal(t, tc.want, value, "Token = (%q, %q, %v), want (%q, pat, nil)", value, source, err, tc.want)
+			assert.Equal(t, githubauth.SourcePAT, source, "Token = (%q, %q, %v), want (%q, pat, nil)", value, source, err, tc.want)
 		})
 	}
 }
@@ -394,9 +363,7 @@ func TestGitHubAPIHost(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := githubAPIHost(tc.cfgSrc); got != tc.want {
-				t.Errorf("githubAPIHost = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, githubAPIHost(tc.cfgSrc))
 		})
 	}
 }
@@ -454,15 +421,13 @@ func TestResolveAutoMergeDisabledPR(t *testing.T) {
 			srv := newTestRouter(Config{GitHubAPIURL: gh.URL}, gh.Client(), nil)
 			res := tc.res
 			got, ok, err := srv.resolveAutoMergeDisabledPR(context.Background(), &res, tc.pr)
-			if (err != nil) != tc.wantErr || ok != tc.wantOK {
-				t.Fatalf("resolveAutoMergeDisabledPR() = ok %v err %v, want ok %v wantErr %v", ok, err, tc.wantOK, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "resolveAutoMergeDisabledPR() = ok %v err %v, want ok %v wantErr %v", ok, err, tc.wantOK, tc.wantErr)
+			require.Equal(t, tc.wantOK, ok, "resolveAutoMergeDisabledPR() = ok %v err %v, want ok %v wantErr %v", ok, err, tc.wantOK, tc.wantErr)
+			if ok {
+				assert.Equal(t, tc.wantState, got.MergeableState, "pr = state %q branch %q, want %q %q", got.MergeableState, got.Head.Ref, tc.wantState, tc.wantBranch)
+				assert.Equal(t, tc.wantBranch, got.Head.Ref, "pr = state %q branch %q, want %q %q", got.MergeableState, got.Head.Ref, tc.wantState, tc.wantBranch)
 			}
-			if ok && (got.MergeableState != tc.wantState || got.Head.Ref != tc.wantBranch) {
-				t.Errorf("pr = state %q branch %q, want %q %q", got.MergeableState, got.Head.Ref, tc.wantState, tc.wantBranch)
-			}
-			if got := calls.Load(); got != tc.wantCalls {
-				t.Errorf("github calls = %d, want %d", got, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantCalls, calls.Load())
 		})
 	}
 }
@@ -494,9 +459,7 @@ func TestFetchLatestRoboRevComment(t *testing.T) {
 			var calls atomic.Int64
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
 			srv := newTestRouter(Config{GitHubAPIURL: gh.URL, GitHubOwner: tc.owner}, gh.Client(), nil)
-			if got := srv.fetchLatestRoboRevComment(context.Background(), "example/aerial", tc.prNumber, head); strings.TrimSpace(got) != tc.want {
-				t.Errorf("fetchLatestRoboRevComment() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, strings.TrimSpace(srv.fetchLatestRoboRevComment(context.Background(), "example/aerial", tc.prNumber, head)), "fetchLatestRoboRevComment()")
 		})
 	}
 }
@@ -517,9 +480,7 @@ func TestLogBuildMetadataWarning(t *testing.T) {
 	logBuildMetadataWarning(context.Background(), "refreshing build metadata", "example/aerial", 42, errors.New("boom"))
 
 	const want = `level=WARN msg="[synapse] [build_metadata] refreshing build metadata" repo=example/aerial pr=42 error=boom` + "\n"
-	if !strings.Contains(buf.String(), want) {
-		t.Errorf("log = %q, want line %q", buf.String(), want)
-	}
+	assert.Contains(t, buf.String(), want)
 }
 
 func TestParseAerialPRMetadata(t *testing.T) {
@@ -541,9 +502,9 @@ func TestParseAerialPRMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ParseAerialPRMetadata(tc.body)
-			if got.OK() != tc.wantOK || got.TargetID != tc.wantTarget || got.BotID != tc.wantBotID {
-				t.Fatalf("ParseAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, got.OK(), "ParseAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
+			require.Equal(t, tc.wantTarget, got.TargetID, "ParseAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
+			require.Equal(t, tc.wantBotID, got.BotID, "ParseAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
 		})
 	}
 }
@@ -574,9 +535,7 @@ func TestExtractChunkIDFromBranch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExtractChunkIDFromBranch(tc.repo, tc.branch); got != tc.want {
-				t.Fatalf("ExtractChunkIDFromBranch(%q, %q) = %q, want %q", tc.repo, tc.branch, got, tc.want)
-			}
+			require.Equal(t, tc.want, ExtractChunkIDFromBranch(tc.repo, tc.branch), "ExtractChunkIDFromBranch(%q, %q)", tc.repo, tc.branch)
 		})
 	}
 }
@@ -603,9 +562,7 @@ func TestExtractTargetIDFromBranch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExtractTargetIDFromBranch(tc.repo, tc.branch); got != tc.want {
-				t.Fatalf("ExtractTargetIDFromBranch(%q, %q) = %q, want %q", tc.repo, tc.branch, got, tc.want)
-			}
+			require.Equal(t, tc.want, ExtractTargetIDFromBranch(tc.repo, tc.branch), "ExtractTargetIDFromBranch(%q, %q)", tc.repo, tc.branch)
 		})
 	}
 }
@@ -654,9 +611,9 @@ func TestResolveAerialPRMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ResolveAerialPRMetadata(tc.repo, tc.branch, tc.body)
-			if got.OK() != tc.wantOK || got.TargetID != tc.wantTarget || got.BotID != tc.wantBotID {
-				t.Fatalf("ResolveAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, got.OK(), "ResolveAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
+			require.Equal(t, tc.wantTarget, got.TargetID, "ResolveAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
+			require.Equal(t, tc.wantBotID, got.BotID, "ResolveAerialPRMetadata() = %+v (ok=%v), want target=%q bot=%q ok=%v", got, got.OK(), tc.wantTarget, tc.wantBotID, tc.wantOK)
 		})
 	}
 }
@@ -711,12 +668,8 @@ func TestResolveCollaboratorAlertTargetBranchMetadata(t *testing.T) {
 				}{Login: "collab-user"},
 			}
 			_, _, _, ok, err := srv.resolveCollaboratorAlertTarget(context.Background(), "azylman/aerial", 1, "sha1", pr)
-			if err != nil {
-				t.Fatalf("resolveCollaboratorAlertTarget() unexpected err = %v", err)
-			}
-			if ok != tc.wantOK {
-				t.Fatalf("resolveCollaboratorAlertTarget() ok = %v, want %v", ok, tc.wantOK)
-			}
+			require.NoError(t, err, "resolveCollaboratorAlertTarget() unexpected err")
+			require.Equal(t, tc.wantOK, ok)
 		})
 	}
 }
@@ -747,9 +700,7 @@ func TestAutoUpdatePolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := NewRouterServer(fixedConfig(tc.cfg), nil)
-			if got := srv.autoUpdatePolicy(tc.repo); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("autoUpdatePolicy() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, srv.autoUpdatePolicy(tc.repo), "autoUpdatePolicy()")
 		})
 	}
 }
@@ -777,9 +728,7 @@ func TestTrustedSelfRegistrationAuthor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			srv := NewRouterServer(fixedConfig(cfg), nil)
-			if got := srv.isTrustedSelfRegistrationAuthor(tc.login); got != tc.want {
-				t.Errorf("isTrustedSelfRegistrationAuthor(%q) = %v, want %v", tc.login, got, tc.want)
-			}
+			assert.Equal(t, tc.want, srv.isTrustedSelfRegistrationAuthor(tc.login), "isTrustedSelfRegistrationAuthor(%q)", tc.login)
 		})
 	}
 }
@@ -881,18 +830,12 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			gh := githubBodyServer(t, tc.ghCode, tc.ghBody, &calls)
 			srv := newTestRouter(Config{DefaultOwner: true, SystemChannelID: sysChan, GitHubAPIURL: gh.URL}, gh.Client(), nil)
 			reg, ok, err := srv.dependabotCIHealRegistration(context.Background(), &tc.res, tc.prs)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("dependabotCIHealRegistration() err = %v, wantErr %v", err, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "dependabotCIHealRegistration() err = %v, wantErr %v", err, tc.wantErr)
+			require.Equal(t, tc.wantOK, ok, "dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)
+			if ok {
+				assert.Equal(t, reg.TargetID, sysChan)
 			}
-			if ok != tc.wantOK {
-				t.Fatalf("dependabotCIHealRegistration() ok = %v, want %v (reg=%+v)", ok, tc.wantOK, reg)
-			}
-			if ok && reg.TargetID != sysChan {
-				t.Errorf("TargetID = %q, want %q", reg.TargetID, sysChan)
-			}
-			if got := calls.Load(); got != tc.wantCalls {
-				t.Errorf("github calls = %d, want %d", got, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantCalls, calls.Load())
 		})
 	}
 }

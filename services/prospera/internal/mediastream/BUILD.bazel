@@ -18,6 +18,7 @@ go_library(
         "//services/prospera/internal/store",
         "//services/prospera/internal/twilio",
         "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
         "@org_golang_google_genai//:go_default_library",
     ],
 )
@@ -43,6 +44,8 @@ go_test(
         "//services/prospera/internal/testutil",
         "//services/prospera/internal/twilio",
         "@com_github_gorilla_websocket//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_golang_google_genai//:go_default_library",
     ],
 )

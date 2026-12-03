@@ -40,17 +40,11 @@ func trackedView(repo string) string {
 func assertOwnedDeploy(t *testing.T, h *ownedHarness, wantPaths, wantBodies []string, wantEffects int) {
 	t.Helper()
 	paths, bodies := h.ingress.sends()
-	if strings.Join(paths, ",") != strings.Join(wantPaths, ",") {
-		t.Fatalf("sends = %v, want %v", paths, wantPaths)
-	}
+	require.Equal(t, strings.Join(wantPaths, ","), strings.Join(paths, ","), "sends = %v, want %v", paths, wantPaths)
 	for i, sub := range wantBodies {
-		if !strings.Contains(bodies[i], sub) {
-			t.Errorf("send %d body = %s, want substring %s", i, bodies[i], sub)
-		}
+		assert.Contains(t, bodies[i], sub, "send %d body = %s, want substring %s", i, bodies[i], sub)
 	}
-	if got := h.effectCount(); got != wantEffects {
-		t.Errorf("synapse effects = %d, want %d", got, wantEffects)
-	}
+	assert.Equal(t, wantEffects, h.effectCount())
 }
 
 // processDeployEventOwnedCase is one deploy alert and the exact Restate sends
@@ -235,13 +229,9 @@ func TestProcessDeployEventRestateOwned(t *testing.T) {
 				h.disp.repoDiscoverErr = fmt.Errorf("kube down")
 			}
 			_, err := h.srv.ProcessDeployEvent(ownedCtx(), tc.evt)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ProcessDeployEvent() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ProcessDeployEvent() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, tc.wantEffects)
-			if got := h.triggerEvents(); got != tc.wantBusEvent {
-				t.Errorf("trigger events = %q, want %q", got, tc.wantBusEvent)
-			}
+			assert.Equal(t, tc.wantBusEvent, h.triggerEvents())
 		})
 	}
 }
@@ -281,9 +271,7 @@ func TestOwnedWaitingForImageBuild(t *testing.T) {
 				cfg.RestateURL = ingress.serve(t)
 			}
 			srv := NewRouterServer(fixedConfig(cfg), nil)
-			if got := srv.ownedWaitingForImageBuild(ownedCtx(), tc.repo, 42, tc.view); got != tc.want {
-				t.Fatalf("ownedWaitingForImageBuild() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, srv.ownedWaitingForImageBuild(ownedCtx(), tc.repo, 42, tc.view))
 		})
 	}
 }
@@ -434,9 +422,7 @@ func TestApplyKustomizationStatusRestateOwned(t *testing.T) {
 				h.disp.workloadsErr = errors.New("kube down")
 			}
 			err := h.srv.ApplyKustomizationStatus(ownedCtx(), tc.obs)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ApplyKustomizationStatus() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationStatus() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -475,9 +461,7 @@ func TestApplyKustomizationListRestateOwned(t *testing.T) {
 			}
 			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, handlerBodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}}, "{}")
 			err := h.srv.ApplyKustomizationList(ownedCtx(), tc.namespace, tc.observations)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ApplyKustomizationList() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationList() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -512,9 +496,7 @@ func TestApplyKustomizationDeletedRestateOwned(t *testing.T) {
 			}
 			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: code, handlerBodies: map[string]string{"ListRollouts": list, "GetDeployView": trackedView("aerial-config")}}, "{}")
 			err := h.srv.ApplyKustomizationDeleted(ownedCtx(), tc.ref)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ApplyKustomizationDeleted() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ApplyKustomizationDeleted() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -541,9 +523,7 @@ func TestSendOwnedRolloutProgress(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted}, "{}")
-			if err := h.srv.sendOwnedRolloutProgress(ownedCtx(), pr, "core", tc.ready, tc.done); err != nil {
-				t.Fatalf("sendOwnedRolloutProgress() err = %v", err)
-			}
+			require.NoError(t, h.srv.sendOwnedRolloutProgress(ownedCtx(), pr, "core", tc.ready, tc.done), "sendOwnedRolloutProgress() err")
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -574,9 +554,8 @@ func TestHasPendingRolloutsRestateOwned(t *testing.T) {
 			}
 			srv := NewRouterServer(fixedConfig(cfg), nil)
 			got, err := srv.HasPendingRollouts(ownedCtx())
-			if (err != nil) != tc.wantErr || got != tc.want {
-				t.Fatalf("HasPendingRollouts() = %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "HasPendingRollouts() = %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
+			require.Equal(t, tc.want, got, "HasPendingRollouts() = %v, %v; want %v, err %v", got, err, tc.want, tc.wantErr)
 		})
 	}
 }
@@ -654,9 +633,8 @@ func TestProcessOwnedMainWorkflowRun(t *testing.T) {
 			}
 			h := newOwnedHarness(t, Config{DefaultOwner: !tc.notOwner}, &ownedIngress{sendCode: code, callCode: http.StatusOK, callBody: "{}", handlerBodies: tc.bodies}, "[]")
 			h.disp.repoKustomizations = tc.repoRefs
-			if _, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventWorkflowRun, "d1", tc.body); (err != nil) != tc.wantErr {
-				t.Fatalf("ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventWorkflowRun, "d1", tc.body)
+			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -700,9 +678,7 @@ func TestPromoteOwnedImages(t *testing.T) {
 				h.disp.discoverErr = fmt.Errorf("kube down")
 			}
 			err := h.srv.promoteOwnedImages(ownedCtx(), "azylman/aerial", 42, ownedMerge, "feat", tc.images)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("promoteOwnedImages() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "promoteOwnedImages() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -741,9 +717,8 @@ func TestRolloutFromView(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, ok := rolloutFromView(tc.view)
-			if ok != tc.wantOK || fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Fatalf("rolloutFromView() = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
-			}
+			require.Equal(t, tc.wantOK, ok, "rolloutFromView() = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
+			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "rolloutFromView() = %+v, %v; want %+v, %v", got, ok, tc.want, tc.wantOK)
 		})
 	}
 }
@@ -785,9 +760,7 @@ func TestDispatchOwnedWorkflowRunImages(t *testing.T) {
 			h := newOwnedHarness(t, cfg, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: "{}"}, tc.ghBody)
 			res := &ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: tc.pr, HeadSHA: ownedMerge}
 			err := h.srv.dispatchOwnedWorkflowRunImages(ownedCtx(), workflowRunEvent{ID: 7, Attempt: 1, HeadSHA: ownedMerge}, res, "feat")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("dispatchOwnedWorkflowRunImages() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "dispatchOwnedWorkflowRunImages() err = %v, wantErr %v", err, tc.wantErr)
 			assertOwnedDeploy(t, h, tc.wantPaths, tc.wantBodies, 0)
 		})
 	}
@@ -799,9 +772,7 @@ func TestDeployEventIdempotencyKey(t *testing.T) {
 	// Nonce uniqueness across empty events
 	k1 := deployEventIdempotencyKey(DeployEvent{}, "")
 	k2 := deployEventIdempotencyKey(DeployEvent{}, "")
-	if k1 == k2 {
-		t.Errorf("expected distinct random nonces for empty deploy events, got collision %q", k1)
-	}
+	assert.NotEqual(t, k2, k1)
 
 	base := DeployEvent{
 		Event:     "deploy_success",
@@ -812,9 +783,7 @@ func TestDeployEventIdempotencyKey(t *testing.T) {
 
 	// Determinism: same input yields identical key
 	baseKey := deployEventIdempotencyKey(base, "flux")
-	if deployEventIdempotencyKey(base, "flux") != baseKey {
-		t.Errorf("expected deterministic idempotency key for identical inputs")
-	}
+	assert.Equal(t, baseKey, deployEventIdempotencyKey(base, "flux"), "expected deterministic idempotency key for identical inputs")
 
 	// Field distinctness: altering any field or prefix must yield a different key
 	cases := []struct {
@@ -831,9 +800,7 @@ func TestDeployEventIdempotencyKey(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if deployEventIdempotencyKey(tc.evt, tc.pfx) == baseKey {
-			t.Errorf("case %q collided with base idempotency key %q", tc.name, baseKey)
-		}
+		assert.NotEqual(t, baseKey, deployEventIdempotencyKey(tc.evt, tc.pfx), "case %q collided with base idempotency key %q", tc.name, baseKey)
 	}
 }
 

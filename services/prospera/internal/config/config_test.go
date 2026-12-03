@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNormalizeE164(t *testing.T) {
@@ -33,9 +36,12 @@ func TestNormalizeE164(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := NormalizeE164(tc.raw)
-			if (err != nil) != tc.wantErr || got != tc.want {
-				t.Fatalf("NormalizeE164(%q) = (%q, %v), want (%q, err=%v)", tc.raw, got, err, tc.want, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "NormalizeE164(%q)", tc.raw)
+			} else {
+				require.NoError(t, err, "NormalizeE164(%q)", tc.raw)
 			}
+			require.Equal(t, tc.want, got, "NormalizeE164(%q)", tc.raw)
 		})
 	}
 }
@@ -43,18 +49,12 @@ func TestNormalizeE164(t *testing.T) {
 func TestResolveConfigPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	validLocal := filepath.Join(tmpDir, "local_valid.yaml")
-	if err := os.WriteFile(validLocal, []byte("port: '4019'\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(validLocal): %v", err)
-	}
+	require.NoError(t, os.WriteFile(validLocal, []byte("port: '4019'\n"), 0o644), "WriteFile(validLocal)")
 	emptyLocal := filepath.Join(tmpDir, "local_empty.yaml")
-	if err := os.WriteFile(emptyLocal, []byte(""), 0o644); err != nil {
-		t.Fatalf("WriteFile(emptyLocal): %v", err)
-	}
+	require.NoError(t, os.WriteFile(emptyLocal, []byte(""), 0o644), "WriteFile(emptyLocal)")
 	nonExistent := filepath.Join(tmpDir, "nonexistent.yaml")
 	fallbackFile := filepath.Join(tmpDir, "fallback.yaml")
-	if err := os.WriteFile(fallbackFile, []byte("port: '4019'\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile(fallbackFile): %v", err)
-	}
+	require.NoError(t, os.WriteFile(fallbackFile, []byte("port: '4019'\n"), 0o644), "WriteFile(fallbackFile)")
 
 	fallback := "/config/prospera.yaml"
 	tests := []struct {
@@ -81,9 +81,7 @@ func TestResolveConfigPath(t *testing.T) {
 				localConfigPath = oldLocal
 			}()
 
-			if got := ResolveConfigPath(tc.fallbackPath); got != tc.want {
-				t.Errorf("ResolveConfigPath(%q) = %q, want %q", tc.fallbackPath, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveConfigPath(tc.fallbackPath), "ResolveConfigPath(%q)", tc.fallbackPath)
 		})
 	}
 }
@@ -154,9 +152,7 @@ restate_advertise_url: "http://prospera-custom:9080"
 	paths := make(map[string]string, len(files))
 	for name, content := range files {
 		path := filepath.Join(tmpDir, name+".yaml")
-		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-			t.Fatalf("failed to write %s.yaml: %v", name, err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644), "failed to write %s.yaml", name)
 		paths[name] = path
 	}
 	return paths
@@ -467,8 +463,10 @@ func TestLoadConfigFile_Errors(t *testing.T) {
 				return tc.env[key]
 			}
 			_, err := LoadConfigFile(tc.path, getenv)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("LoadConfigFile() error = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "LoadConfigFile()")
+			} else {
+				require.NoError(t, err, "LoadConfigFile()")
 			}
 		})
 	}
@@ -491,9 +489,7 @@ func runLoadConfigFileCase(t *testing.T, tc loadConfigFileValidCase) {
 	}
 
 	cfg, err := LoadConfigFile(tc.path, getenv)
-	if err != nil {
-		t.Fatalf("LoadConfigFile() unexpected error = %v", err)
-	}
+	require.NoError(t, err, "LoadConfigFile()")
 	assertLoadedConfig(t, tc.want, cfg)
 }
 
@@ -523,28 +519,22 @@ func assertLoadedConfig(t *testing.T, want Config, cfg *Config) {
 		{cfg.RestateAdvertiseURL, want.RestateAdvertiseURL, "RestateAdvertiseURL"},
 	}
 	for _, c := range strChecks {
-		if c.want != "" && c.got != c.want {
-			t.Errorf("cfg.%s = %q, want %q", c.field, c.got, c.want)
+		if c.want != "" {
+			assert.Equal(t, c.want, c.got, "cfg.%s", c.field)
 		}
 	}
-	if want.BrainURL != "" && (cfg.BrainURL != want.BrainURL || cfg.EriURL != want.BrainURL) {
-		t.Errorf("cfg.BrainURL = %q, cfg.EriURL = %q, want %q", cfg.BrainURL, cfg.EriURL, want.BrainURL)
+	if want.BrainURL != "" {
+		assert.Equal(t, want.BrainURL, cfg.BrainURL, "cfg.BrainURL")
+		assert.Equal(t, want.BrainURL, cfg.EriURL, "cfg.EriURL")
 	}
-	if want.CallbackWindowMinutes != 0 && cfg.CallbackWindowMinutes != want.CallbackWindowMinutes {
-		t.Errorf("cfg.CallbackWindowMinutes = %d, want %d", cfg.CallbackWindowMinutes, want.CallbackWindowMinutes)
+	if want.CallbackWindowMinutes != 0 {
+		assert.Equal(t, want.CallbackWindowMinutes, cfg.CallbackWindowMinutes, "cfg.CallbackWindowMinutes")
 	}
-	if want.MaxConcurrentCalls != 0 && cfg.MaxConcurrentCalls != want.MaxConcurrentCalls {
-		t.Errorf("cfg.MaxConcurrentCalls = %d, want %d", cfg.MaxConcurrentCalls, want.MaxConcurrentCalls)
+	if want.MaxConcurrentCalls != 0 {
+		assert.Equal(t, want.MaxConcurrentCalls, cfg.MaxConcurrentCalls, "cfg.MaxConcurrentCalls")
 	}
 	if want.AllowFrom != nil {
-		if len(cfg.AllowFrom) != len(want.AllowFrom) {
-			t.Errorf("len(cfg.AllowFrom) = %d, want %d", len(cfg.AllowFrom), len(want.AllowFrom))
-		}
-		for i := 0; i < len(cfg.AllowFrom) && i < len(want.AllowFrom); i++ {
-			if cfg.AllowFrom[i] != want.AllowFrom[i] {
-				t.Errorf("cfg.AllowFrom[%d] = %q, want %q", i, cfg.AllowFrom[i], want.AllowFrom[i])
-			}
-		}
+		assert.Equal(t, want.AllowFrom, cfg.AllowFrom, "cfg.AllowFrom")
 	}
 }
 
@@ -569,9 +559,7 @@ func TestRestartRequired(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := RestartRequired(&Config{}, &tc.next); got != tc.want {
-				t.Fatalf("RestartRequired() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, RestartRequired(&Config{}, &tc.next), "RestartRequired()")
 		})
 	}
 }

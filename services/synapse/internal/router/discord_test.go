@@ -3,10 +3,11 @@ package router
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestProcessDiscordIngress(t *testing.T) {
@@ -60,22 +61,16 @@ func TestProcessDiscordIngress(t *testing.T) {
 				Message:   &discordgo.Message{ID: "msg-1", Content: "hello"},
 				Agent:     tc.agent,
 			})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if tc.wantSubstr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantSubstr)) {
-				t.Errorf("err = %v, want substr %q", err, tc.wantSubstr)
+			require.Equal(t, tc.wantErr, err != nil, "err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantSubstr != "" {
+				assert.ErrorContains(t, err, tc.wantSubstr)
 			}
 			if tc.wantErr {
 				return
 			}
 			msgCalls := disp.DiscordMessageCalls()
-			if len(msgCalls) != 1 {
-				t.Fatalf("DiscordMessageCalls() len = %d, want 1", len(msgCalls))
-			}
-			if msgCalls[0].Agent != tc.agent {
-				t.Errorf("DiscordMessageCalls()[0].Agent = %q, want %q", msgCalls[0].Agent, tc.agent)
-			}
+			require.Len(t, msgCalls, 1)
+			assert.Equal(t, tc.agent, msgCalls[0].Agent)
 		})
 	}
 }
@@ -130,25 +125,21 @@ func TestProcessDiscordInteraction(t *testing.T) {
 				Interaction:   &discordgo.Interaction{ID: "inter-1", Type: discordgo.InteractionApplicationCommand},
 				Agent:         tc.agent,
 			})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if tc.wantSubstr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantSubstr)) {
-				t.Errorf("err = %v, want substr %q", err, tc.wantSubstr)
+			require.Equal(t, tc.wantErr, err != nil, "err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantSubstr != "" {
+				assert.ErrorContains(t, err, tc.wantSubstr)
 			}
 			if tc.wantErr {
 				return
 			}
-			if len(disp.DiscordInteractionCalls()) != 1 {
-				t.Errorf("DiscordInteractionCalls() len = %d, want 1", len(disp.DiscordInteractionCalls()))
-			}
+			assert.Len(t, disp.DiscordInteractionCalls(), 1)
 			agentCalls := disp.DiscordInteractionAgentCalls()
 			if tc.agent != "" {
-				if len(agentCalls) != 1 || agentCalls[0] != tc.agent {
-					t.Errorf("DiscordInteractionAgentCalls() = %v, want [%q]", agentCalls, tc.agent)
+				if assert.Len(t, agentCalls, 1) {
+					assert.Equal(t, tc.agent, agentCalls[0])
 				}
-			} else if len(agentCalls) != 0 {
-				t.Errorf("DiscordInteractionAgentCalls() = %v, want empty", agentCalls)
+			} else {
+				assert.Empty(t, agentCalls, "DiscordInteractionAgentCalls()")
 			}
 		})
 	}
@@ -157,9 +148,7 @@ func TestProcessDiscordInteraction(t *testing.T) {
 func TestStartDiscordGatewayWithoutTokenIsNoop(t *testing.T) {
 	t.Parallel()
 	stop, err := startDiscordGateway(context.Background(), newTestRouter(Config{}, nil, nil), "")
-	if err != nil {
-		t.Fatalf("startDiscordGateway() err = %v", err)
-	}
+	require.NoError(t, err, "startDiscordGateway() err")
 	stop()
 }
 
@@ -177,9 +166,8 @@ func TestRouterServerConfig(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.srv.Config(); (got == nil) != tc.wantNil {
-				t.Errorf("Config() = %v, want nil %v", got, tc.wantNil)
-			}
+			got := tc.srv.Config()
+			assert.Equal(t, tc.wantNil, got == nil, "Config() = %v, want nil %v", got, tc.wantNil)
 		})
 	}
 }
@@ -200,12 +188,8 @@ func TestPublishJob(t *testing.T) {
 			t.Parallel()
 			srv := newTestRouter(Config{}, nil, nil, tc.bus)
 			err := srv.PublishJob(context.Background(), DiscordIngressArgs{MessageID: "m1", Message: &discordgo.Message{ID: "m1"}})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("PublishJob() err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := len(tc.bus.insertedDiscordJobs); got != tc.wantJobs {
-				t.Errorf("insertedDiscordJobs = %d, want %d", got, tc.wantJobs)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "PublishJob() err = %v, wantErr %v", err, tc.wantErr)
+			assert.Len(t, tc.bus.insertedDiscordJobs, tc.wantJobs)
 		})
 	}
 }

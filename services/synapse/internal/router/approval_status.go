@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -126,7 +128,7 @@ func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, st
 	qualifiedRepo := githubapi.QualifyRepo(s.currentConfig().GitHubOwner, repo)
 	sha = strings.TrimSpace(sha)
 	if qualifiedRepo == "" || sha == "" {
-		return fmt.Errorf("missing repo or sha for commit status")
+		return oops.In(errDomain).Errorf("missing repo or sha for commit status")
 	}
 	body, err := json.Marshal(struct {
 		State       string `json:"state"`
@@ -138,12 +140,12 @@ func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, st
 		Description: description,
 	})
 	if err != nil {
-		return fmt.Errorf("marshal commit status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "marshal commit status")
 	}
 	path := fmt.Sprintf("/repos/%s/statuses/%s", qualifiedRepo, sha)
 	req, err := s.newGitHubRequest(ctx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("create github status request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create github status request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := s.githubClient
@@ -152,7 +154,7 @@ func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, st
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("post github status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "post github status")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -160,7 +162,7 @@ func (s *RouterServer) postGitHubCommitStatus(ctx context.Context, repo, sha, st
 	}
 	slog.WarnContext(ctx, "[synapse] [approval] github commit status failed", "repo", qualifiedRepo, "sha", sha, "status", resp.StatusCode)
 	if githubapi.IsRetryable(resp) {
-		return fmt.Errorf("github commit status returned status %d", resp.StatusCode)
+		return oops.In(errDomain).Errorf("github commit status returned status %d", resp.StatusCode)
 	}
 	return nil
 }

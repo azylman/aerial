@@ -1,9 +1,11 @@
 package model
 
 import (
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPureHelpers_IsScheduleStale(t *testing.T) {
@@ -24,9 +26,7 @@ func TestPureHelpers_IsScheduleStale(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := IsScheduleStale(tc.scheduledAt, now, tc.maxOverdue)
-			if got != tc.wantStale {
-				t.Errorf("IsScheduleStale() = %v, want %v", got, tc.wantStale)
-			}
+			assert.Equal(t, tc.wantStale, got)
 		})
 	}
 }
@@ -48,9 +48,7 @@ func TestArmIdempotencyKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ArmIdempotencyKey(tc.scheduleType, tc.id, tc.dueAt); got != tc.want {
-				t.Errorf("ArmIdempotencyKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ArmIdempotencyKey(tc.scheduleType, tc.id, tc.dueAt))
 		})
 	}
 }
@@ -69,9 +67,7 @@ func TestCancelIdempotencyKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CancelIdempotencyKey(tc.id, tc.dueAt); got != tc.want {
-				t.Errorf("CancelIdempotencyKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, CancelIdempotencyKey(tc.id, tc.dueAt))
 		})
 	}
 }
@@ -123,9 +119,7 @@ func TestPureHelpers_BuildHeartbeatPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := BuildHeartbeatPrompt(tc.schedule)
 			for _, substr := range tc.wantContains {
-				if !strings.Contains(got, substr) {
-					t.Errorf("BuildHeartbeatPrompt() missing %q, got:\n%s", substr, got)
-				}
+				assert.Contains(t, got, substr)
 			}
 		})
 	}
@@ -153,12 +147,8 @@ func TestPureHelpers_NormalizeEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := NormalizeEffort(tc.input)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("NormalizeEffort(%q) error = %v, wantErr = %v", tc.input, err, tc.wantErr)
-			}
-			if got != tc.wantResult {
-				t.Errorf("NormalizeEffort(%q) = %q, want %q", tc.input, got, tc.wantResult)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "NormalizeEffort(%q) error = %v, wantErr = %v", tc.input, err, tc.wantErr)
+			assert.Equal(t, tc.wantResult, got, "NormalizeEffort(%q)", tc.input)
 		})
 	}
 }
@@ -214,13 +204,9 @@ func TestPureHelpers_ValidateEventWatchSpec(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			s, target, ev, err := ValidateEventWatchSpec(tc.source, tc.target, tc.eventType, tc.extraSources...)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ValidateEventWatchSpec() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ValidateEventWatchSpec() err = %v, wantErr = %v", err, tc.wantErr)
 			if !tc.wantErr {
-				if s != tc.wantSource || target != tc.wantTarget || ev != tc.wantEventType {
-					t.Errorf("got (%q, %q, %q), want (%q, %q, %q)", s, target, ev, tc.wantSource, tc.wantTarget, tc.wantEventType)
-				}
+				assert.Equal(t, []string{tc.wantSource, tc.wantTarget, tc.wantEventType}, []string{s, target, ev})
 			}
 		})
 	}
@@ -240,9 +226,7 @@ func TestPureHelpers_FormatEventTriggerPrompt(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FormatEventTriggerPrompt(tc.header, tc.prompt); got != tc.wantStr {
-				t.Fatalf("FormatEventTriggerPrompt() = %q, want %q", got, tc.wantStr)
-			}
+			require.Equal(t, tc.wantStr, FormatEventTriggerPrompt(tc.header, tc.prompt))
 		})
 	}
 }
@@ -269,9 +253,7 @@ func TestOrdinal(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := Ordinal(tc.num)
-			if got != tc.want {
-				t.Errorf("Ordinal(%d) = %q, want %q", tc.num, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "Ordinal(%d)", tc.num)
 		})
 	}
 }
@@ -313,9 +295,7 @@ func TestFormatCronDescription(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := FormatCronDescription(tc.cronExpr)
-			if got != tc.want {
-				t.Errorf("FormatCronDescription(%q) = %q, want %q", tc.cronExpr, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "FormatCronDescription(%q)", tc.cronExpr)
 		})
 	}
 }
@@ -330,39 +310,29 @@ type formatScheduleTestCase struct {
 
 func assertFormatCronSchedules(t *testing.T, tc formatScheduleTestCase, formattedCrons []CronScheduleWithDesc) {
 	t.Helper()
-	if len(formattedCrons) != tc.cronCount {
-		t.Fatalf("FormatCronSchedulesWithDesc got len=%d, want %d", len(formattedCrons), tc.cronCount)
-	}
+	require.Len(t, formattedCrons, tc.cronCount)
 	if tc.cronCount > 0 {
-		if formattedCrons[0].ChannelID != tc.wantChannelID || formattedCrons[0].TargetID != tc.wantChannelID {
-			t.Errorf("channel/target id mismatch: %v", formattedCrons[0])
-		}
-		if formattedCrons[0].TitlePrefix != "Daily Report" || formattedCrons[0].Prompt != "Check the build queue" {
-			t.Errorf("cron text altered: %v", formattedCrons[0])
-		}
-		if formattedCrons[0].CronDescription == "" {
-			t.Errorf("cron description missing")
-		}
+		assert.Equal(t, tc.wantChannelID, formattedCrons[0].ChannelID, "channel id mismatch")
+		assert.Equal(t, tc.wantChannelID, formattedCrons[0].TargetID, "target id mismatch")
+		assert.Equal(t, "Daily Report", formattedCrons[0].TitlePrefix, "cron text altered")
+		assert.Equal(t, "Check the build queue", formattedCrons[0].Prompt, "cron text altered")
+		assert.NotEmpty(t, formattedCrons[0].CronDescription, "cron description missing")
 	}
 }
 
 func assertFormatHeartbeatSchedules(t *testing.T, tc formatScheduleTestCase, formattedHBs []HeartbeatScheduleWithDesc) {
 	t.Helper()
-	if len(formattedHBs) != tc.hbCount {
-		t.Fatalf("FormatHeartbeatSchedulesWithDesc got len=%d, want %d", len(formattedHBs), tc.hbCount)
-	}
-	if tc.hbCount > 0 && formattedHBs[0].Prompt != "Heartbeat check flight status" {
-		t.Errorf("heartbeat text altered: %v", formattedHBs[0])
+	require.Len(t, formattedHBs, tc.hbCount)
+	if tc.hbCount > 0 {
+		assert.Equal(t, "Heartbeat check flight status", formattedHBs[0].Prompt, "heartbeat text altered")
 	}
 }
 
 func assertFormatOneShotSchedules(t *testing.T, tc formatScheduleTestCase, formattedOS []OneShotScheduleJSON) {
 	t.Helper()
-	if len(formattedOS) != tc.oneShotCount {
-		t.Fatalf("FormatOneShotSchedulesJSON got len=%d, want %d", len(formattedOS), tc.oneShotCount)
-	}
-	if tc.oneShotCount > 0 && formattedOS[0].Prompt != "Remind about laundry" {
-		t.Errorf("oneshot text altered: %v", formattedOS[0])
+	require.Len(t, formattedOS, tc.oneShotCount)
+	if tc.oneShotCount > 0 {
+		assert.Equal(t, "Remind about laundry", formattedOS[0].Prompt, "oneshot text altered")
 	}
 }
 

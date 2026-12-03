@@ -6,6 +6,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	dto "github.com/prometheus/client_model/go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/haro/internal/model"
 )
@@ -29,18 +31,14 @@ func TestRegisterHaroCollector(t *testing.T) {
 				RegisterHaroCollector(tc.collector)
 				return false
 			}()
-			if didPanic != tc.wantPanics {
-				t.Errorf("RegisterHaroCollector() panicked = %v, want %v", didPanic, tc.wantPanics)
-			}
+			assert.Equal(t, tc.wantPanics, didPanic)
 		})
 	}
 }
 
 func TestSeededSeries(t *testing.T) {
 	mfs, err := prometheus.DefaultGatherer.Gather()
-	if err != nil {
-		t.Fatalf("Gather() err = %v", err)
-	}
+	require.NoError(t, err, "Gather()")
 	families := make(map[string]*dto.MetricFamily, len(mfs))
 	for _, mf := range mfs {
 		families[mf.GetName()] = mf
@@ -78,9 +76,7 @@ func TestSeededSeries(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			mf, ok := families[tc.familyName]
-			if !ok {
-				t.Fatalf("family %s not gathered (init seeding missing?)", tc.familyName)
-			}
+			require.True(t, ok, "family %s not gathered (init seeding missing?)", tc.familyName)
 			found := false
 			for _, m := range mf.GetMetric() {
 				if len(m.GetLabel()) != len(tc.labels) {
@@ -98,9 +94,7 @@ func TestSeededSeries(t *testing.T) {
 					break
 				}
 			}
-			if !found {
-				t.Errorf("%s%v not seeded", tc.familyName, tc.labels)
-			}
+			assert.True(t, found, "%s%v not seeded", tc.familyName, tc.labels)
 		})
 	}
 }
@@ -117,9 +111,7 @@ func TestRecordScheduleRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			before := testutil.ToFloat64(ScheduleRunsTotal.WithLabelValues(tc.scheduleType, tc.status))
 			RecordScheduleRun(tc.scheduleType, tc.status)
-			if got := testutil.ToFloat64(ScheduleRunsTotal.WithLabelValues(tc.scheduleType, tc.status)); got != before+1 {
-				t.Errorf("ScheduleRunsTotal(%q, %q) = %v, want %v", tc.scheduleType, tc.status, got, before+1)
-			}
+			assert.Equal(t, before+1, testutil.ToFloat64(ScheduleRunsTotal.WithLabelValues(tc.scheduleType, tc.status)), "ScheduleRunsTotal(%q, %q)", tc.scheduleType, tc.status)
 		})
 	}
 }
@@ -135,24 +127,14 @@ func TestRecordScheduleDispatchDuration(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			hist, ok := ScheduleDispatchDurationSeconds.WithLabelValues(tc.scheduleType).(prometheus.Histogram)
-			if !ok {
-				t.Fatalf("ScheduleDispatchDurationSeconds(%q) is not a prometheus.Histogram", tc.scheduleType)
-			}
+			require.True(t, ok, "ScheduleDispatchDurationSeconds(%q) is not a prometheus.Histogram", tc.scheduleType)
 			var before dto.Metric
-			if err := hist.Write(&before); err != nil {
-				t.Fatalf("hist.Write() err = %v", err)
-			}
+			require.NoError(t, hist.Write(&before), "hist.Write()")
 			RecordScheduleDispatchDuration(tc.scheduleType, tc.observation)
 			var after dto.Metric
-			if err := hist.Write(&after); err != nil {
-				t.Fatalf("hist.Write() err = %v", err)
-			}
-			if got, want := after.GetHistogram().GetSampleCount(), before.GetHistogram().GetSampleCount()+1; got != want {
-				t.Errorf("sample count = %v, want %v (one observation must be recorded)", got, want)
-			}
-			if got, want := after.GetHistogram().GetSampleSum(), before.GetHistogram().GetSampleSum()+tc.observation; got < want-1e-9 || got > want+1e-9 {
-				t.Errorf("sample sum = %v, want %v (observation value must be recorded)", got, want)
-			}
+			require.NoError(t, hist.Write(&after), "hist.Write()")
+			assert.Equal(t, before.GetHistogram().GetSampleCount()+1, after.GetHistogram().GetSampleCount(), "one observation must be recorded")
+			assert.InDelta(t, before.GetHistogram().GetSampleSum()+tc.observation, after.GetHistogram().GetSampleSum(), 1e-9, "observation value must be recorded")
 		})
 	}
 }

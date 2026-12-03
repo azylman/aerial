@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -89,10 +92,8 @@ func drainTestDeps(t *testing.T, specs []drainDepSpec) []deploymentInfo {
 func runDecideDrainCase(t *testing.T, tc decideDrainCase) {
 	t.Helper()
 	gotConfirmations, gotDrain := decideDrain(tc.selfName, tc.want, drainTestDeps(t, tc.deps), tc.prior)
-	if gotConfirmations != tc.wantConfirmations || gotDrain != tc.wantDrain {
-		t.Errorf("decideDrain() = (%d, %v), want (%d, %v)",
-			gotConfirmations, gotDrain, tc.wantConfirmations, tc.wantDrain)
-	}
+	assert.Equal(t, tc.wantConfirmations, gotConfirmations, "decideDrain() confirmations")
+	assert.Equal(t, tc.wantDrain, gotDrain, "decideDrain() drain")
 }
 
 func drainTestTime(t *testing.T, raw string) time.Time {
@@ -101,9 +102,7 @@ func drainTestTime(t *testing.T, raw string) time.Time {
 		return time.Time{}
 	}
 	ts, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		t.Fatalf("bad test timestamp %q: %v", raw, err)
-	}
+	require.NoError(t, err, "bad test timestamp %q", raw)
 	return ts
 }
 
@@ -178,9 +177,7 @@ func TestDrainSelfName_Suite(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := drainSelfName(tc.hostname); got != tc.want {
-				t.Errorf("drainSelfName(%q) = %q, want %q", tc.hostname, got, tc.want)
-			}
+			assert.Equal(t, tc.want, drainSelfName(tc.hostname), "drainSelfName(%q)", tc.hostname)
 		})
 	}
 }
@@ -199,9 +196,7 @@ func TestDrainServiceNames_Suite(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := strings.Join(drainServiceNames(tc.agentName), ","); got != tc.want {
-				t.Errorf("drainServiceNames(%q) = %q, want %q", tc.agentName, got, tc.want)
-			}
+			assert.Equal(t, tc.want, strings.Join(drainServiceNames(tc.agentName), ","), "drainServiceNames(%q)", tc.agentName)
 		})
 	}
 }
@@ -226,8 +221,7 @@ func runDrainStepCase(t *testing.T, tc drainStepCase) {
 	t.Helper()
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/deployments" {
-			t.Errorf("unexpected poll path %q", r.URL.Path)
+		if !assert.Equal(t, "/deployments", r.URL.Path, "unexpected poll path") {
 			http.NotFound(w, r)
 			return
 		}
@@ -251,13 +245,9 @@ func runDrainStepCase(t *testing.T, tc drainStepCase) {
 	for range tc.steps {
 		state.step(context.Background(), srv.URL, 5*time.Second, targets)
 	}
-	if state.latched != tc.wantLatched {
-		t.Errorf("latched = %v, want %v (confirmations=%d self=%q)", state.latched, tc.wantLatched, state.confirmations, state.selfName)
-	}
+	assert.Equal(t, tc.wantLatched, state.latched, "latched (confirmations=%d self=%q)", state.confirmations, state.selfName)
 	for i, fake := range fakes {
-		if got := int(fake.calls.Load()); got != tc.wantDrains {
-			t.Errorf("target %d BeginDrain calls = %d, want %d", i, got, tc.wantDrains)
-		}
+		assert.Equal(t, tc.wantDrains, int(fake.calls.Load()), "target %d BeginDrain calls", i)
 	}
 }
 
@@ -310,25 +300,17 @@ func runParseDrainCase(t *testing.T, tc parseDrainCase) {
 	t.Helper()
 	deps, err := parseDrainDeployments([]byte(tc.body))
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected decode error, got %+v", deps)
-		}
+		require.Error(t, err, "expected decode error, got %+v", deps)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected decode error: %v", err)
-	}
+	require.NoError(t, err, "unexpected decode error")
 	var ids, labels []string
 	for _, d := range deps {
 		ids = append(ids, d.ID)
 		labels = append(labels, d.HostLabel)
 	}
-	if got := strings.Join(ids, ","); got != tc.wantIDs {
-		t.Errorf("deployment ids = %q, want %q", got, tc.wantIDs)
-	}
-	if got := strings.Join(labels, ","); got != tc.wantLabels {
-		t.Errorf("deployment host labels = %q, want %q", got, tc.wantLabels)
-	}
+	assert.Equal(t, tc.wantIDs, strings.Join(ids, ","), "deployment ids")
+	assert.Equal(t, tc.wantLabels, strings.Join(labels, ","), "deployment host labels")
 }
 
 func TestParseDrainDeployments_Suite(t *testing.T) {
@@ -376,17 +358,11 @@ func runFetchDrainCase(t *testing.T, tc fetchDrainCase) {
 	target := srv.URL
 	deps, err := fetchDrainDeployments(context.Background(), target, 5*time.Second)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected fetch error, got %+v", deps)
-		}
+		require.Error(t, err, "expected fetch error, got %+v", deps)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected fetch error: %v", err)
-	}
-	if len(deps) != tc.wantCount {
-		t.Errorf("deployment count = %d, want %d", len(deps), tc.wantCount)
-	}
+	require.NoError(t, err, "unexpected fetch error")
+	assert.Len(t, deps, tc.wantCount, "deployment count")
 }
 
 func TestFetchDrainDeployments_Suite(t *testing.T) {
@@ -424,17 +400,14 @@ func TestDrainPollState_Step_Guards(t *testing.T) {
 	t.Parallel()
 	empty := newDrainPollState(drainTestSelf, drainTestFullAlpha)
 	empty.step(context.Background(), "   ", time.Second, nil)
-	if empty.confirmations != 0 || empty.latched {
-		t.Errorf("empty admin URL must be a no-op, got %+v", empty)
-	}
+	assert.Zero(t, empty.confirmations, "empty admin URL must be a no-op, got %+v", empty)
+	assert.False(t, empty.latched, "empty admin URL must be a no-op, got %+v", empty)
 
 	latched := newDrainPollState(drainTestSelf, drainTestFullAlpha)
 	latched.latched = true
 	fake := newSignalDrainTarget()
 	latched.step(context.Background(), "http://127.0.0.1:1", time.Second, []drainTarget{fake})
-	if fake.calls.Load() != 0 {
-		t.Errorf("latched state must not poll or drain, got %d calls", fake.calls.Load())
-	}
+	assert.Zero(t, fake.calls.Load(), "latched state must not poll or drain")
 }
 
 type drainPollerRunCase struct {
@@ -466,11 +439,9 @@ func runDrainPollerRunCase(t *testing.T, tc drainPollerRunCase) {
 	select {
 	case <-fake.done:
 	case <-time.After(5 * time.Second):
-		t.Fatalf("poller did not latch drain")
+		require.FailNow(t, "poller did not latch drain")
 	}
-	if got := fake.calls.Load(); got < 1 {
-		t.Errorf("expected at least one BeginDrain call, got %d", got)
-	}
+	assert.GreaterOrEqual(t, fake.calls.Load(), int32(1), "expected at least one BeginDrain call")
 }
 
 func TestStartDrainPoller_Run_Suite(t *testing.T) {

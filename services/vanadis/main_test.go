@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
 )
@@ -43,9 +45,7 @@ func TestMainEntrypoint(t *testing.T) {
 				return config.Config{Port: "0"}, nil
 			}
 			runAppFn = func(context.Context, config.Config) error { return tc.runErr }
-			if got := run(); got != tc.wantCode {
-				t.Fatalf("run() = %d, want %d (err %v)", got, tc.wantCode, tc.runErr)
-			}
+			require.Equal(t, tc.wantCode, run(), "run() exit code (err %v)", tc.runErr)
 		})
 	}
 }
@@ -65,7 +65,5 @@ func TestMainForwardsRunExit(t *testing.T) {
 	got := -1
 	exitFn = func(code int) { got = code }
 	main()
-	if got != 1 {
-		t.Fatalf("exit code = %d, want 1", got)
-	}
+	require.Equal(t, 1, got, "exit code")
 }
