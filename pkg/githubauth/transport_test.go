@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -126,9 +128,7 @@ func TestTransportRoundTrip(t *testing.T) {
 			t.Parallel()
 			api, apiSeen, blobSeen := newTransportServers(t, tc.upstreamStatus, tc.upstreamRemain)
 			apiURL, err := url.Parse(api.URL)
-			if err != nil {
-				t.Fatalf("url.Parse: %v", err)
-			}
+			require.NoError(t, err, "url.Parse")
 			apiHost := strings.NewReplacer("{apiurl}", api.URL, "{apihost}", apiURL.Host).Replace(tc.apiHost)
 
 			src := &fakeSource{value: tc.srcValue, source: tc.srcSource}
@@ -141,31 +141,21 @@ func TestTransportRoundTrip(t *testing.T) {
 			t.Cleanup(tr.CloseIdleConnections)
 
 			req, err := http.NewRequest(http.MethodGet, strings.Replace(tc.target, "{api}", api.URL, 1), http.NoBody)
-			if err != nil {
-				t.Fatalf("NewRequest: %v", err)
-			}
+			require.NoError(t, err, "NewRequest")
 			resp, err := client.Do(req)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("Do() error = %v, wantErr %v", err, tc.wantErr)
-			}
-			if err == nil {
+			if tc.wantErr {
+				require.Error(t, err, "Do()")
+			} else {
+				require.NoError(t, err, "Do()")
 				resp.Body.Close()
-				if resp.StatusCode != tc.wantStatus {
-					t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
-				}
+				require.Equal(t, tc.wantStatus, resp.StatusCode, "status")
 			}
-			if got := apiSeen.get(); !slices.Equal(got, tc.wantAPIAuth) {
-				t.Fatalf("api Authorization = %q, want %q", got, tc.wantAPIAuth)
-			}
-			if got := blobSeen.get(); !slices.Equal(got, tc.wantBlobAuth) {
-				t.Fatalf("blob Authorization = %q, want %q", got, tc.wantBlobAuth)
-			}
+			require.Equal(t, tc.wantAPIAuth, apiSeen.get(), "api Authorization")
+			require.Equal(t, tc.wantBlobAuth, blobSeen.get(), "blob Authorization")
 			src.mu.Lock()
 			gotInvalidated := slices.Clone(src.invalidated)
 			src.mu.Unlock()
-			if !slices.Equal(gotInvalidated, tc.wantInvalidated) {
-				t.Fatalf("invalidated = %q, want %q", gotInvalidated, tc.wantInvalidated)
-			}
+			require.Equal(t, tc.wantInvalidated, gotInvalidated, "invalidated")
 			metrics.mu.Lock()
 			defer metrics.mu.Unlock()
 			assertCounts(t, "requests", metrics.requests, tc.wantRequests)
@@ -240,9 +230,7 @@ func TestIsRateLimited(t *testing.T) {
 					resp.Header.Set(k, v)
 				}
 			}
-			if got := IsRateLimited(resp); got != tc.want {
-				t.Fatalf("IsRateLimited() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, IsRateLimited(resp), "IsRateLimited()")
 		})
 	}
 }
@@ -277,9 +265,7 @@ func TestRateLimitDelay(t *testing.T) {
 					resp.Header.Set(k, v)
 				}
 			}
-			if got := RateLimitDelay(resp, baseNow); got != tc.want {
-				t.Fatalf("RateLimitDelay() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, RateLimitDelay(resp, baseNow), "RateLimitDelay()")
 		})
 	}
 }
@@ -315,9 +301,7 @@ func TestRateLimitResetAt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.nilTrip {
-				if got := RateLimitResetAt(nil); !got.IsZero() {
-					t.Fatalf("RateLimitResetAt(nil) = %v, want zero", got)
-				}
+				require.True(t, RateLimitResetAt(nil).IsZero(), "RateLimitResetAt(nil) want zero")
 				return
 			}
 			tr := &Transport{}
@@ -330,13 +314,9 @@ func TestRateLimitResetAt(t *testing.T) {
 			}
 			got := RateLimitResetAt(rt)
 			if tc.wantActive {
-				if got.Unix() != tc.setReset {
-					t.Fatalf("RateLimitResetAt() = %v, want %v", got.Unix(), tc.setReset)
-				}
+				require.Equal(t, tc.setReset, got.Unix(), "RateLimitResetAt()")
 			} else {
-				if !got.IsZero() {
-					t.Fatalf("RateLimitResetAt() = %v, want zero", got)
-				}
+				require.True(t, got.IsZero(), "RateLimitResetAt() = %v, want zero", got)
 			}
 		})
 	}
@@ -346,50 +326,32 @@ func TestTransportRateLimitState(t *testing.T) {
 	t.Parallel()
 	api := newAPIServer(t, 200, "5000")
 	apiURL, err := url.Parse(api.URL)
-	if err != nil {
-		t.Fatalf("url.Parse: %v", err)
-	}
+	require.NoError(t, err, "url.Parse")
 	tr := NewTransport(nil, &fakeSource{value: "tok", source: "app"}, apiURL.Host)
 	tr.rateLimitResetUnix.Store(time.Now().Add(time.Minute).Unix())
-	if tr.RateLimitResetAt().IsZero() {
-		t.Fatal("expected active rate limit")
-	}
+	require.False(t, tr.RateLimitResetAt().IsZero(), "expected active rate limit")
 	client := &http.Client{Transport: tr}
 	req, err := http.NewRequest(http.MethodGet, api.URL+"/repos/o/r", http.NoBody)
-	if err != nil {
-		t.Fatalf("http.NewRequest: %v", err)
-	}
+	require.NoError(t, err, "http.NewRequest")
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	require.NoError(t, err, "Do")
 	resp.Body.Close()
-	if !tr.RateLimitResetAt().IsZero() {
-		t.Fatalf("RateLimitResetAt() = %v, want cleared to zero", tr.RateLimitResetAt())
-	}
+	require.True(t, tr.RateLimitResetAt().IsZero(), "RateLimitResetAt() = %v, want cleared to zero", tr.RateLimitResetAt())
 }
 
 func TestRateLimitResetAtWithTracing(t *testing.T) {
 	t.Parallel()
 	api := newAPIServer(t, http.StatusTooManyRequests, "")
 	apiURL, err := url.Parse(api.URL)
-	if err != nil {
-		t.Fatalf("url.Parse: %v", err)
-	}
+	require.NoError(t, err, "url.Parse")
 	tr := NewTransport(nil, &fakeSource{value: "tok", source: "app"}, apiURL.Host)
 	client := tracing.Client(&http.Client{Transport: tr})
 
 	req, err := http.NewRequest(http.MethodGet, api.URL+"/repos/o/r", http.NoBody)
-	if err != nil {
-		t.Fatalf("http.NewRequest: %v", err)
-	}
+	require.NoError(t, err, "http.NewRequest")
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	require.NoError(t, err, "Do")
 	resp.Body.Close()
 
-	if resetAt := RateLimitResetAt(client.Transport); resetAt.IsZero() {
-		t.Fatal("expected non-zero rate-limit reset time through tracing-wrapped transport")
-	}
+	require.False(t, RateLimitResetAt(client.Transport).IsZero(), "expected non-zero rate-limit reset time through tracing-wrapped transport")
 }

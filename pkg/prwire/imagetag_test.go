@@ -1,6 +1,10 @@
 package prwire
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestExtractImageWorkloadName(t *testing.T) {
 	t.Parallel()
@@ -20,9 +24,7 @@ func TestExtractImageWorkloadName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExtractImageWorkloadName(tc.imageRef); got != tc.want {
-				t.Errorf("ExtractImageWorkloadName(%q) = %q, want %q", tc.imageRef, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ExtractImageWorkloadName(tc.imageRef), "ExtractImageWorkloadName(%q)", tc.imageRef)
 		})
 	}
 }
@@ -57,9 +59,9 @@ func TestResolveImageTag(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tagKey, image, workload := ResolveImageTag(tc.repo, tc.imageRef)
-			if tagKey != tc.wantTagKey || image != tc.wantImage || workload != tc.wantWorkload {
-				t.Errorf("ResolveImageTag(%q, %q) = (%q, %q, %q), want (%q, %q, %q)", tc.repo, tc.imageRef, tagKey, image, workload, tc.wantTagKey, tc.wantImage, tc.wantWorkload)
-			}
+			assert.Equal(t, tc.wantTagKey, tagKey, "ResolveImageTag(%q, %q) tag key", tc.repo, tc.imageRef)
+			assert.Equal(t, tc.wantImage, image, "ResolveImageTag(%q, %q) image", tc.repo, tc.imageRef)
+			assert.Equal(t, tc.wantWorkload, workload, "ResolveImageTag(%q, %q) workload", tc.repo, tc.imageRef)
 		})
 	}
 }

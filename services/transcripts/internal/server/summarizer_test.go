@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/transcriptwire"
 	"github.com/azylman/aerial/services/transcripts/internal/config"
@@ -69,27 +72,24 @@ func seedSummarizerSession(t *testing.T, st *store.Store, session, thread string
 		FileMtime: epoch, BaseStep: first, FirstStep: first, LastStep: last,
 		Final: final, Steps: steps,
 	}
-	if _, err := st.ApplyBatch(context.Background(), batch); err != nil {
-		t.Fatalf("seed ApplyBatch: %v", err)
-	}
+	_, err := st.ApplyBatch(context.Background(), batch)
+	require.NoError(t, err, "seed ApplyBatch")
 }
 
 func presetSummaryWatermark(t *testing.T, db *sql.DB, session string, watermark int, summary string) {
 	t.Helper()
-	if _, err := db.ExecContext(context.Background(),
+	_, err := db.ExecContext(context.Background(),
 		`UPDATE session_summaries SET summary_step_watermark = $1, summary = $2 WHERE agent = 'aerial' AND session_id = $3`,
-		watermark, summary, session); err != nil {
-		t.Fatalf("preset watermark: %v", err)
-	}
+		watermark, summary, session)
+	require.NoError(t, err, "preset watermark")
 }
 
 func readSummaryRow(t *testing.T, db *sql.DB, session string) (summary string, watermark int, settled bool) {
 	t.Helper()
-	if err := db.QueryRowContext(context.Background(),
+	err := db.QueryRowContext(context.Background(),
 		`SELECT summary, summary_step_watermark, is_settled FROM session_summaries WHERE agent = 'aerial' AND session_id = $1`,
-		session).Scan(&summary, &watermark, &settled); err != nil {
-		t.Fatalf("read summary row: %v", err)
-	}
+		session).Scan(&summary, &watermark, &settled)
+	require.NoError(t, err, "read summary row")
 	return summary, watermark, settled
 }
 
@@ -123,11 +123,9 @@ func TestBuildSummaryPrompt(t *testing.T) {
 				steps = append(steps, store.StepResult{SessionID: tc.session, StepIndex: tc.stepIndex, StepType: tc.stepType, ToolName: tc.toolName, Content: tc.content})
 			}
 			got := buildSummaryPrompt(tc.session, tc.priorSummary, steps)
-			if !strings.Contains(got, tc.wantFrag) {
-				t.Errorf("buildSummaryPrompt() missing %q in:\n%s", tc.wantFrag, got)
-			}
-			if tc.wantAbsent != "" && strings.Contains(got, tc.wantAbsent) {
-				t.Errorf("buildSummaryPrompt() should clip content but kept full %d chars", len(tc.wantAbsent))
+			assert.Contains(t, got, tc.wantFrag, "buildSummaryPrompt()")
+			if tc.wantAbsent != "" {
+				assert.NotContains(t, got, tc.wantAbsent, "buildSummaryPrompt() should clip content but kept full %d chars", len(tc.wantAbsent))
 			}
 		})
 	}
@@ -166,17 +164,15 @@ func seedSummarizerEligibilityCase(t *testing.T, tc summarizerEligibilityCase) (
 	}
 	if tc.recentMtime {
 		testNow := time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC)
-		if _, err := db.ExecContext(context.Background(),
+		_, err := db.ExecContext(context.Background(),
 			`UPDATE session_summaries SET last_mtime = $1 WHERE agent = 'aerial' AND session_id = 'sess-1'`,
-			testNow.Add(-5*time.Minute)); err != nil {
-			t.Fatalf("preset recent mtime: %v", err)
-		}
+			testNow.Add(-5*time.Minute))
+		require.NoError(t, err, "preset recent mtime")
 	}
 	if tc.deleteSteps {
-		if _, err := db.ExecContext(context.Background(),
-			`DELETE FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-1'`); err != nil {
-			t.Fatalf("delete steps: %v", err)
-		}
+		_, err := db.ExecContext(context.Background(),
+			`DELETE FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-1'`)
+		require.NoError(t, err, "delete steps")
 	}
 	return st, db
 }
@@ -195,44 +191,32 @@ func runSummarizerEligibility(t *testing.T, st *store.Store, tc summarizerEligib
 
 func assertSummarizerEligibility(t *testing.T, db *sql.DB, tc summarizerEligibilityCase, got int, err error, llm *fakeSummaryLLM, embedder *fakeSummaryEmbedder) {
 	t.Helper()
-	if err != nil {
-		t.Fatalf("RunOnce() err = %v, want nil", err)
-	}
-	if got != tc.wantSummarized {
-		t.Errorf("RunOnce() = %d, want %d", got, tc.wantSummarized)
-	}
+	require.NoError(t, err, "RunOnce()")
+	assert.Equal(t, tc.wantSummarized, got, "RunOnce()")
 	wantCalls := 0
 	if tc.wantSummarized > 0 {
 		wantCalls = 1
 	}
-	if llm.calls != wantCalls {
-		t.Errorf("llm calls = %d, want %d", llm.calls, wantCalls)
-	}
-	if embedder.calls != wantCalls {
-		t.Errorf("embedder calls = %d, want %d", embedder.calls, wantCalls)
-	}
-	if tc.wantPromptFrag != "" && !strings.Contains(llm.lastPrompt, tc.wantPromptFrag) {
-		t.Errorf("llm prompt missing %q, got:\n%s", tc.wantPromptFrag, llm.lastPrompt)
+	assert.Equal(t, wantCalls, llm.calls, "llm calls")
+	assert.Equal(t, wantCalls, embedder.calls, "embedder calls")
+	if tc.wantPromptFrag != "" {
+		assert.Contains(t, llm.lastPrompt, tc.wantPromptFrag, "llm prompt")
 	}
 	if tc.wantWatermark == -2 {
 		return
 	}
 	summary, watermark, settled := readSummaryRow(t, db, "sess-1")
-	if watermark != tc.wantWatermark {
-		t.Errorf("watermark = %d, want %d", watermark, tc.wantWatermark)
-	}
+	assert.Equal(t, tc.wantWatermark, watermark, "watermark")
 	wantSummary := ""
 	if tc.wantSummarized == 1 {
 		wantSummary = "fresh summary"
 	} else if tc.presetSummary != "" {
 		wantSummary = tc.presetSummary
 	}
-	if wantSummary != "" && !strings.Contains(summary, wantSummary) {
-		t.Errorf("summary = %q, want fragment %q", summary, wantSummary)
+	if wantSummary != "" {
+		assert.Contains(t, summary, wantSummary, "summary")
 	}
-	if settled {
-		t.Errorf("is_settled = true, summarizer must never settle on success or failure")
-	}
+	assert.False(t, settled, "is_settled = true, summarizer must never settle on success or failure")
 }
 
 type summarizerFailureCase struct {
@@ -356,11 +340,10 @@ func runSummarizerFailure(t *testing.T, tc summarizerFailureCase) {
 	st, db := newTestStoreWithDB(t, "aerial")
 	seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 2, false)
 	if tc.failStore {
-		if _, err := db.ExecContext(context.Background(),
+		_, err := db.ExecContext(context.Background(),
 			`CREATE FUNCTION abort_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no summary'; END $$;
-			 CREATE TRIGGER abort_summary_update BEFORE UPDATE ON session_summaries FOR EACH ROW WHEN (NEW.session_id = 'sess-1') EXECUTE FUNCTION abort_write();`); err != nil {
-			t.Fatalf("create trigger: %v", err)
-		}
+			 CREATE TRIGGER abort_summary_update BEFORE UPDATE ON session_summaries FOR EACH ROW WHEN (NEW.session_id = 'sess-1') EXECUTE FUNCTION abort_write();`)
+		require.NoError(t, err, "create trigger")
 	}
 	llm := &fakeSummaryLLM{response: "fresh summary"}
 	if tc.llmErr {
@@ -388,25 +371,13 @@ func runSummarizerFailure(t *testing.T, tc summarizerFailureCase) {
 		}
 	}
 	got, err := sum.RunOnce(context.Background())
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("RunOnce() err = %v, wantErr = %v", err, tc.wantErr)
-	}
-	if got != 0 {
-		t.Errorf("RunOnce() = %d, want 0", got)
-	}
-	if llm.calls != tc.wantLLMCalls {
-		t.Errorf("llm calls = %d, want %d", llm.calls, tc.wantLLMCalls)
-	}
-	if embedder.calls != tc.wantEmbedCalls {
-		t.Errorf("embedder calls = %d, want %d", embedder.calls, tc.wantEmbedCalls)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "RunOnce()")
+	assert.Equal(t, 0, got, "RunOnce()")
+	assert.Equal(t, tc.wantLLMCalls, llm.calls, "llm calls")
+	assert.Equal(t, tc.wantEmbedCalls, embedder.calls, "embedder calls")
 	_, watermark, settled := readSummaryRow(t, db, "sess-1")
-	if watermark != -1 {
-		t.Errorf("watermark = %d, want -1", watermark)
-	}
-	if settled {
-		t.Errorf("is_settled = true, summarizer must never settle on success or failure")
-	}
+	assert.Equal(t, -1, watermark, "watermark")
+	assert.False(t, settled, "is_settled = true, summarizer must never settle on success or failure")
 }
 
 func TestSummarizerRunOnce_LocksAndFailures(t *testing.T) {
@@ -468,12 +439,8 @@ func TestSummarizerRunOnceDisabled(t *testing.T) {
 			}
 			sum := NewSummarizer(st, &fakeSummaryLLM{response: "x"}, &fakeSummaryEmbedder{}, config.SummarizerConfig{})
 			got, err := sum.RunOnce(context.Background())
-			if err != nil {
-				t.Fatalf("RunOnce() err = %v", err)
-			}
-			if got != 0 {
-				t.Errorf("RunOnce() = %d, want 0 while disabled", got)
-			}
+			require.NoError(t, err, "RunOnce()")
+			assert.Equal(t, 0, got, "RunOnce()")
 		})
 	}
 }
@@ -504,9 +471,7 @@ func TestSummarizerRunOnceNilDeps(t *testing.T) {
 				s = nil
 			}
 			if tc.closedDB {
-				if err := db.Close(); err != nil {
-					t.Fatalf("close: %v", err)
-				}
+				require.NoError(t, db.Close(), "close")
 			}
 			if tc.emptyStack {
 				s = store.NewStore(db, "")
@@ -520,9 +485,8 @@ func TestSummarizerRunOnceNilDeps(t *testing.T) {
 				embedder = nil
 			}
 			sum := NewSummarizer(s, llm, embedder, config.SummarizerConfig{Enabled: true})
-			if _, err := sum.RunOnce(context.Background()); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
-				t.Errorf("RunOnce() err = %v, want substring %q", err, tc.wantSub)
-			}
+			_, err := sum.RunOnce(context.Background())
+			assert.ErrorContains(t, err, tc.wantSub, "RunOnce()")
 		})
 	}
 }
@@ -575,18 +539,12 @@ func TestLLMClientComplete(t *testing.T) {
 				client = (*eriwire.InternalLLMClient)(nil)
 			}
 			got, err := client.Complete(context.Background(), tc.prompt)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("Complete() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "Complete()")
 			if tc.wantErr {
 				return
 			}
-			if !strings.Contains(got, tc.wantFrag) {
-				t.Errorf("Complete() = %q, want fragment %q", got, tc.wantFrag)
-			}
-			if gotEffort != eriwire.EffortLow {
-				t.Errorf("effort = %q, want %q", gotEffort, eriwire.EffortLow)
-			}
+			assert.Contains(t, got, tc.wantFrag, "Complete()")
+			assert.Equal(t, eriwire.EffortLow, gotEffort, "effort")
 		})
 	}
 }
@@ -628,15 +586,11 @@ func TestEmbedderGenerate(t *testing.T) {
 				embedder = &httpEmbedder{}
 			}
 			got, err := embedder.GenerateEmbedding(context.Background(), tc.text)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GenerateEmbedding() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "GenerateEmbedding()")
 			if tc.wantErr {
 				return
 			}
-			if len(got) != tc.wantLen {
-				t.Errorf("GenerateEmbedding() len = %d, want %d", len(got), tc.wantLen)
-			}
+			assert.Len(t, got, tc.wantLen, "GenerateEmbedding() len")
 		})
 	}
 }
@@ -653,9 +607,8 @@ func TestSummarizerMultiAgentSweep(t *testing.T) {
 	batchAlpha := testBatch("sess-alpha", epoch, 0, 2, false, false)
 	batchAlpha.Agent = "agent-alpha"
 	batchAlpha.Stack = "agent-alpha"
-	if _, err := st.ApplyBatch(context.Background(), batchAlpha); err != nil {
-		t.Fatalf("seed agent-alpha batch: %v", err)
-	}
+	_, err := st.ApplyBatch(context.Background(), batchAlpha)
+	require.NoError(t, err, "seed agent-alpha batch")
 
 	llm := &fakeSummaryLLM{response: "multi-agent summary"}
 	embedder := &fakeSummaryEmbedder{vector: []float32{0.5}}
@@ -664,32 +617,23 @@ func TestSummarizerMultiAgentSweep(t *testing.T) {
 	sum.now = func() time.Time { return testNow }
 
 	done, err := sum.RunOnce(context.Background())
-	if err != nil {
-		t.Fatalf("RunOnce() err = %v", err)
-	}
-	if done != 2 {
-		t.Errorf("RunOnce() summarized %d, want 2", done)
-	}
+	require.NoError(t, err, "RunOnce()")
+	assert.Equal(t, 2, done, "RunOnce() summarized %d", done)
 
 	// Verify aerial summary
 	sumAerial, markAerial, settled := readSummaryRow(t, db, "sess-aerial")
-	if settled {
-		t.Errorf("unexpected settled")
-	}
-	if markAerial != 2 || sumAerial != "multi-agent summary" {
-		t.Errorf("aerial session: watermark = %d, summary = %q", markAerial, sumAerial)
-	}
+	assert.False(t, settled, "unexpected settled")
+	assert.Equal(t, 2, markAerial, "aerial session watermark")
+	assert.Equal(t, "multi-agent summary", sumAerial, "aerial session summary")
 
 	// Verify agent-alpha summary
 	var sumAlpha string
 	var markAlpha int
-	if err := db.QueryRowContext(context.Background(),
-		`SELECT summary, summary_step_watermark FROM session_summaries WHERE agent = 'agent-alpha' AND session_id = 'sess-alpha'`).Scan(&sumAlpha, &markAlpha); err != nil {
-		t.Fatalf("read agent-alpha summary: %v", err)
-	}
-	if markAlpha != 2 || sumAlpha != "multi-agent summary" {
-		t.Errorf("agent-alpha session: watermark = %d, summary = %q", markAlpha, sumAlpha)
-	}
+	err = db.QueryRowContext(context.Background(),
+		`SELECT summary, summary_step_watermark FROM session_summaries WHERE agent = 'agent-alpha' AND session_id = 'sess-alpha'`).Scan(&sumAlpha, &markAlpha)
+	require.NoError(t, err, "read agent-alpha summary")
+	assert.Equal(t, 2, markAlpha, "agent-alpha session watermark")
+	assert.Equal(t, "multi-agent summary", sumAlpha, "agent-alpha session summary")
 }
 
 func TestHTTPLLMClientIdempotencyKeyHeader(t *testing.T) {
@@ -716,12 +660,9 @@ func TestHTTPLLMClientIdempotencyKeyHeader(t *testing.T) {
 			if tc.key != "" {
 				ctx = withLLMKey(ctx, tc.key)
 			}
-			if _, err := NewLLMClient(srv.URL, nil).Complete(ctx, "p"); err != nil {
-				t.Fatal(err)
-			}
-			if got != tc.want {
-				t.Errorf("Idempotency-Key = %q, want %q", got, tc.want)
-			}
+			_, err := NewLLMClient(srv.URL, nil).Complete(ctx, "p")
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got, "Idempotency-Key")
 		})
 	}
 }
@@ -753,10 +694,9 @@ func TestSummarizerRejectedAnswerAttempts(t *testing.T) {
 			t.Parallel()
 			st, db := newTestStoreWithDB(t, "aerial")
 			seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 2, false)
-			if _, err := db.ExecContext(context.Background(),
-				`UPDATE session_summaries SET summary_attempts = $1 WHERE agent = 'aerial' AND session_id = 'sess-1'`, tc.presetAttempts); err != nil {
-				t.Fatalf("preset attempts: %v", err)
-			}
+			_, err := db.ExecContext(context.Background(),
+				`UPDATE session_summaries SET summary_attempts = $1 WHERE agent = 'aerial' AND session_id = 'sess-1'`, tc.presetAttempts)
+			require.NoError(t, err, "preset attempts")
 			if tc.newSteps {
 				seedSummarizerSession(t, st, "sess-1", "thread-1", 3, 4, false)
 			}
@@ -765,27 +705,17 @@ func TestSummarizerRejectedAnswerAttempts(t *testing.T) {
 			sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{vector: []float32{0.1}}, cfg)
 			sum.now = func() time.Time { return time.Date(2026, 11, 18, 13, 0, 0, 0, time.UTC) }
 
-			_, err := sum.RunOnce(context.Background())
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RunOnce() err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := errors.Is(err, ErrSummaryAttemptsExhausted); got != tc.wantExhausted {
-				t.Errorf("RunOnce() exhausted = %v, want %v (err %v)", got, tc.wantExhausted, err)
-			}
-			if llm.calls != tc.wantLLMCalls {
-				t.Errorf("llm calls = %d, want %d", llm.calls, tc.wantLLMCalls)
-			}
-			if llm.lastKey != tc.wantKey {
-				t.Errorf("llm key = %q, want %q", llm.lastKey, tc.wantKey)
-			}
+			_, err = sum.RunOnce(context.Background())
+			require.Equal(t, tc.wantErr, err != nil, "RunOnce()")
+			assert.Equal(t, tc.wantExhausted, errors.Is(err, ErrSummaryAttemptsExhausted), "RunOnce() exhausted")
+			assert.Equal(t, tc.wantLLMCalls, llm.calls, "llm calls")
+			assert.Equal(t, tc.wantKey, llm.lastKey, "llm key")
 			var attempts, watermark int
-			if err := db.QueryRowContext(context.Background(),
-				`SELECT summary_attempts, summary_step_watermark FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-1'`).Scan(&attempts, &watermark); err != nil {
-				t.Fatalf("read attempts: %v", err)
-			}
-			if attempts != tc.wantAttempts || watermark != tc.wantWatermark {
-				t.Errorf("attempts, watermark = %d, %d; want %d, %d", attempts, watermark, tc.wantAttempts, tc.wantWatermark)
-			}
+			err = db.QueryRowContext(context.Background(),
+				`SELECT summary_attempts, summary_step_watermark FROM session_summaries WHERE agent = 'aerial' AND session_id = 'sess-1'`).Scan(&attempts, &watermark)
+			require.NoError(t, err, "read attempts")
+			assert.Equal(t, tc.wantAttempts, attempts, "attempts")
+			assert.Equal(t, tc.wantWatermark, watermark, "watermark")
 		})
 	}
 }

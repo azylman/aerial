@@ -1,6 +1,10 @@
 package prwire
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 // TestCheckNameClassifiers pins IsRoboRevCheck, IsGateAggregatorCheck and
 // CanonicalFailedCheckKey over one set of check names: all classify the same
@@ -32,15 +36,9 @@ func TestCheckNameClassifiers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsRoboRevCheck(tc.checkName); got != tc.wantRoboRev {
-				t.Errorf("IsRoboRevCheck(%q) = %v, want %v", tc.checkName, got, tc.wantRoboRev)
-			}
-			if got := IsGateAggregatorCheck(tc.checkName); got != tc.wantGate {
-				t.Errorf("IsGateAggregatorCheck(%q) = %v, want %v", tc.checkName, got, tc.wantGate)
-			}
-			if got := CanonicalFailedCheckKey(tc.checkName); got != tc.wantKey {
-				t.Errorf("CanonicalFailedCheckKey(%q) = %q, want %q", tc.checkName, got, tc.wantKey)
-			}
+			assert.Equal(t, tc.wantRoboRev, IsRoboRevCheck(tc.checkName), "IsRoboRevCheck(%q)", tc.checkName)
+			assert.Equal(t, tc.wantGate, IsGateAggregatorCheck(tc.checkName), "IsGateAggregatorCheck(%q)", tc.checkName)
+			assert.Equal(t, tc.wantKey, CanonicalFailedCheckKey(tc.checkName), "CanonicalFailedCheckKey(%q)", tc.checkName)
 		})
 	}
 }
@@ -73,9 +71,7 @@ func TestClassifyCheckState(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ClassifyCheckState(tc.status, tc.conclusion); got != tc.want {
-				t.Errorf("ClassifyCheckState(%q, %q) = %q, want %q", tc.status, tc.conclusion, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ClassifyCheckState(tc.status, tc.conclusion), "ClassifyCheckState(%q, %q)", tc.status, tc.conclusion)
 		})
 	}
 }
@@ -102,9 +98,7 @@ func TestAutoMergeBlockReason(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := AutoMergeBlockReason(tc.state, tc.mergeable); got != tc.want {
-				t.Errorf("AutoMergeBlockReason(%q, %v) = %q, want %q", tc.state, tc.mergeable, got, tc.want)
-			}
+			assert.Equal(t, tc.want, AutoMergeBlockReason(tc.state, tc.mergeable), "AutoMergeBlockReason(%q, %v)", tc.state, tc.mergeable)
 		})
 	}
 }
@@ -126,9 +120,7 @@ func TestIsActionableAutoMergeBlock(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsActionableAutoMergeBlock(tc.reason); got != tc.want {
-				t.Errorf("IsActionableAutoMergeBlock(%q) = %v, want %v", tc.reason, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsActionableAutoMergeBlock(tc.reason), "IsActionableAutoMergeBlock(%q)", tc.reason)
 		})
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -22,6 +22,8 @@ import (
 	"github.com/azylman/aerial/services/transcripts/internal/config"
 	"github.com/azylman/aerial/services/transcripts/internal/store"
 )
+
+const errDomain = "transcripts.server"
 
 const (
 	searchModeAuto     = "auto"
@@ -41,16 +43,16 @@ var (
 // HTTP read API, with graceful shutdown.
 func RunApp(ctx context.Context, cfg *config.Config) error {
 	if cfg == nil {
-		return fmt.Errorf("app: config cannot be nil")
+		return oops.In(errDomain).Errorf("app: config cannot be nil")
 	}
 	port := strings.TrimSpace(cfg.Port)
 	if port == "" {
-		return fmt.Errorf("app: port cannot be empty")
+		return oops.In(errDomain).Errorf("app: port cannot be empty")
 	}
 
 	database, err := openDBFn(ctx, cfg.DatabaseURL, pgutil.SQLOptions{})
 	if err != nil {
-		return fmt.Errorf("db: %w", err)
+		return oops.In(errDomain).Wrapf(err, "db")
 	}
 	defer httpkit.CloseWarn(database, "database on shutdown")
 

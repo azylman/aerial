@@ -1,12 +1,13 @@
 package k8sauth
 
 import (
-	"fmt"
 	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // DefaultTokenPath is the standard mounted path for projected Kubernetes ServiceAccount tokens.
@@ -62,12 +63,12 @@ func (ts *TokenSource) Token() (string, error) {
 
 	data, err := os.ReadFile(ts.tokenPath)
 	if err != nil {
-		return "", fmt.Errorf("read serviceaccount token from %s: %w", ts.tokenPath, err)
+		return "", oops.In(errDomain).Wrapf(err, "read serviceaccount token from %s", ts.tokenPath)
 	}
 
 	tok := strings.TrimSpace(string(data))
 	if tok == "" {
-		return "", fmt.Errorf("serviceaccount token at %s is empty", ts.tokenPath)
+		return "", oops.In(errDomain).Errorf("serviceaccount token at %s is empty", ts.tokenPath)
 	}
 
 	ts.token = tok
@@ -101,7 +102,7 @@ func NewServiceAccountTransportWithSource(base http.RoundTripper, ts *TokenSourc
 func (t *ServiceAccountTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	tok, err := t.tokenSource.Token()
 	if err != nil {
-		return nil, fmt.Errorf("k8sauth: obtain serviceaccount token: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "k8sauth: obtain serviceaccount token")
 	}
 	r := req.Clone(req.Context())
 	r.Header.Set("Authorization", "Bearer "+tok)

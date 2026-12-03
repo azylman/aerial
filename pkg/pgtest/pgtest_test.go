@@ -15,6 +15,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
 
@@ -32,12 +34,8 @@ func TestMain(m *testing.M) {
 // writeExec creates path (and its parents) with the given mode.
 func writeExec(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("#!/bin/sh\n"), mode); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755), "mkdir")
+	require.NoError(t, os.WriteFile(path, []byte("#!/bin/sh\n"), mode), "write %s", path)
 }
 
 func TestResolveBinDir(t *testing.T) {
@@ -48,9 +46,7 @@ func TestResolveBinDir(t *testing.T) {
 	writeExec(t, filepath.Join(root, "partial", "initdb"), 0o755)
 	writeExec(t, filepath.Join(root, "noexec", "initdb"), 0o644)
 	writeExec(t, filepath.Join(root, "noexec", "pg_ctl"), 0o644)
-	if err := os.MkdirAll(filepath.Join(root, "dirs", "initdb"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "dirs", "initdb"), 0o755), "mkdir")
 	writeExec(t, filepath.Join(root, "dirs", "pg_ctl"), 0o755)
 
 	tests := []struct {
@@ -82,11 +78,11 @@ func TestResolveBinDir(t *testing.T) {
 			if tc.want != "" {
 				want = filepath.Join(root, tc.want)
 			}
-			if got != want {
-				t.Errorf("resolveBinDir() = %q, want %q", got, want)
-			}
-			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Errorf("resolveBinDir() err = %v, want substring %q", err, tc.wantErr)
+			assert.Equal(t, want, got, "resolveBinDir()")
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "resolveBinDir()")
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr, "resolveBinDir()")
 			}
 		})
 	}
@@ -96,23 +92,13 @@ func TestFindSchema(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	schemaPath := filepath.Join(root, "repo", "services", "eri", "pkg", "db", "schema.sql")
-	if err := os.MkdirAll(filepath.Dir(schemaPath), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(schemaPath, []byte("CREATE TABLE t (id INT);"), 0o644); err != nil {
-		t.Fatalf("write schema: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(schemaPath), 0o755), "mkdir")
+	require.NoError(t, os.WriteFile(schemaPath, []byte("CREATE TABLE t (id INT);"), 0o644), "write schema")
 	nested := filepath.Join(root, "repo", "services", "transcripts", "internal", "store")
-	if err := os.MkdirAll(nested, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(nested, 0o755), "mkdir")
 	// A directory named schema.sql below the real one must not stop the walk.
-	if err := os.MkdirAll(filepath.Join(nested, "services", "eri", "pkg", "db", "schema.sql"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(root, "elsewhere"), 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Join(nested, "services", "eri", "pkg", "db", "schema.sql"), 0o755), "mkdir")
+	require.NoError(t, os.MkdirAll(filepath.Join(root, "elsewhere"), 0o755), "mkdir")
 
 	tests := []struct {
 		name    string
@@ -128,11 +114,11 @@ func TestFindSchema(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := findSchema(filepath.Join(root, tc.start))
-			if string(got) != tc.want {
-				t.Errorf("findSchema() = %q, want %q", got, tc.want)
-			}
-			if tc.wantErr == "" && err != nil || tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Errorf("findSchema() err = %v, want substring %q", err, tc.wantErr)
+			assert.Equal(t, tc.want, string(got), "findSchema()")
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "findSchema()")
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr, "findSchema()")
 			}
 		})
 	}
@@ -191,13 +177,9 @@ func newRunFixtures(t *testing.T) runFixtures {
 	t.Helper()
 	pgConfig, pgConfigErr := exec.Command("pg_config", "--bindir").Output()
 	realBin, err := resolveBinDir(newSetup(1000, "", nil, pgConfig, pgConfigErr).binDirs)
-	if err != nil {
-		t.Fatalf("resolve binaries: %v", err)
-	}
+	require.NoError(t, err, "resolve binaries")
 	repo, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
+	require.NoError(t, err, "getwd")
 	f := runFixtures{realBin: realBin, repo: repo, broken: t.TempDir(), empty: t.TempDir()}
 	f.failInit = filepath.Join(f.empty, "fail-initdb")
 	f.failStart = filepath.Join(f.empty, "fail-start")
@@ -209,9 +191,7 @@ func newRunFixtures(t *testing.T) runFixtures {
 		filepath.Join(f.failStart, "pg_ctl"):                                  "#!/bin/sh\necho start broke >&2\nexit 1\n",
 	} {
 		writeExec(t, path, 0o755)
-		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
-			t.Fatalf("write %s: %v", path, err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o755), "write %s", path)
 	}
 	return f
 }
@@ -254,22 +234,18 @@ func TestRun(t *testing.T) {
 			if err != nil {
 				msg = err.Error()
 			}
-			if code != tc.wantCode {
-				t.Errorf("run() = %d, want %d (err %q)", code, tc.wantCode, msg)
+			assert.Equal(t, tc.wantCode, code, "run() (err %q)", msg)
+			assert.Equal(t, tc.wantRan, r.ran, "ran")
+			assert.Equal(t, tc.wantTables, r.tables, "tables")
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "run()")
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr, "run()")
 			}
-			if r.ran != tc.wantRan || r.tables != tc.wantTables {
-				t.Errorf("ran = %v tables = %d, want %v and %d", r.ran, r.tables, tc.wantRan, tc.wantTables)
-			}
-			if !strings.Contains(msg, tc.wantErr) || tc.wantErr == "" && msg != "" {
-				t.Errorf("run() err = %q, want substring %q", msg, tc.wantErr)
-			}
-			if slot.Load() != nil {
-				t.Errorf("slot still holds a server after run")
-			}
+			assert.Nil(t, slot.Load(), "slot still holds a server after run")
 			if r.dir != "" {
-				if _, err := os.Stat(r.dir); !errors.Is(err, os.ErrNotExist) {
-					t.Errorf("server dir %s still present: %v", r.dir, err)
-				}
+				_, statErr := os.Stat(r.dir)
+				assert.ErrorIs(t, statErr, os.ErrNotExist, "server dir %s still present", r.dir)
 			}
 		})
 	}
@@ -279,9 +255,7 @@ func TestRun(t *testing.T) {
 func databaseName(t *testing.T, dsn string) string {
 	t.Helper()
 	u, err := url.Parse(dsn)
-	if err != nil {
-		t.Fatalf("parse dsn %q: %v", dsn, err)
-	}
+	require.NoError(t, err, "parse dsn %q", dsn)
 	return strings.TrimPrefix(u.Path, "/")
 }
 
@@ -292,24 +266,18 @@ func TestNewDSNIsolation(t *testing.T) {
 	// Parent cleanups run after both parallel subtests and their database
 	// drops have finished.
 	t.Cleanup(func() {
-		if len(names) != 2 || names[0] == names[1] {
-			t.Errorf("database names = %v, want two distinct names", names)
+		if !assert.Len(t, names, 2, "database names") || !assert.NotEqual(t, names[0], names[1], "database names want two distinct names") {
 			return
 		}
 		ctx := context.Background()
 		conn, err := pgx.Connect(ctx, active.Load().dsn("postgres"))
-		if err != nil {
-			t.Errorf("connect admin: %v", err)
+		if !assert.NoError(t, err, "connect admin") {
 			return
 		}
 		defer func() { _ = conn.Close(ctx) }()
 		var left int
-		if err := conn.QueryRow(ctx, `SELECT count(*) FROM pg_database WHERE datname = ANY($1)`, names).Scan(&left); err != nil {
-			t.Errorf("count databases: %v", err)
-		}
-		if left != 0 {
-			t.Errorf("%d per-test databases survived cleanup, want 0", left)
-		}
+		assert.NoError(t, conn.QueryRow(ctx, `SELECT count(*) FROM pg_database WHERE datname = ANY($1)`, names).Scan(&left), "count databases")
+		assert.Zero(t, left, "per-test databases survived cleanup")
 	})
 	for _, name := range []string{"first", "second"} {
 		t.Run(name, func(t *testing.T) {
@@ -320,21 +288,15 @@ func TestNewDSNIsolation(t *testing.T) {
 			mu.Unlock()
 			ctx := context.Background()
 			conn, err := pgx.Connect(ctx, dsn)
-			if err != nil {
-				t.Fatalf("connect: %v", err)
-			}
+			require.NoError(t, err, "connect")
 			defer func() { _ = conn.Close(ctx) }()
-			if _, err := conn.Exec(ctx, `INSERT INTO session_summaries (agent, session_id, summary) VALUES ('pgtest', 'same-key', $1)`, name); err != nil {
-				t.Fatalf("insert same key: %v", err)
-			}
+			_, err = conn.Exec(ctx, `INSERT INTO session_summaries (agent, session_id, summary) VALUES ('pgtest', 'same-key', $1)`, name)
+			require.NoError(t, err, "insert same key")
 			var count int
 			var summary string
-			if err := conn.QueryRow(ctx, `SELECT count(*), max(summary) FROM session_summaries`).Scan(&count, &summary); err != nil {
-				t.Fatalf("count: %v", err)
-			}
-			if count != 1 || summary != name {
-				t.Errorf("database holds %d rows (summary %q), want only its own row %q", count, summary, name)
-			}
+			require.NoError(t, conn.QueryRow(ctx, `SELECT count(*), max(summary) FROM session_summaries`).Scan(&count, &summary), "count")
+			assert.Equal(t, 1, count, "database rows")
+			assert.Equal(t, name, summary, "database summary want only its own row")
 		})
 	}
 }
@@ -356,9 +318,7 @@ func TestNewSetup(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := newSetup(1000, "/repo", tc.wdErr, []byte(tc.pgConfig), tc.pgConfigErr)
-			if got.uid != tc.want.uid || got.workDir != tc.want.workDir || !slices.Equal(got.binDirs, tc.want.binDirs) {
-				t.Errorf("newSetup() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "newSetup()")
 		})
 	}
 }
@@ -374,9 +334,9 @@ type recordTB struct {
 
 func (*recordTB) Helper() {}
 
-func (r *recordTB) Fatalf(format string, args ...any) {
-	r.msgs = append(r.msgs, fmt.Sprintf(format, args...))
-}
+// FailNow records nothing extra (require already reported via Errorf) and,
+// unlike the real testing.TB, does not stop the goroutine.
+func (*recordTB) FailNow() {}
 
 func (r *recordTB) Errorf(format string, args ...any) {
 	r.msgs = append(r.msgs, fmt.Sprintf(format, args...))
@@ -408,20 +368,18 @@ func TestNewDSNFailures(t *testing.T) {
 			}
 			rec := &recordTB{TB: t}
 			dsn := srv.newDSN(rec)
-			if (dsn != "") != tc.wantDSN {
-				t.Fatalf("newDSN() = %q, want DSN %v", dsn, tc.wantDSN)
-			}
+			require.Equal(t, tc.wantDSN, dsn != "", "newDSN() = %q", dsn)
 			if tc.predrop {
-				if err := srv.exec(context.Background(), "postgres", "DROP DATABASE "+databaseName(t, dsn)); err != nil {
-					t.Fatalf("predrop: %v", err)
-				}
+				require.NoError(t, srv.exec(context.Background(), "postgres", "DROP DATABASE "+databaseName(t, dsn)), "predrop")
 			}
 			for _, fn := range slices.Backward(rec.cleanups) {
 				fn()
 			}
 			got := strings.Join(rec.msgs, "\n")
-			if !strings.Contains(got, tc.wantMsg) || tc.wantMsg == "" && got != "" {
-				t.Errorf("messages = %q, want substring %q", got, tc.wantMsg)
+			if tc.wantMsg == "" {
+				assert.Empty(t, got, "messages")
+			} else {
+				assert.Contains(t, got, tc.wantMsg, "messages")
 			}
 		})
 	}

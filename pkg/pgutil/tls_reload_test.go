@@ -23,14 +23,14 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func writeTestCertPair(t *testing.T, dir, certName, keyName string, serial int64, isServer bool) (string, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
+	require.NoError(t, err, "generate key")
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(serial),
 		Subject:      pkix.Name{CommonName: fmt.Sprintf("pgutil-test-%d", serial)},
@@ -44,33 +44,25 @@ func writeTestCertPair(t *testing.T, dir, certName, keyName string, serial int64
 		tmpl.IPAddresses = []net.IP{net.ParseIP("127.0.0.1")}
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
-	if err != nil {
-		t.Fatalf("create cert: %v", err)
-	}
+	require.NoError(t, err, "create cert")
 	keyDER, err := x509.MarshalECPrivateKey(key)
-	if err != nil {
-		t.Fatalf("marshal key: %v", err)
-	}
+	require.NoError(t, err, "marshal key")
 
 	certPath := filepath.Join(dir, certName)
 	keyPath := filepath.Join(dir, keyName)
 	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
 
-	if err := os.WriteFile(certPath, certPEM, 0o600); err != nil {
-		t.Fatalf("write cert: %v", err)
-	}
-	if err := os.WriteFile(keyPath, keyPEM, 0o600); err != nil {
-		t.Fatalf("write key: %v", err)
-	}
+	require.NoError(t, os.WriteFile(certPath, certPEM, 0o600), "write cert")
+	require.NoError(t, os.WriteFile(keyPath, keyPEM, 0o600), "write key")
 	return certPath, keyPath
 }
 
 func handlePostgresSSLProbeConn(t *testing.T, c net.Conn, tlsCfg *tls.Config, record func(int64)) {
 	t.Helper()
 	defer func() {
-		if closeErr := c.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-			t.Errorf("close conn: %v", closeErr)
+		if closeErr := c.Close(); !errors.Is(closeErr, net.ErrClosed) {
+			assert.NoError(t, closeErr, "close conn")
 		}
 	}()
 	var hdr [8]byte
@@ -100,9 +92,7 @@ func handlePostgresSSLProbeConn(t *testing.T, c net.Conn, tlsCfg *tls.Config, re
 func startPostgresSSLProbeListener(t *testing.T, serverCert tls.Certificate) (string, func() []int64) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen: %v", err)
-	}
+	require.NoError(t, err, "listen")
 
 	var (
 		mu      sync.Mutex
@@ -134,8 +124,8 @@ func startPostgresSSLProbeListener(t *testing.T, serverCert tls.Certificate) (st
 	})
 
 	t.Cleanup(func() {
-		if closeErr := ln.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
-			t.Errorf("close listener: %v", closeErr)
+		if closeErr := ln.Close(); !errors.Is(closeErr, net.ErrClosed) {
+			assert.NoError(t, closeErr, "close listener")
 		}
 		wg.Wait()
 	})
@@ -155,71 +145,44 @@ func TestClientCertRotationAcrossKubeletSymlinkSwap(t *testing.T) {
 	root := t.TempDir()
 	serverCertPath, serverKeyPath := writeTestCertPair(t, root, "server.crt", "server.key", 1, true)
 	serverCert, loadErr := tls.LoadX509KeyPair(serverCertPath, serverKeyPath)
-	if loadErr != nil {
-		t.Fatalf("load server cert: %v", loadErr)
-	}
+	require.NoError(t, loadErr, "load server cert")
 	addr, getSerials := startPostgresSSLProbeListener(t, serverCert)
 
 	v1Dir := filepath.Join(root, "..2026_01_01_00_00_00")
 	v2Dir := filepath.Join(root, "..2026_01_02_00_00_00")
-	if err := os.MkdirAll(v1Dir, 0o755); err != nil {
-		t.Fatalf("mkdir v1: %v", err)
-	}
-	if err := os.MkdirAll(v2Dir, 0o755); err != nil {
-		t.Fatalf("mkdir v2: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(v1Dir, 0o755), "mkdir v1")
+	require.NoError(t, os.MkdirAll(v2Dir, 0o755), "mkdir v2")
 	writeTestCertPair(t, v1Dir, "tls.crt", "tls.key", 101, false)
 	writeTestCertPair(t, v2Dir, "tls.crt", "tls.key", 202, false)
 
 	dataLink := filepath.Join(root, "..data")
-	if err := os.Symlink(v1Dir, dataLink); err != nil {
-		t.Fatalf("symlink ..data: %v", err)
-	}
+	require.NoError(t, os.Symlink(v1Dir, dataLink), "symlink ..data")
 	certLink := filepath.Join(root, "tls.crt")
 	keyLink := filepath.Join(root, "tls.key")
-	if err := os.Symlink(filepath.Join("..data", "tls.crt"), certLink); err != nil {
-		t.Fatalf("symlink tls.crt: %v", err)
-	}
-	if err := os.Symlink(filepath.Join("..data", "tls.key"), keyLink); err != nil {
-		t.Fatalf("symlink tls.key: %v", err)
-	}
+	require.NoError(t, os.Symlink(filepath.Join("..data", "tls.crt"), certLink), "symlink tls.crt")
+	require.NoError(t, os.Symlink(filepath.Join("..data", "tls.key"), keyLink), "symlink tls.key")
 
 	dsn := fmt.Sprintf("postgres://vanadis@%s/aerial?sslmode=require&sslcert=%s&sslkey=%s",
 		addr, url.QueryEscape(certLink), url.QueryEscape(keyLink))
 
 	db, err := OpenTracedPgxDB(dsn)
-	if err != nil {
-		t.Fatalf("OpenTracedPgxDB failed: %v", err)
-	}
+	require.NoError(t, err, "OpenTracedPgxDB failed")
 	defer func() {
-		if closeErr := db.Close(); closeErr != nil {
-			t.Errorf("close db: %v", closeErr)
-		}
+		assert.NoError(t, db.Close(), "close db")
 	}()
 
 	// First handshake uses v1 cert (serial 101); listener closes after TLS handshake.
-	if pingErr := db.PingContext(context.Background()); pingErr == nil {
-		t.Fatal("expected probe listener to close after first TLS handshake")
-	}
+	require.Error(t, db.PingContext(context.Background()), "expected probe listener to close after first TLS handshake")
 
 	// Atomic kubelet-style symlink swap to v2 cert (serial 202).
 	tmpLink := filepath.Join(root, "..data_tmp")
-	if symErr := os.Symlink(v2Dir, tmpLink); symErr != nil {
-		t.Fatalf("symlink ..data_tmp: %v", symErr)
-	}
-	if renErr := os.Rename(tmpLink, dataLink); renErr != nil {
-		t.Fatalf("rename ..data_tmp: %v", renErr)
-	}
+	require.NoError(t, os.Symlink(v2Dir, tmpLink), "symlink ..data_tmp")
+	require.NoError(t, os.Rename(tmpLink, dataLink), "rename ..data_tmp")
 
 	// Second handshake must present the rotated cert (serial 202).
-	if pingErr := db.PingContext(context.Background()); pingErr == nil {
-		t.Fatal("expected probe listener to close after second TLS handshake")
-	}
+	require.Error(t, db.PingContext(context.Background()), "expected probe listener to close after second TLS handshake")
 
-	got := getSerials()
-	if len(got) != 2 || got[0] != 101 || got[1] != 202 {
-		t.Fatalf("observed client cert serials = %v, want [101 202]", got)
-	}
+	require.Equal(t, []int64{101, 202}, getSerials(), "observed client cert serials")
 }
 
 func TestHasTLSConfig(t *testing.T) {
@@ -256,12 +219,8 @@ func TestHasTLSConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			connCfg, err := pgx.ParseConfig(tc.dsn)
-			if err != nil {
-				t.Fatalf("ParseConfig failed: %v", err)
-			}
-			if got := hasTLSConfig(connCfg); got != tc.want {
-				t.Fatalf("hasTLSConfig() = %v, want %v", got, tc.want)
-			}
+			require.NoError(t, err, "ParseConfig failed")
+			require.Equal(t, tc.want, hasTLSConfig(connCfg), "hasTLSConfig()")
 		})
 	}
 }
@@ -276,14 +235,10 @@ func TestNewPoolClientCertMaxConnLifetime(t *testing.T) {
 		dsn := fmt.Sprintf("postgres://vanadis@127.0.0.1:1/aerial?sslmode=require&sslcert=%s&sslkey=%s",
 			url.QueryEscape(certPath), url.QueryEscape(keyPath))
 		pool, err := NewPool(context.Background(), dsn, PoolOptions{MaxConns: 4})
-		if err != nil {
-			t.Fatalf("NewPool failed: %v", err)
-		}
+		require.NoError(t, err, "NewPool failed")
 		defer pool.Close()
 
-		if got := pool.Config().MaxConnLifetime; got != 30*time.Minute {
-			t.Fatalf("MaxConnLifetime = %v, want 30m", got)
-		}
+		require.Equal(t, 30*time.Minute, pool.Config().MaxConnLifetime, "MaxConnLifetime")
 	})
 
 	t.Run("preserves explicit pool_max_conn_lifetime", func(t *testing.T) {
@@ -291,13 +246,9 @@ func TestNewPoolClientCertMaxConnLifetime(t *testing.T) {
 		dsn := fmt.Sprintf("postgres://vanadis@127.0.0.1:1/aerial?sslmode=require&pool_max_conn_lifetime=15m&sslcert=%s&sslkey=%s",
 			url.QueryEscape(certPath), url.QueryEscape(keyPath))
 		pool, err := NewPool(context.Background(), dsn, PoolOptions{MaxConns: 4})
-		if err != nil {
-			t.Fatalf("NewPool failed: %v", err)
-		}
+		require.NoError(t, err, "NewPool failed")
 		defer pool.Close()
 
-		if got := pool.Config().MaxConnLifetime; got != 15*time.Minute {
-			t.Fatalf("MaxConnLifetime = %v, want 15m", got)
-		}
+		require.Equal(t, 15*time.Minute, pool.Config().MaxConnLifetime, "MaxConnLifetime")
 	})
 }

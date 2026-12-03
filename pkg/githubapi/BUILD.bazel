@@ -10,7 +10,10 @@ go_library(
     ],
     importpath = "github.com/azylman/aerial/pkg/githubapi",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/githubauth"],
+    deps = [
+        "//pkg/githubauth",
+        "@com_github_samber_oops//:go_default_library",
+    ],
 )
 
 go_test(
@@ -21,5 +24,9 @@ go_test(
         "repo_test.go",
     ],
     embed = [":githubapi"],
-    deps = ["//pkg/githubapitest"],
+    deps = [
+        "//pkg/githubapitest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

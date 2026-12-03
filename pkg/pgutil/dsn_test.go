@@ -1,6 +1,11 @@
 package pgutil
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
 
 func TestBuildPostgresDSN(t *testing.T) {
 	t.Parallel()
@@ -73,20 +78,12 @@ func TestBuildPostgresDSN(t *testing.T) {
 
 			got, err := BuildPostgresDSN(lookup, tc.defaultDB)
 			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr {
-					t.Fatalf("BuildPostgresDSN() err = %v, want %q", err, tc.wantErr)
-				}
-				if got != "" {
-					t.Errorf("BuildPostgresDSN() = %q, want empty on error", got)
-				}
+				require.EqualError(t, err, tc.wantErr, "BuildPostgresDSN()")
+				assert.Empty(t, got, "BuildPostgresDSN() want empty on error")
 				return
 			}
-			if err != nil {
-				t.Fatalf("BuildPostgresDSN() unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Errorf("BuildPostgresDSN() = %q, want %q", got, tc.want)
-			}
+			require.NoError(t, err, "BuildPostgresDSN()")
+			assert.Equal(t, tc.want, got, "BuildPostgresDSN()")
 		})
 	}
 }

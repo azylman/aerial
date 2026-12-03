@@ -11,6 +11,7 @@ go_library(
     visibility = ["//services/eval-launcher:__subpackages__"],
     deps = [
         "//services/eval-launcher/internal/model",
+        "@com_github_samber_oops//:go_default_library",
         "@io_k8s_api//batch/v1:go_default_library",
         "@io_k8s_api//core/v1:go_default_library",
         "@io_k8s_apimachinery//pkg/api/errors:go_default_library",
@@ -30,6 +31,7 @@ go_test(
     deps = [
         ":kube",
         "//services/eval-launcher/internal/model",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@io_k8s_api//batch/v1:go_default_library",
         "@io_k8s_api//core/v1:go_default_library",
         "@io_k8s_apimachinery//pkg/apis/meta/v1:go_default_library",

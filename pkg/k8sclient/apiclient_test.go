@@ -14,14 +14,15 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func writeTestCA(t *testing.T, dir, name string, data []byte) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	require.NoError(t, os.WriteFile(path, data, 0o600), "write %s", path)
 	return path
 }
 
@@ -60,29 +61,21 @@ func TestNewAPIServerClient(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := NewAPIServerClient(tc.apiServer, tc.base, tc.caPath)
-			if (client == tc.base) != tc.wantSameBase {
-				t.Fatalf("returned base = %v, want %v", client == tc.base, tc.wantSameBase)
-			}
-			if client.Timeout != tc.wantTimeout {
-				t.Errorf("Timeout = %v, want %v", client.Timeout, tc.wantTimeout)
-			}
+			require.Equal(t, tc.wantSameBase, client == tc.base, "returned base")
+			assert.Equal(t, tc.wantTimeout, client.Timeout, "Timeout")
 			if tc.wantSameBase {
 				return
 			}
 			transport, ok := client.Transport.(*http.Transport)
-			if ok != tc.wantTransport {
-				t.Fatalf("dedicated transport = %v (%T), want %v", ok, client.Transport, tc.wantTransport)
-			}
+			require.Equal(t, tc.wantTransport, ok, "dedicated transport (%T)", client.Transport)
 			if !ok {
 				return
 			}
-			if transport.Proxy == nil || transport.DialContext == nil || transport.IdleConnTimeout != 90*time.Second {
-				t.Errorf("transport proxy/dial/idle = %v/%v/%v, want set/set/90s", transport.Proxy != nil, transport.DialContext != nil, transport.IdleConnTimeout)
-			}
+			assert.NotNil(t, transport.Proxy, "transport proxy")
+			assert.NotNil(t, transport.DialContext, "transport dial")
+			assert.Equal(t, 90*time.Second, transport.IdleConnTimeout, "transport idle timeout")
 			gotRootCAs := transport.TLSClientConfig != nil && transport.TLSClientConfig.RootCAs != nil
-			if gotRootCAs != tc.wantRootCAs {
-				t.Fatalf("RootCAs set = %v, want %v", gotRootCAs, tc.wantRootCAs)
-			}
+			require.Equal(t, tc.wantRootCAs, gotRootCAs, "RootCAs set")
 			if !tc.wantRootCAs {
 				return
 			}
@@ -93,18 +86,12 @@ func TestNewAPIServerClient(t *testing.T) {
 
 func assertTrustedTLSClient(t *testing.T, client *http.Client, transport *http.Transport, url string) {
 	t.Helper()
-	if transport.TLSClientConfig.MinVersion != tls.VersionTLS12 {
-		t.Errorf("MinVersion = %x, want TLS 1.2", transport.TLSClientConfig.MinVersion)
-	}
+	assert.Equal(t, uint16(tls.VersionTLS12), transport.TLSClientConfig.MinVersion, "MinVersion")
 	resp, err := client.Get(url)
-	if err != nil {
-		t.Fatalf("GET trusted server: %v", err)
-	}
+	require.NoError(t, err, "GET trusted server")
 	resp.Body.Close()
 	client.CloseIdleConnections()
-	if resp.StatusCode != http.StatusNoContent {
-		t.Errorf("status = %d, want 204", resp.StatusCode)
-	}
+	assert.Equal(t, http.StatusNoContent, resp.StatusCode, "status")
 }
 
 func TestInClusterAPIServer(t *testing.T) {
@@ -126,9 +113,7 @@ func TestInClusterAPIServer(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := InClusterAPIServer(tc.host, tc.port); got != tc.want {
-				t.Errorf("InClusterAPIServer(%q, %q) = %q, want %q", tc.host, tc.port, got, tc.want)
-			}
+			assert.Equal(t, tc.want, InClusterAPIServer(tc.host, tc.port), "InClusterAPIServer(%q, %q)", tc.host, tc.port)
 		})
 	}
 }
@@ -139,12 +124,8 @@ func TestAPIStatusErrorAndIsNotFound(t *testing.T) {
 	notFoundErr := &APIStatusError{StatusCode: http.StatusNotFound, Method: http.MethodGet, Path: "/api/v1/pods/missing", Body: `{"reason":"NotFound"}`}
 	emptyBodyErr := &APIStatusError{StatusCode: http.StatusBadGateway, Method: http.MethodPost, Path: "/api/v1/nodes"}
 
-	if got, want := notFoundErr.Error(), `kube GET /api/v1/pods/missing returned status 404: {"reason":"NotFound"}`; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
-	}
-	if got, want := emptyBodyErr.Error(), "kube POST /api/v1/nodes returned status 502"; got != want {
-		t.Errorf("Error() = %q, want %q", got, want)
-	}
+	assert.EqualError(t, notFoundErr, `kube GET /api/v1/pods/missing returned status 404: {"reason":"NotFound"}`)
+	assert.EqualError(t, emptyBodyErr, "kube POST /api/v1/nodes returned status 502")
 
 	tests := []struct {
 		name string
@@ -161,9 +142,7 @@ func TestAPIStatusErrorAndIsNotFound(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsNotFound(tc.err); got != tc.want {
-				t.Errorf("IsNotFound(%v) = %v, want %v", tc.err, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsNotFound(tc.err), "IsNotFound(%v)", tc.err)
 		})
 	}
 }
@@ -205,9 +184,8 @@ func newDoJSONTestServer(t *testing.T, routes map[string]testRoute, captured *ca
 		}
 		w.WriteHeader(route.status)
 		if route.body != "" {
-			if _, err := io.WriteString(w, route.body); err != nil {
-				t.Errorf("write response: %v", err)
-			}
+			_, err := io.WriteString(w, route.body)
+			assert.NoError(t, err, "write response")
 		}
 	}))
 	t.Cleanup(srv.Close)
@@ -265,15 +243,10 @@ func TestDoJSON_Success(t *testing.T) {
 			var captured capturedRequest
 			srv := newDoJSONTestServer(t, routes, &captured)
 			got, err := DoJSON(context.Background(), srv.Client(), tc.method, srv.URL+tc.path, tc.contentType, tc.token, tc.body, tc.maxBytes)
-			if err != nil {
-				t.Fatalf("DoJSON() unexpected error: %v", err)
-			}
-			if string(got) != tc.wantBody {
-				t.Errorf("body = %q, want %q", string(got), tc.wantBody)
-			}
-			if captured.method != tc.method || captured.accept != "application/json" || captured.contentType != tc.contentType || captured.auth != tc.wantAuth || captured.body != string(tc.body) {
-				t.Errorf("captured request = %+v", captured)
-			}
+			require.NoError(t, err, "DoJSON()")
+			assert.Equal(t, tc.wantBody, string(got), "body")
+			want := capturedRequest{method: tc.method, accept: "application/json", contentType: tc.contentType, auth: tc.wantAuth, body: string(tc.body)}
+			assert.Equal(t, want, captured, "captured request")
 		})
 	}
 }
@@ -326,16 +299,11 @@ func TestDoJSON_Errors(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			_, err := DoJSON(context.Background(), srv.Client(), tc.method, srv.URL+tc.pathAndQuery, "", "", nil, 0)
-			if IsNotFound(err) != tc.wantNotFound {
-				t.Fatalf("IsNotFound(%v) = %v, want %v", err, IsNotFound(err), tc.wantNotFound)
-			}
-			statusErr, ok := errors.AsType[*APIStatusError](err)
-			if !ok {
-				t.Fatalf("error type = %T, want *APIStatusError", err)
-			}
-			if statusErr.StatusCode != tc.wantStatus || statusErr.Method != tc.method || statusErr.Path != tc.wantPath || statusErr.Body != tc.wantBody {
-				t.Errorf("APIStatusError = %+v, want status=%d method=%s path=%s body=%q", statusErr, tc.wantStatus, tc.method, tc.wantPath, tc.wantBody)
-			}
+			require.Equal(t, tc.wantNotFound, IsNotFound(err), "IsNotFound(%v)", err)
+			var statusErr *APIStatusError
+			require.ErrorAs(t, err, &statusErr)
+			want := &APIStatusError{StatusCode: tc.wantStatus, Method: tc.method, Path: tc.wantPath, Body: tc.wantBody}
+			assert.Equal(t, want, statusErr, "APIStatusError")
 		})
 	}
 
@@ -346,17 +314,13 @@ func TestDoJSON_Errors(t *testing.T) {
 			return nil, boom
 		})}
 		_, err := DoJSON(context.Background(), client, http.MethodGet, "https://kube.test/api/v1/pods", "", "", nil, 0)
-		if !errors.Is(err, boom) {
-			t.Fatalf("error = %v, want wrapped %v", err, boom)
-		}
+		require.ErrorIs(t, err, boom)
 	})
 
 	t.Run("invalid endpoint returns create request error", func(t *testing.T) {
 		t.Parallel()
 		_, err := DoJSON(context.Background(), nil, http.MethodGet, "://bad-url", "", "", nil, 0)
-		if err == nil || !strings.Contains(err.Error(), "create request:") {
-			t.Fatalf("error = %v, want create request error", err)
-		}
+		require.ErrorContains(t, err, "create request:")
 	})
 
 	t.Run("body read error returns read response error", func(t *testing.T) {
@@ -369,9 +333,7 @@ func TestDoJSON_Errors(t *testing.T) {
 			}, nil
 		})}
 		_, err := DoJSON(context.Background(), client, http.MethodGet, "https://kube.test/api/v1/pods", "", "", nil, 0)
-		if !errors.Is(err, boom) {
-			t.Fatalf("error = %v, want wrapped %v", err, boom)
-		}
+		require.ErrorIs(t, err, boom)
 	})
 }
 
