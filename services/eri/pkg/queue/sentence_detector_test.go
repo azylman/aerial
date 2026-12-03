@@ -1,9 +1,11 @@
 package queue
 
 import (
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSentenceDetector_TableDriven(t *testing.T) {
@@ -42,17 +44,13 @@ func TestSentenceDetector_TableDriven(t *testing.T) {
 			sd.Flush(emit)
 
 			if tc.minExpectedChunks > 0 {
-				if len(got) < tc.minExpectedChunks {
-					t.Fatalf("expected at least %d chunks, got %d: %v", tc.minExpectedChunks, len(got), got)
-				}
+				require.GreaterOrEqual(t, len(got), tc.minExpectedChunks, "chunks: %v", got)
 				return
 			}
 			if len(got) == 0 && len(tc.expected) == 0 {
 				return
 			}
-			if !reflect.DeepEqual(got, tc.expected) {
-				t.Errorf("got %q, want %q", got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got)
 		})
 	}
 }
@@ -67,7 +65,5 @@ func TestSentenceDetector_IdempotentFlush(t *testing.T) {
 	sd.Flush(emit) // Second flush should be no-op
 
 	expected := []string{"One sentence.", "Trailing thought"}
-	if !reflect.DeepEqual(got, expected) {
-		t.Errorf("got %q, want %q", got, expected)
-	}
+	assert.Equal(t, expected, got)
 }

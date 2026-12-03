@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -66,15 +69,12 @@ func TestWebhookDispatcher_LifecycleHooks(t *testing.T) {
 			endpoint := &config.WebhookEndpoint{URL: ts.URL, TimeoutMs: 1000}
 			req := &WakeRequest{ChannelID: "c1", ThreadID: "t1", Message: db.Message{ID: "m1", Content: "test"}}
 			resp, err := dispatcher.CallWakeHook(context.Background(), endpoint, req)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if resp.Override != tc.override || resp.Reason != tc.reason {
-				t.Errorf("got override=%s reason=%s, want %s %s", resp.Override, resp.Reason, tc.override, tc.reason)
-			}
-			if receivedHeaderEvent != tc.wantEvent || receivedHeaderAgent != "aerial-brain/1.0" || !strings.HasPrefix(receivedHeaderType, "application/json") {
-				t.Errorf("headers mismatch: event=%s agent=%s type=%s", receivedHeaderEvent, receivedHeaderAgent, receivedHeaderType)
-			}
+			require.NoError(t, err, "unexpected error")
+			assert.Equal(t, tc.override, resp.Override, "override")
+			assert.Equal(t, tc.reason, resp.Reason, "reason")
+			assert.Equal(t, tc.wantEvent, receivedHeaderEvent, "event header")
+			assert.Equal(t, "aerial-brain/1.0", receivedHeaderAgent, "user-agent header")
+			assert.True(t, strings.HasPrefix(receivedHeaderType, "application/json"), "content-type header = %s", receivedHeaderType)
 		})
 	}
 
@@ -110,12 +110,12 @@ func TestWebhookDispatcher_LifecycleHooks(t *testing.T) {
 			endpoint := &config.WebhookEndpoint{URL: ts.URL, TimeoutMs: 1000}
 			req := &PreTurnRequest{ChannelID: "c1", ThreadID: "t1", BurstCount: 1}
 			resp, err := dispatcher.CallPreTurnHook(context.Background(), endpoint, req)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if resp.Allow != tc.allow || resp.Action != tc.action || resp.RetryAfterSeconds != tc.retryAfter || resp.InjectedContext != tc.ctx || resp.Reason != tc.reason {
-				t.Errorf("got response %+v, mismatch with test case", resp)
-			}
+			require.NoError(t, err, "unexpected error")
+			assert.Equal(t, tc.allow, resp.Allow, "allow")
+			assert.Equal(t, tc.action, resp.Action, "action")
+			assert.Equal(t, tc.retryAfter, resp.RetryAfterSeconds, "retry_after_seconds")
+			assert.Equal(t, tc.ctx, resp.InjectedContext, "injected_context")
+			assert.Equal(t, tc.reason, resp.Reason, "reason")
 		})
 	}
 
@@ -131,12 +131,9 @@ func TestWebhookDispatcher_LifecycleHooks(t *testing.T) {
 		endpoint := &config.WebhookEndpoint{URL: ts.URL, TimeoutMs: 1000}
 		req := &PostTurnRequest{ChannelID: "c1", ThreadID: "t1", Status: "success", DurationMs: 100}
 		resp, err := dispatcher.CallPostTurnHook(context.Background(), endpoint, req)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if !resp.Acknowledged || resp.Metadata["released"] != true {
-			t.Errorf("unexpected post_turn response: %+v", resp)
-		}
+		require.NoError(t, err, "unexpected error")
+		assert.True(t, resp.Acknowledged, "unexpected post_turn response: %+v", resp)
+		assert.Equal(t, true, resp.Metadata["released"], "unexpected post_turn response: %+v", resp)
 	})
 }
 
@@ -184,65 +181,46 @@ func TestWebhookDispatcher_HTTPStatusAndTimeoutErrors(t *testing.T) {
 
 			endpoint := &config.WebhookEndpoint{URL: ts.URL, TimeoutMs: tc.timeoutMs}
 			resp, err := dispatcher.CallWakeHook(context.Background(), endpoint, &WakeRequest{ChannelID: "c1"})
-			if err == nil {
-				t.Fatalf("expected error, got nil")
-			}
-			if resp != nil {
-				t.Errorf("expected nil response on error, got %+v", resp)
-			}
+			require.Error(t, err, "expected error, got nil")
+			assert.Nil(t, resp, "expected nil response on error")
 		})
 	}
 }
 
 func assertWebhookDispatcherNilGuards(t *testing.T, dispatcher *DefaultWebhookDispatcher) {
 	t.Helper()
-	if _, err := dispatcher.CallWakeHook(context.Background(), nil, &WakeRequest{}); err == nil {
-		t.Errorf("expected error for nil endpoint")
-	}
-	if _, err := dispatcher.CallWakeHook(context.Background(), &config.WebhookEndpoint{URL: ""}, &WakeRequest{}); err == nil {
-		t.Errorf("expected error for empty endpoint url")
-	}
+	_, err := dispatcher.CallWakeHook(context.Background(), nil, &WakeRequest{})
+	assert.Error(t, err, "expected error for nil endpoint")
+	_, err = dispatcher.CallWakeHook(context.Background(), &config.WebhookEndpoint{URL: ""}, &WakeRequest{})
+	assert.Error(t, err, "expected error for empty endpoint url")
 
 	ep := &config.WebhookEndpoint{URL: "http://127.0.0.1:9999"}
-	if _, err := dispatcher.CallWakeHook(context.Background(), ep, nil); err == nil {
-		t.Errorf("expected error for nil WakeRequest")
-	}
-	if _, err := dispatcher.CallPreTurnHook(context.Background(), ep, nil); err == nil {
-		t.Errorf("expected error for nil PreTurnRequest")
-	}
-	if _, err := dispatcher.CallPostTurnHook(context.Background(), ep, nil); err == nil {
-		t.Errorf("expected error for nil PostTurnRequest")
-	}
+	_, err = dispatcher.CallWakeHook(context.Background(), ep, nil)
+	assert.Error(t, err, "expected error for nil WakeRequest")
+	_, err = dispatcher.CallPreTurnHook(context.Background(), ep, nil)
+	assert.Error(t, err, "expected error for nil PreTurnRequest")
+	_, err = dispatcher.CallPostTurnHook(context.Background(), ep, nil)
+	assert.Error(t, err, "expected error for nil PostTurnRequest")
 
 	var nilDispatcher *DefaultWebhookDispatcher
-	if _, err := nilDispatcher.CallWakeHook(context.Background(), ep, &WakeRequest{}); err == nil {
-		t.Errorf("expected error on nil dispatcher")
-	}
+	_, err = nilDispatcher.CallWakeHook(context.Background(), ep, &WakeRequest{})
+	assert.Error(t, err, "expected error on nil dispatcher")
 }
 
 func assertWebhookDispatcherNetworkAndPayloadErrors(t *testing.T, dispatcher *DefaultWebhookDispatcher) {
 	t.Helper()
 	ep := &config.WebhookEndpoint{URL: "http://127.0.0.1:9999"}
 	epInvalid := &config.WebhookEndpoint{URL: "http://invalid-url-that-does-not-exist:9999", TimeoutMs: 5}
-	if _, err := dispatcher.CallWakeHook(context.Background(), epInvalid, &WakeRequest{ChannelID: "c1"}); err == nil {
-		t.Errorf("expected network error on invalid host")
-	}
-	if _, err := dispatcher.CallPreTurnHook(context.Background(), epInvalid, &PreTurnRequest{ChannelID: "c1"}); err == nil {
-		t.Errorf("expected network error on invalid host for PreTurn")
-	}
-	if _, err := dispatcher.CallPostTurnHook(context.Background(), epInvalid, &PostTurnRequest{ChannelID: "c1"}); err == nil {
-		t.Errorf("expected network error on invalid host for PostTurn")
-	}
+	_, err := dispatcher.CallWakeHook(context.Background(), epInvalid, &WakeRequest{ChannelID: "c1"})
+	assert.Error(t, err, "expected network error on invalid host")
+	_, err = dispatcher.CallPreTurnHook(context.Background(), epInvalid, &PreTurnRequest{ChannelID: "c1"})
+	assert.Error(t, err, "expected network error on invalid host for PreTurn")
+	_, err = dispatcher.CallPostTurnHook(context.Background(), epInvalid, &PostTurnRequest{ChannelID: "c1"})
+	assert.Error(t, err, "expected network error on invalid host for PostTurn")
 
-	if err := dispatcher.dispatch(context.Background(), "on_wake", ep, nil, nil); err == nil || !strings.Contains(err.Error(), "payload is nil") {
-		t.Errorf("expected nil payload error, got %v", err)
-	}
-	if err := dispatcher.dispatch(context.Background(), "on_wake", ep, make(chan int), nil); err == nil || !strings.Contains(err.Error(), "failed to marshal") {
-		t.Errorf("expected marshal error, got %v", err)
-	}
-	if err := dispatcher.dispatch(context.Background(), "on_wake", &config.WebhookEndpoint{URL: "http://example.com/\x7fbad"}, "ok", nil); err == nil || !strings.Contains(err.Error(), "failed to create http request") {
-		t.Errorf("expected http request creation error, got %v", err)
-	}
+	assert.ErrorContains(t, dispatcher.dispatch(context.Background(), "on_wake", ep, nil, nil), "payload is nil", "expected nil payload error")
+	assert.ErrorContains(t, dispatcher.dispatch(context.Background(), "on_wake", ep, make(chan int), nil), "failed to marshal", "expected marshal error")
+	assert.ErrorContains(t, dispatcher.dispatch(context.Background(), "on_wake", &config.WebhookEndpoint{URL: "http://example.com/\x7fbad"}, "ok", nil), "failed to create http request", "expected http request creation error")
 }
 
 func TestWebhookDispatcher_ValidationAndGuards(t *testing.T) {
@@ -252,9 +230,7 @@ func TestWebhookDispatcher_ValidationAndGuards(t *testing.T) {
 	assertWebhookDispatcherNilGuards(t, dispatcher)
 
 	customDisp := NewWebhookDispatcherWithClient(nil)
-	if customDisp.client == nil {
-		t.Errorf("expected non-nil client with NewWebhookDispatcherWithClient(nil)")
-	}
+	assert.NotNil(t, customDisp.client, "expected non-nil client with NewWebhookDispatcherWithClient(nil)")
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(WakeResponse{Override: "wake"})
@@ -263,9 +239,8 @@ func TestWebhookDispatcher_ValidationAndGuards(t *testing.T) {
 
 	dispWithNilClient := &DefaultWebhookDispatcher{client: nil}
 	resp, err := dispWithNilClient.CallWakeHook(t.Context(), &config.WebhookEndpoint{URL: ts.URL}, &WakeRequest{ChannelID: "c1"})
-	if err != nil || resp.Override != "wake" {
-		t.Fatalf("unexpected response with nil client: resp=%+v err=%v", resp, err)
-	}
+	require.NoError(t, err, "unexpected error with nil client")
+	require.Equal(t, "wake", resp.Override, "unexpected response with nil client: resp=%+v", resp)
 
 	assertWebhookDispatcherNetworkAndPayloadErrors(t, dispatcher)
 
@@ -279,13 +254,11 @@ func TestWebhookDispatcher_ValidationAndGuards(t *testing.T) {
 		}),
 	}
 	dispWithErrBody := NewWebhookDispatcherWithClient(clientWithErrBody)
-	if err := dispWithErrBody.dispatch(context.Background(), "on_wake", &config.WebhookEndpoint{URL: "http://example.com"}, "ok", &WakeResponse{}); err == nil || !strings.Contains(err.Error(), "failed to read webhook response body") {
-		t.Errorf("expected body read error, got %v", err)
-	}
+	err = dispWithErrBody.dispatch(context.Background(), "on_wake", &config.WebhookEndpoint{URL: "http://example.com"}, "ok", &WakeResponse{})
+	assert.ErrorContains(t, err, "failed to read webhook response body", "expected body read error")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := dispatcher.CallWakeHook(ctx, &config.WebhookEndpoint{URL: ts.URL}, &WakeRequest{ChannelID: "c1"}); err == nil {
-		t.Fatalf("expected error on canceled context")
-	}
+	_, err = dispatcher.CallWakeHook(ctx, &config.WebhookEndpoint{URL: ts.URL}, &WakeRequest{ChannelID: "c1"})
+	require.Error(t, err, "expected error on canceled context")
 }
