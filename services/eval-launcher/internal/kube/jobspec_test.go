@@ -148,7 +148,12 @@ func TestBuildEvalJob_CodexMountsAuthDirOnly(t *testing.T) {
 
 	podSpec := job.Spec.Template.Spec
 	runner := podSpec.Containers[0]
-	require.Equal(t, []string{"/usr/local/bin/eval-runner"}, runner.Command, "runner.Command")
+	require.Len(t, runner.Command, 5, "runner.Command = %v, want [/bin/sh -eu -c <script> --]", runner.Command)
+	script := runner.Command[3]
+	require.NotContains(t, script, "pulse-codex-01", "runner script must not interpolate request value")
+	require.GreaterOrEqual(t, len(runner.Args), 2, "runner.Args too short: %v", runner.Args)
+	require.Equal(t, "/artifacts/pulse-codex-01/codex-control", runner.Args[0], "runner.Args[0]")
+	require.Equal(t, "--engine", runner.Args[1], "runner.Args[1]")
 	require.Contains(t, runner.Args, "--auth-rw-dir", "runner args")
 	require.Contains(t, runner.Args, "/data/codex", "runner args")
 	for _, e := range runner.Env {
