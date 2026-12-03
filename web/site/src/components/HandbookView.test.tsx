@@ -236,7 +236,7 @@ describe('HandbookView component', () => {
 
     const sidebar = screen.getByTestId('handbook-nav-list');
     expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(6);
-    expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(29);
+    expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(30);
 
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
