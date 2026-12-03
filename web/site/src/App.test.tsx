@@ -220,6 +220,29 @@ describe('App component', () => {
     expect(screen.getByTestId('landing-view')).toBeTruthy();
   });
 
+  it('applies site-main-docs class to main only on docs routes', () => {
+    render(<App />);
+    const main = document.getElementById('main-content');
+    expect(main).toBeTruthy();
+    expect(main?.classList.contains('site-main')).toBe(true);
+    expect(main?.classList.contains('site-main-docs')).toBe(false);
+
+    act(() => {
+      window.location.hash = '#/docs';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    expect(main?.classList.contains('site-main')).toBe(true);
+    expect(main?.classList.contains('site-main-docs')).toBe(true);
+
+    act(() => {
+      window.location.hash = '#/';
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    });
+
+    expect(main?.classList.contains('site-main-docs')).toBe(false);
+  });
+
   it('scrolls to top when route changes', () => {
     const scrollSpy = vi.fn();
     window.scrollTo = scrollSpy;
