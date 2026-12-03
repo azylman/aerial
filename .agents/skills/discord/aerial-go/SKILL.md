@@ -7,6 +7,33 @@ description: TRIGGER — load whenever authoring, reviewing, refactoring, or tes
 
 Load this skill alongside the pinned community Go skills (`golang-code-style`, `golang-safety`, `golang-security`, `golang-concurrency`, `golang-context`, `golang-database`, `golang-error-handling`, `golang-testing`, `golang-troubleshooting`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`) whenever authoring, reviewing, refactoring, or testing Go (`.go`) code across Aerial repositories. For declarative PostgreSQL `schema.sql` / Ariga Atlas migrations, read [`references/atlas-migrations.md`](references/atlas-migrations.md).
 
+## Completion Gate (Run Before Reporting Any Go Work Done)
+
+Applies to every new or changed service, including standalone modules. Plan for it from the start: a feature is unfinished until its package has tests. After the last code edit, run all of these from the module root, fix what they show, and rerun:
+
+```bash
+go test -race -count=1 -coverprofile=cover.out ./...   # read EVERY package line
+go tool cover -func=cover.out | tail -1                # total
+# hygiene: each command should print nothing
+grep -rnE 'time\.Sleep|http\.DefaultClient|http\.(Get|Head|Post|PostForm)\(' --include='*_test.go' .
+grep -rnE 'http\.Client\{' --include='*_test.go' . | grep -v 'Transport:'
+grep -rniE '(create|alter|drop) +(unique +)?(table|index)' --include='*.go' --exclude='*_test.go' .
+grep -rl 'pgtest\.NewDSN' --include='*_test.go' . | xargs -r grep -L 't\.Parallel()'
+# layering: check each internal import against L0 -> L3
+go list -f '{{.ImportPath}} -> {{join .Imports " "}}' ./...
+```
+
+- **Pass bar**: tests pass, total >= 95% and every package >= 95%. A `0.0%`, `[no test files]`, `[setup failed]` or `FAIL` line means not done. Fix it by adding tests, never by only describing the gap.
+- **Where the missing coverage usually is**: `model`/`config` (table tests of every validation branch), `store` (its own `_test.go` with `pgtest`: each method's success, not-found, conflict, and closed-pool error), `service`/`ticker`/`server` (each error return, driven through the consumer interface or a closed store), and `package main` (`run` with a bad env, an unreachable DB, an occupied port, and a clean cancel).
+- **Safe test client**, including in `main_test.go` (a `Timeout` alone is not enough):
+
+```go
+client := &http.Client{Transport: &http.Transport{}, Timeout: 5 * time.Second}
+t.Cleanup(client.CloseIdleConnections)
+```
+
+## Invariants
+
 - **Community Go Skill Overrides & Library Recommendations**:
   - **Testing (`testify` mandatory; supersedes `samber/cc-skills-golang@golang-testing`)**: Condition + `t.Fatal`/`t.Fatalf` becomes `require.<Specific>` and condition + `t.Error`/`t.Errorf` becomes `assert.<Specific>`, using the most specific matcher (`NoError`, `ErrorIs`, `ErrorAs`, `EqualError`, `ErrorContains`, `Equal(t, want, got)`, `Len`, `Contains`, `ElementsMatch`, `JSONEq`, `Eventually`) with the expected value first; never call `require` in a goroutine the test spawned (use `assert` or send the error back). Fixture errors built inside tests may stay stdlib. Banned: `testify/mock` hand-written mocks and call-count assertions (test purity), `testify/suite`, `//go:build integration` tags (DB tests run inline via `pkg/pgtest`), and `gotests` (not installed). `scripts/code-health` enforces this (`checkTestifyAssertions` fails any `Fatal`/`Fatalf`/`Error`/`Errorf` call on a `*testing.T`/`B`/`F` or `testing.TB` parameter outside `evals/`).
   - **Structured Errors (`samber/oops` mandatory alongside `samber/cc-skills-golang@golang-error-handling`)**: No `fmt.Errorf` in production code, because oops context reaches `slog` only when the outermost error is an oops error. Each package declares one unexported `const errDomain = "<component>.<package>"` and calls `oops.In(errDomain)` inline: a format whose only `%w` is the trailing `": %w"` becomes `.Wrapf(err, "<msg>", args...)`; every other shape (no `%w`, `%w` mid-string, or two or more `%w` like `"%w: %w"`) becomes `.Errorf(<same format>, <same args>)` so `errors.Is`/`errors.As` still reach every wrapped error, and an in-function `errors.New` becomes `.New(...)`, all with identical `Error()` text. Package-level sentinels (`var ErrX = errors.New(...)`) and custom error types stay stdlib. Attach `.With("<snake_case_key>", v)` for identifiers already in the message (`build_id`, `thread_id`, ...), and log the error value (`"error", err`), never `err.Error()`. Keep every `restate.ToTerminalError`/`ToRetryableError` where it is: oops wraps keep `IsTerminalError`/`Code()`, but a terminal error copies only the message, so log context before converting. `scripts/code-health` enforces this (`checkNoStdlibErrors` fails every `fmt.Errorf` and every in-function `errors.New` in non-test Go outside `evals/`).
