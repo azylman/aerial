@@ -68,7 +68,7 @@ channels:
           title: 'Credential Sources and Binary Overrides',
           lead: 'Declare explicit credential paths and optional CLI binary locations in config.yaml.',
           paragraphs: [
-            'Each CLI engine reads its authentication token from a declared credential source. You specify a file path or mark unused providers as disabled.',
+            'Each CLI engine reads its authentication token from a declared credential source. See Infisical Secrets & CLI Auth for Infisical secret names and mount setup.',
             'You can override default CLI binary paths when testing custom builds or pinned releases inside the execution container.',
           ],
           codeSnippets: [
@@ -77,9 +77,9 @@ channels:
               caption: 'Explicit credential_sources and binary path overrides',
               code: `credential_sources:
   oauth:
-    path: /secrets/oauth-credentials.json
+    path: /local/antigravity-oauth-token
   codex:
-    path: /secrets/codex-auth.json
+    path: /local/codex-auth.json
   muse:
     disabled: true
 

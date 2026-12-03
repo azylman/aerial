@@ -19,14 +19,14 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
           lead: 'Use these four shell scripts in scripts/ to bootstrap clusters, submit pull requests, verify changes, and generate database migrations.',
           paragraphs: [
             'The quickstart.sh, verify.sh, and atlas-diff.sh scripts print usage instructions when you pass --help. The aerial-pr.sh script prints its usage line when you run it with no command.',
-            'Run scripts/aerial-pr.sh to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
+            'Run ./scripts/aerial-pr.sh to clone an isolated scratch workspace, verify staged changes, and open a pull request without writing tokens to disk.',
           ],
           bullets: [
             'Run ./scripts/quickstart.sh to create the private config repository, install k3s and Flux CLI, seed bootstrap secrets, and start cluster reconciliation.',
             'Run ./scripts/aerial-pr.sh init <repo> to create an isolated scratch clone on a new feature branch.',
             'Run ./scripts/aerial-pr.sh submit <scratch_dir> "<title>" to verify staged files, commit, push, and open a pull request.',
             'Run ./scripts/aerial-pr.sh override-roborev <pr_number> "<rebuttal>" to record a technical override comment and rerun failed review jobs.',
-            'Run ./scripts/verify.sh --staged to format staged Go files, check Bazel files, run linters, enforce test coverage, and build the documentation bundle when you stage web/site/ or web/theme/ files. Run ./scripts/verify.sh without --staged to always build the documentation bundle.',
+            'Run ./scripts/verify.sh --staged to format staged Go files, check Bazel files, run linters, and enforce coverage. The --staged flag builds the docs bundle only when staged changes touch web/site/ or web/theme/. Omit --staged to always build the docs bundle.',
             'Run ./scripts/atlas-diff.sh <migration_name> [target_dir] to diff declarative schema.sql changes against a temporary PostgreSQL 19 instance and validate migrations.',
           ],
           codeSnippets: [
