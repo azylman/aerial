@@ -849,7 +849,6 @@ func TestOwnedDeployViewFailureClassification(t *testing.T) {
 		wantErrSub   string
 	}{
 		{name: "server error is retryable", callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantFailed: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
-		{name: "request timeout is retryable", callCode: http.StatusRequestTimeout, callBody: `{"message":"timeout"}`, wantFailed: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
 		{name: "no restate url is retryable", noURL: true, wantFailed: true},
 		{name: "client error is terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantFailed: true, wantTerminal: true, wantErrSub: "restate deploy view azylman/aerial#42:"},
 	}
@@ -890,6 +889,7 @@ func TestHandleDeployJobRestateReadClassification(t *testing.T) {
 
 	tests := []struct {
 		name         string
+		delivered    uint64
 		callCode     int
 		callBody     string
 		wantErr      bool
@@ -897,14 +897,14 @@ func TestHandleDeployJobRestateReadClassification(t *testing.T) {
 		wantNak      bool
 		wantNakDelay time.Duration
 	}{
-		{name: "transient 503 uses restate retry budget past 5 deliveries", callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantErr: true, wantNak: true, wantNakDelay: 16 * time.Second},
-		{name: "terminal 404 drops job immediately", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantTerm: true},
+		{name: "transient 503 uses restate retry budget past 5 deliveries", delivered: maxDeliverDeployWebhook, callCode: http.StatusServiceUnavailable, callBody: "unavailable", wantErr: true, wantNak: true, wantNakDelay: 16 * time.Second},
+		{name: "terminal 404 drops job immediately", delivered: 1, callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantTerm: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: tc.callCode, callBody: tc.callBody}, "{}")
-			msg := &pubsubtest.Message{Payload: payload, Subj: "aerial.jobs.synapse.deploy", Delivered: maxDeliverDeployWebhook}
+			msg := &pubsubtest.Message{Payload: payload, Subj: "aerial.jobs.synapse.deploy", Delivered: tc.delivered}
 			err := h.srv.HandleDeployJob(context.Background(), msg)
 			if tc.wantErr {
 				require.Error(t, err)

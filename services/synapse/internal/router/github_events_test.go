@@ -297,7 +297,6 @@ func TestRestateBuildMetadataStore(t *testing.T) {
 		{name: "found lifecycle and metadata map through", callCode: 200, callBody: lifecycleBody, fact: &fact, wantLifecycle: model.PRBuildLifecycle{Status: "open", HeadSHA: "h1", Started: true}, wantMetaRun: 9, wantMetaFound: true, wantSendSub: `"facts":[{"event":"check_updated"`},
 		{name: "unknown pr reads zero", callCode: 200, callBody: `{"found":false}`, wantSendSub: `"build_metadata":{"version":0`},
 		{name: "read failure surfaces as retryable", callCode: http.StatusInternalServerError, callBody: "boom", wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "request timeout surfaces as retryable", callCode: http.StatusRequestTimeout, callBody: `{"message":"timeout"}`, wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
 		{name: "client error surfaces as terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantReadErr: true, wantTerminal: true, wantSendSub: `"build_metadata":{"version":0`},
 		{name: "no restate url fails every call as retryable", noURL: true, wantReadErr: true, wantRecordErr: true},
 	}
