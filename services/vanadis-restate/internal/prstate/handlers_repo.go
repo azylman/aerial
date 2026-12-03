@@ -552,7 +552,7 @@ func hasActiveUpdatedPR(st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR)
 			continue
 		}
 		if st.WasPRUpdatedForMain(pr.Number) {
-			if strings.EqualFold(pr.MergeableState, "dirty") || strings.EqualFold(pr.MergeableState, "conflicting") {
+			if pr.AutoMerge == nil || strings.EqualFold(pr.MergeableState, "dirty") || strings.EqualFold(pr.MergeableState, "conflicting") {
 				st.ClearPRUpdatedForMain(pr.Number)
 				continue
 			}
@@ -615,6 +615,9 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 			}
 			continue
 		case UpdateBranchUpdated, UpdateBranchUpToDate:
+			if pr.AutoMerge == nil {
+				continue
+			}
 			st.MarkPRUpdatedForMain(pr.Number)
 		}
 		break
@@ -647,7 +650,7 @@ func (h *RepoHandlers) isEmptyHeadConflicting(ctx context.Context, repo string, 
 func (h *RepoHandlers) broadcastMergeQueue(ctx context.Context, st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR, out *RepoEffectOutcome) error {
 	var candidates []GitHubPR
 	for _, pr := range prs {
-		if !autoUpdateEligible(st, policy, pr) {
+		if !autoUpdateEligible(st, policy, pr) || pr.AutoMerge == nil {
 			continue
 		}
 		if strings.EqualFold(pr.MergeableState, "dirty") || strings.EqualFold(pr.MergeableState, "conflicting") {
