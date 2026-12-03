@@ -569,6 +569,7 @@ func TestLoadBaselineSummary_EmptyDirFailsFast(t *testing.T) {
 
 	emptyDir := t.TempDir()
 	mustMkdirAll(t, filepath.Join(emptyDir, "misc"))
+	mustMkdirAll(t, filepath.Join(emptyDir, "anvil-ctrl-agy"))
 
 	tests := []struct {
 		name string
@@ -592,5 +593,22 @@ func TestLoadBaselineSummary_EmptyDirFailsFast(t *testing.T) {
 				t.Fatalf("expected no trials found error, got %v", err)
 			}
 		})
+	}
+}
+
+func TestLoadRunGroup_DoesNotDescendIntoTrialSubdirs(t *testing.T) {
+	t.Parallel()
+
+	trialRoot := t.TempDir()
+	mustWriteFile(t, filepath.Join(trialRoot, "grade.json"), `{"passed_count":9,"failed_count":1}`)
+	mustMkdirAll(t, filepath.Join(trialRoot, "workspace", "foo-bar"))
+	mustMkdirAll(t, filepath.Join(trialRoot, "share", "foo-bar"))
+
+	summary, err := LoadRunGroup(trialRoot, 0)
+	if err != nil {
+		t.Fatalf("LoadRunGroup: %v", err)
+	}
+	if len(summary.Trials) != 0 {
+		t.Fatalf("expected 0 nested trials when root itself has trial artifacts, got %d", len(summary.Trials))
 	}
 }

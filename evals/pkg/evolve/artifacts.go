@@ -171,10 +171,17 @@ func hasTrialArtifacts(dir string) bool {
 	return false
 }
 
+func isKnownTrialMode(mode string) bool {
+	return strings.EqualFold(mode, "control") || strings.EqualFold(mode, "treatment")
+}
+
 func appendTrialsFromDir(dir string, depth, maxTranscriptBytes int, summary *RunGroupSummary, seenArms map[string]struct{}) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return fmt.Errorf("read run group dir %q: %w", dir, err)
+	}
+	if hasTrialArtifacts(dir) {
+		return nil
 	}
 
 	for _, entry := range entries {
@@ -183,8 +190,9 @@ func appendTrialsFromDir(dir string, depth, maxTranscriptBytes int, summary *Run
 		}
 		childPath := filepath.Join(dir, entry.Name())
 		dirEngine, dirMode, ok := splitTrialDirName(entry.Name())
+		hasArtifacts := hasTrialArtifacts(childPath)
 
-		if !hasTrialArtifacts(childPath) && depth == 0 {
+		if !hasArtifacts && depth == 0 {
 			before := len(summary.Trials)
 			if err := appendTrialsFromDir(childPath, depth+1, maxTranscriptBytes, summary, seenArms); err != nil {
 				return err
@@ -194,7 +202,7 @@ func appendTrialsFromDir(dir string, depth, maxTranscriptBytes int, summary *Run
 			}
 		}
 
-		if !ok {
+		if !ok || (!hasArtifacts && !isKnownTrialMode(dirMode)) {
 			continue
 		}
 
