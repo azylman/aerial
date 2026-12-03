@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/stretchr/testify/require"
 )
 
 func TestRegisterCollector(t *testing.T) {
@@ -26,16 +27,5 @@ func TestRegisterCollector(t *testing.T) {
 		Name: name,
 		Help: "Conflicting help text provoking error",
 	})
-	didPanic := false
-	func() {
-		defer func() {
-			if r := recover(); r != nil {
-				didPanic = true
-			}
-		}()
-		RegisterCollector(conflicting)
-	}()
-	if !didPanic {
-		t.Fatal("expected panic on conflicting collector registration, got none")
-	}
+	require.Panics(t, func() { RegisterCollector(conflicting) }, "expected panic on conflicting collector registration, got none")
 }

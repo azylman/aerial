@@ -6,15 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+const errDomain = "pkg.eriwire"
 
 // Effort level constants accepted across eri prompts and dispatch calls.
 const (
@@ -93,25 +96,25 @@ func NewInternalLLMClient(endpointURL string, httpClient *http.Client, effort ..
 // Complete sends prompt to the LLM endpoint and returns the completion response.
 func (c *InternalLLMClient) Complete(ctx context.Context, prompt string) (string, error) {
 	if c == nil || c.httpClient == nil {
-		return "", errors.New("internal llm client is not initialized")
+		return "", oops.In(errDomain).New("internal llm client is not initialized")
 	}
 	trimmed := strings.TrimSpace(prompt)
 	if trimmed == "" {
-		return "", errors.New("llm prompt cannot be empty")
+		return "", oops.In(errDomain).New("llm prompt cannot be empty")
 	}
 	if c.url == "" {
-		return "", errors.New("eri llm url is not configured")
+		return "", oops.In(errDomain).New("eri llm url is not configured")
 	}
 	reqBody, err := json.Marshal(InternalLLMRequest{
 		Prompt: trimmed,
 		Effort: c.effort,
 	})
 	if err != nil {
-		return "", fmt.Errorf("marshal internal llm request: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "marshal internal llm request")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(reqBody))
 	if err != nil {
-		return "", fmt.Errorf("create internal llm request: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "create internal llm request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if key := LLMKeyFrom(ctx); key != "" {
@@ -119,19 +122,19 @@ func (c *InternalLLMClient) Complete(ctx context.Context, prompt string) (string
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("internal llm request failed: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "internal llm request failed")
 	}
 	defer resp.Body.Close()
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", fmt.Errorf("read internal llm response: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "read internal llm response")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("internal llm returned status %d: %s", resp.StatusCode, string(respBytes))
+		return "", oops.In(errDomain).Errorf("internal llm returned status %d: %s", resp.StatusCode, string(respBytes))
 	}
 	var parsed InternalLLMResponse
 	if err := json.Unmarshal(respBytes, &parsed); err != nil {
-		return "", fmt.Errorf("decode internal llm response: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "decode internal llm response")
 	}
 	return parsed.Response, nil
 }

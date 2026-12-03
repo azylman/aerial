@@ -13,7 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"log/slog"
 	"net"
@@ -23,6 +22,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -35,6 +35,8 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 	"gopkg.in/yaml.v3"
 )
+
+const errDomain = "pkg.tracing"
 
 // ScopeName is the instrumentation scope used for spans created by this package.
 const ScopeName = "github.com/azylman/aerial/pkg/tracing"
@@ -78,17 +80,17 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, nil
 	}
 	if err != nil {
-		return Config{}, fmt.Errorf("read tracing config: %w", err)
+		return Config{}, oops.In(errDomain).Wrapf(err, "read tracing config")
 	}
 	var cfg Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return Config{}, fmt.Errorf("parse tracing config: %w", err)
+		return Config{}, oops.In(errDomain).Wrapf(err, "parse tracing config")
 	}
 	if cfg.Enabled && strings.TrimSpace(cfg.Endpoint) == "" {
-		return Config{}, errors.New("tracing config: endpoint is required when enabled")
+		return Config{}, oops.In(errDomain).New("tracing config: endpoint is required when enabled")
 	}
 	if cfg.SampleRatio < 0 || cfg.SampleRatio > 1 {
-		return Config{}, fmt.Errorf("tracing config: sample_ratio %v must be within [0, 1]", cfg.SampleRatio)
+		return Config{}, oops.In(errDomain).Errorf("tracing config: sample_ratio %v must be within [0, 1]", cfg.SampleRatio)
 	}
 	return cfg, nil
 }
@@ -125,7 +127,7 @@ func Setup(ctx context.Context, service string, cfg Config) (func(context.Contex
 	exporter, err := otlptracehttp.New(ctx, exporterOpts...)
 	if err != nil {
 		otel.SetTracerProvider(noop.NewTracerProvider())
-		return func(context.Context) error { return nil }, fmt.Errorf("create otlp exporter: %w", err)
+		return func(context.Context) error { return nil }, oops.In(errDomain).Wrapf(err, "create otlp exporter")
 	}
 	res, err := newResource(ctx, service, cfg)
 	if err != nil {

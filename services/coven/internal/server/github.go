@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -14,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/services/coven/internal/config"
@@ -170,7 +171,7 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 	if payload != nil {
 		data, err := json.Marshal(payload)
 		if err != nil {
-			return nil, fmt.Errorf("failed to marshal request payload: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to marshal request payload")
 		}
 		bodyReader = bytes.NewReader(data)
 	}
@@ -182,7 +183,7 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 
 	req, err := githubapi.NewRequest(ctx, apiURL, p.token, method, path, bodyReader)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create http request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
 	url := req.URL.String()
 
@@ -192,18 +193,18 @@ func (p *GitHubSkillPublisher) doRequest(ctx context.Context, method, endpoint s
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("http request %s %s failed: %w", method, url, err)
+		return nil, oops.In(errDomain).Wrapf(err, "http request %s %s failed", method, url)
 	}
 	defer resp.Body.Close()
 
 	limited := io.LimitReader(resp.Body, 2<<20)
 	respBytes, err := io.ReadAll(limited)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read response body: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read response body")
 	}
 
 	if resp.StatusCode >= 400 {
-		return respBytes, fmt.Errorf("github api %s %s returned %d: %s", method, url, resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		return respBytes, oops.In(errDomain).Errorf("github api %s %s returned %d: %s", method, url, resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 
 	return respBytes, nil
@@ -213,11 +214,11 @@ func (p *GitHubSkillPublisher) hasOpenCovenSkillPR(ctx context.Context) (bool, e
 	listPullsEndpoint := fmt.Sprintf("/repos/%s/%s/pulls?state=open&per_page=30", p.owner, p.repo)
 	pullsData, err := p.doRequest(ctx, http.MethodGet, listPullsEndpoint, nil)
 	if err != nil {
-		return false, fmt.Errorf("github: failed to list open pull requests: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "github: failed to list open pull requests")
 	}
 	var openPRs []ghPullRequest
 	if err := json.Unmarshal(pullsData, &openPRs); err != nil {
-		return false, fmt.Errorf("github: failed to parse open pull requests: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "github: failed to parse open pull requests")
 	}
 	for _, pr := range openPRs {
 		if strings.HasPrefix(pr.Head.Ref, "update/coven-skills-") {
@@ -232,29 +233,29 @@ func (p *GitHubSkillPublisher) resolveMainCommitAndTree(ctx context.Context) (ma
 	mainRefEndpoint := fmt.Sprintf("/repos/%s/%s/git/ref/heads/main", p.owner, p.repo)
 	mainRefData, err := p.doRequest(ctx, http.MethodGet, mainRefEndpoint, nil)
 	if err != nil {
-		return "", "", fmt.Errorf("github: failed to get heads/main: %w", err)
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to get heads/main")
 	}
 	var mainRef ghRef
 	if unmarshalErr := json.Unmarshal(mainRefData, &mainRef); unmarshalErr != nil {
-		return "", "", fmt.Errorf("github: failed to parse heads/main: %w", unmarshalErr)
+		return "", "", oops.In(errDomain).Wrapf(unmarshalErr, "github: failed to parse heads/main")
 	}
 	mainCommitSHA = strings.TrimSpace(mainRef.Object.SHA)
 	if mainCommitSHA == "" {
-		return "", "", fmt.Errorf("github: empty SHA for heads/main")
+		return "", "", oops.In(errDomain).Errorf("github: empty SHA for heads/main")
 	}
 
 	commitEndpoint := fmt.Sprintf("/repos/%s/%s/git/commits/%s", p.owner, p.repo, mainCommitSHA)
 	commitData, err := p.doRequest(ctx, http.MethodGet, commitEndpoint, nil)
 	if err != nil {
-		return "", "", fmt.Errorf("github: failed to get commit %s: %w", mainCommitSHA, err)
+		return "", "", oops.In(errDomain).With("commit_sha", mainCommitSHA).Wrapf(err, "github: failed to get commit %s", mainCommitSHA)
 	}
 	var commitInfo ghCommit
 	if err := json.Unmarshal(commitData, &commitInfo); err != nil {
-		return "", "", fmt.Errorf("github: failed to parse commit %s: %w", mainCommitSHA, err)
+		return "", "", oops.In(errDomain).With("commit_sha", mainCommitSHA).Wrapf(err, "github: failed to parse commit %s", mainCommitSHA)
 	}
 	baseTreeSHA = strings.TrimSpace(commitInfo.Tree.SHA)
 	if baseTreeSHA == "" {
-		return "", "", fmt.Errorf("github: empty tree SHA for commit %s", mainCommitSHA)
+		return "", "", oops.In(errDomain).With("commit_sha", mainCommitSHA).Errorf("github: empty tree SHA for commit %s", mainCommitSHA)
 	}
 	return mainCommitSHA, baseTreeSHA, nil
 }
@@ -276,15 +277,15 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	createTreeEndpoint := fmt.Sprintf("/repos/%s/%s/git/trees", p.owner, p.repo)
 	treeData, err := p.doRequest(ctx, http.MethodPost, createTreeEndpoint, treeReq)
 	if err != nil {
-		return "", "", fmt.Errorf("github: failed to create tree: %w", err)
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create tree")
 	}
 	var treeResp ghCreateTreeResponse
 	if unmarshalErr := json.Unmarshal(treeData, &treeResp); unmarshalErr != nil {
-		return "", "", fmt.Errorf("github: failed to parse created tree: %w", unmarshalErr)
+		return "", "", oops.In(errDomain).Wrapf(unmarshalErr, "github: failed to parse created tree")
 	}
 	newTreeSHA := strings.TrimSpace(treeResp.SHA)
 	if newTreeSHA == "" {
-		return "", "", fmt.Errorf("github: empty SHA for created tree")
+		return "", "", oops.In(errDomain).Errorf("github: empty SHA for created tree")
 	}
 
 	commitMsg := formatSkillCommitMessage(changes)
@@ -296,15 +297,15 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 	createCommitEndpoint := fmt.Sprintf("/repos/%s/%s/git/commits", p.owner, p.repo)
 	commitRespData, err := p.doRequest(ctx, http.MethodPost, createCommitEndpoint, commitReq)
 	if err != nil {
-		return "", "", fmt.Errorf("github: failed to create commit: %w", err)
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create commit")
 	}
 	var commitResp ghCreateCommitResponse
 	if err := json.Unmarshal(commitRespData, &commitResp); err != nil {
-		return "", "", fmt.Errorf("github: failed to parse created commit: %w", err)
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to parse created commit")
 	}
 	newCommitSHA = strings.TrimSpace(commitResp.SHA)
 	if newCommitSHA == "" {
-		return "", "", fmt.Errorf("github: empty SHA for created commit")
+		return "", "", oops.In(errDomain).Errorf("github: empty SHA for created commit")
 	}
 
 	ts := p.now().Unix()
@@ -317,7 +318,7 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 		SHA: newCommitSHA,
 	}
 	if _, err := p.doRequest(ctx, http.MethodPost, createRefEndpoint, refReq); err != nil {
-		return "", "", fmt.Errorf("github: failed to create ref %s: %w", branchRef, err)
+		return "", "", oops.In(errDomain).Wrapf(err, "github: failed to create ref %s", branchRef)
 	}
 	return branchName, newCommitSHA, nil
 }
@@ -325,10 +326,10 @@ func (p *GitHubSkillPublisher) createSkillCommitAndBranch(ctx context.Context, m
 // PublishSkillChanges publishes compiled skill changes to the configuration repository as an auto-merging PR.
 func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes []SkillFileChange) (int, error) {
 	if p.token == "" {
-		return 0, fmt.Errorf("github: missing GITHUB_PAT")
+		return 0, oops.In(errDomain).Errorf("github: missing GITHUB_PAT")
 	}
 	if p.repo == config.DefaultStack {
-		return 0, fmt.Errorf("github: publishing directly to aerial repository is forbidden")
+		return 0, oops.In(errDomain).Errorf("github: publishing directly to aerial repository is forbidden")
 	}
 	if len(changes) == 0 {
 		return 0, nil
@@ -336,7 +337,7 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 
 	for _, c := range changes {
 		if !validSkillRelPathRegex.MatchString(c.RelPath) {
-			return 0, fmt.Errorf("github: invalid skill relative path %q", c.RelPath)
+			return 0, oops.In(errDomain).Errorf("github: invalid skill relative path %q", c.RelPath)
 		}
 	}
 
@@ -376,11 +377,11 @@ func (p *GitHubSkillPublisher) PublishSkillChanges(ctx context.Context, changes 
 		if _, delErr := p.doRequest(context.WithoutCancel(ctx), http.MethodDelete, delEndpoint, nil); delErr != nil {
 			log.Printf("[coven-github] warning deleting orphan branch %s: %v", branchName, delErr)
 		}
-		return 0, fmt.Errorf("github: failed to create pull request: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "github: failed to create pull request")
 	}
 	var prResp ghCreatePRResponse
 	if err := json.Unmarshal(prData, &prResp); err != nil {
-		return 0, fmt.Errorf("github: failed to parse created pull request: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "github: failed to parse created pull request")
 	}
 	prNumber := prResp.Number
 	p.finalizePublishedSkillPR(ctx, prNumber, strings.TrimSpace(prResp.NodeID), branchName, newCommitSHA, prTitle, changes)
@@ -413,18 +414,18 @@ func (p *GitHubSkillPublisher) enableAutoMerge(ctx context.Context, nodeID strin
 func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operationName string, payload any) error {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("failed to marshal %s payload: %w", operationName, err)
+		return oops.In(errDomain).Wrapf(err, "failed to marshal %s payload", operationName)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("failed to create %s request: %w", operationName, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create %s request", operationName)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := p.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s request failed: %w", operationName, err)
+		return oops.In(errDomain).Wrapf(err, "%s request failed", operationName)
 	}
 	defer resp.Body.Close()
 
@@ -432,9 +433,9 @@ func (p *GitHubSkillPublisher) postJSON(ctx context.Context, targetURL, operatio
 		limited := io.LimitReader(resp.Body, 2<<20)
 		body, readErr := io.ReadAll(limited)
 		if readErr != nil {
-			return fmt.Errorf("%s returned status %d (failed to read body: %w)", operationName, resp.StatusCode, readErr)
+			return oops.In(errDomain).Errorf("%s returned status %d (failed to read body: %w)", operationName, resp.StatusCode, readErr)
 		}
-		return fmt.Errorf("%s returned status %d: %s", operationName, resp.StatusCode, strings.TrimSpace(string(body)))
+		return oops.In(errDomain).Errorf("%s returned status %d: %s", operationName, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 
 	return nil
@@ -469,7 +470,7 @@ func (p *GitHubSkillPublisher) NotifyShortFriction(ctx context.Context, content 
 		return nil
 	}
 	if p.eriURL == "" {
-		return errors.New("eri URL is not configured")
+		return oops.In(errDomain).New("eri URL is not configured")
 	}
 	return p.notifyShortFrictionHTTP(ctx, content)
 }
@@ -626,18 +627,18 @@ func formatSkillPRBody(changes []SkillFileChange, targetID string) string {
 func parseDesignerResponse(raw string) (*DesignerSkillResponse, error) {
 	clean := strings.TrimSpace(raw)
 	if clean == "" {
-		return nil, fmt.Errorf("empty designer response")
+		return nil, oops.In(errDomain).Errorf("empty designer response")
 	}
 
 	firstBrace := strings.Index(clean, "{")
 	if firstBrace == -1 {
-		return nil, fmt.Errorf("no json object found in designer output")
+		return nil, oops.In(errDomain).Errorf("no json object found in designer output")
 	}
 
 	var resp DesignerSkillResponse
 	dec := json.NewDecoder(strings.NewReader(clean[firstBrace:]))
 	if err := dec.Decode(&resp); err != nil {
-		return nil, fmt.Errorf("failed to decode designer response: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to decode designer response")
 	}
 	return &resp, nil
 }
@@ -773,12 +774,12 @@ func compileSkillBatch(ctx context.Context, s store.Store, llmFunc LLMClientFunc
 // them into validated SKILL.md changes, and publishes an auto-merging PR to aerial-config.
 func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama store.OllamaClient, llmFunc LLMClientFunc, publisher SkillPublisher, customSkillsDir string) (int, error) {
 	if s == nil || publisher == nil || llmFunc == nil {
-		return 0, fmt.Errorf("store, publisher, and llmFunc cannot be nil")
+		return 0, oops.In(errDomain).Errorf("store, publisher, and llmFunc cannot be nil")
 	}
 
 	pending, err := s.GetPendingProceduralCandidates(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("failed to get pending procedural candidates: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to get pending procedural candidates")
 	}
 	if len(pending) == 0 {
 		return 0, nil
@@ -791,7 +792,7 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 
 	diskSkills, err := ScanCustomSkills(ctx, cleanDir, ollama)
 	if err != nil {
-		return 0, fmt.Errorf("failed to scan custom skills from %s: %w", cleanDir, err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to scan custom skills from %s", cleanDir)
 	}
 
 	batches, _ := PlanSkillConsolidation(pending, diskSkills)
@@ -815,7 +816,7 @@ func ConsolidateProceduralSkills(ctx context.Context, s store.Store, ollama stor
 
 	prNum, err := publisher.PublishSkillChanges(ctx, state.changes)
 	if err != nil {
-		return 0, fmt.Errorf("failed to publish skill changes: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to publish skill changes")
 	}
 
 	if prNum > 0 && len(state.allPublishedIDs) > 0 {

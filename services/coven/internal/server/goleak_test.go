@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 
 	"github.com/azylman/aerial/pkg/hermetictest"
@@ -56,9 +57,7 @@ func (r pgtestRunner) Run() int {
 func newTestDB(t testing.TB) *sql.DB {
 	t.Helper()
 	db, err := store.OpenDB(context.Background(), &config.Config{DatabaseURL: pgtest.NewDSN(t)})
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
@@ -76,9 +75,8 @@ func execSQL(t testing.TB, db store.DBTX, query string, args ...any) {
 	if query == "" {
 		return
 	}
-	if _, err := db.ExecContext(context.Background(), query, args...); err != nil {
-		t.Fatalf("exec %q: %v", query, err)
-	}
+	_, err := db.ExecContext(context.Background(), query, args...)
+	require.NoError(t, err, "exec %q", query)
 }
 
 // testEmbedding returns a 384-dim vector with only dimension 0 set.

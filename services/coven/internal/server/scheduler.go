@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -258,7 +258,7 @@ func (c *CovenThread) Extract(ctx restate.ObjectContext, req ExtractJobRequest) 
 	for {
 		batch, err := restate.Run(ctx, func(rc restate.RunContext) (extractBatch, error) {
 			if c.worker == nil || c.worker.store == nil {
-				return extractBatch{}, restate.ToTerminalError(errors.New("coven worker is nil"), restate.WithErrorCode(http.StatusBadRequest))
+				return extractBatch{}, restate.ToTerminalError(oops.In(errDomain).New("coven worker is nil"), restate.WithErrorCode(http.StatusBadRequest))
 			}
 			b, err := loadExtractBatch(rc, c.worker.store, threadID, agent, batchSize)
 			return b, classifyExtractError(err)
@@ -335,7 +335,7 @@ func (c *CovenThread) processBatch(ctx restate.ObjectContext, threadID, agent st
 // extraction timeout. A timeout on a multi-turn batch asks the handler to halve the batch.
 func (w *Worker) callExtractStep(ctx context.Context, llmKey, agent string, batch extractBatch) (extractAnswer, error) {
 	if w.llmClient == nil {
-		return extractAnswer{}, restate.ToTerminalError(errors.New("coven LLM client is nil"), restate.WithErrorCode(http.StatusBadRequest))
+		return extractAnswer{}, restate.ToTerminalError(oops.In(errDomain).New("coven LLM client is nil"), restate.WithErrorCode(http.StatusBadRequest))
 	}
 	spanCtx, span := startExtractSpan(ctx, agent)
 	defer span.End()
@@ -362,7 +362,7 @@ func (w *Worker) callExtractStep(ctx context.Context, llmKey, agent string, batc
 // so the thread keeps extracting later turns, and records the skip in logs and metrics.
 func skipRejectedBatch(ctx context.Context, s store.Store, threadID, agent string, batch extractBatch, reason string) error {
 	if err := s.UpdateConversationFactWatermark(ctx, threadID, batch.MaxRowID, agent); err != nil {
-		return fmt.Errorf("failed to skip rejected extraction batch: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to skip rejected extraction batch")
 	}
 	slog.ErrorContext(ctx, "[Memory] extraction batch failed: LLM answer rejected on every attempt; skipping batch",
 		"agent", agent, "thread_id", threadID, "from_row_id", batch.Watermark, "to_row_id", batch.MaxRowID,
@@ -415,7 +415,7 @@ func (c *CovenThread) applyBatch(ctx restate.ObjectContext, threadID, agent stri
 	}
 	_, err := restatekit.RunInSpan(ctx, "coven.extract.apply", func(stepCtx context.Context, rc restate.RunContext) (struct{}, error) {
 		if err := s.UpdateConversationFactWatermark(stepCtx, threadID, maxRowID, agent); err != nil {
-			return struct{}{}, classifyExtractError(fmt.Errorf("failed to update conversation fact watermark: %w", err))
+			return struct{}{}, classifyExtractError(oops.In(errDomain).Wrapf(err, "failed to update conversation fact watermark"))
 		}
 		RecordOperation("extract", statusSuccess, 0)
 		return struct{}{}, nil
@@ -575,7 +575,7 @@ func (d *CovenDreamer) runConsolidateSkills(ctx context.Context) (int, error) {
 // interval. A Dream whose due token is stale returns without doing anything.
 func (d *CovenDreamer) Dream(ctx restate.ObjectContext, req DreamRequest) error {
 	if d == nil {
-		return restate.ToTerminalError(errors.New("coven dreamer is nil"), restate.WithErrorCode(http.StatusBadRequest))
+		return restate.ToTerminalError(oops.In(errDomain).New("coven dreamer is nil"), restate.WithErrorCode(http.StatusBadRequest))
 	}
 	stack := restate.Key(ctx)
 	if stack == "" {

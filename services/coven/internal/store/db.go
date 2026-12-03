@@ -12,10 +12,13 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib" // register pgx stdlib driver for database/sql
 	"github.com/pgvector/pgvector-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
+
+const errDomain = "coven.store"
 
 // ErrFactNotFound indicates that the requested fact does not exist in the store.
 var ErrFactNotFound = errors.New("fact not found")
@@ -233,7 +236,7 @@ var ErrNoPinnedConn = errors.New("underlying DBTX does not support pinned connec
 // Conn returns a pinned connection to the database if s.db is *sql.DB or *sql.Conn.
 func (s *SQLStore) Conn(ctx context.Context) (*sql.Conn, error) {
 	if s == nil || s.db == nil {
-		return nil, fmt.Errorf("database connection is not initialized")
+		return nil, oops.In(errDomain).Errorf("database connection is not initialized")
 	}
 	if db, ok := s.db.(*sql.DB); ok {
 		return db.Conn(ctx)
@@ -246,7 +249,7 @@ func (s *SQLStore) Conn(ctx context.Context) (*sql.Conn, error) {
 
 func (s *SQLStore) checkDB() error {
 	if s == nil || s.db == nil {
-		return fmt.Errorf("database connection is not initialized")
+		return oops.In(errDomain).Errorf("database connection is not initialized")
 	}
 	return nil
 }
@@ -280,7 +283,7 @@ func (ft *FactTime) Scan(src any) error {
 		ft.Time, ft.Valid = v.UTC(), true
 		return nil
 	default:
-		return fmt.Errorf("cannot scan %T into FactTime", src)
+		return oops.In(errDomain).Errorf("cannot scan %T into FactTime", src)
 	}
 }
 
@@ -291,10 +294,10 @@ func (s *SQLStore) InsertFact(ctx context.Context, factText string, embedding []
 	}
 	factText = strings.TrimSpace(factText)
 	if factText == "" {
-		return 0, fmt.Errorf("fact text cannot be empty")
+		return 0, oops.In(errDomain).Errorf("fact text cannot be empty")
 	}
 	if len(embedding) != ExpectedEmbeddingDim {
-		return 0, fmt.Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
+		return 0, oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
 	agent := s.effectiveStack()
 	if len(sourceAgent) > 0 && strings.TrimSpace(sourceAgent[0]) != "" {
@@ -319,7 +322,7 @@ func (s *SQLStore) execFactMutation(ctx context.Context, op, query string, args 
 
 	res, err := s.db.ExecContext(queryCtx, query, args...)
 	if err != nil {
-		return fmt.Errorf("failed to %s fact: %w", op, err)
+		return oops.In(errDomain).Wrapf(err, "failed to %s fact", op)
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
@@ -335,10 +338,10 @@ func (s *SQLStore) execFactMutation(ctx context.Context, op, query string, args 
 func (s *SQLStore) UpdateFact(ctx context.Context, id int64, factText string, embedding []float32) error {
 	factText = strings.TrimSpace(factText)
 	if factText == "" {
-		return fmt.Errorf("fact text cannot be empty")
+		return oops.In(errDomain).Errorf("fact text cannot be empty")
 	}
 	if len(embedding) != ExpectedEmbeddingDim {
-		return fmt.Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
+		return oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", ExpectedEmbeddingDim, len(embedding))
 	}
 	query := `UPDATE facts SET fact_text = $1, embedding = $2, last_reinforced_at = NOW(), reinforce_count = COALESCE(reinforce_count, 1) + 1 WHERE id = $3`
 	return s.execFactMutation(ctx, "update", query, factText, pgvector.NewVector(embedding), id)
@@ -381,7 +384,7 @@ func (s *SQLStore) FindDuplicateFact(ctx context.Context, embedding []float32, m
 		return nil, 0, nil
 	}
 	if err != nil {
-		return nil, 0, fmt.Errorf("failed to find duplicate fact: %w", err)
+		return nil, 0, oops.In(errDomain).Wrapf(err, "failed to find duplicate fact")
 	}
 	f.CreatedAt, f.LastReinforcedAt = createdAt.Time, lastReinforced.Time
 	if sim >= minSim {
@@ -535,7 +538,7 @@ ORDER BY score DESC LIMIT $2;`
 
 	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, lexemes, DefaultSparseBoost, DefaultBM25SaturationK, minScore)
 	if err != nil {
-		return nil, fmt.Errorf("candidate search failed: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "candidate search failed")
 	}
 	defer rows.Close()
 
@@ -549,7 +552,7 @@ ORDER BY score DESC LIMIT $2;`
 			&f.ID, &f.FactText, &createdAt, &lastReinforced,
 			&f.ReinforceCount, &vec, &score,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan candidate fact: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan candidate fact")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
@@ -587,7 +590,7 @@ func (s *SQLStore) GetFactsPaginated(ctx context.Context, filter FactsFilter) (*
 
 	var total int
 	if err := s.db.QueryRowContext(queryCtx, "SELECT COUNT(*) FROM facts"+whereSQL, args...).Scan(&total); err != nil {
-		return nil, fmt.Errorf("failed to count facts: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to count facts")
 	}
 
 	paginationSQL := ""
@@ -601,13 +604,13 @@ func (s *SQLStore) GetFactsPaginated(ctx context.Context, filter FactsFilter) (*
 	selectQuery := fmt.Sprintf(`SELECT id, fact_text, created_at, COALESCE(last_reinforced_at, created_at) AS last_reinforced_at, COALESCE(reinforce_count, 1) AS reinforce_count FROM facts%s ORDER BY COALESCE(reinforce_count, 1) DESC, COALESCE(last_reinforced_at, created_at) DESC, id DESC%s`, whereSQL, paginationSQL)
 	rows, err := s.db.QueryContext(queryCtx, selectQuery, args...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query facts: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query facts")
 	}
 	defer rows.Close()
 
 	facts, err := scanFacts(rows)
 	if err != nil {
-		return nil, fmt.Errorf("failed to scan fact: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to scan fact")
 	}
 
 	return &FactsResult{
@@ -679,7 +682,7 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 
 	rows, err := s.db.QueryContext(queryCtx, query, pgvector.NewVector(embedding), candidateLimit, minSim, limit)
 	if err != nil {
-		return nil, fmt.Errorf("failed to find nearest scored facts: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to find nearest scored facts")
 	}
 	defer rows.Close()
 
@@ -693,7 +696,7 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 			&createdAt, &lastReinforced,
 			&f.ReinforceCount, &sim,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan nearest scored fact: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan nearest scored fact")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
@@ -703,7 +706,7 @@ func (s *SQLStore) FindNearestScoredFacts(ctx context.Context, embedding []float
 		})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read nearest scored facts rows: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read nearest scored facts rows")
 	}
 	return results, nil
 }
@@ -726,7 +729,7 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 
 	rows, err := s.db.QueryContext(queryCtx, query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query facts with embeddings: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query facts with embeddings")
 	}
 	defer rows.Close()
 
@@ -740,7 +743,7 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 			&createdAt, &lastReinforced,
 			&f.ReinforceCount, &vec,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan fact with embedding: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan fact with embedding")
 		}
 		f.CreatedAt = createdAt.Time
 		f.LastReinforcedAt = lastReinforced.Time
@@ -750,7 +753,7 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 		})
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read facts with embeddings rows: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read facts with embeddings rows")
 	}
 	return results, nil
 }
@@ -758,7 +761,7 @@ func (s *SQLStore) GetAllFactsWithEmbeddings(ctx context.Context) ([]ScoredFactW
 // OpenDB initializes database connection based on config.
 func OpenDB(ctx context.Context, cfg *config.Config) (*sql.DB, error) {
 	if cfg == nil {
-		return nil, fmt.Errorf("config cannot be nil")
+		return nil, oops.In(errDomain).Errorf("config cannot be nil")
 	}
 	return openDB(ctx, cfg.DatabaseURL)
 }

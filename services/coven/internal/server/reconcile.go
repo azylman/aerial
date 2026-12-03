@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -31,7 +32,7 @@ func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFa
 			case errors.Is(err, store.ErrFactNotFound):
 				return nil // already deleted by a concurrent writer
 			case err != nil:
-				return fmt.Errorf("error deleting fact: %w", err)
+				return oops.In(errDomain).Wrapf(err, "error deleting fact")
 			}
 			RecordFactStored("deleted")
 			return nil
@@ -49,14 +50,14 @@ func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFa
 				factText = item.FactText
 			}
 			if err := s.UpdateFact(ctx, targetID, factText, emb); err != nil {
-				return fmt.Errorf("error updating fact: %w", err)
+				return oops.In(errDomain).Wrapf(err, "error updating fact")
 			}
 			RecordFactStored("updated")
 			return nil
 		}
 		slog.InfoContext(ctx, "[Memory] tier 3 update rejected: ID not in whitelisted neighbors; falling back to ADD", "fact_id", targetID)
 		if _, err := s.InsertFact(ctx, item.FactText, emb, agent...); err != nil {
-			return fmt.Errorf("error inserting fallback fact: %w", err)
+			return oops.In(errDomain).Wrapf(err, "error inserting fallback fact")
 		}
 		RecordFactStored("inserted")
 		return nil
@@ -66,13 +67,13 @@ func applyReconcileDecision(ctx context.Context, s store.Store, item ExtractedFa
 			targetID = neighbors[0].Fact.ID
 		}
 		if err := s.ReinforceFact(ctx, targetID); err != nil {
-			return fmt.Errorf("error reinforcing NOOP fact: %w", err)
+			return oops.In(errDomain).Wrapf(err, "error reinforcing NOOP fact")
 		}
 		RecordFactStored("reinforced")
 		return nil
 	default: // "ADD" or fallback
 		if _, err := s.InsertFact(ctx, item.FactText, emb, agent...); err != nil {
-			return fmt.Errorf("error inserting fact: %w", err)
+			return oops.In(errDomain).Wrapf(err, "error inserting fact")
 		}
 		RecordFactStored("inserted")
 		return nil
@@ -96,7 +97,7 @@ func runFactWriteTx(ctx context.Context, conn *sql.Conn, shouldClose bool, txSto
 		defer httpkit.CloseWarn(conn, "fact write transaction connection")
 	}
 	if _, err := conn.ExecContext(ctx, "BEGIN"); err != nil {
-		return fmt.Errorf("coven tx: begin fact write: %w", err)
+		return oops.In(errDomain).Wrapf(err, "coven tx: begin fact write")
 	}
 	committed := false
 	defer func() {
@@ -108,7 +109,7 @@ func runFactWriteTx(ctx context.Context, conn *sql.Conn, shouldClose bool, txSto
 		return err
 	}
 	if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
-		return fmt.Errorf("coven tx: commit fact write: %w", err)
+		return oops.In(errDomain).Wrapf(err, "coven tx: commit fact write")
 	}
 	committed = true
 	return nil
@@ -129,10 +130,10 @@ func withFactWriteTx(ctx context.Context, s store.Store, fn func(ctx context.Con
 		return fn(ctx, s)
 	}
 	if err != nil {
-		return fmt.Errorf("coven tx: acquire fact write connection: %w", err)
+		return oops.In(errDomain).Wrapf(err, "coven tx: acquire fact write connection")
 	}
 	if conn == nil {
-		return fmt.Errorf("coven tx: acquire fact write connection: nil connection")
+		return oops.In(errDomain).Errorf("coven tx: acquire fact write connection: nil connection")
 	}
 	_, isPinnedConn := cp.DB().(*sql.Conn)
 	return runFactWriteTx(ctx, conn, !isPinnedConn, cp.WithPinnedConn(conn), fn)
@@ -159,7 +160,7 @@ func reconcileCandidateFact(ctx context.Context, s store.Store, client store.Oll
 // LLM for a decision. It writes nothing, so the LLM call never holds a transaction or lock.
 func planCandidateReconcile(ctx context.Context, s store.Store, client store.OllamaClient, llmFunc LLMClientFunc, item ExtractedFactItem, agent string) (reconcilePlan, error) {
 	if s == nil || client == nil {
-		return reconcilePlan{}, fmt.Errorf("nil s or client")
+		return reconcilePlan{}, oops.In(errDomain).Errorf("nil s or client")
 	}
 	if strings.EqualFold(strings.TrimSpace(item.Action), actionDelete) {
 		return reconcilePlan{}, nil
@@ -170,15 +171,15 @@ func planCandidateReconcile(ctx context.Context, s store.Store, client store.Oll
 
 	emb, err := client.GenerateEmbedding(ctx, item.FactText, false, 1)
 	if err != nil {
-		return reconcilePlan{}, fmt.Errorf("failed to generate embedding for candidate fact: %w", err)
+		return reconcilePlan{}, oops.In(errDomain).Wrapf(err, "failed to generate embedding for candidate fact")
 	}
 	if len(emb) != store.ExpectedEmbeddingDim {
-		return reconcilePlan{}, fmt.Errorf("candidate fact embedding dimension mismatch: got %d, want %d", len(emb), store.ExpectedEmbeddingDim)
+		return reconcilePlan{}, oops.In(errDomain).Errorf("candidate fact embedding dimension mismatch: got %d, want %d", len(emb), store.ExpectedEmbeddingDim)
 	}
 
 	neighbors, err := s.FindNearestScoredFacts(ctx, emb, 5, 0.60)
 	if err != nil {
-		return reconcilePlan{}, fmt.Errorf("FindNearestScoredFacts error: %w", err)
+		return reconcilePlan{}, oops.In(errDomain).Wrapf(err, "FindNearestScoredFacts error")
 	}
 	plan := reconcilePlan{Admit: true, Embedding: emb}
 	if len(neighbors) > 0 && neighbors[0].Score <= 0.88 {
@@ -197,12 +198,12 @@ func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedF
 		return nil
 	}
 	if s == nil {
-		return fmt.Errorf("nil s")
+		return oops.In(errDomain).Errorf("nil s")
 	}
 	emb := plan.Embedding
 	neighbors, err := s.FindNearestScoredFacts(ctx, emb, 5, 0.60)
 	if err != nil {
-		return fmt.Errorf("FindNearestScoredFacts error: %w", err)
+		return oops.In(errDomain).Wrapf(err, "FindNearestScoredFacts error")
 	}
 
 	switch {
@@ -228,7 +229,7 @@ func writeCandidateReconcile(ctx context.Context, s store.Store, item ExtractedF
 
 func insertCandidateFact(ctx context.Context, s store.Store, factText string, emb []float32, agent string) error {
 	if _, err := s.InsertFact(ctx, factText, emb, agent); err != nil {
-		return fmt.Errorf("error inserting fact: %w", err)
+		return oops.In(errDomain).Wrapf(err, "error inserting fact")
 	}
 	RecordFactStored("inserted")
 	return nil

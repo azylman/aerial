@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -162,21 +165,19 @@ func validateCompiledSkillMarkdownCases(validMarkdown string, targetSkill *DiskS
 func runValidateCompiledSkillMarkdownCase(t *testing.T, tc validateCompiledSkillMarkdownCase) {
 	t.Helper()
 	name, relPath, _, err := ValidateCompiledSkillMarkdown(tc.action, tc.domain, tc.rawMarkdown, tc.target, tc.existingSkills)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ValidateCompiledSkillMarkdown() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ValidateCompiledSkillMarkdown()")
+	} else {
+		require.NoError(t, err, "ValidateCompiledSkillMarkdown()")
 	}
 	if tc.wantErr {
-		if tc.errContains != "" && !strings.Contains(err.Error(), tc.errContains) {
-			t.Errorf("error %q does not contain %q", err.Error(), tc.errContains)
+		if tc.errContains != "" {
+			assert.ErrorContains(t, err, tc.errContains)
 		}
 		return
 	}
-	if name != tc.wantName {
-		t.Errorf("name = %q, want %q", name, tc.wantName)
-	}
-	if relPath != tc.wantRelPath {
-		t.Errorf("relPath = %q, want %q", relPath, tc.wantRelPath)
-	}
+	assert.Equal(t, tc.wantName, name, "name")
+	assert.Equal(t, tc.wantRelPath, relPath, "relPath")
 }
 
 func TestValidateCompiledSkillMarkdown(t *testing.T) {
@@ -271,9 +272,7 @@ func TestBuildSkillDesignerPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			prompt := buildSkillDesignerPrompt(tc.batch)
 			for _, want := range tc.wantContains {
-				if !strings.Contains(prompt, want) {
-					t.Errorf("prompt missing %q:\n%s", want, prompt)
-				}
+				assert.Contains(t, prompt, want, "prompt")
 			}
 		})
 	}
@@ -359,13 +358,9 @@ func TestFindCandidateCliques(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cliques := findCandidateCliques(tc.cands, tc.minSim, tc.minSize, tc.maxSize)
-			if len(cliques) != tc.wantCliques {
-				t.Fatalf("cliques len = %d, want %d", len(cliques), tc.wantCliques)
-			}
+			require.Len(t, cliques, tc.wantCliques, "cliques len")
 			for i, wantSize := range tc.wantSizes {
-				if len(cliques[i]) != wantSize {
-					t.Errorf("cliques[%d] len = %d, want %d", i, len(cliques[i]), wantSize)
-				}
+				assert.Len(t, cliques[i], wantSize, "cliques[%d]", i)
 			}
 		})
 	}
@@ -652,15 +647,9 @@ func publishSkillChangesCases() []publishSkillChangesCase {
 
 func assertPublishSkillChangesCalls(t *testing.T, autoMerge, brainReg, discordMsg int, tc publishSkillChangesCase) {
 	t.Helper()
-	if autoMerge != tc.wantAutoMergeCalls {
-		t.Errorf("autoMergeCalls = %d, want %d", autoMerge, tc.wantAutoMergeCalls)
-	}
-	if brainReg != tc.wantBrainRegCalls {
-		t.Errorf("brainRegCalls = %d, want %d", brainReg, tc.wantBrainRegCalls)
-	}
-	if discordMsg != tc.wantDiscordCalls {
-		t.Errorf("discordMsgCalls = %d, want %d", discordMsg, tc.wantDiscordCalls)
-	}
+	assert.Equal(t, tc.wantAutoMergeCalls, autoMerge, "autoMergeCalls")
+	assert.Equal(t, tc.wantBrainRegCalls, brainReg, "brainRegCalls")
+	assert.Equal(t, tc.wantDiscordCalls, discordMsg, "discordMsgCalls")
 }
 
 func runPublishSkillChangesCase(ctx context.Context, t *testing.T, tc publishSkillChangesCase) {
@@ -688,18 +677,18 @@ func runPublishSkillChangesCase(ctx context.Context, t *testing.T, tc publishSki
 	})
 
 	prNum, err := publisher.PublishSkillChanges(ctx, tc.changes)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("PublishSkillChanges() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "PublishSkillChanges()")
+	} else {
+		require.NoError(t, err, "PublishSkillChanges()")
 	}
 	if tc.wantErr {
-		if tc.errSubstr != "" && !strings.Contains(err.Error(), tc.errSubstr) {
-			t.Errorf("err = %q, want substring %q", err.Error(), tc.errSubstr)
+		if tc.errSubstr != "" {
+			assert.ErrorContains(t, err, tc.errSubstr)
 		}
 		return
 	}
-	if prNum != tc.wantPR {
-		t.Errorf("prNum = %d, want %d", prNum, tc.wantPR)
-	}
+	assert.Equal(t, tc.wantPR, prNum, "prNum")
 	if tc.checkCalls {
 		assertPublishSkillChangesCalls(t, autoMergeCalls, brainRegCalls, discordMsgCalls, tc)
 	}
@@ -731,13 +720,12 @@ func assertNotifyShortFrictionHTTP(t *testing.T, httpCalls *int, lastHTTPPayload
 	if !tc.wantHTTP {
 		return
 	}
-	if httpCalls != nil && *httpCalls == 0 {
-		t.Errorf("expected HTTP call to eriURL")
+	if httpCalls != nil {
+		assert.NotZero(t, *httpCalls, "expected HTTP call to eriURL")
 	}
 	if lastHTTPPayload != nil && *lastHTTPPayload != nil {
-		if (*lastHTTPPayload)["channel_id"] != tc.channelID || (*lastHTTPPayload)["content"] != tc.content {
-			t.Errorf("HTTP payload = %+v, want channel=%q, content=%q", *lastHTTPPayload, tc.channelID, tc.content)
-		}
+		assert.Equal(t, tc.channelID, (*lastHTTPPayload)["channel_id"], "HTTP payload channel_id")
+		assert.Equal(t, tc.content, (*lastHTTPPayload)["content"], "HTTP payload content")
 	}
 }
 
@@ -755,13 +743,13 @@ func runNotifyShortFrictionCase(ctx context.Context, t *testing.T, fixedTime tim
 	}
 
 	err := p.NotifyShortFriction(ctx, tc.content)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("NotifyShortFriction() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "NotifyShortFriction()")
+	} else {
+		require.NoError(t, err, "NotifyShortFriction()")
 	}
 	if tc.wantErr && tc.errSubstr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-			t.Errorf("err = %v, want substring %q", err, tc.errSubstr)
-		}
+		assert.ErrorContains(t, err, tc.errSubstr)
 	}
 	assertNotifyShortFrictionHTTP(t, httpCalls, lastHTTPPayload, tc)
 }
@@ -919,19 +907,15 @@ func runConsolidateProceduralSkillsGuardsAndAlertsCase(t *testing.T, validSkillM
 	ollama := &MockOllamaClient{embedding: testEmbeddingAt(0, 1.0)}
 
 	prNum, err := ConsolidateProceduralSkills(context.Background(), s, ollama, llm, publisher, targetSkillsDir)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ConsolidateProceduralSkills() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ConsolidateProceduralSkills()")
+	} else {
+		require.NoError(t, err, "ConsolidateProceduralSkills()")
 	}
-	if prNum != 0 {
-		t.Errorf("prNum = %d, want 0", prNum)
-	}
-	if len(pub.alerts) != tc.wantAlertsLen {
-		t.Errorf("alerts len = %d, want %d", len(pub.alerts), tc.wantAlertsLen)
-	}
+	assert.Zero(t, prNum, "prNum")
+	assert.Len(t, pub.alerts, tc.wantAlertsLen, "alerts len")
 	if tc.sabotage != sabotageProcedural {
-		if got := procStatusRows(t, db); !equalStrings(got, tc.wantRows) {
-			t.Errorf("candidate rows = %q, want %q", got, tc.wantRows)
-		}
+		assert.Equal(t, tc.wantRows, procStatusRows(t, db), "candidate rows")
 	}
 }
 
@@ -1011,18 +995,12 @@ func setupConsolidateProceduralSkillsDir(t *testing.T, validSkillMD, customSkill
 	tmpDir := t.TempDir()
 	skillsDir := filepath.Join(tmpDir, "custom-skills")
 	discordDir := filepath.Join(skillsDir, "discord", "ha-ops")
-	if err := os.MkdirAll(discordDir, 0o755); err != nil {
-		t.Fatalf("failed to create test custom skills dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(discordDir, "SKILL.md"), []byte(validSkillMD), 0o644); err != nil {
-		t.Fatalf("failed to write test SKILL.md: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(discordDir, 0o755), "failed to create test custom skills dir")
+	require.NoError(t, os.WriteFile(filepath.Join(discordDir, "SKILL.md"), []byte(validSkillMD), 0o644), "failed to write test SKILL.md")
 
 	if customSkillsDir == "FILE_AS_DIR" {
 		dummyFile := filepath.Join(tmpDir, "dummy-file")
-		if err := os.WriteFile(dummyFile, []byte("not-a-dir"), 0o644); err != nil {
-			t.Fatalf("failed to write dummy file: %v", err)
-		}
+		require.NoError(t, os.WriteFile(dummyFile, []byte("not-a-dir"), 0o644), "failed to write dummy file")
 		return dummyFile
 	}
 	if customSkillsDir != "" {
@@ -1054,19 +1032,15 @@ func runConsolidateProceduralSkillsCase(t *testing.T, validSkillMD string, tc co
 	ollama := &MockOllamaClient{embedding: testEmbeddingAt(0, 1.0)}
 
 	prNum, err := ConsolidateProceduralSkills(context.Background(), sqlStore, ollama, llm, pub, targetSkillsDir)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ConsolidateProceduralSkills() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ConsolidateProceduralSkills()")
+	} else {
+		require.NoError(t, err, "ConsolidateProceduralSkills()")
 	}
-	if prNum != tc.wantPR {
-		t.Errorf("prNum = %d, want %d", prNum, tc.wantPR)
-	}
-	if len(pub.changes) != tc.wantChangesLen {
-		t.Errorf("published changes len = %d, want %d", len(pub.changes), tc.wantChangesLen)
-	}
+	assert.Equal(t, tc.wantPR, prNum, "prNum")
+	assert.Len(t, pub.changes, tc.wantChangesLen, "published changes len")
 	if tc.sabotage != sabotageProcedural {
-		if got := procStatusRows(t, db); !equalStrings(got, tc.wantRows) {
-			t.Errorf("candidate rows = %q, want %q", got, tc.wantRows)
-		}
+		assert.Equal(t, tc.wantRows, procStatusRows(t, db), "candidate rows")
 	}
 }
 
@@ -1103,12 +1077,8 @@ func writeHAOpsSkillDir(t *testing.T, md string) string {
 	t.Helper()
 	root := filepath.Join(t.TempDir(), "custom-skills")
 	skillsDir := filepath.Join(root, "discord", "ha-ops")
-	if err := os.MkdirAll(skillsDir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(skillsDir, "SKILL.md"), []byte(md), 0o644); err != nil {
-		t.Fatalf("write SKILL.md: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(skillsDir, 0o755), "mkdir")
+	require.NoError(t, os.WriteFile(filepath.Join(skillsDir, "SKILL.md"), []byte(md), 0o644), "write SKILL.md")
 	return root
 }
 
@@ -1141,16 +1111,10 @@ func TestCovenDreamer_ConsolidatePass_ProceduralSkills(t *testing.T) {
 		CustomSkillsDir: customSkills,
 	})
 
-	if err := dreamOnce(w); err != nil {
-		t.Fatalf("dreamOnce() err = %v", err)
-	}
+	require.NoError(t, dreamOnce(w), "dreamOnce()")
 
-	if len(pub.changes) != 1 {
-		t.Errorf("publisher changes len = %d, want 1", len(pub.changes))
-	}
-	if got, want := procStatusRows(t, s.DB()), []string{"1:consolidated:55"}; !equalStrings(got, want) {
-		t.Errorf("candidate rows = %q, want %q", got, want)
-	}
+	assert.Len(t, pub.changes, 1, "publisher changes")
+	assert.Equal(t, []string{"1:consolidated:55"}, procStatusRows(t, s.DB()), "candidate rows")
 }
 
 func procStatusRows(t testing.TB, db store.DBTX) []string {

@@ -3,10 +3,11 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/coven/internal/config"
@@ -87,7 +88,7 @@ func (h *ToolHandler) Role() string {
 // Extract extracts and reconciles facts for a single conversation thread.
 func (h *ToolHandler) Extract(ctx context.Context, threadID string) error {
 	if h == nil || h.store == nil || h.llmClient == nil {
-		return errors.New("extract handler not configured")
+		return oops.In(errDomain).New("extract handler not configured")
 	}
 	return ExtractThreadFacts(ctx, h.store, h.ollama, h.llmClient, threadID)
 }
@@ -98,7 +99,7 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 	query := strings.TrimSpace(args.Query)
 	if query == "" {
 		RecordOperation("search", "error", time.Since(start).Seconds())
-		return MemorySearchOutput{Facts: []store.Fact{}}, fmt.Errorf("'query' cannot be empty")
+		return MemorySearchOutput{Facts: []store.Fact{}}, oops.In(errDomain).Errorf("'query' cannot be empty")
 	}
 
 	limit := args.Limit
@@ -124,7 +125,7 @@ func (h *ToolHandler) MemorySearch(ctx context.Context, args MemorySearchArgs) (
 	candidates, err := h.store.SearchCandidateFacts(ctx, emb, query, candidateLimit, store.DefaultMinScore)
 	if err != nil {
 		RecordOperation("search", "error", time.Since(start).Seconds())
-		return MemorySearchOutput{Facts: []store.Fact{}}, fmt.Errorf("failed to search candidate facts: %w", err)
+		return MemorySearchOutput{Facts: []store.Fact{}}, oops.In(errDomain).Wrapf(err, "failed to search candidate facts")
 	}
 
 	scored := MMRSelect(candidates, 0.85, limit)
@@ -160,7 +161,7 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 	factText := strings.TrimSpace(input.FactText)
 	if factText == "" {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("'fact_text' cannot be empty")
+		return MemoryStoreOutput{}, oops.In(errDomain).Errorf("'fact_text' cannot be empty")
 	}
 
 	sourceAgent := strings.TrimSpace(input.SourceAgent)
@@ -174,23 +175,23 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 		})
 		if !admit {
 			RecordOperation("store", "error", time.Since(start).Seconds())
-			return MemoryStoreOutput{}, fmt.Errorf("fact rejected by admission gate (%s)", reason)
+			return MemoryStoreOutput{}, oops.In(errDomain).Errorf("fact rejected by admission gate (%s)", reason)
 		}
 	}
 
 	if h.ollama == nil {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("ollama client is required for embedding generation")
+		return MemoryStoreOutput{}, oops.In(errDomain).Errorf("ollama client is required for embedding generation")
 	}
 
 	emb, err := h.ollama.GenerateEmbedding(ctx, factText, false, 1)
 	if err != nil {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("failed to generate embedding: %w", err)
+		return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to generate embedding")
 	}
 	if len(emb) != store.ExpectedEmbeddingDim {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("invalid embedding dimension: expected %d, got %d", store.ExpectedEmbeddingDim, len(emb))
+		return MemoryStoreOutput{}, oops.In(errDomain).Errorf("invalid embedding dimension: expected %d, got %d", store.ExpectedEmbeddingDim, len(emb))
 	}
 
 	// 1. Explicit overwrite via supersedes_id
@@ -199,9 +200,9 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 		if updateFactErr != nil {
 			RecordOperation("store", "error", time.Since(start).Seconds())
 			if errors.Is(updateFactErr, store.ErrFactNotFound) {
-				return MemoryStoreOutput{}, fmt.Errorf("fact with id %d not found to supersede", input.SupersedesID)
+				return MemoryStoreOutput{}, oops.In(errDomain).With("fact_id", input.SupersedesID).Errorf("fact with id %d not found to supersede", input.SupersedesID)
 			}
-			return MemoryStoreOutput{}, fmt.Errorf("failed to supersede fact: %w", updateFactErr)
+			return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(updateFactErr, "failed to supersede fact")
 		}
 		RecordFactStored("updated")
 		RecordOperation("store", "success", time.Since(start).Seconds())
@@ -217,13 +218,13 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 	dup, sim, err := h.store.FindDuplicateFact(ctx, emb, 0.85)
 	if err != nil {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("failed to check duplicate facts: %w", err)
+		return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to check duplicate facts")
 	}
 	if dup != nil {
 		log.Printf("[Memory] Reinforcing duplicate fact %d (sim=%.2f, text=%q)", dup.ID, sim, dup.FactText)
 		if err = h.store.ReinforceFact(ctx, dup.ID); err != nil {
 			RecordOperation("store", "error", time.Since(start).Seconds())
-			return MemoryStoreOutput{}, fmt.Errorf("failed to reinforce duplicate fact: %w", err)
+			return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to reinforce duplicate fact")
 		}
 		RecordFactStored("reinforced")
 		RecordOperation("store", "success", time.Since(start).Seconds())
@@ -239,7 +240,7 @@ func (h *ToolHandler) MemoryStoreWithInput(ctx context.Context, input FactInput)
 	id, err := h.store.InsertFact(ctx, factText, emb, sourceAgent)
 	if err != nil {
 		RecordOperation("store", "error", time.Since(start).Seconds())
-		return MemoryStoreOutput{}, fmt.Errorf("failed to insert fact: %w", err)
+		return MemoryStoreOutput{}, oops.In(errDomain).Wrapf(err, "failed to insert fact")
 	}
 
 	RecordFactStored("inserted")

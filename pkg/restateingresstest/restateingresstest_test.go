@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -41,21 +43,19 @@ func TestServer(t *testing.T) {
 			srv := restateingresstest.New(t)
 			srv.Routes = tc.routes
 			status, got := postIngress(t, srv, tc.path, tc.key, tc.body)
-			if status != tc.wantStatus || got != tc.wantBody {
-				t.Errorf("response = %d %q, want %d %q", status, got, tc.wantStatus, tc.wantBody)
-			}
-			if err := srv.Err(); err != nil {
-				t.Errorf("Err() = %v, want nil", err)
-			}
+			assert.Equal(t, tc.wantStatus, status, "response status")
+			assert.Equal(t, tc.wantBody, got, "response body")
+			assert.NoError(t, srv.Err(), "Err()")
 			calls := srv.Calls()
-			if len(calls) != 1 {
-				t.Fatalf("Calls() len = %d, want 1", len(calls))
-			}
+			require.Len(t, calls, 1, "Calls()")
 			c := calls[0]
 			_, keySet := c.Header["Idempotency-Key"]
-			if c.Method != http.MethodPost || c.Path != tc.path || c.IdempotencyKey != tc.key || c.ContentType != "application/json" || string(c.Body) != tc.body || keySet != tc.wantKeySet {
-				t.Errorf("call = %+v (key set %v), want POST %s key %q body %q (key set %v)", c, keySet, tc.path, tc.key, tc.body, tc.wantKeySet)
-			}
+			assert.Equal(t, http.MethodPost, c.Method, "call method")
+			assert.Equal(t, tc.path, c.Path, "call path")
+			assert.Equal(t, tc.key, c.IdempotencyKey, "call idempotency key")
+			assert.Equal(t, "application/json", c.ContentType, "call content type")
+			assert.Equal(t, tc.body, string(c.Body), "call body")
+			assert.Equal(t, tc.wantKeySet, keySet, "call Idempotency-Key header set")
 		})
 	}
 }
@@ -65,22 +65,16 @@ func TestServer(t *testing.T) {
 func postIngress(t *testing.T, srv *restateingresstest.Server, path, key, body string) (int, string) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srv.URL()+path+"?q=1", strings.NewReader(body))
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	require.NoError(t, err, "NewRequest")
 	req.Header.Set("Content-Type", "application/json")
 	if key != "" {
 		req.Header.Set("Idempotency-Key", key)
 	}
 	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("Do: %v", err)
-	}
+	require.NoError(t, err, "Do")
 	defer func() { _ = resp.Body.Close() }()
 	got, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("ReadAll: %v", err)
-	}
+	require.NoError(t, err, "ReadAll")
 	return resp.StatusCode, string(got)
 }
 
@@ -93,10 +87,7 @@ func TestIngressObjectSend_DefaultAck(t *testing.T) {
 		context.Background(),
 		testPayload{Value: "in"},
 	)
-	if err != nil {
-		t.Fatalf("Send: %v", err)
-	}
-	if resp.Id() != "test-inv" || resp.Status() != "Accepted" {
-		t.Errorf("SendResponse = (%q, %q), want (%q, %q)", resp.Id(), resp.Status(), "test-inv", "Accepted")
-	}
+	require.NoError(t, err, "Send")
+	assert.Equal(t, "test-inv", resp.Id(), "SendResponse id")
+	assert.Equal(t, "Accepted", resp.Status(), "SendResponse status")
 }

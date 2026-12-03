@@ -6,7 +6,10 @@ go_library(
     srcs = ["k8sauthtest.go"],
     importpath = "github.com/azylman/aerial/pkg/k8sauthtest",
     visibility = ["//visibility:public"],
-    deps = ["//pkg/k8sauth"],
+    deps = [
+        "//pkg/k8sauth",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )
 
 go_test(
@@ -15,5 +18,6 @@ go_test(
     deps = [
         ":k8sauthtest",
         "//pkg/hermetictest",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )
