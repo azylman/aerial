@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -58,7 +59,7 @@ func (b *MemoryBus) PublishWithHeader(ctx context.Context, subject string, msgID
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
-		return fmt.Errorf("pubsub: memory bus closed")
+		return oops.In(errDomain).New("pubsub: memory bus closed")
 	}
 
 	// 1. Deduplication window check (30 minutes)
@@ -208,42 +209,25 @@ func (b *MemoryBus) dispatchToSub(sub *memSubscription, subject string, data []b
 
 // Subscribe registers a pub/sub subscription.
 func (b *MemoryBus) Subscribe(ctx context.Context, subject string, durable string, handler Handler) (Subscription, error) {
+	return b.register("sub", &memSubscription{bus: b, subject: subject, durable: durable, handler: handler})
+}
+
+// register assigns sub an ID with the given prefix and adds it to the bus.
+func (b *MemoryBus) register(idPrefix string, sub *memSubscription) (Subscription, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
-		return nil, fmt.Errorf("pubsub: memory bus closed")
+		return nil, oops.In(errDomain).New("pubsub: memory bus closed")
 	}
-
 	b.subCounter++
-	sub := &memSubscription{
-		id:      fmt.Sprintf("sub-%d", b.subCounter),
-		bus:     b,
-		subject: subject,
-		durable: durable,
-		handler: handler,
-	}
+	sub.id = fmt.Sprintf("%s-%d", idPrefix, b.subCounter)
 	b.subscribers = append(b.subscribers, sub)
 	return sub, nil
 }
 
 // ConsumeQueue registers a competing-consumer work queue subscription.
 func (b *MemoryBus) ConsumeQueue(ctx context.Context, subject string, queue string, handler Handler) (Subscription, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.closed {
-		return nil, fmt.Errorf("pubsub: memory bus closed")
-	}
-
-	b.subCounter++
-	sub := &memSubscription{
-		id:      fmt.Sprintf("queue-sub-%d", b.subCounter),
-		bus:     b,
-		subject: subject,
-		queue:   queue,
-		handler: handler,
-	}
-	b.subscribers = append(b.subscribers, sub)
-	return sub, nil
+	return b.register("queue-sub", &memSubscription{bus: b, subject: subject, queue: queue, handler: handler})
 }
 
 // EnsureCoreStreams records the 4 primary streams as registered.
@@ -448,7 +432,7 @@ func (m *memMessage) Snooze(delay time.Duration) error {
 		})
 	} else {
 		if err := publishContinuation(); err != nil {
-			return fmt.Errorf("snooze publish continuation: %w", err)
+			return oops.In(errDomain).Wrapf(err, "snooze publish continuation")
 		}
 		m.mu.Lock()
 		m.settled = true

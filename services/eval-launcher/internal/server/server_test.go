@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eval-launcher/internal/kube"
 	"github.com/azylman/aerial/services/eval-launcher/internal/model"
 	"github.com/azylman/aerial/services/eval-launcher/internal/server"
@@ -46,9 +48,7 @@ func TestServer_Healthz(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/healthz", http.NoBody)
 	h.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status")
 }
 
 func TestServer_CreateRun(t *testing.T) {
@@ -115,9 +115,7 @@ func TestServer_CreateRun(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/runs", bytes.NewBufferString(tc.body))
 			h.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body=%s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body=%s)", rec.Body.String())
 		})
 	}
 }
@@ -147,33 +145,21 @@ func TestServer_GetRun(t *testing.T) {
 	// Valid request with tail > 500 is capped at 500.
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-01?tail=9999", http.NoBody))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	if capturedTail != model.MaxLogTailLines {
-		t.Fatalf("tailLines = %d, want %d", capturedTail, model.MaxLogTailLines)
-	}
+	require.Equal(t, http.StatusOK, rec.Code, "status")
+	require.Equal(t, model.MaxLogTailLines, capturedTail, "tailLines")
 	var got model.RunStatus
-	if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
-		t.Fatalf("decode response: %v", err)
-	}
-	if got.LogTail != "line1\n" {
-		t.Fatalf("LogTail = %q, want %q", got.LogTail, "line1\n")
-	}
+	require.NoError(t, json.NewDecoder(rec.Body).Decode(&got), "decode response")
+	require.Equal(t, "line1\n", got.LogTail, "LogTail")
 
 	// Missing run returns 404.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/missing-01", http.NoBody))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
+	require.Equal(t, http.StatusNotFound, rec.Code, "status")
 
 	// Invalid tail returns 400.
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-01?tail=-5", http.NoBody))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", rec.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, rec.Code, "status")
 }
 
 func TestServer_DeleteRun(t *testing.T) {
@@ -191,15 +177,11 @@ func TestServer_DeleteRun(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/runs/run-01", http.NoBody))
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want 204", rec.Code)
-	}
+	require.Equal(t, http.StatusNoContent, rec.Code, "status")
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/runs/missing-01", http.NoBody))
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
+	require.Equal(t, http.StatusNotFound, rec.Code, "status")
 }
 
 func TestServer_InvalidRunIDAndBackendErrors(t *testing.T) {
@@ -218,25 +200,17 @@ func TestServer_InvalidRunIDAndBackendErrors(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/INVALID", http.NoBody))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("GET invalid id status = %d, want 400", rec.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, rec.Code, "GET invalid id status")
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/runs/run-01", http.NoBody))
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("GET backend error status = %d, want 500", rec.Code)
-	}
+	require.Equal(t, http.StatusInternalServerError, rec.Code, "GET backend error status")
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/runs/INVALID", http.NoBody))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("DELETE invalid id status = %d, want 400", rec.Code)
-	}
+	require.Equal(t, http.StatusBadRequest, rec.Code, "DELETE invalid id status")
 
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/runs/run-01", http.NoBody))
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("DELETE backend error status = %d, want 500", rec.Code)
-	}
+	require.Equal(t, http.StatusInternalServerError, rec.Code, "DELETE backend error status")
 }

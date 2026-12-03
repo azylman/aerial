@@ -13,6 +13,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -34,18 +35,18 @@ func (b *JetStreamBus) Subscribe(ctx context.Context, subject string, durable st
 		return b.subscribeCore(ctx, subject, handler)
 	}
 	if durable == "" {
-		return nil, fmt.Errorf("subscribe to %s: %w", subject, errDurableRequired)
+		return nil, oops.In(errDomain).With("subject", subject).Wrapf(errDurableRequired, "subscribe to %s", subject)
 	}
 	return b.bindDurable(ctx, subject, durable, handler)
 }
 
 func (b *JetStreamBus) subscribeCore(subCtx context.Context, subject string, handler Handler) (Subscription, error) {
 	if b == nil || b.nc == nil {
-		return nil, fmt.Errorf("subscribe to %s: nats connection is nil", subject)
+		return nil, oops.In(errDomain).With("subject", subject).Errorf("subscribe to %s: nats connection is nil", subject)
 	}
 	sub, err := b.nc.Subscribe(subject, func(m *nats.Msg) { b.dispatchCore(subCtx, m, handler) })
 	if err != nil {
-		return nil, fmt.Errorf("subscribe to %s: %w", subject, err)
+		return nil, oops.In(errDomain).With("subject", subject).Wrapf(err, "subscribe to %s", subject)
 	}
 	return sub, nil
 }
@@ -90,7 +91,7 @@ func (*coreMessage) InProgress() error                { return nil }
 // to the explicitly managed durable consumer named queue.
 func (b *JetStreamBus) ConsumeQueue(ctx context.Context, subject string, queue string, handler Handler) (Subscription, error) {
 	if queue == "" {
-		return nil, fmt.Errorf("queue subscribe to %s: queue name is required", subject)
+		return nil, oops.In(errDomain).With("subject", subject).Errorf("queue subscribe to %s: queue name is required", subject)
 	}
 	return b.bindDurable(ctx, subject, queue, handler)
 }
@@ -118,7 +119,7 @@ func (b *JetStreamBus) pullOptions() []jetstream.PullMessagesOpt {
 // iterator on it and starts the subscription's consume loop.
 func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string, handler Handler) (Subscription, error) {
 	if b.jet == nil {
-		return nil, fmt.Errorf("subscribe to %s: jetstream handle is nil", subject)
+		return nil, oops.In(errDomain).With("subject", subject).Errorf("subscribe to %s: jetstream handle is nil", subject)
 	}
 	stream, cons, err := b.ensureDurableConsumer(ctx, subject, durable)
 	if err != nil {
@@ -126,7 +127,7 @@ func (b *JetStreamBus) bindDurable(ctx context.Context, subject, durable string,
 	}
 	iter, err := cons.Messages(b.pullOptions()...)
 	if err != nil {
-		return nil, fmt.Errorf("consume %s/%s: %w", stream.CachedInfo().Config.Name, durable, err)
+		return nil, oops.In(errDomain).With("stream", stream.CachedInfo().Config.Name).With("durable", durable).Wrapf(err, "consume %s/%s", stream.CachedInfo().Config.Name, durable)
 	}
 	sub := &jsSubscription{
 		bus:     b,
@@ -218,7 +219,7 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 		stream, err = b.jet.Stream(ctx, name)
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("resolve stream for %s: %w", subject, err)
+		return nil, nil, oops.In(errDomain).With("subject", subject).Wrapf(err, "resolve stream for %s", subject)
 	}
 	desired := durableConsumerConfig(subject, durable)
 
@@ -231,10 +232,10 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 		log.Printf("[pubsub] migrating consumer %s/%s (filter %q, deliver subject %q) to pull, resuming at stream seq %d",
 			name, durable, info.Config.FilterSubject, info.Config.DeliverSubject, desired.OptStartSeq)
 		if deleteErr := stream.DeleteConsumer(ctx, durable); deleteErr != nil && !errors.Is(deleteErr, jetstream.ErrConsumerNotFound) {
-			return nil, nil, fmt.Errorf("delete incompatible consumer %s/%s: %w", name, durable, deleteErr)
+			return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(deleteErr, "delete incompatible consumer %s/%s", name, durable)
 		}
 	case !errors.Is(err, jetstream.ErrConsumerNotFound):
-		return nil, nil, fmt.Errorf("consumer info %s/%s: %w", name, durable, err)
+		return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(err, "consumer info %s/%s", name, durable)
 	}
 
 	cons, err = stream.CreateConsumer(ctx, desired)
@@ -242,15 +243,15 @@ func (b *JetStreamBus) ensureDurableConsumer(ctx context.Context, subject, durab
 		return stream, cons, nil
 	}
 	if !isConsumerExists(err) {
-		return nil, nil, fmt.Errorf("add consumer %s/%s: %w", name, durable, err)
+		return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(err, "add consumer %s/%s", name, durable)
 	}
 	// Another pod created it first; bind only if it is compatible.
 	info, cons, err = readConsumer(ctx, stream, durable)
 	if err != nil {
-		return nil, nil, fmt.Errorf("consumer info %s/%s after create race: %w", name, durable, err)
+		return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Wrapf(err, "consumer info %s/%s after create race", name, durable)
 	}
 	if !durableCompatible(info.Config, subject) {
-		return nil, nil, fmt.Errorf("consumer %s/%s was concurrently created with an incompatible config", name, durable)
+		return nil, nil, oops.In(errDomain).With("stream", name).With("durable", durable).Errorf("consumer %s/%s was concurrently created with an incompatible config", name, durable)
 	}
 	return stream, cons, nil
 }
@@ -760,11 +761,11 @@ func (m *jsMessage) Snooze(delay time.Duration) error {
 	}
 
 	if err := m.waitSnoozeDelay(delay); err != nil {
-		return fmt.Errorf("snooze delay: %w", err)
+		return oops.In(errDomain).Wrapf(err, "snooze delay")
 	}
 
 	if err := publishContinuation(); err != nil {
-		return fmt.Errorf("snooze publish continuation: %w", err)
+		return oops.In(errDomain).Wrapf(err, "snooze publish continuation")
 	}
 
 	m.mu.Lock()

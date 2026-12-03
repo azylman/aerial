@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
@@ -44,9 +45,7 @@ func (*fakeBatchMessage) InProgress() error            { return nil }
 func marshalBatch(t *testing.T, b transcriptwire.TranscriptStepBatch) []byte {
 	t.Helper()
 	raw, err := json.Marshal(b)
-	if err != nil {
-		t.Fatalf("marshal batch: %v", err)
-	}
+	require.NoError(t, err, "marshal batch")
 	return raw
 }
 
@@ -84,9 +83,8 @@ func TestHandleBatchMessage(t *testing.T) {
 			st := newTestStore(t, "aerial")
 			ctx := context.Background()
 			for _, s := range tc.seed {
-				if _, err := st.ApplyBatch(ctx, s); err != nil {
-					t.Fatalf("seed ApplyBatch: %v", err)
-				}
+				_, err := st.ApplyBatch(ctx, s)
+				require.NoError(t, err, "seed ApplyBatch")
 			}
 			var published []pubsub.TranscriptsIndexedEvent
 			ingester := NewIngester(st, func(_ context.Context, _ string, _ string, data any) error {
@@ -102,17 +100,11 @@ func TestHandleBatchMessage(t *testing.T) {
 			})
 			msg := &fakeBatchMessage{data: tc.payload}
 			err := ingester.HandleBatchMessage(ctx, msg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleBatchMessage() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if msg.termed != tc.wantTerm {
-				t.Errorf("termed = %v, want %v", msg.termed, tc.wantTerm)
-			}
-			if (len(published) > 0) != tc.wantPublished {
-				t.Fatalf("published %d events, wantPublished = %v", len(published), tc.wantPublished)
-			}
-			if tc.wantPublished && published[0].StepsIndexed != tc.wantIndexed {
-				t.Errorf("published StepsIndexed = %d, want %d", published[0].StepsIndexed, tc.wantIndexed)
+			require.Equal(t, tc.wantErr, err != nil, "HandleBatchMessage()")
+			assert.Equal(t, tc.wantTerm, msg.termed, "termed")
+			require.Equal(t, tc.wantPublished, len(published) > 0, "published %d events", len(published))
+			if tc.wantPublished {
+				assert.Equal(t, tc.wantIndexed, published[0].StepsIndexed, "published StepsIndexed")
 			}
 		})
 	}
@@ -136,32 +128,22 @@ func TestHandleBatchMessageFirstBatch(t *testing.T) {
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	b := testBatch("sess-new", epoch, 0, 2, false, false)
 	msg := &fakeBatchMessage{data: marshalBatch(t, b)}
-	if err := ingester.HandleBatchMessage(context.Background(), msg); err != nil {
-		t.Fatalf("HandleBatchMessage() err = %v", err)
-	}
-	if len(published) != 1 || published[0].SessionID != "sess-new" || published[0].Stack != "aerial" {
-		t.Fatalf("published = %+v, want one event for sess-new on aerial", published)
-	}
+	require.NoError(t, ingester.HandleBatchMessage(context.Background(), msg), "HandleBatchMessage()")
+	require.Len(t, published, 1, "published = %+v", published)
+	require.Equal(t, "sess-new", published[0].SessionID, "published SessionID")
+	require.Equal(t, "aerial", published[0].Stack, "published Stack")
 	wantSubject := pubsub.SubjectAerialTurnPrefix + "transcripts_indexed"
-	if publishedSubject != wantSubject {
-		t.Errorf("published subject = %q, want %q", publishedSubject, wantSubject)
-	}
+	assert.Equal(t, wantSubject, publishedSubject, "published subject")
 	wantMsgID := "transcript-indexed:" + transcriptwire.MsgID(b)
-	if publishedMsgID != wantMsgID {
-		t.Errorf("published msgID = %q, want %q", publishedMsgID, wantMsgID)
-	}
+	assert.Equal(t, wantMsgID, publishedMsgID, "published msgID")
 }
 
 func TestHandleBatchMessageNilStore(t *testing.T) {
 	t.Parallel()
 	ingester := NewIngester(nil, nil)
-	if err := ingester.HandleBatchMessage(context.Background(), &fakeBatchMessage{data: []byte("{}")}); err == nil {
-		t.Errorf("expected error from nil store")
-	}
+	assert.Error(t, ingester.HandleBatchMessage(context.Background(), &fakeBatchMessage{data: []byte("{}")}), "expected error from nil store")
 	var nilIngester *Ingester
-	if err := nilIngester.HandleBatchMessage(context.Background(), &fakeBatchMessage{data: []byte("{}")}); err == nil {
-		t.Errorf("expected error from nil ingester")
-	}
+	assert.Error(t, nilIngester.HandleBatchMessage(context.Background(), &fakeBatchMessage{data: []byte("{}")}), "expected error from nil ingester")
 }
 
 func TestHandleBatchMessageTermErrors(t *testing.T) {
@@ -185,9 +167,7 @@ func TestHandleBatchMessageTermErrors(t *testing.T) {
 			ingester := NewIngester(st, nil)
 			msg := &fakeBatchMessage{data: tc.payload, termErr: tc.termErr}
 			err := ingester.HandleBatchMessage(context.Background(), msg)
-			if err == nil || !strings.Contains(err.Error(), tc.wantSub) {
-				t.Errorf("err = %v, want substring %q", err, tc.wantSub)
-			}
+			assert.ErrorContains(t, err, tc.wantSub, "err")
 		})
 	}
 }
@@ -198,18 +178,14 @@ func TestHandleBatchMessageNilPublish(t *testing.T) {
 	ingester := NewIngester(st, nil)
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	msg := &fakeBatchMessage{data: marshalBatch(t, testBatch("sess-nilpub", epoch, 0, 1, false, false))}
-	if err := ingester.HandleBatchMessage(context.Background(), msg); err != nil {
-		t.Errorf("nil publish err = %v", err)
-	}
+	assert.NoError(t, ingester.HandleBatchMessage(context.Background(), msg), "nil publish")
 }
 
 func TestHandleBatchMessageNil(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t, "aerial")
 	ingester := NewIngester(st, nil)
-	if err := ingester.HandleBatchMessage(context.Background(), nil); err == nil {
-		t.Errorf("expected error for nil message")
-	}
+	assert.Error(t, ingester.HandleBatchMessage(context.Background(), nil), "expected error for nil message")
 }
 
 func TestHandleBatchMessageApplyError(t *testing.T) {
@@ -218,9 +194,7 @@ func TestHandleBatchMessageApplyError(t *testing.T) {
 	ingester := NewIngester(st, nil)
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	msg := &fakeBatchMessage{data: marshalBatch(t, testBatch("sess-err", epoch, 0, 1, false, false))}
-	if err := ingester.HandleBatchMessage(context.Background(), msg); err == nil {
-		t.Errorf("expected apply error")
-	}
+	assert.Error(t, ingester.HandleBatchMessage(context.Background(), msg), "expected apply")
 }
 
 func TestHandleBatchMessageMultiAgentAndInvalidSlug(t *testing.T) {
@@ -267,18 +241,16 @@ func TestHandleBatchMessageMultiAgentAndInvalidSlug(t *testing.T) {
 				termErr: tc.termErr,
 			}
 			err := ingester.HandleBatchMessage(context.Background(), msg)
-			if tc.wantErr == "" && err != nil {
-				t.Fatalf("unexpected error: %v", err)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
 			}
-			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("err = %v, want substring %q", err, tc.wantErr)
-			}
-			if msg.termed != tc.wantTerm {
-				t.Errorf("termed = %v, want %v", msg.termed, tc.wantTerm)
-			}
+			assert.Equal(t, tc.wantTerm, msg.termed, "termed")
 			if tc.wantAgent != "" {
-				if len(published) != 1 || published[0].Agent != tc.wantAgent || published[0].Stack != tc.wantAgent {
-					t.Errorf("published = %+v, want agent %q", published, tc.wantAgent)
+				if assert.Len(t, published, 1, "published = %+v", published) {
+					assert.Equal(t, tc.wantAgent, published[0].Agent, "published Agent")
+					assert.Equal(t, tc.wantAgent, published[0].Stack, "published Stack")
 				}
 			}
 		})

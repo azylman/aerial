@@ -3,9 +3,11 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // ClearConfigEnv pins every env var LoadConfig/LoadConfigFile or the NATS bus
@@ -37,9 +39,7 @@ func TestResolveConfigPath(t *testing.T) {
 			localConfigPath = missing
 			t.Cleanup(func() { localConfigPath = oldLocal })
 
-			if got := ResolveConfigPath(tc.fallback); got != tc.want {
-				t.Errorf("ResolveConfigPath(%q) = %q, want %q", tc.fallback, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveConfigPath(tc.fallback), "ResolveConfigPath(%q)", tc.fallback)
 		})
 	}
 }
@@ -155,25 +155,17 @@ func TestLoadConfigFile(t *testing.T) {
 			if tc.file != "" {
 				path = filepath.Join(t.TempDir(), tc.file)
 				if tc.yaml != "" {
-					if err := os.WriteFile(path, []byte(tc.yaml), 0o644); err != nil {
-						t.Fatalf("write fixture: %v", err)
-					}
+					require.NoError(t, os.WriteFile(path, []byte(tc.yaml), 0o644), "write fixture")
 				}
 			}
 
 			cfg, err := LoadConfigFile(path, tc.dbArg)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("LoadConfigFile() err = %v, want substring %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "LoadConfigFile()")
 				return
 			}
-			if err != nil {
-				t.Fatalf("LoadConfigFile() err = %v", err)
-			}
-			if got := viewConfig(cfg); got != tc.want {
-				t.Errorf("LoadConfigFile() = %+v, want %+v", got, tc.want)
-			}
+			require.NoError(t, err, "LoadConfigFile()")
+			assert.Equal(t, tc.want, viewConfig(cfg), "LoadConfigFile()")
 		})
 	}
 }
@@ -182,16 +174,11 @@ func TestLoadConfig(t *testing.T) {
 	ClearConfigEnv(t)
 	t.Setenv("DATABASE_URL", "postgres://env:pass@host:5432/db")
 	tmp := filepath.Join(t.TempDir(), "transcripts.yaml")
-	if err := os.WriteFile(tmp, []byte("port: '4017'\n"), 0o644); err != nil {
-		t.Fatalf("write fixture: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tmp, []byte("port: '4017'\n"), 0o644), "write fixture")
 	cfg, err := LoadConfig(tmp)
-	if err != nil {
-		t.Fatalf("LoadConfig() err = %v", err)
-	}
-	if cfg.Port != "4017" || cfg.DatabaseURL != "postgres://env:pass@host:5432/db" {
-		t.Fatalf("LoadConfig() unexpected cfg = %+v", cfg)
-	}
+	require.NoError(t, err, "LoadConfig()")
+	require.Equal(t, "4017", cfg.Port, "LoadConfig() cfg = %+v", cfg)
+	require.Equal(t, "postgres://env:pass@host:5432/db", cfg.DatabaseURL, "LoadConfig() cfg = %+v", cfg)
 }
 
 func TestSummarizerConfigWithDefaults(t *testing.T) {
@@ -230,18 +217,10 @@ func TestSummarizerConfigWithDefaults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := tc.input.WithDefaults()
-			if got.BatchLimit != tc.wantBatchLimit {
-				t.Errorf("BatchLimit = %d, want %d", got.BatchLimit, tc.wantBatchLimit)
-			}
-			if got.MaxSteps != tc.wantMaxSteps {
-				t.Errorf("MaxSteps = %d, want %d", got.MaxSteps, tc.wantMaxSteps)
-			}
-			if got.IdleThreshold != tc.wantIdleThreshold {
-				t.Errorf("IdleThreshold = %v, want %v", got.IdleThreshold, tc.wantIdleThreshold)
-			}
-			if got.MinStepDelta != tc.wantMinStepDelta {
-				t.Errorf("MinStepDelta = %d, want %d", got.MinStepDelta, tc.wantMinStepDelta)
-			}
+			assert.Equal(t, tc.wantBatchLimit, got.BatchLimit, "BatchLimit")
+			assert.Equal(t, tc.wantMaxSteps, got.MaxSteps, "MaxSteps")
+			assert.Equal(t, tc.wantIdleThreshold, got.IdleThreshold, "IdleThreshold")
+			assert.Equal(t, tc.wantMinStepDelta, got.MinStepDelta, "MinStepDelta")
 		})
 	}
 }

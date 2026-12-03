@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -42,9 +44,7 @@ func TestMain(m *testing.M) {
 func newTestStoreWithDB(t *testing.T, stack string) (*store.Store, *sql.DB) {
 	t.Helper()
 	db, err := pgutil.OpenSQL(context.Background(), pgtest.NewDSN(t), pgutil.SQLOptions{})
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = db.Close() })
 	return store.NewStore(db, stack), db
 }
@@ -52,9 +52,7 @@ func newTestStoreWithDB(t *testing.T, stack string) (*store.Store, *sql.DB) {
 func newTestStore(t *testing.T, stack string) *store.Store {
 	t.Helper()
 	st, db := newTestStoreWithDB(t, stack)
-	if db == nil {
-		t.Fatal("expected non-nil db")
-	}
+	require.NotNil(t, db, "expected non-nil db")
 	return st
 }
 
@@ -80,9 +78,8 @@ func newSeededServer(t *testing.T) *Server {
 	t.Helper()
 	st := newTestStore(t, "aerial")
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := st.ApplyBatch(context.Background(), testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := st.ApplyBatch(context.Background(), testBatch("sess-a", epoch, 0, 2, false, false))
+	require.NoError(t, err, "seed")
 	return NewServer(st)
 }
 
@@ -141,12 +138,8 @@ func TestServerRoutes(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("GET %s status = %d, want %d", tc.path, rec.Code, tc.wantStatus)
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantFrag) {
-				t.Errorf("GET %s body = %s, want fragment %q", tc.path, rec.Body.String(), tc.wantFrag)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "GET %s status", tc.path)
+			assert.Contains(t, rec.Body.String(), tc.wantFrag, "GET %s body", tc.path)
 		})
 	}
 }
@@ -165,16 +158,12 @@ func TestServerRoutes_TracingMiddleware(t *testing.T) {
 	reqStats := httptest.NewRequest(http.MethodGet, "/stats", http.NoBody)
 	wStats := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(wStats, reqStats)
-	if wStats.Code != http.StatusOK {
-		t.Fatalf("GET /stats status = %d, want %d", wStats.Code, http.StatusOK)
-	}
+	require.Equal(t, http.StatusOK, wStats.Code, "GET /stats status")
 
 	reqSearch := httptest.NewRequest(http.MethodGet, "/search?q=content", http.NoBody)
 	wSearch := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(wSearch, reqSearch)
-	if wSearch.Code != http.StatusOK {
-		t.Fatalf("GET /search status = %d, want %d", wSearch.Code, http.StatusOK)
-	}
+	require.Equal(t, http.StatusOK, wSearch.Code, "GET /search status")
 
 	// Verify ended spans
 	spans := rec.Ended()
@@ -185,18 +174,12 @@ func TestServerRoutes_TracingMiddleware(t *testing.T) {
 		}
 	}
 
-	if len(serverSpans) != 2 {
-		t.Fatalf("expected 2 server spans, got %d", len(serverSpans))
-	}
+	require.Len(t, serverSpans, 2, "expected 2 server spans")
 
 	// First span should be GET /stats
-	if serverSpans[0].Name() != "GET /stats" {
-		t.Errorf("span 0 name = %q, want 'GET /stats'", serverSpans[0].Name())
-	}
+	assert.Equal(t, "GET /stats", serverSpans[0].Name(), "span 0 name")
 	// Second span should be GET /search
-	if serverSpans[1].Name() != "GET /search" {
-		t.Errorf("span 1 name = %q, want 'GET /search'", serverSpans[1].Name())
-	}
+	assert.Equal(t, "GET /search", serverSpans[1].Name(), "span 1 name")
 }
 
 // degradedFixture selects how the store behind the server is broken.
@@ -216,20 +199,16 @@ func newDegradedStore(t *testing.T, fixture degradedFixture) *store.Store {
 		return store.NewStore(nil, "aerial")
 	case degradedClosedDB:
 		st, db := newTestStoreWithDB(t, "aerial")
-		if err := db.Close(); err != nil {
-			t.Fatalf("close fixture db: %v", err)
-		}
+		require.NoError(t, db.Close(), "close fixture db")
 		return st
 	case degradedDroppedSteps:
 		st, db := newTestStoreWithDB(t, "aerial")
 		ctx := context.Background()
 		epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-		if _, err := st.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 1, false, false)); err != nil {
-			t.Fatalf("seed: %v", err)
-		}
-		if _, err := db.ExecContext(ctx, `DROP TABLE transcript_steps`); err != nil {
-			t.Fatalf("drop steps: %v", err)
-		}
+		_, err := st.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 1, false, false))
+		require.NoError(t, err, "seed")
+		_, err = db.ExecContext(ctx, `DROP TABLE transcript_steps`)
+		require.NoError(t, err, "drop steps")
 		return st
 	default:
 		return nil
@@ -271,9 +250,7 @@ func TestServerDegradedStore(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, http.NoBody)
 			rec := httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Errorf("GET %s status = %d, want %d", tc.path, rec.Code, tc.wantStatus)
-			}
+			assert.Equal(t, tc.wantStatus, rec.Code, "GET %s status", tc.path)
 		})
 	}
 }
@@ -297,9 +274,7 @@ func TestQueryInt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req := httptest.NewRequest(http.MethodGet, tc.url, http.NoBody)
-			if got := queryInt(req, tc.key, tc.def); got != tc.want {
-				t.Errorf("queryInt = %d, want %d", got, tc.want)
-			}
+			assert.Equal(t, tc.want, queryInt(req, tc.key, tc.def), "queryInt")
 		})
 	}
 }
@@ -308,9 +283,7 @@ func TestWriteJSONEncodeError(t *testing.T) {
 	t.Parallel()
 	rec := httptest.NewRecorder()
 	writeJSON(rec, http.StatusOK, func() {})
-	if rec.Code != http.StatusOK {
-		t.Errorf("status = %d, want 200", rec.Code)
-	}
+	assert.Equal(t, http.StatusOK, rec.Code, "status")
 }
 
 func newK8sAuthMock(t *testing.T) *httptest.Server {
@@ -380,9 +353,7 @@ func TestServerAuth_RBAC(t *testing.T) {
 	t.Parallel()
 
 	tokenFile := t.TempDir() + "/token"
-	if err := os.WriteFile(tokenFile, []byte("host-token"), 0o600); err != nil {
-		t.Fatalf("failed to write token file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("host-token"), 0o600), "failed to write token file")
 
 	k8sMock := newK8sAuthMock(t)
 
@@ -395,9 +366,8 @@ func TestServerAuth_RBAC(t *testing.T) {
 
 	st := newTestStore(t, "aerial")
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := st.ApplyBatch(context.Background(), testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := st.ApplyBatch(context.Background(), testBatch("sess-a", epoch, 0, 2, false, false))
+	require.NoError(t, err, "seed")
 
 	srv := NewServer(st, auth)
 
@@ -451,9 +421,7 @@ func TestServerAuth_RBAC(t *testing.T) {
 			} else {
 				srv.Handler().ServeHTTP(rec, req)
 			}
-			if rec.Code != tc.wantStatus {
-				t.Errorf("GET %s status = %d, want %d (body: %s)", tc.path, rec.Code, tc.wantStatus, rec.Body.String())
-			}
+			assert.Equal(t, tc.wantStatus, rec.Code, "GET %s status", tc.path)
 		})
 	}
 }
@@ -465,17 +433,11 @@ func TestNewBusIngester(t *testing.T) {
 	defer bus.Close()
 
 	withBus := NewBusIngester(st, bus)
-	if withBus.store != st {
-		t.Errorf("NewBusIngester did not keep store")
-	}
-	if err := withBus.publish(context.Background(), "subject", "id", map[string]string{"k": "v"}); err != nil {
-		t.Errorf("memory bus publish err = %v", err)
-	}
+	assert.Same(t, st, withBus.store, "NewBusIngester did not keep store")
+	assert.NoError(t, withBus.publish(context.Background(), "subject", "id", map[string]string{"k": "v"}), "memory bus publish")
 
 	nilBus := NewBusIngester(st, nil)
-	if err := nilBus.publish(context.Background(), "subject", "id", nil); err == nil {
-		t.Errorf("expected error publishing through nil bus")
-	}
+	assert.Error(t, nilBus.publish(context.Background(), "subject", "id", nil), "expected error publishing through nil bus")
 }
 
 // busKind selects the fake bus newBusFn returns in a table row.
@@ -555,9 +517,7 @@ func TestInitTranscriptsJetStream(t *testing.T) {
 				ingester = nil
 			}
 			bus := initTranscriptsJetStream(context.Background(), ingester, tc.natsURL)
-			if (bus == nil) != tc.wantNil {
-				t.Errorf("bus nil = %v, want nil = %v", bus == nil, tc.wantNil)
-			}
+			assert.Equal(t, tc.wantNil, bus == nil, "bus nil")
 			if bus != nil {
 				_ = bus.Close()
 			}
@@ -618,23 +578,17 @@ func TestRunApp(t *testing.T) {
 			}
 			err := RunApp(ctx, tc.cfg)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("RunApp() err = %v, want substring %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "RunApp()")
 				return
 			}
-			if err != nil {
-				t.Errorf("RunApp() err = %v", err)
-			}
+			assert.NoError(t, err, "RunApp()")
 		})
 	}
 }
 
 func TestNewBusFnDials(t *testing.T) {
 	bus, err := newBusFn(context.Background(), "nats://127.0.0.1:1")
-	if err != nil {
-		t.Fatalf("newBusFn err = %v", err)
-	}
+	require.NoError(t, err, "newBusFn")
 	_ = bus.Close()
 }
 
@@ -645,20 +599,15 @@ func TestInitJetStreamDeliversBatch(t *testing.T) {
 	bus := initTranscriptsJetStreamWithFactory(context.Background(), ingester, "nats://nats:4222", func(context.Context, string) (pubsub.Bus, error) {
 		return wrapped, nil
 	})
-	if bus == nil {
-		t.Fatalf("expected non-nil bus")
-	}
+	require.NotNil(t, bus, "expected non-nil bus")
 	defer bus.Close()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	raw := marshalBatch(t, testBatch("sess-live", epoch, 0, 0, false, false))
-	if err := wrapped.Publish(context.Background(), pubsub.SubjectTranscriptsStepsPrefix+"sess-live", "live-1", raw); err != nil {
-		t.Fatalf("publish: %v", err)
-	}
+	require.NoError(t, wrapped.Publish(context.Background(), pubsub.SubjectTranscriptsStepsPrefix+"sess-live", "live-1", raw), "publish")
 	<-wrapped.handled
 	marks, err := st.GetWatermarks(context.Background(), "aerial")
-	if err != nil || len(marks) != 1 {
-		t.Fatalf("watermarks = %+v, err = %v", marks, err)
-	}
+	require.NoError(t, err, "GetWatermarks")
+	require.Len(t, marks, 1, "watermarks")
 }
 
 type signalBus struct {

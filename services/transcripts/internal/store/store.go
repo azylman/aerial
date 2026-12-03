@@ -5,18 +5,20 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"fmt"
 	"log"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/transcriptwire"
 )
+
+const errDomain = "transcripts.store"
 
 // BatchDecision names the ingest path decideBatch selects for one step batch.
 type BatchDecision string
@@ -111,7 +113,7 @@ func (s *Store) CheckDB() error {
 
 func (s *Store) checkDB() error {
 	if s == nil || s.db == nil {
-		return fmt.Errorf("transcripts store database is nil")
+		return oops.In(errDomain).Errorf("transcripts store database is nil")
 	}
 	return nil
 }
@@ -121,7 +123,7 @@ func (s *Store) checkWriter() error {
 		return err
 	}
 	if s.stack == "" {
-		return fmt.Errorf("transcript store stack cannot be empty for stack-scoped writes")
+		return oops.In(errDomain).Errorf("transcript store stack cannot be empty for stack-scoped writes")
 	}
 	return nil
 }
@@ -140,7 +142,7 @@ func (s *Store) ApplyBatch(ctx context.Context, batch transcriptwire.TranscriptS
 
 	tx, beginErr := s.db.BeginTx(queryCtx, nil)
 	if beginErr != nil {
-		return BatchOutcome{}, fmt.Errorf("begin transcript batch tx: %w", beginErr)
+		return BatchOutcome{}, oops.In(errDomain).Wrapf(beginErr, "begin transcript batch tx")
 	}
 	committed := false
 	defer func() {
@@ -163,7 +165,7 @@ func (s *Store) ApplyBatch(ctx context.Context, batch transcriptwire.TranscriptS
 		return BatchOutcome{}, applyErr
 	}
 	if commitErr := tx.Commit(); commitErr != nil {
-		return BatchOutcome{}, fmt.Errorf("commit transcript batch: %w", commitErr)
+		return BatchOutcome{}, oops.In(errDomain).Wrapf(commitErr, "commit transcript batch")
 	}
 	committed = true
 	return BatchOutcome{Decision: decision, StepsIndexed: indexed}, nil
@@ -176,14 +178,14 @@ func (s *Store) validatedBatchSession(batch transcriptwire.TranscriptStepBatch) 
 	}
 	sessionID := strings.TrimSpace(batch.SessionID)
 	if sessionID == "" {
-		return "", "", fmt.Errorf("transcript batch session id cannot be empty")
+		return "", "", oops.In(errDomain).Errorf("transcript batch session id cannot be empty")
 	}
 	agent := batch.EffectiveAgent()
 	if agent == "" {
 		agent = s.stack
 	}
 	if !k8sauth.IsValidAgentSlug(agent) {
-		return "", "", fmt.Errorf("invalid transcript batch agent slug %q", agent)
+		return "", "", oops.In(errDomain).With("agent", agent).Errorf("invalid transcript batch agent slug %q", agent)
 	}
 	return sessionID, agent, nil
 }
@@ -209,7 +211,7 @@ func lockSessionCursor(ctx context.Context, tx *sql.Tx, stack, sessionID string)
 	case errors.Is(scanErr, sql.ErrNoRows):
 		return sessionCursor{}, nil
 	default:
-		return sessionCursor{}, fmt.Errorf("lock session summary row: %w", scanErr)
+		return sessionCursor{}, oops.In(errDomain).Wrapf(scanErr, "lock session summary row")
 	}
 }
 
@@ -229,7 +231,7 @@ func applyBatchDecision(ctx context.Context, tx *sql.Tx, stack, sessionID string
 
 func applyResetBatch(ctx context.Context, tx *sql.Tx, stack, sessionID string, batch transcriptwire.TranscriptStepBatch) (int, error) {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM transcript_steps WHERE agent = $1 AND session_id = $2`, stack, sessionID); err != nil {
-		return 0, fmt.Errorf("reset transcript steps: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "reset transcript steps")
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO session_summaries (agent, session_id, engine, thread_id, last_indexed_step, last_mtime, is_settled, updated_at)
@@ -239,7 +241,7 @@ func applyResetBatch(ctx context.Context, tx *sql.Tx, stack, sessionID string, b
 		 summary_attempts = 0, updated_at = CURRENT_TIMESTAMP`,
 		stack, sessionID, strings.TrimSpace(batch.Engine), strings.TrimSpace(batch.ThreadID),
 		batch.LastStep, batch.FileMtime.UTC(), batch.Final); err != nil {
-		return 0, fmt.Errorf("upsert reset session summary: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "upsert reset session summary")
 	}
 	return insertBatchSteps(ctx, tx, stack, sessionID, batch.Steps)
 }
@@ -251,7 +253,7 @@ func applyInsertBatch(ctx context.Context, tx *sql.Tx, stack, sessionID string, 
 		 ON CONFLICT (agent, session_id) DO NOTHING`,
 		stack, sessionID, strings.TrimSpace(batch.Engine), strings.TrimSpace(batch.ThreadID),
 		batch.LastStep, batch.FileMtime.UTC(), batch.Final); err != nil {
-		return 0, fmt.Errorf("insert session summary: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "insert session summary")
 	}
 	indexed, err := insertBatchSteps(ctx, tx, stack, sessionID, batch.Steps)
 	if err != nil {
@@ -260,7 +262,7 @@ func applyInsertBatch(ctx context.Context, tx *sql.Tx, stack, sessionID string, 
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE session_summaries SET last_indexed_step = CASE WHEN last_indexed_step > $3 THEN last_indexed_step ELSE $3 END, summary_attempts = CASE WHEN $3 > last_indexed_step THEN 0 ELSE summary_attempts END, is_settled = is_settled OR $4, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND session_id = $2`,
 		stack, sessionID, batch.LastStep, batch.Final); err != nil {
-		return 0, fmt.Errorf("advance session summary: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "advance session summary")
 	}
 	return indexed, nil
 }
@@ -277,7 +279,7 @@ func applyAppendBatch(ctx context.Context, tx *sql.Tx, stack, sessionID string, 
 	if _, err := tx.ExecContext(ctx,
 		`UPDATE session_summaries SET last_indexed_step = CASE WHEN last_indexed_step > $3 THEN last_indexed_step ELSE $3 END, summary_attempts = CASE WHEN $3 > last_indexed_step THEN 0 ELSE summary_attempts END, last_mtime = $4, is_settled = is_settled OR $5, engine = CASE WHEN $6 <> '' THEN $6 ELSE engine END, thread_id = CASE WHEN $7 <> '' THEN $7 ELSE thread_id END, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND session_id = $2`,
 		stack, sessionID, batch.LastStep, mtime, batch.Final, strings.TrimSpace(batch.Engine), strings.TrimSpace(batch.ThreadID)); err != nil {
-		return 0, fmt.Errorf("advance session summary: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "advance session summary")
 	}
 	return indexed, nil
 }
@@ -317,11 +319,11 @@ func insertBatchSteps(ctx context.Context, tx *sql.Tx, stack, sessionID string, 
 			stack, sessionID, st.StepIndex, strings.TrimSpace(st.Type), strings.TrimSpace(st.ToolName),
 			"", toolCallID, transcriptwire.SanitizeText(st.Content), createdAt)
 		if err != nil {
-			return indexed, fmt.Errorf("insert transcript step %d: %w", st.StepIndex, err)
+			return indexed, oops.In(errDomain).Wrapf(err, "insert transcript step %d", st.StepIndex)
 		}
 		affected, rowsErr := res.RowsAffected()
 		if rowsErr != nil {
-			return indexed, fmt.Errorf("count inserted transcript step %d: %w", st.StepIndex, rowsErr)
+			return indexed, oops.In(errDomain).Wrapf(rowsErr, "count inserted transcript step %d", st.StepIndex)
 		}
 		if affected > 0 {
 			indexed++
@@ -345,15 +347,15 @@ func (s *Store) AcquireThreadSummaryLock(ctx context.Context, threadID string) (
 		return nil, err
 	}
 	if strings.TrimSpace(threadID) == "" {
-		return nil, fmt.Errorf("thread id cannot be empty for summary lock")
+		return nil, oops.In(errDomain).Errorf("thread id cannot be empty for summary lock")
 	}
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("acquire summary lock conn: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "acquire summary lock conn")
 	}
 	if _, err := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext($1))`, summaryLockKey(threadID)); err != nil {
 		httpkit.CloseWarn(conn, "summary lock conn after failed lock")
-		return nil, fmt.Errorf("acquire summary lock: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "acquire summary lock")
 	}
 	unlockQuery := `SELECT pg_advisory_unlock(hashtext($1))`
 	lockKey := summaryLockKey(threadID)
@@ -439,7 +441,7 @@ func (s *Store) ListDueSessions(ctx context.Context, idleThreshold time.Duration
 		   AND (summary = '' OR (summary_step_watermark > 0 AND last_indexed_step - summary_step_watermark >= $1))
 		 ORDER BY updated_at ASC LIMIT $2`, minStepDelta, scanLimit, MaxSummaryAttempts)
 	if err != nil {
-		return nil, fmt.Errorf("select summary candidates: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "select summary candidates")
 	}
 	defer rows.Close()
 	var out []SummaryCandidate
@@ -448,7 +450,7 @@ func (s *Store) ListDueSessions(ctx context.Context, idleThreshold time.Duration
 		var lastMtime sql.NullTime
 		var isSettled sql.NullBool
 		if err := rows.Scan(&cand.Agent, &cand.SessionID, &cand.ThreadID, &cand.Summary, &cand.LastIndexed, &cand.Watermark, &cand.Attempts, &lastMtime, &isSettled); err != nil {
-			return nil, fmt.Errorf("scan summary candidate: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "scan summary candidate")
 		}
 		cand.Agent = strings.TrimSpace(cand.Agent)
 		cand.SessionID = strings.TrimSpace(cand.SessionID)
@@ -482,7 +484,7 @@ func (s *Store) SaveSummary(ctx context.Context, agent, sessionID, summary strin
 		`UPDATE session_summaries SET summary = $1, summary_step_watermark = $2, summary_attempts = 0, updated_at = CURRENT_TIMESTAMP
 		 WHERE agent = $3 AND session_id = $4`,
 		summary, lastIndexed, agent, sessionID); err != nil {
-		return fmt.Errorf("store session summary: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store session summary")
 	}
 	return nil
 }
@@ -507,7 +509,7 @@ func (s *Store) RecordSummaryRejection(ctx context.Context, agent, sessionID str
 		return 0, nil
 	}
 	if err != nil {
-		return 0, fmt.Errorf("record summary rejection: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "record summary rejection")
 	}
 	return attempts, nil
 }

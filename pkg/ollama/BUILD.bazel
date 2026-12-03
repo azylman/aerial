@@ -6,6 +6,7 @@ go_library(
     srcs = ["ollama.go"],
     importpath = "github.com/azylman/aerial/pkg/ollama",
     visibility = ["//visibility:public"],
+    deps = ["@com_github_samber_oops//:go_default_library"],
 )
 
 go_test(
@@ -15,5 +16,9 @@ go_test(
         "ollama_test.go",
     ],
     embed = [":ollama"],
-    deps = ["//pkg/hermetictest"],
+    deps = [
+        "//pkg/hermetictest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

@@ -4,25 +4,22 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestResolveConfigPathWithLocal_TableDriven(t *testing.T) {
 	// Not t.Parallel() because it modifies environment variables
 	tempDir := t.TempDir()
 	validLocal := filepath.Join(tempDir, "local_valid.yaml")
-	if err := os.WriteFile(validLocal, []byte("key: val\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(validLocal, []byte("key: val\n"), 0o644))
 
 	emptyLocal := filepath.Join(tempDir, "local_empty.yaml")
-	if err := os.WriteFile(emptyLocal, []byte(""), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(emptyLocal, []byte(""), 0o644))
 
 	fallback1 := filepath.Join(tempDir, "fallback1.yaml")
-	if err := os.WriteFile(fallback1, []byte("fb1"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(fallback1, []byte("fb1"), 0o644))
 
 	nonExistent := filepath.Join(tempDir, "does_not_exist.yaml")
 
@@ -54,9 +51,7 @@ func TestResolveConfigPathWithLocal_TableDriven(t *testing.T) {
 			}
 
 			got := ResolveConfigPathWithLocal(tc.envKey, tc.localPath, tc.fallbackPaths...)
-			if got != tc.wantResult {
-				t.Errorf("ResolveConfigPathWithLocal() = %q, want %q", got, tc.wantResult)
-			}
+			assert.Equal(t, tc.wantResult, got, "ResolveConfigPathWithLocal()")
 		})
 	}
 }

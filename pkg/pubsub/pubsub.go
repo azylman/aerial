@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log"
 	"maps"
 	"math"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -25,6 +25,9 @@ import (
 
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "pkg.pubsub"
 
 // JetStreamBus is the production NATS JetStream implementation of Bus.
 // Publishing and stream management use the legacy JetStreamContext js;
@@ -102,7 +105,7 @@ func NewJetStreamBus(ctx context.Context, natsURL string, extraOpts ...nats.Opti
 	pass := os.Getenv("NATS_PASSWORD")
 	nc, err := nats.Connect(natsURL, buildConnectOptions(natsURL, user, pass, extraOpts...)...)
 	if err != nil {
-		return nil, fmt.Errorf("nats connect: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "nats connect")
 	}
 	bus, err := NewJetStreamBusFromConn(nc)
 	if err != nil {
@@ -115,15 +118,15 @@ func NewJetStreamBus(ctx context.Context, natsURL string, extraOpts ...nats.Opti
 // NewJetStreamBusFromConn creates a JetStreamBus from an existing active NATS connection.
 func NewJetStreamBusFromConn(nc *nats.Conn) (*JetStreamBus, error) {
 	if nc == nil {
-		return nil, errors.New("pubsub: nats connection is nil")
+		return nil, oops.In(errDomain).New("pubsub: nats connection is nil")
 	}
 	js, err := nc.JetStream()
 	if err != nil {
-		return nil, fmt.Errorf("jetstream context: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "jetstream context")
 	}
 	jet, err := jetstream.New(nc)
 	if err != nil {
-		return nil, fmt.Errorf("jetstream: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "jetstream")
 	}
 	return &JetStreamBus{nc: nc, js: js, jet: jet, heartbeatInterval: 10 * time.Second, pullHeartbeat: defaultPullHeartbeat}, nil
 }
@@ -163,10 +166,10 @@ func (b *JetStreamBus) PublishWithHeader(ctx context.Context, subject string, ms
 
 	if isCoreSubject(subject) {
 		if b == nil || b.nc == nil {
-			return fmt.Errorf("publish to %s: nats connection is nil", subject)
+			return oops.In(errDomain).With("subject", subject).Errorf("publish to %s: nats connection is nil", subject)
 		}
 		if err = b.nc.PublishMsg(msg); err != nil {
-			return fmt.Errorf("publish to %s: %w", subject, err)
+			return oops.In(errDomain).With("subject", subject).Wrapf(err, "publish to %s", subject)
 		}
 		return nil
 	}
@@ -178,7 +181,7 @@ func (b *JetStreamBus) PublishWithHeader(ctx context.Context, subject string, ms
 
 	_, err = b.js.PublishMsg(msg, pubOpts...)
 	if err != nil {
-		return fmt.Errorf("publish to %s: %w", subject, err)
+		return oops.In(errDomain).With("subject", subject).Wrapf(err, "publish to %s", subject)
 	}
 	return nil
 }
@@ -232,7 +235,7 @@ func (b *JetStreamBus) EnsureCoreStreams(ctx context.Context) error {
 
 	for _, cfg := range configs {
 		if err := b.EnsureStream(cfg); err != nil {
-			return fmt.Errorf("ensure stream %s: %w", cfg.Name, err)
+			return oops.In(errDomain).With("stream", cfg.Name).Wrapf(err, "ensure stream %s", cfg.Name)
 		}
 	}
 	return nil
@@ -293,16 +296,16 @@ func (b *JetStreamBus) EnsureStream(cfg *nats.StreamConfig) error {
 // buffers and recovers on its own.
 func (b *JetStreamBus) Healthy() error {
 	if b == nil || b.nc == nil {
-		return errors.New("pubsub: nats connection not initialized")
+		return oops.In(errDomain).New("pubsub: nats connection not initialized")
 	}
 	if b.nc.IsClosed() {
 		if lastErr := b.nc.LastError(); lastErr != nil {
-			return fmt.Errorf("%w: %w", ErrConnectionClosed, lastErr)
+			return oops.In(errDomain).Errorf("%w: %w", ErrConnectionClosed, lastErr)
 		}
 		return ErrConnectionClosed
 	}
 	if blocked := b.blocked.sorted(); len(blocked) > 0 {
-		return fmt.Errorf("pubsub: durables %s are held by push consumers and cannot consume", strings.Join(blocked, ", "))
+		return oops.In(errDomain).Errorf("pubsub: durables %s are held by push consumers and cannot consume", strings.Join(blocked, ", "))
 	}
 	return nil
 }
@@ -318,11 +321,11 @@ func (b *JetStreamBus) Close() error {
 // ConsumerStats returns the number of pending and in-flight (ack pending) messages for a consumer.
 func (b *JetStreamBus) ConsumerStats(ctx context.Context, stream, consumer string) (int64, int64, error) {
 	if b == nil || b.js == nil {
-		return 0, 0, errors.New("pubsub: jetstream context is nil")
+		return 0, 0, oops.In(errDomain).New("pubsub: jetstream context is nil")
 	}
 	info, err := b.js.ConsumerInfo(stream, consumer, jsContextOpts(ctx)...)
 	if err != nil {
-		return 0, 0, fmt.Errorf("consumer info %s/%s: %w", stream, consumer, err)
+		return 0, 0, oops.In(errDomain).With("stream", stream).With("consumer", consumer).Wrapf(err, "consumer info %s/%s", stream, consumer)
 	}
 	return int64(info.NumPending), int64(info.NumAckPending), nil
 }
@@ -396,7 +399,7 @@ func serializePayload(data any) ([]byte, error) {
 	default:
 		b, err := json.Marshal(v)
 		if err != nil {
-			return nil, fmt.Errorf("marshal payload: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "marshal payload")
 		}
 		return b, nil
 	}

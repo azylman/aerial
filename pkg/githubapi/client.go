@@ -12,8 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubauth"
 )
+
+const errDomain = "pkg.githubapi"
 
 // defaultMaxBytes caps a decoded response body when GetJSON gets maxBytes <= 0.
 const defaultMaxBytes = 10 << 20
@@ -56,7 +60,7 @@ func GetJSON(ctx context.Context, client *http.Client, req *http.Request, maxByt
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("github api request failed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "github api request failed")
 	}
 	defer resp.Body.Close()
 
@@ -74,10 +78,10 @@ func GetJSON(ctx context.Context, client *http.Client, req *http.Request, maxByt
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
-		return fmt.Errorf("read github api response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "read github api response")
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("unmarshal github api response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "unmarshal github api response")
 	}
 	return nil
 }
@@ -162,7 +166,7 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		},
 	})
 	if err != nil {
-		return fmt.Errorf("marshal enable auto-merge payload: %w", err)
+		return oops.In(errDomain).Wrapf(err, "marshal enable auto-merge payload")
 	}
 	req, err := NewRequest(ctx, apiURL, token, http.MethodPost, "/graphql", bytes.NewReader(payload))
 	if err != nil {
@@ -175,7 +179,7 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= http.StatusBadRequest {
-		return fmt.Errorf("enable auto-merge returned HTTP status %d", resp.StatusCode)
+		return oops.In(errDomain).Errorf("enable auto-merge returned HTTP status %d", resp.StatusCode)
 	}
 	var res struct {
 		Errors []struct {
@@ -183,7 +187,7 @@ func EnablePRAutoMerge(ctx context.Context, client *http.Client, apiURL, token, 
 		} `json:"errors"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&res); err == nil && len(res.Errors) > 0 {
-		return fmt.Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
+		return oops.In(errDomain).Errorf("enable auto-merge GraphQL error: %s", res.Errors[0].Message)
 	}
 	return nil
 }

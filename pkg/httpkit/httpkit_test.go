@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 type mockCloser struct {
@@ -49,10 +51,7 @@ func TestIsClientDisconnect_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := IsClientDisconnect(tc.req, tc.err)
-			if got != tc.expected {
-				t.Errorf("IsClientDisconnect() = %v, want %v", got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, IsClientDisconnect(tc.req, tc.err), "IsClientDisconnect()")
 		})
 	}
 }
@@ -77,12 +76,8 @@ func TestWriteResponse_TableDriven(t *testing.T) {
 			rec := httptest.NewRecorder()
 
 			WriteResponse(rec, req, "test-svc", tc.payload)
-			if rec.Code != http.StatusOK {
-				t.Errorf("WriteResponse code = %d, want %d", rec.Code, http.StatusOK)
-			}
-			if rec.Body.String() != tc.wantBody {
-				t.Errorf("WriteResponse body = %q, want %q", rec.Body.String(), tc.wantBody)
-			}
+			assert.Equal(t, http.StatusOK, rec.Code, "WriteResponse code")
+			assert.Equal(t, tc.wantBody, rec.Body.String(), "WriteResponse body")
 		})
 	}
 }
@@ -122,12 +117,8 @@ func TestWriteJSON_TableDriven(t *testing.T) {
 			}
 
 			WriteJSON(rec, tc.status, tc.data)
-			if rec.Code != tc.wantStatus {
-				t.Errorf("WriteJSON code = %d, want %d", rec.Code, tc.wantStatus)
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantBodySubstr) {
-				t.Errorf("WriteJSON body = %q, want substring %q", rec.Body.String(), tc.wantBodySubstr)
-			}
+			assert.Equal(t, tc.wantStatus, rec.Code, "WriteJSON code")
+			assert.Contains(t, rec.Body.String(), tc.wantBodySubstr, "WriteJSON body")
 		})
 	}
 }
@@ -157,9 +148,7 @@ func TestCloseWarn_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logBuf.Reset()
 			CloseWarn(tc.closer, "test-resource")
-			if got := logBuf.String(); got != tc.wantLog {
-				t.Errorf("CloseWarn log = %q, want %q", got, tc.wantLog)
-			}
+			assert.Equal(t, tc.wantLog, logBuf.String(), "CloseWarn log")
 		})
 	}
 }
@@ -214,17 +203,13 @@ func TestSetupHealthMux(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Errorf("SetupHealthMux %s %s status = %d, want %d", tc.method, tc.path, rec.Code, tc.wantStatus)
+			assert.Equal(t, tc.wantStatus, rec.Code, "SetupHealthMux %s %s status", tc.method, tc.path)
+			if tc.wantBody != "" {
+				assert.Equal(t, tc.wantBody, strings.TrimSpace(rec.Body.String()), "SetupHealthMux %s %s body", tc.method, tc.path)
 			}
-			if body := strings.TrimSpace(rec.Body.String()); tc.wantBody != "" && body != tc.wantBody {
-				t.Errorf("SetupHealthMux %s %s body = %q, want %q", tc.method, tc.path, body, tc.wantBody)
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantBodySub) {
-				t.Errorf("SetupHealthMux %s %s body = %q, want substring %q", tc.method, tc.path, rec.Body.String(), tc.wantBodySub)
-			}
-			if tc.wantCT != "" && rec.Header().Get("Content-Type") != tc.wantCT {
-				t.Errorf("SetupHealthMux %s %s Content-Type = %q, want %q", tc.method, tc.path, rec.Header().Get("Content-Type"), tc.wantCT)
+			assert.Contains(t, rec.Body.String(), tc.wantBodySub, "SetupHealthMux %s %s body", tc.method, tc.path)
+			if tc.wantCT != "" {
+				assert.Equal(t, tc.wantCT, rec.Header().Get("Content-Type"), "SetupHealthMux %s %s Content-Type", tc.method, tc.path)
 			}
 		})
 	}

@@ -4,10 +4,11 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"testing"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type schemaArgs struct {
@@ -29,13 +30,12 @@ func TestInputSchema(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := InputSchema[schemaArgs]()
-			if !slices.Equal(s.Required, tc.wantRequired) {
-				t.Errorf("required = %v, want %v", s.Required, tc.wantRequired)
-			}
+			assert.Equal(t, tc.wantRequired, s.Required, "required")
 			for prop, want := range tc.wantTypes {
 				p := s.Properties[prop]
-				if p == nil || p.Type != want || p.Types != nil {
-					t.Errorf("property %s = %+v, want plain type %s", prop, p, want)
+				if assert.NotNil(t, p, "property %s", prop) {
+					assert.Equal(t, want, p.Type, "property %s type", prop)
+					assert.Nil(t, p.Types, "property %s want plain type %s", prop, want)
 				}
 			}
 		})
@@ -48,12 +48,7 @@ func TestInputSchemaPanicsOnUninferableType(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			defer func() {
-				if recover() == nil {
-					t.Error("expected panic")
-				}
-			}()
-			InputSchema[chan int]()
+			assert.Panics(t, func() { InputSchema[chan int]() }, "expected panic")
 		})
 	}
 }
@@ -82,24 +77,16 @@ func TestAddTextTool(t *testing.T) {
 			AddTextTool(srv, &mcp.Tool{Name: "echo", Description: "d", InputSchema: InputSchema[echoArgs]()},
 				func(_ context.Context, a echoArgs) (string, bool) { return "echo:" + a.Text, a.Fail })
 			ct, st := mcp.NewInMemoryTransports()
-			if _, err := srv.Connect(ctx, st, nil); err != nil {
-				t.Fatal(err)
-			}
+			_, err := srv.Connect(ctx, st, nil)
+			require.NoError(t, err)
 			cs, err := mcp.NewClient(&mcp.Implementation{Name: "c", Version: "1"}, nil).Connect(ctx, ct, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			defer cs.Close()
 			res, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "echo", Arguments: tc.args})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if res.IsError != tc.wantErr {
-				t.Errorf("IsError = %v, want %v", res.IsError, tc.wantErr)
-			}
-			tcnt, ok := res.Content[0].(*mcp.TextContent)
-			if !ok || tcnt.Text != tc.want {
-				t.Errorf("content = %#v, want text %q", res.Content[0], tc.want)
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantErr, res.IsError, "IsError")
+			if tcnt, ok := res.Content[0].(*mcp.TextContent); assert.True(t, ok, "content = %#v, want text content", res.Content[0]) {
+				assert.Equal(t, tc.want, tcnt.Text, "content text")
 			}
 		})
 	}
@@ -120,9 +107,8 @@ func TestHandleHealth(t *testing.T) {
 			t.Parallel()
 			w := httptest.NewRecorder()
 			HandleHealth(w, httptest.NewRequest(tc.method, "/health", http.NoBody))
-			if w.Code != tc.wantStatus || w.Header().Get("Allow") != tc.wantAllow {
-				t.Errorf("got %d allow %q, want %d %q", w.Code, w.Header().Get("Allow"), tc.wantStatus, tc.wantAllow)
-			}
+			assert.Equal(t, tc.wantStatus, w.Code, "status")
+			assert.Equal(t, tc.wantAllow, w.Header().Get("Allow"), "Allow header")
 		})
 	}
 }

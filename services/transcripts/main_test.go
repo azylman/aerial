@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+
 	"github.com/azylman/aerial/services/transcripts/internal/config"
 )
 
@@ -26,10 +28,6 @@ func TestMainFunc(t *testing.T) {
 
 	main()
 
-	if gotPort != "8080" {
-		t.Errorf("runAppFn cfg.Port = %q, want %q", gotPort, "8080")
-	}
-	if exitCalled {
-		t.Error("exitFn called on clean run")
-	}
+	assert.Equal(t, "8080", gotPort, "runAppFn cfg.Port")
+	assert.False(t, exitCalled, "exitFn called on clean run")
 }
