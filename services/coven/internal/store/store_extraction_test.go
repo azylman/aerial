@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coven/internal/config"
 )
@@ -135,24 +137,16 @@ func runGetThreadContextBeforeWatermarkCase(t *testing.T, tc threadContextBefore
 
 	summary, turns, err := store.GetThreadContextBeforeWatermark(ctx, tc.threadID, tc.priorLimit, tc.agent)
 	if tc.errSubstr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.errSubstr) {
-			t.Fatalf("GetThreadContextBeforeWatermark() err = %v, want substring %q", err, tc.errSubstr)
-		}
+		require.ErrorContains(t, err, tc.errSubstr, "GetThreadContextBeforeWatermark()")
 		return
 	}
-	if err != nil {
-		t.Fatalf("GetThreadContextBeforeWatermark() err = %v", err)
-	}
-	if summary != tc.wantSummary {
-		t.Errorf("summary = %q, want %q", summary, tc.wantSummary)
-	}
+	require.NoError(t, err, "GetThreadContextBeforeWatermark()")
+	assert.Equal(t, tc.wantSummary, summary, "summary")
 	var rowIDs []int64
 	for _, m := range turns {
 		rowIDs = append(rowIDs, m.RowID)
 	}
-	if !slices.Equal(rowIDs, tc.wantRowIDs) {
-		t.Errorf("prior turn row ids = %v, want %v", rowIDs, tc.wantRowIDs)
-	}
+	assertEqualSlice(t, tc.wantRowIDs, rowIDs, "prior turn row ids")
 }
 
 func TestSQLStore_GetThreadTrajectoryContext(t *testing.T) {
@@ -216,18 +210,10 @@ func TestSQLStore_GetThreadTrajectoryContext(t *testing.T) {
 			}
 
 			facts, tools, err := store.GetThreadTrajectoryContext(context.Background(), tc.threadID, tc.agent)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetThreadTrajectoryContext() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if gotAgent != tc.wantAgent {
-				t.Errorf("indexer agent = %q, want %q", gotAgent, tc.wantAgent)
-			}
-			if !reflect.DeepEqual(facts, tc.wantFacts) {
-				t.Errorf("facts = %#v, want %#v", facts, tc.wantFacts)
-			}
-			if !reflect.DeepEqual(tools, tc.wantTools) {
-				t.Errorf("tools = %#v, want %#v", tools, tc.wantTools)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			assert.Equal(t, tc.wantAgent, gotAgent, "indexer agent")
+			assert.Equal(t, tc.wantFacts, facts, "facts")
+			assert.Equal(t, tc.wantTools, tools, "tools")
 		})
 	}
 }
@@ -239,21 +225,15 @@ const sabotageNullFactText = `ALTER TABLE facts ALTER COLUMN fact_text DROP NOT 
 func queryStrings(t testing.TB, db DBTX, query string, args ...any) []string {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(), query, args...)
-	if err != nil {
-		t.Fatalf("query %q: %v", query, err)
-	}
+	require.NoError(t, err, "query %q", query)
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var s string
-		if err := rows.Scan(&s); err != nil {
-			t.Fatalf("scan %q: %v", query, err)
-		}
+		require.NoError(t, rows.Scan(&s), "scan %q", query)
 		out = append(out, s)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("rows %q: %v", query, err)
-	}
+	require.NoError(t, rows.Err(), "rows %q", query)
 	return out
 }
 
@@ -261,22 +241,19 @@ func queryStrings(t testing.TB, db DBTX, query string, args ...any) []string {
 func seedFacts(t testing.TB, store *SQLStore, texts []string, embs [][]float32) {
 	t.Helper()
 	for i, text := range texts {
-		if _, err := store.InsertFact(context.Background(), text, embs[i]); err != nil {
-			t.Fatalf("seed fact %q: %v", text, err)
-		}
+		_, err := store.InsertFact(context.Background(), text, embs[i])
+		require.NoError(t, err, "seed fact %q", text)
 	}
 }
 
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
+// assertEqualSlice compares slices element-wise, treating nil and empty as equal.
+func assertEqualSlice[T any](t testing.TB, want, got []T, msgAndArgs ...any) {
+	t.Helper()
+	if len(want) == 0 {
+		assert.Empty(t, got, msgAndArgs...)
+		return
 	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	assert.Equal(t, want, got, msgAndArgs...)
 }
 
 func TestSQLStore_GetAllFactsWithEmbeddings(t *testing.T) {
@@ -317,18 +294,14 @@ UPDATE facts SET created_at = '2026-01-03T00:00:00Z', last_reinforced_at = '2026
 				execSQL(t, store.DB(), tc.sql)
 			}
 			facts, err := store.GetAllFactsWithEmbeddings(context.Background())
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetAllFactsWithEmbeddings() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
 			got := make([]string, 0, len(facts))
 			for _, f := range facts {
 				got = append(got, fmt.Sprintf("%d|%s|%s|%s|%d|%g,%g|%d", f.Fact.ID, f.Fact.FactText,
 					f.Fact.CreatedAt.UTC().Format(time.RFC3339), f.Fact.LastReinforcedAt.UTC().Format(time.RFC3339),
 					f.Fact.ReinforceCount, f.Embedding[0], f.Embedding[1], len(f.Embedding)))
 			}
-			if !equalStrings(got, tc.want) {
-				t.Errorf("GetAllFactsWithEmbeddings() = %q, want %q", got, tc.want)
-			}
+			assertEqualSlice(t, tc.want, got, "GetAllFactsWithEmbeddings()")
 		})
 	}
 }
@@ -381,13 +354,9 @@ func TestExtractLoadedSkillsFromCalls(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ExtractLoadedSkillsFromCalls(tc.toolCalls)
-			if len(got) != len(tc.want) {
-				t.Fatalf("ExtractLoadedSkillsFromCalls() len = %d, want %d (%v)", len(got), len(tc.want), got)
-			}
+			require.Len(t, got, len(tc.want), "ExtractLoadedSkillsFromCalls() = %v", got)
 			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("ExtractLoadedSkillsFromCalls()[%d] = %q, want %q", i, got[i], tc.want[i])
-				}
+				assert.Equal(t, tc.want[i], got[i], "ExtractLoadedSkillsFromCalls()[%d]", i)
 			}
 		})
 	}
@@ -412,9 +381,7 @@ func seedProceduralCandidates(t testing.TB, store *SQLStore, cands []ProceduralC
 			cand.Embedding = testEmbeddingAt(100+i, 1.0)
 		}
 		id, err := store.InsertProceduralCandidate(context.Background(), cand)
-		if err != nil {
-			t.Fatalf("seed procedural candidate %q: %v", cand.Trigger, err)
-		}
+		require.NoError(t, err, "seed procedural candidate %q", cand.Trigger)
 		ids = append(ids, id)
 	}
 	return ids
@@ -463,23 +430,16 @@ func TestSQLStore_InsertProceduralCandidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.nilDB {
-				if _, err := (&SQLStore{}).InsertProceduralCandidate(context.Background(), tc.cand); err == nil {
-					t.Fatal("InsertProceduralCandidate() on nil DB succeeded, want error")
-				}
+				_, err := (&SQLStore{}).InsertProceduralCandidate(context.Background(), tc.cand)
+				require.Error(t, err, "InsertProceduralCandidate() on nil DB")
 				return
 			}
 			store := newTestStore(t)
 			execSQL(t, store.DB(), tc.sabotage)
 			id, err := store.InsertProceduralCandidate(context.Background(), tc.cand)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("InsertProceduralCandidate() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if id != tc.wantID {
-				t.Errorf("InsertProceduralCandidate() id = %d, want %d", id, tc.wantID)
-			}
-			if got := proceduralRows(t, store.DB()); !equalStrings(got, tc.wantRows) {
-				t.Errorf("rows = %q, want %q", got, tc.wantRows)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			assert.Equal(t, tc.wantID, id, "InsertProceduralCandidate() id")
+			assertEqualSlice(t, tc.wantRows, proceduralRows(t, store.DB()), "rows")
 		})
 	}
 }
@@ -537,12 +497,8 @@ ALTER TABLE procedural_candidates ALTER COLUMN avoid_json DROP NOT NULL; UPDATE 
 				execSQL(t, store.DB(), tc.sql)
 			}
 			cands, err := store.GetPendingProceduralCandidates(context.Background())
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetPendingProceduralCandidates() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if len(cands) != tc.wantCount {
-				t.Fatalf("GetPendingProceduralCandidates() count = %d, want %d", len(cands), tc.wantCount)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			require.Len(t, cands, tc.wantCount, "GetPendingProceduralCandidates() count")
 			if tc.want == nil {
 				return
 			}
@@ -552,9 +508,7 @@ ALTER TABLE procedural_candidates ALTER COLUMN avoid_json DROP NOT NULL; UPDATE 
 				got = append(got, fmt.Sprintf("%d|%s|%s|%s|%s|%s|%q|%q|%g@%d|%s|%d|%s", c.ID, c.Agent, c.ThreadID, c.Domain, c.LoadedSkill, c.Trigger,
 					c.Steps, c.Avoid, c.Embedding[dim], dim, c.Status, c.PRNumber, c.CreatedAt.UTC().Format(time.RFC3339)))
 			}
-			if !equalStrings(got, tc.want) {
-				t.Errorf("GetPendingProceduralCandidates() = %q, want %q", got, tc.want)
-			}
+			assertEqualSlice(t, tc.want, got, "GetPendingProceduralCandidates()")
 		})
 	}
 }
@@ -592,21 +546,16 @@ func TestSQLStore_MarkProceduralCandidatesConsolidated(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.nilDB {
-				if err := (&SQLStore{}).MarkProceduralCandidatesConsolidated(context.Background(), tc.ids, tc.prNum); err == nil {
-					t.Fatal("MarkProceduralCandidatesConsolidated() on nil DB succeeded, want error")
-				}
+				err := (&SQLStore{}).MarkProceduralCandidatesConsolidated(context.Background(), tc.ids, tc.prNum)
+				require.Error(t, err, "MarkProceduralCandidatesConsolidated() on nil DB")
 				return
 			}
 			store := newTestStore(t)
 			seedProceduralCandidates(t, store, statusFixture)
 			execSQL(t, store.DB(), tc.sabotage)
 			err := store.MarkProceduralCandidatesConsolidated(context.Background(), tc.ids, tc.prNum)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MarkProceduralCandidatesConsolidated() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if got := procStatusRows(t, store.DB()); !equalStrings(got, tc.want) {
-				t.Errorf("rows = %q, want %q", got, tc.want)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			assertEqualSlice(t, tc.want, procStatusRows(t, store.DB()), "rows")
 		})
 	}
 }
@@ -631,21 +580,16 @@ func TestSQLStore_MarkProceduralCandidatesSkipped(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			if tc.nilDB {
-				if err := (&SQLStore{}).MarkProceduralCandidatesSkipped(context.Background(), tc.ids); err == nil {
-					t.Fatal("MarkProceduralCandidatesSkipped() on nil DB succeeded, want error")
-				}
+				err := (&SQLStore{}).MarkProceduralCandidatesSkipped(context.Background(), tc.ids)
+				require.Error(t, err, "MarkProceduralCandidatesSkipped() on nil DB")
 				return
 			}
 			store := newTestStore(t)
 			seedProceduralCandidates(t, store, statusFixture)
 			execSQL(t, store.DB(), tc.sabotage)
 			err := store.MarkProceduralCandidatesSkipped(context.Background(), tc.ids)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MarkProceduralCandidatesSkipped() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if got := procStatusRows(t, store.DB()); !equalStrings(got, tc.want) {
-				t.Errorf("rows = %q, want %q", got, tc.want)
-			}
+			assertSQLStoreErr(t, err, tc.wantErr, nil)
+			assertEqualSlice(t, tc.want, procStatusRows(t, store.DB()), "rows")
 		})
 	}
 }
