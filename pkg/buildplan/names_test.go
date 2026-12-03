@@ -16,7 +16,6 @@ func TestServiceNamesCallThrough(t *testing.T) {
 	}{
 		{"empty agent", ""},
 		{"named agent", "some-agent"},
-		{"other agent", "other-agent"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

@@ -262,22 +262,23 @@ func TestScriptBuilders(t *testing.T) {
 
 func TestJitterCoord(t *testing.T) {
 	t.Parallel()
+	// JitterCoord is deterministic: dx = 1+((x*31+y*17+w)%(w/6)),
+	// dy = 1+((y*29+x*13+h)%(h/6)), returning (x+dx, y-dy), or (x, y)
+	// unchanged when either dimension is 6px or less.
 	tests := []struct {
-		name       string
-		x, y, w, h int
+		name           string
+		x, y, w, h     int
+		wantGX, wantGY int
 	}{
-		{"small unchanged", 100, 200, 6, 6},
-		{"standard jittered", 200, 150, 120, 40},
+		{"small unchanged", 100, 200, 6, 6, 100, 200},
+		{"standard jittered", 200, 150, 120, 40, 211, 149},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gx, gy := JitterCoord(tc.x, tc.y, tc.w, tc.h)
-			// Jitter offsets right and up within a bounded neighborhood of the element rect.
-			require.GreaterOrEqual(t, gx, tc.x)
-			require.LessOrEqual(t, gx, tc.x+tc.w)
-			require.GreaterOrEqual(t, gy, tc.y-tc.h)
-			require.LessOrEqual(t, gy, tc.y)
+			require.Equal(t, tc.wantGX, gx)
+			require.Equal(t, tc.wantGY, gy)
 		})
 	}
 }

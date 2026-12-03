@@ -87,7 +87,6 @@ go_test(
         "//services/eri/pkg/session",
         "@com_github_google_uuid//:go_default_library",
         "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
-        "@com_github_stretchr_testify//require:go_default_library",
         "@io_opentelemetry_go_otel//attribute:go_default_library",
         "@io_opentelemetry_go_otel//baggage:go_default_library",
         "@io_opentelemetry_go_otel//codes:go_default_library",

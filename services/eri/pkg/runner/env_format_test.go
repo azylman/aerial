@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -504,37 +503,6 @@ func TestParseInitEvent(t *testing.T) {
 		if id, ok := ParseInitEvent(tc.line); ok != tc.wantOk || id != tc.wantID {
 			t.Errorf("ParseInitEvent(%q) = (%q, %v), want (%q, %v)", tc.line, id, ok, tc.wantID, tc.wantOk)
 		}
-	}
-}
-
-func DefaultWatchdogOptions(timeoutMinutes int) WatchdogOptions {
-	return WatchdogOptions{
-		InactivityTimeout: 5 * time.Minute,
-		MaxDuration:       time.Duration(timeoutMinutes) * time.Minute,
-		OutputFormat:      "stream-json",
-	}
-}
-
-func TestDefaultWatchdogOptions(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name           string
-		timeoutMinutes int
-		wantMax        time.Duration
-	}{
-		{"five minutes", 5, 5 * time.Minute},
-		{"ten minutes", 10, 10 * time.Minute},
-		{"zero minutes", 0, 0},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			opts := DefaultWatchdogOptions(tc.timeoutMinutes)
-			require.Equal(t, 5*time.Minute, opts.InactivityTimeout)
-			require.Equal(t, tc.wantMax, opts.MaxDuration)
-			require.Equal(t, "stream-json", opts.OutputFormat)
-		})
 	}
 }
 
