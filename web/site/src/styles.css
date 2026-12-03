@@ -3006,7 +3006,12 @@ summary:focus-visible,
 .navbar-search-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  min-width: 18rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 0.5rem;
+  background-color: var(--ae-canvas);
   color: var(--ae-ink-muted);
   cursor: pointer;
 }
@@ -3019,6 +3024,7 @@ summary:focus-visible,
 .search-shortcut-badge {
   display: inline-flex;
   align-items: center;
+  margin-left: auto;
   padding: 0.1rem 0.35rem;
   border-radius: 0.25rem;
   border: 1px solid var(--ae-border);
@@ -3209,7 +3215,18 @@ summary:focus-visible,
   font-size: 0.7rem;
 }
 
+@media (max-width: 960px) {
+  .navbar-search-btn {
+    min-width: 12rem;
+  }
+}
+
 @media (max-width: 640px) {
+  .navbar-search-btn {
+    min-width: 0;
+    padding: 0.35rem 0.55rem;
+  }
+
   .search-shortcut-badge {
     display: none;
   }

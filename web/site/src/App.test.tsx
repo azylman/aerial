@@ -773,6 +773,7 @@ describe('App component', () => {
 
     const searchBtn = screen.getByTestId('navbar-search-btn');
     expect(searchBtn.getAttribute('aria-label')).toBe('Search docs');
+    expect(searchBtn.textContent).toContain('Search docs...');
     expect(screen.queryByRole('dialog', { name: 'Search docs' })).toBeNull();
 
     // Open via navbar button
