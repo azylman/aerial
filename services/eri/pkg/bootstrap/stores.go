@@ -2,9 +2,10 @@ package bootstrap
 
 import (
 	"database/sql"
-	"fmt"
 	"io"
 	"log"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -16,12 +17,12 @@ import (
 func InitDefaultStores(open func(*config.Config) (*sql.DB, error), cfg *config.Config, cur *config.ConfigData, agentName string) (db.Store, db.TranscriptStore, func(), error) {
 	database, err := open(cfg)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("failed to initialize database: %w", err)
+		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to initialize database")
 	}
 	stack, err := db.ResolveTranscriptStack(cur.DatabaseURL, cur.Transcripts.Stack)
 	if err != nil {
 		_ = database.Close()
-		return nil, nil, nil, fmt.Errorf("failed to resolve transcript stack: %w", err)
+		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to resolve transcript stack")
 	}
 	store := db.NewSQLStore(database).WithAgent(db.ResolveAgentName(agentName))
 	txStore := db.NewSQLTranscriptStore(database, stack)

@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -39,9 +41,7 @@ func (c *Config) getChannelPolicyRaw(key string) (ChannelPolicy, bool) {
 func writeTempYAML(t *testing.T, content string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), "config.yaml")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		t.Fatalf("writeTempYAML: %v", err)
-	}
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o600), "writeTempYAML")
 	return p
 }
 
@@ -71,28 +71,24 @@ func assertLoadConfigIngestionCase(t *testing.T, tc loadConfigIngestionCase) {
 	lookup := mapLookup(tc.envMap)
 	p := writeTempYAML(t, tc.content)
 	cfg, err := LoadConfigFromLookup(lookup, p)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err, "unexpected error")
 	cur := cfg.Current()
-	if tc.wantModel != "" && cur.Model != tc.wantModel {
-		t.Errorf("Model = %q, want %q", cur.Model, tc.wantModel)
+	if tc.wantModel != "" {
+		assert.Equal(t, tc.wantModel, cur.Model, "Model = %q, want %q", cur.Model, tc.wantModel)
 	}
-	if tc.wantTimezone != "" && cur.Timezone != tc.wantTimezone {
-		t.Errorf("Timezone = %q, want %q", cur.Timezone, tc.wantTimezone)
+	if tc.wantTimezone != "" {
+		assert.Equal(t, tc.wantTimezone, cur.Timezone, "Timezone = %q, want %q", cur.Timezone, tc.wantTimezone)
 	}
-	if tc.wantSystemChannel != "" && cur.SystemChannel != tc.wantSystemChannel {
-		t.Errorf("SystemChannel = %q, want %q", cur.SystemChannel, tc.wantSystemChannel)
+	if tc.wantSystemChannel != "" {
+		assert.Equal(t, tc.wantSystemChannel, cur.SystemChannel, "SystemChannel = %q, want %q", cur.SystemChannel, tc.wantSystemChannel)
 	}
-	if tc.wantEngine != "" && cur.Engine != tc.wantEngine {
-		t.Errorf("Engine = %q, want %q", cur.Engine, tc.wantEngine)
+	if tc.wantEngine != "" {
+		assert.Equal(t, tc.wantEngine, cur.Engine, "Engine = %q, want %q", cur.Engine, tc.wantEngine)
 	}
-	if tc.wantCodexBin != "" && cur.CodexBin != tc.wantCodexBin {
-		t.Errorf("CodexBin = %q, want %q", cur.CodexBin, tc.wantCodexBin)
+	if tc.wantCodexBin != "" {
+		assert.Equal(t, tc.wantCodexBin, cur.CodexBin, "CodexBin = %q, want %q", cur.CodexBin, tc.wantCodexBin)
 	}
-	if cur.Transcripts != tc.wantTx {
-		t.Errorf("Transcripts = %+v, want %+v", cur.Transcripts, tc.wantTx)
-	}
+	assert.Equal(t, tc.wantTx, cur.Transcripts, "Transcripts = %+v, want %+v", cur.Transcripts, tc.wantTx)
 }
 
 func loadConfigIngestionCases() []loadConfigIngestionCase {
@@ -187,35 +183,29 @@ func assertLoadConfigURLAndErrorCase(t *testing.T, tc loadConfigURLAndErrorCase)
 	p := writeTempYAML(t, tc.content)
 	cfg, err := LoadConfigFromLookup(lookup, p)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error containing %q, got nil", tc.errContains)
-		}
-		if !strings.Contains(err.Error(), tc.errContains) {
-			t.Fatalf("expected error containing %q, got: %v", tc.errContains, err)
-		}
+		require.Error(t, err, "expected error containing %q, got nil", tc.errContains)
+		require.ErrorContains(t, err, tc.errContains, "expected error containing %q", tc.errContains)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err, "unexpected error")
 	cur := cfg.Current()
-	if tc.wantBotID != "" && cur.BotID != tc.wantBotID {
-		t.Errorf("BotID = %q, want %q", cur.BotID, tc.wantBotID)
+	if tc.wantBotID != "" {
+		assert.Equal(t, tc.wantBotID, cur.BotID, "BotID = %q, want %q", cur.BotID, tc.wantBotID)
 	}
-	if tc.wantSynapseURL != "" && cur.SynapseURL != tc.wantSynapseURL {
-		t.Errorf("SynapseURL = %q, want %q", cur.SynapseURL, tc.wantSynapseURL)
+	if tc.wantSynapseURL != "" {
+		assert.Equal(t, tc.wantSynapseURL, cur.SynapseURL, "SynapseURL = %q, want %q", cur.SynapseURL, tc.wantSynapseURL)
 	}
-	if tc.wantVanadisURL != "" && cur.VanadisURL != tc.wantVanadisURL {
-		t.Errorf("VanadisURL = %q, want %q", cur.VanadisURL, tc.wantVanadisURL)
+	if tc.wantVanadisURL != "" {
+		assert.Equal(t, tc.wantVanadisURL, cur.VanadisURL, "VanadisURL = %q, want %q", cur.VanadisURL, tc.wantVanadisURL)
 	}
-	if tc.wantHaroURL != "" && cur.HaroURL != tc.wantHaroURL {
-		t.Errorf("HaroURL = %q, want %q", cur.HaroURL, tc.wantHaroURL)
+	if tc.wantHaroURL != "" {
+		assert.Equal(t, tc.wantHaroURL, cur.HaroURL, "HaroURL = %q, want %q", cur.HaroURL, tc.wantHaroURL)
 	}
-	if tc.wantCovenURL != "" && cur.CovenURL != tc.wantCovenURL {
-		t.Errorf("CovenURL = %q, want %q", cur.CovenURL, tc.wantCovenURL)
+	if tc.wantCovenURL != "" {
+		assert.Equal(t, tc.wantCovenURL, cur.CovenURL, "CovenURL = %q, want %q", cur.CovenURL, tc.wantCovenURL)
 	}
-	if tc.wantNATSURL != "" && cur.NATSURL != tc.wantNATSURL {
-		t.Errorf("NATSURL = %q, want %q", cur.NATSURL, tc.wantNATSURL)
+	if tc.wantNATSURL != "" {
+		assert.Equal(t, tc.wantNATSURL, cur.NATSURL, "NATSURL = %q, want %q", cur.NATSURL, tc.wantNATSURL)
 	}
 }
 
@@ -305,17 +295,11 @@ func TestTranscriptsConfig_UnmarshalStaleDatabase(t *testing.T) {
 				err = json.Unmarshal([]byte(tc.json), &cfg)
 			}
 			if tc.wantErr {
-				if err == nil || !strings.Contains(err.Error(), tc.errContains) {
-					t.Fatalf("expected error containing %q, got: %v", tc.errContains, err)
-				}
+				require.ErrorContains(t, err, tc.errContains, "expected error containing %q, got: %v", tc.errContains, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if cfg.Stack != tc.wantStack {
-				t.Fatalf("cfg.Stack = %q, want %q", cfg.Stack, tc.wantStack)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.Equal(t, tc.wantStack, cfg.Stack, "cfg.Stack = %q, want %q", cfg.Stack, tc.wantStack)
 		})
 	}
 }
@@ -337,9 +321,8 @@ func TestLoadConfig_Ingestion(t *testing.T) {
 	t.Setenv("DEFAULT_TIMEZONE", "")
 	t.Setenv("TZ", "")
 	t.Setenv("CONFIG_PATH", "")
-	if _, err := New(); err == nil || !strings.Contains(err.Error(), "no configuration file found in search paths") {
-		t.Fatalf("expected error containing 'no configuration file found in search paths', got: %v", err)
-	}
+	_, err := New()
+	require.ErrorContains(t, err, "no configuration file found in search paths", "expected error containing 'no configuration file found in search paths', got: %v", err)
 }
 
 func TestLoadConfig_ServiceURLsAndErrors(t *testing.T) {
@@ -366,27 +349,18 @@ type loadConfigLKGCBootCase struct {
 
 func assertReloadWithSupplierCases(t *testing.T) {
 	t.Helper()
-	if err := ReloadWithSupplier(nil, New); err == nil {
-		t.Errorf("expected error for ReloadWithSupplier(nil, New)")
-	}
-	if err := ReloadWithSupplier(nil, nil); err == nil {
-		t.Errorf("expected error for ReloadWithSupplier(nil)")
-	}
-	if err := ReloadWithSupplier(ActiveConfig(), func() (*Config, error) {
+	assert.Error(t, ReloadWithSupplier(nil, New), "expected error for ReloadWithSupplier(nil, New)")
+	assert.Error(t, ReloadWithSupplier(nil, nil), "expected error for ReloadWithSupplier(nil)")
+	assert.Error(t, ReloadWithSupplier(ActiveConfig(), func() (*Config, error) {
 		return nil, fmt.Errorf("supplier failed")
-	}); err == nil {
-		t.Errorf("expected error for ReloadWithSupplier failure")
-	}
-	if err := ReloadWithSupplier(ActiveConfig(), func() (*Config, error) {
+	}), "expected error for ReloadWithSupplier failure")
+	assert.NoError(t, ReloadWithSupplier(ActiveConfig(), func() (*Config, error) {
 		return NewTestConfig(func(d *ConfigData) { d.Model = "reloaded-hermetic" }), nil
-	}); err != nil || ActiveConfig().Current().Model != "reloaded-hermetic" {
-		t.Errorf("expected ReloadWithSupplier success, got err=%v model=%q", err, ActiveConfig().Current().Model)
-	}
-	if err := ReloadWithSupplier(ActiveConfig(), nil); err == nil {
-		t.Errorf("expected error for nil supplier")
-	}
-	if err := ReloadWithSupplier(ActiveConfig(), New); err == nil && ActiveConfig().Current() == nil {
-		t.Errorf("unexpected nil config after ReloadWithSupplier")
+	}), "expected ReloadWithSupplier success")
+	assert.Equal(t, "reloaded-hermetic", ActiveConfig().Current().Model, "model after ReloadWithSupplier")
+	assert.Error(t, ReloadWithSupplier(ActiveConfig(), nil), "expected error for nil supplier")
+	if err := ReloadWithSupplier(ActiveConfig(), New); err == nil {
+		assert.NotNil(t, ActiveConfig().Current(), "unexpected nil config after ReloadWithSupplier")
 	}
 }
 
@@ -398,9 +372,7 @@ func assertLoadConfigLKGCBootCase(t *testing.T, tc loadConfigLKGCBootCase) {
 		parts := strings.SplitN(f, ":", 2)
 		p := filepath.Join(tmpDir, parts[0])
 		if len(parts) == 2 {
-			if err := os.WriteFile(p, []byte(parts[1]), 0o600); err != nil {
-				t.Fatalf("failed to write %s: %v", p, err)
-			}
+			require.NoError(t, os.WriteFile(p, []byte(parts[1]), 0o600), "failed to write %s", p)
 		}
 		paths = append(paths, p)
 	}
@@ -409,32 +381,22 @@ func assertLoadConfigLKGCBootCase(t *testing.T, tc loadConfigLKGCBootCase) {
 	lookup := mapLookup(nil)
 	cfg, err := LoadConfigFromLookup(lookup, paths...)
 	if tc.wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-			t.Fatalf("expected error containing %q, got: %v", tc.wantErr, err)
-		}
+		require.ErrorContains(t, err, tc.wantErr, "expected error containing %q, got: %v", tc.wantErr, err)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tc.wantModel != "" && cfg.Current().Model != tc.wantModel {
-		t.Fatalf("got model %q, want %q", cfg.Current().Model, tc.wantModel)
+	require.NoError(t, err, "unexpected error")
+	if tc.wantModel != "" {
+		require.Equal(t, tc.wantModel, cfg.Current().Model, "got model %q, want %q", cfg.Current().Model, tc.wantModel)
 	}
 
 	if tc.badReloadYAML != "" {
 		primaryPath := paths[0]
-		if err := os.WriteFile(primaryPath, []byte(tc.badReloadYAML), 0o600); err != nil {
-			t.Fatalf("failed to write %s: %v", primaryPath, err)
-		}
+		require.NoError(t, os.WriteFile(primaryPath, []byte(tc.badReloadYAML), 0o600), "failed to write %s", primaryPath)
 		errReload := ReloadWithSupplier(cfg, func() (*Config, error) {
 			return LoadConfigFromLookup(lookup, primaryPath)
 		})
-		if errReload == nil {
-			t.Fatal("expected ReloadWithSupplier to fail on corrupted file")
-		}
-		if cfg.Current().Model != tc.wantModel {
-			t.Errorf("active config failed to retain LKGC: got %q, want %q", cfg.Current().Model, tc.wantModel)
-		}
+		require.NotNil(t, errReload, "expected ReloadWithSupplier to fail on corrupted file")
+		assert.Equal(t, tc.wantModel, cfg.Current().Model, "active config failed to retain LKGC: got %q, want %q", cfg.Current().Model, tc.wantModel)
 	}
 }
 
@@ -445,9 +407,7 @@ func assertColdBootConfig(t *testing.T, tmpDir, validBoot string) {
 	waitForColdBootConfig(nil, 1*time.Millisecond)
 	waitForColdBootConfig([]string{filepath.Join(tmpDir, "absent")}, 0)
 
-	if isContainerColdBoot(validBoot) {
-		t.Error("expected validBoot not to be cold boot")
-	}
+	assert.False(t, isContainerColdBoot(validBoot), "expected validBoot not to be cold boot")
 }
 
 func TestLoadConfig_LKGCAndColdBoot(t *testing.T) {
@@ -485,51 +445,45 @@ func TestLoadConfig_LKGCAndColdBoot(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	validBoot := filepath.Join(tmpDir, "boot.yaml")
-	if err := os.WriteFile(validBoot, []byte("model: test\nchannels:\n  default:\n    mode: threads\n"), 0o600); err != nil {
-		t.Fatalf("failed to write %s: %v", validBoot, err)
-	}
+	require.NoError(t, os.WriteFile(validBoot, []byte("model: test\nchannels:\n  default:\n    mode: threads\n"), 0o600), "failed to write %s", validBoot)
 	assertColdBootConfig(t, tmpDir, validBoot)
 
 	assertReloadWithSupplierCases(t)
 
 	defaultPaths := []string{"/default/a.yaml", "/default/b.yaml"}
-	if got := ResolveConfigSearchPaths(nil, defaultPaths...); len(got) != len(defaultPaths) || got[0] != defaultPaths[0] {
-		t.Errorf("ResolveConfigSearchPaths(nil) = %v, want %v", got, defaultPaths)
-	}
-	if got := ResolveConfigSearchPaths(func(k string) string { return "" }, defaultPaths...); len(got) != len(defaultPaths) || got[0] != defaultPaths[0] {
-		t.Errorf("ResolveConfigSearchPaths(empty) = %v, want %v", got, defaultPaths)
-	}
-	if got := ResolveConfigSearchPaths(func(k string) string {
+	got := ResolveConfigSearchPaths(nil, defaultPaths...)
+	assert.Len(t, got, len(defaultPaths), "ResolveConfigSearchPaths(nil) = %v, want %v", got, defaultPaths)
+	assert.Equal(t, defaultPaths[0], got[0], "ResolveConfigSearchPaths(nil) = %v, want %v", got, defaultPaths)
+	got = ResolveConfigSearchPaths(func(k string) string { return "" }, defaultPaths...)
+	assert.Len(t, got, len(defaultPaths), "ResolveConfigSearchPaths(empty) = %v, want %v", got, defaultPaths)
+	assert.Equal(t, defaultPaths[0], got[0], "ResolveConfigSearchPaths(empty) = %v, want %v", got, defaultPaths)
+	custom := ResolveConfigSearchPaths(func(k string) string {
 		if k == "CONFIG_PATH" {
 			return "/custom/config.yaml"
 		}
 		return ""
-	}, defaultPaths...); len(got) != len(defaultPaths)+1 || got[0] != "/custom/config.yaml" || got[1] != defaultPaths[0] {
-		t.Errorf("ResolveConfigSearchPaths(custom) = %v, want prepended /custom/config.yaml", got)
+	}, defaultPaths...)
+	if assert.Len(t, custom, len(defaultPaths)+1, "ResolveConfigSearchPaths(custom) = %v, want prepended /custom/config.yaml", custom) {
+		assert.Equal(t, "/custom/config.yaml", custom[0], "ResolveConfigSearchPaths(custom) = %v", custom)
+		assert.Equal(t, defaultPaths[0], custom[1], "ResolveConfigSearchPaths(custom) = %v", custom)
 	}
 
 	t.Setenv("AGY_MODEL", "")
 	t.Setenv("DEFAULT_TIMEZONE", "")
 	t.Setenv("TZ", "")
 	t.Setenv("CONFIG_PATH", "")
-	if _, err := New(); err == nil || !strings.Contains(err.Error(), "no configuration file found in search paths") {
-		t.Fatalf("New() with empty CONFIG_PATH expected error containing 'no configuration file found in search paths', got: %v", err)
-	}
+	_, err := New()
+	require.ErrorContains(t, err, "no configuration file found in search paths", "New() with empty CONFIG_PATH expected error containing 'no configuration file found in search paths', got: %v", err)
 
 	nonexistentBoot := filepath.Join(tmpDir, "nonexistent-config.yaml")
 	t.Setenv("CONFIG_PATH", nonexistentBoot)
-	if _, err := New(); err == nil || !strings.Contains(err.Error(), "no configuration file found in search paths") {
-		t.Fatalf("New() with nonexistent CONFIG_PATH expected error containing 'no configuration file found in search paths', got: %v", err)
-	}
+	_, err = New()
+	require.ErrorContains(t, err, "no configuration file found in search paths", "New() with nonexistent CONFIG_PATH expected error containing 'no configuration file found in search paths', got: %v", err)
 
 	t.Setenv("CONFIG_PATH", validBoot)
 	newCfg, errNew := New()
-	if errNew != nil {
-		t.Fatalf("New() with CONFIG_PATH=%s failed: %v", validBoot, errNew)
-	}
-	if newCfg.Current().Model != "test" {
-		t.Errorf("New() got model %q, want %q", newCfg.Current().Model, "test")
-	}
+	require.Nil(t, errNew, "New() with CONFIG_PATH=%s failed: %v", validBoot, errNew)
+	assert.Equal(t, "test", newCfg.Current().Model, "New() got model %q, want %q", newCfg.Current().Model, "test")
 }
 
 type channelPolicyResolutionCase struct {
@@ -549,29 +503,23 @@ type channelPolicyResolutionCase struct {
 func assertChannelPolicyResolutionCase(t *testing.T, tc channelPolicyResolutionCase) {
 	t.Helper()
 	res := ResolveChannelPolicy(tc.channels, tc.channelID, tc.channelName)
-	if tc.wantMode != "" && res.Mode != tc.wantMode {
-		t.Errorf("Mode = %q, want %q", res.Mode, tc.wantMode)
+	if tc.wantMode != "" {
+		assert.Equal(t, tc.wantMode, res.Mode, "Mode = %q, want %q", res.Mode, tc.wantMode)
 	}
-	if tc.wantEffort != "" && res.GetEffort() != tc.wantEffort {
-		t.Errorf("Effort = %q, want %q", res.GetEffort(), tc.wantEffort)
+	if tc.wantEffort != "" {
+		assert.Equal(t, tc.wantEffort, res.GetEffort(), "Effort = %q, want %q", res.GetEffort(), tc.wantEffort)
 	}
-	if tc.wantWake != "" && res.GetWakeMode() != tc.wantWake {
-		t.Errorf("WakeMode = %q, want %q", res.GetWakeMode(), tc.wantWake)
+	if tc.wantWake != "" {
+		assert.Equal(t, tc.wantWake, res.GetWakeMode(), "WakeMode = %q, want %q", res.GetWakeMode(), tc.wantWake)
 	}
-	if res.IsIgnored() != tc.wantIgnore {
-		t.Errorf("IsIgnored = %v, want %v", res.IsIgnored(), tc.wantIgnore)
+	assert.Equal(t, tc.wantIgnore, res.IsIgnored(), "IsIgnored = %v, want %v", res.IsIgnored(), tc.wantIgnore)
+	assert.Equal(t, tc.wantBotIgn, res.IsBotIgnored(), "IsBotIgnored = %v, want %v", res.IsBotIgnored(), tc.wantBotIgn)
+	assert.Equal(t, tc.wantNoProgressCards, res.NoProgressCards, "NoProgressCards = %v, want %v", res.NoProgressCards, tc.wantNoProgressCards)
+	if tc.wantThreshold > 0 {
+		assert.Equal(t, tc.wantThreshold, res.GetAmbientWakeThreshold(), "AmbientWakeThreshold = %v, want %v", res.GetAmbientWakeThreshold(), tc.wantThreshold)
 	}
-	if res.IsBotIgnored() != tc.wantBotIgn {
-		t.Errorf("IsBotIgnored = %v, want %v", res.IsBotIgnored(), tc.wantBotIgn)
-	}
-	if res.NoProgressCards != tc.wantNoProgressCards {
-		t.Errorf("NoProgressCards = %v, want %v", res.NoProgressCards, tc.wantNoProgressCards)
-	}
-	if tc.wantThreshold > 0 && res.GetAmbientWakeThreshold() != tc.wantThreshold {
-		t.Errorf("AmbientWakeThreshold = %v, want %v", res.GetAmbientWakeThreshold(), tc.wantThreshold)
-	}
-	if tc.wantHasHook && (res.Hooks.OnWake == nil || res.Hooks.OnWake.URL == "") {
-		t.Errorf("expected inherited OnWake hook, got nil")
+	if tc.wantHasHook && assert.NotNil(t, res.Hooks.OnWake, "expected inherited OnWake hook, got nil") {
+		assert.NotEmpty(t, res.Hooks.OnWake.URL, "expected inherited OnWake hook URL")
 	}
 }
 
@@ -728,12 +676,8 @@ func runChannelPolicyValidationTests(t *testing.T) {
 		t.Run("validate_"+tc.name, func(t *testing.T) {
 			p := writeTempYAML(t, tc.yaml)
 			_, err := LoadConfigFromLookup(nil, p)
-			if err == nil {
-				t.Fatalf("expected error containing %q, got nil", tc.expectedErr)
-			}
-			if !strings.Contains(err.Error(), tc.expectedErr) {
-				t.Errorf("expected error containing %q, got: %v", tc.expectedErr, err)
-			}
+			require.Error(t, err, "expected error containing %q, got nil", tc.expectedErr)
+			assert.ErrorContains(t, err, tc.expectedErr, "expected error containing %q", tc.expectedErr)
 		})
 	}
 }
@@ -839,21 +783,16 @@ func runChannelPolicyResolutionTests(t *testing.T) {
 		})
 	}
 
-	if _, ok := getChannelPolicyRaw(nil, "default"); ok {
-		t.Errorf("expected getChannelPolicyRaw(nil) to return false")
-	}
-	if _, ok := getChannelPolicyRaw(channels, ""); ok {
-		t.Errorf("expected getChannelPolicyRaw('', empty) to return false")
-	}
+	_, ok := getChannelPolicyRaw(nil, "default")
+	assert.False(t, ok, "expected getChannelPolicyRaw(nil) to return false")
+	_, ok = getChannelPolicyRaw(channels, "")
+	assert.False(t, ok, "expected getChannelPolicyRaw('', empty) to return false")
 
 	cfgWrap := NewFromData(&ConfigData{Channels: channels})
-	if _, ok := cfgWrap.getChannelPolicyRaw("general"); !ok {
-		t.Errorf("expected cfgWrap.getChannelPolicyRaw to find general")
-	}
+	_, ok = cfgWrap.getChannelPolicyRaw("general")
+	assert.True(t, ok, "expected cfgWrap.getChannelPolicyRaw to find general")
 	resWrap := cfgWrap.ResolveChannelPolicy("1543668253363150928", "dev")
-	if resWrap.Mode != "channel" {
-		t.Errorf("cfgWrap.ResolveChannelPolicy mode = %q, want 'channel'", resWrap.Mode)
-	}
+	assert.Equal(t, "channel", resWrap.Mode, "cfgWrap.ResolveChannelPolicy mode = %q, want 'channel'", resWrap.Mode)
 
 	defaultBlockedChannels := map[string]ChannelPolicy{
 		"default": {
@@ -865,21 +804,16 @@ func runChannelPolicyResolutionTests(t *testing.T) {
 		},
 	}
 	resInherited := ResolveChannelPolicy(defaultBlockedChannels, "any-id", "open")
-	if !resInherited.NoProgressCards {
-		t.Errorf("expected NoProgressCards to be inherited from default")
-	}
+	assert.True(t, resInherited.NoProgressCards, "expected NoProgressCards to be inherited from default")
 
 	hooks := channels["default"].Hooks
-	if hooks.OnWake == nil || hooks.OnWake.GetTimeout() != 200*time.Millisecond {
-		t.Errorf("GetTimeout() unexpected value")
+	if assert.NotNil(t, hooks.OnWake, "GetTimeout() unexpected value") {
+		assert.Equal(t, 200*time.Millisecond, hooks.OnWake.GetTimeout(), "GetTimeout() unexpected value")
 	}
-	if hooks.OnWake.GetOnTimeout("drop") != "ignore" {
-		t.Errorf("GetOnTimeout() unexpected value: %q", hooks.OnWake.GetOnTimeout("drop"))
-	}
+	assert.Equal(t, "ignore", hooks.OnWake.GetOnTimeout("drop"), "GetOnTimeout() unexpected value: %q", hooks.OnWake.GetOnTimeout("drop"))
 	var nilEndpoint *WebhookEndpoint
-	if nilEndpoint.GetTimeout() != 3000*time.Millisecond || nilEndpoint.GetOnTimeout("fallback") != "fallback" {
-		t.Errorf("nil WebhookEndpoint methods unexpected")
-	}
+	assert.Equal(t, 3000*time.Millisecond, nilEndpoint.GetTimeout(), "nil WebhookEndpoint methods unexpected")
+	assert.Equal(t, "fallback", nilEndpoint.GetOnTimeout("fallback"), "nil WebhookEndpoint methods unexpected")
 }
 
 func TestChannelPolicy_ValidationAndResolution(t *testing.T) {
@@ -908,60 +842,58 @@ type envOverrideCase struct {
 
 func assertEnvOverrideBasic(t *testing.T, data *ConfigData, tc envOverrideCase) {
 	t.Helper()
-	if tc.wantPort != "" && data.Port != tc.wantPort {
-		t.Errorf("Port = %q, want %q", data.Port, tc.wantPort)
+	if tc.wantPort != "" {
+		assert.Equal(t, tc.wantPort, data.Port, "Port = %q, want %q", data.Port, tc.wantPort)
 	}
-	if tc.wantBin != "" && data.AgyBin != tc.wantBin {
-		t.Errorf("AgyBin = %q, want %q", data.AgyBin, tc.wantBin)
+	if tc.wantBin != "" {
+		assert.Equal(t, tc.wantBin, data.AgyBin, "AgyBin = %q, want %q", data.AgyBin, tc.wantBin)
 	}
-	if tc.wantEngine != "" && data.Engine != tc.wantEngine {
-		t.Errorf("Engine = %q, want %q", data.Engine, tc.wantEngine)
+	if tc.wantEngine != "" {
+		assert.Equal(t, tc.wantEngine, data.Engine, "Engine = %q, want %q", data.Engine, tc.wantEngine)
 	}
-	if tc.wantClaude != "" && data.ClaudeBin != tc.wantClaude {
-		t.Errorf("ClaudeBin = %q, want %q", data.ClaudeBin, tc.wantClaude)
+	if tc.wantClaude != "" {
+		assert.Equal(t, tc.wantClaude, data.ClaudeBin, "ClaudeBin = %q, want %q", data.ClaudeBin, tc.wantClaude)
 	}
-	if tc.wantCodex != "" && data.CodexBin != tc.wantCodex {
-		t.Errorf("CodexBin = %q, want %q", data.CodexBin, tc.wantCodex)
+	if tc.wantCodex != "" {
+		assert.Equal(t, tc.wantCodex, data.CodexBin, "CodexBin = %q, want %q", data.CodexBin, tc.wantCodex)
 	}
-	if tc.wantMuse != "" && data.MuseBin != tc.wantMuse {
-		t.Errorf("MuseBin = %q, want %q", data.MuseBin, tc.wantMuse)
+	if tc.wantMuse != "" {
+		assert.Equal(t, tc.wantMuse, data.MuseBin, "MuseBin = %q, want %q", data.MuseBin, tc.wantMuse)
 	}
-	if tc.wantKey != "" && data.APIKey != tc.wantKey {
-		t.Errorf("APIKey = %q, want %q", data.APIKey, tc.wantKey)
+	if tc.wantKey != "" {
+		assert.Equal(t, tc.wantKey, data.APIKey, "APIKey = %q, want %q", data.APIKey, tc.wantKey)
 	}
-	if tc.wantModel != "" && data.Model != tc.wantModel {
-		t.Errorf("Model = %q, want %q", data.Model, tc.wantModel)
+	if tc.wantModel != "" {
+		assert.Equal(t, tc.wantModel, data.Model, "Model = %q, want %q", data.Model, tc.wantModel)
 	}
 }
 
 func assertEnvOverrideExtended(t *testing.T, data *ConfigData, tc envOverrideCase) {
 	t.Helper()
-	if tc.wantTZ != "" && data.Timezone != tc.wantTZ {
-		t.Errorf("Timezone = %q, want %q", data.Timezone, tc.wantTZ)
+	if tc.wantTZ != "" {
+		assert.Equal(t, tc.wantTZ, data.Timezone, "Timezone = %q, want %q", data.Timezone, tc.wantTZ)
 	}
-	if tc.wantChan != "" && data.SystemChannel != tc.wantChan {
-		t.Errorf("SystemChannel = %q, want %q", data.SystemChannel, tc.wantChan)
+	if tc.wantChan != "" {
+		assert.Equal(t, tc.wantChan, data.SystemChannel, "SystemChannel = %q, want %q", data.SystemChannel, tc.wantChan)
 	}
-	if tc.wantDiscordToken != "" && data.DiscordToken != tc.wantDiscordToken {
-		t.Errorf("DiscordToken = %q, want %q", data.DiscordToken, tc.wantDiscordToken)
+	if tc.wantDiscordToken != "" {
+		assert.Equal(t, tc.wantDiscordToken, data.DiscordToken, "DiscordToken = %q, want %q", data.DiscordToken, tc.wantDiscordToken)
 	}
-	if tc.wantIdle > 0 && data.DaemonIdleTimeout != tc.wantIdle {
-		t.Errorf("DaemonIdleTimeout = %v, want %v", data.DaemonIdleTimeout, tc.wantIdle)
+	if tc.wantIdle > 0 {
+		assert.Equal(t, tc.wantIdle, data.DaemonIdleTimeout, "DaemonIdleTimeout = %v, want %v", data.DaemonIdleTimeout, tc.wantIdle)
 	}
-	if tc.wantMaxDur > 0 && data.MaxBackgroundTaskDuration != tc.wantMaxDur {
-		t.Errorf("MaxBackgroundTaskDuration = %v, want %v", data.MaxBackgroundTaskDuration, tc.wantMaxDur)
+	if tc.wantMaxDur > 0 {
+		assert.Equal(t, tc.wantMaxDur, data.MaxBackgroundTaskDuration, "MaxBackgroundTaskDuration = %v, want %v", data.MaxBackgroundTaskDuration, tc.wantMaxDur)
 	}
-	if tc.wantCtx > 0 && data.Ollama.NumCtx != tc.wantCtx {
-		t.Errorf("Ollama.NumCtx = %v, want %v", data.Ollama.NumCtx, tc.wantCtx)
+	if tc.wantCtx > 0 {
+		assert.Equal(t, tc.wantCtx, data.Ollama.NumCtx, "Ollama.NumCtx = %v, want %v", data.Ollama.NumCtx, tc.wantCtx)
 	}
 }
 
 func assertEnvOverrideCase(t *testing.T, tc envOverrideCase) {
 	t.Helper()
 	data := DefaultConfigData()
-	if err := applyEnvironmentOverrides(data, mapLookup(tc.envMap)); err != nil {
-		t.Fatalf("applyEnvironmentOverrides() unexpected error: %v", err)
-	}
+	require.NoError(t, applyEnvironmentOverrides(data, mapLookup(tc.envMap)), "applyEnvironmentOverrides() unexpected error")
 	assertEnvOverrideBasic(t, data, tc)
 	assertEnvOverrideExtended(t, data, tc)
 }
@@ -985,9 +917,7 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 			if !tc.isNil {
 				fn = mapLookup(tc.lookup)
 			}
-			if got := getEnvFromLookup(fn, tc.key, tc.defVal); got != tc.expected {
-				t.Errorf("getEnvFromLookup() = %q, want %q", got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, getEnvFromLookup(fn, tc.key, tc.defVal), "getEnvFromLookup()")
 		})
 	}
 
@@ -1027,20 +957,13 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 		t.Run("dsn_"+tc.name, func(t *testing.T) {
 			got, err := buildPostgresDSN(mapLookup(tc.envMap))
 			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr {
-					t.Fatalf("buildPostgresDSN() err = %v, want %q", err, tc.wantErr)
-				}
-				if got != "" {
-					t.Errorf("buildPostgresDSN() = %q, want empty on error", got)
-				}
+				require.Error(t, err, "buildPostgresDSN() err = %v, want %q", err, tc.wantErr)
+				require.Equal(t, tc.wantErr, err.Error(), "buildPostgresDSN() err = %v, want %q", err, tc.wantErr)
+				assert.Equal(t, "", got, "buildPostgresDSN() = %q, want empty on error", got)
 				return
 			}
-			if err != nil {
-				t.Fatalf("buildPostgresDSN() unexpected error: %v", err)
-			}
-			if got != tc.expected {
-				t.Errorf("buildPostgresDSN() = %q, want %q", got, tc.expected)
-			}
+			require.NoError(t, err, "buildPostgresDSN() unexpected error")
+			assert.Equal(t, tc.expected, got, "buildPostgresDSN() = %q, want %q", got, tc.expected)
 		})
 	}
 
@@ -1097,31 +1020,20 @@ func TestConfig_EnvironmentAndDSN(t *testing.T) {
 		})
 	}
 
-	if err := applyEnvironmentOverrides(nil, mapLookup(nil)); err != nil {
-		t.Fatalf("applyEnvironmentOverrides(nil, ...) unexpected error: %v", err)
-	}
-	if err := applyEnvironmentOverrides(DefaultConfigData(), nil); err != nil {
-		t.Fatalf("applyEnvironmentOverrides(..., nil) unexpected error: %v", err)
-	}
+	require.NoError(t, applyEnvironmentOverrides(nil, mapLookup(nil)), "applyEnvironmentOverrides(nil, ...) unexpected error")
+	require.NoError(t, applyEnvironmentOverrides(DefaultConfigData(), nil), "applyEnvironmentOverrides(..., nil) unexpected error")
 }
 
 func assertConfigBasics(t *testing.T, nilCfg *Config) {
 	t.Helper()
-	if nilCfg.Current() == nil || (&Config{}).Current() == nil || NewFromData(nil).Current() == nil {
-		t.Errorf("expected DefaultConfigData on nil/empty Config, got nil")
-	}
-	if _, ok := nilCfg.getChannelPolicyRaw("nonexistent"); ok {
-		t.Errorf("expected false from nilCfg.getChannelPolicyRaw")
-	}
-	if nilCfg.Get() == nil {
-		t.Errorf("expected DefaultConfigData from nilCfg.Get()")
-	}
-	if nilCfg.VoiceEngine() != "agy" {
-		t.Errorf("expected agy voice engine on nil Config, got %q", nilCfg.VoiceEngine())
-	}
-	if nilCfg.VoicePrewarmedTargets() == nil {
-		t.Errorf("expected non-nil prewarmed targets on nil Config")
-	}
+	assert.NotNil(t, nilCfg.Current(), "expected DefaultConfigData on nil Config, got nil")
+	assert.NotNil(t, (&Config{}).Current(), "expected DefaultConfigData on empty Config, got nil")
+	assert.NotNil(t, NewFromData(nil).Current(), "expected DefaultConfigData on NewFromData(nil), got nil")
+	_, ok := nilCfg.getChannelPolicyRaw("nonexistent")
+	assert.False(t, ok, "expected false from nilCfg.getChannelPolicyRaw")
+	assert.NotNil(t, nilCfg.Get(), "expected DefaultConfigData from nilCfg.Get()")
+	assert.Equal(t, "agy", nilCfg.VoiceEngine(), "expected agy voice engine on nil Config, got %q", nilCfg.VoiceEngine())
+	assert.NotNil(t, nilCfg.VoicePrewarmedTargets(), "expected non-nil prewarmed targets on nil Config")
 }
 
 func runConfigAccessors(t *testing.T) {
@@ -1130,27 +1042,19 @@ func runConfigAccessors(t *testing.T) {
 	assertConfigBasics(t, nilCfg)
 	origGlobal := ActiveConfig().Current()
 	ActiveConfig().Update(&ConfigData{Timezone: "", SystemChannel: ""})
-	if ActiveConfig().Current().SystemChannel != "" || ActiveConfig().Current().Timezone != "" {
-		t.Errorf("expected empty on updated ActiveConfig")
-	}
+	assert.Equal(t, "", ActiveConfig().Current().SystemChannel, "expected empty on updated ActiveConfig")
+	assert.Equal(t, "", ActiveConfig().Current().Timezone, "expected empty on updated ActiveConfig")
 	ActiveConfig().Update(&ConfigData{Timezone: "UTC", SystemChannel: "custom-sys"})
-	if ActiveConfig().Current().SystemChannel != "custom-sys" || ActiveConfig().Current().Timezone != "UTC" {
-		t.Errorf("expected custom values on ActiveConfig")
-	}
+	assert.Equal(t, "custom-sys", ActiveConfig().Current().SystemChannel, "expected custom values on ActiveConfig")
+	assert.Equal(t, "UTC", ActiveConfig().Current().Timezone, "expected custom values on ActiveConfig")
 	ActiveConfig().Update(origGlobal)
-	if nilCfg.GeminiHomeDir() != "" || nilCfg.DataDir() != "" {
-		t.Errorf("expected empty dirs on nil Config")
-	}
+	assert.Equal(t, "", nilCfg.GeminiHomeDir(), "expected empty dirs on nil Config")
+	assert.Equal(t, "", nilCfg.DataDir(), "expected empty dirs on nil Config")
 	var nilData *ConfigData
-	if nilData.VoiceEngine() != "agy" || nilData.VoiceAmbientContext() != nil {
-		t.Errorf("unexpected nil ConfigData responses")
-	}
-	if nilData.VoiceAllowedTools() != nil {
-		t.Errorf("expected nil tools on nil ConfigData")
-	}
-	if cloneConfigData(nil) != nil {
-		t.Errorf("expected nil from cloneConfigData(nil)")
-	}
+	assert.Equal(t, "agy", nilData.VoiceEngine(), "unexpected nil ConfigData responses")
+	assert.Nil(t, nilData.VoiceAmbientContext(), "unexpected nil ConfigData responses")
+	assert.Nil(t, nilData.VoiceAllowedTools(), "expected nil tools on nil ConfigData")
+	assert.Nil(t, cloneConfigData(nil), "expected nil from cloneConfigData(nil)")
 
 	testCfg := NewTestConfig(func(d *ConfigData) {
 		d.Model = "test-model-override"
@@ -1158,16 +1062,13 @@ func runConfigAccessors(t *testing.T) {
 	testCfg.Update(nil)
 	nilCfg.Update(DefaultConfigData())
 	cur := testCfg.Current()
-	if cur.Model != "test-model-override" || cur.DatabaseURL != ":memory:" || cur.Port != "0" {
-		t.Errorf("NewTestConfig unexpected values: %+v", cur)
-	}
-	if testCfg.GeminiHomeDir() != cur.GeminiHomeDir || testCfg.DataDir() != cur.DataDir {
-		t.Errorf("dirs mismatch: %q vs %q", testCfg.DataDir(), cur.DataDir)
-	}
+	assert.Equal(t, "test-model-override", cur.Model, "NewTestConfig unexpected values: %+v", cur)
+	assert.Equal(t, ":memory:", cur.DatabaseURL, "NewTestConfig unexpected values: %+v", cur)
+	assert.Equal(t, "0", cur.Port, "NewTestConfig unexpected values: %+v", cur)
+	assert.Equal(t, cur.GeminiHomeDir, testCfg.GeminiHomeDir(), "dirs mismatch: %q vs %q", testCfg.DataDir(), cur.DataDir)
+	assert.Equal(t, cur.DataDir, testCfg.DataDir(), "dirs mismatch: %q vs %q", testCfg.DataDir(), cur.DataDir)
 	testCfg.Update(&ConfigData{Model: "updated-model"})
-	if testCfg.Current().Model != "updated-model" {
-		t.Errorf("Update failed: got %q", testCfg.Current().Model)
-	}
+	assert.Equal(t, "updated-model", testCfg.Current().Model, "Update failed: got %q", testCfg.Current().Model)
 }
 
 func runConfigConcurrency(t *testing.T) {
@@ -1181,13 +1082,10 @@ func runConfigConcurrency(t *testing.T) {
 	}
 	clonedCD := cloneConfigData(origCD)
 	origCD.AdminUsers[0] = "mutated"
-	if clonedCD.AdminUsers[0] == "mutated" {
-		t.Errorf("slice backing array shared after clone")
-	}
+	assert.NotEqual(t, "mutated", clonedCD.AdminUsers[0], "slice backing array shared after clone")
 	origCD.Channels["mutated"] = ChannelPolicy{Mode: "channel"}
-	if _, exists := clonedCD.Channels["mutated"]; exists {
-		t.Errorf("channels map shared after clone")
-	}
+	_, exists := clonedCD.Channels["mutated"]
+	assert.False(t, exists, "channels map shared after clone")
 
 	raceCfg := NewFromData(&ConfigData{
 		Model:    "init",
@@ -1217,17 +1115,15 @@ func runConfigConcurrency(t *testing.T) {
 	}
 	wg.Wait()
 
-	if rc := GetRuntimeConfig(); rc.Model == "" {
-		t.Fatal("GetRuntimeConfig returned empty Model")
-	}
+	rc := GetRuntimeConfig()
+	require.NotEqual(t, "", rc.Model, "GetRuntimeConfig returned empty Model")
 	origG := activeGlobalConfig.Current()
 	activeGlobalConfig.update(&ConfigData{
 		Timezone:      "America/New_York",
 		SystemChannel: "ops-channel",
 	})
-	if activeGlobalConfig.Current().Timezone != "America/New_York" || activeGlobalConfig.Current().SystemChannel != "ops-channel" {
-		t.Errorf("expected updated timezone and channel from globals")
-	}
+	assert.Equal(t, "America/New_York", activeGlobalConfig.Current().Timezone, "expected updated timezone and channel from globals")
+	assert.Equal(t, "ops-channel", activeGlobalConfig.Current().SystemChannel, "expected updated timezone and channel from globals")
 	activeGlobalConfig.update(origG)
 
 	cfgWithAmbient := NewFromData(&ConfigData{
@@ -1235,13 +1131,9 @@ func runConfigConcurrency(t *testing.T) {
 			AmbientContext: &AmbientContextConfig{CacheTTL: "5m"},
 		},
 	})
-	if cfgWithAmbient.Current().VoiceAmbientContext() == nil {
-		t.Errorf("expected non-nil voice ambient context")
-	}
+	assert.NotNil(t, cfgWithAmbient.Current().VoiceAmbientContext(), "expected non-nil voice ambient context")
 
-	if got := LoadScopeInstructions("general"); got != "" {
-		t.Errorf("LoadScopeInstructions(general) = %q, want empty", got)
-	}
+	assert.Equal(t, "", LoadScopeInstructions("general"), "LoadScopeInstructions(general)")
 }
 
 func TestConfig_AccessorsAndConcurrency(t *testing.T) {
@@ -1261,13 +1153,10 @@ func TestConfig_AccessorsAndConcurrency(t *testing.T) {
 	}
 	for _, tc := range adminTests {
 		t.Run("admin_"+tc.name, func(t *testing.T) {
-			if got := IsAdmin(tc.adminUsers, tc.ids...); got != tc.wantAdmin {
-				t.Errorf("IsAdmin(%v, %v) = %v, want %v", tc.adminUsers, tc.ids, got, tc.wantAdmin)
-			}
+			got := IsAdmin(tc.adminUsers, tc.ids...)
+			assert.Equal(t, tc.wantAdmin, got, "IsAdmin(%v, %v) = %v, want %v", tc.adminUsers, tc.ids, got, tc.wantAdmin)
 			cfg := NewFromData(&ConfigData{AdminUsers: tc.adminUsers})
-			if got := cfg.IsAdmin(tc.ids...); got != tc.wantAdmin {
-				t.Errorf("cfg.IsAdmin() = %v, want %v", got, tc.wantAdmin)
-			}
+			assert.Equal(t, tc.wantAdmin, cfg.IsAdmin(tc.ids...), "cfg.IsAdmin()")
 		})
 	}
 
@@ -1286,12 +1175,10 @@ func TestConfig_AccessorsAndConcurrency(t *testing.T) {
 	}
 	for _, tc := range normTests {
 		t.Run("norm_"+tc.input, func(t *testing.T) {
-			if got := NormalizeChannelName(tc.input); got != tc.expected {
-				t.Errorf("NormalizeChannelName(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
-			if got := NormalizeScopeName(tc.input); got != tc.expected {
-				t.Errorf("NormalizeScopeName(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			got := NormalizeChannelName(tc.input)
+			assert.Equal(t, tc.expected, got, "NormalizeChannelName(%q) = %q, want %q", tc.input, got, tc.expected)
+			got = NormalizeScopeName(tc.input)
+			assert.Equal(t, tc.expected, got, "NormalizeScopeName(%q) = %q, want %q", tc.input, got, tc.expected)
 		})
 	}
 
@@ -1309,12 +1196,8 @@ func TestConfig_AccessorsAndConcurrency(t *testing.T) {
 	for _, tc := range policyTests {
 		t.Run("policy_"+tc.mode, func(t *testing.T) {
 			p := ChannelPolicy{Mode: tc.mode}
-			if p.IsIgnored() != tc.wantIgnore {
-				t.Errorf("p.IsIgnored() = %v, want %v", p.IsIgnored(), tc.wantIgnore)
-			}
-			if p.IsThread() != tc.wantThread {
-				t.Errorf("p.IsThread() = %v, want %v", p.IsThread(), tc.wantThread)
-			}
+			assert.Equal(t, tc.wantIgnore, p.IsIgnored(), "p.IsIgnored() = %v, want %v", p.IsIgnored(), tc.wantIgnore)
+			assert.Equal(t, tc.wantThread, p.IsThread(), "p.IsThread() = %v, want %v", p.IsThread(), tc.wantThread)
 		})
 	}
 
@@ -1351,13 +1234,10 @@ func TestPushScanConfig_PrefixesFor(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var cd ConfigData
-			if err := yaml.Unmarshal([]byte(tc.yaml), &cd); err != nil {
-				t.Fatalf("unmarshal: %v", err)
-			}
+			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &cd), "unmarshal")
 			cloned := cloneConfigData(&cd)
-			if got := cloned.PushScan.PrefixesFor(tc.owner, tc.repo); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Fatalf("PrefixesFor = %v, want %v", got, tc.want)
-			}
+			got := cloned.PushScan.PrefixesFor(tc.owner, tc.repo)
+			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "PrefixesFor = %v, want %v", got, tc.want)
 		})
 	}
 }
@@ -1412,13 +1292,10 @@ push_scan:
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var cd ConfigData
-			if err := yaml.Unmarshal([]byte(tc.yaml), &cd); err != nil {
-				t.Fatalf("unmarshal: %v", err)
-			}
+			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &cd), "unmarshal")
 			cloned := cloneConfigData(&cd)
-			if got := cloned.PushScan.SecretNamesFor(tc.owner, tc.repo, tc.subpath); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Fatalf("SecretNamesFor(%q, %q, %q) = %v, want %v", tc.owner, tc.repo, tc.subpath, got, tc.want)
-			}
+			got := cloned.PushScan.SecretNamesFor(tc.owner, tc.repo, tc.subpath)
+			require.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(got), "SecretNamesFor(%q, %q, %q) = %v, want %v", tc.owner, tc.repo, tc.subpath, got, tc.want)
 		})
 	}
 }
@@ -1446,13 +1323,10 @@ func TestEgressScanConfig_Blocks(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var cd ConfigData
-			if err := yaml.Unmarshal([]byte(tc.yaml), &cd); err != nil {
-				t.Fatalf("unmarshal: %v", err)
-			}
+			require.NoError(t, yaml.Unmarshal([]byte(tc.yaml), &cd), "unmarshal")
 			cloned := cloneConfigData(&cd)
-			if got := cloned.EgressScan.Blocks(tc.server, tc.tool); got != tc.want {
-				t.Fatalf("Blocks(%q, %q) = %t, want %t", tc.server, tc.tool, got, tc.want)
-			}
+			got := cloned.EgressScan.Blocks(tc.server, tc.tool)
+			require.Equal(t, tc.want, got, "Blocks(%q, %q) = %t, want %t", tc.server, tc.tool, got, tc.want)
 		})
 	}
 }

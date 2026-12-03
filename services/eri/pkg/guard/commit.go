@@ -4,13 +4,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -314,7 +315,7 @@ func CheckOutboundSecrets(toolName string, raw json.RawMessage, args ToolArgs, s
 func checkEgress(calls []EgressScanRequest, scanner EgressScanner) *Decision {
 	for _, call := range calls {
 		if scanner == nil {
-			return egressUnavailableDecision(call, errors.New("no egress scanner configured"))
+			return egressUnavailableDecision(call, oops.In(errDomain).New("no egress scanner configured"))
 		}
 		result, err := scanner.Scan(context.Background(), call)
 		if err != nil {

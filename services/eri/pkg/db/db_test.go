@@ -4,10 +4,12 @@ import (
 	"context"
 	"net/url"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -15,16 +17,12 @@ import (
 
 func mustOK(t *testing.T, err error, desc string) {
 	t.Helper()
-	if err != nil {
-		t.Fatalf("%s failed: %v", desc, err)
-	}
+	require.NoError(t, err, "%s failed", desc)
 }
 
 func assertErr(t *testing.T, err error, desc string) {
 	t.Helper()
-	if err == nil {
-		t.Errorf("expected error on %s", desc)
-	}
+	assert.Error(t, err, "expected error on %s", desc)
 }
 
 // pgtestDatabaseDSN returns a DSN on this package's pgtest server naming
@@ -32,9 +30,7 @@ func assertErr(t *testing.T, err error, desc string) {
 func pgtestDatabaseDSN(t *testing.T, database string) string {
 	t.Helper()
 	u, err := url.Parse(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("parse pgtest DSN: %v", err)
-	}
+	require.NoError(t, err, "parse pgtest DSN")
 	u.Path = "/" + database
 	return u.String()
 }
@@ -70,23 +66,13 @@ func TestDBInitAndDSN(t *testing.T) {
 			}
 			database, err := New(cfg)
 			if tc.errSub == "" {
-				if err != nil {
-					t.Fatalf("New: unexpected error: %v", err)
-				}
-				if pingErr := database.PingContext(context.Background()); pingErr != nil {
-					t.Errorf("ping opened database: %v", pingErr)
-				}
-				if closeErr := database.Close(); closeErr != nil {
-					t.Errorf("close opened database: %v", closeErr)
-				}
+				require.NoError(t, err, "New")
+				assert.NoError(t, database.PingContext(context.Background()), "ping opened database")
+				assert.NoError(t, database.Close(), "close opened database")
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.errSub) {
-				t.Fatalf("New error = %v, want containing %q", err, tc.errSub)
-			}
-			if database != nil {
-				t.Errorf("New returned a database alongside error %v", err)
-			}
+			require.ErrorContains(t, err, tc.errSub, "New")
+			assert.Nil(t, database, "New returned a database alongside error %v", err)
 		})
 	}
 }
@@ -101,11 +87,13 @@ func TestStoreUnavailableContract(t *testing.T) {
 func assertMessageQueries(ctx context.Context, t *testing.T, store Store) {
 	t.Helper()
 	mustOK(t, store.InsertMessage(ctx, Message{ID: "msg-2", ThreadID: "th-1", Content: "Message 2", Status: StatusPending}), "InsertMessage msg-2")
-	if recent, err := store.GetRecentThreadMessages(ctx, "th-1", 10); err != nil || len(recent) != 2 {
-		t.Errorf("GetRecentThreadMessages = %+v, %v", recent, err)
-	}
-	if tasks, err := store.GetActiveTasks(ctx); err != nil || len(tasks) != 1 || tasks[0].ID != "msg-2" {
-		t.Errorf("GetActiveTasks = %+v, %v", tasks, err)
+	recent, err := store.GetRecentThreadMessages(ctx, "th-1", 10)
+	assert.NoError(t, err, "GetRecentThreadMessages")
+	assert.Len(t, recent, 2, "GetRecentThreadMessages")
+	tasks, err := store.GetActiveTasks(ctx)
+	assert.NoError(t, err, "GetActiveTasks")
+	if assert.Len(t, tasks, 1, "GetActiveTasks") {
+		assert.Equal(t, "msg-2", tasks[0].ID, "GetActiveTasks")
 	}
 }
 
@@ -114,15 +102,15 @@ func assertMessageEmptyIDGuards(ctx context.Context, t *testing.T, store Store) 
 	assertErr(t, store.InsertMessage(ctx, Message{ID: ""}), "InsertMessage empty ID")
 	assertErr(t, store.UpdateMessageStatus(ctx, "", StatusCompleted, ""), "UpdateMessageStatus empty ID")
 	assertErr(t, store.UpdateMessageCompleted(ctx, "", "resp", ""), "UpdateMessageCompleted empty ID")
-	if m, err := store.GetMessage(ctx, ""); err != nil || m != nil {
-		t.Errorf("expected nil, nil on empty ID GetMessage")
-	}
-	if exists, err := store.MessageExists(ctx, ""); err != nil || exists {
-		t.Errorf("expected false, nil on empty ID MessageExists")
-	}
-	if claimed, err := store.ClaimPendingMessage(ctx, ""); err != nil || claimed {
-		t.Errorf("expected false, nil on empty ID ClaimPendingMessage")
-	}
+	m, err := store.GetMessage(ctx, "")
+	assert.NoError(t, err, "empty ID GetMessage")
+	assert.Nil(t, m, "empty ID GetMessage")
+	exists, err := store.MessageExists(ctx, "")
+	assert.NoError(t, err, "empty ID MessageExists")
+	assert.False(t, exists, "empty ID MessageExists")
+	claimed, err := store.ClaimPendingMessage(ctx, "")
+	assert.NoError(t, err, "empty ID ClaimPendingMessage")
+	assert.False(t, claimed, "empty ID ClaimPendingMessage")
 }
 
 func assertMessageUpdatesAndTelemetry(ctx context.Context, t *testing.T, store Store) {
@@ -130,16 +118,12 @@ func assertMessageUpdatesAndTelemetry(ctx context.Context, t *testing.T, store S
 	mustOK(t, store.UpdateMessageStatus(ctx, "msg-1", StatusProcessing, "working"), "UpdateMessageStatus")
 	gotWorking, err := store.GetMessage(ctx, "msg-1")
 	mustOK(t, err, "GetMessage msg-1 working")
-	if gotWorking.TurnID != "turn-msg-1" {
-		t.Errorf("UpdateMessageStatus wiped TurnID: %q", gotWorking.TurnID)
-	}
+	assert.Equal(t, "turn-msg-1", gotWorking.TurnID, "UpdateMessageStatus wiped TurnID")
 
 	mustOK(t, store.UpdateMessageStatus(ctx, "msg-1", StatusProcessing, "working", TurnTelemetry{DurationMs: 50}), "UpdateMessageStatus empty turn_id telemetry")
 	gotWorking2, err := store.GetMessage(ctx, "msg-1")
 	mustOK(t, err, "GetMessage msg-1 working2")
-	if gotWorking2.TurnID != "turn-msg-1" {
-		t.Errorf("UpdateMessageStatus empty TurnID wiped TurnID: %q", gotWorking2.TurnID)
-	}
+	assert.Equal(t, "turn-msg-1", gotWorking2.TurnID, "UpdateMessageStatus empty TurnID wiped TurnID")
 
 	mustOK(t, store.UpdateMessageCompleted(ctx, "msg-1", "Task complete", "conv-msg-1", TurnTelemetry{
 		TurnID:          "turn-msg-completed",
@@ -152,9 +136,12 @@ func assertMessageUpdatesAndTelemetry(ctx context.Context, t *testing.T, store S
 	}), "UpdateMessageCompleted")
 	got, err := store.GetMessage(ctx, "msg-1")
 	mustOK(t, err, "GetMessage msg-1")
-	if got.Status != StatusCompleted || got.ResponseText != "Task complete" || got.ConversationID != "conv-msg-1" || got.DurationMs != 1200 || got.TotalTokens != 165 || got.TurnID != "turn-msg-completed" {
-		t.Errorf("completed mismatch: %+v", got)
-	}
+	assert.Equal(t, StatusCompleted, got.Status, "completed mismatch")
+	assert.Equal(t, "Task complete", got.ResponseText, "completed mismatch")
+	assert.Equal(t, "conv-msg-1", got.ConversationID, "completed mismatch")
+	assert.Equal(t, int64(1200), got.DurationMs, "completed mismatch")
+	assert.Equal(t, 165, got.TotalTokens, "completed mismatch")
+	assert.Equal(t, "turn-msg-completed", got.TurnID, "completed mismatch")
 }
 
 func TestMessageLifecycle(t *testing.T) {
@@ -172,45 +159,37 @@ func TestMessageLifecycle(t *testing.T) {
 
 	got, err := store.GetMessage(ctx, "msg-1")
 	mustOK(t, err, "GetMessage msg-1")
-	if got == nil || got.Content != "Hello Aerial" || !got.IsAdmin || len(got.Mentions) != 1 {
-		t.Fatalf("GetMessage unexpected: %+v", got)
-	}
+	require.NotNil(t, got, "GetMessage")
+	require.Equal(t, "Hello Aerial", got.Content, "GetMessage unexpected: %+v", got)
+	require.True(t, got.IsAdmin, "GetMessage unexpected: %+v", got)
+	require.Len(t, got.Mentions, 1, "GetMessage unexpected: %+v", got)
 
 	exists, existsErr := store.MessageExists(ctx, "msg-1")
-	if existsErr != nil || !exists {
-		t.Errorf("MessageExists(msg-1) = %v, %v, want true", exists, existsErr)
-	}
+	assert.NoError(t, existsErr, "MessageExists(msg-1)")
+	assert.True(t, exists, "MessageExists(msg-1)")
 	existsNone, existsNoneErr := store.MessageExists(ctx, "msg-none")
-	if existsNoneErr != nil || existsNone {
-		t.Errorf("MessageExists(msg-none) = %v, %v, want false", existsNone, existsNoneErr)
-	}
+	assert.NoError(t, existsNoneErr, "MessageExists(msg-none)")
+	assert.False(t, existsNone, "MessageExists(msg-none)")
 
 	claimed1, claimErr1 := store.ClaimPendingMessage(ctx, "msg-1", "turn-msg-1")
-	if claimErr1 != nil || !claimed1 {
-		t.Fatalf("ClaimPendingMessage failed: %v, claimed=%v", claimErr1, claimed1)
-	}
+	require.NoError(t, claimErr1, "ClaimPendingMessage")
+	require.True(t, claimed1, "ClaimPendingMessage")
 	gotClaimed, err := store.GetMessage(ctx, "msg-1")
 	mustOK(t, err, "GetMessage msg-1 claimed")
-	if gotClaimed.TurnID != "turn-msg-1" {
-		t.Errorf("GetMessage TurnID = %q, want turn-msg-1", gotClaimed.TurnID)
-	}
+	assert.Equal(t, "turn-msg-1", gotClaimed.TurnID, "GetMessage TurnID")
 
 	claimed2, claimErr2 := store.ClaimPendingMessage(ctx, "msg-1", "turn-msg-2")
-	if claimErr2 != nil || claimed2 {
-		t.Errorf("ClaimPendingMessage already claimed = %v, err = %v, want false and nil", claimed2, claimErr2)
-	}
+	assert.NoError(t, claimErr2, "ClaimPendingMessage already claimed")
+	assert.False(t, claimed2, "ClaimPendingMessage already claimed")
 
 	// Verify crash-replay backfill: if row is already PROCESSING with empty turn_id, ClaimPendingMessage with non-empty turnID backfills turn_id without reporting a new claim.
 	mustOK(t, store.InsertMessage(ctx, Message{ID: "msg-replay", ThreadID: "th-replay", Content: "Crash test", Status: StatusProcessing}), "InsertMessage msg-replay")
 	claimedReplay, claimReplayErr := store.ClaimPendingMessage(ctx, "msg-replay", "turn-backfill")
-	if claimReplayErr != nil || claimedReplay {
-		t.Errorf("ClaimPendingMessage on processing row = %v, %v, want false, nil", claimedReplay, claimReplayErr)
-	}
+	assert.NoError(t, claimReplayErr, "ClaimPendingMessage on processing row")
+	assert.False(t, claimedReplay, "ClaimPendingMessage on processing row")
 	gotReplay, err := store.GetMessage(ctx, "msg-replay")
 	mustOK(t, err, "GetMessage msg-replay")
-	if gotReplay.TurnID != "turn-backfill" {
-		t.Errorf("GetMessage TurnID = %q, want turn-backfill", gotReplay.TurnID)
-	}
+	assert.Equal(t, "turn-backfill", gotReplay.TurnID, "GetMessage TurnID")
 	mustOK(t, store.UpdateMessageCompleted(ctx, "msg-replay", "Done replay", "conv-replay"), "UpdateMessageCompleted msg-replay")
 
 	assertMessageUpdatesAndTelemetry(ctx, t, store)
@@ -220,23 +199,22 @@ func TestMessageLifecycle(t *testing.T) {
 
 func assertSessionTurnCountAndRotation(ctx context.Context, t *testing.T, store Store) {
 	t.Helper()
-	if id, err := store.GetSessionID(ctx, "th-1"); err != nil || id != "" {
-		t.Errorf("expected empty session ID, got %q, %v", id, err)
-	}
+	id, err := store.GetSessionID(ctx, "th-1")
+	assert.NoError(t, err, "GetSessionID before save")
+	assert.Empty(t, id, "expected empty session ID")
 	mustOK(t, store.SaveSessionID(ctx, "th-1", "sess-1"), "SaveSessionID")
-	if id, err := store.GetSessionID(ctx, "th-1"); err != nil || id != "sess-1" {
-		t.Errorf("expected sess-1, got %q, %v", id, err)
-	}
+	id, err = store.GetSessionID(ctx, "th-1")
+	assert.NoError(t, err, "GetSessionID after save")
+	assert.Equal(t, "sess-1", id, "GetSessionID after save")
 
-	if cnt, err := store.IncrementSessionTurnCount(ctx, "th-1"); err != nil || cnt != 1 {
-		t.Errorf("IncrementSessionTurnCount = %d, %v, want 1", cnt, err)
-	}
-	if _, err := store.IncrementSessionTurnCount(ctx, "th-1"); err != nil {
-		t.Fatalf("IncrementSessionTurnCount: %v", err)
-	}
-	if cnt, err := store.GetSessionTurnCount(ctx, "th-1"); err != nil || cnt != 2 {
-		t.Errorf("GetSessionTurnCount = %d, %v, want 2", cnt, err)
-	}
+	cnt, err := store.IncrementSessionTurnCount(ctx, "th-1")
+	assert.NoError(t, err, "IncrementSessionTurnCount")
+	assert.Equal(t, 1, cnt, "IncrementSessionTurnCount")
+	_, err = store.IncrementSessionTurnCount(ctx, "th-1")
+	require.NoError(t, err, "IncrementSessionTurnCount")
+	cnt, err = store.GetSessionTurnCount(ctx, "th-1")
+	assert.NoError(t, err, "GetSessionTurnCount")
+	assert.Equal(t, 2, cnt, "GetSessionTurnCount")
 
 	mustOK(t, store.RotateSessionID(ctx, "th-1", "sess-2"), "RotateSessionID")
 	curr, errCurr := store.GetSessionID(ctx, "th-1")
@@ -245,9 +223,9 @@ func assertSessionTurnCountAndRotation(ctx context.Context, t *testing.T, store 
 	mustOK(t, errPrev, "GetPreviousSessionID")
 	turns, errTurns := store.GetSessionTurnCount(ctx, "th-1")
 	mustOK(t, errTurns, "GetSessionTurnCount")
-	if curr != "sess-2" || prev != "sess-1" || turns != 0 {
-		t.Errorf("post-rotation: curr=%q, prev=%q, turns=%d", curr, prev, turns)
-	}
+	assert.Equal(t, "sess-2", curr, "post-rotation curr")
+	assert.Equal(t, "sess-1", prev, "post-rotation prev")
+	assert.Equal(t, 0, turns, "post-rotation turns")
 
 	mustOK(t, store.SaveSessionID(ctx, "th-1", "sess-1"), "SaveSessionID stale previous session")
 	currStale, errCurrStale := store.GetSessionID(ctx, "th-1")
@@ -256,47 +234,43 @@ func assertSessionTurnCountAndRotation(ctx context.Context, t *testing.T, store 
 	mustOK(t, errPrevStale, "GetPreviousSessionID stale")
 	turnsStale, errTurnsStale := store.GetSessionTurnCount(ctx, "th-1")
 	mustOK(t, errTurnsStale, "GetSessionTurnCount stale")
-	if currStale != "sess-2" || prevStale != "sess-1" || turnsStale != 0 {
-		t.Errorf("post-stale-save: curr=%q, prev=%q, turns=%d", currStale, prevStale, turnsStale)
-	}
+	assert.Equal(t, "sess-2", currStale, "post-stale-save curr")
+	assert.Equal(t, "sess-1", prevStale, "post-stale-save prev")
+	assert.Equal(t, 0, turnsStale, "post-stale-save turns")
 
 	mustOK(t, store.SaveSessionID(ctx, "th-1", ""), "SaveSessionID clear empty")
 	cleared, errCleared := store.GetSessionID(ctx, "th-1")
 	mustOK(t, errCleared, "GetSessionID cleared")
 	prevAfterClear, errPrevAfterClear := store.GetPreviousSessionID(ctx, "th-1")
 	mustOK(t, errPrevAfterClear, "GetPreviousSessionID preserved")
-	if cleared != "" || prevAfterClear != "sess-1" {
-		t.Errorf("post-clear: cleared=%q, prevAfterClear=%q", cleared, prevAfterClear)
-	}
+	assert.Empty(t, cleared, "post-clear cleared")
+	assert.Equal(t, "sess-1", prevAfterClear, "post-clear prevAfterClear")
 	mustOK(t, store.SaveSessionID(ctx, "th-1", "sess-2"), "SaveSessionID restore sess-2")
 }
 
 func assertSessionEmptyKeyGuards(ctx context.Context, t *testing.T, store Store) {
 	t.Helper()
-	if id, err := store.GetSessionID(ctx, ""); err != nil || id != "" {
-		t.Errorf("expected empty GetSessionID")
-	}
-	if err := store.SaveSessionID(ctx, "", "s1"); err != nil {
-		t.Fatalf("unexpected error on empty key guard: %v", err)
-	}
+	id, err := store.GetSessionID(ctx, "")
+	assert.NoError(t, err, "empty GetSessionID")
+	assert.Empty(t, id, "empty GetSessionID")
+	require.NoError(t, store.SaveSessionID(ctx, "", "s1"), "unexpected error on empty key guard")
 	_, errEmptyTurn := store.IncrementSessionTurnCount(ctx, "")
 	assertErr(t, errEmptyTurn, "IncrementSessionTurnCount empty key")
-	if cnt, err := store.GetSessionTurnCount(ctx, ""); err != nil || cnt != 0 {
-		t.Errorf("GetSessionTurnCount empty key = %d, %v", cnt, err)
-	}
-	if cnt, err := store.GetSessionTurnCount(ctx, "nonexistent-thread"); err != nil || cnt != 0 {
-		t.Errorf("GetSessionTurnCount nonexistent = %d, %v", cnt, err)
-	}
+	cnt, err := store.GetSessionTurnCount(ctx, "")
+	assert.NoError(t, err, "GetSessionTurnCount empty key")
+	assert.Equal(t, 0, cnt, "GetSessionTurnCount empty key")
+	cnt, err = store.GetSessionTurnCount(ctx, "nonexistent-thread")
+	assert.NoError(t, err, "GetSessionTurnCount nonexistent")
+	assert.Equal(t, 0, cnt, "GetSessionTurnCount nonexistent")
 	assertErr(t, store.RotateSessionID(ctx, "", "s2"), "RotateSessionID empty key")
-	if prev, err := store.GetPreviousSessionID(ctx, ""); err != nil || prev != "" {
-		t.Errorf("GetPreviousSessionID empty key = %q, %v", prev, err)
-	}
-	if err := store.SaveThreadSummary(ctx, "", "sum", "mid"); err != nil {
-		t.Fatalf("unexpected error on empty key guard: %v", err)
-	}
-	if sum, last, err := store.GetThreadSummary(ctx, ""); err != nil || sum != "" || last != "" {
-		t.Errorf("GetThreadSummary empty thread = %q, %q, %v", sum, last, err)
-	}
+	prev, err := store.GetPreviousSessionID(ctx, "")
+	assert.NoError(t, err, "GetPreviousSessionID empty key")
+	assert.Empty(t, prev, "GetPreviousSessionID empty key")
+	require.NoError(t, store.SaveThreadSummary(ctx, "", "sum", "mid"), "unexpected error on empty key guard")
+	sum, last, err := store.GetThreadSummary(ctx, "")
+	assert.NoError(t, err, "GetThreadSummary empty thread")
+	assert.Empty(t, sum, "GetThreadSummary empty thread summary")
+	assert.Empty(t, last, "GetThreadSummary empty thread watermark")
 }
 
 func TestSessionLifecycle(t *testing.T) {
@@ -308,13 +282,15 @@ func TestSessionLifecycle(t *testing.T) {
 	assertSessionTurnCountAndRotation(ctx, t, store)
 
 	// 2. Thread summary
-	if sum, wm, err := store.GetThreadSummary(ctx, "th-1"); err != nil || sum != "" || wm != "" {
-		t.Errorf("GetThreadSummary empty = %q, %q, %v", sum, wm, err)
-	}
+	sum, wm, err := store.GetThreadSummary(ctx, "th-1")
+	assert.NoError(t, err, "GetThreadSummary empty")
+	assert.Empty(t, sum, "GetThreadSummary empty summary")
+	assert.Empty(t, wm, "GetThreadSummary empty watermark")
 	mustOK(t, store.SaveThreadSummary(ctx, "th-1", "Thread summary", "msg-100"), "SaveThreadSummary")
-	if sum, wm, err := store.GetThreadSummary(ctx, "th-1"); err != nil || sum != "Thread summary" || wm != "msg-100" {
-		t.Errorf("GetThreadSummary = %q, %q, %v", sum, wm, err)
-	}
+	sum, wm, err = store.GetThreadSummary(ctx, "th-1")
+	assert.NoError(t, err, "GetThreadSummary")
+	assert.Equal(t, "Thread summary", sum, "GetThreadSummary summary")
+	assert.Equal(t, "msg-100", wm, "GetThreadSummary watermark")
 
 	// 3. External conversation mapping
 	mustOK(t, store.SaveSessionID(ctx, "ext-1", "int-1"), "SaveSessionID ext-1")
@@ -342,14 +318,11 @@ func TestCleanTaskSummary(t *testing.T) {
 			t.Parallel()
 			got := CleanTaskSummary(tc.input)
 			if tc.wantSuffix != "" {
-				if !strings.HasSuffix(got, tc.wantSuffix) || len([]rune(got)) > 140 {
-					t.Errorf("CleanTaskSummary(%q) = %q, want <=140 runes ending %q", tc.input, got, tc.wantSuffix)
-				}
+				assert.True(t, strings.HasSuffix(got, tc.wantSuffix), "CleanTaskSummary(%q) = %q, want ending %q", tc.input, got, tc.wantSuffix)
+				assert.LessOrEqual(t, len([]rune(got)), 140, "CleanTaskSummary(%q) = %q, want <=140 runes", tc.input, got)
 				return
 			}
-			if got != tc.want {
-				t.Errorf("CleanTaskSummary(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "CleanTaskSummary(%q)", tc.input)
 		})
 	}
 }
@@ -366,9 +339,7 @@ func TestInferTriggerType(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := InferTriggerType(tc.authorID); got != tc.want {
-				t.Errorf("InferTriggerType(%q) = %q, want %q", tc.authorID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, InferTriggerType(tc.authorID), "InferTriggerType(%q)", tc.authorID)
 		})
 	}
 }
@@ -468,14 +439,10 @@ func TestGetActiveTasks(t *testing.T) {
 			}
 			tasks, err := store.GetActiveTasks(context.Background(), tc.filter)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("GetActiveTasks error = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "GetActiveTasks")
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetActiveTasks: %v", err)
-			}
+			require.NoError(t, err, "GetActiveTasks")
 			got := make([]activeTaskWant, 0, len(tasks))
 			for _, task := range tasks {
 				got = append(got, activeTaskWant{
@@ -483,9 +450,7 @@ func TestGetActiveTasks(t *testing.T) {
 					Summary: task.Summary, ResponseText: task.ResponseText, TriggerType: task.TriggerType, TurnID: task.TurnID, DurationMs: task.DurationMs, TotalTokens: task.TotalTokens,
 				})
 			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("GetActiveTasks =\n%+v\nwant\n%+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "GetActiveTasks")
 		})
 	}
 }
@@ -493,9 +458,7 @@ func TestGetActiveTasks(t *testing.T) {
 func TestSchemaContainsVoiceTables(t *testing.T) {
 	t.Parallel()
 	schemaBytes, err := os.ReadFile("schema.sql")
-	if err != nil {
-		t.Fatalf("failed to read schema.sql: %v", err)
-	}
+	require.NoError(t, err, "failed to read schema.sql")
 	schema := string(schemaBytes)
 
 	tests := []struct {
@@ -513,9 +476,7 @@ func TestSchemaContainsVoiceTables(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if !strings.Contains(schema, tc.targetText) {
-				t.Fatalf("schema.sql missing expected definition %q", tc.targetText)
-			}
+			require.Contains(t, schema, tc.targetText, "schema.sql missing expected definition")
 		})
 	}
 }
@@ -538,10 +499,7 @@ func TestDiscordSessionID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := DiscordSessionID(tc.input)
-			if got != tc.want {
-				t.Errorf("DiscordSessionID(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, DiscordSessionID(tc.input), "DiscordSessionID(%q)", tc.input)
 		})
 	}
 }
@@ -559,68 +517,52 @@ func assertDispatchValidationGuards(ctx context.Context, t *testing.T, store Sto
 	assertErr(t, store.UpdateDispatchStatus(ctx, "", "PROCESSING", ""), "UpdateDispatchStatus empty ID")
 
 	gotEmpty, err := store.GetDispatch(ctx, "")
-	if err != nil || gotEmpty != nil {
-		t.Errorf("expected nil, nil for empty dispatch id")
-	}
+	assert.NoError(t, err, "empty dispatch id")
+	assert.Nil(t, gotEmpty, "empty dispatch id")
 	claimedEmpty, err := store.ClaimPendingDispatch(ctx, "")
-	if err != nil || claimedEmpty {
-		t.Errorf("expected false, nil for empty dispatch id claim")
-	}
+	assert.NoError(t, err, "empty dispatch id claim")
+	assert.False(t, claimedEmpty, "empty dispatch id claim")
 	recentEmpty, err := store.GetRecentSessionDispatches(ctx, "", 10)
-	if err != nil || recentEmpty != nil {
-		t.Errorf("expected nil, nil for empty session id in GetRecentSessionDispatches")
-	}
+	assert.NoError(t, err, "empty session id in GetRecentSessionDispatches")
+	assert.Nil(t, recentEmpty, "empty session id in GetRecentSessionDispatches")
 	scannedNil, err := scanDispatches(nil)
-	if err != nil || scannedNil != nil {
-		t.Errorf("expected nil, nil for scanDispatches(nil)")
-	}
+	assert.NoError(t, err, "scanDispatches(nil)")
+	assert.Nil(t, scannedNil, "scanDispatches(nil)")
 }
 
 func assertDispatchClaim(ctx context.Context, t *testing.T, store Store) {
 	t.Helper()
 	claimed, err := store.ClaimPendingDispatch(ctx, "disp-1", "turn-disp-1")
 	mustOK(t, err, "ClaimPendingDispatch disp-1")
-	if !claimed {
-		t.Errorf("expected claimed=true")
-	}
+	assert.True(t, claimed, "expected claimed=true")
 	gotClaimed, err := store.GetDispatch(ctx, "disp-1")
 	mustOK(t, err, "GetDispatch disp-1 claimed")
-	if gotClaimed.TurnID != "turn-disp-1" {
-		t.Errorf("GetDispatch TurnID = %q, want turn-disp-1", gotClaimed.TurnID)
-	}
+	assert.Equal(t, "turn-disp-1", gotClaimed.TurnID, "GetDispatch TurnID")
 
 	claimedAgain, err := store.ClaimPendingDispatch(ctx, "disp-1", "turn-disp-2")
 	mustOK(t, err, "ClaimPendingDispatch again")
-	if claimedAgain {
-		t.Errorf("expected claimed=false for already processing dispatch")
-	}
+	assert.False(t, claimedAgain, "expected claimed=false for already processing dispatch")
 
 	mustOK(t, store.UpdateDispatchStatus(ctx, "disp-1", "PROCESSING", "in flight"), "UpdateDispatchStatus")
 	got, err := store.GetDispatch(ctx, "disp-1")
 	mustOK(t, err, "GetDispatch disp-1")
-	if got.Status != StatusProcessing || got.ErrorMessage != "in flight" || got.TurnID != "turn-disp-1" {
-		t.Errorf("unexpected processing state: %+v", got)
-	}
+	assert.Equal(t, StatusProcessing, got.Status, "unexpected processing state")
+	assert.Equal(t, "in flight", got.ErrorMessage, "unexpected processing state")
+	assert.Equal(t, "turn-disp-1", got.TurnID, "unexpected processing state")
 
 	mustOK(t, store.UpdateDispatchStatus(ctx, "disp-1", "PROCESSING", "in flight", TurnTelemetry{DurationMs: 100}), "UpdateDispatchStatus telemetry without TurnID")
 	got, err = store.GetDispatch(ctx, "disp-1")
 	mustOK(t, err, "GetDispatch disp-1 after empty telemetry TurnID")
-	if got.TurnID != "turn-disp-1" {
-		t.Errorf("expected TurnID preserved, got %q", got.TurnID)
-	}
+	assert.Equal(t, "turn-disp-1", got.TurnID, "expected TurnID preserved")
 
 	// Crash-replay backfill test for dispatches:
 	mustInsertDispatch(ctx, t, store, Dispatch{ID: "disp-replay", Source: "test", Status: StatusProcessing}, "InsertDispatch disp-replay")
 	claimedReplay, err := store.ClaimPendingDispatch(ctx, "disp-replay", "turn-disp-backfill")
 	mustOK(t, err, "ClaimPendingDispatch disp-replay")
-	if claimedReplay {
-		t.Errorf("expected claimed=false for already processing dispatch")
-	}
+	assert.False(t, claimedReplay, "expected claimed=false for already processing dispatch")
 	gotReplay, err := store.GetDispatch(ctx, "disp-replay")
 	mustOK(t, err, "GetDispatch disp-replay")
-	if gotReplay.TurnID != "turn-disp-backfill" {
-		t.Errorf("expected backfilled turn_id, got %q", gotReplay.TurnID)
-	}
+	assert.Equal(t, "turn-disp-backfill", gotReplay.TurnID, "expected backfilled turn_id")
 	mustOK(t, store.UpdateDispatchCompleted(ctx, "disp-replay", "Done replay", "conv-replay"), "UpdateDispatchCompleted disp-replay")
 }
 
@@ -637,9 +579,11 @@ func assertDispatchStoreLifecycleTransitions(ctx context.Context, t *testing.T, 
 
 	got, err := store.GetDispatch(ctx, "disp-1")
 	mustOK(t, err, "GetDispatch disp-1")
-	if got == nil || got.ID != "disp-1" || got.Status != StatusPending || got.Summary == "" || got.Traceparent != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
-		t.Fatalf("unexpected dispatch retrieved: %+v", got)
-	}
+	require.NotNil(t, got, "GetDispatch disp-1")
+	require.Equal(t, "disp-1", got.ID, "unexpected dispatch retrieved: %+v", got)
+	require.Equal(t, StatusPending, got.Status, "unexpected dispatch retrieved: %+v", got)
+	require.NotEmpty(t, got.Summary, "unexpected dispatch retrieved: %+v", got)
+	require.Equal(t, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", got.Traceparent, "unexpected dispatch retrieved: %+v", got)
 
 	assertDispatchClaim(ctx, t, store)
 
@@ -647,12 +591,13 @@ func assertDispatchStoreLifecycleTransitions(ctx context.Context, t *testing.T, 
 	mustOK(t, store.UpdateDispatchCompleted(ctx, "disp-1", "Result text", "conv-uuid-123", dispTel), "UpdateDispatchCompleted")
 	got, err = store.GetDispatch(ctx, "disp-1")
 	mustOK(t, err, "GetDispatch disp-1")
-	if got.Status != StatusCompleted || got.ResponseText != "Result text" || got.ConversationID != "conv-uuid-123" || got.TurnID != "turn-disp-done" {
-		t.Errorf("unexpected completed state: %+v", got)
-	}
-	if got.DurationMs != 2500 || got.InputTokens != 200 || got.OutputTokens != 80 || got.ThinkingTokens != 20 || got.CacheReadTokens != 10 || got.TotalTokens != 310 {
-		t.Errorf("unexpected telemetry on dispatch: %+v", got)
-	}
+	assert.Equal(t, StatusCompleted, got.Status, "unexpected completed state")
+	assert.Equal(t, "Result text", got.ResponseText, "unexpected completed state")
+	assert.Equal(t, "conv-uuid-123", got.ConversationID, "unexpected completed state")
+	assert.Equal(t, "turn-disp-done", got.TurnID, "unexpected completed state")
+	assert.Equal(t, TurnTelemetry{DurationMs: 2500, InputTokens: 200, OutputTokens: 80, ThinkingTokens: 20, CacheReadTokens: 10, TotalTokens: 310},
+		TurnTelemetry{DurationMs: got.DurationMs, InputTokens: got.InputTokens, OutputTokens: got.OutputTokens, ThinkingTokens: got.ThinkingTokens, CacheReadTokens: got.CacheReadTokens, TotalTokens: got.TotalTokens},
+		"unexpected telemetry on dispatch")
 }
 
 func assertDispatchRecent(ctx context.Context, t *testing.T, store Store) {
@@ -668,9 +613,11 @@ func assertDispatchRecent(ctx context.Context, t *testing.T, store Store) {
 
 	recent, err := store.GetRecentSessionDispatches(ctx, "heartbeat-hb-1", 10)
 	mustOK(t, err, "GetRecentSessionDispatches")
-	if len(recent) != 2 || recent[0].ID != "disp-1" || recent[1].ID != "disp-2" {
-		t.Errorf("unexpected recent session dispatches: %+v", recent)
+	ids := make([]string, 0, len(recent))
+	for _, d := range recent {
+		ids = append(ids, d.ID)
 	}
+	assert.Equal(t, []string{"disp-1", "disp-2"}, ids, "unexpected recent session dispatches")
 }
 
 func assertDispatchPendingAndMessageCompleted(ctx context.Context, t *testing.T, store Store) {
@@ -687,23 +634,19 @@ func assertDispatchPendingAndMessageCompleted(ctx context.Context, t *testing.T,
 	mustOK(t, store.UpdateDispatchCompleted(ctx, "disp-4-pending", "Done 4", ""), "UpdateDispatchCompleted without conv")
 	got, err := store.GetDispatch(ctx, "disp-4-pending")
 	mustOK(t, err, "GetDispatch disp-4-pending")
-	if got.Status != StatusCompleted || got.ResponseText != "Done 4" {
-		t.Errorf("unexpected completed state without conv: %+v", got)
-	}
+	assert.Equal(t, StatusCompleted, got.Status, "unexpected completed state without conv")
+	assert.Equal(t, "Done 4", got.ResponseText, "unexpected completed state without conv")
 
 	mustOK(t, store.InsertMessage(ctx, Message{ID: "msg-cov-1", Content: "Coverage"}), "InsertMessage")
 	mustOK(t, store.UpdateMessageCompleted(ctx, "msg-cov-1", "Done without conv", ""), "UpdateMessageCompleted without conv")
 	covMsg, err := store.GetMessage(ctx, "msg-cov-1")
 	mustOK(t, err, "GetMessage msg-cov-1")
-	if covMsg.ResponseText != "Done without conv" {
-		t.Errorf("unexpected response text")
-	}
+	assert.Equal(t, "Done without conv", covMsg.ResponseText, "unexpected response text")
 	mustOK(t, store.UpdateMessageCompleted(ctx, "msg-cov-1", "Done with conv", "conv-cov-uuid"), "UpdateMessageCompleted with conv")
 	covMsg, err = store.GetMessage(ctx, "msg-cov-1")
 	mustOK(t, err, "GetMessage msg-cov-1")
-	if covMsg.ResponseText != "Done with conv" || covMsg.ConversationID != "conv-cov-uuid" {
-		t.Errorf("unexpected response text or conversation ID: %+v", covMsg)
-	}
+	assert.Equal(t, "Done with conv", covMsg.ResponseText, "unexpected response text")
+	assert.Equal(t, "conv-cov-uuid", covMsg.ConversationID, "unexpected conversation ID")
 }
 
 func TestDispatchLifecycle(t *testing.T) {

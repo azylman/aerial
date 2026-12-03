@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type restateAdminURLCase struct {
@@ -21,20 +24,14 @@ func runRestateAdminURLCase(t *testing.T, tc restateAdminURLCase) {
 	if tc.yamlVal != "" {
 		yamlBody += "restate_admin_url: " + tc.yamlVal + "\n"
 	}
-	if err := os.WriteFile(cfgPath, []byte(yamlBody), 0o600); err != nil {
-		t.Fatalf("failed to write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(cfgPath, []byte(yamlBody), 0o600), "failed to write config")
 	env := map[string]string{}
 	if tc.envVal != "" {
 		env["RESTATE_ADMIN_URL"] = tc.envVal
 	}
 	cfg, err := LoadConfigFromLookup(mapLookup(env), cfgPath)
-	if err != nil {
-		t.Fatalf("LoadConfigFromLookup failed: %v", err)
-	}
-	if got := cfg.Current().RestateAdminURL; got != tc.want {
-		t.Errorf("RestateAdminURL = %q, want %q", got, tc.want)
-	}
+	require.NoError(t, err, "LoadConfigFromLookup failed")
+	assert.Equal(t, tc.want, cfg.Current().RestateAdminURL, "RestateAdminURL")
 }
 
 func TestConfigData_RestateAdminURL_Suite(t *testing.T) {

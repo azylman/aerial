@@ -12,9 +12,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -213,25 +215,17 @@ func checkProxyResponse(t *testing.T, handler http.Handler, method, target, remo
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != wantStatus {
-		t.Fatalf("status = %d, want %d (body: %s)", rec.Code, wantStatus, rec.Body.String())
-	}
-	if wantSubstr != "" && !strings.Contains(rec.Body.String(), wantSubstr) {
-		t.Fatalf("body %q missing %q", rec.Body.String(), wantSubstr)
+	require.Equal(t, wantStatus, rec.Code, "status (body: %s)", rec.Body.String())
+	if wantSubstr != "" {
+		require.Contains(t, rec.Body.String(), wantSubstr, "body")
 	}
 	if wantEcho == nil {
 		return
 	}
-	if got := rec.Header().Get("X-Upstream"); got != "echo" {
-		t.Errorf("X-Upstream header = %q, want echo", got)
-	}
+	assert.Equal(t, "echo", rec.Header().Get("X-Upstream"), "X-Upstream header")
 	var got upstreamEcho
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode upstream echo: %v (body: %s)", err, rec.Body.String())
-	}
-	if got != *wantEcho {
-		t.Errorf("upstream saw %+v, want %+v", got, *wantEcho)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got), "decode upstream echo (body: %s)", rec.Body.String())
+	assert.Equal(t, *wantEcho, got, "upstream saw")
 }
 
 func TestAPIHandler(t *testing.T) {
@@ -260,12 +254,8 @@ func runProxyHandlerErrors(t *testing.T, envVar, reqPath string, getHandler func
 			req := httptest.NewRequest(http.MethodGet, reqPath, http.NoBody)
 			rec := httptest.NewRecorder()
 			getHandler(cfgWithPAT("dummy-proxy-pat"))(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body %q missing %q", rec.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status (body: %s)", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.wantSubstr, "body")
 		})
 	}
 }
@@ -325,13 +315,12 @@ func TestStreamResponse(t *testing.T) {
 			case *nonFlusherWriter:
 				gotCode, gotBody = w.code, w.buf.String()
 			}
-			if gotCode != tc.status || gotBody != tc.wantBody {
-				t.Fatalf("got code=%d body=%q, want code=%d body=%q", gotCode, gotBody, tc.status, tc.wantBody)
-			}
+			require.Equal(t, tc.status, gotCode, "code")
+			require.Equal(t, tc.wantBody, gotBody, "body")
 			h := tc.w.Header()
-			if h.Get("X-Custom") != tc.wantCustom || h.Get("Connection") != "" || h.Get("Transfer-Encoding") != "" {
-				t.Fatalf("unexpected headers: %v", h)
-			}
+			require.Equal(t, tc.wantCustom, h.Get("X-Custom"), "unexpected headers: %v", h)
+			require.Empty(t, h.Get("Connection"), "unexpected headers: %v", h)
+			require.Empty(t, h.Get("Transfer-Encoding"), "unexpected headers: %v", h)
 		})
 	}
 }
@@ -413,27 +402,20 @@ func runScanWriteCase(t *testing.T, tc scanWriteTestCase) {
 	}
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
-	if rec.Code != tc.wantStatus {
-		t.Fatalf("status = %d, want %d (body: %q)", rec.Code, tc.wantStatus, rec.Body.String())
-	}
-	if got := rec.Header().Get("X-Upstream") == "echo"; got != tc.wantEcho {
-		t.Fatalf("forwarded = %v, want %v (body: %q)", got, tc.wantEcho, rec.Body.String())
-	}
+	require.Equal(t, tc.wantStatus, rec.Code, "status (body: %q)", rec.Body.String())
+	require.Equal(t, tc.wantEcho, rec.Header().Get("X-Upstream") == "echo", "forwarded (body: %q)", rec.Body.String())
 	if tc.wantEcho {
 		var echo upstreamEcho
 		// The echo upstream JSON-encodes the body, which maps invalid UTF-8
 		// bytes to U+FFFD; apply the same mapping to the expectation.
-		if err := json.Unmarshal(rec.Body.Bytes(), &echo); err != nil || echo.Body != jsonLossy(tc.wantBody) {
-			t.Fatalf("upstream body = %q (err %v), want %q", echo.Body, err, tc.wantBody)
-		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &echo), "decode upstream body")
+		require.Equal(t, jsonLossy(tc.wantBody), echo.Body, "upstream body")
 	}
 	for _, s := range tc.wantSubstrs {
-		if !strings.Contains(rec.Body.String(), s) {
-			t.Errorf("body %q missing %q", rec.Body.String(), s)
-		}
+		assert.Contains(t, rec.Body.String(), s, "body")
 	}
-	if strings.Contains(rec.Body.String(), proxySecret) && !tc.wantEcho {
-		t.Errorf("rejection leaked the raw secret: %q", rec.Body.String())
+	if !tc.wantEcho {
+		assert.NotContains(t, rec.Body.String(), proxySecret, "rejection leaked the raw secret")
 	}
 }
 
@@ -452,9 +434,7 @@ func TestScanWrites(t *testing.T) {
 	t.Cleanup(func() {
 		config.SharedSecretsPath = origSharedSecrets
 	})
-	if err := os.WriteFile(filepath.Join(tmpSecrets, "GITHUB_WEBHOOK_SECRET"), []byte(proxySecret), 0o600); err != nil {
-		t.Fatalf("write secret file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(tmpSecrets, "GITHUB_WEBHOOK_SECRET"), []byte(proxySecret), 0o600), "write secret file")
 
 	upstream := newEchoUpstream(t)
 	t.Setenv("GITHUB_API_URL", upstream.URL)
@@ -586,9 +566,7 @@ func TestAllowedSecretValues(t *testing.T) {
 	config.SharedSecretsPath = tmp
 	t.Cleanup(func() { config.SharedSecretsPath = origShared })
 
-	if err := os.WriteFile(filepath.Join(tmp, "CASE_INSENSITIVE_KEY"), []byte("case-secret-value-9999"), 0o600); err != nil {
-		t.Fatalf("write: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(tmp, "CASE_INSENSITIVE_KEY"), []byte("case-secret-value-9999"), 0o600), "write")
 
 	cfg := config.NewFromData(&config.ConfigData{
 		PushScan: config.PushScanConfig{
@@ -601,9 +579,7 @@ func TestAllowedSecretValues(t *testing.T) {
 
 	got := allowedSecretValues(cfg, "acme", "widgets", "hooks")
 	want := []string{"case-secret-value-9999"}
-	if !slices.Equal(got, want) {
-		t.Fatalf("allowedSecretValues() = %v, want %v", got, want)
-	}
+	require.Equal(t, want, got, "allowedSecretValues()")
 }
 
 func TestAPIFetcher(t *testing.T) {
@@ -646,12 +622,13 @@ func TestAPIFetcher(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			typ, data, err := apiFetcher{base: tc.base, pat: "p"}.Fetch(t.Context(), "acme", "widgets", tc.sha)
-			if (err == nil) != (tc.wantErr == "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
 			}
-			if typ != tc.wantType || string(data) != tc.wantData {
-				t.Fatalf("got %q %q, want %q %q", typ, data, tc.wantType, tc.wantData)
-			}
+			require.Equal(t, tc.wantType, typ, "type")
+			require.Equal(t, tc.wantData, string(data), "data")
 		})
 	}
 }
@@ -685,8 +662,6 @@ func TestVisibilityCacheIsPublic(t *testing.T) {
 	}
 	cache := &visibilityCache{entries: map[string]visibilityEntry{}}
 	for _, tc := range tests {
-		if got := cache.isPublic(t.Context(), srv.URL, "acme", tc.repo, "p"); got != tc.want {
-			t.Errorf("%s: isPublic = %v, want %v", tc.name, got, tc.want)
-		}
+		assert.Equal(t, tc.want, cache.isPublic(t.Context(), srv.URL, "acme", tc.repo, "p"), "%s: isPublic", tc.name)
 	}
 }

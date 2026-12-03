@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
 
@@ -207,7 +209,7 @@ func scanActiveTasks(rows *sql.Rows) ([]ActiveTask, error) {
 			&t.CreatedAt,
 			&t.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("scan active task: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "scan active task")
 		}
 		if t.Summary == "" {
 			t.Summary = CleanTaskSummary(t.Prompt)
@@ -235,7 +237,7 @@ func (s *SQLStore) GetActiveTasks(ctx context.Context, filter ...TasksFilter) ([
 
 	rows, err := s.db.QueryContext(queryCtx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query active tasks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "query active tasks")
 	}
 	defer rows.Close()
 

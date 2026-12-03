@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -31,30 +33,22 @@ func runSplitMessageCase(t *testing.T, tc splitMessageTestCase) {
 		effLimit = 2000
 	}
 	if tc.text == "" {
-		if len(res) != 0 {
-			t.Fatalf("expected 0 chunks for empty input, got %d", len(res))
-		}
+		require.Empty(t, res, "expected 0 chunks for empty input")
 		return
 	}
-	if len(res) < tc.wantChunks {
-		t.Fatalf("expected at least %d chunks, got %d", tc.wantChunks, len(res))
-	}
+	require.GreaterOrEqual(t, len(res), tc.wantChunks, "expected at least")
 	for i, chunk := range res {
-		if len([]rune(chunk)) > effLimit {
-			t.Errorf("chunk %d exceeds limit %d: %d runes", i, effLimit, len([]rune(chunk)))
-		}
+		assert.LessOrEqual(t, len([]rune(chunk)), effLimit, "chunk %d exceeds limit %d: %d runes", i, effLimit, len([]rune(chunk)))
 		if tc.checkCode {
 			fenceCount := strings.Count(chunk, "```")
-			if fenceCount%2 != 0 {
-				t.Errorf("chunk %d has unclosed/odd code fences (%d): %q", i, fenceCount, chunk)
-			}
+			assert.Equal(t, 0, fenceCount%2, "chunk %d has unclosed/odd code fences (%d): %q", i, fenceCount, chunk)
 		}
 	}
-	if tc.wantFirst != "" && len(res) > 0 && res[0] != tc.wantFirst {
-		t.Errorf("want first chunk %q, got %q", tc.wantFirst, res[0])
+	if tc.wantFirst != "" && len(res) > 0 {
+		assert.Equal(t, tc.wantFirst, res[0], "first chunk")
 	}
-	if tc.wantLast != "" && len(res) > 0 && res[len(res)-1] != tc.wantLast {
-		t.Errorf("want last chunk %q, got %q", tc.wantLast, res[len(res)-1])
+	if tc.wantLast != "" && len(res) > 0 {
+		assert.Equal(t, tc.wantLast, res[len(res)-1], "last chunk")
 	}
 }
 
@@ -253,14 +247,10 @@ func deliverySession(nilSession bool, api **deliveryAPI) *discordgo.Session {
 func checkDeliveryErr(t *testing.T, err error, wantErr string) bool {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err, "unexpected")
 		return false
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("error = %v, want %q", err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr)
 	return true
 }
 
@@ -276,9 +266,7 @@ func registerDummyOutboundSecret(t *testing.T) {
 func assertNoSecret(t *testing.T, payloads []string) {
 	t.Helper()
 	for i, p := range payloads {
-		if strings.Contains(p, dummyOutboundSecret) {
-			t.Errorf("payload %d leaked secret: %s", i, p)
-		}
+		assert.NotContains(t, p, dummyOutboundSecret, "payload %d leaked secret: %s", i, p)
 	}
 }
 
@@ -329,27 +317,20 @@ func TestSendMessageWithAttachments(t *testing.T) {
 			checkDeliveryErr(t, err, tc.wantErr)
 			payloads := tc.api.payloads()
 			assertNoSecret(t, payloads)
-			if len(payloads) != tc.wantPayloads {
-				t.Fatalf("payloads = %d, want %d", len(payloads), tc.wantPayloads)
-			}
+			require.Len(t, payloads, tc.wantPayloads, "payloads")
 			if tc.wantPayloads == 0 {
 				return
 			}
-			if !strings.Contains(payloads[0], `"flags":4`) {
-				t.Errorf("payload[0] missing flags:4: %s", payloads[0])
+			assert.Contains(t, payloads[0], `"flags":4`, "payload[0] missing flags:4")
+			assert.Contains(t, payloads[0], tc.wantFirst, "payload[0] missing")
+			if tc.wantFirstRef == "" {
+				assert.NotContains(t, payloads[0], `"message_reference"`, "payload[0] should omit message_reference")
+			} else {
+				assert.Contains(t, payloads[0], tc.wantFirstRef, "payload[0] missing reference")
+				assert.Contains(t, payloads[0], `"fail_if_not_exists":false`, "payload[0] missing fail_if_not_exists:false")
 			}
-			if !strings.Contains(payloads[0], tc.wantFirst) {
-				t.Errorf("payload[0] missing %q: %s", tc.wantFirst, payloads[0])
-			}
-			hasRef := strings.Contains(payloads[0], `"message_reference"`)
-			switch {
-			case tc.wantFirstRef == "" && hasRef:
-				t.Errorf("payload[0] should omit message_reference: %s", payloads[0])
-			case tc.wantFirstRef != "" && (!strings.Contains(payloads[0], tc.wantFirstRef) || !strings.Contains(payloads[0], `"fail_if_not_exists":false`)):
-				t.Errorf("payload[0] missing reference %s with fail_if_not_exists:false: %s", tc.wantFirstRef, payloads[0])
-			}
-			if tc.wantSecondNoRef && strings.Contains(payloads[1], `"message_reference"`) {
-				t.Errorf("payload[1] should omit message_reference: %s", payloads[1])
+			if tc.wantSecondNoRef {
+				assert.NotContains(t, payloads[1], `"message_reference"`, "payload[1] should omit message_reference")
 			}
 		})
 	}
@@ -374,17 +355,13 @@ func TestStartTyping(t *testing.T) {
 			t.Parallel()
 			sess := deliverySession(tc.nilSession, &tc.api)
 			stop := StartTyping(sess, tc.channelID)
-			if stop == nil {
-				t.Fatal("StartTyping returned a nil stop function")
-			}
+			require.NotNil(t, stop, "StartTyping returned a nil stop function")
 			stop()
 			stop() // repeated stops are safe
 			tc.api.mu.Lock()
 			got := len(tc.api.requests)
 			tc.api.mu.Unlock()
-			if got != tc.wantRequests {
-				t.Errorf("typing requests = %d, want %d", got, tc.wantRequests)
-			}
+			assert.Equal(t, tc.wantRequests, got, "typing requests")
 		})
 	}
 }
@@ -438,17 +415,14 @@ func TestResolveChannelByNameOrID(t *testing.T) {
 			t.Parallel()
 			sess := deliverySession(tc.nilSession, &tc.api)
 			if tc.inState {
-				if err := sess.State.GuildAdd(resolveStateGuild()); err != nil {
-					t.Fatalf("GuildAdd: %v", err)
-				}
+				err := sess.State.GuildAdd(resolveStateGuild())
+				require.NoError(t, err, "GuildAdd")
 			}
 			got, err := ResolveChannelByNameOrID(sess, tc.in)
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
-			if got != tc.want {
-				t.Errorf("ResolveChannelByNameOrID(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "ResolveChannelByNameOrID(%q) = %q, want %q", tc.in, got, tc.want)
 		})
 	}
 }
@@ -472,17 +446,16 @@ func TestSendSystemAlert(t *testing.T) {
 			t.Parallel()
 			sess := deliverySession(tc.nilSession, &tc.api)
 			if sess != nil {
-				if err := sess.State.GuildAdd(resolveStateGuild()); err != nil {
-					t.Fatalf("GuildAdd: %v", err)
-				}
+				err := sess.State.GuildAdd(resolveStateGuild())
+				require.NoError(t, err, "GuildAdd")
 			}
 			err := SendSystemAlert(sess, tc.channel, " System Alert ", " Everything operational ")
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
-			if got := tc.api.last(); got.Path != "/api/v9/channels/chan-alerts/messages" || !strings.Contains(got.Body, tc.wantPayload) {
-				t.Errorf("alert request = %s %s, want body containing %q", got.Path, got.Body, tc.wantPayload)
-			}
+			got := tc.api.last()
+			assert.Equal(t, "/api/v9/channels/chan-alerts/messages", got.Path, "alert request")
+			assert.Contains(t, got.Body, tc.wantPayload, "alert request")
 		})
 	}
 }
@@ -515,12 +488,10 @@ func TestEditMessage(t *testing.T) {
 			}
 			got := api.last()
 			assertNoSecret(t, []string{got.Body})
-			if got.Method != http.MethodPatch || got.Path != "/api/v9/channels/ch1/messages/msg1" {
-				t.Errorf("edit request = %s %s, want PATCH /api/v9/channels/ch1/messages/msg1", got.Method, got.Path)
-			}
-			if !strings.Contains(got.Body, `"flags":4`) || !strings.Contains(got.Body, tc.wantPayload) {
-				t.Errorf("edit body = %s, want flags:4 and %q", got.Body, tc.wantPayload)
-			}
+			assert.Equal(t, http.MethodPatch, got.Method, "edit request")
+			assert.Equal(t, "/api/v9/channels/ch1/messages/msg1", got.Path, "edit request")
+			assert.Contains(t, got.Body, `"flags":4`, "edit body")
+			assert.Contains(t, got.Body, tc.wantPayload, "edit body")
 		})
 	}
 }
@@ -547,9 +518,9 @@ func TestDeleteMessage(t *testing.T) {
 			if checkDeliveryErr(t, DeleteMessage(sess, tc.channelID, tc.messageID), tc.wantErr) {
 				return
 			}
-			if got := api.last(); got.Method != http.MethodDelete || got.Path != "/api/v9/channels/ch1/messages/msg1" {
-				t.Errorf("delete request = %s %s, want DELETE /api/v9/channels/ch1/messages/msg1", got.Method, got.Path)
-			}
+			got := api.last()
+			assert.Equal(t, http.MethodDelete, got.Method, "delete request")
+			assert.Equal(t, "/api/v9/channels/ch1/messages/msg1", got.Path, "delete request")
 		})
 	}
 }
@@ -586,15 +557,12 @@ func TestErrorClassifiers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsMessageNotFoundError(tc.err); got != tc.wantNotFound {
-				t.Errorf("IsMessageNotFoundError = %v, want %v", got, tc.wantNotFound)
-			}
-			if got := IsThreadArchivedOrLockedError(tc.err); got != tc.wantArchived {
-				t.Errorf("IsThreadArchivedOrLockedError = %v, want %v", got, tc.wantArchived)
-			}
-			if got := IsPermissionError(tc.err); got != tc.wantPermission {
-				t.Errorf("IsPermissionError = %v, want %v", got, tc.wantPermission)
-			}
+			got := IsMessageNotFoundError(tc.err)
+			assert.Equal(t, tc.wantNotFound, got, "IsMessageNotFoundError")
+			got = IsThreadArchivedOrLockedError(tc.err)
+			assert.Equal(t, tc.wantArchived, got, "IsThreadArchivedOrLockedError")
+			got = IsPermissionError(tc.err)
+			assert.Equal(t, tc.wantPermission, got, "IsPermissionError")
 		})
 	}
 }
@@ -612,9 +580,8 @@ func TestRedactOutbound(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := RedactOutbound(tc.input); got != tc.want {
-				t.Errorf("RedactOutbound(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			got := RedactOutbound(tc.input)
+			assert.Equal(t, tc.want, got, "RedactOutbound(%q) = %q, want %q", tc.input, got, tc.want)
 		})
 	}
 }
@@ -641,14 +608,10 @@ func TestSendSingleMessage(t *testing.T) {
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
-			if id != tc.wantID {
-				t.Errorf("SendSingleMessage id = %q, want %q", id, tc.wantID)
-			}
+			assert.Equal(t, tc.wantID, id, "SendSingleMessage id")
 			body := api.last().Body
 			assertNoSecret(t, []string{body})
-			if !strings.Contains(body, tc.wantSubstr) {
-				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
-			}
+			assert.Contains(t, body, tc.wantSubstr, "payload missing")
 		})
 	}
 }
@@ -673,14 +636,11 @@ func TestStartMessageThread(t *testing.T) {
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
-			if ch == nil || ch.ID != tc.wantID {
-				t.Fatalf("StartMessageThread channel = %+v, want ID %q", ch, tc.wantID)
-			}
+			require.NotNil(t, ch, "StartMessageThread channel")
+			require.Equal(t, tc.wantID, ch.ID, "StartMessageThread channel")
 			body := api.last().Body
 			assertNoSecret(t, []string{body})
-			if !strings.Contains(body, tc.wantSubstr) {
-				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
-			}
+			assert.Contains(t, body, tc.wantSubstr, "payload missing")
 		})
 	}
 }
@@ -705,14 +665,11 @@ func TestStartThread(t *testing.T) {
 			if checkDeliveryErr(t, err, tc.wantErr) {
 				return
 			}
-			if ch == nil || ch.ID != tc.wantID {
-				t.Fatalf("StartThread channel = %+v, want ID %q", ch, tc.wantID)
-			}
+			require.NotNil(t, ch, "StartThread channel")
+			require.Equal(t, tc.wantID, ch.ID, "StartThread channel")
 			body := api.last().Body
 			assertNoSecret(t, []string{body})
-			if !strings.Contains(body, tc.wantSubstr) {
-				t.Errorf("payload missing %q: %s", tc.wantSubstr, body)
-			}
+			assert.Contains(t, body, tc.wantSubstr, "payload missing")
 		})
 	}
 }

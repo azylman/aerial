@@ -4,8 +4,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNormalizeEnvTargetID(t *testing.T) {
@@ -33,9 +35,7 @@ func TestNormalizeEnvTargetID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := NormalizeEnvTargetID(tc.id)
-			if got != tc.want {
-				t.Fatalf("NormalizeEnvTargetID(%q) = %q, want %q", tc.id, got, tc.want)
-			}
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -81,14 +81,10 @@ func TestFormatTurnEnvFileContent(t *testing.T) {
 			t.Parallel()
 			got := FormatTurnEnvFileContent(tc.targetID, tc.vanadisChunkID, tc.saTokenPath)
 			for _, exp := range tc.wantContains {
-				if !strings.Contains(got, exp) {
-					t.Errorf("FormatTurnEnvFileContent(%q, %q, %q) missing %q; got:\n%s", tc.targetID, tc.vanadisChunkID, tc.saTokenPath, exp, got)
-				}
+				assert.Contains(t, got, exp)
 			}
 			for _, unexpected := range tc.wantNotContain {
-				if strings.Contains(got, unexpected) {
-					t.Errorf("FormatTurnEnvFileContent(%q, %q, %q) unexpectedly contains %q; got:\n%s", tc.targetID, tc.vanadisChunkID, tc.saTokenPath, unexpected, got)
-				}
+				assert.NotContains(t, got, unexpected)
 			}
 		})
 	}
@@ -111,52 +107,39 @@ func runSyncTurnSATokenCase(t *testing.T, tc syncTurnSATokenCase) {
 	tmp := t.TempDir()
 	srcPath := filepath.Join(tmp, "src-token")
 	if !tc.missing {
-		if err := os.WriteFile(srcPath, []byte(tc.srcToken), 0o600); err != nil {
-			t.Fatalf("write src: %v", err)
-		}
+		require.NoError(t, os.WriteFile(srcPath, []byte(tc.srcToken), 0o600), "write src")
 	}
 	destPath := filepath.Join(tmp, "turn_env", "sa-token")
 	if tc.emptyDest {
 		destPath = "   "
 	} else if tc.blockDest {
 		blocker := filepath.Join(tmp, "blocker")
-		if err := os.WriteFile(blocker, []byte("x"), 0o600); err != nil {
-			t.Fatalf("write blocker: %v", err)
-		}
+		require.NoError(t, os.WriteFile(blocker, []byte("x"), 0o600), "write blocker")
 		destPath = filepath.Join(blocker, "sa-token")
 	}
 
 	var chownCalls int
 	chownFn := func(_ string, uid, gid int) error {
 		chownCalls++
-		if uid != 1000 || gid != 1000 {
-			t.Errorf("chown uid:gid = %d:%d, want 1000:1000", uid, gid)
-		}
+		assert.Equal(t, 1000, uid, "chown uid")
+		assert.Equal(t, 1000, gid, "chown gid")
 		return tc.chownErr
 	}
 
 	gotPath, err := SyncTurnSATokenFile(srcPath, destPath, tc.euid, chownFn)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("SyncTurnSATokenFile() error = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "SyncTurnSATokenFile() error = %v", err)
 	if tc.wantErr || tc.wantToken == "" {
-		if !tc.wantErr && gotPath != "" {
-			t.Errorf("gotPath = %q, want empty", gotPath)
+		if !tc.wantErr {
+			assert.Empty(t, gotPath, "gotPath")
 		}
 		return
 	}
-	if gotPath != destPath {
-		t.Errorf("gotPath = %q, want %q", gotPath, destPath)
-	}
+	assert.Equal(t, destPath, gotPath, "gotPath")
 	data, readErr := os.ReadFile(destPath)
-	if readErr != nil {
-		t.Fatalf("read dest: %v", readErr)
-	}
-	if string(data) != tc.wantToken {
-		t.Errorf("dest content = %q, want %q", string(data), tc.wantToken)
-	}
-	if tc.euid == 0 && chownCalls != 1 {
-		t.Errorf("chownCalls = %d, want 1", chownCalls)
+	require.NoError(t, readErr, "read dest")
+	assert.Equal(t, tc.wantToken, string(data), "dest content")
+	if tc.euid == 0 {
+		assert.Equal(t, 1, chownCalls, "chownCalls")
 	}
 }
 

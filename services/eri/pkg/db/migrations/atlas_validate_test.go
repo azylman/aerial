@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestAtlasValidate(t *testing.T) {
@@ -33,7 +35,6 @@ func TestAtlasValidate(t *testing.T) {
 
 	cmd := exec.CommandContext(t.Context(), atlasBin, "migrate", "validate", "--dir", "file://migrations")
 	cmd.Dir = dbDir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("atlas migrate validate failed: %v\n%s", err, string(out))
-	}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "atlas migrate validate failed:\n%s", string(out))
 }

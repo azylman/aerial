@@ -10,11 +10,13 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/transcript"
@@ -38,27 +40,19 @@ func assertParseCLIArgsCase(t *testing.T, tc parseCLIArgsCase) {
 	t.Setenv("AERIAL_BRAIN_URL", "")
 	cfg, err := parseCLIArgs(tc.args)
 	if tc.wantErrIs != nil {
-		if !errors.Is(err, tc.wantErrIs) {
-			t.Fatalf("expected error %v, got %v", tc.wantErrIs, err)
-		}
+		require.ErrorIs(t, err, tc.wantErrIs)
 		return
 	}
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("expected error containing %q, got %v", tc.wantErrSub, err)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err)
 	want := tc.want
 	if want.BaseURL == "" {
 		want.BaseURL = "http://localhost:8080"
 	}
-	if cfg != want {
-		t.Errorf("unexpected cfg: %+v, want %+v", cfg, want)
-	}
+	assert.Equal(t, want, cfg, "cfg")
 }
 
 func parseCLIArgsTestCases() []parseCLIArgsCase {
@@ -342,9 +336,7 @@ func TestFormatSearchResults(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := formatSearchResults(tc.res)
 			for _, want := range tc.wantSubstrs {
-				if !strings.Contains(out, want) {
-					t.Errorf("output missing %q:\n%s", want, out)
-				}
+				assert.Contains(t, out, want)
 			}
 		})
 	}
@@ -438,9 +430,7 @@ func TestFormatStepWindow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			out := formatStepWindow(tc.res)
 			for _, want := range tc.wantSubstrs {
-				if !strings.Contains(out, want) {
-					t.Errorf("output missing %q:\n%s", want, out)
-				}
+				assert.Contains(t, out, want)
 			}
 		})
 	}
@@ -545,17 +535,11 @@ func transcriptsEchoHandler(w http.ResponseWriter, r *http.Request) {
 func assertTranscriptsHTTPResult[T any](t *testing.T, got T, err error, want T, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("error = %v, want containing %q", err, wantErr)
-		}
+		require.ErrorContains(t, err, wantErr)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("result = %+v\nwant %+v", got, want)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, want, got, "result")
 }
 
 func TestExecuteSearchHTTP(t *testing.T) {
@@ -700,17 +684,11 @@ func TestWriteCLIOutput(t *testing.T) {
 			out := &transcriptsWriter{err: tc.writeErr}
 			err := writeCLIOutput(out, tc.asJSON, map[string]string{"k": "v"}, "formatted")
 			if tc.wantErr != "" {
-				if err == nil || err.Error() != tc.wantErr {
-					t.Fatalf("error = %v, want %q", err, tc.wantErr)
-				}
+				require.EqualError(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got := out.buf.String(); got != tc.want {
-				t.Errorf("output = %q, want %q", got, tc.want)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, out.buf.String(), "output")
 		})
 	}
 }
@@ -816,16 +794,11 @@ func TestRunMain(t *testing.T) {
 			}
 			out := &transcriptsWriter{err: tc.writeErr}
 			var errOut bytes.Buffer
-			if code := runMain(args, out, &errOut); code != tc.wantCode {
-				t.Errorf("exit code = %d, want %d", code, tc.wantCode)
-			}
-			if got := errOut.String(); got != tc.wantStderr {
-				t.Errorf("stderr = %q, want %q", got, tc.wantStderr)
-			}
+			code := runMain(args, out, &errOut)
+			assert.Equal(t, tc.wantCode, code, "exit code")
+			assert.Equal(t, tc.wantStderr, errOut.String(), "stderr")
 			for _, want := range tc.wantOut {
-				if !strings.Contains(out.buf.String(), want) {
-					t.Errorf("stdout missing %q:\n%s", want, out.buf.String())
-				}
+				assert.Contains(t, out.buf.String(), want, "stdout")
 			}
 		})
 	}
@@ -881,9 +854,7 @@ func TestClient_GetJSON(t *testing.T) {
 				dir := t.TempDir()
 				tokenPath = filepath.Join(dir, "sa-token")
 				if tc.token != "" {
-					if err := os.WriteFile(tokenPath, []byte(tc.token), 0o600); err != nil {
-						t.Fatalf("failed writing token file: %v", err)
-					}
+					require.NoError(t, os.WriteFile(tokenPath, []byte(tc.token), 0o600), "write token file")
 				}
 			}
 
@@ -896,32 +867,20 @@ func TestClient_GetJSON(t *testing.T) {
 			var resp testResponse
 			err := c.getJSON(context.Background(), server.URL+"/test", &resp)
 			if tc.wantErrSub != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("expected error containing %q, got: %v", tc.wantErrSub, err)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if receivedAuth != tc.wantAuth {
-				t.Errorf("Authorization header = %q, want %q", receivedAuth, tc.wantAuth)
-			}
-			if resp.Message != "ok" {
-				t.Errorf("expected response message 'ok', got %q", resp.Message)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantAuth, receivedAuth, "Authorization header")
+			assert.Equal(t, "ok", resp.Message)
 		})
 	}
 }
 
 func writeTestToken(t *testing.T, path string) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte("tok"), 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755), "mkdir %s", path)
+	require.NoError(t, os.WriteFile(path, []byte("tok"), 0o600), "write %s", path)
 }
 
 func TestResolveSATokenPath(t *testing.T) {
@@ -979,9 +938,7 @@ func TestResolveSATokenPath(t *testing.T) {
 			case tc.wantHome:
 				want = homeTokPath
 			}
-			if got != want {
-				t.Errorf("resolveSATokenPath() = %q, want %q", got, want)
-			}
+			assert.Equal(t, want, got, "resolveSATokenPath()")
 		})
 	}
 }

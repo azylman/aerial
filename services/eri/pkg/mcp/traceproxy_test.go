@@ -21,6 +21,8 @@ import (
 	"github.com/itchyny/gojq"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -338,13 +340,9 @@ func runTraceProxyCase(t *testing.T, tc traceProxyCase) {
 
 	for _, a := range tc.announcements {
 		body, err := json.Marshal(a)
-		if err != nil {
-			t.Fatalf("marshal announcement: %v", err)
-		}
+		require.NoError(t, err, "marshal announcement")
 		resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/announce", "application/json", bytes.NewReader(body))
-		if err != nil {
-			t.Fatalf("announce: %v", err)
-		}
+		require.NoError(t, err, "announce")
 		_ = resp.Body.Close()
 	}
 	clock.Advance(tc.advance)
@@ -357,9 +355,7 @@ func runTraceProxyCase(t *testing.T, tc traceProxyCase) {
 func assertTraceProxyCall(t *testing.T, srv *httptest.Server, rec endedSpans, seen <-chan seenRequest, i int, call proxyCall) {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srv.URL+"/internal/mcp-proxy/discord/docket", strings.NewReader(call.body))
-	if err != nil {
-		t.Fatalf("call %d: NewRequest: %v", i, err)
-	}
+	require.NoError(t, err, "call %d: NewRequest", i)
 	req.Header.Set("Authorization", "Bearer upstream-token")
 	if call.daemonHeader != "" {
 		req.Header.Set("X-Eri-Daemon", call.daemonHeader)
@@ -374,24 +370,20 @@ func assertTraceProxyCall(t *testing.T, srv *httptest.Server, rec endedSpans, se
 		req.Header.Set("X-Aerial-Turn-Id", call.inTurnID)
 	}
 	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("call %d: %v", i, err)
-	}
+	require.NoError(t, err, "call %d", i)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted || resp.Header.Get("Mcp-Session-Id") != "sess-42" {
-		t.Errorf("call %d: status %d session %q, want 202 sess-42", i, resp.StatusCode, resp.Header.Get("Mcp-Session-Id"))
-	}
+	assert.Equal(t, http.StatusAccepted, resp.StatusCode, "call %d: status", i)
+	assert.Equal(t, "sess-42", resp.Header.Get("Mcp-Session-Id"), "call %d: session", i)
 	got := <-seen
-	if got.auth != "Bearer upstream-token" || got.daemonHeader != "" || got.path != "/mcp?team=1" || got.body != call.body {
-		t.Errorf("call %d: upstream saw %+v", i, got)
-	}
-	if got.agentHeader != call.wantAgent || got.turnIDHeader != call.wantTurnID {
-		t.Errorf("call %d: upstream saw agent=%q turnID=%q, want agent=%q turnID=%q", i, got.agentHeader, got.turnIDHeader, call.wantAgent, call.wantTurnID)
-	}
+	assert.Equal(t, "Bearer upstream-token", got.auth, "call %d: upstream auth", i)
+	assert.Empty(t, got.daemonHeader, "call %d: upstream daemon header", i)
+	assert.Equal(t, "/mcp?team=1", got.path, "call %d: upstream path", i)
+	assert.Equal(t, call.body, got.body, "call %d: upstream body", i)
+	assert.Equal(t, call.wantAgent, got.agentHeader, "call %d: upstream agent", i)
+	assert.Equal(t, call.wantTurnID, got.turnIDHeader, "call %d: upstream turnID", i)
 	if call.wantParent == 0 {
-		if got.traceparent != call.traceparent || len(rec.ch) != 0 {
-			t.Errorf("call %d: traceparent %q, %d spans; want %q and no span", i, got.traceparent, len(rec.ch), call.traceparent)
-		}
+		assert.Equal(t, call.traceparent, got.traceparent, "call %d: traceparent", i)
+		assert.Empty(t, rec.ch, "call %d: want no span", i)
 		return
 	}
 	assertTraceProxySpan(t, rec, got, i, call.wantParent, call.wantCallID)
@@ -403,28 +395,23 @@ func assertTraceProxySpan(t *testing.T, rec endedSpans, got seenRequest, i int, 
 	select {
 	case span = <-rec.ch:
 	case <-time.After(10 * time.Second):
-		t.Fatalf("call %d: no span ended", i)
+		require.FailNow(t, "no span ended", "call %d", i)
 	}
 	want := turnSpan(wantParent)
-	if span.Parent().SpanID() != want.SpanID() || span.SpanContext().TraceID() != want.TraceID() {
-		t.Errorf("call %d: parent %s/%s, want %s/%s", i, span.SpanContext().TraceID(), span.Parent().SpanID(), want.TraceID(), want.SpanID())
-	}
+	assert.Equal(t, want.SpanID(), span.Parent().SpanID(), "call %d: parent span", i)
+	assert.Equal(t, want.TraceID(), span.SpanContext().TraceID(), "call %d: trace", i)
 	wantTP := fmt.Sprintf("00-%s-%s-01", want.TraceID(), span.SpanContext().SpanID())
-	if got.traceparent != wantTP {
-		t.Errorf("call %d: traceparent %q, want %q", i, got.traceparent, wantTP)
-	}
+	assert.Equal(t, wantTP, got.traceparent, "call %d: traceparent", i)
 	callID := ""
 	for _, kv := range span.Attributes() {
 		if kv.Key == "gen_ai.tool.call.id" {
 			callID = kv.Value.AsString()
 		}
-		if strings.Contains(kv.Value.String(), "do-not-leak") || strings.Contains(kv.Value.String(), "upstream-token") || strings.Contains(kv.Value.String(), "team=1") {
-			t.Errorf("call %d: span attribute %s leaks content", i, kv.Key)
-		}
+		v := kv.Value.String()
+		assert.False(t, strings.Contains(v, "do-not-leak") || strings.Contains(v, "upstream-token") || strings.Contains(v, "team=1"),
+			"call %d: span attribute %s leaks content", i, kv.Key)
 	}
-	if callID != wantCallID {
-		t.Errorf("call %d: gen_ai.tool.call.id = %q, want %q", i, callID, wantCallID)
-	}
+	assert.Equal(t, wantCallID, callID, "call %d: gen_ai.tool.call.id", i)
 }
 
 // newSSEUpstream streams event1, waits until event1Read closes, then streams event2 and holds the
@@ -435,9 +422,7 @@ func newSSEUpstream(t *testing.T, event1, event2 string) (upstream *httptest.Ser
 	upstream = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write([]byte(event1 + "\n\n"))
-		if err := http.NewResponseController(w).Flush(); err != nil {
-			t.Errorf("flush first SSE event: %v", err)
-		}
+		assert.NoError(t, http.NewResponseController(w).Flush(), "flush first SSE event")
 		select {
 		case <-event1Read:
 		case <-streamDone:
@@ -488,25 +473,23 @@ func TestTraceProxy_StreamsSSE(t *testing.T) {
 			defer close(streamDone) // runs first so a failed read never leaves the servers blocked
 
 			resp, err := srv.Client().Post(srv.URL+"/internal/mcp-proxy/discord/serverA", "application/json", strings.NewReader(toolsList))
-			if err != nil {
-				t.Fatalf("post: %v", err)
-			}
+			require.NoError(t, err, "post")
 			defer resp.Body.Close()
-			if ct := resp.Header.Get("Content-Type"); resp.StatusCode != http.StatusOK || !strings.HasPrefix(ct, "text/event-stream") {
-				t.Fatalf("status = %d, Content-Type = %q, want 200 text/event-stream", resp.StatusCode, ct)
-			}
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			ct := resp.Header.Get("Content-Type")
+			require.True(t, strings.HasPrefix(ct, "text/event-stream"), "Content-Type = %q, want text/event-stream", ct)
 			reader := bufio.NewReader(resp.Body)
 			// The first event must arrive while the upstream is still holding the stream open.
-			if line, err := reader.ReadString('\n'); err != nil || line != tc.wantLine1 {
-				t.Fatalf("first SSE line = %q, %v; want %q", line, err, tc.wantLine1)
-			}
-			if line, err := reader.ReadString('\n'); err != nil || line != "\n" {
-				t.Fatalf("SSE delimiter = %q, %v", line, err)
-			}
+			line, err := reader.ReadString('\n')
+			require.NoError(t, err, "first SSE line")
+			require.Equal(t, tc.wantLine1, line, "first SSE line")
+			line, err = reader.ReadString('\n')
+			require.NoError(t, err, "SSE delimiter")
+			require.Equal(t, "\n", line, "SSE delimiter")
 			close(event1Read)
-			if line, err := reader.ReadString('\n'); err != nil || line != tc.wantLine2 {
-				t.Fatalf("second SSE line = %q, %v; want %q", line, err, tc.wantLine2)
-			}
+			line, err = reader.ReadString('\n')
+			require.NoError(t, err, "second SSE line")
+			require.Equal(t, tc.wantLine2, line, "second SSE line")
 		})
 	}
 }
@@ -550,9 +533,7 @@ func TestTraceProxy_Routes(t *testing.T) {
 			req.RemoteAddr = tc.remoteAddr
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
-			if w.Code != tc.wantStatus {
-				t.Errorf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
+			assert.Equal(t, tc.wantStatus, w.Code, "status")
 		})
 	}
 }
@@ -586,15 +567,9 @@ func TestTraceProxy_AnnounceOutcomes(t *testing.T) {
 			req.RemoteAddr = "127.0.0.1:5555"
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, req)
-			if w.Code != tc.wantStatus {
-				t.Errorf("status = %d, want %d", w.Code, tc.wantStatus)
-			}
-			if got := testutil.CollectAndCount(outcomes); got != 1 {
-				t.Errorf("outcome series = %d, want 1", got)
-			}
-			if got := testutil.ToFloat64(outcomes.WithLabelValues(tc.wantOutcome, tc.wantVia)); got != 1 {
-				t.Errorf("announcements{outcome=%q,via=%q} = %v, want 1", tc.wantOutcome, tc.wantVia, got)
-			}
+			assert.Equal(t, tc.wantStatus, w.Code, "status")
+			assert.Equal(t, 1, testutil.CollectAndCount(outcomes), "outcome series")
+			assert.Equal(t, 1.0, testutil.ToFloat64(outcomes.WithLabelValues(tc.wantOutcome, tc.wantVia)), "announcements{outcome=%q,via=%q}", tc.wantOutcome, tc.wantVia)
 		})
 	}
 }
@@ -623,9 +598,8 @@ func TestAnnouncementStore(t *testing.T) {
 				s.Record("discord", "docket", r.tool, r.daemon, base.Add(time.Duration(i)*time.Second))
 			}
 			daemon, ok := s.Take("discord", "docket", tc.takeTool, base.Add(5*time.Second))
-			if daemon != tc.wantDaemon || ok != tc.wantOK {
-				t.Errorf("Take = %q, %v; want %q, %v", daemon, ok, tc.wantDaemon, tc.wantOK)
-			}
+			assert.Equal(t, tc.wantDaemon, daemon, "Take daemon")
+			assert.Equal(t, tc.wantOK, ok, "Take ok")
 		})
 	}
 }
@@ -648,13 +622,9 @@ func (m upstreamPolicyMap) Policy(target, server string) (env.ServerPolicy, bool
 func compileJQ(t *testing.T, expr string) *gojq.Code {
 	t.Helper()
 	query, err := gojq.Parse(expr)
-	if err != nil {
-		t.Fatalf("parse jq %q: %v", expr, err)
-	}
+	require.NoError(t, err, "parse jq %q", expr)
 	code, err := gojq.Compile(query, gojq.WithVariables([]string{"$args"}))
-	if err != nil {
-		t.Fatalf("compile jq %q: %v", expr, err)
-	}
+	require.NoError(t, err, "compile jq %q", expr)
 	return code
 }
 
@@ -799,16 +769,10 @@ func TestIsBlockedToolCall(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			blocked, reqID, tool := mcp.IsBlockedToolCall([]byte(tc.rawReq), tc.policy)
-			if blocked != tc.wantBlocked {
-				t.Fatalf("blocked = %v, want %v", blocked, tc.wantBlocked)
-			}
+			require.Equal(t, tc.wantBlocked, blocked, "blocked")
 			if tc.wantBlocked {
-				if reqID != tc.wantReqID {
-					t.Errorf("reqID = %v, want %v", reqID, tc.wantReqID)
-				}
-				if tool != tc.wantTool {
-					t.Errorf("tool = %q, want %q", tool, tc.wantTool)
-				}
+				assert.Equal(t, tc.wantReqID, reqID, "reqID")
+				assert.Equal(t, tc.wantTool, tool, "tool")
 			}
 		})
 	}
@@ -915,33 +879,21 @@ func runTraceProxyShapingCase(t *testing.T, filterCode *gojq.Code, tc traceProxy
 	defer srv.Close()
 
 	resp, err := srv.Client().Post(srv.URL+tc.path, "application/json", strings.NewReader(tc.body))
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
+	require.NoError(t, err, "post")
 	defer resp.Body.Close()
-	if resp.StatusCode != tc.wantStatusCode {
-		t.Errorf("status = %d, want %d", resp.StatusCode, tc.wantStatusCode)
-	}
+	assert.Equal(t, tc.wantStatusCode, resp.StatusCode, "status")
 	if tc.wantContentType != "" {
-		if gotCT := resp.Header.Get("Content-Type"); !strings.Contains(gotCT, tc.wantContentType) {
-			t.Errorf("Content-Type = %q, want containing %q", gotCT, tc.wantContentType)
-		}
+		assert.Contains(t, resp.Header.Get("Content-Type"), tc.wantContentType, "Content-Type")
 	}
 	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read body: %v", err)
-	}
+	require.NoError(t, err, "read body")
 	bodyStr := string(bodyBytes)
-	if !strings.Contains(bodyStr, tc.wantSub) {
-		t.Errorf("response body missing %q, got: %s", tc.wantSub, bodyStr)
-	}
-	if tc.dontWantSub != "" && strings.Contains(bodyStr, tc.dontWantSub) {
-		t.Errorf("response body unexpectedly contained %q, got: %s", tc.dontWantSub, bodyStr)
+	assert.Contains(t, bodyStr, tc.wantSub)
+	if tc.dontWantSub != "" {
+		assert.NotContains(t, bodyStr, tc.dontWantSub, "response body")
 	}
 	wasCalled := upstreamCalled.Load() > 0
-	if wasCalled != tc.wantUpstream {
-		t.Errorf("upstream called = %v, want %v", wasCalled, tc.wantUpstream)
-	}
+	assert.Equal(t, tc.wantUpstream, wasCalled, "upstream called")
 }
 
 func TestTraceProxy_ShapingAndPolicy(t *testing.T) {
@@ -1086,9 +1038,7 @@ func runBearerAuthCase(t *testing.T, tc bearerAuthCase) {
 	dir := t.TempDir()
 	tokenPath := filepath.Join(dir, "token")
 	if tc.initToken != "" {
-		if err := os.WriteFile(tokenPath, []byte(tc.initToken+"\n"), 0o600); err != nil {
-			t.Fatalf("write token: %v", err)
-		}
+		require.NoError(t, os.WriteFile(tokenPath, []byte(tc.initToken+"\n"), 0o600), "write token")
 	}
 
 	clock := &manualClock{now: time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)}
@@ -1105,36 +1055,26 @@ func runBearerAuthCase(t *testing.T, tc bearerAuthCase) {
 	defer srv.Close()
 
 	got1 := doBearerProxyCall(t, srv.Client(), srv.URL, tc.clientAuth, seen)
-	if got1.auth != tc.wantAuth1 {
-		t.Errorf("call 1 auth = %q, want %q", got1.auth, tc.wantAuth1)
-	}
+	assert.Equal(t, tc.wantAuth1, got1.auth, "call 1 auth")
 
 	if tc.updateToken == "" {
 		return
 	}
-	if err := os.WriteFile(tokenPath, []byte(tc.updateToken+"\n"), 0o600); err != nil {
-		t.Fatalf("update token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenPath, []byte(tc.updateToken+"\n"), 0o600), "update token")
 	clock.Advance(tc.advance)
 	got2 := doBearerProxyCall(t, srv.Client(), srv.URL, tc.clientAuth, seen)
-	if got2.auth != tc.wantAuth2 {
-		t.Errorf("call 2 auth = %q, want %q", got2.auth, tc.wantAuth2)
-	}
+	assert.Equal(t, tc.wantAuth2, got2.auth, "call 2 auth")
 }
 
 func doBearerProxyCall(t *testing.T, client *http.Client, srvURL, authHeader string, seen <-chan seenRequest) seenRequest {
 	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srvURL+"/internal/mcp-proxy/discord/docket", strings.NewReader(toolsList))
-	if err != nil {
-		t.Fatalf("new request: %v", err)
-	}
+	require.NoError(t, err, "new request")
 	if authHeader != "" {
 		req.Header.Set("Authorization", authHeader)
 	}
 	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatalf("post: %v", err)
-	}
+	require.NoError(t, err, "post")
 	_ = resp.Body.Close()
 	return <-seen
 }

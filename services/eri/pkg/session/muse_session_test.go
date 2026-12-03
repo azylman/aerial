@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type museTurnErrorTestCase struct {
@@ -84,12 +87,8 @@ func TestExtractMuseLinesForTurnError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := scanMuseLinesForTurnError(context.Background(), tc.lines, tc.since)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("scanMuseLinesForTurnError() err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got != tc.want {
-				t.Fatalf("scanMuseLinesForTurnError() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "scanMuseLinesForTurnError() err = %v", err)
+			require.Equal(t, tc.want, got, "scanMuseLinesForTurnError()")
 		})
 	}
 }
@@ -205,9 +204,7 @@ func TestExtractMuseLinesForResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := scanMuseLinesForResponse(context.Background(), tc.lines, tc.since)
-			if got != tc.want {
-				t.Fatalf("scanMuseLinesForResponse() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "scanMuseLinesForResponse()")
 		})
 	}
 }
@@ -215,14 +212,10 @@ func TestExtractMuseLinesForResponse(t *testing.T) {
 func TestMuseSession_CanceledContext(t *testing.T) {
 	t.Parallel()
 	line := `{"payload_type":"runtime.session","recorded_at":1762510001000000,"payload":{"kind":"run","event":{"kind":"assistant_message_committed","text":"Valid answer"}}}`
-	if got := scanMuseLinesForResponse(context.Background(), []string{line}, time.Unix(1762509999, 0)); got != "Valid answer" {
-		t.Fatalf("expected valid answer without cancellation, got %q", got)
-	}
+	require.Equal(t, "Valid answer", scanMuseLinesForResponse(context.Background(), []string{line}, time.Unix(1762509999, 0)), "expected valid answer without cancellation")
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if got := scanMuseLinesForResponse(ctx, []string{line}, time.Unix(1762509999, 0)); got != "" {
-		t.Fatalf("expected empty for canceled context, got %q", got)
-	}
+	require.Empty(t, scanMuseLinesForResponse(ctx, []string{line}, time.Unix(1762509999, 0)), "expected empty for canceled context")
 }
 
 func TestMuseSessionLinePredicates(t *testing.T) {
@@ -247,12 +240,8 @@ func TestMuseSessionLinePredicates(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isMuseStepLine(tc.raw); got != tc.wantStep {
-				t.Errorf("isMuseStepLine(%s) = %v, want %v", tc.name, got, tc.wantStep)
-			}
-			if got := isNonAmbientMuseUserLine(tc.raw); got != tc.wantNonAmbient {
-				t.Errorf("isNonAmbientMuseUserLine(%s) = %v, want %v", tc.name, got, tc.wantNonAmbient)
-			}
+			assert.Equal(t, tc.wantStep, isMuseStepLine(tc.raw))
+			assert.Equal(t, tc.wantNonAmbient, isNonAmbientMuseUserLine(tc.raw))
 		})
 	}
 }
@@ -274,9 +263,7 @@ func TestMuseSession_IsMuseStepBeforeEntry(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isMuseStepBeforeEntry(tc.entry, tc.since); got != tc.want {
-				t.Fatalf("isMuseStepBeforeEntry(%+v, %v) = %v, want %v", tc.entry, tc.since, got, tc.want)
-			}
+			require.Equal(t, tc.want, isMuseStepBeforeEntry(tc.entry, tc.since))
 		})
 	}
 }
@@ -286,29 +273,19 @@ func TestExtractResponseFromMuseTranscriptFile(t *testing.T) {
 	tmp := t.TempDir()
 
 	pNonExistent := filepath.Join(tmp, "does-not-exist.jsonl")
-	if res := extractResponseFromMuseTranscriptFile(context.Background(), pNonExistent, time.Time{}); res != "" {
-		t.Fatalf("expected empty for non-existent file, got %q", res)
-	}
+	require.Empty(t, extractResponseFromMuseTranscriptFile(context.Background(), pNonExistent, time.Time{}), "expected empty for non-existent file")
 
 	pEmpty := filepath.Join(tmp, "empty.jsonl")
-	if err := os.WriteFile(pEmpty, []byte(""), 0o644); err != nil {
-		t.Fatalf("WriteFile(empty): %v", err)
-	}
-	if res := extractResponseFromMuseTranscriptFile(context.Background(), pEmpty, time.Time{}); res != "" {
-		t.Fatalf("expected empty for empty file, got %q", res)
-	}
+	require.NoError(t, os.WriteFile(pEmpty, []byte(""), 0o644), "WriteFile(empty)")
+	require.Empty(t, extractResponseFromMuseTranscriptFile(context.Background(), pEmpty, time.Time{}), "expected empty for empty file")
 
 	pValid := filepath.Join(tmp, "valid.jsonl")
 	content := strings.Join([]string{
 		`{"payload_type":"runtime.session","recorded_at":1762510000000000,"payload":{"kind":"run","event":{"kind":"started","prompt":"Task"}}}`,
 		`{"payload_type":"runtime.session","recorded_at":1762510001000000,"payload":{"kind":"run","event":{"kind":"assistant_message_committed","text":"Here is the result."}}}`,
 	}, "\n") + "\n"
-	if err := os.WriteFile(pValid, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile(valid): %v", err)
-	}
+	require.NoError(t, os.WriteFile(pValid, []byte(content), 0o644), "WriteFile(valid)")
 
 	res := extractResponseFromMuseTranscriptFile(context.Background(), pValid, time.Unix(1762509999, 0))
-	if res != "Here is the result." {
-		t.Fatalf("extractResponseFromMuseTranscriptFile() = %q, want %q", res, "Here is the result.")
-	}
+	require.Equal(t, "Here is the result.", res, "extractResponseFromMuseTranscriptFile()")
 }

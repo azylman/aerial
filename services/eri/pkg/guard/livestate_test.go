@@ -1,6 +1,10 @@
 package guard
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/require"
+)
 
 func TestCheckLiveState(t *testing.T) {
 	t.Parallel()
@@ -52,9 +56,8 @@ func TestCheckLiveState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := CheckLiveState(tc.tool, tc.args)
-			if got.Decision != tc.want.Decision || got.Reason != tc.want.Reason {
-				t.Fatalf("CheckLiveState(%q, %+v) = %+v, want %+v", tc.tool, tc.args, *got, tc.want)
-			}
+			require.Equal(t, tc.want.Decision, got.Decision, "CheckLiveState(%q, %+v) decision", tc.tool, tc.args)
+			require.Equal(t, tc.want.Reason, got.Reason, "CheckLiveState(%q, %+v) reason", tc.tool, tc.args)
 		})
 	}
 }

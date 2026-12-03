@@ -10,6 +10,7 @@ go_library(
     deps = [
         "//services/eri/pkg/db",
         "//services/eri/pkg/transcript",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -29,6 +30,8 @@ go_test(
     deps = [
         "//services/eri/pkg/db",
         "//services/eri/pkg/transcript",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

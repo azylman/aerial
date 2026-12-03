@@ -2,9 +2,10 @@ package guard
 
 import (
 	"encoding/json"
-	"reflect"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
@@ -95,20 +96,12 @@ func TestEvaluateEgress(t *testing.T) {
 			}
 			req := EgressScanRequest{Server: "discord", Tool: "send", Arguments: tc.args}
 			got := EvaluateEgress(req, tc.blocked, BuiltinPatterns)
-			if got.Blocked != tc.wantBlocked {
-				t.Errorf("Blocked = %t, want %t", got.Blocked, tc.wantBlocked)
-			}
-			if !reflect.DeepEqual(got.Violations, tc.want) {
-				t.Errorf("Violations = %+v, want %+v", got.Violations, tc.want)
-			}
+			assert.Equal(t, tc.wantBlocked, got.Blocked, "Blocked")
+			assert.Equal(t, tc.want, got.Violations, "Violations")
 			encoded, err := json.Marshal(got)
-			if err != nil {
-				t.Fatalf("marshal result: %v", err)
-			}
+			require.NoError(t, err, "marshal result")
 			for _, raw := range []string{egressPlainSecret, egressQuotedSecret, egressQuotedSecretB64, testPAT} {
-				if strings.Contains(string(encoded), raw) {
-					t.Fatalf("result %s leaks raw value", encoded)
-				}
+				require.NotContains(t, string(encoded), raw, "result leaks raw value")
 			}
 		})
 	}

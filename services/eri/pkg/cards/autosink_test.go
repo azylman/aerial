@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -45,9 +47,8 @@ func TestShouldSinkCardMessages(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := shouldSinkCardMessages(tc.msgs, "card-1", now); got != tc.want {
-				t.Errorf("shouldSinkCardMessages() = %v, want %v", got, tc.want)
-			}
+			got := shouldSinkCardMessages(tc.msgs, "card-1", now)
+			assert.Equal(t, tc.want, got, "shouldSinkCardMessages()")
 		})
 	}
 }
@@ -134,9 +135,7 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 				SinkCheckInterval: -1,
 				Now:               func() time.Time { return now },
 			})
-			if err != nil {
-				t.Fatalf("NewConsumer: %v", err)
-			}
+			require.NoError(t, err, "NewConsumer")
 
 			cardKey := "turn:autosink-" + strings.ReplaceAll(tc.name, " ", "-")
 			req := cardwire.UpsertCardRequest{
@@ -147,22 +146,17 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 			if tc.finalized {
 				req.CompletedAt = &now
 			}
-			if _, err = store.UpsertCard(ctx, cardKey, req); err != nil {
-				t.Fatalf("UpsertCard: %v", err)
-			}
+			_, err = store.UpsertCard(ctx, cardKey, req)
+			require.NoError(t, err, "UpsertCard")
 			if tc.requestSink {
-				if _, err = store.RequestSink(ctx, cardKey); err != nil {
-					t.Fatalf("RequestSink: %v", err)
-				}
+				_, err = store.RequestSink(ctx, cardKey)
+				require.NoError(t, err, "RequestSink")
 			}
 
 			bundle, err := store.GetCardWithSteps(ctx, cardKey)
-			if err != nil {
-				t.Fatalf("GetCardWithSteps: %v", err)
-			}
-			if err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now)); err != nil {
-				t.Fatalf("deliver: %v", err)
-			}
+			require.NoError(t, err, "GetCardWithSteps")
+			err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
+			require.NoError(t, err, "deliver")
 			assertAutoSinkOutcome(t, disc, tc.wantDeletes, tc.wantSends, tc.wantEdits, tc.wantMessageCalls)
 		})
 	}
@@ -170,17 +164,14 @@ func TestConsumer_AutoSinkDelivery(t *testing.T) {
 
 func assertAutoSinkOutcome(t *testing.T, disc *fakeDiscord, wantDeletes, wantSends, wantEdits, wantCalls int) {
 	t.Helper()
-	if len(disc.deletes) != wantDeletes || len(disc.sends) != wantSends || len(disc.edits) != wantEdits || disc.messagesCalls != wantCalls {
-		t.Fatalf("got (deletes=%d, sends=%d, edits=%d, calls=%d), want (%d, %d, %d, %d)",
-			len(disc.deletes), len(disc.sends), len(disc.edits), disc.messagesCalls,
-			wantDeletes, wantSends, wantEdits, wantCalls)
-	}
+	require.Len(t, disc.deletes, wantDeletes, "deletes")
+	require.Len(t, disc.sends, wantSends, "sends")
+	require.Len(t, disc.edits, wantEdits, "edits")
+	require.Equal(t, wantCalls, disc.messagesCalls, "calls")
 	if wantCalls > 0 {
 		q := disc.messagesQueries[0]
 		wantQ := channelMessagesQuery{channelID: "ch-1", limit: cardSinkQueryLimit, afterID: "existing-msg"}
-		if q != wantQ {
-			t.Fatalf("ChannelMessages query = %+v, want %+v", q, wantQ)
-		}
+		require.Equal(t, wantQ, q, "ChannelMessages query")
 	}
 }
 
@@ -208,36 +199,28 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 			return currentTime
 		},
 	})
-	if err != nil {
-		t.Fatalf("NewConsumer: %v", err)
-	}
+	require.NoError(t, err, "NewConsumer")
 
 	for _, key := range []string{"turn:throttle-a", "turn:throttle-b"} {
-		if _, err = store.UpsertCard(ctx, key, cardwire.UpsertCardRequest{
+		_, err = store.UpsertCard(ctx, key, cardwire.UpsertCardRequest{
 			ChannelID:       "ch-throttle",
 			Header:          "### Throttle",
 			LegacyMessageID: "msg-" + key,
-		}); err != nil {
-			t.Fatalf("UpsertCard(%s): %v", key, err)
-		}
+		})
+		require.NoError(t, err, "UpsertCard(%s)", key)
 	}
 
 	deliverKey := func(key string) {
 		t.Helper()
 		b, getErr := store.GetCardWithSteps(ctx, key)
-		if getErr != nil {
-			t.Fatalf("GetCardWithSteps(%s): %v", key, getErr)
-		}
-		if delivErr := consumer.deliver(ctx, b.Card, RenderBundle(b, currentTime)); delivErr != nil {
-			t.Fatalf("deliver(%s): %v", key, delivErr)
-		}
+		require.NoError(t, getErr, "GetCardWithSteps(%s)", key)
+		delivErr := consumer.deliver(ctx, b.Card, RenderBundle(b, currentTime))
+		require.NoError(t, delivErr, "deliver(%s)", key)
 	}
 
 	// 1. First check for card A queries ChannelMessages -> edits in place.
 	deliverKey("turn:throttle-a")
-	if disc.messagesCalls != 1 {
-		t.Fatalf("calls after first A = %d, want 1", disc.messagesCalls)
-	}
+	require.Equal(t, 1, disc.messagesCalls, "calls after first A")
 
 	// 2. Advance 5s (< 15s) and bury channel; second check for card A is throttled.
 	mu.Lock()
@@ -253,43 +236,38 @@ func TestConsumer_AutoSinkThrottle(t *testing.T) {
 	disc.mu.Unlock()
 
 	deliverKey("turn:throttle-a")
-	if disc.messagesCalls != 1 || len(disc.deletes) != 0 {
-		t.Fatalf("throttled A got (calls=%d, deletes=%d), want (1, 0)", disc.messagesCalls, len(disc.deletes))
-	}
+	require.Equal(t, 1, disc.messagesCalls, "throttled A")
+	require.Empty(t, disc.deletes, "throttled A")
 
 	// 3. Card B at the same timestamp is NOT throttled by card A.
 	deliverKey("turn:throttle-b")
-	if disc.messagesCalls != 2 || len(disc.deletes) != 1 {
-		t.Fatalf("independent B got (calls=%d, deletes=%d), want (2, 1)", disc.messagesCalls, len(disc.deletes))
-	}
+	require.Equal(t, 2, disc.messagesCalls, "independent B")
+	require.Len(t, disc.deletes, 1, "independent B")
 
 	// 4. Advance to +15s; card A's throttle expires and it auto-sinks.
 	mu.Lock()
 	currentTime = now.Add(defaultSinkCheckInterval)
 	mu.Unlock()
 	deliverKey("turn:throttle-a")
-	if disc.messagesCalls != 3 || len(disc.deletes) != 2 || len(disc.sends) != 2 {
-		t.Fatalf("unthrottled A got (calls=%d, deletes=%d, sends=%d), want (3, 2, 2)", disc.messagesCalls, len(disc.deletes), len(disc.sends))
-	}
+	require.Equal(t, 3, disc.messagesCalls, "unthrottled A")
+	require.Len(t, disc.deletes, 2, "unthrottled A")
+	require.Len(t, disc.sends, 2, "unthrottled A")
 
 	// 5. Finalizing card A removes its lastSinkCheck entry.
 	mu.Lock()
 	finTime := currentTime
 	mu.Unlock()
-	if _, err = store.UpsertCard(ctx, "turn:throttle-a", cardwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:throttle-a", cardwire.UpsertCardRequest{
 		ChannelID:   "ch-throttle",
 		Header:      "### Throttle Done",
 		CompletedAt: &finTime,
-	}); err != nil {
-		t.Fatalf("UpsertCard finalize A: %v", err)
-	}
+	})
+	require.NoError(t, err, "UpsertCard finalize A")
 	deliverKey("turn:throttle-a")
 	consumer.mu.Lock()
 	_, hasA := consumer.lastSinkCheck["turn:throttle-a"]
 	consumer.mu.Unlock()
-	if hasA {
-		t.Fatal("expected finalized card A to be removed from lastSinkCheck")
-	}
+	require.False(t, hasA, "expected finalized card A to be removed from lastSinkCheck")
 }
 
 func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
@@ -316,33 +294,24 @@ func TestConsumer_AutoSinkCASConflictSkipsDeleteAndSend(t *testing.T) {
 		SinkCheckInterval: -1,
 		Now:               func() time.Time { return now },
 	})
-	if err != nil {
-		t.Fatalf("NewConsumer: %v", err)
-	}
+	require.NoError(t, err, "NewConsumer")
 
 	cardKey := "turn:autosink-cas-conflict"
-	if _, err = store.UpsertCard(ctx, cardKey, cardwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, cardKey, cardwire.UpsertCardRequest{
 		ChannelID:       "ch-1",
 		Header:          "### AutoSink CAS",
 		LegacyMessageID: "existing-msg",
-	}); err != nil {
-		t.Fatalf("UpsertCard: %v", err)
-	}
+	})
+	require.NoError(t, err, "UpsertCard")
 	bundle, err := store.GetCardWithSteps(ctx, cardKey)
-	if err != nil {
-		t.Fatalf("GetCardWithSteps: %v", err)
-	}
+	require.NoError(t, err, "GetCardWithSteps")
 	// Another pod bumps sink_requested_seq before this pod's auto-sink CAS executes.
-	if _, err = store.RequestSink(ctx, cardKey); err != nil {
-		t.Fatalf("RequestSink: %v", err)
-	}
+	_, err = store.RequestSink(ctx, cardKey)
+	require.NoError(t, err, "RequestSink")
 
 	err = consumer.deliver(ctx, bundle.Card, RenderBundle(bundle, now))
-	if !errors.Is(err, errCardStateChanged) {
-		t.Fatalf("deliver err = %v, want errCardStateChanged", err)
-	}
-	if len(disc.deletes) != 0 || len(disc.sends) != 0 || len(disc.edits) != 0 {
-		t.Fatalf("got (deletes=%d, sends=%d, edits=%d), want (0, 0, 0) on auto-sink CAS loss",
-			len(disc.deletes), len(disc.sends), len(disc.edits))
-	}
+	require.ErrorIs(t, err, errCardStateChanged, "deliver err")
+	require.Empty(t, disc.deletes, "deletes on auto-sink CAS loss")
+	require.Empty(t, disc.sends, "sends on auto-sink CAS loss")
+	require.Empty(t, disc.edits, "edits on auto-sink CAS loss")
 }

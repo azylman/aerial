@@ -5,10 +5,11 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/itchyny/gojq"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/env"
 )
@@ -16,13 +17,9 @@ import (
 func compileInternalJQ(t *testing.T, expr string) *gojq.Code {
 	t.Helper()
 	query, err := gojq.Parse(expr)
-	if err != nil {
-		t.Fatalf("parse jq %q: %v", expr, err)
-	}
+	require.NoError(t, err, "parse jq %q", expr)
 	code, err := gojq.Compile(query, gojq.WithVariables([]string{"$args"}))
-	if err != nil {
-		t.Fatalf("compile jq %q: %v", expr, err)
-	}
+	require.NoError(t, err, "compile jq %q", expr)
 	return code
 }
 
@@ -85,9 +82,7 @@ func TestNeedsResponseShaping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := needsResponseShaping(tc.httpMethod, tc.rpcMethod, tc.tool, tc.policy)
-			if got != tc.want {
-				t.Errorf("needsResponseShaping() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "needsResponseShaping()")
 		})
 	}
 }
@@ -107,9 +102,7 @@ func TestMCPToolCallID(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := mcpToolCallID([]byte(tc.body))
-			if got != tc.want {
-				t.Errorf("mcpToolCallID() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "mcpToolCallID()")
 		})
 	}
 }
@@ -168,16 +161,10 @@ func TestShapeResponse(t *testing.T) {
 				resp.Header.Set("Content-Type", tc.contentType)
 			}
 			err := tp.shapeResponse(context.Background(), resp, tc.rpcMethod, tc.tool, []byte(tc.reqBody), tc.policy)
-			if err != nil {
-				t.Fatalf("shapeResponse: %v", err)
-			}
+			require.NoError(t, err, "shapeResponse")
 			data, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("read body: %v", err)
-			}
-			if !strings.Contains(string(data), tc.wantSub) {
-				t.Errorf("got body %q, want substring %q", string(data), tc.wantSub)
-			}
+			require.NoError(t, err, "read body")
+			assert.Contains(t, string(data), tc.wantSub)
 		})
 	}
 }
