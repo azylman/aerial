@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,9 +13,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/eval-launcher/internal/kube"
 	"github.com/azylman/aerial/services/eval-launcher/internal/server"
 )
+
+const errDomain = "eval-launcher.eval-launcher"
 
 type clientFactory func(kube.JobTemplateConfig, *slog.Logger) (kube.JobClient, error)
 
@@ -56,7 +59,7 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 	nodeHostname := fs.String("node-hostname", "", "Target node hostname for co-located eval Jobs")
 
 	if err := fs.Parse(args); err != nil {
-		return fmt.Errorf("parse flags: %w", err)
+		return oops.In(errDomain).Wrapf(err, "parse flags")
 	}
 
 	cfg := kube.JobTemplateConfig{
@@ -69,18 +72,18 @@ func run(ctx context.Context, args []string, factory clientFactory, logger *slog
 		NodeHostname:      *nodeHostname,
 	}
 	if err := cfg.Validate(); err != nil {
-		return fmt.Errorf("invalid config: %w", err)
+		return oops.In(errDomain).Wrapf(err, "invalid config")
 	}
 
 	client, err := factory(cfg, logger)
 	if err != nil {
-		return fmt.Errorf("init job client: %w", err)
+		return oops.In(errDomain).Wrapf(err, "init job client")
 	}
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", *listen)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", *listen, err)
+		return oops.In(errDomain).Wrapf(err, "listen %s", *listen)
 	}
 	if onListen != nil {
 		onListen(ln.Addr())

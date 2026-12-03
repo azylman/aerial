@@ -3,6 +3,8 @@ package model_test
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eval-launcher/internal/model"
 )
 
@@ -122,9 +124,7 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := tc.req.Validate(); err != nil {
-				t.Fatalf("Validate() unexpected error: %v", err)
-			}
+			require.NoError(t, tc.req.Validate(), "Validate()")
 		})
 	}
 }
@@ -253,9 +253,7 @@ func TestRunRequestValidate_Invalid(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := tc.req.Validate(); err == nil {
-				t.Fatalf("Validate() = nil, want error")
-			}
+			require.Error(t, tc.req.Validate(), "Validate()")
 		})
 	}
 }
