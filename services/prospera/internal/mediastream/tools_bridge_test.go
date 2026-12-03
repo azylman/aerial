@@ -134,6 +134,103 @@ func TestMediaStream_DirectHandlers(t *testing.T) {
 	sess.enqueueOutboundUlaw(make([]byte, 1005*160))
 }
 
+func TestMediaStreamSession_RecordsThoughtAndToolWireEvents(t *testing.T) {
+	t.Parallel()
+
+	fakeStore := fakes.NewFakeStore()
+	callID := "call-wire-events"
+	if err := fakeStore.CreateOutboundCall(context.Background(), model.VoiceCall{CallID: callID}, 5); err != nil {
+		t.Fatalf("CreateOutboundCall: %v", err)
+	}
+
+	consultClient := &mockConsultClient{
+		calendarResp: "3pm slot available",
+		memoryErr:    errors.New("memory offline"),
+	}
+	sess := NewMediaStreamSession(MediaStreamSessionConfig{
+		CallID:        callID,
+		Store:         fakeStore,
+		ConsultClient: consultClient,
+	})
+
+	sess.handleModelTurnPart(context.Background(), &genai.Part{
+		Text:    "Checking calendar first",
+		Thought: true,
+	})
+	sess.handleModelTurnPart(context.Background(), &genai.Part{
+		Text: "Let me check that for you.",
+	})
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
+		ID:   "fc-cal",
+		Name: "consult_calendar",
+		Args: map[string]any{"query": "tomorrow"},
+	})
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
+		ID:   "fc-mem",
+		Name: "consult_memory",
+		Args: map[string]any{"query": "preferences"},
+	})
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
+		ID:   "fc-dtmf-ok",
+		Name: "send_dtmf",
+		Args: map[string]any{"digits": "1"},
+	})
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
+		ID:   "fc-dtmf-err",
+		Name: "send_dtmf",
+		Args: map[string]any{"digits": "INVALID"},
+	})
+	sess.executeToolCall(context.Background(), &genai.FunctionCall{
+		ID:   "fc-end",
+		Name: "end_call",
+		Args: map[string]any{"reason": "done"},
+	})
+
+	call, err := fakeStore.GetCall(context.Background(), callID)
+	if err != nil {
+		t.Fatalf("GetCall: %v", err)
+	}
+
+	// Expected sequence: thought, assistant, 5x (tool_call + tool_result) = 12 turns
+	if len(call.Transcript) != 12 {
+		t.Fatalf("len(Transcript) = %d, want 12; turns=%+v", len(call.Transcript), call.Transcript)
+	}
+	checks := []struct {
+		idx      int
+		role     string
+		thinking string
+		textSub  string
+		toolID   string
+		toolName string
+		argsSub  string
+		wantErr  bool
+	}{
+		{idx: 0, role: model.RoleThought, thinking: "Checking calendar first"},
+		{idx: 1, role: "assistant", textSub: "Let me check that for you."},
+		{idx: 2, role: model.RoleToolCall, toolID: "fc-cal", toolName: "consult_calendar", argsSub: `"tomorrow"`},
+		{idx: 3, role: model.RoleToolResult, toolID: "fc-cal", toolName: "consult_calendar", textSub: "3pm slot available"},
+		{idx: 5, role: model.RoleToolResult, toolID: "fc-mem", toolName: "consult_memory", wantErr: true},
+		{idx: 7, role: model.RoleToolResult, toolID: "fc-dtmf-ok", toolName: "send_dtmf", textSub: `"sent"`},
+		{idx: 9, role: model.RoleToolResult, toolID: "fc-dtmf-err", toolName: "send_dtmf", wantErr: true},
+		{idx: 11, role: model.RoleToolResult, toolID: "fc-end", toolName: "end_call", textSub: `"ending"`},
+	}
+	for _, c := range checks {
+		got := call.Transcript[c.idx]
+		if got.Role != c.role || got.Thinking != c.thinking || got.ToolCallID != c.toolID || got.ToolName != c.toolName {
+			t.Fatalf("turn[%d] = %+v, want %+v", c.idx, got, c)
+		}
+		if c.textSub != "" && !strings.Contains(got.Text, c.textSub) {
+			t.Fatalf("turn[%d].Text = %q, want substring %q", c.idx, got.Text, c.textSub)
+		}
+		if c.argsSub != "" && !strings.Contains(string(got.ToolArgs), c.argsSub) {
+			t.Fatalf("turn[%d].ToolArgs = %q, want substring %q", c.idx, string(got.ToolArgs), c.argsSub)
+		}
+		if (got.ToolError != "") != c.wantErr {
+			t.Fatalf("turn[%d].ToolError = %q, wantErr = %v", c.idx, got.ToolError, c.wantErr)
+		}
+	}
+}
+
 func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	t.Parallel()
 
