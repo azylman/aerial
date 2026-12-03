@@ -23,7 +23,6 @@ go_library(
 go_test(
     name = "restatekit_test",
     srcs = [
-        "oops_classification_test.go",
         "restatekit_test.go",
         "tracing_test.go",
     ],
@@ -33,7 +32,6 @@ go_test(
         "//pkg/restatetest",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go_x_mocks//:go_default_library",
-        "@com_github_samber_oops//:go_default_library",
         "@com_github_stretchr_testify//assert:go_default_library",
         "@com_github_stretchr_testify//mock:go_default_library",
         "@com_github_stretchr_testify//require:go_default_library",
