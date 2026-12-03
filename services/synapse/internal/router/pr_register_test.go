@@ -346,6 +346,12 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 		wantOK       bool
 	}{
 		{
+			name: "default-owner renovate opened registers with the system channel", cfg: dependabotCfg, action: ghActionOpened, branch: "renovate/go-minor", user: "aerial-synapse[bot]",
+			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it"}, wantOK: true,
+		},
+		{name: "renovate branch by a human does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "renovate/go-minor", user: "octocat"},
+		{name: "dependabot branch by aerial-synapse does not register", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "aerial-synapse[bot]"},
+		{
 			name: "default-owner dependabot opened registers with the system channel", cfg: dependabotCfg, action: ghActionOpened, branch: "dependabot/go/x", user: "dependabot[bot]",
 			want: prSelfRegistration{TargetID: selfRegSystem, Title: "Fix it"}, wantOK: true,
 		},

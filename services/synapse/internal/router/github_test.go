@@ -860,6 +860,19 @@ func TestDependabotCIHealRegistration(t *testing.T) {
 			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"dependabot[bot]"},"head":{"ref":"dependabot/go/x","repo":{"full_name":"azylman/aerial","fork":false}}}`,
 			wantOK: true, wantCalls: 1,
 		},
+		{
+			name:   "valid same-repo renovate pr registers",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "renovate/go-minor"},
+			prs:    []GitHubCheckRunPR{{Number: 42, Head: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}, Base: GitHubPRRef{Repo: &GitHubPRRepo{ID: 100}}}},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"aerial-synapse[bot]"},"head":{"ref":"renovate/go-minor","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: true, wantCalls: 1,
+		},
+		{
+			name:   "renovate branch by untrusted user does not register",
+			res:    ResolvedGitHubEvent{Repo: "azylman/aerial", PRNumber: 42, Branch: "renovate/go-minor"},
+			ghCode: http.StatusOK, ghBody: `{"number":42,"user":{"login":"evil-user"},"head":{"ref":"renovate/go-minor","repo":{"full_name":"azylman/aerial","fork":false}}}`,
+			wantOK: false, wantCalls: 1,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

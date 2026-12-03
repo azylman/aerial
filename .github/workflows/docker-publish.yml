@@ -102,8 +102,8 @@ jobs:
     if: > # zizmor: ignore[bot-conditions]
       github.repository == 'azylman/aerial' &&
       github.event_name == 'pull_request' &&
-      (github.actor == 'azylman' || github.actor == 'dependabot[bot]' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') &&
-      (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'dependabot[bot]' || github.event.pull_request.user.login == 'aerial-base-image-bot[bot]') &&
+      (github.actor == 'azylman' || github.actor == 'aerial-synapse[bot]' || github.actor == 'aerial-base-image-bot[bot]') &&
+      (github.event.pull_request.user.login == 'azylman' || github.event.pull_request.user.login == 'aerial-synapse[bot]' || github.event.pull_request.user.login == 'aerial-base-image-bot[bot]') &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, roborev]
     timeout-minutes: 20
@@ -118,11 +118,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Fetch Dependabot Metadata
-        id: metadata
-        if: github.actor == 'dependabot[bot]' # zizmor: ignore[bot-conditions]
-        uses: dependabot/fetch-metadata@v3
-
       - name: Run Independent RoboRev Review Gate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -133,8 +128,8 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -o pipefail
-          if [ "${GITHUB_ACTOR:-}" = "dependabot[bot]" ] || [ "${PR_AUTHOR:-}" = "dependabot[bot]" ]; then
-            echo "Dependabot PR detected; skipping RoboRev LLM review gate."
+          if [ "${PR_AUTHOR:-}" = "aerial-synapse[bot]" ] && [[ "${HEAD_REF:-}" == renovate/* ]]; then
+            echo "Renovate PR detected; skipping RoboRev LLM review gate."
             exit 0
           fi
           if [ "${PR_AUTHOR:-}" = "aerial-base-image-bot[bot]" ] && [ "${HEAD_REF:-}" = "chore/bump-oci-base-digests" ]; then

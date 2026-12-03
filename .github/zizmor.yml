@@ -16,8 +16,4 @@ rules:
       - pages.yml
   excessive-permissions:
     ignore:
-      - dependabot-auto-merge.yml
       - docker-publish.yml
-  dependabot-cooldown:
-    ignore:
-      - dependabot.yml
