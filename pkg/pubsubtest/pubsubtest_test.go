@@ -3,11 +3,12 @@ package pubsubtest_test
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
@@ -56,19 +57,13 @@ func TestMessage(t *testing.T) {
 			for _, op := range tc.ops {
 				errs = append(errs, errText(applySettle(tc.msg, op)))
 			}
-			if !reflect.DeepEqual(errs, tc.wantErrs) {
-				t.Errorf("errors = %q, want %q", errs, tc.wantErrs)
-			}
-			if got := tc.msg.Calls(); !reflect.DeepEqual(got, tc.wantCalls) {
-				t.Errorf("Calls() = %q, want %q", got, tc.wantCalls)
-			}
+			assert.Equal(t, tc.wantErrs, errs, "errors")
+			assert.Equal(t, tc.wantCalls, tc.msg.Calls(), "Calls()")
 			nak, nakOK := tc.msg.NakDelay()
 			snooze, snoozeOK := tc.msg.SnoozeDelay()
 			got := []any{tc.msg.Acked(), tc.msg.Termed(), nak, nakOK, snooze, snoozeOK, tc.msg.InProgressCount()}
 			want := []any{tc.wantAcked, tc.wantTermed, tc.wantNak, tc.wantNakOK, tc.wantSnooze, tc.wantSnoozeOK, tc.wantInProgress}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("accessors (acked, termed, nak, nakOK, snooze, snoozeOK, inProgress) = %v, want %v", got, want)
-			}
+			assert.Equal(t, want, got, "accessors (acked, termed, nak, nakOK, snooze, snoozeOK, inProgress)")
 		})
 	}
 }
@@ -94,9 +89,7 @@ func TestMessageFields(t *testing.T) {
 	var msg pubsub.Message = &pubsubtest.Message{Subj: "aerial.events.x", Payload: []byte("p"), Hdr: hdr, Delivered: 3}
 	got := []any{msg.Subject(), string(msg.Data()), msg.Header().Get("K"), msg.NumDelivered()}
 	want := []any{"aerial.events.x", "p", "v", uint64(3)}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("fields = %v, want %v", got, want)
-	}
+	assert.Equal(t, want, got, "fields")
 }
 
 func TestFaultBus(t *testing.T) {
@@ -132,21 +125,15 @@ func TestFaultBus(t *testing.T) {
 			_, subErr := bus.Subscribe(ctx, "aerial.events.a", "dur", handler)
 			_, conErr := bus.ConsumeQueue(ctx, "aerial.events.b", "q", handler)
 			ensureErr, pubErr := bus.EnsureCoreStreams(ctx), bus.Publish(ctx, "aerial.events.a", "m1", []byte("x"))
-			if err := mem.Publish(ctx, "aerial.events.b", "m2", []byte("y")); err != nil {
-				t.Fatalf("memory publish: %v", err)
-			}
+			require.NoError(t, mem.Publish(ctx, "aerial.events.b", "m2", []byte("y")), "memory publish")
 			got := []string{errText(ensureErr), errText(subErr), errText(conErr), errText(pubErr), errText(bus.Close())}
 			want := []string{tc.wantEnsure, tc.wantSubscribe, tc.wantConsume, tc.wantPublish, tc.wantClose}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("errors (ensure, subscribe, consume, publish, close) = %q, want %q", got, want)
-			}
+			assert.Equal(t, want, got, "errors (ensure, subscribe, consume, publish, close)")
 			var handled []string
 			for range tc.wantHandled {
 				handled = append(handled, errText(<-bus.Handled))
 			}
-			if !reflect.DeepEqual(handled, tc.wantHandled) {
-				t.Errorf("handled = %q, want %q", handled, tc.wantHandled)
-			}
+			assert.Equal(t, tc.wantHandled, handled, "handled")
 		})
 	}
 }
@@ -156,18 +143,13 @@ func TestFaultBusNilHandled(t *testing.T) {
 	got := make(chan string, 1)
 	bus := &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus()}
 	t.Cleanup(func() { _ = bus.Close() })
-	if _, err := bus.Subscribe(context.Background(), "aerial.events.c", "dur", func(_ context.Context, m pubsub.Message) error {
+	_, err := bus.Subscribe(context.Background(), "aerial.events.c", "dur", func(_ context.Context, m pubsub.Message) error {
 		got <- string(m.Data())
 		return nil
-	}); err != nil {
-		t.Fatalf("Subscribe: %v", err)
-	}
-	if err := bus.Publish(context.Background(), "aerial.events.c", "m1", []byte("z")); err != nil {
-		t.Fatalf("Publish: %v", err)
-	}
-	if data := <-got; data != "z" {
-		t.Errorf("handler data = %q, want z", data)
-	}
+	})
+	require.NoError(t, err, "Subscribe")
+	require.NoError(t, bus.Publish(context.Background(), "aerial.events.c", "m1", []byte("z")), "Publish")
+	assert.Equal(t, "z", <-got, "handler data")
 }
 
 func TestConsumerStats(t *testing.T) {
@@ -191,9 +173,7 @@ func TestConsumerStats(t *testing.T) {
 			t.Parallel()
 			var p pubsub.ConsumerStatsProvider = tc.stats
 			pending, inflight, err := p.ConsumerStats(context.Background(), "STREAM", tc.consumer)
-			if pending != tc.wantPending || inflight != tc.wantInflight || errText(err) != tc.wantErr {
-				t.Errorf("ConsumerStats = (%d, %d, %q), want (%d, %d, %q)", pending, inflight, errText(err), tc.wantPending, tc.wantInflight, tc.wantErr)
-			}
+			assert.Equal(t, []any{tc.wantPending, tc.wantInflight, tc.wantErr}, []any{pending, inflight, errText(err)}, "ConsumerStats (pending, inflight, err)")
 		})
 	}
 }
