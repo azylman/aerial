@@ -676,3 +676,212 @@ func TestEvolveHelperProcess(t *testing.T) {
 	_, _ = os.Stderr.WriteString("helper stderr detail\n")
 	os.Exit(1)
 }
+
+func TestDetectStall(t *testing.T) {
+	t.Parallel()
+
+	mkRec := func(id, parentID, hyp string, accepted bool, passed int) CandidateRecord {
+		return CandidateRecord{
+			ID:         id,
+			ParentID:   parentID,
+			GitRef:     "eval/" + id,
+			SkillName:  "demo",
+			Hypothesis: hyp,
+			Accepted:   accepted,
+			EngineScores: map[string]EngineScore{
+				"agy": {Engine: "agy", PassedCount: passed, TotalScenarios: 10},
+			},
+		}
+	}
+
+	tests := []struct {
+		name           string
+		records        []CandidateRecord
+		activeParentID string
+		window         int
+		want           StallState
+	}{
+		{
+			name:    "no_accepted_records",
+			records: []CandidateRecord{mkRec("c1", "p0", "try a", false, 0)},
+			window:  2,
+			want:    StallState{Stalled: false, RoundsSinceImprovement: 0, BestTotalPassed: 0},
+		},
+		{
+			name: "improving_resets_counter",
+			records: []CandidateRecord{
+				mkRec("c1", "", "base", true, 5),
+				mkRec("c2", "c1", "flat", true, 5),
+				mkRec("c3", "c1", "better", true, 7),
+			},
+			activeParentID: "c1",
+			window:         2,
+			want: StallState{
+				Stalled:                false,
+				RoundsSinceImprovement: 0,
+				BestTotalPassed:        7,
+				RecentChildHypotheses:  []string{"flat", "better"},
+			},
+		},
+		{
+			name: "stalled_after_default_window_and_deduplicates_hypotheses",
+			records: []CandidateRecord{
+				mkRec("c1", "", "base", true, 8),
+				mkRec("c2", "c1", "  retry rule  ", false, 0),
+				mkRec("c3", "c1", "retry rule", true, 8),
+				mkRec("c4", "c1", "timeout tweak", true, 7),
+				mkRec("c5", "c4", "chained flat attempt", true, 6),
+			},
+			activeParentID: "c1",
+			window:         0, // defaults to DefaultStallWindow (2)
+			want: StallState{
+				Stalled:                true,
+				RoundsSinceImprovement: 3,
+				BestTotalPassed:        8,
+				RecentChildHypotheses:  []string{"retry rule", "timeout tweak", "chained flat attempt"},
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := DetectStall(tc.records, tc.activeParentID, tc.window)
+			if got.Stalled != tc.want.Stalled ||
+				got.RoundsSinceImprovement != tc.want.RoundsSinceImprovement ||
+				got.BestTotalPassed != tc.want.BestTotalPassed ||
+				!slices.Equal(got.RecentChildHypotheses, tc.want.RecentChildHypotheses) {
+				t.Fatalf("DetectStall() = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestBuildProposalPrompt_StallRedirectionAndSkillBytes(t *testing.T) {
+	t.Parallel()
+
+	parent := CandidateRecord{
+		ID:         "cand-1",
+		GitRef:     "eval/cand-1",
+		SkillName:  "demo",
+		Hypothesis: "base",
+		SkillBytes: 2000,
+		Accepted:   true,
+		EngineScores: map[string]EngineScore{
+			"agy": {Engine: "agy", PassedCount: 8, TotalScenarios: 10, SkillLoaded: true, ReplayPassed: true},
+		},
+	}
+	child := CandidateRecord{
+		ID:         "cand-2",
+		ParentID:   "cand-1",
+		GitRef:     "eval/cand-2",
+		SkillName:  "demo",
+		Hypothesis: "add retry note",
+		SkillBytes: 2150,
+		Accepted:   true,
+		EngineScores: map[string]EngineScore{
+			"agy": {Engine: "agy", PassedCount: 8, TotalScenarios: 10, SkillLoaded: true, ReplayPassed: true},
+		},
+	}
+
+	prompt := BuildProposalPrompt(ProposalInput{
+		SkillName: "demo",
+		ParentID:  "cand-1",
+		Ledger:    []CandidateRecord{parent, child},
+		Stall: StallState{
+			Stalled:                true,
+			RoundsSinceImprovement: 2,
+			BestTotalPassed:        8,
+			RecentChildHypotheses:  []string{"forbidden-stall-only-hypothesis"},
+		},
+	}, ".evolve-proposal.json")
+
+	for _, want := range []string{
+		"## Stalled-Run Redirection",
+		"2 consecutive accepted rounds",
+		"best total passed count (8)",
+		"Prune & Simplify",
+		"- Skill Size: 2000 bytes",
+		"2150 bytes (+150 vs parent)",
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Fatalf("prompt missing %q:\n%s", want, prompt)
+		}
+	}
+
+	stallIdx := strings.Index(prompt, "## Stalled-Run Redirection")
+	baselineIdx := strings.Index(prompt, "## Baseline Summary")
+	if stallIdx < 0 || baselineIdx <= stallIdx {
+		t.Fatalf("missing or misordered stall redirection section:\n%s", prompt)
+	}
+	stallSection := prompt[stallIdx:baselineIdx]
+	if !strings.Contains(stallSection, "forbidden-stall-only-hypothesis") {
+		t.Fatalf("stall redirection section missing recent child hypothesis:\n%s", stallSection)
+	}
+}
+
+func TestIsBetterFrontierParent_SkillBytesAndTokensTieBreak(t *testing.T) {
+	t.Parallel()
+
+	t0 := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	baseScore := func(inTok, outTok int64) map[string]EngineScore {
+		return map[string]EngineScore{
+			"agy": {
+				Engine:       "agy",
+				PassedCount:  9,
+				ReplayPassed: true,
+				SkillLoaded:  true,
+				InputTokens:  inTok,
+				OutputTokens: outTok,
+			},
+		}
+	}
+
+	t.Run("prefers_smaller_skill_bytes", func(t *testing.T) {
+		t.Parallel()
+		smaller := CandidateRecord{ID: "a", SkillBytes: 1500, EngineScores: baseScore(1000, 500), CreatedAt: t0}
+		larger := CandidateRecord{ID: "b", SkillBytes: 2500, EngineScores: baseScore(100, 50), CreatedAt: t0.Add(time.Hour)}
+		if !isBetterFrontierParent(smaller, larger) {
+			t.Fatalf("expected smaller SkillBytes candidate to win tie-break")
+		}
+		if isBetterFrontierParent(larger, smaller) {
+			t.Fatalf("expected larger SkillBytes candidate to lose tie-break")
+		}
+	})
+
+	t.Run("prefers_lower_tokens_when_skill_bytes_tied_or_missing", func(t *testing.T) {
+		t.Parallel()
+		lean := CandidateRecord{ID: "a", SkillBytes: 2000, EngineScores: baseScore(500, 200), CreatedAt: t0}
+		heavy := CandidateRecord{ID: "b", SkillBytes: 2000, EngineScores: baseScore(900, 400), CreatedAt: t0.Add(time.Hour)}
+		if !isBetterFrontierParent(lean, heavy) {
+			t.Fatalf("expected lower token candidate to win tie-break")
+		}
+		if isBetterFrontierParent(heavy, lean) {
+			t.Fatalf("expected higher token candidate to lose tie-break")
+		}
+	})
+}
+
+func TestMeasureSkillDirBytes(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "references"), 0o755); err != nil {
+		t.Fatalf("mkdir references: %v", err)
+	}
+	mustWriteFile(t, filepath.Join(dir, "SKILL.md"), "hello")
+	mustWriteFile(t, filepath.Join(dir, "references", "extra.md"), "world!")
+
+	got, err := measureSkillDirBytes(dir)
+	if err != nil {
+		t.Fatalf("measureSkillDirBytes: %v", err)
+	}
+	if got != 11 {
+		t.Fatalf("measureSkillDirBytes = %d, want 11", got)
+	}
+
+	missing, err := measureSkillDirBytes(filepath.Join(dir, "does-not-exist"))
+	if err != nil || missing != 0 {
+		t.Fatalf("missing dir = (%d, %v), want (0, nil)", missing, err)
+	}
+}

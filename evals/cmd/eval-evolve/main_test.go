@@ -273,6 +273,15 @@ func (s stubProposer) Propose(context.Context, evolve.ProposalInput) (evolve.Pro
 	return s.out, nil
 }
 
+type stubCritic struct {
+	verdict evolve.CriticVerdict
+	err     error
+}
+
+func (s stubCritic) Review(context.Context, evolve.CriticInput) (evolve.CriticVerdict, error) {
+	return s.verdict, s.err
+}
+
 func TestRun_RunRound(t *testing.T) {
 	t.Parallel()
 
@@ -295,6 +304,8 @@ func TestRun_RunRound(t *testing.T) {
 		postedReq   evolve.LauncherRunRequest
 		proposerBin string
 		proposerArg []string
+		criticCfg   evolve.CriticConfig
+		criticCalls int
 	)
 	srv := newRunRoundTestServer(t, trialDir, &postedReq)
 
@@ -308,6 +319,9 @@ func TestRun_RunRound(t *testing.T) {
 		"-skill", "demo",
 		"-engines", "agy",
 		"-proposer-cmd", "fake-proposer --flag",
+		"-critic-engine", "agy",
+		"-critic-model", "gemini-2.5-pro",
+		"-stall-window", "3",
 		"-timeout", "600",
 	}, &stdout, &stderr, func(cmd string, args ...string) evolve.Proposer {
 		proposerBin = cmd
@@ -317,19 +331,58 @@ func TestRun_RunRound(t *testing.T) {
 			Hypothesis:  "improve clarity",
 			GitRef:      "eval/c1",
 			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
+			SkillBytes:  1024,
 		}}
+	}, func(cfg evolve.CriticConfig) evolve.Critic {
+		criticCalls++
+		criticCfg = cfg
+		return stubCritic{verdict: evolve.CriticVerdict{Approved: true, Reason: "looks good"}}
 	})
 	if code != 0 {
 		t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
 	}
 	assertRunRoundWiring(t, proposerBin, proposerArg, postedReq)
+	if criticCalls != 1 || criticCfg.Engine != "agy" || criticCfg.Model != "gemini-2.5-pro" {
+		t.Fatalf("unexpected critic wiring: calls=%d cfg=%+v", criticCalls, criticCfg)
+	}
 
 	var res evolve.RoundResult
 	if err := json.Unmarshal(stdout.Bytes(), &res); err != nil {
 		t.Fatalf("unmarshal RoundResult: %v", err)
 	}
-	if !res.Candidate.Accepted || res.Candidate.ID != "c1" {
+	if !res.Candidate.Accepted || res.Candidate.ID != "c1" || res.Candidate.SkillBytes != 1024 {
 		t.Fatalf("unexpected RoundResult: %+v", res)
+	}
+	if res.CriticVerdict == nil || !res.CriticVerdict.Approved {
+		t.Fatalf("expected approved CriticVerdict, got %+v", res.CriticVerdict)
+	}
+
+	// Empty -critic-engine disables the critic factory.
+	stdout.Reset()
+	stderr.Reset()
+	disabledCalls := 0
+	code = runRoundWith([]string{
+		"-launcher-url", srv.URL,
+		"-artifacts-dir", candDir,
+		"-ledger", filepath.Join(tmp, "ledger-nocritic.jsonl"),
+		"-spec", "evals/specs/demo.md",
+		"-skill", "demo",
+		"-engines", "agy",
+		"-proposer-cmd", "fake-proposer",
+		"-critic-engine", "",
+	}, &stdout, &stderr, func(cmd string, args ...string) evolve.Proposer {
+		return stubProposer{out: evolve.ProposalOutput{
+			CandidateID: "c2",
+			Hypothesis:  "improve clarity",
+			GitRef:      "eval/c2",
+			Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
+		}}
+	}, func(cfg evolve.CriticConfig) evolve.Critic {
+		disabledCalls++
+		return stubCritic{verdict: evolve.CriticVerdict{Approved: false, Reason: "should not run"}}
+	})
+	if code != 0 || disabledCalls != 0 {
+		t.Fatalf("expected critic disabled (code=0, calls=0), got code=%d calls=%d stderr=%q", code, disabledCalls, stderr.String())
 	}
 
 	// Error path through top-level run() with nonexistent proposer binary.
@@ -512,7 +565,7 @@ func TestRun_RunRound_BrownfieldFlags(t *testing.T) {
 					GitRef:      "eval/c1",
 					Diff:        "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Be clear.\n",
 				}}
-			})
+			}, nil)
 			if code != 0 {
 				t.Fatalf("runRoundWith failed: code=%d stderr=%q", code, stderr.String())
 			}
