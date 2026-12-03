@@ -5,6 +5,7 @@ go_library(
     name = "evolve",
     srcs = [
         "artifacts.go",
+        "critic.go",
         "guard.go",
         "launcher.go",
         "ledger.go",
@@ -21,6 +22,7 @@ go_test(
     name = "evolve_test",
     srcs = [
         "artifacts_test.go",
+        "critic_test.go",
         "guard_test.go",
         "launcher_test.go",
         "ledger_test.go",

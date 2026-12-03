@@ -24,6 +24,7 @@ type ProposalInput struct {
 	BaselineSummary RunGroupSummary   `json:"baseline_summary"`
 	Ledger          []CandidateRecord `json:"ledger,omitempty"`
 	Frontier        ParetoResult      `json:"frontier"`
+	Stall           StallState        `json:"stall,omitempty"`
 }
 
 // ProposalOutput is the structured JSON payload returned by a Proposer.
@@ -35,6 +36,7 @@ type ProposalOutput struct {
 	GitRef         string   `json:"git_ref"`
 	Diff           string   `json:"diff"`
 	DiffSummary    string   `json:"diff_summary,omitempty"`
+	SkillBytes     int      `json:"skill_bytes,omitempty"`
 }
 
 // Proposer generates a candidate skill revision given baseline artifacts and ledger history.
@@ -125,29 +127,38 @@ type RoundConfig struct {
 	MaxAddedLines      int
 	ForbiddenTokens    []string
 	MaxTranscriptBytes int
+	StallWindow        int
 	Cleanup            bool
 }
 
 // RoundResult captures the outcome of a single outer-loop evolution round.
 type RoundResult struct {
-	Candidate  CandidateRecord `json:"candidate"`
-	Violations []DiffViolation `json:"violations,omitempty"`
-	Matrix     *MatrixResult   `json:"matrix,omitempty"`
-	Frontier   ParetoResult    `json:"frontier"`
+	Candidate     CandidateRecord `json:"candidate"`
+	Violations    []DiffViolation `json:"violations,omitempty"`
+	CriticVerdict *CriticVerdict  `json:"critic_verdict,omitempty"`
+	Matrix        *MatrixResult   `json:"matrix,omitempty"`
+	Frontier      ParetoResult    `json:"frontier"`
 }
 
 // RoundRunner orchestrates a single outer-loop skill evolution round.
 type RoundRunner struct {
 	launcher *LauncherClient
 	proposer Proposer
+	critic   Critic
 	now      func() time.Time
 }
 
 // NewRoundRunner constructs a RoundRunner with explicit LauncherClient and Proposer dependencies.
 func NewRoundRunner(launcher *LauncherClient, proposer Proposer) *RoundRunner {
+	return NewRoundRunnerWithCritic(launcher, proposer, nil)
+}
+
+// NewRoundRunnerWithCritic constructs a RoundRunner with an optional pre-eval semantic Critic.
+func NewRoundRunnerWithCritic(launcher *LauncherClient, proposer Proposer, critic Critic) *RoundRunner {
 	return &RoundRunner{
 		launcher: launcher,
 		proposer: proposer,
+		critic:   critic,
 		now:      func() time.Time { return time.Now().UTC() },
 	}
 }
@@ -168,17 +179,9 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		engines = DefaultEngines
 	}
 
-	var baseline RunGroupSummary
-	if strings.TrimSpace(cfg.BaselineDir) != "" {
-		var err error
-		if strings.TrimSpace(cfg.BaselinePrefix) != "" {
-			baseline, err = LoadRunGroupByPrefix(cfg.BaselineDir, cfg.BaselinePrefix, cfg.MaxTranscriptBytes)
-		} else {
-			baseline, err = LoadRunGroup(cfg.BaselineDir, cfg.MaxTranscriptBytes)
-		}
-		if err != nil {
-			return RoundResult{}, fmt.Errorf("load baseline artifacts: %w", err)
-		}
+	baseline, err := loadBaselineSummary(cfg)
+	if err != nil {
+		return RoundResult{}, err
 	}
 
 	ledger, err := LoadLedger(cfg.LedgerPath)
@@ -193,6 +196,8 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		parentGitRef = strings.TrimSpace(parent.GitRef)
 	}
 
+	stall := DetectStall(ledger.Records, parentID, cfg.StallWindow)
+
 	proposal, err := r.proposer.Propose(ctx, ProposalInput{
 		SkillName:       cfg.SkillName,
 		Spec:            cfg.Spec,
@@ -202,6 +207,7 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		BaselineSummary: baseline,
 		Ledger:          ledger.Records,
 		Frontier:        currentFrontier,
+		Stall:           stall,
 	})
 	if err != nil {
 		return RoundResult{}, fmt.Errorf("propose candidate: %w", err)
@@ -223,6 +229,7 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 			Hypothesis:      proposal.Hypothesis,
 			TargetFailures:  proposal.TargetFailures,
 			DiffSummary:     proposal.DiffSummary,
+			SkillBytes:      proposal.SkillBytes,
 			EngineScores:    map[string]EngineScore{},
 			Accepted:        false,
 			RejectionReason: formatDiffViolations(violations),
@@ -236,6 +243,14 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 			Violations: violations,
 			Frontier:   currentFrontier,
 		}, nil
+	}
+
+	criticVerdict, rejectedRes, err := r.runCriticGate(ctx, cfg, candID, proposal, ledger.Records, currentFrontier, now)
+	if err != nil {
+		return RoundResult{}, err
+	}
+	if rejectedRes != nil {
+		return *rejectedRes, nil
 	}
 
 	if r.launcher == nil {
@@ -276,6 +291,7 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 		Hypothesis:      proposal.Hypothesis,
 		TargetFailures:  proposal.TargetFailures,
 		DiffSummary:     proposal.DiffSummary,
+		SkillBytes:      proposal.SkillBytes,
 		EngineScores:    engineScores,
 		Accepted:        accepted,
 		RejectionReason: rejectionReason,
@@ -289,9 +305,81 @@ func (r *RoundRunner) RunRound(ctx context.Context, cfg RoundConfig) (RoundResul
 	newFrontier := ComputeParetoFrontier(ledger.Records, engines)
 
 	return RoundResult{
-		Candidate: rec,
-		Matrix:    &matrixRes,
-		Frontier:  newFrontier,
+		Candidate:     rec,
+		CriticVerdict: criticVerdict,
+		Matrix:        &matrixRes,
+		Frontier:      newFrontier,
+	}, nil
+}
+
+func loadBaselineSummary(cfg RoundConfig) (RunGroupSummary, error) {
+	if strings.TrimSpace(cfg.BaselineDir) == "" {
+		return RunGroupSummary{}, nil
+	}
+	var (
+		baseline RunGroupSummary
+		err      error
+	)
+	if strings.TrimSpace(cfg.BaselinePrefix) != "" {
+		baseline, err = LoadRunGroupByPrefix(cfg.BaselineDir, cfg.BaselinePrefix, cfg.MaxTranscriptBytes)
+	} else {
+		baseline, err = LoadRunGroup(cfg.BaselineDir, cfg.MaxTranscriptBytes)
+	}
+	if err != nil {
+		return RunGroupSummary{}, fmt.Errorf("load baseline artifacts: %w", err)
+	}
+	return baseline, nil
+}
+
+func (r *RoundRunner) runCriticGate(
+	ctx context.Context,
+	cfg RoundConfig,
+	candID string,
+	proposal ProposalOutput,
+	records []CandidateRecord,
+	currentFrontier ParetoResult,
+	now time.Time,
+) (*CriticVerdict, *RoundResult, error) {
+	if r.critic == nil {
+		return nil, nil, nil
+	}
+	verdict, err := r.critic.Review(ctx, CriticInput{
+		SkillName:      cfg.SkillName,
+		Spec:           cfg.Spec,
+		Hypothesis:     proposal.Hypothesis,
+		TargetFailures: proposal.TargetFailures,
+		Diff:           proposal.Diff,
+		DiffSummary:    proposal.DiffSummary,
+		SkillBytes:     proposal.SkillBytes,
+		Ledger:         records,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("critic review: %w", err)
+	}
+	if verdict.Approved {
+		return &verdict, nil, nil
+	}
+	rec := CandidateRecord{
+		ID:              candID,
+		ParentID:        proposal.ParentID,
+		GitRef:          proposal.GitRef,
+		SkillName:       cfg.SkillName,
+		Hypothesis:      proposal.Hypothesis,
+		TargetFailures:  proposal.TargetFailures,
+		DiffSummary:     proposal.DiffSummary,
+		SkillBytes:      proposal.SkillBytes,
+		EngineScores:    map[string]EngineScore{},
+		Accepted:        false,
+		RejectionReason: "critic: " + strings.TrimSpace(verdict.Reason),
+		CreatedAt:       now,
+	}
+	if appendErr := AppendLedger(cfg.LedgerPath, rec); appendErr != nil {
+		return nil, nil, fmt.Errorf("append critic-rejected candidate: %w", appendErr)
+	}
+	return &verdict, &RoundResult{
+		Candidate:     rec,
+		CriticVerdict: &verdict,
+		Frontier:      currentFrontier,
 	}, nil
 }
 

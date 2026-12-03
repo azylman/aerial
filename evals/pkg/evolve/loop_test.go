@@ -1065,3 +1065,111 @@ func assertBrownfieldPayloads(
 		}
 	}
 }
+
+type fakeCritic struct {
+	verdict  CriticVerdict
+	err      error
+	called   bool
+	gotInput CriticInput
+}
+
+func (f *fakeCritic) Review(_ context.Context, input CriticInput) (CriticVerdict, error) {
+	f.called = true
+	f.gotInput = input
+	if f.err != nil {
+		return CriticVerdict{}, f.err
+	}
+	return f.verdict, nil
+}
+
+func TestRoundRunner_CriticGateAndStallAndSkillBytes(t *testing.T) {
+	t.Parallel()
+
+	cleanDiff := "--- a/.agents/skills/discord/demo/SKILL.md\n+++ b/.agents/skills/discord/demo/SKILL.md\n+Use general principles.\n"
+
+	t.Run("critic_rejection_skips_matrix_and_records_skill_bytes", func(t *testing.T) {
+		t.Parallel()
+
+		tmp := t.TempDir()
+		ledgerPath := filepath.Join(tmp, "ledger.jsonl")
+		// Seed stalled ledger (best=8, then 2 non-improving accepted rounds).
+		for _, rec := range []CandidateRecord{
+			{ID: "c0", GitRef: "eval/c0", SkillName: "demo", Hypothesis: "base", Accepted: true, EngineScores: map[string]EngineScore{"agy": {Engine: "agy", PassedCount: 8, TotalScenarios: 10}}},
+			{ID: "c1", ParentID: "c0", GitRef: "eval/c1", SkillName: "demo", Hypothesis: "h1", Accepted: true, EngineScores: map[string]EngineScore{"agy": {Engine: "agy", PassedCount: 8, TotalScenarios: 10}}},
+			{ID: "c2", ParentID: "c0", GitRef: "eval/c2", SkillName: "demo", Hypothesis: "h2", Accepted: true, EngineScores: map[string]EngineScore{"agy": {Engine: "agy", PassedCount: 7, TotalScenarios: 10}}},
+		} {
+			if err := AppendLedger(ledgerPath, rec); err != nil {
+				t.Fatalf("AppendLedger seed: %v", err)
+			}
+		}
+
+		proposer := &fakeProposer{
+			out: ProposalOutput{
+				CandidateID: "c3",
+				ParentID:    "c0",
+				Hypothesis:  "hardcode 3 retries",
+				GitRef:      "eval/c3",
+				Diff:        cleanDiff,
+				SkillBytes:  1800,
+			},
+		}
+		critic := &fakeCritic{
+			verdict: CriticVerdict{Approved: false, Reason: "hardcoded retry budget of 3"},
+		}
+
+		// Nil launcher proves RunMatrix is never reached when critic rejects.
+		runner := NewRoundRunnerWithCritic(nil, proposer, critic)
+		res, err := runner.RunRound(context.Background(), RoundConfig{
+			LedgerPath:  ledgerPath,
+			Spec:        "evals/specs/demo.md",
+			SkillName:   "demo",
+			Engines:     []string{"agy"},
+			StallWindow: 2,
+		})
+		if err != nil {
+			t.Fatalf("RunRound: %v", err)
+		}
+		if !proposer.last.Stall.Stalled || proposer.last.Stall.RoundsSinceImprovement != 2 {
+			t.Fatalf("expected stalled state passed to proposer, got %+v", proposer.last.Stall)
+		}
+		if !critic.called || critic.gotInput.SkillBytes != 1800 {
+			t.Fatalf("expected critic called with SkillBytes=1800, got called=%t input=%+v", critic.called, critic.gotInput)
+		}
+		if res.Candidate.Accepted || res.Candidate.RejectionReason != "critic: hardcoded retry budget of 3" {
+			t.Fatalf("unexpected candidate: %+v", res.Candidate)
+		}
+		if res.Candidate.SkillBytes != 1800 {
+			t.Fatalf("Candidate.SkillBytes = %d, want 1800", res.Candidate.SkillBytes)
+		}
+		if res.CriticVerdict == nil || res.CriticVerdict.Approved {
+			t.Fatalf("unexpected CriticVerdict: %+v", res.CriticVerdict)
+		}
+		if res.Matrix != nil {
+			t.Fatalf("expected nil Matrix on critic rejection, got %+v", res.Matrix)
+		}
+	})
+
+	t.Run("critic_error_aborts_round", func(t *testing.T) {
+		t.Parallel()
+
+		tmp := t.TempDir()
+		proposer := &fakeProposer{
+			out: ProposalOutput{
+				CandidateID: "c1",
+				Hypothesis:  "test",
+				GitRef:      "eval/c1",
+				Diff:        cleanDiff,
+			},
+		}
+		critic := &fakeCritic{err: errors.New("critic crashed")}
+		runner := NewRoundRunnerWithCritic(nil, proposer, critic)
+		if _, err := runner.RunRound(context.Background(), RoundConfig{
+			LedgerPath: filepath.Join(tmp, "ledger.jsonl"),
+			Spec:       "evals/specs/demo.md",
+			SkillName:  "demo",
+			Engines:    []string{"agy"},
+		}); err == nil || !strings.Contains(err.Error(), "critic review") {
+			t.Fatalf("expected critic review error, got %v", err)
+		}
+	})
+}

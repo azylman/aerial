@@ -280,12 +280,22 @@ func runProposeWith(args []string, stdin io.Reader, stdout, stderr io.Writer, ne
 }
 
 func runRound(args []string, stdout, stderr io.Writer) int {
-	return runRoundWith(args, stdout, stderr, func(cmd string, cmdArgs ...string) evolve.Proposer {
-		return evolve.NewCommandProposer(cmd, cmdArgs...)
-	})
+	return runRoundWith(args, stdout, stderr,
+		func(cmd string, cmdArgs ...string) evolve.Proposer {
+			return evolve.NewCommandProposer(cmd, cmdArgs...)
+		},
+		func(cfg evolve.CriticConfig) evolve.Critic {
+			return evolve.NewAgentCritic(cfg)
+		},
+	)
 }
 
-func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd string, cmdArgs ...string) evolve.Proposer) int {
+func runRoundWith(
+	args []string,
+	stdout, stderr io.Writer,
+	newProposer func(cmd string, cmdArgs ...string) evolve.Proposer,
+	newCritic func(evolve.CriticConfig) evolve.Critic,
+) int {
 	fs := flag.NewFlagSet("run-round", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
@@ -301,6 +311,9 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 	promptFile := fs.String("prompt-file", "", "Optional custom prompt path relative to repo root (must start with evals/specs/)")
 	enginesCSV := fs.String("engines", strings.Join(evolve.DefaultEngines, ","), "Comma-separated engine list")
 	proposerCmd := fs.String("proposer-cmd", "", "External proposer command (and optional space-separated args)")
+	criticEngine := fs.String("critic-engine", "claude", "Pre-eval semantic critic engine (claude or agy; empty disables)")
+	criticModel := fs.String("critic-model", "", "Optional model override for the pre-eval semantic critic")
+	stallWindow := fs.Int("stall-window", evolve.DefaultStallWindow, "Consecutive non-improving accepted rounds before stall redirection")
 	timeoutSec := fs.Int("timeout", 1800, "Per-engine eval timeout in seconds")
 	runPrefix := fs.String("run-prefix", "", "Optional run ID prefix for eval-launcher jobs")
 	cleanup := fs.Bool("cleanup", true, "Delete eval-launcher jobs after completion")
@@ -332,7 +345,14 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 
 	launcher := evolve.NewLauncherClient(*launcherURL, nil)
 	proposer := newProposer(cmdParts[0], cmdParts[1:]...)
-	runner := evolve.NewRoundRunner(launcher, proposer)
+	var critic evolve.Critic
+	if strings.TrimSpace(*criticEngine) != "" && newCritic != nil {
+		critic = newCritic(evolve.CriticConfig{
+			Engine: *criticEngine,
+			Model:  *criticModel,
+		})
+	}
+	runner := evolve.NewRoundRunnerWithCritic(launcher, proposer, critic)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -350,6 +370,7 @@ func runRoundWith(args []string, stdout, stderr io.Writer, newProposer func(cmd 
 		PromptFile:     *promptFile,
 		Engines:        splitCSV(*enginesCSV),
 		TimeoutSeconds: *timeoutSec,
+		StallWindow:    *stallWindow,
 		Cleanup:        *cleanup,
 	})
 	if err != nil {

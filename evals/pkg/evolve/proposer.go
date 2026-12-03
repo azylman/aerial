@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,73 @@ import (
 	"strings"
 	"time"
 )
+
+// DefaultStallWindow is the default number of consecutive non-improving accepted
+// rounds before stalled-run redirection is injected into the proposer prompt.
+const DefaultStallWindow = 2
+
+// StallState summarizes whether the evolution loop has stalled without improving
+// total passed scenarios and lists recent child hypotheses tried on the active parent.
+type StallState struct {
+	Stalled                bool     `json:"stalled,omitempty"`
+	RoundsSinceImprovement int      `json:"rounds_since_improvement,omitempty"`
+	BestTotalPassed        int      `json:"best_total_passed,omitempty"`
+	RecentChildHypotheses  []string `json:"recent_child_hypotheses,omitempty"`
+}
+
+// DetectStall scans ledger records in order to determine whether accepted rounds have
+// failed to improve total passed scenarios for at least window rounds, and collects
+// deduplicated non-empty child hypotheses attempted on activeParentID.
+func DetectStall(records []CandidateRecord, activeParentID string, window int) StallState {
+	if window <= 0 {
+		window = DefaultStallWindow
+	}
+
+	var (
+		hasAccepted            bool
+		bestTotalPassed        int
+		roundsSinceImprovement int
+		recentHypotheses       []string
+	)
+	trimmedParent := strings.TrimSpace(activeParentID)
+	seenHypotheses := make(map[string]struct{})
+
+	for _, rec := range records {
+		if trimmedParent != "" && strings.TrimSpace(rec.ParentID) == trimmedParent {
+			if hyp := strings.TrimSpace(rec.Hypothesis); hyp != "" {
+				if _, seen := seenHypotheses[hyp]; !seen {
+					seenHypotheses[hyp] = struct{}{}
+					recentHypotheses = append(recentHypotheses, hyp)
+				}
+			}
+		}
+
+		if !rec.Accepted {
+			continue
+		}
+		totalPassed, _, _ := summarizeCandidateScores(rec.EngineScores)
+		if !hasAccepted || totalPassed > bestTotalPassed {
+			bestTotalPassed = totalPassed
+			roundsSinceImprovement = 0
+			hasAccepted = true
+		} else {
+			roundsSinceImprovement++
+		}
+	}
+
+	if !hasAccepted {
+		return StallState{
+			RecentChildHypotheses: recentHypotheses,
+		}
+	}
+
+	return StallState{
+		Stalled:                roundsSinceImprovement >= window,
+		RoundsSinceImprovement: roundsSinceImprovement,
+		BestTotalPassed:        bestTotalPassed,
+		RecentChildHypotheses:  recentHypotheses,
+	}
+}
 
 const (
 	defaultRepoURL      = "https://github.com/azylman/aerial.git"
@@ -90,14 +158,8 @@ type proposalMeta struct {
 
 // Propose generates, validates, commits, and pushes a candidate skill branch.
 func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out ProposalOutput, err error) {
-	if !isValidSkillName(input.SkillName) {
-		return ProposalOutput{}, fmt.Errorf("invalid skill name %q", input.SkillName)
-	}
-	if p.git == nil {
-		return ProposalOutput{}, errors.New("git runner is required")
-	}
-	if p.agent == nil {
-		return ProposalOutput{}, errors.New("agent runner is required")
+	if err = p.validateProposePrereqs(input); err != nil {
+		return ProposalOutput{}, err
 	}
 
 	cfg := p.resolvedConfig()
@@ -177,6 +239,11 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		return ProposalOutput{}, fmt.Errorf("commit candidate changes: %w", err)
 	}
 
+	skillBytes, err := measureSkillDirBytes(filepath.Join(scratchDir, allowedPrefix))
+	if err != nil {
+		return ProposalOutput{}, fmt.Errorf("measure skill directory bytes: %w", err)
+	}
+
 	if _, err = p.git.Run(ctx, scratchDir, authEnv, "push", "origin", branch); err != nil {
 		return ProposalOutput{}, fmt.Errorf("push candidate branch %s: %w", branch, err)
 	}
@@ -189,7 +256,46 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 		GitRef:         branch,
 		Diff:           diffText,
 		DiffSummary:    strings.TrimSpace(meta.DiffSummary),
+		SkillBytes:     skillBytes,
 	}, nil
+}
+
+func measureSkillDirBytes(dir string) (int, error) {
+	var total int
+	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			if errors.Is(walkErr, os.ErrNotExist) {
+				return nil
+			}
+			return walkErr
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		total += int(info.Size())
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+func (p *AgentProposer) validateProposePrereqs(input ProposalInput) error {
+	if !isValidSkillName(input.SkillName) {
+		return fmt.Errorf("invalid skill name %q", input.SkillName)
+	}
+	if p.git == nil {
+		return errors.New("git runner is required")
+	}
+	if p.agent == nil {
+		return errors.New("agent runner is required")
+	}
+	return nil
 }
 
 func coalesceTrimmed(primary, fallback string) string {
@@ -358,10 +464,26 @@ func isBetterFrontierParent(a, b CandidateRecord) bool {
 	if aSkill != bSkill {
 		return aSkill > bSkill
 	}
+	if a.SkillBytes > 0 && b.SkillBytes > 0 && a.SkillBytes != b.SkillBytes {
+		return a.SkillBytes < b.SkillBytes
+	}
+	aTokens := sumCandidateTokens(a.EngineScores)
+	bTokens := sumCandidateTokens(b.EngineScores)
+	if aTokens > 0 && bTokens > 0 && aTokens != bTokens {
+		return aTokens < bTokens
+	}
 	if !a.CreatedAt.Equal(b.CreatedAt) {
 		return a.CreatedAt.After(b.CreatedAt)
 	}
 	return a.ID < b.ID
+}
+
+func sumCandidateTokens(scores map[string]EngineScore) int64 {
+	var total int64
+	for _, sc := range scores {
+		total += sc.InputTokens + sc.OutputTokens
+	}
+	return total
 }
 
 func summarizeCandidateScores(scores map[string]EngineScore) (passed, replayCount, skillCount int) {
@@ -415,8 +537,14 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	fmt.Fprintf(&b, "- Write general, reusable engineering guidance that addresses the root cause of failures.\n")
 	fmt.Fprintf(&b, "- Write a JSON metadata file `%s` in the repository root with fields: `hypothesis` (required string), `target_failures` (string array), `diff_summary` (string), and optional `parent_id` (string).\n\n", metaFilename)
 
+	var parentBytes int
 	if parent, ok := resolvePromptParent(input); ok {
+		parentBytes = parent.SkillBytes
 		writePromptActiveParent(&b, parent)
+	}
+
+	if input.Stall.Stalled {
+		writePromptStallRedirection(&b, input.Stall)
 	}
 
 	fmt.Fprintf(&b, "## Baseline Summary\n")
@@ -430,7 +558,7 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	if len(input.Ledger) > 0 {
 		fmt.Fprintf(&b, "## Prior Ledger History\n")
 		for _, rec := range input.Ledger {
-			writePromptLedgerRecord(&b, rec)
+			writePromptLedgerRecord(&b, rec, parentBytes)
 		}
 		fmt.Fprintf(&b, "\n")
 	}
@@ -438,11 +566,29 @@ func BuildProposalPrompt(input ProposalInput, metaFilename string) string {
 	return b.String()
 }
 
+func writePromptStallRedirection(b *strings.Builder, stall StallState) {
+	fmt.Fprintf(b, "## Stalled-Run Redirection\n")
+	fmt.Fprintf(b, "Progress has stalled for %d consecutive accepted rounds without improving on the best total passed count (%d).\n",
+		stall.RoundsSinceImprovement, stall.BestTotalPassed)
+	fmt.Fprintf(b, "- Do NOT repeat or rephrase any of the recently attempted child hypotheses below.\n")
+	fmt.Fprintf(b, "- Instead, either target a completely untouched failure class OR run a Prune & Simplify pass deleting redundant, noisy, or conflicting rules to reduce skill size while preserving passing behavior.\n")
+	if len(stall.RecentChildHypotheses) > 0 {
+		fmt.Fprintf(b, "- Recently attempted child hypotheses (forbidden to repeat/rephrase):\n")
+		for _, hyp := range stall.RecentChildHypotheses {
+			fmt.Fprintf(b, "  - %s\n", hyp)
+		}
+	}
+	fmt.Fprintf(b, "\n")
+}
+
 func writePromptActiveParent(b *strings.Builder, parent CandidateRecord) {
 	fmt.Fprintf(b, "## Active Parent Candidate\n")
 	fmt.Fprintf(b, "The working tree is already checked out at parent branch `%s`. Build incrementally on its existing skill files and target its remaining failures.\n", strings.TrimSpace(parent.GitRef))
 	fmt.Fprintf(b, "- Parent ID: `%s`\n", parent.ID)
 	fmt.Fprintf(b, "- GitRef: `%s`\n", strings.TrimSpace(parent.GitRef))
+	if parent.SkillBytes > 0 {
+		fmt.Fprintf(b, "- Skill Size: %d bytes\n", parent.SkillBytes)
+	}
 	if diffSummary := strings.TrimSpace(parent.DiffSummary); diffSummary != "" {
 		fmt.Fprintf(b, "- Diff Summary: %s\n", diffSummary)
 	}
@@ -462,7 +608,7 @@ func writePromptActiveParent(b *strings.Builder, parent CandidateRecord) {
 	fmt.Fprintf(b, "\n")
 }
 
-func writePromptLedgerRecord(b *strings.Builder, rec CandidateRecord) {
+func writePromptLedgerRecord(b *strings.Builder, rec CandidateRecord, parentBytes int) {
 	status := "accepted"
 	if !rec.Accepted {
 		status = "rejected: " + rec.RejectionReason
@@ -474,6 +620,13 @@ func writePromptLedgerRecord(b *strings.Builder, rec CandidateRecord) {
 			total += sc.TotalScenarios
 		}
 		status = fmt.Sprintf("%s, %d/%d passed", status, passed, total)
+	}
+	if rec.SkillBytes > 0 {
+		if parentBytes > 0 {
+			status = fmt.Sprintf("%s, %d bytes (%+d vs parent)", status, rec.SkillBytes, rec.SkillBytes-parentBytes)
+		} else {
+			status = fmt.Sprintf("%s, %d bytes", status, rec.SkillBytes)
+		}
 	}
 	if diffSummary := strings.TrimSpace(rec.DiffSummary); diffSummary != "" {
 		fmt.Fprintf(b, "- %s (%s): %s [diff: %s]\n", rec.ID, status, rec.Hypothesis, diffSummary)

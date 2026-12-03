@@ -21,6 +21,7 @@ type CandidateRecord struct {
 	Hypothesis      string                 `json:"hypothesis"`
 	TargetFailures  []string               `json:"target_failures,omitempty"`
 	DiffSummary     string                 `json:"diff_summary,omitempty"`
+	SkillBytes      int                    `json:"skill_bytes,omitempty"`
 	EngineScores    map[string]EngineScore `json:"engine_scores"`
 	Accepted        bool                   `json:"accepted"`
 	RejectionReason string                 `json:"rejection_reason,omitempty"`
