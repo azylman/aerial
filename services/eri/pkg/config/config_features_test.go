@@ -294,7 +294,7 @@ func TestTargetMcpConfig(t *testing.T) {
 
 	_, ok := cloned.McpServers.Common["new"]
 	require.False(t, ok, "target mcp clone isolation failed")
-	require.NotEqual(t, 'X', cloned.McpServers.Common["srv1"][0], "target mcp clone isolation failed")
+	require.NotEqual(t, byte('X'), cloned.McpServers.Common["srv1"][0], "target mcp clone isolation failed")
 	require.Len(t, cloned.McpServers.Discord, 1, "target mcp clone isolation failed")
 	require.Nil(t, cloneConfigData(&ConfigData{}).McpServers.Ephemeral, "target mcp clone isolation failed")
 }
