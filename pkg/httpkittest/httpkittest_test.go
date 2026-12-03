@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/hermetictest"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/httpkittest"
@@ -38,15 +40,10 @@ func TestStubCoverageWriters(t *testing.T) {
 		origMeta, origCounters := reflect.ValueOf(httpkit.WriteMetaDirFn).Pointer(), reflect.ValueOf(httpkit.WriteCountersDirFn).Pointer()
 		t.Run(tc.name, func(t *testing.T) {
 			httpkittest.StubCoverageWriters(t, tc.metaErr, tc.countersErr)
-			if got := errText(httpkit.WriteMetaDirFn("/nonexistent")); got != tc.wantMeta {
-				t.Fatalf("WriteMetaDirFn err = %q, want %q", got, tc.wantMeta)
-			}
-			if got := errText(httpkit.WriteCountersDirFn("/nonexistent")); got != tc.wantCounters {
-				t.Fatalf("WriteCountersDirFn err = %q, want %q", got, tc.wantCounters)
-			}
+			require.Equal(t, tc.wantMeta, errText(httpkit.WriteMetaDirFn("/nonexistent")), "WriteMetaDirFn err")
+			require.Equal(t, tc.wantCounters, errText(httpkit.WriteCountersDirFn("/nonexistent")), "WriteCountersDirFn err")
 		})
-		if reflect.ValueOf(httpkit.WriteMetaDirFn).Pointer() != origMeta || reflect.ValueOf(httpkit.WriteCountersDirFn).Pointer() != origCounters {
-			t.Fatal("cleanup did not restore the original coverage writers")
-		}
+		require.Equal(t, origMeta, reflect.ValueOf(httpkit.WriteMetaDirFn).Pointer(), "cleanup did not restore the original meta coverage writer")
+		require.Equal(t, origCounters, reflect.ValueOf(httpkit.WriteCountersDirFn).Pointer(), "cleanup did not restore the original counters coverage writer")
 	}
 }

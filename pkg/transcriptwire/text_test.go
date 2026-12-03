@@ -1,6 +1,10 @@
 package transcriptwire
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestSanitizeText(t *testing.T) {
 	t.Parallel()
@@ -19,9 +23,7 @@ func TestSanitizeText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SanitizeText(tc.in); got != tc.want {
-				t.Errorf("SanitizeText(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, SanitizeText(tc.in), "SanitizeText(%q)", tc.in)
 		})
 	}
 }

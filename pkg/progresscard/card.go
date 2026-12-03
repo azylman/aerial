@@ -8,7 +8,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.progresscard"
 
 // Shared Discord Components V2 Catppuccin Mocha accent palette and per-message limits.
 const (
@@ -80,7 +83,7 @@ func (s *Stage) UnmarshalJSON(data []byte) error {
 	case BadgeFailed:
 		*s = StageFailed
 	default:
-		return fmt.Errorf("unknown progresscard stage %q", raw)
+		return oops.In(errDomain).Errorf("unknown progresscard stage %q", raw)
 	}
 	return nil
 }

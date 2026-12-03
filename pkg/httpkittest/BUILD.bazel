@@ -16,5 +16,6 @@ go_test(
         ":httpkittest",
         "//pkg/hermetictest",
         "//pkg/httpkit",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

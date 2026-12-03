@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
@@ -187,9 +189,7 @@ func mustJSON(v any) string {
 func Config(t testing.TB, rt *RoundTripper) k8sauth.Config {
 	t.Helper()
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("host-sa-token"), 0o600); err != nil {
-		t.Fatalf("write service-account token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("host-sa-token"), 0o600), "write service-account token")
 	return k8sauth.Config{
 		Enabled:      true,
 		TokenPath:    tokenFile,

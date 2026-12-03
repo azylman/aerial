@@ -2,7 +2,6 @@ package client
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +10,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type partsArgs struct {
@@ -67,11 +68,10 @@ func closedEndpoint() string {
 func primeClientSession(t *testing.T, c *Client, tool string) {
 	t.Helper()
 	_, err := c.CallTool(context.Background(), tool, map[string]any{"parts": []string{"first"}})
-	if tool == "missing" && err == nil {
-		t.Fatalf("expected missing prime tool to fail")
-	}
-	if tool != "missing" && err != nil {
-		t.Fatalf("unexpected prime tool error: %v", err)
+	if tool == "missing" {
+		require.Error(t, err, "expected missing prime tool to fail")
+	} else {
+		require.NoError(t, err, "unexpected prime tool error")
 	}
 }
 
@@ -117,22 +117,17 @@ func TestClientCallTool(t *testing.T) {
 			}
 			got, err := c.CallTool(ctx, tc.tool, tc.args)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("CallTool() err = %v, want containing %q", err, tc.wantErr)
-				}
-			} else if err != nil || got != tc.wantText {
-				t.Fatalf("CallTool() = (%q, %v), want %q", got, err, tc.wantText)
+				require.ErrorContains(t, err, tc.wantErr, "CallTool()")
+			} else {
+				require.NoError(t, err, "CallTool()")
+				require.Equal(t, tc.wantText, got, "CallTool()")
 			}
-			if n := srv.inits.Load(); n != tc.wantInits {
-				t.Errorf("initialize count = %d, want %d", n, tc.wantInits)
-			}
+			assert.Equal(t, tc.wantInits, srv.inits.Load(), "initialize count")
 			sessions := 0
 			for range srv.srv.Sessions() {
 				sessions++
 			}
-			if sessions != tc.wantSessions {
-				t.Errorf("live server sessions = %d, want %d", sessions, tc.wantSessions)
-			}
+			assert.Equal(t, tc.wantSessions, sessions, "live server sessions")
 		})
 	}
 }
@@ -155,22 +150,15 @@ func TestClientClose(t *testing.T) {
 			t.Cleanup(func() { _ = c.Close() })
 			ctx := context.Background()
 			if tc.callFirst {
-				if _, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"x"}}); err != nil {
-					t.Fatalf("CallTool() err = %v", err)
-				}
+				_, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"x"}})
+				require.NoError(t, err, "CallTool()")
 			}
-			if err := c.Close(); err != nil {
-				t.Fatalf("Close() err = %v", err)
-			}
-			if err := c.Close(); err != nil {
-				t.Fatalf("second Close() err = %v", err)
-			}
-			if got, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"y"}}); err != nil || got != "y" {
-				t.Fatalf("CallTool() after Close = (%q, %v), want y", got, err)
-			}
-			if n := srv.inits.Load(); n != tc.wantInitsAfterNext {
-				t.Errorf("initialize count = %d, want %d", n, tc.wantInitsAfterNext)
-			}
+			require.NoError(t, c.Close(), "Close()")
+			require.NoError(t, c.Close(), "second Close()")
+			got, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"y"}})
+			require.NoError(t, err, "CallTool() after Close")
+			require.Equal(t, "y", got, "CallTool() after Close")
+			assert.Equal(t, tc.wantInitsAfterNext, srv.inits.Load(), "initialize count")
 		})
 	}
 }
@@ -178,21 +166,13 @@ func TestClientClose(t *testing.T) {
 func assertToolsResult(t *testing.T, got []*mcp.Tool, err error, wantTools []string, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("ListTools() err = %v, want containing %q", err, wantErr)
-		}
+		require.ErrorContains(t, err, wantErr, "ListTools()")
 		return
 	}
-	if err != nil {
-		t.Fatalf("ListTools() err = %v", err)
-	}
-	if len(got) != len(wantTools) {
-		t.Fatalf("ListTools() len = %d, want %d", len(got), len(wantTools))
-	}
+	require.NoError(t, err, "ListTools()")
+	require.Len(t, got, len(wantTools), "ListTools()")
 	for i, want := range wantTools {
-		if got[i].Name != want {
-			t.Errorf("tools[%d].Name = %q, want %q", i, got[i].Name, want)
-		}
+		assert.Equal(t, want, got[i].Name, "tools[%d].Name", i)
 	}
 }
 
@@ -224,18 +204,15 @@ func TestClientListTools(t *testing.T) {
 			t.Cleanup(func() { _ = c.Close() })
 			ctx := context.Background()
 			if tc.prime {
-				if _, err := c.ListTools(ctx); err != nil {
-					t.Fatalf("prime ListTools() err = %v", err)
-				}
+				_, err := c.ListTools(ctx)
+				require.NoError(t, err, "prime ListTools()")
 			}
 			if tc.forget {
 				srv.forgetSessions()
 			}
 			got, err := c.ListTools(ctx)
 			assertToolsResult(t, got, err, tc.wantTools, tc.wantErr)
-			if n := srv.inits.Load(); n != tc.wantInits {
-				t.Errorf("initialize count = %d, want %d", n, tc.wantInits)
-			}
+			assert.Equal(t, tc.wantInits, srv.inits.Load(), "initialize count")
 		})
 	}
 }
@@ -264,23 +241,17 @@ func TestClientWithHeaders(t *testing.T) {
 	c := NewClient(ts.URL, "test-client", baseClient, WithHeaders(headers))
 	t.Cleanup(func() { _ = c.Close() })
 
-	if baseClient.Transport != origTransport {
-		t.Fatalf("caller http.Client.Transport was mutated")
-	}
+	require.Same(t, origTransport, baseClient.Transport, "caller http.Client.Transport was mutated")
 
 	got, err := c.CallTool(context.Background(), "ping", map[string]any{"parts": []string{"x"}})
-	if err != nil || got != "pong" {
-		t.Fatalf("CallTool() = (%q, %v), want pong", got, err)
-	}
-	if v, _ := gotAuth.Load().(string); v != "Bearer secret" {
-		t.Errorf("Authorization = %q, want %q", v, "Bearer secret")
-	}
-	if v, _ := gotCustom.Load().(string); v != "val" {
-		t.Errorf("X-Custom = %q, want %q", v, "val")
-	}
-	if ct, _ := gotContentType.Load().(string); ct == "text/plain" {
-		t.Errorf("Content-Type was overwritten to %q", ct)
-	}
+	require.NoError(t, err, "CallTool()")
+	require.Equal(t, "pong", got, "CallTool()")
+	auth, _ := gotAuth.Load().(string)
+	assert.Equal(t, "Bearer secret", auth, "Authorization")
+	custom, _ := gotCustom.Load().(string)
+	assert.Equal(t, "val", custom, "X-Custom")
+	ct, _ := gotContentType.Load().(string)
+	assert.NotEqual(t, "text/plain", ct, "Content-Type was overwritten")
 }
 
 func TestClientWithHeaders_CrossHostRedirectStripsHeaders(t *testing.T) {
@@ -304,21 +275,15 @@ func TestClientWithHeaders_CrossHostRedirectStripsHeaders(t *testing.T) {
 		"X-Custom":      "only-origin",
 	}))
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, origin.URL, http.NoBody)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	require.NoError(t, err, "NewRequest")
 	resp, err := c.httpClient.Do(req)
-	if err != nil {
-		t.Fatalf("Do() err = %v", err)
-	}
+	require.NoError(t, err, "Do()")
 	_ = resp.Body.Close()
 
-	if got, _ := targetAuth.Load().(string); got != "" {
-		t.Errorf("redirect target received Authorization = %q, want empty", got)
-	}
-	if got, _ := targetCustom.Load().(string); got != "" {
-		t.Errorf("redirect target received X-Custom = %q, want empty", got)
-	}
+	auth, _ := targetAuth.Load().(string)
+	assert.Empty(t, auth, "redirect target received Authorization")
+	custom, _ := targetCustom.Load().(string)
+	assert.Empty(t, custom, "redirect target received X-Custom")
 }
 
 func TestClientCallTool_DeadlineKeepsSessionAndReturnsPromptly(t *testing.T) {
@@ -363,30 +328,24 @@ func TestClientCallTool_DeadlineKeepsSessionAndReturnsPromptly(t *testing.T) {
 	t.Cleanup(func() { close(unblock) })
 
 	// Prime the session with a fast call.
-	if got, err := c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}}); err != nil || got != "fast-ok" {
-		t.Fatalf("prime CallTool() = (%q, %v), want fast-ok", got, err)
-	}
+	got, err := c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}})
+	require.NoError(t, err, "prime CallTool()")
+	require.Equal(t, "fast-ok", got, "prime CallTool()")
 
 	// Slow call with a short deadline must return promptly without waiting on DELETE.
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	_, err := c.CallTool(ctx, "stall", map[string]any{"parts": []string{"slow"}})
+	_, err = c.CallTool(ctx, "stall", map[string]any{"parts": []string{"slow"}})
 	elapsed := time.Since(start)
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("slow CallTool() err = %v, want DeadlineExceeded", err)
-	}
-	if elapsed > time.Second {
-		t.Fatalf("slow CallTool() took %v, expected prompt return near 50ms deadline", elapsed)
-	}
+	require.ErrorIs(t, err, context.DeadlineExceeded, "slow CallTool()")
+	require.LessOrEqual(t, elapsed, time.Second, "slow CallTool() expected prompt return near 50ms deadline")
 
 	// Session must still be cached and reusable without re-initializing.
-	if got, err := c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}}); err != nil || got != "fast-ok" {
-		t.Fatalf("follow-up CallTool() = (%q, %v), want fast-ok", got, err)
-	}
-	if n := inits.Load(); n != 1 {
-		t.Errorf("initialize count = %d, want 1 (session kept after caller timeout)", n)
-	}
+	got, err = c.CallTool(context.Background(), "stall", map[string]any{"parts": []string{"fast"}})
+	require.NoError(t, err, "follow-up CallTool()")
+	require.Equal(t, "fast-ok", got, "follow-up CallTool()")
+	assert.Equal(t, int32(1), inits.Load(), "initialize count (session kept after caller timeout)")
 }
 
 func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
@@ -458,23 +417,19 @@ func TestClient_StaleSessionJSONRPCErrorBodyReconnects(t *testing.T) {
 			ctx := context.Background()
 
 			// Prime the session.
-			if _, err := c.ListTools(ctx); err != nil {
-				t.Fatalf("prime ListTools() err = %v", err)
-			}
+			_, err := c.ListTools(ctx)
+			require.NoError(t, err, "prime ListTools()")
 			rejectOnce.Store(true)
 
 			if tc.op == "call" {
 				got, err := c.CallTool(ctx, "echo", map[string]any{"parts": []string{"recovered"}})
-				if err != nil || got != "recovered" {
-					t.Fatalf("CallTool() = (%q, %v), want recovered", got, err)
-				}
+				require.NoError(t, err, "CallTool()")
+				require.Equal(t, "recovered", got, "CallTool()")
 			} else {
 				tools, err := c.ListTools(ctx)
 				assertToolsResult(t, tools, err, []string{"echo"}, "")
 			}
-			if n := inits.Load(); n != 2 {
-				t.Errorf("initialize count = %d, want 2", n)
-			}
+			assert.Equal(t, int32(2), inits.Load(), "initialize count")
 		})
 	}
 }

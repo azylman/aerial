@@ -8,6 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSanitizeString_Tokens_TableDriven(t *testing.T) {
@@ -127,9 +130,7 @@ func TestSanitizeString_Tokens_TableDriven(t *testing.T) {
 			RegisterSensitiveTokens(tc.tokens...)
 
 			got := SanitizeString(tc.input)
-			if got != tc.expected {
-				t.Errorf("SanitizeString(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "SanitizeString(%q)", tc.input)
 		})
 	}
 }
@@ -152,9 +153,7 @@ func TestSanitizeMentions_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := SanitizeMentions(tc.input)
-			if got != tc.expected {
-				t.Errorf("SanitizeMentions(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "SanitizeMentions(%q)", tc.input)
 		})
 	}
 }
@@ -176,9 +175,7 @@ func TestNormalizeWhitespace_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := NormalizeWhitespace(tc.input)
-			if got != tc.expected {
-				t.Errorf("NormalizeWhitespace(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "NormalizeWhitespace(%q)", tc.input)
 		})
 	}
 }
@@ -202,9 +199,7 @@ func TestSanitizePromptTags_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := SanitizePromptTags(tc.input)
-			if got != tc.expected {
-				t.Errorf("SanitizePromptTags(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "SanitizePromptTags(%q)", tc.input)
 		})
 	}
 }
@@ -227,9 +222,7 @@ func TestSanitizeAuthor_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := SanitizeAuthor(tc.input)
-			if got != tc.expected {
-				t.Errorf("SanitizeAuthor(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "SanitizeAuthor(%q)", tc.input)
 		})
 	}
 }
@@ -255,9 +248,7 @@ func TestMaskTokenSample_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := MaskTokenSample(tc.input)
-			if got != tc.expected {
-				t.Errorf("MaskTokenSample(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "MaskTokenSample(%q)", tc.input)
 		})
 	}
 }
@@ -296,9 +287,7 @@ func TestMatchSensitiveTokens_TableDriven(t *testing.T) {
 
 			RegisterSensitiveTokens(tc.tokens...)
 			got := MatchSensitiveTokens(tc.input)
-			if !slices.Equal(got, tc.expected) {
-				t.Errorf("MatchSensitiveTokens(%q) = %v, want %v", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "MatchSensitiveTokens(%q)", tc.input)
 		})
 	}
 }
@@ -334,9 +323,7 @@ func TestRegisterSensitiveTokens_TableDriven(t *testing.T) {
 			defer ResetSensitiveTokensForTest()
 
 			RegisterSensitiveTokens(tc.tokens...)
-			if got := SanitizeString(tc.input); got != tc.want {
-				t.Errorf("SanitizeString(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, SanitizeString(tc.input), "SanitizeString(%q)", tc.input)
 		})
 	}
 }
@@ -375,9 +362,7 @@ func TestReplaceSensitiveTokens_TableDriven(t *testing.T) {
 
 			RegisterSensitiveTokens(tc.initialTokens...)
 			ReplaceSensitiveTokens(tc.replacedTokens...)
-			if got := SanitizeString(tc.input); got != tc.want {
-				t.Errorf("SanitizeString(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, SanitizeString(tc.input), "SanitizeString(%q)", tc.input)
 		})
 	}
 }
@@ -385,38 +370,20 @@ func TestReplaceSensitiveTokens_TableDriven(t *testing.T) {
 func TestRegisterSharedSecrets_TableDriven(t *testing.T) {
 	tempDir := t.TempDir()
 	secretsDir := filepath.Join(tempDir, "shared_secrets")
-	if err := os.MkdirAll(secretsDir, 0o755); err != nil {
-		t.Fatalf("failed to create secrets dir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secretsDir, "SECRET_KEY"), []byte("shared_secret_key_val_7890"), 0o600); err != nil {
-		t.Fatalf("write SECRET_KEY: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secretsDir, "EMPTY_KEY"), []byte("   "), 0o600); err != nil {
-		t.Fatalf("write EMPTY_KEY: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secretsDir, ".hidden"), []byte("ignore_me"), 0o600); err != nil {
-		t.Fatalf("write .hidden: %v", err)
-	}
-	if err := os.MkdirAll(filepath.Join(secretsDir, "subdir"), 0o755); err != nil {
-		t.Fatalf("mkdir subdir: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(secretsDir, 0o755), "failed to create secrets dir")
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "SECRET_KEY"), []byte("shared_secret_key_val_7890"), 0o600), "write SECRET_KEY")
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "EMPTY_KEY"), []byte("   "), 0o600), "write EMPTY_KEY")
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, ".hidden"), []byte("ignore_me"), 0o600), "write .hidden")
+	require.NoError(t, os.MkdirAll(filepath.Join(secretsDir, "subdir"), 0o755), "mkdir subdir")
 	oauthDir := filepath.Join(tempDir, "oauth_secrets")
-	if err := os.MkdirAll(oauthDir, 0o755); err != nil {
-		t.Fatalf("mkdir oauthDir: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(oauthDir, "OAUTH_JSON"),
-		[]byte(`{"refresh_token":"shared_refresh_tok_4321","token_uri":"https://oauth.example.test/tok"}`), 0o600); err != nil {
-		t.Fatalf("write OAUTH_JSON: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(oauthDir, 0o755), "mkdir oauthDir")
+	require.NoError(t, os.WriteFile(filepath.Join(oauthDir, "OAUTH_JSON"),
+		[]byte(`{"refresh_token":"shared_refresh_tok_4321","token_uri":"https://oauth.example.test/tok"}`), 0o600), "write OAUTH_JSON")
 
 	jsonFilePath := filepath.Join(tempDir, "shared_secrets.json")
-	if err := os.WriteFile(jsonFilePath, []byte(`{"JSON_SECRET":"json_secret_key_val_1234"}`), 0o600); err != nil {
-		t.Fatalf("write jsonFilePath: %v", err)
-	}
+	require.NoError(t, os.WriteFile(jsonFilePath, []byte(`{"JSON_SECRET":"json_secret_key_val_1234"}`), 0o600), "write jsonFilePath")
 	invalidJSON := filepath.Join(tempDir, "invalid.json")
-	if err := os.WriteFile(invalidJSON, []byte(`{invalid`), 0o600); err != nil {
-		t.Fatalf("write invalidJSON: %v", err)
-	}
+	require.NoError(t, os.WriteFile(invalidJSON, []byte(`{invalid`), 0o600), "write invalidJSON")
 
 	tests := []struct {
 		name         string
@@ -448,14 +415,11 @@ func TestRegisterSharedSecrets_TableDriven(t *testing.T) {
 			got := SanitizeString(tc.input)
 
 			if tc.shouldRedact != "" {
-				if !strings.Contains(got, "[REDACTED]") || strings.Contains(got, tc.shouldRedact) {
-					t.Errorf("expected %q to be redacted from %q", tc.shouldRedact, got)
-				}
+				assert.Contains(t, got, "[REDACTED]", "expected %q to be redacted", tc.shouldRedact)
+				assert.NotContains(t, got, tc.shouldRedact, "expected %q to be redacted", tc.shouldRedact)
 			}
 			if tc.preserved != "" {
-				if !strings.Contains(got, tc.preserved) {
-					t.Errorf("expected %q to be preserved in %q", tc.preserved, got)
-				}
+				assert.Contains(t, got, tc.preserved, "expected %q to be preserved", tc.preserved)
 			}
 		})
 	}
@@ -546,22 +510,16 @@ func TestValuePattern_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := ValuePattern(tc.values)
-			if tc.wantExact != "" && got != tc.wantExact {
-				t.Fatalf("ValuePattern() = %q, want %q", got, tc.wantExact)
+			if tc.wantExact != "" {
+				require.Equal(t, tc.wantExact, got, "ValuePattern()")
 			}
 			re, err := regexp.Compile(got)
-			if err != nil {
-				t.Fatalf("pattern does not compile: %v", err)
-			}
+			require.NoError(t, err, "pattern does not compile")
 			for _, s := range tc.matches {
-				if !re.MatchString(s) {
-					t.Errorf("pattern should match %q", s)
-				}
+				assert.Regexp(t, re, s, "pattern should match %q", s)
 			}
 			for _, s := range tc.nonMatches {
-				if re.MatchString(s) {
-					t.Errorf("pattern should not match %q", s)
-				}
+				assert.NotRegexp(t, re, s, "pattern should not match %q", s)
 			}
 			assertValuePatternOrder(t, re, got, tc.wantOrder)
 		})
@@ -576,28 +534,20 @@ func assertValuePatternOrder(t *testing.T, re *regexp.Regexp, pattern string, wa
 	alts := strings.Split(pattern, "|")
 	seen := make(map[string]bool, len(alts))
 	for i, a := range alts {
-		if seen[a] {
-			t.Errorf("duplicate alternative %q", a)
-		}
+		assert.False(t, seen[a], "duplicate alternative %q", a)
 		seen[a] = true
-		if i > 0 && len(alts[i-1]) < len(a) {
-			t.Errorf("alternative %q (len %d) follows shorter %q", a, len(a), alts[i-1])
+		if i > 0 {
+			assert.GreaterOrEqual(t, len(alts[i-1]), len(a), "alternative %q (len %d) follows shorter %q", a, len(a), alts[i-1])
 		}
 	}
 	last := -1
 	for _, w := range wantOrder {
 		idx := slices.Index(alts, regexp.QuoteMeta(w))
-		if idx < 0 {
-			t.Fatalf("missing alternative %q in %v", w, alts)
-		}
-		if idx < last {
-			t.Errorf("alternative %q out of order in %v", w, alts)
-		}
+		require.GreaterOrEqual(t, idx, 0, "missing alternative %q in %v", w, alts)
+		assert.GreaterOrEqual(t, idx, last, "alternative %q out of order in %v", w, alts)
 		last = idx
 	}
-	if m := re.FindString("--" + wantOrder[0] + "--"); m != wantOrder[0] {
-		t.Errorf("leftmost match = %q, want longest %q", m, wantOrder[0])
-	}
+	assert.Equal(t, wantOrder[0], re.FindString("--"+wantOrder[0]+"--"), "leftmost match want longest")
 }
 
 func TestOTTLStringBody_TableDriven(t *testing.T) {
@@ -616,12 +566,10 @@ func TestOTTLStringBody_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := OTTLStringBody(tc.pattern)
-			if tc.want != "" && got != tc.want {
-				t.Fatalf("OTTLStringBody(%q) = %q, want %q", tc.pattern, got, tc.want)
+			if tc.want != "" {
+				require.Equal(t, tc.want, got, "OTTLStringBody(%q)", tc.pattern)
 			}
-			if back := unescape.Replace(got); back != tc.pattern {
-				t.Errorf("round trip = %q, want %q", back, tc.pattern)
-			}
+			assert.Equal(t, tc.pattern, unescape.Replace(got), "round trip")
 		})
 	}
 }
@@ -641,9 +589,7 @@ func TestSensitiveTokenCount_TableDriven(t *testing.T) {
 			ResetSensitiveTokensForTest()
 			defer ResetSensitiveTokensForTest()
 			ReplaceSensitiveTokens(tc.tokens...)
-			if got := SensitiveTokenCount() > 0; got != tc.wantSome {
-				t.Fatalf("SensitiveTokenCount() > 0 = %t, want %t", got, tc.wantSome)
-			}
+			require.Equal(t, tc.wantSome, SensitiveTokenCount() > 0, "SensitiveTokenCount() > 0")
 		})
 	}
 }
@@ -676,9 +622,7 @@ func TestMatchSensitiveTokensExcept_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := MatchSensitiveTokensExcept(tc.input, tc.allowed)
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("MatchSensitiveTokensExcept() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "MatchSensitiveTokensExcept()")
 		})
 	}
 }

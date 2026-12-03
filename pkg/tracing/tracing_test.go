@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/baggage"
@@ -92,17 +94,15 @@ func TestLoadConfig(t *testing.T) {
 			}
 			path := filepath.Join(t.TempDir(), file)
 			if tc.content != "" {
-				if err := os.WriteFile(path, []byte(tc.content), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(path, []byte(tc.content), 0o600))
 			}
 			got, err := LoadConfig(path)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("LoadConfig err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "LoadConfig")
+			} else {
+				require.NoError(t, err, "LoadConfig")
 			}
-			if got != tc.want {
-				t.Errorf("LoadConfig = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "LoadConfig")
 		})
 	}
 }
@@ -155,12 +155,8 @@ func TestContentAttr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ContentAttr(tc.key, tc.role, tc.text)
-			if string(got.Key) != tc.wantKey {
-				t.Errorf("key = %q, want %q", got.Key, tc.wantKey)
-			}
-			if got.Value.AsString() != tc.want {
-				t.Errorf("value = %.200q..., want %.200q...", got.Value.AsString(), tc.want)
-			}
+			assert.Equal(t, tc.wantKey, string(got.Key), "key")
+			assert.Equal(t, tc.want, got.Value.AsString(), "value")
 		})
 	}
 }
@@ -178,9 +174,7 @@ func TestConfigSampleRatio(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := (Config{SampleRatio: tc.in}).sampleRatio(); got != tc.want {
-				t.Errorf("sampleRatio = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, (Config{SampleRatio: tc.in}).sampleRatio(), "sampleRatio")
 		})
 	}
 }
@@ -244,30 +238,18 @@ func TestSetup(t *testing.T) {
 				hits = startEnvCollector(t)
 			}
 			shutdown, err := Setup(context.Background(), "eri", tc.cfg)
-			if err != nil {
-				t.Fatalf("Setup err = %v, want nil", err)
-			}
+			require.NoError(t, err, "Setup")
 			seen, seenBaggage := serveThroughGlobalMiddleware()
-			if (seen == parentTraceID) != tc.wantForwards {
-				t.Errorf("trace id in handler = %q, want forwarded=%v", seen, tc.wantForwards)
-			}
-			if seenBaggage != "aerial" {
-				t.Errorf("baggage in handler = %q, want %q", seenBaggage, "aerial")
-			}
+			assert.Equal(t, tc.wantForwards, seen == parentTraceID, "trace id in handler = %q, want forwarded", seen)
+			assert.Equal(t, "aerial", seenBaggage, "baggage in handler")
 			// Only ended when a local collector is listening, so nothing is queued for a dead endpoint.
 			_, span := Tracer().Start(context.Background(), "root")
-			if span.SpanContext().IsSampled() != tc.wantRootSampled {
-				t.Errorf("root span sampled = %v, want %v", span.SpanContext().IsSampled(), tc.wantRootSampled)
-			}
+			assert.Equal(t, tc.wantRootSampled, span.SpanContext().IsSampled(), "root span sampled")
 			if tc.envEndpointCollector {
 				span.End()
 			}
-			if err := shutdown(context.Background()); err != nil {
-				t.Errorf("shutdown: %v", err)
-			}
-			if got := hits.Load() > 0; got != tc.wantCollectorHit {
-				t.Errorf("collector hit = %v, want %v", got, tc.wantCollectorHit)
-			}
+			assert.NoError(t, shutdown(context.Background()), "shutdown")
+			assert.Equal(t, tc.wantCollectorHit, hits.Load() > 0, "collector hit")
 		})
 	}
 }
@@ -323,9 +305,7 @@ func TestEnvOverrides(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := envOverrides(func(k string) string { return tc.env[k] }); got != tc.want {
-				t.Errorf("envOverrides = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, envOverrides(func(k string) string { return tc.env[k] }), "envOverrides")
 		})
 	}
 }
@@ -391,23 +371,21 @@ func TestNewResource(t *testing.T) {
 			t.Setenv("OTEL_RESOURCE_ATTRIBUTES", tc.env["OTEL_RESOURCE_ATTRIBUTES"])
 			t.Setenv("OTEL_SERVICE_NAME", tc.env["OTEL_SERVICE_NAME"])
 			res, err := newResource(context.Background(), "haro", Config{Agent: tc.agent, Stack: tc.stack})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("newResource err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "newResource")
+			} else {
+				require.NoError(t, err, "newResource")
 			}
 			attrs := attrMap(res.Attributes())
 			for k, v := range tc.want {
-				if got, ok := attrs[k]; !ok || got != v {
-					t.Errorf("resource %s = %q (present %v), want %q", k, got, ok, v)
+				if assert.Contains(t, attrs, k, "resource %s present", k) {
+					assert.Equal(t, v, attrs[k], "resource %s", k)
 				}
 			}
 			for _, k := range tc.wantAbsent {
-				if _, ok := attrs[k]; ok {
-					t.Errorf("resource has %s, want absent", k)
-				}
+				assert.NotContains(t, attrs, k, "resource has %s, want absent", k)
 			}
-			if res.SchemaURL() != "https://opentelemetry.io/schemas/1.43.0" {
-				t.Errorf("schema URL = %q, want %q", res.SchemaURL(), "https://opentelemetry.io/schemas/1.43.0")
-			}
+			assert.Equal(t, "https://opentelemetry.io/schemas/1.43.0", res.SchemaURL(), "schema URL")
 		})
 	}
 }
@@ -416,9 +394,7 @@ func TestInit(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, body string) string {
 		p := filepath.Join(dir, name)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o600))
 		return p
 	}
 	tests := []struct {
@@ -436,16 +412,14 @@ func TestInit(t *testing.T) {
 			cfg, flush := Init(context.Background(), "haro", tc.path)
 			// Nothing is sampled-and-ended here, so the flush never reaches the dead endpoint.
 			defer flush()
-			if cfg.Enabled != tc.wantEnabled || cfg.Stack != tc.wantStack {
-				t.Errorf("Init cfg = %+v, want enabled=%v stack=%q", cfg, tc.wantEnabled, tc.wantStack)
-			}
+			assert.Equal(t, tc.wantEnabled, cfg.Enabled, "Init cfg = %+v enabled", cfg)
+			assert.Equal(t, tc.wantStack, cfg.Stack, "Init cfg = %+v stack", cfg)
 			// Left unended so nothing is ever queued for export to the dead endpoint.
-			if _, span := Tracer().Start(context.Background(), "probe"); span.SpanContext().IsValid() != tc.wantEnabled {
-				t.Errorf("Tracer span valid = %v, want %v", span.SpanContext().IsValid(), tc.wantEnabled)
+			if _, span := Tracer().Start(context.Background(), "probe"); span != nil {
+				assert.Equal(t, tc.wantEnabled, span.SpanContext().IsValid(), "Tracer span valid")
 			}
-			if got := Traceparent(otel.GetTextMapPropagator().Extract(context.Background(), propagation.MapCarrier{"traceparent": parentTraceparent})); got != parentTraceparent {
-				t.Errorf("global propagator did not round-trip traceparent: %q", got)
-			}
+			got := Traceparent(otel.GetTextMapPropagator().Extract(context.Background(), propagation.MapCarrier{"traceparent": parentTraceparent}))
+			assert.Equal(t, parentTraceparent, got, "global propagator did not round-trip traceparent")
 		})
 	}
 }
@@ -465,11 +439,9 @@ func TestContextWithTraceparent(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			sc := trace.SpanContextFromContext(ContextWithTraceparent(context.Background(), tc.traceparent))
-			if sc.TraceID().String() != tc.wantTraceID {
-				t.Errorf("trace id = %s, want %s", sc.TraceID(), tc.wantTraceID)
-			}
-			if sc.IsValid() && !sc.IsRemote() {
-				t.Error("span context should be remote")
+			assert.Equal(t, tc.wantTraceID, sc.TraceID().String(), "trace id")
+			if sc.IsValid() {
+				assert.True(t, sc.IsRemote(), "span context should be remote")
 			}
 		})
 	}
@@ -502,19 +474,15 @@ func TestClientWrappers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.in != nil && tc.got == tc.in {
-				t.Fatal("wrapper must return a copy")
-			}
-			if tc.in != nil && tc.in.Transport != base {
-				t.Error("input client transport was mutated")
+			if tc.in != nil {
+				require.NotSame(t, tc.in, tc.got, "wrapper must return a copy")
+				assert.Same(t, base, tc.in.Transport, "input client transport was mutated")
 			}
 			rt, ok := tc.got.Transport.(*transport)
-			if !ok {
-				t.Fatalf("transport = %T, want *transport", tc.got.Transport)
-			}
-			if tc.got.Timeout != tc.wantTimeout || rt.base != tc.wantBase || rt.propagate != tc.wantPropagate {
-				t.Errorf("timeout %v base %T propagate %v, want %v %T %v", tc.got.Timeout, rt.base, rt.propagate, tc.wantTimeout, tc.wantBase, tc.wantPropagate)
-			}
+			require.True(t, ok, "transport = %T, want *transport", tc.got.Transport)
+			assert.Equal(t, tc.wantTimeout, tc.got.Timeout, "timeout")
+			assert.Same(t, tc.wantBase, rt.base, "base")
+			assert.Equal(t, tc.wantPropagate, rt.propagate, "propagate")
 		})
 	}
 }
@@ -533,12 +501,8 @@ func TestTraceparent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Traceparent(tc.ctx); got != tc.want {
-				t.Errorf("Traceparent = %q, want %q", got, tc.want)
-			}
-			if got := TraceparentFromContext(tc.ctx); got != tc.want {
-				t.Errorf("TraceparentFromContext = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, Traceparent(tc.ctx), "Traceparent")
+			assert.Equal(t, tc.want, TraceparentFromContext(tc.ctx), "TraceparentFromContext")
 		})
 	}
 }
@@ -583,16 +547,11 @@ func runMiddlewareCase(t *testing.T, tc middlewareTestCase) {
 	}
 	rec := httptest.NewRecorder()
 	newMiddleware(tp, propagation.TraceContext{}, "eri", next).ServeHTTP(rec, req)
-	if rec.Code != tc.status {
-		t.Errorf("response status = %d, want %d", rec.Code, tc.status)
-	}
+	assert.Equal(t, tc.status, rec.Code, "response status")
 	if tc.wantNoSpan {
-		if n := len(sr.Ended()) + len(sr.Started()); n != 0 {
-			t.Errorf("probe recorded %d spans, want 0", n)
-		}
-		if handlerTP != "" {
-			t.Errorf("probe handler saw trace context %q, want none", handlerTP)
-		}
+		assert.Empty(t, sr.Ended(), "probe recorded ended spans")
+		assert.Empty(t, sr.Started(), "probe recorded started spans")
+		assert.Empty(t, handlerTP, "probe handler saw trace context")
 		return
 	}
 	assertMiddlewareSpan(t, tc, sr, handlerTP)
@@ -601,30 +560,20 @@ func runMiddlewareCase(t *testing.T, tc middlewareTestCase) {
 func assertMiddlewareSpan(t *testing.T, tc middlewareTestCase, sr *tracetest.SpanRecorder, handlerTP string) {
 	t.Helper()
 	spans := sr.Ended()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans, want 1", len(spans))
-	}
+	require.Len(t, spans, 1, "spans")
 	s := spans[0]
-	if s.Name() != tc.wantName || s.SpanKind() != trace.SpanKindServer {
-		t.Errorf("span = %q kind %v, want %q server", s.Name(), s.SpanKind(), tc.wantName)
-	}
-	if got := s.Parent().TraceID().String() == parentTraceID; got != tc.wantParent {
-		t.Errorf("parent trace = %s, want parented=%v", s.Parent().TraceID(), tc.wantParent)
-	}
-	if (s.Status().Code == codes.Error) != tc.wantError {
-		t.Errorf("status = %v, wantError %v", s.Status(), tc.wantError)
-	}
+	assert.Equal(t, tc.wantName, s.Name(), "span name")
+	assert.Equal(t, trace.SpanKindServer, s.SpanKind(), "span kind")
+	assert.Equal(t, tc.wantParent, s.Parent().TraceID().String() == parentTraceID, "parent trace = %s, want parented", s.Parent().TraceID())
+	assert.Equal(t, tc.wantError, s.Status().Code == codes.Error, "status = %v, wantError", s.Status())
 	attrs := attrMap(s.Attributes())
-	if attrs["http.route"] != tc.wantRoute {
-		t.Errorf("http.route = %q, want %q", attrs["http.route"], tc.wantRoute)
-	}
+	assert.Equal(t, tc.wantRoute, attrs["http.route"], "http.route")
 	for k, v := range attrs {
-		if strings.Contains(v, "?") || strings.Contains(v, "ghp_") || strings.HasPrefix(k, "url.") {
-			t.Errorf("attribute %s=%q leaks URL content", k, v)
-		}
+		leaks := strings.Contains(v, "?") || strings.Contains(v, "ghp_") || strings.HasPrefix(k, "url.")
+		assert.False(t, leaks, "attribute %s=%q leaks URL content", k, v)
 	}
-	if tc.status != http.StatusNotFound && !strings.Contains(handlerTP, s.SpanContext().SpanID().String()) {
-		t.Errorf("handler traceparent %q does not carry server span %s", handlerTP, s.SpanContext().SpanID())
+	if tc.status != http.StatusNotFound {
+		assert.Contains(t, handlerTP, s.SpanContext().SpanID().String(), "handler traceparent does not carry server span")
 	}
 }
 
@@ -688,9 +637,9 @@ func TestStatusWriter(t *testing.T) {
 	_, _ = w.Write([]byte("hi"))
 	w.WriteHeader(http.StatusTeapot) // superfluous after a write; must not change recorded status
 	w.Flush()
-	if w.status != http.StatusOK || !rec.Flushed || w.Unwrap() != rec {
-		t.Errorf("status=%d flushed=%v", w.status, rec.Flushed)
-	}
+	assert.Equal(t, http.StatusOK, w.status, "status")
+	assert.True(t, rec.Flushed, "flushed")
+	assert.Same(t, rec, w.Unwrap(), "Unwrap")
 }
 
 // hijackRecorder is a ResponseRecorder that also implements http.Hijacker, like net/http's
@@ -725,9 +674,12 @@ func TestStatusWriterHijack(t *testing.T) {
 			}
 			var hijacker http.Hijacker = w
 			_, _, err := hijacker.Hijack()
-			if (err != nil) != tc.wantErr || w.status != tc.wantStatus {
-				t.Errorf("Hijack err = %v status = %d, want err=%v status=%d", err, w.status, tc.wantErr, tc.wantStatus)
+			if tc.wantErr {
+				assert.Error(t, err, "Hijack")
+			} else {
+				assert.NoError(t, err, "Hijack")
 			}
+			assert.Equal(t, tc.wantStatus, w.status, "Hijack status")
 		})
 	}
 }
@@ -758,17 +710,13 @@ func runTransportCase(t *testing.T, tc transportTestCase) {
 	})
 	ctx := propagation.TraceContext{}.Extract(context.Background(), propagation.MapCarrier{"traceparent": parentTraceparent})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tc.url, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	client := &http.Client{Transport: newTransport(tp, propagation.TraceContext{}, base, true)}
 	resp, err := client.Do(req)
 	if err == nil {
 		_ = resp.Body.Close()
 	}
-	if req.Header.Get("Traceparent") != "" {
-		t.Error("caller's request was mutated")
-	}
+	assert.Empty(t, req.Header.Get("Traceparent"), "caller's request was mutated")
 
 	assertTransportSpan(t, tc, sr, gotTP)
 }
@@ -776,23 +724,16 @@ func runTransportCase(t *testing.T, tc transportTestCase) {
 func assertTransportSpan(t *testing.T, tc transportTestCase, sr *tracetest.SpanRecorder, gotTP string) {
 	t.Helper()
 	spans := sr.Ended()
-	if len(spans) != 1 {
-		t.Fatalf("got %d spans, want 1", len(spans))
-	}
+	require.Len(t, spans, 1, "spans")
 	s := spans[0]
-	if s.SpanKind() != trace.SpanKindClient || s.Parent().SpanID().String() != parentSpanID {
-		t.Errorf("span kind %v parent %s", s.SpanKind(), s.Parent().SpanID())
-	}
-	if want := "00-" + parentTraceID + "-" + s.SpanContext().SpanID().String() + "-01"; gotTP != want {
-		t.Errorf("injected traceparent = %q, want %q", gotTP, want)
-	}
-	if (s.Status().Code == codes.Error) != tc.wantError || s.Status().Description != tc.wantDesc {
-		t.Errorf("status = %+v, want error=%v desc=%q", s.Status(), tc.wantError, tc.wantDesc)
-	}
+	assert.Equal(t, trace.SpanKindClient, s.SpanKind(), "span kind")
+	assert.Equal(t, parentSpanID, s.Parent().SpanID().String(), "span parent")
+	assert.Equal(t, "00-"+parentTraceID+"-"+s.SpanContext().SpanID().String()+"-01", gotTP, "injected traceparent")
+	assert.Equal(t, tc.wantError, s.Status().Code == codes.Error, "status = %+v error", s.Status())
+	assert.Equal(t, tc.wantDesc, s.Status().Description, "status description")
 	full := attrMap(s.Attributes())["url.full"]
-	if strings.Count(full, "/") != 2 || strings.ContainsAny(full, "?@") {
-		t.Errorf("url.full = %q, want scheme://host only", full)
-	}
+	assert.Equal(t, 2, strings.Count(full, "/"), "url.full = %q, want scheme://host only", full)
+	assert.False(t, strings.ContainsAny(full, "?@"), "url.full = %q, want scheme://host only", full)
 }
 
 func TestTransport(t *testing.T) {
@@ -838,15 +779,13 @@ func TestTransportCloseIdleConnections(t *testing.T) {
 			base := &http.Transport{}
 			client := &http.Client{Transport: newTransport(noop.NewTracerProvider(), propagation.TraceContext{}, base, tc.propagate)}
 			resp, err := client.Get(srv.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			_ = resp.Body.Close()
 			client.CloseIdleConnections()
 			select {
 			case <-closed:
 			case <-time.After(5 * time.Second):
-				t.Fatal("idle keep-alive connection was not closed")
+				require.FailNow(t, "idle keep-alive connection was not closed")
 			}
 		})
 	}
@@ -883,24 +822,17 @@ func TestExternalTransport(t *testing.T) {
 				ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": parentTraceparent})
 			}
 			req, err := http.NewRequestWithContext(ctx, http.MethodPatch, srv.URL+tc.path, http.NoBody)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			client := &http.Client{Transport: newTransport(tp, propagation.TraceContext{}, nil, false)}
 			resp, err := client.Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			_ = resp.Body.Close()
 
 			got := <-headers
-			if got.Get("Traceparent") != "" || got.Get("Tracestate") != "" {
-				t.Errorf("outbound trace headers leaked: traceparent=%q tracestate=%q", got.Get("Traceparent"), got.Get("Tracestate"))
-			}
+			assert.Empty(t, got.Get("Traceparent"), "outbound trace headers leaked: traceparent")
+			assert.Empty(t, got.Get("Tracestate"), "outbound trace headers leaked: tracestate")
 			spans := sr.Ended()
-			if len(spans) != tc.wantSpans {
-				t.Fatalf("got %d spans, want %d", len(spans), tc.wantSpans)
-			}
+			require.Len(t, spans, tc.wantSpans, "spans")
 			for _, s := range spans {
 				assertPatchClientSpan(t, s, srv.URL, tc.wantStatus, tc.wantError)
 			}
@@ -912,16 +844,13 @@ func TestExternalTransport(t *testing.T) {
 // parentSpanID that recorded a PATCH to wantURL with the given response status.
 func assertPatchClientSpan(t *testing.T, s sdktrace.ReadOnlySpan, wantURL, wantStatus string, wantError bool) {
 	t.Helper()
-	if s.SpanKind() != trace.SpanKindClient || s.Parent().SpanID().String() != parentSpanID {
-		t.Errorf("span kind %v parent %s", s.SpanKind(), s.Parent().SpanID())
-	}
+	assert.Equal(t, trace.SpanKindClient, s.SpanKind(), "span kind")
+	assert.Equal(t, parentSpanID, s.Parent().SpanID().String(), "span parent")
 	attrs := attrMap(s.Attributes())
-	if attrs["http.response.status_code"] != wantStatus || attrs["http.request.method"] != http.MethodPatch || attrs["url.full"] != wantURL {
-		t.Errorf("attrs = %v, want status %s method PATCH url.full %s", attrs, wantStatus, wantURL)
-	}
-	if (s.Status().Code == codes.Error) != wantError {
-		t.Errorf("status = %+v, want error=%v", s.Status(), wantError)
-	}
+	assert.Equal(t, wantStatus, attrs["http.response.status_code"], "attrs = %v status", attrs)
+	assert.Equal(t, http.MethodPatch, attrs["http.request.method"], "attrs = %v method", attrs)
+	assert.Equal(t, wantURL, attrs["url.full"], "attrs = %v url.full", attrs)
+	assert.Equal(t, wantError, s.Status().Code == codes.Error, "status = %+v error", s.Status())
 }
 
 func TestMCPRequestAttrs(t *testing.T) {
@@ -954,18 +883,13 @@ func TestMCPRequestAttrs(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := attrMap(MCPRequestAttrs([]byte(tc.body)))
-			if len(got) != len(tc.want) {
-				t.Fatalf("attrs = %v, want %v", got, tc.want)
-			}
+			require.Len(t, got, len(tc.want), "attrs = %v, want %v", got, tc.want)
 			for k, v := range tc.want {
-				if got[k] != v {
-					t.Errorf("%s = %q, want %q", k, got[k], v)
-				}
+				assert.Equal(t, v, got[k], "%s", k)
 			}
 			for k, v := range got {
-				if strings.Contains(v, "secret-ns") || strings.Contains(v, "ghp_") || strings.Contains(k, "argument") {
-					t.Errorf("arguments leaked: %s=%q", k, v)
-				}
+				leaked := strings.Contains(v, "secret-ns") || strings.Contains(v, "ghp_") || strings.Contains(k, "argument")
+				assert.False(t, leaked, "arguments leaked: %s=%q", k, v)
 			}
 		})
 	}
@@ -982,9 +906,7 @@ func TestRouteFromPattern(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := routeFromPattern(tc.in); got != tc.want {
-				t.Errorf("routeFromPattern(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			assert.Equal(t, tc.want, routeFromPattern(tc.in), "routeFromPattern(%q)", tc.in)
 		})
 	}
 }
@@ -1002,9 +924,7 @@ func TestOriginOnly(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := originOnly(tc.in); got != tc.want {
-				t.Errorf("originOnly = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, originOnly(tc.in), "originOnly")
 		})
 	}
 }
@@ -1022,9 +942,7 @@ func TestTransportErrorMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := transportErrorMessage(tc.err); got != tc.want {
-				t.Errorf("transportErrorMessage = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, transportErrorMessage(tc.err), "transportErrorMessage")
 		})
 	}
 }
@@ -1032,13 +950,9 @@ func TestTransportErrorMessage(t *testing.T) {
 func TestSlogHandler(t *testing.T) {
 	t.Parallel()
 	tid, err := trace.TraceIDFromHex(parentTraceID)
-	if err != nil {
-		t.Fatalf("TraceIDFromHex: %v", err)
-	}
+	require.NoError(t, err, "TraceIDFromHex")
 	sid, err := trace.SpanIDFromHex(parentSpanID)
-	if err != nil {
-		t.Fatalf("SpanIDFromHex: %v", err)
-	}
+	require.NoError(t, err, "SpanIDFromHex")
 	spanCtx := trace.ContextWithSpanContext(context.Background(), trace.NewSpanContext(trace.SpanContextConfig{TraceID: tid, SpanID: sid, TraceFlags: trace.FlagsSampled}))
 	tests := []struct {
 		name    string
@@ -1061,14 +975,10 @@ func TestSlogHandler(t *testing.T) {
 			}
 			slog.New(h).InfoContext(tc.ctx, "msg")
 			for _, w := range tc.want {
-				if !strings.Contains(buf.String(), w) {
-					t.Errorf("log %s missing %s", buf.String(), w)
-				}
+				assert.Contains(t, buf.String(), w, "log missing %s", w)
 			}
 			for _, w := range tc.wantNot {
-				if strings.Contains(buf.String(), w) {
-					t.Errorf("log %s unexpectedly has %s", buf.String(), w)
-				}
+				assert.NotContains(t, buf.String(), w, "log unexpectedly has %s", w)
 			}
 		})
 	}
