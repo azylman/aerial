@@ -8,11 +8,16 @@ import {
   flattenHandbookPages,
   HANDBOOK_CATEGORIES,
   type HandbookCategory,
+  type HandbookDiagram,
+  type HandbookDiagramId,
   type HandbookPage,
   type HandbookSubsection,
+  type HandbookTable,
   type RelatedHandbookLink,
   resolveHandbookRoute,
 } from '../data/chapters';
+import { HandbookDiagramView } from './HandbookDiagrams';
+import { HighlightedCode, RichInlineText } from './HandbookRichText';
 
 export { filterCategories, flattenHandbookPages, HANDBOOK_CATEGORIES, resolveHandbookRoute };
 export type {
@@ -21,8 +26,11 @@ export type {
   DiataxisRelation,
   FlatHandbookPage,
   HandbookCategory,
+  HandbookDiagram,
+  HandbookDiagramId,
   HandbookPage,
   HandbookSubsection,
+  HandbookTable,
   RelatedHandbookLink,
 };
 
@@ -30,11 +38,69 @@ function isPreActionCallout(callout: ChapterCallout): boolean {
   return callout.type === 'warning' || callout.type === 'important';
 }
 
+function CalloutIcon({ type }: { readonly type: ChapterCallout['type'] }) {
+  if (type === 'tip') {
+    return (
+      <svg className="callout-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M8 1.75a4.25 4.25 0 0 0-2.25 7.85V11a1 1 0 0 0 1 1h2.5a1 1 0 0 0 1-1V9.6A4.25 4.25 0 0 0 8 1.75ZM6.5 13.75h3"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (type === 'warning') {
+    return (
+      <svg className="callout-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <path
+          d="M8 2.25 14 13.25H2L8 2.25ZM8 6.5v3.25M8 11.5h.01"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+  if (type === 'important') {
+    return (
+      <svg className="callout-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+        <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
+        <path
+          d="M8 5v3.5M8 11h.01"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+  return (
+    <svg className="callout-icon" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <circle cx="8" cy="8" r="6" stroke="currentColor" strokeWidth="1.4" />
+      <path
+        d="M8 7.25v3.5M8 5h.01"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
 function renderCallout(sectionId: string, callout: ChapterCallout) {
   return (
     <div className={`handbook-callout callout-${callout.type}`} data-testid={`callout-${sectionId}`}>
-      <div className="callout-title">{callout.title}</div>
-      <div className="callout-text">{callout.text}</div>
+      <div className="callout-title">
+        <CalloutIcon type={callout.type} />
+        <span>{callout.title}</span>
+      </div>
+      <div className="callout-text">
+        <RichInlineText text={callout.text} />
+      </div>
     </div>
   );
 }
@@ -53,6 +119,7 @@ export function HandbookView({
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyFailedKey, setCopyFailedKey] = useState<string | null>(null);
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevRouteKeyRef = useRef<string>(`${categoryId ?? ''}/${pageId ?? ''}`);
 
@@ -111,6 +178,7 @@ export function HandbookView({
       return;
     }
     event.preventDefault();
+    setActiveSectionId(sectionId);
     const target = document.getElementById(`section-${sectionId}`);
     if (target && typeof target.scrollIntoView === 'function') {
       target.scrollIntoView({ behavior: 'smooth' });
@@ -145,9 +213,33 @@ export function HandbookView({
     displayPage.sections.length > 1 ||
     (displayPage.sections.length === 1 && displayPage.sections[0]!.title !== displayPage.title);
 
+  const sectionIdsKey = displayPage.sections.map((s) => s.id).join('|');
+  useEffect(() => {
+    setActiveSectionId(displayPage.sections[0]?.id ?? null);
+    if (!showToc || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries.find((entry) => entry.isIntersecting);
+        if (visible?.target.id.startsWith('section-')) {
+          setActiveSectionId(visible.target.id.slice('section-'.length));
+        }
+      },
+      { rootMargin: '-80px 0px -65% 0px', threshold: 0 }
+    );
+    for (const sec of displayPage.sections) {
+      const el = document.getElementById(`section-${sec.id}`);
+      if (el) observer.observe(el);
+    }
+    return () => observer.disconnect();
+  }, [displayCategory.id, displayPage.id, sectionIdsKey, showToc]);
+
+  const currentActiveSection = activeSectionId ?? displayPage.sections[0]?.id ?? null;
+
   return (
     <section className="handbook-view" data-testid="handbook-view">
-      <div className="handbook-container">
+      <div className={`handbook-container ${showToc ? 'has-toc-rail' : ''}`}>
         {/* Sticky 2-Level Sidebar Navigation */}
         <aside className="handbook-sidebar" aria-label="Handbook navigation">
           <div className="handbook-sidebar-title">Deep-Dive Handbook</div>
@@ -231,9 +323,11 @@ export function HandbookView({
           </div>
           <h1 className="chapter-heading">{displayPage.title}</h1>
           <div className="chapter-body">
-            <p className="chapter-summary">{displayPage.summary}</p>
+            <p className="chapter-summary">
+              <RichInlineText text={displayPage.summary} />
+            </p>
 
-            {/* Optional Section Table of Contents */}
+            {/* Optional Inline Section Table of Contents (shown below 1280px) */}
             {showToc && (
               <nav className="section-toc" aria-label="Section table of contents">
                 <div className="section-toc-title">On This Page</div>
@@ -242,7 +336,7 @@ export function HandbookView({
                     <li key={sec.id}>
                       <a
                         href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
-                        className="section-toc-link"
+                        className={`section-toc-link ${currentActiveSection === sec.id ? 'active' : ''}`}
                         onClick={(e) => handleTocClick(e, sec.id)}
                       >
                         {sec.title}
@@ -267,10 +361,18 @@ export function HandbookView({
                     {sec.title}
                   </h2>
 
-                  {sec.lead && <p className="section-lead">{sec.lead}</p>}
+                  {sec.lead && (
+                    <p className="section-lead">
+                      <RichInlineText text={sec.lead} />
+                    </p>
+                  )}
+
+                  {sec.diagram && <HandbookDiagramView diagram={sec.diagram} />}
 
                   {sec.paragraphs.map((p, idx) => (
-                    <p key={idx}>{p}</p>
+                    <p key={idx}>
+                      <RichInlineText text={p} />
+                    </p>
                   ))}
 
                   {sec.callout &&
@@ -280,7 +382,9 @@ export function HandbookView({
                   {sec.steps && sec.steps.length > 0 && (
                     <ol className="section-steps">
                       {sec.steps.map((step, idx) => (
-                        <li key={idx}>{step}</li>
+                        <li key={idx}>
+                          <RichInlineText text={step} />
+                        </li>
                       ))}
                     </ol>
                   )}
@@ -288,10 +392,50 @@ export function HandbookView({
                   {sec.bullets && sec.bullets.length > 0 && (
                     <ul className="section-bullets">
                       {sec.bullets.map((bullet, idx) => (
-                        <li key={idx}>{bullet}</li>
+                        <li key={idx}>
+                          <RichInlineText text={bullet} boldLeadIn />
+                        </li>
                       ))}
                     </ul>
                   )}
+
+                  {sec.tables &&
+                    sec.tables.length > 0 &&
+                    sec.tables.map((table, tIdx) => (
+                      <div
+                        key={tIdx}
+                        className="handbook-table-wrap"
+                        data-testid={`table-${sec.id}-${tIdx}`}
+                      >
+                        <table className="handbook-table">
+                          {table.caption && (
+                            <caption>
+                              <RichInlineText text={table.caption} />
+                            </caption>
+                          )}
+                          <thead>
+                            <tr>
+                              {table.headers.map((header, hIdx) => (
+                                <th key={hIdx} scope="col">
+                                  <RichInlineText text={header} />
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {table.rows.map((row, rIdx) => (
+                              <tr key={rIdx}>
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx}>
+                                    <RichInlineText text={cell} />
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
 
                   {sec.codeSnippets && sec.codeSnippets.length > 0 && (
                     <div className="handbook-code-wrapper">
@@ -332,11 +476,37 @@ export function HandbookView({
                               </button>
                             </div>
                             <pre>
-                              <code>{snippet.code}</code>
+                              <HighlightedCode code={snippet.code} language={snippet.language} />
                             </pre>
                           </div>
                         );
                       })}
+                    </div>
+                  )}
+
+                  {sec.checkpoint && (
+                    <div className="handbook-checkpoint" data-testid={`checkpoint-${sec.id}`}>
+                      <div className="handbook-checkpoint-header">
+                        <svg
+                          className="handbook-checkpoint-icon"
+                          viewBox="0 0 16 16"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <circle cx="8" cy="8" r="6.5" stroke="currentColor" strokeWidth="1.4" />
+                          <path
+                            d="M5.25 8.25 7.1 10.1 10.9 6.1"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span>Expected Result</span>
+                      </div>
+                      <div className="handbook-checkpoint-body">
+                        <RichInlineText text={sec.checkpoint} />
+                      </div>
                     </div>
                   )}
 
@@ -407,6 +577,34 @@ export function HandbookView({
             )}
           </nav>
         </article>
+
+        {/* Sticky Right-Hand On This Page Rail (desktop >= 1280px) */}
+        {showToc && (
+          <aside
+            className="handbook-toc-rail"
+            aria-label="On this page"
+            data-testid="handbook-toc-rail"
+          >
+            <div className="handbook-toc-rail-title">On This Page</div>
+            <ul className="handbook-toc-rail-list">
+              {displayPage.sections.map((sec) => {
+                const isActive = currentActiveSection === sec.id;
+                return (
+                  <li key={sec.id}>
+                    <a
+                      href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
+                      className={`handbook-toc-rail-link ${isActive ? 'active' : ''}`}
+                      aria-current={isActive ? 'location' : undefined}
+                      onClick={(e) => handleTocClick(e, sec.id)}
+                    >
+                      {sec.title}
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+        )}
       </div>
     </section>
   );

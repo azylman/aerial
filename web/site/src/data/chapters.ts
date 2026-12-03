@@ -18,8 +18,11 @@ export type {
   DiataxisRelation,
   FlatHandbookPage,
   HandbookCategory,
+  HandbookDiagram,
+  HandbookDiagramId,
   HandbookPage,
   HandbookSubsection,
+  HandbookTable,
   RelatedHandbookLink,
 } from './handbook/types';
 
@@ -98,6 +101,19 @@ function subsectionMatches(sec: HandbookSubsection, q: string): boolean {
   if (sec.paragraphs.some((p) => p.toLowerCase().includes(q))) return true;
   if (sec.steps && sec.steps.some((s) => s.toLowerCase().includes(q))) return true;
   if (sec.bullets && sec.bullets.some((b) => b.toLowerCase().includes(q))) return true;
+  if (sec.checkpoint && sec.checkpoint.toLowerCase().includes(q)) return true;
+  if (sec.diagram?.caption && sec.diagram.caption.toLowerCase().includes(q)) return true;
+  if (
+    sec.tables &&
+    sec.tables.some(
+      (t) =>
+        (t.caption && t.caption.toLowerCase().includes(q)) ||
+        t.headers.some((h) => h.toLowerCase().includes(q)) ||
+        t.rows.some((row) => row.some((cell) => cell.toLowerCase().includes(q)))
+    )
+  ) {
+    return true;
+  }
   if (
     sec.codeSnippets &&
     sec.codeSnippets.some(
