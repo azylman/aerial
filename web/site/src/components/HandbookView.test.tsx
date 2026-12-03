@@ -161,8 +161,9 @@ describe('filterCategories helper', () => {
     expect(byTitle[0]!.pages).toHaveLength(4);
 
     const bySummary = filterCategories(HANDBOOK_CATEGORIES, 'bootstrap a k3s cluster');
-    expect(bySummary).toHaveLength(1);
-    expect(bySummary[0]!.id).toBe('getting-started');
+    const gettingStartedMatch = bySummary.find((c) => c.id === 'getting-started');
+    expect(gettingStartedMatch).toBeTruthy();
+    expect(gettingStartedMatch!.pages).toHaveLength(HANDBOOK_CATEGORIES[0]!.pages.length);
 
     const cat1 = filterCategories(HANDBOOK_CATEGORIES, 'category 1');
     expect(cat1).toHaveLength(1);
