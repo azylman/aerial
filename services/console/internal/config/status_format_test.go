@@ -4,10 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestBuildFactsUpstreamURL_TableDriven(t *testing.T) {
@@ -40,12 +42,14 @@ func TestBuildFactsUpstreamURL_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, gotLimit, gotOffset, err := BuildFactsUpstreamURL(tt.baseURL, tt.query)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildFactsUpstreamURL() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err, "BuildFactsUpstreamURL()")
+			} else {
+				require.NoError(t, err, "BuildFactsUpstreamURL()")
 			}
-			if gotURL != tt.wantURL || gotLimit != tt.wantLimit || gotOffset != tt.wantOffset {
-				t.Errorf("BuildFactsUpstreamURL() = (%q, %d, %d), want (%q, %d, %d)", gotURL, gotLimit, gotOffset, tt.wantURL, tt.wantLimit, tt.wantOffset)
-			}
+			assert.Equal(t, tt.wantURL, gotURL, "BuildFactsUpstreamURL() url")
+			assert.Equal(t, tt.wantLimit, gotLimit, "BuildFactsUpstreamURL() limit")
+			assert.Equal(t, tt.wantOffset, gotOffset, "BuildFactsUpstreamURL() offset")
 		})
 	}
 }
@@ -70,11 +74,13 @@ func TestBuildSchedulesUpstreamURL_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, err := BuildSchedulesUpstreamURL(tt.baseURL, tt.query)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildSchedulesUpstreamURL() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err, "BuildSchedulesUpstreamURL()")
+			} else {
+				require.NoError(t, err, "BuildSchedulesUpstreamURL()")
 			}
-			if !tt.wantErr && gotURL != tt.wantURL {
-				t.Errorf("BuildSchedulesUpstreamURL() = %q, want %q", gotURL, tt.wantURL)
+			if !tt.wantErr {
+				assert.Equal(t, tt.wantURL, gotURL, "BuildSchedulesUpstreamURL()")
 			}
 		})
 	}
@@ -112,12 +118,14 @@ func TestBuildScheduleRunsUpstreamURL_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, gotLimit, gotOffset, err := BuildScheduleRunsUpstreamURL(tt.baseURL, tt.query)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildScheduleRunsUpstreamURL() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err, "BuildScheduleRunsUpstreamURL()")
+			} else {
+				require.NoError(t, err, "BuildScheduleRunsUpstreamURL()")
 			}
-			if gotURL != tt.wantURL || gotLimit != tt.wantLimit || gotOffset != tt.wantOffset {
-				t.Errorf("BuildScheduleRunsUpstreamURL() = (%q, %d, %d), want (%q, %d, %d)", gotURL, gotLimit, gotOffset, tt.wantURL, tt.wantLimit, tt.wantOffset)
-			}
+			assert.Equal(t, tt.wantURL, gotURL, "BuildScheduleRunsUpstreamURL() url")
+			assert.Equal(t, tt.wantLimit, gotLimit, "BuildScheduleRunsUpstreamURL() limit")
+			assert.Equal(t, tt.wantOffset, gotOffset, "BuildScheduleRunsUpstreamURL() offset")
 		})
 	}
 }
@@ -154,12 +162,13 @@ func TestBuildVanadisBuildsUpstreamURL_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, gotLimit, err := BuildVanadisBuildsUpstreamURL(tt.baseURL, tt.query)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildVanadisBuildsUpstreamURL() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err, "BuildVanadisBuildsUpstreamURL()")
+			} else {
+				require.NoError(t, err, "BuildVanadisBuildsUpstreamURL()")
 			}
-			if gotURL != tt.wantURL || gotLimit != tt.wantLimit {
-				t.Errorf("BuildVanadisBuildsUpstreamURL() = (%q, %d), want (%q, %d)", gotURL, gotLimit, tt.wantURL, tt.wantLimit)
-			}
+			assert.Equal(t, tt.wantURL, gotURL, "BuildVanadisBuildsUpstreamURL() url")
+			assert.Equal(t, tt.wantLimit, gotLimit, "BuildVanadisBuildsUpstreamURL() limit")
 		})
 	}
 }
@@ -188,18 +197,16 @@ func TestBuildVanadisBuildDetailUpstreamURL_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			gotURL, gotID, err := BuildVanadisBuildDetailUpstreamURL(tt.baseURL, tt.requestPath)
-			if (err != nil) != tt.wantErr {
-				t.Fatalf("BuildVanadisBuildDetailUpstreamURL() error = %v, wantErr %v", err, tt.wantErr)
+			if tt.wantErr {
+				require.Error(t, err, "BuildVanadisBuildDetailUpstreamURL()")
+			} else {
+				require.NoError(t, err, "BuildVanadisBuildDetailUpstreamURL()")
 			}
 			if tt.wantErr {
 				return
 			}
-			if gotID != tt.wantID {
-				t.Errorf("gotID = %q, want %q", gotID, tt.wantID)
-			}
-			if gotURL != tt.wantURL {
-				t.Errorf("gotURL = %q, want %q", gotURL, tt.wantURL)
-			}
+			assert.Equal(t, tt.wantID, gotID, "gotID")
+			assert.Equal(t, tt.wantURL, gotURL, "gotURL")
 		})
 	}
 }
@@ -218,9 +225,7 @@ func TestCalculateClusterStatus_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := CalculateClusterStatus(tt.services); got != tt.wantStatus {
-				t.Errorf("CalculateClusterStatus() = %q, want %q", got, tt.wantStatus)
-			}
+			assert.Equal(t, tt.wantStatus, CalculateClusterStatus(tt.services), "CalculateClusterStatus()")
 		})
 	}
 }
@@ -246,9 +251,7 @@ func TestFormatUptimeString_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := FormatUptimeString(tt.sec); got != tt.expected {
-				t.Errorf("FormatUptimeString(%d) = %q, want %q", tt.sec, got, tt.expected)
-			}
+			assert.Equal(t, tt.expected, FormatUptimeString(tt.sec), "FormatUptimeString(%d)", tt.sec)
 		})
 	}
 }
@@ -289,9 +292,7 @@ func TestExtractServiceNameFromJobName_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ExtractServiceNameFromJobName(tt.jobName); got != tt.expected {
-				t.Errorf("ExtractServiceNameFromJobName(%q) = %q, want %q", tt.jobName, got, tt.expected)
-			}
+			assert.Equal(t, tt.expected, ExtractServiceNameFromJobName(tt.jobName), "ExtractServiceNameFromJobName(%q)", tt.jobName)
 		})
 	}
 }
@@ -314,18 +315,16 @@ func TestParseMatrixJobChips_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chips := ParseMatrixJobChips(tt.jobs, tt.now)
-			if len(chips) != len(tt.wantChips) {
-				t.Fatalf("ParseMatrixJobChips() len = %d, want %d", len(chips), len(tt.wantChips))
-			}
+			require.Len(t, chips, len(tt.wantChips), "ParseMatrixJobChips()")
 			for i, want := range tt.wantChips {
-				if want.Name != "" && chips[i].Name != want.Name {
-					t.Errorf("chip[%d] name = %q, want %q", i, chips[i].Name, want.Name)
+				if want.Name != "" {
+					assert.Equal(t, want.Name, chips[i].Name, "chip[%d] name", i)
 				}
-				if want.Status != "" && chips[i].Status != want.Status {
-					t.Errorf("chip[%d] status = %q, want %q", i, chips[i].Status, want.Status)
+				if want.Status != "" {
+					assert.Equal(t, want.Status, chips[i].Status, "chip[%d] status", i)
 				}
-				if want.Duration != "" && chips[i].Duration != want.Duration {
-					t.Errorf("chip[%d] duration = %q, want %q", i, chips[i].Duration, want.Duration)
+				if want.Duration != "" {
+					assert.Equal(t, want.Duration, chips[i].Duration, "chip[%d] duration", i)
 				}
 			}
 		})
@@ -354,21 +353,19 @@ func TestBuildContainerChips_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			chips := BuildContainerChips(tt.containers, tt.now)
-			if len(chips) != len(tt.wantChips) {
-				t.Fatalf("BuildContainerChips() len = %d, want %d", len(chips), len(tt.wantChips))
-			}
+			require.Len(t, chips, len(tt.wantChips), "BuildContainerChips()")
 			for i, want := range tt.wantChips {
-				if want.Name != "" && chips[i].Name != want.Name {
-					t.Errorf("chip[%d] name = %q, want %q", i, chips[i].Name, want.Name)
+				if want.Name != "" {
+					assert.Equal(t, want.Name, chips[i].Name, "chip[%d] name", i)
 				}
-				if want.Status != "" && chips[i].Status != want.Status {
-					t.Errorf("chip[%d] status = %q, want %q", i, chips[i].Status, want.Status)
+				if want.Status != "" {
+					assert.Equal(t, want.Status, chips[i].Status, "chip[%d] status", i)
 				}
-				if want.Conclusion != "" && chips[i].Conclusion != want.Conclusion {
-					t.Errorf("chip[%d] conclusion = %q, want %q", i, chips[i].Conclusion, want.Conclusion)
+				if want.Conclusion != "" {
+					assert.Equal(t, want.Conclusion, chips[i].Conclusion, "chip[%d] conclusion", i)
 				}
-				if want.Duration != "" && chips[i].Duration != want.Duration {
-					t.Errorf("chip[%d] duration = %q, want %q", i, chips[i].Duration, want.Duration)
+				if want.Duration != "" {
+					assert.Equal(t, want.Duration, chips[i].Duration, "chip[%d] duration", i)
 				}
 			}
 		})
@@ -394,9 +391,7 @@ func TestMatchesETag_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := MatchesETag(tt.ifNoneMatch, tt.targetETag, tt.targetHash); got != tt.wantMatch {
-				t.Errorf("MatchesETag(%q, %q, %q) = %v, want %v", tt.ifNoneMatch, tt.targetETag, tt.targetHash, got, tt.wantMatch)
-			}
+			assert.Equal(t, tt.wantMatch, MatchesETag(tt.ifNoneMatch, tt.targetETag, tt.targetHash), "MatchesETag(%q, %q, %q)", tt.ifNoneMatch, tt.targetETag, tt.targetHash)
 		})
 	}
 }
@@ -422,9 +417,7 @@ func TestGetMimeType_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.path, func(t *testing.T) {
 			got := GetMimeType(tt.path)
-			if !strings.Contains(got, tt.wantSubstr) {
-				t.Errorf("GetMimeType(%q) = %q, want containing %q", tt.path, got, tt.wantSubstr)
-			}
+			assert.Contains(t, got, tt.wantSubstr, "GetMimeType(%q)", tt.path)
 		})
 	}
 }
@@ -452,9 +445,7 @@ func TestCalculateDeployStatus_TableDriven(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := CalculateDeployStatus(tt.deployments); got != tt.want {
-				t.Errorf("CalculateDeployStatus() = %q, want %q", got, tt.want)
-			}
+			assert.Equal(t, tt.want, CalculateDeployStatus(tt.deployments), "CalculateDeployStatus()")
 		})
 	}
 }
@@ -493,9 +484,7 @@ func TestIsDeployOngoing_TableDriven(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := IsDeployOngoing(tt.input)
-			if got != tt.want {
-				t.Errorf("IsDeployOngoing(%v) = %v, want %v", tt.input, got, tt.want)
-			}
+			assert.Equal(t, tt.want, got, "IsDeployOngoing(%v)", tt.input)
 		})
 	}
 }
@@ -519,12 +508,12 @@ func TestBuildDocketTasksUpstreamURL_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := BuildDocketTasksUpstreamURL(tc.baseURL, tc.query)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if got != tc.wantURL {
-				t.Errorf("url = %q, want %q", got, tc.wantURL)
-			}
+			assert.Equal(t, tc.wantURL, got, "url")
 		})
 	}
 }
@@ -560,15 +549,13 @@ func TestBuildDocketSearchUpstreamURL_TableDriven(t *testing.T) {
 func runDocketSearchCase(t *testing.T, tc docketSearchTestCase) {
 	t.Helper()
 	got, err := BuildDocketSearchUpstreamURL(tc.baseURL, tc.query)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err)
+	} else {
+		require.NoError(t, err)
 	}
-	if errors.Is(err, errInvalidDocketRequest) != tc.wantBadRequest {
-		t.Errorf("bad-request classification = %v, want %v (err %v)", !tc.wantBadRequest, tc.wantBadRequest, err)
-	}
-	if got != tc.wantURL {
-		t.Errorf("url = %q, want %q", got, tc.wantURL)
-	}
+	assert.Equal(t, tc.wantBadRequest, errors.Is(err, errInvalidDocketRequest), "bad-request classification (err %v)", err)
+	assert.Equal(t, tc.wantURL, got, "url")
 }
 
 type docketTaskDetailTestCase struct {
@@ -608,15 +595,14 @@ func TestBuildDocketTaskDetailUpstreamURL_TableDriven(t *testing.T) {
 func runDocketTaskDetailCase(t *testing.T, tc docketTaskDetailTestCase) {
 	t.Helper()
 	gotURL, gotID, err := BuildDocketTaskDetailUpstreamURL(tc.baseURL, tc.requestPath)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err)
+	} else {
+		require.NoError(t, err)
 	}
-	if errors.Is(err, errInvalidDocketRequest) != tc.wantBadRequest {
-		t.Errorf("bad-request classification = %v, want %v (err %v)", !tc.wantBadRequest, tc.wantBadRequest, err)
-	}
-	if gotURL != tc.wantURL || gotID != tc.wantID {
-		t.Errorf("got (%q, %q), want (%q, %q)", gotURL, gotID, tc.wantURL, tc.wantID)
-	}
+	assert.Equal(t, tc.wantBadRequest, errors.Is(err, errInvalidDocketRequest), "bad-request classification (err %v)", err)
+	assert.Equal(t, tc.wantURL, gotURL, "url")
+	assert.Equal(t, tc.wantID, gotID, "id")
 }
 
 func TestNormalizeAgent_TableDriven(t *testing.T) {
@@ -637,9 +623,7 @@ func TestNormalizeAgent_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := NormalizeAgent(tc.input)
-			if got != tc.want {
-				t.Errorf("NormalizeAgent(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeAgent(%q)", tc.input)
 		})
 	}
 }
@@ -665,9 +649,7 @@ func TestMatchAgent_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := MatchAgent(tc.itemAgent, tc.filterAgent)
-			if got != tc.want {
-				t.Errorf("MatchAgent(%q, %q) = %v, want %v", tc.itemAgent, tc.filterAgent, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "MatchAgent(%q, %q)", tc.itemAgent, tc.filterAgent)
 		})
 	}
 }
@@ -690,13 +672,9 @@ func TestSortConfiguredAgents_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SortConfiguredAgents(tc.agents)
-			if len(got) != len(tc.want) {
-				t.Fatalf("SortConfiguredAgents(%v) len = %d, want %d: %v", tc.agents, len(got), len(tc.want), got)
-			}
+			require.Len(t, got, len(tc.want), "SortConfiguredAgents(%v): %v", tc.agents, got)
 			for i := range got {
-				if got[i] != tc.want[i] {
-					t.Errorf("SortConfiguredAgents(%v)[%d] = %q, want %q", tc.agents, i, got[i], tc.want[i])
-				}
+				assert.Equal(t, tc.want[i], got[i], "SortConfiguredAgents(%v)[%d]", tc.agents, i)
 			}
 		})
 	}
@@ -723,24 +701,12 @@ func TestFilterByAgent_TableDriven(t *testing.T) {
 				wantLen = 1
 			}
 
-			if got := len(FilterFactsByAgent([]FactItem{{ID: 1, Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterFactsByAgent len = %d, want %d", got, wantLen)
-			}
-			if got := len(FilterCronsByAgent([]CronSchedule{{ID: "c", Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterCronsByAgent len = %d, want %d", got, wantLen)
-			}
-			if got := len(FilterOneShotsByAgent([]OneShotSchedule{{ID: "o", Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterOneShotsByAgent len = %d, want %d", got, wantLen)
-			}
-			if got := len(FilterScheduleRunsByAgent([]ScheduleRun{{ID: "r", Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterScheduleRunsByAgent len = %d, want %d", got, wantLen)
-			}
-			if got := len(FilterBuildsByAgent([]VanadisBuildDTO{{ID: "b", Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterBuildsByAgent len = %d, want %d", got, wantLen)
-			}
-			if got := len(FilterActiveTasksByAgent([]ActiveTaskStatus{{ID: "t", Agent: tc.itemAgent}}, tc.filter)); got != wantLen {
-				t.Errorf("FilterActiveTasksByAgent len = %d, want %d", got, wantLen)
-			}
+			assert.Len(t, FilterFactsByAgent([]FactItem{{ID: 1, Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterFactsByAgent")
+			assert.Len(t, FilterCronsByAgent([]CronSchedule{{ID: "c", Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterCronsByAgent")
+			assert.Len(t, FilterOneShotsByAgent([]OneShotSchedule{{ID: "o", Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterOneShotsByAgent")
+			assert.Len(t, FilterScheduleRunsByAgent([]ScheduleRun{{ID: "r", Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterScheduleRunsByAgent")
+			assert.Len(t, FilterBuildsByAgent([]VanadisBuildDTO{{ID: "b", Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterBuildsByAgent")
+			assert.Len(t, FilterActiveTasksByAgent([]ActiveTaskStatus{{ID: "t", Agent: tc.itemAgent}}, tc.filter), wantLen, "FilterActiveTasksByAgent")
 		})
 	}
 }
@@ -762,15 +728,9 @@ func TestFactItemUnmarshalJSON_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			var item FactItem
-			if err := json.Unmarshal([]byte(tc.rawJSON), &item); err != nil {
-				t.Fatalf("json.Unmarshal error = %v", err)
-			}
-			if item.Agent != tc.wantAgent {
-				t.Errorf("item.Agent = %q, want %q", item.Agent, tc.wantAgent)
-			}
-			if item.FactText != tc.wantText {
-				t.Errorf("item.FactText = %q, want %q", item.FactText, tc.wantText)
-			}
+			require.NoError(t, json.Unmarshal([]byte(tc.rawJSON), &item), "json.Unmarshal")
+			assert.Equal(t, tc.wantAgent, item.Agent, "item.Agent")
+			assert.Equal(t, tc.wantText, item.FactText, "item.FactText")
 		})
 	}
 }
@@ -812,21 +772,14 @@ func TestFactsAPIResponseUnmarshalJSON_TableDriven(t *testing.T) {
 			var resp FactsAPIResponse
 			err := json.Unmarshal([]byte(tc.rawJSON), &resp)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
+				require.Error(t, err)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error = %v", err)
-			}
-			if resp.Total != tc.wantTotal {
-				t.Errorf("Total = %d, want %d", resp.Total, tc.wantTotal)
-			}
+			require.NoError(t, err, "unexpected error")
+			assert.Equal(t, tc.wantTotal, resp.Total, "Total")
 			if tc.wantAgent != "" {
-				if len(resp.Facts) != 1 || resp.Facts[0].Agent != tc.wantAgent {
-					t.Errorf("Facts[0].Agent = %q, want %q", resp.Facts[0].Agent, tc.wantAgent)
-				}
+				require.Len(t, resp.Facts, 1)
+				assert.Equal(t, tc.wantAgent, resp.Facts[0].Agent, "Facts[0].Agent")
 			}
 		})
 	}
@@ -857,9 +810,7 @@ func TestAgentBrainURL_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := AgentBrainURL(tc.defaultURL, tc.defaultAgent, tc.agent); got != tc.want {
-				t.Errorf("AgentBrainURL(%q, %q, %q) = %q, want %q", tc.defaultURL, tc.defaultAgent, tc.agent, got, tc.want)
-			}
+			assert.Equal(t, tc.want, AgentBrainURL(tc.defaultURL, tc.defaultAgent, tc.agent), "AgentBrainURL(%q, %q, %q)", tc.defaultURL, tc.defaultAgent, tc.agent)
 		})
 	}
 }
@@ -884,9 +835,7 @@ func TestSiblingBrainTargets_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SiblingBrainTargets(tc.defaultURL, tc.defaultAgent, tc.agents); !slices.Equal(got, tc.want) {
-				t.Errorf("SiblingBrainTargets() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, SiblingBrainTargets(tc.defaultURL, tc.defaultAgent, tc.agents), "SiblingBrainTargets()")
 		})
 	}
 }
@@ -905,9 +854,7 @@ func TestDefaultAgentFromTasks_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := DefaultAgentFromTasks(tc.tasks); got != tc.want {
-				t.Errorf("DefaultAgentFromTasks() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, DefaultAgentFromTasks(tc.tasks), "DefaultAgentFromTasks()")
 		})
 	}
 }
@@ -927,9 +874,8 @@ func TestStampTaskAgent_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := StampTaskAgent(tc.tasks, tc.agent)
-			if got == nil || !slices.Equal(got, tc.want) {
-				t.Errorf("StampTaskAgent() = %+v, want %+v", got, tc.want)
-			}
+			require.NotNil(t, got, "StampTaskAgent()")
+			assert.Equal(t, tc.want, got, "StampTaskAgent()")
 		})
 	}
 }

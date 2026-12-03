@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/samber/oops"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -49,15 +50,15 @@ func NewK8sClient(cs kubernetes.Interface, cfg JobTemplateConfig, logger *slog.L
 // NewInClusterClient constructs a K8sClient using in-cluster ServiceAccount credentials.
 func NewInClusterClient(cfg JobTemplateConfig, logger *slog.Logger) (*K8sClient, error) {
 	if err := cfg.Validate(); err != nil {
-		return nil, fmt.Errorf("validate config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "validate config")
 	}
 	rc, err := rest.InClusterConfig()
 	if err != nil {
-		return nil, fmt.Errorf("load in-cluster config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "load in-cluster config")
 	}
 	cs, err := kubernetes.NewForConfig(rc)
 	if err != nil {
-		return nil, fmt.Errorf("build kubernetes clientset: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "build kubernetes clientset")
 	}
 	return NewK8sClient(cs, cfg, logger), nil
 }
@@ -71,9 +72,9 @@ func (c *K8sClient) CreateRun(ctx context.Context, req model.RunRequest) (model.
 	created, err := c.cs.BatchV1().Jobs(c.cfg.Namespace).Create(ctx, job, metav1.CreateOptions{})
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			return model.RunStatus{}, fmt.Errorf("%w: %s", ErrAlreadyExists, req.RunID)
+			return model.RunStatus{}, oops.In(errDomain).With("run_id", req.RunID).Errorf("%w: %s", ErrAlreadyExists, req.RunID)
 		}
-		return model.RunStatus{}, fmt.Errorf("create job %s: %w", job.Name, err)
+		return model.RunStatus{}, oops.In(errDomain).With("job", job.Name).Wrapf(err, "create job %s", job.Name)
 	}
 	return jobToRunStatus(created, nil, ""), nil
 }
@@ -87,9 +88,9 @@ func (c *K8sClient) GetRun(ctx context.Context, runID string, tailLines int) (mo
 	job, err := c.cs.BatchV1().Jobs(c.cfg.Namespace).Get(ctx, jobName, metav1.GetOptions{})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
-			return model.RunStatus{}, fmt.Errorf("%w: %s", ErrNotFound, runID)
+			return model.RunStatus{}, oops.In(errDomain).With("run_id", runID).Errorf("%w: %s", ErrNotFound, runID)
 		}
-		return model.RunStatus{}, fmt.Errorf("get job %s: %w", jobName, err)
+		return model.RunStatus{}, oops.In(errDomain).With("job", jobName).Wrapf(err, "get job %s", jobName)
 	}
 
 	var pod *corev1.Pod
@@ -157,9 +158,9 @@ func (c *K8sClient) DeleteRun(ctx context.Context, runID string) error {
 	})
 	if err != nil {
 		if apierrors.IsNotFound(err) {
-			return fmt.Errorf("%w: %s", ErrNotFound, runID)
+			return oops.In(errDomain).With("run_id", runID).Errorf("%w: %s", ErrNotFound, runID)
 		}
-		return fmt.Errorf("delete job %s: %w", jobName, err)
+		return oops.In(errDomain).With("job", jobName).Wrapf(err, "delete job %s", jobName)
 	}
 	return nil
 }

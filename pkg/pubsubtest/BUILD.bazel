@@ -19,5 +19,7 @@ go_test(
         ":pubsubtest",
         "//pkg/pubsub",
         "@com_github_nats_io_nats_go//:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

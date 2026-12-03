@@ -6,7 +6,10 @@ go_library(
     srcs = ["config.go"],
     importpath = "github.com/azylman/aerial/mcp/kernel-mcp/internal/config",
     visibility = ["//mcp/kernel-mcp:__subpackages__"],
-    deps = ["@in_gopkg_yaml_v3//:go_default_library"],
+    deps = [
+        "@com_github_samber_oops//:go_default_library",
+        "@in_gopkg_yaml_v3//:go_default_library",
+    ],
 )
 
 go_test(

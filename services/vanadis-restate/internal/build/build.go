@@ -939,9 +939,6 @@ func (b *BuildObject) executeChunkRemoval(ctx restate.ObjectContext, rt objectRu
 }
 
 func (b *BuildObject) notifyChunkFailure(rc restate.RunContext, bld model.VanadisBuild, chunkID, reason string) error {
-	if b == nil {
-		return nil
-	}
 	return b.flow().NotifyChunkFailure(rc, bld, chunkID, reason)
 }
 

@@ -21,6 +21,7 @@ import (
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
 
 const (
@@ -195,7 +196,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 	if c.sub != nil {
 		return nil
 	}
-	wildcard := CardSyncWildcard(c.agent)
+	wildcard := cardwire.CardSyncWildcard(c.agent)
 	sub, err := c.bus.Subscribe(ctx, wildcard, ConsumerNameForAgent(c.agent), c.handleMessage)
 	if err != nil {
 		return fmt.Errorf("cards: subscribe %s: %w", wildcard, err)
@@ -248,7 +249,7 @@ func (c *Consumer) waitChannelPace(ctx context.Context, channelID string) error 
 }
 
 func (c *Consumer) handleMessage(ctx context.Context, msg pubsub.Message) error {
-	var poke CardSyncPoke
+	var poke cardwire.CardSyncPoke
 	if err := json.Unmarshal(msg.Data(), &poke); err != nil {
 		log.Printf("[cards] terminal: invalid CardSyncPoke JSON: %v", err)
 		return msg.Ack()
@@ -340,10 +341,10 @@ func RenderBundle(bundle *CardWithSteps, now time.Time, emojis ...*progresscard.
 		if st.CompletedAt != nil {
 			step.CompletedAt = *st.CompletedAt
 		}
-		if prose := strings.TrimSpace(st.ProseLine); prose != "" {
+		if prose := strings.TrimSpace(delivery.RedactOutbound(st.ProseLine)); prose != "" {
 			step.SubLines = append(step.SubLines, prose)
 		}
-		if tool := strings.TrimSpace(st.ToolLine); tool != "" {
+		if tool := strings.TrimSpace(delivery.RedactOutbound(st.ToolLine)); tool != "" {
 			step.SubLines = append(step.SubLines, tool)
 		}
 		pc.Steps = append(pc.Steps, step)

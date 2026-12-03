@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -14,9 +13,12 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/mcp/kernel-mcp/internal/config"
 )
+
+const errDomain = "kernel-mcp.server"
 
 const (
 	cdpParamType   = "type"
@@ -96,34 +98,34 @@ func (c *CDPClient) ActiveTargetID() string {
 // listTargets queries /json/list on the CDP host and returns all raw targets and the resolved host.
 func (c *CDPClient) listTargets(ctx context.Context) ([]TargetInfo, string, error) {
 	if c.cfg == nil || strings.TrimSpace(c.cfg.CDPHost) == "" {
-		return nil, "", errors.New("cdp host is not configured")
+		return nil, "", oops.In(errDomain).New("cdp host is not configured")
 	}
 	resolvedHost := config.ResolveCDPHost(ctx, c.cfg.CDPHost, net.DefaultResolver.LookupHost)
 	listURL := fmt.Sprintf("http://%s/json/list", net.JoinHostPort(resolvedHost, c.cfg.CDPPort))
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, listURL, http.NoBody)
 	if err != nil {
-		return nil, "", fmt.Errorf("create cdp list request error: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "create cdp list request error")
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, "", fmt.Errorf("cdp target query failed for %s: %w", listURL, err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "cdp target query failed for %s", listURL)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("cdp target query returned status %d", resp.StatusCode)
+		return nil, "", oops.In(errDomain).Errorf("cdp target query returned status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, "", fmt.Errorf("read cdp target body: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "read cdp target body")
 	}
 
 	var targets []TargetInfo
 	if err := json.Unmarshal(body, &targets); err != nil {
-		return nil, "", fmt.Errorf("parse cdp target response: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "parse cdp target response")
 	}
 	return targets, resolvedHost, nil
 }
@@ -187,7 +189,7 @@ func (c *CDPClient) getActivePageTarget(ctx context.Context) (string, string, er
 		}
 	}
 	if selected == nil {
-		return "", "", errors.New("no open page target found in browser")
+		return "", "", oops.In(errDomain).New("no open page target found in browser")
 	}
 
 	c.stateMu.Lock()
@@ -222,7 +224,7 @@ func (c *CDPClient) readLoop(conn *websocket.Conn) {
 		}
 
 		if msg.Method == "Target.detachedFromTarget" {
-			c.handleDisconnect(conn, errors.New("target detached"))
+			c.handleDisconnect(conn, oops.In(errDomain).New("target detached"))
 			return
 		}
 
@@ -314,7 +316,7 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 		}
 		delete(c.pending, id)
 		req.ch <- cdpResponse{
-			Err: fmt.Errorf("cdp connection closed: %w", err),
+			Err: oops.In(errDomain).Wrapf(err, "cdp connection closed"),
 		}
 	}
 	c.stateMu.Unlock()
@@ -346,7 +348,7 @@ func (c *CDPClient) EnsureConnection(ctx context.Context) error {
 		defer resp.Body.Close()
 	}
 	if err != nil {
-		return fmt.Errorf("dial cdp ws %s: %w", wsURL, err)
+		return oops.In(errDomain).Wrapf(err, "dial cdp ws %s", wsURL)
 	}
 
 	c.stateMu.Lock()
@@ -410,7 +412,7 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 		c.stateMu.Lock()
 		delete(c.pending, id)
 		c.stateMu.Unlock()
-		return nil, fmt.Errorf("marshal cdp payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "marshal cdp payload")
 	}
 
 	c.writeMu.Lock()
@@ -421,7 +423,7 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 		c.stateMu.Lock()
 		delete(c.pending, id)
 		c.stateMu.Unlock()
-		return nil, fmt.Errorf("write cdp payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "write cdp payload")
 	}
 
 	select {
@@ -435,7 +437,7 @@ func (c *CDPClient) sendCDPDirect(ctx context.Context, conn *websocket.Conn, met
 			return nil, resp.Err
 		}
 		if resp.Error != nil {
-			return nil, fmt.Errorf("cdp error %d: %s", resp.Error.Code, resp.Error.Message)
+			return nil, oops.In(errDomain).Errorf("cdp error %d: %s", resp.Error.Code, resp.Error.Message)
 		}
 		return resp.Result, nil
 	}
@@ -487,7 +489,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
 		"y":            y,
 		cdpParamButton: "none",
 	}); err != nil {
-		return fmt.Errorf("mouseMoved: %w", err)
+		return oops.In(errDomain).Wrapf(err, "mouseMoved")
 	}
 
 	if _, err := c.SendCDP(ctx, "Input.dispatchMouseEvent", map[string]any{
@@ -498,7 +500,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
 		"buttons":      1,
 		"clickCount":   1,
 	}); err != nil {
-		return fmt.Errorf("mousePressed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "mousePressed")
 	}
 
 	c.waitSettleBestEffort(ctx)
@@ -511,7 +513,7 @@ func (c *CDPClient) DispatchTrustedClick(ctx context.Context, x, y int) error {
 		"buttons":      0,
 		"clickCount":   1,
 	}); err != nil {
-		return fmt.Errorf("mouseReleased: %w", err)
+		return oops.In(errDomain).Wrapf(err, "mouseReleased")
 	}
 
 	return nil
@@ -526,7 +528,7 @@ func (c *CDPClient) Scroll(ctx context.Context, x, y, deltaX, deltaY int) error 
 		"deltaX":     deltaX,
 		"deltaY":     deltaY,
 	}); err != nil {
-		return fmt.Errorf("mouseWheel: %w", err)
+		return oops.In(errDomain).Wrapf(err, "mouseWheel")
 	}
 	return c.WaitSettle(ctx)
 }
@@ -543,7 +545,7 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 
 	treeBytes, err := c.SendCDP(ctx, "Page.getFrameTree", nil)
 	if err != nil {
-		return 0, fmt.Errorf("Page.getFrameTree: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "Page.getFrameTree")
 	}
 	var tree struct {
 		FrameTree struct {
@@ -553,7 +555,7 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 		} `json:"frameTree"`
 	}
 	if unmarshalErr := json.Unmarshal(treeBytes, &tree); unmarshalErr != nil || tree.FrameTree.Frame.ID == "" {
-		return 0, fmt.Errorf("resolve main frame id: %w", unmarshalErr)
+		return 0, oops.In(errDomain).Wrapf(unmarshalErr, "resolve main frame id")
 	}
 
 	worldBytes, err := c.SendCDP(ctx, "Page.createIsolatedWorld", map[string]any{
@@ -562,13 +564,13 @@ func (c *CDPClient) getIsolatedContextID(ctx context.Context) (int, error) {
 		"grantUniveralAccess": false,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("Page.createIsolatedWorld: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "Page.createIsolatedWorld")
 	}
 	var world struct {
 		ExecutionContextID int `json:"executionContextId"`
 	}
 	if unmarshalErr := json.Unmarshal(worldBytes, &world); unmarshalErr != nil || world.ExecutionContextID <= 0 {
-		return 0, fmt.Errorf("resolve isolated world context id: %w", unmarshalErr)
+		return 0, oops.In(errDomain).Wrapf(unmarshalErr, "resolve isolated world context id")
 	}
 
 	c.stateMu.Lock()
@@ -642,7 +644,7 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 	}
 
 	if err := json.Unmarshal(resBytes, &evalRes); err != nil {
-		return nil, fmt.Errorf("unmarshal evaluate result: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal evaluate result")
 	}
 
 	if evalRes.ExceptionDetails != nil {
@@ -650,7 +652,7 @@ func (c *CDPClient) EvaluateJS(ctx context.Context, expr string, awaitPromise, r
 		if evalRes.ExceptionDetails.Exception != nil && evalRes.ExceptionDetails.Exception.Description != "" {
 			desc = evalRes.ExceptionDetails.Exception.Description
 		}
-		return nil, fmt.Errorf("javascript evaluation error: %s", desc)
+		return nil, oops.In(errDomain).Errorf("javascript evaluation error: %s", desc)
 	}
 
 	return evalRes.Result.Value, nil
@@ -670,7 +672,7 @@ func (c *CDPClient) SwitchTarget(ctx context.Context, targetID string) (*TargetI
 		}
 	}
 	if found == nil {
-		return nil, fmt.Errorf("page target %q not found", targetID)
+		return nil, oops.In(errDomain).With("target_id", targetID).Errorf("page target %q not found", targetID)
 	}
 
 	c.stateMu.Lock()
@@ -703,7 +705,7 @@ func (c *CDPClient) SwitchTarget(ctx context.Context, targetID string) (*TargetI
 func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
 	raw, err := c.SendCDP(ctx, "Page.getNavigationHistory", nil)
 	if err != nil {
-		return "", fmt.Errorf("Page.getNavigationHistory: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "Page.getNavigationHistory")
 	}
 	var hist struct {
 		CurrentIndex int `json:"currentIndex"`
@@ -713,17 +715,17 @@ func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
 		} `json:"entries"`
 	}
 	if err := json.Unmarshal(raw, &hist); err != nil {
-		return "", fmt.Errorf("unmarshal navigation history: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "unmarshal navigation history")
 	}
 	if hist.CurrentIndex <= 0 || hist.CurrentIndex >= len(hist.Entries) {
-		return "", errors.New("no previous history entry")
+		return "", oops.In(errDomain).New("no previous history entry")
 	}
 
 	target := hist.Entries[hist.CurrentIndex-1]
 	if _, err := c.SendCDP(ctx, "Page.navigateToHistoryEntry", map[string]any{
 		"entryId": target.ID,
 	}); err != nil {
-		return "", fmt.Errorf("Page.navigateToHistoryEntry: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "Page.navigateToHistoryEntry")
 	}
 
 	c.stateMu.Lock()
@@ -767,7 +769,7 @@ func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 	if _, err := c.SendCDP(ctx, "Page.navigate", map[string]any{
 		"url": destURL,
 	}); err != nil {
-		return fmt.Errorf("Page.navigate: %w", err)
+		return oops.In(errDomain).Wrapf(err, "Page.navigate")
 	}
 
 	c.stateMu.Lock()
@@ -822,7 +824,7 @@ func (c *CDPClient) CaptureScreenshot(ctx context.Context, format string) (strin
 		Data string `json:"data"`
 	}
 	if err := json.Unmarshal(resBytes, &res); err != nil {
-		return "", fmt.Errorf("unmarshal screenshot result: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "unmarshal screenshot result")
 	}
 	return res.Data, nil
 }

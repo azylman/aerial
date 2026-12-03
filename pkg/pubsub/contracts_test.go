@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestNakBackoff(t *testing.T) {
@@ -34,9 +37,7 @@ func TestNakBackoff(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := NakBackoff(tc.numDelivered, tc.maxDelay); got != tc.want {
-				t.Errorf("NakBackoff(%d, %v) = %v, want %v", tc.numDelivered, tc.maxDelay, got, tc.want)
-			}
+			assert.Equal(t, tc.want, NakBackoff(tc.numDelivered, tc.maxDelay), "NakBackoff(%d, %v)", tc.numDelivered, tc.maxDelay)
 		})
 	}
 }
@@ -64,9 +65,7 @@ func TestSanitizeSubjectToken(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SanitizeSubjectToken(tc.token); got != tc.want {
-				t.Errorf("SanitizeSubjectToken(%q) = %q, want %q", tc.token, got, tc.want)
-			}
+			assert.Equal(t, tc.want, SanitizeSubjectToken(tc.token), "SanitizeSubjectToken(%q)", tc.token)
 		})
 	}
 }
@@ -95,9 +94,7 @@ func TestSubjectTranscriptsStepsForAgent_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SubjectTranscriptsStepsForAgent(tc.agent, tc.sessionID)
-			if got != tc.want {
-				t.Errorf("SubjectTranscriptsStepsForAgent(%q, %q) = %q, want %q", tc.agent, tc.sessionID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "SubjectTranscriptsStepsForAgent(%q, %q)", tc.agent, tc.sessionID)
 		})
 	}
 }
@@ -128,10 +125,8 @@ func TestParseTranscriptsStepsSubject_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotAgent, gotSessionID, gotOK := ParseTranscriptsStepsSubject(tc.subject)
-			if gotOK != tc.wantOK || gotAgent != tc.wantAgent || gotSessionID != tc.wantSessionID {
-				t.Errorf("ParseTranscriptsStepsSubject(%q) = (%q, %q, %v), want (%q, %q, %v)",
-					tc.subject, gotAgent, gotSessionID, gotOK, tc.wantAgent, tc.wantSessionID, tc.wantOK)
-			}
+			assert.Equal(t, []any{tc.wantAgent, tc.wantSessionID, tc.wantOK}, []any{gotAgent, gotSessionID, gotOK},
+				"ParseTranscriptsStepsSubject(%q) (agent, sessionID, ok)", tc.subject)
 		})
 	}
 }
@@ -158,9 +153,7 @@ func TestEffectiveAgent_TableDriven(t *testing.T) {
 				Agent: tc.eventAgent,
 				Stack: tc.eventStack,
 			}
-			if got := ev.EffectiveAgent(); got != tc.want {
-				t.Errorf("TranscriptsIndexedEvent.EffectiveAgent() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ev.EffectiveAgent(), "TranscriptsIndexedEvent.EffectiveAgent()")
 		})
 	}
 }
@@ -201,12 +194,8 @@ func TestContracts_JSONWireFormat(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			b, err := json.Marshal(tc.payload)
-			if err != nil {
-				t.Fatalf("Marshal(%s): %v", tc.name, err)
-			}
-			if string(b) != tc.wantJSON {
-				t.Errorf("%s wire JSON mismatch:\ngot:  %s\nwant: %s", tc.name, string(b), tc.wantJSON)
-			}
+			require.NoError(t, err, "Marshal(%s)", tc.name)
+			assert.Equal(t, tc.wantJSON, string(b), "%s wire JSON mismatch", tc.name)
 		})
 	}
 }

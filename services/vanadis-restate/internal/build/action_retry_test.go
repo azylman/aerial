@@ -208,7 +208,7 @@ func TestRetryActionDispatchRecovery(t *testing.T) {
 			if tc.loseJournal {
 				rt.lostAcks = map[string]error{"retry-action-reconcile": errors.New("reconcile journal lost")}
 			}
-			bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client()), nil, "", "example-owner", nil))
+			bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client(), nil), nil, "", "example-owner", nil))
 			req := store.RetryActionChunkRequest{BuildID: "b1", ChunkID: "c1", ExpectedDispatchID: "vanadis-c1-turn-0", Reason: "retry", ExpectedInstructions: tc.expected, ReplacementInstructions: tc.replacement}
 			got, err := bo.RetryActionChunk(nil, req)
 			if tc.loseJournal {
@@ -254,7 +254,7 @@ func TestRetryPRChunkDispatch(t *testing.T) {
 	ts := httptest.NewServer(f)
 	defer ts.Close()
 	rt := &fakeObjectRuntime{key: "b1", journal: map[string]reconcileStepOutput{}, launched: map[string]bool{"c1": true}}
-	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client()), nil, "", "example-owner", nil))
+	bo := NewBuildObject("", nil, func(restate.ObjectContext) objectRuntime { return rt }).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(ts.URL, "", "aerial", ts.Client(), nil), nil, "", "example-owner", nil))
 	req := store.RetryActionChunkRequest{
 		BuildID:                 "b1",
 		ChunkID:                 "c1",
