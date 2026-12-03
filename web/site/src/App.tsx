@@ -301,7 +301,7 @@ export function App() {
       </a>
       {/* Top Navigation Bar */}
       <header ref={headerRef} className="site-navbar" role="banner">
-        <div className={`navbar-container ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
+        <div className="navbar-container">
           <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
               XVX
@@ -353,10 +353,7 @@ export function App() {
 
         {/* Contextual Sub-Bar */}
         <div className="navbar-subbar">
-          <div
-            ref={subbarRef}
-            className={`navbar-subbar-inner ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}
-          >
+          <div ref={subbarRef} className="navbar-subbar-inner">
             {route.view === 'landing' ? (
               <nav className="subbar-nav" aria-label="Overview sections">
                 {LANDING_SUBBAR_LINKS.map((item) => (

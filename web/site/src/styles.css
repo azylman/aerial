@@ -92,7 +92,7 @@ summary:focus-visible,
 }
 
 .navbar-container {
-  max-width: 1440px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
   padding: 0.65rem 1.25rem;
@@ -100,10 +100,6 @@ summary:focus-visible,
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-}
-
-.navbar-container.view-docs {
-  max-width: 1600px;
 }
 
 .navbar-brand {
@@ -187,7 +183,7 @@ summary:focus-visible,
 }
 
 .navbar-subbar-inner {
-  max-width: 1440px;
+  max-width: 1600px;
   width: 100%;
   margin: 0 auto;
   padding: 0.35rem 1.25rem;
@@ -197,10 +193,6 @@ summary:focus-visible,
 
 .navbar-subbar-inner::-webkit-scrollbar {
   display: none;
-}
-
-.navbar-subbar-inner.view-docs {
-  max-width: 1600px;
 }
 
 .subbar-nav {
