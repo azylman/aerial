@@ -724,7 +724,7 @@ func TestConsumer_EditHappyPath5xxAndClosedDB(t *testing.T) {
 	if gotEdit.ID != "existing-1" || gotEdit.Channel != "555" || gotEdit.Flags != discordgo.MessageFlagsIsComponentsV2 {
 		t.Fatalf("edit = (ID=%q, Channel=%q, Flags=%d), want (existing-1, 555, %d)", gotEdit.ID, gotEdit.Channel, gotEdit.Flags, discordgo.MessageFlagsIsComponentsV2)
 	}
-	if gotEdit.Components == nil || !strings.Contains(extractContainerText(*gotEdit.Components), "### ▸ Edit") {
+	if gotEdit.Components == nil || !strings.Contains(extractContainerText(*gotEdit.Components), "### Edit") {
 		t.Fatalf("edit components missing card header: %+v", gotEdit.Components)
 	}
 
@@ -1269,8 +1269,8 @@ func TestConsumer_MultiAgentIsolation(t *testing.T) {
 		t.Fatal("timed out waiting for miorine card delivery")
 	}
 
-	assertSingleSendContains(t, discAerial, "### ▸ Aerial Card")
-	assertSingleSendContains(t, discMiorine, "### ▸ Miorine Card")
+	assertSingleSendContains(t, discAerial, "### Aerial Card")
+	assertSingleSendContains(t, discMiorine, "### Miorine Card")
 }
 
 func assertSingleSendContains(t *testing.T, disc *fakeDiscord, wantSubstr string) {
@@ -1355,7 +1355,7 @@ func newEmojiTestTransport(t *testing.T, emojiRateLimit bool, mu *sync.Mutex, se
 				{"id":"e3","name":"ae_pr_v2"},
 				{"id":"e4","name":"ae_deploy_v3"},
 				{"id":"e5","name":"ae_failed_v2"},
-				{"id":"e6","name":"ae_queued_v2"}
+				{"id":"e6","name":"ae_queued_v3"}
 			]}`), nil
 		case (r.Method == http.MethodPost || r.Method == http.MethodPatch) && strings.Contains(path, "/messages"):
 			bodyBytes, readErr := io.ReadAll(r.Body)
