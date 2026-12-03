@@ -19,6 +19,8 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
@@ -112,9 +114,7 @@ type spanShape struct {
 // statuses and parent links, that every span shares one trace, and returns the matches by key.
 func assertSpanShapes(t *testing.T, got []sdktrace.ReadOnlySpan, want []spanShape) map[string]sdktrace.ReadOnlySpan {
 	t.Helper()
-	if len(got) != len(want) {
-		t.Errorf("recorded %d spans, want %d", len(got), len(want))
-	}
+	assert.Len(t, got, len(want), "recorded spans")
 	matched := map[string]sdktrace.ReadOnlySpan{}
 	used := map[int]bool{}
 	for _, w := range want {
@@ -126,24 +126,18 @@ func assertSpanShapes(t *testing.T, got []sdktrace.ReadOnlySpan, want []spanShap
 			matched[w.key] = span
 			break
 		}
-		if matched[w.key] == nil {
-			t.Errorf("no recorded span matches %q (%s %v)", w.key, w.name, w.attrs)
-		}
+		assert.NotNil(t, matched[w.key], "no recorded span matches %q (%s %v)", w.key, w.name, w.attrs)
 	}
 	for _, w := range want {
 		span := matched[w.key]
 		if span == nil {
 			continue
 		}
-		if span.SpanKind() != w.kind {
-			t.Errorf("span %q kind = %v, want %v", w.key, span.SpanKind(), w.kind)
-		}
-		if span.Status().Code != w.status {
-			t.Errorf("span %q status = %v, want %v", w.key, span.Status().Code, w.status)
-		}
+		assert.Equal(t, w.kind, span.SpanKind(), "span %q kind", w.key)
+		assert.Equal(t, w.status, span.Status().Code, "span %q status", w.key)
 		assertSpanParent(t, w, span.Parent(), matched)
-		if first := matched[want[0].key]; first != nil && span.SpanContext().TraceID() != first.SpanContext().TraceID() {
-			t.Errorf("span %q trace = %s, want %s", w.key, span.SpanContext().TraceID(), first.SpanContext().TraceID())
+		if first := matched[want[0].key]; first != nil {
+			assert.Equal(t, first.SpanContext().TraceID(), span.SpanContext().TraceID(), "span %q trace", w.key)
 		}
 	}
 	return matched
@@ -154,17 +148,11 @@ func assertSpanParent(t *testing.T, w spanShape, parent trace.SpanContext, match
 	t.Helper()
 	switch {
 	case w.parent == "":
-		if parent.IsValid() {
-			t.Errorf("span %q has parent %s, want a root span", w.key, parent.SpanID())
-		}
+		assert.False(t, parent.IsValid(), "span %q has parent %s, want a root span", w.key, parent.SpanID())
 	case w.parent == parentRemote:
-		if parent.TraceID().String() != testTraceID || parent.SpanID().String() != testRemoteSpan {
-			t.Errorf("span %q parent = %s/%s, want remote %s/%s", w.key, parent.TraceID(), parent.SpanID(), testTraceID, testRemoteSpan)
-		}
+		assert.Equal(t, testTraceID+"/"+testRemoteSpan, parent.TraceID().String()+"/"+parent.SpanID().String(), "span %q parent, want remote", w.key)
 	case matched[w.parent] != nil:
-		if parent.SpanID() != matched[w.parent].SpanContext().SpanID() {
-			t.Errorf("span %q parent = %s, want span %q (%s)", w.key, parent.SpanID(), w.parent, matched[w.parent].SpanContext().SpanID())
-		}
+		assert.Equal(t, matched[w.parent].SpanContext().SpanID(), parent.SpanID(), "span %q parent, want span %q", w.key, w.parent)
 	}
 }
 
@@ -305,18 +293,14 @@ func (r *memDeliveryRecorder) run(t *testing.T, bus *MemoryBus, subject string, 
 	t.Helper()
 	for _, step := range steps {
 		if step.unsub {
-			if err := subs[step.consumer].Unsubscribe(); err != nil {
-				t.Fatalf("Unsubscribe(%d): %v", step.consumer, err)
-			}
+			require.NoError(t, subs[step.consumer].Unsubscribe(), "Unsubscribe(%d)", step.consumer)
 			continue
 		}
 		header := nats.Header{}
 		if step.seq != "" {
 			header.Set(HeaderSnoozeSeq, step.seq)
 		}
-		if err := bus.PublishWithHeader(context.Background(), subject, step.msgID, []byte("payload"), header); err != nil {
-			t.Fatalf("PublishWithHeader(%q): %v", step.msgID, err)
-		}
+		require.NoError(t, bus.PublishWithHeader(context.Background(), subject, step.msgID, []byte("payload"), header), "PublishWithHeader(%q)", step.msgID)
 	}
 	deadline := time.NewTimer(10 * time.Second)
 	defer deadline.Stop()
@@ -326,20 +310,18 @@ func (r *memDeliveryRecorder) run(t *testing.T, bus *MemoryBus, subject string, 
 		case d := <-r.ch:
 			got = append(got, d)
 		case <-deadline.C:
-			t.Fatalf("received %+v, want %+v", got, want)
+			require.FailNow(t, "too few deliveries", "received %+v, want %+v", got, want)
 		}
 	}
 	select {
 	case d := <-r.ch:
-		t.Errorf("unexpected extra delivery %+v", d)
+		assert.Fail(t, "unexpected extra delivery", "%+v", d)
 	default:
 	}
 	slices.SortFunc(got, func(a, b memDelivery) int {
 		return cmp.Or(cmp.Compare(a.consumer, b.consumer), cmp.Compare(a.msgID, b.msgID), cmp.Compare(a.delivered, b.delivered))
 	})
-	if !slices.Equal(got, want) {
-		t.Errorf("deliveries = %+v, want %+v", got, want)
-	}
+	assert.Equal(t, want, got, "deliveries")
 }
 
 func TestMemoryBus_Subscribe(t *testing.T) {
@@ -392,9 +374,7 @@ func TestMemoryBus_Subscribe(t *testing.T) {
 			subs := make([]Subscription, len(tc.durables))
 			for i, d := range tc.durables {
 				sub, err := bus.Subscribe(context.Background(), tc.pattern, d, rec.handler(i))
-				if err != nil {
-					t.Fatalf("Subscribe failed: %v", err)
-				}
+				require.NoError(t, err, "Subscribe failed")
 				subs[i] = sub
 			}
 			rec.run(t, bus, tc.subject, subs, tc.steps, tc.want)
@@ -462,9 +442,7 @@ func TestMemoryBus_ConsumeQueue(t *testing.T) {
 			subs := make([]Subscription, tc.consumers)
 			for i := range subs {
 				sub, err := bus.ConsumeQueue(context.Background(), "aerial.jobs.>", "workers", rec.handler(i))
-				if err != nil {
-					t.Fatalf("ConsumeQueue failed: %v", err)
-				}
+				require.NoError(t, err, "ConsumeQueue failed")
 				subs[i] = sub
 			}
 			rec.run(t, bus, "aerial.jobs.work", subs, tc.steps, tc.want)
@@ -523,33 +501,15 @@ func TestMessage_SettledSettlementIsNoop(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := tc.msg.Ack(); err != nil {
-				t.Errorf("Ack = %v, want nil", err)
-			}
-			if err := tc.msg.NakWithDelay(0); err != nil {
-				t.Errorf("NakWithDelay = %v, want nil", err)
-			}
-			if err := tc.msg.Term(); err != nil {
-				t.Errorf("Term = %v, want nil", err)
-			}
-			if err := tc.msg.Snooze(0); err != nil {
-				t.Errorf("Snooze = %v, want nil", err)
-			}
-			if err := tc.msg.InProgress(); err != nil {
-				t.Errorf("InProgress = %v, want nil", err)
-			}
-			if tc.msg.Header() == nil {
-				t.Error("Header() = nil, want a non-nil header")
-			}
-			if gotSub := tc.msg.Subject(); gotSub != tc.wantSubject {
-				t.Errorf("Subject() = %q, want %q", gotSub, tc.wantSubject)
-			}
-			if gotData := string(tc.msg.Data()); gotData != tc.wantData {
-				t.Errorf("Data() = %q, want %q", gotData, tc.wantData)
-			}
-			if gotDeliv := tc.msg.NumDelivered(); gotDeliv != tc.wantDelivered {
-				t.Errorf("NumDelivered() = %d, want %d", gotDeliv, tc.wantDelivered)
-			}
+			assert.NoError(t, tc.msg.Ack(), "Ack")
+			assert.NoError(t, tc.msg.NakWithDelay(0), "NakWithDelay")
+			assert.NoError(t, tc.msg.Term(), "Term")
+			assert.NoError(t, tc.msg.Snooze(0), "Snooze")
+			assert.NoError(t, tc.msg.InProgress(), "InProgress")
+			assert.NotNil(t, tc.msg.Header(), "Header() = nil, want a non-nil header")
+			assert.Equal(t, tc.wantSubject, tc.msg.Subject(), "Subject()")
+			assert.Equal(t, tc.wantData, string(tc.msg.Data()), "Data()")
+			assert.Equal(t, tc.wantDelivered, tc.msg.NumDelivered(), "NumDelivered()")
 		})
 	}
 }
@@ -572,9 +532,7 @@ func TestSpanSubject(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SpanSubject(tc.subject); got != tc.want {
-				t.Errorf("SpanSubject(%q) = %q, want %q", tc.subject, got, tc.want)
-			}
+			assert.Equal(t, tc.want, SpanSubject(tc.subject), "SpanSubject(%q)", tc.subject)
 		})
 	}
 }
@@ -662,24 +620,20 @@ func TestTracePropagation_InjectAndExtract(t *testing.T) {
 			} else {
 				_, err = bus.Subscribe(context.Background(), tc.subject, tc.durable, handler)
 			}
-			if err != nil {
-				t.Fatalf("subscribe failed: %v", err)
-			}
+			require.NoError(t, err, "subscribe failed")
 
 			ctx := context.Background()
 			if tc.traceparent != "" {
 				ctx = propagation.TraceContext{}.Extract(ctx, propagation.MapCarrier{"traceparent": tc.traceparent})
 			}
-			if err := bus.Publish(ctx, tc.subject, tc.msgID, []byte("traced")); err != nil {
-				t.Fatalf("Publish failed: %v", err)
-			}
+			require.NoError(t, bus.Publish(ctx, tc.subject, tc.msgID, []byte("traced")), "Publish failed")
 
 			got := assertSpanShapes(t, testSpans.await(tc.subject, len(tc.want)), tc.want)
 			mu.Lock()
 			defer mu.Unlock()
 			for _, w := range tc.want {
-				if w.kind == trace.SpanKindConsumer && got[w.key] != nil && !slices.Contains(handlerSpans, got[w.key].SpanContext().SpanID()) {
-					t.Errorf("handler never ran under process span %q; handler spans %v", w.key, handlerSpans)
+				if w.kind == trace.SpanKindConsumer && got[w.key] != nil {
+					assert.Contains(t, handlerSpans, got[w.key].SpanContext().SpanID(), "handler never ran under process span %q", w.key)
 				}
 			}
 		})
@@ -712,41 +666,31 @@ func TestCoalescedStream_SupersededSequence(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil {
-		t.Fatalf("ConsumeQueue failed: %v", err)
-	}
+	require.NoError(t, err, "ConsumeQueue failed")
 
 	// Publish message 1
-	if err = bus.Publish(context.Background(), "aerial.coalesced.device.1", "state-v1", []byte("v1")); err != nil {
-		t.Fatalf("Publish 1 failed: %v", err)
-	}
+	err = bus.Publish(context.Background(), "aerial.coalesced.device.1", "state-v1", []byte("v1"))
+	require.NoError(t, err, "Publish 1 failed")
 	<-msg1Received
 
 	// Publish message 2 to the exact same subject to supersede message 1
-	if err = bus.Publish(context.Background(), "aerial.coalesced.device.1", "state-v2", []byte("v2")); err != nil {
-		t.Fatalf("Publish 2 failed: %v", err)
-	}
+	err = bus.Publish(context.Background(), "aerial.coalesced.device.1", "state-v2", []byte("v2"))
+	require.NoError(t, err, "Publish 2 failed")
 	select {
 	case <-handledMsg2:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for superseding message to be handled")
+		require.FailNow(t, "timed out waiting for superseding message to be handled")
 	}
 
 	// Now message 1 has been superseded
 	err = firstMsg.InProgress()
-	if !errors.Is(err, nats.ErrMsgNotFound) {
-		t.Errorf("expected ErrMsgNotFound on superseded message InProgress, got: %v", err)
-	}
+	assert.ErrorIs(t, err, nats.ErrMsgNotFound, "expected ErrMsgNotFound on superseded message InProgress")
 
 	// Snoozing superseded message should be a benign no-op (exercises coalesced supersede check)
-	if err := firstMsg.Snooze(0); err != nil {
-		t.Errorf("expected nil error on superseded message Snooze, got: %v", err)
-	}
+	assert.NoError(t, firstMsg.Snooze(0), "expected nil error on superseded message Snooze, got")
 
 	// Acking superseded message should be a benign no-op
-	if err := firstMsg.Ack(); err != nil {
-		t.Errorf("expected nil error on superseded message Ack, got: %v", err)
-	}
+	assert.NoError(t, firstMsg.Ack(), "expected nil error on superseded message Ack, got")
 
 	close(allowMsg1Finish)
 	<-doneMsg1
@@ -777,9 +721,7 @@ func TestMatchSubject(t *testing.T) {
 		t.Run(fmt.Sprintf("%s_vs_%s", tc.pattern, tc.subject), func(t *testing.T) {
 			t.Parallel()
 			got := matchSubject(tc.pattern, tc.subject)
-			if got != tc.want {
-				t.Errorf("matchSubject(%q, %q) = %v, want %v", tc.pattern, tc.subject, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "matchSubject(%q, %q)", tc.pattern, tc.subject)
 		})
 	}
 }
@@ -788,21 +730,15 @@ func TestMemoryBus_ClosedAndErrorPaths(t *testing.T) {
 	t.Parallel()
 
 	bus := NewMemoryBus()
-	if err := bus.Close(); err != nil {
-		t.Fatalf("Close failed: %v", err)
-	}
+	require.NoError(t, bus.Close(), "Close failed")
 
-	if err := bus.Publish(context.Background(), "sub", "id", "data"); err == nil {
-		t.Error("expected error publishing on closed bus, got nil")
-	}
+	assert.Error(t, bus.Publish(context.Background(), "sub", "id", "data"), "expected error publishing on closed bus")
 
-	if _, err := bus.Subscribe(context.Background(), "sub", "d", func(ctx context.Context, msg Message) error { return nil }); err == nil {
-		t.Error("expected error subscribing on closed bus, got nil")
-	}
+	_, err := bus.Subscribe(context.Background(), "sub", "d", func(ctx context.Context, msg Message) error { return nil })
+	assert.Error(t, err, "expected error subscribing on closed bus")
 
-	if _, err := bus.ConsumeQueue(context.Background(), "sub", "q", func(ctx context.Context, msg Message) error { return nil }); err == nil {
-		t.Error("expected error consume queue on closed bus, got nil")
-	}
+	_, err = bus.ConsumeQueue(context.Background(), "sub", "q", func(ctx context.Context, msg Message) error { return nil })
+	assert.Error(t, err, "expected error consume queue on closed bus")
 
 	// Snooze on closed bus
 	memMsg := &memMessage{
@@ -810,22 +746,16 @@ func TestMemoryBus_ClosedAndErrorPaths(t *testing.T) {
 		subject: "aerial.jobs.closed",
 		data:    []byte("closed"),
 	}
-	if err := memMsg.Snooze(0); err == nil {
-		t.Error("expected error snoozing message on closed bus, got nil")
-	}
+	assert.Error(t, memMsg.Snooze(0), "expected error snoozing message on closed bus")
 
 	// A nil header clones to an empty, non-nil header.
-	if h := cloneHeader(nil); h == nil {
-		t.Error("expected non-nil header from cloneHeader(nil)")
-	}
+	assert.NotNil(t, cloneHeader(nil), "expected non-nil header from cloneHeader(nil)")
 
 	// Serialization error on open bus
 	openBus := NewMemoryBus()
 	defer openBus.Close()
 	unmarshalable := make(chan int)
-	if err := openBus.Publish(context.Background(), "sub", "id", unmarshalable); err == nil {
-		t.Error("expected error serializing chan, got nil")
-	}
+	assert.Error(t, openBus.Publish(context.Background(), "sub", "id", unmarshalable), "expected error serializing chan")
 }
 
 func TestIsMessageNotFoundError(t *testing.T) {
@@ -843,10 +773,7 @@ func TestIsMessageNotFoundError(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		got := isMessageNotFoundError(tc.err)
-		if got != tc.want {
-			t.Errorf("isMessageNotFoundError(%v) = %v, want %v", tc.err, got, tc.want)
-		}
+		assert.Equal(t, tc.want, isMessageNotFoundError(tc.err), "isMessageNotFoundError(%v)", tc.err)
 	}
 }
 
@@ -854,16 +781,14 @@ func TestNewJetStreamBus_Validation(t *testing.T) {
 	t.Parallel()
 
 	// A nil connection is rejected.
-	if _, err := NewJetStreamBusFromConn(nil); err == nil {
-		t.Error("expected error for nil conn, got nil")
-	}
+	_, err := NewJetStreamBusFromConn(nil)
+	assert.Error(t, err, "expected error for nil conn")
 
 	// NewJetStreamBus with invalid URL and canceled context
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := NewJetStreamBus(ctx, "://"); err == nil {
-		t.Error("expected error for invalid nats url, got nil")
-	}
+	_, err = NewJetStreamBus(ctx, "://")
+	assert.Error(t, err, "expected error for invalid nats url")
 
 	// Successful connect and JetStream initialization via mock dialer
 	dialer := &mockNatsDialer{}
@@ -873,12 +798,9 @@ func TestNewJetStreamBus_Validation(t *testing.T) {
 		nats.NoReconnect(),
 		nats.MaxReconnects(0),
 	)
-	if err != nil {
-		t.Fatalf("NewJetStreamBus with mock dialer failed: %v", err)
-	}
-	if err = bus.Close(); err != nil {
-		t.Errorf("bus.Close failed: %v", err)
-	}
+	require.NoError(t, err, "NewJetStreamBus with mock dialer failed")
+	err = bus.Close()
+	assert.NoError(t, err, "bus.Close failed")
 
 	// NewJetStreamBusFromConn with valid connection
 	nc, err := nats.Connect("nats://127.0.0.1:4222",
@@ -887,16 +809,10 @@ func TestNewJetStreamBus_Validation(t *testing.T) {
 		nats.NoReconnect(),
 		nats.MaxReconnects(0),
 	)
-	if err != nil {
-		t.Fatalf("Connect with mock dialer failed: %v", err)
-	}
+	require.NoError(t, err, "Connect with mock dialer failed")
 	busConn, err := NewJetStreamBusFromConn(nc)
-	if err != nil {
-		t.Fatalf("NewJetStreamBusFromConn failed: %v", err)
-	}
-	if err := busConn.Close(); err != nil {
-		t.Errorf("busConn.Close failed: %v", err)
-	}
+	require.NoError(t, err, "NewJetStreamBusFromConn failed")
+	assert.NoError(t, busConn.Close(), "busConn.Close failed")
 }
 
 type mockNatsDialer struct{}
@@ -931,15 +847,14 @@ func TestJetStreamBus_ConsumerStats(t *testing.T) {
 	t.Parallel()
 
 	var nilJSBus *JetStreamBus
-	if _, _, err := nilJSBus.ConsumerStats(context.Background(), "stream", "consumer"); err == nil {
-		t.Error("expected error from nil bus ConsumerStats")
-	}
+	_, _, err := nilJSBus.ConsumerStats(context.Background(), "stream", "consumer")
+	assert.Error(t, err, "expected error from nil bus ConsumerStats")
 
 	memBusStats := NewMemoryBus()
 	defer memBusStats.Close()
-	if p, inf, err := memBusStats.ConsumerStats(context.Background(), "stream", "consumer"); err != nil || p != 0 || inf != 0 {
-		t.Errorf("MemoryBus.ConsumerStats = (%d, %d, %v), want (0, 0, nil)", p, inf, err)
-	}
+	p, inf, err := memBusStats.ConsumerStats(context.Background(), "stream", "consumer")
+	assert.NoError(t, err, "MemoryBus.ConsumerStats")
+	assert.Equal(t, []int64{0, 0}, []int64{p, inf}, "MemoryBus.ConsumerStats (pending, inflight)")
 
 	mjs := &mockJetStream{
 		existingStreams: make(map[string]*nats.StreamInfo),
@@ -949,16 +864,15 @@ func TestJetStreamBus_ConsumerStats(t *testing.T) {
 	}
 	bus := newJetStreamBusWithContext(nil, mjs)
 
-	if p, inf, err := bus.ConsumerStats(context.Background(), "stream", "consumer"); err != nil || p != 7 || inf != 3 {
-		t.Errorf("ConsumerStats with ctx = (%d, %d, %v), want (7, 3, nil)", p, inf, err)
-	}
-	if p, inf, err := bus.ConsumerStats(nil, "stream", "consumer"); err != nil || p != 7 || inf != 3 {
-		t.Errorf("ConsumerStats with nil ctx = (%d, %d, %v), want (7, 3, nil)", p, inf, err)
-	}
+	p, inf, err = bus.ConsumerStats(context.Background(), "stream", "consumer")
+	assert.NoError(t, err, "ConsumerStats with ctx")
+	assert.Equal(t, []int64{7, 3}, []int64{p, inf}, "ConsumerStats with ctx (pending, inflight)")
+	p, inf, err = bus.ConsumerStats(nil, "stream", "consumer")
+	assert.NoError(t, err, "ConsumerStats with nil ctx")
+	assert.Equal(t, []int64{7, 3}, []int64{p, inf}, "ConsumerStats with nil ctx (pending, inflight)")
 	mjs.consumerInfoErr = errors.New("simulated consumer info err")
-	if _, _, err := bus.ConsumerStats(context.Background(), "stream", "consumer"); err == nil {
-		t.Error("expected error from bus.ConsumerStats with consumerInfoErr")
-	}
+	_, _, err = bus.ConsumerStats(context.Background(), "stream", "consumer")
+	assert.Error(t, err, "expected error from bus.ConsumerStats with consumerInfoErr")
 }
 
 // newJetStreamBusWithContext builds a bus around js with a 1ms heartbeat. A
@@ -995,22 +909,12 @@ func TestJetStreamBusOptions(t *testing.T) {
 			t.Parallel()
 			o := nats.GetDefaultOptions()
 			for _, opt := range jetStreamBusOptions(tc.extra...) {
-				if err := opt(&o); err != nil {
-					t.Fatalf("apply option: %v", err)
-				}
+				require.NoError(t, opt(&o), "apply option")
 			}
-			if o.MaxReconnect != tc.wantMaxReconnect {
-				t.Errorf("MaxReconnect = %d, want %d", o.MaxReconnect, tc.wantMaxReconnect)
-			}
-			if o.RetryOnFailedConnect != tc.wantRetryOnFailed {
-				t.Errorf("RetryOnFailedConnect = %v, want %v", o.RetryOnFailedConnect, tc.wantRetryOnFailed)
-			}
-			if o.IgnoreAuthErrorAbort != tc.wantIgnoreAuthAbort {
-				t.Errorf("IgnoreAuthErrorAbort = %v, want %v", o.IgnoreAuthErrorAbort, tc.wantIgnoreAuthAbort)
-			}
-			if (o.ClosedCB != nil) != tc.wantClosedHandlerSet {
-				t.Errorf("ClosedCB set = %v, want %v", o.ClosedCB != nil, tc.wantClosedHandlerSet)
-			}
+			assert.Equal(t, tc.wantMaxReconnect, o.MaxReconnect, "MaxReconnect")
+			assert.Equal(t, tc.wantRetryOnFailed, o.RetryOnFailedConnect, "RetryOnFailedConnect")
+			assert.Equal(t, tc.wantIgnoreAuthAbort, o.IgnoreAuthErrorAbort, "IgnoreAuthErrorAbort")
+			assert.Equal(t, tc.wantClosedHandlerSet, o.ClosedCB != nil, "ClosedCB set")
 		})
 	}
 }
@@ -1019,9 +923,7 @@ func newMockDialedBus(t *testing.T) *JetStreamBus {
 	t.Helper()
 	bus, err := NewJetStreamBus(context.Background(), "nats://127.0.0.1:4222",
 		nats.SetCustomDialer(&mockNatsDialer{}), nats.Timeout(1*time.Second), nats.NoReconnect())
-	if err != nil {
-		t.Fatalf("NewJetStreamBus with mock dialer: %v", err)
-	}
+	require.NoError(t, err, "NewJetStreamBus with mock dialer")
 	return bus
 }
 
@@ -1048,11 +950,15 @@ func TestJetStreamBus_Healthy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := tc.bus.Healthy()
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("Healthy err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "Healthy")
+			} else {
+				require.NoError(t, err, "Healthy")
 			}
-			if errors.Is(err, ErrConnectionClosed) != tc.wantClosed {
-				t.Errorf("errors.Is(err, ErrConnectionClosed) = %v, want %v (err %v)", errors.Is(err, ErrConnectionClosed), tc.wantClosed, err)
+			if tc.wantClosed {
+				assert.ErrorIs(t, err, ErrConnectionClosed)
+			} else {
+				assert.NotErrorIs(t, err, ErrConnectionClosed)
 			}
 		})
 	}
@@ -1080,16 +986,10 @@ func TestBuildConnectOptions_UserCredentials(t *testing.T) {
 			opts := buildConnectOptions(tc.url, tc.user, tc.pass)
 			var natsOpts nats.Options
 			for _, opt := range opts {
-				if err := opt(&natsOpts); err != nil {
-					t.Fatalf("unexpected option error: %v", err)
-				}
+				require.NoError(t, opt(&natsOpts), "unexpected option error")
 			}
-			if natsOpts.User != tc.wantUser {
-				t.Errorf("natsOpts.User = %q, want %q", natsOpts.User, tc.wantUser)
-			}
-			if natsOpts.Password != tc.wantPassword {
-				t.Errorf("natsOpts.Password = %q, want %q", natsOpts.Password, tc.wantPassword)
-			}
+			assert.Equal(t, tc.wantUser, natsOpts.User, "natsOpts.User")
+			assert.Equal(t, tc.wantPassword, natsOpts.Password, "natsOpts.Password")
 		})
 	}
 }
@@ -1114,9 +1014,7 @@ func TestIsCoreSubject(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.subject, func(t *testing.T) {
 			t.Parallel()
-			if got := isCoreSubject(tc.subject); got != tc.want {
-				t.Errorf("isCoreSubject(%q) = %v, want %v", tc.subject, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isCoreSubject(tc.subject), "isCoreSubject(%q)", tc.subject)
 		})
 	}
 }
@@ -1150,19 +1048,13 @@ func TestJetStreamBus_CoreVoice_PublishValidation(t *testing.T) {
 			if tc.closedConn {
 				nc := startJetStreamServer(t)
 				b, err := NewJetStreamBusFromConn(nc)
-				if err != nil {
-					t.Fatalf("NewJetStreamBusFromConn failed: %v", err)
-				}
-				if closeErr := b.Close(); closeErr != nil {
-					t.Fatalf("bus.Close failed: %v", closeErr)
-				}
+				require.NoError(t, err, "NewJetStreamBusFromConn failed")
+				require.NoError(t, b.Close(), "bus.Close failed")
 				bus = b
 			}
 
 			err := bus.PublishWithHeader(context.Background(), tc.subject, "msg-1", []byte("payload"), nil)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-				t.Fatalf("PublishWithHeader error = %v, want substring %q", err, tc.wantErrSub)
-			}
+			require.ErrorContains(t, err, tc.wantErrSub, "PublishWithHeader error")
 		})
 	}
 }
@@ -1206,12 +1098,8 @@ func TestJetStreamBus_CoreVoice_SubscribeValidation(t *testing.T) {
 			if tc.closedConn {
 				nc := startJetStreamServer(t)
 				b, err := NewJetStreamBusFromConn(nc)
-				if err != nil {
-					t.Fatalf("NewJetStreamBusFromConn failed: %v", err)
-				}
-				if closeErr := b.Close(); closeErr != nil {
-					t.Fatalf("bus.Close failed: %v", closeErr)
-				}
+				require.NoError(t, err, "NewJetStreamBusFromConn failed")
+				require.NoError(t, b.Close(), "bus.Close failed")
 				bus = b
 			}
 
@@ -1219,14 +1107,10 @@ func TestJetStreamBus_CoreVoice_SubscribeValidation(t *testing.T) {
 				return nil
 			})
 			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("Subscribe error = %v, want errors.Is %v", err, tc.wantErrIs)
-				}
+				require.ErrorIs(t, err, tc.wantErrIs, "Subscribe error")
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-				t.Fatalf("Subscribe error = %v, want substring %q", err, tc.wantErrSub)
-			}
+			require.ErrorContains(t, err, tc.wantErrSub, "Subscribe error")
 		})
 	}
 }
@@ -1242,23 +1126,15 @@ type coreVoiceObservation struct {
 
 func assertCoreVoiceDelivery(t *testing.T, got coreVoiceObservation, wantSub, wantData, wantCustom, wantMsgID, wantTraceID string) {
 	t.Helper()
-	if got.subject != wantSub {
-		t.Errorf("gotSubject = %q, want %q", got.subject, wantSub)
+	assert.Equal(t, wantSub, got.subject, "gotSubject")
+	assert.Equal(t, wantData, got.data, "gotData")
+	if wantCustom != "" {
+		assert.Equal(t, wantCustom, got.customVal, "gotCustomVal")
 	}
-	if got.data != wantData {
-		t.Errorf("gotData = %q, want %q", got.data, wantData)
-	}
-	if wantCustom != "" && got.customVal != wantCustom {
-		t.Errorf("gotCustomVal = %q, want %q", got.customVal, wantCustom)
-	}
-	if got.msgID != wantMsgID {
-		t.Errorf("gotMsgID = %q, want %q", got.msgID, wantMsgID)
-	}
-	if got.delivered != 1 {
-		t.Errorf("gotDelivered = %d, want 1", got.delivered)
-	}
-	if wantTraceID != "" && got.traceID != wantTraceID {
-		t.Errorf("gotTraceID = %q, want %q", got.traceID, wantTraceID)
+	assert.Equal(t, wantMsgID, got.msgID, "gotMsgID")
+	assert.EqualValues(t, 1, got.delivered, "gotDelivered")
+	if wantTraceID != "" {
+		assert.Equal(t, wantTraceID, got.traceID, "gotTraceID")
 	}
 }
 
@@ -1280,9 +1156,7 @@ func runCoreVoiceTest(t *testing.T, tc coreVoiceTestCase) {
 	mjs := &mockJetStream{}
 	bus := newJetStreamBusWithContext(nc, mjs)
 	t.Cleanup(func() {
-		if closeErr := bus.Close(); closeErr != nil {
-			t.Errorf("bus.Close failed: %v", closeErr)
-		}
+		assert.NoError(t, bus.Close(), "bus.Close failed")
 	})
 
 	deliveredCh := make(chan struct{})
@@ -1300,13 +1174,9 @@ func runCoreVoiceTest(t *testing.T, tc coreVoiceTestCase) {
 		}
 		return tc.handlerErr
 	})
-	if err != nil {
-		t.Fatalf("Subscribe failed: %v", err)
-	}
+	require.NoError(t, err, "Subscribe failed")
 	t.Cleanup(func() {
-		if unsubErr := sub.Unsubscribe(); unsubErr != nil {
-			t.Errorf("sub.Unsubscribe failed: %v", unsubErr)
-		}
+		assert.NoError(t, sub.Unsubscribe(), "sub.Unsubscribe failed")
 	})
 
 	ctx := context.Background()
@@ -1318,19 +1188,15 @@ func runCoreVoiceTest(t *testing.T, tc coreVoiceTestCase) {
 		customHdr.Set(tc.customKey, tc.customVal)
 	}
 
-	if pubErr := bus.PublishWithHeader(ctx, tc.subject, tc.msgID, []byte(tc.payload), customHdr); pubErr != nil {
-		t.Fatalf("PublishWithHeader failed: %v", pubErr)
-	}
+	require.NoError(t, bus.PublishWithHeader(ctx, tc.subject, tc.msgID, []byte(tc.payload), customHdr), "PublishWithHeader failed")
 
 	select {
 	case <-deliveredCh:
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for message delivery on core subject")
+		require.FailNow(t, "timed out waiting for message delivery on core subject")
 	}
 
-	if mjs.publishedCount() != 0 {
-		t.Errorf("JetStream PublishMsg called %d times for core subject, want 0", mjs.publishedCount())
-	}
+	assert.Zero(t, mjs.publishedCount(), "JetStream PublishMsg calls for core subject")
 
 	wantTrace := ""
 	if tc.traceparent != "" {
@@ -1342,9 +1208,7 @@ func runCoreVoiceTest(t *testing.T, tc coreVoiceTestCase) {
 		pubSpanNamed("pub", parentRemote, "voice.stream.* publish", tc.subject, tc.msgID),
 		tc.wantSpan,
 	})
-	if spans["proc"] == nil {
-		t.Errorf("expected process span for %s", tc.subject)
-	}
+	assert.NotNil(t, spans["proc"], "expected process span for %s", tc.subject)
 }
 
 func TestJetStreamBus_CoreVoice_PublishSubscribeDispatch(t *testing.T) {

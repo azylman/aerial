@@ -3,12 +3,13 @@ package store
 import (
 	"context"
 	"os"
-	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -24,9 +25,7 @@ func TestMain(m *testing.M) {
 func newTestStore(t *testing.T, stack string) *Store {
 	t.Helper()
 	db, err := pgutil.OpenSQL(context.Background(), pgtest.NewDSN(t), pgutil.SQLOptions{})
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = db.Close() })
 	return NewStore(db, stack)
 }
@@ -66,9 +65,7 @@ func TestDecideBatch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := decideBatch(tc.cur, tc.batch); got != tc.want {
-				t.Errorf("decideBatch() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, decideBatch(tc.cur, tc.batch), "decideBatch()")
 		})
 	}
 }
@@ -102,30 +99,18 @@ func runApplyBatchCase(t *testing.T, tc applyBatchCase) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	for _, s := range tc.seed {
-		if _, err := store.ApplyBatch(ctx, s); err != nil {
-			t.Fatalf("seed ApplyBatch: %v", err)
-		}
+		_, err := store.ApplyBatch(ctx, s)
+		require.NoError(t, err, "seed ApplyBatch")
 	}
 	outcome, err := store.ApplyBatch(ctx, tc.batch)
-	if err != nil {
-		t.Fatalf("ApplyBatch() err = %v", err)
-	}
-	if outcome.Decision != tc.wantDecision {
-		t.Errorf("Decision = %q, want %q", outcome.Decision, tc.wantDecision)
-	}
-	if outcome.StepsIndexed != tc.wantSteps {
-		t.Errorf("StepsIndexed = %d, want %d", outcome.StepsIndexed, tc.wantSteps)
-	}
-	if (tc.wantDecision == DecisionStale) != outcome.Stale {
-		t.Errorf("Stale = %v, want stale=%v", outcome.Stale, tc.wantDecision == DecisionStale)
-	}
+	require.NoError(t, err, "ApplyBatch()")
+	assert.Equal(t, tc.wantDecision, outcome.Decision, "Decision")
+	assert.Equal(t, tc.wantSteps, outcome.StepsIndexed, "StepsIndexed")
+	assert.Equal(t, tc.wantDecision == DecisionStale, outcome.Stale, "Stale")
 	marks, err := store.GetWatermarks(ctx, "aerial")
-	if err != nil {
-		t.Fatalf("GetWatermarks() err = %v", err)
-	}
-	if len(marks) != 1 || marks[0].LastIndexedStep != tc.wantLastStep {
-		t.Fatalf("watermarks = %+v, want last step %d", marks, tc.wantLastStep)
-	}
+	require.NoError(t, err, "GetWatermarks()")
+	require.Len(t, marks, 1, "watermarks = %+v", marks)
+	require.Equal(t, tc.wantLastStep, marks[0].LastIndexedStep, "watermark last step")
 	assertStepContents(ctx, t, store, tc.wantStepContent)
 }
 
@@ -135,21 +120,15 @@ func assertStepContents(ctx context.Context, t *testing.T, store *Store, want ma
 		return
 	}
 	steps, err := store.GetSteps(ctx, "aerial", "sess-1", 0, 10)
-	if err != nil {
-		t.Fatalf("GetSteps() err = %v", err)
-	}
+	require.NoError(t, err, "GetSteps()")
 	got := map[int]string{}
 	for _, st := range steps {
 		got[st.StepIndex] = st.Content
 	}
 	for idx, want := range want {
-		if got[idx] != want {
-			t.Errorf("step %d content = %q, want %q", idx, got[idx], want)
-		}
+		assert.Equal(t, want, got[idx], "step %d content", idx)
 	}
-	if len(steps) != len(want) {
-		t.Errorf("reset left %d steps, want %d", len(steps), len(want))
-	}
+	assert.Len(t, steps, len(want), "reset left %d steps", len(steps))
 }
 
 func TestApplyBatch(t *testing.T) {
@@ -203,9 +182,8 @@ func TestApplyBatchValidation(t *testing.T) {
 			default:
 				store = newTestStore(t, "aerial")
 			}
-			if _, err := store.ApplyBatch(context.Background(), tc.batch); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("ApplyBatch() err = %v, want substring %q", err, tc.wantErr)
-			}
+			_, err := store.ApplyBatch(context.Background(), tc.batch)
+			assert.ErrorContains(t, err, tc.wantErr, "ApplyBatch()")
 		})
 	}
 }
@@ -218,23 +196,15 @@ func TestApplyBatchConcurrentDuplicateFirstBatch(t *testing.T) {
 	batch := testBatch("sess-dup", epoch, 0, 3, false, false)
 
 	first, err := store.ApplyBatch(ctx, batch)
-	if err != nil {
-		t.Fatalf("first ApplyBatch() err = %v", err)
-	}
+	require.NoError(t, err, "first ApplyBatch()")
 	second, err := store.ApplyBatch(ctx, batch)
-	if err != nil {
-		t.Fatalf("redelivered ApplyBatch() err = %v", err)
-	}
-	if first.Decision != DecisionInsert || second.Decision != DecisionAppend {
-		t.Fatalf("decisions = %q, %q; want insert then append", first.Decision, second.Decision)
-	}
-	if second.StepsIndexed != 0 {
-		t.Fatalf("redelivery indexed %d steps, want 0", second.StepsIndexed)
-	}
+	require.NoError(t, err, "redelivered ApplyBatch()")
+	require.Equal(t, DecisionInsert, first.Decision, "first decision")
+	require.Equal(t, DecisionAppend, second.Decision, "second decision")
+	require.Equal(t, 0, second.StepsIndexed, "redelivery indexed %d steps", second.StepsIndexed)
 	steps, err := store.GetSteps(ctx, "aerial", "sess-dup", 0, 10)
-	if err != nil || len(steps) != 4 {
-		t.Fatalf("steps = %d (%v), want exactly 4", len(steps), err)
-	}
+	require.NoError(t, err, "GetSteps")
+	require.Len(t, steps, 4, "steps")
 }
 
 func TestApplyBatchRacingFirstBatches(t *testing.T) {
@@ -255,17 +225,12 @@ func TestApplyBatchRacingFirstBatches(t *testing.T) {
 	}
 	wg.Wait()
 	for i, err := range errs {
-		if err != nil {
-			t.Fatalf("delivery %d ApplyBatch() err = %v", i, err)
-		}
+		require.NoError(t, err, "delivery %d ApplyBatch()", i)
 	}
-	if total := outcomes[0].StepsIndexed + outcomes[1].StepsIndexed; total != 4 {
-		t.Errorf("deliveries indexed %d + %d steps, want 4 in total", outcomes[0].StepsIndexed, outcomes[1].StepsIndexed)
-	}
+	assert.Equal(t, 4, outcomes[0].StepsIndexed+outcomes[1].StepsIndexed, "deliveries indexed %d + %d steps", outcomes[0].StepsIndexed, outcomes[1].StepsIndexed)
 	steps, err := store.GetSteps(ctx, "aerial", "sess-race", 0, 10)
-	if err != nil || len(steps) != 4 {
-		t.Fatalf("steps = %d (%v), want exactly 4", len(steps), err)
-	}
+	require.NoError(t, err, "GetSteps")
+	require.Len(t, steps, 4, "steps")
 }
 
 func TestApplyBatchRedeliveredResetPreservesAppends(t *testing.T) {
@@ -276,27 +241,21 @@ func TestApplyBatchRedeliveredResetPreservesAppends(t *testing.T) {
 	reset := testBatch("sess-replay", epoch, 0, 2, false, true)
 	appended := testBatch("sess-replay", epoch, 3, 4, false, false)
 
-	if _, err := store.ApplyBatch(ctx, reset); err != nil {
-		t.Fatalf("reset ApplyBatch() err = %v", err)
-	}
-	if _, err := store.ApplyBatch(ctx, appended); err != nil {
-		t.Fatalf("append ApplyBatch() err = %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, reset)
+	require.NoError(t, err, "reset ApplyBatch()")
+	_, err = store.ApplyBatch(ctx, appended)
+	require.NoError(t, err, "append ApplyBatch()")
 	replay, err := store.ApplyBatch(ctx, reset)
-	if err != nil {
-		t.Fatalf("replay ApplyBatch() err = %v", err)
-	}
-	if replay.Decision != DecisionDuplicateFinal || replay.StepsIndexed != 0 {
-		t.Fatalf("replay = %+v, want duplicate re-publish of 0 steps", replay)
-	}
+	require.NoError(t, err, "replay ApplyBatch()")
+	require.Equal(t, DecisionDuplicateFinal, replay.Decision, "replay decision")
+	require.Equal(t, 0, replay.StepsIndexed, "replay steps indexed")
 	steps, err := store.GetSteps(ctx, "aerial", "sess-replay", 0, 10)
-	if err != nil || len(steps) != 5 {
-		t.Fatalf("steps = %d (%v), want all 5 preserved", len(steps), err)
-	}
+	require.NoError(t, err, "GetSteps")
+	require.Len(t, steps, 5, "steps, want all 5 preserved")
 	marks, err := store.GetWatermarks(ctx, "aerial")
-	if err != nil || len(marks) != 1 || marks[0].LastIndexedStep != 4 {
-		t.Fatalf("watermarks = %+v (%v), want cursor at step 4", marks, err)
-	}
+	require.NoError(t, err, "GetWatermarks")
+	require.Len(t, marks, 1, "watermarks = %+v", marks)
+	require.Equal(t, 4, marks[0].LastIndexedStep, "watermark cursor")
 }
 
 func TestAcquireThreadSummaryLock(t *testing.T) {
@@ -314,9 +273,7 @@ func TestAcquireThreadSummaryLock(t *testing.T) {
 			t.Parallel()
 			store := newTestStore(t, "aerial")
 			release, err := store.AcquireThreadSummaryLock(context.Background(), tc.threadID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("AcquireThreadSummaryLock() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "AcquireThreadSummaryLock()")
 			if tc.wantErr {
 				return
 			}
@@ -329,19 +286,17 @@ func TestAcquireThreadSummaryLock(t *testing.T) {
 func TestAcquireThreadSummaryLockNilStore(t *testing.T) {
 	t.Parallel()
 	var store *Store
-	if _, err := store.AcquireThreadSummaryLock(context.Background(), "thread-1"); err == nil {
-		t.Errorf("expected error from nil store")
-	}
+	_, err := store.AcquireThreadSummaryLock(context.Background(), "thread-1")
+	assert.Error(t, err, "expected error from nil store")
 }
 
 // advisoryLocks counts advisory locks currently granted in the test database.
 func advisoryLocks(t *testing.T, store *Store) int {
 	t.Helper()
 	var n int
-	if err := store.db.QueryRowContext(context.Background(),
-		`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&n); err != nil {
-		t.Fatalf("count advisory locks: %v", err)
-	}
+	err := store.db.QueryRowContext(context.Background(),
+		`SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`).Scan(&n)
+	require.NoError(t, err, "count advisory locks")
 	return n
 }
 
@@ -350,31 +305,20 @@ func TestAcquireThreadSummaryLockExclusion(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	release, err := store.AcquireThreadSummaryLock(ctx, "thread-1")
-	if err != nil {
-		t.Fatalf("AcquireThreadSummaryLock() err = %v", err)
-	}
-	if n := advisoryLocks(t, store); n != 1 {
-		t.Fatalf("advisory locks held = %d, want 1", n)
-	}
+	require.NoError(t, err, "AcquireThreadSummaryLock()")
+	require.Equal(t, 1, advisoryLocks(t, store), "advisory locks held")
 	// A second summarizer for the same thread blocks until its deadline.
 	waitCtx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 	defer cancel()
-	if _, waitErr := store.AcquireThreadSummaryLock(waitCtx, "thread-1"); waitErr == nil || !strings.Contains(waitErr.Error(), "acquire summary lock") {
-		t.Fatalf("contended AcquireThreadSummaryLock() err = %v, want acquire summary lock failure", waitErr)
-	}
+	_, waitErr := store.AcquireThreadSummaryLock(waitCtx, "thread-1")
+	require.ErrorContains(t, waitErr, "acquire summary lock", "contended AcquireThreadSummaryLock()")
 	other, err := store.AcquireThreadSummaryLock(ctx, "thread-2")
-	if err != nil {
-		t.Fatalf("other thread AcquireThreadSummaryLock() err = %v", err)
-	}
+	require.NoError(t, err, "other thread AcquireThreadSummaryLock()")
 	other()
 	release()
-	if n := advisoryLocks(t, store); n != 0 {
-		t.Fatalf("advisory locks held after release = %d, want 0", n)
-	}
+	require.Equal(t, 0, advisoryLocks(t, store), "advisory locks held after release")
 	again, err := store.AcquireThreadSummaryLock(ctx, "thread-1")
-	if err != nil {
-		t.Fatalf("re-acquire after release err = %v", err)
-	}
+	require.NoError(t, err, "re-acquire after release")
 	again()
 }
 
@@ -383,34 +327,25 @@ func TestAcquireThreadSummaryLockTerminatedSession(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	release, err := store.AcquireThreadSummaryLock(ctx, "thread-term")
-	if err != nil {
-		t.Fatalf("AcquireThreadSummaryLock() err = %v", err)
-	}
+	require.NoError(t, err, "AcquireThreadSummaryLock()")
 	// Kill the lock holder's backend so the release's unlock fails and the
 	// connection is destroyed instead of returned to the pool.
-	if _, killErr := store.db.ExecContext(ctx,
-		`SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid() AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`); killErr != nil {
-		t.Fatalf("terminate lock holder: %v", killErr)
-	}
+	_, killErr := store.db.ExecContext(ctx,
+		`SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid() AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`)
+	require.NoError(t, killErr, "terminate lock holder")
 	release()
 	release()
 	reacquireCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	again, err := store.AcquireThreadSummaryLock(reacquireCtx, "thread-term")
-	if err != nil {
-		t.Fatalf("re-acquire after terminated holder err = %v", err)
-	}
+	require.NoError(t, err, "re-acquire after terminated holder")
 	again()
-	if n := advisoryLocks(t, store); n != 0 {
-		t.Fatalf("advisory locks held = %d, want 0", n)
-	}
+	require.Equal(t, 0, advisoryLocks(t, store), "advisory locks held")
 }
 
 func TestSummaryLockKey(t *testing.T) {
 	t.Parallel()
-	if got := summaryLockKey("  thread-1 "); got != "transcripts-summary:thread-1" {
-		t.Errorf("summaryLockKey = %q", got)
-	}
+	assert.Equal(t, "transcripts-summary:thread-1", summaryLockKey("  thread-1 "), "summaryLockKey")
 }
 
 func TestExtractPgxConn(t *testing.T) {
@@ -431,11 +366,10 @@ func TestExtractPgxConn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := extractPgxConn(tc.input)
-			if tc.wantNil && got != nil {
-				t.Fatalf("extractPgxConn() = %v, want nil", got)
-			}
-			if !tc.wantNil && got != fakePgx {
-				t.Fatalf("extractPgxConn() = %v, want %v", got, fakePgx)
+			if tc.wantNil {
+				require.Nil(t, got, "extractPgxConn()")
+			} else {
+				require.Same(t, fakePgx, got, "extractPgxConn()")
 			}
 		})
 	}
@@ -452,31 +386,22 @@ func (w *fakeConnWrapper) Conn() *pgx.Conn {
 func runDestroyConnCase(ctx context.Context, t *testing.T, store *Store, name string, holdLock, closeBefore bool) {
 	t.Helper()
 	conn, err := store.db.Conn(ctx)
-	if err != nil {
-		t.Fatalf("conn: %v", err)
-	}
+	require.NoError(t, err, "conn")
 	lockKey := "test-destroy-conn-" + name
 	if holdLock {
-		if _, lockErr := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext($1))`, lockKey); lockErr != nil {
-			t.Fatalf("acquire lock: %v", lockErr)
-		}
+		_, lockErr := conn.ExecContext(ctx, `SELECT pg_advisory_lock(hashtext($1))`, lockKey)
+		require.NoError(t, lockErr, "acquire lock")
 	}
 	if closeBefore {
-		if closeErr := conn.Close(); closeErr != nil {
-			t.Fatalf("close: %v", closeErr)
-		}
+		require.NoError(t, conn.Close(), "close")
 	}
 	destroyConn(conn)
-	if closeErr := conn.Close(); closeErr == nil {
-		t.Errorf("expected error closing destroyed conn")
-	}
+	assert.Error(t, conn.Close(), "expected error closing destroyed conn")
 	if !holdLock {
 		return
 	}
 	probeConn, err := store.db.Conn(ctx)
-	if err != nil {
-		t.Fatalf("probe conn: %v", err)
-	}
+	require.NoError(t, err, "probe conn")
 	defer probeConn.Close()
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -486,17 +411,16 @@ func runDestroyConnCase(ctx context.Context, t *testing.T, store *Store, name st
 	for {
 		var acquired bool
 		if queryErr := probeConn.QueryRowContext(ctx, `SELECT pg_try_advisory_lock(hashtext($1))`, lockKey).Scan(&acquired); queryErr == nil && acquired {
-			if _, unlockErr := probeConn.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtext($1))`, lockKey); unlockErr != nil {
-				t.Fatalf("unlock advisory lock: %v", unlockErr)
-			}
+			_, unlockErr := probeConn.ExecContext(ctx, `SELECT pg_advisory_unlock(hashtext($1))`, lockKey)
+			require.NoError(t, unlockErr, "unlock advisory lock")
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for advisory lock release after destroyConn")
+			require.FailNow(t, "timed out waiting for advisory lock release after destroyConn")
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("context cancelled: %v", ctx.Err())
+			require.FailNow(t, "context cancelled", "%v", ctx.Err())
 		case <-ticker.C:
 		}
 	}
@@ -529,23 +453,14 @@ func TestApplyBatchToolCallID(t *testing.T) {
 	batch.Steps[0].ToolCalls = []transcriptwire.TranscriptToolCall{{Name: "bash", ID: "call-9"}}
 	batch.Steps[0].ToolName = "bash"
 	store := newTestStore(t, "aerial")
-	if _, err := store.ApplyBatch(context.Background(), batch); err != nil {
-		t.Fatalf("ApplyBatch: %v", err)
-	}
+	_, err := store.ApplyBatch(context.Background(), batch)
+	require.NoError(t, err, "ApplyBatch")
 	steps, err := store.GetSteps(context.Background(), "aerial", "sess-tools", 0, 0)
-	if err != nil {
-		t.Fatalf("GetSteps: %v", err)
-	}
-	if len(steps) != 1 {
-		t.Fatalf("steps = %+v, want 1 step", steps)
-	}
+	require.NoError(t, err, "GetSteps")
+	require.Len(t, steps, 1, "steps")
 	var toolCallID string
-	if err := store.db.QueryRowContext(context.Background(), `SELECT tool_call_id FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-tools' AND step_index = 0`).Scan(&toolCallID); err != nil {
-		t.Fatalf("query tool_call_id: %v", err)
-	}
-	if toolCallID != "call-9" {
-		t.Fatalf("tool_call_id = %q, want call-9", toolCallID)
-	}
+	require.NoError(t, store.db.QueryRowContext(context.Background(), `SELECT tool_call_id FROM transcript_steps WHERE agent = 'aerial' AND session_id = 'sess-tools' AND step_index = 0`).Scan(&toolCallID), "query tool_call_id")
+	require.Equal(t, "call-9", toolCallID, "tool_call_id")
 }
 
 func TestParseStepCreatedAt(t *testing.T) {
@@ -567,11 +482,9 @@ func TestParseStepCreatedAt(t *testing.T) {
 			t.Parallel()
 			got := parseStepCreatedAt(tc.raw)
 			if tc.useNear {
-				if got.Before(now.Add(-time.Minute)) || got.After(time.Now().UTC().Add(time.Minute)) {
-					t.Errorf("parseStepCreatedAt(%q) = %v, want near now", tc.raw, got)
-				}
-			} else if !got.Equal(tc.want) {
-				t.Errorf("parseStepCreatedAt(%q) = %v, want %v", tc.raw, got, tc.want)
+				assert.WithinRange(t, got, now.Add(-time.Minute), time.Now().UTC().Add(time.Minute), "parseStepCreatedAt(%q) want near now", tc.raw)
+			} else {
+				assert.WithinDuration(t, tc.want, got, 0, "parseStepCreatedAt(%q)", tc.raw)
 			}
 		})
 	}
@@ -610,16 +523,13 @@ func TestApplyBatchExecFailures(t *testing.T) {
 			store := newTestStore(t, "aerial")
 			ctx := context.Background()
 			if tc.seed {
-				if _, err := store.ApplyBatch(ctx, plainSeed); err != nil {
-					t.Fatalf("seed: %v", err)
-				}
+				_, err := store.ApplyBatch(ctx, plainSeed)
+				require.NoError(t, err, "seed")
 			}
-			if _, err := store.db.ExecContext(ctx, tc.sabotageSQL); err != nil {
-				t.Fatalf("sabotage: %v", err)
-			}
-			if _, err := store.ApplyBatch(ctx, tc.batch); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
-				t.Errorf("ApplyBatch() err = %v, want substring %q", err, tc.wantSub)
-			}
+			_, err := store.db.ExecContext(ctx, tc.sabotageSQL)
+			require.NoError(t, err, "sabotage")
+			_, err = store.ApplyBatch(ctx, tc.batch)
+			assert.ErrorContains(t, err, tc.wantSub, "ApplyBatch()")
 		})
 	}
 }
@@ -631,12 +541,9 @@ func TestApplyBatchEmptyStackDefaults(t *testing.T) {
 	batch := testBatch("sess-d", epoch, 0, 1, false, false)
 	batch.Stack = "  "
 	outcome, err := store.ApplyBatch(context.Background(), batch)
-	if err != nil {
-		t.Fatalf("ApplyBatch() err = %v", err)
-	}
-	if outcome.Decision != DecisionInsert || outcome.StepsIndexed != 2 {
-		t.Errorf("outcome = %+v, want insert of 2 steps", outcome)
-	}
+	require.NoError(t, err, "ApplyBatch()")
+	assert.Equal(t, DecisionInsert, outcome.Decision, "outcome decision")
+	assert.Equal(t, 2, outcome.StepsIndexed, "outcome steps indexed")
 }
 
 func TestApplyBatchEmptySteps(t *testing.T) {
@@ -647,12 +554,9 @@ func TestApplyBatchEmptySteps(t *testing.T) {
 	batch.Steps = nil
 	batch.FirstStep, batch.LastStep = 0, 0
 	outcome, err := store.ApplyBatch(context.Background(), batch)
-	if err != nil {
-		t.Fatalf("ApplyBatch() err = %v", err)
-	}
-	if outcome.Decision != DecisionInsert || outcome.StepsIndexed != 0 {
-		t.Errorf("outcome = %+v, want empty insert", outcome)
-	}
+	require.NoError(t, err, "ApplyBatch()")
+	assert.Equal(t, DecisionInsert, outcome.Decision, "outcome decision")
+	assert.Equal(t, 0, outcome.StepsIndexed, "outcome steps indexed")
 }
 
 func TestApplyBatchAppendEqualEpoch(t *testing.T) {
@@ -660,16 +564,12 @@ func TestApplyBatchAppendEqualEpoch(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-eq", epoch, 0, 2, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-eq", epoch, 0, 2, false, false))
+	require.NoError(t, err, "seed")
 	outcome, err := store.ApplyBatch(ctx, testBatch("sess-eq", epoch, 3, 4, false, false))
-	if err != nil {
-		t.Fatalf("ApplyBatch() err = %v", err)
-	}
-	if outcome.Decision != DecisionAppend || outcome.StepsIndexed != 2 {
-		t.Errorf("outcome = %+v, want append of 2", outcome)
-	}
+	require.NoError(t, err, "ApplyBatch()")
+	assert.Equal(t, DecisionAppend, outcome.Decision, "outcome decision")
+	assert.Equal(t, 2, outcome.StepsIndexed, "outcome steps indexed")
 }
 
 func TestApplyBatchMultiAgent(t *testing.T) {
@@ -683,20 +583,13 @@ func TestApplyBatchMultiAgent(t *testing.T) {
 	batchAlpha.Stack = "agent-alpha"
 
 	outcome, err := store.ApplyBatch(ctx, batchAlpha)
-	if err != nil {
-		t.Fatalf("ApplyBatch(agent-alpha) err = %v", err)
-	}
-	if outcome.Decision != DecisionInsert || outcome.StepsIndexed != 3 {
-		t.Fatalf("outcome = %+v, want insert of 3", outcome)
-	}
+	require.NoError(t, err, "ApplyBatch(agent-alpha)")
+	require.Equal(t, DecisionInsert, outcome.Decision, "outcome decision")
+	require.Equal(t, 3, outcome.StepsIndexed, "outcome steps indexed")
 
 	steps, err := store.GetSteps(ctx, "agent-alpha", "sess-alpha", 0, 5)
-	if err != nil {
-		t.Fatalf("GetSteps(agent-alpha) err = %v", err)
-	}
-	if len(steps) != 3 {
-		t.Fatalf("got %d steps, want 3", len(steps))
-	}
+	require.NoError(t, err, "GetSteps(agent-alpha)")
+	require.Len(t, steps, 3)
 }
 
 func TestStoreSummaryOperations(t *testing.T) {
@@ -707,45 +600,30 @@ func TestStoreSummaryOperations(t *testing.T) {
 	epoch := now.Add(-time.Hour)
 
 	batch := testBatch("sess-due", epoch, 0, 5, true, false)
-	if _, err := store.ApplyBatch(ctx, batch); err != nil {
-		t.Fatalf("seed batch: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, batch)
+	require.NoError(t, err, "seed batch")
 
 	candidates, err := store.ListDueSessions(ctx, 10*time.Minute, 1, 10, now)
-	if err != nil {
-		t.Fatalf("ListDueSessions() err = %v", err)
-	}
-	if len(candidates) != 1 {
-		t.Fatalf("ListDueSessions() returned %d candidates, want 1", len(candidates))
-	}
+	require.NoError(t, err, "ListDueSessions()")
+	require.Len(t, candidates, 1, "ListDueSessions() returned %d candidates", len(candidates))
 	cand := candidates[0]
-	if cand.SessionID != "sess-due" || cand.LastIndexed != 5 {
-		t.Errorf("unexpected candidate: %+v", cand)
-	}
+	assert.Equal(t, "sess-due", cand.SessionID, "candidate session")
+	assert.Equal(t, 5, cand.LastIndexed, "candidate last indexed")
 
-	if saveErr := store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary", cand.LastIndexed); saveErr != nil {
-		t.Fatalf("SaveSummary() err = %v", saveErr)
-	}
+	require.NoError(t, store.SaveSummary(ctx, "aerial", "sess-due", "persisted summary", cand.LastIndexed), "SaveSummary()")
 
 	after, afterErr := store.ListDueSessions(ctx, 10*time.Minute, 1, 10, now)
-	if afterErr != nil {
-		t.Fatalf("ListDueSessions() after save err = %v", afterErr)
-	}
-	if len(after) != 0 {
-		t.Errorf("ListDueSessions() after save returned %d candidates, want 0", len(after))
-	}
+	require.NoError(t, afterErr, "ListDueSessions() after save")
+	assert.Empty(t, after, "ListDueSessions() after save returned %d candidates", len(after))
 }
 
 func TestStoreSummaryValidationErrors(t *testing.T) {
 	t.Parallel()
 	st := newTestStore(t, "aerial")
 	emptyStackStore := NewStore(st.db, "")
-	if _, err := emptyStackStore.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now()); err == nil {
-		t.Errorf("expected ListDueSessions error on empty stack")
-	}
-	if err := emptyStackStore.SaveSummary(context.Background(), "aerial", "s", "sum", 1); err == nil {
-		t.Errorf("expected SaveSummary error on empty stack")
-	}
+	_, err := emptyStackStore.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now())
+	assert.Error(t, err, "expected ListDueSessions error on empty stack")
+	assert.Error(t, emptyStackStore.SaveSummary(context.Background(), "aerial", "s", "sum", 1), "expected SaveSummary error on empty stack")
 }
 
 func TestStoreClosedDBErrors(t *testing.T) {
@@ -755,18 +633,13 @@ func TestStoreClosedDBErrors(t *testing.T) {
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
 	batch := testBatch("sess-closed", epoch, 0, 1, false, false)
 
-	if _, err := store.ApplyBatch(context.Background(), batch); err == nil {
-		t.Errorf("expected ApplyBatch error on closed db")
-	}
-	if _, err := store.AcquireThreadSummaryLock(context.Background(), "thread-closed"); err == nil {
-		t.Errorf("expected AcquireThreadSummaryLock error on closed db")
-	}
-	if _, err := store.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now()); err == nil {
-		t.Errorf("expected ListDueSessions error on closed db")
-	}
-	if err := store.SaveSummary(context.Background(), "aerial", "s", "sum", 1); err == nil {
-		t.Errorf("expected SaveSummary error on closed db")
-	}
+	_, err := store.ApplyBatch(context.Background(), batch)
+	assert.Error(t, err, "expected ApplyBatch error on closed db")
+	_, err = store.AcquireThreadSummaryLock(context.Background(), "thread-closed")
+	assert.Error(t, err, "expected AcquireThreadSummaryLock error on closed db")
+	_, err = store.ListDueSessions(context.Background(), time.Hour, 1, 10, time.Now())
+	assert.Error(t, err, "expected ListDueSessions error on closed db")
+	assert.Error(t, store.SaveSummary(context.Background(), "aerial", "s", "sum", 1), "expected SaveSummary error on closed db")
 }
 
 type recordSummaryRejectionCase struct {
@@ -787,12 +660,10 @@ type recordSummaryRejectionCase struct {
 func seedRejectionStore(t *testing.T, stack string, presetAttempts int) (*Store, *Store) {
 	t.Helper()
 	seeded := newTestStore(t, "aerial")
-	if _, err := seeded.ApplyBatch(context.Background(), testBatch("sess-1", rejectionEpoch, 0, 4, true, false)); err != nil {
-		t.Fatalf("seed batch: %v", err)
-	}
-	if _, err := seeded.db.ExecContext(context.Background(), `UPDATE session_summaries SET summary_attempts = $1 WHERE session_id = 'sess-1'`, presetAttempts); err != nil {
-		t.Fatalf("preset attempts: %v", err)
-	}
+	_, err := seeded.ApplyBatch(context.Background(), testBatch("sess-1", rejectionEpoch, 0, 4, true, false))
+	require.NoError(t, err, "seed batch")
+	_, err = seeded.db.ExecContext(context.Background(), `UPDATE session_summaries SET summary_attempts = $1 WHERE session_id = 'sess-1'`, presetAttempts)
+	require.NoError(t, err, "preset attempts")
 	return seeded, NewStore(seeded.db, stack)
 }
 
@@ -806,29 +677,17 @@ func runRecordSummaryRejectionCase(t *testing.T, tc recordSummaryRejectionCase) 
 		_ = seeded.db.Close()
 	}
 	got, recErr := st.RecordSummaryRejection(ctx, "aerial", tc.session, tc.lastIndexed)
-	if (recErr != nil) != tc.wantErr {
-		t.Fatalf("RecordSummaryRejection() err = %v, wantErr %v", recErr, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, recErr != nil, "RecordSummaryRejection()")
 	if tc.closeDB {
 		return
 	}
-	if got != tc.wantAttempts {
-		t.Errorf("RecordSummaryRejection() = %d, want %d", got, tc.wantAttempts)
-	}
+	assert.Equal(t, tc.wantAttempts, got, "RecordSummaryRejection()")
 	var stored int
-	if err := seeded.db.QueryRowContext(ctx, `SELECT summary_attempts FROM session_summaries WHERE session_id = 'sess-1'`).Scan(&stored); err != nil {
-		t.Fatalf("read attempts: %v", err)
-	}
-	if stored != tc.wantStored {
-		t.Errorf("stored attempts = %d, want %d", stored, tc.wantStored)
-	}
+	require.NoError(t, seeded.db.QueryRowContext(ctx, `SELECT summary_attempts FROM session_summaries WHERE session_id = 'sess-1'`).Scan(&stored), "read attempts")
+	assert.Equal(t, tc.wantStored, stored, "stored attempts")
 	due, dueErr := seeded.ListDueSessions(ctx, 10*time.Minute, 1, 10, rejectionEpoch.Add(time.Hour))
-	if dueErr != nil {
-		t.Fatalf("ListDueSessions() err = %v", dueErr)
-	}
-	if (len(due) == 1) != tc.wantDue {
-		t.Errorf("ListDueSessions() returned %d candidates, wantDue %v", len(due), tc.wantDue)
-	}
+	require.NoError(t, dueErr, "ListDueSessions()")
+	assert.Equal(t, tc.wantDue, len(due) == 1, "ListDueSessions() returned %d candidates", len(due))
 }
 
 func TestRecordSummaryRejection(t *testing.T) {

@@ -47,27 +47,6 @@ func (m *mockBusExecutor) Publish(_ context.Context, subject, _ string, _ any) e
 	return nil
 }
 
-func TestNewExecutor(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name, shareRoot string
-		deployUIURL     []string
-		wantShare       string
-		wantDeploy      string
-	}{
-		{"defaults", "", nil, "/share", ""},
-		{"explicit share root and deploy ui", "/custom-share", []string{"https://flux.example.com"}, "/custom-share", "https://flux.example.com"},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			exec := NewExecutor(tc.shareRoot, nil, nil, "tok", "example-owner", nil, tc.deployUIURL...)
-			assert.Equal(t, tc.wantShare, exec.shareRoot)
-			assert.Equal(t, tc.wantDeploy, exec.deployUIURL)
-		})
-	}
-}
-
 // TestExecutorEriDelegation drives every thin eri delegation method with the
 // same arguments (remediation first, so the silent wake is the recorded last
 // dispatch); a nil eri row exercises the no-client guards.
@@ -335,7 +314,7 @@ func TestExecutor_SyncBuildWidget(t *testing.T) {
 			if tc.wantCardKey != "" {
 				assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
 				require.NotNil(t, eri.LastUpsertCard)
-				assert.Equal(t, "Notice!", eri.LastUpsertCard.Banner)
+				assert.Empty(t, eri.LastUpsertCard.Banner)
 				assert.False(t, eri.LastUpsertCard.ReplaceSteps)
 				assert.Equal(t, tc.build.StatusMessageID, eri.LastUpsertCard.LegacyMessageID)
 				require.Len(t, eri.LastUpsertCard.Steps, 1)

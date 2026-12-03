@@ -3,10 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"reflect"
-	"slices"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // configTestPath writes yaml (when non-empty) to name inside a temp dir and returns the
@@ -18,9 +18,7 @@ func configTestPath(t *testing.T, name, yaml string) string {
 	}
 	path := filepath.Join(t.TempDir(), name)
 	if yaml != "" {
-		if err := os.WriteFile(path, []byte(yaml), 0o644); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(yaml), 0o644))
 	}
 	return path
 }
@@ -48,9 +46,7 @@ func TestLoadConsoleRepos(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := LoadConsoleRepos(configTestPath(t, tc.file, tc.yaml)); !slices.Equal(got, tc.want) {
-				t.Errorf("LoadConsoleRepos() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, LoadConsoleRepos(configTestPath(t, tc.file, tc.yaml)), "LoadConsoleRepos()")
 		})
 	}
 }
@@ -58,18 +54,12 @@ func TestLoadConsoleRepos(t *testing.T) {
 func TestResolveConfigPath(t *testing.T) {
 	tmpDir := t.TempDir()
 	validLocal := filepath.Join(tmpDir, "local_valid.yaml")
-	if err := os.WriteFile(validLocal, []byte("port: '8084'\n"), 0o644); err != nil {
-		t.Fatalf("write validLocal: %v", err)
-	}
+	require.NoError(t, os.WriteFile(validLocal, []byte("port: '8084'\n"), 0o644), "write validLocal")
 	emptyLocal := filepath.Join(tmpDir, "local_empty.yaml")
-	if err := os.WriteFile(emptyLocal, []byte(""), 0o644); err != nil {
-		t.Fatalf("write emptyLocal: %v", err)
-	}
+	require.NoError(t, os.WriteFile(emptyLocal, []byte(""), 0o644), "write emptyLocal")
 	nonExistent := filepath.Join(tmpDir, "nonexistent.yaml")
 	fallbackFile := filepath.Join(tmpDir, "fallback.yaml")
-	if err := os.WriteFile(fallbackFile, []byte("port: '8084'\n"), 0o644); err != nil {
-		t.Fatalf("write fallbackFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fallbackFile, []byte("port: '8084'\n"), 0o644), "write fallbackFile")
 
 	fallback := "/config/console.yaml"
 	tests := []struct {
@@ -96,9 +86,7 @@ func TestResolveConfigPath(t *testing.T) {
 				localConfigPath = oldLocal
 			}()
 
-			if got := ResolveConfigPath(tc.fallbackPath); got != tc.want {
-				t.Errorf("ResolveConfigPath(%q) = %q, want %q", tc.fallbackPath, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveConfigPath(tc.fallbackPath), "ResolveConfigPath(%q)", tc.fallbackPath)
 		})
 	}
 }
@@ -208,21 +196,15 @@ func TestLoadConfigFile(t *testing.T) {
 			}
 			got, err := LoadConfigFile(path, lookup)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("LoadConfigFile() err = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "LoadConfigFile()")
 				return
 			}
-			if err != nil {
-				t.Fatalf("LoadConfigFile() err = %v", err)
-			}
+			require.NoError(t, err, "LoadConfigFile()")
 			want := tc.want
 			if want.ConfigPath == "" {
 				want.ConfigPath = path
 			}
-			if !reflect.DeepEqual(got, want) {
-				t.Errorf("LoadConfigFile() = %+v, want %+v", got, want)
-			}
+			assert.Equal(t, want, got, "LoadConfigFile()")
 		})
 	}
 }
@@ -254,18 +236,12 @@ func TestLoadConfig(t *testing.T) {
 			path := configTestPath(t, tc.file, consoleYAMLServices+"eri_url: \"http://eri.example\"\ngithub_repos: [\"example/alpha\"]\n")
 			got, err := LoadConfig(path)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("LoadConfig() err = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "LoadConfig()")
 				return
 			}
-			if err != nil {
-				t.Fatalf("LoadConfig() err = %v", err)
-			}
+			require.NoError(t, err, "LoadConfig()")
 			tc.want.ConfigPath = path
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("LoadConfig() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "LoadConfig()")
 		})
 	}
 }

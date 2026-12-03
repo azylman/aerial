@@ -1127,7 +1127,8 @@ func buildWidgetChunkStep(owner string, c ericlient.StatusWidgetChunk) progressc
 	}
 
 	var subLines []string
-	if !isChunkTerminal(c.Status) && strings.TrimSpace(c.ActiveStep) != "" {
+	normStatus := strings.ToLower(strings.TrimSpace(c.Status))
+	if (!isChunkTerminal(c.Status) || normStatus == statusFailed || normStatus == statusError) && strings.TrimSpace(c.ActiveStep) != "" {
 		subLines = []string{c.ActiveStep}
 	}
 
@@ -1218,7 +1219,7 @@ func BuildStatusWidgetComponents(owner string, req ericlient.StatusWidgetRequest
 	return progresscard.Render(progresscard.Card{
 		AccentColor:        AccentColor(req.Status),
 		Header:             buildWidgetHeaderText(req),
-		Banner:             req.Banner,
+		Banner:             "",
 		Summary:            summaryText,
 		Steps:              steps,
 		CollapsedDoneCount: collapsed,

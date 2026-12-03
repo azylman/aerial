@@ -70,30 +70,47 @@ func resolveCardStore(store db.Store) cards.Store {
 	return nil
 }
 
-func registerCardRoutes(mux *http.ServeMux, cardStore cards.Store, busFn func() pubsub.Bus) {
-	mux.HandleFunc("PUT /internal/cards/{card_key}", handleUpsertCard(cardStore, busFn))
-	mux.HandleFunc("PUT /internal/cards/{card_key}/steps/{step_key}", handleUpsertCardStep(cardStore, busFn))
-	mux.HandleFunc("PATCH /internal/cards/{card_key}/steps/{step_key}", handlePatchCardStep(cardStore, busFn))
-	mux.HandleFunc("POST /internal/cards/{card_key}/sink", handleSinkCard(cardStore, busFn))
+// cardPoker publishes card sync wakeups for cards owned by this eri's stack.
+type cardPoker struct {
+	busFn func() pubsub.Bus
+	agent string // normalized subject token for this eri's own agent
 }
 
-func publishCardPoke(w http.ResponseWriter, r *http.Request, busFn func() pubsub.Bus, rec cards.CardRecord, source string) bool {
+// registerCardRoutes mounts the card write API. ownAgent is this eri's stack;
+// it publishes wakeups only for that stack's cards because its NATS user may
+// publish only on its own card subjects. Writers of other stacks' cards
+// (vanadis-restate) publish those wakeups themselves.
+func registerCardRoutes(mux *http.ServeMux, cardStore cards.Store, busFn func() pubsub.Bus, ownAgent string) {
+	poker := cardPoker{busFn: busFn, agent: cardwire.NormalizeCardAgent(ownAgent)}
+	mux.HandleFunc("PUT /internal/cards/{card_key}", handleUpsertCard(cardStore, poker))
+	mux.HandleFunc("PUT /internal/cards/{card_key}/steps/{step_key}", handleUpsertCardStep(cardStore, poker))
+	mux.HandleFunc("PATCH /internal/cards/{card_key}/steps/{step_key}", handlePatchCardStep(cardStore, poker))
+	mux.HandleFunc("POST /internal/cards/{card_key}/sink", handleSinkCard(cardStore, poker))
+}
+
+// publishCardPoke wakes this stack's card consumer after a write. A card that
+// belongs to another agent is skipped and succeeds: the DB row is saved and
+// its writer publishes the wakeup on that agent's subject.
+func publishCardPoke(w http.ResponseWriter, r *http.Request, poker cardPoker, rec cards.CardRecord, source string) bool {
+	if cardwire.NormalizeCardAgent(rec.Agent) != poker.agent {
+		return true
+	}
 	var bus pubsub.Bus
-	if busFn != nil {
-		bus = busFn()
+	if poker.busFn != nil {
+		bus = poker.busFn()
 	}
 	if bus == nil {
 		log.Printf("[cards] event bus unavailable for card %s", rec.CardKey)
 		writeErr(w, http.StatusServiceUnavailable, "Event bus unavailable")
 		return false
 	}
-	poke := cards.CardSyncPoke{
+	poke := cardwire.CardSyncPoke{
 		CardKey:   rec.CardKey,
 		Agent:     rec.Agent,
 		ChannelID: rec.ChannelID,
 		Source:    strings.TrimSpace(source),
 	}
-	if err := bus.Publish(r.Context(), cards.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
+	if err := bus.Publish(r.Context(), cardwire.CardSyncSubject(rec.Agent, rec.CardKey), "", poke); err != nil {
 		log.Printf("[cards] publish sync poke for %s failed: %v", rec.CardKey, err)
 		writeErr(w, http.StatusServiceUnavailable, "Failed to publish card sync event")
 		return false
@@ -105,13 +122,14 @@ func writeCardResponse(w http.ResponseWriter, rec cards.CardRecord) {
 	httpkit.WriteJSON(w, http.StatusOK, map[string]any{
 		jsonKeyStatus:        "ok",
 		"card_key":           rec.CardKey,
+		"agent":              cardwire.NormalizeCardAgent(rec.Agent),
 		jsonKeyMessageID:     rec.MessageID,
 		"sink_requested_seq": rec.SinkRequestedSeq,
 		"sink_applied_seq":   rec.SinkAppliedSeq,
 	})
 }
 
-func handleUpsertCard(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+func handleUpsertCard(cardStore cards.Store, poker cardPoker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cardStore == nil {
 			writeErr(w, http.StatusServiceUnavailable, "Card store unavailable")
@@ -137,7 +155,7 @@ func handleUpsertCard(cardStore cards.Store, busFn func() pubsub.Bus) http.Handl
 			writeErr(w, http.StatusInternalServerError, "Failed to persist card")
 			return
 		}
-		if !publishCardPoke(w, r, busFn, rec, req.Source) {
+		if !publishCardPoke(w, r, poker, rec, req.Source) {
 			return
 		}
 		writeCardResponse(w, rec)
@@ -168,7 +186,7 @@ func decodeCardStepReq[T interface{ Validate() error }](w http.ResponseWriter, r
 	return cardKey, stepKey, req, true
 }
 
-func handleUpsertCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+func handleUpsertCardStep(cardStore cards.Store, poker cardPoker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cardKey, stepKey, req, ok := decodeCardStepReq[cardwire.UpsertCardStepRequest](w, r, cardStore)
 		if !ok {
@@ -184,14 +202,14 @@ func handleUpsertCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.H
 			writeErr(w, http.StatusInternalServerError, "Failed to persist card step")
 			return
 		}
-		if !publishCardPoke(w, r, busFn, rec, req.Source) {
+		if !publishCardPoke(w, r, poker, rec, req.Source) {
 			return
 		}
 		writeCardResponse(w, rec)
 	}
 }
 
-func handlePatchCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+func handlePatchCardStep(cardStore cards.Store, poker cardPoker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cardKey, stepKey, req, ok := decodeCardStepReq[cardwire.PatchCardStepRequest](w, r, cardStore)
 		if !ok {
@@ -210,14 +228,14 @@ func handlePatchCardStep(cardStore cards.Store, busFn func() pubsub.Bus) http.Ha
 			writeErr(w, http.StatusInternalServerError, "Failed to patch card step")
 			return
 		}
-		if !publishCardPoke(w, r, busFn, rec, req.Source) {
+		if !publishCardPoke(w, r, poker, rec, req.Source) {
 			return
 		}
 		writeCardResponse(w, rec)
 	}
 }
 
-func handleSinkCard(cardStore cards.Store, busFn func() pubsub.Bus) http.HandlerFunc {
+func handleSinkCard(cardStore cards.Store, poker cardPoker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cardStore == nil {
 			writeErr(w, http.StatusServiceUnavailable, "Card store unavailable")
@@ -243,7 +261,7 @@ func handleSinkCard(cardStore cards.Store, busFn func() pubsub.Bus) http.Handler
 			writeErr(w, http.StatusInternalServerError, "Failed to request card sink")
 			return
 		}
-		if !publishCardPoke(w, r, busFn, rec, req.Source) {
+		if !publishCardPoke(w, r, poker, rec, req.Source) {
 			return
 		}
 		writeCardResponse(w, rec)
