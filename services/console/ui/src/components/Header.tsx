@@ -101,8 +101,41 @@ export const Header = memo(function Header() {
       <div className="cmd-left">
         <div className="brand-block">
           <div className="brand-badge">
-            <span className="brand-monogram">A</span>
-            <Icon name="bolt" size={18} />
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 128 128"
+              fill="none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="aerial-tile-bg" x1="0" y1="0" x2="0" y2="128" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#181825" />
+                  <stop offset="100%" stopColor="#1e1e2e" />
+                </linearGradient>
+                <linearGradient id="aerial-tile-accent" x1="20" y1="14" x2="108" y2="96" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stopColor="#cba6f7" />
+                  <stop offset="100%" stopColor="#89b4fa" />
+                </linearGradient>
+              </defs>
+              <rect
+                x="2"
+                y="2"
+                width="124"
+                height="124"
+                rx="24"
+                fill="url(#aerial-tile-bg)"
+                stroke="#313244"
+                strokeWidth="1.5"
+              />
+              <rect x="40" y="14" width="48" height="4" rx="2" fill="url(#aerial-tile-accent)" />
+              <g transform="translate(12, 24) scale(0.8125)" fill="url(#aerial-tile-accent)">
+                <polygon points="10,24 23,24 43,72 30,72" />
+                <polygon points="30,24 43,24 23,72 10,72" />
+                <polygon points="45,16 57,16 64,52 71,16 83,16 64,80" />
+                <polygon points="85,24 98,24 118,72 105,72" />
+                <polygon points="105,24 118,24 98,72 85,72" />
+              </g>
+            </svg>
           </div>
           <div className="brand-text">
             <h1>Aerial Console</h1>

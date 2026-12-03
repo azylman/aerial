@@ -1,0 +1,27 @@
+load("//build:go_library.bzl", "go_library")
+load("//build:go_test.bzl", "go_test")
+
+go_library(
+    name = "grader",
+    srcs = [
+        "static.go",
+        "suite.go",
+    ],
+    importpath = "github.com/azylman/aerial/evals/spec07/grader",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//evals/pkg/evolve",
+        "@com_github_jackc_pgx_v5//:go_default_library",
+    ],
+)
+
+go_test(
+    name = "grader_test",
+    srcs = ["suite_test.go"],
+    data = ["//services/eri/pkg/db:schema.sql"],
+    embed = [":grader"],
+    deps = [
+        "//pkg/pgtest",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
+)

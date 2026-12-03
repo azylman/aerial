@@ -483,6 +483,10 @@ go_test(
         ":infisical_mcp_entrypoint_layer",
         ":infisical_mcp_standby_layer",
     ],  # keep
+    deps = [
+        "@com_github_samber_oops//:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )
 
 multirun(
