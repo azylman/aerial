@@ -734,6 +734,11 @@ func TestRestateEriClient_ResolveBuildThread(t *testing.T) {
 func TestAgentContextAndEffectiveResolution(t *testing.T) {
 	t.Parallel()
 
+	ctx := context.Background()
+	assert.Empty(t, AgentFromContext(ctx))
+	assert.Empty(t, AgentFromContext(WithAgent(ctx, "   ")))
+	assert.Equal(t, "aerial", AgentFromContext(WithAgent(ctx, "aerial")))
+
 	tests := []struct {
 		name          string
 		clientAgent   string

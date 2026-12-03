@@ -11,9 +11,12 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	tracetest "go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/goleak"
 
@@ -591,17 +594,48 @@ func TestMaxDiscordSnowflake(t *testing.T) {
 func TestGatewaySpanOptions_And_Tracing(t *testing.T) {
 	t.Parallel()
 
-	spanOpts := GatewaySpanOptions("chan-123")
-	if len(spanOpts) == 0 {
-		t.Fatal("expected non-empty GatewaySpanOptions")
-	}
+	sr := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sr))
+	t.Cleanup(func() { _ = tp.Shutdown(context.Background()) })
 
-	jobOpts := DiscordJobSpanOptions("queue-456")
-	if len(jobOpts) == 0 {
-		t.Fatal("expected non-empty DiscordJobSpanOptions")
-	}
+	_, gatewaySpan := tp.Tracer("test").Start(context.Background(), "gateway", GatewaySpanOptions("chan-123")...)
+	gatewaySpan.End()
+	ended := sr.Ended()
+	require.Len(t, ended, 1)
+	require.Equal(t, "discord", spanAttr(ended[0], "messaging.system"))
+	require.Equal(t, "chan-123", spanAttr(ended[0], "discord.channel.id"))
 
-	// Test MarkDiscordJobSpan with nil and error
-	MarkDiscordJobSpan(trace.SpanFromContext(context.Background()), nil)
-	MarkDiscordJobSpan(trace.SpanFromContext(context.Background()), errors.New("dispatch failed"))
+	_, jobSpan := tp.Tracer("test").Start(context.Background(), "job", DiscordJobSpanOptions("queue-456")...)
+	jobSpan.End()
+	ended = sr.Ended()
+	require.Len(t, ended, 2)
+	require.Equal(t, "nats", spanAttr(ended[1], "messaging.system"))
+	require.Equal(t, "queue-456", spanAttr(ended[1], "messaging.destination.name"))
+
+	_, okSpan := tp.Tracer("test").Start(context.Background(), "ok-job", DiscordJobSpanOptions("queue-456")...)
+	MarkDiscordJobSpan(okSpan, nil)
+	okSpan.End()
+	ended = sr.Ended()
+	require.Len(t, ended, 3)
+	require.Equal(t, codes.Unset, ended[2].Status().Code)
+
+	_, errSpan := tp.Tracer("test").Start(context.Background(), "err-job", DiscordJobSpanOptions("queue-456")...)
+	MarkDiscordJobSpan(errSpan, errors.New("dispatch failed"))
+	errSpan.End()
+	ended = sr.Ended()
+	require.Len(t, ended, 4)
+	require.Equal(t, codes.Error, ended[3].Status().Code)
+	require.Equal(t, "eri dispatch failed", ended[3].Status().Description)
+}
+
+// spanAttr returns the string value of a recorded span attribute, "" when absent.
+func spanAttr(s sdktrace.ReadOnlySpan, key string) string {
+	for _, kv := range s.Attributes() {
+		if string(kv.Key) == key {
+			if v, ok := kv.Value.AsInterface().(string); ok {
+				return v
+			}
+		}
+	}
+	return ""
 }

@@ -20,6 +20,7 @@ go_library(
         "//pkg/prwire",
         "//pkg/tracing",
         "//services/console/internal/config",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -40,6 +41,8 @@ go_test(
         "//pkg/k8sauth",
         "//pkg/prwire",
         "//pkg/tracing",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@io_opentelemetry_go_otel//:go_default_library",
         "@io_opentelemetry_go_otel//propagation:go_default_library",
         "@io_opentelemetry_go_otel_sdk//trace:go_default_library",

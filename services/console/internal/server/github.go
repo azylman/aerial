@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -291,20 +293,20 @@ func isMainPushRun(r GitHubRun) bool {
 func (p *GitHubPoller) fetchMergedFromBranch(ctx context.Context, repo, sha string) (string, error) {
 	req, err := githubapi.NewRequest(ctx, p.apiBaseURL, p.token, http.MethodGet, fmt.Sprintf("/repos/%s/commits/%s/pulls", repo, sha), http.NoBody)
 	if err != nil {
-		return "", fmt.Errorf("build commit pulls request: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "build commit pulls request")
 	}
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("query commit pulls: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "query commit pulls")
 	}
 	defer resp.Body.Close()
 	defer drainAndClose(resp.Body, "commit pulls response body")
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("query commit pulls: HTTP %d", resp.StatusCode)
+		return "", oops.In(errDomain).Errorf("query commit pulls: HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return "", fmt.Errorf("read commit pulls: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "read commit pulls")
 	}
 	return parseMergedPullHeadRef(body)
 }
@@ -462,7 +464,7 @@ func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo str
 	path := fmt.Sprintf("/repos/%s/commits/%s/check-runs?check_name=%s&filter=all&per_page=100", repo, sha, buildMetadataCheckName)
 	req, err := githubapi.NewRequest(ctx, p.apiBaseURL, p.token, http.MethodGet, path, http.NoBody)
 	if err != nil {
-		return cachedBuildMetadata{}, false, fmt.Errorf("build check-runs request: %w", err)
+		return cachedBuildMetadata{}, false, oops.In(errDomain).Wrapf(err, "build check-runs request")
 	}
 
 	p.mu.RLock()
@@ -474,7 +476,7 @@ func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo str
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return cachedBuildMetadata{}, false, fmt.Errorf("query check-runs: %w", err)
+		return cachedBuildMetadata{}, false, oops.In(errDomain).Wrapf(err, "query check-runs")
 	}
 	defer resp.Body.Close()
 	defer drainAndClose(resp.Body, "check-runs response body")
@@ -483,13 +485,13 @@ func (p *GitHubPoller) fetchBuildMetadataCheckRuns(ctx context.Context, repo str
 		return cachedBuildMetadata{}, false, nil
 	}
 	if resp.StatusCode != http.StatusOK {
-		return cachedBuildMetadata{}, false, fmt.Errorf("query check-runs: HTTP %d", resp.StatusCode)
+		return cachedBuildMetadata{}, false, oops.In(errDomain).Errorf("query check-runs: HTTP %d", resp.StatusCode)
 	}
 
 	newETag := resp.Header.Get("ETag")
 	var payload githubCheckRunsResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&payload); err != nil {
-		return cachedBuildMetadata{}, false, fmt.Errorf("decode check-runs: %w", err)
+		return cachedBuildMetadata{}, false, oops.In(errDomain).Wrapf(err, "decode check-runs")
 	}
 	if newETag != "" {
 		p.mu.Lock()

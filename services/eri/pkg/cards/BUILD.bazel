@@ -15,6 +15,7 @@ go_library(
         "//pkg/progresscard",
         "//pkg/pubsub",
         "//pkg/strutil",
+        "//services/eri/pkg/delivery",
         "@com_github_bwmarrin_discordgo//:go_default_library",
     ],
 )

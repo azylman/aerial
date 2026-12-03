@@ -4,7 +4,6 @@ import (
 	"archive/tar"
 	"bytes"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -13,8 +12,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 )
+
+const errDomain = "coverage-ingest.config"
 
 // DefaultFlushTimeout bounds a single flush request when the config omits flush_timeout.
 const DefaultFlushTimeout = 60 * time.Second
@@ -83,15 +85,15 @@ func ParseConfig(data []byte) (Config, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	dec.KnownFields(true)
 	if err := dec.Decode(&cfg); err != nil {
-		return Config{}, fmt.Errorf("parse config: %w", err)
+		return Config{}, oops.In(errDomain).Wrapf(err, "parse config")
 	}
 	if len(cfg.Targets) == 0 && len(cfg.PushServices) == 0 {
-		return Config{}, errors.New("config: no targets or push_services")
+		return Config{}, oops.In(errDomain).New("config: no targets or push_services")
 	}
 	pulled := map[string]bool{}
 	for i, t := range cfg.Targets {
 		if strings.TrimSpace(t.Service) == "" || strings.TrimSpace(t.URL) == "" {
-			return Config{}, fmt.Errorf("config: target %d needs service and url", i)
+			return Config{}, oops.In(errDomain).Errorf("config: target %d needs service and url", i)
 		}
 		pulled[t.Service] = true
 	}
@@ -99,16 +101,16 @@ func ParseConfig(data []byte) (Config, error) {
 	for i, name := range cfg.PushServices {
 		switch {
 		case strings.TrimSpace(name) == "":
-			return Config{}, fmt.Errorf("config: push_services %d is empty", i)
+			return Config{}, oops.In(errDomain).Errorf("config: push_services %d is empty", i)
 		case pushed[name]:
-			return Config{}, fmt.Errorf("config: push service %q is listed twice", name)
+			return Config{}, oops.In(errDomain).With("service", name).Errorf("config: push service %q is listed twice", name)
 		case pulled[name]:
-			return Config{}, fmt.Errorf("config: push service %q is also a pull target", name)
+			return Config{}, oops.In(errDomain).With("service", name).Errorf("config: push service %q is also a pull target", name)
 		}
 		pushed[name] = true
 	}
 	if cfg.MaxPushBytes < 0 {
-		return Config{}, errors.New("config: max_push_bytes must not be negative")
+		return Config{}, oops.In(errDomain).New("config: max_push_bytes must not be negative")
 	}
 	if cfg.MaxPushBytes == 0 {
 		cfg.MaxPushBytes = DefaultMaxPushBytes
@@ -128,7 +130,7 @@ func ParseConfig(data []byte) (Config, error) {
 	}
 	for _, d := range durations {
 		if *d.value < 0 {
-			return Config{}, fmt.Errorf("config: %s must not be negative", d.name)
+			return Config{}, oops.In(errDomain).Errorf("config: %s must not be negative", d.name)
 		}
 		if *d.value == 0 {
 			*d.value = d.def
@@ -190,16 +192,16 @@ func ExtractFlushArchive(r io.Reader, dir string) (int, error) {
 			return counters, nil
 		}
 		if err != nil {
-			return counters, fmt.Errorf("read archive: %w", err)
+			return counters, oops.In(errDomain).Wrapf(err, "read archive")
 		}
 		if strings.ContainsAny(hdr.Name, `/\`) || strings.Contains(hdr.Name, "..") || hdr.Name == "" {
-			return counters, fmt.Errorf("unsafe archive entry %q", hdr.Name)
+			return counters, oops.In(errDomain).Errorf("unsafe archive entry %q", hdr.Name)
 		}
 		if hdr.Typeflag != tar.TypeReg {
-			return counters, fmt.Errorf("archive entry %q is not a regular file", hdr.Name)
+			return counters, oops.In(errDomain).Errorf("archive entry %q is not a regular file", hdr.Name)
 		}
 		if hdr.Size > MaxArchiveEntryBytes {
-			return counters, fmt.Errorf("archive entry %q exceeds %d bytes", hdr.Name, MaxArchiveEntryBytes)
+			return counters, oops.In(errDomain).Errorf("archive entry %q exceeds %d bytes", hdr.Name, MaxArchiveEntryBytes)
 		}
 		if err := writeEntry(dir, hdr.Name, tr); err != nil {
 			return counters, err
@@ -216,7 +218,7 @@ func writeEntry(dir, name string, r io.Reader) error {
 	path := filepath.Join(dir, name)
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return oops.In(errDomain).Wrapf(err, "create %s", name)
 	}
 	_, cErr := io.Copy(f, io.LimitReader(r, MaxArchiveEntryBytes))
 	return errors.Join(cErr, f.Close())
@@ -238,7 +240,7 @@ func PruneKeepSet(cfg Config) ([]string, error) {
 		}
 	}
 	if len(keep) == 0 {
-		return nil, errors.New("prune keep set is empty")
+		return nil, oops.In(errDomain).New("prune keep set is empty")
 	}
 	slices.Sort(keep)
 	return slices.Compact(keep), nil
