@@ -272,7 +272,7 @@ func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption
 	stopHup := startSIGHUPReloadLoop(ctx, appOpts.hupChan, reloadConfig)
 	defer stopHup()
 
-	mux := SetupBrainMux(store, pool)
+	mux := SetupBrainMux(store, pool, appOpts.agentName)
 	reloadCtx, stopReloads := context.WithCancel(ctx)
 	gitSyncReloads := bootstrap.NewReloadTrigger(reloadCtx, reloadConfig)
 	defer func() {

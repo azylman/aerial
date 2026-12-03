@@ -12,6 +12,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
 
@@ -33,21 +36,15 @@ func runConsoleRouteCase(t *testing.T, tc consoleRouteCase) {
 	rr := httptest.NewRecorder()
 	SetupConsoleMux(tc.cfg, nil).ServeHTTP(rr, httptest.NewRequest(tc.method, tc.target, http.NoBody))
 	body := strings.TrimSpace(rr.Body.String())
-	if rr.Code != tc.wantStatus {
-		t.Fatalf("status = %d, want %d (body: %s)", rr.Code, tc.wantStatus, body)
-	}
-	if tc.wantBody != "" && body != tc.wantBody {
-		t.Errorf("body mismatch\n got: %s\nwant: %s", body, tc.wantBody)
+	require.Equal(t, tc.wantStatus, rr.Code, "status (body: %s)", body)
+	if tc.wantBody != "" {
+		assert.Equal(t, tc.wantBody, body, "body mismatch")
 	}
 	for _, sub := range tc.wantContains {
-		if !strings.Contains(body, sub) {
-			t.Errorf("body %s missing %q", body, sub)
-		}
+		assert.Contains(t, body, sub, "body missing substring")
 	}
 	for _, sub := range tc.wantMissing {
-		if strings.Contains(body, sub) {
-			t.Errorf("body %s must not contain %q", body, sub)
-		}
+		assert.NotContains(t, body, sub, "body must not contain substring")
 	}
 }
 
@@ -396,17 +393,13 @@ func runDocketHandlerCase(t *testing.T, tc docketHandlerTestCase) {
 	h := SetupConsoleMux(ConsoleConfig{DocketURL: tc.docketURL}, nil)
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, httptest.NewRequest(tc.method, tc.target, http.NoBody))
-	if rr.Code != tc.wantStatus {
-		t.Fatalf("status = %d, want %d (body: %s)", rr.Code, tc.wantStatus, rr.Body.String())
-	}
+	require.Equal(t, tc.wantStatus, rr.Code, "status (body: %s)", rr.Body.String())
 	body := strings.TrimSpace(rr.Body.String())
-	if tc.wantBody != "" && body != tc.wantBody {
-		t.Errorf("body mismatch\n got: %s\nwant: %s", body, tc.wantBody)
+	if tc.wantBody != "" {
+		assert.Equal(t, tc.wantBody, body, "body mismatch")
 	}
 	for _, sub := range tc.wantContains {
-		if !strings.Contains(body, sub) {
-			t.Errorf("body %s missing %q", body, sub)
-		}
+		assert.Contains(t, body, sub, "body missing substring")
 	}
 }
 
@@ -433,36 +426,26 @@ func TestVanadisHTTPClientAuthorization(t *testing.T) {
 			t.Parallel()
 			tokenPath := filepath.Join(t.TempDir(), "token")
 			if tc.writeFile {
-				if err := os.WriteFile(tokenPath, []byte(tc.token), 0o600); err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, os.WriteFile(tokenPath, []byte(tc.token), 0o600))
 			}
 			client := newVanadisHTTPClient(k8sauth.NewTokenSource(tokenPath, time.Now))
 			defer client.CloseIdleConnections()
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, echo.URL, http.NoBody)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			resp, err := client.Do(req)
 			if tc.wantErr {
 				if err == nil {
 					resp.Body.Close()
-					t.Fatalf("expected request error, got none")
 				}
+				require.Error(t, err, "expected request error, got none")
 				return
 			}
-			if err != nil {
-				t.Fatalf("request failed: %v", err)
-			}
+			require.NoError(t, err, "request failed")
 			defer resp.Body.Close()
 			body, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("failed to read response body: %v", err)
-			}
-			if string(body) != tc.wantAuth {
-				t.Fatalf("Authorization = %q, want %q", string(body), tc.wantAuth)
-			}
+			require.NoError(t, err, "failed to read response body")
+			require.Equal(t, tc.wantAuth, string(body), "Authorization")
 		})
 	}
 }

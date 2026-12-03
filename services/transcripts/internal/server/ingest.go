@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
@@ -33,7 +35,7 @@ func NewIngester(st *store.Store, publish func(ctx context.Context, subject, msg
 func NewBusIngester(st *store.Store, bus pubsub.Bus) *Ingester {
 	return NewIngester(st, func(ctx context.Context, subject, msgID string, data any) error {
 		if bus == nil {
-			return fmt.Errorf("transcripts ingester bus is nil")
+			return oops.In(errDomain).Errorf("transcripts ingester bus is nil")
 		}
 		return bus.Publish(ctx, subject, msgID, data)
 	})
@@ -41,7 +43,7 @@ func NewBusIngester(st *store.Store, bus pubsub.Bus) *Ingester {
 
 func termBatchWithError(msg pubsub.Message, termAction string, err error) error {
 	if termErr := msg.Term(); termErr != nil {
-		return fmt.Errorf("%s: %w", termAction, termErr)
+		return oops.In(errDomain).Wrapf(termErr, "%s", termAction)
 	}
 	return err
 }
@@ -56,10 +58,10 @@ func (g *Ingester) resolveBatchSubjectAgent(msg pubsub.Message, batch *transcrip
 	subjectAgent, _, ok := pubsub.ParseTranscriptsStepsSubject(msg.Subject())
 	if ok && subjectAgent != "" {
 		if !k8sauth.IsValidAgentSlug(subjectAgent) {
-			return termBatchWithError(msg, fmt.Sprintf("term invalid agent %q transcript batch", subjectAgent), fmt.Errorf("invalid agent %q in subject %q", subjectAgent, msg.Subject()))
+			return termBatchWithError(msg, fmt.Sprintf("term invalid agent %q transcript batch", subjectAgent), oops.In(errDomain).With("agent", subjectAgent).Errorf("invalid agent %q in subject %q", subjectAgent, msg.Subject()))
 		}
 		if payloadAgent := batch.EffectiveAgent(); payloadAgent != "" && payloadAgent != subjectAgent {
-			return termBatchWithError(msg, fmt.Sprintf("term mismatched payload agent %q for subject %q", payloadAgent, msg.Subject()), fmt.Errorf("payload agent %q does not match subject agent %q", payloadAgent, subjectAgent))
+			return termBatchWithError(msg, fmt.Sprintf("term mismatched payload agent %q for subject %q", payloadAgent, msg.Subject()), oops.In(errDomain).Errorf("payload agent %q does not match subject agent %q", payloadAgent, subjectAgent))
 		}
 		batch.Agent = subjectAgent
 		batch.Stack = subjectAgent
@@ -70,10 +72,10 @@ func (g *Ingester) resolveBatchSubjectAgent(msg pubsub.Message, batch *transcrip
 		return nil
 	}
 	if !k8sauth.IsValidAgentSlug(payloadAgent) {
-		return termBatchWithError(msg, fmt.Sprintf("term invalid agent %q transcript batch", payloadAgent), fmt.Errorf("invalid agent %q in batch payload", payloadAgent))
+		return termBatchWithError(msg, fmt.Sprintf("term invalid agent %q transcript batch", payloadAgent), oops.In(errDomain).With("agent", payloadAgent).Errorf("invalid agent %q in batch payload", payloadAgent))
 	}
 	if g.store.Stack() != "" && payloadAgent != g.store.Stack() {
-		return termBatchWithError(msg, fmt.Sprintf("term cross-agent legacy subject batch for %q", payloadAgent), fmt.Errorf("legacy 4-token subject cannot write agent %q on store stack %q", payloadAgent, g.store.Stack()))
+		return termBatchWithError(msg, fmt.Sprintf("term cross-agent legacy subject batch for %q", payloadAgent), oops.In(errDomain).With("agent", payloadAgent).Errorf("legacy 4-token subject cannot write agent %q on store stack %q", payloadAgent, g.store.Stack()))
 	}
 	return nil
 }
@@ -84,21 +86,21 @@ func (g *Ingester) resolveBatchSubjectAgent(msg pubsub.Message, batch *transcrip
 // error propagates so the batch naks and retries instead of dropping the event.
 func (g *Ingester) HandleBatchMessage(ctx context.Context, msg pubsub.Message) error {
 	if g == nil || g.store == nil {
-		return fmt.Errorf("transcripts ingester store is nil")
+		return oops.In(errDomain).Errorf("transcripts ingester store is nil")
 	}
 	if msg == nil {
-		return fmt.Errorf("transcripts batch message is nil")
+		return oops.In(errDomain).Errorf("transcripts batch message is nil")
 	}
 	var batch transcriptwire.TranscriptStepBatch
 	if err := json.Unmarshal(msg.Data(), &batch); err != nil {
 		if termErr := msg.Term(); termErr != nil {
-			return fmt.Errorf("term undecodable transcript batch: %w", errors.Join(termErr, err))
+			return oops.In(errDomain).Wrapf(errors.Join(termErr, err), "term undecodable transcript batch")
 		}
 		return nil
 	}
 	if strings.TrimSpace(batch.SessionID) == "" {
 		if termErr := msg.Term(); termErr != nil {
-			return fmt.Errorf("term empty-session transcript batch: %w", termErr)
+			return oops.In(errDomain).Wrapf(termErr, "term empty-session transcript batch")
 		}
 		return nil
 	}
@@ -134,7 +136,7 @@ func (g *Ingester) HandleBatchMessage(ctx context.Context, msg pubsub.Message) e
 	indexedSubject := pubsub.SubjectAerialTurnPrefix + "transcripts_indexed"
 	indexedMsgID := "transcript-indexed:" + transcriptwire.MsgID(batch)
 	if err := g.publish(ctx, indexedSubject, indexedMsgID, event); err != nil {
-		return fmt.Errorf("publish transcripts indexed event: %w", err)
+		return oops.In(errDomain).Wrapf(err, "publish transcripts indexed event")
 	}
 	return nil
 }

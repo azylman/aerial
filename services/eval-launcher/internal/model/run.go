@@ -1,13 +1,15 @@
 package model
 
 import (
-	"errors"
-	"fmt"
 	"path"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
+
+const errDomain = "eval-launcher.model"
 
 const (
 	// MinTimeoutSeconds is the minimum allowed eval trial timeout.
@@ -83,7 +85,7 @@ type RunStatus struct {
 // ValidateRunID checks that id is a DNS-label safe eval run identifier.
 func ValidateRunID(id string) error {
 	if !runIDPattern.MatchString(id) || strings.HasSuffix(id, "-") {
-		return fmt.Errorf("invalid run_id %q: must match ^[a-z0-9][a-z0-9-]{0,40}$ and not end with '-'", id)
+		return oops.In(errDomain).With("run_id", id).Errorf("invalid run_id %q: must match ^[a-z0-9][a-z0-9-]{0,40}$ and not end with '-'", id)
 	}
 	return nil
 }
@@ -100,7 +102,7 @@ func ValidateGitRef(ref string) error {
 		!strings.HasSuffix(ref, ".") {
 		return nil
 	}
-	return fmt.Errorf("invalid git_ref %q: must be empty, an eval/* branch, or a 40-char lowercase hex SHA", ref)
+	return oops.In(errDomain).Errorf("invalid git_ref %q: must be empty, an eval/* branch, or a 40-char lowercase hex SHA", ref)
 }
 
 // Validate enforces strict enum, regex, and path-containment constraints on RunRequest.
@@ -109,14 +111,14 @@ func (r RunRequest) Validate() error {
 		return err
 	}
 	if _, ok := validEngines[r.Engine]; !ok {
-		return fmt.Errorf("invalid engine %q: must be one of agy, claude, codex, muse", r.Engine)
+		return oops.In(errDomain).Errorf("invalid engine %q: must be one of agy, claude, codex, muse", r.Engine)
 	}
 	if _, ok := validModes[r.Mode]; !ok {
-		return fmt.Errorf("invalid mode %q: must be control or treatment", r.Mode)
+		return oops.In(errDomain).Errorf("invalid mode %q: must be control or treatment", r.Mode)
 	}
 	if r.Model != "" {
 		if !modelPattern.MatchString(r.Model) || strings.Contains(r.Model, "..") {
-			return fmt.Errorf("invalid model %q", r.Model)
+			return oops.In(errDomain).Errorf("invalid model %q", r.Model)
 		}
 	}
 	if err := validateSpec(r.Spec); err != nil {
@@ -134,41 +136,41 @@ func (r RunRequest) Validate() error {
 	}
 	if r.Skill != "" {
 		if !skillPattern.MatchString(r.Skill) || strings.Contains(r.Skill, "..") {
-			return fmt.Errorf("invalid skill %q: must be a plain directory name", r.Skill)
+			return oops.In(errDomain).Errorf("invalid skill %q: must be a plain directory name", r.Skill)
 		}
 	}
 	if err := ValidateGitRef(r.GitRef); err != nil {
 		return err
 	}
 	if _, ok := validGraders[r.Grader]; !ok {
-		return fmt.Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, dockyard-chaos, ledgerline-chaos, or anvil-grader", r.Grader)
+		return oops.In(errDomain).Errorf("invalid grader %q: must be empty, pulse-chaos, forge-chaos, relay-chaos, crucible-chaos, dockyard-chaos, ledgerline-chaos, or anvil-grader", r.Grader)
 	}
 	if r.TimeoutSeconds < MinTimeoutSeconds || r.TimeoutSeconds > MaxTimeoutSeconds {
-		return fmt.Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)
+		return oops.In(errDomain).Errorf("invalid timeout_seconds %d: must be between %d and %d", r.TimeoutSeconds, MinTimeoutSeconds, MaxTimeoutSeconds)
 	}
 	return nil
 }
 
 func validateSpec(spec string) error {
 	if spec == "" {
-		return errors.New("spec is required")
+		return oops.In(errDomain).New("spec is required")
 	}
 	return validateSpecRelativePath("spec", spec)
 }
 
 func validateSpecRelativePath(field, value string) error {
 	if strings.HasPrefix(value, "/") || strings.Contains(value, "\\") {
-		return fmt.Errorf("invalid %s %q: must be a relative path under %s", field, value, specPrefix)
+		return oops.In(errDomain).Errorf("invalid %s %q: must be a relative path under %s", field, value, specPrefix)
 	}
 	if !specPattern.MatchString(value) {
-		return fmt.Errorf("invalid %s %q: contains disallowed characters", field, value)
+		return oops.In(errDomain).Errorf("invalid %s %q: contains disallowed characters", field, value)
 	}
 	if strings.Contains(value, "..") {
-		return fmt.Errorf("invalid %s %q: path traversal is not allowed", field, value)
+		return oops.In(errDomain).Errorf("invalid %s %q: path traversal is not allowed", field, value)
 	}
 	cleaned := path.Clean(value)
 	if cleaned != value || !strings.HasPrefix(cleaned, specPrefix) || len(cleaned) <= len(specPrefix) {
-		return fmt.Errorf("invalid %s %q: must be a clean relative path under %s", field, value, specPrefix)
+		return oops.In(errDomain).Errorf("invalid %s %q: must be a clean relative path under %s", field, value, specPrefix)
 	}
 	return nil
 }

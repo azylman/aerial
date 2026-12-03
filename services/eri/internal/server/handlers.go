@@ -897,7 +897,8 @@ func metricsMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func SetupBrainMux(store db.Store, pool *queue.WorkerPool) *http.ServeMux {
+// SetupBrainMux builds eri's HTTP mux; agentName is this eri's stack.
+func SetupBrainMux(store db.Store, pool *queue.WorkerPool, agentName string) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/metrics", metrics.Handler())
 	mux.HandleFunc("/prompt", handlePrompt(pool))
@@ -911,7 +912,7 @@ func SetupBrainMux(store db.Store, pool *queue.WorkerPool) *http.ServeMux {
 			return nil
 		}
 		return pool.EventBus()
-	})
+	}, agentName)
 
 	var cfg *config.Config
 	if pool != nil && pool.AppConfig() != nil {

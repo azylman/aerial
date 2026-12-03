@@ -506,20 +506,6 @@ func TestParseInitEvent(t *testing.T) {
 	}
 }
 
-func DefaultWatchdogOptions(timeoutMinutes int) WatchdogOptions {
-	return WatchdogOptions{
-		InactivityTimeout: 5 * time.Minute,
-		MaxDuration:       time.Duration(timeoutMinutes) * time.Minute,
-		OutputFormat:      "stream-json",
-	}
-}
-
-func TestDefaultWatchdogOptions(t *testing.T) {
-	if opts := DefaultWatchdogOptions(5); opts.InactivityTimeout == 0 || opts.MaxDuration == 0 {
-		t.Errorf("expected non-zero watchdog options")
-	}
-}
-
 func TestCleanUnescapedString(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{`"github"`, "github"}, {`"\"github\""`, "github"}, {`"\"nested\""`, "nested"}, {`\hello\`, "hello"}, {`  "unifi"  `, "unifi"}, {"plain", "plain"}, {`""`, ""}, {"", ""}, {`"a"`, "a"}, {`"`, `"`},

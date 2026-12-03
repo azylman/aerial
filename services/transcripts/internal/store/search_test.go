@@ -4,10 +4,11 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"reflect"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/transcriptwire"
 )
@@ -31,19 +32,13 @@ func TestSearchSessions(t *testing.T) {
 			store := newTestStore(t, "aerial")
 			ctx := context.Background()
 			epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-			if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
-			if _, err := store.db.ExecContext(ctx, `UPDATE session_summaries SET summary = 'debugged indexer' WHERE agent = 'aerial' AND session_id = 'sess-a'`); err != nil {
-				t.Fatalf("seed summary text: %v", err)
-			}
+			_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+			require.NoError(t, err, "seed")
+			_, err = store.db.ExecContext(ctx, `UPDATE session_summaries SET summary = 'debugged indexer' WHERE agent = 'aerial' AND session_id = 'sess-a'`)
+			require.NoError(t, err, "seed summary text")
 			got, err := store.SearchSessions(ctx, tc.stack, tc.query, 20)
-			if err != nil {
-				t.Fatalf("SearchSessions() err = %v", err)
-			}
-			if len(got) != tc.wantCount {
-				t.Errorf("SearchSessions() = %d rows, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "SearchSessions()")
+			assert.Len(t, got, tc.wantCount, "SearchSessions()")
 		})
 	}
 }
@@ -70,16 +65,11 @@ func TestSearchSteps(t *testing.T) {
 			store := newTestStore(t, "aerial")
 			ctx := context.Background()
 			epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-			if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+			require.NoError(t, err, "seed")
 			got, err := store.SearchSteps(ctx, tc.stack, tc.query, tc.session, tc.tool, 20)
-			if err != nil {
-				t.Fatalf("SearchSteps() err = %v", err)
-			}
-			if len(got) != tc.wantCount {
-				t.Errorf("SearchSteps() = %d rows, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "SearchSteps()")
+			assert.Len(t, got, tc.wantCount, "SearchSteps()")
 		})
 	}
 }
@@ -111,15 +101,11 @@ func TestBuildStepsQuery(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, args := buildStepsQuery(tc.stack, tc.query, tc.session, tc.tool, tc.limit, tc.since)
-			if !strings.Contains(got, tc.wantContains) {
-				t.Errorf("buildStepsQuery() = %q, want it to contain %q", got, tc.wantContains)
+			assert.Contains(t, got, tc.wantContains, "buildStepsQuery()")
+			if tc.wantNotContain != "" {
+				assert.NotContains(t, got, tc.wantNotContain, "buildStepsQuery()")
 			}
-			if tc.wantNotContain != "" && strings.Contains(got, tc.wantNotContain) {
-				t.Errorf("buildStepsQuery() = %q, want it to omit %q", got, tc.wantNotContain)
-			}
-			if !reflect.DeepEqual(args, tc.wantArgs) {
-				t.Errorf("buildStepsQuery() args = %v, want %v", args, tc.wantArgs)
-			}
+			assert.Equal(t, tc.wantArgs, args, "buildStepsQuery() args")
 		})
 	}
 }
@@ -143,11 +129,11 @@ func TestSearchStepsNilDB(t *testing.T) {
 			t.Parallel()
 			store := NewStore(nil, "aerial")
 			got, err := store.SearchSteps(context.Background(), "", tc.query, tc.session, tc.tool, 20)
-			if tc.wantErr && err == nil {
-				t.Errorf("SearchSteps() err = nil, want database nil error")
-			}
-			if !tc.wantErr && (err != nil || got != nil) {
-				t.Errorf("SearchSteps() = %v, %v, want nil, nil", got, err)
+			if tc.wantErr {
+				assert.Error(t, err, "SearchSteps() want database nil error")
+			} else {
+				assert.NoError(t, err, "SearchSteps()")
+				assert.Nil(t, got, "SearchSteps()")
 			}
 		})
 	}
@@ -176,16 +162,11 @@ func TestGetSteps(t *testing.T) {
 			store := newTestStore(t, "aerial")
 			ctx := context.Background()
 			epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-			if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+			require.NoError(t, err, "seed")
 			got, err := store.GetSteps(ctx, tc.stack, tc.session, tc.start, tc.end)
-			if err != nil {
-				t.Fatalf("GetSteps() err = %v", err)
-			}
-			if len(got) != tc.wantCount {
-				t.Errorf("GetSteps() = %d rows, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "GetSteps()")
+			assert.Len(t, got, tc.wantCount, "GetSteps()")
 		})
 	}
 }
@@ -208,28 +189,19 @@ func TestGetStatsAndWatermarks(t *testing.T) {
 			store := newTestStore(t, "aerial")
 			ctx := context.Background()
 			epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-			if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+			require.NoError(t, err, "seed")
 			stats, err := store.GetStats(ctx, tc.filter)
-			if err != nil {
-				t.Fatalf("GetStats() err = %v", err)
-			}
-			if len(stats) != tc.wantStacks {
-				t.Errorf("GetStats() = %d stacks, want %d", len(stats), tc.wantStacks)
-			}
-			if tc.wantStacks > 0 && stats[0].Steps != 3 {
-				t.Errorf("stats steps = %d, want 3", stats[0].Steps)
+			require.NoError(t, err, "GetStats()")
+			assert.Len(t, stats, tc.wantStacks, "GetStats()")
+			if tc.wantStacks > 0 {
+				assert.Equal(t, 3, stats[0].Steps, "stats steps")
 			}
 			marks, err := store.GetWatermarks(ctx, tc.filter)
-			if err != nil {
-				t.Fatalf("GetWatermarks() err = %v", err)
-			}
-			if len(marks) != tc.wantWatermarks {
-				t.Errorf("GetWatermarks() = %d rows, want %d", len(marks), tc.wantWatermarks)
-			}
-			if tc.wantWatermarks > 0 && marks[0].LastIndexedStep != 2 {
-				t.Errorf("watermark step = %d, want 2", marks[0].LastIndexedStep)
+			require.NoError(t, err, "GetWatermarks()")
+			assert.Len(t, marks, tc.wantWatermarks, "GetWatermarks()")
+			if tc.wantWatermarks > 0 {
+				assert.Equal(t, 2, marks[0].LastIndexedStep, "watermark step")
 			}
 		})
 	}
@@ -239,32 +211,24 @@ func TestRowScanErrors(t *testing.T) {
 	t.Parallel()
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-a", time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC), 0, 1, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-a", time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC), 0, 1, false, false))
+	require.NoError(t, err, "seed")
 	badRows := func(t *testing.T) *sql.Rows {
 		t.Helper()
-		rows, err := store.db.QueryContext(ctx, `SELECT 1`)
-		if err != nil {
-			t.Fatalf("bad rows query: %v", err)
-		}
+		rows, queryErr := store.db.QueryContext(ctx, `SELECT 1`)
+		require.NoError(t, queryErr, "bad rows query")
 		return rows
 	}
-	if _, err := scanSessionResult(badRows(t)); err == nil {
-		t.Errorf("expected scan session error")
-	}
-	if _, err := scanStepResult(badRows(t)); err == nil {
-		t.Errorf("expected scan step error")
-	}
-	if _, err := scanStackStat(badRows(t)); err == nil {
-		t.Errorf("expected scan stats error")
-	}
-	if _, err := scanSessionWatermark(badRows(t)); err == nil {
-		t.Errorf("expected scan watermark error")
-	}
-	if _, err := collectReadRows(ctx, NewStore(nil, "aerial"), "op", "SELECT 1", scanStackStat); err == nil {
-		t.Errorf("expected collect error on nil db")
-	}
+	_, err = scanSessionResult(badRows(t))
+	assert.Error(t, err, "expected scan session")
+	_, err = scanStepResult(badRows(t))
+	assert.Error(t, err, "expected scan step")
+	_, err = scanStackStat(badRows(t))
+	assert.Error(t, err, "expected scan stats")
+	_, err = scanSessionWatermark(badRows(t))
+	assert.Error(t, err, "expected scan watermark")
+	_, err = collectReadRows(ctx, NewStore(nil, "aerial"), "op", "SELECT 1", scanStackStat)
+	assert.Error(t, err, "expected collect error on nil db")
 }
 
 func TestSearchStepsToolFilter(t *testing.T) {
@@ -275,33 +239,19 @@ func TestSearchStepsToolFilter(t *testing.T) {
 	batch := testBatch("sess-a", epoch, 0, 2, false, false)
 	batch.Steps[0].ToolName = "bash"
 	batch.Steps[1].ToolName = "read_file"
-	if _, err := store.ApplyBatch(ctx, batch); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE transcript_steps SET tool_kind = 'mcp:fs' WHERE agent = 'aerial' AND session_id = 'sess-a' AND step_index = 1`); err != nil {
-		t.Fatalf("update tool_kind: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, batch)
+	require.NoError(t, err, "seed")
+	_, err = store.db.ExecContext(ctx, `UPDATE transcript_steps SET tool_kind = 'mcp:fs' WHERE agent = 'aerial' AND session_id = 'sess-a' AND step_index = 1`)
+	require.NoError(t, err, "update tool_kind")
 	got, err := store.SearchSteps(ctx, "", "", "", "bash", 20)
-	if err != nil {
-		t.Fatalf("SearchSteps() err = %v", err)
-	}
-	if len(got) != 1 {
-		t.Errorf("SearchSteps(tool=bash) = %d rows, want 1", len(got))
-	}
+	require.NoError(t, err, "SearchSteps()")
+	assert.Len(t, got, 1, "SearchSteps(tool=bash)")
 	got, err = store.SearchSteps(ctx, "", "", "", "mcp", 20)
-	if err != nil {
-		t.Fatalf("SearchSteps(tool=mcp) err = %v", err)
-	}
-	if len(got) != 1 {
-		t.Errorf("SearchSteps(tool=mcp) = %d rows, want 1", len(got))
-	}
+	require.NoError(t, err, "SearchSteps(tool=mcp)")
+	assert.Len(t, got, 1, "SearchSteps(tool=mcp)")
 	got, err = store.SearchSteps(ctx, "", "", "", "bash", 0)
-	if err != nil {
-		t.Fatalf("SearchSteps() err = %v", err)
-	}
-	if len(got) != 1 {
-		t.Errorf("SearchSteps(limit=0) = %d rows, want default-limit 1", len(got))
-	}
+	require.NoError(t, err, "SearchSteps()")
+	assert.Len(t, got, 1, "SearchSteps(limit=0)")
 }
 
 func TestSearchSessionsDefaultLimit(t *testing.T) {
@@ -309,19 +259,13 @@ func TestSearchSessionsDefaultLimit(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if _, err := store.db.ExecContext(ctx, `UPDATE session_summaries SET summary = 'debugged' WHERE session_id = 'sess-a'`); err != nil {
-		t.Fatalf("seed summary: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+	require.NoError(t, err, "seed")
+	_, err = store.db.ExecContext(ctx, `UPDATE session_summaries SET summary = 'debugged' WHERE session_id = 'sess-a'`)
+	require.NoError(t, err, "seed summary")
 	got, err := store.SearchSessions(ctx, "", "debug", 0)
-	if err != nil {
-		t.Fatalf("SearchSessions() err = %v", err)
-	}
-	if len(got) != 1 {
-		t.Errorf("SearchSessions(limit=0) = %d rows, want 1", len(got))
-	}
+	require.NoError(t, err, "SearchSessions()")
+	assert.Len(t, got, 1, "SearchSessions(limit=0)")
 }
 
 func TestGetStepsNegativeStart(t *testing.T) {
@@ -329,16 +273,11 @@ func TestGetStepsNegativeStart(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 2, false, false))
+	require.NoError(t, err, "seed")
 	got, err := store.GetSteps(ctx, "aerial", "sess-a", -5, 2)
-	if err != nil {
-		t.Fatalf("GetSteps() err = %v", err)
-	}
-	if len(got) != 3 {
-		t.Errorf("GetSteps(negative start) = %d rows, want 3", len(got))
-	}
+	require.NoError(t, err, "GetSteps()")
+	assert.Len(t, got, 3, "GetSteps(negative start)")
 }
 
 func failingRowScan(*sql.Rows) (StackStats, error) {
@@ -350,12 +289,10 @@ func TestCollectReadRowsScanError(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 0, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-	if _, err := collectReadRows(ctx, store, "op", `SELECT agent, session_id, last_indexed_step, last_mtime FROM session_summaries`, failingRowScan); err == nil {
-		t.Errorf("expected scan error")
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 0, false, false))
+	require.NoError(t, err, "seed")
+	_, err = collectReadRows(ctx, store, "op", `SELECT agent, session_id, last_indexed_step, last_mtime FROM session_summaries`, failingRowScan)
+	assert.Error(t, err, "expected scan")
 }
 
 func TestGetWatermark(t *testing.T) {
@@ -363,9 +300,8 @@ func TestGetWatermark(t *testing.T) {
 	store := newTestStore(t, "aerial")
 	ctx := context.Background()
 	epoch := time.Date(2026, 11, 18, 12, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 5, false, false)); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, testBatch("sess-a", epoch, 0, 5, false, false))
+	require.NoError(t, err, "seed")
 
 	tests := []struct {
 		name      string
@@ -390,12 +326,8 @@ func TestGetWatermark(t *testing.T) {
 				target = NewStore(nil, "aerial")
 			}
 			got, err := target.GetWatermark(ctx, tc.stack, tc.sessionID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetWatermark() err = %v, wantErr = %v", err, tc.wantErr)
-			}
-			if got != tc.wantStep {
-				t.Errorf("GetWatermark() = %d, want %d", got, tc.wantStep)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "GetWatermark()")
+			assert.Equal(t, tc.wantStep, got, "GetWatermark()")
 		})
 	}
 }
@@ -426,9 +358,8 @@ func TestGetThreadTrajectory(t *testing.T) {
 			Content:   "file contents",
 		},
 	}
-	if _, err := store.ApplyBatch(ctx, batch); err != nil {
-		t.Fatalf("seed ApplyBatch: %v", err)
-	}
+	_, err := store.ApplyBatch(ctx, batch)
+	require.NoError(t, err, "seed ApplyBatch")
 
 	tests := []struct {
 		name        string
@@ -450,20 +381,14 @@ func TestGetThreadTrajectory(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			facts, tools, err := store.GetThreadTrajectory(ctx, tc.stack, tc.threadID, tc.limit)
-			if err != nil {
-				t.Fatalf("GetThreadTrajectory() err = %v", err)
+			require.NoError(t, err, "GetThreadTrajectory()")
+			assert.Len(t, facts, tc.wantFactLen, "facts len")
+			if tc.wantFactSub != "" && assert.NotEmpty(t, facts, "facts") {
+				assert.Contains(t, facts[0], tc.wantFactSub, "facts[0]")
 			}
-			if len(facts) != tc.wantFactLen {
-				t.Errorf("facts len = %d, want %d", len(facts), tc.wantFactLen)
-			}
-			if tc.wantFactSub != "" && (len(facts) == 0 || !strings.Contains(facts[0], tc.wantFactSub)) {
-				t.Errorf("facts = %v, want substring %q", facts, tc.wantFactSub)
-			}
-			if len(tools) != tc.wantToolLen {
-				t.Errorf("tools len = %d, want %d", len(tools), tc.wantToolLen)
-			}
-			if tc.wantToolSub != "" && (len(tools) == 0 || !strings.Contains(tools[0], tc.wantToolSub)) {
-				t.Errorf("tools = %v, want substring %q", tools, tc.wantToolSub)
+			assert.Len(t, tools, tc.wantToolLen, "tools len")
+			if tc.wantToolSub != "" && assert.NotEmpty(t, tools, "tools") {
+				assert.Contains(t, tools[0], tc.wantToolSub, "tools[0]")
 			}
 		})
 	}
@@ -487,9 +412,7 @@ func TestTrajectoryFormatting(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := formatTrajectoryToolCall(tc.stepType, tc.toolName, tc.content); got != tc.want {
-				t.Errorf("formatTrajectoryToolCall(%q, %q, %q) = %q, want %q", tc.stepType, tc.toolName, tc.content, got, tc.want)
-			}
+			assert.Equal(t, tc.want, formatTrajectoryToolCall(tc.stepType, tc.toolName, tc.content), "formatTrajectoryToolCall(%q, %q, %q)", tc.stepType, tc.toolName, tc.content)
 		})
 	}
 }
@@ -509,9 +432,7 @@ func TestTruncateSingleLine(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := truncateSingleLine(tc.s, tc.maxLen); got != tc.want {
-				t.Errorf("truncateSingleLine(%q, %d) = %q, want %q", tc.s, tc.maxLen, got, tc.want)
-			}
+			assert.Equal(t, tc.want, truncateSingleLine(tc.s, tc.maxLen), "truncateSingleLine(%q, %d)", tc.s, tc.maxLen)
 		})
 	}
 }
@@ -522,15 +443,12 @@ func TestSearchClosedDBErrors(t *testing.T) {
 	_ = store.db.Close()
 	ctx := context.Background()
 
-	if _, err := store.SearchSessions(ctx, "aerial", "query", 10); err == nil {
-		t.Errorf("expected SearchSessions error on closed db")
-	}
-	if _, _, err := store.GetThreadTrajectory(ctx, "aerial", "thread-1", 10); err == nil {
-		t.Errorf("expected GetThreadTrajectory error on closed db")
-	}
-	if _, err := store.GetWatermark(ctx, "aerial", "sess-1"); err == nil {
-		t.Errorf("expected GetWatermark error on closed db")
-	}
+	_, err := store.SearchSessions(ctx, "aerial", "query", 10)
+	assert.Error(t, err, "expected SearchSessions error on closed db")
+	_, _, err = store.GetThreadTrajectory(ctx, "aerial", "thread-1", 10)
+	assert.Error(t, err, "expected GetThreadTrajectory error on closed db")
+	_, err = store.GetWatermark(ctx, "aerial", "sess-1")
+	assert.Error(t, err, "expected GetWatermark error on closed db")
 }
 
 func TestSearchNilDBErrors(t *testing.T) {
@@ -538,10 +456,8 @@ func TestSearchNilDBErrors(t *testing.T) {
 	store := NewStore(nil, "aerial")
 	ctx := context.Background()
 
-	if _, err := store.SearchSessions(ctx, "aerial", "query", 10); err == nil {
-		t.Errorf("expected SearchSessions error on nil db")
-	}
-	if _, _, err := store.GetThreadTrajectory(ctx, "aerial", "thread-1", 10); err == nil {
-		t.Errorf("expected GetThreadTrajectory error on nil db")
-	}
+	_, err := store.SearchSessions(ctx, "aerial", "query", 10)
+	assert.Error(t, err, "expected SearchSessions error on nil db")
+	_, _, err = store.GetThreadTrajectory(ctx, "aerial", "thread-1", 10)
+	assert.Error(t, err, "expected GetThreadTrajectory error on nil db")
 }
