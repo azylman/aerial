@@ -3,6 +3,7 @@ package mediastream
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -12,14 +13,64 @@ import (
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
 	"github.com/azylman/aerial/services/prospera/internal/gemini"
+	"github.com/azylman/aerial/services/prospera/internal/model"
 )
 
 // toolFieldStatus is the tool-response payload key for the outcome status.
 const toolFieldStatus = "status"
 
+func (s *MediaStreamSession) recordToolCall(ctx context.Context, fc *genai.FunctionCall) {
+	if s.store == nil || fc == nil {
+		return
+	}
+	var rawArgs json.RawMessage
+	if len(fc.Args) > 0 {
+		encoded, err := json.Marshal(fc.Args)
+		if err != nil {
+			slog.WarnContext(ctx, "prospera: marshal tool args err", "tool", fc.Name, "error", err)
+		} else {
+			rawArgs = encoded
+		}
+	}
+	if err := s.store.AppendTranscriptTurn(ctx, s.callID, model.TranscriptTurn{
+		Role:       model.RoleToolCall,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: fc.ID,
+		ToolName:   fc.Name,
+		ToolArgs:   rawArgs,
+	}); err != nil {
+		slog.ErrorContext(ctx, "prospera: append tool_call transcript turn err", "tool", fc.Name, "error", err)
+	}
+}
+
+func (s *MediaStreamSession) recordToolResult(ctx context.Context, callID, name, resultText, toolErr string) {
+	if s.store == nil {
+		return
+	}
+	if err := s.store.AppendTranscriptTurn(ctx, s.callID, model.TranscriptTurn{
+		Role:       model.RoleToolResult,
+		Text:       resultText,
+		Timestamp:  time.Now().UTC(),
+		ToolCallID: callID,
+		ToolName:   name,
+		ToolError:  toolErr,
+	}); err != nil {
+		slog.ErrorContext(ctx, "prospera: append tool_result transcript turn err", "tool", name, "error", err)
+	}
+}
+
+func marshalToolPayload(payload map[string]any) string {
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return ""
+	}
+	return string(raw)
+}
+
 func (s *MediaStreamSession) executeToolCall(ctx context.Context, fc *genai.FunctionCall) {
 	s.amd.MarkConversationActive()
 	s.flushPendingTranscripts(ctx)
+	s.recordToolCall(ctx, fc)
 	switch fc.Name {
 	case "send_dtmf":
 		s.toolSendDTMF(ctx, fc)
@@ -39,6 +90,7 @@ func (s *MediaStreamSession) toolSendDTMF(ctx context.Context, fc *genai.Functio
 	}
 	dtmfBytes, err := audio.SynthesizeDTMFMuLaw(digits)
 	if err != nil {
+		s.recordToolResult(ctx, fc.ID, fc.Name, "", err.Error())
 		resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{"error": err.Error()})
 		if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
 			slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
@@ -46,7 +98,9 @@ func (s *MediaStreamSession) toolSendDTMF(ctx context.Context, fc *genai.Functio
 		return
 	}
 	s.enqueueOutboundUlaw(dtmfBytes)
-	resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{toolFieldStatus: "sent", gemini.ArgDigits: digits})
+	payload := map[string]any{toolFieldStatus: "sent", gemini.ArgDigits: digits}
+	s.recordToolResult(ctx, fc.ID, fc.Name, marshalToolPayload(payload), "")
+	resp := gemini.BuildToolResponse(fc.ID, fc.Name, payload)
 	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
 		slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 	}
@@ -56,10 +110,13 @@ func (s *MediaStreamSession) sendGeminiToolResult(ctx context.Context, callID, n
 	var resp genai.LiveToolResponseInput
 	switch {
 	case err != nil:
+		s.recordToolResult(ctx, callID, name, "", err.Error())
 		resp = gemini.BuildToolResponse(callID, name, map[string]any{"error": err.Error()})
 	case res != "":
+		s.recordToolResult(ctx, callID, name, res, "")
 		resp = gemini.BuildToolResponse(callID, name, map[string]any{"result": res})
 	default:
+		s.recordToolResult(ctx, callID, name, fallback, "")
 		resp = gemini.BuildToolResponse(callID, name, map[string]any{"result": fallback})
 	}
 	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
@@ -104,7 +161,9 @@ func (s *MediaStreamSession) toolEndCall(ctx context.Context, fc *genai.Function
 	if v, ok := fc.Args["reason"].(string); ok {
 		reason = v
 	}
-	resp := gemini.BuildToolResponse(fc.ID, fc.Name, map[string]any{toolFieldStatus: "ending", "reason": reason})
+	payload := map[string]any{toolFieldStatus: "ending", "reason": reason}
+	s.recordToolResult(ctx, fc.ID, fc.Name, marshalToolPayload(payload), "")
+	resp := gemini.BuildToolResponse(fc.ID, fc.Name, payload)
 	if sendErr := s.sendGeminiToolResponse(resp); sendErr != nil {
 		slog.WarnContext(ctx, "prospera: send tool response err", "error", sendErr)
 	}

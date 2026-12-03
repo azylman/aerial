@@ -6,12 +6,15 @@ go_library(
     srcs = [
         "reporter.go",
         "transcribe.go",
+        "transcript_export.go",
     ],
     importpath = "github.com/azylman/aerial/services/prospera/internal/delivery",
     visibility = ["//services/prospera:__subpackages__"],
     deps = [
+        "//pkg/pubsub",
         "//pkg/restatekit",
         "//pkg/tracing",
+        "//pkg/transcriptwire",
         "//services/prospera/internal/config",
         "//services/prospera/internal/model",
         "//services/prospera/internal/store",
@@ -32,6 +35,8 @@ go_test(
     ],
     embed = [":delivery"],
     deps = [
+        "//pkg/pubsub",
+        "//pkg/transcriptwire",
         "//services/prospera/internal/config",
         "//services/prospera/internal/fakes",
         "//services/prospera/internal/model",
