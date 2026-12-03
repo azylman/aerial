@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -46,9 +48,7 @@ func TestSQLOperation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SQLOperation(tc.query); got != tc.want {
-				t.Fatalf("SQLOperation(%q) = %q, want %q", tc.query, got, tc.want)
-			}
+			require.Equal(t, tc.want, SQLOperation(tc.query), "SQLOperation(%q)", tc.query)
 		})
 	}
 }
@@ -74,9 +74,7 @@ func TestQueryTracerNoParent(t *testing.T) {
 	})
 	tracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: nil})
 
-	if len(sr.Ended()) != 0 {
-		t.Fatalf("expected 0 ended spans, got %d", len(sr.Ended()))
-	}
+	require.Empty(t, sr.Ended(), "expected 0 ended spans")
 }
 
 func TestQueryTracerValidParent(t *testing.T) {
@@ -92,19 +90,11 @@ func TestQueryTracerValidParent(t *testing.T) {
 	tracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: nil})
 
 	ended := sr.Ended()
-	if len(ended) != 1 {
-		t.Fatalf("expected 1 ended span, got %d", len(ended))
-	}
+	require.Len(t, ended, 1, "ended spans")
 	span := ended[0]
-	if span.Name() != "postgresql SELECT" {
-		t.Fatalf("span.Name() = %q, want %q", span.Name(), "postgresql SELECT")
-	}
-	if span.SpanKind() != trace.SpanKindClient {
-		t.Fatalf("span.SpanKind() = %v, want %v", span.SpanKind(), trace.SpanKindClient)
-	}
-	if span.Parent().SpanID() != parentSpan.SpanContext().SpanID() {
-		t.Fatalf("span parent ID = %v, want %v", span.Parent().SpanID(), parentSpan.SpanContext().SpanID())
-	}
+	require.Equal(t, "postgresql SELECT", span.Name(), "span.Name()")
+	require.Equal(t, trace.SpanKindClient, span.SpanKind(), "span.SpanKind()")
+	require.Equal(t, parentSpan.SpanContext().SpanID(), span.Parent().SpanID(), "span parent ID")
 
 	assertTracedSpanAttributes(t, span, rawSQL)
 }
@@ -121,16 +111,11 @@ func assertTracedSpanAttributes(t *testing.T, span sdktrace.ReadOnlySpan, rawSQL
 		if key == "db.operation.name" && val == "SELECT" {
 			foundOp = true
 		}
-		if key == "db.statement" || key == "db.query.text" || val == rawSQL || val == "super-secret-token" {
-			t.Fatalf("forbidden raw query or argument leaked on attribute %s: %s", key, val)
-		}
+		leaked := key == "db.statement" || key == "db.query.text" || val == rawSQL || val == "super-secret-token"
+		require.False(t, leaked, "forbidden raw query or argument leaked on attribute %s: %s", key, val)
 	}
-	if !foundSystem {
-		t.Errorf("missing db.system.name attribute")
-	}
-	if !foundOp {
-		t.Errorf("missing db.operation.name attribute")
-	}
+	assert.True(t, foundSystem, "missing db.system.name attribute")
+	assert.True(t, foundOp, "missing db.operation.name attribute")
 }
 
 func TestQueryTracerErrorHandling(t *testing.T) {
@@ -157,16 +142,11 @@ func TestQueryTracerErrorHandling(t *testing.T) {
 			tracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: tc.err})
 
 			ended := sr.Ended()
-			if len(ended) != 1 {
-				t.Fatalf("expected 1 ended span, got %d", len(ended))
-			}
+			require.Len(t, ended, 1, "ended spans")
 			span := ended[0]
-			isErr := span.Status().Code == codes.Error
-			if isErr != tc.wantError {
-				t.Fatalf("span status error = %v, want %v (status=%+v)", isErr, tc.wantError, span.Status())
-			}
-			if tc.wantError && span.Status().Description != "query failed" {
-				t.Fatalf("span status description = %q, want %q", span.Status().Description, "query failed")
+			require.Equal(t, tc.wantError, span.Status().Code == codes.Error, "span status error (status=%+v)", span.Status())
+			if tc.wantError {
+				require.Equal(t, "query failed", span.Status().Description, "span status description")
 			}
 		})
 	}
@@ -183,17 +163,11 @@ func TestQueryTracerUnrecognizedOp(t *testing.T) {
 	tracer.TraceQueryEnd(ctx, nil, pgx.TraceQueryEndData{Err: nil})
 
 	ended := sr.Ended()
-	if len(ended) != 1 {
-		t.Fatalf("expected 1 ended span, got %d", len(ended))
-	}
+	require.Len(t, ended, 1, "ended spans")
 	span := ended[0]
-	if span.Name() != "postgresql" {
-		t.Fatalf("span.Name() = %q, want %q", span.Name(), "postgresql")
-	}
+	require.Equal(t, "postgresql", span.Name(), "span.Name()")
 	for _, a := range span.Attributes() {
-		if a.Key == "db.operation.name" {
-			t.Fatalf("unexpected db.operation.name attribute on unknown operation")
-		}
+		require.NotEqual(t, "db.operation.name", string(a.Key), "unexpected db.operation.name attribute on unknown operation")
 	}
 }
 
@@ -203,9 +177,7 @@ func TestOpenTracedPgxDB(t *testing.T) {
 		dsn := pgtest.NewDSN(t)
 
 		db, err := OpenSQL(context.Background(), dsn, SQLOptions{})
-		if err != nil {
-			t.Fatalf("OpenSQL failed: %v", err)
-		}
+		require.NoError(t, err, "OpenSQL failed")
 		defer func() { _ = db.Close() }()
 
 		sr.Reset()
@@ -213,12 +185,8 @@ func TestOpenTracedPgxDB(t *testing.T) {
 		defer parentSpan.End()
 
 		var one int
-		if err := db.QueryRowContext(parentCtx, "SELECT 1").Scan(&one); err != nil {
-			t.Fatalf("QueryRowContext failed: %v", err)
-		}
-		if one != 1 {
-			t.Fatalf("got %d, want 1", one)
-		}
+		require.NoError(t, db.QueryRowContext(parentCtx, "SELECT 1").Scan(&one), "QueryRowContext failed")
+		require.Equal(t, 1, one)
 
 		ended := sr.Ended()
 		var found bool
@@ -228,16 +196,12 @@ func TestOpenTracedPgxDB(t *testing.T) {
 				break
 			}
 		}
-		if !found {
-			t.Fatalf("expected child span 'postgresql SELECT' under parent %s, ended spans: %v", parentSpan.SpanContext().SpanID(), ended)
-		}
+		require.True(t, found, "expected child span 'postgresql SELECT' under parent %s, ended spans: %v", parentSpan.SpanContext().SpanID(), ended)
 	})
 
 	t.Run("invalid url falls back to lazy sql.Open", func(t *testing.T) {
 		db, err := OpenTracedPgxDB("://invalid-url")
-		if err != nil {
-			t.Fatalf("expected lazy open fallback, got err: %v", err)
-		}
+		require.NoError(t, err, "expected lazy open fallback, got err")
 		defer func() { _ = db.Close() }()
 	})
 }

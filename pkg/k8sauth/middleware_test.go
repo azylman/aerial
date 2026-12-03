@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 )
@@ -83,12 +85,8 @@ func TestMiddleware(t *testing.T) {
 
 			handler.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("response status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if capturedAgent != tc.wantAgent {
-				t.Fatalf("captured caller agent = %q, want %q", capturedAgent, tc.wantAgent)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "response status (body: %s)", rec.Body.String())
+			require.Equal(t, tc.wantAgent, capturedAgent, "captured caller agent")
 		})
 	}
 }

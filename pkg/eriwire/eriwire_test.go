@@ -155,8 +155,7 @@ func TestInternalLLMClient_Complete(t *testing.T) {
 			}
 			got, err := tt.client.Complete(ctx, tt.prompt)
 			if tt.wantErrSub != "" {
-				assert.Error(t, err)
-				assert.Contains(t, err.Error(), tt.wantErrSub)
+				assert.ErrorContains(t, err, tt.wantErrSub)
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, tt.wantReply, got)

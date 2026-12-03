@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestWriteError(t *testing.T) {
@@ -35,15 +38,9 @@ func TestWriteError(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
 			WriteError(rec, tc.err)
-			if rec.Code != tc.wantStatus {
-				t.Errorf("status = %d, want %d", rec.Code, tc.wantStatus)
-			}
-			if got := rec.Header().Get("Content-Type"); got != "application/json" {
-				t.Errorf("Content-Type = %q, want application/json", got)
-			}
-			if got := rec.Body.String(); got != tc.wantBody {
-				t.Errorf("body = %q, want %q", got, tc.wantBody)
-			}
+			assert.Equal(t, tc.wantStatus, rec.Code, "status")
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"), "Content-Type")
+			assert.Equal(t, tc.wantBody, rec.Body.String(), "body")
 		})
 	}
 }
@@ -76,12 +73,12 @@ func TestApplyEnvOverride(t *testing.T) {
 				return ""
 			}
 			err := ApplyEnvOverride(&cfg, getenv)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
 			}
-			if cfg.Enabled != tc.wantEnabled {
-				t.Errorf("Enabled = %v, want %v", cfg.Enabled, tc.wantEnabled)
-			}
+			assert.Equal(t, tc.wantEnabled, cfg.Enabled, "Enabled")
 		})
 	}
 }
@@ -89,9 +86,7 @@ func TestApplyEnvOverride(t *testing.T) {
 func writeTestCA(t *testing.T, dir, name string, data []byte) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write %s: %v", path, err)
-	}
+	require.NoError(t, os.WriteFile(path, data, 0o600), "write %s", path)
 	return path
 }
 
@@ -120,15 +115,15 @@ func TestLoadCAPool(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pool := LoadCAPool(tc.path)
-			if (pool != nil) != tc.wantPool {
-				t.Fatalf("pool non-nil = %v, want %v", pool != nil, tc.wantPool)
-			}
+			require.Equal(t, tc.wantPool, pool != nil, "pool non-nil")
 			if pool == nil {
 				return
 			}
 			_, err := srv.Certificate().Verify(x509.VerifyOptions{Roots: pool})
-			if (err == nil) != tc.wantTrusts {
-				t.Errorf("verify err = %v, wantTrusts %v", err, tc.wantTrusts)
+			if tc.wantTrusts {
+				assert.NoError(t, err, "verify")
+			} else {
+				assert.Error(t, err, "verify")
 			}
 		})
 	}
@@ -161,29 +156,20 @@ func TestDefaultK8sHTTPClient(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := defaultK8sHTTPClient(tc.apiServer, tc.tokenPath)
-			if client.Timeout != 10*time.Second {
-				t.Errorf("Timeout = %v, want 10s", client.Timeout)
-			}
+			assert.Equal(t, 10*time.Second, client.Timeout, "Timeout")
 			if tc.wantNilTr {
-				if client.Transport != nil {
-					t.Errorf("expected nil transport for http, got %T", client.Transport)
-				}
+				assert.Nil(t, client.Transport, "expected nil transport for http")
 				return
 			}
 			transport, ok := client.Transport.(*http.Transport)
-			if !ok {
-				t.Fatalf("transport type = %T", client.Transport)
-			}
+			require.True(t, ok, "transport type = %T", client.Transport)
 			gotRootCAs := transport.TLSClientConfig != nil && transport.TLSClientConfig.RootCAs != nil
-			if gotRootCAs != tc.wantRootCAs {
-				t.Fatalf("RootCAs set = %v, want %v", gotRootCAs, tc.wantRootCAs)
-			}
+			require.Equal(t, tc.wantRootCAs, gotRootCAs, "RootCAs set")
 			if !tc.wantRootCAs {
 				return
 			}
-			if _, err := srv.Certificate().Verify(x509.VerifyOptions{Roots: transport.TLSClientConfig.RootCAs}); err != nil {
-				t.Errorf("cluster CA not trusted: %v", err)
-			}
+			_, err := srv.Certificate().Verify(x509.VerifyOptions{Roots: transport.TLSClientConfig.RootCAs})
+			assert.NoError(t, err, "cluster CA not trusted")
 		})
 	}
 }

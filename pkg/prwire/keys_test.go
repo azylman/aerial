@@ -1,6 +1,10 @@
 package prwire
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestPRObjectKey(t *testing.T) {
 	t.Parallel()
@@ -17,9 +21,7 @@ func TestPRObjectKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := PRObjectKey(tc.repo, tc.prNumber); got != tc.want {
-				t.Errorf("PRObjectKey(%q, %d) = %q, want %q", tc.repo, tc.prNumber, got, tc.want)
-			}
+			assert.Equal(t, tc.want, PRObjectKey(tc.repo, tc.prNumber), "PRObjectKey(%q, %d)", tc.repo, tc.prNumber)
 		})
 	}
 }
@@ -38,9 +40,7 @@ func TestRepoObjectKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := RepoObjectKey(tc.repo); got != tc.want {
-				t.Errorf("RepoObjectKey(%q) = %q, want %q", tc.repo, got, tc.want)
-			}
+			assert.Equal(t, tc.want, RepoObjectKey(tc.repo), "RepoObjectKey(%q)", tc.repo)
 		})
 	}
 }

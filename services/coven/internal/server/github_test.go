@@ -5,21 +5,18 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func assertAutoMergeGraphQLRequest(t *testing.T, r *http.Request, wantNodeID string) {
 	t.Helper()
-	if r.Method != http.MethodPost || r.URL.Path != "/graphql" {
-		t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
-	}
-	if got := r.Header.Get("Authorization"); got != "Bearer test-pat" {
-		t.Errorf("Authorization = %q, want Bearer test-pat", got)
-	}
-	if got := r.Header.Get("Content-Type"); got != "application/json" {
-		t.Errorf("Content-Type = %q, want application/json", got)
-	}
+	assert.Equal(t, http.MethodPost, r.Method, "request method")
+	assert.Equal(t, "/graphql", r.URL.Path, "request path")
+	assert.Equal(t, "Bearer test-pat", r.Header.Get("Authorization"))
+	assert.Equal(t, "application/json", r.Header.Get("Content-Type"))
 	var payload struct {
 		Variables struct {
 			Input struct {
@@ -27,13 +24,10 @@ func assertAutoMergeGraphQLRequest(t *testing.T, r *http.Request, wantNodeID str
 			} `json:"input"`
 		} `json:"variables"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-		t.Errorf("decode GraphQL payload: %v", err)
+	if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&payload), "decode GraphQL payload") {
 		return
 	}
-	if payload.Variables.Input.PullRequestID != wantNodeID {
-		t.Errorf("pullRequestId = %q, want %q", payload.Variables.Input.PullRequestID, wantNodeID)
-	}
+	assert.Equal(t, wantNodeID, payload.Variables.Input.PullRequestID, "pullRequestId")
 }
 
 func TestGitHubSkillPublisher_enableAutoMerge(t *testing.T) {
@@ -81,15 +75,15 @@ func TestGitHubSkillPublisher_enableAutoMerge(t *testing.T) {
 			})
 
 			err := pub.enableAutoMerge(context.Background(), tc.nodeID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("enableAutoMerge() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "enableAutoMerge()")
+			} else {
+				require.NoError(t, err, "enableAutoMerge()")
 			}
-			if tc.wantErr && tc.errSubstr != "" && !strings.Contains(err.Error(), tc.errSubstr) {
-				t.Errorf("enableAutoMerge() err = %q, want substring %q", err.Error(), tc.errSubstr)
+			if tc.wantErr && tc.errSubstr != "" {
+				assert.ErrorContains(t, err, tc.errSubstr, "enableAutoMerge()")
 			}
-			if calls != 1 {
-				t.Errorf("server calls = %d, want 1", calls)
-			}
+			assert.Equal(t, 1, calls, "server calls")
 		})
 	}
 }

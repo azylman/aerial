@@ -127,7 +127,9 @@ func TestMetricsRegistryAndHandler(t *testing.T) {
 }
 
 func TestMetrics_DefaultFallbacks(t *testing.T) {
-	// Call every recorder with empty strings / negative numbers to exercise fallback defaults
+	// Call every recorder with empty strings / negative numbers to exercise fallback defaults.
+	// Zero-value token counts intentionally record no series (only fallback label resolution runs);
+	// every other call must surface its unknown-label fallback series below.
 	RecordTurnCompleted("", "", "", 10*time.Millisecond)
 	RecordTokens("", "", 0, 0, 0, 0, 0)
 	RecordRunnerExecution("", "", "", 10*time.Millisecond)
@@ -142,6 +144,42 @@ func TestMetrics_DefaultFallbacks(t *testing.T) {
 	RecordWebhookDispatch("", "", 10*time.Millisecond)
 	RecordSessionRotation("", "", "")
 	RecordYieldTrap("", "", "")
+
+	handler := Handler()
+	req := httptest.NewRequest(http.MethodGet, "/metrics", http.NoBody)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", rec.Code)
+	}
+
+	body := rec.Body.String()
+	// Fallback series: empty status/model/source/decision/op/endpoint/hook/phase labels
+	// resolve to "unknown" (empty model to "default", empty trigger to "direct",
+	// empty method/status to "GET"/"200", empty scope to "thread").
+	expectedFallbacks := []string{
+		`aerial_brain_turns_total{model="default",status="unknown",trigger_type="direct"}`,
+		`aerial_brain_runner_executions_total{model="default",source="unknown",status="unknown"}`,
+		`aerial_brain_runner_errors_total{error_type="unknown",model="default"}`,
+		`aerial_brain_yield_trap_total{action="resumed",model="default",source="unknown"}`,
+		`aerial_brain_classifier_decisions_total{decision="unknown",model="default"}`,
+		`aerial_brain_classifier_duration_seconds_count{model="default",status="unknown"}`,
+		`aerial_brain_discord_deliveries_total{status="unknown"}`,
+		`aerial_brain_discord_threads_created_total{status="unknown"}`,
+		`aerial_brain_thread_title_duration_seconds_count{model="default",status="unknown"}`,
+		`aerial_brain_db_query_duration_seconds_count{op="unknown",status="unknown"}`,
+		`aerial_brain_http_requests_total{endpoint="unknown",method="GET",status="200"}`,
+		`aerial_brain_channel_history_fetches_total{source="unknown",status="unknown"}`,
+		`aerial_brain_webhooks_dispatched_total{hook="unknown",status="unknown"}`,
+		`aerial_brain_session_rotations_total{phase="unknown",reason="unknown",scope="thread"}`,
+	}
+
+	for _, m := range expectedFallbacks {
+		if !strings.Contains(body, m) {
+			t.Errorf("expected metrics output to contain fallback series %q, but it was missing", m)
+		}
+	}
 }
 
 func TestRecordTokens_AutoCalculatesTotalWhenZero(t *testing.T) {

@@ -19,7 +19,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,7 +27,11 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.githubauth"
 
 // Token sources reported by TokenSource.Token and used as the {source}
 // metric label.
@@ -150,10 +153,10 @@ type appSource struct {
 // not retry the mint for 60 seconds.
 func NewAppTokenSource(cfg AppConfig, client *http.Client, now func() time.Time, fallbackPAT string) (TokenSource, error) {
 	if cfg.AppID <= 0 {
-		return nil, errors.New("githubauth: app id must be positive")
+		return nil, oops.In(errDomain).New("githubauth: app id must be positive")
 	}
 	if cfg.InstallationID <= 0 {
-		return nil, errors.New("githubauth: installation id must be positive")
+		return nil, oops.In(errDomain).New("githubauth: installation id must be positive")
 	}
 	key, err := parsePrivateKey(cfg.PrivateKeyPEM)
 	if err != nil {
@@ -216,7 +219,7 @@ func (s *appSource) Token(ctx context.Context) (string, string, error) {
 
 func (s *appSource) fallback() (string, string, error) {
 	if s.fallbackPAT == "" {
-		return "", "", errors.New("githubauth: installation token unavailable and no fallback PAT configured")
+		return "", "", oops.In(errDomain).New("githubauth: installation token unavailable and no fallback PAT configured")
 	}
 	return s.fallbackPAT, SourcePAT, nil
 }
@@ -246,7 +249,7 @@ func (s *appSource) mint(ctx context.Context, now time.Time) (string, time.Time,
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.mintURL, http.NoBody)
 	if err != nil {
-		return "", time.Time{}, errors.New("githubauth: build mint request")
+		return "", time.Time{}, oops.In(errDomain).New("githubauth: build mint request")
 	}
 	req.Header.Set("Authorization", "Bearer "+jwt)
 	req.Header.Set("Accept", "application/vnd.github+json")
@@ -256,22 +259,22 @@ func (s *appSource) mint(ctx context.Context, now time.Time) (string, time.Time,
 	if err != nil {
 		// *url.Error carries only method and URL; the URL holds the
 		// installation id, never a credential.
-		return "", time.Time{}, fmt.Errorf("githubauth: mint request: %w", err)
+		return "", time.Time{}, oops.In(errDomain).Wrapf(err, "githubauth: mint request")
 	}
 	defer resp.Body.Close()
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxMintBody))
 	if resp.StatusCode != http.StatusCreated {
-		return "", time.Time{}, fmt.Errorf("githubauth: mint returned status %d", resp.StatusCode)
+		return "", time.Time{}, oops.In(errDomain).Errorf("githubauth: mint returned status %d", resp.StatusCode)
 	}
 	if readErr != nil {
-		return "", time.Time{}, errors.New("githubauth: read mint response")
+		return "", time.Time{}, oops.In(errDomain).New("githubauth: read mint response")
 	}
 	var out mintResponse
 	if err := json.Unmarshal(body, &out); err != nil {
-		return "", time.Time{}, errors.New("githubauth: decode mint response")
+		return "", time.Time{}, oops.In(errDomain).New("githubauth: decode mint response")
 	}
 	if out.Token == "" || out.ExpiresAt.IsZero() {
-		return "", time.Time{}, errors.New("githubauth: mint response missing token or expires_at")
+		return "", time.Time{}, oops.In(errDomain).New("githubauth: mint response missing token or expires_at")
 	}
 	return out.Token, out.ExpiresAt, nil
 }
@@ -294,13 +297,13 @@ func signJWT(key *rsa.PrivateKey, appID int64, now time.Time) (string, error) {
 		Issuer:    strconv.FormatInt(appID, 10),
 	})
 	if err != nil {
-		return "", errors.New("githubauth: encode jwt claims")
+		return "", oops.In(errDomain).New("githubauth: encode jwt claims")
 	}
 	signingInput := jwtHeader + "." + base64.RawURLEncoding.EncodeToString(claims)
 	digest := sha256.Sum256([]byte(signingInput))
 	sig, err := rsa.SignPKCS1v15(rand.Reader, key, crypto.SHA256, digest[:])
 	if err != nil {
-		return "", errors.New("githubauth: sign jwt")
+		return "", oops.In(errDomain).New("githubauth: sign jwt")
 	}
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
@@ -308,18 +311,18 @@ func signJWT(key *rsa.PrivateKey, appID int64, now time.Time) (string, error) {
 func parsePrivateKey(pemText string) (*rsa.PrivateKey, error) {
 	block, _ := pem.Decode(bytes.TrimSpace([]byte(pemText)))
 	if block == nil {
-		return nil, errors.New("githubauth: private key is not PEM encoded")
+		return nil, oops.In(errDomain).New("githubauth: private key is not PEM encoded")
 	}
 	if key, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
 		return key, nil
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, errors.New("githubauth: private key is neither PKCS#1 nor PKCS#8")
+		return nil, oops.In(errDomain).New("githubauth: private key is neither PKCS#1 nor PKCS#8")
 	}
 	key, ok := parsed.(*rsa.PrivateKey)
 	if !ok {
-		return nil, errors.New("githubauth: private key is not RSA")
+		return nil, oops.In(errDomain).New("githubauth: private key is not RSA")
 	}
 	return key, nil
 }

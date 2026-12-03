@@ -9,14 +9,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // writeTokenFile writes content to path, failing the test on error.
 func writeTokenFile(t *testing.T, path, content string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write token file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600), "write token file")
 }
 
 // tokenErrText returns err's text with path replaced by TOKEN, or "" for a
@@ -68,16 +68,14 @@ func TestTokenSource(t *testing.T) {
 			ts := NewTokenSource(arg, clock)
 			got, err := ts.Token()
 			if tc.update != "" {
-				if err != nil || got != tc.initial {
-					t.Fatalf("initial Token() = (%q, %v), want (%q, nil)", got, err, tc.initial)
-				}
+				require.NoError(t, err, "initial Token()")
+				require.Equal(t, tc.initial, got, "initial Token()")
 				writeTokenFile(t, path, tc.update)
 				now = now.Add(tc.advance)
 				got, err = ts.Token()
 			}
-			if gotErr := tokenErrText(err, path); got != tc.want || gotErr != tc.wantErr {
-				t.Fatalf("Token() = (%q, %q), want (%q, %q)", got, gotErr, tc.want, tc.wantErr)
-			}
+			require.Equal(t, tc.want, got, "Token() value")
+			require.Equal(t, tc.wantErr, tokenErrText(err, path), "Token() error")
 		})
 	}
 }
@@ -119,24 +117,18 @@ func TestServiceAccountTransport_RoundTrip(t *testing.T) {
 			defer (&http.Client{Transport: transport}).CloseIdleConnections()
 
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL, http.NoBody)
-			if err != nil {
-				t.Fatalf("NewRequest: %v", err)
-			}
+			require.NoError(t, err, "NewRequest")
 			resp, err := transport.RoundTrip(req)
 			if err == nil {
 				_ = resp.Body.Close()
 			}
-			if gotErr := tokenErrText(err, path); gotErr != tc.wantErr {
-				t.Fatalf("RoundTrip() error = %q, want %q", gotErr, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, tokenErrText(err, path), "RoundTrip() error")
 			auth := ""
 			select {
 			case auth = <-gotAuth:
 			default:
 			}
-			if auth != tc.wantAuth {
-				t.Fatalf("Authorization header = %q, want %q", auth, tc.wantAuth)
-			}
+			require.Equal(t, tc.wantAuth, auth, "Authorization header")
 		})
 	}
 }
@@ -161,7 +153,5 @@ func TestServiceAccountTransport_CloseIdleConnections(t *testing.T) {
 	client := &http.Client{Transport: transport}
 	client.CloseIdleConnections()
 
-	if !recorder.closed {
-		t.Fatalf("expected base transport CloseIdleConnections() to be called")
-	}
+	require.True(t, recorder.closed, "expected base transport CloseIdleConnections() to be called")
 }

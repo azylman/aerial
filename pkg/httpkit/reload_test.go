@@ -5,8 +5,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type testCfg struct {
@@ -51,15 +53,13 @@ func TestNewReloadable(t *testing.T) {
 			if tc.nilLoader {
 				load = nil
 			}
-			defer func() {
-				if got := recover() != nil; got != tc.wantPanic {
-					t.Fatalf("panic = %v, want %v", got, tc.wantPanic)
-				}
-			}()
-			r := NewReloadable(tc.initial, load, nil)
-			if r.Current() != tc.initial {
-				t.Fatalf("Current() = %p, want initial %p", r.Current(), tc.initial)
+			if tc.wantPanic {
+				require.Panics(t, func() { NewReloadable(tc.initial, load, nil) })
+				return
 			}
+			var r *Reloadable[testCfg]
+			require.NotPanics(t, func() { r = NewReloadable(tc.initial, load, nil) })
+			require.Same(t, tc.initial, r.Current(), "Current()")
 		})
 	}
 }
@@ -105,26 +105,26 @@ func TestReloadable_Reload(t *testing.T) {
 			r := NewReloadable(&seed, fixtureLoader(tc.nextCfg, tc.loadErr), restartRequired)
 
 			status, err := r.Reload()
-			if status != tc.wantStatus {
-				t.Errorf("status = %q, want %q", status, tc.wantStatus)
+			assert.Equal(t, tc.wantStatus, status, "status")
+			if tc.wantErr {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
 			}
-			if (err != nil) != tc.wantErr {
-				t.Errorf("err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := r.Current(); !reflect.DeepEqual(*got, tc.wantCurrent) {
-				t.Errorf("Current() = %+v, want %+v", *got, tc.wantCurrent)
-			}
+			assert.Equal(t, tc.wantCurrent, *r.Current(), "Current()")
 			restarting := false
 			select {
 			case <-r.RestartRequested():
 				restarting = true
 			default:
 			}
-			if restarting != tc.wantRestarting {
-				t.Errorf("RestartRequested closed = %v, want %v", restarting, tc.wantRestarting)
-			}
-			if status2, err2 := r.Reload(); status2 != tc.wantSecond || (err2 != nil) != tc.wantErr {
-				t.Errorf("second reload status = %q, err = %v; want status %q, wantErr %v", status2, err2, tc.wantSecond, tc.wantErr)
+			assert.Equal(t, tc.wantRestarting, restarting, "RestartRequested closed")
+			status2, err2 := r.Reload()
+			assert.Equal(t, tc.wantSecond, status2, "second reload status")
+			if tc.wantErr {
+				assert.Error(t, err2, "second reload")
+			} else {
+				assert.NoError(t, err2, "second reload")
 			}
 		})
 	}
@@ -162,25 +162,18 @@ func TestReloadable_Handler(t *testing.T) {
 
 			r.Handler("testsvc").ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantCode {
-				t.Fatalf("code = %d, want %d (body %q)", rec.Code, tc.wantCode, rec.Body.String())
-			}
-			if got := r.Current().Port; got != tc.wantPort {
-				t.Errorf("Current().Port = %q, want %q", got, tc.wantPort)
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "code (body %q)", rec.Body.String())
+			assert.Equal(t, tc.wantPort, r.Current().Port, "Current().Port")
 			if tc.wantCode != http.StatusOK {
 				return
 			}
 			var body map[string]string
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("decode body %q: %v", rec.Body.String(), err)
-			}
-			if body["status"] != tc.wantStatus {
-				t.Errorf("body status = %q, want %q", body["status"], tc.wantStatus)
-			}
-			errVal, hasErr := body["error"]
-			if errVal != tc.wantErrBody || hasErr != (tc.wantErrBody != "") {
-				t.Errorf("body error = %q (present %v), want %q", errVal, hasErr, tc.wantErrBody)
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body), "decode body %q", rec.Body.String())
+			assert.Equal(t, tc.wantStatus, body["status"], "body status")
+			if tc.wantErrBody == "" {
+				assert.NotContains(t, body, "error", "body error")
+			} else {
+				assert.Equal(t, tc.wantErrBody, body["error"], "body error")
 			}
 		})
 	}
@@ -219,12 +212,8 @@ func TestLoopbackOnly(t *testing.T) {
 
 			LoopbackOnly(inner).ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantCode {
-				t.Errorf("code = %d, want %d", rec.Code, tc.wantCode)
-			}
-			if got := rec.Body.String(); got != tc.wantBody {
-				t.Errorf("body = %q, want %q", got, tc.wantBody)
-			}
+			assert.Equal(t, tc.wantCode, rec.Code, "code")
+			assert.Equal(t, tc.wantBody, rec.Body.String(), "body")
 		})
 	}
 }

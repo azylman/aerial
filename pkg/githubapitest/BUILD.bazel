@@ -11,5 +11,9 @@ go_library(
 go_test(
     name = "githubapitest_test",
     srcs = ["githubapitest_test.go"],
-    deps = [":githubapitest"],
+    deps = [
+        ":githubapitest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

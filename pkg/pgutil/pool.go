@@ -2,11 +2,11 @@ package pgutil
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/samber/oops"
 )
 
 // PoolOptions configures NewPool.
@@ -20,7 +20,7 @@ type PoolOptions struct {
 func NewPool(ctx context.Context, dsn string, opts PoolOptions) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
-		return nil, fmt.Errorf("parse postgres url: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "parse postgres url")
 	}
 	if hasTLSConfig(cfg.ConnConfig) && !strings.Contains(dsn, "pool_max_conn_lifetime") {
 		cfg.MaxConnLifetime = defaultTLSMaxConnLifetime
@@ -29,14 +29,14 @@ func NewPool(ctx context.Context, dsn string, opts PoolOptions) (*pgxpool.Pool, 
 	cfg.MaxConns, cfg.MinConns = opts.MaxConns, opts.MinConns
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("create pgxpool: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "create pgxpool")
 	}
 	if opts.Ping {
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if err := pool.Ping(pingCtx); err != nil {
 			pool.Close()
-			return nil, fmt.Errorf("ping postgres: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "ping postgres")
 		}
 	}
 	return pool, nil
