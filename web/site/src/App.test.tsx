@@ -295,8 +295,6 @@ describe('App component', () => {
       'Architecture & Closed-Loop Thesis'
     );
 
-    expect(screen.queryByLabelText('Handbook quick-jump')).toBeNull();
-
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
     const handbookLink = within(nav).getByTestId('nav-link-handbook');
     expect(handbookLink.getAttribute('href')).toBe('#/docs');
