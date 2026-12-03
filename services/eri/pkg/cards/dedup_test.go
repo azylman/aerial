@@ -26,7 +26,7 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 	require.LessOrEqual(t, len(n1), 25, "nonce length")
 	require.NotEqual(t, n3, n1, "nonce collision")
 	require.NotEqual(t, n4, n1, "nonce collision")
-	require.Nil(t, NewSessionClient(nil), "NewSessionClient(nil) = non-nil, want nil")
+	require.True(t, NewSessionClient(nil) == nil, "NewSessionClient(nil) must return a nil interface")
 
 	dg, err := discordgo.New("Bot test-token")
 	require.NoError(t, err, "discordgo.New")

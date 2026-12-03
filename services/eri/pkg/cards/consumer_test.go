@@ -967,7 +967,7 @@ func TestConsumer_SendAndEditAllowedMentionsAndSuppressNotifications(t *testing.
 	require.NotNil(t, send.AllowedMentions, "send AllowedMentions")
 	require.NotNil(t, send.AllowedMentions.Parse, "send AllowedMentions")
 	require.Empty(t, send.AllowedMentions.Parse, "send AllowedMentions")
-	require.NotEqual(t, 0, send.Flags&discordgo.MessageFlagsSuppressNotifications, "send Flags")
+	require.NotZero(t, send.Flags&discordgo.MessageFlagsSuppressNotifications, "send Flags")
 	require.Len(t, disc.sendNonces, 1, "send nonce=(")
 	require.Equal(t, cardSendNonce("turn:mentions-1", 0), disc.sendNonces[0], "send nonce=(")
 	require.True(t, disc.sendEnforce[0], "send nonce=(")
