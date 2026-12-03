@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/store"
@@ -27,6 +28,8 @@ import (
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+const errDomain = "docket-mcp.server"
 
 const (
 	errMsgInvalidID   = "parameter 'id' must be a positive integer"
@@ -240,11 +243,11 @@ type vikunjaNodeSource struct {
 func (s *Server) newNodeSource(ctx context.Context) (*vikunjaNodeSource, error) {
 	projectID, err := s.vikunja.GetDefaultProject(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("failed to get default project: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to get default project")
 	}
 	tasks, err := s.vikunja.ListProjectTasks(ctx, projectID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list project tasks: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to list project tasks")
 	}
 	displayToGlobal := make(map[int64]int64, len(tasks))
 	globalToDisplay := make(map[int64]int64, len(tasks))
@@ -275,7 +278,7 @@ func (src *vikunjaNodeSource) ResolveGlobalID(ctx context.Context, displayID int
 		return 0, err
 	}
 	if task.ProjectID != src.projectID {
-		return 0, fmt.Errorf("task %d %w", displayID, ErrTaskNotFound)
+		return 0, oops.In(errDomain).With("task_id", displayID).Errorf("task %d %w", displayID, ErrTaskNotFound)
 	}
 	src.displayToGlobal[displayID] = task.ID
 	if src.globalToDisplay != nil {
@@ -319,7 +322,7 @@ func (src *vikunjaNodeSource) Node(ctx context.Context, id int64) (config.TaskNo
 		if isVikunjaNotFound(err) {
 			return config.TaskNode{}, false, nil
 		}
-		return config.TaskNode{}, false, fmt.Errorf("failed to fetch task %d: %w", id, err)
+		return config.TaskNode{}, false, oops.In(errDomain).With("task_id", id).Wrapf(err, "failed to fetch task %d", id)
 	}
 	if task.ProjectID != src.projectID {
 		return config.TaskNode{}, false, nil
@@ -349,10 +352,10 @@ func (s *Server) getTaskByDisplayID(ctx context.Context, displayID int64) (*conf
 	}
 	task, err := src.GetTask(ctx, displayID)
 	if err != nil {
-		return nil, nil, fmt.Errorf("failed to fetch task %d: %w", displayID, err)
+		return nil, nil, oops.In(errDomain).With("task_id", displayID).Wrapf(err, "failed to fetch task %d", displayID)
 	}
 	if task.ProjectID != src.projectID {
-		return nil, nil, fmt.Errorf("task %d %w", displayID, ErrTaskNotFound)
+		return nil, nil, oops.In(errDomain).With("task_id", displayID).Errorf("task %d %w", displayID, ErrTaskNotFound)
 	}
 	return task, src, nil
 }
@@ -556,7 +559,7 @@ func validateCreateRelations(ctx context.Context, src config.NodeSource, parentI
 				return err
 			}
 			if !ok {
-				return fmt.Errorf("%s task %d not found", r.role, id)
+				return oops.In(errDomain).With("task_id", id).Errorf("%s task %d not found", r.role, id)
 			}
 		}
 	}
@@ -817,12 +820,12 @@ func (s *Server) toolLink(ctx context.Context, args LinkArgs) (string, bool) {
 func (s *Server) markTaskDone(ctx context.Context, src *vikunjaNodeSource, id int64, comment string, now time.Time) error {
 	task, err := src.GetTask(ctx, id)
 	if err != nil {
-		return fmt.Errorf("failed to get task: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to get task")
 	}
 	task.Done = true
 	task.DoneAt = &now
 	if _, err := s.vikunja.UpdateTask(ctx, task); err != nil {
-		return fmt.Errorf("failed to update task status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update task status")
 	}
 	if comment != "" {
 		if err := s.vikunja.CreateComment(ctx, task.ID, comment); err != nil {
@@ -1135,7 +1138,7 @@ func requireGET(w http.ResponseWriter, r *http.Request) bool {
 		return true
 	}
 	w.Header().Set("Allow", http.MethodGet)
-	writeRESTError(w, http.StatusMethodNotAllowed, errors.New("method not allowed"))
+	writeRESTError(w, http.StatusMethodNotAllowed, oops.In(errDomain).New("method not allowed"))
 	return false
 }
 
@@ -1172,7 +1175,7 @@ func NewHTTPMux(srv *Server) *http.ServeMux {
 // RunServer starts the HTTP server listening on cfg.Port.
 func RunServer(ctx context.Context, cfg *config.Config, sqlOpen func(string, string) (*sql.DB, error)) error {
 	if cfg == nil || strings.TrimSpace(cfg.DatabaseURL) == "" {
-		return errors.New("database URL is not configured")
+		return oops.In(errDomain).New("database URL is not configured")
 	}
 	var db *sql.DB
 	var err error
@@ -1182,7 +1185,7 @@ func RunServer(ctx context.Context, cfg *config.Config, sqlOpen func(string, str
 		db, err = sqlOpen("pgx", cfg.DatabaseURL)
 	}
 	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to open database")
 	}
 	defer httpkit.CloseWarn(db, "database")
 

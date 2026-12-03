@@ -26,24 +26,23 @@ func TestActionDispatchID(t *testing.T) {
 	}
 }
 
-// TestCleanRepoNameAndNormalizeDiscordThreadID covers both string-to-string
-// normalization helpers in one table; they share the exact same data contract.
+// TestCleanRepoNameAndNormalizeDiscordThreadID pins the NormalizeDiscordThreadID
+// re-export; CleanRepoName delegation is pinned by pkg/prwire TestCleanRepoName
+// and exercised indirectly by every Extract test in this file.
 func TestCleanRepoNameAndNormalizeDiscordThreadID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name, repo, wantRepo, thread, wantThread string
+		name, thread, wantThread string
 	}{
-		{name: "bare values", repo: "aerial", wantRepo: "aerial", thread: "th-1", wantThread: "th-1"},
-		{name: "prefixed values", repo: "azylman/aerial", wantRepo: "aerial", thread: "discord-abc", wantThread: "abc"},
-		{name: "padded values", repo: "  azylman/aerial  ", wantRepo: "aerial", thread: "  discord-abc  ", wantThread: "abc"},
-		{name: "namespaced thread", repo: "aerial", wantRepo: "aerial", thread: "guild:discord-xyz", wantThread: "xyz"},
-		{name: "empty values", repo: "", wantRepo: "", thread: "", wantThread: ""},
-		{name: "trailing slash repo", repo: "owner/", wantRepo: "", thread: "th-1", wantThread: "th-1"},
+		{name: "bare values", thread: "th-1", wantThread: "th-1"},
+		{name: "prefixed values", thread: "discord-abc", wantThread: "abc"},
+		{name: "padded values", thread: "  discord-abc  ", wantThread: "abc"},
+		{name: "namespaced thread", thread: "guild:discord-xyz", wantThread: "xyz"},
+		{name: "empty values", thread: "", wantThread: ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			assert.Equal(t, tc.wantRepo, CleanRepoName(tc.repo))
 			assert.Equal(t, tc.wantThread, NormalizeDiscordThreadID(tc.thread))
 		})
 	}

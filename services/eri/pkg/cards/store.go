@@ -139,8 +139,10 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step car
 	stage := normalizedStageOrPending(step.Stage)
 	proseLine := step.ProseLine
 	toolLine := step.ToolLine
-	if stage == cardwire.CardStageDone || stage == cardwire.CardStageFailed || step.ClearLines {
+	if stage == cardwire.CardStageDone || step.ClearLines {
 		proseLine = ""
+		toolLine = ""
+	} else if stage == cardwire.CardStageFailed {
 		toolLine = ""
 	}
 	_, err := qe.ExecContext(ctx, `
@@ -155,7 +157,7 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step car
 			tag = EXCLUDED.tag,
 			label = EXCLUDED.label,
 			prose_line = CASE
-				WHEN EXCLUDED.stage IN ('done', 'failed') OR $14 THEN ''
+				WHEN EXCLUDED.stage = 'done' OR $14 THEN ''
 				WHEN EXCLUDED.stage = 'in_progress' AND EXCLUDED.prose_line = '' THEN discord_card_steps.prose_line
 				ELSE EXCLUDED.prose_line
 			END,

@@ -90,17 +90,17 @@ func (e *restateSendError) Error() string {
 
 func (e *restateSendError) Unwrap() error { return e.err }
 
-// restateFailure classifies one send failure, logging terminal rejections at
-// error level because the job is dropped.
+// restateFailure classifies one Restate request failure, logging terminal
+// rejections at error level.
 func restateFailure(ctx context.Context, handler string, err error) error {
 	if restateclient.IsTerminal(err) {
 		metrics.RecordRestateSend(handler, "terminal")
-		slog.ErrorContext(ctx, "[synapse] [restate] send rejected terminally; dropping",
+		slog.ErrorContext(ctx, "[synapse] [restate] request rejected terminally",
 			"handler", handler, "error", err)
 		return &restateSendError{handler: handler, terminal: true, err: err}
 	}
 	metrics.RecordRestateSend(handler, "error")
-	slog.WarnContext(ctx, "[synapse] [restate] send failed; retrying",
+	slog.WarnContext(ctx, "[synapse] [restate] request failed",
 		"handler", handler, "error", err)
 	return &restateSendError{handler: handler, err: err}
 }

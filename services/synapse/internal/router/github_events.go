@@ -551,9 +551,13 @@ var _ buildmeta.PRMetadataRegistry = restateBuildMetadataStore{}
 func (st restateBuildMetadataStore) lifecycle(ctx context.Context, repo string, prNumber int) (prwire.BuildLifecycle, error) {
 	c, err := st.srv.restateClient()
 	if err != nil {
-		return prwire.BuildLifecycle{}, err
+		return prwire.BuildLifecycle{}, restateFailure(ctx, prwire.PRHandlerGetBuildLifecycle, err)
 	}
-	return c.GetBuildLifecycle(ctx, repo, prNumber)
+	lc, err := c.GetBuildLifecycle(ctx, repo, prNumber)
+	if err != nil {
+		return prwire.BuildLifecycle{}, restateFailure(ctx, prwire.PRHandlerGetBuildLifecycle, err)
+	}
+	return lc, nil
 }
 
 func (st restateBuildMetadataStore) LoadPRBuildLifecycle(ctx context.Context, repo string, prNumber int) (model.PRBuildLifecycle, error) {

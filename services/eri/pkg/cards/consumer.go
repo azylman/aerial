@@ -21,6 +21,7 @@ import (
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
+	"github.com/azylman/aerial/services/eri/pkg/delivery"
 )
 
 const (
@@ -340,10 +341,10 @@ func RenderBundle(bundle *CardWithSteps, now time.Time, emojis ...*progresscard.
 		if st.CompletedAt != nil {
 			step.CompletedAt = *st.CompletedAt
 		}
-		if prose := strings.TrimSpace(st.ProseLine); prose != "" {
+		if prose := strings.TrimSpace(delivery.RedactOutbound(st.ProseLine)); prose != "" {
 			step.SubLines = append(step.SubLines, prose)
 		}
-		if tool := strings.TrimSpace(st.ToolLine); tool != "" {
+		if tool := strings.TrimSpace(delivery.RedactOutbound(st.ToolLine)); tool != "" {
 			step.SubLines = append(step.SubLines, tool)
 		}
 		pc.Steps = append(pc.Steps, step)
