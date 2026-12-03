@@ -6,6 +6,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIndexerClient_GetTrajectoryContext(t *testing.T) {
@@ -86,18 +89,13 @@ func TestIndexerClient_GetTrajectoryContext(t *testing.T) {
 
 			client := NewIndexerClient(srv.URL, "canary", srv.Client())
 			got, err := client.GetTrajectoryContext(context.Background(), tc.agent, tc.threadID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetTrajectoryContext() err = %v, wantErr = %v", err, tc.wantErr)
-			}
 			if tc.wantErr {
+				require.Error(t, err, "GetTrajectoryContext()")
 				return
 			}
-			if len(got.RetrievedFacts) != tc.wantFacts {
-				t.Errorf("RetrievedFacts count = %d, want %d", len(got.RetrievedFacts), tc.wantFacts)
-			}
-			if len(got.ToolCalls) != tc.wantTools {
-				t.Errorf("ToolCalls count = %d, want %d", len(got.ToolCalls), tc.wantTools)
-			}
+			require.NoError(t, err, "GetTrajectoryContext()")
+			assert.Len(t, got.RetrievedFacts, tc.wantFacts, "RetrievedFacts count")
+			assert.Len(t, got.ToolCalls, tc.wantTools, "ToolCalls count")
 			expectedAgent := "canary"
 			if tc.wantAgent != "" {
 				expectedAgent = tc.wantAgent
@@ -110,22 +108,14 @@ func TestIndexerClient_GetTrajectoryContext(t *testing.T) {
 func assertTrajectoryHits(t *testing.T, wantStackHit bool, threadID string, hits int, gotStack, gotAgent, gotThread, wantAgent string) {
 	t.Helper()
 	if wantStackHit {
-		if hits != 1 {
-			t.Fatalf("server hits = %d, want 1", hits)
-		}
-		if gotStack != wantAgent {
-			t.Errorf("stack query param = %q, want %q (Roles N5 stack filter)", gotStack, wantAgent)
-		}
-		if gotAgent != wantAgent {
-			t.Errorf("agent query param = %q, want %q", gotAgent, wantAgent)
-		}
-		if !strings.Contains(gotThread, "th-") {
-			t.Errorf("request path = %q, want thread id in path", gotThread)
-		}
+		require.Equal(t, 1, hits, "server hits")
+		assert.Equal(t, wantAgent, gotStack, "stack query param (Roles N5 stack filter)")
+		assert.Equal(t, wantAgent, gotAgent, "agent query param")
+		assert.Contains(t, gotThread, "th-", "request path should contain thread id")
 		return
 	}
-	if strings.TrimSpace(threadID) == "" && hits != 0 {
-		t.Errorf("empty thread issued %d requests, want 0", hits)
+	if strings.TrimSpace(threadID) == "" {
+		assert.Zero(t, hits, "empty thread issued requests")
 	}
 }
 
@@ -149,12 +139,9 @@ func TestIndexerClient_SetMaxSteps(t *testing.T) {
 			defer srv.Close()
 			client := NewIndexerClient(srv.URL, "aerial", srv.Client())
 			client.SetMaxSteps(tc.set)
-			if _, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1"); err != nil {
-				t.Fatalf("GetTrajectoryContext() err = %v", err)
-			}
-			if !strings.Contains(gotQuery, tc.want) {
-				t.Errorf("query = %q, want substring %q", gotQuery, tc.want)
-			}
+			_, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1")
+			require.NoError(t, err, "GetTrajectoryContext()")
+			assert.Contains(t, gotQuery, tc.want, "query")
 		})
 	}
 	var nilClient *IndexerClient
@@ -163,7 +150,6 @@ func TestIndexerClient_SetMaxSteps(t *testing.T) {
 
 func TestNewIndexerClient_EmptyBaseURL(t *testing.T) {
 	client := NewIndexerClient("  ", "aerial", nil)
-	if _, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1"); err == nil {
-		t.Error("GetTrajectoryContext() with empty base URL = nil error, want error")
-	}
+	_, err := client.GetTrajectoryContext(context.Background(), "aerial", "th-1")
+	assert.Error(t, err, "GetTrajectoryContext() with empty base URL")
 }

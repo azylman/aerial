@@ -1,6 +1,10 @@
 package agent
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestClean(t *testing.T) {
 	t.Parallel()
@@ -17,9 +21,7 @@ func TestClean(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Clean(tc.input); got != tc.want {
-				t.Errorf("Clean(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, Clean(tc.input), "Clean(%q)", tc.input)
 		})
 	}
 }
@@ -43,9 +45,7 @@ func TestNormalize(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := Normalize(tc.input); got != tc.want {
-				t.Errorf("Normalize(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, Normalize(tc.input), "Normalize(%q)", tc.input)
 		})
 	}
 }
@@ -67,9 +67,7 @@ func TestScopedServiceName(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ScopedServiceName(tc.base, tc.agent); got != tc.want {
-				t.Errorf("ScopedServiceName(%q, %q) = %q, want %q", tc.base, tc.agent, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ScopedServiceName(tc.base, tc.agent), "ScopedServiceName(%q, %q)", tc.base, tc.agent)
 		})
 	}
 }

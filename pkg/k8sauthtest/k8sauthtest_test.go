@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/hermetictest"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 )
@@ -58,13 +60,13 @@ func TestRoundTripper(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotStatus, gotBody, gotErr := roundTrip(t, tc.rt, tc.path, tc.body, tc.bodyErr)
-			if gotStatus != tc.wantStatus || gotBody != tc.wantBody || gotErr != tc.wantErr {
-				t.Fatalf("got (%d, %q, err %q), want (%d, %q, err %q)", gotStatus, gotBody, gotErr, tc.wantStatus, tc.wantBody, tc.wantErr)
-			}
+			require.Equal(t, tc.wantStatus, gotStatus, "status")
+			require.Equal(t, tc.wantBody, gotBody, "body")
+			require.Equal(t, tc.wantErr, gotErr, "err")
 			reqs := tc.rt.Requests()
-			if len(reqs) != 1 || reqs[0].Path != tc.path || reqs[0].Body != tc.body {
-				t.Fatalf("Requests() = %+v, want one {%s %q}", reqs, tc.path, tc.body)
-			}
+			require.Len(t, reqs, 1, "Requests()")
+			require.Equal(t, tc.path, reqs[0].Path, "Requests()[0].Path")
+			require.Equal(t, tc.body, reqs[0].Body, "Requests()[0].Body")
 		})
 	}
 }
@@ -81,18 +83,14 @@ func roundTrip(t *testing.T, rt *k8sauthtest.RoundTripper, path, body string, bo
 		r = iotest.ErrReader(bodyErr)
 	}
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, "https://k8s.example.com"+path, r)
-	if err != nil {
-		t.Fatalf("NewRequest: %v", err)
-	}
+	require.NoError(t, err, "NewRequest")
 	resp, err := rt.RoundTrip(req)
 	if err != nil {
 		return 0, "", err.Error()
 	}
 	defer func() { _ = resp.Body.Close() }()
 	got, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read response: %v", err)
-	}
+	require.NoError(t, err, "read response")
 	return resp.StatusCode, string(got), ""
 }
 
@@ -135,30 +133,22 @@ func TestAuthenticator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			auth := k8sauthtest.Authenticator(t, tc.rt)
-			if !auth.Enabled() {
-				t.Fatal("Authenticator must be enabled")
-			}
+			require.True(t, auth.Enabled(), "Authenticator must be enabled")
 			caller, err := auth.Authenticate(context.Background(), "caller-token")
 			if err == nil {
 				err = auth.Authorize(context.Background(), caller, "prs", "create", tc.target)
 			}
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
 			}
-			if !strings.Contains(gotErr, tc.wantErr) || (tc.wantErr == "") != (gotErr == "") {
-				t.Fatalf("err = %q, want containing %q", gotErr, tc.wantErr)
-			}
-			if caller.CallerAgent != tc.wantAgent {
-				t.Fatalf("CallerAgent = %q, want %q", caller.CallerAgent, tc.wantAgent)
-			}
+			require.Equal(t, tc.wantAgent, caller.CallerAgent, "CallerAgent")
 			var paths []string
 			for _, r := range tc.rt.Requests() {
 				paths = append(paths, r.Path)
 			}
-			if strings.Join(paths, ",") != strings.Join(tc.wantPaths, ",") {
-				t.Fatalf("paths = %v, want %v", paths, tc.wantPaths)
-			}
+			require.Equal(t, tc.wantPaths, paths, "paths")
 		})
 	}
 }

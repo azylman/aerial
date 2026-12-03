@@ -3,10 +3,12 @@ package buildplan
 import (
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -34,19 +36,11 @@ const zeroChunkJSON = `{"id":"","build_id":"","chunk_index":0,"mode":"","title":
 func assertJSONRoundTrip[T any](t *testing.T, val T, wantJSON string) {
 	t.Helper()
 	got, err := json.Marshal(val)
-	if err != nil {
-		t.Fatalf("Marshal: %v", err)
-	}
-	if string(got) != wantJSON {
-		t.Fatalf("Marshal =\n%s\nwant\n%s", got, wantJSON)
-	}
+	require.NoError(t, err, "Marshal")
+	require.Equal(t, wantJSON, string(got), "Marshal")
 	var back T
-	if err := json.Unmarshal([]byte(wantJSON), &back); err != nil {
-		t.Fatalf("Unmarshal: %v", err)
-	}
-	if !reflect.DeepEqual(back, val) {
-		t.Fatalf("round trip = %#v, want %#v", back, val)
-	}
+	require.NoError(t, json.Unmarshal([]byte(wantJSON), &back), "Unmarshal")
+	require.Equal(t, val, back, "round trip")
 }
 
 func TestVanadisChunkJSON(t *testing.T) {
@@ -141,9 +135,7 @@ func TestIsValidVanadisChunkID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsValidVanadisChunkID(tc.id); got != tc.valid {
-				t.Errorf("IsValidVanadisChunkID(%q) = %v, want %v", tc.id, got, tc.valid)
-			}
+			assert.Equal(t, tc.valid, IsValidVanadisChunkID(tc.id), "IsValidVanadisChunkID(%q)", tc.id)
 		})
 	}
 }
@@ -162,9 +154,9 @@ func TestGenerateBuildID(t *testing.T) {
 			t.Parallel()
 			id := GenerateBuildID()
 			parts := strings.Split(id, "-")
-			if !strings.HasPrefix(id, tc.wantPrefix) || len(parts) != tc.wantParts || len(parts[len(parts)-1]) != tc.wantSuffixLen {
-				t.Fatalf("GenerateBuildID() = %q, want %s<unix>-<%d hex>", id, tc.wantPrefix, tc.wantSuffixLen)
-			}
+			require.True(t, strings.HasPrefix(id, tc.wantPrefix), "GenerateBuildID() = %q, want prefix %q", id, tc.wantPrefix)
+			require.Len(t, parts, tc.wantParts, "GenerateBuildID() = %q", id)
+			require.Len(t, parts[len(parts)-1], tc.wantSuffixLen, "GenerateBuildID() = %q", id)
 		})
 	}
 }
@@ -181,9 +173,7 @@ func TestNormalizeRepo(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TrimRepo(tc.repo); got != tc.want {
-				t.Errorf("TrimRepo(%q) = %q, want %q", tc.repo, got, tc.want)
-			}
+			assert.Equal(t, tc.want, TrimRepo(tc.repo), "TrimRepo(%q)", tc.repo)
 		})
 	}
 }
@@ -205,9 +195,8 @@ func TestNormalizeChunkMode(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := NormalizeChunkMode(tc.raw)
-			if gotErr := errString(err); gotErr != tc.wantErr || got != tc.want {
-				t.Errorf("NormalizeChunkMode(%q) = (%q, %q), want (%q, %q)", tc.raw, got, gotErr, tc.want, tc.wantErr)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeChunkMode(%q)", tc.raw)
+			assert.Equal(t, tc.wantErr, errString(err), "NormalizeChunkMode(%q) error", tc.raw)
 		})
 	}
 }
@@ -227,9 +216,8 @@ func TestNormalizeChunkEffort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := NormalizeChunkEffort(tc.raw)
-			if gotErr := errString(err); gotErr != tc.wantErr || got != tc.want {
-				t.Errorf("NormalizeChunkEffort(%q) = (%q, %q), want (%q, %q)", tc.raw, got, gotErr, tc.want, tc.wantErr)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeChunkEffort(%q)", tc.raw)
+			assert.Equal(t, tc.wantErr, errString(err), "NormalizeChunkEffort(%q) error", tc.raw)
 		})
 	}
 }
@@ -255,9 +243,7 @@ func TestValidateChunkModeAndRepo(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := errString(ValidateChunkModeAndRepo(0, tc.mode, tc.repo, tc.files, tc.symbols))
-			if got != tc.wantErr {
-				t.Errorf("ValidateChunkModeAndRepo(%q, %q) error = %q, want %q", tc.mode, tc.repo, got, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantErr, got, "ValidateChunkModeAndRepo(%q, %q) error", tc.mode, tc.repo)
 		})
 	}
 }
@@ -285,13 +271,10 @@ func TestNonNilSlice(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := NonNilSlice(tc.input)
-			if got == nil || len(got) != tc.wantLen {
-				t.Fatalf("NonNilSlice(%v) = %v, want len %d non-nil", tc.input, got, tc.wantLen)
-			}
+			require.NotNil(t, got, "NonNilSlice(%v)", tc.input)
+			require.Len(t, got, tc.wantLen, "NonNilSlice(%v)", tc.input)
 			for i, want := range tc.wantVals {
-				if got[i] != want {
-					t.Errorf("NonNilSlice(%v)[%d] = %q, want %q", tc.input, i, got[i], want)
-				}
+				assert.Equal(t, want, got[i], "NonNilSlice(%v)[%d]", tc.input, i)
 			}
 		})
 	}
@@ -324,9 +307,7 @@ func TestResolveChunkRef(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ResolveChunkRef(tc.chunks, tc.chunkRef); got != tc.wantIdx {
-				t.Errorf("ResolveChunkRef() = %d, want %d", got, tc.wantIdx)
-			}
+			assert.Equal(t, tc.wantIdx, ResolveChunkRef(tc.chunks, tc.chunkRef), "ResolveChunkRef()")
 		})
 	}
 }
@@ -380,15 +361,9 @@ func TestApplyRawChunkCIChecks(t *testing.T) {
 			t.Parallel()
 			var c VanadisChunk
 			ApplyRawChunkCIChecks(&c, tc.raw)
-			if c.HeadSHA != tc.wantHead {
-				t.Errorf("HeadSHA = %q, want %q", c.HeadSHA, tc.wantHead)
-			}
-			if c.DeployRemediationCount != tc.wantDeployRemediations {
-				t.Errorf("DeployRemediationCount = %d, want %d", c.DeployRemediationCount, tc.wantDeployRemediations)
-			}
-			if !reflect.DeepEqual(c.CIChecks, tc.wantChecks) {
-				t.Errorf("CIChecks = %v, want %v", c.CIChecks, tc.wantChecks)
-			}
+			assert.Equal(t, tc.wantHead, c.HeadSHA, "HeadSHA")
+			assert.Equal(t, tc.wantDeployRemediations, c.DeployRemediationCount, "DeployRemediationCount")
+			assert.Equal(t, tc.wantChecks, c.CIChecks, "CIChecks")
 		})
 	}
 }
@@ -420,9 +395,8 @@ func TestValidateUpdateChunkInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotEffort, err := ValidateUpdateChunkInput(tc.buildID, tc.chunkRef, tc.req)
-			if gotErr := errString(err); gotErr != tc.wantErr || gotEffort != tc.wantEffort {
-				t.Errorf("ValidateUpdateChunkInput() = (%q, %q), want (%q, %q)", gotEffort, gotErr, tc.wantEffort, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantEffort, gotEffort, "ValidateUpdateChunkInput() effort")
+			assert.Equal(t, tc.wantErr, errString(err), "ValidateUpdateChunkInput() error")
 		})
 	}
 }
@@ -498,9 +472,7 @@ func TestValidateSteerChunkInput(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := ValidateSteerChunkInput(tc.buildID, tc.chunkRef, tc.prompt)
-			if gotErr := errString(err); gotErr != tc.wantErr {
-				t.Errorf("ValidateSteerChunkInput(%q, %q, %q) = %q, want %q", tc.buildID, tc.chunkRef, tc.prompt, gotErr, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantErr, errString(err), "ValidateSteerChunkInput(%q, %q, %q)", tc.buildID, tc.chunkRef, tc.prompt)
 		})
 	}
 }
@@ -547,9 +519,7 @@ func TestSanitizePrepSteps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := SanitizePrepSteps(tc.in)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("SanitizePrepSteps = %#v, want %#v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "SanitizePrepSteps")
 		})
 	}
 }
@@ -589,12 +559,8 @@ func TestUnmarshalAndMarshalPrepSteps(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := UnmarshalPrepSteps([]byte(tc.raw))
-			if !reflect.DeepEqual(got, tc.wantSteps) {
-				t.Errorf("UnmarshalPrepSteps(%q) = %#v, want %#v", tc.raw, got, tc.wantSteps)
-			}
-			if marshaled := string(MarshalPrepSteps(got)); marshaled != tc.wantMarshal {
-				t.Errorf("MarshalPrepSteps(%#v) = %q, want %q", got, marshaled, tc.wantMarshal)
-			}
+			assert.Equal(t, tc.wantSteps, got, "UnmarshalPrepSteps(%q)", tc.raw)
+			assert.Equal(t, tc.wantMarshal, string(MarshalPrepSteps(got)), "MarshalPrepSteps(%#v)", got)
 		})
 	}
 }
@@ -605,14 +571,10 @@ func TestVanadisBuild_LegacyStringPrepStepsJSON(t *testing.T) {
 	var state struct {
 		Build VanadisBuild `json:"build"`
 	}
-	if err := json.Unmarshal([]byte(raw), &state); err != nil {
-		t.Fatalf("Unmarshal legacy state: %v", err)
-	}
+	require.NoError(t, json.Unmarshal([]byte(raw), &state), "Unmarshal legacy state")
 	want := []progresscard.Step{
 		{Stage: progresscard.StageDone, Label: "Inspect"},
 		{Stage: progresscard.StageDone, Label: "Build"},
 	}
-	if !reflect.DeepEqual(state.Build.PrepSteps, want) {
-		t.Fatalf("PrepSteps = %#v, want %#v", state.Build.PrepSteps, want)
-	}
+	require.Equal(t, want, state.Build.PrepSteps, "PrepSteps")
 }

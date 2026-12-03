@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 // t0 is 2026-11-21T12:00:00Z (unix 1795262400).
@@ -132,9 +134,7 @@ func newTestLogger() (*slog.Logger, *syncBuffer) {
 func assertNoSecrets(t *testing.T, label, text string) {
 	t.Helper()
 	for _, marker := range []string{"eyJ", "ghs_", "BEGIN"} {
-		if strings.Contains(text, marker) {
-			t.Fatalf("%s leaks %q: %s", label, marker, text)
-		}
+		require.NotContains(t, text, marker, "%s leaks %q", label, marker)
 	}
 }
 
@@ -202,26 +202,14 @@ func TestSignJWT(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			jwt, err := signJWT(testKey(), tc.appID, tc.now)
-			if err != nil {
-				t.Fatalf("signJWT() error = %v", err)
-			}
+			require.NoError(t, err, "signJWT()")
 			parts := strings.Split(jwt, ".")
-			if len(parts) != 3 {
-				t.Fatalf("jwt has %d parts, want 3", len(parts))
-			}
-			if parts[0] != "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9" {
-				t.Fatalf("header = %q", parts[0])
-			}
+			require.Len(t, parts, 3, "jwt parts")
+			require.Equal(t, "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9", parts[0], "header")
 			claims, err := base64.RawURLEncoding.DecodeString(parts[1])
-			if err != nil {
-				t.Fatalf("decode claims: %v", err)
-			}
-			if string(claims) != tc.wantClaims {
-				t.Fatalf("claims = %s, want %s", claims, tc.wantClaims)
-			}
-			if !validJWT(jwt) {
-				t.Fatal("signature does not verify")
-			}
+			require.NoError(t, err, "decode claims")
+			require.Equal(t, tc.wantClaims, string(claims), "claims")
+			require.True(t, validJWT(jwt), "signature does not verify")
 		})
 	}
 }
@@ -253,14 +241,11 @@ func TestNewAppTokenSource(t *testing.T) {
 				PrivateKeyPEM:  pemFixture(tc.pemKind),
 			}, nil, nil, "")
 			if tc.wantErr == "" {
-				if err != nil || src == nil {
-					t.Fatalf("NewAppTokenSource() = %v, %v; want source", src, err)
-				}
+				require.NoError(t, err, "NewAppTokenSource()")
+				require.NotNil(t, src, "NewAppTokenSource()")
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("NewAppTokenSource() error = %v, want containing %q", err, tc.wantErr)
-			}
+			require.ErrorContains(t, err, tc.wantErr, "NewAppTokenSource()")
 			assertNoSecrets(t, "error", err.Error())
 		})
 	}
@@ -373,9 +358,7 @@ func TestAppTokenSourceToken(t *testing.T) {
 				Logger:         logger,
 				Metrics:        metrics,
 			}, srv.Client(), clock.Now, tc.pat)
-			if err != nil {
-				t.Fatalf("NewAppTokenSource() error = %v", err)
-			}
+			require.NoError(t, err, "NewAppTokenSource()")
 			for i, st := range tc.steps {
 				runTokenStep(t, src, clock, i, st)
 			}
@@ -383,9 +366,7 @@ func TestAppTokenSourceToken(t *testing.T) {
 			assertCounts(t, "mint metrics", metrics.mints, tc.wantMints)
 			metrics.mu.Unlock()
 			out := logs.String()
-			if tc.wantLog != "" && !strings.Contains(out, tc.wantLog) {
-				t.Fatalf("logs = %q, want containing %q", out, tc.wantLog)
-			}
+			require.Contains(t, out, tc.wantLog, "logs")
 			assertNoSecrets(t, "logs", out)
 		})
 	}
@@ -414,27 +395,23 @@ func runTokenStep(t *testing.T, src TokenSource, clock *fakeClock, i int, st tok
 	}
 	wg.Wait()
 	for j := range n {
-		if (errs[j] != nil) != st.wantErr {
-			t.Fatalf("step %d: Token() error = %v, wantErr %v", i, errs[j], st.wantErr)
-		}
-		if errs[j] != nil {
+		if st.wantErr {
+			require.Error(t, errs[j], "step %d: Token()", i)
 			assertNoSecrets(t, "error", errs[j].Error())
+		} else {
+			require.NoError(t, errs[j], "step %d: Token()", i)
 		}
-		if values[j] != st.wantValue || sources[j] != st.wantSource {
-			t.Fatalf("step %d: Token() = %q, %q; want %q, %q", i, values[j], sources[j], st.wantValue, st.wantSource)
-		}
+		require.Equal(t, st.wantValue, values[j], "step %d: Token() value", i)
+		require.Equal(t, st.wantSource, sources[j], "step %d: Token() source", i)
 	}
 }
 
 func assertCounts[V int | float64](t *testing.T, label string, got, want map[string]V) {
 	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("%s = %v, want %v", label, got, want)
-	}
+	require.Len(t, got, len(want), "%s = %v, want %v", label, got, want)
 	for k, v := range want {
-		if g, ok := got[k]; !ok || g != v {
-			t.Fatalf("%s = %v, want %v", label, got, want)
-		}
+		require.Contains(t, got, k, "%s = %v, want %v", label, got, want)
+		require.Equal(t, v, got[k], "%s = %v, want %v", label, got, want)
 	}
 }
 
@@ -455,9 +432,9 @@ func TestNewStaticTokenSource(t *testing.T) {
 			src := NewStaticTokenSource(tc.pat)
 			src.Invalidate(tc.invalidate)
 			value, source, err := src.Token(context.Background())
-			if err != nil || value != tc.wantValue || source != "pat" {
-				t.Fatalf("Token() = %q, %q, %v; want %q, pat, nil", value, source, err, tc.wantValue)
-			}
+			require.NoError(t, err, "Token()")
+			require.Equal(t, tc.wantValue, value, "Token() value")
+			require.Equal(t, "pat", source, "Token() source")
 		})
 	}
 }
@@ -497,16 +474,14 @@ func TestNewTokenSourceFromValues(t *testing.T) {
 				Logger: logger,
 			})
 			value, source, err := src.Token(context.Background())
-			if err != nil || value != tc.wantValue || source != tc.wantSource {
-				t.Fatalf("Token() = %q, %q, %v; want %q, %q, nil", value, source, err, tc.wantValue, tc.wantSource)
-			}
+			require.NoError(t, err, "Token()")
+			require.Equal(t, tc.wantValue, value, "Token() value")
+			require.Equal(t, tc.wantSource, source, "Token() source")
 			out := logs.String()
-			if tc.wantLog == "" && out != "" {
-				t.Fatalf("unexpected logs: %q", out)
+			if tc.wantLog == "" {
+				require.Empty(t, out, "unexpected logs")
 			}
-			if !strings.Contains(out, tc.wantLog) {
-				t.Fatalf("logs = %q, want containing %q", out, tc.wantLog)
-			}
+			require.Contains(t, out, tc.wantLog, "logs")
 			assertNoSecrets(t, "logs", out)
 		})
 	}

@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/agent",
         "//pkg/tracing",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 

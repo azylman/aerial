@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pgvector/pgvector-go"
+	"github.com/samber/oops"
 )
 
 const domainDiscord = "discord"
@@ -92,7 +93,7 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 			updatedAt FactTime
 		)
 		if err := rows.Scan(&m.ID, &m.RowID, &m.ThreadID, &m.Content, &m.ResponseText, &m.Status, &m.IsAdmin, &createdAt, &updatedAt); err != nil {
-			return nil, fmt.Errorf("failed to scan turn message: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan turn message")
 		}
 		m.CreatedAt = createdAt.Time
 		m.UpdatedAt = updatedAt.Time
@@ -101,7 +102,7 @@ func (s *SQLStore) GetUnextractedAdminTurns(ctx context.Context, threadID string
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed reading unextracted turn rows: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed reading unextracted turn rows")
 	}
 
 	return turns, nil
@@ -192,7 +193,7 @@ func (s *SQLStore) GetThreadContextBeforeWatermark(ctx context.Context, threadID
 	ORDER BY s.updated_at DESC
 	LIMIT 1`
 	if scanErr := s.db.QueryRowContext(queryCtx, sessionQuery, targetAgent, threadID).Scan(&summary); scanErr != nil && !errors.Is(scanErr, sql.ErrNoRows) {
-		return "", nil, fmt.Errorf("failed to query session summary: %w", scanErr)
+		return "", nil, oops.In(errDomain).Wrapf(scanErr, "failed to query session summary")
 	}
 
 	if summary == "" {
@@ -203,7 +204,7 @@ func (s *SQLStore) GetThreadContextBeforeWatermark(ctx context.Context, threadID
 		ORDER BY m.row_id DESC
 		LIMIT 1`
 		if joinErr := s.db.QueryRowContext(queryCtx, joinQuery, targetAgent, threadID).Scan(&summary); joinErr != nil && !errors.Is(joinErr, sql.ErrNoRows) {
-			return "", nil, fmt.Errorf("failed to query joined session summary: %w", joinErr)
+			return "", nil, oops.In(errDomain).Wrapf(joinErr, "failed to query joined session summary")
 		}
 	}
 
@@ -232,7 +233,7 @@ func (s *SQLStore) GetThreadContextBeforeWatermark(ctx context.Context, threadID
 			updatedAt FactTime
 		)
 		if err := rows.Scan(&m.ID, &m.RowID, &m.ThreadID, &m.Content, &m.ResponseText, &m.Status, &m.IsAdmin, &createdAt, &updatedAt); err != nil {
-			return "", nil, fmt.Errorf("failed to scan prior turn message: %w", err)
+			return "", nil, oops.In(errDomain).Wrapf(err, "failed to scan prior turn message")
 		}
 		m.CreatedAt = createdAt.Time
 		m.UpdatedAt = updatedAt.Time
@@ -244,7 +245,7 @@ func (s *SQLStore) GetThreadContextBeforeWatermark(ctx context.Context, threadID
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return "", nil, fmt.Errorf("failed reading prior turn rows: %w", err)
+		return "", nil, oops.In(errDomain).Wrapf(err, "failed reading prior turn rows")
 	}
 
 	// Reverse to strictly chronological order (ascending row_id)
@@ -307,18 +308,18 @@ func (s *SQLStore) InsertProceduralCandidate(ctx context.Context, cand Procedura
 	}
 	trigger := strings.TrimSpace(cand.Trigger)
 	if trigger == "" {
-		return 0, fmt.Errorf("trigger pattern cannot be empty")
+		return 0, oops.In(errDomain).Errorf("trigger pattern cannot be empty")
 	}
 	stepsBytes, err := json.Marshal(cand.Steps)
 	if err != nil {
-		return 0, fmt.Errorf("failed to marshal steps: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to marshal steps")
 	}
 	if cand.Steps == nil {
 		stepsBytes = []byte("[]")
 	}
 	avoidBytes, err := json.Marshal(cand.Avoid)
 	if err != nil {
-		return 0, fmt.Errorf("failed to marshal avoid: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to marshal avoid")
 	}
 	if cand.Avoid == nil {
 		avoidBytes = []byte("[]")
@@ -362,7 +363,7 @@ func (s *SQLStore) InsertProceduralCandidate(ctx context.Context, cand Procedura
 		prNum,
 		agent,
 	).Scan(&id); err != nil {
-		return 0, fmt.Errorf("failed to insert procedural candidate: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "failed to insert procedural candidate")
 	}
 	return id, nil
 }
@@ -383,7 +384,7 @@ func (s *SQLStore) GetPendingProceduralCandidates(ctx context.Context) ([]Proced
 
 	rows, err := s.db.QueryContext(queryCtx, query)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query pending procedural candidates: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query pending procedural candidates")
 	}
 	defer rows.Close()
 
@@ -410,7 +411,7 @@ func (s *SQLStore) GetPendingProceduralCandidates(ctx context.Context) ([]Proced
 			&createdAt,
 			&cand.Agent,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan procedural candidate: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to scan procedural candidate")
 		}
 		cand.CreatedAt = createdAt.Time
 		cand.Embedding = vec.Slice()
@@ -431,7 +432,7 @@ func (s *SQLStore) GetPendingProceduralCandidates(ctx context.Context) ([]Proced
 		candidates = append(candidates, cand)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("failed to read procedural candidate rows: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to read procedural candidate rows")
 	}
 	return candidates, nil
 }
@@ -460,7 +461,7 @@ func (s *SQLStore) updateProceduralCandidates(ctx context.Context, setClause, er
 	WHERE id IN (%s)`, setClause, strings.Join(placeholders, ", "))
 
 	if _, err := s.db.ExecContext(queryCtx, query, args...); err != nil {
-		return fmt.Errorf("failed to mark procedural candidates %s: %w", errLabel, err)
+		return oops.In(errDomain).Wrapf(err, "failed to mark procedural candidates %s", errLabel)
 	}
 	return nil
 }
