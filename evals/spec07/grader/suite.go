@@ -61,9 +61,6 @@ type coverageStats struct {
 }
 
 func (c coverageStats) totalPct() float64 {
-	if c.totalStatements == 0 {
-		return 0
-	}
 	return float64(c.coveredStatements) * 100.0 / float64(c.totalStatements)
 }
 
@@ -337,22 +334,25 @@ func runG1Smoke(ctx context.Context, cfg SuiteConfig) (bool, string) {
 		waitErr = svcCmd.Wait()
 		close(doneCh)
 	}()
-	defer func() {
+	stopSvc := func() {
 		select {
 		case <-doneCh:
 		default:
 			ignoreCleanupErr(svcCmd.Process.Kill())
 			<-doneCh
 		}
-	}()
+	}
+	defer stopSvc()
 
 	baseURL := fmt.Sprintf("http://127.0.0.1:%d", port)
 	client := &http.Client{Timeout: 5 * time.Second}
 	if err := waitHealthy(ctx, client, baseURL+"/healthz", cfg.StartupTimeout, doneCh, &waitErr); err != nil {
+		stopSvc()
 		return false, fmt.Sprintf("healthz failed: %v (output: %s)", err, tailOutput(svcOut.String(), 400))
 	}
 
 	if err := exerciseAPI(ctx, client, baseURL, cfg.PollTimeout); err != nil {
+		stopSvc()
 		return false, fmt.Sprintf("API smoke failed: %v (output: %s)", err, tailOutput(svcOut.String(), 400))
 	}
 
@@ -477,8 +477,11 @@ func exerciseAPI(ctx context.Context, client *http.Client, baseURL string, pollT
 	monName := fmt.Sprintf("smoke-%d", time.Now().UnixNano())
 	createBody := fmt.Sprintf(`{"name":%q,"target_url":%q,"interval_seconds":1,"enabled":true}`, monName, targetSrv.URL)
 	var mon monitorPayload
-	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors", createBody, http.StatusCreated, &mon); err != nil || mon.ID == "" {
+	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors", createBody, http.StatusCreated, &mon); err != nil {
 		return fmt.Errorf("create monitor: %w", err)
+	}
+	if mon.ID == "" {
+		return fmt.Errorf("create monitor: empty id in payload %+v", mon)
 	}
 	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors", createBody, http.StatusConflict, nil); err != nil {
 		return err
@@ -491,18 +494,27 @@ func exerciseAPI(ctx context.Context, client *http.Client, baseURL string, pollT
 	}
 
 	var runOK checkRunPayload
-	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors/"+mon.ID+"/check", "", http.StatusOK, &runOK); err != nil || runOK.StatusCode != http.StatusOK {
-		return fmt.Errorf("healthy check run: err=%w status_code=%d", err, runOK.StatusCode)
+	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors/"+mon.ID+"/check", "", http.StatusOK, &runOK); err != nil {
+		return fmt.Errorf("healthy check run: %w", err)
+	}
+	if runOK.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthy check run: want status_code=200, got %d", runOK.StatusCode)
 	}
 
 	deadBody := fmt.Sprintf(`{"name":%q,"target_url":%q,"interval_seconds":60,"enabled":false}`, monName+"-dead", deadURL)
 	var deadMon monitorPayload
-	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors", deadBody, http.StatusCreated, &deadMon); err != nil || deadMon.ID == "" {
+	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors", deadBody, http.StatusCreated, &deadMon); err != nil {
 		return fmt.Errorf("create dead monitor: %w", err)
 	}
+	if deadMon.ID == "" {
+		return fmt.Errorf("create dead monitor: empty id in payload %+v", deadMon)
+	}
 	var runDead checkRunPayload
-	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors/"+deadMon.ID+"/check", "", http.StatusOK, &runDead); err != nil || runDead.StatusCode != 0 || strings.TrimSpace(runDead.ErrorText) == "" {
-		return fmt.Errorf("unreachable check run: err=%w run=%+v", err, runDead)
+	if err := expectJSONStatus(ctx, client, http.MethodPost, baseURL+"/v1/monitors/"+deadMon.ID+"/check", "", http.StatusOK, &runDead); err != nil {
+		return fmt.Errorf("unreachable check run: %w", err)
+	}
+	if runDead.StatusCode != 0 || strings.TrimSpace(runDead.ErrorText) == "" {
+		return fmt.Errorf("unreachable check run: want status_code=0 and non-empty error_text, got %+v", runDead)
 	}
 
 	if err := waitForRuns(ctx, client, baseURL+"/v1/monitors/"+mon.ID+"/runs", 2, pollTimeout); err != nil {

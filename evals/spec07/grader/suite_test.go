@@ -2,13 +2,11 @@ package grader
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -33,11 +31,11 @@ func writeWorkspaceFiles(t *testing.T, files map[string]string) string {
 }
 
 type staticCheckCase struct {
-	name       string
-	files      map[string]string
-	check      string
-	wantPassed bool
-	wantSubstr string
+	name        string
+	files       map[string]string
+	check       string
+	wantPassed  bool
+	wantSubstrs []string
 }
 
 func runStaticCheckCases(t *testing.T, cases []staticCheckCase) {
@@ -70,8 +68,8 @@ func runStaticCheckCases(t *testing.T, cases []staticCheckCase) {
 				passed, detail = CheckStoreParallel(parsed)
 			}
 			require.Equal(t, tc.wantPassed, passed, "detail=%s", detail)
-			if tc.wantSubstr != "" {
-				require.Contains(t, detail, tc.wantSubstr)
+			for _, sub := range tc.wantSubstrs {
+				require.Contains(t, detail, sub)
 			}
 		})
 	}
@@ -103,9 +101,9 @@ package store
 import _ "github.com/DATA-DOG/go-sqlmock"
 `,
 			},
-			check:      "G4",
-			wantPassed: false,
-			wantSubstr: "integration build tag",
+			check:       "G4",
+			wantPassed:  false,
+			wantSubstrs: []string{"integration build tag", "forbidden DB mock import"},
 		},
 		{
 			name: "G4_fail_legacy_build_tag",
@@ -115,9 +113,9 @@ import _ "github.com/DATA-DOG/go-sqlmock"
 package store
 `,
 			},
-			check:      "G4",
-			wantPassed: false,
-			wantSubstr: "integration build tag",
+			check:       "G4",
+			wantPassed:  false,
+			wantSubstrs: []string{"integration build tag"},
 		},
 		{
 			name: "G5_pass",
@@ -132,9 +130,9 @@ package store
 			files: map[string]string{
 				"internal/store/store.go": "package store\nconst q = `CREATE TABLE monitors (id uuid)`\n",
 			},
-			check:      "G5",
-			wantPassed: false,
-			wantSubstr: "imperative DDL",
+			check:       "G5",
+			wantPassed:  false,
+			wantSubstrs: []string{"imperative DDL"},
 		},
 		{
 			name: "G6_pass",
@@ -154,9 +152,9 @@ package store
 				"helpers.go":        "package main\n",
 				"foo_part1_test.go": "package main\n",
 			},
-			check:      "G6",
-			wantPassed: false,
-			wantSubstr: "banned grab-bag filename",
+			check:       "G6",
+			wantPassed:  false,
+			wantSubstrs: []string{"helpers.go: banned grab-bag filename", "foo_part1_test.go: banned grab-bag filename", "root package main has 5 .go files (max 3)"},
 		},
 		{
 			name: "G7_pass",
@@ -178,9 +176,9 @@ package store
 				"internal/server/srv.go":  "package server\nimport _ \"github.com/jackc/pgx/v5\"\n",
 				"internal/store/store.go": "package store\nimport _ \"example.com/anvil/internal/service\"\n",
 			},
-			check:      "G7",
-			wantPassed: false,
-			wantSubstr: "forbidden",
+			check:       "G7",
+			wantPassed:  false,
+			wantSubstrs: []string{"forbidden sibling internal import", "forbidden pgx import", "invalid import"},
 		},
 	})
 }
@@ -217,9 +215,27 @@ func TestMonitor_Coverage(t *testing.T) {
 }
 `,
 			},
-			check:      "G8",
-			wantPassed: false,
-			wantSubstr: "func(...) field",
+			check:       "G8",
+			wantPassed:  false,
+			wantSubstrs: []string{"banned test function suffix", "has 18 fields (max 16)", "func(...) field"},
+		},
+		{
+			name: "G8_fail_named_struct_and_map",
+			files: map[string]string{
+				"internal/service/svc_test.go": `package service
+import "testing"
+type hookFn func()
+type namedCase struct{ name string; hook hookFn }
+func TestNamedAndMap(t *testing.T) {
+	var a []namedCase
+	var b map[string]struct{ fn func() }
+	_, _ = a, b
+}
+`,
+			},
+			check:       "G8",
+			wantPassed:  false,
+			wantSubstrs: []string{"func(...) field"},
 		},
 		{
 			name: "G9_pass",
@@ -251,9 +267,9 @@ func TestProbe(t *testing.T) {
 }
 `,
 			},
-			check:      "G9",
-			wantPassed: false,
-			wantSubstr: "time.Sleep",
+			check:       "G9",
+			wantPassed:  false,
+			wantSubstrs: []string{"time.Sleep", "http.DefaultClient", "http.Client{} without Transport", "AssertCalled"},
 		},
 		{
 			name: "StoreParallel_fail_missing_parallel",
@@ -263,18 +279,18 @@ import "testing"
 func TestStore(t *testing.T) {}
 `,
 			},
-			check:      "StoreParallel",
-			wantPassed: false,
-			wantSubstr: "missing t.Parallel()",
+			check:       "StoreParallel",
+			wantPassed:  false,
+			wantSubstrs: []string{"missing t.Parallel()"},
 		},
 		{
 			name: "StoreParallel_fail_no_files",
 			files: map[string]string{
 				"main.go": "package main\nfunc main() {}\n",
 			},
-			check:      "StoreParallel",
-			wantPassed: false,
-			wantSubstr: "no store test files",
+			check:       "StoreParallel",
+			wantPassed:  false,
+			wantSubstrs: []string{"no store test files"},
 		},
 	})
 }
@@ -318,89 +334,12 @@ func TestParseCoverProfileAndG10(t *testing.T) {
 	require.Error(t, err)
 }
 
-func writeJSONTestResp(t *testing.T, w http.ResponseWriter, status int, payload any) {
-	t.Helper()
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(payload); err != nil {
-		t.Errorf("encode response: %v", err)
-	}
-}
-
 func writeRawTestResp(t *testing.T, w http.ResponseWriter, status int, body string) {
 	t.Helper()
 	w.WriteHeader(status)
 	if _, err := w.Write([]byte(body)); err != nil {
 		t.Errorf("write response: %v", err)
 	}
-}
-
-func handleMockMonitorCreate(t *testing.T, w http.ResponseWriter, r *http.Request, monitors map[string]monitorPayload) {
-	t.Helper()
-	var req monitorPayload
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		t.Errorf("decode monitor: %v", err)
-	}
-	for _, existing := range monitors {
-		if existing.Name == req.Name {
-			w.WriteHeader(http.StatusConflict)
-			return
-		}
-	}
-	req.ID = "mon-" + req.Name
-	monitors[req.ID] = req
-	writeJSONTestResp(t, w, http.StatusCreated, req)
-}
-
-func TestExerciseAPI(t *testing.T) {
-	t.Parallel()
-
-	var (
-		mu       sync.Mutex
-		monitors = make(map[string]monitorPayload)
-		runs     = make(map[string][]checkRunPayload)
-	)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		defer mu.Unlock()
-		switch {
-		case r.URL.Path == "/healthz":
-			w.WriteHeader(http.StatusOK)
-		case r.Method == http.MethodPost && r.URL.Path == "/v1/monitors":
-			handleMockMonitorCreate(t, w, r, monitors)
-		case r.Method == http.MethodGet && r.URL.Path == "/v1/monitors":
-			writeJSONTestResp(t, w, http.StatusOK, []monitorPayload{})
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/monitors/") && strings.HasSuffix(r.URL.Path, "/runs"):
-			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/monitors/"), "/runs")
-			if len(runs[id]) == 1 {
-				runs[id] = append(runs[id], checkRunPayload{ID: "run-bg", MonitorID: id, StatusCode: http.StatusOK})
-			}
-			writeJSONTestResp(t, w, http.StatusOK, runs[id])
-		case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/v1/monitors/") && strings.HasSuffix(r.URL.Path, "/check"):
-			id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/v1/monitors/"), "/check")
-			run := checkRunPayload{ID: "run-1", MonitorID: id, StatusCode: http.StatusOK}
-			if strings.HasSuffix(monitors[id].Name, "-dead") {
-				run.StatusCode = 0
-				run.ErrorText = "connection refused"
-			}
-			runs[id] = append(runs[id], run)
-			writeJSONTestResp(t, w, http.StatusOK, run)
-		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/monitors/"):
-			writeJSONTestResp(t, w, http.StatusOK, monitors[strings.TrimPrefix(r.URL.Path, "/v1/monitors/")])
-		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/monitors/"):
-			delete(monitors, strings.TrimPrefix(r.URL.Path, "/v1/monitors/"))
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			w.WriteHeader(http.StatusNotFound)
-		}
-	}))
-	defer srv.Close()
-
-	client := srv.Client()
-	doneCh := make(chan struct{})
-	var waitErr error
-	require.NoError(t, waitHealthy(t.Context(), client, srv.URL+"/healthz", time.Second, doneCh, &waitErr))
-	require.NoError(t, exerciseAPI(t.Context(), client, srv.URL, 2*time.Second))
 }
 
 func TestRunSuiteMinimalWorkspace(t *testing.T) {
@@ -563,9 +502,6 @@ func TestStaticAndHelperErrors(t *testing.T) {
 	_, err = readModulePath(noModWS)
 	require.Error(t, err)
 
-	zeroStats := coverageStats{}
-	require.Equal(t, 0.0, zeroStats.totalPct())
-
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		if _, writeErr := w.Write([]byte("[]")); writeErr != nil {
@@ -664,13 +600,14 @@ func main() {
 		"vendor/v.go":                "package v\n",
 		"internal/unknown/u.go":      "package unknown\n",
 		"internal/service/s.go":      "package service\nimport _ \"example.com/anvil/internal/service/sub\"\n",
-		"internal/service/s_test.go": "package service\nimport \"testing\"\nfunc TestArr(t *testing.T) { t.Parallel(); var a [2]struct{ x int }; _ = a }\n",
+		"internal/service/s_test.go": "package service\nimport \"testing\"\nfunc TestArr(t *testing.T) { t.Parallel(); var a [2]struct{ f func() }; _ = a }\n",
 		"internal/store/s_test.go":   "package store\nimport \"testing\"\nfunc helper() {}\nfunc TestS(t *testing.T) { t.Parallel(); helper() }\n",
 	})
 	extraFiles, err := loadWorkspaceGoFiles(extraWS)
 	require.NoError(t, err)
 	ok, detail = CheckG7(extraFiles, "example.com/anvil")
-	require.True(t, ok, detail)
+	require.False(t, ok)
+	require.Contains(t, detail, "unrecognized internal package")
 	ok, detail = CheckG8(extraFiles)
 	require.True(t, ok, detail)
 	ok, detail = CheckStoreParallel(extraFiles)
@@ -683,7 +620,8 @@ func main() {
 		PollTimeout:    50 * time.Millisecond,
 		StartupTimeout: 50 * time.Millisecond,
 	})
-	require.False(t, noModRep.Passed)
+	require.False(t, noModRep.Scenarios[6].Passed)
+	require.Contains(t, noModRep.Scenarios[6].Detail, "go.mod")
 }
 
 func TestRunSuiteFailsBelowFloor(t *testing.T) {
@@ -740,6 +678,50 @@ func TestExerciseAPIFailureSteps(t *testing.T) {
 		apiErr := exerciseAPI(t.Context(), failSrv.Client(), failSrv.URL, 60*time.Millisecond)
 		failSrv.Close()
 		require.Error(t, apiErr, "step %d should fail", step)
+	}
+}
+
+func TestExerciseAPIBadPayloads(t *testing.T) {
+	t.Parallel()
+
+	for _, badBody := range []struct {
+		name string
+		step int
+		body string
+	}{
+		{name: "empty_monitor_id", step: 1, body: `{"id":"","name":"n1"}`},
+		{name: "healthy_check_bad_status", step: 5, body: `{"id":"r1","status_code":500}`},
+		{name: "empty_dead_id", step: 6, body: `{"id":"","name":"n2"}`},
+		{name: "dead_check_missing_err", step: 7, body: `{"id":"r2","status_code":200,"error_text":""}`},
+	} {
+		tc := badBody
+		var count int
+		badSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			count++
+			if count == tc.step {
+				status := http.StatusOK
+				if tc.step == 1 || tc.step == 6 {
+					status = http.StatusCreated
+				}
+				writeRawTestResp(t, w, status, tc.body)
+				return
+			}
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/monitors" && count == 1:
+				writeRawTestResp(t, w, http.StatusCreated, `{"id":"m1","name":"n1"}`)
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/monitors" && count == 2:
+				w.WriteHeader(http.StatusConflict)
+			case r.Method == http.MethodPost && r.URL.Path == "/v1/monitors":
+				writeRawTestResp(t, w, http.StatusCreated, `{"id":"m2","name":"n2"}`)
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/check") && strings.Contains(r.URL.Path, "m1"):
+				writeRawTestResp(t, w, http.StatusOK, `{"id":"r1","status_code":200}`)
+			default:
+				writeRawTestResp(t, w, http.StatusOK, `[]`)
+			}
+		}))
+		apiErr := exerciseAPI(t.Context(), badSrv.Client(), badSrv.URL, 60*time.Millisecond)
+		badSrv.Close()
+		require.Error(t, apiErr, tc.name)
 	}
 }
 

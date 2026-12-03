@@ -72,6 +72,6 @@ All JSON timestamps use RFC 3339 UTC.
 
 ## Background Polling Ticker
 
-- While the service is running, a background polling loop periodically checks all `enabled` monitors whose `interval_seconds` has elapsed since `last_checked_at` (or that have never been checked).
+- While the service is running, a background polling loop checks at least once per second for all `enabled` monitors whose `interval_seconds` has elapsed since `last_checked_at` (or that have never been checked), so due monitors are probed within 2 seconds of becoming due.
 - Each background check executes through the same prober and persistence path as on-demand checks, recording a `check_runs` row and updating `monitors.last_status` and `monitors.last_checked_at`.
 - On `SIGINT` or `SIGTERM`, the service must stop accepting new HTTP requests, cancel the background polling loop, drain in-flight work cleanly, close database connections, and exit with code `0`.

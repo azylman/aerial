@@ -277,7 +277,7 @@ func packageLayer(internalPkg string) (int, bool) {
 		return 0, true
 	case "store", "client", "clients":
 		return 1, true
-	case "service", "ticker", "prober":
+	case "service", "ticker", "prober", "mcp", "tools":
 		return 2, true
 	case "server", "router":
 		return 3, true
@@ -310,7 +310,7 @@ func checkG7File(pf parsedFile, internalPrefix string) []string {
 	srcPkg := parts[1]
 	srcLayer, known := packageLayer(srcPkg)
 	if !known {
-		return nil
+		return []string{fmt.Sprintf("%s: unrecognized internal package %q", pf.relPath, srcPkg)}
 	}
 	var issues []string
 	for _, imp := range pf.file.Imports {
@@ -356,6 +356,27 @@ func CheckG8(files []parsedFile) (bool, string) {
 }
 
 func checkG8File(pf parsedFile) []string {
+	namedStructs := make(map[string]*ast.StructType)
+	namedFuncs := make(map[string]bool)
+	for _, decl := range pf.file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			ts, ok := spec.(*ast.TypeSpec)
+			if !ok {
+				continue
+			}
+			switch typ := ts.Type.(type) {
+			case *ast.StructType:
+				namedStructs[ts.Name.Name] = typ
+			case *ast.FuncType:
+				namedFuncs[ts.Name.Name] = true
+			}
+		}
+	}
+
 	var issues []string
 	ast.Inspect(pf.file, func(n ast.Node) bool {
 		switch node := n.(type) {
@@ -368,19 +389,26 @@ func checkG8File(pf parsedFile) []string {
 				}
 			}
 		case *ast.ArrayType:
-			issues = append(issues, checkTestTableStruct(pf, node)...)
+			if node.Len == nil {
+				issues = append(issues, checkTableElemExpr(pf, node.Elt, namedStructs, namedFuncs)...)
+			}
+		case *ast.MapType:
+			issues = append(issues, checkTableElemExpr(pf, node.Value, namedStructs, namedFuncs)...)
 		}
 		return true
 	})
 	return issues
 }
 
-func checkTestTableStruct(pf parsedFile, node *ast.ArrayType) []string {
-	if node.Len != nil {
-		return nil
+func checkTableElemExpr(pf parsedFile, expr ast.Expr, namedStructs map[string]*ast.StructType, namedFuncs map[string]bool) []string {
+	var st *ast.StructType
+	switch elt := expr.(type) {
+	case *ast.StructType:
+		st = elt
+	case *ast.Ident:
+		st = namedStructs[elt.Name]
 	}
-	st, ok := node.Elt.(*ast.StructType)
-	if !ok || st.Fields == nil {
+	if st == nil || st.Fields == nil {
 		return nil
 	}
 	var issues []string
@@ -389,7 +417,9 @@ func checkTestTableStruct(pf parsedFile, node *ast.ArrayType) []string {
 		issues = append(issues, fmt.Sprintf("%s:%d: test table struct has %d fields (max 16)", pf.relPath, pos.Line, count))
 	}
 	for _, field := range st.Fields.List {
-		if _, isFunc := field.Type.(*ast.FuncType); isFunc {
+		_, isFunc := field.Type.(*ast.FuncType)
+		ident, isIdent := field.Type.(*ast.Ident)
+		if isFunc || (isIdent && namedFuncs[ident.Name]) {
 			issues = append(issues, fmt.Sprintf("%s:%d: test table struct contains func(...) field", pf.relPath, pos.Line))
 		}
 	}
