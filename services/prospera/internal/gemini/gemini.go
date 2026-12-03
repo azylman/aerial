@@ -2,12 +2,15 @@ package gemini
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"strings"
 
+	"github.com/samber/oops"
 	"google.golang.org/genai"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.gemini"
 
 // ArgDigits is the tool argument name for DTMF digit sequences.
 const ArgDigits = "digits"
@@ -181,7 +184,7 @@ func BuildToolResponse(callID, name string, output map[string]any) genai.LiveToo
 // ConnectLive enforces ctx cancellation and deadlines around the connect handshake.
 func ConnectLive(ctx context.Context, apiKey, baseURL, model string, cfg *genai.LiveConnectConfig) (LiveSession, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, fmt.Errorf("gemini live connect: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "gemini live connect")
 	}
 	client, err := genai.NewClient(ctx, &genai.ClientConfig{
 		APIKey:  apiKey,
@@ -192,7 +195,7 @@ func ConnectLive(ctx context.Context, apiKey, baseURL, model string, cfg *genai.
 		},
 	})
 	if err != nil {
-		return nil, fmt.Errorf("gemini live client: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "gemini live client")
 	}
 
 	type connectResult struct {
@@ -214,10 +217,10 @@ func ConnectLive(ctx context.Context, apiKey, baseURL, model string, cfg *genai.
 				}
 			}
 		}()
-		return nil, fmt.Errorf("gemini live connect: %w", ctx.Err())
+		return nil, oops.In(errDomain).Wrapf(ctx.Err(), "gemini live connect")
 	case res := <-resCh:
 		if res.err != nil {
-			return nil, fmt.Errorf("gemini live connect: %w", res.err)
+			return nil, oops.In(errDomain).Wrapf(res.err, "gemini live connect")
 		}
 		return res.sess, nil
 	}

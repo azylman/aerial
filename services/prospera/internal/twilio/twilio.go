@@ -11,8 +11,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.twilio"
 
 var twilioHostRegex = regexp.MustCompile(`^(?:api\.twilio\.com|.*\.twiliocdn\.com)$`)
 
@@ -92,7 +97,7 @@ func (c *HTTPTwilioClient) doAccountRequest(ctx context.Context, method, relPath
 
 	resp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return nil, fmt.Errorf("twilio: %s: %w", opLabel, err)
+		return nil, oops.In(errDomain).Wrapf(err, "twilio: %s", opLabel)
 	}
 	return resp, nil
 }
@@ -105,11 +110,11 @@ func (c *HTTPTwilioClient) doAccountJSON(ctx context.Context, method, relPath st
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
+		return oops.In(errDomain).Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
 	}
 
 	if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
-		return fmt.Errorf("twilio: %s: %w", decodeLabel, err)
+		return oops.In(errDomain).Wrapf(err, "twilio: %s", decodeLabel)
 	}
 	return nil
 }
@@ -130,7 +135,7 @@ func (c *HTTPTwilioClient) postFormNoContent(ctx context.Context, relPath, opLab
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
+		return oops.In(errDomain).Errorf("twilio: %s status %d: %s", opLabel, resp.StatusCode, readBodySnippet(resp.Body))
 	}
 	return nil
 }
@@ -138,7 +143,7 @@ func (c *HTTPTwilioClient) postFormNoContent(ctx context.Context, relPath, opLab
 // CreateCall initiates an outbound call with Async AMD enabled.
 func (c *HTTPTwilioClient) CreateCall(ctx context.Context, req CreateCallRequest) (string, error) {
 	if req.To == "" || req.From == "" || req.TwiMLURL == "" {
-		return "", fmt.Errorf("twilio: to, from, and url are required")
+		return "", oops.In(errDomain).Errorf("twilio: to, from, and url are required")
 	}
 
 	vals := url.Values{}
@@ -173,7 +178,7 @@ func (c *HTTPTwilioClient) CreateCall(ctx context.Context, req CreateCallRequest
 		return "", err
 	}
 	if result.SID == "" {
-		return "", fmt.Errorf("twilio: missing call sid in response")
+		return "", oops.In(errDomain).Errorf("twilio: missing call sid in response")
 	}
 	return result.SID, nil
 }
@@ -181,7 +186,7 @@ func (c *HTTPTwilioClient) CreateCall(ctx context.Context, req CreateCallRequest
 // HangupCall completes or cancels an active call.
 func (c *HTTPTwilioClient) HangupCall(ctx context.Context, providerCallSID string) error {
 	if providerCallSID == "" {
-		return fmt.Errorf("twilio: call sid is required")
+		return oops.In(errDomain).Errorf("twilio: call sid is required")
 	}
 
 	vals := url.Values{}
@@ -193,7 +198,7 @@ func (c *HTTPTwilioClient) HangupCall(ctx context.Context, providerCallSID strin
 // IsCallActive checks if the remote Twilio call is queued, ringing, or in-progress.
 func (c *HTTPTwilioClient) IsCallActive(ctx context.Context, providerCallSID string) (bool, error) {
 	if providerCallSID == "" {
-		return false, fmt.Errorf("twilio: call sid is required")
+		return false, oops.In(errDomain).Errorf("twilio: call sid is required")
 	}
 
 	resp, err := c.doAccountRequest(ctx, http.MethodGet, fmt.Sprintf("Calls/%s.json", providerCallSID), nil, "is call active")
@@ -206,14 +211,14 @@ func (c *HTTPTwilioClient) IsCallActive(ctx context.Context, providerCallSID str
 		return false, nil
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, fmt.Errorf("twilio: query call status %d: %s", resp.StatusCode, readBodySnippet(resp.Body))
+		return false, oops.In(errDomain).Errorf("twilio: query call status %d: %s", resp.StatusCode, readBodySnippet(resp.Body))
 	}
 
 	var result struct {
 		Status string `json:"status"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return false, fmt.Errorf("twilio: decode call status: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "twilio: decode call status")
 	}
 
 	switch strings.ToLower(result.Status) {
@@ -227,7 +232,7 @@ func (c *HTTPTwilioClient) IsCallActive(ctx context.Context, providerCallSID str
 // SendSMS transmits an outbound SMS message via Twilio REST.
 func (c *HTTPTwilioClient) SendSMS(ctx context.Context, to, from, body string) (string, error) {
 	if to == "" || from == "" || body == "" {
-		return "", fmt.Errorf("twilio: to, from, and body are required")
+		return "", oops.In(errDomain).Errorf("twilio: to, from, and body are required")
 	}
 
 	vals := url.Values{}
@@ -317,7 +322,7 @@ func (c *HTTPTwilioClient) searchAndPurchasePhoneNumber(ctx context.Context, are
 		return "", err
 	}
 	if len(searchRes.AvailablePhoneNumbers) == 0 {
-		return "", fmt.Errorf("twilio: no available phone numbers found in area code %s", areaCode)
+		return "", oops.In(errDomain).Errorf("twilio: no available phone numbers found in area code %s", areaCode)
 	}
 
 	chosen := searchRes.AvailablePhoneNumbers[0].PhoneNumber
@@ -341,27 +346,27 @@ func (c *HTTPTwilioClient) searchAndPurchasePhoneNumber(ctx context.Context, are
 func (c *HTTPTwilioClient) DownloadRecording(ctx context.Context, recordingURL string) ([]byte, string, error) {
 	parsed, err := url.Parse(recordingURL)
 	if err != nil {
-		return nil, "", fmt.Errorf("invalid recording url: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "invalid recording url")
 	}
 	if parsed.Scheme != "https" {
-		return nil, "", fmt.Errorf("insecure recording url scheme %q: https required", parsed.Scheme)
+		return nil, "", oops.In(errDomain).Errorf("insecure recording url scheme %q: https required", parsed.Scheme)
 	}
 	hostname := parsed.Hostname()
 	if !twilioHostRegex.MatchString(hostname) {
-		return nil, "", fmt.Errorf("untrusted recording host %q: must be twilio domain", hostname)
+		return nil, "", oops.In(errDomain).Errorf("untrusted recording host %q: must be twilio domain", hostname)
 	}
 
 	redirectClient := &http.Client{
 		Timeout: 30 * time.Second,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
-				return fmt.Errorf("stopped after 10 redirects")
+				return oops.In(errDomain).Errorf("stopped after 10 redirects")
 			}
 			if req.URL.Scheme != "https" {
-				return fmt.Errorf("redirect to insecure scheme: %s", req.URL.Scheme)
+				return oops.In(errDomain).Errorf("redirect to insecure scheme: %s", req.URL.Scheme)
 			}
 			if !twilioHostRegex.MatchString(req.URL.Hostname()) {
-				return fmt.Errorf("redirect to untrusted host: %s", req.URL.Hostname())
+				return oops.In(errDomain).Errorf("redirect to untrusted host: %s", req.URL.Hostname())
 			}
 			if len(via) > 0 && req.URL.Hostname() != via[0].URL.Hostname() {
 				req.Header.Del("Authorization")
@@ -383,22 +388,22 @@ func (c *HTTPTwilioClient) DownloadRecording(ctx context.Context, recordingURL s
 
 	resp, err := redirectClient.Do(httpReq)
 	if err != nil {
-		return nil, "", fmt.Errorf("download recording request failed: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "download recording request failed")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, "", fmt.Errorf("download recording returned status %d", resp.StatusCode)
+		return nil, "", oops.In(errDomain).Errorf("download recording returned status %d", resp.StatusCode)
 	}
 
 	const maxSize = 8 << 20 // 8 MB
 	limited := io.LimitReader(resp.Body, maxSize+1)
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		return nil, "", fmt.Errorf("read recording body: %w", err)
+		return nil, "", oops.In(errDomain).Wrapf(err, "read recording body")
 	}
 	if len(data) > maxSize {
-		return nil, "", fmt.Errorf("recording exceeds maximum size limit of 8MB")
+		return nil, "", oops.In(errDomain).Errorf("recording exceeds maximum size limit of 8MB")
 	}
 
 	contentType := resp.Header.Get("Content-Type")

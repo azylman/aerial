@@ -10,6 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/pubsubtest"
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
@@ -79,21 +82,15 @@ func TestSetupProsperaBus(t *testing.T) {
 					return &pubsubtest.FaultBus{Bus: pubsub.NewMemoryBus(), EnsureErr: errors.New("ensure streams failed")}, nil
 				}
 			default:
-				t.Fatalf("unknown busMode %q", tc.busMode)
+				require.FailNow(t, "unknown busMode", "%q", tc.busMode)
 			}
 
 			server, _, cfg := setupTestServer()
-			if cfg == nil {
-				t.Fatal("setupTestServer returned nil config")
-			}
+			require.NotNil(t, cfg, "setupTestServer returned nil config")
 			bus := setupProsperaBus(context.Background(), server, tc.natsURL)
-			if (bus == nil) != tc.wantNil {
-				t.Fatalf("setupProsperaBus() nil = %v, wantNil = %v", bus == nil, tc.wantNil)
-			}
+			require.Equal(t, tc.wantNil, bus == nil, "setupProsperaBus() nil")
 			if !tc.wantNil {
-				if server.EventBus() != bus {
-					t.Fatalf("server.EventBus() = %v, want %v", server.EventBus(), bus)
-				}
+				require.Same(t, bus, server.EventBus(), "server.EventBus()")
 			}
 		})
 	}
@@ -143,9 +140,7 @@ func runSweepUnfinishedReportsTest(t *testing.T, tc sweepTestCase) {
 		st = fakes.NewFakeStore()
 		st.OpErr = tc.storeErr
 		for _, c := range tc.calls {
-			if err := st.CreateOutboundCall(context.Background(), c, 5); err != nil {
-				t.Fatalf("CreateOutboundCall: %v", err)
-			}
+			require.NoError(t, st.CreateOutboundCall(context.Background(), c, 5), "CreateOutboundCall")
 		}
 	}
 
@@ -157,24 +152,16 @@ func runSweepUnfinishedReportsTest(t *testing.T, tc sweepTestCase) {
 	client := srv.Client()
 
 	err := SweepUnfinishedReports(context.Background(), client, storeArg, ingressURL)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("SweepUnfinishedReports() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "SweepUnfinishedReports() err = %v", err)
 	if tc.wantCount > 0 {
 		mu.Lock()
 		defer mu.Unlock()
-		if postCount != tc.wantCount {
-			t.Fatalf("postCount = %d, want %d", postCount, tc.wantCount)
-		}
+		require.Equal(t, tc.wantCount, postCount, "postCount")
 		for _, p := range receivedPaths {
-			if !strings.HasPrefix(p, "/ProsperaReport/") || !strings.HasSuffix(p, "/DeliverReport/send") {
-				t.Errorf("unexpected path: %s", p)
-			}
+			assert.True(t, strings.HasPrefix(p, "/ProsperaReport/") && strings.HasSuffix(p, "/DeliverReport/send"), "unexpected path: %s", p)
 		}
 		for _, k := range receivedKeys {
-			if !strings.HasPrefix(k, "prospera:report:") {
-				t.Errorf("unexpected idempotency key: %s", k)
-			}
+			assert.True(t, strings.HasPrefix(k, "prospera:report:"), "unexpected idempotency key: %s", k)
 		}
 	}
 }

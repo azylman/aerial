@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
@@ -28,6 +29,9 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/store"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.delivery"
 
 const (
 	reportStatusPending    = "pending"
@@ -130,7 +134,7 @@ func ResolveDiscordChannel(cfg *config.Config, channelID string) string {
 
 func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, channelID, threadID, content string, attachments []discordAttachmentPayload) error {
 	if cfg == nil || strings.TrimSpace(cfg.BrainURL) == "" {
-		return fmt.Errorf("reporter: brain url is not configured")
+		return oops.In(errDomain).Errorf("reporter: brain url is not configured")
 	}
 
 	reqPayload := discordMessageRequest{
@@ -142,28 +146,28 @@ func (r *Reporter) postDiscordMessage(ctx context.Context, cfg *config.Config, c
 
 	data, err := json.Marshal(reqPayload)
 	if err != nil {
-		return fmt.Errorf("reporter: marshal discord payload: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: marshal discord payload")
 	}
 
 	endpoint := strings.TrimRight(cfg.BrainURL, "/") + "/discord/message"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
 	if err != nil {
-		return fmt.Errorf("reporter: new discord request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: new discord request")
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := r.internalClient.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("reporter: post discord message: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: post discord message")
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		if readErr != nil {
-			return fmt.Errorf("reporter: discord returned status %d", resp.StatusCode)
+			return oops.In(errDomain).Errorf("reporter: discord returned status %d", resp.StatusCode)
 		}
-		return fmt.Errorf("reporter: discord returned status %d: %s", resp.StatusCode, string(respBytes))
+		return oops.In(errDomain).Errorf("reporter: discord returned status %d: %s", resp.StatusCode, string(respBytes))
 	}
 
 	return nil
@@ -182,14 +186,14 @@ type transcriptBatch struct {
 // pendingTranscript loads the unsent live transcript turns for callID.
 func (r *Reporter) pendingTranscript(ctx context.Context, callID string) (transcriptBatch, error) {
 	if r.store == nil {
-		return transcriptBatch{}, fmt.Errorf("reporter: store is nil")
+		return transcriptBatch{}, oops.In(errDomain).Errorf("reporter: store is nil")
 	}
 	call, err := r.store.GetCall(ctx, callID)
 	if err != nil {
-		return transcriptBatch{}, fmt.Errorf("reporter: get call %q: %w", callID, err)
+		return transcriptBatch{}, oops.In(errDomain).With("call_id", callID).Wrapf(err, "reporter: get call %q", callID)
 	}
 	if call == nil {
-		return transcriptBatch{}, fmt.Errorf("reporter: call %q: %w", callID, store.ErrCallNotFound)
+		return transcriptBatch{}, oops.In(errDomain).With("call_id", callID).Wrapf(store.ErrCallNotFound, "reporter: call %q", callID)
 	}
 	total := len(call.Transcript)
 	batch := transcriptBatch{CallID: callID, From: call.LiveTranscriptCursor, To: total}
@@ -244,7 +248,7 @@ func (r *Reporter) FlushLiveTranscript(ctx context.Context, callID string) error
 		}
 	}
 	if _, err := r.store.AdvanceLiveTranscriptCursor(ctx, callID, batch.From, batch.To); err != nil {
-		return fmt.Errorf("reporter: advance transcript cursor: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: advance transcript cursor")
 	}
 	return nil
 }
@@ -292,16 +296,16 @@ func withStoreTimeout[T any](ctx context.Context, fn func(context.Context) (T, e
 func (r *Reporter) TriggerReport(ctx context.Context, callID string) error {
 	cleanID := strings.TrimSpace(callID)
 	if cleanID == "" {
-		return fmt.Errorf("reporter: call id is required")
+		return oops.In(errDomain).Errorf("reporter: call id is required")
 	}
 	cfg := r.cfgSrc.Current()
 	if cfg == nil || strings.TrimSpace(cfg.RestateIngressURL) == "" {
-		return fmt.Errorf("reporter: restate ingress url is not configured")
+		return oops.In(errDomain).Errorf("reporter: restate ingress url is not configured")
 	}
 	cleanIngress := strings.TrimRight(strings.TrimSpace(cfg.RestateIngressURL), "/")
 	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(r.internalClient)))
 	if _, err := ingress.ObjectSend[DeliverReportRequest](ic, "ProsperaReport", url.PathEscape(cleanID), "DeliverReport").Send(ctx, DeliverReportRequest{CallID: cleanID}, restate.WithIdempotencyKey(reportIdempotencyKey(cleanID))); err != nil {
-		return fmt.Errorf("reporter: enqueue report for %s: %w", cleanID, err)
+		return oops.In(errDomain).With("call_id", cleanID).Wrapf(err, "reporter: enqueue report for %s", cleanID)
 	}
 	return nil
 }
@@ -345,7 +349,7 @@ func (p *ProsperaReport) claim(rc restate.RunContext, callID string) (claimOutpu
 		return claimOutput{}, err
 	}
 	if call == nil {
-		return claimOutput{}, restate.ToTerminalError(fmt.Errorf("reporter: call %q not found", callID), restate.WithErrorCode(http.StatusNotFound))
+		return claimOutput{}, restate.ToTerminalError(oops.In(errDomain).With("call_id", callID).Errorf("reporter: call %q not found", callID), restate.WithErrorCode(http.StatusNotFound))
 	}
 	if call.ReportStatus == reportStatusDelivered {
 		return claimOutput{Skip: true, Status: call.ReportStatus}, nil
@@ -369,7 +373,7 @@ func (p *ProsperaReport) loadCall(rc restate.RunContext, callID string) (*model.
 		return nil, err
 	}
 	if call == nil {
-		return nil, restate.ToTerminalError(fmt.Errorf("reporter: call %q not found", callID), restate.WithErrorCode(http.StatusNotFound))
+		return nil, restate.ToTerminalError(oops.In(errDomain).With("call_id", callID).Errorf("reporter: call %q not found", callID), restate.WithErrorCode(http.StatusNotFound))
 	}
 	return call, nil
 }
@@ -431,7 +435,7 @@ func (p *ProsperaReport) DeliverReport(ctx restate.ObjectContext, req DeliverRep
 		callID = strings.TrimSpace(req.CallID)
 	}
 	if callID == "" {
-		return restate.ToTerminalError(errors.New("reporter: call id is required"), restate.WithErrorCode(http.StatusBadRequest))
+		return restate.ToTerminalError(oops.In(errDomain).New("reporter: call id is required"), restate.WithErrorCode(http.StatusBadRequest))
 	}
 	if p.reporter == nil || p.reporter.store == nil {
 		return restate.TerminalErrorf("reporter: store is nil")
@@ -527,21 +531,21 @@ func (r *Reporter) deleteRecording(callID string) {
 func (r *Reporter) ProcessVoicemailRecording(ctx context.Context, callID, recordingURL string) error {
 	cfg := r.cfgSrc.Current()
 	if r.store == nil {
-		return fmt.Errorf("reporter: store is nil")
+		return oops.In(errDomain).Errorf("reporter: store is nil")
 	}
 
 	call, err := r.store.GetCall(ctx, callID)
 	if err != nil {
-		return fmt.Errorf("reporter: get call %q: %w", callID, err)
+		return oops.In(errDomain).With("call_id", callID).Wrapf(err, "reporter: get call %q", callID)
 	}
 	if call == nil {
-		return fmt.Errorf("reporter: call %q not found", callID)
+		return oops.In(errDomain).With("call_id", callID).Errorf("reporter: call %q not found", callID)
 	}
 
 	// Allow transition from awaiting_recording or previously failed attempts to re-enter processing on retry
 	ok, err := r.store.TransitionReportStatus(ctx, callID, []string{"awaiting_recording", reportStatusFailed}, reportStatusProcessing, "")
 	if err != nil {
-		return fmt.Errorf("reporter: transition status to processing: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: transition status to processing")
 	}
 	if !ok {
 		return nil
@@ -556,7 +560,7 @@ func (r *Reporter) ProcessVoicemailRecording(ctx context.Context, callID, record
 		if _, transErr := r.store.TransitionReportStatus(ctx, callID, []string{reportStatusProcessing}, reportStatusFailed, "download failed: "+err.Error()); transErr != nil {
 			slog.ErrorContext(ctx, "reporter: transition status to failed", "error", transErr)
 		}
-		return fmt.Errorf("reporter: download recording: %w", err)
+		return oops.In(errDomain).Wrapf(err, "reporter: download recording")
 	}
 	if contentType == "" {
 		contentType = contentTypeAudioWAV
