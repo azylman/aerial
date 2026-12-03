@@ -6,7 +6,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -161,18 +163,36 @@ func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "build pulse binary")
 
-	// Multi-binary OSProcessController Wait error and partial start cleanup.
-	ctrl := &OSProcessController{}
+	// Multi-binary OSProcessController Wait error and observable partial-start cleanup.
+	ctrl := &OSProcessController{LaunchStagger: 100 * time.Millisecond}
 	falseH, err := ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/false"}, WorkDir: wsDir})
 	require.NoError(t, err)
 	require.Error(t, falseH.Wait())
 
-	_, err = ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/true", "/nonexistent/bin"}, WorkDir: wsDir})
-	require.Error(t, err)
+	pidFile := filepath.Join(wsDir, "child.pid")
+	sleepScript := filepath.Join(wsDir, "sleep.sh")
+	scriptBody := "#!/bin/sh\nprintf '%s' \"$$\" > \"" + pidFile + "\"\nexec sleep 30\n"
+	require.NoError(t, os.WriteFile(sleepScript, []byte(scriptBody), 0o700))
 
-	emptyH := &osProcessHandle{}
-	require.Equal(t, 0, emptyH.PID())
-	require.Empty(t, emptyH.Logs())
+	_, err = ctrl.Start(ctx, ReplicaConfig{
+		BinaryPaths: []string{sleepScript, "/nonexistent/bin"},
+		WorkDir:     wsDir,
+	})
+	require.Error(t, err)
+	rawPID, readErr := os.ReadFile(pidFile)
+	require.NoError(t, readErr)
+	pidStr := strings.TrimSpace(string(rawPID))
+	require.NotEmpty(t, pidStr)
+	_, statErr := os.Stat("/proc/" + pidStr)
+	require.Error(t, statErr)
+
+	cancelCtx, cancelStart := context.WithTimeout(ctx, 20*time.Millisecond)
+	defer cancelStart()
+	_, err = (&OSProcessController{LaunchStagger: 500 * time.Millisecond}).Start(cancelCtx, ReplicaConfig{
+		BinaryPaths: []string{sleepScript, "/bin/true"},
+		WorkDir:     wsDir,
+	})
+	require.Error(t, err)
 }
 
 func TestHardenedC2C3ScarFailures(t *testing.T) {

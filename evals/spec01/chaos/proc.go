@@ -65,7 +65,8 @@ type ProcessController interface {
 
 // OSProcessController is the OS-backed implementation of ProcessController.
 type OSProcessController struct {
-	Client *http.Client
+	Client        *http.Client
+	LaunchStagger time.Duration
 }
 
 type pulseChild struct {
@@ -99,7 +100,7 @@ func (s *syncBuffer) String() string {
 }
 
 // Start spawns one or more Pulse binaries as a single logical replica with explicit environment variables.
-func (*OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (ProcessHandle, error) {
+func (c *OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (ProcessHandle, error) {
 	paths := cfg.resolvedBinaryPaths()
 	if len(paths) == 0 {
 		return nil, errors.New("binary path is required")
@@ -108,7 +109,20 @@ func (*OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (Proce
 	h := &osProcessHandle{
 		children: make([]*pulseChild, 0, len(paths)),
 	}
-	for _, binPath := range paths {
+	stagger := c.LaunchStagger
+	if len(paths) > 1 && stagger == 0 {
+		stagger = 100 * time.Millisecond
+	}
+	for i, binPath := range paths {
+		if i > 0 && stagger > 0 {
+			timer := time.NewTimer(stagger)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, fmt.Errorf("stagger before %s: %w", binPath, errors.Join(ctx.Err(), h.Kill()))
+			case <-timer.C:
+			}
+		}
 		cmd := exec.CommandContext(ctx, binPath)
 		if cfg.WorkDir != "" {
 			cmd.Dir = cfg.WorkDir
@@ -178,9 +192,6 @@ func checkHealthOnce(ctx context.Context, client *http.Client, healthURL string)
 }
 
 func (h *osProcessHandle) PID() int {
-	if len(h.children) == 0 {
-		return 0
-	}
 	return h.children[0].proc.Process.Pid
 }
 
@@ -231,9 +242,6 @@ func (h *osProcessHandle) Wait() error {
 }
 
 func (h *osProcessHandle) Logs() string {
-	if len(h.children) == 0 {
-		return ""
-	}
 	if len(h.children) == 1 {
 		return h.children[0].logs.String()
 	}
