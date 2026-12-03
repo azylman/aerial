@@ -1,34 +1,51 @@
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import {
   type ChapterCallout,
-  type ChapterSection,
   type CodeSnippet,
-  filterChapters,
-  HANDBOOK_CHAPTERS,
-  type HandbookChapter,
+  filterCategories,
+  type FlatHandbookPage,
+  flattenHandbookPages,
+  HANDBOOK_CATEGORIES,
+  type HandbookCategory,
+  type HandbookPage,
+  type HandbookSubsection,
+  resolveHandbookRoute,
 } from '../data/chapters';
 
-export { filterChapters, HANDBOOK_CHAPTERS };
-export type { ChapterCallout, ChapterSection, CodeSnippet, HandbookChapter };
+export { filterCategories, flattenHandbookPages, HANDBOOK_CATEGORIES, resolveHandbookRoute };
+export type {
+  ChapterCallout,
+  CodeSnippet,
+  FlatHandbookPage,
+  HandbookCategory,
+  HandbookPage,
+  HandbookSubsection,
+};
 
 export interface HandbookViewProps {
-  readonly chapterId?: string | undefined;
-  readonly chapters?: readonly HandbookChapter[] | undefined;
+  readonly categoryId?: string | undefined;
+  readonly pageId?: string | undefined;
+  readonly categories?: readonly HandbookCategory[] | undefined;
 }
 
-export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: HandbookViewProps) {
+export function HandbookView({
+  categoryId,
+  pageId,
+  categories = HANDBOOK_CATEGORIES,
+}: HandbookViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [copyFailedKey, setCopyFailedKey] = useState<string | null>(null);
   const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevChapterIdRef = useRef<string | undefined>(chapterId);
+  const prevRouteKeyRef = useRef<string>(`${categoryId ?? ''}/${pageId ?? ''}`);
 
   useEffect(() => {
-    if (prevChapterIdRef.current !== chapterId) {
-      prevChapterIdRef.current = chapterId;
+    const nextRouteKey = `${categoryId ?? ''}/${pageId ?? ''}`;
+    if (prevRouteKeyRef.current !== nextRouteKey) {
+      prevRouteKeyRef.current = nextRouteKey;
       setSearchQuery('');
     }
-  }, [chapterId]);
+  }, [categoryId, pageId]);
 
   useEffect(() => {
     return () => {
@@ -83,26 +100,39 @@ export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: Handbo
     }
   };
 
-  const filteredChapters = filterChapters(chapters, searchQuery);
+  const filteredCategories = filterCategories(categories, searchQuery);
+  const filteredFlatPages = flattenHandbookPages(filteredCategories);
+  const resolved = resolveHandbookRoute(categoryId, pageId, categories);
 
-  const activeChapterId = chapterId || 'overview';
-  const matchedChapter = chapters.find((ch) => ch.id === activeChapterId) || chapters[0]!;
+  // If a search query is active, display matching subsections of the active page if present,
+  // or fall back to the first matching page in the filtered list.
+  const activeFiltered = filteredFlatPages.find(
+    (entry) => entry.category.id === resolved.category.id && entry.page.id === resolved.page.id
+  );
+  const displayEntry =
+    activeFiltered || (filteredFlatPages.length > 0 ? filteredFlatPages[0]! : resolved);
+  const { category: displayCategory, page: displayPage } = displayEntry;
 
-  // If a search query is active, display matching sections of the active chapter if present,
-  // or fall back to the first matching chapter in filtered list.
-  const activeFiltered = filteredChapters.find((ch) => ch.id === matchedChapter.id);
-  const displayChapter = activeFiltered || (filteredChapters.length > 0 ? filteredChapters[0]! : matchedChapter);
+  // Linear pagination across all pages in canonical order (spanning category boundaries)
+  const canonicalFlatPages = flattenHandbookPages(categories);
+  const canonicalIndex = canonicalFlatPages.findIndex(
+    (entry) => entry.category.id === displayCategory.id && entry.page.id === displayPage.id
+  );
+  const prevEntry = canonicalIndex > 0 ? canonicalFlatPages[canonicalIndex - 1] : null;
+  const nextEntry =
+    canonicalIndex < canonicalFlatPages.length - 1
+      ? canonicalFlatPages[canonicalIndex + 1]
+      : null;
 
-  // Pagination based on canonical full chapter list
-  const canonicalIndex = chapters.findIndex((ch) => ch.id === displayChapter.id);
-  const prevChapter = canonicalIndex > 0 ? chapters[canonicalIndex - 1] : null;
-  const nextChapter = canonicalIndex < chapters.length - 1 ? chapters[canonicalIndex + 1] : null;
+  const showToc =
+    displayPage.sections.length > 1 ||
+    (displayPage.sections.length === 1 && displayPage.sections[0]!.title !== displayPage.title);
 
   return (
     <section className="handbook-view" data-testid="handbook-view">
       <div className="handbook-container">
-        {/* Sticky Sidebar Navigation */}
-        <aside className="handbook-sidebar" aria-label="Handbook chapters">
+        {/* Sticky 2-Level Sidebar Navigation */}
+        <aside className="handbook-sidebar" aria-label="Handbook navigation">
           <div className="handbook-sidebar-title">Deep-Dive Handbook</div>
 
           <div className="handbook-search-box">
@@ -130,55 +160,71 @@ export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: Handbo
 
           {searchQuery && (
             <div className="handbook-search-count" data-testid="search-results-count">
-              {filteredChapters.length === 1
-                ? '1 chapter matches'
-                : `${filteredChapters.length} chapters match`}
+              {filteredFlatPages.length === 1
+                ? '1 page matches'
+                : `${filteredFlatPages.length} pages match`}
             </div>
           )}
 
-          {filteredChapters.length === 0 ? (
+          {filteredCategories.length === 0 ? (
             <div className="handbook-empty-search" role="status" data-testid="empty-search-state">
               No topics match &quot;{searchQuery}&quot;.
             </div>
           ) : (
-            <ul className="handbook-nav-list" data-testid="handbook-nav-list">
-              {filteredChapters.map((ch) => {
-                const isActive = ch.id === displayChapter.id;
-                return (
-                  <li key={ch.id}>
-                    <a
-                      href={`#/docs/${ch.id}`}
-                      className={`handbook-nav-link ${isActive ? 'active' : ''}`}
-                      aria-current={isActive ? 'page' : undefined}
-                      onClick={handleClearSearch}
-                      data-testid={`handbook-nav-link-${ch.id}`}
-                    >
-                      <span>Ch. {ch.number}:</span>
-                      <span>{ch.title}</span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
+            <div className="handbook-nav-groups" data-testid="handbook-nav-list">
+              {filteredCategories.map((cat) => (
+                <div
+                  key={cat.id}
+                  className="handbook-category-group"
+                  data-testid={`handbook-category-${cat.id}`}
+                >
+                  <div className="handbook-category-heading">
+                    <span>{cat.number}.</span>
+                    <span>{cat.title}</span>
+                  </div>
+                  <ul className="handbook-page-list">
+                    {cat.pages.map((page) => {
+                      const isActive =
+                        cat.id === displayCategory.id && page.id === displayPage.id;
+                      return (
+                        <li key={page.id}>
+                          <a
+                            href={`#/docs/${cat.id}/${page.id}`}
+                            className={`handbook-nav-link ${isActive ? 'active' : ''}`}
+                            aria-current={isActive ? 'page' : undefined}
+                            onClick={handleClearSearch}
+                            data-testid={`handbook-nav-link-${cat.id}-${page.id}`}
+                          >
+                            {page.title}
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           )}
         </aside>
 
         {/* Main Article Content */}
         <article className="handbook-content" data-testid="handbook-article">
-          <div className="chapter-badge">CHAPTER {displayChapter.number}</div>
-          <h1 className="chapter-heading">{displayChapter.title}</h1>
+          <div className="chapter-badge" data-testid="handbook-category-badge">
+            {displayCategory.number}. {displayCategory.title.toUpperCase()}
+          </div>
+          <h1 className="chapter-heading">{displayPage.title}</h1>
           <div className="chapter-body">
-            <p className="chapter-summary">{displayChapter.summary}</p>
+            <p className="chapter-summary">{displayPage.summary}</p>
 
-            {/* Section Table of Contents */}
-            {displayChapter.sections.length > 0 && (
+            {/* Optional Section Table of Contents */}
+            {showToc && (
               <nav className="section-toc" aria-label="Section table of contents">
                 <div className="section-toc-title">On This Page</div>
                 <ul className="section-toc-list">
-                  {displayChapter.sections.map((sec) => (
+                  {displayPage.sections.map((sec) => (
                     <li key={sec.id}>
                       <a
-                        href={`#section-${sec.id}`}
+                        href={`#/docs/${displayCategory.id}/${displayPage.id}#section-${sec.id}`}
                         className="section-toc-link"
                         onClick={(e) => handleTocClick(e, sec.id)}
                       >
@@ -190,9 +236,9 @@ export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: Handbo
               </nav>
             )}
 
-            {/* Render Chapter Sections */}
+            {/* Render Page Subsections */}
             <div className="handbook-sections-stream">
-              {displayChapter.sections.map((sec) => (
+              {displayPage.sections.map((sec) => (
                 <section
                   key={sec.id}
                   id={`section-${sec.id}`}
@@ -279,30 +325,30 @@ export function HandbookView({ chapterId, chapters = HANDBOOK_CHAPTERS }: Handbo
             </div>
           </div>
 
-          {/* Chapter Navigation Buttons */}
-          <nav className="chapter-nav-buttons" aria-label="Chapter pagination">
-            {prevChapter ? (
+          {/* Linear Prev/Next Page Pagination */}
+          <nav className="chapter-nav-buttons" aria-label="Page pagination">
+            {prevEntry ? (
               <a
-                href={`#/docs/${prevChapter.id}`}
+                href={`#/docs/${prevEntry.category.id}/${prevEntry.page.id}`}
                 className="btn-secondary"
-                aria-label="Previous chapter"
+                aria-label="Previous page"
                 onClick={handleClearSearch}
-                data-testid="prev-chapter-btn"
+                data-testid="prev-page-btn"
               >
-                ← Ch. {prevChapter.number}: {prevChapter.title}
+                ← {prevEntry.page.title}
               </a>
             ) : (
               <div />
             )}
-            {nextChapter ? (
+            {nextEntry ? (
               <a
-                href={`#/docs/${nextChapter.id}`}
+                href={`#/docs/${nextEntry.category.id}/${nextEntry.page.id}`}
                 className="btn-secondary"
-                aria-label="Next chapter"
+                aria-label="Next page"
                 onClick={handleClearSearch}
-                data-testid="next-chapter-btn"
+                data-testid="next-page-btn"
               >
-                Ch. {nextChapter.number}: {nextChapter.title} →
+                {nextEntry.page.title} →
               </a>
             ) : (
               <div />

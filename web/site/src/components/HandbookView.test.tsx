@@ -1,36 +1,55 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { filterChapters, HANDBOOK_CHAPTERS, type HandbookChapter } from '../data/chapters';
+import {
+  filterCategories,
+  findPageBySection,
+  flattenHandbookPages,
+  HANDBOOK_CATEGORIES,
+  type HandbookCategory,
+  resolveHandbookRoute,
+} from '../data/chapters';
 import { HandbookView } from './HandbookView';
 
-const FIXTURE_CHAPTERS: readonly HandbookChapter[] = [
+const FIXTURE_CATEGORIES: readonly HandbookCategory[] = [
   {
     id: 'overview',
     number: 1,
     title: 'Fixture Overview',
     summary: 'Synthetic overview summary for rich rendering and filter coverage.',
-    sections: [
+    pages: [
       {
         id: 'closed-loop-thesis',
-        title: 'Synthetic Thesis Section',
-        lead: 'Synthetic lead paragraph for testing.',
-        paragraphs: ['Synthetic body paragraph mentioning single-service ownership.'],
-        bullets: ['Hermetic verification bullet item'],
-        codeSnippets: [
+        title: 'Fixture Thesis Page',
+        summary: 'Synthetic thesis page summary.',
+        sections: [
           {
-            language: 'bash',
-            caption: 'Hermetic staged verification workflow',
-            code: './scripts/verify.sh --staged',
+            id: 'closed-loop-thesis',
+            title: 'Synthetic Thesis Section',
+            lead: 'Synthetic lead paragraph for testing.',
+            paragraphs: ['Synthetic body paragraph mentioning single-service ownership.'],
+            bullets: ['Hermetic verification bullet item'],
+            codeSnippets: [
+              {
+                language: 'bash',
+                caption: 'Hermetic staged verification workflow',
+                code: './scripts/verify.sh --staged',
+              },
+              {
+                code: 'echo fallback-lang',
+              },
+            ],
+            callout: {
+              type: 'important',
+              title: 'Synthetic Callout Title',
+              text: 'Synthetic callout body text for search and rendering.',
+            },
           },
           {
-            code: 'echo fallback-lang',
+            id: 'second-subsection',
+            title: 'Second Subsection',
+            paragraphs: ['Additional details for TOC rendering.'],
           },
         ],
-        callout: {
-          type: 'important',
-          title: 'Synthetic Callout Title',
-          text: 'Synthetic callout body text for search and rendering.',
-        },
       },
     ],
   },
@@ -38,98 +57,149 @@ const FIXTURE_CHAPTERS: readonly HandbookChapter[] = [
     id: 'getting-started',
     number: 2,
     title: 'Fixture Getting Started',
-    summary: 'Second synthetic chapter for pagination and search fallback.',
-    sections: [
+    summary: 'Second synthetic category for pagination and search fallback.',
+    pages: [
       {
-        id: 'infisical-secrets',
+        id: 'secrets-and-auth',
         title: 'Infisical Machine Identity',
-        paragraphs: ['Second chapter body text.'],
-        codeSnippets: [
+        summary: 'Second page summary.',
+        sections: [
           {
-            language: 'yaml',
-            caption: 'CoreDNS rewrite configuration',
-            code: 'kind: ConfigMap',
+            id: 'secrets-and-auth',
+            title: 'Infisical Machine Identity',
+            paragraphs: ['Second category body text.'],
+            codeSnippets: [
+              {
+                language: 'yaml',
+                caption: 'CoreDNS rewrite configuration',
+                code: 'kind: ConfigMap',
+              },
+            ],
+            callout: {
+              type: 'tip',
+              title: 'Resource Adoption Safeguard',
+              text: 'Prevent Flux kustomize-controller from deleting active workloads.',
+            },
           },
         ],
-        callout: {
-          type: 'tip',
-          title: 'Resource Adoption Safeguard',
-          text: 'Prevent Flux kustomize-controller from deleting active workloads.',
-        },
       },
     ],
   },
 ];
 
-describe('filterChapters helper', () => {
-  it('returns all chapters when query is empty or whitespace', () => {
-    expect(filterChapters(HANDBOOK_CHAPTERS, '')).toHaveLength(HANDBOOK_CHAPTERS.length);
-    expect(filterChapters(HANDBOOK_CHAPTERS, '   ')).toHaveLength(HANDBOOK_CHAPTERS.length);
+describe('handbook data helpers', () => {
+  it('defines exactly 8 categories and 29 pages with zero internal codenames', () => {
+    expect(HANDBOOK_CATEGORIES).toHaveLength(8);
+    const flat = flattenHandbookPages();
+    expect(flat).toHaveLength(29);
+
+    const forbidden = /\b(eri|coven|haro|vanadis|synapse|docket)\b/i;
+    for (const { category, page } of flat) {
+      expect(forbidden.test(category.title)).toBe(false);
+      expect(forbidden.test(category.summary)).toBe(false);
+      expect(forbidden.test(page.title)).toBe(false);
+      expect(forbidden.test(page.summary)).toBe(false);
+    }
   });
 
-  it('matches chapter by title and summary', () => {
-    const byTitle = filterChapters(HANDBOOK_CHAPTERS, 'Autonomous Software Factory');
-    expect(byTitle).toHaveLength(1);
-    expect(byTitle[0]!.id).toBe('software-factory');
+  it('resolves valid and fallback routes cleanly', () => {
+    expect(resolveHandbookRoute()).toEqual({
+      category: HANDBOOK_CATEGORIES[0],
+      page: HANDBOOK_CATEGORIES[0]!.pages[0],
+    });
+    expect(resolveHandbookRoute('software-factory')).toEqual({
+      category: HANDBOOK_CATEGORIES[3],
+      page: HANDBOOK_CATEGORIES[3]!.pages[0],
+    });
+    expect(resolveHandbookRoute('software-factory', 'tiered-review').page.id).toBe('tiered-review');
+    expect(resolveHandbookRoute('software-factory', 'missing-page').page.id).toBe('task-graph');
+    expect(resolveHandbookRoute('missing-category', 'missing-page').page.id).toBe(
+      'closed-loop-thesis'
+    );
+  });
 
-    const bySummary = filterChapters(HANDBOOK_CHAPTERS, 'and architecture philosophy');
+  it('finds pages by page id or subsection id', () => {
+    expect(findPageBySection('tiered-review')).toEqual({
+      categoryId: 'software-factory',
+      pageId: 'tiered-review',
+    });
+    expect(findPageBySection('second-subsection', FIXTURE_CATEGORIES)).toEqual({
+      categoryId: 'overview',
+      pageId: 'closed-loop-thesis',
+    });
+    expect(findPageBySection('nonexistent-id')).toBeUndefined();
+  });
+});
+
+describe('filterCategories helper', () => {
+  it('returns all categories when query is empty or whitespace', () => {
+    expect(filterCategories(HANDBOOK_CATEGORIES, '')).toHaveLength(HANDBOOK_CATEGORIES.length);
+    expect(filterCategories(HANDBOOK_CATEGORIES, '   ')).toHaveLength(HANDBOOK_CATEGORIES.length);
+  });
+
+  it('matches category by title, summary, and number formatting', () => {
+    const byTitle = filterCategories(HANDBOOK_CATEGORIES, 'Day-2 Operations');
+    expect(byTitle).toHaveLength(1);
+    expect(byTitle[0]!.id).toBe('operations');
+    expect(byTitle[0]!.pages).toHaveLength(3);
+
+    const bySummary = filterCategories(HANDBOOK_CATEGORIES, 'two-repository GitOps philosophy');
     expect(bySummary).toHaveLength(1);
     expect(bySummary[0]!.id).toBe('overview');
-    expect(bySummary[0]!.sections).toHaveLength(HANDBOOK_CHAPTERS[0]!.sections.length);
-  });
 
-  it('matches chapter by chapter number formatting', () => {
-    const ch1 = filterChapters(HANDBOOK_CHAPTERS, 'chapter 1');
-    expect(ch1).toHaveLength(1);
-    expect(ch1[0]!.number).toBe(1);
+    const cat1 = filterCategories(HANDBOOK_CATEGORIES, 'category 1');
+    expect(cat1).toHaveLength(1);
+    expect(cat1[0]!.number).toBe(1);
 
-    const ch2 = filterChapters(HANDBOOK_CHAPTERS, 'ch. 2');
+    const ch2 = filterCategories(HANDBOOK_CATEGORIES, 'ch. 2');
     expect(ch2).toHaveLength(1);
     expect(ch2[0]!.number).toBe(2);
 
-    const ch3 = filterChapters(HANDBOOK_CHAPTERS, 'ch 3');
-    expect(ch3).toHaveLength(1);
-    expect(ch3[0]!.number).toBe(3);
-
-    // Fragments like 'apt' should not trigger numberMatch across all chapters
-    const aptMatches = filterChapters(HANDBOOK_CHAPTERS, 'apt');
-    expect(aptMatches.length).toBeLessThan(HANDBOOK_CHAPTERS.length);
+    const cat3 = filterCategories(HANDBOOK_CATEGORIES, 'cat 3');
+    expect(cat3).toHaveLength(1);
+    expect(cat3[0]!.number).toBe(3);
   });
 
-  it('matches section by title, lead, paragraphs, and bullets', () => {
-    const bySectionTitle = filterChapters(FIXTURE_CHAPTERS, 'Infisical Machine Identity');
-    expect(bySectionTitle).toHaveLength(1);
-    expect(bySectionTitle[0]!.id).toBe('getting-started');
+  it('matches page by title, summary, and subsection contents', () => {
+    const byPageTitle = filterCategories(FIXTURE_CATEGORIES, 'Infisical Machine Identity');
+    expect(byPageTitle).toHaveLength(1);
+    expect(byPageTitle[0]!.id).toBe('getting-started');
 
-    const bySectionLead = filterChapters(FIXTURE_CHAPTERS, 'Synthetic lead paragraph');
+    const byPageSummary = filterCategories(FIXTURE_CATEGORIES, 'Synthetic thesis page summary');
+    expect(byPageSummary).toHaveLength(1);
+    expect(byPageSummary[0]!.id).toBe('overview');
+
+    const bySectionTitle = filterCategories(FIXTURE_CATEGORIES, 'Second Subsection');
+    expect(bySectionTitle).toHaveLength(1);
+    expect(bySectionTitle[0]!.pages[0]!.sections).toHaveLength(1);
+
+    const bySectionLead = filterCategories(FIXTURE_CATEGORIES, 'Synthetic lead paragraph');
     expect(bySectionLead).toHaveLength(1);
     expect(bySectionLead[0]!.id).toBe('overview');
 
-    const byParagraph = filterChapters(FIXTURE_CHAPTERS, 'single-service ownership');
+    const byParagraph = filterCategories(FIXTURE_CATEGORIES, 'single-service ownership');
     expect(byParagraph).toHaveLength(1);
     expect(byParagraph[0]!.id).toBe('overview');
 
-    const byBullet = filterChapters(FIXTURE_CHAPTERS, 'Hermetic verification bullet');
+    const byBullet = filterCategories(FIXTURE_CATEGORIES, 'Hermetic verification bullet');
     expect(byBullet).toHaveLength(1);
     expect(byBullet[0]!.id).toBe('overview');
   });
 
-  it('matches section by code snippet code and caption', () => {
-    const byCode = filterChapters(FIXTURE_CHAPTERS, 'verify.sh --staged');
+  it('matches subsection by code snippet code/caption and callout title/text', () => {
+    const byCode = filterCategories(FIXTURE_CATEGORIES, 'verify.sh --staged');
     expect(byCode).toHaveLength(1);
     expect(byCode[0]!.id).toBe('overview');
 
-    const byCaption = filterChapters(FIXTURE_CHAPTERS, 'CoreDNS rewrite configuration');
+    const byCaption = filterCategories(FIXTURE_CATEGORIES, 'CoreDNS rewrite configuration');
     expect(byCaption).toHaveLength(1);
     expect(byCaption[0]!.id).toBe('getting-started');
-  });
 
-  it('matches section by callout title and text', () => {
-    const byCalloutTitle = filterChapters(FIXTURE_CHAPTERS, 'Synthetic Callout Title');
+    const byCalloutTitle = filterCategories(FIXTURE_CATEGORIES, 'Synthetic Callout Title');
     expect(byCalloutTitle).toHaveLength(1);
     expect(byCalloutTitle[0]!.id).toBe('overview');
 
-    const byCalloutText = filterChapters(FIXTURE_CHAPTERS, 'prevent Flux kustomize-controller');
+    const byCalloutText = filterCategories(FIXTURE_CATEGORIES, 'prevent Flux kustomize-controller');
     expect(byCalloutText).toHaveLength(1);
     expect(byCalloutText[0]!.id).toBe('getting-started');
   });
@@ -145,94 +215,95 @@ describe('HandbookView component', () => {
     vi.useRealTimers();
   });
 
-  it('renders default chapter 1 with TOC and pagination when chapterId is omitted', () => {
+  it('renders 2-level sidebar with 8 categories and default first page when props are omitted', () => {
     render(<HandbookView />);
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByText('CHAPTER 1')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview & Why Aerial');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Architecture & Closed-Loop Thesis'
+    );
 
-    const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
-    expect(within(toc).getByText('The Closed-Loop Thesis')).toBeTruthy();
+    const sidebar = screen.getByTestId('handbook-nav-list');
+    expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(8);
+    expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(29);
+
+    // Single placeholder subsection matching page title hides redundant On This Page TOC
+    expect(screen.queryByRole('navigation', { name: 'Section table of contents' })).toBeNull();
 
     const firstSection = screen.getByTestId('section-closed-loop-thesis');
     expect(firstSection.textContent).toContain('Coming soon.');
 
-    expect(screen.queryByTestId('prev-chapter-btn')).toBeNull();
-    const nextBtn = screen.getByTestId('next-chapter-btn');
-    expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started');
+    expect(screen.queryByTestId('prev-page-btn')).toBeNull();
+    const nextBtn = screen.getByTestId('next-page-btn');
+    expect(nextBtn.getAttribute('href')).toBe('#/docs/overview/two-repo-gitops');
   });
 
-  it('renders specific requested chapter and pagination buttons', () => {
-    render(<HandbookView chapterId="application-platform" />);
+  it('supports cross-category linear Prev/Next pagination', () => {
+    render(<HandbookView categoryId="overview" pageId="two-repo-gitops" />);
 
-    expect(screen.getByText('CHAPTER 3')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'The Self-Hosted Application Platform'
-    );
-
-    const prevBtn = screen.getByTestId('prev-chapter-btn');
-    const nextBtn = screen.getByTestId('next-chapter-btn');
-    expect(prevBtn.getAttribute('href')).toBe('#/docs/getting-started');
-    expect(nextBtn.getAttribute('href')).toBe('#/docs/software-factory');
+    const prevBtn = screen.getByTestId('prev-page-btn');
+    const nextBtn = screen.getByTestId('next-page-btn');
+    expect(prevBtn.getAttribute('href')).toBe('#/docs/overview/closed-loop-thesis');
+    expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
   });
 
-  it('clears active search and displays routed chapter when chapterId changes', () => {
-    const { rerender } = render(<HandbookView chapterId="overview" />);
+  it('clears active search and displays routed page when categoryId or pageId changes', () => {
+    const { rerender } = render(<HandbookView categoryId="overview" pageId="closed-loop-thesis" />);
 
     const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
+    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'The Autonomous Software Factory'
+      'Shared Task Graph & DAG Queue'
     );
 
-    rerender(<HandbookView chapterId="getting-started" />);
+    rerender(<HandbookView categoryId="getting-started" pageId="first-hour" />);
 
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Getting Started & Two-Repo GitOps'
-    );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('First-Hour Walkthrough');
     expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
   });
 
-  it('clears active search when a pagination link is clicked so linked chapter appears', () => {
-    render(<HandbookView chapterId="application-platform" />);
+  it('clears active search when a pagination link is clicked', () => {
+    render(<HandbookView categoryId="application-platform" pageId="gateway-routing" />);
 
     const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
+    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'The Autonomous Software Factory'
+      'Shared Task Graph & DAG Queue'
     );
 
-    const prevBtn = screen.getByTestId('prev-chapter-btn');
+    const prevBtn = screen.getByTestId('prev-page-btn');
     fireEvent.click(prevBtn);
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'The Self-Hosted Application Platform'
+      'Gateway Routing & Service Discovery'
     );
     expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
   });
 
-  it('filters chapters and sections via instant client-side search', () => {
+  it('filters categories and pages via instant client-side search', () => {
     render(<HandbookView />);
 
     const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Ariga Atlas' } });
+    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
 
-    expect(screen.getByTestId('search-results-count').textContent).toContain('1 chapter matches');
+    expect(screen.getByTestId('search-results-count').textContent).toContain('1 page matches');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'The Autonomous Software Factory'
+      'Shared Task Graph & DAG Queue'
     );
 
     fireEvent.change(searchInput, { target: { value: 'GitOps' } });
-    expect(screen.getByTestId('search-results-count').textContent).toContain('chapters match');
+    expect(screen.getByTestId('search-results-count').textContent).toContain('pages match');
 
     const clearBtn = screen.getByTestId('handbook-clear-search-btn');
     fireEvent.click(clearBtn);
 
     expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview & Why Aerial');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Architecture & Closed-Loop Thesis'
+    );
   });
 
   it('shows empty search state when query matches zero topics', () => {
@@ -248,8 +319,18 @@ describe('HandbookView component', () => {
     expect(screen.queryByTestId('handbook-nav-list')).toBeNull();
   });
 
-  it('renders rich section elements (lead, bullets, code snippets, callout) with custom chapters', () => {
-    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
+  it('renders rich section elements and TOC with custom categories', () => {
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
+
+    const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
+    expect(within(toc).getByText('Synthetic Thesis Section')).toBeTruthy();
+    expect(within(toc).getByText('Second Subsection')).toBeTruthy();
 
     expect(screen.getByText('Synthetic lead paragraph for testing.')).toBeTruthy();
     expect(screen.getByText('Hermetic verification bullet item')).toBeTruthy();
@@ -266,7 +347,13 @@ describe('HandbookView component', () => {
       },
     });
 
-    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
     expect(copyBtn.textContent).toContain('Copy Code');
@@ -313,7 +400,13 @@ describe('HandbookView component', () => {
       },
     });
 
-    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
 
@@ -339,7 +432,13 @@ describe('HandbookView component', () => {
       writable: true,
     });
 
-    render(<HandbookView chapterId="overview" chapters={FIXTURE_CHAPTERS} />);
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
 
     const copyBtn = screen.getByTestId('copy-btn-closed-loop-thesis-0');
 
@@ -352,10 +451,16 @@ describe('HandbookView component', () => {
   });
 
   it('smooth scrolls on plain left-click in TOC, but preserves default navigation on modified clicks', () => {
-    render(<HandbookView chapterId="overview" />);
+    render(
+      <HandbookView
+        categoryId="overview"
+        pageId="closed-loop-thesis"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
 
     const toc = screen.getByRole('navigation', { name: 'Section table of contents' });
-    const tocLink = within(toc).getByText('The Closed-Loop Thesis');
+    const tocLink = within(toc).getByText('Synthetic Thesis Section');
 
     const targetSection = document.getElementById('section-closed-loop-thesis');
     expect(targetSection).toBeTruthy();

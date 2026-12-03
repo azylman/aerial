@@ -2,7 +2,11 @@ import { type ChangeEvent, useEffect, useState } from 'react';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
-import { HANDBOOK_CHAPTERS, findChapterForSection } from './data/chapters';
+import {
+  findPageBySection,
+  HANDBOOK_CATEGORIES,
+  resolveHandbookRoute,
+} from './data/chapters';
 
 export { useAerialTheme };
 
@@ -10,18 +14,10 @@ export type RouteView = 'landing' | 'docs';
 
 export interface RouteState {
   view: RouteView;
-  chapterId?: string | undefined;
+  categoryId?: string | undefined;
+  pageId?: string | undefined;
   sectionId?: string | undefined;
 }
-
-export interface ChapterInfo {
-  id: string;
-  number: number;
-  title: string;
-  summary: string;
-}
-
-export const CHAPTERS: readonly ChapterInfo[] = HANDBOOK_CHAPTERS;
 
 export const LANDING_SECTIONS = [
   'use-cases',
@@ -40,8 +36,11 @@ export type LandingSectionId = (typeof LANDING_SECTIONS)[number];
  * Parses location hash into RouteState.
  * Supports:
  *   - '#/' or '' -> landing view
- *   - '#/docs' or '#/docs/' -> docs view (chapter 'overview')
- *   - '#/docs/:chapterId' -> docs view with specific chapter
+ *   - '#/docs' or '#/docs/' -> docs view (first category & first page)
+ *   - '#/docs/:categoryId' -> docs view (category's first page)
+ *   - '#/docs/:categoryId/:pageId' -> docs view (specific page)
+ *   - '#/docs/:categoryId/:pageId#section-:id' -> docs view with section anchor
+ *   - '#section-:id' -> docs view resolved by section/page ID
  */
 export function parseRouteHash(hash: string): RouteState {
   const clean = hash.replace(/^#\/?/, '').trim();
@@ -53,13 +52,20 @@ export function parseRouteHash(hash: string): RouteState {
     return { view: 'landing', sectionId: clean };
   }
 
-  // Handle section anchor links (e.g. #section-<id>)
+  // Handle direct section anchor links (e.g. #section-<id>)
   if (clean.startsWith('section-')) {
     const sectionId = clean.replace(/^section-/, '');
-    const chapterId = findChapterForSection(sectionId) || 'overview';
+    const found = findPageBySection(sectionId);
+    const resolved = found
+      ? { categoryId: found.categoryId, pageId: found.pageId }
+      : (() => {
+          const fallback = resolveHandbookRoute();
+          return { categoryId: fallback.category.id, pageId: fallback.page.id };
+        })();
     return {
       view: 'docs',
-      chapterId,
+      categoryId: resolved.categoryId,
+      pageId: resolved.pageId,
       sectionId,
     };
   }
@@ -76,13 +82,17 @@ export function parseRouteHash(hash: string): RouteState {
 
   const parts = pathPart.split('/').filter(Boolean);
   if (parts[0] === 'docs') {
-    const chapterId = parts[1] || 'overview';
-    if (!sectionId && parts[2]) {
-      sectionId = parts[2].replace(/^section-/, '');
+    const rawCategoryId = parts[1];
+    let rawPageId = parts[2];
+    if (!sectionId && rawPageId?.startsWith('section-')) {
+      sectionId = rawPageId.replace(/^section-/, '');
+      rawPageId = findPageBySection(sectionId)?.pageId;
     }
+    const resolved = resolveHandbookRoute(rawCategoryId, rawPageId);
     return {
       view: 'docs',
-      chapterId,
+      categoryId: resolved.category.id,
+      pageId: resolved.page.id,
       sectionId,
     };
   }
@@ -154,8 +164,8 @@ export function App() {
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
 
-  const activeChapterId = route.chapterId || 'overview';
-  const currentChapter = CHAPTERS.find((ch) => ch.id === activeChapterId) || CHAPTERS[0]!;
+  const currentDoc = resolveHandbookRoute(route.categoryId, route.pageId);
+  const currentDocValue = `${currentDoc.category.id}/${currentDoc.page.id}`;
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
@@ -171,7 +181,7 @@ export function App() {
       }
     }
     window.scrollTo(0, 0);
-  }, [route.view, route.chapterId, route.sectionId]);
+  }, [route.view, route.categoryId, route.pageId, route.sectionId]);
 
   useEffect(() => {
     if (route.view !== 'landing') {
@@ -219,7 +229,7 @@ export function App() {
     }
   };
 
-  const handleChapterJump = (event: ChangeEvent<HTMLSelectElement>) => {
+  const handleHandbookJump = (event: ChangeEvent<HTMLSelectElement>) => {
     window.location.hash = `#/docs/${event.target.value}`;
   };
 
@@ -313,17 +323,21 @@ export function App() {
             <div className={`chapter-jump-container ${route.view === 'landing' ? 'landing-hidden' : ''}`}>
               <select
                 className="chapter-select"
-                aria-label="Chapter quick-jump"
-                value={route.view === 'docs' ? currentChapter.id : ''}
-                onChange={handleChapterJump}
+                aria-label="Handbook quick-jump"
+                value={route.view === 'docs' ? currentDocValue : ''}
+                onChange={handleHandbookJump}
               >
                 <option value="" disabled>
-                  Jump to chapter...
+                  Jump to topic...
                 </option>
-                {CHAPTERS.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    Ch. {ch.number}: {ch.title}
-                  </option>
+                {HANDBOOK_CATEGORIES.map((cat) => (
+                  <optgroup key={cat.id} label={`${cat.number}. ${cat.title}`}>
+                    {cat.pages.map((page) => (
+                      <option key={page.id} value={`${cat.id}/${page.id}`}>
+                        {page.title}
+                      </option>
+                    ))}
+                  </optgroup>
                 ))}
               </select>
               <span className="chapter-select-arrow" aria-hidden="true">
@@ -360,7 +374,7 @@ export function App() {
         {route.view === 'landing' ? (
           <LandingView />
         ) : (
-          <HandbookView chapterId={route.chapterId} />
+          <HandbookView categoryId={route.categoryId} pageId={route.pageId} />
         )}
       </main>
 

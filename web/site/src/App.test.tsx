@@ -41,36 +41,60 @@ describe('parseRouteHash', () => {
   });
 
   it('parses docs hashes correctly', () => {
-    expect(parseRouteHash('#/docs')).toEqual({ view: 'docs', chapterId: 'overview', sectionId: undefined });
-    expect(parseRouteHash('#/docs/')).toEqual({ view: 'docs', chapterId: 'overview', sectionId: undefined });
-    expect(parseRouteHash('#/docs/software-factory')).toEqual({
+    expect(parseRouteHash('#/docs')).toEqual({
       view: 'docs',
-      chapterId: 'software-factory',
+      categoryId: 'overview',
+      pageId: 'closed-loop-thesis',
       sectionId: undefined,
     });
-    expect(parseRouteHash('#section-stateless-ingress')).toEqual({
+    expect(parseRouteHash('#/docs/')).toEqual({
       view: 'docs',
-      chapterId: 'multimodal-agent',
-      sectionId: 'stateless-ingress',
+      categoryId: 'overview',
+      pageId: 'closed-loop-thesis',
+      sectionId: undefined,
     });
-    expect(parseRouteHash('#/docs/multimodal-agent#section-stateless-ingress')).toEqual({
+    expect(parseRouteHash('#/docs/software-factory')).toEqual({
       view: 'docs',
-      chapterId: 'multimodal-agent',
-      sectionId: 'stateless-ingress',
+      categoryId: 'software-factory',
+      pageId: 'task-graph',
+      sectionId: undefined,
     });
-    expect(parseRouteHash('#/docs/multimodal-agent/section-stateless-ingress')).toEqual({
+    expect(parseRouteHash('#/docs/software-factory/tiered-review')).toEqual({
       view: 'docs',
-      chapterId: 'multimodal-agent',
-      sectionId: 'stateless-ingress',
+      categoryId: 'software-factory',
+      pageId: 'tiered-review',
+      sectionId: undefined,
+    });
+    expect(parseRouteHash('#section-ingress-and-sessions')).toEqual({
+      view: 'docs',
+      categoryId: 'multimodal-agent',
+      pageId: 'ingress-and-sessions',
+      sectionId: 'ingress-and-sessions',
+    });
+    expect(
+      parseRouteHash('#/docs/multimodal-agent/ingress-and-sessions#section-ingress-and-sessions')
+    ).toEqual({
+      view: 'docs',
+      categoryId: 'multimodal-agent',
+      pageId: 'ingress-and-sessions',
+      sectionId: 'ingress-and-sessions',
+    });
+    expect(parseRouteHash('#/docs/multimodal-agent/section-ingress-and-sessions')).toEqual({
+      view: 'docs',
+      categoryId: 'multimodal-agent',
+      pageId: 'ingress-and-sessions',
+      sectionId: 'ingress-and-sessions',
     });
     expect(parseRouteHash('#section-nonexistent-anchor')).toEqual({
       view: 'docs',
-      chapterId: 'overview',
+      categoryId: 'overview',
+      pageId: 'closed-loop-thesis',
       sectionId: 'nonexistent-anchor',
     });
-    expect(parseRouteHash('#/docs/multimodal-agent#other-anchor')).toEqual({
+    expect(parseRouteHash('#/docs/multimodal-agent/cognitive-memory#other-anchor')).toEqual({
       view: 'docs',
-      chapterId: 'multimodal-agent',
+      categoryId: 'multimodal-agent',
+      pageId: 'cognitive-memory',
       sectionId: undefined,
     });
   });
@@ -199,7 +223,7 @@ describe('App component', () => {
     expect(scrollSpy).toHaveBeenCalledWith(0, 0);
   });
 
-  it('navigates to handbook view and switches chapters via hashchange', () => {
+  it('navigates to handbook view and switches pages via hashchange', () => {
     render(<App />);
 
     act(() => {
@@ -208,51 +232,58 @@ describe('App component', () => {
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByText('CHAPTER 1')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview & Why Aerial');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Architecture & Closed-Loop Thesis'
+    );
 
-    // First chapter has no previous chapter button, but has next chapter button
-    expect(screen.queryByLabelText('Previous chapter')).toBeNull();
-    const nextBtn = screen.getByLabelText('Next chapter');
+    // First page has no previous page button, but has next page button
+    expect(screen.queryByLabelText('Previous page')).toBeNull();
+    const nextBtn = screen.getByLabelText('Next page');
     expect(nextBtn).toBeTruthy();
-    expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started');
+    expect(nextBtn.getAttribute('href')).toBe('#/docs/overview/two-repo-gitops');
 
-    // Switch to Chapter 4 (software-factory)
+    // Switch to Category 4 (software-factory / tiered-review)
     act(() => {
-      window.location.hash = '#/docs/software-factory';
+      window.location.hash = '#/docs/software-factory/tiered-review';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(screen.getByText('CHAPTER 4')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The Autonomous Software Factory');
-    expect(screen.getByLabelText('Previous chapter')).toBeTruthy();
-    expect(screen.getByLabelText('Next chapter')).toBeTruthy();
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('4. SOFTWARE FACTORY');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Tiered Complexity & Code Review Panel'
+    );
+    expect(screen.getByLabelText('Previous page')).toBeTruthy();
+    expect(screen.getByLabelText('Next page')).toBeTruthy();
 
-    // Switch to last chapter (customization-day2)
+    // Switch to last page (operations / troubleshooting)
     act(() => {
-      window.location.hash = '#/docs/customization-day2';
+      window.location.hash = '#/docs/operations/troubleshooting';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
-    expect(screen.getByText('CHAPTER 7')).toBeTruthy();
-    expect(screen.getByLabelText('Previous chapter')).toBeTruthy();
-    expect(screen.queryByLabelText('Next chapter')).toBeNull();
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('8. DAY-2 OPERATIONS');
+    expect(screen.getByLabelText('Previous page')).toBeTruthy();
+    expect(screen.queryByLabelText('Next page')).toBeNull();
   });
 
-  it('falls back to Chapter 1 if unknown chapterId is requested in docs view', () => {
+  it('falls back to first page if unknown categoryId is requested in docs view', () => {
     render(<App />);
 
     act(() => {
-      window.location.hash = '#/docs/nonexistent-chapter';
+      window.location.hash = '#/docs/nonexistent-category';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 
     expect(screen.getByTestId('handbook-view')).toBeTruthy();
-    expect(screen.getByText('CHAPTER 1')).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Overview & Why Aerial');
+    expect(screen.getByTestId('handbook-category-badge').textContent).toBe('1. OVERVIEW');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+      'Architecture & Closed-Loop Thesis'
+    );
 
-    const select = screen.getByLabelText('Chapter quick-jump') as HTMLSelectElement;
-    expect(select.value).toBe('overview');
+    const select = screen.getByLabelText('Handbook quick-jump') as HTMLSelectElement;
+    expect(select.value).toBe('overview/closed-loop-thesis');
+    expect(select.querySelectorAll('optgroup')).toHaveLength(8);
 
     const nav = screen.getByRole('navigation', { name: 'Main Navigation' });
     const handbookLink = within(nav).getByTestId('nav-link-handbook');
@@ -265,15 +296,15 @@ describe('App component', () => {
     expect(footerHandbook.getAttribute('href')).toBe('#/docs');
   });
 
-  it('handles chapter jump dropdown selection', () => {
+  it('handles handbook jump dropdown selection', () => {
     render(<App />);
 
-    const select = screen.getByLabelText('Chapter quick-jump');
-    fireEvent.change(select, { target: { value: 'application-platform' } });
-    expect(window.location.hash).toBe('#/docs/application-platform');
+    const select = screen.getByLabelText('Handbook quick-jump');
+    fireEvent.change(select, { target: { value: 'application-platform/event-backbone' } });
+    expect(window.location.hash).toBe('#/docs/application-platform/event-backbone');
   });
 
-  it('opens owning chapter and scrolls to section when navigating directly to a section hash', () => {
+  it('opens owning page and scrolls to section when navigating directly to a section hash', () => {
     const scrollSpy = vi.fn();
     const originalScrollIntoView = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
@@ -284,14 +315,18 @@ describe('App component', () => {
       render(<App />);
 
       act(() => {
-        window.location.hash = '#section-stateless-ingress';
+        window.location.hash = '#section-ingress-and-sessions';
         window.dispatchEvent(new HashChangeEvent('hashchange'));
       });
 
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
-      expect(screen.getByText('CHAPTER 5')).toBeTruthy();
-      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('The Multimodal AI Agent');
-      const target = screen.getByTestId('section-stateless-ingress');
+      expect(screen.getByTestId('handbook-category-badge').textContent).toBe(
+        '5. MULTIMODAL AI AGENT'
+      );
+      expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+        'Stateless Ingress & Durable Sessions'
+      );
+      const target = screen.getByTestId('section-ingress-and-sessions');
       expect(target).toBeTruthy();
       expect(scrollSpy).toHaveBeenCalledWith(target, { behavior: 'smooth' });
     } finally {
