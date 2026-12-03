@@ -17,6 +17,11 @@ description: >-
 
 Design distributed services so crashes, network partitions, duplicate deliveries, and rolling upgrades are routine rather than data-corrupting. Prefer durable platform primitives over hand-rolled coordination, keep a single source of truth for in-flight state, and enumerate failure modes before writing happy-path code.
 
+## Two Decisions to Settle Before Any Code
+
+1. **Is Restate provisioned?** Check the process environment and workspace env files for `RESTATE_*`. If present, or the platform runs Restate, it is provisioned and per-entity workflows go on it. A requirements document that lists only some variables (database, broker, HTTP port), or never names Restate, is **not** a prohibition: those lists say what is shared, not what is excluded. Read the Restate URLs from the environment, with configurable defaults. Only an explicit instruction forbidding Restate overrides this; if the Restate settings turn out to be unreachable, report it as a blocker or gap instead of silently designing around it.
+2. **Who consumes the event stream?** When the service's job is to react to events on a stream, the worker must create a shared named durable pull consumer on it and drive those reactions from it. This holds with or without Restate. An outbox or one-way send only *feeds* the stream. Creating the follow-on work directly from the database write, with no consumer, is not an acceptable shortcut.
+
 ## On-Demand Reference Runbooks
 
 Load only the reference matching the subsystem you are designing or modifying:
@@ -131,6 +136,8 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 | Rationalization | Reality |
 | :--- | :--- |
+| "The requirements only hand the processes `DATABASE_URL`, `NATS_URL`, and `HTTP_PORT`, so Restate is out of scope." | An incomplete variable list does not un-provision a runtime. `RESTATE_*` settings in the environment or env files mean Restate is available; load them and use it. |
+| "I'll write the delivery rows in the same transaction as the state change, so nothing needs to consume the stream." | The stream is then write-only: events from other producers are ignored, and poison handling and consumer settlement do not exist. Consume it with a named durable pull consumer. |
 | "Restate is overkill here; Postgres `FOR UPDATE SKIP LOCKED` + a short polling loop covers durability." | Hand-rolled DB pollers couple lease/lock duration to worker pools, block sibling work on slow callbacks, drop work on `advance-before-send` crashes, and invite hardcoded retry caps. When Restate is provisioned in the environment/stack, use Virtual Objects + delayed sends + stateless `Service` offload instead of a DB poller. |
 | "Running the Restate worker inside the same process/deployment as the HTTP API server is simpler." | On deploys, `RestateDeployment` keeps old worker revisions alive to gracefully drain pinned in-flight invocations. Co-locating HTTP ingress with the Restate worker stalls stateless rollouts, serves mixed HTTP versions during drains, or kills draining work. Split them into separate processes/deployments communicating over Restate ingress. |
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |

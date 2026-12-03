@@ -22,6 +22,16 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
 - Test: SIGKILL mid-delivery and mid-transition; assert every pending effect is delivered after restart within the SLA, and none is delivered twice with different idempotency keys.
 
+### Recovery when Restate drives the work
+
+Durability does not by itself meet a recovery SLA. Check each of these:
+
+- **Reachable after restart**: unfinished invocations stay pinned to the deployment they started on. A restarted worker must come back at the same advertised URI (fixed, configured port; never an ephemeral one). Its listener must not collide with another process's port.
+- **Replica loss**: if each replica registers its own address, the latest registration receives new invocations and a dead replica strands its pinned ones. Register one stable address that any live replica can serve (service DNS or load balancer). Where no operator handles registration, the worker registers that URI through the admin API (`POST /deployments`) at startup, retries until it succeeds, and reports ready only afterwards.
+- **Retry backoff**: attempts made while the worker is down lengthen the wait before the next one. Measure time-to-completion with the worker held down for as long as a real restart takes, not just an instant restart. If it misses the SLA, report that; do not add per-step retry caps.
+- **The handoff into Restate**: a JetStream bridge acks only after ingress accepts the invocation, and an outbox row is cleared only after its send is accepted.
+- Test: kill the worker at each stage (before ingress accepts, mid-outbound-call, before the outcome is recorded), restart it with the same configuration, and assert every entity leaves its non-terminal state within the SLA.
+
 ## 3. Error classification matrix for outbound delivery
 
 Write and test a table before coding the sender:
@@ -53,6 +63,8 @@ Every message must reach exactly one settlement, on every path including panics 
 - Outbound I/O never runs while a DB transaction or key lock is held.
 - Outbox/dispatch workers (**only when no Restate runtime is provisioned**; when Restate is provisioned, offload outbound I/O to a stateless `Service` via `ServiceSend` instead of DB claim loops): claim batches with `FOR UPDATE SKIP LOCKED` and deliver concurrently with a bounded worker pool; a slow or failing receiver must only delay its own rows (per-row `next_attempt_at`, not a shared sleep).
 - A bounded pool alone does not isolate: a few hung receivers fill every slot. In DB or broker dispatchers, enforce a **small in-flight cap per tenant and per destination** (e.g. 2-4) when claiming, keep the global pool far larger than that cap times the number of slow tenants you expect, and claim only what can start immediately.
+- Do the capacity arithmetic: global slots must exceed (number of slow destinations x per-destination cap x delivery kinds sharing the pool) with spare slots left over. A pool of 16 with a cap of 3 is already full at 6 slow destination queues. Apply the cap when selecting work (counting what is already in flight), not after a worker slot is taken. A short request timeout is no substitute: a healthy item queued behind several timeout rounds waits their sum.
+- A serial consumer (`PullMaxMessages(1)`) must only hand work off durably and settle; it never performs the outbound call or waits for its result.
 - Never wait for a whole claimed batch to finish before claiming again; refill each slot as it frees. Keep the idle poll interval well under the latency target.
 - Apply the same rule to every stage (consumer fan-out, relay, dispatcher), not only the final HTTP call.
 - Preserve per-entity ordering only where required (e.g. status snapshots per release), by keying ordering on that entity rather than globally.
