@@ -23,6 +23,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sclient"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -184,7 +186,7 @@ func (c *KubeClient) do(ctx context.Context, method, endpoint, contentType strin
 // and deploy-failure facts.
 func redactURLError(err error) error {
 	if uerr, ok := errors.AsType[*url.Error](err); ok {
-		return fmt.Errorf("%s: %w", uerr.Op, uerr.Err)
+		return oops.In(errDomain).Wrapf(uerr.Err, "%s", uerr.Op)
 	}
 	return err
 }

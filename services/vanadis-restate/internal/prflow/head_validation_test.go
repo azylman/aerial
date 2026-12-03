@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/executor"
@@ -19,9 +20,7 @@ import (
 
 func TestFlow_RecordPRHeadRevision(t *testing.T) {
 	t.Parallel()
-	if store.PrHeadVerifiedFromContext(nil) {
-		t.Fatal("expected false for nil context")
-	}
+	require.False(t, store.PrHeadVerifiedFromContext(nil), "expected false for nil context")
 	tests := []struct {
 		name, body string
 		status     int
@@ -48,9 +47,7 @@ func TestFlow_RecordPRHeadRevision(t *testing.T) {
 				if tc.repo == "aerial" {
 					wantPath = "/repos/azylman/aerial/pulls/12"
 				}
-				if r.URL.Path != wantPath {
-					t.Errorf("path=%s", r.URL.Path)
-				}
+				assert.Equal(t, wantPath, r.URL.Path)
 				w.WriteHeader(tc.status)
 				fmt.Fprint(w, tc.body)
 			}))
@@ -66,15 +63,13 @@ func TestFlow_RecordPRHeadRevision(t *testing.T) {
 			}
 			f := NewFlow(spy, exec)
 			err := f.RecordPRHeadRevision(context.Background(), "c1", prwire.PRLifecycleEvent{Repo: tc.repo, PRNumber: 12, HeadSHA: "head-a", OccurredAt: time.Unix(tc.at, 0)})
-			if (err != nil) != tc.wantError {
-				t.Fatalf("err=%v", err)
+			if tc.wantError {
+				require.Error(t, err)
+				require.Empty(t, spy.resets, "rejected head mutated storage")
+			} else {
+				require.NoError(t, err)
 			}
-			if tc.wantError && len(spy.resets) != 0 {
-				t.Fatalf("rejected head mutated storage: %v", spy.resets)
-			}
-			if got := spy.chunk("c1").HeadSHA; got != tc.wantHead {
-				t.Fatalf("head=%s want=%s", got, tc.wantHead)
-			}
+			require.Equal(t, tc.wantHead, spy.chunk("c1").HeadSHA)
 		})
 	}
 }

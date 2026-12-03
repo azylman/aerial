@@ -12,6 +12,7 @@ go_library(
         "//services/vanadis/internal/model",
         "@com_github_jackc_pgx_v5//:go_default_library",
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -27,5 +28,7 @@ go_test(
         "//services/vanadis/internal/storetest",
         "@com_github_jackc_pgx_v5//:go_default_library",
         "@com_github_jackc_pgx_v5//pgconn:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

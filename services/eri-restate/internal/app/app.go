@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/server"
+	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -40,6 +40,8 @@ import (
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 	"github.com/azylman/aerial/services/eri/pkg/session"
 )
+
+const errDomain = "eri-restate.app"
 
 // Config holds runtime configuration for the eri-restate worker service.
 type Config struct {
@@ -68,7 +70,7 @@ func LoadConfigFromEnv() (Config, error) {
 
 	dsn, err := pgutil.BuildPostgresDSN(os.Getenv, "aerial")
 	if err != nil {
-		return Config{}, fmt.Errorf("config: %w", err)
+		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}
 	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("POSTGRES_URL"), dsn))
 	pgSocketPath := strings.TrimSpace(strutil.FirstNonEmpty(os.Getenv("POSTGRES_SOCKET_PATH"), pgproxy.DefaultSocketPath))
@@ -447,7 +449,7 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 		if os.IsNotExist(err) {
 			return nil
 		}
-		return fmt.Errorf("stat downloader config %s: %w", downloaderCfgPath, err)
+		return oops.In(errDomain).Wrapf(err, "stat downloader config %s", downloaderCfgPath)
 	}
 	dockerConfigDir = strings.TrimSpace(dockerConfigDir)
 	if dockerConfigDir == "" {
@@ -456,18 +458,18 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 	if _, err := os.Stat(filepath.Join(dockerConfigDir, "config.json")); err == nil {
 		return nil
 	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat docker config: %w", err)
+		return oops.In(errDomain).Wrapf(err, "stat docker config")
 	}
 
 	if err := os.MkdirAll(homeDir, 0o755); err != nil {
-		return fmt.Errorf("create home dir %s: %w", homeDir, err)
+		return oops.In(errDomain).Wrapf(err, "create home dir %s", homeDir)
 	}
 	bazelrcPath := filepath.Join(homeDir, ".bazelrc")
 	line := "common --downloader_config=" + downloaderCfgPath
 
 	existing, err := os.ReadFile(bazelrcPath)
 	if err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("read %s: %w", bazelrcPath, err)
+		return oops.In(errDomain).Wrapf(err, "read %s", bazelrcPath)
 	}
 	for l := range strings.SplitSeq(string(existing), "\n") {
 		if strings.TrimSpace(l) == line {
@@ -481,7 +483,7 @@ func ensureBazelDownloaderConfig(homeDir, dockerConfigDir, downloaderCfgPath str
 	}
 	existing = append(existing, []byte(prefix+line+"\n")...)
 	if err := os.WriteFile(bazelrcPath, existing, 0o644); err != nil {
-		return fmt.Errorf("write %s: %w", bazelrcPath, err)
+		return oops.In(errDomain).Wrapf(err, "write %s", bazelrcPath)
 	}
 	return nil
 }
@@ -528,7 +530,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 		var err error
 		appCfg, err = config.New()
 		if err != nil {
-			return fmt.Errorf("failed to load configuration: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to load configuration")
 		}
 	}
 
@@ -650,7 +652,7 @@ func RunApp(ctx context.Context, cfg Config, opts ...AppOption) error {
 	restateSrv := NewEriRestateServer(workerPool, cfg.AgentName, llmFn)
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
-		return fmt.Errorf("create restate handler: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create restate handler")
 	}
 
 	healthMux := SetupHealthMux(HealthMuxOptions{
@@ -669,7 +671,7 @@ func runServers(ctx context.Context, cfg Config, restateHandler http.Handler, he
 	var lc net.ListenConfig
 	restateLn, err := lc.Listen(ctx, "tcp", ":"+cfg.RestatePort)
 	if err != nil {
-		return fmt.Errorf("listen on restate port %s: %w", cfg.RestatePort, err)
+		return oops.In(errDomain).Wrapf(err, "listen on restate port %s", cfg.RestatePort)
 	}
 	defer func() {
 		if cErr := restateLn.Close(); cErr != nil && !errors.Is(cErr, net.ErrClosed) {
@@ -679,7 +681,7 @@ func runServers(ctx context.Context, cfg Config, restateHandler http.Handler, he
 
 	healthLn, err := lc.Listen(ctx, "tcp", ":"+cfg.HealthPort)
 	if err != nil {
-		return fmt.Errorf("listen on health port %s: %w", cfg.HealthPort, err)
+		return oops.In(errDomain).Wrapf(err, "listen on health port %s", cfg.HealthPort)
 	}
 	defer func() {
 		if cErr := healthLn.Close(); cErr != nil && !errors.Is(cErr, net.ErrClosed) {
@@ -705,7 +707,7 @@ func runServers(ctx context.Context, cfg Config, restateHandler http.Handler, he
 	g.Go(func() error {
 		log.Printf("[eri-restate] Restate worker listening on :%s", cfg.RestatePort)
 		if sErr := restateServer.Serve(restateLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
-			return fmt.Errorf("restate server error: %w", sErr)
+			return oops.In(errDomain).Wrapf(sErr, "restate server error")
 		}
 		return nil
 	})
@@ -717,7 +719,7 @@ func runServers(ctx context.Context, cfg Config, restateHandler http.Handler, he
 	g.Go(func() error {
 		log.Printf("[eri-restate] Health server listening on :%s", cfg.HealthPort)
 		if sErr := healthServer.Serve(healthLn); sErr != nil && !errors.Is(sErr, http.ErrServerClosed) {
-			return fmt.Errorf("health server error: %w", sErr)
+			return oops.In(errDomain).Wrapf(sErr, "health server error")
 		}
 		return nil
 	})

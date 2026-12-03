@@ -11,6 +11,7 @@ go_library(
         "//pkg/pubsub",
         "//services/synapse/internal/model",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -22,5 +23,7 @@ go_test(
         "//pkg/pubsubtest",
         "//services/synapse/internal/model",
         "@com_github_prometheus_client_golang//prometheus/testutil:go_default_library",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

@@ -23,6 +23,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -36,16 +37,16 @@ const (
 
 func (s *Store) UpdateBuildStatus(ctx context.Context, buildID, status string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	cleanID, cleanStatus := strings.TrimSpace(buildID), strings.TrimSpace(status)
 	if cleanID == "" || cleanStatus == "" {
-		return errors.New("build id and status cannot be empty")
+		return oops.In(errDomain).New("build id and status cannot be empty")
 	}
 	cmdTag, err := s.db.Exec(ctx, `UPDATE vanadis_builds SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2;`, cleanStatus, cleanID)
 	switch {
 	case err != nil:
-		return fmt.Errorf("failed to update vanadis build status: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to update vanadis build status")
 	case cmdTag.RowsAffected() == 0:
 		return ErrBuildNotFound
 	default:
@@ -59,30 +60,30 @@ func (s *Store) UpdateBuildStatus(ctx context.Context, buildID, status string) e
 // concurrent widget syncs that each re-posted the card leave exactly one stored.
 func (s *Store) CompareAndSwapBuildStatusMessageID(ctx context.Context, buildID, oldID, newID string) (bool, error) {
 	if s == nil || s.db == nil {
-		return false, errors.New("database connection is nil")
+		return false, oops.In(errDomain).New("database connection is nil")
 	}
 	cleanID, cleanNew := strings.TrimSpace(buildID), strings.TrimSpace(newID)
 	if cleanID == "" || cleanNew == "" {
-		return false, errors.New("build id and new message_id cannot be empty")
+		return false, oops.In(errDomain).New("build id and new message_id cannot be empty")
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE vanadis_builds SET status_message_id = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND COALESCE(status_message_id, '') = $3;`, cleanNew, cleanID, strings.TrimSpace(oldID))
 	if err != nil {
-		return false, fmt.Errorf("failed to compare-and-swap vanadis build status_message_id: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "failed to compare-and-swap vanadis build status_message_id")
 	}
 	return tag.RowsAffected() == 1, nil
 }
 
 func (s *Store) ReserveChunkForLaunch(ctx context.Context, chunkID string) error {
 	if s == nil || s.db == nil {
-		return errors.New("database connection is nil")
+		return oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return errors.New("chunk id cannot be empty")
+		return oops.In(errDomain).New("chunk id cannot be empty")
 	}
 	tag, err := s.db.Exec(ctx, `UPDATE vanadis_chunks SET status = CASE WHEN status IN ('pending', 'queued') THEN 'running' ELSE status END, started_at = CASE WHEN status IN ('pending', 'queued') THEN COALESCE(started_at, CURRENT_TIMESTAMP) ELSE started_at END, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`, chunkID)
 	if err != nil {
-		return fmt.Errorf("reserve chunk for launch %s: %w", chunkID, err)
+		return oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "reserve chunk for launch %s", chunkID)
 	}
 	if tag.RowsAffected() == 0 {
 		return ErrChunkNotFound
@@ -143,16 +144,16 @@ func ActionCompletionAllowed(chunk model.VanadisChunk, buildStatus, dispatchID s
 
 func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID string) (*VanadisAdvancementResult, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return nil, errors.New("chunk id cannot be empty")
+		return nil, oops.In(errDomain).New("chunk id cannot be empty")
 	}
 
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("begin complete action chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "begin complete action chunk tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -166,7 +167,7 @@ func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID str
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrChunkNotFound
 		}
-		return nil, fmt.Errorf("lock action build: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "lock action build")
 	}
 	var cID, bID, cTitle, cStatus, cMode string
 	var chunkIdx, prNumber, stallNudges int
@@ -175,7 +176,7 @@ func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID str
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrChunkNotFound
 		}
-		return nil, fmt.Errorf("lock action chunk %s: %w", chunkID, err)
+		return nil, oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "lock action chunk %s", chunkID)
 	}
 
 	res := &VanadisAdvancementResult{
@@ -200,21 +201,21 @@ func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID str
 	res.CompletionAccepted = actionCompletionAccepted(chunk, b.Status, dispatchID)
 	if !ActionCompletionAllowed(model.VanadisChunk{ID: cID, Mode: cMode, Status: cStatus, PRNumber: prNumber, StallNudges: stallNudges}, b.Status, dispatchID) {
 		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("commit complete action chunk tx: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "commit complete action chunk tx")
 		}
 		return res, nil
 	}
 
 	const completeChunkSQL = `UPDATE vanadis_chunks SET status = 'completed', completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
 	if _, err := tx.Exec(ctx, completeChunkSQL, chunkID); err != nil {
-		return nil, fmt.Errorf("complete action chunk %s: %w", chunkID, err)
+		return nil, oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "complete action chunk %s", chunkID)
 	}
 	res.Advanced = true
 
 	const countRemainingSQL = `SELECT COUNT(*) FROM vanadis_chunks WHERE build_id = $1 AND id != $2 AND status != 'completed';`
 	var remainingCount int
 	if err := tx.QueryRow(ctx, countRemainingSQL, bID, chunkID).Scan(&remainingCount); err != nil {
-		return nil, fmt.Errorf("count remaining chunks for build %s: %w", bID, err)
+		return nil, oops.In(errDomain).With("build_id", bID).Wrapf(err, "count remaining chunks for build %s", bID)
 	}
 
 	if remainingCount == 0 {
@@ -224,7 +225,7 @@ func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID str
 	}
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("commit complete action chunk tx: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "commit complete action chunk tx")
 	}
 	return res, nil
 }
@@ -232,7 +233,7 @@ func (s *Store) CompleteActionChunk(ctx context.Context, chunkID, dispatchID str
 func finishActionBuildIfAllCompleted(ctx context.Context, tx pgx.Tx, buildID string, res *VanadisAdvancementResult) error {
 	const completeBuildSQL = `UPDATE vanadis_builds SET status = 'completed', updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
 	if _, err := tx.Exec(ctx, completeBuildSQL, buildID); err != nil {
-		return fmt.Errorf("complete action build %s: %w", buildID, err)
+		return oops.In(errDomain).With("build_id", buildID).Wrapf(err, "complete action build %s", buildID)
 	}
 	res.BuildCompleted = true
 	res.BuildStatus = statusCompleted
@@ -240,14 +241,14 @@ func finishActionBuildIfAllCompleted(ctx context.Context, tx pgx.Tx, buildID str
 	const selectAllChunksSQL = `SELECT id, chunk_index, mode, COALESCE(repo, ''), title, status, COALESCE(pr_number, 0), COALESCE(started_at, created_at), COALESCE(completed_at, updated_at), updated_at FROM vanadis_chunks WHERE build_id = $1 ORDER BY chunk_index ASC;`
 	rows, err := tx.Query(ctx, selectAllChunksSQL, buildID)
 	if err != nil {
-		return fmt.Errorf("query chunks for completed action build %s: %w", buildID, err)
+		return oops.In(errDomain).With("build_id", buildID).Wrapf(err, "query chunks for completed action build %s", buildID)
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var cs VanadisChunkSummary
 		if err := rows.Scan(&cs.ID, &cs.ChunkIndex, &cs.Mode, &cs.Repo, &cs.Title, &cs.Status, &cs.PRNumber, &cs.StartedAt, &cs.CompletedAt, &cs.UpdatedAt); err != nil {
-			return fmt.Errorf("scan chunk summary for build %s: %w", buildID, err)
+			return oops.In(errDomain).With("build_id", buildID).Wrapf(err, "scan chunk summary for build %s", buildID)
 		}
 		res.Chunks = append(res.Chunks, cs)
 	}
@@ -256,15 +257,15 @@ func finishActionBuildIfAllCompleted(ctx context.Context, tx pgx.Tx, buildID str
 
 func (s *Store) FailChunk(ctx context.Context, chunkID, reason, dispatchID string) (*model.VanadisBuild, *model.VanadisChunk, bool, error) {
 	if s == nil || s.db == nil {
-		return nil, nil, false, errors.New("database connection is nil")
+		return nil, nil, false, oops.In(errDomain).New("database connection is nil")
 	}
 	chunkID = strings.TrimSpace(chunkID)
 	if chunkID == "" {
-		return nil, nil, false, errors.New("chunk id cannot be empty")
+		return nil, nil, false, oops.In(errDomain).New("chunk id cannot be empty")
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("begin fail chunk tx: %w", err)
+		return nil, nil, false, oops.In(errDomain).Wrapf(err, "begin fail chunk tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -290,7 +291,7 @@ func (s *Store) FailChunk(ctx context.Context, chunkID, reason, dispatchID strin
 		return nil, nil, false, ErrChunkNotFound
 	}
 	if err != nil {
-		return nil, nil, false, fmt.Errorf("select chunk %s for fail: %w", chunkID, err)
+		return nil, nil, false, oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "select chunk %s for fail", chunkID)
 	}
 	if startedAt.Valid {
 		c.StartedAt = startedAt.Time
@@ -301,7 +302,7 @@ func (s *Store) FailChunk(ctx context.Context, chunkID, reason, dispatchID strin
 
 	if failureSkipped(c, b.Status, dispatchID) {
 		if err := tx.Commit(ctx); err != nil {
-			return nil, nil, false, fmt.Errorf("commit fail chunk tx: %w", err)
+			return nil, nil, false, oops.In(errDomain).Wrapf(err, "commit fail chunk tx")
 		}
 		return &b, &c, false, nil
 	}
@@ -312,14 +313,14 @@ func (s *Store) FailChunk(ctx context.Context, chunkID, reason, dispatchID strin
 
 	const failChunkSQL = `UPDATE vanadis_chunks SET status = 'failed', banner = $2, completed_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = $1 RETURNING completed_at, updated_at;`
 	if err := tx.QueryRow(ctx, failChunkSQL, chunkID, banner).Scan(&c.CompletedAt, &c.UpdatedAt); err != nil {
-		return nil, nil, false, fmt.Errorf("fail chunk %s: %w", chunkID, err)
+		return nil, nil, false, oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "fail chunk %s", chunkID)
 	}
 
 	// Build status is decided only by reconcile: a failed chunk blocks its
 	// dependents while independent chunks keep running.
 
 	if err := tx.Commit(ctx); err != nil {
-		return nil, nil, false, fmt.Errorf("commit fail chunk tx: %w", err)
+		return nil, nil, false, oops.In(errDomain).Wrapf(err, "commit fail chunk tx")
 	}
 	return &b, &c, true, nil
 }
@@ -356,7 +357,7 @@ func lockFailureParent(ctx context.Context, tx pgx.Tx, chunkID string) (string, 
 		return "", ErrChunkNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("lock failure build: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "lock failure build")
 	}
 	return parentID, nil
 }

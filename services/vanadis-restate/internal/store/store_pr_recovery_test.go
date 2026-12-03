@@ -8,11 +8,10 @@ package store
 
 import (
 	"context"
-	"errors"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -47,9 +46,8 @@ func rcOpenStore(t *testing.T, parent string, chunks []model.VanadisChunk, sabot
 // rcSetStatus moves a stored chunk to status between recovery steps.
 func rcSetStatus(t *testing.T, pool *pgxpool.Pool, id, status string) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), `UPDATE vanadis_chunks SET status = $2 WHERE id = $1`, id, status); err != nil {
-		t.Fatalf("set chunk %s status: %v", id, err)
-	}
+	_, err := pool.Exec(context.Background(), `UPDATE vanadis_chunks SET status = $2 WHERE id = $1`, id, status)
+	require.NoError(t, err, "set chunk %s status", id)
 }
 
 func TestPostgresVanadisStore_RecoverFailedPR(t *testing.T) {
@@ -85,20 +83,20 @@ func TestPostgresVanadisStore_RecoverFailedPR(t *testing.T) {
 				legacyChunk := chunk
 				legacyChunk.HeadSHA = ""
 				legacy := rcOpenStore(t, tc.parent, []model.VanadisChunk{legacyChunk}, rcFailNoWrites)
-				if legacyErr := legacy.recoverFailedPR(rcVerified(!tc.unverified), "c1", tc.head); !errors.Is(legacyErr, ErrPRTransitionSkipped) {
-					t.Fatalf("legacy error=%v", legacyErr)
-				}
+				require.ErrorIs(t, legacy.recoverFailedPR(rcVerified(!tc.unverified), "c1", tc.head), ErrPRTransitionSkipped, "legacy")
 			}
-			if errors.Is(err, ErrPRTransitionSkipped) != tc.skip || (err != nil && !tc.skip) {
-				t.Fatalf("error=%v skip=%v", err, tc.skip)
+			if tc.skip {
+				require.ErrorIs(t, err, ErrPRTransitionSkipped)
+			} else {
+				require.NoError(t, err)
 			}
 			if tc.skip {
 				return
 			}
 			got := loadChunk(t, pool, "c1")
-			if got.Status != "pr_opened" || got.HeadSHA != tc.head || loadBuild(t, pool, "b1").Status != "running" {
-				t.Fatalf("after recovery chunk=%s head=%s", got.Status, got.HeadSHA)
-			}
+			require.Equal(t, "pr_opened", got.Status, "after recovery chunk status")
+			require.Equal(t, tc.head, got.HeadSHA, "after recovery head")
+			require.Equal(t, "running", loadBuild(t, pool, "b1").Status, "after recovery build status")
 		})
 	}
 }
@@ -128,9 +126,9 @@ func TestPostgresVanadisStore_RecoverFailedPRFailures(t *testing.T) {
 				pool.Close()
 			}
 			err := st.recoverFailedPR(rcVerified(true), "c1", "new")
-			if err == nil || errors.Is(err, ErrPRTransitionSkipped) || !strings.Contains(err.Error(), tc.wantErrSub) {
-				t.Fatalf("err=%v want containing %q", err, tc.wantErrSub)
-			}
+			require.Error(t, err)
+			require.NotErrorIs(t, err, ErrPRTransitionSkipped)
+			require.ErrorContains(t, err, tc.wantErrSub)
 		})
 	}
 }
@@ -143,14 +141,13 @@ func TestPostgresVanadisStore_RecoverFailedPRParentWriteRollsBack(t *testing.T) 
 	chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", PRNumber: 12, Status: "failed", HeadSHA: "old"}, {ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", PRNumber: 13, Status: "failed", HeadSHA: "old"}}
 	st, pool := rcOpen(t, "failed", chunks, failStatement("vanadis_builds", "UPDATE"))
 	err := st.recoverFailedPR(rcVerified(true), "c1", "new")
-	if err == nil || !strings.Contains(err.Error(), "sabotaged UPDATE on vanadis_builds") {
-		t.Fatalf("recoverFailedPR err = %v, want parent write failure", err)
-	}
+	require.ErrorContains(t, err, "sabotaged UPDATE on vanadis_builds", "recoverFailedPR, want parent write failure")
 	parent := loadBuild(t, pool, "b1").Status
 	for _, id := range []string{"c1", "c2"} {
-		if c := loadChunk(t, pool, id); parent != "failed" || c.Status != "failed" || c.HeadSHA != "old" {
-			t.Fatalf("after rollback parent=%s %s=%s/%s, want failed and unchanged", parent, id, c.Status, c.HeadSHA)
-		}
+		c := loadChunk(t, pool, id)
+		require.Equal(t, "failed", parent, "after rollback parent")
+		require.Equal(t, "failed", c.Status, "after rollback chunk %s status", id)
+		require.Equal(t, "old", c.HeadSHA, "after rollback chunk %s head", id)
 	}
 }
 
@@ -172,25 +169,21 @@ func TestPostgresVanadisStore_PRRecoveryHeadUpdates(t *testing.T) {
 			t.Parallel()
 			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b1", Mode: "pr", PRNumber: 12, Status: "failed", HeadSHA: "h1", DeployRemediationCount: 2}, {ID: "c2", BuildID: "b1", ChunkIndex: 1, Mode: "pr", PRNumber: 13, Status: "failed", HeadSHA: "h1"}}
 			st, pool := rcOpen(t, "failed", chunks, "")
-			if err := st.recoverFailedPR(rcVerified(true), "c1", "h2"); err != nil {
-				t.Fatal(err)
-			}
-			if got := loadChunk(t, pool, "c1").DeployRemediationCount; got != 2 {
-				t.Fatalf("DeployRemediationCount after recovery = %d, want 2", got)
-			}
+			require.NoError(t, st.recoverFailedPR(rcVerified(true), "c1", "h2"))
+			require.Equal(t, 2, loadChunk(t, pool, "c1").DeployRemediationCount, "DeployRemediationCount after recovery")
 			rcSetStatus(t, pool, "c1", tc.nextStatus)
 			err := st.recoverFailedPR(rcVerified(true), "c1", "h3")
-			if errors.Is(err, ErrPRTransitionSkipped) != tc.skip || (err != nil && !tc.skip) {
-				t.Fatalf("head update: %v", err)
+			if tc.skip {
+				require.ErrorIs(t, err, ErrPRTransitionSkipped, "head update")
+			} else {
+				require.NoError(t, err, "head update")
 			}
 			wantHead := "h3"
 			if tc.skip {
 				wantHead = "h2"
 			}
 			rcAssertRunningHead(t, pool, wantHead)
-			if err := st.recoverFailedPR(rcVerified(true), "c2", "h2"); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, st.recoverFailedPR(rcVerified(true), "c2", "h2"))
 			rcAssertRunningHead(t, pool, wantHead)
 		})
 	}
@@ -199,7 +192,6 @@ func TestPostgresVanadisStore_PRRecoveryHeadUpdates(t *testing.T) {
 // rcAssertRunningHead checks b1 is running and c1 stores wantHead.
 func rcAssertRunningHead(t *testing.T, pool *pgxpool.Pool, wantHead string) {
 	t.Helper()
-	if parent, head := loadBuild(t, pool, "b1").Status, loadChunk(t, pool, "c1").HeadSHA; parent != "running" || head != wantHead {
-		t.Fatalf("parent=%s head=%s, want running/%s", parent, head, wantHead)
-	}
+	require.Equal(t, "running", loadBuild(t, pool, "b1").Status, "parent status")
+	require.Equal(t, wantHead, loadChunk(t, pool, "c1").HeadSHA, "c1 head")
 }

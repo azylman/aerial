@@ -26,13 +26,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -295,6 +295,6 @@ func (e *SessionEriEffector) DeliverEri(ctx context.Context, agent string, key E
 	case prwire.EffectEriDirectMessage:
 		return e.client.MessageAgent(ctx, agent, eff.ChannelID, eff.Content)
 	default:
-		return restate.ToTerminalError(fmt.Errorf("prstate: unknown eri effect kind %q", eff.Kind))
+		return restate.ToTerminalError(oops.In(errDomain).Errorf("prstate: unknown eri effect kind %q", eff.Kind))
 	}
 }

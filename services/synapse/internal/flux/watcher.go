@@ -14,12 +14,16 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/ericlient"
 	"github.com/azylman/aerial/services/synapse/internal/kube"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.flux"
 
 const (
 	watchEventDeleted                  = "DELETED"
@@ -186,7 +190,7 @@ func (k KustomizationSource) List(ctx context.Context, client KubeClient, sink R
 		return "", err
 	}
 	if err := sink.ApplyKustomizationList(ctx, k.Namespace, observations); err != nil {
-		return "", fmt.Errorf("apply kustomization list: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "apply kustomization list")
 	}
 	return resourceVersion, nil
 }
@@ -200,7 +204,7 @@ func (k KustomizationSource) Watch(ctx context.Context, client KubeClient, resou
 func (k KustomizationSource) Apply(ctx context.Context, _ KubeClient, sink RolloutSink, eventType string, object json.RawMessage) error {
 	var obj fluxKustomizationObject
 	if err := json.Unmarshal(object, &obj); err != nil {
-		return fmt.Errorf("decode %s kustomization: %w", eventType, err)
+		return oops.In(errDomain).Wrapf(err, "decode %s kustomization", eventType)
 	}
 	obs := obj.observation(k.Namespace)
 	if eventType == watchEventDeleted {
@@ -245,7 +249,7 @@ func RecheckPendingRollouts(ctx context.Context, client KubeClient, sink Rollout
 		return err
 	}
 	if _, err := (KustomizationSource{Namespace: fluxSystemNamespace}).List(ctx, client, sink); err != nil {
-		return fmt.Errorf("re-evaluate rollouts: %w", err)
+		return oops.In(errDomain).Wrapf(err, "re-evaluate rollouts")
 	}
 	return nil
 }
@@ -342,7 +346,7 @@ func (w *KubeWatcher) consume(ctx context.Context, stream io.Reader) error {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
-			return fmt.Errorf("decode watch event: %w", err)
+			return oops.In(errDomain).Wrapf(err, "decode watch event")
 		}
 		if err := w.applyEvent(ctx, evt); err != nil {
 			return err
@@ -362,7 +366,7 @@ func (w *KubeWatcher) applyEvent(ctx context.Context, evt kubeWatchEvent) error 
 		if err := json.Unmarshal(evt.Object, &status); err == nil && status.Code == http.StatusGone {
 			return kube.ErrWatchExpired
 		}
-		return fmt.Errorf("watch error event: %s", string(evt.Object))
+		return oops.In(errDomain).Errorf("watch error event: %s", string(evt.Object))
 	default:
 		return nil
 	}

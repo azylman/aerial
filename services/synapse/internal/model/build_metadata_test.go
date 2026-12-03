@@ -5,15 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
 func TestParseBuildMetadata(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile("../../testdata/build-metadata-v1.json")
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	fixture := string(raw)
 	// edit applies old/new replacement pairs to the valid manifest fixture.
 	edit := func(pairs ...string) string {
@@ -61,9 +61,8 @@ func TestParseBuildMetadata(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := ParseBuildMetadata([]byte(tc.raw)); (err == nil) != tc.valid {
-				t.Fatalf("ParseBuildMetadata() err = %v, want valid %v", err, tc.valid)
-			}
+			_, err := ParseBuildMetadata([]byte(tc.raw))
+			require.Equal(t, tc.valid, (err == nil), "ParseBuildMetadata()")
 		})
 	}
 }
@@ -84,9 +83,7 @@ func TestIsBuildMetadataCheck(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsBuildMetadataCheck(tc.check); got != tc.want {
-				t.Fatalf("IsBuildMetadataCheck(%q) = %v, want %v", tc.check, got, tc.want)
-			}
+			require.Equal(t, tc.want, IsBuildMetadataCheck(tc.check), "IsBuildMetadataCheck(%q)", tc.check)
 		})
 	}
 }
@@ -108,9 +105,7 @@ func TestValidWorkflowPath(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ValidWorkflowPath(tc.path); got != tc.want {
-				t.Fatalf("ValidWorkflowPath(%q) = %v, want %v", tc.path, got, tc.want)
-			}
+			require.Equal(t, tc.want, ValidWorkflowPath(tc.path), "ValidWorkflowPath(%q)", tc.path)
 		})
 	}
 }
@@ -118,9 +113,7 @@ func TestValidWorkflowPath(t *testing.T) {
 func TestValidBuildMetadataTransport(t *testing.T) {
 	t.Parallel()
 	mManifest := prwire.BuildMetadata{Kind: prwire.BuildMetadataManifest}
-	if !validBuildMetadataTransport(mManifest) {
-		t.Fatal("manifest should pass transport check")
-	}
+	require.True(t, validBuildMetadataTransport(mManifest), "manifest should pass transport check")
 
 	mResultValid := prwire.BuildMetadata{
 		Kind:          prwire.BuildMetadataResult,
@@ -131,45 +124,31 @@ func TestValidBuildMetadataTransport(t *testing.T) {
 		RunAttempt:    1,
 		Pushed:        true,
 	}
-	if !validBuildMetadataTransport(mResultValid) {
-		t.Fatal("valid result should pass transport check")
-	}
+	require.True(t, validBuildMetadataTransport(mResultValid), "valid result should pass transport check")
 
 	mResultBadState := mResultValid
 	mResultBadState.State = "invalid"
-	if validBuildMetadataTransport(mResultBadState) {
-		t.Fatal("result with invalid state should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultBadState), "result with invalid state should fail transport check")
 
 	mResultPushedNotSuccess := mResultValid
 	mResultPushedNotSuccess.State = BuildResultRunning
 	mResultPushedNotSuccess.Pushed = true
-	if validBuildMetadataTransport(mResultPushedNotSuccess) {
-		t.Fatal("result pushed but not success should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultPushedNotSuccess), "result pushed but not success should fail transport check")
 
 	mResultBadAttempt := mResultValid
 	mResultBadAttempt.SourceAttempt = 2
 	mResultBadAttempt.RunAttempt = 1
-	if validBuildMetadataTransport(mResultBadAttempt) {
-		t.Fatal("sourceAttempt > runAttempt should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultBadAttempt), "sourceAttempt > runAttempt should fail transport check")
 
 	mResultBadService := mResultValid
 	mResultBadService.Service = "!"
-	if validBuildMetadataTransport(mResultBadService) {
-		t.Fatal("result with invalid service should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultBadService), "result with invalid service should fail transport check")
 
 	mResultBadImage := mResultValid
 	mResultBadImage.ImageName = "!"
-	if validBuildMetadataTransport(mResultBadImage) {
-		t.Fatal("result with invalid image name should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultBadImage), "result with invalid image name should fail transport check")
 
 	mResultZeroAttempt := mResultValid
 	mResultZeroAttempt.SourceAttempt = 0
-	if validBuildMetadataTransport(mResultZeroAttempt) {
-		t.Fatal("sourceAttempt 0 should fail transport check")
-	}
+	require.False(t, validBuildMetadataTransport(mResultZeroAttempt), "sourceAttempt 0 should fail transport check")
 }

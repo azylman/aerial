@@ -477,8 +477,6 @@ func cfDBNow(t *testing.T, pool *pgxpool.Pool) time.Time {
 		return time.Time{}
 	}
 	var now time.Time
-	if err := pool.QueryRow(context.Background(), `SELECT now()`).Scan(&now); err != nil {
-		t.Fatalf("read database clock: %v", err)
-	}
+	require.NoError(t, pool.QueryRow(context.Background(), `SELECT now()`).Scan(&now), "read database clock")
 	return now
 }

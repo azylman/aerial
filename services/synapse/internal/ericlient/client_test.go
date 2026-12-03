@@ -5,13 +5,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -79,17 +80,14 @@ func retryCount() float64 {
 // eri saw and, for retrying rows, that the retry metric moved.
 func assertDispatch(t *testing.T, tc dispatchCase, err error, hits int32, retriesBefore float64) {
 	t.Helper()
-	if tc.wantErr == "" && err != nil {
-		t.Fatalf("err = %v, want nil", err)
+	if tc.wantErr == "" {
+		require.NoError(t, err)
+	} else {
+		require.ErrorContains(t, err, tc.wantErr)
 	}
-	if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
-		t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
-	}
-	if hits != tc.wantHits {
-		t.Errorf("eri hits = %d, want %d", hits, tc.wantHits)
-	}
-	if tc.wantRetry && retryCount() <= retriesBefore {
-		t.Errorf("retry metric did not move from %v", retriesBefore)
+	assert.Equal(t, tc.wantHits, hits, "eri hits")
+	if tc.wantRetry {
+		assert.Greater(t, retryCount(), retriesBefore, "retry metric did not move from %v", retriesBefore)
 	}
 }
 
@@ -135,9 +133,7 @@ func TestAdvanceBackoffDelay(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := AdvanceBackoffDelay(tc.delay, tc.expBackoff)
-			if got != tc.want {
-				t.Errorf("AdvanceBackoffDelay(%v, %v) = %v, want %v", tc.delay, tc.expBackoff, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "AdvanceBackoffDelay(%v, %v)", tc.delay, tc.expBackoff)
 		})
 	}
 }
@@ -147,18 +143,14 @@ func TestClientMarshalErrors(t *testing.T) {
 	c := NewClient("http://localhost:8080", nil)
 	unmarshalable := make(chan int)
 
-	if err := c.PostBrainWithRetry(context.Background(), "/prompt", "prompt", "status", "100000000000000001", 1, 0, false, unmarshalable); err == nil {
-		t.Errorf("expected marshal error from postBrainWithRetry")
-	}
+	assert.Error(t, c.PostBrainWithRetry(context.Background(), "/prompt", "prompt", "status", "100000000000000001", 1, 0, false, unmarshalable), "expected marshal error from postBrainWithRetry")
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(ts.Close)
 	c2 := NewClient(ts.URL, nil)
-	if err := c2.PostBrainWithRetry(context.Background(), "/discord/message", "direct", "status", dispatchSnowflake, 0, 0, false, map[string]string{"k": "v"}); err != nil {
-		t.Errorf("postBrainWithRetry with nonpositive maxAttempts and delay err = %v", err)
-	}
+	assert.NoError(t, c2.PostBrainWithRetry(context.Background(), "/discord/message", "direct", "status", dispatchSnowflake, 0, 0, false, map[string]string{"k": "v"}), "postBrainWithRetry with nonpositive maxAttempts and delay")
 }
 
 func TestValidateBrainChannel(t *testing.T) {
@@ -179,9 +171,7 @@ func TestValidateBrainChannel(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := ValidateBrainChannel(tc.channelID, tc.endpointPath)
-			if (err != nil) != tc.wantErr {
-				t.Errorf("ValidateBrainChannel(%q, %q) err = %v, wantErr = %v", tc.channelID, tc.endpointPath, err, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantErr, (err != nil), "ValidateBrainChannel(%q, %q) err", tc.channelID, tc.endpointPath)
 		})
 	}
 }
@@ -211,21 +201,13 @@ func TestDispatchDiscordToURL_UsesExplicitURL(t *testing.T) {
 		BotUserID: "bot-1",
 		Message:   &discordgo.Message{ID: "m1", Content: "hi"},
 	}
-	if err := c.DispatchDiscordMessageToURL(ctx, explicitServer.URL, msgReq); err != nil {
-		t.Fatalf("DispatchDiscordMessageToURL err = %v", err)
-	}
+	require.NoError(t, c.DispatchDiscordMessageToURL(ctx, explicitServer.URL, msgReq), "DispatchDiscordMessageToURL")
 
 	interaction := &discordgo.Interaction{ID: "i1", Type: discordgo.InteractionApplicationCommand}
-	if err := c.DispatchDiscordInteractionToURL(ctx, explicitServer.URL, interaction); err != nil {
-		t.Fatalf("DispatchDiscordInteractionToURL err = %v", err)
-	}
+	require.NoError(t, c.DispatchDiscordInteractionToURL(ctx, explicitServer.URL, interaction), "DispatchDiscordInteractionToURL")
 
-	if got := explicitHits.Load(); got != 2 {
-		t.Errorf("explicitServer hits = %d, want 2", got)
-	}
-	if got := fallbackHits.Load(); got != 0 {
-		t.Errorf("fallbackServer hits = %d, want 0", got)
-	}
+	assert.Equal(t, int32(2), explicitHits.Load(), "explicitServer hits")
+	assert.Equal(t, int32(0), fallbackHits.Load(), "fallbackServer hits")
 }
 
 func TestPostDiscordInternalJSONToURL_Errors(t *testing.T) {
@@ -259,9 +241,7 @@ func TestPostDiscordInternalJSONToURL_Errors(t *testing.T) {
 			t.Parallel()
 			c := NewClient(tc.brainURL, nil)
 			err := c.PostDiscordInternalJSONToURL(context.Background(), tc.eriBaseURL, tc.client, 2*time.Second, "/test", "test", "test status", tc.payload)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("err = %v, want substring %q", err, tc.wantErr)
-			}
+			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
 }
