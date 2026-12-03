@@ -16,9 +16,19 @@
   "platformAutomerge": true,
   "automergeType": "pr",
   "automergeStrategy": "squash",
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "evals/**"
+  ],
   "enabledManagers": [
     "gomod",
-    "golang-version",
     "bazel-module",
     "npm",
     "dockerfile",
@@ -74,6 +84,19 @@
       "enabled": false
     },
     {
+      "description": "Bump go directive in go.mod automatically",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepNames": [
+        "go"
+      ],
+      "matchDepTypes": [
+        "golang"
+      ],
+      "rangeStrategy": "bump"
+    },
+    {
       "description": "Run bazel mod tidy after Go module updates",
       "matchManagers": [
         "gomod"
@@ -110,8 +133,7 @@
     {
       "description": "Group non-major Go and toolchain updates",
       "matchManagers": [
-        "gomod",
-        "golang-version"
+        "gomod"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -125,8 +147,7 @@
     {
       "description": "Group major Go and toolchain updates",
       "matchManagers": [
-        "gomod",
-        "golang-version"
+        "gomod"
       ],
       "matchUpdateTypes": [
         "major"
@@ -300,6 +321,19 @@
         "major"
       ],
       "groupName": "kubernetes manifests (major)"
+    },
+    {
+      "description": "Require manual review for images with coupled pins in MODULE.bazel, jobspec.go, or evals",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/restatedev/restate",
+        "ghcr.io/cloudnative-pg/postgresql",
+        "mirror.gcr.io/library/nats",
+        "registry.k8s.io/git-sync/git-sync"
+      ],
+      "automerge": false
     }
   ]
 }
