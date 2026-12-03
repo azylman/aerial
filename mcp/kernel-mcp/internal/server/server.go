@@ -82,7 +82,7 @@ type GetContentArgs struct {
 type ClickArgs struct {
 	Selector string `json:"selector,omitempty" jsonschema:"CSS selector of the element to click (optional when both x and y are provided)."`
 	Text     string `json:"text,omitempty"     jsonschema:"Optional case-insensitive substring to match against element text, value, or aria-label."`
-	Index    *int   `json:"index,omitempty"    jsonschema:"Zero-based index among matching elements (default 0)."`
+	Index    *int   `json:"index,omitempty"    jsonschema:"Zero-based index among all matching elements (including hidden ones); when omitted, prefers the first visible match and falls back to the first match."`
 	X        *int   `json:"x,omitempty"        jsonschema:"Direct viewport X coordinate to click when selector is omitted."`
 	Y        *int   `json:"y,omitempty"        jsonschema:"Direct viewport Y coordinate to click when selector is omitted."`
 }

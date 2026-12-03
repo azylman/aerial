@@ -216,7 +216,7 @@ func BuildSnapshotScript(selector string, maxResults int) string {
 })()`, selJSON, maxResults)
 }
 
-// ClickResult is the evaluated structure returned by BuildClickScript and BuildClickTargetScript.
+// ClickResult is the evaluated structure returned by BuildClickTargetScript.
 type ClickResult struct {
 	Found   bool   `json:"found"`
 	Tag     string `json:"tag"`
@@ -226,11 +226,6 @@ type ClickResult struct {
 	Y       int    `json:"y"`
 	Width   int    `json:"width"`
 	Height  int    `json:"height"`
-}
-
-// BuildClickScript builds a JS expression to scroll the first visible matching selector into view and return geometry.
-func BuildClickScript(selector string) string {
-	return BuildClickTargetScript(selector, "", -1)
 }
 
 // BuildClickTargetScript builds a JS expression selecting by CSS selector,
