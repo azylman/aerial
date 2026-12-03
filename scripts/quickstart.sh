@@ -58,6 +58,9 @@ else echo "ERROR: Unexpected HTTP status ${repo_status:-failed} checking https:/
 if ! command -v k3s >/dev/null 2>&1; then
   echo "k3s not found. Installing single-node k3s..."; mkdir -p "$(dirname "$KUBECONFIG")"
   curl -sfL "https://get.k3s.io" | sh -s - --disable traefik --write-kubeconfig "$KUBECONFIG" --write-kubeconfig-mode 600
+  if [ "$(id -u)" -ne 0 ] && [ -e "$KUBECONFIG" ] && command -v sudo >/dev/null 2>&1; then
+    sudo chown "$(id -u):$(id -g)" "$KUBECONFIG"
+  fi
   echo "Waiting for k3s API server readiness..."; k3s_ready=0
   for ((i=1; i<=30; i++)); do kubectl get namespace default >/dev/null 2>&1 && { k3s_ready=1; break; }; sleep 1; done
   [ "$k3s_ready" -eq 1 ] || { echo "ERROR: Timed out waiting for k3s API server to become ready" >&2; exit 1; }
