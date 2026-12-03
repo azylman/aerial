@@ -150,7 +150,7 @@ func (e *Executor) HasActiveOrRecoveredChecks(ctx context.Context, repo, headSHA
 }
 
 func isTrustedPRAuthor(login, association, owner string) bool {
-	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && strings.EqualFold(cleanLogin, owner) {
+	if cleanLogin := strings.TrimSpace(login); cleanLogin != "" && (strings.EqualFold(cleanLogin, owner) || strings.EqualFold(cleanLogin, "aerial-synapse[bot]")) {
 		return true
 	}
 	switch strings.ToUpper(strings.TrimSpace(association)) {
