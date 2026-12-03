@@ -3,15 +3,18 @@ package images_test
 import (
 	"archive/tar"
 	"bytes"
-	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/samber/oops"
+	"github.com/stretchr/testify/require"
 )
+
+const errDomain = "images.images"
 
 func findRunfile(relPath string) (string, error) {
 	if srcdir := os.Getenv("TEST_SRCDIR"); srcdir != "" {
@@ -34,7 +37,7 @@ func findRunfile(relPath string) (string, error) {
 			return c, nil
 		}
 	}
-	return "", fmt.Errorf("runfile %q not found", relPath)
+	return "", oops.In(errDomain).Errorf("runfile %q not found", relPath)
 }
 
 func TestTarLayers(t *testing.T) {
@@ -105,13 +108,9 @@ func TestTarLayers(t *testing.T) {
 			t.Parallel()
 
 			tarPath, err := findRunfile(tc.tarRelPath)
-			if err != nil {
-				t.Fatalf("resolve %s: %v", tc.tarRelPath, err)
-			}
+			require.NoError(t, err, "resolve %s", tc.tarRelPath)
 			tarFile, err := os.Open(tarPath)
-			if err != nil {
-				t.Fatalf("open %s: %v", tc.tarRelPath, err)
-			}
+			require.NoError(t, err, "open %s", tc.tarRelPath)
 			defer tarFile.Close()
 
 			tr := tar.NewReader(tarFile)
@@ -121,16 +120,12 @@ func TestTarLayers(t *testing.T) {
 				if err == io.EOF {
 					break
 				}
-				if err != nil {
-					t.Fatalf("read tar entry: %v", err)
-				}
+				require.NoError(t, err, "read tar entry")
 				tarEntries[strings.TrimLeft(hdr.Name, "./")] = true
 			}
 
 			for _, required := range tc.requiredEntries {
-				if !tarEntries[required] {
-					t.Fatalf("expected %s to package %q, got entries: %v", tc.tarRelPath, required, tarEntries)
-				}
+				require.Contains(t, tarEntries, required, "expected %s to package %q", tc.tarRelPath, required)
 			}
 		})
 	}
@@ -140,31 +135,21 @@ func TestProdCoverBinaryFlush(t *testing.T) {
 	t.Parallel()
 
 	sampleBin, err := findRunfile("images/cmd/testsample/testsample_/testsample")
-	if err != nil {
-		t.Fatalf("resolve sample binary: %v", err)
-	}
+	require.NoError(t, err, "resolve sample binary")
 	covdataBin, err := findRunfile("images/covdata")
-	if err != nil {
-		t.Fatalf("resolve covdata binary: %v", err)
-	}
+	require.NoError(t, err, "resolve covdata binary")
 	goWrapperBin, err := findRunfile("images/go_wrapper_bin/go")
-	if err != nil {
-		t.Fatalf("resolve go wrapper binary: %v", err)
-	}
+	require.NoError(t, err, "resolve go wrapper binary")
 
 	flushDir := t.TempDir()
 
 	cmd := exec.Command(sampleBin)
 	cmd.Env = append(os.Environ(), "FLUSH_DIR="+flushDir)
 	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("run sample binary: %v\noutput: %s", err, string(output))
-	}
+	require.NoError(t, err, "run sample binary\noutput: %s", string(output))
 
 	entries, err := os.ReadDir(flushDir)
-	if err != nil {
-		t.Fatalf("read flush dir: %v", err)
-	}
+	require.NoError(t, err, "read flush dir")
 
 	var hasMeta, hasCounters bool
 	for _, entry := range entries {
@@ -177,25 +162,17 @@ func TestProdCoverBinaryFlush(t *testing.T) {
 		}
 	}
 
-	if !hasMeta {
-		t.Fatalf("expected covmeta.* file in %s, got entries: %v", flushDir, entries)
-	}
-	if !hasCounters {
-		t.Fatalf("expected covcounters.* file in %s, got entries: %v", flushDir, entries)
-	}
+	require.True(t, hasMeta, "expected covmeta.* file in %s, got entries: %v", flushDir, entries)
+	require.True(t, hasCounters, "expected covcounters.* file in %s, got entries: %v", flushDir, entries)
 
 	covCmd := exec.Command(goWrapperBin, "tool", "covdata", "func", "-i="+flushDir)
 	covCmd.Env = append(os.Environ(), "COVDATA_BIN="+covdataBin)
 	var covOut, covErr bytes.Buffer
 	covCmd.Stdout = &covOut
 	covCmd.Stderr = &covErr
-	if runErr := covCmd.Run(); runErr != nil {
-		t.Fatalf("run go tool covdata func via wrapper: %v\nstderr: %s", runErr, covErr.String())
-	}
+	runErr := covCmd.Run()
+	require.NoError(t, runErr, "run go tool covdata func via wrapper\nstderr: %s", covErr.String())
 
 	report := covOut.String()
-	matched, err := regexp.MatchString(`Add\s+100\.0%`, report)
-	if err != nil || !matched {
-		t.Fatalf("expected coverage report to show Add function at 100.0%% coverage, got:\n%s", report)
-	}
+	require.Regexp(t, `Add\s+100\.0%`, report, "expected coverage report to show Add function at 100.0%% coverage")
 }

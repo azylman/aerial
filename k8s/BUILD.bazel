@@ -15,4 +15,5 @@ go_test(
         "@kubectl_linux_amd64//file",
     ],
     env = {"KUBECTL_BIN": "$(rootpath @kubectl_linux_amd64//file)"},  # keep
+    deps = ["@com_github_stretchr_testify//require"],
 )
