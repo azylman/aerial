@@ -17,6 +17,7 @@ go_library(
         "//services/eri/pkg/config",
         "@com_github_google_uuid//:go_default_library",
         "@com_github_itchyny_gojq//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -36,6 +37,8 @@ go_test(
     embed = [":env"],
     deps = [
         "//services/eri/pkg/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

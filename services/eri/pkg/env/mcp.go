@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -301,7 +303,7 @@ func (p *Provisioner) EnsureTargetClaudeMcpConfig(claudeDir string, rawConfig js
 		return nil
 	}
 	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create claude directory %s: %w", claudeDir, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create claude directory %s", claudeDir)
 	}
 	claudeConfig := p.mcpProxy.withDaemonHeader(ConvertMCPConfigForClaude(rawConfig))
 	targetPath := filepath.Join(claudeDir, "mcp_config.json")
@@ -539,7 +541,7 @@ func (p *Provisioner) writeTargetConfigFile(targetDir, fileName string, rawConfi
 		return nil
 	}
 	if err := os.MkdirAll(targetDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create directory %s: %w", targetDir, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create directory %s", targetDir)
 	}
 	var proxyBase string
 	if p.mcpProxy != nil {
@@ -563,7 +565,7 @@ func (p *Provisioner) EnsureTargetCodexConfigTOML(codexDir string, rawConfig jso
 		return nil
 	}
 	if err := os.MkdirAll(codexDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create codex directory %s: %w", codexDir, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create codex directory %s", codexDir)
 	}
 	var target string
 	base := filepath.Base(filepath.Dir(codexDir))
@@ -709,16 +711,16 @@ func (p *Provisioner) SyncMCP(ctx context.Context, cfg *config.Config) error {
 
 	if p.homeDir != "" {
 		if err := p.EnsureTargetMcpConfig(filepath.Join(p.homeDir, ".gemini"), discordConfig); err != nil {
-			return fmt.Errorf("failed to sync primary mcp config: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to sync primary mcp config")
 		}
 		if err := p.EnsureTargetClaudeMcpConfig(filepath.Join(p.homeDir, ".claude"), discordConfig); err != nil {
-			return fmt.Errorf("failed to sync primary claude mcp config: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to sync primary claude mcp config")
 		}
 		if err := p.EnsureTargetCodexConfigTOML(filepath.Join(p.homeDir, ".codex"), discordConfig); err != nil {
-			return fmt.Errorf("failed to sync primary codex config: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to sync primary codex config")
 		}
 		if err := p.EnsureTargetMuseSettingsJSON(filepath.Join(p.homeDir, ".config", "muse"), discordConfig); err != nil {
-			return fmt.Errorf("failed to sync primary muse config: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to sync primary muse config")
 		}
 	}
 
@@ -731,19 +733,19 @@ func (p *Provisioner) SyncMCP(ctx context.Context, cfg *config.Config) error {
 		for _, target := range allRuntimeTargets {
 			geminiDir := filepath.Join(p.runtimeHomeDir(target), ".gemini")
 			if err := p.EnsureTargetMcpConfig(geminiDir, configs[target]); err != nil {
-				return fmt.Errorf("failed to sync %s runtime mcp config: %w", target, err)
+				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime mcp config", target)
 			}
 			claudeDir := filepath.Join(p.runtimeHomeDir(target), ".claude")
 			if err := p.EnsureTargetClaudeMcpConfig(claudeDir, configs[target]); err != nil {
-				return fmt.Errorf("failed to sync %s runtime claude mcp config: %w", target, err)
+				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime claude mcp config", target)
 			}
 			codexDir := filepath.Join(p.runtimeHomeDir(target), ".codex")
 			if err := p.EnsureTargetCodexConfigTOML(codexDir, configs[target]); err != nil {
-				return fmt.Errorf("failed to sync %s runtime codex config: %w", target, err)
+				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime codex config", target)
 			}
 			museDir := filepath.Join(p.runtimeHomeDir(target), ".config", "muse")
 			if err := p.EnsureTargetMuseSettingsJSON(museDir, configs[target]); err != nil {
-				return fmt.Errorf("failed to sync %s runtime muse config: %w", target, err)
+				return oops.In(errDomain).Wrapf(err, "failed to sync %s runtime muse config", target)
 			}
 		}
 	}
@@ -766,7 +768,7 @@ func (p *Provisioner) EnsureTargetMcpConfig(targetGeminiDir string, rawConfig js
 
 	configDir := filepath.Join(targetGeminiDir, "config")
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		return fmt.Errorf("failed to create config directory %s: %w", configDir, err)
+		return oops.In(errDomain).Wrapf(err, "failed to create config directory %s", configDir)
 	}
 	targetPath := filepath.Join(configDir, "mcp_config.json")
 
@@ -793,7 +795,7 @@ func (p *Provisioner) EnsureTargetMcpConfig(targetGeminiDir string, rawConfig js
 
 	if err := p.writeAtomic(targetPath, string(configContent)); err != nil {
 		log.Printf("Failed to write %s: %v", targetPath, err)
-		return fmt.Errorf("failed to write mcp config: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to write mcp config")
 	}
 	log.Printf("Configured %d MCP server(s) in %s: %v", len(serverList), targetPath, serverList)
 	return nil

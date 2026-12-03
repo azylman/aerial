@@ -9,6 +9,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
 
@@ -28,16 +31,12 @@ func TestResolveDir(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			tmpDir := t.TempDir()
-			if err := os.Mkdir(filepath.Join(tmpDir, "cand"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, os.Mkdir(filepath.Join(tmpDir, "cand"), 0o755))
 			var candidates []string
 			for _, c := range tc.candidates {
 				candidates = append(candidates, filepath.Join(tmpDir, c))
 			}
-			if got := resolveDir(filepath.Join(tmpDir, tc.configured), candidates); got != filepath.Join(tmpDir, tc.want) {
-				t.Errorf("resolveDir() = %q, want %q", got, filepath.Join(tmpDir, tc.want))
-			}
+			assert.Equal(t, filepath.Join(tmpDir, tc.want), resolveDir(filepath.Join(tmpDir, tc.configured), candidates), "resolveDir()")
 		})
 	}
 }
@@ -76,12 +75,8 @@ func TestDiscoverRuleFiles(t *testing.T) {
 				dir = ""
 			}
 			files, err := discoverRuleFiles(dir, tc.subfolder, "00_")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("discoverRuleFiles() error = %v, wantErr %v", err, tc.wantErr)
-			}
-			if len(files) != tc.wantFiles {
-				t.Errorf("discoverRuleFiles() returned %d files, want %d", len(files), tc.wantFiles)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "discoverRuleFiles() error = %v", err)
+			assert.Len(t, files, tc.wantFiles, "discoverRuleFiles()")
 		})
 	}
 }
@@ -111,10 +106,8 @@ func assertPrefixOrder(t *testing.T, wantPrefixOrder []string, rules []ruleSourc
 			orderIdx++
 		}
 	}
-	if orderIdx != len(wantPrefixOrder) {
-		t.Errorf("prefix order check failed: matched %d of %d expected prefixes (%v), got prefixes %v",
-			orderIdx, len(wantPrefixOrder), wantPrefixOrder, actualPrefixes)
-	}
+	assert.Equal(t, len(wantPrefixOrder), orderIdx, "prefix order check failed: expected prefixes (%v), got prefixes %v",
+		wantPrefixOrder, actualPrefixes)
 }
 
 func assertCompileDiscoveryOutput(t *testing.T, tc compileRulesCase, rules []ruleSourceFile) {
@@ -128,16 +121,12 @@ func assertCompileDiscoveryOutput(t *testing.T, tc compileRulesCase, rules []rul
 		if strings.Contains(r.filename, "persona") {
 			hasPersona = true
 		}
-		if tc.wantExcludedPrefix != "" && strings.HasPrefix(r.prefix+r.filename, tc.wantExcludedPrefix) {
-			t.Errorf("found excluded prefix %s in compiled rule file %s", tc.wantExcludedPrefix, r.prefix+r.filename)
+		if tc.wantExcludedPrefix != "" {
+			assert.False(t, strings.HasPrefix(r.prefix+r.filename, tc.wantExcludedPrefix), "found excluded prefix %s in compiled rule file %s", tc.wantExcludedPrefix, r.prefix+r.filename)
 		}
 	}
-	if hasPrompt != tc.wantPromptMD {
-		t.Errorf("prompt rule existence=%v, want=%v", hasPrompt, tc.wantPromptMD)
-	}
-	if hasPersona != tc.wantPersona {
-		t.Errorf("target %s persona existence=%v, want=%v", tc.target, hasPersona, tc.wantPersona)
-	}
+	assert.Equal(t, tc.wantPromptMD, hasPrompt, "prompt rule existence")
+	assert.Equal(t, tc.wantPersona, hasPersona, "target %s persona existence", tc.target)
 	if len(tc.wantPrefixOrder) > 0 {
 		assertPrefixOrder(t, tc.wantPrefixOrder, rules)
 	}
@@ -168,9 +157,7 @@ func runCompileRulesCase(t *testing.T, tc compileRulesCase) {
 		rules, err = p.compileTargetRules(tc.target, tc.prompt)
 	}
 
-	if err != nil {
-		t.Fatalf("compileTargetRules() error = %v", err)
-	}
+	require.NoError(t, err, "compileTargetRules()")
 	assertCompileDiscoveryOutput(t, tc, rules)
 }
 
@@ -282,9 +269,7 @@ func runCompileRulesFaultCase(t *testing.T, tc compileRulesFaultCase) {
 		_, err = p.compileTargetRules(tc.target, "")
 	}
 
-	if err == nil {
-		t.Fatalf("compileTargetRules() error = nil, wantErr true")
-	}
+	require.Error(t, err, "compileTargetRules() error = nil, wantErr true")
 }
 
 func TestCompileAndDiscoverRules_DiscoveryFaults(t *testing.T) {
@@ -431,21 +416,17 @@ func runAtomicSwapRulesCase(t *testing.T, tc atomicSwapRulesCase) {
 
 	p := newDisabledProvisioner(t, "", "")
 	err := p.atomicSwapRulesDir(rules, targetDir)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("atomicSwapRulesDir() error = %v, wantErr %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "atomicSwapRulesDir() error = %v", err)
 
 	if tc.stagingMoveFail && !tc.restoreFail {
 		data, rErr := os.ReadFile(origFile)
-		if rErr != nil || string(data) != "active rule" {
-			t.Fatalf("backup was not restored after failed swap: %v, data=%q", rErr, string(data))
-		}
+		require.NoError(t, rErr, "backup was not restored after failed swap")
+		require.Equal(t, "active rule", string(data), "backup was not restored after failed swap")
 	} else if !tc.wantErr {
 		newFile := filepath.Join(targetDir, "00_new.md")
 		data, rErr := os.ReadFile(newFile)
-		if rErr != nil || string(data) != "new rule" {
-			t.Fatalf("target rules dir does not contain new file: %v", rErr)
-		}
+		require.NoError(t, rErr, "target rules dir does not contain new file")
+		require.Equal(t, "new rule", string(data), "target rules dir does not contain new file")
 	}
 }
 
@@ -481,32 +462,28 @@ type syncRulesProvisionCase struct {
 func assertNonEmptyWithoutFrontmatter(t *testing.T, path, label string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil || len(data) == 0 {
-		t.Fatalf("expected %s in %s: %v", label, path, err)
-	}
-	if strings.Contains(string(data), "---") {
-		t.Errorf("%s should not contain YAML frontmatter: %s", label, string(data))
-	}
+	require.NoError(t, err, "expected %s in %s", label, path)
+	require.NotEmpty(t, data, "expected %s in %s", label, path)
+	assert.NotContains(t, string(data), "---", "%s should not contain YAML frontmatter", label)
 }
 
 func assertFileNotExist(t *testing.T, path, label string) {
 	t.Helper()
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Errorf("expected no %s in %s, got err=%v", label, path, err)
-	}
+	_, err := os.Stat(path)
+	assert.True(t, os.IsNotExist(err), "expected no %s in %s, got err=%v", label, path, err)
 }
 
 func assertTargetDirectoryOrSymlink(t *testing.T, path, label string, isEphemeral bool) {
 	t.Helper()
 	fi, err := os.Lstat(path)
 	if isEphemeral {
-		if err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
-			t.Errorf("expected isolated %s dir: %v", label, err)
+		if assert.NoError(t, err, "expected isolated %s dir", label) {
+			assert.True(t, fi.IsDir() && fi.Mode()&os.ModeSymlink == 0, "expected isolated %s dir", label)
 		}
 		return
 	}
-	if err != nil || fi.Mode()&os.ModeSymlink == 0 {
-		t.Errorf("expected %s symlink: %v", label, err)
+	if assert.NoError(t, err, "expected %s symlink", label) {
+		assert.NotZero(t, fi.Mode()&os.ModeSymlink, "expected %s symlink", label)
 	}
 }
 
@@ -533,26 +510,17 @@ func assertPrimaryRulesMD(t *testing.T, p *Provisioner, wantPrimaryMD, checkIsol
 func assertPrimaryRulesIsolation(t *testing.T, claudeMD, codexMD, museMD string) {
 	t.Helper()
 	cData, err := os.ReadFile(claudeMD)
-	if err != nil {
-		t.Fatalf("ReadFile(claudeMD): %v", err)
-	}
-	if !strings.Contains(string(cData), "Claude Discord Content") || strings.Contains(string(cData), "Codex Discord Content") {
-		t.Errorf("primary CLAUDE.md isolation failure: %s", string(cData))
-	}
+	require.NoError(t, err, "ReadFile(claudeMD)")
+	assert.Contains(t, string(cData), "Claude Discord Content", "primary CLAUDE.md isolation failure")
+	assert.NotContains(t, string(cData), "Codex Discord Content", "primary CLAUDE.md isolation failure")
 	codexData, err := os.ReadFile(codexMD)
-	if err != nil {
-		t.Fatalf("ReadFile(codexMD): %v", err)
-	}
-	if !strings.Contains(string(codexData), "Codex Discord Content") || strings.Contains(string(codexData), "Claude Discord Content") {
-		t.Errorf("primary AGENTS.md isolation failure: %s", string(codexData))
-	}
+	require.NoError(t, err, "ReadFile(codexMD)")
+	assert.Contains(t, string(codexData), "Codex Discord Content", "primary AGENTS.md isolation failure")
+	assert.NotContains(t, string(codexData), "Claude Discord Content", "primary AGENTS.md isolation failure")
 	museData, err := os.ReadFile(museMD)
-	if err != nil {
-		t.Fatalf("ReadFile(museMD): %v", err)
-	}
-	if !strings.Contains(string(museData), "Muse Discord Content") || strings.Contains(string(museData), "Claude Discord Content") {
-		t.Errorf("primary muse AGENTS.md isolation failure: %s", string(museData))
-	}
+	require.NoError(t, err, "ReadFile(museMD)")
+	assert.Contains(t, string(museData), "Muse Discord Content", "primary muse AGENTS.md isolation failure")
+	assert.NotContains(t, string(museData), "Claude Discord Content", "primary muse AGENTS.md isolation failure")
 }
 
 func assertRuntimeRulesMD(t *testing.T, p *Provisioner) {
@@ -565,9 +533,8 @@ func assertRuntimeRulesMD(t *testing.T, p *Provisioner) {
 			filepath.Join(".codex", "AGENTS.md"),
 			filepath.Join(".config", "muse", "AGENTS.md"),
 		} {
-			if _, err := os.Stat(filepath.Join(rtHome, mdRel)); err != nil {
-				t.Errorf("expected %s in %s runtime: %v", mdRel, target, err)
-			}
+			_, err := os.Stat(filepath.Join(rtHome, mdRel))
+			assert.NoError(t, err, "expected %s in %s runtime", mdRel, target)
 		}
 		assertTargetDirectoryOrSymlink(t, filepath.Join(rtHome, ".claude", "projects"), "claude projects", isEphemeral)
 		assertTargetDirectoryOrSymlink(t, filepath.Join(rtHome, ".codex", "sessions"), "codex sessions", isEphemeral)
@@ -586,13 +553,10 @@ func assertRuntimeRulesMD(t *testing.T, p *Provisioner) {
 				{filepath.Join(rtHome, ".gemini", "antigravity-cli", "conversations"), filepath.Join(voiceData, ".gemini", "antigravity-cli", "conversations")},
 			} {
 				dst, err := os.Readlink(check.linkPath)
-				if err != nil {
-					t.Errorf("expected %s to be symlink: %v", check.linkPath, err)
+				if !assert.NoError(t, err, "expected %s to be symlink", check.linkPath) {
 					continue
 				}
-				if filepath.Clean(dst) != filepath.Clean(check.wantDst) {
-					t.Errorf("symlink %s points to %s; want %s", check.linkPath, dst, check.wantDst)
-				}
+				assert.Equal(t, filepath.Clean(check.wantDst), filepath.Clean(dst), "symlink %s target", check.linkPath)
 			}
 		}
 	}
@@ -602,79 +566,50 @@ func assertDiscordGeminiIsolation(t *testing.T, p *Provisioner) {
 	t.Helper()
 	discordGeminiRules := filepath.Join(p.runtimeHomeDir(TargetDiscord), ".gemini", "rules")
 	entries, err := os.ReadDir(discordGeminiRules)
-	if err != nil {
-		t.Fatalf("failed to read discord .gemini/rules: %v", err)
-	}
+	require.NoError(t, err, "failed to read discord .gemini/rules")
 	hasAgy := false
 	for _, e := range entries {
 		if strings.Contains(e.Name(), "25_aerial_discord_agy_") || strings.Contains(e.Name(), "35_user_discord_agy_") {
 			hasAgy = true
 		}
-		if strings.Contains(e.Name(), "claude") || strings.Contains(e.Name(), "codex") || strings.Contains(e.Name(), "muse") {
-			t.Errorf("discord .gemini/rules leaked non-agy engine file: %s", e.Name())
-		}
+		assert.False(t, strings.Contains(e.Name(), "claude") || strings.Contains(e.Name(), "codex") || strings.Contains(e.Name(), "muse"), "discord .gemini/rules leaked non-agy engine file: %s", e.Name())
 	}
-	if !hasAgy {
-		t.Errorf("discord .gemini/rules missing agy engine rules")
-	}
+	assert.True(t, hasAgy, "discord .gemini/rules missing agy engine rules")
 }
 
 func assertDiscordEngineMDIsolation(t *testing.T, p *Provisioner) {
 	t.Helper()
 	discordClaudeMD, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(TargetDiscord), ".claude", "CLAUDE.md"))
-	if err != nil {
-		t.Fatalf("ReadFile(discordClaudeMD): %v", err)
-	}
-	if !strings.Contains(string(discordClaudeMD), "Claude Discord Content") {
-		t.Errorf("discord .claude/CLAUDE.md missing Claude content: %s", string(discordClaudeMD))
-	}
-	if strings.Contains(string(discordClaudeMD), "Codex Discord Content") || strings.Contains(string(discordClaudeMD), "Muse Discord Content") {
-		t.Errorf("discord .claude/CLAUDE.md leaked codex/muse content: %s", string(discordClaudeMD))
-	}
+	require.NoError(t, err, "ReadFile(discordClaudeMD)")
+	assert.Contains(t, string(discordClaudeMD), "Claude Discord Content", "discord .claude/CLAUDE.md missing Claude content")
+	assert.NotContains(t, string(discordClaudeMD), "Codex Discord Content", "discord .claude/CLAUDE.md leaked codex/muse content")
+	assert.NotContains(t, string(discordClaudeMD), "Muse Discord Content", "discord .claude/CLAUDE.md leaked codex/muse content")
 
 	discordCodexMD, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(TargetDiscord), ".codex", "AGENTS.md"))
-	if err != nil {
-		t.Fatalf("ReadFile(discordCodexMD): %v", err)
-	}
-	if !strings.Contains(string(discordCodexMD), "Codex Discord Content") {
-		t.Errorf("discord .codex/AGENTS.md missing Codex content: %s", string(discordCodexMD))
-	}
-	if strings.Contains(string(discordCodexMD), "Claude Discord Content") || strings.Contains(string(discordCodexMD), "Muse Discord Content") {
-		t.Errorf("discord .codex/AGENTS.md leaked claude/muse content: %s", string(discordCodexMD))
-	}
+	require.NoError(t, err, "ReadFile(discordCodexMD)")
+	assert.Contains(t, string(discordCodexMD), "Codex Discord Content", "discord .codex/AGENTS.md missing Codex content")
+	assert.NotContains(t, string(discordCodexMD), "Claude Discord Content", "discord .codex/AGENTS.md leaked claude/muse content")
+	assert.NotContains(t, string(discordCodexMD), "Muse Discord Content", "discord .codex/AGENTS.md leaked claude/muse content")
 
 	discordMuseMD, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(TargetDiscord), ".config", "muse", "AGENTS.md"))
-	if err != nil {
-		t.Fatalf("ReadFile(discordMuseMD): %v", err)
-	}
-	if !strings.Contains(string(discordMuseMD), "Muse Discord Content") {
-		t.Errorf("discord muse AGENTS.md missing Muse content: %s", string(discordMuseMD))
-	}
-	if strings.Contains(string(discordMuseMD), "Claude Discord Content") || strings.Contains(string(discordMuseMD), "Codex Discord Content") {
-		t.Errorf("discord muse AGENTS.md leaked claude/codex content: %s", string(discordMuseMD))
-	}
+	require.NoError(t, err, "ReadFile(discordMuseMD)")
+	assert.Contains(t, string(discordMuseMD), "Muse Discord Content", "discord muse AGENTS.md missing Muse content")
+	assert.NotContains(t, string(discordMuseMD), "Claude Discord Content", "discord muse AGENTS.md leaked claude/codex content")
+	assert.NotContains(t, string(discordMuseMD), "Codex Discord Content", "discord muse AGENTS.md leaked claude/codex content")
 }
 
 func assertVoiceAndEphemeralIsolation(t *testing.T, p *Provisioner) {
 	t.Helper()
 	voiceClaudeMD, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(TargetVoice), ".claude", "CLAUDE.md"))
-	if err != nil {
-		t.Fatalf("ReadFile(voiceClaudeMD): %v", err)
-	}
-	if strings.Contains(string(voiceClaudeMD), "Claude Discord Content") || strings.Contains(string(voiceClaudeMD), "Discord content") {
-		t.Errorf("voice runtime leaked discord content: %s", string(voiceClaudeMD))
-	}
-	if !strings.Contains(string(voiceClaudeMD), "Voice content") {
-		t.Errorf("voice runtime missing voice content: %s", string(voiceClaudeMD))
-	}
+	require.NoError(t, err, "ReadFile(voiceClaudeMD)")
+	assert.NotContains(t, string(voiceClaudeMD), "Claude Discord Content", "voice runtime leaked discord content")
+	assert.NotContains(t, string(voiceClaudeMD), "Discord content", "voice runtime leaked discord content")
+	assert.Contains(t, string(voiceClaudeMD), "Voice content", "voice runtime missing voice content")
 
 	ephClaudeMD, err := os.ReadFile(filepath.Join(p.runtimeHomeDir(TargetEphemeral), ".claude", "CLAUDE.md"))
-	if err != nil {
-		t.Fatalf("ReadFile(ephClaudeMD): %v", err)
-	}
-	if strings.Contains(string(ephClaudeMD), "Claude Discord Content") || strings.Contains(string(ephClaudeMD), "Discord content") {
-		t.Errorf("ephemeral runtime leaked discord content: %s", string(ephClaudeMD))
-	}
+	require.NoError(t, err, "ReadFile(ephClaudeMD)")
+	assert.NotContains(t, string(ephClaudeMD), "Claude Discord Content", "ephemeral runtime leaked discord content")
+	assert.NotContains(t, string(ephClaudeMD), "Discord content", "ephemeral runtime leaked discord content")
 }
 
 func assertRuleEngineIsolation(t *testing.T, p *Provisioner) {
@@ -688,9 +623,8 @@ func assertSyncRulesProvisionOutput(t *testing.T, tc syncRulesProvisionCase, p *
 	t.Helper()
 	rulesDir := filepath.Join(p.homeDir, ".gemini", "rules")
 	entries, rErr := os.ReadDir(rulesDir)
-	if rErr != nil || len(entries) == 0 {
-		t.Fatalf("expected rules in %s: %v", rulesDir, rErr)
-	}
+	require.NoError(t, rErr, "expected rules in %s", rulesDir)
+	require.NotEmpty(t, entries, "expected rules in %s", rulesDir)
 	assertPrimaryRulesMD(t, p, tc.wantPrimaryMD, tc.checkIsolation)
 	if !tc.noDataDir {
 		assertRuntimeRulesMD(t, p)
@@ -704,9 +638,7 @@ func runSyncRulesProvisionCase(t *testing.T, tc syncRulesProvisionCase) {
 	t.Helper()
 	if tc.emptyHome {
 		p := newDisabledProvisioner(t, "", "")
-		if err := p.SyncRules(""); err != nil {
-			t.Fatalf("expected nil error on empty home: %v", err)
-		}
+		require.NoError(t, p.SyncRules(""), "expected nil error on empty home")
 		return
 	}
 
@@ -745,17 +677,13 @@ func runSyncRulesProvisionCase(t *testing.T, tc syncRulesProvisionCase) {
 		wg.Wait()
 		close(errCh)
 		for err := range errCh {
-			if err != nil {
-				t.Fatalf("concurrent SyncRules failed: %v", err)
-			}
+			require.NoError(t, err, "concurrent SyncRules failed")
 		}
 		return
 	}
 
 	err := p.SyncRules("Custom System Prompt")
-	if err != nil {
-		t.Fatalf("SyncRules() error = %v", err)
-	}
+	require.NoError(t, err, "SyncRules()")
 
 	assertSyncRulesProvisionOutput(t, tc, p)
 }
@@ -838,16 +766,13 @@ func runSyncRulesFaultCase(t *testing.T, tc syncRulesFaultCase) {
 	}
 
 	err := p.SyncRules("Custom System Prompt")
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("SyncRules() error = %v, wantErr %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "SyncRules() error = %v", err)
 
 	if !tc.wantErr {
 		rulesDir := filepath.Join(p.homeDir, ".gemini", "rules")
 		entries, rErr := os.ReadDir(rulesDir)
-		if rErr != nil || len(entries) == 0 {
-			t.Fatalf("expected rules in %s: %v", rulesDir, rErr)
-		}
+		require.NoError(t, rErr, "expected rules in %s", rulesDir)
+		require.NotEmpty(t, entries, "expected rules in %s", rulesDir)
 		assertPrimaryRulesMD(t, p, false, false)
 		assertRuntimeRulesMD(t, p)
 	}
@@ -919,9 +844,7 @@ func TestStripRuleFrontmatter(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := stripRuleFrontmatter(tc.input)
-			if got != tc.want {
-				t.Fatalf("stripRuleFrontmatter(%q) = %q; want %q", tc.input, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "stripRuleFrontmatter(%q)", tc.input)
 		})
 	}
 }
