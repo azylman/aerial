@@ -398,51 +398,43 @@ func TestSummarizerRunOnce_LocksAndFailures(t *testing.T) {
 	}
 }
 
-func TestStartSummarizerLoopEnabled(t *testing.T) {
+func TestStartSummarizerLoopEnabled_SeededSweepDrains(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		seed bool
-	}{
-		{"enabled sweeps idle sessions then stops", true},
-		{"enabled with no sessions stops cleanly", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			st := newTestStore(t, "aerial")
-			if tc.seed {
-				seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 1, false)
-			}
-			cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true}}
-			stop := startSummarizerLoop(context.Background(), st, cfg)
-			stop()
-		})
-	}
+	st, db := newTestStoreWithDB(t, "aerial")
+	seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 1, false)
+	cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true}}
+	stop := startSummarizerLoop(context.Background(), st, cfg)
+	require.NotNil(t, stop, "startSummarizerLoop()")
+	// stop blocks on the loop's done channel, so returning proves the initial
+	// sweep tick ran to completion and the goroutine exited instead of leaking.
+	stop()
+	// The sweep targets an unreachable LLM, so the failure must leave the row
+	// (including is_settled) untouched rather than advancing or settling it.
+	_, watermark, settled := readSummaryRow(t, db, "sess-1")
+	assert.Equal(t, -1, watermark, "failed sweep must leave watermark")
+	assert.False(t, settled, "summarizer must never settle on success or failure")
+}
+
+func TestStartSummarizerLoopEnabled_NoSessionsStopsCleanly(t *testing.T) {
+	t.Parallel()
+	st := newTestStore(t, "aerial")
+	cfg := &config.Config{Port: "4017", Stack: "aerial", Summarizer: config.SummarizerConfig{Enabled: true}}
+	stop := startSummarizerLoop(context.Background(), st, cfg)
+	require.NotNil(t, stop, "startSummarizerLoop()")
+	assert.NotPanics(t, func() { stop() }, "stop()")
+	assert.NotPanics(t, func() { stop() }, "second stop()")
 }
 
 func TestSummarizerRunOnceDisabled(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		seed bool
-	}{
-		{"disabled with due session summarizes nothing", true},
-		{"disabled without sessions summarizes nothing", false},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			st := newTestStore(t, "aerial")
-			if tc.seed {
-				seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 2, false)
-			}
-			sum := NewSummarizer(st, &fakeSummaryLLM{response: "x"}, &fakeSummaryEmbedder{}, config.SummarizerConfig{})
-			got, err := sum.RunOnce(context.Background())
-			require.NoError(t, err, "RunOnce()")
-			assert.Equal(t, 0, got, "RunOnce()")
-		})
-	}
+	st := newTestStore(t, "aerial")
+	seedSummarizerSession(t, st, "sess-1", "thread-1", 0, 2, false)
+	llm := &fakeSummaryLLM{response: "x"}
+	sum := NewSummarizer(st, llm, &fakeSummaryEmbedder{}, config.SummarizerConfig{})
+	got, err := sum.RunOnce(context.Background())
+	require.NoError(t, err, "RunOnce()")
+	assert.Equal(t, 0, got, "RunOnce()")
+	assert.Equal(t, 0, llm.calls, "disabled RunOnce must not call the llm")
 }
 
 func TestSummarizerRunOnceNilDeps(t *testing.T) {
