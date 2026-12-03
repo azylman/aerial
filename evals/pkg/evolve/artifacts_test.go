@@ -339,6 +339,13 @@ func TestBuildEngineScore_ReplayPassed(t *testing.T) {
 			want:   true,
 		},
 		{
+			name:   "f11_replay_passed",
+			id:     "F11",
+			passed: true,
+			detail: "go test -race and always-replay passed",
+			want:   true,
+		},
+		{
 			name:   "r10_replay_skipped",
 			id:     "R10",
 			passed: true,
