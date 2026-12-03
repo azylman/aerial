@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -11,12 +10,15 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/vanadis-nats/internal/bridge"
 	"github.com/azylman/aerial/services/vanadis-nats/internal/config"
 )
+
+const errDomain = "vanadis-nats.app"
 
 // SetupHealthMux creates the ServeMux for health, metrics, and coverage flush.
 func SetupHealthMux() *http.ServeMux {
@@ -26,7 +28,7 @@ func SetupHealthMux() *http.ServeMux {
 // NewBusFn dials NATS JetStream; replaceable in tests.
 var NewBusFn = func(ctx context.Context, url string) (pubsub.Bus, error) {
 	if strings.TrimSpace(url) == "" {
-		return nil, errors.New("nats_url is required")
+		return nil, oops.In(errDomain).New("nats_url is required")
 	}
 	return pubsub.NewJetStreamBus(ctx, url)
 }
@@ -48,7 +50,7 @@ func RunApp(ctx context.Context, cfg config.Config) error {
 
 	healthLn, err := listenFn(ctx, cfg.Port)
 	if err != nil {
-		return fmt.Errorf("listening on health port %s: %w", cfg.Port, err)
+		return oops.In(errDomain).Wrapf(err, "listening on health port %s", cfg.Port)
 	}
 
 	errChan := make(chan error, 2)
@@ -69,13 +71,13 @@ func RunApp(ctx context.Context, cfg config.Config) error {
 
 	bus, err := NewBusFn(ctx, cfg.NATSURL)
 	if err != nil {
-		return fmt.Errorf("connect to nats: %w", err)
+		return oops.In(errDomain).Wrapf(err, "connect to nats")
 	}
 	defer httpkit.CloseWarn(bus, "vanadis-nats bus")
 
 	b := bridge.NewNATSBridge(cfg, bus, nil)
 	if cErr := b.StartConsumers(ctx); cErr != nil {
-		return fmt.Errorf("start consumers: %w", cErr)
+		return oops.In(errDomain).Wrapf(cErr, "start consumers")
 	}
 
 	select {
