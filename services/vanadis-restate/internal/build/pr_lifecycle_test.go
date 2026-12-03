@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/restatedev/sdk-go"
+	restate "github.com/restatedev/sdk-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -471,12 +471,11 @@ func TestBuildObject_PRRecoveryWidget(t *testing.T) {
 			exec.HTTPClient = api.Client()
 			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 			err := bo.OnPREvent(makeObjectMockContext(t, "b1"), prwire.PRLifecycleEvent{Repo: "owner/repo", PRNumber: 12, Event: tc.event, HeadSHA: "new"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if eri.LastUpsertCard == nil || eri.LastUpsertCard.AccentColor != progresscard.ColorError || len(eri.LastUpsertCard.Steps) != 2 || eri.LastUpsertCard.Steps[0].Stage != cardwire.CardStageInProgress {
-				t.Fatalf("card=%+v", eri.LastUpsertCard)
-			}
+			require.NoError(t, err)
+			require.NotNil(t, eri.LastUpsertCard)
+			require.Equal(t, progresscard.ColorError, eri.LastUpsertCard.AccentColor, "card=%+v", eri.LastUpsertCard)
+			require.Len(t, eri.LastUpsertCard.Steps, 2, "card=%+v", eri.LastUpsertCard)
+			require.Equal(t, cardwire.CardStageInProgress, eri.LastUpsertCard.Steps[0].Stage, "card=%+v", eri.LastUpsertCard)
 		})
 	}
 }

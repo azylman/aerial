@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,11 +11,14 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
+
+const errDomain = "synapse.ericlient"
 
 // Client handles outbound HTTP dispatch to the Eri agent runtime and Discord ingress APIs.
 type Client struct {
@@ -57,7 +59,7 @@ func (c *Client) SetRetryConfig(delay time.Duration, maxAttempts int) {
 func ValidateBrainChannel(channelID, endpointPath string) error {
 	if channelID != "" || endpointPath != "/dispatch" {
 		if !model.IsValidDiscordChannel(channelID) {
-			return fmt.Errorf("invalid discord snowflake channel id: %q", channelID)
+			return oops.In(errDomain).With("channel_id", channelID).Errorf("invalid discord snowflake channel id: %q", channelID)
 		}
 	}
 	return nil
@@ -74,14 +76,14 @@ func AdvanceBackoffDelay(delay time.Duration, expBackoff bool) time.Duration {
 // PostBrainWithRetry executes an HTTP POST to an Eri endpoint with retry backoff.
 func (c *Client) PostBrainWithRetry(ctx context.Context, endpointPath, reqLabel, statusLabel, channelID string, maxAttempts int, defaultDelay time.Duration, expBackoff bool, payload any) error {
 	if strings.TrimSpace(c.brainURL) == "" {
-		return errors.New("brain URL is not configured")
+		return oops.In(errDomain).New("brain URL is not configured")
 	}
 	if err := ValidateBrainChannel(channelID, endpointPath); err != nil {
 		return err
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal %s request: %w", reqLabel, err)
+		return oops.In(errDomain).Wrapf(err, "marshal %s request", reqLabel)
 	}
 	delay := c.retryDelay
 	if delay <= 0 {
@@ -102,13 +104,13 @@ func (c *Client) PostBrainWithRetry(ctx context.Context, endpointPath, reqLabel,
 		}
 		httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 		if err != nil {
-			return fmt.Errorf("create %s request: %w", reqLabel, err)
+			return oops.In(errDomain).Wrapf(err, "create %s request", reqLabel)
 		}
 		httpReq.Header.Set("Content-Type", "application/json")
 
 		resp, err := c.httpClient.Do(httpReq)
 		if err != nil {
-			lastErr = fmt.Errorf("%s request failed (attempt %d/%d): %w", reqLabel, attempt+1, maxAttempts, err)
+			lastErr = oops.In(errDomain).Wrapf(err, "%s request failed (attempt %d/%d)", reqLabel, attempt+1, maxAttempts)
 		} else {
 			respBody, readErr := io.ReadAll(resp.Body)
 			if readErr != nil {
@@ -120,9 +122,9 @@ func (c *Client) PostBrainWithRetry(ctx context.Context, endpointPath, reqLabel,
 				return nil
 			}
 			if resp.StatusCode < 500 {
-				return fmt.Errorf("%s returned status %d: %s", statusLabel, resp.StatusCode, string(respBody))
+				return oops.In(errDomain).Errorf("%s returned status %d: %s", statusLabel, resp.StatusCode, string(respBody))
 			}
-			lastErr = fmt.Errorf("%s returned status %d (attempt %d/%d): %s", statusLabel, resp.StatusCode, attempt+1, maxAttempts, string(respBody))
+			lastErr = oops.In(errDomain).Errorf("%s returned status %d (attempt %d/%d): %s", statusLabel, resp.StatusCode, attempt+1, maxAttempts, string(respBody))
 		}
 		if attempt+1 < maxAttempts {
 			select {
@@ -148,11 +150,11 @@ func (c *Client) PostDiscordInternalJSONToURL(ctx context.Context, eriBaseURL st
 		baseURL = c.brainURL
 	}
 	if baseURL == "" {
-		return errors.New("brain URL is not configured")
+		return oops.In(errDomain).New("brain URL is not configured")
 	}
 	bodyBytes, err := json.Marshal(payload)
 	if err != nil {
-		return fmt.Errorf("marshal %s request: %w", reqLabel, err)
+		return oops.In(errDomain).Wrapf(err, "marshal %s request", reqLabel)
 	}
 	endpoint := baseURL + path
 	ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -160,22 +162,22 @@ func (c *Client) PostDiscordInternalJSONToURL(ctx context.Context, eriBaseURL st
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return fmt.Errorf("create %s request: %w", reqLabel, err)
+		return oops.In(errDomain).Wrapf(err, "create %s request", reqLabel)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	resp, err := client.Do(httpReq)
 	if err != nil {
-		return fmt.Errorf("%s request failed: %w", reqLabel, err)
+		return oops.In(errDomain).Wrapf(err, "%s request failed", reqLabel)
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if err != nil {
-		return fmt.Errorf("read %s response: %w", reqLabel, err)
+		return oops.In(errDomain).Wrapf(err, "read %s response", reqLabel)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%s returned status %d: %s", statusLabel, resp.StatusCode, string(respBody))
+		return oops.In(errDomain).Errorf("%s returned status %d: %s", statusLabel, resp.StatusCode, string(respBody))
 	}
 	return nil
 }

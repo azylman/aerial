@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -72,11 +74,11 @@ type RepoHandlers struct {
 func NewRepoHandlers(store RepoStateStore, prs PRSender, self RepoSelfScheduler) (*RepoHandlers, error) {
 	switch {
 	case store == nil:
-		return nil, fmt.Errorf("%w: repo handlers store", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: repo handlers store", errNilDependency)
 	case prs == nil:
-		return nil, fmt.Errorf("%w: repo handlers PR sender", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: repo handlers PR sender", errNilDependency)
 	case self == nil:
-		return nil, fmt.Errorf("%w: repo handlers self scheduler", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: repo handlers self scheduler", errNilDependency)
 	}
 	return &RepoHandlers{store: store, prs: prs, self: self}, nil
 }
@@ -100,11 +102,11 @@ func (h *RepoHandlers) loadOrNew(repo string) (*RepoState, error) {
 func (h *RepoHandlers) HandleMainPush(ctx context.Context, ev RepoEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" {
-		return fmt.Errorf("%w: repo is required for main push", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: repo is required for main push", ErrInvalidRepoEvent)
 	}
 	mainSHA := strings.TrimSpace(ev.MainSHA)
 	if mainSHA == "" || prwire.IsZeroSHA(mainSHA) {
-		return fmt.Errorf("%w: main SHA is required for main push", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: main SHA is required for main push", ErrInvalidRepoEvent)
 	}
 	st, err := h.loadOrNew(repo)
 	if err != nil {
@@ -132,7 +134,7 @@ func (h *RepoHandlers) sendMainAdvanced(ctx context.Context, st *RepoState) erro
 	for _, pr := range st.OpenPRNumbers() {
 		ev := PREvent{Event: "main_advanced", Repo: st.Repo, PRNumber: pr}
 		if err := h.prs.SendPR(ctx, prwire.PRHandlerMainAdvanced, ev); err != nil {
-			errs = append(errs, fmt.Errorf("main advanced %s: %w", prwire.PRObjectKey(st.Repo, pr), err))
+			errs = append(errs, oops.In(errDomain).With("pr", prwire.PRObjectKey(st.Repo, pr)).Wrapf(err, "main advanced %s", prwire.PRObjectKey(st.Repo, pr)))
 		}
 	}
 	return errors.Join(errs...)
@@ -145,7 +147,7 @@ func (h *RepoHandlers) sendMainAdvanced(ctx context.Context, st *RepoState) erro
 func (h *RepoHandlers) HandleFanout(ctx context.Context, ev RepoEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" {
-		return fmt.Errorf("%w: repo is required for fanout", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: repo is required for fanout", ErrInvalidRepoEvent)
 	}
 	st, err := h.store.LoadRepo(repo)
 	if err != nil {
@@ -169,7 +171,7 @@ func (h *RepoHandlers) HandleFanout(ctx context.Context, ev RepoEvent) error {
 func (h *RepoHandlers) HandleKustomizationStatus(ctx context.Context, ev RepoEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" {
-		return fmt.Errorf("%w: repo is required for kustomization status", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: repo is required for kustomization status", ErrInvalidRepoEvent)
 	}
 	st, err := h.store.LoadRepo(repo)
 	if err != nil {
@@ -196,7 +198,7 @@ func (h *RepoHandlers) HandleKustomizationStatus(ctx context.Context, ev RepoEve
 			Kustomization:  strings.TrimSpace(ev.Kustomization),
 		}
 		if err := h.prs.SendPR(ctx, prwire.PRHandlerRolloutProgress, fwd); err != nil {
-			errs = append(errs, fmt.Errorf("kustomization status %s: %w", prwire.PRObjectKey(repo, pr), err))
+			errs = append(errs, oops.In(errDomain).With("pr", prwire.PRObjectKey(repo, pr)).Wrapf(err, "kustomization status %s", prwire.PRObjectKey(repo, pr)))
 		}
 	}
 	if changed {
@@ -211,7 +213,7 @@ func (h *RepoHandlers) HandleKustomizationStatus(ctx context.Context, ev RepoEve
 func (h *RepoHandlers) HandlePRIndex(ctx context.Context, ev PRIndexEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" || ev.PRNumber <= 0 {
-		return fmt.Errorf("%w: repo and pr number are required for pr index", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: repo and pr number are required for pr index", ErrInvalidRepoEvent)
 	}
 	st, err := h.loadOrNew(repo)
 	if err != nil {
@@ -220,7 +222,7 @@ func (h *RepoHandlers) HandlePRIndex(ctx context.Context, ev PRIndexEvent) error
 	changed, replay := st.ApplyPRIndex(ev)
 	for _, sha := range replay {
 		if err := h.self.ScheduleHeldReplay(ctx, repo, sha, HeldReplayDelay); err != nil {
-			return fmt.Errorf("schedule held replay %s@%s: %w", repo, sha, err)
+			return oops.In(errDomain).With("repo", repo, "sha", sha).Wrapf(err, "schedule held replay %s@%s", repo, sha)
 		}
 	}
 	if ev.Lifecycle == IndexDeployed && !ev.FromSweep && !strings.EqualFold(strings.TrimSpace(ev.JobName), "git-sync") {
@@ -239,7 +241,7 @@ func (h *RepoHandlers) HandlePRIndex(ctx context.Context, ev PRIndexEvent) error
 			changed = true
 			fwd := sweepDeploySuccessEvent(repo, pr, prStatus, jobName)
 			if err := h.prs.SendPR(ctx, prwire.PRHandlerDeploySuccess, fwd); err != nil {
-				return fmt.Errorf("sweep deploy success %s: %w", prwire.PRObjectKey(repo, pr), err)
+				return oops.In(errDomain).With("pr", prwire.PRObjectKey(repo, pr)).Wrapf(err, "sweep deploy success %s", prwire.PRObjectKey(repo, pr))
 			}
 		}
 	}
@@ -257,10 +259,10 @@ func (h *RepoHandlers) RouteBySHA(ctx context.Context, kind string, ev SHAEvent)
 	repo := strings.TrimSpace(ev.Repo)
 	sha := normalizeIndexSHA(ev.SHA)
 	if repo == "" || sha == "" {
-		return SHARouteOutcome{}, fmt.Errorf("%w: repo and sha are required for %s", ErrInvalidRepoEvent, kind)
+		return SHARouteOutcome{}, oops.In(errDomain).Errorf("%w: repo and sha are required for %s", ErrInvalidRepoEvent, kind)
 	}
 	if !IsSHARouteAllowed(kind, ev.Handler) {
-		return SHARouteOutcome{}, fmt.Errorf("%w: handler %q is not routable for %s", ErrInvalidRepoEvent, ev.Handler, kind)
+		return SHARouteOutcome{}, oops.In(errDomain).Errorf("%w: handler %q is not routable for %s", ErrInvalidRepoEvent, ev.Handler, kind)
 	}
 	ev.Repo = repo
 	ev.SHA = sha
@@ -281,7 +283,7 @@ func (h *RepoHandlers) RouteBySHA(ctx context.Context, kind string, ev SHAEvent)
 	}
 	held, evicted := st.HoldSHAEvent(kind, ev)
 	if err := h.self.ScheduleHeldExpiry(ctx, repo, held.ID, HeldSHAEventMaxAge); err != nil {
-		return SHARouteOutcome{}, fmt.Errorf("schedule held expiry %s@%s: %w", repo, sha, err)
+		return SHARouteOutcome{}, oops.In(errDomain).With("repo", repo, "sha", sha).Wrapf(err, "schedule held expiry %s@%s", repo, sha)
 	}
 	h.store.SaveRepo(st)
 	return SHARouteOutcome{Held: true, HeldID: held.ID, Evicted: evicted}, nil
@@ -313,7 +315,7 @@ func forwardSHAEvent(kind, repo string, entry SHAIndexEntry, ev SHAEvent) PREven
 func (h *RepoHandlers) ReplayHeld(ctx context.Context, repo, sha string) error {
 	repo = strings.TrimSpace(repo)
 	if repo == "" || normalizeIndexSHA(sha) == "" {
-		return fmt.Errorf("%w: repo and sha are required for held replay", ErrInvalidRepoEvent)
+		return oops.In(errDomain).Errorf("%w: repo and sha are required for held replay", ErrInvalidRepoEvent)
 	}
 	st, err := h.store.LoadRepo(repo)
 	if err != nil || st == nil {
@@ -333,7 +335,7 @@ func (h *RepoHandlers) ReplayHeld(ctx context.Context, repo, sha string) error {
 			st.MarkPRHeadBlocked(entry.PRNumber, ev.Event.SHA)
 		}
 		if err := h.prs.SendPR(ctx, ev.Event.Handler, forwardSHAEvent(ev.Kind, repo, entry, ev.Event)); err != nil {
-			return fmt.Errorf("replay held %s@%s: %w", repo, ev.Event.SHA, err)
+			return oops.In(errDomain).With("repo", repo, "sha", ev.Event.SHA).Wrapf(err, "replay held %s@%s", repo, ev.Event.SHA)
 		}
 	}
 	h.store.SaveRepo(st)
@@ -346,7 +348,7 @@ func (h *RepoHandlers) ExpireHeld(ctx context.Context, repo string, id uint64) (
 	_ = ctx
 	repo = strings.TrimSpace(repo)
 	if repo == "" {
-		return false, fmt.Errorf("%w: repo is required for held expiry", ErrInvalidRepoEvent)
+		return false, oops.In(errDomain).Errorf("%w: repo is required for held expiry", ErrInvalidRepoEvent)
 	}
 	st, err := h.store.LoadRepo(repo)
 	if err != nil || st == nil {
@@ -444,7 +446,7 @@ func RepoEffectKey(kind string, ev RepoEvent) EffectKey {
 func (h *RepoHandlers) beginRepoEffect(kind string, ev RepoEvent) (*RepoState, RepoEffectOutcome, bool, error) {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" || repoEffectTrigger(ev) == "" {
-		return nil, RepoEffectOutcome{}, true, fmt.Errorf("%w: repo and trigger sha are required for %s", ErrInvalidRepoEvent, kind)
+		return nil, RepoEffectOutcome{}, true, oops.In(errDomain).Errorf("%w: repo and trigger sha are required for %s", ErrInvalidRepoEvent, kind)
 	}
 	st, err := h.loadOrNew(repo)
 	if err != nil {
@@ -737,7 +739,7 @@ func queueCheckStatusEvent(st *RepoState, pr GitHubPR, posStr string) PREvent {
 // forward sends one restate-owned PRObject event and counts it.
 func (h *RepoHandlers) forward(ctx context.Context, handler string, ev PREvent, out *RepoEffectOutcome) error {
 	if err := h.prs.SendPR(ctx, handler, ev); err != nil {
-		return fmt.Errorf("%s %s: %w", handler, prwire.PRObjectKey(ev.Repo, ev.PRNumber), err)
+		return oops.In(errDomain).With("handler", handler, "pr", prwire.PRObjectKey(ev.Repo, ev.PRNumber)).Wrapf(err, "%s %s", handler, prwire.PRObjectKey(ev.Repo, ev.PRNumber))
 	}
 	out.Forwards++
 	return nil
@@ -790,7 +792,7 @@ func (h *RepoHandlers) staleCloseEvent(ctx context.Context, repo string, prNumbe
 // reports the error, since no retry can succeed.
 func (h *RepoHandlers) HandleWorkflowRerun(ctx context.Context, ev RepoEvent) (RepoEffectOutcome, error) {
 	if ev.RunID <= 0 {
-		return RepoEffectOutcome{}, fmt.Errorf("%w: run id is required for workflow rerun", ErrInvalidRepoEvent)
+		return RepoEffectOutcome{}, oops.In(errDomain).Errorf("%w: run id is required for workflow rerun", ErrInvalidRepoEvent)
 	}
 	st, out, done, err := h.beginRepoEffect(prwire.EffectGitHubRerun, ev)
 	if done || err != nil {
@@ -849,7 +851,7 @@ func (h *RepoHandlers) finishKubeEffect(st *RepoState, out RepoEffectOutcome, ke
 func (h *RepoHandlers) HandleGitPush(ctx context.Context, ev RepoEvent) (RepoEffectOutcome, error) {
 	ref := strings.TrimSpace(ev.Ref)
 	if !strings.HasPrefix(ref, "refs/heads/main") {
-		return RepoEffectOutcome{}, fmt.Errorf("%w: git push dispatch requires a main ref, got %q", ErrInvalidRepoEvent, ref)
+		return RepoEffectOutcome{}, oops.In(errDomain).Errorf("%w: git push dispatch requires a main ref, got %q", ErrInvalidRepoEvent, ref)
 	}
 	st, out, done, err := h.beginRepoEffect(prwire.EffectFluxGitPush, ev)
 	if done || err != nil {
@@ -873,7 +875,7 @@ func (h *RepoHandlers) HandleGitPush(ctx context.Context, ev RepoEvent) (RepoEff
 // uncommitted for the binding's delayed retry.
 func (h *RepoHandlers) HandleUntrackedReconcile(ctx context.Context, ev RepoEvent) (RepoEffectOutcome, error) {
 	if ev.PRNumber <= 0 || usableHeadSHA(ev.HeadSHA) == "" || len(sortedRequestNames(ev.KustomizationRequests)) == 0 {
-		return RepoEffectOutcome{}, fmt.Errorf("%w: untracked reconcile requires a pr, head sha and kustomization requests", ErrInvalidRepoEvent)
+		return RepoEffectOutcome{}, oops.In(errDomain).Errorf("%w: untracked reconcile requires a pr, head sha and kustomization requests", ErrInvalidRepoEvent)
 	}
 	st, out, done, err := h.beginRepoEffect(prwire.EffectFluxReconcile, ev)
 	if done || err != nil {
@@ -915,7 +917,7 @@ func (h *RepoHandlers) HandleImagePromotion(ctx context.Context, ev RepoEvent) (
 	commit := usableHeadSHA(ev.HeadSHA)
 	images := cleanStrings(ev.Images)
 	if repo == "" || commit == "" || len(images) == 0 {
-		return RepoEffectOutcome{}, fmt.Errorf("%w: repo, head sha and images are required for image promotion", ErrInvalidRepoEvent)
+		return RepoEffectOutcome{}, oops.In(errDomain).Errorf("%w: repo, head sha and images are required for image promotion", ErrInvalidRepoEvent)
 	}
 	st, err := h.loadOrNew(repo)
 	if err != nil {

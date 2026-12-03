@@ -3,18 +3,21 @@
 package prompt
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
+
+const errDomain = "vanadis-restate.prompt"
 
 // Action vocabulary stays local; pure repo/branch helpers delegate to the
 // canonical internal/model copies.
@@ -430,10 +433,10 @@ func ResolveSymbolSpans(shareRoot, repo string, targetFiles, targetSymbols []str
 // FormatChunkPromptWithShareRoot renders a structured prompt for executing a specific chunk.
 func FormatChunkPromptWithShareRoot(build model.VanadisBuild, chunks []model.VanadisChunk, activeIdx int, shareRoot string) (string, error) {
 	if len(chunks) == 0 {
-		return "", errors.New("chunks slice cannot be empty")
+		return "", oops.In(errDomain).New("chunks slice cannot be empty")
 	}
 	if activeIdx < 0 || activeIdx >= len(chunks) {
-		return "", fmt.Errorf("active chunk index %d out of range [0, %d)", activeIdx, len(chunks))
+		return "", oops.In(errDomain).Errorf("active chunk index %d out of range [0, %d)", activeIdx, len(chunks))
 	}
 	total := len(chunks)
 	active := chunks[activeIdx]

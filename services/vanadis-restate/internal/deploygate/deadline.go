@@ -9,13 +9,13 @@ package deploygate
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -158,7 +158,7 @@ func ValidateRetry(state *model.BuildObjectState, attempts map[string]Attempt, r
 			}
 		}
 		if !valid {
-			return restate.ToTerminalError(errors.New("deployment retry attempt no longer current"), restate.WithErrorCode(http.StatusConflict))
+			return restate.ToTerminalError(oops.In(errDomain).New("deployment retry attempt no longer current"), restate.WithErrorCode(http.StatusConflict))
 		}
 	}
 	return nil
@@ -225,7 +225,7 @@ func (*Gate) SyncDeadlines(rt Runtime, state *model.BuildObjectState, ev *prwire
 // exclusive object across a sleeping invocation.
 func (g *Gate) ExpireDeadline(rt Runtime, req DeploymentDeadlineRequest) error {
 	if rt == nil {
-		return errors.New("deployment runtime unavailable")
+		return oops.In(errDomain).New("deployment runtime unavailable")
 	}
 	attempts, err := rt.GetAttempts()
 	if err != nil {

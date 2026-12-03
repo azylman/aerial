@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -86,9 +88,7 @@ func TestPostgresVanadisStore_UpdateBuildStatus(t *testing.T) {
 			if assertStoreErr(t, st.UpdateBuildStatus(context.Background(), tc.id, "running"), tc.wantErrIs, tc.wantErr) {
 				return
 			}
-			if got := loadBuild(t, pool, "b1").Status; got != "running" {
-				t.Errorf("stored status = %q, want running", got)
-			}
+			assert.Equal(t, "running", loadBuild(t, pool, "b1").Status, "stored status")
 		})
 	}
 }
@@ -121,16 +121,10 @@ func TestPostgresVanadisStore_CompareAndSwapBuildStatusMessageID(t *testing.T) {
 			fx.builds = []model.VanadisBuild{{ID: "b1", ThreadID: "t", StatusMessageID: tc.stored}}
 			st, pool := fx.open(t)
 			swapped, err := st.CompareAndSwapBuildStatusMessageID(context.Background(), tc.id, tc.oldID, tc.newID)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("CompareAndSwapBuildStatusMessageID err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if swapped != tc.wantSwapped {
-				t.Errorf("swapped = %v, want %v", swapped, tc.wantSwapped)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "CompareAndSwapBuildStatusMessageID err = %v", err)
+			assert.Equal(t, tc.wantSwapped, swapped, "swapped")
 			if pool != nil {
-				if got := loadBuild(t, pool, "b1").StatusMessageID; got != tc.wantStored {
-					t.Errorf("stored = %q, want %q", got, tc.wantStored)
-				}
+				assert.Equal(t, tc.wantStored, loadBuild(t, pool, "b1").StatusMessageID, "stored")
 			}
 		})
 	}
@@ -162,19 +156,13 @@ func TestCompareAndSwapBuildStatusMessageID_Concurrent(t *testing.T) {
 	close(results)
 	var winners []string
 	for r := range results {
-		if r.err != nil {
-			t.Fatalf("CAS %s: %v", r.newID, r.err)
-		}
+		require.NoError(t, r.err, "CAS %s", r.newID)
 		if r.swapped {
 			winners = append(winners, r.newID)
 		}
 	}
-	if len(winners) != 1 {
-		t.Fatalf("winners = %v, want exactly one", winners)
-	}
-	if got := loadBuild(t, pool, "b1").StatusMessageID; got != winners[0] {
-		t.Fatalf("stored = %q, want winner %q", got, winners[0])
-	}
+	require.Len(t, winners, 1, "winners = %v, want exactly one", winners)
+	require.Equal(t, winners[0], loadBuild(t, pool, "b1").StatusMessageID, "stored, want winner")
 }
 
 func TestPostgresVanadisStore_ReserveChunkForLaunch(t *testing.T) {
@@ -206,8 +194,10 @@ func TestPostgresVanadisStore_ReserveChunkForLaunch(t *testing.T) {
 			if assertStoreErr(t, st.ReserveChunkForLaunch(context.Background(), tc.chunkID), tc.wantErrIs, tc.wantErr) {
 				return
 			}
-			if got := loadChunk(t, pool, "c1"); got.Status != tc.wantStatus || (tc.wantStatus == "running" && got.StartedAt.IsZero()) {
-				t.Errorf("stored status=%q started=%v, want %q with start stamp", got.Status, got.StartedAt, tc.wantStatus)
+			got := loadChunk(t, pool, "c1")
+			assert.Equal(t, tc.wantStatus, got.Status, "stored status")
+			if tc.wantStatus == "running" {
+				assert.False(t, got.StartedAt.IsZero(), "stored started, want start stamp")
 			}
 		})
 	}
@@ -267,18 +257,12 @@ func TestPostgresVanadisStore_CompleteActionChunk(t *testing.T) {
 			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
 				return
 			}
-			if got := outcomeOf(res); got != tc.want {
-				t.Errorf("CompleteActionChunk = %+v, want %+v", got, tc.want)
-			}
-			if res.ThreadID != "thread-1" || res.StatusMessageID != "msg-1" || res.MergedChunkTitle != "Action Chunk" {
-				t.Errorf("CompleteActionChunk build fields = %q/%q/%q", res.ThreadID, res.StatusMessageID, res.MergedChunkTitle)
-			}
-			if got := loadChunk(t, pool, "c1").Status; got != tc.wantChunk {
-				t.Errorf("stored chunk status = %q, want %q", got, tc.wantChunk)
-			}
-			if got := loadBuild(t, pool, "b1").Status; got != tc.wantBuild {
-				t.Errorf("stored build status = %q, want %q", got, tc.wantBuild)
-			}
+			assert.Equal(t, tc.want, outcomeOf(res), "CompleteActionChunk")
+			assert.Equal(t, "thread-1", res.ThreadID, "CompleteActionChunk ThreadID")
+			assert.Equal(t, "msg-1", res.StatusMessageID, "CompleteActionChunk StatusMessageID")
+			assert.Equal(t, "Action Chunk", res.MergedChunkTitle, "CompleteActionChunk MergedChunkTitle")
+			assert.Equal(t, tc.wantChunk, loadChunk(t, pool, "c1").Status, "stored chunk status")
+			assert.Equal(t, tc.wantBuild, loadBuild(t, pool, "b1").Status, "stored build status")
 		})
 	}
 }
@@ -338,9 +322,7 @@ func TestPostgresVanadisStore_FailChunk(t *testing.T) {
 			b, c, failed, err := st.FailChunk(context.Background(), tc.chunkID, "unrecoverable failure", tc.dispatchID)
 			if tc.wantStored != "" {
 				defer func() {
-					if got := loadChunk(t, pool, "c1").Status; got != tc.wantStored {
-						t.Errorf("stored chunk status = %q, want %q", got, tc.wantStored)
-					}
+					assert.Equal(t, tc.wantStored, loadChunk(t, pool, "c1").Status, "stored chunk status")
 				}()
 			}
 			if assertStoreErr(t, err, tc.wantErrIs, tc.wantErr) {
@@ -354,21 +336,14 @@ func TestPostgresVanadisStore_FailChunk(t *testing.T) {
 // saAssertFailed checks FailChunk's result and the stored build and chunk.
 func saAssertFailed(t *testing.T, pool *pgxpool.Pool, b *model.VanadisBuild, c *model.VanadisChunk, failed, wantFailed bool, wantBuild string) {
 	t.Helper()
-	if failed != wantFailed {
-		t.Fatalf("FailChunk failed = %v, want %v", failed, wantFailed)
-	}
-	if got := loadBuild(t, pool, "b1").Status; got != wantBuild {
-		t.Errorf("stored build status = %q, want %q", got, wantBuild)
-	}
+	require.Equal(t, wantFailed, failed, "FailChunk failed")
+	assert.Equal(t, wantBuild, loadBuild(t, pool, "b1").Status, "stored build status")
 	if !wantFailed {
 		return
 	}
-	if b.Status != wantBuild || c.Status != "failed" {
-		t.Errorf("FailChunk statuses = build %q chunk %q, want %s/failed", b.Status, c.Status, wantBuild)
-	}
-	if got := loadChunk(t, pool, "c1").Banner; got != "Chunk 1 failed: unrecoverable failure" {
-		t.Errorf("stored banner = %q", got)
-	}
+	assert.Equal(t, wantBuild, b.Status, "FailChunk build status")
+	assert.Equal(t, "failed", c.Status, "FailChunk chunk status")
+	assert.Equal(t, "Chunk 1 failed: unrecoverable failure", loadChunk(t, pool, "c1").Banner, "stored banner")
 }
 
 func TestActionResumeIndex(t *testing.T) {
@@ -398,9 +373,8 @@ func TestActionResumeIndex(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			k, ok := ActionResumeIndex(tc.chunk, tc.dispatchID)
-			if k != tc.wantK || ok != tc.wantOK {
-				t.Errorf("ActionResumeIndex(%q) = (%d, %v), want (%d, %v)", tc.dispatchID, k, ok, tc.wantK, tc.wantOK)
-			}
+			assert.Equal(t, tc.wantK, k, "ActionResumeIndex(%q) index", tc.dispatchID)
+			assert.Equal(t, tc.wantOK, ok, "ActionResumeIndex(%q) ok", tc.dispatchID)
 		})
 	}
 }
@@ -419,9 +393,7 @@ func TestActionResumeDispatchID(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ActionResumeDispatchID(tc.chunk, tc.k); got != tc.want {
-				t.Errorf("ActionResumeDispatchID = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ActionResumeDispatchID(tc.chunk, tc.k), "ActionResumeDispatchID")
 		})
 	}
 }
@@ -452,9 +424,7 @@ func TestActionCompletionAllowed(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ActionCompletionAllowed(tc.chunk, tc.buildStatus, tc.dispatchID); got != tc.want {
-				t.Errorf("ActionCompletionAllowed = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ActionCompletionAllowed(tc.chunk, tc.buildStatus, tc.dispatchID), "ActionCompletionAllowed")
 		})
 	}
 }
@@ -484,9 +454,7 @@ func TestActionFailureAllowed(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ActionFailureAllowed(tc.chunk, tc.buildStatus, tc.dispatchID); got != tc.want {
-				t.Errorf("ActionFailureAllowed = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ActionFailureAllowed(tc.chunk, tc.buildStatus, tc.dispatchID), "ActionFailureAllowed")
 		})
 	}
 }

@@ -2,7 +2,6 @@ package queue
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restatekit"
@@ -187,11 +187,11 @@ func (v *VoiceSessionObject) Ask(ctx restate.ObjectContext, req VoiceSessionRequ
 		deviceKey = strings.TrimSpace(req.ConversationID)
 	}
 	if deviceKey == "" {
-		err := errors.New("device_key is required")
+		err := oops.In(errDomain).New("device_key is required")
 		return VoiceSessionResult{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
-		err := errors.New("prompt is required")
+		err := oops.In(errDomain).New("prompt is required")
 		return VoiceSessionResult{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
 
@@ -202,7 +202,7 @@ func (v *VoiceSessionObject) Ask(ctx restate.ObjectContext, req VoiceSessionRequ
 
 	res, err := restatekit.RunInSpan(ctx, "voice.ask", func(stepCtx context.Context, rc restate.RunContext) (VoiceSessionResult, error) {
 		if v.pool == nil {
-			return VoiceSessionResult{}, restate.ToTerminalError(errors.New("worker pool is nil"), restate.WithErrorCode(500))
+			return VoiceSessionResult{}, restate.ToTerminalError(oops.In(errDomain).New("worker pool is nil"), restate.WithErrorCode(500))
 		}
 
 		subject := "voice.stream." + turnID

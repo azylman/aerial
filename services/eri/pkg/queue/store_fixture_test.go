@@ -13,6 +13,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -22,9 +24,7 @@ import (
 func newTestDB(t testing.TB) *sql.DB {
 	t.Helper()
 	sqlDB, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	return sqlDB
 }
@@ -44,9 +44,8 @@ func execSQL(t testing.TB, sqlDB *sql.DB, query string) {
 	if query == "" {
 		return
 	}
-	if _, err := sqlDB.ExecContext(context.Background(), query); err != nil {
-		t.Fatalf("exec %q: %v", query, err)
-	}
+	_, err := sqlDB.ExecContext(context.Background(), query)
+	require.NoError(t, err, "exec %q", query)
 }
 
 // failTriggerSQL makes every <event> on table fail with SQLSTATE sqlstate inside
@@ -66,9 +65,7 @@ CREATE TRIGGER pgtest_fail_%[1]s_%[2]s BEFORE %[2]s ON %[1]s FOR EACH ROW EXECUT
 func seedMessageRows(t testing.TB, store *db.SQLStore, msgs []db.Message) {
 	t.Helper()
 	for _, m := range msgs {
-		if err := store.InsertMessage(context.Background(), m); err != nil {
-			t.Fatalf("seed message %s: %v", m.ID, err)
-		}
+		require.NoError(t, store.InsertMessage(context.Background(), m), "seed message %s", m.ID)
 	}
 }
 
@@ -76,9 +73,8 @@ func seedMessageRows(t testing.TB, store *db.SQLStore, msgs []db.Message) {
 func seedDispatchRows(t testing.TB, store *db.SQLStore, disps []db.Dispatch) {
 	t.Helper()
 	for _, d := range disps {
-		if _, err := store.InsertDispatch(context.Background(), d); err != nil {
-			t.Fatalf("seed dispatch %s: %v", d.ID, err)
-		}
+		_, err := store.InsertDispatch(context.Background(), d)
+		require.NoError(t, err, "seed dispatch %s", d.ID)
 	}
 }
 
@@ -87,9 +83,8 @@ func seedDispatchRows(t testing.TB, store *db.SQLStore, disps []db.Dispatch) {
 func seedSessionTurns(t testing.TB, store *db.SQLStore, sessionKey string, turns int) {
 	t.Helper()
 	for range turns {
-		if _, err := store.IncrementSessionTurnCount(context.Background(), sessionKey); err != nil {
-			t.Fatalf("seed session %s turn: %v", sessionKey, err)
-		}
+		_, err := store.IncrementSessionTurnCount(context.Background(), sessionKey)
+		require.NoError(t, err, "seed session %s turn", sessionKey)
 	}
 }
 
@@ -98,11 +93,8 @@ func seedSessionTurns(t testing.TB, store *db.SQLStore, sessionKey string, turns
 // UPDATE (production only ever stamps the current time) for idle-age rows.
 func seedSessionInfo(t testing.TB, store *db.SQLStore, sqlDB *sql.DB, info db.SessionInfo) {
 	t.Helper()
-	if err := store.SaveSessionID(context.Background(), info.ThreadID, info.InternalSessionID); err != nil {
-		t.Fatalf("seed session %s: %v", info.ThreadID, err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), info.ThreadID, info.InternalSessionID), "seed session %s", info.ThreadID)
 	seedSessionTurns(t, store, info.ThreadID, info.TurnCount)
-	if _, err := sqlDB.ExecContext(context.Background(), `UPDATE sessions SET created_at = $1, updated_at = $2 WHERE session_id = $3`, info.CreatedAt, info.UpdatedAt, db.DiscordSessionID(info.ThreadID)); err != nil {
-		t.Fatalf("backdate session %s: %v", info.ThreadID, err)
-	}
+	_, err := sqlDB.ExecContext(context.Background(), `UPDATE sessions SET created_at = $1, updated_at = $2 WHERE session_id = $3`, info.CreatedAt, info.UpdatedAt, db.DiscordSessionID(info.ThreadID))
+	require.NoError(t, err, "backdate session %s", info.ThreadID)
 }

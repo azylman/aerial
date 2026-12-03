@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -41,10 +42,10 @@ const (
 
 func (s *Store) AttachChunkPR(ctx context.Context, req AttachChunkPRRequest) (string, string, string, error) {
 	if s == nil || s.db == nil {
-		return "", "", "", errors.New("database connection is nil")
+		return "", "", "", oops.In(errDomain).New("database connection is nil")
 	}
 	if req.PRNumber <= 0 {
-		return "", "", "", fmt.Errorf("%w: chunk id or repo, and valid pr number are required", ErrInvalidBuildInput)
+		return "", "", "", oops.In(errDomain).Errorf("%w: chunk id or repo, and valid pr number are required", ErrInvalidBuildInput)
 	}
 	chunkID := strings.TrimSpace(req.ChunkID)
 	if chunkID != "" {
@@ -103,7 +104,7 @@ func queryDonorChunk(ctx context.Context, q rowQueryer, candidates []string, prN
 		return donorChunk{}, false, nil
 	}
 	if err != nil {
-		return donorChunk{}, false, fmt.Errorf("query donor chunk %v#%d: %w", candidates, prNumber, err)
+		return donorChunk{}, false, oops.In(errDomain).With("pr_number", prNumber).Wrapf(err, "query donor chunk %v#%d", candidates, prNumber)
 	}
 	return d, true, nil
 }
@@ -115,7 +116,7 @@ func (s *Store) attachToExistingChunk(ctx context.Context, chunkID string, req A
 		if errors.Is(chkErr, pgx.ErrNoRows) {
 			return "", "", "", ErrChunkNotFound
 		}
-		return "", "", "", fmt.Errorf("check chunk mode %s: %w", chunkID, chkErr)
+		return "", "", "", oops.In(errDomain).With("chunk_id", chunkID).Wrapf(chkErr, "check chunk mode %s", chunkID)
 	}
 	if mode == chunkModeAction {
 		return s.attachActionChunkPR(ctx, chunkID, req)
@@ -126,7 +127,7 @@ func (s *Store) attachToExistingChunk(ctx context.Context, chunkID string, req A
 func (s *Store) attachActionChunkPR(ctx context.Context, chunkID string, req AttachChunkPRRequest) (string, string, string, error) {
 	repo := buildplan.TrimRepo(req.Repo)
 	if repo == "" {
-		return "", "", "", fmt.Errorf("%w: repo is required to attach PR to action chunk", ErrInvalidBuildInput)
+		return "", "", "", oops.In(errDomain).Errorf("%w: repo is required to attach PR to action chunk", ErrInvalidBuildInput)
 	}
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	donor, found, err := queryDonorChunk(ctx, s.db, candidates, req.PRNumber, chunkID)
@@ -154,7 +155,7 @@ func (s *Store) execActionChunkDonorAttach(ctx context.Context, chunkID, repo st
 		if errors.Is(scanErr, pgx.ErrNoRows) {
 			return "", "", "", s.resolveAttachChunkPRError(ctx, chunkID, repo, prNumber)
 		}
-		return "", "", "", fmt.Errorf("attach action chunk pr %s#%d: %w", repo, prNumber, scanErr)
+		return "", "", "", oops.In(errDomain).With("repo", repo, "pr_number", prNumber).Wrapf(scanErr, "attach action chunk pr %s#%d", repo, prNumber)
 	}
 	return buildID, returnChunkID, threadID, nil
 }
@@ -167,7 +168,7 @@ func (s *Store) execActionChunkStandardAttach(ctx context.Context, chunkID, repo
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", "", "", s.resolveAttachChunkPRError(ctx, chunkID, repo, prNumber)
 		}
-		return "", "", "", fmt.Errorf("attach action chunk pr %s#%d: %w", repo, prNumber, err)
+		return "", "", "", oops.In(errDomain).With("repo", repo, "pr_number", prNumber).Wrapf(err, "attach action chunk pr %s#%d", repo, prNumber)
 	}
 	return buildID, returnChunkID, threadID, nil
 }
@@ -329,7 +330,7 @@ func findExistingStandalonePR(ctx context.Context, q rowQueryer, candidates []st
 // non-cancelled chunk for repo and prNumber instead of creating a new build.
 func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) (bool, error) {
 	if s == nil || s.db == nil {
-		return false, errors.New("database connection is nil")
+		return false, oops.In(errDomain).New("database connection is nil")
 	}
 	cleanRepo := buildplan.TrimRepo(repo)
 	if cleanRepo == "" || prNumber <= 0 {
@@ -338,7 +339,7 @@ func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) 
 	candidates := RepoMatchCandidates(s.gitHubOwner, cleanRepo)
 	_, _, _, found, err := findExistingStandalonePR(ctx, s.db, candidates, prNumber)
 	if err != nil {
-		return false, fmt.Errorf("find existing pr attach %s#%d: %w", cleanRepo, prNumber, err)
+		return false, oops.In(errDomain).With("repo", cleanRepo, "pr_number", prNumber).Wrapf(err, "find existing pr attach %s#%d", cleanRepo, prNumber)
 	}
 	return found, nil
 }
@@ -346,11 +347,11 @@ func (s *Store) HasStandalonePR(ctx context.Context, repo string, prNumber int) 
 func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest) (string, string, string, error) {
 	repo := buildplan.TrimRepo(req.Repo)
 	if repo == "" {
-		return "", "", "", fmt.Errorf("%w: repo is required for standalone attach", ErrInvalidBuildInput)
+		return "", "", "", oops.In(errDomain).Errorf("%w: repo is required for standalone attach", ErrInvalidBuildInput)
 	}
 	tx, txErr := s.db.Begin(ctx)
 	if txErr != nil {
-		return "", "", "", fmt.Errorf("begin standalone build tx: %w", txErr)
+		return "", "", "", oops.In(errDomain).Wrapf(txErr, "begin standalone build tx")
 	}
 	defer func() {
 		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
@@ -360,11 +361,11 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	existingBuildID, existingChunkID, existingThreadID, found, fErr := findExistingStandalonePR(ctx, tx, candidates, req.PRNumber)
 	if fErr != nil {
-		return "", "", "", fmt.Errorf("find existing pr attach %s#%d: %w", repo, req.PRNumber, fErr)
+		return "", "", "", oops.In(errDomain).With("repo", repo, "pr_number", req.PRNumber).Wrapf(fErr, "find existing pr attach %s#%d", repo, req.PRNumber)
 	}
 	if found {
 		if cErr := tx.Commit(ctx); cErr != nil {
-			return "", "", "", fmt.Errorf("commit existing pr attach: %w", cErr)
+			return "", "", "", oops.In(errDomain).Wrapf(cErr, "commit existing pr attach")
 		}
 		return existingBuildID, existingChunkID, existingThreadID, nil
 	}
@@ -419,13 +420,13 @@ func (s *Store) attachStandalonePR(ctx context.Context, req AttachChunkPRRequest
 	}
 	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14);`
 	if _, err := tx.Exec(ctx, bQ, build.ID, build.Agent, build.ThreadID, build.Tier, build.Title, build.Objective, "", build.Status, build.StatusMessageID, cardKey, prepStepsJSON, build.Quiet, createdAt, now); err != nil {
-		return "", "", "", fmt.Errorf("insert standalone build %s: %w", buildID, err)
+		return "", "", "", oops.In(errDomain).With("build_id", buildID).Wrapf(err, "insert standalone build %s", buildID)
 	}
 	if err := InsertBuildChunk(ctx, tx, buildID, chunk, InsertChunkSQL); err != nil {
-		return "", "", "", fmt.Errorf("insert standalone chunk %s: %w", chunkID, err)
+		return "", "", "", oops.In(errDomain).With("chunk_id", chunkID).Wrapf(err, "insert standalone chunk %s", chunkID)
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return "", "", "", fmt.Errorf("commit standalone pr build: %w", err)
+		return "", "", "", oops.In(errDomain).Wrapf(err, "commit standalone pr build")
 	}
 	return buildID, chunkID, threadID, nil
 }
@@ -434,20 +435,20 @@ func (s *Store) resolveAttachChunkPRError(ctx context.Context, chunkID, repo str
 	var exists bool
 	checkErr := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vanadis_chunks WHERE id = $1);`, chunkID).Scan(&exists)
 	if checkErr == nil && !exists {
-		return fmt.Errorf("%w: %s", ErrChunkNotFound, chunkID)
+		return oops.In(errDomain).With("chunk_id", chunkID).Errorf("%w: %s", ErrChunkNotFound, chunkID)
 	}
 	var isCancelled bool
 	cancErr := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vanadis_chunks c JOIN vanadis_builds b ON c.build_id = b.id WHERE c.id = $1 AND (c.status = 'cancelled' OR c.status IN ('merged', 'synced', 'deploying', 'deployed', 'completed') OR b.status IN ('cancelled', 'completed')));`, chunkID).Scan(&isCancelled)
 	if cancErr == nil && isCancelled {
-		return fmt.Errorf("%w: chunk %s or parent build is in terminal status", ErrBuildConflict, chunkID)
+		return oops.In(errDomain).With("chunk_id", chunkID).Errorf("%w: chunk %s or parent build is in terminal status", ErrBuildConflict, chunkID)
 	}
 	candidates := RepoMatchCandidates(s.gitHubOwner, repo)
 	var repoMismatch bool
 	mismatchErr := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM vanadis_chunks WHERE id = $1 AND repo != '' AND NOT (repo = ANY($2)));`, chunkID, candidates).Scan(&repoMismatch)
 	if mismatchErr == nil && repoMismatch {
-		return fmt.Errorf("%w: chunk %s has mismatching repo", ErrBuildConflict, chunkID)
+		return oops.In(errDomain).With("chunk_id", chunkID).Errorf("%w: chunk %s has mismatching repo", ErrBuildConflict, chunkID)
 	}
-	return fmt.Errorf("attach pr failed for chunk %s #%d", chunkID, prNumber)
+	return oops.In(errDomain).With("chunk_id", chunkID, "pr_number", prNumber).Errorf("attach pr failed for chunk %s #%d", chunkID, prNumber)
 }
 
 func attachmentRecoveryAllowed(b model.VanadisBuild, chunks []model.VanadisChunk, selected string) bool {

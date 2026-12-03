@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/hermetictest"
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
@@ -46,9 +49,7 @@ func loadConfigFiles(t *testing.T, local, fallback, aerial string, env map[strin
 		if body == "" && name != "synapse.yaml" {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
-			t.Fatalf("WriteFile(%s): %v", name, err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644), "WriteFile(%s)", name)
 	}
 	oldAerial, oldFallback := SynapseAerialConfigPath, SynapseFallbackConfigPath
 	SynapseAerialConfigPath = filepath.Join(dir, "aerial.yaml")
@@ -189,9 +190,7 @@ func TestLoadConfig(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			loadConfigFiles(t, tc.local, tc.fallback, tc.aerial, tc.env)
-			if got := LoadConfigFromEnv(); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("LoadConfigFromEnv() =\n%+v\nwant\n%+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, LoadConfigFromEnv(), "LoadConfigFromEnv() =\n")
 		})
 	}
 }
@@ -257,9 +256,7 @@ func TestRestartRequired(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := RestartRequired(tc.old, tc.next); got != tc.want {
-				t.Errorf("RestartRequired() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, RestartRequired(tc.old, tc.next), "RestartRequired()")
 		})
 	}
 }
@@ -296,19 +293,15 @@ func TestLoadConfigFromEnvStrict(t *testing.T) {
 			if err != nil {
 				gotErr = strings.ReplaceAll(err.Error(), dir, "DIR")
 			}
-			if gotErr != tc.wantErr || errors.Is(err, ErrRestateURLRequired) != tc.wantRestateErr {
-				t.Fatalf("LoadConfigFromEnvStrict() err = %q (restate sentinel %v), want %q (%v)", gotErr, errors.Is(err, ErrRestateURLRequired), tc.wantErr, tc.wantRestateErr)
-			}
+			require.Equal(t, tc.wantErr, gotErr, "LoadConfigFromEnvStrict() err")
+			require.Equal(t, tc.wantRestateErr, errors.Is(err, ErrRestateURLRequired), "LoadConfigFromEnvStrict() restate sentinel")
 			var gotPort, gotURL string
 			if got != nil {
 				gotPort, gotURL = got.Port, got.RestateURL
-				if want := LoadConfigFromEnv(); !reflect.DeepEqual(*got, want) {
-					t.Errorf("LoadConfigFromEnvStrict() = %+v, want LoadConfigFromEnv result %+v", *got, want)
-				}
+				assert.Equal(t, LoadConfigFromEnv(), *got, "LoadConfigFromEnvStrict()")
 			}
-			if gotPort != tc.wantPort || gotURL != tc.wantURL {
-				t.Errorf("Port, RestateURL = %q, %q, want %q, %q", gotPort, gotURL, tc.wantPort, tc.wantURL)
-			}
+			assert.Equal(t, tc.wantPort, gotPort, "Port")
+			assert.Equal(t, tc.wantURL, gotURL, "RestateURL")
 		})
 	}
 }
@@ -366,9 +359,7 @@ func TestDefaultOwnerAgent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.cfg.DefaultOwnerAgent(); got != tc.want {
-				t.Errorf("cfg.DefaultOwnerAgent() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.cfg.DefaultOwnerAgent(), "cfg.DefaultOwnerAgent()")
 		})
 	}
 }
@@ -443,9 +434,7 @@ func TestNormalizeCollaboratorCIAlerts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := NormalizeCollaboratorCIAlerts(tc.owner, tc.rules)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("NormalizeCollaboratorCIAlerts() = %+v, want %+v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeCollaboratorCIAlerts()")
 		})
 	}
 }
@@ -523,32 +512,20 @@ func TestLookupCollaboratorCIAlert(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			channelID, mention, ok := LookupCollaboratorCIAlert(tc.cfg, tc.repo, tc.author)
-			if ok != tc.wantOk || channelID != tc.wantChannelID || mention != tc.wantMention {
-				t.Errorf("LookupCollaboratorCIAlert(%q, %q) = (%q, %q, %v), want (%q, %q, %v)",
-					tc.repo, tc.author, channelID, mention, ok, tc.wantChannelID, tc.wantMention, tc.wantOk)
-			}
+			assert.Equal(t, tc.wantOk, ok, "LookupCollaboratorCIAlert(%q, %q) ok", tc.repo, tc.author)
+			assert.Equal(t, tc.wantChannelID, channelID, "LookupCollaboratorCIAlert(%q, %q) channelID", tc.repo, tc.author)
+			assert.Equal(t, tc.wantMention, mention, "LookupCollaboratorCIAlert(%q, %q) mention", tc.repo, tc.author)
 		})
 	}
 
-	if !HasCollaboratorCIAlertsForRepo(&cfg, "mirrormere") {
-		t.Errorf("expected HasCollaboratorCIAlertsForRepo(mirrormere) to be true")
-	}
-	if HasCollaboratorCIAlertsForRepo(&cfg, "aerial") {
-		t.Errorf("expected HasCollaboratorCIAlertsForRepo(aerial) to be false")
-	}
-	if HasCollaboratorCIAlertsForRepo(&cfg, "") {
-		t.Errorf("expected HasCollaboratorCIAlertsForRepo with empty repo to be false")
-	}
+	assert.True(t, HasCollaboratorCIAlertsForRepo(&cfg, "mirrormere"), "expected HasCollaboratorCIAlertsForRepo(mirrormere) to be true")
+	assert.False(t, HasCollaboratorCIAlertsForRepo(&cfg, "aerial"), "expected HasCollaboratorCIAlertsForRepo(aerial) to be false")
+	assert.False(t, HasCollaboratorCIAlertsForRepo(&cfg, ""), "expected HasCollaboratorCIAlertsForRepo with empty repo to be false")
 	cfgNoAlerts := Config{}
-	if HasCollaboratorCIAlertsForRepo(&cfgNoAlerts, "mirrormere") {
-		t.Errorf("expected false for cfgNoAlerts HasCollaboratorCIAlertsForRepo")
-	}
-	if _, _, ok := LookupCollaboratorCIAlert(&cfgNoAlerts, "mirrormere", "collaborator-user"); ok {
-		t.Errorf("expected false for cfgNoAlerts LookupCollaboratorCIAlert")
-	}
-	if HasCollaboratorCIAlertsForRepo(nil, "mirrormere") {
-		t.Errorf("expected HasCollaboratorCIAlertsForRepo on nil config to be false")
-	}
+	assert.False(t, HasCollaboratorCIAlertsForRepo(&cfgNoAlerts, "mirrormere"), "expected false for cfgNoAlerts HasCollaboratorCIAlertsForRepo")
+	_, _, ok := LookupCollaboratorCIAlert(&cfgNoAlerts, "mirrormere", "collaborator-user")
+	assert.False(t, ok, "expected false for cfgNoAlerts LookupCollaboratorCIAlert")
+	assert.False(t, HasCollaboratorCIAlertsForRepo(nil, "mirrormere"), "expected HasCollaboratorCIAlertsForRepo on nil config to be false")
 }
 
 func TestNormalizeGitHubCredential(t *testing.T) {
@@ -569,9 +546,8 @@ func TestNormalizeGitHubCredential(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, ok := NormalizeGitHubCredential(tc.raw)
-			if got != tc.want || ok != tc.wantOK {
-				t.Errorf("NormalizeGitHubCredential(%q) = (%q, %v), want (%q, %v)", tc.raw, got, ok, tc.want, tc.wantOK)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeGitHubCredential(%q)", tc.raw)
+			assert.Equal(t, tc.wantOK, ok, "NormalizeGitHubCredential(%q) ok", tc.raw)
 		})
 	}
 }

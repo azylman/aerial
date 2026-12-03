@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/githubapitest"
 )
@@ -27,15 +30,11 @@ exit status 1
 done
 `
 	lines := ExtractLogErrorLines(raw, 3)
-	if len(lines) != 3 {
-		t.Fatalf("expected 3 lines, got %d: %v", len(lines), lines)
-	}
+	require.Len(t, lines, 3, "expected 3 lines, got %d: %v", len(lines), lines)
 
 	// Default maxLines when <= 0
 	linesDef := ExtractLogErrorLines(raw, 0)
-	if len(linesDef) == 0 {
-		t.Errorf("expected default maxLines > 0")
-	}
+	assert.NotEmpty(t, linesDef, "expected default maxLines > 0")
 
 	// When no patterns match, returns trailing non-blank lines
 	cleanRaw := `
@@ -44,26 +43,18 @@ line 2
 line 3
 `
 	nonErrLines := ExtractLogErrorLines(cleanRaw, 2)
-	if len(nonErrLines) != 2 {
-		t.Fatalf("expected 2 lines, got %d", len(nonErrLines))
-	}
+	require.Len(t, nonErrLines, 2, "expected 2 lines, got %d", len(nonErrLines))
 }
 
 func TestSanitizeDetailsForPrompt(t *testing.T) {
 	t.Parallel()
 	colored := "\x1b[31mError:\x1b[0m failed test"
 	sanitized := SanitizeDetailsForPrompt(colored, 50)
-	if strings.Contains(sanitized, "\x1b") {
-		t.Errorf("expected ANSI escape codes stripped: %q", sanitized)
-	}
-	if !strings.HasPrefix(sanitized, "Error: failed test") {
-		t.Errorf("expected clean error message, got %q", sanitized)
-	}
+	assert.NotContains(t, sanitized, "\x1b", "expected ANSI escape codes stripped")
+	assert.True(t, strings.HasPrefix(sanitized, "Error: failed test"), "expected clean error message, got %q", sanitized)
 
 	sanitizedDefault := SanitizeDetailsForPrompt(colored, 0)
-	if strings.Contains(sanitizedDefault, "\x1b") {
-		t.Errorf("expected default sanitization to succeed")
-	}
+	assert.NotContains(t, sanitizedDefault, "\x1b", "expected default sanitization to succeed")
 }
 
 func TestFormatCheckFailurePrompt(t *testing.T) {
@@ -80,9 +71,7 @@ func TestFormatCheckFailurePrompt(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatCheckFailurePrompt(" acme/widgets ", 42, "headsha", "test-unit", tc.details, tc.checkURL); got != tc.want {
-				t.Errorf("FormatCheckFailurePrompt() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatCheckFailurePrompt(" acme/widgets ", 42, "headsha", "test-unit", tc.details, tc.checkURL), "FormatCheckFailurePrompt()")
 		})
 	}
 }
@@ -100,9 +89,7 @@ func TestFormatRoboRevPrompt(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatRoboRevPrompt("acme/widgets", 42, "headsha", tc.comment); got != tc.want {
-				t.Errorf("FormatRoboRevPrompt() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatRoboRevPrompt("acme/widgets", 42, "headsha", tc.comment), "FormatRoboRevPrompt()")
 		})
 	}
 }
@@ -124,9 +111,7 @@ func TestFormatCollaboratorPRTarget(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatCollaboratorPRTarget(tc.repo, 42, tc.prTitle, tc.branch, tc.headSHA); got != tc.want {
-				t.Errorf("FormatCollaboratorPRTarget() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatCollaboratorPRTarget(tc.repo, 42, tc.prTitle, tc.branch, tc.headSHA), "FormatCollaboratorPRTarget()")
 		})
 	}
 }
@@ -150,9 +135,7 @@ func TestBuildCollaboratorAlertMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := BuildCollaboratorAlertMessage(tc.mention, "acme/widgets", 42, tc.prTitle, tc.branch, tc.headSHA, tc.checkName, tc.checkURL); got != tc.want {
-				t.Errorf("BuildCollaboratorAlertMessage() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, BuildCollaboratorAlertMessage(tc.mention, "acme/widgets", 42, tc.prTitle, tc.branch, tc.headSHA, tc.checkName, tc.checkURL), "BuildCollaboratorAlertMessage()")
 		})
 	}
 }
@@ -175,9 +158,7 @@ func TestBuildCollaboratorConflictMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := BuildCollaboratorConflictMessage(tc.mention, tc.repo, 42, tc.prTitle, tc.branch, tc.headSHA); got != tc.want {
-				t.Errorf("BuildCollaboratorConflictMessage() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, BuildCollaboratorConflictMessage(tc.mention, tc.repo, 42, tc.prTitle, tc.branch, tc.headSHA), "BuildCollaboratorConflictMessage()")
 		})
 	}
 }
@@ -208,9 +189,7 @@ func TestVerifySignature(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := VerifySignature(tc.secret, tc.header, tc.body)
-			if got != tc.wantValid {
-				t.Errorf("VerifySignature() = %v, want %v", got, tc.wantValid)
-			}
+			assert.Equal(t, tc.wantValid, got, "VerifySignature()")
 		})
 	}
 }
@@ -239,17 +218,13 @@ func TestClientGetJSON(t *testing.T) {
 			switch {
 			case tc.wantStatus != 0:
 				statusErr, ok := errors.AsType[*githubapi.StatusError](err)
-				if !ok || statusErr.StatusCode != tc.wantStatus {
-					t.Fatalf("err = %v, want StatusError %d", err, tc.wantStatus)
-				}
+				require.True(t, ok, "err = %v, want StatusError %d", err, tc.wantStatus)
+				require.Equal(t, tc.wantStatus, statusErr.StatusCode, "StatusError code")
 			case tc.wantErrSub != "":
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("err = %v, want substring %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub)
 			default:
-				if err != nil || comment.ID != tc.wantID {
-					t.Fatalf("GetJSON = (%v, %+v), want id %d", err, comment, tc.wantID)
-				}
+				require.NoError(t, err, "GetJSON")
+				require.Equal(t, tc.wantID, comment.ID, "GetJSON")
 			}
 		})
 	}
@@ -270,12 +245,9 @@ func TestClientNewRequest(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, err := tc.client.NewRequest(context.Background(), http.MethodGet, "/path", nil)
-			if err != nil {
-				t.Fatalf("NewRequest error = %v", err)
-			}
-			if req.URL.String() != tc.wantURL || req.Header.Get("Authorization") != tc.wantAuth {
-				t.Errorf("NewRequest = (%q, %q), want (%q, %q)", req.URL.String(), req.Header.Get("Authorization"), tc.wantURL, tc.wantAuth)
-			}
+			require.NoError(t, err, "NewRequest")
+			assert.Equal(t, tc.wantURL, req.URL.String(), "NewRequest URL")
+			assert.Equal(t, tc.wantAuth, req.Header.Get("Authorization"), "NewRequest Authorization")
 		})
 	}
 }
@@ -316,8 +288,11 @@ func TestFetchSinglePR(t *testing.T) {
 				client = nil
 			}
 			got, err := FetchSinglePR(context.Background(), client, tc.repo, tc.pr)
-			if got.Number != tc.want || (tc.wantErr == "") != (err == nil) || (err != nil && err.Error() != tc.wantErr) {
-				t.Errorf("FetchSinglePR() = (#%d, %v), want (#%d, %q)", got.Number, err, tc.want, tc.wantErr)
+			assert.Equal(t, tc.want, got.Number, "FetchSinglePR() number")
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "FetchSinglePR()")
+			} else {
+				assert.EqualError(t, err, tc.wantErr, "FetchSinglePR()")
 			}
 		})
 	}
@@ -348,12 +323,13 @@ func TestFetchSinglePRWithMergeabilityRetry(t *testing.T) {
 			t.Parallel()
 			api := githubapitest.New(t, conflictRoutes)
 			got, err := FetchSinglePRWithMergeabilityRetry(tc.ctx, NewClient(api.Client(), api.URL(), "token"), "acme/widgets", tc.pr, tc.retries)
-			if got.Number != tc.want || (tc.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Errorf("FetchSinglePRWithMergeabilityRetry() = (#%d, %v), want (#%d, %q)", got.Number, err, tc.want, tc.wantErr)
+			assert.Equal(t, tc.want, got.Number, "FetchSinglePRWithMergeabilityRetry() number")
+			if tc.wantErr == "" {
+				assert.NoError(t, err, "FetchSinglePRWithMergeabilityRetry()")
+			} else {
+				assert.ErrorContains(t, err, tc.wantErr, "FetchSinglePRWithMergeabilityRetry()")
 			}
-			if n := len(api.Requests()); n != tc.wantRequests {
-				t.Errorf("requests = %d, want %d", n, tc.wantRequests)
-			}
+			assert.Len(t, api.Requests(), tc.wantRequests, "requests")
 		})
 	}
 }
@@ -403,12 +379,13 @@ func TestResolvePRFromCommitSHA(t *testing.T) {
 				client = nil
 			}
 			prNum, branch, err := ResolvePRFromCommitSHA(context.Background(), client, tc.repo, tc.sha)
-			if (tc.wantErr == "") != (err == nil) || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
-				t.Fatalf("ResolvePRFromCommitSHA() err = %v, want %q", err, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err, "ResolvePRFromCommitSHA()")
+			} else {
+				require.ErrorContains(t, err, tc.wantErr, "ResolvePRFromCommitSHA()")
 			}
-			if prNum != tc.wantPR || branch != tc.wantBranch {
-				t.Errorf("ResolvePRFromCommitSHA() = (%d, %q), want (%d, %q)", prNum, branch, tc.wantPR, tc.wantBranch)
-			}
+			assert.Equal(t, tc.wantPR, prNum, "ResolvePRFromCommitSHA() pr")
+			assert.Equal(t, tc.wantBranch, branch, "ResolvePRFromCommitSHA() branch")
 		})
 	}
 }
@@ -435,12 +412,8 @@ func TestResolveCommitPR(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := ResolveCommitPR(context.Background(), client, "acme/widgets", tc.sha)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ResolveCommitPR() err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got != tc.want {
-				t.Errorf("ResolveCommitPR() = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.wantErr, (err != nil), "ResolveCommitPR()")
+			assert.Equal(t, tc.want, got, "ResolveCommitPR()")
 		})
 	}
 }
@@ -463,9 +436,7 @@ func TestCommitPRMergedOn(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.pr.MergedOn(tc.sha); got != tc.want {
-				t.Errorf("MergedOn(%q) = %v, want %v", tc.sha, got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.pr.MergedOn(tc.sha), "MergedOn(%q)", tc.sha)
 		})
 	}
 }

@@ -175,7 +175,7 @@ func TestRunApp(t *testing.T) {
 			case err := <-done:
 				runAppRequireErr(t, err, tc.wantErr)
 			case <-time.After(10 * time.Second):
-				t.Fatal("RunApp did not return within 10s")
+				require.FailNow(t, "RunApp did not return within 10s")
 			}
 			if tc.bus != nil && tc.bus.CloseErr == nil {
 				assert.EqualError(t, mem.Publish(context.Background(), "probe", "", "x"), "pubsub: memory bus closed", "RunApp must close the bus")

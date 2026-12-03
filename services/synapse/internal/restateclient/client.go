@@ -21,7 +21,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,12 +28,15 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+const errDomain = "synapse.restateclient"
 
 // Frozen PRObject handler surface from chunk-01. SendPREvent rejects any
 // handler outside this set without emitting a request.
@@ -193,10 +195,10 @@ func NewClient(baseURL, owner, prService, repoService string, httpClient *http.C
 func (c *Client) qualifyRepo(repo string) (string, error) {
 	qualified := githubapi.QualifyRepo(c.owner, repo)
 	if qualified == "" {
-		return "", fmt.Errorf("%w: repo is required", ErrInvalidEvent)
+		return "", oops.In(errDomain).Errorf("%w: repo is required", ErrInvalidEvent)
 	}
 	if !strings.Contains(qualified, "/") {
-		return "", fmt.Errorf("%w: repo %q has no owner and github_owner is unset", ErrInvalidEvent, qualified)
+		return "", oops.In(errDomain).With("repo", qualified).Errorf("%w: repo %q has no owner and github_owner is unset", ErrInvalidEvent, qualified)
 	}
 	return qualified, nil
 }
@@ -210,10 +212,10 @@ func (c *Client) qualifyRepo(repo string) (string, error) {
 // an ownership hint carried in the payload, never a routing input.
 func (c *Client) SendPREvent(ctx context.Context, handler string, ev prwire.PREvent) error {
 	if !prHandlers[handler] {
-		return fmt.Errorf("%w: unknown pr handler %q", ErrInvalidEvent, handler)
+		return oops.In(errDomain).Errorf("%w: unknown pr handler %q", ErrInvalidEvent, handler)
 	}
 	if strings.TrimSpace(c.baseURL) == "" {
-		return errors.New("restate is not configured")
+		return oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(ev.Repo)
 	if err != nil {
@@ -221,7 +223,7 @@ func (c *Client) SendPREvent(ctx context.Context, handler string, ev prwire.PREv
 	}
 	ev.Repo = repo
 	if ev.PRNumber <= 0 {
-		return fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
+		return oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
 	return c.send(ctx, c.prService, prwire.PRObjectKey(ev.Repo, ev.PRNumber), handler, ev)
 }
@@ -230,10 +232,10 @@ func (c *Client) SendPREvent(ctx context.Context, handler string, ev prwire.PREv
 // one-way send.
 func (c *Client) SendRepoEvent(ctx context.Context, handler string, ev prwire.RepoEvent) error {
 	if !repoHandlers[handler] {
-		return fmt.Errorf("%w: unknown repo handler %q", ErrInvalidEvent, handler)
+		return oops.In(errDomain).Errorf("%w: unknown repo handler %q", ErrInvalidEvent, handler)
 	}
 	if strings.TrimSpace(c.baseURL) == "" {
-		return errors.New("restate is not configured")
+		return oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(ev.Repo)
 	if err != nil {
@@ -249,13 +251,13 @@ func (c *Client) SendRepoEvent(ctx context.Context, handler string, ev prwire.Re
 func (c *Client) SendSHAEvent(ctx context.Context, handler string, ev prwire.SHAEvent) error {
 	allowed, ok := repoSHAHandlers[handler]
 	if !ok {
-		return fmt.Errorf("%w: unknown repo sha handler %q", ErrInvalidEvent, handler)
+		return oops.In(errDomain).Errorf("%w: unknown repo sha handler %q", ErrInvalidEvent, handler)
 	}
 	if !allowed[ev.Handler] {
-		return fmt.Errorf("%w: pr handler %q is not routable by %s", ErrInvalidEvent, ev.Handler, handler)
+		return oops.In(errDomain).Errorf("%w: pr handler %q is not routable by %s", ErrInvalidEvent, ev.Handler, handler)
 	}
 	if strings.TrimSpace(c.baseURL) == "" {
-		return errors.New("restate is not configured")
+		return oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(ev.Repo)
 	if err != nil {
@@ -264,7 +266,7 @@ func (c *Client) SendSHAEvent(ctx context.Context, handler string, ev prwire.SHA
 	ev.Repo = repo
 	ev.SHA = strings.TrimSpace(ev.SHA)
 	if ev.SHA == "" || prwire.IsZeroSHA(ev.SHA) {
-		return fmt.Errorf("%w: sha is required", ErrInvalidEvent)
+		return oops.In(errDomain).Errorf("%w: sha is required", ErrInvalidEvent)
 	}
 	ev.Event.Repo = ev.Repo
 	return c.send(ctx, c.repoService, prwire.RepoObjectKey(ev.Repo), handler, ev)
@@ -275,7 +277,7 @@ func (c *Client) SendSHAEvent(ctx context.Context, handler string, ev prwire.SHA
 func callObject[Req, Resp any](ctx context.Context, c *Client, service, key, handler string, req Req) (Resp, error) {
 	var zero Resp
 	if c.ingress == nil {
-		return zero, errors.New("restate is not configured")
+		return zero, oops.In(errDomain).New("restate is not configured")
 	}
 	out, err := ingress.Object[Req, Resp](
 		c.ingress, url.PathEscape(service), url.PathEscape(key), handler,
@@ -290,7 +292,7 @@ func callObject[Req, Resp any](ctx context.Context, c *Client, service, key, han
 // lookup. It records nothing.
 func (c *Client) ResolvePRBySHA(ctx context.Context, repo, sha string) (prwire.ResolveSHAResponse, error) {
 	if c.ingress == nil {
-		return prwire.ResolveSHAResponse{}, errors.New("restate is not configured")
+		return prwire.ResolveSHAResponse{}, oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
 	if err != nil {
@@ -298,7 +300,7 @@ func (c *Client) ResolvePRBySHA(ctx context.Context, repo, sha string) (prwire.R
 	}
 	sha = strings.TrimSpace(sha)
 	if sha == "" {
-		return prwire.ResolveSHAResponse{}, fmt.Errorf("%w: sha is required", ErrInvalidEvent)
+		return prwire.ResolveSHAResponse{}, oops.In(errDomain).Errorf("%w: sha is required", ErrInvalidEvent)
 	}
 	type resolveSHARequest struct {
 		Repo string `json:"repo"`
@@ -318,14 +320,14 @@ func (c *Client) GetDeployView(ctx context.Context, repo string, prNumber int) (
 func queryPR[T any](ctx context.Context, c *Client, repo string, prNumber int, handler string) (T, error) {
 	var zero T
 	if c.ingress == nil {
-		return zero, errors.New("restate is not configured")
+		return zero, oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
 	if err != nil {
 		return zero, err
 	}
 	if prNumber <= 0 {
-		return zero, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
+		return zero, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
 	return callObject[struct{}, T](ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), handler, struct{}{})
 }
@@ -353,7 +355,7 @@ func (c *Client) ListRollouts(ctx context.Context) ([]prwire.RolloutRef, error) 
 // requests (400) come back as terminal ingress.Error values.
 func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwire.RegisterResponse, error) {
 	if c.ingress == nil {
-		return prwire.RegisterResponse{}, errors.New("restate is not configured")
+		return prwire.RegisterResponse{}, oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(req.Repo)
 	if err != nil {
@@ -361,7 +363,7 @@ func (c *Client) Register(ctx context.Context, req prwire.RegisterRequest) (prwi
 	}
 	req.Repo = repo
 	if req.PRNumber <= 0 {
-		return prwire.RegisterResponse{}, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
+		return prwire.RegisterResponse{}, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
 	return callObject[prwire.RegisterRequest, prwire.RegisterResponse](
 		ctx, c, c.prService, prwire.PRObjectKey(req.Repo, req.PRNumber), prwire.PRHandlerRegister, req,
@@ -380,14 +382,14 @@ func (c *Client) GetBuildLifecycle(ctx context.Context, repo string, prNumber in
 // authorized for the stored owner as a terminal 409.
 func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, req prwire.RetryReadinessRequest) (prwire.RetryReadinessResponse, error) {
 	if c.ingress == nil {
-		return prwire.RetryReadinessResponse{}, errors.New("restate is not configured")
+		return prwire.RetryReadinessResponse{}, oops.In(errDomain).New("restate is not configured")
 	}
 	repo, err := c.qualifyRepo(repo)
 	if err != nil {
 		return prwire.RetryReadinessResponse{}, err
 	}
 	if prNumber <= 0 {
-		return prwire.RetryReadinessResponse{}, fmt.Errorf("%w: pr_number is required", ErrInvalidEvent)
+		return prwire.RetryReadinessResponse{}, oops.In(errDomain).Errorf("%w: pr_number is required", ErrInvalidEvent)
 	}
 	return callObject[prwire.RetryReadinessRequest, prwire.RetryReadinessResponse](
 		ctx, c, c.prService, prwire.PRObjectKey(repo, prNumber), prwire.PRHandlerRetryReadiness, req,
@@ -397,7 +399,7 @@ func (c *Client) RetryReadiness(ctx context.Context, repo string, prNumber int, 
 func (c *Client) send(ctx context.Context, service, key, handler string, payload any) error {
 	keyBytes, err := json.Marshal(idempotencyPayload(payload))
 	if err != nil {
-		return fmt.Errorf("marshal restate idempotency payload: %w", err)
+		return oops.In(errDomain).Wrapf(err, "marshal restate idempotency payload")
 	}
 	idKey := SendIdempotencyKey(EventIdentityFromContext(ctx), handler, keyBytes)
 	var opts []ingress.SendOption
@@ -415,7 +417,7 @@ func wrapIngressError(err error) error {
 	if _, ok := errors.AsType[ingress.Error](err); ok {
 		return err
 	}
-	return fmt.Errorf("restate ingress request failed: %w", err)
+	return oops.In(errDomain).Wrapf(err, "restate ingress request failed")
 }
 
 // idempotencyPayload strips wall-clock noise from a payload before it is
