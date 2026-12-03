@@ -214,15 +214,24 @@ describe('HandbookView component', () => {
     expect(sidebar.querySelectorAll('.handbook-category-group')).toHaveLength(6);
     expect(sidebar.querySelectorAll('.handbook-nav-link')).toHaveLength(29);
 
-    // Single placeholder subsection matching page title hides redundant On This Page TOC
-    expect(screen.queryByRole('navigation', { name: 'Section table of contents' })).toBeNull();
-
-    const firstSection = screen.getByTestId('section-closed-loop-thesis');
-    expect(firstSection.textContent).toContain('Coming soon.');
-
     expect(screen.queryByTestId('prev-page-btn')).toBeNull();
     const nextBtn = screen.getByTestId('next-page-btn');
     expect(nextBtn.getAttribute('href')).toBe('#/docs/getting-started/cluster-bootstrap');
+  });
+
+  it('hides redundant On This Page TOC when a single section matches page title', () => {
+    render(
+      <HandbookView
+        categoryId="getting-started"
+        pageId="secrets-and-auth"
+        categories={FIXTURE_CATEGORIES}
+      />
+    );
+
+    expect(screen.queryByRole('navigation', { name: 'Section table of contents' })).toBeNull();
+    expect(screen.getByTestId('section-secrets-and-auth').textContent).toContain(
+      'Second category body text.'
+    );
   });
 
   it('supports cross-category linear Prev/Next pagination', () => {
@@ -272,26 +281,22 @@ describe('HandbookView component', () => {
   });
 
   it('filters categories and pages via instant client-side search', () => {
-    render(<HandbookView />);
+    render(<HandbookView categories={FIXTURE_CATEGORIES} />);
 
     const searchInput = screen.getByTestId('handbook-search-input');
-    fireEvent.change(searchInput, { target: { value: 'Vikunja' } });
+    fireEvent.change(searchInput, { target: { value: 'CoreDNS' } });
 
     expect(screen.getByTestId('search-results-count').textContent).toContain('1 page matches');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Shared Task Graph & DAG Queue'
-    );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Infisical Machine Identity');
 
-    fireEvent.change(searchInput, { target: { value: 'GitOps' } });
+    fireEvent.change(searchInput, { target: { value: 'summary' } });
     expect(screen.getByTestId('search-results-count').textContent).toContain('pages match');
 
     const clearBtn = screen.getByTestId('handbook-clear-search-btn');
     fireEvent.click(clearBtn);
 
     expect(screen.queryByTestId('handbook-clear-search-btn')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
-      'Architecture & Closed-Loop Thesis'
-    );
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Fixture Thesis Page');
   });
 
   it('shows empty search state when query matches zero topics', () => {
