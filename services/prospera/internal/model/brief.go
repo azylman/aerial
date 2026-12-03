@@ -229,6 +229,9 @@ func BuildPostCallSummaryPrompt(call *VoiceCall) string {
 
 	if call != nil {
 		for _, turn := range call.Transcript {
+			if IsInternalRole(turn.Role) {
+				continue
+			}
 			cleaned := untrustedTranscriptTagRegex.ReplaceAllString(turn.Text, "")
 			cleaned = strings.TrimSpace(cleaned)
 			role := strings.TrimSpace(turn.Role)

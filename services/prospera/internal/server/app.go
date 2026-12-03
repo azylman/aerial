@@ -223,6 +223,7 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	server := NewServer(cfgSrc, st, twilioClient, tokenMgr, sessionMgr, reporter)
 
 	if bus := setupProsperaBus(ctx, server, cfg.NATSURL); bus != nil {
+		reporter.SetEventBus(bus)
 		defer httpkit.CloseWarn(bus, "prospera event bus on shutdown")
 	}
 

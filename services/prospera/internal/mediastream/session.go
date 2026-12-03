@@ -565,12 +565,18 @@ func (s *MediaStreamSession) handleModelTurnPart(ctx context.Context, part *gena
 		ulaw := audio.PCM16ToMuLaw(pcm8k)
 		s.enqueueOutboundUlaw(ulaw)
 	}
-	if part.Text != "" && !part.Thought && s.store != nil {
-		if err := s.store.AppendTranscriptTurn(ctx, s.callID, model.TranscriptTurn{
-			Role:      "assistant",
-			Text:      part.Text,
+	if part.Text != "" && s.store != nil {
+		turn := model.TranscriptTurn{
 			Timestamp: time.Now().UTC(),
-		}); err != nil {
+		}
+		if part.Thought {
+			turn.Role = model.RoleThought
+			turn.Thinking = part.Text
+		} else {
+			turn.Role = "assistant"
+			turn.Text = part.Text
+		}
+		if err := s.store.AppendTranscriptTurn(ctx, s.callID, turn); err != nil {
 			slog.ErrorContext(ctx, "prospera: append transcript turn err", "error", err)
 		}
 	}

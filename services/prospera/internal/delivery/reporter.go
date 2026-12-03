@@ -20,6 +20,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
 
+	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/restatekit"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -54,10 +55,24 @@ type Reporter struct {
 	geminiBaseURL     string
 	recordingProvider func(callID string) []byte
 	recordingDeleter  func(callID string)
+	bus               pubsub.Bus
 }
 
 // ReporterOption configures Reporter.
 type ReporterOption func(*Reporter)
+
+// WithReporterEventBus configures an optional NATS event bus for publishing
+// completed call transcripts to AERIAL_TRANSCRIPTS.
+func WithReporterEventBus(bus pubsub.Bus) ReporterOption {
+	return func(r *Reporter) {
+		r.bus = bus
+	}
+}
+
+// SetEventBus attaches or replaces the NATS event bus used for transcript export.
+func (r *Reporter) SetEventBus(bus pubsub.Bus) {
+	r.bus = bus
+}
 
 // WithReporterRecordingProvider configures an optional callback to fetch an in-memory WAV recording for a call.
 func WithReporterRecordingProvider(fn func(callID string) []byte) ReporterOption {
@@ -193,6 +208,9 @@ func (r *Reporter) pendingTranscript(ctx context.Context, callID string) (transc
 func formatTranscriptTurns(turns []model.TranscriptTurn) string {
 	var sb strings.Builder
 	for _, turn := range turns {
+		if model.IsInternalRole(turn.Role) {
+			continue
+		}
 		speaker := "Prospera"
 		switch strings.ToLower(turn.Role) {
 		case roleUser, "caller", "human":
@@ -480,9 +498,14 @@ func (p *ProsperaReport) DeliverReport(ctx restate.ObjectContext, req DeliverRep
 	}, restate.WithName("mark-delivered")); stepErr != nil {
 		return stepErr
 	}
-	_, err = runStep(ctx, "delete-recording", func(context.Context) (struct{}, error) {
+	if _, stepErr := runStep(ctx, "delete-recording", func(context.Context) (struct{}, error) {
 		p.reporter.deleteRecording(callID)
 		return struct{}{}, nil
+	}); stepErr != nil {
+		return stepErr
+	}
+	_, err = runStep(ctx, "publish-call-transcript", func(c context.Context) (struct{}, error) {
+		return struct{}{}, p.reporter.PublishCallTranscript(c, call)
 	})
 	return err
 }
