@@ -263,6 +263,16 @@ func TestProcessGitHubEventRestateOwned(t *testing.T) {
 	}
 }
 
+func assertRestateReadErr(t *testing.T, label string, err error, wantErr, wantTerminal bool) {
+	t.Helper()
+	if (err != nil) != wantErr {
+		t.Fatalf("%s err = %v, want err %v", label, err, wantErr)
+	}
+	if failed, terminal := restateSendFailure(err); failed != wantErr || terminal != wantTerminal {
+		t.Fatalf("restateSendFailure(%s) = %v/%v, want %v/%v", label, failed, terminal, wantErr, wantTerminal)
+	}
+}
+
 // TestRestateBuildMetadataStore pins the buildmeta store restate-owned
 // events use: reads come from PRObject.GetBuildLifecycle, records are
 // HandleBuildMetadata sends carrying the optional fact.
@@ -280,13 +290,16 @@ func TestRestateBuildMetadataStore(t *testing.T) {
 		wantMetaRun   int64
 		wantMetaFound bool
 		wantReadErr   bool
+		wantTerminal  bool
 		wantRecordErr bool
 		wantSendSub   string
 	}{
 		{name: "found lifecycle and metadata map through", callCode: 200, callBody: lifecycleBody, fact: &fact, wantLifecycle: model.PRBuildLifecycle{Status: "open", HeadSHA: "h1", Started: true}, wantMetaRun: 9, wantMetaFound: true, wantSendSub: `"facts":[{"event":"check_updated"`},
 		{name: "unknown pr reads zero", callCode: 200, callBody: `{"found":false}`, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "read failure surfaces", callCode: 500, callBody: "boom", wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
-		{name: "no restate url fails every call", noURL: true, wantReadErr: true, wantRecordErr: true},
+		{name: "read failure surfaces as retryable", callCode: http.StatusInternalServerError, callBody: "boom", wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
+		{name: "request timeout surfaces as retryable", callCode: http.StatusRequestTimeout, callBody: `{"message":"timeout"}`, wantReadErr: true, wantSendSub: `"build_metadata":{"version":0`},
+		{name: "client error surfaces as terminal", callCode: http.StatusNotFound, callBody: `{"message":"not found"}`, wantReadErr: true, wantTerminal: true, wantSendSub: `"build_metadata":{"version":0`},
+		{name: "no restate url fails every call as retryable", noURL: true, wantReadErr: true, wantRecordErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -301,9 +314,8 @@ func TestRestateBuildMetadataStore(t *testing.T) {
 			ctx := ownedCtx()
 			lc, lcErr := store.LoadPRBuildLifecycle(ctx, "azylman/aerial", 42)
 			m, found, mErr := store.LoadPRBuildMetadata(ctx, "azylman/aerial", 42)
-			if (lcErr != nil) != tc.wantReadErr || (mErr != nil) != tc.wantReadErr {
-				t.Fatalf("read errs = %v / %v, want err %v", lcErr, mErr, tc.wantReadErr)
-			}
+			assertRestateReadErr(t, "LoadPRBuildLifecycle", lcErr, tc.wantReadErr, tc.wantTerminal)
+			assertRestateReadErr(t, "LoadPRBuildMetadata", mErr, tc.wantReadErr, tc.wantTerminal)
 			if lc != tc.wantLifecycle || found != tc.wantMetaFound || m.RunID != tc.wantMetaRun {
 				t.Fatalf("reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
 			}
