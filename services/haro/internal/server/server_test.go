@@ -111,7 +111,9 @@ func runServerHTTPCase(t *testing.T, ts *httptest.Server, tc serverHTTPTestCase)
 	defer resp.Body.Close()
 	if tc.name == "notification 204" {
 		require.Contains(t, []int{tc.wantStatus, http.StatusOK, http.StatusAccepted}, resp.StatusCode, "%s got status %d, want %d", tc.name, resp.StatusCode, tc.wantStatus)
+		return
 	}
+	require.Equal(t, tc.wantStatus, resp.StatusCode, "%s status", tc.name)
 }
 
 func runServerRPCCase(t *testing.T, ts *httptest.Server, tc serverRPCTestCase) {
