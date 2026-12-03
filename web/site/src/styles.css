@@ -164,56 +164,6 @@ a:hover {
   }
 }
 
-.chapter-jump-container {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-}
-
-/* Hide chapter dropdown on landing view to avoid redundant navigation and navbar overflow */
-.chapter-jump-container.landing-hidden {
-  display: none;
-}
-
-@media (max-width: 900px) {
-  .chapter-jump-container {
-    display: none;
-  }
-}
-
-.chapter-select {
-  appearance: none;
-  -webkit-appearance: none;
-  max-width: 140px;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  white-space: nowrap;
-  padding: 0.35rem 1.75rem 0.35rem 0.65rem;
-  border-radius: 0.375rem;
-  border: 1px solid var(--ae-border);
-  background-color: var(--ae-surface);
-  color: var(--ae-ink);
-  font-family: inherit;
-  font-size: 0.8125rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: border-color 0.15s ease;
-}
-
-.chapter-select:focus {
-  outline: none;
-  border-color: var(--ae-accent);
-}
-
-.chapter-select-arrow {
-  position: absolute;
-  right: 0.65rem;
-  pointer-events: none;
-  color: var(--ae-ink-muted);
-  font-size: 0.75rem;
-}
-
 .navbar-actions {
   display: flex;
   align-items: center;
@@ -472,8 +422,8 @@ a:hover {
 /* Handbook View Layout */
 .handbook-container {
   display: grid;
-  grid-template-columns: 260px 1fr;
-  gap: 2.5rem;
+  grid-template-columns: 320px 1fr;
+  gap: 2rem;
   align-items: start;
 }
 
@@ -482,10 +432,25 @@ a:hover {
   top: 5rem;
   max-height: calc(100vh - 6.5rem);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ae-border) transparent;
   background-color: var(--ae-surface);
   border: 1px solid var(--ae-border);
   border-radius: 0.75rem;
   padding: 1.25rem;
+}
+
+.handbook-sidebar::-webkit-scrollbar {
+  width: 6px;
+}
+
+.handbook-sidebar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.handbook-sidebar::-webkit-scrollbar-thumb {
+  background-color: var(--ae-border);
+  border-radius: 9999px;
 }
 
 .handbook-sidebar-title {
@@ -886,10 +851,6 @@ a:hover {
   .navbar-container {
     flex-wrap: wrap;
     padding: 0.75rem 1rem;
-  }
-
-  .chapter-jump-container {
-    display: none;
   }
 
   .brand-pill {

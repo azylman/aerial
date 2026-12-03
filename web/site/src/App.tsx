@@ -1,10 +1,9 @@
-import { type ChangeEvent, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
 import {
   findPageBySection,
-  HANDBOOK_CATEGORIES,
   resolveHandbookRoute,
 } from './data/chapters';
 
@@ -171,9 +170,6 @@ export function App() {
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
 
-  const currentDoc = resolveHandbookRoute(route.categoryId, route.pageId);
-  const currentDocValue = `${currentDoc.category.id}/${currentDoc.page.id}`;
-
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
     if (route.sectionId) {
@@ -234,10 +230,6 @@ export function App() {
     if (target && typeof target.scrollIntoView === 'function') {
       target.scrollIntoView({ behavior: 'smooth' });
     }
-  };
-
-  const handleHandbookJump = (event: ChangeEvent<HTMLSelectElement>) => {
-    window.location.hash = `#/docs/${event.target.value}`;
   };
 
   return (
@@ -326,31 +318,6 @@ export function App() {
             >
               Handbook
             </a>
-
-            <div className={`chapter-jump-container ${route.view === 'landing' ? 'landing-hidden' : ''}`}>
-              <select
-                className="chapter-select"
-                aria-label="Handbook quick-jump"
-                value={route.view === 'docs' ? currentDocValue : ''}
-                onChange={handleHandbookJump}
-              >
-                <option value="" disabled>
-                  Jump to topic...
-                </option>
-                {HANDBOOK_CATEGORIES.map((cat) => (
-                  <optgroup key={cat.id} label={`${cat.number}. ${cat.title}`}>
-                    {cat.pages.map((page) => (
-                      <option key={page.id} value={`${cat.id}/${page.id}`}>
-                        {page.title}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <span className="chapter-select-arrow" aria-hidden="true">
-                ▾
-              </span>
-            </div>
           </nav>
 
           <div className="navbar-actions">

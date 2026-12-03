@@ -44,7 +44,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The `./scripts/aerial-pr.sh init` command clones the target repository over the loopback Git proxy into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
             'The script also prunes stale scratch directories older than 24 hours on startup. Agents perform all edits, builds, and tests inside the scratch directory.',
           ],
-          bullets: [
+          steps: [
             'Run `./scripts/aerial-pr.sh init <repo>` before editing any repository file.',
             'Pass `--branch <name>` when continuing work on an existing feature branch.',
             'Keep all code edits and build artifacts inside the returned `scratch_dir` path.',
@@ -65,7 +65,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'Before pushing a branch, `./scripts/aerial-pr.sh submit` stages all changes except `PR_DESCRIPTION.md` and runs `./scripts/verify.sh --staged`. If verification fails, the script aborts the push and keeps the scratch directory for debugging.',
             'After the Pull Request opens cleanly, an exit trap shuts down any local Bazel server and deletes the scratch directory.',
           ],
-          bullets: [
+          steps: [
             'Write a clear summary in `PR_DESCRIPTION.md` at the root of the scratch directory.',
             'Run `./scripts/verify.sh --staged` locally before submitting the branch.',
             'Run `./scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"` to push and open the Pull Request.',
@@ -75,6 +75,32 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             title: 'Zero Direct Mutations on Main',
             text: 'Agents never push directly to the default branch. Every repository change travels through a scratch clone, local verification, and a reviewed Pull Request.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'cluster-bootstrap',
+          label: 'Prerequisites & Cluster Bootstrap',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'two-repo-gitops',
+          label: 'Two-Repo GitOps Philosophy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'ci-cd-gitops',
+          label: 'Declarative Migrations, CI & GitOps Deploy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -138,6 +164,26 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'Inject the upstream `Authorization` header strictly in memory.',
             'Verify that `.git/config` never stores a token or password.',
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'secrets-and-auth',
+          label: 'Secrets & Infisical Authentication',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'read-only-workspaces',
+          label: 'Read-Only Mounts & Scratch Workspaces',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -222,6 +268,26 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             title: 'Defense in Depth Across Layers',
             text: 'Environment scrubbing prevents exposure at runtime, while log sanitizers and OTLP redaction catch accidental leaks before data leaves memory.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'secrets-and-auth',
+          label: 'Secrets & Infisical Authentication',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'observability',
+          label: 'Observability (Metrics, Logs & Traces)',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -322,6 +388,26 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             title: 'Least-Privilege Cluster Identity',
             text: 'Disabling default token automounting ensures that helper sidecars and batch jobs cannot query the Kubernetes API unless explicitly granted a ServiceAccount.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'configuration',
+          label: 'Configuring config.yaml & Persona',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'mcp-and-webhooks',
+          label: 'Custom MCP Servers & Channel Webhooks',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },

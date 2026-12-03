@@ -15,7 +15,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'The task graph service separates deferred backlog items from active build execution. Each task stores a title, scope description, status, and explicit blocker links.',
           'Directed edges model prerequisite work across repositories and services. A task stays blocked until every upstream dependency closes.',
         ],
-        bullets: [
+        steps: [
           'Create tasks with explicit acceptance criteria and target repository names.',
           'Link dependent tasks so the graph prevents out-of-order execution.',
           'Claim a task before starting work to prevent duplicate effort across agents.',
@@ -54,6 +54,26 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         },
       },
     ],
+    relatedPages: [
+      {
+        categoryId: 'getting-started',
+        pageId: 'first-hour',
+        label: 'Your First Hour with Aerial',
+        relation: 'tutorial',
+      },
+      {
+        categoryId: 'architecture',
+        pageId: 'multi-pr-orchestration',
+        label: 'Multi-PR Cross-Repo Orchestration',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'tools-cli-reference',
+        label: 'Built-in Tools, MCPs & CLI Reference',
+        relation: 'reference',
+      },
+    ],
   },
   {
     id: 'tiered-review',
@@ -89,6 +109,26 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           title: 'Zero-Bypass Verification',
           text: 'Run local verification and resolve every blocking review finding before merging any pull request.',
         },
+      },
+    ],
+    relatedPages: [
+      {
+        categoryId: 'architecture',
+        pageId: 'multi-pr-orchestration',
+        label: 'Multi-PR Cross-Repo Orchestration',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'security',
+        pageId: 'read-only-workspaces',
+        label: 'Read-Only Mounts & Scratch Workspaces',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'tools-cli-reference',
+        label: 'Built-in Tools, MCPs & CLI Reference',
+        relation: 'reference',
       },
     ],
   },
@@ -142,6 +182,32 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         ],
       },
     ],
+    relatedPages: [
+      {
+        categoryId: 'architecture',
+        pageId: 'two-repo-gitops',
+        label: 'Two-Repo GitOps Philosophy',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'architecture',
+        pageId: 'ci-cd-gitops',
+        label: 'Declarative Migrations, CI & GitOps Deploy',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'operations',
+        pageId: 'upgrades-backups-lkgc',
+        label: 'Upgrades, Backups & LKGC Fallback',
+        relation: 'how-to',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'tools-cli-reference',
+        label: 'Built-in Tools, MCPs & CLI Reference',
+        relation: 'reference',
+      },
+    ],
   },
   {
     id: 'ci-cd-gitops',
@@ -173,11 +239,37 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'GitHub Actions runs Bazel build and test targets with remote build caching. Cached test outputs keep feedback fast across Go, Rust, and TypeScript packages.',
           'When all required checks and roborev pass, the repository merges the pull request automatically. A push webhook notifies Flux CD, which pulls the new container digest and rolls out updated pods.',
         ],
-        bullets: [
+        steps: [
           'Run ./scripts/verify.sh --staged locally before pushing.',
           'Verify all required GitHub Actions checks pass on the pull request.',
           'Let Flux CD reconcile cluster manifests automatically after merge.',
         ],
+      },
+    ],
+    relatedPages: [
+      {
+        categoryId: 'operations',
+        pageId: 'upgrades-backups-lkgc',
+        label: 'Upgrades, Backups & LKGC Fallback',
+        relation: 'how-to',
+      },
+      {
+        categoryId: 'operations',
+        pageId: 'troubleshooting',
+        label: 'Troubleshooting & Recovery',
+        relation: 'how-to',
+      },
+      {
+        categoryId: 'security',
+        pageId: 'read-only-workspaces',
+        label: 'Read-Only Mounts & Scratch Workspaces',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'tools-cli-reference',
+        label: 'Built-in Tools, MCPs & CLI Reference',
+        relation: 'reference',
       },
     ],
   },
@@ -216,6 +308,32 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         },
       },
     ],
+    relatedPages: [
+      {
+        categoryId: 'getting-started',
+        pageId: 'configuration',
+        label: 'Configuring config.yaml & Persona',
+        relation: 'tutorial',
+      },
+      {
+        categoryId: 'using-and-customizing',
+        pageId: 'mcp-and-webhooks',
+        label: 'Custom MCP Servers & Channel Webhooks',
+        relation: 'how-to',
+      },
+      {
+        categoryId: 'architecture',
+        pageId: 'state-and-durability',
+        label: 'PostgreSQL 19 & Restate Durable Execution',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'config-yaml-reference',
+        label: 'config.yaml Schema Reference',
+        relation: 'reference',
+      },
+    ],
   },
   {
     id: 'cognitive-memory',
@@ -250,6 +368,32 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           title: 'Strength-Preserving Consolidation',
           text: 'Clique dreaming deletes redundant source facts after inserting synthesized replacements and preserves reinforcement strength up to a cap of 10.',
         },
+      },
+    ],
+    relatedPages: [
+      {
+        categoryId: 'getting-started',
+        pageId: 'first-hour',
+        label: 'Your First Hour with Aerial',
+        relation: 'tutorial',
+      },
+      {
+        categoryId: 'using-and-customizing',
+        pageId: 'multimodal-io',
+        label: 'Scheduling, Voice, Phone & Browser',
+        relation: 'how-to',
+      },
+      {
+        categoryId: 'architecture',
+        pageId: 'state-and-durability',
+        label: 'PostgreSQL 19 & Restate Durable Execution',
+        relation: 'explanation',
+      },
+      {
+        categoryId: 'reference',
+        pageId: 'tools-cli-reference',
+        label: 'Built-in Tools, MCPs & CLI Reference',
+        relation: 'reference',
       },
     ],
   },
