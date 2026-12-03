@@ -52,11 +52,11 @@ import (
 func (s *RouterServer) ownedDeployView(ctx context.Context, repo string, prNumber int) (prwire.DeployView, error) {
 	c, err := s.restateClient()
 	if err != nil {
-		return prwire.DeployView{}, err
+		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, err)
 	}
 	view, err := c.GetDeployView(ctx, repo, prNumber)
 	if err != nil {
-		return prwire.DeployView{}, fmt.Errorf("restate deploy view %s#%d: %w", strings.TrimSpace(repo), prNumber, err)
+		return prwire.DeployView{}, restateFailure(ctx, prwire.PRHandlerGetDeployView, fmt.Errorf("restate deploy view %s#%d: %w", strings.TrimSpace(repo), prNumber, err))
 	}
 	return view, nil
 }
@@ -262,7 +262,7 @@ func (s *RouterServer) processOwnedDeployEvent(ctx context.Context, evt DeployEv
 	if evt.PRNumber > 0 {
 		v, err := s.ownedDeployView(ctx, evt.Repo, evt.PRNumber)
 		if err != nil {
-			return &evt, restateFailure(ctx, "GetDeployView", err)
+			return &evt, err
 		}
 		view = v
 		evt.TargetID = strutil.FirstNonEmpty(evt.TargetID, view.TargetID)
@@ -572,7 +572,7 @@ func (s *RouterServer) ownedCompleteNoDeploy(ctx context.Context, repo, headSHA 
 	}
 	view, err := s.ownedDeployView(ctx, repo, prNum)
 	if err != nil {
-		return restateFailure(ctx, "GetDeployView", err)
+		return err
 	}
 	if view.HasExpectedDeployJobs {
 		return nil

@@ -468,8 +468,15 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	// Header, StatusSummary, Banner, PrepStep 1, PrepStep 2, Chunk 1, Footer.
 	var texts []string
 	for _, c := range container.Components {
-		if td, ok := c.(*discordgo.TextDisplay); ok {
-			texts = append(texts, td.Content)
+		switch v := c.(type) {
+		case *discordgo.TextDisplay:
+			texts = append(texts, v.Content)
+		case *discordgo.Section:
+			for _, child := range v.Components {
+				if td, ok := child.(*discordgo.TextDisplay); ok {
+					texts = append(texts, td.Content)
+				}
+			}
 		}
 	}
 	require.GreaterOrEqual(t, len(texts), 7)

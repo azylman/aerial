@@ -1487,6 +1487,12 @@ summary:focus-visible,
   border: 1px solid var(--ae-border);
 }
 
+.usecase-avatar-trigger {
+  background-color: rgb(var(--ae-ok-rgb) / 0.16);
+  color: var(--ae-ok);
+  border: 1px solid rgb(var(--ae-ok-rgb) / 0.35);
+}
+
 .usecase-avatar-agent {
   background-color: rgb(var(--ae-accent-rgb) / 0.18);
   color: var(--ae-accent);
@@ -1530,6 +1536,18 @@ summary:focus-visible,
   border: 1px solid rgb(var(--ae-accent-rgb) / 0.32);
 }
 
+.usecase-trigger-badge {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.625rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.4rem;
+  border-radius: 0.25rem;
+  background-color: rgb(var(--ae-ok-rgb) / 0.14);
+  color: var(--ae-ok);
+  border: 1px solid rgb(var(--ae-ok-rgb) / 0.32);
+}
+
 .usecase-prompt-bubble {
   background-color: var(--ae-canvas);
   border: 1px solid var(--ae-border);
@@ -1538,6 +1556,11 @@ summary:focus-visible,
   font-size: 0.9375rem;
   color: var(--ae-ink);
   line-height: 1.55;
+}
+
+.usecase-trigger-bubble {
+  border-style: dashed;
+  border-color: rgb(var(--ae-ok-rgb) / 0.4);
 }
 
 .usecase-embed-card {

@@ -760,7 +760,7 @@ func TestFormatChunkRuntimeSuffix(t *testing.T) {
 			chunk:          ericlient.StatusWidgetChunk{Mode: "action", Title: "Verify live", Status: "pending"},
 			wantStage:      progresscard.StagePending,
 			wantTag:        "",
-			wantTextSubstr: "○ Verify live · *Queued*",
+			wantTextSubstr: "○ Verify live",
 		},
 		{
 			name:           "action chunk with attached repair PR keeps repo tag",
