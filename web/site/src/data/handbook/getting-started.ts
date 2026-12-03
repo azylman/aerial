@@ -219,24 +219,30 @@ kubectl get externalsecrets -A`,
         {
           id: 'cli-harness-auth',
           title: 'Authenticating Agent CLI Harnesses',
-          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical or interactive Google Antigravity login.',
+          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare credential_sources in config.yaml.',
           paragraphs: [
             'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (agy), Claude Code (claude), OpenAI Codex (codex), and Muse Code (muse).',
-            'Claude Code, OpenAI Codex, and Muse Code read credentials synced from Infisical by External Secrets Operator. Google Antigravity supports interactive login inside the execution worker pod or an Infisical-synced OAuth token.',
+            'External Secrets Operator syncs harness credentials from Infisical into mounted files under /local. You must also declare credential_sources in config.yaml so the execution worker loads each mounted file or marks unused harnesses disabled.',
           ],
           bullets: [
+            'Store ANTIGRAVITY_OAUTH_TOKEN in Infisical and set credential_sources.oauth.path to /local/antigravity-oauth-token.',
             'Store CLAUDE_CODE_OAUTH_TOKEN in Infisical to authenticate Claude Code turns.',
-            'Store CODEX_AUTH_JSON in Infisical to authenticate OpenAI Codex turns.',
-            'Store MUSE_AUTH_JSON in Infisical to authenticate Muse Code turns.',
-            'Authenticate Google Antigravity interactively inside the execution worker pod or store ANTIGRAVITY_OAUTH_TOKEN in Infisical.',
+            'Store CODEX_AUTH_JSON in Infisical and set credential_sources.codex.path to /local/codex-auth.json.',
+            'Store MUSE_AUTH_JSON in Infisical and set credential_sources.muse.path to /local/muse-auth.json.',
+            'Set disabled: true on any credential_sources entry whose secret you have not stored in Infisical.',
             'Set the engine field in aerial-config/config.yaml to agy, claude, codex, or muse.',
           ],
           codeSnippets: [
             {
-              language: 'bash',
-              caption: 'Run interactive Google Antigravity authentication inside the execution worker pod',
-              code: `# Replace <execution-worker-pod> with the running execution worker pod name
-kubectl exec -it <execution-worker-pod> -- agy`,
+              language: 'yaml',
+              caption: 'Declare mounted harness credential paths or disable unused harnesses in config.yaml',
+              code: `credential_sources:
+  oauth:
+    path: /local/antigravity-oauth-token
+  codex:
+    disabled: true
+  muse:
+    disabled: true`,
             },
           ],
         },
@@ -311,6 +317,16 @@ timezone: America/Los_Angeles
 system_channel: aerial-dev
 turn_timeout_minutes: 120
 
+# Point each enabled harness at its Infisical-synced /local file,
+# or set disabled: true for harnesses without a stored secret.
+credential_sources:
+  oauth:
+    path: /local/antigravity-oauth-token
+  codex:
+    disabled: true
+  muse:
+    disabled: true
+
 admin_users:
   - "123456789012345678"
 
@@ -335,10 +351,8 @@ mcp_servers:
     kubernetes:
       server_url: http://kubernetes-mcp.aerial/mcp
   discord:
-    github:
-      server_url: http://github-mcp.aerial/mcp
-      headers:
-        Authorization: "Bearer \${GITHUB_PAT}"
+    docket:
+      server_url: http://docket-mcp.aerial/mcp
   voice: {}
   ephemeral: {}`,
             },
@@ -400,9 +414,9 @@ kubectl get pods -A`,
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Initialize a scratch clone inside the execution worker pod',
-              code: `# Run inside the execution worker pod
-AERIAL_REPO_URL_OVERRIDE="https://github.com/<your-owner>/aerial-config.git" \\
+              caption: 'Initialize a scratch clone inside the execution worker pod via the local GitHub proxy',
+              code: `# Run inside the execution worker pod using the in-pod GitHub proxy address
+AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<your-owner>/aerial-config.git" \\
   /share/aerial/scripts/aerial-pr.sh init aerial-config`,
             },
           ],
