@@ -10,7 +10,7 @@ This runbook establishes authoritative engineering guidelines, concurrency model
 - [5. Two-Phase Side Effects, Idempotency Keys & Generation Fencing](#5-two-phase-side-effects-idempotency-keys--generation-fencing)
 - [6. K/V State Lifecycle & Vanadis Non-Terminal `failed` Invariant](#6-kv-state-lifecycle--vanadis-non-terminal-failed-invariant)
 - [7. Multi-Agent Service Naming, Timeout Reconciliation, Versioning & Testing](#7-multi-agent-service-naming-timeout-reconciliation-versioning--testing)
-- [8. Anti-Patterns: What Not to Build When Restate Is Available](#8-anti-patterns-what-not-to-build-when-restate-is-available)
+- [8. Anti-Patterns: What Not to Build When Restate Applies](#8-anti-patterns-what-not-to-build-when-restate-applies)
 
 ---
 
@@ -366,7 +366,7 @@ Modifying the sequence, count, or type of `restate.Run`, `restate.Get`, `restate
 
 ---
 
-## 8. Anti-Patterns: What Not to Build When Restate Is Available
+## 8. Anti-Patterns: What Not to Build When Restate Applies
 
 Each was hand-rolled in this repo and replaced; do not reintroduce them.
 
