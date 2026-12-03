@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/prospera/internal/model"
 )
 
@@ -25,18 +27,18 @@ func (*PGStore) insertCallTx(ctx context.Context, tx *sql.Tx, call model.VoiceCa
 
 	briefJSON, err := json.Marshal(call.Brief)
 	if err != nil {
-		return fmt.Errorf("store: marshal brief: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: marshal brief")
 	}
 	instrJSON, err := json.Marshal(call.OwnerInstructions)
 	if err != nil {
-		return fmt.Errorf("store: marshal owner instructions: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: marshal owner instructions")
 	}
 	if call.OwnerInstructions == nil {
 		instrJSON = []byte("[]")
 	}
 	transcriptJSON, err := json.Marshal(call.Transcript)
 	if err != nil {
-		return fmt.Errorf("store: marshal transcript: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: marshal transcript")
 	}
 	if call.Transcript == nil {
 		transcriptJSON = []byte("[]")
@@ -103,7 +105,7 @@ func (*PGStore) insertCallTx(ctx context.Context, tx *sql.Tx, call model.VoiceCa
 		endAt, updatedAt,
 	)
 	if err != nil {
-		return fmt.Errorf("store: insert call: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: insert call")
 	}
 	return nil
 }
@@ -118,13 +120,13 @@ func rollbackTx(tx *sql.Tx) {
 func (s *PGStore) CreateOutboundCall(ctx context.Context, call model.VoiceCall, maxConcurrent int) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: begin tx")
 	}
 	defer rollbackTx(tx)
 
 	var activeCount int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM voice_calls WHERE ended_at IS NULL").Scan(&activeCount); err != nil {
-		return fmt.Errorf("store: check active count: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: check active count")
 	}
 	if maxConcurrent > 0 && activeCount >= maxConcurrent {
 		return ErrMaxConcurrentCalls
@@ -132,7 +134,7 @@ func (s *PGStore) CreateOutboundCall(ctx context.Context, call model.VoiceCall, 
 
 	var dupCount int
 	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM voice_calls WHERE to_number = $1 AND ended_at IS NULL", call.ToNumber).Scan(&dupCount); err != nil {
-		return fmt.Errorf("store: check duplicate destination: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: check duplicate destination")
 	}
 	if dupCount > 0 {
 		return ErrDuplicateActiveDest
@@ -143,7 +145,7 @@ func (s *PGStore) CreateOutboundCall(ctx context.Context, call model.VoiceCall, 
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: commit tx")
 	}
 	return nil
 }
@@ -152,7 +154,7 @@ func (s *PGStore) CreateOutboundCall(ctx context.Context, call model.VoiceCall, 
 func (s *PGStore) CreateInboundCall(ctx context.Context, call model.VoiceCall) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: begin tx")
 	}
 	defer rollbackTx(tx)
 
@@ -161,7 +163,7 @@ func (s *PGStore) CreateInboundCall(ctx context.Context, call model.VoiceCall) e
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: commit tx")
 	}
 	return nil
 }
@@ -173,11 +175,11 @@ func (s *PGStore) BindProviderCallSID(ctx context.Context, callID, providerSID s
 		providerSID, time.Now().UTC(), callID,
 	)
 	if err != nil {
-		return fmt.Errorf("store: bind provider sid: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: bind provider sid")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	if rows == 0 {
 		return ErrCallNotFound
@@ -202,7 +204,7 @@ func (s *PGStore) GetCallByProviderSID(ctx context.Context, providerSID string) 
 func (s *PGStore) queryCalls(ctx context.Context, op, query string, args ...any) ([]model.VoiceCall, error) {
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("store: list %s: %w", op, err)
+		return nil, oops.In(errDomain).Wrapf(err, "store: list %s", op)
 	}
 	defer rows.Close()
 
@@ -215,7 +217,7 @@ func (s *PGStore) queryCalls(ctx context.Context, op, query string, args ...any)
 		calls = append(calls, *c)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate %s: %w", op, err)
+		return nil, oops.In(errDomain).Wrapf(err, "store: iterate %s", op)
 	}
 	return calls, nil
 }
@@ -286,11 +288,11 @@ func (s *PGStore) UpdateCallState(ctx context.Context, callID, state, endReason,
 
 	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
-		return fmt.Errorf("store: update call state: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: update call state")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	if rows == 0 {
 		return ErrCallNotFound
@@ -301,7 +303,7 @@ func (s *PGStore) UpdateCallState(ctx context.Context, callID, state, endReason,
 func appendCallJSONSlice[T any](ctx context.Context, s *PGStore, callID, column, errLabel string, item T) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: begin tx")
 	}
 	defer rollbackTx(tx)
 
@@ -313,20 +315,20 @@ func appendCallJSONSlice[T any](ctx context.Context, s *PGStore, callID, column,
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrCallNotFound
 		}
-		return fmt.Errorf("store: get %s: %w", errLabel, err)
+		return oops.In(errDomain).Wrapf(err, "store: get %s", errLabel)
 	}
 
 	list := make([]T, 0, 1)
 	if raw != "" {
 		if err = json.Unmarshal([]byte(raw), &list); err != nil {
-			return fmt.Errorf("store: unmarshal %s: %w", errLabel, err)
+			return oops.In(errDomain).Wrapf(err, "store: unmarshal %s", errLabel)
 		}
 	}
 	list = append(list, item)
 
 	updatedJSON, err := json.Marshal(list)
 	if err != nil {
-		return fmt.Errorf("store: marshal %s: %w", errLabel, err)
+		return oops.In(errDomain).Wrapf(err, "store: marshal %s", errLabel)
 	}
 
 	updateQuery := fmt.Sprintf("UPDATE voice_calls SET %s = $1, updated_at = $2 WHERE call_id = $3", column)
@@ -334,7 +336,7 @@ func appendCallJSONSlice[T any](ctx context.Context, s *PGStore, callID, column,
 		string(updatedJSON), time.Now().UTC(), callID,
 	)
 	if err != nil {
-		return fmt.Errorf("store: update %s: %w", errLabel, err)
+		return oops.In(errDomain).Wrapf(err, "store: update %s", errLabel)
 	}
 
 	return tx.Commit()
@@ -352,11 +354,11 @@ func (s *PGStore) AdvanceLiveTranscriptCursor(ctx context.Context, callID string
 		toCursor, time.Now().UTC(), callID, fromCursor,
 	)
 	if err != nil {
-		return false, fmt.Errorf("store: advance cursor: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: advance cursor")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("store: rows affected: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	return rows > 0, nil
 }
@@ -373,11 +375,11 @@ func (s *PGStore) SetVoicemailRecording(ctx context.Context, callID, recordingUR
 		recordingURL, time.Now().UTC(), callID,
 	)
 	if err != nil {
-		return fmt.Errorf("store: set voicemail recording: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: set voicemail recording")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("store: rows affected: %w", err)
+		return oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	if rows == 0 {
 		return ErrCallNotFound
@@ -415,11 +417,11 @@ func (s *PGStore) TransitionReportStatus(ctx context.Context, callID string, all
 
 	res, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
-		return false, fmt.Errorf("store: transition report status: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: transition report status")
 	}
 	rows, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("store: rows affected: %w", err)
+		return false, oops.In(errDomain).Wrapf(err, "store: rows affected")
 	}
 	return rows > 0, nil
 }
@@ -437,7 +439,7 @@ func (s *PGStore) ListUnfinishedReportCalls(ctx context.Context, limit int) ([]m
 func (s *PGStore) ReconcileOrphanedCalls(ctx context.Context, checkActive func(ctx context.Context, providerSID string) (bool, error)) (int, error) {
 	rows, err := s.db.QueryContext(ctx, "SELECT call_id, provider_call_sid FROM voice_calls WHERE ended_at IS NULL")
 	if err != nil {
-		return 0, fmt.Errorf("store: query unended calls: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "store: query unended calls")
 	}
 	defer rows.Close()
 
@@ -449,12 +451,12 @@ func (s *PGStore) ReconcileOrphanedCalls(ctx context.Context, checkActive func(c
 	for rows.Next() {
 		var u unendedCall
 		if err := rows.Scan(&u.callID, &u.providerSID); err != nil {
-			return 0, fmt.Errorf("store: scan unended call: %w", err)
+			return 0, oops.In(errDomain).Wrapf(err, "store: scan unended call")
 		}
 		unended = append(unended, u)
 	}
 	if err := rows.Err(); err != nil {
-		return 0, fmt.Errorf("store: iterate unended calls: %w", err)
+		return 0, oops.In(errDomain).Wrapf(err, "store: iterate unended calls")
 	}
 
 	reconciled := 0

@@ -3,6 +3,9 @@ package model
 import (
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type validateInitiateCallTestCase struct {
@@ -203,12 +206,11 @@ func validateInitiateCallInvalidCases() []validateInitiateCallTestCase {
 func runValidateInitiateCallCase(t *testing.T, tc validateInitiateCallTestCase) {
 	t.Helper()
 	gotTo, gotBrief, err := ValidateInitiateCallArgs(tc.toRaw, tc.fromNumber, tc.message, tc.brief)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ValidateInitiateCallArgs() err = %v, wantErr = %v", err, tc.wantErr)
-	}
 	if tc.wantErr {
+		require.Error(t, err, "ValidateInitiateCallArgs()")
 		return
 	}
+	require.NoError(t, err, "ValidateInitiateCallArgs()")
 	assertValidateInitiateCallBrief(t, tc, gotTo, gotBrief)
 }
 
@@ -225,12 +227,12 @@ func assertValidateInitiateCallBrief(t *testing.T, tc validateInitiateCallTestCa
 		{gotBrief.Mode, tc.wantMode, "Mode"},
 	}
 	for _, c := range strChecks {
-		if c.want != "" && c.got != c.want {
-			t.Errorf("gotBrief.%s = %q, want %q", c.field, c.got, c.want)
+		if c.want != "" {
+			assert.Equal(t, c.want, c.got, "gotBrief.%s", c.field)
 		}
 	}
-	if tc.wantMaxDur != 0 && gotBrief.MaxDurationSeconds != tc.wantMaxDur {
-		t.Errorf("gotBrief.MaxDurationSeconds = %d, want %d", gotBrief.MaxDurationSeconds, tc.wantMaxDur)
+	if tc.wantMaxDur != 0 {
+		assert.Equal(t, tc.wantMaxDur, gotBrief.MaxDurationSeconds, "gotBrief.MaxDurationSeconds")
 	}
 }
 
@@ -315,9 +317,7 @@ func TestBuildSystemPrompt(t *testing.T) {
 			t.Parallel()
 			prompt := BuildSystemPrompt(tc.brief, tc.mode, tc.ownerInstructions)
 			for _, substr := range tc.wantContains {
-				if !strings.Contains(prompt, substr) {
-					t.Errorf("BuildSystemPrompt() missing expected substring %q in prompt:\n%s", substr, prompt)
-				}
+				assert.Contains(t, prompt, substr, "BuildSystemPrompt()")
 			}
 		})
 	}
@@ -368,9 +368,7 @@ func TestResolveVoicemailMessage(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ResolveVoicemailMessage(tc.brief, tc.openingMessage)
-			if got != tc.want {
-				t.Fatalf("ResolveVoicemailMessage() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ResolveVoicemailMessage()")
 		})
 	}
 }
@@ -430,11 +428,9 @@ func TestBuildPostCallSummaryPrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := BuildPostCallSummaryPrompt(tc.call)
-			if !strings.Contains(got, tc.wantSub) {
-				t.Fatalf("BuildPostCallSummaryPrompt() missing %q in %q", tc.wantSub, got)
-			}
-			if tc.wantNotSub != "" && strings.Contains(got, tc.wantNotSub) {
-				t.Fatalf("BuildPostCallSummaryPrompt() unexpectedly contained %q", tc.wantNotSub)
+			require.Contains(t, got, tc.wantSub, "BuildPostCallSummaryPrompt()")
+			if tc.wantNotSub != "" {
+				require.NotContains(t, got, tc.wantNotSub, "BuildPostCallSummaryPrompt()")
 			}
 		})
 	}
