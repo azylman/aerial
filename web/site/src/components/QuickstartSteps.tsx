@@ -9,6 +9,7 @@ export interface SetupGuideStep {
   checklist?: readonly ReactNode[];
   command?: string;
   notes: readonly ReactNode[];
+  verify?: ReactNode;
 }
 
 export const QUICKSTART_COMMAND =
@@ -125,10 +126,8 @@ export const QUICKSTART_STEPS: readonly SetupGuideStep[] = [
       </>,
       'In-cluster Infisical and External Secrets Operator initialize automatically, sync credentials, and delete the temporary bootstrap secret.',
       'Waits for the agent execution worker to become ready and launches interactive CLI authentication.',
-      <>
-        <strong>Verify:</strong> Mention <code>@Aerial</code> in Discord to confirm your bot replies.
-      </>,
     ],
+    verify: 'Mention your bot in Discord to confirm it replies.',
   },
 ];
 
@@ -210,6 +209,15 @@ export function QuickstartSteps() {
                   ))}
                 </ul>
               </div>
+
+              {step.verify && (
+                <div className="terminal-notes">
+                  <span className="notes-label">Verify:</span>
+                  <ul className="notes-list">
+                    <li>{step.verify}</li>
+                  </ul>
+                </div>
+              )}
             </div>
           );
         })}
