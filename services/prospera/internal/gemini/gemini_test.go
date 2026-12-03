@@ -168,6 +168,38 @@ func TestBuildLiveConnectConfig(t *testing.T) {
 	}
 }
 
+func TestBuildLiveConnectConfig_ConsultMemoryGuidance(t *testing.T) {
+	t.Parallel()
+
+	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
+	var consultMemoryDecl *genai.FunctionDeclaration
+	for _, decl := range cfg.Tools[0].FunctionDeclarations {
+		if decl.Name == "consult_memory" {
+			consultMemoryDecl = decl
+			break
+		}
+	}
+	if consultMemoryDecl == nil {
+		t.Fatal("expected consult_memory tool declaration")
+	}
+	if !strings.Contains(consultMemoryDecl.Description, "do NOT prefix the owner's or subject's name") {
+		t.Errorf("consult_memory Description = %q, want name-omission guidance", consultMemoryDecl.Description)
+	}
+	if strings.Contains(consultMemoryDecl.Description, "include the subject's name") {
+		t.Errorf("consult_memory Description = %q, must not instruct including subject's name", consultMemoryDecl.Description)
+	}
+	queryProp := consultMemoryDecl.Parameters.Properties[ArgQuery]
+	if queryProp == nil {
+		t.Fatal("expected consult_memory query parameter schema")
+	}
+	if !strings.Contains(queryProp.Description, "do NOT prefix the owner's or subject's name") {
+		t.Errorf("consult_memory query Description = %q, want name-omission guidance", queryProp.Description)
+	}
+	if strings.Contains(queryProp.Description, "combining the subject's name") {
+		t.Errorf("consult_memory query Description = %q, must not instruct combining subject's name", queryProp.Description)
+	}
+}
+
 func TestBuildLiveMessages(t *testing.T) {
 	t.Parallel()
 
