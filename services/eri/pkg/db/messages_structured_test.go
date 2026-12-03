@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgutil"
 )
 
@@ -13,9 +16,7 @@ var formatPGTextArray = pgutil.FormatPGTextArray
 type pgStringSlice = pgutil.PGStringSlice
 
 func TestMessage_HasStructuredFields(t *testing.T) {
-	if (Message{}).HasStructuredFields() {
-		t.Errorf("expected empty Message to return false for HasStructuredFields")
-	}
+	assert.False(t, (Message{}).HasStructuredFields(), "expected empty Message to return false for HasStructuredFields")
 	tests := []struct {
 		name string
 		msg  Message
@@ -36,9 +37,7 @@ func TestMessage_HasStructuredFields(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if !tc.msg.HasStructuredFields() {
-				t.Errorf("expected message with %s to return true for HasStructuredFields", tc.name)
-			}
+			assert.True(t, tc.msg.HasStructuredFields(), "expected message with %s to return true for HasStructuredFields", tc.name)
 		})
 	}
 }
@@ -58,25 +57,17 @@ func TestPGTextArray_FormatAndParse(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			formatted := formatPGTextArray(tc.input)
-			if formatted != tc.expected {
-				t.Errorf("formatPGTextArray() = %q, want %q", formatted, tc.expected)
-			}
+			assert.Equal(t, tc.expected, formatted, "formatPGTextArray()")
 			var parsed []string
 			s := pgStringSlice{Dest: &parsed}
-			if err := s.Scan(formatted); err != nil {
-				t.Fatalf("pgStringSlice.Scan() error: %v", err)
-			}
+			require.NoError(t, s.Scan(formatted), "pgStringSlice.Scan()")
 			wantLen := len(tc.input)
 			if tc.input == nil {
 				wantLen = 0
 			}
-			if len(parsed) != wantLen {
-				t.Fatalf("parsed slice length = %d, want %d", len(parsed), wantLen)
-			}
+			require.Len(t, parsed, wantLen, "parsed slice length")
 			for i, v := range tc.input {
-				if parsed[i] != v {
-					t.Errorf("parsed[%d] = %q, want %q", i, parsed[i], v)
-				}
+				assert.Equal(t, v, parsed[i], "parsed[%d]", i)
 			}
 		})
 	}
@@ -98,17 +89,11 @@ func TestPGStringSlice_Scan(t *testing.T) {
 		{"string_slice", []string{"x", "y"}, 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := scanner.Scan(tc.input); err != nil {
-				t.Fatalf("Scan(%v) failed: %v", tc.input, err)
-			}
-			if len(target) != tc.wantLen {
-				t.Errorf("scanned len = %d, want %d", len(target), tc.wantLen)
-			}
+			require.NoError(t, scanner.Scan(tc.input), "Scan(%v)", tc.input)
+			assert.Len(t, target, tc.wantLen, "scanned len")
 		})
 	}
-	if err := scanner.Scan(12345); err == nil {
-		t.Errorf("expected error scanning int, got nil")
-	}
+	assert.Error(t, scanner.Scan(12345), "expected error scanning int")
 }
 
 func TestMessage_BodyText(t *testing.T) {
@@ -120,9 +105,7 @@ func TestMessage_BodyText(t *testing.T) {
 		{Message{Content: "<USER_REQUEST>\nHere's a message someone sent you from Discord:\n\n- id: 123\n- content: please review my PR\n- timestamp: 2026-09-23T12:00:00Z\n</USER_REQUEST>"}, "please review my PR"},
 		{Message{Content: "just a normal message"}, "just a normal message"},
 	} {
-		if got := tc.m.BodyText(); got != tc.want {
-			t.Errorf("BodyText() = %q, want %q", got, tc.want)
-		}
+		assert.Equal(t, tc.want, tc.m.BodyText(), "BodyText()")
 	}
 }
 
@@ -138,9 +121,7 @@ func TestExtractMessageBody(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ExtractMessageBody(tc.input); got != tc.expected {
-				t.Errorf("ExtractMessageBody(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, ExtractMessageBody(tc.input), "ExtractMessageBody(%q)", tc.input)
 		})
 	}
 }
@@ -160,21 +141,16 @@ func TestStore_MessageFlattenedFieldsRoundTrip(t *testing.T) {
 		Traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
 		CreatedAt:   time.Now().UTC().Truncate(time.Second), UpdatedAt: time.Now().UTC().Truncate(time.Second),
 	}
-	if err := store.InsertMessage(ctx, msg); err != nil {
-		t.Fatalf("InsertMessage failed: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(ctx, msg), "InsertMessage")
 	fetched, err := store.GetMessage(ctx, msg.ID)
-	if err != nil || fetched == nil || fetched.ChannelID != "chan-meta-1" || !fetched.IsAdmin {
-		t.Fatalf("GetMessage failed or mismatch: (%+v, %v)", fetched, err)
-	}
-	if fetched.Traceparent != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {
-		t.Errorf("GetMessage Traceparent mismatch: %q", fetched.Traceparent)
-	}
-	if len(fetched.MentionUserIDs) != 1 || fetched.MentionUserIDs[0] != "1000000000000000001" {
-		t.Errorf("GetMessage MentionUserIDs mismatch: %v", fetched.MentionUserIDs)
-	}
+	require.NoError(t, err, "GetMessage")
+	require.NotNil(t, fetched, "GetMessage")
+	require.Equal(t, "chan-meta-1", fetched.ChannelID, "GetMessage ChannelID")
+	require.True(t, fetched.IsAdmin, "GetMessage IsAdmin")
+	assert.Equal(t, "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01", fetched.Traceparent, "GetMessage Traceparent mismatch")
+	assert.Equal(t, []string{"1000000000000000001"}, fetched.MentionUserIDs, "GetMessage MentionUserIDs mismatch")
 	recent, err := store.GetRecentThreadMessages(ctx, msg.ThreadID, 10)
-	if err != nil || len(recent) != 1 || recent[0].AuthorGlobalName != "Alice In Wonderland" {
-		t.Fatalf("GetRecentThreadMessages metadata mismatch: %+v (err: %v)", recent, err)
-	}
+	require.NoError(t, err, "GetRecentThreadMessages")
+	require.Len(t, recent, 1, "GetRecentThreadMessages")
+	require.Equal(t, "Alice In Wonderland", recent[0].AuthorGlobalName, "GetRecentThreadMessages metadata mismatch")
 }

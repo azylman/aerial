@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 type Dispatch struct {
@@ -83,7 +85,7 @@ func (s *SQLStore) execDispatchUpdate(ctx context.Context, id, query string, arg
 		return err
 	}
 	if strings.TrimSpace(id) == "" {
-		return fmt.Errorf("dispatch id cannot be empty")
+		return oops.In(errDomain).New("dispatch id cannot be empty")
 	}
 	return s.execWithTimeout(ctx, query, args...)
 }
@@ -93,7 +95,7 @@ func (s *SQLStore) InsertDispatch(ctx context.Context, d Dispatch) (bool, error)
 		return false, err
 	}
 	if strings.TrimSpace(d.ID) == "" {
-		return false, fmt.Errorf("dispatch id cannot be empty")
+		return false, oops.In(errDomain).New("dispatch id cannot be empty")
 	}
 	agent := strings.TrimSpace(d.Agent)
 	if agent == "" {
@@ -165,7 +167,7 @@ func (s *SQLStore) GetDispatch(ctx context.Context, id string) (*Dispatch, error
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to get dispatch %s: %w", id, err)
+		return nil, oops.In(errDomain).With("dispatch_id", id).Wrapf(err, "failed to get dispatch %s", id)
 	}
 	return &d, nil
 }
@@ -185,12 +187,12 @@ func (s *SQLStore) ClaimPendingDispatch(ctx context.Context, id string, turnID .
 		return claimedID != "", nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("failed to claim dispatch %s: %w", id, err)
+		return false, oops.In(errDomain).With("dispatch_id", id).Wrapf(err, "failed to claim dispatch %s", id)
 	}
 	if tid != "" {
 		_, backfillErr := s.db.ExecContext(queryCtx, `UPDATE dispatches SET turn_id = $3, updated_at = CURRENT_TIMESTAMP WHERE agent = $1 AND id = $2 AND status = 'PROCESSING' AND (turn_id = '' OR turn_id IS NULL);`, s.effectiveAgent(), strings.TrimSpace(id), tid)
 		if backfillErr != nil {
-			return false, fmt.Errorf("failed backfilling turn_id for processing dispatch %s: %w", id, backfillErr)
+			return false, oops.In(errDomain).With("dispatch_id", id).Wrapf(backfillErr, "failed backfilling turn_id for processing dispatch %s", id)
 		}
 	}
 	return false, nil
@@ -233,7 +235,7 @@ func (s *SQLStore) GetRecentSessionDispatches(ctx context.Context, sessionID str
 	query := fmt.Sprintf("SELECT %s FROM (SELECT %s FROM dispatches WHERE agent = $1 AND session_id = $2 AND status = 'COMPLETED' ORDER BY created_at DESC LIMIT $3) recent ORDER BY created_at ASC", dispatchSelectCols, dispatchSelectCols)
 	rows, err := s.db.QueryContext(queryCtx, query, s.effectiveAgent(), strings.TrimSpace(sessionID), limit)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query recent session dispatches: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query recent session dispatches")
 	}
 	return scanDispatches(rows)
 }

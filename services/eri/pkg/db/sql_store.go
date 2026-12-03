@@ -122,3 +122,6 @@ func (s *SQLStore) SQLDB() *sql.DB {
 	}
 	return nil
 }
+
+// errDomain is the oops domain attached to every error built in this package.
+const errDomain = "eri.db"

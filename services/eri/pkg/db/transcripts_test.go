@@ -2,16 +2,17 @@ package db
 
 import (
 	"context"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSQLTranscriptStore_NilStore(t *testing.T) {
 	t.Parallel()
 	var nilStore *SQLTranscriptStore
-	if _, err := nilStore.GetKnownTurnSessionIDs(context.Background()); err == nil {
-		t.Errorf("expected error on nil store GetKnownTurnSessionIDs")
-	}
+	_, err := nilStore.GetKnownTurnSessionIDs(context.Background())
+	assert.Error(t, err, "expected error on nil store GetKnownTurnSessionIDs")
 }
 
 func TestSQLTranscriptStore_GetKnownTurnSessionIDs(t *testing.T) {
@@ -55,24 +56,14 @@ func TestSQLTranscriptStore_GetKnownTurnSessionIDs(t *testing.T) {
 			}
 			got, err := NewSQLTranscriptStore(database, tc.stack).GetKnownTurnSessionIDs(context.Background())
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if tc.wantNil != (got == nil) {
-				t.Fatalf("got %+v, wantNil=%t", got, tc.wantNil)
-			}
-			if len(got) != len(tc.wantIDs) {
-				t.Fatalf("got %d session IDs (%v), want %d (%v)", len(got), got, len(tc.wantIDs), tc.wantIDs)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantNil, got == nil, "got %+v, wantNil=%t", got, tc.wantNil)
+			require.Len(t, got, len(tc.wantIDs), "session IDs %v, want %v", got, tc.wantIDs)
 			for _, wantID := range tc.wantIDs {
-				if !got[wantID] {
-					t.Errorf("missing expected session ID %q in got %+v", wantID, got)
-				}
+				assert.True(t, got[wantID], "missing expected session ID %q in got %+v", wantID, got)
 			}
 		})
 	}
@@ -85,9 +76,7 @@ func seededTestDB(t *testing.T, seedSQL string, closeDB bool) DBTX {
 	sqlDB := newTestDB(t)
 	execSQL(t, sqlDB, seedSQL)
 	if closeDB {
-		if err := sqlDB.Close(); err != nil {
-			t.Fatalf("close test database: %v", err)
-		}
+		require.NoError(t, sqlDB.Close(), "close test database")
 	}
 	return sqlDB
 }

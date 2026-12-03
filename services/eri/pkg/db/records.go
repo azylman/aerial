@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // Tables addressed by the by-ID record helpers. Values are code constants, never user input.
@@ -91,7 +93,7 @@ func (s *SQLStore) updateRecordsByID(ctx context.Context, table, set, statuses s
 		table, set, agentIdx, statuses, sqlPlaceholders(agentIdx+1, len(ids)))
 	changed, err := s.queryStrings(ctx, query, appendIDArgs(args, ids)...)
 	if err != nil {
-		return nil, fmt.Errorf("failed updating %s by id: %w", table, err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed updating %s by id", table)
 	}
 	return inInputOrder(ids, changed), nil
 }
@@ -113,10 +115,10 @@ func (s *SQLStore) beginAttempt(ctx context.Context, table, id string, ordinal i
 	}
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return AttemptStart{}, fmt.Errorf("%s id cannot be empty", table)
+		return AttemptStart{}, oops.In(errDomain).Errorf("%s id cannot be empty", table)
 	}
 	if ordinal < 1 {
-		return AttemptStart{}, fmt.Errorf("attempt ordinal must be >= 1, got %d", ordinal)
+		return AttemptStart{}, oops.In(errDomain).Errorf("attempt ordinal must be >= 1, got %d", ordinal)
 	}
 	agent := s.effectiveAgent()
 	queryCtx, cancel := withTimeout(ctx, defaultExecTimeout)
@@ -129,15 +131,15 @@ func (s *SQLStore) beginAttempt(ctx context.Context, table, id string, ordinal i
 		return start, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		return AttemptStart{}, fmt.Errorf("failed beginning attempt %d for %s %s: %w", ordinal, table, id, err)
+		return AttemptStart{}, oops.In(errDomain).With("table", table, "record_id", id).Wrapf(err, "failed beginning attempt %d for %s %s", ordinal, table, id)
 	}
 	err = s.db.QueryRowContext(queryCtx, fmt.Sprintf(`UPDATE %s SET restart_count = restart_count + 1, updated_at = $1 WHERE agent = $2 AND id = $3 AND retry_count >= $4 RETURNING retry_count, restart_count`, table),
 		now, agent, id, ordinal).Scan(&start.RetryCount, &start.RestartCount)
 	if errors.Is(err, sql.ErrNoRows) {
-		return AttemptStart{}, fmt.Errorf("%s %s: %w", table, id, ErrRecordNotFound)
+		return AttemptStart{}, oops.In(errDomain).With("table", table, "record_id", id).Wrapf(ErrRecordNotFound, "%s %s", table, id)
 	}
 	if err != nil {
-		return AttemptStart{}, fmt.Errorf("failed re-entering attempt %d for %s %s: %w", ordinal, table, id, err)
+		return AttemptStart{}, oops.In(errDomain).With("table", table, "record_id", id).Wrapf(err, "failed re-entering attempt %d for %s %s", ordinal, table, id)
 	}
 	start.Reentry = true
 	return start, nil
@@ -157,11 +159,11 @@ func (s *SQLStore) GetMessagesByID(ctx context.Context, ids []string) ([]Message
 	query := fmt.Sprintf("SELECT %s FROM messages WHERE agent = $1 AND id IN (%s)", messageSelectCols, sqlPlaceholders(2, len(ids)))
 	rows, err := s.db.QueryContext(queryCtx, query, appendIDArgs([]any{s.effectiveAgent()}, ids)...)
 	if err != nil {
-		return nil, fmt.Errorf("failed to query messages by id: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to query messages by id")
 	}
 	found, err := scanMessages(rows, true)
 	if err != nil {
-		return nil, fmt.Errorf("failed to scan messages by id: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to scan messages by id")
 	}
 	out := make([]Message, 0, len(found))
 	for _, id := range ids {
