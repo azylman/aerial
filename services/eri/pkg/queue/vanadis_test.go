@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -57,9 +59,7 @@ func newOutcomeRecorder(t *testing.T, bus pubsub.Bus) *outcomeRecorder {
 		}
 		return msg.Ack()
 	})
-	if err != nil {
-		t.Fatalf("failed to subscribe to memory bus: %v", err)
-	}
+	require.NoError(t, err, "failed to subscribe to memory bus")
 	return r
 }
 
@@ -101,16 +101,12 @@ func outcomeDispatch(id, source, chunkID string) db.Dispatch {
 
 func assertAttemptedPublishes(t *testing.T, got, want []string) {
 	t.Helper()
-	if !slices.Equal(got, want) {
-		t.Fatalf("attempted dispatch publishes = %v, want %v", got, want)
-	}
+	require.True(t, slices.Equal(got, want), "attempted dispatch publishes = %v, want %v", got, want)
 }
 
 func assertDeliveredOutcomes(t *testing.T, got, want []deliveredOutcome) {
 	t.Helper()
-	if !slices.Equal(got, want) {
-		t.Fatalf("delivered outcomes = %+v, want %+v", got, want)
-	}
+	require.True(t, slices.Equal(got, want), "delivered outcomes = %+v, want %+v", got, want)
 }
 
 func TestWorkerPool_PublishDispatchOutcome_JetStream(t *testing.T) {
@@ -176,8 +172,10 @@ func TestWorkerPool_PublishDispatchOutcome_JetStream(t *testing.T) {
 			disp := outcomeDispatch(tc.dispatchID, tc.source, tc.chunkID)
 			completedAt := time.Now().UTC()
 			err := pool.publishDispatchOutcome(context.Background(), disp, tc.turnStatus, tc.turnError, completedAt.Add(-100*time.Millisecond), completedAt)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("publishDispatchOutcome error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "publishDispatchOutcome")
+			} else {
+				require.NoError(t, err, "publishDispatchOutcome")
 			}
 
 			delivered := recorder.waitFor(len(tc.wantDelivered))

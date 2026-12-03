@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/classifier"
@@ -44,9 +44,9 @@ func TestWorkerPool_ConfigInjection(t *testing.T) {
 			return "", "", 0, nil
 		},
 	})
-	if pool == nil || pool.appCfg != appCfg || pool.appCfg.Current().Model != "initial-model" {
-		t.Fatalf("unexpected pool config injection: %+v", pool)
-	}
+	require.NotNil(t, pool, "unexpected pool config injection")
+	require.Same(t, appCfg, pool.appCfg, "unexpected pool config injection")
+	require.Equal(t, "initial-model", pool.appCfg.Current().Model, "unexpected pool config injection")
 }
 
 func TestWorkerPool_ParentContext(t *testing.T) {
@@ -61,7 +61,7 @@ func TestWorkerPool_ParentContext(t *testing.T) {
 	select {
 	case <-pool.ctx.Done():
 	case <-time.After(2 * time.Second):
-		t.Fatal("expected pool.ctx to be cancelled when parent context is cancelled")
+		require.FailNow(t, "expected pool.ctx to be cancelled when parent context is cancelled")
 	}
 }
 
@@ -181,27 +181,23 @@ func runQueueChannelPolicyCase(t *testing.T, tc queueChannelPolicyCase) {
 		msg.Status = db.StatusPending
 	}
 	require.NoError(t, insertMessage(store, msg))
-	if lt := runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-1", msg.ID); lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if runnerCalls != tc.expectRunnerCalls || deliveryCalls != tc.expectDeliveryCalls || typingCalls != tc.expectTypingCalls {
-		t.Errorf("calls mismatch: runner=%d (want %d), delivery=%d (want %d), typing=%d (want %d)", runnerCalls, tc.expectRunnerCalls, deliveryCalls, tc.expectDeliveryCalls, typingCalls, tc.expectTypingCalls)
-	}
+	assert.Equal(t, tc.expectRunnerCalls, runnerCalls, "runner calls")
+	assert.Equal(t, tc.expectDeliveryCalls, deliveryCalls, "delivery calls")
+	assert.Equal(t, tc.expectTypingCalls, typingCalls, "typing calls")
 	savedMsg, err := getMessage(store, msg.ID)
-	if err != nil || savedMsg == nil {
-		t.Fatalf("getMessage: %v", err)
+	require.NoError(t, err, "getMessage")
+	require.NotNil(t, savedMsg, "getMessage")
+	assert.Equal(t, tc.expectStatus, savedMsg.Status, "status")
+	if tc.expectErrorMessage != "" {
+		assert.Equal(t, tc.expectErrorMessage, savedMsg.ErrorMessage, "error message")
 	}
-	if savedMsg.Status != tc.expectStatus {
-		t.Errorf("status=%s, want %s", savedMsg.Status, tc.expectStatus)
-	}
-	if tc.expectErrorMessage != "" && savedMsg.ErrorMessage != tc.expectErrorMessage {
-		t.Errorf("err=%q, want %q", savedMsg.ErrorMessage, tc.expectErrorMessage)
-	}
-	if tc.expectResponseText != "" && savedMsg.ResponseText != tc.expectResponseText {
-		t.Errorf("resp=%q, want %q", savedMsg.ResponseText, tc.expectResponseText)
+	if tc.expectResponseText != "" {
+		assert.Equal(t, tc.expectResponseText, savedMsg.ResponseText, "response text")
 	}
 }
 
@@ -274,9 +270,7 @@ Please formulate your response and output it clearly.
 
 	extracted := db.ExtractMessageBody(prompt)
 	expected := "First line of message\nSecond line of message\nThird line of message"
-	if extracted != expected {
-		t.Errorf("Expected multiline extraction:\n%q\ngot:\n%q", expected, extracted)
-	}
+	assert.Equal(t, expected, extracted, "Expected multiline extraction:\n")
 }
 
 type roundTripFunc func(req *http.Request) (*http.Response, error)
@@ -316,32 +310,31 @@ func testResolveEffectiveChannelConcurrent(t *testing.T, tc resolveEffectiveChan
 	for range tc.concurrent {
 		doneWg.Go(func() {
 			effID, effName, isThread := ResolveEffectiveChannel(s, id)
-			if effID != tc.wantEffIDs[0] || effName != tc.wantEffName || isThread != tc.wantIsThread {
-				t.Errorf("ResolveEffectiveChannel(%q) = (%q, %q, %v), want (%q, %q, %v)", id, effID, effName, isThread, tc.wantEffIDs[0], tc.wantEffName, tc.wantIsThread)
-			}
+			assert.Equal(t, tc.wantEffIDs[0], effID, "ResolveEffectiveChannel(%q) id", id)
+			assert.Equal(t, tc.wantEffName, effName, "ResolveEffectiveChannel(%q) name", id)
+			assert.Equal(t, tc.wantIsThread, isThread, "ResolveEffectiveChannel(%q) isThread", id)
 		})
 	}
 	<-reqEntered
 	waitForSingleflightFollowers(t, "ResolveEffectiveChannel", tc.concurrent-1)
 	close(releaseReq)
 	doneWg.Wait()
-	if count := reqCount.Load(); count != 1 {
-		t.Errorf("expected 1 REST request due to singleflight, got %d", count)
-	}
+	assert.Equal(t, int32(1), reqCount.Load(), "expected 1 REST request due to singleflight")
 }
 
 func testResolveEffectiveChannelSequential(t *testing.T, s *discordgo.Session, tc resolveEffectiveChannelCase) {
 	t.Helper()
 	for i, id := range tc.inputIDs {
 		effID, effName, isThread := ResolveEffectiveChannel(s, id)
-		if effID != tc.wantEffIDs[i] || effName != tc.wantEffName || isThread != tc.wantIsThread {
-			t.Errorf("ResolveEffectiveChannel(%q) = (%q, %q, %v), want (%q, %q, %v)", id, effID, effName, isThread, tc.wantEffIDs[i], tc.wantEffName, tc.wantIsThread)
-		}
+		assert.Equal(t, tc.wantEffIDs[i], effID, "ResolveEffectiveChannel(%q) id", id)
+		assert.Equal(t, tc.wantEffName, effName, "ResolveEffectiveChannel(%q) name", id)
+		assert.Equal(t, tc.wantIsThread, isThread, "ResolveEffectiveChannel(%q) isThread", id)
 		if tc.wantThreadName != "" {
 			effID2, effName2, isThread2, resolvedThreadName := ResolveChannelAndThread(s, id)
-			if effID2 != tc.wantEffIDs[i] || effName2 != tc.wantEffName || !isThread2 || resolvedThreadName != tc.wantThreadName {
-				t.Errorf("ResolveChannelAndThread(%q) = (%q, %q, %v, %q), want (%q, %q, true, %q)", id, effID2, effName2, isThread2, resolvedThreadName, tc.wantEffIDs[i], tc.wantEffName, tc.wantThreadName)
-			}
+			assert.Equal(t, tc.wantEffIDs[i], effID2, "ResolveChannelAndThread(%q) id", id)
+			assert.Equal(t, tc.wantEffName, effName2, "ResolveChannelAndThread(%q) name", id)
+			assert.True(t, isThread2, "ResolveChannelAndThread(%q) isThread", id)
+			assert.Equal(t, tc.wantThreadName, resolvedThreadName, "ResolveChannelAndThread(%q) thread name", id)
 		}
 	}
 }
@@ -368,13 +361,12 @@ func runResolveEffectiveChannelCase(t *testing.T, tc resolveEffectiveChannelCase
 	}
 	if tc.testInvalidate {
 		id := tc.inputIDs[0]
-		if snap, ok := GetCachedChannel(id); !ok || snap.Name != tc.wantEffName {
-			t.Fatalf("expected channel %q in cache before invalidation", id)
-		}
+		snap, ok := GetCachedChannel(id)
+		require.True(t, ok, "expected channel %q in cache before invalidation", id)
+		require.Equal(t, tc.wantEffName, snap.Name, "expected channel %q in cache before invalidation", id)
 		InvalidateChannelCache(id)
-		if _, ok := GetCachedChannel(id); ok {
-			t.Errorf("expected channel %q removed from cache after InvalidateChannelCache", id)
-		}
+		_, ok = GetCachedChannel(id)
+		assert.False(t, ok, "expected channel %q removed from cache after InvalidateChannelCache", id)
 		return
 	}
 	if tc.restChannel != nil && tc.concurrent > 1 {
@@ -383,8 +375,9 @@ func runResolveEffectiveChannelCase(t *testing.T, tc resolveEffectiveChannelCase
 		testResolveEffectiveChannelSequential(t, s, tc)
 	}
 	if tc.wantCachedName != "" {
-		if snap, ok := GetCachedChannel(tc.inputIDs[0]); !ok || snap.Name != tc.wantCachedName {
-			t.Errorf("expected channel %q cached with name %q, got ok=%v snap=%+v", tc.inputIDs[0], tc.wantCachedName, ok, snap)
+		snap, ok := GetCachedChannel(tc.inputIDs[0])
+		if assert.True(t, ok, "expected channel %q cached", tc.inputIDs[0]) {
+			assert.Equal(t, tc.wantCachedName, snap.Name, "cached name for channel %q", tc.inputIDs[0])
 		}
 	}
 }
@@ -491,9 +484,7 @@ func TestWakeModeMentionAndClassifierAlertMatrix(t *testing.T) {
 			}
 			for _, c := range tc.tier1Cases {
 				m := db.Message{AuthorID: c.authorID, Content: c.content}
-				if got := isTier1Wake(m, "bot-12345", c.roles); got != c.want {
-					t.Errorf("isTier1Wake(m=%+v, roles=%v) = %v, want %v", m, c.roles, got, c.want)
-				}
+				assert.Equal(t, c.want, isTier1Wake(m, "bot-12345", c.roles), "isTier1Wake(m=%+v, roles=%v)", m, c.roles)
 			}
 		})
 	}
@@ -553,9 +544,7 @@ func testResolveBotRoleIDsConcurrent(t *testing.T, s *discordgo.Session, tc reso
 			defer wg.Done()
 			r := append([]string(nil), ResolveBotRoleIDs(s, tc.guildID, tc.botID)...)
 			sort.Strings(r)
-			if strings.Join(r, ",") != wantJoined {
-				t.Errorf("Expected %v, got %v", wantSorted, r)
-			}
+			assert.Equal(t, wantJoined, strings.Join(r, ","), "Expected %v, got %v", wantSorted, r)
 		}()
 	}
 	<-enteredCh
@@ -576,8 +565,8 @@ func runResolveBotRoleIDsCase(t *testing.T, tc resolveBotRoleIDsCase) {
 		restCooldownMu.Unlock()
 	})
 
-	if tc.checkNilSession && ResolveBotRoleIDs(nil, tc.guildID, tc.botID) != nil {
-		t.Errorf("Expected nil for nil session")
+	if tc.checkNilSession {
+		assert.Nil(t, ResolveBotRoleIDs(nil, tc.guildID, tc.botID), "Expected nil for nil session")
 	}
 	var fetchCalls atomic.Int32
 	enteredCh, releaseCh := make(chan struct{}), make(chan struct{})
@@ -613,35 +602,28 @@ func runResolveBotRoleIDsCase(t *testing.T, tc resolveBotRoleIDsCase) {
 		for i := range tc.calls {
 			r := append([]string(nil), ResolveBotRoleIDs(s, tc.guildID, tc.botID)...)
 			sort.Strings(r)
-			if strings.Join(r, ",") != wantJoined {
-				t.Fatalf("call %d expected %v, got %v", i+1, wantSorted, r)
-			}
+			require.Equal(t, wantJoined, strings.Join(r, ","), "call %d expected %v, got %v", i+1, wantSorted, r)
 		}
 	}
 
-	if got := fetchCalls.Load(); got != tc.wantFetchCalls {
-		t.Fatalf("fetchCalls = %d, want %d", got, tc.wantFetchCalls)
-	}
+	require.Equal(t, tc.wantFetchCalls, fetchCalls.Load(), "fetchCalls")
 	if tc.testCooldownPruning {
 		for i := range 150 {
 			setRESTCooldown(fmt.Sprintf("suite-key-%d", i), -time.Minute)
 		}
 		setRESTCooldown("suite-key-active", time.Minute)
-		if !isRESTInCooldown("suite-key-active") || isRESTInCooldown("suite-key-expired") {
-			t.Fatalf("unexpected cooldown state")
-		}
+		require.True(t, isRESTInCooldown("suite-key-active"), "unexpected cooldown state")
+		require.False(t, isRESTInCooldown("suite-key-expired"), "unexpected cooldown state")
 	}
 }
 
 func TestResolveBotRoleIDsSuite(t *testing.T) {
 	origFetcher := guildMemberFetcher
 	defer func() { guildMemberFetcher = origFetcher }()
-	if _, err := origFetcher(nil, "g", "u"); err == nil {
-		t.Errorf("expected error from origFetcher(nil)")
-	}
-	if _, err := origFetcher(&discordgo.Session{}, "g", "u"); err == nil {
-		t.Errorf("expected error from origFetcher(empty)")
-	}
+	_, err := origFetcher(nil, "g", "u")
+	assert.Error(t, err, "expected error from origFetcher(nil)")
+	_, err = origFetcher(&discordgo.Session{}, "g", "u")
+	assert.Error(t, err, "expected error from origFetcher(empty)")
 
 	tests := []resolveBotRoleIDsCase{
 		{name: "NilSessionAndStateResolution", guildID: "guild-suite-1", botID: "bot-suite-1", checkNilSession: true, addGuild: true, guildRoles: []*discordgo.Role{{ID: "role-aerial-managed", Name: "Aerial", Managed: true}, {ID: "role-gundam-alt", Name: "Gundam"}, {ID: "role-unrelated", Name: "Member"}}, guildMembers: []*discordgo.Member{{User: &discordgo.User{ID: "bot-suite-1"}, Roles: []string{"role-assigned-1"}}}, calls: 1, wantRoles: []string{"role-aerial-managed", "role-assigned-1", "role-gundam-alt"}},
@@ -661,25 +643,17 @@ func TestResolveBotUserID(t *testing.T) {
 	origUserFetcher := botUserFetcher
 	defer func() { botUserFetcher = origUserFetcher }()
 
-	if got := ResolveBotUserID(nil); got != "" {
-		t.Fatalf("ResolveBotUserID(nil) = %q, want empty", got)
-	}
-	if got := ResolveBotUserID(&discordgo.Session{}); got != "" {
-		t.Fatalf("ResolveBotUserID(nil state) = %q, want empty", got)
-	}
+	require.Equal(t, "", ResolveBotUserID(nil), "ResolveBotUserID(nil)")
+	require.Empty(t, ResolveBotUserID(&discordgo.Session{}), "ResolveBotUserID(nil state)")
 
 	// Already cached in State.User.
 	sCached := &discordgo.Session{State: discordgo.NewState()}
 	sCached.State.User = &discordgo.User{ID: "bot-cached-1", Username: "Aerial"}
-	if got := ResolveBotUserID(sCached); got != "bot-cached-1" {
-		t.Fatalf("ResolveBotUserID(cached) = %q, want bot-cached-1", got)
-	}
+	require.Equal(t, "bot-cached-1", ResolveBotUserID(sCached), "ResolveBotUserID(cached)")
 
 	// Missing Token or Client short-circuits without calling REST.
 	sNoRest := &discordgo.Session{State: discordgo.NewState(), Token: "Bot tok"}
-	if got := ResolveBotUserID(sNoRest); got != "" {
-		t.Fatalf("ResolveBotUserID(nil client) = %q, want empty", got)
-	}
+	require.Equal(t, "", ResolveBotUserID(sNoRest), "ResolveBotUserID(nil client)")
 
 	// Lazy REST fetch populates State.User and avoids repeat calls.
 	var fetchCalls atomic.Int32
@@ -691,15 +665,9 @@ func TestResolveBotUserID(t *testing.T) {
 		return nil, errors.New("unexpected network call")
 	})}
 	sLazy := &discordgo.Session{State: discordgo.NewState(), Token: "Bot tok", Client: mockClient}
-	if got := ResolveBotUserID(sLazy); got != "bot-lazy-1" {
-		t.Fatalf("ResolveBotUserID(lazy) = %q, want bot-lazy-1", got)
-	}
-	if got := ResolveBotUserID(sLazy); got != "bot-lazy-1" {
-		t.Fatalf("ResolveBotUserID(second call) = %q, want bot-lazy-1", got)
-	}
-	if got := fetchCalls.Load(); got != 1 {
-		t.Fatalf("fetchCalls = %d, want 1", got)
-	}
+	require.Equal(t, "bot-lazy-1", ResolveBotUserID(sLazy), "ResolveBotUserID(lazy)")
+	require.Equal(t, "bot-lazy-1", ResolveBotUserID(sLazy), "ResolveBotUserID(second call)")
+	require.Equal(t, int32(1), fetchCalls.Load(), "fetchCalls")
 
 	// Error sets cooldown and returns empty.
 	botUserFetcher = func(sess *discordgo.Session) (*discordgo.User, error) {
@@ -713,15 +681,9 @@ func TestResolveBotUserID(t *testing.T) {
 		delete(restCooldown, sfKey)
 		restCooldownMu.Unlock()
 	})
-	if got := ResolveBotUserID(sErr); got != "" {
-		t.Fatalf("ResolveBotUserID(err) = %q, want empty", got)
-	}
-	if got := ResolveBotUserID(sErr); got != "" {
-		t.Fatalf("ResolveBotUserID(cooldown) = %q, want empty", got)
-	}
-	if got := fetchCalls.Load(); got != 2 {
-		t.Fatalf("fetchCalls after error+cooldown = %d, want 2", got)
-	}
+	require.Equal(t, "", ResolveBotUserID(sErr), "ResolveBotUserID(err)")
+	require.Equal(t, "", ResolveBotUserID(sErr), "ResolveBotUserID(cooldown)")
+	require.Equal(t, int32(2), fetchCalls.Load(), "fetchCalls after error+cooldown")
 }
 
 func TestResolveBotIdentity_UnhydratedSessionRoleMentionWake(t *testing.T) {
@@ -767,15 +729,9 @@ func TestResolveBotIdentity_UnhydratedSessionRoleMentionWake(t *testing.T) {
 		}},
 	}
 	botID, roleIDs := te.resolveBotIdentity()
-	if botID != "bot-unhydrated-1" {
-		t.Fatalf("botID = %q, want bot-unhydrated-1", botID)
-	}
-	if !slices.Contains(roleIDs, "role-robot-999") {
-		t.Fatalf("roleIDs = %v, want role-robot-999", roleIDs)
-	}
-	if !isTier1Wake(te.burst[0], botID, roleIDs) {
-		t.Fatal("expected role-mention message to trigger Tier-1 wake on unhydrated session")
-	}
+	require.Equal(t, "bot-unhydrated-1", botID, "botID")
+	require.Contains(t, roleIDs, "role-robot-999", "roleIDs")
+	require.True(t, isTier1Wake(te.burst[0], botID, roleIDs), "expected role-mention message to trigger Tier-1 wake on unhydrated session")
 }
 
 func TestResolveBotRoleIDs_UncachedGuildDoesNotSkipOnOtherCachedGuild(t *testing.T) {
@@ -803,12 +759,8 @@ func TestResolveBotRoleIDs_UncachedGuildDoesNotSkipOnOtherCachedGuild(t *testing
 	}))
 
 	rolesB := ResolveBotRoleIDs(s, "guild-B", "bot-multi-1")
-	if !slices.Equal(rolesB, []string{"role-B-robot"}) {
-		t.Fatalf("ResolveBotRoleIDs(guild-B) = %v, want [role-B-robot]", rolesB)
-	}
-	if got := fetchCalls.Load(); got != 1 {
-		t.Fatalf("fetchCalls = %d, want 1", got)
-	}
+	require.Equal(t, []string{"role-B-robot"}, rolesB, "ResolveBotRoleIDs(guild-B)")
+	require.Equal(t, int32(1), fetchCalls.Load(), "fetchCalls")
 }
 
 type processBurstQuotaPauseCase struct {
@@ -864,41 +816,33 @@ func runProcessBurstQuotaPauseCase(t *testing.T, tc processBurstQuotaPauseCase) 
 	if !tc.burst {
 		ids = ids[:1]
 	}
-	if lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", ids...); lt.err != nil || lt.outcome != OutcomeFailed {
-		t.Fatalf("turn = (%s, %v), want failed", lt.outcome, lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, tc.threadID, "turn-1", ids...)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeFailed, lt.outcome, "turn")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if runnerCalls != 1 {
-		t.Fatalf("runnerCalls = %d, want 1", runnerCalls)
-	}
+	require.Equal(t, 1, runnerCalls, "runnerCalls")
 	for _, sub := range tc.wantDeliveredSub {
-		if len(deliveredTexts) == 0 || !strings.Contains(deliveredTexts[0], sub) {
-			t.Errorf("deliveredTexts missing %q", sub)
+		if assert.NotEmpty(t, deliveredTexts, "deliveredTexts missing %q", sub) {
+			assert.Contains(t, deliveredTexts[0], sub, "deliveredTexts missing %q", sub)
 		}
 	}
 	oneShots := getOneShots(tc.threadID)
-	if len(oneShots) != tc.wantOneShotCount {
-		t.Fatalf("oneShots len = %d, want %d", len(oneShots), tc.wantOneShotCount)
-	}
+	require.Len(t, oneShots, tc.wantOneShotCount, "oneShots len")
 	if tc.wantOneShotCount > 0 {
 		for _, sub := range tc.wantPromptSub {
-			if !strings.Contains(oneShots[0].Prompt, sub) {
-				t.Errorf("oneShot prompt %q missing %q", oneShots[0].Prompt, sub)
-			}
+			assert.Contains(t, oneShots[0].Prompt, sub, "oneShot prompt")
 		}
-		if tc.wantMinRunAtDelay > 0 && time.Until(oneShots[0].RunAt) < tc.wantMinRunAtDelay {
-			t.Errorf("RunAt delay = %v, want >= %v", time.Until(oneShots[0].RunAt), tc.wantMinRunAtDelay)
+		if tc.wantMinRunAtDelay > 0 {
+			assert.GreaterOrEqual(t, time.Until(oneShots[0].RunAt), tc.wantMinRunAtDelay, "RunAt delay")
 		}
 	}
 	lastMsg, err := getMessage(store, msgs[len(msgs)-1].ID)
 	require.NoError(t, err)
-	if lastMsg.Status != tc.wantLastMsgStatus {
-		t.Errorf("lastMsg status = %s, want %s", lastMsg.Status, tc.wantLastMsgStatus)
-	}
-	if tc.wantLastMsgErrSub != "" && !strings.Contains(lastMsg.ErrorMessage, tc.wantLastMsgErrSub) {
-		t.Errorf("lastMsg error = %q, want %q", lastMsg.ErrorMessage, tc.wantLastMsgErrSub)
+	assert.Equal(t, tc.wantLastMsgStatus, lastMsg.Status, "lastMsg status")
+	if tc.wantLastMsgErrSub != "" {
+		assert.Contains(t, lastMsg.ErrorMessage, tc.wantLastMsgErrSub, "lastMsg error")
 	}
 }
 
@@ -946,23 +890,19 @@ func runColdStartStep(t *testing.T, st coldStartStep, store db.Store, pool *Work
 	if st.wantRefreshEvent != "" {
 		select {
 		case got := <-refreshEvents:
-			if got != st.wantRefreshEvent {
-				t.Errorf("turn-end refresh event = %q, want %q", got, st.wantRefreshEvent)
-			}
+			assert.Equal(t, st.wantRefreshEvent, got, "turn-end refresh event")
 		case <-time.After(3 * time.Second):
-			t.Fatalf("timed out waiting for turn-end refresh event %q", st.wantRefreshEvent)
+			require.FailNow(t, "timed out waiting for turn-end refresh event", "timed out waiting for turn-end refresh event %q", st.wantRefreshEvent)
 		}
 	}
 
 	prompt, calls := getCalls()
-	if calls-prevCalls != st.wantLLMDelta {
-		t.Errorf("LLM call delta = %d, want %d", calls-prevCalls, st.wantLLMDelta)
+	assert.Equal(t, st.wantLLMDelta, calls-prevCalls, "LLM call delta")
+	if st.wantPromptContains != "" {
+		assert.Contains(t, prompt, st.wantPromptContains, "prompt")
 	}
-	if st.wantPromptContains != "" && !strings.Contains(prompt, st.wantPromptContains) {
-		t.Errorf("prompt missing %q:\n%s", st.wantPromptContains, prompt)
-	}
-	if st.wantPromptExcludes != "" && strings.Contains(prompt, st.wantPromptExcludes) {
-		t.Errorf("prompt should not contain %q:\n%s", st.wantPromptExcludes, prompt)
+	if st.wantPromptExcludes != "" {
+		assert.NotContains(t, prompt, st.wantPromptExcludes, "prompt")
 	}
 }
 
@@ -1033,9 +973,8 @@ func TestThreadColdStartSummarization_Integration(t *testing.T) {
 	}
 	sum, msgID, err := getThreadSummary(store.Store, "thread-fail-llm")
 	require.NoError(t, err)
-	if sum != "" || msgID != "" {
-		t.Errorf("failed turn-end refresh saved summary %q, msgID %q", sum, msgID)
-	}
+	assert.Empty(t, sum, "failed turn-end refresh saved summary")
+	assert.Empty(t, msgID, "failed turn-end refresh saved msgID")
 }
 
 type processBurstErrorClassificationCase struct {
@@ -1090,36 +1029,25 @@ func runProcessBurstErrorClassificationCase(t *testing.T, tt processBurstErrorCl
 
 	msg := db.Message{ID: "msg-" + tt.name, ThreadID: tt.threadID, Content: "prompt " + tt.name, Status: db.StatusPending, CreatedAt: time.Now().UTC()}
 	require.NoError(t, insertMessage(store, msg))
-	if lt := runLiveBurst(context.Background(), pool, tt.threadID, "turn-1", msg.ID); lt.err != nil {
-		t.Fatalf("turn err = %v", lt.err)
-	}
+	lt := runLiveBurst(context.Background(), pool, tt.threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
 
 	mu.Lock()
 	defer mu.Unlock()
-	if attempts != tt.expectedAttempts {
-		t.Errorf("attempts = %d, want %d", attempts, tt.expectedAttempts)
-	}
+	assert.Equal(t, tt.expectedAttempts, attempts, "attempts")
 	dbMsg, err := getMessage(store, msg.ID)
-	if err != nil {
-		t.Fatalf("getMessage failed: %v", err)
-	}
-	if dbMsg.Status != tt.expectedStatus {
-		t.Errorf("status = %s, want %s", dbMsg.Status, tt.expectedStatus)
-	}
+	require.NoError(t, err, "getMessage")
+	assert.Equal(t, tt.expectedStatus, dbMsg.Status, "status")
 	if tt.checkLatchedCleared {
 		s, err := getSessionID(store, tt.threadID)
-		if err != nil {
-			t.Fatalf("getSessionID failed: %v", err)
-		}
-		if s != "" {
-			t.Errorf("latched session not cleared: %q", s)
-		}
+		require.NoError(t, err, "getSessionID")
+		assert.Equal(t, "", s, "latched session not cleared")
 	}
-	if tt.checkNoticeDelivered && deliveredText == "" {
-		t.Errorf("expected delivery notification")
+	if tt.checkNoticeDelivered {
+		assert.NotEmpty(t, deliveredText, "expected delivery notification")
 	}
-	if tt.prohibitUnavailable && strings.Contains(deliveredText, "temporarily unavailable") {
-		t.Errorf("unexpected unavailable message: %s", deliveredText)
+	if tt.prohibitUnavailable {
+		assert.NotContains(t, deliveredText, "temporarily unavailable", "unexpected unavailable message")
 	}
 }
 
@@ -1171,15 +1099,13 @@ func TestWorkerPool_EffortRouting(t *testing.T) {
 	for _, c := range cases {
 		msg := db.Message{ID: c.msgID, ThreadID: c.threadID, AuthorID: "scheduler", AuthorName: "Scheduler", Content: "Run routine", Status: db.StatusPending, Effort: c.effort, CreatedAt: time.Now().UTC()}
 		require.NoError(t, insertMessage(store, msg))
-		if lt := runLiveBurst(context.Background(), pool, c.threadID, "turn-"+c.msgID, c.msgID); lt.err != nil || lt.outcome != OutcomeCompleted {
-			t.Fatalf("turn %s = (%s, %v), want completed", c.msgID, lt.outcome, lt.err)
-		}
+		lt := runLiveBurst(context.Background(), pool, c.threadID, "turn-"+c.msgID, c.msgID)
+		require.NoError(t, lt.err, "turn %s", c.msgID)
+		require.Equal(t, OutcomeCompleted, lt.outcome, "turn %s", c.msgID)
 	}
 
 	mu.Lock()
 	models := append([]string{}, executedModels...)
 	mu.Unlock()
-	if len(models) != 2 || models[0] != cases[0].wantModel || models[1] != cases[1].wantModel {
-		t.Fatalf("executedModels = %v, want [%s, %s]", models, cases[0].wantModel, cases[1].wantModel)
-	}
+	require.Equal(t, []string{cases[0].wantModel, cases[1].wantModel}, models, "executedModels")
 }
