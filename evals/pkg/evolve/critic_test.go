@@ -10,12 +10,14 @@ import (
 type stubCriticAgentRunner struct {
 	stdout []byte
 	err    error
+	dir    string
 	bin    string
 	args   []string
 	stdin  string
 }
 
-func (s *stubCriticAgentRunner) Run(_ context.Context, _, bin string, args []string, stdin []byte) ([]byte, error) {
+func (s *stubCriticAgentRunner) Run(_ context.Context, dir, bin string, args []string, stdin []byte) ([]byte, error) {
+	s.dir = dir
 	s.bin = bin
 	s.args = append([]string(nil), args...)
 	s.stdin = string(stdin)
@@ -49,6 +51,16 @@ func TestParseCriticVerdict(t *testing.T) {
 			name: "fenced_plain_approved",
 			raw:  "```\n{\"approved\":true}\n```",
 			want: CriticVerdict{Approved: true},
+		},
+		{
+			name: "prose_wrapped_json",
+			raw:  "Here is my verdict:\n{\"approved\": true, \"reason\": \"general rule\"}\nDone.",
+			want: CriticVerdict{Approved: true, Reason: "general rule"},
+		},
+		{
+			name: "prose_wrapped_fenced_json",
+			raw:  "Verdict:\n```json\n{\"approved\": false, \"reason\": \"magic number\"}\n```\nEnd.",
+			want: CriticVerdict{Approved: false, Reason: "magic number"},
 		},
 		{
 			name:     "empty_output",
@@ -157,8 +169,18 @@ func TestAgentCritic_Review(t *testing.T) {
 		if runner.bin != "claude" {
 			t.Fatalf("bin = %q, want claude", runner.bin)
 		}
-		if !strings.Contains(runner.stdin, "simplify rule") {
-			t.Fatalf("prompt missing hypothesis: %s", runner.stdin)
+		if runner.dir == "" {
+			t.Fatalf("expected isolated temp dir, got empty dir")
+		}
+		joinedArgs := strings.Join(runner.args, " ")
+		if strings.Contains(joinedArgs, "--dangerously-skip-permissions") {
+			t.Fatalf("critic must not skip permissions, got args %v", runner.args)
+		}
+		if !strings.Contains(joinedArgs, "--tools") {
+			t.Fatalf("critic must disable tools, got args %v", runner.args)
+		}
+		if !strings.Contains(runner.stdin, "simplify rule") || !strings.Contains(runner.stdin, "untrusted data") {
+			t.Fatalf("prompt missing hypothesis or untrusted-data boundary: %s", runner.stdin)
 		}
 	})
 

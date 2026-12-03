@@ -329,11 +329,15 @@ func (p *AgentProposer) resolvedConfig() ProposerConfig {
 }
 
 func buildAgentCommand(engine, model string) (string, []string, error) {
+	return buildCLICommand(engine, model, []string{"-p", "--dangerously-skip-permissions"})
+}
+
+func buildCLICommand(engine, model string, claudeBaseArgs []string) (string, []string, error) {
 	eng := strings.ToLower(strings.TrimSpace(engine))
 	model = strings.TrimSpace(model)
 	switch eng {
 	case engineClaude:
-		args := []string{"-p", "--dangerously-skip-permissions"}
+		args := append([]string(nil), claudeBaseArgs...)
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -345,7 +349,7 @@ func buildAgentCommand(engine, model string) (string, []string, error) {
 		}
 		return engineAgy, args, nil
 	default:
-		return "", nil, fmt.Errorf("unsupported proposer engine %q (expected claude or agy)", engine)
+		return "", nil, fmt.Errorf("unsupported engine %q (expected claude or agy)", engine)
 	}
 }
 

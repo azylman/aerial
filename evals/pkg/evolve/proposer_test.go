@@ -792,7 +792,7 @@ func TestBuildProposalPrompt_StallRedirectionAndSkillBytes(t *testing.T) {
 			Stalled:                true,
 			RoundsSinceImprovement: 2,
 			BestTotalPassed:        8,
-			RecentChildHypotheses:  []string{"add retry note"},
+			RecentChildHypotheses:  []string{"forbidden-stall-only-hypothesis"},
 		},
 	}, ".evolve-proposal.json")
 
@@ -801,13 +801,22 @@ func TestBuildProposalPrompt_StallRedirectionAndSkillBytes(t *testing.T) {
 		"2 consecutive accepted rounds",
 		"best total passed count (8)",
 		"Prune & Simplify",
-		"add retry note",
 		"- Skill Size: 2000 bytes",
 		"2150 bytes (+150 vs parent)",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt missing %q:\n%s", want, prompt)
 		}
+	}
+
+	stallIdx := strings.Index(prompt, "## Stalled-Run Redirection")
+	baselineIdx := strings.Index(prompt, "## Baseline Summary")
+	if stallIdx < 0 || baselineIdx <= stallIdx {
+		t.Fatalf("missing or misordered stall redirection section:\n%s", prompt)
+	}
+	stallSection := prompt[stallIdx:baselineIdx]
+	if !strings.Contains(stallSection, "forbidden-stall-only-hypothesis") {
+		t.Fatalf("stall redirection section missing recent child hypothesis:\n%s", stallSection)
 	}
 }
 
