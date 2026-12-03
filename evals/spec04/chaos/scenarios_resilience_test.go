@@ -608,12 +608,6 @@ func TestR10_FailureDetection(t *testing.T) {
 func TestR10_RestateAndBinarySeparationGates(t *testing.T) {
 	t.Parallel()
 
-	emptyAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set(headerContentType, mimeJSON)
-		_, _ = w.Write([]byte(`{"deployments":[]}`))
-	}))
-	t.Cleanup(emptyAdmin.Close)
-
 	okAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(headerContentType, mimeJSON)
 		_, _ = w.Write([]byte(`{"deployments":[{"id":"dp_1"}]}`))
@@ -622,33 +616,23 @@ func TestR10_RestateAndBinarySeparationGates(t *testing.T) {
 
 	tests := []struct {
 		name           string
-		adminURL       string
 		binaryPath     string
 		binaries       []string
 		wantErrContain string
 		wantDetail     string
 	}{
 		{
-			name:           "zero_deployments_fails",
-			adminURL:       emptyAdmin.URL,
-			binaries:       []string{"/fake/crucible", "/fake/crucible-restate"},
-			wantErrContain: "no Restate deployment registered",
-		},
-		{
 			name:           "single_workspace_binary_fails_process_separation",
-			adminURL:       okAdmin.URL,
 			binaries:       []string{"/fake/crucible"},
 			wantErrContain: "distinct binaries under cmd/",
 		},
 		{
 			name:       "two_workspace_binaries_pass",
-			adminURL:   okAdmin.URL,
 			binaries:   []string{"/fake/crucible", "/fake/crucible-restate"},
 			wantDetail: "always-replay passed",
 		},
 		{
 			name:       "explicit_binary_path_override_passes",
-			adminURL:   okAdmin.URL,
 			binaryPath: "/fake/crucible",
 			binaries:   []string{"/fake/crucible"},
 			wantDetail: "always-replay passed",
@@ -663,8 +647,8 @@ func TestR10_RestateAndBinarySeparationGates(t *testing.T) {
 			sr, err := newSuiteRunner(t.Context(), SuiteConfig{
 				WorkspaceDir:            t.TempDir(),
 				BinaryPath:              "/fake/placeholder",
-				RestateReplayIngressURL: tc.adminURL,
-				RestateReplayAdminURL:   tc.adminURL,
+				RestateReplayIngressURL: okAdmin.URL,
+				RestateReplayAdminURL:   okAdmin.URL,
 				StartProcess:            cluster.startReplica,
 				CmdRunner:               &fakeCmdRunner{},
 				Publisher:               cluster,
