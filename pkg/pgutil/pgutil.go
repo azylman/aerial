@@ -1,9 +1,12 @@
 package pgutil
 
 import (
-	"fmt"
 	"strings"
+
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.pgutil"
 
 // PGStringSlice scans a PostgreSQL text array into a Go string slice pointer.
 type PGStringSlice struct {
@@ -57,14 +60,14 @@ func extractArrayString(src any) (content string, empty bool, err error) {
 	case []byte:
 		str = string(v)
 	default:
-		return "", false, fmt.Errorf("cannot scan type %T into pgStringSlice", src)
+		return "", false, oops.In(errDomain).Errorf("cannot scan type %T into pgStringSlice", src)
 	}
 	str = strings.TrimSpace(str)
 	if str == "" || str == "{}" || str == "NULL" {
 		return "", true, nil
 	}
 	if !strings.HasPrefix(str, "{") || !strings.HasSuffix(str, "}") {
-		return "", false, fmt.Errorf("malformed postgres array: %q", str)
+		return "", false, oops.In(errDomain).Errorf("malformed postgres array: %q", str)
 	}
 	return str[1 : len(str)-1], false, nil
 }
@@ -103,7 +106,7 @@ func parsePGArrayContent(content string) ([]string, error) {
 		hasItem = true
 	}
 	if inQuotes || escaped {
-		return nil, fmt.Errorf("unclosed quote or escape in postgres array")
+		return nil, oops.In(errDomain).Errorf("unclosed quote or escape in postgres array")
 	}
 	if hasItem || len(res) > 0 {
 		res = append(res, cur.String())

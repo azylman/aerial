@@ -318,6 +318,7 @@ pkg_tar(
         "//evals/spec05/cmd/dockyard-chaos:dockyard-chaos": "usr/local/bin/dockyard-chaos",
         "//evals/spec06/cmd/ledgerline-chaos:ledgerline-chaos": "usr/local/bin/ledgerline-chaos",
         "//evals/spec07/cmd/anvil-grader:anvil-grader": "usr/local/bin/anvil-grader",
+        "//evals/spec08/cmd/beacon-chaos:beacon-chaos": "usr/local/bin/beacon-chaos",
     },
     mode = "0755",
 )

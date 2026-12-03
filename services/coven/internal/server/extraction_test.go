@@ -3,11 +3,12 @@ package server
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/pgvector/pgvector-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -51,11 +52,11 @@ func TestFormatExtractableTurns(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := formatExtractableTurns(tc.turns)
-			if tc.wantEmpty && got != "" {
-				t.Fatalf("expected empty, got %q", got)
+			if tc.wantEmpty {
+				require.Empty(t, got)
 			}
-			if tc.wantSub != "" && !strings.Contains(got, tc.wantSub) {
-				t.Fatalf("expected output to contain %q, got length %d", tc.wantSub, len(got))
+			if tc.wantSub != "" {
+				require.Contains(t, got, tc.wantSub, "got length %d", len(got))
 			}
 		})
 	}
@@ -100,11 +101,13 @@ func TestParseFactsJSON(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			payload, err := parseFactsJSON(tc.raw)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("parseFactsJSON() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "parseFactsJSON()")
+			} else {
+				require.NoError(t, err, "parseFactsJSON()")
 			}
-			if !tc.wantErr && len(payload.Facts) != tc.wantCount {
-				t.Errorf("len(Facts) = %d, want %d", len(payload.Facts), tc.wantCount)
+			if !tc.wantErr {
+				assert.Len(t, payload.Facts, tc.wantCount, "Facts")
 			}
 		})
 	}
@@ -230,12 +233,8 @@ func TestEvaluateCandidateAdmission(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			admit, reason := EvaluateCandidateAdmission(tc.item)
-			if admit != tc.wantAdmit {
-				t.Errorf("admit = %v, want %v", admit, tc.wantAdmit)
-			}
-			if reason != tc.wantReason {
-				t.Errorf("reason = %q, want %q", reason, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantAdmit, admit, "admit")
+			assert.Equal(t, tc.wantReason, reason, "reason")
 		})
 	}
 }
@@ -264,9 +263,7 @@ func TestBuildCandidateReconcilePrompt(t *testing.T) {
 		"delete_id",
 		"Never merge distinct topics",
 	} {
-		if !strings.Contains(prompt, expected) {
-			t.Errorf("buildCandidateReconcilePrompt missing expected substring %q in:\n%s", expected, prompt)
-		}
+		assert.Contains(t, prompt, expected, "buildCandidateReconcilePrompt missing expected substring")
 	}
 }
 
@@ -377,12 +374,12 @@ func runReconcileCandidateFactTierCase(t *testing.T, tc reconcileCandidateFactTi
 	}
 
 	err := reconcileCandidateFact(ctx, s, client, llm, tc.item, "")
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("reconcileCandidateFact() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "reconcileCandidateFact()")
+	} else {
+		require.NoError(t, err, "reconcileCandidateFact()")
 	}
-	if got := readExtractFacts(t, db); !slices.Equal(got, tc.wantFacts) {
-		t.Errorf("facts = %+v, want %+v", got, tc.wantFacts)
-	}
+	assert.Equal(t, tc.wantFacts, readExtractFacts(t, db), "facts")
 }
 
 type extractThreadFactsTestCase struct {
@@ -440,12 +437,12 @@ func runExtractThreadFactsCase(t *testing.T, tc extractThreadFactsTestCase) {
 	} else {
 		err = ExtractThreadFacts(context.Background(), s, &MockOllamaClient{embedding: angleEmbedding(0)}, llm, tc.threadID)
 	}
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ExtractThreadFacts() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ExtractThreadFacts()")
+	} else {
+		require.NoError(t, err, "ExtractThreadFacts()")
 	}
 	if tc.wantAgent != "" {
-		if wm := readExtractWatermark(t, db, tc.wantAgent, tc.threadID); wm != 10 {
-			t.Errorf("watermark for agent %q = %d, want 10", tc.wantAgent, wm)
-		}
+		assert.Equal(t, int64(10), readExtractWatermark(t, db, tc.wantAgent, tc.threadID), "watermark for agent %q", tc.wantAgent)
 	}
 }

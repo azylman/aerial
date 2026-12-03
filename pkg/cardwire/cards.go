@@ -2,11 +2,13 @@
 package cardwire
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.cardwire"
 
 // Canonical card step stage values matching progresscard.Stage JSON encoding.
 const (
@@ -29,7 +31,7 @@ func NormalizeCardStage(stage string) (string, error) {
 	case CardStageFailed:
 		return CardStageFailed, nil
 	default:
-		return "", fmt.Errorf("invalid card step stage %q", stage)
+		return "", oops.In(errDomain).Errorf("invalid card step stage %q", stage)
 	}
 }
 
@@ -53,7 +55,7 @@ type UpsertCardStep struct {
 // Validate checks that the step has a non-empty step_key and a valid stage.
 func (s UpsertCardStep) Validate() error {
 	if strings.TrimSpace(s.StepKey) == "" {
-		return errors.New("step_key is required")
+		return oops.In(errDomain).New("step_key is required")
 	}
 	if _, err := NormalizeCardStage(s.Stage); err != nil {
 		return err
@@ -85,11 +87,11 @@ type UpsertCardRequest struct {
 // Validate checks required fields and embedded steps on UpsertCardRequest.
 func (r UpsertCardRequest) Validate() error {
 	if strings.TrimSpace(r.ChannelID) == "" {
-		return errors.New("channel_id is required")
+		return oops.In(errDomain).New("channel_id is required")
 	}
 	for i, step := range r.Steps {
 		if err := step.Validate(); err != nil {
-			return fmt.Errorf("steps[%d]: %w", i, err)
+			return oops.In(errDomain).Wrapf(err, "steps[%d]", i)
 		}
 	}
 	return nil
@@ -149,7 +151,7 @@ func (r PatchCardStepRequest) Validate() error {
 		r.LinkURL == nil &&
 		r.StartedAt == nil &&
 		r.CompletedAt == nil {
-		return errors.New("at least one field must be provided")
+		return oops.In(errDomain).New("at least one field must be provided")
 	}
 	if r.Stage != nil {
 		if _, err := NormalizeCardStage(*r.Stage); err != nil {

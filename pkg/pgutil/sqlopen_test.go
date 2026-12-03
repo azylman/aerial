@@ -5,10 +5,12 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // fakeDriver fails the first failures[dsn] connection opens for a DSN, then
@@ -78,15 +80,9 @@ func makeAfterTracker(neverFire bool, recorded *time.Duration) func(time.Duratio
 
 func assertConnectorOpenErr(t *testing.T, db *sql.DB, err error, wantErr string, wantCanceled bool) {
 	t.Helper()
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("open() err = %v, want substring %q", err, wantErr)
-	}
-	if got := errors.Is(err, context.Canceled); got != wantCanceled {
-		t.Fatalf("errors.Is(err, context.Canceled) = %v, want %v", got, wantCanceled)
-	}
-	if db != nil {
-		t.Fatalf("open() db = %v, want nil on error", db)
-	}
+	require.ErrorContains(t, err, wantErr, "open()")
+	require.Equal(t, wantCanceled, errors.Is(err, context.Canceled), "errors.Is(err, context.Canceled)")
+	require.Nil(t, db, "open() db want nil on error")
 }
 
 func TestConnectorOpen(t *testing.T) {
@@ -127,18 +123,14 @@ func TestConnectorOpen(t *testing.T) {
 				assertConnectorOpenErr(t, db, err, tc.wantErr, tc.wantCanceled)
 				return
 			}
-			if err != nil {
-				t.Fatalf("open() err = %v", err)
-			}
+			require.NoError(t, err, "open()")
 			defer func() { _ = db.Close() }()
-			if got := db.Stats().MaxOpenConnections; got != tc.wantMaxOpen {
-				t.Fatalf("MaxOpenConnections = %d, want %d", got, tc.wantMaxOpen)
+			require.Equal(t, tc.wantMaxOpen, db.Stats().MaxOpenConnections, "MaxOpenConnections")
+			if tc.wantFirstBackoff != 0 {
+				require.Equal(t, tc.wantFirstBackoff, gotFirstBackoff, "firstBackoff")
 			}
-			if tc.wantFirstBackoff != 0 && gotFirstBackoff != tc.wantFirstBackoff {
-				t.Fatalf("firstBackoff = %v, want %v", gotFirstBackoff, tc.wantFirstBackoff)
-			}
-			if tc.wantDSN != "" && !testDriver.wasOpened(tc.wantDSN) {
-				t.Fatalf("driver was not opened with %q", tc.wantDSN)
+			if tc.wantDSN != "" {
+				require.True(t, testDriver.wasOpened(tc.wantDSN), "driver was not opened with %q", tc.wantDSN)
 			}
 		})
 	}
@@ -157,9 +149,8 @@ func TestOpenSQL(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := OpenSQL(context.Background(), tc.dsn, SQLOptions{}); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Fatalf("OpenSQL() err = %v, want substring %q", err, tc.wantErr)
-			}
+			_, err := OpenSQL(context.Background(), tc.dsn, SQLOptions{})
+			require.ErrorContains(t, err, tc.wantErr, "OpenSQL()")
 		})
 	}
 }
@@ -179,9 +170,7 @@ func TestNextBackoff(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := nextBackoff(tc.in); got != tc.want {
-				t.Fatalf("nextBackoff(%v) = %v, want %v", tc.in, got, tc.want)
-			}
+			require.Equal(t, tc.want, nextBackoff(tc.in), "nextBackoff(%v)", tc.in)
 		})
 	}
 }
@@ -202,9 +191,7 @@ func TestRedactDSN(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := RedactDSN(tc.dsn); got != tc.want {
-				t.Errorf("RedactDSN(%q) = %q, want %q", tc.dsn, got, tc.want)
-			}
+			assert.Equal(t, tc.want, RedactDSN(tc.dsn), "RedactDSN(%q)", tc.dsn)
 		})
 	}
 }
@@ -231,9 +218,7 @@ func TestWithSearchPath(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := WithSearchPath(tc.connStr, tc.sp); got != tc.want {
-				t.Fatalf("WithSearchPath(%q, %q) = %q, want %q", tc.connStr, tc.sp, got, tc.want)
-			}
+			require.Equal(t, tc.want, WithSearchPath(tc.connStr, tc.sp), "WithSearchPath(%q, %q)", tc.connStr, tc.sp)
 		})
 	}
 }

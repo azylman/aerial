@@ -21,7 +21,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 )
+
+const errDomain = "pkg.k8sauth"
 
 // DefaultCAPath is the standard mounted path for the Kubernetes ServiceAccount CA bundle.
 const DefaultCAPath = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
@@ -326,17 +330,17 @@ func (a *Authenticator) mapUserToCaller(user tokenReviewUser) CallerIdentity {
 func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, respTarget any) error {
 	hostToken, err := a.tokenSource.Token()
 	if err != nil {
-		return fmt.Errorf("read host token: %w", err)
+		return oops.In(errDomain).Wrapf(err, "read host token")
 	}
 
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
-		return fmt.Errorf("marshal request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "marshal request")
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.cfg.APIServerURL+path, bytes.NewReader(bodyBytes))
 	if err != nil {
-		return fmt.Errorf("create request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create request")
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/json")
@@ -346,13 +350,13 @@ func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, r
 
 	resp, err := a.cfg.HTTPClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("execute request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "execute request")
 	}
 	defer resp.Body.Close()
 
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return fmt.Errorf("read response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "read response")
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		errBody := strings.TrimSpace(string(respBytes))
@@ -360,13 +364,13 @@ func (a *Authenticator) postAPI(ctx context.Context, path string, reqBody any, r
 			errBody = errBody[:512] + "..."
 		}
 		if errBody != "" {
-			return fmt.Errorf("kube %s %s returned status %d: %s", http.MethodPost, req.URL.Path, resp.StatusCode, errBody)
+			return oops.In(errDomain).Errorf("kube %s %s returned status %d: %s", http.MethodPost, req.URL.Path, resp.StatusCode, errBody)
 		}
-		return fmt.Errorf("kube %s %s returned status %d", http.MethodPost, req.URL.Path, resp.StatusCode)
+		return oops.In(errDomain).Errorf("kube %s %s returned status %d", http.MethodPost, req.URL.Path, resp.StatusCode)
 	}
 
 	if err := json.Unmarshal(respBytes, respTarget); err != nil {
-		return fmt.Errorf("decode response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "decode response")
 	}
 	return nil
 }
@@ -394,7 +398,7 @@ func (a *Authenticator) Authenticate(ctx context.Context, bearerToken string) (C
 
 	var trResp tokenReviewResponse
 	if err := a.postAPI(ctx, "/apis/authentication.k8s.io/v1/tokenreviews", reqBody, &trResp); err != nil {
-		return CallerIdentity{}, fmt.Errorf("k8sauth: tokenreview: %w", err)
+		return CallerIdentity{}, oops.In(errDomain).Wrapf(err, "k8sauth: tokenreview")
 	}
 
 	if !trResp.Status.Authenticated {
@@ -466,7 +470,7 @@ func (a *Authenticator) Authorize(ctx context.Context, caller CallerIdentity, re
 
 	var sarResp subjectAccessReviewResponse
 	if err := a.postAPI(ctx, "/apis/authorization.k8s.io/v1/subjectaccessreviews", reqBody, &sarResp); err != nil {
-		return fmt.Errorf("k8sauth: subjectaccessreview: %w", err)
+		return oops.In(errDomain).Wrapf(err, "k8sauth: subjectaccessreview")
 	}
 
 	if !sarResp.Status.Allowed {
@@ -601,7 +605,7 @@ func ApplyEnvOverride(cfg *Config, getenv func(string) string) error {
 	}
 	enabled, err := strconv.ParseBool(raw)
 	if err != nil {
-		return fmt.Errorf("invalid K8S_AUTH_ENABLED %q: %w", raw, err)
+		return oops.In(errDomain).Wrapf(err, "invalid K8S_AUTH_ENABLED %q", raw)
 	}
 	cfg.Enabled = enabled
 	return nil

@@ -8,12 +8,12 @@
 package buildplan
 
 import (
-	"errors"
-	"fmt"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // Status literals mirrored from the build package. They stay package-private
@@ -39,10 +39,10 @@ func NormalizeAndValidateBuildDAG(chunks []VanadisChunk) ([]VanadisChunk, error)
 	for i, c := range out {
 		cid := strings.TrimSpace(c.ID)
 		if cid == "" {
-			return nil, fmt.Errorf("%w: chunk[%d] id cannot be empty", ErrInvalidBuildInput, i)
+			return nil, oops.In(errDomain).Errorf("%w: chunk[%d] id cannot be empty", ErrInvalidBuildInput, i)
 		}
 		if _, exists := idMap[cid]; exists {
-			return nil, fmt.Errorf("%w: duplicate chunk id %q", ErrInvalidBuildInput, cid)
+			return nil, oops.In(errDomain).With("chunk_id", cid).Errorf("%w: duplicate chunk id %q", ErrInvalidBuildInput, cid)
 		}
 		idMap[cid] = i
 	}
@@ -69,14 +69,14 @@ func NormalizeAndValidateBuildDAG(chunks []VanadisChunk) ([]VanadisChunk, error)
 func ResolveChunkDependencies(out []VanadisChunk, idMap map[string]int) error {
 	for i := range out {
 		if out[i].DependsOn == nil {
-			return fmt.Errorf("%w: chunk %q must explicitly specify depends_on", ErrInvalidBuildInput, out[i].ID)
+			return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q must explicitly specify depends_on", ErrInvalidBuildInput, out[i].ID)
 		}
 		normalizedDeps := make([]string, 0, len(out[i].DependsOn))
 		seenDeps := make(map[string]bool, len(out[i].DependsOn))
 		for _, rawDep := range out[i].DependsOn {
 			dep := strings.TrimSpace(rawDep)
 			if dep == "" {
-				return fmt.Errorf("%w: chunk %q has empty dependency reference", ErrInvalidBuildInput, out[i].ID)
+				return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q has empty dependency reference", ErrInvalidBuildInput, out[i].ID)
 			}
 			var targetID string
 			if idx, ok := idMap[dep]; ok {
@@ -84,10 +84,10 @@ func ResolveChunkDependencies(out []VanadisChunk, idMap map[string]int) error {
 			} else if idx, err := strconv.Atoi(dep); err == nil && idx >= 0 && idx < len(out) {
 				targetID = out[idx].ID
 			} else {
-				return fmt.Errorf("%w: chunk %q references unknown dependency %q", ErrInvalidBuildInput, out[i].ID, dep)
+				return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q references unknown dependency %q", ErrInvalidBuildInput, out[i].ID, dep)
 			}
 			if targetID == out[i].ID {
-				return fmt.Errorf("%w: chunk %q cannot depend on itself", ErrInvalidBuildInput, out[i].ID)
+				return oops.In(errDomain).With("chunk_id", out[i].ID).Errorf("%w: chunk %q cannot depend on itself", ErrInvalidBuildInput, out[i].ID)
 			}
 			if !seenDeps[targetID] {
 				seenDeps[targetID] = true
@@ -132,7 +132,7 @@ func CheckKahnDAGCycles(out []VanadisChunk, idMap map[string]int) error {
 		}
 	}
 	if visitedCount != N {
-		return fmt.Errorf("%w: cycle detected in chunk dependencies", ErrInvalidBuildInput)
+		return oops.In(errDomain).Errorf("%w: cycle detected in chunk dependencies", ErrInvalidBuildInput)
 	}
 	return nil
 }
@@ -203,10 +203,10 @@ func ValidateConcurrentDisjointPRChunks(out []VanadisChunk, reach [][]bool) erro
 // CheckDisjointFiles rejects two chunks that claim the same target file.
 func CheckDisjointFiles(a, b VanadisChunk, repo string) error {
 	if len(a.TargetFiles) == 0 {
-		return fmt.Errorf("%w: concurrent PR chunk %q on repo %q must specify target_files", ErrInvalidBuildInput, a.ID, repo)
+		return oops.In(errDomain).With("chunk_id", a.ID).With("repo", repo).Errorf("%w: concurrent PR chunk %q on repo %q must specify target_files", ErrInvalidBuildInput, a.ID, repo)
 	}
 	if len(b.TargetFiles) == 0 {
-		return fmt.Errorf("%w: concurrent PR chunk %q on repo %q must specify target_files", ErrInvalidBuildInput, b.ID, repo)
+		return oops.In(errDomain).With("chunk_id", b.ID).With("repo", repo).Errorf("%w: concurrent PR chunk %q on repo %q must specify target_files", ErrInvalidBuildInput, b.ID, repo)
 	}
 	filesA := make(map[string]bool, len(a.TargetFiles))
 	for _, f := range a.TargetFiles {
@@ -218,7 +218,7 @@ func CheckDisjointFiles(a, b VanadisChunk, repo string) error {
 	for _, f := range b.TargetFiles {
 		normF := filepath.Clean(strings.TrimSpace(f))
 		if normF != "" && normF != "." && filesA[normF] {
-			return fmt.Errorf("%w: concurrent PR chunks %q and %q on repo %q have overlapping target_files: %s", ErrInvalidBuildInput, a.ID, b.ID, repo, normF)
+			return oops.In(errDomain).With("repo", repo).Errorf("%w: concurrent PR chunks %q and %q on repo %q have overlapping target_files: %s", ErrInvalidBuildInput, a.ID, b.ID, repo, normF)
 		}
 	}
 	return nil
@@ -228,23 +228,23 @@ func CheckDisjointFiles(a, b VanadisChunk, repo string) error {
 // and invalid DAGs before a build is persisted.
 func ValidateCreateBuildInputs(buildID, threadID, objective string, chunks []VanadisChunk) error {
 	if buildID == "" || threadID == "" || objective == "" {
-		return errors.New("build id, thread_id, and objective cannot be empty")
+		return oops.In(errDomain).New("build id, thread_id, and objective cannot be empty")
 	}
 	for i, c := range chunks {
 		if strings.TrimSpace(c.ID) == "" || strings.TrimSpace(c.Title) == "" || strings.TrimSpace(c.Instructions) == "" {
-			return fmt.Errorf("chunk[%d] id, title, and instructions cannot be empty", i)
+			return oops.In(errDomain).Errorf("chunk[%d] id, title, and instructions cannot be empty", i)
 		}
 		if !IsValidVanadisChunkID(strings.TrimSpace(c.ID)) {
-			return fmt.Errorf("chunks[%d].id must be 1..120 characters of [a-zA-Z0-9_-]", i)
+			return oops.In(errDomain).Errorf("chunks[%d].id must be 1..120 characters of [a-zA-Z0-9_-]", i)
 		}
 		if cb := strings.TrimSpace(c.BuildID); cb != "" && cb != buildID {
-			return fmt.Errorf("chunk[%d] build_id %q does not match build id %q", i, cb, buildID)
+			return oops.In(errDomain).With("build_id", buildID).Errorf("chunk[%d] build_id %q does not match build id %q", i, cb, buildID)
 		}
 		if err := ValidateChunkModeAndRepo(i, c.Mode, c.Repo, c.TargetFiles, c.TargetSymbols); err != nil {
 			return err
 		}
 		if _, err := NormalizeChunkEffort(c.Effort); err != nil {
-			return fmt.Errorf("chunk[%d] %w", i, err)
+			return oops.In(errDomain).Errorf("chunk[%d] %w", i, err)
 		}
 	}
 	if _, err := NormalizeAndValidateBuildDAG(chunks); err != nil {
@@ -306,7 +306,7 @@ func CheckChunkDependenciesReady(chunk VanadisChunk, chunks []VanadisChunk) erro
 			}
 		}
 		if !depReady {
-			return fmt.Errorf("chunk %s dependency %s is not yet completed", chunk.ID, depID)
+			return oops.In(errDomain).With("chunk_id", chunk.ID).Errorf("chunk %s dependency %s is not yet completed", chunk.ID, depID)
 		}
 	}
 	return nil
@@ -320,7 +320,7 @@ func ValidateUpdateChunkDAG(existing []VanadisChunk, updatedIdx int, updated Van
 
 	validated, err := NormalizeAndValidateBuildDAG(candidateChunks)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidBuildInput, err)
+		return nil, oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
 	}
 	return validated[updatedIdx].DependsOn, nil
 }
@@ -333,7 +333,7 @@ func ValidateAppendChunksDAG(existing []VanadisChunk, appended []VanadisChunk) (
 
 	validatedAll, err := NormalizeAndValidateBuildDAG(allChunks)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrInvalidBuildInput, err)
+		return nil, oops.In(errDomain).Errorf("%w: %w", ErrInvalidBuildInput, err)
 	}
 	out := make([]VanadisChunk, len(appended))
 	copy(out, appended)

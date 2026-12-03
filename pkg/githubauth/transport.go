@@ -1,13 +1,14 @@
 package githubauth
 
 import (
-	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // Transport injects the TokenSource credential into requests bound for the
@@ -68,7 +69,7 @@ func (t *Transport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	value, source, err := t.src.Token(req.Context())
 	if err != nil {
-		return nil, fmt.Errorf("githubauth: obtain token: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "githubauth: obtain token")
 	}
 	r := req.Clone(req.Context())
 	if value != "" {

@@ -3,6 +3,8 @@ package githubauth
 import (
 	"context"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestSelectingTokenSource(t *testing.T) {
@@ -33,16 +35,12 @@ func TestSelectingTokenSource(t *testing.T) {
 			}
 			src := NewSelectingTokenSource(app, pat, choose)
 			value, source, err := src.Token(context.Background())
-			if err != nil {
-				t.Fatalf("Token error: %v", err)
-			}
-			if value != tc.wantValue || source != tc.wantSource {
-				t.Fatalf("Token = (%q, %q), want (%q, %q)", value, source, tc.wantValue, tc.wantSource)
-			}
+			require.NoError(t, err, "Token")
+			require.Equal(t, tc.wantValue, value, "Token value")
+			require.Equal(t, tc.wantSource, source, "Token source")
 			src.Invalidate(value)
-			if len(app.invalidated) != 1 || app.invalidated[0] != value || len(pat.invalidated) != 1 || pat.invalidated[0] != value {
-				t.Fatalf("invalidate not forwarded to both sources: app=%v pat=%v", app.invalidated, pat.invalidated)
-			}
+			require.Equal(t, []string{value}, app.invalidated, "invalidate not forwarded to app source")
+			require.Equal(t, []string{value}, pat.invalidated, "invalidate not forwarded to pat source")
 		})
 	}
 }

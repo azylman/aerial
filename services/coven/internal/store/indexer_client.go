@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/coven/internal/config"
@@ -61,7 +63,7 @@ func (c *IndexerClient) SetMaxSteps(n int) {
 func (c *IndexerClient) GetTrajectoryContext(ctx context.Context, agent, threadID string) (TrajectoryContext, error) {
 	var zero TrajectoryContext
 	if c == nil || strings.TrimSpace(c.baseURL) == "" {
-		return zero, fmt.Errorf("indexer client: transcripts URL is not configured")
+		return zero, oops.In(errDomain).Errorf("indexer client: transcripts URL is not configured")
 	}
 	threadID = strings.TrimSpace(threadID)
 	if threadID == "" {
@@ -75,23 +77,23 @@ func (c *IndexerClient) GetTrajectoryContext(ctx context.Context, agent, threadI
 		c.baseURL, url.PathEscape(threadID), c.query(targetAgent).Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, http.NoBody)
 	if err != nil {
-		return zero, fmt.Errorf("indexer client: failed to build trajectory request: %w", err)
+		return zero, oops.In(errDomain).Wrapf(err, "indexer client: failed to build trajectory request")
 	}
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return zero, fmt.Errorf("indexer client: trajectory request failed: %w", err)
+		return zero, oops.In(errDomain).Wrapf(err, "indexer client: trajectory request failed")
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return zero, fmt.Errorf("indexer client: failed to read trajectory response: %w", err)
+		return zero, oops.In(errDomain).Wrapf(err, "indexer client: failed to read trajectory response")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return zero, fmt.Errorf("indexer client: trajectory request returned status %d", resp.StatusCode)
+		return zero, oops.In(errDomain).Errorf("indexer client: trajectory request returned status %d", resp.StatusCode)
 	}
 	var got TrajectoryContext
 	if err := json.Unmarshal(body, &got); err != nil {
-		return zero, fmt.Errorf("indexer client: failed to decode trajectory response: %w", err)
+		return zero, oops.In(errDomain).Wrapf(err, "indexer client: failed to decode trajectory response")
 	}
 	return got, nil
 }

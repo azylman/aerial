@@ -173,6 +173,20 @@ func assertHydrateRESTCase(t *testing.T, tc hydrateRESTCase) {
 			t.Errorf("expected OnGuild for %s, got %v", tc.wantGuildID, seenGuilds)
 		}
 	}
+	if tc.wantGuildID == "" && !tc.wantErr {
+		// EmptyToken short-circuits before hydration and EmptyGuildIDSkipped
+		// exercises the ug==nil/ug.ID=="" skip branch: empty/null guilds must
+		// be skipped, never recorded in state or surfaced via callbacks.
+		if len(seenGuilds) != 0 {
+			t.Errorf("expected OnGuild never to fire for skipped guilds, got %v", seenGuilds)
+		}
+		if len(seenChannels) != 0 {
+			t.Errorf("expected no OnChannel calls for skipped guilds, got %v", seenChannels)
+		}
+		if _, gErr := s.State.Guild(""); !errors.Is(gErr, discordgo.ErrStateNotFound) {
+			t.Errorf("expected no empty-ID guild in state, got err = %v", gErr)
+		}
+	}
 }
 
 func TestHydrateSessionREST(t *testing.T) {
