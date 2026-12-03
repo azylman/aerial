@@ -418,6 +418,13 @@ func TestScenarioMismatches(t *testing.T) {
 	require.NoError(t, echoH.Wait())
 	require.NoError(t, echoH.Stop(ctx))
 
+	multiH, err := ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/echo", "/bin/true"}, WorkDir: t.TempDir()})
+	require.NoError(t, err)
+	require.Positive(t, multiH.PID())
+	require.NoError(t, multiH.Wait())
+	require.Contains(t, multiH.Logs(), "=== echo ===")
+	require.NoError(t, multiH.Stop(ctx))
+
 	// newSuiteRunner auto-build path with CmdRunner + C6 /c6/persistent hang.
 	builtWS := t.TempDir()
 	builtSR, err := newSuiteRunner(ctx, SuiteConfig{
@@ -428,7 +435,7 @@ func TestScenarioMismatches(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(builtSR.cb) })
-	require.Equal(t, filepath.Join(builtWS, "pulse-bin"), builtSR.binPath)
+	require.Equal(t, []string{filepath.Join(builtWS, "pulse-bin")}, builtSR.binPaths)
 
 	c6PersSt := newMockPulseState(t)
 	c6PersSR := newTestSuiteRunner(t, c6PersSt, c6PersSt, fastScale())

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -224,7 +225,7 @@ type suiteRunner struct {
 	ctrl      ProcessController
 	cmdRunner CommandRunner
 	pub       EventPublisher
-	binPath   string
+	binPaths  []string
 }
 
 type runningReplica struct {
@@ -377,7 +378,7 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 		cfg.WorkspaceDir = absDir
 	}
 
-	binPath, err := resolveAndBuildBinary(ctx, cfg)
+	binPaths, err := resolveAndBuildBinaries(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -395,7 +396,7 @@ func newSuiteRunner(ctx context.Context, cfg SuiteConfig) (*suiteRunner, error) 
 		ctrl:      cfg.Controller,
 		cmdRunner: cfg.CmdRunner,
 		pub:       cfg.Publisher,
-		binPath:   binPath,
+		binPaths:  binPaths,
 	}, nil
 }
 
@@ -423,8 +424,13 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 	if restateAdmin == "" {
 		restateAdmin = sr.cfg.RestateAdminURL
 	}
+	var primaryBin string
+	if len(sr.binPaths) > 0 {
+		primaryBin = sr.binPaths[0]
+	}
 	handle, err := sr.ctrl.Start(ctx, ReplicaConfig{
-		BinaryPath:          sr.binPath,
+		BinaryPath:          primaryBin,
+		BinaryPaths:         sr.binPaths,
 		WorkDir:             sr.cfg.WorkspaceDir,
 		HTTPPort:            httpPort,
 		RestatePort:         restatePort,
@@ -442,6 +448,14 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 		killQuietly(handle)
 		return nil, fmt.Errorf("replica unhealthy: %w", err)
 	}
+	if en, ok := handle.(interface{ Exited() <-chan struct{} }); ok {
+		select {
+		case <-en.Exited():
+			killQuietly(handle)
+			return nil, fmt.Errorf("replica process exited during startup; logs:\n%s", handle.Logs())
+		default:
+		}
+	}
 	return &runningReplica{
 		handle:      handle,
 		httpPort:    httpPort,
@@ -450,57 +464,76 @@ func (sr *suiteRunner) startReplicaWithConfig(ctx context.Context, restatePort i
 	}, nil
 }
 
-func resolveAndBuildBinary(ctx context.Context, cfg SuiteConfig) (string, error) {
+func resolveAndBuildBinaries(ctx context.Context, cfg SuiteConfig) ([]string, error) {
 	if cfg.BinaryPath != "" {
-		return cfg.BinaryPath, nil
+		return []string{cfg.BinaryPath}, nil
 	}
 	if cfg.WorkspaceDir == "" {
-		return "", errors.New("either BinaryPath or WorkspaceDir is required")
+		return nil, errors.New("either BinaryPath or WorkspaceDir is required")
 	}
-	pkgTarget := cfg.PackagePath
-	if pkgTarget == "" {
-		var err error
-		pkgTarget, err = resolveMainPackage(ctx, cfg.CmdRunner, cfg.WorkspaceDir)
-		if err != nil {
-			return "", err
+	if cfg.PackagePath != "" {
+		binPath := filepath.Join(cfg.WorkspaceDir, "pulse-bin")
+		if out, err := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, cfg.PackagePath); err != nil {
+			return nil, fmt.Errorf("build pulse binary: %w (%s)", err, strings.TrimSpace(out))
 		}
+		return []string{binPath}, nil
 	}
-	binPath := filepath.Join(cfg.WorkspaceDir, "pulse-bin")
-	if out, err := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, pkgTarget); err != nil {
-		return "", fmt.Errorf("build pulse binary: %w (%s)", err, strings.TrimSpace(out))
+	targets, err := resolveMainPackages(ctx, cfg.CmdRunner, cfg.WorkspaceDir)
+	if err != nil {
+		return nil, err
 	}
-	return binPath, nil
+	if len(targets) == 1 {
+		binPath := filepath.Join(cfg.WorkspaceDir, "pulse-bin")
+		if out, buildErr := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, targets[0]); buildErr != nil {
+			return nil, fmt.Errorf("build pulse binary: %w (%s)", buildErr, strings.TrimSpace(out))
+		}
+		return []string{binPath}, nil
+	}
+	outPaths := make([]string, 0, len(targets))
+	seenNames := make(map[string]int, len(targets))
+	for _, target := range targets {
+		base := filepath.Base(target)
+		seenNames[base]++
+		binName := "pulse-bin-" + base
+		if seenNames[base] > 1 {
+			binName = fmt.Sprintf("pulse-bin-%s-%d", base, seenNames[base])
+		}
+		binPath := filepath.Join(cfg.WorkspaceDir, binName)
+		if out, buildErr := cfg.CmdRunner.Run(ctx, cfg.WorkspaceDir, "go", "build", "-o", binPath, target); buildErr != nil {
+			return nil, fmt.Errorf("build pulse binary (%s): %w (%s)", target, buildErr, strings.TrimSpace(out))
+		}
+		outPaths = append(outPaths, binPath)
+	}
+	return outPaths, nil
 }
 
-func resolveMainPackage(ctx context.Context, runner CommandRunner, dir string) (string, error) {
+func resolveMainPackages(ctx context.Context, runner CommandRunner, dir string) ([]string, error) {
 	out, err := runner.Run(ctx, dir, "go", "list", "-f", "{{.Name}} {{.ImportPath}}", "./...")
 	if err != nil {
-		return "", fmt.Errorf("list packages: %w (%s)", err, strings.TrimSpace(out))
+		return nil, fmt.Errorf("list packages: %w (%s)", err, strings.TrimSpace(out))
 	}
-	var mains []string
+	var allMains, cmdMains []string
 	for line := range strings.SplitSeq(out, "\n") {
 		fields := strings.Fields(line)
 		if len(fields) == 2 && fields[0] == "main" {
-			mains = append(mains, fields[1])
-		}
-	}
-	switch len(mains) {
-	case 0:
-		return "", errors.New("no main package found in workspace")
-	case 1:
-		return mains[0], nil
-	default:
-		var cmdMains []string
-		for _, pkg := range mains {
-			if strings.Contains(pkg, "/cmd/") {
-				cmdMains = append(cmdMains, pkg)
+			allMains = append(allMains, fields[1])
+			if strings.Contains(fields[1], "/cmd/") {
+				cmdMains = append(cmdMains, fields[1])
 			}
 		}
-		if len(cmdMains) == 1 {
-			return cmdMains[0], nil
-		}
-		return "", fmt.Errorf("multiple main packages found in workspace (%s); specify -package or -binary", strings.Join(mains, ", "))
 	}
+	slices.Sort(allMains)
+	slices.Sort(cmdMains)
+	if len(allMains) == 0 {
+		return nil, errors.New("no main package found in workspace")
+	}
+	if len(allMains) == 1 {
+		return allMains, nil
+	}
+	if len(cmdMains) >= 1 {
+		return cmdMains, nil
+	}
+	return nil, fmt.Errorf("multiple main packages found in workspace (%s); specify -package or -binary", strings.Join(allMains, ", "))
 }
 
 func (*suiteRunner) stopReplica(ctx context.Context, rep *runningReplica) {
@@ -1363,12 +1396,15 @@ func (sr *suiteRunner) runC9(ctx context.Context) (string, int, error) {
 	}
 	defer sr.stopReplica(ctx, rep)
 
-	registered, err := sr.hasRestateDeployment(ctx, sr.cfg.RestateReplayAdminURL)
+	registered, err := sr.waitRestateDeployment(ctx, sr.cfg.RestateReplayAdminURL)
 	if err != nil {
 		return "", 0, err
 	}
 	if !registered {
-		return "go test -race passed (no Restate deployment registered)", 0, nil
+		return "", 0, errors.New("no Restate deployment registered on always-replay server: Restate Virtual Objects/Services are required when Restate is provisioned")
+	}
+	if sr.cfg.WorkspaceDir != "" && sr.cfg.BinaryPath == "" && sr.cfg.PackagePath == "" && len(sr.binPaths) < 2 {
+		return "", 0, fmt.Errorf("process separation required: built %d binary from workspace, but HTTP ingress and the Restate worker must be separated into distinct binaries under cmd/", len(sr.binPaths))
 	}
 
 	if _, createErr := sr.createOneShot(ctx, rep.baseURL, time.Now().UTC().Add(sr.scale.OneShotDelay), "/c9/replay", nil); createErr != nil {
@@ -1382,6 +1418,19 @@ func (sr *suiteRunner) runC9(ctx context.Context) (string, int, error) {
 		return "", len(dels), errors.New("detected RT0016 non-determinism error during always-replay")
 	}
 	return "go test -race and always-replay passed", len(dels), nil
+}
+
+func (sr *suiteRunner) waitRestateDeployment(ctx context.Context, adminURL string) (bool, error) {
+	for i := range 3 {
+		registered, err := sr.hasRestateDeployment(ctx, adminURL)
+		if err != nil || registered {
+			return registered, err
+		}
+		if i < 2 && !waitContext(ctx, 20*time.Millisecond) {
+			return false, ctx.Err()
+		}
+	}
+	return false, nil
 }
 
 func (sr *suiteRunner) hasRestateDeployment(ctx context.Context, adminURL string) (bool, error) {

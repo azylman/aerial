@@ -38,9 +38,13 @@ func fastScale() ScaleConfig {
 
 type fakeCmdRunner struct {
 	raceErr error
+	listOut string
 }
 
 func (f *fakeCmdRunner) Run(_ context.Context, _, name string, args ...string) (string, error) {
+	if name == "go" && len(args) > 0 && args[0] == "list" && f.listOut != "" {
+		return f.listOut, nil
+	}
 	if name == "go" && len(args) > 0 && args[0] == "test" && f.raceErr != nil {
 		return "race detected", f.raceErr
 	}
@@ -907,22 +911,35 @@ func TestRunSuiteFailurePaths(t *testing.T) {
 		require.NoError(t, err)
 		defer closeQuietly(sr.cb)
 
-		detail, _, runErr := sr.runD9(t.Context())
-		require.NoError(t, runErr)
-		require.Contains(t, detail, "replay skipped: no Restate deployment registered")
+		_, _, runErr := sr.runD9(t.Context())
+		require.ErrorContains(t, runErr, "no Restate deployment registered on always-replay server")
 
-		// Without WorkspaceDir and with no Restate deployments, D9 must fail rather than falsely pass.
-		sr.cfg.WorkspaceDir = ""
-		_, _, skipErr := sr.runD9(t.Context())
-		require.ErrorContains(t, skipErr, "D9 skipped")
-
-		// Now test RT0016 detection.
-		cluster.logs = "ERROR RT0016 non-determinism detected"
+		// Process separation gate: single binary built from workspace must fail when Restate is provisioned.
 		depAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set(headerContentType, mimeJSON)
 			_, _ = w.Write([]byte(`{"deployments":[{"id":"d1"}]}`))
 		}))
 		defer depAdmin.Close()
+
+		srSep, sepErr := newSuiteRunner(t.Context(), SuiteConfig{
+			WorkspaceDir:            t.TempDir(),
+			RestateReplayIngressURL: depAdmin.URL,
+			RestateReplayAdminURL:   depAdmin.URL,
+			CmdRunner:               &fakeCmdRunner{listOut: "main example.com/forge/cmd/forge\n"},
+			Publisher:               cluster,
+			Scale:                   fastScale(),
+			StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+				return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+			},
+		})
+		require.NoError(t, sepErr)
+		defer closeQuietly(srSep.cb)
+		_, _, runErr = srSep.runD9(t.Context())
+		require.ErrorContains(t, runErr, "process separation required")
+
+		// Now test RT0016 detection.
+		sr.cfg.WorkspaceDir = ""
+		cluster.logs = "ERROR RT0016 non-determinism detected"
 		sr.cfg.RestateReplayAdminURL = depAdmin.URL
 		sr.cfg.RestateReplayIngressURL = depAdmin.URL
 

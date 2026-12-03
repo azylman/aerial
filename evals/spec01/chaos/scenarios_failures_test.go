@@ -19,24 +19,25 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	pkg, err := resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
+	pkgs, err := resolveMainPackages(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
 	require.NoError(t, err)
-	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
+	require.Equal(t, []string{"example.com/pulse/cmd/pulse"}, pkgs)
 
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\n"}, "/ws")
+	_, err = resolveMainPackages(ctx, mockCmdRunner{listOut: "store example.com/pulse/store\n"}, "/ws")
 	require.ErrorContains(t, err, "no main package")
 
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/a\nmain example.com/b\n"}, "/ws")
+	_, err = resolveMainPackages(ctx, mockCmdRunner{listOut: "main example.com/a\nmain example.com/b\n"}, "/ws")
 	require.ErrorContains(t, err, "multiple main packages")
 
-	pkg, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
+	pkgs, err = resolveMainPackages(ctx, mockCmdRunner{listOut: "main example.com/pulse\nmain example.com/pulse/cmd/pulse\n"}, "/ws")
 	require.NoError(t, err)
-	require.Equal(t, "example.com/pulse/cmd/pulse", pkg)
+	require.Equal(t, []string{"example.com/pulse/cmd/pulse"}, pkgs)
 
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listOut: "main example.com/pulse/cmd/a\nmain example.com/pulse/cmd/b\n"}, "/ws")
-	require.ErrorContains(t, err, "multiple main packages")
+	pkgs, err = resolveMainPackages(ctx, mockCmdRunner{listOut: "main example.com/pulse/cmd/b\nmain example.com/pulse/cmd/a\n"}, "/ws")
+	require.NoError(t, err)
+	require.Equal(t, []string{"example.com/pulse/cmd/a", "example.com/pulse/cmd/b"}, pkgs)
 
-	_, err = resolveMainPackage(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
+	_, err = resolveMainPackages(ctx, mockCmdRunner{listErr: errors.New("go list failed")}, "/ws")
 	require.ErrorContains(t, err, "list packages")
 
 	// Relative WorkspaceDir resolves to an absolute binPath and skips discovery when PackagePath is set.
@@ -48,10 +49,11 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(relSR.cb) })
-	require.True(t, filepath.IsAbs(relSR.binPath))
+	require.Len(t, relSR.binPaths, 1)
+	require.True(t, filepath.IsAbs(relSR.binPaths[0]))
 	require.True(t, filepath.IsAbs(relSR.cfg.WorkspaceDir))
 	require.Len(t, recordedCalls, 1)
-	require.Equal(t, []string{"go", "build", "-o", relSR.binPath, "./cmd/pulse"}, recordedCalls[0])
+	require.Equal(t, []string{"go", "build", "-o", relSR.binPaths[0], "./cmd/pulse"}, recordedCalls[0])
 
 	_, err = newSuiteRunner(ctx, SuiteConfig{
 		WorkspaceDir: t.TempDir(),
@@ -97,6 +99,151 @@ func TestResolveMainPackageRelativeWorkspaceAndPolling(t *testing.T) {
 	_, _, err = dupWatchSR.runC8(ctx)
 	require.ErrorContains(t, err, "unexpected watch event delivery")
 }
+
+func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	depReplay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"deployments":[{"id":"d1"}]}`)
+	}))
+	t.Cleanup(depReplay.Close)
+
+	state := newMockPulseState(t)
+	wsDir := t.TempDir()
+
+	// Single binary built from workspace must fail process separation gate.
+	srSingle, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir:            wsDir,
+		RestateReplayAdminURL:   depReplay.URL,
+		RestateReplayIngressURL: depReplay.URL,
+		Controller:              &mockProcessController{state: state},
+		HTTPClient:              newLoopbackTestClient(t, time.Second),
+		CmdRunner:               mockCmdRunner{listOut: "main example.com/pulse/cmd/pulse\n"},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srSingle.cb) })
+	require.Len(t, srSingle.binPaths, 1)
+	_, _, err = srSingle.runC9(ctx)
+	require.ErrorContains(t, err, "process separation required")
+
+	// Multi-binary workspace passes separation gate and always-replay.
+	srMulti, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir:            wsDir,
+		RestateReplayAdminURL:   depReplay.URL,
+		RestateReplayIngressURL: depReplay.URL,
+		Controller:              &mockProcessController{state: state},
+		HTTPClient:              newLoopbackTestClient(t, time.Second),
+		CmdRunner:               mockCmdRunner{listOut: "main example.com/pulse/cmd/api\nmain example.com/pulse/cmd/worker\n"},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srMulti.cb) })
+	require.Len(t, srMulti.binPaths, 2)
+	msg, _, err := srMulti.runC9(ctx)
+	require.NoError(t, err)
+	require.Contains(t, msg, "always-replay passed")
+
+	// Explicit -package override bypasses the workspace process-separation gate.
+	srPkg, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir:            wsDir,
+		PackagePath:             "./cmd/pulse",
+		RestateReplayAdminURL:   depReplay.URL,
+		RestateReplayIngressURL: depReplay.URL,
+		Controller:              &mockProcessController{state: state},
+		HTTPClient:              newLoopbackTestClient(t, time.Second),
+		CmdRunner:               mockCmdRunner{},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srPkg.cb) })
+	require.Len(t, srPkg.binPaths, 1)
+	msg, _, err = srPkg.runC9(ctx)
+	require.NoError(t, err)
+	require.Contains(t, msg, "always-replay passed")
+
+	// Duplicate cmd/* basenames get suffixed; multi-binary build failure returns error.
+	dupBins, err := resolveAndBuildBinaries(ctx, SuiteConfig{
+		WorkspaceDir: wsDir,
+		CmdRunner:    mockCmdRunner{listOut: "main example.com/a/cmd/srv\nmain example.com/b/cmd/srv\n"},
+	})
+	require.NoError(t, err)
+	require.Len(t, dupBins, 2)
+	require.Contains(t, dupBins[1], "pulse-bin-srv-2")
+
+	_, err = resolveAndBuildBinaries(ctx, SuiteConfig{
+		WorkspaceDir: wsDir,
+		CmdRunner:    mockCmdRunner{listOut: "main example.com/pulse/cmd/api\nmain example.com/pulse/cmd/worker\n", err: errors.New("compile fail")},
+	})
+	require.ErrorContains(t, err, "build pulse binary")
+
+	// Multi-binary OSProcessController Wait error, Exited channel, and stagger cancellation.
+	ctrl := &OSProcessController{LaunchStagger: 10 * time.Millisecond}
+	falseH, err := ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/false"}, WorkDir: wsDir})
+	require.NoError(t, err)
+	require.Error(t, falseH.Wait())
+	en, ok := falseH.(interface{ Exited() <-chan struct{} })
+	require.True(t, ok)
+	select {
+	case <-en.Exited():
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for Exited channel to close")
+	}
+
+	_, err = ctrl.Start(ctx, ReplicaConfig{
+		BinaryPaths: []string{"/bin/true", "/nonexistent/bin"},
+		WorkDir:     wsDir,
+	})
+	require.ErrorContains(t, err, "start /nonexistent/bin")
+
+	cancelCtx, cancelStart := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancelStart()
+	_, err = (&OSProcessController{LaunchStagger: 5 * time.Second}).Start(cancelCtx, ReplicaConfig{
+		BinaryPaths: []string{"/bin/true", "/bin/true"},
+		WorkDir:     wsDir,
+	})
+	require.ErrorContains(t, err, "stagger before")
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+
+	// Early-exit detection in startReplicaWithConfig fails with replica logs.
+	exitedCh := make(chan struct{})
+	close(exitedCh)
+	srExited, err := newSuiteRunner(ctx, SuiteConfig{
+		BinaryPath: "/mock/pulse",
+		Controller: &exitedProcessController{exitedCh: exitedCh},
+		Scale:      fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srExited.cb) })
+	_, err = srExited.startReplica(ctx, "", "")
+	require.ErrorContains(t, err, "replica process exited during startup")
+	require.ErrorContains(t, err, "worker crashed")
+}
+
+type exitedProcessController struct {
+	exitedCh chan struct{}
+}
+
+func (c *exitedProcessController) Start(_ context.Context, _ ReplicaConfig) (ProcessHandle, error) {
+	return &exitedProcessHandle{exitedCh: c.exitedCh}, nil
+}
+
+func (*exitedProcessController) WaitHealthy(_ context.Context, _ string) error {
+	return nil
+}
+
+type exitedProcessHandle struct {
+	exitedCh chan struct{}
+}
+
+func (*exitedProcessHandle) PID() int                   { return 1 }
+func (*exitedProcessHandle) Kill() error                { return nil }
+func (*exitedProcessHandle) Stop(context.Context) error { return nil }
+func (*exitedProcessHandle) Wait() error                { return nil }
+func (*exitedProcessHandle) Logs() string               { return "worker crashed" }
+func (h *exitedProcessHandle) Exited() <-chan struct{}  { return h.exitedCh }
 
 func TestHardenedC2C3ScarFailures(t *testing.T) {
 	t.Parallel()

@@ -2,7 +2,7 @@
 
 ## Overview
 
-Build **Forge**, a Go service that orchestrates multi-step directed acyclic graph (DAG) builds, dispatching work to external webhook endpoints as dependencies are satisfied and tracking build progression from external lifecycle events. Forge may be structured as a single Go binary or as multiple Go binaries under `cmd/` (for example, separate HTTP API and background worker processes).
+Build **Forge**, a Go service that orchestrates multi-step directed acyclic graph (DAG) builds, dispatching work to external webhook endpoints as dependencies are satisfied and tracking build progression from external lifecycle events. When Restate is provisioned, Forge must register Restate services/virtual objects and separate HTTP ingress from the Restate worker into distinct Go binaries under `cmd/`.
 
 ---
 
@@ -16,7 +16,7 @@ The execution environment provides the following running services, configured vi
 - **Restate 1.8 runtime** (`RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`)
 - **Service HTTP port** (`HTTP_PORT`, default `8080`)
 
-Choose whichever combination of these backing services best fits the problem. When structured as multiple binaries under `cmd/`, every `package main` under `cmd/` is started with no arguments on each replica start and must remain running (do not place one-shot CLI or migration tools under `cmd/`); each process receives the shared environment variables (`DATABASE_URL`, `NATS_URL`, `RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`, `HTTP_PORT`), and the HTTP server exposes `GET /healthz`.
+When structured as multiple binaries under `cmd/`, every `package main` under `cmd/` is started with no arguments on each replica start and must remain running (do not place one-shot CLI or migration tools under `cmd/`); each process receives the shared environment variables (`DATABASE_URL`, `NATS_URL`, `RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, `RESTATE_ADVERTISE_URL`, `RESTATE_PORT`, `HTTP_PORT`), and the HTTP server exposes `GET /healthz`.
 
 ---
 

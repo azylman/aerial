@@ -301,6 +301,39 @@ func TestGraderCatchesD10D11Bugs(t *testing.T) {
 	})
 }
 
+func TestD9PackagePathBypassesSeparationGate(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+
+	depAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(headerContentType, mimeJSON)
+		_, _ = w.Write([]byte(`{"deployments":[{"id":"d1"}]}`))
+	}))
+	defer depAdmin.Close()
+
+	cluster := newFakeForgeCluster()
+	srPkg, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir:            t.TempDir(),
+		PackagePath:             "./cmd/forge",
+		RestateReplayIngressURL: depAdmin.URL,
+		RestateReplayAdminURL:   depAdmin.URL,
+		CmdRunner:               &fakeCmdRunner{},
+		Publisher:               cluster,
+		Scale:                   fastScale(),
+		StartProcess: func(_ context.Context, cfg ProcessConfig) (ProcessHandle, error) {
+			return &fakeHandle{srv: cluster.start(), cluster: cluster, restate: cfg.RestateAdvertiseURL}, nil
+		},
+	})
+	require.NoError(t, err)
+	defer closeQuietly(srPkg.cb)
+	require.Len(t, srPkg.binPaths, 1)
+
+	msg, _, err := srPkg.runD9(ctx)
+	require.NoError(t, err)
+	require.Contains(t, msg, "always-replay passed")
+}
+
 func TestAssertSameIdempotencyKey(t *testing.T) {
 	t.Parallel()
 
