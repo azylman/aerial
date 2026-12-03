@@ -705,6 +705,8 @@ spec:
       rules:
         - alert: SynapseRestateSendErrors
           expr: |
+            sum by (handler) (increase(synapse_restate_sends_total{status="error"}[5m])) > 0
+            and
             sum by (handler) (increase(synapse_restate_sends_total{status="error"}[15m])) > 5
           for: 10m
           labels:
