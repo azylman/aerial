@@ -285,7 +285,7 @@ func TestSetupBrainMux_RestateLLM(t *testing.T) {
 	orig := restateclient.SwapActiveRestateIngressClient(client)
 	defer restateclient.StoreActiveRestateIngressClient(orig)
 
-	mux := SetupBrainMux(nil, nil)
+	mux := SetupBrainMux(nil, nil, "aerial")
 	req := httptest.NewRequest(http.MethodPost, "/internal/llm", strings.NewReader(`{"prompt":"summarize"}`))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)

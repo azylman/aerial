@@ -61,7 +61,7 @@ func TestRestateEriClient_PromptAgent(t *testing.T) {
 			ingress, eri := restateClientFake(t, "/ThreadSession-agent-alpha/T1/Enqueue", tc.status, body)
 			ingress.Routes["/ThreadSession/T1/Enqueue"] = restateingresstest.Response{Status: tc.status, Body: body}
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil)
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil)
 			err := client.PromptAgent(context.Background(), tc.agent, tc.thread, "wake", tc.key)
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("PromptAgent err = %v, wantErr %v", err, tc.wantErr)
@@ -97,7 +97,7 @@ func TestRestateEriClient_DispatchRestate(t *testing.T) {
 			ingress, eri := restateClientFake(t, "/DispatchSession-agent-alpha/dispatch-prstate-d1/Enqueue", http.StatusOK, tc.body)
 			eri.Routes = map[string]restateingresstest.Response{"/dispatch": {Body: `{"status":"accepted","dispatch_id":"prstate-d1"}`}}
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil).DispatchRestate(context.Background(), req)
+			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).DispatchRestate(context.Background(), req)
 			if !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
 				t.Fatalf("DispatchRestate err = %v, want %v", err, tc.wantErr)
 			}
@@ -176,7 +176,7 @@ func TestRestateEriClient_MessageAgent(t *testing.T) {
 			if tc.plain {
 				wd = &mockDeliverer{}
 			}
-			client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil, wd)
+			client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil, nil, wd)
 			client.SetDiscordAuth(tc.auth)
 			err := client.MessageAgent(context.Background(), tc.agent, tc.channel, "hello")
 			if (err != nil) != tc.wantErr {

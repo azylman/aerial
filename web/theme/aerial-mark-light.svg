@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 96" fill="none" role="img" aria-label="Aerial XVX V-Fin Crest">
   <g fill="#0f172a">
-    <polygon points="10,24 23,24 43,72 30,72"/>
-    <polygon points="30,24 43,24 23,72 10,72"/>
-    <polygon points="45,16 57,16 64,52 71,16 83,16 64,80"/>
-    <polygon points="85,24 98,24 118,72 105,72"/>
-    <polygon points="105,24 118,24 98,72 85,72"/>
+    <polygon points="8,17.5 32.5,30.5 39,41.5 39,48 56,74.5 42,67 39,62.5 32,72.5 8,82.5 30.5,50"/>
+    <polygon points="120,17.5 95.5,30.5 89,41.5 89,48 72,74.5 86,67 89,62.5 96,72.5 120,82.5 97.5,50"/>
+    <polygon points="42.5,25.5 64,62 85.5,25.5 85.5,45.5 64,80.5 42.5,45.5"/>
+    <polygon points="49.5,31.5 64,41 78.5,31.5 64,55.5"/>
   </g>
 </svg>

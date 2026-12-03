@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/mcp/docket-mcp/internal/config"
 )
 
@@ -44,7 +46,7 @@ func (c *VikunjaClient) getToken() string {
 
 func (c *VikunjaClient) authenticateLocked(ctx context.Context) error {
 	if c.cfg == nil || strings.TrimSpace(c.cfg.VikunjaURL) == "" {
-		return errors.New("vikunja URL is not configured")
+		return oops.In(errDomain).New("vikunja URL is not configured")
 	}
 	loginReq := map[string]string{
 		"username": c.cfg.VikunjaUsername,
@@ -74,7 +76,7 @@ func (c *VikunjaClient) authenticateLocked(ctx context.Context) error {
 	}
 
 	if err := c.execRequest(ctx, http.MethodPost, "/api/v1/login", loginReq, &authResp, false); err != nil {
-		return fmt.Errorf("vikunja authentication failed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "vikunja authentication failed")
 	}
 	c.token = authResp.Token
 	return nil
@@ -82,21 +84,21 @@ func (c *VikunjaClient) authenticateLocked(ctx context.Context) error {
 
 func (c *VikunjaClient) execRequest(ctx context.Context, method, path string, reqBody, respOut any, withAuth bool) error {
 	if c.cfg == nil || strings.TrimSpace(c.cfg.VikunjaURL) == "" {
-		return errors.New("vikunja URL is not configured")
+		return oops.In(errDomain).New("vikunja URL is not configured")
 	}
 	baseURL := strings.TrimRight(c.cfg.VikunjaURL, "/")
 	var bodyReader io.Reader
 	if reqBody != nil {
 		data, err := json.Marshal(reqBody)
 		if err != nil {
-			return fmt.Errorf("failed to encode request body: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to encode request body")
 		}
 		bodyReader = bytes.NewReader(data)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, baseURL+path, bodyReader)
 	if err != nil {
-		return fmt.Errorf("failed to create http request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to create http request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if withAuth {
@@ -108,13 +110,13 @@ func (c *VikunjaClient) execRequest(ctx context.Context, method, path string, re
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("http request %s %s failed: %w", method, path, err)
+		return oops.In(errDomain).Wrapf(err, "http request %s %s failed", method, path)
 	}
 	defer resp.Body.Close()
 
 	bodyBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return fmt.Errorf("failed to read response body: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed to read response body")
 	}
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -123,7 +125,7 @@ func (c *VikunjaClient) execRequest(ctx context.Context, method, path string, re
 
 	if respOut != nil && len(bodyBytes) > 0 {
 		if err := json.Unmarshal(bodyBytes, respOut); err != nil {
-			return fmt.Errorf("failed to parse response JSON: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to parse response JSON")
 		}
 	}
 	return nil
@@ -159,7 +161,7 @@ func (c *VikunjaClient) doJSON(ctx context.Context, method, path string, reqBody
 			reauthErr := c.authenticateLocked(ctx)
 			c.mu.Unlock()
 			if reauthErr != nil {
-				return fmt.Errorf("reauth on 401 failed: %w", reauthErr)
+				return oops.In(errDomain).Wrapf(reauthErr, "reauth on 401 failed")
 			}
 			return c.execRequest(ctx, method, path, reqBody, respOut, true)
 		}

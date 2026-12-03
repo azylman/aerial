@@ -8,12 +8,13 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/ollama"
 )
@@ -45,9 +46,7 @@ func TestResolveTaskStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ResolveTaskStatus(tc.done, tc.resolution)
-			if got != tc.want {
-				t.Fatalf("ResolveTaskStatus(%v, %q) = %q; want %q", tc.done, tc.resolution, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ResolveTaskStatus(%v, %q)", tc.done, tc.resolution)
 		})
 	}
 }
@@ -191,9 +190,7 @@ func TestLoadCloseNeighborhood(t *testing.T) {
 			got, err := LoadCloseNeighborhood(context.Background(), tc.src, tc.id)
 			assertErrString(t, err, tc.wantErr)
 			gotIDs := slices.Sorted(maps.Keys(got))
-			if !slices.Equal(gotIDs, tc.wantIDs) {
-				t.Fatalf("neighborhood ids = %v, want %v", gotIDs, tc.wantIDs)
-			}
+			require.Equal(t, tc.wantIDs, gotIDs, "neighborhood ids")
 		})
 	}
 }
@@ -331,9 +328,7 @@ func TestHydrateTask(t *testing.T) {
 				metas = append(metas, *tc.meta)
 			}
 			got := HydrateTask(tc.task, tc.status, tc.comments, tc.neighbors, metas...)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("HydrateTask() = %+v, want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "HydrateTask()")
 		})
 	}
 }
@@ -341,14 +336,10 @@ func TestHydrateTask(t *testing.T) {
 func assertErrString(t *testing.T, err error, wantErr string) {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err)
 		return
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("error = %v, want substring %q", err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr)
 }
 
 // renderReadyTree flattens a ready tree to "id(sub sub(subsub)) id" so a row
@@ -402,9 +393,7 @@ func TestBuildReadyTree(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := renderReadyTree(BuildReadyTree(nodes, tc.scopedParentID)); got != tc.want {
-				t.Fatalf("BuildReadyTree = %q; want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, renderReadyTree(BuildReadyTree(nodes, tc.scopedParentID)), "BuildReadyTree")
 		})
 	}
 }
@@ -478,16 +467,14 @@ func TestCollectOpenSubtreeIDs(t *testing.T) {
 		want   []int64
 	}{
 		{"collect transitive open subtasks under root 1", 1, []int64{2, 4, 6}},
-		{"leaf node has empty subtree", 4, []int64{}},
-		{"nonexistent root ID returns empty slice", 999, []int64{}},
+		{"leaf node has empty subtree", 4, nil},
+		{"nonexistent root ID returns empty slice", 999, nil},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CollectOpenSubtreeIDs(nodes, tc.rootID); !slices.Equal(got, tc.want) {
-				t.Fatalf("CollectOpenSubtreeIDs(%d) = %v; want %v", tc.rootID, got, tc.want)
-			}
+			require.Equal(t, tc.want, CollectOpenSubtreeIDs(nodes, tc.rootID), "CollectOpenSubtreeIDs(%d)", tc.rootID)
 		})
 	}
 }
@@ -528,16 +515,14 @@ func TestComputeUnblockedIDs(t *testing.T) {
 		want      []int64
 	}{
 		{"task 2 newly unblocked after task 1 completed", after, []int64{1}, []int64{2}},
-		{"blocker transitions to wont_do leaves dependent blocked", afterWontDo, []int64{1}, []int64{}},
-		{"no transitions when no dependencies change", before, []int64{}, []int64{}},
+		{"blocker transitions to wont_do leaves dependent blocked", afterWontDo, []int64{1}, nil},
+		{"no transitions when no dependencies change", before, []int64{}, nil},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ComputeUnblockedIDs(before, tc.after, tc.closedIDs); !slices.Equal(got, tc.want) {
-				t.Fatalf("ComputeUnblockedIDs = %v; want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, ComputeUnblockedIDs(before, tc.after, tc.closedIDs), "ComputeUnblockedIDs")
 		})
 	}
 }
@@ -569,9 +554,7 @@ func cfgWith(layers ...Config) *Config {
 
 func TestResolveConfigPath(t *testing.T) {
 	t.Setenv("CONFIG_PATH", "/tmp/test-config.yaml")
-	if got := ResolveConfigPath(); got != "/tmp/test-config.yaml" {
-		t.Fatalf("ResolveConfigPath = %q, want /tmp/test-config.yaml", got)
-	}
+	require.Equal(t, "/tmp/test-config.yaml", ResolveConfigPath())
 }
 
 func TestLoadConfig(t *testing.T) {
@@ -583,9 +566,7 @@ func TestLoadConfig(t *testing.T) {
 		"empty.yaml":  "",
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(tempDir, name), []byte(body), 0o600); err != nil {
-			t.Fatalf("write %s: %v", name, err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(tempDir, name), []byte(body), 0o600), "write %s", name)
 	}
 	file := loadConfigFileLayer
 
@@ -643,9 +624,7 @@ func TestLoadConfig(t *testing.T) {
 				path = filepath.Join(tempDir, path)
 			}
 			envKey, envVal, ok := strings.Cut(tc.env, "=")
-			if tc.env != "" && !ok {
-				t.Fatalf("unexpected env format: %q", tc.env)
-			}
+			require.False(t, tc.env != "" && !ok, "unexpected env format: %q", tc.env)
 			getenv := func(key string) string {
 				if tc.env != "" && key == envKey {
 					return envVal
@@ -654,9 +633,7 @@ func TestLoadConfig(t *testing.T) {
 			}
 			got, err := LoadConfig(path, getenv)
 			assertErrString(t, err, tc.wantErr)
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("LoadConfig = %+v; want %+v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "LoadConfig")
 		})
 	}
 }
@@ -673,22 +650,14 @@ func assertQueryParseTable[T any](t *testing.T, tests []struct {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			values, err := url.ParseQuery(tc.raw)
-			if err != nil {
-				t.Fatalf("ParseQuery: %v", err)
-			}
+			require.NoError(t, err, "ParseQuery")
 			got, err := parseFn(values)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("got %+v, want %+v", got, tc.want)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -754,17 +723,11 @@ func TestParseTaskID(t *testing.T) {
 			t.Parallel()
 			got, err := ParseTaskID(tc.raw)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want substring %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.want {
-				t.Fatalf("got %d, want %d", got, tc.want)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -785,16 +748,12 @@ func TestVikunjaTaskDisplayMapping(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.task.DisplayID(); got != tc.wantID {
-				t.Fatalf("DisplayID() = %d, want %d", got, tc.wantID)
-			}
+			require.Equal(t, tc.wantID, tc.task.DisplayID(), "DisplayID()")
 			node := TaskToNode(tc.task, "open")
-			if node.ID != tc.wantID || node.ParentID == nil || *node.ParentID != tc.wantParent {
-				t.Fatalf("TaskToNode() = %+v, want id %d parent %d", node, tc.wantID, tc.wantParent)
-			}
-			if got := HydrateTask(tc.task, "open", nil, nil); got.ID != tc.wantID {
-				t.Fatalf("HydrateTask().ID = %d, want %d", got.ID, tc.wantID)
-			}
+			require.Equal(t, tc.wantID, node.ID, "TaskToNode().ID")
+			require.NotNil(t, node.ParentID, "TaskToNode().ParentID")
+			require.Equal(t, tc.wantParent, *node.ParentID, "TaskToNode().ParentID")
+			require.Equal(t, tc.wantID, HydrateTask(tc.task, "open", nil, nil).ID, "HydrateTask().ID")
 		})
 	}
 }
@@ -813,37 +772,21 @@ func TestTaskToNode_And_SummarizeNode(t *testing.T) {
 		},
 	}
 	node := TaskToNode(vt, "completed")
-	if node.ParentID == nil || *node.ParentID != parentID {
-		t.Fatalf("node.ParentID = %v, want %d", node.ParentID, parentID)
-	}
-	if node.Status != TaskStatusCompleted {
-		t.Fatalf("node.Status = %q, want %q", node.Status, TaskStatusCompleted)
-	}
-	if !slices.Equal(node.SubtaskIDs, []int64{2}) {
-		t.Fatalf("node.SubtaskIDs = %v, want [2]", node.SubtaskIDs)
-	}
-	if !slices.Equal(node.Blocks, []int64{3}) {
-		t.Fatalf("node.Blocks = %v, want [3]", node.Blocks)
-	}
-	if !slices.Equal(node.BlockedBy, []int64{4}) {
-		t.Fatalf("node.BlockedBy = %v, want [4]", node.BlockedBy)
-	}
-	if !slices.Equal(node.Related, []int64{5}) {
-		t.Fatalf("node.Related = %v, want [5]", node.Related)
-	}
+	require.NotNil(t, node.ParentID, "node.ParentID")
+	require.Equal(t, parentID, *node.ParentID, "node.ParentID")
+	require.Equal(t, TaskStatusCompleted, node.Status, "node.Status")
+	require.Equal(t, []int64{2}, node.SubtaskIDs, "node.SubtaskIDs")
+	require.Equal(t, []int64{3}, node.Blocks, "node.Blocks")
+	require.Equal(t, []int64{4}, node.BlockedBy, "node.BlockedBy")
+	require.Equal(t, []int64{5}, node.Related, "node.Related")
 	summary := SummarizeNode(node)
-	if summary.ID != 1 || summary.Title != "Test" || summary.Status != TaskStatusCompleted {
-		t.Fatalf("SummarizeNode() = %+v", summary)
-	}
-	if summary.ParentID == nil || *summary.ParentID != parentID {
-		t.Fatalf("summary.ParentID = %v, want %d", summary.ParentID, parentID)
-	}
-	if !slices.Equal(summary.Blocks, []int64{3}) {
-		t.Fatalf("summary.Blocks = %v, want [3]", summary.Blocks)
-	}
-	if !slices.Equal(summary.BlockedBy, []int64{4}) {
-		t.Fatalf("summary.BlockedBy = %v, want [4]", summary.BlockedBy)
-	}
+	require.Equal(t, int64(1), summary.ID, "SummarizeNode().ID")
+	require.Equal(t, "Test", summary.Title, "SummarizeNode().Title")
+	require.Equal(t, TaskStatusCompleted, summary.Status, "SummarizeNode().Status")
+	require.NotNil(t, summary.ParentID, "summary.ParentID")
+	require.Equal(t, parentID, *summary.ParentID, "summary.ParentID")
+	require.Equal(t, []int64{3}, summary.Blocks, "summary.Blocks")
+	require.Equal(t, []int64{4}, summary.BlockedBy, "summary.BlockedBy")
 }
 
 func TestTaskToNode_ClaimMeta(t *testing.T) {
@@ -857,11 +800,13 @@ func TestTaskToNode_ClaimMeta(t *testing.T) {
 		ClaimedAt:       &claimedAt,
 	}
 	claimedNode := TaskToNode(vt, "open", meta)
-	if claimedNode.ClaimedByAgent != "eri" || claimedNode.ClaimedByTurnID != "turn-xyz" || claimedNode.ClaimedAt == nil || !claimedNode.ClaimedAt.Equal(claimedAt) {
-		t.Fatalf("claimedNode = %+v", claimedNode)
-	}
+	require.Equal(t, "eri", claimedNode.ClaimedByAgent, "claimedNode.ClaimedByAgent")
+	require.Equal(t, "turn-xyz", claimedNode.ClaimedByTurnID, "claimedNode.ClaimedByTurnID")
+	require.NotNil(t, claimedNode.ClaimedAt, "claimedNode.ClaimedAt")
+	require.True(t, claimedNode.ClaimedAt.Equal(claimedAt), "claimedNode.ClaimedAt = %v, want %v", claimedNode.ClaimedAt, claimedAt)
 	claimedSummary := SummarizeNode(claimedNode)
-	if claimedSummary.ClaimedByAgent != "eri" || claimedSummary.ClaimedByTurnID != "turn-xyz" || claimedSummary.ClaimedAt == nil || !claimedSummary.ClaimedAt.Equal(claimedAt) {
-		t.Fatalf("claimedSummary = %+v", claimedSummary)
-	}
+	require.Equal(t, "eri", claimedSummary.ClaimedByAgent, "claimedSummary.ClaimedByAgent")
+	require.Equal(t, "turn-xyz", claimedSummary.ClaimedByTurnID, "claimedSummary.ClaimedByTurnID")
+	require.NotNil(t, claimedSummary.ClaimedAt, "claimedSummary.ClaimedAt")
+	require.True(t, claimedSummary.ClaimedAt.Equal(claimedAt), "claimedSummary.ClaimedAt = %v, want %v", claimedSummary.ClaimedAt, claimedAt)
 }

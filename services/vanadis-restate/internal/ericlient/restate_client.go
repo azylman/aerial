@@ -16,10 +16,12 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/eriwire"
+	"github.com/azylman/aerial/pkg/strutil"
 	"github.com/azylman/aerial/pkg/tracing"
 )
 
@@ -41,6 +43,13 @@ type StatusWidgetDeliverer interface {
 	DeleteStatusWidget(ctx context.Context, agentName, channelID, messageID string) error
 }
 
+const errDomain = "vanadis-restate.ericlient"
+
+// CardPublisher publishes card sync wakeups; pubsub.Bus satisfies it.
+type CardPublisher interface {
+	Publish(ctx context.Context, subject, msgID string, payload any) error
+}
+
 // RestateEriClient implements EriClient against Restate Virtual Objects.
 type RestateEriClient struct {
 	restateURL    string
@@ -48,14 +57,16 @@ type RestateEriClient struct {
 	agentName     string
 	httpClient    *http.Client
 	ingressClient *ingress.Client
+	cardPublisher CardPublisher
 
 	widgetMu        sync.RWMutex
 	hasDiscordAuth  bool
 	widgetDeliverer StatusWidgetDeliverer
 }
 
-// NewRestateEriClient constructs a RestateEriClient.
-func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient *http.Client, widgetDeliverer ...StatusWidgetDeliverer) *RestateEriClient {
+// NewRestateEriClient constructs a RestateEriClient. cardPublisher sends the
+// per-agent card sync wakeup after each card write; card writes fail without it.
+func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient *http.Client, cardPublisher CardPublisher, widgetDeliverer ...StatusWidgetDeliverer) *RestateEriClient {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
@@ -85,6 +96,7 @@ func NewRestateEriClient(restateURL, eriURL string, agentName string, httpClient
 		hasDiscordAuth:  hasDiscord,
 		httpClient:      httpClient,
 		ingressClient:   ingressClient,
+		cardPublisher:   cardPublisher,
 		widgetDeliverer: wd,
 	}
 }
@@ -485,53 +497,100 @@ func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, 
 	return res, nil
 }
 
-func (c *RestateEriClient) doCardJSON(ctx context.Context, method, path string, payload any) (string, error) {
+// cardWriteResult is the part of eri's card write response the client uses.
+type cardWriteResult struct {
+	MessageID string `json:"message_id,omitempty"`
+	Agent     string `json:"agent,omitempty"`
+}
+
+func (c *RestateEriClient) doCardJSON(ctx context.Context, method, path string, payload any) (cardWriteResult, error) {
 	if c == nil {
-		return "", errors.New("restate eri client is nil")
+		return cardWriteResult{}, errors.New("restate eri client is nil")
 	}
 	if c.eriURL == "" {
-		return "", errors.New("eri url not configured")
+		return cardWriteResult{}, errors.New("eri url not configured")
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return "", fmt.Errorf("cards client: marshal request: %w", err)
+		return cardWriteResult{}, fmt.Errorf("cards client: marshal request: %w", err)
 	}
 	targetURL := c.eriURL + path
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
 	if err != nil {
-		return "", fmt.Errorf("cards client: build request: %w", err)
+		return cardWriteResult{}, fmt.Errorf("cards client: build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("cards client: %s %s: %w", method, targetURL, err)
+		return cardWriteResult{}, fmt.Errorf("cards client: %s %s: %w", method, targetURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		errBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if readErr != nil {
-			return "", fmt.Errorf("cards client: %s %s returned status %d", method, targetURL, resp.StatusCode)
+			return cardWriteResult{}, fmt.Errorf("cards client: %s %s returned status %d", method, targetURL, resp.StatusCode)
 		}
-		return "", fmt.Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(errBody)))
+		return cardWriteResult{}, fmt.Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
-	var out struct {
-		MessageID string `json:"message_id,omitempty"`
-	}
+	var out cardWriteResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil && !errors.Is(err, io.EOF) {
-		return "", fmt.Errorf("cards client: decode response: %w", err)
+		return cardWriteResult{}, fmt.Errorf("cards client: decode response: %w", err)
 	}
-	return strings.TrimSpace(out.MessageID), nil
+	out.MessageID = strings.TrimSpace(out.MessageID)
+	out.Agent = strings.TrimSpace(out.Agent)
+	return out, nil
 }
 
-// UpsertCard calls PUT /internal/cards/{card_key} on eri.
+// publishCardWakeup sends the data-free card sync wakeup on the card agent's
+// subject so that agent's eri re-reads the saved row and renders it. eri
+// publishes only for its own agent, so vanadis-restate publishes for every
+// card it writes; the coalesced stream keeps one message per subject, so a
+// duplicate from eri is harmless. A failure is returned so the caller's
+// retry repeats the idempotent write and the publish.
+func (c *RestateEriClient) publishCardWakeup(ctx context.Context, cardKey, cardAgent, channelID, source string) error {
+	if c.cardPublisher == nil {
+		return oops.In(errDomain).With("card_key", cardKey).New("cards client: card publisher not configured")
+	}
+	poke := cardwire.CardSyncPoke{
+		CardKey:   cardKey,
+		Agent:     cardwire.NormalizeCardAgent(cardAgent),
+		ChannelID: strings.TrimSpace(channelID),
+		Source:    strings.TrimSpace(source),
+	}
+	subject := cardwire.CardSyncSubject(cardAgent, cardKey)
+	if err := c.cardPublisher.Publish(ctx, subject, "", poke); err != nil {
+		return oops.In(errDomain).With("card_key", cardKey, "subject", subject).Wrapf(err, "cards client: publish card wakeup on %s", subject)
+	}
+	return nil
+}
+
+// UpsertCard calls PUT /internal/cards/{card_key} on eri, then publishes the card's sync wakeup.
 func (c *RestateEriClient) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (string, error) {
 	if c != nil && strings.TrimSpace(req.Agent) == "" {
 		req.Agent = c.effectiveAgent(ctx)
 	}
-	return c.doCardJSON(ctx, http.MethodPut, "/internal/cards/"+url.PathEscape(strings.TrimSpace(cardKey)), req)
+	cleanKey := strings.TrimSpace(cardKey)
+	res, err := c.doCardJSON(ctx, http.MethodPut, "/internal/cards/"+url.PathEscape(cleanKey), req)
+	if err != nil {
+		return "", err
+	}
+	cardAgent := strutil.FirstNonEmpty(res.Agent, req.Agent)
+	if err := c.publishCardWakeup(ctx, cleanKey, cardAgent, req.ChannelID, req.Source); err != nil {
+		return "", err
+	}
+	return res.MessageID, nil
 }
 
-// SinkCard calls POST /internal/cards/{card_key}/sink on eri.
+// SinkCard calls POST /internal/cards/{card_key}/sink on eri, then publishes the card's sync wakeup.
 func (c *RestateEriClient) SinkCard(ctx context.Context, cardKey string, req cardwire.SinkCardRequest) (string, error) {
-	return c.doCardJSON(ctx, http.MethodPost, "/internal/cards/"+url.PathEscape(strings.TrimSpace(cardKey))+"/sink", req)
+	cleanKey := strings.TrimSpace(cardKey)
+	res, err := c.doCardJSON(ctx, http.MethodPost, "/internal/cards/"+url.PathEscape(cleanKey)+"/sink", req)
+	if err != nil {
+		return "", err
+	}
+	cardAgent := strutil.FirstNonEmpty(res.Agent, c.effectiveAgent(ctx))
+	if err := c.publishCardWakeup(ctx, cleanKey, cardAgent, "", req.Source); err != nil {
+		return "", err
+	}
+	return res.MessageID, nil
 }

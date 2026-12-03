@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"os"
 	"slices"
@@ -26,14 +25,6 @@ func assertErr(t *testing.T, err error, desc string) {
 	if err == nil {
 		t.Errorf("expected error on %s", desc)
 	}
-}
-
-type dummyTestCloser struct {
-	err error
-}
-
-func (d *dummyTestCloser) Close() error {
-	return d.err
 }
 
 // pgtestDatabaseDSN returns a DSN on this package's pgtest server naming
@@ -380,12 +371,6 @@ func TestInferTriggerType(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestCloseWarn(t *testing.T) {
-	t.Parallel()
-	closeWarn(&dummyTestCloser{err: errors.New("dummy close error")}, "test closer")
-	closeWarn(&dummyTestCloser{}, "test closer")
 }
 
 // activeTaskWant is the observable projection of one ActiveTask row.

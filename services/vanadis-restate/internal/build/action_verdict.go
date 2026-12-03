@@ -23,7 +23,6 @@ const (
 	verdictStatusAlreadyCompleted = "already_completed"
 
 	maxVerdictSummaryRunes = 4000
-	maxVerdictBannerRunes  = 300
 )
 
 // CompleteChunk applies an action chunk's explicit completion verdict. The
@@ -123,8 +122,8 @@ func (b *BuildObject) applyChunkVerdict(ctx context.Context, buildID string, req
 	return verdictStatusAlreadyCompleted, nil
 }
 
-// publishChunkVerdict logs the summary, announces the completion and shows the
-// summary on the widget while the build is still running.
+// publishChunkVerdict logs the summary, announces the completion, and refreshes
+// the widget while the build is still running.
 func (b *BuildObject) publishChunkVerdict(ctx context.Context, buildID string, req CompleteChunkRequest) error {
 	slog.InfoContext(ctx, "[vanadis-restate] action chunk verdict", "build_id", buildID, "chunk_id", req.ChunkID, "dispatch_id", req.DispatchID, "summary", req.Summary)
 	if b.executor == nil {
@@ -141,17 +140,8 @@ func (b *BuildObject) publishChunkVerdict(ctx context.Context, buildID string, r
 	if bld == nil || bld.Status != statusRunning || idx < 0 {
 		return nil
 	}
-	if _, err := b.executor.SyncBuildWidget(ctx, b.store, *bld, chunks, verdictBanner(chunks[idx].ChunkIndex, req.Summary)); err != nil {
+	if _, err := b.executor.SyncBuildWidget(ctx, b.store, *bld, chunks, ""); err != nil {
 		slog.WarnContext(ctx, "[vanadis-restate] verdict widget sync warning", "error", err)
 	}
 	return nil
-}
-
-func verdictBanner(chunkIndex int, summary string) string {
-	line, _, _ := strings.Cut(summary, "\n")
-	line = strings.TrimSpace(line)
-	if r := []rune(line); len(r) > maxVerdictBannerRunes {
-		line = string(r[:maxVerdictBannerRunes-1]) + "…"
-	}
-	return fmt.Sprintf("✅ Chunk %d completed: %s", chunkIndex+1, line)
 }

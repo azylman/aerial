@@ -457,7 +457,7 @@ describe('UseCaseGallery Component', () => {
       'web-checkout',
       'self-modify-agent',
       'ship-homelab-app',
-      'triage-auto-fix',
+      'proactive-cluster-triage',
       'refine-skill-evals',
     ]);
 
@@ -479,6 +479,12 @@ describe('UseCaseGallery Component', () => {
       expect(panel.textContent).toContain(scenario.channel);
       expect(panel.textContent).toContain(scenario.cardTitle);
       expect(panel.textContent).toContain(scenario.category);
+      if (scenario.trigger) {
+        expect(panel.textContent).toContain(scenario.trigger.name);
+        expect(panel.textContent).toContain(scenario.trigger.badge);
+      } else {
+        expect(panel.textContent).toContain('You');
+      }
       expect(screen.getByTestId('usecase-prompt').textContent).toBe(scenario.prompt);
 
       expect(panel.textContent).toContain('Done · 5 of 5 completed');
