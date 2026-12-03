@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -148,6 +148,20 @@ const LANDING_SUBBAR_LINKS: readonly {
 ];
 
 export const SCROLL_SPY_OFFSET_PX = 120;
+export const SCROLL_SPY_HEADROOM_PX = 24;
+
+export function resolveScrollSpyOffsetPx(
+  headerEl: HTMLElement | null,
+  sectionEl?: HTMLElement | null,
+): number {
+  const headerHeight = headerEl ? headerEl.getBoundingClientRect().height : 0;
+  const rawMargin = sectionEl ? parseFloat(window.getComputedStyle(sectionEl).scrollMarginTop) : 0;
+  const scrollMarginTop = Number.isFinite(rawMargin) ? rawMargin : 0;
+  const dynamicBase = Math.max(headerHeight, scrollMarginTop);
+  return dynamicBase > 0
+    ? Math.max(SCROLL_SPY_OFFSET_PX, Math.ceil(dynamicBase) + SCROLL_SPY_HEADROOM_PX)
+    : SCROLL_SPY_OFFSET_PX;
+}
 
 export function resolveActiveLandingSection(
   sectionTops: readonly { id: string; top: number }[],
@@ -184,6 +198,9 @@ export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const subbarRef = useRef<HTMLDivElement | null>(null);
+  const activeCategoryId = route.categoryId ?? HANDBOOK_CATEGORIES[0]!.id;
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
@@ -208,9 +225,11 @@ export function App() {
 
     const updateActiveSection = () => {
       const sectionTops: { id: string; top: number }[] = [];
+      let firstSectionEl: HTMLElement | null = null;
       for (const id of LANDING_NAV_SECTIONS) {
         const el = document.getElementById(id);
         if (el) {
+          if (!firstSectionEl) firstSectionEl = el;
           sectionTops.push({ id, top: el.getBoundingClientRect().top });
         }
       }
@@ -219,7 +238,8 @@ export function App() {
         scrollHeight > window.innerHeight &&
         window.scrollY > 0 &&
         window.innerHeight + window.scrollY >= scrollHeight - 2;
-      const nextSection = resolveActiveLandingSection(sectionTops, { atBottom });
+      const offsetPx = resolveScrollSpyOffsetPx(headerRef.current, firstSectionEl);
+      const nextSection = resolveActiveLandingSection(sectionTops, { atBottom, offsetPx });
       setActiveSection(nextSection);
       syncLandingSectionHash(nextSection);
     };
@@ -258,7 +278,21 @@ export function App() {
     }
   };
 
-  const activeCategoryId = route.categoryId ?? HANDBOOK_CATEGORIES[0]!.id;
+  useEffect(() => {
+    const container = subbarRef.current;
+    if (!container) return;
+    const activeTab = container.querySelector<HTMLElement>('.subbar-tab.active');
+    if (!activeTab) return;
+    const tabLeft = activeTab.offsetLeft;
+    const tabRight = tabLeft + activeTab.offsetWidth;
+    const viewLeft = container.scrollLeft;
+    const viewRight = viewLeft + container.clientWidth;
+    if (tabLeft < viewLeft) {
+      container.scrollLeft = tabLeft;
+    } else if (tabRight > viewRight) {
+      container.scrollLeft = tabRight - container.clientWidth;
+    }
+  }, [route.view, activeSection, activeCategoryId]);
 
   return (
     <div className="site-shell" data-testid="site-shell">
@@ -266,7 +300,7 @@ export function App() {
         Skip to main content
       </a>
       {/* Top Navigation Bar */}
-      <header className="site-navbar" role="banner">
+      <header ref={headerRef} className="site-navbar" role="banner">
         <div className={`navbar-container ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
           <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
@@ -319,7 +353,10 @@ export function App() {
 
         {/* Contextual Sub-Bar */}
         <div className="navbar-subbar">
-          <div className={`navbar-subbar-inner ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
+          <div
+            ref={subbarRef}
+            className={`navbar-subbar-inner ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}
+          >
             {route.view === 'landing' ? (
               <nav className="subbar-nav" aria-label="Overview sections">
                 {LANDING_SUBBAR_LINKS.map((item) => (

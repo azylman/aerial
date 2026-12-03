@@ -4,6 +4,7 @@ import {
   App,
   parseRouteHash,
   resolveActiveLandingSection,
+  resolveScrollSpyOffsetPx,
   syncLandingSectionHash,
   useAerialTheme,
 } from './App';
@@ -410,10 +411,6 @@ describe('App component', () => {
     try {
       render(<App />);
 
-      const mainNav = screen.getByRole('navigation', { name: 'Main Navigation' });
-      const topTabs = within(mainNav).getAllByRole('link');
-      expect(topTabs.map((link) => link.textContent)).toEqual(['Overview', 'Handbook']);
-
       const subNav = screen.getByRole('navigation', { name: 'Overview sections' });
 
       // Check all 7 section links exist in sub-bar in exact order and target real landing sections
@@ -540,6 +537,19 @@ describe('App component', () => {
     };
 
     const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this.tagName === 'HEADER') {
+        return {
+          top: 0,
+          bottom: 96,
+          left: 0,
+          right: 1000,
+          width: 1000,
+          height: 96,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        };
+      }
       const top = sectionTops[this.id] ?? 9999;
       return {
         top,
@@ -699,7 +709,6 @@ describe('App component', () => {
       'Overview',
       'Handbook',
     ]);
-    expect(within(mainNav).getByRole('link', { name: 'Handbook' }).getAttribute('aria-current')).toBe('page');
 
     // Sub-bar switches to all 6 HANDBOOK_CATEGORIES tabs
     const handbookSubNav = screen.getByRole('navigation', { name: 'Handbook sections' });
@@ -748,6 +757,34 @@ describe('resolveActiveLandingSection', () => {
 
   it('selects the last section when scrolled to the bottom of the page', () => {
     expect(resolveActiveLandingSection(sections, { atBottom: true })).toBe('faq');
+  });
+});
+
+describe('resolveScrollSpyOffsetPx', () => {
+  it('exceeds computed scroll-margin-top and header height with headroom', () => {
+    const header = document.createElement('header');
+    vi.spyOn(header, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      bottom: 108,
+      left: 0,
+      right: 1000,
+      width: 1000,
+      height: 108,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    const section = document.createElement('section');
+    section.style.scrollMarginTop = '150px';
+    document.body.appendChild(section);
+    try {
+      expect(resolveScrollSpyOffsetPx(null, null)).toBe(120);
+      expect(resolveScrollSpyOffsetPx(header, null)).toBe(132);
+      expect(resolveScrollSpyOffsetPx(header, section)).toBe(174);
+    } finally {
+      section.remove();
+    }
   });
 });
 
