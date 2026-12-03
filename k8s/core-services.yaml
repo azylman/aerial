@@ -1027,7 +1027,7 @@ metadata:
   name: db-migrate
   namespace: default
 spec:
-  backoffLimit: 4
+  backoffLimit: 20
   template:
     metadata:
       labels:
