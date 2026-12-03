@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // orderedKeys returns the top-level JSON object keys of v in marshaled
@@ -16,28 +19,19 @@ import (
 func orderedKeys(t *testing.T, v any) string {
 	t.Helper()
 	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("json.Marshal() = %v, want nil", err)
-	}
+	require.NoError(t, err, "json.Marshal()")
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	if _, err := dec.Token(); err != nil {
-		t.Fatalf("open object: %v", err)
-	}
+	_, err = dec.Token()
+	require.NoError(t, err, "open object")
 	var keys []string
 	for dec.More() {
 		tok, err := dec.Token()
-		if err != nil {
-			t.Fatalf("read key: %v", err)
-		}
+		require.NoError(t, err, "read key")
 		key, ok := tok.(string)
-		if !ok {
-			t.Fatalf("key token = %v, want string", tok)
-		}
+		require.True(t, ok, "key token = %v, want string", tok)
 		keys = append(keys, key)
 		var skip json.RawMessage
-		if err := dec.Decode(&skip); err != nil {
-			t.Fatalf("read value: %v", err)
-		}
+		require.NoError(t, dec.Decode(&skip), "read value")
 	}
 	return strings.Join(keys, ",")
 }
@@ -81,9 +75,7 @@ func TestWireKeyOrder(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := orderedKeys(t, tc.v); got != tc.want {
-				t.Errorf("json keys = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, orderedKeys(t, tc.v), "json keys")
 		})
 	}
 }
@@ -104,9 +96,7 @@ func TestIsZeroSHA(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsZeroSHA(tc.sha); got != tc.want {
-				t.Errorf("IsZeroSHA(%q) = %v, want %v", tc.sha, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsZeroSHA(tc.sha), "IsZeroSHA(%q)", tc.sha)
 		})
 	}
 }
@@ -139,50 +129,34 @@ func TestWireGoldenRoundTrip(t *testing.T) {
 	toMap := func(t *testing.T, raw []byte) map[string]any {
 		t.Helper()
 		var m map[string]any
-		if err := json.Unmarshal(raw, &m); err != nil {
-			t.Fatalf("decode: %v", err)
-		}
+		require.NoError(t, json.Unmarshal(raw, &m), "decode")
 		return m
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			raw, err := os.ReadFile("../../testdata/prlifecycle/" + tc.fixture)
-			if err != nil {
-				t.Fatalf("read fixture: %v", err)
-			}
+			require.NoError(t, err, "read fixture")
 			var fx struct {
 				Event json.RawMessage `json:"event"`
 			}
-			if err = json.Unmarshal(raw, &fx); err != nil {
-				t.Fatalf("decode fixture: %v", err)
-			}
+			err = json.Unmarshal(raw, &fx)
+			require.NoError(t, err, "decode fixture")
 			wantMap := toMap(t, fx.Event)
 
 			got, err := json.Marshal(tc.want)
-			if err != nil {
-				t.Fatalf("marshal: %v", err)
-			}
-			if gm := toMap(t, got); !reflect.DeepEqual(gm, wantMap) {
-				t.Errorf("marshal = %v, want %v", gm, wantMap)
-			}
+			require.NoError(t, err, "marshal")
+			assert.Equal(t, wantMap, toMap(t, got), "marshal")
 
 			decoded := reflect.New(reflect.TypeOf(tc.want))
-			if err = json.Unmarshal(fx.Event, decoded.Interface()); err != nil {
-				t.Fatalf("unmarshal: %v", err)
-			}
-			if !reflect.DeepEqual(decoded.Elem().Interface(), tc.want) {
-				t.Errorf("unmarshal = %+v, want %+v", decoded.Elem().Interface(), tc.want)
-			}
+			err = json.Unmarshal(fx.Event, decoded.Interface())
+			require.NoError(t, err, "unmarshal")
+			assert.Equal(t, tc.want, decoded.Elem().Interface(), "unmarshal")
 
 			delete(wantMap, "eri_effects")
 			bare, err := json.Marshal(tc.bare)
-			if err != nil {
-				t.Fatalf("marshal bare: %v", err)
-			}
-			if bm := toMap(t, bare); !reflect.DeepEqual(bm, wantMap) {
-				t.Errorf("effect-free marshal = %v, want %v", bm, wantMap)
-			}
+			require.NoError(t, err, "marshal bare")
+			assert.Equal(t, wantMap, toMap(t, bare), "effect-free marshal")
 		})
 	}
 }
@@ -207,9 +181,7 @@ func TestCleanRepoName(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.label, func(t *testing.T) {
 			t.Parallel()
-			if got := CleanRepoName(c.repo); got != c.out {
-				t.Errorf("CleanRepoName(%q) = %q, want %q", c.repo, got, c.out)
-			}
+			assert.Equal(t, c.out, CleanRepoName(c.repo), "CleanRepoName(%q)", c.repo)
 		})
 	}
 }
@@ -229,9 +201,7 @@ func TestTruncatePromptDetails(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TruncatePromptDetails(tc.input, tc.maxRunes...); got != tc.want {
-				t.Errorf("TruncatePromptDetails() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, TruncatePromptDetails(tc.input, tc.maxRunes...), "TruncatePromptDetails()")
 		})
 	}
 }
@@ -266,9 +236,7 @@ func TestFormatErrorDetailsBlock(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatErrorDetailsBlock(tc.header, tc.details, tc.extraLine, tc.footer); got != tc.want {
-				t.Errorf("FormatErrorDetailsBlock() =\n%q\nwant\n%q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatErrorDetailsBlock(tc.header, tc.details, tc.extraLine, tc.footer), "FormatErrorDetailsBlock()")
 		})
 	}
 }

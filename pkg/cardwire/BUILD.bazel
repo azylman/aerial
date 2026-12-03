@@ -14,6 +14,7 @@ go_library(
         "//pkg/agent",
         "//pkg/progresscard",
         "//pkg/pubsub",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
