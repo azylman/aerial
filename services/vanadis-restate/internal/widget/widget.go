@@ -580,11 +580,17 @@ func formatRecoverableFailureStep(cleanStatus, banner, activeStep string) (strin
 	return base, true
 }
 
+const maxTerminalFailureStepRunes = 240
+
 func formatTerminalFailureStep(cleanStatus, banner string) (string, bool) {
 	if cleanStatus != statusFailed && cleanStatus != statusError {
 		return "", false
 	}
-	return strings.TrimSpace(banner), true
+	collapsed := strings.Join(strings.Fields(banner), " ")
+	if runes := []rune(collapsed); len(runes) > maxTerminalFailureStepRunes {
+		collapsed = string(runes[:maxTerminalFailureStepRunes-1]) + "…"
+	}
+	return collapsed, true
 }
 
 // FormatChunkActiveStep formats the step string for a chunk in a widget.

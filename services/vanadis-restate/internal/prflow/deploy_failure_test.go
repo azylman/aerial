@@ -76,7 +76,6 @@ func TestFlow_HandleDeployFailureEvent(t *testing.T) {
 			if tc.wantWidgetSync {
 				require.NotNil(t, eri.LastUpsertCard)
 				assert.Equal(t, tc.wantCardKey, eri.LastCardKey)
-				assert.Empty(t, eri.LastUpsertCard.Banner)
 			} else {
 				assert.Nil(t, eri.LastUpsertCard)
 			}

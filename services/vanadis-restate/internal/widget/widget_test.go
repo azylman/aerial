@@ -3,6 +3,7 @@ package widget
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -541,6 +542,49 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	deployBuild.Status = "deploying"
 	deployReq := BuildUpsertCardRequest("azylman", deployBuild, chunks, "", now)
 	assert.Equal(t, progresscard.ColorDeploying, deployReq.AccentColor)
+}
+
+func TestFormatChunkActiveStep_TerminalFailure(t *testing.T) {
+	t.Parallel()
+	longReason := strings.Repeat("x", maxTerminalFailureStepRunes+50)
+	tests := []struct {
+		name   string
+		status string
+		banner string
+		want   string
+	}{
+		{
+			name:   "failed single line",
+			status: "failed",
+			banner: "Chunk 1 failed: ci_remediation_cap_reached",
+			want:   "Chunk 1 failed: ci_remediation_cap_reached",
+		},
+		{
+			name:   "error collapses multiline whitespace",
+			status: "error",
+			banner: "line 1\n  line 2\n\tline 3",
+			want:   "line 1 line 2 line 3",
+		},
+		{
+			name:   "overlong reason truncates by runes with ellipsis",
+			status: "failed",
+			banner: longReason,
+			want:   strings.Repeat("x", maxTerminalFailureStepRunes-1) + "…",
+		},
+		{
+			name:   "empty banner returns empty",
+			status: "failed",
+			banner: "   ",
+			want:   "",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got := FormatChunkActiveStep(model.VanadisChunk{Status: tc.status, Banner: tc.banner})
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestBuildStatusWidgetComponents_MultiServiceDeploySublines(t *testing.T) {

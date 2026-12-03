@@ -337,6 +337,20 @@ func TestSQLStore_FailedStepPreservesErrorAndRenders(t *testing.T) {
 		t.Fatalf("rendered bundle missing failed chunk error subline:\n%s", joined)
 	}
 
+	// Token-shaped strings in failed step prose must be redacted before rendering.
+	rawToken := "ghp_" + strings.Repeat("a", 36)
+	got.Steps[0].ProseLine = "Chunk 1 failed: auth error with " + rawToken
+	redactedComps := RenderBundle(got, time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC))
+	texts = nil
+	collect(redactedComps)
+	redactedJoined := strings.Join(texts, "\n")
+	if strings.Contains(redactedJoined, rawToken) {
+		t.Fatalf("rendered bundle leaked unredacted token:\n%s", redactedJoined)
+	}
+	if !strings.Contains(redactedJoined, "Chunk 1 failed: auth error with") {
+		t.Fatalf("rendered bundle lost readable error prefix after redaction:\n%s", redactedJoined)
+	}
+
 	// Transitioning a failed step with empty prose_line clears any prior error line.
 	_, err = store.UpsertStep(ctx, "build:fail-err-1", "chunk:c1", cardwire.UpsertCardStepRequest{
 		Position:  1000,

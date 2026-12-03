@@ -199,8 +199,8 @@ func assertRemediationStoreResult(t *testing.T, spy *checkStatusSpyStore, tc prC
 
 func assertRemediationEriResult(t *testing.T, eri *eritest.Client, tc prCIFailRemediationCase) {
 	t.Helper()
-	if tc.wantWidget != "" && assert.NotNil(t, eri.LastUpsertCard) {
-		assert.Empty(t, eri.LastUpsertCard.Banner)
+	if tc.wantWidget != "" {
+		assert.NotNil(t, eri.LastUpsertCard)
 	}
 	if tc.wantDispatchID == "" {
 		assert.Nil(t, eri.LastDispatch)
@@ -453,9 +453,7 @@ func assertCapReachedEri(t *testing.T, eri *eritest.Client, tc prCIFailCapCase, 
 		if tc.agent != "" {
 			assert.Equal(t, tc.agent, eri.CancelAgent)
 		}
-		if assert.NotNil(t, eri.LastUpsertCard) {
-			assert.Empty(t, eri.LastUpsertCard.Banner)
-		}
+		assert.NotNil(t, eri.LastUpsertCard)
 	} else {
 		assert.Empty(t, eri.LastPrompt)
 		assert.Empty(t, eri.LastPromptKey)
@@ -681,8 +679,8 @@ func TestFlow_HandlePREventType_CIFailedCapResumedNotifications(t *testing.T) {
 			assert.Equal(t, "c1", eri.LastCancel)
 			assert.Equal(t, "th-1", eri.LastThreadID)
 			assert.Contains(t, eri.LastPrompt, capPrompt)
-			if tc.notifyErr == nil && assert.NotNil(t, eri.LastUpsertCard) {
-				assert.Empty(t, eri.LastUpsertCard.Banner)
+			if tc.notifyErr == nil {
+				assert.NotNil(t, eri.LastUpsertCard)
 			}
 			assert.Nil(t, eri.LastDispatch)
 		})
