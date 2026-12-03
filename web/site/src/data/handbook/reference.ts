@@ -33,17 +33,17 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
                 [
                   '`./scripts/aerial-pr.sh init`',
                   'Create an isolated scratch clone on a new feature branch.',
-                  '`<repo>`',
+                  '`<REPO>`',
                 ],
                 [
                   '`./scripts/aerial-pr.sh submit`',
                   'Verify staged files, commit, push, and open a pull request.',
-                  '`<scratch_dir> "<title>"`, `--body-file`',
+                  '`<SCRATCH_DIR> "<TITLE>"`, `--body-file`',
                 ],
                 [
                   '`./scripts/aerial-pr.sh override-roborev`',
                   'Record a technical override comment and rerun failed review jobs.',
-                  '`<pr_number> "<rebuttal>"`',
+                  '`<PR_NUMBER> "<REBUTTAL>"`',
                 ],
                 [
                   '`./scripts/verify.sh`',
@@ -53,7 +53,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
                 [
                   '`./scripts/atlas-diff.sh`',
                   'Diff declarative `schema.sql` changes against a temporary PostgreSQL 19 instance and validate migrations.',
-                  '`<migration_name> [target_dir]`',
+                  '`<MIGRATION_NAME> [TARGET_DIR]`',
                 ],
               ],
             },
@@ -376,7 +376,7 @@ admin_users:
         },
         {
           id: 'channel-policies',
-          title: 'Channel Policies (channels.<name>)',
+          title: 'Channel Policies (channels.<NAME>)',
           lead: 'The `channels` map defines per-channel interaction modes, effort tiers, wake behavior, and bot filtering.',
           paragraphs: [
             'Define a `channels.default` entry in every `config.yaml` file. Config validation fails if `channels.default` is missing.',
@@ -482,7 +482,7 @@ admin_users:
               ],
             },
             {
-              caption: 'WebhookEndpoint fields (`hooks.<hook>.*`)',
+              caption: 'WebhookEndpoint fields (`hooks.<HOOK>.*`)',
               headers: ['Field', 'Type', 'Default', 'Description'],
               rows: [
                 [
@@ -570,7 +570,7 @@ admin_users:
           ],
           tables: [
             {
-              caption: 'Target categories (`mcp_servers.<target>`)',
+              caption: 'Target categories (`mcp_servers.<TARGET>`)',
               headers: ['Target Key', 'Attached Runtime Targets'],
               rows: [
                 [

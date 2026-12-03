@@ -53,11 +53,11 @@ export const ARCHITECTURE_PLATFORM_PAGES: readonly HandbookPage[] = [
             caption: 'Instruction and skill precedence from highest to lowest',
             headers: ['Priority', 'Scope', 'Source Path'],
             rows: [
-              ['1 (Highest)', 'Channel instructions', '`aerial-config/channels/<channel>.md`'],
+              ['1 (Highest)', 'Channel instructions', '`aerial-config/channels/<CHANNEL>.md`'],
               [
                 '2',
                 'Engine-specific Discord rules',
-                '`aerial-config/rules/discord/<engine>/` and `azylman/aerial/rules/discord/<engine>/`',
+                '`aerial-config/rules/discord/<ENGINE>/` and `azylman/aerial/rules/discord/<ENGINE>/`',
               ],
               ['3', 'User persona and identity rules', '`aerial-config/rules/`'],
               ['4 (Base)', 'Core platform invariants', '`azylman/aerial/rules/`'],
@@ -245,7 +245,7 @@ rewrite stop {
         },
         callout: {
           type: 'tip',
-          title: 'Separate State Roles Clearly',
+          title: 'Separate State Roles',
           text: 'Use Restate for durable execution state and in-flight retries. Use PostgreSQL 19 for queryable records, history, and vector search.',
         },
       },
