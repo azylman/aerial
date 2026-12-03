@@ -1,3 +1,11 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="web/theme/aerial-mark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="web/theme/aerial-mark-light.svg" />
+    <img alt="Aerial XVX V-Fin Crest" src="web/theme/aerial-mark.svg" width="96" />
+  </picture>
+</p>
+
 # Aerial
 
 Aerial is a **self-hosted application platform**, **autonomous software factory**, and **AI agent** written in Go for Kubernetes (`k3s`). It runs out of the box on a single node and scales across multi-node clusters with specialized hardware roles (GPU inference, NVMe storage, and touch kiosks).
