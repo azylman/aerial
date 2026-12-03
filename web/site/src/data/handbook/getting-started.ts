@@ -5,7 +5,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
   number: 1,
   title: 'Getting Started',
   summary:
-    'Learn the closed-loop model, bootstrap a k3s cluster, wire Infisical secrets, configure config.yaml, and complete your first hour.',
+    'Learn the closed-loop model, bootstrap a k3s cluster, wire Infisical secrets, configure `config.yaml`, and complete your first hour.',
   pages: [
     {
       id: 'closed-loop-thesis',
@@ -54,20 +54,12 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           lead: 'Aerial separates generic platform code from your private configuration across two Git repositories.',
           paragraphs: [
             'The public engine repository holds core Go services, MCP servers, base Kubernetes manifests, and built-in skills. It contains zero personal data or site secrets.',
-            'Your private configuration repository holds config.yaml, persona rules, channel policies, custom skills, and cluster overlay patches. Flux CD reconciles both repositories into the cluster.',
+            'Your private configuration repository holds `config.yaml`, persona rules, channel policies, custom skills, and cluster overlay patches. Flux CD reconciles both repositories into the cluster.',
           ],
-          codeSnippets: [
-            {
-              language: 'text',
-              caption: 'Two-repository layout reconciled by Flux CD',
-              code: `azylman/aerial (Engine Repo)           your-username/aerial-config (Private Repo)
-├── k8s/            Base manifests     ├── config.yaml      Models, channels, MCP servers
-├── services/       Core Go services   ├── rules/           Persona and runtime rules
-├── mcp/            HTTP MCP servers   ├── channels/        Per-channel markdown policies
-├── pkg/            Shared Go packages ├── custom-skills/   Private SKILL.md runbooks
-└── .agents/skills/ Built-in skills    └── k8s/             Flux patches and extra apps`,
-            },
-          ],
+          diagram: {
+            id: 'two-repo-gitops',
+            caption: 'Two-repository GitOps separation reconciled by Flux CD',
+          },
         },
       ],
       relatedPages: [
@@ -112,8 +104,8 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             'Create two tokens before you run the quickstart script. The script uses both tokens in memory and does not write plaintext tokens to Git configuration files.',
           ],
           steps: [
-            'Create a GitHub Personal Access Token (GITHUB_PAT) with repo scope, or a fine-grained token with Administration, Contents, and Metadata permissions.',
-            'Create a Discord application in the Discord Developer Portal and copy the bot token (DISCORD_BOT_TOKEN).',
+            'Create a GitHub Personal Access Token (`GITHUB_PAT`) with `repo` scope, or a fine-grained token with Administration, Contents, and Metadata permissions.',
+            'Create a Discord application in the Discord Developer Portal and copy the bot token (`DISCORD_BOT_TOKEN`).',
             'Enable Message Content Intent under Privileged Gateway Intents on the Discord Bot tab.',
             'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, attach files, and add reactions.',
           ],
@@ -121,15 +113,30 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
         {
           id: 'quickstart-variables',
           title: 'Quickstart Environment Variables',
-          lead: 'Configure ./scripts/quickstart.sh with environment variables or enter required tokens at the interactive prompt.',
+          lead: 'Configure `./scripts/quickstart.sh` with environment variables or enter required tokens at the interactive prompt.',
           paragraphs: [
-            'The quickstart script reads GITHUB_PAT and DISCORD_BOT_TOKEN from your environment. If either variable is unset on an interactive terminal, the script prompts for the hidden value.',
+            'The quickstart script reads `GITHUB_PAT` and `DISCORD_BOT_TOKEN` from your environment. If either variable is unset on an interactive terminal, the script prompts for the hidden value.',
             'Optional variables override the GitHub owner, private configuration repository name, starter template, kubeconfig path, and pod readiness timeout.',
+          ],
+          tables: [
+            {
+              caption: 'Environment variables accepted by scripts/quickstart.sh',
+              headers: ['Variable', 'Required', 'Default', 'Purpose'],
+              rows: [
+                ['`GITHUB_PAT`', 'Yes', 'Prompted if unset', 'GitHub token for repository creation and Flux bootstrap'],
+                ['`DISCORD_BOT_TOKEN`', 'Yes', 'Prompted if unset', 'Discord bot token seeded into the cluster bootstrap secret'],
+                ['`GITHUB_OWNER`', 'No', 'Resolved from GitHub API', 'GitHub user or organization that owns the private config repo'],
+                ['`AERIAL_CONFIG_REPO`', 'No', '`aerial-config`', 'Name of the private configuration repository to create or reuse'],
+                ['`AERIAL_TEMPLATE_REPO`', 'No', '`azylman/aerial-config-example`', 'Starter template repository cloned when creating the config repo'],
+                ['`KUBECONFIG`', 'No', '`$HOME/.kube/config`', 'Target kubeconfig path written after k3s installation'],
+                ['`AERIAL_WAIT_TIMEOUT`', 'No', '`15m`', 'Maximum wait time for core pods to reach Ready state'],
+              ],
+            },
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Required and optional environment variables for scripts/quickstart.sh',
+              caption: 'Export required and optional environment variables before running scripts/quickstart.sh',
               code: `export GITHUB_PAT="ghp_your_token_here"
 export DISCORD_BOT_TOKEN="your_discord_bot_token"
 
@@ -144,7 +151,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           callout: {
             type: 'tip',
             title: 'Inspect Script Options',
-            text: 'Run ./scripts/quickstart.sh --help to print the current required variables, defaults, and bootstrap stages.',
+            text: 'Run `./scripts/quickstart.sh --help` to print the current required variables, defaults, and bootstrap stages.',
           },
         },
         {
@@ -157,9 +164,9 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           ],
           steps: [
             'Run the quickstart script command shown below.',
-            'Verify that the script creates your private aerial-config repository from azylman/aerial-config-example if the repository does not exist.',
-            'Wait for the script to install k3s and the Flux CLI if either binary is missing from PATH.',
-            'Wait for the script to seed Secret/aerial-bootstrap-secrets and run flux bootstrap github against the k8s directory.',
+            'Verify that the script creates your private `aerial-config` repository from `azylman/aerial-config-example` if the repository does not exist.',
+            'Wait for the script to install `k3s` and the `flux` CLI if either binary is missing from `PATH`.',
+            'Wait for the script to seed `Secret/aerial-bootstrap-secrets` and run `flux bootstrap github` against the `k8s` directory.',
             'Complete the interactive CLI authentication prompt when the durable execution worker pod reaches Ready state.',
           ],
           codeSnippets: [
@@ -169,19 +176,21 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
               code: `curl -fsSL https://raw.githubusercontent.com/azylman/aerial/main/scripts/quickstart.sh | bash`,
             },
           ],
+          checkpoint:
+            'Single-node k3s is active, your private `aerial-config` repository exists, Flux CD is bootstrapped, and the durable execution worker pod reports Ready.',
         },
         {
           id: 'multi-node-overlays',
           title: 'Scaling With Configuration Overlays',
           lead: 'Scale from one node to a multi-node cluster without forking base engine manifests.',
           paragraphs: [
-            'Base manifests in aerial/k8s use portable single-node defaults with single-instance PostgreSQL and HTTP-only routes. Add Flux Kustomization patches in aerial-config/k8s/cluster-overrides.yaml to enable multi-node features.',
+            'Base manifests in `aerial/k8s` use portable single-node defaults with single-instance PostgreSQL and HTTP-only routes. Add Flux Kustomization patches in `aerial-config/k8s/cluster-overrides.yaml` to enable multi-node features.',
           ],
           bullets: [
-            'Set spec.instances to 2 on Cluster/postgres-19 for high-availability database failover.',
-            'Add nodeSelector and toleration patches to pin GPU inference, storage, or display pods to dedicated nodes.',
-            'Configure barmanObjectStore on Cluster/postgres-19 and set spec.suspend to false on ScheduledBackup/postgres-19-nightly-backup.',
-            'Patch Gateway/lan-gateway with TLS listeners and custom domain HTTPRoute rules.',
+            'Set `spec.instances` to `2` on `Cluster/postgres-19` for high-availability database failover.',
+            'Add `nodeSelector` and toleration patches to pin GPU inference, storage, or display pods to dedicated nodes.',
+            'Configure `barmanObjectStore` on `Cluster/postgres-19` and set `spec.suspend` to `false` on `ScheduledBackup/postgres-19-nightly-backup`.',
+            'Patch `Gateway/lan-gateway` with TLS listeners and custom domain `HTTPRoute` rules.',
           ],
         },
       ],
@@ -217,13 +226,13 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           title: 'Infisical Vault and Machine Identities',
           lead: 'In-cluster automation initializes Infisical and removes temporary bootstrap secrets automatically.',
           paragraphs: [
-            'During initial cluster reconciliation, the Infisical bootstrap job initializes the vault and creates a scoped machine identity. The job stores machine identity credentials in Secret/infisical-universal-auth.',
-            'The bootstrap job derives your private configuration repository URL from GitRepository/flux-system, pushes initial tokens into Infisical, and deletes Secret/aerial-bootstrap-secrets.',
+            'During initial cluster reconciliation, the Infisical bootstrap job initializes the vault and creates a scoped machine identity. The job stores machine identity credentials in `Secret/infisical-universal-auth`.',
+            'The bootstrap job derives your private configuration repository URL from `GitRepository/flux-system`, pushes initial tokens into Infisical, and deletes `Secret/aerial-bootstrap-secrets`.',
           ],
           bullets: [
             'Keep all long-lived API keys and tokens inside Infisical rather than Kubernetes manifests.',
             'Rotate credentials in the Infisical web interface to propagate updates without manual secret edits.',
-            'Verify that Secret/aerial-bootstrap-secrets no longer exists after initial bootstrap completes.',
+            'Verify that `Secret/aerial-bootstrap-secrets` no longer exists after initial bootstrap completes.',
           ],
         },
         {
@@ -231,7 +240,7 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
           title: 'External Secrets Operator Sync',
           lead: 'External Secrets Operator projects Infisical entries into scoped per-service Kubernetes Secrets.',
           paragraphs: [
-            'ClusterSecretStore/infisical-cluster authenticates to Infisical with Secret/infisical-universal-auth. Each ExternalSecret resource maps specific Infisical keys to one target Kubernetes Secret.',
+            '`ClusterSecretStore/infisical-cluster` authenticates to Infisical with `Secret/infisical-universal-auth`. Each `ExternalSecret` resource maps specific Infisical keys to one target Kubernetes Secret.',
             'Services mount only the secrets required for their own role. The execution worker strips sensitive environment variables before spawning agent CLI child processes.',
           ],
           codeSnippets: [
@@ -242,27 +251,29 @@ export AERIAL_WAIT_TIMEOUT="15m"`,
 kubectl get externalsecrets -A`,
             },
           ],
+          checkpoint:
+            '`ClusterSecretStore/infisical-cluster` reports Ready, all `ExternalSecret` resources report `SecretSynced`, and `Secret/aerial-bootstrap-secrets` is gone.',
           callout: {
             type: 'important',
             title: 'Zero Plaintext Git Tokens',
-            text: 'Never commit tokens or write GITHUB_PAT into .git/config on disk. Services pass Git authentication in memory per request.',
+            text: 'Never commit tokens or write `GITHUB_PAT` into `.git/config` on disk. Services pass Git authentication in memory per request.',
           },
         },
         {
           id: 'cli-harness-auth',
           title: 'Authenticating Agent CLI Harnesses',
-          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare credential_sources in config.yaml.',
+          lead: 'Provision credentials for the four supported agent CLI harnesses through Infisical and declare `credential_sources` in `config.yaml`.',
           paragraphs: [
-            'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (agy), Claude Code (claude), OpenAI Codex (codex), and Muse Code (muse).',
-            'External Secrets Operator syncs harness credentials from Infisical into mounted files under /local. You must also declare credential_sources in config.yaml so the execution worker loads each mounted file or marks unused harnesses disabled.',
+            'Aerial supports four pluggable CLI execution harnesses: Google Antigravity (`agy`), Claude Code (`claude`), OpenAI Codex (`codex`), and Muse Code (`muse`).',
+            'External Secrets Operator syncs harness credentials from Infisical into mounted files under `/local`. You must also declare `credential_sources` in `config.yaml` so the execution worker loads each mounted file or marks unused harnesses disabled.',
           ],
           steps: [
-            'Store ANTIGRAVITY_OAUTH_TOKEN in Infisical and set credential_sources.oauth.path to /local/antigravity-oauth-token.',
-            'Store CLAUDE_CODE_OAUTH_TOKEN in Infisical to authenticate Claude Code turns.',
-            'Store CODEX_AUTH_JSON in Infisical and set credential_sources.codex.path to /local/codex-auth.json.',
-            'Store MUSE_AUTH_JSON in Infisical and set credential_sources.muse.path to /local/muse-auth.json.',
-            'Set disabled: true on any credential_sources entry whose secret you have not stored in Infisical.',
-            'Set the engine field in aerial-config/config.yaml to agy, claude, codex, or muse.',
+            'Store `ANTIGRAVITY_OAUTH_TOKEN` in Infisical and set `credential_sources.oauth.path` to `/local/antigravity-oauth-token`.',
+            'Store `CLAUDE_CODE_OAUTH_TOKEN` in Infisical to authenticate Claude Code turns.',
+            'Store `CODEX_AUTH_JSON` in Infisical and set `credential_sources.codex.path` to `/local/codex-auth.json`.',
+            'Store `MUSE_AUTH_JSON` in Infisical and set `credential_sources.muse.path` to `/local/muse-auth.json`.',
+            'Set `disabled: true` on any `credential_sources` entry whose secret you have not stored in Infisical.',
+            'Set the `engine` field in `aerial-config/config.yaml` to `agy`, `claude`, `codex`, or `muse`.',
           ],
           codeSnippets: [
             {
@@ -309,15 +320,15 @@ kubectl get externalsecrets -A`,
         {
           id: 'config-resolution-and-lkgc',
           title: 'File Discovery and Safe Reload',
-          lead: 'Services load config.yaml from your private configuration repository and reload changes live.',
+          lead: 'Services load `config.yaml` from your private configuration repository and reload changes live.',
           paragraphs: [
-            'A git-sync sidecar continuously syncs your private configuration repository into /share/aerial-config. Services read /share/aerial-config/config.yaml on startup and on every configuration update.',
+            'A `git-sync` sidecar continuously syncs your private configuration repository into `/share/aerial-config`. Services read `/share/aerial-config/config.yaml` on startup and on every configuration update.',
             'If a commit breaks YAML syntax, the runtime keeps the Last Known Good Configuration in memory. See Upgrades, Backups & LKGC Fallback for recovery steps.',
           ],
           callout: {
             type: 'warning',
             title: 'Non-Secret Settings Only',
-            text: 'Store only non-secret operational settings in config.yaml. Store API keys, bot tokens, and passwords in Infisical.',
+            text: 'Store only non-secret operational settings in `config.yaml`. Store API keys, bot tokens, and passwords in Infisical.',
           },
         },
         {
@@ -326,30 +337,30 @@ kubectl get externalsecrets -A`,
           lead: 'Define global defaults at the top level and override interaction policies per Discord channel.',
           paragraphs: [
             'Top-level fields select the execution engine, default model, effort-tier models, local timezone, system alert channel, and admin user IDs.',
-            'Each entry under channels sets a channel mode, wake_mode, and optional effort tier (low, medium, or high). Use the default key as the fallback policy for unlisted channels.',
+            'Each entry under `channels` sets a channel `mode`, `wake_mode`, and optional `effort` tier (`low`, `medium`, or `high`). Use the `default` key as the fallback policy for unlisted channels.',
           ],
           bullets: [
-            'wake_mode: mention responds only to explicit @mentions and direct replies.',
-            'wake_mode: classifier evaluates messages with the ambient classifier before waking the agent.',
-            'wake_mode: all responds to every message posted in the channel or thread.',
-            'admin_users: grants administrative privileges for infrastructure and repository mutations to listed Discord user IDs.',
+            '`wake_mode: mention`: responds only to explicit @mentions and direct replies.',
+            '`wake_mode: classifier`: evaluates messages with the ambient classifier before waking the agent.',
+            '`wake_mode: all`: responds to every message posted in the channel or thread.',
+            '`admin_users`: grants administrative privileges for infrastructure and repository mutations to listed Discord user IDs.',
           ],
         },
         {
           id: 'mcp-server-registration',
           title: 'MCP Server Registration',
-          lead: 'Register Streamable HTTP or stdio Model Context Protocol servers under mcp_servers.',
+          lead: 'Register Streamable HTTP or stdio Model Context Protocol servers under `mcp_servers`.',
           paragraphs: [
-            'Group MCP server definitions under four target categories: common, discord, voice, and ephemeral. See Custom MCP Servers & Channel Webhooks for full category scoping and webhook contracts.',
-            'Use server_url for Streamable HTTP MCP endpoints and headers for authorization headers. Use command and args for local stdio MCP servers.',
+            'Group MCP server definitions under four target categories: `common`, `discord`, `voice`, and `ephemeral`. See Custom MCP Servers & Channel Webhooks for full category scoping and webhook contracts.',
+            'Use `server_url` for Streamable HTTP MCP endpoints and `headers` for authorization headers. Use `command` and `args` for local stdio MCP servers.',
           ],
         },
         {
           id: 'complete-config-reference',
           title: 'Complete config.yaml Reference',
-          lead: 'Copy this baseline config.yaml into your private configuration repository and replace placeholder IDs.',
+          lead: 'Copy this baseline `config.yaml` into your private configuration repository and replace placeholder IDs.',
           paragraphs: [
-            'Validate YAML syntax before committing changes to your private configuration repository. Services apply valid updates automatically after Flux CD and git-sync pull the commit.',
+            'Validate YAML syntax before committing changes to your private configuration repository. Services apply valid updates automatically after Flux CD and `git-sync` pull the commit.',
           ],
           codeSnippets: [
             {
@@ -403,6 +414,8 @@ mcp_servers:
   ephemeral: {}`,
             },
           ],
+          checkpoint:
+            '`config.yaml` passes YAML validation, `git-sync` pulls the commit into `/share/aerial-config`, and services reload cleanly without a parse alert in `system_channel`.',
         },
       ],
       relatedPages: [
@@ -459,29 +472,33 @@ kubectl get externalsecrets -A
 kubectl get pods -A`,
             },
           ],
+          checkpoint:
+            'Every Flux Kustomization reports `Ready=True`, every `ExternalSecret` reports `SecretSynced`, and all core pods report `Running` and `Ready`.',
         },
         {
           id: 'first-discord-turn',
           title: 'Send Your First Discord Message',
           lead: 'Verify end-to-end Discord gateway delivery, admin recognition, and session persistence.',
           paragraphs: [
-            'Open a Discord channel configured in config.yaml and mention the bot with a short read-only question. Confirm that the bot displays a typing indicator and posts a reply.',
+            'Open a Discord channel configured in `config.yaml` and mention the bot with a short read-only question. Confirm that the bot displays a typing indicator and posts a reply.',
             'Open the operator console in your browser to inspect the completed turn, active thread state, and tool call trace.',
           ],
           steps: [
-            'Add your Discord user ID to admin_users in aerial-config/config.yaml if you have not added it yet.',
+            'Add your Discord user ID to `admin_users` in `aerial-config/config.yaml` if you have not added it yet.',
             'Send a message asking the agent to check cluster pod health.',
             'Confirm that the agent queries Kubernetes through MCP and replies in Discord.',
             'Verify that the session transcript appears in the session inspector web UI.',
           ],
+          checkpoint:
+            'The bot replies in Discord with live cluster pod status, and the completed turn transcript appears in `/agentsview/`.',
         },
         {
           id: 'verify-readonly-isolation',
           title: 'Verify Workspace Isolation and Scratch Clones',
-          lead: 'Confirm that pre-tool hooks and git-sync protect live checkouts and route edits through scratch clones.',
+          lead: 'Confirm that pre-tool hooks and `git-sync` protect live checkouts and route edits through scratch clones.',
           paragraphs: [
-            'Aerial protects live checkouts in /share/aerial and /share/aerial-config with compiled pre-tool hook interceptors and continuous git-sync reconciliation. Pre-tool hooks block direct edits to live checkouts, and git-sync replaces live files from Git.',
-            'The agent runs ./scripts/aerial-pr.sh inside the execution worker pod through its local GitHub proxy. Set AERIAL_REPO_URL_OVERRIDE when initializing a scratch clone for your own GitHub owner.',
+            'Aerial protects live checkouts in `/share/aerial` and `/share/aerial-config` with compiled pre-tool hook interceptors and continuous `git-sync` reconciliation. Pre-tool hooks block direct edits to live checkouts, and `git-sync` replaces live files from Git.',
+            'The agent runs `./scripts/aerial-pr.sh` inside the execution worker pod through its local GitHub proxy. Set `AERIAL_REPO_URL_OVERRIDE` when initializing a scratch clone for your own GitHub owner.',
           ],
           codeSnippets: [
             {
@@ -499,7 +516,7 @@ AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<you
           lead: 'Complete the closed loop by shipping a small configuration change through CI and Flux CD.',
           paragraphs: [
             'Ask the agent in Discord to make a small edit to your private configuration repository. For example, add a channel description or update a persona rule.',
-            'The agent creates a scratch clone, runs ./scripts/verify.sh --staged, and opens a pull request via ./scripts/aerial-pr.sh submit.',
+            'The agent creates a scratch clone, runs `./scripts/verify.sh --staged`, and opens a pull request via `./scripts/aerial-pr.sh submit`.',
           ],
           steps: [
             'Watch GitHub Actions CI and automated code review checks run on the pull request.',
@@ -507,10 +524,12 @@ AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<you
             'Watch GitHub push webhooks trigger Flux CD reconciliation onto the cluster.',
             'Verify that the updated configuration takes effect without restarting pods manually.',
           ],
+          checkpoint:
+            'CI checks pass, the pull request merges automatically, Flux CD reconciles the commit, and the updated setting takes effect live.',
           callout: {
             type: 'tip',
             title: 'Next Step',
-            text: 'Continue to Using & Customizing to author custom SKILL.md runbooks, channel policies, and persistent schedules.',
+            text: 'Continue to Using & Customizing to author custom `SKILL.md` runbooks, channel policies, and persistent schedules.',
           },
         },
       ],
