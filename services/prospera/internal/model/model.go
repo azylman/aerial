@@ -1,12 +1,40 @@
 package model
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
 
-// TranscriptTurn represents a single speaker turn in a call transcript.
+// Non-dialogue transcript turn roles recorded from Gemini Live wire events.
+const (
+	RoleThought    = "thought"
+	RoleToolCall   = "tool_call"
+	RoleToolResult = "tool_result"
+)
+
+// IsInternalRole reports whether role is a non-dialogue wire event role
+// (thought, tool_call, or tool_result) that should be excluded from spoken
+// dialogue views such as live Discord transcripts and post-call summaries.
+func IsInternalRole(role string) bool {
+	switch strings.ToLower(strings.TrimSpace(role)) {
+	case RoleThought, RoleToolCall, RoleToolResult:
+		return true
+	default:
+		return false
+	}
+}
+
+// TranscriptTurn represents a single speaker turn or wire event in a call transcript.
 type TranscriptTurn struct {
-	Role      string    `json:"role"`
-	Text      string    `json:"text"`
-	Timestamp time.Time `json:"timestamp"`
+	Role       string          `json:"role"`
+	Text       string          `json:"text"`
+	Timestamp  time.Time       `json:"timestamp"`
+	Thinking   string          `json:"thinking,omitempty"`
+	ToolCallID string          `json:"tool_call_id,omitempty"`
+	ToolName   string          `json:"tool_name,omitempty"`
+	ToolArgs   json.RawMessage `json:"tool_args,omitempty"`
+	ToolError  string          `json:"tool_error,omitempty"`
 }
 
 // OwnerInstruction captures mid-call guidance from the account owner.

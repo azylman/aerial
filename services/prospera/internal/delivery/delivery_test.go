@@ -1,7 +1,9 @@
 package delivery
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -10,7 +12,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/azylman/aerial/pkg/pubsub"
+	"github.com/azylman/aerial/pkg/transcriptwire"
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
 	"github.com/azylman/aerial/services/prospera/internal/model"
@@ -901,5 +906,206 @@ func TestResolveRESTModel(t *testing.T) {
 				t.Fatalf("resolveRESTModel() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+type recordingBus struct {
+	mu     sync.Mutex
+	calls  []publishedRecord
+	pubErr error
+}
+
+type publishedRecord struct {
+	subject string
+	msgID   string
+	batch   transcriptwire.TranscriptStepBatch
+}
+
+func (b *recordingBus) Publish(_ context.Context, subject, msgID string, data any) error {
+	if b.pubErr != nil {
+		return b.pubErr
+	}
+	batch, ok := data.(transcriptwire.TranscriptStepBatch)
+	if !ok {
+		return errors.New("unexpected payload type")
+	}
+	b.mu.Lock()
+	b.calls = append(b.calls, publishedRecord{subject: subject, msgID: msgID, batch: batch})
+	b.mu.Unlock()
+	return nil
+}
+
+func (*recordingBus) Subscribe(context.Context, string, string, pubsub.Handler) (pubsub.Subscription, error) {
+	return nil, nil
+}
+
+func (*recordingBus) ConsumeQueue(context.Context, string, string, pubsub.Handler) (pubsub.Subscription, error) {
+	return nil, nil
+}
+
+func (*recordingBus) EnsureCoreStreams(context.Context) error { return nil }
+func (*recordingBus) Close() error                            { return nil }
+
+func TestFormatTranscriptTurns_SkipsInternalRoles(t *testing.T) {
+	t.Parallel()
+
+	turns := []model.TranscriptTurn{
+		{Role: "user", Text: "Hello"},
+		{Role: model.RoleThought, Thinking: "Internal reasoning"},
+		{Role: model.RoleToolCall, ToolCallID: "tc-1", ToolName: "consult_memory", ToolArgs: json.RawMessage(`{"query":"hours"}`)},
+		{Role: model.RoleToolResult, ToolCallID: "tc-1", ToolName: "consult_memory", Text: "Open 9-5"},
+		{Role: "assistant", Text: "We are open 9 to 5."},
+		{Role: "system", Text: "Call connected"},
+	}
+
+	got := formatTranscriptTurns(turns)
+	want := "**Caller**: Hello\n**Prospera**: We are open 9 to 5.\n**System**: Call connected"
+	if got != want {
+		t.Fatalf("formatTranscriptTurns() =\n%q\nwant:\n%q", got, want)
+	}
+}
+
+func TestBuildTranscriptSteps(t *testing.T) {
+	t.Parallel()
+
+	ts := time.Date(2026, 12, 2, 18, 0, 0, 0, time.UTC)
+	call := &model.VoiceCall{
+		CallID: "call-steps-1",
+		Transcript: []model.TranscriptTurn{
+			{Role: "user", Text: "Hi", Timestamp: ts},
+			{Role: model.RoleThought, Thinking: "Plan next step", Timestamp: ts},
+			{Role: model.RoleToolCall, ToolCallID: "tc-1", ToolName: "consult_calendar", ToolArgs: json.RawMessage(`{"query":"fri"}`), Timestamp: ts},
+			{Role: model.RoleToolResult, ToolCallID: "tc-1", ToolName: "consult_calendar", Text: "Free at 2pm", Timestamp: ts},
+			{Role: model.RoleToolResult, ToolCallID: "tc-2", ToolName: "consult_memory", ToolError: "timeout", Timestamp: ts},
+			{Role: "assistant", Text: "Friday at 2pm works.", Timestamp: ts},
+			{Role: "system", Text: "Ended", Timestamp: ts},
+		},
+	}
+
+	steps := BuildTranscriptSteps(call)
+	want := []transcriptwire.TranscriptStep{
+		{StepIndex: 1, Source: "USER_EXPLICIT", Type: "USER_INPUT", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Hi"},
+		{StepIndex: 2, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Thinking: "Plan next step"},
+		{StepIndex: 3, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_calendar", ToolCalls: []transcriptwire.TranscriptToolCall{{Name: "consult_calendar", Args: json.RawMessage(`{"query":"fri"}`), ID: "tc-1"}}},
+		{StepIndex: 4, Source: "SYSTEM", Type: "TOOL_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_calendar", Content: "Free at 2pm"},
+		{StepIndex: 5, Source: "SYSTEM", Type: "TOOL_RESPONSE", Status: "ERROR", CreatedAt: ts.Format(time.RFC3339Nano), ToolName: "consult_memory", Content: "timeout"},
+		{StepIndex: 6, Source: "MODEL", Type: "PLANNER_RESPONSE", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Friday at 2pm works."},
+		{StepIndex: 7, Source: "SYSTEM", Type: "SYSTEM", Status: "DONE", CreatedAt: ts.Format(time.RFC3339Nano), Content: "Ended"},
+	}
+
+	gotJSON, err := json.Marshal(steps)
+	if err != nil {
+		t.Fatalf("marshal steps: %v", err)
+	}
+	wantJSON, err := json.Marshal(want)
+	if err != nil {
+		t.Fatalf("marshal want: %v", err)
+	}
+	if !bytes.Equal(gotJSON, wantJSON) {
+		t.Fatalf("BuildTranscriptSteps() =\n%s\nwant:\n%s", gotJSON, wantJSON)
+	}
+	if got := BuildTranscriptSteps(nil); got != nil {
+		t.Fatalf("BuildTranscriptSteps(nil) = %v, want nil", got)
+	}
+}
+
+func TestReporter_PublishCallTranscript(t *testing.T) {
+	t.Parallel()
+
+	ended := time.Date(2026, 12, 2, 18, 5, 0, 0, time.UTC)
+	call := &model.VoiceCall{
+		CallID:          "call-export-1",
+		Direction:       "outbound",
+		DiscordThreadID: "thread-42",
+		Brief:           model.CallBrief{Task: "Confirm reservation"},
+		OwnerInstructions: []model.OwnerInstruction{
+			{Instruction: "Ask for patio seating"},
+		},
+		Transcript: []model.TranscriptTurn{
+			{Role: "user", Text: "Hello", Timestamp: ended},
+			{Role: "assistant", Text: "Hi, confirming our reservation.", Timestamp: ended},
+		},
+		EndedAt: &ended,
+	}
+
+	t.Run("nil bus is no-op", func(t *testing.T) {
+		t.Parallel()
+		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
+		if err := r.PublishCallTranscript(context.Background(), call); err != nil {
+			t.Fatalf("PublishCallTranscript() err = %v, want nil", err)
+		}
+	})
+
+	t.Run("publishes batch with expected metadata and subject", func(t *testing.T) {
+		t.Parallel()
+		bus := &recordingBus{}
+		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
+		if err := r.PublishCallTranscript(context.Background(), call); err != nil {
+			t.Fatalf("PublishCallTranscript() err = %v", err)
+		}
+		if len(bus.calls) != 1 {
+			t.Fatalf("published %d batches, want 1", len(bus.calls))
+		}
+		rec := bus.calls[0]
+		wantSubject := pubsub.SubjectTranscriptsStepsForAgent("aerial", call.CallID)
+		if rec.subject != wantSubject {
+			t.Fatalf("subject = %q, want %q", rec.subject, wantSubject)
+		}
+		if rec.msgID != transcriptwire.MsgID(rec.batch) {
+			t.Fatalf("msgID = %q, want %q", rec.msgID, transcriptwire.MsgID(rec.batch))
+		}
+		if rec.batch.Agent != "aerial" || rec.batch.Stack != "aerial" || rec.batch.Engine != "prospera" || rec.batch.Source != "prospera" {
+			t.Fatalf("unexpected batch identity: %+v", rec.batch)
+		}
+		if rec.batch.SessionID != call.CallID || rec.batch.ThreadID != "thread-42" || !rec.batch.Reset || !rec.batch.Final {
+			t.Fatalf("unexpected batch envelope: %+v", rec.batch)
+		}
+		if !rec.batch.FileMtime.Equal(ended) {
+			t.Fatalf("FileMtime = %v, want %v", rec.batch.FileMtime, ended)
+		}
+		if !strings.Contains(rec.batch.Step0Prompt, "Confirm reservation") || !strings.Contains(rec.batch.Step0Prompt, "Ask for patio seating") {
+			t.Fatalf("Step0Prompt missing brief or owner instruction: %q", rec.batch.Step0Prompt)
+		}
+		if len(rec.batch.Steps) != 2 {
+			t.Fatalf("len(Steps) = %d, want 2", len(rec.batch.Steps))
+		}
+	})
+
+	t.Run("propagates publish error", func(t *testing.T) {
+		t.Parallel()
+		bus := &recordingBus{pubErr: errors.New("nats down")}
+		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
+		r.SetEventBus(bus)
+		if err := r.PublishCallTranscript(context.Background(), call); err == nil {
+			t.Fatal("PublishCallTranscript() err = nil, want error")
+		}
+	})
+}
+
+func TestReporter_PublishCallTranscript_Fallbacks(t *testing.T) {
+	t.Parallel()
+	var nilReporter *Reporter
+	nilReporter.SetEventBus(&recordingBus{})
+
+	updated := time.Date(2026, 12, 2, 19, 0, 0, 0, time.UTC)
+	inboundCall := &model.VoiceCall{
+		CallID:    "call-export-inbound",
+		Direction: "inbound",
+		UpdatedAt: updated,
+		Brief:     model.CallBrief{Mode: "notify", Task: "Answer callback"},
+		Transcript: []model.TranscriptTurn{
+			{Role: model.RoleThought, Text: "Fallback thought text"},
+		},
+	}
+	bus := &recordingBus{}
+	r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
+	if err := r.PublishCallTranscript(context.Background(), inboundCall); err != nil {
+		t.Fatalf("PublishCallTranscript() err = %v", err)
+	}
+	if len(bus.calls) != 1 || !bus.calls[0].batch.FileMtime.Equal(updated) {
+		t.Fatalf("unexpected inbound batch: %+v", bus.calls)
+	}
+	if bus.calls[0].batch.Steps[0].Thinking != "Fallback thought text" {
+		t.Fatalf("Thinking = %q, want fallback text", bus.calls[0].batch.Steps[0].Thinking)
 	}
 }
