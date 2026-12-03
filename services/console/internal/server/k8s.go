@@ -4,11 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sclient"
@@ -250,17 +251,17 @@ func ParseK8sClusterState(deploymentsData, podsData []byte, now time.Time) ([]Se
 		now = time.Now().UTC()
 	}
 	if len(deploymentsData) == 0 {
-		return nil, fmt.Errorf("empty deployments data")
+		return nil, oops.In(errDomain).Errorf("empty deployments data")
 	}
 	var depList k8sDeploymentList
 	if err := json.Unmarshal(deploymentsData, &depList); err != nil {
-		return nil, fmt.Errorf("failed to parse k8s deployments: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to parse k8s deployments")
 	}
 
 	var podList k8sPodList
 	if len(podsData) > 0 {
 		if err := json.Unmarshal(podsData, &podList); err != nil {
-			return nil, fmt.Errorf("failed to parse k8s pods: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to parse k8s pods")
 		}
 	}
 
@@ -307,7 +308,7 @@ func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]b
 	data, err := k8sclient.DoJSON(ctx, k8sHTTPClient, http.MethodGet, targetURL, "", bearerToken, nil, 16<<20)
 	if err != nil {
 		if st, ok := errors.AsType[*k8sclient.APIStatusError](err); ok {
-			return nil, fmt.Errorf("%s returned HTTP %d", desc, st.StatusCode)
+			return nil, oops.In(errDomain).Errorf("%s returned HTTP %d", desc, st.StatusCode)
 		}
 		return nil, err
 	}
@@ -317,7 +318,7 @@ func fetchK8sJSON(ctx context.Context, targetURL, bearerToken, desc string) ([]b
 func fetchK8sClusterState(ctx context.Context, kubeAPIServer string) ([]ServiceStatus, error) {
 	cleanServer := strings.TrimRight(strings.TrimSpace(kubeAPIServer), "/")
 	if cleanServer == "" {
-		return nil, fmt.Errorf("empty kubernetes API server address")
+		return nil, oops.In(errDomain).Errorf("empty kubernetes API server address")
 	}
 
 	reqCtx, cancel := context.WithTimeout(ctx, 3*time.Second)

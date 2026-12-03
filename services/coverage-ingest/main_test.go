@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
 
@@ -51,15 +52,9 @@ func TestMainEntrypoint(t *testing.T) {
 
 			main()
 
-			if exitCode != tc.wantExit {
-				t.Fatalf("exitCode = %d, want %d", exitCode, tc.wantExit)
-			}
-			if len(ranArgs) != 2 || ranArgs[0] != "-config" || ranArgs[1] != "test.yaml" {
-				t.Fatalf("ranArgs = %v, want [-config test.yaml]", ranArgs)
-			}
-			if ranStderr != os.Stderr {
-				t.Fatalf("ranStderr = %v, want os.Stderr", ranStderr)
-			}
+			require.Equal(t, tc.wantExit, exitCode, "exitCode")
+			require.Equal(t, []string{"-config", "test.yaml"}, ranArgs, "ranArgs")
+			require.Same(t, os.Stderr, ranStderr, "ranStderr")
 		})
 	}
 }

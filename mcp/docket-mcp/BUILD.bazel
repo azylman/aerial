@@ -30,5 +30,6 @@ go_test(
     deps = [
         "//mcp/docket-mcp/internal/config",
         "//pkg/hermetictest",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

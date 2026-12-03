@@ -368,7 +368,7 @@ func (s dbScript) open() *PostgresVanadisStore {
 		}
 		return pgconn.NewCommandTag("UPDATE 1"), nil
 	}
-	return &PostgresVanadisStore{db: &mockDB{queryRowFn: queryRow, queryFn: query, execFn: exec}}
+	return NewPostgresVanadisStore(&mockDB{queryRowFn: queryRow, queryFn: query, execFn: exec})
 }
 
 func buildVals(b model.VanadisBuild) []any {
@@ -764,14 +764,5 @@ func TestPreRecordChunkPR(t *testing.T) {
 				assertPreRecordExec(t, calls[0], tc.prNumber, tc.chunkID, tc.repo)
 			}
 		})
-	}
-}
-
-func TestNewPostgresVanadisStore(t *testing.T) {
-	t.Parallel()
-	db := &mockDB{}
-	s := NewPostgresVanadisStore(db)
-	if s == nil || s.db != db {
-		t.Fatalf("NewPostgresVanadisStore() = %+v, want db set", s)
 	}
 }

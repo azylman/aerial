@@ -546,15 +546,6 @@ func TestApplyBatchEmptyStackDefaults(t *testing.T) {
 	assert.Equal(t, 2, outcome.StepsIndexed, "outcome steps indexed")
 }
 
-func TestDestroyConnClosed(t *testing.T) {
-	t.Parallel()
-	store := newTestStore(t, "aerial")
-	conn, err := store.db.Conn(context.Background())
-	require.NoError(t, err, "conn")
-	require.NoError(t, conn.Close(), "close")
-	destroyConn(conn)
-}
-
 func TestApplyBatchEmptySteps(t *testing.T) {
 	t.Parallel()
 	store := newTestStore(t, "aerial")

@@ -1,17 +1,20 @@
 package config
 
 import (
-	"fmt"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 )
+
+// errDomain is the oops domain for errors raised by this package.
+const errDomain = "console.config"
 
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/console.yaml"
@@ -154,46 +157,46 @@ func LoadConfigFile(path string, lookup func(string) string) (ConsoleConfig, err
 
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: path cannot be empty")
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: path cannot be empty")
 	}
 
 	data, err := os.ReadFile(cleanPath)
 	if err != nil {
-		return ConsoleConfig{}, fmt.Errorf("config: failed to read %s: %w", cleanPath, err)
+		return ConsoleConfig{}, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 
 	var ycfg ConsoleYAMLConfig
 	if err := yaml.Unmarshal(data, &ycfg); err != nil {
-		return ConsoleConfig{}, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
+		return ConsoleConfig{}, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
 	}
 
 	port := strings.TrimSpace(ycfg.Port)
 	if port == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: port is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
 	eriURL := strings.TrimSpace(ycfg.EriURL)
 	if eriURL == "" {
 		eriURL = strings.TrimSpace(lookup("ERI_URL"))
 	}
 	if eriURL == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: eri_url is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
 	memoryURL := strings.TrimSpace(ycfg.MemoryURL)
 	if memoryURL == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: memory_url is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: memory_url is required in %s", cleanPath)
 	}
 	haroURL := strings.TrimSpace(ycfg.HaroURL)
 	if haroURL == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: haro_url is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: haro_url is required in %s", cleanPath)
 	}
 	vanadisURL := strings.TrimSpace(ycfg.VanadisURL)
 	if vanadisURL == "" {
-		return ConsoleConfig{}, fmt.Errorf("config: vanadis_url is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: vanadis_url is required in %s", cleanPath)
 	}
 
 	repos := parseConsoleRepos(ycfg.GHRepos)
 	if len(repos) == 0 {
-		return ConsoleConfig{}, fmt.Errorf("config: github_repos is required in %s", cleanPath)
+		return ConsoleConfig{}, oops.In(errDomain).Errorf("config: github_repos is required in %s", cleanPath)
 	}
 
 	ghToken := strings.TrimSpace(lookup("GITHUB_PAT"))
