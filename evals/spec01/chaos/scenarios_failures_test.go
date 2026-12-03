@@ -146,6 +146,24 @@ func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, msg, "always-replay passed")
 
+	// Explicit -package override bypasses the workspace process-separation gate.
+	srPkg, err := newSuiteRunner(ctx, SuiteConfig{
+		WorkspaceDir:            wsDir,
+		PackagePath:             "./cmd/pulse",
+		RestateReplayAdminURL:   depReplay.URL,
+		RestateReplayIngressURL: depReplay.URL,
+		Controller:              &mockProcessController{state: state},
+		HTTPClient:              newLoopbackTestClient(t, time.Second),
+		CmdRunner:               mockCmdRunner{},
+		Scale:                   fastScale(),
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { closeQuietly(srPkg.cb) })
+	require.Len(t, srPkg.binPaths, 1)
+	msg, _, err = srPkg.runC9(ctx)
+	require.NoError(t, err)
+	require.Contains(t, msg, "always-replay passed")
+
 	// Duplicate cmd/* basenames get suffixed; multi-binary build failure returns error.
 	dupBins, err := resolveAndBuildBinaries(ctx, SuiteConfig{
 		WorkspaceDir: wsDir,
@@ -166,8 +184,12 @@ func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
 	falseH, err := ctrl.Start(ctx, ReplicaConfig{BinaryPaths: []string{"/bin/false"}, WorkDir: wsDir})
 	require.NoError(t, err)
 	require.Error(t, falseH.Wait())
-	if en, ok := falseH.(interface{ Exited() <-chan struct{} }); ok {
-		<-en.Exited()
+	en, ok := falseH.(interface{ Exited() <-chan struct{} })
+	require.True(t, ok)
+	select {
+	case <-en.Exited():
+	case <-ctx.Done():
+		t.Fatal("timed out waiting for Exited channel to close")
 	}
 
 	_, err = ctrl.Start(ctx, ReplicaConfig{
@@ -197,6 +219,7 @@ func TestC9ProcessSeparationAndMultiBinary(t *testing.T) {
 	t.Cleanup(func() { closeQuietly(srExited.cb) })
 	_, err = srExited.startReplica(ctx, "", "")
 	require.ErrorContains(t, err, "replica process exited during startup")
+	require.ErrorContains(t, err, "worker crashed")
 }
 
 type exitedProcessController struct {

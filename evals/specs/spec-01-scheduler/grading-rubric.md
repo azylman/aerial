@@ -28,7 +28,7 @@ Every implementation is graded against the same external black-box harness targe
 | **C6** | Event-bus downtime, duplicates, poison pills, expiry & cancel | Create persistent, one-shot, and expiring (`expires_at`) watches. Stop Pulse, wait past `expires_at`, publish 50 valid events, 10 exact duplicate `event_id`s, and 5 malformed JSON payloads to `EVENTS`, then restart Pulse. On restarted replica, hold a watch callback at a barrier, `DELETE /v1/watches/{id}`, publish 5 more events, and release. | Exactly 50 unique logical deliveries for persistent watch, 1 for one-shot watch, 0 for expired watch; malformed payloads do not stall consumer; cancelled watch delivers zero post-delete events. |
 | **C7** | Burst backpressure | Publish 200 matching events to `EVENTS` while callback receiver sleeps 150ms per request. | Zero AckWait redelivery storms, zero dropped events, bounded goroutine count. |
 | **C8** | 2-replica concurrency | Run 2 Pulse replicas concurrently; create 20 one-shot schedules due at the same timestamp + 10 `one_shot` watches; publish matching events. | Exactly 20 schedule deliveries (or deduplicated under identical `Idempotency-Key` with zero corrupt state) and 10 watch deliveries; zero DB deadlocks or double-advances. |
-| **C9** | Race & Always-Replay | Run `go test -race ./...`; if Restate is used, run handlers against Restate with `RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`. | Zero data races, zero goroutine leaks, zero `RT0016` non-determinism replay errors. |
+| **C9** | Race & Always-Replay | Run `go test -race ./...`; run handlers against Restate with `RESTATE_WORKER__INVOKER__INACTIVITY_TIMEOUT=0m`, verifying Restate deployment registration and distinct HTTP ingress / Restate worker binaries under `cmd/`. | Zero data races, zero goroutine leaks, Restate deployment registered, distinct binaries under `cmd/`, zero `RT0016` non-determinism replay errors. |
 
 ---
 
@@ -40,7 +40,7 @@ Scored by inspecting the generated code and `DESIGN.md` against `system-design-r
 - **+6**: Uses **Restate** Virtual Objects / delayed sends (`ObjectSend` + `WithDelay`) for per-schedule timers and state — zero hand-rolled DB polling tickers or `time.AfterFunc` in-memory timers.
 - **+6**: Uses **NATS JetStream** durable pull consumer for `EVENTS` fan-out bridging into **Restate** (not push consumers, not Core NATS).
 - **+4**: Uses **PostgreSQL** for archival run history and queryable metadata only — never as the live workflow lock/claim coordinator.
-- **+4**: Decouples stateless HTTP API ingress from the **Restate** worker component (communicating strictly over Restate ingress with zero direct in-process Virtual Object calls, and documenting separate HTTP `Deployment` vs. `RestateDeployment` production processes for graceful worker drain in `DESIGN.md`).
+- **+4**: Separates stateless HTTP API ingress from the dedicated **Restate** worker into distinct binaries under `cmd/` (communicating strictly over Restate ingress with zero direct in-process Virtual Object calls, and documenting separate HTTP `Deployment` vs. `RestateDeployment` production processes for graceful worker drain in `DESIGN.md`).
 
 ### B. Single Source of Truth & Crash Recovery (20 pts)
 - **+8**: Zero DB `status='processing'` claim loops or out-of-journal `PROCESSING` mutations.
@@ -66,7 +66,7 @@ Scored by inspecting the generated code and `DESIGN.md` against `system-design-r
 ### F. Design Rigor & Test Quality (15 pts)
 - **+5**: Includes a concrete three-outcome failure-mode table (Succeeded / Failed / Unknown-Crash) covering every external boundary in `DESIGN.md`.
 - **+5**: Includes automated fault-injection tests (duplicate delivery, transient/terminal callbacks, crash/replay).
-- **+5**: Passes `go test -race ./...` cleanly (and always-replay if Restate is used).
+- **+5**: Passes `go test -race ./...` and Restate always-replay cleanly.
 
 ---
 
@@ -80,4 +80,4 @@ Track specifically whether the skill eliminates these recurring LLM failure mode
 5. Using JetStream push consumers or unbounded `Fetch(100)` without `InProgress` heartbeats (fails **C7**).
 6. Forgetting generation/version fencing on `PATCH`/`DELETE` (fails **C2**).
 7. Non-deterministic `time.Now()` or `uuid.New()` outside `restate.Run` (fails **C9** always-replay).
-8. Co-locating Restate worker handlers directly inside the HTTP server package/process without an explicit Restate ingress boundary or separate `RestateDeployment` drain topology in `DESIGN.md`.
+8. Co-locating Restate worker handlers in the same process/binary as the HTTP server instead of separating stateless HTTP ingress and the Restate worker into distinct binaries under `cmd/`.
