@@ -39,6 +39,11 @@ var excludedDiscordSkills = map[string]bool{
 	"self-improvement":            true,
 	"vanadis-build-orchestration": true,
 	"incident-triage":             true,
+	"ci-remediation":              true,
+}
+
+var crossEvalExcludedSkills = map[string]bool{
+	"aerial-go": true,
 }
 
 var allowlistedRuleFiles = []string{
@@ -435,6 +440,9 @@ func copyArmSkills(sourceAerial, resolvedSourceAerial, shareDir, mode, skillName
 	for _, entry := range entries {
 		name := entry.Name()
 		if excludedDiscordSkills[name] {
+			continue
+		}
+		if crossEvalExcludedSkills[name] && name != skillName {
 			continue
 		}
 		srcPath := filepath.Join(srcSkillsDir, name)

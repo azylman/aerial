@@ -71,6 +71,9 @@ type ProceduralCandidate struct {
 // BlockedCoreSkills defines immutable core aerial and superpower skill names blocked from dynamic mutation.
 var BlockedCoreSkills = map[string]struct{}{
 	"self-improvement":               {},
+	"vanadis-build-orchestration":    {},
+	"aerial-go":                      {},
+	"ci-remediation":                 {},
 	"incident-triage":                {},
 	"transcript-search":              {},
 	"brainstorming":                  {},
