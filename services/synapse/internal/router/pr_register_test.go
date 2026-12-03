@@ -2,11 +2,13 @@ package router
 
 import (
 	"encoding/json"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 )
@@ -142,15 +144,13 @@ func TestHandlePRRegister(t *testing.T) {
 				headers["Authorization"] = "Bearer " + tc.token
 			}
 			rec := doHTTPRequest(srv.Routes(), http.MethodPost, "/internal/pr/register", strings.NewReader(tc.body), headers)
-			if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), tc.wantRespSub) {
-				t.Fatalf("response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
+			require.Contains(t, rec.Body.String(), tc.wantRespSub, "response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
 			calls := ingress.calls()
-			if len(calls) != tc.wantCalls {
-				t.Fatalf("register calls = %v, want %d", calls, tc.wantCalls)
-			}
-			if tc.wantCalls > 0 && (calls[0] != regPath || !strings.Contains(ingress.callBodies()[0], tc.wantCallSub)) {
-				t.Errorf("register call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], regPath, tc.wantCallSub)
+			require.Len(t, calls, tc.wantCalls)
+			if tc.wantCalls > 0 {
+				assert.Equal(t, regPath, calls[0], "register call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], regPath, tc.wantCallSub)
+				assert.Contains(t, ingress.callBodies()[0], tc.wantCallSub, "register call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], regPath, tc.wantCallSub)
 			}
 		})
 	}
@@ -185,9 +185,7 @@ func TestIsKnownBot(t *testing.T) {
 				srv = newTestRouter(Config{BotID: tc.cfgBotID, Bots: tc.cfgBots}, nil, nil)
 			}
 			got := srv.isKnownBot(tc.botID)
-			if got != tc.want {
-				t.Errorf("isKnownBot(%q) = %v, want %v", tc.botID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "isKnownBot(%q) = %v, want %v", tc.botID, got, tc.want)
 		})
 	}
 }
@@ -207,9 +205,7 @@ func TestRegisterMetadataStrings(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := registerMetadataStrings(tc.raw); !maps.Equal(got, tc.want) {
-				t.Fatalf("registerMetadataStrings() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, registerMetadataStrings(tc.raw))
 		})
 	}
 }
@@ -286,15 +282,13 @@ func TestHandleRetryPRReadiness(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			srv.Routes().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus || !strings.Contains(rec.Body.String(), tc.wantRespSub) {
-				t.Fatalf("response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
+			require.Contains(t, rec.Body.String(), tc.wantRespSub, "response = %d %s, want %d containing %s", rec.Code, rec.Body.String(), tc.wantStatus, tc.wantRespSub)
 			calls := ingress.calls()
-			if len(calls) != tc.wantCalls {
-				t.Fatalf("readiness calls = %v, want %d", calls, tc.wantCalls)
-			}
-			if tc.wantCalls > 0 && (calls[0] != callPath || !strings.Contains(ingress.callBodies()[0], tc.wantCallSub)) {
-				t.Errorf("readiness call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], callPath, tc.wantCallSub)
+			require.Len(t, calls, tc.wantCalls)
+			if tc.wantCalls > 0 {
+				assert.Equal(t, callPath, calls[0], "readiness call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], callPath, tc.wantCallSub)
+				assert.Contains(t, ingress.callBodies()[0], tc.wantCallSub, "readiness call = %s %s, want %s containing %s", calls[0], ingress.callBodies()[0], callPath, tc.wantCallSub)
 			}
 		})
 	}
@@ -318,13 +312,9 @@ func selfRegPayload(t *testing.T, action string, merged bool, branch, body, user
 		"repository": map[string]any{"full_name": "azylman/aerial"},
 		"sender":     map[string]any{"login": user},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var p GitHubPullRequestPayload
-	if err := json.Unmarshal(raw, &p); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, json.Unmarshal(raw, &p))
 	return p
 }
 
@@ -403,9 +393,8 @@ func TestPullRequestSelfRegistration(t *testing.T) {
 			res := &ResolvedGitHubEvent{}
 			populatePullRequestEvent(&p, res)
 			got, ok := r.pullRequestSelfRegistration(res, p)
-			if got != tc.want || ok != tc.wantOK {
-				t.Errorf("pullRequestSelfRegistration() = %+v/%v, want %+v/%v", got, ok, tc.want, tc.wantOK)
-			}
+			assert.Equal(t, tc.want, got, "pullRequestSelfRegistration() = %+v/%v, want %+v/%v", got, ok, tc.want, tc.wantOK)
+			assert.Equal(t, tc.wantOK, ok, "pullRequestSelfRegistration() = %+v/%v, want %+v/%v", got, ok, tc.want, tc.wantOK)
 		})
 	}
 }

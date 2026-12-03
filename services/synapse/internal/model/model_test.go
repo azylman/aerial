@@ -2,6 +2,8 @@ package model
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestPRRegisterRequest_OwningAgent(t *testing.T) {
@@ -32,9 +34,7 @@ func TestPRRegisterRequest_OwningAgent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.req.OwningAgent(); got != tc.want {
-				t.Errorf("PRRegisterRequest.OwningAgent() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.req.OwningAgent(), "PRRegisterRequest.OwningAgent()")
 		})
 	}
 }
@@ -77,12 +77,8 @@ func TestAerialPRMetadata_Methods(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.meta.OK(); got != tc.wantOK {
-				t.Errorf("AerialPRMetadata.OK() = %v, want %v", got, tc.wantOK)
-			}
-			if got := tc.meta.OwningAgent(); got != tc.wantOwner {
-				t.Errorf("AerialPRMetadata.OwningAgent() = %q, want %q", got, tc.wantOwner)
-			}
+			assert.Equal(t, tc.wantOK, tc.meta.OK(), "AerialPRMetadata.OK()")
+			assert.Equal(t, tc.wantOwner, tc.meta.OwningAgent(), "AerialPRMetadata.OwningAgent()")
 		})
 	}
 }

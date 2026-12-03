@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -18,6 +18,8 @@ import (
 	"github.com/azylman/aerial/services/vanadis/internal/metrics"
 	"github.com/azylman/aerial/services/vanadis/internal/restate"
 )
+
+const errDomain = "vanadis.server"
 
 // Client proxies synchronous commands to Restate ingress.
 type Client = restate.Client
@@ -159,7 +161,7 @@ func runServer(ctx context.Context, cfg Config, restateCfg RestateConfig, onRead
 		if cleanupDB != nil {
 			cleanupDB(context.WithoutCancel(ctx))
 		}
-		return fmt.Errorf("listening on port %s: %w", cfg.Port, err)
+		return oops.In(errDomain).Wrapf(err, "listening on port %s", cfg.Port)
 	}
 	httpServer := &http.Server{Handler: server.Routes(), ReadTimeout: 15 * time.Second, WriteTimeout: 35 * time.Second, IdleTimeout: 60 * time.Second}
 	if onReady != nil {

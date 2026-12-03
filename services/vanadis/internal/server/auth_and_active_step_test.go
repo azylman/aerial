@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
 	"github.com/azylman/aerial/services/vanadis/internal/storetest"
@@ -48,12 +50,8 @@ func TestWriteStoreErr(t *testing.T) {
 			t.Parallel()
 			rec := httptest.NewRecorder()
 			writeStoreErr(context.Background(), rec, tc.err)
-			if rec.Code != tc.wantCode {
-				t.Fatalf("code = %d, want %d", rec.Code, tc.wantCode)
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body %q missing %q", rec.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantCode, rec.Code)
+			require.Contains(t, rec.Body.String(), tc.wantSubstr)
 		})
 	}
 }
@@ -61,16 +59,12 @@ func TestWriteStoreErr(t *testing.T) {
 func TestServer_AuthEnabledConfig(t *testing.T) {
 	t.Parallel()
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("tok"), 0o600); err != nil {
-		t.Fatalf("failed to write token: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("tok"), 0o600), "write token")
 	srv := NewVanadisServer(Config{Auth: k8sauth.Config{Enabled: true, TokenPath: tokenFile}}, RestateConfig{}, nil, nil)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/builds", http.NoBody)
 	srv.Routes().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("code = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
+	require.Equal(t, http.StatusUnauthorized, rec.Code)
 }
 
 func TestServer_MissingCallerInContext(t *testing.T) {
@@ -79,19 +73,13 @@ func TestServer_MissingCallerInContext(t *testing.T) {
 	mem := newMemoryVanadisStore()
 	b1 := storetest.Build("b1", "1234567890", "Build 1", "Obj 1", "running")
 	c1 := storetest.Chunk("c1", "b1", 0, "Chunk 1", "Inst 1", "medium", "running")
-	if err := mem.CreateBuild(context.Background(), b1, []VanadisChunk{c1}); err != nil {
-		t.Fatalf("CreateBuild failed: %v", err)
-	}
+	require.NoError(t, mem.CreateBuild(context.Background(), b1, []VanadisChunk{c1}), "CreateBuild")
 
 	srv := NewVanadisServer(Config{}, RestateConfig{}, mem, nil, auth)
 
 	err := srv.authorizeBuildUpdate(context.Background(), "aerial")
-	if err == nil {
-		t.Fatal("expected error, got nil")
-	}
-	if _, ok := errors.AsType[*k8sauth.UnauthorizedError](err); !ok {
-		t.Fatalf("expected UnauthorizedError, got %T: %v", err, err)
-	}
+	var unauthorized *k8sauth.UnauthorizedError
+	require.ErrorAs(t, err, &unauthorized)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /builds/b1", func(w http.ResponseWriter, r *http.Request) { srv.handleBuildRoot(w, r, "b1") })
@@ -139,12 +127,8 @@ func TestServer_MissingCallerInContext(t *testing.T) {
 			req := httptest.NewRequest(tc.method, tc.path, body)
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
-			if rec.Code != tc.wantCode {
-				t.Fatalf("code = %d, want %d (body: %s)", rec.Code, tc.wantCode, rec.Body.String())
-			}
-			if !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Fatalf("body %q missing %q", rec.Body.String(), tc.wantSubstr)
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "body: %s", rec.Body.String())
+			require.Contains(t, rec.Body.String(), tc.wantSubstr)
 		})
 	}
 }

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis/internal/model"
 )
@@ -40,15 +42,12 @@ func TestStoreGetBuild(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			b, chunks, err := seededStore(tc.getErr, nil).GetBuild(context.Background(), tc.id)
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("err = %v, want %v", err, tc.wantErr)
-			}
+			require.ErrorIs(t, err, tc.wantErr)
 			if tc.wantErr != nil {
 				return
 			}
-			if b.ID != tc.id || !reflect.DeepEqual(chunkIDs(chunks), tc.wantChunks) {
-				t.Fatalf("GetBuild(%q) = %q %v, want chunks %v", tc.id, b.ID, chunkIDs(chunks), tc.wantChunks)
-			}
+			require.Equal(t, tc.id, b.ID, "GetBuild(%q) build", tc.id)
+			require.Equal(t, tc.wantChunks, chunkIDs(chunks), "GetBuild(%q) chunks", tc.id)
 		})
 	}
 }
@@ -82,9 +81,8 @@ func TestStoreListBuilds(t *testing.T) {
 				s.Builds[b.ID] = b
 			}
 			entries, err := s.ListBuilds(context.Background(), tc.limit)
-			if !errors.Is(err, tc.wantErr) || len(entries) != tc.wantLen {
-				t.Fatalf("ListBuilds = %d entries, %v; want %d, %v", len(entries), err, tc.wantLen, tc.wantErr)
-			}
+			require.ErrorIs(t, err, tc.wantErr, "ListBuilds")
+			require.Len(t, entries, tc.wantLen, "ListBuilds")
 			if tc.want == nil {
 				return
 			}
@@ -92,9 +90,7 @@ func TestStoreListBuilds(t *testing.T) {
 			for i, e := range entries {
 				got[i] = e.ID
 			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("ListBuilds = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "ListBuilds")
 		})
 	}
 }
@@ -117,11 +113,10 @@ func TestStoreGetChunk(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c, b, err := seededStore(tc.getErr, nil).GetChunk(context.Background(), tc.id)
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("err = %v, want %v", err, tc.wantErr)
-			}
-			if tc.wantErr == nil && (c.ID != tc.id || b.ID != tc.wantBuild) {
-				t.Fatalf("GetChunk(%q) = %q in %q, want build %q", tc.id, c.ID, b.ID, tc.wantBuild)
+			require.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr == nil {
+				require.Equal(t, tc.id, c.ID, "GetChunk(%q) chunk", tc.id)
+				require.Equal(t, tc.wantBuild, b.ID, "GetChunk(%q) build", tc.id)
 			}
 		})
 	}
@@ -150,17 +145,12 @@ func TestStorePreRecordChunkPR(t *testing.T) {
 			s := seededStore(nil, nil)
 			s.PreRecordErr = tc.preErr
 			err := s.PreRecordChunkPR(context.Background(), tc.chunkID, "aerial", tc.prNumber)
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("PreRecordChunkPR err = %v, want %v", err, tc.wantErr)
-			}
+			require.ErrorIs(t, err, tc.wantErr, "PreRecordChunkPR")
 			if tc.wantStatus != "" {
 				c, _, getErr := s.GetChunk(context.Background(), tc.chunkID)
-				if getErr != nil {
-					t.Fatalf("GetChunk err = %v", getErr)
-				}
-				if c.Status != tc.wantStatus || c.PRNumber != tc.wantPR {
-					t.Errorf("chunk = status %q, pr %d; want %q, %d", c.Status, c.PRNumber, tc.wantStatus, tc.wantPR)
-				}
+				require.NoError(t, getErr, "GetChunk")
+				assert.Equal(t, tc.wantStatus, c.Status, "chunk status")
+				assert.Equal(t, tc.wantPR, c.PRNumber, "chunk pr")
 			}
 		})
 	}

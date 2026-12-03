@@ -9,6 +9,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type postedCommitStatus struct {
@@ -51,15 +54,11 @@ func (m *approvalGitHubMock) serve(t *testing.T) string {
 				revs = []GitHubPRReview{}
 			}
 			w.Header().Set("Content-Type", "application/json")
-			if err := json.NewEncoder(w).Encode(revs); err != nil {
-				t.Errorf("encode reviews: %v", err)
-			}
+			assert.NoError(t, json.NewEncoder(w).Encode(revs), "encode reviews")
 
 		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/statuses/"):
 			var body postedCommitStatus
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				t.Errorf("decode status body: %v", err)
-			}
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&body), "decode status body")
 			body.Path = r.URL.Path
 			m.statuses = append(m.statuses, body)
 			code := m.statusCode
@@ -152,26 +151,16 @@ func hundredCommentReviews() []GitHubPRReview {
 func assertPostedApprovalStatuses(t *testing.T, gh *approvalGitHubMock, wantReviewCalls int, wantStates []string, wantDesc, headSHA string) {
 	t.Helper()
 	gotReviewCalls, gotStatuses := gh.snapshot()
-	if gotReviewCalls != wantReviewCalls {
-		t.Errorf("reviewCalls = %d, want %d", gotReviewCalls, wantReviewCalls)
-	}
-	if len(gotStatuses) != len(wantStates) {
-		t.Fatalf("posted statuses = %d, want %d (%+v)", len(gotStatuses), len(wantStates), gotStatuses)
-	}
+	assert.Equal(t, wantReviewCalls, gotReviewCalls)
+	require.Len(t, gotStatuses, len(wantStates))
 	for i, wantState := range wantStates {
 		st := gotStatuses[i]
-		if st.State != wantState {
-			t.Errorf("status[%d].State = %q, want %q", i, st.State, wantState)
+		assert.Equal(t, wantState, st.State, "status[%d].State = %q, want %q", i, st.State, wantState)
+		assert.Equal(t, maintainerApprovalContext, st.Context, "status[%d].Context = %q, want %q", i, st.Context, maintainerApprovalContext)
+		if wantDesc != "" {
+			assert.Equal(t, wantDesc, st.Description, "status[%d].Description = %q, want %q", i, st.Description, wantDesc)
 		}
-		if st.Context != maintainerApprovalContext {
-			t.Errorf("status[%d].Context = %q, want %q", i, st.Context, maintainerApprovalContext)
-		}
-		if wantDesc != "" && st.Description != wantDesc {
-			t.Errorf("status[%d].Description = %q, want %q", i, st.Description, wantDesc)
-		}
-		if wantPath := "/repos/acme/aerial/statuses/" + headSHA; st.Path != wantPath {
-			t.Errorf("status[%d].Path = %q, want %q", i, st.Path, wantPath)
-		}
+		assert.Equal(t, "/repos/acme/aerial/statuses/"+headSHA, st.Path, "status[%d].Path", i)
 	}
 }
 
@@ -220,18 +209,12 @@ func runApprovalPRCases(t *testing.T, headSHA string, tests []approvalPRTestCase
 
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequest, "d-approval", tc.payload)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("ProcessGitHubEvent() error = nil, want non-nil")
-				}
+				require.Error(t, err, "ProcessGitHubEvent() error = nil, want non-nil")
 				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
 				return
 			}
-			if err != nil {
-				t.Fatalf("ProcessGitHubEvent() error = %v", err)
-			}
-			if res.PRNumber != 42 {
-				t.Fatalf("res.PRNumber = %d, want 42", res.PRNumber)
-			}
+			require.NoError(t, err, "ProcessGitHubEvent() error")
+			require.Equal(t, 42, res.PRNumber)
 			assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, tc.wantDesc, headSHA)
 		})
 	}
@@ -496,29 +479,18 @@ func TestProcessGitHubEvent_PullRequestReview(t *testing.T) {
 
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), ghEventPullRequestReview, "d-review", tc.payload)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				assertPostedApprovalStatuses(t, gh, tc.wantReviewCalls, tc.wantStates, "", headSHA)
 				return
 			}
-			if err != nil {
-				t.Fatalf("ProcessGitHubEvent() error = %v", err)
-			}
-			if res.PRNumber != 42 || res.HeadSHA != headSHA {
-				t.Fatalf("res = %+v, want PRNumber=42 HeadSHA=%s", res, headSHA)
-			}
+			require.NoError(t, err, "ProcessGitHubEvent() error")
+			require.Equal(t, 42, res.PRNumber, "res = %+v, want PRNumber=42 HeadSHA=%s", res, headSHA)
+			require.Equal(t, headSHA, res.HeadSHA, "res = %+v, want PRNumber=42 HeadSHA=%s", res, headSHA)
 			gotReviewCalls, gotStatuses := gh.snapshot()
-			if gotReviewCalls != tc.wantReviewCalls {
-				t.Errorf("reviewCalls = %d, want %d", gotReviewCalls, tc.wantReviewCalls)
-			}
-			if len(gotStatuses) != len(tc.wantStates) {
-				t.Fatalf("posted statuses = %d, want %d", len(gotStatuses), len(tc.wantStates))
-			}
+			assert.Equal(t, tc.wantReviewCalls, gotReviewCalls)
+			require.Len(t, gotStatuses, len(tc.wantStates))
 			for i, wantState := range tc.wantStates {
-				if gotStatuses[i].State != wantState {
-					t.Errorf("status[%d].State = %q, want %q", i, gotStatuses[i].State, wantState)
-				}
+				assert.Equal(t, wantState, gotStatuses[i].State, "status[%d].State = %q, want %q", i, gotStatuses[i].State, wantState)
 			}
 		})
 	}

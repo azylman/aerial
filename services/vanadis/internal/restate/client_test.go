@@ -11,6 +11,8 @@ import (
 	"time"
 
 	restatesdk "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis/internal/config"
@@ -40,11 +42,11 @@ func TestMapRestateError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := MapRestateError(tc.statusCode, tc.msg)
-			if tc.wantErrIs != nil && !errors.Is(err, tc.wantErrIs) {
-				t.Errorf("errors.Is(err, %v) = false, err: %v", tc.wantErrIs, err)
+			if tc.wantErrIs != nil {
+				assert.ErrorIs(t, err, tc.wantErrIs)
 			}
-			if tc.wantSubstr != "" && !strings.Contains(err.Error(), tc.wantSubstr) {
-				t.Errorf("err %q does not contain %q", err.Error(), tc.wantSubstr)
+			if tc.wantSubstr != "" {
+				assert.ErrorContains(t, err, tc.wantSubstr)
 			}
 		})
 	}
@@ -124,11 +126,9 @@ func TestCallObject(t *testing.T) {
 				checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if tc.wantDecoded && (out.Status != "success" || out.BuildID != "b100") {
-				t.Errorf("unexpected decoded output: %+v", out)
+			require.NoError(t, err)
+			if tc.wantDecoded {
+				assert.Equal(t, sampleOutput{Status: "success", BuildID: "b100"}, out, "decoded output")
 			}
 		})
 	}
@@ -141,24 +141,18 @@ func TestCallRouter(t *testing.T) {
 
 	c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
 	out, err := CallRouter[sampleInput, sampleOutput](context.Background(), c, "Ok", sampleInput{Foo: "bar"})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if out.Status != "success" || out.BuildID != "b100" {
-		t.Errorf("unexpected decoded output: %+v", out)
-	}
+	require.NoError(t, err)
+	assert.Equal(t, sampleOutput{Status: "success", BuildID: "b100"}, out, "decoded output")
 }
 
 func checkCallErr(t *testing.T, err, wantErrIs error, wantSubstr string) {
 	t.Helper()
-	if err == nil {
-		t.Fatal("expected error, got nil")
+	require.Error(t, err)
+	if wantErrIs != nil {
+		assert.ErrorIs(t, err, wantErrIs)
 	}
-	if wantErrIs != nil && !errors.Is(err, wantErrIs) {
-		t.Errorf("errors.Is(err, %v) = false, err: %v", wantErrIs, err)
-	}
-	if wantSubstr != "" && !strings.Contains(err.Error(), wantSubstr) {
-		t.Errorf("err %q does not contain %q", err.Error(), wantSubstr)
+	if wantSubstr != "" {
+		assert.ErrorContains(t, err, wantSubstr)
 	}
 }
 
@@ -179,9 +173,7 @@ type scriptTransport struct {
 func (d scriptTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if d.checkDeadline {
 		deadline, ok := r.Context().Deadline()
-		if !ok || time.Until(deadline) > 30*time.Second {
-			d.t.Error("upstream request must have at most thirty seconds to respond")
-		}
+		assert.True(d.t, ok && time.Until(deadline) <= 30*time.Second, "upstream request must have at most thirty seconds to respond")
 	}
 	if d.err != nil {
 		return nil, d.err
@@ -291,11 +283,10 @@ func runCallRetryActionCase(t *testing.T, tc retryActionCase) {
 		checkCallErr(t, err, tc.wantErrIs, tc.wantSubstr)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if tc.wantAccept && (!out.Accepted || out.BuildID != "b1") {
-		t.Errorf("unexpected acknowledgement: %+v", out)
+	require.NoError(t, err)
+	if tc.wantAccept {
+		assert.True(t, out.Accepted, "acknowledgement accepted: %+v", out)
+		assert.Equal(t, "b1", out.BuildID, "acknowledgement build id")
 	}
 }
 
@@ -318,9 +309,7 @@ func TestIngressURL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("RESTATE_INGRESS_URL", tc.envURL)
 			got := NewClient(config.RestateConfig{RestateIngressURL: tc.configured}, nil).IngressURL()
-			if got != tc.want {
-				t.Fatalf("IngressURL() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "IngressURL()")
 		})
 	}
 }
@@ -345,12 +334,9 @@ func TestCallObjectKeyed(t *testing.T) {
 			}))
 			defer ts.Close()
 			c := NewClient(config.RestateConfig{RestateIngressURL: ts.URL}, ts.Client())
-			if _, err := CallObjectKeyed[restatesdk.Void, restatesdk.Void](context.Background(), c, "Build", "b", "CompleteChunk", tc.key, restatesdk.Void{}); err != nil {
-				t.Fatal(err)
-			}
-			if got != tc.wantKey {
-				t.Fatalf("Idempotency-Key = %q, want %q", got, tc.wantKey)
-			}
+			_, err := CallObjectKeyed[restatesdk.Void, restatesdk.Void](context.Background(), c, "Build", "b", "CompleteChunk", tc.key, restatesdk.Void{})
+			require.NoError(t, err)
+			require.Equal(t, tc.wantKey, got, "Idempotency-Key")
 		})
 	}
 }

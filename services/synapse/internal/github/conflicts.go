@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
@@ -14,7 +16,7 @@ import (
 func FetchSinglePR(ctx context.Context, client *Client, repo string, prNumber int) (model.GitHubPullRequest, error) {
 	normRepo := strings.TrimSpace(repo)
 	if normRepo == "" || prNumber <= 0 || client == nil {
-		return model.GitHubPullRequest{}, fmt.Errorf("invalid arguments for fetch single pr")
+		return model.GitHubPullRequest{}, oops.In(errDomain).Errorf("invalid arguments for fetch single pr")
 	}
 	var pr model.GitHubPullRequest
 	path := fmt.Sprintf("/repos/%s/pulls/%d", normRepo, prNumber)
@@ -87,10 +89,10 @@ func ResolvePRFromCommitSHA(ctx context.Context, client *Client, repo, sha strin
 func ResolveCommitPR(ctx context.Context, client *Client, repo, sha string) (CommitPR, error) {
 	repo = strings.TrimSpace(repo)
 	if repo == "" || sha == "" || prwire.IsZeroSHA(sha) {
-		return CommitPR{}, fmt.Errorf("invalid repo or sha for pr resolution")
+		return CommitPR{}, oops.In(errDomain).Errorf("invalid repo or sha for pr resolution")
 	}
 	if client == nil {
-		return CommitPR{}, fmt.Errorf("github client required for resolving pr from commit")
+		return CommitPR{}, oops.In(errDomain).Errorf("github client required for resolving pr from commit")
 	}
 	var prs []commitPRItem
 	path := fmt.Sprintf("/repos/%s/commits/%s/pulls", repo, url.PathEscape(sha))
@@ -108,7 +110,7 @@ func ResolveCommitPR(ctx context.Context, client *Client, repo, sha string) (Com
 		}
 	}
 	if len(prs) == 0 {
-		return CommitPR{}, fmt.Errorf("no pull requests associated with commit %s", sha)
+		return CommitPR{}, oops.In(errDomain).With("sha", sha).Errorf("no pull requests associated with commit %s", sha)
 	}
 	selected := prs[0]
 	for _, item := range prs[1:] {

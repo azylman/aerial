@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -17,33 +20,24 @@ const testOwner = "acme"
 
 func checkSendResult(t *testing.T, err error, recs []restateingresstest.Call, wantErr, wantPath string, wantBodySubs []string, wantRequests int, wantIdemPrefix string) {
 	t.Helper()
-	if wantErr == "" && err != nil {
-		t.Fatalf("send() = %v, want nil", err)
+	if wantErr == "" {
+		require.NoError(t, err, "send()")
+	} else {
+		require.ErrorContains(t, err, wantErr, "send()")
 	}
-	if wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)) {
-		t.Fatalf("send() = %v, want error containing %q", err, wantErr)
-	}
-	if len(recs) != wantRequests {
-		t.Fatalf("requests = %d, want %d", len(recs), wantRequests)
-	}
+	require.Len(t, recs, wantRequests, "requests")
 	if wantPath == "" {
 		return
 	}
-	if recs[0].Method != http.MethodPost {
-		t.Errorf("method = %q, want POST", recs[0].Method)
-	}
-	if recs[0].Path != wantPath {
-		t.Errorf("path = %q, want %q", recs[0].Path, wantPath)
-	}
+	assert.Equal(t, http.MethodPost, recs[0].Method, "method")
+	assert.Equal(t, wantPath, recs[0].Path, "path")
 	// Every one-way send carries a key: prefix plus a 16-hex payload digest.
 	// The digest value itself is pinned by TestSendIdempotencyKey.
-	if !strings.HasPrefix(recs[0].IdempotencyKey, wantIdemPrefix) || len(recs[0].IdempotencyKey) != len(wantIdemPrefix)+16 {
-		t.Errorf("idempotencyKey = %q, want prefix %q plus 16 hex digest", recs[0].IdempotencyKey, wantIdemPrefix)
-	}
+	assert.True(t, strings.HasPrefix(recs[0].IdempotencyKey, wantIdemPrefix), "idempotencyKey = %q, want prefix %q plus 16 hex digest", recs[0].IdempotencyKey, wantIdemPrefix)
+	assert.Len(t, recs[0].IdempotencyKey, len(wantIdemPrefix)+16, "idempotencyKey = %q, want prefix %q plus 16 hex digest", recs[0].IdempotencyKey, wantIdemPrefix)
+
 	for _, sub := range wantBodySubs {
-		if !strings.Contains(string(recs[0].Body), sub) {
-			t.Errorf("body %q missing %q", recs[0].Body, sub)
-		}
+		assert.Contains(t, string(recs[0].Body), sub, "body %q missing %q", recs[0].Body, sub)
 	}
 }
 
@@ -171,9 +165,7 @@ func TestSendIdempotencyKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SendIdempotencyKey(tc.identity, tc.handler, []byte(tc.payload)); got != tc.want {
-				t.Errorf("SendIdempotencyKey() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, SendIdempotencyKey(tc.identity, tc.handler, []byte(tc.payload)), "SendIdempotencyKey()")
 		})
 	}
 }
@@ -227,9 +219,7 @@ func TestIsTerminal(t *testing.T) {
 					err = fmt.Errorf("send: %w", err)
 				}
 			}
-			if got := IsTerminal(err); got != tc.want {
-				t.Errorf("IsTerminal(%v) = %v, want %v", err, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsTerminal(err), "IsTerminal")
 		})
 	}
 }
