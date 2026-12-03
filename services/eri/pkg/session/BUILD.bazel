@@ -5,6 +5,7 @@ go_library(
     name = "session",
     srcs = [
         "codex_session.go",
+        "errdomain.go",
         "muse_session.go",
         "session.go",
         "terminal_rescue.go",
@@ -12,7 +13,10 @@ go_library(
     ],
     importpath = "github.com/azylman/aerial/services/eri/pkg/session",
     visibility = ["//visibility:public"],
-    deps = ["//services/eri/pkg/enginefmt"],
+    deps = [
+        "//services/eri/pkg/enginefmt",
+        "@com_github_samber_oops//:go_default_library",
+    ],
 )
 
 go_test(
@@ -26,5 +30,9 @@ go_test(
         "turn_env_test.go",
     ],
     embed = [":session"],
-    deps = ["@org_uber_go_goleak//:go_default_library"],
+    deps = [
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+        "@org_uber_go_goleak//:go_default_library",
+    ],
 )

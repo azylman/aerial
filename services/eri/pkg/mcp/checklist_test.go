@@ -5,10 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/services/eri/pkg/env"
@@ -103,13 +104,9 @@ func TestChecklistMCPHandler_Protocol(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d; body=%s", rec.Code, tc.wantStatus, rec.Body.String())
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "body=%s", rec.Body.String())
 			for _, sub := range tc.wantSubstrings {
-				if !strings.Contains(rec.Body.String(), sub) {
-					t.Errorf("body %q missing %q", rec.Body.String(), sub)
-				}
+				assert.Contains(t, rec.Body.String(), sub)
 			}
 		})
 	}
@@ -236,9 +233,7 @@ func TestChecklistMCPHandler_ToolCall(t *testing.T) {
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
-			}
+			require.Equal(t, http.StatusOK, rec.Code, "body=%s", rec.Body.String())
 			var resp struct {
 				JSONRPC string `json:"jsonrpc"`
 				Result  struct {
@@ -249,21 +244,12 @@ func TestChecklistMCPHandler_ToolCall(t *testing.T) {
 				} `json:"result"`
 				Error any `json:"error"`
 			}
-			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-				t.Fatalf("unmarshal response: %v; body=%s", err, rec.Body.String())
-			}
-			if resp.Error != nil {
-				t.Fatalf("unexpected RPC error: %+v", resp.Error)
-			}
-			if len(resp.Result.Content) != 1 || resp.Result.Content[0].Type != "text" {
-				t.Fatalf("unexpected content: %+v", resp.Result.Content)
-			}
-			if !strings.Contains(resp.Result.Content[0].Text, tc.wantTextSub) {
-				t.Errorf("text = %q, want substring %q", resp.Result.Content[0].Text, tc.wantTextSub)
-			}
-			if !reflect.DeepEqual(recHandler.calls, tc.wantCalls) {
-				t.Errorf("handler calls = %+v, want %+v", recHandler.calls, tc.wantCalls)
-			}
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "unmarshal response; body=%s", rec.Body.String())
+			require.Nil(t, resp.Error, "unexpected RPC error")
+			require.Len(t, resp.Result.Content, 1)
+			require.Equal(t, "text", resp.Result.Content[0].Type)
+			assert.Contains(t, resp.Result.Content[0].Text, tc.wantTextSub)
+			assert.Equal(t, tc.wantCalls, recHandler.calls)
 		})
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestCodexInternal_ErrorLineExtraction(t *testing.T) {
@@ -35,12 +37,8 @@ func TestCodexInternal_ErrorLineExtraction(t *testing.T) {
 	for _, tc := range errorLineTests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, beforeCutoff := extractCodexErrorFromLine(tc.line, time.Time{})
-			if beforeCutoff {
-				t.Fatalf("expected beforeCutoff to be false with zero time cutoff")
-			}
-			if got != tc.wantError {
-				t.Fatalf("extractCodexErrorFromLine = %q, want %q", got, tc.wantError)
-			}
+			require.False(t, beforeCutoff, "expected beforeCutoff to be false with zero time cutoff")
+			require.Equal(t, tc.wantError, got, "extractCodexErrorFromLine")
 		})
 	}
 }
@@ -95,9 +93,7 @@ func TestCodexInternal_ScanLinesForResponse(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := scanCodexLinesForResponse(context.Background(), tc.lines, time.Time{})
-			if got != tc.wantResp {
-				t.Fatalf("scanCodexLinesForResponse = %q, want %q", got, tc.wantResp)
-			}
+			require.Equal(t, tc.wantResp, got, "scanCodexLinesForResponse")
 		})
 	}
 }
@@ -119,9 +115,7 @@ func TestCodexInternal_UserLineClassification(t *testing.T) {
 	}
 	for _, tc := range userLineTests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isNonAmbientCodexUserLine(tc.line); got != tc.want {
-				t.Fatalf("isNonAmbientCodexUserLine(%q) = %v, want %v", tc.line, got, tc.want)
-			}
+			require.Equal(t, tc.want, isNonAmbientCodexUserLine(tc.line))
 		})
 	}
 }
@@ -142,9 +136,7 @@ func TestCodexInternal_StepLineClassification(t *testing.T) {
 	}
 	for _, tc := range stepLineTests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := isCodexStepLine(tc.line); got != tc.want {
-				t.Fatalf("isCodexStepLine(%q) = %v, want %v", tc.line, got, tc.want)
-			}
+			require.Equal(t, tc.want, isCodexStepLine(tc.line))
 		})
 	}
 }
@@ -152,16 +144,12 @@ func TestCodexInternal_StepLineClassification(t *testing.T) {
 func TestCodexInternal_ExtractResponseFromCodexTranscriptFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	emptyPath := filepath.Join(tmpDir, "empty.jsonl")
-	if err := os.WriteFile(emptyPath, nil, 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(emptyPath, nil, 0o644), "WriteFile")
 
 	validPath := filepath.Join(tmpDir, "valid.jsonl")
 	validContent := `{"type":"response_item","timestamp":"2026-11-07T10:00:00Z","payload":{"type":"message","role":"user","text":"hello"}}` + "\n" +
 		`{"type":"response_item","timestamp":"2026-11-07T10:00:02Z","payload":{"type":"message","role":"assistant","text":"hello from assistant"}}` + "\n"
-	if err := os.WriteFile(validPath, []byte(validContent), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(validPath, []byte(validContent), 0o644), "WriteFile")
 
 	tests := []struct {
 		name     string
@@ -175,9 +163,7 @@ func TestCodexInternal_ExtractResponseFromCodexTranscriptFile(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := extractResponseFromCodexTranscriptFile(context.Background(), tc.path, time.Time{})
-			if got != tc.wantResp {
-				t.Fatalf("extractResponseFromCodexTranscriptFile = %q, want %q", got, tc.wantResp)
-			}
+			require.Equal(t, tc.wantResp, got, "extractResponseFromCodexTranscriptFile")
 		})
 	}
 }
@@ -189,17 +175,13 @@ func TestManager_Codex_ExtractLastTurnError(t *testing.T) {
 	mgr := New(homeDir, dataDir)
 
 	sessDir := filepath.Join(dataDir, "codex", "sessions")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
 	sessPath := filepath.Join(sessDir, "rollout-codex-err.jsonl")
 	content := strings.Join([]string{
 		`{"type":"response_item","timestamp":"2026-11-07T10:00:00Z","payload":{"type":"message","role":"user","text":"run command"}}`,
 		`{"type":"event_msg","timestamp":"2026-11-07T10:00:05Z","payload":{"type":"error","text":"tool execution failed"}}`,
 	}, "\n") + "\n"
-	if err := os.WriteFile(sessPath, []byte(content), 0o644); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(sessPath, []byte(content), 0o644), "WriteFile")
 
 	tests := []struct {
 		name      string
@@ -213,12 +195,8 @@ func TestManager_Codex_ExtractLastTurnError(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := mgr.ExtractLastTurnError(context.Background(), tc.sessionID, time.Time{})
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got != tc.wantError {
-				t.Fatalf("ExtractLastTurnError = %q, want %q", got, tc.wantError)
-			}
+			require.NoError(t, err, "unexpected error")
+			require.Equal(t, tc.wantError, got, "ExtractLastTurnError")
 		})
 	}
 }
