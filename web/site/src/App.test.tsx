@@ -220,7 +220,7 @@ describe('App component', () => {
     expect(screen.getByTestId('landing-view')).toBeTruthy();
   });
 
-  it('skip-to-content link focuses #main-content without changing the active docs route or hash', () => {
+  it('skip-to-content link focuses #main-content without changing the active docs route or hash', async () => {
     const scrollSpy = vi.fn();
     const originalScrollIntoView = Element.prototype.scrollIntoView;
     Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
@@ -238,7 +238,10 @@ describe('App component', () => {
       const main = document.getElementById('main-content');
       expect(main).toBeTruthy();
 
-      fireEvent.click(skipLink);
+      expect(fireEvent.click(skipLink)).toBe(false);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
 
       expect(window.location.hash).toBe('#/docs/architecture/tiered-review');
       expect(screen.getByTestId('handbook-view')).toBeTruthy();
