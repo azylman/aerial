@@ -6,6 +6,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // covenDarkBaseConfig is a complete, valid coven config; rows append keys or swap values on it.
@@ -73,9 +76,7 @@ func covenLoadConfig(t *testing.T, yaml, path, dbArg string, env map[string]stri
 	t.Helper()
 	if yaml != "" {
 		path = filepath.Join(t.TempDir(), "coven.yaml")
-		if err := os.WriteFile(path, []byte(yaml), 0o644); err != nil {
-			t.Fatalf("write config: %v", err)
-		}
+		require.NoError(t, os.WriteFile(path, []byte(yaml), 0o644), "write config")
 	} else if path != "" {
 		path = filepath.Join(t.TempDir(), path)
 	}
@@ -90,13 +91,8 @@ func covenAssertFields(t *testing.T, cfg *Config, want map[string]string) {
 	t.Helper()
 	got := covenConfigFields(cfg)
 	for field, wantVal := range want {
-		gotVal, ok := got[field]
-		if !ok {
-			t.Fatalf("unknown want field %q", field)
-		}
-		if gotVal != wantVal {
-			t.Errorf("%s = %q, want %q", field, gotVal, wantVal)
-		}
+		require.Contains(t, got, field, "unknown want field %q", field)
+		assert.Equal(t, wantVal, got[field], field)
 	}
 }
 
@@ -419,14 +415,10 @@ func TestLoadConfigFile(t *testing.T) {
 			t.Parallel()
 			cfg, err := covenLoadConfig(t, tc.yaml, tc.path, tc.dbArg, tc.env)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("error = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error = %v", err)
-			}
+			require.NoError(t, err)
 			covenAssertFields(t, cfg, tc.want)
 		})
 	}
@@ -434,15 +426,9 @@ func TestLoadConfigFile(t *testing.T) {
 
 func TestNilConfigDarkDefaults(t *testing.T) {
 	var cfg *Config
-	if got := cfg.EffectiveStack(); got != DefaultStack {
-		t.Errorf("nil EffectiveStack() = %q, want %q", got, DefaultStack)
-	}
-	if got := cfg.ExtractTimeout(); got != DefaultExtractTimeout {
-		t.Errorf("nil ExtractTimeout() = %v, want %v", got, DefaultExtractTimeout)
-	}
-	if got := cfg.ExtractBatchLimit(); got != DefaultExtractMaxSteps {
-		t.Errorf("nil ExtractBatchLimit() = %d, want %d", got, DefaultExtractMaxSteps)
-	}
+	assert.Equal(t, DefaultStack, cfg.EffectiveStack(), "nil EffectiveStack()")
+	assert.Equal(t, DefaultExtractTimeout, cfg.ExtractTimeout(), "nil ExtractTimeout()")
+	assert.Equal(t, DefaultExtractMaxSteps, cfg.ExtractBatchLimit(), "nil ExtractBatchLimit()")
 }
 
 func TestNormalizeStack(t *testing.T) {
@@ -458,9 +444,7 @@ func TestNormalizeStack(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := NormalizeStack(tc.stack); got != tc.want {
-				t.Errorf("NormalizeStack(%q) = %q, want %q", tc.stack, got, tc.want)
-			}
+			assert.Equal(t, tc.want, NormalizeStack(tc.stack), "NormalizeStack(%q)", tc.stack)
 		})
 	}
 }
@@ -477,9 +461,7 @@ func TestResolveConfigPath(t *testing.T) {
 	}()
 	tmpDir := t.TempDir()
 	existingLocal := filepath.Join(tmpDir, "local.yaml")
-	if err := os.WriteFile(existingLocal, []byte("port: '4015'\n"), 0o644); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(existingLocal, []byte("port: '4015'\n"), 0o644), "write file")
 	missingLocal := filepath.Join(tmpDir, "nonexistent.yaml")
 
 	tests := []struct {
@@ -526,10 +508,7 @@ func TestResolveConfigPath(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			localConfigPath = tc.localPath
 			t.Setenv("CONFIG_PATH", tc.envPath)
-			got := ResolveConfigPath(tc.fallback)
-			if got != tc.want {
-				t.Errorf("ResolveConfigPath() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ResolveConfigPath(tc.fallback), "ResolveConfigPath()")
 		})
 	}
 }
@@ -548,9 +527,7 @@ func TestScopedThreadKey(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ScopedThreadKey(tc.stack, tc.threadID); got != tc.want {
-				t.Errorf("ScopedThreadKey(%q, %q) = %q, want %q", tc.stack, tc.threadID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ScopedThreadKey(tc.stack, tc.threadID), "ScopedThreadKey(%q, %q)", tc.stack, tc.threadID)
 		})
 	}
 }
@@ -572,9 +549,7 @@ func TestParseScopedThreadKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotAgent, gotThread := ParseScopedThreadKey(tc.key)
-			if gotAgent != tc.wantAgent || gotThread != tc.wantThread {
-				t.Fatalf("ParseScopedThreadKey(%q) = (%q, %q), want (%q, %q)", tc.key, gotAgent, gotThread, tc.wantAgent, tc.wantThread)
-			}
+			require.Equal(t, []string{tc.wantAgent, tc.wantThread}, []string{gotAgent, gotThread}, "ParseScopedThreadKey(%q)", tc.key)
 		})
 	}
 }
