@@ -15,6 +15,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -48,12 +50,14 @@ func assertRows(t *testing.T, store db.Store, want map[string]rowWant) {
 	t.Helper()
 	for id, w := range want {
 		m, err := store.GetMessage(context.Background(), id)
-		if err != nil || m == nil {
-			t.Fatalf("GetMessage(%s) = %v, %v", id, m, err)
-		}
-		if m.Status != w.status || m.ErrorMessage != w.errText || m.RetryCount != w.retry || m.RestartCount != w.restart || (w.turnID != "" && m.TurnID != w.turnID) {
-			t.Errorf("row %s = {%s %q retry=%d restart=%d turn_id=%q}, want {%s %q retry=%d restart=%d turn_id=%q}",
-				id, m.Status, m.ErrorMessage, m.RetryCount, m.RestartCount, m.TurnID, w.status, w.errText, w.retry, w.restart, w.turnID)
+		require.NoError(t, err, "GetMessage(%s) = %v", id, m)
+		require.NotNil(t, m, "GetMessage(%s) = %v, %v", id, m, err)
+		assert.Equal(t, w.status, m.Status, "row %s status", id)
+		assert.Equal(t, w.errText, m.ErrorMessage, "row %s error", id)
+		assert.Equal(t, w.retry, m.RetryCount, "row %s retry", id)
+		assert.Equal(t, w.restart, m.RestartCount, "row %s restart", id)
+		if w.turnID != "" {
+			assert.Equal(t, w.turnID, m.TurnID, "row %s turn_id", id)
 		}
 	}
 }
@@ -86,9 +90,7 @@ func openStepDB(t *testing.T, fx stepFixture) stepDB {
 	seedDispatchRows(t, store, fx.disps)
 	execSQL(t, sqlDB, fx.sabotageSQL)
 	if fx.closeDB {
-		if err := sqlDB.Close(); err != nil {
-			t.Fatalf("close test database: %v", err)
-		}
+		require.NoError(t, sqlDB.Close(), "close test database")
 	}
 	return stepDB{store: store, raw: sqlDB}
 }
@@ -138,8 +140,8 @@ func renameColumnSQL(table string) string {
 func dispatchStatus(t *testing.T, sqlDB *sql.DB, id string) string {
 	t.Helper()
 	var status string
-	if err := sqlDB.QueryRowContext(context.Background(), "SELECT status FROM dispatches WHERE id = $1", id).Scan(&status); err != nil && !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("read dispatch %s status: %v", id, err)
+	if err := sqlDB.QueryRowContext(context.Background(), "SELECT status FROM dispatches WHERE id = $1", id).Scan(&status); !errors.Is(err, sql.ErrNoRows) {
+		require.NoError(t, err, "read dispatch %s status", id)
 	}
 	return status
 }
@@ -147,11 +149,9 @@ func dispatchStatus(t *testing.T, sqlDB *sql.DB, id string) string {
 // assertStepErr checks a step's error presence and terminal tagging.
 func assertStepErr(t *testing.T, err error, wantErr, wantTerminal bool) {
 	t.Helper()
-	if (err != nil) != wantErr {
-		t.Fatalf("err = %v, wantErr %v", err, wantErr)
-	}
-	if err != nil && restate.IsTerminalError(err) != wantTerminal {
-		t.Errorf("terminal = %v, want %v (err %v)", restate.IsTerminalError(err), wantTerminal, err)
+	require.Equal(t, wantErr, (err != nil), "err = %v, wantErr %v", err, wantErr)
+	if err != nil {
+		assert.Equal(t, wantTerminal, restate.IsTerminalError(err), "terminal = %v, want %v (err %v)", restate.IsTerminalError(err), wantTerminal, err)
 	}
 }
 
@@ -211,9 +211,8 @@ func TestRecordBurstStarted(t *testing.T) {
 			}
 			got, err := pool.RecordBurstStarted(context.Background(), "thread-steps", tc.ids, turnIDs...)
 			assertStepErr(t, err, tc.wantErr, tc.wantTerminal)
-			if strings.Join(got.IDs, ",") != strings.Join(tc.wantIDs, ",") || got.BaseRetry != tc.wantBaseRetry {
-				t.Errorf("got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBaseRetry)
-			}
+			assert.Equal(t, strings.Join(tc.wantIDs, ","), strings.Join(got.IDs, ","), "got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBaseRetry)
+			assert.Equal(t, tc.wantBaseRetry, got.BaseRetry, "got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBaseRetry)
 			assertRows(t, store, tc.wantRows)
 		})
 	}
@@ -260,13 +259,10 @@ func TestRecordDispatchStarted(t *testing.T) {
 			}
 			got, err := pool.RecordDispatchStarted(context.Background(), "sess-1", id)
 			assertStepErr(t, err, tc.wantErr, tc.wantTerm)
-			if strings.Join(got.IDs, ",") != strings.Join(tc.wantIDs, ",") || got.BaseRetry != tc.wantBase {
-				t.Errorf("got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBase)
-			}
+			assert.Equal(t, strings.Join(tc.wantIDs, ","), strings.Join(got.IDs, ","), "got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBase)
+			assert.Equal(t, tc.wantBase, got.BaseRetry, "got %+v, want ids=%v base=%d", got, tc.wantIDs, tc.wantBase)
 			if tc.seed {
-				if got := dispatchStatus(t, sqlDB, "d1"); got != tc.wantStatus {
-					t.Errorf("dispatch status = %q, want %s", got, tc.wantStatus)
-				}
+				assert.Equal(t, tc.wantStatus, dispatchStatus(t, sqlDB, "d1"))
 			}
 		})
 	}
@@ -278,19 +274,13 @@ func TestRecordDispatchStarted_TurnID(t *testing.T) {
 	sdb := openStepDB(t, fx)
 	pool := NewWorkerPool(WorkerPoolConfig{Store: sdb.store})
 	got, err := pool.RecordDispatchStarted(context.Background(), "sess-1", "d1", "turn-disp-test")
-	if err != nil {
-		t.Fatalf("RecordDispatchStarted: %v", err)
-	}
-	if len(got.IDs) != 1 || got.IDs[0] != "d1" {
-		t.Fatalf("got ids = %v, want [d1]", got.IDs)
-	}
+	require.NoError(t, err, "RecordDispatchStarted")
+	require.Len(t, got.IDs, 1)
+	require.Equal(t, "d1", got.IDs[0], "got ids = %v, want [d1]", got.IDs)
 	d, err := sdb.store.GetDispatch(context.Background(), "d1")
-	if err != nil || d == nil {
-		t.Fatalf("GetDispatch: %v", err)
-	}
-	if d.TurnID != "turn-disp-test" {
-		t.Errorf("dispatch turn_id = %q, want turn-disp-test", d.TurnID)
-	}
+	require.NoError(t, err, "GetDispatch")
+	require.NotNil(t, d, "GetDispatch: %v", err)
+	assert.Equal(t, "turn-disp-test", d.TurnID)
 }
 
 type prepWant struct {
@@ -301,28 +291,21 @@ type prepWant struct {
 
 func assertPrep(t *testing.T, got TurnPrep, want prepWant) {
 	t.Helper()
-	if got.Decision != want.decision || got.DelayMs != want.delayMs || got.InjectedContext != want.injected {
-		t.Errorf("prep = %+v, want decision=%s delay=%d injected=%q", got, want.decision, want.delayMs, want.injected)
-	}
-	if !strings.Contains(got.Prompt, want.promptSub) {
-		t.Errorf("prompt %q missing %q", got.Prompt, want.promptSub)
-	}
-	if len(got.HookMetadata) != len(want.metadata) {
-		t.Errorf("metadata = %v, want %v", got.HookMetadata, want.metadata)
-	}
+	assert.Equal(t, got.Decision, want.decision, "prep = %+v, want decision=%s delay=%d injected=%q", got, want.decision, want.delayMs, want.injected)
+	assert.Equal(t, got.DelayMs, want.delayMs, "prep = %+v, want decision=%s delay=%d injected=%q", got, want.decision, want.delayMs, want.injected)
+	assert.Equal(t, got.InjectedContext, want.injected, "prep = %+v, want decision=%s delay=%d injected=%q", got, want.decision, want.delayMs, want.injected)
+	assert.Contains(t, got.Prompt, want.promptSub)
+	assert.Len(t, got.HookMetadata, len(want.metadata), "metadata = %v, want %v", got.HookMetadata, want.metadata)
 	for k, v := range want.metadata {
-		if got.HookMetadata[k] != v {
-			t.Errorf("metadata[%s] = %q, want %q", k, got.HookMetadata[k], v)
-		}
+		assert.Equal(t, v, got.HookMetadata[k], "metadata[%s] = %q, want %q", k, got.HookMetadata[k], v)
 	}
 	b, err := json.Marshal(got)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var back TurnPrep
-	if err := json.Unmarshal(b, &back); err != nil || back.Prompt != got.Prompt || back.Decision != got.Decision || len(back.HookMetadata) != len(got.HookMetadata) {
-		t.Errorf("TurnPrep did not round-trip: %+v err=%v", back, err)
-	}
+	assert.NoError(t, json.Unmarshal(b, &back), "TurnPrep did not round-trip")
+	assert.Equal(t, got.Prompt, back.Prompt, "TurnPrep did not round-trip: %+v", back)
+	assert.Equal(t, got.Decision, back.Decision, "TurnPrep did not round-trip: %+v", back)
+	assert.Len(t, back.HookMetadata, len(got.HookMetadata), "TurnPrep did not round-trip: %+v", back)
 }
 
 func TestPrepareBurstTurn_GuardsAndFaults(t *testing.T) {
@@ -558,13 +541,10 @@ func TestPrepareDispatchTurn(t *testing.T) {
 			got, err := pool.PrepareDispatchTurn(context.Background(), "sess-1", "turn-1", "d1")
 			assertStepErr(t, err, tc.wantErr, tc.wantTerminal)
 			if tc.wantStatus != "" {
-				if status := dispatchStatus(t, sqlDB, "d1"); status != tc.wantStatus {
-					t.Errorf("dispatch status = %q, want %s", status, tc.wantStatus)
-				}
+				assert.Equal(t, tc.wantStatus, dispatchStatus(t, sqlDB, "d1"))
 			}
-			if got.Decision != tc.wantDecision || !strings.Contains(got.Prompt, tc.wantPromptSub) {
-				t.Errorf("prep = %+v, want decision=%s prompt containing %q", got, tc.wantDecision, tc.wantPromptSub)
-			}
+			assert.Equal(t, tc.wantDecision, got.Decision, "prep = %+v, want decision=%s prompt containing %q", got, tc.wantDecision, tc.wantPromptSub)
+			assert.Contains(t, got.Prompt, tc.wantPromptSub, "prep = %+v, want decision=%s prompt containing %q", got, tc.wantDecision, tc.wantPromptSub)
 		})
 	}
 }
@@ -687,12 +667,8 @@ func TestRecordBurstOutcome(t *testing.T) {
 			for range tc.runs {
 				err = pool.RecordBurstOutcome(context.Background(), ids, tc.summary)
 			}
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("RecordBurstOutcome err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if got := rec.all(); strings.Join(got, "|") != strings.Join(tc.wantNotices, "|") {
-				t.Errorf("notices = %q, want %q", got, tc.wantNotices)
-			}
+			require.Equal(t, tc.wantErr, (err != nil), "RecordBurstOutcome err = %v, wantErr %v", err, tc.wantErr)
+			assert.Equal(t, strings.Join(tc.wantNotices, "|"), strings.Join(rec.all(), "|"), "notices")
 			assertRows(t, store, tc.wantRows)
 		})
 	}
@@ -724,18 +700,15 @@ func TestRecordDispatchOutcome(t *testing.T) {
 			t.Parallel()
 			pool, store := stepPool(t, stepFixture{disps: []db.Dispatch{{ID: "d1", Source: "test", Prompt: "p", Status: tc.status}}, sabotageSQL: tc.sabotageSQL, closeDB: tc.closeDB}, WorkerPoolConfig{})
 			err := pool.RecordDispatchOutcome(context.Background(), []string{"d1"}, tc.summary)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, (err != nil), "err = %v, wantErr %v", err, tc.wantErr)
 			if tc.closeDB {
 				return
 			}
 			d, err := store.GetDispatch(context.Background(), "d1")
-			if err != nil {
-				t.Fatalf("GetDispatch: %v", err)
-			}
-			if d == nil || d.Status != tc.wantStatus || d.ErrorMessage != tc.wantErrMsg {
-				t.Errorf("dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
+			require.NoError(t, err, "GetDispatch")
+			if assert.NotNil(t, d, "dispatch") {
+				assert.Equal(t, tc.wantStatus, d.Status, "dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
+				assert.Equal(t, tc.wantErrMsg, d.ErrorMessage, "dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
 			}
 		})
 	}
@@ -785,17 +758,15 @@ func TestRunBurstPostTurnHook(t *testing.T) {
 			assertStepErr(t, err, tc.wantErr, false)
 			mu.Lock()
 			defer mu.Unlock()
-			if (captured != nil) != tc.wantCalled {
-				t.Fatalf("hook called = %v, want %v", captured != nil, tc.wantCalled)
-			}
+			require.Equal(t, tc.wantCalled, (captured != nil), "hook called = %v, want %v", captured != nil, tc.wantCalled)
 			if captured == nil {
 				return
 			}
-			if captured.Status != tc.wantStatus || captured.ResponseText != tc.wantResponse || captured.Error != tc.wantError {
-				t.Errorf("post_turn = %+v, want status=%s response=%q error=%q", captured, tc.wantStatus, tc.wantResponse, tc.wantError)
-			}
-			if _, ok := captured.Metadata[tc.wantMetaKey]; tc.wantMetaKey != "" && !ok {
-				t.Errorf("metadata %v missing %s", captured.Metadata, tc.wantMetaKey)
+			assert.Equal(t, tc.wantStatus, captured.Status, "post_turn = %+v, want status=%s response=%q error=%q", captured, tc.wantStatus, tc.wantResponse, tc.wantError)
+			assert.Equal(t, tc.wantResponse, captured.ResponseText, "post_turn = %+v, want status=%s response=%q error=%q", captured, tc.wantStatus, tc.wantResponse, tc.wantError)
+			assert.Equal(t, tc.wantError, captured.Error, "post_turn = %+v, want status=%s response=%q error=%q", captured, tc.wantStatus, tc.wantResponse, tc.wantError)
+			if tc.wantMetaKey != "" {
+				assert.Contains(t, captured.Metadata, tc.wantMetaKey)
 			}
 		})
 	}
@@ -853,9 +824,7 @@ func TestPublishDispatchOutcome(t *testing.T) {
 			assertStepErr(t, err, tc.wantErr, false)
 			bus.mu.Lock()
 			defer bus.mu.Unlock()
-			if strings.Join(bus.publishes, ",") != strings.Join(tc.wantSubjects, ",") {
-				t.Errorf("published %v, want %v", bus.publishes, tc.wantSubjects)
-			}
+			assert.Equal(t, strings.Join(tc.wantSubjects, ","), strings.Join(bus.publishes, ","), "published %v, want %v", bus.publishes, tc.wantSubjects)
 		})
 	}
 }
@@ -874,13 +843,9 @@ func TestStringifyHookMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := stringifyHookMetadata(tc.in)
-			if len(got) != len(tc.want) {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
+			require.Len(t, got, len(tc.want), "got %v, want %v", got, tc.want)
 			for k, v := range tc.want {
-				if got[k] != v {
-					t.Errorf("[%s] = %q, want %q", k, got[k], v)
-				}
+				assert.Equal(t, v, got[k], "[%s] = %q, want %q", k, got[k], v)
 			}
 		})
 	}
@@ -916,12 +881,8 @@ func TestStopBurstTurn(t *testing.T) {
 				err = pool.StopBurstTurn(context.Background(), "turn-s", []string{"a", "b", "c"})
 			}
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
-			if got := pool.Turns().Tombstoned("turn-s"); got != tc.wantStop {
-				t.Errorf("tombstoned = %v, want %v", got, tc.wantStop)
-			}
-			if got := rec.all(); len(got) != 0 {
-				t.Errorf("notices = %q, want none", got)
-			}
+			assert.Equal(t, tc.wantStop, pool.Turns().Tombstoned("turn-s"))
+			assert.Empty(t, rec.all())
 			assertRows(t, store, tc.wantRows)
 		})
 	}
@@ -961,11 +922,9 @@ func TestFailBurstTurn(t *testing.T) {
 				err = pool.FailBurstTurn(context.Background(), "turn-f", ids, "integrity violation")
 			}
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
-			if got := rec.all(); strings.Join(got, "|") != strings.Join(tc.wantNotices, "|") {
-				t.Errorf("notices = %q, want %q", got, tc.wantNotices)
-			}
-			if !tc.noStore && !pool.Turns().Tombstoned("turn-f") {
-				t.Error("turn not tombstoned")
+			assert.Equal(t, strings.Join(tc.wantNotices, "|"), strings.Join(rec.all(), "|"), "notices")
+			if !tc.noStore {
+				assert.True(t, pool.Turns().Tombstoned("turn-f"), "turn not tombstoned")
 			}
 			assertRows(t, store, tc.wantRows)
 		})
@@ -996,11 +955,10 @@ func TestStopDispatchTurn(t *testing.T) {
 				return
 			}
 			d, err := store.GetDispatch(context.Background(), "d1")
-			if err != nil {
-				t.Fatalf("GetDispatch: %v", err)
-			}
-			if d == nil || d.Status != tc.wantStatus || d.ErrorMessage != tc.wantErrMsg {
-				t.Errorf("dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
+			require.NoError(t, err, "GetDispatch")
+			if assert.NotNil(t, d, "dispatch") {
+				assert.Equal(t, tc.wantStatus, d.Status, "dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
+				assert.Equal(t, tc.wantErrMsg, d.ErrorMessage, "dispatch = %+v, want status=%s err=%q", d, tc.wantStatus, tc.wantErrMsg)
 			}
 		})
 	}
@@ -1035,18 +993,14 @@ func TestFailDispatchTurn(t *testing.T) {
 			assertStepErr(t, err, tc.wantErr, tc.noStore)
 			if !tc.noStore {
 				d, err := store.GetDispatch(context.Background(), "d1")
-				if err != nil {
-					t.Fatalf("GetDispatch: %v", err)
-				}
-				if d == nil || d.Status != tc.wantStatus {
-					t.Errorf("dispatch = %+v, want status=%s", d, tc.wantStatus)
+				require.NoError(t, err, "GetDispatch")
+				if assert.NotNil(t, d, "dispatch") {
+					assert.Equal(t, tc.wantStatus, d.Status, "dispatch = %+v, want status=%s", d, tc.wantStatus)
 				}
 			}
 			bus.mu.Lock()
 			defer bus.mu.Unlock()
-			if strings.Join(bus.publishes, ",") != strings.Join(tc.wantSubjects, ",") {
-				t.Errorf("published %v, want %v", bus.publishes, tc.wantSubjects)
-			}
+			assert.Equal(t, strings.Join(tc.wantSubjects, ","), strings.Join(bus.publishes, ","), "published %v, want %v", bus.publishes, tc.wantSubjects)
 		})
 	}
 }
@@ -1194,18 +1148,13 @@ func TestTurnRunner_QuotaPause_PreservesEffort(t *testing.T) {
 
 			threadID := "thread-runner-quota-" + tc.name
 			msg := db.Message{ID: "msg-runner-quota-" + tc.name, ThreadID: threadID, Content: "run task", Effort: tc.effort, Status: db.StatusPending, CreatedAt: time.Now()}
-			if err := store.InsertMessage(context.Background(), msg); err != nil {
-				t.Fatalf("InsertMessage: %v", err)
-			}
+			require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage")
 
 			lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
-			if lt.outcome != OutcomeFailed {
-				t.Fatalf("turn outcome = %s (err = %v), want failed", lt.outcome, lt.err)
-			}
+			require.Equal(t, OutcomeFailed, lt.outcome, "turn outcome = %s (err = %v), want failed", lt.outcome, lt.err)
 			schedules := getOneShots(threadID)
-			if len(schedules) != 1 || schedules[0].Effort != tc.expectedEffort {
-				t.Fatalf("expected 1 schedule with effort %q, got %v", tc.expectedEffort, schedules)
-			}
+			require.Len(t, schedules, 1, "expected 1 schedule with effort %q, got %v", tc.expectedEffort, schedules)
+			require.Equal(t, tc.expectedEffort, schedules[0].Effort, "expected 1 schedule with effort %q, got %v", tc.expectedEffort, schedules)
 		})
 	}
 }
@@ -1255,13 +1204,10 @@ func runTraceTurn(t *testing.T, pool *WorkerPool, store db.Store, tc turnTraceCa
 			TargetID:    "default",
 			Traceparent: tc.traceparent,
 		}
-		if _, err := store.InsertDispatch(context.Background(), d); err != nil {
-			t.Fatalf("InsertDispatch: %v", err)
-		}
+		_, err := store.InsertDispatch(context.Background(), d)
+		require.NoError(t, err, "InsertDispatch")
 		lt := runLiveDispatch(context.Background(), pool, convID, "turn-disp-1", d.ID)
-		if lt.outcome != OutcomeCompleted {
-			t.Fatalf("dispatch turn outcome = %s (err = %v), want completed", lt.outcome, lt.err)
-		}
+		require.Equal(t, OutcomeCompleted, lt.outcome, "dispatch turn outcome = %s (err = %v), want completed", lt.outcome, lt.err)
 		return
 	}
 	msg := db.Message{
@@ -1272,48 +1218,31 @@ func runTraceTurn(t *testing.T, pool *WorkerPool, store db.Store, tc turnTraceCa
 		CreatedAt:   time.Now().Add(-500 * time.Millisecond),
 		Traceparent: tc.traceparent,
 	}
-	if err := store.InsertMessage(context.Background(), msg); err != nil {
-		t.Fatalf("InsertMessage: %v", err)
-	}
+	require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage")
 	lt := runLiveBurst(context.Background(), pool, msg.ThreadID, "turn-burst-1", msg.ID)
-	if lt.outcome != OutcomeCompleted {
-		t.Fatalf("burst turn outcome = %s (err = %v), want completed", lt.outcome, lt.err)
-	}
+	require.Equal(t, OutcomeCompleted, lt.outcome, "burst turn outcome = %s (err = %v), want completed", lt.outcome, lt.err)
 }
 
 func assertTraceRootParent(t *testing.T, root sdktrace.ReadOnlySpan, tc turnTraceCase) {
 	t.Helper()
 	if tc.wantTraceID == "" {
-		if root.Parent().IsValid() {
-			t.Errorf("expected root span to have invalid parent for untraced turn, got %v", root.Parent())
-		}
+		assert.False(t, root.Parent().IsValid(), "expected root span to have invalid parent for untraced turn, got %v", root.Parent())
 		return
 	}
-	if !root.Parent().IsValid() {
-		t.Fatalf("root span parent is not valid, want remote parent %s", tc.wantTraceID)
-	}
-	if got := root.SpanContext().TraceID().String(); got != tc.wantTraceID {
-		t.Errorf("root trace ID = %s, want %s", got, tc.wantTraceID)
-	}
-	if got := root.Parent().TraceID().String(); got != tc.wantTraceID {
-		t.Errorf("parent trace ID = %s, want %s", got, tc.wantTraceID)
-	}
-	if got := root.Parent().SpanID().String(); got != tc.wantParent {
-		t.Errorf("parent span ID = %s, want %s", got, tc.wantParent)
-	}
+	require.True(t, root.Parent().IsValid(), "root span parent is not valid, want remote parent %s", tc.wantTraceID)
+	assert.Equal(t, tc.wantTraceID, root.SpanContext().TraceID().String())
+	assert.Equal(t, tc.wantTraceID, root.Parent().TraceID().String())
+	assert.Equal(t, tc.wantParent, root.Parent().SpanID().String())
 }
 
 func assertTraceChildren(t *testing.T, byName map[string]sdktrace.ReadOnlySpan, root sdktrace.ReadOnlySpan) {
 	t.Helper()
 	for _, childName := range []string{spanQueueWait, spanLease, runner.OperationChat, "execute_tool run_command"} {
 		s, ok := byName[childName]
-		if !ok {
-			t.Errorf("missing expected child span %q", childName)
+		if !assert.True(t, ok, "missing expected child span %q", childName) {
 			continue
 		}
-		if s.SpanContext().TraceID() != root.SpanContext().TraceID() {
-			t.Errorf("child span %q trace ID = %v, want root trace ID %v", childName, s.SpanContext().TraceID(), root.SpanContext().TraceID())
-		}
+		assert.Equal(t, root.SpanContext().TraceID(), s.SpanContext().TraceID(), "child span %q trace ID = %v, want root trace ID %v", childName, s.SpanContext().TraceID(), root.SpanContext().TraceID())
 	}
 }
 
@@ -1323,29 +1252,19 @@ func assertTraceAttributes(t *testing.T, root sdktrace.ReadOnlySpan) {
 	for _, kv := range root.Attributes() {
 		attrs[kv.Key] = kv.Value
 	}
-	if attrs[runner.AttrGenAIUsageInputTokens].AsInt64() != 7 {
-		t.Errorf("input tokens = %v, want 7", attrs[runner.AttrGenAIUsageInputTokens])
-	}
-	if attrs[runner.AttrGenAIUsageOutputTokens].AsInt64() != 3 {
-		t.Errorf("output tokens = %v, want 3", attrs[runner.AttrGenAIUsageOutputTokens])
-	}
-	if inMsgs := attrs[tracing.AttrGenAIInputMessages].AsString(); inMsgs == "" {
-		t.Errorf("gen_ai.input.messages attribute is missing or empty")
-	}
-	if outMsgs := attrs[tracing.AttrGenAIOutputMessages].AsString(); outMsgs == "" {
-		t.Errorf("gen_ai.output.messages attribute is missing or empty")
-	}
+	assert.Equal(t, int64(7), attrs[runner.AttrGenAIUsageInputTokens].AsInt64(), "input tokens = %v, want 7", attrs[runner.AttrGenAIUsageInputTokens])
+	assert.Equal(t, int64(3), attrs[runner.AttrGenAIUsageOutputTokens].AsInt64(), "output tokens = %v, want 3", attrs[runner.AttrGenAIUsageOutputTokens])
+	assert.NotEmpty(t, attrs[tracing.AttrGenAIInputMessages].AsString(), "gen_ai.input.messages attribute is missing or empty")
+	assert.NotEmpty(t, attrs[tracing.AttrGenAIOutputMessages].AsString(), "gen_ai.output.messages attribute is missing or empty")
 }
 
 func assertActiveTurnStatus(t *testing.T, duringSpan trace.SpanContext, root sdktrace.ReadOnlySpan, daemon string, reg *runner.ActiveTurnRegistry) {
 	t.Helper()
-	if !duringSpan.IsValid() || !duringSpan.Equal(root.SpanContext()) {
-		t.Errorf("during turn registered span = %v, want root %v", duringSpan, root.SpanContext())
-	}
-	if daemon == "" {
-		t.Errorf("no daemon was registered in ActiveTurnRegistry during turn")
-	} else if _, ok := reg.Get(daemon); ok {
-		t.Errorf("daemon %q still registered in ActiveTurnRegistry after completion", daemon)
+	assert.True(t, duringSpan.IsValid(), "during turn registered span = %v, want root %v", duringSpan, root.SpanContext())
+	assert.True(t, duringSpan.Equal(root.SpanContext()), "during turn registered span = %v, want root %v", duringSpan, root.SpanContext())
+	if assert.NotEmpty(t, daemon, "no daemon was registered in ActiveTurnRegistry during turn") {
+		_, ok := reg.Get(daemon)
+		assert.False(t, ok, "daemon %q still registered in ActiveTurnRegistry after completion", daemon)
 	}
 }
 
@@ -1393,9 +1312,7 @@ func TestTurnRunner_EmitsTurnTraceAndRegistersActiveTurn(t *testing.T) {
 					capturedDaemon = daemon
 					var ok bool
 					duringTurnSpan, ok = registry.Get(daemon)
-					if !ok {
-						t.Errorf("expected daemon in registry")
-					}
+					assert.True(t, ok, "expected daemon in registry")
 				}
 			})
 
@@ -1425,9 +1342,7 @@ func TestTurnRunner_EmitsTurnTraceAndRegistersActiveTurn(t *testing.T) {
 					byName[s.Name()] = s
 				}
 			}
-			if root == nil {
-				t.Fatalf("ended invoke_agent root span not found in %d spans: %v", len(rec.Ended()), rec.Ended())
-			}
+			require.NotNil(t, root, "ended invoke_agent root span not found in %d spans: %v", len(rec.Ended()), rec.Ended())
 
 			assertTraceRootParent(t, root, tc)
 			assertTraceChildren(t, byName, root)
@@ -1462,9 +1377,7 @@ func TestTurnExecution_ChildSpanTraceParentingWithoutTurnSpan(t *testing.T) {
 	}
 
 	te := pool.newStepTurnExecution(context.Background(), "thread-trace", burst)
-	if te.turnSpan != nil {
-		t.Fatalf("expected turnSpan to be nil")
-	}
+	require.Nil(t, te.turnSpan, "expected turnSpan to be nil")
 
 	spansToTest := []string{"turn.pre_turn_hook", "turn.post_turn_hook", "turn.summary_refresh"}
 	for _, spanName := range spansToTest {
@@ -1473,16 +1386,10 @@ func TestTurnExecution_ChildSpanTraceParentingWithoutTurnSpan(t *testing.T) {
 	}
 
 	ended := rec.Ended()
-	if len(ended) != len(spansToTest) {
-		t.Fatalf("expected %d ended spans, got %d", len(spansToTest), len(ended))
-	}
+	require.Len(t, ended, len(spansToTest))
 
 	for _, s := range ended {
-		if s.SpanContext().TraceID().String() != wantTraceID {
-			t.Errorf("span %s traceID = %s, want %s", s.Name(), s.SpanContext().TraceID().String(), wantTraceID)
-		}
-		if s.Parent().SpanID().String() != wantParentSpanID {
-			t.Errorf("span %s parent spanID = %s, want %s", s.Name(), s.Parent().SpanID().String(), wantParentSpanID)
-		}
+		assert.Equal(t, wantTraceID, s.SpanContext().TraceID().String(), "span %s traceID = %s, want %s", s.Name(), s.SpanContext().TraceID().String(), wantTraceID)
+		assert.Equal(t, wantParentSpanID, s.Parent().SpanID().String(), "span %s parent spanID = %s, want %s", s.Name(), s.Parent().SpanID().String(), wantParentSpanID)
 	}
 }

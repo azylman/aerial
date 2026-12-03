@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -155,7 +156,7 @@ func ResolveEffectiveChannel(s *discordgo.Session, channelID string) (string, st
 
 var guildMemberFetcher = func(sess *discordgo.Session, guildID string, userID string) (*discordgo.Member, error) {
 	if sess == nil || (sess.Client == nil && sess.Token == "") {
-		return nil, fmt.Errorf("uninitialized test session")
+		return nil, oops.In(errDomain).Errorf("uninitialized test session")
 	}
 	return sess.GuildMember(guildID, userID)
 }
@@ -189,7 +190,7 @@ func ResolveBotUserID(sess *discordgo.Session) string {
 			return nil, err
 		}
 		if fetched == nil {
-			return nil, fmt.Errorf("empty bot user response")
+			return nil, oops.In(errDomain).Errorf("empty bot user response")
 		}
 		sess.State.Lock()
 		if sess.State.User == nil {

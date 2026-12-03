@@ -20,6 +20,8 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
@@ -67,22 +69,17 @@ func runRecentThreadMessagesCase(t *testing.T, tc recentThreadMessagesCase) {
 	te := &turnExecution{pool: pool, burst: tc.burst}
 	msgs, err := te.getRecentThreadMessages("1552732003076669460", tc.limit)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error, got nil")
-		}
+		require.Error(t, err, "expected error, got nil")
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
+	require.NoError(t, err)
+	require.Len(t, msgs, tc.wantCount)
+	if tc.wantCount > 0 {
+		assert.Equal(t, tc.firstID, msgs[0].ID, "first message %+v", msgs[0])
+		assert.Equal(t, tc.firstAuthor, msgs[0].AuthorName, "first message %+v", msgs[0])
 	}
-	if len(msgs) != tc.wantCount {
-		t.Fatalf("expected %d messages, got %d", tc.wantCount, len(msgs))
-	}
-	if tc.wantCount > 0 && (msgs[0].ID != tc.firstID || msgs[0].AuthorName != tc.firstAuthor) {
-		t.Errorf("mismatch on first message: got %+v, want ID=%s Author=%s", msgs[0], tc.firstID, tc.firstAuthor)
-	}
-	if tc.wantLastContent != "" && msgs[len(msgs)-1].Content != tc.wantLastContent {
-		t.Errorf("last message content mismatch: got %q, want %q", msgs[len(msgs)-1].Content, tc.wantLastContent)
+	if tc.wantLastContent != "" {
+		assert.Equal(t, tc.wantLastContent, msgs[len(msgs)-1].Content, "last message content")
 	}
 }
 
@@ -121,17 +118,13 @@ func TestTurnExecution_GetRecentThreadMessages(t *testing.T) {
 	}
 	mockBody := marshalMockDiscordMessages(mockDiscordMsgs)
 	dgSuccess, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgSuccess.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(mockBody))}, nil
 	})
 	var flakyCalls atomic.Int32
 	dgFlaky, err := discordgo.New("Bot test-flaky")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgFlaky.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
 		if flakyCalls.Add(1) == 1 {
 			return nil, errors.New("transient 502")
@@ -139,9 +132,7 @@ func TestTurnExecution_GetRecentThreadMessages(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/json"}}, Body: io.NopCloser(bytes.NewReader(mockBody))}, nil
 	})
 	dgFail, err := discordgo.New("Bot test")
-	if err != nil {
-		t.Fatalf("discordgo.New failed: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgFail.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) { return nil, errors.New("simulated error") })
 
 	tests := []recentThreadMessagesCase{
@@ -183,24 +174,18 @@ func TestWorker_RotateSessionID_EvictsDaemons(t *testing.T) {
 	defer procPool.Close()
 
 	ctx := context.Background()
-	if _, err := procPool.GetOrCreate(ctx, "thread-evict-1", ""); err != nil {
-		t.Fatalf("procPool.GetOrCreate failed: %v", err)
-	}
+	_, err := procPool.GetOrCreate(ctx, "thread-evict-1", "")
+	require.NoError(t, err, "procPool.GetOrCreate")
 	te := &turnExecution{pool: &WorkerPool{cfg: WorkerPoolConfig{Store: fakeStore}, pools: map[PoolKey]runner.AgentPool{{Ephemeral: false, Effort: "high"}: procPool}}, threadID: "thread-evict-1"}
 
 	te.rotateSessionID("thread-evict-1", "new-sess-1")
-	if _, ok := procPool.Get("thread-evict-1"); !ok {
-		t.Errorf("expected daemon to remain when newSessionID is non-empty")
-	}
+	_, ok := procPool.Get("thread-evict-1")
+	assert.True(t, ok, "expected daemon to remain when newSessionID is non-empty")
 
 	te.rotateSessionID("thread-evict-1", "")
 	storedSess, err := fakeStore.GetSessionID(ctx, "thread-evict-1")
-	if err != nil {
-		t.Fatalf("GetSessionID failed: %v", err)
-	}
-	if storedSess != "" {
-		t.Errorf("expected empty session in store after rotation, got %q", storedSess)
-	}
+	require.NoError(t, err, "GetSessionID")
+	assert.Equal(t, "", storedSess, "expected empty session in store after rotation")
 
 	teNil := &turnExecution{threadID: "thread-evict-2"}
 	teNil.rotateSessionID("thread-evict-2", "")
@@ -245,27 +230,18 @@ func runSessionDBRotationCase(t *testing.T, tc sessionDBRotationCase) {
 	tmpDir := t.TempDir()
 	sessMgr := session.New(tmpDir, tmpDir)
 	oldSess, convDir := "sess-"+tc.name, filepath.Join(tmpDir, "conversations")
-	if err := os.MkdirAll(convDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(convDir, 0o755), "MkdirAll")
 	if tc.preWriteDBBytes > 0 {
-		if err := os.WriteFile(filepath.Join(convDir, oldSess+".db"), make([]byte, tc.preWriteDBBytes), 0o644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(convDir, oldSess+".db"), make([]byte, tc.preWriteDBBytes), 0o644), "WriteFile")
 	}
 	if tc.preWriteWALBytes > 0 {
-		if err := os.WriteFile(filepath.Join(convDir, oldSess+".db-wal"), make([]byte, tc.preWriteWALBytes), 0o644); err != nil {
-			t.Fatalf("WriteFile failed: %v", err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(convDir, oldSess+".db-wal"), make([]byte, tc.preWriteWALBytes), 0o644), "WriteFile")
 	}
 
 	threadID := "thread-" + tc.name
-	if err := saveSessionID(store, threadID, oldSess); err != nil {
-		t.Fatalf("saveSessionID failed: %v", err)
-	}
-	if _, err := incrementSessionTurnCount(store, threadID); err != nil {
-		t.Fatalf("incrementSessionTurnCount failed: %v", err)
-	}
+	require.NoError(t, saveSessionID(store, threadID, oldSess), "saveSessionID")
+	_, err := incrementSessionTurnCount(store, threadID)
+	require.NoError(t, err, "incrementSessionTurnCount")
 
 	var mu sync.Mutex
 	var attempts []string
@@ -286,25 +262,16 @@ func runSessionDBRotationCase(t *testing.T, tc sessionDBRotationCase) {
 	defer pool.Stop()
 
 	msg := db.Message{ID: "msg-" + tc.name, ThreadID: threadID, Content: "<@aerial> test message", Status: db.StatusPending}
-	if err := insertMessage(store, msg); err != nil {
-		t.Fatalf("insertMessage failed: %v", err)
-	}
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID); lt.err != nil {
-		t.Fatalf("turn = (%s, %v), want no step error", lt.outcome, lt.err)
-	}
+	require.NoError(t, insertMessage(store, msg), "insertMessage")
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn = (%s", lt.outcome)
 	mu.Lock()
 	gotAttempts := len(attempts)
 	mu.Unlock()
-	if gotAttempts != tc.wantAttempts {
-		t.Fatalf("attempts = %d, want %d", gotAttempts, tc.wantAttempts)
-	}
+	require.Equal(t, tc.wantAttempts, gotAttempts, "attempts")
 	curSess, err := getSessionID(store, threadID)
-	if err != nil {
-		t.Fatalf("getSessionID failed: %v", err)
-	}
-	if curSess != oldSess {
-		t.Errorf("session %q != %q", curSess, oldSess)
-	}
+	require.NoError(t, err, "getSessionID")
+	assert.Equal(t, oldSess, curSess, "session")
 }
 
 func TestWorker_SessionDBRotation(t *testing.T) {
@@ -341,18 +308,12 @@ func runSessionRotationInjectCase(t *testing.T, tt sessionRotationInjectCase) {
 	tmpHome, tempData := t.TempDir(), t.TempDir()
 	validUUID := uuid.New().String()
 	sessDir := filepath.Join(tempData, "brain", validUUID, ".system_generated", "logs")
-	if err := os.MkdirAll(sessDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"investigate"}`+"\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile failed: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(sessDir, 0o755), "MkdirAll")
+	require.NoError(t, os.WriteFile(filepath.Join(sessDir, "transcript.jsonl"), []byte(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"investigate"}`+"\n"), 0o644), "WriteFile")
 
 	cfg := newTestConfig(func(d *config.ConfigData) { d.DataDir = tempData })
 	threadID := "thread-rot-" + strings.ToLower(tt.name)
-	if err := store.SaveSessionID(context.Background(), threadID, validUUID); err != nil {
-		t.Fatalf("SaveSessionID failed: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), threadID, validUUID), "SaveSessionID")
 
 	var mu sync.Mutex
 	var recordedPrompts, recordedSessions []string
@@ -386,26 +347,18 @@ func runSessionRotationInjectCase(t *testing.T, tt sessionRotationInjectCase) {
 	defer pool.Stop()
 
 	msg := db.Message{ID: "msg-rot-" + strings.ToLower(tt.name), ThreadID: threadID, Content: "run investigation", Status: db.StatusPending, CreatedAt: time.Now()}
-	if err := store.InsertMessage(context.Background(), msg); err != nil {
-		t.Fatalf("InsertMessage failed: %v", err)
-	}
-	if lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-		t.Fatalf("turn = (%s, %v), want completed", lt.outcome, lt.err)
-	}
+	require.NoError(t, store.InsertMessage(context.Background(), msg), "InsertMessage")
+	lt := runLiveBurst(context.Background(), pool, threadID, "turn-1", msg.ID)
+	require.NoError(t, lt.err, "turn")
+	require.Equal(t, OutcomeCompleted, lt.outcome, "turn")
 	mu.Lock()
 	defer mu.Unlock()
-	if len(recordedPrompts) != tt.wantAttempts {
-		t.Fatalf("expected %d attempts, got %d", tt.wantAttempts, len(recordedPrompts))
-	}
-	if recordedSessions[0] != validUUID {
-		t.Errorf("expected attempt 1 session %q, got %q", validUUID, recordedSessions[0])
-	}
-	if strings.Contains(recordedPrompts[0], "<PREVIOUS_TURN_ACTIONS>") {
-		t.Errorf("unexpected PREVIOUS_TURN_ACTIONS in attempt 1")
-	}
+	require.Len(t, recordedPrompts, tt.wantAttempts)
+	assert.Equal(t, validUUID, recordedSessions[0], "expected attempt 1 session")
+	assert.NotContains(t, recordedPrompts[0], "<PREVIOUS_TURN_ACTIONS>", "unexpected PREVIOUS_TURN_ACTIONS in attempt 1")
 	for i := 1; i < tt.wantAttempts; i++ {
-		if tt.wantRetainSession && recordedSessions[i] != validUUID {
-			t.Errorf("expected attempt %d session %q, got %q", i+1, validUUID, recordedSessions[i])
+		if tt.wantRetainSession {
+			assert.Equal(t, validUUID, recordedSessions[i], "attempt %d session", i+1)
 		}
 	}
 }
@@ -450,7 +403,7 @@ func newAmbientTurnPromptFixture(t *testing.T, tc buildTurnPromptAmbientCase, th
 				return tc.resolverText, tc.resolverErr
 			},
 			LLMFunc: func(ctx context.Context, model, prompt string) (string, error) {
-				t.Errorf("summarizer called while building the prompt")
+				assert.Fail(t, "summarizer called while building the prompt")
 				return "", nil
 			},
 		},
@@ -503,22 +456,14 @@ func TestBuildTurnPrompt_AmbientContext(t *testing.T) {
 			// Same inputs without a recording tracer must yield byte-identical prompt text.
 			untraced := newAmbientTurnPromptFixture(t, tc, threadID, nil, &untracedResolverCalled)
 			untraced.buildTurnPrompt(context.Background())
-			if te.turnPrompt != untraced.turnPrompt {
-				t.Errorf("traced prompt differs from untraced prompt:\n%s\n---\n%s", te.turnPrompt, untraced.turnPrompt)
-			}
+			assert.Equal(t, untraced.turnPrompt, te.turnPrompt, "traced prompt differs from untraced prompt:\n")
 
-			if called := resolverCalled.Load(); called != tc.wantResolverCalled {
-				t.Errorf("resolverCalled = %t, want %t", called, tc.wantResolverCalled)
-			}
+			assert.Equal(t, tc.wantResolverCalled, resolverCalled.Load(), "resolverCalled")
 			for _, sub := range tc.wantPromptContains {
-				if !strings.Contains(te.turnPrompt, sub) {
-					t.Errorf("expected prompt containing %q", sub)
-				}
+				assert.Contains(t, te.turnPrompt, sub, "expected prompt containing")
 			}
 			for _, sub := range tc.wantPromptExcludes {
-				if strings.Contains(te.turnPrompt, sub) {
-					t.Errorf("expected prompt NOT containing %q", sub)
-				}
+				assert.NotContains(t, te.turnPrompt, sub, "expected prompt NOT containing")
 			}
 			assertPromptSpans(t, rec.Ended(), tc.wantSpans, tc.wantAbsent)
 		})
@@ -549,9 +494,7 @@ func newColdStartTurnPromptFixture(t *testing.T, tc buildTurnPromptColdStartCase
 	t.Helper()
 	store := testStore(t)
 	if tc.cached.summary != "" {
-		if err := store.SaveThreadSummary(context.Background(), threadID, tc.cached.summary, tc.cached.msgID); err != nil {
-			t.Fatalf("seed thread summary: %v", err)
-		}
+		require.NoError(t, store.SaveThreadSummary(context.Background(), threadID, tc.cached.summary, tc.cached.msgID), "seed thread summary")
 	}
 	pool := &WorkerPool{
 		ctx: context.Background(),
@@ -562,7 +505,7 @@ func newColdStartTurnPromptFixture(t *testing.T, tc buildTurnPromptColdStartCase
 				return tc.histMsgs, tc.fetchErr
 			},
 			LLMFunc: func(ctx context.Context, model, prompt string) (string, error) {
-				t.Errorf("summarizer called while building the prompt")
+				assert.Fail(t, "summarizer called while building the prompt")
 				return "", nil
 			},
 		},
@@ -672,22 +615,14 @@ func TestBuildTurnPrompt_ColdStartHistory(t *testing.T) {
 			// Same inputs without a recording tracer must yield byte-identical prompt text.
 			untraced := newColdStartTurnPromptFixture(t, tc, threadID, nil)
 			untraced.buildTurnPrompt(context.Background())
-			if te.turnPrompt != untraced.turnPrompt {
-				t.Errorf("traced prompt differs from untraced prompt:\n%s\n---\n%s", te.turnPrompt, untraced.turnPrompt)
-			}
+			assert.Equal(t, untraced.turnPrompt, te.turnPrompt, "traced prompt differs from untraced prompt:\n")
 
-			if te.summarizeThread != tc.wantSummarizeThread {
-				t.Errorf("summarizeThread = %t, want %t", te.summarizeThread, tc.wantSummarizeThread)
-			}
+			assert.Equal(t, tc.wantSummarizeThread, te.summarizeThread, "summarizeThread")
 			for _, sub := range tc.wantPromptContains {
-				if !strings.Contains(te.turnPrompt, sub) {
-					t.Errorf("expected prompt containing %q", sub)
-				}
+				assert.Contains(t, te.turnPrompt, sub, "expected prompt containing")
 			}
 			for _, sub := range tc.wantPromptExcludes {
-				if strings.Contains(te.turnPrompt, sub) {
-					t.Errorf("expected prompt NOT containing %q", sub)
-				}
+				assert.NotContains(t, te.turnPrompt, sub, "expected prompt NOT containing")
 			}
 			assertPromptSpans(t, rec.Ended(), tc.wantSpans, tc.wantAbsent)
 		})
@@ -742,13 +677,10 @@ func TestBuildTurnPrompt_WarmThreadSkipsChecklistCardInWidgetLookback(t *testing
 	te := newColdStartTurnPromptFixture(t, tc, threadID, nil)
 	te.buildTurnPrompt(context.Background())
 
-	if !strings.Contains(te.turnPrompt, "Build #99 passed") || !strings.Contains(te.turnPrompt, "<CHANNEL_HISTORY>") {
-		t.Errorf("expected build widget in warm lookback prompt:\n%s", te.turnPrompt)
-	}
+	assert.Contains(t, te.turnPrompt, "Build #99 passed", "expected build widget in warm lookback prompt")
+	assert.Contains(t, te.turnPrompt, "<CHANNEL_HISTORY>", "expected build widget in warm lookback prompt")
 	for _, excluded := range []string{"Stale checklist step", "### Interrupted"} {
-		if strings.Contains(te.turnPrompt, excluded) {
-			t.Errorf("expected checklist card content %q excluded from warm lookback prompt:\n%s", excluded, te.turnPrompt)
-		}
+		assert.NotContains(t, te.turnPrompt, excluded, "expected checklist card content")
 	}
 }
 
@@ -759,15 +691,9 @@ func TestWorker_RotatedSession_TreatsTurnOneAsColdStart(t *testing.T) {
 	sessMgr := session.New(tmpDir, tmpDir)
 	threadID, oldSessionID, newSessionID := "thread-rotated-cold-test", "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
 
-	if err := store.SaveSessionID(context.Background(), threadID, oldSessionID); err != nil {
-		t.Fatalf("SaveSessionID failed: %v", err)
-	}
-	if err := store.RotateSessionID(context.Background(), threadID, newSessionID); err != nil {
-		t.Fatalf("RotateSessionID failed: %v", err)
-	}
-	if err := store.SaveThreadSummary(context.Background(), threadID, "<THREAD_SUMMARY>Discussed earlier deployment</THREAD_SUMMARY>", "msg-pre-rot"); err != nil {
-		t.Fatalf("SaveThreadSummary failed: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(context.Background(), threadID, oldSessionID), "SaveSessionID")
+	require.NoError(t, store.RotateSessionID(context.Background(), threadID, newSessionID), "RotateSessionID")
+	require.NoError(t, store.SaveThreadSummary(context.Background(), threadID, "<THREAD_SUMMARY>Discussed earlier deployment</THREAD_SUMMARY>", "msg-pre-rot"), "SaveThreadSummary")
 
 	CacheDiscordChannel(&discordgo.Channel{ID: threadID, GuildID: "g1", ParentID: "parent-chan", Type: discordgo.ChannelTypeGuildPublicThread})
 
@@ -799,24 +725,20 @@ func TestWorker_RotatedSession_TreatsTurnOneAsColdStart(t *testing.T) {
 		{ID: "msg-post-rot-1", ThreadID: threadID, Content: "what was discussed earlier?", Status: db.StatusPending},
 		{ID: "msg-post-rot-2", ThreadID: threadID, Content: "follow-up question", Status: db.StatusPending},
 	} {
-		if err := insertMessage(store, m); err != nil {
-			t.Fatalf("insertMessage failed: %v", err)
-		}
-		if lt := runLiveBurst(context.Background(), pool, threadID, "turn-"+m.ID, m.ID); lt.err != nil || lt.outcome != OutcomeCompleted {
-			t.Fatalf("turn %s = (%s, %v), want completed", m.ID, lt.outcome, lt.err)
-		}
+		require.NoError(t, insertMessage(store, m), "insertMessage")
+		lt := runLiveBurst(context.Background(), pool, threadID, "turn-"+m.ID, m.ID)
+		require.NoError(t, lt.err, "turn %s", m.ID)
+		require.Equal(t, OutcomeCompleted, lt.outcome, "turn %s", m.ID)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(capturedPrompts) != 2 {
-		t.Fatalf("Expected 2 captured prompts, got %d", len(capturedPrompts))
+	require.Len(t, capturedPrompts, 2, "Expected 2 captured prompts")
+	for _, sub := range []string{"<THREAD_SUMMARY>Discussed earlier deployment</THREAD_SUMMARY>", "<PREVIOUS_SESSION>", "<CHANNEL_HISTORY>"} {
+		assert.Contains(t, capturedPrompts[0], sub, "Turn 1 prompt missing expected cold-start context")
 	}
-	if !strings.Contains(capturedPrompts[0], "<THREAD_SUMMARY>Discussed earlier deployment</THREAD_SUMMARY>") || !strings.Contains(capturedPrompts[0], "<PREVIOUS_SESSION>") || !strings.Contains(capturedPrompts[0], "<CHANNEL_HISTORY>") {
-		t.Errorf("Turn 1 prompt missing expected cold-start context")
-	}
-	if strings.Contains(capturedPrompts[1], "<THREAD_SUMMARY>") || strings.Contains(capturedPrompts[1], "<PREVIOUS_SESSION>") || strings.Contains(capturedPrompts[1], "<CHANNEL_HISTORY>") {
-		t.Errorf("Turn 2 prompt unexpectedly contained cold-start context")
+	for _, sub := range []string{"<THREAD_SUMMARY>", "<PREVIOUS_SESSION>", "<CHANNEL_HISTORY>"} {
+		assert.NotContains(t, capturedPrompts[1], sub, "Turn 2 prompt unexpectedly contained cold-start context")
 	}
 }
 
@@ -856,9 +778,7 @@ func TestResolveThreadColdStartSummary_LoadOnly(t *testing.T) {
 
 			store := testStore(t)
 			if tc.cachedSum != "" {
-				if err := store.SaveThreadSummary(context.Background(), "th-test", tc.cachedSum, tc.cachedMsgID); err != nil {
-					t.Fatalf("SaveThreadSummary failed: %v", err)
-				}
+				require.NoError(t, store.SaveThreadSummary(context.Background(), "th-test", tc.cachedSum, tc.cachedMsgID), "SaveThreadSummary")
 			}
 			rec, tp, ctx, root := newPromptBuildRecorder()
 			pool := &WorkerPool{ctx: context.Background(), cfg: WorkerPoolConfig{
@@ -882,22 +802,13 @@ func TestResolveThreadColdStartSummary_LoadOnly(t *testing.T) {
 				{name: spanPromptThreadSummary, parent: spanPrompt, attrs: []attribute.KeyValue{attrPromptSummaryOutcome.String(tc.wantOutcome)}},
 				{name: spanPromptSummaryLoad, parent: spanPromptThreadSummary},
 			}, []string{spanPromptSummaryLLM, spanPromptSummarySave})
-			if got != tc.wantSummary {
-				t.Errorf("resolveThreadColdStartSummary() = %q, want %q", got, tc.wantSummary)
-			}
-			if !slices.Equal(fetchLimits, tc.wantFetchLimits) {
-				t.Errorf("history fetch limits = %v, want %v", fetchLimits, tc.wantFetchLimits)
-			}
-			if len(llmPrompts) != 0 {
-				t.Errorf("cold start sent %d summarizer prompts, want 0", len(llmPrompts))
-			}
+			assert.Equal(t, tc.wantSummary, got, "resolveThreadColdStartSummary()")
+			assert.True(t, slices.Equal(fetchLimits, tc.wantFetchLimits), "history fetch limits = %v, want %v", fetchLimits, tc.wantFetchLimits)
+			assert.Empty(t, llmPrompts, "cold start sent")
 			sum, msgID, err := store.GetThreadSummary(context.Background(), "th-test")
-			if err != nil {
-				t.Fatalf("GetThreadSummary failed: %v", err)
-			}
-			if sum != tc.wantSavedSummary || msgID != tc.wantSavedMsgID {
-				t.Errorf("stored summary = (%q, %q), want (%q, %q)", sum, msgID, tc.wantSavedSummary, tc.wantSavedMsgID)
-			}
+			require.NoError(t, err, "GetThreadSummary")
+			assert.Equal(t, tc.wantSavedSummary, sum, "stored summary")
+			assert.Equal(t, tc.wantSavedMsgID, msgID, "stored summary msgID")
 		})
 	}
 }
@@ -920,12 +831,8 @@ func TestWorker_BurstHelpers_LowEffort(t *testing.T) {
 	for _, tt := range burstTests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := extractBurstModel(tt.burst); got != tt.wantModel {
-				t.Errorf("extractBurstModel = %q, want %q", got, tt.wantModel)
-			}
-			if got := resolveBurstEffort(tt.burst); got != tt.wantEffort {
-				t.Errorf("resolveBurstEffort = %q, want %q", got, tt.wantEffort)
-			}
+			assert.Equal(t, tt.wantModel, extractBurstModel(tt.burst), "extractBurstModel")
+			assert.Equal(t, tt.wantEffort, resolveBurstEffort(tt.burst), "resolveBurstEffort")
 		})
 	}
 }
@@ -982,9 +889,7 @@ func runTurnEndRefreshSkipCase(t *testing.T, tc turnEndRefreshSkipCase, cachedSu
 	var fetchBeforeIDs []string
 	store := testStore(t)
 	if cachedSum != "" {
-		if err := store.SaveThreadSummary(context.Background(), "th-end", cachedSum, cachedMsgID); err != nil {
-			t.Fatalf("SaveThreadSummary failed: %v", err)
-		}
+		require.NoError(t, store.SaveThreadSummary(context.Background(), "th-end", cachedSum, cachedMsgID), "SaveThreadSummary")
 	}
 	rec, tp, ctx, root := newPromptBuildRecorder()
 	pool := &WorkerPool{ctx: context.Background(), cfg: WorkerPoolConfig{
@@ -994,7 +899,7 @@ func runTurnEndRefreshSkipCase(t *testing.T, tc turnEndRefreshSkipCase, cachedSu
 			return tc.histMsgs, nil
 		},
 		LLMFunc: func(_ context.Context, _, prompt string) (string, error) {
-			t.Errorf("summarizer unexpectedly called on skipped turn")
+			assert.Fail(t, "summarizer unexpectedly called on skipped turn")
 			return "", nil
 		},
 	}}
@@ -1017,16 +922,11 @@ func runTurnEndRefreshSkipCase(t *testing.T, tc turnEndRefreshSkipCase, cachedSu
 		wantFetches, absent = []string{""}, nil
 	}
 	assertPromptSpans(t, rec.Ended(), wantSpans, absent)
-	if !slices.Equal(fetchBeforeIDs, wantFetches) {
-		t.Errorf("history fetch beforeIDs = %q, want %q", fetchBeforeIDs, wantFetches)
-	}
+	assert.Equal(t, wantFetches, fetchBeforeIDs, "history fetch beforeIDs")
 	sum, msgID, err := store.GetThreadSummary(context.Background(), "th-end")
-	if err != nil {
-		t.Fatalf("GetThreadSummary failed: %v", err)
-	}
-	if sum != tc.wantSum || msgID != tc.wantMsgID {
-		t.Errorf("stored summary = (%q, %q), want (%q, %q)", sum, msgID, tc.wantSum, tc.wantMsgID)
-	}
+	require.NoError(t, err, "GetThreadSummary")
+	assert.Equal(t, tc.wantSum, sum, "stored summary")
+	assert.Equal(t, tc.wantMsgID, msgID, "stored summary msgID")
 }
 
 func TestRefreshThreadSummaryAtTurnEnd(t *testing.T) {
@@ -1095,9 +995,7 @@ func runTurnEndRefreshCase(t *testing.T, tc turnEndRefreshCase, llmOut string) {
 	var llmPrompts, fetchBeforeIDs []string
 	store := testStore(t)
 	if tc.cachedSum != "" {
-		if err := store.SaveThreadSummary(context.Background(), "th-end", tc.cachedSum, tc.cachedMsgID); err != nil {
-			t.Fatalf("SaveThreadSummary failed: %v", err)
-		}
+		require.NoError(t, store.SaveThreadSummary(context.Background(), "th-end", tc.cachedSum, tc.cachedMsgID), "SaveThreadSummary")
 	}
 	rec, tp, ctx, root := newPromptBuildRecorder()
 	pool := &WorkerPool{ctx: context.Background(), cfg: WorkerPoolConfig{
@@ -1131,35 +1029,24 @@ func runTurnEndRefreshCase(t *testing.T, tc turnEndRefreshCase, llmOut string) {
 		wantFetches, absent = []string{""}, nil
 	}
 	assertPromptSpans(t, rec.Ended(), wantSpans, absent)
-	if !slices.Equal(fetchBeforeIDs, wantFetches) {
-		t.Errorf("history fetch beforeIDs = %q, want %q", fetchBeforeIDs, wantFetches)
-	}
-	if len(llmPrompts) != tc.wantLLMPrompts {
-		t.Fatalf("summarizer prompts = %d, want %d", len(llmPrompts), tc.wantLLMPrompts)
-	}
+	assert.Equal(t, wantFetches, fetchBeforeIDs, "history fetch beforeIDs")
+	require.Len(t, llmPrompts, tc.wantLLMPrompts, "summarizer prompts")
 	for _, p := range llmPrompts {
 		assertSubstrings(t, "summarizer prompt", p, tc.wantPromptContains, tc.wantPromptExcludes)
 	}
 	sum, msgID, err := store.GetThreadSummary(context.Background(), "th-end")
-	if err != nil {
-		t.Fatalf("GetThreadSummary failed: %v", err)
-	}
-	if sum != tc.wantSum || msgID != tc.wantMsgID {
-		t.Errorf("stored summary = (%q, %q), want (%q, %q)", sum, msgID, tc.wantSum, tc.wantMsgID)
-	}
+	require.NoError(t, err, "GetThreadSummary")
+	assert.Equal(t, tc.wantSum, sum, "stored summary")
+	assert.Equal(t, tc.wantMsgID, msgID, "stored summary msgID")
 }
 
 func assertSubstrings(t *testing.T, label, got string, contains, excludes []string) {
 	t.Helper()
 	for _, sub := range contains {
-		if !strings.Contains(got, sub) {
-			t.Errorf("%s missing %q", label, sub)
-		}
+		assert.Contains(t, got, sub, "%s missing", label)
 	}
 	for _, sub := range excludes {
-		if strings.Contains(got, sub) {
-			t.Errorf("%s unexpectedly contains %q", label, sub)
-		}
+		assert.NotContains(t, got, sub, "%s unexpectedly contains", label)
 	}
 }
 
@@ -1200,9 +1087,7 @@ func TestBuildTurnPrompt_ProgressCardsGuard(t *testing.T) {
 			}
 			te.buildTurnPrompt(context.Background())
 			got := strings.Contains(te.turnPrompt, "- progress_cards: disabled")
-			if got != tc.wantDisabled {
-				t.Errorf("prompt contains disabled note = %t, want %t; prompt=%q", got, tc.wantDisabled, te.turnPrompt)
-			}
+			assert.Equal(t, tc.wantDisabled, got, "prompt contains disabled note")
 		})
 	}
 }

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
@@ -50,31 +52,31 @@ func NewHTTPCardClient(baseURL string, client *http.Client) *HTTPCardClient {
 func (c *HTTPCardClient) doJSON(ctx context.Context, method, targetURL string, payload any) (CardAPIResponse, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return CardAPIResponse{}, fmt.Errorf("cards client: marshal request: %w", err)
+		return CardAPIResponse{}, oops.In(errDomain).Wrapf(err, "cards client: marshal request")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
 	if err != nil {
-		return CardAPIResponse{}, fmt.Errorf("cards client: build request: %w", err)
+		return CardAPIResponse{}, oops.In(errDomain).Wrapf(err, "cards client: build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return CardAPIResponse{}, fmt.Errorf("cards client: %s %s: %w", method, targetURL, err)
+		return CardAPIResponse{}, oops.In(errDomain).Wrapf(err, "cards client: %s %s", method, targetURL)
 	}
 	defer resp.Body.Close()
 
 	respBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if readErr != nil {
-		return CardAPIResponse{}, fmt.Errorf("cards client: read response: %w", readErr)
+		return CardAPIResponse{}, oops.In(errDomain).Wrapf(readErr, "cards client: read response")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return CardAPIResponse{}, fmt.Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(respBytes)))
+		return CardAPIResponse{}, oops.In(errDomain).Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(respBytes)))
 	}
 	var out CardAPIResponse
 	if len(respBytes) > 0 {
 		if err := json.Unmarshal(respBytes, &out); err != nil {
-			return CardAPIResponse{}, fmt.Errorf("cards client: decode response: %w", err)
+			return CardAPIResponse{}, oops.In(errDomain).Wrapf(err, "cards client: decode response")
 		}
 	}
 	return out, nil

@@ -3,7 +3,6 @@ package runner
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/samber/oops"
 )
 
 // ProcessHandle abstracts an operating system process.
@@ -106,21 +107,21 @@ func spawnOnce(ctx context.Context, bin string, args []string, cfg DaemonConfig)
 
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("failed to create stdin pipe: %w", err)
+		return nil, nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to create stdin pipe")
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		closeQuietly(stdin)
-		return nil, nil, nil, nil, fmt.Errorf("failed to create stdout pipe: %w", err)
+		return nil, nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to create stdout pipe")
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		closeQuietlyAll(stdin, stdout)
-		return nil, nil, nil, nil, fmt.Errorf("failed to create stderr pipe: %w", err)
+		return nil, nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to create stderr pipe")
 	}
 	if err := cmd.Start(); err != nil {
 		closeQuietlyAll(stdin, stdout, stderr)
-		return nil, nil, nil, nil, fmt.Errorf("failed to start daemon process: %w", err)
+		return nil, nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed to start daemon process")
 	}
 	return stdin, stdout, stderr, &OSProcessHandle{cmd: cmd}, nil
 }
@@ -236,7 +237,7 @@ func (s *DefaultDaemonSpawner) SpawnWithStartupContext(lifetime, startup context
 	attempt := 0
 	for {
 		if err := startup.Err(); err != nil {
-			return nil, nil, nil, nil, fmt.Errorf("failed spawning daemon: %w", err)
+			return nil, nil, nil, nil, oops.In(errDomain).Wrapf(err, "failed spawning daemon")
 		}
 		stdin, stdout, stderr, handle, err := spawnFn(lifetime, bin, args, cfg)
 		if err == nil {
@@ -245,7 +246,7 @@ func (s *DefaultDaemonSpawner) SpawnWithStartupContext(lifetime, startup context
 
 		if attempt >= len(delays) || !isTransientBinarySpawnError(bin, cfg.Cwd, err) {
 			if startup.Err() != nil {
-				return nil, nil, nil, nil, fmt.Errorf("failed spawning daemon: %w", startup.Err())
+				return nil, nil, nil, nil, oops.In(errDomain).Wrapf(startup.Err(), "failed spawning daemon")
 			}
 			return nil, nil, nil, nil, err
 		}
@@ -257,7 +258,7 @@ func (s *DefaultDaemonSpawner) SpawnWithStartupContext(lifetime, startup context
 		select {
 		case <-startup.Done():
 			timer.Stop()
-			return nil, nil, nil, nil, fmt.Errorf("failed spawning daemon: %w", startup.Err())
+			return nil, nil, nil, nil, oops.In(errDomain).Wrapf(startup.Err(), "failed spawning daemon")
 		case <-timer.C:
 		}
 	}

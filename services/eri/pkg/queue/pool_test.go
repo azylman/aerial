@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
@@ -108,9 +109,7 @@ func TestWorkerPool_PoolModelForEffortAndReconcile(t *testing.T) {
 				},
 			}
 			gotEffort := pool.poolModelForEffort(tc.effort)
-			if gotEffort != tc.wantEffortModel {
-				t.Fatalf("poolModelForEffort(%q) = %q, want %q", tc.effort, gotEffort, tc.wantEffortModel)
-			}
+			require.Equal(t, tc.wantEffortModel, gotEffort, "poolModelForEffort(%q) = %q, want %q", tc.effort, gotEffort, tc.wantEffortModel)
 
 			mockPoolMap := make(map[PoolKey]runner.AgentPool)
 			for _, k := range AllValidPoolKeys() {
@@ -120,9 +119,7 @@ func TestWorkerPool_PoolModelForEffortAndReconcile(t *testing.T) {
 
 			pool.reconcilePoolModelsAndVoiceTargets(mockPoolMap, mockVoice, tc.hasExplicitAppCfg, tc.voiceTargets)
 			if tc.hasExplicitAppCfg && len(tc.voiceTargets) > 0 {
-				if len(mockVoice.prewarmed) != len(tc.voiceTargets) {
-					t.Fatalf("voice targets len = %d, want %d", len(mockVoice.prewarmed), len(tc.voiceTargets))
-				}
+				require.Len(t, mockVoice.prewarmed, len(tc.voiceTargets))
 			}
 		})
 	}
@@ -138,14 +135,10 @@ func TestWorkerPool_ResolveChannelPolicy(t *testing.T) {
 			},
 		},
 	}
-	if got := poolWithHook.resolveChannelPolicy("ch-1", "chan"); got.GetWakeMode() != config.WakeModeAll {
-		t.Fatalf("got wake mode %q, want %q", got.GetWakeMode(), config.WakeModeAll)
-	}
+	require.Equal(t, config.WakeModeAll, poolWithHook.resolveChannelPolicy("ch-1", "chan").GetWakeMode())
 
 	poolDefault := &WorkerPool{}
-	if got := poolDefault.resolveChannelPolicy("ch-default", "default"); got.Mode == "" {
-		t.Fatal("expected non-empty channel policy mode")
-	}
+	require.NotEmpty(t, poolDefault.resolveChannelPolicy("ch-default", "default").Mode, "expected non-empty channel policy mode")
 }
 
 func TestWorkerPool_CloseTurnExecution(t *testing.T) {
@@ -169,9 +162,8 @@ func TestWorkerPool_CloseTurnExecution(t *testing.T) {
 			t.Parallel()
 			procPool := runner.NewUnifiedProcessPool(runner.PoolConfig{DefaultModel: "gemini-2.5-flash"}, newMockDaemonSpawner())
 			t.Cleanup(func() { _ = procPool.Close() })
-			if _, err := procPool.GetOrCreate(context.Background(), tc.daemonKey, ""); err != nil {
-				t.Fatalf("spawn daemon: %v", err)
-			}
+			_, err := procPool.GetOrCreate(context.Background(), tc.daemonKey, "")
+			require.NoError(t, err, "spawn daemon")
 			pool := &WorkerPool{pools: map[PoolKey]runner.AgentPool{{Ephemeral: false, Effort: config.EffortHigh}: procPool}}
 			turnCtx, cancel := context.WithCancel(context.Background())
 			t.Cleanup(cancel)
@@ -186,12 +178,9 @@ func TestWorkerPool_CloseTurnExecution(t *testing.T) {
 				}
 			}
 			pool.closeTurnExecution(te, "operator stop")
-			if _, live := procPool.Get(tc.daemonKey); live != tc.wantDaemonLive {
-				t.Errorf("daemon %q live = %v, want %v", tc.daemonKey, live, tc.wantDaemonLive)
-			}
-			if gotCancelled := turnCtx.Err() != nil; gotCancelled != !tc.nilTurn {
-				t.Errorf("turn context cancelled = %v, want %v", gotCancelled, !tc.nilTurn)
-			}
+			_, live := procPool.Get(tc.daemonKey)
+			assert.Equal(t, tc.wantDaemonLive, live, "daemon %q live", tc.daemonKey)
+			assert.Equal(t, !tc.nilTurn, turnCtx.Err() != nil, "turn context cancelled")
 		})
 	}
 }
@@ -217,19 +206,16 @@ func TestResolveDefaultAppConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, explicit := resolveDefaultAppConfig(tc.appCfg, tc.cfg)
-			if explicit != tc.wantExplicit {
-				t.Errorf("explicit = %v, want %v", explicit, tc.wantExplicit)
-			}
+			assert.Equal(t, tc.wantExplicit, explicit)
 			cur := got.Current()
-			if cur.Model != tc.wantModel {
-				t.Errorf("Model = %q, want %q", cur.Model, tc.wantModel)
-			}
+			assert.Equal(t, tc.wantModel, cur.Model)
 			if tc.wantExplicit {
 				return
 			}
-			if cur.LowEffortModel != tc.wantLowModel || cur.MediumEffortModel != tc.wantMediumModel || cur.SystemPrompt != tc.wantSystemPrompt || cur.NATSURL != tc.wantNATSURL {
-				t.Errorf("overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
-			}
+			assert.Equal(t, tc.wantLowModel, cur.LowEffortModel, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
+			assert.Equal(t, tc.wantMediumModel, cur.MediumEffortModel, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
+			assert.Equal(t, tc.wantSystemPrompt, cur.SystemPrompt, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
+			assert.Equal(t, tc.wantNATSURL, cur.NATSURL, "overrides = %q/%q/%q/%q, want %q/%q/%q/%q", cur.LowEffortModel, cur.MediumEffortModel, cur.SystemPrompt, cur.NATSURL, tc.wantLowModel, tc.wantMediumModel, tc.wantSystemPrompt, tc.wantNATSURL)
 		})
 	}
 }
@@ -252,9 +238,9 @@ func TestApplyWorkerPoolTimingDefaults(t *testing.T) {
 			t.Parallel()
 			cfg := tc.in
 			applyWorkerPoolTimingDefaults(&cfg)
-			if cfg.MaxAttempts != tc.wantMax || cfg.BackoffBase != tc.wantBackoff || cfg.ChunkStepFlushInterval != tc.wantFlush {
-				t.Errorf("got max=%d backoff=%v flush=%v, want %d/%v/%v", cfg.MaxAttempts, cfg.BackoffBase, cfg.ChunkStepFlushInterval, tc.wantMax, tc.wantBackoff, tc.wantFlush)
-			}
+			assert.Equal(t, tc.wantMax, cfg.MaxAttempts, "got max=%d backoff=%v flush=%v, want %d/%v/%v", cfg.MaxAttempts, cfg.BackoffBase, cfg.ChunkStepFlushInterval, tc.wantMax, tc.wantBackoff, tc.wantFlush)
+			assert.Equal(t, tc.wantBackoff, cfg.BackoffBase, "got max=%d backoff=%v flush=%v, want %d/%v/%v", cfg.MaxAttempts, cfg.BackoffBase, cfg.ChunkStepFlushInterval, tc.wantMax, tc.wantBackoff, tc.wantFlush)
+			assert.Equal(t, tc.wantFlush, cfg.ChunkStepFlushInterval, "got max=%d backoff=%v flush=%v, want %d/%v/%v", cfg.MaxAttempts, cfg.BackoffBase, cfg.ChunkStepFlushInterval, tc.wantMax, tc.wantBackoff, tc.wantFlush)
 		})
 	}
 }
@@ -276,14 +262,10 @@ func TestWorkerPool_NilReceiverAccessors(t *testing.T) {
 			t.Parallel()
 			tc.pool.SetEventBus(nil)
 			tc.pool.MarkDirty()
-			if got := tc.pool.EventBus() == nil; got != tc.wantEventBusNil {
-				t.Errorf("EventBus() nil = %v, want %v", got, tc.wantEventBusNil)
-			}
-			if got := len(tc.pool.StatefulProcessPools()); got != tc.wantStatefulPools {
-				t.Errorf("StatefulProcessPools() = %d, want %d", got, tc.wantStatefulPools)
-			}
-			if tc.pool != nil && tc.pool.GetRuntimeConfig() != tc.wantRuntimeModel {
-				t.Errorf("GetRuntimeConfig() = %q, want %q", tc.pool.GetRuntimeConfig(), tc.wantRuntimeModel)
+			assert.Equal(t, tc.wantEventBusNil, tc.pool.EventBus() == nil)
+			assert.Len(t, tc.pool.StatefulProcessPools(), tc.wantStatefulPools)
+			if tc.pool != nil {
+				assert.Equal(t, tc.wantRuntimeModel, tc.pool.GetRuntimeConfig())
 			}
 		})
 	}
@@ -347,9 +329,7 @@ func TestVoiceSessionKey(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := voiceSessionKey(tc.targetKey)
-			if got != tc.want {
-				t.Fatalf("voiceSessionKey(%q) = %q, want %q", tc.targetKey, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "voiceSessionKey(%q) = %q, want %q", tc.targetKey, got, tc.want)
 		})
 	}
 }
@@ -410,23 +390,15 @@ func TestWireVoicePoolSessionDependencies(t *testing.T) {
 			var testStore db.Store
 			if tc.withStore {
 				sqlStore, testDB := newTestStore(t)
-				if testDB == nil {
-					t.Fatal("expected testDB not nil")
-				}
+				require.NotNil(t, testDB, "expected testDB not nil")
 				testStore = sqlStore
 			}
 
 			wireVoicePoolSessionDependencies(voiceMock, discordPools, mgr, testStore)
 
-			if voiceMock.rescuerSet != tc.wantRescuerSet {
-				t.Errorf("rescuerSet = %v, want %v", voiceMock.rescuerSet, tc.wantRescuerSet)
-			}
-			if voiceMock.managerSet != tc.wantManagerSet {
-				t.Errorf("managerSet = %v, want %v", voiceMock.managerSet, tc.wantManagerSet)
-			}
-			if voiceMock.callbacksSet != tc.wantCallbacksSet {
-				t.Errorf("callbacksSet = %v, want %v", voiceMock.callbacksSet, tc.wantCallbacksSet)
-			}
+			assert.Equal(t, tc.wantRescuerSet, voiceMock.rescuerSet)
+			assert.Equal(t, tc.wantManagerSet, voiceMock.managerSet)
+			assert.Equal(t, tc.wantCallbacksSet, voiceMock.callbacksSet)
 			if tc.wantCallbacksSet {
 				assertWiredVoiceSessionCallbacks(t, voiceMock, testStore)
 			}
@@ -436,36 +408,24 @@ func TestWireVoicePoolSessionDependencies(t *testing.T) {
 
 func assertWiredVoiceSessionCallbacks(t *testing.T, voiceMock *mockFullVoicePool, testStore db.Store) {
 	t.Helper()
-	if voiceMock.getFn == nil || voiceMock.saveFn == nil {
-		t.Fatal("expected non-nil callbacks on mock")
-	}
+	require.NotNil(t, voiceMock.getFn, "expected non-nil callbacks on mock")
+	require.NotNil(t, voiceMock.saveFn, "expected non-nil callbacks on mock")
 	ctx := context.Background()
-	if err := testStore.SaveSessionID(ctx, "voice-kiosk-1", "sess-init"); err != nil {
-		t.Fatalf("seed session err: %v", err)
-	}
-	if err := testStore.RotateSessionID(ctx, "voice-kiosk-1", "sess-active"); err != nil {
-		t.Fatalf("seed rotate err: %v", err)
-	}
-	if _, err := testStore.IncrementSessionTurnCount(ctx, "voice-kiosk-1"); err != nil {
-		t.Fatalf("seed increment err: %v", err)
-	}
+	require.NoError(t, testStore.SaveSessionID(ctx, "voice-kiosk-1", "sess-init"), "seed session")
+	require.NoError(t, testStore.RotateSessionID(ctx, "voice-kiosk-1", "sess-active"), "seed rotate")
+	_, err := testStore.IncrementSessionTurnCount(ctx, "voice-kiosk-1")
+	require.NoError(t, err, "seed increment")
 	rec, err := voiceMock.getFn(ctx, "kiosk-1")
-	if err != nil {
-		t.Fatalf("getFn err: %v", err)
-	}
-	if rec.ActiveSessionID != "sess-active" || rec.PreviousSessionID != "sess-init" || rec.TurnCount != 1 {
-		t.Fatalf("getFn returned unexpected record: %+v", rec)
-	}
-	if saveErr := voiceMock.saveFn(ctx, "kiosk-1", "sess-active", "sess-rotated"); saveErr != nil {
-		t.Fatalf("saveFn err: %v", saveErr)
-	}
+	require.NoError(t, err, "getFn")
+	require.Equal(t, "sess-active", rec.ActiveSessionID, "getFn returned unexpected record: %+v", rec)
+	require.Equal(t, "sess-init", rec.PreviousSessionID, "getFn returned unexpected record: %+v", rec)
+	require.Equal(t, 1, rec.TurnCount, "getFn returned unexpected record: %+v", rec)
+	require.NoError(t, voiceMock.saveFn(ctx, "kiosk-1", "sess-active", "sess-rotated"), "saveFn")
 	recAfter, err := voiceMock.getFn(ctx, "kiosk-1")
-	if err != nil {
-		t.Fatalf("getFn after rot err: %v", err)
-	}
-	if recAfter.ActiveSessionID != "sess-rotated" || recAfter.PreviousSessionID != "sess-active" || recAfter.TurnCount != 0 {
-		t.Fatalf("getFn after rot returned unexpected record: %+v", recAfter)
-	}
+	require.NoError(t, err, "getFn after rot")
+	require.Equal(t, "sess-rotated", recAfter.ActiveSessionID, "getFn after rot returned unexpected record: %+v", recAfter)
+	require.Equal(t, "sess-active", recAfter.PreviousSessionID, "getFn after rot returned unexpected record: %+v", recAfter)
+	require.Equal(t, 0, recAfter.TurnCount, "getFn after rot returned unexpected record: %+v", recAfter)
 }
 
 func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
@@ -491,9 +451,7 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 
 	pool.reconcilePoolModelsAndVoiceTargets(poolByKey, voiceMock, true, []string{"kiosk-1"})
 
-	if voiceMock.updatedEngine != "gemini_api" {
-		t.Fatalf("expected voiceMock.updatedEngine = %q, got %q", "gemini_api", voiceMock.updatedEngine)
-	}
+	require.Equal(t, "gemini_api", voiceMock.updatedEngine)
 
 	appCfgClaude := config.NewFromData(&config.ConfigData{
 		Engine: "claude",
@@ -505,65 +463,40 @@ func TestReconcilePoolModelsAndVoiceTargets_Engine(t *testing.T) {
 	}
 	voiceMockClaude := &mockFullVoicePool{}
 	poolClaude.reconcilePoolModelsAndVoiceTargets(poolByKey, voiceMockClaude, true, []string{"kiosk-1"})
-	if voiceMockClaude.updatedEngine != "claude" {
-		t.Fatalf("expected voiceMockClaude.updatedEngine = %q, got %q", "claude", voiceMockClaude.updatedEngine)
-	}
+	require.Equal(t, "claude", voiceMockClaude.updatedEngine)
 }
 
 func assertPersistedVoiceTurn(t *testing.T, pool *WorkerPool, store db.Store, deviceKey, convID, key string) {
 	t.Helper()
 	gotSess, getErr := store.GetSessionID(context.Background(), key)
-	if getErr != nil {
-		t.Fatalf("unexpected GetSessionID error: %v", getErr)
-	}
+	require.NoError(t, getErr, "unexpected GetSessionID")
 	turns, turnErr := store.GetSessionTurnCount(context.Background(), key)
-	if turnErr != nil {
-		t.Fatalf("unexpected GetSessionTurnCount error: %v", turnErr)
-	}
-	if gotSess != convID {
-		t.Fatalf("session = %q, want %q", gotSess, convID)
-	}
-	if turns != 1 {
-		t.Fatalf("turn count = %d, want 1", turns)
-	}
+	require.NoError(t, turnErr, "unexpected GetSessionTurnCount")
+	require.Equal(t, convID, gotSess)
+	require.Equal(t, 1, turns)
 	pool.persistVoiceTurnSession(context.Background(), deviceKey, convID)
 	turns2, turnErr2 := store.GetSessionTurnCount(context.Background(), key)
-	if turnErr2 != nil {
-		t.Fatalf("unexpected GetSessionTurnCount error: %v", turnErr2)
-	}
-	if turns2 != 2 {
-		t.Fatalf("turn count after 2nd turn = %d, want 2", turns2)
-	}
+	require.NoError(t, turnErr2, "unexpected GetSessionTurnCount")
+	require.Equal(t, 2, turns2)
 }
 
 func assertUnpersistedVoiceTurn(t *testing.T, store db.Store, key string) {
 	t.Helper()
 	gotSess, getErr := store.GetSessionID(context.Background(), key)
-	if getErr != nil {
-		t.Fatalf("unexpected GetSessionID error: %v", getErr)
-	}
-	if gotSess != "" {
-		t.Fatalf("expected empty session, got %q", gotSess)
-	}
+	require.NoError(t, getErr, "unexpected GetSessionID")
+	require.Empty(t, gotSess)
 	turns, turnErr := store.GetSessionTurnCount(context.Background(), key)
-	if turnErr != nil {
-		t.Fatalf("unexpected GetSessionTurnCount error: %v", turnErr)
-	}
-	if turns != 0 {
-		t.Fatalf("turn count = %d, want 0", turns)
-	}
+	require.NoError(t, turnErr, "unexpected GetSessionTurnCount")
+	require.Equal(t, 0, turns)
 }
 
 func seedVoiceSessionTurns(t *testing.T, store db.Store, key, sessID string, turns int) {
 	t.Helper()
 	ctx := context.Background()
-	if err := store.SaveSessionID(ctx, key, sessID); err != nil {
-		t.Fatalf("seed session err: %v", err)
-	}
+	require.NoError(t, store.SaveSessionID(ctx, key, sessID), "seed session")
 	for range turns {
-		if _, err := store.IncrementSessionTurnCount(ctx, key); err != nil {
-			t.Fatalf("seed turns err: %v", err)
-		}
+		_, err := store.IncrementSessionTurnCount(ctx, key)
+		require.NoError(t, err, "seed turns")
 	}
 }
 
@@ -571,45 +504,25 @@ func assertVoiceSessionRotated(t *testing.T, store db.Store, key, wantConvID, wa
 	t.Helper()
 	ctx := context.Background()
 	gotSess, err := store.GetSessionID(ctx, key)
-	if err != nil {
-		t.Fatalf("GetSessionID err: %v", err)
-	}
-	if gotSess != wantConvID {
-		t.Fatalf("session = %q, want %q", gotSess, wantConvID)
-	}
+	require.NoError(t, err, "GetSessionID")
+	require.Equal(t, wantConvID, gotSess)
 	gotPrev, err := store.GetPreviousSessionID(ctx, key)
-	if err != nil {
-		t.Fatalf("GetPreviousSessionID err: %v", err)
-	}
-	if gotPrev != wantPrevSession {
-		t.Fatalf("prev session = %q, want %q", gotPrev, wantPrevSession)
-	}
+	require.NoError(t, err, "GetPreviousSessionID")
+	require.Equal(t, wantPrevSession, gotPrev)
 	gotTurns, err := store.GetSessionTurnCount(ctx, key)
-	if err != nil {
-		t.Fatalf("GetSessionTurnCount err: %v", err)
-	}
-	if gotTurns != 1 {
-		t.Fatalf("turn count after rotation = %d, want 1", gotTurns)
-	}
+	require.NoError(t, err, "GetSessionTurnCount")
+	require.Equal(t, 1, gotTurns)
 }
 
 func assertVoiceSessionUnchanged(t *testing.T, store db.Store, key, wantSessID string, wantTurns int) {
 	t.Helper()
 	ctx := context.Background()
 	gotSess, err := store.GetSessionID(ctx, key)
-	if err != nil {
-		t.Fatalf("GetSessionID err: %v", err)
-	}
-	if gotSess != wantSessID {
-		t.Fatalf("session = %q, want %q", gotSess, wantSessID)
-	}
+	require.NoError(t, err, "GetSessionID")
+	require.Equal(t, wantSessID, gotSess)
 	gotTurns, err := store.GetSessionTurnCount(ctx, key)
-	if err != nil {
-		t.Fatalf("GetSessionTurnCount err: %v", err)
-	}
-	if gotTurns != wantTurns {
-		t.Fatalf("turns = %d, want %d", gotTurns, wantTurns)
-	}
+	require.NoError(t, err, "GetSessionTurnCount")
+	require.Equal(t, wantTurns, gotTurns)
 }
 
 func TestWorkerPool_PersistVoiceTurnSession(t *testing.T) {
@@ -665,9 +578,7 @@ func TestWorkerPool_PersistVoiceTurnSession(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			sqlStore, testDB := newTestStore(t)
-			if testDB == nil {
-				t.Fatal("expected testDB not nil")
-			}
+			require.NotNil(t, testDB, "expected testDB not nil")
 			pool := &WorkerPool{
 				cfg: WorkerPoolConfig{
 					Store: sqlStore,

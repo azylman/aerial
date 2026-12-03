@@ -236,7 +236,7 @@ func (j *runnerJournal) execute(name string, fn func(restate.RunContext) (any, e
 		}
 		j.record("retry " + name)
 	}
-	j.t.Fatalf("step %s kept failing retryably", name)
+	require.FailNow(j.t, fmt.Sprintf("step %s kept failing retryably", name))
 	return nil
 }
 
