@@ -6,7 +6,7 @@ import { useConsoleStore } from '../store/store';
 import { Header } from './Header';
 
 // Every Icon render is recorded as "name:size", which pins down exactly which components
-// re-rendered: the brand badge is the only 18px icon, tab buttons render 14px icons.
+// re-rendered: tab buttons and theme toggle render 14px icons (the brand badge uses an inline SVG).
 const iconRenders = vi.hoisted((): string[] => []);
 vi.mock('./Icon', () => ({
   Icon: ({ name, size = 14 }: { name: string; size?: number }) => {
@@ -52,8 +52,11 @@ describe('Header', () => {
   afterEach(cleanup);
 
   it('matches the static header before any data arrives', () => {
-    render(<Header />);
+    const { container } = render(<Header />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
+    const brandSvg = container.querySelector('.brand-badge svg');
+    expect(brandSvg).toBeTruthy();
+    expect(brandSvg?.getAttribute('viewBox')).toBe('0 0 128 128');
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
     const telemetry = screen.getByRole('tab', { name: /Overview/ });

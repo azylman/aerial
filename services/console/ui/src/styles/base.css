@@ -210,26 +210,19 @@ body::after {
 }
 
 .brand-badge {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
-    background: var(--brand-bg);
-    color: var(--brand-fg);
-    display: flex;
+    width: 24px;
+    height: 24px;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 700;
     line-height: 1;
     flex-shrink: 0;
 }
 
 .brand-badge svg {
-    display: none;
-}
-
-.brand-monogram {
-    line-height: 1;
+    width: 100%;
+    height: 100%;
+    display: block;
 }
 
 .brand-text h1 {
