@@ -18,14 +18,14 @@ export const USING_AND_CUSTOMIZING_CATEGORY: HandbookCategory = {
           title: 'Supported CLI Engines and Model Tiers',
           lead: 'Aerial runs four coding CLI engines behind one durable execution layer.',
           paragraphs: [
-            'The durable execution engine dispatches each turn to one configured CLI runtime. You select the active engine and default model in config.yaml.',
-            'Aerial maps channel effort levels to separate model tiers. High-effort channels use the primary model, while medium and low tiers use faster models.',
+            'The durable execution engine dispatches each turn to one configured CLI runtime. You select the active `engine` and default `model` in `config.yaml`.',
+            'Aerial maps channel effort levels to separate model tiers. High-effort channels use the primary `model`, while medium and low tiers use faster models.',
           ],
           bullets: [
-            'Set engine to claude to run Claude Code with Claude models.',
-            'Set engine to codex to run OpenAI Codex with GPT models.',
-            'Set engine to agy to run Google Antigravity with Gemini models.',
-            'Set engine to muse to run Muse Code with Muse models.',
+            'Set `engine` to `claude` to run Claude Code with Claude models.',
+            'Set `engine` to `codex` to run OpenAI Codex with GPT models.',
+            'Set `engine` to `agy` to run Google Antigravity with Gemini models.',
+            'Set `engine` to `muse` to run Muse Code with Muse models.',
           ],
           codeSnippets: [
             {
@@ -46,13 +46,13 @@ channels:
         {
           id: 'hot-swapping-engines',
           title: 'Hot-Swapping Engines Without State Loss',
-          lead: 'Change engines in config.yaml while active Discord threads keep full context.',
+          lead: 'Change engines in `config.yaml` while active Discord threads keep full context.',
           paragraphs: [
             'The durable execution engine stores conversation history, workspace state, and session records in PostgreSQL. Engine processes stay stateless between turns.',
-            'When you update engine or model in config.yaml, the GitOps sync reloads the file automatically. The next turn spawns the new CLI engine with the existing thread transcript.',
+            'When you update `engine` or `model` in `config.yaml`, the GitOps sync reloads the file automatically. The next turn spawns the new CLI engine with the existing thread transcript.',
           ],
           steps: [
-            'Edit engine and model in your private config repository.',
+            'Edit `engine` and `model` in your private config repository.',
             'Commit and push the change to trigger GitOps config sync.',
             'Send a follow-up message in any active thread to start the new engine.',
             'Verify the active engine name in the console or execution logs.',
@@ -60,13 +60,13 @@ channels:
           callout: {
             type: 'note',
             title: 'Last Known Good Configuration',
-            text: 'If config.yaml contains invalid YAML syntax, the runtime keeps the previous valid configuration in memory and posts an alert to system_channel.',
+            text: 'If `config.yaml` contains invalid YAML syntax, the runtime keeps the previous valid configuration in memory and posts an alert to `system_channel`.',
           },
         },
         {
           id: 'credential-sources-and-binaries',
           title: 'Credential Sources and Binary Overrides',
-          lead: 'Declare explicit credential paths and optional CLI binary locations in config.yaml.',
+          lead: 'Declare explicit credential paths and optional CLI binary locations in `config.yaml`.',
           paragraphs: [
             'Each CLI engine reads its authentication token from a declared credential source. See Infisical Secrets & CLI Auth for Infisical secret names and mount setup.',
             'You can override default CLI binary paths when testing custom builds or pinned releases inside the execution container.',
@@ -127,10 +127,10 @@ muse_bin: /usr/local/bin/muse`,
             'Choose the trigger type that matches your notification goal. Avoid silent polling loops inside agent turns.',
           ],
           bullets: [
-            'Use schedule_recurring for unconditional messages on a 5-field cron schedule.',
-            'Use schedule_once for one-time delayed reminders at a target time.',
-            'Use schedule_heartbeat for silent background checks that message Discord only on state changes.',
-            'Use watch_event for deterministic triggers on Flux deployments, build events, or camera alerts.',
+            'Use `schedule_recurring` for unconditional messages on a 5-field cron schedule.',
+            'Use `schedule_once` for one-time delayed reminders at a target time.',
+            'Use `schedule_heartbeat` for silent background checks that message Discord only on state changes.',
+            'Use `watch_event` for deterministic triggers on Flux deployments, build events, or camera alerts.',
           ],
           callout: {
             type: 'important',
@@ -147,9 +147,9 @@ muse_bin: /usr/local/bin/muse`,
             'The speech service also verifies speaker identity with ECAPA-TDNN embeddings before routing voice commands to the execution engine.',
           ],
           bullets: [
-            'Configure voice.engine and voice.model in config.yaml for fast voice responses.',
-            'List permitted voice tools under voice.allowed_tools to keep spoken turns focused.',
-            'Set voice.prewarmed_targets to keep kiosk audio pipelines ready for immediate playback.',
+            'Configure `voice.engine` and `voice.model` in `config.yaml` for fast voice responses.',
+            'List permitted voice tools under `voice.allowed_tools` to keep spoken turns focused.',
+            'Set `voice.prewarmed_targets` to keep kiosk audio pipelines ready for immediate playback.',
           ],
           codeSnippets: [
             {
@@ -175,10 +175,10 @@ muse_bin: /usr/local/bin/muse`,
             'Every call runs as a tracked session. You can inspect call status, steer the live conversation, or end the call from any turn.',
           ],
           steps: [
-            'Call ensure_phone_number to verify your provisioned outbound Twilio number.',
-            'Call initiate_call with a target phone number and clear call objective.',
-            'Call get_call_status or steer_call to monitor progress and send live instructions.',
-            'Call end_call to terminate an active call immediately.',
+            'Call `ensure_phone_number` to verify your provisioned outbound Twilio number.',
+            'Call `initiate_call` with a target phone number and clear call objective.',
+            'Call `get_call_status` or `steer_call` to monitor progress and send live instructions.',
+            'Call `end_call` to terminate an active call immediately.',
           ],
         },
         {
@@ -190,9 +190,9 @@ muse_bin: /usr/local/bin/muse`,
             'For authenticated workflows and user-approved purchases, pair browser sessions with scoped 1Password vault lookups and one-time Stripe virtual payment credentials.',
           ],
           steps: [
-            'Call browser_navigate to open a target URL in the isolated browser.',
-            'Call browser_snapshot to inspect interactive elements before clicking or typing.',
-            'Call browser_click and browser_type to complete form fields and navigation steps.',
+            'Call `browser_navigate` to open a target URL in the isolated browser.',
+            'Call `browser_snapshot` to inspect interactive elements before clicking or typing.',
+            'Call `browser_click` and `browser_type` to complete form fields and navigation steps.',
             'Stop and ask the user whenever a site displays a CAPTCHA or anti-bot gate.',
           ],
           callout: {
@@ -232,15 +232,15 @@ muse_bin: /usr/local/bin/muse`,
         {
           id: 'skill-directory-layout',
           title: 'Skill Directory Layout and Frontmatter',
-          lead: 'Place each skill in its own folder with a required SKILL.md entry file.',
+          lead: 'Place each skill in its own folder with a required `SKILL.md` entry file.',
           paragraphs: [
-            'Built-in skills live under .agents/skills/discord/<skill-name>/ in the core repository. Each folder contains a SKILL.md file with YAML frontmatter.',
-            'The frontmatter defines two required fields: name and description. The runtime exposes only these two fields in the initial prompt so inactive skills consume minimal context.',
+            'Built-in skills live under `.agents/skills/discord/<skill-name>/` in the core repository. Each folder contains a `SKILL.md` file with YAML frontmatter.',
+            'The frontmatter defines two required fields: `name` and `description`. The runtime exposes only these two fields in the initial prompt so inactive skills consume minimal context.',
           ],
           steps: [
-            'Create a lowercase hyphenated directory name that matches the frontmatter name field.',
-            'Write a concrete description that states exact trigger conditions and exclusions.',
-            'Keep SKILL.md focused on the core procedure and decision rules.',
+            'Create a lowercase hyphenated directory name that matches the frontmatter `name` field.',
+            'Write a concrete `description` that states exact trigger conditions and exclusions.',
+            'Keep `SKILL.md` focused on the core procedure and decision rules.',
           ],
           codeSnippets: [
             {
@@ -266,14 +266,14 @@ description: >-
           title: 'Progressive Disclosure with References and Scripts',
           lead: 'Split large domain knowledge into optional subdirectories that agents load on demand.',
           paragraphs: [
-            'Long monolithic runbooks waste context tokens on every turn. Progressive disclosure keeps SKILL.md concise and moves deep material into companion folders.',
-            'Agents read SKILL.md when a task matches its description, then read specific reference files only when the task requires those details.',
+            'Long monolithic runbooks waste context tokens on every turn. Progressive disclosure keeps `SKILL.md` concise and moves deep material into companion folders.',
+            'Agents read `SKILL.md` when a task matches its description, then read specific reference files only when the task requires those details.',
           ],
           bullets: [
-            'Store detailed schemas, checklists, and API contracts in references/.',
-            'Store deterministic helper utilities and validation scripts in scripts/.',
-            'Store static templates or sample payloads in assets/ or examples/.',
-            'Link companion files explicitly from SKILL.md so agents know when to open them.',
+            'Store detailed schemas, checklists, and API contracts in `references/`.',
+            'Store deterministic helper utilities and validation scripts in `scripts/`.',
+            'Store static templates or sample payloads in `assets/` or `examples/`.',
+            'Link companion files explicitly from `SKILL.md` so agents know when to open them.',
           ],
           codeSnippets: [
             {
@@ -291,21 +291,21 @@ description: >-
         {
           id: 'private-config-overrides',
           title: 'Private Config Repository Override Precedence',
-          lead: 'Place private skills in category subfolders under custom-skills/ in your config repository.',
+          lead: 'Place private skills in category subfolders under `custom-skills/` in your config repository.',
           paragraphs: [
-            'The core repository must remain generic and free of personal data. Author private runbooks at custom-skills/<category>/<skill-name>/SKILL.md using the common, discord, voice, or ephemeral category.',
-            'The discord and voice runtimes load common plus their own category. The ephemeral runtime loads only custom-skills/ephemeral/ and does not inherit common. Private skills shadow built-in skills with the same folder name.',
+            'The core repository must remain generic and free of personal data. Author private runbooks at `custom-skills/<category>/<skill-name>/SKILL.md` using the `common`, `discord`, `voice`, or `ephemeral` category.',
+            'The `discord` and `voice` runtimes load `common` plus their own category. The `ephemeral` runtime loads only `custom-skills/ephemeral/` and does not inherit `common`. Private skills shadow built-in skills with the same folder name.',
           ],
           steps: [
-            'Place private runbooks at custom-skills/<category>/<skill-name>/SKILL.md in your config repository.',
-            'Use common for skills shared by discord and voice, or repeat skills under ephemeral for dispatch workers.',
+            'Place private runbooks at `custom-skills/<category>/<skill-name>/SKILL.md` in your config repository.',
+            'Use `common` for skills shared by `discord` and `voice`, or repeat skills under `ephemeral` for dispatch workers.',
             'Keep personal addresses, private URLs, and household rules out of the core repository.',
             'Push changes to your config repository so GitOps syncs the updated skill automatically.',
           ],
           callout: {
             type: 'tip',
             title: 'Shadowing Built-In Skills',
-            text: 'Copy a built-in skill into custom-skills/<category>/<skill-name>/ with the same name when you need environment-specific steps without forking the core repository.',
+            text: 'Copy a built-in skill into `custom-skills/<category>/<skill-name>/` with the same name when you need environment-specific steps without forking the core repository.',
           },
         },
       ],
@@ -342,7 +342,7 @@ description: >-
           lead: 'Aerial includes a built-in RRSI framework based on Google Research’s RRSI process.',
           paragraphs: [
             'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against fixed benchmark suites before you merge them.',
-            'The eval-evolve CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
+            'The `eval-evolve` CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
           ],
           steps: [
             'Fix a baseline directory containing control and treatment runs before round 1.',
@@ -353,10 +353,10 @@ description: >-
         {
           id: 'benchmark-matrices-and-rounds',
           title: 'Running Multi-Round Benchmark Matrices',
-          lead: 'Execute eval-evolve run-round against an eval spec and a dedicated baseline directory.',
+          lead: 'Execute `eval-evolve run-round` against an eval spec and a dedicated baseline directory.',
           paragraphs: [
-            'A benchmark spec under evals/specs/ defines the task prompt, seed workspace, and deterministic grader. You can test a candidate skill across multiple CLI engines in one round.',
-            'Point -baseline-dir at a dedicated symlink directory containing only fixed baseline runs. This prevents subsequent round outputs from polluting baseline comparisons.',
+            'A benchmark spec under `evals/specs/` defines the task prompt, seed workspace, and deterministic grader. You can test a candidate skill across multiple CLI engines in one round.',
+            'Point `-baseline-dir` at a dedicated symlink directory containing only fixed baseline runs. This prevents subsequent round outputs from polluting baseline comparisons.',
           ],
           codeSnippets: [
             {
@@ -383,12 +383,12 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
           title: 'Pareto Frontier Selection and Promotion',
           lead: 'Promote only candidates that improve pass rate, latency, or token efficiency without regressions.',
           paragraphs: [
-            'The ledger tracks every candidate’s score, failure modes, and cost metrics. The eval-evolve frontier command computes the non-dominated Pareto frontier across all completed rounds.',
+            'The ledger tracks every candidate’s score, failure modes, and cost metrics. The `eval-evolve frontier` command computes the non-dominated Pareto frontier across all completed rounds.',
             'Review the diff of the winning candidate branch before opening a pull request. If a round fails mid-sweep, repair the failed round in place without discarding earlier rounds.',
           ],
           steps: [
-            'Run eval-evolve frontier to list all non-dominated skill candidates.',
-            'Run eval-evolve summarize to inspect per-engine pass rates and failure reasons.',
+            'Run `eval-evolve frontier` to list all non-dominated skill candidates.',
+            'Run `eval-evolve summarize` to inspect per-engine pass rates and failure reasons.',
             'Verify that the winning mutation stays concise and preserves general applicability.',
             'Merge the promoted skill through a standard pull request so CI validates the change.',
           ],
@@ -429,16 +429,16 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
         {
           id: 'registering-mcp-servers',
           title: 'Registering Streamable HTTP MCP Servers',
-          lead: 'Connect external tool servers in config.yaml using target-scoped categories.',
+          lead: 'Connect external tool servers in `config.yaml` using target-scoped categories.',
           paragraphs: [
-            'Aerial organizes MCP servers into four target categories: common, discord, voice, and ephemeral. The discord and voice runtimes receive common plus their own category, while ephemeral receives only mcp_servers.ephemeral.',
-            'Repeat any shared server that ephemeral dispatch workers need under mcp_servers.ephemeral. Use Streamable HTTP endpoints via server_url and optional headers, or local stdio servers with command, args, and env.',
+            'Aerial organizes MCP servers into four target categories: `common`, `discord`, `voice`, and `ephemeral`. The `discord` and `voice` runtimes receive `common` plus their own category, while `ephemeral` receives only `mcp_servers.ephemeral`.',
+            'Repeat any shared server that ephemeral dispatch workers need under `mcp_servers.ephemeral`. Use Streamable HTTP endpoints via `server_url` and optional `headers`, or local stdio servers with `command`, `args`, and `env`.',
           ],
           bullets: [
-            'Place shared tools like memory, scheduler, or issue trackers under mcp_servers.common.',
-            'Place engineering or browser tools under mcp_servers.discord.',
-            'Keep mcp_servers.voice minimal to preserve low spoken-turn latency.',
-            'Use mcp_servers.ephemeral for short-lived background dispatch workers.',
+            'Place shared tools like memory, scheduler, or issue trackers under `mcp_servers.common`.',
+            'Place engineering or browser tools under `mcp_servers.discord`.',
+            'Keep `mcp_servers.voice` minimal to preserve low spoken-turn latency.',
+            'Use `mcp_servers.ephemeral` for short-lived background dispatch workers.',
           ],
           codeSnippets: [
             {
@@ -461,8 +461,8 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
           title: 'Channel Lifecycle Webhooks Configuration',
           lead: 'Attach HTTP hooks to channel policies to filter ambient wakes, gate turns, or log telemetry.',
           paragraphs: [
-            'Each channel policy in config.yaml accepts an optional hooks block with three stages: on_wake, pre_turn, and post_turn. The pre_turn and post_turn hooks run on any active channel or thread.',
-            'The on_wake hook runs only for non-thread Discord messages in mode: channel channels, never inside threads or for HTTP client bursts. Aerial sends HTTP POST requests with Content-Type: application/json and an X-Aerial-Event header, with a default 3000 ms timeout.',
+            'Each channel policy in `config.yaml` accepts an optional `hooks` block with three stages: `on_wake`, `pre_turn`, and `post_turn`. The `pre_turn` and `post_turn` hooks run on any active channel or thread.',
+            'The `on_wake` hook runs only for non-thread Discord messages in `mode: channel` channels, never inside threads or for HTTP client bursts. Aerial sends HTTP POST requests with `Content-Type: application/json` and an `X-Aerial-Event` header, with a default 3000 ms timeout.',
           ],
           codeSnippets: [
             {
@@ -492,9 +492,9 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
           title: 'Exact JSON Contracts and Timeout Defaults',
           lead: 'Return structured JSON decisions from each hook to control routing and context injection.',
           paragraphs: [
-            'The on_wake hook runs at ingress and returns override ("wake", "drop", or "classify") plus an optional reason. When on_wake times out, the default on_timeout action is classify.',
-            'The pre_turn hook gates execution before the CLI starts and can inject prompt context or request a retry. When pre_turn times out, the default on_timeout action is drop.',
-            'The post_turn hook fires after turn completion with status, duration_ms, and token_usage. It is fire-and-forget and never blocks Discord delivery.',
+            'The `on_wake` hook runs at ingress and returns `override` (`"wake"`, `"drop"`, or `"classify"`) plus an optional `reason`. When `on_wake` times out, the default `on_timeout` action is `classify`.',
+            'The `pre_turn` hook gates execution before the CLI starts and can inject prompt context or request a retry. When `pre_turn` times out, the default `on_timeout` action is `drop`.',
+            'The `post_turn` hook fires after turn completion with `status`, `duration_ms`, and `token_usage`. It is fire-and-forget and never blocks Discord delivery.',
           ],
           codeSnippets: [
             {
@@ -562,7 +562,7 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
           callout: {
             type: 'tip',
             title: 'Safe Timeout Defaults',
-            text: 'Set on_timeout to classify on on_wake and drop on pre_turn so a slow sidecar never floods a channel with unintended turns.',
+            text: 'Set `on_timeout` to `classify` on `on_wake` and `drop` on `pre_turn` so a slow sidecar never floods a channel with unintended turns.',
           },
         },
       ],
