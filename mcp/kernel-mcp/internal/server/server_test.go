@@ -211,7 +211,16 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		{"click element not found", "browser_click", `{"selector":"#missing"}`, none, "Element not found for selector: #missing", true},
 		{"click eval failure", "browser_click", `{"selector":".btn"}`, evalFails, "Click script evaluation failed: " + evalErr, true},
 		{"click success", "browser_click", `{"selector":".btn"}`, none, `{"clicked":true,"tag":"button","text":"Add to Cart","trusted":true}`, false},
-		{"click with selector text and index", "browser_click", `{"selector":"button","text":"Add","index":1}`, none, `{"clicked":true,"tag":"button","text":"Add to Cart","trusted":true}`, false},
+		{
+			"click forwards text filter", "browser_click", `{"selector":"button","text":"Checkout"}`,
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const needle = "checkout"`, value: map[string]any{"found": true, "tag": "button", "text": "Checkout Now", "hasRect": true, "x": 120, "y": 340}}}},
+			`{"clicked":true,"tag":"button","text":"Checkout Now","trusted":true}`, false,
+		},
+		{
+			"click forwards index", "browser_click", `{"selector":"button","index":2}`,
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const el = matches[2]`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
+			`{"clicked":true,"tag":"button","text":"Third Button","trusted":true}`, false,
+		},
 		{"click direct coordinates", "browser_click", `{"x":250,"y":180}`, none, `{"clicked":true,"trusted":true,"x":250,"y":180}`, false},
 		{"click direct coordinates dispatch failure", "browser_click", `{"x":250,"y":180}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
 		{
@@ -345,18 +354,26 @@ func TestServer_ScrollDispatchesMouseWheelParams(t *testing.T) {
 
 func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
 	t.Parallel()
-	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{failList: true})
+	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
 	client := NewCDPClient(cfg)
 	t.Cleanup(func() { _ = client.Close() })
 	srv := NewServer(cfg, client)
-	if got := srv.snapshotTargetIDs(context.Background()); got != nil {
-		t.Fatalf("snapshotTargetIDs on list error = %+v, want nil", got)
-	}
 	if got := srv.followNewTabAfterClick(context.Background(), nil); got != nil {
 		t.Fatalf("followNewTabAfterClick(nil) = %+v, want nil", got)
 	}
 	if fakeSrv.getAttachedTarget() != "" || client.ActiveTargetID() != "" {
 		t.Fatalf("expected no tab switch on nil snapshot, got attached=%q active=%q", fakeSrv.getAttachedTarget(), client.ActiveTargetID())
+	}
+}
+
+func TestServer_SnapshotTargetIDsError(t *testing.T) {
+	t.Parallel()
+	_, cfg := startFakeCDPServer(t, fakeCDPOptions{failList: true})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	srv := NewServer(cfg, client)
+	if got := srv.snapshotTargetIDs(context.Background()); got != nil {
+		t.Fatalf("snapshotTargetIDs on list error = %+v, want nil", got)
 	}
 }
 

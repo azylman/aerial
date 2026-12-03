@@ -171,10 +171,12 @@ func BuildSnapshotScript(selector string, maxResults int) string {
     if (id) attrs.id = id;
     const type = el.getAttribute("type");
     if (type) attrs.type = type;
+    const isPassword = ((type || el.type || "") + "").toLowerCase() === "password";
+    const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
     const placeholder = el.getAttribute("placeholder");
     if (placeholder) attrs.placeholder = placeholder;
-    if ((!type || type.toLowerCase() !== "password") && typeof el.value === "string" && el.value !== "") {
-      attrs.value = el.value;
+    if (safeValue !== "") {
+      attrs.value = safeValue;
     }
     if (el.attributes) {
       for (let j = 0; j < el.attributes.length; j++) {
@@ -187,7 +189,7 @@ func BuildSnapshotScript(selector string, maxResults int) string {
     elements.push({
       index: i,
       tag: el.tagName ? el.tagName.toLowerCase() : "",
-      text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim(),
+      text: (el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(),
       role: el.getAttribute("role") || "",
       ariaLabel: el.getAttribute("aria-label") || "",
       name: el.getAttribute("name") || "",
@@ -235,10 +237,15 @@ func BuildClickTargetScript(selector, text string, index int) string {
 	selJSON := strconv.Quote(selector)
 	textJSON := strconv.Quote(strings.ToLower(strings.TrimSpace(text)))
 	return fmt.Sprintf(`(() => {
+  const safeText = el => {
+    const isPassword = ((el.getAttribute("type") || el.type || "") + "").toLowerCase() === "password";
+    const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
+    return (el.innerText || safeValue || el.getAttribute("aria-label") || "").trim();
+  };
   const nodes = Array.from(document.querySelectorAll(%s));
   const needle = %s;
   const matches = needle
-    ? nodes.filter(el => (el.innerText || el.value || el.getAttribute("aria-label") || "").toLowerCase().includes(needle))
+    ? nodes.filter(el => safeText(el).toLowerCase().includes(needle))
     : nodes;
   const el = matches[%d];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
@@ -255,7 +262,7 @@ func BuildClickTargetScript(selector, text string, index int) string {
   return {
     found: true,
     tag: el.tagName ? el.tagName.toLowerCase() : "",
-    text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim(),
+    text: safeText(el),
     hasRect: hasRect,
     x: x,
     y: y,

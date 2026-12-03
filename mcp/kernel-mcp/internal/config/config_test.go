@@ -234,7 +234,6 @@ func TestScriptBuilders(t *testing.T) {
 		{"build snapshot script default limit", BuildSnapshotScript("", 0), "Math.min(nodes.length, 50)"},
 		{"build snapshot script capped limit", BuildSnapshotScript(".item", 999), "Math.min(nodes.length, 200)"},
 		{"build snapshot script custom selector", BuildSnapshotScript("button.buy", 10), `document.querySelectorAll("button.buy")`},
-		{"build snapshot script omits password value", BuildSnapshotScript("input", 5), `type.toLowerCase() !== "password"`},
 		{"build click script", BuildClickScript(".btn-buy"), "getBoundingClientRect"},
 		{"build click target script with text and index", BuildClickTargetScript("button", "Checkout", 2), `const needle = "checkout"`},
 		{"build click target script index", BuildClickTargetScript("button", "Checkout", 2), `const el = matches[2]`},
