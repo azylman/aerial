@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // Route/handler ordering check and -fix sorter, ported from mirrormere.
@@ -275,12 +277,12 @@ func checkOrFixFileOrdering(fullPath, rel string, fix bool) ([]string, error) {
 
 	formatted, err := applyOrderingFixes(src, fixable)
 	if err != nil {
-		return nil, fmt.Errorf("format %s after sorting: %w", rel, err)
+		return nil, oops.In(errDomain).Wrapf(err, "format %s after sorting", rel)
 	}
 
 	if !bytes.Equal(formatted, src) {
 		if err := os.WriteFile(fullPath, formatted, 0o644); err != nil {
-			return nil, fmt.Errorf("write %s: %w", rel, err)
+			return nil, oops.In(errDomain).Wrapf(err, "write %s", rel)
 		}
 	}
 

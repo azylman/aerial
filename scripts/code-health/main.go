@@ -18,6 +18,9 @@ import (
 	"strings"
 )
 
+// errDomain is the oops domain for every error built in code-health.
+const errDomain = "code-health.main"
+
 const (
 	newHTTPPromptDispatcherFunc = "NewHTTPPromptDispatcher"
 )
@@ -164,6 +167,12 @@ func runCheck(absRoot, baselinePath string, targets, testTargets []string, r rul
 	}
 	allTargets = r.withoutSkipped(allTargets)
 	violations = append(violations, checkNoImperativeDDL(absRoot, r.withoutSkipped(ddlTargets))...)
+	if r.testRuleEnabled(ruleStdlibErrors) {
+		violations = append(violations, checkNoStdlibErrors(absRoot, targets)...)
+	}
+	if r.testRuleEnabled(ruleTestifyAssertions) {
+		violations = append(violations, checkTestifyAssertions(absRoot, testTargets)...)
+	}
 	violations = append(violations, checkSynapseZeroVanadis(absRoot, allTargets)...)
 	violations = append(violations, checkUTF8BOM(absRoot, allTargets)...)
 	violations = append(violations, checkNoMainInTests(absRoot, testTargets)...)

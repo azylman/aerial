@@ -3,8 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const unsortedRoutesSource = `package pkg
@@ -140,9 +142,7 @@ func setupConfig(t *testing.T, dir, configJSON string) string {
 	if configJSON == "missing" {
 		return p
 	}
-	if err := os.WriteFile(p, []byte(configJSON), 0o644); err != nil {
-		t.Fatalf("write config: %v", err)
-	}
+	require.NoError(t, os.WriteFile(p, []byte(configJSON), 0o644), "write config")
 	return p
 }
 
@@ -150,12 +150,8 @@ func verifyFileContains(t *testing.T, dir string, want map[string]string) {
 	t.Helper()
 	for rel, snippet := range want {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatalf("read %s: %v", rel, err)
-		}
-		if !strings.Contains(string(data), snippet) {
-			t.Errorf("%s does not contain %q:\n%s", rel, snippet, data)
-		}
+		require.NoError(t, err, "read %s", rel)
+		assert.Contains(t, string(data), snippet, rel)
 	}
 }
 
@@ -165,6 +161,8 @@ func testRunConfigCases() []testRunCase {
 		{name: "malformed config json fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: "{bad", wantCode: 1, wantErr: "load config"},
 		{name: "unknown config key fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: `{"max_lines":10}`, wantCode: 1, wantErr: `unknown field "max_lines"`},
 		{name: "unknown test rule fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: `{"disabled_test_rules":["no-such-rule"]}`, wantCode: 1, wantErr: `unknown test rule "no-such-rule"`},
+		{name: "stdlib errors and t.Fatal fail by default", files: map[string]string{"pkg/a.go": stdlibErrorsSource, "pkg/a_test.go": tFatalSource}, wantCode: 1, wantErr: "2 ratchet violation(s)"},
+		{name: "disabled stdlib-errors and testify-assertions pass", files: map[string]string{"pkg/a.go": stdlibErrorsSource, "pkg/a_test.go": tFatalSource}, configJSON: `{"disabled_test_rules":["stdlib-errors","testify-assertions"]}`, wantCode: 0, wantOut: "Checked 2 Go file(s)"},
 		{name: "negative threshold fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: `{"max_depth":-1}`, wantCode: 1, wantErr: "thresholds must not be negative"},
 		{name: "negative max_test_table_fields fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: `{"max_test_table_fields":-1}`, wantCode: 1, wantErr: "thresholds must not be negative"},
 		{name: "parent skipped dir fails", files: map[string]string{"pkg/a.go": "package pkg\n"}, configJSON: `{"skipped":["../x"]}`, wantCode: 1, wantErr: `invalid skipped directory "../x"`},
@@ -278,3 +276,8 @@ func testRunBlankDiscardCases() []testRunCase {
 		},
 	}
 }
+
+const (
+	stdlibErrorsSource = "package pkg\n\nimport \"fmt\"\n\nfunc F() error { return fmt.Errorf(\"x\") }\n"
+	tFatalSource       = "package pkg\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { t.Fatal(\"x\") }\n"
+)
