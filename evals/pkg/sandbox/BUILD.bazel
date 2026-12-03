@@ -5,6 +5,7 @@ go_library(
     name = "sandbox",
     srcs = [
         "bwrap.go",
+        "prune.go",
         "runner.go",
         "sterile.go",
         "transcript.go",
@@ -23,6 +24,7 @@ go_test(
     name = "sandbox_test",
     srcs = [
         "bwrap_test.go",
+        "prune_test.go",
         "runner_test.go",
         "sterile_test.go",
         "transcript_test.go",
@@ -31,5 +33,6 @@ go_test(
     deps = [
         "//services/eri/pkg/config",
         "//services/eri/pkg/runner",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

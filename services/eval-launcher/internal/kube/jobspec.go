@@ -278,16 +278,24 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 		evalArgs = append(evalArgs, "--auth-file", authFile.filePath)
 	}
 
+	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
 	if req.Grader == "" {
-		return []string{"/usr/local/bin/eval-runner"}, evalArgs
+		script := `out_dir="$1"; shift 1; trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; /usr/local/bin/eval-runner "$@"`
+		args := make([]string, 0, len(evalArgs)+1)
+		args = append(args, outDir)
+		args = append(args, evalArgs...)
+		return shCommand(script), args
 	}
 
-	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
-	script := `out_dir="$1"; grader="$2"; shift 2; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
+	script := `out_dir="$1"; grader="$2"; shift 2; trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
 	args := make([]string, 0, len(evalArgs)+2)
 	args = append(args, outDir, req.Grader)
 	args = append(args, evalArgs...)
-	return []string{"/bin/sh", "-eu", "-c", script, "--"}, args
+	return shCommand(script), args
+}
+
+func shCommand(script string) []string {
+	return []string{"/bin/sh", "-eu", "-c", script, "--"}
 }
 
 func buildRunnerEnv(cfg JobTemplateConfig, req model.RunRequest) []corev1.EnvVar {
