@@ -1,8 +1,10 @@
 package pgutil
 
 import (
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestPGStringSlice_Scan_TableDriven(t *testing.T) {
@@ -39,13 +41,13 @@ func TestPGStringSlice_Scan_TableDriven(t *testing.T) {
 			}
 
 			err := scanner.Scan(tc.input)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("Scan(%v) error = %v, wantErr = %v", tc.input, err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "Scan(%v)", tc.input)
+				return
 			}
-			if !tc.wantErr && !tc.destNil {
-				if !reflect.DeepEqual(target, tc.wantSlice) {
-					t.Errorf("Scan() got = %v, want = %v", target, tc.wantSlice)
-				}
+			require.NoError(t, err, "Scan(%v)", tc.input)
+			if !tc.destNil {
+				assert.Equal(t, tc.wantSlice, target, "Scan()")
 			}
 		})
 	}
@@ -71,9 +73,7 @@ func TestFormatPGTextArray_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got := FormatPGTextArray(tc.input)
-			if got != tc.expected {
-				t.Errorf("FormatPGTextArray(%v) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, got, "FormatPGTextArray(%v)", tc.input)
 		})
 	}
 }
@@ -101,12 +101,12 @@ func TestParsePGTextArray_TableDriven(t *testing.T) {
 			t.Parallel()
 
 			got, err := parsePGTextArray(tc.input)
-			if (err != nil) != tc.expectErr {
-				t.Fatalf("parsePGTextArray(%v) err = %v, expectErr = %v", tc.input, err, tc.expectErr)
+			if tc.expectErr {
+				require.Error(t, err, "parsePGTextArray(%v)", tc.input)
+				return
 			}
-			if !tc.expectErr && !reflect.DeepEqual(got, tc.expected) {
-				t.Errorf("parsePGTextArray(%v) = %v, want %v", tc.input, got, tc.expected)
-			}
+			require.NoError(t, err, "parsePGTextArray(%v)", tc.input)
+			assert.Equal(t, tc.expected, got, "parsePGTextArray(%v)", tc.input)
 		})
 	}
 }
