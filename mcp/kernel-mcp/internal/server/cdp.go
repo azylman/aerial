@@ -64,7 +64,7 @@ type CDPClient struct {
 	activeTargetID    string
 	activeSessionID   string
 	lastNavHost       string
-	lastNavAt         time.Time
+	nextNavAt         time.Time
 	isolatedContextID int
 	inFlight          int
 	idleTimer         *time.Timer
@@ -277,7 +277,6 @@ func (c *CDPClient) detachIdle(ctx context.Context, conn *websocket.Conn) {
 	}
 	sessID := c.activeSessionID
 	c.activeConn = nil
-	c.activeTargetID = ""
 	c.activeSessionID = ""
 	c.lastNavHost = ""
 	c.isolatedContextID = 0
@@ -304,7 +303,6 @@ func (c *CDPClient) handleDisconnect(conn *websocket.Conn, err error) {
 	c.stateMu.Lock()
 	if c.activeConn == conn {
 		c.activeConn = nil
-		c.activeTargetID = ""
 		c.activeSessionID = ""
 		c.lastNavHost = ""
 		c.isolatedContextID = 0
@@ -727,18 +725,25 @@ func (c *CDPClient) GoBack(ctx context.Context) (string, error) {
 // Navigate tells CDP to navigate to url with pacing and waits for settle delay.
 func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 	host, _ := config.ParseURLHostPort(destURL)
+	var waitDur time.Duration
 	c.stateMu.Lock()
 	sameHost := host != "" && c.lastNavHost == host
-	lastNavAt := c.lastNavAt
+	if c.cfg != nil && c.cfg.MinNavInterval > 0 {
+		now := time.Now()
+		if now.Before(c.nextNavAt) {
+			waitDur = c.nextNavAt.Sub(now)
+			c.nextNavAt = c.nextNavAt.Add(c.cfg.MinNavInterval)
+		} else {
+			c.nextNavAt = now.Add(c.cfg.MinNavInterval)
+		}
+	}
 	c.stateMu.Unlock()
 
-	if c.cfg != nil && c.cfg.MinNavInterval > 0 && !lastNavAt.IsZero() {
-		if remaining := c.cfg.MinNavInterval - time.Since(lastNavAt); remaining > 0 {
-			select {
-			case <-time.After(remaining):
-			case <-ctx.Done():
-				return ctx.Err()
-			}
+	if waitDur > 0 {
+		select {
+		case <-time.After(waitDur):
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
 	if sameHost {
@@ -753,7 +758,6 @@ func (c *CDPClient) Navigate(ctx context.Context, destURL string) error {
 
 	c.stateMu.Lock()
 	c.lastNavHost = host
-	c.lastNavAt = time.Now()
 	c.isolatedContextID = 0
 	c.stateMu.Unlock()
 

@@ -302,10 +302,15 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 
 func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
 	t.Parallel()
-	cfg := &config.Config{}
-	srv := NewServer(cfg, NewCDPClient(cfg))
+	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	srv := NewServer(cfg, client)
 	if got := srv.followNewTabAfterClick(context.Background(), nil); got != nil {
 		t.Fatalf("followNewTabAfterClick(nil) = %+v, want nil", got)
+	}
+	if fakeSrv.getAttachedTarget() != "" || client.ActiveTargetID() != "" {
+		t.Fatalf("expected no tab switch on nil snapshot, got attached=%q active=%q", fakeSrv.getAttachedTarget(), client.ActiveTargetID())
 	}
 }
 

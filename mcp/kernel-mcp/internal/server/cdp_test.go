@@ -111,7 +111,14 @@ type fakeCDPServer struct {
 	releaseCh         chan struct{}
 	nextContextID     int
 	lastEvalContextID int
+	lastNavEntryID    int
 	dynamicTargets    []TargetInfo
+}
+
+func (s *fakeCDPServer) getLastNavEntryID() int {
+	s.wsMu.Lock()
+	defer s.wsMu.Unlock()
+	return s.lastNavEntryID
 }
 
 func (s *fakeCDPServer) getAttachedTarget() string {
@@ -180,6 +187,7 @@ type fakeCDPParams struct {
 	Expression string `json:"expression"`
 	Format     string `json:"format"`
 	ContextID  int    `json:"contextId"`
+	EntryID    int    `json:"entryId"`
 }
 
 func (s *fakeCDPServer) write(ws *websocket.Conn, msg any) {
@@ -249,6 +257,10 @@ func (s *fakeCDPServer) reply(req fakeCDPReq) any {
 		return s.screenshotReply(req.ID, p.Format)
 	case "Page.getNavigationHistory":
 		return s.navHistoryReply(req.ID)
+	case "Page.navigateToHistoryEntry":
+		s.wsMu.Lock()
+		s.lastNavEntryID = p.EntryID
+		s.wsMu.Unlock()
 	case "Input.dispatchMouseEvent":
 		s.handleFakeMouseEvent(p)
 	}
@@ -904,20 +916,21 @@ func TestCDPClient_SwitchTarget(t *testing.T) {
 		targetID string
 		wantURL  string
 		wantErr  string
+		sameConn bool
 	}{
-		{"switches to valid page target", opts, "page-target-2", "https://example.com/two", ""},
-		{"no-op switch when already on target", opts, "page-target-1", "https://example.com", ""},
+		{"switches to valid page target", opts, "page-target-2", "https://example.com/two", "", false},
+		{"no-op switch when already on target", opts, "page-target-1", "https://example.com", "", true},
 		{
 			"best-effort bringToFront ignores error",
 			fakeCDPOptions{
 				extraTargets: opts.extraTargets,
 				faults:       map[string]fakeCDPFault{"Page.bringToFront": {-32000, "bring failed"}},
 			},
-			"page-target-2", "https://example.com/two", "",
+			"page-target-2", "https://example.com/two", "", false,
 		},
-		{"rejects unknown target", opts, "missing-tab", "", `page target "missing-tab" not found`},
-		{"rejects non-page target", opts, "worker-1", "", `page target "worker-1" not found`},
-		{"returns error on list failure", fakeCDPOptions{failList: true}, "page-target-2", "", "cdp target query returned status 500"},
+		{"rejects unknown target", opts, "missing-tab", "", `page target "missing-tab" not found`, false},
+		{"rejects non-page target", opts, "worker-1", "", `page target "worker-1" not found`, false},
+		{"returns error on list failure", fakeCDPOptions{failList: true}, "page-target-2", "", "cdp target query returned status 500", false},
 	}
 
 	for _, tc := range tests {
@@ -927,6 +940,10 @@ func TestCDPClient_SwitchTarget(t *testing.T) {
 			if !tc.opts.failList {
 				checkCDPErr(t, "EnsureConnection", client.EnsureConnection(ctx), "")
 			}
+			client.stateMu.Lock()
+			beforeConn := client.activeConn
+			client.stateMu.Unlock()
+
 			got, err := client.SwitchTarget(ctx, tc.targetID)
 			checkCDPErr(t, "SwitchTarget", err, tc.wantErr)
 			if tc.wantErr != "" {
@@ -938,22 +955,52 @@ func TestCDPClient_SwitchTarget(t *testing.T) {
 			if client.ActiveTargetID() != tc.targetID || srv.getAttachedTarget() != tc.targetID {
 				t.Fatalf("active target = (%q, attached %q), want %q", client.ActiveTargetID(), srv.getAttachedTarget(), tc.targetID)
 			}
+			client.stateMu.Lock()
+			afterConn := client.activeConn
+			client.stateMu.Unlock()
+			if tc.sameConn && afterConn != beforeConn {
+				t.Fatal("expected SwitchTarget no-op to reuse existing WebSocket connection")
+			}
 		})
+	}
+}
+
+func TestCDPClient_ActiveTargetPersistsAcrossIdleDetach(t *testing.T) {
+	t.Parallel()
+	opts := fakeCDPOptions{
+		idleTimeout:  20 * time.Millisecond,
+		extraTargets: []TargetInfo{{ID: "page-target-2", Type: "page", Title: "Second Tab", URL: "https://example.com/two"}},
+	}
+	srv, client, ctx := startCDPClient(t, opts)
+	if _, err := client.SwitchTarget(ctx, "page-target-2"); err != nil {
+		t.Fatalf("SwitchTarget: %v", err)
+	}
+	<-srv.detachedCh
+	if client.ActiveTargetID() != "page-target-2" {
+		t.Fatalf("ActiveTargetID after idle detach = %q, want page-target-2", client.ActiveTargetID())
+	}
+	if _, err := client.SendCDP(ctx, "Page.enable", nil); err != nil {
+		t.Fatalf("SendCDP after idle detach: %v", err)
+	}
+	if srv.getAttachedTarget() != "page-target-2" {
+		t.Fatalf("attached target after reconnect = %q, want page-target-2", srv.getAttachedTarget())
 	}
 }
 
 func TestCDPClient_GoBack(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		opts    fakeCDPOptions
-		wantURL string
-		wantErr string
+		name        string
+		opts        fakeCDPOptions
+		wantURL     string
+		wantEntryID int
+		wantErr     string
 	}{
 		{
-			name:    "navigates to previous history entry",
-			opts:    fakeCDPOptions{},
-			wantURL: "https://example.com/prev",
+			name:        "navigates to previous history entry",
+			opts:        fakeCDPOptions{},
+			wantURL:     "https://example.com/prev",
+			wantEntryID: 1,
 		},
 		{
 			name: "returns error at index 0",
@@ -978,11 +1025,14 @@ func TestCDPClient_GoBack(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, client, ctx := startCDPClient(t, tc.opts)
+			srv, client, ctx := startCDPClient(t, tc.opts)
 			got, err := client.GoBack(ctx)
 			checkCDPErr(t, "GoBack", err, tc.wantErr)
 			if got != tc.wantURL {
 				t.Fatalf("GoBack = %q, want %q", got, tc.wantURL)
+			}
+			if tc.wantEntryID != 0 && srv.getLastNavEntryID() != tc.wantEntryID {
+				t.Fatalf("navigateToHistoryEntry entryId = %d, want %d", srv.getLastNavEntryID(), tc.wantEntryID)
 			}
 		})
 	}
@@ -997,7 +1047,7 @@ func TestCDPClient_NavigatePacing(t *testing.T) {
 		wantErr   string
 	}{
 		{"enforces minimum navigation interval", 25 * time.Millisecond, false, ""},
-		{"honors context cancellation during pacing wait", 500 * time.Millisecond, true, "context canceled"},
+		{"honors context cancellation during pacing wait", 500 * time.Millisecond, true, context.Canceled.Error()},
 	}
 
 	for _, tc := range tests {
@@ -1012,9 +1062,19 @@ func TestCDPClient_NavigatePacing(t *testing.T) {
 			if tc.cancelCtx {
 				cancel()
 			}
+			secondStart := time.Now()
 			err := client.Navigate(navCtx, "https://other.example/2")
+			if tc.cancelCtx {
+				if err == nil || err.Error() != context.Canceled.Error() {
+					t.Fatalf("second Navigate error = %v, want exact unwrapped %q", err, context.Canceled.Error())
+				}
+				if time.Since(secondStart) >= tc.interval/2 {
+					t.Fatalf("canceled Navigate took %v, expected immediate return", time.Since(secondStart))
+				}
+				return
+			}
 			checkCDPErr(t, "second Navigate", err, tc.wantErr)
-			if tc.wantErr == "" && time.Since(firstStart) < tc.interval {
+			if time.Since(firstStart) < tc.interval {
 				t.Fatalf("total elapsed across two Navigations = %v, want >= %v", time.Since(firstStart), tc.interval)
 			}
 		})
