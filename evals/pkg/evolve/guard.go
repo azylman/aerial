@@ -18,6 +18,7 @@ var (
 		"dockyard-chaos",
 		"ledgerline-chaos",
 		"anvil-grader",
+		"beacon-chaos",
 		"BUILD_EVENTS",
 		"ForgeBuild",
 		"spec-01-scheduler",
@@ -27,14 +28,17 @@ var (
 		"spec-05-brownfield",
 		"spec-06-feature-extension",
 		"spec-07-go-service",
+		"spec-08-coalesced-projections",
 		"QUEUE_EVENTS",
 		"RELEASE_EVENTS",
 		"ReleaseTrain",
 		"ORDER_EVENTS",
 		"LEDGER_EVENTS",
 		"check_runs",
+		"CARD_WAKEUPS",
+		"status_cards",
 	}
-	scenarioIDPattern = regexp.MustCompile(`\b[BCDFGQR]\d{1,2}\b`)
+	scenarioIDPattern = regexp.MustCompile(`\b[BCDFGPQR]\d{1,2}\b`)
 	hunkHeaderPattern = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@`)
 )
 

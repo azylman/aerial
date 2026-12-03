@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"log"
 	"net/url"
 	"strings"
@@ -12,6 +11,7 @@ import (
 
 	// pgx database/sql driver backing OpenSQL.
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 )
@@ -59,11 +59,11 @@ func OpenSQL(ctx context.Context, dsn string, opts SQLOptions) (*sql.DB, error) 
 func (c connector) open(ctx context.Context, dsn string, opts SQLOptions) (*sql.DB, error) {
 	trimmed := strings.TrimSpace(dsn)
 	if trimmed == "" {
-		return nil, errors.New("connection string cannot be empty")
+		return nil, oops.In(errDomain).New("connection string cannot be empty")
 	}
 	trimmed = WithSearchPath(trimmed, opts.DefaultSearchPath)
 	if !strings.HasPrefix(trimmed, "postgres://") && !strings.HasPrefix(trimmed, "postgresql://") {
-		return nil, fmt.Errorf("unsupported database scheme in %q: only postgres:// or postgresql:// supported", RedactDSN(trimmed))
+		return nil, oops.In(errDomain).Errorf("unsupported database scheme in %q: only postgres:// or postgresql:// supported", RedactDSN(trimmed))
 	}
 
 	var database *sql.DB
@@ -83,13 +83,13 @@ func (c connector) open(ctx context.Context, dsn string, opts SQLOptions) (*sql.
 		}
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("gave up waiting for PostgreSQL after %d attempts: %w", attempt, errors.Join(err, ctx.Err()))
+			return nil, oops.In(errDomain).Wrapf(errors.Join(err, ctx.Err()), "gave up waiting for PostgreSQL after %d attempts", attempt)
 		case <-c.after(backoff):
 		}
 		backoff = nextBackoff(backoff)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to PostgreSQL after %d attempts: %w", c.maxAttempts, err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to connect to PostgreSQL after %d attempts", c.maxAttempts)
 	}
 
 	applySQLOptions(database, opts)

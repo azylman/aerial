@@ -1,8 +1,9 @@
 package discordutil
 
 import (
-	"maps"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestTokenEnvKey(t *testing.T) {
@@ -20,9 +21,7 @@ func TestTokenEnvKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TokenEnvKey(tc.agent); got != tc.want {
-				t.Errorf("TokenEnvKey(%q) = %q, want %q", tc.agent, got, tc.want)
-			}
+			assert.Equal(t, tc.want, TokenEnvKey(tc.agent), "TokenEnvKey(%q)", tc.agent)
 		})
 	}
 }
@@ -46,9 +45,7 @@ func TestAgentTokensFromEnv(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := AgentTokensFromEnv(tc.environ); !maps.Equal(got, tc.want) {
-				t.Errorf("AgentTokensFromEnv = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, AgentTokensFromEnv(tc.environ), "AgentTokensFromEnv")
 		})
 	}
 }

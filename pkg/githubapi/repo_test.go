@@ -1,6 +1,10 @@
 package githubapi
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+)
 
 func TestQualifyRepo(t *testing.T) {
 	t.Parallel()
@@ -22,9 +26,7 @@ func TestQualifyRepo(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := QualifyRepo(tc.owner, tc.repo); got != tc.want {
-				t.Errorf("QualifyRepo(%q, %q) = %q, want %q", tc.owner, tc.repo, got, tc.want)
-			}
+			assert.Equal(t, tc.want, QualifyRepo(tc.owner, tc.repo), "QualifyRepo(%q, %q)", tc.owner, tc.repo)
 		})
 	}
 }

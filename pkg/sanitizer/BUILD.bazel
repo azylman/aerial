@@ -15,5 +15,9 @@ go_test(
         "sanitizer_test.go",
     ],
     embed = [":sanitizer"],
-    deps = ["//pkg/hermetictest"],
+    deps = [
+        "//pkg/hermetictest",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
+    ],
 )

@@ -9,9 +9,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type failingWriter struct {
@@ -26,14 +27,10 @@ func TestArchiveCoverageDir_TableDriven(t *testing.T) {
 	t.Parallel()
 
 	tmpDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("sample-data"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, "file1.txt"), []byte("sample-data"), 0o600))
 
 	subDirParent := t.TempDir()
-	if err := os.Mkdir(filepath.Join(subDirParent, "nested"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Mkdir(filepath.Join(subDirParent, "nested"), 0o700))
 
 	tests := []struct {
 		name       string
@@ -52,14 +49,10 @@ func TestArchiveCoverageDir_TableDriven(t *testing.T) {
 			t.Parallel()
 			err := archiveCoverageDir(tc.writer, tc.dir)
 			if tc.wantErrMsg == "" {
-				if err != nil {
-					t.Fatalf("unexpected error: %v", err)
-				}
+				require.NoError(t, err)
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErrMsg) {
-				t.Fatalf("expected error containing %q, got: %v", tc.wantErrMsg, err)
-			}
+			require.ErrorContains(t, err, tc.wantErrMsg)
 		})
 	}
 }
@@ -126,15 +119,11 @@ func TestHandleCoverageFlush_TableDriven(t *testing.T) {
 
 			handler.ServeHTTP(rec, req)
 
-			if rec.Code != tc.wantStatus {
-				t.Errorf("HandleCoverageFlush status = %d, want %d", rec.Code, tc.wantStatus)
+			assert.Equal(t, tc.wantStatus, rec.Code, "HandleCoverageFlush status")
+			if tc.wantCT != "" {
+				assert.Equal(t, tc.wantCT, rec.Header().Get("Content-Type"), "HandleCoverageFlush Content-Type")
 			}
-			if tc.wantCT != "" && rec.Header().Get("Content-Type") != tc.wantCT {
-				t.Errorf("HandleCoverageFlush Content-Type = %q, want %q", rec.Header().Get("Content-Type"), tc.wantCT)
-			}
-			if tc.wantBodySubstr != "" && !strings.Contains(rec.Body.String(), tc.wantBodySubstr) {
-				t.Errorf("HandleCoverageFlush body = %q, want substring %q", rec.Body.String(), tc.wantBodySubstr)
-			}
+			assert.Contains(t, rec.Body.String(), tc.wantBodySubstr, "HandleCoverageFlush body")
 		})
 	}
 }
@@ -163,16 +152,11 @@ func archiveEntries(t *testing.T, r io.Reader) []string {
 		if errors.Is(err, io.EOF) {
 			return got
 		}
-		if err != nil {
-			t.Fatalf("read archive: %v", err)
-		}
+		require.NoError(t, err, "read archive")
 		data, err := io.ReadAll(tr)
-		if err != nil {
-			t.Fatalf("read archive entry: %v", err)
-		}
-		if string(data) != hdr.Name+"-bytes" || hdr.Mode != 0o600 {
-			t.Errorf("entry %s = (%q, %o), want (%q, 600)", hdr.Name, data, hdr.Mode, hdr.Name+"-bytes")
-		}
+		require.NoError(t, err, "read archive entry")
+		assert.Equal(t, hdr.Name+"-bytes", string(data), "entry %s content", hdr.Name)
+		assert.Equal(t, int64(0o600), hdr.Mode, "entry %s mode", hdr.Name)
 		got = append(got, hdr.Name)
 	}
 }
@@ -217,19 +201,13 @@ func TestArchiveCoverage_ArchiveFiles(t *testing.T) {
 			var buf bytes.Buffer
 			err := ArchiveCoverage(&buf, writeMeta, writeCounters)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("ArchiveCoverage error = %v, want substring %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "ArchiveCoverage error")
 				return
 			}
-			if err != nil {
-				t.Fatalf("ArchiveCoverage unexpected error: %v", err)
-			}
+			require.NoError(t, err, "ArchiveCoverage")
 
 			got := archiveEntries(t, &buf)
-			if !reflect.DeepEqual(got, tc.wantFiles) {
-				t.Errorf("archive files = %v, want %v", got, tc.wantFiles)
-			}
+			assert.Equal(t, tc.wantFiles, got, "archive files")
 		})
 	}
 }

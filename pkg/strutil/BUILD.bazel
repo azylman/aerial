@@ -12,4 +12,5 @@ go_test(
     name = "strutil_test",
     srcs = ["strutil_test.go"],
     embed = [":strutil"],
+    deps = ["@com_github_stretchr_testify//assert:go_default_library"],
 )

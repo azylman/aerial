@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/goleak"
 )
@@ -74,9 +75,7 @@ func TestHermeticTransport_BlocksNonLoopbackAndReservedPorts(t *testing.T) {
 			if tc.url != "" {
 				var err error
 				req, err = http.NewRequestWithContext(context.Background(), http.MethodGet, tc.url, http.NoBody)
-				if err != nil {
-					t.Fatalf("NewRequest: %v", err)
-				}
+				require.NoError(t, err, "NewRequest")
 			}
 			resp, err := tr.RoundTrip(req)
 			gotStatus := 0
@@ -84,19 +83,13 @@ func TestHermeticTransport_BlocksNonLoopbackAndReservedPorts(t *testing.T) {
 				gotStatus = resp.StatusCode
 				_ = resp.Body.Close()
 			}
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, tc.wantErr)
 			}
-			if tc.wantErr == "" && gotErr != "" || !strings.Contains(gotErr, tc.wantErr) {
-				t.Fatalf("err = %q, want containing %q", gotErr, tc.wantErr)
-			}
-			if gotStatus != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", gotStatus, tc.wantStatus)
-			}
-			if strings.Join(base.hosts, ",") != strings.Join(tc.wantHosts, ",") {
-				t.Fatalf("base saw hosts %v, want %v", base.hosts, tc.wantHosts)
-			}
+			require.Equal(t, tc.wantStatus, gotStatus, "status")
+			require.Equal(t, tc.wantHosts, base.hosts, "base saw hosts")
 		})
 	}
 }
@@ -119,8 +112,8 @@ func TestTransportCloseIdleConnections(t *testing.T) {
 				tr.Base = tc.base
 			}
 			tr.CloseIdleConnections()
-			if tc.base != nil && tc.base.closed != tc.wantClosed {
-				t.Fatalf("closed = %d, want %d", tc.base.closed, tc.wantClosed)
+			if tc.base != nil {
+				require.Equal(t, tc.wantClosed, tc.base.closed, "closed")
 			}
 		})
 	}
@@ -132,36 +125,23 @@ func TestInstallAndDefaultBase(t *testing.T) {
 	defer srv.Close()
 
 	installed, ok := http.DefaultTransport.(*Transport)
-	if !ok {
-		t.Fatalf("Main did not install the guard: DefaultTransport is %T", http.DefaultTransport)
-	}
+	require.True(t, ok, "Main did not install the guard: DefaultTransport is %T", http.DefaultTransport)
 	Install()()
-	if http.DefaultTransport != installed {
-		t.Fatal("Install on an installed guard must be a no-op")
-	}
+	require.Same(t, installed, http.DefaultTransport, "Install on an installed guard must be a no-op")
 
 	http.DefaultTransport = installed.Base
 	restore := Install()
-	if _, ok := http.DefaultTransport.(*Transport); !ok {
-		t.Fatalf("Install did not wrap DefaultTransport: %T", http.DefaultTransport)
-	}
+	require.IsType(t, &Transport{}, http.DefaultTransport, "Install did not wrap DefaultTransport")
 	restore()
-	if http.DefaultTransport != installed.Base {
-		t.Fatal("restore did not put back the previous transport")
-	}
+	require.Same(t, installed.Base, http.DefaultTransport, "restore did not put back the previous transport")
 	http.DefaultTransport = installed
 
 	resp, err := (&http.Client{Transport: &Transport{}}).Get(srv.URL)
-	if err != nil {
-		t.Fatalf("nil-base Transport through default: %v", err)
-	}
+	require.NoError(t, err, "nil-base Transport through default")
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("status = %d, want %d", resp.StatusCode, http.StatusAccepted)
-	}
-	if v, set := os.LookupEnv("OTEL_EXPORTER_OTLP_ENDPOINT"); set {
-		t.Fatalf("Main left OTEL_EXPORTER_OTLP_ENDPOINT=%q set", v)
-	}
+	require.Equal(t, http.StatusAccepted, resp.StatusCode, "status")
+	v, set := os.LookupEnv("OTEL_EXPORTER_OTLP_ENDPOINT")
+	require.False(t, set, "Main left OTEL_EXPORTER_OTLP_ENDPOINT=%q set", v)
 }
 
 type fakeTestingM struct {
@@ -195,12 +175,8 @@ func TestRunner(t *testing.T) {
 			for i := range tc.cleanups {
 				r.cleanups = append(r.cleanups, func() { order = append(order, "cleanup"+strconv.Itoa(i)) })
 			}
-			if got := r.Run(); got != tc.code {
-				t.Fatalf("Run() = %d, want %d", got, tc.code)
-			}
-			if got := strings.Join(order, ","); got != tc.wantOrder {
-				t.Fatalf("order = %q, want %q", got, tc.wantOrder)
-			}
+			require.Equal(t, tc.code, r.Run(), "Run()")
+			require.Equal(t, tc.wantOrder, strings.Join(order, ","), "order")
 		})
 	}
 }
@@ -238,16 +214,13 @@ func TestUnsetOTELEnv(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := &fakeUnsetter{failKey: tc.failKey}
-			gotErr := ""
-			if err := unsetOTELEnv(tc.environ, f.unset); err != nil {
-				gotErr = err.Error()
+			err := unsetOTELEnv(tc.environ, f.unset)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, tc.wantErr)
 			}
-			if gotErr != tc.wantErr {
-				t.Fatalf("err = %q, want %q", gotErr, tc.wantErr)
-			}
-			if strings.Join(f.keys, ",") != strings.Join(tc.wantKeys, ",") {
-				t.Fatalf("unset keys = %v, want %v", f.keys, tc.wantKeys)
-			}
+			require.Equal(t, tc.wantKeys, f.keys, "unset keys")
 		})
 	}
 }
@@ -268,7 +241,7 @@ func TestNewRecorder(t *testing.T) {
 	_, span := tp.Tracer("hermetictest").Start(ctx, "op")
 	span.End()
 	ended := sr.Ended()
-	if len(ended) != 1 || ended[0].Name() != "op" || !ended[0].SpanContext().IsSampled() {
-		t.Fatalf("ended spans = %v, want one sampled span named op under an unsampled parent", ended)
-	}
+	require.Len(t, ended, 1, "want one sampled span named op under an unsampled parent")
+	require.Equal(t, "op", ended[0].Name())
+	require.True(t, ended[0].SpanContext().IsSampled(), "span under an unsampled parent must be sampled")
 }

@@ -1,10 +1,11 @@
 package pgutil
 
 import (
-	"fmt"
 	"net"
 	"net/url"
 	"strings"
+
+	"github.com/samber/oops"
 )
 
 // BuildPostgresDSN constructs a PostgreSQL connection DSN from environment lookup and optional defaultDB.
@@ -37,7 +38,7 @@ func BuildPostgresDSN(lookup func(string) string, defaultDB string) (string, err
 		return "", nil
 	}
 	if passVal == "" {
-		return "", fmt.Errorf("POSTGRES_PASSWORD is required when POSTGRES_HOST is set")
+		return "", oops.In(errDomain).Errorf("POSTGRES_PASSWORD is required when POSTGRES_HOST is set")
 	}
 
 	dbPort := strings.TrimSpace(lookup("POSTGRES_PORT"))
