@@ -36,14 +36,13 @@ func TestMCP_HTTPTransport(t *testing.T) {
 	tests := []struct {
 		name, method, body string
 		wantStatus         int
-		wantSubstr         string
+		wantSubstrs        []string
 	}{
-		{"ready banner on get", http.MethodGet, "", http.StatusOK, "Aerial Vanadis MCP Server (Streamable HTTP) Ready\n"},
-		{"initialize advertises workflow instructions", http.MethodPost, initialize, http.StatusOK, "fail_chunk"},
-		{"tools list", http.MethodPost, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, http.StatusOK, "get_build"},
-		{"tools list required fields", http.MethodPost, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, http.StatusOK, `"required":["build_id"]`},
-		{"missing required build_id schema error", http.MethodPost, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"update_build","arguments":{"title":"New Title"}}}`, http.StatusOK, `missing properties: [\"build_id\"]`},
-		{"vanadis_ prefix normalization", http.MethodPost, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vanadis_get_build","arguments":{"build_id":"nonexistent"}}}`, http.StatusOK, "isError"},
+		{"ready banner on get", http.MethodGet, "", http.StatusOK, []string{"Aerial Vanadis MCP Server (Streamable HTTP) Ready\n"}},
+		{"initialize advertises workflow instructions", http.MethodPost, initialize, http.StatusOK, []string{"fail_chunk"}},
+		{"tools list", http.MethodPost, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, http.StatusOK, []string{"get_build", `"required":["build_id"]`}},
+		{"missing required build_id schema error", http.MethodPost, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"update_build","arguments":{"title":"New Title"}}}`, http.StatusOK, []string{`missing properties: [\"build_id\"]`}},
+		{"vanadis_ prefix normalization", http.MethodPost, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vanadis_get_build","arguments":{"build_id":"nonexistent"}}}`, http.StatusOK, []string{"isError"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -65,8 +64,10 @@ func TestMCP_HTTPTransport(t *testing.T) {
 			if resp.StatusCode != tc.wantStatus {
 				t.Fatalf("status = %d, want %d (body: %s)", resp.StatusCode, tc.wantStatus, string(bodyBytes))
 			}
-			if !strings.Contains(string(bodyBytes), tc.wantSubstr) {
-				t.Fatalf("body %q does not contain expected substring %q", string(bodyBytes), tc.wantSubstr)
+			for _, wantSubstr := range tc.wantSubstrs {
+				if !strings.Contains(string(bodyBytes), wantSubstr) {
+					t.Fatalf("body %q does not contain expected substring %q", string(bodyBytes), wantSubstr)
+				}
 			}
 			// Any response that carries server instructions must keep them
 			// within the 1..1024 characters clients reliably accept.
