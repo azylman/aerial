@@ -209,3 +209,60 @@ func TestAgentCritic_Review(t *testing.T) {
 		}
 	})
 }
+
+func TestAgentCritic_AgyPromptBudget(t *testing.T) {
+	t.Parallel()
+
+	t.Run("trims_old_ledger_to_stay_under_argv_limit", func(t *testing.T) {
+		t.Parallel()
+		ledger := make([]CandidateRecord, 0, 200)
+		for i := range 200 {
+			ledger = append(ledger, CandidateRecord{
+				ID:              "cand-old",
+				GitRef:          "eval/cand-old",
+				SkillName:       "demo",
+				Hypothesis:      strings.Repeat("h", 800),
+				RejectionReason: strings.Repeat("r", 200),
+			})
+			if i == 199 {
+				ledger[i].ID = "cand-latest"
+				ledger[i].Hypothesis = "most recent hypothesis"
+			}
+		}
+		runner := &stubCriticAgentRunner{stdout: []byte(`{"approved":true,"reason":"ok"}`)}
+		critic := NewAgentCriticWithRunner(CriticConfig{Engine: "agy"}, runner)
+		verdict, err := critic.Review(context.Background(), CriticInput{
+			SkillName:  "demo",
+			Hypothesis: "keep it concise",
+			Diff:       "+Be concise.",
+			Ledger:     ledger,
+		})
+		if err != nil {
+			t.Fatalf("Review failed with large ledger: %v", err)
+		}
+		if !verdict.Approved {
+			t.Fatalf("expected approved verdict, got %+v", verdict)
+		}
+		promptArg := runner.args[len(runner.args)-1]
+		if len(promptArg) > maxAgyPromptArgBytes {
+			t.Fatalf("agy prompt arg length %d exceeds limit %d", len(promptArg), maxAgyPromptArgBytes)
+		}
+		if !strings.Contains(promptArg, "most recent hypothesis") || !strings.Contains(promptArg, "+Be concise.") {
+			t.Fatalf("trimmed prompt missing latest ledger record or diff")
+		}
+	})
+
+	t.Run("rejects_oversized_diff_without_truncating", func(t *testing.T) {
+		t.Parallel()
+		runner := &stubCriticAgentRunner{stdout: []byte(`{"approved":true,"reason":"ok"}`)}
+		critic := NewAgentCriticWithRunner(CriticConfig{Engine: "agy"}, runner)
+		_, err := critic.Review(context.Background(), CriticInput{
+			SkillName:  "demo",
+			Hypothesis: "huge diff",
+			Diff:       "+" + strings.Repeat("x", maxAgyPromptArgBytes+1024),
+		})
+		if err == nil || !strings.Contains(err.Error(), "argv limit") {
+			t.Fatalf("expected argv limit error for oversized diff, got %v", err)
+		}
+	})
+}

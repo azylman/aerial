@@ -68,7 +68,15 @@ func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict Cr
 	if engine == "" {
 		engine = engineClaude
 	}
-	prompt := BuildCriticPrompt(input)
+	var prompt string
+	if strings.EqualFold(engine, engineAgy) {
+		prompt, err = buildAgyCriticPrompt(input, maxAgyPromptArgBytes)
+		if err != nil {
+			return CriticVerdict{}, err
+		}
+	} else {
+		prompt = BuildCriticPrompt(input)
+	}
 	bin, args, stdin, err := buildCriticCommand(engine, c.cfg.Model, prompt)
 	if err != nil {
 		return CriticVerdict{}, err
@@ -89,6 +97,38 @@ func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict Cr
 		return CriticVerdict{}, fmt.Errorf("run %s critic agent: %w", engine, err)
 	}
 	return parseCriticVerdict(raw)
+}
+
+// maxAgyPromptArgBytes keeps the agy -p argument safely below Linux's 128 KiB MAX_ARG_STRLEN.
+const maxAgyPromptArgBytes = 100 * 1024
+
+func buildAgyCriticPrompt(input CriticInput, maxBytes int) (string, error) {
+	prompt := BuildCriticPrompt(input)
+	if len(prompt) <= maxBytes {
+		return prompt, nil
+	}
+	// Check whether the prompt fits without ledger history; never silently truncate the diff.
+	trimmed := input
+	trimmed.Ledger = nil
+	basePrompt := BuildCriticPrompt(trimmed)
+	if len(basePrompt) > maxBytes {
+		return "", fmt.Errorf("agy critic prompt exceeds %d byte argv limit (%d bytes without ledger)", maxBytes, len(basePrompt))
+	}
+	// Binary search for the longest recent suffix of input.Ledger that fits within maxBytes.
+	lo, hi := 1, len(input.Ledger)
+	best := basePrompt
+	for lo <= hi {
+		mid := lo + (hi-lo)/2
+		trimmed.Ledger = input.Ledger[len(input.Ledger)-mid:]
+		candidate := BuildCriticPrompt(trimmed)
+		if len(candidate) <= maxBytes {
+			best = candidate
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best, nil
 }
 
 func buildCriticCommand(engine, model, prompt string) (string, []string, []byte, error) {
