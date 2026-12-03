@@ -1,14 +1,15 @@
-package cards
+package cardwire
 
 import (
 	"strings"
 
+	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/pubsub"
 )
 
-// CardSyncPoke is a lightweight wakeup signal on aerial.coalesced.cards.<agent>.<card_key>
-// instructing eri's unified card consumer to resolve and sync the card's current
-// state from Postgres or Vanadis.
+// CardSyncPoke is a data-free wakeup on aerial.coalesced.cards.<agent>.<card_key>
+// telling the owning stack's card consumer to re-read the card's newest state
+// from Postgres and render it.
 type CardSyncPoke struct {
 	CardKey         string `json:"card_key"`
 	Agent           string `json:"agent,omitempty"`
@@ -18,10 +19,13 @@ type CardSyncPoke struct {
 	Source          string `json:"source,omitempty"`
 }
 
-func normalizeCardAgent(agentName string) string {
+// NormalizeCardAgent returns the subject token used for agentName in card
+// sync subjects: sanitized and lowercased, with an unusable name falling back
+// to agent.Default.
+func NormalizeCardAgent(agentName string) string {
 	cleanAgent := strings.ToLower(pubsub.SanitizeToken(agentName))
 	if cleanAgent == "unknown" {
-		return defaultAgent
+		return agent.Default
 	}
 	return cleanAgent
 }
@@ -29,10 +33,10 @@ func normalizeCardAgent(agentName string) string {
 // CardSyncSubject returns the agent-scoped coalesced NATS subject for a card key,
 // sanitizing the agent and card key into safe NATS subject tokens.
 func CardSyncSubject(agentName, cardKey string) string {
-	return pubsub.SubjectAerialCoalescedCardsPrefix + normalizeCardAgent(agentName) + "." + pubsub.SanitizeSubjectToken(cardKey)
+	return pubsub.SubjectAerialCoalescedCardsPrefix + NormalizeCardAgent(agentName) + "." + pubsub.SanitizeSubjectToken(cardKey)
 }
 
 // CardSyncWildcard returns the per-agent wildcard subject for coalesced card sync pokes.
 func CardSyncWildcard(agentName string) string {
-	return pubsub.SubjectAerialCoalescedCardsPrefix + normalizeCardAgent(agentName) + ".>"
+	return pubsub.SubjectAerialCoalescedCardsPrefix + NormalizeCardAgent(agentName) + ".>"
 }

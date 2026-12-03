@@ -352,7 +352,7 @@ func runDirectMessageMuxCases(t *testing.T) {
 	pool := queue.New(nil, queue.WorkerPoolConfig{
 		DeliveryFunc: func(s *discordgo.Session, channelID, text string) error { return nil },
 	})
-	mux := SetupBrainMux(nil, pool)
+	mux := SetupBrainMux(nil, pool, "aerial")
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/discord/message", strings.NewReader(`{"channel_id":"1542423172400291873","content":"test"}`)))
 	if w.Code != http.StatusOK {
@@ -850,7 +850,7 @@ func TestSetupBrainMux_And_Endpoints(t *testing.T) {
 	installRestateCapture(t, http.StatusOK, `{"status":"accepted"}`)
 	store := newTestStore(t)
 	pool := newTestWorkerPool(store)
-	mux := SetupBrainMux(store, pool)
+	mux := SetupBrainMux(store, pool, "aerial")
 
 	if w := runHTTP(mux.ServeHTTP, http.MethodGet, "/health", nil); w.Code != http.StatusOK {
 		t.Errorf("Expected 200 from /health, got %d", w.Code)
