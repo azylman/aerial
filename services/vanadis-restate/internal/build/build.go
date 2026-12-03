@@ -12,6 +12,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/cardwire"
@@ -24,6 +25,8 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
+
+const errDomain = "vanadis-restate.build"
 
 const (
 	labelCreate                    = "Create"
@@ -434,14 +437,14 @@ func matchesExistingBuildThread(origThreadID string, existing model.VanadisBuild
 
 func verifyExistingBuildReplay(existing *model.VanadisBuild, existingChunks []model.VanadisChunk, buildID, agent, origThreadID, title, objective string, req CreateBuildRequest, validatedChunks []model.VanadisChunk) error {
 	if !matchesExistingBuildThread(origThreadID, *existing) {
-		return fmt.Errorf("%w: build %q already exists with different thread_id", store.ErrBuildConflict, buildID)
+		return oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %q already exists with different thread_id", store.ErrBuildConflict, buildID)
 	}
 	candidate := model.VanadisBuild{
 		ID: buildID, Agent: agent, ThreadID: existing.ThreadID, Tier: req.Tier,
 		Title: title, Objective: objective, SharedContext: req.SharedContext, Quiet: req.Quiet,
 	}
 	if !store.SameBuildCreation(*existing, existingChunks, candidate, validatedChunks) {
-		return fmt.Errorf("%w: build %q already exists with different creation data", store.ErrBuildConflict, buildID)
+		return oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %q already exists with different creation data", store.ErrBuildConflict, buildID)
 	}
 	return nil
 }
@@ -608,14 +611,14 @@ func (b *BuildObject) Create(ctx restate.ObjectContext, req CreateBuildRequest) 
 		buildID = strings.TrimSpace(req.ID)
 	}
 	if buildID == "" {
-		err := fmt.Errorf("%w: build id cannot be empty", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: build id cannot be empty", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelCreate, err)
 		return model.VanadisBuild{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
 	threadID := strings.TrimSpace(req.ThreadID)
 	objective := strings.TrimSpace(req.Objective)
 	if threadID == "" || objective == "" {
-		err := fmt.Errorf("%w: thread_id and objective cannot be empty", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: thread_id and objective cannot be empty", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelCreate, err)
 		return model.VanadisBuild{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -762,7 +765,7 @@ func (b *BuildObject) UpdateBuild(ctx restate.ObjectContext, req store.UpdateBui
 func (b *BuildObject) SinkWidget(ctx restate.ObjectContext, _ struct{}) (SinkWidgetResponse, error) {
 	buildID := restate.Key(ctx)
 	if b == nil || b.store == nil {
-		err := fmt.Errorf("%w: build %s not found", store.ErrBuildNotFound, buildID)
+		err := oops.In(errDomain).With("build_id", buildID).Errorf("%w: build %s not found", store.ErrBuildNotFound, buildID)
 		RecordReconcileError(labelSinkWidget, err)
 		return SinkWidgetResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(http.StatusNotFound))
 	}
@@ -809,7 +812,7 @@ func (b *BuildObject) Cancel(ctx restate.ObjectContext, req CancelBuildRequest) 
 			return model.VanadisBuild{}, err
 		}
 		if bld.Status == statusCompleted || bld.Status == statusCancelled {
-			return *bld, fmt.Errorf("%w: cannot cancel terminal build %s", store.ErrBuildConflict, bld.Status)
+			return *bld, oops.In(errDomain).Errorf("%w: cannot cancel terminal build %s", store.ErrBuildConflict, bld.Status)
 		}
 		if err := b.store.UpdateBuildStatus(rc, buildID, statusCancelled); err != nil {
 			return model.VanadisBuild{}, err
@@ -844,7 +847,7 @@ func (b *BuildObject) Cancel(ctx restate.ObjectContext, req CancelBuildRequest) 
 // AppendChunks appends chunks to a running build and advances the DAG.
 func (b *BuildObject) AppendChunks(ctx restate.ObjectContext, req AppendChunksRequest) ([]model.VanadisChunk, error) {
 	if len(req.Chunks) == 0 {
-		err := fmt.Errorf("%w: chunks cannot be empty", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunks cannot be empty", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelAppendChunks, err)
 		return nil, restate.ToTerminalError(err, restate.WithErrorCode(http.StatusBadRequest))
 	}
@@ -872,7 +875,7 @@ func (b *BuildObject) UpdateChunk(ctx restate.ObjectContext, req store.UpdateChu
 	buildID := restate.Key(ctx)
 	chunkRef := strings.TrimSpace(req.ChunkRef)
 	if chunkRef == "" {
-		err := fmt.Errorf("%w: chunk_ref cannot be empty", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_ref cannot be empty", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelUpdateChunk, err)
 		return model.VanadisChunk{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -901,7 +904,7 @@ func (b *BuildObject) RemoveChunk(ctx restate.ObjectContext, req RemoveChunkRequ
 	buildID := restate.Key(ctx)
 	targetRef := strings.TrimSpace(req.ChunkRef)
 	if targetRef == "" {
-		err := fmt.Errorf("%w: chunk_ref cannot be empty", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_ref cannot be empty", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelRemoveChunk, err)
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -947,7 +950,7 @@ func (b *BuildObject) FailChunk(ctx restate.ObjectContext, req model.FailChunkRe
 	chunkID := strings.TrimSpace(req.ChunkID)
 	reason := strings.TrimSpace(req.Reason)
 	if chunkID == "" || reason == "" {
-		err := fmt.Errorf("%w: chunk_id and reason required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_id and reason required", store.ErrInvalidBuildInput)
 		RecordReconcileError(labelFailChunk, err)
 		return model.FailChunkResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}

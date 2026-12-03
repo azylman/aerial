@@ -12,6 +12,7 @@ import (
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -112,7 +113,7 @@ func (b *BuildObject) runTransitionStep(rt objectRuntime, stepName, buildID stri
 func (b *BuildObject) executeObjectTransition(rt objectRuntime, stepName string, mutation *BuildMutationRequest) (ReconcileBuildResult, error) {
 	buildID := strings.TrimSpace(rt.Key())
 	if buildID == "" {
-		err := restate.ToTerminalError(fmt.Errorf("%w: build_id cannot be empty", store.ErrInvalidBuildInput), restate.WithErrorCode(http.StatusBadRequest))
+		err := restate.ToTerminalError(oops.In(errDomain).Errorf("%w: build_id cannot be empty", store.ErrInvalidBuildInput), restate.WithErrorCode(http.StatusBadRequest))
 		RecordReconcileError(stepName, err)
 		return ReconcileBuildResult{}, err
 	}
@@ -665,7 +666,7 @@ func (b *BuildObject) replayTerminalMutationEffects(ctx context.Context, build *
 
 func (b *BuildObject) executeAuthoritativeTransition(ctx context.Context, buildID string, mutation *BuildMutationRequest, priorState *model.BuildObjectState, priorLaunched map[string]bool, terminalNotified bool) (reconcileStepOutput, error) {
 	if b.store == nil {
-		return reconcileStepOutput{}, errors.New("store not configured")
+		return reconcileStepOutput{}, oops.In(errDomain).New("store not configured")
 	}
 
 	mutation = normalizeCompletionMutation(mutation)

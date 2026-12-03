@@ -2,13 +2,15 @@ package deploygate
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
+
+const errDomain = "vanadis-restate.deploygate"
 
 // RetryOutcome is the result of a successful retry_deployment transition.
 type RetryOutcome struct {
@@ -28,7 +30,7 @@ func (g *Gate) RetryDeployment(rt Runtime, req RetryRequest) (RetryOutcome, erro
 			return StepOutput{}, err
 		}
 		if build == nil || (build.Status != statusRunning && build.Status != statusFailed) {
-			return StepOutput{}, restate.ToTerminalError(errors.New("deployment build not running"), restate.WithErrorCode(http.StatusConflict))
+			return StepOutput{}, restate.ToTerminalError(oops.In(errDomain).New("deployment build not running"), restate.WithErrorCode(http.StatusConflict))
 		}
 		found := false
 		for i := range chunks {
@@ -38,7 +40,7 @@ func (g *Gate) RetryDeployment(rt Runtime, req RetryRequest) (RetryOutcome, erro
 			}
 		}
 		if !found {
-			return StepOutput{}, restate.ToTerminalError(errors.New("deployment chunk not retryable"), restate.WithErrorCode(http.StatusConflict))
+			return StepOutput{}, restate.ToTerminalError(oops.In(errDomain).New("deployment chunk not retryable"), restate.WithErrorCode(http.StatusConflict))
 		}
 		outBuild := *build
 		outBuild.Status = statusRunning

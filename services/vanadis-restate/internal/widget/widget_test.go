@@ -106,9 +106,7 @@ func TestNormalizeWidgetStatus(t *testing.T) {
 		t.Run(tc.input, func(t *testing.T) {
 			t.Parallel()
 			got := NormalizeWidgetStatus(tc.input)
-			if got != tc.want {
-				t.Errorf("NormalizeWidgetStatus(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "NormalizeWidgetStatus(%q)", tc.input)
 		})
 	}
 }
@@ -198,9 +196,7 @@ func TestBuildSyncWidgetRequest(t *testing.T) {
 		{Stage: progresscard.StageDone, Label: "Draft plan"},
 	}, req.PrepSteps)
 	assert.True(t, req.SkipSink)
-	if len(req.Chunks) != 2 {
-		t.Fatalf("expected 2 chunks, got %d", len(req.Chunks))
-	}
+	require.Len(t, req.Chunks, 2)
 	// The running action chunk renders above the pending PR chunk.
 	assert.Equal(t, "c2", req.Chunks[0].ID)
 	assert.Equal(t, "", req.Chunks[0].Repo)
@@ -508,35 +504,32 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed", Banner: "CI check failed after max retries"},
 	}
 	req := BuildUpsertCardRequest("azylman", build, chunks, "Heads up", now)
-	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "" || req.ReplaceSteps || !req.PruneMissingSteps {
-		t.Fatalf("unexpected card metadata: %+v", req)
-	}
+	require.Equal(t, "th-1", req.ChannelID, "unexpected card metadata: %+v", req)
+	require.Equal(t, "msg-legacy", req.LegacyMessageID, "unexpected card metadata: %+v", req)
+	require.Empty(t, req.Banner, "unexpected card metadata: %+v", req)
+	require.False(t, req.ReplaceSteps, "unexpected card metadata: %+v", req)
+	require.True(t, req.PruneMissingSteps, "unexpected card metadata: %+v", req)
 	assert.Equal(t, "### Normalized Cards", req.Header)
 	assert.Equal(t, progresscard.ColorActive, req.AccentColor)
-	wantSteps := []struct {
+	type stepWant struct {
 		key       string
 		pos       int
 		stage     string
 		badge     string
 		proseLine string
-	}{
+	}
+	wantSteps := []stepWant{
 		{key: "chunk:c1", pos: 1000, stage: "done", badge: progresscard.BadgeDone},
 		{key: "chunk:c2", pos: 1001, stage: "in_progress", badge: progresscard.BadgeActive},
 		{key: "chunk:c4", pos: 1003, stage: "failed", badge: progresscard.BadgeFailed, proseLine: "CI check failed after max retries"},
 		{key: "chunk:c3", pos: 1002, stage: "pending", badge: progresscard.BadgeQueued},
 	}
-	if len(req.Steps) != len(wantSteps) {
-		t.Fatalf("len(Steps) = %d, want %d", len(req.Steps), len(wantSteps))
-	}
+	require.Len(t, req.Steps, len(wantSteps))
 	for i, want := range wantSteps {
 		got := req.Steps[i]
-		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage || got.Badge != want.badge || got.ProseLine != want.proseLine {
-			t.Errorf("step[%d] = (%q, %d, %q, %q, %q), want (%q, %d, %q, %q, %q)", i, got.StepKey, got.Position, got.Stage, got.Badge, got.ProseLine, want.key, want.pos, want.stage, want.badge, want.proseLine)
-		}
+		assert.Equal(t, want, stepWant{key: got.StepKey, pos: got.Position, stage: got.Stage, badge: got.Badge, proseLine: got.ProseLine}, "step[%d]", i)
 	}
-	if req.Steps[0].LinkLabel != "PR #101 ↗" {
-		t.Errorf("step[0].LinkLabel = %q, want PR #101 ↗", req.Steps[0].LinkLabel)
-	}
+	assert.Equal(t, "PR #101 ↗", req.Steps[0].LinkLabel, "step[0].LinkLabel")
 
 	deployBuild := build
 	deployBuild.Status = "deploying"

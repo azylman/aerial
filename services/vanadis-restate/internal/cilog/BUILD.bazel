@@ -10,6 +10,7 @@ go_library(
         "//pkg/githubapi",
         "//pkg/prwire",
         "//pkg/strutil",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 

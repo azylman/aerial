@@ -8,6 +8,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/restateingresstest"
 )
@@ -63,13 +66,9 @@ func TestRestateEriClient_PromptAgent(t *testing.T) {
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
 			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil)
 			err := client.PromptAgent(context.Background(), tc.agent, tc.thread, "wake", tc.key)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("PromptAgent err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "PromptAgent err = %v", err)
 			assertIngressCalls(t, tc.wantCalls, ingress.Calls())
-			if got := len(eri.Calls()); got != tc.wantEriHits {
-				t.Errorf("eri HTTP hits = %d, want %d", got, tc.wantEriHits)
-			}
+			assert.Len(t, eri.Calls(), tc.wantEriHits, "eri HTTP hits")
 		})
 	}
 }
@@ -98,22 +97,14 @@ func TestRestateEriClient_DispatchRestate(t *testing.T) {
 			eri.Routes = map[string]restateingresstest.Response{"/dispatch": {Body: `{"status":"accepted","dispatch_id":"prstate-d1"}`}}
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
 			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).DispatchRestate(context.Background(), req)
-			if !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && err != nil) {
-				t.Fatalf("DispatchRestate err = %v, want %v", err, tc.wantErr)
-			}
+			require.ErrorIs(t, err, tc.wantErr, "DispatchRestate")
 			var paths []string
 			for _, c := range ingress.Calls() {
 				paths = append(paths, c.Path)
-				if c.IdempotencyKey != "prstate-d1" {
-					t.Errorf("Idempotency-Key = %q, want prstate-d1", c.IdempotencyKey)
-				}
+				assert.Equal(t, "prstate-d1", c.IdempotencyKey, "Idempotency-Key")
 			}
-			if len(paths) != len(tc.wantPaths) || (len(paths) == 1 && paths[0] != tc.wantPaths[0]) {
-				t.Errorf("ingress paths = %v, want %v", paths, tc.wantPaths)
-			}
-			if got := len(eri.Calls()); got != 0 {
-				t.Errorf("eri HTTP hits = %d, want 0", got)
-			}
+			assert.ElementsMatch(t, tc.wantPaths, paths, "ingress paths")
+			assert.Empty(t, eri.Calls(), "eri HTTP hits")
 		})
 	}
 }
@@ -179,36 +170,25 @@ func TestRestateEriClient_MessageAgent(t *testing.T) {
 			client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil, nil, wd)
 			client.SetDiscordAuth(tc.auth)
 			err := client.MessageAgent(context.Background(), tc.agent, tc.channel, "hello")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MessageAgent err = %v, wantErr %v", err, tc.wantErr)
-			}
-			if deliverer.sends != tc.wantSends || deliverer.lastAgent != tc.wantAgent || deliverer.lastChannel != tc.wantChannel {
-				t.Errorf("deliverer = (%d, %q, %q), want (%d, %q, %q)", deliverer.sends, deliverer.lastAgent, deliverer.lastChannel, tc.wantSends, tc.wantAgent, tc.wantChannel)
-			}
-			if got := restateClientCalls(ingress, eri); len(got) != 0 {
-				t.Errorf("ingress/eri HTTP calls = %v, want none", got)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "MessageAgent err = %v", err)
+			assert.Equal(t, tc.wantSends, deliverer.sends, "deliverer sends")
+			assert.Equal(t, tc.wantAgent, deliverer.lastAgent, "deliverer agent")
+			assert.Equal(t, tc.wantChannel, deliverer.lastChannel, "deliverer channel")
+			assert.Empty(t, restateClientCalls(ingress, eri), "ingress/eri HTTP calls")
 		})
 	}
 }
 
 func assertIngressCalls(t *testing.T, want []ingressCall, got []restateingresstest.Call) {
 	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("ingress calls = %+v, want %+v", got, want)
-	}
+	require.Len(t, got, len(want), "ingress calls = %+v, want %+v", got, want)
 	for i := range want {
-		if got[i].Path != want[i].path || got[i].IdempotencyKey != want[i].key {
-			t.Errorf("call %d = (%q, %q), want (%q, %q)", i, got[i].Path, got[i].IdempotencyKey, want[i].path, want[i].key)
-		}
+		assert.Equal(t, want[i].path, got[i].Path, "call %d path", i)
+		assert.Equal(t, want[i].key, got[i].IdempotencyKey, "call %d idempotency key", i)
 		var body map[string]any
-		if err := json.Unmarshal(got[i].Body, &body); err != nil {
-			t.Fatalf("call %d body %q: %v", i, got[i].Body, err)
-		}
+		require.NoError(t, json.Unmarshal(got[i].Body, &body), "call %d body %q", i, got[i].Body)
 		for k, v := range want[i].body {
-			if body[k] != v {
-				t.Errorf("call %d body[%s] = %v, want %v", i, k, body[k], v)
-			}
+			assert.Equal(t, v, body[k], "call %d body[%s]", i, k)
 		}
 	}
 }
