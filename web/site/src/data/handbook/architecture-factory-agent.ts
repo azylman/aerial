@@ -73,7 +73,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'Tier 0 covers tiny documentation or config edits up to five lines in one file.',
           'Tier 1 covers focused bug fixes and small features within one service.',
           'Tier 2 covers multi-file features, new endpoints, and cross-repository rollouts.',
-          'Tier 3 covers database schema migrations, core queue or runner logic, and service topology changes. Tier 3 requires explicit human approval after plan review before code authoring starts.',
+          'Tier 3 covers diffs over 200 lines, database schema migrations, breaking API changes, core architecture or queue/runner overhauls, and service topology changes. Tier 3 requires explicit human approval after plan review before code authoring starts.',
         ],
       },
       {
@@ -168,9 +168,9 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
       {
         id: 'ci-cd-actions-flux',
         title: 'Bazel CI, Auto-Merge & Flux CD Rollouts',
-        lead: 'GitHub-hosted CI runners verify every pull request before GitOps deploys the new image.',
+        lead: 'GitHub Actions verifies every pull request before GitOps deploys the new image.',
         paragraphs: [
-          'GitHub Actions runs Bazel build and test targets on GitHub-hosted CI runners with remote build caching. Cached test outputs keep feedback fast across Go, Rust, and TypeScript packages.',
+          'GitHub Actions runs Bazel build and test targets with remote build caching. Cached test outputs keep feedback fast across Go, Rust, and TypeScript packages.',
           'When all required checks and roborev pass, the repository merges the pull request automatically. A push webhook notifies Flux CD, which pulls the new container digest and rolls out updated pods.',
         ],
         bullets: [
