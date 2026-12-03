@@ -227,10 +227,16 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 
 			synced := bo.syncWidgetIfNeeded(context.Background(), bld, chunks, false)
 			assert.True(t, synced)
+			wantPerCall := int32(0)
+			if tc.wantWidgetSync {
+				wantPerCall = 1
+			}
+			assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "syncWidgetIfNeeded")
 
 			termSynced, err := bo.notifyBuildTerminal(context.Background(), &bld, chunks, statusCompleted, "", "", "", "")
 			require.NoError(t, err)
 			assert.True(t, termSynced)
+			assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "notifyBuildTerminal")
 
 			ctx := makeObjectMockContext(t, "b-quiet")
 			_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
@@ -242,6 +248,8 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 					Details:  "unit tests failed",
 					Quiet:    tc.quiet,
 				})
+				assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "ci_failed")
+
 				bo.handlePREventType(rc, "b-quiet", "c1", "conflict", prwire.PRLifecycleEvent{
 					Event:    "conflict",
 					Repo:     "azylman/aerial",
@@ -249,15 +257,10 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 					HeadSHA:  "abc1234",
 					Quiet:    tc.quiet,
 				})
+				assert.Equal(t, wantPerCall, widgetCalls.Swap(0), "conflict")
 				return true, nil
 			})
 			require.NoError(t, err)
-
-			if tc.wantWidgetSync {
-				assert.Positive(t, widgetCalls.Load())
-			} else {
-				assert.Zero(t, widgetCalls.Load())
-			}
 		})
 	}
 }
