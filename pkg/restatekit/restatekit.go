@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"log"
 	"net"
@@ -15,11 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 )
 
 const (
+	errDomain                     = "pkg.restatekit"
 	maxAdminErrorBodyBytes        = 1024
 	defaultRegisterInitialBackoff = time.Second
 	defaultRegisterMaxBackoff     = 30 * time.Second
@@ -87,11 +88,11 @@ func RegisterDeployment(ctx context.Context, client *http.Client, adminURL, adve
 		Force: true,
 	})
 	if err != nil {
-		return fmt.Errorf("register restate deployment: %w", err)
+		return oops.In(errDomain).Wrapf(err, "register restate deployment")
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("register restate deployment: %w", err)
+		return oops.In(errDomain).Wrapf(err, "register restate deployment")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
@@ -100,19 +101,19 @@ func RegisterDeployment(ctx context.Context, client *http.Client, adminURL, adve
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("register restate deployment: %w", err)
+		return oops.In(errDomain).Wrapf(err, "register restate deployment")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxAdminErrorBodyBytes))
 	if err != nil {
-		return fmt.Errorf("register restate deployment: %w", err)
+		return oops.In(errDomain).Wrapf(err, "register restate deployment")
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		detail := parseAdminErrorDetail(respBody)
 		if detail != "" {
 			detail = ": " + detail
 		}
-		return fmt.Errorf("restate admin /deployments returned %d%s", resp.StatusCode, detail)
+		return oops.In(errDomain).Errorf("restate admin /deployments returned %d%s", resp.StatusCode, detail)
 	}
 	return nil
 }
@@ -158,7 +159,7 @@ func StartServer(ctx context.Context, addr string, handler http.Handler) (net.Li
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cleanAddr)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("listen on %s: %w", cleanAddr, err)
+		return nil, nil, nil, oops.In(errDomain).Wrapf(err, "listen on %s", cleanAddr)
 	}
 
 	errChan := make(chan error, 1)

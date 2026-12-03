@@ -1,0 +1,364 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
+  ],
+  "timezone": "America/Los_Angeles",
+  "schedule": [
+    "after 6am on saturday"
+  ],
+  "minimumReleaseAge": "5 days",
+  "vulnerabilityAlerts": {
+    "enabled": true,
+    "minimumReleaseAge": "0 days"
+  },
+  "platformAutomerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "ignorePaths": [
+    "**/node_modules/**",
+    "**/bower_components/**",
+    "**/vendor/**",
+    "**/examples/**",
+    "**/__tests__/**",
+    "**/test/**",
+    "**/tests/**",
+    "**/__fixtures__/**",
+    "evals/**"
+  ],
+  "enabledManagers": [
+    "gomod",
+    "bazel-module",
+    "npm",
+    "dockerfile",
+    "github-actions",
+    "kubernetes"
+  ],
+  "gomod": {
+    "postUpdateOptions": [
+      "gomodTidy"
+    ]
+  },
+  "bazel-module": {
+    "managerFilePatterns": [
+      "/^MODULE\\.bazel$/"
+    ]
+  },
+  "npm": {
+    "managerFilePatterns": [
+      "/^services/console/ui/package\\.json$/",
+      "/^web/site/package\\.json$/"
+    ]
+  },
+  "dockerfile": {
+    "managerFilePatterns": [
+      "/^images/base/.*\\.Dockerfile$/"
+    ]
+  },
+  "kubernetes": {
+    "managerFilePatterns": [
+      "/^k8s/.*\\.ya?ml$/"
+    ]
+  },
+  "packageRules": [
+    {
+      "description": "Ignore internal Go module paths",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "/^github\\.com\\/azylman\\/aerial(\\/.*)?$/"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Exclude internal ghcr.io/azylman images managed by base-images.yml and Flux",
+      "matchManagers": [
+        "kubernetes",
+        "bazel-module"
+      ],
+      "matchPackageNames": [
+        "/^ghcr\\.io\\/azylman\\//"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Bump go directive in go.mod automatically",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepNames": [
+        "go"
+      ],
+      "matchDepTypes": [
+        "golang"
+      ],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "Run bazel mod tidy after Go module updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "postUpgradeTasks": {
+        "commands": [
+          "bazel mod tidy"
+        ],
+        "fileFilters": [
+          "MODULE.bazel",
+          "MODULE.bazel.lock"
+        ],
+        "executionMode": "branch"
+      }
+    },
+    {
+      "description": "Automerge non-major updates",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "automerge": true
+    },
+    {
+      "description": "Require manual review for major updates",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "automerge": false
+    },
+    {
+      "description": "Group non-major Go and toolchain updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "go dependencies"
+    },
+    {
+      "description": "Group major Go and toolchain updates",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "go dependencies (major)"
+    },
+    {
+      "description": "Group non-major Bazel module updates",
+      "matchManagers": [
+        "bazel-module"
+      ],
+      "matchPackageNames": [
+        "!/^ghcr\\.io\\/azylman\\//"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "bazel modules"
+    },
+    {
+      "description": "Group major Bazel module updates",
+      "matchManagers": [
+        "bazel-module"
+      ],
+      "matchPackageNames": [
+        "!/^ghcr\\.io\\/azylman\\//"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "bazel modules (major)"
+    },
+    {
+      "description": "Group non-major console-ui npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "services/console/ui/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "console-ui npm"
+    },
+    {
+      "description": "Group major console-ui npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "services/console/ui/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "console-ui npm (major)"
+    },
+    {
+      "description": "Group non-major web/site npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "web/site/**"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "site npm"
+    },
+    {
+      "description": "Group major web/site npm updates",
+      "matchManagers": [
+        "npm"
+      ],
+      "matchFileNames": [
+        "web/site/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "site npm (major)"
+    },
+    {
+      "description": "Group non-major Dockerfile updates",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "dockerfiles"
+    },
+    {
+      "description": "Group major Dockerfile updates",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "dockerfiles (major)"
+    },
+    {
+      "description": "Group non-major GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "github-actions"
+    },
+    {
+      "description": "Group major GitHub Actions updates",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "github-actions (major)"
+    },
+    {
+      "description": "Group non-major Kubernetes manifest updates",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "!/^ghcr\\.io\\/azylman\\//"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "kubernetes manifests"
+    },
+    {
+      "description": "Group major Kubernetes manifest updates",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "!/^ghcr\\.io\\/azylman\\//"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "kubernetes manifests (major)"
+    },
+    {
+      "description": "Group non-major coupled Kubernetes images for manual review across MODULE.bazel, jobspec.go, and evals",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/restatedev/restate",
+        "ghcr.io/cloudnative-pg/postgresql",
+        "mirror.gcr.io/library/nats",
+        "registry.k8s.io/git-sync/git-sync"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "coupled kubernetes images",
+      "automerge": false
+    },
+    {
+      "description": "Group major coupled Kubernetes images for manual review across MODULE.bazel, jobspec.go, and evals",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/restatedev/restate",
+        "ghcr.io/cloudnative-pg/postgresql",
+        "mirror.gcr.io/library/nats",
+        "registry.k8s.io/git-sync/git-sync"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "coupled kubernetes images (major)",
+      "automerge": false
+    }
+  ]
+}

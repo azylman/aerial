@@ -64,7 +64,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
               caption: 'Initialize a scratch workspace, edit files, and submit a pull request',
               code: `SCRATCH_DIR=$(./scripts/aerial-pr.sh init aerial | jq -r .scratch_dir)
 # Edit files inside "$SCRATCH_DIR"
-printf '## Summary\nUpdate the reference handbook page.\n' > /tmp/pr-body.md
+printf '## Summary\nUpdate the reference docs page.\n' > /tmp/pr-body.md
 ./scripts/aerial-pr.sh submit "$SCRATCH_DIR" "docs(site): update reference page" --body-file /tmp/pr-body.md`,
             },
             {

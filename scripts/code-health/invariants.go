@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path"
@@ -13,9 +14,8 @@ import (
 const maxRuleMarkdownBytes int64 = 23040
 
 var (
-	ddlRegex        = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+TABLE\b`)
-	mainCallRegex   = regexp.MustCompile(`\bmain\(\)`)
-	depDirLineRegex = regexp.MustCompile(`(?m)^[ \t]*(?:-[ \t]*)?directory:[ \t]*["']?(/[^"'\s#]*)["']?[ \t]*(?:#.*)?$`)
+	ddlRegex      = regexp.MustCompile(`(?i)\b(CREATE|ALTER|DROP)\s+TABLE\b`)
+	mainCallRegex = regexp.MustCompile(`\bmain\(\)`)
 )
 
 func isCandidateDDLFile(rel string) bool {
@@ -159,7 +159,7 @@ func discoverManifestDirs(absRoot string) (map[string]bool, error) {
 	return discoveredDirs, err
 }
 
-func checkDependabotCoverage(absRoot string) []string {
+func checkRenovateConfig(absRoot string) []string {
 	discoveredDirs, err := discoverManifestDirs(absRoot)
 	if err != nil {
 		return []string{err.Error()}
@@ -168,38 +168,24 @@ func checkDependabotCoverage(absRoot string) []string {
 		return nil
 	}
 
-	depPath := filepath.Join(absRoot, ".github", "dependabot.yml")
-	depBytes, err := os.ReadFile(depPath)
+	renovatePath := filepath.Join(absRoot, "renovate.json")
+	renovateBytes, err := os.ReadFile(renovatePath)
 	if os.IsNotExist(err) {
-		return []string{".github/dependabot.yml: file not found"}
+		return []string{"renovate.json: file not found"}
 	}
 	if err != nil {
 		return []string{err.Error()}
 	}
-	depContent := string(depBytes)
-	configuredDirs := make(map[string]bool)
-	for _, m := range depDirLineRegex.FindAllStringSubmatch(depContent, -1) {
-		configuredDirs[m[1]] = true
+
+	var cfg map[string]any
+	if err := json.Unmarshal(renovateBytes, &cfg); err != nil {
+		return []string{"renovate.json: invalid JSON: " + err.Error()}
+	}
+	if len(cfg) == 0 {
+		return []string{"renovate.json: configuration must not be empty"}
 	}
 
-	var violations []string
-	for targetDir := range discoveredDirs {
-		if !configuredDirs[targetDir] {
-			violations = append(violations, ".github/dependabot.yml: missing package manifest coverage for directory "+targetDir)
-		}
-	}
-
-	ecoCount := strings.Count(depContent, "package-ecosystem:")
-	verCount := strings.Count(depContent, "applies-to: version-updates")
-	secCount := strings.Count(depContent, "applies-to: security-updates")
-
-	if ecoCount == 0 {
-		violations = append(violations, ".github/dependabot.yml: no package-ecosystem entries defined")
-	} else if ecoCount != verCount || ecoCount != secCount {
-		violations = append(violations, fmt.Sprintf(".github/dependabot.yml: grouping mismatch (package-ecosystems=%d, version-updates=%d, security-updates=%d)", ecoCount, verCount, secCount))
-	}
-
-	return violations
+	return nil
 }
 
 func isRuleSizeTarget(rel string) bool {

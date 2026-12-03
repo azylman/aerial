@@ -11,6 +11,7 @@ import type {
   HandbookSubsection,
 } from './handbook/types';
 import { USING_AND_CUSTOMIZING_CATEGORY } from './handbook/using-and-customizing';
+import { tokenizeSearchQuery } from './handbookSearch';
 
 export type {
   ChapterCallout,
@@ -95,80 +96,89 @@ export function findPageBySection(
   return undefined;
 }
 
-function subsectionMatches(sec: HandbookSubsection, q: string): boolean {
-  if (sec.title.toLowerCase().includes(q)) return true;
-  if (sec.lead && sec.lead.toLowerCase().includes(q)) return true;
-  if (sec.paragraphs.some((p) => p.toLowerCase().includes(q))) return true;
-  if (sec.steps && sec.steps.some((s) => s.toLowerCase().includes(q))) return true;
-  if (sec.bullets && sec.bullets.some((b) => b.toLowerCase().includes(q))) return true;
-  if (sec.checkpoint && sec.checkpoint.toLowerCase().includes(q)) return true;
-  if (sec.diagram?.caption && sec.diagram.caption.toLowerCase().includes(q)) return true;
-  if (
-    sec.tables &&
-    sec.tables.some(
-      (t) =>
-        (t.caption && t.caption.toLowerCase().includes(q)) ||
-        t.headers.some((h) => h.toLowerCase().includes(q)) ||
-        t.rows.some((row) => row.some((cell) => cell.toLowerCase().includes(q)))
-    )
-  ) {
-    return true;
+function collectSubsectionText(sec: HandbookSubsection): string {
+  const parts: string[] = [sec.title];
+  if (sec.lead) parts.push(sec.lead);
+  for (const p of sec.paragraphs) parts.push(p);
+  if (sec.steps) {
+    for (const s of sec.steps) parts.push(s);
   }
-  if (
-    sec.codeSnippets &&
-    sec.codeSnippets.some(
-      (c) =>
-        c.code.toLowerCase().includes(q) || (c.caption && c.caption.toLowerCase().includes(q))
-    )
-  ) {
-    return true;
+  if (sec.bullets) {
+    for (const b of sec.bullets) parts.push(b);
   }
-  if (
-    sec.callout &&
-    (sec.callout.title.toLowerCase().includes(q) || sec.callout.text.toLowerCase().includes(q))
-  ) {
-    return true;
+  if (sec.checkpoint) parts.push(sec.checkpoint);
+  if (sec.diagram?.caption) parts.push(sec.diagram.caption);
+  if (sec.tables) {
+    for (const t of sec.tables) {
+      if (t.caption) parts.push(t.caption);
+      for (const h of t.headers) parts.push(h);
+      for (const row of t.rows) {
+        for (const cell of row) parts.push(cell);
+      }
+    }
   }
-  return false;
+  if (sec.codeSnippets) {
+    for (const c of sec.codeSnippets) {
+      parts.push(c.code);
+      if (c.caption) parts.push(c.caption);
+    }
+  }
+  if (sec.callout) {
+    parts.push(sec.callout.title, sec.callout.text);
+  }
+  return parts.join('\n').toLowerCase();
+}
+
+function subsectionMatches(
+  sec: HandbookSubsection,
+  tokens: readonly string[],
+  contextText = '',
+): boolean {
+  if (tokens.length === 0) return true;
+  const combined = contextText
+    ? `${contextText}\n${collectSubsectionText(sec)}`
+    : collectSubsectionText(sec);
+  return tokens.every((token) => combined.includes(token));
 }
 
 /**
  * Filter categories, pages, and subsections based on a client-side search query.
- * Matches category title, summary, or number; page title or summary; or subsection contents.
+ * Supports multi-word AND matching across category, page, and subsection content,
+ * as well as category/chapter number queries.
  */
 export function filterCategories(
   categories: readonly HandbookCategory[],
   query: string
 ): readonly HandbookCategory[] {
   const q = query.trim().toLowerCase();
-  if (!q) {
+  const tokens = tokenizeSearchQuery(q);
+  if (tokens.length === 0) {
     return categories;
   }
 
   const categoryNumMatch = q.match(/^(?:category|cat\.?|chapter|ch\.?)\s*(\d+)$/i);
-  const targetCategoryNumber = categoryNumMatch ? parseInt(categoryNumMatch[1]!, 10) : null;
+  if (categoryNumMatch) {
+    const targetCategoryNumber = parseInt(categoryNumMatch[1]!, 10);
+    return categories.filter((category) => category.number === targetCategoryNumber);
+  }
 
   return categories
     .map((category) => {
-      const categoryMatch =
-        category.title.toLowerCase().includes(q) ||
-        category.summary.toLowerCase().includes(q) ||
-        (targetCategoryNumber !== null && category.number === targetCategoryNumber);
-
-      if (categoryMatch) {
+      const categoryText = `${category.title}\n${category.summary}`.toLowerCase();
+      if (tokens.every((token) => categoryText.includes(token))) {
         return category;
       }
 
       const matchingPages = category.pages
         .map((page) => {
-          if (
-            page.title.toLowerCase().includes(q) ||
-            page.summary.toLowerCase().includes(q)
-          ) {
+          const pageContextText = `${categoryText}\n${page.title}\n${page.summary}`.toLowerCase();
+          if (tokens.every((token) => pageContextText.includes(token))) {
             return page;
           }
 
-          const matchingSections = page.sections.filter((sec) => subsectionMatches(sec, q));
+          const matchingSections = page.sections.filter((sec) =>
+            subsectionMatches(sec, tokens, pageContextText)
+          );
           if (matchingSections.length > 0) {
             return {
               ...page,

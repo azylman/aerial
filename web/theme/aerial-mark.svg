@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 96" fill="none" role="img" aria-label="Aerial XVX V-Fin Crest">
+  <defs>
+    <linearGradient id="aerial-mark-grad" x1="10" y1="16" x2="118" y2="80" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#cba6f7"/>
+      <stop offset="100%" stop-color="#89b4fa"/>
+    </linearGradient>
+  </defs>
+  <g fill="url(#aerial-mark-grad)">
+    <polygon points="10,24 23,24 43,72 30,72"/>
+    <polygon points="30,24 43,24 23,72 10,72"/>
+    <polygon points="45,16 57,16 64,52 71,16 83,16 64,80"/>
+    <polygon points="85,24 98,24 118,72 105,72"/>
+    <polygon points="105,24 118,24 98,72 85,72"/>
+  </g>
+</svg>

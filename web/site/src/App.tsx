@@ -1,7 +1,9 @@
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import aerialTileSvg from '@aerial-theme/aerial-tile.svg';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
+import { HandbookSearchModal } from './components/HandbookSearchModal';
 import {
   HANDBOOK_CATEGORIES,
   findPageBySection,
@@ -20,6 +22,7 @@ export interface RouteState {
 }
 
 export const LANDING_SECTIONS = [
+  'intro',
   'use-cases',
   'comparison',
   'software-factory',
@@ -134,10 +137,11 @@ export const LANDING_NAV_SECTIONS = [
 ] as const;
 
 const LANDING_SUBBAR_LINKS: readonly {
-  readonly id: (typeof LANDING_NAV_SECTIONS)[number];
+  readonly id: 'intro' | (typeof LANDING_NAV_SECTIONS)[number];
   readonly label: string;
   readonly testId: string;
 }[] = [
+  { id: 'intro', label: 'Intro', testId: 'nav-link-intro' },
   { id: 'use-cases', label: 'Use Cases', testId: 'nav-link-use-cases' },
   { id: 'comparison', label: 'Comparison', testId: 'nav-link-comparison' },
   { id: 'software-factory', label: 'Pipeline', testId: 'nav-link-factory' },
@@ -198,13 +202,38 @@ export function App() {
   const route = useHashRoute();
   const { theme, toggleTheme } = useAerialTheme();
   const [activeSection, setActiveSection] = useState<string | undefined>(route.sectionId);
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const headerRef = useRef<HTMLElement | null>(null);
   const subbarRef = useRef<HTMLDivElement | null>(null);
   const activeCategoryId = route.categoryId ?? HANDBOOK_CATEGORIES[0]!.id;
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
+
+  useEffect(() => {
+    const editableTags = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
+    const isEditableElement = (el: EventTarget | null): boolean =>
+      el instanceof HTMLElement && (editableTags.has(el.tagName) || el.isContentEditable);
+
+    const handleGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsSearchOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !isEditableElement(e.target)) {
+        e.preventDefault();
+        setIsSearchOpen(true);
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleGlobalKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     setActiveSection(route.view === 'landing' ? route.sectionId : undefined);
-    if (route.sectionId) {
+    if (route.sectionId && route.sectionId !== 'intro') {
       const target =
         document.getElementById(route.sectionId) ||
         document.getElementById(`section-${route.sectionId}`);
@@ -304,7 +333,14 @@ export function App() {
         <div className="navbar-container">
           <a href="#/" className="navbar-brand" aria-label="Aerial Home" onClick={() => handleLandingNavClick()}>
             <span className="brand-badge" aria-hidden="true">
-              XVX
+              <img
+                className="brand-mark-svg"
+                src={aerialTileSvg}
+                alt=""
+                width={32}
+                height={32}
+                aria-hidden="true"
+              />
             </span>
             <span className="brand-name">AERIAL</span>
             <span className="brand-pill">v2.0</span>
@@ -325,11 +361,37 @@ export function App() {
               aria-current={route.view === 'docs' ? 'page' : undefined}
               data-testid="nav-link-handbook"
             >
-              Handbook
+              Docs
             </a>
           </nav>
 
           <div className="navbar-actions">
+            <button
+              type="button"
+              className="action-btn navbar-search-btn"
+              onClick={() => setIsSearchOpen(true)}
+              aria-label="Search docs"
+              data-testid="navbar-search-btn"
+            >
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <span>Search docs...</span>
+              <kbd className="search-shortcut-badge" aria-hidden="true">
+                {isMac ? '⌘K' : 'Ctrl K'}
+              </kbd>
+            </button>
             <a
               href="https://github.com/azylman/aerial"
               className="action-btn"
@@ -356,20 +418,26 @@ export function App() {
           <div ref={subbarRef} className="navbar-subbar-inner">
             {route.view === 'landing' ? (
               <nav className="subbar-nav" aria-label="Overview sections">
-                {LANDING_SUBBAR_LINKS.map((item) => (
-                  <a
-                    key={item.id}
-                    href={`#${item.id}`}
-                    className={`subbar-tab ${activeSection === item.id ? 'active' : ''}`}
-                    data-testid={item.testId}
-                    onClick={() => handleLandingNavClick(item.id)}
-                  >
-                    {item.label}
-                  </a>
-                ))}
+                {LANDING_SUBBAR_LINKS.map((item) => {
+                  const isIntro = item.id === 'intro';
+                  const isActive = isIntro
+                    ? !activeSection || activeSection === 'intro'
+                    : activeSection === item.id;
+                  return (
+                    <a
+                      key={item.id}
+                      href={isIntro ? '#/' : `#${item.id}`}
+                      className={`subbar-tab ${isActive ? 'active' : ''}`}
+                      data-testid={item.testId}
+                      onClick={() => handleLandingNavClick(isIntro ? undefined : item.id)}
+                    >
+                      {item.label}
+                    </a>
+                  );
+                })}
               </nav>
             ) : (
-              <nav className="subbar-nav" aria-label="Handbook sections">
+              <nav className="subbar-nav" aria-label="Docs sections">
                 {HANDBOOK_CATEGORIES.map((cat) => {
                   const isActive = cat.id === activeCategoryId;
                   return (
@@ -409,13 +477,15 @@ export function App() {
           <p>AERIAL // Homelab Application Platform, Software Factory &amp; AI Agent — Apache-2.0</p>
           <div className="footer-links">
             <a href="#/" onClick={() => handleLandingNavClick()}>Overview</a>
-            <a href="#/docs">Handbook</a>
+            <a href="#/docs">Docs</a>
             <a href="https://github.com/azylman/aerial" target="_blank" rel="noopener noreferrer">
               GitHub
             </a>
           </div>
         </div>
       </footer>
+
+      <HandbookSearchModal isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
     </div>
   );
 }
