@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"testing/iotest"
+
+	"github.com/stretchr/testify/assert"
 )
 
 const claudeMCPCall = `{"session_id":"sess-9","hook_event_name":"PreToolUse","tool_name":"mcp__docket__create","tool_input":{"title":"secret plan"}}`
@@ -111,24 +113,21 @@ func TestRunTrace(t *testing.T) {
 			}
 			code := runTrace(stdin, stdout, func(k string) string { return env[k] }, client)
 
-			if wantCode := map[bool]int{false: 0, true: 1}[tc.failWrite]; code != wantCode {
-				t.Errorf("exit code = %d, want %d", code, wantCode)
-			}
+			wantCode := map[bool]int{false: 0, true: 1}[tc.failWrite]
+			assert.Equal(t, wantCode, code, "exit code")
 			wantOut := tc.wantOut
 			if wantOut == "" {
 				wantOut = "{\"decision\":\"allow\"}\n"
 			}
-			if !tc.failWrite && out.String() != wantOut {
-				t.Errorf("stdout = %q, want only the allow decision %q", out.String(), wantOut)
+			if !tc.failWrite {
+				assert.Equal(t, wantOut, out.String(), "stdout carries only the allow decision")
 			}
 			var posted string
 			select {
 			case posted = <-got:
 			default:
 			}
-			if posted != tc.wantPost {
-				t.Errorf("posted %q, want %q", posted, tc.wantPost)
-			}
+			assert.Equal(t, tc.wantPost, posted, "posted")
 		})
 	}
 }

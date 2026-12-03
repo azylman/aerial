@@ -7,7 +7,10 @@ go_library(
     srcs = ["main.go"],
     importpath = "github.com/azylman/aerial/services/eri/cmd/hook-guard",
     visibility = ["//visibility:private"],
-    deps = ["//services/eri/pkg/guard"],
+    deps = [
+        "//services/eri/pkg/guard",
+        "@com_github_samber_oops//:go_default_library",
+    ],
 )
 
 go_binary(
@@ -26,6 +29,8 @@ go_test(
     embed = [":hook-guard_lib"],
     deps = [
         "//services/eri/pkg/guard",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
         "@org_uber_go_goleak//:go_default_library",
     ],
 )

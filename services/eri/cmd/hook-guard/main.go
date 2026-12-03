@@ -14,8 +14,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/eri/pkg/guard"
 )
+
+const errDomain = "eri.hook-guard"
 
 // Mode represents the hook-guard operating mode.
 type Mode string
@@ -174,10 +178,10 @@ func readHookPayload(r io.Reader) (guard.Payload, error) {
 	var payload guard.Payload
 	data, err := io.ReadAll(r)
 	if err != nil {
-		return payload, fmt.Errorf("read payload: %w", err)
+		return payload, oops.In(errDomain).Wrapf(err, "read payload")
 	}
 	if err := json.Unmarshal(data, &payload); err != nil {
-		return guard.Payload{}, fmt.Errorf("parse payload: %w", err)
+		return guard.Payload{}, oops.In(errDomain).Wrapf(err, "parse payload")
 	}
 	return payload, nil
 }
@@ -187,25 +191,25 @@ func announceMCPCall(payload guard.Payload, endpoint, daemonID string, client *h
 	payload.Normalize()
 	announcement, ok := guard.NewTraceAnnouncement(payload, daemonID)
 	if !ok {
-		return errors.New("payload names no MCP server and tool")
+		return oops.In(errDomain).New("payload names no MCP server and tool")
 	}
 	body, err := json.Marshal(announcement)
 	if err != nil {
-		return fmt.Errorf("encode announcement: %w", err)
+		return oops.In(errDomain).Wrapf(err, "encode announcement")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), traceAnnounceTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("post announcement: %w", err)
+		return oops.In(errDomain).Wrapf(err, "post announcement")
 	}
 	if resp.StatusCode >= http.StatusMultipleChoices {
-		err = fmt.Errorf("announcement rejected: %s", resp.Status)
+		err = oops.In(errDomain).Errorf("announcement rejected: %s", resp.Status)
 	}
 	return errors.Join(err, resp.Body.Close())
 }
