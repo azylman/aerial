@@ -21,9 +21,9 @@ export const FAQ_ITEMS: readonly FaqItem[] = [
   },
   {
     id: 'bring-your-own-llms',
-    question: 'Can I use my existing Claude, OpenAI, or Gemini subscriptions or local models?',
+    question: 'Can I use my existing Claude, OpenAI, Gemini, or Muse subscriptions or local models?',
     answer:
-      'Aerial runs pluggable cloud-backed agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—using your Anthropic, OpenAI, or Google API keys or subscriptions. You configure preferred models and reasoning tiers in your private configuration repository, while local GGUF and ONNX models handle auxiliary speech, ambient triage, and embedding tasks.',
+      'Aerial runs pluggable cloud-backed agent harnesses—Claude Code, OpenAI Codex, Google Antigravity, and Muse Code—using your Anthropic, OpenAI, Google, or Muse API keys or subscriptions. You configure preferred models and reasoning tiers in your private configuration repository, while local GGUF and ONNX models handle auxiliary speech, ambient triage, and embedding tasks.',
   },
   {
     id: 'agent-safety',
