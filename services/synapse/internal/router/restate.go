@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/github"
 	"github.com/azylman/aerial/services/synapse/internal/metrics"
@@ -70,7 +72,7 @@ func (s *RouterServer) restateClient() (*restateclient.Client, error) {
 	cfg := s.currentConfig()
 	url := strings.TrimSpace(cfg.RestateURL)
 	if url == "" {
-		return nil, errors.New("no restate_url configured")
+		return nil, oops.In(errDomain).New("no restate_url configured")
 	}
 	return restateclient.NewClient(url, cfg.GitHubOwner, cfg.RestatePRService, cfg.RestateRepoService, &http.Client{Timeout: restateTimeout}), nil
 }

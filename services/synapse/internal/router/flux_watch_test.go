@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/synapse/internal/flux"
 )
 
@@ -146,12 +149,8 @@ func runKustomizationWatcherCase(t *testing.T, tc kustomizationWatcherRunTestCas
 
 	flux.NewKubeWatcher(disp, sink, tc.source, time.Millisecond).Run(ctx)
 
-	if got := fixture.requests; !slices.Equal(got, tc.wantRequests) {
-		t.Errorf("requests = %v, want %v", got, tc.wantRequests)
-	}
-	if !slices.Equal(sink.events, tc.wantEvents) {
-		t.Errorf("events = %q, want %q", sink.events, tc.wantEvents)
-	}
+	assert.Equal(t, tc.wantRequests, fixture.requests)
+	assert.Equal(t, tc.wantEvents, sink.events)
 }
 
 func TestKustomizationWatcherRun(t *testing.T) {
@@ -345,12 +344,8 @@ func TestStartKustomizationWatcher(t *testing.T) {
 			}
 			stop()
 			slices.Sort(got)
-			if !slices.Equal(got, tc.wantListed) {
-				t.Errorf("listed = %v, want %v", got, tc.wantListed)
-			}
-			if n := len(listed); n != 0 {
-				t.Errorf("unexpected extra lists: %d", n)
-			}
+			assert.ElementsMatch(t, tc.wantListed, got)
+			assert.Empty(t, listed)
 		})
 	}
 }
@@ -384,12 +379,9 @@ func TestHandleFluxWebhookSourceRepo(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/webhooks/flux", strings.NewReader(tc.payload))
 			w := httptest.NewRecorder()
 			srv.Routes().ServeHTTP(w, req)
-			if w.Code != http.StatusAccepted || len(bus.insertedDeployJobs) != 1 {
-				t.Fatalf("status = %d, inserted = %d; want 202 and one deploy job (body %s)", w.Code, len(bus.insertedDeployJobs), w.Body.String())
-			}
-			if got := bus.insertedDeployJobs[0].Event.Repo; got != tc.wantRepo {
-				t.Errorf("repo = %q, want %q", got, tc.wantRepo)
-			}
+			require.Equal(t, http.StatusAccepted, w.Code, "status = %d, inserted = %d; want 202 and one deploy job (body %s)", w.Code, len(bus.insertedDeployJobs), w.Body.String())
+			require.Len(t, bus.insertedDeployJobs, 1, "status = %d, inserted = %d; want 202 and one deploy job (body %s)", w.Code, len(bus.insertedDeployJobs), w.Body.String())
+			assert.Equal(t, tc.wantRepo, bus.insertedDeployJobs[0].Event.Repo)
 		})
 	}
 }
@@ -416,17 +408,12 @@ func TestRevisionIncludes(t *testing.T) {
 			fixture, srv := newRolloutRouter(t, tc.routes)
 			for range 2 {
 				got, err := srv.revisionIncludes(context.Background(), "azylman/aerial", tc.revision, "sha-42")
-				if got != tc.want || (err != nil) != tc.wantErr {
-					t.Fatalf("revisionIncludes() = (%v, %v), want (%v, wantErr %v)", got, err, tc.want, tc.wantErr)
-				}
+				require.Equal(t, tc.want, got, "revisionIncludes() = (%v, %v), want (%v, wantErr %v)", got, err, tc.want, tc.wantErr)
+				require.Equal(t, tc.wantErr, err != nil, "revisionIncludes() = (%v, %v), want (%v, wantErr %v)", got, err, tc.want, tc.wantErr)
 			}
-			if n := len(fixture.Requests()); n != tc.wantRequests {
-				t.Errorf("github requests = %d (%v), want %d", n, fixture.Requests(), tc.wantRequests)
-			}
+			assert.Len(t, fixture.Requests(), tc.wantRequests)
 			if tc.wantRequests > 0 {
-				if q := fixture.Query(sha42Compare); q != "per_page=1" {
-					t.Errorf("compare query = %q, want per_page=1", q)
-				}
+				assert.Equal(t, "per_page=1", fixture.Query(sha42Compare))
 			}
 		})
 	}
@@ -450,13 +437,10 @@ func TestCommitTime(t *testing.T) {
 			fixture, srv := newRolloutRouter(t, tc.routes)
 			for range 2 {
 				got, err := srv.commitTime(context.Background(), "azylman/aerial", "sha-42")
-				if !got.Equal(tc.want) || (err != nil) != tc.wantErr {
-					t.Fatalf("commitTime() = (%v, %v), want (%v, wantErr %v)", got, err, tc.want, tc.wantErr)
-				}
+				require.True(t, got.Equal(tc.want), "commitTime() = %v, want %v", got, tc.want)
+				require.Equal(t, tc.wantErr, err != nil, "commitTime() err = %v, wantErr %v", err, tc.wantErr)
 			}
-			if n := len(fixture.Requests()); n != tc.wantRequests {
-				t.Errorf("github requests = %d (%v), want %d", n, fixture.Requests(), tc.wantRequests)
-			}
+			assert.Len(t, fixture.Requests(), tc.wantRequests)
 		})
 	}
 }
@@ -500,26 +484,20 @@ func assertFluxResponse(t *testing.T, body []byte, wantStatus, wantEvent, wantJo
 		return
 	}
 	var res map[string]any
-	if err := json.Unmarshal(body, &res); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if gotStatus, _ := res["status"].(string); gotStatus != wantStatus {
-		t.Errorf("status = %q, want %q", gotStatus, wantStatus)
-	}
+	require.NoError(t, json.Unmarshal(body, &res), "failed to decode response")
+	gotStatus, _ := res["status"].(string)
+	assert.Equal(t, wantStatus, gotStatus, "status")
 	if wantEvent != "" {
-		if gotEvent, _ := res["event"].(string); gotEvent != wantEvent {
-			t.Errorf("event = %q, want %q", gotEvent, wantEvent)
-		}
+		gotEvent, _ := res["event"].(string)
+		assert.Equal(t, wantEvent, gotEvent, "event")
 	}
 	if wantJob != "" {
-		if gotJob, _ := res["job_name"].(string); gotJob != wantJob {
-			t.Errorf("job_name = %q, want %q", gotJob, wantJob)
-		}
+		gotJob, _ := res["job_name"].(string)
+		assert.Equal(t, wantJob, gotJob, "job_name")
 	}
 	if wantPR != 0 {
-		if gotPR, _ := res["pr_number"].(float64); int(gotPR) != wantPR {
-			t.Errorf("pr_number = %v, want %d", res["pr_number"], wantPR)
-		}
+		gotPR, _ := res["pr_number"].(float64)
+		assert.Equal(t, wantPR, int(gotPR), "pr_number = %v", res["pr_number"])
 	}
 }
 
@@ -544,16 +522,12 @@ func runHandleFluxWebhookCase(t *testing.T, tc handleFluxWebhookCase) {
 
 	srv.Routes().ServeHTTP(w, req)
 
-	if w.Code != tc.wantStatusCode {
-		t.Fatalf("status code = %d, want %d (body: %s)", w.Code, tc.wantStatusCode, w.Body.String())
-	}
+	require.Equal(t, tc.wantStatusCode, w.Code, "status code = %d, want %d (body: %s)", w.Code, tc.wantStatusCode, w.Body.String())
 
 	assertFluxResponse(t, w.Body.Bytes(), tc.wantStatus, tc.wantEvent, tc.wantJobName, tc.wantPRNumber)
 
 	if tc.withBus && mockBus != nil {
-		if len(mockBus.insertedDeployJobs) != tc.wantBusJobs {
-			t.Errorf("inserted bus jobs = %d, want %d", len(mockBus.insertedDeployJobs), tc.wantBusJobs)
-		}
+		assert.Len(t, mockBus.insertedDeployJobs, tc.wantBusJobs)
 	}
 }
 
