@@ -103,13 +103,13 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             'Create a GitHub Personal Access Token (GITHUB_PAT) with repo scope, or a fine-grained token with Administration, Contents, and Metadata permissions.',
             'Create a Discord application in the Discord Developer Portal and copy the bot token (DISCORD_BOT_TOKEN).',
             'Enable Message Content Intent under Privileged Gateway Intents on the Discord Bot tab.',
-            'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, attach files, and add reactions.',
+            'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, and add reactions.',
           ],
         },
         {
           id: 'quickstart-variables',
           title: 'Quickstart Environment Variables',
-          lead: 'Configure scripts/quickstart.sh with environment variables or enter required tokens at the interactive prompt.',
+          lead: 'Configure ./scripts/quickstart.sh with environment variables or enter required tokens at the interactive prompt.',
           paragraphs: [
             'The quickstart script reads GITHUB_PAT and DISCORD_BOT_TOKEN from your environment. If either variable is unset on an interactive terminal, the script prompts for the hidden value.',
             'Optional variables override the GitHub owner, private configuration repository name, starter template, kubeconfig path, and pod readiness timeout.',
@@ -260,7 +260,7 @@ kubectl get externalsecrets -A`,
           lead: 'Services load config.yaml from your private configuration repository and reload changes live.',
           paragraphs: [
             'A git-sync sidecar continuously syncs your private configuration repository into /share/aerial-config. Services read /share/aerial-config/config.yaml on startup and on every configuration update.',
-            'If a commit introduces invalid YAML syntax, the runtime rejects the broken file and keeps the Last Known Good Configuration in memory. The runtime posts a diagnostic alert to system_channel.',
+            'If a commit breaks YAML syntax, the runtime keeps the Last Known Good Configuration in memory. See Upgrades, Backups & LKGC Fallback for recovery steps.',
           ],
           callout: {
             type: 'warning',
@@ -288,14 +288,8 @@ kubectl get externalsecrets -A`,
           title: 'MCP Server Registration',
           lead: 'Register Streamable HTTP or stdio Model Context Protocol servers under mcp_servers.',
           paragraphs: [
-            'Group MCP server definitions under four target categories: common, discord, voice, and ephemeral. The runtime rejects unrecognized target category names during YAML decoding.',
+            'Group MCP server definitions under four target categories: common, discord, voice, and ephemeral. See Custom MCP Servers & Channel Webhooks for full category scoping and webhook contracts.',
             'Use server_url for Streamable HTTP MCP endpoints and headers for authorization headers. Use command and args for local stdio MCP servers.',
-          ],
-          bullets: [
-            'common: attaches the MCP server to all execution targets.',
-            'discord: attaches the MCP server only to Discord conversation turns.',
-            'voice: attaches the MCP server only to real-time voice turns.',
-            'ephemeral: attaches the MCP server only to short-lived background dispatches.',
           ],
         },
         {
@@ -409,7 +403,7 @@ kubectl get pods -A`,
           lead: 'Confirm that pre-tool hooks and git-sync protect live checkouts and route edits through scratch clones.',
           paragraphs: [
             'Aerial protects live checkouts in /share/aerial and /share/aerial-config with compiled pre-tool hook interceptors and continuous git-sync reconciliation. Pre-tool hooks block direct edits to live checkouts, and git-sync replaces live files from Git.',
-            'The agent runs scripts/aerial-pr.sh inside the execution worker pod through its local GitHub proxy. Set AERIAL_REPO_URL_OVERRIDE when initializing a scratch clone for your own GitHub owner.',
+            'The agent runs ./scripts/aerial-pr.sh inside the execution worker pod through its local GitHub proxy. Set AERIAL_REPO_URL_OVERRIDE when initializing a scratch clone for your own GitHub owner.',
           ],
           codeSnippets: [
             {
@@ -426,8 +420,8 @@ AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<you
           title: 'Watch an Automated Pull Request Flow',
           lead: 'Complete the closed loop by shipping a small configuration change through CI and Flux CD.',
           paragraphs: [
-            'Ask the agent in Discord to make a small edit to your private configuration repository, such as adding a channel description or updating a persona rule.',
-            'The agent creates a scratch clone, runs local verification with ./scripts/verify.sh --staged, and opens a pull request via scripts/aerial-pr.sh submit.',
+            'Ask the agent in Discord to make a small edit to your private configuration repository. For example, add a channel description or update a persona rule.',
+            'The agent creates a scratch clone, runs ./scripts/verify.sh --staged, and opens a pull request via ./scripts/aerial-pr.sh submit.',
           ],
           bullets: [
             'Watch GitHub Actions CI and automated code review checks run on the pull request.',

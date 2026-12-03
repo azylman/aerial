@@ -39,13 +39,13 @@ export const SECURITY_CATEGORY: HandbookCategory = {
         {
           id: 'scratch-workspace-init',
           title: 'Initialize an Ephemeral Scratch Clone',
-          lead: 'Use `scripts/aerial-pr.sh init` to create an isolated writable clone for every change.',
+          lead: 'Use `./scripts/aerial-pr.sh init` to create an isolated writable clone for every change.',
           paragraphs: [
-            'The `scripts/aerial-pr.sh init` command clones the target repository over the loopback Git proxy into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
+            'The `./scripts/aerial-pr.sh init` command clones the target repository over the loopback Git proxy into `/data/scratch/`. The script sets `chmod 700` permissions on the scratch directory and checks out a fresh feature branch.',
             'The script also prunes stale scratch directories older than 24 hours on startup. Agents perform all edits, builds, and tests inside the scratch directory.',
           ],
           bullets: [
-            'Run `scripts/aerial-pr.sh init <repo>` before editing any repository file.',
+            'Run `./scripts/aerial-pr.sh init <repo>` before editing any repository file.',
             'Pass `--branch <name>` when continuing work on an existing feature branch.',
             'Keep all code edits and build artifacts inside the returned `scratch_dir` path.',
           ],
@@ -62,13 +62,13 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           title: 'Verify and Submit Changes',
           lead: 'The submit command runs pre-flight checks, opens a Pull Request, and deletes the scratch directory.',
           paragraphs: [
-            'Before pushing a branch, `scripts/aerial-pr.sh submit` stages all changes except `PR_DESCRIPTION.md` and runs `./scripts/verify.sh --staged`. If verification fails, the script aborts the push and keeps the scratch directory for debugging.',
+            'Before pushing a branch, `./scripts/aerial-pr.sh submit` stages all changes except `PR_DESCRIPTION.md` and runs `./scripts/verify.sh --staged`. If verification fails, the script aborts the push and keeps the scratch directory for debugging.',
             'After the Pull Request opens cleanly, an exit trap shuts down any local Bazel server and deletes the scratch directory.',
           ],
           bullets: [
             'Write a clear summary in `PR_DESCRIPTION.md` at the root of the scratch directory.',
             'Run `./scripts/verify.sh --staged` locally before submitting the branch.',
-            'Run `scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"` to push and open the Pull Request.',
+            'Run `./scripts/aerial-pr.sh submit <scratch_dir> "<commit_msg>"` to push and open the Pull Request.',
           ],
           callout: {
             type: 'important',
@@ -122,7 +122,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
           callout: {
             type: 'note',
             title: 'Public Repository Pattern Rules',
-            text: 'Registered secret values are checked across all repository pushes and API writes, while regex credential pattern rules activate specifically for public repositories.',
+            text: 'The proxy checks registered secret values across all repository pushes and API writes. Regex credential pattern rules activate only for public repositories.',
           },
         },
         {
@@ -134,7 +134,7 @@ export const SECURITY_CATEGORY: HandbookCategory = {
             'The `.git/config` file inside every scratch clone contains only the plain loopback URL. No credential helper or plaintext token exists on disk.',
           ],
           bullets: [
-            'Read the GitHub PAT just-in-time from the live configuration snapshot.',
+            'Read the GitHub PAT on demand from the live configuration snapshot.',
             'Inject the upstream `Authorization` header strictly in memory.',
             'Verify that `.git/config` never stores a token or password.',
           ],
