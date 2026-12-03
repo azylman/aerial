@@ -251,20 +251,21 @@ description: >-
         {
           id: 'private-config-overrides',
           title: 'Private Config Repository Override Precedence',
-          lead: 'Keep household and environment-specific skills in your private config repository.',
+          lead: 'Place private skills in category subfolders under custom-skills/ in your config repository.',
           paragraphs: [
-            'The core repository must remain generic and free of personal data. Author private operational runbooks under custom-skills/<skill-name>/ in your private config repository.',
-            'Private custom skills hold the highest precedence. If a custom skill uses the same folder name as a built-in skill, the custom skill shadows the built-in version.',
+            'The core repository must remain generic and free of personal data. Author private runbooks at custom-skills/<category>/<skill-name>/SKILL.md using the common, discord, voice, or ephemeral category.',
+            'The discord and voice runtimes load common plus their own category. The ephemeral runtime loads only custom-skills/ephemeral/ and does not inherit common. Private skills shadow built-in skills with the same folder name.',
           ],
           bullets: [
-            'Place private runbooks under custom-skills/<skill-name>/SKILL.md in your config repository.',
+            'Place private runbooks at custom-skills/<category>/<skill-name>/SKILL.md in your config repository.',
+            'Use common for skills shared by discord and voice, or repeat skills under ephemeral for dispatch workers.',
             'Keep personal addresses, private URLs, and household rules out of the core repository.',
             'Push changes to your config repository so GitOps syncs the updated skill automatically.',
           ],
           callout: {
             type: 'tip',
             title: 'Shadowing Built-In Skills',
-            text: 'Copy a built-in skill into custom-skills/ with the same name when you need environment-specific steps without forking the core repository.',
+            text: 'Copy a built-in skill into custom-skills/<category>/<skill-name>/ with the same name when you need environment-specific steps without forking the core repository.',
           },
         },
       ],
@@ -350,8 +351,8 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
           title: 'Registering Streamable HTTP MCP Servers',
           lead: 'Connect external tool servers in config.yaml using target-scoped categories.',
           paragraphs: [
-            'Aerial organizes MCP servers into four target categories: common, discord, voice, and ephemeral. Every agent runtime receives servers in common plus its own target category.',
-            'Use Streamable HTTP endpoints via server_url and optional headers for cluster services. You can also register local stdio servers with command, args, and env.',
+            'Aerial organizes MCP servers into four target categories: common, discord, voice, and ephemeral. The discord and voice runtimes receive common plus their own category, while ephemeral receives only mcp_servers.ephemeral.',
+            'Repeat any shared server that ephemeral dispatch workers need under mcp_servers.ephemeral. Use Streamable HTTP endpoints via server_url and optional headers, or local stdio servers with command, args, and env.',
           ],
           bullets: [
             'Place shared tools like memory, scheduler, or issue trackers under mcp_servers.common.',
@@ -378,10 +379,10 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
         {
           id: 'channel-lifecycle-webhooks',
           title: 'Channel Lifecycle Webhooks Configuration',
-          lead: 'Attach HTTP hooks to any Discord channel to filter wakes, gate turns, or log telemetry.',
+          lead: 'Attach HTTP hooks to channel policies to filter ambient wakes, gate turns, or log telemetry.',
           paragraphs: [
-            'Each channel policy in config.yaml accepts an optional hooks block with three lifecycle stages: on_wake, pre_turn, and post_turn.',
-            'Aerial sends HTTP POST requests with Content-Type: application/json and an X-Aerial-Event header matching the hook name. Each endpoint defaults to a 3000 ms timeout.',
+            'Each channel policy in config.yaml accepts an optional hooks block with three stages: on_wake, pre_turn, and post_turn. The pre_turn and post_turn hooks run on any active channel or thread.',
+            'The on_wake hook runs only for non-thread Discord messages in mode: channel channels, never inside threads or for HTTP client bursts. Aerial sends HTTP POST requests with Content-Type: application/json and an X-Aerial-Event header, with a default 3000 ms timeout.',
           ],
           codeSnippets: [
             {
@@ -389,7 +390,7 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
               caption: 'Channel hooks block in config.yaml',
               code: `channels:
   "123456789012345678":
-    mode: thread
+    mode: channel
     wake_mode: classifier
     hooks:
       on_wake:
