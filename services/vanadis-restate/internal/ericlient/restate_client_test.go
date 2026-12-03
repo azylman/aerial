@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -195,7 +195,7 @@ func TestRestateEriClient_Dispatch(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, tc.status, tc.body)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, tc.noEri, tc.restateURL)
-			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil).Dispatch(context.Background(), tc.req)
+			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).Dispatch(context.Background(), tc.req)
 			requireErrText(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
 		})
@@ -234,7 +234,7 @@ func TestRestateEriClient_DispatchAccepted(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, 0, tc.body)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil).DispatchAccepted(context.Background(), tc.req)
+			err := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).DispatchAccepted(context.Background(), tc.req)
 			requireErrText(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
 		})
@@ -261,7 +261,7 @@ func TestRestateEriClient_CancelDispatch(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"ok"}`)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, tc.noEri, "")
-			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil).CancelDispatch(context.Background(), tc.chunkID), tc.wantErr)
+			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).CancelDispatch(context.Background(), tc.chunkID), tc.wantErr)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
 		})
 	}
@@ -293,7 +293,7 @@ func TestRestateEriClient_PromptKeyed(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"accepted"}`)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil).PromptKeyed(context.Background(), tc.thread, tc.prompt, tc.key), tc.wantErr)
+			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).PromptKeyed(context.Background(), tc.thread, tc.prompt, tc.key), tc.wantErr)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
 		})
 	}
@@ -301,7 +301,7 @@ func TestRestateEriClient_PromptKeyed(t *testing.T) {
 	t.Run("distinct keys produce distinct headers and message ids while same key replays identically", func(t *testing.T) {
 		t.Parallel()
 		ingress, eri := restateClientFake(t, "/ThreadSession/th-1/Enqueue", 0, `{"status":"accepted"}`)
-		client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil)
+		client := NewRestateEriClient(ingress.URL(), eri.URL(), "aerial", nil, nil)
 		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-1"))
 		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-1"))
 		require.NoError(t, client.PromptKeyed(context.Background(), "th-1", "identical banner", "occ-2"))
@@ -338,7 +338,7 @@ func TestRestateEriClient_Prompt(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, tc.path, 0, `{"status":"accepted"}`)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, tc.noEri, "")
-			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil).Prompt(context.Background(), tc.thread, tc.prompt), tc.wantErr)
+			requireErrText(t, NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil).Prompt(context.Background(), tc.thread, tc.prompt), tc.wantErr)
 			assert.Equal(t, tc.wantCalls, restateClientCalls(ingress, eri))
 		})
 	}
@@ -373,7 +373,7 @@ func TestRestateEriClient_Widget(t *testing.T) {
 			if tc.deliverer != nil {
 				deliverer = tc.deliverer
 			}
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, deliverer)
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil, deliverer)
 			client.SetDiscordAuth(tc.auth)
 			got, err := client.Widget(context.Background(), StatusWidgetRequest{ID: "w1"})
 			requireErrText(t, err, tc.wantErr)
@@ -414,7 +414,7 @@ func TestRestateEriClient_DeleteWidget(t *testing.T) {
 			if tc.deliverer != nil {
 				deliverer = tc.deliverer
 			}
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, deliverer)
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil, deliverer)
 			client.SetDiscordAuth(tc.auth)
 			ctx := context.Background()
 			if tc.ctxAgent != "" {
@@ -463,7 +463,7 @@ func TestRestateEriClient_Message(t *testing.T) {
 			t.Parallel()
 			ingress, eri := restateClientFake(t, "/discord/message", 0, `{"status":"ok"}`)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, tc.noEri, "")
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, tc.deliverer)
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil, tc.deliverer)
 			client.SetDiscordAuth(tc.auth)
 			requireErrText(t, client.Message(context.Background(), tc.channel, "test content"), tc.wantErr)
 			delivered := ""
@@ -604,7 +604,7 @@ func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
 			}
 			ingress, eri := restateClientFake(t, path, tc.status, tc.body)
 			restateURL, eriURL := restateClientURLs(ingress, eri, tc.noRestate, false, "")
-			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil)
+			client := NewRestateEriClient(restateURL, eriURL, "aerial", nil, nil)
 			ctx := context.Background()
 			if tc.agentCtx != "" {
 				ctx = WithAgent(ctx, tc.agentCtx)
@@ -713,7 +713,7 @@ func TestRestateEriClient_ResolveBuildThread(t *testing.T) {
 			} else if tc.plainMock {
 				deliverer = &mockDeliverer{}
 			}
-			client := NewRestateEriClient("", "", "aerial", nil, deliverer)
+			client := NewRestateEriClient("", "", "aerial", nil, nil, deliverer)
 			client.SetDiscordAuth(tc.auth)
 
 			got, err := client.ResolveBuildThread(context.Background(), tc.agent, tc.channelID, tc.title)
@@ -784,7 +784,7 @@ func TestAgentContextAndEffectiveResolution(t *testing.T) {
 			if tc.ctxAgent != "" {
 				ctx = WithAgent(ctx, tc.ctxAgent)
 			}
-			c := NewRestateEriClient("", "", tc.clientAgent, nil)
+			c := NewRestateEriClient("", "", tc.clientAgent, nil, nil)
 			var got string
 			if tc.explicitAgent != "" {
 				got = c.effectiveAgent(ctx, tc.explicitAgent)
@@ -869,43 +869,175 @@ func TestWidgetTimeoutContext(t *testing.T) {
 	}
 }
 
-func TestRestateEriClient_Cards(t *testing.T) {
-	t.Parallel()
-	var gotMethod, gotPath string
+// recordingCardPublisher records card wakeups and returns err for every publish.
+type recordingCardPublisher struct {
+	mu       sync.Mutex
+	err      error
+	subjects []string
+	pokes    []cardwire.CardSyncPoke
+}
+
+func (p *recordingCardPublisher) Publish(_ context.Context, subject, _ string, payload any) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.err != nil {
+		return p.err
+	}
+	p.subjects = append(p.subjects, subject)
+	if poke, ok := payload.(cardwire.CardSyncPoke); ok {
+		p.pokes = append(p.pokes, poke)
+	}
+	return nil
+}
+
+// newCardEri serves eri's card write API with a fixed status and body and
+// returns a reader for the last "METHOD path" it received.
+func newCardEri(t *testing.T, status int, body string) (*httptest.Server, func() string) {
+	t.Helper()
+	var mu sync.Mutex
+	var got string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotMethod = r.Method
-		gotPath = r.URL.Path
-		if strings.Contains(r.URL.Path, "fail") {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"error":"unavailable"}`))
-			return
-		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"status":"ok","message_id":"msg-42"}`))
+		mu.Lock()
+		got = r.Method + " " + r.URL.Path
+		mu.Unlock()
+		w.WriteHeader(status)
+		_, err := w.Write([]byte(body))
+		assert.NoError(t, err)
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	return srv, func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return got
+	}
+}
 
-	c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client())
-	msgID, err := c.UpsertCard(context.Background(), "turn:t-1", cardwire.UpsertCardRequest{ChannelID: "ch-1", Header: "Build"})
-	if err != nil {
-		t.Fatalf("UpsertCard err = %v", err)
+func TestRestateEriClient_UpsertCardPublishesWakeup(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		reqAgent    string
+		eriBody     string
+		wantSubject string
+		wantAgent   string
+	}{
+		{"eri reports foreign agent", "miorine", `{"status":"ok","message_id":"msg-42","agent":"miorine"}`, "aerial.coalesced.cards.miorine.build_build-x", "miorine"},
+		{"old eri without agent falls back to request agent", "suletta", `{"status":"ok","message_id":"msg-42"}`, "aerial.coalesced.cards.suletta.build_build-x", "suletta"},
+		{"empty request agent uses client agent", "", `{"status":"ok","message_id":"msg-42"}`, "aerial.coalesced.cards.aerial.build_build-x", "aerial"},
 	}
-	if msgID != "msg-42" || gotMethod != http.MethodPut || gotPath != "/internal/cards/turn:t-1" {
-		t.Fatalf("UpsertCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
-	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, gotReq := newCardEri(t, http.StatusOK, tc.eriBody)
+			pub := &recordingCardPublisher{}
+			c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client(), pub)
 
-	msgID, err = c.SinkCard(context.Background(), "turn:t-1", cardwire.SinkCardRequest{Source: "vanadis-restate"})
-	if err != nil {
-		t.Fatalf("SinkCard err = %v", err)
+			msgID, err := c.UpsertCard(context.Background(), "build:build-x", cardwire.UpsertCardRequest{Agent: tc.reqAgent, ChannelID: "ch-1", Header: "Build", Source: "vanadis"})
+			require.NoError(t, err)
+			assert.Equal(t, "msg-42", msgID)
+			assert.Equal(t, "PUT /internal/cards/build:build-x", gotReq())
+			assert.Equal(t, []string{tc.wantSubject}, pub.subjects)
+			assert.Equal(t, []cardwire.CardSyncPoke{{CardKey: "build:build-x", Agent: tc.wantAgent, ChannelID: "ch-1", Source: "vanadis"}}, pub.pokes)
+		})
 	}
-	if msgID != "msg-42" || gotMethod != http.MethodPost || gotPath != "/internal/cards/turn:t-1/sink" {
-		t.Fatalf("SinkCard = (%q, %q, %q)", msgID, gotMethod, gotPath)
-	}
+}
 
-	if _, err := c.UpsertCard(context.Background(), "build:fail", cardwire.UpsertCardRequest{ChannelID: "ch-1"}); err == nil {
-		t.Fatal("expected error for 503 UpsertCard")
+func TestRestateEriClient_SinkCardPublishesWakeup(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		eriBody     string
+		wantSubject string
+		wantAgent   string
+	}{
+		{"eri reports card agent", `{"status":"ok","message_id":"msg-7","agent":"miorine"}`, "aerial.coalesced.cards.miorine.build_build-x", "miorine"},
+		{"old eri without agent falls back to client agent", `{"status":"ok","message_id":"msg-7"}`, "aerial.coalesced.cards.suletta.build_build-x", "suletta"},
 	}
-	if _, err := NewRestateEriClient("http://restate", "", "aerial", srv.Client()).UpsertCard(context.Background(), "build:b1", cardwire.UpsertCardRequest{}); err == nil {
-		t.Fatal("expected error when eriURL is empty")
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, gotReq := newCardEri(t, http.StatusOK, tc.eriBody)
+			pub := &recordingCardPublisher{}
+			c := NewRestateEriClient("http://restate", srv.URL, "suletta", srv.Client(), pub)
+
+			msgID, err := c.SinkCard(context.Background(), "build:build-x", cardwire.SinkCardRequest{Source: "vanadis-restate"})
+			require.NoError(t, err)
+			assert.Equal(t, "msg-7", msgID)
+			assert.Equal(t, "POST /internal/cards/build:build-x/sink", gotReq())
+			assert.Equal(t, []string{tc.wantSubject}, pub.subjects)
+			assert.Equal(t, []cardwire.CardSyncPoke{{CardKey: "build:build-x", Agent: tc.wantAgent, Source: "vanadis-restate"}}, pub.pokes)
+		})
 	}
+}
+
+// cardFailureCase is shared by the upsert and sink failure tables: eri's reply
+// and the publisher's result, and the error the write must return.
+type cardFailureCase struct {
+	name       string
+	status     int
+	body       string
+	publishErr error
+	wantErr    string
+}
+
+var cardFailureCases = []cardFailureCase{
+	{"publish error after write", http.StatusOK, `{"status":"ok","agent":"miorine"}`, errors.New("nats down"), "cards client: publish card wakeup on aerial.coalesced.cards.miorine.build_build-x: nats down"},
+	{"eri unavailable skips publish", http.StatusServiceUnavailable, "unavailable", nil, "returned status 503: unavailable"},
+	{"card missing skips publish", http.StatusNotFound, "card not found", nil, "returned status 404: card not found"},
+}
+
+func TestRestateEriClient_UpsertCardFailures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range cardFailureCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, gotReq := newCardEri(t, tc.status, tc.body)
+			pub := &recordingCardPublisher{err: tc.publishErr}
+			c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client(), pub)
+
+			msgID, err := c.UpsertCard(context.Background(), "build:build-x", cardwire.UpsertCardRequest{Agent: "miorine", ChannelID: "ch-1"})
+			require.ErrorContains(t, err, tc.wantErr)
+			assert.Empty(t, msgID)
+			assert.Equal(t, "PUT /internal/cards/build:build-x", gotReq())
+			assert.Empty(t, pub.subjects)
+		})
+	}
+}
+
+func TestRestateEriClient_SinkCardFailures(t *testing.T) {
+	t.Parallel()
+	for _, tc := range cardFailureCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			srv, gotReq := newCardEri(t, tc.status, tc.body)
+			pub := &recordingCardPublisher{err: tc.publishErr}
+			c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client(), pub)
+
+			msgID, err := c.SinkCard(context.Background(), "build:build-x", cardwire.SinkCardRequest{})
+			require.ErrorContains(t, err, tc.wantErr)
+			assert.Empty(t, msgID)
+			assert.Equal(t, "POST /internal/cards/build:build-x/sink", gotReq())
+			assert.Empty(t, pub.subjects)
+		})
+	}
+}
+
+func TestRestateEriClient_CardWriteRequiresPublisher(t *testing.T) {
+	t.Parallel()
+	srv, gotReq := newCardEri(t, http.StatusOK, `{"status":"ok","agent":"miorine"}`)
+	c := NewRestateEriClient("http://restate", srv.URL, "aerial", srv.Client(), nil)
+
+	msgID, err := c.UpsertCard(context.Background(), "build:build-x", cardwire.UpsertCardRequest{Agent: "miorine", ChannelID: "ch-1"})
+	require.EqualError(t, err, "cards client: card publisher not configured")
+	assert.Empty(t, msgID)
+	assert.Equal(t, "PUT /internal/cards/build:build-x", gotReq())
+}
+
+func TestRestateEriClient_UpsertCardRequiresEriURL(t *testing.T) {
+	t.Parallel()
+	pub := &recordingCardPublisher{}
+	msgID, err := NewRestateEriClient("http://restate", "", "aerial", nil, pub).UpsertCard(context.Background(), "build:b1", cardwire.UpsertCardRequest{})
+	require.EqualError(t, err, "eri url not configured")
+	assert.Empty(t, msgID)
+	assert.Empty(t, pub.subjects)
 }

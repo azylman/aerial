@@ -816,7 +816,7 @@ func TestExecuteLaunchChunk_HTTPGenerationAcceptance(t *testing.T) {
 			}))
 			defer srv.Close()
 			st := lifecycleStore(t, model.VanadisBuild{ID: "b", Status: "running"}, "", model.VanadisChunk{ID: "c", Mode: tc.mode, Status: "running", StallNudges: tc.nudges})
-			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(srv.URL, "", "aerial", srv.Client()), nil, "", "example-owner", nil))
+			bo := NewBuildObject("", nil).WithAuthority(st, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(srv.URL, "", "aerial", srv.Client(), nil), nil, "", "example-owner", nil))
 			out, err := bo.executeAuthoritativeTransition(context.Background(), "b", nil, nil, nil, false)
 			assert.Equal(t, tc.wantError, err != nil)
 			assert.Equal(t, tc.wantAcknowledged, out.LaunchedMap[tc.key])
@@ -855,7 +855,7 @@ func TestBuildObject_HTTPRecoverySiblingProgress(t *testing.T) {
 		{ID: "sibling", Mode: "action", Status: "pending"},
 		{ID: "dependent", Mode: "action", Status: "pending", DependsOn: []string{"retry"}},
 	}
-	bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(srv.URL, "", "aerial", srv.Client()), nil, "", "example-owner", nil))
+	bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, executor.NewExecutor(t.TempDir(), executor.NewRestateEriClient(srv.URL, "", "aerial", srv.Client(), nil), nil, "", "example-owner", nil))
 	launched := map[string]bool{}
 	_, err := bo.launchEligibleChunks(context.Background(), build, chunks, launched)
 	assert.ErrorIs(t, err, eriwire.ErrDispatchActive)
