@@ -498,9 +498,9 @@ func (p *UnifiedProcessPool) buildDaemonConfig(targetKey, trimmedSess string, in
 	}
 	var turnEnvFile string
 	if home := strings.TrimSpace(cfg.GeminiHomeDir); home != "" {
-		turnEnvDir, err := ensureRuntimeDirs(home)
-		if err != nil {
-			return DaemonConfig{}, err
+		turnEnvDir := filepath.Join(os.TempDir(), "aerial-turn-env", SanitizeDaemonTargetKey(home))
+		if err := os.MkdirAll(turnEnvDir, 0o755); err != nil {
+			return DaemonConfig{}, oops.In(errDomain).Wrapf(err, "failed to create turn env directory %q", turnEnvDir)
 		}
 		turnEnvFile = filepath.Join(turnEnvDir, SanitizeDaemonTargetKey(targetKey)+".sh")
 		saTokenDest := filepath.Join(turnEnvDir, "sa-token")

@@ -613,7 +613,8 @@ spec:
             - -ec
             - |
               umask 077
-              chown 1000:1000 /data /data/cache /data/codex-auth /data/runtimes 2>/dev/null || true
+              chown 1000:1000 /data /data/cache /data/codex-auth 2>/dev/null || true
+              install -d -o 1000 -g 1000 -m 0755 /data/runtimes /data/runtimes/discord /data/runtimes/ephemeral /data/runtimes/voice
               install -d -o 1000 -g 1000 -m 0700 /data/ssh
               key=/data/ssh/id_ed25519
               if [ -s /ssh-secret/id_ed25519 ]; then
@@ -1027,12 +1028,26 @@ metadata:
   name: db-migrate
   namespace: default
 spec:
-  backoffLimit: 20
+  backoffLimit: 4
   template:
     metadata:
       labels:
         app.kubernetes.io/name: db-migrate
     spec:
+      initContainers:
+        - command:
+            - /bin/sh
+            - -ec
+            - until pg_isready -h postgres -p 5432 -U aerial -d aerial; do sleep 2; done
+          image: ghcr.io/cloudnative-pg/postgresql:19-system-trixie@sha256:789b58fff514c28a42844962951c0556cedecaa8d3f35678bc86162fddad9f18
+          name: wait-for-postgres
+          resources:
+            limits:
+              cpu: 100m
+              memory: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
       containers:
         - args:
             - migrate
