@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/hermetictest"
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/prospera/internal/config"
@@ -69,7 +71,7 @@ func TestDrain(t *testing.T) {
 			select {
 			case <-done:
 			case <-time.After(6 * time.Second):
-				t.Fatal("Drain did not return")
+				require.FailNow(t, "Drain did not return")
 			}
 		})
 	}
@@ -104,14 +106,10 @@ func TestDrain_WaitsForActiveSessions(t *testing.T) {
 			select {
 			case <-done:
 			case <-time.After(6 * time.Second):
-				t.Fatal("Drain did not return after context deadline")
+				require.FailNow(t, "Drain did not return after context deadline")
 			}
-			if elapsed := time.Since(start); elapsed < tc.wantAtLeast {
-				t.Fatalf("Drain returned in %v, want at least %v of pacer waiting", elapsed, tc.wantAtLeast)
-			}
-			if got := mgr.ActiveCount(); got != 1 {
-				t.Fatalf("ActiveCount = %d, want 1 (session still live at deadline)", got)
-			}
+			require.GreaterOrEqual(t, time.Since(start), tc.wantAtLeast, "Drain return time, want at least pacer waiting")
+			require.Equal(t, 1, mgr.ActiveCount(), "ActiveCount (session still live at deadline)")
 		})
 	}
 }

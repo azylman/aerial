@@ -39,7 +39,10 @@ func openDB(t testing.TB, dsn string) *sql.DB {
 	t.Helper()
 	db, err := store.OpenDB(context.Background(), &config.Config{DatabaseURL: dsn})
 	if err != nil {
+		// Stays t.Fatalf (not require.NoError): TestOpenDB intercepts this
+		// exact Fatalf message through a recording testing.TB.
 		t.Fatalf("testutil: open test database: %v", err)
+
 		return nil
 	}
 	t.Cleanup(func() { _ = db.Close() })

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -304,7 +305,7 @@ func (s *Server) triggerPostCallReport(ctx context.Context, callID string) error
 		return nil
 	}
 	if s.reporter == nil {
-		return fmt.Errorf("no reporter configured for %s", cleanID)
+		return oops.In(errDomain).With("call_id", cleanID).Errorf("no reporter configured for %s", cleanID)
 	}
 	ingressErr := s.reporter.TriggerReport(ctx, cleanID)
 	if ingressErr == nil {
@@ -316,7 +317,7 @@ func (s *Server) triggerPostCallReport(ctx context.Context, callID string) error
 	}
 	slog.WarnContext(ctx, "server: enqueue report to restate failed, parking on report queue", "call_id", cleanID, "error", ingressErr)
 	if pubErr := bus.Publish(ctx, pubsub.SubjectProsperaReportJob, "prospera:report:"+cleanID, ProsperaReportJobArgs{CallID: cleanID}); pubErr != nil {
-		return fmt.Errorf("enqueue report for %s: %w", cleanID, errors.Join(ingressErr, pubErr))
+		return oops.In(errDomain).With("call_id", cleanID).Wrapf(errors.Join(ingressErr, pubErr), "enqueue report for %s", cleanID)
 	}
 	return nil
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"log"
 	"net/http"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -257,17 +257,17 @@ func syncHeartbeatToRestate(ctx context.Context, ingressURL, id string, enabled 
 func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, args map[string]any, restateIngressURL ...string) (*mcp.CallToolResult, error) {
 	channelID := getMapString(args, "channel_id", "target_id")
 	if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
-		return nil, fmt.Errorf("'channel_id' is required and must be a valid numeric snowflake")
+		return nil, oops.In(errDomain).Errorf("'channel_id' is required and must be a valid numeric snowflake")
 	}
 
 	cronExpr := getMapString(args, "cron_expr", "cron_expression")
 	if cronExpr == "" {
-		return nil, fmt.Errorf("'cron_expr' is required")
+		return nil, oops.In(errDomain).Errorf("'cron_expr' is required")
 	}
 
 	prompt := getMapString(args, "prompt")
 	if prompt == "" {
-		return nil, fmt.Errorf("'prompt' is required")
+		return nil, oops.In(errDomain).Errorf("'prompt' is required")
 	}
 
 	titlePrefix := getMapString(args, "title_prefix")
@@ -308,7 +308,7 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 	}
 
 	if err = store.InsertHeartbeatSchedule(ctx, db, hb); err != nil {
-		return nil, fmt.Errorf("failed to persist heartbeat schedule: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to persist heartbeat schedule")
 	}
 
 	if len(restateIngressURL) > 0 {
@@ -326,7 +326,7 @@ func HandleScheduleHeartbeat(ctx context.Context, db *sql.DB, defaultTZ string, 
 	}
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal heartbeat output: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal heartbeat output")
 	}
 
 	return &mcp.CallToolResult{
@@ -347,7 +347,7 @@ func applyHeartbeatTimingUpdates(args map[string]any, sched *model.HeartbeatSche
 	}
 	if tz := getMapString(args, "timezone"); tz != "" {
 		if _, err := time.LoadLocation(tz); err != nil {
-			return false, fmt.Errorf("invalid timezone %q: %w", tz, err)
+			return false, oops.In(errDomain).Wrapf(err, "invalid timezone %q", tz)
 		}
 		sched.Timezone = tz
 		recompute = true
@@ -364,7 +364,7 @@ func applyHeartbeatTimingUpdates(args map[string]any, sched *model.HeartbeatSche
 func applyHeartbeatContentUpdates(args map[string]any, sched *model.HeartbeatSchedule) error {
 	if channelID := getMapString(args, "channel_id", "target_id"); channelID != "" {
 		if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
-			return fmt.Errorf("'channel_id' must be a valid numeric snowflake")
+			return oops.In(errDomain).Errorf("'channel_id' must be a valid numeric snowflake")
 		}
 		sched.TargetID = channelID
 	}
@@ -390,7 +390,7 @@ func applyHeartbeatContentUpdates(args map[string]any, sched *model.HeartbeatSch
 func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any, restateIngressURL ...string) (*mcp.CallToolResult, error) {
 	id := getMapString(args, "id", "schedule_id")
 	if id == "" {
-		return nil, fmt.Errorf("'id' is required")
+		return nil, oops.In(errDomain).Errorf("'id' is required")
 	}
 
 	sched, err := store.GetHeartbeatSchedule(ctx, db, id)
@@ -416,7 +416,7 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 	}
 
 	if err = store.UpdateHeartbeatSchedule(ctx, db, *sched); err != nil {
-		return nil, fmt.Errorf("failed to update heartbeat schedule: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to update heartbeat schedule")
 	}
 
 	if len(restateIngressURL) > 0 {
@@ -433,7 +433,7 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 	}
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal heartbeat output: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal heartbeat output")
 	}
 
 	return &mcp.CallToolResult{
@@ -447,12 +447,12 @@ func HandleUpdateHeartbeat(ctx context.Context, db *sql.DB, args map[string]any,
 func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extraSources ...string) (*mcp.CallToolResult, error) {
 	channelID := getMapString(args, "channel_id", "target_id", "thread_id")
 	if !discordutil.IsSnowflake(strings.TrimSpace(channelID)) {
-		return nil, fmt.Errorf("'channel_id' is required and must be a valid numeric snowflake")
+		return nil, oops.In(errDomain).Errorf("'channel_id' is required and must be a valid numeric snowflake")
 	}
 
 	prompt := getMapString(args, "prompt")
 	if prompt == "" {
-		return nil, fmt.Errorf("'prompt' is required")
+		return nil, oops.In(errDomain).Errorf("'prompt' is required")
 	}
 
 	effortStr := getMapString(args, "effort")
@@ -499,7 +499,7 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 	}
 
 	if err = store.InsertEventTrigger(ctx, db, trigger); err != nil {
-		return nil, fmt.Errorf("failed to persist event trigger: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to persist event trigger")
 	}
 
 	// TOCTOU guard: re-verify target state after insertion.
@@ -508,7 +508,7 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 			if _, delErr := store.DeleteEventTrigger(ctx, db, id); delErr != nil {
 				log.Printf("[Haro] failed to rollback event trigger %s: %v", id, delErr)
 			}
-			return nil, fmt.Errorf("target entered terminal state during registration: %w", liveErr)
+			return nil, oops.In(errDomain).Wrapf(liveErr, "target entered terminal state during registration")
 		}
 	}
 
@@ -525,7 +525,7 @@ func HandleWatchEvent(ctx context.Context, db *sql.DB, args map[string]any, extr
 	}
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal watch event output: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal watch event output")
 	}
 
 	return &mcp.CallToolResult{
@@ -541,7 +541,7 @@ func HandleListEventWatches(ctx context.Context, db *sql.DB, args map[string]any
 	agent := getMapString(args, "agent")
 	triggers, err := store.ListEventTriggers(ctx, db, channelID, agent)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list event watches: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to list event watches")
 	}
 
 	out := map[string]any{
@@ -550,7 +550,7 @@ func HandleListEventWatches(ctx context.Context, db *sql.DB, args map[string]any
 	}
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal list event watches output: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal list event watches output")
 	}
 
 	return &mcp.CallToolResult{
@@ -564,15 +564,15 @@ func HandleListEventWatches(ctx context.Context, db *sql.DB, args map[string]any
 func HandleCancelEventWatch(ctx context.Context, db *sql.DB, args map[string]any) (*mcp.CallToolResult, error) {
 	id := getMapString(args, "watch_id", "id", "schedule_id")
 	if id == "" {
-		return nil, fmt.Errorf("'watch_id' is required")
+		return nil, oops.In(errDomain).Errorf("'watch_id' is required")
 	}
 
 	deleted, err := store.DeleteEventTrigger(ctx, db, id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to cancel event watch: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to cancel event watch")
 	}
 	if !deleted {
-		return nil, fmt.Errorf("event watch %q not found", id)
+		return nil, oops.In(errDomain).With("watch_id", id).Errorf("event watch %q not found", id)
 	}
 
 	out := map[string]any{
@@ -582,7 +582,7 @@ func HandleCancelEventWatch(ctx context.Context, db *sql.DB, args map[string]any
 	}
 	jsonBytes, err := json.Marshal(out)
 	if err != nil {
-		return nil, fmt.Errorf("failed to marshal cancel event watch output: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to marshal cancel event watch output")
 	}
 
 	return &mcp.CallToolResult{

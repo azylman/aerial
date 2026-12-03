@@ -23,6 +23,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
 	"github.com/restatedev/sdk-go/server"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -34,6 +35,8 @@ import (
 	"github.com/azylman/aerial/services/haro/internal/model"
 	"github.com/azylman/aerial/services/haro/internal/store"
 )
+
+const errDomain = "haro.ticker"
 
 // ArmRequest is the input payload for HaroSchedule.Arm.
 type ArmRequest struct {
@@ -223,9 +226,9 @@ func fireIdempotencyKey(scheduleID string, gen int64, dueAt time.Time) string {
 // was deleted (404) or disabled (412); state is fenced before it is returned.
 func scheduleGoneError(scheduleID string, loaded ScheduleRow) error {
 	if !loaded.Found {
-		return restate.ToTerminalError(fmt.Errorf("schedule %q not found", scheduleID), restate.WithErrorCode(http.StatusNotFound))
+		return restate.ToTerminalError(oops.In(errDomain).With("schedule_id", scheduleID).Errorf("schedule %q not found", scheduleID), restate.WithErrorCode(http.StatusNotFound))
 	}
-	return restate.ToTerminalError(fmt.Errorf("schedule %q is disabled", scheduleID), restate.WithErrorCode(http.StatusPreconditionFailed))
+	return restate.ToTerminalError(oops.In(errDomain).With("schedule_id", scheduleID).Errorf("schedule %q is disabled", scheduleID), restate.WithErrorCode(http.StatusPreconditionFailed))
 }
 
 // fenceSchedule bumps the generation so every pending Fire becomes a no-op.
@@ -415,7 +418,7 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 	}
 
 	if s.dispatcher == nil {
-		return DispatchStepResult{}, errors.New("dispatcher not initialized")
+		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
 	hb := model.HeartbeatSchedule{
@@ -468,7 +471,7 @@ func (s *HaroSchedule) dispatchHeartbeatStep(ctx context.Context, loaded Schedul
 
 func (s *HaroSchedule) dispatchPromptStep(ctx context.Context, loaded ScheduleRow, schedType, scheduleID, idempotencyKey, runID string, now time.Time) (DispatchStepResult, error) {
 	if s.dispatcher == nil {
-		return DispatchStepResult{}, errors.New("dispatcher not initialized")
+		return DispatchStepResult{}, oops.In(errDomain).New("dispatcher not initialized")
 	}
 
 	dispReq := dispatch.PromptDispatchRequest{
@@ -732,7 +735,7 @@ func advanceHeartbeatWatermark(ctx context.Context, database *sql.DB, run *model
 // HandleDispatchOutcome updates schedule_runs and monotonically advances heartbeat last_completed_at.
 func HandleDispatchOutcome(ctx context.Context, database *sql.DB, msg pubsub.Message) error {
 	if database == nil || msg == nil {
-		return errors.New("database and message cannot be nil")
+		return oops.In(errDomain).New("database and message cannot be nil")
 	}
 	var ev pubsub.DispatchOutcomeEvent
 	if err := json.Unmarshal(msg.Data(), &ev); err != nil {
@@ -793,12 +796,12 @@ func (t *Ticker) startRestateServer(ctx context.Context, port string) (chan erro
 
 	h, err := restateServer.Handler()
 	if err != nil {
-		return nil, fmt.Errorf("create restate handler: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "create restate handler")
 	}
 
 	_, _, errChan, err := restatekit.StartServer(ctx, ":"+port, h)
 	if err != nil {
-		return nil, fmt.Errorf("listen on restate port %s: %w", port, err)
+		return nil, oops.In(errDomain).Wrapf(err, "listen on restate port %s", port)
 	}
 
 	out := make(chan error, 1)
@@ -862,7 +865,7 @@ func (t *Ticker) armOnStartup(ctx context.Context, serverErr <-chan error) error
 			return nil
 		case rErr := <-serverErr:
 			timer.Stop()
-			return fmt.Errorf("restate server error: %w", rErr)
+			return oops.In(errDomain).Wrapf(rErr, "restate server error")
 		case <-timer.C:
 		}
 		backoff = min(2*backoff, startupMaxBackoff)
@@ -880,13 +883,13 @@ func (t *Ticker) Start(ctx context.Context) error {
 		return nil
 	}
 	if t.db == nil {
-		return errors.New("ticker: database is required")
+		return oops.In(errDomain).New("ticker: database is required")
 	}
 	port := strutil.FirstNonEmpty(t.restatePort, defaultRestatePort)
 	errChan, err := t.startRestateServer(ctx, port)
 	if err != nil {
 		log.Printf("[Haro Ticker] failed to start Restate server: %v", err)
-		return fmt.Errorf("restate server listen on :%s: %w", port, err)
+		return oops.In(errDomain).Wrapf(err, "restate server listen on :%s", port)
 	}
 
 	if err := t.armOnStartup(ctx, errChan); err != nil {
@@ -898,6 +901,6 @@ func (t *Ticker) Start(ctx context.Context) error {
 		return nil
 	case rErr := <-errChan:
 		log.Printf("[Haro Ticker] Restate server stopped with error: %v", rErr)
-		return fmt.Errorf("restate server error: %w", rErr)
+		return oops.In(errDomain).Wrapf(rErr, "restate server error")
 	}
 }

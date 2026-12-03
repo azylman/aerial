@@ -1,13 +1,13 @@
 package config
 
 import (
-	"fmt"
 	"os"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -15,6 +15,8 @@ import (
 	"github.com/azylman/aerial/pkg/pgutil"
 	"github.com/azylman/aerial/pkg/strutil"
 )
+
+const errDomain = "coven.config"
 
 // DefaultConfigPath is the canonical in-container configuration path.
 const DefaultConfigPath = "/config/coven.yaml"
@@ -164,7 +166,7 @@ func resolvePositiveInt(env string, yamlVal int) int {
 func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 	dbURL, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	return LoadConfigFile(path, dbURL, getenv)
 }
@@ -174,12 +176,12 @@ func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Config, error) {
 	cleanPath := strings.TrimSpace(path)
 	if cleanPath == "" {
-		return nil, fmt.Errorf("config: path cannot be empty")
+		return nil, oops.In(errDomain).Errorf("config: path cannot be empty")
 	}
 
 	data, err := os.ReadFile(cleanPath)
 	if err != nil {
-		return nil, fmt.Errorf("config: failed to read %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to read %s", cleanPath)
 	}
 
 	var ycfg struct {
@@ -209,20 +211,20 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 		Auth                k8sauth.Config `yaml:"auth"`
 	}
 	if err = yaml.Unmarshal(data, &ycfg); err != nil {
-		return nil, fmt.Errorf("config: failed to parse YAML from %s: %w", cleanPath, err)
+		return nil, oops.In(errDomain).Wrapf(err, "config: failed to parse YAML from %s", cleanPath)
 	}
 
 	port := strings.TrimSpace(ycfg.Port)
 	if port == "" {
-		return nil, fmt.Errorf("config: port is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: port is required in %s", cleanPath)
 	}
 	eriURL := strutil.FirstNonEmpty(getenv("ERI_URL"), ycfg.EriURL)
 	if eriURL == "" {
-		return nil, fmt.Errorf("config: eri_url is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: eri_url is required in %s", cleanPath)
 	}
 	eriLLMURL := strutil.FirstNonEmpty(getenv("ERI_LLM_URL"), ycfg.EriLLMURL)
 	if eriLLMURL == "" {
-		return nil, fmt.Errorf("config: eri_llm_url is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: eri_llm_url is required in %s", cleanPath)
 	}
 	role := strutil.FirstNonEmpty(getenv("COVEN_ROLE"), ycfg.Role)
 	stack := strutil.FirstNonEmpty(getenv("COVEN_STACK"), getenv("STACK"), ycfg.Stack)
@@ -237,23 +239,23 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 	}
 	ollamaBaseURL := strings.TrimSpace(ycfg.Ollama.BaseURL)
 	if ollamaBaseURL == "" {
-		return nil, fmt.Errorf("config: ollama.base_url is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: ollama.base_url is required in %s", cleanPath)
 	}
 	ollamaModel := strings.TrimSpace(ycfg.Ollama.Model)
 	if ollamaModel == "" {
-		return nil, fmt.Errorf("config: ollama.model is required in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: ollama.model is required in %s", cleanPath)
 	}
 	if ycfg.Ollama.NumCtx <= 0 {
-		return nil, fmt.Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
+		return nil, oops.In(errDomain).Errorf("config: ollama.num_ctx must be positive in %s", cleanPath)
 	}
 
 	envDB, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 	databaseURL := strutil.FirstNonEmpty(dbURL, envDB, ycfg.DatabaseURL)
 	if databaseURL == "" {
-		return nil, fmt.Errorf("config: database connection string is required")
+		return nil, oops.In(errDomain).Errorf("config: database connection string is required")
 	}
 
 	gitHubPAT := strutil.FirstNonEmpty(getenv("GITHUB_PAT"), ycfg.GitHubPAT)
@@ -269,7 +271,7 @@ func LoadConfigFile(path string, dbURL string, getenv func(string) string) (*Con
 
 	authCfg := ycfg.Auth
 	if err := k8sauth.ApplyEnvOverride(&authCfg, getenv); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "config")
 	}
 
 	restatePort := strutil.FirstNonEmpty(getenv("RESTATE_PORT"), ycfg.RestatePort, DefaultRestatePort)
@@ -313,16 +315,16 @@ func validateSkillSynthesisConfig(role, prRegisterURL, customSkillsDir, configRe
 		return nil
 	}
 	if prRegisterURL == "" {
-		return fmt.Errorf("config: pr_register_url is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: pr_register_url is required in %s", cleanPath)
 	}
 	if customSkillsDir == "" {
-		return fmt.Errorf("config: custom_skills_dir is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: custom_skills_dir is required in %s", cleanPath)
 	}
 	if configRepoOwner == "" {
-		return fmt.Errorf("config: config_repo_owner is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: config_repo_owner is required in %s", cleanPath)
 	}
 	if configRepoName == "" {
-		return fmt.Errorf("config: config_repo_name is required in %s", cleanPath)
+		return oops.In(errDomain).Errorf("config: config_repo_name is required in %s", cleanPath)
 	}
 	return nil
 }

@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
@@ -22,9 +25,7 @@ func TestMain(m *testing.M) {
 func openStoreTestDB(t *testing.T) *sql.DB {
 	t.Helper()
 	db, err := OpenDB(context.Background(), &config.Config{DatabaseURL: pgtest.NewDSN(t)})
-	if err != nil {
-		t.Fatalf("OpenDB failed: %v", err)
-	}
+	require.NoError(t, err, "OpenDB failed")
 	t.Cleanup(func() { _ = db.Close() })
 	return db
 }
@@ -45,30 +46,22 @@ var (
 
 func mustInsertCron(ctx context.Context, t *testing.T, db *sql.DB, c model.CronSchedule) {
 	t.Helper()
-	if err := InsertCronSchedule(ctx, db, c); err != nil {
-		t.Fatalf("InsertCronSchedule err = %v", err)
-	}
+	require.NoError(t, InsertCronSchedule(ctx, db, c), "InsertCronSchedule")
 }
 
 func mustInsertOneShot(ctx context.Context, t *testing.T, db *sql.DB, s model.OneShotSchedule) {
 	t.Helper()
-	if err := InsertOneShotSchedule(ctx, db, s); err != nil {
-		t.Fatalf("InsertOneShotSchedule err = %v", err)
-	}
+	require.NoError(t, InsertOneShotSchedule(ctx, db, s), "InsertOneShotSchedule")
 }
 
 func mustInsertHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, h model.HeartbeatSchedule) {
 	t.Helper()
-	if err := InsertHeartbeatSchedule(ctx, db, h); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule err = %v", err)
-	}
+	require.NoError(t, InsertHeartbeatSchedule(ctx, db, h), "InsertHeartbeatSchedule")
 }
 
 func mustCreateRun(ctx context.Context, t *testing.T, db *sql.DB, r model.ScheduleRun) {
 	t.Helper()
-	if err := CreateScheduleRun(ctx, db, r); err != nil {
-		t.Fatalf("CreateScheduleRun err = %v", err)
-	}
+	require.NoError(t, CreateScheduleRun(ctx, db, r), "CreateScheduleRun")
 }
 
 func TestNormalizeScheduleEffort(t *testing.T) {
@@ -90,9 +83,7 @@ func TestNormalizeScheduleEffort(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := NormalizeScheduleEffort(tc.input); got != tc.want {
-				t.Errorf("NormalizeScheduleEffort(%q) = %q, want %q", tc.input, got, tc.want)
-			}
+			assert.Equal(t, tc.want, NormalizeScheduleEffort(tc.input), "NormalizeScheduleEffort(%q)", tc.input)
 		})
 	}
 }
@@ -121,17 +112,11 @@ func TestFindEarliestNextRun(t *testing.T) {
 			t.Parallel()
 			got := findEarliestNextRun(tc.crons, tc.heartbeats, tc.oneshots)
 			if tc.wantNil {
-				if got != nil {
-					t.Errorf("findEarliestNextRun = %v, want nil", got)
-				}
+				assert.Nil(t, got, "findEarliestNextRun")
 				return
 			}
-			if got == nil {
-				t.Fatalf("findEarliestNextRun = nil, want %v", tc.want)
-			}
-			if !got.Equal(tc.want) {
-				t.Errorf("findEarliestNextRun = %v, want %v", got, tc.want)
-			}
+			require.NotNil(t, got, "findEarliestNextRun")
+			assert.True(t, got.Equal(tc.want), "findEarliestNextRun = %v, want %v", got, tc.want)
 		})
 	}
 }
@@ -156,19 +141,14 @@ func TestOpenDBValidation(t *testing.T) {
 			t.Parallel()
 			db, err := OpenDB(context.Background(), tc.cfg)
 			if tc.wantOK {
-				if err != nil {
-					t.Fatalf("OpenDB err = %v", err)
-				}
+				require.NoError(t, err, "OpenDB")
 				defer func() { _ = db.Close() }()
 				var one int
-				if qErr := db.QueryRowContext(context.Background(), "SELECT 1").Scan(&one); qErr != nil || one != 1 {
-					t.Fatalf("SELECT 1 = (%d, %v), want (1, nil)", one, qErr)
-				}
+				require.NoError(t, db.QueryRowContext(context.Background(), "SELECT 1").Scan(&one), "SELECT 1")
+				require.Equal(t, 1, one, "SELECT 1")
 				return
 			}
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("OpenDB err = %v, want containing %q", err, tc.wantErr)
-			}
+			assert.ErrorContains(t, err, tc.wantErr, "OpenDB")
 		})
 	}
 }
@@ -196,31 +176,17 @@ func TestInsertCronSchedule(t *testing.T) {
 			if tc.nilDB {
 				database = nil
 			}
-			if err := InsertCronSchedule(ctx, database, tc.row); err != nil {
-				if tc.wantErr == "" {
-					t.Fatalf("InsertCronSchedule err = %v", err)
-				}
-				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("InsertCronSchedule err = %v, want %q", err, tc.wantErr)
-				}
+			err := InsertCronSchedule(ctx, database, tc.row)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr, "InsertCronSchedule")
 				return
 			}
-			if tc.wantErr != "" {
-				t.Fatalf("InsertCronSchedule err = nil, want %q", tc.wantErr)
-			}
+			require.NoError(t, err, "InsertCronSchedule")
 			got, err := GetCronSchedule(ctx, db, tc.row.ID)
-			if err != nil {
-				t.Fatalf("GetCronSchedule err = %v", err)
-			}
-			if got.Timezone != tc.wantTimezone {
-				t.Errorf("Timezone = %q, want %q", got.Timezone, tc.wantTimezone)
-			}
-			if got.Effort != tc.wantEffort {
-				t.Errorf("Effort = %q, want %q", got.Effort, tc.wantEffort)
-			}
-			if got.CreatedAt.IsZero() {
-				t.Error("CreatedAt is zero, want defaulted")
-			}
+			require.NoError(t, err, "GetCronSchedule")
+			assert.Equal(t, tc.wantTimezone, got.Timezone, "Timezone")
+			assert.Equal(t, tc.wantEffort, got.Effort, "Effort")
+			assert.False(t, got.CreatedAt.IsZero(), "CreatedAt is zero, want defaulted")
 		})
 	}
 }
@@ -250,19 +216,13 @@ func TestCronScheduleRoundTrip(t *testing.T) {
 				mustInsertCron(ctx, t, db, c)
 			}
 			got, err := ListCronSchedules(ctx, db, tc.targetID)
-			if err != nil {
-				t.Fatalf("ListCronSchedules err = %v", err)
-			}
-			if len(got) != tc.wantCount {
-				t.Fatalf("ListCronSchedules count = %d, want %d", len(got), tc.wantCount)
-			}
+			require.NoError(t, err, "ListCronSchedules")
+			require.Len(t, got, tc.wantCount, "ListCronSchedules count")
 			for i, id := range tc.wantIDs {
-				if got[i].ID != id {
-					t.Errorf("row %d ID = %q, want %q", i, got[i].ID, id)
-				}
+				assert.Equal(t, id, got[i].ID, "row %d ID", i)
 			}
-			if tc.wantCount > 0 && got[0].Prompt == "" {
-				t.Error("Prompt empty, want seeded value")
+			if tc.wantCount > 0 {
+				assert.NotEmpty(t, got[0].Prompt, "Prompt empty, want seeded value")
 			}
 		})
 	}
@@ -299,9 +259,7 @@ func TestGetCronScheduleErrors(t *testing.T) {
 				ctx = nil
 			}
 			_, err := GetCronSchedule(ctx, database, tc.id)
-			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-				t.Errorf("GetCronSchedule err = %v, want %q", err, tc.wantErr)
-			}
+			assert.ErrorContains(t, err, tc.wantErr, "GetCronSchedule")
 		})
 	}
 }
@@ -346,14 +304,10 @@ func TestUpdateCronSchedule(t *testing.T) {
 			}
 			err := UpdateCronSchedule(ctx, database, tc.id, tc.effort, tc.cronExpr, tc.prompt, tc.titlePrefix, tc.timezone, tc.nextRunAt)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("UpdateCronSchedule err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "UpdateCronSchedule")
 				return
 			}
-			if err != nil {
-				t.Fatalf("UpdateCronSchedule err = %v", err)
-			}
+			require.NoError(t, err, "UpdateCronSchedule")
 			// The no-change update is a silent no-op success.
 			if tc.effort == nil && tc.cronExpr != nil && strings.TrimSpace(*tc.cronExpr) == "" {
 				return
@@ -366,15 +320,9 @@ func TestUpdateCronSchedule(t *testing.T) {
 func verifyCronPatch(ctx context.Context, t *testing.T, db *sql.DB, wantEffort, wantPrompt string) {
 	t.Helper()
 	got, err := GetCronSchedule(ctx, db, "c-1")
-	if err != nil {
-		t.Fatalf("GetCronSchedule err = %v", err)
-	}
-	if got.Effort != wantEffort {
-		t.Errorf("Effort = %q, want %q", got.Effort, wantEffort)
-	}
-	if got.Prompt != wantPrompt {
-		t.Errorf("Prompt = %q, want %q", got.Prompt, wantPrompt)
-	}
+	require.NoError(t, err, "GetCronSchedule")
+	assert.Equal(t, wantEffort, got.Effort, "Effort")
+	assert.Equal(t, wantPrompt, got.Prompt, "Prompt")
 }
 
 // scheduleCaseDB applies a row's nilDB/closedDB inputs after seeding.
@@ -392,14 +340,10 @@ func scheduleCaseDB(db *sql.DB, nilDB, closedDB bool) *sql.DB {
 func assertScheduleErr(t *testing.T, err error, wantErr string) bool {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("unexpected err = %v", err)
-		}
+		require.NoError(t, err)
 		return false
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("err = %v, want %q", err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr)
 	return true
 }
 
@@ -435,11 +379,9 @@ func TestListOneShotSchedules(t *testing.T) {
 			if assertScheduleErr(t, err, tc.wantErr) {
 				return
 			}
-			if len(got) != tc.wantCount {
-				t.Fatalf("ListOneShotSchedules count = %d, want %d", len(got), tc.wantCount)
-			}
-			if tc.wantEffort != "" && got[0].Effort != tc.wantEffort {
-				t.Errorf("Effort = %q, want %q", got[0].Effort, tc.wantEffort)
+			require.Len(t, got, tc.wantCount, "ListOneShotSchedules count")
+			if tc.wantEffort != "" {
+				assert.Equal(t, tc.wantEffort, got[0].Effort, "Effort")
 			}
 		})
 	}
@@ -471,9 +413,9 @@ func TestGetOneShotSchedule(t *testing.T) {
 			if assertScheduleErr(t, err, tc.wantErr) {
 				return
 			}
-			if got.ThreadID != tc.wantThread || got.Prompt != tc.wantPrompt || got.Effort != tc.wantEffort {
-				t.Errorf("GetOneShotSchedule = %+v, want %s/%s/%s", got, tc.wantThread, tc.wantPrompt, tc.wantEffort)
-			}
+			assert.Equal(t, tc.wantThread, got.ThreadID, "ThreadID")
+			assert.Equal(t, tc.wantPrompt, got.Prompt, "Prompt")
+			assert.Equal(t, tc.wantEffort, got.Effort, "Effort")
 		})
 	}
 }
@@ -497,9 +439,11 @@ func TestInsertOneShotSchedule(t *testing.T) {
 				return
 			}
 			listed, err := ListOneShotSchedules(ctx, db, tc.row.ThreadID)
-			if err != nil || len(listed) != 1 || listed[0].Prompt != tc.row.Prompt || listed[0].Effort != "medium" || listed[0].CreatedAt.IsZero() {
-				t.Errorf("ListOneShotSchedules = %+v, %v; want one %s row with medium effort and defaulted CreatedAt", listed, err, tc.row.Prompt)
-			}
+			require.NoError(t, err, "ListOneShotSchedules")
+			require.Len(t, listed, 1, "ListOneShotSchedules")
+			assert.Equal(t, tc.row.Prompt, listed[0].Prompt, "Prompt")
+			assert.Equal(t, "medium", listed[0].Effort, "Effort")
+			assert.False(t, listed[0].CreatedAt.IsZero(), "CreatedAt is zero, want defaulted")
 		})
 	}
 }
@@ -525,9 +469,7 @@ func TestDeleteOneShotSchedule(t *testing.T) {
 			if assertScheduleErr(t, err, tc.wantErr) {
 				return
 			}
-			if deleted != tc.wantDeleted {
-				t.Errorf("deleted = %v, want %v", deleted, tc.wantDeleted)
-			}
+			assert.Equal(t, tc.wantDeleted, deleted, "deleted")
 		})
 	}
 }
@@ -568,17 +510,11 @@ func TestDeleteByID(t *testing.T) {
 			}
 			deleted, err := deleteByID(ctx, database, tc.query, tc.emptyErrMsg, tc.errPrefix, tc.id)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("deleteByID err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "deleteByID")
 				return
 			}
-			if err != nil {
-				t.Fatalf("deleteByID err = %v", err)
-			}
-			if deleted != tc.wantDeleted {
-				t.Errorf("deleted = %v, want %v", deleted, tc.wantDeleted)
-			}
+			require.NoError(t, err, "deleteByID")
+			assert.Equal(t, tc.wantDeleted, deleted, "deleted")
 		})
 	}
 }
@@ -611,12 +547,9 @@ func TestGetHeartbeatSchedule(t *testing.T) {
 			if assertScheduleErr(t, err, tc.wantErr) {
 				return
 			}
-			if got.Effort != tc.wantEffort || got.Timezone != tc.wantTimezone {
-				t.Errorf("Effort/Timezone = %q/%q, want %q/%q", got.Effort, got.Timezone, tc.wantEffort, tc.wantTimezone)
-			}
-			if got.LastCompletedAt != nil {
-				t.Errorf("LastCompletedAt = %v, want nil", got.LastCompletedAt)
-			}
+			assert.Equal(t, tc.wantEffort, got.Effort, "Effort")
+			assert.Equal(t, tc.wantTimezone, got.Timezone, "Timezone")
+			assert.Nil(t, got.LastCompletedAt, "LastCompletedAt")
 		})
 	}
 }
@@ -647,9 +580,7 @@ func TestListHeartbeatSchedules(t *testing.T) {
 			for _, h := range listed {
 				ids = append(ids, h.ID)
 			}
-			if strings.Join(ids, ",") != strings.Join(tc.wantIDs, ",") {
-				t.Errorf("ListHeartbeatSchedules IDs = %v, want %v", ids, tc.wantIDs)
-			}
+			assert.Equal(t, strings.Join(tc.wantIDs, ","), strings.Join(ids, ","), "ListHeartbeatSchedules IDs")
 		})
 	}
 }
@@ -673,9 +604,9 @@ func TestInsertHeartbeatSchedule(t *testing.T) {
 				return
 			}
 			got, err := GetHeartbeatSchedule(ctx, db, tc.row.ID)
-			if err != nil || got.TargetID != tc.row.TargetID || got.CronExpr != tc.row.CronExpr {
-				t.Errorf("GetHeartbeatSchedule = %+v, %v; want %s/%s", got, err, tc.row.TargetID, tc.row.CronExpr)
-			}
+			require.NoError(t, err, "GetHeartbeatSchedule")
+			assert.Equal(t, tc.row.TargetID, got.TargetID, "TargetID")
+			assert.Equal(t, tc.row.CronExpr, got.CronExpr, "CronExpr")
 		})
 	}
 }
@@ -702,21 +633,13 @@ func TestUpdateHeartbeatSchedule(t *testing.T) {
 			mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "orig", Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: "low"})
 			err := UpdateHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{ID: tc.id, TargetID: "t", CronExpr: "0 * * * *", Prompt: tc.prompt, Timezone: "UTC", NextRunAt: now, Enabled: true, Effort: tc.effort})
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("UpdateHeartbeatSchedule err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "UpdateHeartbeatSchedule")
 				return
 			}
-			if err != nil {
-				t.Fatalf("UpdateHeartbeatSchedule err = %v", err)
-			}
+			require.NoError(t, err, "UpdateHeartbeatSchedule")
 			got, err := GetHeartbeatSchedule(ctx, db, "h-1")
-			if err != nil {
-				t.Fatalf("GetHeartbeatSchedule err = %v", err)
-			}
-			if got.Prompt != tc.wantPrompt {
-				t.Errorf("Prompt = %q, want %q", got.Prompt, tc.wantPrompt)
-			}
+			require.NoError(t, err, "GetHeartbeatSchedule")
+			assert.Equal(t, tc.wantPrompt, got.Prompt, "Prompt")
 		})
 	}
 }
@@ -759,12 +682,8 @@ func runAdvanceNextRunCases(t *testing.T, dueID, kind string, advance func(conte
 				return
 			}
 			got, err := read(ctx, db, tc.id)
-			if err != nil {
-				t.Fatalf("read %s schedule err = %v", kind, err)
-			}
-			if !got.Equal(future) {
-				t.Errorf("NextRunAt = %v, want %v", got, future)
-			}
+			require.NoError(t, err, "read %s schedule", kind)
+			assert.True(t, got.Equal(future), "NextRunAt = %v, want %v", got, future)
 		})
 	}
 }
@@ -793,20 +712,16 @@ func seedWatermarkHeartbeat(ctx context.Context, t *testing.T, db *sql.DB, now t
 	t.Helper()
 	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: "h-1", TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", Timezone: "UTC", NextRunAt: now, Enabled: true})
 	if preset {
-		if err := AdvanceHeartbeatLastCompletedAt(ctx, db, "h-1", now); err != nil {
-			t.Fatalf("AdvanceHeartbeatLastCompletedAt err = %v", err)
-		}
+		require.NoError(t, AdvanceHeartbeatLastCompletedAt(ctx, db, "h-1", now), "AdvanceHeartbeatLastCompletedAt")
 	}
 }
 
 func verifyWatermark(ctx context.Context, t *testing.T, db *sql.DB, want time.Time) {
 	t.Helper()
 	got, err := GetHeartbeatSchedule(ctx, db, "h-1")
-	if err != nil {
-		t.Fatalf("GetHeartbeatSchedule err = %v", err)
-	}
-	if got.LastCompletedAt == nil || !got.LastCompletedAt.Equal(want) {
-		t.Errorf("LastCompletedAt = %v, want %v", got.LastCompletedAt, want)
+	require.NoError(t, err, "GetHeartbeatSchedule")
+	if assert.NotNil(t, got.LastCompletedAt, "LastCompletedAt") {
+		assert.True(t, got.LastCompletedAt.Equal(want), "LastCompletedAt = %v, want %v", got.LastCompletedAt, want)
 	}
 }
 
@@ -844,9 +759,8 @@ func seedSharedSchedules(ctx context.Context, t *testing.T, db *sql.DB, id strin
 	mustInsertCron(ctx, t, db, model.CronSchedule{ID: id, TargetID: "t", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true})
 	mustInsertOneShot(ctx, t, db, model.OneShotSchedule{ID: id, ThreadID: "th", Prompt: "p", RunAt: now})
 	mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: id, TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true})
-	if _, err := db.ExecContext(ctx, `INSERT INTO event_triggers (id, channel_id, source, target, event_type, prompt, effort, created_at, persistent) VALUES ($1, 'ch', 'vanadis_build', 't', 'ev', 'p', 'medium', $2, FALSE)`, id, now); err != nil {
-		t.Fatalf("seed event trigger err = %v", err)
-	}
+	_, err := db.ExecContext(ctx, `INSERT INTO event_triggers (id, channel_id, source, target, event_type, prompt, effort, created_at, persistent) VALUES ($1, 'ch', 'vanadis_build', 't', 'ev', 'p', 'medium', $2, FALSE)`, id, now)
+	require.NoError(t, err, "seed event trigger")
 }
 
 func TestDeleteSchedule(t *testing.T) {
@@ -880,17 +794,11 @@ func TestDeleteSchedule(t *testing.T) {
 			}
 			deleted, err := DeleteSchedule(ctx, database, tc.id)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Errorf("DeleteSchedule err = %v, want %q", err, tc.wantErr)
-				}
+				assert.ErrorContains(t, err, tc.wantErr, "DeleteSchedule")
 				return
 			}
-			if err != nil {
-				t.Fatalf("DeleteSchedule err = %v", err)
-			}
-			if deleted != tc.wantDeleted {
-				t.Errorf("deleted = %v, want %v", deleted, tc.wantDeleted)
-			}
+			require.NoError(t, err, "DeleteSchedule")
+			assert.Equal(t, tc.wantDeleted, deleted, "deleted")
 		})
 	}
 }
@@ -926,9 +834,7 @@ func TestGetScheduleAgent(t *testing.T) {
 			case "heartbeat":
 				mustInsertHeartbeat(ctx, t, db, model.HeartbeatSchedule{ID: tc.id, TargetID: "t", CronExpr: "0 * * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: tc.seedAgent})
 			case "event":
-				if err := InsertEventTrigger(ctx, db, model.EventTrigger{ID: tc.id, ChannelID: "ch", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: tc.seedAgent}); err != nil {
-					t.Fatalf("InsertEventTrigger err = %v", err)
-				}
+				require.NoError(t, InsertEventTrigger(ctx, db, model.EventTrigger{ID: tc.id, ChannelID: "ch", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: tc.seedAgent}), "InsertEventTrigger")
 			}
 			database := db
 			if tc.nilDB {
@@ -936,17 +842,11 @@ func TestGetScheduleAgent(t *testing.T) {
 			}
 			got, err := GetScheduleAgent(ctx, database, tc.id)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("GetScheduleAgent err = %v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "GetScheduleAgent")
 				return
 			}
-			if err != nil {
-				t.Fatalf("GetScheduleAgent err = %v", err)
-			}
-			if got != tc.wantAgent {
-				t.Errorf("GetScheduleAgent(%q) = %q, want %q", tc.id, got, tc.wantAgent)
-			}
+			require.NoError(t, err, "GetScheduleAgent")
+			assert.Equal(t, tc.wantAgent, got, "GetScheduleAgent(%q)", tc.id)
 		})
 	}
 }
@@ -981,33 +881,19 @@ func TestMultiAgentScheduleFiltering(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			crons, err := ListCronSchedules(ctx, db, "", tc.agentFilter)
-			if err != nil {
-				t.Fatalf("ListCronSchedules err = %v", err)
-			}
-			if len(crons) != tc.wantCrons {
-				t.Errorf("ListCronSchedules count = %d, want %d", len(crons), tc.wantCrons)
-			}
+			require.NoError(t, err, "ListCronSchedules")
+			assert.Len(t, crons, tc.wantCrons, "ListCronSchedules count")
 			oneshots, err := ListOneShotSchedules(ctx, db, "", tc.agentFilter)
-			if err != nil {
-				t.Fatalf("ListOneShotSchedules err = %v", err)
-			}
-			if len(oneshots) != tc.wantOneshot {
-				t.Errorf("ListOneShotSchedules count = %d, want %d", len(oneshots), tc.wantOneshot)
-			}
+			require.NoError(t, err, "ListOneShotSchedules")
+			assert.Len(t, oneshots, tc.wantOneshot, "ListOneShotSchedules count")
 			hbs, err := ListHeartbeatSchedules(ctx, db, "", tc.agentFilter)
-			if err != nil {
-				t.Fatalf("ListHeartbeatSchedules err = %v", err)
-			}
-			if len(hbs) != tc.wantHB {
-				t.Errorf("ListHeartbeatSchedules count = %d, want %d", len(hbs), tc.wantHB)
-			}
+			require.NoError(t, err, "ListHeartbeatSchedules")
+			assert.Len(t, hbs, tc.wantHB, "ListHeartbeatSchedules count")
 			metrics, err := GetScheduleSummaryMetrics(ctx, db, tc.agentFilter)
-			if err != nil {
-				t.Fatalf("GetScheduleSummaryMetrics err = %v", err)
-			}
-			if metrics.CronCount != tc.wantCrons || metrics.OneShotCount != tc.wantOneshot || metrics.HeartbeatCount != tc.wantHB {
-				t.Errorf("summary metrics %+v, want crons=%d oneshot=%d hb=%d", metrics, tc.wantCrons, tc.wantOneshot, tc.wantHB)
-			}
+			require.NoError(t, err, "GetScheduleSummaryMetrics")
+			assert.Equal(t, tc.wantCrons, metrics.CronCount, "summary metrics CronCount")
+			assert.Equal(t, tc.wantOneshot, metrics.OneShotCount, "summary metrics OneShotCount")
+			assert.Equal(t, tc.wantHB, metrics.HeartbeatCount, "summary metrics HeartbeatCount")
 		})
 	}
 }

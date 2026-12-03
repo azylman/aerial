@@ -25,12 +25,15 @@ import (
 	"github.com/google/uuid"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/haro/internal/config"
 	"github.com/azylman/aerial/services/haro/internal/model"
 	"github.com/azylman/aerial/services/haro/internal/store"
 )
+
+const errDomain = "haro.tools"
 
 var (
 	reRelative           = regexp.MustCompile(`^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|week|weeks)$`)
@@ -52,22 +55,22 @@ func resolveTimezone(tz, fallback string) string {
 func ParseRunAtWithTimezone(input string, timezone string, now time.Time) (time.Time, error) {
 	raw := strings.TrimSpace(input)
 	if raw == "" {
-		return time.Time{}, fmt.Errorf("run_at cannot be empty")
+		return time.Time{}, oops.In(errDomain).Errorf("run_at cannot be empty")
 	}
 	tzTrimmed := strings.TrimSpace(timezone)
 	if tzTrimmed == "" {
-		return time.Time{}, fmt.Errorf("timezone cannot be empty")
+		return time.Time{}, oops.In(errDomain).Errorf("timezone cannot be empty")
 	}
 	loc, err := time.LoadLocation(tzTrimmed)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invalid timezone %q: %w", tzTrimmed, err)
+		return time.Time{}, oops.In(errDomain).Wrapf(err, "invalid timezone %q", tzTrimmed)
 	}
 
 	lower := strings.ToLower(raw)
 	if matches := reRelative.FindStringSubmatch(lower); len(matches) == 3 {
 		val, err := strconv.Atoi(matches[1])
 		if err != nil {
-			return time.Time{}, fmt.Errorf("invalid duration value: %s", matches[1])
+			return time.Time{}, oops.In(errDomain).Errorf("invalid duration value: %s", matches[1])
 		}
 		var d time.Duration
 		switch unit := matches[2]; {
@@ -98,7 +101,7 @@ func ParseRunAtWithTimezone(input string, timezone string, now time.Time) (time.
 			return t.UTC(), nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("unrecognized run_at format %q: expected ISO timestamp (e.g. 2026-08-28T21:00:00Z) or relative duration (e.g. 30m, 2h, 1d)", raw)
+	return time.Time{}, oops.In(errDomain).Errorf("unrecognized run_at format %q: expected ISO timestamp (e.g. 2026-08-28T21:00:00Z) or relative duration (e.g. 30m, 2h, 1d)", raw)
 }
 
 // ToolHandler executes haro MCP tool calls against the schedule store.
@@ -212,19 +215,19 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 	args.Effort = store.NormalizeScheduleEffort(args.Effort)
 
 	if args.ChannelID == "" {
-		return ScheduleRecurringOutput{}, fmt.Errorf("'channel_id' is required")
+		return ScheduleRecurringOutput{}, oops.In(errDomain).Errorf("'channel_id' is required")
 	}
 	if args.CronExpression == "" {
-		return ScheduleRecurringOutput{}, fmt.Errorf("'cron_expression' is required")
+		return ScheduleRecurringOutput{}, oops.In(errDomain).Errorf("'cron_expression' is required")
 	}
 	if args.Prompt == "" {
-		return ScheduleRecurringOutput{}, fmt.Errorf("'prompt' is required")
+		return ScheduleRecurringOutput{}, oops.In(errDomain).Errorf("'prompt' is required")
 	}
 
 	now := time.Now().UTC()
 	nextRun, err := model.CalculateNextCronRun(args.CronExpression, args.Timezone, now)
 	if err != nil {
-		return ScheduleRecurringOutput{}, err
+		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrap(err)
 	}
 
 	id := uuid.New().String()
@@ -234,7 +237,7 @@ func handleScheduleRecurring(ctx context.Context, database *sql.DB, defaultTZ st
 		Agent: model.NormalizeAgent(args.Agent),
 	}
 	if err := store.InsertCronSchedule(ctx, database, sched); err != nil {
-		return ScheduleRecurringOutput{}, fmt.Errorf("failed to persist recurring schedule: %w", err)
+		return ScheduleRecurringOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist recurring schedule")
 	}
 
 	return ScheduleRecurringOutput{
@@ -287,13 +290,13 @@ func handleScheduleOnce(ctx context.Context, database *sql.DB, args ScheduleOnce
 	args.Timezone = resolveTimezone(args.Timezone, "")
 
 	if targetID == "" {
-		return ScheduleOnceOutput{}, fmt.Errorf("'target_id' is required")
+		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'target_id' is required")
 	}
 	if args.RunAt == "" {
-		return ScheduleOnceOutput{}, fmt.Errorf("'run_at' is required")
+		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'run_at' is required")
 	}
 	if args.Prompt == "" {
-		return ScheduleOnceOutput{}, fmt.Errorf("'prompt' is required")
+		return ScheduleOnceOutput{}, oops.In(errDomain).Errorf("'prompt' is required")
 	}
 
 	now := time.Now().UTC()
@@ -314,7 +317,7 @@ func handleScheduleOnce(ctx context.Context, database *sql.DB, args ScheduleOnce
 		Agent:     model.NormalizeAgent(args.Agent),
 	}
 	if err := store.InsertOneShotSchedule(ctx, database, sched); err != nil {
-		return ScheduleOnceOutput{}, fmt.Errorf("failed to persist one-shot schedule: %w", err)
+		return ScheduleOnceOutput{}, oops.In(errDomain).Wrapf(err, "failed to persist one-shot schedule")
 	}
 
 	return ScheduleOnceOutput{
@@ -371,15 +374,15 @@ func (h *ToolHandler) ListSchedules(ctx context.Context, args ListSchedulesArgs)
 	targetID := strings.TrimSpace(args.TargetID)
 	crons, err := store.ListCronSchedules(ctx, h.DB, targetID, args.Agent)
 	if err != nil {
-		return ListSchedulesOutput{}, fmt.Errorf("failed to query recurring schedules: %w", err)
+		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query recurring schedules")
 	}
 	oneShots, err := store.ListOneShotSchedules(ctx, h.DB, targetID, args.Agent)
 	if err != nil {
-		return ListSchedulesOutput{}, fmt.Errorf("failed to query one-shot schedules: %w", err)
+		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query one-shot schedules")
 	}
 	heartbeats, err := store.ListHeartbeatSchedules(ctx, h.DB, targetID, args.Agent)
 	if err != nil {
-		return ListSchedulesOutput{}, fmt.Errorf("failed to query heartbeat schedules: %w", err)
+		return ListSchedulesOutput{}, oops.In(errDomain).Wrapf(err, "failed to query heartbeat schedules")
 	}
 	if crons == nil {
 		crons = []model.CronSchedule{}
@@ -419,24 +422,24 @@ type GetScheduleOutput struct {
 func (h *ToolHandler) GetSchedule(ctx context.Context, args GetScheduleArgs) (GetScheduleOutput, error) {
 	id := strings.TrimSpace(args.ScheduleID)
 	if id == "" {
-		return GetScheduleOutput{}, fmt.Errorf("'schedule_id' is required")
+		return GetScheduleOutput{}, oops.In(errDomain).Errorf("'schedule_id' is required")
 	}
 	if c, err := store.GetCronSchedule(ctx, h.DB, id); err == nil {
 		return GetScheduleOutput{Type: "recurring", Recurring: c}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return GetScheduleOutput{}, fmt.Errorf("failed to query recurring schedule %s: %w", id, err)
+		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query recurring schedule %s", id)
 	}
 	if o, err := store.GetOneShotSchedule(ctx, h.DB, id); err == nil {
 		return GetScheduleOutput{Type: model.ScheduleTypeOneShot, OneShot: o}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return GetScheduleOutput{}, fmt.Errorf("failed to query one-shot schedule %s: %w", id, err)
+		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query one-shot schedule %s", id)
 	}
 	if hb, err := store.GetHeartbeatSchedule(ctx, h.DB, id); err == nil {
 		return GetScheduleOutput{Type: model.ScheduleTypeHeartbeat, Heartbeat: hb}, nil
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return GetScheduleOutput{}, fmt.Errorf("failed to query heartbeat schedule %s: %w", id, err)
+		return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to query heartbeat schedule %s", id)
 	}
-	return GetScheduleOutput{}, fmt.Errorf("schedule with ID %q not found", id)
+	return GetScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Errorf("schedule with ID %q not found", id)
 }
 
 type CancelScheduleArgs struct {
@@ -453,14 +456,14 @@ type CancelScheduleOutput struct {
 func (h *ToolHandler) CancelSchedule(ctx context.Context, args CancelScheduleArgs) (CancelScheduleOutput, error) {
 	id := strings.TrimSpace(args.ScheduleID)
 	if id == "" {
-		return CancelScheduleOutput{}, fmt.Errorf("'schedule_id' is required")
+		return CancelScheduleOutput{}, oops.In(errDomain).Errorf("'schedule_id' is required")
 	}
 	deleted, err := store.DeleteSchedule(ctx, h.DB, id)
 	if err != nil {
-		return CancelScheduleOutput{}, fmt.Errorf("failed to delete schedule %s: %w", id, err)
+		return CancelScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Wrapf(err, "failed to delete schedule %s", id)
 	}
 	if !deleted {
-		return CancelScheduleOutput{}, fmt.Errorf("schedule with ID %q not found", id)
+		return CancelScheduleOutput{}, oops.In(errDomain).With("schedule_id", id).Errorf("schedule with ID %q not found", id)
 	}
 	if h != nil {
 		h.cancelSchedule(ctx, id, time.Time{})
@@ -489,7 +492,7 @@ type UpdateCronScheduleOutput struct {
 func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronScheduleArgs) (UpdateCronScheduleOutput, error) {
 	id := strings.TrimSpace(args.ScheduleID)
 	if id == "" {
-		return UpdateCronScheduleOutput{}, fmt.Errorf("'schedule_id' is required")
+		return UpdateCronScheduleOutput{}, oops.In(errDomain).Errorf("'schedule_id' is required")
 	}
 
 	var nextRun *time.Time
@@ -502,7 +505,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 	}
 
 	if err := store.UpdateCronSchedule(ctx, h.DB, id, args.Effort, args.CronExpression, args.Prompt, args.TitlePrefix, args.Timezone, nextRun); err != nil {
-		return UpdateCronScheduleOutput{}, fmt.Errorf("failed to update recurring schedule: %w", err)
+		return UpdateCronScheduleOutput{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 	}
 
 	if h != nil {
@@ -532,7 +535,7 @@ func (h *ToolHandler) UpdateCronSchedule(ctx context.Context, args UpdateCronSch
 func (h *ToolHandler) recomputeCronNextRun(ctx context.Context, id, newExpr, newTZ string) (time.Time, error) {
 	sched, err := store.GetCronSchedule(ctx, h.DB, id)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("failed to update recurring schedule: %w", err)
+		return time.Time{}, oops.In(errDomain).Wrapf(err, "failed to update recurring schedule")
 	}
 	expr := sched.CronExpr
 	if newExpr != "" {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/delivery"
@@ -106,20 +107,19 @@ func runToolHandlerInitiateCallCase(t *testing.T, tc toolHandlerInitiateCallTest
 	}
 
 	out, err := env.handler.InitiateCall(context.Background(), tc.args)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("InitiateCall() err = %v, wantErr = %v", err, tc.wantErr)
-	}
 	if tc.wantErr {
-		if tc.wantErrContains != "" && !strings.Contains(err.Error(), tc.wantErrContains) {
-			t.Fatalf("InitiateCall() err = %v, want substring %q", err, tc.wantErrContains)
+		require.Error(t, err, "InitiateCall()")
+		if tc.wantErrContains != "" {
+			require.ErrorContains(t, err, tc.wantErrContains, "InitiateCall()")
 		}
-		if tc.wantErrNotContains != "" && strings.Contains(err.Error(), tc.wantErrNotContains) {
-			t.Fatalf("InitiateCall() err = %v, must not contain %q", err, tc.wantErrNotContains)
+		if tc.wantErrNotContains != "" {
+			require.NotContains(t, err.Error(), tc.wantErrNotContains, "InitiateCall()")
 		}
 		return
 	}
-	if tc.wantStatus != "" && out.Status != tc.wantStatus {
-		t.Fatalf("InitiateCall() out.Status = %q, want %q", out.Status, tc.wantStatus)
+	require.NoError(t, err, "InitiateCall()")
+	if tc.wantStatus != "" {
+		require.Equal(t, tc.wantStatus, out.Status, "InitiateCall() out.Status")
 	}
 	if tc.bindErr == "" {
 		assertToolHandlerInitiateCallSuccess(t, tc, out, env.store, env.twilio)
@@ -128,24 +128,18 @@ func runToolHandlerInitiateCallCase(t *testing.T, tc toolHandlerInitiateCallTest
 
 func assertToolHandlerInitiateCallSuccess(t *testing.T, tc toolHandlerInitiateCallTestCase, out InitiateCallOutput, store *fakes.FakeStore, twilioMock *fakes.FakeTwilio) {
 	t.Helper()
-	if out.CallID == "" || out.ProviderCallSID == "" || out.Status != "initiated" {
-		t.Fatalf("InitiateCall() unexpected output: %+v", out)
-	}
-	if !strings.Contains(twilioMock.LastCreateCallReq.TwiMLURL, "?call_id="+out.CallID) {
-		t.Fatalf("TwiMLURL %q does not contain call_id", twilioMock.LastCreateCallReq.TwiMLURL)
-	}
-	if !strings.Contains(twilioMock.LastCreateCallReq.StatusCallback, "?call_id="+out.CallID) {
-		t.Fatalf("StatusCallback %q does not contain call_id", twilioMock.LastCreateCallReq.StatusCallback)
-	}
-	if !strings.Contains(twilioMock.LastCreateCallReq.AsyncAmdStatusCallback, "?call_id="+out.CallID) {
-		t.Fatalf("AsyncAmdStatusCallback %q does not contain call_id", twilioMock.LastCreateCallReq.AsyncAmdStatusCallback)
-	}
+	require.NotEmpty(t, out.CallID, "InitiateCall() out.CallID")
+	require.NotEmpty(t, out.ProviderCallSID, "InitiateCall() out.ProviderCallSID")
+	require.Equal(t, "initiated", out.Status, "InitiateCall() out.Status")
+	require.Contains(t, twilioMock.LastCreateCallReq.TwiMLURL, "?call_id="+out.CallID, "TwiMLURL does not contain call_id")
+	require.Contains(t, twilioMock.LastCreateCallReq.StatusCallback, "?call_id="+out.CallID, "StatusCallback does not contain call_id")
+	require.Contains(t, twilioMock.LastCreateCallReq.AsyncAmdStatusCallback, "?call_id="+out.CallID, "AsyncAmdStatusCallback does not contain call_id")
 	savedCall, getErr := store.GetCall(context.Background(), out.CallID)
-	if getErr != nil || savedCall == nil || savedCall.Brief.Task != tc.args.Message {
-		t.Fatalf("savedCall.Brief.Task = %v, want %q", savedCall, tc.args.Message)
-	}
-	if tc.wantMode != "" && savedCall.Brief.Mode != tc.wantMode {
-		t.Fatalf("savedCall.Brief.Mode = %q, want %q", savedCall.Brief.Mode, tc.wantMode)
+	require.NoError(t, getErr, "GetCall(%s)", out.CallID)
+	require.NotNil(t, savedCall, "GetCall(%s)", out.CallID)
+	require.Equal(t, tc.args.Message, savedCall.Brief.Task, "savedCall.Brief.Task")
+	if tc.wantMode != "" {
+		require.Equal(t, tc.wantMode, savedCall.Brief.Mode, "savedCall.Brief.Mode")
 	}
 }
 
@@ -206,8 +200,10 @@ func runToolHandlerSteerCallCase(t *testing.T, tc toolHandlerSteerCallTestCase) 
 		Message: tc.msg,
 		Mode:    tc.mode,
 	})
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("SteerCall() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "SteerCall()")
+	} else {
+		require.NoError(t, err, "SteerCall()")
 	}
 }
 
@@ -233,16 +229,14 @@ func runToolHandlerEndCallCase(t *testing.T, tc toolHandlerEndCallTestCase) {
 	env := setupTestToolEnv()
 
 	if strings.HasPrefix(tc.callID, "call-active-") {
-		if err := env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
+		require.NoError(t, env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
 			CallID:          tc.callID,
 			ProviderCallSID: "CA999",
 			State:           "in-progress",
 			FromNumber:      "+15105550100",
 			ToNumber:        "+15105550199",
 			ReportStatus:    tc.reportStatus,
-		}, 5); err != nil {
-			t.Fatalf("CreateOutboundCall failed: %v", err)
-		}
+		}, 5), "CreateOutboundCall")
 	}
 	if tc.storeErr != "" {
 		env.store.OpErr = errors.New(tc.storeErr)
@@ -259,20 +253,19 @@ func runToolHandlerEndCallCase(t *testing.T, tc toolHandlerEndCallTestCase) {
 	}
 
 	out, err := env.handler.EndCall(context.Background(), EndCallArgs{CallID: tc.callID})
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("EndCall() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "EndCall()")
+	} else {
+		require.NoError(t, err, "EndCall()")
 	}
-	if tc.wantStatus != "" && out.Status != tc.wantStatus {
-		t.Fatalf("EndCall() status = %s, want %s", out.Status, tc.wantStatus)
+	if tc.wantStatus != "" {
+		require.Equal(t, tc.wantStatus, out.Status, "EndCall() status")
 	}
 	if tc.wantReportStatus != "" {
 		updated, getErr := env.store.GetCall(context.Background(), tc.callID)
-		if getErr != nil || updated == nil {
-			t.Fatalf("GetCall() err = %v, call = %+v", getErr, updated)
-		}
-		if updated.ReportStatus != tc.wantReportStatus {
-			t.Fatalf("ReportStatus = %q, want %q", updated.ReportStatus, tc.wantReportStatus)
-		}
+		require.NoError(t, getErr, "GetCall()")
+		require.NotNil(t, updated, "GetCall()")
+		require.Equal(t, tc.wantReportStatus, updated.ReportStatus, "ReportStatus")
 	}
 }
 
@@ -323,21 +316,22 @@ func TestToolHandler_GetCallStatus(t *testing.T) {
 			t.Parallel()
 			env := setupTestToolEnv()
 			if tc.callID == "call-test-get" {
-				if err := env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
+				require.NoError(t, env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
 					CallID: "call-test-get", State: "in-progress", FromNumber: "+15105550100", ToNumber: "+15105550199",
-				}, 5); err != nil {
-					t.Fatalf("CreateOutboundCall failed: %v", err)
-				}
+				}, 5), "CreateOutboundCall")
 			}
 			if tc.storeErr != "" {
 				env.store.OpErr = errors.New(tc.storeErr)
 			}
 			out, err := env.handler.GetCallStatus(context.Background(), GetCallStatusArgs{CallID: tc.callID})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("GetCallStatus() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "GetCallStatus()")
+			} else {
+				require.NoError(t, err, "GetCallStatus()")
 			}
-			if !tc.wantErr && (out.Call == nil || out.Call.CallID != tc.callID) {
-				t.Fatalf("GetCallStatus() unexpected out = %+v", out)
+			if !tc.wantErr {
+				require.NotNil(t, out.Call, "GetCallStatus() out.Call")
+				require.Equal(t, tc.callID, out.Call.CallID, "GetCallStatus() out.Call.CallID")
 			}
 		})
 	}
@@ -374,24 +368,25 @@ func TestToolHandler_ListCalls(t *testing.T) {
 				env.store = fakes.NewFakeStore()
 				env.handler = NewToolHandler(env.handler.cfgSrc, env.store, env.twilio, nil, nil)
 			} else {
-				if err := env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
+				require.NoError(t, env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
 					CallID: "call-list-1", State: "in-progress", FromNumber: "+15105550100", ToNumber: "+15105550199",
-				}, 5); err != nil {
-					t.Fatalf("CreateOutboundCall: %v", err)
-				}
+				}, 5), "CreateOutboundCall")
 			}
 			if tc.storeErr != "" {
 				env.store.OpErr = errors.New(tc.storeErr)
 			}
 			out, err := env.handler.ListCalls(context.Background(), ListCallsArgs{Limit: tc.limit})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ListCalls() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ListCalls()")
+			} else {
+				require.NoError(t, err, "ListCalls()")
 			}
-			if tc.wantCalls && len(out.Calls) == 0 {
-				t.Fatalf("ListCalls() expected calls, got 0")
+			if tc.wantCalls {
+				require.NotEmpty(t, out.Calls, "ListCalls() expected calls")
 			}
-			if tc.wantEmpty && (out.Calls == nil || len(out.Calls) != 0) {
-				t.Fatalf("ListCalls() expected empty non-nil calls slice, got %+v", out.Calls)
+			if tc.wantEmpty {
+				require.NotNil(t, out.Calls, "ListCalls() expected non-nil calls slice")
+				require.Empty(t, out.Calls, "ListCalls() expected empty calls slice")
 			}
 		})
 	}
@@ -446,11 +441,14 @@ func TestToolHandler_SendSMS(t *testing.T) {
 				From: tc.from,
 				Body: tc.body,
 			})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("SendSMS() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "SendSMS()")
+			} else {
+				require.NoError(t, err, "SendSMS()")
 			}
-			if tc.wantStatus != "" && (out.Status != tc.wantStatus || out.MessageSID == "") {
-				t.Fatalf("SendSMS() out = %+v, want status %s", out, tc.wantStatus)
+			if tc.wantStatus != "" {
+				require.Equal(t, tc.wantStatus, out.Status, "SendSMS() out.Status")
+				require.NotEmpty(t, out.MessageSID, "SendSMS() out.MessageSID")
 			}
 		})
 	}
@@ -490,11 +488,14 @@ func TestToolHandler_ListSMS(t *testing.T) {
 				env.store.OpErr = errors.New(tc.storeErr)
 			}
 			out, err := env.handler.ListSMS(context.Background(), ListSMSArgs{Limit: tc.limit})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ListSMS() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ListSMS()")
+			} else {
+				require.NoError(t, err, "ListSMS()")
 			}
-			if tc.wantEmpty && (out.Messages == nil || len(out.Messages) != 0) {
-				t.Fatalf("ListSMS() expected empty messages, got %+v", out.Messages)
+			if tc.wantEmpty {
+				require.NotNil(t, out.Messages, "ListSMS() expected non-nil messages")
+				require.Empty(t, out.Messages, "ListSMS() expected empty messages")
 			}
 		})
 	}
@@ -534,15 +535,16 @@ func TestToolHandler_EnsurePhoneNumber(t *testing.T) {
 				env.twilio.EnsurePhoneErr = errors.New(tc.twilioErr)
 			}
 			out, err := env.handler.EnsurePhoneNumber(context.Background(), EnsurePhoneNumberArgs{AreaCode: tc.areaCode})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("EnsurePhoneNumber() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "EnsurePhoneNumber()")
+			} else {
+				require.NoError(t, err, "EnsurePhoneNumber()")
 			}
 			if !tc.wantErr {
-				if out.PhoneNumber == "" || out.Status != "configured" {
-					t.Fatalf("EnsurePhoneNumber() out = %+v, want configured", out)
-				}
-				if tc.wantWeb != "" && env.twilio.LastWebhookBaseURL != tc.wantWeb {
-					t.Fatalf("LastWebhookBaseURL = %q, want %q", env.twilio.LastWebhookBaseURL, tc.wantWeb)
+				require.NotEmpty(t, out.PhoneNumber, "EnsurePhoneNumber() out.PhoneNumber")
+				require.Equal(t, "configured", out.Status, "EnsurePhoneNumber() out.Status")
+				if tc.wantWeb != "" {
+					require.Equal(t, tc.wantWeb, env.twilio.LastWebhookBaseURL, "LastWebhookBaseURL")
 				}
 			}
 		})
@@ -572,15 +574,13 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 	client := srv.Client()
 
 	// Prepopulate a call for MCP call tests
-	if err := env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, env.store.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:          "call-mcp-active",
 		ProviderCallSID: "CA-mcp-1",
 		State:           "in-progress",
 		FromNumber:      "+15105550100",
 		ToNumber:        "+15105550199",
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall failed: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	tests := []struct {
 		name     string
@@ -604,27 +604,17 @@ func TestMCPStreamableHTTPHandler(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			req, err := http.NewRequest(http.MethodPost, srv.URL, strings.NewReader(tc.body))
-			if err != nil {
-				t.Fatalf("new request: %v", err)
-			}
+			require.NoError(t, err, "new request")
 			req.Header.Set("Content-Type", "application/json")
 
 			resp, err := client.Do(req)
-			if err != nil {
-				t.Fatalf("client.Do: %v", err)
-			}
+			require.NoError(t, err, "client.Do")
 			defer resp.Body.Close()
 
 			respBytes, err := io.ReadAll(resp.Body)
-			if err != nil {
-				t.Fatalf("ReadAll: %v", err)
-			}
-			if resp.StatusCode != tc.wantCode {
-				t.Fatalf("status code = %d, want %d, body: %s", resp.StatusCode, tc.wantCode, string(respBytes))
-			}
-			if !strings.Contains(string(respBytes), tc.wantSub) {
-				t.Fatalf("response %s missing %s", string(respBytes), tc.wantSub)
-			}
+			require.NoError(t, err, "ReadAll")
+			require.Equal(t, tc.wantCode, resp.StatusCode, "status code, body: %s", string(respBytes))
+			require.Contains(t, string(respBytes), tc.wantSub, "response body")
 		})
 	}
 }

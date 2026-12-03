@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
 
@@ -109,9 +111,7 @@ func TestValidateTwilioSignature(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := twilio.ValidateTwilioSignature(tc.token, tc.fullURL, tc.form, tc.sig)
-			if got != tc.wantValid {
-				t.Fatalf("ValidateTwilioSignature() = %v, want %v", got, tc.wantValid)
-			}
+			require.Equal(t, tc.wantValid, got, "ValidateTwilioSignature()")
 		})
 	}
 }
@@ -167,36 +167,27 @@ func TestStreamTokenManager(t *testing.T) {
 			}, nil)
 
 			token, err := mgrInstance.Issue(tc.callID, tc.ttl)
-			if err != nil {
-				t.Fatalf("Issue() failed: %v", err)
-			}
-			if len(token) != 64 {
-				t.Fatalf("Issue() token length = %d, want 64 hex chars (32 bytes)", len(token))
-			}
+			require.NoError(t, err, "Issue() failed")
+			require.Len(t, token, 64)
 
 			currentTime = currentTime.Add(tc.advance)
 			gotCallID, ok := mgrInstance.Consume(token)
-			if ok != tc.wantFirst {
-				t.Fatalf("first Consume() ok = %v, want %v", ok, tc.wantFirst)
-			}
-			if tc.wantFirst && gotCallID != tc.callID {
-				t.Fatalf("first Consume() callID = %q, want %q", gotCallID, tc.callID)
+			require.Equal(t, tc.wantFirst, ok, "first Consume() ok")
+			if tc.wantFirst {
+				require.Equal(t, tc.callID, gotCallID, "first Consume() callID")
 			}
 
 			gotReplayID, replayOK := mgrInstance.Consume(token)
-			if replayOK != tc.wantReplay {
-				t.Fatalf("replay Consume() ok = %v, want %v", replayOK, tc.wantReplay)
-			}
-			if replayOK && gotReplayID != "" {
-				t.Fatalf("replay Consume() should return empty callID, got %q", gotReplayID)
+			require.Equal(t, tc.wantReplay, replayOK, "replay Consume() ok")
+			if replayOK {
+				require.Empty(t, gotReplayID, "replay Consume() should return empty callID")
 			}
 		})
 	}
 
 	// Consume non-existent token
-	if _, ok := mgr.Consume("nonexistent_token_123"); ok {
-		t.Fatal("Consume(nonexistent) returned ok = true, want false")
-	}
+	_, ok := mgr.Consume("nonexistent_token_123")
+	require.False(t, ok, "Consume(nonexistent) returned ok = true, want false")
 }
 
 func TestGenerateConnectStreamTwiML(t *testing.T) {
@@ -224,9 +215,7 @@ func TestGenerateConnectStreamTwiML(t *testing.T) {
 			t.Parallel()
 			got := twilio.GenerateConnectStreamTwiML(tc.streamURL)
 			for _, exp := range tc.mustContain {
-				if !strings.Contains(got, exp) {
-					t.Fatalf("generated TwiML %q does not contain %q", got, exp)
-				}
+				require.Contains(t, got, exp, "generated TwiML")
 			}
 		})
 	}
@@ -260,9 +249,7 @@ func TestGenerateVoicemailTwiML(t *testing.T) {
 			t.Parallel()
 			got := twilio.GenerateVoicemailTwiML(tc.greeting, tc.actionURL)
 			for _, exp := range tc.mustContain {
-				if !strings.Contains(got, exp) {
-					t.Fatalf("generated TwiML %q does not contain %q", got, exp)
-				}
+				require.Contains(t, got, exp, "generated TwiML")
 			}
 		})
 	}
@@ -386,9 +373,7 @@ func runDownloadRecordingCase(t *testing.T, tc downloadRecordingTestCase) {
 			}, nil
 		}
 		if req.URL.Hostname() == "api.twilio.com" && tc.redirectURL != "" {
-			if !strings.HasPrefix(req.Header.Get("Authorization"), "Basic ") {
-				t.Errorf("api.twilio.com request missing Basic auth, got %q", req.Header.Get("Authorization"))
-			}
+			assert.True(t, strings.HasPrefix(req.Header.Get("Authorization"), "Basic "), "api.twilio.com request missing Basic auth, got %q", req.Header.Get("Authorization"))
 			header := make(http.Header)
 			header.Set("Location", tc.redirectURL)
 			return &http.Response{
@@ -397,8 +382,8 @@ func runDownloadRecordingCase(t *testing.T, tc downloadRecordingTestCase) {
 				Body:       io.NopCloser(strings.NewReader("")),
 			}, nil
 		}
-		if tc.redirectURL != "" && req.URL.Hostname() == "media.twiliocdn.com" && req.Header.Get("Authorization") != "" {
-			t.Errorf("CDN redirect still contains Authorization header: %s", req.Header.Get("Authorization"))
+		if tc.redirectURL != "" && req.URL.Hostname() == "media.twiliocdn.com" {
+			assert.Empty(t, req.Header.Get("Authorization"), "CDN redirect still contains Authorization header")
 		}
 		header := make(http.Header)
 		if tc.mockType != "" {
@@ -421,20 +406,12 @@ func runDownloadRecordingCase(t *testing.T, tc downloadRecordingTestCase) {
 
 	data, contentType, err := client.DownloadRecording(context.Background(), tc.rawURL)
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("DownloadRecording() err = %v, want substring %q", err, tc.wantErrSub)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub, "DownloadRecording()")
 		return
 	}
-	if err != nil {
-		t.Fatalf("DownloadRecording() unexpected error: %v", err)
-	}
-	if !bytes.Equal(data, tc.mockBody) {
-		t.Fatalf("DownloadRecording() data = %q, want %q", string(data), string(tc.mockBody))
-	}
-	if contentType != tc.mockType {
-		t.Fatalf("DownloadRecording() contentType = %q, want %q", contentType, tc.mockType)
-	}
+	require.NoError(t, err, "DownloadRecording()")
+	require.Equal(t, tc.mockBody, data, "DownloadRecording() data")
+	require.Equal(t, tc.mockType, contentType, "DownloadRecording() contentType")
 }
 
 type createCallTestCase struct {
@@ -565,20 +542,14 @@ func runCreateCallCase(t *testing.T, tc createCallTestCase) {
 	client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(server.Client()))
 	sid, err := client.CreateCall(context.Background(), tc.req)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-		if tc.wantErrSub != "" && !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("CreateCall() err = %v, want substring %q", err, tc.wantErrSub)
+		require.Error(t, err, "expected error, got nil")
+		if tc.wantErrSub != "" {
+			require.ErrorContains(t, err, tc.wantErrSub, "CreateCall()")
 		}
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if sid != tc.wantSID {
-		t.Fatalf("sid = %q, want %q", sid, tc.wantSID)
-	}
+	require.NoError(t, err)
+	require.Equal(t, tc.wantSID, sid, "sid")
 }
 
 func TestHTTPTwilioClient_HangupCall(t *testing.T) {
@@ -631,14 +602,10 @@ func TestHTTPTwilioClient_HangupCall(t *testing.T) {
 			client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(server.Client()))
 			err := client.HangupCall(context.Background(), tc.callSID)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err)
 		})
 	}
 }
@@ -718,17 +685,11 @@ func TestHTTPTwilioClient_IsCallActive(t *testing.T) {
 			client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(server.Client()))
 			active, err := client.IsCallActive(context.Background(), tc.callSID)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if active != tc.wantActive {
-				t.Fatalf("active = %v, want %v", active, tc.wantActive)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.wantActive, active, "active")
 		})
 	}
 }
@@ -817,17 +778,11 @@ func runSendSMSCase(t *testing.T, tc sendSMSTestCase) {
 	client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(server.Client()))
 	sid, err := client.SendSMS(context.Background(), tc.to, tc.from, tc.body)
 	if tc.wantErr {
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
+		require.Error(t, err, "expected error, got nil")
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if sid != tc.wantSID {
-		t.Fatalf("sid = %q, want %q", sid, tc.wantSID)
-	}
+	require.NoError(t, err)
+	require.Equal(t, tc.wantSID, sid, "sid")
 }
 
 type ensurePhoneNumberTestCase struct {
@@ -980,8 +935,8 @@ func handleEnsurePhoneMock(t *testing.T, w http.ResponseWriter, r *http.Request,
 	case r.Method == http.MethodPost && r.URL.Path == "/2010-04-01/Accounts/AC123/IncomingPhoneNumbers/PN111.json":
 		handleUpdatePhoneNumberMock(t, w, r, tc.updateCode)
 	case r.Method == http.MethodGet && strings.Contains(r.URL.Path, "AvailablePhoneNumbers"):
-		if tc.emptyAreaCode && r.URL.Query().Get("AreaCode") != "510" {
-			t.Errorf("AreaCode = %q, want 510 default", r.URL.Query().Get("AreaCode"))
+		if tc.emptyAreaCode {
+			assert.Equal(t, "510", r.URL.Query().Get("AreaCode"), "AreaCode want 510 default")
 		}
 		if tc.searchCode != 0 {
 			w.WriteHeader(tc.searchCode)
@@ -996,18 +951,10 @@ func handleEnsurePhoneMock(t *testing.T, w http.ResponseWriter, r *http.Request,
 
 func handleUpdatePhoneNumberMock(t *testing.T, w http.ResponseWriter, r *http.Request, code int) {
 	t.Helper()
-	if err := r.ParseForm(); err != nil {
-		t.Errorf("ParseForm failed: %v", err)
-	}
-	if r.FormValue("VoiceUrl") != "https://prospera.aerial/api/webhooks/twilio/voice" {
-		t.Errorf("VoiceUrl = %q, want https://prospera.aerial/api/webhooks/twilio/voice", r.FormValue("VoiceUrl"))
-	}
-	if r.FormValue("StatusCallback") != "https://prospera.aerial/api/webhooks/twilio/status" {
-		t.Errorf("StatusCallback = %q, want https://prospera.aerial/api/webhooks/twilio/status", r.FormValue("StatusCallback"))
-	}
-	if r.FormValue("SmsUrl") != "https://prospera.aerial/api/webhooks/twilio/sms" {
-		t.Errorf("SmsUrl = %q, want https://prospera.aerial/api/webhooks/twilio/sms", r.FormValue("SmsUrl"))
-	}
+	assert.NoError(t, r.ParseForm(), "ParseForm failed")
+	assert.Equal(t, "https://prospera.aerial/api/webhooks/twilio/voice", r.FormValue("VoiceUrl"), "VoiceUrl")
+	assert.Equal(t, "https://prospera.aerial/api/webhooks/twilio/status", r.FormValue("StatusCallback"), "StatusCallback")
+	assert.Equal(t, "https://prospera.aerial/api/webhooks/twilio/sms", r.FormValue("SmsUrl"), "SmsUrl")
 	if code != 0 {
 		w.WriteHeader(code)
 	}
@@ -1015,11 +962,9 @@ func handleUpdatePhoneNumberMock(t *testing.T, w http.ResponseWriter, r *http.Re
 
 func handleBuyPhoneNumberMock(t *testing.T, w http.ResponseWriter, r *http.Request, code int, body string) {
 	t.Helper()
-	if err := r.ParseForm(); err != nil {
-		t.Errorf("ParseForm failed: %v", err)
-	}
-	if r.FormValue("VoiceUrl") != "" && r.FormValue("VoiceUrl") != "https://prospera.aerial/api/webhooks/twilio/voice" {
-		t.Errorf("buy VoiceUrl = %q, want https://prospera.aerial/api/webhooks/twilio/voice", r.FormValue("VoiceUrl"))
+	assert.NoError(t, r.ParseForm(), "ParseForm failed")
+	if r.FormValue("VoiceUrl") != "" {
+		assert.Equal(t, "https://prospera.aerial/api/webhooks/twilio/voice", r.FormValue("VoiceUrl"), "buy VoiceUrl")
 	}
 	if code != 0 {
 		w.WriteHeader(code)
@@ -1055,20 +1000,14 @@ func runEnsurePhoneNumberCase(t *testing.T, tc ensurePhoneNumberTestCase) {
 	client := twilio.NewHTTPTwilioClient("AC123", "token123", twilio.WithTwilioBaseURL(server.URL), twilio.WithTwilioHTTPClient(httpClient))
 	phone, err := client.EnsurePhoneNumber(context.Background(), area, "https://prospera.aerial")
 	if tc.wantErr {
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
-		if tc.wantErrSub != "" && !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("EnsurePhoneNumber() err = %v, want substring %q", err, tc.wantErrSub)
+		require.Error(t, err, "expected error, got nil")
+		if tc.wantErrSub != "" {
+			require.ErrorContains(t, err, tc.wantErrSub, "EnsurePhoneNumber()")
 		}
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if phone != tc.wantNumber {
-		t.Fatalf("phone = %q, want %q", phone, tc.wantNumber)
-	}
+	require.NoError(t, err)
+	require.Equal(t, tc.wantNumber, phone, "phone")
 }
 
 func TestHTTPTwilioClient_NetworkErrors(t *testing.T) {
@@ -1079,32 +1018,22 @@ func TestHTTPTwilioClient_NetworkErrors(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
 
-	if _, err := clientBad.CreateCall(ctx, twilio.CreateCallRequest{To: "+15105550199", From: "+15105550100", TwiMLURL: "https://test"}); err == nil {
-		t.Error("expected create call network error")
-	}
-	if err := clientBad.HangupCall(ctx, "CA123"); err == nil {
-		t.Error("expected hangup network error")
-	}
-	if _, err := clientBad.IsCallActive(ctx, "CA123"); err == nil {
-		t.Error("expected is call active network error")
-	}
-	if _, err := clientBad.SendSMS(ctx, "+15105550199", "+15105550100", "test"); err == nil {
-		t.Error("expected send sms network error")
-	}
-	if _, err := clientBad.EnsurePhoneNumber(ctx, "510", "https://test"); err == nil {
-		t.Error("expected ensure phone number network error")
-	}
+	_, err := clientBad.CreateCall(ctx, twilio.CreateCallRequest{To: "+15105550199", From: "+15105550100", TwiMLURL: "https://test"})
+	assert.Error(t, err, "expected create call network error")
+	assert.Error(t, clientBad.HangupCall(ctx, "CA123"), "expected hangup network error")
+	_, err = clientBad.IsCallActive(ctx, "CA123")
+	assert.Error(t, err, "expected is call active network error")
+	_, err = clientBad.SendSMS(ctx, "+15105550199", "+15105550100", "test")
+	assert.Error(t, err, "expected send sms network error")
+	_, err = clientBad.EnsurePhoneNumber(ctx, "510", "https://test")
+	assert.Error(t, err, "expected ensure phone number network error")
 }
 
 func TestReadBodySnippet(t *testing.T) {
 	t.Parallel()
 
-	if got := twilio.ReadBodySnippet(strings.NewReader("sample error body")); got != "sample error body" {
-		t.Errorf("readBodySnippet = %q, want sample error body", got)
-	}
-	if got := twilio.ReadBodySnippet(&errSnippetReader{}); got != "" {
-		t.Errorf("readBodySnippet on error = %q, want empty", got)
-	}
+	assert.Equal(t, "sample error body", twilio.ReadBodySnippet(strings.NewReader("sample error body")), "readBodySnippet")
+	assert.Empty(t, twilio.ReadBodySnippet(&errSnippetReader{}), "readBodySnippet on error")
 }
 
 type errSnippetReader struct{}
@@ -1123,9 +1052,7 @@ func TestEscapeXML(t *testing.T) {
 		{"<tag>&'\"", "&lt;tag&gt;&amp;&#39;&#34;"},
 	}
 	for _, tc := range tests {
-		if got := twilio.EscapeXML(tc.in); got != tc.want {
-			t.Fatalf("EscapeXML(%q) = %q, want %q", tc.in, got, tc.want)
-		}
+		require.Equal(t, tc.want, twilio.EscapeXML(tc.in), "EscapeXML(%q)", tc.in)
 	}
 }
 
@@ -1134,9 +1061,8 @@ func TestStreamTokenManager_EntropyError(t *testing.T) {
 	mgr := twilio.NewStreamTokenManager(nil, func([]byte) (int, error) {
 		return 0, errors.New("entropy error")
 	})
-	if _, err := mgr.Issue("c1", time.Minute); err == nil {
-		t.Fatal("expected error on entropy failure")
-	}
+	_, err := mgr.Issue("c1", time.Minute)
+	require.Error(t, err, "expected error on entropy failure")
 }
 
 func TestNewHTTPTwilioClient_TraceHeaders(t *testing.T) {
@@ -1163,12 +1089,8 @@ func TestNewHTTPTwilioClient_TraceHeaders(t *testing.T) {
 				ctx, span = otel.Tracer("test").Start(ctx, "caller")
 				span.End()
 			}
-			if err := twilio.NewHTTPTwilioClient("AC1", "tok", twilio.WithTwilioBaseURL(srv.URL)).HangupCall(ctx, "CA1"); err != nil {
-				t.Fatalf("HangupCall: %v", err)
-			}
-			if got != "" {
-				t.Errorf("twilio request traceparent = %q, want none", got)
-			}
+			require.NoError(t, twilio.NewHTTPTwilioClient("AC1", "tok", twilio.WithTwilioBaseURL(srv.URL)).HangupCall(ctx, "CA1"), "HangupCall")
+			assert.Empty(t, got, "twilio request traceparent")
 		})
 	}
 }

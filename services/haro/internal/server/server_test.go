@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauthtest"
@@ -43,7 +45,9 @@ func TestMain(m *testing.M) {
 
 type mockErrReader struct{}
 
-func (*mockErrReader) Read([]byte) (int, error) { return 0, errors.New("simulated read error") }
+func (*mockErrReader) Read([]byte) (int, error) {
+	return 0, errors.New("simulated read error")
+}
 
 func setupTestServer(t *testing.T) (*Server, *httptest.Server) {
 	t.Helper()
@@ -55,9 +59,7 @@ func setupTestServer(t *testing.T) (*Server, *httptest.Server) {
 
 func TestNewServer_NilHandlerPanics(t *testing.T) {
 	defer func() {
-		if r := recover(); r == nil {
-			t.Error("expected NewServer(nil) to panic")
-		}
+		assert.NotNil(t, recover(), "expected NewServer(nil) to panic")
 	}()
 	NewServer(nil)
 }
@@ -65,14 +67,10 @@ func TestNewServer_NilHandlerPanics(t *testing.T) {
 func TestNewServer_BrainURLDispatcherConstruction(t *testing.T) {
 	db := testutil.NewDB(t)
 	sWithURL := NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:", EriURL: "http://eri:8080"}, db))
-	if sWithURL.dispatcher == nil {
-		t.Error("expected non-nil dispatcher when EriURL is configured")
-	}
+	assert.NotNil(t, sWithURL.dispatcher, "expected non-nil dispatcher when EriURL is configured")
 
 	sWithoutURL := NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:", EriURL: ""}, db))
-	if sWithoutURL.dispatcher != nil {
-		t.Error("expected nil dispatcher when EriURL is empty")
-	}
+	assert.Nil(t, sWithoutURL.dispatcher, "expected nil dispatcher when EriURL is empty")
 }
 
 type serverHTTPTestCase struct {
@@ -96,51 +94,44 @@ func testServerDirectMCPProbes(t *testing.T, server *Server) {
 	server.handleMCP(recH, httptest.NewRequest(http.MethodGet, "/health", http.NoBody))
 	server.handleMCP(recC, httptest.NewRequest(http.MethodGet, "/debug/coverage/flush", http.NoBody))
 	server.handleMCP(recErr, httptest.NewRequest(http.MethodPost, "/mcp", &mockErrReader{}))
-	if recH.Code != http.StatusOK || (recC.Code != http.StatusOK && recC.Code != http.StatusInternalServerError) || recErr.Code != http.StatusBadRequest {
-		t.Fatalf("direct handleMCP failed: H=%d, C=%d, Err=%d", recH.Code, recC.Code, recErr.Code)
-	}
+	require.Equal(t, http.StatusOK, recH.Code, "direct handleMCP failed: H")
+	require.Contains(t, []int{http.StatusOK, http.StatusInternalServerError}, recC.Code, "direct handleMCP failed: C")
+	require.Equal(t, http.StatusBadRequest, recErr.Code, "direct handleMCP failed: Err")
 }
 
 func runServerHTTPCase(t *testing.T, ts *httptest.Server, tc serverHTTPTestCase) {
 	t.Helper()
 	req, err := http.NewRequest(tc.method, ts.URL+tc.path, tc.body)
-	if err != nil {
-		t.Fatalf("NewRequest error: %v", err)
-	}
+	require.NoError(t, err, "NewRequest")
 	if tc.method == http.MethodPost && tc.name != "mcp post without content-type" {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatalf("request failed: %v", err)
-	}
+	require.NoError(t, err, "request failed")
 	defer resp.Body.Close()
-	if resp.StatusCode != tc.wantStatus && (tc.name == "notification 204" && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted) {
-		t.Fatalf("%s got status %d, want %d", tc.name, resp.StatusCode, tc.wantStatus)
+	if tc.name == "notification 204" {
+		require.Contains(t, []int{tc.wantStatus, http.StatusOK, http.StatusAccepted}, resp.StatusCode, "%s got status %d, want %d", tc.name, resp.StatusCode, tc.wantStatus)
+		return
 	}
+	require.Equal(t, tc.wantStatus, resp.StatusCode, "%s status", tc.name)
 }
 
 func runServerRPCCase(t *testing.T, ts *httptest.Server, tc serverRPCTestCase) {
 	t.Helper()
 	resp, err := http.Post(ts.URL+"/mcp", "application/json", strings.NewReader(tc.reqPayload))
-	if err != nil {
-		t.Fatalf("POST /mcp failed: %v", err)
-	}
+	require.NoError(t, err, "POST /mcp failed")
 	defer resp.Body.Close()
 	var rpcResp JSONRPCResponse
-	if err := json.NewDecoder(resp.Body).Decode(&rpcResp); err != nil {
-		t.Fatalf("decode failed: %v", err)
-	}
-	if tc.wantRPCErr && rpcResp.Error == nil {
-		t.Fatalf("expected RPC error, got %+v", rpcResp)
-	} else if !tc.wantRPCErr && rpcResp.Error != nil {
-		t.Fatalf("unexpected RPC error: %+v", rpcResp.Error)
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&rpcResp), "decode failed")
+	if tc.wantRPCErr {
+		require.NotNil(t, rpcResp.Error, "expected RPC error, got %+v", rpcResp)
+	} else {
+		require.Nil(t, rpcResp.Error, "unexpected RPC error")
 	}
 	if tc.wantToolErr {
 		resMap, _ := rpcResp.Result.(map[string]any)
-		if isErr, _ := resMap["isError"].(bool); !isErr {
-			t.Fatalf("expected isError=true, got %+v", resMap)
-		}
+		isErr, _ := resMap["isError"].(bool)
+		require.True(t, isErr, "expected isError=true, got %+v", resMap)
 	}
 }
 
@@ -206,34 +197,28 @@ func TestServer_HTTPEndpointsAndMCPProtocol(t *testing.T) {
 	}
 
 	rpcCtx := context.Background()
-	if err := store.InsertCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
+	require.NoError(t, store.InsertCronSchedule(rpcCtx, server.handler.DB, model.CronSchedule{
 		ID:        "test-cron-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "test",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("InsertCronSchedule failed: %v", err)
-	}
-	if err := store.InsertHeartbeatSchedule(rpcCtx, server.handler.DB, model.HeartbeatSchedule{
+	}), "InsertCronSchedule failed")
+	require.NoError(t, store.InsertHeartbeatSchedule(rpcCtx, server.handler.DB, model.HeartbeatSchedule{
 		ID:        "test-hb-id",
 		TargetID:  "123",
 		CronExpr:  "0 0 * * *",
 		Prompt:    "test",
 		NextRunAt: time.Now().UTC(),
 		Enabled:   true,
-	}); err != nil {
-		t.Fatalf("InsertHeartbeatSchedule failed: %v", err)
-	}
-	if err := store.InsertOneShotSchedule(rpcCtx, server.handler.DB, model.OneShotSchedule{
+	}), "InsertHeartbeatSchedule failed")
+	require.NoError(t, store.InsertOneShotSchedule(rpcCtx, server.handler.DB, model.OneShotSchedule{
 		ID:       "test-once-id",
 		ThreadID: "123",
 		Prompt:   "test",
 		RunAt:    time.Now().UTC(),
-	}); err != nil {
-		t.Fatalf("InsertOneShotSchedule failed: %v", err)
-	}
+	}), "InsertOneShotSchedule failed")
 
 	for _, tc := range serverRPCTestCases() {
 		t.Run(tc.name, func(t *testing.T) {
@@ -256,12 +241,11 @@ func TestServer_ScheduleHeartbeatPersistsExplicitFields(t *testing.T) {
 	payload := `{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"schedule_heartbeat","arguments":{"channel_id":"123456789012345679","cron_expr":"0 0 * * *","prompt":"monitor disk","title_prefix":"Disk Alert","timezone":"UTC","effort":"high"}}}`
 	runServerRPCCase(t, ts, serverRPCTestCase{"explicit fields persisted", payload, false, false})
 	got, err := store.ListHeartbeatSchedules(t.Context(), server.handler.DB, "123456789012345679")
-	if err != nil {
-		t.Fatalf("ListHeartbeatSchedules err = %v", err)
-	}
-	if len(got) != 1 || got[0].TitlePrefix != "Disk Alert" || got[0].Timezone != "UTC" || got[0].Effort != "high" {
-		t.Fatalf("heartbeats = %+v, want one with TitlePrefix %q, Timezone %q, Effort %q", got, "Disk Alert", "UTC", "high")
-	}
+	require.NoError(t, err, "ListHeartbeatSchedules")
+	require.Len(t, got, 1)
+	require.Equal(t, "Disk Alert", got[0].TitlePrefix)
+	require.Equal(t, "UTC", got[0].Timezone)
+	require.Equal(t, "high", got[0].Effort)
 }
 
 type handleSchedulesTestCase struct {
@@ -275,15 +259,9 @@ type handleSchedulesTestCase struct {
 func assertSchedulesResponse(t *testing.T, rec *httptest.ResponseRecorder, wantTotal int) {
 	t.Helper()
 	var resp model.SchedulesResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if resp.Status != "ok" {
-		t.Errorf("expected status 'ok', got %q", resp.Status)
-	}
-	if resp.Summary.TotalActive != wantTotal {
-		t.Errorf("got TotalActive=%d, want %d", resp.Summary.TotalActive, wantTotal)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "failed to decode response")
+	assert.Equal(t, "ok", resp.Status)
+	assert.Equal(t, wantTotal, resp.Summary.TotalActive)
 }
 
 func runHandleSchedulesCase(t *testing.T, tc handleSchedulesTestCase) {
@@ -291,9 +269,7 @@ func runHandleSchedulesCase(t *testing.T, tc handleSchedulesTestCase) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(tc.method, "/schedules", http.NoBody)
 	tc.useServer.handleSchedules(rec, req)
-	if rec.Code != tc.wantStatus {
-		t.Fatalf("%s got status %d, want %d", tc.name, rec.Code, tc.wantStatus)
-	}
+	require.Equal(t, tc.wantStatus, rec.Code, "%s got status %d, want %d", tc.name, rec.Code, tc.wantStatus)
 	if tc.wantStatus == http.StatusOK {
 		assertSchedulesResponse(t, rec, tc.wantTotal)
 	}
@@ -324,9 +300,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Effort:      "low",
 		CreatedAt:   time.Now().UTC(),
 	})
-	if err != nil {
-		t.Fatalf("failed to insert cron: %v", err)
-	}
+	require.NoError(t, err, "failed to insert cron")
 
 	err = store.InsertHeartbeatSchedule(ctx, db, model.HeartbeatSchedule{
 		ID:          "hb-1",
@@ -340,9 +314,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Enabled:     true,
 		CreatedAt:   time.Now().UTC(),
 	})
-	if err != nil {
-		t.Fatalf("failed to insert heartbeat: %v", err)
-	}
+	require.NoError(t, err, "failed to insert heartbeat")
 
 	err = store.InsertOneShotSchedule(ctx, db, model.OneShotSchedule{
 		ID:        "os-1",
@@ -352,11 +324,9 @@ func TestHandleSchedules_Table(t *testing.T) {
 		RunAt:     time.Now().UTC().Add(15 * time.Minute),
 		CreatedAt: time.Now().UTC(),
 	})
-	if err != nil {
-		t.Fatalf("failed to insert oneshot: %v", err)
-	}
+	require.NoError(t, err, "failed to insert oneshot")
 
-	if err := store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
 		ID:           "run-1",
 		ScheduleID:   "cron-1",
 		ScheduleType: "cron",
@@ -367,10 +337,8 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Status:       "completed",
 		StartedAt:    time.Now().UTC().Add(-1 * time.Hour),
 		DurationMs:   100,
-	}); err != nil {
-		t.Fatalf("CreateScheduleRun run-1 failed: %v", err)
-	}
-	if err := store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+	}), "CreateScheduleRun run-1 failed")
+	require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
 		ID:           "run-2",
 		ScheduleID:   "cron-1",
 		ScheduleType: "cron",
@@ -382,9 +350,7 @@ func TestHandleSchedules_Table(t *testing.T) {
 		Error:        "Failed with token=supersecret",
 		StartedAt:    time.Now().UTC().Add(-30 * time.Minute),
 		DurationMs:   200,
-	}); err != nil {
-		t.Fatalf("CreateScheduleRun run-2 failed: %v", err)
-	}
+	}), "CreateScheduleRun run-2 failed")
 
 	closedDB := testutil.NewClosedDB(t)
 	serverClosed := NewServer(tools.NewToolHandler(&config.Config{DatabaseURL: ":memory:"}, closedDB))
@@ -417,18 +383,10 @@ type handleScheduleRunsTestCase struct {
 func assertScheduleRunsResponse(t *testing.T, rec *httptest.ResponseRecorder, wantCount, wantTotal int) {
 	t.Helper()
 	var resp model.ScheduleRunsResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
-	if resp.Status != "ok" {
-		t.Errorf("expected status 'ok', got %q", resp.Status)
-	}
-	if len(resp.Runs) != wantCount {
-		t.Errorf("got %d runs, want %d", len(resp.Runs), wantCount)
-	}
-	if resp.Total != wantTotal {
-		t.Errorf("got Total=%d, want %d", resp.Total, wantTotal)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "failed to decode response")
+	assert.Equal(t, "ok", resp.Status)
+	assert.Len(t, resp.Runs, wantCount)
+	assert.Equal(t, wantTotal, resp.Total)
 }
 
 func completedAtForStatus(status string, i int) *time.Time {
@@ -444,9 +402,7 @@ func runHandleScheduleRunsCase(t *testing.T, tc handleScheduleRunsTestCase) {
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(tc.method, tc.url, http.NoBody)
 	tc.useServer.handleScheduleRuns(rec, req)
-	if rec.Code != tc.wantStatus {
-		t.Fatalf("%s got status %d, want %d", tc.name, rec.Code, tc.wantStatus)
-	}
+	require.Equal(t, tc.wantStatus, rec.Code, "%s got status %d, want %d", tc.name, rec.Code, tc.wantStatus)
 	if tc.wantStatus == http.StatusOK {
 		assertScheduleRunsResponse(t, rec, tc.wantCount, tc.wantTotal)
 	}
@@ -472,7 +428,7 @@ func TestHandleScheduleRuns_Table(t *testing.T) {
 			status = "failed"
 		}
 		completedAt := completedAtForStatus(status, i)
-		if err := store.CreateScheduleRun(ctx, db, model.ScheduleRun{
+		require.NoError(t, store.CreateScheduleRun(ctx, db, model.ScheduleRun{
 			ID:           fmt.Sprintf("run-%d", i),
 			ScheduleID:   fmt.Sprintf("sched-%d", i%2+1),
 			ScheduleType: "cron",
@@ -485,9 +441,7 @@ func TestHandleScheduleRuns_Table(t *testing.T) {
 			CompletedAt:  completedAt,
 			DurationMs:   int64(i * 10),
 			Error:        "Error with TOKEN=supersecret",
-		}); err != nil {
-			t.Fatalf("CreateScheduleRun run-%d failed: %v", i, err)
-		}
+		}), "CreateScheduleRun run-%d failed", i)
 	}
 
 	closedDB := testutil.NewClosedDB(t)
@@ -603,18 +557,13 @@ func TestServerInstructions(t *testing.T) {
 		HTTPClient:           ts.Client(),
 		DisableStandaloneSSE: true,
 	}, nil)
-	if err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
+	require.NoError(t, err, "Connect")
 	defer session.Close()
 
 	got := session.InitializeResult().Instructions
-	if got == "" || len(got) > 1024 {
-		t.Fatalf("instructions length = %d, want 1..1024", len(got))
-	}
-	if !strings.Contains(got, "list_event_watches") {
-		t.Errorf("instructions missing tool name %q: %q", "list_event_watches", got)
-	}
+	require.NotEmpty(t, got)
+	require.LessOrEqual(t, len(got), 1024, "instructions length")
+	assert.Contains(t, got, "list_event_watches")
 }
 
 // Kubernetes auth fake responses shared by the endpoint and MCP tool auth tables.
@@ -729,11 +678,9 @@ func TestServer_Auth_Endpoints(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			server.Routes().ServeHTTP(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
-			}
-			if tc.wantSubstr != "" && !strings.Contains(rec.Body.String(), tc.wantSubstr) {
-				t.Errorf("response %q missing %q", rec.Body.String(), tc.wantSubstr)
+			require.Equal(t, tc.wantStatus, rec.Code, "status = %d, want %d (body: %s)", rec.Code, tc.wantStatus, rec.Body.String())
+			if tc.wantSubstr != "" {
+				assert.Contains(t, rec.Body.String(), tc.wantSubstr)
 			}
 		})
 	}
@@ -742,16 +689,10 @@ func TestServer_Auth_Endpoints(t *testing.T) {
 func assertMCPToolCallResult(t *testing.T, rpcResp JSONRPCResponse, wantToolErr bool) {
 	t.Helper()
 	resBytes, err := json.Marshal(rpcResp.Result)
-	if err != nil {
-		t.Fatalf("failed to marshal result: %v", err)
-	}
+	require.NoError(t, err, "failed to marshal result")
 	if !wantToolErr {
-		if rpcResp.Error != nil {
-			t.Fatalf("unexpected RPC error: %v", rpcResp.Error)
-		}
-		if strings.Contains(string(resBytes), `"isError":true`) {
-			t.Fatalf("unexpected tool error in result: %s", string(resBytes))
-		}
+		require.Nil(t, rpcResp.Error)
+		require.NotContains(t, string(resBytes), `"isError":true`)
 		return
 	}
 
@@ -762,11 +703,9 @@ func assertMCPToolCallResult(t *testing.T, rpcResp JSONRPCResponse, wantToolErr 
 	case strings.Contains(string(resBytes), `"isError":true`):
 		errText = string(resBytes)
 	default:
-		t.Fatalf("expected tool or RPC error, got clean result: %s", string(resBytes))
+		require.FailNow(t, "expected tool or RPC error, got clean result: "+string(resBytes))
 	}
-	if !strings.Contains(errText, "operation forbidden by test SAR") {
-		t.Fatalf("expected error to contain SAR denial %q, got: %s", "operation forbidden by test SAR", errText)
-	}
+	require.Contains(t, errText, "operation forbidden by test SAR")
 }
 
 func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripper, wantToolErr bool) {
@@ -776,36 +715,22 @@ func runMCPToolAuthTest(t *testing.T, toolRPC string, rt *k8sauthtest.RoundTripp
 
 	now := time.Now().UTC()
 	ctx := context.Background()
-	if err := store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}); err != nil {
-		t.Fatalf("failed to seed cron schedule: %v", err)
-	}
-	if err := store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}); err != nil {
-		t.Fatalf("failed to seed one-shot schedule: %v", err)
-	}
-	if err := store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}); err != nil {
-		t.Fatalf("failed to seed heartbeat schedule: %v", err)
-	}
-	if err := store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}); err != nil {
-		t.Fatalf("failed to seed event trigger: %v", err)
-	}
+	require.NoError(t, store.InsertCronSchedule(ctx, server.handler.DB, model.CronSchedule{ID: "c-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed cron schedule")
+	require.NoError(t, store.InsertOneShotSchedule(ctx, server.handler.DB, model.OneShotSchedule{ID: "s-auth-test", ThreadID: "123", Prompt: "p", RunAt: now, Agent: "agent-alpha"}), "failed to seed one-shot schedule")
+	require.NoError(t, store.InsertHeartbeatSchedule(ctx, server.handler.DB, model.HeartbeatSchedule{ID: "h-auth-test", TargetID: "123", CronExpr: "0 0 * * *", Prompt: "p", NextRunAt: now, Enabled: true, Agent: "agent-alpha"}), "failed to seed heartbeat schedule")
+	require.NoError(t, store.InsertEventTrigger(ctx, server.handler.DB, model.EventTrigger{ID: "et-auth-test", ChannelID: "123456789012345678", Source: "flux", Target: "t", EventType: "ev", Prompt: "p", Agent: "agent-alpha"}), "failed to seed event trigger")
 
 	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", strings.NewReader(toolRPC))
-	if err != nil {
-		t.Fatalf("http.NewRequest failed: %v", err)
-	}
+	require.NoError(t, err, "http.NewRequest failed")
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer valid-token")
 
 	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatalf("POST /mcp failed: %v", err)
-	}
+	require.NoError(t, err, "POST /mcp failed")
 	defer resp.Body.Close()
 
 	var rpcResp JSONRPCResponse
-	if err := json.NewDecoder(resp.Body).Decode(&rpcResp); err != nil {
-		t.Fatalf("failed to decode response: %v", err)
-	}
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&rpcResp), "failed to decode response")
 	assertMCPToolCallResult(t, rpcResp, wantToolErr)
 }
 
