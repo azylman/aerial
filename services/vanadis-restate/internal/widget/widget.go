@@ -66,11 +66,8 @@ func BuildSyncWidgetRequest(build model.VanadisBuild, chunks []model.VanadisChun
 // BuildUpsertCardRequest projects a Vanadis build and its chunks onto eri's
 // normalized PUT /internal/cards/{card_key} payload, marking any prep:* steps
 // as done while keeping chunk:* steps ordered after them.
-func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, notice string, now time.Time, deployUIURL ...string) cardwire.UpsertCardRequest {
+func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []model.VanadisChunk, _ string, now time.Time, deployUIURL ...string) cardwire.UpsertCardRequest {
 	widgetReq := BuildSyncWidgetRequest(build, chunks, deployUIURL...)
-	if strings.TrimSpace(notice) != "" {
-		widgetReq.Banner = strings.TrimSpace(notice)
-	}
 	steps := make([]cardwire.UpsertCardStep, 0, len(widgetReq.PrepSteps)+len(widgetReq.Chunks))
 	for i, prep := range widgetReq.PrepSteps {
 		label := strings.TrimSpace(prep.Label)
@@ -142,7 +139,7 @@ func BuildUpsertCardRequest(owner string, build model.VanadisBuild, chunks []mod
 		Agent:             widgetReq.Agent,
 		ChannelID:         widgetReq.ChannelID,
 		Header:            buildWidgetHeaderText(widgetReq),
-		Banner:            widgetReq.Banner,
+		Banner:            "",
 		AccentColor:       AccentColor(widgetReq.Status),
 		StartedAt:         startedAt,
 		CompletedAt:       completedAt,
@@ -583,11 +580,21 @@ func formatRecoverableFailureStep(cleanStatus, banner, activeStep string) (strin
 	return base, true
 }
 
+func formatTerminalFailureStep(cleanStatus, banner string) (string, bool) {
+	if cleanStatus != statusFailed && cleanStatus != statusError {
+		return "", false
+	}
+	return strings.TrimSpace(banner), true
+}
+
 // FormatChunkActiveStep formats the step string for a chunk in a widget.
 func FormatChunkActiveStep(chunk model.VanadisChunk, deployUIURL ...string) string {
 	baseURL := strutil.FirstNonEmpty(deployUIURL...)
 	cleanStatus := strings.ToLower(strings.TrimSpace(chunk.Status))
 	if step, ok := formatRecoverableFailureStep(cleanStatus, chunk.Banner, chunk.ActiveStep); ok {
+		return step
+	}
+	if step, ok := formatTerminalFailureStep(cleanStatus, chunk.Banner); ok {
 		return step
 	}
 	if cleanStatus == statusOpen || cleanStatus == statusPROpened {

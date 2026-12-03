@@ -465,7 +465,7 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 	container, ok := comps[0].(*discordgo.Container)
 	require.True(t, ok)
 
-	// Header, StatusSummary, Banner, PrepStep 1, PrepStep 2, Chunk 1, Footer.
+	// Header, StatusSummary, PrepStep 1, PrepStep 2, Chunk 1, Footer (Banner is never rendered).
 	var texts []string
 	for _, c := range container.Components {
 		switch v := c.(type) {
@@ -479,10 +479,11 @@ func TestBuildStatusWidgetComponents_PrepSteps(t *testing.T) {
 			}
 		}
 	}
-	require.GreaterOrEqual(t, len(texts), 7)
-	assert.Equal(t, "✓ Inspect schema", texts[3])
-	assert.Equal(t, "✓ Author plan", texts[4])
-	assert.Contains(t, texts[5], "Chunk 1")
+	require.GreaterOrEqual(t, len(texts), 6)
+	assert.NotContains(t, texts, "Unify cards")
+	assert.Equal(t, "✓ Inspect schema", texts[2])
+	assert.Equal(t, "✓ Author plan", texts[3])
+	assert.Contains(t, texts[4], "Chunk 1")
 	assert.Contains(t, texts[1], "2 of 3 done")
 	assert.NotContains(t, texts[len(texts)-1], "2 of 3 done")
 }
@@ -503,23 +504,24 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 		{ID: "c1", ChunkIndex: 0, Mode: "pr", Repo: "aerial", Title: "Chunk 1", Status: "completed", PRNumber: 101, StartedAt: now.Add(-time.Minute), CompletedAt: now},
 		{ID: "c2", ChunkIndex: 1, Mode: "pr", Repo: "aerial", Title: "Chunk 2", Status: "running", StartedAt: now},
 		{ID: "c3", ChunkIndex: 2, Mode: "action", Title: "Chunk 3", Status: "pending"},
-		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed"},
+		{ID: "c4", ChunkIndex: 3, Mode: "pr", Repo: "aerial", Title: "Chunk 4", Status: "failed", Banner: "CI check failed after max retries"},
 	}
 	req := BuildUpsertCardRequest("azylman", build, chunks, "Heads up", now)
-	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "Heads up" || req.ReplaceSteps || !req.PruneMissingSteps {
+	if req.ChannelID != "th-1" || req.LegacyMessageID != "msg-legacy" || req.Banner != "" || req.ReplaceSteps || !req.PruneMissingSteps {
 		t.Fatalf("unexpected card metadata: %+v", req)
 	}
 	assert.Equal(t, "### Normalized Cards", req.Header)
 	assert.Equal(t, progresscard.ColorActive, req.AccentColor)
 	wantSteps := []struct {
-		key   string
-		pos   int
-		stage string
-		badge string
+		key       string
+		pos       int
+		stage     string
+		badge     string
+		proseLine string
 	}{
 		{key: "chunk:c1", pos: 1000, stage: "done", badge: progresscard.BadgeDone},
 		{key: "chunk:c2", pos: 1001, stage: "in_progress", badge: progresscard.BadgeActive},
-		{key: "chunk:c4", pos: 1003, stage: "failed", badge: progresscard.BadgeFailed},
+		{key: "chunk:c4", pos: 1003, stage: "failed", badge: progresscard.BadgeFailed, proseLine: "CI check failed after max retries"},
 		{key: "chunk:c3", pos: 1002, stage: "pending", badge: progresscard.BadgeQueued},
 	}
 	if len(req.Steps) != len(wantSteps) {
@@ -527,8 +529,8 @@ func TestBuildUpsertCardRequest(t *testing.T) {
 	}
 	for i, want := range wantSteps {
 		got := req.Steps[i]
-		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage || got.Badge != want.badge {
-			t.Errorf("step[%d] = (%q, %d, %q, %q), want (%q, %d, %q, %q)", i, got.StepKey, got.Position, got.Stage, got.Badge, want.key, want.pos, want.stage, want.badge)
+		if got.StepKey != want.key || got.Position != want.pos || got.Stage != want.stage || got.Badge != want.badge || got.ProseLine != want.proseLine {
+			t.Errorf("step[%d] = (%q, %d, %q, %q, %q), want (%q, %d, %q, %q, %q)", i, got.StepKey, got.Position, got.Stage, got.Badge, got.ProseLine, want.key, want.pos, want.stage, want.badge, want.proseLine)
 		}
 	}
 	if req.Steps[0].LinkLabel != "PR #101 ↗" {

@@ -652,7 +652,7 @@ func TestFlow_HandleCIRemediationTurnEnded(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
+			assert.Empty(t, eri.LastUpsertCard.Banner)
 		})
 	}
 }
@@ -734,7 +734,7 @@ func TestFlow_HandleConflictRemediationTurnEnded(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Equal(t, tc.wantWidget, eri.LastUpsertCard.Banner)
+			assert.Empty(t, eri.LastUpsertCard.Banner)
 		})
 	}
 }
@@ -1061,7 +1061,7 @@ func TestFlow_ResumeActionChunk(t *testing.T) {
 				return
 			}
 			require.NotNil(t, eri.LastUpsertCard)
-			assert.Contains(t, eri.LastUpsertCard.Banner, tc.wantBanner)
+			assert.Empty(t, eri.LastUpsertCard.Banner)
 		})
 	}
 }

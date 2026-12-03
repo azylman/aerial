@@ -40,7 +40,7 @@ var buildStatusWidgetCases = []struct {
 	wantFolds      []string
 }{
 	{
-		name: "single pr widget with banner",
+		name: "single pr widget suppresses card banner",
 		req: ericlient.StatusWidgetRequest{
 			ID:        "pr-aerial-100",
 			Title:     "Add widget",
@@ -51,8 +51,25 @@ var buildStatusWidgetCases = []struct {
 				{ID: "c1", Title: "Step 1", Status: "running", PRNumber: 100, Repo: "aerial"},
 			},
 		},
-		expectBanner:  true,
-		expectTextSub: "Important note",
+		expectBanner:  false,
+		expectTextSub: "Add widget",
+	},
+	{
+		name: "terminal failed chunk renders error subline on its own row",
+		req: ericlient.StatusWidgetRequest{
+			ID:        "build-failed-row",
+			Title:     "Failed Build",
+			Banner:    "Card-level error suppressed",
+			Status:    "failed",
+			StartedAt: widgetTestStarted,
+			Chunks: []ericlient.StatusWidgetChunk{
+				{ID: "c1", Title: "Completed step", Status: "completed", ActiveStep: "should be suppressed"},
+				{ID: "c2", Title: "Broken step", Status: "failed", Repo: "aerial", ActiveStep: "CI check failed: go test timeout"},
+				{ID: "c3", Title: "Cancelled step", Status: "cancelled", ActiveStep: "cancelled subline suppressed"},
+			},
+		},
+		expectBanner:  false,
+		expectTextSub: "-# CI check failed: go test timeout",
 	},
 	{
 		name: "multi-chunk completed build without banner",
