@@ -29,10 +29,11 @@ Load only the reference matching the subsystem you are designing or modifying:
 
 ## 1. Primitive Selection Matrix
 
-**Decide first whether Restate applies.** A project *uses or mandates* Restate only if its code already imports the SDK, or its requirements or repository instructions call for it (Aerial does). A reachable Restate server or a `RESTATE_*` variable in the environment or `.env` is neither: shared environments expose services a project never asked for. Adopting it unasked adds a server, deployment registration, and new startup and recovery paths that the project's operators and tests may not provide.
+**Choose Restate whenever a Restate runtime is provisioned in the environment or stack.**
 
-- **Uses or mandates Restate:** Virtual Objects and delayed sends are required. Never substitute Postgres claim queues, advisory locks, or polling tickers. If no disposable Restate environment is available to exercise locally, report that gap rather than changing the architecture.
-- **Otherwise:** build on the infrastructure the requirements name, e.g. Postgres transactions + transactional outbox + durable JetStream pull consumer, with leased claims and durable deadlines. The Restate rows and Restate-only rules below do not apply; verify the design with the runtime behavior checklist.
+- **When Restate is provisioned** (e.g., `RESTATE_INGRESS_URL` / `RESTATE_ADMIN_URL` are available, or the platform like Aerial runs Restate): **reach for Restate** (Virtual Objects, Workflows, stateless `Service` offload, delayed sends, and a dedicated `*-restate` worker separated from HTTP ingress) whenever the workload needs per-entity state machines, DAGs, cross-replica locking, or durable async retries — even when `requirements.md` leaves backing-service choice open or when extending a brownfield service with durable workflows. Never substitute Postgres claim queues, advisory locks, or polling tickers when Restate is available. If no disposable Restate environment is available to exercise locally, report that gap rather than switching architectures.
+- **When no Restate runtime is provisioned:** fall back to Postgres transactions + transactional outbox + durable JetStream pull consumer, with leased claims and durable deadlines. The Restate rows and Restate-only rules below do not apply; verify the design with the runtime behavior checklist.
+- **High-frequency UI projections & rate-limited syncs:** even when Restate is available, use PostgreSQL + a signal-only `DiscardOld` (`MaxMsgsPerSubject: 1`) JetStream poke rather than routing high-frequency UI ticks through Restate journals.
 
 Choose the right primitive from the start. Every primitive owns a distinct boundary; mixing responsibilities creates dual-write drift.
 
@@ -57,7 +58,7 @@ Separate components by deployment and drain lifecycle — **never co-locate a Re
 
 ### What NOT to Hand-Roll (Retired Anti-Patterns)
 
-Each pattern below failed in production and was replaced by Restate or JetStream. Where Restate does not apply, short heartbeat-renewed claims and durable-deadline scans are legitimate; the delete-before-send and publish rules still hold:
+Each pattern below failed in production and was replaced by Restate or JetStream. Where no Restate runtime is provisioned, short heartbeat-renewed claims and durable-deadline scans are legitimate; the delete-before-send and publish rules still hold:
 
 - **DB `status='processing'` claim queues** — a crash mid-claim strands rows indefinitely. Use a keyed Restate Virtual Object.
 - **Postgres advisory locks or in-process mutexes for per-key serialization** — busy locks cause Nak storms and mutexes break across replicas. Use an exclusive Virtual Object handler.
@@ -130,7 +131,7 @@ Every ingress HTTP call, NATS publish, and external side effect needs a determin
 
 | Rationalization | Reality |
 | :--- | :--- |
-| "Restate is overkill here; Postgres `FOR UPDATE SKIP LOCKED` + a short polling loop covers durability." | Hand-rolled DB pollers couple lease/lock duration to worker pools, block sibling work on slow callbacks, drop work on `advance-before-send` crashes, and invite hardcoded retry caps. When the project uses or mandates Restate, use Virtual Objects + delayed sends + stateless `Service` offload instead of a DB poller. |
+| "Restate is overkill here; Postgres `FOR UPDATE SKIP LOCKED` + a short polling loop covers durability." | Hand-rolled DB pollers couple lease/lock duration to worker pools, block sibling work on slow callbacks, drop work on `advance-before-send` crashes, and invite hardcoded retry caps. When Restate is provisioned in the environment/stack, use Virtual Objects + delayed sends + stateless `Service` offload instead of a DB poller. |
 | "Running the Restate worker inside the same process/deployment as the HTTP API server is simpler." | On deploys, `RestateDeployment` keeps old worker revisions alive to gracefully drain pinned in-flight invocations. Co-locating HTTP ingress with the Restate worker stalls stateless rollouts, serves mixed HTTP versions during drains, or kills draining work. Split them into separate processes/deployments communicating over Restate ingress. |
 | "I'll add a quick `status='processing'` update in Postgres to track active work." | Crashes strand rows or drift from Restate's journal. Keep Postgres `PENDING`; let the Virtual Object own exclusivity. |
 | "I'll cap retries at 5 on this `restate.Run` step so it doesn't loop forever." | Caps turn transient outages into permanent `TerminalError`s. Let Restate's default retry-then-pause policy handle it. |
