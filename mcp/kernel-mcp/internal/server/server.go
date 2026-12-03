@@ -29,7 +29,7 @@ const (
 // still learn how the browser tools fit together.
 const serverInstructions = `All tools drive one shared browser session; amazon_* tools navigate it away.
 - Flow: browser_navigate, then browser_get_content (cheap text) or browser_snapshot (read-only DOM elements with coordinates), then browser_click / browser_type / browser_scroll. Use browser_screenshot (large image) only when layout matters.
-- browser_click supports CSS selector (with optional text substring and index) or direct viewport x/y coordinates without mutating the DOM.
+- browser_click supports CSS selector (with optional text substring and index, preferring visible elements) or direct viewport x/y coordinates without stamping DOM attributes; elements without a visible box fall back to an untrusted click.
 - Prefer in-page browser_click or browser_back over repeated cold browser_navigate calls; use browser_list_tabs and browser_switch_tab when links open new tabs.
 - browser_navigate only waits a short fixed settle delay, not for page load; confirm with browser_get_content or browser_snapshot before acting.
 - amazon_add_to_cart changes a real Amazon cart; no tool checks out.`

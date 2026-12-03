@@ -159,6 +159,7 @@ func BuildSnapshotScript(selector string, maxResults int) string {
 	}
 	selJSON := strconv.Quote(sel)
 	return fmt.Sprintf(`(() => {
+  const clip = (s, n) => (s && s.length > n ? s.slice(0, n) + "...[truncated]" : (s || ""));
   const nodes = document.querySelectorAll(%s);
   const limit = Math.min(nodes.length, %d);
   const elements = [];
@@ -168,33 +169,35 @@ func BuildSnapshotScript(selector string, maxResults int) string {
     const hasRect = !!(rect && rect.width > 0 && rect.height > 0);
     const attrs = {};
     const id = el.getAttribute("id");
-    if (id) attrs.id = id;
+    if (id) attrs.id = clip(id, 120);
     const type = el.getAttribute("type");
-    if (type) attrs.type = type;
+    if (type) attrs.type = clip(type, 60);
     const isPassword = ((type || el.type || "") + "").toLowerCase() === "password";
     const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
     const placeholder = el.getAttribute("placeholder");
-    if (placeholder) attrs.placeholder = placeholder;
+    if (placeholder) attrs.placeholder = clip(placeholder, 200);
     if (safeValue !== "") {
-      attrs.value = safeValue;
+      attrs.value = clip(safeValue, 200);
     }
     if (el.attributes) {
-      for (let j = 0; j < el.attributes.length; j++) {
+      let dataCount = 0;
+      for (let j = 0; j < el.attributes.length && dataCount < 12; j++) {
         const a = el.attributes[j];
         if (a && a.name && a.name.startsWith("data-")) {
-          attrs[a.name] = a.value;
+          attrs[a.name] = clip(a.value, 200);
+          dataCount++;
         }
       }
     }
     elements.push({
       index: i,
       tag: el.tagName ? el.tagName.toLowerCase() : "",
-      text: (el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(),
-      role: el.getAttribute("role") || "",
-      ariaLabel: el.getAttribute("aria-label") || "",
-      name: el.getAttribute("name") || "",
-      href: el.getAttribute("href") || "",
-      src: el.getAttribute("src") || "",
+      text: clip((el.innerText || safeValue || el.getAttribute("aria-label") || "").trim(), 200),
+      role: clip(el.getAttribute("role") || "", 60),
+      ariaLabel: clip(el.getAttribute("aria-label") || "", 200),
+      name: clip(el.getAttribute("name") || "", 120),
+      href: clip(el.getAttribute("href") || "", 300),
+      src: clip(el.getAttribute("src") || "", 300),
       attrs: attrs,
       hasRect: hasRect,
       x: hasRect ? Math.round(rect.left + rect.width / 2) : 0,
@@ -204,8 +207,10 @@ func BuildSnapshotScript(selector string, maxResults int) string {
     });
   }
   return {
-    title: document.title || "",
-    url: window.location.href || "",
+    title: clip(document.title || "", 200),
+    url: clip(window.location.href || "", 500),
+    total: nodes.length,
+    truncated: nodes.length > limit,
     elements: elements
   };
 })()`, selJSON, maxResults)
@@ -242,12 +247,18 @@ func BuildClickTargetScript(selector, text string, index int) string {
     const safeValue = isPassword ? "" : (typeof el.value === "string" ? el.value : "");
     return (el.innerText || safeValue || el.getAttribute("aria-label") || "").trim();
   };
+  const hasBox = e => {
+    const r = e.getBoundingClientRect();
+    return !!(r && r.width > 0 && r.height > 0);
+  };
   const nodes = Array.from(document.querySelectorAll(%s));
   const needle = %s;
   const matches = needle
     ? nodes.filter(el => safeText(el).toLowerCase().includes(needle))
     : nodes;
-  const el = matches[%d];
+  const visible = matches.filter(hasBox);
+  const pool = visible.length > 0 ? visible : matches;
+  const el = pool[%d];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
   el.scrollIntoView({ behavior: "instant", block: "center" });
   const rect = el.getBoundingClientRect();

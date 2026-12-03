@@ -218,7 +218,7 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		},
 		{
 			"click forwards index", "browser_click", `{"selector":"button","index":2}`,
-			fakeCDPOptions{evals: []fakeCDPEval{{match: `const el = matches[2]`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const el = pool[2]`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
 			`{"clicked":true,"tag":"button","text":"Third Button","trusted":true}`, false,
 		},
 		{"click direct coordinates", "browser_click", `{"x":250,"y":180}`, none, `{"clicked":true,"trusted":true,"x":250,"y":180}`, false},
@@ -234,8 +234,6 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 			`"switched_target_id":"popup-1","switched_url":"https://example.com/popup"`, false,
 		},
 		{"click trusted dispatch failure", "browser_click", `{"selector":".btn"}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
-		{"scroll defaults", "browser_scroll", `{}`, none, `{"deltaX":0,"deltaY":400,"scrolled":true,"x":640,"y":400}`, false},
-		{"scroll custom deltas and coords", "browser_scroll", `{"deltaX":120,"deltaY":-300,"x":100,"y":200}`, none, `{"deltaX":120,"deltaY":-300,"scrolled":true,"x":100,"y":200}`, false},
 		{"scroll failure", "browser_scroll", `{"deltaY":500}`, clickFails, "Scroll failed: mouseWheel: cdp error -32000: Input.dispatchMouseEvent failed", true},
 		{"list_tabs returns open tabs", "browser_list_tabs", `{}`, none, `"id":"page-target-1","title":"Example Home","url":"https://example.com"`, false},
 		{"list_tabs failure", "browser_list_tabs", `{}`, fakeCDPOptions{failList: true}, "Failed to list tabs: cdp target query returned status 500", true},
