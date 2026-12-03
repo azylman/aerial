@@ -140,6 +140,8 @@ jobs:
             --file "images/base/${SERVICE}.Dockerfile"
             --tag "${IMAGE}:latest"
             --tag "${IMAGE}:${SHA}"
+            # Default buildx provenance embeds the commit SHA, changing every MODULE.bazel pinned digest on each rebuild.
+            --provenance=false
           )
           if [ "$EVENT_NAME" = "schedule" ]; then
             ARGS+=(--pull --no-cache)
