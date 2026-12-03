@@ -29,5 +29,6 @@ go_test(
         "//pkg/httpkit",
         "//pkg/tracing",
         "//services/synapse/internal/config",
+        "@com_github_stretchr_testify//assert:go_default_library",
     ],
 )

@@ -58,12 +58,8 @@ func TestServiceNaming(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ThreadSessionServiceName(tc.agent); got != tc.wantThread {
-				t.Errorf("ThreadSessionServiceName(%q) = %q, want %q", tc.agent, got, tc.wantThread)
-			}
-			if got := DispatchSessionServiceName(tc.agent); got != tc.wantDisp {
-				t.Errorf("DispatchSessionServiceName(%q) = %q, want %q", tc.agent, got, tc.wantDisp)
-			}
+			assert.Equal(t, tc.wantThread, ThreadSessionServiceName(tc.agent), "ThreadSessionServiceName(%q)", tc.agent)
+			assert.Equal(t, tc.wantDisp, DispatchSessionServiceName(tc.agent), "DispatchSessionServiceName(%q)", tc.agent)
 		})
 	}
 }
@@ -482,45 +478,23 @@ func TestRestateEriClient_NilReceiver(t *testing.T) {
 	var nilClient *RestateEriClient
 	ctx := context.Background()
 
-	if err := nilClient.Dispatch(ctx, eriwire.BrainDispatchRequest{}); err == nil {
-		t.Error("expected error on nil client Dispatch")
-	}
-	if err := nilClient.DispatchAccepted(ctx, eriwire.BrainDispatchRequest{}); err == nil {
-		t.Error("expected error on nil client DispatchAccepted")
-	}
-	if err := nilClient.CancelDispatch(ctx, "c1"); err == nil {
-		t.Error("expected error on nil client CancelDispatch")
-	}
-	if err := nilClient.Prompt(ctx, "th1", "p"); err == nil {
-		t.Error("expected error on nil client Prompt")
-	}
-	if err := nilClient.PromptKeyed(ctx, "th1", "p", "k"); err == nil {
-		t.Error("expected error on nil client PromptKeyed")
-	}
-	if _, err := nilClient.Widget(ctx, StatusWidgetRequest{}); err == nil {
-		t.Error("expected error on nil client Widget")
-	}
-	if err := nilClient.Message(ctx, "ch1", "m"); err == nil {
-		t.Error("expected error on nil client Message")
-	}
-	if err := nilClient.DeleteWidget(ctx, "a", "ch1", "m1"); err == nil {
-		t.Error("expected error on nil client DeleteWidget")
-	}
-	if err := nilClient.PromptAgent(ctx, "a", "th1", "p", "k"); err == nil {
-		t.Error("expected error on nil client PromptAgent")
-	}
-	if err := nilClient.DispatchRestate(ctx, eriwire.BrainDispatchRequest{}); err == nil {
-		t.Error("expected error on nil client DispatchRestate")
-	}
-	if err := nilClient.MessageAgent(ctx, "a", "ch1", "m"); err == nil {
-		t.Error("expected error on nil client MessageAgent")
-	}
-	if got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t"); err != nil || got != "ch1" {
-		t.Errorf("expected nil client ResolveBuildThread to return trimmed channel, got %q, %v", got, err)
-	}
-	if _, err := nilClient.ClaimChecklistHandoff(ctx, "th1", "b1"); err == nil {
-		t.Error("expected error on nil client ClaimChecklistHandoff")
-	}
+	assert.Error(t, nilClient.Dispatch(ctx, eriwire.BrainDispatchRequest{}), "expected error on nil client Dispatch")
+	assert.Error(t, nilClient.DispatchAccepted(ctx, eriwire.BrainDispatchRequest{}), "expected error on nil client DispatchAccepted")
+	assert.Error(t, nilClient.CancelDispatch(ctx, "c1"), "expected error on nil client CancelDispatch")
+	assert.Error(t, nilClient.Prompt(ctx, "th1", "p"), "expected error on nil client Prompt")
+	assert.Error(t, nilClient.PromptKeyed(ctx, "th1", "p", "k"), "expected error on nil client PromptKeyed")
+	_, err := nilClient.Widget(ctx, StatusWidgetRequest{})
+	assert.Error(t, err, "expected error on nil client Widget")
+	assert.Error(t, nilClient.Message(ctx, "ch1", "m"), "expected error on nil client Message")
+	assert.Error(t, nilClient.DeleteWidget(ctx, "a", "ch1", "m1"), "expected error on nil client DeleteWidget")
+	assert.Error(t, nilClient.PromptAgent(ctx, "a", "th1", "p", "k"), "expected error on nil client PromptAgent")
+	assert.Error(t, nilClient.DispatchRestate(ctx, eriwire.BrainDispatchRequest{}), "expected error on nil client DispatchRestate")
+	assert.Error(t, nilClient.MessageAgent(ctx, "a", "ch1", "m"), "expected error on nil client MessageAgent")
+	got, err := nilClient.ResolveBuildThread(ctx, "a", " ch1 ", "t")
+	assert.NoError(t, err, "nil client ResolveBuildThread")
+	assert.Equal(t, "ch1", got, "expected nil client ResolveBuildThread to return trimmed channel")
+	_, err = nilClient.ClaimChecklistHandoff(ctx, "th1", "b1")
+	assert.Error(t, err, "expected error on nil client ClaimChecklistHandoff")
 }
 
 func TestRestateEriClient_ClaimChecklistHandoff(t *testing.T) {
@@ -796,9 +770,7 @@ func TestAgentContextAndEffectiveResolution(t *testing.T) {
 			} else {
 				got = c.effectiveAgent(ctx)
 			}
-			if got != tc.wantAgent {
-				t.Errorf("effectiveAgent() = %q, want %q", got, tc.wantAgent)
-			}
+			assert.Equal(t, tc.wantAgent, got, "effectiveAgent()")
 		})
 	}
 }
@@ -851,25 +823,16 @@ func TestWidgetTimeoutContext(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			baseCtx, timeout := WidgetTimeoutFromContext(tc.setupCtx)
-			if timeout != tc.wantTimeout {
-				t.Errorf("WidgetTimeoutFromContext() timeout = %v, want %v", timeout, tc.wantTimeout)
-			}
+			assert.Equal(t, tc.wantTimeout, timeout, "WidgetTimeoutFromContext() timeout")
 			if tc.wantBaseVal == nil {
-				if baseCtx != nil {
-					t.Errorf("WidgetTimeoutFromContext() baseCtx = %v, want nil", baseCtx)
-				}
+				assert.Nil(t, baseCtx, "WidgetTimeoutFromContext() baseCtx")
 				return
 			}
-			if baseCtx == nil {
-				t.Fatal("WidgetTimeoutFromContext() baseCtx = nil, want non-nil")
-			}
-			if val := baseCtx.Value(keyType{}); val != tc.wantBaseVal {
-				t.Errorf("baseCtx.Value() = %v, want %v", val, tc.wantBaseVal)
-			}
+			require.NotNil(t, baseCtx, "WidgetTimeoutFromContext() baseCtx = nil, want non-nil")
+			assert.Equal(t, tc.wantBaseVal, baseCtx.Value(keyType{}), "baseCtx.Value()")
 			// Verify that baseCtx does not have an active deadline
-			if _, hasDeadline := baseCtx.Deadline(); hasDeadline {
-				t.Error("expected baseCtx to have no deadline")
-			}
+			_, hasDeadline := baseCtx.Deadline()
+			assert.False(t, hasDeadline, "expected baseCtx to have no deadline")
 		})
 	}
 }

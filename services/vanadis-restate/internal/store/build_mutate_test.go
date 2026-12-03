@@ -2,12 +2,11 @@ package store
 
 import (
 	"context"
-	"errors"
-	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 )
@@ -28,20 +27,14 @@ func mutateChunks(cs ...model.VanadisChunk) []model.VanadisChunk { return cs }
 func assertMutateErr(t *testing.T, err, wantIs error, wantSub string) {
 	t.Helper()
 	if wantIs == nil && wantSub == "" {
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
+		require.NoError(t, err, "unexpected error")
 		return
 	}
-	if err == nil {
-		t.Fatalf("err = nil, want %v containing %q", wantIs, wantSub)
+	require.Error(t, err, "want %v containing %q", wantIs, wantSub)
+	if wantIs != nil {
+		require.ErrorIs(t, err, wantIs)
 	}
-	if wantIs != nil && !errors.Is(err, wantIs) {
-		t.Fatalf("err = %v, want errors.Is %v", err, wantIs)
-	}
-	if !strings.Contains(err.Error(), wantSub) {
-		t.Fatalf("err = %v, want containing %q", err, wantSub)
-	}
+	require.ErrorContains(t, err, wantSub)
 }
 
 func TestValidateAppendChunksInputs(t *testing.T) {
@@ -142,21 +135,15 @@ type bmStoredChunk struct {
 func bmStoredChunks(t *testing.T, pool *pgxpool.Pool) []bmStoredChunk {
 	t.Helper()
 	rows, err := pool.Query(context.Background(), `SELECT id, mode, repo, title, status, chunk_index, depends_on FROM vanadis_chunks WHERE build_id = 'b1' ORDER BY chunk_index`)
-	if err != nil {
-		t.Fatalf("read chunks: %v", err)
-	}
+	require.NoError(t, err, "read chunks")
 	defer rows.Close()
 	var out []bmStoredChunk
 	for rows.Next() {
 		var c bmStoredChunk
-		if err := rows.Scan(&c.ID, &c.Mode, &c.Repo, &c.Title, &c.Status, &c.Index, &c.DependsOn); err != nil {
-			t.Fatalf("scan chunk: %v", err)
-		}
+		require.NoError(t, rows.Scan(&c.ID, &c.Mode, &c.Repo, &c.Title, &c.Status, &c.Index, &c.DependsOn), "scan chunk")
 		out = append(out, c)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("iterate chunks: %v", err)
-	}
+	require.NoError(t, rows.Err(), "iterate chunks")
 	return out
 }
 
@@ -166,9 +153,7 @@ func bmAssertStored(t *testing.T, pool *pgxpool.Pool, want []bmStoredChunk) {
 	if want == nil {
 		return
 	}
-	if got := bmStoredChunks(t, pool); !reflect.DeepEqual(got, want) {
-		t.Errorf("stored chunks = %+v, want %+v", got, want)
-	}
+	assert.Equal(t, want, bmStoredChunks(t, pool), "stored chunks")
 }
 
 func TestPostgresVanadisStore_UpdateBuild_Errors(t *testing.T) {
@@ -225,11 +210,12 @@ func TestPostgresVanadisStore_UpdateBuild_Errors(t *testing.T) {
 				return
 			}
 			stored := loadBuild(t, pool, "b1")
-			if gotStored := (model.VanadisBuild{Title: stored.Title, Objective: stored.Objective, SharedContext: stored.SharedContext, Status: stored.Status}); !reflect.DeepEqual(gotStored, *tc.want) {
-				t.Errorf("stored build = %+v, want %+v", gotStored, *tc.want)
-			}
-			if err == nil && (got.ID != "b1" || got.Title != tc.want.Title || got.Status != tc.want.Status) {
-				t.Errorf("returned build = %+v, want stored %+v", got, *tc.want)
+			gotStored := model.VanadisBuild{Title: stored.Title, Objective: stored.Objective, SharedContext: stored.SharedContext, Status: stored.Status}
+			assert.Equal(t, *tc.want, gotStored, "stored build")
+			if err == nil {
+				assert.Equal(t, "b1", got.ID, "returned build ID")
+				assert.Equal(t, tc.want.Title, got.Title, "returned build Title")
+				assert.Equal(t, tc.want.Status, got.Status, "returned build Status")
 			}
 		})
 	}
@@ -261,9 +247,7 @@ func TestValidateUpdateChunkInput_Validation(t *testing.T) {
 				wantIs = ErrInvalidBuildInput
 			}
 			assertMutateErr(t, err, wantIs, tc.wantErr)
-			if got != tc.want {
-				t.Errorf("effort = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "effort")
 		})
 	}
 }
@@ -311,8 +295,8 @@ func TestApplyChunkUpdates_Validation(t *testing.T) {
 				wantIs = ErrInvalidBuildInput
 			}
 			assertMutateErr(t, err, wantIs, tc.wantErr)
-			if tc.wantErr == "" && !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("applyChunkUpdates chunk = %#v, want %#v", got, tc.want)
+			if tc.wantErr == "" {
+				assert.Equal(t, tc.want, got, "applyChunkUpdates chunk")
 			}
 		})
 	}
@@ -490,28 +474,14 @@ func TestPostgresVanadisStore_RemoveChunk(t *testing.T) {
 
 func assertSteerChunkSuccess(t *testing.T, pool *pgxpool.Pool, res *SteerChunkResult, buildID, wantStatus, wantInstructions string) {
 	t.Helper()
-	if res == nil {
-		t.Fatal("res is nil")
-	}
-	if !res.Accepted {
-		t.Errorf("res.Accepted = false, want true")
-	}
-	if res.BuildID != buildID {
-		t.Errorf("res.BuildID = %q, want %q", res.BuildID, buildID)
-	}
-	if res.ChunkStatus != wantStatus {
-		t.Errorf("res.ChunkStatus = %q, want %q", res.ChunkStatus, wantStatus)
-	}
-	if res.Instructions != wantInstructions {
-		t.Errorf("res.Instructions = %q, want %q", res.Instructions, wantInstructions)
-	}
+	require.NotNil(t, res, "res is nil")
+	assert.True(t, res.Accepted, "res.Accepted")
+	assert.Equal(t, buildID, res.BuildID, "res.BuildID")
+	assert.Equal(t, wantStatus, res.ChunkStatus, "res.ChunkStatus")
+	assert.Equal(t, wantInstructions, res.Instructions, "res.Instructions")
 	var storedInstructions string
-	if err := pool.QueryRow(context.Background(), "SELECT instructions FROM vanadis_chunks WHERE id = $1", res.ChunkID).Scan(&storedInstructions); err != nil {
-		t.Fatalf("scan stored instructions: %v", err)
-	}
-	if storedInstructions != wantInstructions {
-		t.Errorf("storedInstructions = %q, want %q", storedInstructions, wantInstructions)
-	}
+	require.NoError(t, pool.QueryRow(context.Background(), "SELECT instructions FROM vanadis_chunks WHERE id = $1", res.ChunkID).Scan(&storedInstructions), "scan stored instructions")
+	assert.Equal(t, wantInstructions, storedInstructions, "storedInstructions")
 }
 
 func TestPostgresVanadisStore_SteerChunk_ValidationErrors(t *testing.T) {
@@ -709,17 +679,11 @@ func TestCreateGetBuild_CardFields(t *testing.T) {
 			DependsOn:    []string{},
 		},
 	}
-	if err := st.CreateBuild(context.Background(), build, chunks); err != nil {
-		t.Fatalf("CreateBuild: %v", err)
-	}
+	require.NoError(t, st.CreateBuild(context.Background(), build, chunks), "CreateBuild")
 	gotB, gotC, err := st.GetBuild(context.Background(), "b-card-1")
-	if err != nil {
-		t.Fatalf("GetBuild: %v", err)
-	}
-	if gotB.CardKey != "build:b-card-1" {
-		t.Errorf("GetBuild CardKey = %q, want %q", gotB.CardKey, "build:b-card-1")
-	}
-	if len(gotC) != 1 || gotC[0].ID != "c-card-1" {
-		t.Errorf("GetBuild chunks = %+v, want c-card-1", gotC)
+	require.NoError(t, err, "GetBuild")
+	assert.Equal(t, "build:b-card-1", gotB.CardKey, "GetBuild CardKey")
+	if assert.Len(t, gotC, 1, "GetBuild chunks") {
+		assert.Equal(t, "c-card-1", gotC[0].ID, "GetBuild chunks")
 	}
 }

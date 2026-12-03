@@ -335,7 +335,7 @@ func (s *PRObjectService) scheduleReconcileRetry(ctx restate.ObjectContext, st *
 	_, _ = restate.Run(ctx, func(rc restate.RunContext) (restate.Void, error) {
 		effectsTotal.WithLabelValues(prwire.EffectFluxReconcile, result).Inc()
 		slog.WarnContext(rc, msg, "pr", prwire.PRObjectKey(st.Repo, st.PRNumber), metricLabelKind, prwire.EffectFluxReconcile,
-			"effect_key", run.key.String(), "attempt", run.attempt, "error", kerr.Error())
+			"effect_key", run.key.String(), "attempt", run.attempt, "error", kerr)
 		return restate.Void{}, nil
 	}, restate.WithName(result+"-"+prwire.EffectFluxReconcile))
 	if result == effectResultDropped {

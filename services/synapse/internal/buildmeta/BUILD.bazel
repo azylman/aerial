@@ -9,6 +9,7 @@ go_library(
     deps = [
         "//pkg/prwire",
         "//services/synapse/internal/model",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -22,5 +23,6 @@ go_test(
     deps = [
         "//pkg/prwire",
         "//services/synapse/internal/model",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

@@ -29,6 +29,7 @@ go_library(
         "@com_github_prometheus_client_golang//prometheus/promhttp:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//server:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
         "@in_gopkg_yaml_v3//:go_default_library",
     ],
 )

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/synapse/internal/model"
 )
@@ -44,13 +46,9 @@ func TestChannelWatermarks(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if before := GetChannelWatermarkForAgent(tc.agent, tc.channelID); before != tc.wantBefore {
-				t.Errorf("GetChannelWatermarkForAgent(%q, %q) before = %q, want %q", tc.agent, tc.channelID, before, tc.wantBefore)
-			}
+			assert.Equal(t, tc.wantBefore, GetChannelWatermarkForAgent(tc.agent, tc.channelID), "GetChannelWatermarkForAgent(%q, %q) before", tc.agent, tc.channelID)
 			AdvanceChannelWatermarkForAgent(tc.agent, tc.channelID, tc.advanceID)
-			if after := GetChannelWatermarkForAgent(tc.agent, tc.channelID); after != tc.wantAfter {
-				t.Errorf("GetChannelWatermarkForAgent(%q, %q) after = %q, want %q", tc.agent, tc.channelID, after, tc.wantAfter)
-			}
+			assert.Equal(t, tc.wantAfter, GetChannelWatermarkForAgent(tc.agent, tc.channelID), "GetChannelWatermarkForAgent(%q, %q) after", tc.agent, tc.channelID)
 		})
 	}
 }
@@ -112,9 +110,7 @@ func runDiscordCatchUpSweepGuardCase(ctx context.Context, t *testing.T, tc sweep
 	if !tc.nilSession {
 		var err error
 		session, err = discordgo.New("Bot dummy-token")
-		if err != nil {
-			t.Fatalf("discordgo.New() err = %v", err)
-		}
+		require.NoError(t, err, "discordgo.New()")
 		transport = &mockDiscordTransport{}
 		session.Client = &http.Client{Transport: transport}
 		if tc.channelID != "" {
@@ -144,12 +140,10 @@ func runDiscordCatchUpSweepGuardCase(ctx context.Context, t *testing.T, tc sweep
 
 	RunCatchUpSweepForAgent(targetCtx, session, targetServer, tc.now, "")
 
-	if transport != nil && len(transport.messageCalls) != 0 {
-		t.Errorf("fetch calls = %d, want 0", len(transport.messageCalls))
+	if transport != nil {
+		assert.Empty(t, transport.messageCalls, "fetch calls")
 	}
-	if len(srv.processedIngress) != 0 {
-		t.Errorf("processedIngress = %d, want 0", len(srv.processedIngress))
-	}
+	assert.Empty(t, srv.processedIngress, "processedIngress")
 }
 
 func TestRunDiscordCatchUpSweep_GuardsAndFastPath(t *testing.T) {
@@ -198,9 +192,7 @@ func runDiscordCatchUpSweepDiscoveryCase(ctx context.Context, t *testing.T, tc s
 	srv := &testIngressServer{}
 
 	session, err := discordgo.New("Bot dummy-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() err = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New()")
 	gID := tc.guildID
 	if gID == "" {
 		gID = "default-guild"
@@ -240,12 +232,8 @@ func runDiscordCatchUpSweepDiscoveryCase(ctx context.Context, t *testing.T, tc s
 
 	RunCatchUpSweepForAgent(ctx, session, srv, sweepNow, "")
 
-	if len(transport.messageCalls) != 0 {
-		t.Errorf("fetch calls = %d, want 0", len(transport.messageCalls))
-	}
-	if len(srv.processedIngress) != 0 {
-		t.Errorf("processedIngress = %d, want 0", len(srv.processedIngress))
-	}
+	assert.Empty(t, transport.messageCalls, "fetch calls")
+	assert.Empty(t, srv.processedIngress, "processedIngress")
 }
 
 func TestRunDiscordCatchUpSweep_GuildAndThreadDiscovery(t *testing.T) {
@@ -299,25 +287,19 @@ func assertCatchUpSweepTransport(t *testing.T, tc sweepEnqueueCase, transport *m
 	if transport == nil {
 		return
 	}
-	if len(transport.messageCalls) != tc.wantFetchCalls {
-		t.Errorf("fetch calls = %d, want %d", len(transport.messageCalls), tc.wantFetchCalls)
-	}
+	assert.Len(t, transport.messageCalls, tc.wantFetchCalls, "fetch calls")
 	if tc.wantAfterQuery != "" && len(transport.afterQueries) > 0 {
-		if transport.afterQueries[0] != tc.wantAfterQuery {
-			t.Errorf("after query = %q, want %q", transport.afterQueries[0], tc.wantAfterQuery)
-		}
+		assert.Equal(t, tc.wantAfterQuery, transport.afterQueries[0], "after query")
 	}
 }
 
 func assertCatchUpSweepBus(t *testing.T, tc sweepEnqueueCase, bus *testEventBus) {
 	t.Helper()
-	if len(bus.insertedJobs) != len(tc.wantEnqueuedIDs) {
-		t.Errorf("insertedJobs = %d, want %d", len(bus.insertedJobs), len(tc.wantEnqueuedIDs))
-	}
+	assert.Len(t, bus.insertedJobs, len(tc.wantEnqueuedIDs), "insertedJobs")
 	for idx, wantID := range tc.wantEnqueuedIDs {
 		if idx < len(bus.insertedJobs) {
-			if args, ok := bus.insertedJobs[idx].(model.DiscordIngressArgs); ok && args.MessageID != wantID {
-				t.Errorf("job[%d] MessageID = %q, want %q", idx, args.MessageID, wantID)
+			if args, ok := bus.insertedJobs[idx].(model.DiscordIngressArgs); ok {
+				assert.Equal(t, wantID, args.MessageID, "job[%d] MessageID", idx)
 			}
 		}
 	}
@@ -329,20 +311,18 @@ func assertCatchUpSweepServer(t *testing.T, tc sweepEnqueueCase, srv *testIngres
 		return
 	}
 	calls := srv.processedIngress
-	if len(calls) != len(tc.wantEnqueuedIDs) {
-		t.Errorf("processedIngress = %d, want %d", len(calls), len(tc.wantEnqueuedIDs))
-	}
+	assert.Len(t, calls, len(tc.wantEnqueuedIDs), "processedIngress")
 	for idx, wantID := range tc.wantEnqueuedIDs {
-		if idx < len(calls) && calls[idx].Message != nil && calls[idx].Message.ID != wantID {
-			t.Errorf("call[%d] MessageID = %q, want %q", idx, calls[idx].Message.ID, wantID)
+		if idx < len(calls) && calls[idx].Message != nil {
+			assert.Equal(t, wantID, calls[idx].Message.ID, "call[%d] MessageID", idx)
 		}
 	}
 	if len(calls) > 1 && tc.guildID != "" {
-		if calls[1].Message != nil && calls[1].Message.GuildID != tc.guildID {
-			t.Errorf("call[1] GuildID = %q, want %q", calls[1].Message.GuildID, tc.guildID)
+		if calls[1].Message != nil {
+			assert.Equal(t, tc.guildID, calls[1].Message.GuildID, "call[1] GuildID")
 		}
-		if calls[1].Message != nil && calls[1].Message.ReferencedMessage != nil && calls[1].Message.ReferencedMessage.GuildID != tc.guildID {
-			t.Errorf("call[1] RefMessage GuildID = %q, want %q", calls[1].Message.ReferencedMessage.GuildID, tc.guildID)
+		if calls[1].Message != nil && calls[1].Message.ReferencedMessage != nil {
+			assert.Equal(t, tc.guildID, calls[1].Message.ReferencedMessage.GuildID, "call[1] RefMessage GuildID")
 		}
 	}
 }
@@ -359,9 +339,7 @@ func runDiscordCatchUpSweepEnqueueCase(ctx context.Context, t *testing.T, tc swe
 	}
 
 	session, err := discordgo.New("Bot dummy-token")
-	if err != nil {
-		t.Fatalf("discordgo.New() err = %v", err)
-	}
+	require.NoError(t, err, "discordgo.New()")
 	gID := tc.guildID
 	if gID == "" {
 		gID = "default-guild"
@@ -400,18 +378,12 @@ func runDiscordCatchUpSweepEnqueueCase(ctx context.Context, t *testing.T, tc swe
 	}
 
 	for idx, call := range srv.processedIngress {
-		if call.Agent != tc.agent {
-			t.Errorf("call[%d] Agent = %q, want %q", idx, call.Agent, tc.agent)
-		}
+		assert.Equal(t, tc.agent, call.Agent, "call[%d] Agent", idx)
 	}
 
 	if tc.channelID != "" && tc.wantWatermark != "" {
-		if wm := GetChannelWatermarkForAgent(tc.agent, tc.channelID); wm != tc.wantWatermark {
-			t.Errorf("channel watermark = %q, want %q", wm, tc.wantWatermark)
-		}
-		if wm := GetChannelWatermarkForAgent("unrelated-agent", tc.channelID); wm != "" {
-			t.Errorf("unrelated agent watermark = %q, want empty", wm)
-		}
+		assert.Equal(t, tc.wantWatermark, GetChannelWatermarkForAgent(tc.agent, tc.channelID), "channel watermark")
+		assert.Empty(t, GetChannelWatermarkForAgent("unrelated-agent", tc.channelID), "unrelated agent watermark")
 	}
 }
 
@@ -601,8 +573,9 @@ func TestEnqueueDiscordMessageGuards(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			EnqueueDiscordMessageForAgent(context.Background(), tc.srv, nil, tc.msg, tc.botUserID, "")
-			if tc.srv != nil && (len(tc.srv.processedIngress) != 0 || len(tc.srv.publishedJobs) != 0) {
-				t.Errorf("processed = %d, published = %d, want none", len(tc.srv.processedIngress), len(tc.srv.publishedJobs))
+			if tc.srv != nil {
+				assert.Empty(t, tc.srv.processedIngress, "processed")
+				assert.Empty(t, tc.srv.publishedJobs, "published")
 			}
 		})
 	}
@@ -666,12 +639,8 @@ func TestFetchActiveGuildThreads(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got, err := FetchActiveGuildThreads(tc.dg, tc.guildID)
-			if gotErr := errString(err); gotErr != tc.wantErr {
-				t.Fatalf("FetchActiveGuildThreads() err = %q, want %q", gotErr, tc.wantErr)
-			}
-			if ids := channelIDs(got); !slices.Equal(ids, tc.want) {
-				t.Errorf("FetchActiveGuildThreads() = %v, want %v", ids, tc.want)
-			}
+			require.Equal(t, tc.wantErr, errString(err), "FetchActiveGuildThreads()")
+			assert.True(t, slices.Equal(channelIDs(got), tc.want), "FetchActiveGuildThreads()")
 		})
 	}
 }
@@ -705,9 +674,7 @@ func TestResolveCatchUpGuilds(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := guildIDs(resolveCatchUpGuilds(tc.dg)); !slices.Equal(got, tc.want) {
-				t.Errorf("resolveCatchUpGuilds() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(guildIDs(resolveCatchUpGuilds(tc.dg)), tc.want), "resolveCatchUpGuilds()")
 		})
 	}
 }
@@ -744,9 +711,7 @@ func TestCollectCandidateChannels(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := channelIDs(collectCandidateChannels(tc.dg, tc.guild)); !slices.Equal(got, tc.want) {
-				t.Errorf("collectCandidateChannels() = %v, want %v", got, tc.want)
-			}
+			assert.True(t, slices.Equal(channelIDs(collectCandidateChannels(tc.dg, tc.guild)), tc.want), "collectCandidateChannels()")
 		})
 	}
 }
@@ -773,9 +738,7 @@ func TestIsCatchUpMessageEligible(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isCatchUpMessageEligible(tc.msg, "bot", sweepMinSnow, sweepNow); got != tc.want {
-				t.Errorf("isCatchUpMessageEligible() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, isCatchUpMessageEligible(tc.msg, "bot", sweepMinSnow, sweepNow), "isCatchUpMessageEligible()")
 		})
 	}
 }
@@ -838,29 +801,21 @@ func TestCatchUpChannelMessages(t *testing.T) {
 			t.Parallel()
 			CatchUpChannelMessagesForAgent(tc.ctx, newCatchupSession(tc.tr), tc.srv, tc.ch, tc.guildID, "bot", sweepMinSnow, sweepNow, "catchup-agent")
 
-			if got := len(tc.tr.messageCalls); got != tc.wantFetches {
-				t.Errorf("fetches = %d, want %d", got, tc.wantFetches)
-			}
+			assert.Len(t, tc.tr.messageCalls, tc.wantFetches, "fetches")
 			if tc.srv == nil {
 				return
 			}
 			var gotIDs []string
 			for _, call := range tc.srv.processedIngress {
 				gotIDs = append(gotIDs, call.MessageID)
-				if call.Message.GuildID != tc.wantGuild {
-					t.Errorf("message %s GuildID = %q, want %q", call.MessageID, call.Message.GuildID, tc.wantGuild)
-				}
-				if ref := call.Message.ReferencedMessage; ref != nil && ref.GuildID != tc.wantGuild {
-					t.Errorf("message %s referenced GuildID = %q, want %q", call.MessageID, ref.GuildID, tc.wantGuild)
+				assert.Equal(t, tc.wantGuild, call.Message.GuildID, "message %s GuildID", call.MessageID)
+				if ref := call.Message.ReferencedMessage; ref != nil {
+					assert.Equal(t, tc.wantGuild, ref.GuildID, "message %s referenced GuildID", call.MessageID)
 				}
 			}
-			if !slices.Equal(gotIDs, tc.wantEnqueued) {
-				t.Errorf("enqueued = %v, want %v", gotIDs, tc.wantEnqueued)
-			}
+			assert.True(t, slices.Equal(gotIDs, tc.wantEnqueued), "enqueued")
 			if tc.ch != nil && tc.ch.ID != "" {
-				if got := GetChannelWatermarkForAgent("catchup-agent", tc.ch.ID); got != tc.wantWatermark {
-					t.Errorf("watermark = %q, want %q", got, tc.wantWatermark)
-				}
+				assert.Equal(t, tc.wantWatermark, GetChannelWatermarkForAgent("catchup-agent", tc.ch.ID), "watermark")
 			}
 		})
 	}

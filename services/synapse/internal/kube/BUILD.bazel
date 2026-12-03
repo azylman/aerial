@@ -11,6 +11,7 @@ go_library(
         "//pkg/k8sclient",
         "//pkg/tracing",
         "//services/synapse/internal/model",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 
@@ -21,5 +22,7 @@ go_test(
     deps = [
         "//pkg/k8sauth",
         "//services/synapse/internal/model",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

@@ -888,9 +888,7 @@ func TestPRState_Untracked(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.st.Untracked(); got != tc.want {
-				t.Fatalf("Untracked() = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, tc.st.Untracked(), "Untracked()")
 		})
 	}
 }

@@ -3,9 +3,10 @@ package prstate
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -63,11 +64,11 @@ var errNilDependency = errors.New("prstate: required dependency is nil")
 func NewConflictHandlers(store PRStateStore, conflicts ConflictChecker, reschedule ConflictRescheduler) (*ConflictHandlers, error) {
 	switch {
 	case store == nil:
-		return nil, fmt.Errorf("%w: conflict handlers PR store", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: conflict handlers PR store", errNilDependency)
 	case conflicts == nil:
-		return nil, fmt.Errorf("%w: conflict handlers conflict checker", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: conflict handlers conflict checker", errNilDependency)
 	case reschedule == nil:
-		return nil, fmt.Errorf("%w: conflict handlers rescheduler", errNilDependency)
+		return nil, oops.In(errDomain).Errorf("%w: conflict handlers rescheduler", errNilDependency)
 	}
 	return &ConflictHandlers{store: store, conflicts: conflicts, reschedule: reschedule}, nil
 }
@@ -91,11 +92,11 @@ type ConflictOutcome struct {
 // exactly once per attempt.
 func (h *ConflictHandlers) HandleConflictCheck(ctx context.Context, prKey string, ev PREvent) (ConflictOutcome, error) {
 	if h == nil || h.store == nil {
-		return ConflictOutcome{}, fmt.Errorf("conflict handlers not configured")
+		return ConflictOutcome{}, oops.In(errDomain).Errorf("conflict handlers not configured")
 	}
 	pr, ok := h.store.LoadPR(prKey)
 	if !ok || pr == nil {
-		return ConflictOutcome{}, fmt.Errorf("unknown pr key %q", strings.TrimSpace(prKey))
+		return ConflictOutcome{}, oops.In(errDomain).With("pr", strings.TrimSpace(prKey)).Errorf("unknown pr key %q", strings.TrimSpace(prKey))
 	}
 	switch pr.ApplyEvent(ev) {
 	case DispositionDropStale, DispositionRecoverStale:
@@ -121,7 +122,7 @@ func (h *ConflictHandlers) HandleConflictCheck(ctx context.Context, prKey string
 			delay = gerr.RetryAfter
 		}
 		if schedErr := h.reschedule.ScheduleConflictRecheck(ctx, delay, ev); schedErr != nil {
-			return ConflictOutcome{Disposition: DispositionApply}, fmt.Errorf("conflict check and recheck schedule failed: %w", errors.Join(err, schedErr))
+			return ConflictOutcome{Disposition: DispositionApply}, oops.In(errDomain).Wrapf(errors.Join(err, schedErr), "conflict check and recheck schedule failed")
 		}
 		return ConflictOutcome{Disposition: DispositionApply, RecheckScheduled: true}, err
 	}

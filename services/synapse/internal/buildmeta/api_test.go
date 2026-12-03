@@ -8,10 +8,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -232,11 +233,16 @@ func TestResolveStructuredWorkflowImages(t *testing.T) {
 			c := newMetadataConsumer(server, &testPRRegistry{recordErr: tc.dbErr}, tc.noGitHub, tc.noReg)
 
 			got, err := c.ResolveWorkflowRunImages(context.Background(), tc.repo, tc.event, 42)
-			if tc.wantErr != nil && !errors.Is(err, tc.wantErr) || tc.wantErr == nil && (err != nil) != tc.wantFail {
-				t.Fatalf("err=%v want %v/fail=%v", err, tc.wantErr, tc.wantFail)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+			} else {
+				require.Equal(t, tc.wantFail, err != nil, "err")
 			}
-			if err == nil && (len(got) != len(tc.want) || (len(got) > 0 && !reflect.DeepEqual(got, tc.want))) {
-				t.Fatalf("images=%v want %v", got, tc.want)
+			if err == nil {
+				require.Len(t, got, len(tc.want), "images")
+				if len(got) > 0 {
+					require.Equal(t, tc.want, got, "images")
+				}
 			}
 		})
 	}
@@ -294,16 +300,13 @@ func TestRefreshPRBuildMetadata(t *testing.T) {
 			c := newMetadataConsumer(server, reg, tc.noGitHub, false)
 
 			updated, err := c.RefreshPRBuildMetadata(context.Background(), tRepo, 42, tHead)
-			if (err != nil) != tc.wantErr || updated != tc.wantUpdated {
-				t.Fatalf("updated=%v err=%v, want %v/%v", updated, err, tc.wantUpdated, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "err")
+			require.Equal(t, tc.wantUpdated, updated, "updated")
 			kind := ""
 			if len(reg.recorded) > 0 {
 				kind = reg.recorded[len(reg.recorded)-1].Kind
 			}
-			if kind != tc.wantKind {
-				t.Fatalf("recorded kind=%q want %q", kind, tc.wantKind)
-			}
+			require.Equal(t, tc.wantKind, kind, "recorded kind")
 		})
 	}
 }
@@ -330,14 +333,13 @@ func TestSupersedeStaleBuildAttempt(t *testing.T) {
 			reg := &testPRRegistry{metadata: stored, hasMeta: tc.hasMeta}
 			c := NewConsumer(nil, reg)
 			c.SupersedeStaleBuildAttempt(context.Background(), tRepo, 42, tc.event)
-			if (len(reg.recorded) > 0) != tc.wantWrite {
-				t.Fatalf("writes=%v", reg.recorded)
-			}
+			require.Equal(t, tc.wantWrite, (len(reg.recorded) > 0), "writes")
 			if tc.wantWrite {
 				got := reg.recorded[0]
-				if got.Kind != prwire.BuildMetadataManifest || got.RunAttempt != 2 || len(got.Results) != 0 || !reflect.DeepEqual(got.Selected, stored.Selected) {
-					t.Fatalf("demoted snapshot=%+v", got)
-				}
+				require.Equal(t, prwire.BuildMetadataManifest, got.Kind, "demoted snapshot")
+				require.EqualValues(t, 2, got.RunAttempt, "demoted snapshot")
+				require.Empty(t, got.Results, "demoted snapshot")
+				require.Equal(t, stored.Selected, got.Selected, "demoted snapshot")
 			}
 		})
 	}
@@ -362,9 +364,7 @@ func TestValidateMetadataExecution(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := NewConsumer(nil, nil).ValidateMetadataExecution(context.Background(), tRepo, tc.run, tc.execution)
-			if got := errString(err); got != tc.wantErr {
-				t.Fatalf("ValidateMetadataExecution() error = %q, want %q", got, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errString(err), "ValidateMetadataExecution()")
 		})
 	}
 }
@@ -388,9 +388,8 @@ func TestResolveRunMetadata(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(metadataAPI{}.serve))
 			defer server.Close()
 			_, source, err := newMetadataConsumer(server, nil, tc.noGitHub, true).ResolveRunMetadata(context.Background(), tRepo, tc.run)
-			if got := errString(err); got != tc.wantErr || source != tc.wantSource {
-				t.Fatalf("ResolveRunMetadata() = (%v, %q), want (%v, %q)", source, got, tc.wantSource, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, errString(err), "ResolveRunMetadata() error")
+			require.Equal(t, tc.wantSource, source, "ResolveRunMetadata() source")
 		})
 	}
 }

@@ -14,6 +14,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -21,6 +22,8 @@ import (
 	"github.com/azylman/aerial/pkg/tracing"
 	"github.com/azylman/aerial/services/vanadis-nats/internal/config"
 )
+
+const errDomain = "vanadis-nats.bridge"
 
 // NATSBridge bridges incoming NATS JetStream events to Restate ingress.
 type NATSBridge struct {
@@ -48,19 +51,19 @@ func NewNATSBridge(cfg config.Config, bus pubsub.Bus, httpClient *http.Client) *
 // StartConsumers verifies JetStream streams and binds durable queue consumers for dispatch and PR events.
 func (b *NATSBridge) StartConsumers(ctx context.Context) error {
 	if b.bus == nil {
-		return errors.New("pubsub bus is nil")
+		return oops.In(errDomain).New("pubsub bus is nil")
 	}
 	if err := pubsub.EnsureCoreStreams(ctx, b.bus); err != nil {
-		return fmt.Errorf("ensure core streams: %w", err)
+		return oops.In(errDomain).Wrapf(err, "ensure core streams")
 	}
 
 	if _, err := b.bus.ConsumeQueue(ctx, "aerial.dispatch.*", "vanadis-dispatch", b.HandleDispatchOutcomeEvent); err != nil {
-		return fmt.Errorf("subscribe vanadis-dispatch queue: %w", err)
+		return oops.In(errDomain).Wrapf(err, "subscribe vanadis-dispatch queue")
 	}
 	log.Println("[vanadis-nats] Subscribed vanadis-dispatch queue consumer to aerial.dispatch.*")
 
 	if _, err := b.bus.ConsumeQueue(ctx, "aerial.pr.>", "vanadis-pr-events", b.HandlePRLifecycleEvent); err != nil {
-		return fmt.Errorf("subscribe vanadis-pr-events queue: %w", err)
+		return oops.In(errDomain).Wrapf(err, "subscribe vanadis-pr-events queue")
 	}
 	log.Println("[vanadis-nats] Subscribed vanadis-pr-events queue consumer to aerial.pr.>")
 
@@ -120,13 +123,13 @@ func sendRestateIngress[T any](ctx context.Context, b *NATSBridge, handler, idem
 		if termErr := msg.Term(); termErr != nil {
 			slog.ErrorContext(ctx, "[vanadis-nats] error terming message on request creation failure", "error", termErr)
 		}
-		return fmt.Errorf("create request to %s: %w", targetURL, err)
+		return oops.In(errDomain).Wrapf(err, "create request to %s", targetURL)
 	}
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		code := int(ie.Code())
 		if code < 200 || isRetryableIngressStatus(code) {
 			settleFailedDelivery(ctx, msg)
-			return fmt.Errorf("restate ingress error (status %d)", code)
+			return oops.In(errDomain).Errorf("restate ingress error (status %d)", code)
 		}
 		if restate.IsTerminalError(err) || (code >= 400 && code < 500) {
 			if termErr := msg.Term(); termErr != nil {
@@ -136,7 +139,7 @@ func sendRestateIngress[T any](ctx context.Context, b *NATSBridge, handler, idem
 		}
 	}
 	settleFailedDelivery(ctx, msg)
-	return fmt.Errorf("post to restate ingress %s: %w", targetURL, err)
+	return oops.In(errDomain).Wrapf(err, "post to restate ingress %s", targetURL)
 }
 
 // HandlePRLifecycleEvent processes an incoming PRLifecycleEvent on aerial.pr.>.

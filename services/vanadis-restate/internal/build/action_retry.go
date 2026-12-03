@@ -2,11 +2,10 @@ package build
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
@@ -20,7 +19,7 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 	}
 	rt := b.getRuntime(ctx)
 	if !retryActionRequestMatches(req, rt.Key()) {
-		return store.RetryActionChunkResult{}, ToTerminalErr(fmt.Errorf("%w: build key, chunk, expected dispatch and reason are required", store.ErrInvalidBuildInput))
+		return store.RetryActionChunkResult{}, ToTerminalErr(oops.In(errDomain).Errorf("%w: build key, chunk, expected dispatch and reason are required", store.ErrInvalidBuildInput))
 	}
 	reset, err := rt.RunReconcileStep("retry-action-reset", func(runCtx context.Context) (reconcileStepOutput, error) {
 		result, err := b.store.RetryActionChunk(runCtx, req)
@@ -28,7 +27,7 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 			return reconcileStepOutput{}, ToTerminalErr(err)
 		}
 		if result == nil || !result.Accepted || result.BuildID != req.BuildID || result.ChunkID != req.ChunkID || result.DispatchID == "" {
-			return reconcileStepOutput{}, errors.New("invalid retry reset acknowledgement")
+			return reconcileStepOutput{}, oops.In(errDomain).New("invalid retry reset acknowledgement")
 		}
 		return reconcileStepOutput{RetryResult: result}, nil
 	})
@@ -36,7 +35,7 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 		return store.RetryActionChunkResult{}, err
 	}
 	if reset.RetryResult == nil {
-		return store.RetryActionChunkResult{}, errors.New("retry journal missing accepted generation")
+		return store.RetryActionChunkResult{}, oops.In(errDomain).New("retry journal missing accepted generation")
 	}
 	// The reopened build may notify its next terminal outcome independently of
 	// the failed generation. Preserve every sibling launch acknowledgement.
@@ -50,7 +49,7 @@ func (b *BuildObject) RetryActionChunk(ctx restate.ObjectContext, req store.Retr
 	}
 	if _, err := b.executeObjectTransition(retryReconcileRuntime{rt}, "retry-action-reconcile", nil); err != nil {
 		// Reset is committed; durable recovery owns the accepted generation.
-		return store.RetryActionChunkResult{}, errors.New("retry reconciliation pending: " + err.Error())
+		return store.RetryActionChunkResult{}, oops.In(errDomain).New("retry reconciliation pending: " + err.Error())
 	}
 	return *reset.RetryResult, nil
 }
@@ -62,7 +61,7 @@ func (r retryReconcileRuntime) RunReconcileStep(name string, fn func(context.Con
 	return r.objectRuntime.RunReconcileStep(name, func(ctx context.Context) (reconcileStepOutput, error) {
 		out, err := fn(ctx)
 		if err != nil {
-			return out, errors.New("retry continuation pending: " + err.Error())
+			return out, oops.In(errDomain).New("retry continuation pending: " + err.Error())
 		}
 		return out, nil
 	})

@@ -4,9 +4,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/synapse/internal/model"
@@ -237,9 +238,8 @@ func TestCurrentMetadataSnapshot(t *testing.T) {
 			if err == nil {
 				got, found, err = CurrentMetadataSnapshot(records, tc.run.RunAttempt)
 			}
-			if (err != nil) != tc.wantErr || found != tc.wantFound {
-				t.Fatalf("found=%v err=%v, want found=%v err=%v", found, err, tc.wantFound, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "err")
+			require.Equal(t, tc.wantFound, found, "found")
 			if !found {
 				return
 			}
@@ -247,8 +247,12 @@ func TestCurrentMetadataSnapshot(t *testing.T) {
 			for _, r := range got.Results {
 				states[r.Service] = r.State
 			}
-			if got.Kind != tc.wantKind || got.RunAttempt != tc.run.RunAttempt || (tc.wantResults != nil && !reflect.DeepEqual(states, tc.wantResults)) || (tc.wantResults == nil && len(got.Results) > 0) {
-				t.Fatalf("snapshot kind=%s attempt=%d results=%v, want %s/%d/%v", got.Kind, got.RunAttempt, states, tc.wantKind, tc.run.RunAttempt, tc.wantResults)
+			require.Equal(t, tc.wantKind, got.Kind, "snapshot kind")
+			require.Equal(t, tc.run.RunAttempt, got.RunAttempt, "snapshot attempt")
+			if tc.wantResults != nil {
+				require.Equal(t, tc.wantResults, states, "snapshot results")
+			} else {
+				require.Empty(t, got.Results, "snapshot results")
 			}
 		})
 	}
@@ -276,9 +280,7 @@ func TestMetadataPublishable(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := MetadataPublishable(tc.snapshot, tc.run); got != tc.want {
-				t.Fatalf("publishable=%v want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, MetadataPublishable(tc.snapshot, tc.run), "publishable")
 		})
 	}
 }
@@ -289,16 +291,11 @@ func TestSingleJobFinalMetadataPublishable(t *testing.T) {
 	final1 := tFinalOf(m1, tImageResult("engine", model.ConclusionSuccess, true, 1), tImageResult("worker", model.ConclusionSuccess, true, 1))
 	run := tRun(1, "completed", model.ConclusionSuccess)
 	records, err := CollectMetadataRecords(checks(tCheck(m1), tCheck(final1)), tRepo, run)
-	if err != nil {
-		t.Fatalf("CollectMetadataRecords: %v", err)
-	}
+	require.NoError(t, err, "CollectMetadataRecords")
 	snapshot, found, err := CurrentMetadataSnapshot(records, run.RunAttempt)
-	if err != nil || !found {
-		t.Fatalf("CurrentMetadataSnapshot: found=%v err=%v", found, err)
-	}
-	if !MetadataPublishable(snapshot, run) {
-		t.Fatalf("expected single-job final snapshot to be publishable")
-	}
+	require.NoError(t, err, "CurrentMetadataSnapshot")
+	require.True(t, found, "CurrentMetadataSnapshot found")
+	require.True(t, MetadataPublishable(snapshot, run), "expected single-job final snapshot to be publishable")
 }
 
 func TestValidateMetadataRunIdentity(t *testing.T) {
@@ -333,9 +330,7 @@ func TestValidateMetadataRunIdentity(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := ValidateMetadataRunIdentity(tc.run, tRepo, tRunID); (err != nil) != tc.wantErr {
-				t.Fatalf("err=%v want error=%v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, (ValidateMetadataRunIdentity(tc.run, tRepo, tRunID) != nil))
 		})
 	}
 }
@@ -361,9 +356,9 @@ func TestParseMetadataExternalRun(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			repo, run, ok := ParseMetadataExternalRun(tc.id)
-			if repo != tc.wantRepo || run != tc.wantRun || ok != tc.wantOK {
-				t.Fatalf("got %q/%d/%v", repo, run, ok)
-			}
+			require.Equal(t, tc.wantRepo, repo)
+			require.Equal(t, tc.wantRun, run)
+			require.Equal(t, tc.wantOK, ok)
 		})
 	}
 }
@@ -388,9 +383,8 @@ func TestPRBuildRevision(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			pr, ok := PRBuildRevision(model.PRBuildLifecycle{Status: tc.status, HeadSHA: tc.head, MergeSHA: tc.merge}, tc.sha)
-			if pr != tc.wantPR || ok != tc.wantOK {
-				t.Fatalf("got pr=%v ok=%v", pr, ok)
-			}
+			require.Equal(t, tc.wantPR, pr)
+			require.Equal(t, tc.wantOK, ok)
 		})
 	}
 }
@@ -415,20 +409,15 @@ func TestReadinessFixtureContracts(t *testing.T) {
 			var resp model.GitHubCheckRunsResponse
 			readJSONFixture(t, "testdata/readiness/"+tc.fixture+".run.json", &run)
 			readJSONFixture(t, "testdata/readiness/"+tc.fixture+".checks.json", &resp)
-			if err := ValidateMetadataRunIdentity(run, tc.repo, run.ID); err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, ValidateMetadataRunIdentity(run, tc.repo, run.ID))
 			records, err := CollectMetadataRecords(resp.CheckRuns, tc.repo, run)
-			if err != nil {
-				t.Fatal(err)
-			}
+			require.NoError(t, err)
 			m, found, err := CurrentMetadataSnapshot(records, run.RunAttempt)
-			if err != nil || !found {
-				t.Fatalf("found=%v err=%v", found, err)
-			}
-			if len(m.Selected) != tc.wantSelected || MetadataPublishable(m, run) != tc.wantPublishable || m.ExecutionSHA != tc.wantExecutionSHA {
-				t.Fatalf("selected=%d publishable=%v execution=%s", len(m.Selected), MetadataPublishable(m, run), m.ExecutionSHA)
-			}
+			require.NoError(t, err)
+			require.True(t, found, "found")
+			require.Len(t, m.Selected, tc.wantSelected, "selected")
+			require.Equal(t, tc.wantPublishable, MetadataPublishable(m, run), "publishable")
+			require.Equal(t, tc.wantExecutionSHA, m.ExecutionSHA, "execution")
 		})
 	}
 }
@@ -439,10 +428,6 @@ func readJSONFixture(t *testing.T, path string, v any) {
 	if err != nil {
 		raw, err = os.ReadFile(filepath.Join("..", "..", path))
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = json.Unmarshal(raw, v); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, v))
 }

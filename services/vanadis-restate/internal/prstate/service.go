@@ -49,6 +49,9 @@ import (
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
+// errDomain is the oops domain for errors raised by the prstate package.
+const errDomain = "vanadis-restate.prstate"
+
 // Restate K/V state keys. One slot per object key; the object key itself
 // (repo#prNumber, repo) is the slot the ingress invocation addresses.
 const (

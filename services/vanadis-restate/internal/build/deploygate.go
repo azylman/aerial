@@ -2,10 +2,10 @@ package build
 
 import (
 	"context"
-	"errors"
 	"time"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/deploygate"
@@ -70,7 +70,7 @@ func (b *BuildObject) DeploymentDeadline(ctx restate.ObjectContext, req deployga
 func (b *BuildObject) expireDeploymentDeadline(rt objectRuntime, req deploygate.DeploymentDeadlineRequest) error {
 	dr, ok := rt.(deploygate.Runtime)
 	if !ok {
-		return errors.New("deployment runtime unavailable")
+		return oops.In(errDomain).New("deployment runtime unavailable")
 	}
 	return b.gate().ExpireDeadline(dr, req)
 }
@@ -82,7 +82,7 @@ func (b *BuildObject) recordDeploymentStart(rc restate.RunContext, buildID, chun
 func (b *BuildObject) armDeploymentStart(rt objectRuntime, buildID string, ev prwire.PRLifecycleEvent) error {
 	dr, ok := rt.(deploygate.Runtime)
 	if !ok {
-		return errors.New("deployment runtime unavailable")
+		return oops.In(errDomain).New("deployment runtime unavailable")
 	}
 	return b.gate().ArmDeploymentStart(dr, buildID, ev)
 }

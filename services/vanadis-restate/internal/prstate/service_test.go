@@ -299,22 +299,17 @@ func TestPRObjectService_DarkHandlers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.got != nil {
-				t.Fatalf("handler returned %v, want nil", tc.got)
-			}
-			if tc.rec.setCalled != tc.wantSet {
-				t.Fatalf("setCalled = %v, want %v", tc.rec.setCalled, tc.wantSet)
-			}
+			require.NoError(t, tc.got, "handler returned error")
+			require.Equal(t, tc.wantSet, tc.rec.setCalled, "setCalled")
 			if tc.wantSet {
 				require.NotNil(t, tc.rec.saved)
-				if tc.rec.saved.Repo != "azylman/aerial" || tc.rec.saved.PRNumber != 101 {
-					t.Fatalf("saved identity = (%q,%d), want (azylman/aerial,101)", tc.rec.saved.Repo, tc.rec.saved.PRNumber)
+				require.Equal(t, "azylman/aerial", tc.rec.saved.Repo, "saved identity repo")
+				require.Equal(t, 101, tc.rec.saved.PRNumber, "saved identity PR")
+				if tc.wantTerminal != TerminalNone {
+					require.Equal(t, tc.wantTerminal, tc.rec.saved.Terminal, "saved terminal")
 				}
-				if tc.wantTerminal != TerminalNone && tc.rec.saved.Terminal != tc.wantTerminal {
-					t.Fatalf("saved terminal = %v, want %v", tc.rec.saved.Terminal, tc.wantTerminal)
-				}
-				if tc.wantGen != 0 && tc.rec.saved.GateGeneration != tc.wantGen {
-					t.Fatalf("saved gate generation = %d, want %d", tc.rec.saved.GateGeneration, tc.wantGen)
+				if tc.wantGen != 0 {
+					require.Equal(t, tc.wantGen, tc.rec.saved.GateGeneration, "saved gate generation")
 				}
 			}
 		})
@@ -424,14 +419,10 @@ func TestPRObjectService_HandleCheckPassed(t *testing.T) {
 			mc, rec := newStateMock(t, tc.existing)
 			err := NewPRObjectService().HandleCheckPassed(restate.WithMockContext(mc), tc.ev)
 			require.NoError(t, err)
-			if rec.setCalled != tc.wantSet {
-				t.Fatalf("setCalled = %v, want %v", rec.setCalled, tc.wantSet)
-			}
+			require.Equal(t, tc.wantSet, rec.setCalled, "setCalled")
 			if tc.wantSet {
 				require.NotNil(t, rec.saved)
-				if rec.saved.FailedCISHA != tc.wantFailedCI {
-					t.Fatalf("FailedCISHA = %q, want %q", rec.saved.FailedCISHA, tc.wantFailedCI)
-				}
+				require.Equal(t, tc.wantFailedCI, rec.saved.FailedCISHA, "FailedCISHA")
 			}
 		})
 	}
@@ -633,15 +624,13 @@ func TestRepoObjectService_Handlers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if (tc.got != nil) != tc.wantErr {
-				t.Fatalf("handler err = %v, wantErr %v", tc.got, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, tc.got, "handler err")
+			} else {
+				require.NoError(t, tc.got, "handler err")
 			}
-			if restate.IsTerminalError(tc.got) != tc.wantTerminal {
-				t.Fatalf("terminal = %v, want %v (err %v)", restate.IsTerminalError(tc.got), tc.wantTerminal, tc.got)
-			}
-			if tc.rec.setCalled != tc.wantSet {
-				t.Fatalf("setCalled = %v, want %v", tc.rec.setCalled, tc.wantSet)
-			}
+			require.Equal(t, tc.wantTerminal, restate.IsTerminalError(tc.got), "terminal")
+			require.Equal(t, tc.wantSet, tc.rec.setCalled, "setCalled")
 			if tc.rec.sends != nil {
 				assertSends(t, tc.rec.sends.snapshot(), tc.wantSends)
 			}
@@ -671,13 +660,13 @@ func TestRepoObjectService_ResolvePRBySHA(t *testing.T) {
 			t.Parallel()
 			mc, rec := repoKV(t, seededRepo(t, tc.seed), tc.kvErr)
 			got, err := NewRepoObjectService().ResolvePRBySHA(restate.WithMockContext(mc), ResolveSHARequest{Repo: "azylman/aerial", SHA: tc.sha})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ResolvePRBySHA err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ResolvePRBySHA err")
+			} else {
+				require.NoError(t, err, "ResolvePRBySHA err")
 			}
 			assert.Equal(t, tc.want, got)
-			if rec.setCalled {
-				t.Fatal("shared resolve persisted state")
-			}
+			require.False(t, rec.setCalled, "shared resolve persisted state")
 		})
 	}
 }
