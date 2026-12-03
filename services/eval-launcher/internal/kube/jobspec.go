@@ -278,16 +278,30 @@ func buildRunnerCommand(req model.RunRequest, outDir string) ([]string, []string
 		evalArgs = append(evalArgs, "--auth-file", authFile.filePath)
 	}
 
+	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
+	const runnerShellHeader = `child=""; interrupted=0; ` +
+		`on_sig() { interrupted=1; if [ -n "$child" ]; then kill -"$1" "$child" 2>/dev/null || true; fi; }; ` +
+		`run_child() { [ "$interrupted" -eq 0 ] || return 143; "$@" & child="$!"; while :; do rc=0; wait "$child" || rc=$?; if [ "$rc" -ne 0 ] && kill -0 "$child" 2>/dev/null; then continue; fi; break; done; child=""; if [ "$interrupted" -ne 0 ] && [ "$rc" -eq 0 ]; then return 143; fi; return "$rc"; }; ` +
+		`trap 'on_sig TERM' TERM; trap 'on_sig INT' INT; ` +
+		`trap '/usr/local/bin/eval-runner --prune-binaries "$out_dir/workspace" || true' EXIT; `
+
 	if req.Grader == "" {
-		return []string{"/usr/local/bin/eval-runner"}, evalArgs
+		script := `out_dir="$1"; shift 1; ` + runnerShellHeader + `run_child /usr/local/bin/eval-runner "$@"`
+		args := make([]string, 0, len(evalArgs)+1)
+		args = append(args, outDir)
+		args = append(args, evalArgs...)
+		return shCommand(script), args
 	}
 
-	// All parameters are passed strictly via argv ($1, $2, "$@") with zero shell interpolation.
-	script := `out_dir="$1"; grader="$2"; shift 2; /usr/local/bin/eval-runner "$@"; "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
+	script := `out_dir="$1"; grader="$2"; shift 2; ` + runnerShellHeader + `run_child /usr/local/bin/eval-runner "$@"; run_child "/usr/local/bin/$grader" -workspace "$out_dir/workspace" -advertise-host 127.0.0.1 -out "$out_dir/grade.json"`
 	args := make([]string, 0, len(evalArgs)+2)
 	args = append(args, outDir, req.Grader)
 	args = append(args, evalArgs...)
-	return []string{"/bin/sh", "-eu", "-c", script, "--"}, args
+	return shCommand(script), args
+}
+
+func shCommand(script string) []string {
+	return []string{"/bin/sh", "-eu", "-c", script, "--"}
 }
 
 func buildRunnerEnv(cfg JobTemplateConfig, req model.RunRequest) []corev1.EnvVar {

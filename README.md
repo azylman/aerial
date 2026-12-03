@@ -42,7 +42,7 @@ Deploy Aerial on a single `k3s` node with no custom node labels or hardware affi
 
 ### Prerequisites
 
-- A fresh Linux host with `curl`, `bash`, and `sudo` (or root) access.
+- A fresh Linux host with `curl`, `bash`, and `sudo` (or root) access (recommended minimum: 8 vCPUs, 16 GiB RAM, 40 GB disk to avoid `Insufficient cpu` during initial operator/core rollout and rolling surges).
 - A GitHub account to host your private `aerial-config` repository.
 - A Discord account with permission to create applications and invite bots to a server.
 

@@ -15,8 +15,9 @@ import (
 )
 
 type runnerFuncs struct {
-	runTrial func(ctx context.Context, cfg sandbox.TrialConfig, deps sandbox.RunnerDeps) (sandbox.TrialResult, error)
-	runInner func(ctx context.Context, cfg sandbox.InnerConfig, deps sandbox.RunnerDeps) (sandbox.TrialResult, error)
+	runTrial      func(ctx context.Context, cfg sandbox.TrialConfig, deps sandbox.RunnerDeps) (sandbox.TrialResult, error)
+	runInner      func(ctx context.Context, cfg sandbox.InnerConfig, deps sandbox.RunnerDeps) (sandbox.TrialResult, error)
+	pruneBinaries func(dir string) (int, error)
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv func(string) string, fns runnerFuncs) int {
@@ -25,6 +26,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	}
 	if fns.runInner == nil {
 		fns.runInner = sandbox.RunInner
+	}
+	if fns.pruneBinaries == nil {
+		fns.pruneBinaries = sandbox.PruneELFBinaries
 	}
 	if getenv == nil {
 		getenv = os.Getenv
@@ -53,9 +57,24 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, getenv fu
 	inner := fs.Bool("inner", false, "Internal re-exec mode inside bubblewrap")
 	workspace := fs.String("workspace", "/workspace", "Workspace directory inside sandbox")
 	skillSHA := fs.String("skill-sha", "", "SHA-256 of treatment skill SKILL.md")
+	pruneBinaries := fs.String("prune-binaries", "", "Directory to strip compiled ELF binaries from and exit")
 
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+
+	if *pruneBinaries != "" {
+		removed, err := fns.pruneBinaries(*pruneBinaries)
+		if err != nil {
+			if _, wErr := fmt.Fprintf(stderr, "eval-runner prune-binaries failed: %v\n", err); wErr != nil {
+				log.Printf("eval-runner prune-binaries: write stderr: %v", wErr)
+			}
+			return 1
+		}
+		if _, wErr := fmt.Fprintf(stdout, "pruned %d ELF binaries from %s\n", removed, *pruneBinaries); wErr != nil {
+			return 1
+		}
+		return 0
 	}
 
 	var (
