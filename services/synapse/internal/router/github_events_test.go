@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -159,17 +161,11 @@ func (h *ownedHarness) triggerEvents() string {
 func (h *ownedHarness) assertEdgeOnly(t *testing.T, wantPaths, wantBodies []string) {
 	t.Helper()
 	paths, bodies := h.ingress.sends()
-	if strings.Join(paths, ",") != strings.Join(wantPaths, ",") {
-		t.Fatalf("sends = %v, want %v", paths, wantPaths)
-	}
+	require.Equal(t, strings.Join(wantPaths, ","), strings.Join(paths, ","), "sends = %v, want %v", paths, wantPaths)
 	for i, sub := range wantBodies {
-		if !strings.Contains(bodies[i], sub) {
-			t.Errorf("send %d body = %s, want substring %s", i, bodies[i], sub)
-		}
+		assert.Contains(t, bodies[i], sub, "send %d body = %s, want substring %s", i, bodies[i], sub)
 	}
-	if got := h.effectCount(); got != 0 {
-		t.Errorf("lifecycle effects = %d, want 0", got)
-	}
+	assert.Equal(t, 0, h.effectCount())
 }
 
 func ownedCtx() context.Context {
@@ -244,33 +240,27 @@ func TestProcessGitHubEventRestateOwned(t *testing.T) {
 			h := newOwnedHarness(t, tc.cfg, &ownedIngress{sendCode: code, callCode: http.StatusOK, callBody: "{}", handlerBodies: tc.bodies}, ghBody)
 			h.disp.repoKustomizations = tc.repoRefs
 			res, err := h.srv.ProcessGitHubEvent(ownedCtx(), tc.event, "d1", tc.body)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ProcessGitHubEvent() err = %v, wantErr %v", err, tc.wantErr)
 			if tc.sendCode >= 500 {
-				if failed, terminal := restateSendFailure(err); !failed || terminal {
-					t.Fatalf("restateSendFailure() = %v/%v, want retryable", failed, terminal)
-				}
+				failed, terminal := restateSendFailure(err)
+				require.True(t, failed, "restateSendFailure() failed, want retryable")
+				require.False(t, terminal, "restateSendFailure() terminal, want retryable")
 			}
 			h.assertEdgeOnly(t, tc.wantPaths, tc.wantBodies)
-			if !tc.wantErr && res.PRNumber != tc.wantPRNumber {
-				t.Errorf("PRNumber = %d, want %d", res.PRNumber, tc.wantPRNumber)
+			if !tc.wantErr {
+				assert.Equal(t, tc.wantPRNumber, res.PRNumber)
 			}
-			if got := h.triggerEvents(); got != tc.wantBusEvent {
-				t.Errorf("trigger events = %q, want %q", got, tc.wantBusEvent)
-			}
+			assert.Equal(t, tc.wantBusEvent, h.triggerEvents())
 		})
 	}
 }
 
 func assertRestateReadErr(t *testing.T, label string, err error, wantErr, wantTerminal bool) {
 	t.Helper()
-	if (err != nil) != wantErr {
-		t.Fatalf("%s err = %v, want err %v", label, err, wantErr)
-	}
-	if failed, terminal := restateSendFailure(err); failed != wantErr || terminal != wantTerminal {
-		t.Fatalf("restateSendFailure(%s) = %v/%v, want %v/%v", label, failed, terminal, wantErr, wantTerminal)
-	}
+	require.Equal(t, wantErr, err != nil, "%s err = %v, want err %v", label, err, wantErr)
+	failed, terminal := restateSendFailure(err)
+	require.Equal(t, wantErr, failed, "restateSendFailure(%s) failed", label)
+	require.Equal(t, wantTerminal, terminal, "restateSendFailure(%s) terminal", label)
 }
 
 // TestRestateBuildMetadataStore pins the buildmeta store restate-owned
@@ -315,20 +305,19 @@ func TestRestateBuildMetadataStore(t *testing.T) {
 			m, found, mErr := store.LoadPRBuildMetadata(ctx, "azylman/aerial", 42)
 			assertRestateReadErr(t, "LoadPRBuildLifecycle", lcErr, tc.wantReadErr, tc.wantTerminal)
 			assertRestateReadErr(t, "LoadPRBuildMetadata", mErr, tc.wantReadErr, tc.wantTerminal)
-			if lc != tc.wantLifecycle || found != tc.wantMetaFound || m.RunID != tc.wantMetaRun {
-				t.Fatalf("reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
-			}
+			require.Equal(t, tc.wantLifecycle, lc, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
+			require.Equal(t, tc.wantMetaFound, found, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
+			require.Equal(t, tc.wantMetaRun, m.RunID, "reads = %+v / %v run %d, want %+v / %v run %d", lc, found, m.RunID, tc.wantLifecycle, tc.wantMetaFound, tc.wantMetaRun)
 			updated, err := store.RecordPRBuildMetadata(ctx, "azylman/aerial", 42, prwire.BuildMetadata{SourceSHA: "h1"})
-			if (err != nil) != tc.wantRecordErr || updated == tc.wantRecordErr {
-				t.Fatalf("RecordPRBuildMetadata() = %v, %v, want err %v", updated, err, tc.wantRecordErr)
-			}
+			require.Equal(t, tc.wantRecordErr, err != nil, "RecordPRBuildMetadata() = %v, %v, want err %v", updated, err, tc.wantRecordErr)
+			require.NotEqual(t, tc.wantRecordErr, updated, "RecordPRBuildMetadata() = %v, %v, want err %v", updated, err, tc.wantRecordErr)
 			if tc.wantSendSub == "" {
 				return
 			}
 			paths, bodies := ingress.sends()
-			if len(paths) != 1 || paths[0] != ownedPRKey+"HandleBuildMetadata/send" || !strings.Contains(bodies[0], tc.wantSendSub) {
-				t.Fatalf("sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
-			}
+			require.Len(t, paths, 1, "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
+			require.Equal(t, ownedPRKey+"HandleBuildMetadata/send", paths[0], "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
+			require.Contains(t, bodies[0], tc.wantSendSub, "sends = %v %v, want HandleBuildMetadata with %s", paths, bodies, tc.wantSendSub)
 		})
 	}
 }
@@ -351,12 +340,11 @@ func TestRestateOwnedBuildMetadataPaths(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h := newOwnedHarness(t, Config{}, &ownedIngress{sendCode: http.StatusAccepted, callCode: http.StatusOK, callBody: `{"found":false}`}, "[]")
-			if _, err := h.srv.ProcessGitHubEvent(ownedCtx(), tc.event, "d1", tc.body); err != nil {
-				t.Fatalf("ProcessGitHubEvent() err = %v", err)
-			}
-			if paths, bodies := h.ingress.sends(); len(paths) != 0 || len(bodies) != 0 {
-				t.Fatalf("sends = %v %v, want none", paths, bodies)
-			}
+			_, err := h.srv.ProcessGitHubEvent(ownedCtx(), tc.event, "d1", tc.body)
+			require.NoError(t, err, "ProcessGitHubEvent()")
+			paths, bodies := h.ingress.sends()
+			require.Empty(t, paths, "sends")
+			require.Empty(t, bodies, "send bodies")
 		})
 	}
 }
@@ -830,12 +818,8 @@ func TestHandleGitHubWebhookIngressOutcomes(t *testing.T) {
 			}
 			counter := metrics.GitHubIngressTotal.WithLabelValues(tc.wantEvent, tc.wantOutcome)
 			before := testutil.ToFloat64(counter)
-			if rec := doHTTPRequest(srv.Routes(), http.MethodPost, "/api/webhooks/github", body, headers); rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
-			}
-			if got := testutil.ToFloat64(counter); got != before+1 {
-				t.Errorf("GitHubIngressTotal{%q %q} = %v, want %v", tc.wantEvent, tc.wantOutcome, got, before+1)
-			}
+			require.Equal(t, tc.wantStatus, doHTTPRequest(srv.Routes(), http.MethodPost, "/api/webhooks/github", body, headers).Code)
+			assert.Equal(t, before+1, testutil.ToFloat64(counter), "GitHubIngressTotal{%q %q}", tc.wantEvent, tc.wantOutcome)
 		})
 	}
 }

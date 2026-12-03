@@ -8,10 +8,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 )
@@ -35,9 +37,7 @@ func newEventTracker(t *testing.T, bus pubsub.Bus, topic, subID string) *eventTr
 		}
 		return msg.Ack()
 	})
-	if err != nil {
-		t.Fatalf("failed to subscribe to memory bus: %v", err)
-	}
+	require.NoError(t, err, "failed to subscribe to memory bus")
 	return tr
 }
 
@@ -51,7 +51,7 @@ func (tr *eventTracker) waitEvents(t *testing.T, count int) ([]pubsub.ExternalEv
 			events = append(events, ev)
 			topics = append(topics, <-tr.topicsChan)
 		case <-time.After(5 * time.Second):
-			t.Fatalf("timed out waiting for event %d of %d", i+1, count)
+			require.FailNow(t, "timed out waiting for event", "event %d of %d", i+1, count)
 		}
 	}
 	return events, topics
@@ -63,17 +63,15 @@ func verifyPublishedEvents(t *testing.T, tracker *eventTracker, wantCount int, w
 		return
 	}
 	events, topics := tracker.waitEvents(t, wantCount)
-	if len(events) != wantCount {
-		t.Errorf("published event count = %d, want %d", len(events), wantCount)
+	assert.Len(t, events, wantCount)
+	if wantTopic != "" && len(topics) > 0 {
+		assert.Equal(t, wantTopic, topics[0])
 	}
-	if wantTopic != "" && len(topics) > 0 && topics[0] != wantTopic {
-		t.Errorf("published topic = %s, want %s", topics[0], wantTopic)
+	if len(wantTargets) > 0 && len(events) > 0 {
+		assert.Equal(t, wantTargets, events[0].Targets)
 	}
-	if len(wantTargets) > 0 && len(events) > 0 && !slices.Equal(events[0].Targets, wantTargets) {
-		t.Errorf("published targets = %v, want %v", events[0].Targets, wantTargets)
-	}
-	if wantHeaderSubstr != "" && len(events) > 0 && !strings.Contains(events[0].ContextHeader, wantHeaderSubstr) {
-		t.Errorf("published context_header = %q, want substring %q", events[0].ContextHeader, wantHeaderSubstr)
+	if wantHeaderSubstr != "" && len(events) > 0 {
+		assert.Contains(t, events[0].ContextHeader, wantHeaderSubstr)
 	}
 }
 
@@ -116,12 +114,10 @@ func assertEvaluateEventTriggersScenario(t *testing.T, tc evaluateEventTriggersT
 		srv = nil
 	}
 	err := srv.evaluateEventTriggers(context.Background(), tc.source, tc.eventType, tc.targets, tc.contextHeader)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("evaluateEventTriggers() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "evaluateEventTriggers() err = %v, wantErr = %v", err, tc.wantErr)
 
-	if recBus != nil && recBus.publishCount() != tc.wantPubCount {
-		t.Errorf("bus publish count = %d, want %d", recBus.publishCount(), tc.wantPubCount)
+	if recBus != nil {
+		assert.Equal(t, tc.wantPubCount, recBus.publishCount())
 	}
 	verifyPublishedEvents(t, tracker, tc.wantPubCount, tc.wantPubTopic, nil, tc.contextHeader)
 }
@@ -217,9 +213,7 @@ func TestEvaluateGitHubEventTriggers(t *testing.T) {
 			for _, ev := range bus.events {
 				got = append(got, ev.Source+":"+ev.EventType)
 			}
-			if !slices.Equal(got, tc.want) {
-				t.Errorf("trigger events = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -264,9 +258,7 @@ func assertHandleEventsWebhookScenario(t *testing.T, tc handleEventsWebhookTestC
 
 	srv.handleEventsWebhook(w, req)
 
-	if w.Code != tc.wantStatus {
-		t.Fatalf("status code = %d, want %d: body=%s", w.Code, tc.wantStatus, w.Body.String())
-	}
+	require.Equal(t, tc.wantStatus, w.Code, "status code = %d, want %d: body=%s", w.Code, tc.wantStatus, w.Body.String())
 
 	if tc.useBus && !tc.closeBus {
 		verifyPublishedEvents(t, tracker, tc.wantPubCount, tc.wantPubTopic, tc.wantTargets, tc.wantHeaderSubstr)
@@ -353,9 +345,7 @@ func sendAlertsRequest(t *testing.T, handler http.Handler, path, payload string)
 		return rec.Code, -1
 	}
 	var resp map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
-		t.Fatalf("unmarshal response: %v", err)
-	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), "unmarshal response")
 	dispatchedVal, ok := resp["dispatched"].(float64)
 	if !ok {
 		return rec.Code, -1
@@ -380,26 +370,20 @@ func assertAlertStep(t *testing.T, handler http.Handler, path string, step alert
 		disp.mu.Unlock()
 	}
 	code, dispatched := sendAlertsRequest(t, handler, path, step.payload)
-	if code != step.wantStatus {
-		t.Fatalf("status = %d, want %d", code, step.wantStatus)
-	}
-	if step.wantStatus == http.StatusOK && dispatched != step.wantDispatched {
-		t.Fatalf("dispatched = %d, want %d", dispatched, step.wantDispatched)
+	require.Equal(t, step.wantStatus, code)
+	if step.wantStatus == http.StatusOK {
+		require.Equal(t, step.wantDispatched, dispatched)
 	}
 }
 
 func assertDirectMessages(t *testing.T, calls []DirectMessageRequest, wantCount int, wantSubstr string) {
 	t.Helper()
-	if len(calls) != wantCount {
-		t.Fatalf("DirectMessageCalls count = %d, want %d", len(calls), wantCount)
-	}
+	require.Len(t, calls, wantCount)
 	if wantSubstr == "" || len(calls) == 0 {
 		return
 	}
 	lastDM := calls[len(calls)-1]
-	if !strings.Contains(lastDM.Content, wantSubstr) {
-		t.Fatalf("DM content %q missing substr %q", lastDM.Content, wantSubstr)
-	}
+	require.Contains(t, lastDM.Content, wantSubstr)
 }
 
 func TestHandleAlertsWebhook(t *testing.T) {

@@ -1,10 +1,8 @@
 package gemini
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -15,6 +13,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
@@ -80,9 +80,7 @@ func TestConnectLive(t *testing.T) {
 			t.Parallel()
 			cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
 			sess, err := ConnectLive(context.Background(), tc.apiKey, tc.baseURL, "gemini-3.8-live", cfg)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ConnectLive(%q, %q) err = %v, wantErr = %v", tc.baseURL, tc.apiKey, err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "ConnectLive(%q, %q) err = %v", tc.baseURL, tc.apiKey, err)
 			if sess != nil {
 				_ = sess.Close()
 			}
@@ -116,56 +114,37 @@ func TestConnectLive_ContextCanceled(t *testing.T) {
 
 	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
 	sess, err := ConnectLive(ctx, "my-test-key", wsURL, "gemini-3.8-live", cfg)
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("ConnectLive() err = %v, want context.Canceled", err)
-	}
+	require.ErrorIs(t, err, context.Canceled, "ConnectLive()")
 	if sess != nil {
 		_ = sess.Close()
-		t.Fatal("expected nil session on canceled connect")
 	}
+	require.Nil(t, sess, "expected nil session on canceled connect")
 }
 
 func TestBuildLiveConnectConfig(t *testing.T) {
 	t.Parallel()
 
 	cfg := BuildLiveConnectConfig("gemini-3.8-live", "system instructions")
-	if len(cfg.ResponseModalities) != 1 || cfg.ResponseModalities[0] != genai.ModalityAudio {
-		t.Errorf("ResponseModalities = %v, want [AUDIO]", cfg.ResponseModalities)
+	assert.Equal(t, []genai.Modality{genai.ModalityAudio}, cfg.ResponseModalities, "ResponseModalities")
+	if assert.NotEmpty(t, cfg.Tools, "tools") {
+		assert.Len(t, cfg.Tools[0].FunctionDeclarations, 4, "tool declarations")
 	}
-	if len(cfg.Tools) == 0 || len(cfg.Tools[0].FunctionDeclarations) != 4 {
-		t.Errorf("expected 4 tool declarations, got %d", len(cfg.Tools[0].FunctionDeclarations))
-	}
-	if cfg.InputAudioTranscription == nil || cfg.OutputAudioTranscription == nil {
-		t.Error("expected InputAudioTranscription and OutputAudioTranscription enabled in config")
-	}
-	if got := cfg.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Kore" {
-		t.Errorf("voice = %q, want Kore", got)
-	}
-	if cfg.SpeechConfig.LanguageCode != "en-US" {
-		t.Errorf("languageCode = %q, want en-US", cfg.SpeechConfig.LanguageCode)
-	}
-	if cfg.EnableAffectiveDialog != nil {
-		t.Errorf("EnableAffectiveDialog = %v, want nil for non-native-audio model", *cfg.EnableAffectiveDialog)
-	}
+	assert.NotNil(t, cfg.InputAudioTranscription, "expected InputAudioTranscription enabled in config")
+	assert.NotNil(t, cfg.OutputAudioTranscription, "expected OutputAudioTranscription enabled in config")
+	assert.Equal(t, "Kore", cfg.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "voice")
+	assert.Equal(t, "en-US", cfg.SpeechConfig.LanguageCode, "languageCode")
+	assert.Nil(t, cfg.EnableAffectiveDialog, "EnableAffectiveDialog want nil for non-native-audio model")
 
 	cfgNative := BuildLiveConnectConfig("gemini-2.5-flash-native-audio-latest", "system instructions", "   ", "   ")
-	if cfgNative.EnableAffectiveDialog == nil || !*cfgNative.EnableAffectiveDialog {
-		t.Error("expected EnableAffectiveDialog=true for native-audio model")
+	if assert.NotNil(t, cfgNative.EnableAffectiveDialog, "expected EnableAffectiveDialog for native-audio model") {
+		assert.True(t, *cfgNative.EnableAffectiveDialog, "expected EnableAffectiveDialog=true for native-audio model")
 	}
-	if got := cfgNative.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Kore" {
-		t.Errorf("fallback voice = %q, want Kore", got)
-	}
-	if cfgNative.SpeechConfig.LanguageCode != "en-US" {
-		t.Errorf("fallback languageCode = %q, want en-US", cfgNative.SpeechConfig.LanguageCode)
-	}
+	assert.Equal(t, "Kore", cfgNative.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "fallback voice")
+	assert.Equal(t, "en-US", cfgNative.SpeechConfig.LanguageCode, "fallback languageCode")
 
 	cfgCustomVoice := BuildLiveConnectConfig("models/gemini-3.8-live", "system instructions", "Aoede", "es-US")
-	if got := cfgCustomVoice.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName; got != "Aoede" {
-		t.Errorf("custom voice = %q, want Aoede", got)
-	}
-	if cfgCustomVoice.SpeechConfig.LanguageCode != "es-US" {
-		t.Errorf("custom languageCode = %q, want es-US", cfgCustomVoice.SpeechConfig.LanguageCode)
-	}
+	assert.Equal(t, "Aoede", cfgCustomVoice.SpeechConfig.VoiceConfig.PrebuiltVoiceConfig.VoiceName, "custom voice")
+	assert.Equal(t, "es-US", cfgCustomVoice.SpeechConfig.LanguageCode, "custom languageCode")
 }
 
 func TestBuildLiveMessages(t *testing.T) {
@@ -174,23 +153,25 @@ func TestBuildLiveMessages(t *testing.T) {
 	// 1. Audio input
 	rawAudio := []byte{0x01, 0x02}
 	chunk := BuildAudioInput(rawAudio)
-	if chunk.Audio == nil || !bytes.Equal(chunk.Audio.Data, rawAudio) || chunk.Audio.MIMEType != "audio/pcm;rate=16000" {
-		t.Error("expected raw 16kHz PCM audio chunk")
+	if assert.NotNil(t, chunk.Audio, "expected raw 16kHz PCM audio chunk") {
+		assert.Equal(t, rawAudio, chunk.Audio.Data, "audio chunk data")
+		assert.Equal(t, "audio/pcm;rate=16000", chunk.Audio.MIMEType, "audio chunk MIME type")
 	}
 
 	// 2. Client content
 	content := BuildClientContent("instruction", "")
-	if len(content.Turns) == 0 || content.Turns[0].Role != genai.RoleUser {
-		t.Error("expected user role client content")
+	if assert.NotEmpty(t, content.Turns, "expected user role client content") {
+		assert.Equal(t, genai.RoleUser, content.Turns[0].Role, "client content role")
 	}
-	if content.TurnComplete == nil || !*content.TurnComplete {
-		t.Error("expected TurnComplete=true")
+	if assert.NotNil(t, content.TurnComplete, "expected TurnComplete=true") {
+		assert.True(t, *content.TurnComplete, "expected TurnComplete=true")
 	}
 
 	// 3. Tool response
 	toolResp := BuildToolResponse("call_1", "send_dtmf", map[string]any{"result": "ok"})
-	if len(toolResp.FunctionResponses) == 0 || toolResp.FunctionResponses[0].ID != "call_1" || toolResp.FunctionResponses[0].Name != "send_dtmf" {
-		t.Error("expected function response for call_1 / send_dtmf")
+	if assert.NotEmpty(t, toolResp.FunctionResponses, "expected function response for call_1 / send_dtmf") {
+		assert.Equal(t, "call_1", toolResp.FunctionResponses[0].ID, "function response ID")
+		assert.Equal(t, "send_dtmf", toolResp.FunctionResponses[0].Name, "function response name")
 	}
 }
 
@@ -203,9 +184,7 @@ func newCalendarMCPServer(t *testing.T, parts []string, fail bool, gotArgs *atom
 	srv.AddTool(&mcp.Tool{Name: "get_events", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args map[string]any
 		if len(req.Params.Arguments) > 0 {
-			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				t.Errorf("json.Unmarshal arguments: %v", err)
-			}
+			assert.NoError(t, json.Unmarshal(req.Params.Arguments, &args), "json.Unmarshal arguments")
 		}
 		gotArgs.Store(args)
 		content := make([]mcp.Content, 0, len(parts))
@@ -257,9 +236,7 @@ func TestHTTPContextConsultClient_ConsultCalendar(t *testing.T) {
 			}
 			client := NewHTTPContextConsultClient(calURL, "")
 			t.Cleanup(func() {
-				if err := client.Close(); err != nil {
-					t.Errorf("Close() err = %v", err)
-				}
+				assert.NoError(t, client.Close(), "Close()")
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -275,14 +252,11 @@ func TestHTTPContextConsultClient_ConsultCalendar(t *testing.T) {
 func assertCalendarResult(t *testing.T, res string, err error, wantText, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("ConsultCalendar() err = %v, want containing %q", err, wantErr)
-		}
+		require.ErrorContains(t, err, wantErr, "ConsultCalendar()")
 		return
 	}
-	if err != nil || res != wantText {
-		t.Fatalf("ConsultCalendar() = (%q, %v), want %q", res, err, wantText)
-	}
+	require.NoError(t, err, "ConsultCalendar()")
+	require.Equal(t, wantText, res, "ConsultCalendar()")
 }
 
 // assertGetEventsArgs checks the recorded get_events arguments: exact bounds
@@ -290,21 +264,23 @@ func assertCalendarResult(t *testing.T, res string, err error, wantText, wantErr
 func assertGetEventsArgs(t *testing.T, args map[string]any, wantNoCall bool, wantTimeMin, wantTimeMax string, wantSpan time.Duration) {
 	t.Helper()
 	if wantNoCall {
-		if args != nil {
-			t.Fatalf("get_events called with %v, want no call", args)
-		}
+		require.Nil(t, args, "get_events called with")
 		return
 	}
 	tMin, _ := args["time_min"].(string)
 	tMax, _ := args["time_max"].(string)
-	if (wantTimeMin != "" && tMin != wantTimeMin) || (wantTimeMax != "" && tMax != wantTimeMax) || args["max_results"] != float64(25) {
-		t.Fatalf("get_events args = %v, want time_min %q time_max %q max_results 25", args, wantTimeMin, wantTimeMax)
+	if wantTimeMin != "" {
+		require.Equal(t, wantTimeMin, tMin, "get_events time_min (args %v)", args)
 	}
+	if wantTimeMax != "" {
+		require.Equal(t, wantTimeMax, tMax, "get_events time_max (args %v)", args)
+	}
+	require.Equal(t, float64(25), args["max_results"], "get_events max_results (args %v)", args)
 	start, errMin := time.Parse(time.RFC3339, tMin)
+	require.NoError(t, errMin, "get_events time_min RFC3339")
 	end, errMax := time.Parse(time.RFC3339, tMax)
-	if errMin != nil || errMax != nil || end.Sub(start) != wantSpan {
-		t.Fatalf("get_events range %q..%q, want RFC3339 span %v", tMin, tMax, wantSpan)
-	}
+	require.NoError(t, errMax, "get_events time_max RFC3339")
+	require.Equal(t, wantSpan, end.Sub(start), "get_events range %q..%q span", tMin, tMax)
 }
 
 func TestHTTPContextConsultClient_Close(t *testing.T) {
@@ -320,9 +296,7 @@ func TestHTTPContextConsultClient_Close(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if err := tc.client.Close(); err != nil {
-				t.Fatalf("Close() err = %v", err)
-			}
+			require.NoError(t, tc.client.Close(), "Close()")
 		})
 	}
 }
@@ -336,9 +310,7 @@ func newMemoryMCPServer(t *testing.T, parts []string, fail bool, gotArgs *atomic
 	srv.AddTool(&mcp.Tool{Name: "memory_search", InputSchema: map[string]any{"type": "object"}}, func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		var args map[string]any
 		if len(req.Params.Arguments) > 0 {
-			if err := json.Unmarshal(req.Params.Arguments, &args); err != nil {
-				t.Errorf("json.Unmarshal arguments: %v", err)
-			}
+			assert.NoError(t, json.Unmarshal(req.Params.Arguments, &args), "json.Unmarshal arguments")
 		}
 		if gotArgs != nil {
 			gotArgs.Store(args)
@@ -472,9 +444,7 @@ func TestHTTPContextConsultClient_ConsultMemory(t *testing.T) {
 
 			client := NewHTTPContextConsultClient("", memURL, opts...)
 			t.Cleanup(func() {
-				if err := client.Close(); err != nil {
-					t.Errorf("Close() err = %v", err)
-				}
+				assert.NoError(t, client.Close(), "Close()")
 			})
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -494,31 +464,23 @@ func TestHTTPContextConsultClient_ConsultMemory(t *testing.T) {
 func assertMemoryResult(t *testing.T, res string, err error, wantText, wantErr string) {
 	t.Helper()
 	if wantErr != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErr) {
-			t.Fatalf("ConsultMemory() err = %v, want containing %q", err, wantErr)
-		}
+		require.ErrorContains(t, err, wantErr, "ConsultMemory()")
 		return
 	}
-	if err != nil || res != wantText {
-		t.Fatalf("ConsultMemory() = (%q, %v), want %q", res, err, wantText)
-	}
+	require.NoError(t, err, "ConsultMemory()")
+	require.Equal(t, wantText, res, "ConsultMemory()")
 }
 
 func assertMemoryCall(t *testing.T, args map[string]any, hdr http.Header, wantNoCall bool, query, bearerToken string) {
 	t.Helper()
 	if wantNoCall {
-		if args != nil {
-			t.Fatalf("memory_search called with %v, want no call", args)
-		}
+		require.Nil(t, args, "memory_search called with")
 		return
 	}
-	if args["query"] != strings.TrimSpace(query) || args["limit"] != float64(10) {
-		t.Fatalf("memory_search args = %v, want query %q limit 10", args, strings.TrimSpace(query))
-	}
+	require.Equal(t, strings.TrimSpace(query), args["query"], "memory_search query (args %v)", args)
+	require.Equal(t, float64(10), args["limit"], "memory_search limit (args %v)", args)
 	if bearerToken != "" {
-		if gotAuth := hdr.Get("Authorization"); gotAuth != "Bearer "+bearerToken {
-			t.Fatalf("Authorization header = %q, want %q", gotAuth, "Bearer "+bearerToken)
-		}
+		require.Equal(t, "Bearer "+bearerToken, hdr.Get("Authorization"), "Authorization header")
 	}
 }
 
@@ -543,14 +505,12 @@ func TestNewHTTPContextConsultClient_TraceHeaders(t *testing.T) {
 			ctx, parentTraceID := fakes.TraceCaller(tc.withParent)
 			client := NewHTTPContextConsultClient("", "", withTestCovenURL(srvURL))
 			t.Cleanup(func() { _ = client.Close() })
-			if _, err := client.ConsultMemory(ctx, "dentist"); err != nil {
-				t.Fatalf("ConsultMemory: %v", err)
-			}
+			_, err := client.ConsultMemory(ctx, "dentist")
+			require.NoError(t, err, "ConsultMemory")
 			got, _ := gotHeader.Load().(http.Header)
 			id := fakes.HeaderTraceID(got)
-			if id == "" || (id == parentTraceID) != tc.withParent {
-				t.Errorf("traceparent %q, caller trace %q, want continues=%v", got.Get("Traceparent"), parentTraceID, tc.withParent)
-			}
+			assert.NotEmpty(t, id, "traceparent")
+			assert.Equal(t, tc.withParent, id == parentTraceID, "traceparent %q, caller trace %q, want continues", got.Get("Traceparent"), parentTraceID)
 		})
 	}
 }

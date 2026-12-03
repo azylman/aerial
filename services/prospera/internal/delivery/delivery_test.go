@@ -1,7 +1,6 @@
 package delivery
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +12,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
@@ -49,9 +51,7 @@ func runFlushLiveTranscriptCase(t *testing.T, tc flushLiveTranscriptTestCase) {
 		fakeStore.AdvanceErr = tc.advanceErr
 		fakeStore.OpErr = tc.storeOpErr
 		if tc.call != nil {
-			if err := fakeStore.CreateOutboundCall(context.Background(), *tc.call, 5); err != nil {
-				t.Fatalf("CreateOutboundCall: %v", err)
-			}
+			require.NoError(t, fakeStore.CreateOutboundCall(context.Background(), *tc.call, 5), "CreateOutboundCall")
 		}
 		st = fakeStore
 	}
@@ -72,19 +72,13 @@ func runFlushLiveTranscriptCase(t *testing.T, tc flushLiveTranscriptTestCase) {
 	}
 	err := reporter.FlushLiveTranscript(context.Background(), callID)
 
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("FlushLiveTranscript() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "FlushLiveTranscript() err = %v", err)
 
 	if !tc.wantErr && tc.call != nil && fakeStore != nil {
 		updated, err := fakeStore.GetCall(context.Background(), tc.call.CallID)
-		if err != nil {
-			t.Fatalf("GetCall: %v", err)
-		}
+		require.NoError(t, err, "GetCall")
 		advanced := updated.LiveTranscriptCursor > tc.call.LiveTranscriptCursor
-		if advanced != tc.wantAdvance {
-			t.Fatalf("cursor advanced = %v, want = %v", advanced, tc.wantAdvance)
-		}
+		require.Equal(t, tc.wantAdvance, advanced, "cursor advanced")
 	}
 }
 
@@ -261,9 +255,7 @@ func seedVoicemailGuardStore(t *testing.T, tc voicemailRecordingGuardCase, callI
 		ToNumber:     "+15105550100",
 		ReportStatus: initStatus,
 	}
-	if err := fakeStore.CreateInboundCall(context.Background(), call); err != nil {
-		t.Fatalf("CreateInboundCall: %v", err)
-	}
+	require.NoError(t, fakeStore.CreateInboundCall(context.Background(), call), "CreateInboundCall")
 	return fakeStore
 }
 
@@ -293,18 +285,12 @@ func runVoicemailRecordingGuardCase(t *testing.T, tc voicemailRecordingGuardCase
 	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, st, &fakes.FakeTwilio{})
 	err := reporter.ProcessVoicemailRecording(context.Background(), callID, "https://api.twilio.com/recording.wav")
 
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ProcessVoicemailRecording() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "ProcessVoicemailRecording() err = %v", err)
 
 	if fakeStore != nil && !tc.missingCall && tc.wantStatus != "" {
 		updated, err := fakeStore.GetCall(context.Background(), callID)
-		if err != nil {
-			t.Fatalf("GetCall: %v", err)
-		}
-		if updated.ReportStatus != tc.wantStatus {
-			t.Fatalf("final ReportStatus = %s, want %s", updated.ReportStatus, tc.wantStatus)
-		}
+		require.NoError(t, err, "GetCall")
+		require.Equal(t, tc.wantStatus, updated.ReportStatus, "final ReportStatus")
 	}
 }
 
@@ -433,9 +419,7 @@ func seedVoicemailStore(t *testing.T, tc voicemailRecordingTestCase, callID stri
 		ToNumber:     "+15105550100",
 		ReportStatus: initStatus,
 	}
-	if err := fakeStore.CreateInboundCall(context.Background(), call); err != nil {
-		t.Fatalf("CreateInboundCall: %v", err)
-	}
+	require.NoError(t, fakeStore.CreateInboundCall(context.Background(), call), "CreateInboundCall")
 	return fakeStore
 }
 
@@ -479,24 +463,15 @@ func runProcessVoicemailRecordingCase(t *testing.T, tc voicemailRecordingTestCas
 	err := reporter.ProcessVoicemailRecording(context.Background(), callID, "https://api.twilio.com/recording.wav")
 
 	if tc.wantErrSub != "" {
-		if err == nil {
-			t.Fatalf("ProcessVoicemailRecording() err = nil, want substring %q", tc.wantErrSub)
-		}
-		if !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("ProcessVoicemailRecording() err = %v, want substring %q", err, tc.wantErrSub)
-		}
-	} else if err != nil {
-		t.Fatalf("ProcessVoicemailRecording() unexpected err = %v", err)
+		require.ErrorContains(t, err, tc.wantErrSub, "ProcessVoicemailRecording()")
+	} else {
+		require.NoError(t, err, "ProcessVoicemailRecording()")
 	}
 
 	if tc.wantStatus != "" {
 		updated, err := fakeStore.GetCall(context.Background(), callID)
-		if err != nil {
-			t.Fatalf("GetCall: %v", err)
-		}
-		if updated.ReportStatus != tc.wantStatus {
-			t.Fatalf("final ReportStatus = %s, want %s", updated.ReportStatus, tc.wantStatus)
-		}
+		require.NoError(t, err, "GetCall")
+		require.Equal(t, tc.wantStatus, updated.ReportStatus, "final ReportStatus")
 	}
 }
 
@@ -511,18 +486,16 @@ type deliverInboundSMSTestCase struct {
 
 func assertInboundSMSDelivered(t *testing.T, tc deliverInboundSMSTestCase, fakeStore *fakes.FakeStore, recorded []fakes.RecordedRequest) {
 	t.Helper()
-	if len(recorded) != 1 || !strings.Contains(string(recorded[0].Body), tc.msg.Body) {
-		t.Errorf("discord payload missing sms body: %+v", recorded)
+	if assert.Len(t, recorded, 1, "discord payload") {
+		assert.Contains(t, string(recorded[0].Body), tc.msg.Body, "discord payload missing sms body")
 	}
 	if tc.markErr != nil {
 		return
 	}
 	msgs, err := fakeStore.ListVoiceMessages(context.Background(), 10)
-	if err != nil {
-		t.Fatalf("ListVoiceMessages: %v", err)
-	}
-	if len(msgs) > 0 && !msgs[0].DiscordDelivered {
-		t.Fatalf("expected message to be marked delivered")
+	require.NoError(t, err, "ListVoiceMessages")
+	if len(msgs) > 0 {
+		require.True(t, msgs[0].DiscordDelivered, "expected message to be marked delivered")
 	}
 }
 
@@ -531,9 +504,8 @@ func runDeliverInboundSMSCase(t *testing.T, tc deliverInboundSMSTestCase) {
 
 	fakeStore := fakes.NewFakeStore()
 	fakeStore.MarkErr = tc.markErr
-	if _, err := fakeStore.SaveVoiceMessage(context.Background(), tc.msg); err != nil {
-		t.Fatalf("SaveVoiceMessage: %v", err)
-	}
+	_, err := fakeStore.SaveVoiceMessage(context.Background(), tc.msg)
+	require.NoError(t, err, "SaveVoiceMessage")
 
 	var recorded []fakes.RecordedRequest
 	srv := fakes.NewStubUpstreamServer(t, fakes.StubUpstreamConfig{
@@ -551,11 +523,9 @@ func runDeliverInboundSMSCase(t *testing.T, tc deliverInboundSMSTestCase) {
 	}
 
 	reporter := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakeStore, &fakes.FakeTwilio{}, WithReporterHTTPClient(srv.Client()))
-	err := reporter.DeliverInboundSMS(context.Background(), tc.msg)
+	err = reporter.DeliverInboundSMS(context.Background(), tc.msg)
 
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("DeliverInboundSMS() err = %v, wantErr = %v", err, tc.wantErr)
-	}
+	require.Equal(t, tc.wantErr, err != nil, "DeliverInboundSMS() err = %v", err)
 
 	if !tc.wantErr && !tc.emptyBrainURL {
 		assertInboundSMSDelivered(t, tc, fakeStore, recorded)
@@ -696,12 +666,12 @@ func runTranscriptionBranchCase(t *testing.T, tc transcriptionBranchTestCase) {
 		res, err = rep.transcribeViaGeminiFlash(context.Background(), rep.cfgSrc.Current(), []byte("audio"), "audio/wav")
 	}
 
-	if tc.wantErr && err == nil {
-		t.Fatalf("%s: expected error, got nil", tc.name)
+	if tc.wantErr {
+		require.Error(t, err, tc.name)
+		return
 	}
-	if !tc.wantErr && (err != nil || res != tc.wantResult) {
-		t.Fatalf("%s: unexpected result (%q, %v)", tc.name, res, err)
-	}
+	require.NoError(t, err, tc.name)
+	require.Equal(t, tc.wantResult, res, tc.name)
 }
 
 type roundTripperFunc func(*http.Request) (*http.Response, error)
@@ -720,37 +690,27 @@ func TestDelivery_WebhookAndStoreErrorPropagation(t *testing.T) {
 		}),
 	}
 	rBadURL := NewReporter(fakes.StaticConfig{Cfg: &config.Config{BrainURL: ":\x7f"}}, nil, nil)
-	if err := rBadURL.postDiscordMessage(context.Background(), rBadURL.cfgSrc.Current(), "c1", "", "msg", nil); err == nil {
-		t.Fatal("expected postDiscordMessage request creation error")
-	}
+	require.Error(t, rBadURL.postDiscordMessage(context.Background(), rBadURL.cfgSrc.Current(), "c1", "", "msg", nil), "expected postDiscordMessage request creation error")
 	rFail := NewReporter(fakes.StaticConfig{Cfg: &config.Config{BrainURL: "http://brain.local"}}, nil, nil, WithReporterHTTPClient(failingClient))
-	if err := rFail.postDiscordMessage(context.Background(), rFail.cfgSrc.Current(), "c1", "", "msg", nil); err == nil {
-		t.Fatal("expected postDiscordMessage network error")
-	}
+	require.Error(t, rFail.postDiscordMessage(context.Background(), rFail.cfgSrc.Current(), "c1", "", "msg", nil), "expected postDiscordMessage network error")
 
 	// 2. FlushLiveTranscript speaker roles and store error
 	storeErr := fakes.NewFakeStore()
 	storeErr.OpErr = errors.New("db error")
 	rStoreErr := NewReporter(fakes.StaticConfig{Cfg: &config.Config{BrainURL: "http://brain.local"}}, storeErr, nil)
-	if err := rStoreErr.FlushLiveTranscript(context.Background(), "c1"); err == nil {
-		t.Fatal("expected get call error")
-	}
-	if err := rStoreErr.ProcessVoicemailRecording(context.Background(), "c1", "http://rec"); err == nil {
-		t.Fatal("expected get call error")
-	}
+	require.Error(t, rStoreErr.FlushLiveTranscript(context.Background(), "c1"), "expected get call error")
+	require.Error(t, rStoreErr.ProcessVoicemailRecording(context.Background(), "c1", "http://rec"), "expected get call error")
 
 	// 3. FlushLiveTranscript speaker roles ("system", "caller", "prospera")
 	storeRoles := fakes.NewFakeStore()
-	if err := storeRoles.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, storeRoles.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID: "call-roles",
 		Transcript: []model.TranscriptTurn{
 			{Role: "system", Text: "system turn"},
 			{Role: "caller", Text: "caller turn"},
 			{Role: "prospera", Text: "agent turn"},
 		},
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 	rRoles := NewReporter(fakes.StaticConfig{Cfg: &config.Config{
 		BrainURL:              "http://brain.local",
 		DefaultDiscordChannel: "prospera",
@@ -762,22 +722,17 @@ func TestDelivery_WebhookAndStoreErrorPropagation(t *testing.T) {
 			}, nil
 		}),
 	}))
-	if err := rRoles.FlushLiveTranscript(context.Background(), "call-roles"); err != nil {
-		t.Fatalf("flush roles error: %v", err)
-	}
+	require.NoError(t, rRoles.FlushLiveTranscript(context.Background(), "call-roles"), "flush roles")
 
 	// 4. generateGeminiSummary nil config and empty key
 	rNilCfg := NewReporter(fakes.StaticConfig{Cfg: nil}, nil, nil)
-	if _, err := rNilCfg.generateGeminiSummary(context.Background(), rNilCfg.cfgSrc.Current(), "p"); err == nil {
-		t.Fatal("expected error on nil cfg")
-	}
+	_, err := rNilCfg.generateGeminiSummary(context.Background(), rNilCfg.cfgSrc.Current(), "p")
+	require.Error(t, err, "expected error on nil cfg")
 	rEmptyKey := NewReporter(fakes.StaticConfig{Cfg: &config.Config{GeminiAPIKey: ""}}, nil, nil)
-	if _, err := rEmptyKey.generateGeminiSummary(context.Background(), rEmptyKey.cfgSrc.Current(), "p"); err == nil {
-		t.Fatal("expected error on empty key")
-	}
-	if _, err := rEmptyKey.transcribeAudio(context.Background(), rEmptyKey.cfgSrc.Current(), []byte("a"), "audio/wav"); err == nil {
-		t.Fatal("expected error when no backends configured")
-	}
+	_, err = rEmptyKey.generateGeminiSummary(context.Background(), rEmptyKey.cfgSrc.Current(), "p")
+	require.Error(t, err, "expected error on empty key")
+	_, err = rEmptyKey.transcribeAudio(context.Background(), rEmptyKey.cfgSrc.Current(), []byte("a"), "audio/wav")
+	require.Error(t, err, "expected error when no backends configured")
 
 	// 5. DeliverInboundSMS mark delivered error
 	storeSMS := fakes.NewFakeStore()
@@ -792,21 +747,17 @@ func TestDelivery_WebhookAndStoreErrorPropagation(t *testing.T) {
 			}, nil
 		}),
 	}))
-	if err := rSMS.DeliverInboundSMS(context.Background(), model.VoiceMessage{MessageSID: "SM1", Body: "hello"}); err != nil {
-		t.Fatalf("deliver sms error: %v", err)
-	}
+	require.NoError(t, rSMS.DeliverInboundSMS(context.Background(), model.VoiceMessage{MessageSID: "SM1", Body: "hello"}), "deliver sms")
 
 	// 6. transcribeViaWhisper and transcribeViaGeminiFlash transport error
 	rFailTransport := NewReporter(fakes.StaticConfig{Cfg: &config.Config{
 		WhisperURL:   "http://whisper.local",
 		GeminiAPIKey: "key-123",
 	}}, nil, nil, WithReporterHTTPClient(failingClient))
-	if _, err := rFailTransport.transcribeViaWhisper(context.Background(), rFailTransport.cfgSrc.Current(), []byte("audio")); err == nil {
-		t.Fatal("expected whisper transport error")
-	}
-	if _, err := rFailTransport.transcribeViaGeminiFlash(context.Background(), rFailTransport.cfgSrc.Current(), []byte("audio"), "audio/wav"); err == nil {
-		t.Fatal("expected flash transport error")
-	}
+	_, err = rFailTransport.transcribeViaWhisper(context.Background(), rFailTransport.cfgSrc.Current(), []byte("audio"))
+	require.Error(t, err, "expected whisper transport error")
+	_, err = rFailTransport.transcribeViaGeminiFlash(context.Background(), rFailTransport.cfgSrc.Current(), []byte("audio"), "audio/wav")
+	require.Error(t, err, "expected flash transport error")
 }
 
 func TestResolveDiscordChannel(t *testing.T) {
@@ -825,9 +776,7 @@ func TestResolveDiscordChannel(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ResolveDiscordChannel(tc.cfg, tc.channelID); got != tc.want {
-				t.Fatalf("ResolveDiscordChannel() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, ResolveDiscordChannel(tc.cfg, tc.channelID), "ResolveDiscordChannel()")
 		})
 	}
 }
@@ -859,29 +808,23 @@ func TestNewReporter_TraceHeaders(t *testing.T) {
 			r := NewReporter(fakes.StaticConfig{Cfg: cfg}, fakes.NewFakeStore(), nil, WithReporterGeminiBaseURL(srv.URL))
 			ctx, parentTraceID := fakes.TraceCaller(tc.withParent)
 
-			if err := r.postDiscordMessage(ctx, cfg, "chan", "", "hi", nil); err != nil {
-				t.Fatalf("postDiscordMessage: %v", err)
-			}
-			if _, err := r.generateGeminiSummary(ctx, cfg, "summarize"); err != nil {
-				t.Fatalf("generateGeminiSummary: %v", err)
-			}
-			if _, err := r.transcribeViaWhisper(ctx, cfg, []byte("wav")); err != nil {
-				t.Fatalf("transcribeViaWhisper: %v", err)
-			}
-			if _, err := r.transcribeViaGeminiFlash(ctx, cfg, []byte("wav"), "audio/wav"); err != nil {
-				t.Fatalf("transcribeViaGeminiFlash: %v", err)
-			}
+			require.NoError(t, r.postDiscordMessage(ctx, cfg, "chan", "", "hi", nil), "postDiscordMessage")
+			_, err := r.generateGeminiSummary(ctx, cfg, "summarize")
+			require.NoError(t, err, "generateGeminiSummary")
+			_, err = r.transcribeViaWhisper(ctx, cfg, []byte("wav"))
+			require.NoError(t, err, "transcribeViaWhisper")
+			_, err = r.transcribeViaGeminiFlash(ctx, cfg, []byte("wav"), "audio/wav")
+			require.NoError(t, err, "transcribeViaGeminiFlash")
 
 			mu.Lock()
 			defer mu.Unlock()
 			eriTrace := fakes.HeaderTraceID(http.Header{"Traceparent": {got["/discord/message"]}})
-			if eriTrace == "" || (eriTrace == parentTraceID) != tc.withParent {
-				t.Errorf("eri traceparent %q, caller trace %q, want continues=%v", got["/discord/message"], parentTraceID, tc.withParent)
-			}
+			assert.NotEmpty(t, eriTrace, "eri traceparent")
+			assert.Equal(t, tc.withParent, eriTrace == parentTraceID, "eri traceparent %q, caller trace %q, want continues", got["/discord/message"], parentTraceID)
 			for _, path := range []string{"/v1beta/models/gemini-test:generateContent", "/v1/audio/transcriptions"} {
-				if v, ok := got[path]; !ok || v != "" {
-					t.Errorf("%s reached=%v traceparent=%q, want reached with no traceparent", path, ok, v)
-				}
+				v, ok := got[path]
+				assert.True(t, ok, "%s not reached", path)
+				assert.Empty(t, v, "%s traceparent", path)
 			}
 		})
 	}
@@ -902,9 +845,7 @@ func TestResolveRESTModel(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := resolveRESTModel(tc.cfg); got != tc.want {
-				t.Fatalf("resolveRESTModel() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, resolveRESTModel(tc.cfg), "resolveRESTModel()")
 		})
 	}
 }
@@ -960,9 +901,7 @@ func TestFormatTranscriptTurns_SkipsInternalRoles(t *testing.T) {
 
 	got := formatTranscriptTurns(turns)
 	want := "**Caller**: Hello\n**Prospera**: We are open 9 to 5.\n**System**: Call connected"
-	if got != want {
-		t.Fatalf("formatTranscriptTurns() =\n%q\nwant:\n%q", got, want)
-	}
+	require.Equal(t, want, got, "formatTranscriptTurns()")
 }
 
 func TestBuildTranscriptSteps(t *testing.T) {
@@ -994,19 +933,11 @@ func TestBuildTranscriptSteps(t *testing.T) {
 	}
 
 	gotJSON, err := json.Marshal(steps)
-	if err != nil {
-		t.Fatalf("marshal steps: %v", err)
-	}
+	require.NoError(t, err, "marshal steps")
 	wantJSON, err := json.Marshal(want)
-	if err != nil {
-		t.Fatalf("marshal want: %v", err)
-	}
-	if !bytes.Equal(gotJSON, wantJSON) {
-		t.Fatalf("BuildTranscriptSteps() =\n%s\nwant:\n%s", gotJSON, wantJSON)
-	}
-	if got := BuildTranscriptSteps(nil); got != nil {
-		t.Fatalf("BuildTranscriptSteps(nil) = %v, want nil", got)
-	}
+	require.NoError(t, err, "marshal")
+	require.Equal(t, wantJSON, gotJSON, "BuildTranscriptSteps()")
+	require.Nil(t, BuildTranscriptSteps(nil), "BuildTranscriptSteps(nil)")
 }
 
 func TestReporter_PublishCallTranscript(t *testing.T) {
@@ -1031,44 +962,31 @@ func TestReporter_PublishCallTranscript(t *testing.T) {
 	t.Run("nil bus is no-op", func(t *testing.T) {
 		t.Parallel()
 		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
-		if err := r.PublishCallTranscript(context.Background(), call); err != nil {
-			t.Fatalf("PublishCallTranscript() err = %v, want nil", err)
-		}
+		require.NoError(t, r.PublishCallTranscript(context.Background(), call), "PublishCallTranscript()")
 	})
 
 	t.Run("publishes batch with expected metadata and subject", func(t *testing.T) {
 		t.Parallel()
 		bus := &recordingBus{}
 		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
-		if err := r.PublishCallTranscript(context.Background(), call); err != nil {
-			t.Fatalf("PublishCallTranscript() err = %v", err)
-		}
-		if len(bus.calls) != 1 {
-			t.Fatalf("published %d batches, want 1", len(bus.calls))
-		}
+		require.NoError(t, r.PublishCallTranscript(context.Background(), call), "PublishCallTranscript()")
+		require.Len(t, bus.calls, 1)
 		rec := bus.calls[0]
 		wantSubject := pubsub.SubjectTranscriptsStepsForAgent("aerial", call.CallID)
-		if rec.subject != wantSubject {
-			t.Fatalf("subject = %q, want %q", rec.subject, wantSubject)
-		}
-		if rec.msgID != transcriptwire.MsgID(rec.batch) {
-			t.Fatalf("msgID = %q, want %q", rec.msgID, transcriptwire.MsgID(rec.batch))
-		}
-		if rec.batch.Agent != "aerial" || rec.batch.Stack != "aerial" || rec.batch.Engine != "prospera" || rec.batch.Source != "prospera" {
-			t.Fatalf("unexpected batch identity: %+v", rec.batch)
-		}
-		if rec.batch.SessionID != call.CallID || rec.batch.ThreadID != "thread-42" || !rec.batch.Reset || !rec.batch.Final {
-			t.Fatalf("unexpected batch envelope: %+v", rec.batch)
-		}
-		if !rec.batch.FileMtime.Equal(ended) {
-			t.Fatalf("FileMtime = %v, want %v", rec.batch.FileMtime, ended)
-		}
-		if !strings.Contains(rec.batch.Step0Prompt, "Confirm reservation") || !strings.Contains(rec.batch.Step0Prompt, "Ask for patio seating") {
-			t.Fatalf("Step0Prompt missing brief or owner instruction: %q", rec.batch.Step0Prompt)
-		}
-		if len(rec.batch.Steps) != 2 {
-			t.Fatalf("len(Steps) = %d, want 2", len(rec.batch.Steps))
-		}
+		require.Equal(t, wantSubject, rec.subject, "subject")
+		require.Equal(t, transcriptwire.MsgID(rec.batch), rec.msgID, "msgID")
+		require.Equal(t, "aerial", rec.batch.Agent, "batch Agent")
+		require.Equal(t, "aerial", rec.batch.Stack, "batch Stack")
+		require.Equal(t, "prospera", rec.batch.Engine, "batch Engine")
+		require.Equal(t, "prospera", rec.batch.Source, "batch Source")
+		require.Equal(t, call.CallID, rec.batch.SessionID, "batch SessionID")
+		require.Equal(t, "thread-42", rec.batch.ThreadID, "batch ThreadID")
+		require.True(t, rec.batch.Reset, "batch Reset")
+		require.True(t, rec.batch.Final, "batch Final")
+		require.True(t, rec.batch.FileMtime.Equal(ended), "FileMtime = %v, want %v", rec.batch.FileMtime, ended)
+		require.Contains(t, rec.batch.Step0Prompt, "Confirm reservation", "Step0Prompt missing brief")
+		require.Contains(t, rec.batch.Step0Prompt, "Ask for patio seating", "Step0Prompt missing owner instruction")
+		require.Len(t, rec.batch.Steps, 2)
 	})
 
 	t.Run("propagates publish error", func(t *testing.T) {
@@ -1076,9 +994,7 @@ func TestReporter_PublishCallTranscript(t *testing.T) {
 		bus := &recordingBus{pubErr: errors.New("nats down")}
 		r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{})
 		r.SetEventBus(bus)
-		if err := r.PublishCallTranscript(context.Background(), call); err == nil {
-			t.Fatal("PublishCallTranscript() err = nil, want error")
-		}
+		require.Error(t, r.PublishCallTranscript(context.Background(), call), "PublishCallTranscript() err = nil, want error")
 	})
 }
 
@@ -1097,13 +1013,8 @@ func TestReporter_PublishCallTranscript_Fallbacks(t *testing.T) {
 	}
 	bus := &recordingBus{}
 	r := NewReporter(fakes.StaticConfig{Cfg: &config.Config{}}, nil, &fakes.FakeTwilio{}, WithReporterEventBus(bus))
-	if err := r.PublishCallTranscript(context.Background(), inboundCall); err != nil {
-		t.Fatalf("PublishCallTranscript() err = %v", err)
-	}
-	if len(bus.calls) != 1 || !bus.calls[0].batch.FileMtime.Equal(updated) {
-		t.Fatalf("unexpected inbound batch: %+v", bus.calls)
-	}
-	if bus.calls[0].batch.Steps[0].Thinking != "Fallback thought text" {
-		t.Fatalf("Thinking = %q, want fallback text", bus.calls[0].batch.Steps[0].Thinking)
-	}
+	require.NoError(t, r.PublishCallTranscript(context.Background(), inboundCall), "PublishCallTranscript()")
+	require.Len(t, bus.calls, 1, "inbound batches")
+	require.True(t, bus.calls[0].batch.FileMtime.Equal(updated), "inbound batch FileMtime = %v, want %v", bus.calls[0].batch.FileMtime, updated)
+	require.Equal(t, "Fallback thought text", bus.calls[0].batch.Steps[0].Thinking, "Thinking")
 }

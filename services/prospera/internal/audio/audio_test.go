@@ -1,9 +1,10 @@
 package audio
 
 import (
-	"bytes"
-	"math"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type muLawTestCase struct {
@@ -58,12 +59,8 @@ func TestMuLawCodec(t *testing.T) {
 	t.Run("clipping extreme pcm values", func(t *testing.T) {
 		t.Parallel()
 		out := PCM16ToMuLaw([]int16{32767, -32768})
-		if len(out) != 2 {
-			t.Fatalf("len(out) = %d, want 2", len(out))
-		}
-		if out[0] != 0x80 || out[1] != 0x00 {
-			t.Errorf("PCM16ToMuLaw(clipped) = [%02X, %02X], want [80, 00]", out[0], out[1])
-		}
+		require.Len(t, out, 2)
+		assert.Equal(t, []byte{0x80, 0x00}, out, "PCM16ToMuLaw(clipped)")
 	})
 
 	t.Run("all 256 bytes roundtrip", func(t *testing.T) {
@@ -75,23 +72,15 @@ func TestMuLawCodec(t *testing.T) {
 func runMuLawCodecCase(t *testing.T, tc muLawTestCase) {
 	t.Helper()
 	pcm := MuLawToPCM16(tc.input)
-	if len(pcm) != len(tc.wantPCM) {
-		t.Fatalf("len(pcm) = %d, want %d", len(pcm), len(tc.wantPCM))
-	}
+	require.Len(t, pcm, len(tc.wantPCM))
 	for i := range pcm {
-		if pcm[i] != tc.wantPCM[i] {
-			t.Fatalf("pcm[%d] = %d, want %d", i, pcm[i], tc.wantPCM[i])
-		}
+		require.Equal(t, tc.wantPCM[i], pcm[i], "pcm[%d]", i)
 	}
 
 	re := PCM16ToMuLaw(pcm)
-	if len(re) != len(tc.reencode) {
-		t.Fatalf("len(re) = %d, want %d", len(re), len(tc.reencode))
-	}
+	require.Len(t, re, len(tc.reencode))
 	for i := range re {
-		if re[i] != tc.reencode[i] {
-			t.Fatalf("re[%d] = 0x%02X, want 0x%02X", i, re[i], tc.reencode[i])
-		}
+		require.Equal(t, tc.reencode[i], re[i], "re[%d]", i)
 	}
 }
 
@@ -100,19 +89,13 @@ func testMuLawRoundtrip(t *testing.T) {
 	for b := range 256 {
 		in := byte(b)
 		pcm := MuLawToPCM16([]byte{in})
-		if len(pcm) != 1 {
-			t.Fatalf("unexpected pcm len: %d", len(pcm))
-		}
+		require.Len(t, pcm, 1)
 		out := PCM16ToMuLaw(pcm)
-		if len(out) != 1 {
-			t.Fatalf("unexpected out len: %d", len(out))
-		}
+		require.Len(t, out, 1)
 		if in == 0x7F {
-			if out[0] != 0xFF {
-				t.Errorf("roundtrip for 0x7F = 0x%02X, want 0xFF", out[0])
-			}
-		} else if out[0] != in {
-			t.Errorf("roundtrip mismatch for 0x%02X: got 0x%02X (pcm: %d)", in, out[0], pcm[0])
+			assert.Equal(t, byte(0xFF), out[0], "roundtrip for 0x7F")
+		} else {
+			assert.Equal(t, in, out[0], "roundtrip mismatch for 0x%02X (pcm: %d)", in, pcm[0])
 		}
 	}
 }
@@ -125,26 +108,16 @@ func TestResampleAudio(t *testing.T) {
 
 func testResample8kTo16k(t *testing.T) {
 	t.Parallel()
-	if got := Resample8kTo16k(nil); len(got) != 0 {
-		t.Fatalf("empty len = %d, want 0", len(got))
-	}
-	if got := Resample8kTo16k([]int16{100}); len(got) != 2 {
-		t.Fatalf("single sample len = %d, want 2", len(got))
-	}
-	if got := Resample8kTo16k(make([]int16, 160)); len(got) != 320 {
-		t.Fatalf("20ms frame len = %d, want 320", len(got))
-	}
+	require.Empty(t, Resample8kTo16k(nil), "empty")
+	require.Len(t, Resample8kTo16k([]int16{100}), 2, "single sample")
+	require.Len(t, Resample8kTo16k(make([]int16, 160)), 320, "20ms frame")
 
 	input := []int16{1000, 2000, 3000}
 	got := Resample8kTo16k(input)
 	want := []int16{1000, 1500, 2000, 2500, 3000, 3000}
-	if len(got) != len(want) {
-		t.Fatalf("len = %d, want %d", len(got), len(want))
-	}
+	require.Len(t, got, len(want))
 	for i := range got {
-		if got[i] != want[i] {
-			t.Errorf("got[%d] = %d, want %d", i, got[i], want[i])
-		}
+		assert.Equal(t, want[i], got[i], "got[%d]", i)
 	}
 }
 
@@ -163,9 +136,7 @@ func testResample24kTo8k(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := Resample24kTo8k(tc.input)
-			if len(got) != tc.wantLen {
-				t.Fatalf("Resample24kTo8k() len = %d, want %d", len(got), tc.wantLen)
-			}
+			require.Len(t, got, tc.wantLen, "Resample24kTo8k()")
 		})
 	}
 
@@ -174,13 +145,9 @@ func testResample24kTo8k(t *testing.T) {
 		input := []int16{100, 200, 300, 400, 500, 600, 700, 800, 900}
 		got := Resample24kTo8k(input)
 		want := []int16{200, 500, 800}
-		if len(got) != len(want) {
-			t.Fatalf("len = %d, want %d", len(got), len(want))
-		}
+		require.Len(t, got, len(want))
 		for i := range got {
-			if got[i] != want[i] {
-				t.Errorf("got[%d] = %d, want %d", i, got[i], want[i])
-			}
+			assert.Equal(t, want[i], got[i], "got[%d]", i)
 		}
 	})
 }
@@ -200,17 +167,11 @@ func TestPCM16LEByteConversions(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			b := PCM16ToLEBytes(tc.samples)
-			if len(b) != len(tc.samples)*2 {
-				t.Fatalf("len(b) = %d, want %d", len(b), len(tc.samples)*2)
-			}
+			require.Len(t, b, len(tc.samples)*2)
 			roundtrip := LEBytesToPCM16(b)
-			if len(roundtrip) != len(tc.samples) {
-				t.Fatalf("len(roundtrip) = %d, want %d", len(roundtrip), len(tc.samples))
-			}
+			require.Len(t, roundtrip, len(tc.samples))
 			for i := range roundtrip {
-				if roundtrip[i] != tc.samples[i] {
-					t.Fatalf("roundtrip[%d] = %d, want %d", i, roundtrip[i], tc.samples[i])
-				}
+				require.Equal(t, tc.samples[i], roundtrip[i], "roundtrip[%d]", i)
 			}
 		})
 	}
@@ -219,9 +180,7 @@ func TestPCM16LEByteConversions(t *testing.T) {
 		t.Parallel()
 		oddBytes := []byte{0x01, 0x02, 0x03}
 		res := LEBytesToPCM16(oddBytes)
-		if len(res) != 1 {
-			t.Fatalf("len(res) = %d, want 1", len(res))
-		}
+		require.Len(t, res, 1)
 	})
 }
 
@@ -242,9 +201,7 @@ func TestComputeRMS(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := ComputeRMS(tc.samples)
-			if math.Abs(got-tc.wantRMS) > 1e-6 {
-				t.Fatalf("ComputeRMS() = %f, want %f", got, tc.wantRMS)
-			}
+			require.InDelta(t, tc.wantRMS, got, 1e-6, "ComputeRMS()")
 		})
 	}
 }
@@ -266,21 +223,17 @@ func TestEncodePCM16WAV(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			wav := EncodePCM16WAV(tc.samples, tc.sampleRate)
-			if len(wav) != tc.wantLen {
-				t.Fatalf("len(EncodePCM16WAV()) = %d, want %d", len(wav), tc.wantLen)
-			}
-			if tc.wantLen > 0 && (string(wav[0:4]) != "RIFF" || string(wav[8:12]) != "WAVE" || string(wav[36:40]) != "data") {
-				t.Fatalf("invalid WAV header markers: %q / %q / %q", wav[0:4], wav[8:12], wav[36:40])
+			require.Len(t, wav, tc.wantLen, "EncodePCM16WAV()")
+			if tc.wantLen > 0 {
+				require.Equal(t, "RIFF", string(wav[0:4]), "WAV header marker")
+				require.Equal(t, "WAVE", string(wav[8:12]), "WAV header marker")
+				require.Equal(t, "data", string(wav[36:40]), "WAV header marker")
 			}
 		})
 	}
 
-	if got := ClampInt16(40000); got != 32767 {
-		t.Fatalf("ClampInt16(40000) = %d, want 32767", got)
-	}
-	if got := ClampInt16(-40000); got != -32768 {
-		t.Fatalf("ClampInt16(-40000) = %d, want -32768", got)
-	}
+	require.Equal(t, int16(32767), ClampInt16(40000), "ClampInt16(40000)")
+	require.Equal(t, int16(-32768), ClampInt16(-40000), "ClampInt16(-40000)")
 }
 
 type dtmfTestCase struct {
@@ -359,34 +312,26 @@ func TestSynthesizeDTMFMuLaw(t *testing.T) {
 		t.Parallel()
 		upper, err1 := SynthesizeDTMFMuLaw("ABCD")
 		lower, err2 := SynthesizeDTMFMuLaw("abcd")
-		if err1 != nil || err2 != nil {
-			t.Fatalf("unexpected errors: err1=%v, err2=%v", err1, err2)
-		}
-		if !bytes.Equal(upper, lower) {
-			t.Errorf("expected upper and lower DTMF synthesis to produce identical audio")
-		}
+		require.NoError(t, err1)
+		require.NoError(t, err2)
+		assert.Equal(t, upper, lower, "expected upper and lower DTMF synthesis to produce identical audio")
 	})
 }
 
 func runSynthesizeDTMFMuLawCase(t *testing.T, tc dtmfTestCase) {
 	t.Helper()
 	got, err := SynthesizeDTMFMuLaw(tc.sequence)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("SynthesizeDTMFMuLaw(%q) error = %v, wantErr = %v", tc.sequence, err, tc.wantErr)
-	}
 	if tc.wantErr {
+		require.Error(t, err, "SynthesizeDTMFMuLaw(%q)", tc.sequence)
 		return
 	}
-	if len(got) != tc.wantLen {
-		t.Fatalf("SynthesizeDTMFMuLaw(%q) len = %d, want %d", tc.sequence, len(got), tc.wantLen)
-	}
+	require.NoError(t, err, "SynthesizeDTMFMuLaw(%q)", tc.sequence)
+	require.Len(t, got, tc.wantLen, "SynthesizeDTMFMuLaw(%q)", tc.sequence)
 
 	if tc.checkTone && len(got) >= 1280 {
 		tonePCM := MuLawToPCM16(got[:1280])
 		rms := ComputeRMS(tonePCM)
-		if rms < 1000.0 {
-			t.Errorf("tone RMS = %f, expected non-silent dual-tone energy (>1000)", rms)
-		}
+		assert.GreaterOrEqual(t, rms, 1000.0, "tone RMS, expected non-silent dual-tone energy (>1000)")
 	}
 
 	if tc.checkSilent {
@@ -408,9 +353,7 @@ func checkDTMFSilence(t *testing.T, seq string, got []byte) {
 func assertSilenceBytes(t *testing.T, got []byte, start, end int, desc string) {
 	t.Helper()
 	for i := start; i < end; i++ {
-		if got[i] != 0xFF {
-			t.Fatalf("%s at %d = 0x%02X, want 0xFF", desc, i, got[i])
-		}
+		require.Equal(t, byte(0xFF), got[i], "%s at %d", desc, i)
 	}
 }
 
@@ -493,17 +436,10 @@ func TestAMDGreetingController_InboundFrames(t *testing.T) {
 				}
 			}
 
-			if lastAction != tc.wantAction {
-				t.Fatalf("lastAction = %v, want %v", lastAction, tc.wantAction)
-			}
-			if ctrl.IsReleased() != tc.wantReleased {
-				t.Fatalf("IsReleased() = %v, want %v", ctrl.IsReleased(), tc.wantReleased)
-			}
+			require.Equal(t, tc.wantAction, lastAction, "lastAction")
+			require.Equal(t, tc.wantReleased, ctrl.IsReleased(), "IsReleased()")
 			if tc.wantSubNone {
-				sub := ctrl.OnInboundFrame(0.001, 20)
-				if sub != AMDActionNone {
-					t.Fatalf("subsequent action = %v, want AMDActionNone", sub)
-				}
+				require.Equal(t, AMDActionNone, ctrl.OnInboundFrame(0.001, 20), "subsequent action")
 			}
 		})
 	}
@@ -589,17 +525,13 @@ func TestAMDGreetingController_Webhooks(t *testing.T) {
 
 			for i, evt := range tc.events {
 				act := ctrl.OnAMDWebhook(evt)
-				if i < len(tc.wantActions) && act != tc.wantActions[i] {
-					t.Fatalf("event %d (%s) act = %v, want %v", i, evt, act, tc.wantActions[i])
+				if i < len(tc.wantActions) {
+					require.Equal(t, tc.wantActions[i], act, "event %d (%s)", i, evt)
 				}
 			}
 
-			if ctrl.State() != tc.wantState {
-				t.Fatalf("State() = %v, want %v", ctrl.State(), tc.wantState)
-			}
-			if ctrl.IsReleased() != tc.wantReleased {
-				t.Fatalf("IsReleased() = %v, want %v", ctrl.IsReleased(), tc.wantReleased)
-			}
+			require.Equal(t, tc.wantState, ctrl.State(), "State()")
+			require.Equal(t, tc.wantReleased, ctrl.IsReleased(), "IsReleased()")
 		})
 	}
 }

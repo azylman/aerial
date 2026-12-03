@@ -33,5 +33,7 @@ go_test(
         "//pkg/httpkit",
         "//services/prospera/internal/config",
         "//services/prospera/internal/fakes",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )

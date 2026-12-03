@@ -2,9 +2,10 @@ package delivery
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
@@ -142,7 +143,7 @@ func (r *Reporter) PublishCallTranscript(ctx context.Context, call *model.VoiceC
 	subject := pubsub.SubjectTranscriptsStepsForAgent(transcriptAgentName, call.CallID)
 	for _, batch := range batches {
 		if err := r.bus.Publish(ctx, subject, transcriptwire.MsgID(batch), batch); err != nil {
-			return fmt.Errorf("reporter: publish call transcript for %s: %w", call.CallID, err)
+			return oops.In(errDomain).With("call_id", call.CallID).Wrapf(err, "reporter: publish call transcript for %s", call.CallID)
 		}
 	}
 	return nil

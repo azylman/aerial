@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
@@ -139,9 +140,7 @@ func TestMediaStreamSession_RecordsThoughtAndToolWireEvents(t *testing.T) {
 
 	fakeStore := fakes.NewFakeStore()
 	callID := "call-wire-events"
-	if err := fakeStore.CreateOutboundCall(context.Background(), model.VoiceCall{CallID: callID}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall: %v", err)
-	}
+	require.NoError(t, fakeStore.CreateOutboundCall(context.Background(), model.VoiceCall{CallID: callID}, 5), "CreateOutboundCall")
 
 	consultClient := &mockConsultClient{
 		calendarResp: "3pm slot available",
@@ -187,14 +186,10 @@ func TestMediaStreamSession_RecordsThoughtAndToolWireEvents(t *testing.T) {
 	})
 
 	call, err := fakeStore.GetCall(context.Background(), callID)
-	if err != nil {
-		t.Fatalf("GetCall: %v", err)
-	}
+	require.NoError(t, err, "GetCall")
 
 	// Expected sequence: thought, assistant, 5x (tool_call + tool_result) = 12 turns
-	if len(call.Transcript) != 12 {
-		t.Fatalf("len(Transcript) = %d, want 12; turns=%+v", len(call.Transcript), call.Transcript)
-	}
+	require.Len(t, call.Transcript, 12, "Transcript")
 	checks := []struct {
 		idx      int
 		role     string
@@ -216,18 +211,17 @@ func TestMediaStreamSession_RecordsThoughtAndToolWireEvents(t *testing.T) {
 	}
 	for _, c := range checks {
 		got := call.Transcript[c.idx]
-		if got.Role != c.role || got.Thinking != c.thinking || got.ToolCallID != c.toolID || got.ToolName != c.toolName {
-			t.Fatalf("turn[%d] = %+v, want %+v", c.idx, got, c)
+		require.Equal(t, c.role, got.Role, "turn[%d].Role", c.idx)
+		require.Equal(t, c.thinking, got.Thinking, "turn[%d].Thinking", c.idx)
+		require.Equal(t, c.toolID, got.ToolCallID, "turn[%d].ToolCallID", c.idx)
+		require.Equal(t, c.toolName, got.ToolName, "turn[%d].ToolName", c.idx)
+		if c.textSub != "" {
+			require.Contains(t, got.Text, c.textSub, "turn[%d].Text", c.idx)
 		}
-		if c.textSub != "" && !strings.Contains(got.Text, c.textSub) {
-			t.Fatalf("turn[%d].Text = %q, want substring %q", c.idx, got.Text, c.textSub)
+		if c.argsSub != "" {
+			require.Contains(t, string(got.ToolArgs), c.argsSub, "turn[%d].ToolArgs", c.idx)
 		}
-		if c.argsSub != "" && !strings.Contains(string(got.ToolArgs), c.argsSub) {
-			t.Fatalf("turn[%d].ToolArgs = %q, want substring %q", c.idx, string(got.ToolArgs), c.argsSub)
-		}
-		if (got.ToolError != "") != c.wantErr {
-			t.Fatalf("turn[%d].ToolError = %q, wantErr = %v", c.idx, got.ToolError, c.wantErr)
-		}
+		require.Equal(t, c.wantErr, got.ToolError != "", "turn[%d].ToolError = %q", c.idx, got.ToolError)
 	}
 }
 
@@ -248,9 +242,8 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	for _, sess := range []*MediaStreamSession{sessNoDialer, sessNoDialerCfg} {
-		if _, err := sess.dialGemini(canceledCtx, "model", nil); !errors.Is(err, context.Canceled) {
-			t.Fatalf("dialGemini() err = %v, want context canceled", err)
-		}
+		_, err := sess.dialGemini(canceledCtx, "model", nil)
+		require.ErrorIs(t, err, context.Canceled, "dialGemini()")
 	}
 
 	sessFailDial := NewMediaStreamSession(MediaStreamSessionConfig{
@@ -263,7 +256,7 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 	select {
 	case <-sessFailDial.Done():
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for failed-dial session to complete")
+		require.FailNow(t, "timed out waiting for failed-dial session to complete")
 	}
 
 	sessNilConsult := NewMediaStreamSession(MediaStreamSessionConfig{
@@ -291,23 +284,15 @@ func TestMediaStreamSession_NilConnAndDialFallbacks(t *testing.T) {
 			return nil, errors.New("fail reconnect")
 		},
 	})
-	if sessFailReconnect.reconnectGemini(context.Background()) {
-		t.Error("reconnectGemini should return false when dial fails")
-	}
+	assert.False(t, sessFailReconnect.reconnectGemini(context.Background()), "reconnectGemini should return false when dial fails")
 
 	sessHelpers := NewMediaStreamSession(MediaStreamSessionConfig{CallID: "c-helpers"})
 	sessHelpers.sendTwilioMedia([]byte{0x01})
 	sessHelpers.sendTwilioClear()
 	sessHelpers.sendTwilioMark("mark")
-	if err := sessHelpers.sendGeminiAudio(genai.LiveRealtimeInput{}); err == nil {
-		t.Error("expected error when sending audio with nil session")
-	}
-	if err := sessHelpers.sendGeminiClientContent(genai.LiveClientContentInput{}); err == nil {
-		t.Error("expected error when sending client content with nil session")
-	}
-	if err := sessHelpers.sendGeminiToolResponse(genai.LiveToolResponseInput{}); err == nil {
-		t.Error("expected error when sending tool response with nil session")
-	}
+	assert.Error(t, sessHelpers.sendGeminiAudio(genai.LiveRealtimeInput{}), "expected error when sending audio with nil session")
+	assert.Error(t, sessHelpers.sendGeminiClientContent(genai.LiveClientContentInput{}), "expected error when sending client content with nil session")
+	assert.Error(t, sessHelpers.sendGeminiToolResponse(genai.LiveToolResponseInput{}), "expected error when sending tool response with nil session")
 	sessHelpers.handleInboundTwilioMedia(base64.StdEncoding.EncodeToString(make([]byte, 160)))
 	sessHelpers.handleInboundTwilioMedia(base64.StdEncoding.EncodeToString([]byte{}))
 }
@@ -320,18 +305,14 @@ func TestMediaStreamSession_DisconnectedAMDActions(t *testing.T) {
 	sessNoGemini.handleAMDAction(audio.AMDActionSwitchToVoicemail)
 	sessNoGemini.handleAMDAction(audio.AMDActionSpeakVoicemailAndHangup)
 	sessNoGemini.handleAMDAction(audio.AMDActionReleaseGreeting)
-	if !sessNoGemini.greetingReleased {
-		t.Error("expected greeting released after AMDActionReleaseGreeting")
-	}
+	assert.True(t, sessNoGemini.greetingReleased, "expected greeting released after AMDActionReleaseGreeting")
 
 	sessWithDialFail := &MediaStreamSession{
 		geminiDialer: func(ctx context.Context, modelName string, cfg *genai.LiveConnectConfig) (gemini.LiveSession, error) {
 			return nil, errors.New("dial fail")
 		},
 	}
-	if ok := sessWithDialFail.reconnectGemini(context.Background()); ok {
-		t.Fatal("expected reconnect failure")
-	}
+	require.False(t, sessWithDialFail.reconnectGemini(context.Background()), "expected reconnect failure")
 }
 
 func TestMediaStreamSession_TestConnSends(t *testing.T) {
@@ -342,21 +323,18 @@ func TestMediaStreamSession_TestConnSends(t *testing.T) {
 	sessLive.mu.Lock()
 	sessLive.geminiSession = fakeSess
 	sessLive.mu.Unlock()
-	if err := sessLive.Steer("say hello now", "say"); err != nil {
-		t.Fatalf("Steer() err = %v, want nil", err)
-	}
+	require.NoError(t, sessLive.Steer("say hello now", "say"), "Steer()")
 
 	got := fakeSess.lastClientContentText()
-	if !strings.Contains(got, "say immediately") || !strings.Contains(got, "say hello now") {
-		t.Fatalf("gemini payload = %q, want say-immediately instruction", got)
-	}
+	require.Contains(t, got, "say immediately", "gemini payload, want say-immediately instruction")
+	require.Contains(t, got, "say hello now", "gemini payload, want say-immediately instruction")
 }
 
 func TestMediaStreamSession_HandleTwilioHangupMark(t *testing.T) {
 	t.Parallel()
 
 	st := testutil.SetUpTestStore(t)
-	if err := st.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, st.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:     "call-hangup-stored",
 		Direction:  "outbound",
 		State:      "in-progress",
@@ -365,9 +343,7 @@ func TestMediaStreamSession_HandleTwilioHangupMark(t *testing.T) {
 		Brief:      model.CallBrief{Task: "Confirm doctor visit"},
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall failed: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 
 	failingClient := &fakes.FakeTwilio{HangupErr: errors.New("hangup boom")}
 	plainClient := &fakes.FakeTwilio{}
@@ -393,17 +369,12 @@ func TestMediaStreamSession_HandleTwilioHangupMark(t *testing.T) {
 			}
 			sess.SetProviderCallSID(tc.sid)
 			sess.handleTwilioHangupMark(context.Background())
-			if len(tc.client.HungUpCallSIDs) != 1 || tc.client.HungUpCallSIDs[0] != tc.sid {
-				t.Fatalf("hungUpCallSIDs = %q, want [%q]", tc.client.HungUpCallSIDs, tc.sid)
-			}
+			require.Equal(t, []string{tc.sid}, tc.client.HungUpCallSIDs, "hungUpCallSIDs")
 			if tc.withStore {
 				got, err := st.GetCall(context.Background(), tc.callID)
-				if err != nil {
-					t.Fatalf("GetCall() err = %v, want nil", err)
-				}
-				if got == nil || got.State != "completed" {
-					t.Fatalf("stored state = %v, want completed", got)
-				}
+				require.NoError(t, err, "GetCall()")
+				require.NotNil(t, got, "stored call")
+				require.Equal(t, "completed", got.State, "stored state")
 			}
 		})
 	}
@@ -417,12 +388,8 @@ func TestMediaStreamSession_ClearTruncation(t *testing.T) {
 	sess.inCursor = 160
 	sess.outCursor = 200
 	sess.sendTwilioClear()
-	if sess.outCursor != 160 {
-		t.Fatalf("outCursor = %d, want 160 after clear truncation", sess.outCursor)
-	}
-	if len(sess.recordedPCM) != 160 {
-		t.Fatalf("len(recordedPCM) = %d, want 160 after clear truncation", len(sess.recordedPCM))
-	}
+	require.Equal(t, 160, sess.outCursor, "outCursor after clear truncation")
+	require.Len(t, sess.recordedPCM, 160, "recordedPCM after clear truncation")
 }
 
 func TestMediaStreamSession_RecordingEdges(t *testing.T) {
@@ -432,40 +399,26 @@ func TestMediaStreamSession_RecordingEdges(t *testing.T) {
 	sess.recordedPCM = make([]int16, 4)
 	sess.inCursor = 1
 	sess.recordInboundPCM([]int16{7, 8})
-	if sess.recordedPCM[1] != 7 {
-		t.Fatalf("recordedPCM[1] = %d, want 7", sess.recordedPCM[1])
-	}
-	if sess.recordedPCM[2] != 8 {
-		t.Fatalf("recordedPCM[2] = %d, want 8", sess.recordedPCM[2])
-	}
-	if len(sess.recordedPCM) != 4 {
-		t.Fatalf("len(recordedPCM) = %d, want 4", len(sess.recordedPCM))
-	}
+	require.Equal(t, int16(7), sess.recordedPCM[1], "recordedPCM[1]")
+	require.Equal(t, int16(8), sess.recordedPCM[2], "recordedPCM[2]")
+	require.Len(t, sess.recordedPCM, 4, "recordedPCM")
 	sess.inCursor = 4
 	sess.recordInboundPCM([]int16{5})
-	if len(sess.recordedPCM) != 5 {
-		t.Fatalf("len(recordedPCM) = %d, want 5 after append", len(sess.recordedPCM))
-	}
+	require.Len(t, sess.recordedPCM, 5, "recordedPCM after append")
 
 	sessFull := NewMediaStreamSession(MediaStreamSessionConfig{CallID: "call-rec-full"})
 	sessFull.inCursor = maxRecordingSamples
 	sessFull.recordInboundPCM([]int16{9})
-	if sessFull.inCursor != maxRecordingSamples {
-		t.Fatalf("inCursor = %d, want cap %d", sessFull.inCursor, maxRecordingSamples)
-	}
+	require.Equal(t, maxRecordingSamples, sessFull.inCursor, "inCursor cap")
 
 	sessOut := NewMediaStreamSession(MediaStreamSessionConfig{CallID: "call-rec-out"})
 	sessOut.recordedPCM = make([]int16, 4)
 	sessOut.recordOutboundUlaw([]byte{0xFE})
-	if len(sessOut.recordedPCM) != 4 {
-		t.Fatalf("len(recordedPCM) = %d, want 4", len(sessOut.recordedPCM))
-	}
+	require.Len(t, sessOut.recordedPCM, 4, "recordedPCM")
 
 	sessOutFull := NewMediaStreamSession(MediaStreamSessionConfig{CallID: "call-rec-out-full"})
 	sessOutFull.inCursor = maxRecordingSamples
 	sessOutFull.outCursor = maxRecordingSamples
 	sessOutFull.recordOutboundUlaw([]byte{0xFE})
-	if sessOutFull.outCursor != maxRecordingSamples {
-		t.Fatalf("outCursor = %d, want cap %d", sessOutFull.outCursor, maxRecordingSamples)
-	}
+	require.Equal(t, maxRecordingSamples, sessOutFull.outCursor, "outCursor cap")
 }

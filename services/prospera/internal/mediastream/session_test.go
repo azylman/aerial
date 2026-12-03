@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
@@ -225,7 +227,7 @@ func requireBridgeSession(t *testing.T, ran <-chan *MediaStreamSession) *MediaSt
 	case sess := <-ran:
 		return sess
 	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for the bridge session to run")
+		require.FailNow(t, "timed out waiting for the bridge session to run")
 		return nil
 	}
 }
@@ -258,9 +260,7 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 	)
 
 	token, err := tokenMgr.Issue("call-test-bridge", 30*time.Second)
-	if err != nil {
-		t.Fatalf("Issue() err = %v", err)
-	}
+	require.NoError(t, err, "Issue()")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sessionMgr.HandleMediaWebSocket(w, r)
@@ -274,9 +274,7 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
-	if err != nil {
-		t.Fatalf("dial twilio media stream failed: %v", err)
-	}
+	require.NoError(t, err, "dial twilio media stream")
 	defer twilioWS.Close()
 
 	startMsg := map[string]any{
@@ -287,21 +285,17 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 			"callSid":   "CA_twilio_123",
 		},
 	}
-	if err = twilioWS.WriteJSON(startMsg); err != nil {
-		t.Fatalf("write start event: %v", err)
-	}
+	require.NoError(t, twilioWS.WriteJSON(startMsg), "write start event")
 
 	sess := requireBridgeSession(t, bridgeRan)
 
 	select {
 	case <-sess.Started():
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for session start event")
+		require.FailNow(t, "timed out waiting for session start event")
 	}
 
-	if got := sess.ProviderCallSID(); got != "CA_twilio_123" {
-		t.Fatalf("ProviderCallSID() = %q, want CA_twilio_123 from start event", got)
-	}
+	require.Equal(t, "CA_twilio_123", sess.ProviderCallSID(), "ProviderCallSID() from start event")
 
 	injectTwilioAudioFrames(t, twilioWS)
 
@@ -309,21 +303,17 @@ func TestMediaStreamBridge_Lifecycle(t *testing.T) {
 
 	waitForMediaFrame(t, twilioWS)
 
-	if err := sessionMgr.SteerCall(t.Context(), "call-test-bridge", "test_end_trigger", "guidance"); err != nil {
-		t.Fatalf("trigger end_call err: %v", err)
-	}
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), "call-test-bridge", "test_end_trigger", "guidance"), "trigger end_call")
 
 	waitForHangupMark(t, twilioWS)
 
 	select {
 	case <-sess.Done():
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for session to complete")
+		require.FailNow(t, "timed out waiting for session to complete")
 	}
 
-	if !fakeGem.hasRealtimeAudio() {
-		t.Error("expected Gemini Live to receive realtimeInput.audio chunk after normalized AMD cadence release")
-	}
+	assert.True(t, fakeGem.hasRealtimeAudio(), "expected Gemini Live to receive realtimeInput.audio chunk after normalized AMD cadence release")
 }
 
 func respondLifecycleGeminiEvent(fakeGem *fakeLiveSession, input genai.LiveClientContentInput) {
@@ -417,47 +407,37 @@ func injectTwilioAudioFrames(t *testing.T, ws *websocket.Conn) {
 	loudPayload := base64.StdEncoding.EncodeToString(loudUlaw)
 
 	for range 15 {
-		if err := ws.WriteJSON(map[string]any{
+		require.NoError(t, ws.WriteJSON(map[string]any{
 			"event":     "media",
 			"streamSid": "MZ123",
 			"media": map[string]any{
 				"payload": loudPayload,
 			},
-		}); err != nil {
-			t.Fatalf("WriteJSON media frame failed: %v", err)
-		}
+		}), "WriteJSON media frame")
 	}
 	for range 31 {
-		if err := ws.WriteJSON(map[string]any{
+		require.NoError(t, ws.WriteJSON(map[string]any{
 			"event":     "media",
 			"streamSid": "MZ123",
 			"media": map[string]any{
 				"payload": quietPayload,
 			},
-		}); err != nil {
-			t.Fatalf("WriteJSON media frame failed: %v", err)
-		}
+		}), "WriteJSON media frame")
 	}
 }
 
 func waitForMediaFrame(t *testing.T, ws *websocket.Conn) {
 	t.Helper()
 	for {
-		if err := ws.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
-			t.Fatalf("SetReadDeadline failed: %v", err)
-		}
+		require.NoError(t, ws.SetReadDeadline(time.Now().Add(3*time.Second)), "SetReadDeadline")
 		_, data, err := ws.ReadMessage()
-		if err != nil {
-			t.Fatalf("reading from Twilio WS failed: %v", err)
-		}
+		require.NoError(t, err, "reading from Twilio WS")
 		var evt map[string]any
 		if err := json.Unmarshal(data, &evt); err != nil {
 			continue
 		}
 		if evt["event"] == "media" {
-			if evt["streamSid"] != "MZ123" {
-				t.Errorf("outbound media frame streamSid = %v, want MZ123", evt["streamSid"])
-			}
+			assert.Equal(t, "MZ123", evt["streamSid"], "outbound media frame streamSid")
 			return
 		}
 	}
@@ -466,25 +446,19 @@ func waitForMediaFrame(t *testing.T, ws *websocket.Conn) {
 func waitForHangupMark(t *testing.T, ws *websocket.Conn) {
 	t.Helper()
 	for {
-		if err := ws.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
-			t.Fatalf("SetReadDeadline failed: %v", err)
-		}
+		require.NoError(t, ws.SetReadDeadline(time.Now().Add(3*time.Second)), "SetReadDeadline")
 		_, data, err := ws.ReadMessage()
-		if err != nil {
-			t.Fatalf("reading from Twilio WS failed before hangup mark: %v", err)
-		}
+		require.NoError(t, err, "reading from Twilio WS failed before hangup mark")
 		var evt map[string]any
 		if err := json.Unmarshal(data, &evt); err != nil {
 			continue
 		}
 		if markObj, ok := evt["mark"].(map[string]any); ok && evt["event"] == "mark" && markObj["name"] == "hangup" {
-			if err := ws.WriteJSON(map[string]any{
+			require.NoError(t, ws.WriteJSON(map[string]any{
 				"event":     "mark",
 				"streamSid": "MZ123",
 				"mark":      map[string]any{"name": "hangup"},
-			}); err != nil {
-				t.Fatalf("WriteJSON hangup mark failed: %v", err)
-			}
+			}), "WriteJSON hangup mark")
 			return
 		}
 	}
@@ -527,9 +501,7 @@ func TestMediaStream_TransparentReconnect(t *testing.T) {
 	)
 
 	token, err := tokenMgr.Issue("call-reconnect", 30*time.Second)
-	if err != nil {
-		t.Fatalf("Issue failed: %v", err)
-	}
+	require.NoError(t, err, "Issue")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sessionMgr.HandleMediaWebSocket(w, r)
@@ -541,32 +513,26 @@ func TestMediaStream_TransparentReconnect(t *testing.T) {
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
-	if err != nil {
-		t.Fatalf("dial twilio ws failed: %v", err)
-	}
+	require.NoError(t, err, "dial twilio ws")
 	defer twilioWS.Close()
 
-	if err := twilioWS.WriteJSON(map[string]any{
+	require.NoError(t, twilioWS.WriteJSON(map[string]any{
 		"event":     "start",
 		"streamSid": "MZ_recon",
 		"start":     map[string]any{"streamSid": "MZ_recon", "callSid": "CA_recon"},
-	}); err != nil {
-		t.Fatalf("WriteJSON start failed: %v", err)
-	}
+	}), "WriteJSON start")
 
 	select {
 	case <-reconnected:
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for Gemini reconnection")
+		require.FailNow(t, "timed out waiting for Gemini reconnection")
 	}
 
 	countMu.Lock()
 	finalCount := connCount
 	countMu.Unlock()
 
-	if finalCount < 2 {
-		t.Fatalf("expected Gemini to reconnect (connCount >= 2), got %d", finalCount)
-	}
+	require.GreaterOrEqual(t, finalCount, 2, "expected Gemini to reconnect (connCount >= 2)")
 }
 
 func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
@@ -608,9 +574,7 @@ func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 	)
 
 	token, err := tokenMgr.Issue("call-bargein", 30*time.Second)
-	if err != nil {
-		t.Fatalf("Issue failed: %v", err)
-	}
+	require.NoError(t, err, "Issue")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sessionMgr.HandleMediaWebSocket(w, r)
@@ -622,25 +586,21 @@ func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
-	if err != nil {
-		t.Fatalf("dial twilio ws failed: %v", err)
-	}
+	require.NoError(t, err, "dial twilio ws")
 	defer twilioWS.Close()
 
-	if err := twilioWS.WriteJSON(map[string]any{
+	require.NoError(t, twilioWS.WriteJSON(map[string]any{
 		"event":     "start",
 		"streamSid": "MZ_barge",
 		"start":     map[string]any{"streamSid": "MZ_barge", "callSid": "CA_barge"},
-	}); err != nil {
-		t.Fatalf("WriteJSON start failed: %v", err)
-	}
+	}), "WriteJSON start")
 
 	sess := requireBridgeSession(t, bridgeRan)
 
 	select {
 	case <-sess.Started():
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for start")
+		require.FailNow(t, "timed out waiting for start")
 	}
 
 	sess.handleAMDAction(audio.AMDActionReleaseGreeting)
@@ -648,21 +608,15 @@ func TestMediaStream_BargeInAndVoicemail(t *testing.T) {
 	sess.handleAMDAction(audio.AMDActionSpeakVoicemailAndHangup)
 	sess.HandleAMD("human")
 
-	if err := sess.Steer("guidance instruction", "guidance"); err != nil {
-		t.Fatalf("Steer failed: %v", err)
-	}
-	if err := sess.Steer("say instruction", "say"); err != nil {
-		t.Fatalf("Steer failed: %v", err)
-	}
+	require.NoError(t, sess.Steer("guidance instruction", "guidance"), "Steer")
+	require.NoError(t, sess.Steer("say instruction", "say"), "Steer")
 
 	sess.handleInboundTwilioMedia("")
 	sess.handleInboundTwilioMedia("invalid-base64!!!")
 
 	executeBargeInToolCalls(context.Background(), sess)
 
-	if !waitForClearEvent(twilioWS) {
-		t.Error("expected to see clear event on Twilio WS after barge-in/voicemail")
-	}
+	assert.True(t, waitForClearEvent(twilioWS), "expected to see clear event on Twilio WS after barge-in/voicemail")
 }
 
 func executeBargeInToolCalls(ctx context.Context, sess *MediaStreamSession) {
@@ -793,9 +747,7 @@ func runMediaWebSocketModeCase(t *testing.T, tc mediaWebSocketModeTestCase) {
 	)
 
 	token, err := tokenMgr.Issue(tc.callID, 30*time.Second)
-	if err != nil {
-		t.Fatalf("Issue failed: %v", err)
-	}
+	require.NoError(t, err, "Issue")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sessionMgr.HandleMediaWebSocket(w, r)
@@ -807,68 +759,50 @@ func runMediaWebSocketModeCase(t *testing.T, tc mediaWebSocketModeTestCase) {
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
-	if err != nil {
-		t.Fatalf("dial twilio ws failed: %v", err)
-	}
+	require.NoError(t, err, "dial twilio ws")
 	defer twilioWS.Close()
 
-	if err := twilioWS.WriteJSON(map[string]any{
+	require.NoError(t, twilioWS.WriteJSON(map[string]any{
 		"event":     "start",
 		"streamSid": tc.streamSID,
 		"start":     map[string]any{"streamSid": tc.streamSID, "callSid": tc.providerSID},
-	}); err != nil {
-		t.Fatalf("WriteJSON start failed: %v", err)
-	}
+	}), "WriteJSON start")
 
 	sess := requireBridgeSession(t, bridgeRan)
 
-	if tc.wantPromptSub != "" && !strings.Contains(sess.systemPrompt, tc.wantPromptSub) {
-		t.Fatalf("system prompt missing %q:\n%s", tc.wantPromptSub, sess.systemPrompt)
+	if tc.wantPromptSub != "" {
+		require.Contains(t, sess.systemPrompt, tc.wantPromptSub, "system prompt")
 	}
-	if tc.wantGreetSub != "" && !strings.Contains(sess.openingGreeting, tc.wantGreetSub) {
-		t.Fatalf("openingGreeting missing %q: %s", tc.wantGreetSub, sess.openingGreeting)
+	if tc.wantGreetSub != "" {
+		require.Contains(t, sess.openingGreeting, tc.wantGreetSub, "openingGreeting")
 	}
 
 	select {
 	case <-sess.Started():
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for start")
+		require.FailNow(t, "timed out waiting for start")
 	}
 
-	if err := twilioWS.WriteJSON(map[string]any{
+	require.NoError(t, twilioWS.WriteJSON(map[string]any{
 		"event": "stop",
 		"stop":  map[string]any{"callSid": tc.providerSID},
-	}); err != nil {
-		t.Fatalf("WriteJSON stop failed: %v", err)
-	}
+	}), "WriteJSON stop")
 
 	select {
 	case <-sess.Done():
 	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for done")
+		require.FailNow(t, "timed out waiting for done")
 	}
 }
 
 func exerciseBridgeSteerAndAMD(t *testing.T, sessionMgr *CallSessionManager, callID, providerSID string) {
 	t.Helper()
-	if err := sessionMgr.SteerCall(t.Context(), callID, "Focus on price confirmation", "guidance"); err != nil {
-		t.Fatalf("SteerCall(guidance) error: %v", err)
-	}
-	if err := sessionMgr.SteerCall(t.Context(), callID, "Understood, thank you", "say"); err != nil {
-		t.Fatalf("SteerCall(say) error: %v", err)
-	}
-	if err := sessionMgr.SteerCall(t.Context(), callID, "test_dtmf_trigger", "guidance"); err != nil {
-		t.Fatalf("trigger dtmf err: %v", err)
-	}
-	if err := sessionMgr.SteerCall(t.Context(), callID, "test_calendar_trigger", "guidance"); err != nil {
-		t.Fatalf("trigger calendar err: %v", err)
-	}
-	if err := sessionMgr.SteerCall(t.Context(), callID, "test_memory_trigger", "guidance"); err != nil {
-		t.Fatalf("trigger memory err: %v", err)
-	}
-	if err := sessionMgr.HandleAMDWebhook(t.Context(), providerSID, "human"); err != nil {
-		t.Fatalf("HandleAMDWebhook() error: %v", err)
-	}
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), callID, "Focus on price confirmation", "guidance"), "SteerCall(guidance)")
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), callID, "Understood, thank you", "say"), "SteerCall(say)")
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), callID, "test_dtmf_trigger", "guidance"), "trigger dtmf")
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), callID, "test_calendar_trigger", "guidance"), "trigger calendar")
+	require.NoError(t, sessionMgr.SteerCall(t.Context(), callID, "test_memory_trigger", "guidance"), "trigger memory")
+	require.NoError(t, sessionMgr.HandleAMDWebhook(t.Context(), providerSID, "human"), "HandleAMDWebhook()")
 }
 
 func setupMediaWebSocketStoreCall(t *testing.T, st *store.PGStore, tc mediaWebSocketModeTestCase) {
@@ -876,7 +810,7 @@ func setupMediaWebSocketStoreCall(t *testing.T, st *store.PGStore, tc mediaWebSo
 	ctx := t.Context()
 	switch tc.direction {
 	case "outbound":
-		if err := st.CreateOutboundCall(ctx, model.VoiceCall{
+		require.NoError(t, st.CreateOutboundCall(ctx, model.VoiceCall{
 			CallID:     tc.callID,
 			Direction:  "outbound",
 			State:      "initiated",
@@ -889,11 +823,9 @@ func setupMediaWebSocketStoreCall(t *testing.T, st *store.PGStore, tc mediaWebSo
 			},
 			StartedAt: time.Now().UTC(),
 			UpdatedAt: time.Now().UTC(),
-		}, 5); err != nil {
-			t.Fatalf("CreateOutboundCall failed: %v", err)
-		}
+		}, 5), "CreateOutboundCall")
 	case "inbound":
-		if err := st.CreateInboundCall(ctx, model.VoiceCall{
+		require.NoError(t, st.CreateInboundCall(ctx, model.VoiceCall{
 			CallID:     tc.callID,
 			Direction:  "inbound",
 			State:      "in-progress",
@@ -901,8 +833,6 @@ func setupMediaWebSocketStoreCall(t *testing.T, st *store.PGStore, tc mediaWebSo
 			ToNumber:   "+15105550100",
 			StartedAt:  time.Now().UTC(),
 			UpdatedAt:  time.Now().UTC(),
-		}); err != nil {
-			t.Fatalf("CreateInboundCall failed: %v", err)
-		}
+		}), "CreateInboundCall")
 	}
 }

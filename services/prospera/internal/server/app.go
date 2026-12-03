@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"log/slog"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	restate "github.com/restatedev/sdk-go"
 	ingress "github.com/restatedev/sdk-go/ingress"
 	restateServer "github.com/restatedev/sdk-go/server"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -28,6 +28,9 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/store"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.server"
 
 var newProsperaBusFn = func(ctx context.Context, busURL string) (pubsub.Bus, error) {
 	return pubsub.NewJetStreamBus(ctx, busURL)
@@ -90,7 +93,7 @@ func shutdownApp(ctx context.Context, httpServer *http.Server, server *Server, e
 	}
 
 	if shutdownErr != nil {
-		return fmt.Errorf("app: server shutdown: %w", shutdownErr)
+		return oops.In(errDomain).Wrapf(shutdownErr, "app: server shutdown")
 	}
 	return nil
 }
@@ -168,7 +171,7 @@ func SweepUnfinishedReports(ctx context.Context, client *http.Client, st store.S
 	}
 	calls, err := st.ListUnfinishedReportCalls(ctx, 100)
 	if err != nil {
-		return fmt.Errorf("list unfinished report calls: %w", err)
+		return oops.In(errDomain).Wrapf(err, "list unfinished report calls")
 	}
 	ic := ingress.NewClient(cleanIngress, ingress.WithHttpClient(tracing.Client(client)))
 	var errs []error
@@ -187,17 +190,17 @@ func SweepUnfinishedReports(ctx context.Context, client *http.Client, st store.S
 // endpoints) are read once here; everything else is read per request from cfgSrc.
 func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) error {
 	if cfgSrc == nil {
-		return fmt.Errorf("app: config cannot be nil")
+		return oops.In(errDomain).Errorf("app: config cannot be nil")
 	}
 	cfg := cfgSrc.Current()
 	port := strings.TrimSpace(cfg.Port)
 	if port == "" {
-		return fmt.Errorf("app: port cannot be empty")
+		return oops.In(errDomain).Errorf("app: port cannot be empty")
 	}
 
 	db, err := store.OpenDB(ctx, cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("app: open db: %w", err)
+		return oops.In(errDomain).Wrapf(err, "app: open db")
 	}
 	st := store.NewPGStore(db)
 	defer httpkit.CloseWarn(st, "prospera store on shutdown")
@@ -254,13 +257,13 @@ func RunApp(ctx context.Context, cfgSrc *httpkit.Reloadable[config.Config]) erro
 	restateHandler, err := restateSrv.Handler()
 	if err != nil {
 		httpkit.CloseWarn(httpServer, "prospera http server")
-		return fmt.Errorf("app: create restate handler: %w", err)
+		return oops.In(errDomain).Wrapf(err, "app: create restate handler")
 	}
 
 	_, restateHTTPSrv, restateErrChan, err := restatekit.StartServer(ctx, ":"+restatePort, restateHandler)
 	if err != nil {
 		httpkit.CloseWarn(httpServer, "prospera http server")
-		return fmt.Errorf("app: listen on restate port %s: %w", restatePort, err)
+		return oops.In(errDomain).Wrapf(err, "app: listen on restate port %s", restatePort)
 	}
 
 	go func() {

@@ -55,9 +55,7 @@ func (j *fakeJournal) context(t *testing.T, key string) restate.ObjectContext {
 			idx := pos
 			pos++
 			if idx < len(j.entries) {
-				if err := json.Unmarshal(j.entries[idx], output); err != nil {
-					t.Fatalf("replay step %d: %v", idx, err)
-				}
+				require.NoError(t, json.Unmarshal(j.entries[idx], output), "replay step %d", idx)
 				return nil
 			}
 			res, err := fn(mockRunContext{Context: context.Background()})
@@ -68,13 +66,9 @@ func (j *fakeJournal) context(t *testing.T, key string) restate.ObjectContext {
 				panic(attemptAborted{err: err})
 			}
 			raw, err := json.Marshal(res)
-			if err != nil {
-				t.Fatalf("journal step %d: %v", idx, err)
-			}
+			require.NoError(t, err, "journal step %d", idx)
 			j.entries = append(j.entries, raw)
-			if err := json.Unmarshal(raw, output); err != nil {
-				t.Fatalf("decode step %d: %v", idx, err)
-			}
+			require.NoError(t, json.Unmarshal(raw, output), "decode step %d", idx)
 			return nil
 		}).Maybe()
 	return restate.WithMockContext(mc)
