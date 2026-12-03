@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -515,8 +516,25 @@ func DefaultWatchdogOptions(timeoutMinutes int) WatchdogOptions {
 }
 
 func TestDefaultWatchdogOptions(t *testing.T) {
-	if opts := DefaultWatchdogOptions(5); opts.InactivityTimeout == 0 || opts.MaxDuration == 0 {
-		t.Errorf("expected non-zero watchdog options")
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		timeoutMinutes int
+		wantMax        time.Duration
+	}{
+		{"five minutes", 5, 5 * time.Minute},
+		{"ten minutes", 10, 10 * time.Minute},
+		{"zero minutes", 0, 0},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			opts := DefaultWatchdogOptions(tc.timeoutMinutes)
+			require.Equal(t, 5*time.Minute, opts.InactivityTimeout)
+			require.Equal(t, tc.wantMax, opts.MaxDuration)
+			require.Equal(t, "stream-json", opts.OutputFormat)
+		})
 	}
 }
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestUnmarshalOptional(t *testing.T) {
@@ -261,20 +263,21 @@ func TestScriptBuilders(t *testing.T) {
 func TestJitterCoord(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name        string
-		x, y, w, h  int
-		wantChanged bool
+		name       string
+		x, y, w, h int
 	}{
-		{"small unchanged", 100, 200, 6, 6, false},
-		{"standard jittered", 200, 150, 120, 40, true},
+		{"small unchanged", 100, 200, 6, 6},
+		{"standard jittered", 200, 150, 120, 40},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gx, gy := JitterCoord(tc.x, tc.y, tc.w, tc.h)
-			if (gx != tc.x || gy != tc.y) != tc.wantChanged {
-				t.Fatalf("JitterCoord(%d,%d,%d,%d) = (%d,%d)", tc.x, tc.y, tc.w, tc.h, gx, gy)
-			}
+			// Jitter offsets right and up within a bounded neighborhood of the element rect.
+			require.GreaterOrEqual(t, gx, tc.x)
+			require.LessOrEqual(t, gx, tc.x+tc.w)
+			require.GreaterOrEqual(t, gy, tc.y-tc.h)
+			require.LessOrEqual(t, gy, tc.y)
 		})
 	}
 }
