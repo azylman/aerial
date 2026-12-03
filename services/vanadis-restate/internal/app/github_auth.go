@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/githubauth"
@@ -107,15 +108,15 @@ type ServiceSettings struct {
 func ReadServiceSettings(path string, readFile func(string) ([]byte, error)) (ServiceSettings, error) {
 	data, err := readFile(path)
 	if err != nil {
-		return ServiceSettings{}, fmt.Errorf("read service config %s: %w", path, err)
+		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "read service config %s", path)
 	}
 	var cfg serviceYAML
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return ServiceSettings{}, fmt.Errorf("parse service config %s: %w", path, err)
+		return ServiceSettings{}, oops.In(errDomain).Wrapf(err, "parse service config %s", path)
 	}
 	owner := strings.Trim(strings.TrimSpace(cfg.VanadisRestate.GitHubOwner), "/")
 	if owner == "" {
-		return ServiceSettings{}, fmt.Errorf("vanadis_restate.github_owner is not set in %s", path)
+		return ServiceSettings{}, oops.In(errDomain).Errorf("vanadis_restate.github_owner is not set in %s", path)
 	}
 	return ServiceSettings{
 		GitHubOwner:             owner,

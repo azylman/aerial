@@ -2,8 +2,9 @@ package prstate
 
 import (
 	"fmt"
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -101,25 +102,14 @@ func TestRepoState_ApplyPRIndex(t *testing.T) {
 			t.Parallel()
 			st := seededRepoState(tc.seed, tc.heldSHAs)
 			changed, replay := st.ApplyPRIndex(tc.ev)
-			if changed != tc.wantChanged {
-				t.Fatalf("changed = %v, want %v", changed, tc.wantChanged)
-			}
-			if !slices.Equal(replay, tc.wantReplay) {
-				t.Fatalf("replay = %v, want %v", replay, tc.wantReplay)
-			}
-			if got := st.OpenPRNumbers(); !slices.Equal(got, tc.wantOpen) {
-				t.Fatalf("open = %v, want %v", got, tc.wantOpen)
-			}
-			if got := st.DeployingPRNumbers(); !slices.Equal(got, tc.wantDeploying) {
-				t.Fatalf("deploying = %v, want %v", got, tc.wantDeploying)
-			}
+			require.Equal(t, tc.wantChanged, changed, "changed")
+			require.Equal(t, tc.wantReplay, replay, "replay")
+			require.Equal(t, tc.wantOpen, st.OpenPRNumbers(), "open")
+			require.Equal(t, tc.wantDeploying, st.DeployingPRNumbers(), "deploying")
 			entry, ok := st.ResolveSHA(tc.probeSHA)
-			if (entry.PRNumber != 0) != ok {
-				t.Fatalf("ResolveSHA(%q) ok = %v, entry = %+v", tc.probeSHA, ok, entry)
-			}
-			if entry.PRNumber != tc.wantPR || entry.Branch != tc.wantBranch {
-				t.Fatalf("ResolveSHA(%q) = (%d,%q), want (%d,%q)", tc.probeSHA, entry.PRNumber, entry.Branch, tc.wantPR, tc.wantBranch)
-			}
+			require.Equal(t, ok, entry.PRNumber != 0, "ResolveSHA(%q) ok = %v, entry = %+v", tc.probeSHA, ok, entry)
+			require.Equal(t, tc.wantPR, entry.PRNumber, "ResolveSHA(%q) PR", tc.probeSHA)
+			require.Equal(t, tc.wantBranch, entry.Branch, "ResolveSHA(%q) branch", tc.probeSHA)
 		})
 	}
 }
@@ -145,12 +135,8 @@ func TestRepoState_IndexRetention(t *testing.T) {
 			t.Parallel()
 			st := seededRepoState(tc.seed, nil)
 			entry, ok := st.ResolveSHA(tc.probeSHA)
-			if (entry.PRNumber != 0) != ok {
-				t.Fatalf("ResolveSHA(%q) ok = %v, entry = %+v", tc.probeSHA, ok, entry)
-			}
-			if entry.PRNumber != tc.wantPR {
-				t.Fatalf("ResolveSHA(%q) = %d, want %d", tc.probeSHA, entry.PRNumber, tc.wantPR)
-			}
+			require.Equal(t, ok, entry.PRNumber != 0, "ResolveSHA(%q) ok = %v, entry = %+v", tc.probeSHA, ok, entry)
+			require.Equal(t, tc.wantPR, entry.PRNumber, "ResolveSHA(%q)", tc.probeSHA)
 		})
 	}
 }
@@ -181,9 +167,9 @@ func TestRepoState_ResolveSHA(t *testing.T) {
 				st = nil
 			}
 			entry, ok := st.ResolveSHA(tc.sha)
-			if entry.PRNumber != tc.wantPR || entry.Branch != tc.wantBranch || ok != tc.wantOK {
-				t.Fatalf("ResolveSHA(%q) = (%d,%q,%v), want (%d,%q,%v)", tc.sha, entry.PRNumber, entry.Branch, ok, tc.wantPR, tc.wantBranch, tc.wantOK)
-			}
+			require.Equal(t, tc.wantPR, entry.PRNumber, "ResolveSHA(%q) PR", tc.sha)
+			require.Equal(t, tc.wantBranch, entry.Branch, "ResolveSHA(%q) branch", tc.sha)
+			require.Equal(t, tc.wantOK, ok, "ResolveSHA(%q) ok", tc.sha)
 		})
 	}
 }
@@ -210,9 +196,8 @@ func TestRepoState_PRStatus(t *testing.T) {
 				st = nil
 			}
 			got, ok := st.PRStatus(tc.pr)
-			if got != tc.want || ok != tc.wantOK {
-				t.Fatalf("PRStatus(%d) = (%+v,%v), want (%+v,%v)", tc.pr, got, ok, tc.want, tc.wantOK)
-			}
+			require.Equal(t, tc.want, got, "PRStatus(%d)", tc.pr)
+			require.Equal(t, tc.wantOK, ok, "PRStatus(%d) ok", tc.pr)
 		})
 	}
 }
@@ -235,15 +220,11 @@ func TestRepoState_RoutingSetsNilSafe(t *testing.T) {
 			if tc.nilState {
 				st = nil
 			}
-			if got := st.OpenPRNumbers(); !slices.Equal(got, tc.wantOpen) {
-				t.Fatalf("open = %v, want %v", got, tc.wantOpen)
-			}
-			if got := st.DeployingPRNumbers(); !slices.Equal(got, tc.wantDeploying) {
-				t.Fatalf("deploying = %v, want %v", got, tc.wantDeploying)
-			}
-			if changed, replay := st.ApplyPRIndex(idxActive(101, "h1", "", 0)); changed != !tc.nilState || len(replay) > 0 {
-				t.Fatalf("ApplyPRIndex changed = %v (replay = %v), want %v", changed, replay, !tc.nilState)
-			}
+			require.Equal(t, tc.wantOpen, st.OpenPRNumbers(), "open")
+			require.Equal(t, tc.wantDeploying, st.DeployingPRNumbers(), "deploying")
+			changed, replay := st.ApplyPRIndex(idxActive(101, "h1", "", 0))
+			require.Equal(t, !tc.nilState, changed, "ApplyPRIndex changed")
+			require.Empty(t, replay, "ApplyPRIndex replay")
 		})
 	}
 }
@@ -293,23 +274,18 @@ func TestRepoState_HoldSHAEvent(t *testing.T) {
 				st = nil
 			}
 			held, evicted := st.HoldSHAEvent(SHAKindPush, SHAEvent{Repo: "azylman/aerial", SHA: tc.sha, Handler: prwire.PRHandlerMerged})
-			if held.ID != tc.wantID {
-				t.Fatalf("held id = %d, want %d", held.ID, tc.wantID)
-			}
+			require.Equal(t, tc.wantID, held.ID, "held id")
 			var gotEvicted []uint64
 			for _, e := range evicted {
 				gotEvicted = append(gotEvicted, e.ID)
 			}
-			if !slices.Equal(gotEvicted, tc.wantEvictedIDs) {
-				t.Fatalf("evicted = %v, want %v", gotEvicted, tc.wantEvictedIDs)
-			}
+			require.Equal(t, tc.wantEvictedIDs, gotEvicted, "evicted")
 			if tc.nilState {
 				return
 			}
 			got := heldSHAs(st)
-			if len(got) != tc.wantHeldLen || got[len(got)-1] != tc.wantLast {
-				t.Fatalf("held = %d ending %q, want %d ending %q", len(got), got[len(got)-1], tc.wantHeldLen, tc.wantLast)
-			}
+			require.Len(t, got, tc.wantHeldLen, "held")
+			require.Equal(t, tc.wantLast, got[len(got)-1], "held last")
 		})
 	}
 }
@@ -340,15 +316,11 @@ func TestRepoState_TakeHeld(t *testing.T) {
 			for _, h := range st.TakeHeld(tc.sha) {
 				gotIDs = append(gotIDs, h.ID)
 			}
-			if !slices.Equal(gotIDs, tc.wantIDs) {
-				t.Fatalf("taken ids = %v, want %v", gotIDs, tc.wantIDs)
-			}
+			require.Equal(t, tc.wantIDs, gotIDs, "taken ids")
 			if tc.nilState {
 				return
 			}
-			if got := heldSHAs(st); !slices.Equal(got, tc.wantLeft) {
-				t.Fatalf("left = %v, want %v", got, tc.wantLeft)
-			}
+			require.Equal(t, tc.wantLeft, heldSHAs(st), "left")
 		})
 	}
 }
@@ -376,15 +348,12 @@ func TestRepoState_ExpireHeld(t *testing.T) {
 				st = nil
 			}
 			got, ok := st.ExpireHeld(tc.id)
-			if got.Event.SHA != tc.wantSHA || ok != tc.wantOK {
-				t.Fatalf("ExpireHeld(%d) = (%q,%v), want (%q,%v)", tc.id, got.Event.SHA, ok, tc.wantSHA, tc.wantOK)
-			}
+			require.Equal(t, tc.wantSHA, got.Event.SHA, "ExpireHeld(%d) SHA", tc.id)
+			require.Equal(t, tc.wantOK, ok, "ExpireHeld(%d) ok", tc.id)
 			if tc.nilState {
 				return
 			}
-			if left := heldSHAs(st); !slices.Equal(left, tc.wantLeft) {
-				t.Fatalf("left = %v, want %v", left, tc.wantLeft)
-			}
+			require.Equal(t, tc.wantLeft, heldSHAs(st), "left")
 		})
 	}
 }
@@ -454,11 +423,9 @@ func TestRepoState_UpdatedForMain(t *testing.T) {
 			t.Parallel()
 			st := seedUpdatedForMainRepo(tc.nilState, tc.reMainSHA, tc.seedPRs)
 			applyUpdatedForMainStep(st, tc)
-			if got := st.WasPRUpdatedForMain(tc.checkPR); got != tc.wantUpdated {
-				t.Fatalf("WasPRUpdatedForMain(%d) = %v, want %v", tc.checkPR, got, tc.wantUpdated)
-			}
-			if st != nil && (st.UpdatedForMain == nil) != tc.wantMapIsNil {
-				t.Fatalf("st.UpdatedForMain == nil is %v, want %v", st.UpdatedForMain == nil, tc.wantMapIsNil)
+			require.Equal(t, tc.wantUpdated, st.WasPRUpdatedForMain(tc.checkPR), "WasPRUpdatedForMain(%d)", tc.checkPR)
+			if st != nil {
+				require.Equal(t, tc.wantMapIsNil, st.UpdatedForMain == nil, "st.UpdatedForMain == nil")
 			}
 		})
 	}
@@ -525,14 +492,12 @@ func TestRepoState_QueuePositions(t *testing.T) {
 			t.Parallel()
 			st := seedQueuePositionRepo(tc.nilState, tc.seedPR, tc.seedHead, tc.seedPos)
 			gotRecorded := applyQueuePositionStep(st, tc)
-			if tc.recordPR != 0 && gotRecorded != tc.wantRecorded {
-				t.Fatalf("RecordPRQueuePosition(%d, %q, %q) = %v, want %v", tc.recordPR, tc.recordHead, tc.recordPos, gotRecorded, tc.wantRecorded)
+			if tc.recordPR != 0 {
+				require.Equal(t, tc.wantRecorded, gotRecorded, "RecordPRQueuePosition(%d, %q, %q)", tc.recordPR, tc.recordHead, tc.recordPos)
 			}
-			if gotHas := st.HasPRQueuePosition(tc.checkPR); gotHas != tc.wantHas {
-				t.Fatalf("HasPRQueuePosition(%d) = %v, want %v", tc.checkPR, gotHas, tc.wantHas)
-			}
-			if st != nil && (st.QueuePositions == nil) != tc.wantMapIsNil {
-				t.Fatalf("st.QueuePositions == nil is %v, want %v", st.QueuePositions == nil, tc.wantMapIsNil)
+			require.Equal(t, tc.wantHas, st.HasPRQueuePosition(tc.checkPR), "HasPRQueuePosition(%d)", tc.checkPR)
+			if st != nil {
+				require.Equal(t, tc.wantMapIsNil, st.QueuePositions == nil, "st.QueuePositions == nil")
 			}
 		})
 	}
@@ -600,14 +565,12 @@ func TestRepoState_BlockedHeads(t *testing.T) {
 			t.Parallel()
 			st := seedBlockedHeadsRepo(tc.nilState, tc.seedPR, tc.seedHead, tc.seedPos)
 			applyBlockedHeadsStep(st, tc)
-			if got := st.IsPRHeadBlocked(tc.checkPR, tc.checkHead); got != tc.wantIsBlocked {
-				t.Fatalf("IsPRHeadBlocked(%d, %q) = %v, want %v", tc.checkPR, tc.checkHead, got, tc.wantIsBlocked)
+			require.Equal(t, tc.wantIsBlocked, st.IsPRHeadBlocked(tc.checkPR, tc.checkHead), "IsPRHeadBlocked(%d, %q)", tc.checkPR, tc.checkHead)
+			if st != nil {
+				require.Equal(t, tc.wantMapIsNil, st.BlockedHeads == nil, "st.BlockedHeads == nil")
 			}
-			if st != nil && (st.BlockedHeads == nil) != tc.wantMapIsNil {
-				t.Fatalf("st.BlockedHeads == nil is %v, want %v", st.BlockedHeads == nil, tc.wantMapIsNil)
-			}
-			if tc.seedPos != "" && st != nil && st.HasPRQueuePosition(tc.seedPR) {
-				t.Fatalf("st.HasPRQueuePosition(%d) = true, want false after mark", tc.seedPR)
+			if tc.seedPos != "" && st != nil {
+				require.False(t, st.HasPRQueuePosition(tc.seedPR), "st.HasPRQueuePosition(%d) after mark", tc.seedPR)
 			}
 		})
 	}
@@ -700,9 +663,7 @@ func TestRepoState_PriorUndeployedMergedPRNumbers(t *testing.T) {
 				}
 			}
 			got := st.PriorUndeployedMergedPRNumbers(tc.anchorPR, tc.anchorSHA)
-			if !slices.Equal(got, tc.want) {
-				t.Fatalf("PriorUndeployedMergedPRNumbers(%d, %q) = %v, want %v", tc.anchorPR, tc.anchorSHA, got, tc.want)
-			}
+			require.Equal(t, tc.want, got, "PriorUndeployedMergedPRNumbers(%d, %q)", tc.anchorPR, tc.anchorSHA)
 		})
 	}
 }
@@ -718,7 +679,7 @@ func TestRepoState_EvictClosedPRsProtectsUndeployedMerged(t *testing.T) {
 	seed = append(seed, closed...)
 	st := seededRepoState(seed, nil)
 	got, ok := st.PRStatus(1)
-	if !ok || !got.Merged || got.Deployed {
-		t.Fatalf("PRStatus(1) = (%+v, %v), want merged undeployed PR preserved", got, ok)
-	}
+	require.True(t, ok, "PRStatus(1) ok")
+	require.True(t, got.Merged, "PRStatus(1) want merged PR preserved: %+v", got)
+	require.False(t, got.Deployed, "PRStatus(1) want undeployed PR preserved: %+v", got)
 }

@@ -35,6 +35,7 @@ go_library(
         "//services/vanadis-restate/internal/store",
         "@com_github_prometheus_client_golang//prometheus:go_default_library",
         "@com_github_restatedev_sdk_go//:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
         "@io_opentelemetry_go_otel_trace//:go_default_library",
     ],
 )

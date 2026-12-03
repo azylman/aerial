@@ -14,11 +14,11 @@ package store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
@@ -27,13 +27,13 @@ import (
 // RetryActionChunk is intentionally concrete-only until durable intake is wired.
 func (s *Store) RetryActionChunk(ctx context.Context, req RetryActionChunkRequest) (*RetryActionChunkResult, error) {
 	if s == nil || s.db == nil {
-		return nil, errors.New("database connection is nil")
+		return nil, oops.In(errDomain).New("database connection is nil")
 	}
 	if strings.TrimSpace(req.BuildID) == "" || strings.TrimSpace(req.ChunkID) == "" || strings.TrimSpace(req.ExpectedDispatchID) == "" || strings.TrimSpace(req.Reason) == "" {
-		return nil, fmt.Errorf("%w: build, chunk, expected dispatch and reason are required", ErrInvalidBuildInput)
+		return nil, oops.In(errDomain).Errorf("%w: build, chunk, expected dispatch and reason are required", ErrInvalidBuildInput)
 	}
 	if !ValidRetryInstructionPair(req) {
-		return nil, fmt.Errorf("%w: expected_instructions and replacement_instructions must be paired and nonblank", ErrInvalidBuildInput)
+		return nil, oops.In(errDomain).Errorf("%w: expected_instructions and replacement_instructions must be paired and nonblank", ErrInvalidBuildInput)
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -55,7 +55,7 @@ func (s *Store) RetryActionChunk(ctx context.Context, req RetryActionChunkReques
 	if !replay {
 		// PostgreSQL stores stall_nudges as an integer; never wrap a generation.
 		if c.StallNudges >= 2147483647 {
-			return nil, fmt.Errorf("%w: generation exhausted", ErrBuildConflict)
+			return nil, oops.In(errDomain).Errorf("%w: generation exhausted", ErrBuildConflict)
 		}
 		const reset = `UPDATE vanadis_chunks SET instructions = COALESCE($2, instructions), status = 'pending', stall_nudges = stall_nudges + 1, repo = CASE WHEN mode = 'action' THEN '' ELSE repo END, pr_number = NULL, started_at = NULL, completed_at = NULL, ci_fail_count = 0, ci_checks = '{}'::jsonb, rollout_state = '{}'::jsonb, banner = '', updated_at = CURRENT_TIMESTAMP WHERE id = $1;`
 		if _, err := tx.Exec(ctx, reset, c.ID, req.ReplacementInstructions); err != nil {
@@ -115,7 +115,7 @@ func retryActionCandidate(b model.VanadisBuild, chunks []model.VanadisChunk, req
 	}
 	c := *selected
 	conflict := func() (model.VanadisChunk, bool, error) {
-		return model.VanadisChunk{}, false, fmt.Errorf("%w: action retry preconditions changed", ErrBuildConflict)
+		return model.VanadisChunk{}, false, oops.In(errDomain).Errorf("%w: action retry preconditions changed", ErrBuildConflict)
 	}
 	if c.BuildID != req.BuildID || !isRetryableMode(c.Mode) || c.StallNudges < 0 {
 		return conflict()

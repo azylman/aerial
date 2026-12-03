@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -123,11 +122,11 @@ func mapRestateIngressError(opLabel string, err error) error {
 	}
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		if msg := strings.TrimSpace(ie.Message()); msg != "" {
-			return fmt.Errorf("restate %s error (%d): %s", opLabel, int(ie.Code()), msg)
+			return oops.In(errDomain).Errorf("restate %s error (%d): %s", opLabel, int(ie.Code()), msg)
 		}
-		return fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, int(ie.Code()), ie.Error())
+		return oops.In(errDomain).Errorf("restate %s returned HTTP %d: %s", opLabel, int(ie.Code()), ie.Error())
 	}
-	return fmt.Errorf("%s failed: %w", opLabel, err)
+	return oops.In(errDomain).Wrapf(err, "%s failed", opLabel)
 }
 
 // effectiveAgent resolves the first non-empty explicit value, else AgentFromContext(ctx), else c.agentName, else defaultAgentName.
@@ -151,10 +150,10 @@ func (c *RestateEriClient) effectiveAgent(ctx context.Context, explicit ...strin
 
 func (c *RestateEriClient) executeRestateDispatch(ctx context.Context, req eriwire.BrainDispatchRequest) (eriwire.RestateEnqueueEnvelope, error) {
 	if c == nil {
-		return eriwire.RestateEnqueueEnvelope{}, errors.New("restate eri client is nil")
+		return eriwire.RestateEnqueueEnvelope{}, oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.ingressClient == nil {
-		return eriwire.RestateEnqueueEnvelope{}, errors.New("restate url not configured")
+		return eriwire.RestateEnqueueEnvelope{}, oops.In(errDomain).New("restate url not configured")
 	}
 	dispatchAgent := c.effectiveAgent(ctx, req.Agent)
 	req.Agent = dispatchAgent
@@ -176,10 +175,10 @@ func (c *RestateEriClient) executeRestateDispatch(ctx context.Context, req eriwi
 
 func (c *RestateEriClient) Dispatch(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.restateURL == "" {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 
 	res, err := c.executeRestateDispatch(ctx, req)
@@ -193,16 +192,16 @@ func (c *RestateEriClient) Dispatch(ctx context.Context, req eriwire.BrainDispat
 	case "", statusOK, eriwire.StatusAccepted, eriwire.StatusAlreadyExists:
 		return nil
 	default:
-		return fmt.Errorf("restate rejected dispatch %q (status %q)", req.ID, res.Status)
+		return oops.In(errDomain).With("dispatch_id", req.ID).Errorf("restate rejected dispatch %q (status %q)", req.ID, res.Status)
 	}
 }
 
 func (c *RestateEriClient) DispatchAccepted(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.restateURL == "" {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 
 	res, err := c.executeRestateDispatch(ctx, req)
@@ -218,19 +217,19 @@ func (c *RestateEriClient) DispatchAccepted(ctx context.Context, req eriwire.Bra
 			return nil
 		}
 	}
-	return fmt.Errorf("restate did not accept dispatch %q (status %q, identity %q)", req.ID, res.Status, effectiveID)
+	return oops.In(errDomain).With("dispatch_id", req.ID).Errorf("restate did not accept dispatch %q (status %q, identity %q)", req.ID, res.Status, effectiveID)
 }
 
 func (c *RestateEriClient) CancelDispatch(ctx context.Context, chunkID string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	targetChunk := strings.TrimSpace(chunkID)
 	if targetChunk == "" {
 		return nil
 	}
 	if c.ingressClient == nil {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 	key := "vanadis-" + targetChunk
 	svc := DispatchSessionServiceName(c.effectiveAgent(ctx))
@@ -245,14 +244,14 @@ func (c *RestateEriClient) CancelDispatch(ctx context.Context, chunkID string) e
 
 func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanThreadID, cleanPrompt := strings.TrimSpace(threadID), strings.TrimSpace(prompt)
 	if cleanThreadID == "" || cleanPrompt == "" {
 		return nil
 	}
 	if c.restateURL == "" {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 
 	msgID := deterministicPromptMessageID(cleanThreadID, cleanPrompt)
@@ -264,17 +263,17 @@ func (c *RestateEriClient) Prompt(ctx context.Context, threadID, prompt string) 
 // with identical prompt text are never deduplicated against an earlier wake.
 func (c *RestateEriClient) PromptKeyed(ctx context.Context, threadID, prompt, idempotencyKey string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
 	if cleanThreadID == "" || cleanPrompt == "" {
 		return nil
 	}
 	if c.restateURL == "" {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 	if cleanKey == "" {
-		return errors.New("prompt idempotency key is required")
+		return oops.In(errDomain).New("prompt idempotency key is required")
 	}
 
 	msgID := deterministicPromptMessageID(cleanThreadID, cleanKey)
@@ -314,7 +313,7 @@ var errRestateNotConfigured = errors.New("restate url not configured")
 // back to eri HTTP.
 func (c *RestateEriClient) PromptAgent(ctx context.Context, agentName, threadID, prompt, idempotencyKey string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanThreadID, cleanPrompt, cleanKey := strings.TrimSpace(threadID), strings.TrimSpace(prompt), strings.TrimSpace(idempotencyKey)
 	if cleanThreadID == "" || cleanPrompt == "" {
@@ -324,7 +323,7 @@ func (c *RestateEriClient) PromptAgent(ctx context.Context, agentName, threadID,
 		return errRestateNotConfigured
 	}
 	if cleanKey == "" {
-		return errors.New("prompt idempotency key is required")
+		return oops.In(errDomain).New("prompt idempotency key is required")
 	}
 	return c.enqueueThreadPrompt(ctx, c.resolveAgent(agentName), cleanThreadID, cleanPrompt, deterministicPromptMessageID(cleanThreadID, cleanKey), cleanKey)
 }
@@ -334,7 +333,7 @@ func (c *RestateEriClient) PromptAgent(ctx context.Context, agentName, threadID,
 // It never falls back to eri HTTP.
 func (c *RestateEriClient) DispatchRestate(ctx context.Context, req eriwire.BrainDispatchRequest) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.restateURL == "" {
 		return errRestateNotConfigured
@@ -347,7 +346,7 @@ func (c *RestateEriClient) DispatchRestate(ctx context.Context, req eriwire.Brai
 // never falls back to eri HTTP.
 func (c *RestateEriClient) MessageAgent(ctx context.Context, agentName, channelID, content string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanChannelID, cleanContent := strings.TrimSpace(channelID), strings.TrimSpace(content)
 	if cleanChannelID == "" || cleanContent == "" {
@@ -359,7 +358,7 @@ func (c *RestateEriClient) MessageAgent(ctx context.Context, agentName, channelI
 	c.widgetMu.RUnlock()
 	mda, ok := deliverer.(agentMessageDeliverer)
 	if !hasDiscordAuth || !ok || mda == nil {
-		return errors.New("no agent direct message deliverer configured")
+		return oops.In(errDomain).New("no agent direct message deliverer configured")
 	}
 	return mda.DeliverDirectMessageWithAgent(ctx, c.resolveAgent(agentName), cleanChannelID, cleanContent)
 }
@@ -402,10 +401,10 @@ func (c *RestateEriClient) resolveAgent(name string) string {
 
 func (c *RestateEriClient) Widget(ctx context.Context, req StatusWidgetRequest) (string, error) {
 	if c == nil {
-		return "", errors.New("restate eri client is nil")
+		return "", oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.restateURL == "" {
-		return "", errors.New("restate url not configured")
+		return "", oops.In(errDomain).New("restate url not configured")
 	}
 	if strings.TrimSpace(req.Agent) == "" {
 		req.Agent = c.effectiveAgent(ctx)
@@ -416,7 +415,7 @@ func (c *RestateEriClient) Widget(ctx context.Context, req StatusWidgetRequest) 
 	c.widgetMu.RUnlock()
 
 	if deliverer == nil || !hasDiscordToken {
-		return "", errors.New("direct widget delivery is unconfigured")
+		return "", oops.In(errDomain).New("direct widget delivery is unconfigured")
 	}
 
 	return deliverer.DeliverStatusWidget(ctx, req)
@@ -427,7 +426,7 @@ func (c *RestateEriClient) Widget(ctx context.Context, req StatusWidgetRequest) 
 // delete route, so without direct delivery it is a no-op.
 func (c *RestateEriClient) DeleteWidget(ctx context.Context, agentName, channelID, messageID string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanChannelID, cleanMessageID := strings.TrimSpace(channelID), strings.TrimSpace(messageID)
 	if cleanChannelID == "" || cleanMessageID == "" {
@@ -445,14 +444,14 @@ func (c *RestateEriClient) DeleteWidget(ctx context.Context, agentName, channelI
 
 func (c *RestateEriClient) Message(ctx context.Context, channelID, content string) error {
 	if c == nil {
-		return errors.New("restate eri client is nil")
+		return oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanChannelID, cleanContent := strings.TrimSpace(channelID), strings.TrimSpace(content)
 	if cleanChannelID == "" || cleanContent == "" {
 		return nil
 	}
 	if c.restateURL == "" {
-		return errors.New("restate url not configured")
+		return oops.In(errDomain).New("restate url not configured")
 	}
 
 	c.widgetMu.RLock()
@@ -461,21 +460,21 @@ func (c *RestateEriClient) Message(ctx context.Context, channelID, content strin
 	c.widgetMu.RUnlock()
 
 	if !hasDiscordAuth || deliverer == nil {
-		return errors.New("direct message delivery is unconfigured")
+		return oops.In(errDomain).New("direct message delivery is unconfigured")
 	}
 
 	if mda, ok := deliverer.(agentMessageDeliverer); ok && mda != nil {
 		return mda.DeliverDirectMessageWithAgent(ctx, c.effectiveAgent(ctx), cleanChannelID, cleanContent)
 	}
 
-	return errors.New("direct message delivery is unconfigured")
+	return oops.In(errDomain).New("direct message delivery is unconfigured")
 }
 
 // ClaimChecklistHandoff claims a thread's recorded checklist card for buildID
 // via ThreadSession/ClaimChecklistHandoff.
 func (c *RestateEriClient) ClaimChecklistHandoff(ctx context.Context, threadID, buildID string) (cardwire.ClaimChecklistHandoffResponse, error) {
 	if c == nil {
-		return cardwire.ClaimChecklistHandoffResponse{}, errors.New("restate eri client is nil")
+		return cardwire.ClaimChecklistHandoffResponse{}, oops.In(errDomain).New("restate eri client is nil")
 	}
 	cleanThreadID, cleanBuildID := strings.TrimSpace(threadID), strings.TrimSpace(buildID)
 	if cleanThreadID == "" || cleanBuildID == "" {
@@ -505,36 +504,36 @@ type cardWriteResult struct {
 
 func (c *RestateEriClient) doCardJSON(ctx context.Context, method, path string, payload any) (cardWriteResult, error) {
 	if c == nil {
-		return cardWriteResult{}, errors.New("restate eri client is nil")
+		return cardWriteResult{}, oops.In(errDomain).New("restate eri client is nil")
 	}
 	if c.eriURL == "" {
-		return cardWriteResult{}, errors.New("eri url not configured")
+		return cardWriteResult{}, oops.In(errDomain).New("eri url not configured")
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return cardWriteResult{}, fmt.Errorf("cards client: marshal request: %w", err)
+		return cardWriteResult{}, oops.In(errDomain).Wrapf(err, "cards client: marshal request")
 	}
 	targetURL := c.eriURL + path
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, bytes.NewReader(body))
 	if err != nil {
-		return cardWriteResult{}, fmt.Errorf("cards client: build request: %w", err)
+		return cardWriteResult{}, oops.In(errDomain).Wrapf(err, "cards client: build request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return cardWriteResult{}, fmt.Errorf("cards client: %s %s: %w", method, targetURL, err)
+		return cardWriteResult{}, oops.In(errDomain).Wrapf(err, "cards client: %s %s", method, targetURL)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		errBody, readErr := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if readErr != nil {
-			return cardWriteResult{}, fmt.Errorf("cards client: %s %s returned status %d", method, targetURL, resp.StatusCode)
+			return cardWriteResult{}, oops.In(errDomain).Errorf("cards client: %s %s returned status %d", method, targetURL, resp.StatusCode)
 		}
-		return cardWriteResult{}, fmt.Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(errBody)))
+		return cardWriteResult{}, oops.In(errDomain).Errorf("cards client: %s %s returned status %d: %s", method, targetURL, resp.StatusCode, strings.TrimSpace(string(errBody)))
 	}
 	var out cardWriteResult
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out); err != nil && !errors.Is(err, io.EOF) {
-		return cardWriteResult{}, fmt.Errorf("cards client: decode response: %w", err)
+		return cardWriteResult{}, oops.In(errDomain).Wrapf(err, "cards client: decode response")
 	}
 	out.MessageID = strings.TrimSpace(out.MessageID)
 	out.Agent = strings.TrimSpace(out.Agent)

@@ -3,9 +3,10 @@ package prstate
 import (
 	"context"
 	"errors"
-	"reflect"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -157,32 +158,24 @@ func TestHandleConflictCheck(t *testing.T) {
 			h := testConflictHandlers(t, store, &checker, &sched)
 			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: tc.evHead, ReopenEpoch: tc.evEpoch, GateGeneration: tc.seed.gen}
 			out, err := h.HandleConflictCheck(context.Background(), key, ev)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("HandleConflictCheck err = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "HandleConflictCheck err")
+			} else {
+				require.NoError(t, err, "HandleConflictCheck err")
 			}
 			if tc.seed.head == "" {
 				return
 			}
-			if out != tc.want {
-				t.Fatalf("outcome = %+v, want %+v", out, tc.want)
-			}
-			if len(checker.calls) != tc.wantCheckerCalls {
-				t.Fatalf("checker calls = %d, want %d", len(checker.calls), tc.wantCheckerCalls)
-			}
+			require.Equal(t, tc.want, out, "outcome")
+			require.Len(t, checker.calls, tc.wantCheckerCalls, "checker calls")
 			var delays []time.Duration
 			for _, c := range sched.calls {
 				delays = append(delays, c.delay)
 			}
-			if !reflect.DeepEqual(delays, tc.wantDelays) {
-				t.Fatalf("recheck delays = %v, want %v", delays, tc.wantDelays)
-			}
+			require.Equal(t, tc.wantDelays, delays, "recheck delays")
 			ps, ok := store.LoadPR(key)
-			if !ok {
-				t.Fatalf("PR %q missing after check", key)
-			}
-			if got := ps.WasEffectDispatched(ps.EffectKeyFor(prwire.EffectGitHubConflictCheck, ps.HeadSHA, "", "")); got != tc.wantDispatched {
-				t.Fatalf("conflict check key dispatched = %v, want %v", got, tc.wantDispatched)
-			}
+			require.True(t, ok, "PR %q missing after check", key)
+			require.Equal(t, tc.wantDispatched, ps.WasEffectDispatched(ps.EffectKeyFor(prwire.EffectGitHubConflictCheck, ps.HeadSHA, "", "")), "conflict check key dispatched")
 		})
 	}
 }
@@ -209,29 +202,27 @@ func TestHandleConflictCheckConflictedRetry(t *testing.T) {
 			h := testConflictHandlers(t, store, &fakeConflictChecker{conflicted: true}, scheduler)
 			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "abc123", GateGeneration: 2}
 			first, err := h.HandleConflictCheck(ctx, key, ev)
-			if (err != nil) != tc.wantFirstErr {
-				t.Fatalf("first check err = %v, wantErr %v", err, tc.wantFirstErr)
+			if tc.wantFirstErr {
+				require.Error(t, err, "first check err")
+			} else {
+				require.NoError(t, err, "first check err")
 			}
-			if first.RecheckScheduled {
-				t.Fatalf("first check scheduled a recheck despite scheduler failure")
-			}
+			require.False(t, first.RecheckScheduled, "first check scheduled a recheck despite scheduler failure")
 			second, err := h.HandleConflictCheck(ctx, key, ev)
-			if (err != nil) != tc.wantSecondErr {
-				t.Fatalf("retry check err = %v, wantErr %v", err, tc.wantSecondErr)
+			if tc.wantSecondErr {
+				require.Error(t, err, "retry check err")
+			} else {
+				require.NoError(t, err, "retry check err")
 			}
-			if !tc.wantSecondErr && (!second.RecheckScheduled || second.AlreadyDispatched || !second.Conflicted) {
-				t.Fatalf("retry outcome = %+v, want scheduled recheck on a fresh attempt", second)
+			if !tc.wantSecondErr {
+				require.True(t, second.RecheckScheduled, "retry outcome = %+v, want scheduled recheck", second)
+				require.False(t, second.AlreadyDispatched, "retry outcome = %+v, want a fresh attempt", second)
+				require.True(t, second.Conflicted, "retry outcome = %+v, want conflicted", second)
 			}
-			if len(scheduler.calls) != 2 {
-				t.Fatalf("scheduler calls = %d, want 2 attempts", len(scheduler.calls))
-			}
+			require.Len(t, scheduler.calls, 2, "scheduler calls")
 			ps, ok := store.LoadPR(key)
-			if !ok {
-				t.Fatalf("PR %q missing after retry", key)
-			}
-			if got := ps.WasEffectDispatched(ps.EffectKeyFor(prwire.EffectGitHubConflictCheck, "abc123", "", "")); got != tc.wantDispatched {
-				t.Fatalf("conflict check key dispatched = %v, want %v", got, tc.wantDispatched)
-			}
+			require.True(t, ok, "PR %q missing after retry", key)
+			require.Equal(t, tc.wantDispatched, ps.WasEffectDispatched(ps.EffectKeyFor(prwire.EffectGitHubConflictCheck, "abc123", "", "")), "conflict check key dispatched")
 		})
 	}
 }
@@ -257,12 +248,12 @@ func TestNewConflictHandlers(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			h, err := NewConflictHandlers(tc.store, tc.conflicts, tc.reschedule)
-			gotErr := ""
-			if err != nil {
-				gotErr = err.Error()
-			}
-			if gotErr != tc.wantErr || (h != nil) != (tc.wantErr == "") {
-				t.Fatalf("NewConflictHandlers() = (%v, %q), want error %q", h, gotErr, tc.wantErr)
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				require.NotNil(t, h)
+			} else {
+				require.EqualError(t, err, tc.wantErr)
+				require.Nil(t, h)
 			}
 		})
 	}

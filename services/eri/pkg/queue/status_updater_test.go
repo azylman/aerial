@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/runner"
 )
 
@@ -52,9 +55,7 @@ func TestFormatToolStatus(t *testing.T) {
 		{"invoke_subagent", "Codebase Researcher", 2200 * time.Millisecond, "Spawning `Codebase Researcher`... (2.2s)"},
 	}
 	for _, tt := range tests {
-		if got := FormatToolStatus(tt.toolName, tt.commandName, tt.elapsed); got != tt.expected {
-			t.Errorf("FormatToolStatus(%q, %q, %v) = %q, want %q", tt.toolName, tt.commandName, tt.elapsed, got, tt.expected)
-		}
+		assert.Equal(t, tt.expected, FormatToolStatus(tt.toolName, tt.commandName, tt.elapsed), "FormatToolStatus(%q, %q, %v)", tt.toolName, tt.commandName, tt.elapsed)
 	}
 }
 
@@ -70,9 +71,7 @@ func TestFormatToolActivity(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			if got := FormatToolActivity(tt.toolName, tt.commandName); got != tt.expected {
-				t.Errorf("FormatToolActivity(%q, %q) = %q, want %q", tt.toolName, tt.commandName, got, tt.expected)
-			}
+			assert.Equal(t, tt.expected, FormatToolActivity(tt.toolName, tt.commandName), "FormatToolActivity(%q, %q)", tt.toolName, tt.commandName)
 		})
 	}
 }
@@ -130,7 +129,7 @@ func testStatusUpdaterBasicFlow(t *testing.T) {
 	select {
 	case <-h.sendDone:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for ticker send")
+		require.FailNow(t, "timed out waiting for ticker send")
 	}
 	u.Stop()
 	u.DeleteStatusMessage()
@@ -138,11 +137,10 @@ func testStatusUpdaterBasicFlow(t *testing.T) {
 	select {
 	case <-h.deleteDone:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for delete")
+		require.FailNow(t, "timed out waiting for delete")
 	}
-	if h.sends.Load() == 0 || h.deletes.Load() != 1 {
-		t.Errorf("expected sends > 0 and 1 delete, got sends=%d deletes=%d", h.sends.Load(), h.deletes.Load())
-	}
+	assert.NotZero(t, h.sends.Load(), "expected sends > 0")
+	assert.Equal(t, int32(1), h.deletes.Load(), "expected 1 delete")
 }
 
 func testStatusUpdaterDebounceAndSync(t *testing.T) {
@@ -153,9 +151,8 @@ func testStatusUpdaterDebounceAndSync(t *testing.T) {
 	uDebounce.flush()
 	uDebounce.Stop()
 	uDebounce.DeleteStatusMessage()
-	if hDebounce.sends.Load() != 0 || hDebounce.deletes.Load() != 0 {
-		t.Errorf("expected 0 sends/deletes, got sends=%d deletes=%d", hDebounce.sends.Load(), hDebounce.deletes.Load())
-	}
+	assert.Zero(t, hDebounce.sends.Load(), "expected 0 sends")
+	assert.Zero(t, hDebounce.deletes.Load(), "expected 0 deletes")
 
 	hSync := newStatusUpdaterHarness()
 	uSync := NewStatusUpdater(nil, "thread-sync", true, hSync.options(WithSyncDelete(), WithStatusDebounce(0), WithStatusInterval(2*time.Millisecond))...)
@@ -163,13 +160,11 @@ func testStatusUpdaterDebounceAndSync(t *testing.T) {
 	select {
 	case <-hSync.sendDone:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for sync ticker send")
+		require.FailNow(t, "timed out waiting for sync ticker send")
 	}
 	uSync.Stop()
 	uSync.DeleteStatusMessage()
-	if hSync.deletes.Load() != 1 {
-		t.Fatalf("expected synchronous delete count 1, got %d", hSync.deletes.Load())
-	}
+	require.Equal(t, int32(1), hSync.deletes.Load(), "expected synchronous delete count 1")
 }
 
 func TestStatusUpdater_DebounceAndFastTurn(t *testing.T) {
@@ -206,48 +201,38 @@ func runStatusUpdaterLifecycleCase(t *testing.T, tt statusUpdaterLifecycleCase) 
 		updater.flush()
 	}
 
-	if h.sends.Load() != 1 {
-		t.Fatalf("expected 1 send, got %d", h.sends.Load())
-	}
+	require.Equal(t, int32(1), h.sends.Load(), "expected 1 send")
 	last := h.lastText.Load()
-	if last == nil || !strings.Contains(*last, tt.wantSendSub) {
-		t.Errorf("expected text to mention %q, got %v", tt.wantSendSub, last)
+	if assert.NotNil(t, last, "expected sent text") {
+		assert.Contains(t, *last, tt.wantSendSub, "expected text to mention")
 	}
 	if tt.checkPostDone {
 		updater.HandleStep(&runner.StepUpdateEvent{StepType: "tool", ToolName: "view_file", State: "DONE"})
 		updater.HandleStep(&runner.StepUpdateEvent{StepType: "agent_response"})
 		updater.flush()
-		if h.edits.Load() == 0 {
-			t.Errorf("expected at least 1 edit, got %d", h.edits.Load())
-		}
+		assert.NotZero(t, h.edits.Load(), "expected at least 1 edit")
 	}
 	if tt.wantLatched != "" {
 		updater.mu.Lock()
 		latched := updater.currentStatusText()
 		updater.mu.Unlock()
-		if !strings.Contains(latched, tt.wantLatched) {
-			t.Errorf("expected latched %q, got: %s", tt.wantLatched, latched)
-		}
+		assert.Contains(t, latched, tt.wantLatched, "expected latched")
 	}
 	if tt.simulateLatch {
 		updater.mu.Lock()
 		updater.lastCompletedAt = time.Now().Add(-600 * time.Millisecond)
 		expired := updater.currentStatusText()
 		updater.mu.Unlock()
-		if !strings.Contains(expired, tt.wantUnlatched) {
-			t.Errorf("expected expired %q, got: %s", tt.wantUnlatched, expired)
-		}
+		assert.Contains(t, expired, tt.wantUnlatched, "expected expired")
 	}
 	updater.Stop()
 	updater.DeleteStatusMessage()
 	select {
 	case <-h.deleteDone:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for delete")
+		require.FailNow(t, "timed out waiting for delete")
 	}
-	if h.deletes.Load() != 1 {
-		t.Errorf("expected 1 delete, got %d", h.deletes.Load())
-	}
+	assert.Equal(t, int32(1), h.deletes.Load(), "expected 1 delete")
 }
 
 func TestStatusUpdater_ToolLifecycleAndFlushes(t *testing.T) {
@@ -332,9 +317,8 @@ func TestStatusUpdater_CircuitBreakers(t *testing.T) {
 			if tc.isSend {
 				gotCalls = h.sends.Load()
 			}
-			if gotCalls != tc.wantCalls || !u.disabled {
-				t.Errorf("got calls=%d (want %d), disabled=%v (want true)", gotCalls, tc.wantCalls, u.disabled)
-			}
+			assert.Equal(t, tc.wantCalls, gotCalls, "calls")
+			assert.True(t, u.disabled, "disabled")
 		})
 	}
 }
@@ -359,23 +343,20 @@ func TestStatusUpdater_TransientSendErrorSelfHeals(t *testing.T) {
 	u.mu.Lock()
 	dirty, mid := u.dirty, u.statusMessageID
 	u.mu.Unlock()
-	if !dirty || mid != "" {
-		t.Errorf("expected dirty=true and empty msgID, got dirty=%v msgID=%s", dirty, mid)
-	}
+	assert.True(t, dirty, "expected dirty=true")
+	assert.Empty(t, mid, "expected empty msgID")
 
 	u.flush()
 	u.mu.Lock()
 	healedID := u.statusMessageID
 	u.mu.Unlock()
-	if healedID != "msg-healed" {
-		t.Errorf("expected msg-healed, got %s", healedID)
-	}
+	assert.Equal(t, "msg-healed", healedID, "expected msg-healed")
 
 	u.DeleteStatusMessage()
 	select {
 	case <-h.deleteDone:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for delete")
+		require.FailNow(t, "timed out waiting for delete")
 	}
 }
 
@@ -387,11 +368,9 @@ func TestStatusUpdater_LifecycleAndConcurrency(t *testing.T) {
 	uImm.HandleStep(&runner.StepUpdateEvent{StepType: "tool_call", ToolName: "grep_search", State: "RUNNING"})
 	select {
 	case text := <-hImm.sendDone:
-		if !strings.Contains(text, "grep_search") {
-			t.Errorf("expected grep_search, got %s", text)
-		}
+		assert.Contains(t, text, "grep_search", "expected grep_search")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for immediate flush")
+		require.FailNow(t, "timed out waiting for immediate flush")
 	}
 	uImm.Stop()
 	uImm.DeleteStatusMessage()
@@ -412,11 +391,9 @@ func TestStatusUpdater_LifecycleAndConcurrency(t *testing.T) {
 	close(rel)
 	select {
 	case msgID := <-hZombie.deleteDone:
-		if msgID != "msg-slow" {
-			t.Errorf("expected delete of msg-slow, got %s", msgID)
-		}
+		assert.Equal(t, "msg-slow", msgID, "expected delete of msg-slow")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for zombie delete")
+		require.FailNow(t, "timed out waiting for zombie delete")
 	}
 	uZombie.Stop()
 }
@@ -436,26 +413,17 @@ func TestStatusUpdater_DeleteWarningAndEmptyTool(t *testing.T) {
 		phase:     phaseTool,
 		turnStart: time.Now().Add(-2 * time.Second),
 	}
-	if !strings.Contains(uTool.currentStatusText(), "Generating response") {
-		t.Errorf("expected generating response, got %s", uTool.currentStatusText())
-	}
+	assert.Contains(t, uTool.currentStatusText(), "Generating response", "expected generating response")
 }
 
 func assertDualStatusLines(t *testing.T, text, wantLine1, wantLine2Sub string) {
 	t.Helper()
 	lines := strings.Split(text, "\n")
-	if len(lines) != 2 {
-		t.Fatalf("status text = %q, want 2 lines", text)
-	}
-	if lines[0] != wantLine1 {
-		t.Errorf("line 1 = %q, want %q", lines[0], wantLine1)
-	}
-	if len([]rune(lines[0])) > MaxStatusTextLength {
-		t.Errorf("line 1 rune length = %d, want <= %d", len([]rune(lines[0])), MaxStatusTextLength)
-	}
-	if !strings.HasPrefix(lines[1], "-# ↳ ") || !strings.Contains(lines[1], wantLine2Sub) {
-		t.Errorf("line 2 = %q, want prefix %q and substring %q", lines[1], "-# ↳ ", wantLine2Sub)
-	}
+	require.Len(t, lines, 2, "status text = %q, want 2 lines", text)
+	assert.Equal(t, wantLine1, lines[0], "line 1")
+	assert.LessOrEqual(t, len([]rune(lines[0])), MaxStatusTextLength, "line 1 rune length")
+	assert.True(t, strings.HasPrefix(lines[1], "-# ↳ "), "line 2 = %q, want prefix %q", lines[1], "-# ↳ ")
+	assert.Contains(t, lines[1], wantLine2Sub, "line 2")
 }
 
 func TestStatusUpdater_SetStatusLine(t *testing.T) {
@@ -500,13 +468,9 @@ func TestStatusUpdater_SetStatusLine(t *testing.T) {
 			// Subsequent tool transitions preserve prose statusLine.
 			u.HandleStep(&runner.StepUpdateEvent{StepType: "tool", ToolName: "grep_search", State: "ACTIVE", ToolDetail: "statusLine"})
 			u.flush()
-			if h.sends.Load() != 1 {
-				t.Fatalf("expected 1 send, got %d", h.sends.Load())
-			}
+			require.Equal(t, int32(1), h.sends.Load(), "expected 1 send")
 			last := h.lastText.Load()
-			if last == nil {
-				t.Fatalf("expected flushed text, got nil")
-			}
+			require.NotNil(t, last, "expected flushed text, got nil")
 			assertDualStatusLines(t, *last, tc.wantFlushed, "Searching `statusLine`...")
 			// Responding phase retains prose on line 1 and shows Generating response on line 2.
 			u.HandleStep(&runner.StepUpdateEvent{StepType: "agent_response"})
@@ -528,18 +492,12 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 	uResp.HandleStep(&runner.StepUpdateEvent{StepType: "agent_response"})
 	uResp.SetStatusLine("Quick reply answer")
 	uResp.flush()
-	if hResp.sends.Load() != 0 {
-		t.Fatalf("expected 0 sends during responding debounce, got %d", hResp.sends.Load())
-	}
+	require.Equal(t, int32(0), hResp.sends.Load(), "expected 0 sends during responding debounce")
 	uResp.HandleStep(&runner.StepUpdateEvent{StepType: "tool", ToolName: "read_file", State: "ACTIVE", ToolDetail: "main.go"})
 	uResp.flush()
-	if hResp.sends.Load() != 1 {
-		t.Fatalf("expected 1 send after tool step, got %d", hResp.sends.Load())
-	}
+	require.Equal(t, int32(1), hResp.sends.Load(), "expected 1 send after tool step")
 	last := hResp.lastText.Load()
-	if last == nil {
-		t.Fatalf("expected flushed text after tool step, got nil")
-	}
+	require.NotNil(t, last, "expected flushed text after tool step, got nil")
 	assertDualStatusLines(t, *last, "Quick reply answer", "Reading `main.go`...")
 
 	// Clearing statusLine falls back to single-line default status text.
@@ -550,12 +508,11 @@ func TestStatusUpdater_SetStatusLine_RespondingDebounceAndClear(t *testing.T) {
 	uClear.flush()
 	uClear.SetStatusLine("")
 	uClear.flush()
-	if hClear.edits.Load() != 1 {
-		t.Fatalf("expected 1 edit after clearing statusLine, got %d", hClear.edits.Load())
-	}
+	require.Equal(t, int32(1), hClear.edits.Load(), "expected 1 edit after clearing statusLine")
 	cleared := hClear.lastText.Load()
-	if cleared == nil || strings.Contains(*cleared, "\n") || !strings.Contains(*cleared, "Aerial is cooking") {
-		t.Errorf("edit after clear = %v, want single-line substring %q", cleared, "Aerial is cooking")
+	if assert.NotNil(t, cleared, "edit after clear") {
+		assert.NotContains(t, *cleared, "\n", "edit after clear should be single-line")
+		assert.Contains(t, *cleared, "Aerial is cooking", "edit after clear")
 	}
 }
 
@@ -576,21 +533,19 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	u.SetStatusLine("Running verification")
 	select {
 	case got := <-ch:
-		if got.prose != "Running verification" || got.tool != "" {
-			t.Fatalf("after prose: got %+v", got)
-		}
+		require.Equal(t, "Running verification", got.prose, "after prose prose")
+		require.Empty(t, got.tool, "after prose tool")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for prose tick")
+		require.FailNow(t, "timed out waiting for prose tick")
 	}
 
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolName: "run_command", ToolDetail: "go test"})
 	select {
 	case got := <-ch:
-		if got.prose != "Running verification" || got.tool != "Executing `go test`..." {
-			t.Fatalf("after tool start: got %+v", got)
-		}
+		require.Equal(t, "Running verification", got.prose, "after tool start prose")
+		require.Equal(t, "Executing `go test`...", got.tool, "after tool start tool")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for tool tick")
+		require.FailNow(t, "timed out waiting for tool tick")
 	}
 
 	// Tool completion latches the completed tool label, then transitions to thinkingStatusLine after latch expiry.
@@ -598,16 +553,14 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	u.mu.Lock()
 	latchedProse, latchedTool := u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if latchedProse != "Running verification" || latchedTool != "Executing `go test`..." {
-		t.Fatalf("immediately after tool done: got prose=%q tool=%q", latchedProse, latchedTool)
-	}
+	require.Equal(t, "Running verification", latchedProse, "immediately after tool done: prose")
+	require.Equal(t, "Executing `go test`...", latchedTool, "immediately after tool done: tool")
 	select {
 	case got := <-ch:
-		if got.prose != "Running verification" || got.tool != thinkingStatusLine {
-			t.Fatalf("after latch expiry: got %+v", got)
-		}
+		require.Equal(t, "Running verification", got.prose, "after latch expiry prose")
+		require.Equal(t, thinkingStatusLine, got.tool, "after latch expiry tool")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for thinking tick after latch expiry")
+		require.FailNow(t, "timed out waiting for thinking tick after latch expiry")
 	}
 
 	// Duplicate flush is deduplicated; DeleteStatusMessage clears both lines.
@@ -615,11 +568,10 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	u.DeleteStatusMessage()
 	select {
 	case got := <-ch:
-		if got.prose != "" || got.tool != "" {
-			t.Fatalf("after delete: got %+v", got)
-		}
+		require.Empty(t, got.prose, "after delete prose")
+		require.Empty(t, got.tool, "after delete tool")
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for delete tick")
+		require.FailNow(t, "timed out waiting for delete tick")
 	}
 
 	// Flush error marks dirty for retry.
@@ -629,9 +581,7 @@ func TestDualLineChunkStepStatusUpdater(t *testing.T) {
 	errU.Stop()
 	errU.SetStatusLine("retry me")
 	errU.flushDualLine()
-	if !errU.dirty {
-		t.Fatal("expected dirty=true after dual flush error")
-	}
+	require.True(t, errU.dirty, "expected dirty=true after dual flush error")
 }
 
 func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
@@ -647,9 +597,8 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool := u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != thinkingStatusLine {
-		t.Fatalf("after agent_response: got prose=%q tool=%q", gotProse, gotTool)
-	}
+	require.Equal(t, "Checking parallel tools", gotProse, "after agent_response: prose")
+	require.Equal(t, thinkingStatusLine, gotTool, "after agent_response: tool")
 
 	// Same-name parallel calls match by ToolCallID so completing the first keeps the second active.
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "RUNNING", Type: stepTypeToolCall, ToolCallID: "c1", ToolName: "read_file", ToolDetail: "a.go"})
@@ -658,9 +607,8 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "Reading `b.go`..." {
-		t.Fatalf("after first same-name tool done: got prose=%q tool=%q", gotProse, gotTool)
-	}
+	require.Equal(t, "Checking parallel tools", gotProse, "after first same-name tool done: prose")
+	require.Equal(t, "Reading `b.go`...", gotTool, "after first same-name tool done: tool")
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolCallID: "c2", ToolName: "read_file"})
 
 	// Parallel MCP calls completing out of order match exact command before generic call_mcp_tool fallback.
@@ -670,21 +618,18 @@ func TestDualLineChunkStepStatusUpdater_ParallelAndResponding(t *testing.T) {
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "Calling `list_issues`..." {
-		t.Fatalf("after out-of-order MCP tool done: got prose=%q tool=%q", gotProse, gotTool)
-	}
+	require.Equal(t, "Checking parallel tools", gotProse, "after out-of-order MCP tool done: prose")
+	require.Equal(t, "Calling `list_issues`...", gotTool, "after out-of-order MCP tool done: tool")
 	u.HandleStep(&runner.StepUpdateEvent{Event: eventStepUpdate, State: "DONE", Type: stepTypeToolCall, ToolName: "list_issues"})
 	u.mu.Lock()
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != "Calling `list_issues`..." {
-		t.Fatalf("immediately after all parallel tools done (latched): got prose=%q tool=%q", gotProse, gotTool)
-	}
+	require.Equal(t, "Checking parallel tools", gotProse, "immediately after all parallel tools done (latched): prose")
+	require.Equal(t, "Calling `list_issues`...", gotTool, "immediately after all parallel tools done (latched): tool")
 	u.mu.Lock()
 	u.lastCompletedAt = time.Now().Add(-u.toolLatchDuration - time.Millisecond)
 	gotProse, gotTool = u.currentDualLinesLocked()
 	u.mu.Unlock()
-	if gotProse != "Checking parallel tools" || gotTool != thinkingStatusLine {
-		t.Fatalf("after latch expiry: got prose=%q tool=%q", gotProse, gotTool)
-	}
+	require.Equal(t, "Checking parallel tools", gotProse, "after latch expiry: prose")
+	require.Equal(t, thinkingStatusLine, gotTool, "after latch expiry: tool")
 }

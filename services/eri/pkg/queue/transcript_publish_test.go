@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/pkg/transcriptwire"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -120,18 +123,14 @@ func TestWorkerPool_TranscriptPublish(t *testing.T) {
 				f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: sID, BrainDir: f.brainDir})
 				n := len(f.pool.transcriptPublishCh)
 				<-f.pool.transcriptPublishSem
-				if n != 0 {
-					t.Fatalf("expected duplicate enqueue while parked to coalesce, got %d queued jobs", n)
-				}
+				require.Zero(t, n, "expected duplicate enqueue while parked to coalesce")
 				f.store.setKnown(sID, true)
 			}
-			if b := <-f.pubCh; b.FirstStep != tc.first || b.LastStep != tc.last {
-				t.Fatalf("step mismatch: first=%d last=%d", b.FirstStep, b.LastStep)
-			}
+			b := <-f.pubCh
+			require.Equal(t, tc.first, b.FirstStep, "FirstStep")
+			require.Equal(t, tc.last, b.LastStep, "LastStep")
 			f.pool.Stop()
-			if len(f.published) != 1 {
-				t.Fatalf("expected exactly 1 published batch, got %d", len(f.published))
-			}
+			require.Len(t, f.published, 1, "expected exactly 1 published batch")
 		})
 	}
 }
@@ -161,9 +160,10 @@ func TestWorkerPool_TranscriptPublish_StopDrain(t *testing.T) {
 	<-inFlight
 	f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: sID + "-q", BrainDir: f.brainDir})
 	f.pool.Stop()
-	if !canceled || len(f.published) != 2 || f.published[0].SessionID != sID || f.published[1].SessionID != sID+"-q" {
-		t.Fatalf("expected in-flight cancel and 2 drained sessions, got canceled=%v published=%v", canceled, f.published)
-	}
+	require.True(t, canceled, "expected in-flight cancel")
+	require.Len(t, f.published, 2, "expected 2 drained sessions, got %v", f.published)
+	require.Equal(t, sID, f.published[0].SessionID)
+	require.Equal(t, sID+"-q", f.published[1].SessionID)
 }
 
 func TestWorkerPool_TranscriptPublishAuxiliary(t *testing.T) {
@@ -171,51 +171,40 @@ func TestWorkerPool_TranscriptPublishAuxiliary(t *testing.T) {
 	f := newTranscriptFixture(t, 5*time.Millisecond, -1)
 	defer f.pool.Stop()
 	f.pool.appCfg = config.NewFromData(&config.ConfigData{Transcripts: config.TranscriptsConfig{Stack: "agent-alpha"}, McpServers: config.TargetMcpConfig{Common: map[string]json.RawMessage{"a": []byte(`{}`)}}})
-	if f.pool.stackName() != "agent-alpha" || !slices.Equal(f.pool.mcpServerNames(), []string{"a"}) || f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{}) {
-		t.Errorf("config or empty enqueue mismatch")
-	}
+	assert.Equal(t, "agent-alpha", f.pool.stackName(), "stackName")
+	assert.Equal(t, []string{"a"}, f.pool.mcpServerNames(), "mcpServerNames")
+	assert.False(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{}), "empty enqueue should be rejected")
 	f.pool.transcriptPublishCh = make(chan TranscriptPublishJob, 1)
 	f.pool.transcriptPublishCh <- TranscriptPublishJob{SessionID: "s-full"}
-	if f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-full-init"}) || f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-retry", IsRecheck: true}) {
-		t.Errorf("expected enqueue to fail on full channel")
-	}
+	assert.False(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-full-init"}), "expected enqueue to fail on full channel")
+	assert.False(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-retry", IsRecheck: true}), "expected recheck enqueue to fail on full channel")
 	<-f.pool.transcriptPublishCh
-	if !f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-dedup"}) || !f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-dedup", ExtraDirs: []string{"x"}}) || len(f.pool.transcriptPublishCh) != 1 {
-		t.Errorf("expected deduplication to coalesce into 1 channel entry")
-	}
+	assert.True(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-dedup"}), "first s-dedup enqueue")
+	assert.True(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-dedup", ExtraDirs: []string{"x"}}), "second s-dedup enqueue")
+	assert.Len(t, f.pool.transcriptPublishCh, 1, "expected deduplication to coalesce into 1 channel entry")
 	<-f.pool.transcriptPublishCh
-	if j := <-f.pool.transcriptPublishCh; j.SessionID != "s-retry" || len(f.pool.transcriptPublishCh) > 0 {
-		t.Fatalf("expected only s-retry, got %s", j.SessionID)
-	}
+	j := <-f.pool.transcriptPublishCh
+	require.Equal(t, "s-retry", j.SessionID, "expected only s-retry")
+	require.Empty(t, f.pool.transcriptPublishCh, "expected only s-retry")
 	f.store.setKnown("s-park", false)
 	writeTestTranscript(f.brainDir, "s-park", 0)
-	if err := f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-park", BrainDir: f.brainDir}); err != nil {
-		t.Fatalf("processTranscriptPublishJobWithContext: %v", err)
-	}
-	if !f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-park", BrainDir: f.brainDir}) || len(f.pool.transcriptPublishCh) != 0 {
-		t.Fatalf("expected parked session to coalesce duplicate enqueue into 0 channel entries, got %d", len(f.pool.transcriptPublishCh))
-	}
+	require.NoError(t, f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-park", BrainDir: f.brainDir}), "processTranscriptPublishJobWithContext")
+	require.True(t, f.pool.EnqueueTranscriptPublish(TranscriptPublishJob{SessionID: "s-park", BrainDir: f.brainDir}), "s-park enqueue")
+	require.Empty(t, f.pool.transcriptPublishCh, "expected parked session to coalesce duplicate enqueue into 0 channel entries")
 	f.pool.transcriptPublishSem <- struct{}{}
 	toCtx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
-	if f.pool.drainTranscriptPublisher(toCtx) == nil {
-		t.Fatalf("expected timeout error when sem is held")
-	}
+	require.NotNil(t, f.pool.drainTranscriptPublisher(toCtx), "expected timeout error when sem is held")
 	cancel()
 	<-f.pool.transcriptPublishSem
 	f.store.setKnown("s-rc", true)
 	writeTestTranscript(f.brainDir, "s-rc", 0)
 	fi, err := os.Stat(filepath.Join(f.brainDir, "s-rc", "transcript.jsonl"))
-	if err != nil {
-		t.Fatalf("os.Stat: %v", err)
-	}
-	if f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-rc", BrainDir: f.brainDir, LastMtime: fi.ModTime().UTC(), LastSize: fi.Size(), IsRecheck: true}) != nil || len(f.published) != 0 {
-		t.Fatalf("unchanged recheck failed")
-	}
+	require.NoError(t, err, "os.Stat")
+	require.NoError(t, f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-rc", BrainDir: f.brainDir, LastMtime: fi.ModTime().UTC(), LastSize: fi.Size(), IsRecheck: true}), "unchanged recheck failed")
+	require.Empty(t, f.published, "unchanged recheck failed")
 	for _, b := range []pubsub.Bus{nil, &fakeBus{fn: func(context.Context, string, string, any) error { return fmt.Errorf("fail") }}} {
 		f.pool.SetEventBus(b)
-		if f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-rc", BrainDir: f.brainDir}) == nil {
-			t.Fatalf("expected error")
-		}
+		require.Error(t, f.pool.processTranscriptPublishJobWithContext(context.Background(), TranscriptPublishJob{SessionID: "s-rc", BrainDir: f.brainDir}), "expected error")
 	}
 }
 
@@ -252,19 +241,14 @@ func TestTurnExecution_TouchedSessionIDs(t *testing.T) {
 			}
 
 			got := te.touchedSessionIDs()
-			if !slices.Equal(got, tc.expected) {
-				t.Fatalf("touchedSessionIDs mismatch: got %v, want %v", got, tc.expected)
-			}
+			require.True(t, slices.Equal(got, tc.expected), "touchedSessionIDs mismatch: got %v, want %v", got, tc.expected)
 
 			te.enqueueTranscriptPublish()
-			if len(tc.expected) != len(pool.transcriptPublishCh) {
-				t.Fatalf("expected %d published jobs, got %d", len(tc.expected), len(pool.transcriptPublishCh))
-			}
+			require.Len(t, pool.transcriptPublishCh, len(tc.expected))
 			for _, expectedSid := range tc.expected {
 				job := <-pool.transcriptPublishCh
-				if job.SessionID != expectedSid || job.ThreadID != "th-123" {
-					t.Fatalf("job mismatch: got %+v, want SessionID=%s ThreadID=th-123", job, expectedSid)
-				}
+				require.Equal(t, expectedSid, job.SessionID, "job %+v", job)
+				require.Equal(t, "th-123", job.ThreadID, "job %+v", job)
 			}
 		})
 	}
@@ -280,34 +264,23 @@ func TestProcessTranscriptPublishJob_MultiRootResolution(t *testing.T) {
 
 	f.pool.sessionMgr = session.New(root2, root1)
 	roots := f.pool.sessionMgr.Roots()
-	if len(roots) < 2 {
-		t.Fatalf("expected at least 2 roots, got %v", roots)
-	}
+	require.GreaterOrEqual(t, len(roots), 2, "expected at least 2 roots, got %v", roots)
 
 	// First attempt: transcript does not exist under any root.
 	// Verify that retryOrDrop parks the job without locking in an incorrect sticky BrainDir.
 	sID := "sess-delayed-multi-root"
 	f.store.setKnown(sID, true)
 	job := TranscriptPublishJob{SessionID: sID, ThreadID: "th-roots"}
-	if err := f.pool.processTranscriptPublishJobWithContext(context.Background(), job); err != nil {
-		t.Fatalf("expected first attempt to return retry error, got err: %v", err)
-	}
-	if len(f.published) != 0 {
-		t.Fatalf("expected 0 published batches on first attempt, got %d", len(f.published))
-	}
-	if job.BrainDir != "" {
-		t.Fatalf("expected job.BrainDir to remain empty when no root contains the transcript, got %q", job.BrainDir)
-	}
+	require.NoError(t, f.pool.processTranscriptPublishJobWithContext(context.Background(), job), "expected first attempt to return retry")
+	require.Empty(t, f.published, "expected 0 published batches on first attempt")
+	require.Equal(t, "", job.BrainDir, "expected job.BrainDir to remain empty when no root contains the transcript")
 
 	// Second attempt: transcript appears in the second root.
 	writeTestTranscript(roots[1], sID, 0, 1)
-	if err := f.pool.processTranscriptPublishJobWithContext(context.Background(), job); err != nil {
-		t.Fatalf("expected job to succeed with second root transcript, got err: %v", err)
-	}
+	require.NoError(t, f.pool.processTranscriptPublishJobWithContext(context.Background(), job), "expected job to succeed with second root transcript")
 
-	if len(f.published) != 1 || f.published[0].SessionID != sID {
-		t.Fatalf("expected 1 published batch for %s, got %v", sID, f.published)
-	}
+	require.Len(t, f.published, 1, "expected 1 published batch for %s, got %v", sID, f.published)
+	require.Equal(t, sID, f.published[0].SessionID)
 }
 
 func TestWorkerPool_ExecuteVoiceTurn_TranscriptPublish(t *testing.T) {
@@ -351,9 +324,8 @@ func TestWorkerPool_ExecuteVoiceTurn_TranscriptPublish(t *testing.T) {
 						return mockJSONResponse("sess-mock-dev-1", "pong"), "", 0, nil
 					},
 				}, nil)
-				if _, err := testPool.GetOrCreateSession(context.Background(), tc.deviceKey, tc.wantJob); err != nil {
-					t.Fatalf("GetOrCreateSession: %v", err)
-				}
+				_, err := testPool.GetOrCreateSession(context.Background(), tc.deviceKey, tc.wantJob)
+				require.NoError(t, err, "GetOrCreateSession")
 				pool.voiceProcessPool = testPool
 			} else {
 				pool.cfg.VoiceRunnerFunc = func(ctx context.Context, prompt, deviceKey string, onStatus func(string)) (string, string, error) {
@@ -362,17 +334,14 @@ func TestWorkerPool_ExecuteVoiceTurn_TranscriptPublish(t *testing.T) {
 			}
 
 			reply, convID, err := pool.ExecuteVoiceTurn(context.Background(), tc.prompt, tc.deviceKey, nil)
-			if err != nil || reply == "" || convID != tc.wantJob {
-				t.Fatalf("ExecuteVoiceTurn() = (%q, %q, %v), want non-empty reply, %q convID, nil err", reply, convID, err, tc.wantJob)
-			}
+			require.NoError(t, err, "ExecuteVoiceTurn()")
+			require.NotEmpty(t, reply, "ExecuteVoiceTurn() reply")
+			require.Equal(t, tc.wantJob, convID, "ExecuteVoiceTurn() convID")
 
-			if len(pool.transcriptPublishCh) != 1 {
-				t.Fatalf("expected 1 job, got %d", len(pool.transcriptPublishCh))
-			}
+			require.Len(t, pool.transcriptPublishCh, 1, "expected 1 job")
 			j := <-pool.transcriptPublishCh
-			if j.SessionID != tc.wantJob || j.ThreadID != tc.wantThread {
-				t.Fatalf("job mismatch: got %+v, want SessionID=%s ThreadID=%s", j, tc.wantJob, tc.wantThread)
-			}
+			require.Equal(t, tc.wantJob, j.SessionID, "job %+v", j)
+			require.Equal(t, tc.wantThread, j.ThreadID, "job %+v", j)
 		})
 	}
 }
@@ -450,9 +419,7 @@ func TestWorkerPool_StackName_Resolution_TableDriven(t *testing.T) {
 			p := New(appCfg, WorkerPoolConfig{
 				AgentName: tc.poolAgentName,
 			})
-			if got := p.stackName(); got != tc.wantStack {
-				t.Errorf("stackName() = %q, want %q", got, tc.wantStack)
-			}
+			assert.Equal(t, tc.wantStack, p.stackName(), "stackName()")
 		})
 	}
 }
@@ -495,13 +462,9 @@ func TestWorkerPool_InitTranscriptPublisher_MultiAgent(t *testing.T) {
 			pool := New(nil, WorkerPoolConfig{AgentName: tc.agentName})
 			pool.SetEventBus(bus)
 
-			pub, err := pool.initTranscriptPublisher()
-			if err != nil {
-				t.Fatalf("initTranscriptPublisher failed: %v", err)
-			}
-			if pub == nil {
-				t.Fatal("expected non-nil transcript publisher")
-			}
+			pub, indexer := pool.initTranscriptPublisher()
+			require.Nil(t, indexer, "initTranscriptPublisher")
+			require.NotNil(t, pub, "expected non-nil transcript publisher")
 			batch := transcriptwire.TranscriptStepBatch{
 				SessionID: tc.sessionID,
 				FirstStep: 0,
@@ -509,18 +472,10 @@ func TestWorkerPool_InitTranscriptPublisher_MultiAgent(t *testing.T) {
 				FileMtime: time.Now(),
 			}
 			pub.Enqueue(batch)
-			if err := pub.Drain(context.Background()); err != nil {
-				t.Fatalf("pub.Drain failed: %v", err)
-			}
-			if publishedSubject != tc.wantSubject {
-				t.Errorf("published subject = %q, want %q", publishedSubject, tc.wantSubject)
-			}
-			if publishedBatch.Agent != tc.agentName {
-				t.Errorf("publishedBatch.Agent = %q, want %q", publishedBatch.Agent, tc.agentName)
-			}
-			if publishedBatch.Stack != tc.agentName {
-				t.Errorf("publishedBatch.Stack = %q, want %q", publishedBatch.Stack, tc.agentName)
-			}
+			require.NoError(t, pub.Drain(context.Background()), "pub.Drain")
+			assert.Equal(t, tc.wantSubject, publishedSubject, "published subject")
+			assert.Equal(t, publishedBatch.Agent, tc.agentName, "publishedBatch.Agent")
+			assert.Equal(t, publishedBatch.Stack, tc.agentName, "publishedBatch.Stack")
 		})
 	}
 }

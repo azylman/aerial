@@ -1,8 +1,9 @@
 package widget
 
 import (
-	"reflect"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestAnalyzeChunkBuildChecks_BatchedJobName(t *testing.T) {
@@ -13,13 +14,7 @@ func TestAnalyzeChunkBuildChecks_BatchedJobName(t *testing.T) {
 	}
 	gotJobs, passed, total, passedCount, failed := analyzeChunkBuildChecks(checks)
 	wantJobs := []string{"eri", "haro"}
-	if !reflect.DeepEqual(gotJobs, wantJobs) {
-		t.Fatalf("checkJobs = %v, want %v", gotJobs, wantJobs)
-	}
-	if !passed["eri"] || !passed["haro"] {
-		t.Fatalf("passedBuildJobs = %v, want eri and haro true", passed)
-	}
-	if total != 2 || passedCount != 2 || failed != 0 {
-		t.Fatalf("counts = (%d, %d, %d), want (2, 2, 0)", total, passedCount, failed)
-	}
+	require.Equal(t, wantJobs, gotJobs, "checkJobs")
+	require.True(t, passed["eri"] && passed["haro"], "passedBuildJobs = %v, want eri and haro true", passed)
+	require.Equal(t, []int{2, 2, 0}, []int{total, passedCount, failed}, "counts")
 }

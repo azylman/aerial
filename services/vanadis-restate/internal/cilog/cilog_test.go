@@ -169,9 +169,7 @@ func TestIsHighSignalLine(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isHighSignalLine(tc.line)
-			if got != tc.want {
-				t.Errorf("isHighSignalLine(%q) = %v, want %v", tc.line, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "isHighSignalLine(%q)", tc.line)
 		})
 	}
 }
@@ -181,9 +179,7 @@ func TestNewClientDefaults(t *testing.T) {
 	c := NewClient("tok", "acme", nil)
 	assert.Equal(t, "tok", c.GitHubToken)
 	assert.Equal(t, "https://api.github.com", c.GitHubAPIURL)
-	if c.HTTPClient == nil {
-		t.Error("expected non-nil HTTPClient")
-	}
+	assert.NotNil(t, c.HTTPClient, "expected non-nil HTTPClient")
 }
 
 func TestExtractActionsJobIDCases(t *testing.T) {

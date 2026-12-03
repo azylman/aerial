@@ -1134,12 +1134,8 @@ func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
 					ChannelID: tc.channelA,
 					Title:     "Build First",
 				})
-				if err != nil {
-					t.Errorf("DeliverStatusWidget first failed: %v", err)
-				}
-				if msgID == "" {
-					t.Errorf("DeliverStatusWidget first returned empty msgID")
-				}
+				assert.NoError(t, err, "DeliverStatusWidget first")
+				assert.NotEmpty(t, msgID, "DeliverStatusWidget first returned empty msgID")
 			}()
 
 			<-chStarted
@@ -1161,12 +1157,8 @@ func TestDeliverStatusWidgetChannelSerialization(t *testing.T) {
 					ChannelID: tc.channelB,
 					Title:     "Build Second",
 				})
-				if err != nil {
-					t.Errorf("DeliverStatusWidget second failed: %v", err)
-				}
-				if msgID == "" {
-					t.Errorf("DeliverStatusWidget second returned empty msgID")
-				}
+				assert.NoError(t, err, "DeliverStatusWidget second")
+				assert.NotEmpty(t, msgID, "DeliverStatusWidget second returned empty msgID")
 			}()
 
 			close(chRelease)

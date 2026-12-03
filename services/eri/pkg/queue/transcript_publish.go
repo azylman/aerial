@@ -3,12 +3,13 @@ package queue
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
 	"os"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/k8sauth"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -35,13 +36,13 @@ func (p *WorkerPool) initTranscriptPublisher() (*transcript.Publisher, *transcri
 			if bus := p.EventBus(); bus != nil {
 				agent := p.stackName()
 				if !k8sauth.IsValidAgentSlug(agent) {
-					return fmt.Errorf("transcript publisher: agent %q is not a valid RFC-1123 slug", agent)
+					return oops.In(errDomain).Errorf("transcript publisher: agent %q is not a valid RFC-1123 slug", agent)
 				}
 				b.Agent = agent
 				b.Stack = agent
 				return bus.Publish(ctx, pubsub.SubjectTranscriptsStepsForAgent(agent, b.SessionID), transcriptwire.MsgID(b), b)
 			}
-			return fmt.Errorf("transcript publisher: event bus not configured")
+			return oops.In(errDomain).Errorf("transcript publisher: event bus not configured")
 		})
 	}
 	if p.TranscriptIndexerClient == nil && p.TranscriptsIndexerURL != "" {
@@ -285,7 +286,7 @@ func (p *WorkerPool) processTranscriptPublishJobWithContext(ctx context.Context,
 	}
 	batches, err := pub.BuildSessionBatches(transcript.SessionBatchParams{SessionID: sID, BrainDir: job.BrainDir, Watermark: wm, ThreadID: job.ThreadID, Engine: job.Engine, ExtraDirs: job.ExtraDirs, MCPServers: p.mcpServerNames()})
 	if err != nil {
-		return p.retryOrDrop(job, "build batches", fmt.Errorf("build session batches: %w", err))
+		return p.retryOrDrop(job, "build batches", oops.In(errDomain).Wrapf(err, "build session batches"))
 	}
 	pub.Enqueue(batches...)
 	if err := pub.Drain(ctx); err != nil {

@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
 
@@ -38,7 +41,7 @@ func runPlanBurstCase(t *testing.T, tc planBurstTestCase) {
 	in.ClassifierFn = func(msgs []db.Message) (float64, string) {
 		classifyCalls++
 		if tc.classifierMode == "panic" {
-			t.Fatalf("classifier should NOT be called")
+			require.FailNow(t, "classifier should NOT be called")
 			return 1.0, ""
 		}
 		if tc.classifierMode == "static" {
@@ -52,31 +55,28 @@ func runPlanBurstCase(t *testing.T, tc planBurstTestCase) {
 
 	plan := PlanBurstExecution(in)
 	wantAllAmb := tc.expectedAllAmb || tc.wantAllAmbient
-	if plan.WakeIndex != tc.expectedWakeIdx || plan.IsAllAmbient != wantAllAmb {
-		t.Errorf("WakeIndex=%d, IsAllAmbient=%t (want WakeIndex=%d, IsAllAmbient=%t)", plan.WakeIndex, plan.IsAllAmbient, tc.expectedWakeIdx, wantAllAmb)
-	}
-	if tc.wantFirstWake && (len(plan.WakeInfos) == 0 || !plan.WakeInfos[0].IsWake) {
-		t.Errorf("expected wakeInfos[0].IsWake = true")
+	assert.Equal(t, tc.expectedWakeIdx, plan.WakeIndex, "WakeIndex")
+	assert.Equal(t, wantAllAmb, plan.IsAllAmbient, "IsAllAmbient")
+	if tc.wantFirstWake {
+		assert.True(t, len(plan.WakeInfos) > 0 && plan.WakeInfos[0].IsWake, "expected wakeInfos[0].IsWake = true")
 	}
 	if tc.wantAllWakeFalse {
 		for i, info := range plan.WakeInfos {
-			if info.IsWake {
-				t.Errorf("expected wakeInfo[%d].IsWake = false", i)
-			}
+			assert.False(t, info.IsWake, "expected wakeInfo[%d].IsWake = false", i)
 		}
 	}
 	if tc.wantWakeReason != "" {
 		idx := max(plan.WakeIndex, 0)
-		if idx < len(plan.WakeInfos) && plan.WakeInfos[idx].Reason != tc.wantWakeReason {
-			t.Errorf("expected wakeInfo[%d].Reason = %q, got %q", idx, tc.wantWakeReason, plan.WakeInfos[idx].Reason)
+		if idx < len(plan.WakeInfos) {
+			assert.Equal(t, tc.wantWakeReason, plan.WakeInfos[idx].Reason, "wakeInfo[%d].Reason", idx)
 		}
 	}
-	if tc.wantFirstScore != 0 && (len(plan.WakeInfos) == 0 || plan.WakeInfos[0].Score != tc.wantFirstScore) {
-		t.Errorf("expected wakeInfos[0].Score %f", tc.wantFirstScore)
+	if tc.wantFirstScore != 0 {
+		if assert.NotEmpty(t, plan.WakeInfos, "expected wakeInfos[0].Score %f", tc.wantFirstScore) {
+			assert.Equal(t, tc.wantFirstScore, plan.WakeInfos[0].Score, "wakeInfos[0].Score")
+		}
 	}
-	if classifyCalls != tc.wantClassifyCalls {
-		t.Errorf("expected %d classifier calls, got %d", tc.wantClassifyCalls, classifyCalls)
-	}
+	assert.Equal(t, tc.wantClassifyCalls, classifyCalls)
 }
 
 func TestPlanBurstExecution(t *testing.T) {
@@ -260,21 +260,17 @@ func TestFormatSingleDiscordPrompt(t *testing.T) {
 			if tc.tz != "" {
 				formatted = FormatSingleDiscordPrompt(tc.msg, tc.tz)
 			}
-			if tc.wantPrefix != "" && !strings.HasPrefix(formatted, tc.wantPrefix) {
-				t.Errorf("expected prefix %q, got:\n%s", tc.wantPrefix, formatted)
+			if tc.wantPrefix != "" {
+				assert.True(t, strings.HasPrefix(formatted, tc.wantPrefix), "expected prefix %q, got:\n%s", tc.wantPrefix, formatted)
 			}
-			if tc.wantSuffix != "" && !strings.HasSuffix(formatted, tc.wantSuffix) {
-				t.Errorf("expected suffix %q, got:\n%s", tc.wantSuffix, formatted)
+			if tc.wantSuffix != "" {
+				assert.True(t, strings.HasSuffix(formatted, tc.wantSuffix), "expected suffix %q, got:\n%s", tc.wantSuffix, formatted)
 			}
 			for _, sub := range tc.wantContains {
-				if !strings.Contains(formatted, sub) {
-					t.Errorf("expected formatted prompt to contain %q, got:\n%s", sub, formatted)
-				}
+				assert.Contains(t, formatted, sub, "expected formatted prompt to contain")
 			}
 			for _, sub := range tc.wantExcludes {
-				if strings.Contains(formatted, sub) {
-					t.Errorf("expected formatted prompt to exclude %q, got:\n%s", sub, formatted)
-				}
+				assert.NotContains(t, formatted, sub, "expected formatted prompt to exclude")
 			}
 		})
 	}
@@ -312,16 +308,14 @@ func TestCoalesceBurstPrompt(t *testing.T) {
 			if tc.tz != "" {
 				got = CoalesceBurstPrompt(tc.burst, tc.tz)
 			}
-			if tc.wantExact != "" && got != tc.wantExact {
-				t.Errorf("expected exact %q, got %q", tc.wantExact, got)
+			if tc.wantExact != "" {
+				assert.Equal(t, tc.wantExact, got)
 			}
-			if tc.wantPrefix != "" && !strings.HasPrefix(got, tc.wantPrefix) {
-				t.Errorf("expected prefix %q, got %q", tc.wantPrefix, got)
+			if tc.wantPrefix != "" {
+				assert.True(t, strings.HasPrefix(got, tc.wantPrefix), "expected prefix %q, got %q", tc.wantPrefix, got)
 			}
 			for _, sub := range tc.wantContains {
-				if !strings.Contains(got, sub) {
-					t.Errorf("expected to contain %q, got %q", sub, got)
-				}
+				assert.Contains(t, got, sub, "expected to contain")
 			}
 		})
 	}
@@ -378,9 +372,7 @@ func TestIsTier1Wake(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := isTier1Wake(tc.msg, tc.botUserID, tc.roles); got != tc.wantWake {
-				t.Errorf("%s: isTier1Wake() = %t, want %t", tc.name, got, tc.wantWake)
-			}
+			assert.Equal(t, tc.wantWake, isTier1Wake(tc.msg, tc.botUserID, tc.roles), "%s: isTier1Wake()", tc.name)
 		})
 	}
 }
@@ -397,40 +389,30 @@ type assembleTurnPromptCase struct {
 func runAssembleTurnPromptCase(t *testing.T, tc assembleTurnPromptCase) {
 	t.Helper()
 	result := AssembleTurnPrompt(tc.input)
-	if tc.wantExact != "" && result != tc.wantExact {
-		t.Errorf("expected %q, got %q", tc.wantExact, result)
+	if tc.wantExact != "" {
+		assert.Equal(t, tc.wantExact, result)
 	}
-	if tc.wantPrefix != "" && !strings.HasPrefix(result, tc.wantPrefix) {
-		t.Errorf("expected prefix %q, got:\n%s", tc.wantPrefix, result)
+	if tc.wantPrefix != "" {
+		assert.True(t, strings.HasPrefix(result, tc.wantPrefix), "expected prefix %q, got:\n%s", tc.wantPrefix, result)
 	}
-	if tc.wantSuffix != "" && !strings.HasSuffix(result, tc.wantSuffix) {
-		t.Errorf("expected suffix %q, got:\n%s", tc.wantSuffix, result)
+	if tc.wantSuffix != "" {
+		assert.True(t, strings.HasSuffix(result, tc.wantSuffix), "expected suffix %q, got:\n%s", tc.wantSuffix, result)
 	}
 	for _, sub := range tc.wantContains {
-		if !strings.Contains(result, sub) {
-			t.Errorf("expected result to contain %q, got:\n%s", sub, result)
-		}
+		assert.Contains(t, result, sub, "expected result to contain")
 	}
 	for _, sub := range tc.wantExcludes {
-		if strings.Contains(result, sub) {
-			t.Errorf("expected result to exclude %q, got:\n%s", sub, result)
-		}
+		assert.NotContains(t, result, sub, "expected result to exclude")
 	}
 	for tag, count := range tc.wantTagCounts {
-		if actual := strings.Count(result, tag); actual != count {
-			t.Errorf("expected %d occurrences of %q, got %d", count, tag, actual)
-		}
+		assert.Equal(t, count, strings.Count(result, tag))
 	}
 	if len(tc.wantOrderedSubstrings) > 0 {
 		lastIdx := -1
 		for _, sub := range tc.wantOrderedSubstrings {
 			idx := strings.Index(result, sub)
-			if idx == -1 {
-				t.Fatalf("expected substring %q not found in prompt:\n%s", sub, result)
-			}
-			if idx <= lastIdx {
-				t.Errorf("substring %q at index %d out of order (previous at %d)", sub, idx, lastIdx)
-			}
+			require.NotEqual(t, -1, idx, "expected substring %q not found in prompt:\n%s", sub, result)
+			assert.Greater(t, idx, lastIdx, "substring %q at index", sub)
 			lastIdx = idx
 		}
 	}
@@ -518,9 +500,7 @@ func TestAssembleTurnPrompt(t *testing.T) {
 func TestResolvePoolKey_TableDriven(t *testing.T) {
 	t.Parallel()
 	keys := AllValidPoolKeys()
-	if len(keys) != 5 {
-		t.Fatalf("expected 5 valid pool keys, got %d", len(keys))
-	}
+	require.Len(t, keys, 5, "expected 5 valid pool keys")
 
 	trueVal := true
 	falseVal := false
@@ -549,12 +529,12 @@ func TestResolvePoolKey_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotKey, err := ResolvePoolKey(tc.ephemeral, tc.effort)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ResolvePoolKey() error = %v, wantErr %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ResolvePoolKey()")
+			} else {
+				require.NoError(t, err, "ResolvePoolKey()")
 			}
-			if gotKey != tc.wantKey {
-				t.Errorf("ResolvePoolKey() = %+v, want %+v", gotKey, tc.wantKey)
-			}
+			assert.Equal(t, tc.wantKey, gotKey, "ResolvePoolKey()")
 		})
 	}
 }

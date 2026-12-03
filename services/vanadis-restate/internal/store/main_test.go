@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -78,9 +78,7 @@ const breakChunkScanSQL = `ALTER TABLE vanadis_chunks ALTER COLUMN target_files 
 func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
 	t.Helper()
 	pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 10, Ping: true})
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
+	require.NoError(t, err, "open pool")
 	t.Cleanup(pool.Close)
 	return New(pool, testOwner), pool
 }
@@ -89,9 +87,7 @@ func openStore(t *testing.T) (*Store, *pgxpool.Pool) {
 func openStoreOnly(t *testing.T) *Store {
 	t.Helper()
 	pool, err := pgutil.NewPool(context.Background(), pgtest.NewDSN(t), pgutil.PoolOptions{MaxConns: 10, Ping: true})
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
+	require.NoError(t, err, "open pool")
 	t.Cleanup(pool.Close)
 	return New(pool, testOwner)
 }
@@ -111,9 +107,8 @@ func mustExec(t *testing.T, pool *pgxpool.Pool, sql string) {
 	if sql == "" {
 		return
 	}
-	if _, err := pool.Exec(context.Background(), sql); err != nil {
-		t.Fatalf("exec %q: %v", sql, err)
-	}
+	_, err := pool.Exec(context.Background(), sql)
+	require.NoError(t, err, "exec %q", sql)
 }
 
 // seedBuild inserts b; an empty status means running and an empty objective
@@ -134,9 +129,7 @@ func seedBuild(t *testing.T, pool *pgxpool.Pool, b model.VanadisBuild) {
 	}
 	_, err := pool.Exec(context.Background(), `INSERT INTO vanadis_builds (id, agent, thread_id, tier, title, objective, shared_context, status, status_message_id, quiet) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		b.ID, b.Agent, b.ThreadID, b.Tier, b.Title, b.Objective, b.SharedContext, b.Status, b.StatusMessageID, b.Quiet)
-	if err != nil {
-		t.Fatalf("seed build %s: %v", b.ID, err)
-	}
+	require.NoError(t, err, "seed build %s", b.ID)
 }
 
 // seedChunk inserts c. Empty mode means pr, a pr chunk without repo gets
@@ -167,22 +160,17 @@ func seedChunk(t *testing.T, pool *pgxpool.Pool, c model.VanadisChunk) {
 		checks["_deploy_remediations"] = strconv.Itoa(c.DeployRemediationCount)
 	}
 	rawChecks, err := json.Marshal(checks)
-	if err != nil {
-		t.Fatalf("marshal checks: %v", err)
-	}
+	require.NoError(t, err, "marshal checks")
 	rawRollout := []byte("{}")
 	if c.RolloutState != nil {
-		if rawRollout, err = json.Marshal(c.RolloutState); err != nil {
-			t.Fatalf("marshal rollout: %v", err)
-		}
+		rawRollout, err = json.Marshal(c.RolloutState)
+		require.NoError(t, err, "marshal rollout")
 	}
 	_, err = pool.Exec(context.Background(), `INSERT INTO vanadis_chunks (id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, pr_number, stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NULLIF($13, 0), $14, $15, $16, $17, $18, $19, $20, $21)`,
 		c.ID, c.BuildID, c.ChunkIndex, c.Mode, c.Repo, c.Title, c.Instructions, nonNil(c.TargetFiles), nonNil(c.TargetSymbols), c.Effort, nonNil(c.AcceptanceCriteria), c.Status,
 		c.PRNumber, c.StallNudges, nonNil(c.DependsOn), c.CIFailCount, rawChecks, rawRollout, c.Banner, nullTime(c.StartedAt), nullTime(c.CompletedAt))
-	if err != nil {
-		t.Fatalf("seed chunk %s: %v", c.ID, err)
-	}
+	require.NoError(t, err, "seed chunk %s", c.ID)
 }
 
 // seed inserts builds then chunks.
@@ -214,9 +202,7 @@ func nullTime(ts time.Time) *time.Time {
 func loadChunk(t *testing.T, pool *pgxpool.Pool, id string) model.VanadisChunk {
 	t.Helper()
 	c, err := scanChunkRow(pool.QueryRow(context.Background(), `SELECT id, build_id, chunk_index, mode, repo, title, instructions, target_files, target_symbols, effort, acceptance_criteria, status, COALESCE(pr_number, 0), stall_nudges, depends_on, ci_fail_count, ci_checks, rollout_state, banner, started_at, completed_at, created_at, updated_at FROM vanadis_chunks WHERE id = $1`, id))
-	if err != nil {
-		t.Fatalf("load chunk %s: %v", id, err)
-	}
+	require.NoError(t, err, "load chunk %s", id)
 	return c
 }
 
@@ -224,9 +210,7 @@ func loadChunk(t *testing.T, pool *pgxpool.Pool, id string) model.VanadisChunk {
 func loadBuild(t *testing.T, pool *pgxpool.Pool, id string) model.VanadisBuild {
 	t.Helper()
 	b, err := ScanBuild(pool.QueryRow(context.Background(), `SELECT `+BuildColumns+` FROM vanadis_builds WHERE id = $1`, id))
-	if err != nil {
-		t.Fatalf("load build %s: %v", id, err)
-	}
+	require.NoError(t, err, "load build %s", id)
 	return b
 }
 
@@ -236,17 +220,14 @@ func assertStoreErr(t *testing.T, err, wantErrIs error, wantErr bool) bool {
 	t.Helper()
 	switch {
 	case wantErrIs != nil:
-		if !errors.Is(err, wantErrIs) {
-			t.Fatalf("err = %v, want %v", err, wantErrIs)
-		}
+		require.ErrorIs(t, err, wantErrIs)
 		return true
 	case wantErr:
-		if err == nil {
-			t.Fatal("expected error, got nil")
-		}
+		require.Error(t, err)
 		return true
 	case err != nil:
-		t.Fatalf("unexpected error: %v", err)
+		require.NoError(t, err)
 	}
+
 	return false
 }

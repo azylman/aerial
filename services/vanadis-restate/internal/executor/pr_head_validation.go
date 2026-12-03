@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/githubauth"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -51,12 +53,12 @@ type gitHubPullRequest = GitHubPullRequest
 
 func (e *Executor) fetchGitHubPullRequest(ctx context.Context, repo string, number int) (*gitHubPullRequest, string, string, error) {
 	if e == nil || e.HTTPClient == nil {
-		return nil, "", "", fmt.Errorf("PR head verification unavailable")
+		return nil, "", "", oops.In(errDomain).Errorf("PR head verification unavailable")
 	}
 	repo = githubapi.QualifyRepo(e.GitHubOwner(), repo)
 	parts := strings.Split(repo, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" || number <= 0 {
-		return nil, "", "", fmt.Errorf("PR head verification requires repository and PR number")
+		return nil, "", "", oops.In(errDomain).Errorf("PR head verification requires repository and PR number")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -96,10 +98,10 @@ func (e *Executor) ValidatePRHead(ctx context.Context, repo string, number int, 
 		return store.ErrPRTransitionSkipped
 	}
 	if pr.State != "open" || pr.Merged == nil {
-		return fmt.Errorf("verify PR head: incomplete or invalid lifecycle")
+		return oops.In(errDomain).Errorf("verify PR head: incomplete or invalid lifecycle")
 	}
 	if strings.TrimSpace(pr.Head.SHA) == "" {
-		return fmt.Errorf("verify PR head: empty head")
+		return oops.In(errDomain).Errorf("verify PR head: empty head")
 	}
 	if !strings.EqualFold(pr.Head.SHA, head) {
 		return store.ErrPRTransitionSkipped
@@ -284,7 +286,7 @@ func (e *Executor) enrichPRContext(ctx context.Context, build model.VanadisBuild
 	}
 	parts := strings.Split(fullRepo, "/")
 	if len(parts) != 2 {
-		return fmt.Errorf("invalid repository %s", fullRepo)
+		return oops.In(errDomain).With("repo", fullRepo).Errorf("invalid repository %s", fullRepo)
 	}
 	patchPath := fmt.Sprintf("/repos/%s/%s/pulls/%d", url.PathEscape(parts[0]), url.PathEscape(parts[1]), prNumber)
 	pReq, pErr := githubapi.NewRequest(ctx, e.GitHubAPIURL, e.gitHubToken, http.MethodPatch, patchPath, bytes.NewReader(patchPayload))
@@ -298,7 +300,7 @@ func (e *Executor) enrichPRContext(ctx context.Context, build model.VanadisBuild
 	}
 	defer pResp.Body.Close()
 	if pResp.StatusCode >= 400 {
-		return fmt.Errorf("patch PR context returned status %d", pResp.StatusCode)
+		return oops.In(errDomain).Errorf("patch PR context returned status %d", pResp.StatusCode)
 	}
 	return nil
 }
@@ -346,12 +348,12 @@ func (e *Executor) EnsurePRAutoMergeAndContext(ctx context.Context, build model.
 // ListOpenPullRequests queries open pull requests across pages for repo.
 func (e *Executor) ListOpenPullRequests(ctx context.Context, repo string) ([]GitHubPullRequest, error) {
 	if e == nil || e.HTTPClient == nil {
-		return nil, fmt.Errorf("list open PRs unavailable: nil client")
+		return nil, oops.In(errDomain).Errorf("list open PRs unavailable: nil client")
 	}
 	repo = githubapi.QualifyRepo(e.GitHubOwner(), repo)
 	parts := strings.Split(repo, "/")
 	if len(parts) != 2 || parts[0] == "" || parts[1] == "" {
-		return nil, fmt.Errorf("list open PRs requires repository")
+		return nil, oops.In(errDomain).Errorf("list open PRs requires repository")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

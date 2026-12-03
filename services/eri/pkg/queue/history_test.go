@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -17,6 +16,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -50,9 +51,7 @@ func TestSanitizeHistoryContent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := SanitizeHistoryContent(tc.input); got != tc.expected {
-				t.Errorf("SanitizeHistoryContent(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, SanitizeHistoryContent(tc.input), "SanitizeHistoryContent(%q)", tc.input)
 		})
 	}
 }
@@ -72,9 +71,7 @@ func TestStripThreadSummaryTags(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := stripThreadSummaryTags(tc.input); got != tc.expected {
-				t.Errorf("stripThreadSummaryTags(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, stripThreadSummaryTags(tc.input), "stripThreadSummaryTags(%q)", tc.input)
 		})
 	}
 }
@@ -91,24 +88,20 @@ type historyTestCase struct {
 
 func assertFormattedHistory(t *testing.T, targetName, got string, tc historyTestCase) {
 	t.Helper()
-	if len(tc.wantContains) == 0 && got != "" {
-		t.Errorf("%s = %q, want empty", targetName, got)
+	if len(tc.wantContains) == 0 {
+		assert.Empty(t, got, targetName)
 	}
-	if tc.wantPrefix != "" && !strings.HasPrefix(got, tc.wantPrefix) {
-		t.Errorf("expected prefix %q, got:\n%s", tc.wantPrefix, got)
+	if tc.wantPrefix != "" {
+		assert.True(t, strings.HasPrefix(got, tc.wantPrefix), "expected prefix %q, got:\n%s", tc.wantPrefix, got)
 	}
-	if tc.wantSuffix != "" && !strings.HasSuffix(got, tc.wantSuffix) {
-		t.Errorf("expected suffix %q, got:\n%s", tc.wantSuffix, got)
+	if tc.wantSuffix != "" {
+		assert.True(t, strings.HasSuffix(got, tc.wantSuffix), "expected suffix %q, got:\n%s", tc.wantSuffix, got)
 	}
 	for _, sub := range tc.wantContains {
-		if !strings.Contains(got, sub) {
-			t.Errorf("expected history to contain %q, got:\n%s", sub, got)
-		}
+		assert.Contains(t, got, sub, "expected history to contain")
 	}
 	for _, sub := range tc.wantExcludes {
-		if strings.Contains(got, sub) {
-			t.Errorf("expected history to exclude %q, got:\n%s", sub, got)
-		}
+		assert.NotContains(t, got, sub, "expected history to exclude")
 	}
 }
 
@@ -116,9 +109,7 @@ func TestFormatChannelHistory(t *testing.T) {
 	t.Parallel()
 	now := time.Now().UTC()
 	locLA, err := time.LoadLocation("America/Los_Angeles")
-	if err != nil {
-		t.Fatalf("failed to load America/Los_Angeles: %v", err)
-	}
+	require.NoError(t, err, "failed to load America/Los_Angeles")
 
 	tests := []historyTestCase{
 		{name: "nil messages", msgs: nil},
@@ -323,11 +314,9 @@ func TestSplitThreadHistoryDeltas(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			delta, origin := splitThreadHistoryDeltas(tc.msgs, threadSummaryConfig{priorSummary: tc.priorSummary, lastMsgID: tc.lastMsgID})
-			if got := messageIDs(delta); !slices.Equal(got, tc.wantDeltaIDs) {
-				t.Errorf("delta = %v, want %v", got, tc.wantDeltaIDs)
-			}
-			if got := messageIDs(origin); !slices.Equal(got, tc.wantOrigins) && (len(got) != 0 || len(tc.wantOrigins) != 0) {
-				t.Errorf("origin = %v, want %v", got, tc.wantOrigins)
+			assert.Equal(t, tc.wantDeltaIDs, messageIDs(delta), "delta")
+			if gotOrigins := messageIDs(origin); len(gotOrigins) != 0 || len(tc.wantOrigins) != 0 {
+				assert.Equal(t, tc.wantOrigins, gotOrigins, "origin")
 			}
 		})
 	}
@@ -338,9 +327,7 @@ func TestFetchDiscordChannelHistory_Table(t *testing.T) {
 	now := time.Now().UTC()
 
 	dgErr, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgErr.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) { return nil, errors.New("502 bad gateway") })
 
 	sampleMsgs := []*discordgo.Message{
@@ -350,9 +337,7 @@ func TestFetchDiscordChannelHistory_Table(t *testing.T) {
 	}
 
 	dgSuccess, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgSuccess.State = discordgo.NewState()
 	dgSuccess.State.User = &discordgo.User{ID: "999999", Username: "Aerial", Bot: true}
 	dgSuccess.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -361,9 +346,7 @@ func TestFetchDiscordChannelHistory_Table(t *testing.T) {
 
 	var flakyCalls atomic.Int32
 	dgFlaky, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgFlaky.State = discordgo.NewState()
 	dgFlaky.State.User = &discordgo.User{ID: "999999", Username: "Aerial", Bot: true}
 	dgFlaky.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -397,20 +380,13 @@ func TestFetchDiscordChannelHistory_Table(t *testing.T) {
 			t.Parallel()
 			history, err := DefaultHistoryFetcher(tc.sess)(tc.ctx, tc.channelID, "", tc.limit)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected fetcher error: %v", err)
-			}
-			if len(history) != tc.wantCount {
-				t.Fatalf("got %d messages, want %d", len(history), tc.wantCount)
-			}
-			if history[0].AuthorName != tc.wantFirst || history[0].Role != tc.wantRole {
-				t.Errorf("got first message %+v, want Author=%s Role=%s", history[0], tc.wantFirst, tc.wantRole)
-			}
+			require.NoError(t, err, "unexpected fetcher")
+			require.Len(t, history, tc.wantCount)
+			assert.Equal(t, tc.wantFirst, history[0].AuthorName, "first message %+v", history[0])
+			assert.Equal(t, tc.wantRole, history[0].Role, "first message %+v", history[0])
 		})
 	}
 }
@@ -420,15 +396,11 @@ func TestFetchRecentThreadHistory_Table(t *testing.T) {
 	now := time.Now().UTC()
 
 	dgErr, err := discordgo.New("Bot test")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dgErr.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) { return nil, errors.New("503 service unavailable") })
 
 	dg, err := discordgo.New("Bot test")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	dg.State = discordgo.NewState()
 	dg.State.User = &discordgo.User{ID: "bot-user-123", Username: "aerial", Bot: true}
 	dg.Client.Transport = roundTripperFunc(func(req *http.Request) (*http.Response, error) {
@@ -462,17 +434,11 @@ func TestFetchRecentThreadHistory_Table(t *testing.T) {
 			t.Parallel()
 			history, err := FetchRecentThreadHistory(context.Background(), tc.sess, tc.threadID, tc.limit)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("expected error, got nil")
-				}
+				require.Error(t, err, "expected error, got nil")
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(history) != tc.wantCount {
-				t.Errorf("got %d messages, want %d", len(history), tc.wantCount)
-			}
+			require.NoError(t, err)
+			assert.Len(t, history, tc.wantCount)
 		})
 	}
 }
@@ -583,26 +549,16 @@ func TestSummarizeThreadHistory_Table(t *testing.T) {
 			root.End()
 			assertPromptSpans(t, rec.Ended(), tc.wantSpans, tc.wantAbsent)
 			if tc.wantErrText != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrText) {
-					t.Fatalf("expected error containing %q, got: %v", tc.wantErrText, err)
-				}
+				require.ErrorContains(t, err, tc.wantErrText)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if summary != tc.wantSub {
-				t.Errorf("summary = %q, want %q", summary, tc.wantSub)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantSub, summary, "summary")
 			for _, sub := range tc.wantPromptContains {
-				if !strings.Contains(capturedPrompt, sub) {
-					t.Errorf("expected prompt to contain %q, got:\n%s", sub, capturedPrompt)
-				}
+				assert.Contains(t, capturedPrompt, sub, "expected prompt to contain")
 			}
 			for _, sub := range tc.wantPromptExcludes {
-				if strings.Contains(capturedPrompt, sub) {
-					t.Errorf("expected prompt to exclude %q, got:\n%s", sub, capturedPrompt)
-				}
+				assert.NotContains(t, capturedPrompt, sub, "expected prompt to exclude")
 			}
 		})
 	}
@@ -641,7 +597,7 @@ func waitForSingleflightFollowers(t *testing.T, callerSubstr string, followers i
 		}
 		runtime.Gosched()
 	}
-	t.Fatalf("timed out waiting for %d singleflight followers in %s", followers, callerSubstr)
+	require.FailNow(t, "timed out waiting for singleflight followers", "timed out waiting for %d singleflight followers in %s", followers, callerSubstr)
 }
 
 func TestSummarizeThreadHistory_SingleflightBarrier(t *testing.T) {
@@ -665,9 +621,7 @@ func TestSummarizeThreadHistory_SingleflightBarrier(t *testing.T) {
 		go func() {
 			ctx, caller := tracer.Start(context.Background(), spanPromptThreadSummary)
 			summary, err := SummarizeThreadHistoryWithGroup(ctx, sfg, mockLLM, "test-model", "thread-sf", msgs)
-			if err != nil {
-				t.Errorf("SummarizeThreadHistoryWithGroup: %v", err)
-			}
+			assert.NoError(t, err, "SummarizeThreadHistoryWithGroup")
 			caller.End()
 			done <- summary
 		}()
@@ -675,7 +629,7 @@ func TestSummarizeThreadHistory_SingleflightBarrier(t *testing.T) {
 	select {
 	case <-started:
 	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for mockLLM")
+		require.FailNow(t, "timed out waiting for mockLLM")
 	}
 
 	waitForSingleflightFollowers(t, "SummarizeThreadHistoryWithGroup", 2)
@@ -684,16 +638,12 @@ func TestSummarizeThreadHistory_SingleflightBarrier(t *testing.T) {
 	for range 3 {
 		select {
 		case res := <-done:
-			if res != "deduplicated summary" {
-				t.Errorf("unexpected summary: %q", res)
-			}
+			assert.Equal(t, "deduplicated summary", res, "unexpected summary")
 		case <-time.After(time.Second):
-			t.Fatal("timed out waiting for singleflight summary")
+			require.FailNow(t, "timed out waiting for singleflight summary")
 		}
 	}
-	if calls.Load() != 1 {
-		t.Errorf("expected 1 call to LLM, got %d", calls.Load())
-	}
+	assert.Equal(t, int32(1), calls.Load(), "expected 1 call to LLM")
 
 	// Every caller's span records the shared wait and the leader's delta; the single model call
 	// lives under exactly one caller.
@@ -704,15 +654,15 @@ func TestSummarizeThreadHistory_SingleflightBarrier(t *testing.T) {
 		case spanPromptThreadSummary:
 			callerIDs[s.SpanContext().SpanID()] = true
 			attrs := attrMap(s.Attributes())
-			if attrs[attrPromptSummaryShared] != attribute.BoolValue(true) || attrs[attrPromptSummaryDeltaMsgs] != attribute.IntValue(1) {
-				t.Errorf("caller span attrs = %v, want shared=true delta_msgs=1", s.Attributes())
-			}
+			assert.Equal(t, attribute.BoolValue(true), attrs[attrPromptSummaryShared], "caller span attrs = %v", s.Attributes())
+			assert.Equal(t, attribute.IntValue(1), attrs[attrPromptSummaryDeltaMsgs], "caller span attrs = %v", s.Attributes())
 		case spanPromptSummaryLLM:
 			llmSpans = append(llmSpans, s)
 		}
 	}
-	if len(callerIDs) != 3 || len(llmSpans) != 1 || !callerIDs[llmSpans[0].Parent().SpanID()] {
-		t.Errorf("got %d caller spans and %d summary_llm spans; want 3 callers and 1 llm span under one of them", len(callerIDs), len(llmSpans))
+	assert.Len(t, callerIDs, 3, "caller spans")
+	if assert.Len(t, llmSpans, 1, "summary_llm spans") {
+		assert.True(t, callerIDs[llmSpans[0].Parent().SpanID()], "want the llm span under one of the callers")
 	}
 }
 
@@ -771,18 +721,14 @@ func TestFormatPreviousSession(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := FormatPreviousSession(tc.sessionID, tc.lastResponse...)
-			if len(tc.wantContains) == 0 && got != "" {
-				t.Errorf("FormatPreviousSession(%q) = %q, want empty", tc.sessionID, got)
+			if len(tc.wantContains) == 0 {
+				assert.Empty(t, got, "FormatPreviousSession(%q)", tc.sessionID)
 			}
 			for _, sub := range tc.wantContains {
-				if !strings.Contains(got, sub) {
-					t.Errorf("expected %q in formatted session, got:\n%s", sub, got)
-				}
+				assert.Contains(t, got, sub)
 			}
 			for _, sub := range tc.wantExcludes {
-				if strings.Contains(got, sub) {
-					t.Errorf("expected %q excluded from formatted session, got:\n%s", sub, got)
-				}
+				assert.NotContains(t, got, sub)
 			}
 		})
 	}
@@ -867,30 +813,20 @@ func TestConvertDiscordMessagesToHistory(t *testing.T) {
 	}
 
 	results := convertDiscordMessagesToHistory(dg, msgs)
-	if len(results) != 6 {
-		t.Fatalf("expected 6 results (skipping nil and checklist card), got %d", len(results))
-	}
+	require.Len(t, results, 6, "expected 6 results (skipping nil and checklist card)")
 	wantWidget := []bool{false, false, false, false, true, false}
 	for i, r := range results {
-		if r.IsWidget != wantWidget[i] {
-			t.Errorf("results[%d] (%s).IsWidget = %t, want %t", i, r.ID, r.IsWidget, wantWidget[i])
-		}
+		assert.Equal(t, wantWidget[i], r.IsWidget, "results[%d] (%s).IsWidget", i, r.ID)
 	}
-	if results[0].Role != "User" || len(results[0].Attachments) != 1 || results[0].Attachments[0] != "https://cdn.discordapp.com/file1.png" {
-		t.Errorf("unexpected user message: %+v", results[0])
-	}
-	if results[1].Role != "Bot" || results[1].ReplyingToAuthor != "alice" {
-		t.Errorf("expected Bot role replying to alice, got %+v", results[1])
-	}
-	if results[2].Role != "Assistant" || results[2].ReplyingToAuthor != "otherbot" {
-		t.Errorf("expected Assistant role replying to otherbot, got %+v", results[2])
-	}
-	if results[3].Role != "Bot" || results[3].AuthorName != "Webhook" {
-		t.Errorf("expected Webhook Bot, got %+v", results[3])
-	}
-	if got := resolveDiscordReplyAuthor(nil, msgs); got != "" {
-		t.Errorf("resolveDiscordReplyAuthor(nil) = %q, want empty", got)
-	}
+	assert.Equal(t, "User", results[0].Role, "user message: %+v", results[0])
+	assert.Equal(t, []string{"https://cdn.discordapp.com/file1.png"}, results[0].Attachments, "user message: %+v", results[0])
+	assert.Equal(t, "Bot", results[1].Role, "results[1]: %+v", results[1])
+	assert.Equal(t, "alice", results[1].ReplyingToAuthor, "results[1]: %+v", results[1])
+	assert.Equal(t, "Assistant", results[2].Role, "results[2]: %+v", results[2])
+	assert.Equal(t, "otherbot", results[2].ReplyingToAuthor, "results[2]: %+v", results[2])
+	assert.Equal(t, "Bot", results[3].Role, "results[3]: %+v", results[3])
+	assert.Equal(t, "Webhook", results[3].AuthorName, "results[3]: %+v", results[3])
+	assert.Equal(t, "", resolveDiscordReplyAuthor(nil, msgs), "resolveDiscordReplyAuthor(nil)")
 }
 
 func TestThreadSummaryCallerKey(t *testing.T) {
@@ -908,9 +844,7 @@ func TestThreadSummaryCallerKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ThreadSummaryCallerKey(tc.threadID, tc.watermark); got != tc.want {
-				t.Errorf("ThreadSummaryCallerKey(%q, %q) = %q, want %q", tc.threadID, tc.watermark, got, tc.want)
-			}
+			assert.Equal(t, tc.want, ThreadSummaryCallerKey(tc.threadID, tc.watermark), "ThreadSummaryCallerKey(%q, %q)", tc.threadID, tc.watermark)
 		})
 	}
 }

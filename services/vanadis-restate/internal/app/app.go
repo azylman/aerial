@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"log/slog"
 	"net"
@@ -16,6 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/server"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/httpkit"
@@ -31,6 +31,8 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/widget"
 )
+
+const errDomain = "vanadis-restate.app"
 
 var (
 	newBusFn = func(ctx context.Context, url string) (pubsub.Bus, error) {
@@ -107,7 +109,7 @@ func LoadConfig(getenv func(string) string) (Config, error) {
 
 	dsn, err := pgutil.BuildPostgresDSN(getenv, "aerial")
 	if err != nil {
-		return Config{}, fmt.Errorf("config: %w", err)
+		return Config{}, oops.In(errDomain).Wrapf(err, "config")
 	}
 	pgURL := strings.TrimSpace(strutil.FirstNonEmpty(getenv("DATABASE_URL"), getenv("POSTGRES_URL"), dsn))
 	eriURL := strings.TrimRight(strings.TrimSpace(strutil.FirstNonEmpty(getenv("ERI_URL"), "http://eri.aerial")), "/")
@@ -185,13 +187,13 @@ var errMissingPRStateDependency = errors.New("vanadis-restate: prstate dependenc
 func newPRStateServices(eri prstate.EriEffector, facts prstate.FactPublisher, gh *prstate.GitHubClient, kube *prstate.KubeClient) (*prstate.PRObjectService, *prstate.RepoObjectService, error) {
 	switch {
 	case eri == nil:
-		return nil, nil, fmt.Errorf("%w: eri effector", errMissingPRStateDependency)
+		return nil, nil, oops.In(errDomain).Errorf("%w: eri effector", errMissingPRStateDependency)
 	case facts == nil:
-		return nil, nil, fmt.Errorf("%w: fact publisher", errMissingPRStateDependency)
+		return nil, nil, oops.In(errDomain).Errorf("%w: fact publisher", errMissingPRStateDependency)
 	case gh == nil:
-		return nil, nil, fmt.Errorf("%w: GitHub client", errMissingPRStateDependency)
+		return nil, nil, oops.In(errDomain).Errorf("%w: GitHub client", errMissingPRStateDependency)
 	case kube == nil:
-		return nil, nil, fmt.Errorf("%w: Kubernetes client", errMissingPRStateDependency)
+		return nil, nil, oops.In(errDomain).Errorf("%w: Kubernetes client", errMissingPRStateDependency)
 	}
 	pr := prstate.NewPRObjectService().WithEriEffector(eri).WithFactPublisher(facts).WithGitHub(gh).WithKube(kube)
 	repo := prstate.NewRepoObjectService().WithGitHub(gh).WithKube(kube)
@@ -213,10 +215,10 @@ func SetupHealthMux() *http.ServeMux {
 // before it connects to anything.
 func requireStartupConfig(cfg Config) error {
 	if strings.TrimSpace(cfg.PostgresURL) == "" {
-		return errors.New("postgres_url is required")
+		return oops.In(errDomain).New("postgres_url is required")
 	}
 	if strings.TrimSpace(cfg.GitHubOwner) == "" {
-		return errors.New("github_owner is required (vanadis_restate.github_owner in the vanadis service config)")
+		return oops.In(errDomain).New("github_owner is required (vanadis_restate.github_owner in the vanadis service config)")
 	}
 	return nil
 }
@@ -228,16 +230,16 @@ func RunApp(ctx context.Context, cfg Config) error {
 	}
 	pgStore, closeStore, pErr := initPostgres(ctx, cfg.PostgresURL, cfg.GitHubOwner)
 	if pErr != nil {
-		return fmt.Errorf("connect to postgres: %w", pErr)
+		return oops.In(errDomain).Wrapf(pErr, "connect to postgres")
 	}
 	defer closeStore(context.WithoutCancel(ctx))
 
 	if strings.TrimSpace(cfg.NATSURL) == "" {
-		return errors.New("nats_url is required")
+		return oops.In(errDomain).New("nats_url is required")
 	}
 	bus, bErr := newBusFn(ctx, cfg.NATSURL)
 	if bErr != nil {
-		return fmt.Errorf("connect to nats: %w", bErr)
+		return oops.In(errDomain).Wrapf(bErr, "connect to nats")
 	}
 	defer func() {
 		if cErr := bus.Close(); cErr != nil {
@@ -247,7 +249,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 	natsCtx, natsCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer natsCancel()
 	if sErr := bus.EnsureCoreStreams(natsCtx); sErr != nil {
-		return fmt.Errorf("verify nats jetstream: %w", sErr)
+		return oops.In(errDomain).Wrapf(sErr, "verify nats jetstream")
 	}
 
 	healthMux := SetupHealthMux()
@@ -260,7 +262,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 	var lc net.ListenConfig
 	healthLn, err := lc.Listen(ctx, "tcp", ":"+cfg.HealthPort)
 	if err != nil {
-		return fmt.Errorf("listening on health port %s: %w", cfg.HealthPort, err)
+		return oops.In(errDomain).Wrapf(err, "listening on health port %s", cfg.HealthPort)
 	}
 
 	errChan := make(chan error, 2)
@@ -301,7 +303,7 @@ func RunApp(ctx context.Context, cfg Config) error {
 		prstate.NewGitHubClient(newGitHubHTTPClient(ghSource, nil, 30*time.Second), "", ""),
 		prstate.NewKubeClient(tracing.ExternalClient(&http.Client{Timeout: 15 * time.Second}), cfg.KubeAPIServer, prstate.DefaultKubeTokenPath, prstate.DefaultKubeCAPath, cfg.FluxReceiverURL))
 	if bindErr != nil {
-		return errors.Join(fmt.Errorf("bind restate services: %w", bindErr), healthServer.Close())
+		return errors.Join(oops.In(errDomain).Wrapf(bindErr, "bind restate services"), healthServer.Close())
 	}
 
 	go func() {

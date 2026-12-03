@@ -3,6 +3,8 @@ package prstate
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -22,9 +24,7 @@ func TestPRStateContracts(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.got != tc.want {
-				t.Fatalf("got %q, want %q", tc.got, tc.want)
-			}
+			require.Equal(t, tc.want, tc.got)
 		})
 	}
 }
@@ -47,9 +47,7 @@ func TestPRStateStaleGuard(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsStaleEvent(tc.current, tc.event); got != tc.want {
-				t.Fatalf("IsStaleEvent(%q, %q) = %v, want %v", tc.current, tc.event, got, tc.want)
-			}
+			require.Equal(t, tc.want, IsStaleEvent(tc.current, tc.event), "IsStaleEvent(%q, %q)", tc.current, tc.event)
 		})
 	}
 }
