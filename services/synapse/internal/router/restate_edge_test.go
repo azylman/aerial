@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +17,8 @@ import (
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -70,23 +71,15 @@ type parityScenario struct {
 func loadParityScenarios(t *testing.T) []parityScenario {
 	t.Helper()
 	paths, err := filepath.Glob(parityFixtureDir + "*.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(paths) != 12 {
-		t.Fatalf("parity goldens = %d, want 12", len(paths))
-	}
+	require.NoError(t, err)
+	require.Len(t, paths, 12)
 	sort.Strings(paths)
 	out := make([]parityScenario, 0, len(paths))
 	for _, p := range paths {
 		raw, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, err)
 		var sc parityScenario
-		if err := json.Unmarshal(raw, &sc); err != nil {
-			t.Fatalf("%s: %v", p, err)
-		}
+		require.NoError(t, json.Unmarshal(raw, &sc), "%s", p)
 		out = append(out, sc)
 	}
 	return out
@@ -198,9 +191,7 @@ func (e *acceptEdge) ownedHandlers(t *testing.T) map[string]int {
 	t.Helper()
 	got := map[string]int{}
 	paths, bodies := e.ingress.sends()
-	if len(paths) != len(bodies) {
-		t.Fatalf("mismatched paths and bodies: %d != %d", len(paths), len(bodies))
-	}
+	require.Len(t, paths, len(bodies))
 	for _, p := range paths {
 		trimmed := strings.TrimSuffix(p, "/send")
 		got[trimmed[strings.LastIndex(trimmed, "/")+1:]]++
@@ -237,20 +228,16 @@ func TestRestateOwnedLifecycleEdge(t *testing.T) {
 			t.Parallel()
 			e := newAcceptEdge(t)
 			driven := e.run(t.Context(), t, tc.Synapse)
-			if got := e.synapseEffects(); got != 0 {
-				t.Errorf("synapse effects = %d, want 0", got)
-			}
+			assert.Equal(t, 0, e.synapseEffects())
 			got, want := e.ownedHandlers(t), goldenHandlers(tc.Restate)
-			if driven == len(tc.Synapse) && !maps.Equal(got, want) {
-				t.Errorf("restate-owned sends = %v, want %v", got, want)
+			if driven == len(tc.Synapse) {
+				assert.Equal(t, want, got)
 			}
 			for h := range got {
-				if want[h] == 0 {
-					t.Errorf("send %s is not in the golden restate stream %v", h, want)
-				}
+				assert.NotZero(t, want[h], "send %s is not in the golden restate stream %v", h, want)
 			}
-			if driven > 0 && len(got) == 0 {
-				t.Errorf("%d accept steps made no restate write", driven)
+			if driven > 0 {
+				assert.NotEqual(t, 0, len(got), "%d accept steps made no restate write", driven)
 			}
 		})
 	}
@@ -264,9 +251,7 @@ func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step 
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/internal/pr/register", bytes.NewReader(step.Register))
 		rec := httptest.NewRecorder()
 		srv.Routes().ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("register = %d %s", rec.Code, rec.Body.String())
-		}
+		require.Equal(t, http.StatusOK, rec.Code, "register = %d %s", rec.Code, rec.Body.String())
 	case "github":
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/webhooks/github", bytes.NewReader(step.Payload))
 		req.Header.Set("X-Github-Event", step.Event)
@@ -274,16 +259,12 @@ func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step 
 		req.Header.Set("X-Hub-Signature-256", signTestGitHubWebhook(testGitHubWebhookSecret, string(step.Payload)))
 		rec := httptest.NewRecorder()
 		srv.Routes().ServeHTTP(rec, req)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s webhook = %d %s", step.Event, rec.Code, rec.Body.String())
-		}
+		require.Equal(t, http.StatusOK, rec.Code, "%s webhook = %d %s", step.Event, rec.Code, rec.Body.String())
 	case "deploy":
 		req := httptest.NewRequestWithContext(ctx, http.MethodPost, "/webhooks/flux", http.NoBody)
 		rec := httptest.NewRecorder()
 		srv.enqueueOrProcessDeployEvent(rec, req, *step.Deploy, "")
-		if rec.Code >= http.StatusBadRequest {
-			t.Fatalf("deploy alert = %d %s", rec.Code, rec.Body.String())
-		}
+		require.Less(t, rec.Code, http.StatusBadRequest, "deploy alert body %s", rec.Body.String())
 	case "kustomization":
 		o := step.Observation
 		obs := kustomizationObservation{
@@ -291,9 +272,7 @@ func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step 
 			RequestedAt: o.RequestedAt, LastHandledReconcileAt: o.LastHandledReconcileAt, LastAppliedRevision: o.LastAppliedRevision,
 			Conditions: readyCond("True", "ReconciliationSucceeded", ""),
 		}
-		if err := srv.ApplyKustomizationStatus(ctx, obs); err != nil {
-			t.Fatalf("kustomization %s: %v", o.Name, err)
-		}
+		require.NoError(t, srv.ApplyKustomizationStatus(ctx, obs), "kustomization %s", o.Name)
 	}
 }
 
@@ -302,18 +281,14 @@ func driveAcceptStep(ctx context.Context, t *testing.T, srv *RouterServer, step 
 func replayAcceptJob(ctx context.Context, t *testing.T, srv *RouterServer, job any) {
 	t.Helper()
 	data, err := json.Marshal(job)
-	if err != nil {
-		t.Fatalf("marshal job: %v", err)
-	}
+	require.NoError(t, err, "marshal job")
 	switch job.(type) {
 	case GitHubWebhookArgs:
 		err = srv.HandleGitHubJob(ctx, &pubsubtest.Message{Payload: data, Subj: "aerial.jobs.synapse", Delivered: 1})
 	case DeployWebhookArgs:
 		err = srv.HandleDeployJob(ctx, &pubsubtest.Message{Payload: data, Subj: "aerial.jobs.synapse", Delivered: 1})
 	}
-	if err != nil {
-		t.Fatalf("replay job: %v", err)
-	}
+	require.NoError(t, err, "replay job")
 }
 
 func TestCheckOutcomeHandler(t *testing.T) {
@@ -341,9 +316,7 @@ func TestCheckOutcomeHandler(t *testing.T) {
 			if !tc.nilRes {
 				res = &ResolvedGitHubEvent{Conclusion: tc.conclusion, Action: tc.action}
 			}
-			if got := checkOutcomeHandler(res); got != tc.want {
-				t.Errorf("checkOutcomeHandler() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, checkOutcomeHandler(res))
 		})
 	}
 }
@@ -381,13 +354,10 @@ func TestRestateSend(t *testing.T) {
 			}
 			s := NewRouterServer(fixedConfig(cfg), nil)
 			err := s.sendOwnedPR(context.Background(), "HandleMerged", prwire.PREvent{Repo: "azylman/aerial", PRNumber: 7, MergeSHA: "abc123"})
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("sendOwnedPR() err = %v, wantErr %v", err, tc.wantErr)
-			}
+			require.Equal(t, tc.wantErr, err != nil, "sendOwnedPR() err = %v, wantErr %v", err, tc.wantErr)
 			failed, terminal := restateSendFailure(err)
-			if failed != tc.wantErr || terminal != tc.wantTerminal {
-				t.Errorf("restateSendFailure() = %v/%v, want %v/%v", failed, terminal, tc.wantErr, tc.wantTerminal)
-			}
+			assert.Equal(t, tc.wantErr, failed, "restateSendFailure() = %v/%v, want %v/%v", failed, terminal, tc.wantErr, tc.wantTerminal)
+			assert.Equal(t, tc.wantTerminal, terminal, "restateSendFailure() = %v/%v, want %v/%v", failed, terminal, tc.wantErr, tc.wantTerminal)
 		})
 	}
 }
@@ -420,12 +390,8 @@ func TestRestateSendSkipsKeylessEvents(t *testing.T) {
 			pr.PRNumber = 0
 			errs := errors.Join(s.sendOwnedPR(ctx, "HandleMerged", tc.pr), s.sendOwnedRepo(ctx, "HandleMainPush", tc.repo),
 				s.sendOwnedPROrSHA(ctx, "HandlePushBySHA", "HandleMerged", tc.sha, pr))
-			if errs != nil {
-				t.Fatalf("sends = %v", errs)
-			}
-			if got := calls.Load(); got != 0 {
-				t.Errorf("restate requests = %d, want 0", got)
-			}
+			require.NoError(t, errs)
+			assert.Zero(t, calls.Load())
 		})
 	}
 }
@@ -498,9 +464,7 @@ func TestShouldRecoverMerge(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := shouldRecoverMerge(tc.pr, tc.sha, tc.view); got != tc.want {
-				t.Errorf("shouldRecoverMerge() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, shouldRecoverMerge(tc.pr, tc.sha, tc.view))
 		})
 	}
 }
@@ -547,23 +511,17 @@ func TestResolveOwnedSHAPRMergeRecovery(t *testing.T) {
 			counter := metrics.RestateMergeRecoveredTotal.WithLabelValues(mergeRecoveryPathOwnedDeploy)
 			before := testutil.ToFloat64(counter)
 			prNum, branch := srv.resolveOwnedSHAPR(ctx, "azylman/aerial", recoveryMerge)
-			if prNum != tc.wantPR {
-				t.Errorf("resolveOwnedSHAPR() pr = %d, want %d", prNum, tc.wantPR)
-			}
-			if tc.wantPR != 0 && branch == "" {
-				t.Errorf("resolveOwnedSHAPR() branch = %q, want non-empty", branch)
+			assert.Equal(t, tc.wantPR, prNum)
+			if tc.wantPR != 0 {
+				assert.NotEqual(t, "", branch)
 			}
 			sends := recoverySends(ingress)
 			handlers := make([]string, 0, len(sends))
 			for _, s := range sends {
 				handlers = append(handlers, recoveryHandler(s))
 			}
-			if strings.Join(handlers, ",") != strings.Join(tc.wantSends, ",") {
-				t.Errorf("sends = %v, want %v", handlers, tc.wantSends)
-			}
-			if got := testutil.ToFloat64(counter) - before; got != tc.wantRecorded {
-				t.Errorf("merge recovered delta = %v, want %v", got, tc.wantRecorded)
-			}
+			assert.Equal(t, strings.Join(tc.wantSends, ","), strings.Join(handlers, ","), "sends = %v, want %v", handlers, tc.wantSends)
+			assert.Equal(t, tc.wantRecorded, testutil.ToFloat64(counter)-before)
 		})
 	}
 }
@@ -598,23 +556,17 @@ func TestOwnedDeployEventRecoversMergeFirst(t *testing.T) {
 			cfg := Config{RestateURL: ingress.URL(), GitHubAPIURL: recoveryGitHub(t, 200, mergedPR)}
 			srv := newTestRouter(cfg, nil, &mockOutboundDispatcher{}, &mockEventBus{})
 			ctx := context.Background()
-			if _, err := srv.processOwnedDeployEvent(ctx, tc.evt); err != nil {
-				t.Fatalf("processOwnedDeployEvent() err = %v", err)
-			}
+			_, err := srv.processOwnedDeployEvent(ctx, tc.evt)
+			require.NoError(t, err, "processOwnedDeployEvent()")
 			sends := recoverySends(ingress)
-			if len(sends) != 2 || recoveryHandler(sends[1]) != tc.wantSecond {
-				t.Fatalf("sends = %+v, want the recovered merge then the deploy event", sends)
-			}
-			if recoveryHandler(sends[0]) != tc.wantFirst || !strings.Contains(sends[0].IdempotencyKey, tc.wantKeyPart) {
-				t.Errorf("first send = %s key %q, want %s keyed %q", recoveryHandler(sends[0]), sends[0].IdempotencyKey, tc.wantFirst, tc.wantKeyPart)
-			}
+			require.Len(t, sends, 2)
+			require.Equal(t, tc.wantSecond, recoveryHandler(sends[1]), "sends = %+v, want the recovered merge then the deploy event", sends)
+			assert.Equal(t, tc.wantFirst, recoveryHandler(sends[0]), "first send = %s key %q, want %s keyed %q", recoveryHandler(sends[0]), sends[0].IdempotencyKey, tc.wantFirst, tc.wantKeyPart)
+			assert.Contains(t, sends[0].IdempotencyKey, tc.wantKeyPart, "first send = %s key %q, want %s keyed %q", recoveryHandler(sends[0]), sends[0].IdempotencyKey, tc.wantFirst, tc.wantKeyPart)
 			var ev prwire.PREvent
-			if err := json.Unmarshal(sends[0].Body, &ev); err != nil {
-				t.Fatal(err)
-			}
-			if ev.HeadSHA != recoveryHead || ev.MergeSHA != recoveryMerge {
-				t.Errorf("recovered merge = %+v, want head %s merge %s", ev, recoveryHead, recoveryMerge)
-			}
+			require.NoError(t, json.Unmarshal(sends[0].Body, &ev))
+			assert.Equal(t, ev.HeadSHA, recoveryHead, "recovered merge = %+v, want head %s merge %s", ev, recoveryHead, recoveryMerge)
+			assert.Equal(t, ev.MergeSHA, recoveryMerge, "recovered merge = %+v, want head %s merge %s", ev, recoveryHead, recoveryMerge)
 		})
 	}
 }

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/githubapi"
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -67,7 +69,7 @@ func (s *RouterServer) newGitHubRequest(ctx context.Context, method, path string
 func (s *RouterServer) getGitHubJSON(ctx context.Context, path string, maxBytes int64, out any) error {
 	req, err := s.newGitHubRequest(ctx, http.MethodGet, path, nil)
 	if err != nil {
-		return fmt.Errorf("create github api request: %w", err)
+		return oops.In(errDomain).Wrapf(err, "create github api request")
 	}
 	return githubapi.GetJSON(ctx, s.githubClient, req, maxBytes, out)
 }
@@ -423,7 +425,7 @@ func (s *RouterServer) handleGitHubWebhook(w http.ResponseWriter, r *http.Reques
 func (*RouterServer) processGitHubPingEvent(delivery string, body []byte, res *ResolvedGitHubEvent) (*ResolvedGitHubEvent, error) {
 	var p GitHubPingPayload
 	if err := json.Unmarshal(body, &p); err != nil {
-		return nil, fmt.Errorf("unmarshal ping payload: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "unmarshal ping payload")
 	}
 	if p.Repo != nil {
 		res.Repo = p.Repo.FullName

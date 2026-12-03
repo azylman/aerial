@@ -9,12 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -171,9 +172,7 @@ func TestK8sAuthEnabled(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.srv.k8sAuthEnabled(); got != tc.want {
-				t.Errorf("k8sAuthEnabled() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.srv.k8sAuthEnabled())
 		})
 	}
 }
@@ -197,12 +196,8 @@ func TestGetAuthenticator(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			first := tc.srv.getAuthenticator()
-			if (first == nil) != tc.wantNil {
-				t.Fatalf("getAuthenticator() = %v, want nil %v", first, tc.wantNil)
-			}
-			if second := tc.srv.getAuthenticator(); second != first {
-				t.Errorf("second getAuthenticator() = %p, want the cached %p", second, first)
-			}
+			require.Equal(t, tc.wantNil, first == nil, "getAuthenticator() = %v, want nil %v", first, tc.wantNil)
+			assert.Equal(t, first, tc.srv.getAuthenticator())
 		})
 	}
 }
@@ -232,9 +227,7 @@ func TestHasCollaboratorCIAlertsForRepo(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.srv.hasCollaboratorCIAlertsForRepo(tc.repo); got != tc.want {
-				t.Errorf("hasCollaboratorCIAlertsForRepo(%q) = %v, want %v", tc.repo, got, tc.want)
-			}
+			assert.Equal(t, tc.want, tc.srv.hasCollaboratorCIAlertsForRepo(tc.repo), "hasCollaboratorCIAlertsForRepo(%q)", tc.repo)
 		})
 	}
 }
@@ -257,9 +250,9 @@ func TestLookupCollaboratorCIAlert(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			ch, mention, ok := tc.srv.lookupCollaboratorCIAlert("mirrormere", tc.author)
-			if ch != tc.wantChannel || mention != tc.wantMention || ok != tc.wantOK {
-				t.Errorf("lookupCollaboratorCIAlert = (%q, %q, %v), want (%q, %q, %v)", ch, mention, ok, tc.wantChannel, tc.wantMention, tc.wantOK)
-			}
+			assert.Equal(t, tc.wantChannel, ch, "lookupCollaboratorCIAlert = (%q, %q, %v), want (%q, %q, %v)", ch, mention, ok, tc.wantChannel, tc.wantMention, tc.wantOK)
+			assert.Equal(t, tc.wantMention, mention, "lookupCollaboratorCIAlert = (%q, %q, %v), want (%q, %q, %v)", ch, mention, ok, tc.wantChannel, tc.wantMention, tc.wantOK)
+			assert.Equal(t, tc.wantOK, ok, "lookupCollaboratorCIAlert = (%q, %q, %v), want (%q, %q, %v)", ch, mention, ok, tc.wantChannel, tc.wantMention, tc.wantOK)
 		})
 	}
 }
@@ -354,44 +347,30 @@ func TestServerEndpoints_HealthMetricsAndDebug(t *testing.T) {
 			})
 
 			rec := doHTTPRequest(srv.Routes(), tc.method, tc.path, nil, nil)
-			if rec.Code != tc.wantCode {
-				t.Fatalf("code = %d, want %d (body: %s)", rec.Code, tc.wantCode, rec.Body.String())
-			}
+			require.Equal(t, tc.wantCode, rec.Code, "code = %d, want %d (body: %s)", rec.Code, tc.wantCode, rec.Body.String())
 			for _, sub := range tc.wantBodySubs {
-				if !strings.Contains(rec.Body.String(), sub) {
-					t.Errorf("body missing %q: %s", sub, rec.Body.String())
-				}
+				assert.Contains(t, rec.Body.String(), sub)
 			}
 		})
 	}
 
 	rec := httptest.NewRecorder()
 	httpkit.WriteJSON(rec, http.StatusOK, make(chan int))
-	if rec.Code != http.StatusInternalServerError {
-		t.Errorf("writeJSON code = %d, want 500", rec.Code)
-	}
+	assert.Equal(t, http.StatusInternalServerError, rec.Code)
 }
 
 func TestConsumerStatsQuerier(t *testing.T) {
 	t.Parallel()
 	var nilSrv *RouterServer
-	if nilSrv.consumerStatsQuerier() != nil {
-		t.Errorf("expected nil for nil server")
-	}
+	assert.Nil(t, nilSrv.consumerStatsQuerier(), "expected nil for nil server")
 	srv := NewRouterServer(fixedConfig(Config{}), nil)
-	if srv.consumerStatsQuerier() != nil {
-		t.Errorf("expected nil when no stats or bus configured")
-	}
+	assert.Nil(t, srv.consumerStatsQuerier(), "expected nil when no stats or bus configured")
 	memBus := pubsub.NewMemoryBus()
 	srv.SetEventBus(memBus)
-	if srv.consumerStatsQuerier() == nil {
-		t.Errorf("expected bus stats querier when bus implements consumerStatsQuerier")
-	}
+	assert.NotNil(t, srv.consumerStatsQuerier(), "expected bus stats querier when bus implements consumerStatsQuerier")
 	mockQ := &pubsubtest.ConsumerStats{}
 	srv.queueStats = mockQ
-	if srv.consumerStatsQuerier() != mockQ {
-		t.Errorf("expected queueStats override")
-	}
+	assert.Equal(t, mockQ, srv.consumerStatsQuerier(), "expected queueStats override")
 }
 
 func newTestReloadable(initial, next Config) *httpkit.Reloadable[Config] {
@@ -466,9 +445,7 @@ func TestRunServerLifecycle(t *testing.T) {
 				return
 			}
 			err := runServer(context.Background(), cfgSrc, nil)
-			if (err != nil) != tc.wantErr {
-				t.Errorf("runServer() err = %v, wantErr = %v", err, tc.wantErr)
-			}
+			assert.Equal(t, tc.wantErr, err != nil, "runServer() err = %v, wantErr = %v", err, tc.wantErr)
 		})
 	}
 }
@@ -500,41 +477,31 @@ func runServerGracefulCase(t *testing.T, tc runServerLifecycleCase, cfgSrc *http
 	var addr string
 	select {
 	case addr = <-ready:
-		if addr == "" {
-			t.Errorf("expected non-empty listening address")
-		}
+		assert.NotEmpty(t, addr, "expected non-empty listening address")
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timeout waiting for server to start")
+		require.FailNow(t, "timeout waiting for server to start")
 	}
 
 	_, port, err := net.SplitHostPort(addr)
-	if err != nil {
-		t.Fatalf("SplitHostPort(%q): %v", addr, err)
-	}
+	require.NoError(t, err, "SplitHostPort(%q)", addr)
 	resp, err := http.Post("http://"+net.JoinHostPort("127.0.0.1", port)+"/-/reload", "application/json", nil)
-	if err != nil {
-		t.Fatalf("POST /-/reload: %v", err)
-	}
+	require.NoError(t, err, "POST /-/reload")
 	var got struct {
 		Status httpkit.ReloadStatus `json:"status"`
 	}
 	decodeErr := json.NewDecoder(resp.Body).Decode(&got)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || decodeErr != nil || got.Status != tc.wantReloadStatus {
-		t.Errorf("POST /-/reload = %d %q (decode err %v), want 200 %q", resp.StatusCode, got.Status, decodeErr, tc.wantReloadStatus)
-	}
-	if gotSys := cfgSrc.Current().SystemChannelID; gotSys != next.SystemChannelID {
-		t.Errorf("SystemChannelID after reload = %q, want %q", gotSys, next.SystemChannelID)
-	}
+	assert.Equal(t, http.StatusOK, resp.StatusCode, "POST /-/reload status code")
+	assert.NoError(t, decodeErr, "POST /-/reload decode")
+	assert.Equal(t, tc.wantReloadStatus, got.Status, "POST /-/reload status")
+	assert.Equal(t, next.SystemChannelID, cfgSrc.Current().SystemChannelID)
 
 	cancel()
 	select {
 	case err := <-done:
-		if err != nil {
-			t.Errorf("expected clean shutdown, got error: %v", err)
-		}
+		assert.NoError(t, err, "expected clean shutdown, got error")
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timeout waiting for server shutdown")
+		require.FailNow(t, "timeout waiting for server shutdown")
 	}
 }
 
@@ -547,13 +514,13 @@ func runServerAppCase(t *testing.T, tc runServerLifecycleCase, cfgSrc *httpkit.R
 		defer cancelC()
 	}
 	if tc.reloadConfig != nil {
-		if status, err := cfgSrc.Reload(); status != httpkit.ReloadRestarting || err != nil {
-			t.Fatalf("Reload() = %q, %v; want %q", status, err, httpkit.ReloadRestarting)
-		}
+		status, err := cfgSrc.Reload()
+		require.NoError(t, err, "Reload")
+		require.Equal(t, httpkit.ReloadRestarting, status, "Reload")
 	}
 	err := runApp(ctxC, cfgSrc)
-	if (err != nil) != tc.wantErr && !errors.Is(err, http.ErrServerClosed) {
-		t.Errorf("unexpected error from runApp: %v", err)
+	if (err != nil) != tc.wantErr {
+		assert.ErrorIs(t, err, http.ErrServerClosed, "unexpected error from runApp")
 	}
 }
 
@@ -567,9 +534,7 @@ func recordedParent(t *testing.T) (context.Context, string) {
 	ctx, span := tp.Tracer("test").Start(context.Background(), "parent")
 	span.End()
 	ended := sr.Ended()
-	if len(ended) != 1 {
-		t.Fatalf("recorded %d parent spans, want 1", len(ended))
-	}
+	require.Len(t, ended, 1)
 	return ctx, ended[0].SpanContext().TraceID().String()
 }
 
@@ -621,16 +586,10 @@ func (s *traceparentServer) traceIDs() []string {
 // assertTraceIDs checks every request carried a traceparent continuing (or not) the parent trace.
 func assertTraceIDs(t *testing.T, got []string, wantRequests int, parentTraceID string, continuesParent bool) {
 	t.Helper()
-	if len(got) != wantRequests {
-		t.Fatalf("got %d requests, want %d", len(got), wantRequests)
-	}
+	require.Len(t, got, wantRequests)
 	for i, id := range got {
-		if id == "" {
-			t.Errorf("request %d carried no valid traceparent", i)
-		}
-		if (id == parentTraceID) != continuesParent {
-			t.Errorf("request %d trace id = %s, parent %s, want continues=%v", i, id, parentTraceID, continuesParent)
-		}
+		assert.NotEmpty(t, id, "request %d carried no valid traceparent", i)
+		assert.Equal(t, continuesParent, id == parentTraceID, "request %d trace id = %s, parent %s, want continues=%v", i, id, parentTraceID, continuesParent)
 	}
 }
 
@@ -657,13 +616,9 @@ func runTraceparentDispatchCase(t *testing.T, target string, withParent bool, fa
 	d.eriClient.SetRetryConfig(time.Millisecond, 6)
 	switch target {
 	case "brain":
-		if err := d.DispatchDirectMessage(ctx, DirectMessageRequest{ChannelID: "123456789012345678", Content: "webhook"}); err != nil {
-			t.Fatalf("DispatchDirectMessage: %v", err)
-		}
+		require.NoError(t, d.DispatchDirectMessage(ctx, DirectMessageRequest{ChannelID: "123456789012345678", Content: "webhook"}), "DispatchDirectMessage")
 	case "discord":
-		if err := d.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{}); err != nil {
-			t.Fatalf("DispatchDiscordMessage: %v", err)
-		}
+		require.NoError(t, d.DispatchDiscordMessage(ctx, DiscordMessageIngressRequest{}), "DispatchDiscordMessage")
 	}
 	assertTraceIDs(t, srv.traceIDs(), wantRequests, parentTraceID, withParent)
 }
@@ -729,9 +684,7 @@ func TestDiscordInteractionWorker_ResumesGatewayTrace(t *testing.T) {
 			body := fmt.Sprintf(`{"interaction_id":"inter-traced","interaction":{"id":"inter-traced","type":2,"data":{"id":"cmd-1","name":"ask"}},"traceparent":%q}`, tc.bodyTraceparent)
 			msg := &pubsubtest.Message{Payload: []byte(body), Subj: "aerial.jobs.synapse.discord_interaction", Delivered: 1}
 			ctx := tracing.ContextWithTraceparent(context.Background(), tc.headerTraceparent)
-			if err := router.HandleDiscordInteractionJob(ctx, msg); err != nil {
-				t.Fatalf("HandleDiscordInteractionJob: %v", err)
-			}
+			require.NoError(t, router.HandleDiscordInteractionJob(ctx, msg), "HandleDiscordInteractionJob")
 			assertTraceIDs(t, srv.traceIDs(), 1, persistedTraceID, tc.continuesParent)
 		})
 	}
