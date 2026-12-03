@@ -11,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/githubapitest"
 )
 
@@ -54,9 +57,7 @@ func TestGetJSON(t *testing.T) {
 				client = nil
 			}
 			req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, api.URL()+"/f", http.NoBody)
-			if err != nil {
-				t.Fatalf("new request: %v", err)
-			}
+			require.NoError(t, err, "new request")
 			if tc.closedServer {
 				api.Close()
 			}
@@ -68,9 +69,7 @@ func TestGetJSON(t *testing.T) {
 			if tc.wantErrSub != "" && strings.Contains(got.plainErr, tc.wantErrSub) {
 				want.plainErr = got.plainErr
 			}
-			if got != want {
-				t.Errorf("GetJSON result = %+v, want %+v (error containing %q)", got, want, tc.wantErrSub)
-			}
+			assert.Equal(t, want, got, "GetJSON result (error containing %q)", tc.wantErrSub)
 		})
 	}
 }
@@ -120,9 +119,7 @@ func TestExtractErrorMessage(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExtractErrorMessage(tc.body, tc.maxRunes); got != tc.want {
-				t.Errorf("ExtractErrorMessage = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, ExtractErrorMessage(tc.body, tc.maxRunes), "ExtractErrorMessage")
 		})
 	}
 }
@@ -145,12 +142,8 @@ func TestEnablePRAutoMergeNoOp(t *testing.T) {
 			if tc.nilClient {
 				client = nil
 			}
-			if err := EnablePRAutoMerge(context.Background(), client, api.URL(), "tok", tc.nodeID); err != nil {
-				t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
-			}
-			if reqs := api.Requests(); len(reqs) != 0 {
-				t.Fatalf("requests = %d, want 0", len(reqs))
-			}
+			require.NoError(t, EnablePRAutoMerge(context.Background(), client, api.URL(), "tok", tc.nodeID), "EnablePRAutoMerge")
+			require.Empty(t, api.Requests(), "requests")
 		})
 	}
 }
@@ -193,21 +186,13 @@ func TestEnablePRAutoMerge(t *testing.T) {
 			api := githubapitest.New(t, map[string][]githubapitest.Response{"POST /graphql": {tc.fixture}})
 			err := EnablePRAutoMerge(context.Background(), api.Client(), api.URL(), "tok", tc.nodeID)
 			if tc.wantErrSub != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("EnablePRAutoMerge error = %v, want substring %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub, "EnablePRAutoMerge")
 				return
 			}
-			if err != nil {
-				t.Fatalf("EnablePRAutoMerge error = %v, want nil", err)
-			}
+			require.NoError(t, err, "EnablePRAutoMerge")
 			reqs := api.Requests()
-			if len(reqs) != 1 {
-				t.Fatalf("requests = %d, want 1", len(reqs))
-			}
-			if reqs[0].Auth != "Bearer tok" {
-				t.Errorf("Auth = %q, want Bearer tok", reqs[0].Auth)
-			}
+			require.Len(t, reqs, 1, "requests")
+			assert.Equal(t, "Bearer tok", reqs[0].Auth, "Auth")
 			var sent struct {
 				Query     string `json:"query"`
 				Variables struct {
@@ -217,18 +202,10 @@ func TestEnablePRAutoMerge(t *testing.T) {
 					} `json:"input"`
 				} `json:"variables"`
 			}
-			if err := json.Unmarshal([]byte(reqs[0].Body), &sent); err != nil {
-				t.Fatalf("unmarshal request body: %v", err)
-			}
-			if !strings.Contains(sent.Query, "enablePullRequestAutoMerge") {
-				t.Errorf("query = %q, want enablePullRequestAutoMerge", sent.Query)
-			}
-			if sent.Variables.Input.PullRequestID != "PR_123" {
-				t.Errorf("pullRequestId = %q, want PR_123", sent.Variables.Input.PullRequestID)
-			}
-			if sent.Variables.Input.MergeMethod != "SQUASH" {
-				t.Errorf("mergeMethod = %q, want SQUASH", sent.Variables.Input.MergeMethod)
-			}
+			require.NoError(t, json.Unmarshal([]byte(reqs[0].Body), &sent), "unmarshal request body")
+			assert.Contains(t, sent.Query, "enablePullRequestAutoMerge", "query")
+			assert.Equal(t, "PR_123", sent.Variables.Input.PullRequestID, "pullRequestId")
+			assert.Equal(t, "SQUASH", sent.Variables.Input.MergeMethod, "mergeMethod")
 		})
 	}
 }
@@ -251,9 +228,8 @@ func TestRateLimitDelay(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotDelay, gotOK := RateLimitDelay(tc.err)
-			if gotDelay != tc.wantDelay || gotOK != tc.wantOK {
-				t.Fatalf("RateLimitDelay() = (%v, %v), want (%v, %v)", gotDelay, gotOK, tc.wantDelay, tc.wantOK)
-			}
+			require.Equal(t, tc.wantDelay, gotDelay, "RateLimitDelay() delay")
+			require.Equal(t, tc.wantOK, gotOK, "RateLimitDelay() ok")
 		})
 	}
 }
