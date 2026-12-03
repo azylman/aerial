@@ -27,6 +27,8 @@ func createFakeAerialSource(t *testing.T) string {
 		"rules/discord/codex/01-codex.md":                             "codex-rule",
 		"rules/discord/muse/01-muse.md":                               "muse-rule",
 		".agents/skills/discord/alpha/SKILL.md":                       "# alpha",
+		".agents/skills/discord/aerial-go/SKILL.md":                   "# aerial-go",
+		".agents/skills/discord/ci-remediation/SKILL.md":              "# ci-remediation",
 		".agents/skills/discord/self-improvement/SKILL.md":            "# self-improvement",
 		".agents/skills/discord/vanadis-build-orchestration/SKILL.md": "# vanadis",
 		".agents/skills/discord/incident-triage/SKILL.md":             "# triage",
@@ -784,6 +786,62 @@ func TestPrepareSterileTreeGeneralizedOptions(t *testing.T) {
 	})
 }
 
+func TestPrepareSterileTreeCrossEvalExcludedSkill(t *testing.T) {
+	t.Parallel()
+
+	srcAerial := createFakeAerialSource(t)
+	promptFile := filepath.Join(t.TempDir(), "prompt.txt")
+	if err := os.WriteFile(promptFile, []byte("Solve the Go kata\n"), 0o644); err != nil {
+		t.Fatalf("write prompt: %v", err)
+	}
+
+	aerialGoSum := sha256.Sum256([]byte("# aerial-go"))
+	wantAerialGoSHA := hex.EncodeToString(aerialGoSum[:])
+
+	cases := []struct {
+		name       string
+		mode       string
+		wantSkills []string
+		wantSHA    string
+	}{
+		{
+			name:       "control omits aerial-go",
+			mode:       ModeControl,
+			wantSkills: []string{"alpha", "system-design-resilience"},
+			wantSHA:    "",
+		},
+		{
+			name:       "treatment includes and hashes aerial-go",
+			mode:       ModeTreatment,
+			wantSkills: []string{"aerial-go", "alpha", "system-design-resilience"},
+			wantSHA:    wantAerialGoSHA,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			paths, err := PrepareSterileTree(TrialConfig{
+				Engine:          "agy",
+				Mode:            tc.mode,
+				SkillName:       "aerial-go",
+				PromptFilePath:  promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), tc.mode),
+				SourceAerialDir: srcAerial,
+			})
+			if err != nil {
+				t.Fatalf("PrepareSterileTree() error = %v", err)
+			}
+			if paths.SkillSHA != tc.wantSHA {
+				t.Fatalf("SkillSHA = %q, want %q", paths.SkillSHA, tc.wantSHA)
+			}
+			if !slices.Equal(paths.SymlinkedSkills, tc.wantSkills) {
+				t.Fatalf("SymlinkedSkills = %v, want %v", paths.SymlinkedSkills, tc.wantSkills)
+			}
+		})
+	}
+}
+
 func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 	t.Parallel()
 
@@ -879,6 +937,18 @@ func TestPrepareSterileTreeGeneralizedErrors(t *testing.T) {
 				SkillName:       "incident-triage",
 				PromptFilePath:  promptFile,
 				OutputDir:       filepath.Join(t.TempDir(), "excluded-skill"),
+				SourceAerialDir: srcAerial,
+			},
+			wantErrSubstr: "excluded from sterile evals",
+		},
+		{
+			name: "excluded ci-remediation skill rejected",
+			cfg: TrialConfig{
+				Engine:          "agy",
+				Mode:            ModeTreatment,
+				SkillName:       "ci-remediation",
+				PromptFilePath:  promptFile,
+				OutputDir:       filepath.Join(t.TempDir(), "excluded-ci-remediation"),
 				SourceAerialDir: srcAerial,
 			},
 			wantErrSubstr: "excluded from sterile evals",
