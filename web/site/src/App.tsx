@@ -234,6 +234,9 @@ export function App() {
 
   return (
     <div className="site-shell" data-testid="site-shell">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       {/* Top Navigation Bar */}
       <header className="site-navbar" role="banner">
         <div className={`navbar-container ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>

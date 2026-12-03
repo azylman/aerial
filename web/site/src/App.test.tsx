@@ -220,6 +220,16 @@ describe('App component', () => {
     expect(screen.getByTestId('landing-view')).toBeTruthy();
   });
 
+  it('renders a skip-to-content link as the first child of site-shell targeting #main-content', () => {
+    render(<App />);
+    const shell = screen.getByTestId('site-shell');
+    const skipLink = screen.getByRole('link', { name: 'Skip to main content' });
+    expect(shell.firstElementChild).toBe(skipLink);
+    expect(skipLink.getAttribute('href')).toBe('#main-content');
+    expect(skipLink.classList.contains('skip-link')).toBe(true);
+    expect(document.getElementById('main-content')).toBeTruthy();
+  });
+
   it('applies site-main-docs class to main only on docs routes', () => {
     render(<App />);
     const main = document.getElementById('main-content');
