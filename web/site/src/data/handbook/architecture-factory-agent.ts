@@ -73,7 +73,7 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
           'Tier 0 covers tiny documentation or config edits up to five lines in one file.',
           'Tier 1 covers focused bug fixes and small features within one service.',
           'Tier 2 covers multi-file features, new endpoints, and cross-repository rollouts.',
-          'Tier 3 covers diffs over 200 lines, schema migrations, breaking API changes, and core architecture or topology overhauls. Tier 3 requires explicit human approval after plan review.',
+          'Tier 3 covers diffs over 200 lines, schema migrations, and breaking API changes. Tier 3 also covers service topology changes and core queue or runner logic changes. Tier 3 requires explicit human approval after plan review and before code authoring starts.',
         ],
       },
       {

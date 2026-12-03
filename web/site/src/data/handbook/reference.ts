@@ -26,7 +26,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
             'Run ./scripts/aerial-pr.sh init <repo> to create an isolated scratch clone on a new feature branch.',
             'Run ./scripts/aerial-pr.sh submit <scratch_dir> "<title>" to verify staged files, commit, push, and open a pull request.',
             'Run ./scripts/aerial-pr.sh override-roborev <pr_number> "<rebuttal>" to record a technical override comment and rerun failed review jobs.',
-            'Run ./scripts/verify.sh --staged to format Go files, check Bazel files, run linters, and enforce coverage. Add web/site/ or web/theme/ files, or omit --staged, to build the docs bundle.',
+            'Run ./scripts/verify.sh --staged to format staged Go files, check Bazel files, run linters, and enforce coverage. The --staged flag builds the docs bundle only when staged changes touch web/site/ or web/theme/. Omit --staged to always build the docs bundle.',
             'Run ./scripts/atlas-diff.sh <migration_name> [target_dir] to diff declarative schema.sql changes against a temporary PostgreSQL 19 instance and validate migrations.',
           ],
           codeSnippets: [

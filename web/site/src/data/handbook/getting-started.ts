@@ -103,7 +103,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             'Create a GitHub Personal Access Token (GITHUB_PAT) with repo scope, or a fine-grained token with Administration, Contents, and Metadata permissions.',
             'Create a Discord application in the Discord Developer Portal and copy the bot token (DISCORD_BOT_TOKEN).',
             'Enable Message Content Intent under Privileged Gateway Intents on the Discord Bot tab.',
-            'Invite the bot to your Discord server with permissions to read history, send messages, manage threads, and add reactions.',
+            'Invite the bot to your Discord server. Grant permissions to read history, send messages, manage threads, attach files, and add reactions.',
           ],
         },
         {
