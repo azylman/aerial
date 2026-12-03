@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { useAerialTheme } from './theme';
 import { LandingView } from './components/LandingView';
 import { HandbookView } from './components/HandbookView';
@@ -232,8 +232,22 @@ export function App() {
     }
   };
 
+  const handleSkipToMain = (e: MouseEvent<HTMLAnchorElement>) => {
+    e.preventDefault();
+    const main = document.getElementById('main-content');
+    if (main) {
+      main.focus();
+      if (typeof main.scrollIntoView === 'function') {
+        main.scrollIntoView({ behavior: 'smooth' });
+      }
+    }
+  };
+
   return (
     <div className="site-shell" data-testid="site-shell">
+      <a href="#main-content" className="skip-link" onClick={handleSkipToMain}>
+        Skip to main content
+      </a>
       {/* Top Navigation Bar */}
       <header className="site-navbar" role="banner">
         <div className={`navbar-container ${route.view === 'docs' ? 'view-docs' : 'view-landing'}`}>
@@ -344,7 +358,11 @@ export function App() {
       </header>
 
       {/* Main Content Area */}
-      <main className={`site-main ${route.view === 'docs' ? 'site-main-docs' : ''}`} id="main-content">
+      <main
+        className={`site-main ${route.view === 'docs' ? 'site-main-docs' : ''}`}
+        id="main-content"
+        tabIndex={-1}
+      >
         {route.view === 'landing' ? (
           <LandingView />
         ) : (

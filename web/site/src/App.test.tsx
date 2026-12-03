@@ -220,6 +220,42 @@ describe('App component', () => {
     expect(screen.getByTestId('landing-view')).toBeTruthy();
   });
 
+  it('skip-to-content link focuses #main-content without changing the active docs route or hash', async () => {
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element, ...args: unknown[]) {
+      scrollSpy(this, ...args);
+    };
+
+    try {
+      window.location.hash = '#/docs/architecture/tiered-review';
+      render(<App />);
+
+      const shell = screen.getByTestId('site-shell');
+      const skipLink = screen.getByRole('link', { name: 'Skip to main content' });
+      expect(shell.firstElementChild).toBe(skipLink);
+
+      const main = document.getElementById('main-content');
+      expect(main).toBeTruthy();
+
+      expect(fireEvent.click(skipLink)).toBe(false);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(window.location.hash).toBe('#/docs/architecture/tiered-review');
+      expect(screen.getByTestId('handbook-view')).toBeTruthy();
+      expect(document.activeElement).toBe(main);
+      expect(scrollSpy).toHaveBeenCalledWith(main, { behavior: 'smooth' });
+    } finally {
+      if (originalScrollIntoView) {
+        Element.prototype.scrollIntoView = originalScrollIntoView;
+      } else {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
+    }
+  });
+
   it('applies site-main-docs class to main only on docs routes', () => {
     render(<App />);
     const main = document.getElementById('main-content');

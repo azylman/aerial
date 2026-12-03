@@ -26,7 +26,11 @@ describe('HandbookDiagramView', () => {
       const figure = screen.getByTestId(`diagram-${id}`);
       const svg = figure.querySelector('svg[role="img"]');
       expect(svg).toBeTruthy();
-      expect(svg?.getAttribute('aria-label')).toBeTruthy();
+      const ariaLabel = svg?.getAttribute('aria-label');
+      expect(ariaLabel).toBeTruthy();
+      const titleEl = svg?.firstElementChild;
+      expect(titleEl?.tagName.toLowerCase()).toBe('title');
+      expect(titleEl?.textContent).toBe(ariaLabel);
       expect(figure.querySelector('figcaption')?.textContent).toContain(id);
       expect(figure.querySelector('code.handbook-inline-code')?.textContent).toBe(id);
 

@@ -335,6 +335,7 @@ export function HandbookDiagramView({ diagram }: HandbookDiagramViewProps) {
         role="img"
         aria-label={spec.ariaLabel}
       >
+        <title>{spec.ariaLabel}</title>
         <defs>
           <marker
             id={markerId}
