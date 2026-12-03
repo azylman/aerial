@@ -51,7 +51,7 @@ channels:
             'The durable execution engine stores conversation history, workspace state, and session records in PostgreSQL. Engine processes stay stateless between turns.',
             'When you update engine or model in config.yaml, the GitOps sync reloads the file automatically. The next turn spawns the new CLI engine with the existing thread transcript.',
           ],
-          bullets: [
+          steps: [
             'Edit engine and model in your private config repository.',
             'Commit and push the change to trigger GitOps config sync.',
             'Send a follow-up message in any active thread to start the new engine.',
@@ -89,6 +89,26 @@ agy_bin: /usr/local/bin/agy
 muse_bin: /usr/local/bin/muse`,
             },
           ],
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'secrets-and-auth',
+          label: 'Infisical Secrets & CLI Auth',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'ingress-and-sessions',
+          label: 'Stateless Ingress & Durable Sessions',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -154,7 +174,7 @@ muse_bin: /usr/local/bin/muse`,
             'The phone service bridges Twilio voice streams with real-time speech synthesis and transcription. Agents can call businesses, navigate phone menus, and report outcomes back to Discord.',
             'Every call runs as a tracked session. You can inspect call status, steer the live conversation, or end the call from any turn.',
           ],
-          bullets: [
+          steps: [
             'Call ensure_phone_number to verify your provisioned outbound Twilio number.',
             'Call initiate_call with a target phone number and clear call objective.',
             'Call get_call_status or steer_call to monitor progress and send live instructions.',
@@ -169,7 +189,7 @@ muse_bin: /usr/local/bin/muse`,
             'The browser MCP server controls an isolated Chromium session through Kernel. Agents navigate pages, capture accessibility snapshots, click elements, type input, and take screenshots.',
             'For authenticated workflows and user-approved purchases, pair browser sessions with scoped 1Password vault lookups and one-time Stripe virtual payment credentials.',
           ],
-          bullets: [
+          steps: [
             'Call browser_navigate to open a target URL in the isolated browser.',
             'Call browser_snapshot to inspect interactive elements before clicking or typing.',
             'Call browser_click and browser_type to complete form fields and navigation steps.',
@@ -180,6 +200,26 @@ muse_bin: /usr/local/bin/muse`,
             title: 'Never Bypass Anti-Bot Gates',
             text: 'Aerial must never solve, compute, or bypass CAPTCHAs or human-verification challenges. Stop and notify the user to complete verification directly.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'architecture',
+          pageId: 'state-and-durability',
+          label: 'PostgreSQL 19 & Restate Durable Execution',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -197,7 +237,7 @@ muse_bin: /usr/local/bin/muse`,
             'Built-in skills live under .agents/skills/discord/<skill-name>/ in the core repository. Each folder contains a SKILL.md file with YAML frontmatter.',
             'The frontmatter defines two required fields: name and description. The runtime exposes only these two fields in the initial prompt so inactive skills consume minimal context.',
           ],
-          bullets: [
+          steps: [
             'Create a lowercase hyphenated directory name that matches the frontmatter name field.',
             'Write a concrete description that states exact trigger conditions and exclusions.',
             'Keep SKILL.md focused on the core procedure and decision rules.',
@@ -256,7 +296,7 @@ description: >-
             'The core repository must remain generic and free of personal data. Author private runbooks at custom-skills/<category>/<skill-name>/SKILL.md using the common, discord, voice, or ephemeral category.',
             'The discord and voice runtimes load common plus their own category. The ephemeral runtime loads only custom-skills/ephemeral/ and does not inherit common. Private skills shadow built-in skills with the same folder name.',
           ],
-          bullets: [
+          steps: [
             'Place private runbooks at custom-skills/<category>/<skill-name>/SKILL.md in your config repository.',
             'Use common for skills shared by discord and voice, or repeat skills under ephemeral for dispatch workers.',
             'Keep personal addresses, private URLs, and household rules out of the core repository.',
@@ -267,6 +307,26 @@ description: >-
             title: 'Shadowing Built-In Skills',
             text: 'Copy a built-in skill into custom-skills/<category>/<skill-name>/ with the same name when you need environment-specific steps without forking the core repository.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'rrsi-skill-evolution',
+          label: 'Evolving Skills with RRSI',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'two-repo-gitops',
+          label: 'Two-Repo GitOps Philosophy',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'read-only-workspaces',
+          label: 'Read-Only Mounts & Scratch Workspaces',
+          relation: 'explanation',
         },
       ],
     },
@@ -284,7 +344,7 @@ description: >-
             'Manual prompt tuning rarely proves whether a skill edit helps across engines. Aerial’s RRSI loop evaluates candidate skill mutations against fixed benchmark suites before you merge them.',
             'The eval-evolve CLI orchestrates each round: it proposes a targeted skill mutation, runs the evaluation matrix, grades outputs, and records results in a JSONL ledger.',
           ],
-          bullets: [
+          steps: [
             'Fix a baseline directory containing control and treatment runs before round 1.',
             'Run each evolution round in an isolated action chunk so long matrices never time out.',
             'Inspect the updated Pareto frontier ledger after every completed round.',
@@ -326,7 +386,7 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             'The ledger tracks every candidate’s score, failure modes, and cost metrics. The eval-evolve frontier command computes the non-dominated Pareto frontier across all completed rounds.',
             'Review the diff of the winning candidate branch before opening a pull request. If a round fails mid-sweep, repair the failed round in place without discarding earlier rounds.',
           ],
-          bullets: [
+          steps: [
             'Run eval-evolve frontier to list all non-dominated skill candidates.',
             'Run eval-evolve summarize to inspect per-engine pass rates and failure reasons.',
             'Verify that the winning mutation stays concise and preserves general applicability.',
@@ -337,6 +397,26 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             title: 'Chained Action Builds',
             text: 'Dispatch multi-round sweeps as sequential action chunks in the build orchestrator so each round gets a fresh timeout and isolated logs.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'authoring-skills',
+          label: 'Authoring SKILL.md Runbooks',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'multi-pr-orchestration',
+          label: 'Multi-PR Cross-Repo Orchestration',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
@@ -484,6 +564,32 @@ eval-evolve frontier -ledger /data/eval-artifacts/suite-evolve-ledger.jsonl`,
             title: 'Safe Timeout Defaults',
             text: 'Set on_timeout to classify on on_wake and drop on pre_turn so a slow sidecar never floods a channel with unintended turns.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'hook-guard-rbac',
+          label: 'Pre-Tool hook-guard & Admin RBAC',
+          relation: 'explanation',
+        },
+        {
+          categoryId: 'architecture',
+          pageId: 'ingress-and-sessions',
+          label: 'Stateless Ingress & Durable Sessions',
+          relation: 'explanation',
         },
       ],
     },
