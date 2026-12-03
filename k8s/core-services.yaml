@@ -2721,6 +2721,7 @@ spec:
               const https = require('https');
               const http = require('http');
               const fs = require('fs');
+              const crypto = require('crypto');
 
               const k8sHost = 'kubernetes.default.svc';
               const k8sPort = 443;
@@ -2943,6 +2944,33 @@ spec:
                 }
               }
 
+              async function ensureGeneratedSecrets(keys, token, projectSlug, projectId) {
+                const param = projectId ? ('workspaceId=' + encodeURIComponent(projectId)) : ('projectSlug=' + encodeURIComponent(projectSlug));
+                for (const key of keys) {
+                  const getRes = await infisicalRequest('GET', '/api/v3/secrets/raw/' + encodeURIComponent(key) + '?' + param + '&environment=default&secretPath=/', null, token);
+                  if (getRes.statusCode === 200) {
+                    console.log('Secret ' + key + ' already exists in Infisical, skipping generation');
+                    continue;
+                  }
+                  if (getRes.statusCode !== 404) {
+                    throw new Error('Unexpected status checking secret ' + key + ' (status: ' + getRes.statusCode + ')');
+                  }
+                  const secretValue = crypto.randomBytes(32).toString('hex');
+                  const payload = {
+                    projectSlug: projectSlug,
+                    workspaceId: projectId,
+                    environment: 'default',
+                    secretPath: '/',
+                    secretValue: secretValue
+                  };
+                  const postRes = await infisicalRequest('POST', '/api/v3/secrets/raw/' + encodeURIComponent(key), payload, token);
+                  if (postRes.statusCode < 200 || postRes.statusCode >= 300) {
+                    throw new Error('Failed to create generated secret ' + key + ' (status: ' + postRes.statusCode + ')');
+                  }
+                  console.log('Generated secret ' + key + ': ' + postRes.statusCode);
+                }
+              }
+
               async function importSecrets(data, token, projectSlug, projectId) {
                 for (const key of Object.keys(data)) {
                   const val = Buffer.from(data[key], 'base64').toString('utf8');
@@ -3090,6 +3118,7 @@ spec:
 
                 const projectSlug = process.env.INFISICAL_PROJECT_SLUG || 'aerial';
                 const projectId = await ensureProjectAndEnvironment(infisicalToken, projectSlug);
+                await ensureGeneratedSecrets(['NATS_AERIAL_PASSWORD', 'NATS_ERI_AERIAL_PASSWORD', 'GITHUB_WEBHOOK_SECRET'], infisicalToken, projectSlug, projectId);
 
                 let secRes;
                 try {
