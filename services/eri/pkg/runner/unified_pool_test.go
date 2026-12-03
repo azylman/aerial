@@ -1367,3 +1367,85 @@ func TestUnifiedProcessPool_ReapIdlePrewarmedDaemons(t *testing.T) {
 		})
 	}
 }
+
+func TestBuildDaemonConfig_RuntimeDirOwnershipAndSymlinkGuard(t *testing.T) {
+	origGetEuid := getEuid
+	origLchown := lchownRuntimePath
+	t.Cleanup(func() {
+		getEuid = origGetEuid
+		lchownRuntimePath = origLchown
+	})
+
+	t.Run("root chowns home gemini and turn_env to 1000:1000", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "voice")
+		var chowned []string
+		getEuid = func() int { return 0 }
+		lchownRuntimePath = func(path string, uid, gid int) error {
+			assert.Equal(t, 1000, uid)
+			assert.Equal(t, 1000, gid)
+			chowned = append(chowned, path)
+			return nil
+		}
+		pool := NewUnifiedProcessPool(PoolConfig{GeminiHomeDir: home}, &MockDaemonSpawner{})
+		defer pool.Close()
+
+		_, err := pool.buildDaemonConfig("voice-1", "", nil, nil)
+		require.NoError(t, err)
+		assert.Equal(t, []string{
+			home,
+			filepath.Join(home, ".gemini"),
+			filepath.Join(home, ".gemini", "turn_env"),
+		}, chowned)
+	})
+
+	t.Run("non-root does not chown", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "voice")
+		var chowned []string
+		getEuid = func() int { return 1000 }
+		lchownRuntimePath = func(path string, uid, gid int) error {
+			chowned = append(chowned, path)
+			return nil
+		}
+		pool := NewUnifiedProcessPool(PoolConfig{GeminiHomeDir: home}, &MockDaemonSpawner{})
+		defer pool.Close()
+
+		_, err := pool.buildDaemonConfig("voice-1", "", nil, nil)
+		require.NoError(t, err)
+		assert.Empty(t, chowned)
+	})
+
+	t.Run("chown error does not abort spawn", func(t *testing.T) {
+		home := filepath.Join(t.TempDir(), "voice")
+		getEuid = func() int { return 0 }
+		lchownRuntimePath = func(string, int, int) error {
+			return errors.New("operation not permitted")
+		}
+		pool := NewUnifiedProcessPool(PoolConfig{GeminiHomeDir: home}, &MockDaemonSpawner{})
+		defer pool.Close()
+
+		_, err := pool.buildDaemonConfig("voice-1", "", nil, nil)
+		require.NoError(t, err)
+	})
+
+	t.Run("symlinked gemini dir is rejected without chown", func(t *testing.T) {
+		tmp := t.TempDir()
+		home := filepath.Join(tmp, "voice")
+		target := filepath.Join(tmp, "outside")
+		require.NoError(t, os.MkdirAll(home, 0o755))
+		require.NoError(t, os.MkdirAll(target, 0o755))
+		require.NoError(t, os.Symlink(target, filepath.Join(home, ".gemini")))
+
+		var chowned []string
+		getEuid = func() int { return 0 }
+		lchownRuntimePath = func(path string, uid, gid int) error {
+			chowned = append(chowned, path)
+			return nil
+		}
+		pool := NewUnifiedProcessPool(PoolConfig{GeminiHomeDir: home}, &MockDaemonSpawner{})
+		defer pool.Close()
+
+		_, err := pool.buildDaemonConfig("voice-1", "", nil, nil)
+		require.Error(t, err)
+		assert.Empty(t, chowned)
+	})
+}
