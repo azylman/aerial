@@ -3,7 +3,6 @@ package cards
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/pubsub"
@@ -22,20 +22,14 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 	n1 := cardSendNonce("turn:abc", 0)
 	n3 := cardSendNonce("turn:abc", 1)
 	n4 := cardSendNonce("turn:def", 0)
-	if n1 == "" || len(n1) > 25 {
-		t.Fatalf("nonce length = %d, want 1..25", len(n1))
-	}
-	if n1 == n3 || n1 == n4 {
-		t.Fatalf("nonce collision: n1=%q n3=%q n4=%q", n1, n3, n4)
-	}
-	if NewSessionClient(nil) != nil {
-		t.Fatal("NewSessionClient(nil) = non-nil, want nil")
-	}
+	require.NotEqual(t, "", n1, "nonce length")
+	require.LessOrEqual(t, len(n1), 25, "nonce length")
+	require.NotEqual(t, n3, n1, "nonce collision")
+	require.NotEqual(t, n4, n1, "nonce collision")
+	require.Nil(t, NewSessionClient(nil), "NewSessionClient(nil) = non-nil, want nil")
 
 	dg, err := discordgo.New("Bot test-token")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 	var gotBody map[string]any
 	var gotMethod, gotPath string
 	dg.Client = &http.Client{
@@ -66,21 +60,13 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 		Components:      []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "hello"}},
 		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
 	}, n1, true)
-	if err != nil {
-		t.Fatalf("ChannelMessageSendIdempotent: %v", err)
-	}
-	if msg == nil || msg.ID != "created-42" {
-		t.Fatalf("msg = %+v, want ID created-42", msg)
-	}
-	if gotMethod != http.MethodPost || !strings.HasSuffix(gotPath, "/channels/chan-99/messages") {
-		t.Fatalf("request = %s %s, want POST .../channels/chan-99/messages", gotMethod, gotPath)
-	}
-	if gotBody["nonce"] != n1 {
-		t.Fatalf("payload nonce = %v, want %q", gotBody["nonce"], n1)
-	}
-	if gotBody["enforce_nonce"] != true {
-		t.Fatalf("payload enforce_nonce = %v, want true", gotBody["enforce_nonce"])
-	}
+	require.NoError(t, err, "ChannelMessageSendIdempotent")
+	require.NotNil(t, msg, "msg")
+	require.Equal(t, "created-42", msg.ID, "msg")
+	require.Equal(t, http.MethodPost, gotMethod, "request")
+	require.True(t, strings.HasSuffix(gotPath, "/channels/chan-99/messages"), "request")
+	require.Equal(t, n1, gotBody["nonce"], "payload nonce")
+	require.Equal(t, true, gotBody["enforce_nonce"], "payload enforce_nonce")
 
 	// Invalid JSON response returns a decode error.
 	dg.Client = &http.Client{
@@ -95,9 +81,8 @@ func TestCardSendNonceAndSessionClientIdempotent(t *testing.T) {
 			}, nil
 		}),
 	}
-	if _, err = client.ChannelMessageSendIdempotent("chan-99", &discordgo.MessageSend{}, n1, true); err == nil {
-		t.Fatal("expected JSON unmarshal error on invalid Discord response")
-	}
+	_, err = client.ChannelMessageSendIdempotent("chan-99", &discordgo.MessageSend{}, n1, true)
+	require.Error(t, err, "expected JSON unmarshal error on invalid Discord response")
 }
 
 func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
@@ -121,59 +106,39 @@ func TestConsumer_404RecoverySkipsRepostOnStaleMessageID(t *testing.T) {
 		Discord:     disc,
 		ChannelPace: -1,
 	})
-	if err != nil {
-		t.Fatalf("NewConsumer: %v", err)
-	}
-	if _, err = store.UpsertCard(ctx, "turn:stale404", cardwire.UpsertCardRequest{
+	require.NoError(t, err, "NewConsumer")
+	_, err = store.UpsertCard(ctx, "turn:stale404", cardwire.UpsertCardRequest{
 		ChannelID:       "888",
 		Header:          "### Stale 404",
 		LegacyMessageID: "old-msg",
-	}); err != nil {
-		t.Fatalf("UpsertCard: %v", err)
-	}
+	})
+	require.NoError(t, err, "UpsertCard")
 	staleBundle, err := store.GetCardWithSteps(ctx, "turn:stale404")
-	if err != nil {
-		t.Fatalf("GetCardWithSteps: %v", err)
-	}
+	require.NoError(t, err, "GetCardWithSteps")
 	// Simulate another pod concurrently sinking and recording a newer message_id.
-	if err = store.RecordDelivery(ctx, "turn:stale404", "newer-msg", 1); err != nil {
-		t.Fatalf("RecordDelivery: %v", err)
-	}
+	err = store.RecordDelivery(ctx, "turn:stale404", "newer-msg", 1)
+	require.NoError(t, err, "RecordDelivery")
 
 	err = consumer.deliver(ctx, staleBundle.Card, RenderBundle(staleBundle, time.Now()))
-	if !errors.Is(err, errCardStateChanged) {
-		t.Fatalf("deliver err = %v, want errCardStateChanged", err)
-	}
-	if len(disc.sends) != 0 {
-		t.Fatalf("sends = %d, want 0 when ClearMessageID CAS loses", len(disc.sends))
-	}
+	require.ErrorIs(t, err, errCardStateChanged, "deliver err")
+	require.Empty(t, disc.sends, "sends")
 	// handleDeliveryError naks with short delay so a retry applies latest state to newer-msg.
 	raw, marshalErr := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:stale404"})
-	if marshalErr != nil {
-		t.Fatalf("marshal poke: %v", marshalErr)
-	}
+	require.NoError(t, marshalErr, "marshal poke")
 	retryMsg := &fakeMsg{data: raw}
-	if handleErr := handleDeliveryError(retryMsg, "turn:stale404", err); handleErr != nil {
-		t.Fatalf("handleDeliveryError: %v", handleErr)
-	}
-	if !retryMsg.nacked || retryMsg.nakDelay != minRateLimitDelay {
-		t.Fatalf("retryMsg = (nacked=%v, delay=%v), want (true, %v)", retryMsg.nacked, retryMsg.nakDelay, minRateLimitDelay)
-	}
+	handleErr := handleDeliveryError(retryMsg, "turn:stale404", err)
+	require.NoError(t, handleErr, "handleDeliveryError")
+	require.True(t, retryMsg.nacked, "retryMsg")
+	require.Equal(t, minRateLimitDelay, retryMsg.nakDelay, "retryMsg")
 	// Retry reloads newer-msg and edits it in place without creating a duplicate.
 	msg2 := &fakeMsg{data: raw}
-	if err = consumer.handleMessage(ctx, msg2); err != nil || !msg2.acked {
-		t.Fatalf("retry handleMessage = (err=%v, acked=%v)", err, msg2.acked)
-	}
-	if len(disc.sends) != 0 {
-		t.Fatalf("sends after retry = %d, want 0", len(disc.sends))
-	}
+	err = consumer.handleMessage(ctx, msg2)
+	require.NoError(t, err, "retry handleMessage = (err=%v, acked=%v)", err, msg2.acked)
+	require.True(t, msg2.acked, "retry handleMessage")
+	require.Empty(t, disc.sends, "sends after retry")
 	latest, err := store.GetCardWithSteps(ctx, "turn:stale404")
-	if err != nil {
-		t.Fatalf("GetCardWithSteps latest: %v", err)
-	}
-	if latest.Card.MessageID != "newer-msg" {
-		t.Fatalf("MessageID = %q, want newer-msg preserved", latest.Card.MessageID)
-	}
+	require.NoError(t, err, "GetCardWithSteps latest")
+	require.Equal(t, "newer-msg", latest.Card.MessageID, "MessageID")
 }
 
 type dedupeNonceDiscord struct {
@@ -209,49 +174,37 @@ func TestConsumer_DeduplicatedNonceSendAppliesLatestComponents(t *testing.T) {
 		Discord:     disc,
 		ChannelPace: -1,
 	})
-	if err != nil {
-		t.Fatalf("NewConsumer: %v", err)
-	}
-	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
+	require.NoError(t, err, "NewConsumer")
+	_, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
 		ChannelID: "999",
 		Header:    "### In Progress",
-	}); err != nil {
-		t.Fatalf("UpsertCard: %v", err)
-	}
+	})
+	require.NoError(t, err, "UpsertCard")
 	// Simulate first pod sending the initial payload to Discord and crashing before RecordDelivery.
 	nonce := cardSendNonce("turn:dedupe-edit", 0)
 	firstMsg, err := disc.ChannelMessageSendIdempotent("999", &discordgo.MessageSend{
 		Components: []discordgo.MessageComponent{&discordgo.TextDisplay{Content: "### In Progress"}},
 	}, nonce, true)
-	if err != nil {
-		t.Fatalf("initial send: %v", err)
-	}
+	require.NoError(t, err, "initial send")
 
 	// Card advances to finalized state while message_id is still empty in Postgres.
 	now := time.Now().UTC()
-	if _, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
+	_, err = store.UpsertCard(ctx, "turn:dedupe-edit", cardwire.UpsertCardRequest{
 		ChannelID:   "999",
 		Header:      "### Completed",
 		CompletedAt: &now,
-	}); err != nil {
-		t.Fatalf("UpsertCard finalized: %v", err)
-	}
+	})
+	require.NoError(t, err, "UpsertCard finalized")
 
 	raw, marshalErr := json.Marshal(cardwire.CardSyncPoke{CardKey: "turn:dedupe-edit"})
-	if marshalErr != nil {
-		t.Fatalf("marshal poke: %v", marshalErr)
-	}
+	require.NoError(t, marshalErr, "marshal poke")
 	m := &fakeMsg{data: raw}
-	if err = consumer.handleMessage(ctx, m); err != nil || !m.acked {
-		t.Fatalf("handleMessage = (err=%v, acked=%v)", err, m.acked)
-	}
-	if len(disc.sends) != 1 {
-		t.Fatalf("sends = %d, want 1 (deduplicated)", len(disc.sends))
-	}
-	if len(disc.edits) != 1 || disc.edits[0].ID != firstMsg.ID {
-		t.Fatalf("edits = %+v, want 1 edit targeting %q", disc.edits, firstMsg.ID)
-	}
-	if got := extractContainerText(*disc.edits[0].Components); !strings.Contains(got, "### Completed") {
-		t.Fatalf("edited content = %q, want finalized header", got)
-	}
+	err = consumer.handleMessage(ctx, m)
+	require.NoError(t, err, "handleMessage = (err=%v, acked=%v)", err, m.acked)
+	require.True(t, m.acked, "handleMessage")
+	require.Len(t, disc.sends, 1, "sends")
+	require.Len(t, disc.edits, 1, "edits")
+	require.Equal(t, firstMsg.ID, disc.edits[0].ID, "edits")
+	got := extractContainerText(*disc.edits[0].Components)
+	require.Contains(t, got, "### Completed", "edited content")
 }

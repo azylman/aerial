@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/agent"
 	"github.com/azylman/aerial/pkg/cardwire"
 	"github.com/azylman/aerial/pkg/strutil"
@@ -192,7 +194,7 @@ func upsertStepRow(ctx context.Context, qe queryExecer, cardKey string, step car
 func (s *SQLStore) withTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("cards: begin tx: %w", err)
+		return oops.In(errDomain).Wrapf(err, "cards: begin tx")
 	}
 	if err := fn(tx); err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
@@ -213,7 +215,7 @@ func nullableTime(t *time.Time) sql.NullTime {
 func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req cardwire.UpsertCardRequest) error {
 	if req.ReplaceSteps {
 		if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); err != nil {
-			return fmt.Errorf("cards: clear steps for %s: %w", cardKey, err)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: clear steps for %s", cardKey)
 		}
 		return nil
 	}
@@ -222,7 +224,7 @@ func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req
 	}
 	if len(req.Steps) == 0 {
 		if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1`, cardKey); err != nil {
-			return fmt.Errorf("cards: prune all steps for %s: %w", cardKey, err)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: prune all steps for %s", cardKey)
 		}
 		return nil
 	}
@@ -231,7 +233,7 @@ func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req
 		keepKeys = append(keepKeys, strings.TrimSpace(step.StepKey))
 	}
 	if _, err := qe.ExecContext(ctx, `DELETE FROM discord_card_steps WHERE card_key = $1 AND NOT (step_key = ANY($2))`, cardKey, keepKeys); err != nil {
-		return fmt.Errorf("cards: prune missing steps for %s: %w", cardKey, err)
+		return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: prune missing steps for %s", cardKey)
 	}
 	return nil
 }
@@ -240,7 +242,7 @@ func reconcileCardSteps(ctx context.Context, qe queryExecer, cardKey string, req
 func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.UpsertCardRequest) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
-		return CardRecord{}, errors.New("cards: card_key is required")
+		return CardRecord{}, oops.In(errDomain).New("cards: card_key is required")
 	}
 	if err := req.Validate(); err != nil {
 		return CardRecord{}, err
@@ -282,14 +284,14 @@ func (s *SQLStore) UpsertCard(ctx context.Context, cardKey string, req cardwire.
 			nullableTime(req.CompletedAt),
 		))
 		if txErr != nil {
-			return fmt.Errorf("cards: upsert card %s: %w", cardKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert card %s", cardKey)
 		}
 		if txErr = reconcileCardSteps(ctx, tx, cardKey, req); txErr != nil {
 			return txErr
 		}
 		for _, step := range req.Steps {
 			if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
-				return fmt.Errorf("cards: upsert step %s/%s: %w", cardKey, step.StepKey, txErr)
+				return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert step %s/%s", cardKey, step.StepKey)
 			}
 		}
 		return nil
@@ -302,7 +304,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {
-		return CardRecord{}, errors.New("cards: card_key and step_key are required")
+		return CardRecord{}, oops.In(errDomain).New("cards: card_key and step_key are required")
 	}
 	if err := req.Validate(); err != nil {
 		return CardRecord{}, err
@@ -316,7 +318,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 			return ErrCardNotFound
 		}
 		if txErr != nil {
-			return fmt.Errorf("cards: lookup card %s: %w", cardKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s", cardKey)
 		}
 		step := cardwire.UpsertCardStep{
 			StepKey:     stepKey,
@@ -333,7 +335,7 @@ func (s *SQLStore) UpsertStep(ctx context.Context, cardKey, stepKey string, req 
 			CompletedAt: req.CompletedAt,
 		}
 		if txErr = upsertStepRow(ctx, tx, cardKey, step); txErr != nil {
-			return fmt.Errorf("cards: upsert step %s/%s: %w", cardKey, stepKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: upsert step %s/%s", cardKey, stepKey)
 		}
 		return nil
 	})
@@ -391,7 +393,7 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 	cardKey = strings.TrimSpace(cardKey)
 	stepKey = strings.TrimSpace(stepKey)
 	if cardKey == "" || stepKey == "" {
-		return CardRecord{}, errors.New("cards: card_key and step_key are required")
+		return CardRecord{}, oops.In(errDomain).New("cards: card_key and step_key are required")
 	}
 	if err := req.Validate(); err != nil {
 		return CardRecord{}, err
@@ -405,15 +407,15 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 			return ErrCardNotFound
 		}
 		if txErr != nil {
-			return fmt.Errorf("cards: lookup card %s: %w", cardKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: lookup card %s", cardKey)
 		}
 		res, txErr := tx.ExecContext(ctx, query, args...)
 		if txErr != nil {
-			return fmt.Errorf("cards: patch step %s/%s: %w", cardKey, stepKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: patch step %s/%s", cardKey, stepKey)
 		}
 		rows, txErr := res.RowsAffected()
 		if txErr != nil {
-			return fmt.Errorf("cards: patch step rows affected %s/%s: %w", cardKey, stepKey, txErr)
+			return oops.In(errDomain).With("card_key", cardKey).Wrapf(txErr, "cards: patch step rows affected %s/%s", cardKey, stepKey)
 		}
 		if rows == 0 {
 			return ErrStepNotFound
@@ -426,7 +428,7 @@ func (s *SQLStore) PatchStep(ctx context.Context, cardKey, stepKey string, req c
 func (s *SQLStore) requestSink(ctx context.Context, cardKey string, expectedSeq *int64) (CardRecord, error) {
 	cardKey = strings.TrimSpace(cardKey)
 	if cardKey == "" {
-		return CardRecord{}, errors.New("cards: card_key is required")
+		return CardRecord{}, oops.In(errDomain).New("cards: card_key is required")
 	}
 	query := `
 		UPDATE discord_cards
@@ -449,7 +451,7 @@ func (s *SQLStore) RequestSink(ctx context.Context, cardKey string) (CardRecord,
 		return CardRecord{}, ErrCardNotFound
 	}
 	if err != nil {
-		return CardRecord{}, fmt.Errorf("cards: request sink %s: %w", cardKey, err)
+		return CardRecord{}, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: request sink %s", cardKey)
 	}
 	return rec, nil
 }
@@ -462,7 +464,7 @@ func (s *SQLStore) RequestSinkIfSeq(ctx context.Context, cardKey string, expecte
 		return CardRecord{}, false, nil
 	}
 	if err != nil {
-		return CardRecord{}, false, fmt.Errorf("cards: request sink if seq %s: %w", cardKey, err)
+		return CardRecord{}, false, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: request sink if seq %s", cardKey)
 	}
 	return rec, true, nil
 }
@@ -479,7 +481,7 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 		return nil, ErrCardNotFound
 	}
 	if err != nil {
-		return nil, fmt.Errorf("cards: get card %s: %w", cardKey, err)
+		return nil, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: get card %s", cardKey)
 	}
 
 	rows, err := s.db.QueryContext(ctx, `
@@ -491,7 +493,7 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 		cardKey,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("cards: list steps %s: %w", cardKey, err)
+		return nil, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: list steps %s", cardKey)
 	}
 	defer rows.Close()
 
@@ -515,7 +517,7 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 			&completedAt,
 			&st.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("cards: scan step %s: %w", cardKey, err)
+			return nil, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: scan step %s", cardKey)
 		}
 		if startedAt.Valid {
 			t := startedAt.Time
@@ -528,7 +530,7 @@ func (s *SQLStore) GetCardWithSteps(ctx context.Context, cardKey string) (*CardW
 		steps = append(steps, st)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("cards: iterate steps %s: %w", cardKey, err)
+		return nil, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: iterate steps %s", cardKey)
 	}
 
 	return &CardWithSteps{Card: rec, Steps: steps}, nil
@@ -547,7 +549,7 @@ func (s *SQLStore) RecordDelivery(ctx context.Context, cardKey, messageID string
 		appliedSinkSeq,
 	)
 	if err != nil {
-		return fmt.Errorf("cards: record delivery %s: %w", cardKey, err)
+		return oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: record delivery %s", cardKey)
 	}
 	return nil
 }
@@ -570,7 +572,7 @@ func (s *SQLStore) ClearMessageID(ctx context.Context, cardKey, expectedMessageI
 		return CardRecord{}, false, nil
 	}
 	if err != nil {
-		return CardRecord{}, false, fmt.Errorf("cards: clear message_id %s: %w", cardKey, err)
+		return CardRecord{}, false, oops.In(errDomain).With("card_key", cardKey).Wrapf(err, "cards: clear message_id %s", cardKey)
 	}
 	return rec, true, nil
 }
