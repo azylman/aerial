@@ -10,9 +10,7 @@
 package main
 
 import (
-	"errors"
 	"flag"
-	"fmt"
 	"io"
 	"log"
 	"os"
@@ -20,10 +18,13 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 )
+
+const errDomain = "eri.redact-pattern"
 
 const defaultMaxPatternBytes = 8192
 
@@ -48,10 +49,10 @@ func parseFlags(args []string, stderr io.Writer) (config, error) {
 		return config{}, err
 	}
 	if cfg.out == "" && cfg.statementsOut == "" {
-		return config{}, errors.New("-out or -statements-out is required")
+		return config{}, oops.In(errDomain).New("-out or -statements-out is required")
 	}
 	if cfg.maxPatternBytes <= 0 {
-		return config{}, errors.New("-max-pattern-bytes must be positive")
+		return config{}, oops.In(errDomain).New("-max-pattern-bytes must be positive")
 	}
 	return cfg, nil
 }
@@ -75,7 +76,7 @@ func collectValues(secretsDir, extraFile string) ([]string, error) {
 	}
 	data, err := os.ReadFile(extraFile)
 	if err != nil {
-		return nil, fmt.Errorf("read extra file: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "read extra file")
 	}
 	for line := range strings.SplitSeq(string(data), "\n") {
 		if v := strings.TrimSpace(line); v != "" {
@@ -176,7 +177,7 @@ var statementTemplates = []struct {
 func renderStatements(patterns []string) ([]byte, error) {
 	for i, p := range patterns {
 		if !utf8.ValidString(p) {
-			return nil, fmt.Errorf("statement group %d is not valid UTF-8", i)
+			return nil, oops.In(errDomain).Errorf("statement group %d is not valid UTF-8", i)
 		}
 	}
 	out := make([]statementContext, 0, len(statementTemplates))

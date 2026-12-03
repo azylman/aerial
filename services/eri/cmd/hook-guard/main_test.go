@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/guard"
 )
 
@@ -38,30 +41,23 @@ func assertRunCLICase(t *testing.T, tt runCLICase) {
 		w = &errWriter{}
 	}
 	code := RunCLI(tt.args, stdinBuf, w, hermeticEnv(t))
-	if code != tt.wantCode {
-		t.Errorf("expected exit code %d, got: %d", tt.wantCode, code)
-	}
+	assert.Equal(t, tt.wantCode, code, "exit code")
 	if tt.brokenWriter {
 		return
 	}
 
 	if tt.wantOutput != "" {
-		if !strings.Contains(stdout.String(), tt.wantOutput) {
-			t.Errorf("expected output to contain %q, got: %q", tt.wantOutput, stdout.String())
-		}
+		assert.Contains(t, stdout.String(), tt.wantOutput)
 		return
 	}
 
 	var d guard.Decision
-	if err := json.Unmarshal(stdout.Bytes(), &d); err != nil {
-		t.Fatalf("failed to unmarshal output %q: %v", stdout.String(), err)
-	}
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &d), "unmarshal output %q", stdout.String())
 
-	if tt.wantDeny && d.Decision != guard.DecisionDeny {
-		t.Errorf("expected deny, got: %v", d)
-	}
-	if !tt.wantDeny && d.Decision != guard.DecisionAllow {
-		t.Errorf("expected allow, got: %v", d)
+	if tt.wantDeny {
+		assert.Equal(t, guard.DecisionDeny, d.Decision, "decision: %v", d)
+	} else {
+		assert.Equal(t, guard.DecisionAllow, d.Decision, "decision: %v", d)
 	}
 }
 

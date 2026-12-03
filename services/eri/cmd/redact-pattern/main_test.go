@@ -4,11 +4,12 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 )
 
@@ -137,11 +138,9 @@ func TestRun_TableDriven(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 			code := run(args, &stdout, &stderr)
-			if code != tc.wantCode {
-				t.Fatalf("run() = %d, want %d (stderr %q)", code, tc.wantCode, stderr.String())
-			}
-			if tc.wantStdout != "" && stdout.String() != tc.wantStdout {
-				t.Errorf("stdout = %q, want %q", stdout.String(), tc.wantStdout)
+			require.Equal(t, tc.wantCode, code, "run() (stderr %q)", stderr.String())
+			if tc.wantStdout != "" {
+				assert.Equal(t, tc.wantStdout, stdout.String(), "stdout")
 			}
 			assertNoLeak(t, stdout.String()+stderr.String(), tc.secrets, tc.extra)
 			if tc.wantCode == 0 && !tc.noOut {
@@ -157,13 +156,9 @@ func TestRun_TableDriven(t *testing.T) {
 func buildArgs(t *testing.T, root string, secrets map[string]string, extra string, withExtra, missingFile, noOut, statements bool) []string {
 	t.Helper()
 	secretsDir := filepath.Join(root, "secrets")
-	if err := os.Mkdir(secretsDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, os.Mkdir(secretsDir, 0o700))
 	for k, v := range secrets {
-		if err := os.WriteFile(filepath.Join(secretsDir, k), []byte(v+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(filepath.Join(secretsDir, k), []byte(v+"\n"), 0o600))
 	}
 	args := []string{"-secrets-dir", secretsDir}
 	if !noOut {
@@ -177,9 +172,7 @@ func buildArgs(t *testing.T, root string, secrets map[string]string, extra strin
 	}
 	extraPath := filepath.Join(root, "extra")
 	if !missingFile {
-		if err := os.WriteFile(extraPath, []byte(extra), 0o600); err != nil {
-			t.Fatal(err)
-		}
+		require.NoError(t, os.WriteFile(extraPath, []byte(extra), 0o600))
 	}
 	return append(args, "-extra-file", extraPath)
 }
@@ -194,8 +187,8 @@ func assertNoLeak(t *testing.T, output string, secrets map[string]string, extra 
 		values = append(values, line)
 	}
 	for _, v := range values {
-		if v = strings.TrimSpace(v); v != "" && strings.Contains(output, v) {
-			t.Errorf("output leaked a configured value: %q", output)
+		if v = strings.TrimSpace(v); v != "" {
+			assert.NotContains(t, output, v, "output leaked a configured value")
 		}
 	}
 }
@@ -203,9 +196,7 @@ func assertNoLeak(t *testing.T, output string, secrets map[string]string, extra 
 func assertPattern(t *testing.T, outPath string, matches, nonMatches []string) {
 	t.Helper()
 	body, err := os.ReadFile(outPath)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	assertMatches(t, []*regexp.Regexp{compileBody(t, string(body))}, matches, nonMatches)
 }
 
@@ -213,9 +204,7 @@ func assertPattern(t *testing.T, outPath string, matches, nonMatches []string) {
 func compileBody(t *testing.T, body string) *regexp.Regexp {
 	t.Helper()
 	re, err := regexp.Compile(strings.NewReplacer(`\\`, `\`, `\"`, `"`).Replace(body))
-	if err != nil {
-		t.Fatalf("pattern does not compile: %v", err)
-	}
+	require.NoError(t, err, "pattern does not compile")
 	return re
 }
 
@@ -230,14 +219,10 @@ func assertMatches(t *testing.T, res []*regexp.Regexp, matches, nonMatches []str
 		return s
 	}
 	for _, s := range matches {
-		if got := redact(s); !strings.Contains(got, "[REDACTED]") {
-			t.Errorf("patterns should redact %q, got %q", s, got)
-		}
+		assert.Contains(t, redact(s), "[REDACTED]", "patterns should redact %q", s)
 	}
 	for _, s := range nonMatches {
-		if got := redact(s); got != s {
-			t.Errorf("patterns should not touch %q, got %q", s, got)
-		}
+		assert.Equal(t, s, redact(s), "patterns should not touch %q", s)
 	}
 }
 
@@ -250,13 +235,9 @@ var statementBody = regexp.MustCompile(`"((?:[^"\\]|\\.)*)", "\[REDACTED\]"\)$`)
 func assertStatements(t *testing.T, path string, wantGroups int, matches, nonMatches []string) {
 	t.Helper()
 	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	require.NoError(t, err)
 	var got []statementContext
-	if err := yaml.Unmarshal(data, &got); err != nil {
-		t.Fatalf("statements YAML does not parse: %v", err)
-	}
+	require.NoError(t, yaml.Unmarshal(data, &got), "statements YAML does not parse")
 	contexts := make([]string, len(got))
 	total := 0
 	var groupBodies []string
@@ -265,22 +246,17 @@ func assertStatements(t *testing.T, path string, wantGroups int, matches, nonMat
 		total += len(c.Statements)
 		for j, st := range c.Statements {
 			m := statementBody.FindStringSubmatch(st)
-			if m == nil {
-				t.Fatalf("statement %q has no pattern literal", st)
-			}
+			require.NotNil(t, m, "statement %q has no pattern literal", st)
 			if i == 0 {
 				groupBodies = append(groupBodies, m[1])
-			} else if m[1] != groupBodies[j%len(groupBodies)] {
-				t.Errorf("context %s statement %d uses a different pattern than group %d", c.Context, j, j%len(groupBodies))
+			} else {
+				assert.Equal(t, groupBodies[j%len(groupBodies)], m[1], "context %s statement %d uses a different pattern than group %d", c.Context, j, j%len(groupBodies))
 			}
 		}
 	}
-	if want := []string{"resource", "scope", "span", "spanevent"}; !reflect.DeepEqual(contexts, want) {
-		t.Errorf("contexts = %v, want %v", contexts, want)
-	}
-	if len(groupBodies) != wantGroups || total != 8*wantGroups {
-		t.Fatalf("got %d groups and %d statements, want %d and %d", len(groupBodies), total, wantGroups, 8*wantGroups)
-	}
+	assert.Equal(t, []string{"resource", "scope", "span", "spanevent"}, contexts, "contexts")
+	require.Len(t, groupBodies, wantGroups, "groups")
+	require.Equal(t, 8*wantGroups, total, "statements")
 	res := make([]*regexp.Regexp, len(groupBodies))
 	for i, b := range groupBodies {
 		res[i] = compileBody(t, b)
@@ -316,9 +292,7 @@ func TestGroupValues_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := groupValues(tc.values, tc.maxBytes); !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("groupValues() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, groupValues(tc.values, tc.maxBytes), "groupValues()")
 		})
 	}
 }
@@ -387,19 +361,14 @@ func TestRenderStatements_TableDriven(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			doc, err := renderStatements(tc.patterns)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("renderStatements() error = %v, wantErr %v", err, tc.wantErr)
-			}
 			if tc.wantErr {
+				require.Error(t, err, "renderStatements()")
 				return
 			}
+			require.NoError(t, err, "renderStatements()")
 			var got []statementContext
-			if err := yaml.Unmarshal(doc, &got); err != nil {
-				t.Fatalf("rendered YAML does not parse: %v", err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Errorf("statements = %q, want %q", got, tc.want)
-			}
+			require.NoError(t, yaml.Unmarshal(doc, &got), "rendered YAML does not parse")
+			assert.Equal(t, tc.want, got, "statements")
 		})
 	}
 }

@@ -14,9 +14,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/transcript"
 )
+
+const errDomain = "eri.transcript-search"
 
 // Subcommands: get fetches one session's transcript; search is the default.
 const (
@@ -40,7 +44,7 @@ type CLIConfig struct {
 
 func splitSubcommandAndArgs(args []string) (string, []string, error) {
 	if len(args) == 0 {
-		return "", nil, fmt.Errorf("no arguments provided")
+		return "", nil, oops.In(errDomain).Errorf("no arguments provided")
 	}
 	first := args[0]
 	switch first {
@@ -84,20 +88,20 @@ func partitionCLIFlagsAndPositional(remaining []string) ([]string, []string) {
 
 func validateParsedCLIConfig(cfg *CLIConfig, positional []string) error {
 	if cfg.Limit < 0 {
-		return fmt.Errorf("limit must be non-negative")
+		return oops.In(errDomain).Errorf("limit must be non-negative")
 	}
 	if cfg.Context < 0 {
-		return fmt.Errorf("context window size must be non-negative")
+		return oops.In(errDomain).Errorf("context window size must be non-negative")
 	}
 	if cfg.Command == subcommandGet {
 		if strings.TrimSpace(cfg.Session) == "" && len(positional) > 0 {
 			cfg.Session = positional[0]
 		}
 		if strings.TrimSpace(cfg.Session) == "" {
-			return fmt.Errorf("session ID is required for get command (usage: transcript-search get --session <id> --step <N>)")
+			return oops.In(errDomain).Errorf("session ID is required for get command (usage: transcript-search get --session <id> --step <N>)")
 		}
 		if cfg.Step < 0 {
-			return fmt.Errorf("step index is required and must be non-negative for get command (usage: transcript-search get --session <id> --step <N>)")
+			return oops.In(errDomain).Errorf("step index is required and must be non-negative for get command (usage: transcript-search get --session <id> --step <N>)")
 		}
 	}
 	if cfg.Command == subcommandSearch && cfg.Query == "" && len(positional) > 0 {
@@ -374,11 +378,11 @@ func (c *client) getJSON(ctx context.Context, targetURL string, out any) error {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
+		return oops.In(errDomain).Errorf("HTTP %d: %s", resp.StatusCode, string(body))
 	}
 
 	if err := json.Unmarshal(body, out); err != nil {
-		return fmt.Errorf("failed unmarshaling response: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed unmarshaling response")
 	}
 
 	return nil
@@ -473,7 +477,7 @@ func formatStats(stats statsResponse) string {
 func runStatsCLI(ctx context.Context, cfg CLIConfig, out io.Writer) error {
 	stats, err := executeStatsHTTP(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("failed fetching stats: %w", err)
+		return oops.In(errDomain).Wrapf(err, "failed fetching stats")
 	}
 	return writeCLIOutput(out, cfg.JSON, stats, formatStats(stats))
 }
@@ -481,19 +485,19 @@ func runStatsCLI(ctx context.Context, cfg CLIConfig, out io.Writer) error {
 func runGetCLI(ctx context.Context, cfg CLIConfig, out io.Writer) error {
 	res, err := executeGetHTTP(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("get failed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "get failed")
 	}
 	return writeCLIOutput(out, cfg.JSON, res, formatStepWindow(res))
 }
 
 func runSearchCLI(ctx context.Context, cfg CLIConfig, out io.Writer) error {
 	if cfg.Query == "" {
-		return fmt.Errorf("search query cannot be empty (usage: transcript-search search <query>)")
+		return oops.In(errDomain).Errorf("search query cannot be empty (usage: transcript-search search <query>)")
 	}
 
 	res, err := executeSearchHTTP(ctx, cfg)
 	if err != nil {
-		return fmt.Errorf("search failed: %w", err)
+		return oops.In(errDomain).Wrapf(err, "search failed")
 	}
 	return writeCLIOutput(out, cfg.JSON, res, formatSearchResults(res))
 }
