@@ -120,10 +120,9 @@ describe('buildHandbookSearchIndex and searchHandbook', () => {
     expect(fullIndex.length).toBeGreaterThan(30);
   });
 
-  it('returns empty results for blank queries or zero limit', () => {
+  it('returns empty results for blank queries', () => {
     expect(searchHandbook('', index)).toEqual([]);
     expect(searchHandbook('   ', index)).toEqual([]);
-    expect(searchHandbook('durable', index, 0)).toEqual([]);
   });
 
   it('enforces multi-word AND matching across all indexed fields', () => {
@@ -141,6 +140,14 @@ describe('buildHandbookSearchIndex and searchHandbook', () => {
     expect(hits[0]!.pageId).toBe('durable-workflows');
     expect(hits[1]!.pageId).toBe('body-match-only');
     expect(hits[0]!.score).toBeGreaterThan(hits[1]!.score);
+    // Snippet prefers non-title content over repeating the page title
+    const topSnippet = hits[0]!.snippetSegments.map((s) => s.text).join('');
+    expect(topSnippet).not.toBe('Durable Workflows');
+
+    // Falls back to title field when only a title matches
+    const titleOnly = searchHandbook('Security Model', index);
+    expect(titleOnly).toHaveLength(1);
+    expect(titleOnly[0]!.snippetSegments.map((s) => s.text).join('')).toBe('Security Model');
   });
 
   it('respects the result limit parameter', () => {

@@ -104,18 +104,29 @@ describe('HandbookSearchModal', () => {
   });
 
   it('shows initial state, empty state, and highlighted results with polite live status', () => {
-    render(<HandbookSearchModal isOpen={true} onClose={vi.fn()} searchIndex={MOCK_INDEX} />);
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <HandbookSearchModal isOpen={true} onClose={onClose} searchIndex={MOCK_INDEX} />,
+    );
 
     expect(screen.getByTestId('handbook-search-initial')).toBeTruthy();
     const status = screen.getByTestId('handbook-search-status');
     expect(status.getAttribute('aria-live')).toBe('polite');
 
-    const input = screen.getByTestId('handbook-search-palette-input');
-    fireEvent.keyDown(input, { key: 'ArrowDown' });
-
+    const input = screen.getByTestId('handbook-search-palette-input') as HTMLInputElement;
     fireEvent.change(input, { target: { value: 'nonexistentxyz' } });
     expect(screen.getByTestId('handbook-search-empty')).toBeTruthy();
     expect(status.textContent).toContain('No results for "nonexistentxyz"');
+
+    // Pressing Enter with zero results must not close or change hash
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onClose).not.toHaveBeenCalled();
+    expect(window.location.hash).toBe('');
+
+    // Re-rendering with a new onClose callback preserves query while open
+    const nextOnClose = vi.fn();
+    rerender(<HandbookSearchModal isOpen={true} onClose={nextOnClose} searchIndex={MOCK_INDEX} />);
+    expect(input.value).toBe('nonexistentxyz');
 
     fireEvent.change(input, { target: { value: 'k3s' } });
     expect(status.textContent).toBe('2 results for "k3s"');
@@ -189,6 +200,15 @@ describe('HandbookSearchModal', () => {
       fireEvent.click(link1);
       expect(window.location.hash).toBe('#/docs/getting-started/bootstrap#section-verify-k3s');
       expect(onClose).toHaveBeenCalledTimes(2);
+
+      // Clicking the same result again when hash already matches scrolls directly to the section
+      const sectionEl = document.createElement('section');
+      sectionEl.id = 'section-verify-k3s';
+      document.body.appendChild(sectionEl);
+      scrollSpy.mockClear();
+      fireEvent.click(link1);
+      expect(scrollSpy).toHaveBeenCalledWith(sectionEl, { behavior: 'smooth' });
+      sectionEl.remove();
     } finally {
       if (originalScrollIntoView) {
         Element.prototype.scrollIntoView = originalScrollIntoView;

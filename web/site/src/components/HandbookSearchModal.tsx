@@ -26,6 +26,8 @@ export function HandbookSearchModal({
   const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const scrollPendingRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const tokens = useMemo(() => tokenizeSearchQuery(query), [query]);
   const results = useMemo<readonly HandbookSearchHit[]>(
@@ -47,7 +49,7 @@ export function HandbookSearchModal({
     const handleWindowKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
 
@@ -72,7 +74,7 @@ export function HandbookSearchModal({
       window.removeEventListener('keydown', handleWindowKeyDown);
       previousFocusRef.current?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -83,10 +85,7 @@ export function HandbookSearchModal({
       return;
     }
     scrollPendingRef.current = false;
-    const activeItem = itemRefs.current[activeIndex];
-    if (activeItem && typeof activeItem.scrollIntoView === 'function') {
-      activeItem.scrollIntoView({ block: 'nearest' });
-    }
+    itemRefs.current[activeIndex]?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex]);
 
   if (!isOpen) {
@@ -94,7 +93,11 @@ export function HandbookSearchModal({
   }
 
   const navigateToHit = (hit: HandbookSearchHit) => {
-    window.location.hash = hit.href;
+    if (window.location.hash === hit.href) {
+      document.getElementById(`section-${hit.sectionId}`)?.scrollIntoView?.({ behavior: 'smooth' });
+    } else {
+      window.location.hash = hit.href;
+    }
     onClose();
   };
 

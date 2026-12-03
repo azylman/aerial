@@ -8,6 +8,7 @@ export interface SnippetSegment {
 
 interface SearchFieldBucket {
   readonly weight: number;
+  readonly isTitle: boolean;
   readonly rawText: string;
   readonly lowerText: string;
 }
@@ -121,11 +122,17 @@ function collectCalloutAndTableHeaderParts(sec: HandbookSubsection): readonly st
   return parts;
 }
 
-function pushField(fields: SearchFieldBucket[], weight: number, raw: string): void {
+function pushField(
+  fields: SearchFieldBucket[],
+  weight: number,
+  raw: string,
+  isTitle = false,
+): void {
   const cleaned = stripInlineMarkdown(raw);
   if (!cleaned) return;
   fields.push({
     weight,
+    isTitle,
     rawText: cleaned,
     lowerText: cleaned.toLowerCase(),
   });
@@ -144,8 +151,8 @@ export function buildHandbookSearchIndex(
       for (const sec of page.sections) {
         const fields: SearchFieldBucket[] = [];
 
-        pushField(fields, WEIGHT_PAGE_TITLE, page.title);
-        pushField(fields, WEIGHT_SECTION_TITLE, sec.title);
+        pushField(fields, WEIGHT_PAGE_TITLE, page.title, true);
+        pushField(fields, WEIGHT_SECTION_TITLE, sec.title, true);
         pushField(
           fields,
           WEIGHT_SUMMARY_LEAD,
@@ -157,7 +164,7 @@ export function buildHandbookSearchIndex(
           collectCalloutAndTableHeaderParts(sec).join(' · '),
         );
         pushField(fields, WEIGHT_BODY, collectSubsectionBodyParts(sec).join(' '));
-        pushField(fields, WEIGHT_CATEGORY_TITLE, category.title);
+        pushField(fields, WEIGHT_CATEGORY_TITLE, category.title, true);
 
         const combinedLower = fields.map((f) => f.lowerText).join('\n');
         const titleCombinedLower = `${page.title} ${sec.title}`.toLowerCase();
@@ -243,14 +250,41 @@ function highlightSegments(excerpt: string, tokens: readonly string[]): readonly
   return segments;
 }
 
+function pickBestSnippetField(
+  fields: readonly SearchFieldBucket[],
+  tokens: readonly string[],
+): SearchFieldBucket {
+  let bestContent: SearchFieldBucket | undefined;
+  let bestContentHits = 0;
+  let bestTitle: SearchFieldBucket | undefined;
+  let bestTitleHits = 0;
+
+  for (const field of fields) {
+    let hitCount = 0;
+    for (const token of tokens) {
+      if (field.lowerText.includes(token)) hitCount++;
+    }
+    if (hitCount === 0) continue;
+
+    if (!field.isTitle) {
+      if (hitCount > bestContentHits) {
+        bestContent = field;
+        bestContentHits = hitCount;
+      }
+    } else if (hitCount > bestTitleHits) {
+      bestTitle = field;
+      bestTitleHits = hitCount;
+    }
+  }
+
+  return (bestContent ?? bestTitle)!;
+}
+
 function buildSnippetSegments(
   doc: HandbookSearchDocument,
   tokens: readonly string[],
 ): readonly SnippetSegment[] {
-  const matchedField = doc.fields.find((field) =>
-    tokens.some((token) => field.lowerText.includes(token)),
-  )!;
-
+  const matchedField = pickBestSnippetField(doc.fields, tokens);
   const excerpt = buildExcerpt(matchedField.rawText, tokens);
   return highlightSegments(excerpt, tokens);
 }
@@ -273,7 +307,7 @@ export function searchHandbook(
   limit = 12,
 ): readonly HandbookSearchHit[] {
   const tokens = tokenizeSearchQuery(query);
-  if (tokens.length === 0 || limit <= 0) {
+  if (tokens.length === 0) {
     return [];
   }
 
