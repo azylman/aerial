@@ -14,6 +14,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/samber/oops"
 	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/singleflight"
 
@@ -114,7 +115,7 @@ func NewProvider(cfg config.AmbientContextConfig, invoker MCPInvoker) (*Provider
 	if tmplStr == "" && cfg.TemplatePath != "" {
 		data, err := os.ReadFile(cfg.TemplatePath)
 		if err != nil {
-			return nil, fmt.Errorf("failed to read template file: %w", err)
+			return nil, oops.In(errDomain).Wrapf(err, "failed to read template file")
 		}
 		tmplStr = string(data)
 	}
@@ -124,7 +125,7 @@ func NewProvider(cfg config.AmbientContextConfig, invoker MCPInvoker) (*Provider
 		Funcs(ambientTemplateFuncMap()).
 		Parse(tmplStr)
 	if err != nil {
-		return nil, fmt.Errorf("failed to parse ambient template: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "failed to parse ambient template")
 	}
 
 	ttl := 30 * time.Second
@@ -228,7 +229,7 @@ func (p *Provider) fetchAndRender(ctx context.Context) (string, error) {
 
 		var buf bytes.Buffer
 		if err := p.parsedTmpl.Execute(&buf, data); err != nil {
-			return "", fmt.Errorf("ambient template execution error: %w", err)
+			return "", oops.In(errDomain).Wrapf(err, "ambient template execution error")
 		}
 
 		rendered := strings.ReplaceAll(buf.String(), "<no value>", "")
@@ -259,7 +260,7 @@ func (p *Provider) fetchAndRender(ctx context.Context) (string, error) {
 	}
 	resStr, ok := res.(string)
 	if !ok {
-		return "", fmt.Errorf("unexpected ambient result type: %T", res)
+		return "", oops.In(errDomain).Errorf("unexpected ambient result type: %T", res)
 	}
 	return resStr, nil
 }

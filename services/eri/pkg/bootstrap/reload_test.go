@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/env"
@@ -57,9 +59,7 @@ func TestNewReloadTrigger(t *testing.T) {
 			trigger := NewReloadTrigger(ctx, rec.reload)
 
 			trigger.Trigger()
-			if got := <-rec.started; got != "git-sync webhook" {
-				t.Errorf("source = %q, want %q", got, "git-sync webhook")
-			}
+			assert.Equal(t, "git-sync webhook", <-rec.started, "source")
 			for range tc.burst {
 				trigger.Trigger()
 			}
@@ -75,9 +75,7 @@ func TestNewReloadTrigger(t *testing.T) {
 			// With the worker stopped, Trigger must neither block nor reload.
 			trigger.Trigger()
 
-			if got := rec.calls.Load(); got != tc.wantReloads {
-				t.Errorf("reloads = %d, want %d", got, tc.wantReloads)
-			}
+			assert.Equal(t, tc.wantReloads, rec.calls.Load(), "reloads")
 		})
 	}
 }
@@ -109,9 +107,7 @@ func TestReloadTriggerTrigger(t *testing.T) {
 				trigger.pending <- struct{}{}
 			}
 			trigger.Trigger()
-			if got := len(trigger.pending); got != tc.wantPending {
-				t.Errorf("pending = %d, want %d", got, tc.wantPending)
-			}
+			assert.Equal(t, tc.wantPending, len(trigger.pending), "pending")
 		})
 	}
 }
@@ -135,15 +131,9 @@ func TestGitSyncReloadHandler(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			GitSyncReloadHandler(trigger).ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/-/reload", http.NoBody))
-			if w.Code != http.StatusOK {
-				t.Errorf("code = %d, want 200", w.Code)
-			}
-			if got := w.Body.String(); got != "{\"status\":\"queued\"}" {
-				t.Errorf("body = %q", got)
-			}
-			if got := len(trigger.pending); got != 1 {
-				t.Errorf("pending = %d, want 1", got)
-			}
+			assert.Equal(t, http.StatusOK, w.Code, "code = %d, want 200", w.Code)
+			assert.Equal(t, "{\"status\":\"queued\"}", w.Body.String(), "body")
+			assert.Equal(t, 1, len(trigger.pending), "pending")
 		})
 	}
 }
@@ -198,9 +188,7 @@ func cfgData(model, channel string, creds config.CredentialSources) *config.Conf
 func newProvisioner(t *testing.T, home string) *env.Provisioner {
 	t.Helper()
 	p, err := env.New(home, t.TempDir(), disabledCreds)
-	if err != nil {
-		t.Fatalf("env.New: %v", err)
-	}
+	require.NoError(t, err, "env.New")
 	return p
 }
 
@@ -240,9 +228,7 @@ func TestCreateReloadConfigFunc(t *testing.T) {
 			var session *discordgo.Session
 			if tc.withSession {
 				s, err := discordgo.New("Bot test-token")
-				if err != nil {
-					t.Fatal(err)
-				}
+				require.NoError(t, err)
 				s.Client = &http.Client{Transport: rec}
 				session = s
 			}
@@ -264,24 +250,14 @@ func TestCreateReloadConfigFunc(t *testing.T) {
 			)
 
 			reload("test")
-			if got := cfg.Current().Model; got != tc.wantModel {
-				t.Errorf("model = %q, want %q", got, tc.wantModel)
-			}
-			if got := pool.dirty.Load(); got != tc.wantDirty {
-				t.Errorf("dirty = %v, want %v", got, tc.wantDirty)
-			}
-			if got := strings.Contains(rec.sent(), "Invalid Configuration File"); got != tc.wantAlert {
-				t.Errorf("alert sent = %v, want %v (bodies %q)", got, tc.wantAlert, rec.sent())
-			}
+			assert.Equal(t, tc.wantModel, cfg.Current().Model, "model")
+			assert.Equal(t, tc.wantDirty, pool.dirty.Load(), "dirty")
+			assert.Equal(t, tc.wantAlert, strings.Contains(rec.sent(), "Invalid Configuration File"), "alert sent")
 
 			pool.dirty.Store(false)
 			reload("test-repeat")
-			if pool.dirty.Load() {
-				t.Errorf("repeat reload with an unchanged fingerprint marked pools dirty")
-			}
-			if got := reloads.Load(); got != 2 {
-				t.Errorf("onReload calls = %d, want 2", got)
-			}
+			assert.False(t, pool.dirty.Load(), "repeat reload with an unchanged fingerprint marked pools dirty")
+			assert.Equal(t, int32(2), reloads.Load(), "onReload calls")
 		})
 	}
 }
@@ -307,12 +283,8 @@ func TestEnsureConfigDefaults(t *testing.T) {
 			if tc.cfg == nil {
 				return
 			}
-			if got := tc.cfg.Current().GeminiHomeDir; got != tc.wantHome {
-				t.Errorf("home = %q, want %q", got, tc.wantHome)
-			}
-			if got := tc.cfg.Current().DataDir; got != tc.wantData {
-				t.Errorf("data = %q, want %q", got, tc.wantData)
-			}
+			assert.Equal(t, tc.wantHome, tc.cfg.Current().GeminiHomeDir, "home")
+			assert.Equal(t, tc.wantData, tc.cfg.Current().DataDir, "data")
 		})
 	}
 }
@@ -325,9 +297,7 @@ func TestComputeDaemonReloadFingerprint(t *testing.T) {
 	t.Parallel()
 
 	baseFP := computeDaemonReloadFingerprint(fingerprintCfg("gemini-3.8-flash-low", "gemini"))
-	if baseFP == "" {
-		t.Fatal("expected non-empty base fingerprint")
-	}
+	require.NotEqual(t, "", baseFP, "expected non-empty base fingerprint")
 
 	tests := []struct {
 		name      string
@@ -346,14 +316,10 @@ func TestComputeDaemonReloadFingerprint(t *testing.T) {
 			t.Parallel()
 			fp := computeDaemonReloadFingerprint(tc.cfg)
 			if tc.wantEmpty {
-				if fp != "" {
-					t.Fatalf("expected empty fingerprint, got %q", fp)
-				}
+				require.Equal(t, "", fp, "expected empty fingerprint, got %q", fp)
 				return
 			}
-			if got := fp == baseFP; got != tc.wantSame {
-				t.Fatalf("same as base = %v, want %v", got, tc.wantSame)
-			}
+			require.Equal(t, tc.wantSame, fp == baseFP, "same as base")
 		})
 	}
 }
@@ -370,17 +336,12 @@ func TestDefaultReloadSupplier(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "config.yaml")
-			if err := os.WriteFile(path, []byte(tc.yaml), 0o600); err != nil {
-				t.Fatal(err)
-			}
+			err := os.WriteFile(path, []byte(tc.yaml), 0o600)
+			require.NoError(t, err)
 			t.Setenv("CONFIG_PATH", path)
 			candidate := config.NewFromData(cfgData("old-model", "", disabledCreds))
-			if err := defaultReloadSupplier(candidate); err != nil {
-				t.Fatalf("defaultReloadSupplier: %v", err)
-			}
-			if got := candidate.Current().Model; got != tc.wantModel {
-				t.Errorf("model = %q, want %q", got, tc.wantModel)
-			}
+			require.NoError(t, defaultReloadSupplier(candidate), "defaultReloadSupplier")
+			assert.Equal(t, tc.wantModel, candidate.Current().Model, "model")
 		})
 	}
 }
