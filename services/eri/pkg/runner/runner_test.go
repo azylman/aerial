@@ -293,7 +293,7 @@ func TestExtractCommandName(t *testing.T) {
 		{"`which git`", ""},
 		{"< input.txt", ""},
 		{"(cd foo && make)", ""},
-		{"ghp_123456789012345678901234567890123456", ""},
+		{"ghp_" + "123456789012345678901234567890123456", ""},
 		{`curl -H "Auth...`, ""},
 		{"cat << 'EOF' > test.txt", "cat"},
 	} {

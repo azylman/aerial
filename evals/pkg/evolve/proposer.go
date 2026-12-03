@@ -197,7 +197,7 @@ func (p *AgentProposer) Propose(ctx context.Context, input ProposalInput) (out P
 
 	authEnv := githubAuthEnv(cfg.GitHubPAT)
 	baseRef, resolvedParentID := resolveBaseRefAndParentID(input, cfg.BaseRef)
-	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "1", "--branch", baseRef, cfg.RepoURL, scratchDir); err != nil {
+	if _, err = p.git.Run(ctx, "", authEnv, "clone", "--depth", "20", "--single-branch", "--branch", baseRef, cfg.RepoURL, scratchDir); err != nil {
 		return ProposalOutput{}, fmt.Errorf("clone repository: %w", err)
 	}
 	if _, err = p.git.Run(ctx, scratchDir, nil, "checkout", "-b", branch); err != nil {
