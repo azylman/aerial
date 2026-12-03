@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	restate "github.com/restatedev/sdk-go"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/restatetest"
 )
@@ -37,12 +39,8 @@ func TestClassifyStoreError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := classifyStoreError(tc.err)
-			if (got != nil) != tc.wantErr {
-				t.Fatalf("classifyStoreError(%v) = %v, wantErr %v", tc.err, got, tc.wantErr)
-			}
-			if code := restatetest.TerminalCode(got); code != tc.wantCode {
-				t.Errorf("terminal code = %d, want %d", code, tc.wantCode)
-			}
+			require.Equal(t, tc.wantErr, got != nil, "classifyStoreError(%v) = %v, wantErr %v", tc.err, got, tc.wantErr)
+			assert.Equal(t, tc.wantCode, restatetest.TerminalCode(got))
 		})
 	}
 }

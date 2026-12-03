@@ -3,7 +3,6 @@ package dispatch
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	restate "github.com/restatedev/sdk-go"
 	"github.com/restatedev/sdk-go/ingress"
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -19,6 +19,8 @@ import (
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/tracing"
 )
+
+const errDomain = "haro.dispatch"
 
 // ThreadSessionServiceName returns the Restate service name for ThreadSession Virtual Objects.
 func ThreadSessionServiceName(name string) string {
@@ -115,7 +117,7 @@ func TraceFire[R any](ctx context.Context, scheduleType, scheduleID string, disp
 // invalidRequest marks a dispatch request that can never succeed as a terminal
 // 400 so the Restate step carrying it stops retrying.
 func invalidRequest(msg string) error {
-	return restate.ToTerminalError(errors.New(msg), restate.WithErrorCode(http.StatusBadRequest))
+	return restate.ToTerminalError(oops.In(errDomain).New(msg), restate.WithErrorCode(http.StatusBadRequest))
 }
 
 // classifyHTTPStatus makes a rejected dispatch terminal when retrying cannot
@@ -139,17 +141,17 @@ func restateRequestError(opLabel string, err error) error {
 	if ie, ok := errors.AsType[ingress.Error](err); ok {
 		status := int(ie.Code())
 		if msg := ie.Message(); msg != "" {
-			return classifyHTTPStatus(status, fmt.Errorf("restate %s error (%d): %s", opLabel, status, msg))
+			return classifyHTTPStatus(status, oops.In(errDomain).Errorf("restate %s error (%d): %s", opLabel, status, msg))
 		}
-		return classifyHTTPStatus(status, fmt.Errorf("restate %s returned HTTP %d: %s", opLabel, status, ie.Error()))
+		return classifyHTTPStatus(status, oops.In(errDomain).Errorf("restate %s returned HTTP %d: %s", opLabel, status, ie.Error()))
 	}
 	if urlErr, ok := errors.AsType[*url.Error](err); ok {
 		if urlErr.Op == "parse" {
-			return fmt.Errorf("failed to create http request: %w", err)
+			return oops.In(errDomain).Wrapf(err, "failed to create http request")
 		}
-		return fmt.Errorf("%s failed: %w", opLabel, err)
+		return oops.In(errDomain).Wrapf(err, "%s failed", opLabel)
 	}
-	return fmt.Errorf("failed to read response body: %w", err)
+	return oops.In(errDomain).Wrapf(err, "failed to read response body")
 }
 
 func (d *HTTPPromptDispatcher) dispatchPromptRestate(ctx context.Context, req PromptDispatchRequest) (PromptDispatchResponse, error) {
@@ -274,14 +276,14 @@ func (d *HTTPPromptDispatcher) dispatchRestate(ctx context.Context, req eriwire.
 
 func (d *HTTPPromptDispatcher) DispatchPrompt(ctx context.Context, req PromptDispatchRequest) (PromptDispatchResponse, error) {
 	if d == nil {
-		return PromptDispatchResponse{}, errors.New("dispatcher is nil")
+		return PromptDispatchResponse{}, oops.In(errDomain).New("dispatcher is nil")
 	}
 	return d.dispatchPromptRestate(ctx, req)
 }
 
 func (d *HTTPPromptDispatcher) Dispatch(ctx context.Context, req eriwire.BrainDispatchRequest) (eriwire.DispatchEnqueueResponse, error) {
 	if d == nil {
-		return eriwire.DispatchEnqueueResponse{}, errors.New("dispatcher is nil")
+		return eriwire.DispatchEnqueueResponse{}, oops.In(errDomain).New("dispatcher is nil")
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
 		return eriwire.DispatchEnqueueResponse{}, invalidRequest("dispatch prompt cannot be empty")
