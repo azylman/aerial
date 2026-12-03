@@ -3,6 +3,8 @@ package enginefmt
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractCodexText(t *testing.T) {
@@ -25,12 +27,8 @@ func TestExtractCodexText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ExtractCodexText(json.RawMessage(tc.content), tc.fallback); got != tc.want {
-				t.Fatalf("ExtractCodexText = %q, want %q", got, tc.want)
-			}
-			if got := ExtractCodexTextOrRaw(json.RawMessage(tc.content), tc.fallback); got != tc.wantRaw {
-				t.Fatalf("ExtractCodexTextOrRaw = %q, want %q", got, tc.wantRaw)
-			}
+			require.Equal(t, tc.want, ExtractCodexText(json.RawMessage(tc.content), tc.fallback), "ExtractCodexText")
+			require.Equal(t, tc.wantRaw, ExtractCodexTextOrRaw(json.RawMessage(tc.content), tc.fallback), "ExtractCodexTextOrRaw")
 		})
 	}
 }

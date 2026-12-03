@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestIndexerClientWatermarkDisabled(t *testing.T) {
@@ -26,9 +28,9 @@ func TestIndexerClientWatermarkDisabled(t *testing.T) {
 			c := NewIndexerClient(tc.baseURL, nil)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if got, err := c.Watermark(ctx, "aerial", "s1"); err != nil || got != -1 {
-				t.Errorf("Watermark disabled = %d, %v; want -1, nil", got, err)
-			}
+			got, err := c.Watermark(ctx, "aerial", "s1")
+			assert.NoError(t, err, "Watermark disabled")
+			assert.Equal(t, -1, got, "Watermark disabled")
 		})
 	}
 }
@@ -65,35 +67,21 @@ func TestIndexerClientWatermarkRoundTrip(t *testing.T) {
 			defer cancel()
 			got, err := c.Watermark(ctx, tc.stack, tc.session)
 			if tc.wantErr != "" {
-				if err == nil {
-					t.Fatalf("expected error containing %q, got nil", tc.wantErr)
-				}
-				if !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("error %q does not contain %q", err.Error(), tc.wantErr)
-				}
+				require.Error(t, err, "expected error containing %q, got nil", tc.wantErr)
+				require.Contains(t, err.Error(), tc.wantErr, "error %q does not contain %q", err.Error(), tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if gotStack != tc.stack {
-				t.Errorf("stack query = %q, want %q", gotStack, tc.stack)
-			}
-			if gotSession != tc.session {
-				t.Errorf("session_id query = %q, want %q", gotSession, tc.session)
-			}
-			if got != tc.want {
-				t.Errorf("Watermark = %d, want %d", got, tc.want)
-			}
+			require.NoError(t, err, "unexpected error")
+			assert.Equal(t, tc.stack, gotStack, "stack query")
+			assert.Equal(t, tc.session, gotSession, "session_id query")
+			assert.Equal(t, tc.want, got, "Watermark")
 		})
 	}
 }
 
 func TestNewIndexerClient_DefaultClientBearerAuth(t *testing.T) {
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("sa-jwt-token-val"), 0o600); err != nil {
-		t.Fatalf("write token file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tokenFile, []byte("sa-jwt-token-val"), 0o600), "write token file")
 	t.Setenv("AERIAL_SA_TOKEN_PATH", tokenFile)
 
 	var capturedAuth string
@@ -106,13 +94,7 @@ func TestNewIndexerClient_DefaultClientBearerAuth(t *testing.T) {
 
 	c := NewIndexerClient(srv.URL, nil)
 	got, err := c.Watermark(context.Background(), "aerial", "s1")
-	if err != nil {
-		t.Fatalf("Watermark() err = %v", err)
-	}
-	if got != 42 {
-		t.Errorf("Watermark() = %d, want 42", got)
-	}
-	if capturedAuth != "Bearer sa-jwt-token-val" {
-		t.Errorf("Authorization header = %q, want Bearer sa-jwt-token-val", capturedAuth)
-	}
+	require.NoError(t, err, "Watermark() err")
+	assert.Equal(t, 42, got, "Watermark()")
+	assert.Equal(t, "Bearer sa-jwt-token-val", capturedAuth, "Authorization header")
 }

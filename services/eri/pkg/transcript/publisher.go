@@ -5,13 +5,16 @@ package transcript
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/transcriptwire"
 )
+
+const errDomain = "eri.transcript"
 
 // BatchPublishFunc publishes one transcript step batch to the
 // AERIAL_TRANSCRIPTS stream. Implementations must be safe for sequential use;
@@ -83,7 +86,7 @@ type SessionBatchParams struct {
 func locateTranscriptPath(brainDir, sessionID string, extraDirs []string) (string, error) {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
-		return "", fmt.Errorf("transcript publisher: session ID cannot be empty")
+		return "", oops.In(errDomain).Errorf("transcript publisher: session ID cannot be empty")
 	}
 	transcriptPath := findTranscriptFile(brainDir, sessionID, extraDirs...)
 	if transcriptPath == "" && brainDir != "" {
@@ -95,7 +98,7 @@ func locateTranscriptPath(brainDir, sessionID string, extraDirs []string) (strin
 		}
 	}
 	if transcriptPath == "" {
-		return "", fmt.Errorf("transcript publisher: transcript file not found for session %s", sessionID)
+		return "", oops.In(errDomain).With("session_id", sessionID).Errorf("transcript publisher: transcript file not found for session %s", sessionID)
 	}
 	return transcriptPath, nil
 }
@@ -152,11 +155,11 @@ func (p *Publisher) BuildSessionBatches(params SessionBatchParams) ([]transcript
 	}
 	fi, err := os.Stat(transcriptPath)
 	if err != nil {
-		return nil, fmt.Errorf("transcript publisher: stat transcript file: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "transcript publisher: stat transcript file")
 	}
 	st, err := scanSessionTranscriptFile(transcriptPath, nil)
 	if err != nil {
-		return nil, fmt.Errorf("transcript publisher: scan transcript file: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "transcript publisher: scan transcript file")
 	}
 	engine := strings.TrimSpace(params.Engine)
 	if engine == "" {
@@ -244,7 +247,7 @@ func (p *Publisher) Drain(ctx context.Context) error {
 	p.mu.Lock()
 	if p.publish == nil && len(p.order) > 0 {
 		p.mu.Unlock()
-		return fmt.Errorf("transcript publisher: no publish function configured")
+		return oops.In(errDomain).Errorf("transcript publisher: no publish function configured")
 	}
 	publish := p.publish
 	sessions := append([]string(nil), p.order...)
@@ -269,7 +272,7 @@ func (p *Publisher) Drain(ctx context.Context) error {
 				p.dropSnapshotLocked(session, snapshotLen)
 				p.mu.Unlock()
 				if firstErr == nil {
-					firstErr = fmt.Errorf("transcript publisher: publish session %s: %w", session, err)
+					firstErr = oops.In(errDomain).With("session_id", session).Wrapf(err, "transcript publisher: publish session %s", session)
 				}
 				break
 			}

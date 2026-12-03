@@ -5,6 +5,9 @@ package metrics
 import (
 	"os/exec"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestUsageSysProcAttr(t *testing.T) {
@@ -33,21 +36,14 @@ func TestUsageSysProcAttr(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			attr := usageSysProcAttr(tc.euid)
-			if attr == nil {
-				t.Fatalf("expected non-nil SysProcAttr")
-			}
-			if attr.Setpgid != tc.wantSetpgid {
-				t.Errorf("Setpgid = %v, want %v", attr.Setpgid, tc.wantSetpgid)
-			}
+			require.NotNil(t, attr, "expected non-nil SysProcAttr")
+			assert.Equal(t, tc.wantSetpgid, attr.Setpgid, "Setpgid")
 			if tc.wantCredential {
-				if attr.Credential == nil {
-					t.Fatalf("expected non-nil Credential")
-				}
-				if attr.Credential.Uid != tc.wantUID || attr.Credential.Gid != tc.wantGID {
-					t.Errorf("Credential = %+v, want UID %d GID %d", attr.Credential, tc.wantUID, tc.wantGID)
-				}
-			} else if attr.Credential != nil {
-				t.Errorf("expected nil Credential, got %+v", attr.Credential)
+				require.NotNil(t, attr.Credential, "expected non-nil Credential")
+				assert.Equal(t, tc.wantUID, attr.Credential.Uid, "Credential UID")
+				assert.Equal(t, tc.wantGID, attr.Credential.Gid, "Credential GID")
+			} else {
+				assert.Nil(t, attr.Credential, "expected nil Credential")
 			}
 		})
 	}
@@ -57,10 +53,6 @@ func TestConfigureUsageCmd(t *testing.T) {
 	t.Parallel()
 	cmd := &exec.Cmd{}
 	configureUsageCmd(cmd)
-	if cmd.SysProcAttr == nil {
-		t.Fatalf("configureUsageCmd() resulted in nil SysProcAttr")
-	}
-	if !cmd.SysProcAttr.Setpgid {
-		t.Errorf("configureUsageCmd() Setpgid = false, want true")
-	}
+	require.NotNil(t, cmd.SysProcAttr, "configureUsageCmd() resulted in nil SysProcAttr")
+	assert.True(t, cmd.SysProcAttr.Setpgid, "configureUsageCmd() Setpgid")
 }
