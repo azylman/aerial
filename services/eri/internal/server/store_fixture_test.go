@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 )
@@ -20,13 +23,9 @@ import (
 func newTestDB(t testing.TB) *sql.DB {
 	t.Helper()
 	database, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() {
-		if err := database.Close(); err != nil {
-			t.Errorf("close test database: %v", err)
-		}
+		assert.NoError(t, database.Close(), "close test database")
 	})
 	return database
 }
@@ -50,12 +49,8 @@ func newTestStoreDB(t testing.TB) (*db.SQLStore, *sql.DB) {
 func newClosedTestStore(t testing.TB) *db.SQLStore {
 	t.Helper()
 	database, err := db.Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
-	if err := database.Close(); err != nil {
-		t.Fatalf("close test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
+	require.NoError(t, database.Close(), "close test database")
 	return db.NewSQLStore(database)
 }
 
@@ -72,7 +67,6 @@ CREATE TRIGGER test_fail_%[1]s_%[2]s BEFORE %[2]s ON %[1]s FOR EACH ROW EXECUTE 
 // mustExec runs setup or sabotage SQL against a test's private database.
 func mustExec(t testing.TB, database *sql.DB, query string) {
 	t.Helper()
-	if _, err := database.Exec(query); err != nil {
-		t.Fatalf("exec %q: %v", query, err)
-	}
+	_, err := database.Exec(query)
+	require.NoError(t, err, "exec %q", query)
 }

@@ -3,7 +3,10 @@ load("//build:go_test.bzl", "go_test")
 
 go_library(
     name = "restateclient",
-    srcs = ["client.go"],
+    srcs = [
+        "client.go",
+        "errdomain.go",
+    ],
     importpath = "github.com/azylman/aerial/services/eri/internal/restateclient",
     visibility = ["//services/eri:__subpackages__"],
     deps = [
@@ -15,6 +18,7 @@ go_library(
         "//services/eri/pkg/runner",
         "@com_github_restatedev_sdk_go//:go_default_library",
         "@com_github_restatedev_sdk_go//ingress:go_default_library",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 

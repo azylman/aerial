@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/discordutil"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -23,20 +24,20 @@ var (
 func validateDispatchRequest(req *DispatchRequest) error {
 	source := strings.ToLower(strings.TrimSpace(req.Source))
 	if !reDispatchSource.MatchString(source) {
-		return errors.New("Invalid payload: 'source' must match ^[a-z0-9_-]{1,64}$")
+		return oops.In(errDomain).New("Invalid payload: 'source' must match ^[a-z0-9_-]{1,64}$")
 	}
 	if strings.TrimSpace(req.Prompt) == "" {
-		return errors.New("Invalid payload: 'prompt' field is required and cannot be empty")
+		return oops.In(errDomain).New("Invalid payload: 'prompt' field is required and cannot be empty")
 	}
 	sessionID := strings.TrimSpace(req.SessionID)
 	if sessionID != "" {
 		if discordutil.IsSnowflake(sessionID) || strings.HasPrefix(strings.ToLower(sessionID), "discord-") || !queue.IsValidThreadKey(sessionID) {
-			return errors.New("Invalid payload: 'session_id' cannot be a numeric snowflake, start with 'discord-', or contain invalid characters")
+			return oops.In(errDomain).New("Invalid payload: 'session_id' cannot be a numeric snowflake, start with 'discord-', or contain invalid characters")
 		}
 	}
 	effort := strings.ToLower(strings.TrimSpace(req.Effort))
 	if effort != "" && effort != config.EffortLow && effort != config.EffortMedium && effort != config.EffortHigh {
-		return errors.New("Invalid payload: 'effort' must be 'low', 'medium', or 'high'")
+		return oops.In(errDomain).New("Invalid payload: 'effort' must be 'low', 'medium', or 'high'")
 	}
 	req.TargetID = runner.NormalizeEnvTargetID(req.TargetID)
 	req.VanadisChunkID = strings.TrimSpace(req.VanadisChunkID)
@@ -47,7 +48,7 @@ func validateDispatchRequest(req *DispatchRequest) error {
 func validatePromptEffort(effort string) error {
 	effort = strings.ToLower(strings.TrimSpace(effort))
 	if effort != "" && effort != config.EffortLow && effort != config.EffortMedium && effort != config.EffortHigh {
-		return errors.New("Invalid payload: 'effort' must be 'low', 'medium', or 'high'")
+		return oops.In(errDomain).New("Invalid payload: 'effort' must be 'low', 'medium', or 'high'")
 	}
 	return nil
 }
