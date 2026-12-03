@@ -120,7 +120,7 @@ func TestPostgresStoreUpsertService(t *testing.T) {
 		want     []config.CoverageRow
 	}{
 		{name: "upsert lands rows", rows: twoRows, want: twoRows},
-		{name: "empty rows is a no-op", rows: nil, want: nil},
+		{name: "empty rows is a no-op", rows: nil, stale: staleRow, want: staleRow},
 		{name: "upsert fails rolls back", rows: twoRows, sabotage: failStatement("production_code_coverage", "INSERT"), wantErr: "upsert eri"},
 		{name: "prune fails rolls back", rows: twoRows, stale: staleRow, sabotage: failStatement("production_code_coverage", "DELETE"), wantErr: "prune eri", want: staleRow},
 		{name: "commit fails rolls back", rows: twoRows, sabotage: failCommit("production_code_coverage", "INSERT"), wantErr: "commit eri"},
