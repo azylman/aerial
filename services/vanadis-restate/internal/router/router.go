@@ -170,14 +170,16 @@ func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifec
 	}
 
 	canAttachOpened := strings.EqualFold(strings.TrimSpace(ev.Event), "opened") && build.CanFallbackThreadRepoLookup(ev)
-	if s.store != nil && len(routes) == 0 && model.ExtractChunkIDFromBranch(repo, ev.Branch) == "" && (canAttachOpened || canAttachStandaloneRenovateFailure(ev)) {
+	canAttachRenovate := canAttachStandaloneRenovateFailure(ev)
+	if s.store != nil && len(routes) == 0 && model.ExtractChunkIDFromBranch(repo, ev.Branch) == "" && (canAttachOpened || canAttachRenovate) {
 		attached, aErr := s.RouteAttachPR(ctx, store.AttachChunkPRRequest{
-			PRNumber: ev.PRNumber,
-			Repo:     repo,
-			Branch:   ev.Branch,
-			Title:    ev.Title,
-			TargetID: ev.TargetID,
-			Quiet:    ev.Quiet,
+			PRNumber:               ev.PRNumber,
+			Repo:                   repo,
+			Branch:                 ev.Branch,
+			Title:                  ev.Title,
+			TargetID:               ev.TargetID,
+			Quiet:                  ev.Quiet,
+			SuppressCompletionWake: canAttachRenovate,
 		})
 		if aErr != nil {
 			return aErr

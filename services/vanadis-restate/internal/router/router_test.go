@@ -120,6 +120,7 @@ type mockInvoker struct {
 	prBuildIDs           []string
 	lastDispatchBuildID  string
 	lastAttachBuildID    string
+	lastAttachReq        store.AttachChunkPRRequest
 	lastFailBuildID      string
 	lastFailDispatchID   string
 	lastReconcileBuildID string
@@ -139,8 +140,9 @@ func (m *mockInvoker) RouteDispatchOutcome(_ context.Context, buildID string, _ 
 	return nil
 }
 
-func (m *mockInvoker) RouteAttachPR(_ context.Context, buildID string, _ store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
+func (m *mockInvoker) RouteAttachPR(_ context.Context, buildID string, req store.AttachChunkPRRequest) (model.AttachChunkPRResponse, error) {
 	m.lastAttachBuildID = buildID
+	m.lastAttachReq = req
 	return model.AttachChunkPRResponse{BuildID: buildID, ChunkID: "c1", Status: "attached"}, nil
 }
 
@@ -187,14 +189,15 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 		chunks: []model.VanadisChunk{{BuildID: "b-thread", ID: "c1", Status: "running", StartedAt: started}},
 	}
 	tests := []struct {
-		name            string
-		ev              prwire.PRLifecycleEvent
-		db              *dbFixture
-		wantBuildID     string
-		wantBuildIDs    []string
-		wantBuildPrefix string
-		wantErr         bool
-		wantMetric      float64
+		name                       string
+		ev                         prwire.PRLifecycleEvent
+		db                         *dbFixture
+		wantBuildID                string
+		wantBuildIDs               []string
+		wantBuildPrefix            string
+		wantSuppressCompletionWake bool
+		wantErr                    bool
+		wantMetric                 float64
 	}{
 		{name: "empty repo", ev: prwire.PRLifecycleEvent{Repo: "", PRNumber: 101}, db: &dbFixture{}, wantErr: true},
 		{name: "zero pr number", ev: prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 0}, db: &dbFixture{}, wantErr: true},
@@ -260,16 +263,18 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantBuildPrefix: "build-",
 		},
 		{
-			name:            "renovate pr ci_failed creates and routes to new standalone build",
-			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev"},
-			db:              &dbFixture{},
-			wantBuildPrefix: "build-",
+			name:                       "renovate pr ci_failed creates and routes to new standalone build",
+			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 111, Event: "ci_failed", Branch: "renovate/go-mod", TargetID: "channel-dev"},
+			db:                         &dbFixture{},
+			wantBuildPrefix:            "build-",
+			wantSuppressCompletionWake: true,
 		},
 		{
-			name:            "renovate refs heads pr ci_failed creates and routes to new standalone build",
-			ev:              prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "ci_failed", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
-			db:              &dbFixture{},
-			wantBuildPrefix: "build-",
+			name:                       "renovate refs heads pr ci_failed creates and routes to new standalone build",
+			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 112, Event: "ci_failed", Branch: "refs/heads/renovate/go-mod", TargetID: "channel-dev"},
+			db:                         &dbFixture{},
+			wantBuildPrefix:            "build-",
+			wantSuppressCompletionWake: true,
 		},
 		{
 			name: "renovate pr opened stays excluded",
@@ -309,6 +314,7 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			switch {
 			case tc.wantBuildPrefix != "":
 				assert.True(t, strings.HasPrefix(inv.lastPRBuildID, tc.wantBuildPrefix))
+				assert.Equal(t, tc.wantSuppressCompletionWake, inv.lastAttachReq.SuppressCompletionWake)
 			case len(tc.wantBuildIDs) > 0:
 				assert.Equal(t, tc.wantBuildIDs, inv.prBuildIDs)
 			default:

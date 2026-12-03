@@ -911,3 +911,76 @@ func lifecycleBuildStatus(t *testing.T, st *store.Store, id string) string {
 	t.Helper()
 	return loadBuildBuild(t, st, id).Status
 }
+
+func TestEvaluateBuildTerminalStatus_SuppressCompletionWake(t *testing.T) {
+	t.Parallel()
+
+	t.Run("completion skips wake prompt but publishes event and syncs widget", func(t *testing.T) {
+		t.Parallel()
+		bus := &mockBusExecutor{Bus: pubsub.NewMemoryBus()}
+		var prompts []string
+		var widgetSyncs int
+		eri := &mockEriClient{
+			promptFn: func(_ context.Context, _ string, prompt string) error {
+				prompts = append(prompts, prompt)
+				return nil
+			},
+			widgetFn: func(_ context.Context, _ executor.StatusWidgetRequest) (string, error) {
+				widgetSyncs++
+				return "msg-1", nil
+			},
+		}
+		exec := executor.NewExecutor(t.TempDir(), eri, bus, "token", "example-owner", nil)
+		spyStore := &fakeStore{}
+		bo := NewBuildObject("", nil).WithAuthority(spyStore, exec)
+
+		b := model.VanadisBuild{
+			ID:                     "b-dep-ok",
+			Status:                 statusRunning,
+			ThreadID:               "th-dep",
+			Objective:              "Update go deps",
+			Quiet:                  false,
+			SuppressCompletionWake: true,
+		}
+		chunks := []model.VanadisChunk{{ID: "c1", BuildID: b.ID, Status: statusCompleted}}
+		var synced bool
+		gotStatus, err := bo.evaluateBuildTerminalStatus(context.Background(), &b, chunks, map[string]bool{}, false, &synced)
+		require.NoError(t, err)
+		assert.Equal(t, statusCompleted, gotStatus)
+		assert.True(t, synced)
+		assert.Empty(t, prompts, "completion wake prompt must be suppressed")
+		assert.NotEmpty(t, bus.lastSubj, "external completed event must still be published")
+		assert.Equal(t, 1, widgetSyncs, "build widget must still sync")
+		assert.Equal(t, []string{statusCompleted}, pickCalls(spyStore.snapshotCalls(), "UpdateBuildStatus", "", 1))
+	})
+
+	t.Run("failure still emits wake prompt when SuppressCompletionWake is true", func(t *testing.T) {
+		t.Parallel()
+		bus := &mockBusExecutor{Bus: pubsub.NewMemoryBus()}
+		var prompts []string
+		eri := &mockEriClient{
+			promptFn: func(_ context.Context, _ string, prompt string) error {
+				prompts = append(prompts, prompt)
+				return nil
+			},
+		}
+		exec := executor.NewExecutor(t.TempDir(), eri, bus, "token", "example-owner", nil)
+		spyStore := &fakeStore{}
+		bo := NewBuildObject("", nil).WithAuthority(spyStore, exec)
+
+		b := model.VanadisBuild{
+			ID:                     "b-dep-fail",
+			Status:                 statusRunning,
+			ThreadID:               "th-dep",
+			Objective:              "Update go deps",
+			Quiet:                  false,
+			SuppressCompletionWake: true,
+		}
+		chunks := []model.VanadisChunk{{ID: "c1", BuildID: b.ID, Status: statusFailed, Banner: "ci failed"}}
+		gotStatus, err := bo.evaluateBuildTerminalStatus(context.Background(), &b, chunks, map[string]bool{}, false)
+		require.NoError(t, err)
+		assert.Equal(t, statusFailed, gotStatus)
+		require.Len(t, prompts, 1, "failure wake prompt must still be emitted")
+		assert.Contains(t, prompts[0], "[VANADIS BUILD FAILED]")
+	})
+}

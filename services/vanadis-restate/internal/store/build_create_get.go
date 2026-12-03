@@ -76,7 +76,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 			log.Printf("[vanadis] tx rollback error: %v", rbErr)
 		}
 	}()
-	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) ON CONFLICT (id) DO NOTHING;`
+	bQ := `INSERT INTO vanadis_builds (id, agent, thread_id, original_thread_id, tier, title, objective, shared_context, status, status_message_id, card_key, prep_steps, quiet, suppress_completion_wake, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) ON CONFLICT (id) DO NOTHING;`
 	now := time.Now().UTC()
 	createdAt := build.CreatedAt
 	if createdAt.IsZero() {
@@ -89,7 +89,7 @@ func (s *Store) CreateBuild(ctx context.Context, build model.VanadisBuild, chunk
 	}
 	origThreadID := strutil.FirstNonEmpty(strings.TrimSpace(build.OriginalThreadID), threadID)
 	prepStepsJSON := buildplan.MarshalPrepSteps(build.PrepSteps)
-	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), strings.TrimSpace(build.CardKey), prepStepsJSON, build.Quiet, createdAt, now)
+	tag, err := tx.Exec(ctx, bQ, buildID, agent, threadID, origThreadID, build.Tier, bTitle, objective, strings.TrimSpace(build.SharedContext), strutil.FirstNonEmpty(build.Status, statusPending), strings.TrimSpace(build.StatusMessageID), strings.TrimSpace(build.CardKey), prepStepsJSON, build.Quiet, build.SuppressCompletionWake, createdAt, now)
 	if err != nil {
 		return oops.In(errDomain).Wrapf(err, "failed to insert vanadis build")
 	}
@@ -230,17 +230,21 @@ func SameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.Va
 // after a successful commit whose acknowledgement was lost.
 func sameBuildCreation(a model.VanadisBuild, ac []model.VanadisChunk, b model.VanadisBuild, bc []model.VanadisChunk) bool {
 	type buildCompareKey struct {
-		ID, Agent, ThreadID string
-		Tier                int
-		Title, Objective    string
-		SharedContext       string
-		Quiet               bool
+		ID, Agent, ThreadID    string
+		Tier                   int
+		Title, Objective       string
+		SharedContext          string
+		Quiet                  bool
+		SuppressCompletionWake bool
 	}
 	buildKey := func(v model.VanadisBuild) buildCompareKey {
 		return buildCompareKey{
 			ID: strings.TrimSpace(v.ID), Agent: NormalizeRunnerAgent(v.Agent), ThreadID: strings.TrimSpace(v.ThreadID), Tier: v.Tier,
-			Title:     strutil.FirstNonEmpty(strings.TrimSpace(v.Title), strings.TrimSpace(v.Objective)),
-			Objective: strings.TrimSpace(v.Objective), SharedContext: strings.TrimSpace(v.SharedContext), Quiet: v.Quiet,
+			Title:                  strutil.FirstNonEmpty(strings.TrimSpace(v.Title), strings.TrimSpace(v.Objective)),
+			Objective:              strings.TrimSpace(v.Objective),
+			SharedContext:          strings.TrimSpace(v.SharedContext),
+			Quiet:                  v.Quiet,
+			SuppressCompletionWake: v.SuppressCompletionWake,
 		}
 	}
 	if buildKey(a) != buildKey(b) || len(ac) != len(bc) {
