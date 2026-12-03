@@ -202,5 +202,5 @@ func TestMockChatServer_CrossTenantDeleteAndReset(t *testing.T) {
 	<-enteredReset
 	srv.Reset()
 	require.Equal(t, http.StatusNotFound, <-patchStatusCh)
-	require.Empty(t, srv.CallsForCard("c1"))
+	require.Empty(t, srv.CallsForCard("c-beta"))
 }
