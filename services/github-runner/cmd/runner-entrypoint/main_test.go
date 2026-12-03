@@ -10,6 +10,9 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSanitizeSlotScope(t *testing.T) {
@@ -29,9 +32,7 @@ func TestSanitizeSlotScope(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := sanitizeSlotScope(tc.in); got != tc.want {
-				t.Fatalf("sanitizeSlotScope(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			require.Equal(t, tc.want, sanitizeSlotScope(tc.in), "sanitizeSlotScope(%q)", tc.in)
 		})
 	}
 }
@@ -60,45 +61,31 @@ func TestBuildRunnerEnv(t *testing.T) {
 	t.Run("roborev keeps GITHUB_PAT and strips OPENAI_API_KEY", func(t *testing.T) {
 		t.Parallel()
 		got := envMap(buildRunnerEnv(base, "self-hosted,roborev", 1000))
-		if _, ok := got["OPENAI_API_KEY"]; ok {
-			t.Fatalf("expected OPENAI_API_KEY to be stripped")
-		}
-		if got["GITHUB_PAT"] != "ghp-secret" {
-			t.Fatalf("expected GITHUB_PAT to be kept for roborev, got %q", got["GITHUB_PAT"])
-		}
+		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
+		require.Equal(t, "ghp-secret", got["GITHUB_PAT"], "expected GITHUB_PAT to be kept for roborev")
 	})
 
 	t.Run("ci strips both OPENAI_API_KEY and GITHUB_PAT", func(t *testing.T) {
 		t.Parallel()
 		got := envMap(buildRunnerEnv(base, "self-hosted,ci", 1000))
-		if _, ok := got["OPENAI_API_KEY"]; ok {
-			t.Fatalf("expected OPENAI_API_KEY to be stripped")
-		}
-		if _, ok := got["GITHUB_PAT"]; ok {
-			t.Fatalf("expected GITHUB_PAT to be stripped for ci")
-		}
+		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
+		require.NotContains(t, got, "GITHUB_PAT", "expected GITHUB_PAT to be stripped for ci")
 	})
 
 	t.Run("deploy strips both OPENAI_API_KEY and GITHUB_PAT", func(t *testing.T) {
 		t.Parallel()
 		got := envMap(buildRunnerEnv(base, "self-hosted,deploy", 1000))
-		if _, ok := got["OPENAI_API_KEY"]; ok {
-			t.Fatalf("expected OPENAI_API_KEY to be stripped")
-		}
-		if _, ok := got["GITHUB_PAT"]; ok {
-			t.Fatalf("expected GITHUB_PAT to be stripped for deploy")
-		}
+		require.NotContains(t, got, "OPENAI_API_KEY", "expected OPENAI_API_KEY to be stripped")
+		require.NotContains(t, got, "GITHUB_PAT", "expected GITHUB_PAT to be stripped for deploy")
 	})
 
 	t.Run("root mode strips RUNNER_ALLOW_RUNASROOT and sets ubuntu home", func(t *testing.T) {
 		t.Parallel()
 		got := envMap(buildRunnerEnv(base, "self-hosted,ci", 0))
-		if _, ok := got["RUNNER_ALLOW_RUNASROOT"]; ok {
-			t.Fatalf("expected RUNNER_ALLOW_RUNASROOT to be stripped when euid=0")
-		}
-		if got["HOME"] != "/home/ubuntu" || got["USER"] != "ubuntu" || got["LOGNAME"] != "ubuntu" {
-			t.Fatalf("expected ubuntu env vars, got HOME=%q USER=%q LOGNAME=%q", got["HOME"], got["USER"], got["LOGNAME"])
-		}
+		require.NotContains(t, got, "RUNNER_ALLOW_RUNASROOT", "expected RUNNER_ALLOW_RUNASROOT to be stripped when euid=0")
+		require.Equal(t, "/home/ubuntu", got["HOME"], "HOME")
+		require.Equal(t, "ubuntu", got["USER"], "USER")
+		require.Equal(t, "ubuntu", got["LOGNAME"], "LOGNAME")
 	})
 }
 
@@ -120,9 +107,7 @@ func TestAcquireBazelSlot(t *testing.T) {
 			stdout:       &out,
 			stderr:       &out,
 		}
-		if slot := acquireBazelSlot(cfg); slot != nil {
-			t.Fatalf("expected nil slot for roborev, got %+v", slot)
-		}
+		require.Nil(t, acquireBazelSlot(cfg), "expected nil slot for roborev")
 	})
 
 	t.Run("euid 0 attempts chown without failing", func(t *testing.T) {
@@ -142,9 +127,7 @@ func TestAcquireBazelSlot(t *testing.T) {
 			stderr:       &out,
 		}
 		slot := acquireBazelSlot(cfg)
-		if slot == nil {
-			t.Fatalf("expected slot acquisition for euid=0")
-		}
+		require.NotNil(t, slot, "expected slot acquisition for euid=0")
 		defer slot.lockFile.Close()
 	})
 
@@ -170,24 +153,16 @@ func TestAcquireBazelSlot(t *testing.T) {
 		}
 
 		slot1 := acquireBazelSlot(baseCfg)
-		if slot1 == nil {
-			t.Fatalf("expected slot1 to be acquired, output: %s", out1.String())
-		}
+		require.NotNil(t, slot1, "expected slot1 to be acquired, output: %s", out1.String())
 		defer slot1.lockFile.Close()
 
 		wantDir1 := filepath.Join(slotsRoot, "azylman-aerial", "slot-0")
-		if slot1.dir != wantDir1 {
-			t.Fatalf("slot1.dir = %q, want %q", slot1.dir, wantDir1)
-		}
+		require.Equal(t, wantDir1, slot1.dir, "slot1.dir")
 
 		rcBytes, err := os.ReadFile(filepath.Join(home1, ".bazelrc"))
-		if err != nil {
-			t.Fatalf("read .bazelrc: %v", err)
-		}
+		require.NoError(t, err, "read .bazelrc")
 		wantRC := "startup --output_base=" + wantDir1 + "\n"
-		if string(rcBytes) != wantRC {
-			t.Fatalf(".bazelrc = %q, want %q", string(rcBytes), wantRC)
-		}
+		require.Equal(t, wantRC, string(rcBytes), ".bazelrc")
 
 		cfg2 := baseCfg
 		cfg2.hostname = "runner-2"
@@ -195,15 +170,11 @@ func TestAcquireBazelSlot(t *testing.T) {
 		cfg2.stdout = &out2
 		cfg2.stderr = &out2
 		slot2 := acquireBazelSlot(cfg2)
-		if slot2 == nil {
-			t.Fatalf("expected slot2 to be acquired, output: %s", out2.String())
-		}
+		require.NotNil(t, slot2, "expected slot2 to be acquired, output: %s", out2.String())
 		defer slot2.lockFile.Close()
 
 		wantDir2 := filepath.Join(slotsRoot, "azylman-aerial", "slot-1")
-		if slot2.dir != wantDir2 {
-			t.Fatalf("slot2.dir = %q, want %q", slot2.dir, wantDir2)
-		}
+		require.Equal(t, wantDir2, slot2.dir, "slot2.dir")
 
 		cfg3 := baseCfg
 		cfg3.stdout = &out3
@@ -211,11 +182,9 @@ func TestAcquireBazelSlot(t *testing.T) {
 		slot3 := acquireBazelSlot(cfg3)
 		if slot3 != nil {
 			slot3.lockFile.Close()
-			t.Fatalf("expected nil slot when all slots busy, got %+v", slot3)
 		}
-		if !strings.Contains(out3.String(), "All 2 Bazel slots busy") {
-			t.Fatalf("expected busy fallback log, got %q", out3.String())
-		}
+		require.Nil(t, slot3, "expected nil slot when all slots busy")
+		require.Contains(t, out3.String(), "All 2 Bazel slots busy", "expected busy fallback log")
 	})
 }
 
@@ -240,19 +209,17 @@ func TestSlotLockCloexecNoLeakToChild(t *testing.T) {
 	}
 
 	slot := acquireBazelSlot(cfg)
-	if slot == nil {
-		t.Fatalf("expected slot acquisition")
-	}
+	require.NotNil(t, slot, "expected slot acquisition")
 
 	// Spawn a child process that stays alive while we close the lock file.
 	child := exec.Command("sleep", "30")
 	if err := child.Start(); err != nil {
 		slot.lockFile.Close()
-		t.Fatalf("start child: %v", err)
+		require.NoError(t, err, "start child")
 	}
 	t.Cleanup(func() {
-		if err := child.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			t.Errorf("kill child: %v", err)
+		if err := child.Process.Kill(); !errors.Is(err, os.ErrProcessDone) {
+			assert.NoError(t, err, "kill child")
 		}
 		if err := child.Wait(); err != nil {
 			// Killed process exits with signal error; ignore expected exit error.
@@ -261,20 +228,14 @@ func TestSlotLockCloexecNoLeakToChild(t *testing.T) {
 	})
 
 	// Close the parent's lock file. Because Go sets O_CLOEXEC, the child must not hold the flock.
-	if err := slot.lockFile.Close(); err != nil {
-		t.Fatalf("close lockFile: %v", err)
-	}
+	require.NoError(t, slot.lockFile.Close(), "close lockFile")
 
 	lockPath := filepath.Join(slotsRoot, "azylman-aerial", "slot-0.lock")
 	probe, err := os.OpenFile(lockPath, os.O_RDWR, 0o644)
-	if err != nil {
-		t.Fatalf("open lockPath: %v", err)
-	}
+	require.NoError(t, err, "open lockPath")
 	defer probe.Close()
 
-	if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		t.Fatalf("expected lock to be free after parent close (child leaked FD): %v", err)
-	}
+	require.NoError(t, syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), "expected lock to be free after parent close (child leaked FD)")
 }
 
 func TestReleaseBazelSlot(t *testing.T) {
@@ -288,9 +249,7 @@ func TestReleaseBazelSlot(t *testing.T) {
 
 		fakeBazel := filepath.Join(tmp, "fake-bazel")
 		script := "#!/bin/sh\necho \"$@\" > " + marker + "\n"
-		if err := os.WriteFile(fakeBazel, []byte(script), 0o755); err != nil {
-			t.Fatalf("write fake bazel: %v", err)
-		}
+		require.NoError(t, os.WriteFile(fakeBazel, []byte(script), 0o755), "write fake bazel")
 
 		var out bytes.Buffer
 		cfg := config{
@@ -309,40 +268,26 @@ func TestReleaseBazelSlot(t *testing.T) {
 		}
 
 		slot := acquireBazelSlot(cfg)
-		if slot == nil {
-			t.Fatalf("expected slot acquisition")
-		}
+		require.NotNil(t, slot, "expected slot acquisition")
 
 		// Create server/server.pid.txt to trigger shutdown.
 		serverDir := filepath.Join(slot.dir, "server")
-		if err := os.MkdirAll(serverDir, 0o755); err != nil {
-			t.Fatalf("mkdir serverDir: %v", err)
-		}
-		if err := os.WriteFile(filepath.Join(serverDir, "server.pid.txt"), []byte("12345\n"), 0o644); err != nil {
-			t.Fatalf("write server.pid.txt: %v", err)
-		}
+		require.NoError(t, os.MkdirAll(serverDir, 0o755), "mkdir serverDir")
+		require.NoError(t, os.WriteFile(filepath.Join(serverDir, "server.pid.txt"), []byte("12345\n"), 0o644), "write server.pid.txt")
 
 		releaseBazelSlot(cfg, slot)
 
 		gotArgs, err := os.ReadFile(marker)
-		if err != nil {
-			t.Fatalf("expected fake bazel to be invoked: %v", err)
-		}
+		require.NoError(t, err, "expected fake bazel to be invoked")
 		wantArgs := "--output_base=" + slot.dir + " shutdown\n"
-		if string(gotArgs) != wantArgs {
-			t.Fatalf("bazel args = %q, want %q", string(gotArgs), wantArgs)
-		}
+		require.Equal(t, wantArgs, string(gotArgs), "bazel args")
 
 		// Verify flock was released.
 		lockPath := filepath.Join(slotsRoot, "azylman-aerial", "slot-0.lock")
 		probe, err := os.OpenFile(lockPath, os.O_RDWR, 0o644)
-		if err != nil {
-			t.Fatalf("open lockPath: %v", err)
-		}
+		require.NoError(t, err, "open lockPath")
 		defer probe.Close()
-		if err := syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-			t.Fatalf("expected flock to be released: %v", err)
-		}
+		require.NoError(t, syscall.Flock(int(probe.Fd()), syscall.LOCK_EX|syscall.LOCK_NB), "expected flock to be released")
 	})
 
 	t.Run("skips bazel shutdown when server.pid.txt is absent", func(t *testing.T) {
@@ -353,9 +298,7 @@ func TestReleaseBazelSlot(t *testing.T) {
 
 		fakeBazel := filepath.Join(tmp, "fake-bazel")
 		script := "#!/bin/sh\necho \"$@\" > " + marker + "\n"
-		if err := os.WriteFile(fakeBazel, []byte(script), 0o755); err != nil {
-			t.Fatalf("write fake bazel: %v", err)
-		}
+		require.NoError(t, os.WriteFile(fakeBazel, []byte(script), 0o755), "write fake bazel")
 
 		var out bytes.Buffer
 		cfg := config{
@@ -374,15 +317,12 @@ func TestReleaseBazelSlot(t *testing.T) {
 		}
 
 		slot := acquireBazelSlot(cfg)
-		if slot == nil {
-			t.Fatalf("expected slot acquisition")
-		}
+		require.NotNil(t, slot, "expected slot acquisition")
 
 		releaseBazelSlot(cfg, slot)
 
-		if _, err := os.Stat(marker); err == nil {
-			t.Fatalf("expected fake bazel NOT to be invoked when server.pid.txt is absent")
-		}
+		_, err := os.Stat(marker)
+		require.Error(t, err, "expected fake bazel NOT to be invoked when server.pid.txt is absent")
 	})
 }
 
@@ -391,28 +331,16 @@ func TestBuildCommandAndExecutable(t *testing.T) {
 
 	ctx := t.Context()
 	rootCmd := buildCommand(ctx, 0, []string{"A=1"}, "/bin/echo", "hi")
-	if filepath.Base(rootCmd.Path) != "setpriv" && rootCmd.Args[0] != "setpriv" {
-		t.Fatalf("expected setpriv for euid=0, got %v", rootCmd.Args)
-	}
+	require.True(t, filepath.Base(rootCmd.Path) == "setpriv" || rootCmd.Args[0] == "setpriv", "expected setpriv for euid=0, got %v", rootCmd.Args)
 	nonRootCmd := buildCommand(ctx, 1000, []string{"A=1"}, "/bin/echo", "hi")
-	if nonRootCmd.Args[0] != "/bin/echo" {
-		t.Fatalf("expected direct exec for euid=1000, got %v", nonRootCmd.Args)
-	}
+	require.Equal(t, "/bin/echo", nonRootCmd.Args[0], "expected direct exec for euid=1000, got %v", nonRootCmd.Args)
 
 	tmp := t.TempDir()
-	if isExecutable(tmp) {
-		t.Fatalf("directory should not be executable")
-	}
-	if isExecutable(filepath.Join(tmp, "missing")) {
-		t.Fatalf("missing file should not be executable")
-	}
+	require.False(t, isExecutable(tmp), "directory should not be executable")
+	require.False(t, isExecutable(filepath.Join(tmp, "missing")), "missing file should not be executable")
 	nonExec := filepath.Join(tmp, "plain.txt")
-	if err := os.WriteFile(nonExec, []byte("x"), 0o644); err != nil {
-		t.Fatalf("write plain file: %v", err)
-	}
-	if isExecutable(nonExec) {
-		t.Fatalf("0644 file should not be executable")
-	}
+	require.NoError(t, os.WriteFile(nonExec, []byte("x"), 0o644), "write plain file")
+	require.False(t, isExecutable(nonExec), "0644 file should not be executable")
 }
 
 func TestLoadConfigAndEnvOrDefault(t *testing.T) {
@@ -422,15 +350,14 @@ func TestLoadConfigAndEnvOrDefault(t *testing.T) {
 	t.Setenv("TARGET_REPO", "azylman/aerial")
 
 	cfg := loadConfig()
-	if cfg.slotCount != 7 || cfg.hostname != "test-host" || cfg.runnerLabels != "self-hosted,ci" || cfg.targetRepo != "azylman/aerial" {
-		t.Fatalf("unexpected loadConfig: %+v", cfg)
-	}
+	require.Equal(t, 7, cfg.slotCount, "slotCount")
+	require.Equal(t, "test-host", cfg.hostname, "hostname")
+	require.Equal(t, "self-hosted,ci", cfg.runnerLabels, "runnerLabels")
+	require.Equal(t, "azylman/aerial", cfg.targetRepo, "targetRepo")
 
 	t.Setenv("HOSTNAME", "")
 	cfgDefaultHost := loadConfig()
-	if cfgDefaultHost.hostname == "" {
-		t.Fatalf("expected non-empty fallback hostname")
-	}
+	require.NotEmpty(t, cfgDefaultHost.hostname, "expected non-empty fallback hostname")
 }
 
 func TestStopRoborevDaemon(t *testing.T) {
@@ -440,9 +367,7 @@ func TestStopRoborevDaemon(t *testing.T) {
 	marker := filepath.Join(tmp, "roborev.txt")
 	fakeRoborev := filepath.Join(tmp, "roborev.real")
 	script := "#!/bin/sh\necho \"$@|PAT=${GITHUB_PAT:-}|GH=${GH_TOKEN:-}|GHT=${GITHUB_TOKEN:-}\" > " + marker + "\n"
-	if err := os.WriteFile(fakeRoborev, []byte(script), 0o755); err != nil {
-		t.Fatalf("write fake roborev: %v", err)
-	}
+	require.NoError(t, os.WriteFile(fakeRoborev, []byte(script), 0o755), "write fake roborev")
 
 	var out bytes.Buffer
 	cfg := config{
@@ -461,12 +386,8 @@ func TestStopRoborevDaemon(t *testing.T) {
 	stopRoborevDaemon(cfg)
 
 	got, err := os.ReadFile(marker)
-	if err != nil {
-		t.Fatalf("expected roborev daemon stop to run: %v", err)
-	}
-	if string(got) != "daemon stop|PAT=|GH=|GHT=\n" {
-		t.Fatalf("unexpected roborev invocation: %q", string(got))
-	}
+	require.NoError(t, err, "expected roborev daemon stop to run")
+	require.Equal(t, "daemon stop|PAT=|GH=|GHT=\n", string(got), "unexpected roborev invocation")
 }
 
 func TestRunLifecycle(t *testing.T) {
@@ -476,9 +397,7 @@ func TestRunLifecycle(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()
 		runner := filepath.Join(tmp, "run.sh")
-		if err := os.WriteFile(runner, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-			t.Fatalf("write runner: %v", err)
-		}
+		require.NoError(t, os.WriteFile(runner, []byte("#!/bin/sh\nexit 0\n"), 0o755), "write runner")
 		var out bytes.Buffer
 		cfg := config{
 			runnerLabels: "self-hosted,roborev",
@@ -491,18 +410,15 @@ func TestRunLifecycle(t *testing.T) {
 			stdout:       &out,
 			stderr:       &out,
 		}
-		if code := run(cfg); code != 0 {
-			t.Fatalf("run() = %d, want 0 (out: %s)", code, out.String())
-		}
+		code := run(cfg)
+		require.Equal(t, 0, code, "run() exit code (out: %s)", out.String())
 	})
 
 	t.Run("non-zero exit propagates exit code", func(t *testing.T) {
 		t.Parallel()
 		tmp := t.TempDir()
 		runner := filepath.Join(tmp, "run.sh")
-		if err := os.WriteFile(runner, []byte("#!/bin/sh\nexit 42\n"), 0o755); err != nil {
-			t.Fatalf("write runner: %v", err)
-		}
+		require.NoError(t, os.WriteFile(runner, []byte("#!/bin/sh\nexit 42\n"), 0o755), "write runner")
 		var out bytes.Buffer
 		cfg := config{
 			runnerLabels: "self-hosted,roborev",
@@ -515,9 +431,7 @@ func TestRunLifecycle(t *testing.T) {
 			stdout:       &out,
 			stderr:       &out,
 		}
-		if code := run(cfg); code != 42 {
-			t.Fatalf("run() = %d, want 42", code)
-		}
+		require.Equal(t, 42, run(cfg), "run() exit code")
 	})
 
 	t.Run("missing runner binary returns 1", func(t *testing.T) {
@@ -535,9 +449,7 @@ func TestRunLifecycle(t *testing.T) {
 			stdout:       &out,
 			stderr:       &out,
 		}
-		if code := run(cfg); code != 1 {
-			t.Fatalf("run() = %d, want 1", code)
-		}
+		require.Equal(t, 1, run(cfg), "run() exit code")
 	})
 }
 
@@ -571,9 +483,7 @@ func TestRunWithSignalsForwardsSIGTERM(t *testing.T) {
 	tmp := t.TempDir()
 	runner := filepath.Join(tmp, "run.sh")
 	script := "#!/bin/sh\necho READY\nexec sleep 30\n"
-	if err := os.WriteFile(runner, []byte(script), 0o755); err != nil {
-		t.Fatalf("write runner: %v", err)
-	}
+	require.NoError(t, os.WriteFile(runner, []byte(script), 0o755), "write runner")
 
 	sigCh := make(chan os.Signal, 1)
 	readyCh := make(chan struct{})
@@ -598,10 +508,7 @@ func TestRunWithSignalsForwardsSIGTERM(t *testing.T) {
 	<-readyCh
 	sigCh <- syscall.SIGTERM
 
-	if code := <-done; code != 0 {
-		t.Fatalf("runWithSignals() = %d, want 0 (out: %s)", code, out.String())
-	}
-	if !strings.Contains(out.String(), "Caught signal, stopping runner...") {
-		t.Fatalf("expected signal log, got %q", out.String())
-	}
+	code := <-done
+	require.Equal(t, 0, code, "runWithSignals() exit code (out: %s)", out.String())
+	require.Contains(t, out.String(), "Caught signal, stopping runner...", "expected signal log")
 }
