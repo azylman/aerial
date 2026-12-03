@@ -344,7 +344,7 @@ export function App() {
       </header>
 
       {/* Main Content Area */}
-      <main className="site-main" id="main-content">
+      <main className={`site-main ${route.view === 'docs' ? 'site-main-docs' : ''}`} id="main-content">
         {route.view === 'landing' ? (
           <LandingView />
         ) : (
