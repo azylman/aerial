@@ -270,9 +270,9 @@ describe('App component', () => {
     expect(screen.getByLabelText('Previous page')).toBeTruthy();
     expect(screen.getByLabelText('Next page')).toBeTruthy();
 
-    // Switch to last page (reference / tools-cli-reference)
+    // Switch to last page (reference / config-yaml-reference)
     act(() => {
-      window.location.hash = '#/docs/reference/tools-cli-reference';
+      window.location.hash = '#/docs/reference/config-yaml-reference';
       window.dispatchEvent(new HashChangeEvent('hashchange'));
     });
 

@@ -5,7 +5,7 @@ export const REFERENCE_CATEGORY: HandbookCategory = {
   number: 6,
   title: 'Reference',
   summary:
-    'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.',
+    'Complete reference for built-in agent tools, standard MCP capabilities, repository helper scripts, and the config.yaml schema.',
   pages: [
     {
       id: 'tools-cli-reference',
@@ -114,6 +114,247 @@ bazel build //web/site:dist`,
             title: 'Zero Plaintext Tokens on Disk',
             text: 'Never write GITHUB_PAT or other credentials into .git/config, YAML manifests, or source files. Pass Git credentials through ephemeral in-memory authentication only.',
           },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'reference',
+          pageId: 'config-yaml-reference',
+          label: 'config.yaml Schema Reference',
+          relation: 'reference',
+        },
+        {
+          categoryId: 'getting-started',
+          pageId: 'configuration',
+          label: 'Declarative Configuration & LKGC',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'read-only-workspaces',
+          label: 'Read-Only Workspaces & Scratch Clones',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'upgrades-backups-lkgc',
+          label: 'Upgrades, Backups & LKGC Fallback',
+          relation: 'how-to',
+        },
+      ],
+    },
+    {
+      id: 'config-yaml-reference',
+      title: 'config.yaml Schema Reference',
+      summary:
+        'Field-by-field reference for top-level runtime settings, channel policies, lifecycle hooks, ambient context, and MCP server registrations in config.yaml.',
+      sections: [
+        {
+          id: 'top-level-runtime-and-engine',
+          title: 'Top-Level Runtime, Model, and Engine Settings',
+          lead: 'Top-level keys in config.yaml control the default model, timezone, admin access, CLI execution engine, and worker limits.',
+          paragraphs: [
+            'Place config.yaml at the root of your private configuration repository. The runtime reloads valid changes automatically and keeps the Last Known Good Configuration (LKGC) if parsing or validation fails.',
+            'Environment variables override matching scalar fields at startup, while non-secret operational settings belong in config.yaml.',
+          ],
+          bullets: [
+            'model (string): Primary LLM model identifier. Default: gemini-3.6-flash-low.',
+            'low_effort_model (string): Model used for channels set to effort: low. Default: gemini-3.8-flash-low.',
+            'medium_effort_model (string): Model used for channels set to effort: medium. Default: gemini-3.8-flash-medium.',
+            'timezone (string): IANA timezone used to localize user-facing timestamps and schedules. Default: America/Los_Angeles.',
+            'system_channel (string): Discord channel name or ID that receives system alerts and config parse diagnostics. Default: aerial-dev.',
+            'admin_users (list of strings): Discord user IDs or handles granted admin privileges. Matching is case-insensitive and ignores a leading @. Default: [].',
+            'engine (string): Process-wide CLI execution engine. Supported values: agy, claude, codex, muse. Default: agy.',
+            'agy_bin, claude_bin, codex_bin, muse_bin (strings): Binary names or paths for each CLI engine. Defaults: agy, claude, codex, muse.',
+            'credential_sources (object): Explicit credential inputs for oauth, codex, and optional muse. Each entry specifies either path (non-blank file path) or disabled: true.',
+            'turn_timeout_minutes (integer): Per-attempt turn duration cap in minutes. Value 0 (unset) resolves to 120; maximum allowed value is 240.',
+            'daemon_idle_timeout (duration): Idle duration before a worker daemon shuts down. Default: 24h.',
+            'max_concurrent_daemons (integer): Maximum concurrent worker daemons. Default: 40.',
+            'max_background_task_duration (duration): Maximum duration for background tasks. Default: 2h.',
+            'classifier_protocol (string): Ambient triage classifier protocol. Supported values: systemone or ollama. When set to systemone, classifier_url is required.',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Top-level runtime, model, and engine configuration',
+              code: `model: gemini-3.6-flash-low
+low_effort_model: gemini-3.8-flash-low
+medium_effort_model: gemini-3.8-flash-medium
+timezone: America/Los_Angeles
+system_channel: aerial-dev
+engine: agy
+turn_timeout_minutes: 120
+admin_users:
+  - "123456789012345678"`,
+            },
+          ],
+          callout: {
+            type: 'note',
+            title: 'LKGC Validation Safeguard',
+            text: 'If a commit introduces an invalid turn_timeout_minutes value, an unsupported classifier_protocol, or malformed YAML, the runtime rejects the reload, keeps the previous valid snapshot in memory, and posts an alert to system_channel.',
+          },
+        },
+        {
+          id: 'channel-policies',
+          title: 'Channel Policies (channels.<name>)',
+          lead: 'The channels map defines per-channel interaction modes, effort tiers, wake behavior, and bot filtering.',
+          paragraphs: [
+            'Define a channels.default entry in every config.yaml file. Config validation fails if channels.default is missing.',
+            'Override policies for specific channels by Discord channel ID or normalized channel name (lowercased, without a leading #). Any field omitted on a specific channel inherits its value from channels.default.',
+          ],
+          bullets: [
+            'mode (string): Channel interaction mode. Canonical values: threads, channel, ignore, disabled (also accepts thread, classifier, mention). Default on channels.default: threads.',
+            'effort (string): Reasoning effort tier for the channel. Supported values: low, medium, high. Default: high.',
+            'wake_mode (string): Controls when the assistant wakes. Canonical values: mention (aliases: mentions, direct), classifier (alias: ambient), all (alias: always). When omitted, mode derives the wake mode (threads -> all, channel/classifier -> classifier, mention -> mention, ignore/disabled -> ignore).',
+            'ignore_bots (boolean): Ignores messages authored by bots when true. Default on channels.default: true.',
+            'ambient_wake_threshold (float): Classifier confidence threshold between 0.0 and 1.0. Defaults to 0.50 for channel or classifier mode and 0.0 otherwise.',
+            'no_progress_cards (boolean): Disables live Discord progress checklist cards in the channel when true. Default: false.',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Default and per-channel policy overrides',
+              code: `channels:
+  default:
+    mode: threads
+    effort: high
+    ignore_bots: true
+  general:
+    mode: channel
+    wake_mode: classifier
+    ambient_wake_threshold: 0.65
+  announcements:
+    mode: ignore`,
+            },
+          ],
+          callout: {
+            type: 'important',
+            title: 'Required Default Channel Entry',
+            text: 'Always include channels.default with a valid mode. Config validation rejects any config.yaml that omits channels.default or sets ambient_wake_threshold outside 0.0 to 1.0.',
+          },
+        },
+        {
+          id: 'channel-hooks-and-ambient-context',
+          title: 'Channel Lifecycle Hooks and Ambient Context',
+          lead: 'Each channel policy supports optional HTTP lifecycle webhooks under hooks and pre-turn tool enrichment under ambient_context.',
+          paragraphs: [
+            'Both hooks and ambient_context inherit from channels.default when left unset on a specific channel policy. Each hook endpoint requires a valid http or https URL.',
+            'Use ambient_context to run read-only MCP tools before a turn and inject the rendered template output into the prompt context.',
+          ],
+          bullets: [
+            'hooks.on_wake (WebhookEndpoint): Runs before wake classification to override wake, drop, or classify decisions.',
+            'hooks.pre_turn (WebhookEndpoint): Runs before turn execution to allow, retry, or drop a turn and optionally inject context.',
+            'hooks.post_turn (WebhookEndpoint): Runs after turn completion for fire-and-forget telemetry or auditing.',
+            'WebhookEndpoint fields: url (required http/https URL), timeout_ms (non-negative integer, defaults to 3000 when unset or <= 0), and on_timeout (proceed, drop, retry, classify, or wake).',
+            'ambient_context.cache_ttl (duration string): Cache lifetime for fetched ambient context results.',
+            'ambient_context.timeout_ms (integer): Timeout in milliseconds for ambient context tool calls.',
+            'ambient_context.template_path / template (string): Path to a template file or inline template string used to format tool results.',
+            'ambient_context.tools (list): Tool calls to run, each with name, optional server, tool, and optional arguments map.',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Channel lifecycle webhooks and ambient context configuration',
+              code: `channels:
+  ops-alerts:
+    mode: channel
+    wake_mode: mention
+    hooks:
+      pre_turn:
+        url: https://hooks.internal.example/pre-turn
+        timeout_ms: 2500
+        on_timeout: drop
+      post_turn:
+        url: https://hooks.internal.example/post-turn
+    ambient_context:
+      cache_ttl: 60s
+      timeout_ms: 2000
+      template: "Cluster summary: {{.cluster_health}}"
+      tools:
+        - name: cluster_health
+          server: kubernetes
+          tool: pods_list
+          arguments:
+            namespace: default`,
+            },
+          ],
+        },
+        {
+          id: 'mcp-servers-schema',
+          title: 'MCP Server Registrations (mcp_servers)',
+          lead: 'The top-level mcp_servers map attaches external Model Context Protocol servers to specific runtime targets.',
+          paragraphs: [
+            'Group each server under one of four supported target categories: common, discord, voice, or ephemeral. Config loading rejects any unrecognized category name.',
+            'Each server entry supports either Streamable HTTP (server_url and optional headers) or stdio subprocess execution (command, optional args, and optional env).',
+          ],
+          bullets: [
+            'mcp_servers.common: Servers attached to all runtime targets.',
+            'mcp_servers.discord: Servers attached only to Discord turns.',
+            'mcp_servers.voice: Servers attached only to voice sessions.',
+            'mcp_servers.ephemeral: Servers attached to ephemeral or background worker runs.',
+            'HTTP server fields: server_url (endpoint URL) and headers (key-value map of HTTP headers).',
+            'Stdio server fields: command (executable), args (list of arguments), and env (key-value map of environment variables).',
+          ],
+          codeSnippets: [
+            {
+              language: 'yaml',
+              caption: 'Registering HTTP and stdio MCP servers by target category',
+              code: `mcp_servers:
+  common:
+    docs_search:
+      server_url: https://mcp.internal.example/docs
+      headers:
+        Authorization: "Bearer \${DOCS_MCP_TOKEN}"
+  discord:
+    local_helper:
+      command: /usr/local/bin/helper-mcp
+      args:
+        - --read-only`,
+            },
+          ],
+          callout: {
+            type: 'warning',
+            title: 'Reference Secrets via Environment Interpolation',
+            text: 'Never commit plaintext API tokens inside mcp_servers headers or env maps. Use ${ENV_VAR} interpolation backed by Infisical secrets; all resolved env and header values are automatically added to the runtime secret redaction pool.',
+          },
+        },
+      ],
+      relatedPages: [
+        {
+          categoryId: 'getting-started',
+          pageId: 'configuration',
+          label: 'Declarative Configuration & LKGC',
+          relation: 'tutorial',
+        },
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'multi-engine-cli',
+          label: 'Multi-Engine CLI & Model Routing',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'using-and-customizing',
+          pageId: 'mcp-and-webhooks',
+          label: 'MCP Servers & Lifecycle Webhooks',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'security',
+          pageId: 'read-only-workspaces',
+          label: 'Read-Only Workspaces & Scratch Clones',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'operations',
+          pageId: 'upgrades-backups-lkgc',
+          label: 'Upgrades, Backups & LKGC Fallback',
+          relation: 'how-to',
+        },
+        {
+          categoryId: 'reference',
+          pageId: 'tools-cli-reference',
+          label: 'Built-in Tools, MCPs & CLI Reference',
+          relation: 'reference',
         },
       ],
     },
