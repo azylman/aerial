@@ -15,10 +15,12 @@ import { USING_AND_CUSTOMIZING_CATEGORY } from './handbook/using-and-customizing
 export type {
   ChapterCallout,
   CodeSnippet,
+  DiataxisRelation,
   FlatHandbookPage,
   HandbookCategory,
   HandbookPage,
   HandbookSubsection,
+  RelatedHandbookLink,
 } from './handbook/types';
 
 export const HANDBOOK_CATEGORIES: readonly HandbookCategory[] = [
@@ -94,6 +96,7 @@ function subsectionMatches(sec: HandbookSubsection, q: string): boolean {
   if (sec.title.toLowerCase().includes(q)) return true;
   if (sec.lead && sec.lead.toLowerCase().includes(q)) return true;
   if (sec.paragraphs.some((p) => p.toLowerCase().includes(q))) return true;
+  if (sec.steps && sec.steps.some((s) => s.toLowerCase().includes(q))) return true;
   if (sec.bullets && sec.bullets.some((b) => b.toLowerCase().includes(q))) return true;
   if (
     sec.codeSnippets &&
