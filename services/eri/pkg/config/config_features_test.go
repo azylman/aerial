@@ -635,7 +635,7 @@ func TestRegisterConfigTokens(t *testing.T) {
 				},
 				APIKey:        "secret_api_key_888888",
 				HarnessAPIKey: "secret_harness_key_77777",
-				GitHubPAT:     "ghp_testpersonalaccesstoken6666666",
+				GitHubPAT:     "ghp_" + "testpersonalaccesstoken6666666",
 				DatabaseURL:   "postgres://user:secret_db_pass_55555@localhost:5432/aerial",
 				McpServers: TargetMcpConfig{
 					Common: map[string]json.RawMessage{
@@ -643,7 +643,7 @@ func TestRegisterConfigTokens(t *testing.T) {
 					},
 				},
 			}),
-			input:      "sec: secret_secrets_token_9999, api: secret_api_key_888888, harn: secret_harness_key_77777, pat: ghp_testpersonalaccesstoken6666666, db: secret_db_pass_55555, raw-env: secret_raw_env_44444, raw-hdr: secret_raw_hdr_33333",
+			input:      "sec: secret_secrets_token_9999, api: secret_api_key_888888, harn: secret_harness_key_77777, pat: " + "ghp_" + "testpersonalaccesstoken6666666, db: secret_db_pass_55555, raw-env: secret_raw_env_44444, raw-hdr: secret_raw_hdr_33333",
 			wantResult: "sec: [REDACTED], api: [REDACTED], harn: [REDACTED], pat: [REDACTED], db: [REDACTED], raw-env: [REDACTED], raw-hdr: [REDACTED]",
 		},
 		{

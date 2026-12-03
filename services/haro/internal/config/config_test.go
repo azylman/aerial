@@ -283,14 +283,14 @@ func TestRegisterConfigTokens_TableDriven(t *testing.T) {
 			},
 			envVars: map[string]string{
 				"POSTGRES_PASSWORD": "env_pg_password_99",
-				"GITHUB_PAT":        "ghp_test_token_from_env_123",
+				"GITHUB_PAT":        "ghp_" + "test_token_from_env_123",
 			},
-			input: "Connecting with db_cfg_pass and nats_cfg_pass and env_pg_password_99 and ghp_test_token_from_env_123 and shared_bot_token_secret",
+			input: "Connecting with db_cfg_pass and nats_cfg_pass and env_pg_password_99 and " + "ghp_" + "test_token_from_env_123 and shared_bot_token_secret",
 			shouldRedact: []string{
 				"db_cfg_pass",
 				"nats_cfg_pass",
 				"env_pg_password_99",
-				"ghp_test_token_from_env_123",
+				"ghp_" + "test_token_from_env_123",
 				"shared_bot_token_secret",
 			},
 		},
