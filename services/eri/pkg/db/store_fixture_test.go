@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pgtest"
 )
 
@@ -18,9 +21,7 @@ import (
 func newTestDB(t testing.TB) *sql.DB {
 	t.Helper()
 	database, err := Open(pgtest.NewDSN(t))
-	if err != nil {
-		t.Fatalf("open test database: %v", err)
-	}
+	require.NoError(t, err, "open test database")
 	t.Cleanup(func() { _ = database.Close() })
 	return database
 }
@@ -38,9 +39,7 @@ func newTestStore(t testing.TB) (*SQLStore, *sql.DB) {
 func closedTestStore(t testing.TB) *SQLStore {
 	t.Helper()
 	store, database := newTestStore(t)
-	if err := database.Close(); err != nil {
-		t.Fatalf("close test database: %v", err)
-	}
+	require.NoError(t, database.Close(), "close test database")
 	return store
 }
 
@@ -50,9 +49,8 @@ func execSQL(t testing.TB, database *sql.DB, query string, args ...any) {
 	if query == "" {
 		return
 	}
-	if _, err := database.ExecContext(context.Background(), query, args...); err != nil {
-		t.Fatalf("exec %q: %v", query, err)
-	}
+	_, err := database.ExecContext(context.Background(), query, args...)
+	require.NoError(t, err, "exec %q", query)
 }
 
 // failTriggerSQL makes every row-level event on table raise sqlstate.
@@ -69,9 +67,7 @@ CREATE TRIGGER pgtest_fail_%[1]s_%[2]s BEFORE %[2]s ON %[1]s FOR EACH ROW EXECUT
 func seedMessages(t testing.TB, store *SQLStore, msgs []Message) {
 	t.Helper()
 	for _, m := range msgs {
-		if err := store.InsertMessage(context.Background(), m); err != nil {
-			t.Fatalf("seed message %s: %v", m.ID, err)
-		}
+		require.NoError(t, store.InsertMessage(context.Background(), m), "seed message %s", m.ID)
 	}
 }
 
@@ -79,17 +75,14 @@ func seedMessages(t testing.TB, store *SQLStore, msgs []Message) {
 func seedDispatches(t testing.TB, store *SQLStore, dispatches []Dispatch) {
 	t.Helper()
 	for _, d := range dispatches {
-		if _, err := store.InsertDispatch(context.Background(), d); err != nil {
-			t.Fatalf("seed dispatch %s: %v", d.ID, err)
-		}
+		_, err := store.InsertDispatch(context.Background(), d)
+		require.NoError(t, err, "seed dispatch %s", d.ID)
 	}
 }
 
 func requireErr(t *testing.T, err error, op string) {
 	t.Helper()
-	if err == nil {
-		t.Errorf("expected error for %s on unavailable store, got nil", op)
-	}
+	assert.Error(t, err, "expected error for %s on unavailable store", op)
 }
 
 func c1[T any](_ T, err error) error         { return err }
