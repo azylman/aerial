@@ -44,7 +44,7 @@ export const OPERATIONS_CATEGORY: HandbookCategory = {
           bullets: [
             'Run kubectl get vmservicescrape,vmstaticscrape to list active scrape targets.',
             'Run kubectl get vmrule to inspect loaded alert rule groups.',
-            'Open Grafana on the LAN gateway to view the Aerial System dashboard folder.',
+            'Open Grafana on the LAN gateway to view the provisioned system dashboards.',
           ],
           codeSnippets: [
             {
@@ -140,12 +140,13 @@ kubectl taint node kiosk-node role=kiosk:NoSchedule`,
           lead: 'Keep node selectors and tolerations in your private config repository.',
           paragraphs: [
             'Never edit upstream base manifests in the core repository to add host-specific selectors. Define strategic merge patches in your private config repository instead.',
-            'Flux CD reconciles the overlay automatically after you push the patch. Kubernetes reschedules affected pods onto the target nodes.',
+            'Flux CD reconciles the overlay automatically after you push the patch. Kubernetes reschedules stateless pods onto the target nodes immediately.',
+            'Existing stateful workloads on local-path volumes require data migration before you change placement. For postgres-19, add a replica on the storage node and switch over, or restore a backup onto the new node.',
           ],
           codeSnippets: [
             {
               language: 'yaml',
-              caption: 'Example Kustomize patch pinning PostgreSQL to the NVMe storage node',
+              caption: 'Example Kustomize patch for a new or migrated PostgreSQL cluster on the NVMe storage node',
               code: `apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -158,9 +159,9 @@ spec:
             },
           ],
           callout: {
-            type: 'tip',
-            title: 'Preserve Single-Node Compatibility',
-            text: 'Keep all node selectors and taints inside your private config overlay so core manifests remain portable.',
+            type: 'warning',
+            title: 'Local-Path Volumes Do Not Move',
+            text: 'A local-path PersistentVolume stays bound to its original node. Applying a nodeSelector patch to an existing single-instance database or stateful workload leaves the pod Pending until you migrate its data.',
           },
         },
         {
@@ -200,8 +201,9 @@ spec:
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Trigger an immediate Flux reconciliation and watch rollout status',
-              code: `flux reconcile kustomization flux-system --with-source
+              caption: 'Reconcile core releases (aerial-core) or config changes (flux-system)',
+              code: `flux reconcile kustomization aerial-core --with-source
+flux reconcile kustomization flux-system --with-source
 kubectl get deployments -n default`,
             },
           ],
@@ -276,7 +278,7 @@ spec:
           bullets: [
             'Run flux get all -A to list unhealthy sources and Kustomizations.',
             'Run flux logs --level=error to read the exact reconciliation error.',
-            'Run flux reconcile source git flux-system to force an immediate fetch.',
+            'Run flux reconcile source git <source-name> for whichever source flux get all -A reports as unhealthy.',
           ],
           codeSnippets: [
             {
@@ -303,8 +305,8 @@ flux logs --level=error --since=15m`,
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'List unhealthy pods and recent cluster warning events',
-              code: `kubectl get pods -A --field-selector=status.phase!=Running
+              caption: 'List unhealthy or not-Ready pods and recent cluster warning events',
+              code: `kubectl get pods -A | awk 'NR==1 || ($4!="Running" && $4!="Completed") || ($4=="Running" && split($3,a,"/")==2 && a[1]!=a[2])'
 kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimestamp`,
             },
           ],
@@ -333,19 +335,21 @@ kubectl get events -n default --field-selector=type=Warning --sort-by=.lastTimes
           title: 'Resolving PostgreSQL Connection Issues',
           lead: 'Verify CloudNativePG primary health, service routing, and role secrets when queries fail.',
           paragraphs: [
-            'All stateful services connect through the postgres ClusterIP service, which routes traffic to the active postgres-19 primary pod.',
-            'Connection refusals or authentication failures indicate a primary failover, exhausted connection pool, or stale ExternalSecret.',
+            'Most Aerial services connect to the postgres-19-rw service with client-certificate TLS. A few password-authenticated workloads, such as Grafana, connect through the postgres ClusterIP service.',
+            'Connection refusals or TLS errors indicate a primary failover, exhausted connection pool, missing client certificate Secret, or stale ExternalSecret.',
           ],
           bullets: [
             'Run kubectl get cluster postgres-19 to confirm Healthy status and the current primary pod.',
-            'Run kubectl get externalsecret -n default to verify all database credential secrets show SecretSynced.',
+            'Run kubectl get secrets -n default to verify the postgres-19 CA and client certificate Secrets exist.',
+            'Run kubectl get externalsecret -n default to verify password-based database secrets show SecretSynced.',
             'Check CloudNativePG metrics in Grafana for active connection counts and replication lag.',
           ],
           codeSnippets: [
             {
               language: 'bash',
-              caption: 'Verify CloudNativePG cluster health and synced secrets',
+              caption: 'Verify CloudNativePG cluster health, TLS certificate secrets, and synced secrets',
               code: `kubectl get cluster postgres-19 -n default
+kubectl get secrets -n default | grep postgres-19
 kubectl get externalsecret -n default`,
             },
           ],
