@@ -573,8 +573,18 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 			st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
 			continue
 		case HeadCheckEmpty:
+			conflicting, gerr := h.isEmptyHeadConflicting(ctx, repo, pr)
+			if gerr != nil {
+				out.Err = gerr
+				if gerr.RateLimited {
+					out.Retry = true
+					return errs
+				}
+				st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
+				continue
+			}
 			st.MarkPRHeadBlocked(pr.Number, pr.Head.SHA)
-			if h.isEmptyHeadConflicting(ctx, repo, pr) {
+			if conflicting {
 				st.ClearPRUpdatedForMain(pr.Number)
 				errs = append(errs, h.forward(ctx, prwire.PRHandlerBranchConflict, branchConflictEvent(policy, repo, pr), out))
 			}
@@ -614,22 +624,22 @@ func (h *RepoHandlers) updateFirstEligibleBranch(ctx context.Context, st *RepoSt
 // actually dirty/conflicting (GitHub skips pull_request workflows on
 // conflicting PRs, so no check run will ever arrive). Clean or merely behind
 // PRs return false so auto-update still fails closed while CI registers.
-func (h *RepoHandlers) isEmptyHeadConflicting(ctx context.Context, repo string, pr GitHubPR) bool {
+func (h *RepoHandlers) isEmptyHeadConflicting(ctx context.Context, repo string, pr GitHubPR) (bool, *GitHubError) {
 	fetched, gerr := h.github.FetchPRMergeability(ctx, repo, pr.Number)
 	if gerr != nil {
-		return false
+		return false, gerr
 	}
 	if fetched.Merged || (strings.TrimSpace(fetched.State) != "" && !strings.EqualFold(strings.TrimSpace(fetched.State), "open")) {
-		return false
+		return false, nil
 	}
 	if head := strings.TrimSpace(fetched.Head.SHA); head != "" && !strings.EqualFold(head, strings.TrimSpace(pr.Head.SHA)) {
-		return false
+		return false, nil
 	}
 	if fetched.Mergeable != nil && !*fetched.Mergeable {
-		return true
+		return true, nil
 	}
 	state := strings.TrimSpace(fetched.MergeableState)
-	return strings.EqualFold(state, "dirty") || strings.EqualFold(state, "conflicting")
+	return strings.EqualFold(state, "dirty") || strings.EqualFold(state, "conflicting"), nil
 }
 
 func (h *RepoHandlers) broadcastMergeQueue(ctx context.Context, st *RepoState, policy *AutoUpdatePolicy, prs []GitHubPR, out *RepoEffectOutcome) error {

@@ -309,17 +309,25 @@ func TestRepoHandlersHandleAutoUpdateEmptyCheckRuns(t *testing.T) {
 		mergeability fetchResult
 		wantOutcome  RepoEffectOutcome
 		wantSent     []sentPR
+		wantBlocked  bool
 	}{
 		{
 			name:         "conflicting pr forwards conflict without updating branch",
 			mergeability: fetchResult{pr: GitHubPR{Number: 1, State: "open", MergeableState: "dirty", Head: GitHubPRRef{SHA: "h1"}}},
 			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Executed: true, Forwards: 1}),
 			wantSent:     []sentPR{{handler: prwire.PRHandlerBranchConflict, ev: PREvent{Event: "branch_conflict", Repo: "azylman/aerial", PRNumber: 1, HeadSHA: "h1", Branch: "b1", Title: "PR 1"}}},
+			wantBlocked:  true,
 		},
 		{
 			name:         "clean behind pr stays blocked without updating branch",
 			mergeability: fetchResult{pr: GitHubPR{Number: 1, State: "open", MergeableState: "behind", Head: GitHubPRRef{SHA: "h1"}}},
 			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Executed: true}),
+			wantBlocked:  true,
+		},
+		{
+			name:         "rate limited mergeability stops cascade and retries without committing",
+			mergeability: fetchResult{err: errGHRateLimited},
+			wantOutcome:  mainAutoUpdateOutcome(RepoEffectOutcome{Retry: true, Err: errGHRateLimited}),
 		},
 	}
 	for _, tc := range tests {
@@ -337,6 +345,14 @@ func TestRepoHandlersHandleAutoUpdateEmptyCheckRuns(t *testing.T) {
 			require.Equal(t, tc.wantOutcome, out)
 			require.Equal(t, []string{"list azylman/aerial", "checks h1", "mergeability 1"}, gh.Calls())
 			require.Equal(t, tc.wantSent, prs.calls)
+			st, loadErr := store.LoadRepo("azylman/aerial")
+			require.NoError(t, loadErr)
+			if tc.wantBlocked {
+				require.NotNil(t, st)
+				require.True(t, st.IsPRHeadBlocked(1, "h1"))
+			} else {
+				require.Empty(t, storedRepoEffects(t, store))
+			}
 		})
 	}
 }

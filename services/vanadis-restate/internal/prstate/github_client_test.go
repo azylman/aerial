@@ -345,66 +345,77 @@ func (cancelAfterFirst) RoundTrip(r *http.Request) (*http.Response, error) {
 	return rec.Result(), nil
 }
 
-func TestGitHubClientHeadChecksBlocked(t *testing.T) {
+func TestGitHubClientHeadCheckStatus(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
 		sha    string
 		routes map[string][]apiResponse
-		want   bool
+		want   HeadCheckStatus
 	}{
-		{name: "all passed", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"lint","status":"completed","conclusion":"success"}]}`}}}},
-		{name: "pending run blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"lint","status":"in_progress"}]}`}}}, want: true},
-		{name: "failed run blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"failure"}]}`}}}, want: true},
-		{name: "cancelled run does not block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`}}}},
-		{name: "failed gate aggregator alone does not block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"failure"}]}`}}}},
+		{name: "all passed", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"lint","status":"completed","conclusion":"success"}]}`}}}, want: HeadCheckClear},
+		{name: "pending run blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"lint","status":"in_progress"}]}`}}}, want: HeadCheckBlocked},
+		{name: "failed run blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"failure"}]}`}}}, want: HeadCheckBlocked},
+		{name: "cancelled run does not block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"cancelled"}]}`}}}, want: HeadCheckClear},
+		{name: "failed gate aggregator alone does not block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"failure"}]}`}}}, want: HeadCheckClear},
 		{
-			name: "newest rerun of a check wins", sha: "h1",
+			name:   "newest rerun of a check wins",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"test","status":"completed","conclusion":"failure"},{"id":2,"name":"test","status":"completed","conclusion":"success"},{"id":0,"name":"Test","status":"completed","conclusion":"failure"}]}`}}},
+			want:   HeadCheckClear,
 		},
-		{name: "empty check runs block", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[]}`}}}, want: true},
+		{name: "empty check runs return empty", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[]}`}}}, want: HeadCheckEmpty},
 		{
-			name: "only ignored check runs block", sha: "h1",
+			name:   "only ignored check runs return empty",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"build-metadata","status":"queued"},{"id":2,"name":"build-metadata-result","status":"queued"},{"id":3,"name":"x","status":"queued","app":{"slug":"dependabot"}},{"id":4,"name":" ","status":"queued"}]}`}}},
-			want:   true,
+			want:   HeadCheckEmpty,
 		},
 		{
-			name: "build metadata, dependabot, and nameless runs are ignored alongside passing check", sha: "h1",
+			name:   "build metadata, dependabot, and nameless runs are ignored alongside passing check",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"build-metadata","status":"queued"},{"id":2,"name":"build-metadata-result","status":"queued"},{"id":3,"name":"x","status":"queued","app":{"slug":"dependabot"}},{"id":4,"name":" ","status":"queued"},{"id":5,"name":"lint","status":"completed","conclusion":"success"}]}`}}},
+			want:   HeadCheckClear,
 		},
-		{name: "missing commit does not block", sha: "h1"},
-		{name: "read failure blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: true},
-		{name: "zero sha never blocks", sha: "0000"},
+		{name: "missing commit does not block", sha: "h1", want: HeadCheckClear},
+		{name: "read failure blocks", sha: "h1", routes: map[string][]apiResponse{checksRoute: {{Status: 500}}}, want: HeadCheckBlocked},
+		{name: "zero sha never blocks", sha: "0000", want: HeadCheckClear},
 		{
-			name: "passed gate unblocks pending non-gate check", sha: "h1",
+			name:   "passed gate unblocks pending non-gate check",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"CodeQL","status":"queued"}]}`}}},
+			want:   HeadCheckClear,
 		},
 		{
-			name: "passed gate still blocks on non-gate failure", sha: "h1",
+			name:   "passed gate still blocks on non-gate failure",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"test","status":"completed","conclusion":"failure"}]}`}}},
-			want:   true,
+			want:   HeadCheckBlocked,
 		},
 		{
-			name: "passed gate still blocks on pending roborev", sha: "h1",
+			name:   "passed gate still blocks on pending roborev",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"success"},{"id":2,"name":"roborev","status":"in_progress"}]}`}}},
-			want:   true,
+			want:   HeadCheckBlocked,
 		},
 		{
-			name: "skipped gate does not unblock pending non-gate check", sha: "h1",
+			name:   "skipped gate does not unblock pending non-gate check",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"completed","conclusion":"skipped"},{"id":2,"name":"CodeQL","status":"queued"}]}`}}},
-			want:   true,
+			want:   HeadCheckBlocked,
 		},
 		{
-			name: "pending gate still blocks when another gate passed", sha: "h1",
+			name:   "pending gate still blocks when another gate passed",
+			sha:    "h1",
 			routes: map[string][]apiResponse{checksRoute: {{Status: 200, Body: `{"check_runs":[{"id":1,"name":"CI Gate","status":"in_progress"},{"id":2,"name":"Lint Gate","status":"completed","conclusion":"success"}]}`}}},
-			want:   true,
+			want:   HeadCheckBlocked,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			c := newFakeGitHubClient(t, tc.routes)
-			require.Equal(t, tc.want, c.HeadChecksBlocked(context.Background(), "azylman/aerial", tc.sha))
+			require.Equal(t, tc.want, c.HeadCheckStatus(context.Background(), "azylman/aerial", tc.sha))
 		})
 	}
 }

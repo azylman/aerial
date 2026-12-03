@@ -304,13 +304,6 @@ func (c *GitHubClient) HeadCheckStatus(ctx context.Context, repo, sha string) He
 	return checkRunsStatus(resp.CheckRuns)
 }
 
-// HeadChecksBlocked reports whether the commit has pending, failed, or missing
-// check runs, matching synapse HasPendingOrFailedChecksForSHA: a read failure
-// other than 404 counts as blocked so the auto-update never races unknown CI.
-func (c *GitHubClient) HeadChecksBlocked(ctx context.Context, repo, sha string) bool {
-	return c.HeadCheckStatus(ctx, repo, sha) != HeadCheckClear
-}
-
 // checkRunsStatus dedupes runs to the newest per canonical name (skipping
 // build-metadata and dependabot runs) and reports HeadCheckEmpty when no
 // non-ignored check runs exist yet (for example right after a push before
