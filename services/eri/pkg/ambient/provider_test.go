@@ -7,11 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
 )
@@ -66,14 +68,10 @@ func (m *mockInvoker) CallCount() int {
 func providerErrMatched(t *testing.T, op string, err error, wantErr string) bool {
 	t.Helper()
 	if wantErr == "" {
-		if err != nil {
-			t.Fatalf("%s: %v", op, err)
-		}
+		require.NoError(t, err, "%s", op)
 		return false
 	}
-	if err == nil || !strings.Contains(err.Error(), wantErr) {
-		t.Fatalf("%s error = %v, want %q", op, err, wantErr)
-	}
+	require.ErrorContains(t, err, wantErr, "%s error = %v, want %q", op, err, wantErr)
 	return true
 }
 
@@ -142,9 +140,7 @@ func TestProvider_Retrieve(t *testing.T) {
 			if providerErrMatched(t, "Retrieve", err, tc.wantErr) {
 				return
 			}
-			if got != tc.want {
-				t.Errorf("Retrieve = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "Retrieve = %q, want %q", got, tc.want)
 		})
 	}
 }
@@ -173,23 +169,17 @@ func TestProvider_CacheLifecycle(t *testing.T) {
 				return fmt.Sprintf(`{"val": %d}`, counter.Add(1)), nil
 			}}
 			p, err := NewProvider(config.AmbientContextConfig{CacheTTL: "5s", Template: "Val: {{.tool.val}}", Tools: []config.AmbientToolConfig{{Name: "tool", Tool: "getter"}}}, inv)
-			if err != nil {
-				t.Fatalf("NewProvider: %v", err)
-			}
+			require.NoError(t, err, "NewProvider")
 			now := time.Date(2026, 10, 1, 8, 0, 0, 0, time.UTC)
 			p.SetNowFunc(func() time.Time { return now })
 			for i, st := range tc.steps {
 				now = now.Add(st.advanceBy)
 				got, err := p.Retrieve(context.Background())
-				if err != nil {
-					t.Fatalf("step %d: Retrieve: %v", i, err)
-				}
-				if want := "<ambient_context>\n" + st.want + "\n</ambient_context>"; got != want {
-					t.Errorf("step %d: Retrieve = %q, want %q", i, got, want)
-				}
-				if calls := inv.CallCount(); calls != st.wantCalls {
-					t.Errorf("step %d: invoker calls = %d, want %d", i, calls, st.wantCalls)
-				}
+				require.NoError(t, err, "step %d: Retrieve", i)
+				want := "<ambient_context>\n" + st.want + "\n</ambient_context>"
+				assert.Equal(t, want, got, "step %d: Retrieve = %q, want %q", i, got, want)
+				calls := inv.CallCount()
+				assert.Equal(t, st.wantCalls, calls, "step %d: invoker calls = %d, want %d", i, calls, st.wantCalls)
 			}
 		})
 	}
@@ -218,9 +208,7 @@ func TestProvider_SingleflightDeduplication(t *testing.T) {
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	const concurrentCallers = 10
 	var wg sync.WaitGroup
@@ -238,22 +226,16 @@ func TestProvider_SingleflightDeduplication(t *testing.T) {
 	wg.Wait()
 
 	for i, err := range errorsList {
-		if err != nil {
-			t.Errorf("caller %d failed with error: %v", i, err)
-		}
+		assert.NoError(t, err, "caller %d failed with error", i)
 	}
 
 	firstRes := results[0]
 	for i, res := range results {
-		if res != firstRes {
-			t.Errorf("caller %d got different result: %q vs %q", i, res, firstRes)
-		}
+		assert.Equal(t, firstRes, res, "caller %d got different result: %q vs %q", i, res, firstRes)
 	}
 
 	// Singleflight should collapse all concurrent requests to 1 tool invocation
-	if toolInvocations != 1 {
-		t.Errorf("expected singleflight to collapse calls into 1 tool invocation, got %d", toolInvocations)
-	}
+	assert.Equal(t, int32(1), toolInvocations, "expected singleflight to collapse calls into 1 tool invocation, got %d", toolInvocations)
 }
 
 func TestProvider_TemplatePathLoading(t *testing.T) {
@@ -262,37 +244,27 @@ func TestProvider_TemplatePathLoading(t *testing.T) {
 	tmpDir := t.TempDir()
 	tmplFile := filepath.Join(tmpDir, "ambient.tmpl")
 	content := "From file: {{.now}}"
-	if err := os.WriteFile(tmplFile, []byte(content), 0o644); err != nil {
-		t.Fatalf("failed to write tmpl file: %v", err)
-	}
+	require.NoError(t, os.WriteFile(tmplFile, []byte(content), 0o644), "failed to write tmpl file")
 
 	// Successful file loading
 	cfg := config.AmbientContextConfig{
 		TemplatePath: tmplFile,
 	}
 	p, err := NewProvider(cfg, nil)
-	if err != nil {
-		t.Fatalf("NewProvider failed to load template from path: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed to load template from path")
 
 	fixedTime := time.Date(2026, 10, 1, 9, 15, 0, 0, time.UTC)
 	p.SetNowFunc(func() time.Time { return fixedTime })
 	res, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res, "From file: 09:15:00") {
-		t.Errorf("expected 'From file: 09:15:00', got: %q", res)
-	}
+	require.NoError(t, err, "Retrieve failed")
+	assert.Contains(t, res, "From file: 09:15:00", "expected 'From file: 09:15:00', got: %q", res)
 
 	// Non-existent template path error
 	cfgBadPath := config.AmbientContextConfig{
 		TemplatePath: filepath.Join(tmpDir, "does_not_exist.tmpl"),
 	}
 	_, errBad := NewProvider(cfgBadPath, nil)
-	if errBad == nil {
-		t.Fatal("expected error for non-existent TemplatePath, got nil")
-	}
+	require.NotNil(t, errBad, "expected error for non-existent TemplatePath, got nil")
 }
 
 func TestProvider_TemplateHelpers(t *testing.T) {
@@ -345,58 +317,26 @@ RawText: {{.raw.text}}
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	p.SetNowFunc(nil) // test resetting to time.Now
 	res, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("Retrieve failed: %v", err)
-	}
+	require.NoError(t, err, "Retrieve failed")
 
-	if !strings.Contains(res, "DefaultStr: default_val") {
-		t.Errorf("expected DefaultStr fallback, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultZeroInt: 42") {
-		t.Errorf("expected DefaultZeroInt fallback, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultFalseBool: true") {
-		t.Errorf("expected DefaultFalseBool fallback, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultTrueBool: true") {
-		t.Errorf("expected DefaultTrueBool to retain true, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultValidStr: custom") {
-		t.Errorf("expected DefaultValidStr to retain custom, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultNonZero: 123") {
-		t.Errorf("expected DefaultNonZero to retain 123, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultNoVal: def_noval") {
-		t.Errorf("expected DefaultNoVal fallback, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultEmptyList: non_empty") {
-		t.Errorf("expected DefaultEmptyList fallback, got %q", res)
-	}
-	if !strings.Contains(res, "DefaultEmptyMap: non_empty_map") {
-		t.Errorf("expected DefaultEmptyMap fallback, got %q", res)
-	}
-	if !strings.Contains(res, "TrimVal: hello world") {
-		t.Errorf("expected TrimVal, got %q", res)
-	}
-	if !strings.Contains(res, "LowerVal: hello world") {
-		t.Errorf("expected LowerVal, got %q", res)
-	}
-	if !strings.Contains(res, "UpperVal: HELLO WORLD") {
-		t.Errorf("expected UpperVal, got %q", res)
-	}
-	if !strings.Contains(res, `JsonVal: {"foo":"bar"}`) {
-		t.Errorf("expected JsonVal, got %q", res)
-	}
-	if !strings.Contains(res, "RawText: plain text response") {
-		t.Errorf("expected RawText, got %q", res)
-	}
+	assert.Contains(t, res, "DefaultStr: default_val", "expected DefaultStr fallback, got %q", res)
+	assert.Contains(t, res, "DefaultZeroInt: 42", "expected DefaultZeroInt fallback, got %q", res)
+	assert.Contains(t, res, "DefaultFalseBool: true", "expected DefaultFalseBool fallback, got %q", res)
+	assert.Contains(t, res, "DefaultTrueBool: true", "expected DefaultTrueBool to retain true, got %q", res)
+	assert.Contains(t, res, "DefaultValidStr: custom", "expected DefaultValidStr to retain custom, got %q", res)
+	assert.Contains(t, res, "DefaultNonZero: 123", "expected DefaultNonZero to retain 123, got %q", res)
+	assert.Contains(t, res, "DefaultNoVal: def_noval", "expected DefaultNoVal fallback, got %q", res)
+	assert.Contains(t, res, "DefaultEmptyList: non_empty", "expected DefaultEmptyList fallback, got %q", res)
+	assert.Contains(t, res, "DefaultEmptyMap: non_empty_map", "expected DefaultEmptyMap fallback, got %q", res)
+	assert.Contains(t, res, "TrimVal: hello world", "expected TrimVal, got %q", res)
+	assert.Contains(t, res, "LowerVal: hello world", "expected LowerVal, got %q", res)
+	assert.Contains(t, res, "UpperVal: HELLO WORLD", "expected UpperVal, got %q", res)
+	assert.Contains(t, res, `JsonVal: {"foo":"bar"}`, "expected JsonVal, got %q", res)
+	assert.Contains(t, res, "RawText: plain text response", "expected RawText, got %q", res)
 }
 
 func TestProvider_Prime(t *testing.T) {
@@ -417,33 +357,19 @@ func TestProvider_Prime(t *testing.T) {
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	// Prime upfront
-	if err = p.Prime(context.Background()); err != nil {
-		t.Fatalf("Prime failed: %v", err)
-	}
+	require.NoError(t, p.Prime(context.Background()), "Prime failed")
 	// Second Prime while cache is still fresh hits fast-path inside fetchAndRender
-	if err = p.Prime(context.Background()); err != nil {
-		t.Fatalf("second Prime failed: %v", err)
-	}
-	if inv.CallCount() != 1 {
-		t.Fatalf("expected 1 call after Prime, got %d", inv.CallCount())
-	}
+	require.NoError(t, p.Prime(context.Background()), "second Prime failed")
+	require.Equal(t, 1, inv.CallCount(), "expected 1 call after Prime, got %d", inv.CallCount())
 
 	// Retrieve should hit cache immediately without extra tool invocation
 	res, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res, "State: primed") {
-		t.Errorf("expected 'State: primed', got %q", res)
-	}
-	if inv.CallCount() != 1 {
-		t.Errorf("expected invoker call count to remain 1, got %d", inv.CallCount())
-	}
+	require.NoError(t, err, "Retrieve failed")
+	assert.Contains(t, res, "State: primed", "expected 'State: primed', got %q", res)
+	assert.Equal(t, 1, inv.CallCount(), "expected invoker call count to remain 1, got %d", inv.CallCount())
 }
 
 func TestProvider_StaleWhileRevalidate(t *testing.T) {
@@ -482,9 +408,7 @@ func TestProvider_StaleWhileRevalidate(t *testing.T) {
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	simulatedTime := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	var timeMu sync.Mutex
@@ -496,15 +420,9 @@ func TestProvider_StaleWhileRevalidate(t *testing.T) {
 
 	// 1. Initial Retrieve populates cache
 	res1, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("first Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res1, "Val: 1") {
-		t.Fatalf("expected 'Val: 1', got %q", res1)
-	}
-	if inv.CallCount() != 1 {
-		t.Fatalf("expected 1 call, got %d", inv.CallCount())
-	}
+	require.NoError(t, err, "first Retrieve failed")
+	require.Contains(t, res1, "Val: 1", "expected 'Val: 1', got %q", res1)
+	require.Equal(t, 1, inv.CallCount(), "expected 1 call, got %d", inv.CallCount())
 
 	// 2. Advance time past expiresAt (5s) but within hardExpiresAt (10s) -> 6s
 	timeMu.Lock()
@@ -515,21 +433,15 @@ func TestProvider_StaleWhileRevalidate(t *testing.T) {
 	start := time.Now()
 	res2, err := p.Retrieve(context.Background())
 	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("second Retrieve failed: %v", err)
-	}
-	if elapsed > 100*time.Millisecond {
-		t.Errorf("Retrieve blocked for %v, expected non-blocking SWR return", elapsed)
-	}
-	if !strings.Contains(res2, "Val: 1") {
-		t.Errorf("expected stale 'Val: 1', got %q", res2)
-	}
+	require.NoError(t, err, "second Retrieve failed")
+	assert.LessOrEqual(t, elapsed, 100*time.Millisecond, "Retrieve blocked for %v, expected non-blocking SWR return", elapsed)
+	assert.Contains(t, res2, "Val: 1", "expected stale 'Val: 1', got %q", res2)
 
 	// 4. Wait for background refresh to finish
 	select {
 	case <-refreshDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for background refresh")
+		require.FailNow(t, "timed out waiting for background refresh")
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -537,9 +449,7 @@ func TestProvider_StaleWhileRevalidate(t *testing.T) {
 		runtime.Gosched()
 	}
 
-	if inv.CallCount() != 2 {
-		t.Fatalf("expected 2 calls after background refresh, got %d", inv.CallCount())
-	}
+	require.Equal(t, 2, inv.CallCount(), "expected 2 calls after background refresh, got %d", inv.CallCount())
 
 	// 5. Advance simulated clock to match when the background refresh completed
 	timeMu.Lock()
@@ -548,12 +458,8 @@ func TestProvider_StaleWhileRevalidate(t *testing.T) {
 
 	// 6. Subsequent Retrieve should return updated cache ("Val: 2")
 	res3, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("third Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res3, "Val: 2") {
-		t.Errorf("expected refreshed 'Val: 2', got %q", res3)
-	}
+	require.NoError(t, err, "third Retrieve failed")
+	assert.Contains(t, res3, "Val: 2", "expected refreshed 'Val: 2', got %q", res3)
 }
 
 func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
@@ -585,9 +491,7 @@ func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	simulatedTime := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	var timeMu sync.Mutex
@@ -599,12 +503,8 @@ func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
 
 	// Warm cache
 	res1, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("first Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res1, "Val: 1") {
-		t.Fatalf("expected 'Val: 1', got %q", res1)
-	}
+	require.NoError(t, err, "first Retrieve failed")
+	require.Contains(t, res1, "Val: 1", "expected 'Val: 1', got %q", res1)
 
 	// Advance past TTL (5s) but within hard TTL (10s) -> 6s
 	timeMu.Lock()
@@ -621,9 +521,7 @@ func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			r, rErr := p.Retrieve(context.Background())
-			if rErr != nil {
-				t.Errorf("concurrent Retrieve %d failed: %v", idx, rErr)
-			}
+			assert.NoError(t, rErr, "concurrent Retrieve %d failed", idx)
 			results[idx] = r
 		}(i)
 	}
@@ -632,15 +530,13 @@ func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
 	select {
 	case <-toolStarted:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for background refresh to start")
+		require.FailNow(t, "timed out waiting for background refresh to start")
 	}
 
 	// All concurrent callers should immediately receive the stale cache
 	wg.Wait()
 	for i, r := range results {
-		if !strings.Contains(r, "Val: 1") {
-			t.Errorf("caller %d expected stale 'Val: 1', got %q", i, r)
-		}
+		assert.Contains(t, r, "Val: 1", "caller %d expected stale 'Val: 1', got %q", i, r)
 	}
 
 	// Unblock the tool execution
@@ -653,9 +549,7 @@ func TestProvider_AtomicCAS_PreventsConcurrentRefresh(t *testing.T) {
 	}
 
 	// Only 2 total calls to the tool: 1 initial + 1 background refresh (no duplicates spawned)
-	if total := toolCalls.Load(); total != 2 {
-		t.Errorf("expected exactly 2 tool calls (1 initial + 1 bg refresh), got %d", total)
-	}
+	assert.Equal(t, int32(2), toolCalls.Load(), "expected exactly 2 tool calls (1 initial + 1 bg refresh)")
 }
 
 type preservesCacheTestCase struct {
@@ -700,9 +594,7 @@ func runPreservesCacheCase(t *testing.T, tc preservesCacheTestCase) {
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	simulatedTime := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	var timeMu sync.Mutex
@@ -714,12 +606,8 @@ func runPreservesCacheCase(t *testing.T, tc preservesCacheTestCase) {
 
 	if tc.prePrime {
 		resPrime, pErr := p.Retrieve(context.Background())
-		if pErr != nil {
-			t.Fatalf("pre-prime Retrieve failed: %v", pErr)
-		}
-		if !strings.Contains(resPrime, "Val: 1") {
-			t.Fatalf("expected initial 'Val: 1', got %q", resPrime)
-		}
+		require.NoError(t, pErr, "pre-prime Retrieve failed")
+		require.Contains(t, resPrime, "Val: 1", "expected initial 'Val: 1', got %q", resPrime)
 	}
 
 	if tc.advanceBy > 0 {
@@ -736,18 +624,14 @@ func runPreservesCacheCase(t *testing.T, tc preservesCacheTestCase) {
 	}
 
 	res, err := p.Retrieve(reqCtx)
-	if err != nil {
-		t.Fatalf("Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res, tc.wantSubstring) {
-		t.Errorf("Retrieve = %q, want substring %q", res, tc.wantSubstring)
-	}
+	require.NoError(t, err, "Retrieve failed")
+	assert.Contains(t, res, tc.wantSubstring, "Retrieve = %q, want substring %q", res, tc.wantSubstring)
 
 	if tc.wantRefreshes {
 		select {
 		case <-refreshDone:
 		case <-time.After(2 * time.Second):
-			t.Fatal("timed out waiting for background refresh to complete")
+			require.FailNow(t, "timed out waiting for background refresh to complete")
 		}
 
 		deadline := time.Now().Add(2 * time.Second)
@@ -821,9 +705,7 @@ func TestProvider_SWRBackgroundRefresh_PartialToolTimeoutUpdatesHealthyTool(t *t
 	}
 
 	p, err := NewProvider(cfg, inv)
-	if err != nil {
-		t.Fatalf("NewProvider failed: %v", err)
-	}
+	require.NoError(t, err, "NewProvider failed")
 
 	simulatedTime := time.Date(2026, 10, 1, 10, 0, 0, 0, time.UTC)
 	var timeMu sync.Mutex
@@ -835,12 +717,8 @@ func TestProvider_SWRBackgroundRefresh_PartialToolTimeoutUpdatesHealthyTool(t *t
 
 	// 1. Initial prime caches Fast: 1 Slow: initial
 	res1, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("initial Retrieve failed: %v", err)
-	}
-	if !strings.Contains(res1, "Fast: 1 Slow: initial") {
-		t.Fatalf("expected 'Fast: 1 Slow: initial', got %q", res1)
-	}
+	require.NoError(t, err, "initial Retrieve failed")
+	require.Contains(t, res1, "Fast: 1 Slow: initial", "expected 'Fast: 1 Slow: initial', got %q", res1)
 
 	// 2. Advance into SWR window (between soft 5s and hard 10s TTL)
 	timeMu.Lock()
@@ -848,17 +726,13 @@ func TestProvider_SWRBackgroundRefresh_PartialToolTimeoutUpdatesHealthyTool(t *t
 	timeMu.Unlock()
 
 	resStale, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("SWR Retrieve failed: %v", err)
-	}
-	if !strings.Contains(resStale, "Fast: 1 Slow: initial") {
-		t.Fatalf("expected stale cache on SWR hit, got %q", resStale)
-	}
+	require.NoError(t, err, "SWR Retrieve failed")
+	require.Contains(t, resStale, "Fast: 1 Slow: initial", "expected stale cache on SWR hit, got %q", resStale)
 
 	select {
 	case <-refreshDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for slow tool timeout in background refresh")
+		require.FailNow(t, "timed out waiting for slow tool timeout in background refresh")
 	}
 
 	deadline := time.Now().Add(2 * time.Second)
@@ -868,10 +742,6 @@ func TestProvider_SWRBackgroundRefresh_PartialToolTimeoutUpdatesHealthyTool(t *t
 
 	// 3. Subsequent Retrieve within the refreshed TTL must reflect the updated fast tool (Fast: 2)
 	resUpdated, err := p.Retrieve(context.Background())
-	if err != nil {
-		t.Fatalf("post-refresh Retrieve failed: %v", err)
-	}
-	if !strings.Contains(resUpdated, "Fast: 2") {
-		t.Errorf("expected background refresh to update healthy fast tool to 'Fast: 2' despite slow tool timeout, got %q", resUpdated)
-	}
+	require.NoError(t, err, "post-refresh Retrieve failed")
+	assert.Contains(t, resUpdated, "Fast: 2", "expected background refresh to update healthy fast tool to 'Fast: 2' despite slow tool timeout, got %q", resUpdated)
 }

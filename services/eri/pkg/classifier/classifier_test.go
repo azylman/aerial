@@ -16,6 +16,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/eri/pkg/config"
 	"github.com/azylman/aerial/services/eri/pkg/db"
 	"github.com/azylman/aerial/services/eri/pkg/runner"
@@ -88,16 +91,21 @@ func TestClassifier_DefaultsAndOptions(t *testing.T) {
 					return tc.titleOut, nil
 				}
 			}
-			if c == nil || c.Model != tc.wantModel || c.FailureThreshold != tc.wantThresh || c.CooldownDuration != tc.wantCooldown || c.Timeout != tc.wantTimeout || c.isSystemOne() != tc.wantSysOne {
-				t.Fatalf("defaults mismatch: %+v", c)
-			}
+			require.NotNil(t, c, "defaults mismatch: %+v", c)
+			require.Equal(t, tc.wantModel, c.Model, "defaults mismatch: %+v", c)
+			require.Equal(t, tc.wantThresh, c.FailureThreshold, "defaults mismatch: %+v", c)
+			require.Equal(t, tc.wantCooldown, c.CooldownDuration, "defaults mismatch: %+v", c)
+			require.Equal(t, tc.wantTimeout, c.Timeout, "defaults mismatch: %+v", c)
+			require.Equal(t, tc.wantSysOne, c.isSystemOne(), "defaults mismatch: %+v", c)
 			out, err := c.LLMFunc(context.Background(), "m", "p")
-			if (err != nil) != tc.wantErr || (!tc.wantErr && out != tc.wantOutput) {
-				t.Fatalf("LLMFunc got (%q, %v), wantErr %v", out, err, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "LLMFunc got (%q, %v), wantErr %v", out, err, tc.wantErr)
+			if !tc.wantErr {
+				require.Equal(t, tc.wantOutput, out, "LLMFunc output")
 			}
 			tOut, tErr := c.TitleLLMFunc(context.Background(), "m", "p")
-			if (tErr != nil) != tc.wantErr || (!tc.wantErr && tOut != tc.wantTitle) {
-				t.Fatalf("TitleLLMFunc got (%q, %v), want (%q, %v)", tOut, tErr, tc.wantTitle, tc.wantErr)
+			require.Equal(t, tc.wantErr, tErr != nil, "TitleLLMFunc got (%q, %v), want (%q, %v)", tOut, tErr, tc.wantTitle, tc.wantErr)
+			if !tc.wantErr {
+				require.Equal(t, tc.wantTitle, tOut, "TitleLLMFunc output")
 			}
 		})
 	}
@@ -125,18 +133,15 @@ func TestFormatMessage(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FormatMessage(tc.msg); got != tc.wantSub {
-				t.Fatalf("got %q, want %q", got, tc.wantSub)
-			}
+			got := FormatMessage(tc.msg)
+			require.Equal(t, tc.wantSub, got, "got %q, want %q", got, tc.wantSub)
 		})
 	}
 
-	if s := SanitizeContent("</target_message>"); strings.Contains(s, "</target_message>") {
-		t.Errorf("SanitizeContent failed: %q", s)
-	}
-	if a := SanitizeAuthor("Admin\n<script>"); strings.Contains(a, "\n") || strings.Contains(a, "<") {
-		t.Errorf("SanitizeAuthor failed: %q", a)
-	}
+	assert.NotContains(t, SanitizeContent("</target_message>"), "</target_message>", "SanitizeContent failed")
+	a := SanitizeAuthor("Admin\n<script>")
+	assert.NotContains(t, a, "\n", "SanitizeAuthor failed: %q", a)
+	assert.NotContains(t, a, "<", "SanitizeAuthor failed: %q", a)
 }
 
 func TestBuildBurstPrompt(t *testing.T) {
@@ -181,14 +186,10 @@ func TestBuildBurstPrompt(t *testing.T) {
 				prompt = BuildBurstPrompt(tc.targets, tc.ctx)
 			}
 			for _, part := range tc.wantParts {
-				if !strings.Contains(prompt, part) {
-					t.Fatalf("prompt missing %q in %s", part, prompt)
-				}
+				require.Contains(t, prompt, part, "prompt missing %q in %s", part, prompt)
 			}
 			for _, part := range tc.avoidParts {
-				if strings.Contains(prompt, part) {
-					t.Fatalf("prompt unexpectedly contains %q in %s", part, prompt)
-				}
+				require.NotContains(t, prompt, part, "prompt unexpectedly contains %q in %s", part, prompt)
 			}
 		})
 	}
@@ -220,9 +221,8 @@ func TestIsHeuristicSkip(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := IsHeuristicSkip(tc.input); got != tc.wantSkip {
-				t.Fatalf("IsHeuristicSkip(%q) = %v, want %v", tc.input, got, tc.wantSkip)
-			}
+			got := IsHeuristicSkip(tc.input)
+			require.Equal(t, tc.wantSkip, got, "IsHeuristicSkip(%q) = %v, want %v", tc.input, got, tc.wantSkip)
 		})
 	}
 }
@@ -308,16 +308,13 @@ func TestClassify_LLM(t *testing.T) {
 				res = cls.Classify(ctx, db.Message{Content: "test"}, nil)
 			}
 
-			if res.Confidence != tc.wantConf || !strings.Contains(res.Reason, tc.wantReason) {
-				t.Fatalf("got %+v, want conf %f, reason substring %q", res, tc.wantConf, tc.wantReason)
-			}
-			if capturedKey != tc.wantKey {
-				t.Errorf("caller key = %q, want %q", capturedKey, tc.wantKey)
-			}
+			require.Equal(t, tc.wantConf, res.Confidence, "got %+v, want conf %f, reason substring %q", res, tc.wantConf, tc.wantReason)
+			require.Contains(t, res.Reason, tc.wantReason, "got %+v, want conf %f, reason substring %q", res, tc.wantConf, tc.wantReason)
+			assert.Equal(t, tc.wantKey, capturedKey, "caller key = %q, want %q", capturedKey, tc.wantKey)
 			if tc.checkParse {
-				if capturedRaw != "not valid json {" || capturedErr == nil || capturedModel != DefaultAGYClassifierModel {
-					t.Fatalf("OnParseError failed: model=%q, raw=%q, err=%v", capturedModel, capturedRaw, capturedErr)
-				}
+				require.Equal(t, "not valid json {", capturedRaw, "OnParseError failed: model=%q, raw=%q, err=%v", capturedModel, capturedRaw, capturedErr)
+				require.Error(t, capturedErr, "OnParseError failed: model=%q, raw=%q, err=%v", capturedModel, capturedRaw, capturedErr)
+				require.Equal(t, DefaultAGYClassifierModel, capturedModel, "OnParseError failed: model=%q, raw=%q, err=%v", capturedModel, capturedRaw, capturedErr)
 			}
 		})
 	}
@@ -346,9 +343,8 @@ func assertClassifierState(t *testing.T, cls *Classifier, wantFailures int, want
 	t.Helper()
 	failures := getClassifierFailures(cls)
 	isOpen := isClassifierCircuitOpen(cls)
-	if failures != wantFailures || isOpen != wantOpen {
-		t.Fatalf("%s: failures=%d (want %d), open=%v (want %v)", msg, failures, wantFailures, isOpen, wantOpen)
-	}
+	require.Equal(t, wantFailures, failures, "%s: failures=%d (want %d), open=%v (want %v)", msg, failures, wantFailures, isOpen, wantOpen)
+	require.Equal(t, wantOpen, isOpen, "%s: failures=%d (want %d), open=%v (want %v)", msg, failures, wantFailures, isOpen, wantOpen)
 }
 
 func TestCircuitBreaker(t *testing.T) {
@@ -383,29 +379,23 @@ func TestCircuitBreaker(t *testing.T) {
 	target := db.Message{Content: "hello"}
 	for i := 1; i <= 2; i++ {
 		res := c.Classify(context.Background(), target, nil)
-		if res.Confidence != 0.0 {
-			t.Fatalf("call %d: expected 0.0 confidence", i)
-		}
+		require.Equal(t, 0.0, res.Confidence, "call %d: expected 0.0 confidence", i)
 		assertClassifierState(t, c, i, false, fmt.Sprintf("call %d", i))
 	}
 
 	res3 := c.Classify(context.Background(), target, nil)
-	if res3.Confidence != 0.0 {
-		t.Fatalf("call 3: expected 0.0 confidence")
-	}
+	require.Equal(t, 0.0, res3.Confidence, "call 3: expected 0.0 confidence")
 	assertClassifierState(t, c, 3, true, "call 3")
 
 	res4 := c.Classify(context.Background(), target, nil)
-	if res4.Confidence != 0.0 || res4.Reason != "circuit breaker open" || atomic.LoadInt32(&callCount) != 3 {
-		t.Fatalf("call 4: expected circuit open, got %+v, calls=%d", res4, atomic.LoadInt32(&callCount))
-	}
+	require.Equal(t, 0.0, res4.Confidence, "call 4: expected circuit open, got %+v, calls=%d", res4, atomic.LoadInt32(&callCount))
+	require.Equal(t, "circuit breaker open", res4.Reason, "call 4: expected circuit open, got %+v, calls=%d", res4, atomic.LoadInt32(&callCount))
+	require.Equal(t, int32(3), atomic.LoadInt32(&callCount), "call 4: expected circuit open, got %+v, calls=%d", res4, atomic.LoadInt32(&callCount))
 
 	advanceTime(61 * time.Second)
 	atomic.StoreInt32(&shouldFail, 0)
 	res5 := c.Classify(context.Background(), target, nil)
-	if res5.Confidence != 0.88 {
-		t.Fatalf("call 5: expected recovery, got %+v", res5)
-	}
+	require.Equal(t, 0.88, res5.Confidence, "call 5: expected recovery, got %+v", res5)
 	assertClassifierState(t, c, 0, false, "call 5 recovery")
 
 	cParse := New(nil)
@@ -470,9 +460,7 @@ func TestResolveModelAndTitleModel(t *testing.T) {
 			} else {
 				got = tc.cls.resolveModel()
 			}
-			if got != tc.wantModel {
-				t.Fatalf("got %q, want %q", got, tc.wantModel)
-			}
+			require.Equal(t, tc.wantModel, got, "got %q, want %q", got, tc.wantModel)
 		})
 	}
 }
@@ -492,9 +480,8 @@ func TestCleanThreadTitle(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := CleanThreadTitle(tc.input); got != tc.expected {
-				t.Fatalf("CleanThreadTitle(%q) = %q, want %q", tc.input, got, tc.expected)
-			}
+			got := CleanThreadTitle(tc.input)
+			require.Equal(t, tc.expected, got, "CleanThreadTitle(%q) = %q, want %q", tc.input, got, tc.expected)
 		})
 	}
 }
@@ -558,17 +545,16 @@ func TestSummarizeThreadTitle(t *testing.T) {
 				cls = &Classifier{Model: "gemini", LLMFunc: func(ctx context.Context, model, prompt string) (string, error) { return tc.llmOut, tc.llmErr }}
 			}
 			got, err := cls.SummarizeThreadTitle(tc.ctx, tc.q)
-			if (err != nil) != tc.wantErr || (!tc.wantErr && got != tc.wantTitle) {
-				t.Fatalf("SummarizeThreadTitle got (%q, %v), want (%q, %v)", got, err, tc.wantTitle, tc.wantErr)
+			require.Equal(t, tc.wantErr, err != nil, "SummarizeThreadTitle got (%q, %v), want (%q, %v)", got, err, tc.wantTitle, tc.wantErr)
+			if !tc.wantErr {
+				require.Equal(t, tc.wantTitle, got, "SummarizeThreadTitle title")
 			}
 		})
 	}
 }
 
 func TestClassifier_ProcessPools(t *testing.T) {
-	if cNil := New(nil, WithProcessPool(nil)); cNil == nil {
-		t.Fatal("expected non-nil classifier for WithProcessPool(nil)")
-	}
+	require.NotNil(t, New(nil, WithProcessPool(nil)), "expected non-nil classifier for WithProcessPool(nil)")
 
 	var calledPrimary bool
 	clsPrimary := New(nil)
@@ -577,9 +563,8 @@ func TestClassifier_ProcessPools(t *testing.T) {
 		return `{"confidence":0.7,"reason":"from primary"}`, nil
 	}
 	resPrimary := clsPrimary.Classify(context.Background(), db.Message{Content: "test message"}, nil)
-	if !calledPrimary || resPrimary.Confidence != 0.7 {
-		t.Fatalf("primaryLLMFunc failed: called=%v, conf=%f", calledPrimary, resPrimary.Confidence)
-	}
+	require.True(t, calledPrimary, "primaryLLMFunc failed: called=%v, conf=%f", calledPrimary, resPrimary.Confidence)
+	require.Equal(t, 0.7, resPrimary.Confidence, "primaryLLMFunc failed: called=%v, conf=%f", calledPrimary, resPrimary.Confidence)
 
 	mockSpawner := &classifierMockSpawner{
 		spawnFn: func(ctx context.Context, cfg runner.DaemonConfig) (io.WriteCloser, io.ReadCloser, io.ReadCloser, runner.ProcessHandle, error) {
@@ -614,22 +599,18 @@ func TestClassifier_ProcessPools(t *testing.T) {
 
 	clsPool := New(nil, WithProcessPool(pool))
 	resPool := clsPool.Classify(context.Background(), db.Message{Content: "Help needed"}, nil)
-	if resPool.Confidence != 0.85 || resPool.Reason != "needs help" {
-		t.Fatalf("unexpected pool classification: %+v", resPool)
-	}
+	require.Equal(t, 0.85, resPool.Confidence, "unexpected pool classification: %+v", resPool)
+	require.Equal(t, "needs help", resPool.Reason, "unexpected pool classification: %+v", resPool)
 	titlePool, errTitle := clsPool.SummarizeThreadTitle(context.Background(), "How do I configure nginx?")
-	if errTitle != nil || titlePool != "Summary from pool" {
-		t.Fatalf("unexpected pool thread title: %v, %q", errTitle, titlePool)
-	}
+	require.Nil(t, errTitle, "unexpected pool thread title: %v, %q", errTitle, titlePool)
+	require.Equal(t, "Summary from pool", titlePool, "unexpected pool thread title: %v, %q", errTitle, titlePool)
 
 	interPool := runner.NewInterchangeablePool(pool, runner.InterchangeablePoolConfig{WorkerCount: 1})
 	defer interPool.Close()
 
 	clsInter := New(nil, WithProcessPool(interPool))
 	resInter := clsInter.Classify(context.Background(), db.Message{Content: "Help needed"}, nil)
-	if resInter.Confidence != 0.85 {
-		t.Fatalf("unexpected interchangeable pool result: %+v", resInter)
-	}
+	require.Equal(t, 0.85, resInter.Confidence, "unexpected interchangeable pool result: %+v", resInter)
 }
 
 type buildSystemOneStateCase struct {
@@ -648,34 +629,24 @@ func assertBuildSystemOneStateCase(t *testing.T, tc buildSystemOneStateCase) {
 	t.Helper()
 	got := BuildSystemOneState(tc.targets, tc.context)
 	if tc.wantExact != "" || (len(tc.targets) == 0 && len(tc.context) == 0) {
-		if got != tc.wantExact {
-			t.Fatalf("BuildSystemOneState() = %q, want %q", got, tc.wantExact)
-		}
+		require.Equal(t, tc.wantExact, got, "BuildSystemOneState() = %q, want %q", got, tc.wantExact)
 		return
 	}
-	if tc.wantPrefix != "" && !strings.HasPrefix(got, tc.wantPrefix) {
-		t.Fatalf("BuildSystemOneState() missing prefix %q in: %q", tc.wantPrefix, got)
+	if tc.wantPrefix != "" {
+		require.True(t, strings.HasPrefix(got, tc.wantPrefix), "BuildSystemOneState() missing prefix %q in: %q", tc.wantPrefix, got)
 	}
 	for _, sub := range tc.wantContains {
-		if !strings.Contains(got, sub) {
-			t.Fatalf("BuildSystemOneState() missing substring %q in: %q", sub, got)
-		}
+		require.Contains(t, got, sub, "BuildSystemOneState() missing substring %q in: %q", sub, got)
 	}
 	for _, sub := range tc.wantExcluded {
-		if strings.Contains(got, sub) {
-			t.Fatalf("BuildSystemOneState() unexpectedly contains %q in: %q", sub, got)
-		}
+		require.NotContains(t, got, sub, "BuildSystemOneState() unexpectedly contains %q in: %q", sub, got)
 	}
 	if tc.checkRuneCap > 0 {
-		if runeCount := utf8.RuneCountInString(got); runeCount > tc.checkRuneCap {
-			t.Fatalf("BuildSystemOneState() runes = %d, exceeds cap %d", runeCount, tc.checkRuneCap)
-		}
+		require.LessOrEqual(t, utf8.RuneCountInString(got), tc.checkRuneCap, "BuildSystemOneState() runes")
 	}
 	if tc.checkLineLen > 0 && tc.wantPrefix != "" {
 		line := strings.TrimPrefix(got, tc.wantPrefix)
-		if runeCount := utf8.RuneCountInString(line); runeCount != tc.checkLineLen {
-			t.Fatalf("message line runes = %d, want %d: %q", runeCount, tc.checkLineLen, line)
-		}
+		require.Equal(t, tc.checkLineLen, utf8.RuneCountInString(line), "message line runes")
 	}
 }
 
@@ -777,11 +748,11 @@ type classifySystemOneCase struct {
 func assertSystemOneQuestionStructure(t *testing.T, lastReq systemOneRequest) {
 	t.Helper()
 	q, ok := lastReq.Questions["should_wake"]
-	if !ok || q.Type != "noul" || q.Instructions != DefaultSystemOneWakePrompt ||
-		q.Criteria["true"] != DefaultSystemOneTrueCriteria ||
-		q.Criteria["false"] != DefaultSystemOneFalseCriteria {
-		t.Fatalf("unexpected request structure: %+v", lastReq)
-	}
+	require.True(t, ok, "unexpected request structure: %+v", lastReq)
+	require.Equal(t, "noul", q.Type, "unexpected request structure: %+v", lastReq)
+	require.Equal(t, DefaultSystemOneWakePrompt, q.Instructions, "unexpected request structure: %+v", lastReq)
+	require.Equal(t, DefaultSystemOneTrueCriteria, q.Criteria["true"], "unexpected request structure: %+v", lastReq)
+	require.Equal(t, DefaultSystemOneFalseCriteria, q.Criteria["false"], "unexpected request structure: %+v", lastReq)
 }
 
 func invokeClassifyVariant(ctx context.Context, cls *Classifier, tc classifySystemOneCase) ClassificationResult {
@@ -846,9 +817,11 @@ func runClassifySystemOneCase(t *testing.T, tc classifySystemOneCase) {
 
 	res := invokeClassifyVariant(ctx, cls, tc)
 
-	if res.Confidence != tc.wantConf || (tc.wantReasonSub != "" && !strings.Contains(res.Reason, tc.wantReasonSub)) || alerted != tc.wantAlert {
-		t.Fatalf("got res=%+v, alerted=%v; want conf=%f, reasonSub=%q, alert=%v", res, alerted, tc.wantConf, tc.wantReasonSub, tc.wantAlert)
+	require.Equal(t, tc.wantConf, res.Confidence, "got res=%+v", res)
+	if tc.wantReasonSub != "" {
+		require.Contains(t, res.Reason, tc.wantReasonSub, "got res=%+v", res)
 	}
+	require.Equal(t, tc.wantAlert, alerted, "alerted; got res=%+v", res)
 	if !tc.emptyURL && !tc.cancelSleep && tc.statusCode == 200 && tc.wantConf > 0 {
 		assertSystemOneQuestionStructure(t, lastReq)
 	}
@@ -891,9 +864,8 @@ func TestTitleCallerKey(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TitleCallerKey(tc.messageID); got != tc.want {
-				t.Errorf("TitleCallerKey(%q) = %q, want %q", tc.messageID, got, tc.want)
-			}
+			got := TitleCallerKey(tc.messageID)
+			assert.Equal(t, tc.want, got, "TitleCallerKey(%q) = %q, want %q", tc.messageID, got, tc.want)
 		})
 	}
 }

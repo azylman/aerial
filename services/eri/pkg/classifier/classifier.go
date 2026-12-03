@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -16,6 +15,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -132,7 +133,7 @@ func New(cfg *config.Config, opts ...Option) *Classifier {
 		if c.primaryLLMFunc != nil {
 			return c.primaryLLMFunc(ctx, model, prompt)
 		}
-		return "", errors.New("no LLM function configured")
+		return "", oops.In(errDomain).New("no LLM function configured")
 	}
 	c.TitleLLMFunc = func(ctx context.Context, model, prompt string) (string, error) {
 		cur := c.cfg.Current()
@@ -142,7 +143,7 @@ func New(cfg *config.Config, opts ...Option) *Classifier {
 		if c.LLMFunc != nil && (cur == nil || !strings.EqualFold(cur.ClassifierProtocol, "systemone")) {
 			return c.LLMFunc(ctx, model, prompt)
 		}
-		return "", errors.New("no LLM function configured")
+		return "", oops.In(errDomain).New("no LLM function configured")
 	}
 	for _, opt := range opts {
 		opt(c)
@@ -350,7 +351,7 @@ func BuildBurstPrompt(targetBurst []db.Message, recentContext []db.Message) stri
 func parseClassificationResponse(raw string) (ClassificationResult, error) {
 	var result ClassificationResult
 	if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &result); err != nil {
-		return ClassificationResult{}, fmt.Errorf("failed to parse JSON: %w", err)
+		return ClassificationResult{}, oops.In(errDomain).Wrapf(err, "failed to parse JSON")
 	}
 
 	if result.Confidence < 0.0 {
@@ -666,7 +667,7 @@ func (*Classifier) executeSystemOneAttempt(ctx context.Context, httpClient *http
 	start := time.Now()
 	req, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, bytes.NewReader(reqBytes))
 	if reqErr != nil {
-		return systemOneResponse{}, 0, false, fmt.Errorf("failed to create http request: %w", reqErr)
+		return systemOneResponse{}, 0, false, oops.In(errDomain).Wrapf(reqErr, "failed to create http request")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
@@ -674,13 +675,13 @@ func (*Classifier) executeSystemOneAttempt(ctx context.Context, httpClient *http
 	httpResp, doErr := httpClient.Do(req)
 	duration := time.Since(start)
 	if doErr != nil {
-		return systemOneResponse{}, duration, true, fmt.Errorf("systemone request failed: %w", doErr)
+		return systemOneResponse{}, duration, true, oops.In(errDomain).Wrapf(doErr, "systemone request failed")
 	}
 
 	bodyBytes, readErr := io.ReadAll(io.LimitReader(httpResp.Body, 1<<20))
 	_ = httpResp.Body.Close()
 	if readErr != nil {
-		return systemOneResponse{}, duration, true, fmt.Errorf("failed to read systemone response body: %w", readErr)
+		return systemOneResponse{}, duration, true, oops.In(errDomain).Wrapf(readErr, "failed to read systemone response body")
 	}
 
 	if httpResp.StatusCode != http.StatusOK {
@@ -688,16 +689,16 @@ func (*Classifier) executeSystemOneAttempt(ctx context.Context, httpClient *http
 		if len(errMsg) > 200 {
 			errMsg = errMsg[:200] + "..."
 		}
-		return systemOneResponse{}, duration, true, fmt.Errorf("systemone HTTP %d: %s", httpResp.StatusCode, errMsg)
+		return systemOneResponse{}, duration, true, oops.In(errDomain).Errorf("systemone HTTP %d: %s", httpResp.StatusCode, errMsg)
 	}
 
 	var parsedResp systemOneResponse
 	if unmarshalErr := json.Unmarshal(bodyBytes, &parsedResp); unmarshalErr != nil {
-		return systemOneResponse{}, duration, true, fmt.Errorf("failed to parse systemone json: %w", unmarshalErr)
+		return systemOneResponse{}, duration, true, oops.In(errDomain).Wrapf(unmarshalErr, "failed to parse systemone json")
 	}
 
 	if parsedResp.Error != "" {
-		return systemOneResponse{}, duration, true, fmt.Errorf("systemone returned error: %s", parsedResp.Error)
+		return systemOneResponse{}, duration, true, oops.In(errDomain).Errorf("systemone returned error: %s", parsedResp.Error)
 	}
 
 	return parsedResp, duration, false, nil
@@ -722,7 +723,7 @@ func (c *Classifier) evaluateSystemOneResponse(endpointURL, modelName string, du
 	if !ok {
 		c.recordFailure()
 		metrics.RecordClassifierRun("parse_error", modelName, duration, -1, "missing_answer")
-		err := errors.New("systemone response missing 'should_wake' answer")
+		err := oops.In(errDomain).New("systemone response missing 'should_wake' answer")
 		if c.OnSystemAlert != nil {
 			c.OnSystemAlert(endpointURL, err)
 		}
@@ -822,7 +823,7 @@ func (c *Classifier) classifySystemOne(ctx context.Context, targetBurst []db.Mes
 		if attempt > 0 {
 			delay := delayFn(attempt - 1)
 			if sleepErr := sleepFn(ctx, delay); sleepErr != nil {
-				lastErr = fmt.Errorf("context cancelled during retry backoff: %w", sleepErr)
+				lastErr = oops.In(errDomain).Wrapf(sleepErr, "context cancelled during retry backoff")
 				break
 			}
 		}
@@ -921,7 +922,7 @@ func CleanThreadTitle(raw string) string {
 // SummarizeThreadTitle uses the configured model to generate a concise thread title summary (≤6 words).
 func (c *Classifier) SummarizeThreadTitle(ctx context.Context, question string) (string, error) {
 	if c == nil {
-		return "", errors.New("classifier or LLMFunc not initialized")
+		return "", oops.In(errDomain).New("classifier or LLMFunc not initialized")
 	}
 
 	llmFn := c.TitleLLMFunc
@@ -929,12 +930,12 @@ func (c *Classifier) SummarizeThreadTitle(ctx context.Context, question string) 
 		llmFn = c.LLMFunc
 	}
 	if llmFn == nil {
-		return "", errors.New("classifier or LLMFunc not initialized")
+		return "", oops.In(errDomain).New("classifier or LLMFunc not initialized")
 	}
 
 	sanitizedQuestion := SanitizeContent(question)
 	if strings.TrimSpace(sanitizedQuestion) == "" {
-		return "", errors.New("empty starting question")
+		return "", oops.In(errDomain).New("empty starting question")
 	}
 
 	prompt := fmt.Sprintf(
@@ -963,13 +964,13 @@ func (c *Classifier) SummarizeThreadTitle(ctx context.Context, question string) 
 	duration := time.Since(start)
 	if err != nil {
 		metrics.RecordThreadTitleDuration("error", model, duration)
-		return "", fmt.Errorf("LLM thread title call failed: %w", err)
+		return "", oops.In(errDomain).Wrapf(err, "LLM thread title call failed")
 	}
 
 	cleaned := CleanThreadTitle(resp)
 	if cleaned == "" {
 		metrics.RecordThreadTitleDuration("empty", model, duration)
-		return "", errors.New("LLM returned empty thread title after cleaning")
+		return "", oops.In(errDomain).New("LLM returned empty thread title after cleaning")
 	}
 	metrics.RecordThreadTitleDuration("success", model, duration)
 	return cleaned, nil

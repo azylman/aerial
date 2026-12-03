@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestDefaultGeminiHomeDirWithLookup(t *testing.T) {
@@ -33,9 +35,7 @@ func TestDefaultGeminiHomeDirWithLookup(t *testing.T) {
 			if tc.noLookup {
 				lookup = nil
 			}
-			if got := defaultGeminiHomeDirWithLookup(tc.home, tc.isTesting, lookup); got != tc.want {
-				t.Errorf("defaultGeminiHomeDirWithLookup() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, defaultGeminiHomeDirWithLookup(tc.home, tc.isTesting, lookup), "defaultGeminiHomeDirWithLookup()")
 		})
 	}
 }
@@ -54,9 +54,7 @@ func TestDefaultDataDir(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := defaultDataDir(tc.isTesting); got != tc.want {
-				t.Errorf("defaultDataDir() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, defaultDataDir(tc.isTesting), "defaultDataDir()")
 		})
 	}
 }
@@ -75,12 +73,8 @@ func TestDefaultDirsFromEnvironment(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("HOME", tc.home)
-			if got := DefaultGeminiHomeDir(); got != tc.wantHome {
-				t.Errorf("DefaultGeminiHomeDir() = %q, want %q", got, tc.wantHome)
-			}
-			if got := DefaultDataDir(); got != tc.wantData {
-				t.Errorf("DefaultDataDir() = %q, want %q", got, tc.wantData)
-			}
+			assert.Equal(t, tc.wantHome, DefaultGeminiHomeDir(), "DefaultGeminiHomeDir()")
+			assert.Equal(t, tc.wantData, DefaultDataDir(), "DefaultDataDir()")
 		})
 	}
 }

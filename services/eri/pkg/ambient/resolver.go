@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/samber/oops"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -200,7 +201,7 @@ func (r *Resolver) createProvider(ctx context.Context, ambCfg *config.AmbientCon
 			if closeErr := disp.Close(); closeErr != nil {
 				log.Printf("[Ambient] Warning: failed to close MCP dispatcher: %v", closeErr)
 			}
-			return nil, fmt.Errorf("failed to create ambient provider: %w", pErr)
+			return nil, oops.In(errDomain).Wrapf(pErr, "failed to create ambient provider")
 		}
 		primeProvider(primeBase, ambCfg, disp, p, allowedTools)
 		r.dispatchers.Store(key, disp)
@@ -217,7 +218,7 @@ func (r *Resolver) createProvider(ctx context.Context, ambCfg *config.AmbientCon
 		}
 		prov, ok := res.Val.(*Provider)
 		if !ok || prov == nil {
-			return nil, fmt.Errorf("unexpected provider type from singleflight: %T", res.Val)
+			return nil, oops.In(errDomain).Errorf("unexpected provider type from singleflight: %T", res.Val)
 		}
 		return prov, nil
 	}

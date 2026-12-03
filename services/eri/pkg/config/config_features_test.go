@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
@@ -17,12 +19,8 @@ import (
 func TestLoadInstructions_ChannelAndScope(t *testing.T) {
 	tmpDir := t.TempDir()
 	chanDir, scopeDir := filepath.Join(tmpDir, "channels"), filepath.Join(tmpDir, "scopes")
-	if err := os.MkdirAll(chanDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(chanDir): %v", err)
-	}
-	if err := os.MkdirAll(scopeDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll(scopeDir): %v", err)
-	}
+	require.NoError(t, os.MkdirAll(chanDir, 0o755), "MkdirAll(chanDir)")
+	require.NoError(t, os.MkdirAll(scopeDir, 0o755), "MkdirAll(scopeDir)")
 
 	oldChanDirs, oldScopeDirs := ChannelInstructionsDirs, ScopeInstructionsDirs
 	ChannelInstructionsDirs, ScopeInstructionsDirs = []string{chanDir}, []string{scopeDir}
@@ -60,27 +58,27 @@ func TestLoadInstructions_ChannelAndScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.fileRel != "" && tc.content != "" {
 				filePath := filepath.Join(tc.dir, tc.fileRel)
-				if err := os.WriteFile(filePath, []byte(tc.content), 0o644); err != nil {
-					t.Fatalf("failed to write test file %s: %v", filePath, err)
-				}
+				require.NoError(t, os.WriteFile(filePath, []byte(tc.content), 0o644), "failed to write test file %s", filePath)
 			}
 			got := LoadScopeInstructions(tc.target)
-			if (tc.wantSubstr == "" && got != "") || (tc.wantSubstr != "" && !strings.Contains(got, tc.wantSubstr)) || (tc.wantAbsent != "" && strings.Contains(got, tc.wantAbsent)) {
-				t.Fatalf("unexpected got %q", got)
+			if tc.wantSubstr == "" {
+				require.Empty(t, got, "unexpected got %q", got)
+			} else {
+				require.Contains(t, got, tc.wantSubstr, "unexpected got %q", got)
+			}
+			if tc.wantAbsent != "" {
+				require.NotContains(t, got, tc.wantAbsent, "unexpected got %q", got)
 			}
 		})
 	}
 
-	if err := os.Mkdir(filepath.Join(scopeDir, "dir-target.md"), 0o755); err != nil {
-		t.Fatalf("Mkdir: %v", err)
-	}
-	if got := LoadScopeInstructions("dir-target"); got != "" {
-		t.Fatalf("expected non-regular directory to be skipped, got %q", got)
-	}
+	require.NoError(t, os.Mkdir(filepath.Join(scopeDir, "dir-target.md"), 0o755), "Mkdir")
+	require.Equal(t, "", LoadScopeInstructions("dir-target"), "expected non-regular directory to be skipped")
 
-	if NormalizeChannelName("#Dev") != "dev" || NormalizeScopeName("#Node-1") != "node-1" || NormalizeChannelName("..") != "" || NormalizeChannelName(".") != "" {
-		t.Fatal("normalizer assertions failed")
-	}
+	require.Equal(t, "dev", NormalizeChannelName("#Dev"), "normalizer assertions failed")
+	require.Equal(t, "node-1", NormalizeScopeName("#Node-1"), "normalizer assertions failed")
+	require.Equal(t, "", NormalizeChannelName(".."), "normalizer assertions failed")
+	require.Equal(t, "", NormalizeChannelName("."), "normalizer assertions failed")
 }
 
 // channelHooksSummary renders the resolved hooks through the accessor methods, so nil endpoints, timeout
@@ -147,28 +145,20 @@ func TestChannelHooks_Validation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfigFromLookup(mapLookup(nil), writeTempYAML(t, tc.yaml))
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("got err=%v, want %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr, "got err=%v, want %q", err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err, "unexpected error")
 			channels := cfg.Current().Channels
 			res := ResolveChannelPolicy(channels, "", tc.channel)
-			if got := channelHooksSummary(res); got != tc.want {
-				t.Fatalf("resolved hooks = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, channelHooksSummary(res), "resolved hooks")
 			// The resolved policy is a deep copy: mutating it must not leak back into the source channels.
 			for _, ep := range []*WebhookEndpoint{res.Hooks.OnWake, res.Hooks.PreTurn, res.Hooks.PostTurn} {
 				if ep != nil {
 					ep.URL = "http://mutated"
 				}
 			}
-			if got := channelHooksSummary(ResolveChannelPolicy(channels, "", tc.channel)); got != tc.want {
-				t.Errorf("after mutating the resolved copy, hooks = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, channelHooksSummary(ResolveChannelPolicy(channels, "", tc.channel)), "after mutating the resolved copy")
 		})
 	}
 }
@@ -190,21 +180,15 @@ func loadDaemonClassifierData(t *testing.T, tc daemonClassifierCase, lookup func
 	t.Helper()
 	if tc.yaml == "" {
 		data := DefaultConfigData()
-		if err := applyEnvironmentOverrides(data, lookup); err != nil {
-			t.Fatalf("applyEnvironmentOverrides() unexpected error: %v", err)
-		}
+		require.NoError(t, applyEnvironmentOverrides(data, lookup), "applyEnvironmentOverrides() unexpected error")
 		return data
 	}
 	cfg, err := LoadConfigFromLookup(lookup, writeTempYAML(t, tc.yaml))
 	if tc.wantErr {
-		if err == nil {
-			t.Fatalf("expected error, got nil")
-		}
+		require.Error(t, err, "expected error, got nil")
 		return nil
 	}
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
+	require.NoError(t, err, "unexpected error")
 	return cfg.Current()
 }
 
@@ -220,13 +204,23 @@ func assertDaemonClassifierCase(t *testing.T, tc daemonClassifierCase) {
 	if data == nil {
 		return
 	}
-	if (tc.wantProtocol != "" && data.ClassifierProtocol != tc.wantProtocol) ||
-		(tc.wantClassURL != "" && data.ClassifierURL != tc.wantClassURL) ||
-		(tc.wantTitleURL != "" && data.ThreadTitleURL != tc.wantTitleURL) ||
-		(tc.wantModel != "" && data.Model != tc.wantModel) ||
-		(tc.wantChannel != "" && data.SystemChannel != tc.wantChannel) ||
-		(tc.wantIdle != 0 && data.DaemonIdleTimeout != tc.wantIdle) {
-		t.Fatalf("field expectation failed for %s: %+v", tc.name, data)
+	if tc.wantProtocol != "" {
+		require.Equal(t, tc.wantProtocol, data.ClassifierProtocol, "field expectation failed for %s: %+v", tc.name, data)
+	}
+	if tc.wantClassURL != "" {
+		require.Equal(t, tc.wantClassURL, data.ClassifierURL, "field expectation failed for %s: %+v", tc.name, data)
+	}
+	if tc.wantTitleURL != "" {
+		require.Equal(t, tc.wantTitleURL, data.ThreadTitleURL, "field expectation failed for %s: %+v", tc.name, data)
+	}
+	if tc.wantModel != "" {
+		require.Equal(t, tc.wantModel, data.Model, "field expectation failed for %s: %+v", tc.name, data)
+	}
+	if tc.wantChannel != "" {
+		require.Equal(t, tc.wantChannel, data.SystemChannel, "field expectation failed for %s: %+v", tc.name, data)
+	}
+	if tc.wantIdle != 0 {
+		require.Equal(t, tc.wantIdle, data.DaemonIdleTimeout, "field expectation failed for %s: %+v", tc.name, data)
 	}
 }
 
@@ -275,18 +269,15 @@ func TestTargetMcpConfig(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfigFromLookup(func(string) string { return "" }, writeTempYAML(t, tc.yaml))
 			if tc.wantErrSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
-					t.Fatalf("got err=%v, want %q", err, tc.wantErrSubstr)
-				}
+				require.ErrorContains(t, err, tc.wantErrSubstr, "got err=%v, want %q", err, tc.wantErrSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err, "unexpected error")
 			cur := cfg.Current()
-			if len(cur.McpServers.Common) != tc.wantCommon || len(cur.McpServers.Discord) != tc.wantDiscord || len(cur.McpServers.Voice) != tc.wantVoice || len(cur.McpServers.Ephemeral) != tc.wantEphemeral {
-				t.Fatalf("mcp count mismatch: %+v", cur.McpServers)
-			}
+			require.Len(t, cur.McpServers.Common, tc.wantCommon, "mcp count mismatch: %+v", cur.McpServers)
+			require.Len(t, cur.McpServers.Discord, tc.wantDiscord, "mcp count mismatch: %+v", cur.McpServers)
+			require.Len(t, cur.McpServers.Voice, tc.wantVoice, "mcp count mismatch: %+v", cur.McpServers)
+			require.Len(t, cur.McpServers.Ephemeral, tc.wantEphemeral, "mcp count mismatch: %+v", cur.McpServers)
 		})
 	}
 
@@ -301,9 +292,11 @@ func TestTargetMcpConfig(t *testing.T) {
 	orig.McpServers.Voice["new"], orig.McpServers.Ephemeral["new"] = []byte(`{}`), []byte(`{}`)
 	orig.McpServers.Common["srv1"][0] = 'X'
 
-	if _, ok := cloned.McpServers.Common["new"]; ok || cloned.McpServers.Common["srv1"][0] == 'X' || len(cloned.McpServers.Discord) != 1 || cloneConfigData(&ConfigData{}).McpServers.Ephemeral != nil {
-		t.Fatal("target mcp clone isolation failed")
-	}
+	_, ok := cloned.McpServers.Common["new"]
+	require.False(t, ok, "target mcp clone isolation failed")
+	require.NotEqual(t, 'X', cloned.McpServers.Common["srv1"][0], "target mcp clone isolation failed")
+	require.Len(t, cloned.McpServers.Discord, 1, "target mcp clone isolation failed")
+	require.Nil(t, cloneConfigData(&ConfigData{}).McpServers.Ephemeral, "target mcp clone isolation failed")
 }
 
 func runVoiceEngineTests(t *testing.T) {
@@ -330,12 +323,10 @@ func runVoiceEngineTests(t *testing.T) {
 	for _, tc := range engineTests {
 		t.Run("engine_"+tc.in, func(t *testing.T) {
 			cfg := NewTestConfig(func(c *ConfigData) { c.Voice.Engine = tc.in })
-			if got := cfg.VoiceEngine(); got != tc.want {
-				t.Fatalf("VoiceEngine(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-			if got := cfg.Current().VoiceEngine(); got != tc.want {
-				t.Fatalf("Current().VoiceEngine(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			got := cfg.VoiceEngine()
+			require.Equal(t, tc.want, got, "VoiceEngine(%q) = %q, want %q", tc.in, got, tc.want)
+			got = cfg.Current().VoiceEngine()
+			require.Equal(t, tc.want, got, "Current().VoiceEngine(%q) = %q, want %q", tc.in, got, tc.want)
 		})
 	}
 
@@ -359,12 +350,10 @@ func runVoiceEngineTests(t *testing.T) {
 				c.Engine = tc.globalEngine
 				c.Voice.Engine = tc.voiceEngine
 			})
-			if got := cfg.VoiceEngine(); got != tc.want {
-				t.Fatalf("VoiceEngine(global=%q, voice=%q) = %q, want %q", tc.globalEngine, tc.voiceEngine, got, tc.want)
-			}
-			if got := cfg.Current().VoiceEngine(); got != tc.want {
-				t.Fatalf("Current().VoiceEngine(global=%q, voice=%q) = %q, want %q", tc.globalEngine, tc.voiceEngine, got, tc.want)
-			}
+			got := cfg.VoiceEngine()
+			require.Equal(t, tc.want, got, "VoiceEngine(global=%q, voice=%q) = %q, want %q", tc.globalEngine, tc.voiceEngine, got, tc.want)
+			got = cfg.Current().VoiceEngine()
+			require.Equal(t, tc.want, got, "Current().VoiceEngine(global=%q, voice=%q) = %q, want %q", tc.globalEngine, tc.voiceEngine, got, tc.want)
 		})
 	}
 
@@ -388,17 +377,14 @@ func runVoiceEngineTests(t *testing.T) {
 	for _, tc := range processEngineTests {
 		t.Run("process_engine_"+tc.in, func(t *testing.T) {
 			cfg := NewTestConfig(func(c *ConfigData) { c.Engine = tc.in })
-			if got := cfg.Engine(); got != tc.want {
-				t.Fatalf("Engine(%q) = %q, want %q", tc.in, got, tc.want)
-			}
-			if got := cfg.Current().GetEngine(); got != tc.want {
-				t.Fatalf("Current().GetEngine(%q) = %q, want %q", tc.in, got, tc.want)
-			}
+			got := cfg.Engine()
+			require.Equal(t, tc.want, got, "Engine(%q) = %q, want %q", tc.in, got, tc.want)
+			got = cfg.Current().GetEngine()
+			require.Equal(t, tc.want, got, "Current().GetEngine(%q) = %q, want %q", tc.in, got, tc.want)
 		})
 	}
-	if (*Config)(nil).Engine() != "agy" || (*ConfigData)(nil).GetEngine() != "agy" {
-		t.Fatal("nil Config/ConfigData Engine accessor failed")
-	}
+	require.Equal(t, "agy", (*Config)(nil).Engine(), "nil Config/ConfigData Engine accessor failed")
+	require.Equal(t, "agy", (*ConfigData)(nil).GetEngine(), "nil Config/ConfigData Engine accessor failed")
 }
 
 func runVoiceFeatureTests(t *testing.T) {
@@ -419,17 +405,15 @@ func runVoiceFeatureTests(t *testing.T) {
 	for _, tc := range featureTests {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfigFromLookup(func(string) string { return "" }, writeTempYAML(t, tc.yaml))
-			if err != nil {
-				t.Fatalf("LoadConfigFromLookup failed: %v", err)
+			require.NoError(t, err, "LoadConfigFromLookup failed")
+			if tc.wantModel != "" {
+				require.Equal(t, tc.wantModel, strings.TrimSpace(cfg.Current().Voice.Model), "Voice.Model mismatch: got %q want %q", cfg.Current().Voice.Model, tc.wantModel)
 			}
-			if tc.wantModel != "" && strings.TrimSpace(cfg.Current().Voice.Model) != tc.wantModel {
-				t.Fatalf("Voice.Model mismatch: got %q want %q", cfg.Current().Voice.Model, tc.wantModel)
+			if tc.wantTargets != nil {
+				require.True(t, slicesEqual(cfg.VoicePrewarmedTargets(), tc.wantTargets), "VoicePrewarmedTargets mismatch: got %v want %v", cfg.VoicePrewarmedTargets(), tc.wantTargets)
 			}
-			if tc.wantTargets != nil && !slicesEqual(cfg.VoicePrewarmedTargets(), tc.wantTargets) {
-				t.Fatalf("VoicePrewarmedTargets mismatch: got %v want %v", cfg.VoicePrewarmedTargets(), tc.wantTargets)
-			}
-			if tc.wantTools != nil && !slicesEqual(cfg.Current().VoiceAllowedTools(), tc.wantTools) {
-				t.Fatalf("VoiceAllowedTools mismatch: got %v want %v", cfg.Current().VoiceAllowedTools(), tc.wantTools)
+			if tc.wantTools != nil {
+				require.True(t, slicesEqual(cfg.Current().VoiceAllowedTools(), tc.wantTools), "VoiceAllowedTools mismatch: got %v want %v", cfg.Current().VoiceAllowedTools(), tc.wantTools)
 			}
 		})
 	}
@@ -437,9 +421,10 @@ func runVoiceFeatureTests(t *testing.T) {
 
 func runVoiceCloneTests(t *testing.T) {
 	t.Helper()
-	if (*Config)(nil).VoiceEngine() != "agy" || len((*Config)(nil).VoicePrewarmedTargets()) != 0 || (*ConfigData)(nil).VoiceEngine() != "agy" || len((*ConfigData)(nil).VoiceAllowedTools()) != 0 {
-		t.Fatal("nil voice accessors failed")
-	}
+	require.Equal(t, "agy", (*Config)(nil).VoiceEngine(), "nil voice accessors failed")
+	require.Empty(t, (*Config)(nil).VoicePrewarmedTargets(), "nil voice accessors failed")
+	require.Equal(t, "agy", (*ConfigData)(nil).VoiceEngine(), "nil voice accessors failed")
+	require.Empty(t, (*ConfigData)(nil).VoiceAllowedTools(), "nil voice accessors failed")
 
 	orig := &ConfigData{Voice: VoiceConfig{Engine: "gemini_api", Model: "gemini-2.5-flash", PrewarmedTargets: []string{"kiosk", "dock"}, AllowedTools: []string{"tool1", "tool2"}}}
 	cloned := cloneConfigData(orig)
@@ -448,16 +433,18 @@ func runVoiceCloneTests(t *testing.T) {
 	cloned.Voice.AllowedTools = append(cloned.Voice.AllowedTools, "extra_tool")
 	cloned.Voice.Engine, cloned.Voice.Model = "agy", "gemini-2.5-pro"
 
-	if orig.Voice.PrewarmedTargets[0] != "kiosk" || len(orig.Voice.PrewarmedTargets) != 2 || orig.Voice.AllowedTools[0] != "tool1" || len(orig.Voice.AllowedTools) != 2 || orig.Voice.Engine != "gemini_api" || orig.Voice.Model != "gemini-2.5-flash" {
-		t.Fatalf("Voice clone independence violated: %+v", orig.Voice)
-	}
+	require.Equal(t, "kiosk", orig.Voice.PrewarmedTargets[0], "Voice clone independence violated: %+v", orig.Voice)
+	require.Len(t, orig.Voice.PrewarmedTargets, 2, "Voice clone independence violated: %+v", orig.Voice)
+	require.Equal(t, "tool1", orig.Voice.AllowedTools[0], "Voice clone independence violated: %+v", orig.Voice)
+	require.Len(t, orig.Voice.AllowedTools, 2, "Voice clone independence violated: %+v", orig.Voice)
+	require.Equal(t, "gemini_api", orig.Voice.Engine, "Voice clone independence violated: %+v", orig.Voice)
+	require.Equal(t, "gemini-2.5-flash", orig.Voice.Model, "Voice clone independence violated: %+v", orig.Voice)
 
 	cfg := NewFromData(orig)
 	targets, tools := cfg.VoicePrewarmedTargets(), cfg.Current().VoiceAllowedTools()
 	targets[0], tools[0] = "mutated", "mutated"
-	if cfg.VoicePrewarmedTargets()[0] != "kiosk" || cfg.Current().VoiceAllowedTools()[0] != "tool1" {
-		t.Fatal("Voice defensive copies failed")
-	}
+	require.Equal(t, "kiosk", cfg.VoicePrewarmedTargets()[0], "Voice defensive copies failed")
+	require.Equal(t, "tool1", cfg.Current().VoiceAllowedTools()[0], "Voice defensive copies failed")
 }
 
 func TestVoiceConfigAndEngine(t *testing.T) {
@@ -483,16 +470,18 @@ func TestChannelPolicy_Modes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := tc.input
-			if p.Mode != tc.wantMode || p.GetWakeMode() != tc.wantWake || p.GetEffort() != tc.wantEffort || p.GetAmbientWakeThreshold() != tc.wantThreshold || (tc.wantMode == "thread") != p.IsThread() || (tc.wantMode == "ignore") != p.IsIgnored() {
-				t.Fatalf("mode/wake/effort/thresh mismatch: %+v", p)
-			}
+			require.Equal(t, tc.wantMode, p.Mode, "mode/wake/effort/thresh mismatch: %+v", p)
+			require.Equal(t, tc.wantWake, p.GetWakeMode(), "mode/wake/effort/thresh mismatch: %+v", p)
+			require.Equal(t, tc.wantEffort, p.GetEffort(), "mode/wake/effort/thresh mismatch: %+v", p)
+			require.Equal(t, tc.wantThreshold, p.GetAmbientWakeThreshold(), "mode/wake/effort/thresh mismatch: %+v", p)
+			require.Equal(t, (tc.wantMode == "thread"), p.IsThread(), "mode/wake/effort/thresh mismatch: %+v", p)
+			require.Equal(t, (tc.wantMode == "ignore"), p.IsIgnored(), "mode/wake/effort/thresh mismatch: %+v", p)
 		})
 	}
 	ignore := true
 	p1 := ChannelPolicy{IgnoreBots: &ignore}
-	if !p1.IsBotIgnored() || (ChannelPolicy{}).IsBotIgnored() {
-		t.Fatal("IsBotIgnored failed")
-	}
+	require.True(t, p1.IsBotIgnored(), "IsBotIgnored failed")
+	require.False(t, (ChannelPolicy{}).IsBotIgnored(), "IsBotIgnored failed")
 }
 
 func runAmbientContextCloneAndPolicyTests(t *testing.T, src *AmbientContextConfig) {
@@ -501,55 +490,47 @@ func runAmbientContextCloneAndPolicyTests(t *testing.T, src *AmbientContextConfi
 	cloned.CacheTTL, cloned.Tools[0].Name = "99s", "mutated"
 	cloned.Tools[0].Arguments["entity_id"] = "light.bedroom"
 	nested, ok := cloned.Tools[0].Arguments["nested"].(map[string]any)
-	if !ok {
-		t.Fatalf("cloned nested argument is %T, want map[string]any", cloned.Tools[0].Arguments["nested"])
-	}
+	require.True(t, ok, "cloned nested argument is %T, want map[string]any", cloned.Tools[0].Arguments["nested"])
 	nested["key"] = "mutated_val"
 	tags, ok := cloned.Tools[0].Arguments["tags"].([]any)
-	if !ok {
-		t.Fatalf("cloned tags argument is %T, want []any", cloned.Tools[0].Arguments["tags"])
-	}
+	require.True(t, ok, "cloned tags argument is %T, want []any", cloned.Tools[0].Arguments["tags"])
 	tags[0] = "mutated_tag"
 	cloned.Tools[0].Arguments["val"] = 99
 
-	if src.CacheTTL != "20s" || src.Tools[0].Name != "ha" || src.Tools[0].Arguments["entity_id"] != "light.kitchen" || src.Tools[0].Arguments["val"] == 99 || cloneAmbientContextConfig(nil) != nil || cloneInterfaceMap(nil) != nil {
-		t.Fatal("src ambient context mutated by clone or nil check failed")
-	}
+	require.Equal(t, "20s", src.CacheTTL, "src ambient context mutated by clone or nil check failed")
+	require.Equal(t, "ha", src.Tools[0].Name, "src ambient context mutated by clone or nil check failed")
+	require.Equal(t, "light.kitchen", src.Tools[0].Arguments["entity_id"], "src ambient context mutated by clone or nil check failed")
+	require.NotEqual(t, 99, src.Tools[0].Arguments["val"], "src ambient context mutated by clone or nil check failed")
+	require.Nil(t, cloneAmbientContextConfig(nil), "src ambient context mutated by clone or nil check failed")
+	require.Nil(t, cloneInterfaceMap(nil), "src ambient context mutated by clone or nil check failed")
 
 	cp := ChannelPolicy{Mode: "thread", AmbientContext: src}
 	clonedCP := cloneChannelPolicy(cp)
 	clonedCP.AmbientContext.CacheTTL = "88s"
-	if src.CacheTTL != "20s" {
-		t.Fatal("src.CacheTTL mutated via cloneChannelPolicy")
-	}
+	require.Equal(t, "20s", src.CacheTTL, "src.CacheTTL mutated via cloneChannelPolicy")
 	resolved := ResolveChannelPolicy(map[string]ChannelPolicy{"default": cp}, "custom", "custom")
-	if resolved.AmbientContext == nil || resolved.AmbientContext.CacheTTL != "20s" {
-		t.Fatal("ResolveChannelPolicy ambient inheritance failed")
-	}
+	require.NotNil(t, resolved.AmbientContext, "ResolveChannelPolicy ambient inheritance failed")
+	require.Equal(t, "20s", resolved.AmbientContext.CacheTTL, "ResolveChannelPolicy ambient inheritance failed")
 }
 
 func runAmbientContextAccessorsTests(t *testing.T, src *AmbientContextConfig) {
 	t.Helper()
-	if (*ConfigData)(nil).VoiceAmbientContext() != nil || (&ConfigData{}).VoiceAmbientContext() != nil {
-		t.Fatal("nil accessors failed")
-	}
+	require.Nil(t, (*ConfigData)(nil).VoiceAmbientContext(), "nil accessors failed")
+	require.Nil(t, (&ConfigData{}).VoiceAmbientContext(), "nil accessors failed")
 
 	cfgData := &ConfigData{Model: "gemini-test", DataDir: "/data/test", GeminiHomeDir: "/home/gemini", Voice: VoiceConfig{Engine: "agy", AmbientContext: src}}
 	cfg := NewFromData(cfgData)
-	if cfg.DataDir() != "/data/test" || cfg.GeminiHomeDir() != "/home/gemini" || cfg.Get().Model != "gemini-test" {
-		t.Fatal("accessors mismatch")
-	}
+	require.Equal(t, "/data/test", cfg.DataDir(), "accessors mismatch")
+	require.Equal(t, "/home/gemini", cfg.GeminiHomeDir(), "accessors mismatch")
+	require.Equal(t, "gemini-test", cfg.Get().Model, "accessors mismatch")
 	vac := cfg.Current().VoiceAmbientContext()
 	vac.CacheTTL = "mutated_defensive"
-	if cfg.Current().VoiceAmbientContext().CacheTTL == "mutated_defensive" {
-		t.Fatal("VoiceAmbientContext defensive copy failed")
-	}
-	if defData := DefaultConfigData(); defData == nil || defData.Model == "" {
-		t.Fatal("DefaultConfigData failed")
-	}
-	if rc := GetRuntimeConfig(); rc.Model == "" {
-		t.Fatal("GetRuntimeConfig returned empty Model")
-	}
+	require.NotEqual(t, "mutated_defensive", cfg.Current().VoiceAmbientContext().CacheTTL, "VoiceAmbientContext defensive copy failed")
+	defData := DefaultConfigData()
+	require.NotNil(t, defData, "DefaultConfigData failed")
+	require.NotEqual(t, "", defData.Model, "DefaultConfigData failed")
+	rc := GetRuntimeConfig()
+	require.NotEqual(t, "", rc.Model, "GetRuntimeConfig returned empty Model")
 }
 
 func TestAmbientContextConfig(t *testing.T) {
@@ -567,18 +548,19 @@ func TestAmbientContextConfig(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg, err := LoadConfigFromLookup(func(string) string { return "" }, writeTempYAML(t, tc.yaml))
-			if err != nil {
-				t.Fatalf("LoadConfigFromLookup failed: %v", err)
-			}
+			require.NoError(t, err, "LoadConfigFromLookup failed")
 			var ac *AmbientContextConfig
 			if cfg.Current().Voice.AmbientContext != nil {
 				ac = cfg.Current().VoiceAmbientContext()
 			} else if home, ok := cfg.Current().Channels["home"]; ok {
 				ac = home.AmbientContext
 			}
-			if ac == nil || ac.CacheTTL != tc.wantCacheTTL || ac.TimeoutMs != tc.wantTimeoutMs || ac.Template != tc.wantTemplate || len(ac.Tools) != 1 || ac.Tools[0].Name != tc.wantToolName {
-				t.Fatalf("ambient context mismatch: %+v", ac)
-			}
+			require.NotNil(t, ac, "ambient context mismatch: %+v", ac)
+			require.Equal(t, tc.wantCacheTTL, ac.CacheTTL, "ambient context mismatch: %+v", ac)
+			require.Equal(t, tc.wantTimeoutMs, ac.TimeoutMs, "ambient context mismatch: %+v", ac)
+			require.Equal(t, tc.wantTemplate, ac.Template, "ambient context mismatch: %+v", ac)
+			require.Len(t, ac.Tools, 1, "ambient context mismatch: %+v", ac)
+			require.Equal(t, tc.wantToolName, ac.Tools[0].Name, "ambient context mismatch: %+v", ac)
 		})
 	}
 
@@ -686,9 +668,7 @@ func TestRegisterConfigTokens(t *testing.T) {
 			RegisterConfigTokens(tc.cfg)
 
 			got := sanitizer.SanitizeString(tc.input)
-			if got != tc.wantResult {
-				t.Errorf("SanitizeString() = %q, want %q", got, tc.wantResult)
-			}
+			assert.Equal(t, tc.wantResult, got, "SanitizeString() = %q, want %q", got, tc.wantResult)
 		})
 	}
 }
@@ -697,9 +677,7 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 	tmpDir := t.TempDir()
 	writeSecrets := func(name, body string) string {
 		p := filepath.Join(tmpDir, name)
-		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
-			t.Fatalf("write %s: %v", p, err)
-		}
+		require.NoError(t, os.WriteFile(p, []byte(body), 0o600), "write %s", p)
 		return p
 	}
 	sharedFile := writeSecrets("shared.json", `{"SECRET_ONLY": "secret-val", "OVERRIDDEN": "shared-val", "POSTGRES_PASSWORD": "secret-pg-pass", "FOO": "  bar  ",
@@ -711,9 +689,8 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 
 	secretsDir := filepath.Join(tmpDir, "secrets_dir")
 	for _, sub := range []string{"..data", "subdir"} {
-		if err := os.MkdirAll(filepath.Join(secretsDir, sub), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		err := os.MkdirAll(filepath.Join(secretsDir, sub), 0o755)
+		require.NoError(t, err)
 	}
 	for name, body := range map[string]string{
 		"..data/IGNORE_ME": "ignored", ".hidden": "ignored", "subdir/IGNORE_SUB": "ignored",
@@ -758,9 +735,8 @@ func TestWithSharedSecretsLookup_TableDriven(t *testing.T) {
 			if tc.primary != nil {
 				prim = mapLookup(tc.primary)
 			}
-			if got := WithSharedSecretsLookup(prim, tc.path)(tc.key); got != tc.want {
-				t.Errorf("lookup(%q) = %q, want %q", tc.key, got, tc.want)
-			}
+			got := WithSharedSecretsLookup(prim, tc.path)(tc.key)
+			assert.Equal(t, tc.want, got, "lookup(%q) = %q, want %q", tc.key, got, tc.want)
 		})
 	}
 }
@@ -774,24 +750,16 @@ func TestRegisterConfigTokens_SharedSecrets_TableDriven(t *testing.T) {
 
 	tmpDir := t.TempDir()
 	secretsFile := filepath.Join(tmpDir, "shared-secrets.json")
-	if err := os.WriteFile(secretsFile, []byte(`{
+	require.NoError(t, os.WriteFile(secretsFile, []byte(`{
 		"DYNAMIC_SHARED_SECRET": "dynamic_shared_secret_token_val_12345"
-	}`), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	}`), 0o600), "WriteFile")
 
 	emptySecretsFile := filepath.Join(tmpDir, "empty-secrets.json")
-	if err := os.WriteFile(emptySecretsFile, []byte(`{}`), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.WriteFile(emptySecretsFile, []byte(`{}`), 0o600), "WriteFile")
 
 	secretsDir := filepath.Join(tmpDir, "secrets_dir")
-	if err := os.MkdirAll(secretsDir, 0o755); err != nil {
-		t.Fatalf("MkdirAll: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(secretsDir, "DYNAMIC_DIR_SECRET"), []byte("dynamic_dir_secret_token_val_67890"), 0o600); err != nil {
-		t.Fatalf("WriteFile: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(secretsDir, 0o755), "MkdirAll")
+	require.NoError(t, os.WriteFile(filepath.Join(secretsDir, "DYNAMIC_DIR_SECRET"), []byte("dynamic_dir_secret_token_val_67890"), 0o600), "WriteFile")
 
 	tests := []struct {
 		name        string
@@ -834,9 +802,7 @@ func TestRegisterConfigTokens_SharedSecrets_TableDriven(t *testing.T) {
 			SharedSecretsPath = tc.path
 			RegisterConfigTokens(tc.cfg)
 			got := sanitizer.SanitizeString(tc.input)
-			if got != tc.wantResult {
-				t.Errorf("SanitizeString() = %q, want %q", got, tc.wantResult)
-			}
+			assert.Equal(t, tc.wantResult, got, "SanitizeString() = %q, want %q", got, tc.wantResult)
 		})
 	}
 }
@@ -886,15 +852,14 @@ func TestCredentialSourcesValidate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cfg := DefaultConfigData()
-			if err := yaml.Unmarshal([]byte(tc.yaml), cfg); err != nil {
-				t.Fatal(err)
-			}
-			if cfg.CredentialSources != tc.want {
-				t.Fatalf("sources = %+v, want %+v", cfg.CredentialSources, tc.want)
-			}
-			err := cfg.CredentialSources.Validate()
-			if got := fmt.Sprint(err); (tc.wantErr == "" && err != nil) || (tc.wantErr != "" && got != tc.wantErr) {
-				t.Fatalf("Validate error = %v, want %q", err, tc.wantErr)
+			err := yaml.Unmarshal([]byte(tc.yaml), cfg)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, cfg.CredentialSources, "sources = %+v, want %+v", cfg.CredentialSources, tc.want)
+			err = cfg.CredentialSources.Validate()
+			if tc.wantErr == "" {
+				require.NoError(t, err, "Validate")
+			} else {
+				require.EqualError(t, err, tc.wantErr, "Validate")
 			}
 		})
 	}

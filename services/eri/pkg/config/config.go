@@ -3,7 +3,6 @@ package config
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"log"
 	"maps"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/oops"
 	"gopkg.in/yaml.v3"
 
 	"github.com/azylman/aerial/pkg/pgutil"
@@ -260,7 +260,7 @@ func (c *TranscriptsConfig) UnmarshalYAML(value *yaml.Node) error {
 		return err
 	}
 	if raw.Database != nil && strings.TrimSpace(*raw.Database) != "" {
-		return fmt.Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
+		return oops.In(errDomain).Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
 	}
 	c.Stack = strings.TrimSpace(raw.Stack)
 	c.IndexerURL = strings.TrimRight(strings.TrimSpace(raw.IndexerURL), "/")
@@ -281,7 +281,7 @@ func (c *TranscriptsConfig) UnmarshalJSON(b []byte) error {
 		return err
 	}
 	if raw.Database != nil && strings.TrimSpace(*raw.Database) != "" {
-		return fmt.Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
+		return oops.In(errDomain).Errorf("transcripts: 'database' is deprecated and unsupported; transcripts are stored in the database configured by database_url")
 	}
 	c.Stack = strings.TrimSpace(raw.Stack)
 	c.IndexerURL = strings.TrimRight(strings.TrimSpace(raw.IndexerURL), "/")
@@ -310,11 +310,11 @@ func (c CredentialSources) Validate() error {
 		source CredentialSource
 	}{{"oauth", c.OAuth}, {"codex", c.Codex}} {
 		if (strings.TrimSpace(entry.source.Path) != "") == entry.source.Disabled {
-			return fmt.Errorf("credential_sources.%s must specify exactly one nonblank path or disabled: true", entry.name)
+			return oops.In(errDomain).Errorf("credential_sources.%s must specify exactly one nonblank path or disabled: true", entry.name)
 		}
 	}
 	if strings.TrimSpace(c.Muse.Path) != "" && c.Muse.Disabled {
-		return fmt.Errorf("credential_sources.muse must specify exactly one nonblank path or disabled: true")
+		return oops.In(errDomain).Errorf("credential_sources.muse must specify exactly one nonblank path or disabled: true")
 	}
 	return nil
 }
@@ -383,7 +383,7 @@ const (
 // above MaxTurnTimeoutMinutes is rejected.
 func ParseTurnTimeoutMinutes(v int) error {
 	if v < 0 || v > MaxTurnTimeoutMinutes {
-		return fmt.Errorf("invalid turn_timeout_minutes %d: want 0 (default %d) to %d", v, DefaultTurnTimeoutMinutes, MaxTurnTimeoutMinutes)
+		return oops.In(errDomain).Errorf("invalid turn_timeout_minutes %d: want 0 (default %d) to %d", v, DefaultTurnTimeoutMinutes, MaxTurnTimeoutMinutes)
 	}
 	return nil
 }
@@ -586,7 +586,7 @@ func unmarshalRawMCPConfig(rawMCP any) (string, error) {
 	default:
 		b, err := json.Marshal(v)
 		if err != nil {
-			return "", fmt.Errorf("failed to marshal mcp_config to JSON: %w", err)
+			return "", oops.In(errDomain).Wrapf(err, "failed to marshal mcp_config to JSON")
 		}
 		return string(b), nil
 	}
@@ -615,7 +615,7 @@ func populateTargetMcpServers(rawServers map[string]any) (TargetMcpConfig, error
 		case "ephemeral":
 			targetMap = cfg.Ephemeral
 		default:
-			return cfg, fmt.Errorf("mcp_servers contains unrecognized target category %q: only 'common', 'discord', 'voice', and 'ephemeral' are allowed", targetKey)
+			return cfg, oops.In(errDomain).Errorf("mcp_servers contains unrecognized target category %q: only 'common', 'discord', 'voice', and 'ephemeral' are allowed", targetKey)
 		}
 
 		if targetVal == nil {
@@ -623,12 +623,12 @@ func populateTargetMcpServers(rawServers map[string]any) (TargetMcpConfig, error
 		}
 		subMap, ok := targetVal.(map[string]any)
 		if !ok {
-			return cfg, fmt.Errorf("mcp_servers category %q must be a mapping of server names to configurations", targetKey)
+			return cfg, oops.In(errDomain).Errorf("mcp_servers category %q must be a mapping of server names to configurations", targetKey)
 		}
 		for srvName, srvConf := range subMap {
 			b, err := json.Marshal(srvConf)
 			if err != nil {
-				return cfg, fmt.Errorf("failed to marshal mcp_server %s/%s to JSON: %w", targetKey, srvName, err)
+				return cfg, oops.In(errDomain).Wrapf(err, "failed to marshal mcp_server %s/%s to JSON", targetKey, srvName)
 			}
 			targetMap[srvName] = json.RawMessage(b)
 		}
@@ -1102,7 +1102,7 @@ func New() (*Config, error) {
 	if testing.Testing() {
 		p := strings.TrimSpace(os.Getenv("CONFIG_PATH"))
 		if p == "" {
-			return nil, fmt.Errorf("no configuration file found in search paths: []")
+			return nil, oops.In(errDomain).Errorf("no configuration file found in search paths: []")
 		}
 		return LoadConfigFromPaths(p)
 	}
@@ -1111,7 +1111,7 @@ func New() (*Config, error) {
 
 func ReloadWithSupplier(activeCfg *Config, supplier func() (*Config, error)) error {
 	if activeCfg == nil {
-		return fmt.Errorf("config: activeCfg cannot be nil")
+		return oops.In(errDomain).Errorf("config: activeCfg cannot be nil")
 	}
 	if supplier == nil {
 		supplier = New
@@ -1315,7 +1315,7 @@ func LoadConfigFromLookup(lookup func(string) string, paths ...string) (*Config,
 		var parsed ConfigData
 		if err := yaml.Unmarshal([]byte(expanded), &parsed); err != nil {
 			log.Printf("[Config] Warning: Failed to parse %s: %v. Checking fallback search paths...", p, err)
-			lastErr = fmt.Errorf("failed to parse %s: %w", p, err)
+			lastErr = oops.In(errDomain).Wrapf(err, "failed to parse %s", p)
 			continue
 		}
 
@@ -1332,9 +1332,9 @@ func LoadConfigFromLookup(lookup func(string) string, paths ...string) (*Config,
 
 	if loadedPath == "" {
 		if lastErr != nil {
-			return nil, fmt.Errorf("failed to load configuration from any path in %v: %w", paths, lastErr)
+			return nil, oops.In(errDomain).Wrapf(lastErr, "failed to load configuration from any path in %v", paths)
 		}
-		return nil, fmt.Errorf("no configuration file found in search paths: %v", paths)
+		return nil, oops.In(errDomain).Errorf("no configuration file found in search paths: %v", paths)
 	}
 
 	if err := applyEnvironmentOverrides(data, lookup); err != nil {
