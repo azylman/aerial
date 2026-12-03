@@ -323,7 +323,7 @@
       "groupName": "kubernetes manifests (major)"
     },
     {
-      "description": "Require manual review for images with coupled pins in MODULE.bazel, jobspec.go, or evals",
+      "description": "Group non-major coupled Kubernetes images for manual review across MODULE.bazel, jobspec.go, and evals",
       "matchManagers": [
         "kubernetes"
       ],
@@ -333,6 +333,31 @@
         "mirror.gcr.io/library/nats",
         "registry.k8s.io/git-sync/git-sync"
       ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "groupName": "coupled kubernetes images",
+      "automerge": false
+    },
+    {
+      "description": "Group major coupled Kubernetes images for manual review across MODULE.bazel, jobspec.go, and evals",
+      "matchManagers": [
+        "kubernetes"
+      ],
+      "matchPackageNames": [
+        "docker.io/restatedev/restate",
+        "ghcr.io/cloudnative-pg/postgresql",
+        "mirror.gcr.io/library/nats",
+        "registry.k8s.io/git-sync/git-sync"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "coupled kubernetes images (major)",
       "automerge": false
     }
   ]
