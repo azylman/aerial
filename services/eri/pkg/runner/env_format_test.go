@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -17,14 +19,10 @@ import (
 func assertContainsAndOmits(t *testing.T, target string, contains, omits []string, label any) {
 	t.Helper()
 	for _, c := range contains {
-		if !strings.Contains(target, c) {
-			t.Errorf("%+v missing %q in %s", label, c, target)
-		}
+		assert.Contains(t, target, c, "%+v missing %q in %s", label, c, target)
 	}
 	for _, o := range omits {
-		if strings.Contains(target, o) {
-			t.Errorf("%+v should omit %q in %s", label, o, target)
-		}
+		assert.NotContains(t, target, o, "%+v should omit %q in %s", label, o, target)
 	}
 }
 
@@ -155,12 +153,8 @@ func TestParseModelAndEffort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotModel, gotEffort := parseModelAndEffort(tc.model, tc.effort, tc.allowXHigh)
-			if gotModel != tc.wantModel {
-				t.Errorf("parseModelAndEffort(%q, %q, %v) gotModel = %q, want %q", tc.model, tc.effort, tc.allowXHigh, gotModel, tc.wantModel)
-			}
-			if gotEffort != tc.wantEffort {
-				t.Errorf("parseModelAndEffort(%q, %q, %v) gotEffort = %q, want %q", tc.model, tc.effort, tc.allowXHigh, gotEffort, tc.wantEffort)
-			}
+			assert.Equal(t, tc.wantModel, gotModel, "parseModelAndEffort(%q, %q, %v) gotModel = %q, want %q", tc.model, tc.effort, tc.allowXHigh, gotModel, tc.wantModel)
+			assert.Equal(t, tc.wantEffort, gotEffort, "parseModelAndEffort(%q, %q, %v) gotEffort = %q, want %q", tc.model, tc.effort, tc.allowXHigh, gotEffort, tc.wantEffort)
 		})
 	}
 }
@@ -190,12 +184,8 @@ func TestParseClaudeModelAndEffort(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			gotModel, gotEffort := parseClaudeModelAndEffort(tc.model, tc.effort)
-			if gotModel != tc.wantModel {
-				t.Errorf("parseClaudeModelAndEffort(%q, %q) gotModel = %q, want %q", tc.model, tc.effort, gotModel, tc.wantModel)
-			}
-			if gotEffort != tc.wantEffort {
-				t.Errorf("parseClaudeModelAndEffort(%q, %q) gotEffort = %q, want %q", tc.model, tc.effort, gotEffort, tc.wantEffort)
-			}
+			assert.Equal(t, tc.wantModel, gotModel, "parseClaudeModelAndEffort(%q, %q) gotModel = %q, want %q", tc.model, tc.effort, gotModel, tc.wantModel)
+			assert.Equal(t, tc.wantEffort, gotEffort, "parseClaudeModelAndEffort(%q, %q) gotEffort = %q, want %q", tc.model, tc.effort, gotEffort, tc.wantEffort)
 		})
 	}
 }
@@ -247,8 +237,12 @@ func TestFilterAgyBaseEnv(t *testing.T) {
 		"MALFORMED_NO_EQUALS",
 		"PATH=/usr/bin",
 	})
-	if fj := strings.Join(filt, "\n"); strings.Contains(fj, "secret1") || strings.Contains(fj, "=s") || strings.Contains(fj, "secret-nats") || strings.Contains(fj, "secret-restate") || !strings.Contains(fj, "atlas_dev_password=dev-fixture") || !strings.Contains(fj, "FOO=bar") || !strings.Contains(fj, "CLAUDE_CODE_OAUTH_TOKEN=claude-secret-kept") || !strings.Contains(fj, "MALFORMED_NO_EQUALS") || !strings.Contains(fj, "PATH=/usr/bin") {
-		t.Errorf("FilterAgyBaseEnv leak or drop: %v", filt)
+	fj := strings.Join(filt, "\n")
+	for _, leaked := range []string{"secret1", "=s", "secret-nats", "secret-restate"} {
+		assert.NotContains(t, fj, leaked, "FilterAgyBaseEnv leak: %v", filt)
+	}
+	for _, kept := range []string{"atlas_dev_password=dev-fixture", "FOO=bar", "CLAUDE_CODE_OAUTH_TOKEN=claude-secret-kept", "MALFORMED_NO_EQUALS", "PATH=/usr/bin"} {
+		assert.Contains(t, fj, kept, "FilterAgyBaseEnv drop: %v", filt)
 	}
 }
 
@@ -443,31 +437,21 @@ func TestSanitizeDaemonTargetKey(t *testing.T) {
 		{"foo@bar/baz#qux", "foo_bar_baz_qux"},
 	}
 	for _, tc := range tests {
-		if got := SanitizeDaemonTargetKey(tc.in); got != tc.want {
-			t.Errorf("SanitizeDaemonTargetKey(%q) = %q, want %q", tc.in, got, tc.want)
-		}
+		assert.Equal(t, tc.want, SanitizeDaemonTargetKey(tc.in), "SanitizeDaemonTargetKey(%q)", tc.in)
 	}
 }
 
 func TestTraceCarrierEnv(t *testing.T) {
 	t.Parallel()
 	traceID, err := trace.TraceIDFromHex("4bf92f3577b34da6a3ce929d0e0e4736")
-	if err != nil {
-		t.Fatalf("TraceIDFromHex: %v", err)
-	}
+	require.NoError(t, err, "TraceIDFromHex")
 	spanID, err := trace.SpanIDFromHex("00f067aa0ba902b7")
-	if err != nil {
-		t.Fatalf("SpanIDFromHex: %v", err)
-	}
+	require.NoError(t, err, "SpanIDFromHex")
 	ts, err := trace.ParseTraceState("vendor=v1")
-	if err != nil {
-		t.Fatalf("ParseTraceState: %v", err)
-	}
+	require.NoError(t, err, "ParseTraceState")
 	sc := trace.NewSpanContext(trace.SpanContextConfig{TraceID: traceID, SpanID: spanID, TraceFlags: trace.FlagsSampled, TraceState: ts, Remote: true})
 	bag, err := baggage.Parse("tenant=a")
-	if err != nil {
-		t.Fatalf("baggage.Parse: %v", err)
-	}
+	require.NoError(t, err, "baggage.Parse")
 	full := baggage.ContextWithBaggage(trace.ContextWithSpanContext(context.Background(), sc), bag)
 	composite := propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{})
 	tests := []struct {
@@ -484,9 +468,7 @@ func TestTraceCarrierEnv(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := TraceCarrierEnv(tc.ctx, tc.prop); fmt.Sprint(got) != fmt.Sprint(tc.want) {
-				t.Errorf("TraceCarrierEnv() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, fmt.Sprint(tc.want), fmt.Sprint(TraceCarrierEnv(tc.ctx, tc.prop)), "TraceCarrierEnv()")
 		})
 	}
 }
@@ -500,9 +482,9 @@ func TestParseInitEvent(t *testing.T) {
 	}{
 		{`{"event":"init","conversation_id":"` + vID + `"}`, vID, true}, {`{"event":"result","status":"SUCCESS"}`, "", false}, {`{"event":"init","conversation_id":"not-a-valid-uuid"}`, "", false}, {"", "", false},
 	} {
-		if id, ok := ParseInitEvent(tc.line); ok != tc.wantOk || id != tc.wantID {
-			t.Errorf("ParseInitEvent(%q) = (%q, %v), want (%q, %v)", tc.line, id, ok, tc.wantID, tc.wantOk)
-		}
+		id, ok := ParseInitEvent(tc.line)
+		assert.Equal(t, tc.wantOk, ok, "ParseInitEvent(%q) ok", tc.line)
+		assert.Equal(t, tc.wantID, id, "ParseInitEvent(%q) id", tc.line)
 	}
 }
 
@@ -510,9 +492,7 @@ func TestCleanUnescapedString(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{`"github"`, "github"}, {`"\"github\""`, "github"}, {`"\"nested\""`, "nested"}, {`\hello\`, "hello"}, {`  "unifi"  `, "unifi"}, {"plain", "plain"}, {`""`, ""}, {"", ""}, {`"a"`, "a"}, {`"`, `"`},
 	} {
-		if got := CleanUnescapedString(tc.in); got != tc.want {
-			t.Errorf("CleanUnescapedString(%q) = %q, want %q", tc.in, got, tc.want)
-		}
+		assert.Equal(t, tc.want, CleanUnescapedString(tc.in), "CleanUnescapedString(%q)", tc.in)
 	}
 }
 
@@ -537,9 +517,8 @@ func TestExtractMCPToolInfo(t *testing.T) {
 		{"mcp_singlepart", "singlepart", "unknown", nil},
 	} {
 		gotTool, gotServer := ExtractMCPToolInfo(tc.toolName, tc.params)
-		if gotTool != tc.wantTool || gotServer != tc.wantServer {
-			t.Errorf("ExtractMCPToolInfo(%q, %v) = (%q, %q), want (%q, %q)", tc.toolName, tc.params, gotTool, gotServer, tc.wantTool, tc.wantServer)
-		}
+		assert.Equal(t, tc.wantTool, gotTool, "ExtractMCPToolInfo(%q, %v) tool", tc.toolName, tc.params)
+		assert.Equal(t, tc.wantServer, gotServer, "ExtractMCPToolInfo(%q, %v) server", tc.toolName, tc.params)
 	}
 }
 
@@ -572,9 +551,9 @@ func TestExtractSkillFromTarget(t *testing.T) {
 		{"/share/aerial/.agents/skills/foo/SKILL.md.bak", "", false},
 		{"test -f SKILL.md && cat /share/aerial-config/custom-skills/ha-operations/SKILL.md", "ha-operations", true},
 	} {
-		if got, ok := ExtractSkillFromTarget(tc.target); got != tc.want || ok != tc.wantOk {
-			t.Errorf("ExtractSkillFromTarget(%q) = (%q, %v), want (%q, %v)", tc.target, got, ok, tc.want, tc.wantOk)
-		}
+		got, ok := ExtractSkillFromTarget(tc.target)
+		assert.Equal(t, tc.want, got, "ExtractSkillFromTarget(%q) skill", tc.target)
+		assert.Equal(t, tc.wantOk, ok, "ExtractSkillFromTarget(%q) ok", tc.target)
 	}
 
 	var gotMemQuery string
@@ -584,36 +563,30 @@ func TestExtractSkillFromTarget(t *testing.T) {
 		gotMemQuery = q
 		return "<retrieved_memory>mem</retrieved_memory>", nil
 	}, time.Second, "[Test]")
-	if gotMemQuery != "raw query" || !strings.HasPrefix(injected, "<retrieved_memory>mem</retrieved_memory>\n\n<ambient_context>amb</ambient_context>\n\nfull prompt envelope") {
-		t.Errorf("injectRetrievedContext query=%q, out=%q", gotMemQuery, injected)
-	}
-	if gotPrompt := injectRetrievedContext(context.Background(), "fallback prompt", "", nil, time.Second, func(_ context.Context, q string) (string, error) {
+	assert.Equal(t, "raw query", gotMemQuery, "injectRetrievedContext query")
+	assert.True(t, strings.HasPrefix(injected, "<retrieved_memory>mem</retrieved_memory>\n\n<ambient_context>amb</ambient_context>\n\nfull prompt envelope"), "injectRetrievedContext out=%q", injected)
+	gotPrompt := injectRetrievedContext(context.Background(), "fallback prompt", "", nil, time.Second, func(_ context.Context, q string) (string, error) {
 		gotMemQuery = q
 		return "", nil
-	}, time.Second, "[Test]"); gotPrompt != "fallback prompt" {
-		t.Errorf("expected fallback prompt output, got %q", gotPrompt)
-	}
-	if gotMemQuery != "fallback prompt" {
-		t.Errorf("expected fallback prompt, got %q", gotMemQuery)
-	}
+	}, time.Second, "[Test]")
+	assert.Equal(t, "fallback prompt", gotPrompt, "expected fallback prompt output")
+	assert.Equal(t, "fallback prompt", gotMemQuery, "expected fallback prompt")
 
 	// Test error and pre-existing tag branches
-	if gotErrPrompt := injectRetrievedContext(context.Background(), "error prompt", "q", func(context.Context) (string, error) {
+	gotErrPrompt := injectRetrievedContext(context.Background(), "error prompt", "q", func(context.Context) (string, error) {
 		return "", errors.New("amb error")
 	}, time.Second, func(_ context.Context, _ string) (string, error) {
 		return "", errors.New("mem error")
-	}, time.Second, "[Test]"); gotErrPrompt != "error prompt" {
-		t.Errorf("expected error prompt output, got %q", gotErrPrompt)
-	}
+	}, time.Second, "[Test]")
+	assert.Equal(t, "error prompt", gotErrPrompt, "expected error prompt output")
 
 	tagPrompt := "<ambient_context>skip</ambient_context> <retrieved_memory>skip</retrieved_memory>"
-	if res := injectRetrievedContext(context.Background(), tagPrompt, "q", func(context.Context) (string, error) {
+	res := injectRetrievedContext(context.Background(), tagPrompt, "q", func(context.Context) (string, error) {
 		return "should not be called", nil
 	}, time.Second, func(_ context.Context, _ string) (string, error) {
 		return "should not be called", nil
-	}, time.Second, "[Test]"); res != tagPrompt {
-		t.Errorf("injectRetrievedContext did not skip existing tags: %q", res)
-	}
+	}, time.Second, "[Test]")
+	assert.Equal(t, tagPrompt, res, "injectRetrievedContext did not skip existing tags")
 }
 
 func TestCompileLeasePrompt(t *testing.T) {
@@ -670,9 +643,7 @@ func TestCompileLeasePrompt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := compileLeasePrompt(tc.turn, tc.isCold, tc.prevSessID)
 			for _, w := range tc.wantContain {
-				if !strings.Contains(got, w) {
-					t.Errorf("compileLeasePrompt() = %q, missing %q", got, w)
-				}
+				assert.Contains(t, got, w, "compileLeasePrompt() = %q, missing %q", got, w)
 			}
 		})
 	}
@@ -687,21 +658,13 @@ type parseStderrLineCase struct {
 func assertParseAndFilterStderrLine(t *testing.T, tc parseStderrLineCase) {
 	t.Helper()
 	gotLevel, gotMsg, gotSource, gotKeep := ParseAndFilterStderrLine(tc.engine, tc.line)
-	if gotKeep != tc.wantKeep {
-		t.Fatalf("ParseAndFilterStderrLine() keep = %v, want %v", gotKeep, tc.wantKeep)
-	}
+	require.Equal(t, tc.wantKeep, gotKeep, "ParseAndFilterStderrLine() keep = %v, want %v", gotKeep, tc.wantKeep)
 	if !tc.wantKeep {
 		return
 	}
-	if gotLevel != tc.wantLevel {
-		t.Errorf("level = %v, want %v", gotLevel, tc.wantLevel)
-	}
-	if gotMsg != tc.wantMsg {
-		t.Errorf("msg = %q, want %q", gotMsg, tc.wantMsg)
-	}
-	if gotSource != tc.wantSource {
-		t.Errorf("source = %q, want %q", gotSource, tc.wantSource)
-	}
+	assert.Equal(t, tc.wantLevel, gotLevel, "level = %v, want %v", gotLevel, tc.wantLevel)
+	assert.Equal(t, tc.wantMsg, gotMsg, "msg = %q, want %q", gotMsg, tc.wantMsg)
+	assert.Equal(t, tc.wantSource, gotSource, "source = %q, want %q", gotSource, tc.wantSource)
 }
 
 func TestParseAndFilterStderrLine(t *testing.T) {
