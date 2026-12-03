@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/httpkit"
 	"github.com/azylman/aerial/pkg/k8sauth"
@@ -43,16 +43,16 @@ type brainAppOptions struct {
 
 func validateBrainStartupConfig(cur *config.ConfigData, hasInjectedStore bool) error {
 	if !hasInjectedStore && cur.DatabaseURL == "" {
-		return fmt.Errorf("database URL or path is required")
+		return oops.In(errDomain).New("database URL or path is required")
 	}
 	if cur.GeminiHomeDir == "" {
-		return fmt.Errorf("gemini home directory is required")
+		return oops.In(errDomain).New("gemini home directory is required")
 	}
 	if cur.DataDir == "" {
-		return fmt.Errorf("data directory is required")
+		return oops.In(errDomain).New("data directory is required")
 	}
 	if cur.Port == "" {
-		return fmt.Errorf("port is required")
+		return oops.In(errDomain).New("port is required")
 	}
 	return nil
 }
@@ -190,7 +190,7 @@ func resolveBrainStores(cfg *config.Config, cur *config.ConfigData, opts brainAp
 
 func RunBrainApp(ctx context.Context, cfg *config.Config, opts ...BrainAppOption) error {
 	if cfg == nil {
-		return fmt.Errorf("brain: config cannot be nil")
+		return oops.In(errDomain).New("brain: config cannot be nil")
 	}
 	if ctx.Err() != nil {
 		return nil

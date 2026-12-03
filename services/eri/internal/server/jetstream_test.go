@@ -5,6 +5,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/pubsub"
 	"github.com/azylman/aerial/services/eri/pkg/queue"
 )
@@ -26,18 +29,14 @@ func TestEriJetStreamInit(t *testing.T) {
 
 	// attachEriEventBus with nil pool
 	nilCleanup := attachEriEventBus(ctx, nil)
-	if nilCleanup == nil {
-		t.Error("expected non-nil no-op cleanup for nil pool")
-	} else {
+	if assert.NotNil(t, nilCleanup, "expected non-nil no-op cleanup for nil pool") {
 		nilCleanup()
 	}
 
 	// attachEriEventBus with empty pool
 	emptyPool := queue.New(nil, queue.WorkerPoolConfig{NATSURL: ""})
 	emptyCleanup := attachEriEventBus(ctx, emptyPool)
-	if emptyCleanup == nil {
-		t.Error("expected non-nil no-op cleanup for unconfigured pool")
-	} else {
+	if assert.NotNil(t, emptyCleanup, "expected non-nil no-op cleanup for unconfigured pool") {
 		emptyCleanup()
 	}
 
@@ -45,14 +44,10 @@ func TestEriJetStreamInit(t *testing.T) {
 	// connect fails before any dial, leaving the pool without a bus.
 	badURLPool := queue.New(nil, queue.WorkerPoolConfig{NATSURL: "nats://bad%zz"})
 	badURLCleanup := attachEriEventBus(ctx, badURLPool)
-	if badURLCleanup == nil {
-		t.Error("expected non-nil no-op cleanup when the default factory fails")
-	} else {
+	if assert.NotNil(t, badURLCleanup, "expected non-nil no-op cleanup when the default factory fails") {
 		badURLCleanup()
 	}
-	if badURLPool.EventBus() != nil {
-		t.Error("expected nil event bus when the default factory fails")
-	}
+	assert.Nil(t, badURLPool.EventBus(), "expected nil event bus when the default factory fails")
 
 	// attachEriEventBusWithFactory cleanup still closes a bus whose Close errors
 	closeErrPool := queue.New(nil, queue.WorkerPoolConfig{NATSURL: "nats://close-err"})
@@ -60,13 +55,9 @@ func TestEriJetStreamInit(t *testing.T) {
 	closeErrCleanup := attachEriEventBusWithFactory(ctx, closeErrPool, func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return closeBus, nil
 	})
-	if closeErrCleanup == nil {
-		t.Fatal("expected cleanup for an attached bus")
-	}
+	require.NotNil(t, closeErrCleanup, "expected cleanup for an attached bus")
 	closeErrCleanup()
-	if !closeBus.closed {
-		t.Error("expected cleanup to call Close on the attached bus")
-	}
+	assert.True(t, closeBus.closed, "expected cleanup to call Close on the attached bus")
 
 	// attachEriEventBusWithFactory error branch
 	pool := queue.New(nil, queue.WorkerPoolConfig{
@@ -76,28 +67,20 @@ func TestEriJetStreamInit(t *testing.T) {
 	if cleanupErr != nil {
 		cleanupErr()
 	}
-	if pool.EventBus() != nil {
-		t.Error("expected nil event bus on pool when factory fails")
-	}
+	assert.Nil(t, pool.EventBus(), "expected nil event bus on pool when factory fails")
 
 	// initEriJetStreamWithFactory empty url
-	if b := initEriJetStreamWithFactory(ctx, "", nil); b != nil {
-		t.Error("expected nil bus for empty natsURL")
-	}
+	assert.Nil(t, initEriJetStreamWithFactory(ctx, "", nil), "expected nil bus for empty natsURL")
 
 	// initEriJetStreamWithFactory with EnsureCoreStreams failure
 	failBus := &failEnsureBus{Bus: memBus}
-	if b := initEriJetStreamWithFactory(ctx, "nats://mock", func(_ context.Context, _ string) (pubsub.Bus, error) {
+	assert.NotNil(t, initEriJetStreamWithFactory(ctx, "nats://mock", func(_ context.Context, _ string) (pubsub.Bus, error) {
 		return failBus, nil
-	}); b == nil {
-		t.Error("expected non-nil bus despite EnsureCoreStreams error")
-	}
+	}), "expected non-nil bus despite EnsureCoreStreams error")
 
 	// attachEriEventBusWithFactory success branch
 	cleanupSuccess := attachEriEventBusWithFactory(ctx, pool, successFactory)
-	if pool.EventBus() == nil {
-		t.Error("expected non-nil event bus on pool when factory succeeds")
-	}
+	assert.NotNil(t, pool.EventBus(), "expected non-nil event bus on pool when factory succeeds")
 	if cleanupSuccess != nil {
 		cleanupSuccess()
 	}
@@ -169,16 +152,12 @@ func TestAttachEriEventBus_DefaultAndEnvURL(t *testing.T) {
 			})
 			cleanup := attachEriEventBusWithFactory(context.Background(), pool, capturingFactory)
 			if tc.expectCleanup {
-				if cleanup == nil {
-					t.Fatalf("expected non-nil cleanup function")
-				}
+				require.NotNil(t, cleanup, "expected non-nil cleanup function")
 				cleanup()
-			} else if cleanup != nil {
-				t.Errorf("expected nil cleanup function, got non-nil")
+			} else {
+				assert.Nil(t, cleanup, "expected nil cleanup function")
 			}
-			if capturedURL != tc.expectedURL {
-				t.Errorf("capturedURL = %q, want %q", capturedURL, tc.expectedURL)
-			}
+			assert.Equal(t, tc.expectedURL, capturedURL, "capturedURL")
 		})
 	}
 }
