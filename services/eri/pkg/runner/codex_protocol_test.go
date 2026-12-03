@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func runMockCodexHandshakeServer(inR io.Reader, outW io.WriteCloser, replies []string, onTurnStart chan<- []byte) {
@@ -150,22 +153,14 @@ func assertHandshakeReplySession(t *testing.T, cfg DaemonConfig, mockReplies []s
 
 	daemon, err := StartStreamingDaemon(context.Background(), context.Background(), cfg, mock)
 	if wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), wantErrSub) {
-			t.Fatalf("expected error containing %q, got: %v", wantErrSub, err)
-		}
+		require.ErrorContains(t, err, wantErrSub)
 		return
 	}
-	if err != nil {
-		t.Fatalf("unexpected StartStreamingDaemon error: %v", err)
-	}
+	require.NoError(t, err, "unexpected StartStreamingDaemon error")
 	defer daemon.Close()
 
-	if daemon.State() != StateReady {
-		t.Errorf("expected StateReady, got %s", daemon.State())
-	}
-	if daemon.SessionID() != wantSessionID {
-		t.Errorf("expected SessionID %q, got %q", wantSessionID, daemon.SessionID())
-	}
+	assert.Equal(t, StateReady, daemon.State(), "expected StateReady")
+	assert.Equal(t, wantSessionID, daemon.SessionID(), "SessionID")
 }
 
 func TestStreamingDaemon_Codex_FullLifecycle(t *testing.T) {
@@ -197,9 +192,7 @@ func TestStreamingDaemon_Codex_FullLifecycle(t *testing.T) {
 		SessionID: "th_codex_life_1",
 	}
 	daemon, err := StartStreamingDaemon(context.Background(), context.Background(), cfg, mock)
-	if err != nil {
-		t.Fatalf("StartStreamingDaemon failed: %v", err)
-	}
+	require.NoError(t, err, "StartStreamingDaemon failed")
 	defer daemon.Close()
 
 	sink := newMockTurnSink()
@@ -210,31 +203,22 @@ func TestStreamingDaemon_Codex_FullLifecycle(t *testing.T) {
 		CreatedAt: time.Now(),
 	}
 
-	if err := daemon.Send(turn.Prompt, turn); err != nil {
-		t.Fatalf("Send failed: %v", err)
-	}
+	require.NoError(t, daemon.Send(turn.Prompt, turn), "Send failed")
 
 	var rawSent []byte
 	select {
 	case rawSent = <-readTurnStart:
 	case <-time.After(2 * time.Second):
-		t.Fatalf("timed out reading turn/start from stdin")
+		require.FailNow(t, "timed out reading turn/start from stdin")
 	}
 
 	var sentReq codexRPCRequest
-	if err := json.Unmarshal(rawSent, &sentReq); err != nil {
-		t.Fatalf("failed unmarshaling sent turn/start: %v", err)
-	}
-	if sentReq.Method != "turn/start" {
-		t.Errorf("expected method turn/start, got %q", sentReq.Method)
-	}
+	require.NoError(t, json.Unmarshal(rawSent, &sentReq), "failed unmarshaling sent turn/start")
+	assert.Equal(t, "turn/start", sentReq.Method, "expected method turn/start")
 	paramsMap, ok := sentReq.Params.(map[string]any)
-	if !ok {
-		t.Fatalf("expected map params, got %T", sentReq.Params)
-	}
-	if paramsMap["model"] != "gpt-5" || paramsMap["effort"] != "high" {
-		t.Errorf("expected model gpt-5 effort high, got model=%v effort=%v", paramsMap["model"], paramsMap["effort"])
-	}
+	require.True(t, ok, "expected map params, got %T", sentReq.Params)
+	assert.Equal(t, "gpt-5", paramsMap["model"], "expected model gpt-5")
+	assert.Equal(t, "high", paramsMap["effort"], "expected effort high")
 
 	streamEvents := []string{
 		`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"item-mcp-1","type":"mcpToolCall","server":"docket","tool":"mcp_docket_create","arguments":{"title":"fix bug"}}}}`,
@@ -270,22 +254,16 @@ func verifyCodexLifecycleSink(t *testing.T, sink *mockTurnSink) {
 	sink.mu.Lock()
 	defer sink.mu.Unlock()
 
-	if sink.thinking != 2 {
-		t.Errorf("expected 2 thinking notifications (one per reasoning item ID), got %d", sink.thinking)
-	}
-	if len(sink.deltas) != 1 || sink.deltas[0] != "Here is the result" {
-		t.Errorf("unexpected deltas: %v", sink.deltas)
-	}
-	if len(sink.toolCalls) != 5 {
-		t.Errorf("expected 5 tool calls, got %d: %v", len(sink.toolCalls), sink.toolCalls)
-	}
-	if len(sink.completedTools) != 5 {
-		t.Errorf("expected 5 completed tools, got %d: %v", len(sink.completedTools), sink.completedTools)
-	}
+	assert.Equal(t, 2, sink.thinking, "expected 2 thinking notifications (one per reasoning item ID)")
+	assert.Equal(t, []string{"Here is the result"}, sink.deltas, "unexpected deltas")
+	assert.Len(t, sink.toolCalls, 5, "expected 5 tool calls")
+	assert.Len(t, sink.completedTools, 5, "expected 5 completed tools")
 
-	if sink.result.Usage.InputTokens != 100 || sink.result.Usage.CacheReadTokens != 20 || sink.result.Usage.OutputTokens != 60 || sink.result.Usage.ThinkingTokens != 15 || sink.result.Usage.TotalTokens != 180 {
-		t.Errorf("unexpected usage in result: %+v", sink.result.Usage)
-	}
+	assert.Equal(t, 100, sink.result.Usage.InputTokens, "usage InputTokens")
+	assert.Equal(t, 20, sink.result.Usage.CacheReadTokens, "usage CacheReadTokens")
+	assert.Equal(t, 60, sink.result.Usage.OutputTokens, "usage OutputTokens")
+	assert.Equal(t, 15, sink.result.Usage.ThinkingTokens, "usage ThinkingTokens")
+	assert.Equal(t, 180, sink.result.Usage.TotalTokens, "usage TotalTokens")
 }
 
 type daemonErrorTestCase struct {
@@ -361,21 +339,15 @@ func TestCodexProtocol_Helpers(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := extractThreadID(json.RawMessage(tc.raw))
-			if got != tc.want {
-				t.Errorf("extractThreadID(%q) = %q, want %q", tc.raw, got, tc.want)
-			}
+			assert.Equal(t, tc.want, extractThreadID(json.RawMessage(tc.raw)), "extractThreadID(%q)", tc.raw)
 		})
 	}
 
 	// Empty model and effort
 	bEmpty, err := marshalCodexTurnStart("th_1", "hello", "", "")
-	if err != nil {
-		t.Fatalf("marshalCodexTurnStart empty failed: %v", err)
-	}
-	if strings.Contains(string(bEmpty), `"model"`) || strings.Contains(string(bEmpty), `"effort"`) {
-		t.Errorf("expected model and effort omitted when empty: %s", string(bEmpty))
-	}
+	require.NoError(t, err, "marshalCodexTurnStart empty failed")
+	assert.NotContains(t, string(bEmpty), `"model"`, "expected model omitted when empty")
+	assert.NotContains(t, string(bEmpty), `"effort"`, "expected effort omitted when empty")
 }
 
 func TestCodexProtocol_ExtractAgentMessageText(t *testing.T) {
@@ -400,10 +372,7 @@ func TestCodexProtocol_ExtractAgentMessageText(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := extractCodexAgentMessageText(tc.item)
-			if got != tc.want {
-				t.Errorf("extractCodexAgentMessageText() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, extractCodexAgentMessageText(tc.item), "extractCodexAgentMessageText()")
 		})
 	}
 }
@@ -464,10 +433,7 @@ func TestCodexProtocol_IsChildCodexThread(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := isChildCodexThread(tc.params, tc.rootThreadID)
-			if got != tc.want {
-				t.Errorf("isChildCodexThread(%v, %q) = %v, want %v", tc.params, tc.rootThreadID, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isChildCodexThread(tc.params, tc.rootThreadID), "isChildCodexThread(%v, %q)", tc.params, tc.rootThreadID)
 		})
 	}
 }
@@ -499,15 +465,9 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"child-thread-2","turn":{"status":"completed"}}}`)
 
 	sink.mu.Lock()
-	if len(sink.deltas) != 0 {
-		t.Errorf("expected 0 deltas after child event, got %v", sink.deltas)
-	}
-	if sink.thinking != 0 {
-		t.Errorf("expected 0 thinking after child reasoning delta, got %d", sink.thinking)
-	}
-	if sink.result != nil {
-		t.Errorf("expected nil result after child turn/completed, got %v", sink.result)
-	}
+	assert.Empty(t, sink.deltas, "expected 0 deltas after child event")
+	assert.Zero(t, sink.thinking, "expected 0 thinking after child reasoning delta")
+	assert.Nil(t, sink.result, "expected nil result after child turn/completed")
 	sink.mu.Unlock()
 
 	// Map-form text delta for root thread
@@ -515,8 +475,8 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	sink.mu.Lock()
 	deltas := append([]string{}, sink.deltas...)
 	sink.mu.Unlock()
-	if len(deltas) == 0 || deltas[len(deltas)-1] != "streamed map text" {
-		t.Errorf("expected streamed map text in sink.deltas, got %v", deltas)
+	if assert.NotEmpty(t, deltas, "expected streamed map text in sink.deltas") {
+		assert.Equal(t, "streamed map text", deltas[len(deltas)-1], "sink.deltas = %v", deltas)
 	}
 
 	// String-form text delta
@@ -524,8 +484,8 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	sink.mu.Lock()
 	deltas = append([]string{}, sink.deltas...)
 	sink.mu.Unlock()
-	if len(deltas) == 0 || deltas[len(deltas)-1] != "plain delta string" {
-		t.Errorf("expected plain delta string in sink.deltas, got %v", deltas)
+	if assert.NotEmpty(t, deltas, "expected plain delta string in sink.deltas") {
+		assert.Equal(t, "plain delta string", deltas[len(deltas)-1], "sink.deltas = %v", deltas)
 	}
 
 	// Reasoning delta
@@ -533,9 +493,7 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	sink.mu.Lock()
 	thinkingCount := sink.thinking
 	sink.mu.Unlock()
-	if thinkingCount == 0 {
-		t.Errorf("expected thinking count to increase")
-	}
+	assert.NotZero(t, thinkingCount, "expected thinking count to increase")
 
 	// First model call token usage
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"tokenUsage":{"last":{"inputTokens":50.0,"cachedInputTokens":10.0,"outputTokens":20.0,"totalTokens":0.0}}}}`)
@@ -543,9 +501,7 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	daemon.inflightMu.Lock()
 	usage := turn.streamUsage["codex-turn"]
 	daemon.inflightMu.Unlock()
-	if usage.TotalTokens != 70 {
-		t.Errorf("expected fallback total tokens 70, got %d", usage.TotalTokens)
-	}
+	assert.Equal(t, 70, usage.TotalTokens, "expected fallback total tokens 70")
 
 	// Subagent child thread token usage: MUST be accumulated into turn.streamUsage["codex-turn"]
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"thread/tokenUsage/updated","params":{"threadId":"child-thread-2","tokenUsage":{"last":{"inputTokens":10,"cachedInputTokens":2,"outputTokens":5,"reasoningOutputTokens":3,"totalTokens":15}}}}`)
@@ -555,40 +511,31 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	daemon.inflightMu.Lock()
 	usage = turn.streamUsage["codex-turn"]
 	daemon.inflightMu.Unlock()
-	if usage.TotalTokens != 85 || usage.ThinkingTokens != 3 {
-		t.Errorf("expected accumulated tokens total=85 thinking=3, got total=%d thinking=%d", usage.TotalTokens, usage.ThinkingTokens)
-	}
+	assert.Equal(t, 85, usage.TotalTokens, "expected accumulated total tokens")
+	assert.Equal(t, 3, usage.ThinkingTokens, "expected accumulated thinking tokens")
 
 	// Commentary message: must NOT latch codexResponseText
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"type":"agentMessage","phase":"commentary","text":"commentary preamble"}}}`)
 	daemon.inflightMu.Lock()
 	latchedText := turn.codexResponseText
 	daemon.inflightMu.Unlock()
-	if latchedText != "" {
-		t.Errorf("expected empty codexResponseText after commentary message, got %q", latchedText)
-	}
+	assert.Empty(t, latchedText, "expected empty codexResponseText after commentary message")
 
 	// Pre-tool message latch followed by tool item start: tool start MUST clear codexResponseText
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"type":"agentMessage","text":"pre-tool message"}}}`)
 	daemon.inflightMu.Lock()
-	if turn.codexResponseText != "pre-tool message" {
-		t.Errorf("expected pre-tool message latched, got %q", turn.codexResponseText)
-	}
+	assert.Equal(t, "pre-tool message", turn.codexResponseText, "expected pre-tool message latched")
 	daemon.inflightMu.Unlock()
 
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"tool-pre-clear","type":"mcpToolCall","tool":"test_tool"}}}`)
 	daemon.inflightMu.Lock()
-	if turn.codexResponseText != "" {
-		t.Errorf("expected codexResponseText cleared on tool start, got %q", turn.codexResponseText)
-	}
+	assert.Empty(t, turn.codexResponseText, "expected codexResponseText cleared on tool start")
 	daemon.inflightMu.Unlock()
 
 	// Child item/completed: must NOT latch codexResponseText
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"child-thread-2","item":{"type":"agentMessage","text":"child message text"}}}`)
 	daemon.inflightMu.Lock()
-	if turn.codexResponseText != "" {
-		t.Errorf("expected codexResponseText untouched by child item/completed, got %q", turn.codexResponseText)
-	}
+	assert.Empty(t, turn.codexResponseText, "expected codexResponseText untouched by child item/completed")
 	daemon.inflightMu.Unlock()
 
 	// Completed root agent message and turn completion
@@ -597,8 +544,8 @@ func TestCodexProtocol_DispatchStreamEvents(t *testing.T) {
 	sink.mu.Lock()
 	res := sink.result
 	sink.mu.Unlock()
-	if res == nil || res.Response != "final answer text" {
-		t.Errorf("expected completed turn result with response 'final answer text', got %v", res)
+	if assert.NotNil(t, res, "expected completed turn result") {
+		assert.Equal(t, "final answer text", res.Response, "completed turn result response")
 	}
 }
 
@@ -693,24 +640,18 @@ func TestCodexProtocol_CommentaryBufferingTurnSink(t *testing.T) {
 			}
 
 			res, err := innerBuf.Wait(context.Background())
-			if err != nil {
-				t.Fatalf("unexpected inner sink error: %v", err)
-			}
-			if res == nil || res.Response != tc.wantResponse {
-				t.Errorf("innerBuf response = %q, want %q", res.Response, tc.wantResponse)
+			require.NoError(t, err, "unexpected inner sink error")
+			if assert.NotNil(t, res, "innerBuf response") {
+				assert.Equal(t, tc.wantResponse, res.Response, "innerBuf response")
 			}
 			if leaseBuf != nil {
 				leaseRes, leaseErr := leaseBuf.Wait(context.Background())
-				if leaseErr != nil {
-					t.Fatalf("unexpected lease sink error: %v", leaseErr)
-				}
-				if leaseRes == nil || leaseRes.Response != tc.wantResponse {
-					t.Errorf("leaseBuf response = %q, want %q", leaseRes.Response, tc.wantResponse)
+				require.NoError(t, leaseErr, "unexpected lease sink error")
+				if assert.NotNil(t, leaseRes, "leaseBuf response") {
+					assert.Equal(t, tc.wantResponse, leaseRes.Response, "leaseBuf response")
 				}
 			}
-			if hookDeltas != tc.wantHookDeltas {
-				t.Errorf("hookDeltas = %d, want %d", hookDeltas, tc.wantHookDeltas)
-			}
+			assert.Equal(t, tc.wantHookDeltas, hookDeltas, "hookDeltas")
 		})
 	}
 }
@@ -732,9 +673,7 @@ func TestCodexProtocol_DispatchStreamToolEvents(t *testing.T) {
 	// Child thread tool event: must be ignored and not record tool start
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"threadId":"child-thread-2","item":{"id":"child-tool-1","type":"mcpToolCall","server":"docket","tool":"mcp_tool"}}}`)
 	sink.mu.Lock()
-	if len(sink.calls) != 0 {
-		t.Errorf("expected 0 calls after child tool start, got %d", len(sink.calls))
-	}
+	assert.Empty(t, sink.calls, "expected 0 calls after child tool start")
 	sink.mu.Unlock()
 
 	// Tool call starts
@@ -745,18 +684,14 @@ func TestCodexProtocol_DispatchStreamToolEvents(t *testing.T) {
 	sink.mu.Lock()
 	completedBefore := len(sink.completedTools)
 	sink.mu.Unlock()
-	if completedBefore != 0 {
-		t.Errorf("expected 0 completed tools after reasoning completion, got %d", completedBefore)
-	}
+	assert.Zero(t, completedBefore, "expected 0 completed tools after reasoning completion")
 
 	// Child thread item completed: must NOT complete tool-1
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"threadId":"child-thread-2","item":{"id":"tool-1","type":"mcpToolCall","is_error":true}}}`)
 	sink.mu.Lock()
 	completedChild := len(sink.completedTools)
 	sink.mu.Unlock()
-	if completedChild != 0 {
-		t.Errorf("expected 0 completed tools after child tool complete, got %d", completedChild)
-	}
+	assert.Zero(t, completedChild, "expected 0 completed tools after child tool complete")
 
 	// Tool-1 completes with is_error: true
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/completed","params":{"item":{"id":"tool-1","type":"mcpToolCall","is_error":true}}}`)
@@ -767,9 +702,8 @@ func TestCodexProtocol_DispatchStreamToolEvents(t *testing.T) {
 		completedInfo = sink.completedTools[0]
 	}
 	sink.mu.Unlock()
-	if completedAfter != 1 || !strings.Contains(completedInfo, ":error") {
-		t.Errorf("expected 1 completed tool with error status, got count=%d info=%s", completedAfter, completedInfo)
-	}
+	assert.Equal(t, 1, completedAfter, "expected 1 completed tool with error status")
+	assert.Contains(t, completedInfo, ":error", "expected completed tool with error status")
 
 	// Command execution tool completes with status: failed
 	daemon.dispatchCodexJSONRPCLine(`{"jsonrpc":"2.0","method":"item/started","params":{"item":{"id":"cmd-1","type":"commandExecution","command":"ls"}}}`)
@@ -783,9 +717,7 @@ func TestCodexProtocol_DispatchStreamToolEvents(t *testing.T) {
 		}
 	}
 	sink.mu.Unlock()
-	if !foundFailedCmd {
-		t.Errorf("expected failed bash tool in completedTools: %v", sink.completedTools)
-	}
+	assert.True(t, foundFailedCmd, "expected failed bash tool in completedTools: %v", sink.completedTools)
 }
 
 func TestCodexProtocol_DispatchStreamToolVarieties(t *testing.T) {
@@ -817,44 +749,38 @@ func TestCodexProtocol_DispatchStreamToolVarieties(t *testing.T) {
 	}
 	sink.mu.Unlock()
 
-	if call, ok := callsByID["edit-1"]; !ok || call.Name != "edit" {
-		t.Errorf("expected edit tool call, got %v", call)
-	}
-	if call, ok := callsByID["search-1"]; !ok || call.Name != "search_web" {
-		t.Errorf("expected search_web tool call, got %v", call)
-	}
-	if call, ok := callsByID["subagent-1"]; !ok || call.Name != canonicalToolSubagent {
-		t.Errorf("expected subagent tool call, got %v", call)
-	}
-	if call, ok := callsByID["tool-json-str"]; !ok || call.Name != "mcp_tool" {
-		t.Errorf("expected tool-json-str tool call for mcp_tool, got %v", call)
-	}
-	if call, ok := callsByID["tool-raw-str"]; !ok || call.Name != "mcp_tool" {
-		t.Errorf("expected tool-raw-str tool call for mcp_tool, got %v", call)
+	for id, wantName := range map[string]string{
+		"edit-1":        "edit",
+		"search-1":      "search_web",
+		"subagent-1":    canonicalToolSubagent,
+		"tool-json-str": "mcp_tool",
+		"tool-raw-str":  "mcp_tool",
+	} {
+		if assert.Contains(t, callsByID, id, "expected %s tool call", id) {
+			assert.Equal(t, wantName, callsByID[id].Name, "tool call %s name", id)
+		}
 	}
 }
 
 func TestCodexProtocol_TurnOutcomeAndErrors(t *testing.T) {
 	t.Parallel()
 
-	if status, errStr := parseCodexTurnOutcome(nil); status != statusUpperDone || errStr != "" {
-		t.Errorf("expected %s and empty error, got %s, %s", statusUpperDone, status, errStr)
-	}
-	if status, errStr := parseCodexTurnOutcome(map[string]any{"status": "custom_fail"}); status != statusUpperDone || errStr != "" {
-		t.Errorf("expected non-error status to remain done, got %s, %s", status, errStr)
-	}
-	if status, errStr := parseCodexTurnOutcome(map[string]any{"error": "direct error"}); status != statusUpperError || errStr != "direct error" {
-		t.Errorf("expected direct error, got %s, %s", status, errStr)
-	}
+	status, errStr := parseCodexTurnOutcome(nil)
+	assert.Equal(t, statusUpperDone, status, "nil outcome status")
+	assert.Empty(t, errStr, "nil outcome error")
+	status, errStr = parseCodexTurnOutcome(map[string]any{"status": "custom_fail"})
+	assert.Equal(t, statusUpperDone, status, "expected non-error status to remain done")
+	assert.Empty(t, errStr, "expected non-error status to have empty error")
+	status, errStr = parseCodexTurnOutcome(map[string]any{"error": "direct error"})
+	assert.Equal(t, statusUpperError, status, "expected direct error status")
+	assert.Equal(t, "direct error", errStr, "expected direct error")
 
 	daemon := &StreamingDaemon{
 		cfg:        DaemonConfig{Engine: "codex"},
 		stderrTail: newTailBuffer(4096),
 	}
 	daemon.stderrTail.Write([]byte("some error log"))
-	if got := daemon.appendStderrTail("failed"); !strings.Contains(got, "some error log") {
-		t.Errorf("appendStderrTail missing log tail: %s", got)
-	}
+	assert.Contains(t, daemon.appendStderrTail("failed"), "some error log", "appendStderrTail missing log tail")
 }
 
 func TestCodexProtocol_HandshakeAndResume(t *testing.T) {
@@ -863,15 +789,15 @@ func TestCodexProtocol_HandshakeAndResume(t *testing.T) {
 	daemonNoResume := &StreamingDaemon{
 		cfg: DaemonConfig{Engine: "codex", ResumeSession: false},
 	}
-	if id, err := daemonNoResume.tryResumeCodexThread(context.Background(), nil, time.Now()); id != "" || err != nil {
-		t.Errorf("expected empty resume without error")
-	}
+	id, err := daemonNoResume.tryResumeCodexThread(context.Background(), nil, time.Now())
+	assert.NoError(t, err, "expected resume without error")
+	assert.Empty(t, id, "expected empty resume")
 	daemonNoID := &StreamingDaemon{
 		cfg: DaemonConfig{Engine: "codex", ResumeSession: true, SessionID: ""},
 	}
-	if id, err := daemonNoID.tryResumeCodexThread(context.Background(), nil, time.Now()); id != "" || err != nil {
-		t.Errorf("expected empty resume without error")
-	}
+	id, err = daemonNoID.tryResumeCodexThread(context.Background(), nil, time.Now())
+	assert.NoError(t, err, "expected resume without error")
+	assert.Empty(t, id, "expected empty resume")
 
 	daemonWithTail := &StreamingDaemon{
 		stderrTail: newTailBuffer(1024),
@@ -880,17 +806,11 @@ func TestCodexProtocol_HandshakeAndResume(t *testing.T) {
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 	cancelErr := daemonWithTail.handleHandshakeReadErr(cancelCtx, cancelCtx.Err())
-	if !strings.Contains(cancelErr.Error(), "cancelled") {
-		t.Errorf("expected cancelled in error: %v", cancelErr)
-	}
+	assert.ErrorContains(t, cancelErr, "cancelled")
 	timeoutErr := daemonWithTail.handleHandshakeReadErr(context.Background(), errors.New("timeout"))
-	if !strings.Contains(timeoutErr.Error(), "fatal crash in codex") {
-		t.Errorf("expected stderr tail in timeout error: %v", timeoutErr)
-	}
+	assert.ErrorContains(t, timeoutErr, "fatal crash in codex", "expected stderr tail in timeout error")
 	readErr := daemonWithTail.handleHandshakeReadErr(context.Background(), io.EOF)
-	if !strings.Contains(readErr.Error(), "fatal crash in codex") {
-		t.Errorf("expected stderr tail in read error: %v", readErr)
-	}
+	assert.ErrorContains(t, readErr, "fatal crash in codex", "expected stderr tail in read error")
 }
 
 func TestCodexProtocol_ToolItemTypes(t *testing.T) {
@@ -910,9 +830,7 @@ func TestCodexProtocol_ToolItemTypes(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.itemType, func(t *testing.T) {
 			t.Parallel()
-			if got := isCodexToolItemType(tc.itemType); got != tc.want {
-				t.Errorf("isCodexToolItemType(%q) = %v, want %v", tc.itemType, got, tc.want)
-			}
+			assert.Equal(t, tc.want, isCodexToolItemType(tc.itemType), "isCodexToolItemType(%q)", tc.itemType)
 		})
 	}
 }

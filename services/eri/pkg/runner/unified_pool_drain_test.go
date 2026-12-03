@@ -2,11 +2,12 @@ package runner
 
 import (
 	"context"
-	"errors"
 	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type poolDrainCase struct {
@@ -23,25 +24,20 @@ type poolDrainCase struct {
 
 func seedDrainIdleDaemon(ctx context.Context, t *testing.T, pool *UnifiedProcessPool, target, sessID string) {
 	t.Helper()
-	if _, err := pool.GetOrCreate(ctx, target, sessID, 5); err != nil {
-		t.Fatalf("seed GetOrCreate failed: %v", err)
-	}
-	if !poolHasDaemon(pool, target) {
-		t.Fatalf("expected seeded idle daemon to exist")
-	}
+	_, err := pool.GetOrCreate(ctx, target, sessID, 5)
+	require.NoError(t, err, "seed GetOrCreate failed")
+	require.True(t, poolHasDaemon(pool, target), "expected seeded idle daemon to exist")
 }
 
 func checkDrainRefusals(ctx context.Context, t *testing.T, pool *UnifiedProcessPool, sessID string, tc poolDrainCase) {
 	t.Helper()
 	if tc.wantEphemeralErr {
-		if _, err := pool.ExecuteEphemeral(ctx, "drain-ephemeral-target", "hi"); !errors.Is(err, ErrPoolDraining) {
-			t.Errorf("expected ErrPoolDraining from ExecuteEphemeral during drain, got: %v", err)
-		}
+		_, err := pool.ExecuteEphemeral(ctx, "drain-ephemeral-target", "hi")
+		assert.ErrorIs(t, err, ErrPoolDraining, "expected ErrPoolDraining from ExecuteEphemeral during drain")
 	}
 	if tc.wantGetOrCreateOK {
-		if _, err := pool.GetOrCreate(ctx, "drain-held-target", sessID, 5); err != nil {
-			t.Errorf("expected GetOrCreate to still succeed during drain, got: %v", err)
-		}
+		_, err := pool.GetOrCreate(ctx, "drain-held-target", sessID, 5)
+		assert.NoError(t, err, "expected GetOrCreate to still succeed during drain")
 	}
 }
 
@@ -50,15 +46,11 @@ func checkDrainReleaseEvicts(t *testing.T, pool *UnifiedProcessPool, lease Sessi
 	if !tc.wantReleaseEvicts {
 		return
 	}
-	if err := lease.Release(); err != nil {
-		t.Fatalf("Release during drain failed: %v", err)
-	}
+	require.NoError(t, lease.Release(), "Release during drain failed")
 	waitPoolBackground(pool)
-	if poolHasDaemon(pool, target) {
-		t.Errorf("expected held daemon to be evicted on Release during drain")
-	}
-	if tc.wantRotatedSkipped && rotated.Load() {
-		t.Errorf("expected OnSessionRotated NOT to be called on Release during drain")
+	assert.False(t, poolHasDaemon(pool, target), "expected held daemon to be evicted on Release during drain")
+	if tc.wantRotatedSkipped {
+		assert.False(t, rotated.Load(), "expected OnSessionRotated NOT to be called on Release during drain")
 	}
 }
 
@@ -91,28 +83,22 @@ func runPoolDrainCase(t *testing.T, tc poolDrainCase) {
 	if tc.holdLease {
 		var err error
 		lease, err = pool.AcquireLease(ctx, heldTarget)
-		if err != nil {
-			t.Fatalf("AcquireLease failed: %v", err)
-		}
+		require.NoError(t, err, "AcquireLease failed")
 		defer lease.Release()
 	}
 
 	pool.BeginDrain()
 	pool.BeginDrain()
-	if !pool.Draining() {
-		t.Fatalf("expected pool to report draining after BeginDrain")
-	}
+	require.True(t, pool.Draining(), "expected pool to report draining after BeginDrain")
 	waitPoolBackground(pool)
 
-	if tc.wantIdleEvicted && poolHasDaemon(pool, idleTarget) {
-		t.Errorf("expected idle daemon %q to be evicted by BeginDrain", idleTarget)
+	if tc.wantIdleEvicted {
+		assert.False(t, poolHasDaemon(pool, idleTarget), "expected idle daemon %q to be evicted by BeginDrain", idleTarget)
 	}
 	if tc.acquireDuringDrain {
 		var err error
 		lease, err = pool.AcquireLease(ctx, pinnedTarget)
-		if err != nil {
-			t.Fatalf("expected AcquireLease to succeed during drain for pinned turn, got: %v", err)
-		}
+		require.NoError(t, err, "expected AcquireLease to succeed during drain for pinned turn")
 		defer lease.Release()
 		releaseTarget = pinnedTarget
 	}
@@ -154,10 +140,7 @@ type drainColdCase struct {
 
 func runDrainColdCase(t *testing.T, tc drainColdCase) {
 	t.Helper()
-	if got := isLeaseCold(tc.turnCount, tc.recordSess, tc.daemonSess); got != tc.wantCold {
-		t.Errorf("isLeaseCold(turns=%d record=%q daemon=%q) = %v, want %v",
-			tc.turnCount, tc.recordSess, tc.daemonSess, got, tc.wantCold)
-	}
+	assert.Equal(t, tc.wantCold, isLeaseCold(tc.turnCount, tc.recordSess, tc.daemonSess), "isLeaseCold(turns=%d record=%q daemon=%q)", tc.turnCount, tc.recordSess, tc.daemonSess)
 }
 
 func TestUnifiedProcessPool_AcquireLease_DrainColdCheck_Suite(t *testing.T) {
@@ -207,34 +190,23 @@ func TestUnifiedProcessPool_DrainDuringBackgroundRotation(t *testing.T) {
 
 	const targetKey = "drain-bg-target"
 	lease, err := pool.AcquireLease(ctx, targetKey)
-	if err != nil {
-		t.Fatalf("AcquireLease failed: %v", err)
-	}
+	require.NoError(t, err, "AcquireLease failed")
 
-	if _, err := lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p1", Ctx: ctx}); err != nil {
-		t.Fatalf("Execute failed: %v", err)
-	}
+	_, err = lease.Execute(ctx, &TurnContext{TurnID: "t1", Prompt: "p1", Ctx: ctx})
+	require.NoError(t, err, "Execute failed")
 
 	// Release triggers background rotation (spawnCount reaches 2)
-	if err := lease.Release(); err != nil {
-		t.Fatalf("Release failed: %v", err)
-	}
+	require.NoError(t, lease.Release(), "Release failed")
 
 	<-spawnStarted
 	// While spawner is blocked in RotateDaemon during background rotation, begin drain:
 	pool.BeginDrain()
-	if !pool.Draining() {
-		t.Fatalf("expected pool to be draining")
-	}
+	require.True(t, pool.Draining(), "expected pool to be draining")
 
 	// Unblock spawn and wait for background upkeep to settle
 	close(proceedSpawn)
 	waitPoolBackground(pool)
 
-	if poolHasDaemon(pool, targetKey) {
-		t.Errorf("expected daemon to be evicted when pool drained during background rotation")
-	}
-	if onRotatedCalled.Load() {
-		t.Errorf("expected OnSessionRotated NOT to be called when pool drains during background rotation")
-	}
+	assert.False(t, poolHasDaemon(pool, targetKey), "expected daemon to be evicted when pool drained during background rotation")
+	assert.False(t, onRotatedCalled.Load(), "expected OnSessionRotated NOT to be called when pool drains during background rotation")
 }
