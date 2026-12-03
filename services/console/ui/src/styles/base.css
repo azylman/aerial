@@ -43,8 +43,6 @@
     --accent-sapphire: var(--ae-info);
 
     /* Semantic Surface & Component Tokens */
-    --brand-bg: #cba6f7;
-    --brand-fg: #11111b;
     --tab-track-bg: #141420;
     --tab-active-bg: #313244;
     --tab-active-fg: #cdd6f4;
@@ -96,8 +94,6 @@
     --accent-sapphire: #2563eb;
 
     /* Semantic Surface & Component Tokens */
-    --brand-bg: #0f172a;
-    --brand-fg: #ffffff;
     --tab-track-bg: #f1f5f9;
     --tab-active-bg: #ffffff;
     --tab-active-fg: #0f172a;

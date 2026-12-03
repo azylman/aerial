@@ -52,11 +52,8 @@ describe('Header', () => {
   afterEach(cleanup);
 
   it('matches the static header before any data arrives', () => {
-    const { container } = render(<Header />);
+    render(<Header />);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Aerial Console');
-    const brandSvg = container.querySelector('.brand-badge svg');
-    expect(brandSvg).toBeTruthy();
-    expect(brandSvg?.getAttribute('viewBox')).toBe('0 0 128 128');
     expect(screen.getByText('Ready')).toBeTruthy();
     expect(badges()).toEqual({ Overview: null, Tasks: '0', Schedules: '0', Memory: '0', Builds: '0', Docket: null });
     const telemetry = screen.getByRole('tab', { name: /Overview/ });
