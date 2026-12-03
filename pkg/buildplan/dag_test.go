@@ -1,10 +1,10 @@
 package buildplan
 
 import (
-	"errors"
-	"slices"
-	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // dagChunk builds a chunk for DAG tests; a nil deps leaves DependsOn unset.
@@ -52,21 +52,16 @@ func runDAGTestCases(t *testing.T, tests []dagTestCase) {
 			t.Parallel()
 			got, err := NormalizeAndValidateBuildDAG(tc.chunks)
 			if tc.wantSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("err = %v, want error containing %q", err, tc.wantSubstr)
-				}
+				require.ErrorContains(t, err, tc.wantSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err)
 			for i, want := range tc.wantDeps {
-				if len(want) == 0 && len(got[i].DependsOn) == 0 {
+				if len(want) == 0 {
+					assert.Empty(t, got[i].DependsOn, "chunk[%d].DependsOn", i)
 					continue
 				}
-				if !slices.Equal(got[i].DependsOn, want) {
-					t.Errorf("chunk[%d].DependsOn = %v, want %v", i, got[i].DependsOn, want)
-				}
+				assert.Equal(t, want, got[i].DependsOn, "chunk[%d].DependsOn", i)
 			}
 		})
 	}
@@ -188,9 +183,7 @@ func TestIsPRDependencyCodeReady(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := IsPRDependencyCodeReady(tc.chunk)
-			if got != tc.want {
-				t.Errorf("IsPRDependencyCodeReady(%+v) = %v, want %v", tc.chunk, got, tc.want)
-			}
+			assert.Equal(t, tc.want, got, "IsPRDependencyCodeReady(%+v)", tc.chunk)
 		})
 	}
 }
@@ -236,14 +229,10 @@ func TestValidateCreateBuildInputs(t *testing.T) {
 			t.Parallel()
 			err := ValidateCreateBuildInputs(tc.buildID, "th1", "obj", tc.chunks)
 			if tc.wantSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("err = %v, want error containing %q", err, tc.wantSubstr)
-				}
+				require.ErrorContains(t, err, tc.wantSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
+			require.NoError(t, err)
 		})
 	}
 }
@@ -269,8 +258,10 @@ func TestCheckChunkDependenciesReady_ModeAndStatus(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			err := CheckChunkDependenciesReady(tc.chunk, chunks)
-			if (err != nil) != tc.wantErr {
-				t.Errorf("CheckChunkDependenciesReady(%s) err = %v, wantErr = %v", tc.name, err, tc.wantErr)
+			if tc.wantErr {
+				assert.Error(t, err, "CheckChunkDependenciesReady(%s)", tc.name)
+			} else {
+				assert.NoError(t, err, "CheckChunkDependenciesReady(%s)", tc.name)
 			}
 		})
 	}
@@ -296,9 +287,7 @@ func TestIsTerminalChunkStatus(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
-			if got := IsTerminalChunkStatus(tc.status); got != tc.want {
-				t.Errorf("IsTerminalChunkStatus(%q) = %v, want %v", tc.status, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsTerminalChunkStatus(tc.status), "IsTerminalChunkStatus(%q)", tc.status)
 		})
 	}
 }
@@ -322,9 +311,7 @@ func TestIsTerminalBuildStatus(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.status, func(t *testing.T) {
 			t.Parallel()
-			if got := IsTerminalBuildStatus(tc.status); got != tc.want {
-				t.Errorf("IsTerminalBuildStatus(%q) = %v, want %v", tc.status, got, tc.want)
-			}
+			assert.Equal(t, tc.want, IsTerminalBuildStatus(tc.status), "IsTerminalBuildStatus(%q)", tc.status)
 		})
 	}
 }
@@ -356,13 +343,9 @@ func TestBuildTransitiveClosure(t *testing.T) {
 				idMap[c.ID] = i
 			}
 			got := BuildTransitiveClosure(tc.chunks, idMap)
-			if len(got) != len(tc.wantReach) {
-				t.Fatalf("len(reach) = %d, want %d", len(got), len(tc.wantReach))
-			}
+			require.Len(t, got, len(tc.wantReach), "reach")
 			for i := range got {
-				if !slices.Equal(got[i], tc.wantReach[i]) {
-					t.Errorf("reach[%d] = %v, want %v", i, got[i], tc.wantReach[i])
-				}
+				assert.Equal(t, tc.wantReach[i], got[i], "reach[%d]", i)
 			}
 		})
 	}
@@ -396,17 +379,12 @@ func TestValidateUpdateChunkDAG(t *testing.T) {
 			t.Parallel()
 			got, err := ValidateUpdateChunkDAG(tc.existing, tc.updatedIdx, tc.updated)
 			if tc.wantSubstr != "" {
-				if !errors.Is(err, ErrInvalidBuildInput) || !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("err = %v, want ErrInvalidBuildInput containing %q", err, tc.wantSubstr)
-				}
+				require.ErrorIs(t, err, ErrInvalidBuildInput)
+				require.ErrorContains(t, err, tc.wantSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !slices.Equal(got, tc.wantDeps) {
-				t.Errorf("deps = %v, want %v", got, tc.wantDeps)
-			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantDeps, got, "deps")
 		})
 	}
 }
@@ -434,21 +412,15 @@ func TestValidateAppendChunksDAG(t *testing.T) {
 			t.Parallel()
 			got, err := ValidateAppendChunksDAG(tc.existing, tc.appended)
 			if tc.wantSubstr != "" {
-				if !errors.Is(err, ErrInvalidBuildInput) || !strings.Contains(err.Error(), tc.wantSubstr) {
-					t.Fatalf("err = %v, want ErrInvalidBuildInput containing %q", err, tc.wantSubstr)
-				}
+				require.ErrorIs(t, err, ErrInvalidBuildInput)
+				require.ErrorContains(t, err, tc.wantSubstr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if len(got) != len(tc.wantDeps) {
-				t.Fatalf("len = %d, want %d", len(got), len(tc.wantDeps))
-			}
+			require.NoError(t, err)
+			require.Len(t, got, len(tc.wantDeps))
 			for i := range got {
-				if got[i].ID != tc.appended[i].ID || !slices.Equal(got[i].DependsOn, tc.wantDeps[i]) {
-					t.Errorf("appended[%d] = %s %v, want %s %v", i, got[i].ID, got[i].DependsOn, tc.appended[i].ID, tc.wantDeps[i])
-				}
+				assert.Equal(t, tc.appended[i].ID, got[i].ID, "appended[%d] ID", i)
+				assert.Equal(t, tc.wantDeps[i], got[i].DependsOn, "appended[%d] deps", i)
 			}
 		})
 	}
@@ -485,9 +457,7 @@ func TestRelinkDependenciesAfterRemoval(t *testing.T) {
 			t.Parallel()
 			RelinkDependenciesAfterRemoval(tc.remaining, tc.removedID, tc.removedDeps)
 			for i, want := range tc.wantDeps {
-				if !slices.Equal(tc.remaining[i].DependsOn, want) {
-					t.Errorf("chunk[%d].DependsOn = %v, want %v", i, tc.remaining[i].DependsOn, want)
-				}
+				assert.Equal(t, want, tc.remaining[i].DependsOn, "chunk[%d].DependsOn", i)
 			}
 		})
 	}

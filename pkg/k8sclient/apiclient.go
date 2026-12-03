@@ -11,8 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/k8sauth"
 )
+
+const errDomain = "pkg.k8sclient"
 
 const (
 	defaultAPIServerTimeout       = 15 * time.Second
@@ -70,7 +74,7 @@ func DoJSON(ctx context.Context, client *http.Client, method, endpoint, contentT
 
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, reqBody)
 	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "create request")
 	}
 	req.Header.Set("Accept", "application/json")
 	if contentType != "" {
@@ -82,13 +86,13 @@ func DoJSON(ctx context.Context, client *http.Client, method, endpoint, contentT
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("execute request: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "execute request")
 	}
 	defer resp.Body.Close()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes))
 	if err != nil {
-		return nil, fmt.Errorf("read response: %w", err)
+		return nil, oops.In(errDomain).Wrapf(err, "read response")
 	}
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		errBody := strings.TrimSpace(string(respBody))

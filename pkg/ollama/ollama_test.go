@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 type errRoundTripper struct{}
@@ -50,9 +52,7 @@ func TestNewDynamicClient_TableDriven(t *testing.T) {
 				client = NewDynamicClient(func() Config { return tc.cfg })
 			}
 
-			if got := client.config().BaseURL; got != tc.wantBaseURL {
-				t.Errorf("config().BaseURL = %q, want %q", got, tc.wantBaseURL)
-			}
+			assert.Equal(t, tc.wantBaseURL, client.config().BaseURL, "config().BaseURL")
 		})
 	}
 }
@@ -112,16 +112,10 @@ func TestGenerateEmbedding_GuardsAndTransport(t *testing.T) {
 
 			emb, err := client.GenerateEmbedding(ctx, tc.text, false, 1)
 			if tc.wantErrSubstr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
-					t.Fatalf("GenerateEmbedding() error = %v, want substring %q", err, tc.wantErrSubstr)
-				}
+				require.ErrorContains(t, err, tc.wantErrSubstr, "GenerateEmbedding()")
 			} else {
-				if err != nil {
-					t.Fatalf("GenerateEmbedding() unexpected error = %v", err)
-				}
-				if !reflect.DeepEqual(emb, tc.wantEmbedding) {
-					t.Errorf("GenerateEmbedding() got = %v, want = %v", emb, tc.wantEmbedding)
-				}
+				require.NoError(t, err, "GenerateEmbedding()")
+				assert.Equal(t, tc.wantEmbedding, emb, "GenerateEmbedding()")
 			}
 		})
 	}
@@ -197,20 +191,14 @@ func runGenerateEmbeddingCase(t *testing.T, tc generateEmbeddingTestCase) {
 func assertGenerateEmbeddingResult(t *testing.T, tc generateEmbeddingTestCase, emb []float32, err error, attemptCount int64) {
 	t.Helper()
 	if tc.wantErrSubstr != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSubstr) {
-			t.Fatalf("GenerateEmbedding() error = %v, want substring %q", err, tc.wantErrSubstr)
-		}
+		require.ErrorContains(t, err, tc.wantErrSubstr, "GenerateEmbedding()")
 	} else {
-		if err != nil {
-			t.Fatalf("GenerateEmbedding() unexpected error = %v", err)
-		}
-		if !reflect.DeepEqual(emb, tc.wantEmbedding) {
-			t.Errorf("GenerateEmbedding() got = %v, want = %v", emb, tc.wantEmbedding)
-		}
+		require.NoError(t, err, "GenerateEmbedding()")
+		assert.Equal(t, tc.wantEmbedding, emb, "GenerateEmbedding()")
 	}
 
-	if tc.wantAttempts > 0 && int(attemptCount) != tc.wantAttempts {
-		t.Errorf("server request attempts = %d, want = %d", attemptCount, tc.wantAttempts)
+	if tc.wantAttempts > 0 {
+		assert.Equal(t, tc.wantAttempts, int(attemptCount), "server request attempts")
 	}
 }
 

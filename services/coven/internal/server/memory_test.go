@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
-	"slices"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/coven/internal/config"
 	"github.com/azylman/aerial/services/coven/internal/store"
@@ -56,9 +58,7 @@ func TestCosineSimilarity(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := CosineSimilarity(tc.a, tc.b)
-			if diff := got - tc.wantNear; diff > 1e-4 || diff < -1e-4 {
-				t.Errorf("CosineSimilarity() = %f, want ~%f", got, tc.wantNear)
-			}
+			assert.InDelta(t, tc.wantNear, got, 1e-4, "CosineSimilarity()")
 		})
 	}
 }
@@ -134,14 +134,12 @@ func TestMMRSelect(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			got := MMRSelect(tc.candidates, tc.lambda, tc.limit)
-			if len(got) != tc.wantCount {
-				t.Fatalf("MMRSelect() returned %d facts, want %d", len(got), tc.wantCount)
+			require.Len(t, got, tc.wantCount, "MMRSelect()")
+			if tc.wantCount > 0 && tc.wantFirst > 0 {
+				assert.Equal(t, tc.wantFirst, got[0].Fact.ID, "MMRSelect()[0].Fact.ID")
 			}
-			if tc.wantCount > 0 && tc.wantFirst > 0 && got[0].Fact.ID != tc.wantFirst {
-				t.Errorf("MMRSelect()[0].Fact.ID = %d, want %d", got[0].Fact.ID, tc.wantFirst)
-			}
-			if tc.wantCount > 1 && tc.wantSecond > 0 && got[1].Fact.ID != tc.wantSecond {
-				t.Errorf("MMRSelect()[1].Fact.ID = %d, want %d", got[1].Fact.ID, tc.wantSecond)
+			if tc.wantCount > 1 && tc.wantSecond > 0 {
+				assert.Equal(t, tc.wantSecond, got[1].Fact.ID, "MMRSelect()[1].Fact.ID")
 			}
 		})
 	}
@@ -159,21 +157,15 @@ type toolFactRow struct {
 func toolFactRows(t *testing.T, db store.DBTX) []toolFactRow {
 	t.Helper()
 	rows, err := db.QueryContext(context.Background(), `SELECT id, fact_text, reinforce_count, source_agent FROM facts ORDER BY id`)
-	if err != nil {
-		t.Fatalf("query facts: %v", err)
-	}
+	require.NoError(t, err, "query facts")
 	defer rows.Close()
 	var got []toolFactRow
 	for rows.Next() {
 		var r toolFactRow
-		if err := rows.Scan(&r.id, &r.text, &r.reinforceCount, &r.sourceAgent); err != nil {
-			t.Fatalf("scan facts: %v", err)
-		}
+		require.NoError(t, rows.Scan(&r.id, &r.text, &r.reinforceCount, &r.sourceAgent), "scan facts")
 		got = append(got, r)
 	}
-	if err := rows.Err(); err != nil {
-		t.Fatalf("read facts: %v", err)
-	}
+	require.NoError(t, rows.Err(), "read facts")
 	return got
 }
 
@@ -215,31 +207,25 @@ func TestToolHandler_MemorySearch(t *testing.T) {
 			t.Parallel()
 			db := newTestDB(t)
 			s := store.NewSQLStore(db)
-			if _, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
-			if _, err := s.InsertFact(context.Background(), "User works in tech", techEmb); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			_, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0))
+			require.NoError(t, err, "seed")
+			_, err = s.InsertFact(context.Background(), "User works in tech", techEmb)
+			require.NoError(t, err, "seed")
 			execSQL(t, db, tc.sabotage)
 			ollama := &MockOllamaClient{embedding: testEmbedding(1.0), err: tc.ollamaErr}
 			handler := NewToolHandler(&config.Config{}, s, ollama)
 			out, err := handler.MemorySearch(context.Background(), tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MemorySearch() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "MemorySearch()")
+			} else {
+				require.NoError(t, err, "MemorySearch()")
 			}
 			if tc.wantErr {
 				return
 			}
-			if got := toolFactTexts(out.Facts); !slices.Equal(got, tc.wantFacts) {
-				t.Errorf("facts = %q, want %q", got, tc.wantFacts)
-			}
-			if out.Count != len(tc.wantFacts) {
-				t.Errorf("out.Count = %d, want %d", out.Count, len(tc.wantFacts))
-			}
-			if out.Context != "" {
-				t.Errorf("expected empty out.Context on MemorySearchOutput, got %q", out.Context)
-			}
+			assert.Equal(t, tc.wantFacts, toolFactTexts(out.Facts), "facts")
+			assert.Equal(t, len(tc.wantFacts), out.Count, "out.Count")
+			assert.Empty(t, out.Context, "expected empty out.Context on MemorySearchOutput")
 		})
 	}
 }
@@ -258,27 +244,19 @@ func TestToolHandler_MemorySearch_MMRLambdaPreservesSecondRelevantFact(t *testin
 	emb2 := make([]float32, store.ExpectedEmbeddingDim)
 	emb2[0] = 0.50
 	emb2[1] = 0.8660254
-	if _, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0)); err != nil {
-		t.Fatalf("seed 1: %v", err)
-	}
-	if _, err := s.InsertFact(context.Background(), "User owns a home", emb2); err != nil {
-		t.Fatalf("seed 2: %v", err)
-	}
-	if _, err := s.InsertFact(context.Background(), "User likes hiking", testEmbeddingAt(2, 1.0)); err != nil {
-		t.Fatalf("seed 3: %v", err)
-	}
-	if _, err := s.InsertFact(context.Background(), "User plays chess", testEmbedding(-1.0)); err != nil {
-		t.Fatalf("seed 4: %v", err)
-	}
+	_, err := s.InsertFact(context.Background(), "User lives in Metropolis", testEmbedding(1.0))
+	require.NoError(t, err, "seed 1")
+	_, err = s.InsertFact(context.Background(), "User owns a home", emb2)
+	require.NoError(t, err, "seed 2")
+	_, err = s.InsertFact(context.Background(), "User likes hiking", testEmbeddingAt(2, 1.0))
+	require.NoError(t, err, "seed 3")
+	_, err = s.InsertFact(context.Background(), "User plays chess", testEmbedding(-1.0))
+	require.NoError(t, err, "seed 4")
 	handler := NewToolHandler(&config.Config{}, s, &MockOllamaClient{embedding: testEmbedding(1.0)})
 	out, err := handler.MemorySearch(context.Background(), MemorySearchArgs{Query: "Metropolis", Limit: 2})
-	if err != nil {
-		t.Fatalf("MemorySearch() err = %v", err)
-	}
+	require.NoError(t, err, "MemorySearch()")
 	want := []string{"User lives in Metropolis", "User owns a home"}
-	if got := toolFactTexts(out.Facts); !slices.Equal(got, want) {
-		t.Errorf("facts = %q, want %q", got, want)
-	}
+	assert.Equal(t, want, toolFactTexts(out.Facts), "facts")
 }
 
 func TestToolHandler_MemoryStore(t *testing.T) {
@@ -391,25 +369,20 @@ func TestToolHandler_MemoryStore(t *testing.T) {
 			t.Parallel()
 			db := newTestDB(t)
 			s := store.NewSQLStore(db)
-			if _, err := s.InsertFact(context.Background(), "Existing Fact", testEmbedding(1.0)); err != nil {
-				t.Fatalf("seed: %v", err)
-			}
+			_, err := s.InsertFact(context.Background(), "Existing Fact", testEmbedding(1.0))
+			require.NoError(t, err, "seed")
 			execSQL(t, db, tc.sabotage)
 			ollama := &MockOllamaClient{embedding: tc.emb, err: tc.ollamaErr}
 			handler := NewToolHandler(&config.Config{Stack: tc.handlerStack}, s, ollama)
 			out, err := handler.MemoryStore(context.Background(), tc.args)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MemoryStore() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "MemoryStore()")
+			} else {
+				require.NoError(t, err, "MemoryStore()")
 			}
-			if out.Action != tc.wantAction {
-				t.Errorf("out.Action = %q, want %q", out.Action, tc.wantAction)
-			}
-			if out.FactID != tc.wantID {
-				t.Errorf("out.FactID = %d, want %d", out.FactID, tc.wantID)
-			}
-			if got := toolFactRows(t, db); !slices.Equal(got, tc.wantRows) {
-				t.Errorf("facts = %+v, want %+v", got, tc.wantRows)
-			}
+			assert.Equal(t, tc.wantAction, out.Action, "out.Action")
+			assert.Equal(t, tc.wantID, out.FactID, "out.FactID")
+			assert.Equal(t, tc.wantRows, toolFactRows(t, db), "facts")
 		})
 	}
 }
@@ -449,15 +422,13 @@ func TestToolHandler_MemoryStoreWithInput(t *testing.T) {
 			ollama := &MockOllamaClient{embedding: testEmbedding(1.0)}
 			handler := NewToolHandler(&config.Config{Stack: "agent-beta"}, store.NewSQLStore(db), ollama)
 			out, err := handler.MemoryStoreWithInput(context.Background(), tc.input)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("MemoryStoreWithInput() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "MemoryStoreWithInput()")
+			} else {
+				require.NoError(t, err, "MemoryStoreWithInput()")
 			}
-			if out.Action != tc.wantAction {
-				t.Errorf("out.Action = %q, want %q", out.Action, tc.wantAction)
-			}
-			if got := toolFactRows(t, db); !slices.Equal(got, tc.wantRows) {
-				t.Errorf("facts = %+v, want %+v", got, tc.wantRows)
-			}
+			assert.Equal(t, tc.wantAction, out.Action, "out.Action")
+			assert.Equal(t, tc.wantRows, toolFactRows(t, db), "facts")
 		})
 	}
 }

@@ -2,10 +2,11 @@ package store
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/ollama"
 	"github.com/azylman/aerial/pkg/tracing"
@@ -70,7 +71,7 @@ func NewOllamaClient(cfg *config.OllamaConfig) *Client {
 // If isQuery is true and queryPrefix is configured, prepends the query prefix to the prompt.
 func (c *Client) GenerateEmbedding(ctx context.Context, text string, isQuery bool, maxRetries int) ([]float32, error) {
 	if strings.TrimSpace(c.baseURL) == "" {
-		return nil, errors.New("ollama base URL is not configured")
+		return nil, oops.In(errDomain).New("ollama base URL is not configured")
 	}
 	return c.Client.GenerateEmbedding(ctx, text, isQuery, maxRetries)
 }

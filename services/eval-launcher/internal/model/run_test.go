@@ -132,6 +132,19 @@ func TestRunRequestValidate_Valid(t *testing.T) {
 				TimeoutSeconds: 3600,
 			},
 		},
+		{
+			name: "claude with beacon-chaos seed_dir and prompt_file",
+			req: model.RunRequest{
+				RunID:          "run-2026-11",
+				Engine:         "claude",
+				Mode:           "treatment",
+				Spec:           "evals/specs/spec-08-coalesced-projections/requirements.md",
+				SeedDir:        "evals/specs/spec-08-coalesced-projections/seed",
+				PromptFile:     "evals/specs/spec-08-coalesced-projections/prompt.md",
+				Grader:         "beacon-chaos",
+				TimeoutSeconds: 3600,
+			},
+		},
 	}
 
 	for _, tc := range tests {

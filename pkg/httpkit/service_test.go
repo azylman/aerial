@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 func TestRunService(t *testing.T) {
@@ -42,18 +44,12 @@ func TestRunService(t *testing.T) {
 				},
 				Exit: func(format string, args ...any) { gotExit = fmt.Sprintf(format, args...) },
 			})
-			if gotPath != "/cfg/svc.yaml" {
-				t.Errorf("Load path = %q, want %q", gotPath, "/cfg/svc.yaml")
+			assert.Equal(t, "/cfg/svc.yaml", gotPath, "Load path")
+			assert.Equal(t, tc.wantRun, ran, "ran")
+			if tc.wantRun {
+				assert.Equal(t, "loaded", gotCfg, "Run cfg")
 			}
-			if ran != tc.wantRun {
-				t.Errorf("ran = %v, want %v", ran, tc.wantRun)
-			}
-			if tc.wantRun && gotCfg != "loaded" {
-				t.Errorf("Run cfg = %q, want %q", gotCfg, "loaded")
-			}
-			if gotExit != tc.wantExit {
-				t.Errorf("exit = %q, want %q", gotExit, tc.wantExit)
-			}
+			assert.Equal(t, tc.wantExit, gotExit, "exit")
 		})
 	}
 }

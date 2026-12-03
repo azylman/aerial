@@ -15,10 +15,14 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/samber/oops"
+
 	"github.com/azylman/aerial/pkg/eriwire"
 	"github.com/azylman/aerial/pkg/progresscard"
 	"github.com/azylman/aerial/pkg/prwire"
 )
+
+const errDomain = "pkg.buildplan"
 
 // VanadisBuild represents a multi-chunk engineering build run.
 type VanadisBuild struct {
@@ -202,7 +206,7 @@ func NormalizeChunkMode(raw string) (string, error) {
 	case chunkModeAction:
 		return chunkModeAction, nil
 	default:
-		return "", fmt.Errorf("invalid chunk mode %q: must be 'pr' or 'action'", raw)
+		return "", oops.In(errDomain).Errorf("invalid chunk mode %q: must be 'pr' or 'action'", raw)
 	}
 }
 
@@ -218,7 +222,7 @@ func NormalizeChunkEffort(effort string) (string, error) {
 	case eriwire.EffortLow:
 		return eriwire.EffortLow, nil
 	default:
-		return "", fmt.Errorf("invalid chunk effort %q: must be 'low', 'medium', or 'high'", effort)
+		return "", oops.In(errDomain).Errorf("invalid chunk effort %q: must be 'low', 'medium', or 'high'", effort)
 	}
 }
 
@@ -226,22 +230,22 @@ func NormalizeChunkEffort(effort string) (string, error) {
 func ValidateChunkModeAndRepo(idx int, modeStr, repo string, targetFiles, targetSymbols []string) error {
 	mode, err := NormalizeChunkMode(modeStr)
 	if err != nil {
-		return fmt.Errorf("chunk[%d] %w", idx, err)
+		return oops.In(errDomain).Errorf("chunk[%d] %w", idx, err)
 	}
 	switch mode {
 	case "pr":
 		if TrimRepo(repo) == "" {
-			return fmt.Errorf("chunk[%d] repo is required for pr mode", idx)
+			return oops.In(errDomain).Errorf("chunk[%d] repo is required for pr mode", idx)
 		}
 	case chunkModeAction:
 		if strings.TrimSpace(repo) != "" {
-			return fmt.Errorf("chunk[%d] action chunk must have empty repo", idx)
+			return oops.In(errDomain).Errorf("chunk[%d] action chunk must have empty repo", idx)
 		}
 		if len(targetFiles) > 0 {
-			return fmt.Errorf("chunk[%d] action chunk must not specify target_files", idx)
+			return oops.In(errDomain).Errorf("chunk[%d] action chunk must not specify target_files", idx)
 		}
 		if len(targetSymbols) > 0 {
-			return fmt.Errorf("chunk[%d] action chunk must not specify target_symbols", idx)
+			return oops.In(errDomain).Errorf("chunk[%d] action chunk must not specify target_symbols", idx)
 		}
 	}
 	return nil
@@ -422,18 +426,18 @@ func ValidateUpdateChunkInput(buildID, chunkRef string, req UpdateChunkRequest) 
 	cleanBuildID := strings.TrimSpace(buildID)
 	cleanChunkRef := strings.TrimSpace(chunkRef)
 	if cleanBuildID == "" || cleanChunkRef == "" {
-		return "", errors.New("build id and chunk ref are required")
+		return "", oops.In(errDomain).New("build id and chunk ref are required")
 	}
 	hasField := req.Mode != nil || strings.TrimSpace(req.Repo) != "" ||
 		strings.TrimSpace(req.Title) != "" || strings.TrimSpace(req.Instructions) != "" ||
 		len(req.TargetFiles) > 0 || len(req.TargetSymbols) > 0 ||
 		strings.TrimSpace(req.Effort) != "" || req.DependsOn != nil
 	if !hasField {
-		return "", errors.New("build id, chunk ref, and at least one updated field are required")
+		return "", oops.In(errDomain).New("build id, chunk ref, and at least one updated field are required")
 	}
 	if req.Mode != nil {
 		if strings.TrimSpace(*req.Mode) == "" {
-			return "", errors.New("mode cannot be empty string (must be 'pr' or 'action')")
+			return "", oops.In(errDomain).New("mode cannot be empty string (must be 'pr' or 'action')")
 		}
 		if _, err := NormalizeChunkMode(*req.Mode); err != nil {
 			return "", err
@@ -470,13 +474,13 @@ type SteerChunkResult struct {
 // ValidateSteerChunkInput trims and validates that buildID, chunkRef, and prompt are all non-empty.
 func ValidateSteerChunkInput(buildID, chunkRef, prompt string) error {
 	if strings.TrimSpace(buildID) == "" {
-		return errors.New("build id is required")
+		return oops.In(errDomain).New("build id is required")
 	}
 	if strings.TrimSpace(chunkRef) == "" {
-		return errors.New("chunk ref is required")
+		return oops.In(errDomain).New("chunk ref is required")
 	}
 	if strings.TrimSpace(prompt) == "" {
-		return errors.New("prompt is required")
+		return oops.In(errDomain).New("prompt is required")
 	}
 	return nil
 }

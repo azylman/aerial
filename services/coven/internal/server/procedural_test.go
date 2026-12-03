@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/services/coven/internal/store"
 )
 
@@ -136,12 +139,8 @@ func TestEvaluateProceduralCandidateAdmission(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			admit, reason := EvaluateProceduralCandidateAdmission(tc.item)
-			if admit != tc.wantAdmit {
-				t.Errorf("admit = %v, want %v (reason: %q)", admit, tc.wantAdmit, reason)
-			}
-			if reason != tc.wantReason {
-				t.Errorf("reason = %q, want %q", reason, tc.wantReason)
-			}
+			assert.Equal(t, tc.wantAdmit, admit, "admit (reason: %q)", reason)
+			assert.Equal(t, tc.wantReason, reason, "reason")
 		})
 	}
 }
@@ -165,9 +164,7 @@ func seedProceduralCandidates(t testing.TB, s *store.SQLStore, cands []store.Pro
 			cand.Embedding = testEmbeddingAt(100+i, 1.0)
 		}
 		id, err := s.InsertProceduralCandidate(context.Background(), cand)
-		if err != nil {
-			t.Fatalf("seed procedural candidate %q: %v", cand.Trigger, err)
-		}
+		require.NoError(t, err, "seed procedural candidate %q", cand.Trigger)
 		ids = append(ids, id)
 	}
 	return ids
@@ -189,9 +186,7 @@ func TestFormatProceduralCandidateEmbeddingText(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FormatProceduralCandidateEmbeddingText(tc.item); got != tc.want {
-				t.Errorf("FormatProceduralCandidateEmbeddingText() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatProceduralCandidateEmbeddingText(tc.item), "FormatProceduralCandidateEmbeddingText()")
 		})
 	}
 }
@@ -305,23 +300,21 @@ func runProcessThreadFactsProceduralCase(t *testing.T, tc processThreadFactsProc
 	}
 
 	err := processThreadFacts(ctx, s, client, llm, "th-proc")
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("processThreadFacts() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "processThreadFacts()")
+	} else {
+		require.NoError(t, err, "processThreadFacts()")
 	}
-	if tc.wantPromptContains != "" && !strings.Contains(capturedPrompt, tc.wantPromptContains) {
-		t.Errorf("prompt missing %q:\n%s", tc.wantPromptContains, capturedPrompt)
+	if tc.wantPromptContains != "" {
+		assert.Contains(t, capturedPrompt, tc.wantPromptContains, "prompt")
 	}
-	if tc.wantEmbeddedText != "" && client.lastText != tc.wantEmbeddedText {
-		t.Errorf("embedded text = %q, want %q", client.lastText, tc.wantEmbeddedText)
+	if tc.wantEmbeddedText != "" {
+		assert.Equal(t, tc.wantEmbeddedText, client.lastText, "embedded text")
 	}
 	if tc.sabotage != sabotageProcedural {
-		if got := proceduralRows(t, db); !equalStrings(got, tc.wantCandidates) {
-			t.Errorf("procedural candidates = %q, want %q", got, tc.wantCandidates)
-		}
+		assert.Equal(t, tc.wantCandidates, proceduralRows(t, db), "procedural candidates")
 	}
-	if got := watermarkRow(t, db, "th-proc"); got != tc.wantWatermark {
-		t.Errorf("watermark = %s, want %s", got, tc.wantWatermark)
-	}
+	assert.Equal(t, tc.wantWatermark, watermarkRow(t, db, "th-proc"), "watermark")
 }
 
 func TestProcessThreadFacts_ProceduralCandidates(t *testing.T) {
@@ -471,24 +464,20 @@ Body content text here.`,
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			gotName, gotDesc, gotBody, err := ParseSkillFrontmatter(tc.input)
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("ParseSkillFrontmatter() err = %v, wantErr = %v", err, tc.wantErr)
+			if tc.wantErr {
+				require.Error(t, err, "ParseSkillFrontmatter()")
+			} else {
+				require.NoError(t, err, "ParseSkillFrontmatter()")
 			}
 			if tc.wantErr {
-				if tc.errContains != "" && !strings.Contains(err.Error(), tc.errContains) {
-					t.Errorf("error %q does not contain %q", err.Error(), tc.errContains)
+				if tc.errContains != "" {
+					assert.ErrorContains(t, err, tc.errContains)
 				}
 				return
 			}
-			if gotName != tc.wantName {
-				t.Errorf("name = %q, want %q", gotName, tc.wantName)
-			}
-			if gotDesc != tc.wantDesc {
-				t.Errorf("desc = %q, want %q", gotDesc, tc.wantDesc)
-			}
-			if gotBody != tc.wantBody {
-				t.Errorf("body = %q, want %q", gotBody, tc.wantBody)
-			}
+			assert.Equal(t, tc.wantName, gotName, "name")
+			assert.Equal(t, tc.wantDesc, gotDesc, "desc")
+			assert.Equal(t, tc.wantBody, gotBody, "body")
 		})
 	}
 }
@@ -520,36 +509,24 @@ func setupScanCustomSkillsDir(t *testing.T, tc scanCustomSkillsCase) string {
 	for _, entry := range tc.entries {
 		fullPath := filepath.Join(rootDir, entry.relPath)
 		if entry.isDir {
-			if err := os.MkdirAll(fullPath, 0o755); err != nil {
-				t.Fatalf("failed to create dir %s: %v", fullPath, err)
-			}
+			require.NoError(t, os.MkdirAll(fullPath, 0o755), "failed to create dir %s", fullPath)
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
-			t.Fatalf("failed to create parent dir for %s: %v", fullPath, err)
-		}
-		if err := os.WriteFile(fullPath, []byte(entry.content), 0o644); err != nil {
-			t.Fatalf("failed to write test file %s: %v", fullPath, err)
-		}
+		require.NoError(t, os.MkdirAll(filepath.Dir(fullPath), 0o755), "failed to create parent dir for %s", fullPath)
+		require.NoError(t, os.WriteFile(fullPath, []byte(entry.content), 0o644), "failed to write test file %s", fullPath)
 	}
 	return rootDir
 }
 
 func assertScanCustomSkillsResults(t *testing.T, tc scanCustomSkillsCase, skills []DiskSkill) {
 	t.Helper()
-	if len(skills) != tc.wantSkillLen {
-		t.Fatalf("skills len = %d, want %d", len(skills), tc.wantSkillLen)
-	}
+	require.Len(t, skills, tc.wantSkillLen, "skills len")
 	for i, wantRel := range tc.wantRelPaths {
-		if skills[i].RelPath != wantRel {
-			t.Errorf("skill[%d].RelPath = %q, want %q", i, skills[i].RelPath, wantRel)
-		}
+		assert.Equal(t, wantRel, skills[i].RelPath, "skill[%d].RelPath", i)
 	}
 	if tc.wantEmbsNil {
 		for i, s := range skills {
-			if len(s.Embedding) != 0 {
-				t.Errorf("skill[%d] embedding is not nil", i)
-			}
+			assert.Empty(t, s.Embedding, "skill[%d] embedding is not nil", i)
 		}
 	}
 }
@@ -564,12 +541,14 @@ func runScanCustomSkillsCase(t *testing.T, tc scanCustomSkillsCase) {
 	}
 
 	skills, err := ScanCustomSkills(context.Background(), rootDir, client)
-	if (err != nil) != tc.wantErr {
-		t.Fatalf("ScanCustomSkills() err = %v, wantErr = %v", err, tc.wantErr)
+	if tc.wantErr {
+		require.Error(t, err, "ScanCustomSkills()")
+	} else {
+		require.NoError(t, err, "ScanCustomSkills()")
 	}
 	if tc.wantErr {
-		if tc.errContains != "" && !strings.Contains(err.Error(), tc.errContains) {
-			t.Errorf("error %q does not contain %q", err.Error(), tc.errContains)
+		if tc.errContains != "" {
+			assert.ErrorContains(t, err, tc.errContains)
 		}
 		return
 	}
@@ -805,21 +784,13 @@ func planSkillConsolidationCases() []planSkillConsolidationCase {
 
 func assertPlanSkillBatches(t *testing.T, batches []SkillConsolidationBatch, tc planSkillConsolidationCase) {
 	t.Helper()
-	if len(batches) != tc.wantBatches {
-		t.Fatalf("batches len = %d, want %d", len(batches), tc.wantBatches)
-	}
+	require.Len(t, batches, tc.wantBatches, "batches len")
 	for i, wantAct := range tc.wantActions {
-		if batches[i].Action != wantAct {
-			t.Errorf("batch[%d].Action = %q, want %q", i, batches[i].Action, wantAct)
-		}
-		if batches[i].Domain != tc.wantDomains[i] {
-			t.Errorf("batch[%d].Domain = %q, want %q", i, batches[i].Domain, tc.wantDomains[i])
-		}
-		if len(batches[i].Candidates) != tc.wantCandCount[i] {
-			t.Errorf("batch[%d].Candidates len = %d, want %d", i, len(batches[i].Candidates), tc.wantCandCount[i])
-		}
-		if i < len(tc.wantRequireReview) && batches[i].RequireReview != tc.wantRequireReview[i] {
-			t.Errorf("batch[%d].RequireReview = %v, want %v", i, batches[i].RequireReview, tc.wantRequireReview[i])
+		assert.Equal(t, wantAct, batches[i].Action, "batch[%d].Action", i)
+		assert.Equal(t, tc.wantDomains[i], batches[i].Domain, "batch[%d].Domain", i)
+		assert.Len(t, batches[i].Candidates, tc.wantCandCount[i], "batch[%d].Candidates", i)
+		if i < len(tc.wantRequireReview) {
+			assert.Equal(t, tc.wantRequireReview[i], batches[i].RequireReview, "batch[%d].RequireReview", i)
 		}
 	}
 }
@@ -828,9 +799,7 @@ func runPlanSkillConsolidationCase(t *testing.T, tc planSkillConsolidationCase, 
 	t.Helper()
 	batches, skipped := PlanSkillConsolidation(tc.pending, diskSkills)
 	assertPlanSkillBatches(t, batches, tc)
-	if len(skipped) != 0 {
-		t.Errorf("skipped = %v, want none", skipped)
-	}
+	assert.Empty(t, skipped, "skipped")
 }
 
 func TestPlanSkillConsolidation(t *testing.T) {

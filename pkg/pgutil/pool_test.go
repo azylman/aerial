@@ -2,9 +2,9 @@ package pgutil
 
 import (
 	"context"
-	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/azylman/aerial/pkg/pgtest"
@@ -27,17 +27,11 @@ func TestNewPool(t *testing.T) {
 			t.Parallel()
 			pool, err := NewPool(context.Background(), tc.dsn, tc.opts)
 			if tc.wantErr != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
-					t.Fatalf("err = %v, want containing %q", err, tc.wantErr)
-				}
+				require.ErrorContains(t, err, tc.wantErr)
 				return
 			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got := pool.Config().MaxConns; got != tc.opts.MaxConns {
-				t.Fatalf("MaxConns = %d, want %d", got, tc.opts.MaxConns)
-			}
+			require.NoError(t, err)
+			require.Equal(t, tc.opts.MaxConns, pool.Config().MaxConns, "MaxConns")
 			pool.Close()
 		})
 	}
@@ -48,9 +42,7 @@ func TestNewPoolTracedQuery(t *testing.T) {
 	dsn := pgtest.NewDSN(t)
 
 	pool, err := NewPool(context.Background(), dsn, PoolOptions{MaxConns: 5, Ping: true})
-	if err != nil {
-		t.Fatalf("NewPool failed: %v", err)
-	}
+	require.NoError(t, err, "NewPool")
 	defer pool.Close()
 
 	sr.Reset()
@@ -58,12 +50,8 @@ func TestNewPoolTracedQuery(t *testing.T) {
 	defer parentSpan.End()
 
 	var one int
-	if err := pool.QueryRow(parentCtx, "SELECT 1").Scan(&one); err != nil {
-		t.Fatalf("QueryRow failed: %v", err)
-	}
-	if one != 1 {
-		t.Fatalf("got %d, want 1", one)
-	}
+	require.NoError(t, pool.QueryRow(parentCtx, "SELECT 1").Scan(&one), "QueryRow")
+	require.Equal(t, 1, one)
 
 	ended := sr.Ended()
 	var found bool
@@ -73,7 +61,5 @@ func TestNewPoolTracedQuery(t *testing.T) {
 			break
 		}
 	}
-	if !found {
-		t.Fatalf("expected child span 'postgresql SELECT' under parent %s, ended spans: %v", parentSpan.SpanContext().SpanID(), ended)
-	}
+	require.True(t, found, "expected child span 'postgresql SELECT' under parent %s, ended spans: %v", parentSpan.SpanContext().SpanID(), ended)
 }
