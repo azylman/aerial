@@ -57,29 +57,16 @@ function skeletonPage(id: string, title: string, summary: string): HandbookPage 
 
 export const HANDBOOK_CATEGORIES: readonly HandbookCategory[] = [
   {
-    id: 'overview',
+    id: 'getting-started',
     number: 1,
-    title: 'Overview',
-    summary: 'The closed-loop autonomous platform thesis and decoupled two-repository GitOps philosophy.',
+    title: 'Getting Started',
+    summary: 'Understand the closed-loop thesis, bootstrap a k3s cluster, wire secrets, configure config.yaml, and complete your first hour.',
     pages: [
       skeletonPage(
         'closed-loop-thesis',
         'Architecture & Closed-Loop Thesis',
         'How Aerial unifies a self-hosted application platform, autonomous software factory, and multimodal AI agent into one closed loop.'
       ),
-      skeletonPage(
-        'two-repo-gitops',
-        'Two-Repo GitOps Philosophy',
-        'Separating the generic open-source engine repository from private user configuration, rules, and cluster manifests.'
-      ),
-    ],
-  },
-  {
-    id: 'getting-started',
-    number: 2,
-    title: 'Getting Started',
-    summary: 'Bootstrap a single-node k3s cluster, wire Infisical secrets, configure config.yaml, and complete your first hour.',
-    pages: [
       skeletonPage(
         'cluster-bootstrap',
         'Prerequisites & Cluster Bootstrap',
@@ -103,92 +90,69 @@ export const HANDBOOK_CATEGORIES: readonly HandbookCategory[] = [
     ],
   },
   {
-    id: 'application-platform',
-    number: 3,
-    title: 'Application Platform',
-    summary: 'Gateway routing, PostgreSQL 19 with pgvector, Restate durable execution, NATS JetStream, and full-stack observability.',
+    id: 'using-and-customizing',
+    number: 2,
+    title: 'Using & Customizing',
+    summary: 'Switch CLI engines, use voice and browser tools, author and evolve skills, and connect custom MCP servers or webhooks.',
     pages: [
-      skeletonPage(
-        'gateway-routing',
-        'Gateway Routing & Service Discovery',
-        'NGINX Gateway Fabric routing, CoreDNS internal resolution, and LAN versus edge ingress separation.'
-      ),
-      skeletonPage(
-        'state-and-durability',
-        'PostgreSQL 19 & Restate Durable Execution',
-        'CloudNativePG PostgreSQL 19 with pgvector paired with Restate durable workflows and virtual objects.'
-      ),
-      skeletonPage(
-        'event-backbone',
-        'NATS JetStream Event Backbone',
-        'Durable cluster streams, consumer reconciliation, and decoupled event-driven service communication.'
-      ),
-      skeletonPage(
-        'observability',
-        'Observability (Metrics, Logs & Traces)',
-        'Unified telemetry with VictoriaMetrics, VictoriaLogs, VictoriaTraces, OpenTelemetry, and Grafana.'
-      ),
-    ],
-  },
-  {
-    id: 'software-factory',
-    number: 4,
-    title: 'Software Factory',
-    summary: 'Shared task graphs, tiered complexity reviews, multi-PR cross-repo orchestration, and declarative CI/CD.',
-    pages: [
-      skeletonPage(
-        'task-graph',
-        'Shared Task Graph & DAG Queue',
-        'Dependency-aware backlog tracking, ready queues, and semantic task search backed by Vikunja.'
-      ),
-      skeletonPage(
-        'tiered-review',
-        'Tiered Complexity & Code Review Panel',
-        'Routing changes across Tiers 0 to 3 with automated multi-agent plan and diff review panels.'
-      ),
-      skeletonPage(
-        'multi-pr-orchestration',
-        'Multi-PR Cross-Repo Orchestration',
-        'Coordinating ordered multi-chunk builds across engine, configuration, and sidecar repositories.'
-      ),
-      skeletonPage(
-        'ci-cd-gitops',
-        'Declarative Migrations, CI & GitOps Deploy',
-        'Declarative Atlas schema migrations, GitHub Actions verification, and push-triggered Flux CD rollouts.'
-      ),
-    ],
-  },
-  {
-    id: 'multimodal-agent',
-    number: 5,
-    title: 'Multimodal AI Agent',
-    summary: 'Stateless ingress, durable agent sessions, multi-engine CLI hot-swapping, hybrid memory, and multimodal I/O.',
-    pages: [
-      skeletonPage(
-        'ingress-and-sessions',
-        'Stateless Ingress & Durable Sessions',
-        'Handling Discord, voice, and prompt ingress with crash-resilient Restate thread and dispatch sessions.'
-      ),
       skeletonPage(
         'multi-engine-cli',
         'Multi-Engine CLI & Hot-Swapping',
         'Running and switching between CLI coding engines dynamically without losing conversation continuity.'
       ),
       skeletonPage(
-        'cognitive-memory',
-        'Hybrid RRF Memory & Dreaming',
-        'Reciprocal Rank Fusion semantic recall, memory reinforcement, and periodic dreaming consolidation.'
-      ),
-      skeletonPage(
         'multimodal-io',
         'Scheduling, Voice, Phone & Browser',
         'Persistent cron and event watches, local CUDA speech synthesis and recognition, PSTN calls, and browser automation.'
+      ),
+      skeletonPage(
+        'authoring-skills',
+        'Authoring SKILL.md Runbooks',
+        'Structuring progressive-disclosure skills, references, and domain workflows in your config repository.'
+      ),
+      skeletonPage(
+        'rrsi-skill-evolution',
+        'Evolving Skills with RRSI',
+        'Benchmarking, mutating, and promoting higher-performing agent skills through closed-loop evaluation.'
+      ),
+      skeletonPage(
+        'mcp-and-webhooks',
+        'Custom MCP Servers & Channel Webhooks',
+        'Connecting Streamable HTTP MCP servers and configuring on_wake, pre_turn, and post_turn hooks.'
+      ),
+    ],
+  },
+  {
+    id: 'operations',
+    number: 3,
+    title: 'Day-2 Operations',
+    summary: 'Monitor unified telemetry, scale across heterogeneous nodes, run upgrades and backups with LKGC fallback, and troubleshoot issues.',
+    pages: [
+      skeletonPage(
+        'observability',
+        'Observability (Metrics, Logs & Traces)',
+        'Unified telemetry with VictoriaMetrics, VictoriaLogs, VictoriaTraces, OpenTelemetry, and Grafana.'
+      ),
+      skeletonPage(
+        'multi-node-scaling',
+        'Multi-Node Scaling (cluster-overrides.yaml)',
+        'Expanding from a single node to dedicated storage, GPU compute, and kiosk nodes via declarative overrides.'
+      ),
+      skeletonPage(
+        'upgrades-backups-lkgc',
+        'Upgrades, Backups & LKGC Fallback',
+        'Safe rolling upgrades, PostgreSQL backup strategies, and Last Known Good Configuration recovery.'
+      ),
+      skeletonPage(
+        'troubleshooting',
+        'Troubleshooting & Recovery',
+        'Diagnosing failed turns, stalled reconciliations, and service degradations with logs, metrics, and traces.'
       ),
     ],
   },
   {
     id: 'security',
-    number: 6,
+    number: 4,
     title: 'Security & Guardrails',
     summary: 'Read-only mounts, fail-closed GitHub push proxy, multi-layer secret redaction, pre-tool hooks, and RBAC.',
     pages: [
@@ -215,53 +179,73 @@ export const HANDBOOK_CATEGORIES: readonly HandbookCategory[] = [
     ],
   },
   {
-    id: 'customization',
-    number: 7,
-    title: 'Customization & Reference',
-    summary: 'Authoring SKILL.md runbooks, evolving skills with RRSI, registering MCP servers and webhooks, and CLI references.',
+    id: 'architecture',
+    number: 5,
+    title: 'Architecture Deep-Dive',
+    summary: 'Explore two-repo GitOps, gateway routing, durable workflows, NATS JetStream, task graphs, autonomous CI/CD, and hybrid memory.',
     pages: [
       skeletonPage(
-        'authoring-skills',
-        'Authoring SKILL.md Runbooks',
-        'Structuring progressive-disclosure skills, references, and domain workflows in your config repository.'
+        'two-repo-gitops',
+        'Two-Repo GitOps Philosophy',
+        'Separating the generic open-source engine repository from private user configuration, rules, and cluster manifests.'
       ),
       skeletonPage(
-        'rrsi-skill-evolution',
-        'Evolving Skills with RRSI',
-        'Benchmarking, mutating, and promoting higher-performing agent skills through closed-loop evaluation.'
+        'gateway-routing',
+        'Gateway Routing & Service Discovery',
+        'NGINX Gateway Fabric routing, CoreDNS internal resolution, and LAN versus edge ingress separation.'
       ),
       skeletonPage(
-        'mcp-and-webhooks',
-        'Custom MCP Servers & Channel Webhooks',
-        'Connecting Streamable HTTP MCP servers and configuring on_wake, pre_turn, and post_turn hooks.'
+        'state-and-durability',
+        'PostgreSQL 19 & Restate Durable Execution',
+        'CloudNativePG PostgreSQL 19 with pgvector paired with Restate durable workflows and virtual objects.'
       ),
       skeletonPage(
-        'tools-cli-reference',
-        'Built-in Tools, MCPs & CLI Reference',
-        'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.'
+        'event-backbone',
+        'NATS JetStream Event Backbone',
+        'Durable cluster streams, consumer reconciliation, and decoupled event-driven service communication.'
+      ),
+      skeletonPage(
+        'task-graph',
+        'Shared Task Graph & DAG Queue',
+        'Dependency-aware backlog tracking, ready queues, and semantic task search backed by Vikunja.'
+      ),
+      skeletonPage(
+        'tiered-review',
+        'Tiered Complexity & Code Review Panel',
+        'Routing changes across Tiers 0 to 3 with automated multi-agent plan and diff review panels.'
+      ),
+      skeletonPage(
+        'multi-pr-orchestration',
+        'Multi-PR Cross-Repo Orchestration',
+        'Coordinating ordered multi-chunk builds across engine, configuration, and sidecar repositories.'
+      ),
+      skeletonPage(
+        'ci-cd-gitops',
+        'Declarative Migrations, CI & GitOps Deploy',
+        'Declarative Atlas schema migrations, GitHub Actions verification, and push-triggered Flux CD rollouts.'
+      ),
+      skeletonPage(
+        'ingress-and-sessions',
+        'Stateless Ingress & Durable Sessions',
+        'Handling Discord, voice, and prompt ingress with crash-resilient Restate thread and dispatch sessions.'
+      ),
+      skeletonPage(
+        'cognitive-memory',
+        'Hybrid RRF Memory & Dreaming',
+        'Reciprocal Rank Fusion semantic recall, memory reinforcement, and periodic dreaming consolidation.'
       ),
     ],
   },
   {
-    id: 'operations',
-    number: 8,
-    title: 'Day-2 Operations',
-    summary: 'Scaling across heterogeneous nodes, running upgrades and backups with LKGC fallback, and troubleshooting.',
+    id: 'reference',
+    number: 6,
+    title: 'Reference',
+    summary: 'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.',
     pages: [
       skeletonPage(
-        'multi-node-scaling',
-        'Multi-Node Scaling (cluster-overrides.yaml)',
-        'Expanding from a single node to dedicated storage, GPU compute, and kiosk nodes via declarative overrides.'
-      ),
-      skeletonPage(
-        'upgrades-backups-lkgc',
-        'Upgrades, Backups & LKGC Fallback',
-        'Safe rolling upgrades, PostgreSQL backup strategies, and Last Known Good Configuration recovery.'
-      ),
-      skeletonPage(
-        'troubleshooting',
-        'Troubleshooting & Recovery',
-        'Diagnosing failed turns, stalled reconciliations, and service degradations with logs, metrics, and traces.'
+        'tools-cli-reference',
+        'Built-in Tools, MCPs & CLI Reference',
+        'Complete reference for built-in agent tools, standard MCP capabilities, and repository helper scripts.'
       ),
     ],
   },
