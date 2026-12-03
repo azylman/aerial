@@ -115,7 +115,7 @@ spec:
       cpu: "2"
       memory: 2Gi
     requests:
-      cpu: 500m
+      cpu: 200m
       memory: 512Mi
   smartShutdownTimeout: 180
   startDelay: 3600
@@ -432,7 +432,7 @@ spec:
         cpu: "2"
         memory: 2Gi
       requests:
-        cpu: 250m
+        cpu: 100m
         memory: 128Mi
   security:
     disableNetworkPolicies: true

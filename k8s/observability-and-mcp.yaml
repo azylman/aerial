@@ -1037,7 +1037,7 @@ spec:
       cpu: "1"
       memory: 1Gi
     requests:
-      cpu: 100m
+      cpu: 50m
       memory: 256Mi
   extraArgs:
     loggerFormat: json
@@ -1173,7 +1173,7 @@ spec:
               cpu: "2"
               memory: 2Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 256Mi
           volumeMounts:
             - mountPath: /storage
@@ -1270,7 +1270,7 @@ spec:
               cpu: "2"
               memory: 2Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 256Mi
           volumeMounts:
             - mountPath: /storage
@@ -1648,7 +1648,7 @@ spec:
               cpu: "1"
               memory: 1Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 256Mi
           volumeMounts:
             - mountPath: /local/provisioning/datasources/victoriametrics.yml
@@ -2300,7 +2300,7 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 50m
+              cpu: 25m
               memory: 64Mi
 ---
 apiVersion: v1
@@ -2390,8 +2390,8 @@ spec:
               cpu: 500m
               memory: 256Mi
             requests:
-              cpu: 50m
-              memory: 96Mi
+              cpu: 25m
+              memory: 64Mi
           volumeMounts:
             - mountPath: /config/config.yaml
               name: config
@@ -2467,8 +2467,8 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 25m
+              memory: 128Mi
 
 ---
 apiVersion: v1
@@ -2531,8 +2531,8 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 25m
+              memory: 128Mi
 ---
 apiVersion: v1
 kind: Service
@@ -2594,8 +2594,8 @@ spec:
               cpu: 500m
               memory: 2Gi
             requests:
-              cpu: 50m
-              memory: 256Mi
+              cpu: 25m
+              memory: 64Mi
 ---
 apiVersion: v1
 kind: Service
@@ -2963,8 +2963,8 @@ spec:
               cpu: 500m
               memory: 512Mi
             requests:
-              cpu: 50m
-              memory: 128Mi
+              cpu: 25m
+              memory: 64Mi
           volumeMounts:
             - mountPath: /app/vikunja/files
               name: files
