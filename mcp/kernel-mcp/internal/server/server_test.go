@@ -218,7 +218,7 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		},
 		{
 			"click forwards index", "browser_click", `{"selector":"button","index":2}`,
-			fakeCDPOptions{evals: []fakeCDPEval{{match: `const el = pool[2]`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
+			fakeCDPOptions{evals: []fakeCDPEval{{match: `const idx = 2;`, value: map[string]any{"found": true, "tag": "button", "text": "Third Button", "hasRect": true, "x": 120, "y": 340}}}},
 			`{"clicked":true,"tag":"button","text":"Third Button","trusted":true}`, false,
 		},
 		{"click direct coordinates", "browser_click", `{"x":250,"y":180}`, none, `{"clicked":true,"trusted":true,"x":250,"y":180}`, false},

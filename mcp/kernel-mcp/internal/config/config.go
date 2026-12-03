@@ -228,17 +228,16 @@ type ClickResult struct {
 	Height  int    `json:"height"`
 }
 
-// BuildClickScript builds a JS expression to scroll the first matching selector into view and return geometry.
+// BuildClickScript builds a JS expression to scroll the first visible matching selector into view and return geometry.
 func BuildClickScript(selector string) string {
-	return BuildClickTargetScript(selector, "", 0)
+	return BuildClickTargetScript(selector, "", -1)
 }
 
-// BuildClickTargetScript builds a mutation-free JS expression selecting by CSS selector,
-// optional case-insensitive text substring, and zero-based index, then scrolling into view and returning geometry.
+// BuildClickTargetScript builds a JS expression selecting by CSS selector,
+// optional case-insensitive text substring, and optional zero-based index
+// (index < 0 prefers the first visible match; index >= 0 selects matches[index]
+// in the same positional index space as BuildSnapshotScript).
 func BuildClickTargetScript(selector, text string, index int) string {
-	if index < 0 {
-		index = 0
-	}
 	selJSON := strconv.Quote(selector)
 	textJSON := strconv.Quote(strings.ToLower(strings.TrimSpace(text)))
 	return fmt.Sprintf(`(() => {
@@ -256,9 +255,8 @@ func BuildClickTargetScript(selector, text string, index int) string {
   const matches = needle
     ? nodes.filter(el => safeText(el).toLowerCase().includes(needle))
     : nodes;
-  const visible = matches.filter(hasBox);
-  const pool = visible.length > 0 ? visible : matches;
-  const el = pool[%d];
+  const idx = %d;
+  const el = idx < 0 ? (matches.find(hasBox) || matches[0]) : matches[idx];
   if (!el) return { found: false, tag: "", text: "", hasRect: false, x: 0, y: 0, width: 0, height: 0 };
   el.scrollIntoView({ behavior: "instant", block: "center" });
   const rect = el.getBoundingClientRect();

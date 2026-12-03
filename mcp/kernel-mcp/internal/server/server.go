@@ -333,7 +333,7 @@ func (s *Server) toolBrowserClick(ctx context.Context, args ClickArgs) (string, 
 		})
 	}
 
-	idx := 0
+	idx := -1
 	if args.Index != nil {
 		idx = *args.Index
 	}
