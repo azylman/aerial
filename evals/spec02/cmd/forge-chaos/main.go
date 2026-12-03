@@ -56,6 +56,12 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (ch
 	if cfg.WorkspaceDir == "" && cfg.BinaryPath == "" {
 		return cfg, "", fmt.Errorf("forge-chaos: -workspace or -binary is required")
 	}
+	if cfg.DatabaseURL == "" {
+		return cfg, "", fmt.Errorf("forge-chaos: -database-url or DATABASE_URL is required")
+	}
+	if cfg.NATSURL == "" {
+		return cfg, "", fmt.Errorf("forge-chaos: -nats-url or NATS_URL is required")
+	}
 	return cfg, outPath, nil
 }
 

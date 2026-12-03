@@ -9,15 +9,18 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
 )
 
-// ReplicaConfig configures a single Pulse process replica.
+// ReplicaConfig configures a single Pulse process replica (one or more co-launched binaries).
 type ReplicaConfig struct {
 	BinaryPath          string
+	BinaryPaths         []string
 	WorkDir             string
 	HTTPPort            int
 	RestatePort         int
@@ -27,6 +30,22 @@ type ReplicaConfig struct {
 	RestateAdminURL     string
 	RestateAdvertiseURL string
 	ExtraEnv            []string
+}
+
+func (cfg ReplicaConfig) resolvedBinaryPaths() []string {
+	if len(cfg.BinaryPaths) > 0 {
+		out := make([]string, 0, len(cfg.BinaryPaths))
+		for _, p := range cfg.BinaryPaths {
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		return out
+	}
+	if cfg.BinaryPath != "" {
+		return []string{cfg.BinaryPath}
+	}
+	return nil
 }
 
 // ProcessHandle represents a running Pulse process replica.
@@ -49,12 +68,17 @@ type OSProcessController struct {
 	Client *http.Client
 }
 
+type pulseChild struct {
+	label   string
+	proc    *exec.Cmd
+	exited  chan struct{}
+	waitMu  sync.Mutex
+	waitErr error
+	logs    *syncBuffer
+}
+
 type osProcessHandle struct {
-	cmd    *exec.Cmd
-	doneCh chan struct{}
-	mu     sync.Mutex
-	err    error
-	buf    *syncBuffer
+	children []*pulseChild
 }
 
 type syncBuffer struct {
@@ -74,36 +98,46 @@ func (s *syncBuffer) String() string {
 	return s.buf.String()
 }
 
-// Start spawns a Pulse binary with explicit environment variables.
+// Start spawns one or more Pulse binaries as a single logical replica with explicit environment variables.
 func (*OSProcessController) Start(ctx context.Context, cfg ReplicaConfig) (ProcessHandle, error) {
-	if cfg.BinaryPath == "" {
+	paths := cfg.resolvedBinaryPaths()
+	if len(paths) == 0 {
 		return nil, errors.New("binary path is required")
 	}
-	cmd := exec.CommandContext(ctx, cfg.BinaryPath)
-	if cfg.WorkDir != "" {
-		cmd.Dir = cfg.WorkDir
-	}
-	cmd.Env = buildReplicaEnv(cfg)
-	buf := &syncBuffer{}
-	cmd.Stdout = buf
-	cmd.Stderr = buf
-
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("start %s: %w", cfg.BinaryPath, err)
-	}
-
+	env := buildReplicaEnv(cfg)
 	h := &osProcessHandle{
-		cmd:    cmd,
-		doneCh: make(chan struct{}),
-		buf:    buf,
+		children: make([]*pulseChild, 0, len(paths)),
 	}
-	go func() {
-		err := cmd.Wait()
-		h.mu.Lock()
-		h.err = err
-		h.mu.Unlock()
-		close(h.doneCh)
-	}()
+	for _, binPath := range paths {
+		cmd := exec.CommandContext(ctx, binPath)
+		if cfg.WorkDir != "" {
+			cmd.Dir = cfg.WorkDir
+		}
+		cmd.Env = env
+		buf := &syncBuffer{}
+		cmd.Stdout = buf
+		cmd.Stderr = buf
+
+		if err := cmd.Start(); err != nil {
+			return nil, fmt.Errorf("start %s: %w", binPath, errors.Join(err, h.Kill()))
+		}
+
+		child := &pulseChild{
+			label:  filepath.Base(binPath),
+			proc:   cmd,
+			exited: make(chan struct{}),
+			logs:   buf,
+		}
+		h.children = append(h.children, child)
+
+		go func(c *pulseChild) {
+			waitErr := c.proc.Wait()
+			c.waitMu.Lock()
+			c.waitErr = waitErr
+			c.waitMu.Unlock()
+			close(c.exited)
+		}(child)
+	}
 	return h, nil
 }
 
@@ -144,38 +178,73 @@ func checkHealthOnce(ctx context.Context, client *http.Client, healthURL string)
 }
 
 func (h *osProcessHandle) PID() int {
-	return h.cmd.Process.Pid
+	if len(h.children) == 0 {
+		return 0
+	}
+	return h.children[0].proc.Process.Pid
 }
 
 func (h *osProcessHandle) Kill() error {
-	if err := h.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return err
+	var errs []error
+	for _, c := range h.children {
+		if err := c.proc.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			errs = append(errs, err)
+		}
 	}
-	<-h.doneCh
-	return nil
+	for _, c := range h.children {
+		<-c.exited
+	}
+	return errors.Join(errs...)
 }
 
 func (h *osProcessHandle) Stop(ctx context.Context) error {
-	if err := h.cmd.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return h.Kill()
+	var sigErrs []error
+	for _, c := range h.children {
+		if err := c.proc.Process.Signal(syscall.SIGTERM); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			sigErrs = append(sigErrs, err)
+		}
 	}
-	select {
-	case <-h.doneCh:
-		return nil
-	case <-ctx.Done():
-		return h.Kill()
+	if len(sigErrs) > 0 {
+		return errors.Join(append(sigErrs, h.Kill())...)
 	}
+	for _, c := range h.children {
+		select {
+		case <-c.exited:
+		case <-ctx.Done():
+			return h.Kill()
+		}
+	}
+	return nil
 }
 
 func (h *osProcessHandle) Wait() error {
-	<-h.doneCh
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.err
+	errs := make([]error, 0, len(h.children))
+	for _, c := range h.children {
+		<-c.exited
+		c.waitMu.Lock()
+		if c.waitErr != nil {
+			errs = append(errs, c.waitErr)
+		}
+		c.waitMu.Unlock()
+	}
+	return errors.Join(errs...)
 }
 
 func (h *osProcessHandle) Logs() string {
-	return h.buf.String()
+	if len(h.children) == 0 {
+		return ""
+	}
+	if len(h.children) == 1 {
+		return h.children[0].logs.String()
+	}
+	var b strings.Builder
+	for i, c := range h.children {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		fmt.Fprintf(&b, "=== %s ===\n%s", c.label, c.logs.String())
+	}
+	return b.String()
 }
 
 func buildReplicaEnv(cfg ReplicaConfig) []string {

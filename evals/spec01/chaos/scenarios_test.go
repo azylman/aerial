@@ -1034,9 +1034,8 @@ func TestReplayAndDoJSON(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { closeQuietly(sr.cb) })
 
-	msg, _, err := sr.runC9(ctx)
-	require.NoError(t, err)
-	require.Contains(t, msg, "no Restate deployment registered")
+	_, _, err = sr.runC9(ctx)
+	require.ErrorContains(t, err, "no Restate deployment registered on always-replay server")
 
 	// Failing HTTP endpoints cover doJSON and scenario error paths.
 	errSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

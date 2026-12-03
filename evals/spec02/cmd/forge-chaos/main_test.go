@@ -20,23 +20,51 @@ func TestRunCLI(t *testing.T) {
 	cases := []struct {
 		name         string
 		args         []string
+		env          map[string]string
 		suitePassed  bool
 		wantExitCode int
 		wantSummary  string
+		wantStderr   string
 	}{
 		{
 			name:         "missing_workspace_and_binary",
 			args:         []string{},
+			env:          map[string]string{"DATABASE_URL": "postgres://test", "NATS_URL": "nats://test:4222"},
 			wantExitCode: 2,
+			wantStderr:   "-workspace or -binary is required",
+		},
+		{
+			name:         "missing_database_url",
+			args:         []string{"-workspace", "/tmp/ws"},
+			env:          map[string]string{"NATS_URL": "nats://test:4222"},
+			wantExitCode: 2,
+			wantStderr:   "-database-url or DATABASE_URL is required",
+		},
+		{
+			name:         "missing_nats_url",
+			args:         []string{"-workspace", "/tmp/ws"},
+			env:          map[string]string{"DATABASE_URL": "postgres://test"},
+			wantExitCode: 2,
+			wantStderr:   "-nats-url or NATS_URL is required",
 		},
 		{
 			name:         "bad_flag",
 			args:         []string{"-unknown-flag"},
+			env:          map[string]string{"DATABASE_URL": "postgres://test", "NATS_URL": "nats://test:4222"},
 			wantExitCode: 2,
+		},
+		{
+			name:         "explicit_flags_without_env",
+			args:         []string{"-workspace", "/tmp/ws", "-database-url", "postgres://flag", "-nats-url", "nats://flag:4222"},
+			env:          map[string]string{},
+			suitePassed:  true,
+			wantExitCode: 0,
+			wantSummary:  "Forge Chaos Suite: passed=true (1/1)",
 		},
 		{
 			name:         "passed_suite_writes_json_and_summary",
 			args:         []string{"-workspace", "/tmp/ws"},
+			env:          map[string]string{"DATABASE_URL": "postgres://test", "NATS_URL": "nats://test:4222", "FORGE_ADVERTISE_HOST": "127.0.0.1"},
 			suitePassed:  true,
 			wantExitCode: 0,
 			wantSummary:  "Forge Chaos Suite: passed=true (1/1)",
@@ -44,6 +72,7 @@ func TestRunCLI(t *testing.T) {
 		{
 			name:         "failed_suite_exits_one",
 			args:         []string{"-binary", "/tmp/forge"},
+			env:          map[string]string{"DATABASE_URL": "postgres://test", "NATS_URL": "nats://test:4222"},
 			suitePassed:  false,
 			wantExitCode: 1,
 			wantSummary:  "Forge Chaos Suite: passed=false (0/1)",
@@ -69,18 +98,15 @@ func TestRunCLI(t *testing.T) {
 				}
 			}
 			env := func(k string) string {
-				if k == "DATABASE_URL" {
-					return "postgres://test"
-				}
-				if k == "FORGE_ADVERTISE_HOST" {
-					return "127.0.0.1"
-				}
-				return ""
+				return tc.env[k]
 			}
 			code := run(t.Context(), tc.args, env, stub, defaultEncodeReport, &stdout, &stderr)
 			require.Equal(t, tc.wantExitCode, code)
 			if tc.wantSummary != "" {
 				require.Contains(t, stdout.String(), tc.wantSummary)
+			}
+			if tc.wantStderr != "" {
+				require.Contains(t, stderr.String(), tc.wantStderr)
 			}
 		})
 	}
@@ -99,6 +125,8 @@ func TestRunCLIOutFile(t *testing.T) {
 		switch k {
 		case "DATABASE_URL":
 			return "postgres://env-db"
+		case "NATS_URL":
+			return "nats://env-nats:4222"
 		case "FORGE_ADVERTISE_HOST":
 			return "forge.local"
 		default:
