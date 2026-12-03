@@ -6,7 +6,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	restatesdk "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/discordutil"
@@ -401,19 +401,19 @@ func (h *Handler) resolveTargetBuildID(ctx context.Context, buildID, threadID st
 		chosen = latestAny
 	}
 	if chosen == nil {
-		return "", fmt.Errorf("%w: no build found for thread %s", model.ErrBuildNotFound, threadID)
+		return "", oops.In(errDomain).With("thread_id", threadID).Errorf("%w: no build found for thread %s", model.ErrBuildNotFound, threadID)
 	}
 	return chosen.ID, nil
 }
 
 func (h *Handler) handleMCPGetBuild(ctx context.Context, args MCPGetBuildArgs) (MCPGetBuildOutput, error) {
 	if h.Store == nil {
-		return MCPGetBuildOutput{}, errors.New("vanadis store not configured")
+		return MCPGetBuildOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	if h.authEnabled() {
 		caller, ok := k8sauth.CallerFromContext(ctx)
 		if !ok {
-			return MCPGetBuildOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPGetBuildOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 		if err := h.Auth.Authorize(ctx, caller, "builds", "get", "*"); err != nil {
 			return MCPGetBuildOutput{}, err
@@ -422,7 +422,7 @@ func (h *Handler) handleMCPGetBuild(ctx context.Context, args MCPGetBuildArgs) (
 	buildID := strings.TrimSpace(args.BuildID)
 	threadID := discordutil.NormalizeThreadID(args.ThreadID)
 	if buildID == "" && threadID == "" {
-		return MCPGetBuildOutput{}, fmt.Errorf("%w: build_id or thread_id is required", model.ErrInvalidBuildInput)
+		return MCPGetBuildOutput{}, oops.In(errDomain).Errorf("%w: build_id or thread_id is required", model.ErrInvalidBuildInput)
 	}
 
 	targetBuildID, err := h.resolveTargetBuildID(ctx, buildID, threadID)
@@ -463,12 +463,12 @@ func chunkDispatchID(c model.VanadisChunk) string {
 
 func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (MCPGetChunkOutput, error) {
 	if h.Store == nil {
-		return MCPGetChunkOutput{}, errors.New("vanadis store not configured")
+		return MCPGetChunkOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	if h.authEnabled() {
 		caller, ok := k8sauth.CallerFromContext(ctx)
 		if !ok {
-			return MCPGetChunkOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPGetChunkOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 		if err := h.Auth.Authorize(ctx, caller, "builds", "get", "*"); err != nil {
 			return MCPGetChunkOutput{}, err
@@ -495,7 +495,7 @@ func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (
 	buildID := strings.TrimSpace(args.BuildID)
 	chunkRef := strings.TrimSpace(args.ChunkRef)
 	if buildID == "" || chunkRef == "" {
-		return MCPGetChunkOutput{}, fmt.Errorf("%w: chunk_id or both build_id and chunk_ref are required", model.ErrInvalidBuildInput)
+		return MCPGetChunkOutput{}, oops.In(errDomain).Errorf("%w: chunk_id or both build_id and chunk_ref are required", model.ErrInvalidBuildInput)
 	}
 
 	build, chunks, err := h.Store.GetBuild(ctx, buildID)
@@ -504,7 +504,7 @@ func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (
 	}
 	idx := buildplan.ResolveChunkRef(chunks, chunkRef)
 	if idx < 0 {
-		return MCPGetChunkOutput{}, fmt.Errorf("%w: chunk ref %s not found in build %s", model.ErrChunkNotFound, chunkRef, buildID)
+		return MCPGetChunkOutput{}, oops.In(errDomain).With("build_id", buildID, "chunk_ref", chunkRef).Errorf("%w: chunk ref %s not found in build %s", model.ErrChunkNotFound, chunkRef, buildID)
 	}
 
 	return MCPGetChunkOutput{
@@ -517,11 +517,11 @@ func (h *Handler) handleMCPGetChunk(ctx context.Context, args MCPGetChunkArgs) (
 
 func (h *Handler) requireStoreAndBuildID(buildID string) (string, error) {
 	if h.Store == nil {
-		return "", errors.New("vanadis store not configured")
+		return "", oops.In(errDomain).New("vanadis store not configured")
 	}
 	trimmed := strings.TrimSpace(buildID)
 	if trimmed == "" {
-		return "", fmt.Errorf("%w: build_id is required", model.ErrInvalidBuildInput)
+		return "", oops.In(errDomain).Errorf("%w: build_id is required", model.ErrInvalidBuildInput)
 	}
 	return trimmed, nil
 }
@@ -533,11 +533,11 @@ func (h *Handler) authorizeBuildMutation(ctx context.Context, buildID string) (s
 	if h.authEnabled() {
 		var ok bool
 		if caller, ok = k8sauth.CallerFromContext(ctx); !ok {
-			return "", errors.New("unauthorized: missing caller identity")
+			return "", oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 	}
 	if h == nil || h.Store == nil {
-		return "", errors.New("vanadis store not configured")
+		return "", oops.In(errDomain).New("vanadis store not configured")
 	}
 	targetBuild, _, err := h.Store.GetBuild(ctx, buildID)
 	if err != nil {
@@ -585,12 +585,12 @@ func (h *Handler) handleMCPUpdateBuild(ctx context.Context, args MCPUpdateBuildA
 
 func (h *Handler) requireStoreAndChunkRef(buildID, chunkRef string) (string, string, error) {
 	if h.Store == nil {
-		return "", "", errors.New("vanadis store not configured")
+		return "", "", oops.In(errDomain).New("vanadis store not configured")
 	}
 	trimmedBuildID := strings.TrimSpace(buildID)
 	trimmedChunkRef := strings.TrimSpace(chunkRef)
 	if trimmedBuildID == "" || trimmedChunkRef == "" {
-		return "", "", fmt.Errorf("%w: build_id and chunk_ref are required", model.ErrInvalidBuildInput)
+		return "", "", oops.In(errDomain).Errorf("%w: build_id and chunk_ref are required", model.ErrInvalidBuildInput)
 	}
 	return trimmedBuildID, trimmedChunkRef, nil
 }
@@ -644,7 +644,7 @@ func (h *Handler) handleMCPAppendChunk(ctx context.Context, args MCPAppendChunkA
 		return MCPAppendChunkOutput{}, err
 	}
 	if len(args.Chunks) == 0 {
-		return MCPAppendChunkOutput{}, fmt.Errorf("%w: at least one chunk is required", model.ErrInvalidBuildInput)
+		return MCPAppendChunkOutput{}, oops.In(errDomain).Errorf("%w: at least one chunk is required", model.ErrInvalidBuildInput)
 	}
 
 	inputs := make([]model.CreateChunkInput, len(args.Chunks))
@@ -715,17 +715,17 @@ func (h *Handler) handleMCPRemoveChunk(ctx context.Context, args MCPRemoveChunkA
 
 func (h *Handler) handleMCPFailChunk(ctx context.Context, args MCPFailChunkArgs) (MCPFailChunkOutput, error) {
 	if h.Store == nil {
-		return MCPFailChunkOutput{}, errors.New("vanadis store not configured")
+		return MCPFailChunkOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	chunkID := strings.TrimSpace(args.ChunkID)
 	reason := strings.TrimSpace(args.Reason)
 	if chunkID == "" || reason == "" {
-		return MCPFailChunkOutput{}, fmt.Errorf("%w: chunk_id and reason are required", model.ErrInvalidBuildInput)
+		return MCPFailChunkOutput{}, oops.In(errDomain).Errorf("%w: chunk_id and reason are required", model.ErrInvalidBuildInput)
 	}
 	if h.authEnabled() {
 		caller, ok := k8sauth.CallerFromContext(ctx)
 		if !ok {
-			return MCPFailChunkOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPFailChunkOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 		_, targetBuild, err := h.Store.GetChunk(ctx, chunkID)
 		if err != nil {
@@ -759,19 +759,19 @@ func (h *Handler) handleMCPFailChunk(ctx context.Context, args MCPFailChunkArgs)
 
 func (h *Handler) handleMCPCompleteChunk(ctx context.Context, args MCPCompleteChunkArgs) (MCPCompleteChunkOutput, error) {
 	if h.Store == nil {
-		return MCPCompleteChunkOutput{}, errors.New("vanadis store not configured")
+		return MCPCompleteChunkOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	chunkID := strings.TrimSpace(args.ChunkID)
 	dispatchID := strings.TrimSpace(args.DispatchID)
 	summary := strings.TrimSpace(args.Summary)
 	if chunkID == "" || dispatchID == "" || summary == "" {
-		return MCPCompleteChunkOutput{}, fmt.Errorf("%w: chunk_id, dispatch_id and summary are required", model.ErrInvalidBuildInput)
+		return MCPCompleteChunkOutput{}, oops.In(errDomain).Errorf("%w: chunk_id, dispatch_id and summary are required", model.ErrInvalidBuildInput)
 	}
 	var caller k8sauth.CallerIdentity
 	if h.authEnabled() {
 		var ok bool
 		if caller, ok = k8sauth.CallerFromContext(ctx); !ok {
-			return MCPCompleteChunkOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPCompleteChunkOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 	}
 	_, targetBuild, err := h.Store.GetChunk(ctx, chunkID)
@@ -800,7 +800,7 @@ func (h *Handler) handleMCPCompleteChunk(ctx context.Context, args MCPCompleteCh
 
 func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArgs) (MCPSteerChunkOutput, error) {
 	if h.Store == nil {
-		return MCPSteerChunkOutput{}, errors.New("vanadis store not configured")
+		return MCPSteerChunkOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	chunkRef := strutil.FirstNonEmpty(strings.TrimSpace(args.ChunkRef), strings.TrimSpace(args.ChunkID))
 	buildID := strings.TrimSpace(args.BuildID)
@@ -831,7 +831,7 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 		}
 		targetBuild = parentBuild
 	default:
-		return MCPSteerChunkOutput{}, fmt.Errorf("%w: chunk_id or chunk_ref is required", model.ErrInvalidBuildInput)
+		return MCPSteerChunkOutput{}, oops.In(errDomain).Errorf("%w: chunk_id or chunk_ref is required", model.ErrInvalidBuildInput)
 	}
 
 	if _, err := h.authorizeBuildMutation(ctx, targetBuild.ID); err != nil {
@@ -839,7 +839,7 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 	}
 
 	if err := model.ValidateSteerChunkInput(targetBuild.ID, chunkRef, args.Prompt); err != nil {
-		return MCPSteerChunkOutput{}, fmt.Errorf("%w: %w", model.ErrInvalidBuildInput, err)
+		return MCPSteerChunkOutput{}, oops.In(errDomain).Errorf("%w: %w", model.ErrInvalidBuildInput, err)
 	}
 
 	req := model.SteerChunkRequest{
@@ -864,17 +864,17 @@ func (h *Handler) handleMCPSteerChunk(ctx context.Context, args MCPSteerChunkArg
 
 func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildCardArgs) (MCPSinkBuildCardOutput, error) {
 	if h == nil || h.Store == nil {
-		return MCPSinkBuildCardOutput{}, errors.New("vanadis store not configured")
+		return MCPSinkBuildCardOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	if h.authEnabled() {
 		if _, ok := k8sauth.CallerFromContext(ctx); !ok {
-			return MCPSinkBuildCardOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPSinkBuildCardOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 	}
 	buildID := strings.TrimSpace(args.BuildID)
 	threadID := discordutil.NormalizeThreadID(args.ThreadID)
 	if buildID == "" && threadID == "" {
-		return MCPSinkBuildCardOutput{}, fmt.Errorf("%w: build_id or thread_id is required", model.ErrInvalidBuildInput)
+		return MCPSinkBuildCardOutput{}, oops.In(errDomain).Errorf("%w: build_id or thread_id is required", model.ErrInvalidBuildInput)
 	}
 	targetBuildID, err := h.resolveTargetBuildID(ctx, buildID, threadID)
 	if err != nil {
@@ -904,19 +904,19 @@ func (h *Handler) handleMCPSinkBuildCard(ctx context.Context, args MCPSinkBuildC
 
 func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildArgs) (MCPCreateBuildOutput, error) {
 	if h.Store == nil {
-		return MCPCreateBuildOutput{}, errors.New("vanadis store not configured")
+		return MCPCreateBuildOutput{}, oops.In(errDomain).New("vanadis store not configured")
 	}
 	threadID := discordutil.NormalizeThreadID(args.ThreadID)
 	objective := strings.TrimSpace(args.Objective)
 	if !discordutil.IsSnowflake(threadID) || objective == "" || len(args.Chunks) == 0 {
-		return MCPCreateBuildOutput{}, fmt.Errorf("%w: valid thread_id, objective, and chunks are required", model.ErrInvalidBuildInput)
+		return MCPCreateBuildOutput{}, oops.In(errDomain).Errorf("%w: valid thread_id, objective, and chunks are required", model.ErrInvalidBuildInput)
 	}
 
 	targetAgent := defaultAgent
 	if h.authEnabled() {
 		caller, ok := k8sauth.CallerFromContext(ctx)
 		if !ok {
-			return MCPCreateBuildOutput{}, errors.New("unauthorized: missing caller identity")
+			return MCPCreateBuildOutput{}, oops.In(errDomain).New("unauthorized: missing caller identity")
 		}
 		resolved, err := h.Auth.AuthorizeTarget(ctx, caller, "builds", "create", args.Agent)
 		if err != nil {
@@ -952,7 +952,7 @@ func (h *Handler) handleMCPCreateBuild(ctx context.Context, args MCPCreateBuildA
 
 	chunks, err := model.ParseCreateBuildChunks(buildID, time.Now().UTC(), inputs)
 	if err != nil {
-		return MCPCreateBuildOutput{}, fmt.Errorf("%w: %w", model.ErrInvalidBuildInput, err)
+		return MCPCreateBuildOutput{}, oops.In(errDomain).Errorf("%w: %w", model.ErrInvalidBuildInput, err)
 	}
 
 	req := model.CreateBuildRequest{
