@@ -3,10 +3,10 @@ package router
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 
 	restate "github.com/restatedev/sdk-go"
+	"github.com/samber/oops"
 
 	"github.com/azylman/aerial/pkg/buildplan"
 	"github.com/azylman/aerial/pkg/prwire"
@@ -16,6 +16,8 @@ import (
 	"github.com/azylman/aerial/services/vanadis-restate/internal/model"
 	"github.com/azylman/aerial/services/vanadis-restate/internal/store"
 )
+
+const errDomain = "vanadis-restate.router"
 
 // BuildObjectInvoker delivers routed requests to one build's Build object.
 type BuildObjectInvoker interface {
@@ -142,7 +144,7 @@ func (s *BuildRouterService) resolvePRBuildRoutes(rc restate.RunContext, repo st
 func (s *BuildRouterService) RoutePREvent(ctx restate.Context, ev prwire.PRLifecycleEvent) error {
 	repo := strings.TrimSpace(ev.Repo)
 	if repo == "" || ev.PRNumber <= 0 {
-		err := fmt.Errorf("%w: repo and pr_number required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: repo and pr_number required", store.ErrInvalidBuildInput)
 		build.RecordReconcileError(build.LabelRoutePREvent, err)
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -225,7 +227,7 @@ func (s *BuildRouterService) RouteAttachPR(ctx restate.Context, req store.Attach
 	req.ChunkID = strings.TrimSpace(req.ChunkID)
 	req.Repo = strings.TrimSpace(req.Repo)
 	if req.PRNumber <= 0 || (req.ChunkID == "" && req.Repo == "") {
-		err := fmt.Errorf("%w: chunk_id or repo, and pr_number required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_id or repo, and pr_number required", store.ErrInvalidBuildInput)
 		build.RecordReconcileError(build.LabelRouteAttachPR, err)
 		return model.AttachChunkPRResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -272,7 +274,7 @@ func (s *BuildRouterService) RouteFailChunk(ctx restate.Context, req model.FailC
 	chunkID := strings.TrimSpace(req.ChunkID)
 	reason := strings.TrimSpace(req.Reason)
 	if chunkID == "" || reason == "" {
-		err := fmt.Errorf("%w: chunk_id and reason required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_id and reason required", store.ErrInvalidBuildInput)
 		build.RecordReconcileError(build.LabelRouteFailChunk, err)
 		return model.FailChunkResponse{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -303,7 +305,7 @@ func (s *BuildRouterService) RouteFailChunk(ctx restate.Context, req model.FailC
 func (s *BuildRouterService) RouteBuildReconcile(ctx restate.Context, buildID string) error {
 	buildID = strings.TrimSpace(buildID)
 	if buildID == "" {
-		err := fmt.Errorf("%w: build_id required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: build_id required", store.ErrInvalidBuildInput)
 		build.RecordReconcileError(build.LabelRouteBuildReconcile, err)
 		return restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
@@ -340,7 +342,7 @@ func (s *BuildRouterService) RouteSteerChunk(ctx restate.Context, req store.Stee
 	prompt := strings.TrimSpace(req.Prompt)
 
 	if chunkRef == "" || prompt == "" {
-		err := fmt.Errorf("%w: chunk_ref and prompt required", store.ErrInvalidBuildInput)
+		err := oops.In(errDomain).Errorf("%w: chunk_ref and prompt required", store.ErrInvalidBuildInput)
 		build.RecordReconcileError(build.LabelRouteSteerChunk, err)
 		return store.SteerChunkResult{}, restate.ToTerminalError(err, restate.WithErrorCode(400))
 	}
