@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/sanitizer"
 	"github.com/azylman/aerial/services/eri/pkg/config"
@@ -49,17 +51,12 @@ func TestFormatThreadTitle_TableDriven(t *testing.T) {
 			t.Parallel()
 			got := FormatThreadTitle(tc.prefix, tc.prompt, testTime)
 			runes := []rune(got)
-			if len(runes) > tc.maxRunes {
-				t.Errorf("expected <= %d runes, got %d", tc.maxRunes, len(runes))
-			}
+			assert.LessOrEqual(t, len(runes), tc.maxRunes)
 			if tc.expected != "" && !strings.HasSuffix(tc.expected, "...") {
-				if got != tc.expected {
-					t.Errorf("expected %q, got %q", tc.expected, got)
-				}
+				assert.Equal(t, tc.expected, got)
 			} else {
-				if !strings.HasSuffix(got, "...") || len(runes) != 100 {
-					t.Errorf("expected 100 runes ending in '...', got %d: %q", len(runes), got)
-				}
+				assert.True(t, strings.HasSuffix(got, "..."), "expected 100 runes ending in '...', got %d: %q", len(runes), got)
+				assert.Len(t, runes, 100, "expected 100 runes ending in '...', got %d: %q", len(runes), got)
 			}
 		})
 	}
@@ -82,9 +79,7 @@ func TestShouldCreateThread_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := ShouldCreateThread(tc.isAlreadyThread, tc.channelMode); got != tc.expected {
-				t.Errorf("expected %v, got %v", tc.expected, got)
-			}
+			assert.Equal(t, tc.expected, ShouldCreateThread(tc.isAlreadyThread, tc.channelMode))
 		})
 	}
 }
@@ -113,9 +108,7 @@ func TestIsValidThreadKey_TableDriven(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsValidThreadKey(tc.key); got != tc.expected {
-				t.Errorf("IsValidThreadKey(%q) = %v, want %v", tc.key, got, tc.expected)
-			}
+			assert.Equal(t, tc.expected, IsValidThreadKey(tc.key), "IsValidThreadKey(%q)", tc.key)
 		})
 	}
 }
@@ -148,9 +141,7 @@ func runResolveTargetThreadGuardCase(t *testing.T, tc resolveTargetThreadGuardCa
 		}
 	}
 	got := pool.ResolveTargetThread(tc.channelID, "Test Title", tc.prompt, time.Now())
-	if got != tc.expected {
-		t.Errorf("ResolveTargetThread() = %q, want %q", got, tc.expected)
-	}
+	assert.Equal(t, tc.expected, got)
 }
 
 func TestResolveTargetThread_GuardsAndPolicyBypass(t *testing.T) {
@@ -274,9 +265,7 @@ func runResolveTargetThreadCreationCase(t *testing.T, tc resolveTargetThreadCrea
 		})
 	}
 	got := pool.ResolveTargetThread(tc.channelID, "System Health", "Check disk and CPU", time.Now())
-	if got != tc.expected {
-		t.Errorf("ResolveTargetThread() = %q, want %q", got, tc.expected)
-	}
+	assert.Equal(t, tc.expected, got)
 }
 
 func TestResolveTargetThread_ThreadCreation(t *testing.T) {
@@ -469,9 +458,7 @@ func TestIsDirectedAtOther(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := isDirectedAtOther(tc.msg, botID, botRoles)
-			if got != tc.want {
-				t.Errorf("isDirectedAtOther() = %v, want %v", got, tc.want)
-			}
+			assert.Equal(t, tc.want, got)
 		})
 	}
 }
@@ -480,24 +467,19 @@ func TestFetchAndCacheRESTChannel_Errors(t *testing.T) {
 	t.Parallel()
 
 	sess, err := discordgo.New("Bot faketoken")
-	if err != nil {
-		t.Fatalf("discordgo.New: %v", err)
-	}
+	require.NoError(t, err, "discordgo.New")
 
 	snap, ok := fetchAndCacheRESTChannel(sess, "abc")
-	if ok || snap.ID != "" {
-		t.Errorf("expected false, got %v", ok)
-	}
+	assert.False(t, ok)
+	assert.Empty(t, snap.ID)
 
 	snap, ok = fetchAndCacheRESTChannel(&discordgo.Session{}, "12345")
-	if ok || snap.ID != "" {
-		t.Errorf("expected false, got %v", ok)
-	}
+	assert.False(t, ok)
+	assert.Empty(t, snap.ID)
 
 	snap, ok = fetchAndCacheRESTChannel(sess, "999888777")
-	if ok || snap.ID != "" {
-		t.Errorf("expected false, got %v", ok)
-	}
+	assert.False(t, ok)
+	assert.Empty(t, snap.ID)
 }
 
 func TestFormatThreadTitle_RedactsBeforeClamp(t *testing.T) {
@@ -515,9 +497,7 @@ func TestFormatThreadTitle_RedactsBeforeClamp(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := FormatThreadTitle(tc.prefix, tc.prompt, testTime); got != tc.want {
-				t.Errorf("FormatThreadTitle() = %q, want %q", got, tc.want)
-			}
+			assert.Equal(t, tc.want, FormatThreadTitle(tc.prefix, tc.prompt, testTime))
 		})
 	}
 }
