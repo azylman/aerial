@@ -1276,13 +1276,6 @@ a:hover {
   white-space: nowrap;
 }
 
-.usecase-step-subline {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.75rem;
-  line-height: 1.4;
-  color: var(--ae-ink-muted);
-}
-
 .usecase-embed-footer {
   display: flex;
   align-items: center;
