@@ -1,20 +1,17 @@
 ---
 name: self-improvement
-description: Tiered engineering workflow (Tiers 0-3), multi-agent review orchestration, Subagent-Driven Development (SDD), Dynamic Scope Re-Tiering, and CI/RoboRev remediation across Aerial repositories. Load for Tier 1-3 planning and reviews, Vanadis builds, schema migrations, or CI/RoboRev failure wakes.
+description: Complexity Tiers 0-3, multi-agent review panel orchestration, user-visible plan contracts, Tier 3 human checkpoints, and Dynamic Scope Re-Tiering across Aerial repositories.
 ---
 
 # Aerial Self-Improvement & Tiered Engineering Workflow
 
-Universal coding, testing, scratch workspace (`scripts/aerial-pr.sh init/submit`), and repository topology invariants are always loaded via `rules/discord/04-engineering.md` and `rules/discord/06-architecture.md`. This skill defines the **Tiered Review & Orchestration Workflow**, **Scope Escalation Gates**, and **CI / RoboRev Remediation Playbook**.
+Universal coding, testing, scratch workspace (`scripts/aerial-pr.sh init/submit`), and repository topology invariants are always loaded via `rules/discord/04-engineering.md` and `rules/discord/06-architecture.md`. This skill defines the **Complexity Tiers (0–3)**, **Multi-Agent Review Panel**, **User-Visible Plan Contracts**, and **Dynamic Scope Re-Tiering**.
 
-## Specialized Reference Runbooks (Load Only When Needed)
-- **Language & Platform Engineering Skills (Load When Touching Code)**:
-  - **Go (`.go`, `go.mod`, Bazel `go_test`, `pgtest`, Restate SDK)**: Read [`references/go-invariants.md`](references/go-invariants.md) plus community Go skills (`golang-code-style`, `golang-safety`, `golang-concurrency`, `golang-context`, `golang-error-handling`, `golang-testing`, `golang-modernize`, `golang-performance`, `golang-structs-interfaces`).
-  - **Rust (`.rs`, `Cargo.toml`, Tokio/Axum, ONNX `ort`, FFI/CUDA)**: Read community Rust skills (`rust-best-practices`, `rust-review`, `rust-port`).
-  - **Kotlin, Android & Wear OS (`.kt`, `.kts`, Jetpack Compose, Wear Compose M3, Glance Wear widgets, Android security)**: Read community Android/Kotlin skills (`wear-compose-m3`, `wear-widgets`, `jetpack-compose-performance`, `android-intent-security`, `android-permissions-security`, `anr-audit-and-fix`, `testing-setup`, `state-and-background-footguns`, `compose-screens-footguns`, `remote-api-footguns`, `footgun-scan`, `kotlin-tooling-kotlin-toolchain`, `kotlin-tooling-agp9-migration`).
-- **Vanadis Build Plans (`vanadis` MCP `create_build`)**: Read [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md) before authoring a single-chunk or multi-chunk build DAG.
-- **Declarative Database Schema Migrations (`schema.sql` / Ariga Atlas)**: Read [`references/atlas-migrations.md`](references/atlas-migrations.md) whenever modifying database schemas.
-- **Resilient System Design (Restate, NATS JetStream & Crash Recovery)**: Read [`../system-design-resilience/SKILL.md`](../system-design-resilience/SKILL.md) (with [`../system-design-resilience/references/restate-workflows.md`](../system-design-resilience/references/restate-workflows.md) for Restate and [`../system-design-resilience/references/nats-jetstream.md`](../system-design-resilience/references/nats-jetstream.md) for NATS) before designing stateful services, queues, event bridges, retries, idempotency, or crash-recovery flows.
+## Companion Skills (Load Only When Needed)
+- **Go & Declarative SQL/Atlas Migrations**: [`../aerial-go/SKILL.md`](../aerial-go/SKILL.md)
+- **Vanadis Multi-Chunk Build Orchestration & DAG Authoring**: [`../vanadis-build-orchestration/SKILL.md`](../vanadis-build-orchestration/SKILL.md)
+- **Event-Driven CI & RoboRev Remediation**: [`../ci-remediation/SKILL.md`](../ci-remediation/SKILL.md)
+- **Resilient System Design (Restate & NATS JetStream)**: [`../system-design-resilience/SKILL.md`](../system-design-resilience/SKILL.md)
 
 ---
 
@@ -33,7 +30,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 - **Tier 2 (50–200 LOC, multi-PR/cross-repo rollouts, standard features & multi-package refactors)**:
   - **Plan Review**: The multi-agent review panel audits the plan in a single isolated subagent across 4 disciplines (~45s).
   - **Execution**:
-    - **Multi-PR / Cross-Repo Plans (≥ 2 PRs)**: Enqueue as a single multi-chunk Vanadis build via `vanadis` MCP `create_build` (see [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md)).
+    - **Multi-PR / Cross-Repo Plans (≥ 2 PRs)**: Enqueue as a single multi-chunk Vanadis build via `vanadis` MCP `create_build` (see [`../vanadis-build-orchestration/references/vanadis-build-authoring.md`](../vanadis-build-orchestration/references/vanadis-build-authoring.md)).
     - **Single-PR Plans (1 PR in 1 repo)**: Continuous autonomous execution inline or via scoped implementation subagents, followed by Consolidated Devil's Advocate diff review (~30s) before `scripts/aerial-pr.sh submit`.
 
 - **Tier 3 (> 200 LOC, core architecture, core queue/runner logic, database migrations, breaking changes)**:
@@ -49,15 +46,7 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 
 ### Review Panel Composition & Subagent Execution Invariants
 - **The Multi-Agent Review Panel (4 Disciplines)**: 3 domain specialists dynamically tailored to the change (e.g., Systems/Concurrency, Architecture, Security, Data Integrity, or PWA/Frontend when user-facing UI is touched) + 1 mandatory Adversarial Devil's Advocate. For plans or diffs touching Restate services, Virtual Objects, or durable workflows (`github.com/restatedev/sdk-go`), the Systems/Concurrency and Devil's Advocate reviewers must audit against [`../system-design-resilience/references/restate-workflows.md`](../system-design-resilience/references/restate-workflows.md) (enforcing dedicated `*-restate` `RestateDeployment` worker service separation vs in-process `:9080` Restate servers, zero pre-ingress Postgres state tracking, RunContext isolation, replay determinism, non-blocking exclusive lock hygiene, and recoverable pause state invariants).
-- **DAG Disjointness, Non-Mutating Pre-Cutover Action Gate & Control-Plane Continuity Checks**:
-  During Tier 2/3 plan audits, the Devil's Advocate and Architecture reviewers MUST explicitly verify the following invariants across any proposed Vanadis build plan:
-  1. **Parallel-First DAG Decomposition & Same-Repo PR Disjointness**: The Devil's Advocate and Architecture reviewers must:
-     - (a) Verify every chunk explicitly declares a `depends_on` array (`[]` for root chunks).
-     - (b) Verify concurrent `"mode": "pr"` chunks targeting the same `repo` (where neither is an ancestor of the other in `depends_on`) declare non-empty, disjoint `target_files`. Flag any overlapping file targets as fatal merge-conflict risks.
-     - (c) Flag unnecessary sequential `depends_on` edges whenever chunk B lists chunk A in `depends_on` without a concrete compile, schema, or live-runtime dependency (e.g. independent cross-repo changes, Phase 1 dark-launch chunks across repos, or disjoint same-repo service chunks after a shared contract chunk).
-  2. **Non-Mutating Pre-Cutover Action Gate**: Any multi-chunk migration or cutover plan that flips live entrypoints, replaces queue consumers, or purges legacy paths includes a preceding `"mode": "action"` readiness gate chunk. Ensure action chunks adhere strictly to the **Hermeticity Boundary**: live operational probes must be read-only / non-mutating (health checks, `/deployments` inspection, `400 Bad Request` validation rejection tests) and NEVER inject synthetic builds, fake PR numbers (e.g. `999901`), or synthetic NATS events into production services.
-  3. **In-Flight Control-Plane Continuity**: Any plan modifying `vanadis`, `synapse`, `eri`, `haro`, or `nats` preserves compatibility and fallback paths for already-running builds initiated under the prior state so active builds never strand themselves mid-flight.
-  4. **Phase 1 Seam Isolation (Zero Half-Wired Callers)**: Verify that Phase 1 (additive/dark-launch) chunks in multi-chunk builds register and unit-test new components without partially wiring existing caller entrypoints when downstream lifecycle events are deferred to Phase 3; reject any plan that splits caller entrypoint wiring across Phase 1 and Phase 3.
+- **Vanadis DAG, Cutover & Continuity Audits**: For Tier 2/3 plans proposing a Vanadis build, the Devil's Advocate and Architecture reviewers must also audit against the mandatory DAG disjointness, non-mutating pre-cutover action gate, in-flight control-plane continuity, and Phase 1 seam isolation rules in [`../vanadis-build-orchestration/SKILL.md`](../vanadis-build-orchestration/SKILL.md).
 - **Single Consolidated Review Subagent**: Always run the multi-agent review panel inside a **single `research` subagent** (`role: "PlanAndDiffReviewer"`, `TypeName: "research"`). Never spawn multiple parallel review subagents or emit intermediate waiting prose while a subagent is running. Once parallel work is complete, stop calling tools with empty text so `agy` suspends until the reactive `<SYSTEM_MESSAGE>` wakeup arrives (never busy-poll `manage_subagents list` or read a running subagent's `transcript.jsonl` to check status).
 
 ---
@@ -65,12 +54,9 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
 ## 2. Execution Stages & Dynamic Scope Re-Tiering
 
 ### Stage 1: Specification & Execution Routing (Vanadis Build vs. Single-PR)
-1. **Vanadis vs. Docket Workflow Boundaries**:
-   - **Vanadis (`vanadis` MCP: `create_build`, `get_build`, `cancel_build`)**: Concurrent multi-build orchestrator strictly reserved for active, near-term PR and chunk execution across repositories (explicit `depends_on` DAG fan-out). Multiple builds run in parallel immediately upon enqueue without waiting for active builds to finish (use `append_chunk` for sequential additions to a running build).
-   - **Docket (`docket-mcp`)**: Long-term issue and task graph tracking strictly for deferred backlog items, multi-stage epics, token-exhaustion parking, and mid-flight out-of-scope discoveries via DAG tools (`ready`, `list`, `search`, `show`, `create`, `update`, `comment`, `link`, `close`).
-2. **Multi-PR / Cross-Repo / Sequential Plans (≥ 2 PRs — Default to Vanadis)**:
-   - Whenever a rollout requires ≥ 2 PRs (across `aerial`, `aerial-config`, `mirrormere`, or `aerial-sidecars`, including Two-Step Feature Rule changes, or multiple sequential chunks in one repo), load [`references/vanadis-build-authoring.md`](references/vanadis-build-authoring.md), batch-read the target files once up front, and design a single multi-chunk Vanadis build plan (`plan.json` with per-chunk `"mode"` and `"repo"` fields). Never propose or execute manual turn-by-turn *"Step 1 PR now, then wait for deploy to run Step 2"* loops. Build-level `"repo"` is removed; chunks support `"mode": "pr"` (default, requires non-empty chunk `"repo"`) and `"mode": "action"` (operational chunks with empty `"repo"` and harness-driven completion).
-3. **Single-PR Plans (1 PR in 1 repo)**:
+1. **Multi-PR / Cross-Repo / Sequential Plans (≥ 2 PRs — Default to Vanadis)**:
+   - Whenever a rollout requires ≥ 2 PRs (across `aerial`, `aerial-config`, `mirrormere`, or `aerial-sidecars`, including Two-Step Feature Rule changes, or multiple sequential chunks in one repo), load [`../vanadis-build-orchestration/references/vanadis-build-authoring.md`](../vanadis-build-orchestration/references/vanadis-build-authoring.md), batch-read the target files once up front, and design a single multi-chunk Vanadis build plan (`plan.json` with per-chunk `"mode"` and `"repo"` fields). Never propose or execute manual turn-by-turn *"Step 1 PR now, then wait for deploy to run Step 2"* loops. Build-level `"repo"` is removed; chunks support `"mode": "pr"` (default, requires non-empty chunk `"repo"`) and `"mode": "action"` (operational chunks with empty `"repo"` and harness-driven completion).
+2. **Single-PR Plans (1 PR in 1 repo)**:
    - Initialize the scratch workspace via `/share/aerial/scripts/aerial-pr.sh init [repo]` and decompose Tier 2/3 work into discrete, self-contained tasks sized to **~15 minutes** (1 failing test + minimal implementation + local verification + atomic commit).
 
 ### Stage 2–3: Plan Audit & Tier 3 Checkpoint
@@ -104,34 +90,3 @@ Scale review rigor and subagent orchestration dynamically by blast radius:
    /share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "feat(scope): concise summary"
    ```
 4. End the turn immediately upon submission (`"turn_action": "end_turn"`).
-
----
-
-## 3. Event-Driven CI Remediation & RoboRev Disagreement Playbook
-
-When `vanadis-restate` (`PRObject`) dispatches a CI check failure or `roborev` review failure wake, Aerial **must proactively remediate the PR** rather than merely reporting the failure:
-
-### 3.1 Deterministic CI Check Failures (Tests, Lint, Coverage, Build)
-1. Inspect the pre-extracted failure log in the wake prompt (or fetch check details if needed).
-2. Initialize a scratch workspace on the PR branch:
-   ```bash
-   /share/aerial/scripts/aerial-pr.sh init <repo> --branch <branch>
-   cd <scratch_dir>
-   ```
-3. Fix the root cause locally, run `./scripts/verify.sh --staged` and targeted package tests to confirm exit code 0, and submit the updated PR branch via `/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "fix(scope): summary"` (never run bare `git push`, which lacks ephemeral `GITHUB_PAT` auth headers). Native auto-merge remains armed and will merge once CI turns green.
-
-### 3.2 Independent RoboRev Evaluation & Disagreement Protocol
-Distinguish deterministic CI checks (authoritative) from `roborev` AI reviews (advisory second opinion with read-only repo tools, lacking Discord thread intent, multi-chunk Vanadis build plans, and cross-repo context):
-- **Signal Calibration**:
-  - *High Trust (Mechanical & Objective)*: Duplicate code blocks, dead code, repo invariant violations (closure fields in table tests, `time.Sleep`, imperative DDL), unquoted shell/JQ vars, unchecked errors, and concrete logic/concurrency bugs. Fix these locally and push.
-  - *Verify First (Subjective Design & Unverified Caller Claims)*: Subjective `design` abstractions, multi-chunk Vanadis boundary claims, or unverified caller assumptions. Verify against the codebase before acting.
-- **Resolution Paths**:
-  - **True Positive**: Fix the defect in a scratch checkout (`aerial-pr.sh init <repo> --branch <branch>`), run `./scripts/verify.sh --staged`, and update the PR via `/share/aerial/scripts/aerial-pr.sh submit <scratch_dir> "fix(scope): summary"`.
-  - **Context Gap**: Add a concise inline code comment explaining the non-obvious cross-file invariant and submit via `aerial-pr.sh submit <scratch_dir> "docs(scope): clarify invariant"`. Update `.roborev.toml` (`review_guidelines`) only if the gap reflects a general, repo-wide architectural pattern (never narrow one-off exceptions).
-  - **False Positive / Architectural Disagreement**: Reject the suggestion and record a commit-SHA-bound technical rebuttal to pass the gate and clear the PR failure banner (the runner automatically syncs `override-roborev` rebuttals into native `roborev` review responses and closes the review so `<prior-range-reviews>` carries the rebuttal forward on subsequent commits without needing to duplicate it in `PR_DESCRIPTION.md`):
-    ```bash
-    /share/aerial/scripts/aerial-pr.sh --repo <repo> override-roborev <pr_num> '<technical_rebuttal>'
-    ```
-
-### 3.3 Post-Merge Confirmation Standard
-- On PR merge and deployment confirmation, deliver responses in plain prose strictly capped at **two sentences max** (no markdown bullet lists, tables, or forward-looking checklists for nominal states; lift the cap only for unrecoverable failures requiring diagnostic logs).
