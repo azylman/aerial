@@ -100,7 +100,7 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
           title: 'Host and Token Prerequisites',
           lead: 'Aerial boots on a single Linux host without custom node labels or hardware affinity.',
           paragraphs: [
-            'Prepare a Linux host with outbound internet access, curl, and root or sudo privileges. Size compute, memory, and disk capacity for the workloads you plan to run.',
+            'Prepare a Linux host with outbound internet access, `curl`, and `root` or `sudo` privileges. Size compute, memory, and disk capacity for the workloads you plan to run.',
             'Create two tokens before you run the quickstart script. The script uses both tokens in memory and does not write plaintext tokens to Git configuration files.',
           ],
           steps: [
@@ -137,8 +137,8 @@ export const GETTING_STARTED_CATEGORY: HandbookCategory = {
             {
               language: 'bash',
               caption: 'Export required and optional environment variables before running scripts/quickstart.sh',
-              code: `export GITHUB_PAT="ghp_your_token_here"
-export DISCORD_BOT_TOKEN="your_discord_bot_token"
+              code: `export GITHUB_PAT="<GITHUB_PAT>"
+export DISCORD_BOT_TOKEN="<DISCORD_BOT_TOKEN>"
 
 # Optional overrides (defaults shown)
 export GITHUB_OWNER=""                               # Resolved from GitHub API when empty
@@ -288,6 +288,8 @@ kubectl get externalsecrets -A`,
     disabled: true`,
             },
           ],
+          checkpoint:
+            'All enabled harness credential files exist under `/local`, unused harnesses set `disabled: true`, and `engine` in `config.yaml` matches an enabled harness.',
         },
       ],
       relatedPages: [
@@ -408,8 +410,8 @@ mcp_servers:
     kubernetes:
       server_url: http://kubernetes-mcp.aerial/mcp
   discord:
-    docket:
-      server_url: http://docket-mcp.aerial/mcp
+    victoriametrics:
+      server_url: http://victoriametrics-mcp.aerial/mcp
   voice: {}
   ephemeral: {}`,
             },
@@ -456,12 +458,12 @@ mcp_servers:
           title: 'Verify Flux Reconciliation and Pods',
           lead: 'Confirm that Flux CD reconciled all Kustomizations and that every core pod reports Ready.',
           paragraphs: [
-            'Run the three verification commands below from your cluster host. Resolve any failing ExternalSecret or CrashLoopBackOff pod before testing Discord interaction.',
+            'Run the three verification commands below from your cluster host. Resolve any failing `ExternalSecret` or `CrashLoopBackOff` pod before testing Discord interaction.',
           ],
           steps: [
-            'Check that all Flux Kustomizations report Ready equals True.',
-            'Check that all ExternalSecret resources report SecretSynced.',
-            'Check that PostgreSQL, NATS JetStream, Restate, and the ingress and worker pods report Running and Ready.',
+            'Check that all Flux Kustomizations report `Ready=True`.',
+            'Check that all `ExternalSecret` resources report `SecretSynced`.',
+            'Check that PostgreSQL, NATS JetStream, Restate, and the ingress and worker pods report `Running` and `Ready`.',
           ],
           codeSnippets: [
             {
@@ -505,10 +507,12 @@ kubectl get pods -A`,
               language: 'bash',
               caption: 'Initialize a scratch clone inside the execution worker pod via the local GitHub proxy',
               code: `# Run inside the execution worker pod using the in-pod GitHub proxy address
-AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<proxy-port>/internal/github-git/<your-owner>/aerial-config.git" \\
+AERIAL_REPO_URL_OVERRIDE="http://127.0.0.1:<PROXY_PORT>/internal/github-git/<GITHUB_OWNER>/aerial-config.git" \\
   /share/aerial/scripts/aerial-pr.sh init aerial-config`,
             },
           ],
+          checkpoint:
+            'The script creates an isolated scratch directory under `/data/scratch/` on a new feature branch without modifying `/share/aerial-config`.',
         },
         {
           id: 'watch-automated-pr-flow',
