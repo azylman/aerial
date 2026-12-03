@@ -130,7 +130,8 @@ func TestServer_ToolsList(t *testing.T) {
 	slices.Sort(got)
 	want := []string{
 		"amazon_add_to_cart", "amazon_get_cart", "amazon_search",
-		"browser_click", "browser_evaluate", "browser_get_content", "browser_navigate", "browser_screenshot", "browser_type",
+		"browser_back", "browser_click", "browser_evaluate", "browser_get_content",
+		"browser_list_tabs", "browser_navigate", "browser_screenshot", "browser_switch_tab", "browser_type",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("tools = %v, want %v", got, want)
@@ -211,7 +212,27 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 		{"click element not found", "browser_click", `{"selector":"#missing"}`, none, "Element not found for selector: #missing", true},
 		{"click eval failure", "browser_click", `{"selector":".btn"}`, evalFails, "Click script evaluation failed: " + evalErr, true},
 		{"click success", "browser_click", `{"selector":".btn"}`, none, `{"clicked":true,"tag":"button","text":"Add to Cart","trusted":true}`, false},
+		{
+			"click auto-follows newly opened tab", "browser_click", `{"selector":".btn"}`,
+			fakeCDPOptions{openTabOnClick: &TargetInfo{ID: "popup-1", Type: "page", Title: "Popup", URL: "https://example.com/popup"}},
+			`"switched_target_id":"popup-1","switched_url":"https://example.com/popup"`, false,
+		},
 		{"click trusted dispatch failure", "browser_click", `{"selector":".btn"}`, clickFails, "Dispatch trusted click failed: " + clickErr, true},
+		{"list_tabs returns open tabs", "browser_list_tabs", `{}`, none, `"id":"page-target-1","title":"Example Home","url":"https://example.com"`, false},
+		{"list_tabs failure", "browser_list_tabs", `{}`, fakeCDPOptions{failList: true}, "Failed to list tabs: cdp target query returned status 500", true},
+		{"switch_tab blank target_id", "browser_switch_tab", `{"target_id":" "}`, none, "Argument 'target_id' is required", true},
+		{"switch_tab unknown target", "browser_switch_tab", `{"target_id":"nope"}`, none, `Failed to switch tab: page target "nope" not found`, true},
+		{
+			"switch_tab success", "browser_switch_tab", `{"target_id":"tab-2"}`,
+			fakeCDPOptions{extraTargets: []TargetInfo{{ID: "tab-2", Type: "page", Title: "Tab Two", URL: "https://example.com/2"}}},
+			`{"id":"tab-2","switched":true,"title":"Tab Two","url":"https://example.com/2"}`, false,
+		},
+		{"back success", "browser_back", `{}`, none, "Navigated back to https://example.com/prev", false},
+		{
+			"back at index 0 returns error", "browser_back", `{}`,
+			fakeCDPOptions{navHistory: &fakeNavHistory{CurrentIndex: 0, Entries: []fakeNavEntry{{ID: 1, URL: "https://example.com"}}}},
+			"Back navigation failed: no previous history entry", true,
+		},
 		{"type blank selector", "browser_type", `{"selector":"","text":"hello"}`, none, "Argument 'selector' is required", true},
 		{"type not found", "browser_type", `{"selector":"#missing","text":"hello"}`, none, "Element not found for selector: #missing", true},
 		{"type eval failure", "browser_type", `{"selector":"input","text":"hello"}`, evalFails, "Focus evaluation failed: " + evalErr, true},
@@ -276,6 +297,20 @@ func TestServer_ToolsExecutionTable(t *testing.T) {
 				t.Fatalf("isError = %v, want %v (text %q)", gotError, tc.wantError, got)
 			}
 		})
+	}
+}
+
+func TestServer_FollowNewTabNilSnapshot(t *testing.T) {
+	t.Parallel()
+	fakeSrv, cfg := startFakeCDPServer(t, fakeCDPOptions{})
+	client := NewCDPClient(cfg)
+	t.Cleanup(func() { _ = client.Close() })
+	srv := NewServer(cfg, client)
+	if got := srv.followNewTabAfterClick(context.Background(), nil); got != nil {
+		t.Fatalf("followNewTabAfterClick(nil) = %+v, want nil", got)
+	}
+	if fakeSrv.getAttachedTarget() != "" || client.ActiveTargetID() != "" {
+		t.Fatalf("expected no tab switch on nil snapshot, got attached=%q active=%q", fakeSrv.getAttachedTarget(), client.ActiveTargetID())
 	}
 }
 

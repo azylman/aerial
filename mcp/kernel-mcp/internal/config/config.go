@@ -333,20 +333,22 @@ func BuildAmazonCartCountScript() string {
 
 // Config represents service runtime configuration.
 type Config struct {
-	Port        string        `yaml:"port"`
-	CDPHost     string        `yaml:"cdp_host"`
-	CDPPort     string        `yaml:"cdp_port"`
-	SettleDelay time.Duration `yaml:"settle_delay"`
-	IdleTimeout time.Duration `yaml:"idle_timeout"`
+	Port           string        `yaml:"port"`
+	CDPHost        string        `yaml:"cdp_host"`
+	CDPPort        string        `yaml:"cdp_port"`
+	SettleDelay    time.Duration `yaml:"settle_delay"`
+	IdleTimeout    time.Duration `yaml:"idle_timeout"`
+	MinNavInterval time.Duration `yaml:"min_nav_interval"`
 }
 
 // ConfigYAML is the file format for YAML configs.
 type ConfigYAML struct {
-	Port        string `yaml:"port"`
-	CDPHost     string `yaml:"cdp_host"`
-	CDPPort     string `yaml:"cdp_port"`
-	SettleDelay string `yaml:"settle_delay"`
-	IdleTimeout string `yaml:"idle_timeout"`
+	Port           string `yaml:"port"`
+	CDPHost        string `yaml:"cdp_host"`
+	CDPPort        string `yaml:"cdp_port"`
+	SettleDelay    string `yaml:"settle_delay"`
+	IdleTimeout    string `yaml:"idle_timeout"`
+	MinNavInterval string `yaml:"min_nav_interval"`
 }
 
 // ParseURLHostPort extracts host and port from a URL string if valid.
@@ -371,11 +373,12 @@ func ParseURLHostPort(raw string) (string, string) {
 // Treats missing or empty config files as valid defaults.
 func LoadConfig(path string, getenv func(string) string) (*Config, error) {
 	cfg := &Config{
-		Port:        "4018",
-		CDPHost:     "",
-		CDPPort:     "9222",
-		SettleDelay: 500 * time.Millisecond,
-		IdleTimeout: 15 * time.Second,
+		Port:           "4018",
+		CDPHost:        "",
+		CDPPort:        "9222",
+		SettleDelay:    500 * time.Millisecond,
+		IdleTimeout:    15 * time.Second,
+		MinNavInterval: 1 * time.Second,
 	}
 
 	if err := applyYAMLFile(cfg, strings.TrimSpace(path)); err != nil {
@@ -427,6 +430,11 @@ func applyYAMLFile(cfg *Config, configPath string) error {
 			cfg.IdleTimeout = d
 		}
 	}
+	if v := strings.TrimSpace(ycfg.MinNavInterval); v != "" {
+		if d, err := time.ParseDuration(v); err == nil {
+			cfg.MinNavInterval = d
+		}
+	}
 	return nil
 }
 
@@ -456,6 +464,11 @@ func applyEnvOverrides(cfg *Config, getenv func(string) string) {
 	if val := strings.TrimSpace(getenv("SETTLE_DELAY")); val != "" {
 		if d, err := time.ParseDuration(val); err == nil {
 			cfg.SettleDelay = d
+		}
+	}
+	if val := strings.TrimSpace(getenv("MIN_NAV_INTERVAL")); val != "" {
+		if d, err := time.ParseDuration(val); err == nil {
+			cfg.MinNavInterval = d
 		}
 	}
 }
