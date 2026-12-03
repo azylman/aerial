@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.uber.org/goleak"
 )
 
@@ -37,11 +38,7 @@ func TestMain(m *testing.M) {
 func setTurnSATokenSrc(t *testing.T, src string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "token"), []byte("test-sa-token\n"), 0o600); err != nil {
-		t.Fatalf("write SA token fixture: %v", err)
-	}
-	if err := os.Mkdir(filepath.Join(dir, "token-dir"), 0o755); err != nil {
-		t.Fatalf("create SA token dir fixture: %v", err)
-	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "token"), []byte("test-sa-token\n"), 0o600), "write SA token fixture")
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "token-dir"), 0o755), "create SA token dir fixture")
 	t.Setenv(saTokenSrcEnv, filepath.Join(dir, src))
 }

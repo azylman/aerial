@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -16,12 +18,8 @@ import (
 func writeTestTranscript(t *testing.T, homeDir, convID, content string) string {
 	t.Helper()
 	p := filepath.Join(homeDir, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs", "transcript.jsonl")
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatalf("failed creating transcript dir: %v", err)
-	}
-	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-		t.Fatalf("failed writing transcript: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755), "failed creating transcript dir")
+	require.NoError(t, os.WriteFile(p, []byte(content), 0o644), "failed writing transcript")
 	return p
 }
 
@@ -64,23 +62,15 @@ func TestParseAgySubagentTranscript(t *testing.T) {
 			t.Parallel()
 			path := writeTestTranscript(t, t.TempDir(), "sub-1", tc.lines)
 			summary, ok := parseAgySubagentTranscript(path, "step-3", "sub-1")
-			if ok != tc.wantOK {
-				t.Fatalf("parseAgySubagentTranscript ok = %v, want %v", ok, tc.wantOK)
-			}
-			if summary.Model != tc.wantModel || summary.Status != tc.wantStatus || summary.Usage != tc.wantUsage {
-				t.Errorf("summary = (model=%q, status=%q, usage=%+v), want (%q, %q, %+v)", summary.Model, summary.Status, summary.Usage, tc.wantModel, tc.wantStatus, tc.wantUsage)
-			}
-			if len(summary.Steps) != len(tc.wantTools) {
-				t.Fatalf("steps = %+v, want %v", summary.Steps, tc.wantTools)
-			}
+			require.Equal(t, tc.wantOK, ok, "parseAgySubagentTranscript ok = %v, want %v", ok, tc.wantOK)
+			assert.Equal(t, tc.wantModel, summary.Model, "summary model")
+			assert.Equal(t, tc.wantStatus, summary.Status, "summary status")
+			assert.Equal(t, tc.wantUsage, summary.Usage, "summary usage")
+			require.Len(t, summary.Steps, len(tc.wantTools), "steps = %+v, want %v", summary.Steps, tc.wantTools)
 			for i, st := range summary.Steps {
 				got := st.Name + ":" + st.MCPServer + ":" + st.Status
-				if got != tc.wantTools[i] {
-					t.Errorf("step %d = %q, want %q", i, got, tc.wantTools[i])
-				}
-				if st.EndTime.Before(st.StartTime) {
-					t.Errorf("step %d EndTime %v precedes StartTime %v", i, st.EndTime, st.StartTime)
-				}
+				assert.Equal(t, tc.wantTools[i], got, "step %d", i)
+				assert.False(t, st.EndTime.Before(st.StartTime), "step %d EndTime %v precedes StartTime %v", i, st.EndTime, st.StartTime)
 			}
 		})
 	}
@@ -120,24 +110,18 @@ func TestStreamingDaemon_AgyAsyncSubagentTraceLifecycle(t *testing.T) {
 		sessionID:     parentID,
 		inFlightTools: make(map[int]inFlightToolCall),
 	}
-	if turn := enqueueInflightTurn(daemon, "turn-agy-sub", wrappedSink); turn == nil {
-		t.Fatal("expected non-nil turn")
-	}
+	require.NotNil(t, enqueueInflightTurn(daemon, "turn-agy-sub", wrappedSink), "expected non-nil turn")
 
 	// 1. invoke_subagent starts and completes at step 3
 	daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"RUNNING","type":"subagent","step_index":3,"tool_name":"invoke_subagent","tool_info":{"parameters":{"Role":"Reviewer"}}}}`)
 	daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"DONE","type":"subagent","step_index":3,"tool_name":"invoke_subagent"}}`)
 
 	// At this point execute_tool invoke_subagent has ended, while invoke_agent is still open
-	if ended := rec.Ended(); len(ended) != 1 || ended[0].Name() != "execute_tool invoke_subagent" {
-		t.Fatalf("expected only execute_tool invoke_subagent ended before wakeup, got %v", spanNames(ended))
-	}
+	require.Equal(t, []string{"execute_tool invoke_subagent"}, spanNames(rec.Ended()), "expected only execute_tool invoke_subagent ended before wakeup")
 
 	// 2. Append SYSTEM_MESSAGE wakeup to parent transcript and emit step 5 update
 	wakeupLine := `{"step_index":4,"type":"SYSTEM_MESSAGE","content":"[Message] sender=` + subID + ` content=LGTM"}` + "\n"
-	if err := os.WriteFile(parentPath, []byte(parentLines+wakeupLine), 0o644); err != nil {
-		t.Fatalf("failed appending wakeup line: %v", err)
-	}
+	require.NoError(t, os.WriteFile(parentPath, []byte(parentLines+wakeupLine), 0o644), "failed appending wakeup line")
 	daemon.dispatchNDJSONLine(`{"event":"step_update","step_update":{"state":"ACTIVE","step_type":"agent_response","step_index":5,"text_delta":"Subagent finished."}}`)
 	daemon.dispatchNDJSONLine(`{"event":"result","result":{"status":"SUCCESS","response":"Subagent finished.","usage":{"input_tokens":800,"output_tokens":50}}}`)
 	turnSpan.End()
@@ -155,46 +139,36 @@ func TestStreamingDaemon_AgyAsyncSubagentTraceLifecycle(t *testing.T) {
 func TestAgySubagentTranscriptResolution(t *testing.T) {
 	t.Parallel()
 	d := &StreamingDaemon{cfg: DaemonConfig{GeminiHomeDir: ""}}
-	if p := d.agyTranscriptPath("conv-1"); p != "" {
-		t.Errorf("expected empty transcript path when GeminiHomeDir empty, got %q", p)
-	}
+	assert.Empty(t, d.agyTranscriptPath("conv-1"), "expected empty transcript path when GeminiHomeDir empty")
 	d.cfg.GeminiHomeDir = t.TempDir()
-	if p := d.agyTranscriptPath("../bad"); p != "" {
-		t.Errorf("expected empty transcript path on path traversal, got %q", p)
+	assert.Empty(t, d.agyTranscriptPath("../bad"), "expected empty transcript path on path traversal")
+	assertEmptySubagentRef := func(msg string, id, p string) {
+		t.Helper()
+		assert.Empty(t, id, "%s: conversation ID", msg)
+		assert.Empty(t, p, "%s: path", msg)
 	}
-	if id, p := parseCreatedSubagentBlock("no marker"); id != "" || p != "" {
-		t.Errorf("expected empty on missing marker, got %q %q", id, p)
-	}
-	if id, p := parseCreatedSubagentBlock("Created the following subagent: not-json"); id != "" || p != "" {
-		t.Errorf("expected empty on missing braces, got %q %q", id, p)
-	}
-	if id, p := parseCreatedSubagentBlock("Created the following subagent: {invalid}"); id != "" || p != "" {
-		t.Errorf("expected empty on invalid json, got %q %q", id, p)
-	}
-	if id, p := extractAgySubagentFromParentTranscript("", 1); id != "" || p != "" {
-		t.Errorf("expected empty on empty parent path")
-	}
-	if id, p := extractAgySubagentFromParentTranscript("/nonexistent/transcript.jsonl", 1); id != "" || p != "" {
-		t.Errorf("expected empty on missing file")
-	}
-	if parentTranscriptHasSubagentSender("", "sub-1", 1) || parentTranscriptHasSubagentSender("/nonexistent", "sub-1", 1) {
-		t.Errorf("expected false on empty or missing parent transcript")
-	}
-	if _, ok := parseAgySubagentTranscript("", "p", "c"); ok {
-		t.Errorf("expected false on empty subagent transcript path")
-	}
-	if _, ok := parseAgySubagentTranscript("/nonexistent", "p", "c"); ok {
-		t.Errorf("expected false on missing subagent transcript")
-	}
+	id, p := parseCreatedSubagentBlock("no marker")
+	assertEmptySubagentRef("expected empty on missing marker", id, p)
+	id, p = parseCreatedSubagentBlock("Created the following subagent: not-json")
+	assertEmptySubagentRef("expected empty on missing braces", id, p)
+	id, p = parseCreatedSubagentBlock("Created the following subagent: {invalid}")
+	assertEmptySubagentRef("expected empty on invalid json", id, p)
+	id, p = extractAgySubagentFromParentTranscript("", 1)
+	assertEmptySubagentRef("expected empty on empty parent path", id, p)
+	id, p = extractAgySubagentFromParentTranscript("/nonexistent/transcript.jsonl", 1)
+	assertEmptySubagentRef("expected empty on missing file", id, p)
+	assert.False(t, parentTranscriptHasSubagentSender("", "sub-1", 1), "expected false on empty parent transcript")
+	assert.False(t, parentTranscriptHasSubagentSender("/nonexistent", "sub-1", 1), "expected false on missing parent transcript")
+	_, ok := parseAgySubagentTranscript("", "p", "c")
+	assert.False(t, ok, "expected false on empty subagent transcript path")
+	_, ok = parseAgySubagentTranscript("/nonexistent", "p", "c")
+	assert.False(t, ok, "expected false on missing subagent transcript")
 
 	// Check that a transcript containing only an earlier subagent block returns empty for a later step
 	earlierTranscript := filepath.Join(t.TempDir(), "transcript.jsonl")
-	if err := os.WriteFile(earlierTranscript, []byte(`{"step_index":3,"type":"PLANNER_RESPONSE","content":"Created the following subagent: {\"conversationId\":\"old-child\",\"logAbsoluteUri\":\"/tmp/old.jsonl\"}"}`+"\n"), 0o644); err != nil {
-		t.Fatalf("failed writing earlier transcript: %v", err)
-	}
-	if id, p := extractAgySubagentFromParentTranscript(earlierTranscript, 5); id != "" || p != "" {
-		t.Errorf("expected empty conversation ID and path when step_index does not match, got %q %q", id, p)
-	}
+	require.NoError(t, os.WriteFile(earlierTranscript, []byte(`{"step_index":3,"type":"PLANNER_RESPONSE","content":"Created the following subagent: {\"conversationId\":\"old-child\",\"logAbsoluteUri\":\"/tmp/old.jsonl\"}"}`+"\n"), 0o644), "failed writing earlier transcript")
+	id, p = extractAgySubagentFromParentTranscript(earlierTranscript, 5)
+	assertEmptySubagentRef("expected empty conversation ID and path when step_index does not match", id, p)
 }
 
 func TestAgySubagentTurnEndAbortWithoutWakeup(t *testing.T) {
@@ -224,9 +198,7 @@ func TestAgySubagentTurnEndAbortWithoutWakeup(t *testing.T) {
 	d.completePendingAgySubagents(turn)
 	traceSink.OnResult(&TurnResult{})
 	turnSpan.End()
-	if len(rec.Ended()) != 6 {
-		t.Errorf("expected 6 spans ended (parent tool, child bash, child chat, invoke_agent, parent chat, turn), got %d: %v", len(rec.Ended()), spanNames(rec.Ended()))
-	}
+	assert.Len(t, rec.Ended(), 6, "expected 6 spans ended (parent tool, child bash, child chat, invoke_agent, parent chat, turn), got %d: %v", len(rec.Ended()), spanNames(rec.Ended()))
 	var invokeAgentSpan sdktrace.ReadOnlySpan
 	for _, s := range rec.Ended() {
 		if s.Name() == "invoke_agent" {
@@ -234,12 +206,9 @@ func TestAgySubagentTurnEndAbortWithoutWakeup(t *testing.T) {
 			break
 		}
 	}
-	if invokeAgentSpan == nil {
-		t.Fatalf("expected invoke_agent span")
-	}
-	if invokeAgentSpan.Status().Code != codes.Error || invokeAgentSpan.Status().Description != "aborted" {
-		t.Errorf("expected invoke_agent aborted when no wakeup message, got code %v desc %q", invokeAgentSpan.Status().Code, invokeAgentSpan.Status().Description)
-	}
+	require.NotNil(t, invokeAgentSpan, "expected invoke_agent span")
+	assert.Equal(t, codes.Error, invokeAgentSpan.Status().Code, "expected invoke_agent aborted when no wakeup message")
+	assert.Equal(t, "aborted", invokeAgentSpan.Status().Description, "expected invoke_agent aborted when no wakeup message")
 }
 
 func TestAgySubagentProbeMissingTranscriptDoesNotSynthesizeOK(t *testing.T) {
@@ -251,9 +220,7 @@ func TestAgySubagentProbeMissingTranscriptDoesNotSynthesizeOK(t *testing.T) {
 	parentPath := writeTestTranscript(t, homeDir, "parent-sess",
 		`{"step_index":4,"type":"SYSTEM_MESSAGE","content":"[Message] sender=sub-missing content=LGTM"}`+"\n",
 	)
-	if parentPath == "" {
-		t.Fatal("expected non-empty parent transcript path")
-	}
+	require.NotEmpty(t, parentPath, "expected non-empty parent transcript path")
 
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
@@ -279,14 +246,10 @@ func TestAgySubagentProbeMissingTranscriptDoesNotSynthesizeOK(t *testing.T) {
 	d.inflightMu.Lock()
 	pendingCount := len(turn.pendingAgySubagents)
 	d.inflightMu.Unlock()
-	if pendingCount != 1 {
-		t.Fatalf("expected subagent to remain pending on missing transcript, got %d", pendingCount)
-	}
+	require.Equal(t, 1, pendingCount, "expected subagent to remain pending on missing transcript, got %d", pendingCount)
 
 	// invoke_agent span must still be open (only execute_tool invoke_subagent ended)
-	if ended := rec.Ended(); len(ended) != 1 || ended[0].Name() != "execute_tool invoke_subagent" {
-		t.Fatalf("expected only execute_tool invoke_subagent ended, got %v", spanNames(ended))
-	}
+	require.Equal(t, []string{"execute_tool invoke_subagent"}, spanNames(rec.Ended()), "expected only execute_tool invoke_subagent ended")
 
 	// Complete turn: since transcript never materialized, invoke_agent aborts on closeTurn
 	d.completePendingAgySubagents(turn)
@@ -300,12 +263,9 @@ func TestAgySubagentProbeMissingTranscriptDoesNotSynthesizeOK(t *testing.T) {
 			break
 		}
 	}
-	if invokeAgentSpan == nil {
-		t.Fatalf("expected invoke_agent span")
-	}
-	if invokeAgentSpan.Status().Code != codes.Error || invokeAgentSpan.Status().Description != "aborted" {
-		t.Errorf("expected invoke_agent aborted when transcript missing, got code %v desc %q", invokeAgentSpan.Status().Code, invokeAgentSpan.Status().Description)
-	}
+	require.NotNil(t, invokeAgentSpan, "expected invoke_agent span")
+	assert.Equal(t, codes.Error, invokeAgentSpan.Status().Code, "expected invoke_agent aborted when transcript missing")
+	assert.Equal(t, "aborted", invokeAgentSpan.Status().Description, "expected invoke_agent aborted when transcript missing")
 }
 
 func TestAgySubagentResolvePreservesURITranscriptWhenDerivedNotOnDisk(t *testing.T) {
@@ -319,12 +279,8 @@ func TestAgySubagentResolvePreservesURITranscriptWhenDerivedNotOnDisk(t *testing
 	customDir := t.TempDir()
 	subID := "child-custom-1"
 	customSubTranscript := filepath.Join(customDir, subID, "transcript.jsonl")
-	if err := os.MkdirAll(filepath.Dir(customSubTranscript), 0o755); err != nil {
-		t.Fatalf("failed creating custom sub dir: %v", err)
-	}
-	if err := os.WriteFile(customSubTranscript, []byte(`{"step_index":1}`), 0o644); err != nil {
-		t.Fatalf("failed writing custom sub transcript: %v", err)
-	}
+	require.NoError(t, os.MkdirAll(filepath.Dir(customSubTranscript), 0o755), "failed creating custom sub dir")
+	require.NoError(t, os.WriteFile(customSubTranscript, []byte(`{"step_index":1}`), 0o644), "failed writing custom sub transcript")
 
 	parentContent := `{"step_index":2,"type":"PLANNER_RESPONSE","content":"Created the following subagent: {\"conversationId\":\"` + subID + `\",\"logAbsoluteUri\":\"` + customSubTranscript + `\"}"}` + "\n"
 	writeTestTranscript(t, geminiHome, "parent-sess", parentContent)
@@ -340,15 +296,9 @@ func TestAgySubagentResolvePreservesURITranscriptWhenDerivedNotOnDisk(t *testing
 	}
 
 	call := d.resolveAgyCompletedToolCall(activeTurn, rec, "ok")
-	if call.SubagentConversationID != subID {
-		t.Errorf("expected SubagentConversationID %q, got %q", subID, call.SubagentConversationID)
-	}
+	assert.Equal(t, subID, call.SubagentConversationID, "SubagentConversationID")
 
-	if len(activeTurn.pendingAgySubagents) != 1 {
-		t.Fatalf("expected 1 pending subagent, got %d", len(activeTurn.pendingAgySubagents))
-	}
+	require.Len(t, activeTurn.pendingAgySubagents, 1, "expected 1 pending subagent, got %d", len(activeTurn.pendingAgySubagents))
 	// The derived candidate path does not exist on disk, so the valid URI path must be preserved
-	if got := activeTurn.pendingAgySubagents[0].transcriptPath; got != customSubTranscript {
-		t.Errorf("expected transcriptPath preserved as %q, got %q", customSubTranscript, got)
-	}
+	assert.Equal(t, customSubTranscript, activeTurn.pendingAgySubagents[0].transcriptPath, "expected transcriptPath preserved")
 }
