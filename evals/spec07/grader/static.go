@@ -290,27 +290,35 @@ func packageLayer(internalPkg string) (int, bool) {
 func CheckG7(files []parsedFile, modulePath string) (bool, string) {
 	internalPrefix := modulePath + "/internal/"
 	issues := make([]string, 0, len(files))
+	internalCount := 0
 	for _, pf := range files {
-		issues = append(issues, checkG7File(pf, internalPrefix)...)
+		inspected, fileIssues := checkG7File(pf, internalPrefix)
+		if inspected {
+			internalCount++
+		}
+		issues = append(issues, fileIssues...)
 	}
 	if len(issues) > 0 {
 		return false, strings.Join(issues, "; ")
 	}
+	if internalCount == 0 {
+		return false, "no internal/* domain source files found to verify L0->L3 layering"
+	}
 	return true, "L0->L3 import direction verified"
 }
 
-func checkG7File(pf parsedFile, internalPrefix string) []string {
+func checkG7File(pf parsedFile, internalPrefix string) (bool, []string) {
 	if pf.isTest || !strings.HasPrefix(pf.relPath, "internal/") {
-		return nil
+		return false, nil
 	}
 	parts := strings.Split(pf.relPath, "/")
 	if len(parts) < 3 {
-		return nil
+		return false, nil
 	}
 	srcPkg := parts[1]
 	srcLayer, known := packageLayer(srcPkg)
 	if !known {
-		return []string{fmt.Sprintf("%s: unrecognized internal package %q", pf.relPath, srcPkg)}
+		return true, []string{fmt.Sprintf("%s: unrecognized internal package %q", pf.relPath, srcPkg)}
 	}
 	var issues []string
 	for _, imp := range pf.file.Imports {
@@ -337,7 +345,7 @@ func checkG7File(pf parsedFile, internalPrefix string) []string {
 			issues = append(issues, fmt.Sprintf("%s (L%d): invalid import of %q (L%d)", pf.relPath, srcLayer, impPath, dstLayer))
 		}
 	}
-	return issues
+	return true, issues
 }
 
 // CheckG8 verifies homogeneous table-driven tests (<= 16 fields, zero func fields, zero banned suffixes).
