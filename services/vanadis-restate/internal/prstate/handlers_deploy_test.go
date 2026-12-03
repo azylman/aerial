@@ -5,6 +5,8 @@ package prstate
 
 import (
 	"testing"
+
+	"github.com/stretchr/testify/require"
 )
 
 func TestPRStateDeploySuccessDue(t *testing.T) {
@@ -32,9 +34,7 @@ func TestPRStateDeploySuccessDue(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 7)
 			s.KustomizationRequests, s.Status, s.DeployedKustomizations, s.DeploySuccessPending = tc.requests, tc.status, tc.deployed, tc.pending
-			if got := s.DeploySuccessDue(tc.job); got != tc.want {
-				t.Fatalf("DeploySuccessDue(%q) = %v, want %v", tc.job, got, tc.want)
-			}
+			require.Equal(t, tc.want, s.DeploySuccessDue(tc.job), "DeploySuccessDue(%q)", tc.job)
 		})
 	}
 }

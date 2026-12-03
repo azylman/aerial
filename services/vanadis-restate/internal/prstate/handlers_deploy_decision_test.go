@@ -9,6 +9,8 @@ package prstate
 import (
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -71,20 +73,16 @@ func TestResolveDeployDispatchDecision(t *testing.T) {
 			}
 			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.evHead, MergeSHA: tc.evMerge, JobName: tc.evJob, GateGeneration: tc.stateGen}
 			got, err := ResolveDeployDispatchDecision(s, ev)
-			if tc.wantErr && err == nil {
-				t.Fatal("ResolveDeployDispatchDecision err = nil, want error")
+			if tc.wantErr {
+				require.Error(t, err, "ResolveDeployDispatchDecision err")
+			} else {
+				require.NoError(t, err, "ResolveDeployDispatchDecision err")
 			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("ResolveDeployDispatchDecision err = %v, want nil", err)
-			}
-			if got.Disposition != tc.wantDisposition {
-				t.Fatalf("Disposition = %q, want %q", got.Disposition, tc.wantDisposition)
-			}
-			if got.ShouldPublish != tc.wantShouldPublish || got.Deduped != tc.wantDeduped {
-				t.Fatalf("ShouldPublish/Deduped = %v/%v, want %v/%v", got.ShouldPublish, got.Deduped, tc.wantShouldPublish, tc.wantDeduped)
-			}
-			if !tc.nilState && s.WasEffectDispatched(s.EffectKeyFor(prwire.EffectDeployDispatch, tc.evHead, tc.evJob, "")) != tc.wantKeyRecorded {
-				t.Fatalf("dispatch key recorded = %v, want %v", !tc.wantKeyRecorded, tc.wantKeyRecorded)
+			require.Equal(t, tc.wantDisposition, got.Disposition, "Disposition")
+			require.Equal(t, tc.wantShouldPublish, got.ShouldPublish, "ShouldPublish")
+			require.Equal(t, tc.wantDeduped, got.Deduped, "Deduped")
+			if !tc.nilState {
+				require.Equal(t, tc.wantKeyRecorded, s.WasEffectDispatched(s.EffectKeyFor(prwire.EffectDeployDispatch, tc.evHead, tc.evJob, "")), "dispatch key recorded")
 			}
 		})
 	}
@@ -126,13 +124,9 @@ func TestRecordDeployPublished(t *testing.T) {
 			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.evHead, MergeSHA: tc.evMerge, JobName: tc.evJob, GateGeneration: tc.stateGen}
 			got, err := RecordDeployPublished(s, ev)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("RecordDeployPublished err = nil, want error")
-				}
+				require.Error(t, err)
 			} else {
-				if err != nil {
-					t.Fatalf("RecordDeployPublished err = %v, want nil", err)
-				}
+				require.NoError(t, err, "RecordDeployPublished err")
 				assertDeployPublished(t, got, tc.wantDisposition, tc.wantRecorded, tc.wantDeduped)
 				if !tc.nilState {
 					assertDeployPublishedState(t, s, tc.evHead, tc.evJob, tc.wantRecorded, tc.wantHead)
@@ -145,12 +139,9 @@ func TestRecordDeployPublished(t *testing.T) {
 // assertDeployPublished checks the publish-recorded outcome fields.
 func assertDeployPublished(t *testing.T, got DeployPublishedOutcome, wantDisposition EventDisposition, wantRecorded, wantDeduped bool) {
 	t.Helper()
-	if got.Disposition != wantDisposition {
-		t.Fatalf("Disposition = %q, want %q", got.Disposition, wantDisposition)
-	}
-	if got.Recorded != wantRecorded || got.Deduped != wantDeduped {
-		t.Fatalf("Recorded/Deduped = %v/%v, want %v/%v", got.Recorded, got.Deduped, wantRecorded, wantDeduped)
-	}
+	require.Equal(t, wantDisposition, got.Disposition, "Disposition")
+	require.Equal(t, wantRecorded, got.Recorded, "Recorded")
+	require.Equal(t, wantDeduped, got.Deduped, "Deduped")
 }
 
 // assertDeployPublishedState checks the persisted dispatch key and the
@@ -158,12 +149,8 @@ func assertDeployPublished(t *testing.T, got DeployPublishedOutcome, wantDisposi
 func assertDeployPublishedState(t *testing.T, s *PRState, evHead, evJob string, wantKeyRecorded bool, wantHead string) {
 	t.Helper()
 	key := s.EffectKeyFor(prwire.EffectDeployDispatch, evHead, evJob, "")
-	if s.WasEffectDispatched(key) != wantKeyRecorded {
-		t.Fatalf("dispatch key recorded = %v, want %v", !wantKeyRecorded, wantKeyRecorded)
-	}
-	if s.HeadSHA != wantHead {
-		t.Fatalf("HeadSHA = %q, want %q", s.HeadSHA, wantHead)
-	}
+	require.Equal(t, wantKeyRecorded, s.WasEffectDispatched(key), "dispatch key recorded")
+	require.Equal(t, wantHead, s.HeadSHA, "HeadSHA")
 }
 
 func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
@@ -241,12 +228,10 @@ func TestResolveDeployDispatchDecision_Sweep(t *testing.T) {
 			}
 			ev := PREvent{Event: "deploy_success", Repo: "azylman/aerial", PRNumber: 7, MergeSHA: tc.evMerge, JobName: "core", Sweep: tc.sweep}
 			got, err := ResolveDeployDispatchDecision(s, ev)
-			if err != nil {
-				t.Fatalf("ResolveDeployDispatchDecision err = %v, want nil", err)
-			}
-			if got.Disposition != tc.wantDisposition || got.ShouldPublish != tc.wantShouldPublish || got.Deduped != tc.wantDeduped {
-				t.Fatalf("got = %+v, want disposition=%q shouldPublish=%v deduped=%v", got, tc.wantDisposition, tc.wantShouldPublish, tc.wantDeduped)
-			}
+			require.NoError(t, err, "ResolveDeployDispatchDecision err")
+			require.Equal(t, tc.wantDisposition, got.Disposition, "Disposition")
+			require.Equal(t, tc.wantShouldPublish, got.ShouldPublish, "ShouldPublish")
+			require.Equal(t, tc.wantDeduped, got.Deduped, "Deduped")
 		})
 	}
 }

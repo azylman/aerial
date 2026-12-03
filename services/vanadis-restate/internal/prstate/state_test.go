@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/pkg/prwire"
 )
@@ -34,12 +35,8 @@ func TestPRStateRecordFailedCISHA(t *testing.T) {
 			t.Parallel()
 			s := NewPRState(tc.repo, tc.pr)
 			s.RecordFailedCISHA(tc.first)
-			if got := s.RecordFailedCISHA(tc.sha); got != tc.want {
-				t.Fatalf("RecordFailedCISHA(%q) = %v, want %v", tc.sha, got, tc.want)
-			}
-			if s.FailedCISHA != tc.wantGet {
-				t.Fatalf("FailedCISHA = %q, want %q", s.FailedCISHA, tc.wantGet)
-			}
+			require.Equal(t, tc.want, s.RecordFailedCISHA(tc.sha), "RecordFailedCISHA(%q)", tc.sha)
+			require.Equal(t, tc.wantGet, s.FailedCISHA, "FailedCISHA")
 		})
 	}
 }
@@ -62,9 +59,7 @@ func TestPRStateHasFailedCISHA(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 101)
 			s.RecordFailedCISHA(tc.stored)
-			if got := s.HasFailedCISHA(tc.query); got != tc.want {
-				t.Fatalf("HasFailedCISHA(%q) = %v, want %v", tc.query, got, tc.want)
-			}
+			require.Equal(t, tc.want, s.HasFailedCISHA(tc.query), "HasFailedCISHA(%q)", tc.query)
 		})
 	}
 }
@@ -98,18 +93,12 @@ func TestPRStateFailedCheckRunDetailed(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 101)
 			emit, wasActive, hadPrior := s.RecordFailedCheckRunDetailed("abc123", tc.first)
-			if got := (checkRunRecord{emit, wasActive, hadPrior}); got != tc.want {
-				t.Fatalf("first record = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, checkRunRecord{emit, wasActive, hadPrior}, "first record")
 			if tc.second != "" {
 				emit, wasActive, hadPrior = s.RecordFailedCheckRunDetailed(tc.secondSHA, tc.second)
-				if got := (checkRunRecord{emit, wasActive, hadPrior}); got != tc.want2 {
-					t.Fatalf("second record = %v, want %v", got, tc.want2)
-				}
+				require.Equal(t, tc.want2, checkRunRecord{emit, wasActive, hadPrior}, "second record")
 			}
-			if s.Checks.HeadSHA != tc.wantHead {
-				t.Fatalf("HeadSHA = %q, want %q", s.Checks.HeadSHA, tc.wantHead)
-			}
+			require.Equal(t, tc.wantHead, s.Checks.HeadSHA, "HeadSHA")
 		})
 	}
 }
@@ -136,9 +125,7 @@ func TestPRStateClearFailedCISHA(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if tc.got != tc.want {
-				t.Fatalf("got %v, want %v", tc.got, tc.want)
-			}
+			require.Equal(t, tc.want, tc.got, "got %v", tc.got)
 		})
 	}
 }
@@ -162,9 +149,7 @@ func TestPRStateClearFailedCheckRun(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 101)
 			s.RecordFailedCheckRunDetailed("abc123", tc.record)
-			if got := s.ClearFailedCheckRun(tc.sha, tc.clear); got != tc.want {
-				t.Fatalf("ClearFailedCheckRun = %v, want %v", got, tc.want)
-			}
+			require.Equal(t, tc.want, s.ClearFailedCheckRun(tc.sha, tc.clear), "ClearFailedCheckRun")
 		})
 	}
 }
@@ -192,12 +177,8 @@ func TestPRStateActiveQueries(t *testing.T) {
 			for _, c := range tc.checks {
 				s.RecordFailedCheckRunDetailed("abc123", c)
 			}
-			if got := s.HasActiveFailedCheckRuns(tc.sha); got != tc.wantAny {
-				t.Fatalf("HasActiveFailedCheckRuns = %v, want %v", got, tc.wantAny)
-			}
-			if got := s.HasActiveRoboRevFailure(tc.sha); got != tc.wantRoboRev {
-				t.Fatalf("HasActiveRoboRevFailure = %v, want %v", got, tc.wantRoboRev)
-			}
+			require.Equal(t, tc.wantAny, s.HasActiveFailedCheckRuns(tc.sha), "HasActiveFailedCheckRuns")
+			require.Equal(t, tc.wantRoboRev, s.HasActiveRoboRevFailure(tc.sha), "HasActiveRoboRevFailure")
 		})
 	}
 }
@@ -221,26 +202,16 @@ func TestPRStateGenerationGating(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 101)
-			if gen := s.RecordKustomizationRequests(); gen != 1 {
-				t.Fatalf("first generation = %d, want 1", gen)
-			}
+			require.Equal(t, uint64(1), s.RecordKustomizationRequests(), "first generation")
 			k1 := s.EffectKeyFor(tc.kind, "abc123", "eri", "lint")
 			s.MarkEffectDispatched(k1)
-			if !s.WasEffectDispatched(k1) {
-				t.Fatalf("effect key should be dispatched in generation 1")
-			}
+			require.True(t, s.WasEffectDispatched(k1), "effect key should be dispatched in generation 1")
 			for range tc.mints {
 				s.RecordKustomizationRequests()
 			}
-			if s.GateGeneration != tc.wantGen {
-				t.Fatalf("GateGeneration = %d, want %d", s.GateGeneration, tc.wantGen)
-			}
-			if got := s.WasEffectDispatched(k1); got != tc.wantOldKey {
-				t.Fatalf("generation-1 key dispatched = %v, want %v", got, tc.wantOldKey)
-			}
-			if got := s.WasEffectDispatched(s.EffectKeyFor(tc.kind, "abc123", "eri", "lint")); got != tc.wantOldKey {
-				t.Fatalf("current-generation key dispatched = %v, want %v", got, tc.wantOldKey)
-			}
+			require.Equal(t, tc.wantGen, s.GateGeneration, "GateGeneration")
+			require.Equal(t, tc.wantOldKey, s.WasEffectDispatched(k1), "generation-1 key dispatched")
+			require.Equal(t, tc.wantOldKey, s.WasEffectDispatched(s.EffectKeyFor(tc.kind, "abc123", "eri", "lint")), "current-generation key dispatched")
 		})
 	}
 }
@@ -283,21 +254,16 @@ func TestPRStateApplyEvent(t *testing.T) {
 			s.MergeSHA = tc.stored
 			s.MarkTerminal(tc.terminal)
 			ev := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: tc.event, MergeSHA: tc.merge, ReopenEpoch: tc.epoch}
-			if got := s.ApplyEvent(ev); got != tc.want {
-				t.Fatalf("ApplyEvent = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, s.ApplyEvent(ev), "ApplyEvent")
 			if !tc.reopenAfter {
 				return
 			}
 			s.Reopen()
-			if s.Terminal != TerminalNone || s.ReopenEpoch != 1 {
-				t.Fatalf("after reopen Terminal/ReopenEpoch = %q/%d, want none/1", s.Terminal, s.ReopenEpoch)
-			}
+			require.Equal(t, TerminalNone, s.Terminal, "after reopen Terminal")
+			require.Equal(t, uint64(1), s.ReopenEpoch, "after reopen ReopenEpoch")
 			s.RecordFailedCISHA("def456")
 			ev2 := PREvent{Repo: "azylman/aerial", PRNumber: 101, HeadSHA: "def456", ReopenEpoch: 1}
-			if got := s.ApplyEvent(ev2); got != DispositionApply {
-				t.Fatalf("ApplyEvent after reopen = %q, want %q", got, DispositionApply)
-			}
+			require.Equal(t, DispositionApply, s.ApplyEvent(ev2), "ApplyEvent after reopen")
 		})
 	}
 }
@@ -323,13 +289,9 @@ func TestPRStateConflictPublished(t *testing.T) {
 			t.Parallel()
 			s := NewPRState("azylman/aerial", 101)
 			s.MarkConflictPublished(tc.mark)
-			if got := s.WasConflictPublished(tc.query); got != tc.wantPublished {
-				t.Fatalf("WasConflictPublished(%q) = %v, want %v", tc.query, got, tc.wantPublished)
-			}
+			require.Equal(t, tc.wantPublished, s.WasConflictPublished(tc.query), "WasConflictPublished(%q)", tc.query)
 			s.ClearConflictPublished()
-			if s.WasConflictPublished(tc.query) {
-				t.Fatalf("WasConflictPublished(%q) after clear = true, want false", tc.query)
-			}
+			require.False(t, s.WasConflictPublished(tc.query), "WasConflictPublished(%q) after clear", tc.query)
 		})
 	}
 }
@@ -366,15 +328,9 @@ func TestRepoStateMainPushIndex(t *testing.T) {
 			for _, sha := range tc.shas {
 				got = s.RecordMainPushSHA(sha)
 			}
-			if got != tc.want {
-				t.Fatalf("RecordMainPushSHA = %v, want %v", got, tc.want)
-			}
-			if n := len(s.MainPushIndex); n != tc.wantN {
-				t.Fatalf("index length = %d, want %d", n, tc.wantN)
-			}
-			if s.LatestMainSHA != tc.wantLatest {
-				t.Fatalf("LatestMainSHA = %q, want %q", s.LatestMainSHA, tc.wantLatest)
-			}
+			require.Equal(t, tc.want, got, "RecordMainPushSHA")
+			require.Len(t, s.MainPushIndex, tc.wantN, "index length")
+			require.Equal(t, tc.wantLatest, s.LatestMainSHA, "LatestMainSHA")
 		})
 	}
 }
@@ -402,23 +358,17 @@ func TestRepoStateTouchPRKey(t *testing.T) {
 			if tc.roundTrip {
 				//nolint:musttag // RepoState is Restate-owned state with intentionally untagged fields; this pins codec survival, not wire names.
 				raw, err := json.Marshal(s)
-				if err != nil {
-					t.Fatalf("marshal RepoState: %v", err)
-				}
+				require.NoError(t, err, "marshal RepoState")
 				restored := NewRepoState("azylman/aerial")
 				//nolint:musttag // RepoState is Restate-owned state with intentionally untagged fields; this pins codec survival, not wire names.
-				if err := json.Unmarshal(raw, restored); err != nil {
-					t.Fatalf("unmarshal RepoState: %v", err)
-				}
+				require.NoError(t, json.Unmarshal(raw, restored), "unmarshal RepoState")
 				restored.touchedSet = nil
 				for _, k := range tc.keys {
 					restored.TouchPRKey(k)
 				}
 				s = restored
 			}
-			if got := s.TouchedPRKeys; len(got) != tc.wantN {
-				t.Fatalf("TouchedPRKeys length = %d, want %d", len(got), tc.wantN)
-			}
+			require.Len(t, s.TouchedPRKeys, tc.wantN, "TouchedPRKeys length")
 		})
 	}
 }
@@ -443,9 +393,7 @@ func TestRepoStateTombstones(t *testing.T) {
 			s := NewRepoState("azylman/aerial")
 			s.RecordTombstone(tc.sha, tc.gen)
 			s.EvictTombstonesBelowGeneration(tc.minGen)
-			if got := (s.Tombstones != nil && s.Tombstones[tc.query] != 0); got != tc.want {
-				t.Fatalf("Tombstone(%q) = %v, want %v", tc.query, got, tc.want)
-			}
+			require.Equal(t, tc.want, s.Tombstones != nil && s.Tombstones[tc.query] != 0, "Tombstone(%q)", tc.query)
 		})
 	}
 }
@@ -550,11 +498,9 @@ func TestPRState_ClaimOwner(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.state.ClaimOwner(tc.agent); got != tc.want {
-				t.Fatalf("ClaimOwner(%q) = %v, want %v", tc.agent, got, tc.want)
-			}
-			if tc.state != nil && tc.state.Agent != tc.wantAgent {
-				t.Fatalf("Agent = %q, want %q", tc.state.Agent, tc.wantAgent)
+			require.Equal(t, tc.want, tc.state.ClaimOwner(tc.agent), "ClaimOwner(%q)", tc.agent)
+			if tc.state != nil {
+				require.Equal(t, tc.wantAgent, tc.state.Agent, "Agent")
 			}
 		})
 	}
@@ -577,11 +523,9 @@ func TestPRState_ApplyAgentHint(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.state.ApplyAgentHint(tc.agent); got != tc.want {
-				t.Fatalf("ApplyAgentHint(%q) = %v, want %v", tc.agent, got, tc.want)
-			}
-			if tc.state != nil && tc.state.Agent != tc.wantAgent {
-				t.Fatalf("Agent = %q, want %q", tc.state.Agent, tc.wantAgent)
+			require.Equal(t, tc.want, tc.state.ApplyAgentHint(tc.agent), "ApplyAgentHint(%q)", tc.agent)
+			if tc.state != nil {
+				require.Equal(t, tc.wantAgent, tc.state.Agent, "Agent")
 			}
 		})
 	}
@@ -601,9 +545,7 @@ func TestPRState_OwnerAgent(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.state.OwnerAgent(); got != tc.want {
-				t.Fatalf("OwnerAgent() = %q, want %q", got, tc.want)
-			}
+			require.Equal(t, tc.want, tc.state.OwnerAgent(), "OwnerAgent()")
 		})
 	}
 }
@@ -625,9 +567,7 @@ func TestIsMergeOnlyRef(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := IsMergeOnlyRef(tc.head, tc.merge); got != tc.want {
-				t.Fatalf("IsMergeOnlyRef(%q, %q) = %v, want %v", tc.head, tc.merge, got, tc.want)
-			}
+			require.Equal(t, tc.want, IsMergeOnlyRef(tc.head, tc.merge), "IsMergeOnlyRef(%q, %q)", tc.head, tc.merge)
 		})
 	}
 }
@@ -647,9 +587,7 @@ func TestPRBranch(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := prBranch(tc.branch); got != tc.want {
-				t.Fatalf("prBranch(%q) = %q, want %q", tc.branch, got, tc.want)
-			}
+			require.Equal(t, tc.want, prBranch(tc.branch), "prBranch(%q)", tc.branch)
 		})
 	}
 }

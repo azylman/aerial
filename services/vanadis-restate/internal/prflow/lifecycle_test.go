@@ -195,9 +195,8 @@ func newLifecycleExecutor(t *testing.T, eri *eritest.Client, notifyErr error, ap
 	} else if apiStatus != 0 {
 		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(apiStatus)
-			if _, err := w.Write([]byte(apiBody)); err != nil {
-				t.Errorf("write response: %v", err)
-			}
+			_, err := w.Write([]byte(apiBody))
+			assert.NoError(t, err, "write response")
 		}))
 		t.Cleanup(api.Close)
 		exec.GitHubAPIURL = api.URL
@@ -544,7 +543,7 @@ func newMockTurnEndedServer(t *testing.T, prStatus int, prBody, commentsBody str
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(body))
 		default:
-			t.Errorf("unexpected GitHub request %s", r.URL.Path)
+			assert.Fail(t, "unexpected GitHub request", r.URL.Path)
 			w.WriteHeader(http.StatusTeapot)
 		}
 	}))
@@ -932,9 +931,8 @@ func TestFlow_ResolveOrAttachPRChunk(t *testing.T) {
 			t.Parallel()
 			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tc.apiStatus)
-				if _, err := w.Write([]byte(tc.apiBody)); err != nil {
-					t.Errorf("write response: %v", err)
-				}
+				_, err := w.Write([]byte(tc.apiBody))
+				assert.NoError(t, err, "write response")
 			}))
 			defer api.Close()
 			eri := &eritest.Client{}

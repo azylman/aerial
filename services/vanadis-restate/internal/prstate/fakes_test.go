@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/azylman/aerial/pkg/prwire"
 )
 
@@ -161,9 +163,7 @@ func testRepoHandlers(t *testing.T, store RepoStateStore, prs PRSender, self Rep
 		self = noopSelfScheduler{}
 	}
 	h, err := NewRepoHandlers(store, prs, self)
-	if err != nil {
-		t.Fatalf("NewRepoHandlers: %v", err)
-	}
+	require.NoError(t, err, "NewRepoHandlers")
 	return h
 }
 
@@ -178,8 +178,6 @@ func testConflictHandlers(t *testing.T, store PRStateStore, conflicts ConflictCh
 		reschedule = noopRescheduler{}
 	}
 	h, err := NewConflictHandlers(store, conflicts, reschedule)
-	if err != nil {
-		t.Fatalf("NewConflictHandlers: %v", err)
-	}
+	require.NoError(t, err, "NewConflictHandlers")
 	return h
 }

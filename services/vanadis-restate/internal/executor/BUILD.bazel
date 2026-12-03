@@ -22,6 +22,7 @@ go_library(
         "//services/vanadis-restate/internal/prompt",
         "//services/vanadis-restate/internal/store",
         "//services/vanadis-restate/internal/widget",
+        "@com_github_samber_oops//:go_default_library",
     ],
 )
 

@@ -58,11 +58,10 @@ func TestResolveConflictDispatchDecision(t *testing.T) {
 			}
 			ev := PREvent{Event: "conflict_detected", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.evHead}
 			got, err := ResolveConflictDispatchDecision(s, ev)
-			if tc.wantErr && err == nil {
-				t.Fatal("ResolveConflictDispatchDecision err = nil, want error")
-			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("ResolveConflictDispatchDecision err = %v, want nil", err)
+			if tc.wantErr {
+				require.Error(t, err, "ResolveConflictDispatchDecision err")
+			} else {
+				require.NoError(t, err, "ResolveConflictDispatchDecision err")
 			}
 			if !tc.wantErr {
 				assertConflictDispatch(t, got, tc.wantDisposition, tc.wantShouldPublish, tc.wantDeduped)
@@ -75,19 +74,16 @@ func TestResolveConflictDispatchDecision(t *testing.T) {
 // assertConflictDispatch checks the resolve verdict fields.
 func assertConflictDispatch(t *testing.T, got ConflictDispatchDecision, wantDisposition EventDisposition, wantShouldPublish, wantDeduped bool) {
 	t.Helper()
-	if got.Disposition != wantDisposition {
-		t.Fatalf("Disposition = %q, want %q", got.Disposition, wantDisposition)
-	}
-	if got.ShouldPublish != wantShouldPublish || got.Deduped != wantDeduped {
-		t.Fatalf("ShouldPublish/Deduped = %v/%v, want %v/%v", got.ShouldPublish, got.Deduped, wantShouldPublish, wantDeduped)
-	}
+	require.Equal(t, wantDisposition, got.Disposition, "Disposition")
+	require.Equal(t, wantShouldPublish, got.ShouldPublish, "ShouldPublish")
+	require.Equal(t, wantDeduped, got.Deduped, "Deduped")
 }
 
 // assertConflictResolveRecordedNothing checks the resolve recorded nothing.
 func assertConflictResolveRecordedNothing(t *testing.T, s *PRState, nilState bool, wantPublished string) {
 	t.Helper()
-	if !nilState && s.ConflictPublished != wantPublished {
-		t.Fatalf("ConflictPublished = %q, want %q (resolve must record nothing)", s.ConflictPublished, wantPublished)
+	if !nilState {
+		require.Equal(t, wantPublished, s.ConflictPublished, "ConflictPublished (resolve must record nothing)")
 	}
 }
 
@@ -125,13 +121,9 @@ func TestRecordConflictPublished(t *testing.T) {
 			ev := PREvent{Event: "conflict_detected", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.evHead}
 			got, err := RecordConflictPublished(s, ev)
 			if tc.wantErr {
-				if err == nil {
-					t.Fatal("RecordConflictPublished err = nil, want error")
-				}
+				require.Error(t, err)
 			} else {
-				if err != nil {
-					t.Fatalf("RecordConflictPublished err = %v, want nil", err)
-				}
+				require.NoError(t, err, "RecordConflictPublished err")
 				assertConflictPublished(t, got, tc.wantDisposition, tc.wantRecorded, tc.wantDeduped)
 				assertConflictPublishedState(t, s, tc.nilState, tc.wantPublished)
 			}
@@ -142,19 +134,16 @@ func TestRecordConflictPublished(t *testing.T) {
 // assertConflictPublished checks the publish-recorded outcome fields.
 func assertConflictPublished(t *testing.T, got ConflictPublishedOutcome, wantDisposition EventDisposition, wantRecorded, wantDeduped bool) {
 	t.Helper()
-	if got.Disposition != wantDisposition {
-		t.Fatalf("Disposition = %q, want %q", got.Disposition, wantDisposition)
-	}
-	if got.Recorded != wantRecorded || got.Deduped != wantDeduped {
-		t.Fatalf("Recorded/Deduped = %v/%v, want %v/%v", got.Recorded, got.Deduped, wantRecorded, wantDeduped)
-	}
+	require.Equal(t, wantDisposition, got.Disposition, "Disposition")
+	require.Equal(t, wantRecorded, got.Recorded, "Recorded")
+	require.Equal(t, wantDeduped, got.Deduped, "Deduped")
 }
 
 // assertConflictPublishedState checks the recorded conflict SHA.
 func assertConflictPublishedState(t *testing.T, s *PRState, nilState bool, wantPublished string) {
 	t.Helper()
-	if !nilState && s.ConflictPublished != wantPublished {
-		t.Fatalf("ConflictPublished = %q, want %q", s.ConflictPublished, wantPublished)
+	if !nilState {
+		require.Equal(t, wantPublished, s.ConflictPublished, "ConflictPublished")
 	}
 }
 
@@ -206,9 +195,7 @@ func TestIsCIFailedForSHA(t *testing.T) {
 				}
 				s = recoveryState(7, tc.failedSHA, head, tc.checks, tc.roborev)
 			}
-			if got := s.IsCIFailedForSHA(tc.querySHA); got != tc.want {
-				t.Fatalf("IsCIFailedForSHA(%q) = %v, want %v", tc.querySHA, got, tc.want)
-			}
+			require.Equal(t, tc.want, s.IsCIFailedForSHA(tc.querySHA), "IsCIFailedForSHA(%q)", tc.querySHA)
 		})
 	}
 }
@@ -256,17 +243,14 @@ func TestResolveCIRecovery(t *testing.T) {
 			}
 			ev := PREvent{Event: "check_success", Repo: "azylman/aerial", PRNumber: 7, HeadSHA: tc.querySHA, CheckName: tc.checkName}
 			got, err := ResolveCIRecovery(s, ev)
-			if tc.wantErr && err == nil {
-				t.Fatal("ResolveCIRecovery err = nil, want error")
+			if tc.wantErr {
+				require.Error(t, err, "ResolveCIRecovery err")
+			} else {
+				require.NoError(t, err, "ResolveCIRecovery err")
 			}
-			if !tc.wantErr && err != nil {
-				t.Fatalf("ResolveCIRecovery err = %v, want nil", err)
-			}
-			if !tc.wantErr && got.CIFailed != tc.want {
-				t.Fatalf("CIFailed = %v, want %v", got.CIFailed, tc.want)
-			}
-			if !tc.wantErr && got.Disposition != tc.wantDisposition {
-				t.Fatalf("Disposition = %q, want %q", got.Disposition, tc.wantDisposition)
+			if !tc.wantErr {
+				require.Equal(t, tc.want, got.CIFailed, "CIFailed")
+				require.Equal(t, tc.wantDisposition, got.Disposition, "Disposition")
 			}
 		})
 	}
