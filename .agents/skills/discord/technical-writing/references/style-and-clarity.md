@@ -46,7 +46,7 @@ Use formatting consistently so readers can scan syntax at a glance:
 Remove words that minimize task difficulty or add noise without meaning:
 
 - **Dismissive adverbs**: `simply`, `just`, `easily`, `obviously`, `clearly`, `merely`, `straightforward`, `trivial`, `of course`.
-- **Hedging / filler**: `basically`, `actually`, `in order to` (use `to`), `please note that` (state the note directly), `it is recommended that` (use `We recommend` or imperative `Use`).
+- **Hedging / filler**: `basically`, `actually`, `in order to` (use `to`), `please note that` (state the note directly), `it is recommended that` (use imperative `Use ...`).
 
 *Before:* Simply run the migration script to easily update your schema.
 *After:* Run the migration script to update your schema.

@@ -17,8 +17,8 @@ Audit every web documentation layout, component, and diagram against these WCAG 
 - [ ] Target sizes for primary interactive controls meet at least `24×24 CSS px` (WCAG 2.2 SC 2.5.8).
 
 ### 3. Color Contrast and Dual-Theme Support
-- [ ] Body text and inline links meet **≥4.5:1** contrast against their background in **both** dark and light themes (SC 1.4.3).
-- [ ] Large text (`≥18pt` / `24px`, or bold `≥14pt` / `18.66px`), icons, borders, and focus indicators meet **≥3:1** contrast (SC 1.4.11).
+- [ ] Body text and inline links meet **≥4.5:1** contrast, and large text (`≥18pt` / `24px`, or bold `≥14pt` / `18.66px`) meets **≥3:1** contrast against their background in **both** dark and light themes (SC 1.4.3).
+- [ ] UI components, icons, borders, meaningful graphics, and focus indicators meet **≥3:1** contrast (SC 1.4.11).
 - [ ] Color is never the sole indicator of meaning (pair status colors with text labels or icons; underline or clearly distinguish inline links from surrounding body text).
 
 ### 4. Accessible SVG Diagrams and Media
@@ -63,10 +63,10 @@ For repositories that want automated style enforcement in CI, [Vale](https://val
 StylesPath = .vale/styles
 MinAlertLevel = suggestion
 
-Packages = Google
+Packages = Google, write-good
 
-[*.md]
-BasedOnStyles = Vale, Google
+[*.{md,mdx}]
+BasedOnStyles = Vale, Google, write-good
 ```
 
-- Run `vale README.md docs/` locally or in CI to catch passive voice, banned dismissive words, and inconsistent capitalization automatically.
+- Run `vale sync` once to download the configured style packages into `.vale/styles`, then run `vale README.md docs/` locally or in CI to catch passive voice, banned dismissive words, and inconsistent capitalization automatically.

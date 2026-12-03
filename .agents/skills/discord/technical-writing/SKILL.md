@@ -61,7 +61,7 @@ See [references/accessibility-and-verification.md](references/accessibility-and-
 
 - **Verify against live source**: Confirm every config key, CLI flag, environment variable, HTTP route, schema field, and symbol against the actual codebase before writing or updating docs. Remove or correct stale references immediately.
 - **Sanitize public documentation**: Keep public-facing docs (`README.md`, handbooks, web sites) 100% generic and domain-agnostic—zero personal names, addresses, handles, secrets, or internal service codenames.
-- **Automated prose linting (optional)**: Pair manual review with **Vale** (`vale`) configured with Google and Microsoft style packages to catch passive voice, wordiness, and banned terms in CI.
+- **Automated prose linting (optional)**: Pair manual review with **Vale** (`vale`) configured with `Google` and `write-good` style packages to catch passive voice, wordiness, and banned terms in CI.
 
 See [references/accessibility-and-verification.md](references/accessibility-and-verification.md) for the Docs-as-Code verification checklist, sanitization rules, and Vale overview.
 

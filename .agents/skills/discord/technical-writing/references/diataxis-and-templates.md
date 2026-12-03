@@ -28,7 +28,7 @@ Use these canonical skeletons as starting points. Omit optional sections only wh
 
 ### 1. Tutorial Template
 
-```markdown
+````markdown
 # <Action-Oriented Title: Build/Deploy/Run X>
 
 <Inverted Pyramid lead: 1–2 sentences stating what the reader will build and learn.>
@@ -63,7 +63,7 @@ Use these canonical skeletons as starting points. Omit optional sections only wh
 ## Next steps
 
 - <Link to a related How-to Guide or Explanation>
-```
+````
 
 ### 2. How-to Guide Template
 
@@ -99,7 +99,7 @@ Use these canonical skeletons as starting points. Omit optional sections only wh
 
 ### 3. Reference Template
 
-```markdown
+````markdown
 # <Component / API / Configuration> Reference
 
 <Inverted Pyramid lead: 1 sentence stating what this reference covers and its source of truth.>
@@ -126,7 +126,7 @@ example_key: "value"
 | Code | Meaning | Resolution |
 | :--- | :--- | :--- |
 | `400` | Invalid request payload | Validate required fields against the schema. |
-```
+````
 
 ### 4. Explanation Template
 
