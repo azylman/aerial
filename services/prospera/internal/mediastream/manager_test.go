@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
 
 	"github.com/azylman/aerial/services/prospera/internal/config"
 	"github.com/azylman/aerial/services/prospera/internal/fakes"
@@ -117,11 +118,9 @@ func TestCallSessionManager_GetSession(t *testing.T) {
 				mgr.RegisterSession("call-1", sess)
 			}
 			found, ok := mgr.GetSession(tc.lookup)
-			if ok != tc.wantFound {
-				t.Fatalf("GetSession(%q) ok = %v, want %v", tc.lookup, ok, tc.wantFound)
-			}
-			if tc.wantFound && found != Session(sess) {
-				t.Fatal("GetSession returned unexpected session")
+			require.Equal(t, tc.wantFound, ok, "GetSession(%q) ok", tc.lookup)
+			if tc.wantFound {
+				require.Same(t, sess, found, "GetSession returned unexpected session")
 			}
 		})
 	}
@@ -146,11 +145,9 @@ func TestCallSessionManager_GetSessionByProviderSID(t *testing.T) {
 			mgr := newTestManager()
 			mgr.RegisterSession("call-1", newFakeManagedSession("CA_match", nil))
 			found, ok := mgr.GetSessionByProviderSID(tc.lookup)
-			if ok != tc.wantFound {
-				t.Fatalf("GetSessionByProviderSID(%q) ok = %v, want %v", tc.lookup, ok, tc.wantFound)
-			}
-			if tc.wantFound && found.ProviderCallSID() != "CA_match" {
-				t.Fatalf("ProviderCallSID() = %q, want CA_match", found.ProviderCallSID())
+			require.Equal(t, tc.wantFound, ok, "GetSessionByProviderSID(%q) ok", tc.lookup)
+			if tc.wantFound {
+				require.Equal(t, "CA_match", found.ProviderCallSID(), "ProviderCallSID()")
 			}
 		})
 	}
@@ -176,21 +173,11 @@ func TestCallSessionManager_ActiveIDsAndCount(t *testing.T) {
 			for _, id := range tc.ids {
 				mgr.RegisterSession(id, newFakeManagedSession("", nil))
 			}
-			if got := mgr.ActiveCount(); got != tc.wantCount {
-				t.Fatalf("ActiveCount() = %d, want %d", got, tc.wantCount)
-			}
+			require.Equal(t, tc.wantCount, mgr.ActiveCount(), "ActiveCount()")
 			gotIDs := mgr.ActiveCallIDs()
-			if len(gotIDs) != len(tc.ids) {
-				t.Fatalf("ActiveCallIDs() = %v, want %d ids", gotIDs, len(tc.ids))
-			}
-			seen := make(map[string]bool, len(gotIDs))
-			for _, id := range gotIDs {
-				seen[id] = true
-			}
+			require.Len(t, gotIDs, len(tc.ids), "ActiveCallIDs()")
 			for _, id := range tc.ids {
-				if !seen[id] {
-					t.Fatalf("ActiveCallIDs() = %v, missing %q", gotIDs, id)
-				}
+				require.Contains(t, gotIDs, id, "ActiveCallIDs()")
 			}
 		})
 	}
@@ -221,17 +208,12 @@ func TestCallSessionManager_Deregister(t *testing.T) {
 				mgr.RegisterSession(tc.deregister, nil)
 			}
 			mgr.DeregisterSession(tc.deregister)
-			if got := mgr.ActiveCount(); got != len(tc.wantRemaining) {
-				t.Fatalf("ActiveCount() = %d, want %d", got, len(tc.wantRemaining))
-			}
+			require.Equal(t, len(tc.wantRemaining), mgr.ActiveCount(), "ActiveCount()")
 			for _, id := range tc.wantRemaining {
-				if _, ok := mgr.GetSession(id); !ok {
-					t.Fatalf("GetSession(%q) missed after deregister", id)
-				}
+				_, ok := mgr.GetSession(id)
+				require.True(t, ok, "GetSession(%q) missed after deregister", id)
 			}
-			if wav := mgr.GetRecordingWAV(tc.deregister); wav != nil {
-				t.Fatalf("GetRecordingWAV(%q) = %d bytes, want nil", tc.deregister, len(wav))
-			}
+			require.Nil(t, mgr.GetRecordingWAV(tc.deregister), "GetRecordingWAV(%q)", tc.deregister)
 		})
 	}
 }
@@ -268,17 +250,13 @@ func TestCallSessionManager_SteerCall(t *testing.T) {
 			}
 			err := mgr.SteerCall(context.Background(), "call-steer", tc.wantMessage, tc.wantMode)
 			if tc.wantErrSub != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("SteerCall err = %v, want substring %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub, "SteerCall")
 				return
 			}
-			if err != nil {
-				t.Fatalf("SteerCall failed: %v", err)
-			}
-			if gotMsg, gotMode := sess.steered(); gotMsg != tc.wantMessage || gotMode != tc.wantMode {
-				t.Fatalf("steered = (%q, %q), want (%q, %q)", gotMsg, gotMode, tc.wantMessage, tc.wantMode)
-			}
+			require.NoError(t, err, "SteerCall")
+			gotMsg, gotMode := sess.steered()
+			require.Equal(t, tc.wantMessage, gotMsg, "steered message")
+			require.Equal(t, tc.wantMode, gotMode, "steered mode")
 			if tc.withStore {
 				assertSteeredInstruction(t, st, tc.wantMessage, tc.wantMode)
 			}
@@ -292,7 +270,7 @@ func makeSteerStore(t *testing.T, withStore bool) store.Store {
 		return nil
 	}
 	st := store.Store(testutil.SetUpTestStore(t))
-	if err := st.CreateOutboundCall(context.Background(), model.VoiceCall{
+	require.NoError(t, st.CreateOutboundCall(context.Background(), model.VoiceCall{
 		CallID:     "call-steer",
 		Direction:  "outbound",
 		State:      "initiated",
@@ -300,25 +278,18 @@ func makeSteerStore(t *testing.T, withStore bool) store.Store {
 		ToNumber:   "+15105550199",
 		StartedAt:  time.Now().UTC(),
 		UpdatedAt:  time.Now().UTC(),
-	}, 5); err != nil {
-		t.Fatalf("CreateOutboundCall failed: %v", err)
-	}
+	}, 5), "CreateOutboundCall")
 	return st
 }
 
 func assertSteeredInstruction(t *testing.T, st store.Store, wantMessage, wantMode string) {
 	t.Helper()
 	call, err := st.GetCall(context.Background(), "call-steer")
-	if err != nil {
-		t.Fatalf("GetCall failed: %v", err)
-	}
-	if len(call.OwnerInstructions) != 1 {
-		t.Fatalf("OwnerInstructions = %d entries, want 1", len(call.OwnerInstructions))
-	}
+	require.NoError(t, err, "GetCall")
+	require.Len(t, call.OwnerInstructions, 1, "OwnerInstructions")
 	got := call.OwnerInstructions[0]
-	if got.Instruction != wantMessage || got.Mode != wantMode {
-		t.Fatalf("persisted instruction = (%q, %q), want (%q, %q)", got.Instruction, got.Mode, wantMessage, wantMode)
-	}
+	require.Equal(t, wantMessage, got.Instruction, "persisted instruction")
+	require.Equal(t, wantMode, got.Mode, "persisted instruction mode")
 }
 
 type handleAMDWebhookTestCase struct {
@@ -366,7 +337,7 @@ func runHandleAMDWebhookCase(t *testing.T, tc handleAMDWebhookTestCase) {
 	}
 	if tc.storeFallback {
 		sid = "CA_store_prov"
-		if err := st.CreateOutboundCall(context.Background(), model.VoiceCall{
+		require.NoError(t, st.CreateOutboundCall(context.Background(), model.VoiceCall{
 			CallID:     "call-amd-store",
 			Direction:  "outbound",
 			State:      "initiated",
@@ -374,27 +345,17 @@ func runHandleAMDWebhookCase(t *testing.T, tc handleAMDWebhookTestCase) {
 			ToNumber:   "+15105550199",
 			StartedAt:  time.Now().UTC(),
 			UpdatedAt:  time.Now().UTC(),
-		}, 5); err != nil {
-			t.Fatalf("CreateOutboundCall failed: %v", err)
-		}
-		if err := st.BindProviderCallSID(context.Background(), "call-amd-store", sid); err != nil {
-			t.Fatalf("BindProviderCallSID failed: %v", err)
-		}
+		}, 5), "CreateOutboundCall")
+		require.NoError(t, st.BindProviderCallSID(context.Background(), "call-amd-store", sid), "BindProviderCallSID")
 		mgr.RegisterSession("call-amd-store", sess)
 	}
 	err := mgr.HandleAMDWebhook(context.Background(), sid, "human")
 	if tc.wantErrSub != "" {
-		if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-			t.Fatalf("HandleAMDWebhook err = %v, want substring %q", err, tc.wantErrSub)
-		}
+		require.ErrorContains(t, err, tc.wantErrSub, "HandleAMDWebhook")
 		return
 	}
-	if err != nil {
-		t.Fatalf("HandleAMDWebhook failed: %v", err)
-	}
-	if sess.amdCount() != 1 {
-		t.Fatalf("HandleAMD calls = %d, want 1", sess.amdCount())
-	}
+	require.NoError(t, err, "HandleAMDWebhook")
+	require.Equal(t, 1, sess.amdCount(), "HandleAMD calls")
 }
 
 func TestCallSessionManager_EndCall(t *testing.T) {
@@ -419,17 +380,11 @@ func TestCallSessionManager_EndCall(t *testing.T) {
 			}
 			err := mgr.EndCall("call-end")
 			if tc.wantErrSub != "" {
-				if err == nil || !strings.Contains(err.Error(), tc.wantErrSub) {
-					t.Fatalf("EndCall err = %v, want substring %q", err, tc.wantErrSub)
-				}
+				require.ErrorContains(t, err, tc.wantErrSub, "EndCall")
 				return
 			}
-			if err != nil {
-				t.Fatalf("EndCall failed: %v", err)
-			}
-			if got := sess.hangup(); got != "operator_requested" {
-				t.Fatalf("hangup reason = %q, want operator_requested", got)
-			}
+			require.NoError(t, err, "EndCall")
+			require.Equal(t, "operator_requested", sess.hangup(), "hangup reason")
 		})
 	}
 }
@@ -467,15 +422,11 @@ func TestCallSessionManager_GetRecordingWAV(t *testing.T) {
 			if tc.deregistered {
 				mgr.DeregisterSession("call-rec")
 			}
-			if got := mgr.GetRecordingWAV("call-rec"); len(got) != tc.wantLen {
-				t.Fatalf("GetRecordingWAV len = %d, want %d", len(got), tc.wantLen)
-			}
+			require.Len(t, mgr.GetRecordingWAV("call-rec"), tc.wantLen, "GetRecordingWAV")
 			if tc.deleted {
 				mgr.DeleteRecording("call-rec")
 			}
-			if next := mgr.GetRecordingWAV("call-rec"); len(next) != tc.wantNextLen {
-				t.Fatalf("second GetRecordingWAV len = %d, want %d", len(next), tc.wantNextLen)
-			}
+			require.Len(t, mgr.GetRecordingWAV("call-rec"), tc.wantNextLen, "second GetRecordingWAV")
 		})
 	}
 }
@@ -492,12 +443,8 @@ func TestCallSessionManager_RecordingCap(t *testing.T) {
 	mgr.mu.RLock()
 	recorded := len(mgr.recordings)
 	mgr.mu.RUnlock()
-	if recorded > 32 {
-		t.Fatalf("stored recordings = %d, want at most 32", recorded)
-	}
-	if wav := mgr.GetRecordingWAV("call-cap-32"); len(wav) == 0 {
-		t.Fatal("latest recording was evicted, want it retained")
-	}
+	require.LessOrEqual(t, recorded, 32, "stored recordings")
+	require.NotEmpty(t, mgr.GetRecordingWAV("call-cap-32"), "latest recording was evicted, want it retained")
 }
 
 type errStore struct {
@@ -555,9 +502,7 @@ func TestCallSessionManager_HandleMediaWebSocketRejects(t *testing.T) {
 			rec := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, "/twilio/media-stream?token="+tc.token, http.NoBody)
 			mgr.HandleMediaWebSocket(rec, req)
-			if rec.Code != tc.wantStatus {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
-			}
+			require.Equal(t, tc.wantStatus, rec.Code, "status")
 		})
 	}
 }
@@ -568,21 +513,14 @@ func TestCallSessionManager_HandleMediaWebSocketRequiresFactory(t *testing.T) {
 	tokenMgr := twilio.NewStreamTokenManager(time.Now, nil)
 	mgr := NewCallSessionManager(fakes.StaticConfig{Cfg: &config.Config{}}, nil, nil, nil, tokenMgr)
 	validTok, err := tokenMgr.Issue("call-no-factory", 10*time.Second)
-	if err != nil {
-		t.Fatalf("Issue failed: %v", err)
-	}
+	require.NoError(t, err, "Issue")
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/twilio/media-stream?token="+validTok, http.NoBody)
 	mgr.HandleMediaWebSocket(rec, req)
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusInternalServerError)
-	}
-	if got := mgr.ActiveCount(); got != 0 {
-		t.Fatalf("ActiveCount() = %d, want 0", got)
-	}
-	if _, ok := tokenMgr.Consume(validTok); !ok {
-		t.Fatal("stream token was consumed by the factory-less rejection, want it preserved for retry")
-	}
+	require.Equal(t, http.StatusInternalServerError, rec.Code, "status")
+	require.Equal(t, 0, mgr.ActiveCount(), "ActiveCount()")
+	_, ok := tokenMgr.Consume(validTok)
+	require.True(t, ok, "stream token was consumed by the factory-less rejection, want it preserved for retry")
 }
 
 type streamServeCase struct {
@@ -625,13 +563,9 @@ func makeServeStore(t *testing.T, tc streamServeCase, callID string) store.Store
 	}
 	ctx := context.Background()
 	if tc.direction == "inbound" {
-		if err := st.CreateInboundCall(ctx, call); err != nil {
-			t.Fatalf("CreateInboundCall failed: %v", err)
-		}
+		require.NoError(t, st.CreateInboundCall(ctx, call), "CreateInboundCall")
 	} else {
-		if err := st.CreateOutboundCall(ctx, call, 5); err != nil {
-			t.Fatalf("CreateOutboundCall failed: %v", err)
-		}
+		require.NoError(t, st.CreateOutboundCall(ctx, call, 5), "CreateOutboundCall")
 	}
 	return st
 }
@@ -639,9 +573,7 @@ func makeServeStore(t *testing.T, tc streamServeCase, callID string) store.Store
 func serveStreamToClose(t *testing.T, mgr *CallSessionManager, tokenMgr *twilio.StreamTokenManager, callID string) {
 	t.Helper()
 	token, err := tokenMgr.Issue(callID, 30*time.Second)
-	if err != nil {
-		t.Fatalf("Issue failed: %v", err)
-	}
+	require.NoError(t, err, "Issue")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mgr.HandleMediaWebSocket(w, r)
 	}))
@@ -652,14 +584,10 @@ func serveStreamToClose(t *testing.T, mgr *CallSessionManager, tokenMgr *twilio.
 	if resp != nil && resp.Body != nil {
 		resp.Body.Close()
 	}
-	if err != nil {
-		t.Fatalf("dial twilio ws failed: %v", err)
-	}
+	require.NoError(t, err, "dial twilio ws")
 	defer twilioWS.Close()
 
-	if err := twilioWS.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
-		t.Fatalf("SetReadDeadline failed: %v", err)
-	}
+	require.NoError(t, twilioWS.SetReadDeadline(time.Now().Add(5*time.Second)), "SetReadDeadline")
 	for {
 		if _, _, err := twilioWS.ReadMessage(); err != nil {
 			break
@@ -670,24 +598,12 @@ func serveStreamToClose(t *testing.T, mgr *CallSessionManager, tokenMgr *twilio.
 func assertStreamConfig(t *testing.T, fc *captureFactory, callID string, tc streamServeCase) {
 	t.Helper()
 	gotCfg, ok := fc.last()
-	if !ok {
-		t.Fatal("factory captured no session config")
-	}
-	if gotCfg.CallID != callID {
-		t.Fatalf("factory CallID = %q, want %q", gotCfg.CallID, callID)
-	}
-	if gotCfg.PacerInterval != 1*time.Millisecond {
-		t.Fatalf("factory PacerInterval = %v, want 1ms", gotCfg.PacerInterval)
-	}
-	if !strings.Contains(gotCfg.OpeningGreeting, tc.wantGreetSub) {
-		t.Fatalf("greeting %q missing %q", gotCfg.OpeningGreeting, tc.wantGreetSub)
-	}
-	if !strings.Contains(gotCfg.SystemPrompt, tc.wantPromptSub) {
-		t.Fatalf("prompt missing %q", tc.wantPromptSub)
-	}
-	if gotCfg.Language != tc.wantLanguage {
-		t.Fatalf("language = %q, want %q", gotCfg.Language, tc.wantLanguage)
-	}
+	require.True(t, ok, "factory captured no session config")
+	require.Equal(t, callID, gotCfg.CallID, "factory CallID")
+	require.Equal(t, 1*time.Millisecond, gotCfg.PacerInterval, "factory PacerInterval")
+	require.Contains(t, gotCfg.OpeningGreeting, tc.wantGreetSub, "greeting")
+	require.Contains(t, gotCfg.SystemPrompt, tc.wantPromptSub, "prompt")
+	require.Equal(t, tc.wantLanguage, gotCfg.Language, "language")
 }
 
 func TestCallSessionManager_HandleMediaWebSocketServesStream(t *testing.T) {
@@ -716,11 +632,9 @@ func TestCallSessionManager_HandleMediaWebSocketServesStream(t *testing.T) {
 			select {
 			case <-fc.sess.ran:
 			default:
-				t.Fatal("session factory was not invoked")
+				require.FailNow(t, "session factory was not invoked")
 			}
-			if got := mgr.ActiveCount(); got != 0 {
-				t.Fatalf("ActiveCount() = %d, want 0 after handler return", got)
-			}
+			require.Equal(t, 0, mgr.ActiveCount(), "ActiveCount() after handler return")
 			assertStreamConfig(t, fc, callID, tc)
 		})
 	}

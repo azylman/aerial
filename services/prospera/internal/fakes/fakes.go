@@ -9,7 +9,6 @@ import (
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // G505: Twilio signs X-Twilio-Signature with HMAC-SHA1; the protocol fixes the hash
 	"encoding/base64"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/samber/oops"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -30,6 +30,9 @@ import (
 	"github.com/azylman/aerial/services/prospera/internal/model"
 	"github.com/azylman/aerial/services/prospera/internal/twilio"
 )
+
+// errDomain is the oops domain for errors built in this package.
+const errDomain = "prospera.fakes"
 
 // StaticConfig is a fixed config source.
 type StaticConfig struct {
@@ -412,7 +415,7 @@ func (m *FakeStore) TransitionReportStatus(ctx context.Context, callID string, a
 		return false, m.TransErr
 	}
 	if m.FailTrans[toStatus] {
-		return false, errors.New("transition to " + toStatus + " failed")
+		return false, oops.In(errDomain).New("transition to " + toStatus + " failed")
 	}
 	c, ok := m.calls[callID]
 	if !ok {

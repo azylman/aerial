@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/samber/oops"
 	"google.golang.org/genai"
 
 	"github.com/azylman/aerial/services/prospera/internal/audio"
@@ -373,7 +373,7 @@ func (s *MediaStreamSession) sendGeminiAudio(input genai.LiveRealtimeInput) erro
 	sess := s.geminiSession
 	s.mu.Unlock()
 	if sess == nil {
-		return fmt.Errorf("gemini session is nil")
+		return oops.In(errDomain).New("gemini session is nil")
 	}
 	return sess.SendRealtimeInput(input)
 }
@@ -385,7 +385,7 @@ func (s *MediaStreamSession) sendGeminiClientContent(input genai.LiveClientConte
 	sess := s.geminiSession
 	s.mu.Unlock()
 	if sess == nil {
-		return fmt.Errorf("gemini session is nil")
+		return oops.In(errDomain).New("gemini session is nil")
 	}
 	return sess.SendClientContent(input)
 }
@@ -397,7 +397,7 @@ func (s *MediaStreamSession) sendGeminiToolResponse(input genai.LiveToolResponse
 	sess := s.geminiSession
 	s.mu.Unlock()
 	if sess == nil {
-		return fmt.Errorf("gemini session is nil")
+		return oops.In(errDomain).New("gemini session is nil")
 	}
 	return sess.SendToolResponse(input)
 }

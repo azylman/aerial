@@ -20,5 +20,7 @@ go_test(
     deps = [
         "//pkg/pgtest",
         "//services/prospera/internal/model",
+        "@com_github_stretchr_testify//assert:go_default_library",
+        "@com_github_stretchr_testify//require:go_default_library",
     ],
 )
