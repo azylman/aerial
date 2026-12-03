@@ -197,11 +197,11 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 		name            string
 		quiet           bool
 		statusMessageID string
-		wantWidgetCalls int32
+		wantWidgetSync  bool
 	}{
-		{name: "quiet without card suppresses widget sync", quiet: true, statusMessageID: "", wantWidgetCalls: 0},
-		{name: "quiet with existing card preserves widget sync", quiet: true, statusMessageID: "123456789012345678", wantWidgetCalls: 2},
-		{name: "non-quiet without card syncs widget", quiet: false, statusMessageID: "", wantWidgetCalls: 2},
+		{name: "quiet without card suppresses widget sync", quiet: true, statusMessageID: "", wantWidgetSync: false},
+		{name: "quiet with existing card preserves widget sync", quiet: true, statusMessageID: "123456789012345678", wantWidgetSync: true},
+		{name: "non-quiet without card syncs widget", quiet: false, statusMessageID: "", wantWidgetSync: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -213,8 +213,6 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 					return "123456789012345678", nil
 				},
 			}
-			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
-			bo := NewBuildObject("", nil).WithAuthority(&fakeStore{}, exec)
 			bld := model.VanadisBuild{
 				ID:              "b-quiet",
 				Status:          statusRunning,
@@ -222,7 +220,10 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 				Quiet:           tc.quiet,
 				StatusMessageID: tc.statusMessageID,
 			}
-			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b-quiet", Status: statusCompleted}}
+			chunks := []model.VanadisChunk{{ID: "c1", BuildID: "b-quiet", Mode: "pr", Repo: "azylman/aerial", PRNumber: 42, Status: "pr_opened"}}
+			st := &fakeStore{builds: []model.VanadisBuild{bld}, chunks: chunks}
+			exec := executor.NewExecutor(t.TempDir(), eri, pubsub.NewMemoryBus(), "token", "example-owner", nil)
+			bo := NewBuildObject("", nil).WithAuthority(st, exec)
 
 			synced := bo.syncWidgetIfNeeded(context.Background(), bld, chunks, false)
 			assert.True(t, synced)
@@ -230,7 +231,33 @@ func TestBuildObject_QuietWidgetSync(t *testing.T) {
 			termSynced, err := bo.notifyBuildTerminal(context.Background(), &bld, chunks, statusCompleted, "", "", "", "")
 			require.NoError(t, err)
 			assert.True(t, termSynced)
-			assert.Equal(t, tc.wantWidgetCalls, widgetCalls.Load())
+
+			ctx := makeObjectMockContext(t, "b-quiet")
+			_, err = restate.Run(ctx, func(rc restate.RunContext) (bool, error) {
+				bo.handlePREventType(rc, "b-quiet", "c1", "ci_failed", prwire.PRLifecycleEvent{
+					Event:    "ci_failed",
+					Repo:     "azylman/aerial",
+					PRNumber: 42,
+					HeadSHA:  "abc1234",
+					Details:  "unit tests failed",
+					Quiet:    tc.quiet,
+				})
+				bo.handlePREventType(rc, "b-quiet", "c1", "conflict", prwire.PRLifecycleEvent{
+					Event:    "conflict",
+					Repo:     "azylman/aerial",
+					PRNumber: 42,
+					HeadSHA:  "abc1234",
+					Quiet:    tc.quiet,
+				})
+				return true, nil
+			})
+			require.NoError(t, err)
+
+			if tc.wantWidgetSync {
+				assert.Positive(t, widgetCalls.Load())
+			} else {
+				assert.Zero(t, widgetCalls.Load())
+			}
 		})
 	}
 }

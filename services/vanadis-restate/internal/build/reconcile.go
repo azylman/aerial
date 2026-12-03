@@ -305,11 +305,9 @@ func (b *BuildObject) notifyBuildTerminal(ctx context.Context, build *model.Vana
 		}
 	}
 	synced := true
-	if !shouldSkipWidgetSync(*build) {
-		if _, err := b.executor.SyncBuildWidget(ctx, b.store, *build, chunks, "Build "+status); err != nil {
-			slog.WarnContext(ctx, "[vanadis-restate] sync widget warning", "error", err)
-			synced = false
-		}
+	if _, err := b.executor.SyncBuildWidget(ctx, b.store, *build, chunks, "Build "+status); err != nil {
+		slog.WarnContext(ctx, "[vanadis-restate] sync widget warning", "error", err)
+		synced = false
 	}
 	return synced, wakeErr
 }
@@ -569,14 +567,7 @@ func (b *BuildObject) notifyInitialBuildFailure(ctx context.Context, build *mode
 	return synced, nil
 }
 
-func shouldSkipWidgetSync(build model.VanadisBuild) bool {
-	return build.Quiet && strings.TrimSpace(build.StatusMessageID) == ""
-}
-
 func (b *BuildObject) syncWidgetIfNeeded(ctx context.Context, build model.VanadisBuild, chunks []model.VanadisChunk, skipWidgetSync bool) bool {
-	if shouldSkipWidgetSync(build) {
-		return true
-	}
 	if skipWidgetSync || b.executor == nil {
 		return skipWidgetSync
 	}

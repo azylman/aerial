@@ -136,7 +136,7 @@ func (b *BuildObject) publishChunkVerdict(ctx context.Context, buildID string, r
 		return err
 	}
 	idx := findChunkIndex(chunks, req.ChunkID)
-	if bld == nil || bld.Status != statusRunning || idx < 0 || shouldSkipWidgetSync(*bld) {
+	if bld == nil || bld.Status != statusRunning || idx < 0 {
 		return nil
 	}
 	if _, err := b.executor.SyncBuildWidget(ctx, b.store, *bld, chunks, ""); err != nil {

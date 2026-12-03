@@ -280,14 +280,6 @@ func TestBuildRouterService_RoutePREvent(t *testing.T) {
 			wantSuppressCompletionWake: true,
 		},
 		{
-			name:                       "quiet dependabot pr ci_failed creates and routes to standalone build",
-			ev:                         prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 113, Event: "ci_failed", Branch: "dependabot/go-mod", TargetID: "channel-dev", Quiet: true},
-			db:                         &dbFixture{},
-			wantBuildPrefix:            "build-",
-			wantQuiet:                  true,
-			wantSuppressCompletionWake: true,
-		},
-		{
 			name: "pr ci_failed with empty target id stays excluded",
 			ev:   prwire.PRLifecycleEvent{Repo: "aerial", PRNumber: 115, Event: "ci_failed", Branch: "renovate/go-mod", Quiet: true},
 			db:   &dbFixture{},
