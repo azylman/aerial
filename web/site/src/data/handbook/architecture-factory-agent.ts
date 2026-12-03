@@ -34,9 +34,16 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
             language: 'json',
             caption: 'Example MCP tool sequence for claiming unblocked work',
             code: `{
-  "step_1": { "tool": "ready", "args": { "limit": 5 } },
-  "step_2": { "tool": "claim", "args": { "task_id": 42 } },
-  "step_3": { "tool": "close", "args": { "task_id": 42 } }
+  "step_1": { "tool": "ready", "args": {} },
+  "step_2": { "tool": "claim", "args": { "id": 42 } },
+  "step_3": {
+    "tool": "close",
+    "args": {
+      "id": 42,
+      "resolution": "completed",
+      "reason": "Shipped and verified in PR"
+    }
+  }
 }`,
           },
         ],
@@ -65,8 +72,8 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         bullets: [
           'Tier 0 covers tiny documentation or config edits up to five lines in one file.',
           'Tier 1 covers focused bug fixes and small features within one service.',
-          'Tier 2 covers multi-file features, schema migrations, and cross-repository rollouts.',
-          'Tier 3 covers major architectural changes that alter core contracts or data stores.',
+          'Tier 2 covers multi-file features, new endpoints, and cross-repository rollouts.',
+          'Tier 3 covers database schema migrations, core queue or runner logic, and service topology changes. Tier 3 requires explicit human approval after plan review before code authoring starts.',
         ],
       },
       {
@@ -125,12 +132,12 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         title: 'Two-Milestone Unblocking',
         lead: 'The build orchestrator distinguishes code merge from live cluster deployment.',
         paragraphs: [
-          'Code-dependent chunks unblock as soon as the upstream pull request merges to main. This milestone lets downstream code compile against merged types without waiting for cluster rollout.',
-          'Runtime-dependent chunks wait until Flux CD reconciles the new container image into the cluster. This milestone prevents configuration changes from referencing undeployed endpoints or flags.',
+          'Downstream PR chunks in any repository unblock as soon as the upstream pull request merges to main. This milestone lets follow-up code compile against merged types without waiting for cluster rollout.',
+          'Action chunks wait until Flux CD reconciles the new container image and the upstream chunk completes. Insert an action chunk between an engine PR and a configuration PR when configuration requires live runtime deployment first.',
         ],
         bullets: [
-          'Unblock same-repo follow-up chunks on code merge.',
-          'Unblock cross-repo configuration chunks on live runtime deployment.',
+          'Unblock downstream PR chunks in any repository on upstream merge.',
+          'Gate configuration PRs on live deployment by inserting an action chunk between them.',
           'Amend pending chunks in place when scope changes mid-build.',
         ],
       },
@@ -236,12 +243,12 @@ export const ARCHITECTURE_FACTORY_AGENT_PAGES: readonly HandbookPage[] = [
         lead: 'Repeated recall strengthens useful facts, and periodic dreaming merges related clusters into durable knowledge.',
         paragraphs: [
           'Every time a memory helps answer a turn, the semantic memory service records a reinforcement signal. Frequently reinforced facts resist recency decay and surface reliably in future sessions.',
-          'On a periodic schedule, the dreaming workflow groups closely related memories into cliques. The workflow synthesizes each clique into a concise consolidated fact while preserving links to the source memories.',
+          'On a periodic schedule, the dreaming workflow groups closely related memories into cliques. The workflow replaces each clique with one or two synthesized facts, carries forward reinforcement strength up to 10, and deletes the source rows.',
         ],
         callout: {
           type: 'note',
-          title: 'Non-Destructive Consolidation',
-          text: 'Clique dreaming adds synthesized summary facts alongside raw memories so audit history stays intact.',
+          title: 'Strength-Preserving Consolidation',
+          text: 'Clique dreaming deletes redundant source facts after inserting synthesized replacements and preserves reinforcement strength up to a cap of 10.',
         },
       },
     ],
