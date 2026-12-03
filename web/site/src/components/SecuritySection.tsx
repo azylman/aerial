@@ -28,7 +28,7 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
     bullets: [
       'Base repositories stay mounted strictly read-only; workers author and test changes in disposable clones.',
       'A compiled Go pre-tool hook intercepts every tool call before execution to block hazardous commands and credential reads.',
-      'Enforces durable scheduling by blocking ephemeral local background timers.',
+      'The same hook enforces durable scheduling by blocking ephemeral local background timers.',
     ],
   },
   {
@@ -39,7 +39,7 @@ export const SECURITY_PILLARS: readonly SecurityPillar[] = [
     bullets: [
       'Agent CLI subprocesses spawn with API keys, database passwords, and tokens stripped from their environment.',
       'OpenTelemetry trace collectors and log pipelines redact registered secrets and encoded variants automatically.',
-      'No plaintext tokens are written to disk, shell history, or git configuration files.',
+      'Aerial never writes plaintext tokens to disk, shell history, or git configuration files.',
     ],
   },
   {
