@@ -72,6 +72,10 @@ a:hover {
   gap: 1rem;
 }
 
+.navbar-container.view-docs {
+  max-width: 1600px;
+}
+
 .navbar-brand {
   display: flex;
   align-items: center;
@@ -207,6 +211,10 @@ a:hover {
   width: 100%;
   margin: 0 auto;
   padding: 2.5rem 1.5rem;
+}
+
+.site-main.site-main-docs {
+  max-width: 1600px;
 }
 
 /* Hero & Placeholder Sections */
@@ -910,8 +918,8 @@ a:hover {
 
 @media (min-width: 1280px) {
   .handbook-container.has-toc-rail {
-    grid-template-columns: 260px minmax(0, 1fr) 210px;
-    gap: 1.75rem;
+    grid-template-columns: 280px minmax(0, 1fr) 200px;
+    gap: 1.5rem;
   }
 
   .handbook-container.has-toc-rail .section-toc {
@@ -966,6 +974,13 @@ a:hover {
     color: var(--ae-accent);
     border-left-color: var(--ae-accent);
     font-weight: 600;
+  }
+}
+
+@media (min-width: 1440px) {
+  .handbook-container.has-toc-rail {
+    grid-template-columns: 320px minmax(0, 1fr) 220px;
+    gap: 2rem;
   }
 }
 
