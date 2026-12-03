@@ -68,7 +68,8 @@ func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict Cr
 	if engine == "" {
 		engine = engineClaude
 	}
-	bin, args, err := buildCriticCommand(engine, c.cfg.Model)
+	prompt := BuildCriticPrompt(input)
+	bin, args, stdin, err := buildCriticCommand(engine, c.cfg.Model, prompt)
 	if err != nil {
 		return CriticVerdict{}, err
 	}
@@ -83,16 +84,22 @@ func (c *AgentCritic) Review(ctx context.Context, input CriticInput) (verdict Cr
 		}
 	}()
 
-	prompt := BuildCriticPrompt(input)
-	raw, err := c.agent.Run(ctx, tmpDir, bin, args, []byte(prompt))
+	raw, err := c.agent.Run(ctx, tmpDir, bin, args, stdin)
 	if err != nil {
 		return CriticVerdict{}, fmt.Errorf("run %s critic agent: %w", engine, err)
 	}
 	return parseCriticVerdict(raw)
 }
 
-func buildCriticCommand(engine, model string) (string, []string, error) {
-	return buildCLICommand(engine, model, []string{"-p", "--tools", ""}, []string{"-p", "--sandbox", "--mode", "plan"})
+func buildCriticCommand(engine, model, prompt string) (string, []string, []byte, error) {
+	bin, args, err := buildCLICommand(engine, model, []string{"-p", "--tools", ""}, []string{"--sandbox", "--mode", "plan"})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if bin == engineAgy {
+		return bin, append(args, "-p", prompt), nil, nil
+	}
+	return bin, args, []byte(prompt), nil
 }
 
 // BuildCriticPrompt constructs the semantic review prompt for the pre-eval Critic.

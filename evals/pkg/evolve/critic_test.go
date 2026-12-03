@@ -184,12 +184,17 @@ func TestAgentCritic_Review(t *testing.T) {
 	t.Run("runner_error", func(t *testing.T) {
 		t.Parallel()
 		runner := &stubCriticAgentRunner{err: errors.New("boom")}
-		critic := NewAgentCriticWithRunner(CriticConfig{Engine: "agy"}, runner)
-		if _, err := critic.Review(context.Background(), CriticInput{SkillName: "demo"}); err == nil {
+		critic := NewAgentCriticWithRunner(CriticConfig{Engine: "agy", Model: "gemini-2.5-pro"}, runner)
+		input := CriticInput{SkillName: "demo", Hypothesis: "tighten rule"}
+		if _, err := critic.Review(context.Background(), input); err == nil {
 			t.Fatalf("expected error from failing agent runner")
 		}
-		if !slices.Contains(runner.args, "--sandbox") || !slices.Contains(runner.args, "--mode") {
-			t.Fatalf("agy critic must pass --sandbox and --mode plan, got args %v", runner.args)
+		wantArgs := []string{"--sandbox", "--mode", "plan", "--model", "gemini-2.5-pro", "-p", BuildCriticPrompt(input)}
+		if !slices.Equal(runner.args, wantArgs) {
+			t.Fatalf("agy critic args = %v, want %v", runner.args, wantArgs)
+		}
+		if runner.stdin != "" {
+			t.Fatalf("agy critic should pass prompt via -p, not stdin; got stdin %q", runner.stdin)
 		}
 	})
 
