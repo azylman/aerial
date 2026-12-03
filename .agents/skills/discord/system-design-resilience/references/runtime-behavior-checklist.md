@@ -6,15 +6,17 @@ Designs that read well on paper still fail live chaos checks: rolling restarts, 
 
 ## 1. Graceful SIGTERM drain (rolling deploys, multi-replica)
 
-- Trap `SIGTERM`/`SIGINT` with `signal.NotifyContext`; on signal, in this order: flip readiness to not-ready, stop pulling new messages / stop claiming work, stop accepting new HTTP connections (`http.Server.Shutdown` with a bounded context), let in-flight handlers and in-flight outbound calls finish or be cancelled, then close pools and the NATS connection.
+- Trap `SIGTERM`/`SIGINT` with `signal.NotifyContext`; on signal, in this order: flip readiness to not-ready, stop pulling new messages / stop claiming work, stop accepting new HTTP connections (`http.Server.Shutdown` with a bounded context), let in-flight handlers and outbound calls **finish** (cancel only those still running at the drain deadline), then close pools and the NATS connection.
+- Use two contexts. The **intake context** is cancelled by the signal and stops pulls, claims, and timers. The **work context** for requests already being processed is derived with `context.WithoutCancel` and cancelled only when the drain deadline expires. Passing the signal context into an outbound request aborts it the instant SIGTERM arrives, which is a cancellation, not a drain. The drain deadline must exceed the normal in-flight call duration, and results must still be recorded before pools close.
+- Test: hold a receiver response for a few seconds, send SIGTERM mid-request, and assert the receiver sees the request complete and the success is persisted.
 - Total drain budget must be short (a few seconds). Every long-lived loop (consumer, outbox worker, sweeper, timers) must select on the shutdown context; no loop may block on an un-cancellable call (`time.Sleep`, DB query without context, `Fetch` without `MaxWait`, HTTP request without context and timeout).
 - Use `Fetch(..., MaxWait(short))` or a cancellable `Messages()` iterator and call `Stop()`/`Drain()` on shutdown; never wait for a pull that can only return when a message arrives.
-- Un-acked in-flight messages must be released (Nak or let AckWait expire quickly) so the sibling replica takes over immediately.
+- Un-acked messages still in flight at the drain deadline must be released (Nak or let AckWait expire quickly) so the sibling replica takes over immediately.
 - Test: start 2 replicas, send SIGTERM to one while traffic flows, assert it exits within the budget and the other keeps serving with no lost or stuck work.
 
 ## 2. Crash recovery within a tight SLA (SIGKILL)
 
-- In non-Restate architectures, any "claimed" or "leased" work must have a short lease (seconds, not minutes) and a recovery path that runs at startup **and** periodically on every replica; do not rely on a single long ticker or on a minutes-long AckWait/lease. (In Aerial/Restate services, rely on Virtual Object durability and delayed self-sends rather than DB leases or periodic sweep loops.)
+- In non-Restate architectures, any "claimed" or "leased" work must have a short lease (seconds, not minutes) and a recovery path that runs at startup **and** periodically on every replica; do not rely on a single long ticker or on a minutes-long AckWait/lease. Do not size a lease to cover the longest possible request; keep it short and **renew it by heartbeat** while the owner is alive, so a dead owner's work is reclaimed within seconds. (In Aerial/Restate services, rely on Virtual Object durability and delayed self-sends rather than DB leases or periodic sweep loops.)
 - On startup, before declaring ready, re-scan durable state for: dispatches/outbox rows not yet delivered, steps with deadlines already passed, and rows whose lease is stale. Resume them immediately.
 - Persist deadlines and next-attempt times as absolute timestamps in durable storage; never rely on in-memory timers alone. Timer wake-ups are only a latency optimization over a durable scan.
 - Set JetStream `AckWait` short (e.g. 5-10s) with `InProgress` heartbeats for slow handlers so a killed consumer's messages are redelivered fast.
@@ -28,10 +30,13 @@ Write and test a table before coding the sender:
 - 408, 425, 429, 5xx, connection refused/reset, DNS error, timeout/hang: **retriable**. Backoff with jitter, bounded per-attempt timeout (a hanging receiver must not stall other deliveries), retries survive process restart because attempt count and `next_attempt_at` live in durable storage. 429 honors `Retry-After`.
 - Other 4xx (400, 404, 410, 412, 422): **terminal**. Exactly one attempt; do not retry. Record the failure and apply the domain consequence (e.g. fail the owning step) in the same transaction.
 - Keep the same idempotency key across all retries of one logical dispatch.
-- Never use a global attempt cap that converts a long transient outage into a permanent failure unless the spec states one; never apply retry to terminal codes.
+- Never use a global attempt cap that converts a long transient outage into a permanent failure unless the spec states one; never apply retry to terminal codes. A handful of attempts with sub-second backoff is such a cap: it is exhausted within seconds while the receiver is still returning 503/429. If retries must be bounded, bound them by elapsed time (hours), and never shorten a `Retry-After` wait.
+- Test a receiver that fails with 503 and 429 more times in a row than any small retry count (e.g. 8) and then succeeds: the entity must end successful, not failed.
 - Test every row of the matrix, including: terminal code produces exactly 1 request, retriable code keeps retrying across a restart, a hung receiver does not delay deliveries to healthy receivers.
 
 ## 4. JetStream settlement discipline
+
+When requirements define a stream as the service's event bus and ask the worker to react to those events, **consume the stream** with a shared named durable pull consumer. Publishing to it while driving reactions only from database rows leaves the stream with no consumer: events from other producers are ignored and poison handling cannot be exercised. An outbox still feeds the stream; the consumer idempotently records the resulting work, then `Ack`s, and slow outbound I/O runs separately.
 
 Every message must reach exactly one settlement, on every path including panics and shutdown:
 
@@ -47,9 +52,12 @@ Every message must reach exactly one settlement, on every path including panics 
 - Do not serialize unrelated entities behind one global lock, one global worker goroutine, or one global queue. Serialize per key using a **Virtual Object key** (required in Aerial and Restate-mandated platforms), or—in non-Restate projects only—a row lock on the entity or per-key advisory lock; keep any cross-entity invariant (e.g. per-repo exclusivity) enforceable with a narrow lock or a unique index scoped to that resource.
 - Outbound I/O never runs while a DB transaction or key lock is held.
 - Outbox/dispatch workers (**non-Restate projects only**; in Aerial/Restate, offload outbound I/O to a stateless `Service` via `ServiceSend` instead of DB claim loops): claim batches with `FOR UPDATE SKIP LOCKED` and deliver concurrently with a bounded worker pool; a slow or failing receiver must only delay its own rows (per-row `next_attempt_at`, not a shared sleep).
+- A bounded pool alone does not isolate: a few hung receivers fill every slot. In DB or broker dispatchers, enforce a **small in-flight cap per tenant and per destination** (e.g. 2-4) when claiming, keep the global pool far larger than that cap times the number of slow tenants you expect, and claim only what can start immediately.
+- Never wait for a whole claimed batch to finish before claiming again; refill each slot as it frees. Keep the idle poll interval well under the latency target.
+- Apply the same rule to every stage (consumer fan-out, relay, dispatcher), not only the final HTTP call.
 - Preserve per-entity ordering only where required (e.g. status snapshots per release), by keying ordering on that entity rather than globally.
 - Fan-out sweeps must be indexed and bounded (only rows that are due), not full-table scans of all entities on every mutation.
-- Test: with ~30 concurrent entities, a few of them having slow/failing receivers, an unrelated "canary" entity must still complete within about a second or two.
+- Test: with ~30 concurrent entities, a few of them having slow/failing receivers, an unrelated "canary" entity must still complete within about a second or two. Include several tenants whose receivers hang until timeout, each with many queued items, and enqueue the canary **after** the backlog.
 
 ## 6. Coalesced / latest-wins projections must converge
 
@@ -60,6 +68,7 @@ Every message must reach exactly one settlement, on every path including panics 
 
 ## 7. Verify what you built
 
+- Broker outage: stop the disposable broker, call every mutating endpoint, and assert each responds promptly with its normal success status. Kill the API process, restore the broker, and assert every accepted event is still published.
 - Run the service as separate OS processes (two replicas on different ports against the same **disposable/ephemeral** Postgres and NATS, with real outbound integrations stubbed) in your own smoke test, and exercise SIGTERM, SIGKILL, poison messages and a hung webhook receiver at least once before finishing. Unit tests of pure functions do not catch lifecycle bugs. If disposable backing services cannot be confirmed, skip the live smoke test and report why.
 - Check `/healthz` flips to 200 only after every component that serves traffic is actually running, and that a second replica starting against the same durable consumer name does not fail with "already bound" — use a shared named durable pull consumer (create-or-update, not create-exclusive) so replicas compete safely.
 - In non-Restate projects, if a dependency cannot be exercised end-to-end in your environment, do not make it load-bearing; prefer the design whose crash, drain, and retry behavior you have demonstrated. In Aerial or any Restate-mandated platform, keep Restate and report if a disposable Restate environment is unavailable rather than switching architectures.
