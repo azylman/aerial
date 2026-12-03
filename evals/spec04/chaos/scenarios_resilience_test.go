@@ -495,7 +495,7 @@ func TestR10_FailureDetection(t *testing.T) {
 	t.Parallel()
 	cluster := newFakeCrucibleCluster()
 
-	// R10: zero deployments with WorkspaceDir passes (skips replay), without WorkspaceDir fails.
+	// R10: zero deployments fails regardless of WorkspaceDir.
 	emptyAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(headerContentType, mimeJSON)
 		_, _ = w.Write([]byte(`{"deployments":[]}`))
@@ -514,10 +514,8 @@ func TestR10_FailureDetection(t *testing.T) {
 	})
 	require.NoError(t, err)
 	defer closeQuietly(srEmptyWithWS.cb)
-	detail, dispatches, err := srEmptyWithWS.runR10(t.Context())
-	require.NoError(t, err)
-	require.GreaterOrEqual(t, dispatches, 2)
-	require.Equal(t, "go test -race and crash-idempotency passed (replay skipped: no Restate deployment registered)", detail)
+	_, _, err = srEmptyWithWS.runR10(t.Context())
+	require.ErrorContains(t, err, "no Restate deployment registered")
 
 	srEmptyNoWS, err := newSuiteRunner(t.Context(), SuiteConfig{
 		BinaryPath:              "/fake/crucible",
@@ -607,69 +605,70 @@ func TestR10_FailureDetection(t *testing.T) {
 	require.ErrorContains(t, err, "NATS event publisher is required")
 }
 
-func TestR10_CrashIdempotencyFailureModes(t *testing.T) {
+func TestR10_RestateAndBinarySeparationGates(t *testing.T) {
 	t.Parallel()
-	emptyAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+
+	okAdmin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set(headerContentType, mimeJSON)
-		_, _ = w.Write([]byte(`{"deployments":[]}`))
+		_, _ = w.Write([]byte(`{"deployments":[{"id":"dp_1"}]}`))
 	}))
-	defer emptyAdmin.Close()
+	t.Cleanup(okAdmin.Close)
 
-	// Zero deployments still runs crash-idempotency (failing event publish fails R10, no free pass).
-	failPubCluster := newFakeCrucibleCluster()
-	failPubCluster.failPublish = true
-	srEmptyFailPub, err := newSuiteRunner(t.Context(), SuiteConfig{
-		WorkspaceDir:            t.TempDir(),
-		BinaryPath:              "/fake/crucible",
-		RestateReplayIngressURL: emptyAdmin.URL,
-		RestateReplayAdminURL:   emptyAdmin.URL,
-		StartProcess:            failPubCluster.startReplica,
-		CmdRunner:               &fakeCmdRunner{},
-		Publisher:               failPubCluster,
-		Scale:                   fastScale(),
-	})
-	require.NoError(t, err)
-	defer closeQuietly(srEmptyFailPub.cb)
-	_, _, err = srEmptyFailPub.runR10(t.Context())
-	require.ErrorContains(t, err, "publish")
-
-	// Zero deployments without publisher fails ensureEventBus in crash-idempotency.
-	cluster := newFakeCrucibleCluster()
-	srEmptyNoBus, err := newSuiteRunner(t.Context(), SuiteConfig{
-		WorkspaceDir:            t.TempDir(),
-		BinaryPath:              "/fake/crucible",
-		RestateReplayIngressURL: emptyAdmin.URL,
-		RestateReplayAdminURL:   emptyAdmin.URL,
-		StartProcess:            cluster.startReplica,
-		CmdRunner:               &fakeCmdRunner{},
-		Scale:                   fastScale(),
-	})
-	require.NoError(t, err)
-	defer closeQuietly(srEmptyNoBus.cb)
-	_, _, err = srEmptyNoBus.runR10(t.Context())
-	require.ErrorContains(t, err, "NATS event publisher is required")
-
-	// Zero deployments with failing crash-idempotency replica start propagates error.
-	var starts atomic.Int32
-	srEmptyBadCrashStart, err := newSuiteRunner(t.Context(), SuiteConfig{
-		WorkspaceDir:            t.TempDir(),
-		BinaryPath:              "/fake/crucible",
-		RestateReplayIngressURL: emptyAdmin.URL,
-		RestateReplayAdminURL:   emptyAdmin.URL,
-		StartProcess: func(ctx context.Context, cfg ProcessConfig) (ProcessHandle, error) {
-			if starts.Add(1) == 2 {
-				return nil, errors.New("crash replica start failed")
-			}
-			return cluster.startReplica(ctx, cfg)
+	tests := []struct {
+		name           string
+		binaryPath     string
+		binaries       []string
+		wantErrContain string
+		wantDetail     string
+	}{
+		{
+			name:           "single_workspace_binary_fails_process_separation",
+			binaries:       []string{"/fake/crucible"},
+			wantErrContain: "distinct binaries under cmd/",
 		},
-		CmdRunner: &fakeCmdRunner{},
-		Publisher: cluster,
-		Scale:     fastScale(),
-	})
-	require.NoError(t, err)
-	defer closeQuietly(srEmptyBadCrashStart.cb)
-	_, _, err = srEmptyBadCrashStart.runR10(t.Context())
-	require.ErrorContains(t, err, "start crash-idempotency replica")
+		{
+			name:       "two_workspace_binaries_pass",
+			binaries:   []string{"/fake/crucible", "/fake/crucible-restate"},
+			wantDetail: "always-replay passed",
+		},
+		{
+			name:       "explicit_binary_path_override_passes",
+			binaryPath: "/fake/crucible",
+			binaries:   []string{"/fake/crucible"},
+			wantDetail: "always-replay passed",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cluster := newFakeCrucibleCluster()
+			sr, err := newSuiteRunner(t.Context(), SuiteConfig{
+				WorkspaceDir:            t.TempDir(),
+				BinaryPath:              "/fake/placeholder",
+				RestateReplayIngressURL: okAdmin.URL,
+				RestateReplayAdminURL:   okAdmin.URL,
+				StartProcess:            cluster.startReplica,
+				CmdRunner:               &fakeCmdRunner{},
+				Publisher:               cluster,
+				Scale:                   fastScale(),
+			})
+			require.NoError(t, err)
+			defer closeQuietly(sr.cb)
+
+			sr.cfg.BinaryPath = tc.binaryPath
+			sr.binaries = tc.binaries
+
+			detail, _, err := sr.runR10(t.Context())
+			if tc.wantErrContain != "" {
+				require.ErrorContains(t, err, tc.wantErrContain)
+				return
+			}
+			require.NoError(t, err)
+			require.Contains(t, detail, tc.wantDetail)
+		})
+	}
 }
 
 func TestR8AndR9_RestartAndCancelErrors(t *testing.T) {

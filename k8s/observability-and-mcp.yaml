@@ -771,12 +771,14 @@ spec:
       rules:
         - alert: VanadisRestateReconcileErrors
           expr: |
-            sum(increase(vanadis_restate_reconcile_errors_total[5m])) > 0
-          for: 1m
+            sum by (handler) (increase(vanadis_restate_reconcile_errors_total[5m])) > 0
+            and
+            sum by (handler) (increase(vanadis_restate_reconcile_errors_total[15m])) >= 5
+          for: 10m
           labels:
             severity: critical
           annotations:
-            summary: vanadis-restate reconcile or handler errors detected (Restate invocation backing off)
+            summary: vanadis-restate {{ $labels.handler }} errors persisting across retries for 10m
     - name: github_credential_health
       interval: 1m
       rules:
